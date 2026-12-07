@@ -100,32 +100,32 @@ stateDiagram-v2
 
 Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌ denied · N/I not implemented. Columns are the roles that exist in the code; a rule about one record (its owner, its last editor, an engagement) is a condition, not a role. The rule behind each row, with the file and line, is in the [source map](../../rbac-source-map.md#reports). Actions marked * are specific to this module.
 
-| Action | Super Admin | Support | Company Admin | Owner | Risk Analyst | Member | Auditor | Vendor | Viewer | Notes / conditions |
-|---|---|---|---|---|---|---|---|---|---|---|
-| View (list) | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | Risk Analyst: Reports is not in ROLE_MODS for this role. |
-| View (detail) | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Create | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: A schedule; with any external recipient (not a known internal group and not an address on one of the company's verified email domains, GAP-092) it becomes a four-eyes request instead of a schedule. With no verified domain, every address is external. |
-| Edit | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Saving the same pack again replaces its schedule (external recipients → new request). |
-| Edit after approval | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: An approved external schedule changes only by a new request (external) or by replacing it with internal recipients and a reason of 10+ characters. · Control, Policy & Risk Owner: As admin. |
-| Assign / reassign | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Submit for review | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Automatic when any recipient is external; one pending request per pack; expires after 24 h. · Control, Policy & Risk Owner: As admin. |
-| Approve | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Not their own request (server rule and database trigger); pending and not expired; reason of 10+ characters. · Control, Policy & Risk Owner: Approver role is admin only. |
-| Reject / return | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Same checks as Approve; reason of 10+ characters; the requester is not notified. · Control, Policy & Risk Owner: Approver role is admin only. |
-| Comment | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Upload attachment | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Download / export | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Generate a catalogue pack (CSV or text, draft). |
-| Archive | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Restore | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Soft delete | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Remove a schedule (row kept with deleted_ms, no restore); a schedule that sends outside the company needs a reason of 10+ characters. · Control, Policy & Risk Owner: As admin. |
-| Hard delete | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Change owner | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Bulk import | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Bulk edit | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Withdraw distribution request * | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Only the requester, while pending. · Control, Policy & Risk Owner: As admin. |
-| Verify a company email domain (four-eyes) * | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Asks; a different Company Admin approves with a reason of 10+ characters within 24 h (the requester never). A real domain, never a public mail provider, at most 20 per company, one pending request per domain (GAP-092). · Control, Policy & Risk Owner: Refused: only a Company Admin asks for or approves a company domain. |
-| Remove a company email domain * | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Reason of 10+ characters; immediate (it only makes more recipients external); schedules sent there are held until scheduled again (GAP-092). · Control, Policy & Risk Owner: Refused: only a Company Admin. |
-| Send scheduled pack by email * | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | Company Admin: Delivery is not implemented. A schedule sent inside the company whose recipients are no longer all on a verified domain is marked held, and delivery must send none of it (GAP-092). |
-| View activity * | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Platform staff are refused by every workspace route (no company in the session). · Platform Support: Platform staff are refused by every workspace route (no company in the session). |
+| Action | Super Admin | Support | Company Admin | Owner | Risk Analyst | Member | Auditor | Vendor | Viewer | Billing admin | Notes / conditions |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| View (list) | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Risk Analyst: Reports is not in ROLE_MODS for this role. |
+| View (detail) | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
+| Create | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: A schedule; with any external recipient (not a known internal group and not an address on one of the company's verified email domains, GAP-092) it becomes a four-eyes request instead of a schedule. With no verified domain, every address is external. |
+| Edit | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Saving the same pack again replaces its schedule (external recipients → new request). |
+| Edit after approval | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: An approved external schedule changes only by a new request (external) or by replacing it with internal recipients and a reason of 10+ characters. · Control, Policy & Risk Owner: As admin. |
+| Assign / reassign | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
+| Submit for review | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Automatic when any recipient is external; one pending request per pack; expires after 24 h. · Control, Policy & Risk Owner: As admin. |
+| Approve | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Not their own request (server rule and database trigger); pending and not expired; reason of 10+ characters. · Control, Policy & Risk Owner: Approver role is admin only. |
+| Reject / return | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Same checks as Approve; reason of 10+ characters; the requester is not notified. · Control, Policy & Risk Owner: Approver role is admin only. |
+| Comment | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
+| Upload attachment | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
+| Download / export | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Generate a catalogue pack (CSV or text, draft). |
+| Archive | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
+| Restore | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
+| Soft delete | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Remove a schedule (row kept with deleted_ms, no restore); a schedule that sends outside the company needs a reason of 10+ characters. · Control, Policy & Risk Owner: As admin. |
+| Hard delete | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
+| Change owner | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
+| Bulk import | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
+| Bulk edit | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
+| Withdraw distribution request * | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Only the requester, while pending. · Control, Policy & Risk Owner: As admin. |
+| Verify a company email domain (four-eyes) * | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Asks; a different Company Admin approves with a reason of 10+ characters within 24 h (the requester never). A real domain, never a public mail provider, at most 20 per company, one pending request per domain (GAP-092). · Control, Policy & Risk Owner: Refused: only a Company Admin asks for or approves a company domain. |
+| Remove a company email domain * | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Reason of 10+ characters; immediate (it only makes more recipients external); schedules sent there are held until scheduled again (GAP-092). · Control, Policy & Risk Owner: Refused: only a Company Admin. |
+| Send scheduled pack by email * | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | Company Admin: Delivery is not implemented. A schedule sent inside the company whose recipients are no longer all on a verified domain is marked held, and delivery must send none of it (GAP-092). |
+| View activity * | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Platform staff are refused by every workspace route (no company in the session). · Platform Support: Platform staff are refused by every workspace route (no company in the session). |
 
 ## 6. Approval and segregation of duties
 

@@ -37,7 +37,8 @@ export function createRequest(input: { system: string; level: string; user: stri
     const system = clampText(input.system, 100); if (!system) throw new SodError("System is required.");
     if (!LEVELS.includes(input.level)) throw new SodError("Choose a valid access level.");
     const user = clampText(input.user, 100) || me.name;
-    if (hasRole(me.roleId, "employee") && !isSamePerson(user, me.name)) throw new SodError("Members can only request access for themselves.");
+    // as the server (accessRequestBlock): a Billing admin, who requests from My Work, requests for themselves only too
+    if (hasRole(me.roleId, "employee", "billing") && !isSamePerson(user, me.name)) throw new SodError("Members can only request access for themselves.");
     const reason = clampText(input.reason, 300);
     if (isPrivilegedLevel(input.level) && reason.length < 10) throw new SodError("Admin-level access needs a reason of at least 10 characters.");
     const id = "AR-" + String(ACCESS_REQUESTS.length + 3).padStart(2, "0");

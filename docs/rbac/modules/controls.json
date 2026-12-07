@@ -274,7 +274,8 @@
         "employee": "N",
         "auditor": "C",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "auditor": "Only controls shared with an engagement assigned to them while access is live, and tests linked to them (linked ids filtered); no member list or member ids."
@@ -313,7 +314,8 @@
         "employee": "N",
         "auditor": "C",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "auditor": "Only controls shared with an engagement assigned to them while access is live, and tests linked to them (linked ids filtered); no member list or member ids."
@@ -342,7 +344,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Custom control (owner: any active member) or manual test.",
@@ -377,7 +380,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Only mappings can be added; title and domain cannot be changed after creation (no route). Status, attestation and owner are separate actions.",
@@ -412,7 +416,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": [
@@ -434,7 +439,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Same route as Change owner.",
@@ -464,7 +470,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": [
@@ -486,7 +493,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Exceptions only: a pending request (14 days), not its requester and not the control owner; reason of at least 10 characters.",
@@ -526,7 +534,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Exceptions only, same conditions as Approve.",
@@ -556,7 +565,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": [
@@ -578,7 +588,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": [
@@ -600,7 +611,8 @@
         "employee": "N",
         "auditor": "C",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Export in the table toolbar: the server builds the file from the list (filters applied), audited data.exported. The Statement of Applicability, the cross-framework matrix and a control's workpaper (built in the browser, recorded first) use the same Controls export permission. Phase 3c-1: the Tests table and the cross-framework matrix have the toolbar Export too (the test's evidence items, employees' accounts, are never in the file).",
@@ -702,7 +714,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": [
@@ -724,7 +737,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": [
@@ -746,7 +760,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Tests only: deactivating a manual test (kept as removed), not by the owner of a control the test covers. Controls cannot be deleted; integration tests go when the integration is disconnected.",
@@ -786,7 +801,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": [
@@ -813,7 +829,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "To any other active member; never to themselves (another admin or owner assigns it to them).",
@@ -853,7 +870,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Adopt up to 200 controls from the shared library at once (no file import).",
@@ -883,7 +901,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Assign owner to the selected controls: each through POST ws/controls/<id>/owner (admin or owner, never themselves, frozen populations refused), each audited control.owner.changed; outcomes per control.",
@@ -918,7 +937,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Only when they are the control's named owner.",
@@ -949,7 +969,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Only the named control owner, only when no test is linked, reason of at least 10 characters. Pass also needs at least one evidence item linked to the control and accepted by someone other than its owner.",
@@ -990,7 +1011,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "One pending request per control; reason, compensating control and expiry up to 12 months.",
@@ -1021,7 +1043,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Only the requester, while pending.",
@@ -1052,7 +1075,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {},
       "sources": [
@@ -1085,7 +1109,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Re-evaluates the controls' status from the recorded results and stamps when (GAP-006); never changes when a result was recorded; no test is executed.",
@@ -1122,7 +1147,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Manual tests only; note of at least 10 characters; not by the owner of a control the test covers.",
@@ -1164,7 +1190,8 @@
         "employee": "N",
         "auditor": "C",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "WS4: an evidence request for this control to an eligible colleague (never themselves), with a due date and instructions; also the bulk action, one request per selected control.",
@@ -1203,7 +1230,8 @@
         "employee": "N",
         "auditor": "C",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "super": "Platform staff are refused by every workspace route (no company in the session).",

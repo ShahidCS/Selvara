@@ -499,7 +499,8 @@
         "employee": "N",
         "auditor": "C",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "auditor": "Only engagements they are assigned to while the grant is live today: as the lead named by the grant or as an auditor management assigned besides the lead (owner decision 2026-12-06, item 8), compared by user id. Member ids are removed (names kept). Other engagements, including other engagements of their own firm, are not returned.",
@@ -551,7 +552,8 @@
         "employee": "N",
         "auditor": "C",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "auditor": "Same data as the list: only engagements they are assigned to while live, without internal user ids (createdById, ownerId, byId, draftedById removed); the lead and the assigned auditors by name, and whether they are the lead. Any other id answers 404 on auditor routes."
@@ -580,7 +582,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "auditor": "Refused by manageBlock (admin or owner only)."
@@ -609,7 +612,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Changes happen through the engagement's actions (share, PBC requests, populations, stages). Name, framework, scope and auditor text cannot be edited after creation (no route). Refused once the engagement is Complete.",
@@ -640,7 +644,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "A completed engagement is locked for every management route; an accepted finding (linked issue) cannot be declined or re-linked.",
@@ -670,7 +675,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Assigning = naming the lead external auditor (Grant auditor access), assigning more auditors besides the lead while access is live (owner decision 2026-12-06, item 8: see \"Assign an auditor besides the lead\"), or a PBC request owner when the request is added. The lead and PBC owners cannot be reassigned later (no route); a live grant cannot move to another auditor; after expiry or revocation it can be granted again.",
@@ -710,7 +716,8 @@
         "employee": "N",
         "auditor": "C",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "auditor": "Drafting a finding submits it for management's decision: any auditor assigned to the engagement (the lead or another), while access is live and the engagement is not Complete.",
@@ -751,7 +758,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Accept a drafted (or open, unlinked) finding into a real issue; not on a completed engagement.",
@@ -781,7 +789,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Decline a drafted finding with a reason of at least 10 characters; the auditor is notified."
@@ -810,7 +819,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": []
@@ -826,7 +836,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": []
@@ -842,7 +853,8 @@
         "employee": "N",
         "auditor": "C",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Export in the table toolbar (phase 3c-1): the server builds the file from the module's list (filters applied), audited data.exported; no step-up by default (a company admin may add one at once). Draft engagement report (text) and the risk register snapshots management shared with the engagement (GAP-021).",
@@ -953,7 +965,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": []
@@ -969,7 +982,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": []
@@ -985,7 +999,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": []
@@ -1001,7 +1016,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": []
@@ -1017,7 +1033,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": []
@@ -1033,7 +1050,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": []
@@ -1049,7 +1067,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": []
@@ -1066,7 +1085,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "One active member with the Auditor role; end date a real day, not past, at most 180 days ahead; not while already granted (again after a revocation or expiry); not on a completed engagement.",
@@ -1107,7 +1127,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "While access is granted and the engagement is not complete, with a reason of 10+ characters. Access ends at once for the lead and every assigned auditor; the engagement keeps its stage and is not completed; drafted findings and open information requests stay for management; access can be granted again, and the new grant starts with no assigned auditors (GAP-024, owner decision 2026-12-06, item 8).",
@@ -1143,7 +1164,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Owner decision 2026-12-06 (item 8): an active member with the Auditor role, while the engagement's access is live (they share the lead's window and have no date of their own); not the lead, not already assigned, at most 20 besides the lead; not on a completed engagement. Recorded as audit.auditor.assigned; they are told.",
@@ -1185,7 +1207,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "One assigned auditor, never the lead (revoking access ends everyone's), with a reason of 10+ characters. Only their access ends: the lead and the other assigned auditors keep theirs. Recorded as audit.auditor.removed with the reason; they are told that it ended, not why.",
@@ -1227,7 +1250,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Known control, evidence or policy ids, and risk register snapshots (shared only this way, GAP-021); at most 500 per kind; not on a completed engagement. Phase 4c follow-up: evidence submitted for an engagement-level evidence request is shared with that engagement by the same path, recorded with the assignee as actor."
@@ -1262,7 +1286,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Company Admins only (they read the log): one period per engagement, calendar days where they are, the first day on or before today, at most 3 years; sharing another replaces it; Stop sharing removes it. Not on a completed engagement. Recorded as audit.log.shared / audit.log.unshared; the auditor is told while their access is live. GAP-071.",
@@ -1298,7 +1323,8 @@
         "employee": "N",
         "auditor": "C",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "auditor": "Any auditor assigned to the engagement (the lead or another), while access is live, once a period is shared: newest first, 200 entries a page, on request (nothing is read by opening the tab); entries that name another engagement are left out; names, never member ids. Each page read is recorded (audit.log.read). GAP-071.",
@@ -1345,7 +1371,8 @@
         "employee": "N",
         "auditor": "C",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Phase 4c follow-up: from the engagement page, for any engagement of the company that is not complete: a title (\"Q3 board minutes\"), the assignee, a due date, instructions and optional expected types (Evidence section 20 rules). The submitted evidence is shared with the engagement (audit.shared.added).",
@@ -1382,7 +1409,8 @@
         "employee": "N",
         "auditor": "C",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "auditor": "Any auditor assigned to the engagement (the lead or another), access live, engagement not Complete; at least 5 characters.",
@@ -1413,7 +1441,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Open requests only; response of at least 5 characters; the auditor is notified."
@@ -1443,7 +1472,8 @@
         "employee": "N",
         "auditor": "C",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Only an Answered request (so an unanswered one cannot be closed by management).",
@@ -1490,7 +1520,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Status cycles Requested → Outstanding → Received → Requested; not on a completed engagement."
@@ -1520,7 +1551,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Locks the controls, evidence and policies shared with the engagement until it is complete: changes and deletions are refused (409, naming the engagement) and each refusal is recorded as audit.populations.change_refused (GAP-025). No unfreeze; completing releases it."
@@ -1550,7 +1582,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Planned → Fieldwork → Reporting; the move is remembered for Undo."
@@ -1575,7 +1608,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Only the latest move, only by the person who made it, only while the engagement is still at that stage, never back to Planned while access is live; a completed engagement stays locked.",
@@ -1611,7 +1645,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Refused while a drafted finding awaits a decision or an information request is Open; reason of 10+ characters when findings are open or PBC items not Received; with live access it must be \"Complete & end auditor access\". Ends the lead's and every assigned auditor's access.",
@@ -1653,7 +1688,8 @@
         "employee": "N",
         "auditor": "C",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "super": "Platform staff are refused by every workspace route (no company in the session).",

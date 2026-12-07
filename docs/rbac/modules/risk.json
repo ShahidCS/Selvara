@@ -370,7 +370,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "super": "Platform staff are refused by every workspace route (wsRoute: platform sessions have no company). A support session reads only a company's members, sign-in setting and audit log, never this module.",
@@ -427,7 +428,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "employee": "Not in the risk module (ROLE_MODS). My Work lists treatment actions assigned to them (risk title hidden); Update (Low batch 4b; in the demonstration too since 2026-12-06) adds a progress note or marks the action done. Overview receives anonymised risk rows (no id, title or owner).",
@@ -452,7 +454,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Starts Open / Draft; owner chosen from members whose role opens Risk or My Work (default: the creator); treatment Mitigate, Transfer or Avoid (Accept is refused: it is recorded through the acceptance workflow, GAP-031).",
@@ -488,7 +491,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Scores (six together, explicit Save; saving makes the person last editor), mapped controls, treatment actions, interested parties; the owner through Change owner. Title, description and category have no edit route (only an import update). A Closed risk is final (GAP-030).",
@@ -524,7 +528,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "A material change to an Approved risk (scores, mapped controls, treatment actions added or cancelled, the owner, content an import changes) returns its review to Draft and clears the approver (risk.review.reset); ticking an action done does not. A Closed risk cannot be changed. A residual change also re-checks an acceptance and may withdraw it (risk back to Open).",
@@ -560,7 +565,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Assigns the risk owner when creating a risk and an owner for each new treatment action (a member whose role opens Risk or My Work). An existing risk's owner is changed through Change owner (admins and owners) or an import update approved by another admin; offboarding moves a leaver's risks and open actions to the successor. An action's owner cannot otherwise be changed.",
@@ -591,7 +597,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Only an open risk in Draft or Changes requested with at least one mapped control, and not an Expired one (accept it again or reopen it, GAP-033); status becomes In review and the person is recorded as submitter.",
@@ -622,7 +629,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Only a Submitted risk, and not by its last editor or submitter."
@@ -651,7 +659,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Request changes on a Submitted risk only, with a note; the submitter is told. No self-exclusion on returning."
@@ -680,7 +689,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": [
@@ -702,7 +712,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {
         "admin": "Board minutes are recorded as a reference or file NAME only; no file is uploaded."
@@ -726,7 +737,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Export in the table toolbar: the server builds the file from the list (filters applied), audited data.exported.",
@@ -792,7 +804,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": [
@@ -814,7 +827,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": [
@@ -836,7 +850,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": [
@@ -858,7 +873,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {
         "super": "No role deletes a risk. The retention purge (system job, deletion switched on only with a second super admin's approval) removes closed risks after the retention period."
@@ -887,7 +903,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Directly (POST ws/risks/:id/owner): a reason of 10+ characters; an active member whose role opens Risk or My Work (never a removed person), never oneself; audited as risk.owner.changed; the person becomes last editor; an Approved risk returns to Draft (GAP-030). Also by an import update a different admin approves. Not on a Closed risk.",
@@ -928,7 +945,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Up to 5,000 rows; rows re-validated on the server; new ids apply at once (Open / Draft, never accepted, treatment Accept becomes Mitigate); a file that updates any existing id is staged until a different admin approves; status in the file is ignored, and an update never sets treatment Accept (GAP-031).",
@@ -964,7 +982,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Assign owner to the selected risks with a reason: each through POST ws/risks/<id>/owner (never themselves; an approved risk back to Draft), each audited risk.owner.changed. Also: importing a file that updates risk ids (a second admin approves).",
@@ -1005,7 +1024,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Residual up to High (15); an Open, In review (approved) or Expired risk; not the risk owner, last editor or submitter; not while Submitted; rationale required; expiry at most 12 months (default 12 months). Effective at once. The acceptance names them and their app role (\"Casey Morgan, Company Admin\"); the ladder title is recorded only as what the band requires (GAP-034). Accepting an Expired risk keeps its old acceptance as invalidated (GAP-033).",
@@ -1047,7 +1067,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Board evidence (BRD-YYYY-NN, decision date not in the future and at most 90 days old, approving body, minutes reference), reason of 20+ characters, expiry at most 12 months; not owner, last editor or submitter. Not effective until verified by a second person."
@@ -1082,7 +1103,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Not the recorder, the risk owner, the last editor or the submitter; reason of 10+ characters; within 72 hours. A residual change before verification cancels it.",
@@ -1118,7 +1140,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Only the person who recorded it.",
@@ -1145,7 +1168,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Open risk only (an accepted or Expired risk must be reopened first), not while Submitted, no open treatment actions; not the last editor; not the risk owner when the risk has treatment actions. Closed is final.",
@@ -1181,7 +1205,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Accepted or Expired risks only; optional reason; the acceptance is kept as invalidated (an expired one with \"expired on <date>; reopened ...\"), a pending Board acceptance on an Expired risk is withdrawn, treatment becomes Mitigate and the person becomes last editor. A Closed risk cannot be reopened.",
@@ -1208,7 +1233,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Not the importer; reason of 10+ characters; within 72 hours. Approving applies the staged rows once, with the importer as last editor."
@@ -1238,7 +1264,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "An admin who could decide the request now (not its importer, pending, within 72 hours), or its importer. Row by row: each changed field's current and imported value, the unchanged count, changed since staging; every value of a new risk; people by name. Not audited (like the other approval details); the decision is.",
@@ -1275,7 +1302,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Only the importer, while pending.",
@@ -1302,7 +1330,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "SHA-256 sealed copy; downloads are audited."
@@ -1332,7 +1361,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {},
       "sources": [
@@ -1355,7 +1385,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Reason of 10+ characters; a done or cancelled action cannot be cancelled."
@@ -1381,14 +1412,16 @@
         "employee": "C",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "C"
       },
       "notes": {
         "admin": "Refused (\"You can open Risk: update it there.\"): the owner path is only for roles that cannot open Risk; in the register they tick the action done.",
         "owner": "As Company Admin.",
         "analyst": "As Company Admin.",
         "employee": "Low batch 4b (in the demonstration too, owner decision 2026-12-06): an open action they own on a risk that is not closed: a progress note (1 to 1,000 characters, at most 100) or Mark done. Done does not make them the risk's last editor and cannot be undone there (reopening stays in the register). Another person's action is not found (404 in production).",
-        "auditor": "No My Work."
+        "auditor": "No My Work.",
+        "billing": "Low batch 4b (in the demonstration too, owner decision 2026-12-06): an open action they own on a risk that is not closed: a progress note (1 to 1,000 characters, at most 100) or Mark done. Done does not make them the risk's last editor and cannot be undone there (reopening stays in the register). Another person's action is not found (404 in production)."
       },
       "sources": [
         {
@@ -1425,7 +1458,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "super": "Platform staff are refused by every workspace route (no company in the session).",

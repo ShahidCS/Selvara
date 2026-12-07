@@ -290,7 +290,8 @@
         "employee": "Y",
         "auditor": "N",
         "vendor": "C",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "super": "Platform staff never open a company's workspace modules (wsRoute refuses a platform session); a support session reads only the company's members, sign-in setting and audit log (support.ts).",
@@ -334,7 +335,8 @@
         "employee": "Y",
         "auditor": "N",
         "vendor": "C",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "vendor": "Only a questionnaire sent to them."
@@ -363,7 +365,8 @@
         "employee": "Y",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Import a questionnaire (name, 1 to 100,000 questions, due date) or add a library answer.",
@@ -399,7 +402,8 @@
         "employee": "C",
         "auditor": "N",
         "vendor": "C",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Answer next 10, and change one answer (typed, or from a library answer), only while not Complete and not awaiting review; the person becomes an editor. Library answers are edited at any time from the answer's drawer (GAP-052); a verified one becomes unverified until verified again.",
@@ -456,7 +460,8 @@
         "employee": "C",
         "auditor": "N",
         "vendor": "C",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "A Complete (sent) questionnaire is locked. A verified library answer can be edited, which takes it off the chatbot until a different admin or owner verifies it again.",
@@ -493,7 +498,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {
         "admin": "No assignee field; anyone with questionnaire work can advance any questionnaire."
@@ -517,7 +523,8 @@
         "employee": "C",
         "auditor": "N",
         "vendor": "C",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Only when every question has an answer, not Complete and not already awaiting review; the request carries a fingerprint of the answers; the submitter becomes an editor.",
@@ -554,7 +561,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Decide q.send: not the requester, the author or any editor; reason of 10+ characters; within 24 h. Also verify a library answer they neither wrote nor edited.",
@@ -594,7 +602,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Reject q.send under the same rules (reason of 10+ characters); the questionnaire becomes editable again. Reopening a vendor's submitted answers is done from Third Parties.",
@@ -624,7 +633,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": [
@@ -646,7 +656,8 @@
         "employee": "Y",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Knowledge-base documents: file storage must be configured; at most 500 documents; type, 4 MB size, content and active content checked.",
@@ -682,7 +693,8 @@
         "employee": "C",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Export in the table toolbar (phase 3c-1): the server builds the file from the module's list (filters applied), audited data.exported; no step-up by default (a company admin may add one at once). Questionnaires and the answer library. Knowledge-base documents viewed or downloaded through the server (audited file.viewed / file.downloaded when served).",
@@ -773,7 +785,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": [
@@ -795,7 +808,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": [
@@ -817,7 +831,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": [
@@ -844,7 +859,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": [
@@ -871,7 +887,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": [
@@ -893,7 +910,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": [
@@ -915,7 +933,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": [
@@ -938,7 +957,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Not the author or anyone who ever edited the answer; not already verified.",
@@ -969,7 +989,8 @@
         "employee": "C",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Only the requester, while pending.",
@@ -995,7 +1016,8 @@
         "employee": "Y",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Any knowledge-base document: PDF drawn in the viewer, email, CSV and TXT as text previews, Office files: no preview. Audited file.viewed.",
@@ -1038,7 +1060,8 @@
         "employee": "Y",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "The document's bytes as an attachment from the server; audited file.downloaded.",
@@ -1081,7 +1104,8 @@
         "employee": "Y",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "super": "Platform staff are refused by every workspace route (no company in the session).",

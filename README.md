@@ -156,7 +156,7 @@ flowchart LR
 |---|---|
 | Web app | One Next.js 16 application (Pages Router, React 19, TypeScript) in `front-end/`. The browser code only mirrors the rules; the server enforces them. |
 | Server API | Next.js API routes under `front-end/src/server`, one entry point (`src/pages/api/[...path].ts`). Every write is checked for the site's origin; every response passes a guard that strips credential fields. Without its required settings the API answers 503 and the demonstration is unaffected. |
-| Database | Supabase Postgres. Migrations <!-- generated:migrations -->`supabase/migrations/0001` to `0032`<!-- /generated:migrations -->. Workspace records live in one generic table (`ws_records`, per company), platform records in `platform_records`. The server refuses to run on an older schema. |
+| Database | Supabase Postgres. Migrations <!-- generated:migrations -->`supabase/migrations/0001` to `0033`<!-- /generated:migrations -->. Workspace records live in one generic table (`ws_records`, per company), platform records in `platform_records`. The server refuses to run on an older schema. |
 | Authentication | Supabase Auth for passwords and TOTP; passkeys (WebAuthn) for platform super admins, asked again to start every elevation; an authenticator app (TOTP) for vendor portal contacts after their emailed code; sessions in an HttpOnly, Secure, SameSite=Strict `__Host-` cookie. |
 | File storage | One private Supabase Storage bucket. Paths start with the company's id; files are viewed and downloaded only through the server, after the same checks as their record, and each view and download is audited (no signed storage links; CONTROLS DATA-10). The platform's signed audit checkpoints are kept under `platform/audit-checkpoints/`, which no company path, signed link or removal reaches. |
 | Background jobs | The daily retention purge (`/api/cron/purge`, Vercel Cron, `CRON_SECRET`). It is report-only for its first 30 days; switching deletion on needs two platform super admins. It also deletes companies whose approved closure has passed its 30-day export window (section 3.5), even while retention deletion is off, makes the day's signed audit checkpoint (section 2, LOG-05) and runs the evidence request reminders. The reminder job also has its own route (`/api/cron/reminders`, `CRON_SECRET`, safe hourly), not scheduled until the owner decides (docs/guides/SUPABASE.md 4l). Agent schedules, integration syncs, automatic invoicing, rate refresh and email digests are **not implemented**. |
@@ -227,7 +227,7 @@ The full list with comments is [`front-end/.env.example`](front-end/.env.example
 ### 3.4 Database
 
 - **One database per environment**, shared by all companies, with row level security per company (section 1). There are no per-tenant databases to migrate.
-- **Migrations:** run <!-- generated:migrations -->`supabase/migrations/0001` to `0032`<!-- /generated:migrations --> in order (SQL editor, or `supabase db push`). A release that needs a new migration says so in its CHANGELOG deploy notes; run it **before** approving that release.
+- **Migrations:** run <!-- generated:migrations -->`supabase/migrations/0001` to `0033`<!-- /generated:migrations --> in order (SQL editor, or `supabase db push`). A release that needs a new migration says so in its CHANGELOG deploy notes; run it **before** approving that release.
 - **Schema check:** the server reads the schema version and answers 503 (`SCHEMA_OUTDATED`) if the database is older than it needs.
 - **Least privilege:** the app connects as `selvara_app`, which cannot bypass row level security; platform writes to company data are refused by restrictive policies.
 - **Connection pooling:** connect through the provider's transaction pooler (port 6543), as `selvara_app.<project-ref>`.
@@ -335,6 +335,7 @@ More cases: [SUPABASE.md](docs/guides/SUPABASE.md), "Troubleshooting".
 | External Auditor (`auditor`) | Company, limited to engagements management grants, until the grant expires | Audit firms | Invitation or role change, then engagement access | As above |
 | Vendor Contact (`vendor`) | Only the questionnaires sent to them | Suppliers | Invitation or role change; also account-less portal visitors | As above |
 | Trust Center Viewer (`viewer`) | Trust Center only | Customers | Allowed by the database but not assignable in the app | As above |
+| Billing admin (`billing`) | Billing & Invoices, My Work, the Help centre and their own account only (lands on Billing & Invoices) | Finance or accounts payable staff | Invitation or role change approved by a second admin (owner decision 2026-12-06, migration 0033); taken away at once to a non-privileged role | As above |
 
 Platform staff never see company data, except a **read-only support session** (members, sign-in setting and audit log only) during a support grant the company's admin gave (at most 8 hours; a session at most 60 minutes). Every Admin Console change needs a live **elevation** (reason, ticket, a fresh passkey confirmation, at most 60 minutes), and the sensitive ones a second super admin.
 
@@ -347,7 +348,7 @@ Platform staff never see company data, except a **read-only support session** (m
 | Reference role | In the code | Fit |
 |---|---|---|
 | Platform Super Admin | `super` | Exact, and stricter (passkey, elevation, four-eyes, no workspace access) |
-| Tenant Owner | none: folded into Company Admin (billing is admin-only; no ownership transfer) | Missing |
+| Tenant Owner | none: folded into Company Admin (billing is for the Company Admin and the Billing admin; no ownership transfer) | Missing |
 | Tenant Admin | Company Admin | Exact |
 | Compliance Manager | Control, Policy and Risk Owner | Coarser (one role for controls, policies and risks) |
 | Risk Manager | Risk Analyst (accepts up to Medium) with Company Admin | Coarser |
@@ -363,44 +364,44 @@ Platform staff never see company data, except a **read-only support session** (m
 ✅ allowed · ⚠️ conditional · ❌ denied · N/I not implemented. This is the "View (list)" row of each module; the full matrix has every action.
 
 <!-- generated:module-access -->
-| Module | Super Admin | Support | Company Admin | Owner | Risk Analyst | Member | Auditor | Vendor | Viewer |
-|---|---|---|---|---|---|---|---|---|---|
-| [Overview](docs/guides/workflows/overview.md) | ❌ | ❌ | ✅ | ✅ | ⚠️ | ⚠️ | ⚠️ | ❌ | ❌ |
-| [My Work](docs/guides/workflows/work.md) | ❌ | ❌ | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ |
-| [Reports](docs/guides/workflows/reports.md) | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| [Frameworks](docs/guides/workflows/frameworks.md) | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ⚠️ | ❌ | ❌ |
-| [Controls & Tests](docs/guides/workflows/controls.md) | ❌ | ❌ | ✅ | ✅ | ✅ | ❌ | ⚠️ | ❌ | ❌ |
-| [Evidence](docs/guides/workflows/evidence.md) | ❌ | ❌ | ✅ | ✅ | ✅ | ❌ | ⚠️ | ❌ | ❌ |
-| [Policies](docs/guides/workflows/policies.md) | ❌ | ❌ | ✅ | ✅ | ⚠️ | ✅ | ⚠️ | ❌ | ❌ |
-| [Audits](docs/guides/workflows/audits.md) | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ⚠️ | ❌ | ❌ |
-| [Issues](docs/guides/workflows/issues.md) | ❌ | ❌ | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ |
-| [Risk Register](docs/guides/workflows/risk.md) | ❌ | ❌ | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ |
-| [People & Devices](docs/guides/workflows/people.md) | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| [Access](docs/guides/workflows/access.md) | ❌ | ❌ | ✅ | ✅ | ❌ | ⚠️ | ❌ | ❌ | ❌ |
-| [AI Governance](docs/guides/workflows/ai.md) | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| [Third Parties](docs/guides/workflows/vendors.md) | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| [Questionnaires](docs/guides/workflows/questionnaires.md) | ❌ | ❌ | ✅ | ✅ | ❌ | ✅ | ❌ | ⚠️ | ❌ |
-| [Vendor portal](docs/guides/workflows/vendor-portal.md) | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ⚠️ | ❌ |
-| [Commitments](docs/guides/workflows/commitments.md) | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| [Trust Center (admin)](docs/guides/workflows/trust.md) | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ⚠️ | ⚠️ |
-| [Public Trust Center](docs/guides/workflows/trust-public.md) | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ⚠️ |
-| [Team & Rules (users and company administration)](docs/guides/workflows/team.md) | ⚠️ | ⚠️ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| [Integrations](docs/guides/workflows/integrations.md) | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| [API, Webhooks & Custom Tests](docs/guides/workflows/api.md) | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| [AI Assistant](docs/guides/workflows/assistant.md) | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| [Billing & Invoices](docs/guides/workflows/billingws.md) | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| [Audit Logs (workspace)](docs/guides/workflows/auditlog.md) | ⚠️ | ⚠️ | ✅ | ❌ | ❌ | ❌ | ⚠️ | ❌ | ❌ |
-| [Records of Processing (RoPA)](docs/guides/workflows/ropa.md) | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| [Security Controls](docs/guides/workflows/appsec.md) | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ✅ | ❌ | ❌ |
-| [Your account (profile, security, out of office and delegation)](docs/guides/workflows/account.md) | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ⚠️ |
-| [Help centre](docs/guides/workflows/help.md) | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ⚠️ |
-| [Customers & Usage](docs/guides/workflows/admin-customers.md) | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| [Billing (platform)](docs/guides/workflows/admin-billing.md) | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| [Exchange Rates & Tax](docs/guides/workflows/admin-rates.md) | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| [MFA Resets](docs/guides/workflows/admin-mfa.md) | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| [Audit Logs (platform)](docs/guides/workflows/admin-auditlog.md) | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| [Elevated Access](docs/guides/workflows/admin-elevation.md) | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| [Platform Security](docs/guides/workflows/admin-security.md) | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| Module | Super Admin | Support | Company Admin | Owner | Risk Analyst | Member | Auditor | Vendor | Viewer | Billing admin |
+|---|---|---|---|---|---|---|---|---|---|---|
+| [Overview](docs/guides/workflows/overview.md) | ❌ | ❌ | ✅ | ✅ | ⚠️ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ |
+| [My Work](docs/guides/workflows/work.md) | ❌ | ❌ | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ⚠️ |
+| [Reports](docs/guides/workflows/reports.md) | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| [Frameworks](docs/guides/workflows/frameworks.md) | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ |
+| [Controls & Tests](docs/guides/workflows/controls.md) | ❌ | ❌ | ✅ | ✅ | ✅ | ❌ | ⚠️ | ❌ | ❌ | ❌ |
+| [Evidence](docs/guides/workflows/evidence.md) | ❌ | ❌ | ✅ | ✅ | ✅ | ❌ | ⚠️ | ❌ | ❌ | ❌ |
+| [Policies](docs/guides/workflows/policies.md) | ❌ | ❌ | ✅ | ✅ | ⚠️ | ✅ | ⚠️ | ❌ | ❌ | ❌ |
+| [Audits](docs/guides/workflows/audits.md) | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ |
+| [Issues](docs/guides/workflows/issues.md) | ❌ | ❌ | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| [Risk Register](docs/guides/workflows/risk.md) | ❌ | ❌ | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| [People & Devices](docs/guides/workflows/people.md) | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| [Access](docs/guides/workflows/access.md) | ❌ | ❌ | ✅ | ✅ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ |
+| [AI Governance](docs/guides/workflows/ai.md) | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| [Third Parties](docs/guides/workflows/vendors.md) | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| [Questionnaires](docs/guides/workflows/questionnaires.md) | ❌ | ❌ | ✅ | ✅ | ❌ | ✅ | ❌ | ⚠️ | ❌ | ❌ |
+| [Vendor portal](docs/guides/workflows/vendor-portal.md) | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ⚠️ | ❌ | ❌ |
+| [Commitments](docs/guides/workflows/commitments.md) | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| [Trust Center (admin)](docs/guides/workflows/trust.md) | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ⚠️ | ⚠️ | ❌ |
+| [Public Trust Center](docs/guides/workflows/trust-public.md) | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ⚠️ |
+| [Team & Rules (users and company administration)](docs/guides/workflows/team.md) | ⚠️ | ⚠️ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| [Integrations](docs/guides/workflows/integrations.md) | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| [API, Webhooks & Custom Tests](docs/guides/workflows/api.md) | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| [AI Assistant](docs/guides/workflows/assistant.md) | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| [Billing & Invoices](docs/guides/workflows/billingws.md) | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ |
+| [Audit Logs (workspace)](docs/guides/workflows/auditlog.md) | ⚠️ | ⚠️ | ✅ | ❌ | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ |
+| [Records of Processing (RoPA)](docs/guides/workflows/ropa.md) | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| [Security Controls](docs/guides/workflows/appsec.md) | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ |
+| [Your account (profile, security, out of office and delegation)](docs/guides/workflows/account.md) | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ⚠️ |
+| [Help centre](docs/guides/workflows/help.md) | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ⚠️ |
+| [Customers & Usage](docs/guides/workflows/admin-customers.md) | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| [Billing (platform)](docs/guides/workflows/admin-billing.md) | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| [Exchange Rates & Tax](docs/guides/workflows/admin-rates.md) | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| [MFA Resets](docs/guides/workflows/admin-mfa.md) | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| [Audit Logs (platform)](docs/guides/workflows/admin-auditlog.md) | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| [Elevated Access](docs/guides/workflows/admin-elevation.md) | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| [Platform Security](docs/guides/workflows/admin-security.md) | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
 <!-- /generated:module-access -->
 
 **The consolidated matrix** (every module and action): [`docs/rbac-matrix.md`](docs/rbac-matrix.md), with a [CSV copy](docs/rbac-matrix.csv) for audit use. Where each rule is enforced, file and line: [`docs/rbac-source-map.md`](docs/rbac-source-map.md). Findings: [`docs/rbac-gap-report.md`](docs/rbac-gap-report.md). The segregation-of-duties contract: [`docs/security/SOD_MATRIX.md`](docs/security/SOD_MATRIX.md).
@@ -505,6 +506,7 @@ Demonstration accounts exist only in the demonstration build (`NEXT_PUBLIC_API_M
 | Morgan Blake | External Auditor | `morgan.blake@demo.selvara.test` |
 | Grace Lin | Vendor Contact | `grace.lin@demo.selvara.test` |
 | Lee Park | Trust Center Visitor | `lee.park@demo.selvara.test` |
+| Robin Vale | Billing admin | `robin.vale@demo.selvara.test` |
 
 On staging, use the *Staging demo* preview for these accounts; *Staging live* is a production build.
 
@@ -548,7 +550,7 @@ Selvara/
 |---|---|
 | [`docs/guides/SUPABASE.md`](docs/guides/SUPABASE.md) | Owner setup step by step: projects, variables, email, storage, first accounts, troubleshooting |
 | [`docs/guides/workflows/`](docs/guides/workflows/README.md) | One workflow page per module (generated) |
-| [`docs/rbac-matrix.md`](docs/rbac-matrix.md) · [CSV](docs/rbac-matrix.csv) | Who can do what: every module and action against the 9 roles |
+| [`docs/rbac-matrix.md`](docs/rbac-matrix.md) · [CSV](docs/rbac-matrix.csv) | Who can do what: every module and action against the 10 roles |
 | [`docs/rbac-source-map.md`](docs/rbac-source-map.md) | Where each access rule is enforced, file and line |
 | [`docs/rbac-gap-report.md`](docs/rbac-gap-report.md) | Access-control findings, open and fixed |
 | [`docs/security/SOD_MATRIX.md`](docs/security/SOD_MATRIX.md) | Segregation-of-duties, privileged-access and credential-policy contract |

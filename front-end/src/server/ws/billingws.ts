@@ -1,5 +1,7 @@
 /* Server-only. A company's own billing (production programme group 8a; inventory group 8, section 1.6): its billing account, invoices and
-   payments as the platform keeps them (migration 0010, read through the company's own rows only). Company admins only. Decisions:
+   payments as the platform keeps them (migration 0010, read through the company's own rows only). Company admins and Billing admins only
+   (owner decision 2026-12-06: a Billing admin does here whatever a company admin does; migration 0033 lets the database accept their
+   requests too). Decisions:
    - A plan change is a request for the next period: the platform accepts it (it applies at the next invoice) or declines it. Nothing changes
      at once, and nothing is charged pro rata.
    - Paying: when the platform has a payment provider configured, an open invoice is paid on the provider's hosted page (no card data
@@ -13,11 +15,14 @@ import type { Deps } from "../types";
 import { expireEarlier } from "../admin8";
 import { invalid, missing, ok, refuse, str, txt, wsRoute, type WsHelpers } from "./common";
 
+/** Who works the company's billing: company admins and Billing admins (the database's company_billing_request accepts the same two, 0033). */
+export const BILLING_ROLES: readonly string[] = ["admin", "billing"];
 const pstoreOf = (d: Deps): PlatStore => (d.pstore ??= new MemoryPlatStore(d.store));
 const pay = (d: Deps) => (d.payments === undefined ? stripeFromEnv(process.env, d.net) : d.payments);
 
 export function billingWsRoutes(h: WsHelpers) {
-  const admin = (role: string) => refuse(role === "admin" ? null : "Only a company admin can see and change billing.");
+  // the role must also open the module (wsRoute, data/roles.json): a role outside both lists is refused before this
+  const admin = (role: string) => refuse(BILLING_ROLES.includes(role) ? null : "Only a company admin or a Billing admin can see and change billing.");
   const data = wsRoute(h, "billingws", async (d, _r, c) => {
     admin(c.actor.role);
     return ok(await pstoreOf(d).company(c.actor.tenantId, c.actor.id, d.now(), async (v) => {

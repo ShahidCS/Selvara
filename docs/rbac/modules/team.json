@@ -5,7 +5,7 @@
   "routes": [
     "/ws/team"
   ],
-  "purpose": "Company admins manage who belongs to the company and how they sign in: members and their roles, invitations, requests to join and the email domains they may come from, the account lockout preset, data retention periods and legal holds, and read-only support access grants to Selvara support. Granting admin or owner, shortening a retention period and releasing a legal hold need a second company admin. In production only the Company Admin opens it; the server checks the role on every request.",
+  "purpose": "Company admins manage who belongs to the company and how they sign in: members and their roles, invitations, requests to join and the email domains they may come from, the account lockout preset, data retention periods and legal holds, and read-only support access grants to Selvara support. Granting admin, owner or Billing admin, shortening a retention period and releasing a legal hold need a second company admin. In production only the Company Admin opens it; the server checks the role on every request.",
   "objects": [
     {
       "name": "Membership",
@@ -29,7 +29,7 @@
         "status (Pending, Accepted, Revoked, Expired)",
         "token_hash (SHA-256 of a 256-bit single-use link token)",
         "invited_by",
-        "approval_id (admin or owner invitations)",
+        "approval_id (admin, owner and Billing admin invitations)",
         "expires_ms (72 hours)",
         "link_ms"
       ],
@@ -124,7 +124,7 @@
       "from": "(none)",
       "to": "Invitation: Pending",
       "action": "Invite",
-      "by": "a Company Admin; for admin or owner only after a second Company Admin approves the team-invite request"
+      "by": "a Company Admin; for admin, owner or Billing admin only after a second Company Admin approves the team-invite request"
     },
     {
       "from": "Invitation: Pending",
@@ -142,7 +142,7 @@
       "from": "Membership: Active (role A)",
       "to": "Membership: Active (role B)",
       "action": "Change role",
-      "by": "a Company Admin, never for their own role; admin or owner only through a team-role request approved by another admin who is not the member"
+      "by": "a Company Admin, never for their own role; granting admin, owner or Billing admin, or taking away admin or owner, only through a team-role request approved by another admin who is not the member"
     },
     {
       "from": "Membership: Active",
@@ -191,18 +191,19 @@
     "**Person** (signed out) asks to join with name, work email, password and the company code → the server answers 202 whatever happens (codes and emails cannot be probed); a disposable address is refused and an address outside the company's email domains is told by email to ask for an invitation → a pending request appears in Team & Rules, Members.",
     "**Company Admin** approves or rejects with a reason of 10+ characters (a request that matches an earlier rejection or removal is flagged) → the person becomes an active Member or the membership is marked Removed → the person is emailed the outcome when email is set up.",
     "**Company Admin** invites an email as analyst, employee, auditor or vendor → the invitation (72 hours, single use, only its hash stored) is emailed; the link is never shown in the browser.",
-    "**Company Admin** invites as admin or owner, or changes a member's role to admin or owner → a Team request appears under Requests → **another Company Admin** (not the requester, not the member) approves with a reason → the role changes, or the invitation is created and an admin sends it, in the same transaction.",
-    "**Company Admin** changes a member between analyst, employee, auditor and vendor → applied at once (never their own role) and audited. A change that gives or takes away admin or owner → a team-role request → **a different Company Admin** (not the member) approves within 72 hours → applied and audited.",
+    "**Company Admin** invites as admin, owner or Billing admin, or changes a member's role to one of them → a Team request appears under Requests → **another Company Admin** (not the requester, not the member) approves with a reason → the role changes, or the invitation is created and an admin sends it, in the same transaction.",
+    "**Company Admin** changes a member between analyst, employee, auditor and vendor, or from Billing admin to one of them → applied at once (never their own role) and audited. A change that gives admin, owner or Billing admin, or takes away admin or owner → a team-role request → **a different Company Admin** (not the member) approves within 72 hours → applied and audited.",
     "**Company Admin** sets the lockout preset, the email domains, a longer retention period or a legal hold → applied at once and audited; a shorter period or a hold release becomes a request for another admin.",
     "**Company Admin** gives Selvara support a read-only grant (reason, 1 to 8 hours) → **Platform Super Admin or Support** opens a support session in the Admin Console (reason, ticket, at most 60 minutes) and reads members, the lockout preset and the audit log → every start, view and end is in the company's audit log → any Company Admin can revoke the grant, which ends the session at once."
   ],
   "sod": [
     "Nobody changes their own role, decides their own request to join, or approves or rejects their own Team request (rules.ts approvalBlock, roleChangeBlock); the database trigger approval_vote_guard also refuses a vote by the requester or a forbidden person.",
-    "Granting or inviting admin or owner needs one approval by another Company Admin who is neither the requester nor the member; with no eligible second admin the request is refused. The platform owner's SQL function add_company_admin is the documented out-of-band way to add a second admin (audited as 'Platform owner').",
+    "Granting or inviting admin, owner or Billing admin needs one approval by another Company Admin who is neither the requester nor the member; with no eligible second admin the request is refused. The platform owner's SQL function add_company_admin is the documented out-of-band way to add a second admin (audited as 'Platform owner').",
     "Shortening a retention period needs a different admin; releasing a legal hold needs an admin other than the requester and the admin who placed it.",
     "One approval completes a request; a rejection ends it (ask again); requests expire after 72 hours. The approved change is re-checked when applied: a role or setting that changed meanwhile rolls the vote back (409).",
     "Any change that gives or takes away admin or owner needs a second admin (not the requester, not the member), since v0.4.6. Before, a demotion applied at once, and the demoted person could then be offboarded by one admin (GAP-063, fixed).",
-    "Only the requester withdraws a pending request."
+    "Only the requester withdraws a pending request.",
+    "Billing admin (owner decision 2026-12-06): granting it, by invitation or by role change, needs a second, different Company Admin (the requester and the member never approve; an owner, analyst or Billing admin cannot open Team). Taking it away follows the role given: to admin or owner with a second admin, to any other role at once. A Billing admin approves nothing, anywhere."
   ],
   "deletion": [
     "Members are never deleted here: a rejected request or an offboarded member keeps its membership row with status Removed (offboarding is in People). A removed person may ask to join again or be invited, which reopens the row.",
@@ -333,7 +334,7 @@
     },
     {
       "q": "Role change: when is four-eyes required?",
-      "a": "When the change gives or takes away admin or owner (the old or the new role is privileged): a team-role request approved by another Company Admin who is neither the requester nor the member (since v0.4.6; before, only granting needed it). Changes between analyst, employee, auditor and vendor apply at once. Nobody changes their own role; one open request per member; requests expire after 72 hours. In a company with exactly two admins neither can demote the other without a third admin to approve."
+      "a": "When the change gives admin, owner or Billing admin, or takes away admin or owner: a team-role request approved by another Company Admin who is neither the requester nor the member (since v0.4.6; before, only granting needed it). Changes between analyst, employee, auditor and vendor, and from Billing admin to one of them, apply at once. Nobody changes their own role; one open request per member; requests expire after 72 hours. In a company with exactly two admins neither can demote the other without a third admin to approve."
     },
     {
       "q": "What is the last-admin rule?",
@@ -399,7 +400,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "super": "Read-only, from the Admin Console, only during a live support session (reason, ticket, at most 60 minutes) on the company's live support grant (at most 8 hours): the members list (including pending people and work emails) and the lockout preset. Not invitations, requests, email domains, retention or grants. Every view is written to the company's audit log.",
@@ -444,7 +446,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "super": "Read-only, from the Admin Console, only during a live support session (reason, ticket, at most 60 minutes) on the company's live support grant (at most 8 hours): the members list (including pending people and work emails) and the lockout preset. Not invitations, requests, email domains, retention or grants. Every view is written to the company's audit log.",
@@ -480,10 +483,11 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
-        "admin": "Invite a person by email. Analyst, employee, auditor and vendor at once; admin or owner only after another Company Admin approves (refused if there is no eligible second admin); one pending invitation per email; the viewer role cannot be invited."
+        "admin": "Invite a person by email. Analyst, employee, auditor and vendor at once; admin, owner or Billing admin only after another Company Admin approves (refused if there is no eligible second admin); one pending invitation per email; the viewer role cannot be invited."
       },
       "sources": [
         {
@@ -493,7 +497,7 @@
         },
         {
           "file": "front-end/src/server/core.ts",
-          "find": "if (isPrivilegedRole(role)) {",
+          "find": "if (grantNeedsSecondAdmin(role)) {",
           "what": "admin/owner invitation becomes a team-invite request"
         },
         {
@@ -505,6 +509,11 @@
           "file": "supabase/migrations/0005_team_changes.sql",
           "find": "create unique index if not exists invitations_one_pending",
           "what": "one pending invitation per email (database)"
+        },
+        {
+          "file": "front-end/src/lib/rules.ts",
+          "find": "export const grantNeedsSecondAdmin = (role: string): boolean =>",
+          "what": "inviting as admin, owner or Billing admin needs a second admin"
         }
       ]
     },
@@ -519,7 +528,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Company settings: the lockout preset and the email domains apply at once; a longer retention period applies at once, a shorter one waits for another admin and never goes below the minimum. Every change is audited."
@@ -553,10 +563,11 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
-        "admin": "An applied role or retention period can only be changed by a new change (four-eyes again when the new role is admin or owner or the period is shorter); approved requests are never edited in place."
+        "admin": "An applied role or retention period can only be changed by a new change (four-eyes again when the new role is admin, owner or Billing admin or the period is shorter); approved requests are never edited in place."
       },
       "sources": [
         {
@@ -582,10 +593,11 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
-        "admin": "Change a member's role: never their own; one open request per member. Any change that gives or takes away admin or owner needs another admin (not the member) to approve; changes between other roles apply at once. At least one admin always remains."
+        "admin": "Change a member's role: never their own; one open request per member. Any change that gives admin, owner or Billing admin, or takes away admin or owner, needs another admin (not the member) to approve; changes between other roles (and from Billing admin to them) apply at once. At least one admin always remains."
       },
       "sources": [
         {
@@ -595,7 +607,7 @@
         },
         {
           "file": "front-end/src/server/core.ts",
-          "find": "if (!isPrivilegedRole(to) && !isPrivilegedRole(m.role)) {",
+          "find": "if (!roleChangeNeedsSecondAdmin(m.role, to)) {",
           "what": "only changes between non-privileged roles apply at once"
         },
         {
@@ -607,6 +619,11 @@
           "file": "front-end/src/lib/rules.ts",
           "find": "export function roleChangeBlock(",
           "what": "self, last-admin and pending rules"
+        },
+        {
+          "file": "front-end/src/lib/rules.ts",
+          "find": "export const roleChangeNeedsSecondAdmin = (from: string, to: string): boolean =>",
+          "what": "granting admin, owner or Billing admin, or taking away admin or owner, needs a second admin"
         }
       ]
     },
@@ -621,10 +638,11 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
-        "admin": "Created automatically for admin or owner invitations and role grants, shorter retention periods and legal hold releases; the requester must have an eligible second admin."
+        "admin": "Created automatically for admin, owner and Billing admin invitations and role grants, shorter retention periods and legal hold releases; the requester must have an eligible second admin."
       },
       "sources": [
         {
@@ -650,7 +668,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Not the requester, not the member concerned, not the admin who placed a hold being released, one vote each, before the 72-hour expiry, with a reason of 10+ characters. The database trigger also refuses the requester and forbidden people."
@@ -689,7 +708,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Same people rules as approving (the requester cannot reject their own request; they withdraw it); a reason of 10+ characters; a rejection ends the request."
@@ -718,7 +738,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": []
@@ -734,7 +755,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": []
@@ -750,7 +772,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Export on the member and invitation tables: built by the server from GET team/members and team/invitations (company admins only), a fresh code from an authenticator app or a passkey first, audited data.exported. Phase 3c-1: the four-eyes requests (Requests tab) export too, under their own export permission (Four-eyes requests; company admins only) with a step-up by default: request, kind, title, requested by, status, requested, expires, decided by (names; never the reasons)."
@@ -844,7 +867,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": []
@@ -860,7 +884,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": []
@@ -876,7 +901,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Revoke a pending, unexpired invitation (kept as Revoked, token hash cleared). Removing a member is People › Offboard (extra action below)."
@@ -905,7 +931,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": []
@@ -921,7 +948,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": []
@@ -937,7 +965,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": []
@@ -953,7 +982,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": []
@@ -970,7 +1000,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Approve (joins as Member) or reject, with a reason of 10+ characters; never their own request; a request matching an earlier rejection or removal is flagged."
@@ -1000,7 +1031,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Only for a pending, unexpired invitation; the old link stops working; the new link is emailed, never shown."
@@ -1030,7 +1062,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Only the requester, while the request is pending."
@@ -1060,7 +1093,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {},
       "sources": [
@@ -1088,7 +1122,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {},
       "sources": [
@@ -1111,7 +1146,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Request only; a different Company Admin approves it under Requests, and only then is it trusted; refused when no other admin exists. An exact IPv4 address or one /24, at most 20 per company."
@@ -1141,7 +1177,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {},
       "sources": [
@@ -1164,7 +1201,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Lower (or raise back) the company's upload limit, 1 to 4 MB in whole megabytes, never above 4 MB (owner's decision D3, WS5); applies to every upload surface of the company; audited with before and after."
@@ -1199,7 +1237,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Reason of 10+ characters; longer at once; shorter through a team-retention request approved by a different admin; never below the minimum or above 240 months."
@@ -1239,7 +1278,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {},
       "sources": [
@@ -1262,7 +1302,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Request only; a Company Admin other than the requester and the admin who placed the hold approves; refused if no such admin exists."
@@ -1292,7 +1333,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Reason of 10+ characters; 1 to 8 hours; one live grant at a time."
@@ -1327,7 +1369,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {},
       "sources": [
@@ -1355,7 +1398,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "In the People module: not themselves; password confirmed in the last 5 minutes; owned items transferred to another admin or owner; a privileged person needs a second admin or owner; never the last admin.",
@@ -1391,7 +1435,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "super": "Platform staff are refused by every workspace route (no company in the session).",
@@ -1433,7 +1478,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Removing a role applies at once (export.permission.narrowed); adding one is a request a different company admin approves (export.permission.widened); the requester never approves; company admins always keep it."
@@ -1473,7 +1519,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Phase 3c-1 (owner decision D1 of phase 3): adding an export to the step-up list applies at once (export.stepup.tightened); taking one off is a request a different company admin approves (export.stepup.relax, export.stepup.relaxed); the requester never approves. Default: personal data and the workspace's configuration. The server decides every export from the setting."
@@ -1523,7 +1570,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Phase 3c-1c (owner decision 1): an export holding a secret-looking value is refused and flagged (export-flag record, export.secret.flagged, a notice and a My Work decision for every other company admin; never the value). A company admin other than the person who asked decides, never their own flag: allow once (the same dataset and filters, once within 24 hours, values included; export.secret.allowed, export.secret.used), refuse, block this person or block for the whole company (their or everyone's flagged exports then refused at once)."
@@ -1573,7 +1621,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Phase 3c-1c: a request (export.secret.unblock, 72 hours, a reason, one per block) a different company admin approves; never the requester, an owner or the blocked person; applied only on approval (export.secret.unblocked, the blocks before and after). Nobody asks to lift a block on their own exports."
@@ -1611,12 +1660,12 @@
       "evidence": [
         {
           "file": "front-end/src/server/core.ts",
-          "find": "if (!isPrivilegedRole(to) && !isPrivilegedRole(m.role)) {",
+          "find": "if (!roleChangeNeedsSecondAdmin(m.role, to)) {",
           "what": "the fix: only changes between non-privileged roles apply at once"
         },
         {
           "file": "front-end/src/server/core.ts",
-          "find": "const title = isPrivilegedRole(to) ? `Grant ${to} to ${who.person}` : `Change ${who.person} from ${m.role} to ${to}`;",
+          "find": "const title = grantNeedsSecondAdmin(to) ? `Grant ${to} to ${who.person}` : `Change ${who.person} from ${m.role} to ${to}`;",
           "what": "a demotion becomes a team-role request for a second admin"
         },
         {

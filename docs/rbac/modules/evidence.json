@@ -319,7 +319,8 @@
         "employee": "N",
         "auditor": "C",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "auditor": "Only evidence shared with an engagement assigned to them while access is live; collector and reviewer names kept, member ids and storage paths removed.",
@@ -374,7 +375,8 @@
         "employee": "N",
         "auditor": "C",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "auditor": "Only evidence shared with an engagement assigned to them while access is live; collector and reviewer names kept, member ids and storage paths removed.",
@@ -404,7 +406,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "They become the collector.",
@@ -435,7 +438,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Any item, not only their own; the collector never changes.",
@@ -471,7 +475,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Allowed directly (edit, new version or add a file), but the acceptance is withdrawn and a new review is needed; earlier content is not kept. Removing a file from accepted evidence is refused.",
@@ -502,7 +507,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": [
@@ -524,7 +530,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": [
@@ -546,7 +553,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Accept: not a contributor (collector, versioner, attacher), not already accepted. Also approves a deletion request as a different admin than the requester. WS4: never the assignee of an evidence request the evidence answers; a decision closes (Accepted) or returns (Rejected) that request.",
@@ -598,7 +606,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Reject with a note of at least 10 characters, when not a contributor; also rejects a deletion request (different admin). WS4: never the assignee of an evidence request the evidence answers; a decision closes (Accepted) or returns (Rejected) that request.",
@@ -640,7 +649,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": [
@@ -662,7 +672,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Any item; returns it to Pending review.",
@@ -698,7 +709,8 @@
         "employee": "N",
         "auditor": "C",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Export in the table toolbar: the server builds the file from the list (filters applied), audited data.exported. File downloads are served by the server and audited (file.downloaded).",
@@ -795,7 +807,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": [
@@ -817,7 +830,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": [
@@ -839,7 +853,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Four-eyes: one admin requests with a reason, a different admin approves within 72 hours; refused while a legal hold covers evidence."
@@ -888,7 +903,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "WS10: no person deletes a single file any more. Remove keeps the file (a new version); bytes go only with the two-admin deletion of the whole item (Soft delete row: every version's files) or with the retention purge. The evidence record itself is never hard-deleted by a person."
@@ -927,7 +943,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": [
@@ -949,7 +966,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": [
@@ -971,7 +989,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Assign reviewer to the selected evidence: each through POST ws/evidence/<id>/reviewer (a writer; the reviewer a Company Admin, Owner or Risk Analyst who is not a contributor, GAP-013), audited evidence.reviewer.assigned, the reviewer told; SoD applies again when they decide.",
@@ -1012,7 +1031,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Reason of at least 15 characters; one pending request per item; refused while a legal hold covers evidence; refused, with the day it becomes deletable, while the item is younger than the company's retention period, except an item uploaded by mistake (asked within 30 days of upload as uploaded in error or as data that must not be kept)."
@@ -1052,7 +1072,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "A different admin from the requester, within 72 hours, reason of at least 10 characters. Approving is refused while a legal hold covers evidence (rejecting still works), and when the retention period, as it stands then, has not ended (except the uploaded-by-mistake exception, audited as evidence.deleted.uploaded_in_error)."
@@ -1102,7 +1123,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Only the admin who requested it, while pending."
@@ -1127,7 +1149,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Adds a history entry with a note and resets the review. WS10: removing a file also makes a new version (a note of 10 to 300 characters is required); the removed file stays viewable and downloadable from the version history.",
@@ -1169,7 +1192,8 @@
         "employee": "N",
         "auditor": "C",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Any file: PDF and pictures drawn in the viewer, email, CSV and TXT as text previews built on the server, Office files: no preview (download only). Audited file.viewed when served. WS10: also the files of earlier versions (kept when removed), with the same rule, audited against that version.",
@@ -1222,7 +1246,8 @@
         "employee": "N",
         "auditor": "C",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "The file's bytes as an attachment from Selvara's server (no storage link). Audited file.downloaded when served. WS10: also the files of earlier versions (kept when removed), with the same rule, audited against that version.",
@@ -1271,7 +1296,8 @@
         "employee": "N",
         "auditor": "C",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "super": "Platform staff are refused by every workspace route (no company in the session).",
@@ -1319,7 +1345,8 @@
         "employee": "N",
         "auditor": "C",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "super": "Platform staff are refused by every workspace route (no company in the session).",
@@ -1379,7 +1406,8 @@
         "employee": "C",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Only the current assignee, while the request is Open, returned or Overdue. Files pass the platform's upload check and the request's expected types.",
@@ -1417,7 +1445,8 @@
         "employee": "N",
         "auditor": "C",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Only the requester, with a reason of at least 10 characters; reassigning while it waits for the assignee (not while submitted), cancelling while it is not finished. The old and new assignee and the co-requesters are told; unsubmitted drafts are discarded. Phase 4c follow-up: any company admin may also cancel an External Auditor's engagement-level request whose engagement is no longer live (the requester is told).",
@@ -1454,7 +1483,8 @@
         "employee": "N",
         "auditor": "C",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Never: a company admin's or owner's duplicate is refused, naming and linking the open request.",
@@ -1496,7 +1526,8 @@
         "employee": "N",
         "auditor": "C",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "auditor": "Phase 4c follow-up: a co-requester still on the request, with a reason of at least 10 characters, while it is not finished; the due date stays; the requester and the assignee are told; audited evidence.request.withdrawn."
@@ -1526,7 +1557,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Phase 4c follow-up 3: a Company Admin only. Adds an active External Auditor of the company with a live engagement to an open request (Open, Returned, Submitted, Overdue), when every control and requirement it names (or its engagement) is in that auditor's live scope; refused, naming what is outside; never the requester or one already on it; an auditor who withdrew or was removed is reactivated. The due date does not change. Removes one an admin added, with a reason; the auditor then no longer sees it. Audited evidence.request.coRequester.added / .removed with before and after.",
@@ -1575,7 +1607,8 @@
         "employee": "C",
         "auditor": "C",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Every request of the company (the Evidence library), with the co-requesters and their notes.",
@@ -1614,7 +1647,8 @@
         "employee": "C",
         "auditor": "C",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Every file of the request (drafts and submissions), through GET /api/files/evidence-request/...; audited file.viewed or file.downloaded.",
@@ -1653,7 +1687,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "0 (off) to 14 days before the deadline, default 2; phase 4c: also when Overdue starts (the end of the due day, default, or a time of day HH:MM in the company's time zone; for requests made or given a new due date from then on). Audited evidence.request.settings.changed with before and after."
