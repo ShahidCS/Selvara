@@ -88,3 +88,17 @@ test("Your account and the Help centre have their own tours, each seen once", as
   expect(s.errors).toEqual([]);
   await s.close();
 });
+
+test("a role group with its own tour sees it; another role sees the module's general tour", async ({ browser }, ti) => {
+  const a = await openAs(browser, ti, "auditor"); await optIn(a.page);
+  await gotoModule(a.page, "/ws/overview");
+  const b = bubble(a.page); await expect(b).toBeVisible();
+  await expect(b).toContainText("Your engagements"); // the External Auditor's own Overview tour
+  await expect(b).toContainText("As an external auditor");
+  expect(a.errors).toEqual([]); await a.close();
+  const m = await openAs(browser, ti, "admin"); await optIn(m.page);
+  await gotoModule(m.page, "/ws/overview");
+  const g = bubble(m.page); await expect(g).toBeVisible();
+  await expect(g).not.toContainText("As an external auditor");
+  expect(m.errors).toEqual([]); await m.close();
+});
