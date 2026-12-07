@@ -37,7 +37,7 @@
   --accent:var(--c-brand-500); --accent-strong:var(--c-brand-600); --accent-weak:var(--c-brand-50); --accent-ink:var(--c-brand-600); --authlink:#2e5cff;
   --btn-primary:var(--c-brand-500); --btn-primary-hover:var(--c-brand-600); --btn-primary-active:var(--c-brand-700);
   --ok-ink:var(--c-success-700); --ok-bg:var(--c-success-50); --warn-ink:var(--c-warning-800); --warn-bg:var(--c-warning-50);
-  --bad-ink:var(--c-danger-700); --bad-bg:var(--c-danger-50); --high-ink:#a34708; /* the High risk band (between warning and danger), charts only */ --info-ink:var(--c-brand-600); --info-bg:var(--c-brand-50);
+  --bad-ink:var(--c-danger-700); --bad-bg:var(--c-danger-50); --high-ink:#a34708; /* the High risk band in charts and the Non-compliant compliance band (between warning and danger) */ --info-ink:var(--c-brand-600); --info-bg:var(--c-brand-50);
   --ring:#2e5cff;
 
   /* elevation: sections are flat, only floating things get a shadow */
@@ -1004,6 +1004,10 @@ aside#sidebar{background:var(--glass-chrome);-webkit-backdrop-filter:var(--glass
 .hbar-nm{color:var(--ink-2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .hbar-track{height:8px;border-radius:var(--radius-full);background:var(--surface-3);overflow:hidden} .hbar-fill{display:block;height:100%;border-radius:var(--radius-full)}
 .hbar-v{min-width:32px;text-align:end;font-weight:600;color:var(--ink)}
+.hbar-st{display:inline-flex;margin-inline-start:4px;vertical-align:-2px} .hbar-st svg{width:14px;height:14px}
+/* Compliance status band (lib/frameworks FW_BANDS): icon and word in the band's ink, never colour alone */
+.fw-band{display:inline-flex;align-items:center;gap:4px;font-size:.75rem;font-weight:600;white-space:nowrap} .fw-band svg{width:13px;height:13px}
+.fw-band-ico{display:inline-flex} .fw-band-ico svg{width:13px;height:13px}
 .hbar.wrap .hbar-row{grid-template-columns:1fr auto;row-gap:4px}
 .hbar.wrap .hbar-nm{grid-column:1 / -1;white-space:normal}
 /* R35: a target marker on each ranked bar, and its key under the chart */

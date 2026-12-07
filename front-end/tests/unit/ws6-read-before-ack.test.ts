@@ -223,7 +223,8 @@ describe("WS6: deciding on a policy version", () => {
     expect((await review(t.casey.cookie, id)).draft).toBeNull(); // private
     expect(JSON.stringify(logged("policy.decision.deferred"))).not.toContain("clause 4"); // the entry never carries the remarks
     const act = body<{ tasks: { kind: string; id: string }[] }>(await call("GET", "ws/data/actionable", {}, t.owen.cookie));
-    expect(act.tasks.map((x) => x.id)).toContain(`policy-approve:${id}`); // still in the queue
+    // still in the queue: since owner decision 2026-12-06 (item 7) the item is the version's approval request
+    expect(act.tasks.find((x) => x.kind === "policy-approve")?.id).toMatch(/^approval:/);
     await call("POST", `ws/policies/${id}/approve`, { reason: "Reviewed against ISO A.5.10", hash: r.hash }, t.owen.cookie);
     expect(rows("policy-draft")).toEqual([]); // decided: the draft is gone
   });

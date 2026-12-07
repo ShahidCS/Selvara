@@ -10,13 +10,13 @@ import { useLayer } from "@/hooks/useLayer";
 import * as svc from "@/features/adminlog/services/adminlog";
 import { openConfirmReset } from "@/features/team";
 import { ElevateGateBanner, useGate } from "@/components/kit/admin/ElevateGate";
-import { AdminChainView, AdminExportsView } from "./AdminViews";
+import { AdminChainView, AdminExportsView, AskExportForm, DemoExportRequestsView } from "./AdminViews";
 import { RopaRegister } from "@/features/auditlog";
 
 type Entry = ReturnType<typeof svc.alogRows>[number];
 const ALL_ENTRIES = { q: "", tenant: "All", basis: "All" };
 
-const VIEWS: [string, string][] = [["log", "Audit log"], ["chain", "Chain integrity"], ["ropa", "RoPA register"], ["exp", "Evidence export"]];
+const VIEWS: [string, string][] = [["log", "Audit log"], ["chain", "Chain integrity"], ["ropa", "RoPA register"], ["exp", "Evidence export"], ["req", "Export requests"]];
 const FAIL = "Could not complete that action";
 
 /** Prototype: REND.adminlog. Read-only viewer: rows can only be filtered/exported, never edited or deleted. */
@@ -30,15 +30,13 @@ function DemoAdminLogModule() {
   const chainOk = verifyChain();
   const run = async (fn: () => Promise<unknown>, done: (r: unknown) => void) => { try { done(await fn()); } catch { L.toast(FAIL, false); } };
   const doVerify = () => run(svc.verify, (ok) => L.toast(ok ? "Chain verified: intact" : "Chain verification FAILED", !!ok));
-  const doExport = (fmt: "json" | "csv") => run(() => svc.exportLog(fmt, filter), () => L.toast("Exported admin log (" + fmt.toUpperCase() + ")"));
-  const doRopa = (fmt: "json" | "csv") => run(() => svc.exportRopa(fmt), () => L.toast("RoPA register exported (" + fmt.toUpperCase() + ")"));
-  const doPackage = () => run(svc.generatePackage, (id) => L.toast("Evidence package " + String(id) + " generated"));
-  const expBtns = (fn: (f: "json" | "csv") => void) => (
-    <><button className="btn btn-secondary" data-tour="adminlog-export" disabled={!can} onClick={() => fn("json")}><Icon name="download" />JSON</button><button className="btn btn-secondary" disabled={!can} onClick={() => fn("csv")}><Icon name="download" />CSV</button></>
-  );
-  // Exports stay on every tab (the RoPA tab exports the register); the demo-wide reset comes last and the same on every tab.
+  // Owner decision 2026-12-05: every export is a request a second elevated super admin approves; the requester downloads it under Export requests.
+  const ask = (what: svc.ExportWhat) => L.openModal(what === "ropa" ? "Ask to export the RoPA register" : what === "package" ? "Ask for an evidence package" : "Ask to export the admin log",
+    (close) => <AskExportForm what={what} filter={what === "log" ? filter : undefined} close={close} />);
+  const doPackage = () => ask("package");
+  // The export request stays on every tab (the RoPA tab asks for the register); the demo-wide reset comes last and the same on every tab.
   const acts = (
-    <>{view === "ropa" ? expBtns(doRopa) : expBtns(doExport)}<button className="btn btn-ghost" disabled={gate.locked} title={gate.title} onClick={() => openConfirmReset(L)}><Icon name="refresh" />Reset demo data</button></>
+    <><button className="btn btn-secondary" data-tour="adminlog-export" disabled={!can} onClick={() => ask(view === "ropa" ? "ropa" : "log")}><Icon name="download" />Ask for an export</button><button className="btn btn-ghost" disabled={gate.locked} title={gate.title} onClick={() => openConfirmReset(L)}><Icon name="refresh" />Reset demo data</button></>
   );
   const openEntry = (l: Entry) => {
     const rp = ropaById(ropaFor(l));
@@ -98,6 +96,7 @@ function DemoAdminLogModule() {
           {view === "chain" ? <AdminChainView ok={chainOk} onVerify={doVerify} can={can} />
             : view === "ropa" ? <RopaRegister entries={ADMIN_AUDIT} intro="Record of Processing Activities under GDPR Article 30. Each admin and workspace event is tagged to one of these activities. Synthetic sample — confirm with the DPO before relying on it." />
             : view === "exp" ? <AdminExportsView onGenerate={doPackage} can={can} />
+            : view === "req" ? <DemoExportRequestsView />
             : (
               <DataTable<Entry> id="admin-log" label="Platform audit log" rows={rows} rowKey={(l) => String(l.seq)} columns={cols} searchText={(l) => `${l.actor} ${l.action} ${l.object} ${l.ip} ${l.role}`} filters={filters} onOpen={openEntry} />
             )}

@@ -41,12 +41,12 @@ Per-user acknowledgements: `lib/me.ts` (`ACKS`, in memory, keyed by persona name
 - Authorization: `/me/*` endpoints scoped to the caller only (no IDOR on user id); remarks visible only on policies the member is invited to.
 
 ## Conflicts to decide
-1. **Employee landing page.** `landingPath` still returns `/ws/overview` (not changed). The spec recommends `/ws/me` for `employee`.
+1. **Member landing page.** Owner decision 2026-12-06: `landingPath` returns `/ws/work` (My Work) for the `employee` role (shown as Member); every other role is unchanged.
 2. **Over-exposure of the employee role.** `ROLE_MODS.employee` still includes `overview`, `work`, `policies`, `access`, `questionnaires`, so a member sees company-level data and the editable policy register. `/ws/policies` behaviour was not altered (New policy / Edit / Approve are ungated; depends on 2.G1). The board wants members limited to My workspace, Published policies and My account security.
 3. **Remarks visibility.** Board: remarks only on invited policies. Portal has no invitation model; here remarks are just seeded per role.
 4. **`me` exposed to `owner` and `analyst`** (wired in `ROLE_MODS`), which the board did not define; they see a mostly empty page.
 5. **Role-filtered nav** (3 sections) not implemented; the shell nav is unchanged.
-6. **Role name** "Member" (board) vs "Employee" (portal).
+6. **Role name.** Owner decision 2026-12-06: the role is shown as "Member", as on the board; its id stays `employee`.
 7. **Policies approved/published** is inferred from status Active; the portal has no per-version approval record for member-facing views.
 
 **Phase 4 (WS9)**: the tasks that were returned with the personal data (`tasks` of `GET /api/ws/data/me`) moved to `GET /api/ws/data/actionable`, the one list behind My Work's counts; the policies to acknowledge are counted there apart from the open tasks.

@@ -88,9 +88,30 @@ export const NOT_ASSESSED = "Not assessed";
 export function readinessRows(fws: { id: string; name: string }[], limit?: number) {
   const rows = fws.map((f) => ({ f, ok: fwAssessed(f.id), r: fwReadiness(f.id) }))
     .sort((a, b) => (a.ok === b.ok ? a.r - b.r : a.ok ? -1 : 1));
-  return (limit ? rows.slice(0, limit) : rows).map(({ f, ok, r }) => ({ id: f.id, label: f.name, value: ok ? r : 0, text: ok ? r + "%" : NOT_ASSESSED, tone: (!ok ? "muted" : r >= 80 ? "ok" : r >= 50 ? "warn" : "bad") as "muted" | "ok" | "warn" | "bad", assessed: ok }));
+  return (limit ? rows.slice(0, limit) : rows).map(({ f, ok, r }) => {
+    const b = fwBandOf(r);
+    return { id: f.id, label: f.name, value: ok ? r : 0, text: ok ? r + "%" : NOT_ASSESSED, tone: (ok ? b.tone : "muted") as FwBandTone | "muted", status: ok ? { label: b.label, icon: b.icon } : undefined, assessed: ok };
+  });
 }
-export const fwBand = (p: number) => (p >= 80 ? "var(--ok-ink)" : p >= 65 ? "var(--warn-ink)" : p >= 50 ? "var(--high-ink)" : "var(--bad-ink)");
+/** Compliance status bands (owner decision 2026-12-06, the overview board's five bands), highest first: the lowest whole percentage of each
+ *  band, its label, its ink and chart tone, its chip class and icon (status is never colour alone: show the label, or the icon with the label).
+ *  Five bands on the four status inks: Compliant and Largely compliant share the success ink (both count as satisfactory, as in FATF ratings)
+ *  and differ by label; Non-compliant uses the High ink (`--high-ink`) between warning and danger. Every compliance colour comes from here. */
+export type FwBandTone = "ok" | "warn" | "high" | "bad";
+export interface FwBandDef { min: number; label: string; range: string; ink: string; tone: FwBandTone; chip: "ok" | "warn" | "bad"; icon: string; kpi: "good" | "ok" | "watch" | "bad" }
+export const FW_BANDS: readonly FwBandDef[] = [
+  { min: 85, label: "Compliant", range: "85% and above", ink: "var(--ok-ink)", tone: "ok", chip: "ok", icon: "check", kpi: "good" },
+  { min: 75, label: "Largely compliant", range: "75% to 84%", ink: "var(--ok-ink)", tone: "ok", chip: "ok", icon: "check", kpi: "ok" },
+  { min: 65, label: "Partially compliant", range: "65% to 74%", ink: "var(--warn-ink)", tone: "warn", chip: "warn", icon: "clock", kpi: "watch" },
+  { min: 50, label: "Non-compliant", range: "50% to 64%", ink: "var(--high-ink)", tone: "high", chip: "bad", icon: "alert", kpi: "bad" },
+  { min: 0, label: "Critically non-compliant", range: "under 50%", ink: "var(--bad-ink)", tone: "bad", chip: "bad", icon: "x", kpi: "bad" },
+];
+/** The band of a compliance or readiness percentage (a fraction such as 84.6 is in the 75-84 band: only a whole 85 is Compliant). */
+export const fwBandOf = (p: number): FwBandDef => FW_BANDS.find((b) => p >= b.min) ?? FW_BANDS[FW_BANDS.length - 1];
+/** The band's ink (a CSS variable), for a bar or a percentage. Pair it with `fwBandLabel`. */
+export const fwBand = (p: number) => fwBandOf(p).ink;
+/** The band's label: Compliant, Largely compliant, Partially compliant, Non-compliant or Critically non-compliant. */
+export const fwBandLabel = (p: number) => fwBandOf(p).label;
 export function fwGroupMap(fwId: string): Record<string, string> {
   const m: Record<string, string> = {}; (FRAMEWORK_REQS[fwId] || { g: [] }).g.forEach((g) => (m[g[0]] = g[1])); return m;
 }

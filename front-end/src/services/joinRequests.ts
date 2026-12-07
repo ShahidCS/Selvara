@@ -23,7 +23,7 @@ export function decideJoin(id: string, decision: "approve" | "reject", reason: s
     const why = clampText(reason, 300); if (why.length < JOIN.REASON_MIN) throw new SodError(`Give a reason of at least ${JOIN.REASON_MIN} characters.`);
     m.status = decision === "approve" ? "Active" : "Rejected"; m.decidedBy = me; m.decidedAt = Date.now(); m.reason = why;
     saveJoinRequests();
-    wsLog(decision === "approve" ? "team.join.approved" : "team.join.rejected", `${m.id}: ${m.name} <${m.email}> as Employee; reason: ${why}`, "Access"); bumpData();
+    wsLog(decision === "approve" ? "team.join.approved" : "team.join.rejected", `${m.id}: ${m.name} <${m.email}> as Member; reason: ${why}`, "Access"); bumpData();
     return m;
   }, async () => { // production: the server decides and audits; the lists reload
     const r = await apiFetch<{ id: string; status: string }>(`/team/join-requests/${encodeURIComponent(id)}/${decision}`, { method: "POST", body: JSON.stringify({ reason }) });

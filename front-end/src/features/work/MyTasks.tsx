@@ -23,8 +23,9 @@ const CHIP: Partial<Record<ActionItem["kind"], string>> = { "policy-approve": "i
 const BUTTON: Partial<Record<ActionItem["kind"], string>> = { "policy-approve": "Open review", "policy-review": "Open review", "evidence-request": "Open request", "evidence-review": "Review" };
 
 /** My tasks: every open task, sorted by due date with the overdue ones first, then the policies to acknowledge. A button opens the task's
- *  page; nothing is completed from here (A6), except an acknowledgement, recorded under the policy's text (B3), and (GAP-028/GAP-045,
- *  production) the owner's updates to an issue, treatment action or AI system in a module their role cannot open (Update, OwnedDialogs). */
+ *  page; nothing is completed from here (A6), except an acknowledgement, recorded under the policy's text (B3), and (GAP-028/GAP-045, in
+ *  production and the demonstration) the owner's updates to an issue, treatment action or AI system in a module their role cannot open
+ *  (Update, OwnedDialogs). */
 export default function MyTasks({ role }: { role: string }) {
   const L = useLayer(); const go = useGo();
   const a = useActionable(role); const today = a.today;

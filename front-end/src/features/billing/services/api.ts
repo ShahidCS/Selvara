@@ -1,5 +1,5 @@
 /* Admin Console billing in production (programme group 8a). The server decides every rule (platform staff only, changes by an elevated
-   super admin, a second super admin above USD 1,000 and for every write-off and price change); these calls only carry the choice. */
+   super admin, a second super admin above USD 1,000 and for every void, write-off and price change); these calls only carry the choice. */
 import { apiFetch } from "@/services/http";
 import type { InvoiceLike } from "@/lib/billingText";
 

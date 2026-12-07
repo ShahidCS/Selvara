@@ -4,13 +4,16 @@ import { DATA, FW_SHORT } from "@/lib/data";
 import { nowStamp } from "@/lib/format";
 import { wsLog } from "@/lib/audit";
 import { baseRole, getActor, SodError } from "@/lib/sod";
-import { guard, isoDay, reasonText, roleReason, samePerson } from "@/lib/grcSod";
+import { eligiblePeople, guard, isoDay, reasonText, roleReason, samePerson } from "@/lib/grcSod";
 import { apiFetch, viaApi } from "./http";
 import { API_ON } from "@/lib/rbac";
 import { RISK_SNAPSHOTS } from "@/lib/risk";
-import { LOG_READ_AUDITOR_ONLY, LOG_SHARE, SNAPSHOT_READ, frozenBlock, frozenBy, logPeriodBlock, namesOtherEngagement, type FrozenKind } from "@/lib/rulesWs";
+import {
+  AUDITOR_ACTS_ONLY, AUDITOR_NOT_ASSIGNED, AUDIT_REMOVE_LEAD, AUDIT_REMOVE_NOT_ASSIGNED, AUDIT_REMOVE_REASON, LOG_READ_AUDITOR_ONLY, LOG_SHARE, SNAPSHOT_READ, assignAuditorBlock, frozenBlock, frozenBy,
+  leadOnlyBlock, logPeriodBlock, namesOtherEngagement, type AuditLeadAction, type FrozenKind,
+} from "@/lib/rulesWs";
 import { WS_AUDIT } from "@/lib/audit";
-import { wsPost } from "./ws";
+import { g4Meta, wsPost } from "./ws";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export const AUDIT_FWS = ["ISO 27001", "SOC 2", "GDPR", "PCI DSS", "NIST CSF", "-"];
@@ -49,16 +52,35 @@ export const whyCannotManage = (): string | null => roleReason("managing an audi
 export const AUDIT_LOCKED = "This engagement is complete and locked.";
 export const whyLocked = (a: any): string | null => (a.stage === "Complete" ? AUDIT_LOCKED : null);
 const leadName = (a: any) => String(a.lead).replace(/^[^,]+,\s*/, "");
+/* Owner decision 2026-12-06 (item 8), as on the server (server/ws/audits.ts): an engagement has one lead External Auditor and may have more
+   assigned auditors (`access.team`), inside the same access window. Any of them, while access is granted, sees the engagement and what is shared
+   with it, raises information requests and evidence requests and drafts findings; closing a request and the report stay with the lead.
+   Firm membership alone grants nothing. The demonstration names people; production compares user ids on the server. */
+/** The engagement's lead auditor by name ("External, M. Blake" → "M. Blake"); "" for an internal engagement. */
+export const leadAuditorOf = (a: any): string => (/^External/.test(String(a?.lead ?? "")) ? leadName(a) : "");
+/** The auditors assigned besides the lead whose assignment has not ended (production: as the server sends them). */
+export const teamOf = (a: any): { auditor: string; auditorId?: string; at: string; by?: string }[] => (Array.isArray(a?.access?.team) ? a.access.team : []).filter((m: any) => !m.endedAt);
+const isLeadName = (a: any, name: string): boolean => !!leadAuditorOf(a) && samePerson(name, leadAuditorOf(a));
+/** Whether the person (by name) is assigned to the engagement: its lead, or an auditor assigned besides them. */
+export const assignedTo = (a: any, name: string): boolean => isLeadName(a, name) || teamOf(a).some((m) => samePerson(name, m.auditor));
+/** Whether the signed-in auditor leads the engagement (production: the server says so, `myRole`). */
+export const amLead = (a: any): boolean => (API_ON ? a?.myRole === "lead" : isLeadName(a, getActor().name));
 /** Auditor actions (raise information requests, draft findings) need the auditor role, an engagement assigned to them and shared access. */
-const AUDITOR_ONLY = "Only the engagement's external auditor raises information requests and drafts findings.";
-const notAuditor = (): string | null => (baseRole(getActor().roleId) === "auditor" ? null : AUDITOR_ONLY);
+const notAuditor = (): string | null => (baseRole(getActor().roleId) === "auditor" ? null : AUDITOR_ACTS_ONLY);
+const accessWhy = (a: any): string | null => (a.auditorAccess === "granted" ? null : a.auditorAccess === "ended" ? "Auditor access for this engagement has ended." : "Auditor access has not been granted for this engagement yet.");
 export function whyCannotAuditorAct(a: any): string | null {
   // production: the server sends an auditor only the engagements assigned to them while access is live
-  if (API_ON) return notAuditor() || (a.auditorAccess === "granted" ? null : a.auditorAccess === "ended" ? "Auditor access for this engagement has ended." : "Auditor access has not been granted for this engagement yet.");
-  return notAuditor()
-    || (/External/.test(a.lead) && samePerson(getActor().name, leadName(a)) ? null : "You are not the assigned auditor for this engagement.")
-    || (a.auditorAccess === "granted" ? null : a.auditorAccess === "ended" ? "Auditor access for this engagement has ended." : "Auditor access has not been granted for this engagement yet.");
+  if (API_ON) return notAuditor() || accessWhy(a);
+  return notAuditor() || (assignedTo(a, getActor().name) ? null : AUDITOR_NOT_ASSIGNED) || accessWhy(a);
 }
+/** Why the signed-in person may not take a lead-only auditor action (close an information request, generate the report). The server decides again. */
+export const whyCannotLeadAct = (a: any, what: AuditLeadAction): string | null => whyCannotAuditorAct(a) || (amLead(a) ? null : leadOnlyBlock(what, leadAuditorOf(a)));
+/** Whether the signed-in person may see the engagement at all: an auditor only one assigned to them (production: the server sends nothing else). */
+export const auditorMaySee = (a: any): boolean => API_ON || baseRole(getActor().roleId) !== "auditor" || assignedTo(auditInit(a), getActor().name);
+/** The engagements the signed-in person may see in the list. */
+export const visibleAudits = (): any[] => DATA.audits.filter(auditorMaySee);
+/** For an auditor, an engagement not assigned to them does not exist (the same answer the server gives). */
+const needSeen = (id: string) => { const a = need(id); if (!auditorMaySee(a)) throw new SodError("Audit not found."); return a; };
 /** Production: an answered request is closed with the engagement, so only open ones block completion. */
 const openIrs = (a: any) => (a.irs || []).filter((r: any) => (API_ON ? r.status === "Open" : r.status !== "Closed"));
 const draftFindings = (a: any) => (a.findings || []).filter((f: any) => f.status === "Draft");
@@ -82,30 +104,69 @@ export function createAudit(input: { name: string; fw: string; auditor: string; 
   }, () => post<{ id: string }>("/audits", input));
 }
 export function grantAuditorAccess(id: string, auditorId = "", until = "") {
-  return viaApi(() => { const a = need(id); guard(whyCannotManage()); a.auditorAccess = "granted"; if (a.access) delete a.access.revokeReason; return true; }, () => post<boolean>(`/audits/${enc(id)}/auditor-access`, { auditorId, until }));
+  // a new grant starts with no assigned auditors besides the lead, as on the server
+  return viaApi(() => { const a = need(id); guard(whyCannotManage()); a.auditorAccess = "granted"; a.access = { ...(a.access || {}), team: [] }; delete a.access.revokeReason; return true; }, () => post<boolean>(`/audits/${enc(id)}/auditor-access`, { auditorId, until }));
 }
-/** Completes the engagement and revokes the external auditor. Blocked while drafts/requests are pending; open items need a recorded reason. */
+/** The engagement's access ended: every assigned auditor's assignment ends with it. Returns the end of the entry naming them. */
+function endTeamDemo(a: any): string {
+  const ended = teamOf(a); const at = nowStamp(); const by = getActor().name;
+  for (const m of ended) Object.assign(m, { endedAt: at, endedBy: by, ended: "access" });
+  return ended.length ? `; assigned auditors' access ended too: ${ended.map((m) => m.auditor).join(", ")}` : "";
+}
+/** Completes the engagement and revokes the external auditor (and every assigned auditor). Blocked while drafts/requests are pending; open items need a recorded reason. */
 export function endAuditorAccess(id: string, reason = "") {
   return viaApi(() => {
     const a = need(id); guard(whyCannotManage(), whyCannotComplete(a));
     const r = needsCloseReason(a) ? reasonText(reason, 10, "A reason for closing with open findings or outstanding requests") : String(reason).trim().slice(0, 500);
-    a.auditorAccess = "ended";
+    a.auditorAccess = "ended"; const team = endTeamDemo(a);
     if (a.stage !== "Complete") { a.stage = "Complete"; a.progress = 100; }
-    wsLog("audit.auditor.access.ended", `${a.id} by ${getActor().name}` + (r ? `: ${r}` : ""), "Audit");
+    wsLog("audit.auditor.access.ended", `${a.id} by ${getActor().name}` + (r ? `: ${r}` : "") + team, "Audit");
     return true;
   }, () => post<boolean>(`/audits/${enc(id)}/auditor-access/end`, { reason }));
 }
-/** GAP-024: ends the external auditor's access now, with a reason, without completing the engagement (drafted findings and open requests
- *  stay for management; access can be granted again). As on the server. */
+/** GAP-024: ends the external auditor's access now (the lead's and every assigned auditor's), with a reason, without completing the
+ *  engagement (drafted findings and open requests stay for management; access can be granted again). As on the server. */
 export function revokeAuditorAccess(id: string, reason: string) {
   return viaApi(() => {
     const a = need(id); guard(whyCannotManage());
     if (a.auditorAccess !== "granted") throw new SodError("Auditor access is not granted.");
     const r = reasonText(reason, 10, "A reason for revoking auditor access");
-    a.auditorAccess = "ended"; a.access = { ...(a.access || {}), revokeReason: r };
-    wsLog("audit.auditor.access.revoked", `${a.id} ${a.name} by ${getActor().name}; the engagement stays at ${a.stage}; reason: ${r}`, "Audit");
+    a.auditorAccess = "ended"; a.access = { ...(a.access || {}), revokeReason: r }; const team = endTeamDemo(a);
+    wsLog("audit.auditor.access.revoked", `${a.id} ${a.name} by ${getActor().name}; the engagement stays at ${a.stage}${team}; reason: ${r}`, "Audit");
     return true;
   }, () => post<boolean>(`/audits/${enc(id)}/auditor-access/revoke`, { reason }));
+}
+/** The members management may assign to the engagement besides its lead: people with the Auditor role who are neither the lead nor assigned
+ *  already (production: the auditors the server lists, by member id; the demonstration: the auditor personas, by name). */
+export function assignableAuditors(a: any): { id: string; name: string }[] {
+  if (API_ON) return g4Meta.get().auditors.filter((p) => p.id !== a.access?.auditorId && !teamOf(a).some((m) => m.auditorId === p.id));
+  return eligiblePeople("auditor").filter((p) => !isLeadName(a, p.name) && !teamOf(a).some((m) => samePerson(m.auditor, p.name))).map((p) => ({ id: p.name, name: p.name }));
+}
+/** Owner decision 2026-12-06: management assigns another auditor to the engagement, inside its access window (`who`: a member id in
+ *  production, a persona's name in the demonstration). The server checks every rule again. */
+export function assignAuditor(id: string, who: string) {
+  return viaApi(() => {
+    const a = need(id); guard(whyCannotManage(), whyLocked(a));
+    const person = eligiblePeople("auditor").find((p) => p.name === who); const team = teamOf(a);
+    guard(assignAuditorBlock({ accessLive: a.auditorAccess === "granted", auditor: !!person, name: who, lead: isLeadName(a, who), assigned: team.some((m) => samePerson(m.auditor, who)), count: team.length }));
+    const me = getActor().name; const kept = (a.access?.team ?? []).filter((m: any) => !samePerson(m.auditor, who));
+    a.access = { ...(a.access || {}), team: [...kept, { auditor: who, at: nowStamp(), by: me }] };
+    wsLog("audit.auditor.assigned", `${a.id} ${a.name}: ${who} assigned by ${me}, lead ${leadAuditorOf(a)}`, "Audit");
+    return true;
+  }, () => post<boolean>(`/audits/${enc(id)}/auditors`, { auditorId: who }));
+}
+/** Removes one assigned auditor (never the lead: revoking access ends everyone's), with a reason of at least 10 characters (`who`: their member
+ *  id in production, their name in the demonstration). Only their access ends. */
+export function removeAssignedAuditor(id: string, who: string, reason: string) {
+  return viaApi(() => {
+    const a = need(id); guard(whyCannotManage(), whyLocked(a));
+    if (isLeadName(a, who)) throw new SodError(AUDIT_REMOVE_LEAD);
+    const m = teamOf(a).find((x) => samePerson(x.auditor, who)); if (!m) throw new SodError(AUDIT_REMOVE_NOT_ASSIGNED);
+    const r = reasonText(reason, 10, AUDIT_REMOVE_REASON); const me = getActor().name;
+    Object.assign(m, { endedAt: nowStamp(), endedBy: me, ended: "removed", reason: r });
+    wsLog("audit.auditor.removed", `${a.id} ${a.name}: ${m.auditor} removed by ${me}; the lead and the other assigned auditors keep their access; reason: ${r}`, "Audit");
+    return true;
+  }, () => post<boolean>(`/audits/${enc(id)}/auditors/${enc(who)}/remove`, { reason }));
 }
 /** GAP-025: from now until the engagement is complete, the controls, evidence and policies it shares cannot change. */
 export function freezePopulations(id: string) {
@@ -204,7 +265,7 @@ export function rejectFinding(id: string, fid: string, reason: string) {
 /** Auditors draft findings; management decides. */
 export function draftFinding(id: string, input: { title: string; sev: string; rec: string }) {
   return viaApi(() => {
-    const a = need(id); guard(whyCannotAuditorAct(a));
+    const a = needSeen(id); guard(whyCannotAuditorAct(a));
     if (!FINDING_SEVS.includes(input.sev)) throw new SodError("Unknown severity.");
     const fid = "F-" + String(a.findings.length + 1).padStart(2, "0");
     a.findings.push({ id: fid, title: input.title, sev: input.sev, status: "Draft", rec: input.rec, issue: "", draftedBy: getActor().name });
@@ -214,7 +275,7 @@ export function draftFinding(id: string, input: { title: string; sev: string; re
 }
 export function raiseInformationRequest(id: string, item: string) {
   return viaApi(() => {
-    const a = need(id); guard(whyCannotAuditorAct(a));
+    const a = needSeen(id); guard(whyCannotAuditorAct(a));
     const rid = "IR-" + String(a.irs.length + 1).padStart(2, "0");
     a.irs.push({ id: rid, item, by: getActor().name, at: today(), status: "Open", response: "" });
     wsLog("audit.ir.raised", `${a.id} ${rid} by ${getActor().name}`, "Audit");
@@ -232,15 +293,18 @@ export function respondInformationRequest(id: string, rid: string, response: str
 }
 export function closeInformationRequest(id: string, rid: string) {
   return viaApi(() => {
-    const a = need(id); guard(whyCannotAuditorAct(a)); const r = a.irs.find((x: any) => x.id === rid);
+    const a = needSeen(id); guard(whyCannotLeadAct(a, "closeIr")); const r = a.irs.find((x: any) => x.id === rid);
     if (!r || r.status === "Closed") throw new SodError("The request is already closed.");
     r.status = "Closed"; wsLog("audit.ir.closed", `${a.id} ${rid} by ${getActor().name}`, "Audit"); return true;
   }, () => post<boolean>(`/audits/${enc(id)}/information-requests/${enc(rid)}/close`, {}));
 }
+/** Whether the signed-in person may generate the engagement report: an auditor only as the engagement's lead (owner decision 2026-12-06); other
+ *  roles as before (production: management; the server decides). */
+export const whyCannotReport = (a: any): string | null => (isAuditor() ? whyCannotLeadAct(a, "report") : null);
 /** Plain-text draft report (downloaded as text/plain; never rendered as HTML). */
 export function exportReport(id: string) {
   return viaApi(() => {
-    const a = findAudit(id)!;
+    const a = needSeen(id); guard(whyCannotReport(a));
     return `AUDIT REPORT (DRAFT) — ${a.name}\nFramework: ${a.fw}\nAuditor: ${a.auditor}\nStage: ${a.stage}\nScope: ${a.scope}\n\nRequests: ${a.pbc.map((p: any) => p.id + " " + p.item + " [" + p.status + "]").join("; ")}\nTests: ${a.tests.map((t: any) => t.id + " " + t.ctrl + " " + t.result).join("; ")}\nFindings:\n${a.findings.filter((f: any) => f.status !== "Draft").map((f: any) => " - [" + f.sev + "] " + f.title + " (" + f.status + ")" + (f.issue ? " -> " + f.issue : "")).join("\n")}\n\nDraft only. Requires human review before use.`;
   }, async () => (await apiFetch<{ content: string }>(`/ws/audits/${enc(id)}/report`, { method: "POST", body: "{}" })).content);
 }
@@ -295,9 +359,9 @@ function scopeOf(engagements: any[]): AuditorScope {
   return s;
 }
 /** Phase 4c follow-up 3 (the demonstration): the same scope for a named external auditor (a company admin adds one to an evidence request only
- *  within it): the engagements they lead whose access is granted. Production: the server decides (server/ws/audits.ts auditorScopeOf). */
+ *  within it): the engagements they lead or are assigned to whose access is granted. Production: the server decides (server/ws/audits.ts auditorScopeOf). */
 export const auditorScopeFor = (name: string): AuditorScope =>
-  scopeOf(DATA.audits.filter((a) => /External/.test(a.lead) && samePerson(name, leadName(a)) && auditInit(a).auditorAccess === "granted"));
+  scopeOf(DATA.audits.filter((a) => assignedTo(auditInit(a), name) && a.auditorAccess === "granted"));
 /** Whether an engagement's auditor access is live (the demonstration: granted and not complete). Engagement-level evidence requests of one that
  *  is not are left to the company admins. Production: the server decides. */
 export const engagementLive = (id: string): boolean => { const a = findAudit(id); return !!a && auditInit(a).auditorAccess === "granted" && a.stage !== "Complete"; };
@@ -403,7 +467,7 @@ const LOG_PAGE = 200;
  *  is recorded. Entries that name another engagement are left out. */
 export function readSharedLog(id: string, before: number | null = null): Promise<SharedLogPage> {
   return viaApi(() => {
-    const a = need(id); guard(whyCannotReadSharedLog(a)); const p = logShareOf(a)!;
+    const a = needSeen(id); guard(whyCannotReadSharedLog(a)); const p = logShareOf(a)!;
     const inPeriod = WS_AUDIT.filter((e) => { const day = e.at.slice(0, 10); return day >= p.from && day <= p.to && (before == null || e.seq < before); }).reverse();
     const read = inPeriod.slice(0, LOG_PAGE); const next = inPeriod.length > LOG_PAGE ? read[read.length - 1].seq : null;
     const entries = read.filter((e) => !namesOtherEngagement(`${e.action} ${e.target}`, a.id)).map(({ seq, at, actor, action, target, cat, hash, prev }) => ({ seq, at, actor, action, target, cat, hash, prev }));

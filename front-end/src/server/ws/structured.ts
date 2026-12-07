@@ -35,6 +35,8 @@ const evidenceView = (e: Obj): Obj => ({ name: e.name, type: e.type, ver: e.ver,
 /** WS4: an evidence request: its fields, and (phase 4c follow-up) the co-requesters still on it (not withdrawn or removed), by user id. */
 const requestView = (x: Obj): Obj => ({ status: x.status, assigneeId: x.assigneeId, due: x.due, types: x.types, evidenceIds: x.evidenceIds, engagementId: x.engagementId ?? null,
   coRequesterIds: arr(x.coRequesters).filter((c) => !c.withdrawn && !c.removed).map((c) => c.userId) });
+/** An audit engagement: its fields, and (owner decision 2026-12-06) the auditors assigned besides the lead whose assignment has not ended, by user id. */
+const auditRecordView = (x: Obj): Obj => ({ ...x, assignedAuditorIds: arr((x.access as Obj | undefined)?.team).filter((m) => !m.endedAt).map((m) => m.auditorId) });
 const GENERIC = ["status", "ownerId", "assigneeId", "sev", "severity", "dueDate", "due", "tier", "result", "stage"];
 /** The record kinds that have a record page (and so an Activity tab), with their actions and key fields. Others get no record reference
  *  unless the route names one. */
@@ -50,7 +52,7 @@ export const RECORD_KINDS: Record<string, Kind> = {
   vendor: { actions: ["vendor.", "approval.vendor."], keys: ["status", "tier", "score", "gate", "nextReview"] },
   "vendor-questionnaire": { actions: ["vendor.questionnaire.", "vendor.portal."], keys: ["status"] },
   "vendor-request": { actions: ["vendor.request."], keys: ["status", "crit"] },
-  audit: { actions: ["audit.", "approval.audit."], keys: ["stage", "populationsFrozen", "access.status", "access.auditorId", "access.until", "progress"] },
+  audit: { actions: ["audit.", "approval.audit."], keys: ["stage", "populationsFrozen", "access.status", "access.auditorId", "access.until", "progress", "assignedAuditorIds"], derive: auditRecordView },
   fw: { actions: ["framework."], keys: ["scope", "snooze"] },
   "fw-req": { actions: ["framework.req."], keys: [] },
   "trust-resource": { actions: ["trust.resource.", "trust.visibility."], keys: ["access", "status", "name"] },
@@ -75,7 +77,7 @@ export const RECORD_KINDS: Record<string, Kind> = {
 /** The record a four-eyes request is about: its subject, for the kinds whose subject is a record id (others name a person or a setting). */
 const APPROVAL_RECORD: Record<string, string> = {
   "ai.archive": "ai-system", "ai.guardrail": "ai-system", "api.key": "api-key", "api.webhook": "webhook", "assistant.agent.autonomy": "agent", "assistant.agent.enable": "agent",
-  "assistant.agent.recertify": "agent", "control.exception": "control", "evidence.delete": "evidence", "issue.close": "issue", "policy.emergency": "policy", "q.send": "questionnaire",
+  "assistant.agent.recertify": "agent", "control.exception": "control", "evidence.delete": "evidence", "issue.close": "issue", "policy.approve": "policy", "policy.emergency": "policy", "q.send": "questionnaire",
   "risk.board-evidence": "risk", "trust.publish": "trust-resource", "vendor.gate": "vendor", "vendor.tier": "vendor", "vendor.waiver": "vendor", "vendor.request.critical": "vendor-request",
   "integration.connect": "integration",
 };
