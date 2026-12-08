@@ -4,7 +4,26 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 
 ## [Unreleased]
 
+## [0.4.21] - 2026-12-08
+
+**This release ships exactly what v0.4.20 describes. v0.4.20 was not released:** its signed tag was created on the v0.4.18 release commit (`61a4573`), so the release workflow refused it ("tag version 0.4.20 does not match front-end/package.json version 0.4.18") before any build or deploy ([run](https://github.com/ShahidCS/Selvara/actions/runs/48106008396)). Release tags cannot be moved or deleted (`release-tags` ruleset), so the content ships under the next number, as v0.3.1 and v0.3.3 did. For production, this release moves from **v0.4.18** to v0.4.21.
+
+No code, migration, secret or setting changed since v0.4.20's version bump: only the version number and these notes. **The server needs schema 33**, as in v0.4.20. Routes, the checks before approving, what to tell company admins and owners, and the rollback to v0.4.18 are in the v0.4.20 section below and, through it, the v0.4.19 section.
+
+**Tag the right commit.** Merge this version bump first, then sign the tag on the squash-merge commit of this pull request on `main`, not on an earlier one:
+
+```bash
+git fetch origin main
+git log -1 --format='%H %s' origin/main
+git tag -s v0.4.21 -m "v0.4.21" <commit of "chore(release): 0.4.21">
+git show -s --format=%s v0.4.21^{commit}
+```
+
+The last command must print the subject `chore(release): 0.4.21 (#…)`, and `front-end/package.json` at that commit must read 0.4.21. Then `git push origin v0.4.21`. Do not push `v0.4.19`; `v0.4.20` already exists on the wrong commit and stays as it is.
+
 ## [0.4.20] - 2026-12-08
+
+**Not released: the signed tag `v0.4.20` was created on the v0.4.18 commit and the release workflow refused it. It ships in v0.4.21**, whose section says how to tag it.
 
 **v0.4.19 was never tagged, so this release also ships everything in its section below.** For production, this release moves from **v0.4.18** to v0.4.20. Since v0.4.19 it adds:
 - the paid add-on for a company's own vendor questions (#263, #264);
@@ -129,7 +148,7 @@ Owner decision of 2026-12-06 (evening, item 10), built as designed. A company ca
 
 ## [0.4.19] - 2026-12-07
 
-**Not tagged: v0.4.19 was never released. It ships in v0.4.20**, whose section lists the checks and the rollback to v0.4.18.
+**Not tagged: v0.4.19 was never released. It ships in v0.4.21** (v0.4.20 was not released either); the v0.4.20 section lists the checks and the rollback to v0.4.18.
 
 The owner's answers of the evening of 2026-12-06 carried out: a **Billing admin** role (#257), questionnaires sent only when complete, with mandatory questions (#259), **four vendor tiers** with a reassessment cadence, a Critical onboarding count and question sets by tier (#260), and a **policy approval window** a Company Admin sets, with the spec boards' policy status names (#261). The answers are recorded in DECISIONS.md (#256). Two findings stay open, both Medium: GAP-075 (switch on Supabase leaked-password protection before go-live) and GAP-085 (the deputy alert, decided for back-end v2). The paid add-on for a company's own vendor questions is not in this release.
 
