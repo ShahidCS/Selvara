@@ -16,7 +16,8 @@ import { demoFlagTasks } from "@/services/exports";
 import { WORK_REVIEWS } from "@/data/workReviews";
 import { actionable, EMPTY_ACTIONABLE, type AckItem, type ActionItem, type Actionable, type Owned, type OwnedIssue, type OwnedNote } from "./actionable";
 import { approvals, getApproval, whyCannotApprove } from "./approvals";
-import { FOUR_EYES_DECIDED_IN, fourEyesPath } from "./rulesWs";
+import { FOUR_EYES_DECIDED_IN, accessDecideBlock, fourEyesPath, riskDecideBlock } from "./rulesWs";
+import { ACCESS_REQUESTS } from "./requests";
 import { aiSignalsOf, demoSignalId } from "./aiSignals";
 import { erStatusNow, type ErStatus } from "./evidenceRequests";
 import { tasksFor, ackOf } from "./me";
@@ -91,6 +92,21 @@ export function actionableFor(role: string): Actionable {
     tasks.push({ id: `action:${r.id}:${n}`, kind: "action", title: String(a.text), detail: `Treatment action, ${r.id}`, path: own ? null : "/ws/risk", due: a.due || null, decision: false, ...(own ? { own } : {}) });
     if (own) owned.actions.push({ riskId: r.id, n, text: String(a.text), due: String(a.due ?? ""), notes: notesOf(a.notes) });
   });
+  // as the server lists them (server/ws/insight.ts), with the same rule functions: a risk submitted for approval that this person may approve
+  // (riskDecideBlock: a role that approves risks, not its last editor or submitter), and the owner's follow-ups (changes requested, an
+  // acceptance that ran out)
+  const base = role.replace(/\d+$/, "");
+  if (opens("risk")) for (const r of DATA.risks as any[]) {
+    if (r.review === "Submitted" && r.status !== "Closed" && !riskDecideBlock({ role: base, review: r.review, isEditorOrSubmitter: isSamePerson(r.lastEditedBy, me) || isSamePerson(r.submittedBy, me), approve: true }))
+      tasks.push({ id: `risk-review:${r.id}`, kind: "risk-review", title: `Approve risk ${r.id} ${r.title}`, detail: `Risk review, submitted by ${r.submittedBy || "a colleague"}`, path: "/ws/risk", due: null, decision: true, sev: "Medium" });
+    if (isSamePerson(r.owner, me) && r.review === "Changes requested") tasks.push({ id: `risk-update:${r.id}`, kind: "risk-followup", title: `Update risk ${r.id} ${r.title}`, detail: "Changes were requested", path: "/ws/risk", due: null, decision: false, sev: "Medium" });
+    if (isSamePerson(r.owner, me) && r.acceptance?.until && r.acceptance.until < today) tasks.push({ id: `risk-accept:${r.id}`, kind: "risk-followup", title: `Review risk ${r.id}: acceptance expired`, detail: `Accepted until ${r.acceptance.until}`, path: "/ws/risk", due: r.acceptance.until, decision: false, sev: "High" });
+  }
+  // access requests waiting for their first decision, each on its own (accessDecideBlock: an admin or owner, not the requester, not the beneficiary)
+  if (opens("access")) for (const q of ACCESS_REQUESTS) {
+    if (q.status !== "Pending" || (q.stage ?? "") !== "" || accessDecideBlock({ role: base, isRequester: isSamePerson(String(q.requester || q.user), me), isBeneficiary: isSamePerson(q.user, me), isFirstApprover: false })) continue;
+    tasks.push({ id: `access:${q.id}`, kind: "access-request", title: `Decide access: ${q.user} → ${q.system}`, detail: `Access request ${q.id}, requested by ${String(q.requester || q.user)}`, path: "/ws/access", due: null, decision: true, sev: "Low" });
+  }
   // GAP-045: the AI systems the person owns when their role cannot open AI governance; open signals are a task to triage
   if (!opens("ai")) for (const a of DATA.ai as any[]) {
     if (!isSamePerson(a.owner, me) || a.status === "Archived") continue;
