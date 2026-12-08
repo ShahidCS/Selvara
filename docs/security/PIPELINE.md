@@ -66,7 +66,7 @@ Policy: **High and Critical findings block; Medium and below are reported.**
    ```
 
    It sets squash-only merging, secret scanning with push protection, Dependabot alerts, a read-only default workflow token, an allow-list of third-party actions with SHA pinning required, the `staging` and `production` environments, and the two rulesets in `.github/rulesets/`.
-2. **Create the Vercel project** with *Root Directory* `front-end`. Git auto-deploy is already disabled by `front-end/vercel.json`.
+2. **Create the Vercel project** with *Root Directory* `front-end`. Git auto-deploy is already disabled by `front-end/vercel.json`. The same file pins server functions to Frankfurt (`"regions": ["fra1"]`); keep the project's function region on Frankfurt as well.
 3. **Add secrets and variables** (Settings > Environments). Never paste a token into chat, an issue or a commit.
 
    | Where | Name | Type | Notes |

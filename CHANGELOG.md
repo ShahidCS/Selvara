@@ -4,6 +4,10 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 
 ## [Unreleased]
 
+### Functions pinned to Frankfurt
+
+`front-end/vercel.json` now sets `"regions": ["fra1"]`, so server functions run in Frankfurt by configuration rather than by the Vercel project setting alone (owner approval 2026-12-08, backend v2 finding F7, residency OD-28). No code, migration or dependency change. The project setting was already Frankfurt, so behaviour does not change.
+
 ### README and screenshots brought up to date
 
 No migration, no dependency change, no server change.
