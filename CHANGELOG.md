@@ -4,22 +4,9 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 
 ## [Unreleased]
 
-## [0.4.21] - 2026-12-08
+### Release records: the 0.4.21 bump undone, v0.4.20 is the release in production
 
-**This release ships exactly what v0.4.20 describes. v0.4.20 was not released:** its signed tag was created on the v0.4.18 release commit (`61a4573`), so the release workflow refused it ("tag version 0.4.20 does not match front-end/package.json version 0.4.18") before any build or deploy ([run](https://github.com/ShahidCS/Selvara/actions/runs/48106008396)). Release tags cannot be moved or deleted (`release-tags` ruleset), so the content ships under the next number, as v0.3.1 and v0.3.3 did. For production, this release moves from **v0.4.18** to v0.4.21.
-
-No code, migration, secret or setting changed since v0.4.20's version bump: only the version number and these notes. **The server needs schema 33**, as in v0.4.20. Routes, the checks before approving, what to tell company admins and owners, and the rollback to v0.4.18 are in the v0.4.20 section below and, through it, the v0.4.19 section.
-
-**Tag the right commit.** Merge this version bump first, then sign the tag on the squash-merge commit of this pull request on `main`, not on an earlier one:
-
-```bash
-git fetch origin main
-git log -1 --format='%H %s' origin/main
-git tag -s v0.4.21 -m "v0.4.21" <commit of "chore(release): 0.4.21">
-git show -s --format=%s v0.4.21^{commit}
-```
-
-The last command must print the subject `chore(release): 0.4.21 (#…)`, and `front-end/package.json` at that commit must read 0.4.21. Then `git push origin v0.4.21`. Do not push `v0.4.19`; `v0.4.20` already exists on the wrong commit and stays as it is.
+The 0.4.21 version bump (#274) was prepared while v0.4.20's first tag was failing. That tag had been created on the v0.4.18 release commit (`61a4573`), and the release workflow refused it before any build or deploy ([run](https://github.com/ShahidCS/Selvara/actions/runs/48106008396)). The owner, as the repository admin the `release-tags` ruleset lets through, then removed that tag and signed `v0.4.20` again on its version bump (`1fde411`). [Release run 48108375294](https://github.com/ShahidCS/Selvara/actions/runs/48108375294) verified it, passed CI and Security, deployed to Production after approval (`/api/system/ready` answered ready) and published the [v0.4.20 release](https://github.com/ShahidCS/Selvara/releases/tag/v0.4.20) on 2026-12-08. The 0.4.21 bump changed nothing but the version number and notes, so it is undone here: the version is back to 0.4.20, and the next release takes 0.4.21. No `v0.4.21` tag exists.
 
 ## [0.4.20] - 2026-12-08
 
