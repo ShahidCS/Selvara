@@ -99,7 +99,7 @@ Depth is uneven (some entries are summaries), several reflect an earlier edition
 
 ### Screenshots
 
-All screenshots use synthetic data. Most are from the demonstration build (refreshed 8 Dec 2026). Sign-in, the authenticator setup, Your account and Team & Rules are from the production build (taken 4 Dec 2026).
+All screenshots use synthetic data and were taken on 8 Dec 2026. Most are from the demonstration build. Those marked *production* are from the production build (`NEXT_PUBLIC_API_MODE=http`), served by the real server code over the in-memory stores of the end-to-end test harness (`front-end/e2e/api`).
 
 **Overview and your work**
 
@@ -132,9 +132,10 @@ All screenshots use synthetic data. Most are from the demonstration build (refre
 
 | | |
 |---|---|
-| ![Team and Rules](docs/screenshots/18-team-rules.png) **Team & Rules (production):** members, roles, requests, sign-in protection | ![Team approvals](docs/screenshots/19-team-approvals.png) **Team requests (production):** granting an admin or owner needs a second admin |
+| ![Team and Rules](docs/screenshots/18-team-rules.png) **Team & Rules (production):** members, requests to join, roles, and the company's rules | ![Team approvals](docs/screenshots/19-team-approvals.png) **Team requests (production):** granting an admin or owner needs a second admin |
 | ![Integrations](docs/screenshots/11-settings-integrations.png) **Integrations:** read-only connectors and sync health | ![Help centre](docs/screenshots/12-help-centre.png) **Help centre:** guides by topic and questions to Selvara support |
-| ![Your account](docs/screenshots/17-your-account.png) **Your account (production):** sign-in history, two-step verification, sessions | ![Admin Console](docs/screenshots/25-admin-customers.png) **Admin Console:** customers and usage, read-only until elevated |
+| ![Vendor rules](docs/screenshots/26-team-vendor-rules.png) **Vendor rules (production):** reassessment cadence by tier and the Critical onboarding count | ![Your account](docs/screenshots/17-your-account.png) **Your account › Security (production):** sign-in history, two-step verification, sessions, passkeys |
+| ![Admin Console](docs/screenshots/25-admin-customers.png) **Admin Console:** customers and usage, read-only until elevated | |
 
 **Sign-in (production)**
 
@@ -499,7 +500,7 @@ This section states what the product supports. It does not claim compliance with
 
 | Date | Version | Change |
 |---|---|---|
-| 2026-12-08 | Unreleased (on `main`) | Guided tours refreshed for every module, with new tours for Your account and the Help centre and 26 variants by role group (#265, #266); custom vendor questions as a paid add-on (#263); the demonstration enforces the production rules and its My Work lists the same items as production (#267 to #269). README: these features in the overview, and the screenshot gallery refreshed and extended to every screen. |
+| 2026-12-08 | Unreleased (on `main`) | Guided tours refreshed for every module, with new tours for Your account and the Help centre and 26 variants by role group (#265, #266); custom vendor questions as a paid add-on (#263); the demonstration enforces the production rules and its My Work lists the same items as production (#267 to #269). README: these features in the overview, every screenshot retaken (demonstration and production builds) and the gallery extended to every screen. |
 | 2026-12-07 | v0.4.19 | The owner's evening answers of 2026-12-06 carried out: a Billing admin role, granted with a second admin (#257); questionnaires sent only when every question is answered or N/A with a note, and mandatory questions (#259); four vendor tiers, a reassessment cadence by tier, the Critical onboarding count and question sets by tier (#260); a policy approval window a Company Admin sets, and the spec boards' policy status names (#261); the answers recorded (#256). Schema 33 (migration 0033). |
 | 2026-12-07 | v0.4.18 | Twenty-nine Low findings fixed, so every Low finding is closed: what runs out is recorded and vendor views are audited (#229, #231); the platform log, RoPA register and evidence packages from the server (#230); a passkey instead of the code for everyone (#232); owners update what they own from My Work (#233); risk acceptance with an Expired status (#234); test result times, AI reclassification and policy acknowledgement counts (#235); vendor questionnaires cancelled or given another contact (#236); another approver for an approved policy and auditor access revoked (#237); Trust Center notices, findings that follow their issue and library answer edits (#238); the customer-data question for vendors and company email domains verified by a second admin (#239); a new first admin for a company left without one, support sessions that never read workspace records and redaction kept to the person's companies (#240, #245). The owner's decisions of 2026-12-06: policy approvals through the approvals queue (#250), assigned auditors (#249), a field-level diff for staged risk imports (#248), a second approver for every void and for platform exports (#247), clearer risk labels, compliance bands and the Member role (#246), and the owner path in the demonstration (#244). CI runs the database tests on Postgres 17 (#241); PDF.js 6 and other dependency updates (#251 to #255). Schema 32 (migrations 0030 to 0032). |
 | 2026-12-04 | v0.4.17 | Twenty Low findings fixed: production screens offer only what the server allows (#221); exports and reads stay in scope (#222); Risk Analysts review evidence and Owners decide AI Assistant requests (#223); a Company Admin shares one period of the audit log with an engagement's auditor (#224); trusted office networks per company, approved by a second admin (#225); each company keeps its own RoPA register with approved versions (#226). Schema 29 (migration 0029). |
