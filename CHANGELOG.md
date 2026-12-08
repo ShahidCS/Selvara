@@ -4,6 +4,15 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 
 ## [Unreleased]
 
+### Remaining items from the tour follow-ups
+
+The items [ShahidCS/Selvara#267](https://github.com/ShahidCS/Selvara/pull/267) left open. No migration, no dependency change, no server rule changed.
+
+- **The demonstration refuses closing or accepting a risk whose review is Submitted**, as production does ("The risk is awaiting approval. Decide the review first."); the close and accept actions show it as the reason.
+- **The demonstration's My Work lists the same four-eyes requests as production**: Board evidence to verify, a staged risk import, an issue closure, an evidence deletion, a control exception, an emergency policy change, a member's MFA reset, an offboarding and an access second approval, to anyone who opens the deciding module and may decide it now (never the requester, a person the request excludes, or the access request's first approver). Server and demonstration now read one list (`FOUR_EYES_DECIDED_IN` and `fourEyesPath` in `lib/rulesWs.ts`); the server's output is unchanged.
+- **Docs:** the vendor portal workflow lists the file types the portal accepts (documents, spreadsheets, presentations and email, no pictures); the two inventory snapshots note the four vendor tiers and the cadence defaults; the viewer role is "Trust Center Visitor" in SOD_MATRIX, the checklists, DESIGN_SYSTEM and 2E-iam.
+- Tests: unit `risk-awaiting-review-demo.test.ts`, `mywork-four-eyes-demo.test.ts`.
+
 ### Follow-ups from the guided tours review
 
 Inconsistencies found while checking every tour against the code, fixed. No migration, no dependency change, no server rule changed.

@@ -9,7 +9,7 @@
    or text), so a person never sees a risk, issue or control they could not open. */
 import { approvalBlock } from "@/lib/rules";
 import { VENDOR_TIER_LIST } from "@/lib/vendorPolicy";
-import { POLICY_WINDOW_KIND, accessDecideBlock, evidenceReviewBlock, isoDayOf, issueDueText, localDayOf, riskDecideBlock, riskStatusNow, roleBlock } from "@/lib/rulesWs";
+import { FOUR_EYES_DECIDED_IN, POLICY_WINDOW_KIND, accessDecideBlock, fourEyesPath, evidenceReviewBlock, isoDayOf, issueDueText, localDayOf, riskDecideBlock, riskStatusNow, roleBlock } from "@/lib/rulesWs";
 import { actionable, type AckItem, type ActionItem, type Actionable, type Owned, type OwnedNote } from "@/lib/actionable";
 import { erStatusNow } from "@/lib/evidenceRequests";
 import type { Deps } from "../types";
@@ -34,19 +34,12 @@ import { FLAGS_PAGE } from "./exportFlags";
 
 export interface VendorRequest { id: string; name: string; cat: string; reason: string; requester: string; requesterId: string; data: boolean; crit: string; at: string; status: "Pending" | "Approved" | "Rejected" }
 const CRITS: readonly string[] = VENDOR_TIER_LIST; // owner decision of 2026-12-06: four tiers
-/** The four-eyes kinds of the workspace's own approval tables, with the module that decides each (the registered kinds name theirs). */
-const DECIDED_IN: Record<string, string> = {
-  "risk.board-evidence": "risk", "risk.import": "risk", "issue.close": "issues", "report.distribution": "reports", "evidence.delete": "evidence", "control.exception": "controls",
-  "policy.emergency": "policies", "mfa-reset-member": "people", offboard: "people", "access-request": "access",
-};
-/** Where an approval opens: its record's page when its subject is a record, else its module. */
+/** The four-eyes kinds of the workspace's own approval tables (lib/rulesWs, shared with the demonstration) and where each opens. */
+const DECIDED_IN = FOUR_EYES_DECIDED_IN;
 const approvalPath = (kind: string, mod: string, subject: string | null | undefined, payload: Record<string, unknown>) => {
-  const id = String(payload.issueId ?? subject ?? "");
-  if (kind === "issue.close" && id) return `/ws/issues/${id}`;
   if (kind === POLICY_WINDOW_KIND) return "/ws/team/policies"; // a longer policy approval window: Team & Rules › Policy approvals
   if (kind.startsWith("export.")) return FLAGS_PAGE; // the export requests are decided on Team & Rules › Export permissions (phase 3c-1c)
-  if ((kind === "control.exception" || kind === "evidence.delete" || kind === "policy.emergency") && subject) return `/ws/${mod === "controls" ? "controls" : mod === "evidence" ? "evidence" : "policies"}/${subject}`;
-  return `/ws/${mod}`;
+  return fourEyesPath(kind, mod, subject, payload);
 };
 const dayOfMs = (ms: number, tz?: string) => localDayOf(ms, tz);
 /** Progress notes as My Work shows them (no member ids). */

@@ -1,7 +1,7 @@
 /* One source for "waiting for you" (UI review v0.4 B1; WS9, owner decision D12). The header pill, the phone tab bar, the sidebar badge, My Work's
    header, cards and My tasks list all read `actionableFor`, so they show the same figures (lib/actionable.ts defines the lists and counts).
    - Open tasks: assigned issues, open risk treatment actions, the reviews and approvals the person can decide (also by delegation), each access
-     request on its own, issue closures to verify (`issue.close`, as the server lists them), evidence requests assigned to them, evidence reviews assigned to them, and (company admins, phase 3c-1c) flagged exports.
+     request on its own, the workspace's four-eyes requests they may decide (FOUR_EYES_DECIDED_IN, as the server lists them), evidence requests assigned to them, evidence reviews assigned to them, and (company admins, phase 3c-1c) flagged exports.
    - Policies to acknowledge: separate. Badge: open tasks + policies to acknowledge. Pill: the decisions among the open tasks.
    Production takes the object from the server (GET ws/data/actionable); the demonstration builds it from the demo lists for the signed-in
    person, with the server's `own` and `owned` for the owner path from My Work (GAP-028/GAP-045; owner decision 2026-12-06). The bell's
@@ -16,6 +16,7 @@ import { demoFlagTasks } from "@/services/exports";
 import { WORK_REVIEWS } from "@/data/workReviews";
 import { actionable, EMPTY_ACTIONABLE, type AckItem, type ActionItem, type Actionable, type Owned, type OwnedIssue, type OwnedNote } from "./actionable";
 import { approvals, getApproval, whyCannotApprove } from "./approvals";
+import { FOUR_EYES_DECIDED_IN, fourEyesPath } from "./rulesWs";
 import { aiSignalsOf, demoSignalId } from "./aiSignals";
 import { erStatusNow, type ErStatus } from "./evidenceRequests";
 import { tasksFor, ackOf } from "./me";
@@ -99,12 +100,16 @@ export function actionableFor(role: string): Actionable {
     if (open.length) tasks.push({ id: `ai-signal:${a.id}`, kind: "ai-signal", title: `Triage ${open.length} ${open.length === 1 ? "signal" : "signals"}: ${a.id} ${a.name}`, detail: "AI system you own",
       path: null, due: null, decision: false, sev: open.some((x) => x.s.sev === "Alert") ? "High" : "Medium", own: `ai:${a.id}` });
   }
-  // issue closures to verify (the `issue.close` four-eyes request, proposed in Issues or by the owner from My Work), as the server lists them:
-  // for anyone who opens Issues and may decide the request now (approvalBlock: role, not the proposer, not the issue's owner or assignee)
-  if (opens("issues") && getActor().roleId === role) for (const a of approvals.get().list) {
-    if (a.kind !== "issue.close" || a.domain !== "ws" || whyCannotApprove(a) !== null) continue;
-    tasks.push({ id: `approval:${a.id}`, kind: "approval", title: a.title, detail: `Requested by ${a.requestedBy}`, path: `/ws/issues/${encodeURIComponent(String(a.payload?.issueId ?? a.subject ?? ""))}`,
-      due: new Date(a.expiresAt - 1).toISOString().slice(0, 10), decision: true, sev: "Medium" });
+  // the four-eyes requests of the workspace's own kinds (Board evidence, risk import, issue closure, evidence deletion, control exception,
+  // emergency policy change, member MFA reset, offboarding, access second approval), as the server lists them (FOUR_EYES_DECIDED_IN): for
+  // anyone who opens the deciding module and may decide the request now (approvalBlock: role, not the requester, not in `forbid`, not
+  // already voted; the access second approval never to its first approver). Kinds the bell decides inline are listed by decisionsFor.
+  if (getActor().roleId === role) for (const a of approvals.get().list) {
+    const mod = FOUR_EYES_DECIDED_IN[a.kind];
+    if (!mod || inlineHome(a.kind) || a.domain !== "ws" || a.status !== "Pending" || a.expiresAt <= Date.now() || !opens(mod) || whyCannotApprove(a) !== null) continue;
+    if (a.kind === "access-request" && a.payload?.firstApprover && isSamePerson(String(a.payload.firstApprover), me)) continue;
+    tasks.push({ id: `approval:${a.id}`, kind: a.kind === "access-request" ? "access-request" : "approval", title: a.title, detail: `Requested by ${a.requestedBy}`,
+      path: fourEyesPath(a.kind, mod, a.subject, a.payload), due: new Date(a.expiresAt - 1).toISOString().slice(0, 10), decision: true, sev: "Medium" });
   }
   for (const d of decisionsFor(role)) tasks.push({ id: `approval:${d.id}`, kind: d.kind ?? (d.mod === "access" ? "access-request" : "approval"), title: d.title, detail: d.detail, path: d.path, due: d.due ?? (d.overdue ? dayPlus(-1) : d.week ? dayPlus(3) : null), decision: true, sev: d.sev === "High" ? "High" : d.sev === "Low" ? "Low" : "Medium" });
   const acks: AckItem[] = []; const acknowledges = opens("me"); // GAP-018, as the server: a Billing admin opens My Work without My Account

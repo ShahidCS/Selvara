@@ -609,6 +609,19 @@ export const assistantUseBlock = (role: string, what: string): string | null => 
 export const assistantDecideBlock = (role: string, what: string): string | null => roleBlock(role, what, ...ASSISTANT_DECIDER_ROLES);
 
 /** Four-eyes kinds the server owns in production: the browser's engine shows them but never decides or applies them there. */
+/** The four-eyes kinds of the workspace's own approval tables, with the module that decides each: My Work lists a pending one to anyone who
+ *  opens that module and may decide it now (server/ws/insight.ts; the demonstration's lib/approvalsWaiting.ts reads the same list). */
+export const FOUR_EYES_DECIDED_IN: Readonly<Record<string, string>> = {
+  "risk.board-evidence": "risk", "risk.import": "risk", "issue.close": "issues", "report.distribution": "reports", "evidence.delete": "evidence", "control.exception": "controls",
+  "policy.emergency": "policies", "mfa-reset-member": "people", offboard: "people", "access-request": "access",
+};
+/** Where such a request opens in My Work: its record's page when its subject is a record, else its module. */
+export function fourEyesPath(kind: string, mod: string, subject: string | null | undefined, payload: Record<string, unknown> | undefined): string {
+  const id = String(payload?.issueId ?? subject ?? "");
+  if (kind === "issue.close" && id) return `/ws/issues/${id}`;
+  if ((kind === "control.exception" || kind === "evidence.delete" || kind === "policy.emergency") && subject) return `/ws/${mod === "controls" ? "controls" : mod === "evidence" ? "evidence" : "policies"}/${subject}`;
+  return `/ws/${mod}`;
+}
 export const SERVER_KINDS = ["control.exception", "evidence.delete", "policy.emergency", "policy.approve", "mfa-reset-member", "offboard", "access-request", "risk.board-evidence", "risk.import", "issue.close", "report.distribution",
   "vendor.request.critical", "vendor.gate", "vendor.tier", "vendor.waiver", "vendor.portal.mfa-reset", "vendor.settings.critical-approvers", "trust.publish", "trust.public-page", "trust.section-controls", "q.send",
   "ai.guardrail", "ai.archive", "ai.enable", "ai.mask", "assistant.agent.enable", "assistant.agent.autonomy", "assistant.agent.recertify", "assistant.mcp.grant", "api.key", "api.webhook", "integration.connect", /* WS3 */ "export.permission.widen", /* phase 3c-1 */ "export.stepup.relax", /* phase 3c-1c */ "export.secret.unblock", /* GAP-072 */ "ropa.version", "ropa.retire", /* the policy approval window */ "policy.window.lengthen"];

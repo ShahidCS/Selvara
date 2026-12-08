@@ -19,10 +19,12 @@ import {
   riskRequiredAuthority,
 } from "@/lib/rulesWs";
 import { ROLE_LABEL } from "@/lib/rules";
+/** A risk submitted for approval is neither accepted nor closed until the review is decided (server/ws/risk.ts accept and close). */
+const RISK_AWAITING_REVIEW = "The risk is awaiting approval. Decide the review first.";
 /** The role and state rules for recording an acceptance (shown on the disabled form): the role's limit (an analyst up to Medium, an owner or
- *  admin up to High; GAP-034 keeps it in the demonstration too) and, in production, no acceptance while the review is awaiting a decision. */
+ *  admin up to High; GAP-034 keeps it in the demonstration too) and no acceptance while the review is awaiting a decision. */
 export const acceptRoleBlock = (r: { review?: string; l: number; i: number; rl: number; ri: number }): string | null =>
-  (API_ON && r.review === "Submitted" ? "The risk is awaiting approval. Decide the review first." : null) || riskAcceptRoleBlock(appStore.get().role.replace(/2$/, ""), sRes(r));
+  (r.review === "Submitted" ? RISK_AWAITING_REVIEW : null) || riskAcceptRoleBlock(appStore.get().role.replace(/2$/, ""), sRes(r));
 import { apiFetch, viaApi } from "@/services/http";
 import { wsPost } from "@/services/ws";
 
@@ -178,6 +180,7 @@ export function acceptRisk(id: string, f: AcceptInput): Promise<Res<{ pending: b
     const r = riskFindR(id); if (!r) return NOT_FOUND;
     if (!riskOpen(r)) return { ok: false, msg: "This risk is already accepted or closed." };
     if (r.pendingAcceptance) return { ok: false, msg: "An acceptance is already awaiting evidence verification." };
+    if (r.review === "Submitted") return { ok: false, msg: RISK_AWAITING_REVIEW }; // as the server
     assertNotSelf("you own, edited or submitted this risk, so a different person must record its acceptance", r.owner, r.lastEditedBy, r.submittedBy);
     const why = clampText(f.why, 1000), comp = clampText(f.comp, 500), until = f.until;
     const sc = sRes(r); const rec = recorder(); const me = rec.name; const maxUntil = isoInDays(365);
@@ -317,7 +320,7 @@ export function cancelAction(id: string, ai: number, whyIn: string): Promise<Res
 export function closeBlock(r: any): string | null {
   /* Closing is a Company Admin's or Control Owner's (riskCloseRoleBlock; the server refuses it the same way), in the demonstration too. */
   const roleWhy = riskCloseRoleBlock(baseRole(role())); if (roleWhy) return roleWhy;
-  if (API_ON && r.review === "Submitted") return "The risk is awaiting approval. Decide the review first.";
+  if (r.review === "Submitted") return RISK_AWAITING_REVIEW; // as the server, in the demonstration too
   if (r.status === "Expired") return RISK_EXPIRED_CLOSE; // GAP-033
   const open = riskOpenActions(r);
   if (open.length) return "Close or cancel the open actions first.";
@@ -331,6 +334,7 @@ export function closeRisk(id: string, whyIn: string): Promise<Res> {
     const r = riskFindR(id); if (!r) return NOT_FOUND;
     if (r.status === "Closed") return { ok: false, msg: "This risk is already closed." };
     { const why = riskCloseRoleBlock(baseRole(role())); if (why) throw new SodError(why); } // as the server: admin or owner only
+    if (r.review === "Submitted") return { ok: false, msg: RISK_AWAITING_REVIEW }; // as the server: decide the review first
     if (r.status === "Expired") return { ok: false, msg: RISK_EXPIRED_CLOSE }; // GAP-033
     if (riskOpenActions(r).length) throw new SodError("Close or cancel the open actions first.");
     assertNotSelf("you last edited this risk, so a different person must close it", r.lastEditedBy);
