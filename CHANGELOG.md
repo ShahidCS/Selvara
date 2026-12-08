@@ -4,6 +4,62 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 
 ## [Unreleased]
 
+## [0.4.20] - 2026-12-08
+
+**v0.4.19 was never tagged, so this release also ships everything in its section below.** For production, this release moves from **v0.4.18** to v0.4.20. Since v0.4.19 it adds:
+- the paid add-on for a company's own vendor questions (#263, #264);
+- guided tours refreshed for every module, with variants by role (#265, #266);
+- the tour follow-ups, so the demonstration enforces the production rules (#267, #268, #269);
+- server functions pinned to Frankfurt (#270);
+- the README and screenshots brought up to date (#271);
+- the back-end v2 decision records OD-27 to OD-32 (#272, documentation only).
+
+**No new migration: the server needs schema 33** (`0033_billing_admin_role.sql`, from v0.4.19). The owner reported it applied on both projects. No new secret or setting.
+
+| Migration | Staging | Production |
+|---|---|---|
+| `0033_billing_admin_role.sql` (Billing admin, from v0.4.19) | applied (reported) | applied (reported) |
+
+Check each project before approving: `select max(version) from public.schema_version;` returns **33**.
+
+Routes since v0.4.18: the v0.4.19 routes (see its section), and since v0.4.19:
+- **New:**
+  - `GET` and `POST /api/ws/vendor-questions`;
+  - `POST /api/ws/vendor-questions/:id`;
+  - `POST /api/ws/vendor-questions/:id/retire`;
+  - `POST /api/admin/billing/accounts/:id/add-ons/on|off`.
+- **Changed:**
+  - `POST /api/admin/billing/pricing` accepts add-on prices (`addOns`); if they are left out, the prices in force are kept.
+  - `GET /api/admin/billing` returns the add-on prices and each account's add-ons.
+  - Questionnaires sent while the add-on is on carry the company's questions.
+- **Removed:** none.
+
+Merge this version bump before pushing the signed tag `v0.4.20`: the release workflow refuses a tag whose commit is not versioned 0.4.20. Do not push `v0.4.19`.
+
+**Before approving the production release:**
+1. **Migration.** Confirm schema 33 on production (above). The server answers 503 (`SCHEMA_OUTDATED`) on an older schema, so the deploy's readiness check fails without it.
+2. **Region.** `front-end/vercel.json` now pins server functions to `fra1` (Frankfurt). The project setting is already Frankfurt, so nothing changes. Keep the project's function region on Frankfurt.
+3. **Nothing to set.** The custom vendor questions add-on stays off for every company until a price is set through the four-eyes price change and an elevated super admin turns it on for that company.
+4. **After the deploy:**
+   - `/api/system/ready` answers ready.
+   - Team & Rules has the **Policy approvals** and **Vendor rules** tabs, and its role pickers offer **Billing admin** (from v0.4.19).
+   - The Admin Console's billing price list shows the add-on with no price.
+   - The replay button starts the tour for the signed-in role.
+5. **Tell company admins and owners** everything in the v0.4.19 section (Billing admin, the questionnaire send gate and mandatory questions, vendor tiers and cadence, the Critical onboarding count, the policy approval window and status names), and also:
+   - **Custom vendor questions:** a paid add-on. Once it is turned on for the company, a Company Admin adds up to 50 of the company's own questions in Team & Rules › Vendor rules. They are added after the tier's questions to every questionnaire sent from then on.
+   - **Guided tours:** every module's tour has been refreshed, and Risk Analysts, Members, Auditors, Viewers, Vendors, Billing admins and Support each see steps for their role. Replay a tour from Settings.
+6. **Review:**
+   - The CONTROLS and SOD_MATRIX rows touched by v0.4.19 and by the add-on (ACC-20, ACC-24, the price-list change, the add-on switch and company questions) and the DECISIONS.md entries are drafts for qualified compliance review.
+   - The back-end v2 decisions OD-27 to OD-32 are design records, not deployed behaviour, and OD-29 is not a legal opinion.
+   - Under the organisation's rules, this code needs technical, security and management review before it is deployed.
+7. **Rollback to v0.4.18:**
+   - First do everything listed in the v0.4.19 rollback (waiting requests of kinds v0.4.18 does not know, open Critical vendor requests, and Billing admins).
+   - Also turn the custom vendor questions add-on off for every company, and decide or withdraw any waiting price change that sets add-on prices. v0.4.18 does not know add-ons, so invoices would leave out the add-on line.
+   - Company questions stay recorded as `vendor-question` records, and questionnaires already sent keep their copy.
+   - v0.4.18 has no region pin. Functions then follow the project setting, which is Frankfurt.
+
+The detailed notes for this release follow.
+
 ### Functions pinned to Frankfurt
 
 `front-end/vercel.json` now sets `"regions": ["fra1"]`, so server functions run in Frankfurt by configuration rather than by the Vercel project setting alone (owner approval 2026-12-08, backend v2 finding F7, residency OD-28). No code, migration or dependency change. The project setting was already Frankfurt, so behaviour does not change.
@@ -72,6 +128,8 @@ Owner decision of 2026-12-06 (evening, item 10), built as designed. A company ca
 - `docs/architecture/DECISIONS.md` marks the evening decision 10 (custom vendor questions) as built, with what was merged.
 
 ## [0.4.19] - 2026-12-07
+
+**Not tagged: v0.4.19 was never released. It ships in v0.4.20**, whose section lists the checks and the rollback to v0.4.18.
 
 The owner's answers of the evening of 2026-12-06 carried out: a **Billing admin** role (#257), questionnaires sent only when complete, with mandatory questions (#259), **four vendor tiers** with a reassessment cadence, a Critical onboarding count and question sets by tier (#260), and a **policy approval window** a Company Admin sets, with the spec boards' policy status names (#261). The answers are recorded in DECISIONS.md (#256). Two findings stay open, both Medium: GAP-075 (switch on Supabase leaked-password protection before go-live) and GAP-085 (the deputy alert, decided for back-end v2). The paid add-on for a company's own vendor questions is not in this release.
 
