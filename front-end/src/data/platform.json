@@ -8,7 +8,7 @@
    "region": "UAE",
    "currency": "AED",
    "contact": {
-    "name": "Rashid Al Maktoum",
+    "name": "Karim Nasser",
     "email": "billing@northwind.example"
    },
    "address": "DIFC, Gate District 3, Dubai, UAE",
@@ -258,8 +258,8 @@
  "TENANT_ADMINS": [
   {
    "id": "TA-01",
-   "name": "Rashid Al Maktoum",
-   "email": "rashid@northwind.example",
+   "name": "Karim Nasser",
+   "email": "karim@northwind.example",
    "custId": "cust-101",
    "role": "Company Admin",
    "mfa": "Enrolled",
@@ -325,7 +325,7 @@
   },
   {
    "id": "MR-107",
-   "subject": "Rashid Al Maktoum",
+   "subject": "Karim Nasser",
    "custId": "cust-101",
    "kind": "Admin",
    "reason": "New device enrolment",
