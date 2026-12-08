@@ -7,8 +7,7 @@
 [![Security](https://github.com/ShahidCS/Selvara/actions/workflows/security.yml/badge.svg?branch=main)](https://github.com/ShahidCS/Selvara/actions/workflows/security.yml)
 [![Deploy staging](https://github.com/ShahidCS/Selvara/actions/workflows/deploy-staging.yml/badge.svg?branch=staging)](https://github.com/ShahidCS/Selvara/actions/workflows/deploy-staging.yml)
 ![Licence: proprietary](https://img.shields.io/badge/licence-proprietary%20(all%20rights%20reserved)-lightgrey)
-![Node 20.9+](https://img.shields.io/badge/node-%E2%89%A520.9-339933)
-<!-- generated:release-badge -->![Release: v0.4.21](https://img.shields.io/badge/release-v0.4.21-5b36e0)<!-- /generated:release-badge -->
+![Node 20.9+](https://img.shields.io/badge/node-%E2%89%A520.9-339933) <!-- generated:release-badge -->![Release: v0.4.21](https://img.shields.io/badge/release-v0.4.21-5b36e0)<!-- /generated:release-badge -->
 ![Status: server built, in review](https://img.shields.io/badge/status-server%20built%2C%20in%20review-blue)
 
 > **Status:** latest release <!-- generated:release -->v0.4.21 (8 Dec 2026)<!-- /generated:release -->, in production once its signed tag is approved; **owner setup and review pending.** Every module runs on the server (Next.js API routes on Supabase Postgres with row level security per company, Supabase Auth with MFA). The same app also builds as a demonstration on synthetic in-browser data. See [Project status](#project-status).
