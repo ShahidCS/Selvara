@@ -14,17 +14,17 @@
 | A-02 | Inventory comes from this repo's front end | P1 | Owner Q-30 | Validated | |
 | A-03 | Front-end routes and shapes may change | P1 | Owner Q-29 | Validated | |
 | A-04 | Stripe, email and AI providers remain subprocessors | P1 | Owner; VC-07 | Open: Stripe not usable by `ENT-PK` (OD-01); MoR to be added if chosen | |
-| A-05 | Global control plane may hold identity data outside a tenant's region | P1 | Legal (OD-08) | Open (owner-accepted; legal pending) | HI |
+| A-05 | Global control plane may hold identity data outside a tenant's region | P1 | Legal (OD-08) | Accepted as DRAFT by the owner (OD-29); counsel review before the first sale | HI |
 | A-06 | All compliance output is a draft | P1 | Policy | Validated | |
 | A-07 | One project holds launch tenants; second cell past a measured threshold | P1 | J-PERF | Open (merged with A-11, A-15, A-60 under CR-1) | HI |
 | A-08 | Two people hold R-A and R-B | P1 | OQ-12 | **Superseded by A-08b** (rev P5): the Phase 5 sign-off shows one person in both roles; owner instruction of 2026-11-24 (ADR-021) | |
 | A-08b | Two different people take part in every platform four-eyes action. R-A and R-B may be held by one person in combined-role mode, with R-DEP as the mandatory second person (ADR-021) | P5 | Owner acceptance of ADR-021; R-DEP appointed and recorded in SOD_MATRIX | **Validated** (2026-11-24): ADR-021 accepted (OD-18); R-DEP delegation recorded in `docs/security/SOD_MATRIX.md` §16 | |
 | A-09 | Supabase features exist (SAML, PITR, Queues, pg_cron, file ceiling, Vault) | P1 | VC-01, VC-02, VC-04, VC-06 | Open | HI |
-| A-10 | Crypto-shredding acceptable for erasure in backups (UK GDPR, EU GDPR, UAE PDPL) | P1 | Legal | Open | HI |
+| A-10 | Crypto-shredding acceptable for erasure in backups (UK GDPR, EU GDPR, UAE PDPL) | P1 | Legal | Accepted as DRAFT by the owner (OD-29); counsel review before the first sale | HI |
 | A-11 | Postgres handles launch schema count | P1 | J-PERF | Open (CR-1) | HI |
 | A-12 | A payment route exists for a Pakistan entity | P1 | 2I | **Validated for bank transfer** (OD-01); MoR and PSP open (A-56) (rev P3) | |
 | A-13 | Vercel serverless is enough; jobs on Supabase scheduling | P1 | VC-01, VC-10 | Open | HI |
-| A-14 | Health customers make Selvara a processor of special-category data | P1 | Legal | Open | HI |
+| A-14 | Health customers make Selvara a processor of special-category data | P1 | Legal | Accepted as DRAFT by the owner (OD-29); counsel review before the first sale | HI |
 | A-15 | Shared cell holds 300 schemas within NFRs on Large or below | 2A | J-PERF | Open (CR-1 provisional value) | HI |
 | A-16 | Cell Postgres ≥ 16 (`INHERIT FALSE, SET TRUE`) | 2A | VC-05 | Open | HI |
 | A-17 | Data API can be disabled or expose no schemas | 2A | VC-03 | Open | HI |
@@ -50,7 +50,7 @@
 | A-37 | pgmq, pg_cron and pg_net available on the plan | 2D | VC-01 | Open (duplicate of A-09 part) | HI |
 | A-38 | KMS scheduled deletion with evidence logs | 2D | VC-14 | Open | |
 | A-39 | Two super admins respond within approval TTLs (24 to 72 h) | 2D | Owner | Open (A-08 validated; responsiveness not); treatment: deputy approver R-DEP (P4-A3-19, owner action) and the `ks` recovery path (ADR-015 point 7) (rev P5) | |
-| A-40 | Supabase MFA: TOTP and phone, no recovery codes, WebAuthn not GA | 2E | VC-06 | Open | |
+| A-40 | Supabase MFA: TOTP and phone, no recovery codes, WebAuthn not GA | 2E | VC-06 | **Still holds for hosted projects** (VC-06 second pass, 2026-12-08): the docs list TOTP and phone only and call passkeys "Experimental"; WebAuthn MFA sits behind a flag in the supabase/auth source. Revisit when it is documented for hosted projects | |
 | A-41 | Supabase SAML on the chosen plan, providers per tenant in number | 2E | VC-06 | Open | HI |
 | A-42 | IdPs send an MFA indication often enough | 2E | First customers | Open | |
 | A-43 | Two super admins plus custom-role staff meet approval TTLs | 2E | Owner | Open (duplicate of A-39) | |
@@ -62,7 +62,7 @@
 | A-49 | Compliance-mode object lock and RFC 3161 TSA available in `R1` | 2F | VC-22 (new) | Open: VC-22 not confirmed (owner 2026-11-24): object lock compliance mode exists, `R1` availability unchecked; no AWS-native RFC 3161 TSA, so two external TSAs (ADR-013) (rev P5b) | |
 | A-50 | Field encryption keeps latency within the 2J budget | 2F | J-PERF | Open | |
 | A-51 | PITR and daily-backup windows can be set and evidenced per project | 2G | VC-19 (new) | **Validated** (VC-19, owner 2026-11-24): daily 7/14/30 days by plan; PITR replaces daily backups with 7/14/28 days; project deletion removes backups (rev P5b) | HI (certificate residual window) |
-| A-52 | Selvara is a processor (not joint controller), including AI | 2G | Counsel | Open | HI |
+| A-52 | Selvara is a processor (not joint controller), including AI | 2G | Counsel | Accepted as DRAFT by the owner (OD-29); counsel review before the first sale | HI |
 | A-53 | Pseudonymising `control.identities` while keeping ids in logs meets erasure | 2G | Counsel (DU-26) | Open | |
 | A-54 | A MoR takes the controller role for the sale | 2G | Counsel | Open (only if MoR chosen) | |
 | A-55 | Stripe excludes Pakistan; includes UAE, US, UK | 2I | VC-07 | Open | |
@@ -119,9 +119,71 @@ The owner checked the seven gate-priority facts against vendor documentation. Re
 | VC-21 | **Confirmed on AWS, not on Supabase:** cross-account grants constrained by encryption context (not for asymmetric or HMAC keys); `kms:EncryptionContext` and `kms:CallerAccount` in policies; other condition types not checked. No documented customer-managed key support inside Supabase | BYOK stays application-level envelope encryption (ADR-003), which needs no Supabase feature |
 | VC-22 | **Not confirmed:** S3 Object Lock compliance mode exists (Batch Operations can apply it); availability in `R1` unchecked; no AWS-native RFC 3161 TSA | Check the AWS regional table; anchor with two external TSAs (ADR-013) |
 
-**Still to verify:** VC-01, VC-03 to VC-12, VC-15, VC-17, VC-18, VC-20 and VC-23 to VC-34, plus the open parts of VC-13 (Vercel Pro, Supabase credits) and VC-22 (`R1`). Tracking date: 31 December 2026 (P5-roadmap-calendar §3).
+**Still to verify (superseded 2026-12-08):** see "Results recorded 2026-12-08" below; what remains open is listed there.
 
 Gate priority (readiness evidence §3): VC-02, VC-13, VC-14, VC-16, VC-19, VC-21, VC-22, then VC-23 to VC-29, then the rest.
+
+### Results recorded 2026-12-08 (design authority, OD-30)
+
+Method: public documentation only, read on 8 December 2026. The vendor documentation hosts (supabase.com, vercel.com, stripe.com, docs.aws.amazon.com) could not be opened from the design session (network allowlist), so findings come from: search-engine extracts of the vendors' own pages (marked **S**), the documentation sources in the supabase/supabase repository that the published pages are built from (**D**), and vendor or upstream source code (**C**). Third-party sources are marked **3P**. Results are working findings, not a vendor confirmation; an item marked "spike" needs a test before V2-R0.
+
+| VC | Result | Finding | How read | Design follow-up |
+|---|---|---|---|---|
+| VC-01 | Partly confirmed | Queues (pgmq) is **Public Alpha**, Cron (pg_cron) **Beta**; at most 8 concurrent cron jobs, each up to 10 minutes; no published Queues limits | D, C | Keep the ADR-005 decision 7 table path ready while Queues is Alpha |
+| VC-03 | Confirmed | The Data API can be switched off; then no auto-generated REST endpoint responds; "expose new tables" can be off | D | None (keep F-ISO-15 grants and the config probe) |
+| VC-04 | Confirmed | Storage RLS can scope by first path segment; Storage objects are **not** in database backups; max upload Free 50 MB, Pro and Team 500 GB. New: bucket **object versioning** keeps earlier versions on delete | D | Deletion certificate: versioning off on tenant buckets, or purge noncurrent versions |
+| VC-05 | Partly confirmed | Hosted supports Postgres 15 and 17; 17 appears to be the default for new projects (changelog extract only) | D, C, S | Check the version at project creation |
+| VC-06 | Partly confirmed | SAML SSO on **Pro and Team** (50 SSO users included, then USD 0.015 each), not Free; custom OIDC providers supported; passkeys **Beta**. Source adds a WebAuthn MFA factor and recovery codes (A-40 likely outdated) | S, C | The Team uplift for SAML may be unnecessary (recompute H-C); keep Selvara-side passkeys while Beta |
+| VC-07 | Partly confirmed | Pakistan **not** supported (no official listing; 3P guides agree); UAE supported (Stripe newsroom); US and UK supported but not read on the live list | S, 3P | Stripe off for `ENT-PK`; bank transfer stays (OD-01) |
+| VC-08 | Partly confirmed | Supabase Pro USD 25, Team USD 599 (each with USD 10 compute credit); Micro about USD 10, Small 15, Medium 60, Large 111 a month; PITR 7/14/28 days USD 100/200/400 a month per project. Vercel Pro USD 20 a month with 1 deploying seat and USD 20 usage credit, extra seats USD 20. AWS KMS USD 1 per key (each multi-Region replica too), USD 0.03 per 10,000 symmetric requests | S, 3P | Recompute H-11; check whether PITR needs Small compute (3P says so) before planning `ks` and staging on Micro |
+| VC-09 | Confirmed with limits | pgaudit available; lines reach Postgres logs and log drains (Pro and above). Settings **only at role level**; `pgaudit.log_parameter` not supported | D | Set pgaudit on the login roles (role settings apply at connect, not after `SET ROLE`) |
+| VC-10 | Confirmed | Vercel OIDC federation to AWS (`AssumeRoleWithWebIdentity`); streaming supported; Pro and Enterprise default 300 s, maximum 800 s (a 30-minute Beta exists) | S | None |
+| VC-11 | Not confirmed | Paddle, Lemon Squeezy and 2Checkout seller-country lists could not be read in full; nothing official names Pakistan either way. Lemon Squeezy is reported (3P) to be moving to Stripe Managed Payments | S, 3P | **Owner:** ask Paddle sales; bank transfer stays meanwhile (R-51) |
+| VC-12 | Partly confirmed | ISO/IEC 27001:2022 clauses 4 to 10; Annex A 93 controls in 4 themes (A.5 to A.8: 37, 8, 14, 34). ISO/IEC 27005:2022 edition 4, October 2022; clause numbers from 3P summaries only | S, 3P | Cite Annex A as A.5.x to A.8.x; check 27005 clause numbers in ISO's preview before quoting |
+| VC-13 (rest) | Confirmed | Supabase Enterprise SLA 99.9% per product per month; credits 10% / 15% / 20% / 30% of the affected service's monthly fee, capped at 20% of 12 months' fees, sole remedy. Vercel publishes an SLA for **Enterprise only** (99.99%) | D, S | None (OD-23 objective stands) |
+| VC-15 | Confirmed | Pool size per (user, database, mode). Default pool / max clients: Micro 15/200, Small 15/400, Medium 15/600, Large 20/800, XL 20/1,000, 2XL 25/1,500, 4XL 32/3,000 | D | Many `cp` roles multiply server connections: consolidate the `cp` roles or size up |
+| VC-17 | Not confirmed | No server-connection lifetime or recycle setting in Supavisor; the dedicated PgBouncer's `server_lifetime` is read-only | D, C | Lower `T` (CR-1) |
+| VC-18 | Confirmed | `pg_stat_statements` records the current user, which `SET ROLE` changes; `pg_stat_statements.max` settable 100 to 45,000 via the Management API | C, D | Raise `max` for many tenant roles |
+| VC-20 | Confirmed (parts Beta/Alpha) | Management API: network restrictions (apply Beta, add/remove Alpha), compute and PITR add-ons, pooler settings, Postgres config | D | None; note the Alpha and Beta endpoints in IaC |
+| VC-22 (rest) | Partly confirmed | Object Lock (compliance mode) available "in all AWS Regions" (2018 launch post), no current table naming eu-central-1. An ACM `CreateTimeStamp` (RFC 3161) action appears in the IAM reference, while an AWS blog says there is no managed TSA. Supabase bills shared-pooler traffic as egress (250 GB uncached plus 250 GB cached on Pro and Team; USD 0.09 / 0.03 per GB over) | S, D | Spike: test bucket in `R1`. Keep two external TSAs (ADR-013) until ACM timestamping is confirmed. Recompute egress (H-C-04) |
+| VC-23 | Partly confirmed | `kms:EncryptionContext:<key>` and `aws:PrincipalTag` both exist; AWS shows them combined in an identity policy, not in a key policy | S | Spike: test a key policy; per-tenant grants remain the fallback |
+| VC-24 | Partly confirmed | CloudTrail KMS events carry the encryption context and the session name (in the assumed-role ARN); session tags appear on the AssumeRole event, not on later KMS events | S | Detector joins KMS events to their AssumeRole event, or the session name carries the tenant key |
+| VC-25 | Confirmed (general) | RDS and Aurora PostgreSQL support SECURITY DEFINER functions and custom schemas; no true superuser (`rds_superuser`) | S | Test the `ks` migrations on RDS |
+| VC-26 | Confirmed | Lifecycle expiry is asynchronous with no completion bound (can lag by days) | S | None: the 15-minute deletion job is already primary (F-K-44) |
+| VC-27 | Partly confirmed | Hard delete cascades to identities, sessions, MFA factors, challenges, AMR claims, one-time tokens and passkeys. **Gaps:** `refresh_tokens` rows without a session are not removed; `audit_log_entries` rows are **kept**, and the delete writes a new entry with the user's id, email and phone | C | **Required:** the purge job (D-80a) deletes the user's `audit_log_entries` by payload user id (including the deletion entry) and orphaned `refresh_tokens` by `user_id` |
+| VC-28 | **False** | pgaudit FUNCTION class skips catalog functions, so `set_config()` is never logged under FUNCTION; the enclosing statement is logged under READ/WRITE | C | Rely on the F-ISO-03 post-assertions; log READ/WRITE (or `log_statement`) on the login roles |
+| VC-29 | Partly confirmed | Storage verifies project JWTs, including tokens signed with an imported key; Storage RLS can read `auth.jwt()`; no documented example of a custom claim in Storage RLS | D | Spike; keep the `storagebroker` fallback until it passes |
+| VC-30 | Confirmed, with a change | ASVS 4.0.3 (28 October 2021), IDs chapter.section.requirement, cite as `v4.0.3-x.y.z`; levels L1 to L3. **ASVS 5.0.0 released May 2025** with renumbered chapters | S | Cite with the version prefix; decide whether to remap the 266-row annex to 5.0 |
+| VC-31 | Confirmed | New passwords: bcrypt, cost 10 (not configurable) | C | Row stays Partial unless the ASVS owner accepts cost 10; MFA everywhere as designed |
+| VC-32 | Partly confirmed | TOTP secrets are encrypted at rest only if the service's database-encryption setting is on; never readable after enrolment. Hosted setting undocumented | C | Keep Selvara-side TOTP (F-K-31) until Supabase confirms the hosted setting |
+| VC-33 | **False** (very likely) | Let's Encrypt ended OCSP (responders off 6 August 2025), so there is nothing to staple for those certificates | S | Row stays Partial; revocation relies on CRLs and short-lived certificates |
+| VC-34 | Partly confirmed | Vercel overwrites `x-forwarded-for` "to prevent IP spoofing"; `x-real-ip` and `x-vercel-forwarded-for` carry the same value | S | Key on `x-real-ip`; keep "as reported" labels |
+| DU-06 (email) | Partly confirmed | Amazon SES has eu-central-1 endpoints. Since 19 November 2026 "Global Shared Delivery" is on by default for new Regions and may send from IPs in other Regions, though mail is "accepted, processed, and logged" in the sending Region | S | If SES is chosen: opt out of Global Shared Delivery for residency, or record the gap |
+
+**Still open after this pass:** spikes before V2-R0 (VC-22 test bucket and ACM timestamping, VC-23 key policy, VC-24 real CloudTrail records, VC-25 `ks` on RDS, VC-29 Storage claim); owner asks (VC-11 Paddle; VC-07 the live Stripe list for US, UK and UAE); VC-05 checked at project creation; VC-17 has no setting (fallback applies). Every **S** finding should be re-read on the vendor page once those hosts are reachable.
+
+### Second pass recorded 2026-12-08 (desk review results, DRAFT)
+
+Source: a DRAFT results file from a desk review. It used web search, vendor source repositories and a local PostgreSQL 16 sandbox, and no vendor accounts. Grades: **Confirmed** = the vendor's page, or the vendor's own docs or code repository; **Partly** = a search extract or a third-party source; **Local test** = run on local Postgres, which is not "Verified". No spike has been Verified, so the readiness gate does not move on this pass. The table above stays as it was; this table supersedes it where they differ.
+
+| VC | Result | Finding | Design follow-up |
+|---|---|---|---|
+| VC-04 | Confirmed (repo) | Storage object versioning exists (public alpha), set per bucket, default `DISABLED`. Once enabled it can be suspended but **never returned to disabled**. `select` policies also expose noncurrent versions, and a normal delete keeps them. Noncurrent versions are removed by version id, by lifecycle policy (runs about daily) or by `emptyBucket`. The S3 protocol does not support versioning. Upload limits 50 MB / 500 GB / 500 GB as recorded | Versioning stays disabled on every bucket (**OD-31**) |
+| VC-07 | Confirmed | The Stripe country list includes the US, the UK and the UAE; Pakistan is not listed | Closes the "live Stripe list" part of the owner ask; the entity choice (E2) stays open |
+| VC-08 | Confirmed (repo), one correction | Prices as recorded, except Large compute is about **USD 110** (not 111). The docs say PITR is available **on all compute sizes**, which contradicts the third-party claim that it needs Small | Plan `ks` and staging on Micro with PITR, subject to the dashboard check (C3) |
+| VC-22 (egress) | Confirmed (repo) | Shared-pooler traffic is billed as egress: 250 GB uncached plus 250 GB cached on Pro and Team; USD 0.09 / 0.03 per GB over | Recompute egress (H-C-04) as already noted |
+| VC-22 (TSA) | Partly | No AWS-managed RFC 3161 TSA; an AWS Security Blog post says to use a third party or run your own | Two external TSAs (ADR-013) stand |
+| VC-30 | Confirmed (repo) | ASVS 5.0.0 tagged 2025-05-30; 4.0.3 (2021-10-28) still published | As before |
+| DU-06 (SES) | Confirmed (vendor page, copy dated 2026-12-06) | Global Shared Delivery is on by default for accounts that **start using SES in a Region on or after 19 November 2026**. Mail is still accepted, processed and logged in the sending Region. Opt out with `PutAccountDeliveryAttributes` or `SharedPoolDeliveryMode=REGIONAL`, at account and configuration-set level | If SES is chosen: set `REGIONAL` in infrastructure code and check it with `GetAccount` in the release checks |
+| VC-01 | Partly | Queues Public Alpha confirmed. The cron limits of 8 concurrent jobs and 10 minutes are **recommendations, not hard limits**. Cron "Beta" not confirmed | Treat 8 and 10 as design limits we impose |
+| VC-06 | Partly | SAML (Pro and Team, 50 included, then USD 0.015) and custom OIDC confirmed. The docs call passkeys "Experimental". WebAuthn MFA sits behind a flag in the code, and the docs list only TOTP and phone | A-40 is not yet outdated: keep Selvara-side passkeys and WebAuthn |
+| VC-11 | Partly (3P) | Pakistan is reported as **not** on Paddle's unsupported-seller list, and Paddle may bar human services such as consulting. Lemon Squeezy is reported closed to new sellers | **Owner:** Paddle's written answer (E1) still needed |
+| VC-27 | Code read (as before) | The deletion writes a `user_deleted` entry holding `user_email` and `user_phone`, and the entry's actor is the admin | The purge job matches the user id anywhere in the payload text, not only the actor field (D-80a) |
+| VC-28 | **False**, local test (PG 16, pgaudit) | A plain `SELECT set_config(...)` is **not** logged. A `DO` block **is** logged with its full text, including the value | Fixes accepted (**OD-32**): non-catalog wrapper with a hashed `raise log` line, no tenant key in statement text, post-assertions stay the control. To be tested in B7 |
+| VC-25 | Local test | The first B5 script could pass while the function stayed owned by the admin user, because a non-superuser cannot `alter ... owner to` a role it cannot `SET ROLE` to (PG 16 and later) | Runbook B5 corrected: objects are created as `ks_owner`, with ownership checks. The `ks` migrations must follow the same pattern |
+| VC-23 | Review (untested) | An Allow condition alone does not bind tenants while the root statement lets IAM policies grant KMS use | Runbook B3 adds explicit Deny statements and cross-tenant tests. Open design question: who may set the `tkey` session tag |
+| VC-29 | Review (untested) | With asymmetric signing keys the private key cannot be extracted; an imported key lets its holder mint any role, including `service_role` | Prefer the Custom Access Token Hook. A self-held key needs a custody decision. Runbook B6 updated |
+| F7 (function region) | Owner statement 2026-12-08 | The review noted Vercel Functions default to `iad1` (US). The owner states the Vercel project's function region in use is **Frankfurt (`fra1`)**, and the Supabase project is in Frankfurt too. The region is set in the Vercel project settings; `front-end/vercel.json` has no `regions` pin | Residency holds by project setting. Owner approved pinning `regions: ["fra1"]` in `front-end/vercel.json` (2026-12-08), so the region no longer depends on the dashboard setting alone |
 
 | VC | Fact to verify | Design items that depend on it | Fallback if false | Result (owner) |
 |---|---|---|---|---|
