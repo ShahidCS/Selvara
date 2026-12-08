@@ -79,7 +79,7 @@
   "specific": [
     {
       "q": "What does each role see?",
-      "a": "Company Admin and Owner: full posture (all six source modules are theirs). Risk Analyst: full detail for risks, issues and controls; frameworks, vendors and audits as figures only. Member: figures only for risks, issues, frameworks, vendors, audits and controls. External Auditor: no company figures, only their live engagements. Vendor Contact, Viewer, Super Admin and Support: no access."
+      "a": "Company Admin and Owner: full posture (all six source modules are theirs). Risk Analyst: full detail for risks, issues and controls; frameworks, vendors and audits as figures only. Member: figures only for risks, issues, frameworks, vendors, audits and controls. External Auditor: no company figures, only their live engagements. Vendor Contact, Trust Center Visitor, Super Admin and Support: no access."
     },
     {
       "q": "Who can export the board pack?",

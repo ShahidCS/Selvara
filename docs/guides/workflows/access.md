@@ -98,7 +98,7 @@ stateDiagram-v2
 
 Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌ denied · N/I not implemented. Columns are the roles that exist in the code; a rule about one record (its owner, its last editor, an engagement) is a condition, not a role. The rule behind each row, with the file and line, is in the [source map](../../rbac-source-map.md#access). Actions marked * are specific to this module.
 
-| Action | Super Admin | Support | Company Admin | Owner | Risk Analyst | Member | Auditor | Vendor | Viewer | Billing admin | Notes / conditions |
+| Action | Super Admin | Support | Company Admin | Owner | Risk Analyst | Member | Auditor | Vendor | Visitor | Billing admin | Notes / conditions |
 |---|---|---|---|---|---|---|---|---|---|---|---|
 | View (list) | ❌ | ❌ | ✅ | ✅ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Platform staff are refused by every workspace route (wsRoute: platform sessions have no company). A support session reads only a company's members, sign-in setting and audit log, never this module. · Platform Support: Same as Platform Super Admin: no workspace module access; a support session does not open this module. · Risk Analyst: Not in the Access module; can raise a request for themselves from My Work. · Member: Own grants and own requests (as beneficiary or requester) only; no reviews or approvals. |
 | View (detail) | ❌ | ❌ | ✅ | ✅ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | Member: Own grants and own requests (as beneficiary or requester) only; no reviews or approvals. |

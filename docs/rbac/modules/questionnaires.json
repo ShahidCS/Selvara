@@ -247,7 +247,7 @@
     },
     {
       "case": "Role downgraded mid-workflow",
-      "behaviour": "The role is read on every request. A Member moved to Risk Analyst loses the module. An Admin or Owner moved to Member can still work on questionnaires but can no longer approve or verify. A Vendor-role contact whose role changes to Member keeps seeing and answering the vendor questionnaire sent to them, because the answer route checks only the contact's user id (and they now also see the inbound list)."
+      "behaviour": "The role is read on every request. A Member moved to Risk Analyst loses the module. An Admin or Owner moved to Member can still work on questionnaires but can no longer approve or verify. A Vendor-role contact whose role changes to Member no longer sees the vendor questionnaire sent to them and cannot answer or submit it (403: the answer routes require the Vendor role as well as the contact's user id, GAP-057); they now see the inbound list as any Member does. Changed back to Vendor, they can finish it."
     },
     {
       "case": "Record reassigned",

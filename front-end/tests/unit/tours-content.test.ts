@@ -24,6 +24,21 @@ describe("guided tours", () => {
       !PERSONAL.has(mod) && !Object.keys(RM).some((r) => audienceOf(r) === aud && opens(r, mod))).map((aud) => `${mod}.${aud}`));
     expect(bad).toEqual([]);
   });
+  it("limit a step to roles that get that tour, and leave each role at least 3 steps", () => {
+    const RM = (roles as unknown as { ROLE_MODS: Record<string, unknown> }).ROLE_MODS;
+    const bases = [...new Set(Object.keys(RM).map((r) => r.replace(/\d+$/, "")))];
+    const bad: string[] = [];
+    for (const [mod, t] of Object.entries(MODULE_TOURS)) {
+      const sets: [string, TourStep[]][] = [["", t.steps], ...Object.entries(t.variants ?? {}).map(([aud, v]) => [aud, v!.steps] as [string, TourStep[]])];
+      for (const [aud, steps] of sets) for (const st of steps) for (const r of st.roles ?? []) {
+        if (!bases.includes(r) || (aud && audienceOf(r) !== aud)) bad.push(`${mod}.${aud || "general"}: ${r}`);
+      }
+      for (const [aud, steps] of sets) if (steps.some((st) => st.roles)) for (const r of bases.filter((b) => !aud || audienceOf(b) === aud)) {
+        if (steps.filter((st) => !st.roles || st.roles.includes(r)).length < 3) bad.push(`${mod}.${aud || "general"} leaves ${r} under 3 steps`);
+      }
+    }
+    expect(bad).toEqual([]);
+  });
   it("cover every module in the sidebar", () => {
     expect(MODS.filter((m) => !MODULE_TOURS[m])).toEqual([]);
   });
@@ -64,7 +79,8 @@ describe("tour for a role", () => {
       const role = { manage: "admin", contribute: "analyst", readonly: "viewer", vendor: "vendor", billing: "billing", super: "super", support: "support" }[aud];
       const r = tourFor(mod, role)!; const v = m.variants?.[aud];
       expect(r.key).toBe(v ? `${mod}.${aud}` : mod);
-      expect(r.steps).toBe(v ? v.steps : m.steps);
+      const all = v ? v.steps : m.steps;
+      expect(r.steps).toEqual(all.filter((st) => !st.roles || st.roles.includes(role))); // a step for one role of the group only
       expect(r.version).toBe(v ? v.version : m.version);
     }
   });
@@ -72,6 +88,12 @@ describe("tour for a role", () => {
     expect(tourFor("nope", "admin")).toBeNull();
     expect(tourFor("constructor", "admin")).toBeNull();
     expect(tourFor("__proto__", "admin")).toBeNull();
+  });
+  it("shows a step written for one role of a group to that role only", () => {
+    const titles = (role: string) => tourFor("work", role)!.steps.map((s) => s.title);
+    expect(titles("employee")).toContain("Records you own elsewhere"); expect(titles("employee")).not.toContain("Records you own");
+    expect(titles("analyst")).toContain("Records you own"); expect(titles("analyst")).not.toContain("Records you own elsewhere");
+    expect(tourFor("work", "analyst")!.key).toBe("work.contribute"); // still the group's tour, seen once per group
   });
   it("accepts module and variant keys only", () => {
     for (const k of ["risk", "vendors.manage", "auditlog.readonly"]) expect(TOUR_KEY.test(k), k).toBe(true);

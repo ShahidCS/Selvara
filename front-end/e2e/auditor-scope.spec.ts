@@ -59,3 +59,39 @@ test("an auditor sees only what management shared with their engagement", async 
   expect(s.errors).toEqual([]);
   await s.close();
 });
+
+/* As in production (server/ws/audits.ts liveFor): once the engagement's auditor access ends, it leaves the lead auditor's Audits list and
+   what it shared is no longer shown. */
+test("an engagement and what it shares leave the lead auditor's view when their access is revoked", async ({ browser }, ti) => {
+  const s = await openAs(browser, ti, "admin"); const p = s.page;
+  await gotoModule(p, "/ws/audits/AUD-01");
+  await p.getByRole("button", { name: "Send to auditor" }).click();
+  await expect(p.getByText("Auditor access granted", { exact: true }).first()).toBeVisible();
+  await p.getByRole("tab", { name: "Shared with the auditor" }).click();
+  await p.getByLabel("Controls to share").selectOption("GOV-1");
+  await p.getByRole("button", { name: "Share control" }).click();
+  await expect(p.getByRole("button", { name: "Stop sharing GOV-1" })).toBeVisible();
+
+  await switchTo(p, "Morgan Blake");
+  await nextPush(p, "/ws/audits");
+  await expect(rows(p, "Audits")).toHaveCount(1);
+  await expect(rows(p, "Audits").first()).toContainText("ISO 27001 surveillance");
+
+  await switchTo(p, "Jordan Avery");
+  await nextPush(p, "/ws/audits/AUD-01");
+  await p.getByRole("tab", { name: "Overview" }).click();
+  await p.getByRole("button", { name: "Revoke auditor access" }).click();
+  await p.getByLabel("Reason for revoking access").fill("Conflict of interest found at the audit firm");
+  await p.getByRole("button", { name: "Revoke access" }).click();
+  await expect(p.getByText("Auditor access revoked", { exact: true }).first()).toBeVisible();
+
+  await switchTo(p, "Morgan Blake");
+  await nextPush(p, "/ws/audits");
+  await expect(rows(p, "Audits")).not.toContainText(["ISO 27001 surveillance"]);
+  await nextPush(p, "/ws/audits/AUD-01");
+  await expect(heading(p)).toHaveText("Audit not found");
+  await nextPush(p, "/ws/controls/GOV-1");
+  await expect(heading(p)).toHaveText("Control not found");
+  expect(s.errors).toEqual([]);
+  await s.close();
+});

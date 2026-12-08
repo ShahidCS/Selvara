@@ -22,7 +22,7 @@ export default function AuditsModule({ param: propParam }: { param?: string | nu
   if (param) return <AuditDetail id={param} />;
 
   const auditorView = role === "auditor";
-  const pool = auditorView ? visibleAudits() : DATA.audits; // an auditor: only the engagements they lead or are assigned to
+  const pool = auditorView ? visibleAudits() : DATA.audits; // an auditor: only the engagements they lead or are assigned to, while access is live
   const pctOf = (a: Audit) => Math.max(0, Math.min(100, Number(a.progress) || 0));
   const openCount = (a: Audit) => a.findings.filter(isOpenFinding).length;
   const cols: DTColumn<Audit>[] = [

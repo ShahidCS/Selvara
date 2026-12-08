@@ -180,7 +180,7 @@ stateDiagram-v2
 
 Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌ denied · N/I not implemented. Columns are the roles that exist in the code; a rule about one record (its owner, its last editor, an engagement) is a condition, not a role. The rule behind each row, with the file and line, is in the [source map](../../rbac-source-map.md#audits). Actions marked * are specific to this module.
 
-| Action | Super Admin | Support | Company Admin | Owner | Risk Analyst | Member | Auditor | Vendor | Viewer | Billing admin | Notes / conditions |
+| Action | Super Admin | Support | Company Admin | Owner | Risk Analyst | Member | Auditor | Vendor | Visitor | Billing admin | Notes / conditions |
 |---|---|---|---|---|---|---|---|---|---|---|---|
 | View (list) | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | Platform Super Admin: Platform staff never use workspace modules; no support-session read of audits. · Risk Analyst: Audits is not in ROLE_MODS for this role (403); Overview shows audits as stage and progress figures only. · Member: Audits is not in ROLE_MODS for this role (403); Overview shows audits as stage and progress figures only. · External Auditor: Only engagements they are assigned to while the grant is live today: as the lead named by the grant or as an auditor management assigned besides the lead (owner decision 2026-12-06, item 8), compared by user id. Member ids are removed (names kept). Other engagements, including other engagements of their own firm, are not returned. |
 | View (detail) | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | External Auditor: Same data as the list: only engagements they are assigned to while live, without internal user ids (createdById, ownerId, byId, draftedById removed); the lead and the assigned auditors by name, and whether they are the lead. Any other id answers 404 on auditor routes. |
@@ -342,7 +342,7 @@ The public demonstration runs on synthetic data in the browser. Where it differs
 - Risk snapshots shared with the auditor exist only in production.
 - GAP-071: the demonstration shares a period of its in-browser log the same way and reads it by the entries' calendar day; production compares instants from the start of the first day to the end of the last where the admin is.
 - The demonstration finds the finding by the issue it links to; production by the issue's source (AUD-nn/F-n) and the finding's issue id.
-- Owner decision 2026-12-06 (item 8): the demonstration assigns its Auditor personas by name, with the same rules and words as production; its lead still sees the engagement after access ends (as before), while an assigned auditor's assignment ends with the access.
+- Owner decision 2026-12-06 (item 8): the demonstration assigns its Auditor personas by name, with the same rules and words as production; as in production, an engagement leaves its lead's and its assigned auditors' list (and what it shares is no longer shown) once its access ends.
 
 ## Known gaps
 

@@ -41,7 +41,7 @@ export function EvidenceDetail({ id }: { id: string }) {
   if (!e) return <Page title="Evidence not found" back={back}><Empty icon="evidence" title="No such evidence">There is no evidence with the ID &ldquo;{id}&rdquo;. It may have been deleted, or the link may be wrong.</Empty></Page>;
   svc.evInit(e);
   const writeWhy = svc.whyCannotWrite();
-  const removeWhy = svc.whyCannotRemoveFile(e); // accepted evidence keeps its files; a legal hold stops removal (the server checks both)
+  const removeWhy = svc.whyCannotRemoveFile(e); // an evidence writer (admin, owner, risk analyst); removal deletes nothing, so neither acceptance nor a legal hold stops it; an audit freeze does (WS10)
   const reviewWhy = svc.whyCannotReview(e);
   const delWhy = svc.whyCannotRequestDelete(e);
   const pend = svc.pendingDelete(e);

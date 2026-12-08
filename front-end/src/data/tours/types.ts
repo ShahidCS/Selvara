@@ -5,6 +5,9 @@ export interface TourStep {
   target?: string;
   title: string;
   body: string;
+  /** Only for these roles (base role ids, as in data/roles.json), within a variant written for a group of roles; absent: everyone who
+   *  gets the tour. For a note that concerns one role of the group, such as a Member's update path in the contribute group's My Work. */
+  roles?: readonly string[];
 }
 /** Who a tour variant is written for (owner decision 2026-12-07: grouped variants). Workspace: `manage` (Company Admin, Owner),
  *  `contribute` (Risk Analyst, Member), `readonly` (Viewer, Auditor), `vendor` (Vendor), `billing` (Billing admin). Admin Console: `super`

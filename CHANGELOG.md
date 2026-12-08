@@ -4,6 +4,17 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 
 ## [Unreleased]
 
+### Follow-ups from the guided tours review
+
+Inconsistencies found while checking every tour against the code, fixed. No migration, no dependency change, no server rule changed.
+
+- **Screens offer only what the role can do.** Add framework is shown only to roles that can add one (the add page explains instead of showing the form; the service still refuses). In the Admin Console request panels of the demonstration (Customers, Audit Logs, Rates, Billing), a role that cannot decide sees the reason as text instead of disabled Approve and Reject.
+- **The demonstration enforces the production rules:** closing a risk is for a Company Admin or owner; a Member or Risk Analyst sees only their own access grants and requests and no reviews, and requests access for themselves only; an engagement leaves the auditor's list once their access ends (the demonstration auditor now starts with none until an admin sends one); a pending issue closure reaches every person who may verify it in My Work; the requester of an Admin Console MFA reset, Platform Support included, withdraws it without an elevation (other admin requests still need one).
+- **Text matches the code:** no Selvara staff role reads workspace records, and a support session on a company's grant reads members, the sign-in setting and the audit log only (demonstration banner, Platform Security rules); removing an evidence file keeps it (new version) and only the two-admin deletion or the retention purge deletes it; vendor request criticality is the four tiers; the vendor portal asks 40 or 12 questions plus the company's own with the add-on, and a contact moved off the Vendor role is refused; the viewer role is "Trust Center Visitor" everywhere, as in `roles.json`.
+- **Tours:** a step can be limited to one role of a group (`roles`), so in My Work a Member and a Risk Analyst each see only their own update note.
+- Access-control matrix and workflow pages regenerated.
+- Tests: unit `demo-parity-followups.test.ts`, `mfa-withdraw-demo.test.ts`, `admin-requests-support.test.tsx`, `tours-content.test.ts`; end to end `demo-parity.spec.ts`, and `readonly`, `auditor-scope`, `demo-owner-path` updated.
+
 ### Guided tours: every module refreshed, tours by role
 
 Every walkthrough was checked against the current screens and rules of both builds and corrected where it had fallen behind (for example the four vendor tiers and cadence, the questionnaire send gate, assigned auditors, approval thresholds in Admin Console billing). A tour whose content changed materially has a higher version, so people who chose **Again after updates** see it again; wording-only changes keep their version. Same tours in the demonstration and production builds. No migration, no dependency change.

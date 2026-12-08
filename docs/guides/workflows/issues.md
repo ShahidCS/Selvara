@@ -82,7 +82,7 @@ stateDiagram-v2
 
 Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌ denied · N/I not implemented. Columns are the roles that exist in the code; a rule about one record (its owner, its last editor, an engagement) is a condition, not a role. The rule behind each row, with the file and line, is in the [source map](../../rbac-source-map.md#issues). Actions marked * are specific to this module.
 
-| Action | Super Admin | Support | Company Admin | Owner | Risk Analyst | Member | Auditor | Vendor | Viewer | Billing admin | Notes / conditions |
+| Action | Super Admin | Support | Company Admin | Owner | Risk Analyst | Member | Auditor | Vendor | Visitor | Billing admin | Notes / conditions |
 |---|---|---|---|---|---|---|---|---|---|---|---|
 | View (list) | ❌ | ❌ | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Platform staff are refused by every workspace route (wsRoute: platform sessions have no company). A support session reads only a company's members, sign-in setting and audit log, never this module. · Platform Support: Same as Platform Super Admin: no workspace module access; a support session does not open this module. · Member: Not in the Issues module. Issues they own appear read-only in My Work; they cannot open or update them. · External Auditor: Not in the module; management turns accepted audit findings into issues from Audits. |
 | View (detail) | ❌ | ❌ | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | Member: Not in the Issues module. Issues they own are listed in My Work, where Update (Low batch 4b; in the demonstration too since 2026-12-06) opens a dialog for progress notes and a closure proposal, not the issue's page. |
@@ -185,7 +185,7 @@ The public demonstration runs on synthetic data in the browser. Where it differs
 - Demo compares names and has an optional separate assignee; production has one owner by user id.
 - Demo due dates are text ('Due 14d'); production stores a real date and computes 'Overdue' per viewer's day.
 - Demo delete removes the issue from memory; production soft-deletes.
-- The owner path from My Work (Low batch 4b) works in the demonstration too (owner decision 2026-12-06), with the server's rules on the demo data and the owner matched by name. A closure the owner proposes there is not listed in the verifier's My Work; the verifier finds it on the issue's page.
+- The owner path from My Work (Low batch 4b) works in the demonstration too (owner decision 2026-12-06), with the server's rules on the demo data and the owner matched by name. A pending closure is listed in a verifier's My Work as in production.
 
 ## Known gaps
 

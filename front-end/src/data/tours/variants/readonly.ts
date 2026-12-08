@@ -1,7 +1,7 @@
 import type { TourVariant } from "../types";
 
 /* Tour variants for the `readonly` role group, by module. A module left out here shows the general tour to this group.
-   External Auditor (`auditor`): overview, audits, controls, evidence, policies, frameworks, appsec. Trust Center Viewer (`viewer`): trust.
+   External Auditor (`auditor`): overview, audits, controls, evidence, policies, frameworks, appsec. Trust Center Visitor (`viewer`): trust.
    `appsec` has no variant: the page is the same reference text for every role that opens it, so the general tour already fits. */
 export const VARIANTS: Record<string, TourVariant> = {
   overview: {

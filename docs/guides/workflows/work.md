@@ -25,7 +25,7 @@ The signed-in person's own page. WS9 (owner decision D12): one list of what is w
 - name (required, 120)
 - cat (60)
 - reason (required, 500)
-- crit Critical | Medium | Low
+- crit Critical | High | Medium | Low (VENDOR_TIER_LIST)
 - data (personal data)
 - requester / requesterId
 - status Pending
@@ -58,7 +58,7 @@ Records here have no lifecycle of their own: nothing moves between states.
 
 Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌ denied · N/I not implemented. Columns are the roles that exist in the code; a rule about one record (its owner, its last editor, an engagement) is a condition, not a role. The rule behind each row, with the file and line, is in the [source map](../../rbac-source-map.md#my-work). Actions marked * are specific to this module.
 
-| Action | Super Admin | Support | Company Admin | Owner | Risk Analyst | Member | Auditor | Vendor | Viewer | Billing admin | Notes / conditions |
+| Action | Super Admin | Support | Company Admin | Owner | Risk Analyst | Member | Auditor | Vendor | Visitor | Billing admin | Notes / conditions |
 |---|---|---|---|---|---|---|---|---|---|---|---|
 | View (list) | ❌ | ❌ | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ⚠️ | Company Admin: Only what is assigned to them and the decisions they may take now (GET ws/data/actionable, WS9). · Control, Policy & Risk Owner: As admin. · Risk Analyst: As admin; risk titles only where the role opens Risk. · Member: As admin; in practice acknowledgements and own items (no decisions). · External Auditor: Neither work nor me is in ROLE_MODS for this role. · Billing admin: Only what is assigned to them (GET ws/data/actionable, WS9): never a policy to acknowledge (the role has no My Account, GAP-018) and never a decision (no decision kind lists the role). |
 | View (detail) | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | Company Admin: Each item opens in its own module. |
@@ -142,7 +142,7 @@ It redirects to /ws/work?tab=policies (and /ws/me#security to Your account › S
 
 **Who lands on My Work after signing in?**
 
-A Member (role id employee) lands on My Work, in the demonstration and in production (owner decision 2026-12-06; lib/rbac.ts landingPath). Every other company role still lands on the Overview, a Vendor Contact on Questionnaires, a Trust Center Viewer on the Trust Center and platform staff on Customers & Usage. The Overview stays open to Members.
+A Member (role id employee) lands on My Work, in the demonstration and in production (owner decision 2026-12-06; lib/rbac.ts landingPath). Every other company role still lands on the Overview, a Vendor Contact on Questionnaires, a Trust Center Visitor on the Trust Center and platform staff on Customers & Usage. The Overview stays open to Members.
 
 ## In the demonstration build
 
@@ -151,7 +151,7 @@ The public demonstration runs on synthetic data in the browser. Where it differs
 - The demonstration shows seeded reviews and remarks; production shows server-computed items.
 - WS6: in the demonstration the record of what was shown to whom, the remarks and concerns and the private decision drafts live in browser memory and compare people by name; production stores them on the server (ws_records) and compares user ids.
 - Demo vendor requests live in browser memory and compare people by name; production stores them and compares user ids.
-- The owner path (Low batch 4b) works in the demonstration too (owner decision 2026-12-06): the same dialogs and the server's rules on the demo data in browser memory, with the owner matched by name; production compares user ids. A closure the owner proposes is not listed in the verifier's My Work in the demonstration; the verifier finds it on the issue's page.
+- The owner path (Low batch 4b) works in the demonstration too (owner decision 2026-12-06): the same dialogs and the server's rules on the demo data in browser memory, with the owner matched by name; production compares user ids. A closure the owner proposes is listed in the verifier's My Work as in production; the demonstration lists only the issue.close four-eyes requests there, not the other four-eyes kinds production lists (risk Board evidence, risk import, report distribution, evidence deletion, control exceptions).
 
 ## Known gaps
 

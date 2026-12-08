@@ -485,7 +485,7 @@
     "Risk snapshots shared with the auditor exist only in production.",
     "GAP-071: the demonstration shares a period of its in-browser log the same way and reads it by the entries' calendar day; production compares instants from the start of the first day to the end of the last where the admin is.",
     "The demonstration finds the finding by the issue it links to; production by the issue's source (AUD-nn/F-n) and the finding's issue id.",
-    "Owner decision 2026-12-06 (item 8): the demonstration assigns its Auditor personas by name, with the same rules and words as production; its lead still sees the engagement after access ends (as before), while an assigned auditor's assignment ends with the access."
+    "Owner decision 2026-12-06 (item 8): the demonstration assigns its Auditor personas by name, with the same rules and words as production; as in production, an engagement leaves its lead's and its assigned auditors' list (and what it shares is no longer shown) once its access ends."
   ],
   "actions": [
     {

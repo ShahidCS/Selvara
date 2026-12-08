@@ -275,7 +275,8 @@ describe("demonstration: auditors assigned besides the lead", () => {
     expect(logged("audit.auditor.assigned").at(-1)).toMatchObject({ actor: "Jordan Avery", target: "AUD-02 SOC 2 Type II: Morgan Blake assigned by Jordan Avery, lead J. Wong" });
     expect(demo.assignableAuditors(find("AUD-02"))).toEqual([]);
     as("auditor");
-    expect(demo.visibleAudits().map((a) => a.id)).toEqual(expect.arrayContaining(["AUD-01", "AUD-02"]));
+    // as the server lists them: only engagements whose access is live (AUD-01, which Morgan leads, has no access granted yet)
+    expect(demo.visibleAudits().map((a) => a.id)).toEqual(["AUD-02"]);
     expect(demo.myEngagements().map((a) => a.id)).toEqual(["AUD-02"]);
     expect(demo.auditorScope()!.engagements.has("AUD-02")).toBe(true);
     expect(demo.amLead(find("AUD-02"))).toBe(false);

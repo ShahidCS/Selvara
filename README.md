@@ -334,7 +334,7 @@ More cases: [SUPABASE.md](docs/guides/SUPABASE.md), "Troubleshooting".
 | Member (`employee`) | Company | All staff | Approved request to join (default), invitation or role change | As above |
 | External Auditor (`auditor`) | Company, limited to engagements management grants, until the grant expires | Audit firms | Invitation or role change, then engagement access | As above |
 | Vendor Contact (`vendor`) | Only the questionnaires sent to them | Suppliers | Invitation or role change; also account-less portal visitors | As above |
-| Trust Center Viewer (`viewer`) | Trust Center only | Customers | Allowed by the database but not assignable in the app | As above |
+| Trust Center Visitor (`viewer`) | Trust Center only | Customers | Allowed by the database but not assignable in the app | As above |
 | Billing admin (`billing`) | Billing & Invoices, My Work, the Help centre and their own account only (lands on Billing & Invoices) | Finance or accounts payable staff | Invitation or role change approved by a second admin (owner decision 2026-12-06, migration 0033); taken away at once to a non-privileged role | As above |
 
 Platform staff never see company data, except a **read-only support session** (members, sign-in setting and audit log only) during a support grant the company's admin gave (at most 8 hours; a session at most 60 minutes). Every Admin Console change needs a live **elevation** (reason, ticket, a fresh passkey confirmation, at most 60 minutes), and the sensitive ones a second super admin.
@@ -364,7 +364,7 @@ Platform staff never see company data, except a **read-only support session** (m
 ✅ allowed · ⚠️ conditional · ❌ denied · N/I not implemented. This is the "View (list)" row of each module; the full matrix has every action.
 
 <!-- generated:module-access -->
-| Module | Super Admin | Support | Company Admin | Owner | Risk Analyst | Member | Auditor | Vendor | Viewer | Billing admin |
+| Module | Super Admin | Support | Company Admin | Owner | Risk Analyst | Member | Auditor | Vendor | Visitor | Billing admin |
 |---|---|---|---|---|---|---|---|---|---|---|
 | [Overview](docs/guides/workflows/overview.md) | ❌ | ❌ | ✅ | ✅ | ⚠️ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ |
 | [My Work](docs/guides/workflows/work.md) | ❌ | ❌ | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ⚠️ |

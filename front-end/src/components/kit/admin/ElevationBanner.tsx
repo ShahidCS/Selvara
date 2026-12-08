@@ -8,7 +8,7 @@ export function ElevationBanner() {
   const mins = Math.max(1, Math.ceil(el.remainingMs / 60000));
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-      <div className="banner info"><b>Sample data.</b> Customer names are fictional. Super admins have the admin space only: they manage tenants and billing and have no workspace access. Customer-approved support grants (read-only, expiring) are the only route to workspace content.</div>
+      <div className="banner info"><b>Sample data.</b> Customer names are fictional. Super admins have the admin space only: they manage tenants and billing and have no workspace access. No Selvara staff role reads workspace records. The support grants below are sample rows that open nothing in this demo. In the server build, a support session on a company&rsquo;s live grant reads that company&rsquo;s members, sign-in setting and audit log only, read-only and time-limited.</div>
       {el.active ? (
         <div className="banner warn" role="status" style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
           <Icon name="shieldcheck" />
