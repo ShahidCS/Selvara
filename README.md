@@ -41,6 +41,9 @@ Compliance work usually lives in spreadsheets, shared drives and email. Selvara 
 - **Readiness you can defend.** Framework readiness is computed requirement by requirement from the status of the mapped controls, not typed in.
 - **Decisions with accountability.** Risk acceptance, policy approval, access grants, role changes, MFA resets and similar actions follow four-eyes rules: the person who asks is never the person who approves, and every step is logged.
 - **External parties included.** Auditors get an engagement-scoped view, vendors answer assessments in an isolated portal, and customers see a managed Trust Center.
+- **Third-party risk by tier.** Vendors are Critical, High, Medium or Low; the tier sets the question set and the reassessment cadence (6, 12, 24 and 36 months by default). With the custom vendor questions add-on, a company adds its own questions to every questionnaire it sends.
+- **One place for each person's work.** My Work lists what is assigned to you and every approval you may decide now, the same in the production and demonstration builds.
+- **Guided by role.** Every module, Your account and the Help centre have a guided tour. Risk Analysts, Members, auditors, vendors, Billing admins and Platform Support each get a variant written for what their role sees and does. Tours start on the first visit; Your account › Profile sets how often they start.
 
 It is designed for **regulated sectors** (banks and financial institutions, critical-infrastructure operators and similar), where segregation of duties and defensible audit trails are mandatory.
 
@@ -96,13 +99,48 @@ Depth is uneven (some entries are summaries), several reflect an earlier edition
 
 ### Screenshots
 
-All screenshots use synthetic data. Workspace screens are from the demonstration build; sign-in and Team & Rules are from the production build.
+All screenshots use synthetic data. Most are from the demonstration build (refreshed 8 Dec 2026). Sign-in, the authenticator setup, Your account and Team & Rules are from the production build (taken 4 Dec 2026).
+
+**Overview and your work**
 
 | | |
 |---|---|
-| ![Frameworks](docs/screenshots/02-frameworks.png) **Frameworks:** readiness per framework, region and scope | ![Risk register](docs/screenshots/03-risk-register.png) **Risk register:** exposure, heat map, approvals |
-| ![Audits](docs/screenshots/04-audit-engagement.png) **Audits:** engagements, findings, evidence requests | ![Trust Center](docs/screenshots/05-trust-center.png) **Trust Center:** what visitors see, documents on request |
-| ![Sign in](docs/screenshots/16-sign-in.png) **Sign in (production):** generic errors, request to join, no demo accounts | ![Team and Rules](docs/screenshots/18-team-rules.png) **Team & Rules (production):** members, roles, requests, sign-in protection |
+| ![Overview](docs/screenshots/01-overview.png) **Overview:** compliance, risks, failing controls, next audit and a posture brief computed from the records | ![My Work](docs/screenshots/20-my-work.png) **My Work:** your tasks, decisions waiting and policies to acknowledge |
+| ![Overview, dark theme](docs/screenshots/08-overview-dark.png) **Dark theme:** follows the system setting or the person's choice | ![Guided tour](docs/screenshots/21-guided-tour.png) **Guided tours:** a walkthrough of each page, with variants by role |
+
+**Assurance**
+
+| | |
+|---|---|
+| ![Frameworks](docs/screenshots/02-frameworks.png) **Frameworks:** readiness per framework, region and scope | ![Controls and tests](docs/screenshots/24-controls.png) **Controls & Tests:** one control library mapped across frameworks |
+| ![Policies](docs/screenshots/06-policies.png) **Policies:** lifecycle, approvals queue and review dates | ![Audits](docs/screenshots/04-audit-engagement.png) **Audits:** engagements, findings, evidence requests |
+
+**Risk**
+
+| | |
+|---|---|
+| ![Risk register](docs/screenshots/03-risk-register.png) **Risk Register:** current and residual exposure, appetite, approvals | ![AI Governance](docs/screenshots/15-ai-governance.png) **AI Governance:** AI inventory, EU AI Act classification, guardrails |
+| ![Third parties](docs/screenshots/22-third-parties.png) **Third Parties:** four tiers, overdue reviews, new vendor requests | ![Vendor portal](docs/screenshots/09-vendor-portal.png) **Vendor portal:** an isolated, MFA-protected questionnaire for the vendor |
+
+**Customer trust**
+
+| | |
+|---|---|
+| ![Trust Center](docs/screenshots/05-trust-center.png) **Trust Center:** what visitors see, documents on request | ![Questionnaires](docs/screenshots/23-questionnaires.png) **Questionnaires:** customer security questionnaires, answer library and knowledge base |
+
+**Settings, account and help**
+
+| | |
+|---|---|
+| ![Team and Rules](docs/screenshots/18-team-rules.png) **Team & Rules (production):** members, roles, requests, sign-in protection | ![Team approvals](docs/screenshots/19-team-approvals.png) **Team requests (production):** granting an admin or owner needs a second admin |
+| ![Integrations](docs/screenshots/11-settings-integrations.png) **Integrations:** read-only connectors and sync health | ![Help centre](docs/screenshots/12-help-centre.png) **Help centre:** guides by topic and questions to Selvara support |
+| ![Your account](docs/screenshots/17-your-account.png) **Your account (production):** sign-in history, two-step verification, sessions | ![Admin Console](docs/screenshots/25-admin-customers.png) **Admin Console:** customers and usage, read-only until elevated |
+
+**Sign-in (production)**
+
+| | |
+|---|---|
+| ![Sign in](docs/screenshots/16-sign-in.png) **Sign in:** generic errors, request to join, no demo accounts | ![Authenticator setup](docs/screenshots/10-authenticator-setup.png) **Authenticator setup:** two-step verification is required for every account |
 
 ### Project status
 
@@ -461,6 +499,7 @@ This section states what the product supports. It does not claim compliance with
 
 | Date | Version | Change |
 |---|---|---|
+| 2026-12-08 | Unreleased (on `main`) | Guided tours refreshed for every module, with new tours for Your account and the Help centre and 26 variants by role group (#265, #266); custom vendor questions as a paid add-on (#263); the demonstration enforces the production rules and its My Work lists the same items as production (#267 to #269). README: these features in the overview, and the screenshot gallery refreshed and extended to every screen. |
 | 2026-12-07 | v0.4.19 | The owner's evening answers of 2026-12-06 carried out: a Billing admin role, granted with a second admin (#257); questionnaires sent only when every question is answered or N/A with a note, and mandatory questions (#259); four vendor tiers, a reassessment cadence by tier, the Critical onboarding count and question sets by tier (#260); a policy approval window a Company Admin sets, and the spec boards' policy status names (#261); the answers recorded (#256). Schema 33 (migration 0033). |
 | 2026-12-07 | v0.4.18 | Twenty-nine Low findings fixed, so every Low finding is closed: what runs out is recorded and vendor views are audited (#229, #231); the platform log, RoPA register and evidence packages from the server (#230); a passkey instead of the code for everyone (#232); owners update what they own from My Work (#233); risk acceptance with an Expired status (#234); test result times, AI reclassification and policy acknowledgement counts (#235); vendor questionnaires cancelled or given another contact (#236); another approver for an approved policy and auditor access revoked (#237); Trust Center notices, findings that follow their issue and library answer edits (#238); the customer-data question for vendors and company email domains verified by a second admin (#239); a new first admin for a company left without one, support sessions that never read workspace records and redaction kept to the person's companies (#240, #245). The owner's decisions of 2026-12-06: policy approvals through the approvals queue (#250), assigned auditors (#249), a field-level diff for staged risk imports (#248), a second approver for every void and for platform exports (#247), clearer risk labels, compliance bands and the Member role (#246), and the owner path in the demonstration (#244). CI runs the database tests on Postgres 17 (#241); PDF.js 6 and other dependency updates (#251 to #255). Schema 32 (migrations 0030 to 0032). |
 | 2026-12-04 | v0.4.17 | Twenty Low findings fixed: production screens offer only what the server allows (#221); exports and reads stay in scope (#222); Risk Analysts review evidence and Owners decide AI Assistant requests (#223); a Company Admin shares one period of the audit log with an engagement's auditor (#224); trusted office networks per company, approved by a second admin (#225); each company keeps its own RoPA register with approved versions (#226). Schema 29 (migration 0029). |
