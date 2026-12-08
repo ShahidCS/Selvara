@@ -2,8 +2,8 @@
  "USERS": [
   {
    "id": "U-01",
-   "name": "Rashid Al Maktoum",
-   "email": "rashid@northwind.example",
+   "name": "Karim Nasser",
+   "email": "karim@northwind.example",
    "custId": "cust-101",
    "role": "Company Admin",
    "status": "Active",

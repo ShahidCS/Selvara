@@ -8,6 +8,14 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 
 `front-end/vercel.json` now sets `"regions": ["fra1"]`, so server functions run in Frankfurt by configuration rather than by the Vercel project setting alone (owner approval 2026-12-08, backend v2 finding F7, residency OD-28). No code, migration or dependency change. The project setting was already Frankfurt, so behaviour does not change.
 
+### README and screenshots brought up to date
+
+No migration, no dependency change, no server change.
+
+- **README:** the overview names the features released since v0.4.19 (vendor tiers and custom vendor questions, My Work, guided tours by role); the screenshot gallery shows every screen, grouped by area.
+- **Screenshots:** every image retaken on 8 Dec 2026, from the demonstration build and from the production build (served by the real server code over the e2e harness's in-memory stores); new images for My Work, a guided tour, Third Parties, Questionnaires, Controls & Tests, the Admin Console and Team & Rules › Vendor rules.
+- **Demonstration seed:** Northwind Payments' billing contact and company admin is now the synthetic "Karim Nasser" (`karim@northwind.example`), replacing a name that resembled a real public figure (`data/platform.json`, `data/tenantUsers.json`).
+
 ### My Work in the demonstration lists what production lists
 
 The item [ShahidCS/Selvara#268](https://github.com/ShahidCS/Selvara/pull/268) left open. No migration, no dependency change, no server change.
