@@ -4,6 +4,14 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 
 ## [Unreleased]
 
+### My Work in the demonstration lists what production lists
+
+The item [ShahidCS/Selvara#268](https://github.com/ShahidCS/Selvara/pull/268) left open. No migration, no dependency change, no server change.
+
+- The demonstration's My Work now also lists, from the records and with the server's rule functions (`riskDecideBlock`, `accessDecideBlock`): a risk submitted for approval, for whoever may approve it (a role that approves risks, never its last editor or submitter); the risk owner's follow-ups (changes requested, an acceptance that ran out); and each access request waiting for its first decision, for a Company Admin or Owner who neither raised it nor benefits from it. The header pill, the sidebar badge and the phone tab bar count them, as in production.
+- The demonstration Company Admin and Owner now start with the seed's pending access requests in My Work.
+- Tests: unit `mywork-records-demo.test.ts`; `oneSourceCounts.test.ts` counts the new items.
+
 ### Remaining items from the tour follow-ups
 
 The items [ShahidCS/Selvara#267](https://github.com/ShahidCS/Selvara/pull/267) left open. No migration, no dependency change, no server rule changed.

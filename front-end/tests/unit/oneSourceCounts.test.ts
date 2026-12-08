@@ -100,7 +100,10 @@ describe("waiting for you: one figure for the pill, the bell, the sidebar, the t
   it("has no demo fallback: the badge is open tasks plus policies to acknowledge", () => {
     as("admin");
     const a = actionableFor("admin");
-    expect(countFor("work", "admin")).toBe(assignedIssues("admin").length + decisionsFor("admin").length + a.acks.length + a.tasks.filter((t) => t.kind === "policy-review").length);
+    // first-stage access requests and risk reviews are listed from their records, as the server does (not through decisionsFor)
+    const fromRecords = (x: typeof a) => x.tasks.filter((t) => /^(access|risk-review|risk-update|risk-accept):/.test(t.id)).length;
+    expect(fromRecords(a)).toBeGreaterThan(0); // the seed's pending access requests reach a Company Admin
+    expect(countFor("work", "admin")).toBe(assignedIssues("admin").length + decisionsFor("admin").length + a.acks.length + a.tasks.filter((t) => t.kind === "policy-review").length + fromRecords(a));
     expect(countFor("work", "admin")).toBe(a.counts.badge);
     expect(src("lib/counts.ts")).not.toMatch(/\|\|\s*5/);
   });
@@ -123,7 +126,7 @@ describe("waiting for you: one figure for the pill, the bell, the sidebar, the t
     expect(approvalsWaiting("admin")).toBe(before);
     as("admin2"); const ids = decisionsFor("admin2").map((d) => d.id);
     expect(ids).toContain(a.id);
-    expect(approvalsWaiting("admin2")).toBe(ids.length);
+    expect(approvalsWaiting("admin2")).toBe(ids.length + actionableFor("admin2").tasks.filter((t) => /^(access|risk-review):/.test(t.id)).length);
     expect(notificationsFor("admin2", "ws").find((n) => n.id === `ap:${a.id}`)?.approvalId).toBe(a.id);
   });
 });
