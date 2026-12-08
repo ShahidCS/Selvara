@@ -4,6 +4,13 @@ Date: 8 December 2026. Owner: product owner. Status: DRAFT working document.
 
 This runbook lists every item still open after OD-26 to OD-30 (see `../decisions-log.md` and the "Results recorded 2026-12-08" table in `../assumptions-log.md`). The design session could not reach the vendor documentation hosts, so these checks are meant to be run somewhere with open network access, and the results brought back here.
 
+**Revised 8 December 2026, after the first results (DRAFT results from a desk review):**
+- B3: added explicit Deny statements, cross-tenant decrypt and data-key tests, and a run with a broad IAM policy.
+- B3 and B4: the role is now assumed in eu-central-1.
+- B5: the SQL now creates each object as `ks_owner`, stops on the first error, and checks ownership. The first version could pass while the function still ran as the master user.
+- B6: added the Custom Access Token Hook path, the custody warning for a self-held key, and tests for every Storage operation.
+- B7: added the audit-log search tip and the pgaudit wrapper test.
+
 It has five parts:
 
 1. **Part A:** re-read the vendor pages (reading only, no accounts).
@@ -104,6 +111,8 @@ Goal: one KMS key whose key policy lets a role encrypt **only** when the encrypt
 1. Create an IAM role `spike-kms-caller` that your test user can assume, with `sts:TagSession` allowed in its trust policy.
 2. Create a symmetric KMS key in eu-central-1. Add this statement to its key policy, keeping the default root statement so you cannot lock yourself out. Replace `<ACCOUNT>` locally and **do not paste it back**.
 
+An Allow with a condition is not enough on its own. While the default root statement is kept, any IAM policy that grants KMS use goes around the condition. So the policy also needs two explicit **Deny** statements: one for a context that differs from the tag, and one for a session with no tag.
+
 ```json
 {
   "Sid": "TenantBoundUse",
@@ -114,26 +123,59 @@ Goal: one KMS key whose key policy lets a role encrypt **only** when the encrypt
   "Condition": {
     "StringEquals": {"kms:EncryptionContext:tkey": "${aws:PrincipalTag/tkey}"}
   }
+},
+{
+  "Sid": "DenyOtherTenantContext",
+  "Effect": "Deny",
+  "Principal": {"AWS": "arn:aws:iam::<ACCOUNT>:role/spike-kms-caller"},
+  "Action": ["kms:Encrypt", "kms:Decrypt", "kms:GenerateDataKey",
+             "kms:GenerateDataKeyWithoutPlaintext", "kms:ReEncrypt*"],
+  "Resource": "*",
+  "Condition": {"StringNotEquals": {"kms:EncryptionContext:tkey": "${aws:PrincipalTag/tkey}"}}
+},
+{
+  "Sid": "DenyUntaggedSession",
+  "Effect": "Deny",
+  "Principal": {"AWS": "arn:aws:iam::<ACCOUNT>:role/spike-kms-caller"},
+  "Action": ["kms:Encrypt", "kms:Decrypt", "kms:GenerateDataKey",
+             "kms:GenerateDataKeyWithoutPlaintext", "kms:ReEncrypt*"],
+  "Resource": "*",
+  "Condition": {"Null": {"aws:PrincipalTag/tkey": "true"}}
 }
 ```
 
-3. Make sure the role's own identity policy does **not** grant `kms:*`, so that only the key policy decides.
-4. Assume the role with the session tag `tkey=t1`. Then encrypt with context `tkey=t1` (expected: **allowed**) and with context `tkey=t2` (expected: **denied**). Use the session name `t1-spike`.
+3. Run the test twice:
+   - **Run 1:** the role's identity policy grants **no** KMS actions, so only the key policy decides.
+   - **Run 2:** give the role an identity policy that allows `kms:*` on the key. This shows that the Deny statements still hold when an IAM policy is too broad.
+4. Assume the role with the session tag `tkey=t1` and the session name `t1-spike`, **in eu-central-1** so that the STS event is logged where B4 searches. Do the same for `t2` with the session name `t2-spike`.
 
 ```bash
-aws sts assume-role --role-arn <ROLE_ARN> --role-session-name t1-spike \
-  --tags Key=tkey,Value=t1 > creds.json   # export the three values from creds.json
+aws sts assume-role --region eu-central-1 --role-arn <ROLE_ARN> --role-session-name t1-spike \
+  --tags Key=tkey,Value=t1 > creds-t1.json   # export the three values from creds-t1.json
 aws kms encrypt --key-id <KEY_ID> --plaintext fileb://hello.txt \
-  --encryption-context tkey=t1 --region eu-central-1   # expect success
+  --encryption-context tkey=t1 --region eu-central-1 --query CiphertextBlob --output text > ct-t1.b64
 aws kms encrypt --key-id <KEY_ID> --plaintext fileb://hello.txt \
   --encryption-context tkey=t2 --region eu-central-1   # expect AccessDeniedException
+aws kms generate-data-key --key-id <KEY_ID> --key-spec AES_256 \
+  --encryption-context tkey=t1 --region eu-central-1 --query KeyId   # expect success
+aws kms generate-data-key --key-id <KEY_ID> --key-spec AES_256 \
+  --encryption-context tkey=t2 --region eu-central-1 --query KeyId   # expect AccessDeniedException
 ```
 
-5. Repeat with no session tag. Expected: denied.
+5. Cross-tenant decrypt:
+   - As the **t2** session, make a ciphertext `ct-t2.b64` with context `tkey=t2` (expect success).
+   - Still as t2, decrypt `ct-t1.b64` with context `tkey=t1` (expect AccessDeniedException). Then decrypt it with context `tkey=t2` (expect a failure, because the context does not match).
+   - As the **t1** session, decrypt `ct-t1.b64` with context `tkey=t1` (expect success).
+6. Repeat the encrypt call with an untagged session of the same role. Expected: denied.
 
 Record:
-- For each of the 3 calls, allowed or denied, with the error code.
-- If the t2 call is allowed, the policy variable did not work as a key-policy condition. Record that: the fallback is per-tenant grants.
+- Every call in both runs: allowed or denied, with the error code.
+- If any cross-tenant call is allowed, the policy variable did not work as a key-policy condition. Record that: the fallback is per-tenant grants.
+- Which **other** principals the key policy lets use the key. These Deny statements cover only this role.
+
+**Design questions this spike does not answer** (record them as open):
+- Whoever sets the `tkey` session tag is the real trust boundary. Who may call `AssumeRole` with that tag, and how is the value derived?
+- With Vercel OIDC, a per-tenant tag probably needs a second `AssumeRole` (role chaining), and a chained session lasts at most one hour. Add this path to the spike if Vercel will call KMS directly.
 
 ### B4. VC-24: what CloudTrail records for those KMS calls
 
@@ -148,28 +190,37 @@ aws cloudtrail lookup-events --region eu-central-1 \
   --max-results 5 > assume-events.json
 ```
 
+B3 assumed the role in eu-central-1, so its AssumeRole events are logged in that Region. For an STS call made without `--region`, look in us-east-1 instead.
+
 For the Encrypt events, record whether each of these is present: `requestParameters.encryptionContext`, the session name `t1-spike` in `userIdentity.arn`, any session-tag field, and `errorCode` on the denied call. For the AssumeRole event, record whether the `tkey` tag appears in `requestParameters`. Paste **field names and redacted values only**.
 
 ### B5. VC-25: the `ks` pattern on RDS for PostgreSQL
 
-Create the smallest RDS PostgreSQL instance (PG 17 if offered, otherwise the newest version) in eu-central-1, with no public access if you can reach it another way. Otherwise allow only your IP and remove it afterwards. Connect as the master user and run:
+Create the smallest RDS PostgreSQL instance (PG 17 if offered, otherwise the newest version) in eu-central-1, with no public access if you can reach it another way. Otherwise allow only your IP and remove it afterwards. Connect as the master user with `psql -v ON_ERROR_STOP=1`, so that the first failing statement stops the script instead of letting the checks pass on a half-built schema.
+
+The master user is not a superuser. On Postgres 16 and later, it cannot hand an object to `ks_owner` with `alter ... owner to` unless it may `SET ROLE ks_owner`. So it grants itself that right for the duration of the setup, creates every object **as** `ks_owner`, and then drops the right again:
 
 ```sql
-create schema ks;
 create role ks_owner nologin;
 create role app_caller login password '<local only>';
-alter schema ks owner to ks_owner;
+grant ks_owner to current_user with inherit false, set true;
+create schema ks authorization ks_owner;
+set role ks_owner;
 create table ks.wrapped_keys(tkey text primary key, wrapped bytea not null);
-alter table ks.wrapped_keys owner to ks_owner;
 create function ks.get_wrapped(p_tkey text) returns bytea
   language sql security definer set search_path = ks, pg_temp
   as $$ select wrapped from ks.wrapped_keys where tkey = p_tkey $$;
-alter function ks.get_wrapped(text) owner to ks_owner;
 revoke all on ks.wrapped_keys from public;
 revoke all on function ks.get_wrapped(text) from public;
 grant usage on schema ks to app_caller;
 grant execute on function ks.get_wrapped(text) to app_caller;
 insert into ks.wrapped_keys values ('t1', '\x00');
+reset role;
+revoke ks_owner from current_user;
+
+-- both must show ks_owner; anything else fails the spike
+select proowner::regrole from pg_proc where oid = 'ks.get_wrapped(text)'::regprocedure;
+select tableowner from pg_tables where schemaname = 'ks';
 ```
 
 Then connect as `app_caller` and run two queries:
@@ -179,7 +230,10 @@ Then connect as `app_caller` and run two queries:
 Record:
 - the Postgres version;
 - whether every statement ran as the master user (note any that needed `rds_superuser` or failed);
+- the two owner checks (**both must be `ks_owner`**);
 - the two results as `app_caller`.
+
+Design point to record: `get_wrapped` returns any tenant's wrapped key to any caller allowed to run it. Tenant separation then rests on KMS (B3), which is intended (ADR-002). In the real `ks` design, the function should still check its caller against the tenant.
 
 ### B6. VC-29: a custom JWT claim in Supabase Storage RLS
 
@@ -194,26 +248,42 @@ create policy spike_tkey_rw on storage.objects for all to authenticated
   with check (bucket_id = 'spike' and (storage.foldername(name))[1] = auth.jwt() ->> 'tkey');
 ```
 
-3. Mint a short-lived (5-minute) JWT for the `authenticated` role with the claim `tkey: "t1"` and a test `sub`, signed with the project's JWT signing key (the method the project's JWT settings page shows). Do this locally.
-4. Using that token, upload a file to two paths:
-   - `spike/t1/hello.txt` should be **allowed**;
-   - `spike/t2/hello.txt` should be **denied**.
-5. Repeat with a token that has no `tkey`. Expected: denied.
+3. Get a token carrying `tkey: "t1"` for the `authenticated` role. There are two ways, and the result decides between them:
+   - **Path H (preferred): Custom Access Token Hook.** Add a hook that writes `tkey` into the tokens Supabase issues, taking it from a test table that maps the test user to `t1`. Sign in as `test-user@example.com` and use the session token. Nobody holds a signing key.
+   - **Path K: a self-held signing key.** Use this only if the design needs per-request tenant tokens that the router mints. On a project using asymmetric signing keys, the private key cannot be extracted, so you would have to import a key of your own. Whoever holds that key can mint **any** claim or role, including `service_role`, so Path K needs a key custody decision before production. For the spike, mint a 5-minute token locally and discard the key afterwards.
+4. With the t1 token, run every Storage operation against both tenants' paths. First upload `spike/t2/hello.txt` with an admin client so that the t2 path exists.
 
-Record each call's HTTP status and error message, and which signing method you used (legacy shared secret or asymmetric key). Do not record the key itself.
+   | Operation | `spike/t1/...` | `spike/t2/...` |
+   |---|---|---|
+   | Upload | allowed | denied |
+   | Download (read) | allowed | denied |
+   | List the folder | lists t1 files | empty or denied |
+   | Delete | allowed | denied |
+   | Move or copy from t1 into t2 | n/a | denied |
+   | Move or copy from t2 into t1 | denied | n/a |
+   | Create a signed URL | allowed | denied |
+
+5. Repeat with a token that has no `tkey`. Expected: everything denied.
+
+Record:
+- each call's HTTP status and error message;
+- which path you used (H or K), and for K, which signing method (legacy shared secret or imported asymmetric key).
+
+Do not record the key itself.
 
 ### B7. Optional: turn code findings into tested findings (same Supabase project)
 
 - **VC-27 (account deletion):**
   1. Create user `test-user@example.com`, sign in once, and sign out.
-  2. Count the rows for that user id in `auth.audit_log_entries` (match on `payload->>'actor_id'` and `payload->>'traits'`) and in `auth.refresh_tokens`.
+  2. Count the rows for that user id in `auth.audit_log_entries` and in `auth.refresh_tokens`. For the audit log, match on `payload::text like '%<user id>%'`. The deletion entry's actor is the admin, so matching on the actor field misses it.
   3. Delete the user with the admin API, then count again.
   4. Record the counts before and after, and whether a new audit entry holding the email appeared.
 - **VC-28 (pgaudit and `set_config`):**
   1. Run `alter role postgres set pgaudit.log = 'function';`, then reconnect.
   2. Run `select set_config('app.tkey','t1',true);` and `do $$ begin perform set_config('app.tkey','t1',true); end $$;`.
-  3. Check the Postgres logs to see whether either call was logged. Record yes or no for each.
-  4. Reset the setting afterwards.
+  3. Check the Postgres logs to see whether either call was logged. Record yes or no for each. A local Postgres 16 test found the plain `select` **not** logged, and the `DO` block logged **with its full text, including the value**.
+  4. Then test the proposed fix: a non-catalog wrapper `app.set_tenant(text)` that calls `set_config` and writes a `raise log` line holding a hash of the key, called with a bound parameter. Record whether the wrapper call and the `raise log` line appear, and whether the plain key value appears anywhere in the log.
+  5. Reset the setting afterwards.
 - **VC-34 (client-IP header):** deploy a tiny test function on a free Vercel project that echoes `x-forwarded-for`, `x-real-ip` and `x-vercel-forwarded-for`. Call it once normally, and once with a forged `X-Forwarded-For: 203.0.113.7` header (a documentation address). Record whether the forged value got through. **Redact your own IP.**
 
 ---
