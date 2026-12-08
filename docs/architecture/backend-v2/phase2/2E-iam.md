@@ -263,7 +263,7 @@ Changes from v0.2.5 (†), each to be confirmed under OQ-09 "no downgrade": anal
 | E-43 | Auditor actions: raise and close information requests, draft findings, record audit tests on shared controls, export shared items (watermarked). Never: acknowledge policies, edit records, see the member list or any member id (display names on shared records stay, DA-07), see other engagements, see the audit log (rev P3). Every read by an auditor is audited (`auditor.viewed`, record ref, engagement) per OQ-06. |
 | E-44 | Auditor time-box: membership `expires_at` follows the latest engagement end; job D-79 suspends the membership when no engagement is Live or Scheduled; sessions revoked (E-17). Re-engagement reactivates the same membership. |
 | E-45 | Vendor (member variant): sees only assessments where `vendor_contact.person_id` = self; members list returns only people referenced on those assessments (ids and names). The anonymous portal remains the preferred channel (RK gap 12); member-vendors are kept for parity. |
-| E-46 | Viewer: Trust Center member view only; NDA accepted per person. |
+| E-46 | Trust Center Visitor: Trust Center member view only; NDA accepted per person. |
 
 ---
 
