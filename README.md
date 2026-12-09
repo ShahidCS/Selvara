@@ -26,10 +26,10 @@
 6. [Data protection and compliance notes](#6-data-protection-and-compliance-notes)
 7. [Glossary](#7-glossary)
 8. [Document history](#8-document-history)
-- Appendices: 
-· [A. Development and testing](#appendix-a-development-and-testing) 
-· [B. Further documentation](#appendix-b-further-documentation) 
-· [Maintainers, security reporting and licence](#maintainers-security-reporting-and-licence)
+- Appendices:
+  - [A. Development and testing](#appendix-a-development-and-testing)
+  - [B. Further documentation](#appendix-b-further-documentation)
+  - [Maintainers, security reporting and licence](#maintainers-security-reporting-and-licence)
 
 ---
 
