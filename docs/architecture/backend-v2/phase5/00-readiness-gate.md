@@ -9,6 +9,8 @@
 
 ## 1. Readiness scorecard
 
+> **Superseded by section 7 (rev P5c, 2026-12-09).** This scorecard is the first assessment of 2026-11-24 and is kept as history. The current verdict per criterion is in section 7 (re-assessment of 2026-12-09): G1, G2, G3 and G6 Not met; G4 Met; G5 Met with conditions. Several statements below are out of date (for example the Critical P4-A1-07 and RA-01 are closed by OD-20, and ADR-002 to ADR-020 are accepted by OD-19).
+
 | # | Criterion | Verdict | Evidence (summary) |
 |---|---|---|---|
 | G1 | No open Critical or High findings | **Not met** | Of the 10 Phase 4 Critical and High findings, P4-A1-01 is closed by documented owner acceptance (OD-15), and P4-A2-01, P4-A3-01 and P4-A3-08 are closed in the design, with follow-ups. Five wait on owner action (A1-08, A3-12, A3-14, A3-17, A3-18). The Critical **P4-A1-07** is fixed in the design but needs a "keep-newest snapshot" rule and owner ratification. The assessor raises two new Highs: RA-01 (KS-SNAP without a keep-newest rule) and P4-A3-19 re-rated High (the `ks` restore needs both approvers at once, with no deputy). |
@@ -89,7 +91,7 @@ All design-authority (DA) items from section 2 are done. **The recommendation st
 | RA2-01 (Critical): R-A and R-B held by one person | **Design changed per the owner's instruction OD-16.** [ADR-021](../adr/ADR-021-flexible-platform-roles.md) lets one person hold several platform roles while every four-eyes action still needs two different people, with R-DEP as the mandatory second person and compensating controls. A-08 is superseded by A-08b; new risk R-66. **Closed (2026-11-24):** ADR-021 and R-66 accepted (OD-18); deputy delegation recorded in `docs/security/SOD_MATRIX.md` §16. |
 | RA2-02 (High): signed before Go | Open (owner). The signatures stay in place; they are not valid gate approval until the re-assessment recommends Go. |
 | RA2-03 (High): signature provenance | Open (owner). Each signatory should confirm in their own pull request review or approval. |
-| RA2-04 (Medium): compliance acceptance not specific | Open (owner, deferred with the section 4 owner actions, OD-17). |
+| RA2-04 (Medium): compliance acceptance not specific | Open (owner, deferred with the section 4 owner actions, OD-17). (rev P5c) **Closed by OD-29, with conditions** (RA3-09). |
 | RA2-05 (Low): H-DR-H / H-DR-DEP mismatch | **Fixed (DA):** `decisions-log.md` now uses H-DR-H. |
 | RA2-06 (Low): D-58 called the deputy "R-D" | **Fixed (DA):** 2D D-58, 2G and 2B now say R-DEP; R-D stays the internal auditor. |
 
@@ -125,6 +127,8 @@ The owner recorded OD-19 to OD-24 and seven vendor-fact results (decisions-log, 
 **Update (OD-25, 2026-11-24):** Batch A accepted: DU-03 to DU-05, DU-07 to DU-17 and DU-31 to DU-34 closed; F-AB-16, F-T-122 and F-T-130 accepted. Mandatory decisions still open: DU-06 (observability and email vendors); DU-01 and DU-28 are settled by measurement at V2-R0; DU-20 to DU-27 are legal (OD-24).
 
 **Update (OD-27 to OD-30, 2026-12-08):** (1) Budget clarified: USD 5,000 is the V2-R0 phase budget, start 1 January 2027, re-plan after V2-R0; the reviewer and pen-test rate is still to be quoted. (2) Vendor facts: every remaining fact now has a recorded working result from public documentation (`assumptions-log.md`, "Results recorded 2026-12-08"); two are false (VC-28, VC-33) and their fallbacks apply; five spikes and two owner asks remain. (3) DU-06: Frankfurt region decided; vendor choice still open. (4) A-05, A-10, A-14 and A-52 accepted as DRAFT by the owner with no market limit and counsel review before the first sale (OD-29, answers RA2-04). G3 can be reassessed as "accepted as DRAFT" for the legal part. **The recommendation stays No-Go until the independent assessment is re-run**; the open mandatory item is the DU-06 vendor choice.
+
+*Correction (rev P5c, 2026-12-09; RA3-07, RA3-08):* the line above under-counts. The open mandatory decisions are DU-06 and DU-20 to DU-28 (ten items; `decisions-log.md`, "Open mandatory decisions"). Of the "two owner asks", VC-07 was closed by the second pass of 2026-12-08 (the Stripe list includes the US, the UK and the UAE); the one owner ask left is VC-11 (Paddle's written answer). Section 7 is the current verdict.
 
 ## 7. Re-assessment of 2026-12-09 (after OD-25 to OD-32)
 
@@ -185,4 +189,17 @@ Owner:
 The pgaudit and KMS behaviour behind RA3-03 and RA3-04 comes from the assessor's knowledge of those products, and should be confirmed in runbook B3 and B7.
 
 **Update (vendor pages read directly, 2026-12-09):** with the vendor hosts reachable, the facts were re-read on the vendors' own pages ([P5-crosscheck-2026-12-09.md](P5-crosscheck-2026-12-09.md); `assumptions-log.md`, "Third pass recorded 2026-12-09"), and the DU-06 vendors were scored ([P5-du06-comparison-2026-12-09.md](P5-du06-comparison-2026-12-09.md): draft recommendation Amazon SES and AWS CloudWatch in eu-central-1, Sentry EU as runner-up for error tracking). RA3-03, RA3-04 and RA3-11 are confirmed by the documentation. New design points: deletion (Storage objects first; Auth log storage retention on the certificate), the SLA excluding Beta and Alpha products, and cost items. **The gate stays No-Go:** documentation reads are not validation; G3 still needs the spikes or the owner's acceptance of the fallbacks, and the RA3-01 budget gap is unchanged.
+
+**Update (documentation pass, rev P5c, 2026-12-09).** The design authority did the DA items of the shortest path in one pass. Three passes ran at the same time on separate files; see ADR-022, ADR-023 and the rev P5c notes in each file.
+
+| DA item (shortest path above) | Status |
+|---|---|
+| 1. Consistency pass (RA3-08) | **Done.** Findings Register: P4-A1-07 and RA-01 closed (OD-20), P4-A3-19 closed in substance (OD-18, conditional on RA3-10), P4-A2-03 and P4-A3-07 closed (OD-25, OD-19); RA2 and RA3 findings added (§3.2). `decisions-log.md`: pending-decision statuses, DU-18, DU-19, DU-35, DU-36 corrected; open mandatory decisions restated. `assumptions-log.md`: high-impact statuses after the three vendor passes, list rewritten, F7 row and VC-23 to VC-34 results corrected. `open-questions.md`: OQ-12, OQ-17, OQ-23. `risks.md`: R-03, R-05, R-06, R-41, R-49a. Section 1 marked superseded; section 6 under-count corrected. Each register carries a "last updated" stamp |
+| 2. Carry OD-27 to OD-32 into the design of record, with the RA3-03 to RA3-05 corrections and the RA3-11 checks | **Done in the parallel pass:** ADR amendments (ADR-002, ADR-003, ADR-005, ADR-006, ADR-019), 2F, 2D, 2G, 2H, 2J, 2K, effort estimate and roadmap. The DA correction to OD-32 is recorded under OD-32 in `decisions-log.md` for R-B to confirm |
+| 3. DU-04 ADR and DU-06 ADR template (RA3-07, RA3-12) | **Done in the parallel pass:** ADR-022 (DU-04, AWS; Proposed, owner acceptance pending) and ADR-023 (DU-06, draft with the residency settings) |
+| 4. Drafts for the owner | **Done:** [P5-owner-acceptance-drafts-2026-12-09.md](P5-owner-acceptance-drafts-2026-12-09.md): (a) acceptance table for the open high-impact assumptions, the DR spikes and the Queues or job-table decision; (b) DRAFT records for DU-20 to DU-28; (c) appointment records for the technical reviewer and R-DEP; (d) the sign-off withdrawal note; (e) the V2-R0 budget options. Risks R-68 (OD-29 legal DRAFT, owner R-A), R-69 (RA3-01 budget gap) and R-70 (Beta and Alpha features outside the Supabase Enterprise SLA) added; the 2K "counsel's opinion on file before the first customer contract" check is in the parallel pass |
+
+**Owner items that remain** (none is done by this pass): (1) the V2-R0 budget, raise or cut, and the reviewer and pen-test rate (RA3-01); (2) the technical reviewer and R-DEP appointment records, confirmed by each holder in their own review (RA3-10); (3) the DU-06 vendor choice and acceptance of ADR-023, and acceptance of ADR-022; (4) acceptance of the high-impact fallbacks, or the runbook spikes first, and the Queues or job-table decision (RA3-06); (5) DU-20 to DU-28 as DRAFT or provisional, and acceptance of R-68 to R-70 (RA3-09); (6) re-acceptance of the amended ADRs and R-B confirmation of the OD-32 correction; (7) withdrawal of the current sign-off rows (RA2-02, RA2-03); (8) a request to re-run the independent assessment.
+
+**The recommendation stays No-Go** until the owner items are done and the independent assessment is re-run. The documentation pass does not change any gate verdict on its own.
 
