@@ -2,8 +2,8 @@
 
 | | |
 |---|---|
-| Status | **Accepted** (owner, 2026-11-24, OD-19), **amended by OD-23** (rev P5b): the SLA figure is 99.0%, held as a versioned platform setting rather than in code, and maintenance announced in advance is excluded within a notice rule, a window and a monthly cap. Records owner decisions OQ-23 (uniform SLA) and OQ-20 (Enterprise-only flags). VC-13 result: Supabase and Vercel give contractual SLAs on Enterprise plans only, so the figure is not vendor-backed below Enterprise (R-65). Supersedes DU-35. |
-| Date | 2026-11-24 |
+| Status | **Accepted** (owner, 2026-11-24, OD-19), **amended by OD-23** (rev P5b): the SLA figure is 99.0%, held as a versioned platform setting rather than in code, and maintenance announced in advance is excluded within a notice rule, a window and a monthly cap. Records owner decisions OQ-23 (uniform SLA) and OQ-20 (Enterprise-only flags). VC-13 result: Supabase and Vercel give contractual SLAs on Enterprise plans only, so the figure is not vendor-backed below Enterprise (R-65). Supersedes DU-35. Amended (rev P5c); owner re-acceptance pending (RA3-02). |
+| Date | 2026-11-24; amended 2026-12-09 (rev P5c: SLA exclusions read on the vendor pages, VC-13) |
 | Workstream | 2A (A-NFR-01, A-NFR-02, A-NFR-21), 2I (I-4.2, I-4.6), 2H (H-11.2a, H-VF-08), 2J (J-SLA) |
 | Related | OQ-20, OQ-23, DA-13, DU-35, H-DR-I; VC-13; risks R-19, R-63, R-65; findings P4-A3-06 (6, 7), P4-A3-14 |
 | Detail | [2A-architecture.md](../phase2/2A-architecture.md) A-NFR-01, A-NFR-21; [2I-billing.md](../phase2/2I-billing.md) I-4.2 and I-4.6 |
@@ -61,6 +61,13 @@ Part 1 option **C** and Part 2 option **iii**.
 - Tenants without SSO rely on Selvara's own authentication (password plus MFA, passkeys, ADR-006). The ASVS L2 controls apply to them in full (2F-asvs-l2).
 - BYOK is Enterprise-only, so the cross-account KMS dependency (VC-21) affects only Enterprise tenants.
 
+## Vendor SLA scope (rev P5c, VC-13, read 2026-12-09)
+
+- **Supabase Pro and Team carry no SLA** ("Uptime SLAs: Not included"). The Enterprise SLA (99.9% per product per month; credits 10 / 15 / 20 / 30% of the affected service's monthly fee, capped at 20% of 12 months' fees, sole remedy) **excludes Beta and Alpha products** and **Postgres versions older than the two most recent major releases**. Excluded products used by this design: Cron (Beta) and Queues (Public Alpha) (ADR-005), Auth Hooks (Beta; the Custom Access Token Hook path of ADR-002 decision 9 c), restore into a new project (Beta; ADR-004 path B) and object versioning (public alpha; not used, OD-31). Storage and the pooler are measured per region: a breach needs more than 1% of the projects in the region to be affected.
+- **Vercel publishes an SLA for Enterprise only** (99.99%; credits 10 / 25 / 50%, capped at 50% of the monthly fee; the API and CLI are excluded). Pro has none.
+- Effect on decision 6: a Supabase Enterprise upgrade would not back the job path, the hook path or path B restores while those products are Beta or Alpha, so it is not a lever for SLA-U at launch. SLA-U stays self-backed (R-65). The cells run a Postgres major within the two most recent releases (VC-05: 17 at creation), and the upgrade plan keeps them there, so that an Enterprise SLA, if bought later, applies.
+- The SLA-U exclusion for vendor-wide outages (decision 4) covers these products; no wording change is needed, but the sales material must not imply vendor backing.
+
 ## Verification
 
 | ID | Check |
@@ -69,4 +76,11 @@ Part 1 option **C** and Part 2 option **iii**.
 | V-020-2 | An exclusion or credit recorded and approved by the same person is refused. |
 | V-020-3 | A plan without the Enterprise flags cannot enable BYOK, SSO, SCIM or a dedicated cell (entitlement enforcement tests, 2I). |
 | V-020-5 | J-SLA maintenance tests: maintenance announced less than 72 h ahead, outside the window, past the 8 h monthly cap, or announced after it started counts as down; emergency maintenance past 4 h counts as down (rev P5b). |
+| V-020-6 | Vendor scope (rev P5c): the release check reads the Postgres major of every project and fails if it is older than the two most recent Supabase majors; the vendor-dependency register lists each Beta or Alpha product in use with its SLA status. |
 | V-020-4 | The published figure, credit bands and exclusions equal the SLA schedule version in force; the calculator uses the version effective for each month; a lowering change cannot apply to a subscription before its renewal date; `platform.sla.change` by one person is refused (rev P5b). |
+
+## Revision notes
+
+| Rev | Date | Change | Source |
+|---|---|---|---|
+| P5c | 2026-12-09 | Section "Vendor SLA scope" added: Supabase Enterprise SLA excludes Beta and Alpha products and old Postgres majors; Pro and Team have no SLA; Vercel SLA is Enterprise only and excludes the API and CLI; effect on decision 6. V-020-6 added. Decisions unchanged; the owner re-accepts the amended text (RA3-02). | VC-13, VC-05; assumptions-log third pass; P5-crosscheck-2026-12-09 Part 1 |

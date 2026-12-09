@@ -282,8 +282,9 @@ Do not record the key itself.
   1. Run `alter role postgres set pgaudit.log = 'function';`, then reconnect.
   2. Run `select set_config('app.tkey','t1',true);` and `do $$ begin perform set_config('app.tkey','t1',true); end $$;`.
   3. Check the Postgres logs to see whether either call was logged. Record yes or no for each. A local Postgres 16 test found the plain `select` **not** logged, and the `DO` block logged **with its full text, including the value**.
-  4. Then test the proposed fix: a non-catalog wrapper `app.set_tenant(text)` that calls `set_config` and writes a `raise log` line holding a hash of the key, called with a bound parameter. Record whether the wrapper call and the `raise log` line appear, and whether the plain key value appears anywhere in the log.
-  5. Reset the setting afterwards.
+  4. Then test the fix as designed (ADR-002 decision 4a): a non-catalog wrapper `app.set_tenant(p_tenant_id uuid)` that calls `set_config('app.tenant_id', p_tenant_id::text, true)` and writes a `raise log` line holding a hash of the tenant id and the transaction id, called with a bound parameter. Use a synthetic uuid. Record whether the wrapper call and the `raise log` line appear, and whether the plain tenant id appears anywhere in the log. Steps 1 to 3 use `app.tkey` only because the original finding was made with it; on cell connections the setting is `app.tenant_id`, and `app.tkey` is used only on the `ks` connection.
+  5. Check the class list of ADR-002 decision 4a (e): run `alter role postgres set pgaudit.log = 'function, role, ddl, misc_set';`, reconnect, and run `show pgaudit.log;`. Record whether `misc_set` is accepted. If it is, run `set role postgres;` (a no-op change) and record whether the `SET ROLE` line appears in the log. If `misc_set` is refused, record the error text; the fallback is `misc`.
+  6. Reset the setting afterwards.
 - **VC-34 (client-IP header):** deploy a tiny test function on a free Vercel project that echoes `x-forwarded-for`, `x-real-ip` and `x-vercel-forwarded-for`. Call it once normally, and once with a forged `X-Forwarded-For: 203.0.113.7` header (a documentation address). Record whether the forged value got through. **Redact your own IP.**
 
 ---
