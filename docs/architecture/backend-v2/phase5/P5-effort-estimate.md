@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | **Planning estimate, not a commitment** (rev P5, 2026-11-24). Design-authority deliverable for Phase 5 gate item 6 (P4-A3-17). |
+| Status | **Planning estimate, not a commitment** (rev P5, 2026-11-24). Design-authority deliverable for Phase 5 gate item 6 (P4-A3-17). (rev P5c, 2026-12-09): §6 restated for OD-27 (the USD 5,000 ceiling is the V2-R0 budget); new §6a sets the V2-R0 budget against the V2-R0 estimate (RA3-01), states K-M07(c) per phase, lists two owner options and schedules the runbook spikes and new tests inside V2-R0. No new estimate figures: §6a uses only the figures of §2 and §3 and the recorded rate. |
 | Purpose | Gives the owner a basis for recording the budget ceiling and per-release target dates (OD-13, 2K K-M07). The owner fills the fields in section 6. |
 | Basis | Scope of 2K K-2 as revised in rev P5 (including the Phase 4 additions in K-2a), the endpoint catalogue in 2C (about 400 endpoint rows), the data model in 2B, the test catalogue in 2J, the cost model in 2H H-11. |
 | Not a quote | No vendor, tester, counsel or auditor was asked for a price. Every external figure is a planning range *(verify)* to be replaced by quotes. |
@@ -113,7 +113,7 @@ The smallest product a regulated customer would buy: the assurance core, risk an
 | V2-R6 for the MSS (parity, pen-test remediation, DR drill, cutover) | 4.5 | 7 | 12.5 |
 | **MSS total (pw)** | **73** | **115** | **186** |
 
-The MSS saves about 15% of the likely engineering effort, not more, because V2-R0 and V2-R1 dominate and cannot be cut. Its main value is an earlier first sale and a smaller pen-test and legal scope for launch. K-M07 trigger (c) (projected spend over 80% of the ceiling before V2-R3) should lead to the MSS rather than to a stop, if the owner agrees.
+The MSS saves about 15% of the likely engineering effort, not more, because V2-R0 and V2-R1 dominate and cannot be cut. Its main value is an earlier first sale and a smaller pen-test and legal scope for launch. K-M07 trigger (c) (projected spend over 80% of the ceiling before V2-R3) should lead to the MSS rather than to a stop, if the owner agrees. (rev P5c, 2026-12-09): under OD-27 trigger (c) applies per phase (§6a); the MSS remains the first option when (c) fires in a later phase.
 
 ## 5. Risks to the estimate
 
@@ -131,10 +131,11 @@ Dates are derived from the owner's start date and staffing in [P5-roadmap-calend
 
 | Field | Value | Recorded by | Date |
 |---|---|---|---|
-| Budget ceiling (people, vendors, external review, pen test) | USD 5,000 *(owner query open: about 2.8 weeks of the team at USD 15/h; see the roadmap §5)* | R-A | 2026-11-24 (OD-21) |
+| Budget ceiling (people, vendors, external review, pen test) | USD 5,000 *(owner query open: about 2.8 weeks of the team at USD 15/h; see the roadmap §5)*. (rev P5c, 2026-12-09): query answered by OD-27: USD 5,000 is the budget for **V2-R0 only** (foundation and measurement), not for the programme; each later phase gets its own ceiling at the re-plan after V2-R0. V2-R0 does not fit this budget (§6a, RA3-01) | R-A | 2026-11-24 (OD-21); 2026-12-08 (OD-27) |
+| Reviewer and pen-test rate (rev P5c, 2026-12-09) | Still to be quoted (OD-27). The figures in §6a apply USD 15 an hour to the reviewer only to show the order of size | R-A | 2026-12-08 (OD-27) |
 | Scope choice: full V2-R0 to V2-R6, or the MSS first | Full build, V2-R0 to V2-R6 | R-A | 2026-11-24 (OD-21) |
 | Engineer-equivalents (staffing) | 3 | R-A | 2026-11-24 (OD-21) |
-| Technical reviewer hourly rate | USD 15 (owner rate; recorded for engineers; confirm it also applies to the reviewer) | R-A | 2026-11-24 (OD-21) |
+| Technical reviewer hourly rate | USD 15 (owner rate; recorded for engineers; confirm it also applies to the reviewer). (rev P5c, 2026-12-09): OD-27 says the reviewer rate is still to be quoted | R-A | 2026-11-24 (OD-21) |
 | Deputy approver R-DEP retainer | Not given | R-A | 2026-11-24 (OD-21) |
 | Target date V2-R0 | Start 1 Jan 2027; gate 16 Apr 2027 | R-A | 2026-11-24 (OD-21) |
 | Target date V2-R1 | Gate 2 Jul 2027 | R-A | 2026-11-24 (OD-21) |
@@ -144,3 +145,35 @@ Dates are derived from the owner's start date and staffing in [P5-roadmap-calend
 | Target date V2-R5 (or MSS commercial pieces) | Gate 5 Nov 2027 | R-A | 2026-11-24 (OD-21) |
 | Target date V2-R6 (cutover) | Gate 17 Mar 2028; cutover 20 Mar 2028 | R-A | 2026-11-24 (OD-21) |
 | R-05 (scope too large): accept or treat | Accept | R-A | 2026-11-24 (OD-21) |
+
+## 6a. V2-R0 budget against the V2-R0 estimate (OD-27, RA3-01) (rev P5c, 2026-12-09)
+
+**Plain statement.** At the recorded USD 15 an hour (USD 600 a person-week), USD 5,000 buys about **8 person-weeks** (5,000 / 600 = 8.3). The V2-R0 estimate (§2.1) is **22 / 35.5 / 58 person-weeks** (low / likely / high), which costs **USD 13,200 / 21,300 / 34,800** in engineering alone. On top come 88 / 142 / 232 technical-reviewer hours (§2.3) and infrastructure of about USD 430 to 850 a month from V2-R0 (§3). So **V2-R0 does not fit its budget**: USD 5,000 covers about 38% of the low engineering estimate and about 23% of the likely one. With the 3 recorded engineer-equivalents (USD 1,800 a week), it lasts about 2.8 weeks of the V2-R0 window (1 January to 16 April 2027). This is finding RA3-01 (High) of the re-assessment of 2026-12-09. P4-A3-17 does not close until the owner resolves it.
+
+**K-M07(c) per phase (OD-27).** Each phase has its own ceiling, set by the owner before the phase starts. Trigger (c) fires when the projected spend of the current phase exceeds 80% of that phase's ceiling before the phase's gate.
+
+| Phase | Ceiling | Trigger (c) threshold (80%) | Projected engineering spend (low / likely / high) | State |
+|---|---|---|---|---|
+| V2-R0 | USD 5,000 (OD-27) | USD 4,000 | USD 13,200 / 21,300 / 34,800 | Fires before V2-R0 starts, unless option 1 or option 2 below is taken |
+| V2-R1 to V2-R6 | Set by the owner at the re-plan after V2-R0 (K-M05) | 80% of each ceiling | §2.3 figures × USD 600, corrected by the V2-R0 calibration factor | Not yet set |
+
+**Two options for the owner.** The design authority does not choose between them.
+
+| Option | What it means | What it needs | Risk |
+|---|---|---|---|
+| **1. Raise the V2-R0 budget** | Keep the V2-R0 scope and exit criteria of 2K K-2 as they are | A V2-R0 ceiling of at least the low engineering estimate (USD 13,200), plus the technical-reviewer hours (88 at the low estimate, 142 likely) at the rate still to be quoted, plus infrastructure for the V2-R0 window (about USD 430 to 850 a month, §3). The likely engineering figure is USD 21,300 | At the low estimate there is no margin: any rework or failed vendor fact (P5-E-03) moves spend toward the likely figure and fires trigger (c) again. Trigger (a) (more than 2× the target) stays in force |
+| **2. Cut V2-R0 to a named minimum** | **V2-R0 minimum ("calibration slice")**: the §2.1 rows *Accounts, IaC and environments* (2 / 3 / 5), *Router, roles, sessions, R-56 controls, ISO-HARD a to d* (3 / 5 / 8) and *Load tests* (0.5 / 1 / 2), plus the runbook spikes B1 and B3 to B7, which run on throwaway accounts inside the first row and are not estimated separately | Engineering 5.5 / 9 / 15 pw = USD 3,300 / 5,400 / 9,000; reviewer 22 / 36 / 60 h (4 h a pw, P5-E-04). At USD 15 an hour for the reviewer too, engineering plus review is USD 3,630 at the low estimate, leaving about USD 1,370 for infrastructure and tooling. **It fits USD 5,000 only at the low estimate**; at the likely estimate engineering alone (USD 5,400) is over the ceiling | See the deferred list below |
+
+**Deferred under option 2** (to a later phase, with its own ceiling; §2.1 figures, low / likely / high pw): key store, key provider and envelope encryption (2 / 3.5 / 6); `ks` standby, key journal, KS-SNAP and its drill (1.5 / 2.5 / 4); migration orchestrator and drift report (2 / 3 / 5); provisioning, suspension, deletion with certificate and FINAL-EXPORT (2.5 / 4 / 6); audit log, hash chain, anchoring and J-AUD (1.5 / 2.5 / 4); malware scanner (1 / 1.5 / 3); backups, restore paths and drills (2 / 3 / 5); CI gates, proposed workflows and the full isolation suite (2 / 3 / 5); observability and SLA-U probes (1 / 1.5 / 2.5); Admin Console migrations and keys screens (1 / 1.5 / 2.5). Total deferred: **16.5 / 26.5 / 43 pw** (USD 9,900 / 15,900 / 25,800 at USD 600 a pw). The new cases that depend on deferred items move with them: J-KSS-11 and J-KSS-12 with the key store (spike B5 still runs), J-REL-01 to J-REL-03 with the CI gates (they can run as a script before then).
+
+**Risks of option 2:**
+- The V2-R0 exit criteria of 2K K-2 are not met at the V2-R0 gate: no full isolation suite, no KS-SNAP drill, no restore or shred drill, no deletion with certificate. No external tenant, trial or paid, is possible until the deferred items pass in a later phase.
+- The total cost does not fall: the deferred work still has to be funded, and every later date moves by at least its duration.
+- The calibration factor of K-M05 would rest on about a quarter of V2-R0 (9 of 35.5 likely pw), and on the least typical work, so the re-plan is less reliable.
+- ISO-HARD (b) can only be built against a minimal `ks` schema until the key store is built; the `ks` binding is then re-tested.
+- Operational evidence for the KS-SNAP design that closed the Critical P4-A1-07 on paper (first drill, V-004-10) moves out of V2-R0.
+- The G-14 ISMS rows targeted at the V2-R0 gate (roadmap §4) lose part of their evidence.
+
+**Spikes and new tests inside V2-R0 (both options).** The runbook spikes B1 (Object Lock), B3 (KMS key policy, with the broad-IAM run), B4 (CloudTrail fields and `sourceIdentity`), B5 (`ks` ownership on RDS), B6 (Storage per-request token) and B7 (VC-27, VC-28 and the OD-32 wrapper) run in the first weeks of V2-R0, before the build items that depend on them (B2 is not run: no AWS-managed timestamp API is documented). The new cases of 2J (J-ISO-66 to J-ISO-72, J-KSS-11, J-KSS-12, J-REL-01 to J-REL-03, and J-AUTHER-11 and J-AUTHER-12 as part of B7) are built and run inside V2-R0 (2J J-10.9; 2K K-2 V2-R0 exit), except those that move with deferred items under option 2. Their effort is inside the §2.1 rows (router, IaC, CI gates); no separate figure is added.
+
+**Owner action.** Record the choice of option 1 or option 2 as a dated decision before V2-R0 starts on 1 January 2027, with the V2-R0 ceiling it implies and the reviewer and pen-test rate once quoted. Compliance-related items in this section are a DRAFT for qualified review.

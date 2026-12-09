@@ -51,6 +51,7 @@ The four legal assumptions (A-05, A-10, A-14, A-52) are already accepted as DRAF
 | VC-22 | S3 Object Lock compliance mode in `R1` | Read (available in eu-central-1, also on existing buckets) | 2F F-K-46 fallback; two external TSAs stay (ADR-013) | Runbook B1 test bucket; V2-R0 exit | |
 | VC-25 | Interim `ks` restore target in the cloud account (DR region) | Partly Read; Local test found the ownership defect (RA3-11) | Self-managed Postgres on a virtual machine built by IaC from the `ks` migrations; RTO restated if over 4 h | Runbook B5 with the `ks_owner` pattern and ownership assertions; V2-R0 exit | |
 | VC-29 | Storage accepts a per-request token with a `tkey` claim in Storage RLS | Read (no custom-claim example; Auth Hooks are Beta) | `storagebroker` service credential with the prefix check (F-ISO-42); no self-held signing key without an R-B custody decision (RA3-05) | Runbook B6; V2-R0 exit | |
+| VC-32 | Supabase protects hosted MFA TOTP secrets at rest (ADR-006 decision 8) | None: the vendor pages say nothing (read 2026-12-09) | AG-14: Selvara verifies TOTP itself with seeds encrypted under the platform DEK (2F F-K-31), which changes ADR-006 decision 1 for TOTP | Runbook C5 at project creation, or a written answer from Supabase support; before V2-R1 (sign-in build) | |
 
 **Queues or the job table for V2-R0 (RA3-06).** One decision; choose one option.
 
