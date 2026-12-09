@@ -184,3 +184,5 @@ Owner:
 
 The pgaudit and KMS behaviour behind RA3-03 and RA3-04 comes from the assessor's knowledge of those products, and should be confirmed in runbook B3 and B7.
 
+**Update (vendor pages read directly, 2026-12-09):** with the vendor hosts reachable, the facts were re-read on the vendors' own pages ([P5-crosscheck-2026-12-09.md](P5-crosscheck-2026-12-09.md); `assumptions-log.md`, "Third pass recorded 2026-12-09"), and the DU-06 vendors were scored ([P5-du06-comparison-2026-12-09.md](P5-du06-comparison-2026-12-09.md): draft recommendation Amazon SES and AWS CloudWatch in eu-central-1, Sentry EU as runner-up for error tracking). RA3-03, RA3-04 and RA3-11 are confirmed by the documentation. New design points: deletion (Storage objects first; Auth log storage retention on the certificate), the SLA excluding Beta and Alpha products, and cost items. **The gate stays No-Go:** documentation reads are not validation; G3 still needs the spikes or the owner's acceptance of the fallbacks, and the RA3-01 budget gap is unchanged.
+

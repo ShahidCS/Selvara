@@ -185,6 +185,45 @@ Source: a DRAFT results file from a desk review. It used web search, vendor sour
 | VC-29 | Review (untested) | With asymmetric signing keys the private key cannot be extracted; an imported key lets its holder mint any role, including `service_role` | Prefer the Custom Access Token Hook. A self-held key needs a custody decision. Runbook B6 updated |
 | F7 (function region) | Owner statement 2026-12-08 | The review noted Vercel Functions default to `iad1` (US). The owner states the Vercel project's function region in use is **Frankfurt (`fra1`)**, and the Supabase project is in Frankfurt too. The region is set in the Vercel project settings; `front-end/vercel.json` has no `regions` pin | Residency holds by project setting. Owner approved pinning `regions: ["fra1"]` in `front-end/vercel.json` (2026-12-08), so the region no longer depends on the dashboard setting alone |
 
+### Third pass recorded 2026-12-09 (vendor pages read directly, DRAFT)
+
+The vendor documentation hosts are now reachable, so this pass re-read the facts on the vendors' own pages (2026-12-09). Full tables with URLs: [phase5/P5-crosscheck-2026-12-09.md](phase5/P5-crosscheck-2026-12-09.md); DU-06: [phase5/P5-du06-comparison-2026-12-09.md](phase5/P5-du06-comparison-2026-12-09.md). Grades: a fact read on the vendor's page is **Confirmed (read 2026-12-09)**. Nothing is "Verified": the spikes (runbook B1, B3 to B7) have not run. This table supersedes the two tables above where they differ.
+
+**Corrections and contradictions**
+
+| VC / item | Result | Finding | Design follow-up |
+|---|---|---|---|
+| VC-08 (KMS) | Corrected | KMS charges USD 1 a month for each of the first two rotations of a key, on top of USD 1 a key, so a rotating key costs up to USD 3 a month. Key and request prices confirmed | Recompute H-11 with rotation |
+| VC-08 (Supabase) | Corrected | Large compute: USD 110 on the pricing page, about USD 111 in the compute docs. PITR is available on **all** compute sizes (confirmed) | Use 110 to 111; Micro with PITR is fine (C3 still read in the dashboard) |
+| VC-23 | Corrected | The KMS docs show a **key policy** using a policy variable as the value of `kms:EncryptionContext:<key>`, and IAM allows policy variables in resource policies. The exact `${aws:PrincipalTag/...}` form is not shown | B3 still tests it; better chance of passing than recorded |
+| VC-22 (TSA) | Contradicted in part | The IAM Service Authorization Reference lists ACM `CreateTimeStamp` (RFC 3161), but the ACM API reference omits it and no user guide or announcement documents it | Not available as documented: two external TSAs stay (ADR-013) |
+| VC-09 | Corrected | Supabase documents the classes read, write, function, role, ddl, misc and all; `misc_set` is not documented. Role-level settings only (the page also shows session-level `set`). `log_parameter` not supported (confirmed) | B7 checks that `misc_set` is accepted (OD-32, RA3-03) |
+| VC-33 | Contradicted | Vercel uses Let's Encrypt; its encryption page still says it staples OCSP, but Let's Encrypt turned OCSP off on 6 August 2025 (confirmed) | Treat Vercel's stapling text as stale; a TLS scan settles it. Row stays Partial |
+| VC-05 | Not found | No page names the default; the changelog implies 17, and Postgres 15 reaches end of life on Supabase around May 2026 | C1 at project creation |
+| VC-31 | Partly | bcrypt confirmed; cost factor not stated on the docs | Unchanged |
+| VC-32, VC-18 | Not found | Nothing on TOTP secret encryption at rest; the `pg_stat_statements.max` range is not on the docs | E5 to Supabase support; unchanged |
+| VC-25 | Partly | RDS offers PostgreSQL 17 (and 18); the master user has `rds_superuser`, not superuser. SECURITY DEFINER neither stated nor restricted | B5 tests it |
+| VC-28 | Not found | Neither the pgaudit README nor Supabase's page says whether catalog functions are logged under FUNCTION (`log_catalog` concerns relations). The local test (2026-12-08) stays the only evidence | Unchanged: post-assertions stay the control (OD-32) |
+| VC-11 | Confirmed, with an addition | Paddle bars pure consulting and advisory services | Sell Selvara as software; keep advisory services off Paddle |
+
+**Confirmed on the vendor's page:** VC-01 (Queues Public Alpha, Cron Beta, 8 jobs and 10 minutes are recommendations), VC-04 (versioning as recorded), VC-06 (SAML on Pro and Team, passkeys pre-GA, MFA factors TOTP and phone only), VC-07 (Stripe), VC-10, VC-12 part (A10 still manual), VC-13 (Enterprise SLA only; Pro and Team none), VC-15, VC-22 (Object Lock in eu-central-1, also on existing buckets), VC-24, VC-26, VC-34, DU-06 SES Global Shared Delivery.
+
+**New points for the design**
+
+| Area | Finding (vendor page, 2026-12-09) | Design follow-up |
+|---|---|---|
+| Deletion (VC-27) | Supabase cannot delete an Auth user who still owns Storage objects. The Auth audit log also goes to Supabase's log storage (7 days on Pro, 28 on Team), which a purge cannot clear; the `auth.audit_log_entries` table is optional | D-80a deletes or reassigns the user's objects first; the deletion certificate states the log-storage retention; consider turning off the database copy |
+| Versioning (OD-31) | `emptyBucket` can take up to an hour and is capped at 200,000 objects counting versions; lifecycle rules run about daily and are public alpha | Supports OD-31 (keep versioning off) |
+| SLA (VC-13) | The Enterprise SLA excludes Beta and Alpha products (Cron, Queues, Auth Hooks, object versioning) and Postgres versions older than the two latest majors; Storage and the pooler are measured per region | Auth Hooks being Beta affects the RA3-05 hook path; record in ADR-020 |
+| Isolation | Network restrictions do not cover PostgREST, Storage or Auth over HTTPS. Storage takes a pool slot. Storage signed URLs use their own key, not rotated with the Auth keys | Record in 2F; key rotation runbook covers signed-URL keys separately |
+| Residency (OD-28) | Choose Supabase region `eu-central-1` explicitly ("Europe" can mean London or Zurich). Vercel Routing Middleware runs globally; functions default to `iad1`, so the `fra1` pin is needed, and a per-function `regions` overrides it | Project creation checklist; a check that no function sets its own region |
+| Cost | Supabase Logs move to usage-based pricing (grace period to early 2027); log drains USD 60 a drain a month plus USD 0.20 per million events; phone MFA USD 75 a month; Vercel Pro Auto Approval turns committers into paid seats | Recompute H-11 and the pgaudit volume; switch off Vercel Auto Approval |
+| VC-24 | CloudTrail carries `sourceIdentity` on later service events | Consider setting `sourceIdentity` so the detector needs no AssumeRole join |
+
+**Assessment findings confirmed by the documentation:** RA3-03 (pgaudit logs `SET ROLE` under `MISC_SET`; the ROLE class covers only GRANT, REVOKE and CREATE, ALTER, DROP ROLE), RA3-04 (the root statement lets IAM policies grant key use; an explicit Deny overrides any Allow; `StringNotEquals` with an absent key evaluates true, so the Deny fails closed; role chaining is capped at one hour) and RA3-11 (changing an owner needs the right to `SET ROLE` to the new owner; roles a CREATEROLE non-superuser creates are granted back with SET FALSE). The fixes are in the cross-check file and are carried out in the documentation pass.
+
+**DU-06 (draft recommendation, owner to decide):** email **Amazon SES in eu-central-1** (55/60; the only candidate stating storage and processing in Frankfurt in writing; about USD 1 a month at 10,000 emails). Monitoring **AWS CloudWatch in eu-central-1** (56/60; about USD 4 a month at 5 GB), runner-up **Sentry EU** (48/60) for error tracking, which holds account metadata in the US and fails if OD-28 covers account metadata. Ruled out on residency: SendGrid, Mailgun (no country stated on the reachable pages), Brevo, Postmark, Better Stack.
+
 | VC | Fact to verify | Design items that depend on it | Fallback if false | Result (owner) |
 |---|---|---|---|---|
 | VC-23 | The chosen KMS supports session tags (or equivalent principal attributes) in key-policy conditions, together with an encryption-context condition | 2F F-ISO-40 (ISO-HARD a), F-D-14; ADR-002 decision 9; A-48; J-ISO-50 to J-ISO-58 | Per-tenant KMS grants created at provisioning with an `EncryptionContextEquals {tkey}` constraint, used only by `keysvc`; or a separate `keysvc` identity that accepts only a router-signed tenant assertion. With neither, the mismatch detector (VC-24) is the only control, and the residual is stated as such under OD-15 | |
