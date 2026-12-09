@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | **Recommendation: No-Go** (2026-11-24); **re-confirmed No-Go after the owner's sign-off** (re-assessment of 2026-11-24, [P5-reassessment-2026-11-24.md](P5-reassessment-2026-11-24.md)); **still No-Go after the second batch of owner decisions** (OD-19 to OD-24, section 6, rev P5b) |
+| Status | **Recommendation: No-Go** (2026-11-24); **re-confirmed No-Go after the owner's sign-off** (re-assessment of 2026-11-24, [P5-reassessment-2026-11-24.md](P5-reassessment-2026-11-24.md)); **still No-Go after the second batch of owner decisions** (OD-19 to OD-24, section 6, rev P5b); **re-assessed No-Go on 2026-12-09** after OD-25 to OD-32 ([P5-reassessment-2026-12-09.md](P5-reassessment-2026-12-09.md), section 7) |
 | Basis | Independent readiness assessment ([P5-readiness-evidence.md](P5-readiness-evidence.md)) of the design after the Phase 4 fixes. The assessor did not write the design or the fixes. |
 | Rule (brief) | "Go" only if: no open Critical or High findings; all mandatory MVP decisions are made and recorded as ADRs; all high-impact assumptions are validated or explicitly accepted; the coverage matrix has no Missing cells for MVP modules; provisioning, isolation testing, migration and single-tenant restore are designed with test plans; and a sign-off table is prepared. |
 | Note | All compliance content is a **draft** pending qualified legal and compliance review. |
@@ -125,3 +125,62 @@ The owner recorded OD-19 to OD-24 and seven vendor-fact results (decisions-log, 
 **Update (OD-25, 2026-11-24):** Batch A accepted: DU-03 to DU-05, DU-07 to DU-17 and DU-31 to DU-34 closed; F-AB-16, F-T-122 and F-T-130 accepted. Mandatory decisions still open: DU-06 (observability and email vendors); DU-01 and DU-28 are settled by measurement at V2-R0; DU-20 to DU-27 are legal (OD-24).
 
 **Update (OD-27 to OD-30, 2026-12-08):** (1) Budget clarified: USD 5,000 is the V2-R0 phase budget, start 1 January 2027, re-plan after V2-R0; the reviewer and pen-test rate is still to be quoted. (2) Vendor facts: every remaining fact now has a recorded working result from public documentation (`assumptions-log.md`, "Results recorded 2026-12-08"); two are false (VC-28, VC-33) and their fallbacks apply; five spikes and two owner asks remain. (3) DU-06: Frankfurt region decided; vendor choice still open. (4) A-05, A-10, A-14 and A-52 accepted as DRAFT by the owner with no market limit and counsel review before the first sale (OD-29, answers RA2-04). G3 can be reassessed as "accepted as DRAFT" for the legal part. **The recommendation stays No-Go until the independent assessment is re-run**; the open mandatory item is the DU-06 vendor choice.
+
+## 7. Re-assessment of 2026-12-09 (after OD-25 to OD-32)
+
+Full report: [P5-reassessment-2026-12-09.md](P5-reassessment-2026-12-09.md). It was written by an independent AI assessor, read-only on the repository at `d2f688d`. It is a documentary assessment and does not replace the contracted technical reviewer's independent review or counsel.
+
+**Recommendation: No-Go.** The design is much closer than on 2026-11-24:
+- both Critical findings are closed (P4-A1-07 through OD-20, RA2-01 through ADR-021);
+- every vendor fact has a working result and a fallback;
+- the legal assumptions are explicitly accepted as DRAFT (OD-29, which closes RA2-04 with conditions, RA3-09).
+
+What remains is mostly records and owner acceptances, plus one real problem: the V2-R0 budget (RA3-01).
+
+| Criterion | Verdict | Why |
+|---|---|---|
+| G1 No open Critical or High | **Not met** | Open High: P4-A1-08, P4-A3-17, P4-A3-18, RA2-02, RA2-03, and the new RA3-01 (budget). None of the 2026-12-08 desk-review items is High on its own |
+| G2 Mandatory decisions as ADRs | **Not met** | DU-06 vendor choice open; DU-20 to DU-28 still Open (the 2026-12-08 update above under-counted them); DU-04 has no ADR; OD-27 to OD-32 not carried into the ADRs |
+| G3 High-impact assumptions | **Not met** (legal part met with conditions) | 18 high-impact assumptions still Open in the register; vendor results are search extracts or code reads, not validated, and no spike has run; no owner acceptance of "fallback applies until the spike passes" |
+| G4 Coverage | Met | Unchanged |
+| G5 Test plans | Met with conditions | 2J lacks the new tests: OD-31 versioning check, OD-32 wrapper test, `ks` ownership checks, broad-IAM key-policy case |
+| G6 Sign-off table | **Not met** | Unchanged since 24-11-2026; no signatory has confirmed in their own review |
+
+**New findings**
+
+| ID | Finding | Severity | Owner |
+|---|---|---|---|
+| RA3-01 | The USD 5,000 V2-R0 budget covers about 38% of the low V2-R0 estimate (22 / 35.5 / 58 person-weeks: USD 13,200 / 21,300 / 34,800 at USD 600 a person-week). K-M07(c) is not restated per phase. P4-A3-17 cannot close on the reviewer rate alone | High | Owner (DA text) |
+| RA3-02 | ADRs and phase 2 design not updated for OD-27 to OD-32 and the 2026-12-08 results (ADR-002, 003, 005, 006, 019; 2F, 2G, D-80a, 2J; effort and roadmap) | Medium (blocks G2) | DA, then Owner re-accepts |
+| RA3-03 | OD-32 conflicts with the design: its pgaudit class list drops `MISC` / `MISC_SET`, where `SET ROLE` is logged; "no tenant key in statement text" cannot hold with per-tenant role and schema names; `app.tkey` vs `app.tenant_id` naming | Medium | DA, R-B |
+| RA3-04 | The KMS key policy (F-ISO-40, ADR-003 decision 9) has no explicit Deny; who may set the `tkey` session tag is unresolved | Medium | DA, R-B |
+| RA3-05 | The F-ISO-42 per-request Storage token has no signing-key custody rule; a held or imported key can mint `service_role` | Medium | DA, R-B |
+| RA3-06 | High-impact assumptions neither validated nor accepted; Queues (Public Alpha) or the job-table fallback undecided | Medium (blocks G3) | Owner (DA drafts) |
+| RA3-07 | Open mandatory decisions under-counted; no DU-04 ADR | Medium (blocks G2) | Owner, DA |
+| RA3-08 | Stale or contradictory statuses across the Findings Register, decisions log, OQ-12 and OQ-17, risks R-03 and R-06, the high-impact assumption list, the F7 row and §1 of this gate | Medium | DA |
+| RA3-09 | OD-29 conditions: no risk entry, no "counsel before the first contract" gate check, DU-22 and DU-23 live at once, and the compliance sign-off row contradicts OD-29 | Medium | Owner |
+| RA3-10 | The R-DEP holder and the technical reviewer are identified only through the void sign-off table; no engagement terms or retainer recorded | Medium | Owner (DA drafts) |
+| RA3-11 | The `ks_owner` ownership pattern and its checks are not in the design | Low | DA |
+| RA3-12 | DU-06 residency settings (SES Global Shared Delivery set to `REGIONAL`) belong in the DU-06 ADR and the release checks | Low | DA |
+
+**Shortest path to Go**
+
+Design authority (one pass):
+1. Consistency pass over the registers and this gate (RA3-08).
+2. Carry OD-27 to OD-32 into the ADRs, 2F, 2G, 2D, 2J, 2K and the effort and roadmap files, with the RA3-03 to RA3-05 corrections and the RA3-11 ownership checks.
+3. Write the DU-04 ADR and a DU-06 ADR template (RA3-07, RA3-12).
+4. Draft for the owner: the high-impact assumption acceptance table, DRAFT records for DU-20 to DU-28, a risk entry for OD-29 with a counsel-before-first-contract check, and role-holder appointment records.
+
+Owner:
+1. Raise the V2-R0 budget or cut V2-R0 to fit it, and record the reviewer and pen-test rate (RA3-01).
+2. Record the technical reviewer's engagement and the R-DEP appointment outside the sign-off table (RA3-10).
+3. Choose the DU-06 vendors.
+4. Accept the high-impact assumptions with their fallbacks, or run runbook Parts A to C first. Decide between Queues and the job table (RA3-06).
+5. Record DU-20 to DU-28 as DRAFT or provisional, and accept the OD-29 risk (RA3-09).
+6. Re-accept the amended ADRs.
+7. Mark the current sign-off rows withdrawn (RA2-02, RA2-03).
+8. Ask for the assessment to be re-run.
+9. Only after a Go, each signatory signs their own row in their own pull request review.
+
+The pgaudit and KMS behaviour behind RA3-03 and RA3-04 comes from the assessor's knowledge of those products, and should be confirmed in runbook B3 and B7.
+
