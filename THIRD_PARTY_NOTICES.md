@@ -25,38 +25,38 @@ project does not use (no `next/image`). They are not modified, are dynamically l
 sharp or libvips file or reference appears in what is shipped. Licence and source: https://github.com/lovell/sharp and
 https://github.com/libvips/libvips.
 
-## Production dependencies (100)
+## Production dependencies (112)
 
 | Package | Version | Licence | Optional |
 |---|---|---|---|
 | @emnapi/runtime | 1.11.3 | MIT | yes |
 | @img/colour | 1.1.0 | MIT | yes |
-| @img/sharp-darwin-arm64 | 0.35.5 | Apache-2.0 | yes |
-| @img/sharp-darwin-x64 | 0.35.5 | Apache-2.0 | yes |
-| @img/sharp-freebsd-wasm32 | 0.35.5 | Apache-2.0 | yes |
-| @img/sharp-libvips-darwin-arm64 | 1.3.4 | LGPL-3.0-or-later | yes |
-| @img/sharp-libvips-darwin-x64 | 1.3.4 | LGPL-3.0-or-later | yes |
-| @img/sharp-libvips-linux-arm | 1.3.4 | LGPL-3.0-or-later | yes |
-| @img/sharp-libvips-linux-arm64 | 1.3.4 | LGPL-3.0-or-later | yes |
-| @img/sharp-libvips-linux-ppc64 | 1.3.4 | LGPL-3.0-or-later | yes |
-| @img/sharp-libvips-linux-riscv64 | 1.3.4 | LGPL-3.0-or-later | yes |
-| @img/sharp-libvips-linux-s390x | 1.3.4 | LGPL-3.0-or-later | yes |
-| @img/sharp-libvips-linux-x64 | 1.3.4 | LGPL-3.0-or-later | yes |
-| @img/sharp-libvips-linuxmusl-arm64 | 1.3.4 | LGPL-3.0-or-later | yes |
-| @img/sharp-libvips-linuxmusl-x64 | 1.3.4 | LGPL-3.0-or-later | yes |
-| @img/sharp-linux-arm | 0.35.5 | Apache-2.0 | yes |
-| @img/sharp-linux-arm64 | 0.35.5 | Apache-2.0 | yes |
-| @img/sharp-linux-ppc64 | 0.35.5 | Apache-2.0 | yes |
-| @img/sharp-linux-riscv64 | 0.35.5 | Apache-2.0 | yes |
-| @img/sharp-linux-s390x | 0.35.5 | Apache-2.0 | yes |
-| @img/sharp-linux-x64 | 0.35.5 | Apache-2.0 | yes |
-| @img/sharp-linuxmusl-arm64 | 0.35.5 | Apache-2.0 | yes |
-| @img/sharp-linuxmusl-x64 | 0.35.5 | Apache-2.0 | yes |
-| @img/sharp-wasm32 | 0.35.5 | Apache-2.0 AND LGPL-3.0-or-later AND MIT | yes |
-| @img/sharp-webcontainers-wasm32 | 0.35.5 | Apache-2.0 | yes |
-| @img/sharp-win32-arm64 | 0.35.5 | Apache-2.0 AND LGPL-3.0-or-later | yes |
-| @img/sharp-win32-ia32 | 0.35.5 | Apache-2.0 AND LGPL-3.0-or-later | yes |
-| @img/sharp-win32-x64 | 0.35.5 | Apache-2.0 AND LGPL-3.0-or-later | yes |
+| @img/sharp-darwin-arm64 | 0.35.6 | Apache-2.0 | yes |
+| @img/sharp-darwin-x64 | 0.35.6 | Apache-2.0 | yes |
+| @img/sharp-freebsd-wasm32 | 0.35.6 | Apache-2.0 | yes |
+| @img/sharp-libvips-darwin-arm64 | 1.3.5 | LGPL-3.0-or-later | yes |
+| @img/sharp-libvips-darwin-x64 | 1.3.5 | LGPL-3.0-or-later | yes |
+| @img/sharp-libvips-linux-arm | 1.3.5 | LGPL-3.0-or-later | yes |
+| @img/sharp-libvips-linux-arm64 | 1.3.5 | LGPL-3.0-or-later | yes |
+| @img/sharp-libvips-linux-ppc64 | 1.3.5 | LGPL-3.0-or-later | yes |
+| @img/sharp-libvips-linux-riscv64 | 1.3.5 | LGPL-3.0-or-later | yes |
+| @img/sharp-libvips-linux-s390x | 1.3.5 | LGPL-3.0-or-later | yes |
+| @img/sharp-libvips-linux-x64 | 1.3.5 | LGPL-3.0-or-later | yes |
+| @img/sharp-libvips-linuxmusl-arm64 | 1.3.5 | LGPL-3.0-or-later | yes |
+| @img/sharp-libvips-linuxmusl-x64 | 1.3.5 | LGPL-3.0-or-later | yes |
+| @img/sharp-linux-arm | 0.35.6 | Apache-2.0 | yes |
+| @img/sharp-linux-arm64 | 0.35.6 | Apache-2.0 | yes |
+| @img/sharp-linux-ppc64 | 0.35.6 | Apache-2.0 | yes |
+| @img/sharp-linux-riscv64 | 0.35.6 | Apache-2.0 | yes |
+| @img/sharp-linux-s390x | 0.35.6 | Apache-2.0 | yes |
+| @img/sharp-linux-x64 | 0.35.6 | Apache-2.0 | yes |
+| @img/sharp-linuxmusl-arm64 | 0.35.6 | Apache-2.0 | yes |
+| @img/sharp-linuxmusl-x64 | 0.35.6 | Apache-2.0 | yes |
+| @img/sharp-wasm32 | 0.35.6 | Apache-2.0 AND LGPL-3.0-or-later AND MIT | yes |
+| @img/sharp-webcontainers-wasm32 | 0.35.6 | Apache-2.0 | yes |
+| @img/sharp-win32-arm64 | 0.35.6 | Apache-2.0 AND LGPL-3.0-or-later | yes |
+| @img/sharp-win32-ia32 | 0.35.6 | Apache-2.0 AND LGPL-3.0-or-later | yes |
+| @img/sharp-win32-x64 | 0.35.6 | Apache-2.0 AND LGPL-3.0-or-later | yes |
 | @napi-rs/canvas | 1.2.1 | MIT | yes |
 | @napi-rs/canvas-android-arm64 | 1.2.1 | MIT | yes |
 | @napi-rs/canvas-darwin-arm64 | 1.2.1 | MIT | yes |
@@ -69,24 +69,36 @@ https://github.com/libvips/libvips.
 | @napi-rs/canvas-linux-x64-musl | 1.2.1 | MIT | yes |
 | @napi-rs/canvas-win32-arm64-msvc | 1.2.1 | MIT | yes |
 | @napi-rs/canvas-win32-x64-msvc | 1.2.1 | MIT | yes |
-| @next/env | 16.4.6 | MIT |  |
-| @next/swc-darwin-arm64 | 16.4.6 | MIT | yes |
-| @next/swc-darwin-x64 | 16.4.6 | MIT | yes |
-| @next/swc-linux-arm64-gnu | 16.4.6 | MIT | yes |
-| @next/swc-linux-arm64-musl | 16.4.6 | MIT | yes |
-| @next/swc-linux-x64-gnu | 16.4.6 | MIT | yes |
-| @next/swc-linux-x64-musl | 16.4.6 | MIT | yes |
-| @next/swc-win32-arm64-msvc | 16.4.6 | MIT | yes |
-| @next/swc-win32-x64-msvc | 16.4.6 | MIT | yes |
-| @playwright/test | 1.65.1 | Apache-2.0 |  |
-| @supabase/auth-js | 2.119.2 | MIT |  |
-| @supabase/functions-js | 2.119.2 | MIT |  |
+| @next/env | 16.5.0 | MIT |  |
+| @next/safe-image-optimization | 0.0.5 | MIT |  |
+| @next/safe-image-optimization-darwin-arm64 | 0.0.5 | MIT | yes |
+| @next/safe-image-optimization-darwin-x64 | 0.0.5 | MIT | yes |
+| @next/safe-image-optimization-freebsd-wasm | 0.0.5 | MIT | yes |
+| @next/safe-image-optimization-linux-arm64-gnu | 0.0.5 | MIT | yes |
+| @next/safe-image-optimization-linux-arm64-musl | 0.0.5 | MIT | yes |
+| @next/safe-image-optimization-linux-riscv64-gnu | 0.0.5 | MIT | yes |
+| @next/safe-image-optimization-linux-x64-gnu | 0.0.5 | MIT | yes |
+| @next/safe-image-optimization-linux-x64-musl | 0.0.5 | MIT | yes |
+| @next/safe-image-optimization-webcontainers-wasm | 0.0.5 | MIT | yes |
+| @next/safe-image-optimization-win32-arm64-msvc | 0.0.5 | MIT | yes |
+| @next/safe-image-optimization-win32-x64-msvc | 0.0.5 | MIT | yes |
+| @next/swc-darwin-arm64 | 16.5.0 | MIT | yes |
+| @next/swc-darwin-x64 | 16.5.0 | MIT | yes |
+| @next/swc-linux-arm64-gnu | 16.5.0 | MIT | yes |
+| @next/swc-linux-arm64-musl | 16.5.0 | MIT | yes |
+| @next/swc-linux-x64-gnu | 16.5.0 | MIT | yes |
+| @next/swc-linux-x64-musl | 16.5.0 | MIT | yes |
+| @next/swc-win32-arm64-msvc | 16.5.0 | MIT | yes |
+| @next/swc-win32-x64-msvc | 16.5.0 | MIT | yes |
+| @playwright/test | 1.65.2 | Apache-2.0 |  |
+| @supabase/auth-js | 2.120.0 | MIT |  |
+| @supabase/functions-js | 2.120.0 | MIT |  |
 | @supabase/phoenix | 0.4.5 | MIT |  |
-| @supabase/postgrest-js | 2.119.2 | MIT |  |
-| @supabase/realtime-js | 2.119.2 | MIT |  |
-| @supabase/storage-js | 2.119.2 | MIT |  |
-| @supabase/supabase-js | 2.119.2 | MIT |  |
-| @swc/helpers | 0.5.23 | Apache-2.0 |  |
+| @supabase/postgrest-js | 2.120.0 | MIT |  |
+| @supabase/realtime-js | 2.120.0 | MIT |  |
+| @supabase/storage-js | 2.120.0 | MIT |  |
+| @supabase/supabase-js | 2.120.0 | MIT |  |
+| @swc/helpers | 0.5.24 | Apache-2.0 |  |
 | baseline-browser-mapping | 2.11.35 | Apache-2.0 |  |
 | caniuse-lite | 1.0.30001823 | CC-BY-4.0 |  |
 | client-only | 0.0.1 | MIT |  |
@@ -94,7 +106,7 @@ https://github.com/libvips/libvips.
 | iceberg-js | 0.8.1 | MIT |  |
 | jpeg-js | 0.4.4 | BSD-3-Clause |  |
 | nanoid | 3.3.20 | MIT |  |
-| next | 16.4.6 | MIT |  |
+| next | 16.5.0 | MIT |  |
 | pdfjs-dist | 6.5.438 | Apache-2.0 |  |
 | pg | 8.23.1 | MIT |  |
 | pg-cloudflare | 1.4.1 | MIT | yes |
@@ -105,8 +117,8 @@ https://github.com/libvips/libvips.
 | pg-types | 2.2.0 | MIT |  |
 | pgpass | 1.0.5 | MIT |  |
 | picocolors | 1.1.1 | ISC |  |
-| playwright | 1.65.1 | Apache-2.0 |  |
-| playwright-core | 1.65.1 | Apache-2.0 |  |
+| playwright | 1.65.2 | Apache-2.0 |  |
+| playwright-core | 1.65.2 | Apache-2.0 |  |
 | pngjs | 7.0.0 | MIT |  |
 | postcss | 8.5.23 | MIT |  |
 | postgres-array | 2.0.0 | MIT |  |
@@ -117,7 +129,7 @@ https://github.com/libvips/libvips.
 | react-dom | 19.3.1 | MIT |  |
 | scheduler | 0.28.0 | MIT |  |
 | semver | 7.8.6 | ISC |  |
-| sharp | 0.35.5 | Apache-2.0 | yes |
+| sharp | 0.35.6 | Apache-2.0 | yes |
 | source-map-js | 1.2.4 | BSD-3-Clause |  |
 | split2 | 4.2.0 | ISC |  |
 | styled-jsx | 5.1.6 | MIT |  |
@@ -126,6 +138,6 @@ https://github.com/libvips/libvips.
 | tslib | 2.8.1 | 0BSD |  |
 | tslib | 2.8.1 | 0BSD |  |
 | tslib | 2.8.1 | 0BSD |  |
-| tslib | 2.9.1 | 0BSD |  |
+| tslib | 2.9.1 | 0BSD | yes |
 | uqr | 0.1.3 | MIT |  |
 | xtend | 4.0.2 | MIT |  |
