@@ -27,6 +27,15 @@ function mapError(e: unknown): never {
   throw e instanceof Error ? e : new Error("Something went wrong. Please try again.");
 }
 const call = async <T,>(fn: () => Promise<T>): Promise<T> => { try { return await fn(); } catch (e) { return mapError(e); } };
+/** Production: sign-ins this tab has completed (the code, recovery code or passkey step). A session check that was still waiting when one
+ *  completed answers for the session before it, so its answer changes nothing (confirmSession): a late 401 or time-out would sign the person
+ *  straight out again, and a late success could put back another account's role. A check can be waiting while the person signs in: the
+ *  shell's, when it sent a fresh browser to /login, or the sign-in page's own on a page loaded straight onto /login. */
+let signIns = 0;
+/** Production: whether this page load has asked the server about its session yet (answered or not). The shell asks when it mounts; the sign-in
+ *  page, outside the shell, asks only when nothing has, that is when the page was loaded straight onto /login. */
+let asked = false;
+export const sessionAsked = (): boolean => asked;
 
 /** The proof-of-work check. Production: the server issues the seed and verifies the answer. */
 export async function solveSignInChallenge(): Promise<{ seed: string; nonce: number }> {
@@ -38,7 +47,7 @@ export const signIn = (email: string, password: string, challenge?: { seed: stri
 export async function completeSignIn(ticket: string, code: string, opts: { recovery?: boolean } = {}): Promise<SignInResult> {
   return mode(() => local.completeSignIn(ticket, code, opts), async () => {
     const r = await call(() => post<SignInResult & { who: string | null; company?: Company | null; closing?: { exportUntil: number } }>("/auth/sign-in/verify", { ticket, code, recovery: !!opts.recovery }));
-    local.applyServerSession(r.roleId, r.who, r.company ?? null, undefined, r.closing ?? null); return r; // the shell then confirms the session, which also lists the companies
+    signIns += 1; local.applyServerSession(r.roleId, r.who, r.company ?? null, undefined, r.closing ?? null); return r; // the shell then confirms the session, which also lists the companies
   });
 }
 /** Passkey step (super admins), or a passkey used instead of the code (everyone else, GAP-076). Production: POST /auth/sign-in/passkey; the
@@ -49,7 +58,7 @@ export async function completePasskey(ticket: string, p: Parameters<typeof local
   return mode(() => local.completePasskey(ticket, p), async () => {
     const r = await call(() => post<PasskeyOutcome & { who?: string | null; company?: Company | null; closing?: { exportUntil: number } }>("/auth/sign-in/passkey", { ticket, ...p }));
     if ("step" in r) return r;
-    local.applyServerSession(r.roleId, r.who ?? null, r.company ?? null, undefined, r.closing ?? null); return r; // a member may be in a closing company (GAP-077)
+    signIns += 1; local.applyServerSession(r.roleId, r.who ?? null, r.company ?? null, undefined, r.closing ?? null); return r; // a member may be in a closing company (GAP-077)
   });
 }
 export const requestToJoin = (input: local.JoinInput) => mode(() => local.requestToJoin(input), () => call(() => post<void>("/auth/join-requests", input)));
@@ -79,16 +88,20 @@ export async function signOut(): Promise<void> {
 /** Production: confirms the server session on load (the cookie is HttpOnly, so only the server knows). False means signed out.
  *  `ended` runs, before this tab signs out, only when the server answers 401 to a tab that was signed in: the server ended the session (idle,
  *  its limit, or ended elsewhere), so the sign-in page can say why. A network error, a time-out or any other answer is no such evidence and
- *  records nothing (it would say "Your session ended" when it may not have); a tab that was not signed in has no session to end. */
+ *  records nothing (it would say "Your session ended" when it may not have); a tab that was not signed in has no session to end.
+ *  A sign-in this tab completed while the check was waiting is left as it is: the answer is about the session before it (see `signIns`). */
 export async function confirmSession(ended?: () => void): Promise<boolean> {
   return mode(() => true, async () => {
+    const at = signIns; asked = true;
     try {
       const r = await apiFetch<{ roleId: string; who: string | null; company?: Company | null; companies?: (Company & { role: string })[]; closing?: { exportUntil: number }; timeZone?: { user: string | null; company: string | null } }>("/auth/session");
+      if (at !== signIns) return store.get().signedIn;
       local.applyServerSession(r.roleId, r.who, r.company ?? null, r.companies ?? [], r.closing ?? null);
       setZones({ user: r.timeZone?.user ?? null, company: r.timeZone?.company ?? null }); // WS7: the zone times are shown in
       return true;
     }
     catch (e) {
+      if (at !== signIns) return store.get().signedIn;
       // /auth/* answers are left out of the session-ended handler (services/http.ts MEMBER_401: a wrong password is a 401 too), so this check
       // says why itself; NetworkError is status 0
       if (e instanceof ApiError && e.status === 401 && store.get().signedIn) ended?.();
