@@ -9,7 +9,7 @@ Review the whole register at least quarterly and whenever a "Review when" trigge
 | EX-01 | Sole-maintainer review and approval | @ShahidCS | When a second maintainer joins |
 | EX-02 | LGPL-3.0 `@img/sharp-*` binaries in the lockfile | @ShahidCS | 2027-05-09 |
 | EX-03 | CC-BY-4.0 `caniuse-lite` data | @ShahidCS | 2027-05-09 |
-| EX-04 | Known advisories in the pinned Vercel CLI tree | @ShahidCS | 2027-02-09, and each CLI release |
+| EX-04 | Known advisories in the pinned Vercel CLI tree | @ShahidCS | 2027-01-09 (GHSA-2M5V-PCH6-74HX), 2027-02-09 (the other six), and each CLI release |
 | EX-05 | CSP `script-src 'unsafe-inline'` | @ShahidCS | **Closed 2026-11-25** (webpack build, `script-src 'self'`) |
 | EX-06 | Public Sigstore signing disabled | @ShahidCS | Repository visibility decision |
 | EX-07 | No GitHub Advanced Security (private repository, current plan) | @ShahidCS | If the repository moves to an organisation with Advanced Security, or becomes public |
@@ -123,6 +123,21 @@ from the lockfile, the CLI starts, the credential-free `vercel build` used by th
 project, and the shipped-artefact check passes. `npm audit` no longer reports the three High advisories, so their
 entries were removed. A moderate `minimatch` advisory (GHSA-g3hv-75wg-m249) needs 11.x and remains; the gate tracks
 High and Critical only.
+
+**Re-assessed 2026-12-06 (owner approved; [ShahidCS/Selvara#243](https://github.com/ShahidCS/Selvara/pull/243)).**
+- *Reasons.* Each of the seven accepted High advisories in `.github/vercel-cli/audit-baseline.json` now carries its
+  own reason instead of one shared text, and says why it is not reachable from the deploy steps (`vercel pull`,
+  `build`, `deploy --prebuilt` and `alias set`).
+- *GHSA-2M5V-PCH6-74HX (undici)* is a certificate-validation bypass, not a denial of service: undici's `Agent` drops a
+  function-valued `tls` option such as a custom `checkServerIdentity`. The CLI passes no such option, so Node's
+  default certificate and hostname checks apply to every request that carries the Vercel token. Because a wrong
+  judgement here would expose the token, its review date is brought forward to **2027-01-09**.
+- *The other six* (four in undici, one in zod, one in `@fastify/busboy`) stay accepted to 2027-02-09.
+- *CLI upgrade.* The newest CLI then (68.6.0, 2026-12-03) still pins undici 5.29.0, with 5.28.4 in its Node builder.
+  The CLI's HTTP client bundles its own copy of undici 5, so an npm override would silence the audit without changing
+  the code that runs. No override was added.
+- *Checked again 2026-12-14.* `npm audit` against the lockfile on `main` reports exactly these seven High advisories,
+  none Critical, and no `picomatch` advisory.
 
 ## EX-05 CSP `script-src 'unsafe-inline'`
 

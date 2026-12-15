@@ -8,6 +8,10 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 
 The 0.4.21 version bump (#274) was prepared while v0.4.20's first tag was failing. That tag had been created on the v0.4.18 release commit (`61a4573`), and the release workflow refused it before any build or deploy ([run](https://github.com/ShahidCS/Selvara/actions/runs/48106008396)). The owner, as the repository admin the `release-tags` ruleset lets through, then removed that tag and signed `v0.4.20` again on its version bump (`1fde411`). [Release run 48108375294](https://github.com/ShahidCS/Selvara/actions/runs/48108375294) verified it, passed CI and Security, deployed to Production after approval (`/api/system/ready` answered ready) and published the [v0.4.20 release](https://github.com/ShahidCS/Selvara/releases/tag/v0.4.20) on 2026-12-08. The 0.4.21 bump changed nothing but the version number and notes, so it is undone here: the version is back to 0.4.20, and the next release takes 0.4.21. No `v0.4.21` tag exists.
 
+### Documentation: EX-04 records the 2026-12-06 re-assessment
+
+- `docs/security/EXCEPTIONS.md` EX-04 now records what #243 changed in the deploy tooling baseline: a reason per accepted advisory, GHSA-2M5V-PCH6-74HX reviewed again by 2027-01-09, and the other six by 2027-02-09. The exception register's review column shows both dates. No baseline entry or review date changed.
+
 ## [0.4.20] - 2026-12-08
 
 **Not released: the signed tag `v0.4.20` was created on the v0.4.18 commit and the release workflow refused it. It ships in v0.4.21**, whose section says how to tag it.
