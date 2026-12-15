@@ -4,6 +4,32 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 
 ## [Unreleased]
 
+## [0.4.21] - 2026-12-15
+
+For production, this release moves from **v0.4.20** to v0.4.21. It adds:
+- a fix for the sign-in page: a signed-in browser that opens `/login` directly (a bookmark or a reload) now goes on to its start page instead of showing the sign-in form and starting a second session (#283);
+- dependency updates: `next` 16.5.0, `@supabase/supabase-js` 2.120.0, `@playwright/test` 1.65.2 and `eslint-config-next` 16.5.0 (#281), and `actions/setup-node` 7.2.0 in the workflows and the deploy action (#279, #280);
+- documentation only: the back-end v2 readiness gate re-assessment and rev P5c design pass (#278), the README appendices list (#277), the EX-04 re-assessment record (#282) and the release records (#276).
+
+**No new migration: the server needs schema 33**, as for v0.4.20. No new secret, setting or route.
+
+Routes since v0.4.20: none new, changed or removed.
+
+`next` 16.5.0 adds `@next/safe-image-optimization` 0.0.5 and its platform builds (MIT, optional native packages). The shipped-artefact check confirms none is in the deployed output (`THIRD_PARTY_NOTICES.md` lists them).
+
+Merge this version bump before pushing the signed tag `v0.4.21` on its merge commit: the release workflow refuses a tag whose commit is not versioned 0.4.21.
+
+**Before approving the production release:**
+1. **Migration.** Confirm schema 33 on production: `select max(version) from public.schema_version;` returns **33**.
+2. **After the deploy:**
+   - `/api/system/ready` answers ready.
+   - Sign in, then open `/login` in the same browser with a full load: it goes on to the start page.
+   - Signed out, `/login` shows the sign-in form.
+3. **Review:** under the organisation's rules, this code needs technical, security and management review before it is deployed. The back-end v2 documents are design records, not deployed behaviour.
+4. **Rollback to v0.4.20:** no data or schema change, so a redeploy of v0.4.20 is enough. The sign-in page then again shows the form to a signed-in browser opened straight onto `/login`.
+
+The detailed notes for this release follow.
+
 ### Release records: the 0.4.21 bump undone, v0.4.20 is the release in production
 
 The 0.4.21 version bump (#274) was prepared while v0.4.20's first tag was failing. That tag had been created on the v0.4.18 release commit (`61a4573`), and the release workflow refused it before any build or deploy ([run](https://github.com/ShahidCS/Selvara/actions/runs/48106008396)). The owner, as the repository admin the `release-tags` ruleset lets through, then removed that tag and signed `v0.4.20` again on its version bump (`1fde411`). [Release run 48108375294](https://github.com/ShahidCS/Selvara/actions/runs/48108375294) verified it, passed CI and Security, deployed to Production after approval (`/api/system/ready` answered ready) and published the [v0.4.20 release](https://github.com/ShahidCS/Selvara/releases/tag/v0.4.20) on 2026-12-08. The 0.4.21 bump changed nothing but the version number and notes, so it is undone here: the version is back to 0.4.20, and the next release takes 0.4.21. No `v0.4.21` tag exists.
