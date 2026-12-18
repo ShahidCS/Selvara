@@ -3,7 +3,7 @@
    refuses another company's rows even if a query here forgot its filter. Changes write their audit entry in the same transaction.
    MemoryDirectory is the stand-in for the server tests. */
 import { resolveRetention, retentionDef, type RetentionSettings } from "@/lib/retention";
-import { approvalBlock, INVITE_TTL_H, withdrawBlock } from "@/lib/rules";
+import { approvalBlock, INVITE_TTL_H, isDesignation, successorOf, withdrawBlock, type Designation } from "@/lib/rules";
 import { trustedNetBlock } from "@/lib/trustedNets";
 import { guardStandIn } from "./connGuard";
 import type { Db, Tx } from "./db";
@@ -12,14 +12,14 @@ import type { AuditRow, Store } from "./types";
 export interface Company { id: string; ref: string; name: string }
 export type MemberStatus = "Pending" | "Active" | "Suspended" | "Removed";
 export interface Membership { company: Company; role: string; status: MemberStatus }
-export interface MemberRow { userId: string; person: string; email: string; role: string; status: MemberStatus; since: number; decidedAt?: number }
+export interface MemberRow { userId: string; person: string; email: string; role: string; status: MemberStatus; since: number; decidedAt?: number; /** Company Owner or deputy (0034). */ designation?: Designation | null }
 export interface Lockout { preset: string; custom?: { attempts: number; minutes: number } }
 export type PlatformRole = "super" | "support";
 export type ApprovalStatus = "Pending" | "Approved" | "Rejected" | "Withdrawn" | "Expired";
 export interface ApprovalVote { by: string; byName: string; at: number; reason: string }
 /** A four-eyes request in a company (approvals and approval_votes, migration 0003). `subject` is the member's id (team-role) or email (team-invite). */
 export interface ApprovalRow { id: string; kind: string; title: string; subject: string | null; payload: Record<string, unknown>; needs: number; approverRoles: string[]; forbid: string[]; requestedBy: string; requestedByName: string; status: ApprovalStatus; createdAt: number; expiresAt: number; decidedReason?: string; votes: ApprovalVote[] }
-export interface NewApproval { kind: "team-role" | "team-invite" | "team-retention" | "team-hold" | "team-network"; title: string; subject: string; payload: Record<string, unknown>; needs: 1 | 2; approverRoles: string[]; forbid: string[]; ttlMs: number }
+export interface NewApproval { kind: "team-role" | "team-invite" | "team-owner" | "team-retention" | "team-hold" | "team-network"; title: string; subject: string; payload: Record<string, unknown>; needs: 1 | 2; approverRoles: string[]; forbid: string[]; ttlMs: number }
 /** GAP-064: one of a company's trusted office networks, approved by a second company admin (migration 0029; lib/trustedNets.ts). */
 export interface TrustedNetRow { id: string; net: string; label: string; requestedBy: string; approvedBy: string; at: number }
 export type InvitationStatus = "Pending" | "Accepted" | "Revoked" | "Expired";
@@ -94,6 +94,11 @@ export interface Directory {
   /** Uses the invitation: the person becomes an active member with the invited role. False when it was used, revoked or expired meanwhile, or
    *  the person is already an active member. */
   acceptInvitation(tenantId: string, userId: string, id: string, at: number, entry: AuditRow): Promise<boolean>;
+  /** The company's Company Owner and deputy (0034): user ids, or null. */
+  designations(tenantId: string, actorId: string): Promise<{ owner: string | null; deputy: string | null }>;
+  /** Appoints the deputy (an active admin who is not the owner), replacing the current one, or clears it (`userId` null). False when the
+   *  member is not an active admin, or is the owner. */
+  setDeputy(tenantId: string, actorId: string, userId: string | null, at: number, entry: AuditRow): Promise<boolean>;
   /** Offboarding (production programme group 2): the active member leaves the company. Refused when they are its last admin. */
   removeMember(tenantId: string, actorId: string, userId: string, reason: string, at: number, entry: AuditRow): Promise<"ok" | "last-admin" | "not-active">;
 }
@@ -102,7 +107,7 @@ export interface Directory {
  *  taken before the vote, so the vote and the change are undone together. */
 export class ApplyConflict extends Error {}
 /** The request kinds Team & Rules decides; other modules' requests are never decided through it. */
-export const TEAM_KINDS = ["team-role", "team-invite", "team-retention", "team-hold", "team-network"];
+export const TEAM_KINDS = ["team-role", "team-invite", "team-owner", "team-retention", "team-hold", "team-network"];
 /** GAP-065: the most requests, and the most invitations, one Team sweep marks; the rest wait for the next read. */
 export const TEAM_SWEEP_MAX = 50;
 const INVITE_MS = INVITE_TTL_H * 3600_000;
@@ -124,7 +129,7 @@ export const auditArgs = (a: AuditRow) => {
   const rec = a.recordKind && a.recordId ? [a.recordKind, a.recordId] : [null, null];
   return [a.at, a.actor, a.action, a.target, a.cat, a.space, a.ip, a.tenantId ?? null, a.actorId ?? null, ...rec, a.onBehalfOf ?? null, a.changes && Object.keys(a.changes).length ? JSON.stringify(a.changes) : null];
 };
-const row = (r: Record<string, unknown>): MemberRow => ({ userId: String(r.user_id), person: String(r.person), email: String(r.email), role: String(r.role), status: r.status as MemberStatus, since: Number(r.created_ms), decidedAt: r.decided_ms == null ? undefined : Number(r.decided_ms) });
+const row = (r: Record<string, unknown>): MemberRow => ({ userId: String(r.user_id), person: String(r.person), email: String(r.email), role: String(r.role), status: r.status as MemberStatus, since: Number(r.created_ms), decidedAt: r.decided_ms == null ? undefined : Number(r.decided_ms), designation: isDesignation(r.designation) ? r.designation : null });
 
 export class PgDirectory implements Directory {
   constructor(private db: Db) {}
@@ -157,7 +162,7 @@ export class PgDirectory implements Directory {
   }
   async members(tenantId: string, actorId: string, status?: MemberStatus) {
     const r = await this.db.tx({ tenantId, userId: actorId }, (q) => q.query(
-      `select m.user_id, p.person, p.email, m.role, m.status, m.created_ms, m.decided_ms from memberships m join profiles p on p.id = m.user_id
+      `select m.user_id, p.person, p.email, m.role, m.status, m.created_ms, m.decided_ms, m.designation from memberships m join profiles p on p.id = m.user_id
        where m.tenant_id = $1 and ($2::text is null or m.status = $2) order by p.person limit ${LIMIT}`, [tenantId, status ?? null]));
     return r.map(row);
   }
@@ -327,6 +332,22 @@ export class PgDirectory implements Directory {
     const r = await this.db.tx({ tenantId: null, userId: null }, (q) => q.query<{ id: string; tenant_id: string; email: string; role: string; expires_ms: string }>("select * from invitation_by_token($1)", [tokenHash]));
     return r[0] ? { id: r[0].id, tenantId: r[0].tenant_id, email: r[0].email, role: r[0].role, expiresAt: Number(r[0].expires_ms) } : null;
   }
+  async designations(tenantId: string, actorId: string) {
+    const r = await this.db.tx({ tenantId, userId: actorId }, (q) => q.query<{ user_id: string; designation: string }>("select user_id, designation from memberships where tenant_id = $1 and designation is not null", [tenantId]));
+    return { owner: r.find((x) => x.designation === "owner")?.user_id ?? null, deputy: r.find((x) => x.designation === "deputy")?.user_id ?? null };
+  }
+  async setDeputy(tenantId: string, actorId: string, userId: string | null, at: number, entry: AuditRow) {
+    void at;
+    return this.db.tx({ tenantId, userId: actorId }, async (q) => {
+      // the new deputy, locked, is checked before anything changes: a refusal leaves the old deputy in place
+      if (userId && !(await q.query("select 1 from memberships where tenant_id = $1 and user_id = $2 and role = 'admin' and status = 'Active' and designation is null for update", [tenantId, userId])).length) return false;
+      await q.query("select set_config('app.designating', 'on', true)"); // a deliberate change: the succession trigger stays out of it (0034)
+      await q.query("update memberships set designation = null where tenant_id = $1 and designation = 'deputy'", [tenantId]);
+      if (userId) await q.query("update memberships set designation = 'deputy' where tenant_id = $1 and user_id = $2", [tenantId, userId]);
+      await q.query(auditSql, auditArgs(entry));
+      return true;
+    });
+  }
   /** Offboarding calls it inside its workspace unit of work (people.ts offboardIn): it joins that transaction (Db.within, the same company and
    *  person), so the membership ends with the person's records or not at all, on one connection, and its entry never waits for the audit
    *  chain lock that transaction already holds (connGuard.ts). Called on its own, it is a transaction of its own. */
@@ -433,6 +454,14 @@ async function applyPg(q: Tx, tenantId: string, a: ApprovalRow, at: number, log:
     const id = await insertInvitation(q, tenantId, a.requestedBy, { email: String(p.email), role: String(p.role), tokenHash: null, approvalId: a.id }, at);
     if (!id) throw new ApplyConflict("An invitation for this email is already pending. Reject this request.");
     await q.query(auditSql, auditArgs(log("member.invited", `${p.email} (${p.role}); ${id}; requested by ${a.requestedByName}, approved by ${approvers}`)));
+  } else if (a.kind === "team-owner") {
+    await q.query("select set_config('app.designating', 'on', true)"); // both updates or neither, without the succession trigger in between (0034)
+    const was = await q.query("update memberships set designation = null where tenant_id = $1 and user_id = $2 and designation = 'owner' returning user_id", [tenantId, a.requestedBy]);
+    if (!was.length) throw new ApplyConflict("The requester is no longer the Company Owner. Reject this request.");
+    const now = await q.query("update memberships set designation = 'owner' where tenant_id = $1 and user_id = $2 and role = 'admin' and status = 'Active' returning user_id", [tenantId, String(p.to)]);
+    if (!now.length) throw new ApplyConflict("The new Company Owner is no longer an active admin. Reject this request.");
+    await q.query("select set_config('app.designating', '', true)");
+    await q.query(auditSql, auditArgs(log("company.owner.transferred", `${p.fromName} → ${p.toName}; requested by ${a.requestedByName}, approved by ${approvers}`)));
   } else if (a.kind === "team-retention" || a.kind === "team-hold") {
     const cur = (await q.query<{ retention: RetentionSettings }>("select retention from tenant_settings where tenant_id = $1 for update", [tenantId]))[0]?.retention ?? {};
     const r = applyRetentionApproval(a, cur, approvers);
@@ -483,7 +512,7 @@ export function applyRetentionApproval(a: ApprovalRow, cur: RetentionSettings, a
 /** In-memory directory for the server tests. Audit entries go to the store's log, as the real one writes them to audit_log. */
 export class MemoryDirectory implements Directory {
   companies = new Map<string, Company & { status: "Active" | "Suspended" | "Closed" }>();
-  memberships: { tenantId: string; userId: string; role: string; status: MemberStatus; since: number; decidedAt?: number; decidedBy?: string; reason?: string }[] = [];
+  memberships: { tenantId: string; userId: string; role: string; status: MemberStatus; since: number; decidedAt?: number; decidedBy?: string; reason?: string; designation?: Designation | null }[] = [];
   staff = new Map<string, PlatformRole>();
   lockouts = new Map<string, Lockout>();
   /** Inside a workspace unit of work every call is refused as a second connection (connGuard.ts), except ending a membership and reading
@@ -496,7 +525,27 @@ export class MemoryDirectory implements Directory {
   }
   /** Test helper: a company with an id, code and name. */
   addCompany(ref: string, name: string) { const id = `00000000-0000-4000-8000-${String(this.companies.size + 1).padStart(12, "0")}`; this.companies.set(id, { id, ref, name, status: "Active" }); return id; }
-  addMember(tenantId: string, userId: string, role: string, status: MemberStatus = "Active") { this.memberships.push({ tenantId, userId, role, status, since: 0 }); }
+  /** Test helper. Like 0034's backfill, a company's first active admin is its Company Owner (no audit entry: the company existed before). */
+  addMember(tenantId: string, userId: string, role: string, status: MemberStatus = "Active") {
+    const since = this.memberships.filter((m) => m.tenantId === tenantId).length; // insertion order stands for created_ms
+    const owner = role === "admin" && status === "Active" && !this.memberships.some((m) => m.tenantId === tenantId && m.designation === "owner");
+    this.memberships.push({ tenantId, userId, role, status, since, designation: owner ? "owner" : null });
+  }
+  /** As 0034's triggers: a member who is no longer an active admin loses their designation; a company with an active admin and no owner gets
+   *  one (deputy first, then the longest-serving admin), written to its log. `lost`: the member who held the owner role, if that is why. */
+  private async succession(tenantId: string, at: number, lost?: string) {
+    for (const m of this.memberships) if (m.tenantId === tenantId && m.designation && (m.role !== "admin" || m.status !== "Active")) m.designation = null;
+    if (this.memberships.some((m) => m.tenantId === tenantId && m.designation === "owner")) return;
+    const admins = this.memberships.filter((m) => m.tenantId === tenantId && m.role === "admin" && m.status === "Active");
+    const next = successorOf(admins.map((m) => ({ userId: m.userId, since: m.since, designation: m.designation ?? null }))); if (!next) return;
+    const m = admins.find((x) => x.userId === next)!; const wasDeputy = m.designation === "deputy"; m.designation = "owner";
+    if (!lost) return; // as 0034: succession is audited, a company's first owner is not
+    const who = await this.person(next) || "A company admin"; const prev = (await this.person(lost)) || "the previous owner";
+    await this.store.audit({ at, actor: "System", action: "company.owner.succeeded",
+      target: `${who} became Company Owner (${prev} left the role; ${wasDeputy ? "the deputy succeeded)" : "no deputy: the longest-serving admin succeeded)"}`,
+      cat: "Access", space: "ws", ip: "database", tenantId });
+  }
+  private ownerOf = (tenantId: string) => this.memberships.find((m) => m.tenantId === tenantId && m.designation === "owner")?.userId;
   private company(id: string) { const c = this.companies.get(id); return c && c.status === "Active" ? { id: c.id, ref: c.ref, name: c.name } : null; }
   async platformRole(userId: string) { return this.staff.get(userId) ?? null; }
   async companiesOf(userId: string) {
@@ -518,7 +567,7 @@ export class MemoryDirectory implements Directory {
   async members(tenantId: string, _actorId: string, status?: MemberStatus) {
     const out: MemberRow[] = [];
     for (const m of this.memberships.filter((x) => x.tenantId === tenantId && (!status || x.status === status))) {
-      const p = await this.store.profileById(m.userId); if (p) out.push({ userId: m.userId, person: p.person, email: p.email, role: m.role, status: m.status, since: m.since, decidedAt: m.decidedAt });
+      const p = await this.store.profileById(m.userId); if (p) out.push({ userId: m.userId, person: p.person, email: p.email, role: m.role, status: m.status, since: m.since, decidedAt: m.decidedAt, designation: m.designation ?? null });
     }
     return out.sort((a, b) => a.person.localeCompare(b.person));
   }
@@ -556,7 +605,21 @@ export class MemoryDirectory implements Directory {
     const m = this.memberships.find((x) => x.tenantId === tenantId && x.userId === userId && x.status === "Active" && x.role === from); if (!m) return false;
     m.role = to; return true;
   }
-  async setRole(tenantId: string, _actorId: string, userId: string, from: string, to: string, _at: number, entry: AuditRow) { const ok = this.change(tenantId, userId, from, to); if (ok) await this.store.audit(entry); return ok; }
+  async setRole(tenantId: string, _actorId: string, userId: string, from: string, to: string, at: number, entry: AuditRow) {
+    const lost = this.ownerOf(tenantId) === userId ? userId : undefined; const ok = this.change(tenantId, userId, from, to);
+    if (ok) { await this.store.audit(entry); await this.succession(tenantId, at, lost); } return ok;
+  }
+  async designations(tenantId: string) {
+    const d = (k: Designation) => this.memberships.find((m) => m.tenantId === tenantId && m.designation === k)?.userId ?? null;
+    return { owner: d("owner"), deputy: d("deputy") };
+  }
+  async setDeputy(tenantId: string, _actorId: string, userId: string | null, _at: number, entry: AuditRow) {
+    const t = userId ? this.memberships.find((m) => m.tenantId === tenantId && m.userId === userId && m.role === "admin" && m.status === "Active" && !m.designation) : null;
+    if (userId && !t) return false;
+    for (const m of this.memberships) if (m.tenantId === tenantId && m.designation === "deputy") m.designation = null;
+    if (t) t.designation = "deputy";
+    await this.store.audit(entry); return true;
+  }
   async pendingApproval(tenantId: string, _actorId: string, kind: string, subject: string, at: number) { return this.requests.some((a) => a.tenantId === tenantId && a.kind === kind && a.subject === subject && a.status === "Pending" && a.expiresAt > at); }
   async requestApproval(tenantId: string, actorId: string, a: NewApproval, at: number, entry: AuditRow) {
     const id = this.uuid(this.requests.length + 1, "a");
@@ -571,12 +634,18 @@ export class MemoryDirectory implements Directory {
     if (!approve) { a.status = "Rejected"; a.decidedReason = reason; await this.store.audit(log(`approval.${a.kind}.rejected`, `${a.title} (${a.id}); reason: ${reason}`)); return { ok: true, status: "Rejected" }; }
     const who = await this.person(actor.id);
     if (a.votes.length + 1 < a.needs) { a.votes.push({ by: actor.id, byName: who, at, reason }); await this.store.audit(log(`approval.${a.kind}.approval.recorded`, `${a.title} (${a.id})`)); return { ok: true, status: "Pending" }; }
-    const p = a.payload; const approvers = names(a, who);
+    const p = a.payload; const approvers = names(a, who); const lostOwner = this.ownerOf(tenantId);
     // apply first: a change that can no longer be made leaves the request untouched, as the rolled-back transaction does
     if (a.kind === "team-role") {
       if (!this.change(tenantId, String(p.userId), String(p.from), String(p.to))) return { ok: false, code: 409, error: "The member's role or status changed since the request, or no admin would remain. Reject this request and ask again." };
     } else if (a.kind === "team-invite") {
       if (this.invites.some((x) => x.tenantId === tenantId && x.email === p.email && x.status === "Pending")) return { ok: false, code: 409, error: "An invitation for this email is already pending. Reject this request." };
+    } else if (a.kind === "team-owner") {
+      const from = this.memberships.find((m) => m.tenantId === tenantId && m.userId === a.requestedBy && m.designation === "owner");
+      const to = this.memberships.find((m) => m.tenantId === tenantId && m.userId === String(p.to) && m.role === "admin" && m.status === "Active");
+      if (!from) return { ok: false, code: 409, error: "The requester is no longer the Company Owner. Reject this request." };
+      if (!to) return { ok: false, code: 409, error: "The new Company Owner is no longer an active admin. Reject this request." };
+      from.designation = null; to.designation = "owner";
     }
     let retention: ReturnType<typeof applyRetentionApproval> | null = null; let network: ReturnType<typeof applyNetworkApproval> | null = null;
     try {
@@ -585,11 +654,38 @@ export class MemoryDirectory implements Directory {
     } catch (e) { if (e instanceof ApplyConflict) return { ok: false, code: 409, error: e.message }; throw e; }
     a.votes.push({ by: actor.id, byName: who, at, reason }); a.status = "Approved"; a.decidedReason = reason;
     await this.store.audit(log(`approval.${a.kind}.approved`, `${a.title} (${a.id}); reason: ${reason}`));
-    if (a.kind === "team-role") await this.store.audit(log("member.role.changed", `${p.name}: ${p.from} → ${p.to}; requested by ${a.requestedByName}, approved by ${approvers}`));
+    if (a.kind === "team-role") { await this.store.audit(log("member.role.changed", `${p.name}: ${p.from} → ${p.to}; requested by ${a.requestedByName}, approved by ${approvers}`)); await this.succession(tenantId, at, p.from === "admin" && lostOwner === String(p.userId) ? lostOwner : undefined); }
+    else if (a.kind === "team-owner") await this.store.audit(log("company.owner.transferred", `${p.fromName} → ${p.toName}; requested by ${a.requestedByName}, approved by ${approvers}`));
     else if (network) { this.nets.set(tenantId, network.value); await this.store.audit(log(network.action, network.target)); }
     else if (retention) { const cur = this.retention.get(tenantId) ?? {}; if (retention.value) cur[String(p.id)] = retention.value; else delete cur[String(p.id)]; this.retention.set(tenantId, cur); await this.store.audit(log(retention.action, retention.target)); }
     else { const iid = await this.addInvite(tenantId, a.requestedBy, { email: String(p.email), role: String(p.role), tokenHash: null, approvalId: a.id }, at); await this.store.audit(log("member.invited", `${p.email} (${p.role}); ${iid}; requested by ${a.requestedByName}, approved by ${approvers}`)); }
     return { ok: true, status: "Approved" };
+  }
+  /** As the change platform_assist_decide (0034) makes for an approved platform-assisted request: the entry's action and text, or null
+   *  when the change can no longer be made (the request stays pending). */
+  async applyAssisted(a: ApprovalRow & { tenantId: string }, at: number): Promise<{ action: string; target: string } | null> {
+    const p = a.payload; const t = a.tenantId;
+    if (a.kind === "team-invite") {
+      const email = String(p.email ?? "").trim().toLowerCase(); const prof = await this.store.profileByEmail(email);
+      if (!email || !p.role || (prof && this.memberships.some((m) => m.tenantId === t && m.userId === prof.id && m.status === "Active")) || (prof && this.staff.has(prof.id))) return null;
+      for (const x of this.invites) if (x.tenantId === t && x.email === email && x.status === "Pending" && x.expiresAt <= at) x.status = "Expired";
+      const id = await this.addInvite(t, a.requestedBy, { email, role: String(p.role), tokenHash: null, approvalId: a.id }, at); if (!id) return null;
+      return { action: "member.invited", target: `${email} (${p.role})` };
+    }
+    if (a.kind === "team-role") {
+      const lost = this.ownerOf(t) === String(p.userId) ? String(p.userId) : undefined;
+      if (!this.change(t, String(p.userId), String(p.from), String(p.to))) return null;
+      await this.succession(t, at, p.from === "admin" ? lost : undefined);
+      return { action: "member.role.changed", target: `${p.name ?? ""}: ${p.from} → ${p.to}` };
+    }
+    if (a.kind === "team-owner") {
+      const from = this.memberships.find((m) => m.tenantId === t && m.userId === a.requestedBy && m.designation === "owner");
+      const to = this.memberships.find((m) => m.tenantId === t && m.userId === String(p.to) && m.role === "admin" && m.status === "Active");
+      if (!from || !to) return null;
+      from.designation = null; to.designation = "owner";
+      return { action: "company.owner.transferred", target: `${p.fromName ?? ""} → ${p.toName ?? ""}` };
+    }
+    return null;
   }
   async withdrawApproval(tenantId: string, actor: { id: string; role: string }, id: string, _at: number, log: Log): Promise<Outcome> {
     const a = this.requests.find((x) => x.tenantId === tenantId && x.id === id); if (!a) return { ok: false, code: 404, error: "Request not found." };
@@ -630,7 +726,8 @@ export class MemoryDirectory implements Directory {
   async removeMember(tenantId: string, actorId: string, userId: string, reason: string, at: number, entry: AuditRow) {
     const m = this.memberships.find((x) => x.tenantId === tenantId && x.userId === userId && x.status === "Active"); if (!m) return "not-active" as const;
     if (m.role === "admin" && (await this.admins(tenantId)).length <= 1) return "last-admin" as const;
-    Object.assign(m, { status: "Removed", decidedBy: actorId, decidedAt: at, reason }); await this.store.audit(entry); return "ok" as const;
+    const lost = m.designation === "owner" ? userId : undefined;
+    Object.assign(m, { status: "Removed", decidedBy: actorId, decidedAt: at, reason }); await this.store.audit(entry); await this.succession(tenantId, at, lost); return "ok" as const;
   }
   async acceptInvitation(tenantId: string, userId: string, id: string, at: number, entry: AuditRow) {
     const x = this.invites.find((v) => v.tenantId === tenantId && v.id === id && v.status === "Pending" && v.expiresAt > at); if (!x) return false;
@@ -639,6 +736,6 @@ export class MemoryDirectory implements Directory {
     x.status = "Accepted"; x.tokenHash = null;
     if (m) Object.assign(m, { role: x.role, status: "Active", decidedAt: at, decidedBy: undefined, reason: "Accepted an invitation" });
     else this.memberships.push({ tenantId, userId, role: x.role, status: "Active", since: at, decidedAt: at, reason: "Accepted an invitation" });
-    await this.store.audit(entry); return true;
+    await this.store.audit(entry); await this.succession(tenantId, at); return true;
   }
 }

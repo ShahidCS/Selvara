@@ -394,7 +394,7 @@ describe("companies: sessions belong to one company, roles come from memberships
 
 describe("role changes, invitations and four-eyes requests (slice 2c)", () => {
   const roleOf = (id: string, t = ACME) => dir.memberships.find((m) => m.tenantId === t && m.userId === id)?.role;
-  const list = async (cookie: string) => (await call("GET", "team/approvals", {}, { cookie })).body as { id: string; status: string; block: string | null; mine: boolean; title: string }[];
+  const list = async (cookie: string) => (await call("GET", "team/approvals", {}, { cookie })).body as { id: string; status: string; block: string | null; mine: boolean; title: string; assisted: boolean }[];
 
   it("employee-level roles change at once; nobody changes their own; another company's member is not found; only known roles", async () => {
     const GLOBEX = dir.addCompany("globex-uk", "Globex Test Ltd");
@@ -414,7 +414,12 @@ describe("role changes, invitations and four-eyes requests (slice 2c)", () => {
   it("granting admin or owner needs a second admin: never the requester or the member, and the change applies only on approval", async () => {
     const jordan = await account("jordan@company.example", "admin", "Jordan Avery");
     const alex = await account("alex.kim@company.example");
-    expect((await call("POST", `team/members/${alex.id}/role`, { role: "owner" }, { cookie: jordan.cookie })).body).toEqual({ error: "No eligible second admin (not you, not the member) to approve this." });
+    // with no second admin, Selvara platform staff decide it (platform-assisted, migration 0034); no company member can
+    const solo = await call("POST", `team/members/${alex.id}/role`, { role: "owner" }, { cookie: jordan.cookie });
+    expect([solo.status, (solo.body as { assisted: boolean }).assisted]).toEqual([202, true]);
+    const soloId = (solo.body as { id: string }).id;
+    expect((await list(jordan.cookie)).find((x) => x.id === soloId)!.assisted).toBe(true);
+    expect((await call("POST", `team/approvals/${soloId}/withdraw`, {}, { cookie: jordan.cookie })).body).toEqual({ status: "Withdrawn" });
     const casey = await account("casey@company.example", "admin", "Casey Morgan");
     const req = await call("POST", `team/members/${alex.id}/role`, { role: "owner" }, { cookie: jordan.cookie });
     expect(req.status).toBe(202); const id = (req.body as { id: string }).id;

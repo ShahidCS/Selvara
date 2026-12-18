@@ -154,14 +154,18 @@ describe("Billing admin on the server: granting it needs a second, different com
   it("a role change to Billing admin is a request; the requester, the member, an owner and an analyst cannot approve it; a second admin does", async () => {
     const jordan = await account("jordan@company.example", "admin", "Jordan Avery");
     const alex = await account("alex@company.example", "employee", "Alex Kim");
-    expect((await call("POST", `team/members/${alex.id}/role`, { role: "billing" }, jordan.cookie)).body).toEqual({ error: "No eligible second admin (not you, not the member) to approve this." });
+    // alone, the grant goes to Selvara platform staff (platform-assisted, migration 0034): withdrawn here, a second admin decides it below
+    const solo = await call("POST", `team/members/${alex.id}/role`, { role: "billing" }, jordan.cookie);
+    expect([solo.status, (solo.body as { assisted: boolean }).assisted]).toEqual([202, true]);
+    expect(log("approval.team-role.requested").at(-1)!.target).toBe(`Grant billing to Alex Kim; platform-assisted (${(solo.body as { id: string }).id})`);
+    expect((await call("POST", `team/approvals/${(solo.body as { id: string }).id}/withdraw`, {}, jordan.cookie)).body).toEqual({ status: "Withdrawn" });
     const casey = await account("casey@company.example", "admin", "Casey Morgan");
     const olive = await account("olive@company.example", "owner", "Olive Grant");
     const ana = await account("ana@company.example", "analyst", "Ana Ruiz");
     const req = await call("POST", `team/members/${alex.id}/role`, { role: "billing" }, jordan.cookie);
     expect(req.status).toBe(202); const id = (req.body as { id: string }).id;
     expect(roleOf(alex.id)).toBe("employee"); // nothing changes on request
-    expect(log("approval.team-role.requested").map((x) => x.target)).toEqual([`Grant billing to Alex Kim (${id})`]);
+    expect(log("approval.team-role.requested").at(-1)!.target).toBe(`Grant billing to Alex Kim (${id})`);
     const mine = (await teamList(jordan.cookie)).find((x) => x.id === id)!;
     expect([mine.title, mine.block]).toEqual(["Grant billing to Alex Kim", "Segregation of duties: you cannot approve your own request."]);
     const reason = { reason: "Alex takes over the invoices" };

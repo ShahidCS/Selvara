@@ -377,3 +377,18 @@ A company role, `billing` ("Billing admin"), for the people who manage the compa
 | Sign in | Billing admin | — | An authenticator app at the first sign-in and a code at every sign-in, as for every company role (section 12); the last app cannot be removed; there is no setting that turns this off |
 
 Open for compliance review: whether a Billing admin should be eligible as the owner of an issue, treatment action or AI system (today anyone whose role opens My Work is, which is how the owner path was built); whether the role should ever be allowed the invoice table export.
+
+## 23. Company Owner, deputy and platform-assisted approval (owner decisions 2026-12-17 and 2026-12-18; draft for compliance review)
+
+The Company Owner and the deputy are designations on an active Company Admin's membership (`memberships.designation`, migration 0034), not roles: every Company Admin right and refusal still applies to them. A company has at most one of each. Its first admin is the Company Owner. The server is the control (`server/core.ts` `team/owner`, `team/deputy`, `team/owner-transfer`; `lib/rules.ts` `deputyBlock`, `transferBlock`, `OWNER_KEEPS_ADMIN`, `successorOf`), and the database keeps one owner whenever the company has an active admin (0034's triggers). CONTROLS ACC-39.
+
+| Action | Who | Four-eyes | Notes |
+|---|---|---|---|
+| Appoint or remove the deputy | Company Owner only | No: it grants no right, only the first claim to succeed the owner | The deputy is another active Company Admin. Audited `company.deputy.set` or `company.deputy.removed`; every admin is told |
+| Transfer the Company Owner role | Company Owner, to another active Company Admin | Yes (`team-owner`, 72 h): a third Company Admin, never the requester and never the new owner; with none, platform staff (below) | The old owner stays a Company Admin. One transfer pending at a time. Audited `approval.team-owner.*`, then `company.owner.transferred` naming the requester and approver |
+| Take the admin role away from the Company Owner | Nobody | — | Refused (`OWNER_KEEPS_ADMIN`): transfer the role first. Offboarding the owner is allowed (a person who left must lose access at once) and triggers succession |
+| Succession | The database | — | When the owner stops being an active admin: the deputy, else the longest-serving active admin. Audited `company.owner.succeeded` (actor System). A company's first owner (its first admin, or 0034's backfill) is not audited |
+| Decide a people decision of a company with no second admin: invite an admin, owner or Billing admin; grant one of those roles; transfer the Company Owner role | An elevated platform super admin, with a reason of at least 10 characters | Platform-assisted: filed with approver `platform`, so no company member can vote | People decisions only: configuration (retention, holds, trusted networks) is never platform-assisted. Taking admin away is never platform-assisted either: one admin could otherwise push out the only other. Refused when the company now has an eligible admin of its own (`has-approver`). Platform staff see the request only (company, kind, title, requester, the email, role and names concerned), never workspace data. Audited in the company's log (`approval.*.approved` or `.rejected`, and the change, actor Platform, "platform-assisted") and in the platform log (`platform.assist.approved` or `.rejected`); the requester is told |
+
+Open for compliance review: whether platform-assisted approval should also need a second platform super admin for an admin grant; whether the Company Owner should be able to configure governance settings alone or only through four-eyes when a setting is loosened (phase 1, settings registry).
+

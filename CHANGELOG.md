@@ -4,6 +4,9 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 
 ## [Unreleased]
 
+- Company Owner and deputy (owner decisions 2026-12-17 and 2026-12-18; migration 0034, schema 34): the first Company Admin is the Company Owner; the owner appoints a deputy and can transfer the role (a third admin approves); the database keeps one owner while the company has an active admin. Routes: `GET team/owner`, `POST team/deputy`, `POST team/owner-transfer`; `GET team/members` lists each member's designation. SOD_MATRIX §23, CONTROLS ACC-39.
+- Platform-assisted approval: a company with no eligible second admin files its privileged invitations, grants and owner transfers for an elevated platform super admin to decide (`GET admin/assisted-requests`, `POST admin/assisted-requests/:id/:decision`). Configuration and taking admin away are never platform-assisted. Before this, such a request was refused.
+
 ## [0.4.21] - 2026-12-15
 
 For production, this release moves from **v0.4.20** to v0.4.21. It adds:

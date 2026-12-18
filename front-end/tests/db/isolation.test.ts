@@ -1990,7 +1990,7 @@ describe.runIf(!!URL_)("tenant isolation in the database (row level security)", 
     const C = randomUUID(); let rae = "", robin = "", sol = "", tom = "";
     let dir: PgDirectory; let ps: PgPlatStore;
     const log = (actorId: string) => (action: string, target: string): AuditRow => ({ at: now, actor: "Someone", actorId, tenantId: C, action, target, cat: "Access", space: "ws", ip: "198.51.100.7" });
-    const roleChecks = async (table: string) => (await admin.query("select conname from pg_constraint where conrelid = $1::regclass and contype = 'c' and pg_get_constraintdef(oid) like '%role%' order by conname", [`public.${table}`])).rows.map((r) => r.conname);
+    const roleChecks = async (table: string) => (await admin.query("select conname from pg_constraint where conrelid = $1::regclass and contype = 'c' and pg_get_constraintdef(oid) like '%role%' and conname like '%role_check' order by conname", [`public.${table}`])).rows.map((r) => r.conname);
     beforeAll(async () => {
       dir = new PgDirectory(app); ps = new PgPlatStore(app);
       [rae, robin, sol, tom] = [randomUUID(), randomUUID(), randomUUID(), randomUUID()];
@@ -2035,6 +2035,92 @@ describe.runIf(!!URL_)("tenant isolation in the database (row level security)", 
       // nothing more: the audit chain check stays with company admins, and platform staff list only admins and owners for MFA resets
       for (const fn of ["company_audit_verify()", "company_audit_check(null, null)"]) expect(await code(app.tx({ tenantId: C, userId: robin }, (q) => q.query(`select ${fn}`)))).toBe("42501");
       expect((await app.tx({ tenantId: null, userId: drew, platform: true }, (q) => q.query("select user_id from platform_company_admins()"))).some((x) => x.user_id === robin)).toBe(false);
+    });
+  });
+
+  describe("Company Owner, deputy and platform-assisted approval (0034, DECISIONS.md role journeys review)", () => {
+    // a company of its own: three admins (Ola first), a Member; Zed is an elevated platform super admin, Vic one without an elevation
+    const O = randomUUID(); let ola = "", pat = "", quin = "", mel = "", zed = "", vic = "";
+    let dir: PgDirectory; let plat: PgPlatform;
+    const log = (actorId: string) => (action: string, target: string): AuditRow => ({ at: now, actor: "Someone", actorId, tenantId: O, action, target, cat: "Access", space: "ws", ip: "198.51.100.7" });
+    const des = async () => Object.fromEntries((await admin.query("select user_id, designation from public.memberships where tenant_id = $1 and designation is not null", [O])).rows.map((r) => [r.designation, r.user_id]));
+    const entries = async (action: string) => (await admin.query("select actor, target from public.audit_log where tenant_id = $1 and action = $2 order by seq", [O, action])).rows as { actor: string; target: string }[];
+    const ask = async (requester: string, kind: string, subject: string, payload: Record<string, unknown>, forbid: string[] = []) =>
+      dir.requestApproval(O, requester, { kind: kind as "team-invite", title: `${kind} ${subject}`, subject, payload, needs: 1, approverRoles: ["platform"], forbid, ttlMs: 3600_000 }, now, log(requester)(`approval.${kind}.requested`, subject));
+    const decide = (userId: string, id: string, approve: boolean, reason = "Verified with the customer on a call") =>
+      plat.assistDecide(userId, id, approve, reason, now, { at: now, actor: "Zed", actorId: userId, tenantId: null, action: approve ? "platform.assist.approved" : "platform.assist.rejected", target: id, cat: "Platform", space: "admin", ip: "198.51.100.7" });
+    beforeAll(async () => {
+      dir = new PgDirectory(app); plat = new PgPlatform(app);
+      [ola, pat, quin, mel, zed, vic] = [randomUUID(), randomUUID(), randomUUID(), randomUUID(), randomUUID(), randomUUID()];
+      for (const [id, email, person] of [[ola, "ola@o.example.test", "Ola Berg"], [pat, "pat@o.example.test", "Pat Lund"], [quin, "quin@o.example.test", "Quin Moss"], [mel, "mel@o.example.test", "Mel Shaw"],
+        [zed, "zed@platform.example.test", "Zed Hale"], [vic, "vic@platform.example.test", "Vic Rowe"]]) {
+        await admin.query("insert into auth.users (id, email) values ($1, $2)", [id, email]);
+        await admin.query("insert into public.profiles (id, email, person, status, requested_ms) values ($1, $2, $3, 'Active', $4)", [id, email, person, now]);
+      }
+      await admin.query("insert into public.platform_staff (user_id, role, created_ms) values ($1, 'super', $3), ($2, 'super', $3)", [zed, vic, now]);
+      await admin.query("insert into public.elevations (user_id, reason, ticket, started_ms, expires_ms) values ($1, 'Deciding assisted requests', 'OPS-34', $2, $3)", [zed, Date.now() - 1000, Date.now() + 1800_000]);
+      await admin.query("insert into public.tenants (id, ref, name, created_ms) values ($1, 'cust-owner', 'Company O', $2)", [O, now]);
+      await admin.query("insert into public.memberships (tenant_id, user_id, role, status, created_ms) values ($1, $2, 'admin', 'Active', $3)", [O, ola, now]);
+    });
+
+    it("the first admin becomes Company Owner without an entry; one owner and one deputy, active admins only", async () => {
+      expect(await des()).toEqual({ owner: ola });
+      expect(await entries("company.owner.succeeded")).toEqual([]);
+      await admin.query("insert into public.memberships (tenant_id, user_id, role, status, created_ms) values ($1, $2, 'admin', 'Active', $5), ($1, $3, 'admin', 'Active', $6), ($1, $4, 'employee', 'Active', $6)", [O, pat, quin, mel, now + 1, now + 2]);
+      expect(await des()).toEqual({ owner: ola }); // nothing moves while there is an owner
+      expect(await code(admin.query("update public.memberships set designation = 'owner' where tenant_id = $1 and user_id = $2", [O, pat]))).toMatch(/memberships_one_owner/);
+      await admin.query("update public.memberships set designation = 'deputy' where tenant_id = $1 and user_id = $2", [O, mel]); // not an admin: cleared before it is written
+      expect(await des()).toEqual({ owner: ola });
+      // through the application role: the deputy, then its row level security (another company's admin changes nothing)
+      expect(await dir.setDeputy(O, ola, pat, now, log(ola)("company.deputy.set", "Pat Lund"))).toBe(true);
+      expect(await dir.designations(O, ola)).toEqual({ owner: ola, deputy: pat });
+      expect(await dir.setDeputy(O, ola, mel, now, log(ola)("company.deputy.set", "Mel Shaw"))).toBe(false); // not an admin
+      expect(await dir.designations(O, ola)).toEqual({ owner: ola, deputy: pat });
+      expect((await dir.members(O, ola)).find((m) => m.userId === pat)!.designation).toBe("deputy");
+    });
+
+    it("succession: the owner leaving makes the deputy owner, else the longest-serving admin; each audited", async () => {
+      expect(await dir.setRole(O, pat, ola, "admin", "employee", now, log(pat)("member.role.changed", "Ola Berg: admin → employee"))).toBe(true);
+      expect(await des()).toEqual({ owner: pat });
+      expect((await entries("company.owner.succeeded")).map((e) => [e.actor, e.target])).toEqual([["System", "Pat Lund became Company Owner (Ola Berg left the role; the deputy succeeded)"]]);
+      await admin.query("update public.memberships set status = 'Removed' where tenant_id = $1 and user_id = $2", [O, pat]);
+      expect(await des()).toEqual({ owner: quin }); // no deputy left: the longest-serving active admin
+      expect((await entries("company.owner.succeeded")).at(-1)!.target).toBe("Quin Moss became Company Owner (Pat Lund left the role; no deputy: the longest-serving admin succeeded)");
+      // a transfer through the four-eyes engine moves both at once, without a succession in between
+      await admin.query("update public.memberships set role = 'admin', status = 'Active' where tenant_id = $1 and user_id in ($2, $3)", [O, ola, pat]);
+      const t = await dir.requestApproval(O, quin, { kind: "team-owner", title: "Make Ola Berg owner", subject: "owner", payload: { to: ola, toName: "Ola Berg", fromName: "Quin Moss" }, needs: 1, approverRoles: ["admin"], forbid: [ola], ttlMs: 3600_000 }, now, log(quin)("approval.team-owner.requested", "owner"));
+      expect(await dir.decideApproval(O, { id: pat, role: "admin" }, t, true, "Agreed at the board meeting", now, log(pat))).toEqual({ ok: true, status: "Approved" });
+      expect(await des()).toEqual({ owner: ola });
+      expect((await entries("company.owner.transferred")).at(-1)!.target).toBe("Quin Moss → Ola Berg; requested by Quin Moss, approved by Pat Lund");
+    });
+
+    it("platform_assist_decide: an elevated super admin only, people decisions only, refused once the company has an approver of its own", async () => {
+      await admin.query("update public.memberships set role = 'employee' where tenant_id = $1 and user_id in ($2, $3)", [O, pat, quin]); // Ola alone
+      const inv = await ask(ola, "team-invite", "new.admin@o.example.test", { email: "new.admin@o.example.test", role: "admin" });
+      // company admins cannot vote on it: the request names no company role
+      expect(await dir.decideApproval(O, { id: pat, role: "employee" }, inv, true, "I am not an admin here", now, log(pat))).toEqual(expect.objectContaining({ ok: false }));
+      const list = await plat.assistRequests(zed);
+      expect(list.find((x) => x.id === inv)).toEqual(expect.objectContaining({ ref: "cust-owner", company: "Company O", kind: "team-invite", requester: "Ola Berg", requestedBy: ola, detail: { email: "new.admin@o.example.test", role: "admin" } }));
+      expect(await code(plat.assistRequests(ola))).toBe("42501"); // not platform staff
+      expect(await code(decide(vic, inv, true))).toBe("42501"); // no elevation
+      expect(await code(decide(zed, inv, true, "short"))).toBe("22023");
+      expect(await decide(zed, inv, true)).toBe("ok");
+      expect((await admin.query("select role, status, approval_id from public.invitations where tenant_id = $1 and email = 'new.admin@o.example.test'", [O])).rows).toEqual([{ role: "admin", status: "Pending", approval_id: inv }]);
+      expect((await entries("member.invited")).at(-1)).toEqual({ actor: "Platform", target: "new.admin@o.example.test (admin); requested by the company, approved by Selvara platform staff (platform-assisted)" });
+      expect((await admin.query("select count(*)::int as n from public.audit_log where tenant_id is null and action = 'platform.assist.approved' and target = $1", [inv])).rows[0].n).toBe(1);
+      expect(await decide(zed, inv, true)).toBe("not-found"); // decided
+      // a grant, rejected; then one the company could decide itself once a second admin is back
+      const g = await ask(ola, "team-role", mel, { userId: mel, name: "Mel Shaw", from: "employee", to: "admin" }, [mel]);
+      expect(await decide(zed, g, false)).toBe("ok");
+      expect((await dir.membership(O, mel))!.role).toBe("employee");
+      const g2 = await ask(ola, "team-role", mel, { userId: mel, name: "Mel Shaw", from: "employee", to: "admin" }, [mel]);
+      await admin.query("update public.memberships set role = 'admin' where tenant_id = $1 and user_id = $2", [O, pat]);
+      expect(await decide(zed, g2, true)).toBe("has-approver");
+      expect((await dir.membership(O, mel))!.role).toBe("employee");
+      // configuration is never platform-assisted: a request of another kind is not listed and not decided
+      const net = await ask(ola, "team-network", "203.0.113.0/24", { id: "TN-1", net: "203.0.113.0/24", label: "Office" });
+      expect((await plat.assistRequests(zed)).some((x) => x.id === net)).toBe(false);
+      expect(await decide(zed, net, true)).toBe("not-found");
     });
   });
 

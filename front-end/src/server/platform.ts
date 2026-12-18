@@ -2,7 +2,7 @@
    approvals (four-eyes, domain 'admin', no company) and the platform audit log. Every query runs as `selvara_app` with the platform flag set;
    creating, suspending and reactivating a company and creating its first admin's link go through database functions that check, in the
    database, that the caller is an active platform super admin with a live elevation. MemoryPlatform is the stand-in for the server tests. */
-import { withdrawBlock } from "@/lib/rules";
+import { isAssisted, withdrawBlock } from "@/lib/rules";
 import type { Db, Tx } from "./db";
 import { ApplyConflict, auditArgs, auditSql, loadApprovals, names, refuse, type ApprovalRow, type Log, type MemoryDirectory, type Outcome } from "./directory";
 import { UpstreamError } from "./errors";
@@ -53,6 +53,19 @@ export interface NewPlatformApproval { kind: PlatformKind; title: string; subjec
 export type ApplyExtra = (q: Tx | null, a: ApprovalRow, approvers: string) => Promise<void>;
 const COMPANY_KINDS = ["platform-company-create", "platform-company-suspend", "platform-company-reactivate", REINVITE_KIND];
 
+/** Decision 4 (migration 0034): a company's people decision waiting for platform staff, because the company has no second admin who could
+ *  decide it. Only what the decision needs: never workspace data. */
+export interface AssistRequest { id: string; tenantId: string; ref: string; company: string; kind: string; title: string; requestedBy: string; requester: string; createdAt: number; expiresAt: number;
+  detail: { email?: string; role?: string; name?: string; from?: string; to?: string; toName?: string } }
+/** platform_assist_decide's answer (0034). */
+export type AssistAnswer = "ok" | "not-found" | "expired" | "has-approver" | "conflict";
+export const ASSIST_REFUSED: Record<Exclude<AssistAnswer, "ok">, { code: number; error: string }> = {
+  "not-found": { code: 404, error: "Request not found, or already decided." },
+  expired: { code: 409, error: "This request expired. The company asks again if it still needs it." },
+  "has-approver": { code: 409, error: "The company now has a second admin who can decide this. It decides the request itself (they withdraw it and ask again)." },
+  conflict: { code: 409, error: "The change can no longer be made (the person's role, membership or invitation changed). Reject this request." },
+};
+const ASSIST_KINDS_ = ["team-invite", "team-role", "team-owner"];
 export interface Platform {
   /** The person's live, unexpired elevation, or null. */
   elevation(userId: string, at: number): Promise<ElevationRow | null>;
@@ -120,6 +133,12 @@ export interface Platform {
   evidenceRequestTenants(): Promise<string[]>;
   /** LOG-05 (0023 platform_audit_checkpoint_check): a verified checkpoint's lines against the chains now. Platform staff. */
   checkCheckpoint(userId: string, heads: CheckpointHead[]): Promise<CheckpointLineResult[]>;
+  /** Decision 4 (0034 platform_assist_requests): the people decisions waiting for platform staff in every company, oldest first. Super admins. */
+  assistRequests(userId: string, at: number): Promise<AssistRequest[]>;
+  /** Decision 4 (0034 platform_assist_decide): an elevated super admin decides one, in one transaction with the change, the company's
+   *  entries and `entry` in the platform log (written only when it was decided). Checks again, under a lock, that the company has no eligible
+   *  approver of its own. */
+  assistDecide(userId: string, id: string, approve: boolean, reason: string, at: number, entry: AuditRow): Promise<AssistAnswer>;
   /** Every company's admins and owners (for admin-level MFA resets, 0010): no other member. */
   companyAdmins(userId: string): Promise<{ tenantId: string; ref: string; company: string; userId: string; person: string; email: string; role: string }[]>;
 }
@@ -193,6 +212,18 @@ export class PgPlatform implements Platform {
   async reinviteOpenInvite(userId: string, companyId: string, email: string) { // the database's clock decides
     const r = await this.tx(userId, (q) => q.query<{ r: string | null }>("select platform_reinvite_open_invite($1, $2) as r", [companyId, email]));
     return openInviteOf(r[0]?.r);
+  }
+  async assistRequests(userId: string) { // the database's clock decides what is still open
+    const r = await this.tx(userId, (q) => q.query("select * from platform_assist_requests()"));
+    return r.map((x) => ({ id: String(x.id), tenantId: String(x.tenant_id), ref: String(x.ref), company: String(x.company), kind: String(x.kind), title: String(x.title), requestedBy: String(x.requested_by), requester: String(x.requester),
+      createdAt: Number(x.created_ms), expiresAt: Number(x.expires_ms), detail: (x.payload ?? {}) as AssistRequest["detail"] }));
+  }
+  async assistDecide(userId: string, id: string, approve: boolean, reason: string, _at: number, entry: AuditRow) {
+    return this.tx(userId, async (q) => {
+      const r = ((await q.query<{ r: string }>("select platform_assist_decide($1, $2, $3) as r", [id, approve, reason]))[0]?.r ?? "not-found") as AssistAnswer;
+      if (r === "ok") await q.query(auditSql, auditArgs(entry));
+      return r;
+    });
   }
   async pendingApproval(userId: string, kind: PlatformKind, subject: string, at: number) {
     const r = await this.tx(userId, (q) => q.query("select 1 from approvals where tenant_id is null and domain = 'admin' and kind = $1 and subject_ref = $2 and status = 'Pending' and expires_ms > $3 limit 1", [kind, subject, at]));
@@ -415,6 +446,34 @@ export class MemoryPlatform implements Platform {
   async reinviteOpenInvite(userId: string, companyId: string, email: string, at: number) { // as platform_reinvite_open_invite (0032)
     if (!this.elevatedSuper(userId, at)) throw new UpstreamError("db.platform_reinvite_open_invite", "42501", 403, "an elevated platform super admin is required");
     return openInviteIn(this.dir.invites, companyId, email, at);
+  }
+  /** As platform_assist_requests (0034). */
+  async assistRequests(userId: string, at: number) {
+    if (this.dir.staff.get(userId) !== "super") throw new UpstreamError("db.platform_assist_requests", "42501", 403, "platform super admins only");
+    const pick = (p: Record<string, unknown>) => Object.fromEntries(["email", "role", "name", "from", "to", "toName"].filter((k) => p[k] != null).map((k) => [k, String(p[k])]));
+    return this.dir.requests.filter((a) => a.status === "Pending" && a.expiresAt > at && isAssisted(a.approverRoles) && ASSIST_KINDS_.includes(a.kind))
+      .sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id)).slice(0, 200)
+      .map((a) => { const c = this.dir.companies.get(a.tenantId)!; return { id: a.id, tenantId: a.tenantId, ref: c.ref, company: c.name, kind: a.kind, title: a.title, requestedBy: a.requestedBy, requester: a.requestedByName, createdAt: a.createdAt, expiresAt: a.expiresAt, detail: pick(a.payload) }; });
+  }
+  /** As platform_assist_decide (0034): the stand-in applies the change through the directory's own rules. */
+  async assistDecide(userId: string, id: string, approve: boolean, reason: string, at: number, entry: AuditRow): Promise<AssistAnswer> {
+    if (!this.elevatedSuper(userId, at)) throw new UpstreamError("db.platform_assist_decide", "42501", 403, "an elevated platform super admin is required");
+    const a = this.dir.requests.find((x) => x.id === id && isAssisted(x.approverRoles) && ASSIST_KINDS_.includes(x.kind));
+    if (!a || a.status !== "Pending") return "not-found";
+    const sys = (action: string, target: string, actor = "System"): AuditRow => ({ at, actor, action, target, cat: "Access", space: "ws", ip: "database", tenantId: a.tenantId });
+    if (a.expiresAt <= at) { a.status = "Expired"; await this.store.audit(sys(`approval.${a.kind}.expired`, `${a.title} (${a.id})`)); return "expired"; }
+    if ((await this.dir.admins(a.tenantId)).some((x) => x !== a.requestedBy && !a.forbid.includes(x))) return "has-approver";
+    const why = reason.trim(); const P = "Platform";
+    if (!approve) {
+      a.status = "Rejected"; a.decidedReason = why;
+      await this.store.audit(sys(`approval.${a.kind}.rejected`, `${a.title} (${a.id}); platform-assisted; reason: ${why}`, P)); await this.store.audit(entry); return "ok";
+    }
+    const applied = await this.dir.applyAssisted(a, at);
+    if (!applied) return "conflict";
+    a.votes.push({ by: userId, byName: await this.person(userId), at, reason: why }); a.status = "Approved"; a.decidedReason = why;
+    await this.store.audit(sys(`approval.${a.kind}.approved`, `${a.title} (${a.id}); platform-assisted; reason: ${why}`, P));
+    await this.store.audit(sys(applied.action, `${applied.target}; requested by the company, approved by Selvara platform staff (platform-assisted)`, P));
+    await this.store.audit(entry); return "ok";
   }
   async pendingApproval(_userId: string, kind: PlatformKind, subject: string, at: number) { return this.requests.some((a) => a.kind === kind && a.subject === subject && a.status === "Pending" && a.expiresAt > at); }
   async requestApproval(userId: string, a: NewPlatformApproval, at: number, entry: AuditRow) {

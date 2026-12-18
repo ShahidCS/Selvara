@@ -9,7 +9,7 @@ import { isEmail } from "@/lib/security";
 import type { Ctx, Req, Res } from "./core";
 import type { ApprovalRow, Log, Outcome } from "./directory";
 import type { AuditRow, Deps, Profile } from "./types";
-import { REINVITE_KIND, type PlatformAuditRow, type PlatformKind, type ReinviteOpenInvite } from "./platform";
+import { ASSIST_REFUSED, REINVITE_KIND, type PlatformAuditRow, type PlatformKind, type ReinviteOpenInvite } from "./platform";
 import { applyGroup8, group8Check } from "./admin8";
 import { openClosure, pstoreOf as closurePstore } from "./closure";
 import { logSecurityEvent } from "./errors";
@@ -198,6 +198,31 @@ export function adminRoutes(h: AdminHelpers): Record<string, H> {
     return outcome(out);
   });
 
+  /* ---------- platform-assisted approval (decision 4, migration 0034; SOD_MATRIX section 23) ---------- */
+  /** The companies' people decisions waiting for platform staff: a company with one admin cannot decide its own invitation or grant. Super
+   *  admins; the request only (company, kind, title, requester, the email, role and names concerned), never workspace data. */
+  const assistList = staff(async (d, _r, c) => {
+    if (c.a.role !== "super") return err(403, "Not permitted.");
+    const live = !!(await d.plat.elevation(c.p.id, d.now()));
+    return ok((await d.plat.assistRequests(c.p.id, d.now())).map(({ requestedBy: _id, tenantId: _t, ...x }) => (void _id, void _t, { ...x, block: live ? null : ELEVATE_FIRST })));
+  });
+  /** An elevated super admin decides one, with a reason; the company's log records it as platform-assisted, the platform log too, and the
+   *  requester is told. Refused when the company now has an admin of its own who could decide it. */
+  const assistDecide = elevated(async (d, r, c) => {
+    const id = s(r.path[2], 100); const decision = r.path[3];
+    if (decision !== "approve" && decision !== "reject") return err(404, "Not found.");
+    if (!UUID_RE.test(id)) return err(404, "Request not found.");
+    const why = s(r.body.reason).trim(); const short = reasonBlock(why); if (short) return err(400, short);
+    const row = (await d.plat.assistRequests(c.p.id, d.now())).find((x) => x.id === id);
+    if (!row) return err(404, ASSIST_REFUSED["not-found"].error);
+    const approve = decision === "approve";
+    const out = await d.plat.assistDecide(c.p.id, id, approve, why, d.now(),
+      h.entry(d, r, c.p, c.a, approve ? "platform.assist.approved" : "platform.assist.rejected", `${row.ref}: ${row.title} (${id}); reason: ${why}`));
+    if (out !== "ok") return err(ASSIST_REFUSED[out].code, ASSIST_REFUSED[out].error);
+    await d.store.insertNotice({ id: h.randomId(9), userId: row.requestedBy, at: d.now(), text: `Selvara platform staff ${approve ? "approved" : "rejected"} your request: ${row.title}.` }).catch(() => undefined);
+    return ok({ status: approve ? "Approved" : "Rejected" });
+  });
+
   /* ---------- platform audit log ---------- */
   /** GAP-083: one page of the platform's own entries, newest first (LIST_PAGE a page; `next` continues it), optionally for a range of whole UTC
    *  days and one exact action (adminlog.ts listQuery). The first page also verifies the whole chain. A read: any platform staff, not audited. */
@@ -341,7 +366,7 @@ export function adminRoutes(h: AdminHelpers): Record<string, H> {
     "GET admin/audit/checkpoints": checkpointList, "GET admin/audit/checkpoints/:date": checkpointGet, "POST admin/audit/checkpoints/verify": checkpointVerify,
     "GET admin/elevation": elevationGet, "POST admin/elevation/challenge": elevationChallenge, "POST admin/elevation": elevationStart, "POST admin/elevation/end": elevationEnd,
     "GET admin/companies": companyList, "POST admin/companies": companyCreate, "POST admin/companies/:ref/:action": companyAction,
-    "GET admin/approvals": approvalList, "POST admin/approvals/:id/:decision": approvalDecide, "GET admin/audit": auditList, "POST admin/audit/verify": auditVerify,
+    "GET admin/assisted-requests": assistList, "POST admin/assisted-requests/:id/:decision": assistDecide, "GET admin/approvals": approvalList, "POST admin/approvals/:id/:decision": approvalDecide, "GET admin/audit": auditList, "POST admin/audit/verify": auditVerify,
     "GET admin/audit/ropa": ropaGet, "GET admin/audit/export-requests": exportList, "POST admin/audit/export-requests": exportRequest, "POST admin/audit/export-requests/:id/download": exportDownload,
     "POST admin/audit/export-requests/:id/withdraw": exportWithdraw,
   };
