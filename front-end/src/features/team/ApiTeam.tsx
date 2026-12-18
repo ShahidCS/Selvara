@@ -182,7 +182,7 @@ function RoleForm({ m, close }: { m: svc.MemberRow; close: () => void }) {
             assigned here (a Trust Center visitor joins by request, not by role change) shows why. */}
         <Listbox id="rf-role" label="Workspace role" value={role} onChange={(v) => { setRole(v); setErr(""); }} invalid={!!err} describedBy="rf-help rf-err"
           options={[...ASSIGNABLE_ROLES.map((r) => ({ value: r as string, label: roleName(r) })),
-            ...(isAssignableRole(m.role) ? [] : [{ value: m.role, label: roleName(m.role), disabled: "Current role. It cannot be given by a role change: the person joins this way through a Trust Center request." }])]} /></div>
+            ...(isAssignableRole(m.role) ? [] : [{ value: m.role, label: roleName(m.role), disabled: m.role === "vendor" ? "Current role. It cannot be given by a role change: vendor contacts answer through the vendor portal." : "Current role. It cannot be given by a role change: the person joins this way through a Trust Center request." }])]} /></div>
       <p className="field help" id="rf-help">{!needsSecond ? "Applies at once. Recorded in the audit log with your name."
         : isBillingRole(role) ? "Giving the Billing admin role needs a second admin's approval. The change applies when they approve."
         : "Giving or taking away the admin or owner role needs a second admin's approval. The change applies when they approve."}</p>

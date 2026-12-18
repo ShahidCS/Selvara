@@ -421,7 +421,7 @@ Platform staff never see company data, except a **read-only support session** (m
 | [Access](docs/guides/workflows/access.md) | ❌ | ❌ | ✅ | ✅ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ |
 | [AI Governance](docs/guides/workflows/ai.md) | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
 | [Third Parties](docs/guides/workflows/vendors.md) | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| [Questionnaires](docs/guides/workflows/questionnaires.md) | ❌ | ❌ | ✅ | ✅ | ❌ | ✅ | ❌ | ⚠️ | ❌ | ❌ |
+| [Questionnaires](docs/guides/workflows/questionnaires.md) | ❌ | ❌ | ✅ | ✅ | ❌ | ⚠️ | ❌ | ⚠️ | ❌ | ❌ |
 | [Vendor portal](docs/guides/workflows/vendor-portal.md) | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ⚠️ | ❌ | ❌ |
 | [Commitments](docs/guides/workflows/commitments.md) | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
 | [Trust Center (admin)](docs/guides/workflows/trust.md) | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ⚠️ | ⚠️ | ❌ |

@@ -13,8 +13,9 @@ export const ROLE_REQUEST_TTL_H = 72;
 export const COMPANY_ROLES = ["admin", "owner", "analyst", "employee", "auditor", "vendor", "viewer", "billing"] as const;
 export type CompanyRole = (typeof COMPANY_ROLES)[number];
 export const isCompanyRole = (r: unknown): r is CompanyRole => typeof r === "string" && (COMPANY_ROLES as readonly string[]).includes(r);
-/** Roles a company admin may grant or invite to (the Trust Center visitor is not a team role). */
-export const ASSIGNABLE_ROLES = ["admin", "owner", "analyst", "employee", "auditor", "vendor", "billing"] as const;
+/** Roles a company admin may grant or invite to (the Trust Center visitor is not a team role). Phase 4f (review X4): nor is the Vendor contact,
+ *  who comes in through the vendor portal (server/vendorportal.ts); a member who already holds it keeps it until their role is changed. */
+export const ASSIGNABLE_ROLES = ["admin", "owner", "analyst", "employee", "auditor", "billing"] as const;
 export const isAssignableRole = (r: unknown): boolean => typeof r === "string" && (ASSIGNABLE_ROLES as readonly string[]).includes(r);
 export const ROLE_LABEL: Record<string, string> = { admin: "Company Admin", owner: "Process Owner", analyst: "Risk Analyst", employee: "Member", auditor: "External Auditor", vendor: "Vendor Contact", viewer: "Trust Center Visitor", billing: "Billing admin" };
 /** The Billing admin role (owner decision 2026-12-06): the id `billing` on the server, the name "Billing admin" in the demonstration. */

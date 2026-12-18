@@ -535,3 +535,13 @@ Before phase 4d an analyst could accept up to Medium and a risk could be accepte
 
 The sample seed lets the company's reviewers and a second auditor re-perform the selection. Verdicts and tests show to the auditor by name, never by member id.
 
+## 34. Questionnaire assignment and role hygiene (phase 4f; review section 1.1 items 12, 13 and 15; draft for compliance review)
+
+| Action | Company Admin, Process Owner | Member | Everyone else |
+|---|---|---|---|
+| See and work on an inbound questionnaire | Yes, all | Only those they wrote, edited or were assigned | No |
+| Assign a questionnaire to members | Yes, to active admins, owners and Members; not once sent | No | No |
+| Grant or invite the Vendor contact role | No: vendor contacts come in through the vendor portal | No | No |
+
+Assigning is recorded (`questionnaire.assigned`). The send stays four-eyes (section 3): an assignee who edits a questionnaire cannot approve its send.
+

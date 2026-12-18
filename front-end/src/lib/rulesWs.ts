@@ -658,6 +658,9 @@ export function certStateOf(c: { expires: string; waived?: boolean }, today: str
 }
 /** Questionnaire work (import, answer, submit for review) and answer verification. */
 export const questionnaireWorkBlock = (role: string) => roleBlock(role, "questionnaire work", "admin", "owner", "employee");
+/** Phase 4f (review section 6.4): a Member sees and works on only the questionnaires they wrote, edited or were given. */
+export const questionnaireAssigneeOnly = (role: string) => role === "employee";
+export const questionnaireAssignBlock = (role: string) => roleBlock(role, "assigning questionnaires", "admin", "owner");
 /** GAP-057: a vendor questionnaire sent to a member is read and answered by its contact while their role is still Vendor (a contact moved to
  *  another role, such as Member, which also opens Questionnaires, no longer can). */
 export const vendorAnswerBlock = (role: string) => roleBlock(role, "answering a vendor questionnaire", "vendor");

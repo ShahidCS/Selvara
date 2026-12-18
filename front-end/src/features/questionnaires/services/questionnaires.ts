@@ -208,6 +208,18 @@ export function setMandatory(i: number, n: number, on: boolean) {
     return { n, mandatory: on };
   }, () => wsPost<{ n: number; mandatory: boolean }>(`/ws/questionnaires/${encodeURIComponent(DATA.questionnaires[i]?.qid ?? "")}/questions/${n}/mandatory`, { mandatory: on }));
 }
+/** Phase 4f (review section 6.4): an admin or owner gives a questionnaire to members (the list is replaced). In production a Member then sees
+ *  only the questionnaires they wrote, edited or were given; the server checks each member and records the change. */
+export function assignQuestionnaire(i: number, ids: string[], names: string[]) {
+  return viaApi<{ qid: string; assignees: string[] }>(() => {
+    assertRole("assigning questionnaires", "admin", "owner");
+    const q = DATA.questionnaires[i]; if (!q) throw new SodError("Questionnaire not found.");
+    if (q.status === "Complete") throw new SodError("This questionnaire has already been sent.");
+    q.assignees = names.slice(0, 50);
+    wsLog("questionnaire.assigned", `${q.name} to ${q.assignees.length ? q.assignees.join(", ") : "nobody"}`, "Vendor");
+    return { qid: qid(q), assignees: q.assignees };
+  }, () => wsPost<{ qid: string; assignees: string[] }>(`/ws/questionnaires/${encodeURIComponent(DATA.questionnaires[i]?.qid ?? "")}/assign`, { ids }));
+}
 /** Source "Mark complete" (sent to the customer). Now: submit for review. A reviewer other than the author/editors approves the send. */
 export function requestSend(i: number) {
   return viaApi<{ name: string; prog: string }>(() => {

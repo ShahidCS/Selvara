@@ -10,6 +10,7 @@ import { MISSING_TEXT, type QuestionnaireGate } from "@/lib/questionnaireGate";
 import * as svc from "@/features/questionnaires/services/questionnaires";
 import { WhyNot, attempt } from "@/components/kit/sodKit";
 import { EditAnswer, QuestionnaireAnswers, answerAnchor } from "./QuestionnaireAnswers";
+import { AssignForm } from "./QuestionnaireForms";
 import { RecordTabs } from "@/components/kit/ActivityPanel";
 import { stampsOf } from "@/services/activity";
 
@@ -58,7 +59,7 @@ export function WhatsMissing({ q, g, onDraft, draftWhy }: { q: any; g: Questionn
  *  approved by an admin or owner who did not write or edit it. Item 10: Submit for review stays visible but is disabled, with the reason, until
  *  every question is answered or marked N/A with a note and every mandatory question has a real answer; the service and the server decide. */
 export function QuestionnaireDetail({ id }: { id: string }) {
-  useData(); useApp((s) => s.role);
+  useData(); const role = useApp((s) => s.role);
   const L = useLayer();
   const back = { href: "/ws/questionnaires", label: "Questionnaires" };
   const i = DATA.questionnaires.findIndex((x) => svc.qidOf(x) === id);
@@ -91,6 +92,10 @@ export function QuestionnaireDetail({ id }: { id: string }) {
     wsLog("questionnaire.send_requested", q.name + " (" + q.prog + ")", "Vendor"); L.toast("Submitted for review; a different admin or owner must approve sending it"); bumpData();
   });
   const editable = !sent && !waiting;
+  // phase 4f: admins and owners give a questionnaire to members (a hint; the server decides)
+  const canAssign = !sent && /^(admin|owner|super)/i.test(role);
+  const assignees: string[] = q.assignees ?? [];
+  const assign = () => L.openModal("Assign questionnaire", (close) => <AssignForm i={i} current={assignees} close={close} L={L} />);
   return (
     <Page title={q.name} sub={sent ? "Sent to the customer" : `Due ${q.due}${qOverdue(q) ? " (overdue)" : ""}`} back={back} acts={<>
       <StatusChip s={status} />
@@ -106,7 +111,8 @@ export function QuestionnaireDetail({ id }: { id: string }) {
             <div className="card"><div className="c-head"><h2>Completion</h2></div><div className="c-body">
               <div style={{ display: "flex", gap: 16, alignItems: "center", flexWrap: "wrap" }}>
                 <Ring pct={pct} size={76} color="var(--accent)" />
-                <dl className="meta-grid lstart" style={{ flex: "1 1 220px" }}><dt>Progress</dt><dd>{done} of {total} count for the send</dd><dt>Due</dt><dd><DueCell q={q} /></dd></dl>
+                <dl className="meta-grid lstart" style={{ flex: "1 1 220px" }}><dt>Progress</dt><dd>{done} of {total} count for the send</dd><dt>Due</dt><dd><DueCell q={q} /></dd>
+                  <dt>Assigned to</dt><dd>{assignees.length ? assignees.join(", ") : "Nobody yet"}{canAssign ? <button className="btn btn-ghost btn-sm" style={{ marginLeft: 8 }} onClick={assign}>{assignees.length ? "Change" : "Assign"}</button> : null}</dd></dl>
               </div>
               {sent && !g.answered && !g.naNoted ? null : (
                 <div style={{ marginTop: 12 }}>
