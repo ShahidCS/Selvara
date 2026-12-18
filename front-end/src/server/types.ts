@@ -97,6 +97,7 @@ export interface Deps { auth: AuthProvider; store: Store; dir: import("./directo
   /** Group 8b: email delivery (undefined: from the environment; null: none, the "not configured" state). */ mail?: import("./mail").Mailer | null;
   /** WS5: the malware scanner (server/upload/scanner.ts; absent or null: not configured, uploads record "Not scanned") and how it is set up, for GET system/ready. */
   scanner?: import("./upload/scanner").Scanner | null; scannerState?: import("./upload/scanner").ScannerState;
+  /** SSO phase S1: the TXT records at a DNS name (undefined: Node's resolver, server/domains.ts). Tests use a stand-in. */ txt?: (host: string) => Promise<string[][]>;
   /** CSP violation reports (cspReport.ts, migration 0012); absent: reports are accepted and dropped. */ csp?: import("./cspReport").CspReports;
   /** The retention purge job's secret (purge.ts; undefined: CRON_SECRET from the environment; null: not configured). */ cronSecret?: string | null;
   /** LOG-05: the signed audit checkpoint's keys and email (checkpoint.ts); each undefined: from the environment; null: not set. Tests use keys made at test time. */

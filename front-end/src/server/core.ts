@@ -22,6 +22,9 @@ import { isEmail } from "@/lib/security";
 import { domainAllowed, parseJoinDomains } from "@/lib/emailDomains";
 import { resolveRetention, retentionChange } from "@/lib/retention";
 import { isDisposable } from "./disposable";
+import { challengeHost, challengeValue, domainClaimBlock, normalDomain, recheckDue, SSO_PLAN_REFUSED, type CompanyDomain } from "@/lib/ssoDomains";
+import { lookupChallenge, newDomainId, proves } from "./domains";
+import { billingAccountOf, ssoEntitled } from "./entitlement";
 import { findMatch, recordMatch } from "./aliasMatch";
 import { checkRegistration, verifyAssertion } from "@/lib/webauthn";
 import { randomId, same, seal, sha256Hex, unseal } from "./crypto";
@@ -806,6 +809,54 @@ const netRemove = admin(async (d, r, { p: me, a, company }) => {
   return gone ? ok({ ...gone, status: "Removed" }) : err(404, "Network not found.");
 });
 
+/* ---------- verified email domains for single sign-on (SSO phase S1, migration 0040; lib/ssoDomains.ts; SOD_MATRIX section 35) ---------- */
+/** Who may manage them: the Company Owner or an admin they delegated settings to (decision D8), on a plan with SSO (D1). Null: allowed. */
+const domainsBlock = async (d: Deps, tenantId: string, me: string) => {
+  if (!ssoEntitled(await billingAccountOf(d, { tenantId, id: me }))) return err(403, SSO_PLAN_REFUSED);
+  const { company: gov } = await d.dir.governanceOf(tenantId, me); const owner = (await d.dir.designations(tenantId, me)).owner;
+  return settingsEditor({ isAdmin: true, isOwner: owner === me, delegated: gov.delegates.includes(me) }) ? null : err(403, SETTINGS_WHO);
+};
+const domainView = (x: CompanyDomain, now: number) => ({ ...x, host: challengeHost(x.domain), value: challengeValue(x.challenge), recheckDue: recheckDue(x, now) });
+/** The company's domains with the record each needs; whether the plan includes SSO and whether this admin may change them. */
+const domainList = admin(async (d, _r, { p: me, company }) => {
+  const entitled = ssoEntitled(await billingAccountOf(d, { tenantId: company.id, id: me.id }));
+  const block = entitled ? await domainsBlock(d, company.id, me.id) : null; const now = d.now();
+  return ok({ entitled, canEdit: entitled && !block, domains: entitled ? (await d.dir.domains(company.id, me.id)).map((x) => domainView(x, now)) : [] });
+});
+/** Adds a domain as Pending with a new random challenge; nothing trusts it until Verify finds the record. */
+const domainAdd = admin(async (d, r, { p: me, a, company }) => {
+  const no = await domainsBlock(d, company.id, me.id); if (no) return no;
+  const domain = normalDomain(s(r.body.domain, 260)); const listed = (await d.dir.domains(company.id, me.id)).map((x) => x.domain);
+  const why = domainClaimBlock(domain, listed) ?? (isDisposable(`x@${domain}`) ? `${domain} is a disposable email domain, not your company's own.` : null);
+  if (why) return err(listed.includes(domain) ? 409 : 400, why);
+  const row: CompanyDomain = { id: newDomainId(), domain, challenge: randomId(24), status: "Pending", createdBy: me.person, createdAt: d.now(), verifiedAt: null, lastCheckAt: null, failures: 0 };
+  if (!(await d.dir.addDomain(company.id, me.id, row, d.now(), entry(d, r, actorOf(me, a), "team.domain.added", `${domain}: publish TXT ${challengeHost(domain)} to verify it`)))) return err(409, `${domain} is already listed.`);
+  return ok(domainView(row, d.now()));
+});
+/** Looks the record up now. Found: Verified (unless another company verified the domain first). Not found: the domain stays as it was. */
+const domainVerify = admin(async (d, r, { p: me, a, company }) => {
+  const no = await domainsBlock(d, company.id, me.id); if (no) return no;
+  const x = (await d.dir.domains(company.id, me.id)).find((y) => y.id === s(r.path[2], 40)); if (!x) return err(404, "Domain not found.");
+  const found = proves(await lookupChallenge(d, x.domain), x); const now = d.now();
+  if (found === null) return err(503, "The DNS lookup did not answer. Try again in a minute.");
+  if (!found) return err(409, `No matching TXT record at ${challengeHost(x.domain)} yet. DNS changes can take up to an hour to appear; check the value and try again.`);
+  const next = { status: "Verified" as const, failures: 0, verifiedAt: x.status === "Verified" ? x.verifiedAt : now, lastCheckAt: now };
+  const done = await d.dir.checkDomain(company.id, me.id, x.id, { status: x.status, failures: x.failures }, next, now,
+    x.status === "Verified" ? null : entry(d, r, actorOf(me, a), "team.domain.verified", `${x.domain}: TXT ${challengeHost(x.domain)} found`));
+  if (done === "taken") {
+    await audit(d, r, actorOf(me, a), "team.domain.verify_refused", `${x.domain}: already verified by another company`);
+    return err(409, `${x.domain} is verified by another company. If it is yours, contact Selvara support with proof of ownership.`);
+  }
+  if (done === "changed") return err(409, "This domain changed meanwhile. Reload and try again.");
+  return ok(domainView({ ...x, ...next }, now));
+});
+/** Removing one is immediate (it narrows what single sign-on accepts) and audited. */
+const domainRemove = admin(async (d, r, { p: me, a, company }) => {
+  const no = await domainsBlock(d, company.id, me.id); if (no) return no;
+  const gone = await d.dir.removeDomain(company.id, me.id, s(r.path[2], 40), d.now(), (x) => entry(d, r, actorOf(me, a), "team.domain.removed", `${x.domain} (was ${x.status})`));
+  return gone ? ok({ id: gone.id, domain: gone.domain, status: "Removed" }) : err(404, "Domain not found.");
+});
+
 /* ---------- role changes, invitations and the four-eyes requests behind them (slice 2c) ---------- */
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const HOUR = 3600_000;
@@ -1075,6 +1126,7 @@ export const ROUTES: Record<string, H> = {
   "POST me/sessions/revoke-others": revokeOthers, "POST me/authenticators": appAdd, "POST me/authenticators/verify": appVerify, "POST me/authenticators/:id/remove": appRemove, "POST me/passkeys/options": passkeyOptions, "POST me/passkeys": passkeyAdd, "DELETE me/passkeys/:id": passkeyDelete,
   "GET team/join-requests": joinList, "POST team/join-requests/:id/:decision": joinDecide, "POST team/settings": lockoutSet, "GET team/settings": lockoutGet,
   "GET team/retention": retentionGet, "POST team/retention/:id": retentionSet, "POST team/retention/:id/:action": retentionHold,
+  "GET team/domains": domainList, "POST team/domains": domainAdd, "POST team/domains/:id/verify": domainVerify, "DELETE team/domains/:id": domainRemove,
   "GET team/trusted-networks": netList, "POST team/trusted-networks": netRequest, "DELETE team/trusted-networks/:id": netRemove,
   "POST team/members/:id/role": roleChange, "GET team/duties": dutiesGet, "POST team/members/:id/duties": dutyChange, "GET team/approvals": approvalList, "POST team/approvals/:id/:decision": approvalDecide,
   "GET team/owner": ownerGet, "GET team/governance": governanceGet, "POST team/governance/delegates": governanceDelegate, "POST team/governance/:key": governanceSet, "POST team/deputy": deputySet, "POST team/owner-transfer": ownerTransfer,

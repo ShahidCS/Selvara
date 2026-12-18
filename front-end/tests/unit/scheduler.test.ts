@@ -42,8 +42,8 @@ describe("the tick", () => {
     d.cronSecret = CRON; expect((await tick("Bearer wrong")).status).toBe(403); expect((await tick()).status).toBe(403);
     expect((await tick(`Bearer ${CRON}`)).status).toBe(200);
   });
-  it("lists jobs 1 to 21; the ones without their data run nothing", () => {
-    expect(JOBS.map((j) => j.n)).toEqual(Array.from({ length: 21 }, (_, i) => i + 1));
+  it("lists jobs 1 to 22; the ones without their data run nothing", () => {
+    expect(JOBS.map((j) => j.n)).toEqual(Array.from({ length: 22 }, (_, i) => i + 1)); // 22: SSO phase S1
     for (const j of JOBS.filter((x) => !x.ready)) { expect(j.note).toBeTruthy(); expect(dueAt(j, T0)).toBe(false); }
   });
   it("runs the daily jobs only in the daily hour, the hourly ones every hour", () => {

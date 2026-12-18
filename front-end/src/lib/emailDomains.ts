@@ -18,6 +18,11 @@ export function domainAllowed(email: string, domains: readonly string[]): boolea
 const WEBMAIL = new Set(["gmail.com", "googlemail.com", "outlook.com", "hotmail.com", "live.com", "msn.com", "yahoo.com", "ymail.com", "icloud.com", "me.com",
   "mac.com", "aol.com", "proton.me", "protonmail.com", "pm.me", "gmx.com", "gmx.net", "mail.com", "zoho.com", "yandex.com", "yandex.ru", "qq.com", "163.com"]);
 
+/** Whether `x` is written as an email domain (lower case, at least one dot, no trailing dot). */
+export const isDomain = (x: string): boolean => DOMAIN.test(x);
+/** Whether `x` is a free webmail provider (never a company's own domain). */
+export const isWebmail = (x: string): boolean => WEBMAIL.has(x);
+
 /** The list an admin typed (separated by commas, spaces or new lines): lower case, de-duplicated, each a real domain; or why it cannot be saved. */
 export function parseJoinDomains(input: unknown): { domains: string[] } | { error: string } {
   const raw = Array.isArray(input) ? input.map((x) => (typeof x === "string" ? x : "")).join(",") : typeof input === "string" ? input : "";

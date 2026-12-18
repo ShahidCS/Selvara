@@ -11,6 +11,7 @@
      their data), through the database function only the scheduled jobs may call (0036 scheduler_log).
    - Jobs that need data Selvara does not hold yet (KRIs, manager escalation) are listed with `ready: false` and run nothing. Jobs 1 and 3
      (control test due, evidence validity) run since phase 4c (server/controlJobs.ts). */
+import { domainRecheck } from "./domains";
 import { addMonthsIso, isoDayOf } from "@/lib/rulesWs";
 import { effectiveAll, settingOf, type SettingValue } from "@/lib/governance";
 import { POLICY_REVIEW_DUE_DAYS, reviewDayMs } from "@/lib/policyStatus";
@@ -175,6 +176,8 @@ export const JOBS: Job[] = [
   { n: 19, id: "trust-grant-expiry", name: "Trust Center grant expiry", cadence: "daily", ready: true, company: trustGrantExpiry },
   { n: 20, id: "vendor-link-reminders", name: "Vendor link reminders", cadence: "daily", ready: true, company: vendorLinkReminders },
   { n: 21, id: "approval-reminders", name: "Approval reminders and expiry", cadence: "hourly", ready: true, company: approvalReminders },
+  /* SSO phase S1: verified email domains (server/domains.ts) */
+  { n: 22, id: "domain-recheck", name: "Verified domain re-check", cadence: "daily", ready: true, note: "Each verified domain every 7 days; 3 missing records in a row unverify it and tell the admins.", all: domainRecheck },
 ];
 
 /** Whether the job runs in the tick at `at`: hourly ones every tick, daily ones in the tick of DAILY_HOUR_UTC. */

@@ -125,6 +125,7 @@ Answers to section 9 of [SSO_SCIM_PLAN.md](SSO_SCIM_PLAN.md). The security rules
 | 2 | **SAML and OIDC together** in the first release | SAML through Supabase; Selvara is the OIDC relying party (new dependency, to be approved by name: recommended `openid-client`, MIT) |
 | 3 | SCIM **Users and Groups with role mapping** | Groups map to non-privileged roles directly; Admin and Company Owner through approval; never External Auditor or Vendor contact |
 | 4 | **Selvara's second factor after SSO by default**; a company may trust its IdP's MFA only when the IdP proves it sends an MFA indication; admins on the Regulated tier always use Selvara's factor | Setting `sso.mfa` |
+| 5 | **`openid-client` approved** as the OIDC relying-party library (owner, 2026-12-18) | Added in phase S2b, not before; licence and advisory check when added; Dependabot manages its version |
 
 ## Still open (need an owner answer)
 Nothing at the moment.

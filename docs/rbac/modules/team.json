@@ -343,6 +343,16 @@
       "event": "vendor.question.added / vendor.question.changed / vendor.question.retired",
       "when": "a company admin adds, edits or retires one of the company's own vendor questions (custom vendor questions add-on; Team & Rules > Vendor rules > Company questions)",
       "fields": "actor, time, the question's id (CQ-n), its text and evidence (before and after for an edit, as changes), the question record, category Vendor"
+    },
+    {
+      "event": "team.domain.added / team.domain.verified / team.domain.verify_refused / team.domain.removed",
+      "when": "the Company Owner or a delegated admin adds, verifies or removes an email domain (Team & Rules > Single sign-on), or a verification is refused because another company verified the domain first",
+      "fields": "actor, time, IP, the domain and the record name or the status it had, category Access"
+    },
+    {
+      "event": "team.domain.check_failed / team.domain.unverified",
+      "when": "scheduler job 22 finds a verified domain's ownership record missing (weekly); the third time in a row it unverifies the domain and tells the company's admins",
+      "fields": "actor System, time, the domain and the count of missing checks, category Access"
     }
   ],
   "edgeCases": [
@@ -1887,6 +1897,138 @@
           "file": "front-end/src/server/ws/vendors.ts",
           "find": "const added = await addedQuestions(t, custom); const qs = [...presetQuestions(v.tier), ...added];",
           "what": "added to the questionnaires sent while it is on"
+        }
+      ]
+    },
+    {
+      "action": "See the company's verified email domains (Single sign-on)",
+      "extra": true,
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N",
+        "billing": "N"
+      },
+      "notes": {
+        "super": "Platform staff are refused by every workspace route (no company in the session).",
+        "support": "Platform staff are refused by every workspace route (no company in the session).",
+        "admin": "Every company admin, on the Professional and Enterprise plans (the company's billing account; no account or another plan: refused, deny by default). Shows each domain, its status and the TXT record to publish."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/core.ts",
+          "find": "const domainList = admin(async (d, _r, { p: me, company }) => {",
+          "what": "company admins; plan read on the server"
+        },
+        {
+          "file": "front-end/src/server/entitlement.ts",
+          "find": "export const ssoEntitled = (acc: Account | null) => !!acc && SSO_PLANS.includes(acc.plan)",
+          "what": "Professional and Enterprise only"
+        }
+      ]
+    },
+    {
+      "action": "Add an email domain to verify (Single sign-on)",
+      "extra": true,
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N",
+        "billing": "N"
+      },
+      "notes": {
+        "super": "Platform staff are refused by every workspace route (no company in the session).",
+        "support": "Platform staff are refused by every workspace route (no company in the session).",
+        "admin": "Only the Company Owner, or an admin they delegated settings to (Governance), on Professional or Enterprise. Refused: public email providers, disposable domains, a malformed name, a repeat, more than 20. The server makes a random record value; the domain stays Pending until verified. Audited (team.domain.added)."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/core.ts",
+          "find": "return settingsEditor({ isAdmin: true, isOwner: owner === me, delegated: gov.delegates.includes(me) }) ? null : err(403, SETTINGS_WHO);",
+          "what": "the Company Owner or a delegated admin"
+        },
+        {
+          "file": "front-end/src/lib/ssoDomains.ts",
+          "find": "export function domainClaimBlock(domain: string, listed: readonly string[]): string | null {",
+          "what": "the domain rules"
+        },
+        {
+          "file": "front-end/src/server/core.ts",
+          "find": "isDisposable(`x@${domain}`)",
+          "what": "disposable domains refused"
+        }
+      ]
+    },
+    {
+      "action": "Verify an email domain by its DNS record (Single sign-on)",
+      "extra": true,
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N",
+        "billing": "N"
+      },
+      "notes": {
+        "super": "Platform staff are refused by every workspace route (no company in the session).",
+        "support": "Platform staff are refused by every workspace route (no company in the session).",
+        "admin": "Same people as adding. The server looks up the TXT record at _selvara-challenge.<domain>; without the exact value nothing changes. A domain another company verified first is refused (the database's unique rule) and the refusal is audited (team.domain.verify_refused); the company contacts Selvara support with proof. Audited (team.domain.verified)."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/core.ts",
+          "find": "const found = proves(await lookupChallenge(d, x.domain), x); const now = d.now();",
+          "what": "the DNS proof, looked up by the server"
+        },
+        {
+          "file": "supabase/migrations/0040_company_domains.sql",
+          "find": "create unique index if not exists company_domains_verified_once on public.company_domains (domain) where status = 'Verified';",
+          "what": "first verified wins, across companies"
+        }
+      ]
+    },
+    {
+      "action": "Remove an email domain (Single sign-on)",
+      "extra": true,
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N",
+        "billing": "N"
+      },
+      "notes": {
+        "super": "Platform staff are refused by every workspace route (no company in the session).",
+        "support": "Platform staff are refused by every workspace route (no company in the session).",
+        "admin": "Same people as adding. Immediate (it narrows what single sign-on will accept); audited with the status it had (team.domain.removed)."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/core.ts",
+          "find": "\"team.domain.removed\"",
+          "what": "immediate, audited"
         }
       ]
     }

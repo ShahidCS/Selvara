@@ -10,6 +10,7 @@ import * as svc from "@/services/team";
 import { ApiSupportAccess } from "./ApiSupportAccess";
 import { ApiRetention } from "./ApiRetention";
 import { ApiTrustedNetworks } from "./ApiTrustedNetworks";
+import { ApiSsoDomains } from "./ApiSsoDomains";
 import { UploadLimit } from "./UploadLimit";
 import { ExportPermissions } from "./ExportPermissions";
 import { PolicyWindow } from "./PolicyWindow";
@@ -26,7 +27,7 @@ import { Duties } from "./Duties";
    changes and invitations go through the server's four-eyes engine (slice 2c): admin and owner need a second admin's approval, shown under
    Requests. Support access (slice 3b) is the company's read-only, revocable grant to Selvara support, with every session it allowed. The other settings move here when their server slice ships (docs/architecture/BACKEND_FOUNDATION.md). */
 
-const VIEWS: [string, string][] = [["members", "Members"], ["duties", "Duties"], ["invitations", "Invitations"], ["requests", "Requests"], ["signin", "Sign-in protection"], ["retention", "Retention"], ["uploads", "Uploads"], ["exports", "Export permissions"], ["vendors", "Vendor rules"], ["policies", "Policy approvals"], ["governance", "Governance"], ["timezone", "Time zone"], ["support", "Support access"]];
+const VIEWS: [string, string][] = [["members", "Members"], ["duties", "Duties"], ["invitations", "Invitations"], ["requests", "Requests"], ["signin", "Sign-in protection"], ["sso", "Single sign-on"], ["retention", "Retention"], ["uploads", "Uploads"], ["exports", "Export permissions"], ["vendors", "Vendor rules"], ["policies", "Policy approvals"], ["governance", "Governance"], ["timezone", "Time zone"], ["support", "Support access"]];
 /** Guided-tour hooks on the tabs the tour points at (data/tours/ws-settings.ts). */
 const TAB_TOUR: Record<string, string> = { vendors: "team-vendor-rules", policies: "team-policy-window" };
 const roleName = (id: string) => ROLE_LABEL[id] ?? id;
@@ -48,7 +49,7 @@ export function ApiTeam() {
       <div className="card">
         <div className="c-head" style={{ padding: "0 8px" }}><div className="tabs" role="tablist" aria-label="Team and rules" data-tour="team-views">{VIEWS.map((x) => <button key={x[0]} className="tab" role="tab" data-tour={x[0] === "requests" ? "team-approvals" : TAB_TOUR[x[0]]} aria-selected={view === x[0]} onClick={() => setV(x[0])}>{x[1]}</button>)}</div></div>
         <div className={`c-body ${view === "members" ? "flush" : ""} scroll`} style={view === "members" ? { padding: 0 } : undefined} data-tour="team-body">
-          {view === "members" ? <Members /> : view === "invitations" ? <Invitations /> : view === "requests" ? <RequestsTable id="team-requests-api" load={svc.listApprovals} decide={svc.decideRequest} exportAs={exportReq} note="Granting or inviting an admin, owner or Billing admin, adding Compliance Lead, Risk Committee member or Internal Auditor, and transferring the Company Owner role, need a second admin. Nobody approves their own request or a request about themselves. With no second admin, Selvara platform staff decide people requests (they see the request only). A request expires after 72 hours." /> : view === "signin" ? <SignIn /> : view === "retention" ? <ApiRetention /> : view === "uploads" ? <UploadLimit manage /> : view === "exports" ? <ExportPermissions manage /> : view === "vendors" ? <VendorRules manage /> : view === "policies" ? <PolicyWindow manage /> : view === "duties" ? <Duties /> : view === "governance" ? <GovernanceView /> : view === "timezone" ? <TimeZoneSetting manage /> : <ApiSupportAccess />}
+          {view === "members" ? <Members /> : view === "invitations" ? <Invitations /> : view === "requests" ? <RequestsTable id="team-requests-api" load={svc.listApprovals} decide={svc.decideRequest} exportAs={exportReq} note="Granting or inviting an admin, owner or Billing admin, adding Compliance Lead, Risk Committee member or Internal Auditor, and transferring the Company Owner role, need a second admin. Nobody approves their own request or a request about themselves. With no second admin, Selvara platform staff decide people requests (they see the request only). A request expires after 72 hours." /> : view === "signin" ? <SignIn /> : view === "sso" ? <ApiSsoDomains /> : view === "retention" ? <ApiRetention /> : view === "uploads" ? <UploadLimit manage /> : view === "exports" ? <ExportPermissions manage /> : view === "vendors" ? <VendorRules manage /> : view === "policies" ? <PolicyWindow manage /> : view === "duties" ? <Duties /> : view === "governance" ? <GovernanceView /> : view === "timezone" ? <TimeZoneSetting manage /> : <ApiSupportAccess />}
         </div>
       </div>
     </Page>

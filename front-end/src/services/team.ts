@@ -213,6 +213,14 @@ export const getLockout = () => apiFetch<{ lockout: Lockout }>("/team/settings")
 /** EDGE-20: the email domains this company accepts requests to join from (empty: any). Production: GET / POST /team/settings, admins only. */
 export const getJoinDomains = () => apiFetch<{ joinDomains?: string[] }>("/team/settings").then((r) => r.joinDomains ?? []);
 export const setJoinDomains = (domains: string[]) => post<void>("/team/settings", { joinDomains: domains });
+/** SSO phase S1: the company's email domains (company admins; GET /team/domains). Only the server can look up DNS, so there is no demonstration
+ *  copy: the screen says so. Adding, verifying and removing are for the Company Owner or a delegated admin, on Professional and Enterprise. */
+export interface DomainView { id: string; domain: string; status: "Pending" | "Verified" | "Unverified"; host: string; value: string; createdBy: string; createdAt: number; verifiedAt: number | null; lastCheckAt: number | null; failures: number }
+export interface DomainsView { entitled: boolean; canEdit: boolean; domains: DomainView[] }
+export const getDomains = () => apiFetch<DomainsView>("/team/domains");
+export const addDomain = (domain: string) => post<DomainView>("/team/domains", { domain });
+export const verifyDomain = (id: string) => post<DomainView>(`/team/domains/${encodeURIComponent(id)}/verify`, {});
+export const removeDomain = (id: string) => apiFetch<{ id: string; domain: string }>(`/team/domains/${encodeURIComponent(id)}`, { method: "DELETE" });
 /** EDGE-19: retention periods and legal holds of the session's company (company admins; lib/retention.ts). */
 export interface RetentionView { id: string; label: string; months: number; floor: number; basis: string; hold: { by: string; at: number; reason: string } | null; pendingMonths: number | null; releaseRequested: boolean }
 export const getRetention = () => apiFetch<RetentionView[]>("/team/retention");

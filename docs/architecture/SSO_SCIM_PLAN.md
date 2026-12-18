@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | **Owner decisions taken 2026-12-18** (section 9, `DECISIONS.md`). Nothing here is built yet; phase S0 is next. |
+| Status | **Owner decisions taken 2026-12-18** (section 9, `DECISIONS.md`). **S1 built** (verified domains, migration 0040, 2026-12-18). The S0 spike needs the owner's Supabase access token (section 8); S2 and S4 follow. |
 | Date | 2026-12-18 |
 | Builds on | [ADR-006](backend-v2/adr/ADR-006-identity.md) (accepted, Option B; amendment P5c awaiting re-acceptance, RA3-02), [ADR-020](backend-v2/adr/ADR-020-service-levels-and-plan-tiers.md) (SSO and SCIM Enterprise-only; **changed by D1**: Professional and Enterprise), [2E-iam.md](backend-v2/phase2/2E-iam.md) section 4 (rules E-50 to E-58), [ROLE_JOURNEYS_REVIEW.md](ROLE_JOURNEYS_REVIEW.md) section 1.1 item 14 |
 | Scope | The production server as it runs today (`front-end/src/server`, one Supabase Postgres database with row level security), not the backend-v2 control-plane target |
@@ -155,7 +155,7 @@ Penetration testing scope adds: the callback, linking, SCIM endpoints and the to
 | Phase | Content | Size | Depends on |
 |---|---|---|---|
 | S0 | Owner decisions (section 9). Spike on a Supabase Pro project with a test IdP (synthetic accounts only): Management API registration, code flow, attribute mapping, unsigned and replayed assertion handling, provider limit question to Supabase | S | Supabase access token for a test project |
-| S1 | Verified domains: table, TXT check, weekly job, screens, audit | S | S0 |
+| S1 | Verified domains: table, TXT check, weekly job, screens, audit (**done**: migration 0040, `lib/ssoDomains.ts`, `server/domains.ts`, Team & Rules › Single sign-on, job 22; the plan check reads the billing account, `server/entitlement.ts`) | S | none (built before S0: it does not use Supabase SSO) |
 | S2 | SAML connection wizard and Test; SSO sign-in with linking and the Selvara second factor; auth method on sessions; no enforcement yet | L | S1 |
 | S2b | OIDC connections: relying party with the approved library, the same linking, MFA and session rules | M | S2 |
 | S3 | Enforcement, break-glass, company switch rule, JIT, `sso.mfa = idp`, certificate expiry notices, plan gating | M | S2 |
@@ -170,7 +170,7 @@ S2 and S4 can run in parallel once S1 is done. Each phase ships behind the plan 
 - **New secret** in the deployment: a Supabase access token with `auth_config_write` for the production project (and one for staging). The owner creates and sets it; it is never in the repository or the chat.
 - **Supabase plan**: Pro or above; SAML SSO users above 50 a month are billed (USD 0.015 each). OIDC sign-ins through Selvara's own relying party are not Supabase SSO users.
 - **ADR-020 amendment** for D1, and a pricing check for Professional.
-- **New dependency** for OIDC (D2, decided): a vetted OIDC client library, recommended `openid-client` (MIT, maintained, no native code), to be approved by name before S2b. Licence and advisory check as usual; Dependabot manages its version.
+- **New dependency** for OIDC (D2, decided): `openid-client` (MIT, maintained, no native code), **approved by the owner on 2026-12-18**; added in S2b, not before. Licence and advisory check when it is added; Dependabot manages its version.
 - **Protected files**: none expected. If the IdP redirect needs a Content-Security-Policy change (`next.config.js`, `vercel.json`), that comes back to the owner for approval first.
 - **Sub-processors**: none new for SAML through Supabase. Customer IdPs are the customer's own processors.
 - **ADR-006 re-acceptance** (RA3-02), plus an amendment for the identity-linking finding of section 3.

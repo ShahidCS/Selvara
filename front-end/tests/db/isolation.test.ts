@@ -2288,6 +2288,57 @@ describe.runIf(!!URL_)("tenant isolation in the database (row level security)", 
     });
   });
 
+  describe("verified domains (0040, SSO phase S1)", () => {
+    const F = randomUUID(); const G = randomUUID(); const fay = randomUUID(); const fin = randomUUID(); const gus = randomUUID();
+    let dir: PgDirectory;
+    const pgCode = async (p: Promise<unknown>) => { try { await p; return "ok"; } catch (e) { return String((e as { code?: unknown }).code); } };
+    const entry = (tenantId: string, actorId: string | null, action: string): AuditRow => ({ at: now, actor: "Someone", actorId, tenantId, action, target: "target", cat: "Access", space: "ws", ip: "198.51.100.7" });
+    const row = (id: string, domain: string) => ({ id, domain, challenge: "c".repeat(32), status: "Pending" as const, createdBy: "Someone", createdAt: now, verifiedAt: null, lastCheckAt: null, failures: 0 });
+    const verified = { status: "Verified" as const, failures: 0, verifiedAt: now, lastCheckAt: now };
+    beforeAll(async () => {
+      dir = new PgDirectory(app);
+      for (const [id, email, person] of [[fay, "fay@dom-f.example.test", "Fay Lee"], [fin, "fin@dom-f.example.test", "Fin Roe"], [gus, "gus@dom-g.example.test", "Gus Hale"]]) {
+        await admin.query("insert into auth.users (id, email) values ($1, $2)", [id, email]);
+        await admin.query("insert into public.profiles (id, email, person, status, requested_ms) values ($1, $2, $3, 'Active', $4)", [id, email, person, now]);
+      }
+      await admin.query("insert into public.tenants (id, ref, name, created_ms) values ($1, 'cust-dom-f', 'Company F', $3), ($2, 'cust-dom-g', 'Company G', $3)", [F, G, now]);
+      await admin.query("insert into public.memberships (tenant_id, user_id, role, status, created_ms) values ($1, $2, 'admin', 'Active', $6), ($1, $3, 'employee', 'Active', $6), ($4, $5, 'admin', 'Active', $6)", [F, fay, fin, G, gus, now]);
+    });
+    it("lets a company's admin add, verify and remove its own domains, with their entries", async () => {
+      expect(await dir.addDomain(F, fay, row("DOM-f0000001", "f.example.test"), now, entry(F, fay, "team.domain.added"))).toBe(true);
+      expect(await dir.addDomain(F, fay, row("DOM-f0000002", "f.example.test"), now, entry(F, fay, "team.domain.added"))).toBe(false); // the same domain twice
+      expect(await dir.checkDomain(F, fay, "DOM-f0000001", { status: "Pending", failures: 0 }, verified, now, entry(F, fay, "team.domain.verified"))).toBe("ok");
+      expect(await dir.checkDomain(F, fay, "DOM-f0000001", { status: "Pending", failures: 0 }, verified, now, null)).toBe("changed"); // a stale copy
+      expect((await dir.domains(F, fay)).map((x) => [x.domain, x.status])).toEqual([["f.example.test", "Verified"]]);
+      expect((await admin.query("select count(*)::int as n from public.audit_log where tenant_id = $1 and action like 'team.domain.%'", [F])).rows[0].n).toBe(2);
+    });
+    it("keeps a domain Verified in one company at most, though the other company cannot see it", async () => {
+      expect(await dir.addDomain(G, gus, row("DOM-g0000001", "f.example.test"), now, entry(G, gus, "team.domain.added"))).toBe(true); // claims may coexist
+      expect(await dir.domains(G, gus)).toHaveLength(1); // only its own row
+      expect(await dir.checkDomain(G, gus, "DOM-g0000001", { status: "Pending", failures: 0 }, verified, now, entry(G, gus, "team.domain.verified"))).toBe("taken");
+      expect((await admin.query("select count(*)::int as n from public.audit_log where tenant_id = $1 and action = 'team.domain.verified'", [G])).rows[0].n).toBe(0); // rolled back with it
+      expect(await pgCode(admin.query("update public.company_domains set status = 'Verified', verified_ms = $2 where tenant_id = $1", [G, now]))).toBe("23505"); // even for the owner of the database
+      // F removes it; then G may verify it
+      expect((await dir.removeDomain(F, fay, "DOM-f0000001", now, () => entry(F, fay, "team.domain.removed")))?.domain).toBe("f.example.test");
+      expect(await dir.checkDomain(G, gus, "DOM-g0000001", { status: "Pending", failures: 0 }, verified, now, null)).toBe("ok");
+    });
+    it("hides them from other companies and refuses writes by members who are not admins", async () => {
+      await dir.addDomain(F, fay, row("DOM-f0000003", "f2.example.test"), now, entry(F, fay, "team.domain.added"));
+      expect(await app.tx({ tenantId: G, userId: gus }, (q) => q.query("select id from company_domains where tenant_id = $1", [F]))).toEqual([]);
+      expect(await app.tx({ tenantId: F, userId: gus }, (q) => q.query("select id from company_domains"))).toEqual([]); // not a member of F
+      expect((await app.tx({ tenantId: F, userId: fin }, (q) => q.query("select id from company_domains"))).length).toBe(1); // a member reads them
+      expect(await app.tx({ tenantId: F, userId: fin }, (q) => q.query("delete from company_domains where tenant_id = $1 returning id", [F]))).toEqual([]);
+      expect(await code(app.tx({ tenantId: F, userId: fin }, (q) => q.query("insert into company_domains (tenant_id, id, domain, challenge, created_by_name, created_ms, updated_ms) values ($1, 'DOM-x0000001', 'x.example.test', $2, 'Fin', $3, $3)", [F, "c".repeat(32), now])))).toBe("42501");
+      expect(await code(app.tx({ tenantId: G, userId: gus }, (q) => q.query("insert into company_domains (tenant_id, id, domain, challenge, created_by_name, created_ms, updated_ms) values ($1, 'DOM-x0000002', 'x.example.test', $2, 'Gus', $3, $3)", [F, "c".repeat(32), now])))).toBe("42501");
+    });
+    it("lets the scheduler (no person) record a re-check, and refuses malformed rows", async () => {
+      expect(await dir.domains(F, "")).toHaveLength(1);
+      expect(await dir.checkDomain(F, "", "DOM-f0000003", { status: "Pending", failures: 0 }, { status: "Pending", failures: 0, verifiedAt: null, lastCheckAt: now }, now, null)).toBe("ok");
+      expect(await pgCode(admin.query("update public.company_domains set status = 'Verified', verified_ms = null where tenant_id = $1", [F]))).toBe("23514");
+      expect(await pgCode(admin.query("update public.company_domains set domain = 'Not A Domain' where tenant_id = $1", [F]))).toBe("23514");
+    });
+  });
+
   describe("schema check and request context", () => {
     it("works at the current schema and fails closed when the database is older than the code", async () => {
       expect(await app.schemaVersion()).toBe(SCHEMA_VERSION);

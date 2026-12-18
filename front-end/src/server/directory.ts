@@ -8,6 +8,8 @@ import { approvalBlock, INVITE_TTL_H, isDesignation, successorOf, withdrawBlock,
 import { trustedNetBlock } from "@/lib/trustedNets";
 import { canHoldDuties, dutyChangeBlock, DUTY_LABEL, isDuty } from "@/lib/duties";
 import { guardStandIn } from "./connGuard";
+import { UpstreamError } from "./errors";
+import type { CompanyDomain, DomainStatus } from "@/lib/ssoDomains";
 import type { Db, Tx } from "./db";
 import type { AuditRow, Store } from "./types";
 
@@ -28,6 +30,8 @@ export type InvitationStatus = "Pending" | "Accepted" | "Revoked" | "Expired";
 export interface InvitationRow { id: string; email: string; role: string; status: InvitationStatus; invitedBy: string; createdAt: number; expiresAt: number; linkAt?: number; approvalId?: string }
 /** The result of a decision: done, or refused with the HTTP status and the reason (404 for another company's request, never 403). */
 export type Outcome = { ok: true; status: ApprovalStatus } | { ok: false; code: 403 | 404 | 409; error: string };
+/** What a domain check records (SSO phase S1). */
+export interface DomainCheck { status: DomainStatus; failures: number; verifiedAt: number | null; lastCheckAt: number }
 /** Builds an audit entry for the acting person (core.ts knows the name, address and company). */
 export type Log = (action: string, target: string) => AuditRow;
 
@@ -72,6 +76,15 @@ export interface Directory {
   trustedNetsOf(userId: string): Promise<string[]>;
   /** Removes one at once, with its audit entry (built from the entry removed), in one transaction. Null when it is not listed. */
   removeTrustedNet(tenantId: string, actorId: string, id: string, at: number, entry: (n: TrustedNetRow) => AuditRow): Promise<TrustedNetRow | null>;
+  /** SSO phase S1 (migration 0040; lib/ssoDomains.ts): the company's email domains, by name. `actorId` "" is the scheduler. */
+  domains(tenantId: string, actorId: string): Promise<CompanyDomain[]>;
+  /** Adds one (Pending), with its entry, in one transaction. False when the company listed the same domain meanwhile. */
+  addDomain(tenantId: string, actorId: string, row: CompanyDomain, at: number, entry: AuditRow): Promise<boolean>;
+  /** Records a check: the new status, failures and times, only if the domain is still as `from` says. "taken": another company has it
+   *  Verified (the database's unique rule); "changed": it changed or went meanwhile. The entry (when given) is written with it. */
+  checkDomain(tenantId: string, actorId: string, id: string, from: { status: DomainStatus; failures: number }, next: DomainCheck, at: number, entry: AuditRow | null): Promise<"ok" | "taken" | "changed">;
+  /** Removes one at once, with its entry (built from the row removed). Null when it is not listed. */
+  removeDomain(tenantId: string, actorId: string, id: string, at: number, entry: (d: CompanyDomain) => AuditRow): Promise<CompanyDomain | null>;
 
   /* Role changes and invitations (slice 2c, migration 0005). */
   /** Ids of the company's active admins. */
@@ -255,6 +268,40 @@ export class PgDirectory implements Directory {
       await writeTrustedNets(q, tenantId, actorId, cur.filter((n) => n.id !== id), at);
       await q.query(auditSql, auditArgs(entry(gone)));
       return gone;
+    });
+  }
+  async domains(tenantId: string, actorId: string) {
+    const r = await this.db.tx({ tenantId, userId: actorId }, (q) => q.query(
+      `select id, domain, challenge, status, created_by_name, created_ms, verified_ms, last_check_ms, failures from company_domains where tenant_id = $1 order by domain limit 100`, [tenantId]));
+    return r.map(domainRowOf);
+  }
+  async addDomain(tenantId: string, actorId: string, row: CompanyDomain, at: number, entry: AuditRow) {
+    try {
+      await this.db.tx({ tenantId, userId: actorId }, async (q) => {
+        await q.query(`insert into company_domains (tenant_id, id, domain, challenge, status, created_by, created_by_name, created_ms, failures, updated_ms) values ($1, $2, $3, $4, 'Pending', $5, $6, $7, 0, $7)`,
+          [tenantId, row.id, row.domain, row.challenge, actorId || null, row.createdBy, at]);
+        await q.query(auditSql, auditArgs(entry));
+      });
+      return true;
+    } catch (e) { if (e instanceof UpstreamError && e.code === "23505") return false; throw e; }
+  }
+  async checkDomain(tenantId: string, actorId: string, id: string, from: { status: DomainStatus; failures: number }, next: DomainCheck, at: number, entry: AuditRow | null) {
+    try {
+      return await this.db.tx({ tenantId, userId: actorId }, async (q) => {
+        const done = await q.query(`update company_domains set status = $4, failures = $5, verified_ms = $6, last_check_ms = $7, updated_ms = $8
+          where tenant_id = $1 and id = $2 and status = $3 and failures = $9 returning id`, [tenantId, id, from.status, next.status, next.failures, next.verifiedAt, next.lastCheckAt, at, from.failures]);
+        if (!done.length) return "changed" as const;
+        if (entry) await q.query(auditSql, auditArgs(entry));
+        return "ok" as const;
+      });
+    } catch (e) { if (e instanceof UpstreamError && e.code === "23505") return "taken"; throw e; }
+  }
+  async removeDomain(tenantId: string, actorId: string, id: string, _at: number, entry: (d: CompanyDomain) => AuditRow) {
+    return this.db.tx({ tenantId, userId: actorId }, async (q) => {
+      const r = await q.query(`delete from company_domains where tenant_id = $1 and id = $2
+        returning id, domain, challenge, status, created_by_name, created_ms, verified_ms, last_check_ms, failures`, [tenantId, id]);
+      if (!r.length) return null;
+      const gone = domainRowOf(r[0]); await q.query(auditSql, auditArgs(entry(gone))); return gone;
     });
   }
   async setJoinDomains(tenantId: string, actorId: string, domains: string[], at: number, entry: AuditRow) {
@@ -539,6 +586,9 @@ async function applyPg(q: Tx, tenantId: string, a: ApprovalRow, at: number, log:
   } else throw new ApplyConflict("Unknown request.");
 }
 /** GAP-064: the company's trusted networks, locked for the change that follows in the same transaction. */
+const num = (x: unknown) => (x == null ? null : Number(x));
+const domainRowOf = (x: Record<string, unknown>): CompanyDomain => ({ id: String(x.id), domain: String(x.domain), challenge: String(x.challenge), status: x.status as DomainStatus,
+  createdBy: String(x.created_by_name), createdAt: Number(x.created_ms), verifiedAt: num(x.verified_ms), lastCheckAt: num(x.last_check_ms), failures: Number(x.failures) });
 const lockTrustedNets = async (q: Tx, tenantId: string) =>
   (await q.query<{ trusted_nets: TrustedNetRow[] }>("select trusted_nets from tenant_settings where tenant_id = $1 for update", [tenantId]))[0]?.trusted_nets ?? [];
 async function writeTrustedNets(q: Tx, tenantId: string, actorId: string, value: TrustedNetRow[], at: number) {
@@ -590,6 +640,10 @@ export function applyRetentionApproval(a: ApprovalRow, cur: RetentionSettings, a
   return { value: Object.keys(entry).length ? entry : null, action: "team.retention.hold_released", target: `${d.label}; requested by ${a.requestedByName}, approved by ${approvers}; reason: ${String(p.reason)}` };
 }
 
+/** A stand-in's domain row without its company. */
+const plainDomain = (x: CompanyDomain & { tenantId: string }): CompanyDomain => {
+  const out: Partial<CompanyDomain & { tenantId: string }> = structuredClone(x); delete out.tenantId; return out as CompanyDomain;
+};
 /** In-memory directory for the server tests. Audit entries go to the store's log, as the real one writes them to audit_log. */
 export class MemoryDirectory implements Directory {
   companies = new Map<string, Company & { status: "Active" | "Suspended" | "Closed" }>();
@@ -681,6 +735,25 @@ export class MemoryDirectory implements Directory {
   async removeTrustedNet(tenantId: string, _actorId: string, id: string, _at: number, entry: (n: TrustedNetRow) => AuditRow) {
     const cur = this.nets.get(tenantId) ?? []; const gone = cur.find((n) => n.id === id); if (!gone) return null;
     this.nets.set(tenantId, cur.filter((n) => n.id !== id)); await this.store.audit(entry(gone)); return structuredClone(gone);
+  }
+  /** SSO phase S1: every company's domains in one list, so the stand-in keeps the database's rule that a domain is Verified once at most. */
+  domainRows: (CompanyDomain & { tenantId: string })[] = [];
+  async domains(tenantId: string) {
+    return this.domainRows.filter((x) => x.tenantId === tenantId).map(plainDomain).sort((a, b) => a.domain.localeCompare(b.domain));
+  }
+  async addDomain(tenantId: string, _actorId: string, row: CompanyDomain, _at: number, entry: AuditRow) {
+    if (this.domainRows.some((x) => x.tenantId === tenantId && x.domain === row.domain)) return false;
+    this.domainRows.push({ ...structuredClone(row), status: "Pending", failures: 0, verifiedAt: null, lastCheckAt: null, tenantId }); await this.store.audit(entry); return true;
+  }
+  async checkDomain(tenantId: string, _actorId: string, id: string, from: { status: DomainStatus; failures: number }, next: DomainCheck, _at: number, entry: AuditRow | null) {
+    const x = this.domainRows.find((r) => r.tenantId === tenantId && r.id === id);
+    if (!x || x.status !== from.status || x.failures !== from.failures) return "changed" as const;
+    if (next.status === "Verified" && this.domainRows.some((r) => r !== x && r.domain === x.domain && r.status === "Verified")) return "taken" as const;
+    Object.assign(x, next); if (entry) await this.store.audit(entry); return "ok" as const;
+  }
+  async removeDomain(tenantId: string, _actorId: string, id: string, _at: number, entry: (d: CompanyDomain) => AuditRow) {
+    const i = this.domainRows.findIndex((r) => r.tenantId === tenantId && r.id === id); if (i < 0) return null;
+    const gone = plainDomain(this.domainRows.splice(i, 1)[0]); await this.store.audit(entry(gone)); return gone;
   }
   async companyStatus(tenantId: string) { return this.companies.get(tenantId)?.status ?? null; }
   async setJoinDomains(tenantId: string, _actorId: string, domains: string[], _at: number, entry: AuditRow) { this.joinDomains.set(tenantId, [...domains]); await this.store.audit(entry); }

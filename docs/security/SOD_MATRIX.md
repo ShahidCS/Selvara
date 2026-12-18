@@ -545,3 +545,15 @@ The sample seed lets the company's reviewers and a second auditor re-perform the
 
 Assigning is recorded (`questionnaire.assigned`). The send stays four-eyes (section 3): an assignee who edits a questionnaire cannot approve its send.
 
+## 35. Verified email domains for single sign-on (SSO phase S1; SSO_SCIM_PLAN section 4.1; draft for security and compliance review)
+
+| Action | Company Owner, or an admin they delegated settings to | Other Company Admins | Everyone else |
+|---|---|---|---|
+| See the company's domains and their records | Yes | Yes | No |
+| Add a domain | Yes, on Professional or Enterprise | No | No |
+| Verify a domain | Yes: only the published DNS record proves it, the person's word never does | No | No |
+| Remove a domain | Yes, at once | No | No |
+| Unverify a domain whose record went missing | No: the scheduler does it after 3 weekly misses, and tells the admins | No | No |
+| Claim a domain another company verified | No: the database refuses it; Selvara support decides with proof of ownership | No | No |
+
+No second admin is needed: the DNS record is the independent proof, and verifying gives nobody access by itself. Turning single sign-on enforcement on (phase S3) and issuing SCIM tokens (phase S4) will be four-eyes. Platform staff never add or verify a company's domain.

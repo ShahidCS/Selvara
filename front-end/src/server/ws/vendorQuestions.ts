@@ -11,22 +11,19 @@ import {
   type CustomQuestion,
 } from "@/lib/vendorQuestions";
 import type { VendorQuestion } from "@/lib/vendorPolicy";
-import type { Account } from "../billing";
-import { MemoryPlatStore, type PlatStore } from "../platstore";
+import { billingAccountOf } from "../entitlement";
 import type { Deps } from "../types";
 import { invalid, missing, ok, refuse, str, wsRoute, type WsHelpers } from "./common";
 import type { WsTx } from "./store";
 
 export const QUESTION_KIND = "vendor-question";
-const pstoreOf = (d: Deps): PlatStore => (d.pstore ??= new MemoryPlatStore(d.store));
 const adminOnly = (role: string) => (role === "admin" ? null : ADMIN_ONLY);
 const ref = (id: string) => ({ record: { kind: QUESTION_KIND, id } });
 const quoted = (q: { text: string; evidence: string }) => `"${q.text}"${q.evidence ? ` (evidence when Yes: ${q.evidence})` : ""}`;
 
 /** Whether the company has custom vendor questions turned on: its billing account, read before the unit of work (connGuard.ts). */
 export async function vendorQuestionsOn(d: Deps, a: { tenantId: string; id: string }): Promise<boolean> {
-  const accounts = await pstoreOf(d).company(a.tenantId, a.id, d.now(), (v) => v.list<Account>("billing-account"));
-  return addOnOn(accounts[0]?.data);
+  return addOnOn(await billingAccountOf(d, a));
 }
 /** The company's questions, oldest first (retired ones included). */
 export async function customQuestionsOf(t: WsTx): Promise<CustomQuestion[]> {
