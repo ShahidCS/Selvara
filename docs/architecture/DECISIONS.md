@@ -97,6 +97,24 @@ Answers to the three questions that were still open, the two proposed readings a
 | 9 | The full vendor question set has **40** questions in 10 domains, as the TPRM board's questions are written (`SPEC_BOARDS.md` said 41 in 11; no 41st question is added) | ShahidCS/Selvara#260, as merged; the owner confirmed 40 on 2026-12-07 |
 | 10 | Custom vendor questions (the paid add-on of 4): a price on the rate card (changing prices already needs a second super admin); an elevated super admin turns it on for a company in the Admin Console, audited; then a Company Admin adds, edits or retires the company's own questions, audited, and they are added to every questionnaire sent from then on. Turning it off keeps the questions but stops adding them; questionnaires already sent keep theirs. Without it, adding questions is refused (deny by default) | Design approved by the owner on 2026-12-07. ShahidCS/Selvara#263, as merged: the add-on's monthly price is set through the four-eyes price change (no price, no add-on); the switch needs a reason, a ticket and an Active company, and is written to the platform's log and the company's; questions are limited to 10 to 500 characters with at most 50 active; each add-on that is on is its own invoice line from the next invoice. To ship in the release after 0.4.19 |
 
+## Role journeys review (owner decisions, 2026-12-17 and 2026-12-18)
+
+Answers to the questions in [ROLE_JOURNEYS_REVIEW.md](ROLE_JOURNEYS_REVIEW.md) (sections 11 and 13). Like the rest of `SOD_MATRIX.md`, the SoD readings are drafts for qualified compliance review. The owner approved the protected-file changes these need: `roles.json`, `rbac.ts`, `sod.ts`, `approvals.ts` and the cron entry in `vercel.json`. Watermarking (phase 3) may add `pdf-lib`.
+
+| # | Decision | Implementation |
+|---|---|---|
+| 1 | Selvara serves both mid-market SaaS and regulated financial institutions, **tiered by plan** (Standard and Regulated) | Settings registry (13): the plan tier sets defaults and, in Regulated, the least strict value allowed |
+| 2 | **Split the roles** as proposed in section 9 of the review | Phase 2 |
+| 3 | **Company Owner:** the person a company is created for (the first admin) is its Company Owner, and adds and invites the others. Exactly one at a time; transferring the role needs a second person | Phase 1 (migration 0034): a designation on an active company admin membership, so every Company Admin right still applies |
+| 4 | **Deputy Company Owner:** at most one, a different active company admin, for continuity. If the Company Owner leaves or is demoted, the deputy becomes Company Owner, audited, and every admin is notified | Phase 1 (migration 0034) |
+| 5 | **Platform-assisted approval:** while a company has no eligible second approver, an elevated platform super admin decides its privileged **people decisions** (inviting or granting admin, owner, Billing admin), seeing only the request. It is never used for workspace configuration (integrations, API keys, AI, trusted networks), which waits for a second company admin. It applies only while no eligible company approver exists, and is flagged in the platform log and the company log | Phase 1 |
+| 6 | **Every policy choice is configurable** per company, by the Company Owner (Team & Rules) and by an elevated super admin per company (Admin Console), within the plan tier's limits. Tightening is one person; loosening is four-eyes. Fixed for every tier: no self-approval, reviewer ≠ contributor, requester and subject never decide, audit logging, four-eyes on loosening a setting, read before acknowledging, tenant isolation | Phase 1 (registry, risk settings first), later phases add the rest of the catalogue (review section 13.2) |
+| 7 | The Company Owner may **delegate** managing settings to other company admins, and take the delegation back | Phase 1 |
+| 8 | The accountable risk owner may accept their own risk: **a setting** (Never, With second-line concurrence, Alone) | Phase 1 (registry key `risk.ownerMayAccept`) |
+| 9 | **All schedules** in review section 13.4 exist at go-live, from one scheduler | Phase 1: the scheduler and the jobs whose data exists; jobs that need new fields (test frequency, evidence validity, KRIs, manager escalation) follow with those fields |
+| 10 | Outside-access expiry and watermarking: as recommended in review sections 13.5 and 13.6 | Phase 3 |
+| 11 | **Email:** each company chooses its sender: the platform's preconfigured provider, or its own mail service (Microsoft 365, Google Workspace, or another SMTP or API service). Credentials are never stored in plain text or shown again | Recorded; the per-company mail setting is designed with the notifications work (phase 1 keeps the platform provider) |
+
 ## Still open (need an owner answer)
 Nothing at the moment.
 

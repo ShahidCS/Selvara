@@ -1094,7 +1094,10 @@ These values are recommendations and need compliance review.
 4. **Phase 3, outside access.** All expiries (13.5), watermarking (13.6), the NDA record, vendor collaborators, and the remaining jobs.
 5. **Phase 4, the rest** of the top 15 (section 1.1).
 
-### 13.8 Still to decide
+### 13.8 Answered 2026-12-18
+All five questions were answered (`DECISIONS.md`, "Role journeys review"). A deputy is added. Platform-assisted approval covers people decisions only. Settings are managed by the Company Owner, who may delegate them to other company admins. The protected-file changes and `pdf-lib` are approved. Each company chooses its email sender: the platform provider, or its own Microsoft 365, Google Workspace or other service.
+
+### 13.9 Previously open (kept for the record)
 1. **Company Owner deputy.** One Company Owner only, or also a named deputy for continuity (recommended for the Regulated tier)?
 2. **Scope of platform-assisted approval.** People decisions only (recommended), or also integrations, write API keys and enabling AI?
 3. **Who changes settings in a company.** Only the Company Owner, or may a Workspace Admin also *tighten* settings?
