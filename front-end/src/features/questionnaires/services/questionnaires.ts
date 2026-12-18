@@ -35,6 +35,13 @@ const qid = (q: any): string => {
   q.qid = id; return id;
 };
 /** Everyone who wrote or changed this questionnaire: they can never be its reviewer. */
+/** Phase 4f: whether the signed-in person sees this questionnaire. A Member sees only those they wrote, edited or were assigned (by name in the
+ *  demonstration; in production the server sends only those, so every row it sent is visible). */
+export const qVisible = (q: any): boolean => {
+  if (API_ON) return true;
+  const a = getActor(); if (a.base !== "employee") return true;
+  return [...qContributors(q), ...(q.assignees || [])].includes(a.name);
+};
 export const qContributors = (q: any): string[] => [q.author, ...(q.editors || [])].filter(Boolean);
 
 registerApprovalHandler("q.send", {
@@ -143,7 +150,7 @@ const recount = (q: any) => { const g = gateOf(q); q.prog = `${g.total - g.missi
 export function advanceQuestionnaire(i: number) {
   return viaApi(() => {
     work("answering questions");
-    const q = DATA.questionnaires[i]; if (!q) throw new SodError("Questionnaire not found.");
+    const q = DATA.questionnaires[i]; if (!q || !qVisible(q)) throw new SodError("Questionnaire not found.");
     if (q.status === "Complete") throw new SodError("This questionnaire has already been sent.");
     if (stillPending(q.pendingSend)) throw new SodError("This questionnaire is awaiting review and cannot be edited.");
     const b = totalOf(q); const list = answersOf(q) ?? []; // the answers so far
@@ -163,7 +170,7 @@ export type AnswerInput = { text: string } | { lib: number } | { na: true; note:
 export function setAnswer(i: number, n: number, v: AnswerInput) {
   return viaApi(() => {
     work("answering questions");
-    const q = DATA.questionnaires[i]; if (!q) throw new SodError("Questionnaire not found.");
+    const q = DATA.questionnaires[i]; if (!q || !qVisible(q)) throw new SodError("Questionnaire not found.");
     if (q.status === "Complete") throw new SodError("This questionnaire has already been sent.");
     if (stillPending(q.pendingSend)) throw new SodError("This questionnaire is awaiting review and cannot be edited.");
     const x = (answersOf(q) ?? []).find((y) => y.n === n); if (!x) throw new SodError("Answer not found.");
@@ -197,7 +204,7 @@ export function mandatoryBlock(q: any, unmark = false): string | null {
 export function setMandatory(i: number, n: number, on: boolean) {
   return viaApi(() => {
     work(on ? "marking a question mandatory" : "unmarking a mandatory question");
-    const q = DATA.questionnaires[i]; if (!q) throw new SodError("Questionnaire not found.");
+    const q = DATA.questionnaires[i]; if (!q || !qVisible(q)) throw new SodError("Questionnaire not found.");
     if (q.status === "Complete") throw new SodError(on ? "This questionnaire has already been sent." : UNMARK_SENT);
     if (stillPending(q.pendingSend)) throw new SodError("This questionnaire is awaiting review and cannot be edited.");
     const x = (answersOf(q) ?? []).find((y) => y.n === n); if (!x) throw new SodError("Question not found.");
@@ -224,7 +231,7 @@ export function assignQuestionnaire(i: number, ids: string[], names: string[]) {
 export function requestSend(i: number) {
   return viaApi<{ name: string; prog: string }>(() => {
     work("submitting a questionnaire for review");
-    const q = DATA.questionnaires[i]; if (!q) throw new SodError("Questionnaire not found.");
+    const q = DATA.questionnaires[i]; if (!q || !qVisible(q)) throw new SodError("Questionnaire not found.");
     if (q.status === "Complete") throw new SodError("This questionnaire has already been sent.");
     if (stillPending(q.pendingSend)) throw new SodError("This questionnaire is already awaiting review.");
     const why = sendBlock(q); if (why) throw new SodError(why); // item 10: no override for any role

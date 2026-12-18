@@ -1,5 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
-import { gotoModule, heading, nextPush, openAs, switchTo } from "./helpers";
+import { gotoModule, heading, nextPush, openAs, revokeSeededEngagement, switchTo } from "./helpers";
 
 /* Phase 4c (WS4), in the demonstration build: an external auditor requests evidence for a control shared with their live engagement and sees
    only the requests they made (under Evidence, as they have no My Work); the company sets when Overdue starts and a new request shows the
@@ -19,8 +19,9 @@ const idOf = (p: Page) => new URL(p.url()).pathname.split("/").pop()!;
 test("an external auditor requests evidence within their engagement and sees it in their own list", async ({ browser }, ti) => {
   test.setTimeout(120_000);
   const s = await openAs(browser, ti, "admin"); const p = s.page;
-  // management grants the auditor live access and shares one control with the engagement
-  await gotoModule(p, "/ws/audits/AUD-01");
+  // management grants the auditor live access and shares one control with the engagement (the seeded AUD-06 is revoked first)
+  await revokeSeededEngagement(p);
+  await nextPush(p, "/ws/audits/AUD-01");
   await p.getByRole("button", { name: "Send to auditor" }).click();
   await expect(p.getByText("Auditor access granted", { exact: true }).first()).toBeVisible();
   await p.getByRole("tab", { name: "Shared with the auditor" }).click();

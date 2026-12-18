@@ -63,7 +63,7 @@ export function QuestionnaireDetail({ id }: { id: string }) {
   const L = useLayer();
   const back = { href: "/ws/questionnaires", label: "Questionnaires" };
   const i = DATA.questionnaires.findIndex((x) => svc.qidOf(x) === id);
-  const q = DATA.questionnaires[i];
+  const q = i >= 0 && svc.qVisible(DATA.questionnaires[i]) ? DATA.questionnaires[i] : undefined; // phase 4f: a Member's others read as not found
   if (!q) return <Page title="Questionnaire not found" back={back}><Empty icon="questionnaires" title="No such questionnaire">There is no questionnaire with the ID &ldquo;{id}&rdquo;. It may have been removed, or the link may be wrong.</Empty></Page>;
   const sent = q.status === "Complete";
   const g = svc.gateOf(q);

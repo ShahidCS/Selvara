@@ -7132,6 +7132,42 @@
      "issue": "R-052"
     }
    ]
+  },
+  {
+   "id": "AUD-06",
+   "name": "ISO 27001 Annex A access controls review",
+   "fw": "ISO 27001",
+   "auditor": "BSI",
+   "lead": "External, M. Blake",
+   "stage": "Fieldwork",
+   "scope": "Annex A 5.15 to 5.18 and 8.5: access control, identity, authentication and access rights; demonstration engagement with auditor access granted",
+   "period": "Fieldwork to 31 Jan 2027",
+   "progress": 20,
+   "opened": "01 Dec 2026",
+   "auditorAccess": "granted",
+   "access": {
+    "team": []
+   },
+   "shared": {
+    "controls": [
+     "IAM-1"
+    ],
+    "evidence": [
+     "EV-204",
+     "EV-205"
+    ],
+    "policies": []
+   },
+   "pbc": [
+    {
+     "id": "PBC-20",
+     "item": "Joiner, mover and leaver tickets for the period",
+     "owner": "O. Hart",
+     "status": "Requested"
+    }
+   ],
+   "tests": [],
+   "findings": []
   }
  ],
  "auditStages": [
@@ -7752,6 +7788,9 @@
  "questionnaires": [
   {
    "name": "Globex, vendor due diligence",
+   "assignees": [
+    "Priya Nair"
+   ],
    "prog": "18 / 144",
    "status": "In progress",
    "due": "09 Nov 2026"
@@ -7764,6 +7803,9 @@
   },
   {
    "name": "Contoso, CAIQ",
+   "assignees": [
+    "Priya Nair"
+   ],
    "prog": "0 / 261",
    "status": "Not started",
    "due": "22 Nov 2026"

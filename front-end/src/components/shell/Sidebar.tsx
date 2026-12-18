@@ -1,6 +1,7 @@
 import { SETTINGS_KEYS, settingsHome } from "./SettingsMenu";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/router";
+import Link from "next/link";
 import { BrandMark, Icon } from "@/components/ui";
 import { appStore, getModState, persist, setModState, useApp, useData, useModVersion } from "@/lib/store";
 import { API_ON, NAV, allowedSpaces, modAllowed, roleOf } from "@/lib/rbac";
@@ -140,7 +141,8 @@ export function Sidebar() {
     appStore.set({ groupsOpen: {} }); persist();
     go(sp === "admin" ? "/admin/customers" : "/ws/overview");
   };
-  const navMod = (key: string) => { appStore.set({ navOpen: key }); lastMod.current = null; go(`/${space}/${key}`); };
+  /** The link navigates; this opens its sections (a modified click opens a new tab, and the open sections here are harmless). */
+  const openMod = (key: string) => { appStore.set({ navOpen: key }); lastMod.current = null; };
   const toggleParent = (key: string) => { appStore.set({ navOpen: s.navOpen === key ? null : key }); hide(); };
   const navSub = (key: string, tab: string) => {
     const sn = SUBNAV[key]; setModState(sn.stateKey, tab); appStore.set({ navOpen: key }); hide();
@@ -185,7 +187,7 @@ export function Sidebar() {
               const active = SETTINGS_KEYS.includes(route.mod);
               return (
                 <div key={g.g} className="grp grp-solo"><div className="grp-items">
-                  <button className={`nav-item ${active ? "active" : ""}`} data-tip="Settings" aria-current={active ? "page" : undefined} onClick={() => go(`/ws/${home}`)}><Icon name="team" className="ico" /><span className="lbl">Settings</span></button>
+                  <Link href={`/ws/${home}`} className={`nav-item ${active ? "active" : ""}`} data-tip="Settings" aria-current={active ? "page" : undefined}><Icon name="team" className="ico" /><span className="lbl">Settings</span></Link>
                 </div></div>
               );
             }
@@ -200,10 +202,11 @@ export function Sidebar() {
                       const opened = s.navOpen === key; const subId = "subnav-" + key; const curTab = getModState(sn.stateKey, sn.initial);
                       return (
                         <div key={key} className={`nav-parent ${opened ? "open" : ""}`}>
-                          <button className={`nav-item ${active ? "active" : ""}`} data-tip={c ? `${label} (${c} need attention)` : label} data-parent={key} aria-current={active ? "page" : undefined} aria-expanded={opened} aria-controls={subId} onClick={() => navMod(key)}>
+                          {/* phase 4f (review section 8.1): a module is a link (open in a new tab, middle-click, the address on hover); its sections open with the chevron */}
+                          <Link href={`/${space}/${key}`} className={`nav-item ${active ? "active" : ""}`} data-tip={c ? `${label} (${c} need attention)` : label} data-parent={key} aria-current={active ? "page" : undefined} onClick={() => openMod(key)}>
                             <Icon name={icon} className="ico" /><span className="lbl">{label}</span>{c ? <span className="cnt" title={`${c} need attention`}>{c}<span className="vh"> need attention</span></span> : null}
-                          </button>
-                          <button className="nav-chev" tabIndex={-1} aria-hidden="true" onClick={(e) => { e.stopPropagation(); toggleParent(key); }}><Icon name="chevd" /></button>
+                          </Link>
+                          <button className="nav-chev" aria-label={`${opened ? "Hide" : "Show"} ${label} sections`} aria-expanded={opened} aria-controls={subId} onClick={(e) => { e.stopPropagation(); toggleParent(key); }}><Icon name="chevd" /></button>
                           <div className={`subnav ${opened ? "open" : ""}`} id={subId} role="group" aria-label={label} inert={!opened} aria-hidden={opened ? undefined : true}>
                             <div className="subnav-in"><div className="subnav-pad">
                               {sn.items.map(([tk, tl]) => {
@@ -220,9 +223,9 @@ export function Sidebar() {
                       );
                     }
                     return (
-                      <button key={key} className={`nav-item ${active ? "active" : ""}`} data-tip={c ? `${label} (${c} need attention)` : label} aria-current={active ? "page" : undefined} onClick={() => go(`/${space}/${key}`)}>
+                      <Link key={key} href={`/${space}/${key}`} className={`nav-item ${active ? "active" : ""}`} data-tip={c ? `${label} (${c} need attention)` : label} aria-current={active ? "page" : undefined}>
                         <Icon name={icon} className="ico" /><span className="lbl">{label}</span>{c ? <span className="cnt" title={`${c} need attention`}>{c}<span className="vh"> need attention</span></span> : null}
-                      </button>
+                      </Link>
                     );
                   })}
                 </div>

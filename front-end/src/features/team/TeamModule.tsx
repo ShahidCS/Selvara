@@ -58,7 +58,7 @@ function TeamTabs() {
     intro: "They no longer approve procurement requests. You can add them again later.",
     run: async () => { const a = await svc.removeApprover(i); if (a === null) throw new Error("Approver not found"); return "Approver removed"; } });
   const memberCols: DTColumn<Member>[] = [
-    { key: "name", header: "Member", value: (p) => p.name, locked: true, render: (p) => { const d = demoDesignation(p); return <span className="person"><Avatar name={p.name} /><span className="strong">{p.name}</span>{d ? <> <Chip cls={d === "owner" ? "ok" : "info"} icon="shieldcheck">{DESIGNATION_LABEL[d]}</Chip></> : null}</span>; } },
+    { key: "name", header: "Member", value: (p) => p.name, locked: true, render: (p) => { const d = demoDesignation(p); return <><span className="person"><Avatar name={p.name} /><span className="strong">{p.name}</span></span>{d ? <div className="person-chip"><Chip cls={d === "owner" ? "ok" : "info"} icon="shieldcheck">{DESIGNATION_LABEL[d]}</Chip></div> : null}</>; } },
     { key: "title", header: "Job title", grow: false, value: (p) => p.role, render: (p) => p.role },
     { key: "role", header: "Workspace role", value: (p) => memberRole(p), render: (p) => memberRole(p) },
     { key: "mfa", header: "MFA", value: (p) => (p.mfa ? "Enrolled" : "No MFA"), render: (p) => (p.mfa ? <Chip cls="ok" icon="check">Enrolled</Chip> : <Chip cls="neutral" icon="dot">No MFA</Chip>) },

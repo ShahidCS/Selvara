@@ -69,7 +69,7 @@ test("leaving a form with typed work asks first: Stay keeps it, Discard leaves",
   await expect(p.getByLabel(/^Policy name/)).toHaveValue("Half-written policy");
 
   // the sidebar is guarded too
-  await p.getByRole("button", { name: /^Evidence/ }).first().click();
+  await p.getByRole("navigation", { name: "Company" }).getByRole("link", { name: /^Evidence/ }).first().click();
   await expect(dlg).toBeVisible();
   await dlg.getByRole("button", { name: "Discard changes" }).click();
   await expect(p).toHaveURL(/\/ws\/evidence/);

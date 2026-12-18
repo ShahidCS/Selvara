@@ -85,14 +85,14 @@ describe("2. what a Member sees in Access (as GET ws/data/access serves it)", ()
 describe("3. an engagement leaves the auditor's list when its access ends (as server/ws/audits.ts liveFor)", () => {
   it("the lead sees the engagement only while access is granted, and what it shares goes with it", async () => {
     as("auditor");
-    expect(audits.visibleAudits().map((a) => a.id)).toEqual([]); // AUD-01 and AUD-04 are Morgan's, no access granted yet
+    expect(audits.visibleAudits().map((a) => a.id)).toEqual(["AUD-06"]); // AUD-01 and AUD-04 are Morgan's, no access granted yet; AUD-06 is the seeded live one (phase 4f)
     as("admin"); await audits.grantAuditorAccess("AUD-01"); await audits.setShared("AUD-01", "controls", "GOV-1", true);
     as("auditor");
-    expect(audits.visibleAudits().map((a) => a.id)).toEqual(["AUD-01"]);
+    expect(audits.visibleAudits().map((a) => a.id)).toEqual(["AUD-01", "AUD-06"]);
     expect(audits.auditorScope()!.controls.has("GOV-1")).toBe(true);
     as("admin"); await audits.revokeAuditorAccess("AUD-01", "Conflict of interest found at the audit firm");
     as("auditor");
-    expect(audits.visibleAudits().map((a) => a.id)).toEqual([]);
+    expect(audits.visibleAudits().map((a) => a.id)).toEqual(["AUD-06"]); // only the seeded live one is left
     expect(audits.auditorMaySee(audits.findAudit("AUD-01"))).toBe(false);
     expect(audits.auditorScope()!.controls.has("GOV-1")).toBe(false);
     // the lead's actions are refused with the server's words (its auditor routes answer 403, the list 404s the engagement)

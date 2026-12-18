@@ -276,8 +276,8 @@ describe("demonstration: auditors assigned besides the lead", () => {
     expect(demo.assignableAuditors(find("AUD-02"))).toEqual([]);
     as("auditor");
     // as the server lists them: only engagements whose access is live (AUD-01, which Morgan leads, has no access granted yet)
-    expect(demo.visibleAudits().map((a) => a.id)).toEqual(["AUD-02"]);
-    expect(demo.myEngagements().map((a) => a.id)).toEqual(["AUD-02"]);
+    expect(demo.visibleAudits().map((a) => a.id)).toEqual(["AUD-02", "AUD-06"]); // AUD-06: the seeded live engagement Morgan leads (phase 4f)
+    expect(demo.myEngagements().map((a) => a.id)).toEqual(["AUD-02", "AUD-06"]);
     expect(demo.auditorScope()!.engagements.has("AUD-02")).toBe(true);
     expect(demo.amLead(find("AUD-02"))).toBe(false);
     expect(demo.whyCannotAuditorAct(find("AUD-02"))).toBeNull();
