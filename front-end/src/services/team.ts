@@ -284,3 +284,18 @@ export const invite = (email: string, role: string) => post<{ pending: boolean; 
 /** A new link for a pending invitation; the previous link stops working. */
 export const inviteLink = (id: string) => post<InviteOut & { expiresAt: number }>(`/team/invitations/${encodeURIComponent(id)}/link`, {});
 export const revokeInvite = (id: string) => post<void>(`/team/invitations/${encodeURIComponent(id)}/revoke`, {});
+
+/* Governance settings (migration 0035; SOD_MATRIX section 24). The server decides every rule: who may change a setting, the plan's limit,
+   Selvara's locks, and whether a change tightens (applies at once) or loosens (a second admin approves). */
+export interface GovernanceSetting {
+  key: string; area: string; label: string; help: string; kind: "enum" | "int";
+  options?: { value: string; label: string }[]; min?: number; max?: number; unit?: string; stricter?: "lower" | "higher";
+  value: string | number; default: string | number; limit: string | number; locked: string | null; version: number;
+  setBy: string | null; setAt: number | null; reason: string | null;
+  pending: { id: string; to: string | number; requestedBy: string; expiresAt: number } | null;
+}
+export interface GovernanceInfo { tier: "standard" | "regulated"; canEdit: boolean; isOwner: boolean; delegates: string[]; settings: GovernanceSetting[] }
+export const governance = () => apiFetch<GovernanceInfo>("/team/governance");
+export const setGovernanceSetting = (key: string, value: string | number, reason: string) =>
+  post<{ pending: boolean; id?: string; value?: string | number }>(`/team/governance/${encodeURIComponent(key)}`, { value, reason });
+export const setGovernanceDelegate = (userId: string, delegated: boolean) => post<{ delegates: string[] }>("/team/governance/delegates", { userId, delegated });

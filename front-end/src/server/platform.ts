@@ -3,6 +3,7 @@
    creating, suspending and reactivating a company and creating its first admin's link go through database functions that check, in the
    database, that the caller is an active platform super admin with a live elevation. MemoryPlatform is the stand-in for the server tests. */
 import { isAssisted, withdrawBlock } from "@/lib/rules";
+import { DEFAULT_PLATFORM, platformGovernanceOf } from "@/lib/governance";
 import type { Db, Tx } from "./db";
 import { ApplyConflict, auditArgs, auditSql, loadApprovals, names, refuse, type ApprovalRow, type Log, type MemoryDirectory, type Outcome } from "./directory";
 import { UpstreamError } from "./errors";
@@ -51,7 +52,9 @@ const openInviteOf = (v: unknown): ReinviteOpenInvite | null => (v === "admin-in
 export interface NewPlatformApproval { kind: PlatformKind; title: string; subject: string; payload: Record<string, unknown>; ttlMs: number; forbid?: string[] }
 /** The change an approved request of a group 8 kind makes, inside the decision's transaction (Pg) or before the in-memory decision is kept. */
 export type ApplyExtra = (q: Tx | null, a: ApprovalRow, approvers: string) => Promise<void>;
-const COMPANY_KINDS = ["platform-company-create", "platform-company-suspend", "platform-company-reactivate", REINVITE_KIND];
+/** Migration 0035: a company's plan tier and locked governance settings, set by platform staff (four-eyes). */
+export const GOVERNANCE_KIND = "platform-governance";
+const COMPANY_KINDS = ["platform-company-create", "platform-company-suspend", "platform-company-reactivate", REINVITE_KIND, GOVERNANCE_KIND];
 
 /** Decision 4 (migration 0034): a company's people decision waiting for platform staff, because the company has no second admin who could
  *  decide it. Only what the decision needs: never workspace data. */
@@ -139,6 +142,8 @@ export interface Platform {
    *  entries and `entry` in the platform log (written only when it was decided). Checks again, under a lock, that the company has no eligible
    *  approver of its own. */
   assistDecide(userId: string, id: string, approve: boolean, reason: string, at: number, entry: AuditRow): Promise<AssistAnswer>;
+  /** Migration 0035: the plan tier and locked settings Selvara set for a company (defaults when none). Platform staff. */
+  companyGovernance(userId: string, companyId: string): Promise<import("@/lib/governance").PlatformGovernance>;
   /** Every company's admins and owners (for admin-level MFA resets, 0010): no other member. */
   companyAdmins(userId: string): Promise<{ tenantId: string; ref: string; company: string; userId: string; person: string; email: string; role: string }[]>;
 }
@@ -212,6 +217,10 @@ export class PgPlatform implements Platform {
   async reinviteOpenInvite(userId: string, companyId: string, email: string) { // the database's clock decides
     const r = await this.tx(userId, (q) => q.query<{ r: string | null }>("select platform_reinvite_open_invite($1, $2) as r", [companyId, email]));
     return openInviteOf(r[0]?.r);
+  }
+  async companyGovernance(userId: string, companyId: string) {
+    const r = await this.tx(userId, (q) => q.query<{ tier: string; locks: unknown }>("select tier, locks from governance_platform where tenant_id = $1", [companyId]));
+    return platformGovernanceOf(r[0] ?? null);
   }
   async assistRequests(userId: string) { // the database's clock decides what is still open
     const r = await this.tx(userId, (q) => q.query("select * from platform_assist_requests()"));
@@ -373,6 +382,10 @@ async function applyPg(q: Tx, a: ApprovalRow, log: Log, approvers: string) {
     const r = await q.query<{ ok: boolean }>("select platform_set_company_status($1, $2, $3) as ok", [p.companyId, to, String(p.reason ?? "")]);
     if (!r[0]?.ok) throw new ApplyConflict(`The company is no longer ${to === "Suspended" ? "active" : "suspended"}. Reject this request.`);
     await q.query(auditSql, auditArgs(log(to === "Suspended" ? "platform.company.suspended" : "platform.company.reactivated", `${p.ref}; reason: ${p.reason}; ${by}`)));
+  } else if (a.kind === GOVERNANCE_KIND) {
+    const r = await q.query<{ ok: boolean }>("select platform_set_governance($1) as ok", [a.id]); // reads the company, tier and locks from the request
+    if (!r[0]?.ok) throw new ApplyConflict("The company is closed. Reject this request.");
+    await q.query(auditSql, auditArgs(log("platform.company.governance_set", governanceText(p, by))));
   } else if (a.kind === REINVITE_KIND) {
     // the database reads the company and the address from the approved request itself, checks them again, and writes the company's own entry
     const r = await q.query<{ r: string }>("select platform_reinvite_first_admin($1) as r", [a.id]);
@@ -387,6 +400,7 @@ async function applyPg(q: Tx, a: ApprovalRow, log: Log, approvers: string) {
 }
 
 /** The platform log's entry for an applied GAP-078 request. */
+const governanceText = (p: Record<string, unknown>, by: string) => `${p.ref}: plan tier ${p.tier}; locked: ${Object.keys((p.locks ?? {}) as object).sort().join(", ") || "none"}; reason: ${p.reason}; ${by}`;
 const reinviteText = (p: Record<string, unknown>, by: string) => `${p.ref}: no active admin; new first admin invited: ${String(p.adminEmail).trim().toLowerCase()}; reason: ${p.reason}; ${by}`;
 
 /** In-memory platform for the server tests, over the in-memory directory (companies and invitations live there). */
@@ -447,6 +461,7 @@ export class MemoryPlatform implements Platform {
     if (!this.elevatedSuper(userId, at)) throw new UpstreamError("db.platform_reinvite_open_invite", "42501", 403, "an elevated platform super admin is required");
     return openInviteIn(this.dir.invites, companyId, email, at);
   }
+  async companyGovernance(_userId: string, companyId: string) { return structuredClone(this.dir.govPlatform.get(companyId) ?? DEFAULT_PLATFORM); }
   /** As platform_assist_requests (0034). */
   async assistRequests(userId: string, at: number) {
     if (this.dir.staff.get(userId) !== "super") throw new UpstreamError("db.platform_assist_requests", "42501", 403, "platform super admins only");
@@ -508,6 +523,15 @@ export class MemoryPlatform implements Platform {
         this.dir.invites.unshift({ tenantId: tid, id: `d0000000-0000-4000-8000-${String(this.dir.invites.length + 1).padStart(12, "0")}`, email: String(p.adminEmail), role: "admin", status: "Pending", invitedBy: a.requestedByName, invitedById: a.requestedBy, createdAt: at, expiresAt: at + 72 * 3600_000, approvalId: a.id, tokenHash: null });
         await this.store.audit({ ...log("tenant.created", `${p.ref}: ${p.name}; first admin invited: ${p.adminEmail}`), actor: "Platform", actorId: null, tenantId: tid, space: "ws" });
         await this.store.audit(log("platform.company.created", `${p.ref}: ${p.name}; first admin invited: ${p.adminEmail}; ${by}`));
+      };
+    } else if (a.kind === GOVERNANCE_KIND) { // as platform_set_governance (0035)
+      const c = this.dir.companies.get(String(p.companyId));
+      if (!c || c.status === "Closed") return { ok: false, code: 409, error: "The company is closed. Reject this request." };
+      after = async () => {
+        const before = this.dir.govPlatform.get(c.id)?.tier ?? "standard"; const locks = (p.locks ?? {}) as Record<string, string>;
+        this.dir.govPlatform.set(c.id, { tier: p.tier === "regulated" ? "regulated" : "standard", locks: { ...locks } });
+        await this.store.audit({ ...log("governance.platform.changed", `Plan tier ${before} → ${p.tier}; locked: ${Object.keys(locks).sort().join(", ") || "none"}; set by Selvara platform staff (${a.id})`), actor: "Platform", actorId: null, tenantId: c.id, space: "ws", ip: "database" });
+        await this.store.audit(log("platform.company.governance_set", governanceText(p, by)));
       };
     } else if (a.kind === REINVITE_KIND) { // as platform_reinvite_first_admin (0031)
       const c = this.dir.companies.get(String(p.companyId)); const e = String(p.adminEmail).trim().toLowerCase();

@@ -392,3 +392,18 @@ The Company Owner and the deputy are designations on an active Company Admin's m
 
 Open for compliance review: whether platform-assisted approval should also need a second platform super admin for an admin grant; whether the Company Owner should be able to configure governance settings alone or only through four-eyes when a setting is loosened (phase 1, settings registry).
 
+## 24. Governance settings and risk-owner acceptance (owner decisions 2026-12-17 and 2026-12-18; draft for compliance review)
+
+Company settings that change how a control works live in one registry (`lib/governance.ts`, migration 0035) with three layers: the plan tier (Standard or Regulated) gives each setting its default and its loosest allowed value; Selvara platform staff can lock a setting to a value for a company; the company chooses within both. A stored value that is missing, invalid or past the plan's limit reads as the plan default or the strictest value allowed (deny by default). The server is the control (`server/core.ts` `team/governance`; `server/admin.ts` `admin/companies/:ref/governance`). CONTROLS ACC-40.
+
+| Action | Who | Four-eyes | Notes |
+|---|---|---|---|
+| Make a setting stricter | The Company Owner, or a Company Admin the owner delegated settings to | No: applies at once | Audited `governance.setting.changed` ("tightened") |
+| Make a setting looser | The Company Owner or a delegate, with a reason of at least 15 characters | Yes (`team-setting`, 72 h): a second Company Admin, never the requester | Never platform-assisted: a company with no second admin cannot loosen a setting. Applied only if the value is still the one the request started from and still within the plan and locks. Audited `approval.team-setting.*`, then `governance.setting.changed` |
+| Delegate settings to another admin, or take it back | Company Owner only | No | The delegate must be an active Company Admin. Audited `governance.delegate.added` or `.removed`; the admin is told |
+| Set a company's plan tier or locks | An elevated platform super admin, with a reason | Yes (`platform-governance`, 24 h): a second platform super admin, never the requester | Read from the request when applied, never from the approver. Audited in the platform log (`platform.company.governance_set`) and the company's (`governance.platform.changed`, actor Platform) |
+| Risk owner records acceptance (`risk.ownerMayAccept`) | Never: as before, someone other than the owner, editor or submitter records it. With concurrence (the default on both tiers, and the loosest a Regulated company may choose): the owner records it, and it applies only when a Company Admin or Risk Analyst who did not own, edit, submit or record the risk concurs. Alone (Standard only): the owner records it within their own authority | Concurrence is a four-eyes request (`risk.owner-acceptance`) | Only for a residual within the owner's own authority (score 15 or less); above that the board path applies. Audited `risk.acceptance.concurrence_requested`, `approval.risk.owner-acceptance.*`, then `risk.accepted` naming the concurring person, or `risk.acceptance.concurrence_declined` |
+| Longest acceptance, review cadences (`risk.maxAcceptanceMonths`, `risk.reviewMonths*`) | As for any setting | As above | The acceptance date is checked against the company's maximum; the scheduler uses the cadences |
+
+Open for compliance review: whether "Alone" should exist at all for a regulated firm (it cannot be chosen on the Regulated tier); whether a loosening should also need the Company Owner when a delegate asks for it.
+

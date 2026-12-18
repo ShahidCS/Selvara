@@ -59,7 +59,9 @@ describe("2. the ladder's lowest rung is an authority level, never the risk's ow
   it("the rule already refuses the risk's owner (and its last editor or submitter), at every level", () => {
     expect(riskAcceptSodBlock(true)).toBe("Segregation of duties: you own, edited or submitted this risk, so a different person must record its acceptance.");
     expect(riskAcceptSodBlock(false)).toBeNull();
-    expect(src("server/ws/risk.ts")).toContain("refuse(riskAcceptSodBlock([r.ownerId, r.lastEditedById, r.submittedById].includes(me.id)));");
+    // owner decision 2026-12-18: whether the owner may record it is a governance setting (risk.ownerMayAccept, migration 0035); every other
+    // case is refused as before, and the editor or submitter never records it alone (companyOwner/governance tests cover the setting)
+    expect(src("server/ws/risk.ts")).toContain("if (!ownerPath) refuse(riskAcceptSodBlock(isOwner || contributed));");
   });
 });
 

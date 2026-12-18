@@ -1,0 +1,138 @@
+/* Governance settings registry (DECISIONS.md "Role journeys review" 1, 6, 7 and 8; ROLE_JOURNEYS_REVIEW.md section 13.2; migration 0035).
+   One catalogue of a company's policy choices, shared by the server (the control) and the screens (which only show it).
+
+   Three layers, strictest wins:
+   1. the plan tier (Standard or Regulated) gives each setting its default and, in Regulated, a limit: the least strict value allowed;
+   2. Selvara platform staff, per company, set the tier and may lock a setting at its current value (a regulator's requirement), through a
+      four-eyes platform request;
+   3. the Company Owner, or a company admin the owner delegated settings to, sets a value within the limit, unless it is locked.
+
+   Change control: tightening applies at once (one person, audited); loosening needs a reason of SETTING_LOOSEN_REASON_MIN characters and a
+   second company admin (never the requester). Deny by default: an unknown or invalid stored value reads as the strictest value. Phase 1 holds
+   the risk settings; later phases add the rest of the catalogue (review section 13.2). Draft for compliance review. */
+
+export type Tier = "standard" | "regulated";
+export const TIERS: Tier[] = ["standard", "regulated"];
+export const TIER_LABEL: Record<Tier, string> = { standard: "Standard", regulated: "Regulated" };
+export const isTier = (v: unknown): v is Tier => v === "standard" || v === "regulated";
+export type SettingValue = string | number;
+
+interface Base { key: string; area: string; label: string; help: string }
+/** A choice from a list, ordered strictest first. */
+export interface EnumDef extends Base { kind: "enum"; options: { value: string; label: string }[]; std: string; reg: string; limitReg?: string }
+/** A whole number in [min, max]; `stricter` says which way is stricter. */
+export interface IntDef extends Base { kind: "int"; min: number; max: number; unit: string; stricter: "lower" | "higher"; std: number; reg: number; limitReg?: number }
+export type SettingDef = EnumDef | IntDef;
+
+export const OWNER_ACCEPT = { never: "never", concurrence: "concurrence", alone: "alone" } as const;
+export type OwnerAccept = (typeof OWNER_ACCEPT)[keyof typeof OWNER_ACCEPT];
+
+export const GOVERNANCE: SettingDef[] = [
+  { key: "risk.ownerMayAccept", area: "Risk", kind: "enum", label: "The risk's owner may record its acceptance",
+    help: "Never: someone other than the owner records it. With concurrence: the owner records it and a Company Admin or Risk Analyst who did not own, edit or submit the risk concurs before it applies. Alone: the owner records it within their own authority.",
+    options: [{ value: "never", label: "Never" }, { value: "concurrence", label: "With second-line concurrence" }, { value: "alone", label: "Alone" }],
+    std: "concurrence", reg: "concurrence", limitReg: "concurrence" },
+  { key: "risk.maxAcceptanceMonths", area: "Risk", kind: "int", label: "Longest acceptance", unit: "months", min: 3, max: 24, stricter: "lower",
+    help: "How far ahead an acceptance may run before it expires and the risk is reviewed again.", std: 12, reg: 12, limitReg: 12 },
+  { key: "risk.reviewMonthsHigh", area: "Risk", kind: "int", label: "Review cadence, High and Extreme risks", unit: "months", min: 1, max: 12, stricter: "lower",
+    help: "The scheduler asks the owner to review an open High or Extreme risk this often.", std: 3, reg: 3, limitReg: 3 },
+  { key: "risk.reviewMonthsMedium", area: "Risk", kind: "int", label: "Review cadence, Medium risks", unit: "months", min: 1, max: 12, stricter: "lower",
+    help: "The scheduler asks the owner to review an open Medium risk this often.", std: 6, reg: 6, limitReg: 6 },
+  { key: "risk.reviewMonthsLow", area: "Risk", kind: "int", label: "Review cadence, Low risks", unit: "months", min: 1, max: 24, stricter: "lower",
+    help: "The scheduler asks the owner to review an open Low risk this often.", std: 12, reg: 12, limitReg: 12 },
+];
+export const SETTING_KEYS = GOVERNANCE.map((x) => x.key);
+export const settingDef = (key: string): SettingDef | undefined => GOVERNANCE.find((x) => x.key === key);
+export const SETTING_LOOSEN_REASON_MIN = 15;
+
+/** 0 is the strictest; -1 for a value the setting does not take. */
+export function strictRank(def: SettingDef, v: unknown): number {
+  if (def.kind === "enum") return def.options.findIndex((o) => o.value === v);
+  if (typeof v !== "number" || !Number.isInteger(v) || v < def.min || v > def.max) return -1;
+  return def.stricter === "lower" ? v - def.min : def.max - v;
+}
+export const validValue = (def: SettingDef, v: unknown): v is SettingValue => strictRank(def, v) >= 0;
+const strictest = (def: SettingDef): SettingValue => (def.kind === "enum" ? def.options[0].value : def.stricter === "lower" ? def.min : def.max);
+/** The least strict value the tier allows (Standard: the loosest option; Regulated: the limit, if any). */
+export function tierLimit(def: SettingDef, tier: Tier): SettingValue {
+  if (tier === "regulated" && def.limitReg !== undefined) return def.limitReg;
+  return def.kind === "enum" ? def.options[def.options.length - 1].value : def.stricter === "lower" ? def.max : def.min;
+}
+export const tierDefault = (def: SettingDef, tier: Tier): SettingValue => (tier === "regulated" ? def.reg : def.std);
+export const withinLimit = (def: SettingDef, tier: Tier, v: SettingValue): boolean => strictRank(def, v) >= 0 && strictRank(def, v) <= strictRank(def, tierLimit(def, tier));
+export type Change = "tighten" | "loosen" | "same";
+export function changeOf(def: SettingDef, from: SettingValue, to: SettingValue): Change {
+  const a = strictRank(def, from), b = strictRank(def, to);
+  return a === b ? "same" : b < a ? "tighten" : "loosen";
+}
+
+/** What a company stores (tenant_settings.governance): its own values with their version, and the admins the owner delegated settings to. */
+export interface StoredSetting { v: SettingValue; version: number; by: string; byId: string; at: number; reason?: string }
+export interface CompanyGovernance { values: Record<string, StoredSetting>; delegates: string[] }
+/** What the platform sets per company (governance_platform): the tier, and locks (key -> reason). */
+export interface PlatformGovernance { tier: Tier; locks: Record<string, string> }
+export const NO_GOVERNANCE: CompanyGovernance = { values: {}, delegates: [] };
+export const DEFAULT_PLATFORM: PlatformGovernance = { tier: "standard", locks: {} };
+
+/** A setting's value in force: the company's own (within the limit, unless locked) else the tier default; a stored value the setting does not
+ *  take reads as the strictest value (deny by default). A lock keeps the value in force when it was set; a lock with no company value keeps
+ *  the tier default. */
+export function effective(def: SettingDef, p: PlatformGovernance, c: CompanyGovernance): SettingValue {
+  const s = c.values[def.key];
+  if (s === undefined) return tierDefault(def, p.tier);
+  if (!validValue(def, s.v)) return strictest(def);
+  return withinLimit(def, p.tier, s.v) ? s.v : tierLimit(def, p.tier);
+}
+export const effectiveAll = (p: PlatformGovernance, c: CompanyGovernance): Record<string, SettingValue> => Object.fromEntries(GOVERNANCE.map((d) => [d.key, effective(d, p, c)]));
+/** Reads one setting from the values in force, falling back to the Standard default (for callers that hold no registry, such as the demo). */
+export function settingOf<T extends SettingValue>(values: Record<string, SettingValue> | null | undefined, key: string): T {
+  const def = settingDef(key)!; const v = values?.[key];
+  return (v !== undefined && validValue(def, v) ? v : def.std) as T;
+}
+
+/** Who may change the company's settings: the Company Owner, or an active admin the owner delegated settings to. */
+export const SETTINGS_WHO = "Only the Company Owner, or an admin the Company Owner delegated settings to, changes governance settings.";
+export const settingsEditor = (c: { isOwner: boolean; delegated: boolean; isAdmin: boolean }): boolean => c.isAdmin && (c.isOwner || c.delegated);
+
+/** Why this change cannot be asked for, or null. `from` is the value in force. */
+export function settingChangeBlock(c: { def: SettingDef | undefined; platform: PlatformGovernance; from: SettingValue | undefined; to: unknown; reason: string; pending: boolean }): string | null {
+  const { def } = c;
+  if (!def) return "Unknown setting.";
+  if (c.platform.locks[def.key] !== undefined) return `Selvara locked this setting for your company: ${c.platform.locks[def.key]}`;
+  if (!validValue(def, c.to)) return def.kind === "enum" ? "Choose one of the listed options." : `Choose a whole number of ${def.unit} from ${def.min} to ${def.max}.`;
+  if (!withinLimit(def, c.platform.tier, c.to)) return `Your plan (${TIER_LABEL[c.platform.tier]}) does not allow a value less strict than ${labelOf(def, tierLimit(def, c.platform.tier))}.`;
+  if (c.from !== undefined && changeOf(def, c.from, c.to) === "same") return "That is already the value in force.";
+  if (c.pending) return "A change to this setting is already awaiting approval.";
+  if (c.from !== undefined && changeOf(def, c.from, c.to) === "loosen" && c.reason.trim().length < SETTING_LOOSEN_REASON_MIN)
+    return `Loosening a setting needs a reason of at least ${SETTING_LOOSEN_REASON_MIN} characters.`;
+  return null;
+}
+export function labelOf(def: SettingDef, v: SettingValue): string {
+  if (def.kind === "enum") return def.options.find((o) => o.value === v)?.label ?? String(v);
+  return `${v} ${def.unit}`;
+}
+/** Locks a platform request may set: keys of the catalogue, each with a reason of at least 10 characters. */
+export function locksBlock(locks: unknown): string | null {
+  if (!locks || typeof locks !== "object" || Array.isArray(locks)) return "Locks must be a list of settings with a reason each.";
+  for (const [k, why] of Object.entries(locks as Record<string, unknown>)) {
+    if (!settingDef(k)) return `Unknown setting: ${k}.`;
+    if (typeof why !== "string" || why.trim().length < 10 || why.length > 300) return `Give the reason for locking ${settingDef(k)!.label} (10 to 300 characters).`;
+  }
+  return null;
+}
+/** The company's settings with `key` set to `v`, as a new version (who, when, why). */
+export function withSetting(c: CompanyGovernance, key: string, v: SettingValue, who: { by: string; byId: string }, at: number, reason?: string): CompanyGovernance {
+  const version = (c.values[key]?.version ?? 0) + 1;
+  return { ...c, values: { ...c.values, [key]: { v, version, by: who.by, byId: who.byId, at, ...(reason ? { reason } : {}) } } };
+}
+/** A stored governance document read defensively: anything not in the expected shape is left out (and the defaults apply). */
+export function companyGovernanceOf(raw: unknown): CompanyGovernance {
+  const o = (raw && typeof raw === "object" ? raw : {}) as { values?: unknown; delegates?: unknown };
+  const values = o.values && typeof o.values === "object" && !Array.isArray(o.values) ? (o.values as Record<string, StoredSetting>) : {};
+  const delegates = Array.isArray(o.delegates) ? o.delegates.filter((x): x is string => typeof x === "string") : [];
+  return { values, delegates };
+}
+export function platformGovernanceOf(raw: { tier?: unknown; locks?: unknown } | null | undefined): PlatformGovernance {
+  const locks = raw?.locks && typeof raw.locks === "object" && !Array.isArray(raw.locks) ? Object.fromEntries(Object.entries(raw.locks as Record<string, unknown>).filter(([, v]) => typeof v === "string")) as Record<string, string> : {};
+  return { tier: isTier(raw?.tier) ? raw!.tier as Tier : "standard", locks };
+}

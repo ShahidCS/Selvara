@@ -251,6 +251,12 @@ export function decideBoardEvidence(id: string, decision: "approve" | "reject", 
     return { ok: true };
   }, () => post<Res>(`/risks/${enc(id)}/board-evidence/decision`, { decision, reason: reasonIn }));
 }
+/** Governance (migration 0035, risk.ownerMayAccept "concurrence"): a Company Admin or Risk Analyst who did not own, edit, submit or record the
+ *  risk concurs with (or declines) its owner's acceptance. The server decides; the demonstration has no owner acceptance to concur with. */
+export function decideConcurrence(id: string, decision: "approve" | "reject", reasonIn: string): Promise<Res> {
+  return viaApi<Res>(() => ({ ok: false, msg: "The demonstration has no owner acceptance awaiting concurrence." }),
+    () => post<Res>(`/risks/${enc(id)}/concurrence/decision`, { decision, reason: reasonIn }));
+}
 /** The recorder can withdraw evidence that is still awaiting verification. */
 export function withdrawBoardEvidence(id: string): Promise<Res> {
   return viaApi<Res>(() => {

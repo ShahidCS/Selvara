@@ -15,7 +15,8 @@ import { checkPassword, POLICY } from "@/lib/credentials";
 import { IP_POLICY, LEVEL_LABEL, REPUTATION } from "@/lib/ipGuard";
 import { netCovers, trustedNetBlock, TRUSTED_NETS_MAX } from "@/lib/trustedNets";
 import { generateRecoveryCodes } from "@/lib/me";
-import { approvalBlock, normaliseName, INVITE_TTL_H, grantNeedsSecondAdmin, isAssignableRole, nameBlock, reasonBlock, ROLE_LABEL, ROLE_REQUEST_TTL_H, roleChangeBlock, roleChangeNeedsSecondAdmin, secondAdminBlock, deputyBlock, transferBlock, OWNER_KEEPS_ADMIN, PLATFORM_APPROVER, isAssisted, DESIGNATION_LABEL } from "@/lib/rules";
+import { changeOf, effective, GOVERNANCE, labelOf, SETTINGS_WHO, settingChangeBlock, settingDef, settingsEditor, tierDefault, tierLimit, withSetting, type SettingValue } from "@/lib/governance";
+import { approvalBlock, normaliseName, INVITE_TTL_H, grantNeedsSecondAdmin, isAssignableRole, nameBlock, reasonBlock, ROLE_LABEL, ROLE_REQUEST_TTL_H, roleChangeBlock, roleChangeNeedsSecondAdmin, secondAdminBlock, deputyBlock, transferBlock, OWNER_KEEPS_ADMIN, PLATFORM_APPROVER, isAssisted, DESIGNATION_LABEL, NEED_SECOND_ADMIN } from "@/lib/rules";
 import { isEmail } from "@/lib/security";
 import { domainAllowed, parseJoinDomains } from "@/lib/emailDomains";
 import { resolveRetention, retentionChange } from "@/lib/retention";
@@ -949,6 +950,61 @@ const ownerTransfer = admin(async (d, r, c) => {
   return { status: 202, body: { pending: true, id: ap, assisted } };
 });
 
+/* ---------- governance settings registry (migration 0035; lib/governance.ts; DECISIONS.md "Role journeys review" 6 to 8; SOD_MATRIX section 24) ---------- */
+const SETTING_KIND = "team-setting";
+/** The settings, each with its value in force, default, the tier's limit, any lock, its version and a pending change; who may change them. */
+const governanceGet = admin(async (d, _r, { p: me, company }) => {
+  const { company: c, platform: pl } = await d.dir.governanceOf(company.id, me.id); const now = d.now();
+  const owner = (await d.dir.designations(company.id, me.id)).owner;
+  const pend = (await d.dir.approvals(company.id, me.id)).filter((x) => x.kind === SETTING_KIND && x.status === "Pending" && x.expiresAt > now);
+  return ok({
+    tier: pl.tier, canEdit: settingsEditor({ isAdmin: true, isOwner: owner === me.id, delegated: c.delegates.includes(me.id) }), isOwner: owner === me.id, delegates: c.delegates,
+    settings: GOVERNANCE.map((def) => {
+      const st = c.values[def.key]; const p = pend.find((x) => x.subject === def.key);
+      return { ...def, value: effective(def, pl, c), default: tierDefault(def, pl.tier), limit: tierLimit(def, pl.tier), locked: pl.locks[def.key] ?? null,
+        version: st?.version ?? 0, setBy: st?.by ?? null, setAt: st?.at ?? null, reason: st?.reason ?? null,
+        pending: p ? { id: p.id, to: p.payload.to, requestedBy: p.requestedByName, expiresAt: p.expiresAt } : null };
+    }),
+  });
+});
+/** Tightening applies at once; loosening waits for a second company admin (never the requester). Configuration is never platform-assisted. */
+const governanceSet = admin(async (d, r, c) => {
+  const { p: me, company } = c; const key = s(r.path[2], 80); const def = settingDef(key); const reason = s(r.body.reason).trim(); const now = d.now();
+  const { company: gov, platform: pl } = await d.dir.governanceOf(company.id, me.id);
+  const owner = (await d.dir.designations(company.id, me.id)).owner;
+  if (!settingsEditor({ isAdmin: true, isOwner: owner === me.id, delegated: gov.delegates.includes(me.id) })) return err(403, SETTINGS_WHO);
+  const from = def ? effective(def, pl, gov) : undefined; const to = r.body.value;
+  const block = settingChangeBlock({ def, platform: pl, from, to, reason, pending: !!def && (await d.dir.pendingApproval(company.id, me.id, SETTING_KIND, def.key, now)) });
+  if (block) return err(!def ? 404 : pl.locks[key] !== undefined ? 409 : 400, block);
+  const value = to as SettingValue; const text = `${def!.label}: ${labelOf(def!, from!)} → ${labelOf(def!, value)}`;
+  if (changeOf(def!, from!, value) === "tighten") {
+    await d.dir.setGovernance(company.id, me.id, withSetting(gov, def!.key, value, { by: me.person, byId: me.id }, now, reason || undefined), now,
+      entry(d, r, actorOf(me, c.a), "governance.setting.changed", `${text}${reason ? `; reason: ${reason}` : ""}; tightened`));
+    return ok({ pending: false, value });
+  }
+  if (!(await secondAdmin(d, company.id, me.id))) return err(409, NEED_SECOND_ADMIN.replace(" while you have none, Selvara platform staff approve the invitation.", " Settings are never decided by Selvara staff."));
+  const title = `Loosen ${def!.label.toLowerCase()}: ${labelOf(def!, from!)} → ${labelOf(def!, value)}`;
+  const id = await d.dir.requestApproval(company.id, me.id, { kind: SETTING_KIND, title, subject: def!.key, payload: { key: def!.key, from, to: value, reason }, needs: 1, approverRoles: ["admin"], forbid: [], ttlMs: 72 * HOUR },
+    now, entry(d, r, actorOf(me, c.a), "approval.team-setting.requested", `${title}; reason: ${reason}`));
+  for (const x of await d.dir.admins(company.id, me.id)) if (x !== me.id) await notify(d, x, `${me.person} asked to loosen a governance setting of ${company.name}: ${def!.label}. A second admin decides it (Team & Rules › Requests).`);
+  return { status: 202, body: { pending: true, id } };
+});
+/** The Company Owner delegates managing settings to another active company admin, or takes it back. Audited; the admin is told. */
+const governanceDelegate = admin(async (d, r, c) => {
+  const { p: me, company } = c; const id = s(r.body.userId, 100); const on = r.body.delegated === true;
+  if ((await d.dir.designations(company.id, me.id)).owner !== me.id) return err(403, "Only the Company Owner delegates governance settings.");
+  if (!UUID_RE.test(id) || id === me.id) return err(id === me.id ? 409 : 404, id === me.id ? "The Company Owner manages settings already." : "Member not found.");
+  const m = await d.dir.membership(company.id, id); if (!m || m.status !== "Active") return err(404, "Member not found.");
+  if (on && m.role !== "admin") return err(409, "Only an active Company Admin can manage governance settings.");
+  const { company: gov } = await d.dir.governanceOf(company.id, me.id);
+  if (gov.delegates.includes(id) === on) return err(409, on ? "They already manage governance settings." : "They do not manage governance settings.");
+  const name = (await d.store.profileById(id))?.person ?? "";
+  const next = { ...gov, delegates: on ? [...gov.delegates, id] : gov.delegates.filter((x) => x !== id) };
+  await d.dir.setGovernance(company.id, me.id, next, d.now(), entry(d, r, actorOf(me, c.a), on ? "governance.delegate.added" : "governance.delegate.removed", name));
+  await notify(d, id, on ? `${me.person} asked you to manage the governance settings of ${company.name}.` : `${me.person} took back managing the governance settings of ${company.name}.`);
+  return ok({ delegates: next.delegates });
+});
+
 /** CSP violation reports from browsers (cspReport.ts, migration 0012). No sign-in and no origin check (the browser sends them on its own);
  *  at most CSP_PER_HOUR requests an hour from one address are looked at. Always 204: a sender learns nothing, and nothing is echoed. */
 const cspIn: H = async (d, r) => {
@@ -973,7 +1029,7 @@ export const ROUTES: Record<string, H> = {
   "GET team/retention": retentionGet, "POST team/retention/:id": retentionSet, "POST team/retention/:id/:action": retentionHold,
   "GET team/trusted-networks": netList, "POST team/trusted-networks": netRequest, "DELETE team/trusted-networks/:id": netRemove,
   "POST team/members/:id/role": roleChange, "GET team/approvals": approvalList, "POST team/approvals/:id/:decision": approvalDecide,
-  "GET team/owner": ownerGet, "POST team/deputy": deputySet, "POST team/owner-transfer": ownerTransfer,
+  "GET team/owner": ownerGet, "GET team/governance": governanceGet, "POST team/governance/delegates": governanceDelegate, "POST team/governance/:key": governanceSet, "POST team/deputy": deputySet, "POST team/owner-transfer": ownerTransfer,
   "GET team/invitations": inviteList, "POST team/invitations": inviteCreate, "POST team/invitations/:id/:action": inviteAction,
   "POST csp-report": cspIn, "GET admin/security/csp-reports": cspList,
 };

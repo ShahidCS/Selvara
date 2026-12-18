@@ -6,10 +6,11 @@ import { scalarText } from "@/server/text";
 import { sendMail } from "./mail";
 import { approvalBlock, companyBlock, elevationBlock, reasonBlock } from "@/lib/rules";
 import { isEmail } from "@/lib/security";
+import { GOVERNANCE, isTier, locksBlock, tierDefault, tierLimit } from "@/lib/governance";
 import type { Ctx, Req, Res } from "./core";
 import type { ApprovalRow, Log, Outcome } from "./directory";
 import type { AuditRow, Deps, Profile } from "./types";
-import { ASSIST_REFUSED, REINVITE_KIND, type PlatformAuditRow, type PlatformKind, type ReinviteOpenInvite } from "./platform";
+import { ASSIST_REFUSED, GOVERNANCE_KIND, REINVITE_KIND, type PlatformAuditRow, type PlatformKind, type ReinviteOpenInvite } from "./platform";
 import { applyGroup8, group8Check } from "./admin8";
 import { openClosure, pstoreOf as closurePstore } from "./closure";
 import { logSecurityEvent } from "./errors";
@@ -166,6 +167,35 @@ export function adminRoutes(h: AdminHelpers): Record<string, H> {
     const title = `${action === "suspend" ? "Suspend" : "Reactivate"} company ${co.ref} (${co.name})`;
     const id = await d.plat.requestApproval(c.p.id, { kind, title, subject: co.id, payload: { companyId: co.id, ref: co.ref, reason }, ttlMs: 24 * HOUR },
       now, h.entry(d, r, c.p, c.a, `approval.${kind}.requested`, `${title}; reason: ${reason}`));
+    return { status: 202, body: { pending: true, id } };
+  });
+
+  /* ---------- governance per company (migration 0035; SOD_MATRIX section 24) ---------- */
+  /** The company's plan tier and locked settings, with each setting's default and limit under that tier. Platform staff; never the company's
+   *  own values (they are company data). */
+  const governanceGet = staff(async (d, r, c) => {
+    const co = (await d.plat.companies(c.p.id, d.now())).find((x) => x.ref === s(r.path[2], 40).toLowerCase()); if (!co) return err(404, "Company not found.");
+    const g = await d.plat.companyGovernance(c.p.id, co.id);
+    return ok({ ref: co.ref, company: co.name, tier: g.tier, locks: g.locks,
+      pending: await d.plat.pendingApproval(c.p.id, GOVERNANCE_KIND, co.id, d.now()),
+      settings: GOVERNANCE.map((def) => ({ key: def.key, area: def.area, label: def.label, default: tierDefault(def, g.tier), limit: tierLimit(def, g.tier), locked: g.locks[def.key] ?? null })) });
+  });
+  /** Asks to set the company's tier and locks; a second elevated super admin approves, and only then does it apply (both logs). */
+  const governanceRequest = elevated(async (d, r, c) => {
+    const now = d.now(); const co = (await d.plat.companies(c.p.id, now)).find((x) => x.ref === s(r.path[2], 40).toLowerCase()); if (!co) return err(404, "Company not found.");
+    if (co.status === "Closed") return err(409, "The company is closed.");
+    const tier = r.body.tier; if (!isTier(tier)) return err(400, "Choose the Standard or Regulated tier.");
+    const locks = r.body.locks ?? {}; const bad = locksBlock(locks); if (bad) return err(400, bad);
+    const reason = s(r.body.reason).trim(); const short = reasonBlock(reason); if (short) return err(400, short);
+    const cur = await d.plat.companyGovernance(c.p.id, co.id);
+    const same = cur.tier === tier && JSON.stringify(Object.entries(cur.locks).sort()) === JSON.stringify(Object.entries(locks as Record<string, string>).map(([k, v]) => [k, v.trim()]).sort());
+    if (same) return err(409, "That is already the company's tier and locks.");
+    if (await d.plat.pendingApproval(c.p.id, GOVERNANCE_KIND, co.id, now)) return err(409, "A governance request for this company is already pending.");
+    const none = await needSecond(d, c); if (none) return err(409, none);
+    const clean = Object.fromEntries(Object.entries(locks as Record<string, string>).map(([k, v]) => [k, v.trim()]));
+    const title = `Set governance of ${co.ref} (${co.name}): ${tier} tier, ${Object.keys(clean).length} locked`;
+    const id = await d.plat.requestApproval(c.p.id, { kind: GOVERNANCE_KIND, title, subject: co.id, payload: { companyId: co.id, ref: co.ref, tier, locks: clean, reason }, ttlMs: 24 * HOUR },
+      now, h.entry(d, r, c.p, c.a, `approval.${GOVERNANCE_KIND}.requested`, `${title}; reason: ${reason}`));
     return { status: 202, body: { pending: true, id } };
   });
 
@@ -365,7 +395,7 @@ export function adminRoutes(h: AdminHelpers): Record<string, H> {
   return {
     "GET admin/audit/checkpoints": checkpointList, "GET admin/audit/checkpoints/:date": checkpointGet, "POST admin/audit/checkpoints/verify": checkpointVerify,
     "GET admin/elevation": elevationGet, "POST admin/elevation/challenge": elevationChallenge, "POST admin/elevation": elevationStart, "POST admin/elevation/end": elevationEnd,
-    "GET admin/companies": companyList, "POST admin/companies": companyCreate, "POST admin/companies/:ref/:action": companyAction,
+    "GET admin/companies": companyList, "POST admin/companies": companyCreate, "GET admin/companies/:ref/governance": governanceGet, "POST admin/companies/:ref/governance": governanceRequest, "POST admin/companies/:ref/:action": companyAction,
     "GET admin/assisted-requests": assistList, "POST admin/assisted-requests/:id/:decision": assistDecide, "GET admin/approvals": approvalList, "POST admin/approvals/:id/:decision": approvalDecide, "GET admin/audit": auditList, "POST admin/audit/verify": auditVerify,
     "GET admin/audit/ropa": ropaGet, "GET admin/audit/export-requests": exportList, "POST admin/audit/export-requests": exportRequest, "POST admin/audit/export-requests/:id/download": exportDownload,
     "POST admin/audit/export-requests/:id/withdraw": exportWithdraw,

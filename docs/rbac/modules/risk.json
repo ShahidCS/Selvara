@@ -1045,8 +1045,8 @@
         },
         {
           "file": "front-end/src/server/ws/risk.ts",
-          "find": "refuse(riskAcceptSodBlock([r.ownerId, r.lastEditedById, r.submittedById].includes(me.id)));",
-          "what": "acceptor is not owner, last editor or submitter"
+          "find": "if (!ownerPath) refuse(riskAcceptSodBlock(isOwner || contributed));",
+          "what": "acceptor is not owner, last editor or submitter, unless the company lets the owner accept (risk.ownerMayAccept, with concurrence by default)"
         },
         {
           "file": "front-end/src/server/ws/risk.ts",

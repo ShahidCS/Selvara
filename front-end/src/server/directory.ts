@@ -2,6 +2,7 @@
    query as `selvara_app` inside a transaction that carries the person and, where one is chosen, the company (db.ts), so row level security
    refuses another company's rows even if a query here forgot its filter. Changes write their audit entry in the same transaction.
    MemoryDirectory is the stand-in for the server tests. */
+import { companyGovernanceOf, DEFAULT_PLATFORM, effective, labelOf, NO_GOVERNANCE, platformGovernanceOf, settingDef, validValue, withinLimit, withSetting, type CompanyGovernance, type PlatformGovernance, type SettingValue } from "@/lib/governance";
 import { resolveRetention, retentionDef, type RetentionSettings } from "@/lib/retention";
 import { approvalBlock, INVITE_TTL_H, isDesignation, successorOf, withdrawBlock, type Designation } from "@/lib/rules";
 import { trustedNetBlock } from "@/lib/trustedNets";
@@ -19,7 +20,7 @@ export type ApprovalStatus = "Pending" | "Approved" | "Rejected" | "Withdrawn" |
 export interface ApprovalVote { by: string; byName: string; at: number; reason: string }
 /** A four-eyes request in a company (approvals and approval_votes, migration 0003). `subject` is the member's id (team-role) or email (team-invite). */
 export interface ApprovalRow { id: string; kind: string; title: string; subject: string | null; payload: Record<string, unknown>; needs: number; approverRoles: string[]; forbid: string[]; requestedBy: string; requestedByName: string; status: ApprovalStatus; createdAt: number; expiresAt: number; decidedReason?: string; votes: ApprovalVote[] }
-export interface NewApproval { kind: "team-role" | "team-invite" | "team-owner" | "team-retention" | "team-hold" | "team-network"; title: string; subject: string; payload: Record<string, unknown>; needs: 1 | 2; approverRoles: string[]; forbid: string[]; ttlMs: number }
+export interface NewApproval { kind: "team-role" | "team-invite" | "team-owner" | "team-setting" | "team-retention" | "team-hold" | "team-network"; title: string; subject: string; payload: Record<string, unknown>; needs: 1 | 2; approverRoles: string[]; forbid: string[]; ttlMs: number }
 /** GAP-064: one of a company's trusted office networks, approved by a second company admin (migration 0029; lib/trustedNets.ts). */
 export interface TrustedNetRow { id: string; net: string; label: string; requestedBy: string; approvedBy: string; at: number }
 export type InvitationStatus = "Pending" | "Accepted" | "Revoked" | "Expired";
@@ -56,6 +57,10 @@ export interface Directory {
   companyStatus(tenantId: string): Promise<string | null>;
   setJoinDomains(tenantId: string, actorId: string, domains: string[], at: number, entry: AuditRow): Promise<void>;
   /** EDGE-19: the company's stored retention settings and legal holds (migration 0016; lib/retention.ts resolves them against the defaults). */
+  /** Migration 0035: the company's governance settings and what the platform set for it (tier, locks). */
+  governanceOf(tenantId: string, actorId: string): Promise<{ company: CompanyGovernance; platform: PlatformGovernance }>;
+  /** Writes the company's governance document (a tightening, or the delegates), with its entry, in one transaction. */
+  setGovernance(tenantId: string, actorId: string, next: CompanyGovernance, at: number, entry: AuditRow): Promise<void>;
   retentionOf(tenantId: string, actorId: string): Promise<RetentionSettings>;
   /** Replaces one kind's stored entry (null removes it), with its audit entry, in one transaction. */
   setRetentionEntry(tenantId: string, actorId: string, kind: string, value: RetentionSettings[string] | null, at: number, entry: AuditRow): Promise<void>;
@@ -107,7 +112,7 @@ export interface Directory {
  *  taken before the vote, so the vote and the change are undone together. */
 export class ApplyConflict extends Error {}
 /** The request kinds Team & Rules decides; other modules' requests are never decided through it. */
-export const TEAM_KINDS = ["team-role", "team-invite", "team-owner", "team-retention", "team-hold", "team-network"];
+export const TEAM_KINDS = ["team-role", "team-invite", "team-owner", "team-setting", "team-retention", "team-hold", "team-network"];
 /** GAP-065: the most requests, and the most invitations, one Team sweep marks; the rest wait for the next read. */
 export const TEAM_SWEEP_MAX = 50;
 const INVITE_MS = INVITE_TTL_H * 3600_000;
@@ -200,6 +205,19 @@ export class PgDirectory implements Directory {
     // row level security lets a company context read its own tenants row (0003 app_tenants)
     const r = await this.db.tx({ tenantId, userId: null }, (q) => q.query<{ status: string }>("select status from tenants where id = $1", [tenantId]));
     return r[0]?.status ?? null;
+  }
+  async governanceOf(tenantId: string, actorId: string) {
+    return this.db.tx({ tenantId, userId: actorId }, async (q) => {
+      const c = await q.query<{ governance: unknown }>("select governance from tenant_settings where tenant_id = $1", [tenantId]);
+      const p = await q.query<{ tier: string; locks: unknown }>("select tier, locks from governance_platform where tenant_id = $1", [tenantId]);
+      return { company: companyGovernanceOf(c[0]?.governance), platform: platformGovernanceOf(p[0] ?? null) };
+    });
+  }
+  async setGovernance(tenantId: string, actorId: string, next: CompanyGovernance, at: number, entry: AuditRow) {
+    await this.db.tx({ tenantId, userId: actorId }, async (q) => {
+      await writeGovernance(q, tenantId, actorId, next, at);
+      await q.query(auditSql, auditArgs(entry));
+    });
   }
   async retentionOf(tenantId: string, actorId: string) {
     const r = await this.db.tx({ tenantId, userId: actorId }, (q) => q.query<{ retention: RetentionSettings }>("select retention from tenant_settings where tenant_id = $1", [tenantId]));
@@ -462,6 +480,12 @@ async function applyPg(q: Tx, tenantId: string, a: ApprovalRow, at: number, log:
     if (!now.length) throw new ApplyConflict("The new Company Owner is no longer an active admin. Reject this request.");
     await q.query("select set_config('app.designating', '', true)");
     await q.query(auditSql, auditArgs(log("company.owner.transferred", `${p.fromName} → ${p.toName}; requested by ${a.requestedByName}, approved by ${approvers}`)));
+  } else if (a.kind === "team-setting") {
+    const cur = companyGovernanceOf((await q.query<{ governance: unknown }>("select governance from tenant_settings where tenant_id = $1 for update", [tenantId]))[0]?.governance);
+    const plat = platformGovernanceOf((await q.query<{ tier: string; locks: unknown }>("select tier, locks from governance_platform where tenant_id = $1", [tenantId]))[0] ?? null);
+    const r = applySettingApproval(a, cur, plat, approvers, at);
+    await writeGovernance(q, tenantId, a.requestedBy, r.value, at);
+    await q.query(auditSql, auditArgs(log("governance.setting.changed", r.target)));
   } else if (a.kind === "team-retention" || a.kind === "team-hold") {
     const cur = (await q.query<{ retention: RetentionSettings }>("select retention from tenant_settings where tenant_id = $1 for update", [tenantId]))[0]?.retention ?? {};
     const r = applyRetentionApproval(a, cur, approvers);
@@ -489,6 +513,22 @@ export function applyNetworkApproval(a: ApprovalRow, cur: TrustedNetRow[], appro
   return { value: [...cur, added], action: "team.network.trusted", target: `${net} (${label}); requested by ${a.requestedByName}, approved by ${approvers}` };
 }
 /** Writes one kind's entry of a company's retention settings (null removes it). */
+async function writeGovernance(q: Tx, tenantId: string, actorId: string, next: CompanyGovernance, at: number) {
+  await q.query(`insert into tenant_settings (tenant_id, governance, updated_by, updated_ms) values ($1, $2::jsonb, $3, $4)
+    on conflict (tenant_id) do update set governance = excluded.governance, updated_by = excluded.updated_by, updated_ms = excluded.updated_ms, version = tenant_settings.version + 1`,
+    [tenantId, JSON.stringify(next), actorId, at]);
+}
+/** What an approved loosening changes: the value in force must still be the one the request started from (else it is rejected and asked again). */
+export function applySettingApproval(a: ApprovalRow, cur: CompanyGovernance, platform: PlatformGovernance, approvers: string, at: number): { value: CompanyGovernance; target: string } {
+  const p = a.payload; const def = settingDef(String(p.key));
+  if (!def) throw new ApplyConflict("Unknown setting. Reject this request.");
+  if (platform.locks[def.key] !== undefined) throw new ApplyConflict("Selvara locked this setting since the request. Reject this request.");
+  const to = p.to as SettingValue;
+  if (!validValue(def, to) || !withinLimit(def, platform.tier, to)) throw new ApplyConflict("The plan no longer allows this value. Reject this request.");
+  if (effective(def, platform, cur) !== p.from) throw new ApplyConflict("The setting changed since the request. Reject this request and ask again.");
+  return { value: withSetting(cur, def.key, to, { by: a.requestedByName, byId: a.requestedBy }, at, String(p.reason ?? "")),
+    target: `${def.label}: ${labelOf(def, p.from as SettingValue)} → ${labelOf(def, to)}; reason: ${p.reason}; requested by ${a.requestedByName}, approved by ${approvers}` };
+}
 async function writeRetention(q: Tx, tenantId: string, actorId: string, kind: string, value: RetentionSettings[string] | null, at: number) {
   await q.query(`insert into tenant_settings (tenant_id, retention, updated_by, updated_ms) values ($1, case when $3::jsonb is null then '{}'::jsonb else jsonb_build_object($2::text, $3::jsonb) end, $4, $5)
     on conflict (tenant_id) do update set retention = case when $3::jsonb is null then tenant_settings.retention - $2::text else jsonb_set(tenant_settings.retention, array[$2::text], $3::jsonb) end,
@@ -581,6 +621,15 @@ export class MemoryDirectory implements Directory {
   joinDomains = new Map<string, string[]>();
   retention = new Map<string, RetentionSettings>();
   nets = new Map<string, TrustedNetRow[]>();
+  governance = new Map<string, CompanyGovernance>();
+  /** What the platform set per company (governance_platform, 0035): written by MemoryPlatform when a platform-governance request is approved. */
+  govPlatform = new Map<string, PlatformGovernance>();
+  async governanceOf(tenantId: string) {
+    return { company: structuredClone(this.governance.get(tenantId) ?? NO_GOVERNANCE), platform: structuredClone(this.govPlatform.get(tenantId) ?? DEFAULT_PLATFORM) };
+  }
+  async setGovernance(tenantId: string, _actorId: string, next: CompanyGovernance, _at: number, entry: AuditRow) {
+    this.governance.set(tenantId, structuredClone(next)); await this.store.audit(entry);
+  }
   async retentionOf(tenantId: string) { return structuredClone(this.retention.get(tenantId) ?? {}); }
   async setRetentionEntry(tenantId: string, _actorId: string, kind: string, value: RetentionSettings[string] | null, _at: number, entry: AuditRow) {
     const cur = this.retention.get(tenantId) ?? {}; if (value) cur[kind] = structuredClone(value); else delete cur[kind]; this.retention.set(tenantId, cur); await this.store.audit(entry);
@@ -648,7 +697,9 @@ export class MemoryDirectory implements Directory {
       from.designation = null; to.designation = "owner";
     }
     let retention: ReturnType<typeof applyRetentionApproval> | null = null; let network: ReturnType<typeof applyNetworkApproval> | null = null;
+    let setting: ReturnType<typeof applySettingApproval> | null = null;
     try {
+      if (a.kind === "team-setting") setting = applySettingApproval(a, this.governance.get(tenantId) ?? NO_GOVERNANCE, this.govPlatform.get(tenantId) ?? DEFAULT_PLATFORM, names(a, who), at);
       if (a.kind === "team-retention" || a.kind === "team-hold") retention = applyRetentionApproval(a, this.retention.get(tenantId) ?? {}, names(a, who));
       if (a.kind === "team-network") network = applyNetworkApproval(a, this.nets.get(tenantId) ?? [], names(a, who), at);
     } catch (e) { if (e instanceof ApplyConflict) return { ok: false, code: 409, error: e.message }; throw e; }
@@ -656,6 +707,7 @@ export class MemoryDirectory implements Directory {
     await this.store.audit(log(`approval.${a.kind}.approved`, `${a.title} (${a.id}); reason: ${reason}`));
     if (a.kind === "team-role") { await this.store.audit(log("member.role.changed", `${p.name}: ${p.from} → ${p.to}; requested by ${a.requestedByName}, approved by ${approvers}`)); await this.succession(tenantId, at, p.from === "admin" && lostOwner === String(p.userId) ? lostOwner : undefined); }
     else if (a.kind === "team-owner") await this.store.audit(log("company.owner.transferred", `${p.fromName} → ${p.toName}; requested by ${a.requestedByName}, approved by ${approvers}`));
+    else if (setting) { this.governance.set(tenantId, setting.value); await this.store.audit(log("governance.setting.changed", setting.target)); }
     else if (network) { this.nets.set(tenantId, network.value); await this.store.audit(log(network.action, network.target)); }
     else if (retention) { const cur = this.retention.get(tenantId) ?? {}; if (retention.value) cur[String(p.id)] = retention.value; else delete cur[String(p.id)]; this.retention.set(tenantId, cur); await this.store.audit(log(retention.action, retention.target)); }
     else { const iid = await this.addInvite(tenantId, a.requestedBy, { email: String(p.email), role: String(p.role), tokenHash: null, approvalId: a.id }, at); await this.store.audit(log("member.invited", `${p.email} (${p.role}); ${iid}; requested by ${a.requestedByName}, approved by ${approvers}`)); }

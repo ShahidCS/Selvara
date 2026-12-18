@@ -71,7 +71,7 @@ function AcceptForm({ id, needAuth, scRes, block, onDone }: { id: string; needAu
           <dt style={{ color: "var(--muted)" }}>This rating requires</dt><dd style={{ margin: 0 }}>{riskAuthorityText(needAuth)}</dd>
         </dl>
       )}
-      <label className="field" style={{ flex: "0 0 auto", margin: 0, maxWidth: 220 }}><span className="flab">Valid until (max 12 months)</span><input className="input" type="date" id="rk-acc-until" disabled={off} value={until} onChange={(e) => setUntil(e.target.value)} /></label>
+      <label className="field" style={{ flex: "0 0 auto", margin: 0, maxWidth: 220 }}><span className="flab">Valid until (within the company maximum)</span><input className="input" type="date" id="rk-acc-until" disabled={off} value={until} onChange={(e) => setUntil(e.target.value)} /></label>
       <label className="field" style={{ margin: 0 }}><span className="flab">{board ? <>Reason (at least 20 characters) <Req /></> : <>Rationale <Req /></>}</span><textarea className="input" id="rk-acc-why" rows={2} maxLength={1000} disabled={off} style={{ resize: "vertical" }} value={why} onChange={(e) => setWhy(e.target.value)} /></label>
       <label className="field" style={{ margin: 0 }}><span className="flab">Compensating controls</span><input className="input" id="rk-acc-comp" maxLength={500} disabled={off} value={comp} onChange={(e) => setComp(e.target.value)} /></label>
       <div id="rk-acc-err" role="alert" style={{ ...errStyle, display: err ? "block" : "none" }}>{err}</div>
@@ -81,7 +81,41 @@ function AcceptForm({ id, needAuth, scRes, block, onDone }: { id: string; needAu
   );
 }
 
+/** Governance (0035): an acceptance the risk's owner recorded, waiting for a second-line person to concur. The server checks every rule. */
+function ConcurBox({ r }: { r: any }) {
+  const L = useLayer(); const role = useApp((x) => x.role);
+  const [reason, setReason] = useState("");
+  const p = r.pendingAcceptance;
+  const block = sodReason("you recorded, own or edited this risk, so you cannot concur with its acceptance", p.recordedBy, r.owner, r.lastEditedBy, r.submittedBy)
+    || (hasRole(role, "admin", "analyst") ? null : "A Company Admin or Risk Analyst concurs.");
+  const decide = (d: "approve" | "reject") => attemptR(L, async () => {
+    const res = await svc.decideConcurrence(r.id, d, reason);
+    if (!res.ok) { L.toast(res.msg || "Something went wrong. Please try again.", false); return; }
+    L.toast(d === "approve" ? "You concurred. Risk " + r.id + " accepted." : "You did not concur. The acceptance did not take effect."); setReason(""); bumpData();
+  });
+  return (
+    <div style={{ background: "var(--warn-bg)", borderRadius: 12, padding: 12, fontSize: ".8125rem", display: "flex", flexDirection: "column", gap: 6 }}>
+      <div><Chip cls="warn" icon="clock">Awaiting second-line concurrence</Chip></div>
+      <div className="strong">Accepted by its owner, {p.by}</div>
+      <div>Rationale: {p.note}</div>
+      <div style={{ fontSize: ".75rem", color: "var(--muted)" }}>Valid until {p.until} · request {p.approvalId}. Your company lets the risk owner record its acceptance when a Company Admin or Risk Analyst who did not own, edit or submit it concurs. It is not effective until then.</div>
+      {hasRole(role, "admin", "analyst") ? (
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "flex-end" }}>
+          <label className="field" style={{ flex: "1 1 220px", margin: 0 }}><span className="flab">Reason (at least 10 characters)</span><input className="input" id="rk-cc-reason" maxLength={300} value={reason} onChange={(e) => setReason(e.target.value)} /></label>
+          <button className="btn btn-primary btn-decide sm" disabled={!!block} title={block || undefined} onClick={() => decide("approve")}>Concur</button>
+          <button className="btn btn-secondary sm" disabled={!!block} title={block || undefined} onClick={() => decide("reject")}>Do not concur</button>
+        </div>
+      ) : null}
+      {block ? <div style={{ fontSize: ".75rem", color: "var(--muted)" }}>{block}</div> : null}
+    </div>
+  );
+}
+
 function VerifyBox({ r }: { r: any }) {
+  return r.pendingAcceptance?.ownerAccepted === "concurrence" ? <ConcurBox r={r} /> : <BoardVerifyBox r={r} />;
+}
+
+function BoardVerifyBox({ r }: { r: any }) {
   const L = useLayer(); const role = useApp((x) => x.role);
   const [reason, setReason] = useState("");
   const p = r.pendingAcceptance; const ev = p.board;

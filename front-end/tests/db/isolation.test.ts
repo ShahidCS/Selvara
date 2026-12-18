@@ -2124,6 +2124,57 @@ describe.runIf(!!URL_)("tenant isolation in the database (row level security)", 
     });
   });
 
+  describe("governance settings registry (0035)", () => {
+    // a company of its own: two admins; Zoe and Yan are platform super admins with live elevations
+    const G = randomUUID(); let gia = "", hal = "", zoe = "", yan = "";
+    let dir: PgDirectory; let plat: PgPlatform;
+    const log = (actorId: string, tenantId: string | null = G) => (action: string, target: string): AuditRow => ({ at: now, actor: "Someone", actorId, tenantId, action, target, cat: "Access", space: tenantId ? "ws" : "admin", ip: "198.51.100.7" });
+    beforeAll(async () => {
+      dir = new PgDirectory(app); plat = new PgPlatform(app);
+      [gia, hal, zoe, yan] = [randomUUID(), randomUUID(), randomUUID(), randomUUID()];
+      for (const [id, email, person] of [[gia, "gia@g.example.test", "Gia Lowe"], [hal, "hal@g.example.test", "Hal Byrne"], [zoe, "zoe@platform.example.test", "Zoe Kerr"], [yan, "yan@platform.example.test", "Yan Ortiz"]]) {
+        await admin.query("insert into auth.users (id, email) values ($1, $2)", [id, email]);
+        await admin.query("insert into public.profiles (id, email, person, status, requested_ms) values ($1, $2, $3, 'Active', $4)", [id, email, person, now]);
+      }
+      await admin.query("insert into public.platform_staff (user_id, role, created_ms) values ($1, 'super', $3), ($2, 'super', $3)", [zoe, yan, now]);
+      await admin.query("insert into public.elevations (user_id, reason, ticket, started_ms, expires_ms) values ($1, 'Setting a customer tier', 'OPS-35', $3, $4), ($2, 'Setting a customer tier', 'OPS-35', $3, $4)", [zoe, yan, Date.now() - 1000, Date.now() + 1800_000]);
+      await admin.query("insert into public.tenants (id, ref, name, created_ms) values ($1, 'cust-gov', 'Company G', $2)", [G, now]);
+      await admin.query("insert into public.memberships (tenant_id, user_id, role, status, created_ms) values ($1, $2, 'admin', 'Active', $4), ($1, $3, 'admin', 'Active', $4)", [G, gia, hal, now]);
+    });
+
+    it("a company's settings: written by its admins through row level security; another company reads and writes nothing", async () => {
+      expect(await dir.governanceOf(G, gia)).toEqual({ company: { values: {}, delegates: [] }, platform: { tier: "standard", locks: {} } });
+      await dir.setGovernance(G, gia, { values: { "risk.maxAcceptanceMonths": { v: 6, version: 1, by: "Gia Lowe", byId: gia, at: now } }, delegates: [hal] }, now, log(gia)("governance.setting.changed", "tightened"));
+      expect((await dir.governanceOf(G, gia)).company.values["risk.maxAcceptanceMonths"].v).toBe(6);
+      expect((await app.tx(ctxA(), (q) => q.query("select governance from tenant_settings where tenant_id = $1", [G])))).toEqual([]); // another company
+      expect(await code(admin.query("update public.tenant_settings set governance = '[]'::jsonb where tenant_id = $1", [G]))).toMatch(/tenant_settings_governance_check/);
+      // the platform row: never written by the company, not even its own row
+      expect(await code(app.tx({ tenantId: G, userId: gia }, (q) => q.query("insert into governance_platform (tenant_id, tier, updated_ms) values ($1, 'standard', $2)", [G, now])))).toBe("42501");
+    });
+
+    it("a loosening applies when a second admin approves, only from the value in force when it was asked", async () => {
+      const ask = () => dir.requestApproval(G, gia, { kind: "team-setting", title: "Loosen", subject: "risk.maxAcceptanceMonths", payload: { key: "risk.maxAcceptanceMonths", from: 6, to: 12, reason: "Committee agreed in December" }, needs: 1, approverRoles: ["admin"], forbid: [], ttlMs: 3600_000 }, now, log(gia)("approval.team-setting.requested", "Loosen"));
+      const id = await ask();
+      expect(await dir.decideApproval(G, { id: hal, role: "admin" }, id, true, "Agreed in the committee", now, log(hal))).toEqual({ ok: true, status: "Approved" });
+      expect((await dir.governanceOf(G, gia)).company.values["risk.maxAcceptanceMonths"]).toMatchObject({ v: 12, version: 2, byId: gia });
+      const stale = await ask(); // asked from 6, but 12 is in force now
+      expect(await dir.decideApproval(G, { id: hal, role: "admin" }, stale, true, "Agreed in the committee", now, log(hal))).toEqual(expect.objectContaining({ ok: false, code: 409 }));
+    });
+
+    it("platform_set_governance: only for an approved request, by the super admin who approved it, and the company's log records it", async () => {
+      const id = await plat.requestApproval(zoe, { kind: "platform-governance", title: "Set governance", subject: G, payload: { companyId: G, ref: "cust-gov", tier: "regulated", locks: { "risk.maxAcceptanceMonths": "Required by the regulator" }, reason: "Signed the regulated plan" }, ttlMs: 3600_000 }, now, log(zoe, null)("approval.platform-governance.requested", "Set governance"));
+      expect(await code(app.tx({ tenantId: null, userId: zoe, platform: true }, (q) => q.query("select platform_set_governance($1)", [id])))).toBe("42501"); // not approved yet
+      expect(await plat.decideApproval({ id: zoe, role: "super" }, id, true, "Checked the order form", now, log(zoe, null))).toEqual(expect.objectContaining({ ok: false })); // the requester
+      expect(await plat.decideApproval({ id: yan, role: "super" }, id, true, "Checked the order form", now, log(yan, null))).toEqual({ ok: true, status: "Approved" });
+      expect((await dir.governanceOf(G, gia)).platform).toEqual({ tier: "regulated", locks: { "risk.maxAcceptanceMonths": "Required by the regulator" } });
+      expect(await plat.companyGovernance(zoe, G)).toEqual({ tier: "regulated", locks: { "risk.maxAcceptanceMonths": "Required by the regulator" } });
+      expect((await admin.query("select actor, target from public.audit_log where tenant_id = $1 and action = 'governance.platform.changed'", [G])).rows).toEqual([{ actor: "Platform", target: `Plan tier standard → regulated; locked: risk.maxAcceptanceMonths; set by Selvara platform staff (${id})` }]);
+      // applied once, by the approver only, with the request's own values: nothing to pass in, nothing to apply again
+      for (const who of [yan, zoe]) expect(await code(app.tx({ tenantId: null, userId: who, platform: true }, (q) => q.query("select platform_set_governance($1)", [id])))).toBe("42501");
+      expect((await dir.governanceOf(G, gia)).platform.tier).toBe("regulated");
+    });
+  });
+
   describe("schema check and request context", () => {
     it("works at the current schema and fails closed when the database is older than the code", async () => {
       expect(await app.schemaVersion()).toBe(SCHEMA_VERSION);
