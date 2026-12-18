@@ -487,3 +487,10 @@ Not yet: an email before an NDA acceptance lapses (the person sees "accept again
 | 15 Access recertification | Opens an access review (created by "System") of all accounts every `access.recertMonths` (governance setting: 12, 6 on Regulated and at most 6 there), and of privileged accounts every quarter. Not when a review of that scope was already started in the period; one of all accounts covers privileged accounts. A scope with more than 5,000 accounts is refused, and the admins are told. | Every Keep or Revoke decision, and completing the review: someone other than its creator when it holds privileged accounts. The system is the creator, so any admin may complete it. |
 
 Each announcement goes once per date and stage, and each is in the company's audit log. Not yet: a pre-filled reassessment questionnaire waiting for approval (job 12 announces only).
+
+## 30. Outside files and auditor exports by plan (phase 4b; review section 1.1 items 10 and 11; draft for compliance review)
+
+| Rule | Standard | Regulated |
+|---|---|---|
+| A vendor's file when no malware scanner is configured | Refused by default; the company may accept it, marked Not scanned (`upload.outsideUnscanned`, a loosening with a reason) | Always refused |
+| External Auditor in a module's default export list | Yes (within a live engagement's scope) | No: a company admin may add them; a second company admin approves the widening |

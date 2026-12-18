@@ -26,6 +26,8 @@ beforeEach(() => {
   ACME = dir.addCompany("acme-eu", "Acme Test Co");
   d = { auth, store, dir, plat, sup: new MemorySupport(store, dir, plat), ws: new MemoryWsStore(store), files: new MemoryFileStore(), site: { origin: ORIGIN, rpId: "app.example.test" }, secret: "x".repeat(40), now: () => clock, mail: MAIL };
 });
+/** Phase 4b: files from the vendor portal need a scanner (upload.outsideUnscanned), so these tests run with a stub that finds every file clean. */
+beforeEach(() => { d.scanner = { scan: async () => ({ clean: true, engine: "Test scanner" }) }; });
 const PW = "Lantern-orbit-Quince-71";
 async function call(method: string, path: string, body: Record<string, unknown> = {}, cookies: Record<string, string> = {}, raw?: Uint8Array, ip = "198.51.100.7"): Promise<Res> {
   const r: Req = { method, path: path.split("/").filter(Boolean), body, ip, cookies, raw, headers: { origin: ORIGIN, "content-type": raw ? "application/octet-stream" : "application/json", "user-agent": "Mozilla/5.0 Chrome/140" } };

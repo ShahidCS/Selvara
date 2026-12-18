@@ -32,6 +32,8 @@ beforeEach(() => {
   d = { auth, store, dir, plat, sup: new MemorySupport(store, dir, plat), ws: new MemoryWsStore(store), files, site: { origin: ORIGIN, rpId: "app.example.test" }, secret: "x".repeat(40), now: () => clock, mail: MAIL };
   warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
 });
+/** Phase 4b: files from the vendor portal need a scanner (upload.outsideUnscanned), so these tests run with a stub that finds every file clean. */
+beforeEach(() => { d.scanner = { scan: async () => ({ clean: true, engine: "Test scanner" }) }; });
 afterEach(() => warn.mockRestore());
 type C = Record<string, string>;
 const call = (method: string, path: string, body: Record<string, unknown> = {}, cookies: C = {}, raw?: Uint8Array, ip = "198.51.100.7"): Promise<Res> => handle(d, { method, path: path.split("/").filter(Boolean), body, ip, raw,
@@ -286,6 +288,17 @@ describe("WS2: vendor portal files", () => {
     };
     return { jordan, qid: s.id, vc0, vc, halfway };
   }
+  it("phase 4b: without a scanner a vendor's file is refused and recorded, unless the company accepts it unscanned (Standard plan only)", async () => {
+    const { jordan, vc } = await portal(); d.scanner = null;
+    const r = await call("POST", "vendor-portal/files/G1", { name: "iso-cert.pdf" }, vc, PDF);
+    expect(r.status).toBe(422); expect((r.body as { error: string }).error).toMatch(/^Files cannot be accepted yet/);
+    expect(store.auditLog.filter((x) => x.action === "file.refused").at(-1)!.target).toBe("Vendor portal G1: no malware scanner is set up, and the company requires one for files from outside");
+    // the company accepts the risk (a loosening, recorded through the settings registry)
+    const g = await d.dir.governanceOf(ACME, jordan.id);
+    await d.dir.setGovernance(ACME, jordan.id, { ...g.company, values: { ...g.company.values, "upload.outsideUnscanned": { v: "accept", version: 1, by: "Jordan Avery", byId: jordan.id, at: clock, reason: "No scanner yet; vendors send PDFs only" } } }, clock,
+      { at: clock, actor: "Jordan Avery", actorId: jordan.id, tenantId: ACME, action: "settings.changed", target: "upload.outsideUnscanned", cat: "Security", space: "ws", ip: "198.51.100.7" });
+    expect((await call("POST", "vendor-portal/files/G1", { name: "iso-cert.pdf" }, vc, PDF)).status).toBe(200);
+  });
   it("company side: admins and owners view and download; others refused on both", async () => {
     const { jordan, qid, vc } = await portal();
     const owen = await member("owen@acme.example", "owner", "Owen Hart");

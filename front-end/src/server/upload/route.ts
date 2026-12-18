@@ -7,6 +7,7 @@
    upload-settings/settings (no migration). Changing it is audited with the value before and after (uploads.limit.changed). */
 import { SURFACE_LABEL, UPLOAD_MAX_MB, uploadLimitBytes, validLimitMb, type UploadSurface } from "@/lib/uploadPolicy";
 import { logSecurityEvent } from "../errors";
+import { effectiveAll, settingOf } from "@/lib/governance";
 import type { Req } from "../core";
 import type { Deps } from "../types";
 import { WsRefused, type Actor, type WsTx } from "../ws/store";
@@ -27,10 +28,23 @@ export async function setUploadLimitMb(t: WsTx, mb: number): Promise<number> {
   return before;
 }
 
+/** Phase 4b: the surfaces where files come from people outside the company (the vendor portal). */
+export const OUTSIDE_SURFACES: readonly UploadSurface[] = ["vendor-portal"];
+export const NOT_SCANNED = "Files cannot be accepted yet: your customer requires every file to be checked for malware, and their scanner is not set up. Describe the evidence in the comment, or try again later.";
 /** Checks the request's file for `surface`, or throws the refusal (audited, 422). */
 export async function acceptUpload(d: Deps, actor: Actor, r: Req, surface: UploadSurface, where = ""): Promise<Accepted> {
   const mb = await d.ws.tx(actor, d.now(), (t) => uploadLimitMb(t));
   const scanner = d.scanner ?? null;
+  if (!scanner && OUTSIDE_SURFACES.includes(surface)) {
+    // phase 4b (review section 1.1 item 11): a file from outside the company goes live only once scanned, unless the company accepts the
+    // risk (upload.outsideUnscanned, Standard plan only). Read before the unit of work (connGuard.ts); a failed read refuses (deny by default).
+    const g = await d.dir.governanceOf(actor.tenantId, "").catch(() => null);
+    if (!g || settingOf<string>(effectiveAll(g.platform, g.company), "upload.outsideUnscanned") !== "accept") {
+      logSecurityEvent({ event: "upload.scan.required", ip: r.ip, route: r.route, ...(actor.id ? { userId: actor.id } : {}) }, d.now());
+      await d.ws.tx(actor, d.now(), (t) => t.audit("file.refused", `${SURFACE_LABEL[surface]}${where ? ` ${where}` : ""}: no malware scanner is set up, and the company requires one for files from outside`.slice(0, 600), "Security"));
+      throw new WsRefused(NOT_SCANNED, 422);
+    }
+  }
   if (!scanner) logSecurityEvent({ event: "upload.scan.skipped", ip: r.ip, route: r.route, ...(actor.id ? { userId: actor.id } : {}) }, d.now());
   const res = await checkUpload({ name: r.body.name, bytes: r.raw ?? new Uint8Array(), surface, maxBytes: uploadLimitBytes(mb) }, scanner, d.now());
   if (!("code" in res)) return res;

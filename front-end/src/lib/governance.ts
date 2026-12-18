@@ -54,6 +54,10 @@ export const GOVERNANCE: SettingDef[] = [
     help: "A privileged access grant (an admin level or a privileged system) ends after this long unless it is granted again. The holder is told 7 days before.", std: 90, reg: 30, limitReg: 90 },
   { key: "access.recertMonths", area: "Access", kind: "int", label: "Access recertification, all accounts", unit: "months", min: 3, max: 12, stricter: "lower",
     help: "The scheduler opens an access review of all accounts this often (privileged accounts are reviewed every quarter as well), unless the admins already started one in the period.", std: 12, reg: 6, limitReg: 6 },
+  /* Phase 4b (review section 1.1 item 11): files from outside the company go live only once scanned. */
+  { key: "upload.outsideUnscanned", area: "Outside access", kind: "enum", label: "Files from vendors when no malware scanner is set up",
+    help: "Refuse: a vendor's evidence upload is refused until the platform's malware scanner is configured. Accept: it is stored, marked Not scanned, and the request is logged.",
+    options: [{ value: "refuse", label: "Refuse" }, { value: "accept", label: "Accept, marked Not scanned" }], std: "refuse", reg: "refuse", limitReg: "refuse" },
   { key: "member.dormantDays", area: "Access", kind: "int", label: "Dormant member", unit: "days", min: 30, max: 180, stricter: "lower",
     help: "A member who has not signed in for this long is flagged to the company admins, who decide whether they leave (People, Offboard).", std: 60, reg: 45 },
 ];

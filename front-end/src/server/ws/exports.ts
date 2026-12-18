@@ -69,7 +69,7 @@ registerFourEyes(EXPORT_WIDEN_KIND, {
   async apply(_d, t, a: ApprovalRow, by) {
     const mod = String(a.payload.module ?? ""); if (!EXPORT_MODULE_IDS.includes(mod)) invalid("Unknown module.");
     const add = exportRolesInput(a.payload.added, mod) ?? [];
-    const from = exportRolesOf(await exportSettingsOf(t), mod); const to = exportRolesOf({ [mod]: [...from, ...add] }, mod);
+    const from = exportRolesOf(await exportSettingsOf(t), mod, t.actor.tier); const to = exportRolesOf({ [mod]: [...from, ...add] }, mod);
     await writeSettings(t, mod, to);
     await t.audit("export.permission.widened", `${labelOf(mod)}: ${rolesText(from)} → ${rolesText(to)}; requested by ${a.requestedByName}, approved by ${by} (${a.id})`, "Security", false,
       { record: { kind: SETTINGS.kind, id: mod }, changes: { roles: { from, to } } });
@@ -134,7 +134,7 @@ export function exportRoutes(h: WsHelpers) {
   /** What this person may export (shows or hides the Export button; the export route decides again), and whether they can step up. */
   const access = wsRoute(h, null, async (d, _r, c) => {
     const { settings, stepUp, live } = await tx(d, c, async (t) => ({ settings: await exportSettingsOf(t), stepUp: await stepUpSettingsOf(t), live: await auditorLive(t) }));
-    const datasets = Object.fromEntries(Object.keys(EXPORT_DATASETS).map((id) => { const ds = exportDataset(id)!; return [id, { allowed: live && canExportModule(settings, c.actor.role, ds.module), sensitive: needsStepUp(stepUp, id) }]; }));
+    const datasets = Object.fromEntries(Object.keys(EXPORT_DATASETS).map((id) => { const ds = exportDataset(id)!; return [id, { allowed: live && canExportModule(settings, c.actor.role, ds.module, c.actor.tier), sensitive: needsStepUp(stepUp, id) }]; }));
     const totp = (await d.auth.listTotp(c.actor.id)).length > 0; const passkey = (await d.store.passkeysOf(c.actor.id)).length > 0;
     return ok({ datasets, stepUp: { totp, passkey } });
   });
@@ -143,7 +143,7 @@ export function exportRoutes(h: WsHelpers) {
     const me = c.actor; const ds = exportDataset(str(r.path[2], 40)); if (!ds) return err(404, "Not found.");
     if (!modAllowed(me.role, ds.module)) refuse("Not permitted.");
     const settings = await tx(d, c, (t) => exportSettingsOf(t));
-    if (!canExportModule(settings, me.role, ds.module)) return { status: 403, body: { error: `You don't have permission to export ${labelOf(ds.module)}. A company admin decides who may export (Team & Rules › Export permissions).` } };
+    if (!canExportModule(settings, me.role, ds.module, me.tier)) return { status: 403, body: { error: `You don't have permission to export ${labelOf(ds.module)}. A company admin decides who may export (Team & Rules › Export permissions).` } };
     if (!(await tx(d, c, (t) => auditorLive(t)))) refuse("External auditors export only within a live engagement.");
     const bad = filterBlock(ds, r.body.filter); if (bad) invalid(bad);
     const filter = (r.body.filter ?? {}) as ExportFilter;
@@ -221,7 +221,7 @@ export function exportRoutes(h: WsHelpers) {
       await sweepApprovals(t, KINDS);
       const s = await exportSettingsOf(t); const su = await stepUpSettingsOf(t);
       return {
-        modules: EXPORT_MODULES.map((m) => ({ id: m.id, label: m.label, roles: exportRolesOf(s, m.id), choices: exportRoleChoices(m.id), defaults: exportRolesOf({ [m.id]: [...defaultExportRoles(m.id)] }, m.id) })),
+        modules: EXPORT_MODULES.map((m) => ({ id: m.id, label: m.label, roles: exportRolesOf(s, m.id, c.actor.tier), choices: exportRoleChoices(m.id), defaults: exportRolesOf({ [m.id]: [...defaultExportRoles(m.id, c.actor.tier)] }, m.id) })),
         stepUp: STEP_UP_ITEMS.map((x) => ({ id: x.id, label: x.label, module: x.module, moduleLabel: labelOf(x.module), on: needsStepUp(su, x.id), byDefault: x.byDefault })),
         requests: (await approvalsView(t, KINDS, names)).reverse(),
         ...(await flagsView(t, c.actor)), // phase 3c-1c: flagged exports and the blocks
@@ -235,7 +235,7 @@ export function exportRoutes(h: WsHelpers) {
     const others = (await membersOf(d, me)).filter((m) => m.role === "admin" && m.id !== me.id);
     return tx(d, c, async (t) => {
       await sweepApprovals(t, KINDS);
-      const from = exportRolesOf(await exportSettingsOf(t), mod); const { added, removed } = exportChange(from, want!);
+      const from = exportRolesOf(await exportSettingsOf(t), mod, t.actor.tier); const { added, removed } = exportChange(from, want!);
       if (!added.length && !removed.length) invalid("Nothing changed.");
       let now = from;
       if (removed.length) { // narrowing: at once

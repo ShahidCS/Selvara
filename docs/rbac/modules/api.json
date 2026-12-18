@@ -590,7 +590,7 @@
         },
         {
           "file": "front-end/src/server/ws/exports.ts",
-          "find": "if (!canExportModule(settings, me.role, ds.module))",
+          "find": "if (!canExportModule(settings, me.role, ds.module, me.tier))",
           "what": "the company's export permission for the module (deny by default; 403); only company admins open this module"
         },
         {
