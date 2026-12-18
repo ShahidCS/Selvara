@@ -12,7 +12,7 @@ import { bumpData, useApp, useData, useModState } from "@/lib/store";
 import { TRUST, viewersOf } from "@/lib/trustData";
 import * as svc from "@/features/trust/services/trust";
 import { ApprovalsPanel, WhyNot, attempt } from "@/components/kit/sodKit";
-import { ApproveForm, BlockDomainForm, DenyForm, PublishForm } from "./TrustModals";
+import { ApproveForm, BlockDomainForm, DenyForm, NdaPublishForm, PublishForm } from "./TrustModals";
 import { TRUST_SECTIONS, type TrustSection } from "@/lib/trustSections";
 import { approvals } from "@/lib/approvals";
 import { useSyncExternalStore } from "react";
@@ -181,6 +181,7 @@ export default function TrustAdmin({ L, setPublic }: { L: LayerApi; setPublic: (
           </div>
         </div>
         {API_ON ? <PublicPageCard canAct={canAct} noRole={noRole} /> : null}
+        {API_ON ? <NdaCard canAct={canAct} noRole={noRole} /> : null}
         <div className="sectitle" style={SEC}>Conversation log</div>
         {TRUST.chats.length ? TRUST.chats.map((c, i) => (
           <div key={i} style={{ marginBottom: 12 }}>
@@ -225,6 +226,26 @@ function PublicPageCard({ canAct, noRole }: { canAct: boolean; noRole?: string |
             {!pg.mail ? " Email is not set up for the platform, so visitors cannot verify an address to request documents or subscribe." : " Visitors confirm a work email with a code before they request a document, accept the NDA or subscribe."}</div>
         </div>
         <button className={`btn ${pg.on ? "btn-secondary" : "btn-primary"} sm`} disabled={!canAct || (!pg.on && !!pg.pending)} title={noRole || undefined} onClick={toggle}>{pg.on ? "Turn off" : "Ask to turn on"}</button>
+      </div>
+    </div>
+  );
+}
+
+/** Phase 3c: the NDA in force (Selvara's standard wording until the company publishes its own) and its versions. */
+function NdaCard({ canAct, noRole }: { canAct: boolean; noRole?: string | null }) {
+  const L = useLayer();
+  const nda = useSyncExternalStore(g4Meta.subscribe, () => g4Meta.get().trustNda ?? null, () => null);
+  if (!nda) return null;
+  return (
+    <div className="card" style={{ boxShadow: "none", background: "var(--surface-2)", borderColor: "transparent", marginBottom: 12 }} data-testid="trust-nda-card">
+      <div className="c-body" style={{ display: "flex", alignItems: "center", gap: 10, padding: "12px 14px", flexWrap: "wrap" }}>
+        <div style={{ flex: "1 1 320px" }}>
+          <div style={{ fontWeight: 600 }}>Non-disclosure agreement, version {nda.version}</div>
+          <div style={{ fontSize: ".78125rem", color: "var(--muted)" }}>{nda.version ? `Published ${nda.at} by ${nda.by}.` : "Selvara's standard wording, until you publish your own."}
+            {" Each person accepts the version in force before opening documents under NDA, and again when it lapses (Governance settings) or a new version is published."}
+            {nda.versions.length > 1 ? ` Earlier versions: ${nda.versions.slice(1).map((x) => `${x.version} (${x.at})`).join(", ")}.` : ""}</div>
+        </div>
+        <button className="btn btn-secondary sm" disabled={!canAct} title={noRole || undefined} onClick={() => L.openModal("Publish a new NDA version", <NdaPublishForm L={L} text={nda.text} />)}>Publish new version</button>
       </div>
     </div>
   );

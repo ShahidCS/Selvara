@@ -70,7 +70,23 @@ export interface Portal {
   email: string; tokenHash: string; expiresAt: number; due: string; fails: number; dead: boolean; /** the link cannot start a new sign-in after a submission */ linkUsed?: boolean;
   items: Record<string, PortalItem>; version: number; clarify: string[]; clarifyNote?: string; base?: Record<string, PortalItem>; history: { version: number; at: number }[];
   /** the questions it was sent with (its own copy) and their preset; missing on one sent before the presets (the short set) */ questions?: PortalQuestion[]; preset?: VendorPreset;
+  /** phase 3c: colleagues the invited contact added to help answer */ collaborators?: PortalCollaborator[];
 }
+/** Phase 3c (review section 13.7): a colleague of the invited contact, at the same email domain, who helps answer. They get their own link
+ *  and sign in the same way (emailed code, then an authenticator app); they may save answers and attach evidence but never submit, never
+ *  add others and never see who else was added. Their access ends when the answers are submitted (`endedAt`), or when the contact removes
+ *  them; a clarification needs them added again. */
+export interface PortalCollaborator { email: string; tokenHash: string; addedAt: number; fails: number; dead?: boolean; endedAt?: number; endedWhy?: "submitted" | "removed" }
+export const COLLABORATORS_MAX = 5;
+const activeCollab = (p: Portal, email: string) => (p.collaborators ?? []).find((c) => c.email === email && !c.endedAt && !c.dead);
+/** Who may act on this questionnaire now: the invited contact, or a collaborator whose access has not ended. */
+export const isContact = (p: Portal, email: string) => !!email && (email === p.email || !!activeCollab(p, email));
+/** The address a link was sent to: the invited contact's, or a live collaborator's (an ended or dead one opens nothing). */
+function linkFor(p: Portal, token: string): { email: string; collab?: PortalCollaborator } | null {
+  const th = h(token); if (p.tokenHash === th) return { email: p.email };
+  const c = (p.collaborators ?? []).find((x) => x.tokenHash === th && !x.endedAt && !x.dead); return c ? { email: c.email, collab: c } : null;
+}
+const domainOf = (email: string) => email.split("@").pop() ?? "";
 /** The questions a portal questionnaire answers: its own copy, else (sent before the presets) the short set. */
 export const questionsOf = (p: Pick<Portal, "questions">): readonly PortalQuestion[] => (Array.isArray(p.questions) && p.questions.length ? p.questions : PORTAL_QUESTIONS);
 export type PortalQuestionnaire = VendorQuestionnaire & { portal?: Portal };
@@ -132,7 +148,7 @@ const stoppedRes = async (d: Deps, tenantId: string): Promise<Res | null> => ((a
 const open = guard(async (d, r) => {
   const k = await byToken(d, r.body.token); if (!k) return err(404, DEAD);
   const shut = await stoppedRes(d, k.tenantId); if (shut) return shut;
-  const v = await withQ(d, k.tenantId, k.qid, visitorActor(k.tenantId, "", r.ip), async (_t, rec, p) => (p.tokenHash === h(s(r.body.token, 100)) && live(p, d.now()) && !p.linkUsed ? { customer: rec.data.customer, vendor: rec.data.vendor, due: p.due, expiresAt: p.expiresAt, mail: mailConfigured(d) } : null));
+  const v = await withQ(d, k.tenantId, k.qid, visitorActor(k.tenantId, "", r.ip), async (_t, rec, p) => (linkFor(p, s(r.body.token, 100)) && live(p, d.now()) && !p.linkUsed ? { customer: rec.data.customer, vendor: rec.data.vendor, due: p.due, expiresAt: p.expiresAt, mail: mailConfigured(d) } : null));
   return v ? ok(v) : err(404, DEAD);
 });
 const verifyEmail = guard(async (d, r) => {
@@ -142,11 +158,13 @@ const verifyEmail = guard(async (d, r) => {
   const email = s(r.body.email, 254).toLowerCase(); if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return err(400, "Enter a valid email address.");
   const block = workEmailBlock(email); if (block) return err(400, block);
   const out = await withQ(d, k.tenantId, k.qid, visitorActor(k.tenantId, email, r.ip), async (t, rec, p) => {
-    if (p.tokenHash !== h(s(r.body.token, 100)) || !live(p, t.now) || p.linkUsed) return "dead" as const;
-    if (email !== p.email) {
-      p.fails++; if (p.fails >= 3) p.dead = true; await t.update("vendor-questionnaire", rec.id, rec.data, rec.version);
-      await t.audit(p.dead ? "vendor.portal.link_ended" : "vendor.portal.email_mismatch", `${rec.data.vendor} (${rec.id}): attempt ${p.fails} of 3`, "Vendor");
-      return p.dead ? ("dead" as const) : ("mismatch" as const);
+    const to = linkFor(p, s(r.body.token, 100));
+    if (!to || !live(p, t.now) || p.linkUsed) return "dead" as const;
+    if (email !== to.email) {
+      // phase 3c: a collaborator's link ends on its own (the invited contact's link is not touched)
+      const k = to.collab ?? p; k.fails++; if (k.fails >= 3) k.dead = true; await t.update("vendor-questionnaire", rec.id, rec.data, rec.version);
+      await t.audit(k.dead ? "vendor.portal.link_ended" : "vendor.portal.email_mismatch", `${rec.data.vendor} (${rec.id})${to.collab ? ", a collaborator's link" : ""}: attempt ${k.fails} of 3`, "Vendor");
+      return k.dead ? ("dead" as const) : ("mismatch" as const);
     }
     return "ok" as const;
   });
@@ -301,7 +319,9 @@ const signedIn = (fn: (d: Deps, r: Req, v: V) => Promise<Res>) => guard(async (d
   if (!(await sameAuthenticator(d, r, v))) return err(401, ENDED); // the authenticator was reset (or replaced) since this session signed in
   return fn(d, r, v);
 });
-const view = (rec: Rec<PortalQuestionnaire>, p: Portal) => ({
+const view = (rec: Rec<PortalQuestionnaire>, p: Portal, me = p.email) => ({
+  /** phase 3c: the invited contact submits and manages collaborators; a collaborator only answers */ lead: me === p.email,
+  collaborators: me === p.email ? (p.collaborators ?? []).filter((c) => !c.endedAt && !c.dead).map((c) => ({ email: c.email, addedAt: c.addedAt })) : [],
   id: rec.id, customer: rec.data.customer, vendor: rec.data.vendor, due: p.due, status: rec.data.status, version: p.version, clarify: p.clarify, clarifyNote: rec.data.status === "Reopened" ? p.clarifyNote ?? rec.data.note ?? "" : "",
   questions: questionsOf(p), preset: p.preset ?? "short", items: Object.fromEntries(Object.entries(p.items).map(([k, i]) => [k, { answer: i.answer, comment: i.comment, file: i.file ? { name: i.file.name } : null }])), readiness: portalReadiness(p),
 });
@@ -309,9 +329,9 @@ const view = (rec: Rec<PortalQuestionnaire>, p: Portal) => ({
 export const idList = (ids: string[]) => (ids.length > 20 ? `${ids.slice(0, 20).join(", ")} and ${ids.length - 20} more` : ids.join(", "));
 const get = signedIn(async (d, r, v) => {
   const out = await withQ(d, v.tenantId, v.subject, visitorActor(v.tenantId, v.email, r.ip), async (t, rec, p) => {
-    if (!live(p, d.now()) || p.email !== v.email) return null;
+    if (!live(p, d.now()) || !isContact(p, v.email)) return null;
     await t.audit("vendor.portal.viewed", `${rec.data.vendor} (${rec.id}) version ${p.version}, ${rec.data.status}`, "Vendor"); // GAP-056
-    return { ...view(rec, p), uploadMax: uploadLimitBytes(await uploadLimitMb(t)) };
+    return { ...view(rec, p, v.email), uploadMax: uploadLimitBytes(await uploadLimitMb(t)) };
   });
   return out ? ok(out) : err(404, DEAD);
 });
@@ -320,7 +340,7 @@ const editable = (rec: Rec<PortalQuestionnaire>, p: Portal) => (rec.data.status 
 const draft = signedIn(async (d, r, v) => {
   const items = (r.body.items ?? {}) as Record<string, { answer?: unknown; comment?: unknown }>;
   const out = await withQ(d, v.tenantId, v.subject, visitorActor(v.tenantId, v.email, r.ip), async (t, rec, p) => {
-    if (!live(p, t.now) || p.email !== v.email) return null;
+    if (!live(p, t.now) || !isContact(p, v.email)) return null;
     const can = editable(rec, p); if (!can.length) throw new WsRefused("These answers were submitted. Your contact can ask for a clarification if they need more.", 409);
     const changed: string[] = [];
     for (const id of can) {
@@ -332,7 +352,7 @@ const draft = signedIn(async (d, r, v) => {
     await t.update("vendor-questionnaire", rec.id, rec.data, rec.version);
     // GAP-056 (owner's decision): each save that changed something is recorded with the question ids only, never the answers or comments
     if (changed.length) await t.audit("vendor.portal.draft_saved", `${rec.data.vendor} (${rec.id}) version ${p.version}: ${idList(changed)}`, "Vendor");
-    return view(rec, p);
+    return view(rec, p, v.email);
   });
   return out ? ok(out) : err(404, DEAD);
 });
@@ -345,14 +365,14 @@ const upload = signedIn(async (d, r, v) => {
   const f = await acceptUpload(d, visitorActor(v.tenantId, v.email, r.ip), r, "vendor-portal", qid); const bytes = f.bytes;
   const path = `${v.tenantId}/vendor-q/${v.subject}/${qid}-${randomBytes(6).toString("hex")}.${f.ext}`; let replaced = ""; let stored = false;
   const out = await withQ(d, v.tenantId, v.subject, visitorActor(v.tenantId, v.email, r.ip), async (t, rec, p) => {
-    if (!live(p, t.now) || p.email !== v.email) return null;
+    if (!live(p, t.now) || !isContact(p, v.email)) return null;
     if (!editable(rec, p).includes(qid)) throw new WsRefused("This answer cannot change now.", 409);
     await d.files.put(path, bytes, f.type); stored = true;
     const old = p.items[qid]?.file?.path; replaced = old && old !== p.base?.[qid]?.file?.path ? old : ""; // a submitted version's file stays
     p.items[qid] = { ...p.items[qid], file: { name: f.name, path, at: t.now, size: f.size, sha256: f.sha256, scan: f.scan } };
     await t.update("vendor-questionnaire", rec.id, rec.data, rec.version);
     await t.audit("vendor.portal.file_added", `${rec.data.vendor} (${rec.id}) ${qid}: ${f.name}`, "Vendor");
-    return view(rec, p);
+    return view(rec, p, v.email);
   }).catch(async (e) => { if (stored) await d.files.remove([path]).catch(() => undefined); throw e; }); // nothing is left behind when the change fails
   if (out && replaced) await d.files.remove([replaced]).catch(() => undefined); // a file replaced before submission is not kept
   return out ? ok(out) : err(404, DEAD);
@@ -365,7 +385,7 @@ const ownFile = signedIn(async (d, r, v) => {
   const qid = s(r.path[2], 10); if (!knownQid(qid)) return err(404, "Question not found.");
   if (!(await under(d, `vopen-${v.tenantId}`, h(v.email).slice(0, 32), 120))) return err(429, "Too many files opened in the last hour. Please wait, then try again.");
   const out = await withQ(d, v.tenantId, v.subject, visitorActor(v.tenantId, v.email, r.ip), async (t, rec, p) => {
-    if (!live(p, t.now) || p.email !== v.email) return null;
+    if (!live(p, t.now) || !isContact(p, v.email)) return null;
     const f = p.items[qid]?.file; if (!f) return err(404, "File not found.");
     return serveFile(d, r, t, { surface: "vendor-portal", recordId: rec.id, recordLabel: `version ${p.version}`, recordVersion: rec.version, fileId: qid, name: f.name, path: f.path, sha256: f.sha256, cat: "Vendor" }, as);
   });
@@ -373,19 +393,63 @@ const ownFile = signedIn(async (d, r, v) => {
 });
 const submit = signedIn(async (d, r, v) => {
   const out = await withQ(d, v.tenantId, v.subject, visitorActor(v.tenantId, v.email, r.ip), async (t, rec, p) => {
-    if (!live(p, t.now) || p.email !== v.email) return null;
+    if (!live(p, t.now) || !isContact(p, v.email)) return null;
     if (!editable(rec, p).length) throw new WsRefused("These answers were already submitted.", 409);
+    if (v.email !== p.email) throw new WsRefused("Only the person the questionnaire was sent to submits it. Your answers are saved for them.", 403); // phase 3c
     const rd = portalReadiness(p);
     if (rd.unanswered) throw new WsRefused(`${rd.unanswered} question${rd.unanswered === 1 ? "" : "s"} still need${rd.unanswered === 1 ? "s" : ""} an answer.`, 400);
     if (rd.noEvidence) throw new WsRefused(`${rd.noEvidence} "Yes" answer${rd.noEvidence === 1 ? "" : "s"} on required items still need${rd.noEvidence === 1 ? "s" : ""} evidence attached.`, 400);
     if (rd.clar) throw new WsRefused('Add a new clarification for each reopened answer, and new evidence for any "Yes".', 400);
     const clarified = rec.data.status === "Reopened";
     p.version++; p.history.push({ version: p.version, at: t.now }); p.clarify = []; delete p.base; delete p.clarifyNote; p.linkUsed = true; // a clarification sends a new link
+    const ended = (p.collaborators ?? []).filter((c) => !c.endedAt && !c.dead); for (const c of ended) { c.endedAt = t.now; c.endedWhy = "submitted"; } // phase 3c
     rec.data.status = "Submitted"; rec.data.submittedAt = new Date(t.now).toISOString().slice(0, 10); rec.data.answers = portalAnswers(p);
     await t.update("vendor-questionnaire", rec.id, rec.data, rec.version);
     await t.audit(clarified ? "vendor.questionnaire.clarified" : "vendor.questionnaire.submitted", `${rec.data.vendor} (${rec.id}) version ${p.version}, through the vendor portal`, "Vendor");
+    if (ended.length) await t.audit("vendor.portal.collaborators_ended", `${rec.data.vendor} (${rec.id}): ${ended.map((c) => maskEmail(c.email)).join(", ")}, at submission`, "Vendor");
     await t.notify(rec.data.sentById, `${rec.data.vendor} ${clarified ? "sent a clarification on" : "submitted"} the security questionnaire (version ${p.version}).`);
-    return view(rec, p);
+    return view(rec, p, v.email);
+  });
+  return out ? ok(out) : err(404, DEAD);
+});
+
+/** Phase 3c: the invited contact adds a colleague at the same email domain to help answer, while answers can still change. The colleague
+ *  gets their own link by email. At most COLLABORATORS_MAX at a time; the company is told. */
+const addCollaborator = signedIn(async (d, r, v) => {
+  if (!mailConfigured(d)) return err(409, NO_MAIL);
+  const email = s(r.body.email, 254).toLowerCase(); if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return err(400, "Enter a valid email address.");
+  const block = workEmailBlock(email); if (block) return err(400, block);
+  if (!(await under(d, `vcollab-${v.tenantId}`, h(v.email).slice(0, 32), 10))) return err(429, "Too many colleagues added in the last hour. Please wait, then try again.");
+  const token = randomBytes(32).toString("base64url");
+  const out = await withQ(d, v.tenantId, v.subject, visitorActor(v.tenantId, v.email, r.ip), async (t, rec, p) => {
+    if (!live(p, t.now) || !isContact(p, v.email)) return null;
+    if (v.email !== p.email) throw new WsRefused("Only the person the questionnaire was sent to adds colleagues.", 403);
+    if (!editable(rec, p).length) throw new WsRefused("These answers were submitted, so nobody can be added now.", 409);
+    if (domainOf(email) !== domainOf(p.email)) throw new WsRefused(`Add a colleague with an address at ${domainOf(p.email)}.`, 400);
+    if (email === p.email || activeCollab(p, email)) throw new WsRefused("This person can already answer.", 409);
+    const list = (p.collaborators ?? []).filter((c) => c.email !== email); // someone added again replaces their ended entry
+    if (list.filter((c) => !c.endedAt && !c.dead).length >= COLLABORATORS_MAX) throw new WsRefused(`At most ${COLLABORATORS_MAX} colleagues can help at a time.`, 409);
+    p.collaborators = [...list, { email, tokenHash: h(token), addedAt: t.now, fails: 0 }];
+    await t.update("vendor-questionnaire", rec.id, rec.data, rec.version);
+    await t.audit("vendor.portal.collaborator_added", `${rec.data.vendor} (${rec.id}): ${maskEmail(email)} added by ${maskEmail(v.email)}`, "Vendor");
+    await t.notify(rec.data.sentById, `${rec.data.vendor}: the contact added a colleague (${maskEmail(email)}) to help answer the security questionnaire.`);
+    return { q: rec.data, view: view(rec, p, v.email) };
+  });
+  if (!out) return err(404, DEAD);
+  await indexToken(d, token, v.tenantId, v.subject);
+  const sent = await sendMail(d, email, { t: "vendor-collaborator", company: out.q.customer, vendor: out.q.vendor, link: portalLink(d, token), due: out.q.portal!.due }, { tenantId: v.tenantId, actor: `Vendor contact ${maskEmail(v.email)}`, ip: r.ip });
+  return ok({ ...out.view, sent: sent.sent });
+});
+/** Phase 3c: the invited contact removes a colleague; their link and any open session stop at once. */
+const removeCollaborator = signedIn(async (d, r, v) => {
+  const email = s(r.body.email, 254).toLowerCase();
+  const out = await withQ(d, v.tenantId, v.subject, visitorActor(v.tenantId, v.email, r.ip), async (t, rec, p) => {
+    if (!live(p, t.now) || !isContact(p, v.email)) return null;
+    if (v.email !== p.email) throw new WsRefused("Only the person the questionnaire was sent to removes colleagues.", 403);
+    const c = activeCollab(p, email); if (!c) throw new WsRefused("This person is not helping on this questionnaire.", 404);
+    c.endedAt = t.now; c.endedWhy = "removed"; await t.update("vendor-questionnaire", rec.id, rec.data, rec.version);
+    await t.audit("vendor.portal.collaborator_removed", `${rec.data.vendor} (${rec.id}): ${maskEmail(email)} removed by ${maskEmail(v.email)}`, "Vendor");
+    return view(rec, p, v.email);
   });
   return out ? ok(out) : err(404, DEAD);
 });
@@ -401,7 +465,7 @@ export function vendorPortalRoutes(): Record<string, (d: Deps, r: Req) => Promis
   return {
     "POST vendor-portal/open": open, "POST vendor-portal/verify-email": verifyEmail, "POST vendor-portal/verify-code": verifyCode,
     "POST vendor-portal/mfa/enroll": mfaEnroll, "POST vendor-portal/mfa/confirm": mfaConfirm, "POST vendor-portal/mfa/verify": mfaVerify,
-    "GET vendor-portal/questionnaire": get, "POST vendor-portal/draft": draft, "POST vendor-portal/files/:q": upload, "GET vendor-portal/files/:q/:as": ownFile, "POST vendor-portal/submit": submit,
+    "GET vendor-portal/questionnaire": get, "POST vendor-portal/collaborators": addCollaborator, "POST vendor-portal/collaborators/remove": removeCollaborator, "POST vendor-portal/draft": draft, "POST vendor-portal/files/:q": upload, "GET vendor-portal/files/:q/:as": ownFile, "POST vendor-portal/submit": submit,
     "POST vendor-portal/sign-out": (d, r) => endVisitor(d, r),
   };
 }

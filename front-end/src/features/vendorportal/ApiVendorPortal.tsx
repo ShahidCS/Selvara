@@ -20,7 +20,8 @@ import { PRESET_LABEL, type VendorPreset } from "@/lib/vendorPolicy";
 type Answer = "" | "Y" | "P" | "N" | "NA";
 interface Question { domain: string; id: string; text: string; critical: boolean; evidence: string }
 interface Item { answer: Answer; comment: string; file: { name: string } | null }
-interface Portal { id: string; customer: string; vendor: string; due: string; status: "Sent" | "Submitted" | "Reopened"; version: number; clarify: string[]; clarifyNote: string; questions: Question[]; /** the preset it was sent with (owner decision of 2026-12-06) */ preset?: VendorPreset; items: Record<string, Item>; readiness: { unanswered: number; noEvidence: number; clar: number; ready: boolean }; /** WS5: the company's upload limit (bytes), sent with the questionnaire */ uploadMax?: number }
+interface Portal { id: string; customer: string; vendor: string; due: string; status: "Sent" | "Submitted" | "Reopened"; version: number; clarify: string[]; clarifyNote: string; questions: Question[]; /** the preset it was sent with (owner decision of 2026-12-06) */ preset?: VendorPreset; items: Record<string, Item>; readiness: { unanswered: number; noEvidence: number; clar: number; ready: boolean }; /** WS5: the company's upload limit (bytes), sent with the questionnaire */ uploadMax?: number;
+  /** phase 3c: the invited contact (submits, adds colleagues) or a colleague helping; the colleagues helping now (lead only) */ lead?: boolean; collaborators?: { email: string; addedAt: number }[] }
 type Step = "loading" | "verify" | "otp" | "mfa" | "codes" | "portal" | "done" | "dead" | "nomail";
 const ANSWERS: [Answer, string][] = [["Y", "Yes"], ["P", "Partially"], ["N", "No"], ["NA", "Not applicable"]];
 const STAGES = [{ key: "verify", label: "Confirm email" }, { key: "otp", label: "Enter code" }, { key: "mfa", label: "Authenticator app" }, { key: "portal", label: "Questionnaire" }, { key: "done", label: "Submitted" }];
@@ -35,6 +36,7 @@ const CONTROLS = [
   "Files: documents, spreadsheets, presentations and emails (no pictures), within your customer's size limit (at most 4 MB); type and content checked, scanned for malware when your customer has a scanner set up, stored privately",
   "Comments are plain text, up to 2,000 characters",
   "Session cookie HttpOnly, Secure, SameSite=Strict; 15 minutes idle, 8 hours at most",
+  "Colleagues you add (same email domain, at most 5) sign in the same way, never submit, and lose access when you submit",
   "Sign-in, uploads and submissions are recorded in your customer's audit log",
 ];
 const post = <T,>(path: string, body: unknown) => apiFetch<T>(path, { method: "POST", body: JSON.stringify(body) });
@@ -121,6 +123,7 @@ export default function ApiVendorPortal() {
             {step === "codes" ? <RecoveryCodesStep codes={codes} onContinue={() => { setCodes([]); loadPortal().then(() => setToast("Authenticator app added. Your answers are saved as you go.", "ok"), () => setStep("dead")); }} /> : null}
             {step === "nomail" ? <Notice title="This portal is not open yet">Your customer has not set up email yet, so the portal cannot send you a code. Ask your contact there to send the questionnaire again later.</Notice> : null}
             {step === "dead" ? <Notice title="This link does not work">It may have expired, been replaced by a newer one, or been used with another address too often. Ask your contact at the company to send a new link. If you were signed in, open the link from your latest email again.</Notice> : null}
+            {step === "portal" && p && p.lead !== false ? <Collaborators p={p} setP={setP} onToast={setToast} /> : null}
             {step === "portal" && p ? <Answers p={p} setP={setP} onSubmit={submit} busy={busy} onToast={setToast} /> : null}
             {step === "done" && p ? <Notice title={p.version > 1 ? `Clarification received (version ${p.version})` : "Thank you, your answers were submitted"}>Reference {p.id}. {p.customer} reviews them and may ask for a clarification on some answers, by email. Your answers can no longer be changed unless they do.</Notice> : null}
           </main>
@@ -139,6 +142,31 @@ export default function ApiVendorPortal() {
 
 function Notice({ title, children }: { title: string; children: React.ReactNode }) {
   return <section className="card" style={{ padding: "20px 22px", gap: 8 }}><h2 style={{ fontSize: "1.125rem", margin: 0 }}>{title}</h2><p style={{ margin: 0, color: "var(--ink-2)", lineHeight: 1.55 }}>{children}</p></section>;
+}
+
+/** Phase 3c: the invited contact adds colleagues at the same email domain to help answer (at most 5); each gets their own link by email. */
+function Collaborators({ p, setP, onToast }: { p: Portal; setP: (x: Portal) => void; onToast: (m: string, tone?: VpTone) => void }) {
+  const [email, setEmail] = useState(""); const [busy, setBusy] = useState(false); const list = p.collaborators ?? [];
+  const add = async (e: React.FormEvent) => {
+    e.preventDefault(); if (busy || !email.trim()) return; setBusy(true);
+    try { const x = await post<Portal & { sent: boolean }>("/vendor-portal/collaborators", { email }); setP(x); setEmail(""); onToast(x.sent ? "Colleague added. They get a link by email." : "Colleague added, but the email did not go out. Try removing and adding them again.", x.sent ? "ok" : "bad"); }
+    catch (x) { onToast(msg(x, "Could not add this colleague."), "bad"); }
+    setBusy(false);
+  };
+  const remove = async (em: string) => { try { setP(await post<Portal>("/vendor-portal/collaborators/remove", { email: em })); onToast("Colleague removed. Their link no longer works.", "ok"); } catch (x) { onToast(msg(x, "Could not remove this colleague."), "bad"); } };
+  return (
+    <section className="card" style={{ padding: "16px 20px", gap: 10 }} aria-labelledby="vp-collab">
+      <h2 id="vp-collab" style={{ fontSize: "1rem", margin: 0 }}>Colleagues helping</h2>
+      <p style={{ margin: 0, color: "var(--ink-2)", fontSize: ".84375rem" }}>Add up to 5 colleagues with an address at your company. They can save answers and add evidence; only you submit, and their access ends when you do.</p>
+      {list.length ? <ul style={{ margin: 0, paddingLeft: 18 }}>{list.map((c) => <li key={c.email} style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}><span>{c.email}</span><button type="button" className="btn btn-ghost sm" onClick={() => remove(c.email)} aria-label={`Remove ${c.email}`}>Remove</button></li>)}</ul>
+        : <p style={{ margin: 0, color: "var(--muted)", fontSize: ".8125rem" }}>Nobody added yet.</p>}
+      <form onSubmit={add} style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+        <label className="vh" htmlFor="vp-collab-email">Colleague&apos;s work email</label>
+        <input className="input" id="vp-collab-email" type="email" maxLength={254} placeholder="colleague@your-company.example" value={email} onChange={(e) => setEmail(e.target.value)} style={{ flex: "1 1 240px" }} />
+        <button type="submit" className="btn btn-secondary sm" disabled={busy || !email.trim() || list.length >= 5}><Icon name="plus" />Add colleague</button>
+      </form>
+    </section>
+  );
 }
 
 function Answers({ p, setP, onSubmit, busy, onToast }: { p: Portal; setP: (x: Portal) => void; onSubmit: () => void; busy: boolean; onToast: (m: string, tone?: VpTone) => void }) {
@@ -197,7 +225,8 @@ function Answers({ p, setP, onSubmit, busy, onToast }: { p: Portal; setP: (x: Po
       ))}
       <section className="card" style={{ padding: "16px 20px", gap: 10, position: "sticky", bottom: 12 }}>
         <p role="status" style={{ margin: 0, display: "flex", gap: 8, alignItems: "center", color: r.ready ? "var(--ok-ink)" : "var(--ink-2)" }}><Icon name={r.ready ? "check" : "alert"} />{note}</p>
-        <div><button type="button" className="btn btn-primary" disabled={busy || saving === "saving" || !r.ready} onClick={onSubmit}>{p.status === "Reopened" ? "Send clarification" : `Submit to ${p.customer}`}</button></div>
+        {p.lead === false ? <p style={{ margin: 0, color: "var(--ink-2)" }}>You are helping a colleague. They submit the answers; your access ends then.</p>
+          : <div><button type="button" className="btn btn-primary" disabled={busy || saving === "saving" || !r.ready} onClick={onSubmit}>{p.status === "Reopened" ? "Send clarification" : `Submit to ${p.customer}`}</button></div>}
       </section>
     </>
   );

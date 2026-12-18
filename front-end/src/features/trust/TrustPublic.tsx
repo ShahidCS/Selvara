@@ -10,7 +10,7 @@ import { clampText } from "@/lib/security";
 import { TRUST, TRUST_FAQ, TRUST_SUBPROC, TRUST_UPDATES } from "@/lib/trustData";
 import { ndaCountText, visibleDocs } from "@/lib/trustSections";
 import * as svc from "@/features/trust/services/trust";
-import { RequestAccessForm, SubscribeForm } from "./TrustModals";
+import { NdaAcceptForm, RequestAccessForm, SubscribeForm } from "./TrustModals";
 import { useSyncExternalStore } from "react";
 import { API_ON } from "@/lib/rbac";
 import { uiMessage } from "@/lib/grcSod";
@@ -39,7 +39,8 @@ export default function TrustPublic({ L, manage, back }: { L: LayerApi; manage: 
   const requestNda = () => L.openModal("Request documents under NDA", <RequestAccessForm L={L} />);
   // GAP-062: a member who subscribed stops the in-app notices themselves
   const unsubscribe = async () => { try { await svc.unsubscribeUpdates(); L.toast("Unsubscribed from Trust Center updates"); bumpData(); } catch (e) { L.toast(uiMessage(e), false); } };
-  const nda = async () => { if (!API_ON) { L.toast("NDA accepted (demo)"); return; } try { await svc.acceptNda(); L.toast("NDA accepted"); bumpData(); } catch (e) { L.toast(uiMessage(e), false); } };
+  // phase 3c: the person reads the version in force, then accepts that version
+  const nda = () => { if (!API_ON || !pub?.ndaTerms) { L.toast("NDA accepted (demo)"); return; } L.openModal("Non-disclosure agreement", <NdaAcceptForm L={L} version={pub.ndaTerms.version} text={pub.ndaTerms.text} />); };
 
   const ask = async () => {
     const text = clampText(q, 1000);
@@ -69,7 +70,7 @@ export default function TrustPublic({ L, manage, back }: { L: LayerApi; manage: 
               : "You are viewing the public page. Request documents under NDA; once a request is approved, you accept the NDA yourself to open them."}</p>
             {API_ON && pub?.myRequests.length ? <p className="field help" style={{ margin: "0 0 10px" }}>Your requests: {pub.myRequests.map((r) => `${r.resource} (${r.status})`).join(", ")}</p> : null}
             <div className="btngrp">
-              {acct && !acct.nda.startsWith("Accepted") ? <button className="btn btn-primary sm" onClick={nda}><Icon name="check" />Accept NDA</button> : null}
+              {acct && !acct.nda.startsWith("Accepted") ? <button className="btn btn-primary sm" onClick={nda}><Icon name="check" />{acct.nda.startsWith("Pending") ? "Read and accept the NDA" : "Accept the NDA again"}</button> : null}
               {svc.isSubscribed(pub?.subscribed)
                 ? <><span className="sub"><Icon name="check" />Subscribed to updates</span><button className="btn btn-secondary sm" onClick={unsubscribe}>Unsubscribe</button></>
                 : <button className="btn btn-secondary sm" onClick={() => L.openModal("Subscribe to updates", <SubscribeForm L={L} />)}><Icon name="bell" />Subscribe to updates</button>}

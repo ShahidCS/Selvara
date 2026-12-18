@@ -708,7 +708,7 @@
         },
         {
           "file": "front-end/src/server/ws/trust.ts",
-          "find": "if (!mine!.person.nda) refuse(\"Accept the NDA first.\");",
+          "find": "if (!ndaOk(mine!.person, ndaCurrent((await settings(t)).data).version, t.now)) refuse(\"Accept the NDA first.\");",
           "what": "NDA first"
         }
       ]
@@ -1071,6 +1071,38 @@
       ]
     },
     {
+      "action": "Publish a new NDA version",
+      "extra": true,
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "Y",
+        "owner": "Y",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N",
+        "billing": "N"
+      },
+      "notes": {
+        "admin": "Publishes a new version of the company's NDA (200 to 20,000 characters, audited). Every acceptance of an earlier version stops opening documents until the person accepts the new one; earlier versions are kept.",
+        "owner": "Publishes a new version of the company's NDA (200 to 20,000 characters, audited). Every acceptance of an earlier version stops opening documents until the person accepts the new one; earlier versions are kept."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/trust.ts",
+          "find": "\"POST ws/trust/nda-terms\": ndaTerms",
+          "what": "NDA version route (phase 3c)"
+        },
+        {
+          "file": "front-end/src/server/ws/trust.ts",
+          "find": "const ndaTerms = admin(async (_d, t, b, _p, me) => {",
+          "what": "admins and owners only (trustManageBlock)"
+        }
+      ]
+    },
+    {
       "action": "Request documents under NDA",
       "extra": true,
       "cells": {
@@ -1331,7 +1363,7 @@
         },
         {
           "file": "front-end/src/server/ws/trust.ts",
-          "find": "if (!mine!.person.nda) refuse(\"Accept the NDA first.\");",
+          "find": "if (!ndaOk(mine!.person, ndaCurrent((await settings(t)).data).version, t.now)) refuse(\"Accept the NDA first.\");",
           "what": "the NDA accepted by this person"
         },
         {
@@ -1385,7 +1417,7 @@
         },
         {
           "file": "front-end/src/server/ws/trust.ts",
-          "find": "if (!mine!.person.nda) refuse(\"Accept the NDA first.\");",
+          "find": "if (!ndaOk(mine!.person, ndaCurrent((await settings(t)).data).version, t.now)) refuse(\"Accept the NDA first.\");",
           "what": "the NDA accepted by this person"
         },
         {

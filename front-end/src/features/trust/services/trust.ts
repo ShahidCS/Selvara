@@ -237,4 +237,7 @@ export function requestAccess(email: string, reason: string) {
 
 /* ---- production only: document files, links and the NDA (server/ws/trust.ts) ---- */
 export const uploadResourceFile = (i: number, file: File) => wsUpload<{ name: string }>(`/ws/trust/resources/${enc(DATA.trust[i]?.id ?? "")}/file`, file);
-export const acceptNda = () => wsPost<{ ok: boolean }>("/ws/trust/nda", {});
+/** Phase 3c: accepts the NDA version the person read (a newer one in force is refused, 409). */
+export const acceptNda = (version: number) => wsPost<{ ok: boolean }>("/ws/trust/nda", { version });
+/** Phase 3c: publishes a new version of the company's NDA (admins and owners); everyone accepts it again. */
+export const publishNda = (text: string) => wsPost<{ version: number }>("/ws/trust/nda-terms", { text });

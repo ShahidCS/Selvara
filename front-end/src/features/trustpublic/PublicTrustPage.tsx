@@ -15,7 +15,7 @@ interface Doc { id: string; name: string; access: string; file: boolean; open: b
 interface View {
   company: string; ref: string; chatbot: boolean; mail: boolean; faq?: { q: string; a: string }[]; subprocessors?: { name: string; purpose: string }[]; updates?: { at: string; title: string }[];
   controls?: [string, string][]; documents?: Doc[]; ndaCount?: number;
-  visitor: { email: string; account: { company: string; nda: string; access: string[] } | null; requests: { resource: string; status: string; at: string }[]; subscribed: boolean } | null;
+  visitor: { email: string; ndaTerms?: { version: number; text: string }; account: { company: string; nda: string; access: string[] } | null; requests: { resource: string; status: string; at: string }[]; subscribed: boolean } | null;
 }
 const post = <T,>(path: string, body: unknown) => apiFetch<T>(path, { method: "POST", body: JSON.stringify(body) });
 const msg = (e: unknown, f = "Something went wrong. Please try again.") => (e instanceof ApiError && e.status > 0 && e.status < 500 ? e.message : f);
@@ -74,7 +74,11 @@ export default function PublicTrustPage({ code }: { code: string }) {
               {v.visitor.account ? <>
                 <p style={{ margin: 0 }}>Shared with you: {v.visitor.account.access.join(", ") || "no documents yet"}.</p>
                 {v.visitor.account.nda === "Accepted" ? <p style={{ margin: 0, display: "flex", gap: 6, alignItems: "center" }}><Icon name="check" />You accepted the NDA.</p>
-                  : <div><p style={{ margin: "0 0 8px" }}>Accept the NDA to open the documents shared with you. Your acceptance is yours only: each colleague accepts it for themselves.</p><button className="btn btn-primary sm" onClick={() => act(() => post(`${base}/nda`, {}), "NDA accepted.")}>Accept the NDA</button></div>}
+                  : <div>
+                    <p style={{ margin: "0 0 8px" }}>{v.visitor.account.nda === "Again" ? "Your acceptance lapsed, or the company published a new version. Read it and accept it again to open the documents shared with you." : "Read and accept the NDA to open the documents shared with you. Your acceptance is yours only: each colleague accepts it for themselves."}</p>
+                    {v.visitor.ndaTerms ? <details style={{ margin: "0 0 8px" }} data-testid="trust-nda-text"><summary>Read the NDA (version {v.visitor.ndaTerms.version})</summary>
+                      <div tabIndex={0} style={{ whiteSpace: "pre-wrap", maxHeight: 280, overflow: "auto", border: "1px solid var(--line)", borderRadius: 8, padding: 12, marginTop: 8 }}>{v.visitor.ndaTerms.text}</div></details> : null}
+                    <button className="btn btn-primary sm" onClick={() => act(() => post(`${base}/nda`, { version: v.visitor?.ndaTerms?.version }), "NDA accepted.")}>I accept the NDA{v.visitor.ndaTerms ? ` (version ${v.visitor.ndaTerms.version})` : ""}</button></div>}
               </> : <p style={{ margin: 0, color: "var(--ink-2)" }}>Request documents under NDA; when the request is approved, you see their names, accept the NDA here and open them.</p>}
               {v.visitor.requests.length ? <p className="field help" style={{ margin: 0 }}>Your requests: {v.visitor.requests.map((r) => `${r.resource} (${r.status})`).join("; ")}</p> : null}
               {v.visitor.subscribed ? <p className="field help" style={{ margin: 0 }}>You get an email when a document is published.</p>

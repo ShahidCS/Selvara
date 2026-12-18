@@ -237,7 +237,7 @@ describe("trust center", () => {
     expect((await call("POST", `ws/trust/resources/${pen}/file`, { name: "pentest.pdf" }, jordan.cookie, pdf)).status).toBe(200);
     expect((await call("GET", `files/trust/${pen}/${pen}/download`, {}, val.cookie)).body).toEqual({ error: "Accept the NDA first." });
     expect((await call("GET", `files/trust/${pen}/${pen}/download`, {}, priya.cookie)).status).toBe(403); // no Trust Center module
-    expect((await call("POST", "ws/trust/nda", {}, val.cookie)).status).toBe(200);
+    expect((await call("POST", "ws/trust/nda", { version: 0 }, val.cookie)).status).toBe(200);
     expect((await call("GET", `files/trust/${pen}/${pen}/download`, {}, val.cookie)).headers).toMatchObject({ "content-disposition": expect.stringContaining("pentest.pdf") }); // WS2: served by the server
     // revoke needs a reason
     const acc = (await tdata(owen.cookie)).accounts[0];

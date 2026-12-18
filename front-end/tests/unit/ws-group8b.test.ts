@@ -246,7 +246,7 @@ describe("public Trust Center (anonymous visitors)", () => {
     expect((await call("POST", `ws/trust/requests/${rq.id}/approve`, { resourceIds: [soc.id] }, casey.c)).status).toBe(200);
     expect(last()).toMatchObject({ to: "buyer@customer.example", subject: "Acme Test Co Trust Center: SOC 2 report" });
     expect((await call("GET", `trust-public/acme-eu/files/${soc.id}/download`, {}, vc)).status).toBe(403); // the NDA first
-    expect((await call("POST", "trust-public/acme-eu/nda", {}, vc)).status).toBe(200);
+    expect((await call("POST", "trust-public/acme-eu/nda", { version: 0 }, vc)).status).toBe(200);
     expect((await call("GET", `trust-public/acme-eu/files/${soc.id}/download`, {}, vc)).status).toBe(200);
     expect(log("trust.nda.accepted")[0].actor).toBe("Visitor b•••@customer.example");
     // the session is bound to this company's page

@@ -301,7 +301,7 @@
       "sources": [
         {
           "file": "front-end/src/server/ws/trust.ts",
-          "find": "view.documents = v.listed.map((x) => ({ id: x.id, name: x.name, access: x.access, file: !!x.file, open: !isNdaDoc(x.access) || !!mine?.person.nda }));",
+          "find": "view.documents = v.listed.map((x) => ({ id: x.id, name: x.name, access: x.access, file: !!x.file, open: !isNdaDoc(x.access) || ndaIn }));",
           "what": "what each document shows"
         }
       ]
@@ -582,7 +582,7 @@
         },
         {
           "file": "front-end/src/server/trustpublic.ts",
-          "find": "if (!mine!.person.nda) bad(\"Accept the NDA first.\", 403);",
+          "find": "if (!ndaOk(mine!.person, ndaCurrent((await settings(t)).data).version, t.now)) bad(\"Accept the NDA first.\", 403);",
           "what": "NDA first"
         }
       ]
@@ -1053,7 +1053,7 @@
         },
         {
           "file": "front-end/src/server/trustpublic.ts",
-          "find": "if (!mine!.person.nda) bad(\"Accept the NDA first.\", 403);",
+          "find": "if (!ndaOk(mine!.person, ndaCurrent((await settings(t)).data).version, t.now)) bad(\"Accept the NDA first.\", 403);",
           "what": "the NDA first"
         },
         {
@@ -1103,7 +1103,7 @@
         },
         {
           "file": "front-end/src/server/trustpublic.ts",
-          "find": "if (!mine!.person.nda) bad(\"Accept the NDA first.\", 403);",
+          "find": "if (!ndaOk(mine!.person, ndaCurrent((await settings(t)).data).version, t.now)) bad(\"Accept the NDA first.\", 403);",
           "what": "the NDA first"
         },
         {

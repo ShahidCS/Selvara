@@ -310,7 +310,7 @@
         },
         {
           "file": "front-end/src/server/vendorportal.ts",
-          "find": "if (!live(p, d.now()) || p.email !== v.email) return null;",
+          "find": "if (!live(p, d.now()) || !isContact(p, v.email)) return null;",
           "what": "a portal session opens only its own questionnaire, for the invited address"
         }
       ]
@@ -342,7 +342,7 @@
         },
         {
           "file": "front-end/src/server/vendorportal.ts",
-          "find": "if (!live(p, d.now()) || p.email !== v.email) return null;",
+          "find": "if (!live(p, d.now()) || !isContact(p, v.email)) return null;",
           "what": "a portal session opens only its own questionnaire, for the invited address"
         },
         {
@@ -919,8 +919,44 @@
         },
         {
           "file": "front-end/src/server/vendorportal.ts",
-          "find": "p.fails++; if (p.fails >= 3) p.dead = true;",
+          "find": "k.fails++; if (k.fails >= 3) k.dead = true;",
           "what": "three wrong addresses end the link"
+        }
+      ]
+    },
+    {
+      "action": "Add or remove a colleague to help answer",
+      "extra": true,
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "N",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "C",
+        "viewer": "N",
+        "billing": "N"
+      },
+      "notes": {
+        "vendor": "Account-less visitor only, and only the invited contact: a colleague at the same email domain, at most 5 at a time, while answers can change. The colleague signs in the same way, saves answers and evidence but never submits or adds others; their access ends at submission or removal. Audited; the sender is notified."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/vendorportal.ts",
+          "find": "\"POST vendor-portal/collaborators\": addCollaborator",
+          "what": "collaborator routes (phase 3c)"
+        },
+        {
+          "file": "front-end/src/server/vendorportal.ts",
+          "find": "if (v.email !== p.email) throw new WsRefused(\"Only the person the questionnaire was sent to submits it. Your answers are saved for them.\", 403);",
+          "what": "only the invited contact submits"
+        },
+        {
+          "file": "front-end/src/server/vendorportal.ts",
+          "find": "for (const c of ended) { c.endedAt = t.now; c.endedWhy = \"submitted\"; }",
+          "what": "access ends at submission"
         }
       ]
     },

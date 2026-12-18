@@ -254,7 +254,7 @@ describe("WS2: Trust Center documents for members", () => {
     const n0 = served().length;
     for (const as of BOTH) expect(await get(p(nda, as), val.c), as).toMatchObject({ status: 403, body: { error: "Accept the NDA first." } });
     expect(served()).toHaveLength(n0);
-    expect((await call("POST", "ws/trust/nda", {}, val.c)).status).toBe(200);
+    expect((await call("POST", "ws/trust/nda", { version: 0 }, val.c)).status).toBe(200);
     for (const as of BOTH) expect((await get(p(nda, as), val.c)).status, as).toBe(200);
     expect(served().slice(n0).map((x) => [x.action, x.actor, x.cat])).toEqual([["file.viewed", "Val Ortiz", "Policy"], ["file.downloaded", "Val Ortiz", "Policy"]]);
     expect((await get(`ws/trust/resources/${nda}/link`, val.c)).status).toBe(404); // the old link route is gone

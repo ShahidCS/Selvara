@@ -466,3 +466,13 @@ A record from before this phase has no end date: the first run dates it, never l
 
 The stamp is drawn on every page on the server when the file is served (a diagonal line and a footer): `CONFIDENTIAL · name · email · organisation · UTC date and time · Ref DL-…`. The reference is also in the PDF's metadata, and the SHA-256 of the exact bytes served is in the audit entry, so a leaked copy can be traced to one download. A file that cannot be read or stamped is refused, never served unstamped. One admin or owner marks a document highly sensitive or not (audited). Not yet: the board pack and report packs (built in the browser), turning the auditor's table export off by default on the Regulated tier, and forensic (crop-proof) marking.
 
+
+## 28. Versioned NDA and vendor collaborators (phase 3c; review section 13.7; draft for compliance review)
+
+| Action | Who | Rule |
+|---|---|---|
+| Publish a new NDA version | One Company Admin or Company Owner (audited) | 200 to 20,000 characters. Every earlier version is kept with its SHA-256. Every acceptance of an earlier version stops opening documents until the person accepts the new one. Until a company publishes its own, Selvara's standard wording is version 0. |
+| Accept the NDA | Each viewer for themselves (a member outside administration, or a verified visitor) | They accept the version they were shown; a version that is no longer in force is refused (409). The acceptance records the version, the wording's SHA-256 and its end: `trust.ndaMonths` (3 to 24, default 12, at most 12 on Regulated). After it ends, they accept again. An acceptance from before this release counts as version 0 and ends 12 months after its day. |
+| Add or remove a colleague on a vendor questionnaire | Only the invited vendor contact | The colleague must be at the same email domain, at most 5 at a time, and only while answers can change. The colleague gets their own link and signs in the same way (emailed code, then an authenticator app). They save answers and attach evidence, but never submit, never add others and never see who else was added. Their access ends when the answers are submitted or when they are removed. The company's sender is notified and every step is audited. |
+
+Not yet: an email before an NDA acceptance lapses (the person sees "accept again" on their next visit); collaborators are not listed on the company's side (the audit log records them).

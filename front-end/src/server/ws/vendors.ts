@@ -39,7 +39,7 @@ import type { Actor, Rec, WsTx } from "./store";
 import { isEmail } from "@/lib/security";
 import { mailConfigured, maskEmail, sendMail } from "../mail";
 import { workEmailBlock } from "../visitor";
-import { idList, mailPortal, mfaId, mfaNow, newPortal, portalReadiness, questionsOf, resetContactMfa, type PortalQuestionnaire } from "../vendorportal";
+import { idList, isContact, mailPortal, mfaId, mfaNow, newPortal, portalReadiness, questionsOf, resetContactMfa, type PortalQuestionnaire } from "../vendorportal";
 import { fileCan } from "@/lib/fileAccess";
 import type { FileSurfaceDef } from "../files/routes";
 
@@ -87,6 +87,8 @@ async function criticalNeeds(t: WsTx) {
 const portalQs = async (t: WsTx, email: string) => {
   const out: PortalQuestionnaire[] = []; if (!email) return out;
   await t.scan<PortalQuestionnaire>("vendor-questionnaire", { portalEmail: email }, (b) => { for (const x of b) if (x.data.portal?.email === email) out.push(x.data); });
+  // phase 3c: a collaborator is not indexed; their questionnaires are found by reading them all, a batch at a time
+  if (!out.length) await t.scan<PortalQuestionnaire>("vendor-questionnaire", {}, (b) => { for (const x of b) if (x.data.portal && x.data.portal.email !== email && isContact(x.data.portal, email)) out.push(x.data); }, { batch: 500 });
   return out;
 };
 /** Whether a questionnaire is already waiting for this vendor's answers (paging phase 1b: every questionnaire of the vendor). */
@@ -94,7 +96,11 @@ const waitingFor = (t: WsTx, vendorId: string) => t.exists("vendor-questionnaire
 /** The company's vendor portal contacts (admins and owners): their vendors, whether an authenticator app is set up, and a pending reset. */
 async function portalContacts(t: WsTx, pending: { kind: string; id: string; payload: Record<string, unknown> }[]) {
   const by = new Map<string, Set<string>>();
-  for (const x of await t.list<PortalQuestionnaire>("vendor-questionnaire")) { const e = x.data.portal?.email; if (e) by.set(e, (by.get(e) ?? new Set()).add(x.data.vendor)); }
+  for (const x of await t.list<PortalQuestionnaire>("vendor-questionnaire")) {
+    const p = x.data.portal; if (!p) continue;
+    // phase 3c: collaborators whose access has not ended are contacts too (an authenticator reset reaches them)
+    for (const e of [p.email, ...(p.collaborators ?? []).filter((c) => !c.endedAt && !c.dead).map((c) => c.email)]) if (e) by.set(e, (by.get(e) ?? new Set()).add(x.data.vendor));
+  }
   const out = [];
   for (const [email, vendors] of by) out.push({ email, vendors: [...vendors], mfa: (await mfaNow(t, email)).enrolled, resetPending: pending.find((a) => a.kind === VENDOR_MFA_RESET && a.payload.contact === mfaId(email))?.id ?? null });
   return out;

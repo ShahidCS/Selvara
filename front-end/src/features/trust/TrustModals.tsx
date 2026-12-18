@@ -169,3 +169,44 @@ export function ApproveForm({ id, L }: { id: string; L: LayerApi }) {
     </>
   );
 }
+
+/* ---- phase 3c: a member reads the NDA in force and accepts that version (the server refuses a version that is no longer in force) ---- */
+export function NdaAcceptForm({ L, version, text }: { L: LayerApi; version: number; text: string }) {
+  const [busy, setBusy] = useState(false);
+  const accept = async () => {
+    if (busy) return; setBusy(true);
+    try { await svc.acceptNda(version); L.closeLayer(); L.toast("NDA accepted"); bumpData(); } catch (e) { L.toast(uiMessage(e), false); }
+    setBusy(false);
+  };
+  return (
+    <>
+      <div>
+        <p className="field help" style={{ margin: "0 0 8px" }}>Version {version}. Your acceptance is yours only, and you accept it again when it lapses or a new version is published.</p>
+        <div tabIndex={0} aria-label={`NDA, version ${version}`} style={{ whiteSpace: "pre-wrap", maxHeight: 320, overflow: "auto", border: "1px solid var(--line)", borderRadius: 8, padding: 12, background: "var(--surface-2)" }}>{text}</div>
+      </div>
+      <LayerFoot><button className="btn btn-secondary" onClick={() => L.closeLayer()}>Cancel</button><button className="btn btn-primary" onClick={accept} disabled={busy}>I accept this NDA</button></LayerFoot>
+    </>
+  );
+}
+
+/* ---- phase 3c: an admin or owner publishes a new NDA version; every viewer accepts it again ---- */
+export function NdaPublishForm({ L, text: start }: { L: LayerApi; text: string }) {
+  const [text, setText] = useState(start); const [err, setErr] = useState(""); const [busy, setBusy] = useState(false);
+  const submit = async () => {
+    const v = text.trim(); if (v.length < 200) { setErr("The NDA needs at least 200 characters."); return; }
+    if (busy) return; setBusy(true);
+    try { const r = await svc.publishNda(v); L.closeLayer(); L.toast(`NDA version ${r.version} published`); bumpData(); } catch (e) { setErr(uiMessage(e)); }
+    setBusy(false);
+  };
+  return (
+    <>
+      <div className="field">
+        <label htmlFor="nda-text">NDA wording <Req /></label>
+        <textarea className="input" id="nda-text" data-focus rows={14} maxLength={20000} value={text} onChange={(e) => { setText(e.target.value); setErr(""); }} aria-invalid={!!err} aria-describedby="nda-help nda-err" />
+        <p className="field help" id="nda-help">Publishing makes this the version in force. Everyone who accepted an earlier version accepts this one before they open documents again. Earlier versions are kept.</p>
+        <p className="field help" id="nda-err" role="alert" style={{ color: "var(--bad-ink)", display: err ? "block" : "none" }}>{err}</p>
+      </div>
+      <LayerFoot><button className="btn btn-secondary" onClick={() => L.closeLayer()}>Cancel</button><button className="btn btn-primary" onClick={submit} disabled={busy}>Publish new version</button></LayerFoot>
+    </>
+  );
+}

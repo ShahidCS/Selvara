@@ -44,6 +44,8 @@ export const GOVERNANCE: SettingDef[] = [
      before it ends and ends it. Recommendations, for compliance review. */
   { key: "trust.grantDays", area: "Outside access", kind: "int", label: "Trust Center document access", unit: "days", min: 7, max: 365, stricter: "lower",
     help: "How long a person keeps the documents under NDA they were granted. They are emailed 14 days before it ends; a new approval starts the period again.", std: 90, reg: 90, limitReg: 180 },
+  { key: "trust.ndaMonths", area: "Outside access", kind: "int", label: "Trust Center NDA acceptance", unit: "months", min: 3, max: 24, stricter: "lower",
+    help: "How long a person's acceptance of the NDA opens documents. After it, or when a new NDA version is published, they read and accept it again.", std: 12, reg: 12, limitReg: 12 },
   { key: "vendor.linkDays", area: "Outside access", kind: "int", label: "Vendor questionnaire link", unit: "days", min: 7, max: 30, stricter: "lower",
     help: "How long a questionnaire link sent by email works. The contact is reminded 7 and 2 days before it stops; the company can send a new one.", std: 30, reg: 14 },
   { key: "auditor.idleDays", area: "Outside access", kind: "int", label: "External Auditor membership with no live engagement", unit: "days", min: 7, max: 90, stricter: "lower",
