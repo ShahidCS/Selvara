@@ -407,3 +407,27 @@ Company settings that change how a control works live in one registry (`lib/gove
 
 Open for compliance review: whether "Alone" should exist at all for a regulated firm (it cannot be chosen on the Regulated tier); whether a loosening should also need the Company Owner when a delegate asks for it.
 
+## 25. Duties: the split role model (owner decision 2026-12-17, item 2; draft for compliance review)
+
+A membership keeps one stored role, which is now a **preset** of duties (`lib/duties.ts`, migration 0037). A Company Admin adds other duties to a member (`memberships.duties`). The server is the control (`server/core.ts` `team/duties`, `team/members/:id/duties`). CONTROLS ACC-41.
+
+| Role (preset) | Standard tier | Regulated tier |
+|---|---|---|
+| Company Admin | Workspace Admin + Compliance Lead | Workspace Admin only: Compliance Lead goes to someone else |
+| Control, Policy and Risk Owner | Control Owner + Policy Owner + Risk Owner + Access Approver | the same |
+| Risk Analyst | Risk Manager + Control Tester | the same |
+| Member | none (extras may be added) | the same |
+| External Auditor, Vendor Contact, Trust Center visitor, Billing admin | none, and none can be added | the same |
+
+| Action | Who | Four-eyes | Notes |
+|---|---|---|---|
+| Add Control Tester, Policy Owner, Risk Owner, Risk Manager, Control Owner, Access Approver or Privacy Officer | Company Admin, never for themselves | No: applies at once | Audited `member.duty.granted`; the member is told |
+| Add Compliance Lead, Risk Committee member or Internal Auditor | Company Admin with a reason, never for themselves | Yes (`team-duty`, 72 h): a second Company Admin, never the requester or the member | Never platform-assisted. Checked again when approved (role, plan tier, toxic combinations). Audited `approval.team-duty.*`, then `member.duty.granted` |
+| Remove an added duty | Company Admin, never their own | No: removing a right is always safe | Audited `member.duty.removed`; the member is told |
+| Toxic combinations (Regulated tier) | Refused when added | — | Workspace Admin + Compliance Lead; Control Owner + Control Tester; Risk Manager + Risk Committee member; Workspace Admin or Compliance Lead + Internal Auditor. A combination held from before the company moved to Regulated is shown and is not in force (deny by default) |
+| Role change to one that holds no duties, or leaving | The database | — | The added duties are cleared in the same change (0037 trigger), so a later change back does not bring them back |
+
+Phase 2 slice 2a stores and governs duties. The rules that read them (Risk Committee acceptances, Internal Auditor read access, the Compliance Lead's approvals on the Regulated tier) follow in slice 2b; until then the role's own rights apply as before.
+
+Open for compliance review: whether Control Owner + Control Tester should be refused per control set rather than per person; whether removing Risk Committee membership should also need a second admin.
+

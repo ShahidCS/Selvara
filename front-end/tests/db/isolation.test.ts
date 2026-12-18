@@ -2219,6 +2219,42 @@ describe.runIf(!!URL_)("tenant isolation in the database (row level security)", 
     });
   });
 
+  describe("duties (0037)", () => {
+    const D = randomUUID(); const ann = randomUUID(); const bo = randomUUID(); const cy = randomUUID();
+    let dir: PgDirectory;
+    const log = (actorId: string) => (action: string, target: string): AuditRow => ({ at: now, actor: "Someone", actorId, tenantId: D, action, target, cat: "Access", space: "ws", ip: "198.51.100.7" });
+    beforeAll(async () => {
+      dir = new PgDirectory(app);
+      for (const [id, email, person] of [[ann, "ann@d.example.test", "Ann Roy"], [bo, "bo@d.example.test", "Bo Diaz"], [cy, "cy@d.example.test", "Cy Lam"]]) {
+        await admin.query("insert into auth.users (id, email) values ($1, $2)", [id, email]);
+        await admin.query("insert into public.profiles (id, email, person, status, requested_ms) values ($1, $2, $3, 'Active', $4)", [id, email, person, now]);
+      }
+      await admin.query("insert into public.tenants (id, ref, name, created_ms) values ($1, 'cust-duty', 'Company D', $2)", [D, now]);
+      await admin.query("insert into public.memberships (tenant_id, user_id, role, status, created_ms) values ($1, $2, 'admin', 'Active', $5), ($1, $3, 'admin', 'Active', $5), ($1, $4, 'owner', 'Active', $5)", [D, ann, bo, cy, now]);
+    });
+    it("stores only known extra duties, written by the company's admins; another company sees nothing", async () => {
+      expect(await dir.setDuties(D, ann, cy, [], ["privacy_officer"], now, log(ann)("member.duty.granted", "Cy Lam: Privacy Officer"))).toBe(true);
+      expect((await dir.members(D, ann, "Active")).find((m) => m.userId === cy)!.duties).toEqual(["privacy_officer"]);
+      expect(await dir.setDuties(D, ann, cy, [], ["risk_committee"], now, log(ann)("member.duty.granted", "stale"))).toBe(false); // not what is stored now
+      expect(await code(admin.query("update public.memberships set duties = '{workspace_admin}' where tenant_id = $1 and user_id = $2", [D, cy]))).toMatch(/memberships_duties_check/);
+      expect(await app.tx(ctxA(), (q) => q.query("select duties from memberships where tenant_id = $1", [D]))).toEqual([]);
+    });
+    it("a member whose role holds no duties, or who leaves, loses them", async () => {
+      await admin.query("update public.memberships set role = 'auditor' where tenant_id = $1 and user_id = $2", [D, cy]);
+      expect((await admin.query("select duties from public.memberships where tenant_id = $1 and user_id = $2", [D, cy])).rows[0].duties).toEqual([]);
+      await admin.query("update public.memberships set role = 'owner' where tenant_id = $1 and user_id = $2", [D, cy]);
+    });
+    it("a team-duty request applies when a second admin approves, checked again against the plan tier", async () => {
+      const ask = (duty: string) => dir.requestApproval(D, ann, { kind: "team-duty", title: `Give ${duty}`, subject: cy, payload: { userId: cy, name: "Cy Lam", duty, reason: "Joins the committee" }, needs: 1, approverRoles: ["admin"], forbid: [cy], ttlMs: 3600_000 }, now, log(ann)("approval.team-duty.requested", duty));
+      const id = await ask("risk_committee");
+      expect(await dir.decideApproval(D, { id: bo, role: "admin" }, id, true, "Board minute confirms it", now, log(bo))).toEqual({ ok: true, status: "Approved" });
+      expect((await dir.members(D, ann, "Active")).find((m) => m.userId === cy)!.duties).toEqual(["risk_committee"]);
+      await admin.query("insert into public.governance_platform (tenant_id, tier, locks, updated_ms) values ($1, 'regulated', '{}'::jsonb, $2)", [D, now]);
+      const toxic = await ask("control_tester"); // Control Owner (the owner role) and Control Tester on the Regulated tier
+      expect(await dir.decideApproval(D, { id: bo, role: "admin" }, toxic, true, "Board minute confirms it", now, log(bo))).toEqual(expect.objectContaining({ ok: false, code: 409 }));
+    });
+  });
+
   describe("schema check and request context", () => {
     it("works at the current schema and fails closed when the database is older than the code", async () => {
       expect(await app.schemaVersion()).toBe(SCHEMA_VERSION);

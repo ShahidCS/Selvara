@@ -299,3 +299,13 @@ export const governance = () => apiFetch<GovernanceInfo>("/team/governance");
 export const setGovernanceSetting = (key: string, value: string | number, reason: string) =>
   post<{ pending: boolean; id?: string; value?: string | number }>(`/team/governance/${encodeURIComponent(key)}`, { value, reason });
 export const setGovernanceDelegate = (userId: string, delegated: boolean) => post<{ delegates: string[] }>("/team/governance/delegates", { userId, delegated });
+
+/* Duties (migration 0037; SOD_MATRIX section 25): the duties each member's role gives, the extras added, and what is not in force. The server
+   decides every rule (lib/duties.ts): who may change them, the toxic combinations on the Regulated plan, and which additions a second admin approves. */
+export interface DutyDef { id: string; label: string; help: string; extra: boolean; privileged: boolean }
+export interface MemberDuties { id: string; name: string; role: string; me: boolean; preset: string[]; extra: string[]; effective: string[]; inactive: { duty: string; why: string }[];
+  pending: { id: string; duty: string; requestedBy: string; expiresAt: number } | null }
+export interface DutiesInfo { tier: "standard" | "regulated"; duties: DutyDef[]; toxic: { a: string; b: string; why: string }[]; members: MemberDuties[] }
+export const duties = () => apiFetch<DutiesInfo>("/team/duties");
+export const changeDuty = (memberId: string, duty: string, on: boolean, reason: string) =>
+  post<{ pending: boolean; id?: string }>(`/team/members/${encodeURIComponent(memberId)}/duties`, { duty, on, reason });

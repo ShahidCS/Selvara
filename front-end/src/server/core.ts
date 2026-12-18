@@ -15,6 +15,7 @@ import { checkPassword, POLICY } from "@/lib/credentials";
 import { IP_POLICY, LEVEL_LABEL, REPUTATION } from "@/lib/ipGuard";
 import { netCovers, trustedNetBlock, TRUSTED_NETS_MAX } from "@/lib/trustedNets";
 import { generateRecoveryCodes } from "@/lib/me";
+import { DUTIES, DUTY_HELP, DUTY_LABEL, dutiesOf, dutyChangeBlock, dutyNeedsSecondAdmin, EXTRA_DUTIES, isDuty, PRIVILEGED_DUTIES, TOXIC } from "@/lib/duties";
 import { changeOf, effective, GOVERNANCE, labelOf, SETTINGS_WHO, settingChangeBlock, settingDef, settingsEditor, tierDefault, tierLimit, withSetting, type SettingValue } from "@/lib/governance";
 import { approvalBlock, normaliseName, INVITE_TTL_H, grantNeedsSecondAdmin, isAssignableRole, nameBlock, reasonBlock, ROLE_LABEL, ROLE_REQUEST_TTL_H, roleChangeBlock, roleChangeNeedsSecondAdmin, secondAdminBlock, deputyBlock, transferBlock, OWNER_KEEPS_ADMIN, PLATFORM_APPROVER, isAssisted, DESIGNATION_LABEL, NEED_SECOND_ADMIN } from "@/lib/rules";
 import { isEmail } from "@/lib/security";
@@ -990,6 +991,46 @@ const governanceSet = admin(async (d, r, c) => {
   for (const x of await d.dir.admins(company.id, me.id)) if (x !== me.id) await notify(d, x, `${me.person} asked to loosen a governance setting of ${company.name}: ${def!.label}. A second admin decides it (Team & Rules › Requests).`);
   return { status: 202, body: { pending: true, id } };
 });
+/* ---------- Duties: the split role model (migration 0037; SOD_MATRIX section 25) ---------- */
+const DUTY_KIND = "team-duty";
+/** Every active member's duties: from their role (the preset, by the plan tier) and the extras added to them; what is not in force and why. */
+const dutiesGet = admin(async (d, _r, { p: me, company }) => {
+  const tier = (await d.dir.governanceOf(company.id, me.id)).platform.tier; const now = d.now();
+  const pend = (await d.dir.approvals(company.id, me.id)).filter((x) => x.kind === DUTY_KIND && x.status === "Pending" && x.expiresAt > now);
+  const members = (await d.dir.members(company.id, me.id, "Active")).map((m) => {
+    const p = pend.find((x) => x.subject === m.userId);
+    return { id: m.userId, name: m.person, role: m.role, me: m.userId === me.id, ...dutiesOf(m.role, m.duties ?? [], tier),
+      pending: p ? { id: p.id, duty: String(p.payload.duty ?? ""), requestedBy: p.requestedByName, expiresAt: p.expiresAt } : null };
+  });
+  return ok({ tier, duties: DUTIES.map((x) => ({ id: x, label: DUTY_LABEL[x], help: DUTY_HELP[x], extra: EXTRA_DUTIES.includes(x), privileged: PRIVILEGED_DUTIES.includes(x) })),
+    toxic: TOXIC.map(([a, b, why]) => ({ a, b, why })), members });
+});
+/** Adds or removes one extra duty. Removing, and adding a duty that decides nothing, apply at once; adding Compliance Lead, Risk Committee
+ *  member or Internal Auditor waits for a second company admin (never the requester or the member). On the Regulated tier a toxic combination
+ *  is refused. Never platform-assisted. */
+const dutyChange = admin(async (d, r, c) => {
+  const { p: me, company } = c; const id = s(r.path[2], 100); const duty = s(r.body.duty, 40); const on = r.body.on === true; const reason = s(r.body.reason).trim(); const now = d.now();
+  if (!UUID_RE.test(id)) return err(404, "Member not found.");
+  const m = (await d.dir.members(company.id, me.id, "Active")).find((x) => x.userId === id); if (!m) return err(404, "Member not found.");
+  const tier = (await d.dir.governanceOf(company.id, me.id)).platform.tier; const stored = m.duties ?? [];
+  const block = dutyChangeBlock({ self: id === me.id, role: m.role, duty, on, stored, tier, pending: await d.dir.pendingApproval(company.id, me.id, DUTY_KIND, id, now) });
+  if (block) return err(id === me.id ? 403 : isDuty(duty) ? 409 : 400, block);
+  const label = DUTY_LABEL[duty as keyof typeof DUTY_LABEL];
+  if (!on || !dutyNeedsSecondAdmin(duty as never)) {
+    const next = on ? [...stored, duty] : stored.filter((x) => x !== duty);
+    const done = await d.dir.setDuties(company.id, me.id, id, stored, next, now, entry(d, r, actorOf(me, c.a), on ? "member.duty.granted" : "member.duty.removed", `${m.person}: ${label}${reason ? `; reason: ${reason}` : ""}`));
+    if (!done) return err(409, "The member's duties changed meanwhile. Reload and try again.");
+    await notify(d, id, on ? `${me.person} gave you the ${label} duty in ${company.name}.` : `${me.person} took the ${label} duty away from you in ${company.name}.`);
+    return ok({ pending: false });
+  }
+  const short = reasonBlock(reason); if (short) return err(400, short);
+  if (!(await secondAdmin(d, company.id, me.id, [id]))) return err(409, `Adding ${label} needs a second Company Admin to approve it, and your company has none. Duties are never decided by Selvara staff.`);
+  const title = `Give ${label} to ${m.person}`;
+  const ap = await d.dir.requestApproval(company.id, me.id, { kind: DUTY_KIND, title, subject: id, payload: { userId: id, name: m.person, duty, reason }, needs: 1, approverRoles: ["admin"], forbid: [id], ttlMs: ROLE_REQUEST_TTL_H * HOUR },
+    now, entry(d, r, actorOf(me, c.a), "approval.team-duty.requested", `${title}; reason: ${reason}`));
+  for (const x of await d.dir.admins(company.id, me.id)) if (x !== me.id && x !== id) await notify(d, x, `${me.person} asked to give ${m.person} the ${label} duty. Another admin decides it (Team & Rules › Requests).`);
+  return { status: 202, body: { pending: true, id: ap } };
+});
 /** The Company Owner delegates managing settings to another active company admin, or takes it back. Audited; the admin is told. */
 const governanceDelegate = admin(async (d, r, c) => {
   const { p: me, company } = c; const id = s(r.body.userId, 100); const on = r.body.delegated === true;
@@ -1029,7 +1070,7 @@ export const ROUTES: Record<string, H> = {
   "GET team/join-requests": joinList, "POST team/join-requests/:id/:decision": joinDecide, "POST team/settings": lockoutSet, "GET team/settings": lockoutGet,
   "GET team/retention": retentionGet, "POST team/retention/:id": retentionSet, "POST team/retention/:id/:action": retentionHold,
   "GET team/trusted-networks": netList, "POST team/trusted-networks": netRequest, "DELETE team/trusted-networks/:id": netRemove,
-  "POST team/members/:id/role": roleChange, "GET team/approvals": approvalList, "POST team/approvals/:id/:decision": approvalDecide,
+  "POST team/members/:id/role": roleChange, "GET team/duties": dutiesGet, "POST team/members/:id/duties": dutyChange, "GET team/approvals": approvalList, "POST team/approvals/:id/:decision": approvalDecide,
   "GET team/owner": ownerGet, "GET team/governance": governanceGet, "POST team/governance/delegates": governanceDelegate, "POST team/governance/:key": governanceSet, "POST team/deputy": deputySet, "POST team/owner-transfer": ownerTransfer,
   "GET team/invitations": inviteList, "POST team/invitations": inviteCreate, "POST team/invitations/:id/:action": inviteAction,
   "POST csp-report": cspIn, "GET admin/security/csp-reports": cspList,

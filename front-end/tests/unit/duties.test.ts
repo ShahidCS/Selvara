@@ -1,0 +1,139 @@
+import { beforeEach, describe, expect, it } from "vitest";
+import { COOKIE, handle, type Req, type Res } from "@/server/core";
+import { MemoryAuth, MemoryStore } from "@/server/memory";
+import { MemoryDirectory } from "@/server/directory";
+import { MemoryPlatform } from "@/server/platform";
+import { MemorySupport } from "@/server/support";
+import { MemoryWsStore } from "@/server/ws/store";
+import { MemoryFileStore } from "@/server/ws/files";
+import type { Deps } from "@/server/types";
+import { totpAt } from "@/lib/totp";
+import { dutiesOf, dutyChangeBlock, presetDuties, toxicWith } from "@/lib/duties";
+
+/* Duties: the split role model (DECISIONS.md "Role journeys review" item 2; migration 0037; SOD_MATRIX section 25). The rules, and the Team
+   routes that list and change them. Synthetic people and companies only. */
+const ORIGIN = "https://app.example.test"; const RP = "app.example.test"; const PW = "Lantern-orbit-Quince-71";
+let clock = 1_800_000_000_000; let d: Deps; let auth: MemoryAuth; let store: MemoryStore; let dir: MemoryDirectory; let ACME = "";
+const used = new Map<string, number>();
+beforeEach(() => {
+  clock = 1_800_000_000_000; used.clear();
+  auth = new MemoryAuth(() => clock); store = new MemoryStore(() => clock); dir = new MemoryDirectory(store);
+  const plat = new MemoryPlatform(store, dir);
+  ACME = dir.addCompany("acme-eu", "Acme Test Co");
+  d = { auth, store, dir, plat, sup: new MemorySupport(store, dir, plat), ws: new MemoryWsStore(store), files: new MemoryFileStore(), site: { origin: ORIGIN, rpId: RP }, secret: "x".repeat(40), now: () => clock };
+});
+async function call(method: string, path: string, body: Record<string, unknown> = {}, cookie?: string): Promise<Res> {
+  const r: Req = { method, path: path.split("/").filter(Boolean), body, ip: "198.51.100.7", cookies: cookie ? { [COOKIE]: cookie } : {},
+    headers: { origin: ORIGIN, "content-type": "application/json", "user-agent": "Mozilla/5.0 (X11; Linux x86_64) Chrome/140" } };
+  return handle(d, r);
+}
+const cookieOf = (res: Res) => res.cookies?.[0]?.match(new RegExp(`${COOKIE}=([^;]*)`))?.[1] || "";
+const body = <T>(r: Res) => r.body as T;
+const error = (r: Res) => (r.body as { error?: string }).error ?? "";
+async function code(email: string) {
+  const secret = auth.secretOf(email)!; const step = Math.floor(clock / 30_000);
+  if ((used.get(email) ?? -1) >= step) clock = (step + 1) * 30_000 + 1_000;
+  used.set(email, Math.floor(clock / 30_000)); return totpAt(secret, clock);
+}
+async function person(email: string, role: string, name: string) {
+  const id = await auth.createUser(email, PW, name); await auth.confirmUser(id);
+  await store.insertProfile({ id, email, person: name, status: "Active", requestedAt: clock });
+  if (role === "super") dir.staff.set(id, "super"); else dir.addMember(ACME, id, role);
+  return id;
+}
+async function member(email: string, role: string, name: string) {
+  const id = await person(email, role, name);
+  const st = await call("POST", "auth/sign-in", { email, password: PW });
+  const v = await call("POST", "auth/sign-in/verify", { ticket: body<{ ticket: string }>(st).ticket, code: await code(email) });
+  expect(v.status).toBe(200);
+  return { id, cookie: cookieOf(v) };
+}
+const log = (action: string) => store.auditLog.filter((x) => x.action === action);
+type MD = { id: string; name: string; role: string; preset: string[]; extra: string[]; effective: string[]; inactive: { duty: string; why: string }[]; pending: { id: string } | null };
+const list = async (cookie: string) => body<{ tier: string; members: MD[] }>(await call("GET", "team/duties", {}, cookie));
+const of = async (cookie: string, id: string) => (await list(cookie)).members.find((m) => m.id === id)!;
+const regulated = () => dir.govPlatform.set(ACME, { tier: "regulated", locks: {} });
+
+describe("duty rules", () => {
+  it("presets by role and tier: the Regulated admin is Workspace Admin only", () => {
+    expect(presetDuties("admin", "standard")).toEqual(["workspace_admin", "compliance_lead"]);
+    expect(presetDuties("admin", "regulated")).toEqual(["workspace_admin"]);
+    expect(presetDuties("owner", "regulated")).toEqual(["control_owner", "policy_owner", "risk_owner", "access_approver"]);
+    expect(presetDuties("analyst", "standard")).toEqual(["risk_manager", "control_tester"]);
+    expect(presetDuties("auditor", "standard")).toEqual([]);
+  });
+  it("toxic combinations, and a stored one is not in force on the Regulated tier (deny by default)", () => {
+    expect(toxicWith(["workspace_admin"], "compliance_lead")).toMatch(/cannot be held by one person/);
+    expect(toxicWith(["control_owner"], "control_tester")).toMatch(/owns controls would also test them/);
+    expect(toxicWith(["risk_manager"], "privacy_officer")).toBeNull();
+    const owner = dutiesOf("owner", ["control_tester", "risk_committee", "nonsense"], "regulated");
+    expect(owner.effective).toContain("risk_committee"); expect(owner.effective).not.toContain("control_tester");
+    expect(owner.inactive).toEqual([{ duty: "control_tester", why: expect.stringMatching(/Control Owner and Control Tester/) }]);
+    expect(dutiesOf("owner", ["control_tester"], "standard").effective).toContain("control_tester"); // allowed on Standard
+    expect(dutiesOf("vendor", ["risk_committee"], "standard").effective).toEqual([]);
+  });
+  it("who may change what", () => {
+    const base = { self: false, role: "owner", on: true, stored: [] as string[], tier: "standard" as const, pending: false };
+    expect(dutyChangeBlock({ ...base, self: true, duty: "risk_committee" })).toMatch(/your own duties/);
+    expect(dutyChangeBlock({ ...base, duty: "workspace_admin" })).toMatch(/change the role instead/);
+    expect(dutyChangeBlock({ ...base, duty: "risk_owner" })).toMatch(/already hold/);
+    expect(dutyChangeBlock({ ...base, role: "auditor", duty: "privacy_officer" })).toMatch(/hold no duties/);
+    expect(dutyChangeBlock({ ...base, tier: "regulated", duty: "control_tester" })).toMatch(/Regulated plan/);
+    expect(dutyChangeBlock({ ...base, on: false, duty: "privacy_officer" })).toMatch(/do not hold/);
+    expect(dutyChangeBlock({ ...base, duty: "privacy_officer" })).toBeNull();
+  });
+});
+
+describe("Team › Duties", () => {
+  it("lists every active member's duties, for admins only", async () => {
+    const jordan = await member("jordan@acme.example.test", "admin", "Jordan Avery"); const owen = await member("owen@acme.example.test", "owner", "Owen Hart");
+    const me = await of(jordan.cookie, jordan.id); expect(me.effective).toEqual(["workspace_admin", "compliance_lead"]);
+    expect((await call("GET", "team/duties", {}, owen.cookie)).status).toBe(403);
+  });
+  it("adds a duty that decides nothing at once, removes it at once, and tells the member", async () => {
+    const jordan = await member("jordan@acme.example.test", "admin", "Jordan Avery"); const owen = await member("owen@acme.example.test", "owner", "Owen Hart");
+    expect(body(await call("POST", `team/members/${owen.id}/duties`, { duty: "privacy_officer", on: true }, jordan.cookie))).toEqual({ pending: false });
+    expect((await of(jordan.cookie, owen.id)).effective).toContain("privacy_officer");
+    expect(log("member.duty.granted")).toHaveLength(1);
+    expect(store.notices.some((n) => n.userId === owen.id && /Privacy Officer/.test(n.text))).toBe(true);
+    expect(body(await call("POST", `team/members/${owen.id}/duties`, { duty: "privacy_officer", on: false }, jordan.cookie))).toEqual({ pending: false });
+    expect((await of(jordan.cookie, owen.id)).extra).toEqual([]); expect(log("member.duty.removed")).toHaveLength(1);
+  });
+  it("never your own duties", async () => {
+    const jordan = await member("jordan@acme.example.test", "admin", "Jordan Avery");
+    expect((await call("POST", `team/members/${jordan.id}/duties`, { duty: "privacy_officer", on: true }, jordan.cookie)).status).toBe(403);
+  });
+  it("a privileged duty waits for a second admin, never the member or the requester; with none it is refused", async () => {
+    const jordan = await member("jordan@acme.example.test", "admin", "Jordan Avery"); const owen = await member("owen@acme.example.test", "owner", "Owen Hart");
+    expect(error(await call("POST", `team/members/${owen.id}/duties`, { duty: "risk_committee", on: true, reason: "Joins the risk committee" }, jordan.cookie))).toMatch(/never decided by Selvara staff/);
+    const casey = await member("casey@acme.example.test", "admin", "Casey Morgan");
+    expect((await call("POST", `team/members/${owen.id}/duties`, { duty: "risk_committee", on: true }, jordan.cookie)).status).toBe(400); // no reason
+    const r = await call("POST", `team/members/${owen.id}/duties`, { duty: "risk_committee", on: true, reason: "Joins the risk committee" }, jordan.cookie);
+    expect(r.status).toBe(202); const id = body<{ id: string }>(r).id;
+    expect((await of(jordan.cookie, owen.id)).effective).not.toContain("risk_committee"); // not yet
+    expect((await call("POST", `team/members/${owen.id}/duties`, { duty: "internal_auditor", on: true, reason: "Third line review" }, jordan.cookie)).status).toBe(409); // one open request
+    expect((await call("POST", `team/approvals/${id}/approve`, { reason: "Board minute confirms it" }, jordan.cookie)).status).toBe(403);
+    expect(body(await call("POST", `team/approvals/${id}/approve`, { reason: "Board minute confirms it" }, casey.cookie))).toEqual({ status: "Approved" });
+    expect((await of(jordan.cookie, owen.id)).effective).toContain("risk_committee");
+    expect(log("member.duty.granted")[0].target).toMatch(/Owen Hart: Risk Committee member; requested by Jordan Avery, approved by Casey Morgan/);
+  });
+  it("on the Regulated tier a toxic combination is refused, and is checked again when the request is approved", async () => {
+    const jordan = await member("jordan@acme.example.test", "admin", "Jordan Avery"); const casey = await member("casey@acme.example.test", "admin", "Casey Morgan");
+    const sam = await member("sam@acme.example.test", "analyst", "Sam Lee");
+    regulated();
+    expect((await of(jordan.cookie, jordan.id)).effective).toEqual(["workspace_admin"]);
+    expect(error(await call("POST", `team/members/${casey.id}/duties`, { duty: "compliance_lead", on: true, reason: "Leads the programme" }, jordan.cookie))).toMatch(/Workspace Admin and Compliance Lead/);
+    // asked on Standard, decided after the move to Regulated
+    dir.govPlatform.set(ACME, { tier: "standard", locks: {} });
+    const id = body<{ id: string }>(await call("POST", `team/members/${sam.id}/duties`, { duty: "risk_committee", on: true, reason: "Joins the committee" }, jordan.cookie)).id;
+    regulated();
+    expect((await call("POST", `team/approvals/${id}/approve`, { reason: "Board minute confirms it" }, casey.cookie)).status).toBe(409);
+    expect((await of(jordan.cookie, sam.id)).effective).not.toContain("risk_committee");
+  });
+  it("a member whose role can hold no duties loses their extras", async () => {
+    const jordan = await member("jordan@acme.example.test", "admin", "Jordan Avery"); const owen = await member("sam@acme.example.test", "analyst", "Sam Lee");
+    await call("POST", `team/members/${owen.id}/duties`, { duty: "privacy_officer", on: true }, jordan.cookie);
+    const r = await call("POST", `team/members/${owen.id}/role`, { role: "auditor" }, jordan.cookie); expect(error(r)).toBe(""); expect(r.status).toBe(200);
+    expect((await of(jordan.cookie, owen.id)).extra).toEqual([]);
+  });
+});
