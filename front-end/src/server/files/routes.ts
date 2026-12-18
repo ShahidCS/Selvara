@@ -38,7 +38,10 @@ export function fileRoutes(h: WsHelpers) {
     refuse(fileUseBlock(surface, c.actor.role, useOf(as)));
     await def.before?.(d, c.actor, !!c.a.closing);
     const recordId = str(r.path[2], 40); const fileId = str(r.path[3], 64);
-    return d.ws.tx(c.actor, d.now(), async (t) => serveFile(d, r, t, await def.find(t, c.actor, recordId, fileId, d), as));
+    // phase 3b (review section 13.6): an External Auditor's evidence is stamped for them and this download
+    const audit = c.actor.role === "auditor" && (surface === "evidence" || surface === "evidence-request")
+      ? { for: { name: c.p.person, email: c.p.email, org: c.p.email.split("@")[1] ?? "" } } : undefined;
+    return d.ws.tx(c.actor, d.now(), async (t) => { const f = await def.find(t, c.actor, recordId, fileId, d); return serveFile(d, r, t, audit && !f.stamp ? { ...f, stamp: audit } : f, as); });
   });
   return { "GET files/:surface/:record/:file/:as": get };
 }

@@ -9,6 +9,7 @@ import { MemoryFileStore } from "@/server/ws/files";
 import { MemoryPlatStore } from "@/server/platstore";
 import type { Deps } from "@/server/types";
 import { totpAt } from "@/lib/totp";
+import { onePagePdf } from "./pdfFixture";
 
 /* WS10 (phase 3b): removing a file from evidence never destroys it. It makes a new version without the file, with a note; the file stays in
    the version history, served by the same file endpoint with the same permissions; review starts again and the remover cannot accept the new
@@ -44,7 +45,7 @@ async function member(email: string, role: string, person: string, company = ACM
 const body = <T,>(r: Res) => r.body as T;
 const err = (r: Res) => (r.body as { error: string }).error;
 const logged = (action: string) => store.auditLog.filter((x) => x.action === action);
-const pdf = (n: number) => new TextEncoder().encode(`%PDF-1.7\nsynthetic test file ${n}\n`);
+const pdf = (n: number) => onePagePdf(`synthetic test file ${n}`);
 type Ev = { id: string; ver: number; review: { status: string }; attachments: { id: string; name: string }[]; retained: { id: string; name: string; ver: number; removedInVer: number; removedBy: string; note: string; removedById?: string }[]; history: { ver: number; by: string; note: string }[] };
 const evidence = async (cookie: string) => body<{ evidence: Ev[] }>(await call("GET", "ws/data/evidence", {}, cookie)).evidence;
 async function team() {

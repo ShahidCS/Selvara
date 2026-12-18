@@ -15,6 +15,7 @@ import { disposition } from "@/server/files/serve";
 import { PREVIEW_UNAVAILABLE, type FilePreview } from "@/lib/fileAccess";
 import { totpAt } from "@/lib/totp";
 import { PLAIN_PDF, docx, enc, msg, ole, png } from "./uploadFixtures";
+import { onePagePdf } from "./pdfFixture";
 
 /* WS2 (phase 1b): View and Download for every attachment, through the one file endpoint (GET files/<surface>/<record>/<file>/<as>) and its
    public Trust Center and vendor portal counterparts, as /api runs them. For each surface: the authorised person gets the bytes (or the
@@ -178,6 +179,9 @@ describe("WS2: evidence files through GET files/evidence/<id>/<file>/<as>", () =
     await call("POST", `ws/audits/${aud}/shared`, { kind: "evidence", id: ev, on: true }, jordan.c);
     for (const as of BOTH) expect((await get(`${path(f.pdf)}/${as}`, mo.c)).status, as).toBe(200);
     expect(served().slice(n0).map((x) => [x.action, x.actor])).toEqual([["file.viewed", "Morgan Blake"], ["file.downloaded", "Morgan Blake"]]);
+    // phase 3b: an External Auditor's copy is stamped for them and this download
+    const down = await get(`${path(f.pdf)}/download`, mo.c); expect(down.headers!["x-selvara-download-ref"]).toMatch(/^DL-[0-9A-F]{12}$/);
+    expect(served().at(-1)!.target).toContain(`stamped, ref ${down.headers!["x-selvara-download-ref"]}`);
   });
   it("never serves a path outside the company's folder, and the storage store makes no links", async () => {
     const { jordan, ev, f, path } = await evidenceSetup();
@@ -223,7 +227,7 @@ describe("WS2: Trust Center documents for members", () => {
     const val = await member("val@customer.example", "viewer", "Val Ortiz");
     const priya = await member("priya@acme.example", "employee", "Priya Nair");
     const data = async (c: C) => body<{ resources: { id: string; file?: { can?: unknown } }[]; requests: { id: string }[]; approvals: { id: string; kind: string; status: string }[] }>(await call("GET", "ws/data/trust", {}, c));
-    const pdfDoc = enc("%PDF-1.7\n1 0 obj<<>>endobj\n");
+    const pdfDoc = onePagePdf();
     const pub = body<{ id: string }>(await call("POST", "ws/trust/resources", { name: "ISO certificate", access: "Public" }, jordan.c)).id;
     const ap = (await data(jordan.c)).approvals.find((x) => x.kind === "trust.publish" && x.status === "Pending")!;
     expect((await call("POST", `ws/four-eyes/${ap.id}/approve`, { reason: "Checked and agreed with the team" }, casey.c)).status).toBe(200);
@@ -258,7 +262,7 @@ describe("WS2: Trust Center documents for members", () => {
 });
 
 describe("WS2: vendor portal files", () => {
-  const PDF = enc("%PDF-1.7\n1 0 obj<<>>endobj\n");
+  const PDF = onePagePdf();
   async function portal() {
     const jordan = await member("jordan@acme.example", "admin", "Jordan Avery");
     await call("POST", "ws/vendors", { name: "Example Vendor Ltd", cat: "Cloud", tier: "High", data: false }, jordan.c);
@@ -324,7 +328,7 @@ describe("WS2: vendor portal files", () => {
 });
 
 describe("WS2: the public Trust Center", () => {
-  const PDF = enc("%PDF-1.7\n1 0 obj<<>>endobj\n");
+  const PDF = onePagePdf();
   async function setup() {
     const jordan = await member("jordan@acme.example", "admin", "Jordan Avery");
     const casey = await member("casey@acme.example", "owner", "Casey Morgan");

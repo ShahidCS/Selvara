@@ -73,6 +73,8 @@ export default function TrustAdmin({ L, setPublic }: { L: LayerApi; setPublic: (
           <div className="card" key={i}><div className="c-body">
             <div style={{ display: "flex", justifyContent: "space-between", gap: 10, alignItems: "start" }}><div style={{ fontWeight: 600 }}>{t.name}</div><StatusChip s={t.status} /></div>
             <div style={{ fontSize: ".78125rem", color: "var(--muted)", marginTop: 8 }}><Icon name={t.access === "Public" ? "check" : "access"} /> {t.access}{API_ON && t.file ? ` · ${t.file.name}` : ""}</div>
+            {API_ON && t.access !== "Public" ? <div style={{ marginTop: 8 }}>{t.sensitive ? <Chip cls="warn" icon="alert">Highly sensitive</Chip> : null}
+              <p className="field help" style={{ margin: "6px 0 0" }}>Copies opened by people outside your company are stamped with their name, email and a reference{t.sensitive ? "; on the Regulated plan they can view it but not download it" : ""}.</p></div> : null}
             {API_ON ? <RecordStamps stamps={stampsOf("trust-resource", t as { id?: unknown; _stamps?: unknown }, true)} /> : null}
             <div className="btngrp" style={{ marginTop: 12 }}>
               {API_ON ? <>
@@ -81,6 +83,7 @@ export default function TrustAdmin({ L, setPublic }: { L: LayerApi; setPublic: (
                   <input type="file" style={{ display: "none" }} aria-label={"Attach file to " + t.name} aria-describedby="trust-upload-hint" {...uploadAccept("trust")} onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (!f) return; const bad = uploadProblem(f, "trust", uploadMax); if (bad) { L.toast(bad, false); return; } attempt(L, async () => { await svc.uploadResourceFile(i, f); L.toast("File attached to " + t.name); bumpData(); }); }} /></label> : null}
               </> : <AttachmentActions file={{ name: t.name }} />}
               {history && t.id ? <button className="btn btn-ghost sm" onClick={() => openActivity(L, "trust-resource", String(t.id), t.name)} aria-label={`Activity of ${t.name}`}><Icon name="log" />Activity</button> : null}
+              {API_ON && t.id && t.access !== "Public" ? <button className="btn btn-ghost sm" disabled={!canAct} title={noRole || undefined} onClick={() => attempt(L, async () => { const r = await svc.setSensitivity(String(t.id), !t.sensitive); L.toast(r.sensitive ? `${r.name} is marked highly sensitive` : `${r.name} is no longer marked highly sensitive`); bumpData(); })}>{t.sensitive ? "Unmark highly sensitive" : "Mark highly sensitive"}</button> : null}
               <button className="btn btn-ghost sm" disabled={!canAct || !!t.publishPending} title={noRole || undefined} onClick={() => toggleVis(i)}>{t.access === "Public" ? "Make private" : t.publishPending ? "Awaiting approval" : "Request to make public"}</button>
             </div>
           </div></div>

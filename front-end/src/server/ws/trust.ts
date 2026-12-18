@@ -28,12 +28,13 @@
      `access` is only the union, for display. A viewer opens, and sees named, only the documents granted to them. Viewers already on an
      account when this rule came in keep what the account held then (recorded once, `trust.account.access.per_person`); nobody added
      later receives it. */
-import { createHmac } from "node:crypto";
+import { createHash, createHmac } from "node:crypto";
 import { DOMAIN_RE, isoDayOf, trustManageBlock } from "@/lib/rulesWs";
 import { isNdaDoc, isTrustSection, NDA_DOCS, sectionLabel, sectionsOf, visibleDocs, type TrustSection, type TrustSections } from "@/lib/trustSections";
 import type { Deps } from "../types";
 import { approvalsView, err, invalid, membersOf, missing, namesOf, ok, refuse, str, sweepApprovals, txt, wsRoute, governanceIn, type WsHelpers } from "./common";
-import { settingOf } from "@/lib/governance";
+import { settingOf, type Tier } from "@/lib/governance";
+import type { StampFor } from "../watermark";
 const DAY_MS = 86_400_000;
 import type { Company } from "../directory";
 import type { Control } from "./assurance";
@@ -48,12 +49,23 @@ import { companyClosing, NOT_AVAILABLE } from "../closing";
 import { fileCan } from "@/lib/fileAccess";
 import type { FileSurfaceDef } from "../files/routes";
 
-export interface Resource { id: string; name: string; access: "Public" | "On request, NDA"; status: "Active"; editedBy: string; editedById: string; approvedBy?: string; at: string; file?: { path: string; name: string; size: number; type: string; /** WS5 */ sha256?: string; scan?: ScanRecord } }
+export interface Resource { id: string; name: string; access: "Public" | "On request, NDA"; status: "Active"; /** phase 3b: highly sensitive (a pen-test report): view-only on the Regulated tier */ sensitive?: boolean; editedBy: string; editedById: string; approvedBy?: string; at: string; file?: { path: string; name: string; size: number; type: string; /** WS5 */ sha256?: string; scan?: ScanRecord } }
 /** One viewer of an account: `key` is `u:<user id>` for a member or `e:<keyed hash of the address>` for a visitor; `email` is for display
  *  and email only. `nda`: when and by whom this viewer accepted the NDA. */
 export interface Person { key: string; email: string; nda?: { at: string; by: string }; /** GAP-061: the document ids granted to this person */ access?: string[];
   /** Phase 3a: when this person's grant ends (UTC ms; trust.grantDays from the latest approval). Missing on a grant from before: no end until
    *  the scheduler (job 19) gives it one. */ until?: number; /** the warning email was sent for this `until` */ warnedFor?: number }
+/** Phase 3b: the file types a Regulated company's Trust Center documents may be (each is stamped when served). */
+export const STAMPABLE_EXT = ["pdf", "png", "jpg", "jpeg"];
+export const STAMPABLE_ONLY = "On the Regulated plan, Trust Center documents are PDF files or pictures, so every copy can be stamped for the person who opens it. Save it as a PDF and upload it again.";
+/** Phase 3b (review section 13.6): the most downloads of one document under NDA per person and grant. */
+export const DOWNLOAD_CAP = 5;
+/** How a document under NDA is served to a person outside the company: stamped for them, at most DOWNLOAD_CAP downloads per grant (its end
+ *  date names the grant); on the Regulated tier only a PDF or picture is served, and a highly sensitive document is view-only. */
+export function trustStamp(x: Pick<Resource, "id" | "sensitive">, p: Person, who: StampFor, tier: Tier | undefined) {
+  const key = `dl-${createHash("sha256").update(`${p.key}|${x.id}|${p.until ?? 0}`).digest("hex").slice(0, 40)}`;
+  return { for: who, cap: { key, max: DOWNLOAD_CAP }, viewOnly: tier === "regulated" && !!x.sensitive, stampedOnly: tier === "regulated" };
+}
 /** The document ids granted to this viewer (GAP-061: per person, never the account's). */
 export const personAccess = (p: Person | undefined | null): string[] => (Array.isArray(p?.access) ? p!.access : []);
 /** What this viewer may open now: nothing once their grant has ended (phase 3a), even before the scheduler clears it. */
@@ -426,11 +438,22 @@ export function trustRoutes(h: WsHelpers) {
     await t.audit("trust.visibility.publish_requested", x.name, "Policy", false, { record: { kind: "trust-resource", id: x.id } });
     return { name: x.name, access: x.access, pending: true };
   });
+  /** Phase 3b: marks a document highly sensitive (a pen-test report) or not. On the Regulated tier a highly sensitive document under NDA is
+   *  view-only for people outside the company (stamped, never downloaded). One admin or owner, audited. */
+  const sensitivity = admin(async (_d, t, b, p, me) => {
+    const rec = (await t.get<Resource>("trust-resource", str(p[3], 20))) ?? missing("Resource"); const x = rec.data; const on = b.sensitive === true;
+    if (!!x.sensitive === on) invalid(on ? "This document is already marked highly sensitive." : "This document is not marked highly sensitive.");
+    if (on) x.sensitive = true; else delete x.sensitive; x.editedBy = me.name; x.editedById = me.id; await t.update("trust-resource", rec.id, x, rec.version);
+    await t.audit("trust.resource.sensitivity", `${x.name} → ${on ? "highly sensitive (view-only on the Regulated plan)" : "not highly sensitive"}`, "Policy", false, { record: { kind: "trust-resource", id: x.id } });
+    return { name: x.name, sensitive: on };
+  });
   /** The document's file (replacing any earlier one), checked and stored privately under the company. */
   const upload = wsRoute(h, "trust", async (d, r, c) => {
     refuse(trustManageBlock(c.actor.role));
     if (!d.files.configured) invalid("File storage is not set up yet. Ask your administrator to configure it.");
     const f = await acceptUpload(d, c.actor, r, "trust"); // WS5: name, type, size, content, malware scan
+    // phase 3b: on the Regulated tier a document is a PDF or a picture, so every copy served outside the company can be stamped
+    if (c.actor.tier === "regulated" && !STAMPABLE_EXT.includes(f.ext)) invalid(STAMPABLE_ONLY);
     return tx(d, c, async (t) => {
       const rec = (await t.get<Resource>("trust-resource", str(r.path[3], 20))) ?? missing("Resource"); const x = rec.data;
       if ((await pendingOf(t, TRUST_KINDS)).some((a) => a.payload.resourceId === x.id)) invalid("Publishing is awaiting approval. Withdraw it before changing the file.");
@@ -502,7 +525,7 @@ export function trustRoutes(h: WsHelpers) {
     "GET ws/data/trust": data,
     "POST ws/trust/requests/:id/approve": approve, "POST ws/trust/requests/:id/deny": deny, "POST ws/trust/accounts/:id/revoke": revoke,
     "POST ws/trust/blocked-domains": block, "POST ws/trust/blocked-domains/:domain/delete": unblock, "POST ws/trust/chatbot": chatbot, "POST ws/trust/public-page": publicPage, "POST ws/trust/sections": sections,
-    "POST ws/trust/resources": publish, "POST ws/trust/resources/:id/visibility": visibility, "POST ws/trust/resources/:id/file": upload,
+    "POST ws/trust/resources": publish, "POST ws/trust/resources/:id/visibility": visibility, "POST ws/trust/resources/:id/sensitivity": sensitivity, "POST ws/trust/resources/:id/file": upload,
     "POST ws/trust/access-requests": requestAccess, "POST ws/trust/nda": nda, "POST ws/trust/subscriptions": subscribe, "POST ws/trust/subscriptions/cancel": unsubscribe, "POST ws/trust/questions": ask,
   };
 }
@@ -517,6 +540,7 @@ export const trustFiles: FileSurfaceDef = {
   async find(t, a, id, fileId, d) {
     const rec = (await t.get<Resource>("trust-resource", str(id, 20))) ?? missing("Resource"); const x = rec.data;
     if (fileId !== rec.id) missing("File");
+    let stamp: ReturnType<typeof trustStamp> | undefined; // phase 3b: a document under NDA opened by someone outside administration
     if (trustManageBlock(a.role)) {
       // outside administration: only what the page shows this member (documents published, and one under NDA only once granted to them)
       if (!sectionsOf((await settings(t)).data.sections).documents) missing("Resource");
@@ -525,10 +549,11 @@ export const trustFiles: FileSurfaceDef = {
         if (!mine || !liveAccess(mine.person, t.now).includes(x.id)) missing("Resource"); // GAP-061: granted to this person; phase 3a: until it ends
         if (!x.file) invalid("No file has been attached to this document yet.");
         if (!mine!.person.nda) refuse("Accept the NDA first.");
+        stamp = trustStamp(x, mine!.person, { name: a.name, email: await emailOf(d, a.id), org: mine!.acct.company }, a.tier);
       }
     }
     if (!x.file) invalid("No file has been attached to this document yet.");
     return { surface: "trust", recordId: rec.id, recordVersion: rec.version, fileId: rec.id, name: x.file!.name, path: x.file!.path, sha256: x.file!.sha256, cat: "Policy",
-      onServed: (tt, as) => activity(tt, `${as === "download" ? "Downloaded" : "Viewed"} ${x.name}`) };
+      onServed: (tt, as) => activity(tt, `${as === "download" ? "Downloaded" : "Viewed"} ${x.name}`), ...(stamp ? { stamp } : {}) };
   },
 };

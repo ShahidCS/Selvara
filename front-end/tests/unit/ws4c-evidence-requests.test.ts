@@ -12,6 +12,7 @@ import type { MailMessage } from "@/server/mail";
 import type { Deps } from "@/server/types";
 import { totpAt } from "@/lib/totp";
 import { erDueAt, erInScope, erOverdueAtOf } from "@/lib/evidenceRequests";
+import { onePagePdf } from "./pdfFixture";
 
 /* Phase 4c (WS4, owner decisions 1, 3 and 5), through `handle` against the in-memory stand-ins:
    - an external auditor requests evidence only for controls and framework requirements inside their live engagement scope (404 outside it,
@@ -61,7 +62,7 @@ const body = <T,>(r: Res) => r.body as T;
 const err = (r: Res) => (r.body as { error: string }).error;
 const logged = (action: string) => store.auditLog.filter((x) => x.action === action);
 const noticesOf = (u: Who) => store.notices.filter((n) => n.userId === u.id);
-const pdf = (n: number) => new TextEncoder().encode(`%PDF-1.7\nsynthetic request file ${n}\n`);
+const pdf = (n: number) => onePagePdf(`synthetic request file ${n}`);
 const due = (days: number) => new Date(clock + days * DAY).toISOString().slice(0, 10);
 type ER = { id: string; status: string; requester: string; assignee: string; due: string; dueAt: number; dueTime: string | null; evidenceIds: string[];
   drafts: { id: string }[]; submissions: { files: { id: string }[] }[]; you: { requester: boolean; assignee: boolean; library: boolean } };

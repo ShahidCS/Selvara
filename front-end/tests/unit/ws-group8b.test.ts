@@ -11,6 +11,7 @@ import { VCOOKIE } from "@/server/visitor";
 import type { Deps } from "@/server/types";
 import { totpAt } from "@/lib/totp";
 import { png } from "./uploadFixtures";
+import { onePagePdf } from "./pdfFixture";
 
 /* Production programme, group 8b (email; the standalone vendor portal) through `handle`, against the in-memory stand-ins and a stand-in mailer
    that keeps what would be sent (nothing leaves the test). Checked against docs/architecture/inventory/group8-admin-billing-email.md,
@@ -87,7 +88,7 @@ describe("standalone vendor portal", () => {
   // a Medium vendor: the short preset of 12 (owner decision of 2026-12-06); a High or Critical vendor gets the full set (vendorTiers.test.ts)
   const Q = ["G1", "A1", "A2", "D1", "D2", "C1", "I3", "F1", "R3", "B1", "S1", "X1"];
   const CRIT = ["G1", "A1", "A2", "D1", "D2", "C1", "I3", "F1", "R3"];
-  const PDF = new TextEncoder().encode("%PDF-1.7\n1 0 obj<<>>endobj\n");
+  const PDF = onePagePdf();
   async function setup() {
     const jordan = await member("jordan@acme.example", "admin", "Jordan Avery");
     const v = body<{ id: string }>(await call("POST", "ws/vendors", { name: "Example Vendor Ltd", cat: "Cloud", tier: "Medium", data: false }, jordan.c));
@@ -198,7 +199,7 @@ describe("standalone vendor portal", () => {
 });
 
 describe("public Trust Center (anonymous visitors)", () => {
-  const PDF = new TextEncoder().encode("%PDF-1.7\n1 0 obj<<>>endobj\n");
+  const PDF = onePagePdf();
   type Data = { resources: { id: string; name: string; access: string }[]; approvals: { id: string; kind: string; status: string }[]; requests: { id: string; who: string }[]; publicPage: { on: boolean; pending: string | null } };
   async function setup() {
     const jordan = await member("jordan@acme.example", "admin", "Jordan Avery");

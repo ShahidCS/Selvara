@@ -121,4 +121,4 @@ export const pdf = (...objects: (string | Uint8Array)[]) => {
   return new Uint8Array(Buffer.concat(parts.map((p) => Buffer.from(p))));
 };
 export const streamObj = (n: number, dict: string, data: Uint8Array) => new Uint8Array(Buffer.concat([Buffer.from(`${n} 0 obj\n<< ${dict} /Length ${data.length} >>\nstream\n`, "latin1"), Buffer.from(data), Buffer.from("\nendstream\nendobj\n")]));
-export const PLAIN_PDF = pdf("<< /Type /Catalog /Pages 2 0 R >>", "<< /Type /Pages /Kids [] /Count 0 >>");
+export const PLAIN_PDF = pdf("<< /Type /Catalog /Pages 2 0 R >>", "<< /Type /Pages /Kids [3 0 R] /Count 1 >>", "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] >>"); // one page: protected copies are stamped (phase 3b)

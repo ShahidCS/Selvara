@@ -10,6 +10,7 @@ import type { Mailer, MailMessage } from "@/server/mail";
 import { VCOOKIE } from "@/server/visitor";
 import type { Deps } from "@/server/types";
 import { totpAt } from "@/lib/totp";
+import { onePagePdf } from "./pdfFixture";
 
 /* Security fix F1-02: what the Trust Center shows to people outside the company. Sections the company does not publish are left out of
    what the server sends (the anonymous page and the Viewer/Vendor view); the live control status needs a second admin to be shown;
@@ -45,7 +46,7 @@ async function member(email: string, role: string, person: string) {
 }
 const body = <T,>(r: Res) => r.body as T;
 const log = (action: string) => store.auditLog.filter((x) => x.action === action);
-const PDF = new TextEncoder().encode("%PDF-1.7\n1 0 obj<<>>endobj\n");
+const PDF = onePagePdf();
 type Page = Record<string, unknown> & { documents?: { id: string; name: string; open: boolean }[]; ndaCount?: number; visitor: { account: { nda: string; access: string[] } | null; requests: { resource: string }[] } | null };
 type Data = { resources: { id: string; name: string }[]; approvals: { id: string; kind: string; status: string }[]; requests: { id: string }[]; sections: Record<string, boolean>; sectionsPending: string | null;
   accounts: { id: string; people: { email: string; nda: string }[]; access: string[]; accessIds: string[] }[]; modeHist: { change: string }[]; public: Record<string, unknown> };

@@ -9,6 +9,7 @@ import { MemoryFileStore } from "@/server/ws/files";
 import type { Deps } from "@/server/types";
 import { totpAt } from "@/lib/totp";
 import { enc, png } from "./uploadFixtures";
+import { onePagePdf } from "./pdfFixture";
 
 /* Production programme, group 4 (Vendors, the Vendor role's questionnaires, Questionnaires, Trust Center, Commitments) through `handle`, as /api runs it, against the in-memory stand-ins.
    Checked against the inventory in docs/architecture/inventory/group4-vendors-portal-questionnaires-trust-commitments.md. Synthetic people only. */
@@ -232,7 +233,7 @@ describe("trust center", () => {
     expect((await tdata(jordan.cookie)).accounts[0]).toMatchObject({ nda: "Pending", status: "Active" }); // never marked signed
     // files: none attached yet; then the viewer must accept the NDA
     expect((await call("GET", `files/trust/${pen}/${pen}/download`, {}, val.cookie)).status).toBe(400);
-    const pdf = new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d, 0x31, 0x2e, 0x34]);
+    const pdf = onePagePdf();
     expect((await call("POST", `ws/trust/resources/${pen}/file`, { name: "pentest.pdf" }, jordan.cookie, pdf)).status).toBe(200);
     expect((await call("GET", `files/trust/${pen}/${pen}/download`, {}, val.cookie)).body).toEqual({ error: "Accept the NDA first." });
     expect((await call("GET", `files/trust/${pen}/${pen}/download`, {}, priya.cookie)).status).toBe(403); // no Trust Center module

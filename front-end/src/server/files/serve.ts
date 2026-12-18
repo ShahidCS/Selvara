@@ -21,6 +21,7 @@ import { logSecurityEvent } from "../errors";
 import { createHash } from "node:crypto";
 import type { WsTx } from "../ws/store";
 import { buildPreview, PreviewUnreadable } from "./preview";
+import { downloadRef, stampImage, stampPdf, StampFailed, type StampFor } from "../watermark";
 
 /** A file a surface found and the person may open (the surface's own checks already passed). */
 export interface ServedFile {
@@ -28,7 +29,15 @@ export interface ServedFile {
   fileId: string; name: string; path: string; sha256?: string;
   /** the audit category the surface uses for its other entries */ cat: string;
   /** anything else the surface records when the file is served (the Trust Center's activity line) */ onServed?: (t: WsTx, as: FileAs) => Promise<void>;
+  /** Phase 3b (review section 13.6): a protected file, stamped for this person and this download. `cap`: the most downloads per document
+   *  and grant (`key` names them); `viewOnly`: never downloaded, only viewed (stamped). */
+  stamp?: { for: StampFor; cap?: { key: string; max: number }; viewOnly?: boolean; /** Regulated tier: a type that cannot be stamped is refused */ stampedOnly?: boolean };
 }
+/** Phase 3b: the downloads counted against a grant's cap (one record per person, document and grant). */
+export const DOWNLOAD_COUNT = "download-count";
+export const VIEW_ONLY = "This document can be viewed only. It cannot be downloaded.";
+export const NOT_STAMPABLE = "This document could not be prepared for you. Ask the company to upload it again as a PDF.";
+const capText = (max: number) => `You have downloaded this document ${max} time${max === 1 ? "" : "s"}, the most allowed for one access. Ask the company if you need it again.`;
 /** WS7: the record kind each surface's files belong to (the entry names that record, so it shows on the record's Activity). */
 export const SURFACE_KIND: Record<FileSurface, string> = {
   evidence: "evidence", kb: "kb-doc", trust: "trust-resource", "vendor-q": "vendor-questionnaire", "evidence-request": "evidence-request", "trust-public": "trust-resource", "vendor-portal": "vendor-questionnaire",
@@ -64,21 +73,40 @@ export async function serveFile(d: Deps, r: Req, t: WsTx, f: ServedFile, as: Fil
     logSecurityEvent({ event: "file.integrity.failed", route: r.route, ip: r.ip, requestId: r.headers["x-vercel-id"] }, d.now());
     return err(409, "This file does not match what was stored. It was not opened. Ask your administrator to check the file storage.");
   }
+  // phase 3b: a protected file is stamped for this person and this download, or not served at all
+  let served = bytes; let name = f.name; let servedExt = ext; let ref = "";
+  if (f.stamp) {
+    if (as === "preview") return err(415, "This document is protected: open it in the viewer or download it.");
+    if (as === "download" && f.stamp.viewOnly) return err(403, VIEW_ONLY);
+    if (kind !== "pdf" && kind !== "image" && f.stamp.stampedOnly) return err(422, NOT_STAMPABLE); // Regulated: only what can be stamped
+    const capKey = as === "download" && f.stamp.cap ? f.stamp.cap.key.slice(0, 80) : "";
+    const count = capKey ? await t.get<{ n: number }>(DOWNLOAD_COUNT, capKey) : null;
+    if (capKey && (count?.data.n ?? 0) >= f.stamp.cap!.max) return err(429, capText(f.stamp.cap!.max));
+    ref = downloadRef();
+    try {
+      if (kind === "pdf") served = await stampPdf(bytes, f.stamp.for, t.now, ref);
+      else if (kind === "image") { served = await stampImage(bytes, ext, f.stamp.for, t.now, ref); name = f.name.replace(/\.[^.]*$/, "") + ".pdf"; servedExt = "pdf"; }
+      else name = f.name.replace(/(\.[^.]*)?$/, (e) => ` (Ref ${ref})${e}`); // Standard tier: another type is served unstamped, the reference in its name and the log
+    } catch (e) { if (e instanceof StampFailed) return err(422, NOT_STAMPABLE); throw e; }
+    if (capKey) { if (count) await t.update(DOWNLOAD_COUNT, capKey, { n: count.data.n + 1, at: t.now }, count.version); else await t.insert(DOWNLOAD_COUNT, capKey, { n: 1, at: t.now }); } // counted once served
+  }
+  const servedSha = served === bytes ? sha : createHash("sha256").update(served).digest("hex");
   let preview: unknown;
   if (as === "preview") {
     try { preview = buildPreview(kind, f.name, ext, bytes); }
     catch (e) { if (e instanceof PreviewUnreadable) return err(422, "This file could not be read for a preview. Download it to open it."); throw e; }
   }
-  const what = `${SURFACE_LABEL[f.surface]} ${f.recordId}${f.recordLabel ? ` ${f.recordLabel}` : ""} (record version ${f.recordVersion}): ${f.name} [file ${f.fileId}, sha256 ${f.sha256 || sha}]${as === "preview" ? " (preview)" : ""}`;
+  const what = `${SURFACE_LABEL[f.surface]} ${f.recordId}${f.recordLabel ? ` ${f.recordLabel}` : ""} (record version ${f.recordVersion}): ${f.name} [file ${f.fileId}, sha256 ${f.sha256 || sha}]${as === "preview" ? " (preview)" : ""}${ref ? `; ${served === bytes ? "unstamped" : "stamped"}, ref ${ref}, served sha256 ${servedSha}` : ""}`;
   await t.audit(as === "download" ? "file.downloaded" : "file.viewed", what, f.cat, false,
     { record: { kind: SURFACE_KIND[f.surface], id: f.recordId }, changes: { fileId: { from: null, to: f.fileId }, file: { from: null, to: f.name } } });
   if (f.onServed) await f.onServed(t, as);
   if (as === "preview") return { status: 200, body: preview }; // JSON: no-store, as every API answer
-  const type = FILE_TYPES[ext] ?? "application/octet-stream";
+  const type = FILE_TYPES[servedExt] ?? "application/octet-stream";
   const headers: Record<string, string> = {
-    "content-type": type, "content-length": String(bytes.length), "x-content-type-options": "nosniff", "cache-control": "private, no-store",
-    "cross-origin-resource-policy": "same-origin", "content-disposition": disposition(as === "download" ? "attachment" : "inline", f.name),
+    "content-type": type, "content-length": String(served.length), "x-content-type-options": "nosniff", "cache-control": "private, no-store",
+    "cross-origin-resource-policy": "same-origin", "content-disposition": disposition(as === "download" ? "attachment" : "inline", name),
   };
   if (as === "view") headers["content-security-policy"] = VIEW_CSP;
-  return { status: 200, bytes, headers };
+  if (ref) headers["x-selvara-download-ref"] = ref;
+  return { status: 200, bytes: served, headers };
 }

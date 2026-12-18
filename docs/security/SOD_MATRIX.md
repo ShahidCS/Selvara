@@ -455,3 +455,14 @@ The periods are company settings (Team & Rules › Governance, areas "Outside ac
 
 A record from before this phase has no end date: the first run dates it, never less than the warning period ahead, so nobody loses access without a warning. Not yet: invitation lifetime as a setting (72 h, unchanged), recertification of standard access (job 15) and deactivating a dormant member automatically.
 
+## 27. Protected downloads are stamped (phase 3b; review section 13.6; draft for compliance review)
+
+| What is opened | By whom | Standard | Regulated |
+|---|---|---|---|
+| Trust Center document under NDA | A member outside administration, or a verified visitor | Stamped; at most 5 downloads per document and grant; another file type is served unstamped with the reference in its name and the log | Stamped; only PDFs and pictures can be uploaded (others are refused when served); a document an admin marked highly sensitive is view-only |
+| Trust Center public document | Anyone | Not stamped | Not stamped |
+| Evidence, and files submitted for an evidence request | An External Auditor | Stamped | Stamped |
+| Anything | Company staff in their own workspace, a vendor's own uploads | Not stamped (logged as before) | Not stamped (logged as before) |
+
+The stamp is drawn on every page on the server when the file is served (a diagonal line and a footer): `CONFIDENTIAL · name · email · organisation · UTC date and time · Ref DL-…`. The reference is also in the PDF's metadata, and the SHA-256 of the exact bytes served is in the audit entry, so a leaked copy can be traced to one download. A file that cannot be read or stamped is refused, never served unstamped. One admin or owner marks a document highly sensitive or not (audited). Not yet: the board pack and report packs (built in the browser), turning the auditor's table export off by default on the Regulated tier, and forensic (crop-proof) marking.
+

@@ -10,6 +10,7 @@ import type { Mailer, MailMessage } from "@/server/mail";
 import { VCOOKIE } from "@/server/visitor";
 import type { Deps } from "@/server/types";
 import { totpAt } from "@/lib/totp";
+import { onePagePdf } from "./pdfFixture";
 
 /* Security batch 2 of docs/rbac-gap-report.md (GAP-030 approved and closed risks; GAP-037 offboarding hand-over and the direct risk owner
    change; GAP-021 snapshots shared by choice; GAP-025 frozen populations are a lock; GAP-061 Trust Center grants per person) through
@@ -218,7 +219,7 @@ describe("frozen populations are a lock until the engagement is complete (GAP-02
 });
 
 describe("Trust Center documents are granted per person, not per customer account (GAP-061)", () => {
-  const PDF = new TextEncoder().encode("%PDF-1.7\n1 0 obj<<>>endobj\n");
+  const PDF = onePagePdf();
   type Page = { documents?: { id: string; name: string }[]; ndaCount?: number; visitor: { account: { access: string[] } | null } | null };
   async function setup() {
     const t = await team();

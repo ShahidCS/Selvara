@@ -164,6 +164,8 @@ export function toggleVisibility(i: number) {
     t.publishPending = ap.id; return { name: t.name, access: t.access, pending: true };
   }, () => wsPost<{ name: string; access: string; pending: boolean }>(`/ws/trust/resources/${enc(DATA.trust[i]?.id ?? "")}/visibility`, {}));
 }
+/** Phase 3b (production): marks a document highly sensitive (view-only for outside people on the Regulated plan) or not. */
+export const setSensitivity = (id: string, sensitive: boolean) => wsPost<{ name: string; sensitive: boolean }>(`/ws/trust/resources/${enc(id)}/sensitivity`, { sensitive });
 /** Publishing as "On request, NDA" is immediate; publishing as Public is a four-eyes approval and the resource is not listed until approved. */
 export function publishResource(name: string, access: string) {
   return viaApi<{ name: string; pending: boolean }>(() => {

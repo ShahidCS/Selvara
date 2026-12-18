@@ -11,6 +11,7 @@ import type { MailMessage } from "@/server/mail";
 import type { Deps } from "@/server/types";
 import { totpAt } from "@/lib/totp";
 import { ER_JOIN_HIDDEN, erCoAddBlock, erCoAdminBlock, erCoRemoveBlock, erCoRequesters, erInScopeOf, erOutsideScope } from "@/lib/evidenceRequests";
+import { onePagePdf } from "./pdfFixture";
 
 /* Phase 4c follow-up 3 (WS4): a Company Admin adds an External Auditor to an existing open evidence request as a co-requester, and removes one
    an admin added, through `handle` against the in-memory stand-ins. Only a company admin (not an owner, analyst, employee or the auditor);
@@ -58,7 +59,7 @@ const body = <T,>(r: Res) => r.body as T;
 const err = (r: Res) => (r.body as { error: string }).error;
 const logged = (action: string) => store.auditLog.filter((x) => x.action === action);
 const noticesOf = (u: Who) => store.notices.filter((n) => n.userId === u.id);
-const pdf = (n: number) => new TextEncoder().encode(`%PDF-1.7\nsynthetic request file ${n}\n`);
+const pdf = (n: number) => onePagePdf(`synthetic request file ${n}`);
 const due = (days: number) => new Date(clock + days * DAY).toISOString().slice(0, 10);
 type Co = { name: string; note: string; due: string; userId?: string; withdrawn: { reason: string } | null; added: { by: string; at: string } | null; removed: { by: string; reason: string } | null };
 type ER = { id: string; title: string; status: string; requester: string; due: string; dueAt: number; coRequesters: Co[]; submissions: { files: { id: string }[] }[];

@@ -1039,6 +1039,38 @@
       ]
     },
     {
+      "action": "Mark a document highly sensitive",
+      "extra": true,
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "Y",
+        "owner": "Y",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N",
+        "billing": "N"
+      },
+      "notes": {
+        "admin": "Marks or unmarks a document under NDA as highly sensitive (audited, one admin or owner). On the Regulated plan people outside the company can then view it, stamped, but not download it.",
+        "owner": "Marks or unmarks a document under NDA as highly sensitive (audited, one admin or owner). On the Regulated plan people outside the company can then view it, stamped, but not download it."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/trust.ts",
+          "find": "\"POST ws/trust/resources/:id/sensitivity\": sensitivity",
+          "what": "sensitivity route (phase 3b)"
+        },
+        {
+          "file": "front-end/src/server/ws/trust.ts",
+          "find": "viewOnly: tier === \"regulated\" && !!x.sensitive",
+          "what": "view-only on the Regulated tier"
+        }
+      ]
+    },
+    {
       "action": "Request documents under NDA",
       "extra": true,
       "cells": {
