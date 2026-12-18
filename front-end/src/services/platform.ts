@@ -9,7 +9,8 @@ import type { CheckpointLineResult, CheckpointRefusal } from "@/lib/auditCheckpo
 const post = <T,>(path: string, body: unknown) => apiFetch<T>(path, { method: "POST", body: JSON.stringify(body) });
 
 export interface ServerElevation { id: string; reason: string; ticket: string; startedAt: number; expiresAt: number }
-export const getElevation = () => apiFetch<{ elevation: ServerElevation | null; canElevate: boolean }>("/admin/elevation");
+/** Phase 4a: `elsewhere` when this person is elevated in another session (it allows nothing in this one). */
+export const getElevation = () => apiFetch<{ elevation: ServerElevation | null; canElevate: boolean; elsewhere?: boolean }>("/admin/elevation");
 /** GAP-084: the server's challenge for the passkey step-up before an elevation (this session, this purpose, once, 2 minutes). */
 export const elevationChallenge = () => post<{ challenge: string; rpId: string; allow: string[]; expiresAt: number }>("/admin/elevation/challenge", {});
 export interface PasskeyAssertion { id: string; authenticatorData: string; clientDataJSON: string; signature: string }

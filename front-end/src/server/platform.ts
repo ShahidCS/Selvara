@@ -2,6 +2,7 @@
    approvals (four-eyes, domain 'admin', no company) and the platform audit log. Every query runs as `selvara_app` with the platform flag set;
    creating, suspending and reactivating a company and creating its first admin's link go through database functions that check, in the
    database, that the caller is an active platform super admin with a live elevation. MemoryPlatform is the stand-in for the server tests. */
+import { createHash } from "node:crypto";
 import { isAssisted, withdrawBlock } from "@/lib/rules";
 import { DEFAULT_PLATFORM, platformGovernanceOf } from "@/lib/governance";
 import type { Db, Tx } from "./db";
@@ -20,6 +21,8 @@ import { SWEEP_MAX } from "./expiry";
 import type { ChainCheck, ChainHead, ExpectedHead } from "@/lib/auditHead";
 import { lineReason, type CheckpointHead, type CheckpointLineResult, type CheckpointReason } from "@/lib/auditCheckpoint";
 
+/** Phase 4a (migration 0039): the keyed hash an elevation is bound to, from the asking session's own hash (never the session id). */
+export const elevationSession = (sessionIdHash: string) => createHash("sha256").update(`platform-elevation|${sessionIdHash}`).digest("hex");
 export interface ElevationRow { id: string; reason: string; ticket: string; startedAt: number; expiresAt: number }
 export type CompanyStatus = "Active" | "Suspended" | "Closed";
 /** `pendingInvites`: the company's invitations still open, of any role; `pendingAdminInvites`: those for the admin role (0032). */
@@ -70,10 +73,12 @@ export const ASSIST_REFUSED: Record<Exclude<AssistAnswer, "ok">, { code: number;
 };
 const ASSIST_KINDS_ = ["team-invite", "team-role", "team-owner"];
 export interface Platform {
-  /** The person's live, unexpired elevation, or null. */
-  elevation(userId: string, at: number): Promise<ElevationRow | null>;
-  /** Starts an elevation. Null when one is already live. */
-  startElevation(userId: string, e: { reason: string; ticket: string; minutes: number }, at: number, entry: AuditRow): Promise<ElevationRow | null>;
+  /** The person's live, unexpired elevation, or null. Phase 4a (migration 0039): `session` is the keyed hash of the session asking
+   *  (elevationSession); an elevation started in another session, or before 0039, is null for it. `null` asks about any session (only to
+   *  say that one is live elsewhere, never to allow a change). */
+  elevation(userId: string, at: number, session: string | null): Promise<ElevationRow | null>;
+  /** Starts an elevation for this session. Null when one is already live. */
+  startElevation(userId: string, e: { reason: string; ticket: string; minutes: number }, at: number, entry: AuditRow, session: string): Promise<ElevationRow | null>;
   endElevation(userId: string, at: number, entry: AuditRow): Promise<boolean>;
   /** GAP-086: closes the person's own platform elevations that ran out (at their end time), each with the entry built from it, in one
    *  transaction. Row level security lets a person close only their own (0003), so this runs on their next request and at sign-out. */
@@ -170,15 +175,15 @@ const sweepLimit = (limit: number) => Math.max(1, Math.min(SWEEP_MAX, Math.floor
 export class PgPlatform implements Platform {
   constructor(private db: Db) {}
   private tx<T>(userId: string, work: (q: Tx) => Promise<T>) { return this.db.tx({ tenantId: null, userId, platform: true }, work); }
-  async elevation(userId: string, at: number) {
+  async elevation(userId: string, at: number, session: string | null) {
     const r = await this.tx(userId, (q) => q.query("select * from elevations where user_id = $1 and tenant_id is null and ended_ms is null and expires_ms > $2 order by started_ms desc limit 1", [userId, at]));
-    return r[0] ? elev(r[0]) : null;
+    return r[0] && (session === null || r[0].session_hash === session) ? elev(r[0]) : null;
   }
-  async startElevation(userId: string, e: { reason: string; ticket: string; minutes: number }, at: number, entry: AuditRow) {
+  async startElevation(userId: string, e: { reason: string; ticket: string; minutes: number }, at: number, entry: AuditRow, session: string) {
     return this.tx(userId, async (q) => {
       await q.query("update elevations set ended_ms = expires_ms where user_id = $1 and ended_ms is null and expires_ms <= $2", [userId, at]); // ran out: close it
-      const r = await q.query(`insert into elevations (user_id, reason, ticket, started_ms, expires_ms) values ($1, $2, $3, $4, $5)
-        on conflict (user_id) where ended_ms is null do nothing returning *`, [userId, e.reason, e.ticket, at, at + e.minutes * 60_000]);
+      const r = await q.query(`insert into elevations (user_id, reason, ticket, started_ms, expires_ms, session_hash) values ($1, $2, $3, $4, $5, $6)
+        on conflict (user_id) where ended_ms is null do nothing returning *`, [userId, e.reason, e.ticket, at, at + e.minutes * 60_000, session]);
       if (!r.length) return null;
       await q.query(auditSql, auditArgs(entry));
       return elev(r[0]);
@@ -419,7 +424,7 @@ const reinviteText = (p: Record<string, unknown>, by: string) => `${p.ref}: no a
 /** In-memory platform for the server tests, over the in-memory directory (companies and invitations live there). */
 export class MemoryPlatform implements Platform {
   /** Platform elevations, and support sessions (slice 3b: `tenantId` and `grantId` set, kept here because one person holds one live elevation of either kind). */
-  elevations: (ElevationRow & { userId: string; endedAt?: number; tenantId?: string; grantId?: string })[] = [];
+  elevations: (ElevationRow & { userId: string; endedAt?: number; tenantId?: string; grantId?: string; session?: string })[] = [];
   requests: ApprovalRow[] = [];
   /** A second connection inside a unit of work is refused (connGuard.ts). Closing a company and cancelling its closure are the database's
    *  functions on the decision's own transaction (`q`), so they join the decision of the person deciding. */
@@ -437,11 +442,11 @@ export class MemoryPlatform implements Platform {
   anyLive(userId: string, at: number) { return this.elevations.find((e) => e.userId === userId && !e.endedAt && e.expiresAt > at) ?? null; }
   /** What the database functions check: an active super admin with a live elevation. */
   private elevatedSuper(userId: string, at: number) { return this.dir.staff.get(userId) === "super" && !!this.live(userId, at); }
-  async elevation(userId: string, at: number) { const e = this.live(userId, at); return e ? { id: e.id, reason: e.reason, ticket: e.ticket, startedAt: e.startedAt, expiresAt: e.expiresAt } : null; }
-  async startElevation(userId: string, e: { reason: string; ticket: string; minutes: number }, at: number, entry: AuditRow) {
+  async elevation(userId: string, at: number, session: string | null) { const e = this.live(userId, at); return e && (session === null || e.session === session) ? { id: e.id, reason: e.reason, ticket: e.ticket, startedAt: e.startedAt, expiresAt: e.expiresAt } : null; }
+  async startElevation(userId: string, e: { reason: string; ticket: string; minutes: number }, at: number, entry: AuditRow, session: string) {
     if (this.anyLive(userId, at)) return null;
-    const row = { id: `e${this.elevations.length + 1}`, userId, reason: e.reason, ticket: e.ticket, startedAt: at, expiresAt: at + e.minutes * 60_000 };
-    this.elevations.push(row); await this.store.audit(entry); return this.elevation(userId, at);
+    const row = { id: `e${this.elevations.length + 1}`, userId, reason: e.reason, ticket: e.ticket, startedAt: at, expiresAt: at + e.minutes * 60_000, session };
+    this.elevations.push(row); await this.store.audit(entry); return this.elevation(userId, at, session);
   }
   async endElevation(userId: string, at: number, entry: AuditRow) { const e = this.live(userId, at); if (!e) return false; e.endedAt = at; await this.store.audit(entry); return true; }
   async closeRanOut(userId: string, at: number, entry: (e: ElevationRow) => AuditRow) {

@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
+import { latestSession } from "./elevationTestSession";
 import { createHash } from "node:crypto";
 import { COOKIE, handle, queryOf, type Req, type Res } from "@/server/core";
 import { MemoryAuth, MemoryStore } from "@/server/memory";
@@ -77,7 +78,7 @@ beforeEach(() => { ravi = null; });
 async function approver() {
   if (ravi) return ravi;
   ravi = await superAdmin("ravi@platform.example", "Ravi Test"); const id = (await store.profileByEmail("ravi@platform.example"))!.id;
-  expect(await d.plat.startElevation(id, { reason: "Reviewing platform export requests", ticket: "OPS-7", minutes: 60 }, clock, entry(clock, "platform.elevation.started", "OPS-7"))).not.toBeNull();
+  expect(await d.plat.startElevation(id, { reason: "Reviewing platform export requests", ticket: "OPS-7", minutes: 60 }, clock, entry(clock, "platform.elevation.started", "OPS-7"), await latestSession(d.store, id))).not.toBeNull();
   return ravi;
 }
 /** Asks for an export and has the second super admin approve it; the request's id, for the asker's one download. */

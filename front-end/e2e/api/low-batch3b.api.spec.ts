@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { latestSession } from "../../tests/unit/elevationTestSession";
 import { createHash } from "node:crypto";
 import { expect, test, type ConsoleMessage, type Page } from "@playwright/test";
 import { COOKIE } from "@/server/core";
@@ -39,7 +40,7 @@ async function superAdmin(api: ApiServer, email: string, person: string) {
 async function elevate(api: ApiServer, p: { id: string }, name: string) {
   const at = Date.now();
   const entry: AuditRow = { at, actor: name, actorId: p.id, tenantId: null, action: "platform.elevation.started", target: "OPS-7", cat: "Access", space: "admin", ip: "198.51.100.7" };
-  expect(await api.d.plat.startElevation(p.id, { reason: "Reviewing platform export requests", ticket: "OPS-7", minutes: 30 }, at, entry)).not.toBeNull();
+  expect(await api.d.plat.startElevation(p.id, { reason: "Reviewing platform export requests", ticket: "OPS-7", minutes: 30 }, at, entry, await latestSession(api.d.store, p.id))).not.toBeNull();
 }
 async function download(page: Page, click: () => Promise<void>) {
   const [d] = await Promise.all([page.waitForEvent("download", { timeout: 30_000 }), click()]);

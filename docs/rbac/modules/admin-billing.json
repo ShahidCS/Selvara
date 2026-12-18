@@ -364,7 +364,7 @@
         },
         {
           "file": "front-end/src/server/admin8.ts",
-          "find": "return (await d.plat.elevation(c.p.id, d.now())) ? fn(d, r, c) : err(403, ELEVATE);",
+          "find": "return (await d.plat.elevation(c.p.id, d.now(), elevationSession(c.s.idHash))) ? fn(d, r, c) : err(403, ELEVATE);",
           "what": "admin8 changes: super admin with a live elevation (the role check precedes it)"
         },
         {
@@ -399,7 +399,7 @@
         },
         {
           "file": "front-end/src/server/admin8.ts",
-          "find": "return (await d.plat.elevation(c.p.id, d.now())) ? fn(d, r, c) : err(403, ELEVATE);",
+          "find": "return (await d.plat.elevation(c.p.id, d.now(), elevationSession(c.s.idHash))) ? fn(d, r, c) : err(403, ELEVATE);",
           "what": "admin8 changes: super admin with a live elevation (the role check precedes it)"
         },
         {

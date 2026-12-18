@@ -583,7 +583,7 @@ describe("Admin Console (slice 3a): elevation, companies through four-eyes, plat
     clock += 15 * 60_000 + 1; // runs out by itself (the session's idle limit is 15 minutes too, so sign in again)
     const st = await call("POST", "auth/sign-in", { email: "dana@platform.example", password: PW }); expect(st.status).toBe(200);
     expect(((await call("GET", "admin/elevation", {}, { cookie: dana.cookie })).status)).toBe(401);
-    expect(await plat.elevation(dana.id, clock)).toBeNull();
+    expect(await plat.elevation(dana.id, clock, null)).toBeNull();
     const e = store.auditLog.find((x) => x.action === "platform.elevation.started")!;
     expect([e.space, e.tenantId, e.actorId, e.target]).toEqual(["admin", null, dana.id, expect.stringMatching(/^15 minutes; ticket OPS-101; reason: Customer onboarding for a new contract; passkey confirmed with user verification \(/)]); // GAP-084
   });

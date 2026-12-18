@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
+import { latestSession } from "./elevationTestSession";
 import { COOKIE, handle, type Req, type Res } from "@/server/core";
 import { MemoryAuth, MemoryStore } from "@/server/memory";
 import { MemoryDirectory } from "@/server/directory";
@@ -84,7 +85,7 @@ describe("the platform audit log export (GAP-082)", () => {
     const res = await call("POST", "auth/sign-in/passkey", { ticket: st.ticket, register: key.register(st.challenge) }); expect(res.status).toBe(200);
     const ravi = res.cookies![0].match(new RegExp(`${COOKIE}=([^;]*)`))![1];
     expect(await d.plat.startElevation(id, { reason: "Reviewing platform export requests", ticket: "OPS-7", minutes: 60 }, clock,
-      { at: clock, actor: "Ravi Test", actorId: id, tenantId: null, action: "platform.elevation.started", target: "OPS-7", cat: "Access", space: "admin", ip: "198.51.100.9" })).not.toBeNull();
+      { at: clock, actor: "Ravi Test", actorId: id, tenantId: null, action: "platform.elevation.started", target: "OPS-7", cat: "Access", space: "admin", ip: "198.51.100.9" }, await latestSession(d.store, id))).not.toBeNull();
     const q = await call("POST", "admin/audit/export-requests", { what: "log", from, to, reason: "Quarterly evidence for the auditor" }, asker); expect(q.status).toBe(202);
     const rid = body<{ id: string }>(q).id;
     expect((await call("POST", `admin/approvals/${rid}/approve`, { reason: "Checked the range and the reason" }, ravi)).status).toBe(200);

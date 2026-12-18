@@ -22,6 +22,8 @@ import type { AuditRow } from "@/server/types";
 import { PgPlatStore } from "@/server/platstore";
 import { RETENTION_DEFS } from "@/lib/retention";
 
+/** Phase 4a (0039): the session an elevation started in these tests is bound to. */
+const SESS = "a".repeat(64);
 const URL_ = process.env.TEST_DATABASE_URL;
 const ROOT = path.resolve(__dirname, "../../..");
 const MIGRATIONS = path.join(ROOT, "supabase/migrations");
@@ -337,27 +339,29 @@ describe.runIf(!!URL_)("tenant isolation in the database (row level security)", 
       expect(await call({ tenantId: A, userId: alex })).toBe("42501"); // a company admin
       expect(await call({ tenantId: null, userId: alex, platform: true })).toBe("42501"); // claims the platform flag but is not staff
       expect(await code(app.tx({ tenantId: null, userId: alex }, (q) => q.query("select * from platform_companies()")))).toBe("42501");
-      expect(await plat.startElevation(sid, plain, at(), log(sid)("x", "y"))).toBeTruthy(); // support may hold one, the functions still refuse
+      expect(await plat.startElevation(sid, plain, at(), log(sid)("x", "y"), SESS)).toBeTruthy(); // support may hold one, the functions still refuse
       expect(await call({ tenantId: null, userId: sid, platform: true })).toBe("42501");
       expect((await admin.query("select status from public.tenants where id = $1", [B])).rows[0].status).toBe("Active");
     });
 
     it("elevation: one live at a time, 60 minutes at most, an expired one is closed, and ending is audited", async () => {
-      expect(await code(plat.startElevation(drew, { ...plain, minutes: 61 }, at(), log(drew)("platform.elevation.started", "x")))).toMatch(/23514|db/);
+      expect(await code(plat.startElevation(drew, { ...plain, minutes: 61 }, at(), log(drew)("platform.elevation.started", "x"), SESS))).toMatch(/23514|db/);
       await admin.query("insert into public.elevations (user_id, reason, ticket, started_ms, expires_ms) values ($1, 'An old elevation from earlier', 'OPS-1', $2, $3)", [drew, at() - 7200_000, at() - 5400_000]);
-      expect(await plat.elevation(drew, at())).toBeNull();
-      const e = await plat.startElevation(drew, plain, at(), log(drew)("platform.elevation.started", "drew"));
+      expect(await plat.elevation(drew, at(), SESS)).toBeNull();
+      const e = await plat.startElevation(drew, plain, at(), log(drew)("platform.elevation.started", "drew"), SESS);
+      expect(await plat.elevation(drew, at(), "b".repeat(64))).toBeNull(); // phase 4a (0039): another session of the same person is not elevated
+      expect(await plat.elevation(drew, at(), null)).toBeTruthy();
       expect(e!.expiresAt - e!.startedAt).toBe(30 * 60_000);
-      expect(await plat.startElevation(drew, plain, at(), log(drew)("platform.elevation.started", "again"))).toBeNull();
+      expect(await plat.startElevation(drew, plain, at(), log(drew)("platform.elevation.started", "again"), SESS)).toBeNull();
       expect(await code(app.tx({ tenantId: null, userId: erin, platform: true }, (q) => q.query("insert into elevations (user_id, reason, ticket, started_ms, expires_ms) values ($1, 'Elevating someone else here', 'OPS-2', $2, $3)", [drew, at(), at() + 60_000])))).toBe("42501");
       expect(await plat.endElevation(drew, at(), log(drew)("platform.elevation.ended", "drew"))).toBe(true);
-      expect(await plat.elevation(drew, at())).toBeNull();
+      expect(await plat.elevation(drew, at(), SESS)).toBeNull();
       expect((await admin.query("select count(*)::int as n from public.audit_log where tenant_id is null and action like 'platform.elevation.%' and target like 'drew%'")).rows[0].n).toBe(2);
     });
 
     it("a company created through a platform approval gets its settings and an admin invitation; staff see counts, not members", async () => {
-      await plat.startElevation(drew, plain, at(), log(drew)("platform.elevation.started", "x"));
-      await plat.startElevation(erin, plain, at(), log(erin)("platform.elevation.started", "x"));
+      await plat.startElevation(drew, plain, at(), log(drew)("platform.elevation.started", "x"), SESS);
+      await plat.startElevation(erin, plain, at(), log(erin)("platform.elevation.started", "x"), SESS);
       const id = await plat.requestApproval(drew, { kind: "platform-company-create", title: "Create cust-c", subject: "cust-c", payload: { ref: "cust-c", name: "Company C", adminEmail: "first@c.example.test" }, ttlMs: 3600_000 }, at(), log(drew)("approval.platform-company-create.requested", "Create cust-c"));
       expect(await plat.pendingApproval(drew, "platform-company-create", "cust-c", at())).toBe(true);
       expect(await pdir.approvals(A, alex)).toEqual(expect.not.arrayContaining([expect.objectContaining({ id })])); // not a company's request
@@ -466,7 +470,7 @@ describe.runIf(!!URL_)("tenant isolation in the database (row level security)", 
       expect(await code(open({ tenantId: null, userId: sid, platform: true }, "x@r.example.test"))).toBe("42501");     // support
       expect(await plat.endElevation(drew, at(), log(drew)("platform.elevation.ended", "drew"))).toBe(true);
       expect(await code(open({ tenantId: null, userId: drew, platform: true }, "x@r.example.test"))).toBe("42501");    // super, not elevated
-      expect(await plat.startElevation(drew, plain, at(), log(drew)("platform.elevation.started", "drew"))).toBeTruthy();
+      expect(await plat.startElevation(drew, plain, at(), log(drew)("platform.elevation.started", "drew"), SESS)).toBeTruthy();
       const erinCtx = { tenantId: null, userId: erin, platform: true };
       expect(await open(erinCtx, "x@r.example.test")).toBeNull();                       // an open employee invitation for another address does not stop it
       expect(await open(erinCtx, " Emp@R.example.test ")).toBe("address-invite");       // one for the address does, whatever its role
@@ -546,7 +550,7 @@ describe.runIf(!!URL_)("tenant isolation in the database (row level security)", 
       const s = await sup.open(sam, A, plain, "198.51.100.7", at(), entry(sam, null, "platform.support.started"));
       expect(typeof s === "object" && s.company.ref).toBe("cust-a");
       expect(await sup.open(sam, A, plain, "198.51.100.7", at(), entry(sam, null, "x"))).toBe("busy");
-      expect(await plat.elevation(sam, at())).toBeNull(); // not a platform elevation
+      expect(await plat.elevation(sam, at(), SESS)).toBeNull(); // not a platform elevation
       const m = await sup.view(sam, A, "members", "198.51.100.9");
       const names = m && m.what === "members" ? m.members.map((x) => x.name) : [];
       expect(names).toEqual(expect.arrayContaining(["Alex Kim", "Blair Ng"])); expect(names).not.toContain("Casey Ito");
@@ -1325,14 +1329,14 @@ describe.runIf(!!URL_)("tenant isolation in the database (row level security)", 
       expect(await statusOf(B)).toBe("Active");
       expect(await app.tx(ctxA(), (q) => q.query("update tenants set status = 'Suspended' where id = $1 returning id", [A]))).toEqual([]); // a company admin, as before
       // support holding an elevation is still not an elevated super admin
-      expect(await new PgPlatform(app).startElevation(ugo, { reason: "Looking into a support ticket", ticket: "SUP-9", minutes: 10 }, Date.now(), { at: Date.now(), actor: "Ugo Diaz", actorId: ugo, tenantId: null, action: "platform.elevation.started", target: "test", cat: "Access", space: "admin", ip: "198.51.100.7" })).toBeTruthy();
+      expect(await new PgPlatform(app).startElevation(ugo, { reason: "Looking into a support ticket", ticket: "SUP-9", minutes: 10 }, Date.now(), { at: Date.now(), actor: "Ugo Diaz", actorId: ugo, tenantId: null, action: "platform.elevation.started", target: "test", cat: "Access", space: "admin", ip: "198.51.100.7" }, SESS)).toBeTruthy();
       expect(await app.tx(ctxP(ugo), (q) => q.query("update tenants set status = 'Suspended' where id = $1 returning id", [B]))).toEqual([]);
       expect(await statusOf(B)).toBe("Active");
     });
 
     it("no application transaction writes platform staff, elevated or not; reading staff roles still works", async () => {
       const plat = new PgPlatform(app);
-      await plat.startElevation(vera, { reason: "Checking the platform staff rules", ticket: "SEC-77", minutes: 10 }, Date.now(), { at: Date.now(), actor: "Vera Lund", actorId: vera, tenantId: null, action: "platform.elevation.started", target: "test", cat: "Access", space: "admin", ip: "198.51.100.7" });
+      await plat.startElevation(vera, { reason: "Checking the platform staff rules", ticket: "SEC-77", minutes: 10 }, Date.now(), { at: Date.now(), actor: "Vera Lund", actorId: vera, tenantId: null, action: "platform.elevation.started", target: "test", cat: "Access", space: "admin", ip: "198.51.100.7" }, SESS);
       for (const who of [vera, ugo]) {
         expect(await code(app.tx(ctxP(who), (q) => q.query("insert into platform_staff (user_id, role, created_ms) values ($1, 'super', $2)", [alex, now])))).toBe("42501");
         expect(await code(app.tx(ctxP(who), (q) => q.query("update platform_staff set role = 'super' where user_id = $1", [ugo])))).toBe("42501");
@@ -1848,8 +1852,8 @@ describe.runIf(!!URL_)("tenant isolation in the database (row level security)", 
 
     it("GAP-086: the holder closes their own elevation that ran out, with one entry; nobody else can close it", async () => {
       const t0 = Date.now() - 40 * 60_000;
-      const e = await plat.startElevation(kai, { reason: "Customer onboarding for a new contract", ticket: "OPS-301", minutes: 30 }, t0, sys(null)("platform.elevation.started", "kai"));
-      expect(e).toBeTruthy(); expect(await plat.elevation(kai, Date.now())).toBeNull(); // past its end
+      const e = await plat.startElevation(kai, { reason: "Customer onboarding for a new contract", ticket: "OPS-301", minutes: 30 }, t0, sys(null)("platform.elevation.started", "kai"), SESS);
+      expect(e).toBeTruthy(); expect(await plat.elevation(kai, Date.now(), SESS)).toBeNull(); // past its end
       // row level security: another super admin (and a company admin) cannot close it
       expect(await code(app.tx({ tenantId: null, userId: lou, platform: true }, (q) => q.query("update elevations set ended_ms = expires_ms where user_id = $1 and ended_ms is null", [kai])))).toBe("42501"); // the new row must still be the person's own (0003)
       expect(await plat.closeRanOut(lou, Date.now(), (x) => sys(null)("platform.elevation.expired", `lou ${x.ticket}`))).toBe(0);

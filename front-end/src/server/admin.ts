@@ -10,7 +10,7 @@ import { GOVERNANCE, isTier, locksBlock, tierDefault, tierLimit } from "@/lib/go
 import type { Ctx, Req, Res } from "./core";
 import type { ApprovalRow, Log, Outcome } from "./directory";
 import type { AuditRow, Deps, Profile } from "./types";
-import { ASSIST_REFUSED, GOVERNANCE_KIND, REINVITE_KIND, type PlatformAuditRow, type PlatformKind, type ReinviteOpenInvite } from "./platform";
+import { ASSIST_REFUSED, elevationSession, GOVERNANCE_KIND, REINVITE_KIND, type PlatformAuditRow, type PlatformKind, type ReinviteOpenInvite } from "./platform";
 import { applyGroup8, group8Check } from "./admin8";
 import { openClosure, pstoreOf as closurePstore } from "./closure";
 import { logSecurityEvent } from "./errors";
@@ -63,14 +63,19 @@ export function adminRoutes(h: AdminHelpers): Record<string, H> {
   /** Changes: a platform super admin with a live elevation. Support never changes anything. */
   const elevated = (fn: (d: Deps, r: Req, c: Ctx) => Promise<Res>) => staff(async (d, r, c) => {
     if (c.a.role !== "super") return err(403, "Not permitted.");
-    return (await d.plat.elevation(c.p.id, d.now())) ? fn(d, r, c) : err(403, ELEVATE_FIRST);
+    return (await d.plat.elevation(c.p.id, d.now(), elevationSession(c.s.idHash))) ? fn(d, r, c) : err(403, ELEVATE_FIRST);
   });
   const log = (d: Deps, r: Req, c: Ctx): Log => (action, target) => h.entry(d, r, c.p, c.a, action, target);
   const needSecond = async (d: Deps, c: Ctx) => (await d.plat.superAdmins(c.p.id)).filter((x) => x !== c.p.id).length < 1
     ? "No other platform super admin can approve this. Add a second one first (docs/guides/SUPABASE.md section 5)." : null;
 
   /* ---------- elevation ---------- */
-  const elevationGet = staff(async (d, _r, c) => ok({ elevation: await d.plat.elevation(c.p.id, d.now()), canElevate: c.a.role === "super" }));
+  /** Phase 4a: the elevation of this session; `elsewhere` when one is live in another session of the same person (it allows nothing here). */
+  const elevationGet = staff(async (d, _r, c) => {
+    const mine = await d.plat.elevation(c.p.id, d.now(), elevationSession(c.s.idHash));
+    const elsewhere = !mine && !!(await d.plat.elevation(c.p.id, d.now(), null));
+    return ok({ elevation: mine, canElevate: c.a.role === "super", elsewhere });
+  });
   /** GAP-084: a challenge for the passkey step-up, bound to this session and to starting an elevation; it replaces any earlier one. */
   const elevationChallenge = staff(async (d, _r, c) => {
     if (c.a.role !== "super") return err(403, "Only platform super admins can elevate.");
@@ -102,9 +107,21 @@ export function adminRoutes(h: AdminHelpers): Record<string, H> {
     await d.store.updatePasskey(key.id, { signCount: count });
     const at = d.now();
     const row = await d.plat.startElevation(c.p.id, e, at, h.entry(d, r, c.p, c.a, "platform.elevation.started",
-      `${e.minutes} minutes; ticket ${e.ticket}; reason: ${e.reason}; passkey confirmed with user verification (${key.label || "passkey"}, ${new Date(at).toISOString().slice(0, 19)}Z)`));
-    return row ? ok({ elevation: row }) : err(409, "This account is already elevated, or has a support session open. End it first.");
+      `${e.minutes} minutes; ticket ${e.ticket}; reason: ${e.reason}; passkey confirmed with user verification (${key.label || "passkey"}, ${new Date(at).toISOString().slice(0, 19)}Z); this session only`), elevationSession(c.s.idHash));
+    if (!row) return err(409, (await d.plat.elevation(c.p.id, at, null)) ? "You are elevated in another session. End it there, or wait for it to run out." : "This account is already elevated, or has a support session open. End it first.");
+    await alertElevation(d, r, c, e, row.expiresAt);
+    return ok({ elevation: row });
   });
+  /** Phase 4a (gap P2): every other active platform super admin is told by email when someone elevates (who, ticket, reason, until), and
+   *  a security event is logged. A failed email never stops the elevation; it is logged. */
+  async function alertElevation(d: Deps, r: Req, c: Ctx, e: { reason: string; ticket: string }, until: number) {
+    logSecurityEvent({ event: "platform.elevation.started", route: "POST admin/elevation", status: 200, ip: r.ip, userId: c.p.id }, d.now());
+    for (const id of (await d.plat.superAdmins(c.p.id)).filter((x) => x !== c.p.id)) {
+      const to = (await d.store.profileById(id))?.email; if (!to) continue;
+      await sendMail(d, to, { t: "elevation-started", person: c.p.person, ticket: e.ticket, reason: e.reason, until: `${new Date(until).toISOString().slice(0, 16).replace("T", " ")} UTC`, link: `${d.site.origin}/admin/adminlog` },
+        { tenantId: null, actor: c.p.person, ip: r.ip }).catch(() => undefined); // sendMail logs its own failures
+    }
+  }
   const elevationEnd = staff(async (d, r, c) => {
     const done = await d.plat.endElevation(c.p.id, d.now(), h.entry(d, r, c.p, c.a, "platform.elevation.ended", "ended early"));
     return done ? ok() : err(409, "This account is not elevated.");
@@ -202,7 +219,7 @@ export function adminRoutes(h: AdminHelpers): Record<string, H> {
   /* ---------- platform requests (four-eyes) ---------- */
   const approvalList = staff(async (d, _r, c) => {
     await sweepPlatform(d, c.p.id, true); // GAP-081: every request that ran out is marked before the list is read
-    const now = d.now(); const live = c.a.role === "super" && !!(await d.plat.elevation(c.p.id, now));
+    const now = d.now(); const live = c.a.role === "super" && !!(await d.plat.elevation(c.p.id, now, elevationSession(c.s.idHash)));
     return ok((await d.plat.approvals(c.p.id)).map((x) => {
       const status = x.status === "Pending" && x.expiresAt <= now ? "Expired" : x.status;
       const rule = status === "Pending" ? approvalBlock({ key: c.p.id, base: c.a.role }, { status, expiresAt: x.expiresAt, approverRoles: x.approverRoles, requestedBy: x.requestedBy, forbid: x.forbid, votes: x.votes.map((v) => v.by) }, now) : null;
@@ -233,7 +250,7 @@ export function adminRoutes(h: AdminHelpers): Record<string, H> {
    *  admins; the request only (company, kind, title, requester, the email, role and names concerned), never workspace data. */
   const assistList = staff(async (d, _r, c) => {
     if (c.a.role !== "super") return err(403, "Not permitted.");
-    const live = !!(await d.plat.elevation(c.p.id, d.now()));
+    const live = !!(await d.plat.elevation(c.p.id, d.now(), elevationSession(c.s.idHash)));
     return ok((await d.plat.assistRequests(c.p.id, d.now())).map(({ requestedBy: _id, tenantId: _t, ...x }) => (void _id, void _t, { ...x, block: live ? null : ELEVATE_FIRST })));
   });
   /** An elevated super admin decides one, with a reason; the company's log records it as platform-assisted, the platform log too, and the

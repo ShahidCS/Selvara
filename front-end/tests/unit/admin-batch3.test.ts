@@ -70,6 +70,25 @@ const elevate = (cookie: string, assertion?: unknown, form = FORM) => call("POST
 const elevated = async (cookie: string) => body<{ elevation: unknown }>(await call("GET", "admin/elevation", {}, cookie)).elevation;
 const signed = async (k: TestKey, cookie: string, o?: Parameters<TestKey["assert"]>[1]) => k.assert((await challenge(cookie)).challenge, o);
 
+describe("an elevation belongs to the session that started it (phase 4a, migration 0039)", () => {
+  it("another session of the same person is not elevated, cannot change anything, and cannot start a second one", async () => {
+    const sent: { to: string; subject: string }[] = []; d.mail = { provider: "resend", from: "Selvara <no-reply@mail.example.test>", send: async (m) => { sent.push(m); } };
+    const dana = await superAdmin("dana@platform.example", "Dana Whitfield");
+    await superAdmin("erin@platform.example", "Erin Hale"); // the other super admin is told
+    expect((await elevate(dana.cookie, await signed(dana.key, dana.cookie))).status).toBe(200);
+    const other = await dana.again(); // the same person, a second session
+    expect(await elevated(other)).toBeNull();
+    expect(body<{ elsewhere: boolean }>(await call("GET", "admin/elevation", {}, other)).elsewhere).toBe(true);
+    const r = await call("POST", "admin/companies", { ref: "beta-co", name: "Beta Test Co", adminEmail: "first@beta.example" }, other);
+    expect(r.status).toBe(403); expect(err(r)).toBe("Elevate to make changes.");
+    const second = await elevate(other, await signed(dana.key, other));
+    expect(second.status).toBe(409); expect(err(second)).toBe("You are elevated in another session. End it there, or wait for it to run out.");
+    expect(await elevated(dana.cookie)).toBeTruthy(); // the first session keeps it
+    expect(sent.filter((m) => m.to === "erin@platform.example").map((m) => m.subject)).toEqual(["Selvara: Dana Whitfield elevated (ticket OPS-101)"]);
+    expect(sent.some((m) => m.to === "dana@platform.example")).toBe(false); // never the person who elevated
+  });
+});
+
 describe("an elevation needs a fresh passkey assertion with user verification (GAP-084)", () => {
   it("is refused without one, and starts with one, recording that the passkey was given", async () => {
     const dana = await superAdmin("dana@platform.example", "Dana Whitfield");
@@ -80,7 +99,7 @@ describe("an elevation needs a fresh passkey assertion with user verification (G
     expect(ch.rpId).toBe(RP); expect(ch.allow).toEqual([dana.key.id]);
     const ok = await elevate(dana.cookie, await dana.key.assert(ch.challenge));
     expect(ok.status).toBe(200); expect(await elevated(dana.cookie)).toBeTruthy();
-    expect(log("platform.elevation.started")[0].target).toMatch(/^30 minutes; ticket OPS-101; reason: Customer onboarding for a new contract; passkey confirmed with user verification \(Chrome on Linux, \d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ\)$/);
+    expect(log("platform.elevation.started")[0].target).toMatch(/^30 minutes; ticket OPS-101; reason: Customer onboarding for a new contract; passkey confirmed with user verification \(Chrome on Linux, \d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ\); this session only$/);
   });
   it("the challenge is used once: a replayed assertion is refused and recorded", async () => {
     const dana = await superAdmin("dana@platform.example", "Dana Whitfield");
