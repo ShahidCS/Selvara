@@ -2175,6 +2175,50 @@ describe.runIf(!!URL_)("tenant isolation in the database (row level security)", 
     });
   });
 
+  describe("the scheduler (0036)", () => {
+    const S = randomUUID(); const sue = randomUUID(); const ian = randomUUID();
+    const job = { tenantId: null, userId: null, platform: true, system: "retention-purge" as const };
+    let ws: PgWsStore;
+    beforeAll(async () => {
+      ws = new PgWsStore(app, new MemoryStore(() => Date.now()));
+      for (const [id, email, person] of [[sue, "sue@s.example.test", "Sue Park"], [ian, "ian@s.example.test", "Ian Moss"]]) {
+        await admin.query("insert into auth.users (id, email) values ($1, $2)", [id, email]);
+        await admin.query("insert into public.profiles (id, email, person, status, requested_ms) values ($1, $2, $3, 'Active', $4)", [id, email, person, now]);
+      }
+      await admin.query("insert into public.tenants (id, ref, name, created_ms) values ($1, 'cust-sched', 'Company S', $2)", [S, now]);
+      await admin.query("insert into public.memberships (tenant_id, user_id, role, status, created_ms) values ($1, $2, 'admin', 'Active', $4), ($1, $3, 'employee', 'Active', $4)", [S, sue, ian, now]);
+    });
+    it("scheduler_tenants and scheduler_log: for the scheduled jobs only, active companies, and only the scheduler's two entries", async () => {
+      const ids = (await app.tx(job, (q) => q.query<{ t: string[] }>("select public.scheduler_tenants() as t")))[0].t;
+      expect(ids).toContain(S);
+      await admin.query("update public.tenants set status = 'Suspended' where id = $1", [S]);
+      expect(await new PgPlatform(app).schedulerTenants()).not.toContain(S);
+      await admin.query("update public.tenants set status = 'Active' where id = $1", [S]);
+      for (const ctx of [{ tenantId: S, userId: sue }, { tenantId: null, userId: null, platform: true, system: "billing-webhook" as const }, { tenantId: S, userId: sue, system: "retention-purge" as const }]) {
+        expect(await code(app.tx(ctx, (q) => q.query("select public.scheduler_tenants()")))).toBe("42501");
+        expect(await code(app.tx(ctx, (q) => q.query("select public.scheduler_log('system.job.run', 'x', 1)")))).toBe("42501");
+      }
+      expect(await code(app.tx(job, (q) => q.query("select public.scheduler_log('retention.purged', 'x', 1)")))).toBe("22023");
+      const at = Date.now();
+      await new PgPlatform(app).jobLog("system.job.run", "a synthetic run", at);
+      expect((await admin.query("select actor, tenant_id, space from public.audit_log where action = 'system.job.run' and at_ms = $1", [at])).rows).toEqual([{ actor: "System", tenant_id: null, space: "admin" }]);
+      for (const role of ["anon", "authenticated", "service_role"]) {
+        expect((await admin.query("select has_function_privilege($1, 'public.scheduler_tenants()', 'execute') as ok", [role])).rows[0].ok).toBe(false);
+      }
+    });
+    it("a job runs inside each company as System, and tells and records once", async () => {
+      const { runTick } = await import("@/server/scheduler");
+      await ws.tx({ id: sue, name: "Sue Park", role: "admin", tenantId: S, ip: "198.51.100.61" }, Date.now(), (t) => t.insert("issue", "ISS-1", { id: "ISS-1", title: "Synthetic issue", sev: "High", status: "Open", owner: "Ian Moss", ownerId: ian, createdBy: "Sue Park", createdById: sue, dueDate: "2020-01-01", tasks: [] }));
+      const d = { dir: new PgDirectory(app), plat: new PgPlatform(app), ws, now: () => Date.now() } as unknown as Parameters<typeof runTick>[0];
+      const first = await runTick(d, ["issue-sla"]); const second = await runTick(d, ["issue-sla"]);
+      expect(first.jobs["issue-sla"]).toEqual({ done: 2, failed: 0 }); // overdue, and escalated (years past due)
+      expect(second.jobs["issue-sla"]).toEqual({ done: 0, failed: 0 });
+      const entries = (await admin.query("select actor, action from public.audit_log where tenant_id = $1 and action like 'issue.%' order by at_ms, action desc", [S])).rows;
+      expect(entries).toEqual([{ actor: "System", action: "issue.overdue" }, { actor: "System", action: "issue.escalated" }]);
+      expect((await admin.query("select count(*)::int as n from public.ws_records where tenant_id = $1 and kind = 'job-stamp'", [S])).rows[0].n).toBe(2);
+    });
+  });
+
   describe("schema check and request context", () => {
     it("works at the current schema and fails closed when the database is older than the code", async () => {
       expect(await app.schemaVersion()).toBe(SCHEMA_VERSION);

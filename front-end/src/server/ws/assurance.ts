@@ -95,9 +95,11 @@ async function newControlId(t: WsTx, domain: string) {
 }
 
 /* ---------- reads ---------- */
-async function controlsData(t: WsTx, members: Member[]) { // members read before the unit of work (connGuard.ts)
+/** Scheduler job 7 (and every read of the controls): exception requests that ran out, and approved exceptions past their date recorded once.
+ *  Returns how many exceptions were recorded as expired. */
+export async function sweepExceptions(t: WsTx): Promise<number> {
   await sweepApprovals(t, EXC);
-  const today = isoDayOf(t.now);
+  const today = isoDayOf(t.now); let n = 0;
   // an approved exception that ran out is recorded once. Paging phase 1b: only the controls with an exception whose expiry is not recorded are
   // read (every one, a batch at a time, never the oldest 5,000); paging phase 1c: each exception's request by its id
   await t.scan<Control>("control", { exceptionOpen: true }, async (batch) => {
@@ -106,21 +108,30 @@ async function controlsData(t: WsTx, members: Member[]) { // members read before
       let changed = false;
       for (const x of c.data.exceptions ?? []) {
         const a = aps.get(x.approvalId);
-        if (!x.expiryLogged && a?.status === "Approved" && exceptionStateOf(a.status, x.expires, today, { now: t.now, expiresAt: x.expiresAt }) === "Expired") { x.expiryLogged = true; changed = true; await t.audit("control.exception.expired", `${c.id} ${x.id} expired ${x.expires}`); }
+        if (!x.expiryLogged && a?.status === "Approved" && exceptionStateOf(a.status, x.expires, today, { now: t.now, expiresAt: x.expiresAt }) === "Expired") { x.expiryLogged = true; changed = true; n++; await t.audit("control.exception.expired", `${c.id} ${x.id} expired ${x.expires}`); }
       }
       if (changed) await t.update("control", c.id, c.data, c.version);
     }
   });
-  // an automated Pass not refreshed for 3 days needs data again (no scheduler: syncs run when an admin opens Integrations). Paging phase 1b:
+  return n;
+}
+/** Scheduler job 2 (and every read of the controls): an automated Pass not synced for 3 days needs data again. Returns how many decayed. */
+export async function decayStale(t: WsTx): Promise<number> {
+  // an automated Pass not refreshed for 3 days needs data again (syncs run when an admin opens Integrations; the scheduler's daily run records the decay too). Paging phase 1b:
   // only the tests that passed and were last synced before then are read; at most SWEEP_MAX a request, the next continues
-  const stale: string[] = [];
+  const stale: string[] = []; let n = 0;
   await sweepDue<Test>(t, "test", { result: "Pass", syncedAt: { lt: t.now - AUTOMATED_STALE } }, async (x) => {
     if (!(isAutomated(x.id) && x.data.result === "Pass" && x.data.syncedAt && t.now - x.data.syncedAt > AUTOMATED_STALE)) return false;
     Object.assign(x.data, { result: "Needs data", items: [], note: "Not refreshed for 3 days: an admin opens Integrations to sync it." }); await t.update("test", x.id, x.data, x.version);
-    await t.audit("test.result.recorded", `${x.id} ${x.data.name}: Needs data by System: not refreshed for 3 days`, "Control", true); stale.push(...x.data.controls);
+    await t.audit("test.result.recorded", `${x.id} ${x.data.name}: Needs data by System: not refreshed for 3 days`, "Control", true); stale.push(...x.data.controls); n++;
     return true;
   });
   if (stale.length) await followTests(t, stale);
+  return n;
+}
+
+async function controlsData(t: WsTx, members: Member[]) { // members read before the unit of work (connGuard.ts)
+  await sweepExceptions(t); await decayStale(t);
   const names = namesOf(members);
   const scope = await auditorScope(t); const sees = (id: string) => !scope || scope.controls.has(id); // an auditor: only what is shared with them
   // automated tests name employees' accounts as evidence: only admins (who see them in Integrations anyway) get those names

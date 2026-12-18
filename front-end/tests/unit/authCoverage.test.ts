@@ -24,6 +24,7 @@ const PUBLIC: Record<string, string> = {
   "POST auth/password/reset": "sets a password with a valid reset token and the second factor",
   "POST csp-report": "browser CSP reports (rate limited, reduced)",
   "POST billing/stripe/webhook": "payment provider webhook (signature over the raw body)",
+  "GET cron/tick": "the hourly scheduler (Vercel Cron; CRON_SECRET bearer token, compared in constant time; 503 when not set)",
   "GET cron/purge": "retention purge job (Vercel Cron; CRON_SECRET bearer token, compared in constant time; 503 when not set)",
   "GET cron/reminders": "WS4 evidence request reminder job (CRON_SECRET bearer token, compared in constant time; 503 when not set)",
   "POST cron/reminders": "WS4 evidence request reminder job (the same, for a scheduler that sends POST)",

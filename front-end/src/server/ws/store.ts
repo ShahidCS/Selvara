@@ -165,7 +165,8 @@ export interface WsTx {
    *  answer names no request of this company and these kinds. */
   approvalsById(ids: string[], kinds: string[]): Promise<ApprovalRow[]>;
   /** Paging phase 1c: pending requests of these kinds, oldest first: those that ran out (`expired`) or those still open, at most `limit`. */
-  pendingApprovals(kinds: string[], expired: boolean, limit: number): Promise<ApprovalRow[]>;
+  /** `kinds` null: every kind (the scheduler's approval reminders, job 21). */
+  pendingApprovals(kinds: string[] | null, expired: boolean, limit: number): Promise<ApprovalRow[]>;
   vote(id: string, reason: string): Promise<void>;
   setApproval(id: string, status: ApprovalStatus, reason?: string): Promise<void>;
   /** An in-app notice for one person, about this company (phase 4a: it shows in their feed while they work in it), with the internal page
@@ -551,7 +552,7 @@ export class MemoryWsStore implements WsStore {
         return structuredClone(st.requests.filter((r) => r.tenantId === actor.tenantId && kinds.includes(r.kind) && want.has(r.id.toLowerCase())).sort(byCreated));
       },
       async pendingApprovals(kinds, expired, limit) {
-        return structuredClone(st.requests.filter((r) => r.tenantId === actor.tenantId && kinds.includes(r.kind) && r.status === "Pending" && (expired ? r.expiresAt <= now : r.expiresAt > now))
+        return structuredClone(st.requests.filter((r) => r.tenantId === actor.tenantId && (kinds === null || kinds.includes(r.kind)) && r.status === "Pending" && (expired ? r.expiresAt <= now : r.expiresAt > now))
           .sort(byCreated).slice(0, Math.max(1, Math.min(10_000, Math.floor(limit)))));
       },
       async vote(id, reason) {

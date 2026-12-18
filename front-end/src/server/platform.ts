@@ -134,6 +134,10 @@ export interface Platform {
   /** WS4 (0027 evidence_request_tenants): the active companies with evidence requests waiting for their assignee, for the reminder job (as the
    *  scheduled jobs: no person). Company ids only. */
   evidenceRequestTenants(): Promise<string[]>;
+  /** The scheduler (0036 scheduler_tenants): every active company's id, for the scheduled jobs only. */
+  schedulerTenants(): Promise<string[]>;
+  /** The scheduler (0036 scheduler_log): a run (`system.job.run`) or a failure (`system.job.failed`) in the platform's log, written by System. */
+  jobLog(action: "system.job.run" | "system.job.failed", target: string, at: number): Promise<void>;
   /** LOG-05 (0023 platform_audit_checkpoint_check): a verified checkpoint's lines against the chains now. Platform staff. */
   checkCheckpoint(userId: string, heads: CheckpointHead[]): Promise<CheckpointLineResult[]>;
   /** Decision 4 (0034 platform_assist_requests): the people decisions waiting for platform staff in every company, oldest first. Super admins. */
@@ -315,6 +319,15 @@ export class PgPlatform implements Platform {
   async checkAudit(userId: string, expect: ExpectedHead | null) {
     const r = await this.tx(userId, (q) => q.query<{ c: Record<string, unknown> }>("select platform_audit_check($1, $2) as c", [expect?.n ?? null, expect?.hash ?? null]));
     return chainCheckOf(r[0].c);
+  }
+  async schedulerTenants() {
+    return this.db.tx({ tenantId: null, userId: null, platform: true, system: "retention-purge" }, async (q) => {
+      const r = await q.query<{ t: string[] | null }>("select public.scheduler_tenants() as t");
+      return (r[0]?.t ?? []).map(String);
+    });
+  }
+  async jobLog(action: "system.job.run" | "system.job.failed", target: string, at: number) {
+    await this.db.tx({ tenantId: null, userId: null, platform: true, system: "retention-purge" }, async (q) => { await q.query("select public.scheduler_log($1, $2, $3)", [action, target.slice(0, 1000), at]); });
   }
   async evidenceRequestTenants() {
     return this.db.tx({ tenantId: null, userId: null, platform: true, system: "retention-purge" }, async (q) => {
@@ -580,6 +593,12 @@ export class MemoryPlatform implements Platform {
   }
   async superAdmins() { return [...this.dir.staff.entries()].filter(([, r]) => r === "super").map(([id]) => id); }
   /** As audit_checkpoint_heads (0023): every chain with entries, platform first, then by company code. */
+  async schedulerTenants() { // as 0036: every active company
+    return [...this.dir.companies.values()].filter((c) => c.status === "Active").map((c) => c.id).sort();
+  }
+  async jobLog(action: "system.job.run" | "system.job.failed", target: string, at: number) {
+    await this.store.audit({ at, actor: "System", actorId: null, tenantId: null, action, target: target.slice(0, 1000), cat: "System", space: "admin", ip: "system" });
+  }
   async evidenceRequestTenants() { // as 0027: active companies with a request waiting for its assignee
     const rows = this.ws instanceof MemoryWsStore ? [...this.ws.rows.values()] : [];
     const ids = new Set(rows.filter((r) => r.kind === "evidence-request" && !r.deleted && ["Open", "Rejected"].includes(String((r.data as { status?: unknown }).status))).map((r) => r.tenantId));

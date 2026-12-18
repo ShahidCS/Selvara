@@ -1,0 +1,120 @@
+import { beforeEach, describe, expect, it } from "vitest";
+import { handle, type Req } from "@/server/core";
+import { MemoryAuth, MemoryStore } from "@/server/memory";
+import { MemoryDirectory } from "@/server/directory";
+import { MemoryPlatform } from "@/server/platform";
+import { MemorySupport } from "@/server/support";
+import { MemoryWsStore, type Actor } from "@/server/ws/store";
+import { MemoryFileStore } from "@/server/ws/files";
+import type { Deps } from "@/server/types";
+import { DAILY_HOUR_UTC, dueAt, ISSUE_ESCALATE_DAYS, JOBS, runTick } from "@/server/scheduler";
+import { withSetting } from "@/lib/governance";
+
+/* The scheduler (ROLE_JOURNEYS_REVIEW.md section 13.4; migration 0036): the hourly tick, its secret, which jobs run when, and that each job
+   records and tells once. Synthetic people and companies only. */
+const ORIGIN = "https://app.example.test"; const CRON = "c".repeat(40); const DAY = 86_400_000;
+/** 2027-01-15 04:07 UTC: the daily jobs' tick. */
+const T0 = Date.UTC(2027, 0, 15, DAILY_HOUR_UTC, 7);
+let clock = T0; let d: Deps; let store: MemoryStore; let dir: MemoryDirectory; let ACME = "";
+const ids = { owner: "11111111-1111-4111-8111-111111111111", admin: "22222222-2222-4222-8222-222222222222", admin2: "33333333-3333-4333-8333-333333333333", member: "44444444-4444-4444-8444-444444444444" };
+
+beforeEach(async () => {
+  clock = T0;
+  store = new MemoryStore(() => clock); dir = new MemoryDirectory(store);
+  const plat = new MemoryPlatform(store, dir);
+  ACME = dir.addCompany("acme-eu", "Acme Test Co");
+  d = { auth: new MemoryAuth(() => clock), store, dir, plat, sup: new MemorySupport(store, dir, plat), ws: new MemoryWsStore(store), files: new MemoryFileStore(), site: { origin: ORIGIN, rpId: "app.example.test" }, secret: "x".repeat(40), now: () => clock, cronSecret: CRON };
+  for (const [id, role, name] of [[ids.owner, "owner", "Rosa Owner"], [ids.admin, "admin", "Ada Admin"], [ids.admin2, "admin", "Ben Admin"], [ids.member, "employee", "Eve Member"]] as const) {
+    await store.insertProfile({ id, email: `${name.split(" ")[0].toLowerCase()}@acme.example.test`, person: name, status: "Active", requestedAt: clock });
+    dir.addMember(ACME, id, role);
+  }
+});
+const sys = (): Actor => ({ id: "", name: "System", role: "system", tenantId: ACME, ip: "system" });
+const put = (kind: string, id: string, data: object) => d.ws.tx(sys(), clock, (t) => t.insert(kind, id, data));
+const told = (userId: string) => store.notices.filter((n) => n.userId === userId).map((n) => n.text);
+const actions = (a: string) => store.auditLog.filter((e) => e.action === a);
+const tick = (auth?: string) => { const r: Req = { method: "GET", path: ["cron", "tick"], body: {}, ip: "203.0.113.9", cookies: {}, headers: auth === undefined ? {} : { authorization: auth } }; return handle(d, r); };
+const iso = (ms: number) => new Date(ms).toISOString().slice(0, 10);
+
+describe("the tick", () => {
+  it("needs the cron secret: 503 without one, 403 with a wrong one", async () => {
+    d.cronSecret = null; expect((await tick(`Bearer ${CRON}`)).status).toBe(503);
+    d.cronSecret = CRON; expect((await tick("Bearer wrong")).status).toBe(403); expect((await tick()).status).toBe(403);
+    expect((await tick(`Bearer ${CRON}`)).status).toBe(200);
+  });
+  it("lists jobs 1 to 11 and 21; the ones without their data run nothing", () => {
+    expect(JOBS.map((j) => j.n)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 21]);
+    for (const j of JOBS.filter((x) => !x.ready)) { expect(j.note).toBeTruthy(); expect(dueAt(j, T0)).toBe(false); }
+  });
+  it("runs the daily jobs only in the daily hour, the hourly ones every hour", () => {
+    const daily = JOBS.find((j) => j.id === "issue-sla")!; const hourly = JOBS.find((j) => j.id === "approval-reminders")!;
+    expect(dueAt(daily, T0)).toBe(true); expect(dueAt(daily, T0 + 3600_000)).toBe(false);
+    expect(dueAt(hourly, T0 + 3600_000)).toBe(true);
+  });
+  it("records each run in the platform's log", async () => {
+    const r = await tick(`Bearer ${CRON}`); expect(r.status).toBe(200);
+    const run = actions("system.job.run"); expect(run).toHaveLength(1);
+    expect(run[0]).toMatchObject({ actor: "System", tenantId: null, space: "admin" });
+    expect(run[0].target).toContain("issue-sla");
+  });
+});
+
+describe("risk review cadence (job 5)", () => {
+  const risk = (id: string, l: number, i: number, reviewed: string) => put("risk", id, { id, title: "Synthetic risk " + id, status: "Open", ownerId: ids.member, owner: "Eve Member", l, i, cl: l, ci: i, rl: 1, ri: 1, reviewed, history: [], actions: [], linked: [] });
+  it("asks the owner of a High risk past its 3-month cadence, once", async () => {
+    await risk("R-1", 4, 4, iso(T0 - 100 * DAY)); // High, reviewed about 3.3 months ago
+    await risk("R-2", 1, 2, iso(T0 - 100 * DAY)); // Low: 12 months
+    await runTick(d, ["risk-review"]); await runTick(d, ["risk-review"]);
+    expect(told(ids.member)).toEqual([expect.stringContaining("Review due: risk R-1 (High)")]);
+    expect(actions("risk.review.due")).toHaveLength(1);
+  });
+  it("follows the company's cadence setting", async () => {
+    await d.dir.setGovernance(ACME, ids.owner, withSetting({ values: {}, delegates: [] }, "risk.reviewMonthsLow", 3, { by: "Rosa Owner", byId: ids.owner }, clock), clock,
+      { at: clock, actor: "Rosa Owner", actorId: ids.owner, tenantId: ACME, action: "governance.setting.changed", target: "test", cat: "Access", space: "ws", ip: "test" });
+    await risk("R-2", 1, 2, iso(T0 - 100 * DAY));
+    await runTick(d, ["risk-review"]);
+    expect(told(ids.member)).toEqual([expect.stringContaining("Review due: risk R-2 (Low)")]);
+  });
+});
+
+describe("issue SLA (job 11)", () => {
+  it("tells the owner once when overdue, then escalates to the raiser and admins", async () => {
+    await put("issue", "ISS-1", { id: "ISS-1", title: "Synthetic issue", sev: "High", status: "Open", owner: "Eve Member", ownerId: ids.member, createdBy: "Ada Admin", createdById: ids.admin, dueDate: iso(T0 - DAY), tasks: [], rootCause: "", corrective: "", linkedControls: [], linkedRisks: [] });
+    await runTick(d, ["issue-sla"]); await runTick(d, ["issue-sla"]);
+    expect(told(ids.member)).toHaveLength(1); expect(told(ids.admin)).toHaveLength(0);
+    clock += ISSUE_ESCALATE_DAYS * DAY;
+    await runTick(d, ["issue-sla"]); await runTick(d, ["issue-sla"]);
+    expect(told(ids.admin)).toEqual([expect.stringContaining("Escalated: issue ISS-1")]); expect(told(ids.admin2)).toHaveLength(1);
+    expect(told(ids.member)).toHaveLength(1); // the owner is not told again
+    expect(actions("issue.escalated")).toHaveLength(1);
+  });
+  it("leaves a closed issue alone", async () => {
+    await put("issue", "ISS-2", { id: "ISS-2", title: "Done", sev: "Low", status: "Closed", owner: "Eve Member", ownerId: ids.member, createdById: ids.admin, dueDate: iso(T0 - 30 * DAY) });
+    await runTick(d, ["issue-sla"]); expect(told(ids.member)).toHaveLength(0);
+  });
+});
+
+describe("policy review (job 9)", () => {
+  it("reminds the owner within 30 days of the review date, then when it is overdue, once each", async () => {
+    const due = T0 + 10 * DAY;
+    await put("policy", "POL-1", { id: "POL-1", name: "Synthetic access policy", ownerId: ids.admin, owner: "Ada Admin", review: iso(due), versions: [{ ver: "1.0", status: "Published", publishedAt: iso(T0 - 300 * DAY) }] });
+    await runTick(d, ["policy-review"]); await runTick(d, ["policy-review"]);
+    expect(told(ids.admin)).toEqual([expect.stringContaining("Review due: policy POL-1")]);
+    clock = due + 2 * DAY; await runTick(d, ["policy-review"]); await runTick(d, ["policy-review"]);
+    expect(told(ids.admin)).toHaveLength(2); expect(told(ids.admin)[1]).toContain("Overdue");
+  });
+});
+
+describe("approval reminders (job 21)", () => {
+  it("reminds who may still decide at half and nine tenths of the window, never the requester, once a stage", async () => {
+    await d.ws.tx({ id: ids.admin, name: "Ada Admin", role: "admin", tenantId: ACME, ip: "test" }, clock, (t) =>
+      t.request({ kind: "issue.close", title: "Close ISS-9", subject: "ISS-9", payload: {}, needs: 1, approverRoles: ["admin"], forbid: [], ttlMs: 10 * 3600_000 }));
+    await runTick(d, ["approval-reminders"]); expect(told(ids.admin2)).toHaveLength(0); // too early
+    clock += 5 * 3600_000; await runTick(d, ["approval-reminders"]); await runTick(d, ["approval-reminders"]);
+    expect(told(ids.admin2)).toEqual([expect.stringContaining("Close ISS-9")]); expect(told(ids.admin)).toHaveLength(0);
+    clock += 4 * 3600_000; await runTick(d, ["approval-reminders"]);
+    expect(told(ids.admin2)).toHaveLength(2); expect(actions("approval.reminder.sent")).toHaveLength(2);
+    clock += 2 * 3600_000; await runTick(d, ["approval-reminders"]); // expired: closed by the module's sweep, no more reminders
+    expect(told(ids.admin2)).toHaveLength(2); expect(actions("approval.issue.close.expired")).toHaveLength(1);
+  });
+});

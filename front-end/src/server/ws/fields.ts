@@ -85,7 +85,7 @@ const CUR_L_SQL = CUR_SQL("cl", "l", "rl"); const CUR_I_SQL = CUR_SQL("ci", "i",
 /** The register's rating band of a score (lib/riskData.ts rband, ISO 27005 on a 5×5 scale): Extreme 20 to 25, High 11 to 19, Medium 6 to 10,
  *  anything else Low (rband's own fallback, also for a score that cannot be computed). */
 export const bandOf = (s: number | null): string => (s === null ? "Low" : s >= 20 && s <= 25 ? "Extreme" : s >= 11 && s <= 19 ? "High" : s >= 6 && s <= 10 ? "Medium" : "Low");
-const curScore = (d: Obj): number | null => { const l = curOf(d, "cl", "l", "rl"); const i = curOf(d, "ci", "i", "ri"); return l === null || i === null ? null : l * i; };
+export const curScore = (d: Obj): number | null => { const l = curOf(d, "cl", "l", "rl"); const i = curOf(d, "ci", "i", "ri"); return l === null || i === null ? null : l * i; };
 const CUR_SCORE_SQL = `(${CUR_L_SQL} * ${CUR_I_SQL})`;
 const CUR_BAND_SQL = `(case when ${CUR_SCORE_SQL} between 20 and 25 then 'Extreme' when ${CUR_SCORE_SQL} between 11 and 19 then 'High' when ${CUR_SCORE_SQL} between 6 and 10 then 'Medium' else 'Low' end)`;
 

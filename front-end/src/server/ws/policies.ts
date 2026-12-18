@@ -258,6 +258,8 @@ export async function policyOwnerChanged(t: WsTx, p: Policy, to: { id: string; n
 }
 /** Emergency changes past their deadline (the end of the due day) without a decision lapse: the request expires, the change is taken out of
  *  force and the owner is told. Run before anything reads or decides policies (Policies, My Work, acknowledgements, Overview), as approvals are swept. */
+/** Scheduler job 21 (and every read of the register): review requests and emergency exceptions that ran out, and delegations that ended. */
+export async function sweepPolicies(t: WsTx) { await lapseEmergencies(t); await lapseReviews(t); await sweepApprovals(t, EMG); await sweepDelegations(t); }
 export async function lapseEmergencies(t: WsTx) {
   const today = isoDayOf(t.now);
   // paging phase 1b: only the policies with an emergency exception still pending are read (every one, never the oldest 5,000 of a list)

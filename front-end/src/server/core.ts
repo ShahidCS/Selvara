@@ -41,6 +41,7 @@ import { cronPurge } from "./purge";
 import { recordRanOut, sweepTeam } from "./expiry";
 import { noticeRoutes } from "./notices";
 import { cronReminders } from "./ws/evidenceRequests";
+import { cronTick } from "./scheduler";
 import { companyZone, userZone, zoneOf } from "./ws/timezone";
 import { WsRefused } from "./ws/store";
 import { CLOSING_WRITES, closingOnly, type ClosingAccess } from "./closure";
@@ -1040,6 +1041,7 @@ Object.assign(ROUTES, workspaceRoutes({ signed, route: (m, p) => match(m, p) }),
 Object.assign(ROUTES, stepUpRoutes({ signed, entry: helperEntry, randomId, sha256Hex, blocked, fail: failAuth }));
 Object.assign(ROUTES, v1Routes(), noticeRoutes({ signed }));
 Object.assign(ROUTES, admin8Routes({ signed, entry: helperEntry }), { "POST billing/stripe/webhook": stripeWebhook, "GET cron/purge": (d: Deps, r: Req) => cronPurge(d, r),
+  /* the hourly scheduler (ROLE_JOURNEYS_REVIEW.md section 13.4; CRON_SECRET; vercel.json) */ "GET cron/tick": (d: Deps, r: Req) => cronTick(d, r),
   /* WS4: evidence request reminders and overdue notices (CRON_SECRET; not scheduled in vercel.json until the owner decides, D9) */ "GET cron/reminders": (d: Deps, r: Req) => cronReminders(d, r), "POST cron/reminders": (d: Deps, r: Req) => cronReminders(d, r) });
 /** Payment-provider webhooks: signed by the provider over the raw body (JSON), never by the session cookie. */
 const WEBHOOK_ROUTES = new Set(["POST billing/stripe/webhook"]);
@@ -1060,7 +1062,7 @@ export const RAW_ROUTES = new Set(["POST ws/evidence/:id/files", "POST ws/eviden
  *  address and hour, and always answered 204 so a sender learns nothing). */
 export const RATE = { WINDOW_MS: 60_000, READS: 600, WRITES: 120, ANON_READS: 300, ANON_WRITES: 60 } as const;
 export const RATE_LIMITED = "Too many requests. Wait a minute, then try again.";
-const UNCOUNTED = new Set(["GET system/ready", "GET cron/purge", "GET cron/reminders", "POST cron/reminders", "GET v1/:collection", ...WEBHOOK_ROUTES, ...KEY_ROUTES, ...REPORT_ROUTES]);
+const UNCOUNTED = new Set(["GET system/ready", "GET cron/purge", "GET cron/tick", "GET cron/reminders", "POST cron/reminders", "GET v1/:collection", ...WEBHOOK_ROUTES, ...KEY_ROUTES, ...REPORT_ROUTES]);
 async function overLimit(d: Deps, r: Req, key: string): Promise<Res | null> {
   if (UNCOUNTED.has(key)) return null;
   const write = r.method !== "GET"; const cookie = r.cookies[COOKIE];
