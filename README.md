@@ -370,7 +370,7 @@ More cases: [SUPABASE.md](docs/guides/SUPABASE.md), "Troubleshooting".
 | Platform Super Admin (`super`) | Platform (Admin Console) | The operator's senior staff | Database insert into `platform_staff`; passkey at first sign-in | One platform role per person; never a company member |
 | Platform Support (`support`) | Platform, read-mostly | The operator's support staff | As above, role `support` | As above |
 | Company Admin (`admin`) | Company | The customer's administrators | First admin at company creation; later by invitation or role change approved by a second admin; at least one admin always remains | One role per company membership; a person may hold different roles in different companies |
-| Control, Policy and Risk Owner (`owner`) | Company | Compliance leads, control and policy owners | Invitation or role change approved by a second admin | As above |
+| Process Owner (`owner`) | Company | Compliance leads, control and policy owners | Invitation or role change approved by a second admin | As above |
 | Risk Analyst (`analyst`) | Company | Risk and GRC analysts | Invitation or role change (at once) | As above |
 | Member (`employee`) | Company | All staff | Approved request to join (default), invitation or role change | As above |
 | External Auditor (`auditor`) | Company, limited to engagements management grants, until the grant expires | Audit firms | Invitation or role change, then engagement access | As above |
@@ -391,7 +391,7 @@ Platform staff never see company data, except a **read-only support session** (m
 | Platform Super Admin | `super` | Exact, and stricter (passkey, elevation, four-eyes, no workspace access) |
 | Tenant Owner | none: folded into Company Admin (billing is for the Company Admin and the Billing admin; no ownership transfer) | Missing |
 | Tenant Admin | Company Admin | Exact |
-| Compliance Manager | Control, Policy and Risk Owner | Coarser (one role for controls, policies and risks) |
+| Compliance Manager | Process Owner | Coarser (one role for controls, policies and risks) |
 | Risk Manager | Risk Analyst (accepts up to Medium) with Company Admin | Coarser |
 | Risk Owner / Control Owner | the record's owner field | Exact as a record rule; acting on a control also needs the Admin or Owner role |
 | Contributor | Risk Analyst and Member | Coarser (no per-record contributor grant) |
@@ -544,7 +544,7 @@ Demonstration accounts exist only in the demonstration build (`NEXT_PUBLIC_API_M
 | Dana Whitfield, Riley Quinn | Platform Super Admin | `dana.whitfield@demo.selvara.test`, `riley.quinn@demo.selvara.test` |
 | Sam Hayes | Platform Support | `sam.hayes@demo.selvara.test` |
 | Jordan Avery, Casey Morgan | Company Admin | `jordan.avery@demo.selvara.test`, `casey.morgan@demo.selvara.test` |
-| Owen Hart, Taylor Reed | Control, Policy and Risk Owner | `owen.hart@demo.selvara.test`, `taylor.reed@demo.selvara.test` |
+| Owen Hart, Taylor Reed | Process Owner | `owen.hart@demo.selvara.test`, `taylor.reed@demo.selvara.test` |
 | Sam Lee | Risk Analyst | `sam.lee@demo.selvara.test` |
 | Priya Nair | Member | `priya.nair@demo.selvara.test` |
 | Morgan Blake | External Auditor | `morgan.blake@demo.selvara.test` |

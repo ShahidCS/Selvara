@@ -6,7 +6,7 @@ import { isSamePerson } from "./sod";
 import { isPrivilegedRole } from "./rules";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
-const SEED_ROLES: Record<string, string> = { "U-01": "Company Admin", "U-05": "Company Admin", "U-02": "Control, Policy and Risk Owner" };
+const SEED_ROLES: Record<string, string> = { "U-01": "Company Admin", "U-05": "Company Admin", "U-02": "Process Owner" };
 export const ADMIN_ROLE = "Company Admin";
 export function memberRole(p: any): string {
   if (p.wsRole) return String(p.wsRole);

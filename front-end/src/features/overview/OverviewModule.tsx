@@ -5,6 +5,7 @@ import { FocusCard } from "./FocusCard";
 import { ComplianceCalendar } from "./ComplianceCalendar";
 import { PostureBrief } from "./PostureBrief";
 import { AuditorOverview } from "./AuditorOverview";
+import { MyQueue } from "./MyQueue";
 import { baseRole } from "@/lib/sod";
 import { DATA } from "@/lib/data";
 import { appStore, useData } from "@/lib/store";
@@ -66,6 +67,8 @@ function PostureOverview() {
   const go = useGo(); const L = useLayer();
   /* production: the detail of a module the role cannot open is never shown (the server sends its figures only) */
   const can = (m: string) => modAllowed(role, "ws", m);
+  /* phase 2c (role journeys, section 8): a Process Owner's and a Risk Analyst's home leads with their own queue; an admin's with the posture */
+  const queueFirst = ["owner", "analyst"].includes(baseRole(role)) && can("work");
   const live = (d: ReturnType<typeof tile>) => (API_ON ? undefined : d); // the demonstration's month-on-month texts are not real history
   const M = metrics();
   const fwRank = readinessRows(DATA.frameworks, 8);
@@ -116,6 +119,7 @@ function PostureOverview() {
       {can("work") ? <button className="btn btn-primary" data-tour="overview-work" onClick={() => go("/ws/work")}><Icon name="work" />Open my work</button> : null}
     </>}>
       <div className="scroll" style={{ flex: "1 1 auto", minHeight: 0, display: "flex", flexDirection: "column", gap: 14 }}>
+      {queueFirst ? <MyQueue /> : null}
       <KpiStrip label="Posture summary">
         <KpiTile label="Weighted compliance" value={anyAssessed ? M.compliance + "%" : "—"} delta={live(tile("good", `+${rise.compliance} pt${rise.compliance === 1 ? "" : "s"}`))} caption={anyAssessed ? "Across frameworks in scope" : "Not assessed yet"} />
         <KpiTile label="Open risks" value={M.openRisks} delta={live(rise.risks ? tile("good", `${rise.risks} fewer`) : tile("flat", "No change"))} caption={`${M.aboveAppetite} above appetite (watch level)`} />

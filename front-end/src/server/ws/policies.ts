@@ -370,7 +370,7 @@ export function policyRoutes(h: WsHelpers) {
         else { if (!w || w.status !== "In review") invalid("Only a version in review has an approver."); refuse(roleBlock(me.role, "naming an approver", "admin", "owner"), p.ownerId === me.id ? null : `Only the policy owner (${p.owner}) can name the approver.`); }
         const bad = policyApproverBlock(editorIds(w!).has(named!.id), named!.id === p.ownerId || named!.id === me.id); if (bad) refuse(bad);
         const was = w!.approver;
-        w!.approver = named!.name; w!.approverId = named!.id; w!.approverRole = named!.role === "admin" ? "Company Admin" : "Control, Policy and Risk Owner";
+        w!.approver = named!.name; w!.approverId = named!.id; w!.approverRole = named!.role === "admin" ? "Company Admin" : "Process Owner";
         if (what === "submit") { w!.status = "In review"; w!.submittedAt = isoUtc(t.now); w!.submittedById = me.id; log(t, p, w!.ver, "Submitted for review", "Approver: " + named!.name); }
         else log(t, p, w!.ver, "Approver named", named!.name);
         // owner decision 2026-12-06 (item 7): one open approval request per version, addressed to the named approver; renaming them moves it
@@ -393,7 +393,7 @@ export function policyRoutes(h: WsHelpers) {
         if (named!.id === w!.approverId) invalid(`${named!.name} is already the approver.`);
         const sod = policyApproverBlock(editorIds(w!).has(named!.id), named!.id === p.ownerId || named!.id === w!.submittedById); if (sod) refuse(sod);
         const was = w!.approver || "nobody"; const wasId = w!.approverId;
-        w!.approver = named!.name; w!.approverId = named!.id; w!.approverRole = named!.role === "admin" ? "Company Admin" : "Control, Policy and Risk Owner";
+        w!.approver = named!.name; w!.approverId = named!.id; w!.approverRole = named!.role === "admin" ? "Company Admin" : "Process Owner";
         log(t, p, w!.ver, "Approver changed", `${was} → ${named!.name}: ${reason}`);
         await save(t, rec);
         await t.audit("policy.approver.changed", `${p.id} v${w!.ver}, approved by ${w!.approvedBy ?? "an earlier approver"}: ${was} → ${named!.name}; reason: ${reason}`, "Policy");

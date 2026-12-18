@@ -436,7 +436,7 @@ A membership keeps one stored role, which is now a **preset** of duties (`lib/du
 | Workspace configuration requests: access requests, MFA resets, offboarding, AI, API keys, webhooks, integrations, exports, report domains, vendor portal MFA resets | As before | As before: the Workspace Admin |
 | Internal Auditor | Reads the programme modules (Overview, Frameworks, Controls, Evidence, Policies, Risk, Issues, Audits, Vendors, People, Access, Audit log, Reports, Commitments, AI, AppSec, Trust, Questionnaires) their role does not open, with GET requests only; any change there is refused | The same |
 
-Not yet: a duty does not open a module in the screens' navigation (slice 2c), and modules that show more to admins and owners show the Internal Auditor what their role sees.
+Slice 2c: `GET auth/session` lists the effective duties, and the screens open the Internal Auditor's read modules in production (`rbac.setDutyMods`); this is presentation only, and the server checks every request again. Not yet: modules that show more to admins and owners show the Internal Auditor what their role sees, and the demonstration has no duties.
 
 Open for compliance review: whether Control Owner + Control Tester should be refused per control set rather than per person; whether removing Risk Committee membership should also need a second admin.
 

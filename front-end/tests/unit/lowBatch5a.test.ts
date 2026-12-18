@@ -118,7 +118,7 @@ describe("GAP-034: the acceptance names the recorder and their app role", () => 
     await call("POST", "ws/risks", { title: "Legacy VPN", ownerId: jordan.id, l: 4, i: 4, rl: 3, ri: 4 }, ana.cookie); // residual 12 High
     expect((await call("POST", "ws/risks/RK-02/accept", { why: WHY }, lee.cookie)).body).toEqual({ error: "Not permitted: a High residual is accepted by an owner or admin." });
     expect((await call("POST", "ws/risks/RK-02/accept", { why: WHY }, owen.cookie)).status).toBe(200);
-    expect((await riskOf(ana.cookie, "RK-02")).acceptance).toMatchObject({ by: "Owen Hart, Control, Policy and Risk Owner", recordedRole: "Control, Policy and Risk Owner", required: "CISO" });
+    expect((await riskOf(ana.cookie, "RK-02")).acceptance).toMatchObject({ by: "Owen Hart, Process Owner", recordedRole: "Process Owner", required: "CISO" });
   });
   it("above 15 the Board / CEO is the authority, with the recorder's role kept beside it", async () => {
     const { jordan, casey, owen, ana } = await team();

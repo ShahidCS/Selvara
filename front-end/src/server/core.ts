@@ -341,7 +341,10 @@ const sessionInfo: H = async (d, r) => {
   // WS7: the zones times are shown in (the person's own, else the company's default; the browser's when neither is set)
   const company = c.a.company && !c.a.platform ? await companyZone(d, { id: c.p.id, name: c.p.person, role: c.a.role, tenantId: c.a.company.id, ip: r.ip }).catch(() => null) : null;
   const timeZone = { user: await userZone(d, c.p.id), company };
-  return ok({ roleId: c.a.role, who: c.p.person, company: companyView(c.a.company), companies, timeZone, ...(c.a.closing ? { closing: c.a.closing } : {}) }); // GAP-077: the export window
+  // duties (0037): what the screens may show beyond the role (an Internal Auditor's read-only modules); the server checks every request again
+  const f = c.a.company && !c.a.platform ? await d.dir.dutyFacts(c.a.company.id, c.p.id) : null;
+  const duties = f ? dutiesOf(c.a.role, f.duties, f.tier === "regulated" ? "regulated" : "standard").effective : [];
+  return ok({ roleId: c.a.role, who: c.p.person, company: companyView(c.a.company), companies, timeZone, duties, ...(c.a.closing ? { closing: c.a.closing } : {}) }); // GAP-077: the export window
 };
 const signOut: H = async (d, r) => {
   const c = await current(d, r);

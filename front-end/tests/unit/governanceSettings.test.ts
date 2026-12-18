@@ -185,7 +185,7 @@ describe("risk acceptance by the risk's owner follows the setting", () => {
     expect(error(await call("POST", "ws/risks/RK-01/concurrence/decision", { decision: "approve", reason: "Checked the compensating controls" }, owen.cookie))).toMatch(/Not permitted|Segregation/);
     expect(error(await call("POST", "ws/risks/RK-01/concurrence/decision", { decision: "approve", reason: "Checked the compensating controls" }, jordan.cookie))).toMatch(/Segregation of duties/); // edited it
     expect(body(await call("POST", "ws/risks/RK-01/concurrence/decision", { decision: "approve", reason: "Checked the compensating controls" }, ana.cookie))).toEqual({ ok: true });
-    expect((await risk(owen.cookie))).toMatchObject({ status: "Accepted", acceptance: { by: "Owen Hart, Control, Policy and Risk Owner", ownerAccepted: "concurrence", concurredBy: "Ana Silva" } });
+    expect((await risk(owen.cookie))).toMatchObject({ status: "Accepted", acceptance: { by: "Owen Hart, Process Owner", ownerAccepted: "concurrence", concurredBy: "Ana Silva" } });
     expect(log("risk.accepted").at(-1)!.target).toMatch(/owner's acceptance, concurred by Ana Silva/);
   });
 

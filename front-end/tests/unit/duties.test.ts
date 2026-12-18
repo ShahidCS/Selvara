@@ -189,4 +189,19 @@ describe("slice 2b: decisions and reading by duty", () => {
     expect(error(await call("POST", "ws/controls", { title: "New control" }, p.priya.cookie))).toMatch(/Internal Auditors read this module/);
     expect((await call("GET", "ws/data/billingws", {}, p.priya.cookie)).status).toBe(403); // not a programme module
   });
+  it("the session lists the person's duties, and the screens open the Internal Auditor's read modules only in production", async () => {
+    const p = await people();
+    expect(body<{ duties: string[] }>(await call("GET", "auth/session", {}, p.priya.cookie)).duties).toEqual([]);
+    await give(p, p.priya.id, "internal_auditor");
+    expect(body<{ duties: string[] }>(await call("GET", "auth/session", {}, p.priya.cookie)).duties).toEqual(["internal_auditor"]);
+    expect(body<{ duties: string[] }>(await call("GET", "auth/session", {}, p.owen.cookie)).duties).toEqual(["control_owner", "policy_owner", "risk_owner", "access_approver"]);
+    const { modAllowed, setDutyMods } = await import("@/lib/rbac"); const { AUDITOR_READ_MODS } = await import("@/lib/duties");
+    try {
+      expect(modAllowed("employee", "ws", "controls", true)).toBe(false);
+      setDutyMods(AUDITOR_READ_MODS);
+      expect(modAllowed("employee", "ws", "controls", true)).toBe(true);
+      expect(modAllowed("employee", "ws", "controls", false)).toBe(false); // the demonstration has no duties
+      expect(modAllowed("employee", "ws", "team", true)).toBe(false);
+    } finally { setDutyMods([]); }
+  });
 });
