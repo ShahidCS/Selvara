@@ -102,8 +102,9 @@ export function dutyChangeBlock(c: DutyChange): string | null {
  *  other kind is a programme (GRC) decision: on the Regulated tier only a Compliance Lead decides it (deny by default for kinds not listed). */
 const WORKSPACE_KIND = /^(access-request|mfa-reset-member|offboard|vendor\.portal\.mfa-reset|report\.domain|(ai|api|assistant|export|integration)\.)/;
 export const isProgrammeKind = (kind: string) => !WORKSPACE_KIND.test(kind);
-/** Board acceptances: verified by a Risk Committee member (any tier), and only by one on the Regulated tier. */
-export const COMMITTEE_KINDS = ["risk.board-evidence"];
+/** Board acceptances, and (phase 4d) the second approval of a High acceptance: decided by a Risk Committee member (any tier, whatever their
+ *  role), and only by one on the Regulated tier. */
+export const COMMITTEE_KINDS = ["risk.board-evidence", "risk.acceptance.committee"];
 /** What a person counts as when they decide a request of this kind: their role, or (by duty) the role the request asks for, or a role no
  *  request lists ("not-eligible") when the tier takes the right away. The shared approval rule (lib/rules.ts approvalBlock) then applies as
  *  before: never the requester, never a forbidden person, one vote each. */

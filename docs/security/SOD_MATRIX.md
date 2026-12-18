@@ -511,3 +511,17 @@ Each announcement goes once per date and stage, and each is in the company's aud
 
 Members have no manager recorded yet, so the escalation the review names (to the control owner's manager) goes to the company admins.
 
+## 32. Risk acceptance and appetite (phase 4d; review section 1.1 item 8; draft for compliance review)
+
+| Rule | Standard | Regulated |
+|---|---|---|
+| Acceptance needs an Approved review | Yes (a company may make it optional, a loosening) | Yes, locked |
+| A Risk Analyst records an acceptance | No (a company may allow it up to Medium) | No, locked |
+| A second person approves an acceptance, from residual band | High | Medium (the least a company may set) |
+| Who approves | A Company Admin or Process Owner who did not own, edit, submit or record the risk | Same, decided as a programme request (a Compliance Lead among admins) |
+| High residual (11 to 15) | The Risk Committee route: a Risk Committee member decides whatever their role; an admin or owner without the duty still may | Only a Risk Committee member |
+| Above 15 | Board evidence, verified as before (section 22) | Same |
+| Appetite | Per category, Moderate (11) by default; tighter at once, looser after a second admin | Same |
+
+Before phase 4d an analyst could accept up to Medium and a risk could be accepted in Draft; existing acceptances are kept. The demonstration build keeps its older rules (no server).
+

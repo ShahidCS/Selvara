@@ -257,6 +257,12 @@ export function decideConcurrence(id: string, decision: "approve" | "reject", re
   return viaApi<Res>(() => ({ ok: false, msg: "The demonstration has no owner acceptance awaiting concurrence." }),
     () => post<Res>(`/risks/${enc(id)}/concurrence/decision`, { decision, reason: reasonIn }));
 }
+/** Phase 4d (governance risk.fourEyesFrom): a second person, or for a High residual a Risk Committee member, approves or rejects an acceptance.
+ *  The server decides; the demonstration has no acceptance awaiting a second approval. */
+export function decideSecondApproval(id: string, decision: "approve" | "reject", reasonIn: string): Promise<Res> {
+  return viaApi<Res>(() => ({ ok: false, msg: "The demonstration has no acceptance awaiting a second approval." }),
+    () => post<Res>(`/risks/${enc(id)}/second-approval/decision`, { decision, reason: reasonIn }));
+}
 /** The recorder can withdraw evidence that is still awaiting verification. */
 export function withdrawBoardEvidence(id: string): Promise<Res> {
   return viaApi<Res>(() => {

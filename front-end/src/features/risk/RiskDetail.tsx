@@ -112,7 +112,35 @@ function ConcurBox({ r }: { r: any }) {
 }
 
 function VerifyBox({ r }: { r: any }) {
-  return r.pendingAcceptance?.ownerAccepted === "concurrence" ? <ConcurBox r={r} /> : <BoardVerifyBox r={r} />;
+  return r.pendingAcceptance?.second ? <SecondBox r={r} /> : r.pendingAcceptance?.ownerAccepted === "concurrence" ? <ConcurBox r={r} /> : <BoardVerifyBox r={r} />;
+}
+
+/** Phase 4d: an acceptance waiting for a second person (a Risk Committee member for a High residual). */
+function SecondBox({ r }: { r: any }) {
+  const L = useLayer(); const role = useApp((x) => x.role);
+  const [reason, setReason] = useState("");
+  const p = r.pendingAcceptance; const committee = p.second === "committee";
+  const block = sodReason("you recorded, own, edited or submitted this risk, so you cannot approve its acceptance", p.recordedBy, r.owner, r.lastEditedBy, r.submittedBy)
+    || (hasRole(role, "admin", "owner") ? null : "A Company Admin or Process Owner approves it (a Risk Committee member, whatever their role, for a High residual).");
+  const decide = (d: "approve" | "reject") => attemptR(L, async () => {
+    const res = await svc.decideSecondApproval(r.id, d, reason);
+    if (!res.ok) { L.toast(res.msg || "Something went wrong. Please try again.", false); return; }
+    L.toast(d === "approve" ? "Approved. Risk " + r.id + " accepted." : "Not approved. The acceptance did not take effect."); setReason(""); bumpData();
+  });
+  return (
+    <div style={{ background: "var(--warn-bg)", borderRadius: 12, padding: 12, fontSize: ".8125rem", display: "flex", flexDirection: "column", gap: 6 }}>
+      <div><Chip cls="warn" icon="clock">{committee ? "Awaiting the Risk Committee" : "Awaiting a second approval"}</Chip></div>
+      <div className="strong">Accepted by {p.by}</div>
+      <div>Rationale: {p.note}</div>
+      <div style={{ fontSize: ".75rem", color: "var(--muted)" }}>Valid until {p.until} · request {p.approvalId}. Your company asks a second person who did not own, edit, submit or record the risk to approve acceptances from this residual band{committee ? "; a High residual goes to the Risk Committee (on the Regulated plan, only its members decide)" : ""}. It is not effective until then.</div>
+      <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "flex-end" }}>
+        <label className="field" style={{ flex: "1 1 220px", margin: 0 }}><span className="flab">Reason (at least 10 characters)</span><input className="input" id="rk-sa-reason" maxLength={300} value={reason} onChange={(e) => setReason(e.target.value)} /></label>
+        <button className="btn btn-primary btn-decide sm" disabled={!!block} title={block || undefined} onClick={() => decide("approve")}>Approve</button>
+        <button className="btn btn-secondary sm" disabled={!!block} title={block || undefined} onClick={() => decide("reject")}>Do not approve</button>
+      </div>
+      {block ? <div style={{ fontSize: ".75rem", color: "var(--muted)" }}>{block}</div> : null}
+    </div>
+  );
 }
 
 function BoardVerifyBox({ r }: { r: any }) {

@@ -1028,9 +1028,9 @@
         "billing": "N"
       },
       "notes": {
-        "admin": "Residual up to High (15); an Open, In review (approved) or Expired risk; not the risk owner, last editor or submitter; not while Submitted; rationale required; expiry at most 12 months (default 12 months). Effective at once. The acceptance names them and their app role (\"Casey Morgan, Company Admin\"); the ladder title is recorded only as what the band requires (GAP-034). Accepting an Expired risk keeps its old acceptance as invalidated (GAP-033).",
+        "admin": "Residual up to High (15); an Open, In review (approved) or Expired risk; not the risk owner, last editor or submitter; not while Submitted; rationale required; expiry at most 12 months (default 12 months). Phase 4d: only once the review is Approved (risk.acceptNeedsApproved); effective at once below the band of risk.fourEyesFrom (High by default, Medium on Regulated), otherwise after a second person's approval (a High residual: the Risk Committee). The acceptance names them and their app role (\"Casey Morgan, Company Admin\"); the ladder title is recorded only as what the band requires (GAP-034). Accepting an Expired risk keeps its old acceptance as invalidated (GAP-033).",
         "owner": "As Company Admin.",
-        "analyst": "Residual Low or Medium only (10 or less); same segregation rules; named as \"<name>, Risk Analyst\"."
+        "analyst": "Phase 4d: refused by default (risk.analystMayAccept No; locked on Regulated). When a Standard company allows it: residual Low or Medium only (10 or less); same segregation rules; named as \"<name>, Risk Analyst\"."
       },
       "sources": [
         {
@@ -1052,6 +1052,54 @@
           "file": "front-end/src/server/ws/risk.ts",
           "find": "const role = roleLabel(me.role); const by = riskAcceptedBy(me.name, role); const required = riskRequiredAuthority(sc);",
           "what": "named as the recorder and their role; the band's required authority kept beside it"
+        },
+        {
+          "file": "front-end/src/server/ws/risk.ts",
+          "find": "if (me.role === \"analyst\" && settingOf<string>(gov, \"risk.analystMayAccept\") !== \"yes\") refuse(RISK_ANALYST_ACCEPT_BLOCK);",
+          "what": "no analyst acceptance by default"
+        },
+        {
+          "file": "front-end/src/server/ws/risk.ts",
+          "find": "if (settingOf<string>(gov, \"risk.acceptNeedsApproved\") === \"required\" && r.review !== \"Approved\") invalid(RISK_ACCEPT_NOT_APPROVED);",
+          "what": "an Approved review first"
+        }
+      ],
+      "extra": true
+    },
+    {
+      "action": "Approve or reject an acceptance (second person, Risk Committee)",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "C",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N",
+        "billing": "N"
+      },
+      "notes": {
+        "admin": "Phase 4d: an acceptance from the band of risk.fourEyesFrom; not the person who recorded it, the owner, an editor or the submitter; a reason of at least 10 characters. A High residual is a Risk Committee request: a Risk Committee member decides it whatever their role, and on the Regulated plan only they do.",
+        "owner": "As Company Admin.",
+        "analyst": "Only with the Risk Committee duty, for a High residual."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/risk.ts",
+          "find": "const secondDecide = wsRoute(h, \"risk\", async (d, r, c) => {",
+          "what": "decide"
+        },
+        {
+          "file": "front-end/src/server/ws/risk.ts",
+          "find": "refuse([p!.recordedById, x.ownerId, x.lastEditedById, x.submittedById].includes(me.id) ? \"Segregation of duties: you recorded, own, edited or submitted this risk, so you cannot approve its acceptance.\" : null);",
+          "what": "segregation"
+        },
+        {
+          "file": "front-end/src/lib/duties.ts",
+          "find": "export const COMMITTEE_KINDS = [\"risk.board-evidence\", \"risk.acceptance.committee\"];",
+          "what": "the Risk Committee route"
         }
       ],
       "extra": true

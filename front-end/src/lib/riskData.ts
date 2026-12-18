@@ -11,7 +11,7 @@ const clone = <T,>(x: T): T => JSON.parse(JSON.stringify(x));
 const PRODUCTION = (process.env.NEXT_PUBLIC_API_MODE || "mock") === "http"; // production fills RISK_ENT from the server (services/ws.ts)
 
 /** The fields the scoring helpers read (the risk register rows themselves are untyped seed data). */
-type RiskRow = { status?: string; l: number; i: number; cl?: number; ci?: number; rl: number; ri: number };
+type RiskRow = { status?: string; cat?: string; l: number; i: number; cl?: number; ci?: number; rl: number; ri: number };
 /** Open: not Accepted or Closed. An Expired risk (its acceptance ran out, GAP-033) is open again. */
 export const riskOpen = (r: RiskRow) => r.status !== "Accepted" && r.status !== "Closed";
 export const sInh = (r: RiskRow) => r.l * r.i;
@@ -19,8 +19,17 @@ export const sCur = (r: RiskRow) => (r.cl || r.l) * (r.ci || r.i);
 export const sRes = (r: RiskRow) => r.rl * r.ri;
 
 export const RISK_APPETITE = 11;
-/** One definition everywhere (Risk dashboard, Overview, Reports, board pack, posture brief): an open risk whose current score is at or above appetite. */
-export const aboveAppetite = (r: RiskRow) => riskOpen(r) && sCur(r) >= RISK_APPETITE;
+/** Phase 4d (review item 8): the company's appetite per risk category (governance settings `risk.appetite.*`), filled from GET ws/data/risk
+ *  in production; Moderate (11) for a category it does not name and in the demonstration. */
+const APPETITE_BY_CAT: Record<string, number> = {};
+export function setAppetite(m: Record<string, unknown> | null | undefined) {
+  for (const k of Object.keys(APPETITE_BY_CAT)) delete APPETITE_BY_CAT[k];
+  for (const [k, v] of Object.entries(m ?? {})) if (typeof v === "number" && Number.isInteger(v) && v >= 1 && v <= 25) APPETITE_BY_CAT[k] = v;
+}
+export const appetiteFor = (cat?: string) => (cat && APPETITE_BY_CAT[cat]) || RISK_APPETITE;
+/** One definition everywhere (Risk dashboard, Overview, Reports, board pack, posture brief): an open risk whose current score is at or above
+ *  the appetite of its category. */
+export const aboveAppetite = (r: RiskRow) => riskOpen(r) && sCur(r) >= appetiteFor(r.cat);
 
 export type BandName = "Low" | "Medium" | "High" | "Extreme";
 export interface RBand { name: BandName; lo: number; hi: number; col: string; pill: string }

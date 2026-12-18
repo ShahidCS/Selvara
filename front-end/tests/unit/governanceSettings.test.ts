@@ -1,3 +1,4 @@
+import { riskRulesBefore4d } from "./riskRulesBefore4d";
 import { beforeEach, describe, expect, it } from "vitest";
 import { COOKIE, handle, type Req, type Res } from "@/server/core";
 import { MemoryAuth, MemoryStore } from "@/server/memory";
@@ -17,12 +18,13 @@ import { testAuthenticator } from "./passkeyHelper";
 const ORIGIN = "https://app.example.test"; const RP = "app.example.test"; const PW = "Lantern-orbit-Quince-71";
 let clock = 1_800_000_000_000; let d: Deps; let auth: MemoryAuth; let store: MemoryStore; let dir: MemoryDirectory; let ACME = "";
 const used = new Map<string, number>();
-beforeEach(() => {
+beforeEach(async () => {
   clock = 1_800_000_000_000; used.clear();
   auth = new MemoryAuth(() => clock); store = new MemoryStore(() => clock); dir = new MemoryDirectory(store);
   const plat = new MemoryPlatform(store, dir);
   ACME = dir.addCompany("acme-eu", "Acme Test Co");
   d = { auth, store, dir, plat, sup: new MemorySupport(store, dir, plat), ws: new MemoryWsStore(store), files: new MemoryFileStore(), site: { origin: ORIGIN, rpId: RP }, secret: "x".repeat(40), now: () => clock };
+  await riskRulesBefore4d(dir, ACME, clock); // phase 4d defaults set back for these older tests
 });
 async function call(method: string, path: string, body: Record<string, unknown> = {}, cookie?: string): Promise<Res> {
   const r: Req = { method, path: path.split("/").filter(Boolean), body, ip: "198.51.100.7", cookies: cookie ? { [COOKIE]: cookie } : {},
@@ -176,7 +178,7 @@ describe("risk acceptance by the risk's owner follows the setting", () => {
     return { jordan, casey, owen, ana };
   }
   const risk = async (cookie: string) => body<{ risks: { id: string; status: string; acceptance?: Record<string, unknown>; pendingAcceptance?: { approvalId: string } }[] }>(await call("GET", "ws/data/risk", {}, cookie)).risks.find((r) => r.id === "RK-01")!;
-  const set = async (cookie: string, key: string, value: unknown) => dir.setGovernance(ACME, "x", { values: { [key]: { v: value as string, version: 1, by: "Test", byId: "x", at: clock } }, delegates: [] }, clock, { at: clock, actor: "Test", tenantId: ACME, action: "governance.setting.changed", target: key, cat: "Access", space: "ws", ip: "test" }).then(() => cookie);
+  const set = async (cookie: string, key: string, value: unknown) => dir.setGovernance(ACME, "x", { values: { ...(await dir.governanceOf(ACME)).company.values, [key]: { v: value as string, version: 1, by: "Test", byId: "x", at: clock } }, delegates: [] }, clock, { at: clock, actor: "Test", tenantId: ACME, action: "governance.setting.changed", target: key, cat: "Access", space: "ws", ip: "test" }).then(() => cookie);
 
   it("with concurrence (the default): the owner records it, a second-line person who did not contribute concurs, then it applies", async () => {
     const { jordan, owen, ana } = await setup();

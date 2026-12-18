@@ -1,3 +1,4 @@
+import { riskRulesBefore4d } from "./riskRulesBefore4d";
 import { beforeEach, describe, expect, it } from "vitest";
 import { COOKIE, handle, type Req, type Res } from "@/server/core";
 import { MemoryAuth, MemoryStore } from "@/server/memory";
@@ -14,11 +15,12 @@ import { totpAt } from "@/lib/totp";
 const ORIGIN = "https://app.example.test";
 let clock = 1_800_000_000_000; let d: Deps; let auth: MemoryAuth; let store: MemoryStore; let dir: MemoryDirectory; let ws: MemoryWsStore; let files: MemoryFileStore; let ACME = ""; let OTHER = "";
 const used = new Map<string, number>();
-beforeEach(() => {
+beforeEach(async () => {
   clock = 1_800_000_000_000; used.clear(); auth = new MemoryAuth(() => clock); store = new MemoryStore(() => clock); dir = new MemoryDirectory(store);
   const plat = new MemoryPlatform(store, dir); ws = new MemoryWsStore(store); files = new MemoryFileStore();
   ACME = dir.addCompany("acme-eu", "Acme Test Co"); OTHER = dir.addCompany("other-co", "Other Test Co");
   d = { auth, store, dir, plat, sup: new MemorySupport(store, dir, plat), ws, files, site: { origin: ORIGIN, rpId: "app.example.test" }, secret: "x".repeat(40), now: () => clock };
+  await riskRulesBefore4d(dir, ACME, clock); // phase 4d defaults set back for these older tests
 });
 const PW = "Lantern-orbit-Quince-71";
 async function call(method: string, path: string, body: Record<string, unknown> = {}, cookie?: string, raw?: Uint8Array): Promise<Res> {
@@ -350,7 +352,7 @@ describe("reports", () => {
     const g = body<{ fileName: string; content: string }>(await call("POST", "ws/reports/generate", { name: "Risk register export" }, owen.cookie));
     expect(g.fileName).toBe("risk-register-export.csv"); expect(g.content).toMatch(/RK-01,"Data leak, via export"/);
     const e = body<{ content: string }>(await call("POST", "ws/reports/generate", { name: "Executive security posture" }, owen.cookie));
-    expect(e.content).toMatch(/1 open, 1 above appetite \(watch level: current score 11 or more\)/);
+    expect(e.content).toMatch(/1 open, 1 above the appetite of their category \(Moderate: current score 11 or more\)/);
     expect(e.content).toContain("Board approval needed above 15 (residual score)."); // owner decision 2026-12-06: the two limits are named apart
     expect((await call("POST", "ws/reports/generate", { name: "Something else" }, owen.cookie)).status).toBe(400);
     // GAP-092: acme.example is the company's own only once a different Company Admin verifies it

@@ -1096,6 +1096,7 @@ These values are recommendations and need compliance review.
    - 4a: elevation bound to its session, and the other super admins alerted (item 4);
    - 4b: unscanned vendor files refused, and no auditor export by default on Regulated (items 10 and 11);
    - 4c: manual test Pass rules (evidence, sample, sign-off), test frequency and evidence validity, scheduler jobs 1 and 3 (items 2 and 6). Validity is set per evidence type as Screenshot or other, because the stored evidence types are file formats, not the kinds in section 13.2. Overdue tests go to the company admins, because members have no manager recorded yet.
+   - 4d: acceptance after an Approved review, no analyst acceptance, a second person from a residual band with the Risk Committee route for High, and appetite per category (item 8). The catalogue's per-band authority matrix is not a setting yet: the role ranks stay as built (owner or admin up to High, Board above 15).
 
 ### 13.8 Answered 2026-12-18
 All five questions were answered (`DECISIONS.md`, "Role journeys review"). A deputy is added. Platform-assisted approval covers people decisions only. Settings are managed by the Company Owner, who may delegate them to other company admins. The protected-file changes and `pdf-lib` are approved. Each company chooses its email sender: the platform provider, or its own Microsoft 365, Google Workspace or other service.

@@ -498,6 +498,9 @@ export function riskAcceptRoleBlock(role: string, residual: number): string | nu
   const need = RISK_ACCEPT_RANK[RISK_ACCEPT_AUTH[riskBand(residual)]];
   return residual <= RISK_BOARD_THRESHOLD && (RISK_ROLE_RANK[role] ?? -1) < need ? `Not permitted: a ${riskBand(residual)} residual is accepted by an owner or admin.` : null;
 }
+/** Phase 4d (review item 8): the refusals of the acceptance settings (lib/governance.ts). */
+export const RISK_ACCEPT_NOT_APPROVED = "Acceptance needs an Approved review: submit the risk's assessment and have it approved first.";
+export const RISK_ANALYST_ACCEPT_BLOCK = "Not permitted: a Risk Analyst (second line) challenges and concurs, and does not record acceptances (Team & Rules › Governance).";
 export const riskCloseRoleBlock = (role: string) => roleBlock(role, "closing a risk", "admin", "owner");
 /** GAP-030 (owner decision): a closed risk is final. Its scores, mapped controls, treatment actions, owner and review no longer change. */
 export const RISK_CLOSED_BLOCK = "This risk is closed, so it can no longer be changed.";

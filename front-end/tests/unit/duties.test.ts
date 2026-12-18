@@ -1,3 +1,4 @@
+import { riskRulesBefore4d } from "./riskRulesBefore4d";
 import { beforeEach, describe, expect, it } from "vitest";
 import { COOKIE, handle, type Req, type Res } from "@/server/core";
 import { MemoryAuth, MemoryStore } from "@/server/memory";
@@ -15,12 +16,13 @@ import { dutiesOf, dutyChangeBlock, presetDuties, toxicWith } from "@/lib/duties
 const ORIGIN = "https://app.example.test"; const RP = "app.example.test"; const PW = "Lantern-orbit-Quince-71";
 let clock = 1_800_000_000_000; let d: Deps; let auth: MemoryAuth; let store: MemoryStore; let dir: MemoryDirectory; let ACME = "";
 const used = new Map<string, number>();
-beforeEach(() => {
+beforeEach(async () => {
   clock = 1_800_000_000_000; used.clear();
   auth = new MemoryAuth(() => clock); store = new MemoryStore(() => clock); dir = new MemoryDirectory(store);
   const plat = new MemoryPlatform(store, dir);
   ACME = dir.addCompany("acme-eu", "Acme Test Co");
   d = { auth, store, dir, plat, sup: new MemorySupport(store, dir, plat), ws: new MemoryWsStore(store), files: new MemoryFileStore(), site: { origin: ORIGIN, rpId: RP }, secret: "x".repeat(40), now: () => clock };
+  await riskRulesBefore4d(dir, ACME, clock); // phase 4d defaults set back for these older tests
 });
 async function call(method: string, path: string, body: Record<string, unknown> = {}, cookie?: string): Promise<Res> {
   const r: Req = { method, path: path.split("/").filter(Boolean), body, ip: "198.51.100.7", cookies: cookie ? { [COOKIE]: cookie } : {},
@@ -155,6 +157,11 @@ describe("slice 2b: decisions and reading by duty", () => {
   }
   async function boardCase(p: Awaited<ReturnType<typeof people>>) {
     await call("POST", "ws/risks", { title: "Core banking outage", ownerId: p.owen.id, l: 5, i: 5, rl: 4, ri: 4 }, p.ana.cookie); // residual 16
+    // phase 4d: on the Regulated plan the assessment is approved before it is accepted
+    await call("POST", "ws/controls/adopt", { ids: ["GOV-1"], ownerId: p.owen.id }, p.jordan.cookie);
+    expect((await call("POST", "ws/risks/RK-01/controls", { controlId: "GOV-1" }, p.ana.cookie)).status).toBeLessThan(300);
+    expect((await call("POST", "ws/risks/RK-01/submit", {}, p.ana.cookie)).status).toBeLessThan(300);
+    expect((await call("POST", "ws/risks/RK-01/approve", {}, p.casey.cookie)).status).toBeLessThan(300);
     const board = { ref: "BRD-2026-04", date: day(-5), body: "Board of Directors", minutes: "Minutes item 5" };
     expect(body<{ pending: boolean }>(await call("POST", "ws/risks/RK-01/accept", { why: BOARD_WHY, until: day(90), board }, p.jordan.cookie)).pending).toBe(true);
   }

@@ -27,6 +27,12 @@ export type SettingDef = EnumDef | IntDef;
 export const OWNER_ACCEPT = { never: "never", concurrence: "concurrence", alone: "alone" } as const;
 export type OwnerAccept = (typeof OWNER_ACCEPT)[keyof typeof OWNER_ACCEPT];
 
+/** Phase 4d: the risk categories (lib/rulesWs.ts RISK_CATEGORIES) and their appetite setting keys. */
+export const RISK_APPETITE_KEYS: readonly (readonly [string, string])[] = [["Technology", "risk.appetite.technology"], ["People", "risk.appetite.people"], ["Third party", "risk.appetite.thirdParty"],
+  ["AI", "risk.appetite.ai"], ["Operational", "risk.appetite.operational"], ["Compliance", "risk.appetite.compliance"], ["AML", "risk.appetite.aml"]];
+/** The appetite per category in force (11, Moderate, for a category not listed). */
+export const appetiteOf = (values: Record<string, SettingValue> | null | undefined): Record<string, number> =>
+  Object.fromEntries(RISK_APPETITE_KEYS.map(([cat, key]) => [cat, settingOf<number>(values, key)]));
 export const GOVERNANCE: SettingDef[] = [
   { key: "risk.ownerMayAccept", area: "Risk", kind: "enum", label: "The risk's owner may record its acceptance",
     help: "Never: someone other than the owner records it. With concurrence: the owner records it and a Company Admin or Risk Analyst who did not own, edit or submit the risk concurs before it applies. Alone: the owner records it within their own authority.",
@@ -40,6 +46,18 @@ export const GOVERNANCE: SettingDef[] = [
     help: "The scheduler asks the owner to review an open Medium risk this often.", std: 6, reg: 6, limitReg: 6 },
   { key: "risk.reviewMonthsLow", area: "Risk", kind: "int", label: "Review cadence, Low risks", unit: "months", min: 1, max: 24, stricter: "lower",
     help: "The scheduler asks the owner to review an open Low risk this often.", std: 12, reg: 12, limitReg: 12 },
+  /* Phase 4d (review section 1.1 item 8, gaps O3, O6, O16): who records an acceptance, and when a second person decides it. */
+  { key: "risk.acceptNeedsApproved", area: "Risk", kind: "enum", label: "Acceptance needs an Approved review",
+    help: "Required: a risk is accepted only once its assessment was submitted and approved (Draft, Changes requested or Submitted risks are not).",
+    options: [{ value: "required", label: "Required" }, { value: "optional", label: "Optional" }], std: "required", reg: "required", limitReg: "required" },
+  { key: "risk.analystMayAccept", area: "Risk", kind: "enum", label: "A Risk Analyst may record an acceptance",
+    help: "No: the second line challenges and concurs, and does not accept risks itself. Yes: an analyst records acceptances up to a Medium residual.",
+    options: [{ value: "no", label: "No" }, { value: "yes", label: "Yes, up to Medium" }], std: "no", reg: "no", limitReg: "no" },
+  { key: "risk.fourEyesFrom", area: "Risk", kind: "enum", label: "Second person on an acceptance, from residual band",
+    help: "From this band an acceptance waits for a second person who did not own, edit, submit or record the risk. High residuals go to the Risk Committee (on the Regulated plan, only its members decide). Above 15 Board evidence is always verified.",
+    options: [{ value: "low", label: "Low (every acceptance)" }, { value: "medium", label: "Medium" }, { value: "high", label: "High" }], std: "high", reg: "medium", limitReg: "medium" },
+  ...RISK_APPETITE_KEYS.map(([cat, key]) => ({ key, area: "Risk appetite", kind: "int" as const, label: `Appetite, ${cat}`, unit: "current score", min: 1, max: 25, stricter: "lower" as const,
+    help: `An open ${cat} risk whose current score is at or above this is above appetite and needs treatment. Moderate is 11.`, std: 11, reg: 11 })),
   /* Phase 3a (ROLE_JOURNEYS_REVIEW.md section 13.5): how long outside and privileged access lasts. The scheduler (jobs 16 to 20) warns
      before it ends and ends it. Recommendations, for compliance review. */
   { key: "trust.grantDays", area: "Outside access", kind: "int", label: "Trust Center document access", unit: "days", min: 7, max: 365, stricter: "lower",

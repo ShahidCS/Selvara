@@ -1,3 +1,4 @@
+import { riskRulesBefore4d } from "./riskRulesBefore4d";
 import { beforeEach, describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { createElement } from "react";
@@ -28,11 +29,12 @@ import { RiskStatusChip } from "@/features/risk/RiskBits";
 const ORIGIN = "https://app.example.test";
 let clock = 1_800_000_000_000; let d: Deps; let auth: MemoryAuth; let store: MemoryStore; let dir: MemoryDirectory; let ws: MemoryWsStore; let ACME = "";
 const used = new Map<string, number>();
-beforeEach(() => {
+beforeEach(async () => {
   clock = 1_800_000_000_000; used.clear(); auth = new MemoryAuth(() => clock); store = new MemoryStore(() => clock); dir = new MemoryDirectory(store);
   const plat = new MemoryPlatform(store, dir); ws = new MemoryWsStore(store);
   ACME = dir.addCompany("acme-eu", "Acme Test Co");
   d = { auth, store, dir, plat, sup: new MemorySupport(store, dir, plat), ws, files: new MemoryFileStore(), site: { origin: ORIGIN, rpId: "app.example.test" }, secret: "x".repeat(40), now: () => clock };
+  await riskRulesBefore4d(dir, ACME, clock); // phase 4d defaults set back for these older tests
 });
 const PW = "Lantern-orbit-Quince-71";
 async function call(method: string, path: string, body: Record<string, unknown> = {}, cookie?: string, query?: string): Promise<Res> {
@@ -109,7 +111,7 @@ describe("GAP-031: treatment Accept only through the acceptance workflow", () =>
 
 describe("GAP-034: the acceptance names the recorder and their app role", () => {
   it("an analyst records up to Medium, an owner up to High; the ladder title is only what the band requires, never the client's choice", async () => {
-    const { jordan, owen, lee, ana } = await team();
+    const { jordan, casey, owen, lee, ana } = await team();
     await call("POST", "ws/risks", { title: "Shadow IT tools", ownerId: jordan.id, l: 3, i: 3, rl: 2, ri: 3 }, ana.cookie); // residual 6 Medium
     expect((await call("POST", "ws/risks/RK-01/accept", { by: "CISO", why: WHY, until: day(60) }, lee.cookie)).status).toBe(200);
     expect((await riskOf(ana.cookie, "RK-01")).acceptance).toMatchObject({ by: "Lee Park, Risk Analyst", recordedBy: "Lee Park", recordedRole: "Risk Analyst", required: "Department head" });
@@ -117,7 +119,8 @@ describe("GAP-034: the acceptance names the recorder and their app role", () => 
     expect((await riskOf(ana.cookie, "RK-01")).history.at(-1)!.a).toBe("Risk accepted by Lee Park, Risk Analyst (the Medium residual requires Department head)");
     await call("POST", "ws/risks", { title: "Legacy VPN", ownerId: jordan.id, l: 4, i: 4, rl: 3, ri: 4 }, ana.cookie); // residual 12 High
     expect((await call("POST", "ws/risks/RK-02/accept", { why: WHY }, lee.cookie)).body).toEqual({ error: "Not permitted: a High residual is accepted by an owner or admin." });
-    expect((await call("POST", "ws/risks/RK-02/accept", { why: WHY }, owen.cookie)).status).toBe(200);
+    expect((await call("POST", "ws/risks/RK-02/accept", { why: WHY }, owen.cookie)).body).toMatchObject({ pending: true }); // phase 4d: a High residual goes to the Risk Committee
+    expect((await call("POST", "ws/risks/RK-02/second-approval/decision", { decision: "approve", reason: "Compensating controls checked" }, casey.cookie)).status).toBe(200);
     expect((await riskOf(ana.cookie, "RK-02")).acceptance).toMatchObject({ by: "Owen Hart, Process Owner", recordedRole: "Process Owner", required: "CISO" });
   });
   it("above 15 the Board / CEO is the authority, with the recorder's role kept beside it", async () => {
