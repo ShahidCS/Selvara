@@ -11,6 +11,8 @@ It then lists the gaps, a UI/UX critique, Given/When/Then QA cases and open ques
 
 It builds on [UI_REVIEW.md](UI_REVIEW.md), [UI_REVIEW_2.md](UI_REVIEW_2.md), [SOD_MATRIX.md](../security/SOD_MATRIX.md), the [module workflows](../guides/workflows/README.md) and the [RBAC gap report](../rbac-gap-report.md). Findings already recorded and fixed there are not repeated.
 
+**Decisions taken after this review (2026-12-18)** are in [section 13](#13-owner-decisions-2026-12-18-and-resulting-design).
+
 **Owner decisions that framed this review (2026-12-16):**
 - The target market is both mid-market SaaS and regulated financial institutions, **tiered by plan**.
 - The persona set may be changed (see section 9).
@@ -49,7 +51,7 @@ Selvara's controls are unusually strong in the places a bank's internal audit lo
 
 | # | Action | Closes | Effort |
 |---|---|---|---|
-| 1 | Two first admins at company creation, or a platform-assisted bootstrap vote; e2e test with a one-admin tenant | G1 | S |
+| 1 | Company Owner role and platform-assisted approval of privileged invites while the company has one approver (decided, section 13.1); e2e test with a one-admin tenant | G1 | S-M |
 | 2 | Scheduler: test frequency and next-due date, risk review cadence, policy review task, evidence validity, issue SLA from severity; schedule `cron/reminders` | X1, O1, O5, O9, O11, O13 | L |
 | 3 | Approver notifications (in-app and email) and reminders before four-eyes requests expire | X2, P3, G8 | M |
 | 4 | Bind platform elevation to the session; deputy alert on elevation | P1, P2 | S-M |
@@ -804,6 +806,8 @@ The per-role cases in sections 3.3, 4.4, 5.4, 6.4 and 7.4 are written so they ca
 
 ## 11. Consolidated open questions for the product owner
 
+> **Answered 2026-12-18:** questions 1, 2, 3 and 6, and the expiry and watermarking part of 8-9. See section 13 for the decisions and the resulting design, and section 13.8 for what is still open.
+
 Grouped by decision. Per-role detail is in each section's "Questions".
 
 **Role model and tiers**
@@ -847,3 +851,253 @@ Grouped by decision. Per-role detail is in each section's "Questions".
 - **Benchmarks.** Comparisons with commercial products come from general product knowledge. No vendor site was checked.
 - **Unverified items.** Items marked "not verified" were inferred and not confirmed in code.
 - **What was not changed.** No application code, protected file, workflow or dependency was changed.
+
+## 13. Owner decisions (2026-12-18) and resulting design
+
+Status: **decided, not built.** The rules below describe the target. `docs/security/SOD_MATRIX.md` (the contract) will be updated alongside the code that enforces each rule, so the contract never claims behaviour the code does not have. Several changes touch protected files: `lib/sod.ts`, `lib/rbac.ts`, `lib/approvals.ts`, `data/roles.json` and `vercel.json`. Each pull request will list those changes for explicit approval (AGENTS.md).
+
+| # | Question | Decision |
+|---|---|---|
+| D1 | Split the roles (section 9)? | **Yes.** |
+| D2 | How does a one-admin company get its second admin? | **Platform-assisted approval.** The first admin is the **Company Owner**, who adds and invites the others. |
+| D3 | May the accountable risk owner accept their own risk with risk-team sign-off? | **Configurable per company,** by the Company Owner and by the platform super admin in the admin console. **Make every such option configurable.** |
+| D4 | Which schedules at go-live? | **All** of them (section 13.4). |
+| D5 | Outside-access expiry and watermarking | Recommendations in sections 13.5 and 13.6. |
+
+### 13.1 Company Owner and platform-assisted approval (D2, closes G1)
+
+**The role.** The Company Owner is the person the platform creates the company for. It is a new role.
+
+- **Naming.** Today's persona `owner` ("Control, Policy and Risk Owner") is retired by the split (D1) into Control Owner, Policy Owner and Risk Owner. That frees the word "Owner" for the Company Owner without two roles sharing a name. Suggested id: `company_owner`.
+- **Rights.** Everything a Workspace Admin has, plus:
+  - inviting and assigning every role;
+  - transferring the Company Owner role;
+  - governance settings (section 13.2) within the limits the plan and the platform allow.
+- **Limits.** The Company Owner is still bound by every per-record SoD rule: never approve your own request, never be the subject of your own approval.
+- **How many.** One Company Owner at a time.
+  - Transferring the role is four-eyes.
+  - If the Company Owner leaves, the platform's existing re-invite path (GAP-078) widens from "no active admin" to "no active Company Owner".
+
+**Bootstrap flow.**
+1. Platform super admin A requests the company with the Company Owner's email. Super admin B approves. This is unchanged.
+2. The Company Owner accepts the invite and enrols MFA.
+3. Non-privileged roles (Member, Analyst / Risk Manager, External Auditor, Control/Policy/Risk Owner) are invited directly, as today.
+4. Privileged roles (Workspace Admin, Compliance Lead, Risk Committee, Billing admin, Internal Auditor) normally need a second company approver. **While the company has no eligible second approver,** the request goes to the platform approvals queue as a **platform-assisted approval**:
+   - An elevated platform super admin decides it with a reason.
+   - The approver sees only the request: email, role, requester and reason. They see no workspace data, so the "no standing platform access" rule still holds.
+   - The decision is written to both the platform log and the company log, with the flag `platform_assisted: true`.
+   - It expires after 72 h, like company requests.
+5. **The mode switches itself off.** Once the company has an eligible second approver, it ends for that kind. If the company later drops back to one approver (for example a leaver), it can come back only through platform four-eyes.
+6. **Scope.** Platform-assisted approval is limited to **people decisions** (invites and role grants). Workspace configuration (integrations, write API keys, enabling AI, trusted networks) waits for a second company approver. The platform should not approve changes to a customer's data flows. Once step 4 works, the message "Invite a second admin first" leads somewhere.
+7. **Transparency.** While the mode is on, the Company Owner sees a banner: "Your company has one approver. Selvara platform staff approve privileged role changes until you add a second admin. [Invite an admin]". Each platform-assisted decision also appears in the company audit log.
+
+**QA.**
+- **One-admin tenant.**
+  - Given a company with only its Company Owner, when they invite a Workspace Admin, then a platform-assisted request is created.
+  - A non-elevated super admin cannot decide it.
+  - The Company Owner cannot decide it.
+  - On approval the invitation is created and both logs carry `platform_assisted`.
+- **Mode switches off.** Given a second admin joins, then the next privileged invite goes to that admin, and the platform queue refuses it.
+- **Scope.** Given a one-approver company, when `integration.connect` is requested, then it is refused with the path "Invite a second admin first", and no platform request is created.
+
+### 13.2 Configurable governance settings (D3)
+
+All the policy choices found in this review go into **one settings registry**. The current scattered settings fold into it: lockout, retention, export permissions, credential policy, upload limit, policy window, vendor rules and trusted networks. So do the unused `appetite`, `reviewCycle`, `controlSla` and `critSla`. The server reads the registry, and the UI only shows it.
+
+**Three layers, strictest wins.**
+1. **Plan tier** (Standard or Regulated). Each setting has a default and, in the Regulated tier, a **limit**: the least strict value allowed.
+2. **Platform, per company.** In the admin console, under Customers › company › Governance, an elevated super admin can set the company's baseline, tighten a limit, or **lock** a setting (for example where a regulator requires it). Changes are four-eyes between super admins, with a reason.
+3. **Company Owner.** In Team & Rules › Governance, the Company Owner sets values inside the limits above. A locked setting shows the lock and the reason.
+
+**Change control for every setting.**
+- **Tightening** (stricter) is one person: the Company Owner, audited.
+- **Loosening** is four-eyes: a second company approver, or platform-assisted while the company has none. It needs a reason of 15 or more characters and an effective date, and every admin and the Compliance Lead are notified.
+- **Versioned.** Every change is a new version: who, when, why, before and after. The settings history goes into the auditor evidence package and the board pack. Changes made during an audit's observation period are flagged to the auditor.
+- **Not retroactive.** In-flight approvals keep the rule version they started under. The request stores it.
+- **Deny by default.** A missing or unknown value means the strictest value.
+
+**Never configurable (product invariants).** "Make all options configurable" applies to policy choices, not to the core controls that make the evidence trustworthy. These stay fixed for every tier, because if a customer could switch them off, auditors could not rely on any Selvara record:
+- no self-approval;
+- reviewer ≠ contributor;
+- the requester and the subject never decide;
+- every decision is audited, and the log is hash-chained;
+- four-eyes on loosening a setting;
+- read before acknowledging;
+- tenant isolation.
+
+**Setting catalogue (first version).** Std = Standard tier default. Reg = Regulated tier default. Limit = least strict value the Regulated tier allows.
+
+| Area | Setting | Options | Std | Reg | Limit (Reg) |
+|---|---|---|---|---|---|
+| Risk | Risk owner may accept own risk (D3) | Never / With second-line concurrence / Alone | With concurrence | With concurrence | With concurrence |
+| Risk | Acceptance needs an Approved review | Yes / No | Yes | Yes | Locked Yes |
+| Risk | Acceptance authority per residual band | Matrix: band → role | Low: Risk Owner; Med: Risk Manager; High: Compliance Lead; >15: Risk Committee + Board evidence | Same | Board evidence above 15 always |
+| Risk | Four-eyes on acceptance from band | Low / Medium / High | High | Medium | Medium |
+| Risk | Longest acceptance | 3-24 months | 12 | 12 | 12 |
+| Risk | Appetite and tolerance per category | Matrix | Moderate everywhere | Set by the company | Changes always four-eyes |
+| Risk | Analyst / Risk Manager may accept | Yes / No | No | No | Locked No |
+| Risk | Review cadence by band | Months per band | Crit/High 3, Med 6, Low 12 | Crit/High 3, Med 6, Low 12 | Crit/High ≤ 3 |
+| Controls | Manual test needs an evidence link | Yes / No | Yes | Yes | Locked Yes |
+| Controls | Reviewer sign-off on test results | Off / High-risk controls / All | Off | All | High-risk controls |
+| Controls | Sample required for manual tests | Yes / No | No | Yes | Yes |
+| Controls | Owner attestation needs a reviewer | Yes / No | No | Yes | Yes |
+| Controls | Longest exception | 1-12 months | 12 | 6 | 6 |
+| Controls | Connector sync interval | 6 / 12 / 24 h | 24 | 24 | 24 |
+| Policies | Approver | Named person / Committee (n of m) | Named | Named or committee | Named |
+| Policies | Review cycle | 6 / 12 / 24 months | 12 | 12 | 12 |
+| Policies | Acknowledgement due | 7-60 days | 14 | 14 | 30 |
+| Policies | Escalate overdue acknowledgement to manager after | days | 7 | 7 | 14 |
+| Policies | Attestation statement on acknowledgement | On / Off | On | On | Locked On |
+| Policies | Emergency publish, retrospective window | Off / 1-10 business days | 5 | 5 | 5 |
+| Issues | SLA by severity (days) | Per severity | Crit 7, High 30, Med 90, Low 180 | Crit 7, High 30, Med 60, Low 120 | Crit ≤ 14, High ≤ 45 |
+| Issues | Due-date extension needs approval | Yes / No | Yes | Yes | Locked Yes |
+| Issues | Verification to close Medium and Low | Yes / No | No | Yes | Yes |
+| Evidence | Validity per evidence type | Months | Pen test 12, SOC/ISO report 12, access review 3, configuration screenshot 3, other 12 | Same | ≤ the Std values |
+| Access | Privileged grant length (section 13.5) | days | 90 | 30 | 90 |
+| Access | Standard grant recertification | months | 12 | 6 | 6 |
+| Access | Request approval chain | Admin / Manager → System owner | Admin | Manager → System owner | Manager → System owner |
+| Approvals | Window and reminders | hours (business hours) | 72 h, reminders at 50% and 90% | 72 h | 120 h |
+| Approvals | Step-up to approve privileged requests | Yes / No | Yes | Yes | Locked Yes |
+| Visibility | Member sees company posture | Off / Summary | Summary | Off | Off |
+| Visibility | Who may export the board pack | Roles | Owner, Admin, Compliance Lead | Company Owner, Compliance Lead | Same |
+| Audit log | Independent reader (Internal Auditor) required | Yes / No | No | Yes | Yes |
+| Audit log | Privileged-activity review | Off / Monthly / Quarterly | Quarterly | Monthly | Monthly |
+| External | All expiry values in section 13.5 | | | | |
+| External | Watermark mode per document class (section 13.6) | Off / Stamp / View-only | See 13.6 | See 13.6 | Stamp |
+| Existing | Lockout, credential policy, retention, legal hold, export permissions, upload limit, trusted networks, vendor rules | As today | As today | As today | Existing four-eyes rules kept |
+
+**Implementation notes.**
+- The rules in `lib/rulesWs.ts` and the server handlers take a `settings` argument instead of constants (for example the hard-coded watch level of 11).
+- One table `company_settings(company_id, key, value, version, set_by, reason, effective_at)` under RLS, plus `plan_setting_limits` and `platform_setting_locks`.
+- `POST team/settings` today maps to `lockoutSet` (`server/core.ts:921`). It is replaced by a registry route that checks type, range, tier limit, lock and change control.
+
+### 13.3 Role model after D1 and D2
+Section 9.1 stands, with one change: **Company Owner** is added above Workspace Admin. In the Standard tier the presets are:
+- "Company Owner" = Company Owner + Compliance Lead.
+- "Admin" = Workspace Admin + Compliance Lead.
+- "Owner" (renamed **"Process Owner"** in the UI, to avoid a clash with Company Owner) = Control, Policy and Risk Owner + Access Approver.
+- "Analyst" = Risk Manager + Control Tester.
+
+The Regulated tier grants roles one by one, with the toxic-combination check (section 9.2). Persona migration in `data/roles.json`:
+- `admin` → `company_owner`, and `admin2` → Workspace Admin;
+- `owner` / `owner2` → Process Owner preset;
+- `analyst` → Risk Manager;
+- add Internal Auditor and Risk Committee personas.
+
+### 13.4 Schedules at go-live (D4)
+
+**One scheduler.** A single Vercel cron (hourly) calls `cron/tick`, which runs each due job. Each job:
+- is idempotent (safe to run twice);
+- takes its cadence from the settings registry;
+- writes `system.job.run`, and `system.job.failed` with a platform alert;
+- delivers through My Work, in-app notices and email (title and link only, never record content).
+
+Adding the cron changes `vercel.json`, which is a protected file and needs approval (this was deferred as decision D9). Email needs a configured provider.
+
+| # | Job | What it does | Default cadence or trigger |
+|---|---|---|---|
+| 1 | Control test due | Creates the test task at its frequency; Overdue state; escalates to the Control Owner's manager | Per test frequency; overdue check daily |
+| 2 | Connector sync | Runs automated tests; a Pass decays to "Needs data" after 3 days without sync | Setting (24 h) |
+| 3 | Evidence validity | Expired evidence moves its control to Needs evidence; reminders before expiry | Daily; reminders 30 and 7 days before |
+| 4 | Evidence request reminders | Existing `cron/reminders`, now scheduled | Daily |
+| 5 | Risk review cadence | Review task by band; Overdue state | Daily check |
+| 6 | Risk acceptance expiry | Existing sweep | Daily |
+| 7 | Control exception expiry | Existing | Daily |
+| 8 | KRI collection | Pulls or asks for the KRI value; a threshold breach raises an issue (once KRIs exist, O4) | Per KRI frequency |
+| 9 | Policy review | Task to the Policy Owner before the due date | 30 days before |
+| 10 | Policy acknowledgement | Reminders, then escalation to the manager | Daily; escalation per setting |
+| 11 | Issue SLA | Overdue state and escalation | Daily |
+| 12 | Vendor reassessment | Creates a pre-filled draft for approval, by tier cadence | Daily check |
+| 13 | Vendor document expiry | Reminders to vendor and owner | 60, 30 and 0 days |
+| 14 | AI system review | 12-month review task | Daily check |
+| 15 | Access recertification | Opens review campaigns | Privileged quarterly, standard per setting |
+| 16 | Access grant expiry | Ends expired grants; warns the holder and approver | Daily; warning 7 days before |
+| 17 | Dormant accounts | Flags, then deactivates (four-eyes for privileged) | Daily |
+| 18 | Auditor access and membership | Expires engagement access (existing); deactivates membership after the last engagement | Daily |
+| 19 | Trust Center grant expiry | Ends grants; expiry email | Daily; warning 14 days before |
+| 20 | Vendor link expiry and reminders | Reminds before the link expires | 7 and 2 days before |
+| 21 | Approval reminders and expiry | Reminders at 50% and 90% of the window; expiry | Hourly |
+| 22 | Platform elevation review | Monthly review task for the Platform Security Reviewer | Monthly |
+| 23 | Platform staff recertification | Quarterly review | Quarterly |
+| 24 | Privileged-activity log review | Review task for the independent reader | Per setting |
+| 25 | Report distribution | Existing schedules | As configured |
+| 26 | Audit-log checkpoint, retention purge, closure purge, invite expiry | Existing | As today |
+
+### 13.5 Recommended expiry for outside and privileged access (D5)
+
+The reasoning behind the defaults:
+- **90 days for most outside access.** This lines up with quarterly access reviews and the usual life of a shared report.
+- **Shorter in the Regulated tier.** Banks' outsourcing and third-party guidance expects least privilege and periodic recertification for outside parties.
+- **Warnings before access ends.** Every value warns before expiry and offers a one-click re-request, so a short default does not become a support burden.
+
+These values are recommendations and need compliance review.
+
+| Access | Std | Reg | Range allowed | Warning | On expiry |
+|---|---|---|---|---|---|
+| Trust Center NDA document grant | 90 days | 90 days | 7-365 (Reg ≤ 180) | Email 14 days before | Access stops; one-click re-request; the NDA is reused if its version is unchanged |
+| Trust Center NDA acceptance | 12 months or a new NDA version | Same | 3-24 months | — | Accept again before the next download |
+| Trust Center visitor session | 15 min idle, 8 h max | Same | Existing | — | Verify again |
+| Vendor questionnaire link | 30 days | 14 days | 7-30 | 7 and 2 days before | Link dead; the company resends |
+| Vendor collaborator (E6) | Until submission | Same | — | — | Access ends at submission |
+| Vendor portal session | 15 min idle, 8 h max | Same | Existing | 2 min before, with "Stay signed in" | Draft kept |
+| External auditor engagement access | Engagement planned end + 14 days | Planned end + 7 days | ≤ 180 days | 7 days before, to the lead auditor and the granter | Access ends; extension is a new grant |
+| Auditor membership with no live engagement | Deactivate after 30 days | 14 days | 7-90 | 7 days before | Deactivated; account deleted after 90 days inactive |
+| Internal privileged access grant | 90 days | 30 days | 1-180 (Reg ≤ 90) | 7 days before | Revoked unless recertified |
+| Internal standard access grant | Recertify at 12 months | 6 months | 3-12 | Campaign | Revoked if not kept |
+| Support consent grant | 4 h | 2 h | 1-8 h | In the session | Session ends |
+| Platform elevation | 30 min | 30 min | ≤ 60 min, ends with the session (P1) | 5 min before (existing) | Ends |
+| Approver delegation | ≤ 14 days | ≤ 14 days | Existing | 1 day before | Ends |
+| Invitations | 72 h | 48 h | 24-168 h | — | Expired; resend |
+| Dormant member | Flag at 60 days, deactivate at 90 | Flag at 45, deactivate at 90 | 30-180 | Email at the flag | Deactivated (four-eyes for privileged) |
+
+### 13.6 Recommended watermarking (D5)
+
+**Principle:** stamp on the server, at the moment of download, with a unique id that ties the copy to one person and one download.
+- A stamp applied in the browser can be bypassed.
+- PDF "no copy / no print" flags are removed in seconds, so do not rely on them.
+
+**What every protected download gets.**
+1. **A visible stamp** on every page:
+   - a diagonal line at about 15-20% opacity, plus a footer;
+   - text: `CONFIDENTIAL · {full name} · {email} · {organisation} · {UTC date and time} · Ref {download id}`.
+   
+   It must survive printing and screenshots, and it tells the recipient they are identifiable. That is the main deterrent.
+2. **An invisible trace.** The download id goes in the PDF metadata (XMP). The SHA-256 of the exact file served is stored with the download id in the audit log (`file.downloaded`). A leaked copy can then be matched to one download, even after the visible stamp is cropped.
+3. **A per-grant download cap.** Default 5 downloads per document per grant. More than that suggests sharing.
+
+**Treatment per document class.**
+
+| Document class | Std | Reg | Notes |
+|---|---|---|---|
+| Trust Center public documents | None | None | Public; integrity hash only |
+| Trust Center NDA documents (SOC 2 report, ISO certificate, policies) | Stamp | Stamp | |
+| Pen-test reports and other "highly sensitive" | Stamp | **View-only** (stamped viewer, no download) | View-only only deters; the stamp on the rendered pages is what traces |
+| Auditor evidence downloads | Stamp | Stamp | Auditor table export off by default in Reg (M13) |
+| Board pack, report packs, audit-log exports | Stamp ("Prepared for … · version …") | Stamp | Also stores the version (G9) |
+| Vendor uploads opened by company staff | None, logged | None, logged | Internal use |
+
+**File types.**
+- PDFs and images are stamped. Images are converted to PDF.
+- For gated documents in the Regulated tier, only PDF uploads are accepted, so every gated file can be stamped.
+- In Standard, other types download unstamped, with the download id in the file name and the audit log.
+
+**Build notes.**
+- Stamping needs a PDF library. `pdf-lib` (MIT, pure JavaScript, works in serverless functions) is the usual choice.
+- A new dependency needs your approval and must pass `.github/scripts/check-licenses.mjs`.
+- Stamp per request and stream the result. Gated files stay small (4 MB upload limit today), so the cost per download is low.
+- Forensic (invisible, crop-proof) watermarking is a later option. It is only needed if customers ask for it.
+
+### 13.7 Delivery order
+1. **ADR and contract.** Record D1-D5 as an architecture decision. Add the target rules to SOD_MATRIX as "decided, not built".
+2. **Phase 1, unblock real tenants.** Company Owner role, platform-assisted approval (13.1), the settings registry skeleton with the risk settings (D3), and the scheduler with jobs 1-11 and 21 (protected files: `roles.json`, `sod.ts`, `approvals.ts`, `vercel.json`).
+3. **Phase 2, roles.** The role split with presets and the toxic-combination check (13.3); persona and seed migration; role-aware homes (section 8).
+4. **Phase 3, outside access.** All expiries (13.5), watermarking (13.6), the NDA record, vendor collaborators, and the remaining jobs.
+5. **Phase 4, the rest** of the top 15 (section 1.1).
+
+### 13.8 Still to decide
+1. **Company Owner deputy.** One Company Owner only, or also a named deputy for continuity (recommended for the Regulated tier)?
+2. **Scope of platform-assisted approval.** People decisions only (recommended), or also integrations, write API keys and enabling AI?
+3. **Who changes settings in a company.** Only the Company Owner, or may a Workspace Admin also *tighten* settings?
+4. **Defaults.** Confirm the Standard and Regulated defaults in 13.2 and 13.5 with compliance.
+5. **Approvals for protected changes.** Do you approve `pdf-lib` as a new dependency, and the cron entry in `vercel.json` (protected)?
+6. **Email provider** for notifications and reminders.
