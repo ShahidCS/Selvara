@@ -115,6 +115,17 @@ Answers to the questions in [ROLE_JOURNEYS_REVIEW.md](ROLE_JOURNEYS_REVIEW.md) (
 | 10 | Outside-access expiry and watermarking: as recommended in review sections 13.5 and 13.6 | Phase 3: 3a expiries and jobs 16-20 (migration 0038, `server/expiryJobs.ts`); 3b stamped downloads (`server/watermark.ts`, `pdf-lib`); 3c the versioned NDA record (`trust.ndaMonths`) and vendor collaborators; 3d jobs 12-15 (`server/reviewJobs.ts`, `access.recertMonths`). Jobs 1, 3 and 8 still wait for their data |
 | 11 | **Email:** each company chooses its sender: the platform's preconfigured provider, or its own mail service (Microsoft 365, Google Workspace, or another SMTP or API service). Credentials are never stored in plain text or shown again | Recorded; the per-company mail setting is designed with the notifications work (phase 1 keeps the platform provider) |
 
+## Single sign-on and SCIM (owner decisions, 2026-12-18)
+
+Answers to section 9 of [SSO_SCIM_PLAN.md](SSO_SCIM_PLAN.md). The security rules are drafts for security and compliance review.
+
+| # | Decision | Implementation |
+|---|---|---|
+| 1 | SSO and SCIM on the **Professional and Enterprise** plans (changes ADR-020, which made them Enterprise-only) | Plan entitlement check on the server; ADR-020 amendment; Supabase bills SSO users above 50 a month (USD 0.015 each), to be reflected in Professional pricing |
+| 2 | **SAML and OIDC together** in the first release | SAML through Supabase; Selvara is the OIDC relying party (new dependency, to be approved by name: recommended `openid-client`, MIT) |
+| 3 | SCIM **Users and Groups with role mapping** | Groups map to non-privileged roles directly; Admin and Company Owner through approval; never External Auditor or Vendor contact |
+| 4 | **Selvara's second factor after SSO by default**; a company may trust its IdP's MFA only when the IdP proves it sends an MFA indication; admins on the Regulated tier always use Selvara's factor | Setting `sso.mfa` |
+
 ## Still open (need an owner answer)
 Nothing at the moment.
 
