@@ -52,6 +52,8 @@ export const GOVERNANCE: SettingDef[] = [
     help: "An External Auditor whose engagement access has ended leaves the company after this long without a new one. They and the admins are told 7 days before.", std: 30, reg: 14 },
   { key: "access.privilegedDays", area: "Access", kind: "int", label: "Privileged access grant", unit: "days", min: 1, max: 180, stricter: "lower",
     help: "A privileged access grant (an admin level or a privileged system) ends after this long unless it is granted again. The holder is told 7 days before.", std: 90, reg: 30, limitReg: 90 },
+  { key: "access.recertMonths", area: "Access", kind: "int", label: "Access recertification, all accounts", unit: "months", min: 3, max: 12, stricter: "lower",
+    help: "The scheduler opens an access review of all accounts this often (privileged accounts are reviewed every quarter as well), unless the admins already started one in the period.", std: 12, reg: 6, limitReg: 6 },
   { key: "member.dormantDays", area: "Access", kind: "int", label: "Dormant member", unit: "days", min: 30, max: 180, stricter: "lower",
     help: "A member who has not signed in for this long is flagged to the company admins, who decide whether they leave (People, Offboard).", std: 60, reg: 45 },
 ];

@@ -476,3 +476,14 @@ The stamp is drawn on every page on the server when the file is served (a diagon
 | Add or remove a colleague on a vendor questionnaire | Only the invited vendor contact | The colleague must be at the same email domain, at most 5 at a time, and only while answers can change. The colleague gets their own link and signs in the same way (emailed code, then an authenticator app). They save answers and attach evidence, but never submit, never add others and never see who else was added. Their access ends when the answers are submitted or when they are removed. The company's sender is notified and every step is audited. |
 
 Not yet: an email before an NDA acceptance lapses (the person sees "accept again" on their next visit); collaborators are not listed on the company's side (the audit log records them).
+
+## 29. Review cadences the scheduler keeps (phase 3d; review section 13.4 jobs 12 to 15; draft for compliance review)
+
+| Job | What the system does | What stays with people |
+|---|---|---|
+| 12 Vendor reassessment | Announces a vendor's next review date (from its tier's cadence) 30 days ahead and on the day, to the company admins and the requester. A blocked vendor is not announced. | Sending the questionnaire: it needs a contact and its own approvals. |
+| 13 Vendor document expiry | Announces a vendor's certificate or report 60 and 30 days before it expires and on the day, to the admins and the requester, and emails the vendor's latest questionnaire contact. A waived document is not announced. | Recording the renewed document. |
+| 14 AI system review | Announces an approved AI system's review (12 months after the last) to its owner 30 days ahead, and to the owner and admins on the day. | Starting and completing the review (its usual rules). |
+| 15 Access recertification | Opens an access review (created by "System") of all accounts every `access.recertMonths` (governance setting: 12, 6 on Regulated and at most 6 there), and of privileged accounts every quarter. Not when a review of that scope was already started in the period; one of all accounts covers privileged accounts. A scope with more than 5,000 accounts is refused, and the admins are told. | Every Keep or Revoke decision, and completing the review: someone other than its creator when it holds privileged accounts. The system is the creator, so any admin may complete it. |
+
+Each announcement goes once per date and stage, and each is in the company's audit log. Not yet: a pre-filled reassessment questionnaire waiting for approval (job 12 announces only).

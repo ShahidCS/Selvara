@@ -112,7 +112,7 @@ Answers to the questions in [ROLE_JOURNEYS_REVIEW.md](ROLE_JOURNEYS_REVIEW.md) (
 | 7 | The Company Owner may **delegate** managing settings to other company admins, and take the delegation back | Phase 1 |
 | 8 | The accountable risk owner may accept their own risk: **a setting** (Never, With second-line concurrence, Alone) | Phase 1 (registry key `risk.ownerMayAccept`) |
 | 9 | **All schedules** in review section 13.4 exist at go-live, from one scheduler | Phase 1 (migration 0036, `server/scheduler.ts`): hourly `/api/cron/tick` with jobs 2, 4, 5, 6, 7, 9, 10, 11 and 21; jobs 1, 3 and 8, and manager escalation in job 10, need new fields and follow with them |
-| 10 | Outside-access expiry and watermarking: as recommended in review sections 13.5 and 13.6 | Phase 3 |
+| 10 | Outside-access expiry and watermarking: as recommended in review sections 13.5 and 13.6 | Phase 3: 3a expiries and jobs 16-20 (migration 0038, `server/expiryJobs.ts`); 3b stamped downloads (`server/watermark.ts`, `pdf-lib`); 3c the versioned NDA record (`trust.ndaMonths`) and vendor collaborators; 3d jobs 12-15 (`server/reviewJobs.ts`, `access.recertMonths`). Jobs 1, 3 and 8 still wait for their data |
 | 11 | **Email:** each company chooses its sender: the platform's preconfigured provider, or its own mail service (Microsoft 365, Google Workspace, or another SMTP or API service). Credentials are never stored in plain text or shown again | Recorded; the per-company mail setting is designed with the notifications work (phase 1 keeps the platform provider) |
 
 ## Still open (need an owner answer)

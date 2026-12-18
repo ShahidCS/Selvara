@@ -1,0 +1,142 @@
+/* Server-only. Review cadences the scheduler keeps (phase 3d; ROLE_JOURNEYS_REVIEW.md section 13.4, jobs 12 to 15). Run daily, one company
+   at a time, as "System", each job in its own unit of work (server/scheduler.ts).
+   - Job 12, vendor reassessment: a vendor's next review date (set from its tier's cadence, Vendors settings) is announced 30 days ahead and
+     on the day, to the company admins and the person who asked for the vendor. Sending the questionnaire stays a person's step (it needs a
+     contact, and its own approvals).
+   - Job 13, vendor document expiry: a vendor's certificate or report (Vendors, certificates) is announced 60 and 30 days before it expires
+     and on the day, to the admins and the requester, and emailed to the vendor's latest questionnaire contact when there is one. A waived
+     certificate is not announced.
+   - Job 14, AI system review: an approved AI system's next review (12 months after the last) is announced 30 days ahead and on the day, to
+     its owner and the admins.
+   - Job 15, access recertification: an access review is opened by the system for privileged accounts every quarter, and for all accounts
+     every `access.recertMonths` (governance setting); not when the admins already started one for that scope in the period. The admins
+     are told. Completing it follows the usual rules (a review with privileged accounts is completed by someone other than its creator).
+   Every announcement goes once per date and stage (a `job-stamp`), and is in the company's audit log. Recommendations, for compliance
+   review. */
+import { settingOf } from "@/lib/governance";
+import { addMonthsIso, isoDayOf, isPrivilegedLevel, isPrivilegedSystem } from "@/lib/rulesWs";
+import { sendMail } from "./mail";
+import { once } from "./jobStamp";
+import type { ExpiryCtx } from "./expiryJobs";
+import type { WsTx } from "./ws/store";
+import type { Vendor } from "./ws/vendors";
+import type { AiSystem } from "./ws/ai";
+import type { Grant } from "./ws/people";
+import { adminSystems, REVIEW_MAX, type AccessReview } from "./ws/access";
+import type { PortalQuestionnaire } from "./vendorportal";
+
+const DAY = 86_400_000;
+/** Days before a date at which it is announced (and 0: on the day). */
+export const ANNOUNCE = { vendorReview: [30, 0], vendorDoc: [60, 30, 0], aiReview: [30, 0] } as const;
+/** Privileged accounts are recertified every quarter, whatever the setting. */
+export const PRIVILEGED_RECERT_MONTHS = 3;
+const ISO = /^\d{4}-\d{2}-\d{2}$/;
+const daysTo = (iso: string, now: number) => Math.ceil((Date.parse(`${iso}T00:00:00Z`) - Date.parse(`${isoDayOf(now)}T00:00:00Z`)) / DAY);
+/** The stage a date is in today: the smallest announcement day it has reached, or null before the first. */
+export function stageOf(iso: string, now: number, stages: readonly number[]): number | null {
+  if (!ISO.test(iso)) return null; const left = daysTo(iso, now);
+  const hit = [...stages].sort((a, b) => a - b).find((s) => left <= s); return hit === undefined ? null : hit;
+}
+const admins = (c: ExpiryCtx) => c.members.filter((m) => m.role === "admin");
+const member = (c: ExpiryCtx, id: string | undefined) => (id ? c.members.find((m) => m.id === id) : undefined);
+async function tell(t: WsTx, c: ExpiryCtx, ids: (string | undefined)[], text: string, link?: string) {
+  for (const id of new Set(ids.filter((x): x is string => !!x && !!member(c, x)))) await t.notify(id, text, link);
+}
+const when = (stage: number, iso: string) => (stage === 0 ? `is due (${iso})` : `is due in ${stage} days (${iso})`);
+
+/** Job 12: a vendor's reassessment date, 30 days ahead and on the day. A blocked vendor is not announced. */
+export async function vendorReassessment(t: WsTx, c: ExpiryCtx): Promise<number> {
+  let n = 0;
+  await t.scan<Vendor>("vendor", {}, async (b) => {
+    for (const { data: v } of b) {
+      if (v.gate === "Blocked") continue;
+      const stage = stageOf(v.nextReview, t.now, ANNOUNCE.vendorReview); if (stage === null) continue;
+      if (!(await once(t, `vendor-reassess.${v.id}.${v.nextReview}.${stage}`))) continue;
+      n++;
+      await t.audit("vendor.reassessment.due", `${v.id} ${v.name} (${v.tier}): reassessment ${when(stage, v.nextReview)}`, "Vendor", true);
+      await tell(t, c, [...admins(c).map((m) => m.id), v.requestedById], `Vendor reassessment ${when(stage, v.nextReview)}: ${v.name} (${v.tier} tier). Send the questionnaire from Vendors.`, `/ws/vendors`);
+    }
+  }, { batch: 500 });
+  return n;
+}
+
+/** Job 13: a vendor's certificate or report expiring, 60 and 30 days before and on the day; the vendor's latest contact is emailed too. */
+export async function vendorDocExpiry(t: WsTx, c: ExpiryCtx): Promise<number> {
+  let n = 0;
+  await t.scan<Vendor>("vendor", {}, async (b) => {
+    for (const { data: v } of b) {
+      if (v.gate === "Blocked") continue;
+      for (const cert of Array.isArray(v.certs) ? v.certs : []) {
+        if (cert.waived) continue;
+        const stage = stageOf(cert.expires, t.now, ANNOUNCE.vendorDoc); if (stage === null) continue;
+        if (!(await once(t, `vendor-doc.${v.id}.${cert.id}.${cert.expires}.${stage}`))) continue;
+        n++;
+        const what = stage === 0 ? `expired on ${cert.expires}` : `expires in ${stage} days (${cert.expires})`;
+        await t.audit("vendor.document.expiring", `${v.id} ${v.name}: ${cert.type} ${what}`, "Vendor", true);
+        await tell(t, c, [...admins(c).map((m) => m.id), v.requestedById], `${v.name}: ${cert.type} ${what}. Ask the vendor for the renewed document.`, `/ws/vendors`);
+        // the vendor's latest questionnaire contact (an address the company already sent to), by its indexed vendor id
+        const qs = (await t.find<PortalQuestionnaire>("vendor-questionnaire", { vendorId: v.id })).map((x) => x.data).filter((q) => q.portal?.email);
+        const to = qs.sort((a, b2) => String(b2.at).localeCompare(String(a.at)))[0]?.portal?.email;
+        if (to) c.after.push((d) => sendMail(d, to, { t: "vendor-doc-expiry", company: c.company, vendor: v.name, doc: cert.type, expires: cert.expires, expired: stage === 0 }, { tenantId: c.tenantId, actor: "System", ip: "system" }).then(() => undefined));
+      }
+    }
+  }, { batch: 500 });
+  return n;
+}
+
+/** Job 14: an approved AI system's review (12 months after the last), 30 days ahead and on the day. */
+export async function aiSystemReview(t: WsTx, c: ExpiryCtx): Promise<number> {
+  let n = 0;
+  await t.scan<AiSystem>("ai-system", {}, async (b) => {
+    for (const { data: a } of b) {
+      if (a.status !== "Approved") continue;
+      const next = ISO.test(a.nextReview) ? a.nextReview : ISO.test(a.lastReview) ? addMonthsIso(a.lastReview, 12) : "";
+      const stage = stageOf(next, t.now, ANNOUNCE.aiReview); if (stage === null) continue;
+      if (!(await once(t, `ai-review.${a.id}.${next}.${stage}`))) continue;
+      n++;
+      await t.audit("ai.review.due", `${a.id} ${a.name}: review ${when(stage, next)}`, "AI", true);
+      await tell(t, c, [a.ownerId, ...(stage === 0 ? admins(c).map((m) => m.id) : [])], `AI system review ${when(stage, next)}: ${a.name}. Start its review in AI Governance.`, `/ws/ai`);
+    }
+  }, { batch: 500 });
+  return n;
+}
+
+/** The period a day falls in, counted in `months` from January 1970 (UTC), and the first day of that period. */
+export function periodOf(now: number, months: number): { index: number; start: number } {
+  const d = new Date(now); const mi = d.getUTCFullYear() * 12 + d.getUTCMonth(); const index = Math.floor(mi / months); const first = index * months;
+  return { index, start: Date.UTC(Math.floor(first / 12), first % 12, 1) };
+}
+
+/** Job 15: opens an access review for privileged accounts every quarter, and for all accounts every access.recertMonths. */
+export async function accessRecertification(t: WsTx, c: ExpiryCtx): Promise<number> {
+  const months = settingOf<number>(c.settings, "access.recertMonths"); const admin = await adminSystems(t); let n = 0;
+  const privileged = (g: Grant) => isPrivilegedLevel(String(g.level ?? "")) || isPrivilegedSystem(String(g.system ?? "")) || admin.has(String(g.system ?? "").toLowerCase());
+  const reviews: AccessReview[] = []; await t.scan<AccessReview>("access-review", {}, (b) => { reviews.push(...b.map((x) => x.data)); }, { batch: 1000 });
+  const runs = [{ scope: "All accounts", every: months, pick: () => true }, { scope: "Privileged accounts only", every: PRIVILEGED_RECERT_MONTHS, pick: privileged }];
+  let allOpened = false;
+  for (const r of runs) {
+    const p = periodOf(t.now, r.every);
+    // a review of this scope started in the period (by the admins or the system) counts; an "All accounts" one covers privileged accounts too
+    const done = reviews.some((v) => v.at >= p.start && (v.scope === r.scope || v.scope === "All accounts")) || (r.scope !== "All accounts" && allOpened);
+    if (!(await once(t, `access-recert.${r.scope === "All accounts" ? "all" : "priv"}.${r.every}.${p.index}`)) || done) continue;
+    const grants: Grant[] = []; let over = false;
+    await t.scan<Grant>("grant", {}, (b) => {
+      for (const g of b) if (g.data.status === "Active" && r.pick(g.data)) { if (grants.length >= REVIEW_MAX) { over = true; return false; } grants.push(g.data); }
+      return true;
+    }, { batch: 1000 });
+    const name = `Scheduled recertification, ${r.scope.toLowerCase()}, ${isoDayOf(t.now)}`;
+    if (over) {
+      await t.audit("access.review.refused", `${name}; by System; more than ${REVIEW_MAX} account(s) in scope; nothing frozen`, "Access", true);
+      await tell(t, c, admins(c).map((m) => m.id), `The scheduled access recertification (${r.scope.toLowerCase()}) has more than ${REVIEW_MAX} accounts. Start reviews on selected accounts in Access.`, `/ws/access`);
+      continue;
+    }
+    if (!grants.length) continue;
+    const id = `REV-${await t.next("access-review", 100)}`;
+    await t.insert("access-review", id, { id, name, scope: r.scope, status: "Open", createdBy: "System", createdById: "", at: t.now,
+      accounts: grants.map((g, i) => ({ id: `${id}-${i + 1}`, grantId: g.id, userId: g.userId, user: g.user, system: g.system, level: g.level, decision: "" })) } satisfies AccessReview);
+    await t.audit("access.review.created", `${name}; by System; ${r.scope}; ${grants.length} account(s) frozen`, "Access", true, { record: { kind: "access-review", id } });
+    await tell(t, c, admins(c).map((m) => m.id), `Access recertification ${id} opened: ${grants.length} account(s), ${r.scope.toLowerCase()}. Decide Keep or Revoke for each in Access.`, `/ws/access`);
+    n++; if (r.scope === "All accounts") allOpened = true;
+  }
+  return n;
+}

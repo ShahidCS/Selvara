@@ -1091,7 +1091,7 @@ These values are recommendations and need compliance review.
 1. **ADR and contract.** Record D1-D5 as an architecture decision. Add the target rules to SOD_MATRIX as "decided, not built".
 2. **Phase 1, unblock real tenants.** Company Owner role, platform-assisted approval (13.1), the settings registry skeleton with the risk settings (D3), and the scheduler with jobs 1-11 and 21 (protected files: `roles.json`, `sod.ts`, `approvals.ts`, `vercel.json`).
 3. **Phase 2, roles.** The role split with presets and the toxic-combination check (13.3); persona and seed migration; role-aware homes (section 8).
-4. **Phase 3, outside access.** All expiries (13.5), watermarking (13.6), the NDA record, vendor collaborators, and the remaining jobs.
+4. **Phase 3, outside access.** All expiries (13.5), watermarking (13.6), the NDA record, vendor collaborators, and the remaining jobs. Delivered in four slices (3a to 3d); see `DECISIONS.md` item 10.
 5. **Phase 4, the rest** of the top 15 (section 1.1).
 
 ### 13.8 Answered 2026-12-18

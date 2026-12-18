@@ -28,6 +28,7 @@ import { runReminders } from "./ws/evidenceRequests";
 import { bandOf, curScore } from "./ws/fields";
 import { ACK_KIND } from "./ws/policyReading";
 import { once } from "./jobStamp";
+import { accessRecertification, aiSystemReview, vendorDocExpiry, vendorReassessment } from "./reviewJobs";
 import { accessGrantExpiry, auditorAccess, dormantMembers, trustGrantExpiry, vendorLinkReminders, type ExpiryCtx } from "./expiryJobs";
 
 const DAY = 86_400_000;
@@ -161,6 +162,11 @@ export const JOBS: Job[] = [
   { n: 9, id: "policy-review", name: "Policy review", cadence: "daily", ready: true, company: policyReviews },
   { n: 10, id: "policy-acknowledgement", name: "Policy acknowledgement", cadence: "daily", ready: true, note: "Escalation to the member's manager needs a manager on each member (phase 2).", company: ackReminders },
   { n: 11, id: "issue-sla", name: "Issue SLA", cadence: "daily", ready: true, company: issueSla },
+  /* phase 3d: review cadences (server/reviewJobs.ts) */
+  { n: 12, id: "vendor-reassessment", name: "Vendor reassessment", cadence: "daily", ready: true, note: "Announces the date by tier cadence; a person sends the questionnaire (it needs a contact and its approvals).", company: vendorReassessment },
+  { n: 13, id: "vendor-document-expiry", name: "Vendor document expiry", cadence: "daily", ready: true, company: vendorDocExpiry },
+  { n: 14, id: "ai-system-review", name: "AI system review", cadence: "daily", ready: true, company: aiSystemReview },
+  { n: 15, id: "access-recertification", name: "Access recertification", cadence: "daily", ready: true, company: accessRecertification },
   /* phase 3a: outside and privileged access (server/expiryJobs.ts) */
   { n: 16, id: "access-grant-expiry", name: "Access grant expiry", cadence: "daily", ready: true, note: "Privileged grants only; recertifying standard access is job 15.", company: accessGrantExpiry },
   { n: 17, id: "dormant-accounts", name: "Dormant accounts", cadence: "daily", ready: true, note: "Flags to the admins; they decide in People whether the member leaves.", company: dormantMembers },
