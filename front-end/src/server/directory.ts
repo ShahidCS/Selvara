@@ -124,6 +124,9 @@ export interface Directory {
   setDuties(tenantId: string, actorId: string, userId: string, from: string[], to: string[], at: number, entry: AuditRow): Promise<boolean>;
   /** Offboarding (production programme group 2): the active member leaves the company. Refused when they are its last admin. */
   removeMember(tenantId: string, actorId: string, userId: string, reason: string, at: number, entry: AuditRow): Promise<"ok" | "last-admin" | "not-active">;
+  /** SSO phase S4 (SCIM, migration 0041): the company's identity provider adds the person, or restores them after they left, as a Member
+   *  (`employee`, source `scim`), decided by the system (no person). "already": they are an active member (their role is kept). */
+  provisionMember(tenantId: string, userId: string, at: number, entry: AuditRow): Promise<"added" | "restored" | "already">;
   /** Phase 3a (0038): records that the member was active (signed in, or opened the app), at most once an hour. */
   touchMember(tenantId: string, userId: string, at: number): Promise<void>;
   /** Phase 3a: the scheduler ends a membership that ran out (an External Auditor with no live engagement, job 18): only while it is still
@@ -442,6 +445,17 @@ export class PgDirectory implements Directory {
   async removeMember(tenantId: string, actorId: string, userId: string, reason: string, at: number, entry: AuditRow) {
     return this.db.within({ tenantId, userId: actorId }, async (q) => { const r = await removeActive(q, tenantId, actorId, userId, reason, at); if (r === "ok") await q.query(auditSql, auditArgs(entry)); return r; });
   }
+  async provisionMember(tenantId: string, userId: string, at: number, entry: AuditRow) {
+    return this.db.tx({ tenantId, userId: "" }, async (q) => {
+      const r = await q.query<{ was: string | null }>(`insert into memberships (tenant_id, user_id, role, status, reason, created_ms, decided_ms, source)
+        values ($1, $2, 'employee', 'Active', 'Added by the identity provider (SCIM)', $3, $3, 'scim')
+        on conflict (tenant_id, user_id) do update set role = 'employee', status = 'Active', reason = excluded.reason, decided_ms = excluded.decided_ms, decided_by = null, source = 'scim', duties = '{}'
+        where memberships.status <> 'Active' returning (xmax <> 0)::text as was`, [tenantId, userId, at]);
+      if (!r.length) return "already" as const;
+      await q.query(auditSql, auditArgs(entry));
+      return r[0].was === "true" ? "restored" as const : "added" as const;
+    });
+  }
   async touchMember(tenantId: string, userId: string, at: number) {
     await this.db.tx({ tenantId, userId }, (q) => q.query("update memberships set last_active_ms = $3::bigint where tenant_id = $1 and user_id = $2 and status = 'Active' and (last_active_ms is null or last_active_ms < $3::bigint - 3600000)", [tenantId, userId, at]));
   }
@@ -479,7 +493,7 @@ const inv = (r: Record<string, unknown>): InvitationRow => ({ id: String(r.id), 
 async function removeActive(q: Tx, tenantId: string, actorId: string, userId: string, reason: string, at: number): Promise<"ok" | "last-admin" | "not-active"> {
   const admins = await q.query<{ user_id: string }>("select user_id from memberships where tenant_id = $1 and role = 'admin' and status = 'Active' order by user_id for update", [tenantId]);
   if (admins.length === 1 && admins[0].user_id === userId) return "last-admin";
-  const r = await q.query("update memberships set status = 'Removed', decided_by = $3, decided_ms = $4, reason = $5 where tenant_id = $1 and user_id = $2 and status = 'Active' returning user_id", [tenantId, userId, actorId, at, reason]);
+  const r = await q.query("update memberships set status = 'Removed', decided_by = nullif($3::text, '')::uuid, decided_ms = $4, reason = $5 where tenant_id = $1 and user_id = $2 and status = 'Active' returning user_id", [tenantId, userId, actorId, at, reason]); // the system (SCIM, phase S4) has no id
   return r.length ? "ok" : "not-active";
 }
 async function changeRole(q: Tx, tenantId: string, userId: string, from: string, to: string): Promise<boolean> {
@@ -647,7 +661,7 @@ const plainDomain = (x: CompanyDomain & { tenantId: string }): CompanyDomain => 
 /** In-memory directory for the server tests. Audit entries go to the store's log, as the real one writes them to audit_log. */
 export class MemoryDirectory implements Directory {
   companies = new Map<string, Company & { status: "Active" | "Suspended" | "Closed" }>();
-  memberships: { tenantId: string; userId: string; role: string; status: MemberStatus; since: number; decidedAt?: number; decidedBy?: string; reason?: string; designation?: Designation | null; duties?: string[]; lastActive?: number }[] = [];
+  memberships: { tenantId: string; userId: string; role: string; status: MemberStatus; since: number; decidedAt?: number; decidedBy?: string; reason?: string; designation?: Designation | null; duties?: string[]; lastActive?: number; /** 0041 */ source?: string }[] = [];
   staff = new Map<string, PlatformRole>();
   lockouts = new Map<string, Lockout>();
   /** Inside a workspace unit of work every call is refused as a second connection (connGuard.ts), except ending a membership and reading
@@ -909,6 +923,13 @@ export class MemoryDirectory implements Directory {
     if (m.role === "admin" && (await this.admins(tenantId)).length <= 1) return "last-admin" as const;
     const lost = m.designation === "owner" ? userId : undefined;
     Object.assign(m, { status: "Removed", decidedBy: actorId, decidedAt: at, reason, duties: [] }); await this.store.audit(entry); await this.succession(tenantId, at, lost); return "ok" as const;
+  }
+  async provisionMember(tenantId: string, userId: string, at: number, entry: AuditRow) {
+    const m = this.memberships.find((x) => x.tenantId === tenantId && x.userId === userId);
+    if (m?.status === "Active") return "already" as const;
+    if (m) Object.assign(m, { role: "employee", status: "Active", decidedAt: at, decidedBy: undefined, reason: "Added by the identity provider (SCIM)", duties: [], designation: null, source: "scim" });
+    else this.memberships.push({ tenantId, userId, role: "employee", status: "Active", since: at, decidedAt: at, reason: "Added by the identity provider (SCIM)", source: "scim" });
+    await this.store.audit(entry); return m ? "restored" as const : "added" as const;
   }
   async touchMember(tenantId: string, userId: string, at: number) {
     const m = this.memberships.find((x) => x.tenantId === tenantId && x.userId === userId && x.status === "Active");

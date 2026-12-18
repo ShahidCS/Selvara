@@ -353,6 +353,16 @@
       "event": "team.domain.check_failed / team.domain.unverified",
       "when": "scheduler job 22 finds a verified domain's ownership record missing (weekly); the third time in a row it unverifies the domain and tells the company's admins",
       "fields": "actor System, time, the domain and the count of missing checks, category Access"
+    },
+    {
+      "event": "scim.token.requested / scim.token.approved / scim.token.revealed / scim.token.revoked / scim.token.expired / scim.token.expired_unrevealed",
+      "when": "an admin asks for, approves, opens or revokes a SCIM token in Team & Rules > Provisioning, or a token expires (unopened within 60 minutes of approval, or at its end date)",
+      "fields": "actor (System for expiry), time, IP, the token's label and id, its lifetime and source addresses, category Access"
+    },
+    {
+      "event": "scim.user.created / scim.user.updated / scim.user.deactivated / scim.user.reactivated / scim.user.deleted / scim.user.refused / scim.user.held / scim.held.discarded / scim.held.superseded / member.provisioned",
+      "when": "the company's identity provider creates, renames, deactivates, reactivates or removes a person through SCIM; a change is refused (the last two admins) or held (a privileged person, or a burst); an admin applies or discards a held change",
+      "fields": "actor SCIM (token label) or the deciding admin, time, the caller's IP, the person's name and address, what happened to the membership, category Access"
     }
   ],
   "edgeCases": [
@@ -2029,6 +2039,146 @@
           "file": "front-end/src/server/core.ts",
           "find": "\"team.domain.removed\"",
           "what": "immediate, audited"
+        }
+      ]
+    },
+    {
+      "action": "Ask for a SCIM token (Provisioning)",
+      "extra": true,
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N",
+        "billing": "N"
+      },
+      "notes": {
+        "super": "Platform staff are refused by every workspace route (no company in the session).",
+        "support": "Platform staff are refused by every workspace route (no company in the session).",
+        "admin": "Only the Company Owner or an admin they delegated settings to, on Professional or Enterprise; at most two tokens; a second admin approves (four-eyes kind scim.token); audited (scim.token.requested)."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/scim.ts",
+          "find": "\"scim.token.requested\"",
+          "what": "owner or delegate, plan, four-eyes"
+        }
+      ]
+    },
+    {
+      "action": "Approve or reject a SCIM token request",
+      "extra": true,
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N",
+        "billing": "N"
+      },
+      "notes": {
+        "super": "Platform staff are refused by every workspace route (no company in the session).",
+        "support": "Platform staff are refused by every workspace route (no company in the session).",
+        "admin": "Any other company admin, never the requester (the four-eyes engine, POST ws/four-eyes/:id/:decision, with a reason); audited (scim.token.approved)."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/scim.ts",
+          "find": "\"scim.token.approved\"",
+          "what": "applied on approval"
+        }
+      ]
+    },
+    {
+      "action": "Open a SCIM token (shown once)",
+      "extra": true,
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N",
+        "billing": "N"
+      },
+      "notes": {
+        "super": "Platform staff are refused by every workspace route (no company in the session).",
+        "support": "Platform staff are refused by every workspace route (no company in the session).",
+        "admin": "Only the admin who asked for it, once, within 60 minutes of the approval; only an HMAC is kept; audited (scim.token.revealed)."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/scim.ts",
+          "find": "\"scim.token.revealed\"",
+          "what": "requester only, once"
+        }
+      ]
+    },
+    {
+      "action": "Revoke a SCIM token",
+      "extra": true,
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "Y",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N",
+        "billing": "N"
+      },
+      "notes": {
+        "super": "Platform staff are refused by every workspace route (no company in the session).",
+        "support": "Platform staff are refused by every workspace route (no company in the session).",
+        "admin": "Any company admin, at once (a pending request is withdrawn); audited (scim.token.revoked)."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/scim.ts",
+          "find": "\"scim.token.revoked\"",
+          "what": "immediate"
+        }
+      ]
+    },
+    {
+      "action": "Apply or discard a held SCIM change",
+      "extra": true,
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N",
+        "billing": "N"
+      },
+      "notes": {
+        "super": "Platform staff are refused by every workspace route (no company in the session).",
+        "support": "Platform staff are refused by every workspace route (no company in the session).",
+        "admin": "Any company admin except the person the change is about; applying offboards the person (items to the Company Owner); audited (scim.user.deactivated, scim.held.discarded)."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/scim.ts",
+          "find": "\"scim.held.discarded\"",
+          "what": "never about oneself"
         }
       ]
     }

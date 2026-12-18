@@ -59,6 +59,7 @@ const REVIEWED_FIELDS = [
   `incident.closedAt ${NUM("closedAt")}`, "ai-system.ownerId (w.data ->> 'ownerId')", "ai-system.status (w.data ->> 'status')",
   "ai-system.builtin (w.data ->> 'builtin')", "ai-system.nameLower (lower(w.data ->> 'name'))", "ai-shadow.nameLower (lower(w.data ->> 'name'))", // paging: the remaining checks
   "agent.autonomy (w.data ->> 'autonomy')", "agent-run.agentId (w.data ->> 'agentId')", "agent-run.decision (w.data ->> 'decision')", "offboard-run.status (w.data ->> 'status')",
+  "scim-user.userName (w.data ->> 'userName')", "scim-user.externalId (w.data ->> 'externalId')",
   "trust-request.who (w.data ->> 'who')", "trust-request.whoId (w.data ->> 'whoId')", "trust-request.status (w.data ->> 'status')", `trust-request.atMs ${NUM("atMs")}`,
   "trust-chat.whoId (w.data ->> 'whoId')", `trust-chat.atMs ${NUM("atMs")}`, "trust-sub.token (w.data ->> 'token')", "trust-sub.userId (w.data ->> 'userId')", "trust-fanout.done coalesce((w.data ->> 'done') = 'true', false)",
   "vendor.nameLower (lower(w.data ->> 'name'))", "vendor-request.status (w.data ->> 'status')", "vendor-request.requesterId (w.data ->> 'requesterId')", "vendor-request.nameLower (lower(w.data ->> 'name'))",

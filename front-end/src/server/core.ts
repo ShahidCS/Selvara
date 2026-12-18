@@ -34,6 +34,7 @@ import { supportRoutes } from "./support";
 import { helpRoutes } from "./helpdesk";
 import { workspaceRoutes } from "./ws/routes";
 import { v1Routes } from "./ws/apikeys";
+import { SCIM_READ_ROUTES, SCIM_WRITE_ROUTES, scimRoutes } from "./scim";
 import { admin8Routes, stripeWebhook } from "./admin8";
 import { logFailure, logSecurityEvent, logSignInRefused, PasswordRefused, passwordRefusedMessage } from "./errors";
 import { createHmac } from "node:crypto";
@@ -1138,14 +1139,16 @@ Object.assign(ROUTES, adminRoutes({ signed, entry: helperEntry, randomId, sha256
 Object.assign(ROUTES, helpRoutes({ signed, entry: helperEntry, notify: async (d, u, t) => { await notify(d, u, t); } }));
 Object.assign(ROUTES, workspaceRoutes({ signed, route: (m, p) => match(m, p) }), vendorPortalRoutes(), trustPublicRoutes());
 Object.assign(ROUTES, stepUpRoutes({ signed, entry: helperEntry, randomId, sha256Hex, blocked, fail: failAuth }));
-Object.assign(ROUTES, v1Routes(), noticeRoutes({ signed }));
+Object.assign(ROUTES, v1Routes(), scimRoutes(), noticeRoutes({ signed }));
 Object.assign(ROUTES, admin8Routes({ signed, entry: helperEntry }), { "POST billing/stripe/webhook": stripeWebhook, "GET cron/purge": (d: Deps, r: Req) => cronPurge(d, r),
   /* the hourly scheduler (ROLE_JOURNEYS_REVIEW.md section 13.4; CRON_SECRET; vercel.json) */ "GET cron/tick": (d: Deps, r: Req) => cronTick(d, r),
   /* WS4: evidence request reminders and overdue notices (CRON_SECRET; not scheduled in vercel.json until the owner decides, D9) */ "GET cron/reminders": (d: Deps, r: Req) => cronReminders(d, r), "POST cron/reminders": (d: Deps, r: Req) => cronReminders(d, r) });
 /** Payment-provider webhooks: signed by the provider over the raw body (JSON), never by the session cookie. */
 const WEBHOOK_ROUTES = new Set(["POST billing/stripe/webhook"]);
 /** The company API (/api/v1): authenticated by an API key in the Authorization header, never by the session cookie, so the cross-site check does not apply. */
-const KEY_ROUTES = new Set(["POST v1/events", "POST billing/stripe/webhook", /* the scheduled job's bearer secret */ "POST cron/reminders"]);
+const KEY_ROUTES = new Set(["POST v1/events", "POST billing/stripe/webhook", /* the scheduled job's bearer secret */ "POST cron/reminders", /* SSO phase S4: a SCIM token (server/scim.ts) */ ...SCIM_WRITE_ROUTES]);
+/** SCIM clients send application/scim+json (RFC 7644), or JSON; a DELETE may send no body and no type. */
+const SCIM_WRITES = new Set(SCIM_WRITE_ROUTES);
 /** Browser reports (CSP): no origin check, and the browser's own content types instead of JSON. */
 const REPORT_ROUTES = new Set(["POST csp-report"]);
 /** The sign-in steps log their own failures (with who they concern), so the generic 401 event skips them. */
@@ -1161,7 +1164,7 @@ export const RAW_ROUTES = new Set(["POST ws/evidence/:id/files", "POST ws/eviden
  *  address and hour, and always answered 204 so a sender learns nothing). */
 export const RATE = { WINDOW_MS: 60_000, READS: 600, WRITES: 120, ANON_READS: 300, ANON_WRITES: 60 } as const;
 export const RATE_LIMITED = "Too many requests. Wait a minute, then try again.";
-const UNCOUNTED = new Set(["GET system/ready", "GET cron/purge", "GET cron/tick", "GET cron/reminders", "POST cron/reminders", "GET v1/:collection", ...WEBHOOK_ROUTES, ...KEY_ROUTES, ...REPORT_ROUTES]);
+const UNCOUNTED = new Set(["GET system/ready", "GET cron/purge", "GET cron/tick", "GET cron/reminders", "POST cron/reminders", "GET v1/:collection", ...SCIM_READ_ROUTES, ...WEBHOOK_ROUTES, ...KEY_ROUTES, ...REPORT_ROUTES]);
 async function overLimit(d: Deps, r: Req, key: string): Promise<Res | null> {
   if (UNCOUNTED.has(key)) return null;
   const write = r.method !== "GET"; const cookie = r.cookies[COOKIE];
@@ -1193,6 +1196,7 @@ export async function handle(d: Deps, r: Req): Promise<Res> {
       if (!KEY_ROUTES.has(key) && r.headers.origin !== d.site.origin) return err(403, "Cross-site request refused.");
       const raw = RAW_ROUTES.has(key); const hook = WEBHOOK_ROUTES.has(key);
       if (hook) { if (!r.raw || !/^application\/json/.test(r.headers["content-type"] || "")) return err(415, "Send JSON."); }
+      else if (SCIM_WRITES.has(key)) { if (r.raw || !(/^application\/(scim\+)?json/.test(r.headers["content-type"] || "") || (r.method === "DELETE" && !r.headers["content-type"]))) return err(415, "Send application/scim+json."); }
       else if (raw ? !r.raw || r.headers["content-type"] !== "application/octet-stream" : !/^application\/json/.test(r.headers["content-type"] || "")) return err(415, raw ? "Send the file's bytes." : "Send JSON.");
       if (!raw && !hook && r.raw) return err(415, "Send JSON.");
     }

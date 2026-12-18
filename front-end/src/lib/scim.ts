@@ -1,0 +1,126 @@
+/* SSO phase S4: SCIM 2.0 Users (RFC 7643 and 7644; docs/architecture/SSO_SCIM_PLAN.md section 4.7). The protocol's shapes and the rules
+   that need no database: the resource Selvara returns, the filters it understands, how a PATCH changes a user, and the token rules. Shared
+   by the server (the control) and Team & Rules › Provisioning (which only shows them). Groups are phase S5. Draft for security review. */
+
+export const SCIM_USER = "urn:ietf:params:scim:schemas:core:2.0:User";
+export const SCIM_LIST = "urn:ietf:params:scim:api:messages:2.0:ListResponse";
+export const SCIM_ERROR = "urn:ietf:params:scim:api:messages:2.0:Error";
+export const SCIM_PATCH = "urn:ietf:params:scim:api:messages:2.0:PatchOp";
+export const SCIM_SPC = "urn:ietf:params:scim:schemas:core:2.0:ServiceProviderConfig";
+export const SCIM_RT = "urn:ietf:params:scim:schemas:core:2.0:ResourceType";
+export const SCIM_SCHEMA = "urn:ietf:params:scim:schemas:core:2.0:Schema";
+
+/** Token lifetimes an admin may choose (days); at most two tokens are active, so one can replace the other without a gap. */
+export const SCIM_TOKEN_DAYS = [90, 180, 365] as const;
+export const SCIM_TOKENS_ACTIVE_MAX = 2;
+/** An approved token is generated when its requester opens it, within this many minutes (as API keys). */
+export const SCIM_REVEAL_MIN = 60;
+/** Requests one token may make in an hour. */
+export const SCIM_PER_HOUR = 2000;
+/** The most users one list returns. */
+export const SCIM_PAGE_MAX = 200;
+/** The window `scim.bulkHold` counts deactivations and removals in. */
+export const SCIM_WINDOW_MS = 10 * 60_000;
+/** Source addresses one token may be limited to. */
+export const SCIM_IPS_MAX = 10;
+export const SCIM_LABEL_MAX = 80;
+
+/** The link Selvara keeps between the identity provider's user and the person (workspace record `scim-user`, keyed by the person's id). */
+export interface ScimUser {
+  id: string; userName: string; externalId: string | null; givenName: string; familyName: string; displayName: string; active: boolean;
+  createdAt: number; updatedAt: number; /** The token that created it. */ tokenId: string; /** Selvara created the identity for it (E-56). */ createdIdentity: boolean;
+}
+
+export interface ScimError { schemas: string[]; status: string; scimType?: string; detail: string }
+export const scimError = (status: number, detail: string, scimType?: string): ScimError => ({ schemas: [SCIM_ERROR], status: String(status), ...(scimType ? { scimType } : {}), detail });
+
+const iso = (ms: number) => new Date(ms).toISOString();
+/** The resource for a link, as SCIM clients expect it. */
+export function userResource(u: ScimUser, base: string) {
+  return {
+    schemas: [SCIM_USER], id: u.id, ...(u.externalId ? { externalId: u.externalId } : {}), userName: u.userName,
+    name: { givenName: u.givenName, familyName: u.familyName, formatted: [u.givenName, u.familyName].filter(Boolean).join(" ") },
+    displayName: u.displayName, emails: [{ value: u.userName, type: "work", primary: true }], active: u.active,
+    meta: { resourceType: "User", created: iso(u.createdAt), lastModified: iso(u.updatedAt), location: `${base}/Users/${u.id}` },
+  };
+}
+export const listResponse = (resources: unknown[], total: number, startIndex: number) =>
+  ({ schemas: [SCIM_LIST], totalResults: total, startIndex, itemsPerPage: resources.length, Resources: resources });
+
+/** The filters Selvara answers: `userName eq "…"` and `externalId eq "…"` (what identity providers send to find a user before creating
+ *  one). Anything else is an invalid filter (400), never an unfiltered list. */
+export function parseFilter(f: string | undefined): { attr: "userName" | "externalId"; value: string } | null | "invalid" {
+  if (f === undefined || f.trim() === "") return null;
+  const m = /^\s*(userName|externalId|emails\.value|emails\[type eq "work"\]\.value)\s+eq\s+"((?:[^"\\]|\\.){1,320})"\s*$/i.exec(f);
+  if (!m) return "invalid";
+  const attr = /^externalId$/i.test(m[1]) ? "externalId" : "userName";
+  return { attr, value: m[2].replace(/\\(.)/g, "$1") };
+}
+
+/** What a create or a replace asks for, checked. `userName` is the person's work email, lower case. */
+export interface UserInput { userName: string; externalId: string | null; givenName: string; familyName: string; displayName: string; active: boolean }
+const str = (v: unknown, max: number) => (typeof v === "string" ? v.trim().slice(0, max) : "");
+const EMAIL = /^[^\s@"<>]{1,64}@[a-z0-9.-]{1,253}\.[a-z]{2,63}$/;
+const bool = (v: unknown): boolean | undefined => (typeof v === "boolean" ? v : typeof v === "string" && /^(true|false)$/i.test(v) ? v.toLowerCase() === "true" : undefined);
+export function userInput(b: Record<string, unknown>): UserInput | string {
+  const userName = str(b.userName, 320).toLowerCase();
+  if (!EMAIL.test(userName)) return "userName must be the person's work email address.";
+  const name = (b.name && typeof b.name === "object" ? b.name : {}) as Record<string, unknown>;
+  const givenName = str(name.givenName, 100); const familyName = str(name.familyName, 100);
+  const displayName = str(b.displayName, 200) || [givenName, familyName].filter(Boolean).join(" ") || userName.split("@")[0];
+  const active = b.active === undefined ? true : bool(b.active);
+  if (active === undefined) return "active must be true or false.";
+  const externalId = str(b.externalId, 200) || null;
+  return { userName, externalId, givenName, familyName, displayName, active };
+}
+
+/** Applies a PatchOp to a user's fields (Okta sends `{ op: "replace", value: { active: false } }`, Microsoft Entra
+ *  `{ op: "Replace", path: "active", value: "False" }`). Changing the userName (the person's email) is refused: an address change is
+ *  for Selvara support, because the identity may belong to other companies too. */
+export function applyPatch(cur: UserInput, body: Record<string, unknown>): UserInput | string {
+  if (!Array.isArray(body.schemas) || !body.schemas.includes(SCIM_PATCH)) return "Send a PatchOp (urn:ietf:params:scim:api:messages:2.0:PatchOp).";
+  const ops = Array.isArray(body.Operations) ? body.Operations : null;
+  if (!ops || !ops.length || ops.length > 20) return "Operations must hold 1 to 20 operations.";
+  const next: UserInput = { ...cur };
+  const set = (path: string, v: unknown): string | null => {
+    const p = path.toLowerCase();
+    if (p === "active") { const b = bool(v); if (b === undefined) return "active must be true or false."; next.active = b; return null; }
+    if (p === "name.givenname") { next.givenName = str(v, 100); return null; }
+    if (p === "name.familyname") { next.familyName = str(v, 100); return null; }
+    if (p === "name" && v && typeof v === "object") { const n = v as Record<string, unknown>; if ("givenName" in n) next.givenName = str(n.givenName, 100); if ("familyName" in n) next.familyName = str(n.familyName, 100); return null; }
+    if (p === "displayname") { next.displayName = str(v, 200) || next.displayName; return null; }
+    if (p === "externalid") { next.externalId = str(v, 200) || null; return null; }
+    if (p === "username" || p.startsWith("emails")) return typeof v === "string" && v.trim().toLowerCase() === cur.userName ? null : "mutability";
+    return null; // attributes Selvara does not keep (title, phone numbers, ...) are accepted and ignored
+  };
+  for (const raw of ops) {
+    const o = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
+    const op = String(o.op ?? "").toLowerCase();
+    if (!["add", "replace", "remove"].includes(op)) return `Unsupported operation "${String(o.op ?? "").slice(0, 20)}".`;
+    if (op === "remove") { if (String(o.path ?? "").toLowerCase() === "externalid") next.externalId = null; continue; }
+    const why = typeof o.path === "string" && o.path ? set(o.path, o.value)
+      : o.value && typeof o.value === "object" ? Object.entries(o.value as Record<string, unknown>).map(([k, v]) => set(k, v)).find((x) => x) ?? null
+      : "An operation without a path needs an object value.";
+    if (why) return why;
+  }
+  return next;
+}
+
+/** A token: "scim_<company code>_<token id>_<43 random characters>"; only an HMAC of it is stored. */
+export const SCIM_TOKEN_RE = /^Bearer (scim_([a-z0-9-]{2,40})_([a-z0-9]{1,12})_[A-Za-z0-9_-]{43})$/;
+const OCTET = "(25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)";
+const NET = new RegExp(`^${OCTET}\\.${OCTET}\\.${OCTET}\\.${OCTET}(\\/24)?$`);
+/** The admin's request for a token, checked: a label, a lifetime and optional source addresses (single IPv4 addresses or /24 networks). */
+export function tokenRequestBlock(label: string, days: number, ips: readonly string[]): string | null {
+  if (!label.trim()) return "Give the token a label, for example the identity provider's name.";
+  if (label.length > SCIM_LABEL_MAX) return `A label has at most ${SCIM_LABEL_MAX} characters.`;
+  if (!(SCIM_TOKEN_DAYS as readonly number[]).includes(days)) return `Choose ${SCIM_TOKEN_DAYS.join(", ")} days.`;
+  if (ips.length > SCIM_IPS_MAX) return `List at most ${SCIM_IPS_MAX} addresses.`;
+  const bad = ips.find((x) => { const m = NET.exec(x); return !m || (!!m[5] && m[4] !== "0"); });
+  return bad ? `"${bad.slice(0, 40)}" is not an IPv4 address or a /24 network (for example 203.0.113.0/24).` : null;
+}
+/** Whether a source address is allowed by the token's list (an empty list allows any). */
+export function ipAllowed(ips: readonly string[], ip: string): boolean {
+  if (!ips.length) return true;
+  return ips.some((n) => (n.endsWith("/24") ? ip.split(".").slice(0, 3).join(".") === n.slice(0, -3).split(".").slice(0, 3).join(".") && ip.split(".").length === 4 : ip === n));
+}

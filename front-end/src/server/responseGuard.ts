@@ -42,6 +42,7 @@ export const ALLOWED: Record<string, readonly string[]> = {
   "POST vendor-portal/mfa/confirm": ["recoveryCodes"], // issued once, right after the vendor contact's authenticator is confirmed
   "POST ws/api-keys": ["full"], // a read key is issued at once (no approval needed) and shown once
   "POST ws/api-keys/:id/reveal": ["full"], // the key, shown once to the admin who requested it
+  "POST ws/scim-tokens/:id/reveal": ["full"], // SSO phase S4: the SCIM token, shown once to the admin who requested it
   "POST ws/webhooks/:id/secret": ["secret"], // the signing secret, shown once to the admin who added the endpoint
   "POST me/step-up": ["token"], // WS3: the step-up token, bound to this session and one action, used once within 5 minutes (server/stepup.ts)
   // a file preview's text (email, CSV, TXT) is the stored file's own content, served only after the same checks as its download

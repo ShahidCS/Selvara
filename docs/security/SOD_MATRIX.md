@@ -557,3 +557,21 @@ Assigning is recorded (`questionnaire.assigned`). The send stays four-eyes (sect
 | Claim a domain another company verified | No: the database refuses it; Selvara support decides with proof of ownership | No | No |
 
 No second admin is needed: the DNS record is the independent proof, and verifying gives nobody access by itself. Turning single sign-on enforcement on (phase S3) and issuing SCIM tokens (phase S4) will be four-eyes. Platform staff never add or verify a company's domain.
+
+## 36. SCIM provisioning of users (SSO phase S4; SSO_SCIM_PLAN section 4.7; draft for security and compliance review)
+
+| Action | Company Owner, or an admin they delegated settings to | Other Company Admins | The identity provider (SCIM token) | Everyone else |
+|---|---|---|---|---|
+| Ask for a SCIM token | Yes, on Professional or Enterprise | No | No | No |
+| Approve a token request | Yes, not their own request | Yes, not their own request | No | No |
+| See the token | Once, the requester only, within 60 minutes of approval | No | No | No |
+| Revoke a token | Yes, at once | Yes, at once | No | No |
+| Turn provisioning on (`scim.enabled`) | Yes, with a second admin's approval (loosening) | No | No | No |
+| Create a person in a verified domain | No | No | Yes, as Member only; an existing member keeps their role | No |
+| Deactivate or remove a person who is not privileged | No | No | Yes, up to `scim.bulkHold` in 10 minutes; their items move to the Company Owner | No |
+| Deactivate or remove an admin or the Company Owner | No | No | Held for a company admin; refused while the company has two or fewer active admins | No |
+| Apply or discard a held change | Yes, never one about themselves | Yes, never one about themselves | No | No |
+| Change a person's role or duties | Team & Rules, as section 3 | Team & Rules, as section 3 | No (groups and role mapping are phase S5) | No |
+| Erase an account | No | No | No: platform staff (section 3, Privacy, EDGE-19) | No |
+
+The token never acts for the admin who asked for it: provisioning is the system's, and audited under the token's name. Platform staff never hold a company's SCIM token.

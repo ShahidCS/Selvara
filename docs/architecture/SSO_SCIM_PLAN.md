@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | **Owner decisions taken 2026-12-18** (section 9, `DECISIONS.md`). **S1 built** (verified domains, migration 0040, 2026-12-18). The S0 spike needs the owner's Supabase access token (section 8); S2 and S4 follow. |
+| Status | **Owner decisions taken 2026-12-18** (section 9, `DECISIONS.md`). **S1 built** (verified domains, migration 0040, 2026-12-18). **S4 built** (SCIM Users, migration 0041, 2026-12-18). The S0 spike needs the owner's Supabase access token (section 8); S2 follows, then S5 (groups). |
 | Date | 2026-12-18 |
 | Builds on | [ADR-006](backend-v2/adr/ADR-006-identity.md) (accepted, Option B; amendment P5c awaiting re-acceptance, RA3-02), [ADR-020](backend-v2/adr/ADR-020-service-levels-and-plan-tiers.md) (SSO and SCIM Enterprise-only; **changed by D1**: Professional and Enterprise), [2E-iam.md](backend-v2/phase2/2E-iam.md) section 4 (rules E-50 to E-58), [ROLE_JOURNEYS_REVIEW.md](ROLE_JOURNEYS_REVIEW.md) section 1.1 item 14 |
 | Scope | The production server as it runs today (`front-end/src/server`, one Supabase Postgres database with row level security), not the backend-v2 control-plane target |
@@ -159,7 +159,7 @@ Penetration testing scope adds: the callback, linking, SCIM endpoints and the to
 | S2 | SAML connection wizard and Test; SSO sign-in with linking and the Selvara second factor; auth method on sessions; no enforcement yet | L | S1 |
 | S2b | OIDC connections: relying party with the approved library, the same linking, MFA and session rules | M | S2 |
 | S3 | Enforcement, break-glass, company switch rule, JIT, `sso.mfa = idp`, certificate expiry notices, plan gating | M | S2 |
-| S4 | SCIM Users: tokens, endpoints, offboarding effects, guards, held changes | L | S1 (independent of S2) |
+| S4 | SCIM Users: tokens, endpoints, offboarding effects, guards, held changes (**done**: migration 0041, `lib/scim.ts`, `server/scim.ts`, Team & Rules › Provisioning, governance settings `scim.enabled` and `scim.bulkHold`) | L | S1 (independent of S2) |
 | S5 | SCIM Groups with role mapping (D3) | M | S4 |
 | S6 | Hardening: SCIM conformance with Entra ID and Okta test tenants, penetration test scope, customer setup guides, RBAC documents, SOD_MATRIX and CONTROLS entries | M | S2 to S4 |
 

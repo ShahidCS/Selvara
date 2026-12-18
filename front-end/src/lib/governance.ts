@@ -92,6 +92,13 @@ export const GOVERNANCE: SettingDef[] = [
     help: "As above, for evidence of type Screenshot (a configuration shown on one day goes stale sooner).", std: 3, reg: 3, limitReg: 3 },
   { key: "member.dormantDays", area: "Access", kind: "int", label: "Dormant member", unit: "days", min: 30, max: 180, stricter: "lower",
     help: "A member who has not signed in for this long is flagged to the company admins, who decide whether they leave (People, Offboard).", std: 60, reg: 45 },
+  /* SSO phase S4 (SSO_SCIM_PLAN section 4.6 and 4.7): provisioning by the company's identity provider. Turning it on is a loosening (a
+     second admin approves); Professional and Enterprise only, checked by the server. */
+  { key: "scim.enabled", area: "Identity", kind: "enum", label: "Provisioning by your identity provider (SCIM)",
+    help: "On: the identity provider may add, update, deactivate and remove members through SCIM with an approved token, only at the company's verified email domains and only as Member. Off: every SCIM request is refused.",
+    options: [{ value: "off", label: "Off" }, { value: "on", label: "On" }], std: "off", reg: "off" },
+  { key: "scim.bulkHold", area: "Identity", kind: "int", label: "SCIM changes held for review", unit: "changes in 10 minutes", min: 5, max: 100, stricter: "lower",
+    help: "Deactivations and removals beyond this many in 10 minutes wait for a company admin to apply or discard them (a misconfigured identity provider cannot empty the company). Deactivating an admin always waits.", std: 20, reg: 10 },
 ];
 export const SETTING_KEYS = GOVERNANCE.map((x) => x.key);
 export const settingDef = (key: string): SettingDef | undefined => GOVERNANCE.find((x) => x.key === key);

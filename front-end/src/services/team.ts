@@ -221,6 +221,23 @@ export const getDomains = () => apiFetch<DomainsView>("/team/domains");
 export const addDomain = (domain: string) => post<DomainView>("/team/domains", { domain });
 export const verifyDomain = (id: string) => post<DomainView>(`/team/domains/${encodeURIComponent(id)}/verify`, {});
 export const removeDomain = (id: string) => apiFetch<{ id: string; domain: string }>(`/team/domains/${encodeURIComponent(id)}`, { method: "DELETE" });
+/* SSO phase S4: SCIM provisioning (server/scim.ts). Tokens are approved through the workspace four-eyes engine (/ws/four-eyes). */
+export interface ScimTokenView { id: string; label: string; days: number; ips: string[]; prefix: string; created: string; expires: string; lastUsed: string; uses: number; requestedBy: string; approvalId?: string; status: string; revealable: boolean }
+export interface ScimHeldView { id: string; userId: string; userName: string; person: string; action: "deactivate" | "delete"; why: "privileged" | "bulk"; when: string; tokenLabel: string }
+interface WsApproval { id: string; kind: string; title: string; requestedBy: string; requestedById: string; status: ApprovalItem["status"]; createdAt: number; expiresAt: number; decidedReason?: string | null; approvals: { by: string; at: string; reason: string }[] }
+export interface ScimView { entitled: boolean; canEdit: boolean; enabled: boolean; bulkHold: number; baseUrl: string; me: string; tokens: ScimTokenView[]; held: ScimHeldView[]; linked: number; approvals: WsApproval[]; revealMinutes: number; days: number[] }
+export const getScim = () => apiFetch<ScimView>("/ws/data/scim");
+/** The token requests in the shape of the shared requests table; the server decides who may approve (never the requester). */
+export const scimRequests = async (): Promise<ApprovalItem[]> => {
+  const v = await getScim();
+  return v.approvals.map((a) => ({ id: a.id, kind: a.kind, title: a.title, requestedBy: a.requestedBy, status: a.status, createdAt: a.createdAt, expiresAt: a.expiresAt, reason: a.decidedReason ?? null,
+    votes: a.approvals.map((x) => ({ by: x.by, at: Date.parse(x.at), reason: x.reason })), mine: a.requestedById === v.me, block: a.requestedById === v.me ? "Another company admin approves your own request." : null }));
+};
+export const decideScimRequest = (id: string, decision: "approve" | "reject" | "withdraw", reason = "") => post<{ status: string }>(`/ws/four-eyes/${encodeURIComponent(id)}/${decision}`, { reason });
+export const requestScimToken = (label: string, days: number, ips: string[]) => post<{ id: string; pending: boolean }>("/ws/scim-tokens", { label, days, ips });
+export const revealScimToken = (id: string) => post<{ full?: string; label?: string; baseUrl?: string; expired?: boolean; message?: string }>(`/ws/scim-tokens/${encodeURIComponent(id)}/reveal`, {});
+export const revokeScimToken = (id: string) => post<ScimTokenView>(`/ws/scim-tokens/${encodeURIComponent(id)}/revoke`, {});
+export const decideScimHeld = (id: string, how: "apply" | "discard") => post<{ id: string; status: string }>(`/ws/scim-held/${encodeURIComponent(id)}/${how}`, {});
 /** EDGE-19: retention periods and legal holds of the session's company (company admins; lib/retention.ts). */
 export interface RetentionView { id: string; label: string; months: number; floor: number; basis: string; hold: { by: string; at: number; reason: string } | null; pendingMonths: number | null; releaseRequested: boolean }
 export const getRetention = () => apiFetch<RetentionView[]>("/team/retention");

@@ -45,6 +45,8 @@ export type Template =
   | { t: "first-admin"; company: string; link: string; expires: string }
   | { t: "join-decided"; company: string; approved: boolean; link: string }
   | { t: "join-domain"; company: string }
+  /* SSO phase S4: the company's identity provider added the person (SCIM). Only the company and the sign-in link: never who asked or why. */
+  | { t: "scim-added"; company: string; link: string; newAccount: boolean }
   /* GAP-075: Supabase Auth refused the password chosen on a request to join or an invitation. Never the password, only whether it was a breach. */
   | { t: "password-refused"; via: "join" | "invite"; company: string; breached: boolean }
   | { t: "mfa-reset"; link: string }
@@ -76,6 +78,7 @@ function render(m: Template): { subject: string; lines: string[]; link: string; 
     case "invite": return { subject: `${clip(m.company, 80)} invited you to Selvara`, lines: [`${clip(m.company, 80)} invited you to join its Selvara workspace as ${clip(m.role, 30)}.`, `The link works once, with this email address, until ${m.expires}.`], link: m.link, button: "Accept the invitation" };
     case "first-admin": return { subject: `Your Selvara workspace for ${clip(m.company, 80)} is ready`, lines: [`You are the first admin of ${clip(m.company, 80)} on Selvara.`, `The link works once, with this email address, until ${m.expires}. You set a password and an authenticator when you join.`], link: m.link, button: "Set up your account" };
     case "join-decided": return { subject: m.approved ? `You can now sign in to ${clip(m.company, 80)}` : `Your request to join ${clip(m.company, 80)}`, lines: [m.approved ? `A company admin approved your request to join ${clip(m.company, 80)}. Sign in with the password you chose.` : `A company admin of ${clip(m.company, 80)} did not approve your request to join. Ask them if you think this is a mistake.`], link: m.link, button: "Open Selvara" };
+    case "scim-added": return { subject: `You were added to ${clip(m.company, 80)} on Selvara`, lines: [`${clip(m.company, 80)} added you to its Selvara workspace through its identity provider.`, m.newAccount ? "To sign in the first time, choose \"Forgot password\" on the sign-in page and set a password with this email address (or use single sign-on, if your company has turned it on)." : "Sign in with your existing Selvara account."], link: m.link, button: "Open Selvara" };
     case "join-domain": return { subject: `Your request to join ${clip(m.company, 80)}`, lines: [`${clip(m.company, 80)} accepts requests to join only from its own email addresses, so your request was not sent to its admins.`, "Ask a company admin to invite you, or ask again with your work email address. If you did not ask to join, ignore this message."], link: "", button: "" };
     case "password-refused": {
       const company = clip(m.company, 80);

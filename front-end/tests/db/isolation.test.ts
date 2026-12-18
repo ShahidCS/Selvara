@@ -2338,6 +2338,36 @@ describe.runIf(!!URL_)("tenant isolation in the database (row level security)", 
       expect(await pgCode(admin.query("update public.company_domains set domain = 'Not A Domain' where tenant_id = $1", [F]))).toBe("23514");
     });
   });
+  describe("provisioning by the identity provider (0041, SSO phase S4)", () => {
+    const S = randomUUID(); const sam = randomUUID(); const sky = randomUUID(); const sol = randomUUID();
+    let dir: PgDirectory;
+    const pgCode = async (p: Promise<unknown>) => { try { await p; return "ok"; } catch (e) { return String((e as { code?: unknown }).code); } };
+    const entry = (action: string): AuditRow => ({ at: now, actor: "SCIM (token Okta)", actorId: null, tenantId: S, action, target: "target", cat: "Access", space: "ws", ip: "203.0.113.9" });
+    beforeAll(async () => {
+      dir = new PgDirectory(app);
+      for (const [id, email, person] of [[sam, "sam@scim-s.example.test", "Sam Ito"], [sky, "sky@scim-s.example.test", "Sky Moe"], [sol, "sol@scim-s.example.test", "Sol Paz"]]) {
+        await admin.query("insert into auth.users (id, email) values ($1, $2)", [id, email]);
+        await admin.query("insert into public.profiles (id, email, person, status, requested_ms) values ($1, $2, $3, 'Active', $4)", [id, email, person, now]);
+      }
+      await admin.query("insert into public.tenants (id, ref, name, created_ms) values ($1, 'cust-scim-s', 'Company S', $2)", [S, now]);
+      await admin.query("insert into public.memberships (tenant_id, user_id, role, status, created_ms) values ($1, $2, 'admin', 'Active', $4), ($1, $3, 'admin', 'Active', $4)", [S, sam, sky, now]);
+    });
+    it("adds a person as Member with the source 'scim', restores a removed one, and leaves an active member as they are", async () => {
+      expect(await dir.provisionMember(S, sol, now, entry("member.provisioned"))).toBe("added");
+      expect((await admin.query("select role, status, source from public.memberships where tenant_id = $1 and user_id = $2", [S, sol])).rows[0]).toEqual({ role: "employee", status: "Active", source: "scim" });
+      expect(await dir.provisionMember(S, sol, now, entry("member.provisioned"))).toBe("already");
+      expect(await dir.provisionMember(S, sam, now, entry("member.provisioned"))).toBe("already"); // an admin keeps their role
+      expect((await admin.query("select role from public.memberships where tenant_id = $1 and user_id = $2", [S, sam])).rows[0].role).toBe("admin");
+      // the system (no person) ends a membership: decided_by stays empty
+      expect(await dir.removeMember(S, "", sol, "Deprovisioned", now, entry("member.removed"))).toBe("ok");
+      expect((await admin.query("select status, decided_by from public.memberships where tenant_id = $1 and user_id = $2", [S, sol])).rows[0]).toEqual({ status: "Removed", decided_by: null });
+      expect(await dir.provisionMember(S, sol, now, entry("member.provisioned"))).toBe("restored");
+      expect((await admin.query("select count(*)::int as n from public.audit_log where tenant_id = $1 and action = 'member.provisioned'", [S])).rows[0].n).toBe(2);
+    });
+    it("refuses an unknown source", async () => {
+      expect(await pgCode(admin.query("update public.memberships set source = 'csv' where tenant_id = $1", [S]))).toBe("23514");
+    });
+  });
 
   describe("schema check and request context", () => {
     it("works at the current schema and fails closed when the database is older than the code", async () => {
