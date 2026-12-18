@@ -571,7 +571,21 @@ No second admin is needed: the DNS record is the independent proof, and verifyin
 | Deactivate or remove a person who is not privileged | No | No | Yes, up to `scim.bulkHold` in 10 minutes; their items move to the Company Owner | No |
 | Deactivate or remove an admin or the Company Owner | No | No | Held for a company admin; refused while the company has two or fewer active admins | No |
 | Apply or discard a held change | Yes, never one about themselves | Yes, never one about themselves | No | No |
-| Change a person's role or duties | Team & Rules, as section 3 | Team & Rules, as section 3 | No (groups and role mapping are phase S5) | No |
+| Change a person's role or duties | Team & Rules, as section 3 | Team & Rules, as section 3 | Only through mapped groups (section 37) | No |
 | Erase an account | No | No | No: platform staff (section 3, Privacy, EDGE-19) | No |
 
 The token never acts for the admin who asked for it: provisioning is the system's, and audited under the token's name. Platform staff never hold a company's SCIM token.
+
+## 37. SCIM groups and role mapping (SSO phase S5; SSO_SCIM_PLAN section 4.7, D3; draft for security and compliance review)
+
+| Action | Company Owner, or an admin they delegated settings to | Other Company Admins | The identity provider (SCIM token) | Everyone else |
+|---|---|---|---|---|
+| Create, rename, change members of or delete a group | No | No | Yes; members must be provisioned users of the company | No |
+| Ask to map a group to a role, or to remove a mapping | Yes, on Professional or Enterprise | No | No | No |
+| Approve a mapping request | Yes, not their own request | Yes, not their own request | No | No |
+| Give Member, Risk Analyst or Process Owner through a mapped group | No | No | Yes, by group membership; over `scim.bulkHold` in 10 minutes the change is held | No |
+| Give Company Admin or Billing admin through a mapped group | Never directly: an admin applies the held change, which files a team request (section 3) a different admin approves | Same | No | No |
+| Change the role of an admin, Billing admin, the Company Owner or the deputy | Team & Rules, as section 3 | Team & Rules, as section 3 | No | No |
+| Map a group to External Auditor, Vendor Contact or Trust Center Visitor | No | No | No | No |
+
+A person's role follows their mapped groups only while SCIM manages it (a provisioned, active Member, Risk Analyst or Process Owner); an admin's change in Team & Rules to such a person is replaced at their next group change.

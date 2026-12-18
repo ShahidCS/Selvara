@@ -363,6 +363,11 @@
       "event": "scim.user.created / scim.user.updated / scim.user.deactivated / scim.user.reactivated / scim.user.deleted / scim.user.refused / scim.user.held / scim.held.discarded / scim.held.superseded / member.provisioned",
       "when": "the company's identity provider creates, renames, deactivates, reactivates or removes a person through SCIM; a change is refused (the last two admins) or held (a privileged person, or a burst); an admin applies or discards a held change",
       "fields": "actor SCIM (token label) or the deciding admin, time, the caller's IP, the person's name and address, what happened to the membership, category Access"
+    },
+    {
+      "event": "scim.group.created / scim.group.updated / scim.group.deleted / scim.mapping.requested / scim.mapping.changed / scim.role.grant_held / scim.held.applied",
+      "when": "the identity provider pushes, changes or deletes a group; an admin asks for or a second admin approves a group-to-role mapping; a mapped group asks for Company Admin or Billing admin (held for a person); a held role change is applied",
+      "fields": "actor SCIM (token label), the mapping's approver or the deciding admin, time, IP, the group's name, members added and removed, the roles before and after, category Access"
     }
   ],
   "edgeCases": [
@@ -2179,6 +2184,62 @@
           "file": "front-end/src/server/scim.ts",
           "find": "\"scim.held.discarded\"",
           "what": "never about oneself"
+        }
+      ]
+    },
+    {
+      "action": "Ask to map a SCIM group to a role",
+      "extra": true,
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N",
+        "billing": "N"
+      },
+      "notes": {
+        "super": "Platform staff are refused by every workspace route (no company in the session).",
+        "support": "Platform staff are refused by every workspace route (no company in the session).",
+        "admin": "Only the Company Owner or a delegated admin, on Professional or Enterprise; Member, Risk Analyst, Process Owner, Company Admin or Billing admin only; a second admin approves (four-eyes kind scim.mapping); audited (scim.mapping.requested)."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/scimGroups.ts",
+          "find": "\"scim.mapping.requested\"",
+          "what": "owner or delegate, four-eyes"
+        }
+      ]
+    },
+    {
+      "action": "Approve or reject a SCIM group mapping",
+      "extra": true,
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N",
+        "billing": "N"
+      },
+      "notes": {
+        "super": "Platform staff are refused by every workspace route (no company in the session).",
+        "support": "Platform staff are refused by every workspace route (no company in the session).",
+        "admin": "Any other company admin, never the requester; on approval the members' roles are recomputed (Company Admin and Billing admin are held for a person); audited (scim.mapping.changed)."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/scimGroups.ts",
+          "find": "\"scim.mapping.changed\"",
+          "what": "applied on approval"
         }
       ]
     }

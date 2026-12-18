@@ -35,6 +35,7 @@ import { helpRoutes } from "./helpdesk";
 import { workspaceRoutes } from "./ws/routes";
 import { v1Routes } from "./ws/apikeys";
 import { SCIM_READ_ROUTES, SCIM_WRITE_ROUTES, scimRoutes } from "./scim";
+import { scimGroupRoutes } from "./scimGroups";
 import { admin8Routes, stripeWebhook } from "./admin8";
 import { logFailure, logSecurityEvent, logSignInRefused, PasswordRefused, passwordRefusedMessage } from "./errors";
 import { createHmac } from "node:crypto";
@@ -1139,7 +1140,7 @@ Object.assign(ROUTES, adminRoutes({ signed, entry: helperEntry, randomId, sha256
 Object.assign(ROUTES, helpRoutes({ signed, entry: helperEntry, notify: async (d, u, t) => { await notify(d, u, t); } }));
 Object.assign(ROUTES, workspaceRoutes({ signed, route: (m, p) => match(m, p) }), vendorPortalRoutes(), trustPublicRoutes());
 Object.assign(ROUTES, stepUpRoutes({ signed, entry: helperEntry, randomId, sha256Hex, blocked, fail: failAuth }));
-Object.assign(ROUTES, v1Routes(), scimRoutes(), noticeRoutes({ signed }));
+Object.assign(ROUTES, v1Routes(), scimRoutes(), scimGroupRoutes(), noticeRoutes({ signed }));
 Object.assign(ROUTES, admin8Routes({ signed, entry: helperEntry }), { "POST billing/stripe/webhook": stripeWebhook, "GET cron/purge": (d: Deps, r: Req) => cronPurge(d, r),
   /* the hourly scheduler (ROLE_JOURNEYS_REVIEW.md section 13.4; CRON_SECRET; vercel.json) */ "GET cron/tick": (d: Deps, r: Req) => cronTick(d, r),
   /* WS4: evidence request reminders and overdue notices (CRON_SECRET; not scheduled in vercel.json until the owner decides, D9) */ "GET cron/reminders": (d: Deps, r: Req) => cronReminders(d, r), "POST cron/reminders": (d: Deps, r: Req) => cronReminders(d, r) });

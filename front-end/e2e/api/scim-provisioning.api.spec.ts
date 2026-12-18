@@ -103,3 +103,46 @@ test("SSO S4: a SCIM token is approved by a second admin and shown once; a held 
   expect(api.store.auditLog.filter((x) => x.action.startsWith("scim.")).map((x) => x.action)).toEqual(expect.arrayContaining(["scim.token.requested", "scim.token.approved", "scim.token.revealed", "scim.user.created", "scim.user.held", "scim.user.deactivated"]));
   expect(r.errors).toEqual([]); await r.close();
 });
+
+test("SSO S5: the Company Owner maps a pushed group to a role, a second admin approves it, and the members get the role", async ({ browser, baseURL }) => {
+  test.setTimeout(300_000);
+  const api = new ApiServer(baseURL!);
+  const dns = new Map<string, string[][]>();
+  api.d.txt = async (host) => { const r = dns.get(host); if (!r) throw Object.assign(new Error("not found"), { code: "ENOTFOUND" }); return r; };
+  const jordan = await api.member("jordan@northwind.example", "admin", "Jordan Avery");
+  const casey = await api.member("casey@northwind.example", "admin", "Casey Morgan");
+  await account(api, "Professional");
+  const dom = (await api.call("POST", "team/domains", { domain: "northwind.example" }, jordan.cookie)).body as { id: string; host: string; value: string };
+  dns.set(dom.host, [[dom.value]]); await api.call("POST", `team/domains/${dom.id}/verify`, {}, jordan.cookie);
+  const gov = (await api.dir.governanceOf(api.company)).company;
+  await api.dir.setGovernance(api.company, "", withSetting(gov, "scim.enabled", "on", { by: "test", byId: "" }, Date.now()), Date.now(),
+    { at: Date.now(), actor: "test", action: "governance.set", target: "scim.enabled", cat: "Access", space: "ws", ip: "test", tenantId: api.company });
+  // a token, issued through the routes (its screens are covered above)
+  const id = ((await api.call("POST", "ws/scim-tokens", { label: "Okta", days: 90, ips: [] }, jordan.cookie)).body as { id: string }).id;
+  const ap = ((await api.call("GET", "ws/data/scim", {}, jordan.cookie)).body as { tokens: { id: string; approvalId: string }[] }).tokens.find((t) => t.id === id)!.approvalId;
+  await api.call("POST", `ws/four-eyes/${ap}/approve`, { reason: "Approved for the Okta set-up this week" }, casey.cookie);
+  const token = ((await api.call("POST", `ws/scim-tokens/${id}/reveal`, {}, jordan.cookie)).body as { full: string }).full;
+  const scim = (method: string, path: string, body: Record<string, unknown>) => api.call(method, `scim/v2/${path}`, body, undefined, { authorization: `Bearer ${token}`, "content-type": "application/scim+json", origin: "" });
+  const avery = ((await scim("POST", "Users", { userName: "avery@northwind.example", name: { givenName: "Avery", familyName: "Stone" } })).body as { id: string }).id;
+  expect((await scim("POST", "Groups", { displayName: "Risk team", members: [{ value: avery }] })).status).toBe(201);
+
+  const j = await as(browser, api, jordan.cookie, "/ws/team/scim");
+  const groups = j.page.getByRole("table", { name: "Groups" });
+  await expect(groups.getByText("Risk team")).toBeVisible({ timeout: 30_000 });
+  await groups.getByRole("button", { name: "Actions for Risk team" }).click();
+  await j.page.getByRole("menuitem", { name: "Map Risk team to a role" }).click();
+  await j.page.getByLabel("Role for members of Risk team").click();
+  await j.page.getByRole("option", { name: "Risk Analyst" }).click();
+  await j.page.getByRole("button", { name: "Ask for approval" }).click();
+  await expect(groups.getByText("To Risk Analyst")).toBeVisible({ timeout: 30_000 });
+  expect(j.errors).toEqual([]); await j.close();
+
+  const c = await as(browser, api, casey.cookie, "/ws/team/scim");
+  await c.page.getByRole("button", { name: 'Actions for Map group "Risk team" to Risk Analyst' }).click({ timeout: 30_000 });
+  await c.page.getByRole("menuitem", { name: 'Approve: Map group "Risk team" to Risk Analyst' }).click();
+  await c.page.getByLabel(/Reason/).fill("Approved: the risk team analyses risks");
+  await c.page.getByRole("dialog").getByRole("button", { name: "Approve" }).click();
+  await expect(c.page.getByRole("table", { name: "Groups" }).getByText("Risk Analyst", { exact: true })).toBeVisible({ timeout: 30_000 });
+  expect((await api.dir.members(api.company, "")).find((m) => m.userId === avery)?.role).toBe("analyst");
+  expect(c.errors).toEqual([]); await c.close();
+});

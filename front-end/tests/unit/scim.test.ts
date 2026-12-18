@@ -11,7 +11,7 @@ import type { Account } from "@/server/billing";
 import type { Deps } from "@/server/types";
 import { totpAt } from "@/lib/totp";
 import { withSetting, type SettingValue } from "@/lib/governance";
-import { applyPatch, ipAllowed, parseFilter, SCIM_PATCH, tokenRequestBlock, userInput, type UserInput } from "@/lib/scim";
+import { applyGroupPatch, applyPatch, ipAllowed, mappingBlock, parseFilter, parseGroupFilter, rolesFromGroups, SCIM_PATCH, tokenRequestBlock, userInput, type UserInput } from "@/lib/scim";
 
 /* SSO phase S4: SCIM 2.0 Users (docs/architecture/SSO_SCIM_PLAN.md section 4.7; lib/scim.ts; server/scim.ts; SOD_MATRIX section 36; CONTROLS
    AUTH-22). The rules, the token's life (plan, who asks, a second admin, shown once, revoked), and the protocol: verified domains only, a new
@@ -249,5 +249,111 @@ describe("SCIM Users (/api/scim/v2)", () => {
     expect((await scim("POST", "Users", token, newUser("avery@acme-sso.example"), { type: "application/json" })).status).toBe(201);
     expect((await scim("GET", "ServiceProviderConfig", "nope")).status).toBe(401);
     expect(body<{ patch: { supported: boolean } }>(await scim("GET", "ServiceProviderConfig", token)).patch.supported).toBe(true);
+  });
+});
+
+/* ---------------- SSO phase S5: Groups and role mapping ---------------- */
+const roleOf = async (id: string) => (await memberOf(id))?.role;
+const groupBody = (displayName: string, members: string[] = []) => ({ schemas: ["urn:ietf:params:scim:schemas:core:2.0:Group"], displayName, members: members.map((value) => ({ value })) });
+const addMembers = (ids: string[]) => ({ schemas: [SCIM_PATCH], Operations: [{ op: "Add", path: "members", value: ids.map((value) => ({ value })) }] });
+/** Maps a group (Jordan asks, Casey approves). */
+async function mapGroup(jordan: string, casey: string, groupId: string, role: string) {
+  expect((await call("POST", `ws/scim-groups/${groupId}/mapping`, { role }, jordan)).status).toBe(200);
+  const ap = body<{ groups: { id: string; approvalId?: string }[] }>(await call("GET", "ws/data/scim-groups", {}, jordan)).groups.find((g) => g.id === groupId)!.approvalId!;
+  expect((await call("POST", `ws/four-eyes/${ap}/approve`, { reason: "Approved: matches the access policy" }, casey)).status).toBe(200);
+}
+
+describe("the group rules (lib/scim.ts)", () => {
+  it("gives the highest direct role, asks for a reviewed one, and maps no outside role", () => {
+    expect(rolesFromGroups([])).toEqual({ direct: "employee", reviewed: null });
+    expect(rolesFromGroups(["analyst", "owner", "employee"])).toEqual({ direct: "owner", reviewed: null });
+    expect(rolesFromGroups(["billing", "analyst", "admin"])).toEqual({ direct: "analyst", reviewed: "admin" });
+    expect(mappingBlock("owner")).toBeNull(); expect(mappingBlock("")).toBeNull();
+    for (const r of ["auditor", "vendor", "viewer", "super"]) expect(mappingBlock(r)).toMatch(/maps to/);
+  });
+  it("applies Okta's and Microsoft Entra's group PATCH forms", () => {
+    const g = { displayName: "Finance", externalId: null, members: ["a", "b"] };
+    expect(applyGroupPatch(g, addMembers(["c", "a"]))).toEqual({ ...g, members: ["a", "b", "c"] });
+    expect(applyGroupPatch(g, { schemas: [SCIM_PATCH], Operations: [{ op: "Remove", path: "members", value: [{ value: "a" }] }] })).toEqual({ ...g, members: ["b"] });
+    expect(applyGroupPatch(g, { schemas: [SCIM_PATCH], Operations: [{ op: "remove", path: 'members[value eq "b"]' }] })).toEqual({ ...g, members: ["a"] });
+    expect(applyGroupPatch(g, { schemas: [SCIM_PATCH], Operations: [{ op: "replace", value: { id: "x", displayName: "Finance EU" } }] })).toEqual({ ...g, displayName: "Finance EU" });
+    expect(applyGroupPatch(g, { schemas: [SCIM_PATCH], Operations: [{ op: "Replace", path: "displayName", value: "" }] })).toMatch(/empty/);
+    expect(parseGroupFilter('displayName eq "Finance"')).toEqual({ attr: "displayName", value: "Finance" });
+    expect(parseGroupFilter('members eq "a"')).toBe("invalid");
+  });
+});
+
+describe("SCIM Groups and role mapping (/api/scim/v2/Groups)", () => {
+  it("stores groups as names until mapped; a second admin approves a mapping, which sets the members' roles", async () => {
+    const { jordan, casey, token } = await ready();
+    const a = body<{ id: string }>(await scim("POST", "Users", token, newUser("avery@acme-sso.example"))).id;
+    const b = body<{ id: string }>(await scim("POST", "Users", token, newUser("blake@acme-sso.example"))).id;
+    const made = await scim("POST", "Groups", token, groupBody("Risk team", [a, "00000000-0000-4000-8000-00000000dead"]));
+    expect(made.status).toBe(201);
+    const g = body<{ id: string; members: { value: string; display: string }[] }>(made);
+    expect(g.members).toEqual([{ value: a, display: "Avery Stone", $ref: `${ORIGIN}/api/scim/v2/Users/${a}` }]); // not provisioned: ignored
+    expect((await scim("POST", "Groups", token, groupBody("risk TEAM"))).status).toBe(409);
+    expect(await roleOf(a)).toBe("employee"); // a name only
+    expect(error(await call("POST", `ws/scim-groups/${g.id}/mapping`, { role: "auditor" }, jordan.cookie))).toMatch(/maps to/);
+    expect(error(await call("POST", `ws/scim-groups/${g.id}/mapping`, { role: "analyst" }, casey.cookie))).toMatch(/Company Owner/); // not the owner, not delegated
+    await mapGroup(jordan.cookie, casey.cookie, g.id, "analyst");
+    expect(await roleOf(a)).toBe("analyst");
+    // joining the group gives the role; leaving every mapped group returns the person to Member
+    expect((await scim("PATCH", `Groups/${g.id}`, token, addMembers([b]))).status).toBe(200);
+    expect(await roleOf(b)).toBe("analyst");
+    await scim("PATCH", `Groups/${g.id}`, token, { schemas: [SCIM_PATCH], Operations: [{ op: "remove", path: `members[value eq "${a}"]` }] });
+    expect(await roleOf(a)).toBe("employee");
+    // the highest of several mapped groups
+    const owners = body<{ id: string }>(await scim("POST", "Groups", token, groupBody("Process owners", [b]))).id;
+    await mapGroup(jordan.cookie, casey.cookie, owners, "owner");
+    expect(await roleOf(b)).toBe("owner");
+    // deleting a mapped group removes its mapping and recomputes
+    expect((await scim("DELETE", `Groups/${owners}`, token, {}, { type: null })).status).toBe(204);
+    expect(await roleOf(b)).toBe("analyst");
+    expect(log("scim.mapping.changed")).toHaveLength(2); expect(log("scim.group.deleted")[0].target).toContain("mapping to Process Owner removed");
+    const list = body<{ totalResults: number; Resources: { displayName: string; members?: unknown }[] }>(await scim("GET", "Groups?excludedAttributes=members", token));
+    expect(list.totalResults).toBe(1); expect(list.Resources[0].members).toBeUndefined();
+  });
+  it("never changes an admin by groups, and holds Company Admin for a person who files a team request", async () => {
+    const { jordan, casey, token } = await ready();
+    const riley = await member("riley@acme-sso.example", "admin", "Riley Park");
+    const a = body<{ id: string }>(await scim("POST", "Users", token, newUser("avery@acme-sso.example"))).id;
+    await scim("POST", "Users", token, newUser("casey@acme-sso.example")); // Casey (admin) is linked too
+    const g = body<{ id: string }>(await scim("POST", "Groups", token, groupBody("Admins", [a, casey.id]))).id;
+    await mapGroup(jordan.cookie, casey.cookie, g, "admin");
+    expect(await roleOf(a)).toBe("employee"); // never given by a group
+    expect(await roleOf(casey.id)).toBe("admin");
+    const held = body<{ held: { id: string; action: string; userId: string }[] }>(await call("GET", "ws/data/scim", {}, jordan.cookie)).held.filter((x) => x.action === "grant");
+    expect(held.map((x) => x.userId)).toEqual([a]);
+    const ask = await call("POST", `ws/scim-held/${held[0].id}/apply`, {}, riley.cookie);
+    expect(ask.status).toBe(202);
+    const req = body<{ id: string; title: string; status: string }[]>(await call("GET", "team/approvals", {}, jordan.cookie)).find((x) => x.title === "Grant admin to Avery Stone")!;
+    expect(req.status).toBe("Pending");
+    expect((await call("POST", `team/approvals/${req.id}/approve`, { reason: "Approved: joins the admin group" }, riley.cookie)).status).toBe(403); // the requester never approves
+    // a group of admins does not take admin away
+    await scim("PATCH", `Groups/${g}`, token, { schemas: [SCIM_PATCH], Operations: [{ op: "remove", path: "members" }] });
+    expect(await roleOf(casey.id)).toBe("admin");
+  });
+  it("holds role changes over the burst limit, which an admin applies", async () => {
+    const { jordan, casey, token } = await ready();
+    await setting("scim.bulkHold", 5);
+    const ids: string[] = [];
+    for (let i = 0; i < 7; i++) ids.push(body<{ id: string }>(await scim("POST", "Users", token, newUser(`person${i}@acme-sso.example`))).id);
+    const g = body<{ id: string }>(await scim("POST", "Groups", token, groupBody("Analysts"))).id;
+    await mapGroup(jordan.cookie, casey.cookie, g, "analyst"); // no members yet: nothing changes, nothing counted
+    await scim("PATCH", `Groups/${g}`, token, addMembers(ids));
+    const roles = await Promise.all(ids.map(roleOf));
+    expect(roles.filter((r) => r === "analyst")).toHaveLength(5);
+    const held = body<{ held: { id: string; action: string; why: string }[] }>(await call("GET", "ws/data/scim", {}, jordan.cookie)).held.filter((x) => x.action === "role");
+    expect(held).toHaveLength(2); expect(held[0].why).toBe("bulk");
+    expect((await call("POST", `ws/scim-held/${held[0].id}/apply`, {}, casey.cookie)).status).toBe(200);
+    expect((await Promise.all(ids.map(roleOf))).filter((r) => r === "analyst")).toHaveLength(6);
+  });
+  it("removes a deleted user from their groups", async () => {
+    const { token } = await ready();
+    const a = body<{ id: string }>(await scim("POST", "Users", token, newUser("avery@acme-sso.example"))).id;
+    const g = body<{ id: string }>(await scim("POST", "Groups", token, groupBody("Finance", [a]))).id;
+    await scim("DELETE", `Users/${a}`, token, {}, { type: null });
+    expect(body<{ members: unknown[] }>(await scim("GET", `Groups/${g}`, token)).members).toEqual([]);
   });
 });

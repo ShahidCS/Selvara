@@ -1,5 +1,6 @@
 /* Server-only. The workspace modules' routes (production programme), registered into core.ts's table. Each group adds its module here. */
 import { scimAdminRoutes } from "../scim";
+import { scimGroupAdminRoutes } from "../scimGroups";
 import { assuranceRoutes, controlCountFor, gapReportOf } from "./assurance";
 import { invalid, missing, modAllowed, ok, membersOf, refuse, txt, wsRoute, type WsHelpers } from "./common";
 import { exportRoutes } from "./exports";
@@ -75,5 +76,5 @@ export function workspaceRoutes(h: WsHelpers) {
   return { "GET ws/members": members, "POST ws/exports": exported, ...exportRoutes(h), ...assuranceRoutes(h), ...evidenceRoutes(h), ...evidenceRequestRoutes(h), ...policyRoutes(h), ...policyReadingRoutes(h), ...delegationRoutes(h), ...peopleRoutes(h), ...accessRoutes(h), ...flowRoutes(h),
     ...riskRoutes(h), ...issueRoutes(h), ...reportRoutes(h), ...insightRoutes(h), ...ownedRoutes(h),
     ...fourEyesRoutes(h), ...vendorRoutes(h), ...vendorSettingsRoutes(h), ...vendorQuestionRoutes(h), ...questionnaireRoutes(h), ...trustRoutes(h), ...commitmentRoutes(h), ...auditRoutes(h),
-    ...aiRoutes(h), ...assistantRoutes(h), ...apiRoutes(h), ...integrationRoutes(h), ...billingWsRoutes(h), ...uploadSettingsRoutes(h), ...fileRoutes(h), ...activityRoutes(h), ...timeZoneRoutes(h), ...policyWindowRoutes(h), ...queryRoutes(h), ...ropaRoutes(h), ...scimAdminRoutes(h) };
+    ...aiRoutes(h), ...assistantRoutes(h), ...apiRoutes(h), ...integrationRoutes(h), ...billingWsRoutes(h), ...uploadSettingsRoutes(h), ...fileRoutes(h), ...activityRoutes(h), ...timeZoneRoutes(h), ...policyWindowRoutes(h), ...queryRoutes(h), ...ropaRoutes(h), ...scimAdminRoutes(h), ...scimGroupAdminRoutes(h) };
 }

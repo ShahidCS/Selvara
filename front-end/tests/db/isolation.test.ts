@@ -2367,6 +2367,12 @@ describe.runIf(!!URL_)("tenant isolation in the database (row level security)", 
     it("refuses an unknown source", async () => {
       expect(await pgCode(admin.query("update public.memberships set source = 'csv' where tenant_id = $1", [S]))).toBe("23514");
     });
+    it("lets the system change a provisioned member's role from their groups (SSO phase S5), with its entry", async () => {
+      expect(await dir.setRole(S, "", sol, "employee", "analyst", now, entry("member.role.changed"))).toBe(true);
+      expect((await admin.query("select role from public.memberships where tenant_id = $1 and user_id = $2", [S, sol])).rows[0].role).toBe("analyst");
+      expect(await dir.setRole(S, "", sol, "employee", "owner", now, entry("member.role.changed"))).toBe(false); // a stale "from"
+      expect((await admin.query("select count(*)::int as n from public.audit_log where tenant_id = $1 and action = 'member.role.changed'", [S])).rows[0].n).toBe(1);
+    });
   });
 
   describe("schema check and request context", () => {

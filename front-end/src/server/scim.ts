@@ -8,7 +8,7 @@
    - The identity provider acts as the system ("SCIM (token <label>)"), not as the admin who asked for the token: provisioning keeps working
      when that admin leaves, and no person's rights are borrowed. Every change is in the company's audit log.
    - A user's userName must be an address in one of the company's verified domains (phase S1). A new person joins as Member; an existing member
-     keeps their role (roles are phase S5, groups). An identity Selvara creates has a random password nobody knows: the person sets one with
+     keeps their role (groups map roles: server/scimGroups.ts, phase S5). An identity Selvara creates has a random password nobody knows: the person sets one with
      "Forgot password" (or signs in with SSO once it is on). An existing account that was never approved has its password replaced first.
    - Deactivating or removing a user offboards them as People does (records to the Company Owner), except: an admin of a company with two or
      fewer active admins is refused; a privileged person (admin, owner), or more than `scim.bulkHold` deactivations in ten minutes, is held for
@@ -16,11 +16,11 @@
    - Erasure stays with platform staff: SCIM removes the membership and the link, never the account. */
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { settingOf, settingsEditor, SETTINGS_WHO } from "@/lib/governance";
-import { isPrivilegedRole } from "@/lib/rules";
+import { isPrivilegedRole, ROLE_LABEL, ROLE_REQUEST_TTL_H } from "@/lib/rules";
 import { inVerifiedDomain, SSO_PLAN_REFUSED } from "@/lib/ssoDomains";
 import {
   applyPatch, ipAllowed, listResponse, parseFilter, scimError, SCIM_IPS_MAX, SCIM_PAGE_MAX, SCIM_PER_HOUR, SCIM_REVEAL_MIN, SCIM_RT, SCIM_SCHEMA, SCIM_SPC,
-  SCIM_TOKEN_DAYS, SCIM_TOKEN_RE, SCIM_TOKENS_ACTIVE_MAX, SCIM_USER, SCIM_WINDOW_MS, tokenRequestBlock, userInput, userResource, type ScimUser, type UserInput,
+  SCIM_GROUP, SCIM_TOKEN_DAYS, SCIM_TOKEN_RE, SCIM_TOKENS_ACTIVE_MAX, SCIM_USER, SCIM_WINDOW_MS, tokenRequestBlock, userInput, userResource, type ScimUser, type UserInput,
 } from "@/lib/scim";
 import type { Req, Res } from "./core";
 import type { MemberRow } from "./directory";
@@ -38,7 +38,9 @@ const TTL = 24 * 3600_000;
 export interface ScimToken { id: string; label: string; days: number; ips: string[]; status: "Requested" | "Approved" | "Active" | "Revoked" | "Expired"; prefix: string; hash?: string;
   createdAt: number; createdBy: string; createdById: string; approvedAt?: number; expiresAt?: number; lastUsedAt?: number; uses: number }
 /** A deactivation or removal held for a company admin (privileged person, or too many in ten minutes). */
-export interface ScimHeld { id: string; userId: string; userName: string; person: string; action: "deactivate" | "delete"; why: "privileged" | "bulk"; at: number; tokenId: string; tokenLabel: string }
+export interface ScimHeld { id: string; userId: string; userName: string; person: string; action: "deactivate" | "delete" | "role" | "grant"; why: "privileged" | "bulk" | "mapping"; at: number; tokenId: string; tokenLabel: string;
+  /** Phase S5: a role change held for a burst (`role`: from and to), or a reviewed role a mapped group asks for (`grant`: to). */ from?: string; to?: string }
+export const SCIM_MAPPING_KIND = "scim.mapping";
 
 const day = (ms: number) => new Date(ms).toISOString().slice(0, 10);
 const stamp = (ms: number) => new Date(ms).toISOString().slice(0, 16).replace("T", " ") + " UTC";
@@ -46,9 +48,9 @@ const hashToken = (secret: string, full: string) => createHmac("sha256", secret)
 const newToken = (ref: string, id: string) => { const head = `scim_${ref}_${id.toLowerCase()}_`; const full = `${head}${randomBytes(32).toString("base64url")}`; return { full, prefix: `${full.slice(0, head.length + 6)}…` }; };
 /** A password nobody knows, for an identity Selvara creates (the person sets their own with "Forgot password"). */
 const unknowable = () => `${randomBytes(30).toString("base64url")}!a1`;
-const scimRes = (status: number, detail: string, scimType?: string): Res => ({ status, body: scimError(status, detail, scimType) });
+export const scimRes = (status: number, detail: string, scimType?: string): Res => ({ status, body: scimError(status, detail, scimType) });
 export const scimBase = (d: Deps) => `${d.site.origin}/api/scim/v2`;
-const audited = (a: Actor, action: string, target: string, at: number): AuditRow => ({ at, actor: a.name, actorId: a.id || null, tenantId: a.tenantId, action, target, cat: "Access", space: "ws", ip: a.ip });
+export const audited = (a: Actor, action: string, target: string, at: number): AuditRow => ({ at, actor: a.name, actorId: a.id || null, tenantId: a.tenantId, action, target, cat: "Access", space: "ws", ip: a.ip });
 
 /** Approved tokens not opened in time expire unissued; active ones past their date become Expired (each once, audited). */
 async function sweepTokens(t: WsTx) {
@@ -77,6 +79,9 @@ const tokenView = (k: ScimToken, pending: string | undefined, now: number, me: s
   revealable: k.status === "Approved" && k.createdById === me && !!k.approvedAt && now - k.approvedAt < SCIM_REVEAL_MIN * 60_000,
 });
 const heldView = (x: ScimHeld) => ({ ...x, when: stamp(x.at) });
+/** What a held change asks for, in words. */
+export const heldText = (h: ScimHeld) => h.action === "delete" ? `Removal of ${h.person} <${h.userName}>` : h.action === "deactivate" ? `Deactivation of ${h.person} <${h.userName}>`
+  : h.action === "role" ? `${h.person} <${h.userName}>: ${ROLE_LABEL[h.from ?? ""] ?? h.from} → ${ROLE_LABEL[h.to ?? ""] ?? h.to}` : `${ROLE_LABEL[h.to ?? ""] ?? h.to} for ${h.person} <${h.userName}>`;
 
 export function scimAdminRoutes(h: WsHelpers) {
   /** Company admins only; reads made before the unit of work (connGuard.ts). */
@@ -92,13 +97,13 @@ export function scimAdminRoutes(h: WsHelpers) {
     const entitled = ssoEntitled(await billingAccountOf(d, { tenantId: c.actor.tenantId, id: c.actor.id }));
     const gov = await governanceIn(d, c.actor); const canEdit = entitled && (await editor(d, c.actor)); const names = namesOf(await membersOf(d, c.actor));
     return ok(await tx(d, c.actor, async (t) => {
-      await sweepApprovals(t, [SCIM_KIND]); await sweepTokens(t);
+      await sweepApprovals(t, [SCIM_KIND, SCIM_MAPPING_KIND]); await sweepTokens(t);
       const pend = await pendingOf(t, [SCIM_KIND]); const p = (id: string) => pend.find((x) => x.subject === id)?.id;
       return {
         entitled, canEdit, enabled: settingOf<string>(gov, "scim.enabled") === "on", bulkHold: settingOf<number>(gov, "scim.bulkHold"), baseUrl: scimBase(d),
         tokens: (await t.find<ScimToken>("scim-token", {}, { limit: 200 })).map((x) => tokenView(x.data, p(x.id), t.now, c.actor.id)).reverse(),
         held: (await t.find<ScimHeld>("scim-held", {}, { limit: 500 })).map((x) => heldView(x.data)).reverse(),
-        me: c.actor.id, linked: await t.count("scim-user"), approvals: await approvalsView(t, [SCIM_KIND], names), revealMinutes: SCIM_REVEAL_MIN, days: SCIM_TOKEN_DAYS,
+        me: c.actor.id, linked: await t.count("scim-user"), approvals: await approvalsView(t, [SCIM_KIND, SCIM_MAPPING_KIND], names), revealMinutes: SCIM_REVEAL_MIN, days: SCIM_TOKEN_DAYS,
       };
     }));
   });
@@ -142,17 +147,41 @@ export function scimAdminRoutes(h: WsHelpers) {
   /** A held change: a company admin applies or discards it, never one about themselves. */
   const decideHeld = route(async (d, r, c) => {
     const how = r.path[3]; if (how !== "apply" && how !== "discard") missing("Action");
-    const me = c.actor; const ms = await d.dir.members(me.tenantId, "", "Active"); const des = await d.dir.designations(me.tenantId, "");
+    const me = c.actor; const heldId = str(r.path[2], 20);
+    const x = await tx(d, me, async (t) => (await t.get<ScimHeld>("scim-held", heldId))?.data ?? null); if (!x) missing("Held change");
+    if (x!.userId === me.id) refuse("A change about yourself is decided by another company admin.");
+    const h = x!; const what = heldText(h);
+    /** Removes the held change (once: a parallel decision finds it gone) and audits the decision. */
+    const close = (action: string, text: string) => tx(d, me, async (t) => {
+      const rec = (await t.get<ScimHeld>("scim-held", heldId)) ?? missing("Held change");
+      await t.remove("scim-held", rec!.id, rec!.version); await t.audit(action, text, "Access");
+    });
+    if (how === "discard") { await close("scim.held.discarded", `${what} (${h.id}) discarded by ${me.name}; the identity provider may send it again`); return ok({ id: h.id, status: "Discarded" }); }
+    const ms = await d.dir.members(me.tenantId, "", "Active"); const m = ms.find((y) => y.userId === h.userId);
+    if (h.action === "role") { // a role change held for a burst: applied as it was asked, if the person still has the role it started from
+      if (!m || m.role !== h.from) invalid("The person's role changed since. Discard this change; the identity provider sends the groups again.");
+      const done = await d.dir.setRole(me.tenantId, me.id, h.userId, h.from!, h.to!, d.now(), audited(me, "member.role.changed", `${h.person}: ${h.from} → ${h.to} (SCIM group, held change ${h.id})`, d.now()));
+      if (!done) invalid("The person's role changed meanwhile. Reload and try again.");
+      await close("scim.held.applied", `${what} (${h.id}) applied by ${me.name}`); return ok({ id: h.id, status: "Applied" });
+    }
+    if (h.action === "grant") { // a reviewed role: becomes a team request by this admin, which another admin approves (Team & Rules, Requests)
+      if (!m) invalid("This person is no longer an active member. Discard this change.");
+      if (m!.role === h.to) { await close("scim.held.applied", `${what} (${h.id}): already ${ROLE_LABEL[h.to!] ?? h.to}`); return ok({ id: h.id, status: "Applied" }); }
+      if (await d.dir.pendingApproval(me.tenantId, me.id, "team-role", h.userId, d.now())) invalid("A role request for this person is already waiting in Requests.");
+      if (!(await d.dir.admins(me.tenantId, me.id)).some((y) => y !== me.id && y !== h.userId)) invalid("No other company admin can approve this. Add a second admin first.");
+      const title = `Grant ${h.to} to ${h.person}`;
+      await d.dir.requestApproval(me.tenantId, me.id, { kind: "team-role", title, subject: h.userId, payload: { userId: h.userId, name: h.person, from: m!.role, to: h.to }, needs: 1, approverRoles: ["admin"], forbid: [h.userId], ttlMs: ROLE_REQUEST_TTL_H * 3600_000 },
+        d.now(), audited(me, "approval.team-role.requested", `${title}; asked by a SCIM group mapping (held change ${h.id})`, d.now()));
+      await close("scim.held.applied", `${what} (${h.id}): ${me.name} asked a second admin to approve it`); return { status: 202, body: { id: h.id, status: "Requested" } };
+    }
     let ended: string | null = null;
+    const des = await d.dir.designations(me.tenantId, "");
     const out = await tx(d, me, async (t) => {
-      const rec = (await t.get<ScimHeld>("scim-held", str(r.path[2], 20))) ?? missing("Held change"); const x = rec!.data;
-      if (x.userId === me.id) refuse("A change about yourself is decided by another company admin.");
+      const rec = (await t.get<ScimHeld>("scim-held", heldId)) ?? missing("Held change");
       await t.remove("scim-held", rec!.id, rec!.version);
-      if (how === "discard") { await t.audit("scim.held.discarded", `${x.action === "delete" ? "Removal" : "Deactivation"} of ${x.person} <${x.userName}> (${x.id}) discarded by ${me.name}; the identity provider may send it again`, "Access"); return ok({ id: x.id, status: "Discarded" }); }
-      const member = ms.some((m) => m.userId === x.userId);
-      await deactivateIn(d, t, { id: x.userId, person: x.person, member }, x.action, pickTarget(ms, des, x.userId) ?? { id: me.id, name: me.name }, `; held change ${x.id} applied by ${me.name}`);
-      if (member) ended = x.userId;
-      return ok({ id: x.id, status: "Applied" });
+      await deactivateIn(d, t, { id: h.userId, person: h.person, member: !!m }, h.action as "deactivate" | "delete", pickTarget(ms, des, h.userId) ?? { id: me.id, name: me.name }, `; held change ${h.id} applied by ${me.name}`);
+      if (m) ended = h.userId;
+      return ok({ id: h.id, status: "Applied" });
     });
     if (ended) await endSessions(d, ended, me.tenantId, "Deprovisioned by the identity provider");
     return out;
@@ -173,14 +202,17 @@ async function deactivateIn(d: Deps, t: WsTx, p: { id: string; person: string; m
   if (member) await offboardIn(t, d, { id: userId, name: person, member: true }, to, note);
   const link = await t.get<ScimUser>("scim-user", userId);
   if (link) {
-    if (action === "delete") await t.remove("scim-user", userId, link.version);
+    if (action === "delete") {
+      await t.remove("scim-user", userId, link.version);
+      for (const g of await t.find<{ members: string[] }>("scim-group", {}, { limit: 1000 })) if (g.data.members.includes(userId)) await t.update("scim-group", g.id, { ...g.data, members: g.data.members.filter((x) => x !== userId), updatedAt: t.now }, g.version);
+    }
     else await t.update("scim-user", userId, { ...link.data, active: false, updatedAt: t.now }, link.version);
   }
   await t.audit(action === "delete" ? "scim.user.deleted" : "scim.user.deactivated", `${person} <${link?.data.userName ?? userId}>${member ? "" : " (was not an active member)"}${note}`, "Access");
 }
 
 /* ---------------- the SCIM protocol (/api/scim/v2), authenticated by a SCIM token ---------------- */
-interface ScimCtx { actor: Actor; token: ScimToken; bulkHold: number }
+export interface ScimCtx { actor: Actor; token: ScimToken; bulkHold: number }
 async function scimActor(d: Deps, r: Req): Promise<ScimCtx | Res> {
   const m = SCIM_TOKEN_RE.exec(String(r.headers.authorization ?? "").trim()); if (!m) return scimRes(401, "Send a SCIM token: Authorization: Bearer scim_...");
   const tenantId = await d.dir.companyByCode(m[2]); if (!tenantId) return scimRes(401, "This SCIM token is not valid.");
@@ -208,7 +240,7 @@ async function counted(t: WsTx, k: ScimToken) {
 }
 const LIMITED = () => ({ ...scimRes(429, `At most ${SCIM_PER_HOUR} calls an hour per token.`), headers: { "retry-after": "60" } });
 /** Every SCIM call: the token first; parallel calls that still collide answer 409 (try again), refusals their own status. */
-function scimRoute(fn: (d: Deps, r: Req, c: ScimCtx) => Promise<Res>) {
+export function scimRoute(fn: (d: Deps, r: Req, c: ScimCtx) => Promise<Res>) {
   return async (d: Deps, r: Req): Promise<Res> => {
     const c = await scimActor(d, r); if ("status" in c) return c;
     const go = await d.ws.tx(c.actor, d.now(), (t) => counted(t, c.token)); if (!go) return LIMITED();
@@ -228,12 +260,18 @@ export function scimRoutes() {
     authenticationSchemes: [{ type: "oauthbearertoken", name: "Bearer token", description: "A SCIM token from Team & Rules, Provisioning.", primary: true }],
     meta: { resourceType: "ServiceProviderConfig", location: `${scimBase(d)}/ServiceProviderConfig` },
   }));
-  const types = scimRoute(async (d) => ok(listResponse([{ schemas: [SCIM_RT], id: "User", name: "User", endpoint: "/Users", schema: SCIM_USER, meta: { resourceType: "ResourceType", location: `${scimBase(d)}/ResourceTypes/User` } }], 1, 1)));
+  const types = scimRoute(async (d) => ok(listResponse([
+    { schemas: [SCIM_RT], id: "User", name: "User", endpoint: "/Users", schema: SCIM_USER, meta: { resourceType: "ResourceType", location: `${scimBase(d)}/ResourceTypes/User` } },
+    { schemas: [SCIM_RT], id: "Group", name: "Group", endpoint: "/Groups", schema: SCIM_GROUP, meta: { resourceType: "ResourceType", location: `${scimBase(d)}/ResourceTypes/Group` } },
+  ], 2, 1)));
   const attr = (name: string, extra: Record<string, unknown> = {}) => ({ name, type: "string", multiValued: false, required: false, caseExact: false, mutability: "readWrite", returned: "default", uniqueness: "none", ...extra });
   const schemas = scimRoute(async (d) => ok(listResponse([{ schemas: [SCIM_SCHEMA], id: SCIM_USER, name: "User", description: "A person in the company", attributes: [
     attr("userName", { required: true, uniqueness: "server", mutability: "immutable" }), attr("externalId"), attr("displayName"),
     { ...attr("name", { type: "complex" }), subAttributes: [attr("givenName"), attr("familyName"), attr("formatted", { mutability: "readOnly" })] }, attr("active", { type: "boolean" }),
-  ], meta: { resourceType: "Schema", location: `${scimBase(d)}/Schemas/${SCIM_USER}` } }], 1, 1)));
+  ], meta: { resourceType: "Schema", location: `${scimBase(d)}/Schemas/${SCIM_USER}` } }, { schemas: [SCIM_SCHEMA], id: SCIM_GROUP, name: "Group", description: "A group of people; an admin may map it to a Selvara role", attributes: [
+    attr("displayName", { required: true, uniqueness: "server" }), attr("externalId"),
+    { ...attr("members", { type: "complex", multiValued: true }), subAttributes: [attr("value", { mutability: "immutable" }), attr("display", { mutability: "readOnly" })] },
+  ], meta: { resourceType: "Schema", location: `${scimBase(d)}/Schemas/${SCIM_GROUP}` } }], 2, 1)));
 
   const list = scimRoute(async (d, r, c) => {
     const f = parseFilter(r.query?.filter?.[0]); if (f === "invalid") return scimRes(400, "Selvara answers filters of the form userName eq \"...\" or externalId eq \"...\".", "invalidFilter");
@@ -328,8 +366,9 @@ export function scimRoutes() {
   };
 }
 /** The SCIM write routes: no cookie, so no origin check; JSON or application/scim+json; limited per token, not by the general limit. */
-export const SCIM_WRITE_ROUTES = ["POST scim/v2/Users", "PUT scim/v2/Users/:id", "PATCH scim/v2/Users/:id", "DELETE scim/v2/Users/:id"];
-export const SCIM_READ_ROUTES = ["GET scim/v2/ServiceProviderConfig", "GET scim/v2/ResourceTypes", "GET scim/v2/Schemas", "GET scim/v2/Users", "GET scim/v2/Users/:id"];
+export const SCIM_WRITE_ROUTES = ["POST scim/v2/Users", "PUT scim/v2/Users/:id", "PATCH scim/v2/Users/:id", "DELETE scim/v2/Users/:id",
+  /* phase S5 */ "POST scim/v2/Groups", "PUT scim/v2/Groups/:id", "PATCH scim/v2/Groups/:id", "DELETE scim/v2/Groups/:id"];
+export const SCIM_READ_ROUTES = ["GET scim/v2/ServiceProviderConfig", "GET scim/v2/ResourceTypes", "GET scim/v2/Schemas", "GET scim/v2/Users", "GET scim/v2/Users/:id", "GET scim/v2/Groups", "GET scim/v2/Groups/:id"];
 
 /** Updates the link's names (and the account's name, only when Selvara created that identity for this company alone). */
 async function rename(d: Deps, a: Actor, cur: ScimUser, next: UserInput): Promise<ScimUser> {

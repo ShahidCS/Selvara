@@ -124,3 +124,79 @@ export function ipAllowed(ips: readonly string[], ip: string): boolean {
   if (!ips.length) return true;
   return ips.some((n) => (n.endsWith("/24") ? ip.split(".").slice(0, 3).join(".") === n.slice(0, -3).split(".").slice(0, 3).join(".") && ip.split(".").length === 4 : ip === n));
 }
+
+/* ---------------- SSO phase S5: Groups and role mapping (plan section 4.7, decision D3) ---------------- */
+export const SCIM_GROUP = "urn:ietf:params:scim:schemas:core:2.0:Group";
+/** Groups a company may push, and members one group holds. */
+export const SCIM_GROUPS_MAX = 500; export const SCIM_GROUP_MEMBERS_MAX = 5000;
+/** Roles a group maps to directly (a person gets the highest); the most a mapping may give without a person deciding. */
+export const SCIM_MAP_DIRECT = ["employee", "analyst", "owner"] as const;
+/** Roles a group may name, each given only through a team request a company admin files and a second admin approves. */
+export const SCIM_MAP_REVIEWED = ["admin", "billing"] as const;
+export const SCIM_ROLE_RANK: Readonly<Record<string, number>> = { employee: 0, analyst: 1, owner: 2 };
+export const isMappableRole = (r: string) => (SCIM_MAP_DIRECT as readonly string[]).includes(r) || (SCIM_MAP_REVIEWED as readonly string[]).includes(r);
+/** Why a group may not map to this role (null: it may). External Auditor, Vendor Contact and Trust Center Visitor are never mapped. */
+export const mappingBlock = (role: string): string | null => (role === "" || isMappableRole(role) ? null : "A group maps to Member, Risk Analyst, Process Owner, Company Admin or Billing admin only.");
+
+/** The role groups give a person whose role SCIM manages: the highest direct role of their mapped groups, else Member; and the reviewed role
+ *  (Company Admin before Billing admin) one of their groups asks for, if any. */
+export function rolesFromGroups(mapped: readonly string[]): { direct: string; reviewed: string | null } {
+  let direct = "employee";
+  for (const r of mapped) if ((SCIM_ROLE_RANK[r] ?? -1) > SCIM_ROLE_RANK[direct]) direct = r;
+  return { direct, reviewed: mapped.includes("admin") ? "admin" : mapped.includes("billing") ? "billing" : null };
+}
+
+export interface GroupInput { displayName: string; externalId: string | null; members: string[] }
+const memberIds = (v: unknown): string[] | string => {
+  if (v === undefined || v === null) return [];
+  if (!Array.isArray(v)) return "members must be a list of { value: <user id> }.";
+  const out = v.map((m) => (m && typeof m === "object" ? str((m as Record<string, unknown>).value, 60) : "")).filter(Boolean);
+  return out.length > SCIM_GROUP_MEMBERS_MAX ? `A group holds at most ${SCIM_GROUP_MEMBERS_MAX} members.` : [...new Set(out)];
+};
+/** A group to create or replace, checked. */
+export function groupInput(b: Record<string, unknown>): GroupInput | string {
+  const displayName = str(b.displayName, 200); if (!displayName) return "displayName is required.";
+  const members = memberIds(b.members); if (typeof members === "string") return members;
+  return { displayName, externalId: str(b.externalId, 200) || null, members };
+}
+/** Applies a PatchOp to a group: Okta (`replace` with a value object, `add`/`remove` on `members`, `members[value eq "id"]`) and Microsoft
+ *  Entra (`Add`/`Remove` with path `members` and a value list, `Replace` of `displayName`). */
+export function applyGroupPatch(cur: GroupInput, body: Record<string, unknown>): GroupInput | string {
+  if (!Array.isArray(body.schemas) || !body.schemas.includes(SCIM_PATCH)) return "Send a PatchOp (urn:ietf:params:scim:api:messages:2.0:PatchOp).";
+  const ops = Array.isArray(body.Operations) ? body.Operations : null;
+  if (!ops || !ops.length || ops.length > 50) return "Operations must hold 1 to 50 operations.";
+  const next: GroupInput = { ...cur, members: [...cur.members] };
+  for (const raw of ops) {
+    const o = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
+    const op = String(o.op ?? "").toLowerCase(); const path = typeof o.path === "string" ? o.path.trim() : "";
+    if (!["add", "replace", "remove"].includes(op)) return `Unsupported operation "${String(o.op ?? "").slice(0, 20)}".`;
+    const one = /^members\[value eq "([^"]{1,60})"\]$/i.exec(path);
+    if (one) { if (op === "remove") next.members = next.members.filter((x) => x !== one[1]); else if (!next.members.includes(one[1])) next.members.push(one[1]); continue; }
+    if (path.toLowerCase() === "members") {
+      const ids = memberIds(o.value === undefined ? [] : Array.isArray(o.value) ? o.value : [o.value]); if (typeof ids === "string") return ids;
+      if (op === "remove") next.members = ids.length ? next.members.filter((x) => !ids.includes(x)) : [];
+      else if (op === "replace") next.members = ids;
+      else for (const id of ids) if (!next.members.includes(id)) next.members.push(id);
+      continue;
+    }
+    if (path.toLowerCase() === "displayname") { const v = str(o.value, 200); if (!v) return "displayName cannot be empty."; next.displayName = v; continue; }
+    if (path.toLowerCase() === "externalid") { next.externalId = op === "remove" ? null : str(o.value, 200) || null; continue; }
+    if (!path && o.value && typeof o.value === "object" && !Array.isArray(o.value)) {
+      const v = o.value as Record<string, unknown>;
+      if ("displayName" in v) { const n = str(v.displayName, 200); if (!n) return "displayName cannot be empty."; next.displayName = n; }
+      if ("externalId" in v) next.externalId = str(v.externalId, 200) || null;
+      if ("members" in v) { const ids = memberIds(v.members); if (typeof ids === "string") return ids; next.members = op === "add" ? [...new Set([...next.members, ...ids])] : ids; }
+      continue;
+    }
+    if (path === "id") continue; // Okta sends the group's own id back; it never changes
+    return `Unsupported path "${path.slice(0, 40)}".`;
+  }
+  if (next.members.length > SCIM_GROUP_MEMBERS_MAX) return `A group holds at most ${SCIM_GROUP_MEMBERS_MAX} members.`;
+  return next;
+}
+/** The display filter for groups: `displayName eq "…"` or `externalId eq "…"`. */
+export function parseGroupFilter(f: string | undefined): { attr: "displayName" | "externalId"; value: string } | null | "invalid" {
+  if (f === undefined || f.trim() === "") return null;
+  const m = /^\s*(displayName|externalId)\s+eq\s+"((?:[^"\\]|\\.){1,200})"\s*$/i.exec(f);
+  return m ? { attr: /^externalId$/i.test(m[1]) ? "externalId" : "displayName", value: m[2].replace(/\\(.)/g, "$1") } : "invalid";
+}
