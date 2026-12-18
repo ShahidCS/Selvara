@@ -29,7 +29,7 @@ import { onCommitted } from "./ws/common";
 import type { Answer } from "./ws/questionnaires";
 import { WsConflict, WsRefused, cursorOf, type Actor, type Rec, type ScanCursor, type WsTx } from "./ws/store";
 import { logFailure, logSecurityEvent } from "./errors";
-import { accountFor, accountsOf, activity, personAccess, blockedBy, botAnswer, labelOf, NEEDS_PERSON, pageView, settings, visitorKey, type Chat, type Resource, type Settings, type TrustRequest } from "./ws/trust";
+import { accountFor, accountsOf, activity, liveAccess, blockedBy, botAnswer, labelOf, NEEDS_PERSON, pageView, settings, visitorKey, type Chat, type Resource, type Settings, type TrustRequest } from "./ws/trust";
 import { isNdaDoc, NDA_DOCS, sectionsOf } from "@/lib/trustSections";
 import { companyClosing } from "./closing";
 import { FILE_AS, type FileAs } from "@/lib/fileAccess";
@@ -123,7 +123,7 @@ const request = guard(async (d, r) => {
     if (!sectionsOf((await settings(t)).data.sections).documents) bad(NO_DOC, 404);
     const rid = s(r.body.resourceId, 20); const rec = rid ? await t.get<Resource>("trust-resource", rid) : null;
     const mine = accountFor(await accountsOf(d, t), visitorKey(d, v.email));
-    if (rid && (!rec || (isNdaDoc(rec.data.access) && !personAccess(mine?.person).includes(rec.id)))) bad(NO_DOC, 404); // GAP-061: per person
+    if (rid && (!rec || (isNdaDoc(rec.data.access) && !liveAccess(mine?.person, t.now).includes(rec.id)))) bad(NO_DOC, 404); // GAP-061: per person; phase 3a: until it ends
     // paging phase 1b: counted by address and hour, and by status, in every request of the company (never a list cut at 5,000)
     if ((await t.count("trust-request", { who: v.email, atMs: { gt: t.now - HOUR } })) >= 3) bad("Too many requests. Please wait an hour before trying again.", 429);
     if (rec) return { queued: false, why: rec.data.access === "Public" ? "This document is public: open it directly." : "You already have access to this document." };
@@ -163,7 +163,7 @@ const docFile = guard(async (d, r) => {
     const rec = (await t.get<Resource>("trust-resource", s(r.path[3], 20))) ?? bad(NO_DOC, 404); const x = rec.data;
     if (x.access !== "Public") {
       const me = verified(v); const mine = accountFor(await accountsOf(d, t), visitorKey(d, me.email));
-      if (!mine || !personAccess(mine.person).includes(x.id)) bad(NO_DOC, 404); // GAP-061: granted to this visitor
+      if (!mine || !liveAccess(mine.person, t.now).includes(x.id)) bad(NO_DOC, 404); // GAP-061: granted to this visitor; phase 3a: until it ends
       if (!x.file) bad("No file has been attached to this document yet.", 404);
       if (!mine!.person.nda) bad("Accept the NDA first.", 403);
     }

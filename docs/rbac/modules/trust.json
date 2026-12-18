@@ -703,7 +703,7 @@
         },
         {
           "file": "front-end/src/server/ws/trust.ts",
-          "find": "if (!mine || !personAccess(mine.person).includes(x.id)) missing(\"Resource\");",
+          "find": "if (!mine || !liveAccess(mine.person, t.now).includes(x.id)) missing(\"Resource\");",
           "what": "NDA documents only when granted to this person"
         },
         {
@@ -1294,7 +1294,7 @@
         },
         {
           "file": "front-end/src/server/ws/trust.ts",
-          "find": "if (!mine || !personAccess(mine.person).includes(x.id)) missing(\"Resource\");",
+          "find": "if (!mine || !liveAccess(mine.person, t.now).includes(x.id)) missing(\"Resource\");",
           "what": "granted to this person (404 otherwise)"
         },
         {
@@ -1348,7 +1348,7 @@
         },
         {
           "file": "front-end/src/server/ws/trust.ts",
-          "find": "if (!mine || !personAccess(mine.person).includes(x.id)) missing(\"Resource\");",
+          "find": "if (!mine || !liveAccess(mine.person, t.now).includes(x.id)) missing(\"Resource\");",
           "what": "granted to this person (404 otherwise)"
         },
         {
@@ -1428,12 +1428,12 @@
         },
         {
           "file": "front-end/src/server/ws/trust.ts",
-          "find": "const granted = new Set(personAccess(mine?.person));",
+          "find": "const granted = new Set(liveAccess(mine?.person, t.now));",
           "what": "names and opening follow the person's own grants"
         },
         {
           "file": "front-end/src/server/trustpublic.ts",
-          "find": "if (!mine || !personAccess(mine.person).includes(x.id)) bad(NO_DOC, 404);",
+          "find": "if (!mine || !liveAccess(mine.person, t.now).includes(x.id)) bad(NO_DOC, 404);",
           "what": "the public page too"
         },
         {

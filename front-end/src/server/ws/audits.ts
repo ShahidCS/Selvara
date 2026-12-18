@@ -194,7 +194,7 @@ export async function assertNotFrozen(d: Deps, actor: Actor, kind: FrozenKind, i
 const needsReason = (a: Audit) => a.findings.some(isOpenFinding) || a.pbc.some((p) => p.status !== "Received");
 
 /** Access that ran out ends by itself, once, recorded by the system, for the lead and every assigned auditor; each of them is told. */
-async function sweepAudits(t: WsTx) {
+export async function sweepAudits(t: WsTx) {
   const today = isoDayOf(t.now);
   for (const rec of await t.list<Audit>("audit")) {
     const a = rec.data;

@@ -154,7 +154,7 @@ describe("NDA per person and stable references (F1-02)", () => {
     expect((await call("GET", `trust-public/acme-eu/files/${soc.id}/download`, {}, a)).status).toBe(200);
     expect(body<{ error: string }>(await call("GET", `trust-public/acme-eu/files/${soc.id}/download`, {}, b))).toEqual({ error: "Accept the NDA first." });
     expect((await page(b)).visitor!.account!.nda).toBe("Pending");
-    expect((await data()).accounts[0].people).toEqual([{ email: "ana@customer.example", nda: expect.stringMatching(/^Accepted /), access: ["SOC 2 report"] }, { email: "ben@customer.example", nda: "Pending", access: ["SOC 2 report"] }]); // each granted it (GAP-061)
+    expect((await data()).accounts[0].people).toEqual([{ email: "ana@customer.example", nda: expect.stringMatching(/^Accepted /), access: ["SOC 2 report"], until: expect.stringMatching(/^\d{4}-\d\d-\d\d$/) }, { email: "ben@customer.example", nda: "Pending", access: ["SOC 2 report"], until: expect.stringMatching(/^\d{4}-\d\d-\d\d$/) }]); // each granted it (GAP-061)
     expect((await call("POST", "trust-public/acme-eu/nda", {}, b)).status).toBe(200);
     expect((await call("GET", `trust-public/acme-eu/files/${soc.id}/download`, {}, b)).status).toBe(200);
     // the address is not the stored reference: the account keeps a keyed hash for each visitor

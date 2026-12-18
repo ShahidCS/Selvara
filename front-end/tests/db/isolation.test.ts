@@ -2255,6 +2255,35 @@ describe.runIf(!!URL_)("tenant isolation in the database (row level security)", 
     });
   });
 
+  describe("outside access (0038)", () => {
+    const E = randomUUID(); const eva = randomUUID(); const oli = randomUUID(); const ada = randomUUID();
+    let dir: PgDirectory;
+    beforeAll(async () => {
+      dir = new PgDirectory(app);
+      for (const [id, email, person] of [[eva, "eva@e.example.test", "Eva Moss"], [oli, "oli@e.example.test", "Oli Park"], [ada, "ada@e.example.test", "Ada Lin"]]) {
+        await admin.query("insert into auth.users (id, email) values ($1, $2)", [id, email]);
+        await admin.query("insert into public.profiles (id, email, person, status, requested_ms) values ($1, $2, $3, 'Active', $4)", [id, email, person, now]);
+      }
+      await admin.query("insert into public.tenants (id, ref, name, created_ms) values ($1, 'cust-out', 'Company E', $2)", [E, now]);
+      await admin.query("insert into public.memberships (tenant_id, user_id, role, status, created_ms) values ($1, $2, 'employee', 'Active', $5), ($1, $3, 'auditor', 'Active', $5), ($1, $4, 'admin', 'Active', $5)", [E, eva, oli, ada, now]);
+    });
+    it("records a member's activity at most once an hour, and lists it", async () => {
+      await dir.touchMember(E, eva, now);
+      await dir.touchMember(E, eva, now + 600_000); // within the hour: unchanged
+      expect((await dir.members(E, eva, "Active")).find((m) => m.userId === eva)!.lastActive).toBe(now);
+      await dir.touchMember(E, eva, now + 3_700_000);
+      expect((await dir.members(E, eva, "Active")).find((m) => m.userId === eva)!.lastActive).toBe(now + 3_700_000);
+    });
+    it("the system ends an External Auditor's membership, with no person as decider, and never an admin's or another role's", async () => {
+      const entry = (target: string): AuditRow => ({ at: now, actor: "System", actorId: null, tenantId: E, action: "member.auditor.expired", target, cat: "Access", space: "ws", ip: "system" });
+      expect(await dir.expireMember(E, eva, "auditor", "No live engagement", now, entry("wrong role"))).toBe(false);
+      expect(await dir.expireMember(E, ada, "admin", "No live engagement", now, entry("an admin"))).toBe(false);
+      expect(await dir.expireMember(E, oli, "auditor", "No live engagement for 30 days", now, entry("Oli Park"))).toBe(true);
+      expect((await admin.query("select status, decided_by from public.memberships where tenant_id = $1 and user_id = $2", [E, oli])).rows[0]).toEqual({ status: "Removed", decided_by: null });
+      expect((await admin.query("select count(*)::int as n from public.audit_log where tenant_id = $1 and action = 'member.auditor.expired'", [E])).rows[0].n).toBe(1);
+    });
+  });
+
   describe("schema check and request context", () => {
     it("works at the current schema and fails closed when the database is older than the code", async () => {
       expect(await app.schemaVersion()).toBe(SCHEMA_VERSION);

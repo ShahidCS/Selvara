@@ -48,6 +48,15 @@
       "reason": "Browser-support data licensed CC-BY-4.0 (attribution). Data only, not executable code. Build-time only, not in the shipped output (same CI check). Attribution is in THIRD_PARTY_NOTICES.md, generated and checked in CI. See docs/security/EXCEPTIONS.md EX-03.",
       "owner": "@ShahidCS",
       "review_by": "2027-05-09"
+    },
+    {
+      "package": "pako",
+      "licenses": [
+        "Zlib"
+      ],
+      "reason": "Compression used by pdf-lib (owner-approved 2026-12-18) to stamp protected downloads on the server. pako is MIT AND Zlib; Zlib is a permissive licence (OSI-approved) whose only conditions are not to misrepresent the origin and to keep its notice in altered source. The package is not modified; its notice is in THIRD_PARTY_NOTICES.md. See docs/security/EXCEPTIONS.md EX-10.",
+      "owner": "@ShahidCS",
+      "review_by": "2027-06-18"
     }
   ],
   "_scope": "Applies to the PRODUCT (front-end/package-lock.json) only. The deploy tooling in .github/vercel-cli is build-time tooling that is never distributed."

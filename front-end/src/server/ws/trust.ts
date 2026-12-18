@@ -32,7 +32,9 @@ import { createHmac } from "node:crypto";
 import { DOMAIN_RE, isoDayOf, trustManageBlock } from "@/lib/rulesWs";
 import { isNdaDoc, isTrustSection, NDA_DOCS, sectionLabel, sectionsOf, visibleDocs, type TrustSection, type TrustSections } from "@/lib/trustSections";
 import type { Deps } from "../types";
-import { approvalsView, err, invalid, membersOf, missing, namesOf, ok, refuse, str, sweepApprovals, txt, wsRoute, type WsHelpers } from "./common";
+import { approvalsView, err, invalid, membersOf, missing, namesOf, ok, refuse, str, sweepApprovals, txt, wsRoute, governanceIn, type WsHelpers } from "./common";
+import { settingOf } from "@/lib/governance";
+const DAY_MS = 86_400_000;
 import type { Company } from "../directory";
 import type { Control } from "./assurance";
 import { acceptUpload, uploadLimitMb, type ScanRecord } from "../upload";
@@ -49,9 +51,13 @@ import type { FileSurfaceDef } from "../files/routes";
 export interface Resource { id: string; name: string; access: "Public" | "On request, NDA"; status: "Active"; editedBy: string; editedById: string; approvedBy?: string; at: string; file?: { path: string; name: string; size: number; type: string; /** WS5 */ sha256?: string; scan?: ScanRecord } }
 /** One viewer of an account: `key` is `u:<user id>` for a member or `e:<keyed hash of the address>` for a visitor; `email` is for display
  *  and email only. `nda`: when and by whom this viewer accepted the NDA. */
-export interface Person { key: string; email: string; nda?: { at: string; by: string }; /** GAP-061: the document ids granted to this person */ access?: string[] }
+export interface Person { key: string; email: string; nda?: { at: string; by: string }; /** GAP-061: the document ids granted to this person */ access?: string[];
+  /** Phase 3a: when this person's grant ends (UTC ms; trust.grantDays from the latest approval). Missing on a grant from before: no end until
+   *  the scheduler (job 19) gives it one. */ until?: number; /** the warning email was sent for this `until` */ warnedFor?: number }
 /** The document ids granted to this viewer (GAP-061: per person, never the account's). */
 export const personAccess = (p: Person | undefined | null): string[] => (Array.isArray(p?.access) ? p!.access : []);
+/** What this viewer may open now: nothing once their grant has ended (phase 3a), even before the scheduler clears it. */
+export const liveAccess = (p: Person | undefined | null, now: number): string[] => (p?.until !== undefined && p.until <= now ? [] : personAccess(p));
 /** `access` holds document ids: the union of what its people were granted (display only, GAP-061); `viewers` the addresses (display).
  *  `nda`/`ndaBy` are from before F1-02 and open nothing any more. */
 export interface Account { id: string; company: string; domain: string; nda: string; ndaBy?: string; viewers: string[]; people?: Person[]; access: string[]; status: "Active" | "Revoked"; revokeReason?: string }
@@ -137,7 +143,7 @@ export interface PageView {
 export async function pageView(d: Deps, t: WsTx, key: string | null) {
   const s = (await settings(t)).data; const sec = sectionsOf(s.sections);
   const docs = (await t.list<Resource>("trust-resource")).map((x) => x.data);
-  const mine = key ? accountFor(await accountsOf(d, t), key) : null; const granted = new Set(personAccess(mine?.person)); // GAP-061: this viewer's own
+  const mine = key ? accountFor(await accountsOf(d, t), key) : null; const granted = new Set(liveAccess(mine?.person, t.now)); // GAP-061: this viewer's own; phase 3a: until it ends
   const view: PageView = { chatbot: s.chatbot };
   if (sec.faq) view.faq = (await t.list<Answer>("answer")).map((x) => x.data).filter((x) => x.verified).map((x) => ({ q: x.q, a: x.a }));
   if (sec.subprocessors) view.subprocessors = (await t.list<Vendor>("vendor")).map((x) => x.data).filter((v) => v.data && v.gate === "Approved").map((v) => ({ name: v.name, purpose: v.cat }));
@@ -253,7 +259,7 @@ export function trustRoutes(h: WsHelpers) {
     return {
       resources, public: pub, filesConfigured: d.files.configured, uploadMax: uploadLimitBytes(await uploadLimitMb(t)),
       accounts: (await accountsOf(d, t)).map(({ data: a }) => {
-        const people = (a.people ?? []).map((p) => ({ email: p.email, nda: p.nda ? `Accepted ${p.nda.at}` : "Pending", access: personAccess(p).map(nameOf).filter(Boolean) })); const n = people.filter((p) => p.nda !== "Pending").length;
+        const people = (a.people ?? []).map((p) => ({ email: p.email, nda: p.nda ? `Accepted ${p.nda.at}` : "Pending", access: personAccess(p).map(nameOf).filter(Boolean), ...(p.until !== undefined ? { until: isoDayOf(p.until) } : {}) })); const n = people.filter((p) => p.nda !== "Pending").length;
         return { id: a.id, company: a.company, domain: a.domain, status: a.status, revokeReason: a.revokeReason, viewers: people.map((p) => p.email), people,
           nda: n ? `Accepted by ${n} of ${people.length}` : "Pending", access: a.access.map(nameOf).filter(Boolean), accessIds: a.access };
       }),
@@ -274,7 +280,7 @@ export function trustRoutes(h: WsHelpers) {
   /* ----- administration ----- */
   const approve = wsRoute(h, "trust", async (d, r, c) => {
     refuse(trustManageBlock(c.actor.role)); const me = c.actor;
-    const ms = await membersOf(d, me); // read before the unit of work (connGuard.ts)
+    const ms = await membersOf(d, me); const grantDays = settingOf<number>(await governanceIn(d, me), "trust.grantDays"); // read before the unit of work (connGuard.ts)
     // a refusal for a blocked domain is recorded: that unit of work commits, then the refusal is answered
     const out = await tx(d, c, async (t) => {
       const rec = (await t.get<TrustRequest>("trust-request", str(r.path[3], 20))) ?? missing("Request"); const q = rec.data;
@@ -292,21 +298,23 @@ export function trustRoutes(h: WsHelpers) {
       const grant = await grantOf(t, q, r.body.resourceIds);
       q.status = "Approved"; q.by = me.name; q.byId = me.id; q.decidedAt = isoDayOf(t.now); q.granted = grant.ids; await t.update("trust-request", rec.id, q, rec.version);
       const key = q.whoId ? memberKey(q.whoId) : visitorKey(d, q.who);
+      const until = t.now + grantDays * DAY_MS;
       const acc = (await accountsOf(d, t)).find((x) => x.data.domain === domainOf(q.who)); let fresh = true;
       if (acc) {
         const a = acc.data; const people = a.people ?? [];
         if (a.status === "Revoked") { a.status = "Active"; a.nda = "Pending"; delete a.ndaBy; a.access = []; people.length = 0; } // a revoked account starts over
         // GAP-061: the chosen documents go to the requester only; nobody else on the account receives them
         const p = people.find((x) => x.key === key);
-        if (p) { fresh = !p.nda; p.email = q.who; p.access = [...new Set([...personAccess(p), ...grant.ids])]; } else people.push({ key, email: q.who, access: [...grant.ids] });
+        // phase 3a: an approval (re)starts this person's period (trust.grantDays); what they held before ends with it
+        if (p) { fresh = !p.nda; p.email = q.who; p.access = [...new Set([...liveAccess(p, t.now), ...grant.ids])]; p.until = until; delete p.warnedFor; } else people.push({ key, email: q.who, access: [...grant.ids], until });
         a.people = people; a.access = [...new Set(people.flatMap(personAccess))]; a.viewers = people.map((x) => x.email); await t.update("trust-account", acc.id, a, acc.version);
       } else {
         const id = `TA-${await t.next("trust-account", 0)}`;
-        await t.insert("trust-account", id, { id, company: q.company, domain: domainOf(q.who), nda: "Pending", viewers: [q.who], people: [{ key, email: q.who, access: [...grant.ids] }], access: grant.ids, status: "Active" } satisfies Account);
+        await t.insert("trust-account", id, { id, company: q.company, domain: domainOf(q.who), nda: "Pending", viewers: [q.who], people: [{ key, email: q.who, access: [...grant.ids], until }], access: grant.ids, status: "Active" } satisfies Account);
       }
       const names = grant.names.join(", ");
-      await t.audit("trust.access.approved", `${q.id}: ${q.company} → ${names}, granted to the requester only`, "Policy");
-      await t.notify(q.whoId, `Your request for ${q.resource} was approved: ${names}.${fresh ? " Accept the NDA on the Trust Center to open them." : ""}`);
+      await t.audit("trust.access.approved", `${q.id}: ${q.company} → ${names}, granted to the requester only, until ${isoDayOf(until)}`, "Policy");
+      await t.notify(q.whoId, `Your request for ${q.resource} was approved: ${names}, until ${isoDayOf(until)}.${fresh ? " Accept the NDA on the Trust Center to open them." : ""}`);
       return { who: q.who, visitor: !q.whoId, resource: names, page: (await settings(t)).data.publicPage };
     });
     if (out === "blocked") return err(403, "Blocked domain: this request cannot be approved.");
@@ -444,7 +452,7 @@ export function trustRoutes(h: WsHelpers) {
     const rid = str(b.resourceId, 20); const rec = rid ? await t.get<Resource>("trust-resource", rid) : null;
     const mine = accountFor(await accountsOf(d, t), memberKey(me.id));
     // naming a document under NDA that is not granted to them answers as if it did not exist (no probing of ids or names)
-    if (rid && (!rec || (isNdaDoc(rec.data.access) && !personAccess(mine?.person).includes(rec.id)))) missing("Resource");
+    if (rid && (!rec || (isNdaDoc(rec.data.access) && !liveAccess(mine?.person, t.now).includes(rec.id)))) missing("Resource");
     const em = await emailOf(d, me.id); if (!em) invalid("Your account has no email address.");
     // paging phase 1b: counted by person and hour, and by status, in every request of the company (never a list cut at 5,000)
     if ((await t.count("trust-request", { whoId: me.id, atMs: { gt: t.now - 3600_000 } })) >= 3) invalid("Too many requests. Please wait an hour before trying again.");
@@ -514,7 +522,7 @@ export const trustFiles: FileSurfaceDef = {
       if (!sectionsOf((await settings(t)).data.sections).documents) missing("Resource");
       if (x.access !== "Public") {
         const mine = accountFor(await accountsOf(d, t), memberKey(a.id));
-        if (!mine || !personAccess(mine.person).includes(x.id)) missing("Resource"); // GAP-061: granted to this person
+        if (!mine || !liveAccess(mine.person, t.now).includes(x.id)) missing("Resource"); // GAP-061: granted to this person; phase 3a: until it ends
         if (!x.file) invalid("No file has been attached to this document yet.");
         if (!mine!.person.nda) refuse("Accept the NDA first.");
       }

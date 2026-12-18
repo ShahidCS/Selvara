@@ -255,7 +255,7 @@ describe("Trust Center documents are granted per person, not per customer accoun
     const acc = (await data()).accounts[0];
     expect(acc.people.map((p) => `${p.email}: ${p.access.join(", ")}`)).toEqual(["ana@customer.example: SOC 2 report", "ben@customer.example: Pen test summary"]);
     expect(acc.access.sort()).toEqual(["Pen test summary", "SOC 2 report"]); // the union, for display
-    expect(log("trust.access.approved").map((x) => x.target)).toEqual([expect.stringMatching(/SOC 2 report, granted to the requester only$/), expect.stringMatching(/Pen test summary, granted to the requester only$/)]);
+    expect(log("trust.access.approved").map((x) => x.target)).toEqual([expect.stringMatching(/SOC 2 report, granted to the requester only, until \d{4}-\d\d-\d\d$/), expect.stringMatching(/Pen test summary, granted to the requester only, until \d{4}-\d\d-\d\d$/)]);
   });
   it("a member viewer in the workspace sees and opens only what was granted to them", async () => {
     const { data, casey, soc, pen, grant, visit } = await setup();

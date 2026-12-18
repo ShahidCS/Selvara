@@ -3,7 +3,7 @@
 import { scalarText } from "@/server/text";
 import { validTimeZone } from "@/lib/rulesWs";
 import { AUDITOR_READ_MODS, deciderBase, dutiesOf } from "@/lib/duties";
-import type { Tier } from "@/lib/governance";
+import { effectiveAll, type SettingValue, type Tier } from "@/lib/governance";
 import roles from "@/data/roles.json";
 import { REAUTH_MS } from "@/lib/accountSecurity";
 import type { Ctx, Req, Res } from "../core";
@@ -174,4 +174,9 @@ export async function sweepApprovals(t: WsTx, kinds: string[], clock: () => numb
     if (batch.length < SWEEP_BATCH) break;
   }
   return out;
+}
+
+/** The company's governance settings in force (migrations 0035), read before a unit of work (connGuard.ts). */
+export async function governanceIn(d: Deps, a: { tenantId: string; id: string }): Promise<Record<string, SettingValue>> {
+  const g = await d.dir.governanceOf(a.tenantId, a.id); return effectiveAll(g.platform, g.company);
 }

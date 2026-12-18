@@ -440,3 +440,18 @@ Slice 2c: `GET auth/session` lists the effective duties, and the screens open th
 
 Open for compliance review: whether Control Owner + Control Tester should be refused per control set rather than per person; whether removing Risk Committee membership should also need a second admin.
 
+## 26. Outside and privileged access ends by itself (phase 3a; review section 13.5; draft for compliance review)
+
+The periods are company settings (Team & Rules › Governance, areas "Outside access" and "Access"), changed as every setting is: tightening at once, loosening with a reason and a second admin, within the plan tier's limits.
+
+| Access | Setting (Standard / Regulated; Regulated limit) | Warning | At the end | Who decides the end |
+|---|---|---|---|---|
+| Trust Center documents under NDA, per person | `trust.grantDays` 90 / 90; ≤ 180 | Email (visitor) or notice (member), 14 days before | Access cleared; the person asks again; a new approval starts the period again | The scheduler (job 19); an admin's approval renews |
+| Vendor questionnaire link | `vendor.linkDays` 30 / 14 | Email to the contact 7 and 2 days before; notice to the sender at 2 days | The link stops working (as before); the company sends a new one | The scheduler (job 20) reminds; the link's own end applies |
+| External Auditor engagement access | The engagement's chosen end (≤ 180 days, unchanged) | Notice at the end | Ended as before, now also daily without anyone opening the engagement | The scheduler (job 18) |
+| External Auditor membership with no live engagement | `auditor.idleDays` 30 / 14 | Notice to the auditor and the admins 7 days before | The membership ends, decided by the system (no person) | The scheduler (job 18); never an admin's membership |
+| Privileged access grant (admin level or privileged system) | `access.privilegedDays` 90 / 30; ≤ 90 | Notice to the holder 7 days before | The grant is removed; the admins confirm removal in the source system | The scheduler (job 16) |
+| Dormant member | `member.dormantDays` 60 / 45 | — | Flagged to the admins only | The admins (People, Offboard, with four-eyes where the role needs it) |
+
+A record from before this phase has no end date: the first run dates it, never less than the warning period ahead, so nobody loses access without a warning. Not yet: invitation lifetime as a setting (72 h, unchanged), recertification of standard access (job 15) and deactivating a dormant member automatically.
+

@@ -342,6 +342,9 @@ const sessionInfo: H = async (d, r) => {
   const company = c.a.company && !c.a.platform ? await companyZone(d, { id: c.p.id, name: c.p.person, role: c.a.role, tenantId: c.a.company.id, ip: r.ip }).catch(() => null) : null;
   const timeZone = { user: await userZone(d, c.p.id), company };
   // duties (0037): what the screens may show beyond the role (an Internal Auditor's read-only modules); the server checks every request again
+  if (c.a.company && !c.a.platform) { // phase 3a (0038): the member was active (dormant accounts, job 17); never blocks the session
+    try { await d.dir.touchMember(c.a.company.id, c.p.id, d.now()); } catch (e) { logFailure("auth/session (activity)", e); }
+  }
   const f = c.a.company && !c.a.platform ? await d.dir.dutyFacts(c.a.company.id, c.p.id) : null;
   const duties = f ? dutiesOf(c.a.role, f.duties, f.tier === "regulated" ? "regulated" : "standard").effective : [];
   return ok({ roleId: c.a.role, who: c.p.person, company: companyView(c.a.company), companies, timeZone, duties, ...(c.a.closing ? { closing: c.a.closing } : {}) }); // GAP-077: the export window

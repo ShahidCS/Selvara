@@ -15,6 +15,7 @@ Review the whole register at least quarterly and whenever a "Review when" trigge
 | EX-07 | No GitHub Advanced Security (private repository, current plan) | @ShahidCS | If the repository moves to an organisation with Advanced Security, or becomes public |
 | EX-08 | No environment approval gate and no rulesets (private repository, free plan) | @ShahidCS | **Closed 2026-11-26** (public repository; rulesets active; production approval proven by v0.3.3). Reopens if the repository goes private on the free plan |
 | EX-09 | No build-provenance or SBOM attestations (user-owned private repository) | @ShahidCS | If the repository becomes public or moves to an organisation whose plan supports attestations |
+| EX-10 | Zlib licence of `pako` (a `pdf-lib` dependency) | @ShahidCS | 2027-06-18, or when legal confirms Zlib for the allow list |
 
 ## EX-01 Sole-maintainer review and approval
 
@@ -249,3 +250,16 @@ built by this repository's workflow from a given commit. Without it, a recipient
 **Exit.** Make the repository public, or move it to an organisation on a plan that supports attestations, then delete the
 variable `ATTESTATIONS_ENABLED` (the steps default to on). Run `gh attestation verify` on the next release to confirm.
 **Do not describe releases as having verifiable provenance to customers while this exception is open.**
+
+## EX-10 Zlib licence of `pako`
+
+**What.** `pdf-lib` (owner-approved 2026-12-18 for stamping protected downloads on the server, role journeys review
+13.6) depends on `pako`, licensed MIT AND Zlib. Zlib is not on the allow list, so `check-licenses.mjs` fails without
+this exception.
+
+**Why acceptable.** Zlib is permissive and OSI-approved, with no copyleft: the conditions are not to misrepresent the
+origin of the software and to keep the notice in altered source. `pako` is used unmodified, and its notice is in
+`THIRD_PARTY_NOTICES.md` (generated and checked in CI). The exception names this package only; the allow list is unchanged.
+
+**Exit.** Legal confirms Zlib for the allow list (then move it there and delete the exception), or by the review date.
+

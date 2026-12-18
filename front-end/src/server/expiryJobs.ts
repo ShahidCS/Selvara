@@ -1,0 +1,164 @@
+/* Server-only. Outside and privileged access that ends by itself (phase 3a; ROLE_JOURNEYS_REVIEW.md sections 13.4 jobs 16 to 20 and 13.5;
+   DECISIONS.md "Role journeys review" item 5). Run by the scheduler (server/scheduler.ts), daily, one company at a time, as "System".
+   - The periods are the company's governance settings (lib/governance.ts, area "Outside access" and "Access"), within its plan tier's limits.
+   - Every warning goes once per end date (a `job-stamp`, or `warnedFor` on the record); every end is recorded in the company's audit log.
+   - A record from before this phase has no end date: the first run gives it one, never less than the warning period ahead, so nobody loses
+     access without being warned first.
+   - Emails and the end of a membership run after the job's unit of work committed (`JobCtx.after`): a failed or conflicting run sends nothing.
+   Recommendations, for compliance review. */
+import { settingOf } from "@/lib/governance";
+import { isoDayOf, isPrivilegedLevel, isPrivilegedSystem } from "@/lib/rulesWs";
+import type { Deps } from "./types";
+import { sendMail, maskEmail, type Template } from "./mail";
+import { once } from "./jobStamp";
+import type { Rec, WsTx } from "./ws/store";
+import type { Grant } from "./ws/people";
+import { adminSystems } from "./ws/access";
+import { settings as trustSettings, personAccess, type Account } from "./ws/trust";
+import { live as auditLive, sweepAudits, type Audit } from "./ws/audits";
+import { OPEN_Q } from "./ws/vendors";
+import type { PortalQuestionnaire } from "./vendorportal";
+
+const DAY = 86_400_000;
+/** Warnings before the end (review section 13.5). */
+export const WARN_DAYS = { grant: 7, trust: 14, auditor: 7, vendorLink: [7, 2] } as const;
+
+/** What a company's job gets (the scheduler reads it before the unit of work, connGuard.ts). */
+export interface ExpiryCtx {
+  tenantId: string; company: string;
+  members: { id: string; name: string; role: string; email: string; since: number; decidedAt?: number; lastActive?: number }[];
+  settings: Record<string, string | number>;
+  /** Work for after the unit of work committed (emails, ending a membership). */ after: ((d: Deps) => Promise<void>)[];
+}
+const day = (ms: number) => isoDayOf(ms);
+const mail = (c: ExpiryCtx, to: string, m: Template) => c.after.push((d) => sendMail(d, to, m, { tenantId: c.tenantId, actor: "System", ip: "system" }).then(() => undefined));
+const admins = (c: ExpiryCtx) => c.members.filter((m) => m.role === "admin");
+
+/** Job 16: a privileged access grant ends after access.privilegedDays; the holder is told 7 days before, and the admins when it ends. */
+export async function accessGrantExpiry(t: WsTx, c: ExpiryCtx): Promise<number> {
+  const days = settingOf<number>(c.settings, "access.privilegedDays"); const admin = await adminSystems(t); let n = 0;
+  const privileged = (g: Grant) => isPrivilegedLevel(String(g.level ?? "")) || isPrivilegedSystem(String(g.system ?? "")) || admin.has(String(g.system ?? "").toLowerCase());
+  const recs: Rec<Grant>[] = []; // every grant is read (paging: in batches), and the privileged ones decided here
+  await t.scan<Grant>("grant", {}, (b) => { recs.push(...b.filter((r) => r.data.status === "Active" && privileged(r.data))); }, { batch: 1000 });
+  for (const rec of recs) {
+    const g = rec.data;
+    const what = `${g.user} → ${g.system} (${g.level})`;
+    if (g.until === undefined) {
+      const fromGrant = (Date.parse(g.granted) || t.now) + days * DAY;
+      g.until = Math.max(fromGrant, t.now + WARN_DAYS.grant * DAY); await t.update("grant", rec.id, g, rec.version);
+      await t.audit("access.grant.expiry.set", `${what}: privileged access ends ${day(g.until)} (${days} days, unless granted again)`, "Access", true); n++;
+    } else if (g.until <= t.now) {
+      await t.remove("grant", rec.id, rec.version);
+      await t.audit("access.grant.expired", `${what}: privileged access ran out on ${day(g.until)}; follow-up: confirm removal in the source system`, "Access", true);
+      if (g.userId) await t.notify(g.userId, `Your privileged access to ${g.system} (${g.level}) ended on ${day(g.until)}. Ask for it again if you still need it.`);
+      for (const m of admins(c)) await t.notify(m.id, `Privileged access ran out: ${what}. Confirm it is removed in ${g.system}.`, "/ws/access");
+      n++;
+    } else if (g.until - t.now <= WARN_DAYS.grant * DAY && g.warnedFor !== g.until) {
+      g.warnedFor = g.until; await t.update("grant", rec.id, g, rec.version);
+      if (g.userId) await t.notify(g.userId, `Your privileged access to ${g.system} (${g.level}) ends on ${day(g.until)}. Ask for it again if you still need it.`, "/ws/access");
+      n++;
+    }
+  }
+  return n;
+}
+
+/** Job 17: a member who has not signed in for member.dormantDays is flagged to the admins, once per period of inactivity. External Auditors
+ *  are job 18's. Nobody leaves by this job: the admins decide (People, Offboard), with four-eyes where the role needs it. */
+export async function dormantMembers(t: WsTx, c: ExpiryCtx): Promise<number> {
+  const days = settingOf<number>(c.settings, "member.dormantDays"); let n = 0;
+  for (const m of c.members) {
+    if (m.role === "auditor") continue;
+    const last = m.lastActive ?? m.decidedAt ?? m.since;
+    if (t.now - last < days * DAY || !(await once(t, `dormant:${m.id}:${last}`))) continue;
+    await t.audit("member.dormant.flagged", `${m.name} (${m.role}): no sign-in since ${day(last)}, ${days} days or more`, "Access", true);
+    for (const a of admins(c)) if (a.id !== m.id) await t.notify(a.id, `${m.name} has not signed in since ${day(last)}. Decide in People whether they still need access.`, "/ws/people");
+    n++;
+  }
+  return n;
+}
+
+/** A day ("2026-01-31") or a stamp ("2026-01-31 23:59") as the UTC instant it ends; 0 when unreadable. */
+const endMs = (v: string | undefined) => { if (!v) return 0; const x = Date.parse(v.length === 10 ? `${v}T23:59:59Z` : `${v.replace(" ", "T")}:00Z`); return Number.isFinite(x) ? x : 0; };
+/** When each auditor's last engagement access ended, and who still has live access. */
+function auditorEnds(audits: Audit[], now: number) {
+  const today = isoDayOf(now); const liveIds = new Set<string>(); const last = new Map<string, number>();
+  const seen = (id: string | undefined, at: number) => { if (id) last.set(id, Math.max(last.get(id) ?? 0, at)); };
+  for (const a of audits) {
+    const x = a.access; if (x.status === "none") continue;
+    const end = Math.min(x.untilAt ?? endMs(x.until), x.status === "ended" && x.endedAt ? endMs(x.endedAt) : Infinity);
+    if (auditLive(a, today, now)) { if (x.auditorId) liveIds.add(x.auditorId); for (const m of x.team ?? []) if (!m.endedAt) liveIds.add(m.auditorId); }
+    seen(x.auditorId, end);
+    for (const m of x.team ?? []) seen(m.auditorId, m.endedAt ? Math.min(end, endMs(m.endedAt)) : end);
+  }
+  return { liveIds, last };
+}
+/** Job 18: engagement access that ran out ends (as when the engagement is opened), and an External Auditor with no live engagement leaves
+ *  the company after auditor.idleDays (they and the admins are told 7 days before). */
+export async function auditorAccess(t: WsTx, c: ExpiryCtx): Promise<number> {
+  await sweepAudits(t);
+  const days = settingOf<number>(c.settings, "auditor.idleDays"); let n = 0;
+  const { liveIds, last } = auditorEnds((await t.list<Audit>("audit")).map((r) => r.data), t.now);
+  for (const m of c.members.filter((x) => x.role === "auditor" && !liveIds.has(x.id))) {
+    const idleFrom = Math.max(last.get(m.id) ?? 0, m.decidedAt ?? m.since); const ends = idleFrom + days * DAY;
+    if (t.now >= ends) {
+      if (!(await once(t, `auditor-end:${m.id}:${ends}`))) continue;
+      const reason = `No live engagement for ${days} days (since ${day(idleFrom)})`;
+      c.after.push(async (d) => {
+        await d.dir.expireMember(c.tenantId, m.id, "auditor", reason, d.now(), { at: d.now(), actor: "System", actorId: null, tenantId: c.tenantId, action: "member.auditor.expired", target: `${m.name}: ${reason}`, cat: "Access", space: "ws", ip: "system" });
+      });
+      for (const a of admins(c)) await t.notify(a.id, `${m.name}'s External Auditor membership ended: ${reason.toLowerCase()}. Invite them again for a new engagement.`, "/ws/team");
+      n++;
+    } else if (ends - t.now <= WARN_DAYS.auditor * DAY && (await once(t, `auditor-warn:${m.id}:${ends}`))) {
+      await t.notify(m.id, `Your External Auditor membership ends on ${day(ends)}: you have no live engagement. The company can grant access to a new one before then.`);
+      for (const a of admins(c)) await t.notify(a.id, `${m.name}'s External Auditor membership ends on ${day(ends)} unless they get access to an engagement.`, "/ws/audits");
+      n++;
+    }
+  }
+  return n;
+}
+
+/** Job 19: a person's Trust Center documents under NDA end after trust.grantDays from their latest approval; they are told 14 days before and
+ *  when it ends (a member in the app, a visitor by email). */
+export async function trustGrantExpiry(t: WsTx, c: ExpiryCtx): Promise<number> {
+  const days = settingOf<number>(c.settings, "trust.grantDays"); let n = 0;
+  const page = (await trustSettings(t)).data.publicPage; const link = (origin: string) => (page ? `${origin}/trust/${page.ref}` : "");
+  const tell = (key: string, email: string, stage: "warning" | "ended", until: number) => {
+    const text = stage === "warning" ? `Your access to ${c.company}'s Trust Center documents under NDA ends on ${day(until)}. Ask again before then to keep it.` : `Your access to ${c.company}'s Trust Center documents under NDA ended on ${day(until)}.`;
+    if (key.startsWith("u:")) return t.notify(key.slice(2), text, "/ws/trust");
+    c.after.push((d) => sendMail(d, email, { t: "access-ending", what: "trust", stage, company: page?.name || c.company, until: day(until), link: link(d.site.origin) }, { tenantId: c.tenantId, actor: "System", ip: "system" }).then(() => undefined));
+  };
+  const accounts: Rec<Account>[] = []; await t.scan<Account>("trust-account", {}, (b) => { accounts.push(...b); }, { batch: 1000 });
+  for (const rec of accounts) {
+    const a = rec.data; if (a.status !== "Active" || !Array.isArray(a.people)) continue; let changed = false;
+    for (const p of a.people) {
+      if (!personAccess(p).length) continue;
+      if (p.until === undefined) { p.until = t.now + Math.max(days, WARN_DAYS.trust) * DAY; changed = true; await t.audit("trust.access.expiry.set", `${a.company}: ${maskEmail(p.email)} keeps their documents until ${day(p.until)}`, "Policy", true); n++; }
+      else if (p.until <= t.now) {
+        const until = p.until; p.access = []; delete p.warnedFor; changed = true;
+        await t.audit("trust.access.expired", `${a.company}: ${maskEmail(p.email)}'s documents under NDA ended on ${day(until)}`, "Policy", true);
+        await tell(p.key, p.email, "ended", until); n++;
+      } else if (p.until - t.now <= WARN_DAYS.trust * DAY && p.warnedFor !== p.until) {
+        p.warnedFor = p.until; changed = true; await tell(p.key, p.email, "warning", p.until); n++;
+      }
+    }
+    if (changed) { a.access = [...new Set(a.people.flatMap(personAccess))]; await t.update("trust-account", rec.id, a, rec.version); }
+  }
+  return n;
+}
+
+/** Job 20: a vendor contact is reminded 7 and 2 days before their questionnaire link stops working, by email (no link: its token is never
+ *  stored); at 2 days the person who sent it is told too. */
+export async function vendorLinkReminders(t: WsTx, c: ExpiryCtx): Promise<number> {
+  let n = 0;
+  for (const rec of await t.find<PortalQuestionnaire>("vendor-questionnaire", { status: { in: OPEN_Q } })) {
+    const q = rec.data; const p = q.portal;
+    if (!p || p.dead || p.expiresAt <= t.now || !OPEN_Q.includes(q.status)) continue;
+    const left = p.expiresAt - t.now; const stage = WARN_DAYS.vendorLink.filter((s) => left <= s * DAY).pop(); // the most urgent stage reached
+    if (stage === undefined || !(await once(t, `vlink:${rec.id}:${p.expiresAt}:${stage}`))) continue;
+    mail(c, p.email, { t: "access-ending", what: "vendor-link", stage: "warning", company: c.company, until: day(p.expiresAt), link: "" });
+    await t.audit("vendor.portal.link_reminder", `${q.vendor} (${rec.id}): ${maskEmail(p.email)} reminded, the link stops working ${day(p.expiresAt)}`, "Vendor", true);
+    if (stage === 2 && q.sentById) await t.notify(q.sentById, `The questionnaire link for ${q.vendor} stops working on ${day(p.expiresAt)} and it is not submitted yet. Send a new link if needed.`, "/ws/vendors");
+    n++;
+  }
+  return n;
+}

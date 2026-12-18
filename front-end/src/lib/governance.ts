@@ -40,6 +40,18 @@ export const GOVERNANCE: SettingDef[] = [
     help: "The scheduler asks the owner to review an open Medium risk this often.", std: 6, reg: 6, limitReg: 6 },
   { key: "risk.reviewMonthsLow", area: "Risk", kind: "int", label: "Review cadence, Low risks", unit: "months", min: 1, max: 24, stricter: "lower",
     help: "The scheduler asks the owner to review an open Low risk this often.", std: 12, reg: 12, limitReg: 12 },
+  /* Phase 3a (ROLE_JOURNEYS_REVIEW.md section 13.5): how long outside and privileged access lasts. The scheduler (jobs 16 to 20) warns
+     before it ends and ends it. Recommendations, for compliance review. */
+  { key: "trust.grantDays", area: "Outside access", kind: "int", label: "Trust Center document access", unit: "days", min: 7, max: 365, stricter: "lower",
+    help: "How long a person keeps the documents under NDA they were granted. They are emailed 14 days before it ends; a new approval starts the period again.", std: 90, reg: 90, limitReg: 180 },
+  { key: "vendor.linkDays", area: "Outside access", kind: "int", label: "Vendor questionnaire link", unit: "days", min: 7, max: 30, stricter: "lower",
+    help: "How long a questionnaire link sent by email works. The contact is reminded 7 and 2 days before it stops; the company can send a new one.", std: 30, reg: 14 },
+  { key: "auditor.idleDays", area: "Outside access", kind: "int", label: "External Auditor membership with no live engagement", unit: "days", min: 7, max: 90, stricter: "lower",
+    help: "An External Auditor whose engagement access has ended leaves the company after this long without a new one. They and the admins are told 7 days before.", std: 30, reg: 14 },
+  { key: "access.privilegedDays", area: "Access", kind: "int", label: "Privileged access grant", unit: "days", min: 1, max: 180, stricter: "lower",
+    help: "A privileged access grant (an admin level or a privileged system) ends after this long unless it is granted again. The holder is told 7 days before.", std: 90, reg: 30, limitReg: 90 },
+  { key: "member.dormantDays", area: "Access", kind: "int", label: "Dormant member", unit: "days", min: 30, max: 180, stricter: "lower",
+    help: "A member who has not signed in for this long is flagged to the company admins, who decide whether they leave (People, Offboard).", std: 60, reg: 45 },
 ];
 export const SETTING_KEYS = GOVERNANCE.map((x) => x.key);
 export const settingDef = (key: string): SettingDef | undefined => GOVERNANCE.find((x) => x.key === key);

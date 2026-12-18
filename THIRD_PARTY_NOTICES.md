@@ -25,7 +25,7 @@ project does not use (no `next/image`). They are not modified, are dynamically l
 sharp or libvips file or reference appears in what is shipped. Licence and source: https://github.com/lovell/sharp and
 https://github.com/libvips/libvips.
 
-## Production dependencies (112)
+## Production dependencies (117)
 
 | Package | Version | Licence | Optional |
 |---|---|---|---|
@@ -90,6 +90,8 @@ https://github.com/libvips/libvips.
 | @next/swc-linux-x64-musl | 16.5.0 | MIT | yes |
 | @next/swc-win32-arm64-msvc | 16.5.0 | MIT | yes |
 | @next/swc-win32-x64-msvc | 16.5.0 | MIT | yes |
+| @pdf-lib/standard-fonts | 1.0.0 | MIT |  |
+| @pdf-lib/upng | 1.0.1 | MIT |  |
 | @playwright/test | 1.65.2 | Apache-2.0 |  |
 | @supabase/auth-js | 2.120.0 | MIT |  |
 | @supabase/functions-js | 2.120.0 | MIT |  |
@@ -107,6 +109,8 @@ https://github.com/libvips/libvips.
 | jpeg-js | 0.4.4 | BSD-3-Clause |  |
 | nanoid | 3.3.20 | MIT |  |
 | next | 16.5.0 | MIT |  |
+| pako | 1.0.11 | (MIT AND Zlib) |  |
+| pdf-lib | 1.17.1 | MIT |  |
 | pdfjs-dist | 6.5.438 | Apache-2.0 |  |
 | pg | 8.23.1 | MIT |  |
 | pg-cloudflare | 1.4.1 | MIT | yes |
@@ -133,6 +137,7 @@ https://github.com/libvips/libvips.
 | source-map-js | 1.2.4 | BSD-3-Clause |  |
 | split2 | 4.2.0 | ISC |  |
 | styled-jsx | 5.1.6 | MIT |  |
+| tslib | 1.14.1 | 0BSD |  |
 | tslib | 2.8.1 | 0BSD |  |
 | tslib | 2.8.1 | 0BSD |  |
 | tslib | 2.8.1 | 0BSD |  |

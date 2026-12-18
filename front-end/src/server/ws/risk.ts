@@ -12,7 +12,7 @@
 import { createHash } from "node:crypto";
 import { ROLE_LABEL, approvalBlock, reasonBlock } from "@/lib/rules";
 import { acceptDays, validateAcceptExpiry, validateBoardEvidence } from "@/lib/riskBoard";
-import { effectiveAll, settingOf, type OwnerAccept, type SettingValue } from "@/lib/governance";
+import { settingOf, type OwnerAccept, type SettingValue } from "@/lib/governance";
 import {
   RISK_BOARD_TTL_H, RISK_CATEGORIES, RISK_CAT_TEAM, RISK_IMPORT_MAX_ROWS, RISK_IMPORT_TTL_H, RISK_SCORES, RISK_TREATMENTS, isoDayOf,
   riskAcceptRoleBlock, riskAcceptSodBlock, riskBand, riskCloseBlock, riskCloseRoleBlock, riskClosedBlock, riskDecideBlock, riskEditBlock, riskOwnerRoleBlock, riskReviewResetNote, riskReviewResets, RISK_OWNER_SELF,
@@ -21,7 +21,7 @@ import {
 import type { Deps } from "../types";
 import { liveEngagements, sharedSnapshotsOf, type Audit } from "./audits";
 import { IMPORT_DIFF_GONE, IMPORT_DIFF_PAGE, importChanges, importDiffBlock, importDiffCounts, type ImportDiff, type ImportDiffRow, type ImportDiffSince, type ImportDiffValues } from "@/lib/riskImportDiff";
-import { approvalsView, invalid, memberIn, membersOf, missing, modAllowed, namesOf, ok, refuse, str, sweepApprovals, sweepDue, txt, wsRoute, type Member, type WsHelpers, baseOf } from "./common";
+import { approvalsView, invalid, memberIn, membersOf, missing, modAllowed, namesOf, ok, refuse, str, sweepApprovals, sweepDue, txt, wsRoute, type Member, type WsHelpers, baseOf, governanceIn } from "./common";
 import { WsConflict, type Actor, type Rec, type WsTx } from "./store";
 import type { ProgressNote } from "./issues";
 
@@ -161,10 +161,7 @@ async function revalidate(t: WsTx, r: Risk): Promise<string | null> {
   await t.audit("risk.acceptance.invalidated", `${r.id}: ${why}${acc.board ? ` (Board ref ${acc.board.ref})` : ""}`, "Risk");
   return why;
 }
-/** The company's governance settings in force (migration 0035), read before a unit of work. */
-async function govOf(d: Deps, a: { tenantId: string; id: string }): Promise<Record<string, SettingValue>> {
-  const g = await d.dir.governanceOf(a.tenantId, a.id); return effectiveAll(g.platform, g.company);
-}
+const govOf = governanceIn;
 /** Drops an acceptance waiting for evidence verification and withdraws its request. */
 async function cancelPending(t: WsTx, r: Risk, why: string) {
   const p = r.pendingAcceptance; if (!p) return;

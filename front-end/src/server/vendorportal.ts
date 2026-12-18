@@ -76,7 +76,7 @@ export const questionsOf = (p: Pick<Portal, "questions">): readonly PortalQuesti
 export type PortalQuestionnaire = VendorQuestionnaire & { portal?: Portal };
 const ANSWERS: PortalAnswer[] = ["Y", "P", "N", "NA"];
 const LABEL: Record<string, string> = { Y: "Yes", P: "Partially", N: "No", NA: "Not applicable" };
-const LINK_DAYS = 30; const DAY = 86_400_000;
+export const LINK_DAYS = 30; const DAY = 86_400_000;
 const h = (v: string) => createHash("sha256").update(v).digest("hex");
 const ok = (body?: unknown, cookies?: string[]): Res => ({ status: body === undefined ? 204 : 200, body, cookies });
 const err = (status: number, error: string): Res => ({ status, body: { error } });
@@ -87,9 +87,10 @@ const DEAD = "This link no longer works. Ask your contact at the company to send
 
 /** A new portal invitation on a questionnaire record (company side): the token is returned once, to be emailed. `qs`: the questions it is
  *  sent with (a new questionnaire: its tier's preset; a new link for one already sent only takes the token and expiry from it). */
-export function newPortal(email: string, due: string, now: number, qs: readonly PortalQuestion[] = PORTAL_QUESTIONS, preset?: VendorPreset): { portal: Portal; token: string } {
+export function newPortal(email: string, due: string, now: number, qs: readonly PortalQuestion[] = PORTAL_QUESTIONS, preset?: VendorPreset, days: number = LINK_DAYS): { portal: Portal; token: string } {
   const token = randomBytes(32).toString("base64url");
-  return { token, portal: { email, tokenHash: h(token), expiresAt: now + LINK_DAYS * DAY, due, fails: 0, dead: false, items: Object.fromEntries(qs.map((q) => [q.id, { answer: "", comment: "" }])), version: 0, clarify: [], history: [],
+  // phase 3a: the link's life is the company's vendor.linkDays (7 to 30); the token index below is kept for the longest
+  return { token, portal: { email, tokenHash: h(token), expiresAt: now + Math.min(LINK_DAYS, Math.max(1, days)) * DAY, due, fails: 0, dead: false, items: Object.fromEntries(qs.map((q) => [q.id, { answer: "", comment: "" }])), version: 0, clarify: [], history: [],
     questions: qs.map((q) => ({ ...q })), ...(preset ? { preset } : {}) } };
 }
 /** The answers as text, for the company's existing questionnaire views. */

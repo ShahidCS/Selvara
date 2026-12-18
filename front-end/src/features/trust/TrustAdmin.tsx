@@ -120,7 +120,7 @@ export default function TrustAdmin({ L, setPublic }: { L: LayerApi; setPublic: (
                 <td style={{ fontSize: ".75rem" }}>{a.viewers.length ? viewersOf(a).map((v, j) => (
                   <div key={j} style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap", padding: "2px 0" }}>{v.email}
                     {v.nda.startsWith("Accepted") ? <Chip cls="ok" icon="check">NDA {v.nda.toLowerCase()}</Chip> : <Chip cls="warn" icon="clock">NDA pending</Chip>}
-                    <span style={{ color: "var(--muted)", flexBasis: "100%" }}>Granted: {(v.access ?? []).join(", ") || "no documents"}</span></div>
+                    <span style={{ color: "var(--muted)", flexBasis: "100%" }}>Granted: {(v.access ?? []).join(", ") || "no documents"}{v.until && (v.access ?? []).length ? `, until ${v.until}` : ""}</span></div>
                 )) : <span style={{ color: "var(--muted)" }}>None yet</span>}</td>
                 <td style={{ fontSize: ".75rem" }}>{Array.isArray(a.access) ? a.access.join(", ") || "—" : a.access}</td><td><StatusChip s={a.status} /></td>
                 <td className="r">{a.status === "Active" ? <button className="btn btn-ghost sm" disabled={!canAct} title={noRole || undefined} onClick={() => revoke(i)}>Revoke</button> : null}</td>

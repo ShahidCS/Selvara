@@ -27,6 +27,8 @@ import { ISSUE_KINDS, type Issue } from "./ws/issues";
 import { runReminders } from "./ws/evidenceRequests";
 import { bandOf, curScore } from "./ws/fields";
 import { ACK_KIND } from "./ws/policyReading";
+import { once } from "./jobStamp";
+import { accessGrantExpiry, auditorAccess, dormantMembers, trustGrantExpiry, vendorLinkReminders, type ExpiryCtx } from "./expiryJobs";
 
 const DAY = 86_400_000;
 /** The hour (UTC) whose tick also runs the daily jobs. */
@@ -37,11 +39,11 @@ export const APPROVAL_STAGES = [50, 90] as const;
 export const ACK_REMIND_DAYS = 7;
 /** Issue SLA: past due, the owner is told; this many days later, the person who raised it and the company admins too (job 11). */
 export const ISSUE_ESCALATE_DAYS = 7;
-const STAMP = "job-stamp";
 
 export type Cadence = "hourly" | "daily";
-/** What a company's job gets: the members, read before its unit of work (connGuard.ts), and the company's settings in force. */
-export interface JobCtx { members: { id: string; name: string; role: string }[]; settings: Record<string, SettingValue> }
+/** What a company's job gets: the company, its active members, read before its unit of work (connGuard.ts), the settings in force, and (phase
+ *  3a) the work to do once the job's unit of work committed (emails, ending a membership): dropped when it fails or conflicts. */
+export type JobCtx = ExpiryCtx & { settings: Record<string, SettingValue> };
 export interface Job {
   n: number; id: string; name: string; cadence: Cadence; ready: boolean;
   /** Why the job runs nothing yet, or what it leaves to later work. */ note?: string;
@@ -49,13 +51,6 @@ export interface Job {
   /** Every company at once (a job that keeps its own list of companies). */ all?: (d: Deps) => Promise<number>;
 }
 
-/** Records that `id` was done, once: false when it was done before (the stamp exists). */
-async function once(t: WsTx, id: string): Promise<boolean> {
-  const key = id.slice(0, 80);
-  if (await t.get(STAMP, key)) return false;
-  await t.insert(STAMP, key, { at: t.now });
-  return true;
-}
 
 /* ---------- the jobs (ROLE_JOURNEYS_REVIEW.md section 13.4, numbers as there) ---------- */
 
@@ -166,6 +161,12 @@ export const JOBS: Job[] = [
   { n: 9, id: "policy-review", name: "Policy review", cadence: "daily", ready: true, company: policyReviews },
   { n: 10, id: "policy-acknowledgement", name: "Policy acknowledgement", cadence: "daily", ready: true, note: "Escalation to the member's manager needs a manager on each member (phase 2).", company: ackReminders },
   { n: 11, id: "issue-sla", name: "Issue SLA", cadence: "daily", ready: true, company: issueSla },
+  /* phase 3a: outside and privileged access (server/expiryJobs.ts) */
+  { n: 16, id: "access-grant-expiry", name: "Access grant expiry", cadence: "daily", ready: true, note: "Privileged grants only; recertifying standard access is job 15.", company: accessGrantExpiry },
+  { n: 17, id: "dormant-accounts", name: "Dormant accounts", cadence: "daily", ready: true, note: "Flags to the admins; they decide in People whether the member leaves.", company: dormantMembers },
+  { n: 18, id: "auditor-access", name: "Auditor access and membership", cadence: "daily", ready: true, company: auditorAccess },
+  { n: 19, id: "trust-grant-expiry", name: "Trust Center grant expiry", cadence: "daily", ready: true, company: trustGrantExpiry },
+  { n: 20, id: "vendor-link-reminders", name: "Vendor link reminders", cadence: "daily", ready: true, company: vendorLinkReminders },
   { n: 21, id: "approval-reminders", name: "Approval reminders and expiry", cadence: "hourly", ready: true, company: approvalReminders },
 ];
 
@@ -188,12 +189,15 @@ export async function runTick(d: Deps, only?: string[]): Promise<TickResult> {
       const sys: Actor = { id: "", name: "System", role: "system", tenantId, ip: "system" };
       let c: JobCtx;
       try { // read before any unit of work (connGuard.ts)
-        const g = await d.dir.governanceOf(tenantId, "");
-        c = { members: (await d.dir.members(tenantId, "", "Active")).map((m) => ({ id: m.userId, name: m.person, role: m.role })), settings: effectiveAll(g.platform, g.company) };
+        const g = await d.dir.governanceOf(tenantId, ""); const company = (await d.dir.joinPolicy(tenantId)).company;
+        c = { tenantId, company, after: [], settings: effectiveAll(g.platform, g.company),
+          members: (await d.dir.members(tenantId, "", "Active")).map((m) => ({ id: m.userId, name: m.person, role: m.role, email: m.email, since: m.since, decidedAt: m.decidedAt, lastActive: m.lastActive })) };
       } catch (e) { for (const j of perCompany) out.jobs[j.id].failed++; logFailure("cron/tick (company)", e); continue; }
       for (const j of perCompany) {
-        try { out.jobs[j.id].done += await d.ws.tx(sys, d.now(), (t) => j.company!(t, c)); }
-        catch (e) { if (e instanceof WsConflict) continue; out.jobs[j.id].failed++; logFailure(`cron/tick (${j.id})`, e); } // a conflict waits for the next tick
+        const jc: JobCtx = { ...c, after: [] };
+        try { out.jobs[j.id].done += await d.ws.tx(sys, d.now(), (t) => { jc.after.length = 0; return j.company!(t, jc); }); }
+        catch (e) { if (e instanceof WsConflict) continue; out.jobs[j.id].failed++; logFailure(`cron/tick (${j.id})`, e); continue; } // a conflict waits for the next tick
+        for (const f of jc.after) { try { await f(d); } catch (e) { logFailure(`cron/tick (${j.id}, after)`, e); } } // committed: emails, ending a membership
       }
     }
   }
