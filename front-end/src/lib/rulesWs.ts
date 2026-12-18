@@ -117,6 +117,48 @@ export function assignAuditorBlock(x: { accessLive: boolean; auditor: boolean; n
 }
 /** Why the lead cannot be removed on their own: their access is the engagement's. */
 export const AUDIT_REMOVE_LEAD = "The lead auditor's access is the engagement's access. Revoke auditor access to end it for everyone.";
+/* ---------- phase 4e: audit engagement period, type, verdicts and test records (review section 1.1 item 7, gaps M1, M2, M3) ---------- */
+/** An engagement's type: a point-in-time design review (Type I) or an observation period (Type II); Internal for an internal audit. */
+export const AUDIT_TYPES = ["Type I", "Type II", "Internal"] as const;
+export type AuditType = (typeof AUDIT_TYPES)[number];
+const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
+const dayOk = (v: string) => ISO_DAY.test(v) && !Number.isNaN(Date.parse(v + "T00:00:00Z")) && new Date(v + "T00:00:00Z").toISOString().slice(0, 10) === v;
+export const AUDIT_PERIOD_MIN_DAYS = 90, AUDIT_PERIOD_MAX_DAYS = 366;
+/** Why this type and period cannot be set, or null: Type I is one day (as of); Type II covers 90 to 366 days; Internal any period up to a year. */
+export function auditPeriodBlock(type: unknown, from: string, to: string): string | null {
+  if (!(AUDIT_TYPES as readonly unknown[]).includes(type)) return "Choose Type I, Type II or Internal.";
+  if (!dayOk(from) || !dayOk(to)) return "Enter the period as two valid dates.";
+  if (to < from) return "The period ends on or after the day it starts.";
+  const days = Math.round((Date.parse(to) - Date.parse(from)) / 86_400_000) + 1;
+  if (type === "Type I" && from !== to) return "A Type I engagement is as of one day: the period starts and ends on it.";
+  if (type === "Type II" && (days < AUDIT_PERIOD_MIN_DAYS || days > AUDIT_PERIOD_MAX_DAYS)) return `A Type II observation period covers ${AUDIT_PERIOD_MIN_DAYS} to ${AUDIT_PERIOD_MAX_DAYS} days.`;
+  if (days > AUDIT_PERIOD_MAX_DAYS) return `An engagement period covers at most ${AUDIT_PERIOD_MAX_DAYS} days.`;
+  return null;
+}
+export const auditPeriodText = (type: string, from: string, to: string) => (type === "Type I" ? `${type}, as of ${from}` : `${type}, ${from} to ${to}`);
+/** An external auditor's verdict on a piece of evidence shared with their engagement. */
+export const EVIDENCE_VERDICTS = ["Sufficient", "Insufficient"] as const;
+export const ENGAGEMENT_TEST_RESULTS = ["Pass", "Exception"] as const;
+export const ENGAGEMENT_SAMPLE_MAX = 250, ENGAGEMENT_POPULATION_MAX = 1_000_000;
+/** The sample a seed picks: `n` distinct item numbers from 1 to `population`, in ascending order. The same seed always picks the same items,
+ *  so a reviewer can re-perform the selection (mulberry32 over the seed's first 8 hex digits). */
+export function pickSample(seed: string, population: number, n: number): number[] {
+  let x = parseInt(seed.slice(0, 8), 16) >>> 0;
+  const next = () => { x = (x + 0x6d2b79f5) >>> 0; let t = x; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+  const out = new Set<number>(); const want = Math.min(n, population);
+  while (out.size < want) out.add(1 + Math.floor(next() * population));
+  return [...out].sort((a, b) => a - b);
+}
+/** Why an engagement test cannot be recorded, or null. */
+export function engagementTestBlock(x: { procedure: string; population: unknown; sample: unknown; result: unknown; note: string }): string | null {
+  if (x.procedure.trim().length < 10) return "Describe the test procedure (at least 10 characters).";
+  const p = Number(x.population), n = Number(x.sample);
+  if (!Number.isInteger(p) || p < 1 || p > ENGAGEMENT_POPULATION_MAX) return `The population is a whole number from 1 to ${ENGAGEMENT_POPULATION_MAX.toLocaleString("en")}.`;
+  if (!Number.isInteger(n) || n < 1 || n > Math.min(p, ENGAGEMENT_SAMPLE_MAX)) return `The sample is a whole number from 1 to the population (at most ${ENGAGEMENT_SAMPLE_MAX}).`;
+  if (!(ENGAGEMENT_TEST_RESULTS as readonly unknown[]).includes(x.result)) return "Choose Pass or Exception.";
+  if (x.result === "Exception" && x.note.trim().length < 10) return "Describe the exception (at least 10 characters).";
+  return null;
+}
 /** Why removing someone who is not assigned (any more) is refused. */
 export const AUDIT_REMOVE_NOT_ASSIGNED = "This auditor is not assigned to this engagement.";
 /** What the reason for removing an assigned auditor is called in its refusal (at least 10 characters). */

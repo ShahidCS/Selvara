@@ -13,6 +13,7 @@ import { RISK_SNAPSHOTS } from "@/lib/risk";
 import { API_ON } from "@/lib/rbac";
 import { attempt } from "./util";
 import { AuditorLogSection, LogShareSection } from "./SharedLog";
+import { VerdictChip, openVerdict } from "./EngagementForms";
 import { useApp } from "@/lib/store";
 import { hasRole } from "@/lib/sod";
 
@@ -97,7 +98,7 @@ export function SharedTab({ L, a, canManage, canRequest = false }: { L: LayerApi
             <div className="sectitle" id={`sh-h-${kind}`}>{k.label} <span className="tag" style={{ marginLeft: 4 }}>{ids.length}</span></div>
             {editable ? <ShareAdd L={L} id={a.id} kind={kind} have={ids} /> : null}
             {ids.length ? (
-              <Table cols={[{ t: "ID" }, { t: "Name" }, ...(kind === "controls" ? [{ t: "Status" }] : []), ...(editable ? [{ t: "" }] : [])]}>
+              <Table cols={[{ t: "ID" }, { t: "Name" }, ...(kind === "controls" ? [{ t: "Status" }] : []), ...(kind === "evidence" && API_ON ? [{ t: "Auditor's verdict" }] : []), ...(editable ? [{ t: "" }] : [])]}>
                 {ids.map((x) => {
                   const rec = listOf(kind).find((y) => y.id === x); const href = k.path + encodeURIComponent(x);
                   const needs = kind === "controls" && rec?.status === "Needs evidence";
@@ -107,6 +108,9 @@ export function SharedTab({ L, a, canManage, canRequest = false }: { L: LayerApi
                       <td>{rec ? k.name(rec) : <span style={{ color: "var(--muted)" }}>Not available</span>}</td>
                       {kind === "controls" ? <td><div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>{rec?.status ? <StatusChip s={rec.status} /> : null}
                         {needs && canRequest ? <button className="btn btn-ghost sm" aria-label={`Request evidence for ${x}`} onClick={() => openRequestEvidence(L, { controlId: x, label: `${x} ${k.name(rec)}` }, (rid) => go(requestPath(encodeURIComponent(rid))))}><Icon name="evidence" />Request evidence</button> : null}</div></td> : null}
+                      {kind === "evidence" && API_ON ? <td><div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}><VerdictChip v={a.verdicts?.[x]} />
+                        {a.verdicts?.[x]?.comment ? <span style={{ fontSize: ".75rem", color: "var(--muted)" }}>{a.verdicts[x].comment}</span> : null}
+                        {isAuditor && a.stage !== "Complete" ? <button className="btn btn-ghost sm" aria-label={`Verdict on ${x}`} onClick={() => openVerdict(L, a, x)}><Icon name="check" />Verdict</button> : null}</div></td> : null}
                       {editable ? <td className="r"><button className="btn btn-ghost sm" aria-label={`Stop sharing ${x}`} onClick={() => remove(kind, x)}><Icon name="x" />Remove</button></td> : null}
                     </tr>
                   );

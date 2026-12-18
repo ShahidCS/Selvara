@@ -1677,6 +1677,100 @@
       ]
     },
     {
+      "action": "Set engagement type and period",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "C",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N",
+        "billing": "N"
+      },
+      "notes": {
+        "admin": "Phase 4e: Type I (as of one day), Type II (90 to 366 days) or Internal; until the populations are frozen; the assigned auditors are told.",
+        "owner": "As Company Admin."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/audits.ts",
+          "find": "const setPeriod = manage(async (_d, t, rec, b) => {",
+          "what": "set the period (management)"
+        },
+        {
+          "file": "front-end/src/server/ws/audits.ts",
+          "find": "const a = rec.data; if (a.populationsFrozen) invalid(\"The populations are frozen, so the period is fixed.\");",
+          "what": "fixed once frozen"
+        }
+      ],
+      "extra": true
+    },
+    {
+      "action": "Give a verdict on shared evidence",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "N",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "C",
+        "vendor": "N",
+        "viewer": "N",
+        "billing": "N"
+      },
+      "notes": {
+        "auditor": "Phase 4e: an auditor assigned to the engagement while access is live, on evidence shared with it; Sufficient or Insufficient (with what is missing); management and the collector are told."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/audits.ts",
+          "find": "const verdict = auditor(async (t, rec, b, p) => {",
+          "what": "verdict (assigned auditor, live access)"
+        },
+        {
+          "file": "front-end/src/server/ws/audits.ts",
+          "find": "if (!sharedOf(a).evidence.includes(eid)) missing(\"Evidence\");",
+          "what": "shared evidence only"
+        }
+      ],
+      "extra": true
+    },
+    {
+      "action": "Record an engagement control test",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "N",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "C",
+        "vendor": "N",
+        "viewer": "N",
+        "billing": "N"
+      },
+      "notes": {
+        "auditor": "Phase 4e: an assigned auditor while access is live, during fieldwork or reporting, on a control shared with the engagement; the sample is picked from a seed stored with the test."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/audits.ts",
+          "find": "const recordTest = auditor(async (t, rec, b) => {",
+          "what": "record a test"
+        },
+        {
+          "file": "front-end/src/server/ws/audits.ts",
+          "find": "const ctrl = str(b.controlId, 40); if (!sharedOf(a).controls.includes(ctrl)) missing(\"Control\");",
+          "what": "shared controls only"
+        }
+      ],
+      "extra": true
+    },
+    {
       "action": "View activity",
       "extra": true,
       "cells": {

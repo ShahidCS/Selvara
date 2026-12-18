@@ -477,3 +477,15 @@ export function readSharedLog(id: string, before: number | null = null): Promise
     return { period: { from: p.from, to: p.to }, entries, next };
   }, () => apiFetch<SharedLogPage>(`/ws/audits/${enc(id)}/log${before ? `/before/${before}` : ""}`));
 }
+
+/* ---------- phase 4e: engagement type and period, verdicts on evidence, engagement tests (production; the demonstration keeps its seed) ---------- */
+const DEMO_4E = "The demonstration does not record this; it runs on the server.";
+/** Management sets the engagement type and the period it covers, until the populations are frozen. */
+export const setEngagementPeriod = (id: string, type: string, periodFrom: string, periodTo: string) =>
+  viaApi<{ period: string }>(() => { throw new SodError(DEMO_4E); }, () => post<{ period: string }>(`/audits/${enc(id)}/period`, { type, periodFrom, periodTo }));
+/** An assigned auditor's verdict on evidence shared with the engagement. */
+export const setEvidenceVerdict = (id: string, evidenceId: string, verdict: "Sufficient" | "Insufficient", comment: string) =>
+  viaApi<{ verdict: string }>(() => { throw new SodError(DEMO_4E); }, () => post<{ verdict: string }>(`/audits/${enc(id)}/evidence/${enc(evidenceId)}/verdict`, { verdict, comment }));
+/** An assigned auditor records a control test; the server picks the sample from a seed it stores. */
+export const recordEngagementTest = (id: string, x: { controlId: string; procedure: string; population: number; sample: number; result: string; note: string }) =>
+  viaApi<{ id: string; picked: number[]; seed: string }>(() => { throw new SodError(DEMO_4E); }, () => post<{ id: string; picked: number[]; seed: string }>(`/audits/${enc(id)}/tests`, x));

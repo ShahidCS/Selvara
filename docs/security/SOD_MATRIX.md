@@ -525,3 +525,13 @@ Members have no manager recorded yet, so the escalation the review names (to the
 
 Before phase 4d an analyst could accept up to Medium and a risk could be accepted in Draft; existing acceptances are kept. The demonstration build keeps its older rules (no server).
 
+## 33. Audit engagement period, verdicts and test records (phase 4e; review section 1.1 item 7; draft for compliance review)
+
+| Action | Company Admin, Process Owner | External Auditor (assigned, access live) | Everyone else |
+|---|---|---|---|
+| Set the engagement type and period | Yes, until the populations are frozen | No | No |
+| Verdict on evidence shared with the engagement | No (management does not mark its own evidence) | Yes: Sufficient or Insufficient with what is missing | No |
+| Record a control test on a shared control | No | Yes, during fieldwork or reporting; the sample comes from a stored seed | No |
+
+The sample seed lets the company's reviewers and a second auditor re-perform the selection. Verdicts and tests show to the auditor by name, never by member id.
+
