@@ -9,8 +9,8 @@
      record content.
    - The run is recorded in the platform's log: `system.job.run` (counts per job) and `system.job.failed` (job and count of companies, never
      their data), through the database function only the scheduled jobs may call (0036 scheduler_log).
-   - Jobs that need data Selvara does not hold yet (control test frequency, evidence validity, KRIs, manager escalation) are listed with
-     `ready: false` and run nothing: they follow with those fields (phase 2). */
+   - Jobs that need data Selvara does not hold yet (KRIs, manager escalation) are listed with `ready: false` and run nothing. Jobs 1 and 3
+     (control test due, evidence validity) run since phase 4c (server/controlJobs.ts). */
 import { addMonthsIso, isoDayOf } from "@/lib/rulesWs";
 import { effectiveAll, settingOf, type SettingValue } from "@/lib/governance";
 import { POLICY_REVIEW_DUE_DAYS, reviewDayMs } from "@/lib/policyStatus";
@@ -29,6 +29,7 @@ import { bandOf, curScore } from "./ws/fields";
 import { ACK_KIND } from "./ws/policyReading";
 import { once } from "./jobStamp";
 import { accessRecertification, aiSystemReview, vendorDocExpiry, vendorReassessment } from "./reviewJobs";
+import { controlTestDue, evidenceValidity } from "./controlJobs";
 import { accessGrantExpiry, auditorAccess, dormantMembers, trustGrantExpiry, vendorLinkReminders, type ExpiryCtx } from "./expiryJobs";
 
 const DAY = 86_400_000;
@@ -151,9 +152,9 @@ async function approvalReminders(t: WsTx, c: JobCtx): Promise<number> {
 }
 
 export const JOBS: Job[] = [
-  { n: 1, id: "control-test-due", name: "Control test due", cadence: "daily", ready: false, note: "Needs a test frequency and next-due date on each control test (phase 2)." },
+  { n: 1, id: "control-test-due", name: "Control test due", cadence: "daily", ready: true, note: "Manual tests with a frequency: 7 days before, on the day, and Overdue 7 days after (to the admins too; members have no manager yet).", company: controlTestDue },
   { n: 2, id: "connector-sync", name: "Connector sync", cadence: "daily", ready: true, note: "Records the decay of an automated Pass not synced for 3 days; the syncs themselves still run when an admin opens Integrations.", company: (t) => decayStale(t) },
-  { n: 3, id: "evidence-validity", name: "Evidence validity", cadence: "daily", ready: false, note: "Needs a validity period per evidence type (phase 2)." },
+  { n: 3, id: "evidence-validity", name: "Evidence validity", cadence: "daily", ready: true, note: "Validity by type is Screenshot or other (evidence types are file formats, not the review's kinds).", company: evidenceValidity },
   { n: 4, id: "evidence-request-reminders", name: "Evidence request reminders", cadence: "hourly", ready: true, all: async (d) => { const r = await runReminders(d); return r.overdue + r.reminders; } },
   { n: 5, id: "risk-review", name: "Risk review cadence", cadence: "daily", ready: true, company: riskReviews },
   { n: 6, id: "risk-acceptance-expiry", name: "Risk acceptance expiry", cadence: "daily", ready: true, company: async (t) => { await sweepRisk(t); return 0; } },

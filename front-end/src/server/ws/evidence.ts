@@ -10,12 +10,13 @@
 import { randomUUID } from "node:crypto";
 import {
   EVIDENCE_DELETE_REASONS, EVIDENCE_DELETE_TTL_H, EVIDENCE_ERROR_DAYS, EVIDENCE_FILES_PER_ITEM, evidenceDeleteReason, evidenceRetentionBlock, EVIDENCE_HOLD_BLOCK, EVIDENCE_TYPES, evidenceDecideDeleteBlock, evidenceFileRemoveBlock, evidenceRequestDeleteBlock, evidenceReviewBlock, EVIDENCE_REMOVE_NOTE,
-  evidenceReviewerRoleBlock, evidenceWriteBlock, isoDayOf, textBlock,
+  evidenceReviewerRoleBlock, evidenceWriteBlock, isoDayOf, textBlock, addMonthsIso,
 } from "@/lib/rulesWs";
 import { resolveRetention } from "@/lib/retention";
+import { settingOf, type SettingValue } from "@/lib/governance";
 import { approvalBlock, reasonBlock } from "@/lib/rules";
 import type { Deps } from "../types";
-import { approvalsView, invalid, membersOf, missing, namesOf, ok, refuse, str, sweepApprovals, txt, wsRoute, type WsHelpers, baseOf } from "./common";
+import { approvalsView, governanceIn, invalid, membersOf, missing, namesOf, ok, refuse, str, sweepApprovals, txt, wsRoute, type WsHelpers, baseOf } from "./common";
 import { assertNotFrozen, auditorScope, scopeGuard, withoutMemberIds } from "./audits";
 import { acceptUpload, uploadLimitMb, type ScanRecord } from "../upload";
 import { uploadLimitBytes } from "@/lib/uploadPolicy";
@@ -41,6 +42,9 @@ export interface Evidence {
   reviewer?: { userId: string; name: string; at: string; by: string; byId: string };
   /** WS4: the evidence requests it answers (their assignee never reviews it; a decision closes or returns the request). */
   requestIds?: string[];
+  /** Phase 4c (review item 2, O11): accepted evidence counts until the end of this day (UTC); set when it is accepted, cleared by any change
+   *  (which sends it back to review). The scheduler (job 3) dates older accepted items and announces the day. */
+  validUntil?: string;
 }
 const MAX_LINKS = 20;
 /** The controls named, each an existing control of the company (unknown ids are refused). Undefined when the request does not send the list. */
@@ -63,9 +67,15 @@ async function evidenceRetention(d: Deps, tenantId: string, actorId: string) {
   return { held: !!row.hold, months: row.months };
 }
 /** The day an item went in (its first version). WS7: newer items keep the UTC instant; the rule compares days. */
+/** Phase 4c: the last day accepted evidence counts by default, from the day it is accepted and the company's validity for its type. */
+export const validityMonths = (e: Pick<Evidence, "type">, settings: Record<string, SettingValue> | null) =>
+  settingOf<number>(settings, e.type === "Screenshot" ? "evidence.screenshotValidityMonths" : "evidence.validityMonths");
+export const defaultValidUntil = (e: Pick<Evidence, "type">, acceptedDay: string, settings: Record<string, SettingValue> | null) =>
+  addMonthsIso(acceptedDay, validityMonths(e, settings));
 const uploadedOn = (e: Evidence) => (e.history[0]?.at ?? e.updated).slice(0, 10);
 /** Any content change on reviewed evidence sends it back for review (audited). */
 async function touch(t: WsTx, e: Evidence) {
+  delete e.validUntil; // phase 4c: a changed item is dated again when it is accepted again
   if (e.review.status === "Pending review") return;
   const old = e.review.status; e.review = { status: "Pending review" };
   await t.audit("evidence.review.reset", `${e.id} v${e.ver}: ${old} → Pending review after edit`);
@@ -133,6 +143,7 @@ export function evidenceRoutes(h: WsHelpers) {
     if (["review", "versions", "delete-requests"].includes(what)) await assertNotFrozen(d, me, "evidence", id, what === "delete-requests" ? "deletion request" : what === "versions" ? "new version" : "review"); // GAP-025
     const ret = what === "delete-requests" ? await evidenceRetention(d, me.tenantId, me.id) : null; const held = !!ret?.held;
     const ms = what === "reviewer" ? await membersOf(d, me) : []; // read before the unit of work (connGuard.ts)
+    const g = what === "review" ? await governanceIn(d, me) : null; // phase 4c: evidence validity, read before the unit of work
     return tx(d, c, async (t) => {
       const rec = await item(t, id); const e = rec.data;
       if (what === "review") {
@@ -141,9 +152,17 @@ export function evidenceRoutes(h: WsHelpers) {
         refuse(evidenceReviewBlock(e.review.status, me.role, contributors(e).has(me.id)), decision === "Rejected" && e.review.status === "Rejected" ? "Already rejected." : null);
         const asked = (await requestsOfEvidence(t, e)).find((x) => x.assigneeId === me.id); refuse(asked ? erReviewerBlock(asked.id) : null); // WS4
         const note = txt(r.body.note, 500); if (decision === "Rejected") { const bad = textBlock(note, 10, "A review note"); if (bad) invalid(bad); }
+        // phase 4c: accepted evidence counts until a day: the company's validity for its type, or an earlier day the reviewer sets
+        let until: string | undefined;
+        if (decision === "Accepted") {
+          const today = isoDayOf(t.now); const max = defaultValidUntil(e, today, g); const asked = str(r.body.validUntil, 10);
+          if (asked && (!/^\d{4}-\d{2}-\d{2}$/.test(asked) || Number.isNaN(Date.parse(asked + "T00:00:00Z")) || asked < today || asked > max)) invalid(`Valid until must be a day from today to ${max}.`);
+          until = asked || max;
+        }
         e.review = { status: decision as "Accepted" | "Rejected", by: me.name, byId: me.id, at: isoUtc(t.now), note };
+        if (until) e.validUntil = until; else delete e.validUntil;
         await t.update("evidence", id, e, rec.version);
-        await t.audit(decision === "Accepted" ? "evidence.accepted" : "evidence.rejected", `${id} v${e.ver} by ${me.name} (collector ${e.by})`);
+        await t.audit(decision === "Accepted" ? "evidence.accepted" : "evidence.rejected", `${id} v${e.ver} by ${me.name} (collector ${e.by})${until ? `; valid until ${until}` : ""}`);
         await onEvidenceReviewed(t, e, decision as "Accepted" | "Rejected", note); // WS4: closes or returns the request it answers
         return ok(e);
       }

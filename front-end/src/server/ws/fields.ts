@@ -165,6 +165,8 @@ export const WS_FIELDS: Readonly<Record<string, Readonly<Record<string, FieldDef
     ownerId: text("ownerId", "(w.data ->> 'ownerId')"),
     status: text("status", "(w.data ->> 'status')"),
     actions: json("actions", "(w.data -> 'actions')"),
+    /** phase 4c: the controls a risk is mapped to (a control is high-risk when a High or Extreme risk maps it) */
+    linked: json("linked", "(w.data -> 'linked')"),
     pendingAcceptance: bool("(jsonb_typeof(w.data -> 'pendingAcceptance') = 'object')", (d) => (d.pendingAcceptance === undefined ? null : isObj(d.pendingAcceptance))),
     acceptanceUntil: textAt("acceptance", "until", "(w.data -> 'acceptance' ->> 'until')"),
     acceptanceLogged: bool("coalesce((w.data -> 'acceptance' ->> 'expiredLogged') = 'true', false)", (d) => isTrueText(at(d, "acceptance", "expiredLogged"))),

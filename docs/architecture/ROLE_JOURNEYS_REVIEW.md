@@ -1092,7 +1092,10 @@ These values are recommendations and need compliance review.
 2. **Phase 1, unblock real tenants.** Company Owner role, platform-assisted approval (13.1), the settings registry skeleton with the risk settings (D3), and the scheduler with jobs 1-11 and 21 (protected files: `roles.json`, `sod.ts`, `approvals.ts`, `vercel.json`).
 3. **Phase 2, roles.** The role split with presets and the toxic-combination check (13.3); persona and seed migration; role-aware homes (section 8).
 4. **Phase 3, outside access.** All expiries (13.5), watermarking (13.6), the NDA record, vendor collaborators, and the remaining jobs. Delivered in four slices (3a to 3d); see `DECISIONS.md` item 10.
-5. **Phase 4, the rest** of the top 15 (section 1.1).
+5. **Phase 4, the rest** of the top 15 (section 1.1). In slices:
+   - 4a: elevation bound to its session, and the other super admins alerted (item 4);
+   - 4b: unscanned vendor files refused, and no auditor export by default on Regulated (items 10 and 11);
+   - 4c: manual test Pass rules (evidence, sample, sign-off), test frequency and evidence validity, scheduler jobs 1 and 3 (items 2 and 6). Validity is set per evidence type as Screenshot or other, because the stored evidence types are file formats, not the kinds in section 13.2. Overdue tests go to the company admins, because members have no manager recorded yet.
 
 ### 13.8 Answered 2026-12-18
 All five questions were answered (`DECISIONS.md`, "Role journeys review"). A deputy is added. Platform-assisted approval covers people decisions only. Settings are managed by the Company Owner, who may delegate them to other company admins. The protected-file changes and `pdf-lib` are approved. Each company chooses its email sender: the platform provider, or its own Microsoft 365, Google Workspace or other service.

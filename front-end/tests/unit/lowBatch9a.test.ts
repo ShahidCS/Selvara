@@ -77,7 +77,7 @@ describe("GAP-013: a Risk Analyst opens Evidence and reviews it", () => {
     // evidence Jordan collected: the analyst accepts it, recorded under their name
     const ev = body<{ id: string }>(await call("POST", "ws/evidence", { name: "Access review Q3", type: "Report" }, t.jordan.cookie)).id;
     expect((await call("POST", `ws/evidence/${ev}/review`, { decision: "Accepted" }, t.sam.cookie)).status).toBe(200);
-    expect(log("evidence.accepted").at(-1)?.target).toBe(`${ev} v1 by Sam Lee (collector Jordan Avery)`);
+    expect(log("evidence.accepted").at(-1)?.target).toMatch(new RegExp(`^${ev} v1 by Sam Lee \\(collector Jordan Avery\\); valid until \\d{4}-\\d{2}-\\d{2}$`)); // phase 4c
     // evidence the analyst collected: they cannot accept it (segregation of duties), an admin still can
     const own = body<{ id: string }>(await call("POST", "ws/evidence", { name: "Risk workshop notes", type: "Record" }, t.sam.cookie)).id;
     expect(body<{ error: string }>(await call("POST", `ws/evidence/${own}/review`, { decision: "Accepted" }, t.sam.cookie)).error).toBe("Segregation of duties: the collector or a contributor cannot accept their own evidence.");

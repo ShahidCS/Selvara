@@ -137,9 +137,39 @@ export const passEvidenceBlock = (status: string, independent: number): string |
 /** GAP-009: what a Pass without tests means, as the rule above enforces it (a test-driven Pass needs no evidence; the control page says so). */
 export const PASS_MANUAL_NOTE = "Set to Pass by hand: that needs at least one evidence item linked to this control and accepted by someone other than its owner.";
 /** The evidence that supports a manual Pass of `controlId`: linked to it and accepted, by a reviewer who is not the control's owner. */
-export function independentEvidence<T extends { controls?: unknown; review?: { status?: string } }>(items: readonly T[], controlId: string, reviewerIsOwner: (e: T) => boolean): T[] {
-  return items.filter((e) => Array.isArray(e.controls) && e.controls.includes(controlId) && e.review?.status === "Accepted" && !reviewerIsOwner(e));
+export function independentEvidence<T extends { controls?: unknown; review?: { status?: string }; validUntil?: string }>(items: readonly T[], controlId: string, reviewerIsOwner: (e: T) => boolean, today?: string): T[] {
+  return items.filter((e) => Array.isArray(e.controls) && e.controls.includes(controlId) && e.review?.status === "Accepted" && !reviewerIsOwner(e) && !evidenceExpired(e, today));
 }
+/** Phase 4c (review item 2, O11): accepted evidence counts until the end of its `validUntil` day (UTC). Without a day it has not been dated
+ *  yet (the scheduler's job 3 dates it from its acceptance). */
+export const evidenceExpired = (e: { validUntil?: string }, today?: string): boolean => !!today && !!e.validUntil && e.validUntil < today;
+
+/* ---------- phase 4c: manual test results, frequency (review section 1.1 items 2 and 6) ---------- */
+/** How often a test is due. "On demand" has no next-due date. */
+export const TEST_FREQUENCIES = ["On demand", "Weekly", "Monthly", "Quarterly", "Semi-annually", "Annually"] as const;
+export type TestFrequency = (typeof TEST_FREQUENCIES)[number];
+const FREQ_MONTHS: Partial<Record<TestFrequency, number>> = { Monthly: 1, Quarterly: 3, "Semi-annually": 6, Annually: 12 };
+export const isTestFrequency = (v: unknown): v is TestFrequency => (TEST_FREQUENCIES as readonly unknown[]).includes(v);
+/** The next due day after a result recorded on `fromDay`, or undefined for On demand. */
+export function nextDueOf(freq: TestFrequency, fromDay: string): string | undefined {
+  if (freq === "Weekly") return isoDayOf(Date.parse(`${fromDay}T00:00:00Z`) + 7 * 86_400_000);
+  const m = FREQ_MONTHS[freq]; return m ? addMonthsIso(fromDay, m) : undefined;
+}
+/** A test's due state on `today`: Overdue past its next-due day, Due on it, else null. */
+export const testDueState = (t: { nextDue?: string }, today: string): "Overdue" | "Due" | null =>
+  !t.nextDue ? null : t.nextDue < today ? "Overdue" : t.nextDue === today ? "Due" : null;
+export const POPULATION_MAX = 10_000_000;
+/** The population and sample of a manual test: whole numbers, 1 ≤ sample ≤ population. Both or neither; `required` asks for both. */
+export function sampleBlock(population: unknown, sample: unknown, required: boolean): string | null {
+  const given = (v: unknown) => v !== undefined && v !== null && v !== "";
+  if (!given(population) && !given(sample)) return required ? "Enter the population tested and the sample size (Team & Rules › Governance requires a sample)." : null;
+  const p = Number(population), n = Number(sample);
+  if (!Number.isInteger(p) || p < 1 || p > POPULATION_MAX) return `The population is a whole number from 1 to ${POPULATION_MAX.toLocaleString("en")}.`;
+  if (!Number.isInteger(n) || n < 1 || n > p) return "The sample is a whole number from 1 to the population.";
+  return null;
+}
+export const TEST_EVIDENCE_BLOCK = "A Pass names the evidence it rests on: an accepted, unexpired evidence item linked to a control this test covers, accepted by someone other than you.";
+export const TEST_SIGNOFF_SELF = "Segregation of duties: you recorded this result, so someone else signs it off.";
 export const requestExceptionBlock = (role: string) => roleBlock(role, "requesting an exception", "admin", "owner");
 export const EXCEPTION_TTL_H = 24 * 14;
 export const EXCEPTION_MAX_DAYS = 366;

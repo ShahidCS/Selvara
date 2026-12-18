@@ -1,0 +1,225 @@
+import { beforeEach, describe, expect, it } from "vitest";
+import { COOKIE, handle, queryOf, type Req, type Res } from "@/server/core";
+import { MemoryAuth, MemoryStore } from "@/server/memory";
+import { MemoryDirectory } from "@/server/directory";
+import { MemoryPlatform } from "@/server/platform";
+import { MemorySupport } from "@/server/support";
+import { MemoryWsStore } from "@/server/ws/store";
+import { MemoryFileStore } from "@/server/ws/files";
+import type { Deps } from "@/server/types";
+import { totpAt } from "@/lib/totp";
+import { GOVERNANCE, tierDefault, tierLimit } from "@/lib/governance";
+import { nextDueOf, sampleBlock, TEST_EVIDENCE_BLOCK, TEST_SIGNOFF_SELF, testDueState } from "@/lib/rulesWs";
+import { runTick } from "@/server/scheduler";
+
+/* Phase 4c (ROLE_JOURNEYS_REVIEW.md section 1.1 items 2 and 6): a manual test Pass names accepted evidence, records the population and
+   sample, and waits for a second person's sign-off as the company's settings require; a test has a frequency and a next-due day (job 1);
+   accepted evidence has a validity day and, once past it, no longer supports a Pass (job 3). Through `handle`, as /api runs it, against
+   the in-memory stand-ins. Synthetic people only. */
+const ORIGIN = "https://app.example.test";
+const DAY = 86_400_000;
+const T0 = Date.UTC(2027, 0, 15, 9, 7);
+let clock = T0; let d: Deps; let auth: MemoryAuth; let store: MemoryStore; let dir: MemoryDirectory; let ws: MemoryWsStore; let ACME = "";
+const used = new Map<string, number>();
+beforeEach(() => {
+  clock = T0; used.clear(); auth = new MemoryAuth(() => clock); store = new MemoryStore(() => clock); dir = new MemoryDirectory(store);
+  const plat = new MemoryPlatform(store, dir); ws = new MemoryWsStore(store);
+  ACME = dir.addCompany("acme-eu", "Acme Test Co");
+  d = { auth, store, dir, plat, sup: new MemorySupport(store, dir, plat), ws, files: new MemoryFileStore(), site: { origin: ORIGIN, rpId: "app.example.test" }, secret: "x".repeat(40), now: () => clock };
+});
+const PW = "Lantern-orbit-Quince-71";
+async function call(method: string, path: string, body: Record<string, unknown> = {}, cookie?: string): Promise<Res> {
+  const r: Req = { method, path: path.split("/").filter(Boolean), body, ip: "198.51.100.7", cookies: cookie ? { [COOKIE]: cookie } : {}, query: queryOf(undefined),
+    headers: { origin: ORIGIN, "content-type": "application/json", "user-agent": "Mozilla/5.0 Chrome/140" } };
+  return handle(d, r);
+}
+async function code(email: string) {
+  const secret = auth.secretOf(email)!; const step = Math.floor(clock / 30_000);
+  if ((used.get(email) ?? -1) >= step) clock = (step + 1) * 30_000 + 1_000;
+  used.set(email, Math.floor(clock / 30_000)); return totpAt(secret, clock);
+}
+async function signIn(email: string) {
+  const st = await call("POST", "auth/sign-in", { email, password: PW });
+  const v = await call("POST", "auth/sign-in/verify", { ticket: (st.body as { ticket: string }).ticket, code: await code(email) });
+  return v.cookies![0].match(new RegExp(`${COOKIE}=([^;]*)`))![1];
+}
+type Who = { id: string; email: string; name: string; cookie: string };
+async function member(email: string, role: string, person: string): Promise<Who> {
+  const id = await auth.createUser(email, PW, person); await auth.confirmUser(id);
+  await store.insertProfile({ id, email, person, status: "Active", requestedAt: clock }); dir.addMember(ACME, id, role); await dir.touchMember(ACME, id, clock);
+  return { id, email, name: person, cookie: await signIn(email) };
+}
+const log = (action: string) => store.auditLog.filter((x) => x.action === action);
+const told = (userId: string) => store.notices.filter((n) => n.userId === userId).map((n) => n.text);
+const err = (r: Res) => (r.body as { error?: string })?.error;
+const body = <T,>(r: Res) => r.body as T;
+const iso = (ms: number) => new Date(ms).toISOString().slice(0, 10);
+async function team() {
+  const jordan = await member("jordan@acme.example", "admin", "Jordan Avery");
+  const casey = await member("casey@acme.example", "admin", "Casey Morgan");
+  const ana = await member("ana@acme.example", "analyst", "Ana Silva");
+  const lee = await member("lee@acme.example", "analyst", "Lee Park");
+  await call("POST", "ws/controls/adopt", { ids: ["GOV-1"], ownerId: casey.id }, jordan.cookie);
+  const test = body<{ id: string }>(await call("POST", "ws/tests", { name: "Board minutes check", control: "GOV-1", source: "Manual" }, jordan.cookie)).id;
+  return { jordan, casey, ana, lee, test };
+}
+/** Evidence linked to GOV-1, collected by `by` and accepted by `reviewer`. */
+async function evidence(by: Who, reviewer: Who, extra: Record<string, unknown> = {}, type = "Record") {
+  const id = body<{ id: string }>(await call("POST", "ws/evidence", { name: "Q3 board minutes", type, controls: ["GOV-1"] }, by.cookie)).id;
+  expect((await call("POST", `ws/evidence/${id}/review`, { decision: "Accepted", ...extra }, reviewer.cookie)).status).toBe(200);
+  return id;
+}
+async function setting(by: Who, key: string, v: string | number) {
+  const g = await d.dir.governanceOf(ACME, by.id);
+  await d.dir.setGovernance(ACME, by.id, { ...g.company, values: { ...g.company.values, [key]: { v, version: 1, by: by.name, byId: by.id, at: clock, reason: "Set for this test case" } } }, clock,
+    { at: clock, actor: by.name, actorId: by.id, tenantId: ACME, action: "settings.changed", target: key, cat: "Security", space: "ws", ip: "198.51.100.7" });
+}
+type TestView = { id: string; result: string; cadence: string; nextDue?: string; evidenceId?: string; population?: number; sample?: number; pending?: { byId: string }; signedOff?: { id: string } };
+const testOf = async (who: Who, id: string) => body<{ tests: TestView[] }>(await call("GET", "ws/data/controls", {}, who.cookie)).tests.find((x) => x.id === id)!;
+const controlOf = async (who: Who, id: string) => body<{ controls: { id: string; status: string }[] }>(await call("GET", "ws/data/controls", {}, who.cookie)).controls.find((x) => x.id === id)!;
+const evidenceOf = async (who: Who, id: string) => body<{ evidence: { id: string; validUntil?: string }[] }>(await call("GET", "ws/data/evidence", {}, who.cookie)).evidence.find((x) => x.id === id)!;
+const later = async (days: number, people: Who[]) => { clock += days * DAY; for (const p of people) { p.cookie = await signIn(p.email); await dir.touchMember(ACME, p.id, clock); } };
+
+describe("the rules", () => {
+  it("the settings are in the registry with the review's defaults", () => {
+    const get = (k: string) => GOVERNANCE.find((x) => x.key === k)!;
+    const row = (k: string) => [tierDefault(get(k), "standard"), tierDefault(get(k), "regulated"), tierLimit(get(k), "regulated")];
+    expect(row("controls.testEvidence")).toEqual(["required", "required", "required"]);
+    expect(row("controls.testSignoff")).toEqual(["off", "all", "high"]);
+    expect(row("controls.testSample")).toEqual(["optional", "required", "required"]);
+    expect(row("evidence.validityMonths")).toEqual([12, 12, 12]);
+    expect(row("evidence.screenshotValidityMonths")).toEqual([3, 3, 3]);
+  });
+  it("frequency, due state and sample", () => {
+    expect(nextDueOf("Monthly", "2027-01-31")).toBe("2027-02-28");
+    expect(nextDueOf("Weekly", "2027-01-15")).toBe("2027-01-22");
+    expect(nextDueOf("On demand", "2027-01-15")).toBeUndefined();
+    expect([testDueState({ nextDue: "2027-01-14" }, "2027-01-15"), testDueState({ nextDue: "2027-01-15" }, "2027-01-15"), testDueState({}, "2027-01-15")]).toEqual(["Overdue", "Due", null]);
+    expect(sampleBlock(undefined, undefined, false)).toBeNull();
+    expect(sampleBlock(undefined, undefined, true)).toMatch(/population tested and the sample size/);
+    expect(sampleBlock(100, 101, false)).toMatch(/sample is a whole number/);
+    expect(sampleBlock(100, 25, true)).toBeNull();
+  });
+});
+
+describe("a manual test Pass (item 6)", () => {
+  it("names accepted, linked evidence that the tester did not accept; a Fail needs none", async () => {
+    const { jordan, casey, ana, lee, test } = await team();
+    expect(err(await call("POST", `ws/tests/${test}/result`, { result: "Pass", note: "Minutes for Q3 approved" }, ana.cookie))).toBe(TEST_EVIDENCE_BLOCK);
+    const own = await evidence(jordan, ana); // accepted by the tester
+    expect(err(await call("POST", `ws/tests/${test}/result`, { result: "Pass", note: "Minutes for Q3 approved", evidenceId: own }, ana.cookie))).toBe(TEST_EVIDENCE_BLOCK);
+    const pending = body<{ id: string }>(await call("POST", "ws/evidence", { name: "Unreviewed", type: "Record", controls: ["GOV-1"] }, jordan.cookie)).id;
+    expect(err(await call("POST", `ws/tests/${test}/result`, { result: "Pass", note: "Minutes for Q3 approved", evidenceId: pending }, ana.cookie))).toBe(TEST_EVIDENCE_BLOCK);
+    expect((await call("POST", `ws/tests/${test}/result`, { result: "Fail", note: "Q3 minutes are missing" }, ana.cookie)).status).toBe(200);
+    const ev = await evidence(jordan, lee);
+    expect((await call("POST", `ws/tests/${test}/result`, { result: "Pass", note: "Minutes for Q3 approved", evidenceId: ev, population: 12, sample: 3 }, ana.cookie)).body).toEqual({ pending: false });
+    expect(await testOf(jordan, test)).toMatchObject({ result: "Pass", evidenceId: ev, population: 12, sample: 3 });
+    expect(log("test.result.recorded").at(-1)!.target).toBe(`${test} Board minutes check: Pass by Ana Silva: Minutes for Q3 approved; sample 3 of 12; evidence ${ev}`);
+    void casey;
+  });
+  it("records the population and sample when the company requires them", async () => {
+    const { jordan, ana, lee, test } = await team();
+    await setting(jordan, "controls.testSample", "required");
+    const ev = await evidence(jordan, lee);
+    expect(err(await call("POST", `ws/tests/${test}/result`, { result: "Pass", note: "Minutes for Q3 approved", evidenceId: ev }, ana.cookie))).toMatch(/population tested and the sample size/);
+    expect(err(await call("POST", `ws/tests/${test}/result`, { result: "Pass", note: "Minutes for Q3 approved", evidenceId: ev, population: 5, sample: 9 }, ana.cookie))).toMatch(/sample is a whole number/);
+    expect((await call("POST", `ws/tests/${test}/result`, { result: "Pass", note: "Minutes for Q3 approved", evidenceId: ev, population: 5, sample: 5 }, ana.cookie)).status).toBe(200);
+  });
+  it("waits for a second person's sign-off: not the tester, not the control's owner", async () => {
+    const { jordan, casey, ana, lee, test } = await team();
+    await setting(jordan, "controls.testSignoff", "all");
+    const ev = await evidence(jordan, lee);
+    expect((await call("POST", `ws/tests/${test}/result`, { result: "Pass", note: "Minutes for Q3 approved", evidenceId: ev }, ana.cookie)).body).toEqual({ pending: true });
+    expect(await testOf(jordan, test)).toMatchObject({ result: "Needs data", pending: { byId: ana.id } });
+    expect((await controlOf(jordan, "GOV-1")).status).not.toBe("Pass");
+    expect(told(jordan.id).at(-1)).toMatch(/needs someone else's sign-off/);
+    expect(err(await call("POST", `ws/tests/${test}/signoff`, { decision: "confirm", note: "Checked the workpaper" }, ana.cookie))).toBe(TEST_SIGNOFF_SELF);
+    expect(err(await call("POST", `ws/tests/${test}/signoff`, { decision: "confirm", note: "Checked the workpaper" }, casey.cookie))).toMatch(/you own GOV-1/);
+    // returned: the Pass is gone, the tester is told
+    expect((await call("POST", `ws/tests/${test}/signoff`, { decision: "return", note: "Sample does not cover December" }, lee.cookie)).status).toBe(200);
+    expect((await testOf(jordan, test)).pending).toBeUndefined();
+    expect(told(ana.id).at(-1)).toMatch(/returned your Pass/);
+    expect((await call("POST", `ws/tests/${test}/signoff`, { decision: "confirm", note: "Checked the workpaper" }, lee.cookie)).status).toBe(409);
+    // again, and confirmed
+    await call("POST", `ws/tests/${test}/result`, { result: "Pass", note: "Minutes for Q3 and December approved", evidenceId: ev }, ana.cookie);
+    expect((await call("POST", `ws/tests/${test}/signoff`, { decision: "confirm", note: "Checked the workpaper" }, jordan.cookie)).status).toBe(200);
+    expect(await testOf(jordan, test)).toMatchObject({ result: "Pass", signedOff: { id: jordan.id } });
+    expect((await controlOf(jordan, "GOV-1")).status).toBe("Pass");
+    expect(log("test.result.signed_off").at(-1)!.target).toBe(`${test} Board minutes check: Pass by Ana Silva signed off by Jordan Avery: Checked the workpaper; evidence ${ev}`);
+  });
+  it("High-risk controls: sign-off only when a High or Extreme risk maps a covered control", async () => {
+    const { jordan, ana, lee, test } = await team();
+    await setting(jordan, "controls.testSignoff", "high");
+    const ev = await evidence(jordan, lee);
+    expect((await call("POST", `ws/tests/${test}/result`, { result: "Pass", note: "Minutes for Q3 approved", evidenceId: ev }, ana.cookie)).body).toEqual({ pending: false });
+    const risk = body<{ id: string }>(await call("POST", "ws/risks", { title: "Board oversight gap", cat: "Governance", ownerId: jordan.id, l: 4, i: 4, rl: 4, ri: 4, treat: "Mitigate" }, jordan.cookie)).id;
+    expect((await call("POST", `ws/risks/${risk}/controls`, { controlId: "GOV-1" }, jordan.cookie)).status).toBeLessThan(300);
+    expect((await call("POST", `ws/tests/${test}/result`, { result: "Pass", note: "Minutes for Q4 approved", evidenceId: ev }, ana.cookie)).body).toEqual({ pending: true });
+  });
+});
+
+describe("frequency and job 1", () => {
+  it("sets the next-due day, moves it with each result, and announces it before, on the day and when overdue", async () => {
+    const { jordan, casey, ana, test } = await team();
+    expect(err(await call("POST", `ws/tests/${test}/frequency`, { frequency: "Fortnightly" }, jordan.cookie))).toMatch(/Choose a frequency/);
+    expect(body(await call("POST", `ws/tests/${test}/frequency`, { frequency: "Monthly" }, jordan.cookie))).toEqual({ nextDue: "2027-02-15" });
+    expect(log("test.frequency.set").at(-1)!.target).toBe(`${test} Board minutes check: On demand → Monthly, next due 2027-02-15 by Jordan Avery`);
+    await later(24, [jordan, casey, ana]); await runTick(d, ["control-test-due"]); // 7 days before
+    expect(told(casey.id).at(-1)).toBe(`Test ${test} Board minutes check is due in 7 days (2027-02-15). Have someone other than you record its result.`);
+    await runTick(d, ["control-test-due"]); expect(log("test.due")).toHaveLength(1); // once
+    await later(7, [jordan, casey, ana]); await runTick(d, ["control-test-due"]);
+    expect(log("test.due")).toHaveLength(2);
+    await later(7, [jordan, casey, ana]); await runTick(d, ["control-test-due"]);
+    expect(log("test.overdue")).toHaveLength(1); expect(told(jordan.id).at(-1)).toMatch(/is overdue: it was due 2027-02-15/);
+    await call("POST", `ws/tests/${test}/result`, { result: "Fail", note: "Minutes still missing" }, ana.cookie);
+    expect((await testOf(jordan, test)).nextDue).toBe(nextDueOf("Monthly", iso(clock)));
+  });
+});
+
+describe("evidence validity and job 3", () => {
+  it("is dated on acceptance by type; a reviewer may set an earlier day, never a later one; a change clears it", async () => {
+    const { jordan, lee } = await team();
+    const ev = await evidence(jordan, lee);
+    expect((await evidenceOf(jordan, ev)).validUntil).toBe("2028-01-15");
+    const shot = await evidence(jordan, lee, {}, "Screenshot");
+    expect((await evidenceOf(jordan, shot)).validUntil).toBe("2027-04-15");
+    const id = body<{ id: string }>(await call("POST", "ws/evidence", { name: "Pen test report", type: "Report", controls: ["GOV-1"] }, jordan.cookie)).id;
+    expect(err(await call("POST", `ws/evidence/${id}/review`, { decision: "Accepted", validUntil: "2028-06-01" }, lee.cookie))).toBe("Valid until must be a day from today to 2028-01-15.");
+    expect((await call("POST", `ws/evidence/${id}/review`, { decision: "Accepted", validUntil: "2027-09-30" }, lee.cookie)).status).toBe(200);
+    expect((await evidenceOf(jordan, id)).validUntil).toBe("2027-09-30");
+    await call("POST", `ws/evidence/${id}/versions`, { note: "Retest report" }, jordan.cookie);
+    expect((await evidenceOf(jordan, id)).validUntil).toBeUndefined();
+  });
+  it("announces 30 and 7 days before, then the Pass that named it falls to Needs data and the control follows", async () => {
+    const { jordan, casey, ana, lee, test } = await team();
+    const ev = await evidence(jordan, lee, { validUntil: "2027-03-01" });
+    await call("POST", `ws/tests/${test}/result`, { result: "Pass", note: "Minutes for Q3 approved", evidenceId: ev }, ana.cookie);
+    expect((await controlOf(jordan, "GOV-1")).status).toBe("Pass");
+    const all = [jordan, casey, ana, lee];
+    await later(14, all); await runTick(d, ["evidence-validity"]); // 31 days before: nothing
+    expect(log("evidence.validity.due")).toHaveLength(0);
+    await later(1, all); await runTick(d, ["evidence-validity"]); await runTick(d, ["evidence-validity"]);
+    expect(log("evidence.validity.due")).toHaveLength(1); expect(told(jordan.id).at(-1)).toMatch(/stops counting after 2027-03-01/);
+    await later(23, all); await runTick(d, ["evidence-validity"]);
+    expect(log("evidence.validity.due")).toHaveLength(2);
+    await later(7, all); await runTick(d, ["evidence-validity"]); // the last day: still valid
+    expect(log("evidence.expired")).toHaveLength(0);
+    await later(1, all); await runTick(d, ["evidence-validity"]);
+    expect(log("evidence.expired")).toHaveLength(1);
+    expect(await testOf(jordan, test)).toMatchObject({ result: "Needs data" });
+    expect((await controlOf(jordan, "GOV-1")).status).toBe("Needs evidence");
+    // expired evidence no longer backs a new Pass
+    expect(err(await call("POST", `ws/tests/${test}/result`, { result: "Pass", note: "Minutes for Q3 approved", evidenceId: ev }, ana.cookie))).toBe(TEST_EVIDENCE_BLOCK);
+  });
+  it("dates evidence accepted before phase 4c from its acceptance", async () => {
+    const { jordan, lee } = await team();
+    const ev = await evidence(jordan, lee);
+    const row = ws.rows.get(`${ACME}\u0000evidence\u0000${ev}`)! as { data: string | { validUntil?: string } };
+    const data = typeof row.data === "string" ? JSON.parse(row.data) : row.data; delete data.validUntil;
+    if (typeof row.data === "string") row.data = JSON.stringify(data);
+    expect((await evidenceOf(jordan, ev)).validUntil).toBeUndefined();
+    await runTick(d, ["evidence-validity"]);
+    expect((await evidenceOf(jordan, ev)).validUntil).toBe("2028-01-15");
+    expect(log("evidence.validity.set").at(-1)!.target).toBe(`${ev} v1: valid until 2028-01-15 (accepted 2027-01-15)`);
+  });
+});

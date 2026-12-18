@@ -494,3 +494,20 @@ Each announcement goes once per date and stage, and each is in the company's aud
 |---|---|---|
 | A vendor's file when no malware scanner is configured | Refused by default; the company may accept it, marked Not scanned (`upload.outsideUnscanned`, a loosening with a reason) | Always refused |
 | External Auditor in a module's default export list | Yes (within a live engagement's scope) | No: a company admin may add them; a second company admin approves the widening |
+
+## 31. Manual test results and evidence validity (phase 4c; review section 1.1 items 2 and 6; draft for compliance review)
+
+| Rule | Standard | Regulated |
+|---|---|---|
+| A manual test Pass names accepted, unexpired evidence linked to a covered control | Required (the company may make it optional, a loosening) | Required, locked |
+| The evidence a Pass names was accepted by someone other than the tester | Always | Always |
+| Population and sample on a Pass | Optional | Required |
+| A second person signs a Pass off before it moves the controls | Off | All tests (the least a company may set: High-risk controls) |
+| Who may sign off | Admin, Process Owner or Risk Analyst who did not record the result and owns no covered control | Same |
+| A Fail or Needs data | Recorded at once | Recorded at once |
+| Accepted evidence counts until | 12 months from acceptance (screenshots 3); a reviewer may set an earlier day | Same (the limit) |
+| When evidence expires | A Pass that named it falls to Needs data; a hand-set Pass with no other unexpired independent evidence falls to Needs evidence (by System, audited) | Same |
+| Test frequency | Set by an admin or Process Owner; the owners of covered controls are told 7 days before and on the day; Overdue after 7 days goes to the admins | Same |
+
+Members have no manager recorded yet, so the escalation the review names (to the control owner's manager) goes to the company admins.
+

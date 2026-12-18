@@ -76,10 +76,13 @@ const testOf = async (cookie: string, id: string) => body<{ tests: Test[] }>(awa
 
 describe("GAP-006: Run now and Sync all never make a result look new", () => {
   it("Run now re-evaluates from the recorded result: the result's time stays, the evaluation is stamped and audited", async () => {
-    const { jordan, casey, ana } = await team();
+    const { jordan, casey, ana, lee } = await team();
     await call("POST", "ws/controls/adopt", { ids: ["GOV-1"], ownerId: casey.id }, jordan.cookie);
     const id = body<{ id: string }>(await call("POST", "ws/tests", { name: "Board minutes check", control: "GOV-1", source: "Manual" }, jordan.cookie)).id;
-    expect((await call("POST", `ws/tests/${id}/result`, { result: "Pass", note: "Minutes for Q3 approved" }, ana.cookie)).status).toBe(200);
+    // phase 4c: a Pass names accepted evidence linked to the control
+    const ev = body<{ id: string }>(await call("POST", "ws/evidence", { name: "Q3 board minutes", type: "Record", controls: ["GOV-1"] }, jordan.cookie)).id;
+    expect((await call("POST", `ws/evidence/${ev}/review`, { decision: "Accepted" }, lee.cookie)).status).toBe(200);
+    expect((await call("POST", `ws/tests/${id}/result`, { result: "Pass", note: "Minutes for Q3 approved", evidenceId: ev }, ana.cookie)).status).toBe(200);
     const recorded = (await testOf(jordan.cookie, id)).last;
     expect(recorded).toMatch(/UTC$/);
     await later(30, [jordan, ana]);

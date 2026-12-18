@@ -37,9 +37,9 @@ export function stageOf(iso: string, now: number, stages: readonly number[]): nu
   if (!ISO.test(iso)) return null; const left = daysTo(iso, now);
   const hit = [...stages].sort((a, b) => a - b).find((s) => left <= s); return hit === undefined ? null : hit;
 }
-const admins = (c: ExpiryCtx) => c.members.filter((m) => m.role === "admin");
+export const admins = (c: ExpiryCtx) => c.members.filter((m) => m.role === "admin");
 const member = (c: ExpiryCtx, id: string | undefined) => (id ? c.members.find((m) => m.id === id) : undefined);
-async function tell(t: WsTx, c: ExpiryCtx, ids: (string | undefined)[], text: string, link?: string) {
+export async function tell(t: WsTx, c: ExpiryCtx, ids: (string | undefined)[], text: string, link?: string) {
   for (const id of new Set(ids.filter((x): x is string => !!x && !!member(c, x)))) await t.notify(id, text, link);
 }
 const when = (stage: number, iso: string) => (stage === 0 ? `is due (${iso})` : `is due in ${stage} days (${iso})`);
