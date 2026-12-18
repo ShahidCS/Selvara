@@ -204,7 +204,8 @@ export function setUploadLimit(mb: number) {
 
 /* ---------- production (NEXT_PUBLIC_API_MODE=http): the company's data from the server ---------- */
 /** A member of the session's company. Production: GET /team/members (company admins only; the server scopes it to the session's company). */
-export interface MemberRow { id: string; name: string; email: string; role: string; status: "Pending" | "Active" | "Suspended"; since: number; /** The signed-in admin's own row. */ me?: boolean }
+export interface MemberRow { id: string; name: string; email: string; role: string; status: "Pending" | "Active" | "Suspended"; since: number; /** The signed-in admin's own row. */ me?: boolean;
+  /** Company Owner or deputy (migration 0034): a designation on an active admin. */ designation?: "owner" | "deputy" | null }
 export const listMembers = () => apiFetch<MemberRow[]>("/team/members");
 /** The company's account lockout. Production: GET /team/settings. */
 export interface Lockout { preset: string; custom?: { attempts: number; minutes: number } }
@@ -262,8 +263,16 @@ registerKind("team-network", {
 /* Role changes, invitations and the four-eyes requests behind them (production, slice 2c). The server decides every rule (lib/rules.ts) and
    scopes everything to the session's company; these calls only carry the admin's choice. */
 /** Member-level roles (Member, Risk Analyst, ...) change at once; admin and owner create a request a second admin approves (`pending: true`). */
-export const changeRole = (memberId: string, role: string) => post<{ pending: boolean; id?: string }>(`/team/members/${encodeURIComponent(memberId)}/role`, { role });
-export interface ApprovalItem { id: string; kind: string; title: string; requestedBy: string; status: "Pending" | "Approved" | "Rejected" | "Withdrawn" | "Expired"; createdAt: number; expiresAt: number; reason: string | null; votes: { by: string; at: number; reason: string }[]; mine: boolean; /** Why you cannot decide it (null: you may). */ block: string | null }
+/** Who holds the Company Owner role and the deputy, and the transfer waiting for approval (migration 0034). */
+export interface OwnerInfo { owner: string | null; deputy: string | null; you: "owner" | "deputy" | null; pending: { id: string; to: string; toName: string; assisted: boolean; expiresAt: number } | null }
+export const ownerInfo = () => apiFetch<OwnerInfo>("/team/owner");
+/** The Company Owner appoints a deputy (another active admin), or clears it with null. */
+export const setDeputy = (userId: string | null) => post<{ deputy: string | null }>("/team/deputy", { userId });
+/** The Company Owner asks to hand the role to another active admin: a third admin approves, or platform staff when there is none (`assisted`). */
+export const transferOwner = (userId: string, reason: string) => post<{ pending: true; id: string; assisted: boolean }>("/team/owner-transfer", { userId, reason });
+export const changeRole = (memberId: string, role: string) => post<{ pending: boolean; id?: string; assisted?: boolean }>(`/team/members/${encodeURIComponent(memberId)}/role`, { role });
+export interface ApprovalItem { id: string; kind: string; title: string; requestedBy: string; status: "Pending" | "Approved" | "Rejected" | "Withdrawn" | "Expired"; createdAt: number; expiresAt: number; reason: string | null; votes: { by: string; at: number; reason: string }[]; mine: boolean; /** Why you cannot decide it (null: you may). */ block: string | null;
+  /** Selvara platform staff decide it: the company had no second admin who could (migration 0034). */ assisted?: boolean }
 export const listApprovals = () => apiFetch<ApprovalItem[]>("/team/approvals");
 export const decideRequest = (id: string, decision: "approve" | "reject" | "withdraw", reason = "") => post<{ status: string }>(`/team/approvals/${encodeURIComponent(id)}/${decision}`, { reason });
 export interface InvitationItem { id: string; email: string; role: string; status: "Pending" | "Accepted" | "Revoked" | "Expired"; invitedBy: string; createdAt: number; expiresAt: number; linkAt?: number; approvalId?: string }
@@ -271,7 +280,7 @@ export const listInvitations = () => apiFetch<InvitationItem[]>("/team/invitatio
 /** The link comes back once (only its hash is stored). Admin and owner invitations come back `pending` until a second admin approves them. */
 /** The server emails the invitation link (`emailed`); the link never comes back to the browser. `mail` says why it was not sent. */
 export interface InviteOut { emailed?: boolean; mail?: string; expiresAt?: number }
-export const invite = (email: string, role: string) => post<{ pending: boolean; id: string } & InviteOut>("/team/invitations", { email, role });
+export const invite = (email: string, role: string) => post<{ pending: boolean; id: string; assisted?: boolean } & InviteOut>("/team/invitations", { email, role });
 /** A new link for a pending invitation; the previous link stops working. */
 export const inviteLink = (id: string) => post<InviteOut & { expiresAt: number }>(`/team/invitations/${encodeURIComponent(id)}/link`, {});
 export const revokeInvite = (id: string) => post<void>(`/team/invitations/${encodeURIComponent(id)}/revoke`, {});

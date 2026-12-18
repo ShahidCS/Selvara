@@ -33,7 +33,7 @@ export function RequestsTable({ id, load, decide, note, exportAs }: { id: string
   const chip = (s: ApprovalItem["status"]) => (s === "Pending" ? <Chip cls="warn" icon="clock">Pending</Chip> : <StatusChip s={s} />);
   const open = (a: ApprovalItem, d: "approve" | "reject") => L.openModal(d === "approve" ? "Approve request" : "Reject request", (close) => <DecideRequest a={a} decision={d} decide={decide} close={close} />);
   const cols: DTColumn<ApprovalItem>[] = [
-    { key: "title", header: "Request", value: (a) => a.title, locked: true, render: (a) => <span className="strong">{a.title}</span> },
+    { key: "title", header: "Request", value: (a) => a.title, locked: true, render: (a) => <span className="strong">{a.title}{a.assisted ? <> <Chip cls="info" icon="shieldcheck">Platform staff decide</Chip></> : null}</span> },
     { key: "by", header: "Requested by", value: (a) => a.requestedBy, render: (a) => a.requestedBy },
     { key: "status", header: "Status", value: (a) => a.status, render: (a) => chip(a.status) },
     { key: "when", header: "Requested", value: (a) => a.createdAt, render: (a) => <span className="num">{utcMin(a.createdAt)}</span> },

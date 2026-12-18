@@ -36,6 +36,12 @@ export const requestAdminInvite = (ref: string, adminEmail: string, reason: stri
 export const adminLink = (ref: string) => post<{ emailed?: boolean; mail?: string; email: string; expiresAt: number }>(`/admin/companies/${encodeURIComponent(ref)}/admin-link`, {});
 
 export const listPlatformRequests = () => apiFetch<ApprovalItem[]>("/admin/approvals");
+/** Decision 4 (migration 0034): a company's people decision waiting for platform staff (the company has no second admin who could decide it).
+ *  The request only: never workspace data. `block` says why this person cannot decide it now (not elevated). */
+export interface AssistedRequest { id: string; ref: string; company: string; kind: "team-invite" | "team-role" | "team-owner"; title: string; requester: string; createdAt: number; expiresAt: number;
+  detail: { email?: string; role?: string; name?: string; from?: string; to?: string; toName?: string }; block: string | null }
+export const listAssisted = () => apiFetch<AssistedRequest[]>("/admin/assisted-requests");
+export const decideAssisted = (id: string, decision: "approve" | "reject", reason: string) => post<{ status: string }>(`/admin/assisted-requests/${encodeURIComponent(id)}/${decision}`, { reason });
 export const decidePlatformRequest = (id: string, decision: "approve" | "reject" | "withdraw", reason = "") => post<{ status: string }>(`/admin/approvals/${encodeURIComponent(id)}/${decision}`, { reason });
 /** GAP-080: an MFA reset's requester withdraws it through the staff route, which needs no elevation (Platform Support may withdraw its own);
  *  approving and rejecting stay on the elevated decision route. */

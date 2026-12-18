@@ -14,6 +14,12 @@ export function memberRole(p: any): string {
   const persona = ROLES.find((r) => r.spaces.includes("ws") && isSamePerson(r.person, p.name));
   return persona ? persona.name : p.contractor ? "Vendor Contact" : "Member";
 }
+/** The demonstration's Company Owner and deputy (migration 0034 in production): designations on two seeded Company Admins, shown while they
+ *  are still admins. The demonstration has no transfer or succession of its own; production's server and database decide those. */
+const SEED_DESIGNATION: Record<string, "owner" | "deputy"> = { "U-01": "owner", "U-05": "deputy" };
+export function demoDesignation(p: any): "owner" | "deputy" | null {
+  const d = SEED_DESIGNATION[p?.id]; return d && memberRole(p) === ADMIN_ROLE ? d : null;
+}
 /** admin, owner and super-style roles need a second approver to be granted (SOD_MATRIX section 3, Team). */
 export const isPrivilegedRoleName = isPrivilegedRole;
 /** Access level that counts as privileged (Admin / Super admin). */

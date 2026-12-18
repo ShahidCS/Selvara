@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
-import { DataTable, Page, StatusChip, type DTColumn, RowActions } from "@/components/ui";
+import { DataTable, Empty, Page, StatusChip, type DTColumn, RowActions } from "@/components/ui";
 import { useLayer } from "@/hooks/useLayer";
 import { ELEVATE_TEXT, ServerElevationBanner, useServerElevation, type ElevationState } from "@/components/kit/admin/ServerElevation";
-import { apiMessage, notSentText, RequestsTable } from "@/components/kit/serverRequests";
+import { apiMessage, notSentText, RequestsTable, utcMin } from "@/components/kit/serverRequests";
 import { REASON_MIN, reasonBlock } from "@/lib/rules";
 import { isEmail } from "@/lib/security";
 import { bumpData, useData, useModState } from "@/lib/store";
@@ -14,7 +14,7 @@ import { SupportQuestions } from "./SupportQuestions";
    super admin asks to create, suspend or reactivate a company; another super admin approves under Requests, and only then does it happen. A
    new company's first admin joins with a link the platform creates once the company exists. Support access (slice 3b): read-only sessions in a
    company that gave a support grant. Billing, plans and usage are later slices. */
-const VIEWS: [string, string][] = [["companies", "Companies"], ["requests", "Requests"], ["closures", "Closures"], ["support", "Support access"], ["questions", "Support questions"]];
+const VIEWS: [string, string][] = [["companies", "Companies"], ["requests", "Requests"], ["assisted", "Assisted requests"], ["closures", "Closures"], ["support", "Support access"], ["questions", "Support questions"]];
 /** GAP-078: why Invite first admin is unavailable while the company has an open admin invitation. */
 const ADMIN_INVITE_OPEN = "An admin invitation is open: send it with Email first admin. A new first admin can be invited once it runs out, 72 hours after it was created.";
 
@@ -30,13 +30,69 @@ export function ApiCustomers() {
       <div className="card">
         <div className="c-head"><div className="seg" role="tablist" data-tour="customers-views">{VIEWS.map((x) => <button key={x[0]} role="tab" aria-selected={view === x[0]} onClick={() => setV(x[0])}>{x[1]}</button>)}</div></div>
         <div className="c-body scroll">
-          {view === "companies" ? <Companies s={s} /> : view === "closures" ? <Closures s={s} /> : view === "support" ? <ApiSupportSessions /> : view === "questions" ? <SupportQuestions /> : (
+          {view === "companies" ? <Companies s={s} /> : view === "assisted" ? <Assisted s={s} /> : view === "closures" ? <Closures s={s} /> : view === "support" ? <ApiSupportSessions /> : view === "questions" ? <SupportQuestions /> : (
             <RequestsTable id="platform-requests-api" load={svc.listPlatformRequests} decide={svc.decidePlatformRequest}
               note="Creating, suspending, reactivating or closing a company, cancelling a closure, and inviting a new first admin need a second platform super admin, each in an elevated session. Nobody approves their own request. A request expires after 24 hours." />
           )}
         </div>
       </div>
     </Page>
+  );
+}
+
+/* ---------- platform-assisted approval (decision 4, migration 0034; SOD_MATRIX section 23) ---------- */
+const KIND_LABEL: Record<svc.AssistedRequest["kind"], string> = { "team-invite": "Invitation", "team-role": "Role grant", "team-owner": "Company Owner transfer" };
+/** A company with no second admin cannot decide its own invitation or grant of a privileged role, or a transfer of its Company Owner role:
+ *  an elevated super admin decides it here, with a reason, after checking with the company outside Selvara. The request only, never the
+ *  company's workspace. */
+function Assisted({ s }: { s: ElevationState }) {
+  const v = useData(); const L = useLayer();
+  const [rows, setRows] = useState<svc.AssistedRequest[] | null>(null); const [err, setErr] = useState("");
+  useEffect(() => { let on = true; svc.listAssisted().then((x) => { if (on) { setRows(x); setErr(""); } }, (e) => { if (on) setErr(apiMessage(e, "Could not load the assisted requests")); }); return () => { on = false; }; }, [v]);
+  const detail = (a: svc.AssistedRequest) => [a.detail.email, a.detail.name, a.detail.toName ? `to ${a.detail.toName}` : "", a.detail.role ?? (a.detail.to && a.detail.from ? `${a.detail.from} → ${a.detail.to}` : "")].filter(Boolean).join(" · ");
+  const cols: DTColumn<svc.AssistedRequest>[] = [
+    { key: "company", header: "Company", value: (a) => a.company, locked: true, render: (a) => <span><span className="strong">{a.company}</span> <span className="num" style={{ color: "var(--muted)" }}>{a.ref}</span></span> },
+    { key: "kind", header: "Kind", value: (a) => KIND_LABEL[a.kind], render: (a) => KIND_LABEL[a.kind] },
+    { key: "title", header: "Request", value: (a) => a.title, render: (a) => <span>{a.title}<br /><span className="field help" style={{ margin: 0 }}>{detail(a)}</span></span> },
+    { key: "by", header: "Requested by", value: (a) => a.requester, render: (a) => a.requester },
+    { key: "when", header: "Expires", value: (a) => a.expiresAt, render: (a) => <span className="num">{utcMin(a.expiresAt)}</span> },
+    { key: "act", header: "Actions", render: (a) => (a.block || s.locked ? <span className="field help" style={{ margin: 0 }}>{a.block ?? ELEVATE_TEXT}</span> : (
+      <RowActions of={a.title} actions={[
+        { label: "Approve", icon: "check", name: `Approve: ${a.title}`, run: () => L.openModal("Approve assisted request", (close) => <DecideAssisted a={a} approve close={close} />) },
+        { label: "Reject", icon: "x", name: `Reject: ${a.title}`, run: () => L.openModal("Reject assisted request", (close) => <DecideAssisted a={a} approve={false} close={close} />) },
+      ]} />)) },
+  ];
+  if (err) return <p role="alert" style={{ color: "var(--bad-ink)" }}>{err}</p>;
+  if (!rows) return <p style={{ color: "var(--muted)" }}>Loading assisted requests…</p>;
+  return (
+    <>
+      <p className="field help" style={{ marginTop: 0 }}>People decisions of companies with no second admin who could decide them: a privileged invitation or grant, or a Company Owner transfer. Confirm with the company through a channel outside Selvara before you decide. Both logs record the decision, and the requester is told. Once the company has a second admin, it decides its own requests.</p>
+      {rows.length ? <DataTable<svc.AssistedRequest> id="assisted-requests-api" label="Assisted requests" rows={rows} rowKey={(a) => a.id} columns={cols} searchText={(a) => `${a.company} ${a.ref} ${a.title} ${a.requester}`} />
+        : <Empty compact icon="check" title="No assisted requests">Requests from companies with a single admin appear here.</Empty>}
+    </>
+  );
+}
+function DecideAssisted({ a, approve, close }: { a: svc.AssistedRequest; approve: boolean; close: () => void }) {
+  const L = useLayer();
+  const [reason, setReason] = useState(""); const [err, setErr] = useState(""); const [busy, setBusy] = useState(false);
+  const go = async () => {
+    if (busy) return; const short = reasonBlock(reason); if (short) { setErr(short); return; }
+    setBusy(true);
+    try { await svc.decideAssisted(a.id, approve ? "approve" : "reject", reason.trim()); close(); bumpData(); L.toast(approve ? "Approved and applied in the company" : "Request rejected"); }
+    catch (e) { setErr(apiMessage(e, "Could not record the decision")); setBusy(false); }
+  };
+  return (
+    <>
+      <p style={{ margin: "0 0 6px" }}><strong>{a.title}</strong></p>
+      <p className="field help" style={{ marginTop: 0 }}>{a.company} ({a.ref}), requested by {a.requester} on {utcMin(a.createdAt)}.</p>
+      <div className="field"><label htmlFor="as-reason">Reason, with how you confirmed it with the company (at least {REASON_MIN} characters)</label>
+        <textarea className="input" id="as-reason" data-focus rows={3} maxLength={300} style={{ resize: "vertical" }} value={reason} onChange={(e) => { setReason(e.target.value); setErr(""); }} aria-invalid={!!err} aria-describedby={err ? "as-err" : undefined} /></div>
+      <p className="field help" id="as-err" role="alert" style={{ color: "var(--bad-ink)", display: err ? "block" : "none" }}>{err}</p>
+      <div className="btngrp" style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 12 }}>
+        <button className="btn btn-secondary" onClick={close}>Cancel</button>
+        <button className={`btn ${approve ? "btn-primary" : "btn-danger"}`} disabled={busy} onClick={go}>{approve ? "Approve" : "Reject"}</button>
+      </div>
+    </>
   );
 }
 
