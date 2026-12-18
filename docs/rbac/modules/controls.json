@@ -293,7 +293,7 @@
         },
         {
           "file": "front-end/src/server/ws/common.ts",
-          "find": "if (mod && !modAllowed(c.a.role, mod)) return err(403, \"Not permitted.\");",
+          "find": "if (mod && !modAllowed(c.a.role, mod) && !readOnly) return err(403, \"Not permitted.\");",
           "what": "wsRoute: the role must list the module in ROLE_MODS (deny by default)"
         },
         {

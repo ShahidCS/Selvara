@@ -16,7 +16,7 @@ import type { Deps } from "../types";
 import type { ApprovalRow } from "../directory";
 import type { Control, FwCustom, FwState } from "./assurance";
 import { LIB_FRAMEWORKS } from "./catalogue";
-import { invalid, modAllowed, nameTakenIn, ok, refuse, txt, wsRoute, type WsHelpers } from "./common";
+import { invalid, modAllowed, nameTakenIn, ok, refuse, txt, wsRoute, type WsHelpers, baseOf } from "./common";
 import { pendingClosureOf, type Issue, type ProgressNote } from "./issues";
 import type { Risk } from "./risk";
 import type { AccessRequest } from "./access";
@@ -79,7 +79,7 @@ export async function actionableFor(t: WsTx, me: Actor, team: ApprovalRow[]): Pr
   const kinds = [...new Set([...Object.keys(DECIDED_IN), ...fourEyesKinds()])];
   for (const a of await pendingOf(t, kinds)) { // every open request (paging phase 1c), not only those among the newest 200
     const mod = fourEyesMod(a.kind) ?? DECIDED_IN[a.kind]; if (!mod || !can(mod)) continue;
-    if (approvalBlock({ key: me.id, base: role }, { status: a.status, expiresAt: a.expiresAt, approverRoles: a.approverRoles, requestedBy: a.requestedBy, forbid: a.forbid, votes: a.votes.map((v) => v.by) }, t.now)) continue;
+    if (approvalBlock({ key: me.id, base: baseOf(me, a) }, { status: a.status, expiresAt: a.expiresAt, approverRoles: a.approverRoles, requestedBy: a.requestedBy, forbid: a.forbid, votes: a.votes.map((v) => v.by) }, t.now)) continue;
     if (a.kind === "access-request" && a.payload.firstApproverId === me.id) continue;
     const named = a.payload.approverId ? String(a.payload.approverId) : null;
     const as = named ? await actsAs(t, me, named, { requestedBy: a.requestedBy, forbid: a.forbid }) : { ok: true, onBehalfOf: null };

@@ -2,6 +2,8 @@
    data/roles.json), the acting person from the session, turning refusals into answers, and the company's members for owner pickers. */
 import { scalarText } from "@/server/text";
 import { validTimeZone } from "@/lib/rulesWs";
+import { AUDITOR_READ_MODS, deciderBase, dutiesOf } from "@/lib/duties";
+import type { Tier } from "@/lib/governance";
 import roles from "@/data/roles.json";
 import { REAUTH_MS } from "@/lib/accountSecurity";
 import type { Ctx, Req, Res } from "../core";
@@ -17,6 +19,8 @@ export interface WsHelpers { signed: (h: (d: Deps, r: Req, c: Ctx) => Promise<Re
 
 const MODS = (roles as unknown as { ROLE_MODS: Record<string, { ws?: string[] | "*" }> }).ROLE_MODS;
 /** Whether a company role may open a workspace module (deny by default; platform staff never). */
+/** Who a person counts as when deciding this request (lib/duties.ts deciderBase): their role, or what their duties make them on this tier. */
+export const baseOf = (a: Actor, x: { kind: string; approverRoles: string[] }) => deciderBase(a.role, a.duties ?? [], a.tier ?? "standard", x.kind, x.approverRoles);
 export const modAllowed = (role: string, mod: string): boolean => { const m = MODS[role]?.ws; return m === "*" || (Array.isArray(m) && m.includes(mod)); };
 
 export const ok = (body?: unknown): Res => ({ status: body === undefined ? 204 : 200, body });
@@ -38,8 +42,14 @@ const expectedVersion = (r: Req): Actor["expect"] => {
 export function wsRoute(h: WsHelpers, mod: string | null, fn: WsHandler): H {
   return h.signed(async (d, r, c) => {
     if (c.a.platform || !c.a.company) return err(403, "Not permitted.");
-    if (mod && !modAllowed(c.a.role, mod)) return err(403, "Not permitted.");
-    const actor: Actor = { id: c.p.id, name: c.p.person, role: c.a.role, tenantId: c.a.company.id, ip: r.ip, tz: validTimeZone(r.headers["x-time-zone"]), expect: expectedVersion(r), committed: [], ...(r.capped ? { capped: r.capped } : {}) };
+    // duties (0037): read before any unit of work (connGuard.ts); a member who left meanwhile has none
+    const f = await d.dir.dutyFacts(c.a.company.id, c.p.id); const tier: Tier = f?.tier === "regulated" ? "regulated" : "standard";
+    const duties = f ? dutiesOf(c.a.role, f.duties, tier).effective : [];
+    // an Internal Auditor reads the programme modules their role does not open, and changes nothing there (SOD_MATRIX section 25)
+    const readOnly = !!mod && !modAllowed(c.a.role, mod) && duties.includes("internal_auditor") && AUDITOR_READ_MODS.includes(mod);
+    if (mod && !modAllowed(c.a.role, mod) && !readOnly) return err(403, "Not permitted.");
+    if (readOnly && r.method !== "GET") return err(403, "Internal Auditors read this module and change nothing in it.");
+    const actor: Actor = { id: c.p.id, name: c.p.person, role: c.a.role, tenantId: c.a.company.id, ip: r.ip, duties, tier, ...(readOnly ? { readOnly } : {}), tz: validTimeZone(r.headers["x-time-zone"]), expect: expectedVersion(r), committed: [], ...(r.capped ? { capped: r.capped } : {}) };
     try {
       const out = await fn(d, r, { ...c, actor });
       // never fails the change itself; each listener gets its own copy of the entries, so none depends on the order listeners were registered in

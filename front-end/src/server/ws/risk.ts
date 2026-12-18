@@ -21,7 +21,7 @@ import {
 import type { Deps } from "../types";
 import { liveEngagements, sharedSnapshotsOf, type Audit } from "./audits";
 import { IMPORT_DIFF_GONE, IMPORT_DIFF_PAGE, importChanges, importDiffBlock, importDiffCounts, type ImportDiff, type ImportDiffRow, type ImportDiffSince, type ImportDiffValues } from "@/lib/riskImportDiff";
-import { approvalsView, invalid, memberIn, membersOf, missing, modAllowed, namesOf, ok, refuse, str, sweepApprovals, sweepDue, txt, wsRoute, type Member, type WsHelpers } from "./common";
+import { approvalsView, invalid, memberIn, membersOf, missing, modAllowed, namesOf, ok, refuse, str, sweepApprovals, sweepDue, txt, wsRoute, type Member, type WsHelpers, baseOf } from "./common";
 import { WsConflict, type Actor, type Rec, type WsTx } from "./store";
 import type { ProgressNote } from "./issues";
 
@@ -581,7 +581,7 @@ export function riskRoutes(h: WsHelpers) {
       refuse([p!.recordedById, x.ownerId, x.lastEditedById, x.submittedById].includes(me.id) ? "Segregation of duties: you recorded, own, edited or submitted this risk, so you cannot concur with its acceptance." : null);
       const reason = txt(r.body.reason, 300); if (reason.length < 10) invalid("Give a reason of at least 10 characters.");
       const a = (await t.approval(p!.approvalId!, RISK_KINDS)) ?? missing("Concurrence request");
-      refuse(approvalBlock({ key: me.id, base: me.role }, { status: a.status, expiresAt: a.expiresAt, approverRoles: a.approverRoles, requestedBy: a.requestedBy, forbid: a.forbid, votes: a.votes.map((v) => v.by) }, t.now));
+      refuse(approvalBlock({ key: me.id, base: baseOf(me, a) }, { status: a.status, expiresAt: a.expiresAt, approverRoles: a.approverRoles, requestedBy: a.requestedBy, forbid: a.forbid, votes: a.votes.map((v) => v.by) }, t.now));
       if (decision === "reject") {
         await t.setApproval(a.id, "Rejected", reason); await t.audit(`approval.${CONCUR_KIND}.rejected`, `${a.title} (${a.id}); reason: ${reason}`, "Approval");
         delete x.pendingAcceptance; log(t, x, `Concurrence declined by ${me.name}: ${reason}`); await save(t, rec);
@@ -612,7 +612,7 @@ export function riskRoutes(h: WsHelpers) {
       refuse([p!.recordedById, x.ownerId, x.lastEditedById, x.submittedById].includes(me.id) ? "Segregation of duties: you recorded, own or last edited this risk, so you cannot verify its Board evidence." : null);
       const reason = txt(r.body.reason, 300); if (reason.length < 10) invalid("Give a reason of at least 10 characters.");
       const a = (await t.approval(p!.approvalId!, RISK_KINDS)) ?? missing("Verification request");
-      refuse(approvalBlock({ key: me.id, base: me.role }, { status: a.status, expiresAt: a.expiresAt, approverRoles: a.approverRoles, requestedBy: a.requestedBy, forbid: a.forbid, votes: a.votes.map((v) => v.by) }, t.now));
+      refuse(approvalBlock({ key: me.id, base: baseOf(me, a) }, { status: a.status, expiresAt: a.expiresAt, approverRoles: a.approverRoles, requestedBy: a.requestedBy, forbid: a.forbid, votes: a.votes.map((v) => v.by) }, t.now));
       if (decision === "reject") {
         await t.setApproval(a.id, "Rejected", reason); await t.audit("approval.risk.board-evidence.rejected", `${a.title} (${a.id}); reason: ${reason}`, "Approval");
         delete x.pendingAcceptance; log(t, x, `Board evidence ${p!.board!.ref} rejected: ${reason}`); await save(t, rec);
@@ -783,7 +783,7 @@ export function riskRoutes(h: WsHelpers) {
         return ok({ nNew: 0, nUpd: 0 });
       }
       refuse(roleBlock(me.role, "deciding a risk import", "admin"));
-      refuse(approvalBlock({ key: me.id, base: me.role }, { status: a.status, expiresAt: a.expiresAt, approverRoles: a.approverRoles, requestedBy: a.requestedBy, forbid: a.forbid, votes: a.votes.map((v) => v.by) }, t.now));
+      refuse(approvalBlock({ key: me.id, base: baseOf(me, a) }, { status: a.status, expiresAt: a.expiresAt, approverRoles: a.approverRoles, requestedBy: a.requestedBy, forbid: a.forbid, votes: a.votes.map((v) => v.by) }, t.now));
       const reason = txt(r.body.reason, 300); const bad = reasonBlock(reason); if (bad) invalid(bad);
       if (decision === "reject") {
         await t.setApproval(a.id, "Rejected", reason); await t.audit("approval.risk.import.rejected", `${a.title} (${a.id}); reason: ${reason}`, "Approval");
@@ -810,7 +810,7 @@ export function riskRoutes(h: WsHelpers) {
     const ms = await membersOf(d, me); const names = namesOf(ms); // read before the unit of work (connGuard.ts)
     return ok(await d.ws.tx(me, d.now(), async (t): Promise<ImportDiff> => {
       const a = (await t.approval(str(r.path[2], 60), ["risk.import"])) ?? missing("Request");
-      refuse(importDiffBlock({ key: me.id, base: me.role }, { status: a.status, expiresAt: a.expiresAt, approverRoles: a.approverRoles, requestedBy: a.requestedBy, forbid: a.forbid, votes: a.votes.map((v) => v.by) }, t.now));
+      refuse(importDiffBlock({ key: me.id, base: baseOf(me, a) }, { status: a.status, expiresAt: a.expiresAt, approverRoles: a.approverRoles, requestedBy: a.requestedBy, forbid: a.forbid, votes: a.votes.map((v) => v.by) }, t.now));
       const staged = (await t.find<StagedImport>("risk-import", { approvalId: a.id })).find((x) => x.data.approvalId === a.id);
       if (!staged || staged.data.applied) return invalid(IMPORT_DIFF_GONE);
       const x = staged.data; const rows = await importDiffOf(t, x, ms, names);

@@ -427,7 +427,16 @@ A membership keeps one stored role, which is now a **preset** of duties (`lib/du
 | Toxic combinations (Regulated tier) | Refused when added | — | Workspace Admin + Compliance Lead; Control Owner + Control Tester; Risk Manager + Risk Committee member; Workspace Admin or Compliance Lead + Internal Auditor. A combination held from before the company moved to Regulated is shown and is not in force (deny by default) |
 | Role change to one that holds no duties, or leaving | The database | — | The added duties are cleared in the same change (0037 trigger), so a later change back does not bring them back |
 
-Phase 2 slice 2a stores and governs duties. The rules that read them (Risk Committee acceptances, Internal Auditor read access, the Compliance Lead's approvals on the Regulated tier) follow in slice 2b; until then the role's own rights apply as before.
+**Rules that read duties (slice 2b).** Every workspace request reads the person's duties and the plan tier once, before its unit of work (`ws/common.ts` `wsRoute`, `server/directory.ts` `dutyFacts`), and every workspace decision asks the shared helper who the person counts as (`lib/duties.ts` `deciderBase`, `ws/common.ts` `baseOf`); the approval rule itself (`lib/rules.ts` `approvalBlock`) is unchanged.
+
+| Decision or access | Standard tier | Regulated tier |
+|---|---|---|
+| Verify Board evidence for an acceptance above the owner's authority (`risk.board-evidence`) | As before (admin or owner), and a Risk Committee member of any role that opens Risk | A Risk Committee member only; anyone else is told why |
+| Programme (GRC) requests: policies, control exceptions, issue closure, risk imports and concurrence, vendors, trust, reports, questionnaires, and any kind not listed as workspace configuration | As before | A Company Admin without Compliance Lead decides none; a Compliance Lead decides those that ask for a Company Admin, in the modules their role opens |
+| Workspace configuration requests: access requests, MFA resets, offboarding, AI, API keys, webhooks, integrations, exports, report domains, vendor portal MFA resets | As before | As before: the Workspace Admin |
+| Internal Auditor | Reads the programme modules (Overview, Frameworks, Controls, Evidence, Policies, Risk, Issues, Audits, Vendors, People, Access, Audit log, Reports, Commitments, AI, AppSec, Trust, Questionnaires) their role does not open, with GET requests only; any change there is refused | The same |
+
+Not yet: a duty does not open a module in the screens' navigation (slice 2c), and modules that show more to admins and owners show the Internal Auditor what their role sees.
 
 Open for compliance review: whether Control Owner + Control Tester should be refused per control set rather than per person; whether removing Risk Committee membership should also need a second admin.
 

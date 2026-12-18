@@ -15,7 +15,7 @@ import {
 import { resolveRetention } from "@/lib/retention";
 import { approvalBlock, reasonBlock } from "@/lib/rules";
 import type { Deps } from "../types";
-import { approvalsView, invalid, membersOf, missing, namesOf, ok, refuse, str, sweepApprovals, txt, wsRoute, type WsHelpers } from "./common";
+import { approvalsView, invalid, membersOf, missing, namesOf, ok, refuse, str, sweepApprovals, txt, wsRoute, type WsHelpers, baseOf } from "./common";
 import { assertNotFrozen, auditorScope, scopeGuard, withoutMemberIds } from "./audits";
 import { acceptUpload, uploadLimitMb, type ScanRecord } from "../upload";
 import { uploadLimitBytes } from "@/lib/uploadPolicy";
@@ -205,7 +205,7 @@ export function evidenceRoutes(h: WsHelpers) {
       }
       stale(r.body.seen, rec.version);
       refuse(evidenceDecideDeleteBlock(true, me.role, a!.requestedBy === me.id),
-        approvalBlock({ key: me.id, base: me.role }, { status: a!.status, expiresAt: a!.expiresAt, approverRoles: a!.approverRoles, requestedBy: a!.requestedBy, forbid: a!.forbid, votes: a!.votes.map((v) => v.by) }, t.now));
+        approvalBlock({ key: me.id, base: baseOf(me, a!) }, { status: a!.status, expiresAt: a!.expiresAt, approverRoles: a!.approverRoles, requestedBy: a!.requestedBy, forbid: a!.forbid, votes: a!.votes.map((v) => v.by) }, t.now));
       const reason = txt(r.body.reason, 300); const bad = reasonBlock(reason); if (bad) invalid(bad);
       if (decision === "reject") {
         await t.setApproval(a!.id, "Rejected", reason); await t.audit("approval.evidence.delete.rejected", `${a!.title} (${a!.id}); reason: ${reason}`, "Approval");

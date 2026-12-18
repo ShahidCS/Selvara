@@ -12,6 +12,8 @@ import type { ChainCheck, ChainHead, ExpectedHead } from "@/lib/auditHead";
 import { Tracker, approvalRecord, type AuditExtra } from "./structured";
 import { cmpC, compileWhere, groupField, groupValue, type Where } from "./fields";
 import { connectionFree, holding } from "../connGuard";
+import type { Duty } from "@/lib/duties";
+import type { Tier } from "@/lib/governance";
 
 /** The database's chain check (0020) as the server returns it. */
 export const chainCheckOf = (c: Record<string, unknown>): ChainCheck => {
@@ -38,7 +40,7 @@ export function logCapped(actor: Actor, kind: string): void {
   logWarning("ws.list.capped", { kind: KIND_RE.test(kind) ? kind : "?", tenantId: actor.tenantId, limit: WS_LIST_LIMIT });
 }
 /** Who acts: always from the session, never from the request. `role` is the base company role (admin, owner, analyst, ...). */
-export interface Actor { id: string; name: string; role: string; tenantId: string; ip: string; /** Phase 3c-1c: the kinds whose list had more than WS_LIST_LIMIT records in this request (the export route passes it to the list routes it runs, server/ws/exports.ts); the list returned the first WS_LIST_LIMIT. */ capped?: Set<string>; /** EDGE-18: the version of the record named in the path that the person loaded (X-Record-Version); checked once per request. */ expect?: { id: string; version: number; done?: boolean }; /** EDGE-16: the viewer's IANA time zone (validated), for "today"; undefined means UTC. */ tz?: string; /** Filled after a commit with what was audited (webhook events, server/ws/webhooks.ts) and the record each entry names, if any (the delegation expiries to tell, server/ws/delegation.ts). */ committed?: Committed[] }
+export interface Actor { id: string; name: string; role: string; tenantId: string; ip: string; /** Duties in force (0037; lib/duties.ts) and the plan tier, read once per request. */ duties?: Duty[]; tier?: Tier; /** An Internal Auditor reading a module their role does not open: GET only. */ readOnly?: boolean; /** Phase 3c-1c: the kinds whose list had more than WS_LIST_LIMIT records in this request (the export route passes it to the list routes it runs, server/ws/exports.ts); the list returned the first WS_LIST_LIMIT. */ capped?: Set<string>; /** EDGE-18: the version of the record named in the path that the person loaded (X-Record-Version); checked once per request. */ expect?: { id: string; version: number; done?: boolean }; /** EDGE-16: the viewer's IANA time zone (validated), for "today"; undefined means UTC. */ tz?: string; /** Filled after a commit with what was audited (webhook events, server/ws/webhooks.ts) and the record each entry names, if any (the delegation expiries to tell, server/ws/delegation.ts). */ committed?: Committed[] }
 /** One audit entry a unit of work committed: its action, its target and the record it names (recordKind and recordId, as stored). */
 export interface Committed { action: string; target: string; recordKind?: string; recordId?: string }
 const committedOf = (e: AuditRow): Committed => ({ action: e.action, target: e.target, ...(e.recordKind && e.recordId ? { recordKind: e.recordKind, recordId: e.recordId } : {}) });

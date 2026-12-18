@@ -96,3 +96,30 @@ export function dutyChangeBlock(c: DutyChange): string | null {
   if (held || v.effective.includes(c.duty)) return "They already hold this duty.";
   return c.tier === "regulated" ? toxicWith(v.effective, c.duty) : null;
 }
+
+/* ---------- Slice 2b: who decides a workspace request, by duty ---------- */
+/** Requests that configure the workspace rather than decide the compliance programme: a Workspace Admin decides them on every tier. Any
+ *  other kind is a programme (GRC) decision: on the Regulated tier only a Compliance Lead decides it (deny by default for kinds not listed). */
+const WORKSPACE_KIND = /^(access-request|mfa-reset-member|offboard|vendor\.portal\.mfa-reset|report\.domain|(ai|api|assistant|export|integration)\.)/;
+export const isProgrammeKind = (kind: string) => !WORKSPACE_KIND.test(kind);
+/** Board acceptances: verified by a Risk Committee member (any tier), and only by one on the Regulated tier. */
+export const COMMITTEE_KINDS = ["risk.board-evidence"];
+/** What a person counts as when they decide a request of this kind: their role, or (by duty) the role the request asks for, or a role no
+ *  request lists ("not-eligible") when the tier takes the right away. The shared approval rule (lib/rules.ts approvalBlock) then applies as
+ *  before: never the requester, never a forbidden person, one vote each. */
+export function deciderBase(role: string, effective: readonly Duty[], tier: Tier, kind: string, approverRoles: readonly string[]): string {
+  if (COMMITTEE_KINDS.includes(kind)) {
+    if (effective.includes("risk_committee")) return approverRoles.includes(role) ? role : approverRoles[0] ?? role;
+    return tier === "regulated" ? NOT_ELIGIBLE : role;
+  }
+  if (tier !== "regulated" || !isProgrammeKind(kind)) return role;
+  if (effective.includes("compliance_lead") && approverRoles.includes("admin")) return "admin";
+  if (role === "admin") return NOT_ELIGIBLE; // a Workspace Admin without Compliance Lead decides no programme request
+  return role;
+}
+export const NOT_ELIGIBLE = "not-eligible";
+/** The explanation a screen shows when the tier took the right away. */
+export const NOT_ELIGIBLE_WHY = "On the Regulated plan this request is decided by a Compliance Lead (Board evidence: a Risk Committee member). See Team & Rules › Duties.";
+
+/** Internal Auditor (third line): the programme modules they may read, whatever their role, and nothing they may change there. */
+export const AUDITOR_READ_MODS = ["overview", "frameworks", "controls", "evidence", "policies", "risk", "issues", "audits", "vendors", "people", "access", "auditlog", "reports", "commitments", "ai", "appsec", "trust", "questionnaires"];

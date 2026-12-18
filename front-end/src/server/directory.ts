@@ -105,6 +105,8 @@ export interface Directory {
   /** Appoints the deputy (an active admin who is not the owner), replacing the current one, or clears it (`userId` null). False when the
    *  member is not an active admin, or is the owner. */
   setDeputy(tenantId: string, actorId: string, userId: string | null, at: number, entry: AuditRow): Promise<boolean>;
+  /** Duties (0037): the member's role, extra duties and the company's plan tier, in one read (every workspace request, before its unit of work). */
+  dutyFacts(tenantId: string, userId: string): Promise<{ role: string; duties: string[]; tier: string } | null>;
   /** Duties (0037): replaces a member's extra duties, only while they are still `from` and the member is active. */
   setDuties(tenantId: string, actorId: string, userId: string, from: string[], to: string[], at: number, entry: AuditRow): Promise<boolean>;
   /** Offboarding (production programme group 2): the active member leaves the company. Refused when they are its last admin. */
@@ -356,6 +358,11 @@ export class PgDirectory implements Directory {
   async designations(tenantId: string, actorId: string) {
     const r = await this.db.tx({ tenantId, userId: actorId }, (q) => q.query<{ user_id: string; designation: string }>("select user_id, designation from memberships where tenant_id = $1 and designation is not null", [tenantId]));
     return { owner: r.find((x) => x.designation === "owner")?.user_id ?? null, deputy: r.find((x) => x.designation === "deputy")?.user_id ?? null };
+  }
+  async dutyFacts(tenantId: string, userId: string) {
+    const r = await this.db.within({ tenantId, userId }, (q) => q.query<{ role: string; duties: string[]; tier: string | null }>(
+      "select m.role, m.duties, g.tier from memberships m left join governance_platform g on g.tenant_id = m.tenant_id where m.tenant_id = $1 and m.user_id = $2 and m.status = 'Active'", [tenantId, userId]));
+    return r[0] ? { role: r[0].role, duties: (r[0].duties ?? []).map(String), tier: r[0].tier ?? "standard" } : null;
   }
   async setDuties(tenantId: string, actorId: string, userId: string, from: string[], to: string[], at: number, entry: AuditRow) {
     void at;
@@ -680,6 +687,10 @@ export class MemoryDirectory implements Directory {
   async designations(tenantId: string) {
     const d = (k: Designation) => this.memberships.find((m) => m.tenantId === tenantId && m.designation === k)?.userId ?? null;
     return { owner: d("owner"), deputy: d("deputy") };
+  }
+  async dutyFacts(tenantId: string, userId: string) {
+    const m = this.memberships.find((x) => x.tenantId === tenantId && x.userId === userId && x.status === "Active");
+    return m ? { role: m.role, duties: [...(m.duties ?? [])], tier: (this.govPlatform.get(tenantId) ?? DEFAULT_PLATFORM).tier } : null;
   }
   async setDuties(tenantId: string, _actorId: string, userId: string, from: string[], to: string[], _at: number, entry: AuditRow) {
     const m = this.memberships.find((x) => x.tenantId === tenantId && x.userId === userId && x.status === "Active");

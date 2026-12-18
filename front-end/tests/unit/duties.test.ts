@@ -137,3 +137,56 @@ describe("Team › Duties", () => {
     expect((await of(jordan.cookie, owen.id)).extra).toEqual([]);
   });
 });
+
+describe("slice 2b: decisions and reading by duty", () => {
+  const day = (n: number) => new Date(clock + n * 86400_000).toISOString().slice(0, 10);
+  const BOARD_WHY = "Board accepted the residual exposure until the migration completes";
+  /** jordan and casey admins, owen and taylor owners, ana analyst, priya member. */
+  async function people() {
+    const jordan = await member("jordan@acme.example.test", "admin", "Jordan Avery"); const casey = await member("casey@acme.example.test", "admin", "Casey Morgan");
+    const owen = await member("owen@acme.example.test", "owner", "Owen Hart"); const taylor = await member("taylor@acme.example.test", "owner", "Taylor Reed");
+    const ana = await member("ana@acme.example.test", "analyst", "Ana Silva"); const priya = await member("priya@acme.example.test", "employee", "Priya Nair");
+    return { jordan, casey, owen, taylor, ana, priya };
+  }
+  /** Adds a privileged duty: jordan asks, casey approves. */
+  async function give(p: Awaited<ReturnType<typeof people>>, id: string, duty: string) {
+    const r = await call("POST", `team/members/${id}/duties`, { duty, on: true, reason: "Named by the board resolution" }, p.jordan.cookie); expect(r.status).toBe(202);
+    expect(body(await call("POST", `team/approvals/${body<{ id: string }>(r).id}/approve`, { reason: "Board resolution checked" }, p.casey.cookie))).toEqual({ status: "Approved" });
+  }
+  async function boardCase(p: Awaited<ReturnType<typeof people>>) {
+    await call("POST", "ws/risks", { title: "Core banking outage", ownerId: p.owen.id, l: 5, i: 5, rl: 4, ri: 4 }, p.ana.cookie); // residual 16
+    const board = { ref: "BRD-2026-04", date: day(-5), body: "Board of Directors", minutes: "Minutes item 5" };
+    expect(body<{ pending: boolean }>(await call("POST", "ws/risks/RK-01/accept", { why: BOARD_WHY, until: day(90), board }, p.jordan.cookie)).pending).toBe(true);
+  }
+  const verify = (cookie: string) => call("POST", "ws/risks/RK-01/board-evidence/decision", { decision: "approve", reason: "Minutes and register checked" }, cookie);
+
+  it("Standard: a Risk Committee member verifies Board evidence whatever their role; the others as before", async () => {
+    const p = await people(); await give(p, p.priya.id, "risk_committee");
+    await boardCase(p);
+    expect((await verify(p.priya.cookie)).status).toBe(403); // a Member does not open Risk: the duty gives no module
+    await give(p, p.taylor.id, "risk_committee");
+    expect((await verify(p.taylor.cookie)).status).toBe(200);
+  });
+  it("Regulated: only a Risk Committee member verifies Board evidence; an admin is told why", async () => {
+    const p = await people(); await give(p, p.taylor.id, "risk_committee"); regulated();
+    await boardCase(p);
+    expect(error(await verify(p.casey.cookie))).toMatch(/Regulated plan .* Risk Committee member/);
+    expect((await verify(p.taylor.cookie)).status).toBe(200);
+  });
+  it("Regulated: a Workspace Admin decides no programme request; workspace requests stay theirs", async () => {
+    const { deciderBase } = await import("@/lib/duties");
+    expect(deciderBase("admin", ["workspace_admin"], "regulated", "issue.close", ["admin", "owner"])).toBe("not-eligible");
+    expect(deciderBase("admin", ["workspace_admin"], "regulated", "api.key", ["admin"])).toBe("admin");
+    expect(deciderBase("owner", ["control_owner", "compliance_lead"], "regulated", "control.exception", ["admin"])).toBe("admin");
+    expect(deciderBase("admin", ["workspace_admin", "compliance_lead"], "standard", "issue.close", ["admin"])).toBe("admin");
+    expect(deciderBase("analyst", ["risk_manager"], "regulated", "risk.board-evidence", ["admin", "owner"])).toBe("not-eligible");
+  });
+  it("an Internal Auditor reads programme modules their role does not open, and changes nothing there", async () => {
+    const p = await people();
+    expect((await call("GET", "ws/data/controls", {}, p.priya.cookie)).status).toBe(403);
+    await give(p, p.priya.id, "internal_auditor");
+    expect((await call("GET", "ws/data/controls", {}, p.priya.cookie)).status).toBe(200);
+    expect(error(await call("POST", "ws/controls", { title: "New control" }, p.priya.cookie))).toMatch(/Internal Auditors read this module/);
+    expect((await call("GET", "ws/data/billingws", {}, p.priya.cookie)).status).toBe(403); // not a programme module
+  });
+});

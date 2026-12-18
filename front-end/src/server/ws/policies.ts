@@ -38,7 +38,7 @@ import { policyWindowIn } from "./policyWindow";
 import { approvalBlock, reasonBlock } from "@/lib/rules";
 import { unwindEmergency, unwoundText } from "@/lib/policyEmergency";
 import type { Deps } from "../types";
-import { approvalsView, invalid, membersOf, modAllowed, missing, namesOf, ok, refuse, str, sweepApprovals, txt, wsRoute, type WsHelpers } from "./common";
+import { approvalsView, invalid, membersOf, modAllowed, missing, namesOf, ok, refuse, str, sweepApprovals, txt, wsRoute, type WsHelpers, baseOf } from "./common";
 import { assertNotFrozen, auditorScope, scopeGuard, withoutMemberIds } from "./audits";
 import { actsAs, delegationsOf, sweepDelegations } from "./delegation";
 import { WsRefused, isoUtc, type Actor, type Rec, type WsTx } from "./store";
@@ -132,7 +132,7 @@ const emergencyOf = (p: Policy, x: PolicyException) => p.versions.find((y) => y.
  *  owner, never the publisher or an author or editor of the version, and the four-eyes request's own rules (not expired, not forbidden). */
 function exceptionBlock(t: WsTx, me: Actor, x: PolicyException, v: Version | undefined, a: ApprovalRow): string | null {
   return policyDecideExceptionBlock(x.status, me.role, me.id === x.byId || (!!v && editorIds(v).has(me.id)))
-    || approvalBlock({ key: me.id, base: me.role }, { status: a.status, expiresAt: a.expiresAt, approverRoles: a.approverRoles, requestedBy: a.requestedBy, forbid: a.forbid, votes: a.votes.map((y) => y.by) }, t.now);
+    || approvalBlock({ key: me.id, base: baseOf(me, a) }, { status: a.status, expiresAt: a.expiresAt, approverRoles: a.approverRoles, requestedBy: a.requestedBy, forbid: a.forbid, votes: a.votes.map((y) => y.by) }, t.now);
 }
 /** The owner never approves or publishes their own policy: not as the named approver (ownership can change after the approver was named,
  *  for example in offboarding), and not as an approver's delegate. */
@@ -173,7 +173,7 @@ async function reviewOf(t: WsTx, w: Version | undefined): Promise<ApprovalRow | 
 function queueBlock(t: WsTx, me: Actor, w: Version | undefined, a: ApprovalRow | null, changes = false): string | null {
   if (!w?.requestId || w.status !== "In review") return null;
   if (!a) return "The approval request of this version was not found.";
-  const base = changes && !a.approverRoles.includes(me.role) ? a.approverRoles[0] : me.role;
+  const base = changes && !a.approverRoles.includes(me.role) ? a.approverRoles[0] : baseOf(me, a);
   const why = approvalBlock({ key: me.id, base }, { status: a.status, expiresAt: a.expiresAt, approverRoles: a.approverRoles, requestedBy: a.requestedBy, forbid: a.forbid, votes: a.votes.map((v) => v.by) }, t.now);
   return why && (a.status === "Expired" || (a.status === "Pending" && a.expiresAt <= t.now)) ? policyReviewExpired(requestWindowH(a)) : why;
 }

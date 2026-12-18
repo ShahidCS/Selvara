@@ -647,7 +647,7 @@
         },
         {
           "file": "front-end/src/server/ws/foureyes.ts",
-          "find": "refuse(approvalBlock({ key: me.id, base: me.role }",
+          "find": "refuse(approvalBlock({ key: me.id, base: baseOf(me, a) }",
           "what": "same rules as approval"
         }
       ]

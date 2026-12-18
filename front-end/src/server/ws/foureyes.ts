@@ -8,7 +8,7 @@
 import { approvalBlock, reasonBlock } from "@/lib/rules";
 import type { ApprovalRow } from "../directory";
 import type { Deps } from "../types";
-import { invalid, missing, modAllowed, needsOf, ok, refuse, stepUp, str, sweepApprovals, txt, wsRoute, type WsHelpers } from "./common";
+import { invalid, missing, modAllowed, needsOf, ok, refuse, stepUp, str, sweepApprovals, txt, wsRoute, type WsHelpers, baseOf } from "./common";
 import { PENDING_APPROVALS_MAX, WsTooLarge, type WsTx } from "./store";
 import { approvalRecord } from "./structured";
 
@@ -49,7 +49,7 @@ export function fourEyesRoutes(h: WsHelpers) {
         await k.closed?.(t, a, "withdrawn", "");
         return ok({ status: "Withdrawn" });
       }
-      refuse(approvalBlock({ key: me.id, base: me.role }, { status: a.status, expiresAt: a.expiresAt, approverRoles: a.approverRoles, requestedBy: a.requestedBy, forbid: a.forbid, votes: a.votes.map((v) => v.by) }, t.now));
+      refuse(approvalBlock({ key: me.id, base: baseOf(me, a) }, { status: a.status, expiresAt: a.expiresAt, approverRoles: a.approverRoles, requestedBy: a.requestedBy, forbid: a.forbid, votes: a.votes.map((v) => v.by) }, t.now));
       const reason = txt(r.body.reason, 300); const bad = reasonBlock(reason); if (bad) invalid(bad);
       if (decision === "approve" && k.stepUp) await stepUp(d, c);
       if (decision === "reject") {

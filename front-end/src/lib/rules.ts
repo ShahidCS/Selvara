@@ -40,6 +40,7 @@ export interface ApprovalFacts { status: string; expiresAt: number; approverRole
 export function approvalBlock(d: Decider, a: ApprovalFacts, now: number): string | null {
   if (a.status !== "Pending") return `Request is ${a.status.toLowerCase()}.`;
   if (a.expiresAt <= now) return "Request has expired.";
+  if (d.base === "not-eligible") return "On the Regulated plan this request is decided by a Compliance Lead (Board evidence: a Risk Committee member). See Team & Rules › Duties.";
   if (!a.approverRoles.includes(d.base)) return a.approverRoles.includes("platform") ? "Selvara platform staff decide this request: your company has no second admin who could." : `Only ${a.approverRoles.join(" / ")} can approve.`;
   if (same(d.key, a.requestedBy)) return "Segregation of duties: you cannot approve your own request.";
   if (a.forbid.some((f) => same(d.key, f))) return "Segregation of duties: you are the subject or owner of this request.";
