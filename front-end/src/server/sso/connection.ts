@@ -15,12 +15,14 @@ import { createHash, randomBytes } from "node:crypto";
 import { settingOf, settingsEditor, SETTINGS_WHO } from "@/lib/governance";
 import { inVerifiedDomain, SSO_PLAN_REFUSED } from "@/lib/ssoDomains";
 import type { Req, Res } from "../core";
-import type { Deps } from "../types";
+import type { Deps, Profile } from "../types";
+import { randomId } from "../crypto";
 import { billingAccountOf, ssoEntitled } from "../entitlement";
 import { sendMail } from "../mail";
 import { governanceIn, invalid, missing, ok, refuse, str, wsRoute, type WsHelpers } from "../ws/common";
 import type { Actor, WsTx } from "../ws/store";
 import { seal, unseal } from "../ws/webhooks";
+import { BREAK_GLASS_MAX, enforceOf } from "./enforce";
 import { configOf, finishOf, forgetConfig, issuerBlock, OidcError, pinnedFetch, startOf, type OidcIdentity } from "./oidc";
 
 export type SsoStatus = "Draft" | "Tested" | "Active" | "Disabled";
@@ -28,9 +30,13 @@ export interface SsoTest { at: number; by: string; byId: string; ok: boolean; em
 export interface SsoConnection {
   id: string; protocol: "oidc"; status: SsoStatus; issuer: string; clientId: string; /** Sealed (ws/webhooks seal); never sent to a browser. */ secret: string; secretHint: string;
   createdBy: string; createdAt: number; updatedBy: string; updatedAt: number; test?: SsoTest; activatedBy?: string; activatedAt?: number; disabledBy?: string; disabledAt?: number;
+  /** SSO phase S3: the company admins who keep their password while single sign-on is required (at most two). */
+  breakGlass?: { userId: string; name: string }[];
+  /** SSO phase S3: the first company admin who signed in to Selvara through this connection (required before enforcement). */
+  adminSignIn?: { at: number; by: string; byId: string };
 }
 /** The link of a provider subject to a person (keyed by a hash of the connection and the subject). */
-export interface SsoLink { id: string; connectionId: string; userId: string; email: string; linkedAt: number; how: "email" }
+export interface SsoLink { id: string; connectionId: string; userId: string; email: string; linkedAt: number; how: "email" | "jit" }
 
 export const SSO_STATE_MS = 10 * 60_000;
 /** A connection is turned on only after a test that passed within this many days. */
@@ -95,21 +101,62 @@ export async function personOf(d: Deps, r: Req, conn: SsoConnection, tenantId: s
   const key = linkId(conn.id, id.subject);
   const link = await d.ws.tx(system(tenantId, r.ip), d.now(), async (t) => (await t.get<SsoLink>("sso-link", key))?.data ?? null);
   if (link) return ms.some((m) => m.userId === link.userId) ? { userId: link.userId } : { error: `You are not an active member of ${company} now. Ask a company admin.` };
-  const p = await d.store.profileByEmail(id.email);
-  const m = p && p.status === "Active" ? ms.find((x) => x.userId === p.id) : undefined;
-  if (!p || !m) return { error: `There is no Selvara account for ${id.email} in ${company}. Ask a company admin to add you.` };
-  if (await d.dir.platformRole(p.id)) return { error: "Selvara staff accounts do not sign in through a company's single sign-on." };
+  let p = await d.store.profileByEmail(id.email);
+  if (p && (await d.dir.platformRole(p.id))) return { error: "Selvara staff accounts do not sign in through a company's single sign-on." };
+  const m = p && p.status === "Active" ? ms.find((x) => x.userId === p!.id) : undefined;
+  let how: SsoLink["how"] = "email";
+  if (!p || !m) {
+    // SSO phase S3: joining at the first single sign-on (sso.jit, a loosening a second admin approved), as Member only
+    const gov = await governanceIn(d, { tenantId, id: "" });
+    if (settingOf<string>(gov, "sso.jit") !== "on") return { error: `There is no Selvara account for ${id.email} in ${company}. Ask a company admin to add you.` };
+    const joined = await joinAtFirstSignIn(d, r, tenantId, conn, id, p);
+    if ("error" in joined) return joined;
+    p = joined.profile; how = "jit";
+  }
+  const person = p;
   const made = await d.ws.tx(system(tenantId, r.ip), d.now(), async (t) => {
     if (await t.get("sso-link", key)) return false;
     // one link per person and connection: a second subject for the same person is refused (the provider re-created the account; an admin checks)
-    if ((await t.find<SsoLink>("sso-link", {}, { limit: 20_000 })).some((x) => x.data.userId === p.id && x.data.connectionId === conn.id)) return "taken" as const;
-    await t.insert("sso-link", key, { id: key, connectionId: conn.id, userId: p.id, email: id.email, linkedAt: t.now, how: "email" } satisfies SsoLink);
-    await t.audit("sso.identity.linked", `${p.person} <${id.email}>: the identity provider's account was linked at their first single sign-on`, "Access");
+    if ((await t.find<SsoLink>("sso-link", {}, { limit: 20_000 })).some((x) => x.data.userId === person.id && x.data.connectionId === conn.id)) return "taken" as const;
+    await t.insert("sso-link", key, { id: key, connectionId: conn.id, userId: person.id, email: id.email, linkedAt: t.now, how } satisfies SsoLink);
+    await t.audit("sso.identity.linked", `${person.person} <${id.email}>: the identity provider's account was linked at their first single sign-on${how === "jit" ? " (joined as Member)" : ""}`, "Access");
     return true;
   });
   if (made === "taken") return { error: "Your Selvara account is already linked to another account at this identity provider. Ask a company admin." };
   if (made) await sendMail(d, id.email, { t: "sso-linked", company, when: `${new Date(d.now()).toISOString().slice(0, 16).replace("T", " ")} UTC`, device: str(r.headers["user-agent"], 80) || "an unknown device", link: `${d.site.origin}/login` }, { tenantId, actor: "Single sign-on", ip: r.ip });
-  return { userId: p.id };
+  return { userId: person.id };
+}
+
+/** SSO phase S3 (JIT): a verified-domain address with no membership here becomes a Member. A new address gets an account with a password nobody
+ *  knows (they sign in through single sign-on, or reset it); an account that was never approved has its password replaced (its chooser is not
+ *  proven); an erased or Selvara staff account is refused; someone an admin removed or suspended here never joins this way. */
+async function joinAtFirstSignIn(d: Deps, r: Req, tenantId: string, conn: SsoConnection, id: OidcIdentity, existing: Profile | null): Promise<{ profile: Profile } | { error: string }> {
+  const company = (await d.dir.joinPolicy(tenantId)).company;
+  const name = (id.name || [id.givenName, id.familyName].filter(Boolean).join(" ") || id.email.split("@")[0]).slice(0, 120);
+  let p = existing;
+  if (p?.status === "Erased") return { error: "This address belonged to an erased account. Contact Selvara support." };
+  if (p) {
+    const was = await d.dir.membership(tenantId, p.id);
+    if (was && was.status !== "Active") return { error: `A company admin of ${company} removed or suspended your membership. Ask them to add you again.` };
+    if (p.status !== "Active") { await d.auth.setPassword(p.id, unknowable()); await d.auth.confirmUser(p.id); await d.store.updateProfile(p.id, { status: "Active", decidedBy: "Single sign-on", reason: "Joined at the first single sign-on" }); }
+  } else {
+    try { const uid = await d.auth.createUser(id.email, unknowable(), name); await d.auth.confirmUser(uid); await d.store.insertProfile({ id: uid, email: id.email, person: name, status: "Active", requestedAt: d.now(), decidedBy: "Single sign-on", reason: "Joined at the first single sign-on" }); }
+    catch { /* created by a parallel sign-in */ }
+    p = await d.store.profileByEmail(id.email); if (!p) return { error: "Your account is being created. Try again in a moment." };
+  }
+  await d.dir.provisionMember(tenantId, p.id, d.now(), { at: d.now(), actor: "Single sign-on", actorId: null, tenantId, action: "member.provisioned", target: `${p.person} <${id.email}> joined as Member at their first single sign-on (connection ${conn.id})`, cat: "Access", space: "ws", ip: r.ip }, "jit");
+  for (const x of (await d.dir.members(tenantId, "", "Active")).filter((x) => x.role === "admin")) await d.store.insertNotice({ id: randomId(9), userId: x.userId, at: d.now(), text: `${p.person} <${id.email}> joined ${company} as Member at their first single sign-on.` });
+  return { profile: (await d.store.profileById(p.id)) ?? p };
+}
+const unknowable = () => randomBytes(32).toString("base64url") + "Aa1!";
+
+/** Records the first company admin who signed in to Selvara through this connection (enforcement needs one). */
+export async function noteAdminSignIn(d: Deps, tenantId: string, connId: string, who: { id: string; person: string }, ip: string) {
+  await d.ws.tx(system(tenantId, ip), d.now(), async (t) => {
+    const rec = await getConn(t); if (!rec || rec.data.id !== connId || rec.data.adminSignIn) return;
+    await t.update("sso-connection", KEY, { ...rec.data, adminSignIn: { at: t.now, by: who.person, byId: who.id } } satisfies SsoConnection, rec.version);
+    await t.audit("sso.connection.admin_signed_in", `${who.person}, a company admin, signed in through single sign-on for the first time: single sign-on can now be required`, "Access");
+  });
 }
 
 /** Whether this sign-in may skip Selvara's second step: the company trusts the provider's MFA, a test showed the provider reports it, this
@@ -140,6 +187,7 @@ const view = (c: SsoConnection | null, now: number) => c ? {
   id: c.id, protocol: c.protocol, status: c.status, issuer: c.issuer, clientId: c.clientId, secretHint: c.secretHint, updatedBy: c.updatedBy, updatedAt: c.updatedAt,
   test: c.test ? { at: c.test.at, by: c.test.by, ok: c.test.ok, email: c.test.email, name: c.test.name, mfa: c.test.mfa, detail: c.test.detail, fresh: now - c.test.at < SSO_TEST_DAYS * 86_400_000 } : null,
   activatedBy: c.activatedBy ?? null, activatedAt: c.activatedAt ?? null, disabledBy: c.disabledBy ?? null, disabledAt: c.disabledAt ?? null,
+  breakGlass: c.breakGlass ?? [], adminSignIn: c.adminSignIn ? { at: c.adminSignIn.at, by: c.adminSignIn.by } : null,
 } : null;
 
 export function ssoAdminRoutes(h: WsHelpers) {
@@ -155,7 +203,9 @@ export function ssoAdminRoutes(h: WsHelpers) {
     const gov = await governanceIn(d, { tenantId: c.actor.tenantId, id: "" });
     const verified = (await d.dir.domains(c.actor.tenantId, c.actor.id)).filter((x) => x.status === "Verified").length;
     const conn = await d.ws.tx(c.actor, d.now(), async (t) => (await getConn(t))?.data ?? null);
-    return ok({ entitled, canEdit, redirectUri: redirectUri(d), verifiedDomains: verified, mfa: settingOf<string>(gov, "sso.mfa"), testDays: SSO_TEST_DAYS, connection: view(conn, d.now()) });
+    const admins = (await d.dir.members(c.actor.tenantId, c.actor.id, "Active")).filter((m) => m.role === "admin").map((m) => ({ id: m.userId, name: m.person }));
+    return ok({ entitled, canEdit, redirectUri: redirectUri(d), verifiedDomains: verified, mfa: settingOf<string>(gov, "sso.mfa"), enforce: settingOf<string>(gov, "sso.enforce"), jit: settingOf<string>(gov, "sso.jit"),
+      testDays: SSO_TEST_DAYS, breakGlassMax: BREAK_GLASS_MAX, admins, connection: view(conn, d.now()) });
   });
   /** Creates or changes the connection (not while it is on). The provider's discovery document is read first, so a wrong issuer fails here. */
   const save = route(async (d, r, c) => {
@@ -172,7 +222,8 @@ export function ssoAdminRoutes(h: WsHelpers) {
     return d.ws.tx(c.actor, d.now(), async (t) => {
       const rec = await getConn(t); if (rec?.data.status === "Active") invalid("Turn single sign-on off before changing the connection.");
       const next: SsoConnection = { id: rec?.data.id ?? `oidc-${randomBytes(6).toString("hex")}`, protocol: "oidc", status: "Draft", issuer, clientId, secret: seal(d.secret, plain), secretHint: `…${plain.slice(-4)}`,
-        createdBy: rec?.data.createdBy ?? c.actor.name, createdAt: rec?.data.createdAt ?? t.now, updatedBy: c.actor.name, updatedAt: t.now };
+        createdBy: rec?.data.createdBy ?? c.actor.name, createdAt: rec?.data.createdAt ?? t.now, updatedBy: c.actor.name, updatedAt: t.now,
+        ...(rec?.data.breakGlass ? { breakGlass: rec.data.breakGlass } : {}) }; // a changed connection needs an admin to sign in through it again before it is required
       if (rec) await t.update("sso-connection", KEY, next, rec.version); else await t.insert("sso-connection", KEY, next);
       await t.audit(rec ? "sso.connection.changed" : "sso.connection.created", `OpenID Connect, issuer ${new URL(issuer).host}, client id ${clientId.slice(0, 60)}${secret ? "; new client secret" : ""}; test it before turning it on`, "Access");
       return ok(view(next, t.now));
@@ -219,5 +270,27 @@ export function ssoAdminRoutes(h: WsHelpers) {
     await d.ws.tx(c.actor, d.now(), (t) => t.audit("sso.sessions.ended", `${ended} session(s) that came through single sign-on ended`, "Access"));
     return ok(view(out, d.now()));
   });
-  return { "GET ws/data/sso": data, "POST ws/sso/connection": save, "POST ws/sso/connection/test": test, "POST ws/sso/connection/activate": activate, "POST ws/sso/connection/disable": disable };
+  /** SSO phase S3: names the break-glass admins (at most two active company admins). While single sign-on is required, at least one stays. */
+  const breakGlass = route(async (d, r, c) => {
+    await gate(d, c.actor);
+    const ids = Array.isArray(r.body.userIds) ? [...new Set(r.body.userIds.filter((x): x is string => typeof x === "string").map((x) => x.slice(0, 100)))] : null;
+    if (!ids) invalid("Choose the break-glass admins.");
+    if (ids!.length > BREAK_GLASS_MAX) invalid(`Name at most ${BREAK_GLASS_MAX} break-glass admins.`);
+    const all = await d.dir.members(c.actor.tenantId, c.actor.id, "Active");
+    const chosen = ids!.map((x) => all.find((m) => m.userId === x));
+    if (chosen.some((m) => !m || m.role !== "admin")) invalid("A break-glass admin must be an active company admin.");
+    if (!chosen.length && (await enforceOf(d, c.actor.tenantId)) !== "off") invalid("Single sign-on is required: keep at least one break-glass admin, or stop requiring it first.");
+    const list = chosen.map((m) => ({ userId: m!.userId, name: m!.person }));
+    const others = all.filter((m) => m.role === "admin" && m.userId !== c.actor.id).map((m) => m.userId);
+    return d.ws.tx(c.actor, d.now(), async (t) => {
+      const rec = (await getConn(t)) ?? missing("Connection");
+      const next: SsoConnection = { ...rec!.data, breakGlass: list, updatedBy: c.actor.name, updatedAt: t.now };
+      await t.update("sso-connection", KEY, next, rec!.version);
+      const names = list.map((x) => x.name).join(" and ") || "nobody";
+      await t.audit("sso.breakglass.changed", `Break-glass admins: ${names}`, "Access");
+      for (const x of others) await t.notify(x, `${c.actor.name} named the break-glass admins for single sign-on: ${names}. They keep their password while single sign-on is required.`);
+      return ok(view(next, t.now));
+    });
+  });
+  return { "POST ws/sso/break-glass": breakGlass, "GET ws/data/sso": data, "POST ws/sso/connection": save, "POST ws/sso/connection/test": test, "POST ws/sso/connection/activate": activate, "POST ws/sso/connection/disable": disable };
 }

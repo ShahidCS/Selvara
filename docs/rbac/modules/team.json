@@ -2331,6 +2331,39 @@
           "what": "any admin, sessions revoked"
         }
       ]
+    },
+    {
+      "action": "Name the single sign-on break-glass admins",
+      "extra": true,
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N",
+        "billing": "N"
+      },
+      "notes": {
+        "super": "Platform staff are refused by every workspace route (no company in the session).",
+        "support": "Platform staff are refused by every workspace route (no company in the session).",
+        "admin": "Only the Company Owner or a delegated admin; at most two active company admins; at least one while single sign-on is required; the other admins are told; audited (sso.breakglass.changed). Each password sign-in by a break-glass admin while it is required is audited (sso.breakglass.used) and every other admin is told."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/sso/connection.ts",
+          "find": "\"sso.breakglass.changed\"",
+          "what": "owner or delegate, at most two admins"
+        },
+        {
+          "file": "front-end/src/server/sso/enforce.ts",
+          "find": "\"sso.breakglass.used\"",
+          "what": "alert on use"
+        }
+      ]
     }
   ],
   "gaps": [

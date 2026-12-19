@@ -252,3 +252,92 @@ describe("signing in through the identity provider", () => {
     expect(log("sso.connection.disabled")).toHaveLength(1);
   });
 });
+
+/* ---------------- SSO phase S3: requiring single sign-on, break-glass admins, the company switch rule, joining at first sign-in ---------------- */
+const jordanSso = { ...avery, sub: "00u-jordan", email: "jordan@acme-sso.example", name: "Jordan Lee" };
+/** A full single sign-on with Selvara's second step: the session cookie. */
+async function ssoSession(email: string, claims: Record<string, unknown>) {
+  const r = await sso(email, claims); expect(r.status).toBe(200);
+  const v = await call("POST", "auth/sign-in/verify", { ticket: body<{ ticket: string }>(r).ticket, code: await code(email) });
+  expect(v.status).toBe(200); return cookieOf(v);
+}
+const pwStep = (email: string) => call("POST", "auth/sign-in", { email, password: PW });
+const ask = (cookie: string, key: string, value: string, reason = "Single sign-on is our identity control now") => call("POST", `team/governance/${key}`, { value, reason }, cookie);
+
+describe("requiring single sign-on (SSO phase S3)", () => {
+  it("needs an admin's single sign-on and a break-glass admin, and a second admin, before it is required", async () => {
+    const { jordan } = await ready(); const casey = await member("casey@acme-sso.example", "admin", "Casey Moss");
+    expect(error(await ask(jordan.cookie, "sso.enforce", "domain"))).toMatch(/must sign in through single sign-on once/);
+    await ssoSession("jordan@acme-sso.example", jordanSso);
+    expect(log("sso.connection.admin_signed_in")).toHaveLength(1);
+    expect(error(await ask(jordan.cookie, "sso.enforce", "domain"))).toMatch(/break-glass admin/);
+    // break-glass: active admins only, at most two
+    const morgan = await member("morgan@acme-sso.example", "analyst", "Morgan Hale");
+    expect(error(await call("POST", "ws/sso/break-glass", { userIds: [morgan.id] }, jordan.cookie))).toMatch(/active company admin/);
+    expect(error(await call("POST", "ws/sso/break-glass", { userIds: [jordan.id, casey.id, morgan.id] }, jordan.cookie))).toMatch(/at most 2/);
+    expect((await call("POST", "ws/sso/break-glass", { userIds: [jordan.id] }, jordan.cookie)).status).toBe(200);
+    expect((await call("POST", "ws/sso/break-glass", { userIds: [jordan.id] }, casey.cookie)).status).toBe(403); // not the owner, not delegated
+    // a tightening, but every change to this setting waits for a second admin
+    expect(error(await ask(jordan.cookie, "sso.enforce", "domain", "short"))).toMatch(/at least 15/);
+    const req = await ask(jordan.cookie, "sso.enforce", "domain"); expect(req.status).toBe(202);
+    expect((await dir.governanceOf(ACME)).company.values["sso.enforce"]).toBeUndefined();
+    const id = body<{ id: string }>(req).id;
+    expect((await call("POST", `team/approvals/${id}/approve`, { reason: "Agreed with the security team" }, casey.cookie)).status).toBe(200);
+    expect((await dir.governanceOf(ACME)).company.values["sso.enforce"]?.v).toBe("domain");
+    // while it is required, the break-glass list is never emptied
+    expect(error(await call("POST", "ws/sso/break-glass", { userIds: [] }, jordan.cookie))).toMatch(/keep at least one/);
+  });
+  it("refuses password sign-in to the people it covers; a break-glass admin signs in and every admin is told", async () => {
+    const { jordan } = await ready(); const casey = await member("casey@acme-sso.example", "admin", "Casey Moss");
+    await member("avery@acme-sso.example", "analyst", "Avery Stone");
+    const outsider = await auth.createUser("sam@auditfirm.example", PW, "Sam Auditor"); await auth.confirmUser(outsider);
+    await store.insertProfile({ id: outsider, email: "sam@auditfirm.example", person: "Sam Auditor", status: "Active", requestedAt: clock }); dir.addMember(ACME, outsider, "auditor");
+    await passwordSignIn("sam@auditfirm.example"); // enrol before the rule
+    await call("POST", "ws/sso/break-glass", { userIds: [jordan.id] }, jordan.cookie); await setting("sso.enforce", "domain");
+    const r = await pwStep("avery@acme-sso.example"); expect(r.status).toBe(409); expect(body<{ sso: boolean }>(r).sso).toBe(true);
+    expect((await pwStep("casey@acme-sso.example")).status).toBe(409); // an admin who is not break-glass
+    expect(await passwordSignIn("sam@auditfirm.example")).not.toBe(""); // outside the verified domains
+    expect(await passwordSignIn("jordan@acme-sso.example")).not.toBe(""); // break-glass
+    expect(log("sso.breakglass.used")).toHaveLength(1);
+    expect(store.notices.some((n) => n.userId === casey.id && /break-glass/.test(n.text))).toBe(true);
+    // "everyone" covers the auditor too
+    await setting("sso.enforce", "all");
+    expect((await pwStep("sam@auditfirm.example")).status).toBe(409);
+    // turning the connection off suspends it: nobody is locked out
+    await call("POST", "ws/sso/connection/disable", { reason: "Identity provider outage drill" }, jordan.cookie);
+    expect(await passwordSignIn("avery@acme-sso.example")).not.toBe("");
+  });
+  it("signs a person in several companies in to one that does not require it, and refuses switching into it without single sign-on", async () => {
+    const { jordan } = await ready(); const av = await member("avery@acme-sso.example", "analyst", "Avery Stone");
+    const OTHER = dir.addCompany("other-co", "Other Test Co"); dir.addMember(OTHER, av.id, "employee");
+    await call("POST", "ws/sso/break-glass", { userIds: [jordan.id] }, jordan.cookie); await setting("sso.enforce", "domain");
+    const c = await passwordSignIn("avery@acme-sso.example");
+    expect((await store.sessionByHash(createHash("sha256").update(c).digest("hex")))!.tenantId).toBe(OTHER);
+    const sw = await call("POST", "auth/company", { company: "acme-eu" }, c);
+    expect(sw.status).toBe(409); expect(error(sw)).toMatch(/signs in with single sign-on/);
+    // a session that came through the company's connection switches in
+    const s2 = await ssoSession("avery@acme-sso.example", avery);
+    expect((await call("POST", "auth/company", { company: "other-co" }, s2)).status).toBe(200);
+    expect((await call("POST", "auth/company", { company: "acme-eu" }, s2)).status).toBe(200);
+  });
+});
+
+describe("joining at the first single sign-on (sso.jit, SSO phase S3)", () => {
+  it("adds a verified-domain address with no membership as Member, never someone an admin removed", async () => {
+    const { jordan } = await ready();
+    const dana = { sub: "00u-dana", email: "dana@acme-sso.example", email_verified: true, name: "Dana Reyes", amr: ["pwd"] };
+    expect(error(await sso("dana@acme-sso.example", dana))).toMatch(/no Selvara account/); // off by default
+    expect((await ask(jordan.cookie, "sso.jit", "on", "New starters join through Okta")).status).toBe(409); // a loosening, and no second admin yet
+    await setting("sso.jit", "on");
+    const r = await sso("dana@acme-sso.example", dana);
+    expect(r.status).toBe(200); expect(body<{ step: string }>(r).step).toBe("enroll");
+    const p = await store.profileByEmail("dana@acme-sso.example");
+    expect((await dir.members(ACME, "")).find((m) => m.userId === p!.id)).toMatchObject({ role: "employee", status: "Active" });
+    expect(log("sso.identity.linked").at(-1)!.target).toMatch(/joined as Member/);
+    expect(log("member.provisioned").at(-1)!.target).toMatch(/first single sign-on/);
+    // removed by an admin: not again through single sign-on
+    const ev = await member("evan@acme-sso.example", "analyst", "Evan Park", false);
+    await dir.removeMember(ACME, "", ev.id, "Left the company", clock, { at: clock, actor: "test", action: "member.removed", target: "Evan", cat: "Access", space: "ws", ip: "test", tenantId: ACME });
+    expect(error(await sso("evan@acme-sso.example", { ...dana, sub: "00u-evan", email: "evan@acme-sso.example" }))).toMatch(/removed or suspended/);
+  });
+});

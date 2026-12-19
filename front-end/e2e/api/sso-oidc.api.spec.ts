@@ -4,7 +4,8 @@ import { pstoreOf } from "@/server/closure";
 import type { Account } from "@/server/billing";
 import type { OidcFetch } from "@/server/sso/oidc";
 import { jwtRS256, newKeyPair } from "@/server/integrations/net";
-import { ApiServer, settle } from "./apiServer";
+import { withSetting } from "@/lib/governance";
+import { ApiServer, PW as PASSWORD, settle } from "./apiServer";
 
 /* SSO phase S2b: OpenID Connect single sign-on in the production screens (NEXT_PUBLIC_API_MODE=http) against the real server code over the
    in-memory stand-ins (apiServer.ts). A fake identity provider answers the server (discovery, keys, token endpoint, real RS256 ID tokens), and
@@ -54,7 +55,7 @@ async function open(browser: Browser, api: ApiServer, cookie: string, idp: Retur
   return { page, errors, close: () => ctx.close() };
 }
 
-test("SSO S2b: the Company Owner sets up OpenID Connect, tests it and turns it on; a member signs in through it", async ({ browser, baseURL }) => {
+test("SSO S2b and S3: the Company Owner sets up OpenID Connect, tests it, turns it on and names a break-glass admin; a member signs in through it, and once it is required not with a password", async ({ browser, baseURL }) => {
   test.setTimeout(300_000);
   const api = new ApiServer(baseURL!);
   let who: Record<string, unknown> = {};
@@ -89,6 +90,11 @@ test("SSO S2b: the Company Owner sets up OpenID Connect, tests it and turns it o
   await expect(j.page.getByText("Tested, off")).toBeVisible({ timeout: 60_000 });
   await j.page.getByRole("button", { name: "Turn on single sign-on" }).click();
   await expect(j.page.getByText("On", { exact: true })).toBeVisible({ timeout: 30_000 });
+  // SSO phase S3: what requiring it needs, and the break-glass admins
+  await expect(j.page.getByText("Still needed: A company admin has signed in to Selvara through it")).toBeVisible();
+  await j.page.getByRole("checkbox", { name: "Jordan Avery" }).check();
+  await j.page.getByRole("button", { name: "Save break-glass admins" }).click();
+  await expect(j.page.getByText("Break-glass admins: Jordan Avery")).toBeVisible({ timeout: 30_000 });
   expect(j.errors).toEqual([]); await j.close();
 
   // a member: "Use single sign-on", the provider, then Selvara's second step
@@ -106,4 +112,16 @@ test("SSO S2b: the Company Owner sets up OpenID Connect, tests it and turns it o
   expect(api.store.auditLog.filter((x) => x.action === "auth.signed_in").at(-1)?.target).toMatch(/through single sign-on and an authenticator code/);
   expect(riley.id).toBeTruthy();
   expect(r.errors).toEqual(["Failed to load resource: the server responded with a status of 401 (Unauthorized)"]); await r.close(); // the sign-in page asks whether this browser is signed in (it is not)
+
+  // SSO phase S3: once single sign-on is required, the password form says so (the setting is written directly here; its four-eyes route is
+  // covered in tests/unit/sso.test.ts)
+  const cur = (await api.dir.governanceOf(api.company)).company;
+  await api.dir.setGovernance(api.company, "", withSetting(cur, "sso.enforce", "domain", { by: "test", byId: "" }, Date.now()), Date.now(), { at: Date.now(), actor: "test", action: "governance.set", target: "sso.enforce", cat: "Access", space: "ws", ip: "test", tenantId: api.company });
+  const p = await open(browser, api, "", idp);
+  await p.page.goto("/login");
+  await expect(p.page.getByLabel("Work email")).toBeVisible({ timeout: 60_000 });
+  await p.page.getByLabel("Work email").fill("riley@northwind.example"); await p.page.getByLabel("Password", { exact: true }).fill(PASSWORD);
+  await p.page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await expect(p.page.getByText("Your company signs in with single sign-on. Choose Use single sign-on.")).toBeVisible({ timeout: 30_000 });
+  await p.close();
 });

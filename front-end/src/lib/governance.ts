@@ -19,7 +19,8 @@ export type SettingValue = string | number;
 
 interface Base { key: string; area: string; label: string; help: string }
 /** A choice from a list, ordered strictest first. */
-export interface EnumDef extends Base { kind: "enum"; options: { value: string; label: string }[]; std: string; reg: string; limitReg?: string }
+/** `fourEyes`: every change, tighter or looser, needs a reason and a second admin (SSO phase S3: enforcing single sign-on can lock people out). */
+export interface EnumDef extends Base { kind: "enum"; options: { value: string; label: string }[]; std: string; reg: string; limitReg?: string; fourEyes?: true }
 /** A whole number in [min, max]; `stricter` says which way is stricter. */
 export interface IntDef extends Base { kind: "int"; min: number; max: number; unit: string; stricter: "lower" | "higher"; std: number; reg: number; limitReg?: number }
 export type SettingDef = EnumDef | IntDef;
@@ -103,6 +104,15 @@ export const GOVERNANCE: SettingDef[] = [
   { key: "sso.mfa", area: "Identity", kind: "enum", label: "Second step after single sign-on",
     help: "Selvara: after single sign-on, people still confirm with their authenticator app or passkey. Identity provider: Selvara trusts the provider's own second factor when its sign-in says one was used (otherwise Selvara asks); company admins on the Regulated plan always use Selvara's.",
     options: [{ value: "selvara", label: "Selvara's authenticator or passkey" }, { value: "idp", label: "The identity provider's, when it says one was used" }], std: "selvara", reg: "selvara" },
+  /* SSO phase S3 (SSO_SCIM_PLAN section 4.5, decisions D5 and D6): enforcing single sign-on, and joining at the first single sign-on. Every
+     change to enforcement needs a second admin; turning it on also needs an active connection an admin has signed in through, and at least
+     one break-glass admin (server/sso/enforce.ts). Joining at first sign-in (JIT) is a loosening and gives Member only. */
+  { key: "sso.enforce", area: "Identity", kind: "enum", label: "Single sign-on required", fourEyes: true,
+    help: "Off: people choose single sign-on or their Selvara password. Verified domains: everyone whose email is in one of the company's verified domains must use single sign-on (External Auditors and vendor contacts at other domains are not affected). Everyone: every member must. The break-glass admins (Team & Rules › Single sign-on) keep their password and second step for an outage; each use alerts every admin. Turning the connection off suspends this.",
+    options: [{ value: "all", label: "Everyone" }, { value: "domain", label: "People in the verified domains" }, { value: "off", label: "Off" }], std: "off", reg: "off" },
+  { key: "sso.jit", area: "Identity", kind: "enum", label: "Join at the first single sign-on",
+    help: "On: a person whose email is in a verified domain and who has no membership becomes a Member the first time they sign in through the company's identity provider. Off: only existing members sign in this way. Someone an admin removed or suspended never joins again this way.",
+    options: [{ value: "off", label: "Off" }, { value: "on", label: "On, as Member" }], std: "off", reg: "off" },
   { key: "scim.bulkHold", area: "Identity", kind: "int", label: "SCIM changes held for review", unit: "changes in 10 minutes", min: 5, max: 100, stricter: "lower",
     help: "Deactivations and removals beyond this many in 10 minutes wait for a company admin to apply or discard them (a misconfigured identity provider cannot empty the company). Deactivating an admin always waits.", std: 20, reg: 10 },
 ];
@@ -126,6 +136,8 @@ export function tierLimit(def: SettingDef, tier: Tier): SettingValue {
 export const tierDefault = (def: SettingDef, tier: Tier): SettingValue => (tier === "regulated" ? def.reg : def.std);
 export const withinLimit = (def: SettingDef, tier: Tier, v: SettingValue): boolean => strictRank(def, v) >= 0 && strictRank(def, v) <= strictRank(def, tierLimit(def, tier));
 export type Change = "tighten" | "loosen" | "same";
+/** Whether a change waits for a second admin: every loosening, and any change of a `fourEyes` setting. */
+export const needsSecondAdmin = (def: SettingDef, from: SettingValue, to: SettingValue): boolean => changeOf(def, from, to) === "loosen" || (def.kind === "enum" && !!def.fourEyes);
 export function changeOf(def: SettingDef, from: SettingValue, to: SettingValue): Change {
   const a = strictRank(def, from), b = strictRank(def, to);
   return a === b ? "same" : b < a ? "tighten" : "loosen";
@@ -168,8 +180,8 @@ export function settingChangeBlock(c: { def: SettingDef | undefined; platform: P
   if (!withinLimit(def, c.platform.tier, c.to)) return `Your plan (${TIER_LABEL[c.platform.tier]}) does not allow a value less strict than ${labelOf(def, tierLimit(def, c.platform.tier))}.`;
   if (c.from !== undefined && changeOf(def, c.from, c.to) === "same") return "That is already the value in force.";
   if (c.pending) return "A change to this setting is already awaiting approval.";
-  if (c.from !== undefined && changeOf(def, c.from, c.to) === "loosen" && c.reason.trim().length < SETTING_LOOSEN_REASON_MIN)
-    return `Loosening a setting needs a reason of at least ${SETTING_LOOSEN_REASON_MIN} characters.`;
+  if (c.from !== undefined && needsSecondAdmin(def, c.from, c.to as SettingValue) && c.reason.trim().length < SETTING_LOOSEN_REASON_MIN)
+    return changeOf(def, c.from, c.to as SettingValue) === "loosen" ? `Loosening a setting needs a reason of at least ${SETTING_LOOSEN_REASON_MIN} characters.` : `Changing this setting needs a reason of at least ${SETTING_LOOSEN_REASON_MIN} characters.`;
   return null;
 }
 export function labelOf(def: SettingDef, v: SettingValue): string {

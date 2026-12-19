@@ -71,6 +71,7 @@ export function ApiSsoConnection() {
       </div>
       {data.canEdit && c && c.status !== "Active" && c.status !== "Disabled" && onWhy ? <p className="field help" id="sso-on-why" style={{ marginTop: 6 }}><Icon name="clock" /> {onWhy}</p> : null}
       {editing ? <Edit c={c} close={() => setEditing(false)} done={load} /> : null}
+      {c ? <Enforcement data={data} c={c} done={load} /> : null}
     </section>
   );
 }
@@ -121,5 +122,48 @@ function Disable({ close, done }: { close: () => void; done: () => Promise<void>
       {err ? <p id="sso-off-err" role="alert" style={{ color: "var(--bad-ink)" }}><Icon name="alert" /> {err}</p> : null}
       <LayerFoot><button className="btn btn-secondary" onClick={close}>Cancel</button><button className="btn btn-danger" disabled={busy} onClick={() => void go()}>Turn off single sign-on</button></LayerFoot>
     </>
+  );
+}
+
+const ENFORCE: Record<svc.SsoView["enforce"], string> = { off: "Not required", domain: "Required for people in the verified domains", all: "Required for everyone" };
+/** SSO phase S3: what requiring single sign-on needs, and the break-glass admins. Requiring it, and joining at the first sign-in, are the
+ *  governance settings "Single sign-on required" and "Join at the first single sign-on" (Team & Rules › Governance; a second admin approves). */
+function Enforcement({ data, c, done }: { data: svc.SsoView; c: svc.SsoConnectionView; done: () => Promise<void> }) {
+  const L = useLayer();
+  const [picked, setPicked] = useState<string[]>(c.breakGlass.map((b) => b.userId)); const [busy, setBusy] = useState(false); const [err, setErr] = useState("");
+  const changed = picked.slice().sort().join() !== c.breakGlass.map((b) => b.userId).sort().join();
+  const save = async () => {
+    setBusy(true); setErr("");
+    try { await svc.setBreakGlass(picked); L.toast("Break-glass admins saved"); await done(); } catch (x) { setErr(apiMessage(x, "Could not save the break-glass admins")); } finally { setBusy(false); }
+  };
+  const ready = [
+    { ok: c.status === "Active", text: "Single sign-on is on" },
+    { ok: !!c.adminSignIn, text: c.adminSignIn ? `A company admin signed in through it (${c.adminSignIn.by}, ${utcMin(c.adminSignIn.at)})` : "A company admin has signed in to Selvara through it" },
+    { ok: c.breakGlass.length > 0, text: c.breakGlass.length ? `Break-glass admins: ${c.breakGlass.map((b) => b.name).join(" and ")}` : "At least one break-glass admin is named" },
+  ];
+  return (
+    <section aria-labelledby="sso-enf-h" style={{ marginTop: 20 }}>
+      <div className="sectitle" id="sso-enf-h">Requiring single sign-on</div>
+      <p className="field help" style={{ margin: "0 0 8px" }}>
+        Now: <span className="strong">{ENFORCE[data.enforce]}</span>; joining at the first single sign-on is <span className="strong">{data.jit === "on" ? "on (as Member)" : "off"}</span>. Change them in Team &amp; Rules › Governance (Identity); a second admin approves every change to the requirement. Requiring it needs:
+      </p>
+      <ul style={{ listStyle: "none", padding: 0, margin: "0 0 12px", display: "grid", gap: 4 }}>
+        {ready.map((x) => <li key={x.text} style={{ color: x.ok ? "var(--ok-ink)" : "var(--muted)" }}><Icon name={x.ok ? "check" : "clock"} /> {x.ok ? "" : "Still needed: "}{x.text}</li>)}
+      </ul>
+      <fieldset style={{ border: 0, padding: 0, margin: 0 }}>
+        <legend className="strong" style={{ marginBottom: 4 }}>Break-glass admins (at most {data.breakGlassMax})</legend>
+        <p className="field help" style={{ margin: "0 0 6px" }}>They keep their Selvara password and second step while single sign-on is required, for an outage of the identity provider. Every use is audited and every admin is told. A passkey is recommended for them.</p>
+        {data.admins.map((a) => {
+          const on = picked.includes(a.id); const full = !on && picked.length >= data.breakGlassMax;
+          return (
+            <label key={a.id} style={{ display: "flex", gap: 8, alignItems: "center", margin: "2px 0" }}>
+              <input type="checkbox" checked={on} disabled={!data.canEdit || full} onChange={() => setPicked((p) => (on ? p.filter((x) => x !== a.id) : [...p, a.id]))} />{a.name}
+            </label>
+          );
+        })}
+      </fieldset>
+      {err ? <p role="alert" style={{ color: "var(--bad-ink)" }}><Icon name="alert" /> {err}</p> : null}
+      {data.canEdit ? <button type="button" className="btn btn-secondary" style={{ marginTop: 8 }} disabled={busy || !changed} onClick={() => void save()}>Save break-glass admins</button> : null}
+    </section>
   );
 }

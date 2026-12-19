@@ -602,6 +602,12 @@ A person's role follows their mapped groups only while SCIM manages it: a provis
 | Turn single sign-on on | Yes, after a test that passed in the last 30 days, with a verified domain; the other admins are told | No | No |
 | Turn single sign-on off (ends every session that came through it) | Yes, at once, with a reason | Yes, at once, with a reason | No |
 | Trust the identity provider's MFA instead of Selvara's second step (`sso.mfa`) | Asks; a second admin approves (a looser setting, section 24) | Approves, not their own request | No |
-| Sign in through single sign-on | As a member: only as an active member whose email is in a verified domain | Same | Members: the same. Platform staff: never. People with no membership: never (JIT is phase S3) |
+| Sign in through single sign-on | As a member: only as an active member whose email is in a verified domain | Same | Members: the same. Platform staff: never. People with no membership: only with `sso.jit` on, as Member (phase S3) |
+| Require single sign-on (`sso.enforce`), or stop requiring it (phase S3) | Asks, with a reason; turning it on needs an active connection an admin signed in through and a break-glass admin | Approves, not their own request (every change, tighter or looser) | No |
+| Name the break-glass admins (at most two company admins) | Yes; the other admins are told; while single sign-on is required at least one stays | No | No |
+| Sign in with a password while single sign-on is required | Only as a named break-glass admin (alerted to every admin, audited) | Same | Members in the verified domains (or everyone, under "everyone"): never. People outside the verified domains under "verified domains": yes |
+| Let people join at their first single sign-on (`sso.jit`) | Asks (a loosening, with a reason) | Approves, not their own request | No |
+
+Requiring single sign-on (phase S3) is suspended while the connection is off or the plan does not include it, so turning the connection off (any admin, at once) never locks the company out. A person who joins at the first sign-in is always a Member; someone an admin removed or suspended never rejoins this way.
 
 Linking: the first single sign-on of an active member links the provider's account to them by email (audited, and the person is emailed); afterwards the link is used, never the email. A person has one link per connection. Selvara's second step is skipped only when the company chose to trust the provider's MFA, a test showed the provider reports it, and this sign-in's token says one was used; never for a company admin on the Regulated plan.

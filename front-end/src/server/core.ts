@@ -16,7 +16,7 @@ import { IP_POLICY, LEVEL_LABEL, REPUTATION } from "@/lib/ipGuard";
 import { netCovers, trustedNetBlock, TRUSTED_NETS_MAX } from "@/lib/trustedNets";
 import { generateRecoveryCodes } from "@/lib/me";
 import { DUTIES, DUTY_HELP, DUTY_LABEL, dutiesOf, dutyChangeBlock, dutyNeedsSecondAdmin, EXTRA_DUTIES, isDuty, PRIVILEGED_DUTIES, TOXIC } from "@/lib/duties";
-import { changeOf, effective, GOVERNANCE, labelOf, SETTINGS_WHO, settingChangeBlock, settingDef, settingsEditor, tierDefault, tierLimit, withSetting, type SettingValue } from "@/lib/governance";
+import { changeOf, effective, GOVERNANCE, needsSecondAdmin, labelOf, SETTINGS_WHO, settingChangeBlock, settingDef, settingsEditor, tierDefault, tierLimit, withSetting, type SettingValue } from "@/lib/governance";
 import { approvalBlock, normaliseName, INVITE_TTL_H, grantNeedsSecondAdmin, isAssignableRole, nameBlock, reasonBlock, ROLE_LABEL, ROLE_REQUEST_TTL_H, roleChangeBlock, roleChangeNeedsSecondAdmin, secondAdminBlock, deputyBlock, transferBlock, OWNER_KEEPS_ADMIN, PLATFORM_APPROVER, isAssisted, DESIGNATION_LABEL, NEED_SECOND_ADMIN } from "@/lib/rules";
 import { isEmail } from "@/lib/security";
 import { domainAllowed, parseJoinDomains } from "@/lib/emailDomains";
@@ -45,7 +45,8 @@ import { CSP_PER_HOUR, rawReports, reduceReport } from "./cspReport";
 import type { Company, Lockout, Log, Outcome } from "./directory";
 import type { Deps, Profile, SessionRow } from "./types";
 import { cronPurge } from "./purge";
-import { begin as ssoBegin, clearCookie as ssoClear, connectionOf, identityBlock, personOf as ssoPersonOf, recordTest, returned as ssoReturned, trustsIdpMfa } from "./sso/connection";
+import { breakGlassUsed, enforceBlock, SSO_REQUIRED, ssoRequirement } from "./sso/enforce";
+import { begin as ssoBegin, clearCookie as ssoClear, connectionOf, identityBlock, noteAdminSignIn, personOf as ssoPersonOf, recordTest, returned as ssoReturned, trustsIdpMfa } from "./sso/connection";
 import { recordRanOut, sweepTeam } from "./expiry";
 import { noticeRoutes } from "./notices";
 import { cronReminders } from "./ws/evidenceRequests";
@@ -192,7 +193,7 @@ async function challengeOk(d: Deps, c: unknown): Promise<boolean> {
 /** SSO phase S2b: `tenantId` and `sso` (the connection id) when the first step was the company's single sign-on; the session then works in that
  *  company and records the method. `access`/`refresh` are then a Supabase session minted only for the second step (empty when the company
  *  trusts the identity provider's second factor, method "idp"). */
-interface Ticket { userId: string; email: string; access: string; refresh: string; method: "totp" | "enroll" | "passkey" | "idp"; tenantId?: string; sso?: string; factorId?: string; challenge?: string; register?: boolean; orPasskey?: boolean; tries: number; alerted?: boolean; expires: number }
+interface Ticket { userId: string; email: string; access: string; refresh: string; method: "totp" | "enroll" | "passkey" | "idp"; tenantId?: string; sso?: string; /** SSO phase S3: a password sign-in by a break-glass admin into a company that requires single sign-on (alerted at finish). */ breakGlass?: boolean; factorId?: string; challenge?: string; register?: boolean; orPasskey?: boolean; tries: number; alerted?: boolean; expires: number }
 async function loadTicket(d: Deps, id: unknown): Promise<Ticket | null> {
   if (typeof id !== "string" || id.length > 100) return null;
   const raw = await d.store.kvGet<string>("ticket", id); if (!raw) return null;
@@ -208,6 +209,8 @@ async function finish(d: Deps, r: Req, ticketId: string, t: Ticket, extra: Recor
   const rec = await ipRec(d, r.ip); rec.fails = []; await d.store.kvSet("ip", r.ip, rec, IP_POLICY.RESET_MS);
   if (t.access) await d.auth.signOut({ access: t.access, refresh: t.refresh }); // the Supabase session was only for the MFA step
   const p = await d.store.profileById(t.userId) as Profile;
+  // SSO phase S3: single sign-on may have become required since the password step
+  if (!t.sso && t.tenantId) { const req = await ssoRequirement(d, t.tenantId, p, r.ip); if (req && !req.breakGlass) return { status: 409, body: { error: SSO_REQUIRED, sso: true } }; t.breakGlass = !!req; }
   // SSO: the session works in the company whose single sign-on was used, and only while the person is an active member of it
   const acc = t.tenantId ? await accessOf(d, p.id, t.tenantId) : await accessAtSignIn(d, p.id); if (!acc || (t.tenantId && acc.closing)) return err(409, NO_COMPANY);
   if (t.tenantId) await d.store.kvSet("lastCompany", p.id, t.tenantId);
@@ -217,6 +220,8 @@ async function finish(d: Deps, r: Req, ticketId: string, t: Ticket, extra: Recor
   const sid = randomId(32); const now = d.now(); const absolute = POLICY.absoluteHours * 60 * MIN;
   await d.store.insertSession({ idHash: await sha256Hex(sid), userId: p.id, device: device(r), ip: r.ip, createdAt: now, lastSeen: now, expiresAt: now + absolute, tenantId: acc.company?.id ?? null, authMethod: t.sso ? "sso" : "password", ssoConnection: t.sso ?? null });
   await d.store.kvSet("reauth", await sha256Hex(sid), now, REAUTH_MS);
+  if (t.sso && t.tenantId && acc.role === "admin") await noteAdminSignIn(d, t.tenantId, t.sso, p, r.ip);
+  if (t.breakGlass && t.tenantId) await breakGlassUsed(d, t.tenantId, p, r.ip, "signed in", (action, target) => audit(d, r, actorOf(p, acc), action, target), (u, text) => notify(d, u, text));
   await audit(d, r, actorOf(p, acc), "auth.signed_in", `Signed in ${t.sso ? "through single sign-on and " : "with "}${"recoveryLeft" in extra ? "a recovery code" : SIGN_IN_METHOD[t.method] ?? "a second step"} · ${device(r)}`);
   return ok({ roleId: acc.role, who: p.person, person: p.person, company: companyView(acc.company), previous, failedSince, ...(acc.closing ? { closing: acc.closing } : {}), ...extra }, [cookie(sid, absolute / 1000)]);
 }
@@ -254,7 +259,17 @@ const signIn: H = async (d, r) => {
   if (p.status === "Pending") { await d.auth.signOut(res); return err(409, "Your request to join is waiting for a company admin to approve it."); }
   if (p.status === "Rejected") { await d.auth.signOut(res); return err(409, "Your request to join was not approved. Ask a company admin."); }
   const acc = await accessAtSignIn(d, p.id); if (!acc) { await d.auth.signOut(res); return err(409, NO_COMPANY); }
-  const tid = randomId(24); const t: Ticket = { userId: p.id, email, access: res.access, refresh: res.refresh, method: "totp", tries: 0, expires: d.now() + MFA.TICKET_MS };
+  // SSO phase S3: a company that requires single sign-on is not entered with a password (break-glass admins excepted); a person in several
+  // companies is signed in to the one they used last that does not require it
+  let tenantId: string | undefined; let breakGlass = false;
+  if (!acc.platform && acc.company && !acc.closing) {
+    const list = await d.dir.companiesOf(p.id); const last = await d.store.kvGet<string>("lastCompany", p.id);
+    const ordered = [...list.filter((x) => x.company.id === last), ...list.filter((x) => x.company.id !== last)];
+    let found = false;
+    for (const x of ordered) { const req = await ssoRequirement(d, x.company.id, p, r.ip); if (!req || req.breakGlass) { tenantId = x.company.id; breakGlass = !!req; found = true; break; } }
+    if (!found) { await d.auth.signOut(res); logSecurityEvent({ event: "auth.sso.required", route: "POST auth/sign-in", ip: r.ip, userId: p.id }, d.now()); return { status: 409, body: { error: SSO_REQUIRED, sso: true } }; }
+  }
+  const tid = randomId(24); const t: Ticket = { userId: p.id, email, access: res.access, refresh: res.refresh, method: "totp", tries: 0, expires: d.now() + MFA.TICKET_MS, ...(tenantId ? { tenantId, breakGlass } : {}) };
   if (isSuper(acc)) {
     const keys = await d.store.passkeysOf(p.id); t.method = "passkey"; t.challenge = randomId(32); t.register = keys.length === 0;
     await saveTicket(d, tid, t);
@@ -721,6 +736,10 @@ const switchCompany = signed(async (d, r, { s: me, p, a }) => {
   if (a.platform) return err(403, "Platform staff open a company workspace only through an elevated session.");
   const code = s(r.body.company, 40).trim().toLowerCase();
   const to = (await d.dir.companiesOf(p.id)).find((x) => x.company.ref === code); if (!to) return err(404, "Company not found.");
+  // SSO phase S3 (V-006-6): a company that requires single sign-on is entered only from a session that came through its connection
+  const req = await ssoRequirement(d, to.company.id, p, r.ip);
+  if (req && !req.breakGlass && me.ssoConnection !== req.conn.id) return { status: 409, body: { error: `${to.company.name} signs in with single sign-on. Sign out, then choose Use single sign-on with your work email.`, sso: true } };
+  if (req?.breakGlass && me.ssoConnection !== req.conn.id) await breakGlassUsed(d, to.company.id, p, r.ip, "switched into the company", (action, target) => audit(d, r, actorOf(p, { role: to.role, platform: false, company: to.company }), action, target), (u, text) => notify(d, u, text));
   await d.store.updateSession(me.idHash, { tenantId: to.company.id }); await d.store.kvSet("lastCompany", p.id, to.company.id);
   const next: Access = { role: to.role, platform: false, company: to.company };
   await audit(d, r, actorOf(p, next), "auth.company.switched", `${a.company?.ref ?? "none"} → ${to.company.ref}`);
@@ -968,6 +987,10 @@ const approvalDecide = admin(async (d, r, c) => {
   const actor = { id: c.p.id, role: c.a.role };
   if (decision === "withdraw") { const o = await d.dir.withdrawApproval(c.company.id, actor, id, d.now(), logFor(d, r, c)); return outcome(o); }
   const why = s(r.body.reason).trim(); const short = reasonBlock(why); if (short) return err(400, short);
+  if (decision === "approve") { // SSO phase S3: requiring single sign-on is checked again when it is approved
+    const ap = (await d.dir.approvals(c.company.id, c.p.id)).find((x) => x.id === id);
+    if (ap?.kind === SETTING_KIND && ap.payload.key === "sso.enforce" && ap.payload.to !== "off") { const b = await enforceBlock(d, c.company.id, r.ip); if (b) return err(409, b); }
+  }
   const o = await d.dir.decideApproval(c.company.id, actor, id, decision === "approve", why, d.now(), logFor(d, r, c));
   return outcome(o);
 });
@@ -1087,16 +1110,18 @@ const governanceSet = admin(async (d, r, c) => {
   const block = settingChangeBlock({ def, platform: pl, from, to, reason, pending: !!def && (await d.dir.pendingApproval(company.id, me.id, SETTING_KIND, def.key, now)) });
   if (block) return err(!def ? 404 : pl.locks[key] !== undefined ? 409 : 400, block);
   const value = to as SettingValue; const text = `${def!.label}: ${labelOf(def!, from!)} → ${labelOf(def!, value)}`;
-  if (changeOf(def!, from!, value) === "tighten") {
+  // SSO phase S3: requiring single sign-on needs an active connection an admin signed in through, and a break-glass admin (checked again on approval)
+  if (def!.key === "sso.enforce" && value !== "off") { const b = await enforceBlock(d, company.id, r.ip); if (b) return err(409, b); }
+  if (!needsSecondAdmin(def!, from!, value)) {
     await d.dir.setGovernance(company.id, me.id, withSetting(gov, def!.key, value, { by: me.person, byId: me.id }, now, reason || undefined), now,
       entry(d, r, actorOf(me, c.a), "governance.setting.changed", `${text}${reason ? `; reason: ${reason}` : ""}; tightened`));
     return ok({ pending: false, value });
   }
   if (!(await secondAdmin(d, company.id, me.id))) return err(409, NEED_SECOND_ADMIN.replace(" while you have none, Selvara platform staff approve the invitation.", " Settings are never decided by Selvara staff."));
-  const title = `Loosen ${def!.label.toLowerCase()}: ${labelOf(def!, from!)} → ${labelOf(def!, value)}`;
+  const title = `${changeOf(def!, from!, value) === "loosen" ? "Loosen" : "Change"} ${def!.label.toLowerCase()}: ${labelOf(def!, from!)} → ${labelOf(def!, value)}`;
   const id = await d.dir.requestApproval(company.id, me.id, { kind: SETTING_KIND, title, subject: def!.key, payload: { key: def!.key, from, to: value, reason }, needs: 1, approverRoles: ["admin"], forbid: [], ttlMs: 72 * HOUR },
     now, entry(d, r, actorOf(me, c.a), "approval.team-setting.requested", `${title}; reason: ${reason}`));
-  for (const x of await d.dir.admins(company.id, me.id)) if (x !== me.id) await notify(d, x, `${me.person} asked to loosen a governance setting of ${company.name}: ${def!.label}. A second admin decides it (Team & Rules › Requests).`);
+  for (const x of await d.dir.admins(company.id, me.id)) if (x !== me.id) await notify(d, x, `${me.person} asked to ${changeOf(def!, from!, value) === "loosen" ? "loosen" : "change"} a governance setting of ${company.name}: ${def!.label}. A second admin decides it (Team & Rules › Requests).`);
   return { status: 202, body: { pending: true, id } };
 });
 /* ---------- Duties: the split role model (migration 0037; SOD_MATRIX section 25) ---------- */

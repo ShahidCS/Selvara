@@ -224,12 +224,13 @@ export const removeDomain = (id: string) => apiFetch<{ id: string; domain: strin
 /** SSO phase S2b: the company's single sign-on connection (OpenID Connect; GET ws/data/sso). The client secret is never sent back, only its last
  *  four characters. Production only: the server talks to the identity provider. */
 export interface SsoTestView { at: number; by: string; ok: boolean; email: string; name: string; mfa: boolean; detail: string; fresh: boolean }
-export interface SsoConnectionView { id: string; protocol: "oidc"; status: "Draft" | "Tested" | "Active" | "Disabled"; issuer: string; clientId: string; secretHint: string; updatedBy: string; updatedAt: number; test: SsoTestView | null; activatedBy: string | null; activatedAt: number | null; disabledBy: string | null; disabledAt: number | null }
-export interface SsoView { entitled: boolean; canEdit: boolean; redirectUri: string; verifiedDomains: number; mfa: "selvara" | "idp"; testDays: number; connection: SsoConnectionView | null }
+export interface SsoConnectionView { id: string; protocol: "oidc"; status: "Draft" | "Tested" | "Active" | "Disabled"; issuer: string; clientId: string; secretHint: string; updatedBy: string; updatedAt: number; test: SsoTestView | null; activatedBy: string | null; activatedAt: number | null; disabledBy: string | null; disabledAt: number | null; breakGlass: { userId: string; name: string }[]; adminSignIn: { at: number; by: string } | null }
+export interface SsoView { entitled: boolean; canEdit: boolean; redirectUri: string; verifiedDomains: number; mfa: "selvara" | "idp"; enforce: "off" | "domain" | "all"; jit: "off" | "on"; testDays: number; breakGlassMax: number; admins: { id: string; name: string }[]; connection: SsoConnectionView | null }
 export const getSso = () => apiFetch<SsoView>("/ws/data/sso");
 export const saveSso = (input: { issuer: string; clientId: string; clientSecret: string }) => post<SsoConnectionView>("/ws/sso/connection", input);
 export const testSso = () => post<{ url: string }>("/ws/sso/connection/test", {});
 export const activateSso = () => post<SsoConnectionView>("/ws/sso/connection/activate", {});
+export const setBreakGlass = (userIds: string[]) => post<SsoConnectionView>("/ws/sso/break-glass", { userIds });
 export const disableSso = (reason: string) => post<SsoConnectionView>("/ws/sso/connection/disable", { reason });
 /* SSO phase S4: SCIM provisioning (server/scim.ts). Tokens are approved through the workspace four-eyes engine (/ws/four-eyes). */
 export interface ScimTokenView { id: string; label: string; days: number; ips: string[]; prefix: string; created: string; expires: string; lastUsed: string; uses: number; requestedBy: string; approvalId?: string; status: string; revealable: boolean }
