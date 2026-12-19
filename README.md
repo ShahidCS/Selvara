@@ -304,7 +304,7 @@ Details: [`docs/security/PIPELINE.md`](docs/security/PIPELINE.md).
 | Setting | As built |
 |---|---|
 | Email | Invitations and first-admin links are sent only by email. Without an email provider they are not delivered. |
-| SSO (SAML, OIDC), SCIM | **Not implemented.** |
+| SSO (SAML, OIDC), SCIM | **Built, draft for security review** (SSO phases S1 to S6): verified domains, OpenID Connect and SAML 2.0 (through Supabase Auth) on Professional and Enterprise, requiring single sign-on with break-glass admins, SCIM 2.0 users and groups. Not yet tested against real identity providers (docs/architecture/SSO_SCIM_PLAN.md section 10). |
 | MFA | Mandatory for everyone and not a company setting: an authenticator app (TOTP, at most two per person, ten recovery codes) for company members and platform support; an authenticator app (ten recovery codes) for vendor portal contacts, which a company admin and a second admin or owner can reset (Vendors › Vendor portal contacts) when a contact lost both the app and the codes; a passkey for platform super admins. Enable TOTP in Supabase Auth; turn phone factors off. |
 | Sessions | 15 minutes idle for Company Admins and platform staff, 30 minutes for everyone else, 12 hours at most; sensitive changes ask for the password again within 5 minutes. Sign-out ends the server session and clears the site's storage. |
 | Sign-in protection | Per-company lockout preset (Standard, Strict, PCI DSS v4 or Custom), a proof-of-work check after failures, and network-address blocking that escalates up to 24 hours. |

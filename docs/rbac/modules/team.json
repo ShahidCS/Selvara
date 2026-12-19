@@ -2261,7 +2261,7 @@
       "notes": {
         "super": "Platform staff are refused by every workspace route (no company in the session).",
         "support": "Platform staff are refused by every workspace route (no company in the session).",
-        "admin": "Only the Company Owner or a delegated admin, on Professional or Enterprise; the issuer must be https on port 443 and its discovery document is read before saving; the client secret is sealed and never shown again; a change returns the connection to not tested; the test signs the admin in at the provider and changes nobody's access; audited (sso.connection.created, sso.connection.changed, sso.connection.tested)."
+        "admin": "Only the Company Owner or a delegated admin, on Professional or Enterprise; OpenID Connect: the issuer must be https on port 443 and its discovery document is read before saving; SAML: the metadata (https URL or XML without a DOCTYPE) is registered in Supabase Auth, one identity provider per company; the client secret is sealed and never shown again; a change returns the connection to not tested; the test signs the admin in at the provider and changes nobody's access; audited (sso.connection.created, sso.connection.changed, sso.connection.tested)."
       },
       "sources": [
         {
@@ -2273,6 +2273,11 @@
           "file": "front-end/src/server/sso/connection.ts",
           "find": "\"sso.connection.tested\"",
           "what": "test records the result only"
+        },
+        {
+          "file": "front-end/src/server/sso/connection.ts",
+          "find": "const saveSaml",
+          "what": "SAML metadata, owner or delegate"
         }
       ]
     },

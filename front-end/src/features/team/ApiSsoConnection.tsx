@@ -1,11 +1,11 @@
 import { useEffect, useState } from "react";
-import { Chip, Icon } from "@/components/ui";
+import { Chip, Icon, Segmented } from "@/components/ui";
 import { LayerFoot, useLayer } from "@/hooks/useLayer";
 import { apiMessage, utcMin } from "@/components/kit/serverRequests";
 import * as svc from "@/services/team";
 
-/* SSO phase S2b (docs/architecture/SSO_SCIM_PLAN.md sections 4.2 and 4.3; SOD_MATRIX section 38): the company's single sign-on connection
-   (OpenID Connect). The Company Owner, or an admin they delegated settings to, enters the provider's details, tests the connection by signing
+/* SSO phases S2b and S2 (docs/architecture/SSO_SCIM_PLAN.md sections 4.2 and 4.3; SOD_MATRIX section 38): the company's single sign-on
+   connection (OpenID Connect, or SAML 2.0). The Company Owner, or an admin they delegated settings to, enters the provider's details, tests the connection by signing
    in at the provider (the test changes nobody's access) and turns it on; any company admin can turn it off at once. The server checks every
    rule again; the client secret is never shown after it is saved. */
 
@@ -43,17 +43,19 @@ export function ApiSsoConnection() {
     <section aria-labelledby="sso-conn-h" style={{ marginTop: 24 }}>
       <div className="sectitle" id="sso-conn-h">Single sign-on connection</div>
       <p className="field help" style={{ margin: "0 0 8px" }}>
-        People in your verified domains sign in through your identity provider (OpenID Connect). Register Selvara at the provider as a web application with this redirect address, then enter the issuer, client id and client secret it gives you. Test the connection by signing in at the provider: the test changes nobody&apos;s access. Only a connection that passed a test in the last {data.testDays} days can be turned on. Selvara links each person the first time they sign in, by the email address of an active member; nobody new joins this way.
+        People in your verified domains sign in through your identity provider, with OpenID Connect{data.samlAvailable ? " or SAML 2.0" : ""}. For OpenID Connect, register Selvara at the provider as a web application with the redirect address below, then enter the issuer, client id and client secret it gives you.{data.samlAvailable ? " For SAML, give the provider's metadata URL or paste its metadata XML; Selvara then shows the ACS URL and entity id to enter in the provider's SAML application." : ""} Test the connection by signing in at the provider: the test changes nobody&apos;s access. Only a connection that passed a test in the last {data.testDays} days can be turned on. Selvara links each person the first time they sign in, by the email address of an active member; nobody new joins this way.
         {" "}After single sign-on, people still confirm with {data.mfa === "idp" ? "the identity provider's second factor when its sign-in says one was used, or otherwise their Selvara authenticator or passkey" : "their Selvara authenticator app or passkey"} (Governance: Second step after single sign-on).
       </p>
-      <p className="field help" style={{ margin: "0 0 12px" }}><span style={{ color: "var(--muted)" }}>Redirect address </span><span className="num" style={{ overflowWrap: "anywhere" }}>{data.redirectUri}</span></p>
+      <p className="field help" style={{ margin: "0 0 12px" }}><span style={{ color: "var(--muted)" }}>Redirect address (OpenID Connect) </span><span className="num" style={{ overflowWrap: "anywhere" }}>{data.redirectUri}</span></p>
       {c ? (
         <div className="card" style={{ marginBottom: 12 }}><div className="c-body" style={{ display: "grid", gap: 6 }}>
-          <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}><span className="strong">OpenID Connect</span>{STATUS[c.status]}</div>
+          <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}><span className="strong">{c.protocol === "saml" ? "SAML 2.0" : "OpenID Connect"}</span>{STATUS[c.status]}</div>
           <dl style={{ display: "grid", gridTemplateColumns: "auto 1fr", gap: "4px 12px", margin: 0 }}>
-            <dt style={{ color: "var(--muted)" }}>Issuer</dt><dd className="num" style={{ margin: 0, overflowWrap: "anywhere" }}>{c.issuer}</dd>
-            <dt style={{ color: "var(--muted)" }}>Client id</dt><dd className="num" style={{ margin: 0, overflowWrap: "anywhere" }}>{c.clientId}</dd>
-            <dt style={{ color: "var(--muted)" }}>Client secret</dt><dd className="num" style={{ margin: 0 }}>Saved, ending {c.secretHint}</dd>
+            {c.saml ? <SamlFacts s={c.saml} issuer={c.issuer} /> : <>
+              <dt style={{ color: "var(--muted)" }}>Issuer</dt><dd className="num" style={{ margin: 0, overflowWrap: "anywhere" }}>{c.issuer}</dd>
+              <dt style={{ color: "var(--muted)" }}>Client id</dt><dd className="num" style={{ margin: 0, overflowWrap: "anywhere" }}>{c.clientId}</dd>
+              <dt style={{ color: "var(--muted)" }}>Client secret</dt><dd className="num" style={{ margin: 0 }}>Saved, ending {c.secretHint}</dd>
+            </>}
             <dt style={{ color: "var(--muted)" }}>Last test</dt><dd style={{ margin: 0 }}>{c.test ? (
               <span style={{ color: c.test.ok ? "var(--ok-ink)" : "var(--bad-ink)" }}><Icon name={c.test.ok ? "check" : "alert"} /> {c.test.ok ? "Passed" : "Failed"} {utcMin(c.test.at)} by {c.test.by}: {c.test.detail}{c.test.ok && !c.test.fresh ? ` (older than ${data.testDays} days: test again)` : ""}{c.test.ok ? ` Second factor reported: ${c.test.mfa ? "yes" : "no"}.` : ""}</span>
             ) : "Not tested yet"}</dd>
@@ -70,35 +72,73 @@ export function ApiSsoConnection() {
         {c?.status === "Active" ? <button type="button" className="btn btn-danger" onClick={disable}>Turn off single sign-on</button> : null}
       </div>
       {data.canEdit && c && c.status !== "Active" && c.status !== "Disabled" && onWhy ? <p className="field help" id="sso-on-why" style={{ marginTop: 6 }}><Icon name="clock" /> {onWhy}</p> : null}
-      {editing ? <Edit c={c} close={() => setEditing(false)} done={load} /> : null}
+      {editing ? <Edit c={c} saml={data.samlAvailable} close={() => setEditing(false)} done={load} /> : null}
       {c ? <Enforcement data={data} c={c} done={load} /> : null}
     </section>
   );
 }
 
-function Edit({ c, close, done }: { c: svc.SsoConnectionView | null; close: () => void; done: () => Promise<void> }) {
+/** SSO phase S2: what a SAML connection shows: the provider, the two addresses to enter at the provider, and the certificate's expiry. */
+function SamlFacts({ s, issuer }: { s: svc.SsoSamlView; issuer: string }) {
+  const left = s.certDaysLeft;
+  return (
+    <>
+      <dt style={{ color: "var(--muted)" }}>Identity provider</dt><dd className="num" style={{ margin: 0, overflowWrap: "anywhere" }}>{issuer}</dd>
+      {s.metadataUrl ? <><dt style={{ color: "var(--muted)" }}>Metadata URL</dt><dd className="num" style={{ margin: 0, overflowWrap: "anywhere" }}>{s.metadataUrl}</dd></> : null}
+      <dt style={{ color: "var(--muted)" }}>ACS URL (reply URL)</dt><dd className="num" style={{ margin: 0, overflowWrap: "anywhere" }}>{s.acsUrl}</dd>
+      <dt style={{ color: "var(--muted)" }}>Entity id (audience)</dt><dd className="num" style={{ margin: 0, overflowWrap: "anywhere" }}>{s.spEntityId}</dd>
+      <dt style={{ color: "var(--muted)" }}>Signing certificate</dt><dd style={{ margin: 0 }}>{s.certNotAfter == null || left == null
+        ? <span style={{ color: "var(--bad-ink)" }}><Icon name="alert" /> None found in the metadata</span>
+        : <span style={{ color: left < 0 ? "var(--bad-ink)" : left < 30 ? "var(--warn-ink)" : "var(--ok-ink)" }}><Icon name={left < 30 ? "alert" : "check"} /> {left < 0 ? "Expired" : left < 30 ? "Expires soon" : "Valid"}: until {utcMin(s.certNotAfter)}{s.certSubject ? ` (${s.certSubject})` : ""}</span>}</dd>
+    </>
+  );
+}
+
+function Edit({ c, saml, close, done }: { c: svc.SsoConnectionView | null; saml: boolean; close: () => void; done: () => Promise<void> }) {
   const L = useLayer();
-  const [issuer, setIssuer] = useState(c?.issuer ?? ""); const [clientId, setClientId] = useState(c?.clientId ?? ""); const [secret, setSecret] = useState("");
+  const [protocol, setProtocol] = useState<"oidc" | "saml">(c?.protocol ?? (saml ? "saml" : "oidc"));
+  const [issuer, setIssuer] = useState(c?.protocol === "oidc" ? c.issuer : ""); const [clientId, setClientId] = useState(c?.clientId ?? ""); const [secret, setSecret] = useState("");
+  const [metaUrl, setMetaUrl] = useState(c?.saml?.metadataUrl ?? ""); const [metaXml, setMetaXml] = useState("");
   const [err, setErr] = useState(""); const [busy, setBusy] = useState(false);
+  const keepSecret = c?.protocol === "oidc";
   const save = async (e: React.FormEvent) => {
     e.preventDefault(); setErr("");
-    if (!/^https:\/\//.test(issuer.trim())) { setErr("Enter the issuer as an https address."); return; }
-    if (!clientId.trim()) { setErr("Enter the client id."); return; }
-    if (!c && !secret.trim()) { setErr("Enter the client secret."); return; }
+    let input: Parameters<typeof svc.saveSso>[0];
+    if (protocol === "saml") {
+      if (!metaUrl.trim() && !metaXml.trim()) { setErr("Give the metadata URL, or paste the metadata XML."); return; }
+      if (metaUrl.trim() && metaXml.trim()) { setErr("Give the metadata URL or the metadata XML, not both."); return; }
+      if (metaUrl.trim() && !/^https:\/\//.test(metaUrl.trim())) { setErr("Enter the metadata URL as an https address."); return; }
+      input = metaUrl.trim() ? { protocol, metadataUrl: metaUrl.trim() } : { protocol, metadataXml: metaXml };
+    } else {
+      if (!/^https:\/\//.test(issuer.trim())) { setErr("Enter the issuer as an https address."); return; }
+      if (!clientId.trim()) { setErr("Enter the client id."); return; }
+      if (!keepSecret && !secret.trim()) { setErr("Enter the client secret."); return; }
+      input = { protocol, issuer: issuer.trim(), clientId: clientId.trim(), clientSecret: secret.trim() };
+    }
     setBusy(true);
-    try { await svc.saveSso({ issuer: issuer.trim(), clientId: clientId.trim(), clientSecret: secret.trim() }); setSecret(""); L.toast("Connection saved. Test it next."); close(); await done(); }
+    try { await svc.saveSso(input); setSecret(""); setMetaXml(""); L.toast(protocol === "saml" ? "Connection saved. Enter its ACS URL and entity id at the identity provider, then test it." : "Connection saved. Test it next."); close(); await done(); }
     catch (x) { setErr(apiMessage(x, "Could not save the connection")); }
     finally { setBusy(false); }
   };
   return (
     <form onSubmit={save} noValidate className="card" style={{ marginTop: 12, maxWidth: 560 }}><div className="c-body" style={{ display: "grid", gap: 8 }}>
+      {saml ? <Segmented<"oidc" | "saml"> label="Protocol" value={protocol} onChange={(v) => { setProtocol(v); setErr(""); }} options={[{ value: "saml", label: "SAML 2.0" }, { value: "oidc", label: "OpenID Connect" }]} /> : null}
+      {protocol === "saml" ? <>
+        <div className="field" style={{ margin: 0 }}><label htmlFor="sso-meta-url">Metadata URL</label>
+          <input className="input" id="sso-meta-url" placeholder="https://login.example.com/federationmetadata.xml" maxLength={1000} autoComplete="off" spellCheck={false} value={metaUrl} onChange={(e) => setMetaUrl(e.target.value)} />
+          <p className="field help" style={{ margin: "4px 0 0" }}>Preferred: the sign-in service reads it again when the identity provider renews its certificate.</p></div>
+        <div className="field" style={{ margin: 0 }}><label htmlFor="sso-meta-xml">Or the metadata XML</label>
+          <textarea className="input" id="sso-meta-xml" rows={5} maxLength={262144} spellCheck={false} placeholder="<EntityDescriptor entityID=…>" value={metaXml} onChange={(e) => setMetaXml(e.target.value)} /></div>
+        {!c?.saml ? <p className="field help" style={{ margin: 0 }}>If the identity provider asks for Selvara&apos;s ACS URL and entity id before it gives you its metadata, enter placeholders there: Selvara shows the real ones once the metadata is saved.</p> : null}
+      </> : <>
       <div className="field" style={{ margin: 0 }}><label htmlFor="sso-iss">Issuer</label>
         <input className="input" id="sso-iss" placeholder="https://login.example.com/tenant/v2.0" maxLength={400} autoComplete="off" spellCheck={false} value={issuer} onChange={(e) => setIssuer(e.target.value)} /></div>
       <div className="field" style={{ margin: 0 }}><label htmlFor="sso-cid">Client id</label>
         <input className="input" id="sso-cid" maxLength={200} autoComplete="off" spellCheck={false} value={clientId} onChange={(e) => setClientId(e.target.value)} /></div>
       <div className="field" style={{ margin: 0 }}><label htmlFor="sso-sec">Client secret</label>
-        <input className="input" id="sso-sec" type="password" maxLength={500} autoComplete="off" spellCheck={false} placeholder={c ? `Saved, ending ${c.secretHint}. Leave empty to keep it.` : ""} value={secret} onChange={(e) => setSecret(e.target.value)} />
+        <input className="input" id="sso-sec" type="password" maxLength={500} autoComplete="off" spellCheck={false} placeholder={keepSecret ? `Saved, ending ${c!.secretHint}. Leave empty to keep it.` : ""} value={secret} onChange={(e) => setSecret(e.target.value)} />
         <p className="field help" style={{ margin: "4px 0 0" }}>Kept encrypted. It is never shown again.</p></div>
+      </>}
       {c ? <p className="field help" style={{ margin: 0 }}><Icon name="alert" /> Saving changes the connection back to Not tested: test it again before turning it on.</p> : null}
       {err ? <p role="alert" style={{ color: "var(--bad-ink)", margin: 0 }}><Icon name="alert" /> {err}</p> : null}
       <div style={{ display: "flex", gap: 8 }}><button type="button" className="btn btn-secondary" onClick={close}>Cancel</button><button type="submit" className="btn btn-primary" disabled={busy}>{busy ? "Checking the provider…" : "Save connection"}</button></div>

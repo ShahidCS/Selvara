@@ -593,11 +593,11 @@ The token never acts for the admin who asked for it: provisioning is the system'
 
 A person's role follows their mapped groups only while SCIM manages it: a provisioned, active Member, Risk Analyst or Process Owner who is in at least one group mapped to one of those roles (owner decision, 2026-12-19). An admin's change in Team & Rules to such a person is replaced at their next group change. When they leave every such group they go back to Member once, and from then on a role an admin sets stays. A reactivated person gets their groups' role back at once.
 
-## 38. Single sign-on with OpenID Connect (SSO phase S2b; SSO_SCIM_PLAN sections 4.2 to 4.4; draft for security and compliance review)
+## 38. Single sign-on with OpenID Connect or SAML (SSO phases S2b, S2 and S3; SSO_SCIM_PLAN sections 4.2 to 4.5; draft for security and compliance review)
 
 | Action | Company Owner, or an admin they delegated settings to | Other Company Admins | Everyone else |
 |---|---|---|---|
-| Set up or change the connection (issuer, client id, client secret) | Yes, on Professional or Enterprise, while it is off; a change returns it to not tested | No | No |
+| Set up or change the connection (OpenID Connect: issuer, client id, client secret; SAML: the identity provider's metadata) | Yes, on Professional or Enterprise, while it is off; a change returns it to not tested; another identity provider is a new connection (no old link applies) | No | No |
 | Test the connection (sign in at the provider; nobody's access changes) | Yes; the result belongs to the admin who started it | No | No |
 | Turn single sign-on on | Yes, after a test that passed in the last 30 days, with a verified domain; the other admins are told | No | No |
 | Turn single sign-on off (ends every session that came through it) | Yes, at once, with a reason | Yes, at once, with a reason | No |

@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | **Owner decisions taken 2026-12-18** (section 9, `DECISIONS.md`). **S1 built** (verified domains, migration 0040, 2026-12-18). **S4 built** (SCIM Users, migration 0041, 2026-12-18). **S5 built** (SCIM Groups with role mapping, 2026-12-18; no migration). **S2b built first, OIDC** (owner's choice 2026-12-19: the shared S2 core with OpenID Connect as its first protocol; migration 0042: connections, Test, linking by email, the Selvara second factor after SSO, `sso.mfa`, the session's sign-in method). SAML plugs into the same core after the S0 spike. **S3 built** (2026-12-19; no migration): `sso.enforce` (four-eyes either way), break-glass admins, the company switch rule, `sso.jit` (Member only); certificate expiry notices wait for SAML (S2). The S0 spike needs the owner's Supabase access token (section 8); S2 follows. |
+| Status | **Owner decisions taken 2026-12-18** (section 9, `DECISIONS.md`). **S1 built** (verified domains, migration 0040, 2026-12-18). **S4 built** (SCIM Users, migration 0041, 2026-12-18). **S5 built** (SCIM Groups with role mapping, 2026-12-18; no migration). **S2b built first, OIDC** (owner's choice 2026-12-19: the shared S2 core with OpenID Connect as its first protocol; migration 0042: connections, Test, linking by email, the Selvara second factor after SSO, `sso.mfa`, the session's sign-in method). **S2 built** (SAML, 2026-12-19; no migration): through Supabase Auth's admin API with the server's service key, not the Management API, so no new secret is needed (D7 amended); the items of section 10 that only a real Supabase project shows wait for the S0 spike, before go-live. **S3 built** (2026-12-19; no migration): `sso.enforce` (four-eyes either way), break-glass admins, the company switch rule, `sso.jit` (Member only); certificate expiry notices wait for SAML (S2). The S0 spike needs the owner's Supabase access token (section 8); S2 follows. |
 | Date | 2026-12-18 |
 | Builds on | [ADR-006](backend-v2/adr/ADR-006-identity.md) (accepted, Option B; amendment P5c awaiting re-acceptance, RA3-02), [ADR-020](backend-v2/adr/ADR-020-service-levels-and-plan-tiers.md) (SSO and SCIM Enterprise-only; **changed by D1**: Professional and Enterprise), [2E-iam.md](backend-v2/phase2/2E-iam.md) section 4 (rules E-50 to E-58), [ROLE_JOURNEYS_REVIEW.md](ROLE_JOURNEYS_REVIEW.md) section 1.1 item 14 |
 | Scope | The production server as it runs today (`front-end/src/server`, one Supabase Postgres database with row level security), not the backend-v2 control-plane target |
@@ -156,7 +156,7 @@ Penetration testing scope adds: the callback, linking, SCIM endpoints and the to
 |---|---|---|---|
 | S0 | Owner decisions (section 9). Spike on a Supabase Pro project with a test IdP (synthetic accounts only): Management API registration, code flow, attribute mapping, unsigned and replayed assertion handling, provider limit question to Supabase | S | Supabase access token for a test project |
 | S1 | Verified domains: table, TXT check, weekly job, screens, audit (**done**: migration 0040, `lib/ssoDomains.ts`, `server/domains.ts`, Team & Rules › Single sign-on, job 22; the plan check reads the billing account, `server/entitlement.ts`) | S | none (built before S0: it does not use Supabase SSO) |
-| S2 | SAML connection wizard and Test; SSO sign-in with linking and the Selvara second factor; auth method on sessions; no enforcement yet | L | S1 |
+| S2 | SAML connection wizard and Test; SSO sign-in with linking and the Selvara second factor; auth method on sessions; no enforcement yet (**done** 2026-12-19 on the S2b core: `server/sso/saml.ts`, `protocol: "saml"` in `POST ws/sso/connection`, certificate expiry job 23; verified against a stand-in of Supabase Auth, the S0 spike confirms Supabase's side) | L | S1 |
 | S2b | OIDC connections: relying party with the approved library, the same linking, MFA and session rules | (**done first**, 2026-12-19: `server/sso/oidc.ts`, `server/sso/connection.ts`, routes `auth/sso/start`, `auth/sso/callback`, `ws/sso/connection*`, `/sso/callback`, Team & Rules › Single sign-on; migration 0042; the shared core S2 needs for SAML is built with it) M | S2 |
 | S3 | Enforcement, break-glass, company switch rule, JIT, `sso.mfa = idp`, certificate expiry notices, plan gating (**done** 2026-12-19 except the certificate notices, which are SAML only and come with S2: `server/sso/enforce.ts`, settings `sso.enforce` and `sso.jit`; `sso.mfa` and plan gating were built in S1 and S2b) | M | S2 |
 | S4 | SCIM Users: tokens, endpoints, offboarding effects, guards, held changes (**done**: migration 0041, `lib/scim.ts`, `server/scim.ts`, Team & Rules › Provisioning, governance settings `scim.enabled` and `scim.bulkHold`) | L | S1 (independent of S2) |
@@ -167,7 +167,7 @@ S2 and S4 can run in parallel once S1 is done. Each phase ships behind the plan 
 
 ## 8. Approvals and configuration needed outside the code
 
-- **New secret** in the deployment: a Supabase access token with `auth_config_write` for the production project (and one for staging). The owner creates and sets it; it is never in the repository or the chat.
+- **No new secret** (S2): SAML providers are registered through Supabase Auth's admin API with the existing `SUPABASE_SERVICE_ROLE_KEY`. The owner turns SAML 2.0 on in each Supabase project and adds `<site>/sso/callback` to its redirect URLs (docs/guides/SUPABASE.md section 3).
 - **Supabase plan**: Pro or above; SAML SSO users above 50 a month are billed (USD 0.015 each). OIDC sign-ins through Selvara's own relying party are not Supabase SSO users.
 - **ADR-020 amendment** for D1, and a pricing check for Professional.
 - **New dependency** for OIDC (D2, decided): `openid-client` (MIT, maintained, no native code), **approved by the owner on 2026-12-18**; added in S2b, not before. Licence and advisory check when it is added; Dependabot manages its version.
@@ -185,7 +185,7 @@ S2 and S4 can run in parallel once S1 is done. Each phase ships behind the plan 
 | D4 | Second factor after SSO | **Selvara's factor by default**; `idp` only when the IdP proves MFA; locked to Selvara for admins on Regulated |
 | D5 | JIT provisioning | Off by default; when on, Member only (recommendation; not asked, change if needed) |
 | D6 | Enforcement | Off by default; on needs four-eyes and a successful admin SSO sign-in; up to two break-glass admins (recommendation) |
-| D7 | How connections are registered in Supabase | Automatically through the Management API with a deployment secret (recommendation) |
+| D7 | How connections are registered in Supabase | Automatically through the Management API with a deployment secret (recommendation). **Amended 2026-12-19 (S2):** Supabase Auth's own admin API (`/auth/v1/admin/sso/providers`) does the same with the service key the server already holds, so no Management API token is created; each provider has a dedicated scope (its own ACS URL and entity id) |
 | D8 | Who configures | The Company Owner or a delegated admin; four-eyes for enforcement, SCIM tokens, group mappings and switching off (recommendation) |
 
 ## 10. Open items to verify
@@ -193,7 +193,8 @@ S2 and S4 can run in parallel once S1 is done. Each phase ships behind the plan 
 - A-41: SAML connections per Supabase project (ask Supabase support).
 - Whether Supabase refuses unsigned assertions and replays (S0 spike, V-006-3).
 - NameID formats accepted (the guide and the API reference differ).
-- How the Supabase SSO user's identity data exposes the issuer and subject to the server (S0).
+- How the Supabase SSO user's identity data exposes the issuer and subject to the server (S0). Built from Supabase Auth's source (identity `sso:<provider id>`, `identity_data.iss` and `sub`); the spike confirms it.
+- The ACS URL and entity id of a provider with a dedicated scope (`<auth URL>/auth/v1/sso/<id>/saml/acs` and `/saml/metadata`, derived as Supabase's code derives them; S0 confirms them on a project with a custom domain too).
 - SCIM conformance against real Microsoft Entra ID and Okta test tenants (checklist in docs/guides/SCIM_SETUP.md section 8); needs tenants the owner creates, with synthetic users.
 - Token source addresses wider than `/24`, and IPv6 (docs/security/PENTEST_SCOPE_SSO_SCIM.md section 5).
 - VC-31 and VC-32 from ADR-006 (password hashing cost, protection of authenticator secrets) remain open and are unaffected by this plan.

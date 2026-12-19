@@ -12,6 +12,7 @@
    - Jobs that need data Selvara does not hold yet (KRIs, manager escalation) are listed with `ready: false` and run nothing. Jobs 1 and 3
      (control test due, evidence validity) run since phase 4c (server/controlJobs.ts). */
 import { domainRecheck } from "./domains";
+import { samlCertificateExpiry } from "./sso/connection";
 import { addMonthsIso, isoDayOf } from "@/lib/rulesWs";
 import { effectiveAll, settingOf, type SettingValue } from "@/lib/governance";
 import { POLICY_REVIEW_DUE_DAYS, reviewDayMs } from "@/lib/policyStatus";
@@ -178,6 +179,8 @@ export const JOBS: Job[] = [
   { n: 21, id: "approval-reminders", name: "Approval reminders and expiry", cadence: "hourly", ready: true, company: approvalReminders },
   /* SSO phase S1: verified email domains (server/domains.ts) */
   { n: 22, id: "domain-recheck", name: "Verified domain re-check", cadence: "daily", ready: true, note: "Each verified domain every 7 days; 3 missing records in a row unverify it and tell the admins.", all: domainRecheck },
+  /* SSO phase S2: SAML connections (server/sso/connection.ts) */
+  { n: 23, id: "saml-certificate-expiry", name: "SAML certificate expiry", cadence: "daily", ready: true, note: "Tells the company admins 30 and 7 days before the identity provider's signing certificate expires.", all: samlCertificateExpiry },
 ];
 
 /** Whether the job runs in the tick at `at`: hourly ones every tick, daily ones in the tick of DAILY_HOUR_UTC. */

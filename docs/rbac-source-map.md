@@ -767,10 +767,10 @@ Workspace › Settings · `/ws/team`
 | Apply or discard a held SCIM change * | [src/server/scim.ts:162](../front-end/src/server/scim.ts#L162) never about oneself |
 | Ask to map a SCIM group to a role * | [src/server/scimGroups.ts:213](../front-end/src/server/scimGroups.ts#L213) owner or delegate, four-eyes |
 | Approve or reject a SCIM group mapping * | [src/server/scimGroups.ts:167](../front-end/src/server/scimGroups.ts#L167) applied on approval |
-| Set up, change or test the single sign-on connection * | [src/server/sso/connection.ts:228](../front-end/src/server/sso/connection.ts#L228) owner or delegate, plan<br>[src/server/sso/connection.ts:180](../front-end/src/server/sso/connection.ts#L180) test records the result only |
-| Turn single sign-on on * | [src/server/sso/connection.ts:250](../front-end/src/server/sso/connection.ts#L250) needs a fresh passing test |
-| Turn single sign-on off * | [src/server/sso/connection.ts:264](../front-end/src/server/sso/connection.ts#L264) any admin, sessions revoked |
-| Name the single sign-on break-glass admins * | [src/server/sso/connection.ts:290](../front-end/src/server/sso/connection.ts#L290) owner or delegate, at most two admins<br>[src/server/sso/enforce.ts:53](../front-end/src/server/sso/enforce.ts#L53) alert on use |
+| Set up, change or test the single sign-on connection * | [src/server/sso/connection.ts:272](../front-end/src/server/sso/connection.ts#L272) owner or delegate, plan<br>[src/server/sso/connection.ts:220](../front-end/src/server/sso/connection.ts#L220) test records the result only<br>[src/server/sso/connection.ts:279](../front-end/src/server/sso/connection.ts#L279) SAML metadata, owner or delegate |
+| Turn single sign-on on * | [src/server/sso/connection.ts:336](../front-end/src/server/sso/connection.ts#L336) needs a fresh passing test |
+| Turn single sign-on off * | [src/server/sso/connection.ts:350](../front-end/src/server/sso/connection.ts#L350) any admin, sessions revoked |
+| Name the single sign-on break-glass admins * | [src/server/sso/connection.ts:376](../front-end/src/server/sso/connection.ts#L376) owner or delegate, at most two admins<br>[src/server/sso/enforce.ts:53](../front-end/src/server/sso/enforce.ts#L53) alert on use |
 
 ## Integrations
 

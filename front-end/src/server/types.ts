@@ -105,6 +105,7 @@ export interface Deps { auth: AuthProvider; store: Store; dir: import("./directo
   scanner?: import("./upload/scanner").Scanner | null; scannerState?: import("./upload/scanner").ScannerState;
   /** SSO phase S1: the TXT records at a DNS name (undefined: Node's resolver, server/domains.ts). Tests use a stand-in. */ txt?: (host: string) => Promise<string[][]>;
   /** SSO phase S2b: the network the OpenID Connect relying party uses (undefined: the pinned https fetch, server/sso/oidc.ts). Tests use a stand-in identity provider. */ ssoFetch?: import("./sso/oidc").OidcFetch;
+  /** SSO phase S2: SAML through Supabase Auth (server/sso/saml.ts); absent: SAML connections are refused. Tests use MemorySaml. */ saml?: import("./sso/saml").SamlBroker;
   /** CSP violation reports (cspReport.ts, migration 0012); absent: reports are accepted and dropped. */ csp?: import("./cspReport").CspReports;
   /** The retention purge job's secret (purge.ts; undefined: CRON_SECRET from the environment; null: not configured). */ cronSecret?: string | null;
   /** LOG-05: the signed audit checkpoint's keys and email (checkpoint.ts); each undefined: from the environment; null: not set. Tests use keys made at test time. */

@@ -8,6 +8,7 @@ import { randomId, sha256Hex } from "./crypto";
 import { chainFree } from "./connGuard";
 import { PasswordRefused } from "./errors";
 import type { AuthProvider, NoticeRow, PasskeyRow, Profile, RecoveryRow, SessionRow, Store, AuditRow } from "./types";
+import { identityOfUser, SamlError, spOf, type SamlBroker } from "./sso/saml";
 
 const ZERO = "0".repeat(64);
 /** The stand-in's chain hash (SHA-256 over the entry's fields and the previous hash; the database's own formula is in migrations 0003, 0014
@@ -164,3 +165,56 @@ export class MemoryStore implements Store {
   async replaceRecovery(u: string, rows: RecoveryRow[]) { this.recovery = [...this.recovery.filter((r) => r.userId !== u), ...rows]; }
   async markRecoveryUsed(u: string, hash: string) { const r = this.recovery.find((x) => x.userId === u && x.hash === hash && !x.usedAt); if (!r) return false; r.usedAt = this.now(); return true; }
 }
+
+/** SSO phase S2: Supabase Auth's SAML service provider for the tests (server/sso/saml.ts), with the identity provider's side as helpers: `answer`
+ *  is the identity provider signing the person in and Supabase sending the browser back with a code. It keeps Supabase's rules that matter here:
+ *  one provider per entity id, the entity id of a provider never changes, the code is used once and needs the verifier, and the identity is the
+ *  provider's own (`sso:<id>`). `metadataAt` answers metadata URLs. Synthetic hosts only. */
+export class MemorySaml implements SamlBroker {
+  providers = new Map<string, { entityId: string; xml: string }>(); metadataAt = new Map<string, string>(); calls: string[] = []; deleted: string[] = [];
+  private flows = new Map<string, { providerId: string; challenge: string; redirectTo: string }>();
+  private codes = new Map<string, { providerId: string; challenge: string; userId: string; data: Record<string, unknown> }>();
+  constructor(private authUrl = "https://auth.example.test") {}
+  private xmlOf(p: { metadataUrl?: string; metadataXml?: string }) {
+    const xml = p.metadataUrl ? this.metadataAt.get(p.metadataUrl) : p.metadataXml;
+    if (!xml) throw new SamlError("The sign-in service refused the metadata: Unable to fetch metadata_url");
+    const entityId = xml.match(/entityID="([^"]+)"/)?.[1]; if (!entityId) throw new SamlError("The sign-in service refused the metadata: SAML Metadata does not contain an EntityID");
+    return { xml, entityId };
+  }
+  private view(id: string) { const p = this.providers.get(id)!; return { providerId: id, idpEntityId: p.entityId, metadataXml: p.xml, ...spOf(this.authUrl, id) }; }
+  async register(p: { metadataUrl?: string; metadataXml?: string }) {
+    this.calls.push("register"); const m = this.xmlOf(p);
+    if ([...this.providers.values()].some((x) => x.entityId === m.entityId)) throw new SamlError(`The sign-in service refused the metadata: SAML Identity Provider with this EntityID (${m.entityId}) already exists`);
+    const id = crypto.randomUUID(); this.providers.set(id, { entityId: m.entityId, xml: m.xml }); return this.view(id);
+  }
+  async update(id: string, p: { metadataUrl?: string; metadataXml?: string }) {
+    this.calls.push("update"); const cur = this.providers.get(id); if (!cur) throw new SamlError("Selvara could not update the identity provider (sign-in service 404).");
+    const m = this.xmlOf(p); if (m.entityId !== cur.entityId) throw new SamlError(`The sign-in service refused the metadata: SAML Metadata can be updated only if the EntityID matches for the provider`);
+    cur.xml = m.xml; return this.view(id);
+  }
+  async get(id: string) { return this.providers.has(id) ? this.view(id) : null; }
+  async remove(id: string) { this.calls.push("remove"); this.providers.delete(id); }
+  async start(providerId: string, redirectTo: string, codeChallenge: string) {
+    if (!this.providers.has(providerId)) throw new SamlError("Selvara could not start single sign-on with the identity provider.");
+    const flow = crypto.randomUUID(); this.flows.set(flow, { providerId, challenge: codeChallenge, redirectTo });
+    return `https://idp.saml.test/sso?SAMLRequest=synthetic&RelayState=${flow}`;
+  }
+  /** Test helper: the identity provider signs the person in and Supabase sends the browser to Selvara's callback: the query Selvara receives.
+   *  `attrs`: the subject and the mapped attributes (`amr` goes to custom claims); `entityId` forges another issuer. */
+  answer(url: string, attrs: { sub: string; email: string; name?: string; given_name?: string; family_name?: string; amr?: string[] }, opts: { error?: string; entityId?: string } = {}) {
+    const flow = this.flows.get(new URL(url).searchParams.get("RelayState") ?? ""); if (!flow) throw new Error("no such SAML flow");
+    this.flows.delete(new URL(url).searchParams.get("RelayState")!);
+    if (opts.error) return `?error=${opts.error}&error_description=synthetic`;
+    const code = crypto.randomUUID(); const { amr, ...claims } = attrs;
+    this.codes.set(code, { providerId: flow.providerId, challenge: flow.challenge, userId: crypto.randomUUID(),
+      data: { iss: opts.entityId ?? this.providers.get(flow.providerId)!.entityId, ...claims, email_verified: true, custom_claims: amr ? { amr } : {} } });
+    return `?code=${code}`;
+  }
+  async exchange(providerId: string, code: string, verifier: string, keep: (userId: string) => Promise<boolean>) {
+    const c = this.codes.get(code); this.codes.delete(code);
+    if (!c || (await sha256B64url(verifier)) !== c.challenge) throw new SamlError("The identity provider's answer could not be verified. Start again.");
+    try { return identityOfUser({ identities: [{ provider: `sso:${c.providerId}`, identity_data: c.data }] }, providerId); }
+    finally { if (!(await keep(c.userId))) this.deleted.push(c.userId); }
+  }
+}
+const sha256B64url = async (v: string) => createHash("sha256").update(v).digest("base64url");

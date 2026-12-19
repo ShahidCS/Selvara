@@ -83,7 +83,8 @@ The script:
 |---|---|
 | Authentication → Sign In / Providers → Email | Email provider **on**; **Confirm email on** (unconfirmed users cannot sign in: Selvara confirms a person when a company admin approves the request to join); **Allow new users to sign up off** (Selvara creates users itself) |
 | Authentication → Multi-Factor | **TOTP (App Authenticator) enabled**. Leave phone off (no SMS factors). |
-| Authentication → URL Configuration | Site URL: your Vercel URL for that environment. Redirect URLs: add `<site>/login`. |
+| Authentication → URL Configuration | Site URL: your Vercel URL for that environment. Redirect URLs: add `<site>/login`, and `<site>/sso/callback` for SAML single sign-on (SSO phase S2). |
+| Authentication → Sign In / Providers → SAML 2.0 (Pro plan; for SAML single sign-on, SSO phase S2) | **Enabled.** Selvara registers each company's identity provider itself with the service key (no other key or token). Leave "Allow IdP-initiated sign-in" as Supabase sets it: Selvara accepts only sign-ins it started. |
 | Authentication → Policies (passwords) | Minimum length **12**. Leaked-password protection is **Pro only**; until then Selvara's own common-password check applies. Switch it on before go-live (section 6): it is the breached-password check of CONTROLS AUTH-11 (GAP-075). |
 | Authentication → Emails | Built-in email for now. **Limits:** it delivers only to members of your Supabase organisation, at 2 emails per hour. So password-reset emails to real users will not arrive. This is fine for staging; production needs your own SMTP provider (Authentication → SMTP Settings). |
 
