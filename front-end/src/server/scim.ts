@@ -114,7 +114,7 @@ export function scimAdminRoutes(h: WsHelpers) {
     if (!ssoEntitled(await billingAccountOf(d, { tenantId: c.actor.tenantId, id: c.actor.id }))) refuse(SSO_PLAN_REFUSED);
     if (!(await editor(d, c.actor))) refuse(SETTINGS_WHO);
     const label = txt(r.body.label, 100); const days = Number(r.body.days);
-    const ips = (Array.isArray(r.body.ips) ? r.body.ips : []).slice(0, SCIM_IPS_MAX + 1).map((x) => str(x, 40).trim()).filter(Boolean);
+    const ips = (Array.isArray(r.body.ips) ? r.body.ips : []).slice(0, SCIM_IPS_MAX + 1).map((x) => str(x, 50).trim()).filter(Boolean);
     const bad = tokenRequestBlock(label, days, ips); if (bad) invalid(bad);
     return tx(d, c.actor, async (t) => {
       await sweepTokens(t);
