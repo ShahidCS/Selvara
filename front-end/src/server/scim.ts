@@ -351,6 +351,9 @@ export function scimRoutes() {
         const rec = await t.get<ScimUser>("scim-user", id); if (rec) await t.update("scim-user", id, { ...rec.data, active: true, updatedAt: t.now }, rec.version);
         await t.audit("scim.user.reactivated", `${cur.displayName} <${cur.userName}>; membership ${joined}`, "Access");
       });
+      // phase S6: a person restored as Member gets their mapped groups' role back (loaded when used: scimGroups imports this module)
+      const { syncRoles } = await import("./scimGroups");
+      await syncRoles(d, a, [id], "idp", c.bulkHold, `reactivated by ${c.token.label}`);
     }
     const fresh = await d.ws.tx(a, d.now(), async (t) => (await t.get<ScimUser>("scim-user", id))?.data ?? null); if (!fresh) return scimRes(404, "User not found.");
     return ok(userResource(await rename(d, a, fresh, next), scimBase(d)));

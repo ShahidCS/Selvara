@@ -9,6 +9,7 @@ import { MemoryFileStore } from "@/server/ws/files";
 import { MemoryPlatStore } from "@/server/platstore";
 import type { Account } from "@/server/billing";
 import type { Deps } from "@/server/types";
+import { audited } from "@/server/scim";
 import { totpAt } from "@/lib/totp";
 import { withSetting, type SettingValue } from "@/lib/governance";
 import { applyGroupPatch, applyPatch, ipAllowed, mappingBlock, parseFilter, parseGroupFilter, rolesFromGroups, SCIM_PATCH, tokenRequestBlock, userInput, type UserInput } from "@/lib/scim";
@@ -349,11 +350,169 @@ describe("SCIM Groups and role mapping (/api/scim/v2/Groups)", () => {
     expect((await call("POST", `ws/scim-held/${held[0].id}/apply`, {}, casey.cookie)).status).toBe(200);
     expect((await Promise.all(ids.map(roleOf))).filter((r) => r === "analyst")).toHaveLength(6);
   });
+  it("sets roles only for people in a mapped group; a role an admin set for anyone else stays (decision of 2026-12-19)", async () => {
+    const { jordan, casey, token } = await ready();
+    const a = body<{ id: string }>(await scim("POST", "Users", token, newUser("avery@acme-sso.example"))).id;
+    const byHand = (from: string, to: string) => dir.setRole(ACME, jordan.id, a, from, to, clock, audited({ id: jordan.id, name: "Jordan Lee", role: "admin", tenantId: ACME, ip: "198.51.100.7" }, "member.role.changed", `Avery: ${from} → ${to}`, clock));
+    await byHand("employee", "owner");
+    // an unmapped group, and a group mapped only to a reviewed role, leave the role an admin set
+    const plain = body<{ id: string }>(await scim("POST", "Groups", token, groupBody("All staff", [a]))).id;
+    const admins = body<{ id: string }>(await scim("POST", "Groups", token, groupBody("Admins"))).id;
+    await mapGroup(jordan.cookie, casey.cookie, admins, "admin");
+    await scim("PATCH", `Groups/${admins}`, token, addMembers([a]));
+    expect(await roleOf(a)).toBe("owner");
+    // joining a group mapped to a direct role: the group decides
+    const analysts = body<{ id: string }>(await scim("POST", "Groups", token, groupBody("Analysts"))).id;
+    await mapGroup(jordan.cookie, casey.cookie, analysts, "analyst");
+    await scim("PATCH", `Groups/${analysts}`, token, addMembers([a]));
+    expect(await roleOf(a)).toBe("analyst");
+    // leaving it: back to Member, once; afterwards a role an admin sets stays through later group changes
+    await scim("PATCH", `Groups/${analysts}`, token, { schemas: [SCIM_PATCH], Operations: [{ op: "remove", path: `members[value eq "${a}"]` }] });
+    expect(await roleOf(a)).toBe("employee");
+    await byHand("employee", "owner");
+    await scim("PATCH", `Groups/${plain}`, token, { schemas: [SCIM_PATCH], Operations: [{ op: "replace", value: { displayName: "Everyone" } }] });
+    await scim("PATCH", `Groups/${admins}`, token, { schemas: [SCIM_PATCH], Operations: [{ op: "remove", path: "members" }] });
+    expect(await roleOf(a)).toBe("owner");
+  });
+  it("gives a reactivated person their mapped groups' role back", async () => {
+    const { jordan, casey, token } = await ready();
+    const a = body<{ id: string }>(await scim("POST", "Users", token, newUser("avery@acme-sso.example"))).id;
+    const g = body<{ id: string }>(await scim("POST", "Groups", token, groupBody("Analysts", [a]))).id;
+    await mapGroup(jordan.cookie, casey.cookie, g, "analyst");
+    expect(await roleOf(a)).toBe("analyst");
+    expect((await scim("PATCH", `Users/${a}`, token, deactivateOkta)).status).toBe(200);
+    expect((await memberOf(a))?.status).not.toBe("Active");
+    expect((await scim("PATCH", `Users/${a}`, token, { schemas: [SCIM_PATCH], Operations: [{ op: "Replace", path: "active", value: "True" }] })).status).toBe(200);
+    expect(await roleOf(a)).toBe("analyst");
+  });
   it("removes a deleted user from their groups", async () => {
     const { token } = await ready();
     const a = body<{ id: string }>(await scim("POST", "Users", token, newUser("avery@acme-sso.example"))).id;
     const g = body<{ id: string }>(await scim("POST", "Groups", token, groupBody("Finance", [a]))).id;
     await scim("DELETE", `Users/${a}`, token, {}, { type: null });
     expect(body<{ members: unknown[] }>(await scim("GET", `Groups/${g}`, token)).members).toEqual([]);
+  });
+});
+
+/* SSO phase S6: conformance. The calls Microsoft Entra ID's provisioning service and Okta's SCIM 2.0 app send, in their order and shapes
+   (Entra: filter, create with the enterprise extension, "Replace"/"Add" with string booleans, emails by filter path, group members by
+   path; Okta: paged filter, create, PUT for a profile change, `replace` with a value object, group pushes). These stand in until the runs
+   against real test tenants (docs/guides/SCIM_SETUP.md). Synthetic people and domains only. */
+const ENTERPRISE = "urn:ietf:params:scim:schemas:extension:enterprise:2.0:User";
+const USER_URN = "urn:ietf:params:scim:schemas:core:2.0:User";
+const GROUP_URN = "urn:ietf:params:scim:schemas:core:2.0:Group";
+type List = { schemas: string[]; totalResults: number; startIndex: number; itemsPerPage: number; Resources: { id: string; userName?: string; displayName?: string; active?: boolean }[] };
+const scimErr = (r: Res) => r.body as { schemas: string[]; status: string; scimType?: string; detail: string };
+
+describe("conformance: Microsoft Entra ID", () => {
+  it("matches, creates, updates, disables and deletes a user as Entra does", async () => {
+    const { token } = await ready();
+    // 1. match on userName (Entra's default matching attribute), then on externalId
+    const none = body<List>(await scim("GET", 'Users?filter=userName eq "Avery.Stone@ACME-sso.example"', token));
+    expect(none).toMatchObject({ schemas: ["urn:ietf:params:scim:api:messages:2.0:ListResponse"], totalResults: 0, Resources: [] });
+    // 2. create: the enterprise extension, emails, a formatted name, roles; attributes Selvara does not keep are ignored
+    const made = await scim("POST", "Users", token, {
+      schemas: [USER_URN, ENTERPRISE], externalId: "0a1b2c3d-0000-4000-8000-000000000001", userName: "Avery.Stone@acme-sso.example", active: true,
+      displayName: "Avery Stone", emails: [{ primary: true, type: "work", value: "Avery.Stone@acme-sso.example" }], name: { formatted: "Avery Stone", familyName: "Stone", givenName: "Avery" },
+      title: "Analyst", roles: [], [ENTERPRISE]: { department: "Risk", manager: { value: "0a1b2c3d-0000-4000-8000-000000000009" } },
+    });
+    expect(made.status).toBe(201);
+    const u = body<{ id: string; userName: string; externalId: string; active: boolean; meta: { resourceType: string; location: string } }>(made);
+    expect(u).toMatchObject({ userName: "avery.stone@acme-sso.example", externalId: "0a1b2c3d-0000-4000-8000-000000000001", active: true, meta: { resourceType: "User" } });
+    expect(u.meta.location).toBe(`${ORIGIN}/api/scim/v2/Users/${u.id}`);
+    expect(body<List>(await scim("GET", 'Users?filter=userName eq "Avery.Stone@ACME-sso.example"', token)).totalResults).toBe(1); // userName is not case exact
+    expect(body<List>(await scim("GET", 'Users?filter=externalId eq "0a1b2c3d-0000-4000-8000-000000000001"', token)).Resources[0].id).toBe(u.id);
+    // 3. a repeated create is a conflict (Entra then matches again)
+    expect(scimErr(await scim("POST", "Users", token, newUser("avery.stone@acme-sso.example")))).toMatchObject({ status: "409", scimType: "uniqueness" });
+    // 4. attribute updates: "Replace" and "Add", a name part, the department path, the email by filter path (unchanged), a string boolean
+    const upd = await scim("PATCH", `Users/${u.id}`, token, { schemas: [SCIM_PATCH], Operations: [
+      { op: "Replace", path: "name.givenName", value: "Avery J." }, { op: "Add", path: `${ENTERPRISE}:department`, value: "Compliance" },
+      { op: "Replace", path: 'emails[type eq "work"].value', value: "Avery.Stone@acme-sso.example" }, { op: "Replace", path: "active", value: "True" },
+      { op: "Add", path: "emails", value: [{ type: "work", primary: true, value: "avery.stone@acme-sso.example" }] },
+    ] });
+    expect(upd.status).toBe(200); expect(body<{ name: { givenName: string } }>(upd).name.givenName).toBe("Avery J.");
+    // 5. a changed userName is refused with mutability (map an attribute that does not change; the guide says which)
+    expect(scimErr(await scim("PATCH", `Users/${u.id}`, token, { schemas: [SCIM_PATCH], Operations: [{ op: "Replace", path: "userName", value: "a.stone@acme-sso.example" }] }))).toMatchObject({ status: "400", scimType: "mutability" });
+    // 6. disable ("False" as a string), get, delete; a missing user is 404 in SCIM's error shape
+    expect((await scim("PATCH", `Users/${u.id}`, token, { schemas: [SCIM_PATCH], Operations: [{ op: "Replace", path: "active", value: "False" }] })).status).toBe(200);
+    expect(body<{ active: boolean }>(await scim("GET", `Users/${u.id}`, token)).active).toBe(false);
+    expect((await scim("DELETE", `Users/${u.id}`, token, {}, { type: null })).status).toBe(204);
+    expect(scimErr(await scim("GET", `Users/${u.id}`, token))).toMatchObject({ schemas: ["urn:ietf:params:scim:api:messages:2.0:Error"], status: "404" });
+  });
+  it("matches a group by displayName without members, creates it, and changes members and name as Entra does", async () => {
+    const { token } = await ready();
+    const a = body<{ id: string }>(await scim("POST", "Users", token, newUser("avery@acme-sso.example"))).id;
+    const b = body<{ id: string }>(await scim("POST", "Users", token, newUser("blake@acme-sso.example"))).id;
+    expect(body<List>(await scim("GET", 'Groups?excludedAttributes=members&filter=displayName eq "Risk Team"', token)).totalResults).toBe(0);
+    const made = await scim("POST", "Groups", token, { schemas: [GROUP_URN], externalId: "6f0c0000-0000-4000-8000-000000000001", displayName: "Risk Team", members: [] });
+    expect(made.status).toBe(201); const g = body<{ id: string }>(made).id;
+    expect(body<List>(await scim("GET", 'Groups?excludedAttributes=members&filter=displayName eq "Risk Team"', token)).Resources[0].id).toBe(g);
+    expect((await scim("PATCH", `Groups/${g}`, token, { schemas: [SCIM_PATCH], Operations: [{ op: "Add", path: "members", value: [{ value: a }, { value: b }] }] })).status).toBe(200);
+    expect((await scim("PATCH", `Groups/${g}`, token, { schemas: [SCIM_PATCH], Operations: [{ op: "Remove", path: "members", value: [{ value: a }] }, { op: "Replace", path: "displayName", value: "Risk & Compliance" }] })).status).toBe(200);
+    const got = body<{ displayName: string; members: { value: string }[] }>(await scim("GET", `Groups/${g}`, token));
+    expect(got.displayName).toBe("Risk & Compliance"); expect(got.members.map((m) => m.value)).toEqual([b]);
+    expect((await scim("DELETE", `Groups/${g}`, token, {}, { type: null })).status).toBe(204);
+    expect(scimErr(await scim("GET", `Groups/${g}`, token)).status).toBe("404");
+  });
+});
+
+describe("conformance: Okta", () => {
+  it("pages, creates, replaces with PUT, deactivates and reactivates a user as Okta does", async () => {
+    const { token } = await ready();
+    // Okta's import and its test: a paged list, then a filter with startIndex and count
+    const empty = body<List>(await scim("GET", "Users?startIndex=1&count=2", token));
+    expect(empty).toMatchObject({ totalResults: 0, startIndex: 1, itemsPerPage: 0, Resources: [] });
+    expect(body<List>(await scim("GET", 'Users?filter=userName eq "blake@acme-sso.example"&startIndex=1&count=100', token)).totalResults).toBe(0);
+    const made = await scim("POST", "Users", token, {
+      schemas: [USER_URN], userName: "blake@acme-sso.example", name: { givenName: "Blake", familyName: "Rowe" }, emails: [{ primary: true, value: "blake@acme-sso.example", type: "work" }],
+      displayName: "Blake Rowe", locale: "en-US", externalId: "00u1abcdEFGH", groups: [], password: "not-kept-Selvara-ignores-it-1", active: true,
+    });
+    expect(made.status).toBe(201); const id = body<{ id: string }>(made).id;
+    for (const n of ["casey", "drew"]) await scim("POST", "Users", token, newUser(`${n}@acme-sso.example`));
+    const p1 = body<List>(await scim("GET", "Users?startIndex=1&count=2", token)); const p2 = body<List>(await scim("GET", "Users?startIndex=3&count=2", token));
+    expect([p1.totalResults, p1.itemsPerPage, p2.startIndex, p2.itemsPerPage]).toEqual([3, 2, 3, 1]);
+    expect(new Set([...p1.Resources, ...p2.Resources].map((x) => x.id)).size).toBe(3);
+    // a profile change: Okta sends the whole user with PUT (id included)
+    const put = await scim("PUT", `Users/${id}`, token, { schemas: [USER_URN], id, userName: "blake@acme-sso.example", name: { givenName: "Blake", familyName: "Rowe-Hart" }, emails: [{ primary: true, value: "blake@acme-sso.example", type: "work" }], active: true });
+    expect(put.status).toBe(200); expect(body<{ name: { familyName: string } }>(put).name.familyName).toBe("Rowe-Hart");
+    // deactivate and reactivate with a value object
+    expect((await scim("PATCH", `Users/${id}`, token, deactivateOkta)).status).toBe(200);
+    expect((await memberOf(id))?.status).not.toBe("Active");
+    expect((await scim("PATCH", `Users/${id}`, token, { schemas: [SCIM_PATCH], Operations: [{ op: "replace", value: { active: true } }] })).status).toBe(200);
+    expect((await memberOf(id))?.status).toBe("Active");
+    // Okta's checks: a random id is 404; an unknown filter is 400 invalidFilter, never the whole list
+    expect(scimErr(await scim("GET", "Users/00000000-0000-4000-8000-0000000000ff", token)).status).toBe("404");
+    expect(scimErr(await scim("GET", 'Users?filter=title eq "x"', token))).toMatchObject({ status: "400", scimType: "invalidFilter" });
+  });
+  it("pushes a group, renames it with a value object, adds and removes members, and deletes it as Okta does", async () => {
+    const { token } = await ready();
+    const a = body<{ id: string }>(await scim("POST", "Users", token, newUser("avery@acme-sso.example"))).id;
+    const b = body<{ id: string }>(await scim("POST", "Users", token, newUser("blake@acme-sso.example"))).id;
+    expect(body<List>(await scim("GET", 'Groups?filter=displayName eq "Finance"&startIndex=1&count=100', token)).totalResults).toBe(0);
+    const made = await scim("POST", "Groups", token, { schemas: [GROUP_URN], displayName: "Finance", members: [{ value: a, display: "avery@acme-sso.example" }] });
+    expect(made.status).toBe(201); const g = body<{ id: string }>(made).id;
+    expect((await scim("PATCH", `Groups/${g}`, token, { schemas: [SCIM_PATCH], Operations: [{ op: "replace", value: { id: g, displayName: "Finance EU" } }] })).status).toBe(200);
+    expect((await scim("PATCH", `Groups/${g}`, token, { schemas: [SCIM_PATCH], Operations: [{ op: "add", path: "members", value: [{ value: b, display: "blake@acme-sso.example" }] }] })).status).toBe(200);
+    expect((await scim("PATCH", `Groups/${g}`, token, { schemas: [SCIM_PATCH], Operations: [{ op: "remove", path: `members[value eq "${a}"]` }] })).status).toBe(200);
+    // Okta's full push: PUT with every member
+    expect((await scim("PUT", `Groups/${g}`, token, { schemas: [GROUP_URN], id: g, displayName: "Finance EU", members: [{ value: a }, { value: b }] })).status).toBe(200);
+    const list = body<List & { Resources: { members?: { value: string }[] }[] }>(await scim("GET", "Groups?startIndex=1&count=100", token));
+    expect(list.Resources[0]).toMatchObject({ id: g, displayName: "Finance EU" }); expect(list.Resources[0].members?.map((m) => m.value).sort()).toEqual([a, b].sort());
+    expect((await scim("DELETE", `Groups/${g}`, token, {}, { type: null })).status).toBe(204);
+  });
+});
+
+describe("conformance: both", () => {
+  it("answers discovery, and errors in SCIM's shape", async () => {
+    const { token } = await ready();
+    const spc = body<{ patch: { supported: boolean }; bulk: { supported: boolean }; filter: { supported: boolean; maxResults: number }; authenticationSchemes: { type: string }[] }>(await scim("GET", "ServiceProviderConfig", token));
+    expect(spc).toMatchObject({ patch: { supported: true }, bulk: { supported: false }, filter: { supported: true, maxResults: 200 } }); expect(spc.authenticationSchemes[0].type).toBe("oauthbearertoken");
+    expect(body<List>(await scim("GET", "ResourceTypes", token)).Resources.map((x) => x.id)).toEqual(["User", "Group"]);
+    expect(body<List>(await scim("GET", "Schemas", token)).totalResults).toBe(2);
+    // a wrong token, a wrong type, an unknown operation and a bad body all answer with SCIM's error message
+    for (const r of [await scim("GET", "Users", "scim_acme-eu_x_" + "a".repeat(43)), await scim("POST", "Users", token, newUser("e@acme-sso.example"), { type: "text/plain" }),
+      await scim("PATCH", "Users/x", token, { schemas: [SCIM_PATCH], Operations: [{ op: "move", path: "active", value: false }] })]) {
+      expect(scimErr(r).schemas).toEqual(["urn:ietf:params:scim:api:messages:2.0:Error"]); expect(Number(scimErr(r).status)).toBe(r.status);
+    }
   });
 });

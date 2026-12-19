@@ -588,4 +588,4 @@ The token never acts for the admin who asked for it: provisioning is the system'
 | Change the role of an admin, Billing admin, the Company Owner or the deputy | Team & Rules, as section 3 | Team & Rules, as section 3 | No | No |
 | Map a group to External Auditor, Vendor Contact or Trust Center Visitor | No | No | No | No |
 
-A person's role follows their mapped groups only while SCIM manages it (a provisioned, active Member, Risk Analyst or Process Owner); an admin's change in Team & Rules to such a person is replaced at their next group change.
+A person's role follows their mapped groups only while SCIM manages it: a provisioned, active Member, Risk Analyst or Process Owner who is in at least one group mapped to one of those roles (owner decision, 2026-12-19). An admin's change in Team & Rules to such a person is replaced at their next group change. When they leave every such group they go back to Member once, and from then on a role an admin sets stays. A reactivated person gets their groups' role back at once.

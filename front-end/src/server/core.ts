@@ -36,6 +36,7 @@ import { workspaceRoutes } from "./ws/routes";
 import { v1Routes } from "./ws/apikeys";
 import { SCIM_READ_ROUTES, SCIM_WRITE_ROUTES, scimRoutes } from "./scim";
 import { scimGroupRoutes } from "./scimGroups";
+import { scimError } from "@/lib/scim";
 import { admin8Routes, stripeWebhook } from "./admin8";
 import { logFailure, logSecurityEvent, logSignInRefused, PasswordRefused, passwordRefusedMessage } from "./errors";
 import { createHmac } from "node:crypto";
@@ -1188,6 +1189,16 @@ function match(method: string, path: string[]): [string, H] | null {
 }
 /** Origin check for every state-changing request (the cookie is SameSite=Strict too): a request from another site is refused. */
 export async function handle(d: Deps, r: Req): Promise<Res> {
+  const out = await dispatch(d, r);
+  return r.path[0] === "scim" ? scimShaped(out) : out;
+}
+/** SSO phase S6: identity providers read every SCIM answer's error in SCIM's own message (RFC 7644 section 3.12), also the refusals made
+ *  here before a SCIM handler runs (an unknown path, the content type, the rate limit, an unexpected failure). */
+function scimShaped(out: Res): Res {
+  const b = out.body as { error?: unknown; schemas?: unknown } | undefined;
+  return out.status >= 400 && b && typeof b.error === "string" && !b.schemas ? { ...out, body: scimError(out.status, b.error) } : out;
+}
+async function dispatch(d: Deps, r: Req): Promise<Res> {
   const found = match(r.method, r.path); if (!found) return err(404, "Not found.");
   const [key, h] = found; r.route = key; // the matched pattern, for the checks that depend on the route (GAP-077)
   if (r.method !== "GET") {

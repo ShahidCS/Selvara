@@ -188,7 +188,7 @@ function ScimGroups() {
     <>
       <div className="sectitle">Groups</div>
       <p className="field help" style={{ margin: "0 0 8px" }}>
-        Groups your identity provider pushes. A mapped group sets the role of its provisioned members: the highest of Member, Risk Analyst and Process Owner among their groups, or Member when they leave every mapped group. Company Admin and Billing admin are never given by a group: each person waits under Held changes for an admin to ask a second admin. Admins, the Company Owner and the deputy keep their role whatever their groups. A mapping applies once another admin approves it.
+        Groups your identity provider pushes. A group mapped to Member, Risk Analyst or Process Owner sets the role of its provisioned members: the highest among their groups. Someone who leaves every such group goes back to Member, once; a role an admin set for anyone in no such group stays. Company Admin and Billing admin are never given by a group: each person waits under Held changes for an admin to ask a second admin. Admins, the Company Owner and the deputy keep their role whatever their groups. A mapping applies once another admin approves it.
       </p>
       <DataTable<svc.ScimGroupView> id="team-scim-groups" label="Groups" rows={data.groups} rowKey={(r) => r.id} rowLabel={(r) => r.displayName} columns={cols}
         emptyText="No groups yet. Assign groups to the Selvara app in your identity provider and push them."

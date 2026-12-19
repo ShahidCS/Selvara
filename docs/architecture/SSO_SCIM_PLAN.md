@@ -96,7 +96,7 @@ Company setting `sso.mfa`:
 ### 4.7 SCIM 2.0 (E-55 to E-58)
 
 - Endpoints under `/api/scim/v2`: `ServiceProviderConfig`, `Schemas`, `ResourceTypes`, `Users` (list with `filter=userName eq`, get, create, replace, patch, delete) and `Groups` (list, get, create, patch members, delete) (D3, decided).
-- Group mapping: in Settings › Provisioning an admin maps an IdP group to a Selvara role and, optionally, duties. Mapping to a non-privileged role applies directly; to Admin or Company Owner it creates a pending role approval per person (the person stays Member until approved); External Auditor and Vendor contact cannot be mapped. A person in several mapped groups gets the highest non-privileged role; leaving every mapped group returns them to Member (never removes them: deactivation is `active=false`). Unmapped groups are stored only as names, for mapping later. Changing a mapping is four-eyes, and its effect counts toward `scim.bulkHold`.
+- Group mapping: in Settings › Provisioning an admin maps an IdP group to a Selvara role and, optionally, duties. Mapping to a non-privileged role applies directly; to Admin or Company Owner it creates a pending role approval per person (the person stays Member until approved); External Auditor and Vendor contact cannot be mapped. A person in several mapped groups gets the highest non-privileged role. Groups set the role only of people in at least one group mapped to a non-privileged role; leaving every such group returns them to Member once (never removes them: deactivation is `active=false`), and a role an admin set for anyone else stays (owner decision, 2026-12-19). Unmapped groups are stored only as names, for mapping later. Changing a mapping is four-eyes, and its effect counts toward `scim.bulkHold`.
 - Tokens: `scim_<id>_<secret>`, an HMAC stored, shown once, expiry at most 365 days, at most two active (rotation), optional source IP allow-list, issued with a second admin's approval (the API key pattern).
 - Effects, all through existing code paths and audited with "SCIM" as the actor's channel:
   - create: link or create the person (verified-domain email only), membership as Member or the mapped non-privileged role, source `scim`;
@@ -161,7 +161,7 @@ Penetration testing scope adds: the callback, linking, SCIM endpoints and the to
 | S3 | Enforcement, break-glass, company switch rule, JIT, `sso.mfa = idp`, certificate expiry notices, plan gating | M | S2 |
 | S4 | SCIM Users: tokens, endpoints, offboarding effects, guards, held changes (**done**: migration 0041, `lib/scim.ts`, `server/scim.ts`, Team & Rules › Provisioning, governance settings `scim.enabled` and `scim.bulkHold`) | L | S1 (independent of S2) |
 | S5 | SCIM Groups with role mapping (D3) (**done**: `server/scimGroups.ts`, Team & Rules › Provisioning › Groups; groups and mappings are workspace records rather than the `scim_groups` tables of section 6; duties in a mapping are not offered yet) | M | S4 |
-| S6 | Hardening: SCIM conformance with Entra ID and Okta test tenants, penetration test scope, customer setup guides, RBAC documents, SOD_MATRIX and CONTROLS entries | M | S2 to S4 |
+| S6 | Hardening: SCIM conformance with Entra ID and Okta test tenants, penetration test scope, customer setup guides, RBAC documents, SOD_MATRIX and CONTROLS entries (**SCIM part done** 2026-12-19: the Entra ID and Okta request sequences as conformance tests, which found and fixed an `emails` list in PATCH, errors outside SCIM's shape and the response type; reactivation restores the groups' role; customer guide `docs/guides/SCIM_SETUP.md` with the checklist for the real test-tenant runs; `docs/security/PENTEST_SCOPE_SSO_SCIM.md`. The runs against real Entra ID and Okta tenants, and the SSO parts, wait for test tenants and for S2 and S3) | M | S2 to S4 |
 
 S2 and S4 can run in parallel once S1 is done. Each phase ships behind the plan entitlement and the settings defaults (off), with unit tests through the in-memory stand-ins (a fake SSO adapter beside `MemoryAuth`), database tests for row level security and the unique-domain rule, and end-to-end tests through the API test server.
 
@@ -194,4 +194,6 @@ S2 and S4 can run in parallel once S1 is done. Each phase ships behind the plan 
 - Whether Supabase refuses unsigned assertions and replays (S0 spike, V-006-3).
 - NameID formats accepted (the guide and the API reference differ).
 - How the Supabase SSO user's identity data exposes the issuer and subject to the server (S0).
+- SCIM conformance against real Microsoft Entra ID and Okta test tenants (checklist in docs/guides/SCIM_SETUP.md section 8); needs tenants the owner creates, with synthetic users.
+- Token source addresses wider than `/24`, and IPv6 (docs/security/PENTEST_SCOPE_SSO_SCIM.md section 5).
 - VC-31 and VC-32 from ADR-006 (password hashing cost, protection of authenticator secrets) remain open and are unaffected by this plan.

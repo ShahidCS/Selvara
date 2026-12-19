@@ -29,6 +29,7 @@ export const SCIM_LABEL_MAX = 80;
 export interface ScimUser {
   id: string; userName: string; externalId: string | null; givenName: string; familyName: string; displayName: string; active: boolean;
   createdAt: number; updatedAt: number; /** The token that created it. */ tokenId: string; /** Selvara created the identity for it (E-56). */ createdIdentity: boolean;
+  /** Phase S5: a mapped group set this person's role (they are in at least one group mapped to Member, Risk Analyst or Process Owner). */ groupRole?: boolean;
 }
 
 export interface ScimError { schemas: string[]; status: string; scimType?: string; detail: string }
@@ -74,6 +75,13 @@ export function userInput(b: Record<string, unknown>): UserInput | string {
   return { userName, externalId, givenName, familyName, displayName, active };
 }
 
+/** The address an email value carries: a string, or (Entra's `Add` on `emails`) a list or one entry, the primary or work entry first. */
+function emailOf(v: unknown): string | null {
+  if (typeof v === "string") return v.trim().toLowerCase();
+  const list = (Array.isArray(v) ? v : v && typeof v === "object" ? [v] : []).filter((x): x is Record<string, unknown> => !!x && typeof x === "object");
+  const e = list.find((x) => x.primary === true || x.primary === "True" || x.primary === "true") ?? list.find((x) => String(x.type ?? "").toLowerCase() === "work") ?? list[0];
+  return e && typeof e.value === "string" ? e.value.trim().toLowerCase() : null;
+}
 /** Applies a PatchOp to a user's fields (Okta sends `{ op: "replace", value: { active: false } }`, Microsoft Entra
  *  `{ op: "Replace", path: "active", value: "False" }`). Changing the userName (the person's email) is refused: an address change is
  *  for Selvara support, because the identity may belong to other companies too. */
@@ -90,7 +98,7 @@ export function applyPatch(cur: UserInput, body: Record<string, unknown>): UserI
     if (p === "name" && v && typeof v === "object") { const n = v as Record<string, unknown>; if ("givenName" in n) next.givenName = str(n.givenName, 100); if ("familyName" in n) next.familyName = str(n.familyName, 100); return null; }
     if (p === "displayname") { next.displayName = str(v, 200) || next.displayName; return null; }
     if (p === "externalid") { next.externalId = str(v, 200) || null; return null; }
-    if (p === "username" || p.startsWith("emails")) return typeof v === "string" && v.trim().toLowerCase() === cur.userName ? null : "mutability";
+    if (p === "username" || p.startsWith("emails")) return emailOf(v) === cur.userName ? null : "mutability";
     return null; // attributes Selvara does not keep (title, phone numbers, ...) are accepted and ignored
   };
   for (const raw of ops) {

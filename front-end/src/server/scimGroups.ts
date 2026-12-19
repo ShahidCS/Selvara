@@ -8,7 +8,8 @@
      person: those are never given by a group, but held for a company admin, who files the usual team request a second admin approves.
      External Auditor, Vendor Contact and Trust Center Visitor are never mapped.
    - Roles: for each provisioned, active member whose role is Member, Risk Analyst or Process Owner (and who is not the Company Owner or the
-     deputy), the role is the highest direct role of their mapped groups, else Member. Recomputed for the people a group change or an approved
+     deputy) and who is in at least one group mapped to one of those roles, the role is the highest of them; leaving every such group returns
+     the person to Member once; a role an admin set for someone in no such group is not touched (owner decision, 2026-12-19). Recomputed for the people a group change or an approved
      mapping touches. Admins and Billing admins are never changed by groups (taking admin away stays in Team & Rules, with a second admin).
    - More than `scim.bulkHold` changes in ten minutes (deactivations and role changes from the identity provider together) are held for a
      company admin. A mapping a second admin approved applies at once, and counts toward the window. Every change is audited. */
@@ -55,13 +56,20 @@ export async function syncRoles(d: Deps, a: Actor, userIds: readonly string[], m
   const ms = await d.dir.members(a.tenantId, "", "Active"); const byId = new Map(ms.map((m) => [m.userId, m]));
   const admins = ms.filter((m) => m.role === "admin").map((m) => m.userId);
   const apply = await d.ws.tx(a, d.now(), async (t) => {
-    const groups = await groupsOf(t); const maps = await mapsOf(t); const links = await linkedOf(t, userIds.filter((u) => byId.has(u)));
+    const groups = await groupsOf(t); const maps = await mapsOf(t);
+    const recs = new Map((await t.getMany<ScimUser>("scim-user", [...new Set(userIds.filter((u) => byId.has(u)))])).map((x) => [x.id, x]));
+    const links = new Map([...recs].map(([k, v]) => [k, v.data]));
     const held = await t.find<ScimHeld>("scim-held", {}, { limit: 1000 });
     const out: { userId: string; person: string; from: string; to: string }[] = []; let heldN = 0;
     for (const u of new Set(userIds)) {
       const m = byId.get(u); const link = links.get(u); if (!m || !link || !link.active) continue;
       const mapped = groups.filter((g) => g.members.includes(u)).map((g) => maps.get(g.id)?.role).filter((r): r is string => !!r);
       const { direct, reviewed } = rolesFromGroups(mapped);
+      // decision of 2026-12-19: groups set the role only of people in at least one group mapped to a direct role. Someone a group gave a role
+      // to who then leaves every such group goes back to Member, once; a role an admin set for someone in no such group is left alone.
+      const inDirect = mapped.some((r) => (SCIM_MAP_DIRECT as readonly string[]).includes(r));
+      const rec = recs.get(u)!;
+      if (inDirect !== !!link.groupRole) await t.update("scim-user", u, { ...rec.data, groupRole: inDirect }, rec.version);
       // a reviewed role a group asks for: held for a company admin (once per person and role); withdrawn when no group asks for it any more
       for (const x of held.filter((h) => h.data.userId === u && h.data.action === "grant" && h.data.to !== reviewed)) {
         await t.remove("scim-held", x.id, x.version); await t.audit("scim.held.superseded", `${label(x.data.to ?? "")} for ${link.displayName} <${link.userName}> (${x.id}): no mapped group asks for it now`, "Access");
@@ -73,6 +81,7 @@ export async function syncRoles(d: Deps, a: Actor, userIds: readonly string[], m
         for (const x of admins) if (x !== u) await t.notify(x, `A mapped group asks for ${label(reviewed)} for ${link.displayName}. Decide it in Team & Rules, Provisioning.`);
       }
       // the direct role, only for people whose role groups manage
+      if (!inDirect && !link.groupRole) continue;
       if (m.designation || !(SCIM_MAP_DIRECT as readonly string[]).includes(m.role) || m.role === direct) continue;
       const n = await t.next(`scim-chg-${Math.floor(t.now / SCIM_WINDOW_MS)}`, 0);
       if (mode === "idp" && n > bulkHold) {
