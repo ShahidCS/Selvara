@@ -141,7 +141,7 @@ Row level security follows the existing pattern: every company table carries `te
 | Account takeover by linking an SSO identity to an existing password account | Linking only for verified-domain emails of a current member of that company; audited; the person is emailed; existing sessions unaffected |
 | Replay or forged assertion; IdP-initiated injection | Signature checked against metadata (Supabase); code flow with `state` bound to the browser; assertion id hash kept 24 hours; unsigned-assertion refusal verified in S0 |
 | Open redirect after sign-in | The callback goes only to a fixed Selvara path, then to the person's start page (`landingPath`); no return address is taken from the request |
-| Lockout after enforcement or an IdP outage | Break-glass admins; enforcement needs a successful SSO sign-in by an admin first; switching off is four-eyes, or platform-assisted when the company has one admin |
+| Lockout after enforcement or an IdP outage | Break-glass admins; enforcement needs a successful SSO sign-in by an admin first; switching off is four-eyes, or platform-assisted when the company has one admin (**built** 2026-12-19, migration 0043: either direction, an elevated platform super admin decides) |
 | Leaked SCIM token | Hashed at rest, shown once, expiry, IP allow-list, two-token rotation, revocation at once, never logged |
 | A misconfigured IdP deactivates everyone | Last-two-admins guard, admin deactivations and bulk changes held for review |
 | Privilege escalation through group mapping or JIT | Privileged roles never assigned directly; approval required |

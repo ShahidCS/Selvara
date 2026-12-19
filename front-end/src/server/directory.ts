@@ -4,7 +4,7 @@
    MemoryDirectory is the stand-in for the server tests. */
 import { companyGovernanceOf, DEFAULT_PLATFORM, effective, labelOf, NO_GOVERNANCE, platformGovernanceOf, settingDef, validValue, withinLimit, withSetting, type CompanyGovernance, type PlatformGovernance, type SettingValue } from "@/lib/governance";
 import { resolveRetention, retentionDef, type RetentionSettings } from "@/lib/retention";
-import { approvalBlock, INVITE_TTL_H, isDesignation, successorOf, withdrawBlock, type Designation } from "@/lib/rules";
+import { approvalBlock, INVITE_TTL_H, isAssistedSetting, isDesignation, successorOf, withdrawBlock, type Designation } from "@/lib/rules";
 import { trustedNetBlock } from "@/lib/trustedNets";
 import { canHoldDuties, dutyChangeBlock, DUTY_LABEL, isDuty } from "@/lib/duties";
 import { guardStandIn } from "./connGuard";
@@ -890,6 +890,13 @@ export class MemoryDirectory implements Directory {
       if (!from || !to) return null;
       from.designation = null; to.designation = "owner";
       return { action: "company.owner.transferred", target: `${p.fromName ?? ""} → ${p.toName ?? ""}` };
+    }
+    if (a.kind === "team-setting" && isAssistedSetting(String(p.key ?? ""))) { // as 0043: the setting is checked again, then written
+      try {
+        const def = settingDef(String(p.key))!; const r = applySettingApproval(a, this.governance.get(t) ?? NO_GOVERNANCE, this.govPlatform.get(t) ?? DEFAULT_PLATFORM, "", at);
+        this.governance.set(t, r.value);
+        return { action: "governance.setting.changed", target: `${def.label}: ${labelOf(def, p.from as SettingValue)} → ${labelOf(def, p.to as SettingValue)}; reason: ${String(p.reason ?? "")}` };
+      } catch (e) { if (e instanceof ApplyConflict) return null; throw e; }
     }
     return null;
   }

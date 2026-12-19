@@ -335,12 +335,12 @@ export interface GovernanceSetting {
   options?: { value: string; label: string }[]; min?: number; max?: number; unit?: string; stricter?: "lower" | "higher";
   value: string | number; default: string | number; limit: string | number; locked: string | null; version: number;
   setBy: string | null; setAt: number | null; reason: string | null;
-  pending: { id: string; to: string | number; requestedBy: string; expiresAt: number } | null;
+  pending: { id: string; to: string | number; requestedBy: string; expiresAt: number; assisted?: boolean } | null;
 }
 export interface GovernanceInfo { tier: "standard" | "regulated"; canEdit: boolean; isOwner: boolean; delegates: string[]; settings: GovernanceSetting[] }
 export const governance = () => apiFetch<GovernanceInfo>("/team/governance");
 export const setGovernanceSetting = (key: string, value: string | number, reason: string) =>
-  post<{ pending: boolean; id?: string; value?: string | number }>(`/team/governance/${encodeURIComponent(key)}`, { value, reason });
+  post<{ pending: boolean; id?: string; value?: string | number; assisted?: boolean }>(`/team/governance/${encodeURIComponent(key)}`, { value, reason });
 export const setGovernanceDelegate = (userId: string, delegated: boolean) => post<{ delegates: string[] }>("/team/governance/delegates", { userId, delegated });
 
 /* Duties (migration 0037; SOD_MATRIX section 25): the duties each member's role gives, the extras added, and what is not in force. The server

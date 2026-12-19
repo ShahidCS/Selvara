@@ -17,7 +17,7 @@ import { netCovers, trustedNetBlock, TRUSTED_NETS_MAX } from "@/lib/trustedNets"
 import { generateRecoveryCodes } from "@/lib/me";
 import { DUTIES, DUTY_HELP, DUTY_LABEL, dutiesOf, dutyChangeBlock, dutyNeedsSecondAdmin, EXTRA_DUTIES, isDuty, PRIVILEGED_DUTIES, TOXIC } from "@/lib/duties";
 import { changeOf, effective, GOVERNANCE, needsSecondAdmin, labelOf, SETTINGS_WHO, settingChangeBlock, settingDef, settingsEditor, tierDefault, tierLimit, withSetting, type SettingValue } from "@/lib/governance";
-import { approvalBlock, normaliseName, INVITE_TTL_H, grantNeedsSecondAdmin, isAssignableRole, nameBlock, reasonBlock, ROLE_LABEL, ROLE_REQUEST_TTL_H, roleChangeBlock, roleChangeNeedsSecondAdmin, secondAdminBlock, deputyBlock, transferBlock, OWNER_KEEPS_ADMIN, PLATFORM_APPROVER, isAssisted, DESIGNATION_LABEL, NEED_SECOND_ADMIN } from "@/lib/rules";
+import { approvalBlock, normaliseName, INVITE_TTL_H, grantNeedsSecondAdmin, isAssignableRole, nameBlock, reasonBlock, ROLE_LABEL, ROLE_REQUEST_TTL_H, roleChangeBlock, roleChangeNeedsSecondAdmin, secondAdminBlock, deputyBlock, transferBlock, OWNER_KEEPS_ADMIN, PLATFORM_APPROVER, isAssisted, isAssistedSetting, DESIGNATION_LABEL, NEED_SECOND_ADMIN } from "@/lib/rules";
 import { isEmail } from "@/lib/security";
 import { domainAllowed, parseJoinDomains } from "@/lib/emailDomains";
 import { resolveRetention, retentionChange } from "@/lib/retention";
@@ -1096,11 +1096,12 @@ const governanceGet = admin(async (d, _r, { p: me, company }) => {
       const st = c.values[def.key]; const p = pend.find((x) => x.subject === def.key);
       return { ...def, value: effective(def, pl, c), default: tierDefault(def, pl.tier), limit: tierLimit(def, pl.tier), locked: pl.locks[def.key] ?? null,
         version: st?.version ?? 0, setBy: st?.by ?? null, setAt: st?.at ?? null, reason: st?.reason ?? null,
-        pending: p ? { id: p.id, to: p.payload.to, requestedBy: p.requestedByName, expiresAt: p.expiresAt } : null };
+        pending: p ? { id: p.id, to: p.payload.to, requestedBy: p.requestedByName, expiresAt: p.expiresAt, assisted: isAssisted(p.approverRoles) } : null };
     }),
   });
 });
-/** Tightening applies at once; loosening waits for a second company admin (never the requester). Configuration is never platform-assisted. */
+/** Tightening applies at once; loosening waits for a second company admin (never the requester). Configuration is never platform-assisted,
+ *  except "Single sign-on required" in a company with one admin (migration 0043). */
 const governanceSet = admin(async (d, r, c) => {
   const { p: me, company } = c; const key = s(r.path[2], 80); const def = settingDef(key); const reason = s(r.body.reason).trim(); const now = d.now();
   const { company: gov, platform: pl } = await d.dir.governanceOf(company.id, me.id);
@@ -1117,12 +1118,15 @@ const governanceSet = admin(async (d, r, c) => {
       entry(d, r, actorOf(me, c.a), "governance.setting.changed", `${text}${reason ? `; reason: ${reason}` : ""}; tightened`));
     return ok({ pending: false, value });
   }
-  if (!(await secondAdmin(d, company.id, me.id))) return err(409, NEED_SECOND_ADMIN.replace(" while you have none, Selvara platform staff approve the invitation.", " Settings are never decided by Selvara staff."));
+  // Migration 0043 (SSO plan D8): a company with one admin could never change "Single sign-on required", so that one setting is decided by
+  // Selvara platform staff while the company has no second admin. Every other setting still waits for a second company admin.
+  const assisted = !(await secondAdmin(d, company.id, me.id));
+  if (assisted && !isAssistedSetting(def!.key)) return err(409, NEED_SECOND_ADMIN.replace(" while you have none, Selvara platform staff approve the invitation.", " Settings are never decided by Selvara staff, except single sign-on required."));
   const title = `${changeOf(def!, from!, value) === "loosen" ? "Loosen" : "Change"} ${def!.label.toLowerCase()}: ${labelOf(def!, from!)} → ${labelOf(def!, value)}`;
-  const id = await d.dir.requestApproval(company.id, me.id, { kind: SETTING_KIND, title, subject: def!.key, payload: { key: def!.key, from, to: value, reason }, needs: 1, approverRoles: ["admin"], forbid: [], ttlMs: 72 * HOUR },
-    now, entry(d, r, actorOf(me, c.a), "approval.team-setting.requested", `${title}; reason: ${reason}`));
+  const id = await d.dir.requestApproval(company.id, me.id, { kind: SETTING_KIND, title, subject: def!.key, payload: { key: def!.key, from, to: value, reason }, needs: 1, approverRoles: assisted ? [PLATFORM_APPROVER] : ["admin"], forbid: [], ttlMs: 72 * HOUR },
+    now, entry(d, r, actorOf(me, c.a), "approval.team-setting.requested", `${title}; reason: ${reason}${assisted ? "; platform-assisted" : ""}`));
   for (const x of await d.dir.admins(company.id, me.id)) if (x !== me.id) await notify(d, x, `${me.person} asked to ${changeOf(def!, from!, value) === "loosen" ? "loosen" : "change"} a governance setting of ${company.name}: ${def!.label}. A second admin decides it (Team & Rules › Requests).`);
-  return { status: 202, body: { pending: true, id } };
+  return { status: 202, body: { pending: true, id, assisted } };
 });
 /* ---------- Duties: the split role model (migration 0037; SOD_MATRIX section 25) ---------- */
 const DUTY_KIND = "team-duty";

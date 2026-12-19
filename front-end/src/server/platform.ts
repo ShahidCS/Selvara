@@ -3,7 +3,7 @@
    creating, suspending and reactivating a company and creating its first admin's link go through database functions that check, in the
    database, that the caller is an active platform super admin with a live elevation. MemoryPlatform is the stand-in for the server tests. */
 import { createHash } from "node:crypto";
-import { isAssisted, withdrawBlock } from "@/lib/rules";
+import { isAssistRequest, isAssisted, withdrawBlock } from "@/lib/rules";
 import { DEFAULT_PLATFORM, platformGovernanceOf } from "@/lib/governance";
 import type { Db, Tx } from "./db";
 import { ApplyConflict, auditArgs, auditSql, loadApprovals, names, refuse, type ApprovalRow, type Log, type MemoryDirectory, type Outcome } from "./directory";
@@ -62,16 +62,15 @@ const COMPANY_KINDS = ["platform-company-create", "platform-company-suspend", "p
 /** Decision 4 (migration 0034): a company's people decision waiting for platform staff, because the company has no second admin who could
  *  decide it. Only what the decision needs: never workspace data. */
 export interface AssistRequest { id: string; tenantId: string; ref: string; company: string; kind: string; title: string; requestedBy: string; requester: string; createdAt: number; expiresAt: number;
-  detail: { email?: string; role?: string; name?: string; from?: string; to?: string; toName?: string } }
+  detail: { email?: string; role?: string; name?: string; from?: string; to?: string; toName?: string; key?: string } }
 /** platform_assist_decide's answer (0034). */
 export type AssistAnswer = "ok" | "not-found" | "expired" | "has-approver" | "conflict";
 export const ASSIST_REFUSED: Record<Exclude<AssistAnswer, "ok">, { code: number; error: string }> = {
   "not-found": { code: 404, error: "Request not found, or already decided." },
   expired: { code: 409, error: "This request expired. The company asks again if it still needs it." },
   "has-approver": { code: 409, error: "The company now has a second admin who can decide this. It decides the request itself (they withdraw it and ask again)." },
-  conflict: { code: 409, error: "The change can no longer be made (the person's role, membership or invitation changed). Reject this request." },
+  conflict: { code: 409, error: "The change can no longer be made (the person's role, membership or invitation changed, or the setting changed or was locked). Reject this request." },
 };
-const ASSIST_KINDS_ = ["team-invite", "team-role", "team-owner"];
 export interface Platform {
   /** The person's live, unexpired elevation, or null. Phase 4a (migration 0039): `session` is the keyed hash of the session asking
    *  (elevationSession); an elevation started in another session, or before 0039, is null for it. `null` asks about any session (only to
@@ -483,15 +482,15 @@ export class MemoryPlatform implements Platform {
   /** As platform_assist_requests (0034). */
   async assistRequests(userId: string, at: number) {
     if (this.dir.staff.get(userId) !== "super") throw new UpstreamError("db.platform_assist_requests", "42501", 403, "platform super admins only");
-    const pick = (p: Record<string, unknown>) => Object.fromEntries(["email", "role", "name", "from", "to", "toName"].filter((k) => p[k] != null).map((k) => [k, String(p[k])]));
-    return this.dir.requests.filter((a) => a.status === "Pending" && a.expiresAt > at && isAssisted(a.approverRoles) && ASSIST_KINDS_.includes(a.kind))
+    const pick = (p: Record<string, unknown>) => Object.fromEntries(["email", "role", "name", "from", "to", "toName", "key"].filter((k) => p[k] != null).map((k) => [k, String(p[k])]));
+    return this.dir.requests.filter((a) => a.status === "Pending" && a.expiresAt > at && isAssisted(a.approverRoles) && isAssistRequest(a))
       .sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id)).slice(0, 200)
       .map((a) => { const c = this.dir.companies.get(a.tenantId)!; return { id: a.id, tenantId: a.tenantId, ref: c.ref, company: c.name, kind: a.kind, title: a.title, requestedBy: a.requestedBy, requester: a.requestedByName, createdAt: a.createdAt, expiresAt: a.expiresAt, detail: pick(a.payload) }; });
   }
   /** As platform_assist_decide (0034): the stand-in applies the change through the directory's own rules. */
   async assistDecide(userId: string, id: string, approve: boolean, reason: string, at: number, entry: AuditRow): Promise<AssistAnswer> {
     if (!this.elevatedSuper(userId, at)) throw new UpstreamError("db.platform_assist_decide", "42501", 403, "an elevated platform super admin is required");
-    const a = this.dir.requests.find((x) => x.id === id && isAssisted(x.approverRoles) && ASSIST_KINDS_.includes(x.kind));
+    const a = this.dir.requests.find((x) => x.id === id && isAssisted(x.approverRoles) && isAssistRequest(x));
     if (!a || a.status !== "Pending") return "not-found";
     const sys = (action: string, target: string, actor = "System"): AuditRow => ({ at, actor, action, target, cat: "Access", space: "ws", ip: "database", tenantId: a.tenantId });
     if (a.expiresAt <= at) { a.status = "Expired"; await this.store.audit(sys(`approval.${a.kind}.expired`, `${a.title} (${a.id})`)); return "expired"; }

@@ -2126,6 +2126,36 @@ describe.runIf(!!URL_)("tenant isolation in the database (row level security)", 
       expect((await plat.assistRequests(zed)).some((x) => x.id === net)).toBe(false);
       expect(await decide(zed, net, true)).toBe("not-found");
     });
+
+    it("0043: single sign-on required, and no other setting, is platform-assisted; checked again and written in the decision", async () => {
+      await admin.query("update public.memberships set role = 'employee' where tenant_id = $1 and user_id in ($2, $3)", [O, pat, quin]); // Ola alone
+      const gov = async () => (await admin.query("select governance -> 'values' -> 'sso.enforce' as v from public.tenant_settings where tenant_id = $1", [O])).rows[0]?.v;
+      const setting = (key: string, from: string, to: string) => ask(ola, "team-setting", key, { key, from, to, reason: "Single sign-on is our identity control now" });
+      const on = await setting("sso.enforce", "off", "domain");
+      expect((await plat.assistRequests(zed)).find((x) => x.id === on)).toEqual(expect.objectContaining({ kind: "team-setting", detail: { key: "sso.enforce", from: "off", to: "domain" } }));
+      expect(await decide(zed, on, true)).toBe("ok");
+      expect(await gov()).toEqual(expect.objectContaining({ v: "domain", version: 1, by: "Ola Berg", byId: ola, at: expect.any(Number), reason: "Single sign-on is our identity control now" }));
+      expect((await entries("governance.setting.changed")).at(-1)).toEqual({ actor: "Platform",
+        target: "Single sign-on required: Off → People in the verified domains; reason: Single sign-on is our identity control now; requested by the company, approved by Selvara platform staff (platform-assisted)" });
+      // the value in force is no longer the one the request started from
+      const stale = await setting("sso.enforce", "off", "all");
+      expect(await decide(zed, stale, true)).toBe("conflict");
+      expect(await decide(zed, stale, false)).toBe("ok");
+      // Selvara locked the setting since the request
+      await admin.query("insert into public.governance_platform (tenant_id, tier, locks, updated_ms) values ($1, 'standard', '{\"sso.enforce\": \"Under review\"}'::jsonb, $2) on conflict (tenant_id) do update set locks = excluded.locks", [O, now]);
+      const locked = await setting("sso.enforce", "domain", "off");
+      expect(await decide(zed, locked, true)).toBe("conflict");
+      await admin.query("update public.governance_platform set locks = '{}'::jsonb where tenant_id = $1", [O]);
+      expect(await decide(zed, locked, true)).toBe("ok");
+      expect((await gov()).v).toBe("off"); expect((await gov()).version).toBe(2);
+      // a value the setting does not have
+      expect(await decide(zed, await setting("sso.enforce", "off", "sometimes"), true)).toBe("conflict");
+      // any other setting is neither listed nor decided by the platform
+      const jit = await setting("sso.jit", "off", "on");
+      expect((await plat.assistRequests(zed)).some((x) => x.id === jit)).toBe(false);
+      expect(await decide(zed, jit, true)).toBe("not-found");
+      await admin.query("update public.memberships set role = 'admin' where tenant_id = $1 and user_id in ($2, $3)", [O, pat, quin]);
+    });
   });
 
   describe("governance settings registry (0035)", () => {

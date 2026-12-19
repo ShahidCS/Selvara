@@ -14,6 +14,7 @@ import { ASSIST_REFUSED, elevationSession, GOVERNANCE_KIND, REINVITE_KIND, type 
 import { applyGroup8, group8Check } from "./admin8";
 import { openClosure, pstoreOf as closurePstore } from "./closure";
 import { logSecurityEvent } from "./errors";
+import { enforceBlock } from "./sso/enforce";
 import { verifyAssertion } from "@/lib/webauthn";
 import { EXPECTED_HEAD_FORMAT, anchorText, chainText, parseExpectedHead } from "@/lib/auditHead";
 import { ISO_DAY, REFUSAL_TEXT, checkpointLineText } from "@/lib/auditCheckpoint";
@@ -263,6 +264,9 @@ export function adminRoutes(h: AdminHelpers): Record<string, H> {
     const row = (await d.plat.assistRequests(c.p.id, d.now())).find((x) => x.id === id);
     if (!row) return err(404, ASSIST_REFUSED["not-found"].error);
     const approve = decision === "approve";
+    // Migration 0043: requiring single sign-on is checked as when a company admin approves it (an active connection an admin signed in
+    // through, a break-glass admin, the plan); switching it off needs none of that.
+    if (approve && row.kind === "team-setting" && row.detail.key === "sso.enforce" && row.detail.to !== "off") { const b = await enforceBlock(d, row.tenantId, r.ip); if (b) return err(409, b); }
     const out = await d.plat.assistDecide(c.p.id, id, approve, why, d.now(),
       h.entry(d, r, c.p, c.a, approve ? "platform.assist.approved" : "platform.assist.rejected", `${row.ref}: ${row.title} (${id}); reason: ${why}`));
     if (out !== "ok") return err(ASSIST_REFUSED[out].code, ASSIST_REFUSED[out].error);
