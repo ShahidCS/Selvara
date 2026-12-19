@@ -308,6 +308,29 @@ describe("requiring single sign-on (SSO phase S3)", () => {
     await call("POST", "ws/sso/connection/disable", { reason: "Identity provider outage drill" }, jordan.cookie);
     expect(await passwordSignIn("avery@acme-sso.example")).not.toBe("");
   });
+  it("ends the open password sessions of the people it covers when it comes into force (gap G2), not break-glass or single sign-on ones", async () => {
+    const { jordan } = await ready(); const casey = await member("casey@acme-sso.example", "admin", "Casey Moss");
+    const avery_ = await member("avery@acme-sso.example", "analyst", "Avery Stone");
+    const outsider = await auth.createUser("sam@auditfirm.example", PW, "Sam Auditor"); await auth.confirmUser(outsider);
+    await store.insertProfile({ id: outsider, email: "sam@auditfirm.example", person: "Sam Auditor", status: "Active", requestedAt: clock }); dir.addMember(ACME, outsider, "auditor");
+    const sam = await passwordSignIn("sam@auditfirm.example");
+    const jordanSsoCookie = await ssoSession("jordan@acme-sso.example", jordanSso); const averySso = await ssoSession("avery@acme-sso.example", avery);
+    await call("POST", "ws/sso/break-glass", { userIds: [jordan.id] }, jordan.cookie);
+    const live = async (cookie: string) => (await call("GET", "auth/session", {}, cookie)).status === 200;
+    const id = body<{ id: string }>(await ask(jordan.cookie, "sso.enforce", "domain")).id;
+    expect(await live(avery_.cookie)).toBe(true); // nothing ends while it is only asked for
+    expect((await call("POST", `team/approvals/${id}/approve`, { reason: "Agreed with the security team" }, casey.cookie)).status).toBe(200);
+    expect(await live(avery_.cookie)).toBe(false); expect(await live(casey.cookie)).toBe(false); // covered, by password
+    expect(await live(averySso)).toBe(true); expect(await live(jordanSsoCookie)).toBe(true); // through the connection
+    expect(await live(jordan.cookie)).toBe(true); // break-glass
+    expect(await live(sam)).toBe(true); // outside the verified domains
+    expect(log("sso.sessions.ended").at(-1)!.target).toBe("2 session(s) not through single sign-on ended: single sign-on is now required");
+    // turned off, a password works again; turned on again, that session ends
+    await call("POST", "ws/sso/connection/disable", { reason: "Identity provider outage drill" }, jordan.cookie);
+    const again = await passwordSignIn("avery@acme-sso.example");
+    expect((await call("POST", "ws/sso/connection/activate", {}, jordan.cookie)).status).toBe(200);
+    expect(await live(again)).toBe(false);
+  });
   it("signs a person in several companies in to one that does not require it, and refuses switching into it without single sign-on", async () => {
     const { jordan } = await ready(); const av = await member("avery@acme-sso.example", "analyst", "Avery Stone");
     const OTHER = dir.addCompany("other-co", "Other Test Co"); dir.addMember(OTHER, av.id, "employee");

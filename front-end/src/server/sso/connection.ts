@@ -27,7 +27,7 @@ import { sendMail } from "../mail";
 import { governanceIn, invalid, missing, ok, refuse, str, wsRoute, type WsHelpers } from "../ws/common";
 import type { Actor, WsTx } from "../ws/store";
 import { seal, unseal } from "../ws/webhooks";
-import { BREAK_GLASS_MAX, enforceOf } from "./enforce";
+import { BREAK_GLASS_MAX, endUncoveredSessions, enforceOf } from "./enforce";
 import { configOf, finishOf, forgetConfig, GOOGLE_ISSUER, issuerBlock, OidcError, pinnedFetch, startOf, type OidcIdentity } from "./oidc";
 import { certificatesOf, metadataBlock, metadataUrlBlock, pkce, SAML_XML_MAX, SamlError, type SamlInput, type SamlProvider } from "./saml";
 
@@ -329,11 +329,11 @@ export function ssoAdminRoutes(h: WsHelpers) {
     catch (e) { return invalid(e instanceof OidcError ? e.message : "Selvara could not reach the identity provider."); }
   });
   /** Turns single sign-on on: a test passed in the last 30 days and a Verified domain are needed. Every company admin is told. */
-  const activate = route(async (d, _r, c) => {
+  const activate = route(async (d, r, c) => {
     await gate(d, c.actor);
     if (!(await d.dir.domains(c.actor.tenantId, c.actor.id)).some((x) => x.status === "Verified")) invalid("Verify at least one email domain first.");
     const admins = (await d.dir.members(c.actor.tenantId, c.actor.id, "Active")).filter((m) => m.role === "admin" && m.userId !== c.actor.id).map((m) => m.userId);
-    return d.ws.tx(c.actor, d.now(), async (t) => {
+    const out = await d.ws.tx(c.actor, d.now(), async (t) => {
       const rec = (await getConn(t)) ?? missing("Connection"); const cur = rec!.data;
       if (cur.status === "Active") invalid("Single sign-on is already on.");
       if (!cur.test?.ok || t.now - cur.test.at >= SSO_TEST_DAYS * 86_400_000) invalid(`Test the connection first: it needs a test that passed in the last ${SSO_TEST_DAYS} days.`);
@@ -341,8 +341,10 @@ export function ssoAdminRoutes(h: WsHelpers) {
       await t.update("sso-connection", KEY, next, rec!.version);
       await t.audit("sso.connection.activated", `Single sign-on turned on (${PROTOCOL[cur.protocol]}, ${idpOf(cur)}; last test passed ${day(cur.test.at)} by ${cur.test.by})`, "Access");
       for (const x of admins) await t.notify(x, `${c.actor.name} turned on single sign-on for your company. People in its verified domains can now sign in through the identity provider.`);
-      return ok(view(next, t.now));
+      return next;
     });
+    await endUncoveredSessions(d, c.actor.tenantId, r.ip); // gap G2: when single sign-on is already required, it is in force again from now
+    return ok(view(out, d.now()));
   });
   /** Turns it off at once (any company admin: an emergency); every session that came through it ends. */
   const disable = route(async (d, r, c) => {

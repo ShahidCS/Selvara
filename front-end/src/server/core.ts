@@ -45,7 +45,7 @@ import { CSP_PER_HOUR, rawReports, reduceReport } from "./cspReport";
 import type { Company, Lockout, Log, Outcome } from "./directory";
 import type { Deps, Profile, SessionRow } from "./types";
 import { cronPurge } from "./purge";
-import { breakGlassUsed, enforceBlock, SSO_REQUIRED, ssoRequirement } from "./sso/enforce";
+import { breakGlassUsed, endUncoveredSessions, enforceBlock, SSO_REQUIRED, ssoRequirement } from "./sso/enforce";
 import { begin as ssoBegin, clearCookie as ssoClear, connectionOf, identityBlock, noteAdminSignIn, personOf as ssoPersonOf, recordTest, returned as ssoReturned, trustsIdpMfa } from "./sso/connection";
 import { recordRanOut, sweepTeam } from "./expiry";
 import { noticeRoutes } from "./notices";
@@ -987,11 +987,14 @@ const approvalDecide = admin(async (d, r, c) => {
   const actor = { id: c.p.id, role: c.a.role };
   if (decision === "withdraw") { const o = await d.dir.withdrawApproval(c.company.id, actor, id, d.now(), logFor(d, r, c)); return outcome(o); }
   const why = s(r.body.reason).trim(); const short = reasonBlock(why); if (short) return err(400, short);
+  let enforcing = false;
   if (decision === "approve") { // SSO phase S3: requiring single sign-on is checked again when it is approved
     const ap = (await d.dir.approvals(c.company.id, c.p.id)).find((x) => x.id === id);
-    if (ap?.kind === SETTING_KIND && ap.payload.key === "sso.enforce" && ap.payload.to !== "off") { const b = await enforceBlock(d, c.company.id, r.ip); if (b) return err(409, b); }
+    enforcing = ap?.kind === SETTING_KIND && ap.payload.key === "sso.enforce" && ap.payload.to !== "off";
+    if (enforcing) { const b = await enforceBlock(d, c.company.id, r.ip); if (b) return err(409, b); }
   }
   const o = await d.dir.decideApproval(c.company.id, actor, id, decision === "approve", why, d.now(), logFor(d, r, c));
+  if (o.ok && enforcing) await endUncoveredSessions(d, c.company.id, r.ip); // gap G2: password sessions of the people now covered end
   return outcome(o);
 });
 const inviteList = admin(async (d, _r, { p: me, company }) => {

@@ -14,7 +14,7 @@ import { ASSIST_REFUSED, elevationSession, GOVERNANCE_KIND, REINVITE_KIND, type 
 import { applyGroup8, group8Check } from "./admin8";
 import { openClosure, pstoreOf as closurePstore } from "./closure";
 import { logSecurityEvent } from "./errors";
-import { enforceBlock } from "./sso/enforce";
+import { endUncoveredSessions, enforceBlock } from "./sso/enforce";
 import { verifyAssertion } from "@/lib/webauthn";
 import { EXPECTED_HEAD_FORMAT, anchorText, chainText, parseExpectedHead } from "@/lib/auditHead";
 import { ISO_DAY, REFUSAL_TEXT, checkpointLineText } from "@/lib/auditCheckpoint";
@@ -270,6 +270,7 @@ export function adminRoutes(h: AdminHelpers): Record<string, H> {
     const out = await d.plat.assistDecide(c.p.id, id, approve, why, d.now(),
       h.entry(d, r, c.p, c.a, approve ? "platform.assist.approved" : "platform.assist.rejected", `${row.ref}: ${row.title} (${id}); reason: ${why}`));
     if (out !== "ok") return err(ASSIST_REFUSED[out].code, ASSIST_REFUSED[out].error);
+    if (approve && row.kind === "team-setting" && row.detail.key === "sso.enforce" && row.detail.to !== "off") await endUncoveredSessions(d, row.tenantId, r.ip); // gap G2
     await d.store.insertNotice({ id: h.randomId(9), userId: row.requestedBy, at: d.now(), text: `Selvara platform staff ${approve ? "approved" : "rejected"} your request: ${row.title}.` }).catch(() => undefined);
     return ok({ status: approve ? "Approved" : "Rejected" });
   });
