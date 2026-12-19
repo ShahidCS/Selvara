@@ -28,7 +28,7 @@ import { governanceIn, invalid, missing, ok, refuse, str, wsRoute, type WsHelper
 import type { Actor, WsTx } from "../ws/store";
 import { seal, unseal } from "../ws/webhooks";
 import { BREAK_GLASS_MAX, enforceOf } from "./enforce";
-import { configOf, finishOf, forgetConfig, issuerBlock, OidcError, pinnedFetch, startOf, type OidcIdentity } from "./oidc";
+import { configOf, finishOf, forgetConfig, GOOGLE_ISSUER, issuerBlock, OidcError, pinnedFetch, startOf, type OidcIdentity } from "./oidc";
 import { certificatesOf, metadataBlock, metadataUrlBlock, pkce, SAML_XML_MAX, SamlError, type SamlInput, type SamlProvider } from "./saml";
 
 export type SsoStatus = "Draft" | "Tested" | "Active" | "Disabled";
@@ -61,7 +61,10 @@ export const idpOf = (c: SsoConnection) => { try { return new URL(c.issuer).host
 const PROTOCOL = { oidc: "OpenID Connect", saml: "SAML" } as const;
 const clientOf = (d: Deps, c: SsoConnection) => ({ issuer: c.issuer, clientId: c.clientId, clientSecret: unseal(d.secret, c.secret) });
 const system = (tenantId: string, ip: string): Actor => ({ id: "", name: "Single sign-on", role: "system", tenantId, ip });
-const getConn = async (t: WsTx) => (await t.get<SsoConnection>("sso-connection", KEY)) ?? null;
+/** The connection record; a removed connection (phase S6) is kept as `{ removed }` (the record stays for the audit trail) and reads as none. */
+const getConn = async (t: WsTx) => { const r = await t.get<SsoConnection & { removed?: number }>("sso-connection", KEY); return r && !r.data.removed ? r : null; };
+/** Writes the connection in its one record, over a removed one too. */
+const putConn = async (t: WsTx, next: SsoConnection) => { const raw = await t.get("sso-connection", KEY); if (raw) await t.update("sso-connection", KEY, next, raw.version); else await t.insert("sso-connection", KEY, next); };
 export async function connectionOf(d: Deps, tenantId: string, ip: string): Promise<SsoConnection | null> {
   return d.ws.tx(system(tenantId, ip), d.now(), async (t) => (await getConn(t))?.data ?? null);
 }
@@ -131,7 +134,10 @@ export async function identityBlock(d: Deps, tenantId: string, id: OidcIdentity)
   if (!id.subject) return "The identity provider sent no subject.";
   if (!id.email) return "The identity provider sent no email address. Ask your admin to release the email claim to Selvara.";
   if (id.emailVerified === false) return "The identity provider says this email address is not verified.";
-  if (!inVerifiedDomain(id.email, await d.dir.domains(tenantId, ""))) return "This email address is not in one of the company's verified domains.";
+  const domains = await d.dir.domains(tenantId, "");
+  if (!inVerifiedDomain(id.email, domains)) return "This email address is not in one of the company's verified domains.";
+  // SSO phase S6: Google's issuer signs in every Google account; only an account of the company's own Google Workspace counts (its `hd` claim)
+  if (id.issuer === GOOGLE_ISSUER && !(id.hostedDomain && inVerifiedDomain(`x@${id.hostedDomain}`, domains))) return "Google did not say this account belongs to your company's Google Workspace (no hosted domain in a verified domain).";
   return null;
 }
 
@@ -268,7 +274,7 @@ export function ssoAdminRoutes(h: WsHelpers) {
       const next: SsoConnection = { id: same ? rec!.data.id : `oidc-${randomBytes(6).toString("hex")}`, protocol: "oidc", status: "Draft", issuer, clientId, secret: seal(d.secret, plain), secretHint: `…${plain.slice(-4)}`,
         createdBy: rec?.data.createdBy ?? c.actor.name, createdAt: rec?.data.createdAt ?? t.now, updatedBy: c.actor.name, updatedAt: t.now,
         ...(rec?.data.breakGlass ? { breakGlass: rec.data.breakGlass } : {}) }; // a changed connection needs an admin to sign in through it again before it is required
-      if (rec) await t.update("sso-connection", KEY, next, rec.version); else await t.insert("sso-connection", KEY, next);
+      await putConn(t, next);
       await t.audit(rec ? "sso.connection.changed" : "sso.connection.created", `OpenID Connect, issuer ${new URL(issuer).host}, client id ${clientId.slice(0, 60)}${secret ? "; new client secret" : ""}; test it before turning it on`, "Access");
       return { next, old: rec?.data ?? null };
     });
@@ -306,7 +312,7 @@ export function ssoAdminRoutes(h: WsHelpers) {
           saml: { providerId: prov.providerId, acsUrl: prov.acsUrl, spEntityId: prov.spEntityId, ...(metadataUrl ? { metadataUrl } : {}), certNotAfter: cert?.notAfter ?? null, certSubject: cert?.subject.slice(0, 120) ?? "" },
           createdBy: rec?.data.createdBy ?? a.name, createdAt: rec?.data.createdAt ?? t.now, updatedBy: a.name, updatedAt: t.now,
           ...(rec?.data.breakGlass ? { breakGlass: rec.data.breakGlass } : {}) };
-        if (rec) await t.update("sso-connection", KEY, next, rec.version); else await t.insert("sso-connection", KEY, next);
+        await putConn(t, next);
         await t.audit(rec ? "sso.connection.changed" : "sso.connection.created", `SAML, identity provider ${idpOf(next)}, metadata ${metadataUrl ? `from ${new URL(metadataUrl).host}` : "pasted"}${cert ? `; signing certificate valid until ${day(cert.notAfter)}` : "; no signing certificate found"}; test it before turning it on`, "Access");
         return { next, old: rec?.data ?? null };
       });
@@ -378,7 +384,27 @@ export function ssoAdminRoutes(h: WsHelpers) {
       return ok(view(next, t.now));
     });
   });
-  return { "POST ws/sso/break-glass": breakGlass, "GET ws/data/sso": data, "POST ws/sso/connection": save, "POST ws/sso/connection/test": test, "POST ws/sso/connection/activate": activate, "POST ws/sso/connection/disable": disable };
+  /** SSO phase S6: removes a connection that is off (not on): the connection, its links and its break-glass list go, and a SAML provider is
+   *  removed from Supabase Auth (its entity id is free again). Requiring single sign-on needs a connection, so it has nothing to require after. */
+  const remove = route(async (d, r, c) => {
+    await gate(d, c.actor);
+    const reason = str(r.body.reason, 300).trim(); if (reason.length < 10) invalid("Say why the connection is removed (at least 10 characters).");
+    const admins = (await d.dir.members(c.actor.tenantId, c.actor.id, "Active")).filter((m) => m.role === "admin" && m.userId !== c.actor.id).map((m) => m.userId);
+    const gone = await d.ws.tx(c.actor, d.now(), async (t) => {
+      const rec = (await getConn(t)) ?? missing("Connection"); const cur = rec!.data;
+      if (cur.status === "Active") invalid("Turn single sign-on off before removing the connection.");
+      await t.update("sso-connection", KEY, { removed: t.now, removedBy: c.actor.name }, rec!.version);
+      const links = (await t.find<SsoLink>("sso-link", {}, { limit: 20_000 })).filter((x) => x.data.connectionId === cur.id);
+      for (const l of links) await t.remove("sso-link", l.id, l.version);
+      await t.audit("sso.connection.removed", `${PROTOCOL[cur.protocol]} connection to ${idpOf(cur)} removed with ${links.length} linked account(s); reason: ${reason}`, "Access");
+      for (const x of admins) await t.notify(x, `${c.actor.name} removed the single sign-on connection. People sign in with their Selvara password; a new connection needs a test before it is turned on.`);
+      return cur;
+    });
+    if (gone.protocol === "saml" && gone.saml && d.saml) await d.saml.remove(gone.saml.providerId).catch((e) => logFailure("sso (remove SAML provider)", e));
+    if (gone.protocol === "oidc") forgetConfig(clientOf(d, gone));
+    return ok({ removed: true });
+  });
+  return { "POST ws/sso/connection/remove": remove, "POST ws/sso/break-glass": breakGlass, "GET ws/data/sso": data, "POST ws/sso/connection": save, "POST ws/sso/connection/test": test, "POST ws/sso/connection/activate": activate, "POST ws/sso/connection/disable": disable };
 }
 
 /* ---------------- job 23: the SAML signing certificate's expiry ---------------- */

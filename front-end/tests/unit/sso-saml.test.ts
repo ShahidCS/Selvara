@@ -9,6 +9,7 @@ import { MemoryWsStore } from "@/server/ws/store";
 import { MemoryFileStore } from "@/server/ws/files";
 import { MemoryPlatStore } from "@/server/platstore";
 import { runTick } from "@/server/scheduler";
+import { CLOSURE_REC, CLOSE_SYSTEM, deleteDueClosures, type ClosureRecord } from "@/server/closure";
 import type { Account } from "@/server/billing";
 import type { Deps } from "@/server/types";
 import { totpAt } from "@/lib/totp";
@@ -238,5 +239,39 @@ describe("job 23: the SAML signing certificate's expiry", () => {
     await runTick(d, ["saml-certificate-expiry"]); expect(notices()).toHaveLength(2); expect(notices()[1].text).toMatch(/in 6 days/);
     await runTick(d, ["saml-certificate-expiry"]); expect(notices()).toHaveLength(2);
     expect(log("sso.certificate.expiring")).toHaveLength(2);
+  });
+});
+
+/* ---------------- SSO phase S6: removing a connection, and a closed company's provider ---------------- */
+describe("removing the connection (phase S6)", () => {
+  it("only when it is off: the connection, its links and the Supabase provider go; the admins are told", async () => {
+    const { jordan } = await ready(); const casey = await member("casey@acme-sso.example", "admin", "Casey Moss", false);
+    await member("avery@acme-sso.example", "analyst", "Avery Stone", false);
+    await sso("avery@acme-sso.example", avery); expect(log("sso.identity.linked")).toHaveLength(1);
+    const remove = (reason = "Moving to a new identity provider") => call("POST", "ws/sso/connection/remove", { reason }, jordan.cookie);
+    expect(error(await remove())).toMatch(/Turn single sign-on off/);
+    expect((await call("POST", "ws/sso/connection/disable", { reason: "Moving to a new identity provider" }, jordan.cookie)).status).toBe(200);
+    expect(error(await remove("short"))).toMatch(/at least 10/);
+    expect((await remove()).status).toBe(200);
+    expect((await data(jordan.cookie)).connection).toBeNull(); expect(saml.providers.size).toBe(0);
+    expect(log("sso.connection.removed").at(-1)!.target).toMatch(/SAML connection to idp\.acme-sso\.example removed with 1 linked account/);
+    expect(store.notices.some((n) => n.userId === casey.id && /removed the single sign-on connection/.test(n.text))).toBe(true);
+    // the entity id is free again, and a new connection links people afresh
+    expect((await save(jordan.cookie)).status).toBe(200);
+    expect(error(await call("POST", "ws/sso/connection/remove", { reason: "Moving to a new identity provider" }))).not.toBe("");
+  });
+});
+
+describe("closing a company (phase S6)", () => {
+  it("removes its SAML provider from Supabase Auth once the company is deleted", async () => {
+    await ready(); expect(saml.providers.size).toBe(1);
+    const ps = d.pstore as MemoryPlatStore;
+    await ps.tx(CLOSE_SYSTEM, clock, async (t) => {
+      const rec: ClosureRecord = { tenantId: ACME, ref: "acme", name: "Acme Test Co", status: "Window", reason: "Contract ended", ticket: "T-1", requestedBy: "test", approvedBy: "test", approvalId: "a-1", approvedAt: clock, exportUntil: clock - 1, previousStatus: "Active" };
+      await t.insert(CLOSURE_REC, ACME, ACME, rec);
+    });
+    d.plat.deleteClosedCompany = async (tenantId: string) => ({ tenantId, deleted: true, already: false, paths: [] });
+    expect((await deleteDueClosures(d)).companies).toBe(1);
+    expect(saml.providers.size).toBe(0);
   });
 });

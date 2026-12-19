@@ -232,6 +232,7 @@ export const saveSso = (input: { protocol: "oidc"; issuer: string; clientId: str
 export const testSso = () => post<{ url: string }>("/ws/sso/connection/test", {});
 export const activateSso = () => post<SsoConnectionView>("/ws/sso/connection/activate", {});
 export const setBreakGlass = (userIds: string[]) => post<SsoConnectionView>("/ws/sso/break-glass", { userIds });
+export const removeSso = (reason: string) => post<{ removed: true }>("/ws/sso/connection/remove", { reason });
 export const disableSso = (reason: string) => post<SsoConnectionView>("/ws/sso/connection/disable", { reason });
 /* SSO phase S4: SCIM provisioning (server/scim.ts). Tokens are approved through the workspace four-eyes engine (/ws/four-eyes). */
 export interface ScimTokenView { id: string; label: string; days: number; ips: string[]; prefix: string; created: string; expires: string; lastUsed: string; uses: number; requestedBy: string; approvalId?: string; status: string; revealable: boolean }

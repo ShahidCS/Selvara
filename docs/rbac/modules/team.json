@@ -2369,6 +2369,34 @@
           "what": "alert on use"
         }
       ]
+    },
+    {
+      "action": "Remove the single sign-on connection",
+      "extra": true,
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N",
+        "billing": "N"
+      },
+      "notes": {
+        "super": "Platform staff are refused by every workspace route (no company in the session).",
+        "support": "Platform staff are refused by every workspace route (no company in the session).",
+        "admin": "Only the Company Owner or a delegated admin, on Professional or Enterprise, and only while single sign-on is off; needs a reason; the connection's links and break-glass list go and a SAML provider is removed from Supabase Auth; the other admins are told; audited (sso.connection.removed)."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/sso/connection.ts",
+          "find": "\"sso.connection.removed\"",
+          "what": "owner or delegate, only when off"
+        }
+      ]
     }
   ],
   "gaps": [

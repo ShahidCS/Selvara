@@ -24,6 +24,9 @@ export function issuerBlock(raw: string): string | null {
   const u = new URL(raw); if (u.port && u.port !== "443") return "The issuer must use port 443.";
   if (/^\d+\.\d+\.\d+\.\d+$/.test(u.hostname)) return "The issuer must be a host name, not an IP address.";
   if (u.search || u.hash) return "The issuer has no query or fragment.";
+  // SSO phase S6: Microsoft's shared endpoints accept every Microsoft tenant (or personal accounts); only the company's own tenant is accepted
+  if (u.hostname === "login.microsoftonline.com" && /^\/(common|organizations|consumers|\{tenantid\}|%7btenantid%7d)(\/|$)/i.test(u.pathname))
+    return "Use your own Microsoft Entra tenant's issuer, https://login.microsoftonline.com/<tenant id>/v2.0, not common, organizations or consumers.";
   return null;
 }
 
@@ -87,7 +90,10 @@ export async function startOf(config: oidc.Configuration, redirectUri: string, l
 }
 
 /** The checked identity from the ID token. `mfa`: the provider says a second factor was used (amr names one). */
-export interface OidcIdentity { issuer: string; subject: string; email: string; emailVerified: boolean | null; name: string; givenName: string; familyName: string; mfa: boolean; authTime: number | null }
+export interface OidcIdentity { issuer: string; subject: string; email: string; emailVerified: boolean | null; name: string; givenName: string; familyName: string; mfa: boolean; authTime: number | null;
+  /** SSO phase S6: Google's `hd` claim, the Google Workspace domain of the account (empty for other providers and for SAML). */ hostedDomain?: string }
+/** Google's issuer is shared by every Google account, so a Google connection needs the Workspace domain claim (`hd`). */
+export const GOOGLE_ISSUER = "https://accounts.google.com";
 const MFA_AMR = ["mfa", "otp", "hwk", "swk", "sms", "fpt", "face", "iris", "retina", "pin", "sc"];
 /** Exchanges the code (PKCE, state and nonce checked by the library with the ID token) and reads the identity. */
 export async function finishOf(config: oidc.Configuration, callbackUrl: string, s: { state: string; nonce: string; verifier: string }): Promise<OidcIdentity> {
@@ -103,5 +109,6 @@ export async function finishOf(config: oidc.Configuration, callbackUrl: string, 
     issuer: String(claims.iss), subject: txt(claims.sub, 255), email: txt(claims.email, 320).toLowerCase(), emailVerified: typeof claims.email_verified === "boolean" ? claims.email_verified : null,
     name: txt(claims.name), givenName: txt(claims.given_name, 100), familyName: txt(claims.family_name, 100),
     mfa: amr.some((x) => MFA_AMR.includes(x)) || /mfa|multi/i.test(txt(claims.acr)), authTime: typeof claims.auth_time === "number" ? claims.auth_time * 1000 : null,
+    hostedDomain: txt(claims.hd, 253).toLowerCase(),
   };
 }

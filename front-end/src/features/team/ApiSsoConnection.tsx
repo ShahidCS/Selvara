@@ -37,6 +37,7 @@ export function ApiSsoConnection() {
     finally { setBusy(null); await load(); }
   };
   const disable = () => L.openModal("Turn off single sign-on", (close) => <Disable close={close} done={load} />);
+  const remove = () => L.openModal("Remove the connection", (close) => <Disable close={close} done={load} remove />);
   const testOk = !!c?.test?.ok && c.test.fresh;
   const onWhy = !data.verifiedDomains ? "Verify at least one email domain first." : !testOk ? `Test the connection first: it needs a test that passed in the last ${data.testDays} days.` : null;
   return (
@@ -70,6 +71,7 @@ export function ApiSsoConnection() {
         {data.canEdit && c && c.status !== "Disabled" ? <button type="button" className="btn btn-secondary" disabled={!!busy} onClick={() => void test()}>{busy === "test" ? "Opening the provider…" : "Test connection"}</button> : null}
         {data.canEdit && c && c.status !== "Active" && c.status !== "Disabled" ? <button type="button" className="btn btn-primary" disabled={!!busy || !!onWhy} aria-describedby={onWhy ? "sso-on-why" : undefined} onClick={() => void activate()}>Turn on single sign-on</button> : null}
         {c?.status === "Active" ? <button type="button" className="btn btn-danger" onClick={disable}>Turn off single sign-on</button> : null}
+        {data.canEdit && c && c.status !== "Active" ? <button type="button" className="btn btn-secondary" onClick={remove}><Icon name="trash" />Remove connection</button> : null}
       </div>
       {data.canEdit && c && c.status !== "Active" && c.status !== "Disabled" && onWhy ? <p className="field help" id="sso-on-why" style={{ marginTop: 6 }}><Icon name="clock" /> {onWhy}</p> : null}
       {editing ? <Edit c={c} saml={data.samlAvailable} close={() => setEditing(false)} done={load} /> : null}
@@ -146,21 +148,24 @@ function Edit({ c, saml, close, done }: { c: svc.SsoConnectionView | null; saml:
   );
 }
 
-function Disable({ close, done }: { close: () => void; done: () => Promise<void> }) {
+/** Turning single sign-on off, or (phase S6, `remove`) removing a connection that is off: both need a reason and tell the other admins. */
+function Disable({ close, done, remove }: { close: () => void; done: () => Promise<void>; remove?: boolean }) {
   const L = useLayer(); const [reason, setReason] = useState(""); const [busy, setBusy] = useState(false); const [err, setErr] = useState("");
   const go = async () => {
     if (reason.trim().length < 10) { setErr("Say why (at least 10 characters)."); return; }
     setBusy(true); setErr("");
-    try { await svc.disableSso(reason.trim()); close(); L.toast("Single sign-on is off"); await done(); }
-    catch (x) { setErr(apiMessage(x, "Could not turn single sign-on off")); setBusy(false); }
+    try { if (remove) await svc.removeSso(reason.trim()); else await svc.disableSso(reason.trim()); close(); L.toast(remove ? "Connection removed" : "Single sign-on is off"); await done(); }
+    catch (x) { setErr(apiMessage(x, remove ? "Could not remove the connection" : "Could not turn single sign-on off")); setBusy(false); }
   };
   return (
     <>
-      <p style={{ marginTop: 0 }}>Every session that came through single sign-on ends now, and people sign in with their Selvara password and second step. The other company admins are told. To turn it on again, test the connection first.</p>
+      <p style={{ marginTop: 0 }}>{remove
+        ? "The connection, the links between people and their accounts at the identity provider, and the break-glass list are removed. People sign in with their Selvara password and second step. A new connection links people again at their first single sign-on. The other company admins are told."
+        : "Every session that came through single sign-on ends now, and people sign in with their Selvara password and second step. The other company admins are told. To turn it on again, test the connection first."}</p>
       <div className="field"><label htmlFor="sso-off-why">Reason</label>
         <textarea className="input" id="sso-off-why" rows={3} maxLength={300} value={reason} onChange={(e) => setReason(e.target.value)} aria-invalid={!!err} aria-describedby={err ? "sso-off-err" : undefined} /></div>
       {err ? <p id="sso-off-err" role="alert" style={{ color: "var(--bad-ink)" }}><Icon name="alert" /> {err}</p> : null}
-      <LayerFoot><button className="btn btn-secondary" onClick={close}>Cancel</button><button className="btn btn-danger" disabled={busy} onClick={() => void go()}>Turn off single sign-on</button></LayerFoot>
+      <LayerFoot><button className="btn btn-secondary" onClick={close}>Cancel</button><button className="btn btn-danger" disabled={busy} onClick={() => void go()}>{remove ? "Remove connection" : "Turn off single sign-on"}</button></LayerFoot>
     </>
   );
 }
