@@ -223,7 +223,7 @@ export const verifyDomain = (id: string) => post<DomainView>(`/team/domains/${en
 export const removeDomain = (id: string) => apiFetch<{ id: string; domain: string }>(`/team/domains/${encodeURIComponent(id)}`, { method: "DELETE" });
 /* SSO phase S4: SCIM provisioning (server/scim.ts). Tokens are approved through the workspace four-eyes engine (/ws/four-eyes). */
 export interface ScimTokenView { id: string; label: string; days: number; ips: string[]; prefix: string; created: string; expires: string; lastUsed: string; uses: number; requestedBy: string; approvalId?: string; status: string; revealable: boolean }
-export interface ScimHeldView { id: string; userId: string; userName: string; person: string; action: "deactivate" | "delete" | "role" | "grant"; why: "privileged" | "bulk" | "mapping"; when: string; tokenLabel: string; from?: string; to?: string }
+export interface ScimHeldView { id: string; userId: string; userName: string; person: string; action: "deactivate" | "delete" | "role" | "grant" | "duty"; why: "privileged" | "bulk" | "mapping"; when: string; tokenLabel: string; from?: string; to?: string }
 interface WsApproval { id: string; kind: string; title: string; requestedBy: string; requestedById: string; status: ApprovalItem["status"]; createdAt: number; expiresAt: number; decidedReason?: string | null; approvals: { by: string; at: string; reason: string }[] }
 export interface ScimView { entitled: boolean; canEdit: boolean; enabled: boolean; bulkHold: number; baseUrl: string; me: string; tokens: ScimTokenView[]; held: ScimHeldView[]; linked: number; approvals: WsApproval[]; revealMinutes: number; days: number[] }
 export const getScim = () => apiFetch<ScimView>("/ws/data/scim");
@@ -239,10 +239,10 @@ export const revealScimToken = (id: string) => post<{ full?: string; label?: str
 export const revokeScimToken = (id: string) => post<ScimTokenView>(`/ws/scim-tokens/${encodeURIComponent(id)}/revoke`, {});
 export const decideScimHeld = (id: string, how: "apply" | "discard") => post<{ id: string; status: string }>(`/ws/scim-held/${encodeURIComponent(id)}/${how}`, {});
 /* SSO phase S5: groups and their role mapping (server/scimGroups.ts) */
-export interface ScimGroupView { id: string; displayName: string; members: number; role: string | null; approvedBy: string | null; approvalId?: string; pendingRole?: string }
-export interface ScimGroupsView { entitled: boolean; canEdit: boolean; roles: { id: string; label: string; reviewed: boolean }[]; groups: ScimGroupView[] }
+export interface ScimGroupView { id: string; displayName: string; members: number; role: string | null; duties: string[]; approvedBy: string | null; approvalId?: string; pendingRole?: string; pendingDuties?: string[] }
+export interface ScimGroupsView { entitled: boolean; canEdit: boolean; tier: string; roles: { id: string; label: string; reviewed: boolean }[]; duties: { id: string; label: string; help: string; reviewed: boolean }[]; groups: ScimGroupView[] }
 export const getScimGroups = () => apiFetch<ScimGroupsView>("/ws/data/scim-groups");
-export const requestScimMapping = (groupId: string, role: string) => post<{ pending: boolean }>(`/ws/scim-groups/${encodeURIComponent(groupId)}/mapping`, { role });
+export const requestScimMapping = (groupId: string, role: string, duties: string[] = []) => post<{ pending: boolean }>(`/ws/scim-groups/${encodeURIComponent(groupId)}/mapping`, { role, duties });
 /** EDGE-19: retention periods and legal holds of the session's company (company admins; lib/retention.ts). */
 export interface RetentionView { id: string; label: string; months: number; floor: number; basis: string; hold: { by: string; at: number; reason: string } | null; pendingMonths: number | null; releaseRequested: boolean }
 export const getRetention = () => apiFetch<RetentionView[]>("/team/retention");

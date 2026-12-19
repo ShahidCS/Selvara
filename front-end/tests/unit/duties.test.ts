@@ -184,6 +184,8 @@ describe("slice 2b: decisions and reading by duty", () => {
     const { deciderBase } = await import("@/lib/duties");
     expect(deciderBase("admin", ["workspace_admin"], "regulated", "issue.close", ["admin", "owner"])).toBe("not-eligible");
     expect(deciderBase("admin", ["workspace_admin"], "regulated", "api.key", ["admin"])).toBe("admin");
+    // SSO: SCIM tokens and group mappings configure the workspace, so a Workspace Admin decides them on Regulated too
+    for (const k of ["scim.token", "scim.mapping"]) expect(deciderBase("admin", ["workspace_admin"], "regulated", k, ["admin"])).toBe("admin");
     expect(deciderBase("owner", ["control_owner", "compliance_lead"], "regulated", "control.exception", ["admin"])).toBe("admin");
     expect(deciderBase("admin", ["workspace_admin", "compliance_lead"], "standard", "issue.close", ["admin"])).toBe("admin");
     expect(deciderBase("analyst", ["risk_manager"], "regulated", "risk.board-evidence", ["admin", "owner"])).toBe("not-eligible");

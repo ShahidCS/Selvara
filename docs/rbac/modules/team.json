@@ -365,8 +365,8 @@
       "fields": "actor SCIM (token label) or the deciding admin, time, the caller's IP, the person's name and address, what happened to the membership, category Access"
     },
     {
-      "event": "scim.group.created / scim.group.updated / scim.group.deleted / scim.mapping.requested / scim.mapping.changed / scim.role.grant_held / scim.held.applied",
-      "when": "the identity provider pushes, changes or deletes a group; an admin asks for or a second admin approves a group-to-role mapping; a mapped group asks for Company Admin or Billing admin (held for a person); a held role change is applied",
+      "event": "scim.group.created / scim.group.updated / scim.group.deleted / scim.mapping.requested / scim.mapping.changed / scim.role.grant_held / scim.duty.held / scim.duty.refused / scim.held.applied",
+      "when": "the identity provider pushes, changes or deletes a group; an admin asks for or a second admin approves a group mapping (a role and duties); a mapped group asks for Company Admin, Billing admin or a deciding duty (held for a person); a duty would make a toxic combination on the Regulated plan (refused); a held change is applied",
       "fields": "actor SCIM (token label), the mapping's approver or the deciding admin, time, IP, the group's name, members added and removed, the roles before and after, category Access"
     }
   ],
@@ -2205,7 +2205,7 @@
       "notes": {
         "super": "Platform staff are refused by every workspace route (no company in the session).",
         "support": "Platform staff are refused by every workspace route (no company in the session).",
-        "admin": "Only the Company Owner or a delegated admin, on Professional or Enterprise; Member, Risk Analyst, Process Owner, Company Admin or Billing admin only; a second admin approves (four-eyes kind scim.mapping); audited (scim.mapping.requested)."
+        "admin": "Only the Company Owner or a delegated admin, on Professional or Enterprise; Member, Risk Analyst, Process Owner, Company Admin or Billing admin only, and up to 5 extra duties (never Workspace Admin; on Regulated not a toxic combination); a second admin approves (four-eyes kind scim.mapping); audited (scim.mapping.requested)."
       },
       "sources": [
         {
@@ -2233,7 +2233,7 @@
       "notes": {
         "super": "Platform staff are refused by every workspace route (no company in the session).",
         "support": "Platform staff are refused by every workspace route (no company in the session).",
-        "admin": "Any other company admin, never the requester; on approval the members' roles are recomputed (Company Admin and Billing admin are held for a person); audited (scim.mapping.changed)."
+        "admin": "Any other company admin, never the requester; on approval the members' roles and duties are recomputed (Company Admin, Billing admin, Compliance Lead, Risk Committee member and Internal Auditor are held for a person); audited (scim.mapping.changed)."
       },
       "sources": [
         {

@@ -104,7 +104,7 @@ test("SSO S4: a SCIM token is approved by a second admin and shown once; a held 
   expect(r.errors).toEqual([]); await r.close();
 });
 
-test("SSO S5: the Company Owner maps a pushed group to a role, a second admin approves it, and the members get the role", async ({ browser, baseURL }) => {
+test("SSO S5: the Company Owner maps a pushed group to a role and a duty, a second admin approves it, and the members get both", async ({ browser, baseURL }) => {
   test.setTimeout(300_000);
   const api = new ApiServer(baseURL!);
   const dns = new Map<string, string[][]>();
@@ -130,19 +130,21 @@ test("SSO S5: the Company Owner maps a pushed group to a role, a second admin ap
   const groups = j.page.getByRole("table", { name: "Groups" });
   await expect(groups.getByText("Risk team")).toBeVisible({ timeout: 30_000 });
   await groups.getByRole("button", { name: "Actions for Risk team" }).click();
-  await j.page.getByRole("menuitem", { name: "Map Risk team to a role" }).click();
+  await j.page.getByRole("menuitem", { name: "Map Risk team to a role or duties" }).click();
   await j.page.getByLabel("Role for members of Risk team").click();
   await j.page.getByRole("option", { name: "Risk Analyst" }).click();
+  await j.page.getByRole("checkbox", { name: "Privacy Officer" }).check(); // decides nothing: given at once
   await j.page.getByRole("button", { name: "Ask for approval" }).click();
-  await expect(groups.getByText("To Risk Analyst")).toBeVisible({ timeout: 30_000 });
+  await expect(groups.getByText("To Risk Analyst + Privacy Officer")).toBeVisible({ timeout: 30_000 });
   expect(j.errors).toEqual([]); await j.close();
 
   const c = await as(browser, api, casey.cookie, "/ws/team/scim");
-  await c.page.getByRole("button", { name: 'Actions for Map group "Risk team" to Risk Analyst' }).click({ timeout: 30_000 });
-  await c.page.getByRole("menuitem", { name: 'Approve: Map group "Risk team" to Risk Analyst' }).click();
+  await c.page.getByRole("button", { name: 'Actions for Map group "Risk team" to Risk Analyst + Privacy Officer' }).click({ timeout: 30_000 });
+  await c.page.getByRole("menuitem", { name: 'Approve: Map group "Risk team" to Risk Analyst + Privacy Officer' }).click();
   await c.page.getByLabel(/Reason/).fill("Approved: the risk team analyses risks");
   await c.page.getByRole("dialog").getByRole("button", { name: "Approve" }).click();
-  await expect(c.page.getByRole("table", { name: "Groups" }).getByText("Risk Analyst", { exact: true })).toBeVisible({ timeout: 30_000 });
-  expect((await api.dir.members(api.company, "")).find((m) => m.userId === avery)?.role).toBe("analyst");
+  await expect(c.page.getByRole("table", { name: "Groups" }).getByText("Risk Analyst + Privacy Officer", { exact: true })).toBeVisible({ timeout: 30_000 });
+  const m = (await api.dir.members(api.company, "")).find((x) => x.userId === avery);
+  expect(m?.role).toBe("analyst"); expect(m?.duties).toEqual(["privacy_officer"]);
   expect(c.errors).toEqual([]); await c.close();
 });

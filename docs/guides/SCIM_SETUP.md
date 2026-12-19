@@ -70,6 +70,18 @@ A pushed group is only a name until you map it, in Team & Rules › Provisioning
 - Groups never change admins, Billing admins, the Company Owner or the deputy. Taking admin away is done in Team & Rules with a second admin.
 - Role changes count toward the burst limit below.
 
+A mapping can also give up to 5 **duties** (Team & Rules › Duties explains each), with or without a role:
+
+| Duty | Effect |
+|---|---|
+| Control Owner, Control Tester, Policy Owner, Risk Owner, Risk Manager, Access Approver, Privacy Officer | Added to each member at once |
+| Compliance Lead, Risk Committee member, Internal Auditor | Never given by a group alone: each person waits under **Held changes**, and an admin's Apply files a duty request a second admin approves |
+| Workspace Admin | Cannot be mapped: it comes with the Company Admin role |
+
+- On the Regulated plan, a mapping that holds a toxic combination (for example Process Owner with Control Tester) is refused. A duty that would make one for a particular person is not given to them, and the audit log says why.
+- Leaving every group that gives a duty takes it away. A duty an admin gave in Team & Rules is never taken away by groups.
+- Duty changes do not count toward the burst limit: adding one that decides nothing is low risk, and the deciding ones always wait for a person.
+
 ## 6. Limits and safeguards
 
 | What | Limit |

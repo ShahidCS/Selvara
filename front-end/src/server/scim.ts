@@ -18,6 +18,7 @@ import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { settingOf, settingsEditor, SETTINGS_WHO } from "@/lib/governance";
 import { isPrivilegedRole, ROLE_LABEL, ROLE_REQUEST_TTL_H } from "@/lib/rules";
 import { inVerifiedDomain, SSO_PLAN_REFUSED } from "@/lib/ssoDomains";
+import { DUTY_LABEL, dutyChangeBlock, isDuty } from "@/lib/duties";
 import {
   applyPatch, ipAllowed, listResponse, parseFilter, scimError, SCIM_IPS_MAX, SCIM_PAGE_MAX, SCIM_PER_HOUR, SCIM_REVEAL_MIN, SCIM_RT, SCIM_SCHEMA, SCIM_SPC,
   SCIM_GROUP, SCIM_TOKEN_DAYS, SCIM_TOKEN_RE, SCIM_TOKENS_ACTIVE_MAX, SCIM_USER, SCIM_WINDOW_MS, tokenRequestBlock, userInput, userResource, type ScimUser, type UserInput,
@@ -38,8 +39,9 @@ const TTL = 24 * 3600_000;
 export interface ScimToken { id: string; label: string; days: number; ips: string[]; status: "Requested" | "Approved" | "Active" | "Revoked" | "Expired"; prefix: string; hash?: string;
   createdAt: number; createdBy: string; createdById: string; approvedAt?: number; expiresAt?: number; lastUsedAt?: number; uses: number }
 /** A deactivation or removal held for a company admin (privileged person, or too many in ten minutes). */
-export interface ScimHeld { id: string; userId: string; userName: string; person: string; action: "deactivate" | "delete" | "role" | "grant"; why: "privileged" | "bulk" | "mapping"; at: number; tokenId: string; tokenLabel: string;
-  /** Phase S5: a role change held for a burst (`role`: from and to), or a reviewed role a mapped group asks for (`grant`: to). */ from?: string; to?: string }
+export interface ScimHeld { id: string; userId: string; userName: string; person: string; action: "deactivate" | "delete" | "role" | "grant" | "duty"; why: "privileged" | "bulk" | "mapping"; at: number; tokenId: string; tokenLabel: string;
+  /** Phase S5: a role change held for a burst (`role`: from and to), or a reviewed role a mapped group asks for (`grant`: to), or a deciding
+   *  duty a mapped group asks for (`duty`: to, the duty's id; owner decision 2026-12-19). */ from?: string; to?: string }
 export const SCIM_MAPPING_KIND = "scim.mapping";
 
 const day = (ms: number) => new Date(ms).toISOString().slice(0, 10);
@@ -81,7 +83,8 @@ const tokenView = (k: ScimToken, pending: string | undefined, now: number, me: s
 const heldView = (x: ScimHeld) => ({ ...x, when: stamp(x.at) });
 /** What a held change asks for, in words. */
 export const heldText = (h: ScimHeld) => h.action === "delete" ? `Removal of ${h.person} <${h.userName}>` : h.action === "deactivate" ? `Deactivation of ${h.person} <${h.userName}>`
-  : h.action === "role" ? `${h.person} <${h.userName}>: ${ROLE_LABEL[h.from ?? ""] ?? h.from} → ${ROLE_LABEL[h.to ?? ""] ?? h.to}` : `${ROLE_LABEL[h.to ?? ""] ?? h.to} for ${h.person} <${h.userName}>`;
+  : h.action === "role" ? `${h.person} <${h.userName}>: ${ROLE_LABEL[h.from ?? ""] ?? h.from} → ${ROLE_LABEL[h.to ?? ""] ?? h.to}`
+  : h.action === "duty" ? `${isDuty(h.to) ? DUTY_LABEL[h.to] : h.to} duty for ${h.person} <${h.userName}>` : `${ROLE_LABEL[h.to ?? ""] ?? h.to} for ${h.person} <${h.userName}>`;
 
 export function scimAdminRoutes(h: WsHelpers) {
   /** Company admins only; reads made before the unit of work (connGuard.ts). */
@@ -172,6 +175,21 @@ export function scimAdminRoutes(h: WsHelpers) {
       const title = `Grant ${h.to} to ${h.person}`;
       await d.dir.requestApproval(me.tenantId, me.id, { kind: "team-role", title, subject: h.userId, payload: { userId: h.userId, name: h.person, from: m!.role, to: h.to }, needs: 1, approverRoles: ["admin"], forbid: [h.userId], ttlMs: ROLE_REQUEST_TTL_H * 3600_000 },
         d.now(), audited(me, "approval.team-role.requested", `${title}; asked by a SCIM group mapping (held change ${h.id})`, d.now()));
+      await close("scim.held.applied", `${what} (${h.id}): ${me.name} asked a second admin to approve it`); return { status: 202, body: { id: h.id, status: "Requested" } };
+    }
+    if (h.action === "duty") { // a deciding duty: becomes a team request by this admin, which another admin approves (Team & Rules, Requests)
+      if (!m || !isDuty(h.to)) invalid("This person is no longer an active member. Discard this change.");
+      const duty = h.to as keyof typeof DUTY_LABEL; const name = DUTY_LABEL[duty];
+      if ((m!.duties ?? []).includes(duty)) { await close("scim.held.applied", `${what} (${h.id}): already held`); return ok({ id: h.id, status: "Applied" }); }
+      const tier = (await d.dir.governanceOf(me.tenantId, "")).platform.tier;
+      const block = dutyChangeBlock({ self: false, role: m!.role, duty, on: true, stored: m!.duties ?? [], tier, pending: await d.dir.pendingApproval(me.tenantId, me.id, "team-duty", h.userId, d.now()) });
+      if (block) invalid(`${block} Discard this change.`);
+      if (!(await d.dir.admins(me.tenantId, me.id)).some((y) => y !== me.id && y !== h.userId)) invalid("No other company admin can approve this. Add a second admin first.");
+      const title = `Give ${name} to ${h.person}`; const reason = `Asked by a SCIM group mapping (held change ${h.id})`;
+      await d.dir.requestApproval(me.tenantId, me.id, { kind: "team-duty", title, subject: h.userId, payload: { userId: h.userId, name: h.person, duty, reason }, needs: 1, approverRoles: ["admin"], forbid: [h.userId], ttlMs: ROLE_REQUEST_TTL_H * 3600_000 },
+        d.now(), audited(me, "approval.team-duty.requested", `${title}; reason: ${reason}`, d.now()));
+      // groups manage the duty from now on: it is taken away when the person leaves every group that gives it
+      await tx(d, me, async (t) => { const rec = await t.get<ScimUser>("scim-user", h.userId); if (rec && !(rec.data.groupDuties ?? []).includes(duty)) await t.update("scim-user", h.userId, { ...rec.data, groupDuties: [...(rec.data.groupDuties ?? []), duty] }, rec.version); });
       await close("scim.held.applied", `${what} (${h.id}): ${me.name} asked a second admin to approve it`); return { status: 202, body: { id: h.id, status: "Requested" } };
     }
     let ended: string | null = null;

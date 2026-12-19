@@ -585,6 +585,9 @@ The token never acts for the admin who asked for it: provisioning is the system'
 | Approve a mapping request | Yes, not their own request | Yes, not their own request | No | No |
 | Give Member, Risk Analyst or Process Owner through a mapped group | No | No | Yes, by group membership; over `scim.bulkHold` in 10 minutes the change is held | No |
 | Give Company Admin or Billing admin through a mapped group | Never directly: an admin applies the held change, which files a team request (section 3) a different admin approves | Same | No | No |
+| Give a duty that decides nothing through a mapped group (Control Owner, Control Tester, Policy Owner, Risk Owner, Risk Manager, Access Approver, Privacy Officer) | No | No | Yes, by group membership; never a toxic combination on the Regulated plan (refused and audited) | No |
+| Give Compliance Lead, Risk Committee member or Internal Auditor through a mapped group | Never directly: an admin applies the held change, which files a duty request (section 25) a different admin approves | Same | No | No |
+| Take away a duty a mapped group gave | No | No | Yes, when the person leaves every group that gives it; a duty an admin gave is never taken away by groups | No |
 | Change the role of an admin, Billing admin, the Company Owner or the deputy | Team & Rules, as section 3 | Team & Rules, as section 3 | No | No |
 | Map a group to External Auditor, Vendor Contact or Trust Center Visitor | No | No | No | No |
 

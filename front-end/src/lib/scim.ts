@@ -2,6 +2,9 @@
    that need no database: the resource Selvara returns, the filters it understands, how a PATCH changes a user, and the token rules. Shared
    by the server (the control) and Team & Rules › Provisioning (which only shows them). Groups are phase S5. Draft for security review. */
 
+import { DUTY_LABEL, dutyNeedsSecondAdmin, EXTRA_DUTIES, isDuty, presetDuties, toxicWith, type Duty } from "./duties";
+import type { Tier } from "./governance";
+
 export const SCIM_USER = "urn:ietf:params:scim:schemas:core:2.0:User";
 export const SCIM_LIST = "urn:ietf:params:scim:api:messages:2.0:ListResponse";
 export const SCIM_ERROR = "urn:ietf:params:scim:api:messages:2.0:Error";
@@ -30,6 +33,7 @@ export interface ScimUser {
   id: string; userName: string; externalId: string | null; givenName: string; familyName: string; displayName: string; active: boolean;
   createdAt: number; updatedAt: number; /** The token that created it. */ tokenId: string; /** Selvara created the identity for it (E-56). */ createdIdentity: boolean;
   /** Phase S5: a mapped group set this person's role (they are in at least one group mapped to Member, Risk Analyst or Process Owner). */ groupRole?: boolean;
+  /** Duties a mapped group gave this person (only these are taken away when they leave the group; one an admin gave stays). */ groupDuties?: string[];
 }
 
 export interface ScimError { schemas: string[]; status: string; scimType?: string; detail: string }
@@ -207,4 +211,31 @@ export function parseGroupFilter(f: string | undefined): { attr: "displayName" |
   if (f === undefined || f.trim() === "") return null;
   const m = /^\s*(displayName|externalId)\s+eq\s+"((?:[^"\\]|\\.){1,200})"\s*$/i.exec(f);
   return m ? { attr: /^externalId$/i.test(m[1]) ? "externalId" : "displayName", value: m[2].replace(/\\(.)/g, "$1") } : "invalid";
+}
+
+/* ---------------- Duties in a mapping (owner decision, 2026-12-19; SOD_MATRIX section 37) ---------------- */
+/** Extra duties one mapping may give. */
+export const SCIM_MAP_DUTIES_MAX = 5;
+/** Why a mapping may not give these duties beside this role on this plan tier (null: it may). Workspace Admin is never an extra; on the
+ *  Regulated tier the mapping itself may not hold a toxic combination (one with another group is checked per person, when it applies). */
+export function mappingDutiesBlock(role: string, duties: readonly unknown[], tier: Tier): string | null {
+  if (duties.length > SCIM_MAP_DUTIES_MAX) return `A mapping gives at most ${SCIM_MAP_DUTIES_MAX} duties.`;
+  const held: Duty[] = (SCIM_MAP_DIRECT as readonly string[]).includes(role) ? presetDuties(role, tier) : [];
+  for (const x of duties) {
+    if (!isDuty(x) || !EXTRA_DUTIES.includes(x)) return "Choose duties from the list. Workspace Admin comes with the Company Admin role only.";
+    if (duties.indexOf(x) !== duties.lastIndexOf(x)) return `${DUTY_LABEL[x]} is listed twice.`;
+    const toxic = tier === "regulated" ? toxicWith(held, x) : null; if (toxic) return toxic;
+    held.push(x);
+  }
+  return null;
+}
+/** What groups do to one person's extra duties. `want`: the duties of their mapped groups; `stored`: their extra duties now; `managed`: the
+ *  ones groups gave before. A duty that decides nothing is added at once; Compliance Lead, Risk Committee member and Internal Auditor are held
+ *  for a company admin (`ask`); a duty groups gave and no group gives now is removed. A duty an admin gave is never removed by groups. */
+export function dutyPlan(want: readonly string[], stored: readonly string[], managed: readonly string[]): { add: Duty[]; ask: Duty[]; remove: Duty[] } {
+  const w = [...new Set(want)].filter((x): x is Duty => isDuty(x) && EXTRA_DUTIES.includes(x));
+  const add = w.filter((x) => !stored.includes(x) && !dutyNeedsSecondAdmin(x));
+  const ask = w.filter((x) => !stored.includes(x) && dutyNeedsSecondAdmin(x));
+  const remove = managed.filter((x): x is Duty => isDuty(x) && stored.includes(x) && !w.includes(x));
+  return { add, ask, remove };
 }

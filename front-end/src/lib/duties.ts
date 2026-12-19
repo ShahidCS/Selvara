@@ -100,7 +100,7 @@ export function dutyChangeBlock(c: DutyChange): string | null {
 /* ---------- Slice 2b: who decides a workspace request, by duty ---------- */
 /** Requests that configure the workspace rather than decide the compliance programme: a Workspace Admin decides them on every tier. Any
  *  other kind is a programme (GRC) decision: on the Regulated tier only a Compliance Lead decides it (deny by default for kinds not listed). */
-const WORKSPACE_KIND = /^(access-request|mfa-reset-member|offboard|vendor\.portal\.mfa-reset|report\.domain|(ai|api|assistant|export|integration)\.)/;
+const WORKSPACE_KIND = /^(access-request|mfa-reset-member|offboard|vendor\.portal\.mfa-reset|report\.domain|(ai|api|assistant|export|integration|scim)\.)/;
 export const isProgrammeKind = (kind: string) => !WORKSPACE_KIND.test(kind);
 /** Board acceptances, and (phase 4d) the second approval of a High acceptance: decided by a Risk Committee member (any tier, whatever their
  *  role), and only by one on the Regulated tier. */

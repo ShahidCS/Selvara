@@ -4,6 +4,7 @@ import { LayerFoot, useLayer } from "@/hooks/useLayer";
 import { apiMessage, RequestsTable } from "@/components/kit/serverRequests";
 import { SCIM_IPS_MAX, SCIM_TOKEN_DAYS, SCIM_TOKENS_ACTIVE_MAX, tokenRequestBlock } from "@/lib/scim";
 import { ROLE_LABEL } from "@/lib/rules";
+import { DUTY_LABEL, isDuty } from "@/lib/duties";
 import { bumpData, useData } from "@/lib/store";
 import * as svc from "@/services/team";
 
@@ -20,7 +21,8 @@ const TOKEN_CHIP = (s: string) =>
 
 /** What a held change does, in a few words (the person is named beside it). */
 const CHANGE_TEXT = (r: svc.ScimHeldView) => r.action === "delete" ? "Remove" : r.action === "deactivate" ? "Deactivate"
-  : r.action === "role" ? `Make ${ROLE_LABEL[r.to ?? ""] ?? r.to} (was ${ROLE_LABEL[r.from ?? ""] ?? r.from})` : `Give ${ROLE_LABEL[r.to ?? ""] ?? r.to} to`;
+  : r.action === "role" ? `Make ${ROLE_LABEL[r.to ?? ""] ?? r.to} (was ${ROLE_LABEL[r.from ?? ""] ?? r.from})`
+  : r.action === "duty" ? `Give the ${isDuty(r.to) ? DUTY_LABEL[r.to] : r.to} duty to` : `Give ${ROLE_LABEL[r.to ?? ""] ?? r.to} to`;
 
 export function ApiScimProvisioning() {
   const L = useLayer(); const v = useData();
@@ -94,7 +96,7 @@ export function ApiScimProvisioning() {
       <DataTable<svc.ScimHeldView> id="team-scim-held" label="Held changes" rows={data.held} rowKey={(r) => r.id} rowLabel={(r) => r.person} columns={heldCols}
         emptyText="Nothing is waiting. Changes that need a company admin appear here."
         rowActions={(r) => [
-          { label: `${r.action === "grant" ? "Ask a second admin" : "Apply"}: ${CHANGE_TEXT(r).toLowerCase()} ${r.person}`, run: () => void decide(r, "apply"), whyNot: r.userId === data.me ? "Another company admin decides a change about you." : null },
+          { label: `${r.action === "grant" || r.action === "duty" ? "Ask a second admin" : "Apply"}: ${CHANGE_TEXT(r).toLowerCase()} ${r.person}`, run: () => void decide(r, "apply"), whyNot: r.userId === data.me ? "Another company admin decides a change about you." : null },
           { label: "Discard", run: () => void decide(r, "discard"), whyNot: r.userId === data.me ? "Another company admin decides a change about you." : null },
         ]} />
       <p className="field help" style={{ marginTop: 6 }}>{data.linked} {data.linked === 1 ? "person is" : "people are"} linked to the identity provider. Erasing a person&apos;s account stays with Selvara support.</p>
@@ -176,33 +178,39 @@ function ScimGroups() {
   if (err) return <p role="alert" style={{ color: "var(--bad-ink)" }}><Icon name="alert" /> {err}</p>;
   if (!data) return <p className="field help" aria-busy="true">Loading groups…</p>;
   const name = (r: string | null | undefined) => (r ? data.roles.find((x) => x.id === r)?.label ?? r : "Not mapped");
+  const duty = (x: string) => data.duties.find((y) => y.id === x)?.label ?? x;
+  /** A mapping in words: the role (or no role change) and its duties. */
+  const mapping = (role: string | null | undefined, duties: readonly string[] = []) => [role ? name(role) : duties.length ? "No role change" : "Not mapped", ...duties.map(duty)].join(" + ");
   const cols: DTColumn<svc.ScimGroupView>[] = [
     { key: "name", header: "Group", value: (r) => r.displayName, locked: true, render: (r) => <span className="strong">{r.displayName}</span> },
     { key: "members", header: "Members", value: (r) => r.members, render: (r) => <span className="num">{r.members}</span> },
-    { key: "role", header: "Maps to", value: (r) => r.role ?? "", render: (r) => (r.role ? <Chip cls="ok" icon="check">{name(r.role)}</Chip> : <span style={{ color: "var(--muted)" }}>Not mapped</span>) },
-    { key: "pending", header: "Waiting", value: (r) => r.pendingRole ?? "", render: (r) => (r.approvalId !== undefined ? <Chip cls="warn" icon="clock">{r.pendingRole ? `To ${name(r.pendingRole)}` : "Remove mapping"}</Chip> : null) },
+    { key: "role", header: "Maps to", value: (r) => mapping(r.role, r.duties), render: (r) => (r.role || r.duties.length ? <Chip cls="ok" icon="check">{mapping(r.role, r.duties)}</Chip> : <span style={{ color: "var(--muted)" }}>Not mapped</span>) },
+    { key: "pending", header: "Waiting", value: (r) => r.pendingRole ?? "", render: (r) => (r.approvalId !== undefined ? <Chip cls="warn" icon="clock">{r.pendingRole || r.pendingDuties?.length ? `To ${mapping(r.pendingRole, r.pendingDuties)}` : "Remove mapping"}</Chip> : null) },
   ];
   const noEdit = data.canEdit ? null : "Only the Company Owner, or an admin they asked to manage settings, maps groups.";
-  const map = (g: svc.ScimGroupView) => L.openModal(`Map "${g.displayName}"`, (close) => <MapGroup g={g} roles={data.roles} close={close} />);
+  const map = (g: svc.ScimGroupView) => L.openModal(`Map "${g.displayName}"`, (close) => <MapGroup g={g} data={data} close={close} />);
   return (
     <>
       <div className="sectitle">Groups</div>
       <p className="field help" style={{ margin: "0 0 8px" }}>
-        Groups your identity provider pushes. A group mapped to Member, Risk Analyst or Process Owner sets the role of its provisioned members: the highest among their groups. Someone who leaves every such group goes back to Member, once; a role an admin set for anyone in no such group stays. Company Admin and Billing admin are never given by a group: each person waits under Held changes for an admin to ask a second admin. Admins, the Company Owner and the deputy keep their role whatever their groups. A mapping applies once another admin approves it.
+        Groups your identity provider pushes. A group mapped to Member, Risk Analyst or Process Owner sets the role of its provisioned members: the highest among their groups. Someone who leaves every such group goes back to Member, once; a role an admin set for anyone in no such group stays. Company Admin and Billing admin are never given by a group: each person waits under Held changes for an admin to ask a second admin. Admins, the Company Owner and the deputy keep their role whatever their groups. A mapping can also give duties: one that decides nothing is added at once; Compliance Lead, Risk Committee member and Internal Auditor wait under Held changes for each person; on the Regulated plan a toxic combination is never given. Leaving the group takes away only the duties a group gave. A mapping applies once another admin approves it.
       </p>
       <DataTable<svc.ScimGroupView> id="team-scim-groups" label="Groups" rows={data.groups} rowKey={(r) => r.id} rowLabel={(r) => r.displayName} columns={cols}
         emptyText="No groups yet. Assign groups to the Selvara app in your identity provider and push them."
-        rowActions={(r) => [{ label: `Map ${r.displayName} to a role`, run: () => map(r), whyNot: noEdit ?? (r.approvalId !== undefined ? "A change to this mapping is waiting for approval." : null) }]} />
+        rowActions={(r) => [{ label: `Map ${r.displayName} to a role or duties`, run: () => map(r), whyNot: noEdit ?? (r.approvalId !== undefined ? "A change to this mapping is waiting for approval." : null) }]} />
     </>
   );
 }
 
-function MapGroup({ g, roles, close }: { g: svc.ScimGroupView; roles: svc.ScimGroupsView["roles"]; close: () => void }) {
-  const L = useLayer(); const [role, setRole] = useState(g.role ?? ""); const [err, setErr] = useState(""); const [busy, setBusy] = useState(false);
+function MapGroup({ g, data, close }: { g: svc.ScimGroupView; data: svc.ScimGroupsView; close: () => void }) {
+  const roles = data.roles;
+  const L = useLayer(); const [role, setRole] = useState(g.role ?? ""); const [duties, setDuties] = useState<string[]>(g.duties); const [err, setErr] = useState(""); const [busy, setBusy] = useState(false);
   const reviewed = roles.find((x) => x.id === role)?.reviewed;
+  const asked = data.duties.filter((x) => x.reviewed && duties.includes(x.id)).map((x) => x.label);
+  const same = role === (g.role ?? "") && [...duties].sort().join() === [...g.duties].sort().join();
   const go = async () => {
     setBusy(true); setErr("");
-    try { await svc.requestScimMapping(g.id, role); close(); L.toast("Mapping requested. Another company admin approves it in Requests."); bumpData(); }
+    try { await svc.requestScimMapping(g.id, role, duties); close(); L.toast("Mapping requested. Another company admin approves it in Requests."); bumpData(); }
     catch (x) { setErr(apiMessage(x, "Could not ask for the mapping")); setBusy(false); }
   };
   return (
@@ -212,8 +220,19 @@ function MapGroup({ g, roles, close }: { g: svc.ScimGroupView; roles: svc.ScimGr
           <option value="">Not mapped</option>{roles.map((r) => <option key={r.id} value={r.id}>{r.label}</option>)}
         </SelectList></div>
       <p className="field help">{reviewed ? "Nobody gets this role from the group alone: each member waits under Held changes for an admin, and a second admin approves each request." : `${g.members} member${g.members === 1 ? "" : "s"} may change role once another admin approves this mapping.`}</p>
+      <fieldset style={{ border: 0, padding: 0, margin: "8px 0 0" }}>
+        <legend className="field help" style={{ marginBottom: 8 }}>Duties for members of {g.displayName} (optional)</legend>
+        {data.duties.map((x) => (
+          <label key={x.id} style={{ display: "flex", gap: 8, alignItems: "flex-start", marginBottom: 6 }} title={x.help}>
+            <input type="checkbox" checked={duties.includes(x.id)} onChange={(e) => { setErr(""); setDuties(e.target.checked ? [...duties, x.id] : duties.filter((y) => y !== x.id)); }} />
+            <span>{x.label}{x.reviewed ? <span className="field help" style={{ margin: 0 }}> (a second admin approves it for each person)</span> : null}</span>
+          </label>
+        ))}
+      </fieldset>
+      {asked.length ? <p className="field help">{asked.join(", ")}: nobody gets {asked.length === 1 ? "this duty" : "these duties"} from the group alone. Each member waits under Held changes, and a second admin approves each request.</p> : null}
+      {data.tier === "regulated" ? <p className="field help"><Icon name="shieldcheck" /> Regulated plan: a duty that would make a toxic combination for a person is not given to them, and the attempt is in the audit log.</p> : null}
       {err ? <p role="alert" style={{ color: "var(--bad-ink)" }}><Icon name="alert" /> {err}</p> : null}
-      <LayerFoot><button className="btn btn-secondary" onClick={close}>Cancel</button><button className="btn btn-primary" disabled={busy || role === (g.role ?? "")} onClick={() => void go()}>Ask for approval</button></LayerFoot>
+      <LayerFoot><button className="btn btn-secondary" onClick={close}>Cancel</button><button className="btn btn-primary" disabled={busy || same} onClick={() => void go()}>Ask for approval</button></LayerFoot>
     </>
   );
 }

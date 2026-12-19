@@ -760,13 +760,13 @@ Workspace › Settings · `/ws/team`
 | Add an email domain to verify (Single sign-on) * | [src/server/core.ts:820](../front-end/src/server/core.ts#L820) the Company Owner or a delegated admin<br>[src/lib/ssoDomains.ts:31](../front-end/src/lib/ssoDomains.ts#L31) the domain rules<br>[src/server/core.ts:833](../front-end/src/server/core.ts#L833) disposable domains refused |
 | Verify an email domain by its DNS record (Single sign-on) * | [src/server/core.ts:843](../front-end/src/server/core.ts#L843) the DNS proof, looked up by the server<br>[supabase/migrations/0040_company_domains.sql:38](../supabase/migrations/0040_company_domains.sql#L38) first verified wins, across companies |
 | Remove an email domain (Single sign-on) * | [src/server/core.ts:859](../front-end/src/server/core.ts#L859) immediate, audited |
-| Ask for a SCIM token (Provisioning) * | [src/server/scim.ts:123](../front-end/src/server/scim.ts#L123) owner or delegate, plan, four-eyes |
-| Approve or reject a SCIM token request * | [src/server/scim.ts:70](../front-end/src/server/scim.ts#L70) applied on approval |
-| Open a SCIM token (shown once) * | [src/server/scim.ts:135](../front-end/src/server/scim.ts#L135) requester only, once |
-| Revoke a SCIM token * | [src/server/scim.ts:144](../front-end/src/server/scim.ts#L144) immediate |
-| Apply or discard a held SCIM change * | [src/server/scim.ts:159](../front-end/src/server/scim.ts#L159) never about oneself |
-| Ask to map a SCIM group to a role * | [src/server/scimGroups.ts:151](../front-end/src/server/scimGroups.ts#L151) owner or delegate, four-eyes |
-| Approve or reject a SCIM group mapping * | [src/server/scimGroups.ts:113](../front-end/src/server/scimGroups.ts#L113) applied on approval |
+| Ask for a SCIM token (Provisioning) * | [src/server/scim.ts:126](../front-end/src/server/scim.ts#L126) owner or delegate, plan, four-eyes |
+| Approve or reject a SCIM token request * | [src/server/scim.ts:72](../front-end/src/server/scim.ts#L72) applied on approval |
+| Open a SCIM token (shown once) * | [src/server/scim.ts:138](../front-end/src/server/scim.ts#L138) requester only, once |
+| Revoke a SCIM token * | [src/server/scim.ts:147](../front-end/src/server/scim.ts#L147) immediate |
+| Apply or discard a held SCIM change * | [src/server/scim.ts:162](../front-end/src/server/scim.ts#L162) never about oneself |
+| Ask to map a SCIM group to a role * | [src/server/scimGroups.ts:213](../front-end/src/server/scimGroups.ts#L213) owner or delegate, four-eyes |
+| Approve or reject a SCIM group mapping * | [src/server/scimGroups.ts:167](../front-end/src/server/scimGroups.ts#L167) applied on approval |
 
 ## Integrations
 
