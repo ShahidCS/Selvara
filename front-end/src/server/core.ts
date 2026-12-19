@@ -45,6 +45,7 @@ import { CSP_PER_HOUR, rawReports, reduceReport } from "./cspReport";
 import type { Company, Lockout, Log, Outcome } from "./directory";
 import type { Deps, Profile, SessionRow } from "./types";
 import { cronPurge } from "./purge";
+import { begin as ssoBegin, clearCookie as ssoClear, connectionOf, identityBlock, personOf as ssoPersonOf, recordTest, returned as ssoReturned, trustsIdpMfa } from "./sso/connection";
 import { recordRanOut, sweepTeam } from "./expiry";
 import { noticeRoutes } from "./notices";
 import { cronReminders } from "./ws/evidenceRequests";
@@ -188,7 +189,10 @@ async function challengeOk(d: Deps, c: unknown): Promise<boolean> {
 /* ---------- sessions ---------- */
 /** `orPasskey` (GAP-076): a person who is not a platform super admin and has a passkey may give it instead of the authenticator code; the
  *  ticket then also holds a challenge for it. It is never set for a super admin, whose passkey is required and comes first. */
-interface Ticket { userId: string; email: string; access: string; refresh: string; method: "totp" | "enroll" | "passkey"; factorId?: string; challenge?: string; register?: boolean; orPasskey?: boolean; tries: number; alerted?: boolean; expires: number }
+/** SSO phase S2b: `tenantId` and `sso` (the connection id) when the first step was the company's single sign-on; the session then works in that
+ *  company and records the method. `access`/`refresh` are then a Supabase session minted only for the second step (empty when the company
+ *  trusts the identity provider's second factor, method "idp"). */
+interface Ticket { userId: string; email: string; access: string; refresh: string; method: "totp" | "enroll" | "passkey" | "idp"; tenantId?: string; sso?: string; factorId?: string; challenge?: string; register?: boolean; orPasskey?: boolean; tries: number; alerted?: boolean; expires: number }
 async function loadTicket(d: Deps, id: unknown): Promise<Ticket | null> {
   if (typeof id !== "string" || id.length > 100) return null;
   const raw = await d.store.kvGet<string>("ticket", id); if (!raw) return null;
@@ -198,20 +202,22 @@ const saveTicket = async (d: Deps, id: string, t: Ticket) => d.store.kvSet("tick
 const device = (r: Req) => { const ua = r.headers["user-agent"] || ""; const b = /Edg\//.test(ua) ? "Edge" : /Firefox\//.test(ua) ? "Firefox" : /Chrome\//.test(ua) ? "Chrome" : /Safari\//.test(ua) ? "Safari" : "Browser"; const os = /iPhone|iPad/.test(ua) ? "iOS" : /Android/.test(ua) ? "Android" : /Mac OS X/.test(ua) ? "macOS" : /Windows/.test(ua) ? "Windows" : /Linux/.test(ua) ? "Linux" : "an unknown system"; return `${b} on ${os}`; };
 const cookie = (v: string, maxAgeS: number) => `${COOKIE}=${v}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=${maxAgeS}`;
 /** I6: the audit Detail says how the person signed in (the Actor column already names them). */
-const SIGN_IN_METHOD: Record<string, string> = { totp: "an authenticator code", enroll: "a newly added authenticator app", passkey: "a passkey" };
+const SIGN_IN_METHOD: Record<string, string> = { totp: "an authenticator code", enroll: "a newly added authenticator app", passkey: "a passkey", idp: "the identity provider's second factor" };
 async function finish(d: Deps, r: Req, ticketId: string, t: Ticket, extra: Record<string, unknown> = {}): Promise<Res> {
   await d.store.kvDel("ticket", ticketId); await d.store.kvDel("lock", t.email);
   const rec = await ipRec(d, r.ip); rec.fails = []; await d.store.kvSet("ip", r.ip, rec, IP_POLICY.RESET_MS);
-  await d.auth.signOut({ access: t.access, refresh: t.refresh }); // the Supabase session was only for the MFA step
+  if (t.access) await d.auth.signOut({ access: t.access, refresh: t.refresh }); // the Supabase session was only for the MFA step
   const p = await d.store.profileById(t.userId) as Profile;
-  const acc = await accessAtSignIn(d, p.id); if (!acc) return err(409, NO_COMPANY);
+  // SSO: the session works in the company whose single sign-on was used, and only while the person is an active member of it
+  const acc = t.tenantId ? await accessOf(d, p.id, t.tenantId) : await accessAtSignIn(d, p.id); if (!acc || (t.tenantId && acc.closing)) return err(409, NO_COMPANY);
+  if (t.tenantId) await d.store.kvSet("lastCompany", p.id, t.tenantId);
   const previous = await d.store.kvGet<{ at: number; ip: string; device: string }>("last", p.id); const failedSince = (await d.store.kvGet<number>("failedSince", p.id)) || 0;
   await d.store.kvSet("last", p.id, { at: d.now(), ip: r.ip, device: device(r) }); await d.store.kvSet("failedSince", p.id, 0);
   if (failedSince >= CHALLENGE.AFTER_FAILS) await notify(d, p.id, `Signed in after ${failedSince} failed attempts since your last sign-in. If you did not make them, change your password.`);
   const sid = randomId(32); const now = d.now(); const absolute = POLICY.absoluteHours * 60 * MIN;
-  await d.store.insertSession({ idHash: await sha256Hex(sid), userId: p.id, device: device(r), ip: r.ip, createdAt: now, lastSeen: now, expiresAt: now + absolute, tenantId: acc.company?.id ?? null });
+  await d.store.insertSession({ idHash: await sha256Hex(sid), userId: p.id, device: device(r), ip: r.ip, createdAt: now, lastSeen: now, expiresAt: now + absolute, tenantId: acc.company?.id ?? null, authMethod: t.sso ? "sso" : "password", ssoConnection: t.sso ?? null });
   await d.store.kvSet("reauth", await sha256Hex(sid), now, REAUTH_MS);
-  await audit(d, r, actorOf(p, acc), "auth.signed_in", `Signed in with ${"recoveryLeft" in extra ? "a recovery code" : SIGN_IN_METHOD[t.method] ?? "a second step"} · ${device(r)}`);
+  await audit(d, r, actorOf(p, acc), "auth.signed_in", `Signed in ${t.sso ? "through single sign-on and " : "with "}${"recoveryLeft" in extra ? "a recovery code" : SIGN_IN_METHOD[t.method] ?? "a second step"} · ${device(r)}`);
   return ok({ roleId: acc.role, who: p.person, person: p.person, company: companyView(acc.company), previous, failedSince, ...(acc.closing ? { closing: acc.closing } : {}), ...extra }, [cookie(sid, absolute / 1000)]);
 }
 /** The signed-in session, person and access, enforcing the idle limit (15 minutes for privileged roles, 30 otherwise), the absolute limit and the
@@ -254,15 +260,57 @@ const signIn: H = async (d, r) => {
     await saveTicket(d, tid, t);
     return ok({ step: "passkey", ticket: tid, register: t.register, challenge: t.challenge, rpId: d.site.rpId, allow: keys.map((k) => k.id), email, name: p.person });
   }
+  return codeStep(d, tid, t, res);
+};
+/** The second step for everyone but a platform super admin: the authenticator app (added now if the person has none), or a passkey instead. */
+async function codeStep(d: Deps, tid: string, t: Ticket, res: { access: string; refresh: string }): Promise<Res> {
   const factor = await d.auth.verifiedTotpFactor(res);
   if (!factor) { const en = await d.auth.enrollTotp(res, appLabel("", 0)); t.method = "enroll"; t.factorId = en.factorId; await saveTicket(d, tid, t); return ok({ step: "enroll", ticket: tid, secret: en.secret, uri: en.uri }); }
   t.factorId = factor;
   // GAP-076 (owner's decision "Either one"): a passkey, when the person has added one, or the authenticator code completes the second step.
   // The authenticator app stays required (enrolment above, and Your account refuses removing the last one), with its recovery codes.
-  const keys = await d.store.passkeysOf(p.id);
+  const keys = await d.store.passkeysOf(t.userId);
   if (keys.length) { t.orPasskey = true; t.challenge = randomId(32); }
   await saveTicket(d, tid, t);
   return ok({ step: "mfa", ticket: tid, method: "totp", ...(keys.length ? { passkey: { challenge: t.challenge, rpId: d.site.rpId, allow: keys.map((k) => k.id) } } : {}) });
+}
+
+/* ---------- SSO phase S2b: sign-in through the company's identity provider (server/sso/connection.ts) ---------- */
+const SSO_NONE = "Single sign-on is not set up for this email address. Sign in with your password.";
+/** Starts single sign-on for an email address whose domain is a Verified domain of a company whose connection is on. */
+const ssoStart: H = async (d, r) => {
+  const email = norm(r.body.email); if (!isEmail(email)) return err(400, "Enter your work email address.");
+  if (await blocked(d, r.ip, await trustedFor(d, r.ip, undefined))) return err(403, BLOCKED_MSG);
+  if ((await d.store.hit("sso-start", r.ip, 10 * MIN)) > 30) return err(429, THROTTLED);
+  const tenantId = await d.dir.ssoTenantOfDomain(email.split("@").pop()!);
+  if (!tenantId || !ssoEntitled(await billingAccountOf(d, { tenantId, id: "" }))) return err(404, SSO_NONE);
+  const conn = await connectionOf(d, tenantId, r.ip); if (!conn || conn.status !== "Active") return err(404, SSO_NONE);
+  try { const b = await ssoBegin(d, conn, { tenantId, mode: "signin", email }); return ok({ url: b.url }, [b.cookie]); }
+  catch (e) { logFailure("POST auth/sso/start", e); return err(502, "Selvara could not reach your company's identity provider. Try again, or sign in with your password."); }
+};
+/** The browser came back from the identity provider (the /sso/callback page posts the query string). */
+const ssoCallback: H = async (d, r) => {
+  const back = await ssoReturned(d, r);
+  const refuse = (status: number, error: string, userId?: string) => { logSecurityEvent({ event: "auth.sso.refused", route: "POST auth/sso/callback", ip: r.ip, status, ...(userId ? { userId } : {}) }, d.now()); return { status, body: { error }, cookies: [ssoClear] } satisfies Res; };
+  if (back.ok === false) return refuse(back.status, back.error);
+  const { pending, conn, id } = back;
+  if (pending.mode === "test") {
+    const c = await current(d, r); if (!c || c.p.id !== pending.testerId || c.s.tenantId !== pending.tenantId) return refuse(403, "Sign in to Selvara as the admin who started the test, then test again.");
+    const test = await recordTest(d, r, pending, conn, id);
+    return { status: 200, body: { test: { ok: test.ok, detail: test.detail, email: test.email, name: test.name, mfa: test.mfa } }, cookies: [ssoClear] };
+  }
+  if (await blocked(d, r.ip, await trustedFor(d, r.ip, undefined))) return refuse(403, BLOCKED_MSG);
+  if (!ssoEntitled(await billingAccountOf(d, { tenantId: pending.tenantId, id: "" }))) return refuse(409, SSO_NONE);
+  const block = await identityBlock(d, pending.tenantId, id); if (block) return refuse(403, block);
+  const who = await ssoPersonOf(d, r, conn, pending.tenantId, id); if ("error" in who) return refuse(403, who.error);
+  const p = await d.store.profileById(who.userId); if (!p || p.status !== "Active") return refuse(403, "This account is not active. Ask a company admin.");
+  if (await locked(d, p.email)) return refuse(423, THROTTLED, p.id);
+  const m = await d.dir.membership(pending.tenantId, p.id); if (!m || m.status !== "Active") return refuse(403, "You are not an active member of this company. Ask a company admin.", p.id);
+  const tid = randomId(24); const t: Ticket = { userId: p.id, email: p.email, access: "", refresh: "", method: "idp", tenantId: pending.tenantId, sso: conn.id, tries: 0, expires: d.now() + MFA.TICKET_MS };
+  if (await trustsIdpMfa(d, pending.tenantId, conn, id, m.role)) { const out = await finish(d, r, tid, t); return { ...out, cookies: [...(out.cookies ?? []), ssoClear] }; }
+  const res = await d.auth.sessionFor(p.id); if (!res) return refuse(409, "Selvara could not start the second step. Try again, or sign in with your password.", p.id);
+  t.access = res.access; t.refresh = res.refresh; t.method = "totp";
+  const out = await codeStep(d, tid, t, res); return { ...out, cookies: [...(out.cookies ?? []), ssoClear] };
 };
 async function wrongSecond(d: Deps, r: Req, tid: string, t: Ticket): Promise<Res> {
   t.tries += 1; logSecurityEvent({ event: "auth.second-step.failed", ip: r.ip, userId: t.userId }, d.now());
@@ -1122,7 +1170,7 @@ const cspList = signed(async (d, r, c) => (c.a.platform ? ok({ reports: d.csp ? 
 
 /** Method + path -> handler. Paths are relative to /api. */
 export const ROUTES: Record<string, H> = {
-  "POST auth/challenge": challenge, "POST auth/sign-in": signIn, "POST auth/sign-in/verify": verify, "POST auth/sign-in/passkey": passkeyStep,
+  "POST auth/challenge": challenge, "POST auth/sign-in": signIn, "POST auth/sso/start": ssoStart, "POST auth/sso/callback": ssoCallback, "POST auth/sign-in/verify": verify, "POST auth/sign-in/passkey": passkeyStep,
   "GET system/ready": ready, "GET auth/session": sessionInfo, "POST auth/sign-out": signOut, "POST auth/join-requests": join,
   "POST auth/password/reset-request": resetRequest, "GET auth/password/reset/:token": resetCheck, "POST auth/password/reset": resetDo,
   "GET me/security": security, "GET me/tours": getTours, "PUT me/tours": putTours, "GET me/time-zone": getZone, "PUT me/time-zone": putZone, "POST auth/company": switchCompany, "GET team/members": memberList, "POST me/reauth": reauth, "POST me/password": changePassword, "POST me/recovery-codes": newCodes,
@@ -1154,7 +1202,7 @@ const SCIM_WRITES = new Set(SCIM_WRITE_ROUTES);
 /** Browser reports (CSP): no origin check, and the browser's own content types instead of JSON. */
 const REPORT_ROUTES = new Set(["POST csp-report"]);
 /** The sign-in steps log their own failures (with who they concern), so the generic 401 event skips them. */
-const SIGN_IN_ROUTES = new Set(["POST auth/sign-in", "POST auth/sign-in/verify", "POST auth/sign-in/passkey", "POST auth/sign-out"]);
+const SIGN_IN_ROUTES = new Set(["POST auth/sso/callback", "POST auth/sign-in", "POST auth/sign-in/verify", "POST auth/sign-in/passkey", "POST auth/sign-out"]);
 /** Routes that take raw bytes (application/octet-stream) instead of JSON: evidence file uploads (pages/api/[...path].ts reads them). */
 export const RAW_ROUTES = new Set(["POST ws/evidence/:id/files", "POST ws/evidence-requests/:id/files", "POST ws/kb-docs", "POST ws/trust/resources/:id/file", "POST vendor-portal/files/:q"]);
 

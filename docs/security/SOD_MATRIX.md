@@ -592,3 +592,16 @@ The token never acts for the admin who asked for it: provisioning is the system'
 | Map a group to External Auditor, Vendor Contact or Trust Center Visitor | No | No | No | No |
 
 A person's role follows their mapped groups only while SCIM manages it: a provisioned, active Member, Risk Analyst or Process Owner who is in at least one group mapped to one of those roles (owner decision, 2026-12-19). An admin's change in Team & Rules to such a person is replaced at their next group change. When they leave every such group they go back to Member once, and from then on a role an admin sets stays. A reactivated person gets their groups' role back at once.
+
+## 38. Single sign-on with OpenID Connect (SSO phase S2b; SSO_SCIM_PLAN sections 4.2 to 4.4; draft for security and compliance review)
+
+| Action | Company Owner, or an admin they delegated settings to | Other Company Admins | Everyone else |
+|---|---|---|---|
+| Set up or change the connection (issuer, client id, client secret) | Yes, on Professional or Enterprise, while it is off; a change returns it to not tested | No | No |
+| Test the connection (sign in at the provider; nobody's access changes) | Yes; the result belongs to the admin who started it | No | No |
+| Turn single sign-on on | Yes, after a test that passed in the last 30 days, with a verified domain; the other admins are told | No | No |
+| Turn single sign-on off (ends every session that came through it) | Yes, at once, with a reason | Yes, at once, with a reason | No |
+| Trust the identity provider's MFA instead of Selvara's second step (`sso.mfa`) | Asks; a second admin approves (a looser setting, section 24) | Approves, not their own request | No |
+| Sign in through single sign-on | As a member: only as an active member whose email is in a verified domain | Same | Members: the same. Platform staff: never. People with no membership: never (JIT is phase S3) |
+
+Linking: the first single sign-on of an active member links the provider's account to them by email (audited, and the person is emailed); afterwards the link is used, never the email. A person has one link per connection. Selvara's second step is skipped only when the company chose to trust the provider's MFA, a test showed the provider reports it, and this sign-in's token says one was used; never for a company admin on the Regulated plan.

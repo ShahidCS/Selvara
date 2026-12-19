@@ -2375,6 +2375,33 @@ describe.runIf(!!URL_)("tenant isolation in the database (row level security)", 
     });
   });
 
+  describe("single sign-on sessions (0042, SSO phase S2b)", () => {
+    const H = randomUUID(); const J = randomUUID(); const hal = randomUUID();
+    const pgCode = async (p: Promise<unknown>) => { try { await p; return "ok"; } catch (e) { return String((e as { code?: unknown }).code); } };
+    beforeAll(async () => {
+      await admin.query("insert into auth.users (id, email) values ($1, 'hal@sso-h.example.test')", [hal]);
+      await admin.query("insert into public.profiles (id, email, person, status, requested_ms) values ($1, 'hal@sso-h.example.test', 'Hal Ode', 'Active', $2)", [hal, now]);
+      await admin.query("insert into public.tenants (id, ref, name, created_ms) values ($1, 'cust-sso-h', 'Company H', $3), ($2, 'cust-sso-j', 'Company J', $3)", [H, J, now]);
+      await admin.query("insert into public.company_domains (tenant_id, id, domain, challenge, status, created_by_name, created_ms, updated_ms) values ($1, 'DOM-h0000001', 'sso-h.example.test', $3, 'Verified', 'Someone', $4, $4), ($2, 'DOM-j0000001', 'sso-j.example.test', $3, 'Pending', 'Someone', $4, $4)", [H, J, "c".repeat(32), now]);
+    });
+    it("finds the company of a Verified domain only, for the server only", async () => {
+      const dir = new PgDirectory(app);
+      expect(await dir.ssoTenantOfDomain("SSO-H.example.test ")).toBe(H);
+      expect(await dir.ssoTenantOfDomain("sso-j.example.test")).toBeNull(); // not verified
+      expect(await dir.ssoTenantOfDomain("nobody.example.test")).toBeNull();
+      await admin.query("update public.tenants set status = 'Suspended' where id = $1", [H]);
+      expect(await dir.ssoTenantOfDomain("sso-h.example.test")).toBeNull(); // a suspended company has no single sign-on
+      await admin.query("update public.tenants set status = 'Active' where id = $1", [H]);
+      expect((await admin.query("select has_function_privilege('authenticated', 'public.sso_tenant_of_domain(text)', 'execute') as ok")).rows[0].ok).toBe(false);
+      expect((await admin.query("select has_function_privilege('anon', 'public.sso_tenant_of_domain(text)', 'execute') as ok")).rows[0].ok).toBe(false);
+    });
+    it("records how a session signed in, and refuses any other method", async () => {
+      await admin.query("insert into public.sessions (id_hash, user_id, device, ip, created_ms, last_seen_ms, expires_ms, tenant_id, auth_method, sso_connection) values ('sso-session-1', $1, 'Test', '198.51.100.7', $2, $2, $3, $4, 'sso', 'oidc-0001')", [hal, now, now + 3600_000, H]);
+      expect((await admin.query("select auth_method, sso_connection from public.sessions where id_hash = 'sso-session-1'")).rows[0]).toEqual({ auth_method: "sso", sso_connection: "oidc-0001" });
+      expect(await pgCode(admin.query("update public.sessions set auth_method = 'magic' where id_hash = 'sso-session-1'"))).toBe("23514");
+    });
+  });
+
   describe("schema check and request context", () => {
     it("works at the current schema and fails closed when the database is older than the code", async () => {
       expect(await app.schemaVersion()).toBe(SCHEMA_VERSION);

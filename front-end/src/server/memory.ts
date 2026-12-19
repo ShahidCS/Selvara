@@ -36,6 +36,7 @@ export class MemoryAuth implements AuthProvider {
     const u = this.byEmail(email); if (!u || !u.confirmed || u.banned || (await sha256Hex(u.salt + password)) !== u.hash) return null;
     return { userId: u.id, ...this.tok(u.id) };
   }
+  async sessionFor(userId: string) { const u = this.users.get(userId); return !u || !u.confirmed || u.banned ? null : this.tok(u.id); }
   async verifiedTotpFactor(t: { access: string }) { return this.user(t)?.factors.find((f) => f.verified)?.id ?? null; }
   /** As Supabase: a half-finished set-up is replaced, and a person with a confirmed app needs a two-step session to add another. */
   async enrollTotp(t: { access: string }, label: string) {
@@ -99,6 +100,7 @@ export class MemoryStore implements Store {
   async sessionByHash(h: string) { const s = this.sessions.get(h); return s ? { ...s } : null; }
   async updateSession(h: string, patch: Partial<SessionRow>) { const s = this.sessions.get(h); if (s) Object.assign(s, patch); }
   async sessionsOf(u: string) { return [...this.sessions.values()].filter((s) => s.userId === u).map((s) => ({ ...s })); }
+  async revokeSsoSessions(connection: string, why: string, at: number) { let n = 0; for (const s of this.sessions.values()) if (s.ssoConnection === connection && !s.revokedAt) { s.revokedAt = at; s.revokedWhy = why; n += 1; } return n; }
   async insertNotice(n: NoticeRow) { this.notices.push(n); }
   async noticesOf(u: string, limit: number) { return this.notices.filter((n) => n.userId === u).sort((a, b) => b.at - a.at).slice(0, limit); }
   /** As the database's feed (0027): the person's own, of the session's company or about their account, newest first (then by id). */

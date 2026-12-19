@@ -34,6 +34,7 @@ const DENY = new Set([
 /** Route -> the deny-listed fields it may send (only the one-time values listed in the header). */
 export const ALLOWED: Record<string, readonly string[]> = {
   "POST auth/sign-in": ["secret", "uri"], // authenticator set-up at the first sign-in: the person scans or types the key
+  "POST auth/sso/callback": ["secret", "uri"], // SSO phase S2b: the same set-up when the first sign-in came through single sign-on
   "POST auth/sign-in/verify": ["recoveryCodes"], // issued once, right after the authenticator is confirmed
   "POST me/recovery-codes": ["codes"], // a new set, shown once
   "POST me/authenticators": ["secret", "uri"], // adding or replacing an authenticator from Your account

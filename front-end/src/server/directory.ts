@@ -78,6 +78,8 @@ export interface Directory {
   removeTrustedNet(tenantId: string, actorId: string, id: string, at: number, entry: (n: TrustedNetRow) => AuditRow): Promise<TrustedNetRow | null>;
   /** SSO phase S1 (migration 0040; lib/ssoDomains.ts): the company's email domains, by name. `actorId` "" is the scheduler. */
   domains(tenantId: string, actorId: string): Promise<CompanyDomain[]>;
+  /** SSO phase S2b (0042): the active company whose Verified domain this is, or null (the sign-in page has no company yet). */
+  ssoTenantOfDomain(domain: string): Promise<string | null>;
   /** Adds one (Pending), with its entry, in one transaction. False when the company listed the same domain meanwhile. */
   addDomain(tenantId: string, actorId: string, row: CompanyDomain, at: number, entry: AuditRow): Promise<boolean>;
   /** Records a check: the new status, failures and times, only if the domain is still as `from` says. "taken": another company has it
@@ -272,6 +274,10 @@ export class PgDirectory implements Directory {
       await q.query(auditSql, auditArgs(entry(gone)));
       return gone;
     });
+  }
+  async ssoTenantOfDomain(domain: string) {
+    const r = await this.db.tx({ tenantId: null, userId: null }, (q) => q.query<{ id: string | null }>("select sso_tenant_of_domain($1) as id", [domain]));
+    return r[0]?.id ?? null;
   }
   async domains(tenantId: string, actorId: string) {
     const r = await this.db.tx({ tenantId, userId: actorId }, (q) => q.query(
@@ -752,6 +758,10 @@ export class MemoryDirectory implements Directory {
   }
   /** SSO phase S1: every company's domains in one list, so the stand-in keeps the database's rule that a domain is Verified once at most. */
   domainRows: (CompanyDomain & { tenantId: string })[] = [];
+  async ssoTenantOfDomain(domain: string) {
+    const row = this.domainRows.find((x) => x.domain === domain.trim().toLowerCase() && x.status === "Verified");
+    return row && this.companies.get(row.tenantId)?.status === "Active" ? row.tenantId : null;
+  }
   async domains(tenantId: string) {
     return this.domainRows.filter((x) => x.tenantId === tenantId).map(plainDomain).sort((a, b) => a.domain.localeCompare(b.domain));
   }

@@ -2,10 +2,11 @@ import { useEffect, useRef, useState } from "react";
 import { ENROLL, INVITE, JOIN, SIGN_IN } from "./authCopy";
 import { DemoCodeNotice } from "@/components/kit/DemoCodeNotice";
 import { useRouter } from "next/router";
+import Link from "next/link";
 import { EmailField, ErrP, PwField, emailValid } from "./AuthFields";
 import { LENGTH_COPY, checkPassword } from "@/lib/credentials";
 import { nameBlock } from "@/lib/rules";
-import { BrandMark } from "@/components/ui";
+import { BrandMark, Icon } from "@/components/ui";
 import { allowedSpaces, landingPath, modAllowed, ROLES } from "@/lib/rbac";
 import { parseRoute } from "@/lib/route";
 import { peekResume, resumePathFor, whyText, type Resume } from "@/lib/sessionEnd";
@@ -23,8 +24,12 @@ const EMPTY_CODE = "Enter the 6-digit code."; const EMPTY_RECOVERY = "Enter a re
 
 /** `/login`: sign in (password, then the second factor), ask to join (a company admin approves), or reset a password. In mock mode the browser runs
  *  the checks (lib/session.ts) and demo accounts exist; in production the server does (services/authApi.ts) and there are no demo accounts. */
-export function LoginPage() {
+/** `sso` (SSO phase S2b): the page the identity provider sends the browser back to (/sso/callback). It posts the answer to the server, takes
+ *  it out of the address at once, then goes on as a sign-in: the second step, the start page, or (for an admin's connection test) the result. */
+export function LoginPage({ sso = false }: { sso?: boolean } = {}) {
   const router = useRouter();
+  const ssoTaken = useRef(false);
+  const [back, setBack] = useState<"waiting" | auth.SsoOutcome | { kind: "error"; error: string } | null>(sso ? "waiting" : null);
   const hydrated = useApp((s) => s.hydrated); const signedIn = useApp((s) => s.signedIn); const role = useApp((s) => s.role);
   const [mode, setMode] = useState<"signin" | "join" | "forgot" | "reset">("signin"); const [token, setToken] = useState("");
   const [hold, setHold] = useState(false); // keep the page while new recovery codes are on screen
@@ -34,6 +39,7 @@ export function LoginPage() {
   useEffect(() => {
     loadPersisted(ROLES.map((r) => r.id)); restoreSession();
     let link = false;
+    if (sso) link = true; // the answer is taken below, once the router is ready
     // production: the reset email from Supabase opens /login#access_token=…&refresh_token=…&type=recovery; take it out of the address at once
     const h = new URLSearchParams(window.location.hash.slice(1));
     if (h.get("type") === "recovery" && h.get("access_token") && h.get("refresh_token")) {
@@ -53,13 +59,22 @@ export function LoginPage() {
     // sign-in. A 401, a network error or a time-out leaves the form; nothing is recorded (no `ended`: this tab was not signed in), and why an
     // earlier session ended stays on screen. Not for a reset or invitation link: those are for this page.
     if (!DEMO_ENABLED && !link && !appStore.get().signedIn && !auth.sessionAsked()) void auth.confirmSession();
-  }, []);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps -- once, on arrival
+  // SSO: once per page load (React runs an effect twice in development; the state is single use), after the router has put the query in
+  // the address; the router then takes it out (the code and state are not left in the address or the history).
+  useEffect(() => {
+    if (!sso || !router.isReady || ssoTaken.current) return;
+    ssoTaken.current = true; const query = window.location.search;
+    void router.replace(router.pathname, undefined, { shallow: true });
+    // an admin's test: they are signed in already; confirming the session lets "Back to Single sign-on" open the app without a sign-in
+    void auth.ssoCallback(query).then((x) => { setBack(x); if (x.kind === "test") void auth.confirmSession(); }, (e: unknown) => setBack({ kind: "error", error: msg(e, "Could not finish single sign-on.") }));
+  }, [sso, router]);
   // after signing in: back to the page the session ended on (the same person only, and a page their role opens), else their start page
   useEffect(() => {
-    if (!hydrated || !signedIn || hold) return;
+    if (!hydrated || !signedIn || hold || back === "waiting" || (back && back.kind === "test")) return; // an admin's test result stays on screen
     const opens = (p: string) => { const r = parseRoute(p); return r.space === "auth" || (allowedSpaces(role).includes(r.space) && modAllowed(role, r.space, r.mod)); };
     router.replace(resumePathFor(opens) ?? landingPath(role, "ws"));
-  }, [hydrated, signedIn, hold, role, router]);
+  }, [hydrated, signedIn, hold, role, router, back]);
   return (
     <main id="content" style={{ minHeight: "100dvh", display: "grid", placeItems: "center", padding: "24px 16px" }}>
       <div style={{ width: "100%", maxWidth: 420 }}>
@@ -68,7 +83,9 @@ export function LoginPage() {
           {mode === "signin" && ended ? (
             <div className="banner info" role="status" style={{ marginBottom: 14 }}>{whyText(ended.why)}{ended.fields ? " The changes you had not saved are kept, and come back when you return to the page." : ""}</div>
           ) : null}
-          {mode === "signin" ? <SignInForm onJoin={() => setMode("join")} onForgot={() => setMode("forgot")} onHold={setHold} />
+          {back === "waiting" ? <p className="field help" role="status" aria-busy="true">Finishing single sign-on…</p>
+            : back?.kind === "test" ? <SsoTestResult test={back.test} />
+            : mode === "signin" ? <SignInForm key={back ? "sso" : "pw"} initialStep={back?.kind === "step" ? back.step : null} initialErr={back?.kind === "error" ? back.error : ""} onJoin={() => setMode("join")} onForgot={() => setMode("forgot")} onHold={setHold} />
             : mode === "join" ? <JoinForm invite={invite} onBack={() => { setInvite(""); setMode("signin"); }} />
             : mode === "forgot" ? <ForgotForm onBack={() => setMode("signin")} onOpen={(t) => { setToken(t); setMode("reset"); }} />
             : <ResetForm token={token} onBack={() => setMode("signin")} />}
@@ -79,10 +96,10 @@ export function LoginPage() {
   );
 }
 
-function SignInForm({ onJoin, onForgot, onHold }: { onJoin: () => void; onForgot: () => void; onHold: (v: boolean) => void }) {
-  const [em, setEm] = useState(""); const [pw, setPw] = useState(""); const [err, setErr] = useState(""); const [forced, setForced] = useState(false); const [busy, setBusy] = useState(false);
+function SignInForm({ onJoin, onForgot, onHold, initialStep = null, initialErr = "" }: { onJoin: () => void; onForgot: () => void; onHold: (v: boolean) => void; initialStep?: SignInStep | null; initialErr?: string }) {
+  const [em, setEm] = useState(""); const [pw, setPw] = useState(""); const [err, setErr] = useState(initialErr); const [forced, setForced] = useState(false); const [busy, setBusy] = useState(false);
   const [check, setCheck] = useState<"" | "running" | "failed">("");
-  const [step, setStep] = useState<SignInStep | null>(null); const [codes, setCodes] = useState<string[] | null>(null);
+  const [step, setStep] = useState<SignInStep | null>(initialStep); const [codes, setCodes] = useState<string[] | null>(null);
   const emRef = useRef<HTMLInputElement>(null); const pwRef = useRef<HTMLInputElement>(null);
   useEffect(() => { emRef.current?.focus(); }, []);
   const submit = async (e: React.FormEvent) => {
@@ -115,6 +132,13 @@ function SignInForm({ onJoin, onForgot, onHold }: { onJoin: () => void; onForgot
     await attempt(solved);
   };
   const restart = () => { setStep(null); setCodes(null); setErr(""); onHold(false); };
+  /** SSO phase S2b: single sign-on for the email typed (production only); the browser goes to the company's identity provider. */
+  const viaSso = async () => {
+    if (busy) return;
+    if (!emailValid(em)) { setForced(true); emRef.current?.focus(); return; }
+    setBusy(true); setErr("");
+    try { window.location.assign(await auth.ssoStart(em)); } catch (x) { setErr(msg(x, "Could not start single sign-on.")); setBusy(false); }
+  };
   if (codes) return <RecoveryCodes codes={codes} done={() => { setCodes(null); onHold(false); }} />;
   if (step) return <SecondStep step={step} onHold={onHold} onCodes={setCodes} onRestart={restart} onNext={setStep} />;
   if (check) return (
@@ -137,6 +161,7 @@ function SignInForm({ onJoin, onForgot, onHold }: { onJoin: () => void; onForgot
         <ErrP id="li-err" msg={err} />
         <button type="submit" className="btn btn-primary" style={{ ...full, marginTop: 10 }} disabled={busy}>{busy ? "Signing in…" : "Sign in"}</button>
       </form>
+      {auth.ssoAvailable() ? <button type="button" className="btn btn-secondary" style={{ ...full, marginTop: 8 }} disabled={busy} onClick={() => void viaSso()}><Icon name="shieldcheck" />{SIGN_IN.sso}</button> : null}
       <div style={{ textAlign: "center", marginTop: 12, fontSize: ".8125rem" }}><button type="button" className="linkbtn" onClick={onForgot}>{SIGN_IN.forgot}</button></div>
       <p style={{ textAlign: "center", marginTop: 10, fontSize: ".8125rem" }}>{SIGN_IN.joinLead} <button type="button" className="linkbtn inline" onClick={onJoin}>{SIGN_IN.join}</button></p>
     </>
@@ -391,6 +416,21 @@ function JoinForm({ onBack, invite = "" }: { onBack: () => void; invite?: string
         <button type="submit" className="btn btn-primary" style={{ ...full, marginTop: 10 }} disabled={busy}>{invite ? INVITE.submit : JOIN.submit}</button>
       </form>
       <p style={{ textAlign: "center", marginTop: 14, fontSize: ".8125rem" }}>Already have an account? <button type="button" className="linkbtn inline" onClick={onBack}>Sign in</button></p>
+    </>
+  );
+}
+
+/** SSO phase S2b: the result of an admin's connection test (nothing about anyone's access changed). */
+function SsoTestResult({ test }: { test: Extract<auth.SsoOutcome, { kind: "test" }>["test"] }) {
+  return (
+    <>
+      <h1 className="auth-h" style={{ fontSize: "1.25rem" }}>Single sign-on test</h1>
+      <p role="status" style={{ margin: "0 0 12px", color: test.ok ? "var(--ok-ink)" : "var(--bad-ink)" }}><Icon name={test.ok ? "check" : "alert"} /> {test.ok ? "Passed" : "Failed"}: {test.detail}</p>
+      <dl className="field help" style={{ display: "grid", gridTemplateColumns: "auto 1fr", gap: "4px 12px", margin: "0 0 16px" }}>
+        <dt>Signed in at the provider as</dt><dd style={{ margin: 0 }}>{test.email || "No email sent"}{test.name ? ` (${test.name})` : ""}</dd>
+        <dt>Second factor reported</dt><dd style={{ margin: 0 }}>{test.mfa ? "Yes" : "No"}</dd>
+      </dl>
+      <Link className="btn btn-primary" style={full} href="/ws/team/sso">Back to Single sign-on</Link>
     </>
   );
 }

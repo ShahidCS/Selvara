@@ -63,6 +63,25 @@ export async function completePasskey(ticket: string, p: Parameters<typeof local
     signIns += 1; local.applyServerSession(r.roleId, r.who ?? null, r.company ?? null, undefined, r.closing ?? null); return r; // a member may be in a closing company (GAP-077)
   });
 }
+/** SSO phase S2b: single sign-on is a production service (the server talks to the company's identity provider); the demonstration has none. */
+export const ssoAvailable = (): boolean => API_MODE === "http" && !!API_BASE;
+const ssoMessage = (e: unknown, fallback: string): never => { throw new Error(e instanceof ApiError && e.message ? e.message : e instanceof Error && e.message ? e.message : fallback); };
+/** Starts single sign-on for a work email: the address of the company's identity provider, where the browser goes next. */
+export async function ssoStart(email: string): Promise<string> {
+  if (!ssoAvailable()) throw new Error("Single sign-on is not available in the demonstration.");
+  await afterSignOut();
+  try { return (await post<{ url: string }>("/auth/sso/start", { email })).url; } catch (e) { return ssoMessage(e, "Could not start single sign-on."); }
+}
+/** The browser is back from the identity provider (`query`: the callback page's query string). Answers the second step, a finished sign-in
+ *  (the session is applied here), or, for an admin's connection test, its result. */
+export type SsoOutcome = { kind: "step"; step: SignInStep } | { kind: "signedIn" } | { kind: "test"; test: { ok: boolean; detail: string; email: string; name: string; mfa: boolean } };
+export async function ssoCallback(query: string): Promise<SsoOutcome> {
+  let r: (SignInStep | (SignInResult & { who: string | null; company?: Company | null; closing?: { exportUntil: number } }) | { test: Extract<SsoOutcome, { kind: "test" }>["test"] });
+  try { r = await post<typeof r>("/auth/sso/callback", { query }); } catch (e) { return ssoMessage(e, "Could not finish single sign-on."); }
+  if ("test" in r) return { kind: "test", test: r.test };
+  if ("step" in r) return { kind: "step", step: r };
+  signIns += 1; local.applyServerSession(r.roleId, r.who, r.company ?? null, undefined, r.closing ?? null); return { kind: "signedIn" };
+}
 export const requestToJoin = (input: local.JoinInput) => mode(() => local.requestToJoin(input), () => call(() => post<void>("/auth/join-requests", input)));
 export const requestReset = (email: string) => mode(() => local.requestReset(email), () => call(() => post<void>("/auth/password/reset-request", { email })).then(() => ({ token: null })));
 export const resetLinkValid = (token: string) => mode(() => local.resetLinkValid(token), () => call(() => apiFetch<{ valid: boolean }>(`/auth/password/reset/${encodeURIComponent(token)}`)).then((r) => r.valid));

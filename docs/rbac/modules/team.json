@@ -2242,6 +2242,95 @@
           "what": "applied on approval"
         }
       ]
+    },
+    {
+      "action": "Set up, change or test the single sign-on connection",
+      "extra": true,
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N",
+        "billing": "N"
+      },
+      "notes": {
+        "super": "Platform staff are refused by every workspace route (no company in the session).",
+        "support": "Platform staff are refused by every workspace route (no company in the session).",
+        "admin": "Only the Company Owner or a delegated admin, on Professional or Enterprise; the issuer must be https on port 443 and its discovery document is read before saving; the client secret is sealed and never shown again; a change returns the connection to not tested; the test signs the admin in at the provider and changes nobody's access; audited (sso.connection.created, sso.connection.changed, sso.connection.tested)."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/sso/connection.ts",
+          "find": "\"sso.connection.created\"",
+          "what": "owner or delegate, plan"
+        },
+        {
+          "file": "front-end/src/server/sso/connection.ts",
+          "find": "\"sso.connection.tested\"",
+          "what": "test records the result only"
+        }
+      ]
+    },
+    {
+      "action": "Turn single sign-on on",
+      "extra": true,
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N",
+        "billing": "N"
+      },
+      "notes": {
+        "super": "Platform staff are refused by every workspace route (no company in the session).",
+        "support": "Platform staff are refused by every workspace route (no company in the session).",
+        "admin": "Only the Company Owner or a delegated admin, after a test that passed in the last 30 days and with a verified domain; the other admins are told; audited (sso.connection.activated)."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/sso/connection.ts",
+          "find": "\"sso.connection.activated\"",
+          "what": "needs a fresh passing test"
+        }
+      ]
+    },
+    {
+      "action": "Turn single sign-on off",
+      "extra": true,
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N",
+        "billing": "N"
+      },
+      "notes": {
+        "super": "Platform staff are refused by every workspace route (no company in the session).",
+        "support": "Platform staff are refused by every workspace route (no company in the session).",
+        "admin": "Any company admin, at once, with a reason (an emergency); every session that came through it ends; the other admins are told; audited (sso.connection.disabled, sso.sessions.ended)."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/sso/connection.ts",
+          "find": "\"sso.connection.disabled\"",
+          "what": "any admin, sessions revoked"
+        }
+      ]
     }
   ],
   "gaps": [

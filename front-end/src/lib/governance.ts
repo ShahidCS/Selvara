@@ -97,6 +97,12 @@ export const GOVERNANCE: SettingDef[] = [
   { key: "scim.enabled", area: "Identity", kind: "enum", label: "Provisioning by your identity provider (SCIM)",
     help: "On: the identity provider may add, update, deactivate and remove members through SCIM with an approved token, only at the company's verified email domains and only as Member. Off: every SCIM request is refused.",
     options: [{ value: "off", label: "Off" }, { value: "on", label: "On" }], std: "off", reg: "off" },
+  /* SSO phase S2b (SSO_SCIM_PLAN section 4.4, decision D4): the second step after single sign-on. Trusting the identity provider is a loosening
+     (a second admin approves); it applies only to sign-ins whose token says a second factor was used, after a connection test showed the
+     provider says so, and never to company admins on the Regulated plan. */
+  { key: "sso.mfa", area: "Identity", kind: "enum", label: "Second step after single sign-on",
+    help: "Selvara: after single sign-on, people still confirm with their authenticator app or passkey. Identity provider: Selvara trusts the provider's own second factor when its sign-in says one was used (otherwise Selvara asks); company admins on the Regulated plan always use Selvara's.",
+    options: [{ value: "selvara", label: "Selvara's authenticator or passkey" }, { value: "idp", label: "The identity provider's, when it says one was used" }], std: "selvara", reg: "selvara" },
   { key: "scim.bulkHold", area: "Identity", kind: "int", label: "SCIM changes held for review", unit: "changes in 10 minutes", min: 5, max: 100, stricter: "lower",
     help: "Deactivations and removals beyond this many in 10 minutes wait for a company admin to apply or discard them (a misconfigured identity provider cannot empty the company). Deactivating an admin always waits.", std: 20, reg: 10 },
 ];

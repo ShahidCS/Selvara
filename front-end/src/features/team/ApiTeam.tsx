@@ -11,6 +11,7 @@ import { ApiSupportAccess } from "./ApiSupportAccess";
 import { ApiRetention } from "./ApiRetention";
 import { ApiTrustedNetworks } from "./ApiTrustedNetworks";
 import { ApiSsoDomains } from "./ApiSsoDomains";
+import { ApiSsoConnection } from "./ApiSsoConnection";
 import { ApiScimProvisioning } from "./ApiScimProvisioning";
 import { UploadLimit } from "./UploadLimit";
 import { ExportPermissions } from "./ExportPermissions";
@@ -50,7 +51,7 @@ export function ApiTeam() {
       <div className="card">
         <div className="c-head" style={{ padding: "0 8px" }}><div className="tabs" role="tablist" aria-label="Team and rules" data-tour="team-views">{VIEWS.map((x) => <button key={x[0]} className="tab" role="tab" data-tour={x[0] === "requests" ? "team-approvals" : TAB_TOUR[x[0]]} aria-selected={view === x[0]} onClick={() => setV(x[0])}>{x[1]}</button>)}</div></div>
         <div className={`c-body ${view === "members" ? "flush" : ""} scroll`} style={view === "members" ? { padding: 0 } : undefined} data-tour="team-body">
-          {view === "members" ? <Members /> : view === "invitations" ? <Invitations /> : view === "requests" ? <RequestsTable id="team-requests-api" load={svc.listApprovals} decide={svc.decideRequest} exportAs={exportReq} note="Granting or inviting an admin, owner or Billing admin, adding Compliance Lead, Risk Committee member or Internal Auditor, and transferring the Company Owner role, need a second admin. Nobody approves their own request or a request about themselves. With no second admin, Selvara platform staff decide people requests (they see the request only). A request expires after 72 hours." /> : view === "signin" ? <SignIn /> : view === "sso" ? <ApiSsoDomains /> : view === "scim" ? <ApiScimProvisioning /> : view === "retention" ? <ApiRetention /> : view === "uploads" ? <UploadLimit manage /> : view === "exports" ? <ExportPermissions manage /> : view === "vendors" ? <VendorRules manage /> : view === "policies" ? <PolicyWindow manage /> : view === "duties" ? <Duties /> : view === "governance" ? <GovernanceView /> : view === "timezone" ? <TimeZoneSetting manage /> : <ApiSupportAccess />}
+          {view === "members" ? <Members /> : view === "invitations" ? <Invitations /> : view === "requests" ? <RequestsTable id="team-requests-api" load={svc.listApprovals} decide={svc.decideRequest} exportAs={exportReq} note="Granting or inviting an admin, owner or Billing admin, adding Compliance Lead, Risk Committee member or Internal Auditor, and transferring the Company Owner role, need a second admin. Nobody approves their own request or a request about themselves. With no second admin, Selvara platform staff decide people requests (they see the request only). A request expires after 72 hours." /> : view === "signin" ? <SignIn /> : view === "sso" ? <><ApiSsoDomains /><ApiSsoConnection /></> : view === "scim" ? <ApiScimProvisioning /> : view === "retention" ? <ApiRetention /> : view === "uploads" ? <UploadLimit manage /> : view === "exports" ? <ExportPermissions manage /> : view === "vendors" ? <VendorRules manage /> : view === "policies" ? <PolicyWindow manage /> : view === "duties" ? <Duties /> : view === "governance" ? <GovernanceView /> : view === "timezone" ? <TimeZoneSetting manage /> : <ApiSupportAccess />}
         </div>
       </div>
     </Page>
