@@ -15,6 +15,7 @@ import { applyGroup8, group8Check } from "./admin8";
 import { openClosure, pstoreOf as closurePstore } from "./closure";
 import { logSecurityEvent } from "./errors";
 import { endUncoveredSessions, enforceBlock } from "./sso/enforce";
+import { flagGovernanceChange } from "./ws/audits";
 import { verifyAssertion } from "@/lib/webauthn";
 import { EXPECTED_HEAD_FORMAT, anchorText, chainText, parseExpectedHead } from "@/lib/auditHead";
 import { ISO_DAY, REFUSAL_TEXT, checkpointLineText } from "@/lib/auditCheckpoint";
@@ -243,6 +244,8 @@ export function adminRoutes(h: AdminHelpers): Record<string, H> {
     let after: (() => Promise<void>) | undefined; // set again if the decision is retried; run only once it has committed
     const out = await d.plat.decideApproval(actor, id, decision === "approve", why, d.now(), log(d, r, c), async (q, a, by) => { after = await applyGroup8(d, q, a, by, { id: c.p.id, name: c.p.person, ip: r.ip }, checked); });
     if (out.ok && after) await after().catch(() => undefined); // never fails the committed decision (sendMail logs its own failures)
+    // gap G4: a tier or lock change during an engagement's covered period is flagged to its auditors
+    if (out.ok && decision === "approve" && row?.kind === GOVERNANCE_KIND && typeof row.payload.companyId === "string") await flagGovernanceChange(d, row.payload.companyId, `Selvara changed the plan tier or locks: ${row.title}`).catch(() => undefined);
     return outcome(out);
   });
 
@@ -271,6 +274,7 @@ export function adminRoutes(h: AdminHelpers): Record<string, H> {
       h.entry(d, r, c.p, c.a, approve ? "platform.assist.approved" : "platform.assist.rejected", `${row.ref}: ${row.title} (${id}); reason: ${why}`));
     if (out !== "ok") return err(ASSIST_REFUSED[out].code, ASSIST_REFUSED[out].error);
     if (approve && row.kind === "team-setting" && row.detail.key === "sso.enforce" && row.detail.to !== "off") await endUncoveredSessions(d, row.tenantId, r.ip); // gap G2
+    if (approve && row.kind === "team-setting") await flagGovernanceChange(d, row.tenantId, `${row.title} (decided by Selvara platform staff)`).catch(() => undefined); // gap G4
     await d.store.insertNotice({ id: h.randomId(9), userId: row.requestedBy, at: d.now(), text: `Selvara platform staff ${approve ? "approved" : "rejected"} your request: ${row.title}.` }).catch(() => undefined);
     return ok({ status: approve ? "Approved" : "Rejected" });
   });

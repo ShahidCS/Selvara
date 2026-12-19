@@ -30,6 +30,7 @@ import { seal, unseal } from "../ws/webhooks";
 import { BREAK_GLASS_MAX, endUncoveredSessions, enforceOf } from "./enforce";
 import { configOf, finishOf, forgetConfig, GOOGLE_ISSUER, issuerBlock, OidcError, pinnedFetch, startOf, type OidcIdentity } from "./oidc";
 import { certificatesOf, metadataBlock, metadataUrlBlock, pkce, SAML_XML_MAX, SamlError, type SamlInput, type SamlProvider } from "./saml";
+import { seatRefusalAsCompany } from "../seats";
 
 export type SsoStatus = "Draft" | "Tested" | "Active" | "Disabled";
 export interface SsoTest { at: number; by: string; byId: string; ok: boolean; email: string; name: string; mfa: boolean; detail: string }
@@ -181,6 +182,7 @@ async function joinAtFirstSignIn(d: Deps, r: Req, tenantId: string, conn: SsoCon
   const name = (id.name || [id.givenName, id.familyName].filter(Boolean).join(" ") || id.email.split("@")[0]).slice(0, 120);
   let p = existing;
   if (p?.status === "Erased") return { error: "This address belonged to an erased account. Contact Selvara support." };
+  const full = await seatRefusalAsCompany(d, tenantId, "member"); if (full) return { error: `${company} has no free seat for you. Ask a company admin.` }; // gap G4
   if (p) {
     const was = await d.dir.membership(tenantId, p.id);
     if (was && was.status !== "Active") return { error: `A company admin of ${company} removed or suspended your membership. Ask them to add you again.` };

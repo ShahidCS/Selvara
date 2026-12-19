@@ -57,6 +57,14 @@ export const GOVERNANCE: SettingDef[] = [
   { key: "risk.fourEyesFrom", area: "Risk", kind: "enum", label: "Second person on an acceptance, from residual band",
     help: "From this band an acceptance waits for a second person who did not own, edit, submit or record the risk. High residuals go to the Risk Committee (on the Regulated plan, only its members decide). Above 15 Board evidence is always verified.",
     options: [{ value: "low", label: "Low (every acceptance)" }, { value: "medium", label: "Medium" }, { value: "high", label: "High" }], std: "high", reg: "medium", limitReg: "medium" },
+  // Gap G4 (review section 13.2, "Acceptance authority per residual band"): which duty the second person must hold, by band. "Any" keeps the
+  // rule of phase 4d (an admin or Process Owner who did not own, edit, submit or record the risk; on Regulated a High one is the Risk Committee).
+  { key: "risk.authority.medium", area: "Risk", kind: "enum", label: "Who gives the second approval, Low and Medium residuals",
+    help: "When a Low or Medium acceptance waits for a second person (see above), that person must hold this duty (Team & Rules › Duties). Never the risk's owner, editor, submitter or the person who recorded it.",
+    options: [{ value: "risk_manager", label: "A Risk Manager" }, { value: "any", label: "Any eligible second person" }], std: "any", reg: "any" },
+  { key: "risk.authority.high", area: "Risk", kind: "enum", label: "Who gives the second approval, High residuals",
+    help: "A High acceptance goes to the Risk Committee. Here: a Risk Committee member, a Compliance Lead, or (Standard plan only) any eligible second person. Above 15, Board evidence is always verified.",
+    options: [{ value: "risk_committee", label: "A Risk Committee member" }, { value: "compliance_lead", label: "A Compliance Lead" }, { value: "any", label: "Any eligible second person" }], std: "any", reg: "risk_committee", limitReg: "risk_committee" },
   ...RISK_APPETITE_KEYS.map(([cat, key]) => ({ key, area: "Risk appetite", kind: "int" as const, label: `Appetite, ${cat}`, unit: "current score", min: 1, max: 25, stricter: "lower" as const,
     help: `An open ${cat} risk whose current score is at or above this is above appetite and needs treatment. Moderate is 11.`, std: 11, reg: 11 })),
   /* Phase 3a (ROLE_JOURNEYS_REVIEW.md section 13.5): how long outside and privileged access lasts. The scheduler (jobs 16 to 20) warns

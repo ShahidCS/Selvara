@@ -121,6 +121,13 @@ export function AuditDetail({ id }: { id: string }) {
         <dl className="meta-grid" style={{ marginTop: 14, maxWidth: 560 }}>
           <dt>Scope</dt><dd>{a.scope}</dd><dt>Framework</dt><dd>{a.fw}</dd><dt>Auditor</dt><dd>{a.auditor}</dd><dt>Lead</dt><dd>{a.lead}</dd><dt>Engagement</dt><dd>{engagementText(a) ?? <span style={{ color: "var(--muted)" }}>Type and period not set</span>}{API_ON && canManage ? <> <button className="btn btn-ghost sm" {...dis(manageWhy || (a.populationsFrozen ? "The populations are frozen, so the period is fixed." : null))} onClick={() => openEngagementPeriod(L, a)}><Icon name="calendar" />{a.type ? "Change" : "Set"}</button></> : null}</dd><dt>Timeline</dt><dd>{a.period}</dd><dt>Opened</dt><dd>{a.opened}</dd>
         </dl>
+        {/* gap G4: governance settings changed during the period this engagement covers (server: flagGovernanceChange) */}
+        {Array.isArray(a.governanceChanges) && a.governanceChanges.length ? (
+          <section aria-labelledby="gov-changes-h" className="card" style={{ boxShadow: "none", background: "var(--surface-2)", marginTop: 14 }}><div className="c-body">
+            <div className="sectitle" id="gov-changes-h" style={{ margin: "0 0 6px" }}><Chip cls="warn" icon="alert">Flagged</Chip> Governance changes during the covered period</div>
+            <ul style={{ margin: 0, paddingLeft: 18 }}>{(a.governanceChanges as { at: string; text: string }[]).slice(-20).reverse().map((g, i) => <li key={i}><span className="num">{String(g.at).slice(0, 16).replace("T", " ")} UTC</span> {g.text}</li>)}</ul>
+          </div></section>
+        ) : null}
         <div className="card" style={{ boxShadow: "none", background: "var(--surface-2)", marginTop: 14 }}><div className="c-body">
           <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", marginBottom: 10 }}>
             <div className="sectitle" style={{ margin: 0, flex: "1 1 auto" }}>Auditor access &amp; populations</div>

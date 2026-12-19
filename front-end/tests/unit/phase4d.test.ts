@@ -121,6 +121,26 @@ describe("acceptance (item 8)", () => {
     expect(await riskOf(p.jordan, id)).toMatchObject({ status: "Accepted", acceptance: { secondBy: "Casey Morgan", second: "second" } });
     expect(log("risk.accepted").at(-1)!.target).toMatch(/approved by Casey Morgan \(approval /);
   });
+  it("gap G4: the acceptance authority per band names the duty the second person holds, as set when the acceptance was recorded", async () => {
+    const p = await team();
+    const get = (k: string) => GOVERNANCE.find((x) => x.key === k)!;
+    expect([tierDefault(get("risk.authority.medium"), "standard"), tierDefault(get("risk.authority.high"), "standard"), tierDefault(get("risk.authority.high"), "regulated"), tierLimit(get("risk.authority.high"), "regulated")])
+      .toEqual(["any", "any", "risk_committee", "risk_committee"]);
+    await setting(p.jordan, "risk.fourEyesFrom", "medium"); await setting(p.jordan, "risk.authority.medium", "risk_manager");
+    const id = await approvedRisk(p, 2, 3); // residual 6, Medium
+    expect(body(await accept(p.jordan, id))).toMatchObject({ pending: true });
+    expect(log("risk.acceptance.second_requested").at(-1)!.target).toMatch(/to be approved by a Risk Manager$/);
+    expect(err(await second(p.casey, id))).toMatch(/approved by a Risk Manager/);
+    expect((await second(p.casey, id, "reject")).status).toBe(200); // a rejection needs no duty
+    // the setting in force when it was recorded decides: changed back to "any" afterwards, a waiting acceptance still needs a Risk Manager
+    expect(body(await accept(p.jordan, id))).toMatchObject({ pending: true });
+    await setting(p.jordan, "risk.authority.medium", "any");
+    expect(err(await second(p.casey, id))).toMatch(/approved by a Risk Manager/);
+    const r = await call("POST", `team/members/${p.taylor.id}/duties`, { duty: "risk_manager", on: true, reason: "Second line for the risk programme" }, p.casey.cookie);
+    expect(r.status).toBeLessThan(300); p.taylor.cookie = await signIn(p.taylor.email);
+    expect((await second(p.taylor, id)).status).toBe(200);
+    expect((await riskOf(p.jordan, id)).status).toBe("Accepted");
+  });
   it("a High residual goes to the Risk Committee: on the Regulated plan only its members decide", async () => {
     const p = await team();
     dir.govPlatform.set(ACME, { tier: "regulated", locks: {} });

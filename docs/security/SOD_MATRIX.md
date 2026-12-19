@@ -522,6 +522,10 @@ A member's manager (gap G4, migration 0044) is set by any company admin in Team 
 | High residual (11 to 15) | The Risk Committee route: a Risk Committee member decides whatever their role; an admin or owner without the duty still may | Only a Risk Committee member |
 | Above 15 | Board evidence, verified as before (section 22) | Same |
 | Appetite | Per category, Moderate (11) by default; tighter at once, looser after a second admin | Same |
+| Acceptance authority, Low and Medium (gap G4; `risk.authority.medium`) | Any eligible second person by default; a company may require a Risk Manager | Same |
+| Acceptance authority, High (gap G4; `risk.authority.high`) | Any eligible second person by default; a company may require a Risk Committee member or a Compliance Lead | A Risk Committee member, locked (a company may choose a Compliance Lead only if the platform lifts the limit) |
+
+The authority in force when an acceptance is recorded is stored with it and with its approval, and named in the log; a second approval by someone without that duty is refused with the setting to change. The eligibility rules above still apply first.
 
 Before phase 4d an analyst could accept up to Medium and a risk could be accepted in Draft; existing acceptances are kept. The demonstration build keeps its older rules (no server).
 
@@ -534,6 +538,8 @@ Before phase 4d an analyst could accept up to Medium and a risk could be accepte
 | Record a control test on a shared control | No | Yes, during fieldwork or reporting; the sample comes from a stored seed | No |
 
 The sample seed lets the company's reviewers and a second auditor re-perform the selection. Verdicts and tests show to the auditor by name, never by member id.
+
+Governance changes during the covered period (gap G4): a governance setting that changes while today falls within an engagement's period (a tightening applied at once, an approved loosening, a platform-assisted decision, a platform tier or lock change) is added to the engagement's list, audited (`audit.governance.flagged`) and notified to its live auditors, lead and team. The auditor sees it on the engagement; nobody in the company can remove an entry.
 
 ## 34. Questionnaire assignment and role hygiene (phase 4f; review section 1.1 items 12, 13 and 15; draft for compliance review)
 
@@ -612,3 +618,16 @@ A person's role follows their mapped groups only while SCIM manages it: a provis
 Requiring single sign-on (phase S3) is suspended while the connection is off or the plan does not include it, so turning the connection off (any admin, at once) never locks the company out. A person who joins at the first sign-in is always a Member; someone an admin removed or suspended never rejoins this way.
 
 Linking: the first single sign-on of an active member links the provider's account to them by email (audited, and the person is emailed); afterwards the link is used, never the email. A person has one link per connection. Selvara's second step is skipped only when the company chose to trust the provider's MFA, a test showed the provider reports it, and this sign-in's token says one was used; never for a company admin on the Regulated plan.
+
+## 39. The plan's seat limit (gap G4; ROLE_JOURNEYS_REVIEW G11 and X4; draft for compliance and finance review)
+
+| Rule | All plans |
+|---|---|
+| Who takes a seat | An active member or an open invitation in any role but External Auditor, Vendor contact and Viewer |
+| The limit | The seats of the company's plan on the price list in force (the reference catalogue when none is published) |
+| A company without a billing account | No limit (it has no plan to hold it to) |
+| Where it is checked | On the server: an invitation, an approved request to join, a role change from an outside role into a seat, SCIM provisioning and reactivation, and joining at the first single sign-on |
+| When the plan is full | Refused with the count and how to free a seat (remove a member, revoke an invitation) or change the plan (a billing admin) |
+
+Module entitlements shown in the demonstration are not enforced in production: enforcing them would lock companies without a billing account out of modules they use today. That is an owner decision (ROLE_JOURNEYS_REVIEW question 6) and stays open.
+
