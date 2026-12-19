@@ -17,6 +17,7 @@ import { netCovers, trustedNetBlock, TRUSTED_NETS_MAX } from "@/lib/trustedNets"
 import { generateRecoveryCodes } from "@/lib/me";
 import { DUTIES, DUTY_HELP, DUTY_LABEL, dutiesOf, dutyChangeBlock, dutyNeedsSecondAdmin, EXTRA_DUTIES, isDuty, PRIVILEGED_DUTIES, TOXIC } from "@/lib/duties";
 import { changeOf, effective, GOVERNANCE, needsSecondAdmin, labelOf, SETTINGS_WHO, settingChangeBlock, settingDef, settingsEditor, tierDefault, tierLimit, withSetting, type SettingValue } from "@/lib/governance";
+import { managerBlock } from "@/lib/managers";
 import { approvalBlock, normaliseName, INVITE_TTL_H, grantNeedsSecondAdmin, isAssignableRole, nameBlock, reasonBlock, ROLE_LABEL, ROLE_REQUEST_TTL_H, roleChangeBlock, roleChangeNeedsSecondAdmin, secondAdminBlock, deputyBlock, transferBlock, OWNER_KEEPS_ADMIN, PLATFORM_APPROVER, isAssisted, isAssistedSetting, DESIGNATION_LABEL, NEED_SECOND_ADMIN } from "@/lib/rules";
 import { isEmail } from "@/lib/security";
 import { domainAllowed, parseJoinDomains } from "@/lib/emailDomains";
@@ -750,7 +751,7 @@ const switchCompany = signed(async (d, r, { s: me, p, a }) => {
 type AdminCtx = Ctx & { company: Company };
 const admin = (h: (d: Deps, r: Req, c: AdminCtx) => Promise<Res>) => signed(async (d, r, c) => (c.a.role === "admin" && !c.a.platform && c.a.company ? h(d, r, { ...c, company: c.a.company }) : err(403, "Not permitted.")));
 const memberList = admin(async (d, _r, { p: me, company }) => ok((await d.dir.members(company.id, me.id)).filter((m) => m.status !== "Removed")
-  .map((m) => ({ id: m.userId, name: m.person, email: m.email, role: m.role, status: m.status, since: m.since, me: m.userId === me.id, designation: m.designation ?? null }))));
+  .map((m) => ({ id: m.userId, name: m.person, email: m.email, role: m.role, status: m.status, since: m.since, me: m.userId === me.id, designation: m.designation ?? null, manager: m.manager ?? null }))));
 /** Pending requests to join. EDGE-20: each says when it looks like the same mailbox as a request this company rejected or a member it removed
  *  (aliasMatch.ts); the admin decides, with a reason. */
 const joinList = admin(async (d, _r, { p: me, company }) => ok(await Promise.all((await d.dir.members(company.id, me.id, "Pending")).map(async (x) => {
@@ -1131,6 +1132,21 @@ const governanceSet = admin(async (d, r, c) => {
   for (const x of await d.dir.admins(company.id, me.id)) if (x !== me.id) await notify(d, x, `${me.person} asked to ${changeOf(def!, from!, value) === "loosen" ? "loosen" : "change"} a governance setting of ${company.name}: ${def!.label}. A second admin decides it (Team & Rules › Requests).`);
   return { status: 202, body: { pending: true, id, assisted } };
 });
+/* ---------- A member's manager (gap G4; migration 0044) ---------- */
+/** Sets or clears a member's manager, who is told when the member's work is overdue (scheduler job 1). Any company admin; it grants nothing,
+ *  so it applies at once and is audited. `managerId` null clears it. */
+const managerSet = admin(async (d, r, c) => {
+  const { p: me, company } = c; const id = s(r.path[2], 100); const raw = r.body.managerId; const now = d.now();
+  if (!UUID_RE.test(id)) return err(404, "Member not found.");
+  if (raw !== null && (typeof raw !== "string" || !UUID_RE.test(raw))) return err(400, "Choose a member, or none.");
+  const to = raw as string | null; const members = await d.dir.members(company.id, me.id, "Active");
+  const m = members.find((x) => x.userId === id); if (!m) return err(404, "Member not found.");
+  const why = managerBlock(members, id, to); if (why) return err(409, why);
+  const from = m.manager ?? null; if (from === to) return ok({ manager: to });
+  const boss = members.find((x) => x.userId === to);
+  const done = await d.dir.setManager(company.id, me.id, id, from, to, now, entry(d, r, actorOf(me, c.a), to ? "member.manager.set" : "member.manager.cleared", to ? `${m.person}: manager ${boss!.person}` : `${m.person}: no manager`));
+  return done ? ok({ manager: to }) : err(409, "The member changed meanwhile. Reload and try again.");
+});
 /* ---------- Duties: the split role model (migration 0037; SOD_MATRIX section 25) ---------- */
 const DUTY_KIND = "team-duty";
 /** Every active member's duties: from their role (the preset, by the plan tier) and the extras added to them; what is not in force and why. */
@@ -1211,7 +1227,7 @@ export const ROUTES: Record<string, H> = {
   "GET team/retention": retentionGet, "POST team/retention/:id": retentionSet, "POST team/retention/:id/:action": retentionHold,
   "GET team/domains": domainList, "POST team/domains": domainAdd, "POST team/domains/:id/verify": domainVerify, "DELETE team/domains/:id": domainRemove,
   "GET team/trusted-networks": netList, "POST team/trusted-networks": netRequest, "DELETE team/trusted-networks/:id": netRemove,
-  "POST team/members/:id/role": roleChange, "GET team/duties": dutiesGet, "POST team/members/:id/duties": dutyChange, "GET team/approvals": approvalList, "POST team/approvals/:id/:decision": approvalDecide,
+  "POST team/members/:id/role": roleChange, "GET team/duties": dutiesGet, "POST team/members/:id/duties": dutyChange, "POST team/members/:id/manager": managerSet, "GET team/approvals": approvalList, "POST team/approvals/:id/:decision": approvalDecide,
   "GET team/owner": ownerGet, "GET team/governance": governanceGet, "POST team/governance/delegates": governanceDelegate, "POST team/governance/:key": governanceSet, "POST team/deputy": deputySet, "POST team/owner-transfer": ownerTransfer,
   "GET team/invitations": inviteList, "POST team/invitations": inviteCreate, "POST team/invitations/:id/:action": inviteAction,
   "POST csp-report": cspIn, "GET admin/security/csp-reports": cspList,

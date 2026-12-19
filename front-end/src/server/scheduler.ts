@@ -9,7 +9,7 @@
      record content.
    - The run is recorded in the platform's log: `system.job.run` (counts per job) and `system.job.failed` (job and count of companies, never
      their data), through the database function only the scheduled jobs may call (0036 scheduler_log).
-   - Jobs that need data Selvara does not hold yet (KRIs, manager escalation) are listed with `ready: false` and run nothing. Jobs 1 and 3
+   - Jobs that need data Selvara does not hold yet (KRIs) are listed with `ready: false` and run nothing. Jobs 1 and 3
      (control test due, evidence validity) run since phase 4c (server/controlJobs.ts). */
 import { domainRecheck } from "./domains";
 import { samlCertificateExpiry } from "./sso/connection";
@@ -30,6 +30,7 @@ import { runReminders } from "./ws/evidenceRequests";
 import { bandOf, curScore } from "./ws/fields";
 import { ACK_KIND } from "./ws/policyReading";
 import { once } from "./jobStamp";
+import { managerOf } from "@/lib/managers";
 import { accessRecertification, aiSystemReview, vendorDocExpiry, vendorReassessment } from "./reviewJobs";
 import { controlTestDue, evidenceValidity } from "./controlJobs";
 import { accessGrantExpiry, auditorAccess, dormantMembers, trustGrantExpiry, vendorLinkReminders, type ExpiryCtx } from "./expiryJobs";
@@ -108,6 +109,15 @@ async function ackReminders(t: WsTx, c: JobCtx): Promise<number> {
         if (done.has(m.id) || !(await once(t, `ack.${p.id}.${v.ver}.${m.id}`))) continue;
         told++; await t.notify(m.id, `Reminder: read and acknowledge policy ${p.id} ${p.name.slice(0, 80)} (version ${v.ver}).`);
       }
+      // gap G4 (0044): twice as long after publication, still not acknowledged: the member's manager is told, once (no manager: nobody more)
+      if (t.now - at >= 2 * ACK_REMIND_DAYS * DAY) {
+        const facts = c.members.map((x) => ({ userId: x.id, role: x.role, status: "Active", manager: x.manager ?? null }));
+        for (const m of ackers) {
+          const boss = managerOf(facts, m.id); if (!boss || done.has(m.id) || !(await once(t, `ack-escalated.${p.id}.${v.ver}.${m.id}`))) continue;
+          told++; await t.notify(boss, `${m.name} has not acknowledged policy ${p.id} ${p.name.slice(0, 80)} (version ${v.ver}), published ${2 * ACK_REMIND_DAYS} or more days ago. You are their manager in Selvara.`);
+          await t.audit("policy.acknowledgement.escalated", `${p.id} v${v.ver}: ${m.name}'s manager told`, "Policy", true);
+        }
+      }
       if (told) { n += told; await t.audit("policy.acknowledgement.reminder", `${p.id} v${v.ver}: ${told} member${told === 1 ? "" : "s"} reminded`, "Policy", true); }
     }
   });
@@ -154,7 +164,7 @@ async function approvalReminders(t: WsTx, c: JobCtx): Promise<number> {
 }
 
 export const JOBS: Job[] = [
-  { n: 1, id: "control-test-due", name: "Control test due", cadence: "daily", ready: true, note: "Manual tests with a frequency: 7 days before, on the day, and Overdue 7 days after (to the admins too; members have no manager yet).", company: controlTestDue },
+  { n: 1, id: "control-test-due", name: "Control test due", cadence: "daily", ready: true, note: "Manual tests with a frequency: 7 days before, on the day, and Overdue 7 days after (to each owner's manager too, or the admins when an owner has none).", company: controlTestDue },
   { n: 2, id: "connector-sync", name: "Connector sync", cadence: "daily", ready: true, note: "Records the decay of an automated Pass not synced for 3 days; the syncs themselves still run when an admin opens Integrations.", company: (t) => decayStale(t) },
   { n: 3, id: "evidence-validity", name: "Evidence validity", cadence: "daily", ready: true, note: "Validity by type is Screenshot or other (evidence types are file formats, not the review's kinds).", company: evidenceValidity },
   { n: 4, id: "evidence-request-reminders", name: "Evidence request reminders", cadence: "hourly", ready: true, all: async (d) => { const r = await runReminders(d); return r.overdue + r.reminders; } },
@@ -163,7 +173,7 @@ export const JOBS: Job[] = [
   { n: 7, id: "control-exception-expiry", name: "Control exception expiry", cadence: "daily", ready: true, company: (t) => sweepExceptions(t) },
   { n: 8, id: "kri-collection", name: "KRI collection", cadence: "daily", ready: false, note: "Needs key risk indicators (phase 2)." },
   { n: 9, id: "policy-review", name: "Policy review", cadence: "daily", ready: true, company: policyReviews },
-  { n: 10, id: "policy-acknowledgement", name: "Policy acknowledgement", cadence: "daily", ready: true, note: "Escalation to the member's manager needs a manager on each member (phase 2).", company: ackReminders },
+  { n: 10, id: "policy-acknowledgement", name: "Policy acknowledgement", cadence: "daily", ready: true, note: "A reminder after the publication; twice as long after it, the member's manager is told (Team & Rules › Members).", company: ackReminders },
   { n: 11, id: "issue-sla", name: "Issue SLA", cadence: "daily", ready: true, company: issueSla },
   /* phase 3d: review cadences (server/reviewJobs.ts) */
   { n: 12, id: "vendor-reassessment", name: "Vendor reassessment", cadence: "daily", ready: true, note: "Announces the date by tier cadence; a person sends the questionnaire (it needs a contact and its approvals).", company: vendorReassessment },
@@ -204,7 +214,7 @@ export async function runTick(d: Deps, only?: string[]): Promise<TickResult> {
       try { // read before any unit of work (connGuard.ts)
         const g = await d.dir.governanceOf(tenantId, ""); const company = (await d.dir.joinPolicy(tenantId)).company;
         c = { tenantId, company, after: [], settings: effectiveAll(g.platform, g.company),
-          members: (await d.dir.members(tenantId, "", "Active")).map((m) => ({ id: m.userId, name: m.person, role: m.role, email: m.email, since: m.since, decidedAt: m.decidedAt, lastActive: m.lastActive })) };
+          members: (await d.dir.members(tenantId, "", "Active")).map((m) => ({ id: m.userId, name: m.person, role: m.role, email: m.email, since: m.since, decidedAt: m.decidedAt, lastActive: m.lastActive, manager: m.manager ?? null })) };
       } catch (e) { for (const j of perCompany) out.jobs[j.id].failed++; logFailure("cron/tick (company)", e); continue; }
       for (const j of perCompany) {
         const jc: JobCtx = { ...c, after: [] };

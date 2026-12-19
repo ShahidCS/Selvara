@@ -205,7 +205,8 @@ export function setUploadLimit(mb: number) {
 /* ---------- production (NEXT_PUBLIC_API_MODE=http): the company's data from the server ---------- */
 /** A member of the session's company. Production: GET /team/members (company admins only; the server scopes it to the session's company). */
 export interface MemberRow { id: string; name: string; email: string; role: string; status: "Pending" | "Active" | "Suspended"; since: number; /** The signed-in admin's own row. */ me?: boolean;
-  /** Company Owner or deputy (migration 0034): a designation on an active admin. */ designation?: "owner" | "deputy" | null }
+  /** Company Owner or deputy (migration 0034): a designation on an active admin. */ designation?: "owner" | "deputy" | null;
+  /** Their manager's id (gap G4, migration 0044): told when their work is overdue. */ manager?: string | null }
 export const listMembers = () => apiFetch<MemberRow[]>("/team/members");
 /** The company's account lockout. Production: GET /team/settings. */
 export interface Lockout { preset: string; custom?: { attempts: number; minutes: number } }
@@ -313,6 +314,8 @@ export const ownerInfo = () => apiFetch<OwnerInfo>("/team/owner");
 export const setDeputy = (userId: string | null) => post<{ deputy: string | null }>("/team/deputy", { userId });
 /** The Company Owner asks to hand the role to another active admin: a third admin approves, or platform staff when there is none (`assisted`). */
 export const transferOwner = (userId: string, reason: string) => post<{ pending: true; id: string; assisted: boolean }>("/team/owner-transfer", { userId, reason });
+/** Gap G4: sets or clears a member's manager (any company admin; applies at once, audited). */
+export const setManager = (memberId: string, managerId: string | null) => post<{ manager: string | null }>(`/team/members/${encodeURIComponent(memberId)}/manager`, { managerId });
 export const changeRole = (memberId: string, role: string) => post<{ pending: boolean; id?: string; assisted?: boolean }>(`/team/members/${encodeURIComponent(memberId)}/role`, { role });
 export interface ApprovalItem { id: string; kind: string; title: string; requestedBy: string; status: "Pending" | "Approved" | "Rejected" | "Withdrawn" | "Expired"; createdAt: number; expiresAt: number; reason: string | null; votes: { by: string; at: number; reason: string }[]; mine: boolean; /** Why you cannot decide it (null: you may). */ block: string | null;
   /** Selvara platform staff decide it: the company had no second admin who could (migration 0034). */ assisted?: boolean }

@@ -242,6 +242,21 @@ export const statusFromTests = (results: string[]): string | null =>
 
 /* ---------- evidence ---------- */
 export const EVIDENCE_TYPES = ["Screenshot", "PDF", "Report", "Record", "CSV"] as const;
+/** Gap G4 (review section 13.2, "Validity per evidence type"): what the evidence is, as against its file format (`type`). Each kind has its own
+ *  validity setting. Evidence with no kind (everything before G4) is a configuration screenshot when its type is Screenshot, otherwise Other,
+ *  which is how its validity was read before. */
+export const EVIDENCE_KINDS = [
+  { id: "pentest", label: "Penetration test", setting: "evidence.validityMonths.pentest" },
+  { id: "certification", label: "SOC or ISO report", setting: "evidence.validityMonths.certification" },
+  { id: "access-review", label: "Access review", setting: "evidence.validityMonths.accessReview" },
+  { id: "configuration", label: "Configuration screenshot", setting: "evidence.screenshotValidityMonths" },
+  { id: "other", label: "Other", setting: "evidence.validityMonths" },
+] as const;
+export type EvidenceKind = (typeof EVIDENCE_KINDS)[number]["id"];
+export const isEvidenceKind = (x: unknown): x is EvidenceKind => EVIDENCE_KINDS.some((k) => k.id === x);
+export const evidenceKindOf = (e: { kind?: string | null; type?: string | null }): EvidenceKind =>
+  isEvidenceKind(e.kind) ? e.kind : e.type === "Screenshot" ? "configuration" : "other";
+export const evidenceKindLabel = (e: { kind?: string | null; type?: string | null }): string => EVIDENCE_KINDS.find((k) => k.id === evidenceKindOf(e))!.label;
 export const evidenceWriteBlock = (role: string) => roleBlock(role, "changing evidence", "admin", "owner", "analyst");
 /** Who reviews evidence (accepts or rejects it, or is named its reviewer): a Company Admin, an Owner or a Risk Analyst (GAP-013, owner decision 13:
  *  analysts review evidence and open the Evidence module; admins keep reviewing). External auditors never review (phase 4c). */

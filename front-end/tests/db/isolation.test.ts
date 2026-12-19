@@ -2127,6 +2127,16 @@ describe.runIf(!!URL_)("tenant isolation in the database (row level security)", 
       expect(await decide(zed, net, true)).toBe("not-found");
     });
 
+    it("0044: a member's manager is stored, read with the members, never the member themselves, and changed only from the value read", async () => {
+      expect(await dir.setManager(O, ola, mel, null, pat, now, log(ola)("member.manager.set", "Mel Shaw: manager Pat Lund"))).toBe(true);
+      expect((await dir.members(O, ola, "Active")).find((m) => m.userId === mel)!.manager).toBe(pat);
+      expect(await dir.setManager(O, ola, mel, null, quin, now, log(ola)("member.manager.set", "stale"))).toBe(false); // it is Pat now
+      expect(await code(admin.query("update public.memberships set manager = user_id where tenant_id = $1 and user_id = $2", [O, mel]))).toMatch(/memberships_manager_check/);
+      expect(await dir.setManager(O, ola, mel, pat, null, now, log(ola)("member.manager.cleared", "Mel Shaw: no manager"))).toBe(true);
+      expect((await dir.members(O, ola, "Active")).find((m) => m.userId === mel)!.manager).toBeNull();
+      expect((await entries("member.manager.set")).map((x) => x.target)).toEqual(["Mel Shaw: manager Pat Lund"]);
+    });
+
     it("0043: single sign-on required, and no other setting, is platform-assisted; checked again and written in the decision", async () => {
       await admin.query("update public.memberships set role = 'employee' where tenant_id = $1 and user_id in ($2, $3)", [O, pat, quin]); // Ola alone
       const gov = async () => (await admin.query("select governance -> 'values' -> 'sso.enforce' as v from public.tenant_settings where tenant_id = $1", [O])).rows[0]?.v;

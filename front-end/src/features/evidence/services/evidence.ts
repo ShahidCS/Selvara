@@ -1,6 +1,7 @@
 /* Evidence API stubs. Contract: docs/security/SOD_MATRIX.md section 3 (Evidence). Mock mode performs the in-memory DATA mutation and writes wsLog;
  * rules live here (SodError, deny by default) and the UI mirrors them through the `whyCannot*` helpers. In http mode each call goes to the
  * (not yet existing) API, which must re-validate every field, enforce authorization, scan/store uploaded files and own review/deletion state. */
+import { isEvidenceKind } from "@/lib/rulesWs";
 import { DATA } from "@/lib/data";
 import { API_ON, ROLES } from "@/lib/rbac";
 import { nowStamp } from "@/lib/format";
@@ -98,7 +99,7 @@ const links = (v: unknown): string[] | undefined => {
   const bad = ids.find((x) => !DATA.controls.some((c) => c.id === x)); if (bad) throw new SodError(`Control ${bad} not found.`);
   return ids;
 };
-export function createEvidence(input: { name: string; type: string; note: string; controls?: string[] }) {
+export function createEvidence(input: { name: string; type: string; kind?: string; note: string; controls?: string[] }) {
   return viaApi(() => {
     guard(whyCannotWrite());
     const me = getActor();
@@ -108,17 +109,17 @@ export function createEvidence(input: { name: string; type: string; note: string
     const id = "EV-" + n;
     // The collector is always the signed-in person (never a typed name): the reviewer must differ from them.
     const ctl = links(input.controls) ?? [];
-    const e = evInit({ id, name: input.name, type: EVIDENCE_TYPES.includes(input.type) ? input.type : EVIDENCE_TYPES[0], updated: today(), by: me.name, note: input.note, attachments: [], history: [{ ver: 1, at: today(), by: me.name, note: "Evidence created" }], ver: 1, controls: ctl });
+    const e = evInit({ id, name: input.name, type: EVIDENCE_TYPES.includes(input.type) ? input.type : EVIDENCE_TYPES[0], ...(isEvidenceKind(input.kind) ? { kind: input.kind } : {}), updated: today(), by: me.name, note: input.note, attachments: [], history: [{ ver: 1, at: today(), by: me.name, note: "Evidence created" }], ver: 1, controls: ctl });
     DATA.evidence.unshift(e);
     wsLog("evidence.created", `${id} v1 collected by ${me.name}${ctl.length ? `; supports ${ctl.join(", ")}` : ""}`, "Control");
     return { id };
   }, () => send<{ id: string }>("POST", "/evidence", input));
 }
-export function updateEvidence(id: string, input: { name: string; type: string; note: string; controls?: string[] }) {
+export function updateEvidence(id: string, input: { name: string; type: string; kind?: string; note: string; controls?: string[] }) {
   return viaApi(() => {
     const e = need(id); guard(whyCannotWrite()); assertNotFrozen("evidence", id, "edit");
     const ctl = links(input.controls); const before = (e.controls || []).join(", ");
-    e.name = input.name; e.type = EVIDENCE_TYPES.includes(input.type) ? input.type : e.type; e.note = input.note; // collector cannot be edited
+    e.name = input.name; e.type = EVIDENCE_TYPES.includes(input.type) ? input.type : e.type; if (isEvidenceKind(input.kind)) e.kind = input.kind; e.note = input.note; // collector cannot be edited
     if (ctl) e.controls = ctl; const after = (e.controls || []).join(", ");
     touch(e, "edit"); // the links are part of what the reviewer accepted
     wsLog("evidence.updated", `${e.id} v${e.ver}${after !== before ? `; supports ${after || "no control"} (was ${before || "none"})` : ""}`, "Control");

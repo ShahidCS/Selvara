@@ -505,11 +505,11 @@ Each announcement goes once per date and stage, and each is in the company's aud
 | A second person signs a Pass off before it moves the controls | Off | All tests (the least a company may set: High-risk controls) |
 | Who may sign off | Admin, Process Owner or Risk Analyst who did not record the result and owns no covered control | Same |
 | A Fail or Needs data | Recorded at once | Recorded at once |
-| Accepted evidence counts until | 12 months from acceptance (screenshots 3); a reviewer may set an earlier day | Same (the limit) |
+| Accepted evidence counts until | By the evidence's kind (gap G4): penetration test 12 months, SOC or ISO report 12, access review 3, configuration screenshot 3, other 12, from acceptance; a reviewer may set an earlier day. Evidence with no kind: a Screenshot reads as configuration screenshot, anything else as other | Same (the limit) |
 | When evidence expires | A Pass that named it falls to Needs data; a hand-set Pass with no other unexpired independent evidence falls to Needs evidence (by System, audited) | Same |
-| Test frequency | Set by an admin or Process Owner; the owners of covered controls are told 7 days before and on the day; Overdue after 7 days goes to the admins | Same |
+| Test frequency | Set by an admin or Process Owner; the owners of covered controls are told 7 days before and on the day; Overdue after 7 days goes to each owner's manager, or to the admins for an owner with no active manager | Same |
 
-Members have no manager recorded yet, so the escalation the review names (to the control owner's manager) goes to the company admins.
+A member's manager (gap G4, migration 0044) is set by any company admin in Team & Rules › Members, applies at once and is audited (`member.manager.set`, `member.manager.cleared`); it grants nothing. Refused: the member themselves, someone not active, an External Auditor, vendor contact or Trust Center visitor (as manager or as the member), and a loop. A manager who leaves counts as none. Policy acknowledgement (job 10): twice the reminder period after publication, the manager of a member who has still not acknowledged is told once.
 
 ## 32. Risk acceptance and appetite (phase 4d; review section 1.1 item 8; draft for compliance review)
 
