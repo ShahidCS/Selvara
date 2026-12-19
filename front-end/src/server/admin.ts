@@ -2,6 +2,7 @@
    elevation (reason, ticket, 60 minutes at most) changes anything, and every company change is a request another super admin approves
    (docs/security/SOD_MATRIX.md sections 2 and 3). The database checks the elevation again for the company functions (migration 0006).
    Registered into core.ts's route table through `adminRoutes`, which receives core's helpers (no import cycle). */
+import { credentialVerdicts } from "@/lib/credentialStorage";
 import { scalarText } from "@/server/text";
 import { sendMail } from "./mail";
 import { approvalBlock, companyBlock, elevationBlock, reasonBlock } from "@/lib/rules";
@@ -249,6 +250,14 @@ export function adminRoutes(h: AdminHelpers): Record<string, H> {
     return outcome(out);
   });
 
+  /* ---------- credential storage (gap G5; ADR-006 VC-31 and VC-32; migration 0045) ---------- */
+  /** How Supabase Auth stores passwords and authenticator secrets on this project, counted by shape, with the verdicts. Super admins; read only. */
+  const credentialStorage = staff(async (d, _r, c) => {
+    if (c.a.role !== "super") return err(403, "Not permitted.");
+    const rows = await d.plat.credentialStorage(c.p.id);
+    return ok({ at: d.now(), rows, verdicts: credentialVerdicts(rows) });
+  });
+
   /* ---------- platform-assisted approval (decision 4, migration 0034; SOD_MATRIX section 23) ---------- */
   /** The companies' people decisions waiting for platform staff: a company with one admin cannot decide its own invitation or grant. Super
    *  admins; the request only (company, kind, title, requester, the email, role and names concerned), never workspace data. */
@@ -422,7 +431,7 @@ export function adminRoutes(h: AdminHelpers): Record<string, H> {
     "GET admin/audit/checkpoints": checkpointList, "GET admin/audit/checkpoints/:date": checkpointGet, "POST admin/audit/checkpoints/verify": checkpointVerify,
     "GET admin/elevation": elevationGet, "POST admin/elevation/challenge": elevationChallenge, "POST admin/elevation": elevationStart, "POST admin/elevation/end": elevationEnd,
     "GET admin/companies": companyList, "POST admin/companies": companyCreate, "GET admin/companies/:ref/governance": governanceGet, "POST admin/companies/:ref/governance": governanceRequest, "POST admin/companies/:ref/:action": companyAction,
-    "GET admin/assisted-requests": assistList, "POST admin/assisted-requests/:id/:decision": assistDecide, "GET admin/approvals": approvalList, "POST admin/approvals/:id/:decision": approvalDecide, "GET admin/audit": auditList, "POST admin/audit/verify": auditVerify,
+        "GET admin/security/credential-storage": credentialStorage, "GET admin/assisted-requests": assistList, "POST admin/assisted-requests/:id/:decision": assistDecide, "GET admin/approvals": approvalList, "POST admin/approvals/:id/:decision": approvalDecide, "GET admin/audit": auditList, "POST admin/audit/verify": auditVerify,
     "GET admin/audit/ropa": ropaGet, "GET admin/audit/export-requests": exportList, "POST admin/audit/export-requests": exportRequest, "POST admin/audit/export-requests/:id/download": exportDownload,
     "POST admin/audit/export-requests/:id/withdraw": exportWithdraw,
   };

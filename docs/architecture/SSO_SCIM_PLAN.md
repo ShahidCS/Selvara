@@ -198,4 +198,4 @@ S2 and S4 can run in parallel once S1 is done. Each phase ships behind the plan 
 - SSO conformance against real Microsoft Entra ID, Okta and Google tenants (checklist in docs/guides/SSO_SETUP.md section 9), with the same test tenants.
 - SCIM conformance against real Microsoft Entra ID and Okta test tenants (checklist in docs/guides/SCIM_SETUP.md section 8); needs tenants the owner creates, with synthetic users.
 - Token source addresses wider than `/24`, and IPv6 (docs/security/PENTEST_SCOPE_SSO_SCIM.md section 5).
-- VC-31 and VC-32 from ADR-006 (password hashing cost, protection of authenticator secrets) remain open and are unaffected by this plan.
+- VC-31 and VC-32 from ADR-006 (password hashing cost, protection of authenticator secrets) are unaffected by this plan. Since gap G5 they are measured on each project (migration 0045, ADR-006 V-006-9); the results are recorded per project.

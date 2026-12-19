@@ -2,6 +2,7 @@
    approvals (four-eyes, domain 'admin', no company) and the platform audit log. Every query runs as `selvara_app` with the platform flag set;
    creating, suspending and reactivating a company and creating its first admin's link go through database functions that check, in the
    database, that the caller is an active platform super admin with a live elevation. MemoryPlatform is the stand-in for the server tests. */
+import type { StorageRow } from "@/lib/credentialStorage";
 import { createHash } from "node:crypto";
 import { isAssistRequest, isAssisted, withdrawBlock } from "@/lib/rules";
 import { DEFAULT_PLATFORM, platformGovernanceOf } from "@/lib/governance";
@@ -146,6 +147,8 @@ export interface Platform {
   checkCheckpoint(userId: string, heads: CheckpointHead[]): Promise<CheckpointLineResult[]>;
   /** Decision 4 (0034 platform_assist_requests): the people decisions waiting for platform staff in every company, oldest first. Super admins. */
   assistRequests(userId: string, at: number): Promise<AssistRequest[]>;
+  /** Gap G5 (0045 platform_credential_storage): how Supabase Auth stores passwords and TOTP secrets, counted by shape. Super admins. */
+  credentialStorage(userId: string): Promise<StorageRow[]>;
   /** Decision 4 (0034 platform_assist_decide): an elevated super admin decides one, in one transaction with the change, the company's
    *  entries and `entry` in the platform log (written only when it was decided). Checks again, under a lock, that the company has no eligible
    *  approver of its own. */
@@ -229,6 +232,10 @@ export class PgPlatform implements Platform {
   async companyGovernance(userId: string, companyId: string) {
     const r = await this.tx(userId, (q) => q.query<{ tier: string; locks: unknown }>("select tier, locks from governance_platform where tenant_id = $1", [companyId]));
     return platformGovernanceOf(r[0] ?? null);
+  }
+  async credentialStorage(userId: string) {
+    const r = await this.tx(userId, (q) => q.query("select * from platform_credential_storage()"));
+    return r.map((x) => ({ kind: String(x.kind), shape: String(x.shape), n: Number(x.n) }));
   }
   async assistRequests(userId: string) { // the database's clock decides what is still open
     const r = await this.tx(userId, (q) => q.query("select * from platform_assist_requests()"));
@@ -479,6 +486,13 @@ export class MemoryPlatform implements Platform {
     return openInviteIn(this.dir.invites, companyId, email, at);
   }
   async companyGovernance(_userId: string, companyId: string) { return structuredClone(this.dir.govPlatform.get(companyId) ?? DEFAULT_PLATFORM); }
+  /** The stand-in has no Supabase Auth tables: the tests set what the measurement returns. */
+  credentialRows: StorageRow[] = [];
+  /** As platform_credential_storage (0045). */
+  async credentialStorage(userId: string) {
+    if (this.dir.staff.get(userId) !== "super") throw new UpstreamError("db.platform_credential_storage", "42501", 403, "platform super admins only");
+    return structuredClone(this.credentialRows);
+  }
   /** As platform_assist_requests (0034). */
   async assistRequests(userId: string, at: number) {
     if (this.dir.staff.get(userId) !== "super") throw new UpstreamError("db.platform_assist_requests", "42501", 403, "platform super admins only");

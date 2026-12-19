@@ -368,8 +368,8 @@
       "sources": [
         {
           "file": "front-end/src/features/platformsecurity/PlatformSecurityModule.tsx",
-          "find": "function ApiSection() { const s = useServerElevation(); return <><ServerElevationBanner s={s} /><ApiBlocks s={s} /><ApiErasures s={s} /><ApiPurge s={s} /><CspReports /></>; }",
-          "what": "production sections: blocks, erasures, purge, CSP reports; no export, assign, comment, upload, archive or bulk actions"
+          "find": "function ApiSection() { const s = useServerElevation(); return <><ServerElevationBanner s={s} /><ApiBlocks s={s} /><ApiErasures s={s} /><ApiPurge s={s} /><ApiCredentialStorage /><CspReports /></>; }",
+          "what": "production sections: blocks, erasures, purge, credential storage, CSP reports; no export, assign, comment, upload, archive or bulk actions"
         }
       ]
     },
@@ -391,8 +391,8 @@
       "sources": [
         {
           "file": "front-end/src/features/platformsecurity/PlatformSecurityModule.tsx",
-          "find": "function ApiSection() { const s = useServerElevation(); return <><ServerElevationBanner s={s} /><ApiBlocks s={s} /><ApiErasures s={s} /><ApiPurge s={s} /><CspReports /></>; }",
-          "what": "production sections: blocks, erasures, purge, CSP reports; no export, assign, comment, upload, archive or bulk actions"
+          "find": "function ApiSection() { const s = useServerElevation(); return <><ServerElevationBanner s={s} /><ApiBlocks s={s} /><ApiErasures s={s} /><ApiPurge s={s} /><ApiCredentialStorage /><CspReports /></>; }",
+          "what": "production sections: blocks, erasures, purge, credential storage, CSP reports; no export, assign, comment, upload, archive or bulk actions"
         }
       ]
     },
@@ -414,8 +414,8 @@
       "sources": [
         {
           "file": "front-end/src/features/platformsecurity/PlatformSecurityModule.tsx",
-          "find": "function ApiSection() { const s = useServerElevation(); return <><ServerElevationBanner s={s} /><ApiBlocks s={s} /><ApiErasures s={s} /><ApiPurge s={s} /><CspReports /></>; }",
-          "what": "production sections: blocks, erasures, purge, CSP reports; no export, assign, comment, upload, archive or bulk actions"
+          "find": "function ApiSection() { const s = useServerElevation(); return <><ServerElevationBanner s={s} /><ApiBlocks s={s} /><ApiErasures s={s} /><ApiPurge s={s} /><ApiCredentialStorage /><CspReports /></>; }",
+          "what": "production sections: blocks, erasures, purge, credential storage, CSP reports; no export, assign, comment, upload, archive or bulk actions"
         }
       ]
     },
@@ -567,8 +567,8 @@
       "sources": [
         {
           "file": "front-end/src/features/platformsecurity/PlatformSecurityModule.tsx",
-          "find": "function ApiSection() { const s = useServerElevation(); return <><ServerElevationBanner s={s} /><ApiBlocks s={s} /><ApiErasures s={s} /><ApiPurge s={s} /><CspReports /></>; }",
-          "what": "production sections: blocks, erasures, purge, CSP reports; no export, assign, comment, upload, archive or bulk actions"
+          "find": "function ApiSection() { const s = useServerElevation(); return <><ServerElevationBanner s={s} /><ApiBlocks s={s} /><ApiErasures s={s} /><ApiPurge s={s} /><ApiCredentialStorage /><CspReports /></>; }",
+          "what": "production sections: blocks, erasures, purge, credential storage, CSP reports; no export, assign, comment, upload, archive or bulk actions"
         }
       ]
     },
@@ -590,8 +590,8 @@
       "sources": [
         {
           "file": "front-end/src/features/platformsecurity/PlatformSecurityModule.tsx",
-          "find": "function ApiSection() { const s = useServerElevation(); return <><ServerElevationBanner s={s} /><ApiBlocks s={s} /><ApiErasures s={s} /><ApiPurge s={s} /><CspReports /></>; }",
-          "what": "production sections: blocks, erasures, purge, CSP reports; no export, assign, comment, upload, archive or bulk actions"
+          "find": "function ApiSection() { const s = useServerElevation(); return <><ServerElevationBanner s={s} /><ApiBlocks s={s} /><ApiErasures s={s} /><ApiPurge s={s} /><ApiCredentialStorage /><CspReports /></>; }",
+          "what": "production sections: blocks, erasures, purge, credential storage, CSP reports; no export, assign, comment, upload, archive or bulk actions"
         }
       ]
     },
@@ -613,8 +613,8 @@
       "sources": [
         {
           "file": "front-end/src/features/platformsecurity/PlatformSecurityModule.tsx",
-          "find": "function ApiSection() { const s = useServerElevation(); return <><ServerElevationBanner s={s} /><ApiBlocks s={s} /><ApiErasures s={s} /><ApiPurge s={s} /><CspReports /></>; }",
-          "what": "production sections: blocks, erasures, purge, CSP reports; no export, assign, comment, upload, archive or bulk actions"
+          "find": "function ApiSection() { const s = useServerElevation(); return <><ServerElevationBanner s={s} /><ApiBlocks s={s} /><ApiErasures s={s} /><ApiPurge s={s} /><ApiCredentialStorage /><CspReports /></>; }",
+          "what": "production sections: blocks, erasures, purge, credential storage, CSP reports; no export, assign, comment, upload, archive or bulk actions"
         }
       ]
     },
@@ -636,8 +636,8 @@
       "sources": [
         {
           "file": "front-end/src/features/platformsecurity/PlatformSecurityModule.tsx",
-          "find": "function ApiSection() { const s = useServerElevation(); return <><ServerElevationBanner s={s} /><ApiBlocks s={s} /><ApiErasures s={s} /><ApiPurge s={s} /><CspReports /></>; }",
-          "what": "production sections: blocks, erasures, purge, CSP reports; no export, assign, comment, upload, archive or bulk actions"
+          "find": "function ApiSection() { const s = useServerElevation(); return <><ServerElevationBanner s={s} /><ApiBlocks s={s} /><ApiErasures s={s} /><ApiPurge s={s} /><ApiCredentialStorage /><CspReports /></>; }",
+          "what": "production sections: blocks, erasures, purge, credential storage, CSP reports; no export, assign, comment, upload, archive or bulk actions"
         }
       ]
     },
@@ -659,8 +659,8 @@
       "sources": [
         {
           "file": "front-end/src/features/platformsecurity/PlatformSecurityModule.tsx",
-          "find": "function ApiSection() { const s = useServerElevation(); return <><ServerElevationBanner s={s} /><ApiBlocks s={s} /><ApiErasures s={s} /><ApiPurge s={s} /><CspReports /></>; }",
-          "what": "production sections: blocks, erasures, purge, CSP reports; no export, assign, comment, upload, archive or bulk actions"
+          "find": "function ApiSection() { const s = useServerElevation(); return <><ServerElevationBanner s={s} /><ApiBlocks s={s} /><ApiErasures s={s} /><ApiPurge s={s} /><ApiCredentialStorage /><CspReports /></>; }",
+          "what": "production sections: blocks, erasures, purge, credential storage, CSP reports; no export, assign, comment, upload, archive or bulk actions"
         }
       ]
     },
@@ -682,8 +682,8 @@
       "sources": [
         {
           "file": "front-end/src/features/platformsecurity/PlatformSecurityModule.tsx",
-          "find": "function ApiSection() { const s = useServerElevation(); return <><ServerElevationBanner s={s} /><ApiBlocks s={s} /><ApiErasures s={s} /><ApiPurge s={s} /><CspReports /></>; }",
-          "what": "production sections: blocks, erasures, purge, CSP reports; no export, assign, comment, upload, archive or bulk actions"
+          "find": "function ApiSection() { const s = useServerElevation(); return <><ServerElevationBanner s={s} /><ApiBlocks s={s} /><ApiErasures s={s} /><ApiPurge s={s} /><ApiCredentialStorage /><CspReports /></>; }",
+          "what": "production sections: blocks, erasures, purge, credential storage, CSP reports; no export, assign, comment, upload, archive or bulk actions"
         }
       ]
     },
@@ -755,8 +755,8 @@
       "sources": [
         {
           "file": "front-end/src/features/platformsecurity/PlatformSecurityModule.tsx",
-          "find": "function ApiSection() { const s = useServerElevation(); return <><ServerElevationBanner s={s} /><ApiBlocks s={s} /><ApiErasures s={s} /><ApiPurge s={s} /><CspReports /></>; }",
-          "what": "production sections: blocks, erasures, purge, CSP reports; no export, assign, comment, upload, archive or bulk actions"
+          "find": "function ApiSection() { const s = useServerElevation(); return <><ServerElevationBanner s={s} /><ApiBlocks s={s} /><ApiErasures s={s} /><ApiPurge s={s} /><ApiCredentialStorage /><CspReports /></>; }",
+          "what": "production sections: blocks, erasures, purge, credential storage, CSP reports; no export, assign, comment, upload, archive or bulk actions"
         }
       ]
     },
@@ -778,8 +778,8 @@
       "sources": [
         {
           "file": "front-end/src/features/platformsecurity/PlatformSecurityModule.tsx",
-          "find": "function ApiSection() { const s = useServerElevation(); return <><ServerElevationBanner s={s} /><ApiBlocks s={s} /><ApiErasures s={s} /><ApiPurge s={s} /><CspReports /></>; }",
-          "what": "production sections: blocks, erasures, purge, CSP reports; no export, assign, comment, upload, archive or bulk actions"
+          "find": "function ApiSection() { const s = useServerElevation(); return <><ServerElevationBanner s={s} /><ApiBlocks s={s} /><ApiErasures s={s} /><ApiPurge s={s} /><ApiCredentialStorage /><CspReports /></>; }",
+          "what": "production sections: blocks, erasures, purge, credential storage, CSP reports; no export, assign, comment, upload, archive or bulk actions"
         }
       ]
     },
@@ -801,8 +801,8 @@
       "sources": [
         {
           "file": "front-end/src/features/platformsecurity/PlatformSecurityModule.tsx",
-          "find": "function ApiSection() { const s = useServerElevation(); return <><ServerElevationBanner s={s} /><ApiBlocks s={s} /><ApiErasures s={s} /><ApiPurge s={s} /><CspReports /></>; }",
-          "what": "production sections: blocks, erasures, purge, CSP reports; no export, assign, comment, upload, archive or bulk actions"
+          "find": "function ApiSection() { const s = useServerElevation(); return <><ServerElevationBanner s={s} /><ApiBlocks s={s} /><ApiErasures s={s} /><ApiPurge s={s} /><ApiCredentialStorage /><CspReports /></>; }",
+          "what": "production sections: blocks, erasures, purge, credential storage, CSP reports; no export, assign, comment, upload, archive or bulk actions"
         }
       ]
     },
@@ -838,6 +838,42 @@
           "file": "front-end/src/server/admin8.ts",
           "find": "if (!c.a.platform) return err(403, \"Not permitted.\");",
           "what": "billing, rates, MFA, security routes (admin8.ts): platform staff only, 403 for any company session"
+        }
+      ],
+      "extra": true
+    },
+    {
+      "action": "Measure credential storage (VC-31, VC-32)",
+      "cells": {
+        "super": "Y",
+        "support": "N",
+        "admin": "N",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N",
+        "billing": "N"
+      },
+      "notes": {
+        "super": "Read only, no elevation: counts of password hashes and TOTP secrets by stored shape (migration 0045), never a hash or a secret."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/admin.ts",
+          "find": "const credentialStorage = staff(async (d, _r, c) => {",
+          "what": "route: platform staff, then super admins only"
+        },
+        {
+          "file": "front-end/src/server/admin.ts",
+          "find": "if (c.a.role !== \"super\") return err(403, \"Not permitted.\");",
+          "what": "support refused"
+        },
+        {
+          "file": "supabase/migrations/0045_credential_storage_check.sql",
+          "find": "if public.app_platform_role() is distinct from 'super' then raise exception 'platform super admins only' using errcode = '42501'; end if;",
+          "what": "the database refuses anyone else"
         }
       ],
       "extra": true

@@ -2137,6 +2137,27 @@ describe.runIf(!!URL_)("tenant isolation in the database (row level security)", 
       expect((await entries("member.manager.set")).map((x) => x.target)).toEqual(["Mel Shaw: manager Pat Lund"]);
     });
 
+    it("0045: credential storage is counted by shape for platform super admins, never a hash or a secret, and says when it cannot read", async () => {
+      await expect(plat.credentialStorage(ola)).rejects.toThrow(); // a company admin: platform super admins only
+      // this stand-in's auth tables have no password column and no factors table yet: unreadable, not a failure
+      expect(await plat.credentialStorage(zed)).toEqual([{ kind: "password", shape: "unreadable", n: 0 }, { kind: "totp", shape: "unreadable", n: 0 }]);
+      await admin.query("alter table auth.users add column if not exists encrypted_password text");
+      await admin.query("create table if not exists auth.mfa_factors (id uuid primary key, user_id uuid, factor_type text, status text, secret text)");
+      try {
+        const u = [randomUUID(), randomUUID(), randomUUID()];
+        for (const [i, id] of u.entries()) await admin.query("insert into auth.users (id, email, encrypted_password) values ($1, $2, $3)", [id, `cred${i}@company.example.test`, i < 2 ? `$2a$10$${"x".repeat(53)}` : `$2a$12$${"y".repeat(53)}`]);
+        await admin.query("insert into auth.mfa_factors values ($1, $2, 'totp', 'verified', $3), ($4, $5, 'totp', 'verified', $6), ($7, $8, 'totp', 'unverified', $9)",
+          [randomUUID(), u[0], '{"key_id":"k1","alg":"aes-gcm-hkdf","nonce":"bm9uY2U","data":"Y2lwaGVy"}', randomUUID(), u[1], "JBSWY3DPEHPK3PXP", randomUUID(), u[2], "JBSWY3DPEHPK3PXP"]);
+        const rows = await plat.credentialStorage(zed);
+        expect(rows.filter((r) => r.kind === "password").sort((a, b) => a.shape.localeCompare(b.shape))).toEqual([{ kind: "password", shape: "bcrypt-10", n: 2 }, { kind: "password", shape: "bcrypt-12", n: 1 }]);
+        expect(rows.filter((r) => r.kind === "totp").sort((a, b) => a.shape.localeCompare(b.shape))).toEqual([{ kind: "totp", shape: "encrypted", n: 1 }, { kind: "totp", shape: "plain", n: 1 }]); // unverified not counted
+        expect(JSON.stringify(rows)).not.toMatch(/JBSW|\$2a|cred0/);
+        for (const role of ["anon", "authenticated", "service_role"]) expect((await admin.query("select has_function_privilege($1, 'public.platform_credential_storage()', 'execute') as ok", [role])).rows[0].ok).toBe(false);
+      } finally {
+        await admin.query("drop table if exists auth.mfa_factors"); await admin.query("delete from auth.users where email like 'cred%@company.example.test'"); await admin.query("alter table auth.users drop column if exists encrypted_password");
+      }
+    });
+
     it("0043: single sign-on required, and no other setting, is platform-assisted; checked again and written in the decision", async () => {
       await admin.query("update public.memberships set role = 'employee' where tenant_id = $1 and user_id in ($2, $3)", [O, pat, quin]); // Ola alone
       const gov = async () => (await admin.query("select governance -> 'values' -> 'sso.enforce' as v from public.tenant_settings where tenant_id = $1", [O])).rows[0]?.v;
