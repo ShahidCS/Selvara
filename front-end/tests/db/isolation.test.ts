@@ -2382,7 +2382,7 @@ describe.runIf(!!URL_)("tenant isolation in the database (row level security)", 
       await admin.query("insert into auth.users (id, email) values ($1, 'hal@sso-h.example.test')", [hal]);
       await admin.query("insert into public.profiles (id, email, person, status, requested_ms) values ($1, 'hal@sso-h.example.test', 'Hal Ode', 'Active', $2)", [hal, now]);
       await admin.query("insert into public.tenants (id, ref, name, created_ms) values ($1, 'cust-sso-h', 'Company H', $3), ($2, 'cust-sso-j', 'Company J', $3)", [H, J, now]);
-      await admin.query("insert into public.company_domains (tenant_id, id, domain, challenge, status, created_by_name, created_ms, updated_ms) values ($1, 'DOM-h0000001', 'sso-h.example.test', $3, 'Verified', 'Someone', $4, $4), ($2, 'DOM-j0000001', 'sso-j.example.test', $3, 'Pending', 'Someone', $4, $4)", [H, J, "c".repeat(32), now]);
+      await admin.query("insert into public.company_domains (tenant_id, id, domain, challenge, status, created_by_name, created_ms, updated_ms, verified_ms) values ($1, 'DOM-h0000001', 'sso-h.example.test', $3, 'Verified', 'Someone', $4, $4, $4), ($2, 'DOM-j0000001', 'sso-j.example.test', $3, 'Pending', 'Someone', $4, $4, null)", [H, J, "c".repeat(32), now]);
     });
     it("finds the company of a Verified domain only, for the server only", async () => {
       const dir = new PgDirectory(app);
