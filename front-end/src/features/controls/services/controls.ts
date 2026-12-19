@@ -202,4 +202,9 @@ export function assignControlOwnerDemo(id: string, owner: string) {
 /** Adopts controls from the shared library, owned by a member. */
 export const adoptControls = (ids: string[], ownerId: string) => post<{ added: string[] }>("/controls/adopt", { ids, ownerId });
 /** A manual test's result, recorded by the person who checked (with a note on what they checked). */
-export const recordTestResult = (id: string, result: string, note: string) => post<boolean>(`/tests/${encodeURIComponent(id)}/result`, { result, note });
+export const recordTestResult = (id: string, result: string, note: string, extra: { evidenceId?: string; population?: number; sample?: number } = {}) =>
+  post<{ pending: boolean }>(`/tests/${encodeURIComponent(id)}/result`, { result, note, ...extra });
+/** Phase 4c: a second person confirms or returns a Pass waiting for sign-off. */
+export const signOffTest = (id: string, decision: "confirm" | "return", note: string) => post<boolean>(`/tests/${encodeURIComponent(id)}/signoff`, { decision, note });
+/** Phase 4c: how often a manual test is due. */
+export const setTestFrequency = (id: string, frequency: string) => post<{ nextDue: string | null }>(`/tests/${encodeURIComponent(id)}/frequency`, { frequency });

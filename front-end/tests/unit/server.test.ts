@@ -71,7 +71,7 @@ describe("sign-in with MFA", () => {
     const a = await account("alex.kim@company.example");
     expect(a.codes.length).toBe(10);
     const s = await call("GET", "auth/session", {}, { cookie: a.cookie });
-    expect(s.body).toEqual({ roleId: "employee", who: "Alex Kim", company: { ref: "acme-eu", name: "Acme Test Co" }, companies: [{ ref: "acme-eu", name: "Acme Test Co", role: "employee" }], timeZone: { user: null, company: null } });
+    expect(s.body).toEqual({ roleId: "employee", who: "Alex Kim", company: { ref: "acme-eu", name: "Acme Test Co" }, companies: [{ ref: "acme-eu", name: "Acme Test Co", role: "employee" }], timeZone: { user: null, company: null }, duties: [] });
     const res = await signIn("alex.kim@company.example"); expect(res.cookies![0]).toMatch(/HttpOnly; Secure; SameSite=Strict/);
     expect([...store.sessions.values()].every((x) => x.idHash.length === 64 && x.idHash !== a.cookie)).toBe(true); // only a hash is stored
     expect(JSON.stringify(store.recovery)).not.toContain(a.codes[0]);
@@ -394,7 +394,7 @@ describe("companies: sessions belong to one company, roles come from memberships
 
 describe("role changes, invitations and four-eyes requests (slice 2c)", () => {
   const roleOf = (id: string, t = ACME) => dir.memberships.find((m) => m.tenantId === t && m.userId === id)?.role;
-  const list = async (cookie: string) => (await call("GET", "team/approvals", {}, { cookie })).body as { id: string; status: string; block: string | null; mine: boolean; title: string }[];
+  const list = async (cookie: string) => (await call("GET", "team/approvals", {}, { cookie })).body as { id: string; status: string; block: string | null; mine: boolean; title: string; assisted: boolean }[];
 
   it("employee-level roles change at once; nobody changes their own; another company's member is not found; only known roles", async () => {
     const GLOBEX = dir.addCompany("globex-uk", "Globex Test Ltd");
@@ -414,7 +414,12 @@ describe("role changes, invitations and four-eyes requests (slice 2c)", () => {
   it("granting admin or owner needs a second admin: never the requester or the member, and the change applies only on approval", async () => {
     const jordan = await account("jordan@company.example", "admin", "Jordan Avery");
     const alex = await account("alex.kim@company.example");
-    expect((await call("POST", `team/members/${alex.id}/role`, { role: "owner" }, { cookie: jordan.cookie })).body).toEqual({ error: "No eligible second admin (not you, not the member) to approve this." });
+    // with no second admin, Selvara platform staff decide it (platform-assisted, migration 0034); no company member can
+    const solo = await call("POST", `team/members/${alex.id}/role`, { role: "owner" }, { cookie: jordan.cookie });
+    expect([solo.status, (solo.body as { assisted: boolean }).assisted]).toEqual([202, true]);
+    const soloId = (solo.body as { id: string }).id;
+    expect((await list(jordan.cookie)).find((x) => x.id === soloId)!.assisted).toBe(true);
+    expect((await call("POST", `team/approvals/${soloId}/withdraw`, {}, { cookie: jordan.cookie })).body).toEqual({ status: "Withdrawn" });
     const casey = await account("casey@company.example", "admin", "Casey Morgan");
     const req = await call("POST", `team/members/${alex.id}/role`, { role: "owner" }, { cookie: jordan.cookie });
     expect(req.status).toBe(202); const id = (req.body as { id: string }).id;
@@ -578,7 +583,7 @@ describe("Admin Console (slice 3a): elevation, companies through four-eyes, plat
     clock += 15 * 60_000 + 1; // runs out by itself (the session's idle limit is 15 minutes too, so sign in again)
     const st = await call("POST", "auth/sign-in", { email: "dana@platform.example", password: PW }); expect(st.status).toBe(200);
     expect(((await call("GET", "admin/elevation", {}, { cookie: dana.cookie })).status)).toBe(401);
-    expect(await plat.elevation(dana.id, clock)).toBeNull();
+    expect(await plat.elevation(dana.id, clock, null)).toBeNull();
     const e = store.auditLog.find((x) => x.action === "platform.elevation.started")!;
     expect([e.space, e.tenantId, e.actorId, e.target]).toEqual(["admin", null, dana.id, expect.stringMatching(/^15 minutes; ticket OPS-101; reason: Customer onboarding for a new contract; passkey confirmed with user verification \(/)]); // GAP-084
   });

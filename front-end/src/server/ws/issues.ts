@@ -11,7 +11,7 @@ import {
   ISSUE_CLOSE_TTL_H, ISSUE_SEVERITIES, ISSUE_STATES, isHighSeverity, isoDayOf, issueCoreBlock, issueDeleteBlock, issueDueText, issueWriteBlock, localDayOf, roleBlock,
 } from "@/lib/rulesWs";
 import type { Deps } from "../types";
-import { approvalsView, invalid, membersOf, missing, modAllowed, namesOf, ok, refuse, str, sweepApprovals, txt, wsRoute, type Member, type WsHelpers } from "./common";
+import { approvalsView, invalid, membersOf, missing, modAllowed, namesOf, ok, refuse, str, sweepApprovals, txt, wsRoute, type Member, type WsHelpers, baseOf } from "./common";
 import { workOwner } from "./risk";
 import type { Actor, Rec, WsTx } from "./store";
 
@@ -192,7 +192,7 @@ export function issueRoutes(h: WsHelpers) {
     const x = rec.data; const me = t.actor; const a = await pendingOf(t, x); if (!a) invalid("No closure is awaiting verification.");
     const decision = str(b.decision, 10); if (decision !== "verify" && decision !== "reject") invalid("Choose verify or reject.");
     refuse([x.ownerId, x.closure!.byId].includes(me.id) ? "Segregation of duties: the verifier cannot be the assignee, the owner or the person who proposed the closure." : null);
-    refuse(approvalBlock({ key: me.id, base: me.role }, { status: a!.status, expiresAt: a!.expiresAt, approverRoles: a!.approverRoles, requestedBy: a!.requestedBy, forbid: a!.forbid, votes: a!.votes.map((v) => v.by) }, t.now));
+    refuse(approvalBlock({ key: me.id, base: baseOf(me, a!) }, { status: a!.status, expiresAt: a!.expiresAt, approverRoles: a!.approverRoles, requestedBy: a!.requestedBy, forbid: a!.forbid, votes: a!.votes.map((v) => v.by) }, t.now));
     const note = txt(b.note, 500); if (note.length < 10) invalid("A verification note of at least 10 characters is required.");
     if (decision === "reject") {
       await t.setApproval(a!.id, "Rejected", note); await t.audit("approval.issue.close.rejected", `${a!.title} (${a!.id}); reason: ${note}`, "Approval");

@@ -1,0 +1,56 @@
+/* Server-only. SSO phase S3: enforcing single sign-on, and the break-glass admins (docs/architecture/SSO_SCIM_PLAN.md section 4.5, decision D6;
+   SOD_MATRIX section 38; CONTROLS AUTH-25). Draft for security review.
+   - `sso.enforce` (governance): off, the verified domains, or everyone. Every change needs a second admin. Turning it on needs the plan, an
+     active connection that a company admin has signed in through, and at least one break-glass admin; this is checked when it is asked for
+     and again when it is approved.
+   - While it is in force, a password sign-in (or a company switch from a session that did not come through the company's connection) is
+     refused for the people it covers; a person in several companies is signed in to one that does not require it, if any.
+   - Break-glass: up to two named company admins keep their password and second step; each use is audited, logged as a security event and
+     every other admin is told.
+   - It is suspended while the connection is not active or the plan does not include single sign-on: nobody is locked out by turning the
+     connection off. Sessions already open are not ended when it is turned on; they end at their idle or absolute limit. */
+import { settingOf } from "@/lib/governance";
+import { inVerifiedDomain } from "@/lib/ssoDomains";
+import type { Deps } from "../types";
+import { billingAccountOf, ssoEntitled } from "../entitlement";
+import { governanceIn } from "../ws/common";
+import { logSecurityEvent } from "../errors";
+import { connectionOf, type SsoConnection } from "./connection";
+
+export const SSO_REQUIRED = "Your company signs in with single sign-on. Choose Use single sign-on.";
+export const BREAK_GLASS_MAX = 2;
+export type Enforce = "off" | "domain" | "all";
+
+export async function enforceOf(d: Deps, tenantId: string): Promise<Enforce> {
+  return settingOf<Enforce>(await governanceIn(d, { tenantId, id: "" }), "sso.enforce");
+}
+/** Whether this person must sign in to this company through its connection: null when not (enforcement off or suspended, or the person is
+ *  outside the verified domains under "domain"); otherwise the connection, and whether the person is a break-glass admin (who may use their
+ *  password, which is then alerted). */
+export async function ssoRequirement(d: Deps, tenantId: string, p: { id: string; email: string }, ip: string): Promise<{ conn: SsoConnection; breakGlass: boolean } | null> {
+  const enforce = await enforceOf(d, tenantId); if (enforce === "off") return null;
+  const conn = await connectionOf(d, tenantId, ip); if (!conn || conn.status !== "Active") return null;
+  if (!ssoEntitled(await billingAccountOf(d, { tenantId, id: "" }))) return null;
+  if (enforce === "domain" && !inVerifiedDomain(p.email, await d.dir.domains(tenantId, ""))) return null;
+  const m = await d.dir.membership(tenantId, p.id);
+  const breakGlass = !!conn.breakGlass?.some((b) => b.userId === p.id) && m?.status === "Active" && m.role === "admin";
+  return { conn, breakGlass };
+}
+
+/** Why single sign-on cannot be required now (null: it can). Checked when asked for and again when a second admin approves. */
+export async function enforceBlock(d: Deps, tenantId: string, ip: string): Promise<string | null> {
+  if (!ssoEntitled(await billingAccountOf(d, { tenantId, id: "" }))) return "Single sign-on is not in your plan.";
+  const conn = await connectionOf(d, tenantId, ip);
+  if (!conn || conn.status !== "Active") return "Turn single sign-on on first (Team & Rules › Single sign-on).";
+  if (!conn.adminSignIn) return "A company admin must sign in through single sign-on once before it can be required.";
+  const admins = new Set((await d.dir.members(tenantId, "", "Active")).filter((m) => m.role === "admin").map((m) => m.userId));
+  if (!conn.breakGlass?.some((b) => admins.has(b.userId))) return "Name at least one break-glass admin first (Team & Rules › Single sign-on), so an outage of the identity provider cannot lock the company out.";
+  return null;
+}
+
+/** A break-glass admin signed in (or switched in) with their password while single sign-on is required. */
+export async function breakGlassUsed(d: Deps, tenantId: string, p: { id: string; person: string }, ip: string, how: string, audit: (action: string, target: string) => Promise<void>, notify: (userId: string, text: string) => Promise<void>) {
+  await audit("sso.breakglass.used", `${p.person} ${how} with their password while single sign-on is required (break-glass)`);
+  logSecurityEvent({ event: "auth.sso.break-glass", ip, userId: p.id }, d.now());
+  for (const m of await d.dir.members(tenantId, "", "Active")) if (m.role === "admin" && m.userId !== p.id) await notify(m.userId, `${p.person} ${how} with their password, as a break-glass admin, while single sign-on is required. If this was not expected, check with them and review the audit log.`);
+}

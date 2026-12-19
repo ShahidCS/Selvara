@@ -6,7 +6,7 @@ import { ApiServer, settle } from "./apiServer";
    stand-ins (apiServer.ts): a staged risk import shows its approver a field-level diff served by the server (GET ws/risk-imports/:id): for an
    updated risk each field that changes with its current and imported value and the unchanged fields counted, a plain warning when the risk
    changed after staging, every value of a new risk, people by name, the file, who staged it and when. The approver then approves and the
-   server applies what was shown. A Control, Policy and Risk Owner, who cannot decide it, is offered no Review changes. Synthetic people and
+   server applies what was shown. A Process Owner, who cannot decide it, is offered no Review changes. Synthetic people and
    company only. */
 const push = (page: Page, to: string) => page.evaluate((p) => (window as unknown as { next: { router: { push: (u: string) => Promise<boolean> } } }).next.router.push(p), to);
 const DEV_ONLY = /_clientMiddlewareManifest/;
@@ -43,7 +43,7 @@ test("the approver reviews a staged import field by field, then approves it", as
   // the register changes after the file was staged: the diff must show the risk's value now, and say so
   await ok(api, "POST", "ws/risks/RK-01/scores", { scores: { ri: 3 } }, casey.cookie);
 
-  // a Control, Policy and Risk Owner sees the pending import but cannot decide it, so is offered no diff (and the server refuses one)
+  // a Process Owner sees the pending import but cannot decide it, so is offered no diff (and the server refuses one)
   const o = await as(browser, api, owen.cookie, "/ws/risk");
   await o.page.getByRole("tab", { name: "Register" }).click();
   const oPanel = o.page.getByRole("region", { name: "Pending imports" });

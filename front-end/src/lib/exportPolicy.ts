@@ -32,11 +32,15 @@ export const DEFAULT_EXPORT_ROLES: readonly string[] = ["admin", "owner", "audit
 /** A module whose default is narrower than D8's. GAP-068 (owner decision 13): an Owner opens the AI Assistant for its decisions, so exporting
  *  its agents stays with a Company Admin until a company widens it (a second company admin approves, as for any widening). */
 export const MODULE_DEFAULT_EXPORT_ROLES: Readonly<Record<string, readonly string[]>> = { assistant: ["admin"] };
-/** The default export roles of one module. */
-export const defaultExportRoles = (mod: string): readonly string[] => MODULE_DEFAULT_EXPORT_ROLES[mod] ?? DEFAULT_EXPORT_ROLES;
+/** The default export roles of one module. Phase 4b (review section 1.1 item 10): on the Regulated plan the External Auditor is not in any
+ *  default (they read within their engagement and ask for files); the company can add them, with a second company admin's approval. */
+export const defaultExportRoles = (mod: string, tier?: "standard" | "regulated"): readonly string[] => {
+  const base = MODULE_DEFAULT_EXPORT_ROLES[mod] ?? DEFAULT_EXPORT_ROLES;
+  return tier === "regulated" ? base.filter((r) => r !== "auditor") : base;
+};
 /** The roles a company admin may give the export permission to (vendors and Trust Center viewers never export). */
 export const EXPORT_ROLES: readonly string[] = ["admin", "owner", "auditor", "analyst", "employee"];
-export const EXPORT_ROLE_LABEL: Record<string, string> = { admin: "Company Admin", owner: "Control, Policy and Risk Owner", auditor: "External Auditor", analyst: "Risk Analyst", employee: "Member" };
+export const EXPORT_ROLE_LABEL: Record<string, string> = { admin: "Company Admin", owner: "Process Owner", auditor: "External Auditor", analyst: "Risk Analyst", employee: "Member" };
 /** The company's export permissions as stored: module id → the roles that may export it. A module that is absent has the default. */
 export type ExportSettings = Record<string, string[]>;
 export const EXPORT_WIDEN_KIND = "export.permission.widen";
@@ -71,15 +75,15 @@ export function roleOpens(role: string, mod: string): boolean { const m = MODS[b
 export const exportRoleChoices = (mod: string) => EXPORT_ROLES.filter((r) => roleOpens(r, mod));
 
 /** The roles that may export a module now, from the company's settings (default when absent); always includes the company admin. */
-export function exportRolesOf(s: ExportSettings | null | undefined, mod: string): string[] {
-  const set = Array.isArray(s?.[mod]) ? s![mod] : defaultExportRoles(mod);
+export function exportRolesOf(s: ExportSettings | null | undefined, mod: string, tier?: "standard" | "regulated"): string[] {
+  const set = Array.isArray(s?.[mod]) ? s![mod] : defaultExportRoles(mod, tier);
   const choices = exportRoleChoices(mod);
   return EXPORT_ROLES.filter((r) => r === "admin" || (set.includes(r) && choices.includes(r)));
 }
 /** Whether this role may export this module (the module must open for the role too). Deny by default. */
-export function canExportModule(s: ExportSettings | null | undefined, role: string, mod: string): boolean {
+export function canExportModule(s: ExportSettings | null | undefined, role: string, mod: string, tier?: "standard" | "regulated"): boolean {
   const r = baseRoleOf(role);
-  return EXPORT_MODULE_IDS.includes(mod) && roleOpens(r, mod) && exportRolesOf(s, mod).includes(r);
+  return EXPORT_MODULE_IDS.includes(mod) && roleOpens(r, mod) && exportRolesOf(s, mod, tier).includes(r);
 }
 /** A requested list of roles, cleaned: known export roles that open the module, the company admin always included. Null when not a list. */
 export function exportRolesInput(v: unknown, mod: string): string[] | null {

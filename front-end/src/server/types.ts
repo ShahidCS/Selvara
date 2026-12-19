@@ -1,7 +1,8 @@
 /* Server-only. Interfaces the auth handlers depend on, so they run against Supabase in production and against an in-memory stand-in in tests. */
 /** A person (profiles). Their access comes from memberships and platform_staff, never from the profile (profiles.role was dropped in 0005). */
 export interface Profile { id: string; email: string; person: string; status: "Pending" | "Active" | "Rejected" | "Erased"; requestedAt: number; decidedBy?: string; reason?: string }
-export interface SessionRow { idHash: string; userId: string; device: string; ip: string; createdAt: number; lastSeen: number; expiresAt: number; revokedAt?: number; revokedWhy?: string; /** The company this session works in (null for platform staff). */ tenantId?: string | null }
+export interface SessionRow { idHash: string; userId: string; device: string; ip: string; createdAt: number; lastSeen: number; expiresAt: number; revokedAt?: number; revokedWhy?: string; /** The company this session works in (null for platform staff). */ tenantId?: string | null;
+  /** SSO phase S2b (0042): how the person proved who they are first, and the company connection a single sign-on session came through. */ authMethod?: "password" | "sso" | null; ssoConnection?: string | null }
 /** An in-app notice for one person. Phase 4a (migration 0027): the company it is about (null or absent: the person's own account), the
  *  internal page of its record, and when the person marked it read (null or absent: unread). */
 export interface NoticeRow { id: string; userId: string; at: number; text: string; tenantId?: string | null; link?: string | null; readAt?: number | null }
@@ -20,6 +21,9 @@ export interface RecoveryRow { userId: string; salt: string; hash: string; usedA
 export interface AuthProvider {
   /** Password check. Returns tokens for a short-lived Supabase session (used only for the MFA step, then signed out). */
   signInWithPassword(email: string, password: string): Promise<{ userId: string; access: string; refresh: string } | null>;
+  /** SSO phase S2b: a short-lived session for a person whose identity provider already proved who they are (no password), used only for the
+   *  second step and then signed out, as after a password. Null when the account cannot sign in (blocked, unknown). */
+  sessionFor(userId: string): Promise<{ access: string; refresh: string } | null>;
   verifiedTotpFactor(t: { access: string; refresh: string }): Promise<string | null>;
   enrollTotp(t: { access: string; refresh: string }, label: string): Promise<{ factorId: string; secret: string; uri: string }>;
   verifyTotp(t: { access: string; refresh: string }, factorId: string, code: string): Promise<boolean>;
@@ -68,6 +72,8 @@ export interface Store {
   sessionByHash(h: string): Promise<SessionRow | null>;
   updateSession(h: string, patch: Partial<SessionRow>): Promise<void>;
   sessionsOf(userId: string): Promise<SessionRow[]>;
+  /** SSO phase S2b: ends every open session that came through this connection (it was disabled); returns how many. */
+  revokeSsoSessions(connection: string, why: string, at: number): Promise<number>;
   insertNotice(n: NoticeRow): Promise<void>;
   noticesOf(userId: string, limit: number): Promise<NoticeRow[]>;
   /** Phase 4a: the person's notices for the session's company and their account notices (tenantId null: account notices only), newest first,
@@ -97,6 +103,9 @@ export interface Deps { auth: AuthProvider; store: Store; dir: import("./directo
   /** Group 8b: email delivery (undefined: from the environment; null: none, the "not configured" state). */ mail?: import("./mail").Mailer | null;
   /** WS5: the malware scanner (server/upload/scanner.ts; absent or null: not configured, uploads record "Not scanned") and how it is set up, for GET system/ready. */
   scanner?: import("./upload/scanner").Scanner | null; scannerState?: import("./upload/scanner").ScannerState;
+  /** SSO phase S1: the TXT records at a DNS name (undefined: Node's resolver, server/domains.ts). Tests use a stand-in. */ txt?: (host: string) => Promise<string[][]>;
+  /** SSO phase S2b: the network the OpenID Connect relying party uses (undefined: the pinned https fetch, server/sso/oidc.ts). Tests use a stand-in identity provider. */ ssoFetch?: import("./sso/oidc").OidcFetch;
+  /** SSO phase S2: SAML through Supabase Auth (server/sso/saml.ts); absent: SAML connections are refused. Tests use MemorySaml. */ saml?: import("./sso/saml").SamlBroker;
   /** CSP violation reports (cspReport.ts, migration 0012); absent: reports are accepted and dropped. */ csp?: import("./cspReport").CspReports;
   /** The retention purge job's secret (purge.ts; undefined: CRON_SECRET from the environment; null: not configured). */ cronSecret?: string | null;
   /** LOG-05: the signed audit checkpoint's keys and email (checkpoint.ts); each undefined: from the environment; null: not set. Tests use keys made at test time. */

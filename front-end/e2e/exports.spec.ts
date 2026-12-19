@@ -78,11 +78,11 @@ test("Team & Rules: a company admin narrows who may export at once; widening wai
   await gotoModule(p, "/ws/team");
   await p.getByRole("tab", { name: "Export permissions" }).click();
   const t = p.getByRole("table", { name: "Export permissions" });
-  await expect(t).toContainText("Company Admin, Control, Policy and Risk Owner, External Auditor");
+  await expect(t).toContainText("Company Admin, Process Owner, External Auditor");
   await p.getByRole("button", { name: "Change who may export Controls" }).click();
   await p.getByRole("dialog").getByLabel("External Auditor").uncheck();
   await p.getByRole("dialog").getByRole("button", { name: "Save" }).click();
-  await expect(t.getByRole("row", { name: /^Controls/ })).toContainText("Company Admin, Control, Policy and Risk Owner");
+  await expect(t.getByRole("row", { name: /^Controls/ })).toContainText("Company Admin, Process Owner");
   await expect(t.getByRole("row", { name: /^Controls/ })).not.toContainText("External Auditor");
   await p.getByRole("button", { name: "Change who may export Controls" }).click();
   await p.getByRole("dialog").getByLabel("Risk Analyst").check();

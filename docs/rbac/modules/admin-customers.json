@@ -327,7 +327,7 @@
       "sources": [
         {
           "file": "front-end/src/server/admin.ts",
-          "find": "\"GET admin/companies\": companyList, \"POST admin/companies\": companyCreate, \"POST admin/companies/:ref/:action\": companyAction,",
+          "find": "\"GET admin/companies\": companyList, \"POST admin/companies\": companyCreate,",
           "what": "company routes"
         },
         {

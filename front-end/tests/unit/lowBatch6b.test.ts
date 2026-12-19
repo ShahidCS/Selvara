@@ -155,7 +155,7 @@ describe("the demonstration follows the same rules", () => {
   it("GAP-020: a Company Admin names another approver for an approved version, never themselves or the author", async () => {
     DATA.policies.push({ id: "POL-D20", name: "Demo retention", status: "Approved", ver: "1.0", owner: "Casey Morgan", creator: "Casey Morgan", review: "", body: "Keep records for seven years.",
       versions: [{ ver: "1.0", name: "Demo retention", status: "Approved", body: "Keep records for seven years.", note: "First version", cycle: 12, author: "Casey Morgan", editors: ["Casey Morgan"], lastEditor: "Casey Morgan", createdAt: "2026-01-01",
-        approver: "Owen Hart", approverRole: "Control, Policy and Risk Owner", approvedBy: "Owen Hart", approvedAt: "2026-01-02", effective: "2026-01-02" }],
+        approver: "Owen Hart", approverRole: "Process Owner", approvedBy: "Owen Hart", approvedAt: "2026-01-02", effective: "2026-01-02" }],
       changeLog: [], exceptions: [], mappedControls: [], acceptance: { required: 0, done: 0 } });
     const p = DATA.policies.find((x: { id: string }) => x.id === "POL-D20");
     expect(whyCannotChangeApprover(p)).toBeNull();

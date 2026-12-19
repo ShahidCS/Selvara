@@ -46,7 +46,7 @@ export const noExportPermission = (mod: string) => `You don't have permission to
  *  step-up the company's setting decides, or null for documents that never need one. A presented token is used up. */
 export async function exportCheck(d: Deps, r: Req, c: Ctx & { actor: Actor }, mod: string, item: string | null): Promise<{ refused: Res } | { stepUp: boolean }> {
   const { settings, stepUp } = await d.ws.tx(c.actor, d.now(), async (t) => ({ settings: await exportSettingsOf(t), stepUp: await stepUpSettingsOf(t) }));
-  if (!canExportModule(settings, c.actor.role, mod)) return { refused: { status: 403, body: { error: noExportPermission(mod) } } };
+  if (!canExportModule(settings, c.actor.role, mod, c.actor.tier)) return { refused: { status: 403, body: { error: noExportPermission(mod) } } };
   const need = item !== null && needsStepUp(stepUp, item);
   if (need && !(await consumeStepUp(d, c, exportPurpose(item!), r.body.stepUp, sha256Hex))) {
     logSecurityEvent({ event: "export.step_up.required", route: r.route ?? "", status: 403, ip: r.ip, userId: c.actor.id }, d.now());

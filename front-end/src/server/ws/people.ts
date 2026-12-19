@@ -25,7 +25,8 @@ import { WsConflict, type Actor, type Rec, type WsTx } from "./store";
 import { removePasskeysOnReset } from "../mfaReset";
 
 export interface Contractor { id: string; name: string; role: string; dept: string; contractor: true; addedBy: string; addedAt: number }
-export interface Grant { id: string; userId: string | null; user: string; system: string; level: string; status: string; granted: string; source?: string }
+export interface Grant { id: string; userId: string | null; user: string; system: string; level: string; status: string; granted: string; source?: string;
+  /** Phase 3a: a privileged grant ends then (UTC ms; access.privilegedDays), set by the scheduler (job 16); `warnedFor`: the holder was told for it */ until?: number; warnedFor?: number }
 export const NOT_CONNECTED = "Not connected";
 const POSTURE = { antivirus: NOT_CONNECTED, encryption: NOT_CONNECTED, screenLock: NOT_CONNECTED, passwordMgr: NOT_CONNECTED, os: NOT_CONNECTED };
 

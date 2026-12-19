@@ -51,10 +51,13 @@ export function validateBoardEvidence(e: Partial<BoardEvidenceInput> | undefined
 }
 
 /** Acceptance expiry: a real date, after today and at most 12 months (365 days) ahead. */
-export function validateAcceptExpiry(until: string, now: Date = new Date()): string | null {
+/** Days in `months` for an acceptance (12 months = 365 days, as before the registry). */
+export const acceptDays = (months: number) => Math.round((months * 365) / 12);
+/** `months`: the company's longest acceptance (governance setting risk.maxAcceptanceMonths, migration 0035; 12 when none). */
+export function validateAcceptExpiry(until: string, now: Date = new Date(), months = 12): string | null {
   if (!isIsoDate(until)) return "Enter a valid date.";
   if (until <= isoShift(0, now)) return "The acceptance expiry must be in the future.";
-  const max = isoShift(365, now);
-  if (until > max) return "Acceptance cannot exceed 12 months (" + max + ").";
+  const max = isoShift(acceptDays(months), now);
+  if (until > max) return `Acceptance cannot exceed ${months} months (${max}).`;
   return null;
 }

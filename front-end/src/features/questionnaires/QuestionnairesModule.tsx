@@ -110,7 +110,7 @@ function QuestionnairesList() {
     body = (
       <>
       <div style={{ padding: "12px 12px 0" }}><ApprovalsPanel prefix="q." title="Questionnaires awaiting review before sending" review={reviewSend} /></div>
-      <DataTable<Quest> id="questionnaires" label="Questionnaires" export={exportQ} rows={DATA.questionnaires} rowKey={(q) => svc.qidOf(q)} columns={flightCols} searchText={(q) => String(q.name)}
+      <DataTable<Quest> id="questionnaires" label="Questionnaires" export={exportQ} rows={DATA.questionnaires.filter(svc.qVisible)} rowKey={(q) => svc.qidOf(q)} columns={flightCols} searchText={(q) => String(q.name)}
         tabs={["Not started", "In progress", "Complete"].map((st) => ({ key: st, label: st === "Complete" ? "Completed" : st, match: (q: Quest) => q.status === st }))}
         onOpen={(q) => go(`/ws/questionnaires/${encodeURIComponent(svc.qidOf(q))}`)} />
       </>

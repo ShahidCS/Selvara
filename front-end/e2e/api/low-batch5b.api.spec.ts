@@ -38,7 +38,10 @@ test("GAP-006: Run now stamps Last evaluated and leaves Result recorded alone", 
   const lee = await api.member("lee@northwind.example", "analyst", "Lee Park");
   await ok(api, "POST", "ws/controls/adopt", { ids: ["GOV-1"], ownerId: casey.id }, jordan.cookie);
   const id = String((await ok(api, "POST", "ws/tests", { name: "Board minutes check", control: "GOV-1", source: "Manual" }, jordan.cookie)).id);
-  await ok(api, "POST", `ws/tests/${id}/result`, { result: "Pass", note: "Minutes for Q3 approved" }, lee.cookie);
+  // phase 4c: a Pass names accepted evidence linked to the control, accepted by someone other than the tester
+  const ev = String((await ok(api, "POST", "ws/evidence", { name: "Q3 board minutes", type: "Record", controls: ["GOV-1"] }, jordan.cookie)).id);
+  await ok(api, "POST", `ws/evidence/${ev}/review`, { decision: "Accepted" }, casey.cookie);
+  await ok(api, "POST", `ws/tests/${id}/result`, { result: "Pass", note: "Minutes for Q3 approved", evidenceId: ev }, lee.cookie);
   const s = await as(browser, api, lee.cookie, `/ws/controls/test/${id}`);
   await expect(dd(s.page, "Last evaluated")).toHaveText("Not since the result", { timeout: 30_000 });
   const recorded = await dd(s.page, "Result recorded").textContent();

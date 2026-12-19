@@ -97,6 +97,36 @@ Answers to the three questions that were still open, the two proposed readings a
 | 9 | The full vendor question set has **40** questions in 10 domains, as the TPRM board's questions are written (`SPEC_BOARDS.md` said 41 in 11; no 41st question is added) | ShahidCS/Selvara#260, as merged; the owner confirmed 40 on 2026-12-07 |
 | 10 | Custom vendor questions (the paid add-on of 4): a price on the rate card (changing prices already needs a second super admin); an elevated super admin turns it on for a company in the Admin Console, audited; then a Company Admin adds, edits or retires the company's own questions, audited, and they are added to every questionnaire sent from then on. Turning it off keeps the questions but stops adding them; questionnaires already sent keep theirs. Without it, adding questions is refused (deny by default) | Design approved by the owner on 2026-12-07. ShahidCS/Selvara#263, as merged: the add-on's monthly price is set through the four-eyes price change (no price, no add-on); the switch needs a reason, a ticket and an Active company, and is written to the platform's log and the company's; questions are limited to 10 to 500 characters with at most 50 active; each add-on that is on is its own invoice line from the next invoice. To ship in the release after 0.4.19 |
 
+## Role journeys review (owner decisions, 2026-12-17 and 2026-12-18)
+
+Answers to the questions in [ROLE_JOURNEYS_REVIEW.md](ROLE_JOURNEYS_REVIEW.md) (sections 11 and 13). Like the rest of `SOD_MATRIX.md`, the SoD readings are drafts for qualified compliance review. The owner approved the protected-file changes these need: `roles.json`, `rbac.ts`, `sod.ts`, `approvals.ts` and the cron entry in `vercel.json`. Watermarking (phase 3) may add `pdf-lib`.
+
+| # | Decision | Implementation |
+|---|---|---|
+| 1 | Selvara serves both mid-market SaaS and regulated financial institutions, **tiered by plan** (Standard and Regulated) | Settings registry (13): the plan tier sets defaults and, in Regulated, the least strict value allowed |
+| 2 | **Split the roles** as proposed in section 9 of the review | Phase 2. Slice 2a (migration 0037, `lib/duties.ts`): the stored role is kept as a preset of duties and extra duties are added per member, rather than renaming the stored role ids (13.3), so every existing rule keeps working while the finer rules move to duties. Slices 2b (rules that read duties) and 2c (personas, labels, role-aware homes) follow |
+| 3 | **Company Owner:** the person a company is created for (the first admin) is its Company Owner, and adds and invites the others. Exactly one at a time; transferring the role needs a second person | Phase 1 (migration 0034): a designation on an active company admin membership, so every Company Admin right still applies |
+| 4 | **Deputy Company Owner:** at most one, a different active company admin, for continuity. If the Company Owner leaves or is demoted, the deputy becomes Company Owner, audited, and every admin is notified | Phase 1 (migration 0034) |
+| 5 | **Platform-assisted approval:** while a company has no eligible second approver, an elevated platform super admin decides its privileged **people decisions** (inviting or granting admin, owner, Billing admin), seeing only the request. It is never used for workspace configuration (integrations, API keys, AI, trusted networks), which waits for a second company admin. It applies only while no eligible company approver exists, and is flagged in the platform log and the company log | Phase 1 |
+| 6 | **Every policy choice is configurable** per company, by the Company Owner (Team & Rules) and by an elevated super admin per company (Admin Console), within the plan tier's limits. Tightening is one person; loosening is four-eyes. Fixed for every tier: no self-approval, reviewer ≠ contributor, requester and subject never decide, audit logging, four-eyes on loosening a setting, read before acknowledging, tenant isolation | Phase 1 (registry, risk settings first), later phases add the rest of the catalogue (review section 13.2) |
+| 7 | The Company Owner may **delegate** managing settings to other company admins, and take the delegation back | Phase 1 |
+| 8 | The accountable risk owner may accept their own risk: **a setting** (Never, With second-line concurrence, Alone) | Phase 1 (registry key `risk.ownerMayAccept`) |
+| 9 | **All schedules** in review section 13.4 exist at go-live, from one scheduler | Phase 1 (migration 0036, `server/scheduler.ts`): hourly `/api/cron/tick` with jobs 2, 4, 5, 6, 7, 9, 10, 11 and 21; jobs 1, 3 and 8, and manager escalation in job 10, need new fields and follow with them |
+| 10 | Outside-access expiry and watermarking: as recommended in review sections 13.5 and 13.6 | Phase 3: 3a expiries and jobs 16-20 (migration 0038, `server/expiryJobs.ts`); 3b stamped downloads (`server/watermark.ts`, `pdf-lib`); 3c the versioned NDA record (`trust.ndaMonths`) and vendor collaborators; 3d jobs 12-15 (`server/reviewJobs.ts`, `access.recertMonths`). Jobs 1, 3 and 8 still wait for their data |
+| 11 | **Email:** each company chooses its sender: the platform's preconfigured provider, or its own mail service (Microsoft 365, Google Workspace, or another SMTP or API service). Credentials are never stored in plain text or shown again | Recorded; the per-company mail setting is designed with the notifications work (phase 1 keeps the platform provider) |
+
+## Single sign-on and SCIM (owner decisions, 2026-12-18)
+
+Answers to section 9 of [SSO_SCIM_PLAN.md](SSO_SCIM_PLAN.md). The security rules are drafts for security and compliance review.
+
+| # | Decision | Implementation |
+|---|---|---|
+| 1 | SSO and SCIM on the **Professional and Enterprise** plans (changes ADR-020, which made them Enterprise-only) | Plan entitlement check on the server; ADR-020 amendment; Supabase bills SSO users above 50 a month (USD 0.015 each), to be reflected in Professional pricing |
+| 2 | **SAML and OIDC together** in the first release | SAML through Supabase; Selvara is the OIDC relying party (new dependency, to be approved by name: recommended `openid-client`, MIT) |
+| 3 | SCIM **Users and Groups with role mapping** | Groups map to non-privileged roles directly; Admin and Company Owner through approval; never External Auditor or Vendor contact |
+| 4 | **Selvara's second factor after SSO by default**; a company may trust its IdP's MFA only when the IdP proves it sends an MFA indication; admins on the Regulated tier always use Selvara's factor | Setting `sso.mfa` |
+| 5 | **`openid-client` approved** as the OIDC relying-party library (owner, 2026-12-18) | Added in phase S2b, not before; licence and advisory check when added; Dependabot manages its version |
+
 ## Still open (need an owner answer)
 Nothing at the moment.
 

@@ -8,7 +8,7 @@
    Passwords are compared as salted SHA-256 hashes here; the server uses a slow KDF (Argon2id). Rules: docs/security/SOD_MATRIX.md section 12. */
 import { clearSessionWidths } from "./columnWidths";
 import { nameBlock, normaliseName } from "./rules";
-import { ROLES, roleOf, setSessionPerson } from "./rbac";
+import { ROLES, roleOf, setDutyMods, setSessionPerson } from "./rbac";
 import { newSecret, otpauthUri, verifyTotp } from "./totp";
 import { checkRegistration, newChallenge, verifyAssertion, type StoredPasskey } from "./webauthn";
 import { generateRecoveryCodes } from "./me";
@@ -298,7 +298,7 @@ export function signOut(audit = true) {
   if (elevationActive()) endElevation("ended", "on sign-out"); // privileged access never outlives the session
   if (audit && appStore.get().signedIn) logAuth("auth.signed_out");
   endCurrentSession(); clearRecentAuth(); setWelcome(null);
-  setSessionPerson(null); clearSessionWidths(); // I3: resized table columns last for one session only
+  setSessionPerson(null); setDutyMods([]); clearSessionWidths(); // I3: resized table columns last for one session only
   appStore.set({ signedIn: false, who: null, groupsOpen: {} }); persist();
 }
 /** Re-applies the signed-in person after a page load (called once the persisted state is read). A session ended elsewhere (sign out other sessions,

@@ -56,6 +56,6 @@ test("GAP-013: a Risk Analyst opens Evidence and accepts evidence a Company Admi
   const accept = s.page.getByRole("button", { name: "Accept" }).first();
   await expect(accept).toBeEnabled({ timeout: 30_000 }); await accept.click();
   await s.page.getByRole("dialog").getByRole("button", { name: "Accept" }).click();
-  await expect.poll(() => api.store.auditLog.filter((x) => x.action === "evidence.accepted").map((x) => x.target)).toEqual([`${ev} v1 by Sam Lee (collector Jordan Avery)`]);
+  await expect.poll(() => api.store.auditLog.filter((x) => x.action === "evidence.accepted").map((x) => x.target)).toEqual([expect.stringMatching(new RegExp(`^${ev} v1 by Sam Lee \\(collector Jordan Avery\\); valid until \\d{4}-\\d{2}-\\d{2}$`))]); // 4c: the validity date
   expect(s.errors).toEqual([]); await s.close();
 });

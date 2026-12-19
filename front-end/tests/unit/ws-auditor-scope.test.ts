@@ -8,6 +8,7 @@ import { MemoryWsStore } from "@/server/ws/store";
 import { MemoryFileStore } from "@/server/ws/files";
 import type { Deps } from "@/server/types";
 import { totpAt } from "@/lib/totp";
+import { onePagePdf } from "./pdfFixture";
 
 /* Security fix F1-01: an external auditor sees only what is shared with their engagements (the engagement's framework and the controls,
    evidence and policies management lists on it), only while their access is live. Everything else does not exist for them (404).
@@ -45,7 +46,7 @@ async function signIn(email: string) {
 const log = (action: string) => store.auditLog.filter((x) => x.action === action);
 const body = <T,>(r: Res) => r.body as T;
 const day = (n: number) => new Date(clock + n * 86400_000).toISOString().slice(0, 10);
-const pdf = new TextEncoder().encode("%PDF-1.7\nsynthetic test file\n");
+const pdf = onePagePdf();
 
 /** A company with two controls, two evidence items (one with a file), two policies, a test on each control and two external auditors. */
 async function setup() {

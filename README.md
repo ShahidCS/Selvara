@@ -197,7 +197,7 @@ flowchart LR
 |---|---|
 | Web app | One Next.js 16 application (Pages Router, React 19, TypeScript) in `front-end/`. The browser code only mirrors the rules; the server enforces them. |
 | Server API | Next.js API routes under `front-end/src/server`, one entry point (`src/pages/api/[...path].ts`). Every write is checked for the site's origin; every response passes a guard that strips credential fields. Without its required settings the API answers 503 and the demonstration is unaffected. |
-| Database | Supabase Postgres. Migrations <!-- generated:migrations -->`supabase/migrations/0001` to `0033`<!-- /generated:migrations -->. Workspace records live in one generic table (`ws_records`, per company), platform records in `platform_records`. The server refuses to run on an older schema. |
+| Database | Supabase Postgres. Migrations <!-- generated:migrations -->`supabase/migrations/0001` to `0042`<!-- /generated:migrations -->. Workspace records live in one generic table (`ws_records`, per company), platform records in `platform_records`. The server refuses to run on an older schema. |
 | Authentication | Supabase Auth for passwords and TOTP; passkeys (WebAuthn) for platform super admins, asked again to start every elevation; an authenticator app (TOTP) for vendor portal contacts after their emailed code; sessions in an HttpOnly, Secure, SameSite=Strict `__Host-` cookie. |
 | File storage | One private Supabase Storage bucket. Paths start with the company's id; files are viewed and downloaded only through the server, after the same checks as their record, and each view and download is audited (no signed storage links; CONTROLS DATA-10). The platform's signed audit checkpoints are kept under `platform/audit-checkpoints/`, which no company path, signed link or removal reaches. |
 | Background jobs | The daily retention purge (`/api/cron/purge`, Vercel Cron, `CRON_SECRET`). It is report-only for its first 30 days; switching deletion on needs two platform super admins. It also deletes companies whose approved closure has passed its 30-day export window (section 3.5), even while retention deletion is off, makes the day's signed audit checkpoint (section 2, LOG-05) and runs the evidence request reminders. The reminder job also has its own route (`/api/cron/reminders`, `CRON_SECRET`, safe hourly), not scheduled until the owner decides (docs/guides/SUPABASE.md 4l). Agent schedules, integration syncs, automatic invoicing, rate refresh and email digests are **not implemented**. |
@@ -268,7 +268,7 @@ The full list with comments is [`front-end/.env.example`](front-end/.env.example
 ### 3.4 Database
 
 - **One database per environment**, shared by all companies, with row level security per company (section 1). There are no per-tenant databases to migrate.
-- **Migrations:** run <!-- generated:migrations -->`supabase/migrations/0001` to `0033`<!-- /generated:migrations --> in order (SQL editor, or `supabase db push`). A release that needs a new migration says so in its CHANGELOG deploy notes; run it **before** approving that release.
+- **Migrations:** run <!-- generated:migrations -->`supabase/migrations/0001` to `0042`<!-- /generated:migrations --> in order (SQL editor, or `supabase db push`). A release that needs a new migration says so in its CHANGELOG deploy notes; run it **before** approving that release.
 - **Schema check:** the server reads the schema version and answers 503 (`SCHEMA_OUTDATED`) if the database is older than it needs.
 - **Least privilege:** the app connects as `selvara_app`, which cannot bypass row level security; platform writes to company data are refused by restrictive policies.
 - **Connection pooling:** connect through the provider's transaction pooler (port 6543), as `selvara_app.<project-ref>`.
@@ -304,7 +304,7 @@ Details: [`docs/security/PIPELINE.md`](docs/security/PIPELINE.md).
 | Setting | As built |
 |---|---|
 | Email | Invitations and first-admin links are sent only by email. Without an email provider they are not delivered. |
-| SSO (SAML, OIDC), SCIM | **Not implemented.** |
+| SSO (SAML, OIDC), SCIM | **Built, draft for security review** (SSO phases S1 to S6): verified domains, OpenID Connect and SAML 2.0 (through Supabase Auth) on Professional and Enterprise, requiring single sign-on with break-glass admins, SCIM 2.0 users and groups. Not yet tested against real identity providers (docs/architecture/SSO_SCIM_PLAN.md section 10). |
 | MFA | Mandatory for everyone and not a company setting: an authenticator app (TOTP, at most two per person, ten recovery codes) for company members and platform support; an authenticator app (ten recovery codes) for vendor portal contacts, which a company admin and a second admin or owner can reset (Vendors › Vendor portal contacts) when a contact lost both the app and the codes; a passkey for platform super admins. Enable TOTP in Supabase Auth; turn phone factors off. |
 | Sessions | 15 minutes idle for Company Admins and platform staff, 30 minutes for everyone else, 12 hours at most; sensitive changes ask for the password again within 5 minutes. Sign-out ends the server session and clears the site's storage. |
 | Sign-in protection | Per-company lockout preset (Standard, Strict, PCI DSS v4 or Custom), a proof-of-work check after failures, and network-address blocking that escalates up to 24 hours. |
@@ -370,7 +370,7 @@ More cases: [SUPABASE.md](docs/guides/SUPABASE.md), "Troubleshooting".
 | Platform Super Admin (`super`) | Platform (Admin Console) | The operator's senior staff | Database insert into `platform_staff`; passkey at first sign-in | One platform role per person; never a company member |
 | Platform Support (`support`) | Platform, read-mostly | The operator's support staff | As above, role `support` | As above |
 | Company Admin (`admin`) | Company | The customer's administrators | First admin at company creation; later by invitation or role change approved by a second admin; at least one admin always remains | One role per company membership; a person may hold different roles in different companies |
-| Control, Policy and Risk Owner (`owner`) | Company | Compliance leads, control and policy owners | Invitation or role change approved by a second admin | As above |
+| Process Owner (`owner`) | Company | Compliance leads, control and policy owners | Invitation or role change approved by a second admin | As above |
 | Risk Analyst (`analyst`) | Company | Risk and GRC analysts | Invitation or role change (at once) | As above |
 | Member (`employee`) | Company | All staff | Approved request to join (default), invitation or role change | As above |
 | External Auditor (`auditor`) | Company, limited to engagements management grants, until the grant expires | Audit firms | Invitation or role change, then engagement access | As above |
@@ -391,7 +391,7 @@ Platform staff never see company data, except a **read-only support session** (m
 | Platform Super Admin | `super` | Exact, and stricter (passkey, elevation, four-eyes, no workspace access) |
 | Tenant Owner | none: folded into Company Admin (billing is for the Company Admin and the Billing admin; no ownership transfer) | Missing |
 | Tenant Admin | Company Admin | Exact |
-| Compliance Manager | Control, Policy and Risk Owner | Coarser (one role for controls, policies and risks) |
+| Compliance Manager | Process Owner | Coarser (one role for controls, policies and risks) |
 | Risk Manager | Risk Analyst (accepts up to Medium) with Company Admin | Coarser |
 | Risk Owner / Control Owner | the record's owner field | Exact as a record rule; acting on a control also needs the Admin or Owner role |
 | Contributor | Risk Analyst and Member | Coarser (no per-record contributor grant) |
@@ -421,7 +421,7 @@ Platform staff never see company data, except a **read-only support session** (m
 | [Access](docs/guides/workflows/access.md) | ❌ | ❌ | ✅ | ✅ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ |
 | [AI Governance](docs/guides/workflows/ai.md) | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
 | [Third Parties](docs/guides/workflows/vendors.md) | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| [Questionnaires](docs/guides/workflows/questionnaires.md) | ❌ | ❌ | ✅ | ✅ | ❌ | ✅ | ❌ | ⚠️ | ❌ | ❌ |
+| [Questionnaires](docs/guides/workflows/questionnaires.md) | ❌ | ❌ | ✅ | ✅ | ❌ | ⚠️ | ❌ | ⚠️ | ❌ | ❌ |
 | [Vendor portal](docs/guides/workflows/vendor-portal.md) | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ⚠️ | ❌ | ❌ |
 | [Commitments](docs/guides/workflows/commitments.md) | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
 | [Trust Center (admin)](docs/guides/workflows/trust.md) | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ⚠️ | ⚠️ | ❌ |
@@ -544,7 +544,7 @@ Demonstration accounts exist only in the demonstration build (`NEXT_PUBLIC_API_M
 | Dana Whitfield, Riley Quinn | Platform Super Admin | `dana.whitfield@demo.selvara.test`, `riley.quinn@demo.selvara.test` |
 | Sam Hayes | Platform Support | `sam.hayes@demo.selvara.test` |
 | Jordan Avery, Casey Morgan | Company Admin | `jordan.avery@demo.selvara.test`, `casey.morgan@demo.selvara.test` |
-| Owen Hart, Taylor Reed | Control, Policy and Risk Owner | `owen.hart@demo.selvara.test`, `taylor.reed@demo.selvara.test` |
+| Owen Hart, Taylor Reed | Process Owner | `owen.hart@demo.selvara.test`, `taylor.reed@demo.selvara.test` |
 | Sam Lee | Risk Analyst | `sam.lee@demo.selvara.test` |
 | Priya Nair | Member | `priya.nair@demo.selvara.test` |
 | Morgan Blake | External Auditor | `morgan.blake@demo.selvara.test` |

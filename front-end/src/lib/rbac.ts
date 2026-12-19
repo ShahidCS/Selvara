@@ -16,6 +16,10 @@ let PERSON: { roleId: string; person: string; initials: string } | null = null;
 export function setSessionPerson(p: { roleId: string; person: string } | null): void {
   PERSON = p ? { roleId: p.roleId, person: p.person, initials: p.person.split(/\s+/).map((w) => w[0] || "").join("").slice(0, 2).toUpperCase() } : null;
 }
+/** Duties (0037, lib/duties.ts): the workspace modules the signed-in person may also read through a duty (an Internal Auditor's), from the
+ *  server's session answer. The screens show them; the server refuses any change there (SOD_MATRIX section 25). Cleared at sign-out. */
+let DUTY_MODS: readonly string[] = [];
+export function setDutyMods(mods: readonly string[]): void { DUTY_MODS = [...mods]; }
 export const roleOf = (id: string): Role => {
   const r = ROLES.find((x) => x.id === id) || ROLES[0];
   return PERSON && PERSON.roleId === r.id ? { ...r, person: PERSON.person, initials: PERSON.initials } : r;
@@ -33,7 +37,9 @@ const ready = (space: string, key: string, apiOn: boolean) => !apiOn || (SERVER_
 /** Deny by default: the role must list the module (or "*"), and in production the module must have a server API. */
 export function modAllowed(roleId: string, space: string, key: string, apiOn: boolean = API_ON): boolean {
   const m = (ROLE_MODS[roleId] || {})[space];
-  if (!m || !ready(space, key, apiOn)) return false;
+  if (!ready(space, key, apiOn)) return false;
+  if (space === "ws" && apiOn && DUTY_MODS.includes(key)) return true;
+  if (!m) return false;
   return m === "*" || (m as string[]).indexOf(key) >= 0;
 }
 export function firstMod(roleId: string, space: "ws" | "admin", apiOn: boolean = API_ON): string | null {

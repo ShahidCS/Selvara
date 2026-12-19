@@ -1,3 +1,4 @@
+import { riskRulesBefore4d } from "./riskRulesBefore4d";
 import { beforeEach, describe, expect, it } from "vitest";
 import { COOKIE, handle, type Req, type Res } from "@/server/core";
 import { MemoryAuth, MemoryStore } from "@/server/memory";
@@ -19,10 +20,11 @@ import { testAuthenticator, type TestKey } from "./passkeyHelper";
 const ORIGIN = "https://app.example.test"; const PW = "Lantern-orbit-Quince-71";
 let clock = 1_800_000_000_000; let d: Deps; let auth: MemoryAuth; let store: MemoryStore; let dir: MemoryDirectory; let plat: MemoryPlatform; let ws: MemoryWsStore; let ACME = "";
 const used = new Map<string, number>();
-beforeEach(() => {
+beforeEach(async () => {
   clock = 1_800_000_000_000; used.clear(); auth = new MemoryAuth(() => clock); store = new MemoryStore(() => clock); dir = new MemoryDirectory(store);
   plat = new MemoryPlatform(store, dir); ws = new MemoryWsStore(store); ACME = dir.addCompany("acme-eu", "Acme Test Co");
   d = { auth, store, dir, plat, sup: new MemorySupport(store, dir, plat), ws, files: new MemoryFileStore(), site: { origin: ORIGIN, rpId: "app.example.test" }, secret: "x".repeat(40), now: () => clock, pstore: new MemoryPlatStore(store) };
+  await riskRulesBefore4d(dir, ACME, clock); // phase 4d defaults set back for these older tests
 });
 async function call(method: string, path: string, body: Record<string, unknown> = {}, cookie?: string): Promise<Res> {
   const r: Req = { method, path: path.split("/").filter(Boolean), body, ip: "198.51.100.7", cookies: cookie ? { [COOKIE]: cookie } : {},

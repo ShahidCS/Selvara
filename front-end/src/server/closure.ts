@@ -13,7 +13,8 @@
       files those records named from storage.
    Every step is in the platform's audit log; the company's own log records the closure and its cancellation while it exists. */
 import type { ApprovalRow } from "./directory";
-import { UpstreamError } from "./errors";
+import { logFailure, UpstreamError } from "./errors";
+import { connectionOf } from "./sso/connection";
 import { MemoryPlatform } from "./platform";
 import { MemoryPlatStore, type PActor, type PTx, type PlatStore } from "./platstore";
 import type { Tx } from "./db";
@@ -88,10 +89,13 @@ export async function deleteDueClosures(d: Deps): Promise<{ companies: number; f
   const due = (await ps.tx(CLOSE_SYSTEM, now, (t) => t.list<ClosureRecord>(CLOSURE_REC), { read: true })).filter((x) => x.data.status === "Window" && now >= x.data.exportUntil);
   let companies = 0, files = 0, filesFailed = 0; const refused: string[] = [];
   for (const c of due) {
+    // SSO phase S6: the company's SAML provider in Supabase Auth goes with it (read before the records are deleted)
+    const sso = await connectionOf(d, c.data.tenantId, "system").catch(() => null);
     let out: CloseDeletion;
     try { out = await d.plat.deleteClosedCompany(c.id, now); }
     catch (e) { if (e instanceof UpstreamError && e.code === "42501") { refused.push(`${c.data.ref}: ${e.message}`.slice(0, 300)); continue; } throw e; }
     if (!out.deleted) continue;
+    if (sso?.protocol === "saml" && sso.saml && d.saml) await d.saml.remove(sso.saml.providerId).catch((e) => logFailure("purge (SAML provider)", e));
     companies++; files += out.paths.length;
     if (out.paths.length && d.files.configured) {
       for (let i = 0; i < out.paths.length; i += 100) { const part = out.paths.slice(i, i + 100); try { await d.files.remove(part); } catch { filesFailed += part.length; } }

@@ -117,6 +117,48 @@ export function assignAuditorBlock(x: { accessLive: boolean; auditor: boolean; n
 }
 /** Why the lead cannot be removed on their own: their access is the engagement's. */
 export const AUDIT_REMOVE_LEAD = "The lead auditor's access is the engagement's access. Revoke auditor access to end it for everyone.";
+/* ---------- phase 4e: audit engagement period, type, verdicts and test records (review section 1.1 item 7, gaps M1, M2, M3) ---------- */
+/** An engagement's type: a point-in-time design review (Type I) or an observation period (Type II); Internal for an internal audit. */
+export const AUDIT_TYPES = ["Type I", "Type II", "Internal"] as const;
+export type AuditType = (typeof AUDIT_TYPES)[number];
+const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
+const dayOk = (v: string) => ISO_DAY.test(v) && !Number.isNaN(Date.parse(v + "T00:00:00Z")) && new Date(v + "T00:00:00Z").toISOString().slice(0, 10) === v;
+export const AUDIT_PERIOD_MIN_DAYS = 90, AUDIT_PERIOD_MAX_DAYS = 366;
+/** Why this type and period cannot be set, or null: Type I is one day (as of); Type II covers 90 to 366 days; Internal any period up to a year. */
+export function auditPeriodBlock(type: unknown, from: string, to: string): string | null {
+  if (!(AUDIT_TYPES as readonly unknown[]).includes(type)) return "Choose Type I, Type II or Internal.";
+  if (!dayOk(from) || !dayOk(to)) return "Enter the period as two valid dates.";
+  if (to < from) return "The period ends on or after the day it starts.";
+  const days = Math.round((Date.parse(to) - Date.parse(from)) / 86_400_000) + 1;
+  if (type === "Type I" && from !== to) return "A Type I engagement is as of one day: the period starts and ends on it.";
+  if (type === "Type II" && (days < AUDIT_PERIOD_MIN_DAYS || days > AUDIT_PERIOD_MAX_DAYS)) return `A Type II observation period covers ${AUDIT_PERIOD_MIN_DAYS} to ${AUDIT_PERIOD_MAX_DAYS} days.`;
+  if (days > AUDIT_PERIOD_MAX_DAYS) return `An engagement period covers at most ${AUDIT_PERIOD_MAX_DAYS} days.`;
+  return null;
+}
+export const auditPeriodText = (type: string, from: string, to: string) => (type === "Type I" ? `${type}, as of ${from}` : `${type}, ${from} to ${to}`);
+/** An external auditor's verdict on a piece of evidence shared with their engagement. */
+export const EVIDENCE_VERDICTS = ["Sufficient", "Insufficient"] as const;
+export const ENGAGEMENT_TEST_RESULTS = ["Pass", "Exception"] as const;
+export const ENGAGEMENT_SAMPLE_MAX = 250, ENGAGEMENT_POPULATION_MAX = 1_000_000;
+/** The sample a seed picks: `n` distinct item numbers from 1 to `population`, in ascending order. The same seed always picks the same items,
+ *  so a reviewer can re-perform the selection (mulberry32 over the seed's first 8 hex digits). */
+export function pickSample(seed: string, population: number, n: number): number[] {
+  let x = parseInt(seed.slice(0, 8), 16) >>> 0;
+  const next = () => { x = (x + 0x6d2b79f5) >>> 0; let t = x; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+  const out = new Set<number>(); const want = Math.min(n, population);
+  while (out.size < want) out.add(1 + Math.floor(next() * population));
+  return [...out].sort((a, b) => a - b);
+}
+/** Why an engagement test cannot be recorded, or null. */
+export function engagementTestBlock(x: { procedure: string; population: unknown; sample: unknown; result: unknown; note: string }): string | null {
+  if (x.procedure.trim().length < 10) return "Describe the test procedure (at least 10 characters).";
+  const p = Number(x.population), n = Number(x.sample);
+  if (!Number.isInteger(p) || p < 1 || p > ENGAGEMENT_POPULATION_MAX) return `The population is a whole number from 1 to ${ENGAGEMENT_POPULATION_MAX.toLocaleString("en")}.`;
+  if (!Number.isInteger(n) || n < 1 || n > Math.min(p, ENGAGEMENT_SAMPLE_MAX)) return `The sample is a whole number from 1 to the population (at most ${ENGAGEMENT_SAMPLE_MAX}).`;
+  if (!(ENGAGEMENT_TEST_RESULTS as readonly unknown[]).includes(x.result)) return "Choose Pass or Exception.";
+  if (x.result === "Exception" && x.note.trim().length < 10) return "Describe the exception (at least 10 characters).";
+  return null;
+}
 /** Why removing someone who is not assigned (any more) is refused. */
 export const AUDIT_REMOVE_NOT_ASSIGNED = "This auditor is not assigned to this engagement.";
 /** What the reason for removing an assigned auditor is called in its refusal (at least 10 characters). */
@@ -137,9 +179,39 @@ export const passEvidenceBlock = (status: string, independent: number): string |
 /** GAP-009: what a Pass without tests means, as the rule above enforces it (a test-driven Pass needs no evidence; the control page says so). */
 export const PASS_MANUAL_NOTE = "Set to Pass by hand: that needs at least one evidence item linked to this control and accepted by someone other than its owner.";
 /** The evidence that supports a manual Pass of `controlId`: linked to it and accepted, by a reviewer who is not the control's owner. */
-export function independentEvidence<T extends { controls?: unknown; review?: { status?: string } }>(items: readonly T[], controlId: string, reviewerIsOwner: (e: T) => boolean): T[] {
-  return items.filter((e) => Array.isArray(e.controls) && e.controls.includes(controlId) && e.review?.status === "Accepted" && !reviewerIsOwner(e));
+export function independentEvidence<T extends { controls?: unknown; review?: { status?: string }; validUntil?: string }>(items: readonly T[], controlId: string, reviewerIsOwner: (e: T) => boolean, today?: string): T[] {
+  return items.filter((e) => Array.isArray(e.controls) && e.controls.includes(controlId) && e.review?.status === "Accepted" && !reviewerIsOwner(e) && !evidenceExpired(e, today));
 }
+/** Phase 4c (review item 2, O11): accepted evidence counts until the end of its `validUntil` day (UTC). Without a day it has not been dated
+ *  yet (the scheduler's job 3 dates it from its acceptance). */
+export const evidenceExpired = (e: { validUntil?: string }, today?: string): boolean => !!today && !!e.validUntil && e.validUntil < today;
+
+/* ---------- phase 4c: manual test results, frequency (review section 1.1 items 2 and 6) ---------- */
+/** How often a test is due. "On demand" has no next-due date. */
+export const TEST_FREQUENCIES = ["On demand", "Weekly", "Monthly", "Quarterly", "Semi-annually", "Annually"] as const;
+export type TestFrequency = (typeof TEST_FREQUENCIES)[number];
+const FREQ_MONTHS: Partial<Record<TestFrequency, number>> = { Monthly: 1, Quarterly: 3, "Semi-annually": 6, Annually: 12 };
+export const isTestFrequency = (v: unknown): v is TestFrequency => (TEST_FREQUENCIES as readonly unknown[]).includes(v);
+/** The next due day after a result recorded on `fromDay`, or undefined for On demand. */
+export function nextDueOf(freq: TestFrequency, fromDay: string): string | undefined {
+  if (freq === "Weekly") return isoDayOf(Date.parse(`${fromDay}T00:00:00Z`) + 7 * 86_400_000);
+  const m = FREQ_MONTHS[freq]; return m ? addMonthsIso(fromDay, m) : undefined;
+}
+/** A test's due state on `today`: Overdue past its next-due day, Due on it, else null. */
+export const testDueState = (t: { nextDue?: string }, today: string): "Overdue" | "Due" | null =>
+  !t.nextDue ? null : t.nextDue < today ? "Overdue" : t.nextDue === today ? "Due" : null;
+export const POPULATION_MAX = 10_000_000;
+/** The population and sample of a manual test: whole numbers, 1 ≤ sample ≤ population. Both or neither; `required` asks for both. */
+export function sampleBlock(population: unknown, sample: unknown, required: boolean): string | null {
+  const given = (v: unknown) => v !== undefined && v !== null && v !== "";
+  if (!given(population) && !given(sample)) return required ? "Enter the population tested and the sample size (Team & Rules › Governance requires a sample)." : null;
+  const p = Number(population), n = Number(sample);
+  if (!Number.isInteger(p) || p < 1 || p > POPULATION_MAX) return `The population is a whole number from 1 to ${POPULATION_MAX.toLocaleString("en")}.`;
+  if (!Number.isInteger(n) || n < 1 || n > p) return "The sample is a whole number from 1 to the population.";
+  return null;
+}
+export const TEST_EVIDENCE_BLOCK = "A Pass names the evidence it rests on: an accepted, unexpired evidence item linked to a control this test covers, accepted by someone other than you.";
+export const TEST_SIGNOFF_SELF = "Segregation of duties: you recorded this result, so someone else signs it off.";
 export const requestExceptionBlock = (role: string) => roleBlock(role, "requesting an exception", "admin", "owner");
 export const EXCEPTION_TTL_H = 24 * 14;
 export const EXCEPTION_MAX_DAYS = 366;
@@ -468,6 +540,9 @@ export function riskAcceptRoleBlock(role: string, residual: number): string | nu
   const need = RISK_ACCEPT_RANK[RISK_ACCEPT_AUTH[riskBand(residual)]];
   return residual <= RISK_BOARD_THRESHOLD && (RISK_ROLE_RANK[role] ?? -1) < need ? `Not permitted: a ${riskBand(residual)} residual is accepted by an owner or admin.` : null;
 }
+/** Phase 4d (review item 8): the refusals of the acceptance settings (lib/governance.ts). */
+export const RISK_ACCEPT_NOT_APPROVED = "Acceptance needs an Approved review: submit the risk's assessment and have it approved first.";
+export const RISK_ANALYST_ACCEPT_BLOCK = "Not permitted: a Risk Analyst (second line) challenges and concurs, and does not record acceptances (Team & Rules › Governance).";
 export const riskCloseRoleBlock = (role: string) => roleBlock(role, "closing a risk", "admin", "owner");
 /** GAP-030 (owner decision): a closed risk is final. Its scores, mapped controls, treatment actions, owner and review no longer change. */
 export const RISK_CLOSED_BLOCK = "This risk is closed, so it can no longer be changed.";
@@ -583,6 +658,9 @@ export function certStateOf(c: { expires: string; waived?: boolean }, today: str
 }
 /** Questionnaire work (import, answer, submit for review) and answer verification. */
 export const questionnaireWorkBlock = (role: string) => roleBlock(role, "questionnaire work", "admin", "owner", "employee");
+/** Phase 4f (review section 6.4): a Member sees and works on only the questionnaires they wrote, edited or were given. */
+export const questionnaireAssigneeOnly = (role: string) => role === "employee";
+export const questionnaireAssignBlock = (role: string) => roleBlock(role, "assigning questionnaires", "admin", "owner");
 /** GAP-057: a vendor questionnaire sent to a member is read and answered by its contact while their role is still Vendor (a contact moved to
  *  another role, such as Member, which also opens Questionnaires, no longer can). */
 export const vendorAnswerBlock = (role: string) => roleBlock(role, "answering a vendor questionnaire", "vendor");
@@ -624,7 +702,7 @@ export function fourEyesPath(kind: string, mod: string, subject: string | null |
 }
 export const SERVER_KINDS = ["control.exception", "evidence.delete", "policy.emergency", "policy.approve", "mfa-reset-member", "offboard", "access-request", "risk.board-evidence", "risk.import", "issue.close", "report.distribution",
   "vendor.request.critical", "vendor.gate", "vendor.tier", "vendor.waiver", "vendor.portal.mfa-reset", "vendor.settings.critical-approvers", "trust.publish", "trust.public-page", "trust.section-controls", "q.send",
-  "ai.guardrail", "ai.archive", "ai.enable", "ai.mask", "assistant.agent.enable", "assistant.agent.autonomy", "assistant.agent.recertify", "assistant.mcp.grant", "api.key", "api.webhook", "integration.connect", /* WS3 */ "export.permission.widen", /* phase 3c-1 */ "export.stepup.relax", /* phase 3c-1c */ "export.secret.unblock", /* GAP-072 */ "ropa.version", "ropa.retire", /* the policy approval window */ "policy.window.lengthen"];
+  "ai.guardrail", "ai.archive", "ai.enable", "ai.mask", "assistant.agent.enable", "assistant.agent.autonomy", "assistant.agent.recertify", "assistant.mcp.grant", "api.key", "api.webhook", "integration.connect", /* WS3 */ "export.permission.widen", /* phase 3c-1 */ "export.stepup.relax", /* phase 3c-1c */ "export.secret.unblock", /* GAP-072 */ "ropa.version", "ropa.retire", /* the policy approval window */ "policy.window.lengthen", /* SSO phases S4 and S5 */ "scim.token", "scim.mapping"];
 /** GAP-028/GAP-045 (Low batch 4b): the owner path from My Work is for an owner whose role cannot open the module; anyone who can open it
  *  updates the record there, with that module's rules. */
 export const ownerPathBlock = (opensModule: boolean, where: string): string | null => (opensModule ? `You can open ${where}: update it there.` : null);

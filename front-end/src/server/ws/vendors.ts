@@ -30,7 +30,8 @@ import { customText } from "@/lib/vendorQuestions";
 import { addedQuestions, vendorQuestionsOn } from "./vendorQuestions";
 import { reasonBlock } from "@/lib/rules";
 import type { Deps } from "../types";
-import { approvalsView, invalid, membersOf, missing, nameTakenIn, namesOf, needsOf, ok, refuse, stepUp, str, sweepApprovals, txt, wsRoute, type Member, type WsHelpers } from "./common";
+import { approvalsView, invalid, membersOf, missing, nameTakenIn, namesOf, needsOf, ok, refuse, stepUp, str, sweepApprovals, txt, wsRoute, governanceIn, type Member, type WsHelpers } from "./common";
+import { settingOf } from "@/lib/governance";
 import { pendingOf, registerFourEyes } from "./foureyes";
 import { vendorSettingsOf } from "./vendorSettings";
 import type { VendorRequest } from "./insight";
@@ -38,7 +39,7 @@ import type { Actor, Rec, WsTx } from "./store";
 import { isEmail } from "@/lib/security";
 import { mailConfigured, maskEmail, sendMail } from "../mail";
 import { workEmailBlock } from "../visitor";
-import { idList, mailPortal, mfaId, mfaNow, newPortal, portalReadiness, questionsOf, resetContactMfa, type PortalQuestionnaire } from "../vendorportal";
+import { idList, isContact, mailPortal, mfaId, mfaNow, newPortal, portalReadiness, questionsOf, resetContactMfa, type PortalQuestionnaire } from "../vendorportal";
 import { fileCan } from "@/lib/fileAccess";
 import type { FileSurfaceDef } from "../files/routes";
 
@@ -86,6 +87,8 @@ async function criticalNeeds(t: WsTx) {
 const portalQs = async (t: WsTx, email: string) => {
   const out: PortalQuestionnaire[] = []; if (!email) return out;
   await t.scan<PortalQuestionnaire>("vendor-questionnaire", { portalEmail: email }, (b) => { for (const x of b) if (x.data.portal?.email === email) out.push(x.data); });
+  // phase 3c: a collaborator is not indexed; their questionnaires are found by reading them all, a batch at a time
+  if (!out.length) await t.scan<PortalQuestionnaire>("vendor-questionnaire", {}, (b) => { for (const x of b) if (x.data.portal && x.data.portal.email !== email && isContact(x.data.portal, email)) out.push(x.data); }, { batch: 500 });
   return out;
 };
 /** Whether a questionnaire is already waiting for this vendor's answers (paging phase 1b: every questionnaire of the vendor). */
@@ -93,7 +96,11 @@ const waitingFor = (t: WsTx, vendorId: string) => t.exists("vendor-questionnaire
 /** The company's vendor portal contacts (admins and owners): their vendors, whether an authenticator app is set up, and a pending reset. */
 async function portalContacts(t: WsTx, pending: { kind: string; id: string; payload: Record<string, unknown> }[]) {
   const by = new Map<string, Set<string>>();
-  for (const x of await t.list<PortalQuestionnaire>("vendor-questionnaire")) { const e = x.data.portal?.email; if (e) by.set(e, (by.get(e) ?? new Set()).add(x.data.vendor)); }
+  for (const x of await t.list<PortalQuestionnaire>("vendor-questionnaire")) {
+    const p = x.data.portal; if (!p) continue;
+    // phase 3c: collaborators whose access has not ended are contacts too (an authenticator reset reaches them)
+    for (const e of [p.email, ...(p.collaborators ?? []).filter((c) => !c.endedAt && !c.dead).map((c) => c.email)]) if (e) by.set(e, (by.get(e) ?? new Set()).add(x.data.vendor));
+  }
   const out = [];
   for (const [email, vendors] of by) out.push({ email, vendors: [...vendors], mfa: (await mfaNow(t, email)).enrolled, resetPending: pending.find((a) => a.kind === VENDOR_MFA_RESET && a.payload.contact === mfaId(email))?.id ?? null });
   return out;
@@ -384,12 +391,13 @@ export function vendorRoutes(h: WsHelpers) {
     const block = workEmailBlock(email); if (block) invalid(block);
     const dueIn = Math.round(Number(r.body.dueDays ?? 14)); if (!(dueIn >= 3 && dueIn <= 60)) invalid("Choose a due date 3 to 60 days ahead.");
     const company = await companyName(d, c.actor); const custom = await vendorQuestionsOn(d, c.actor); // read before the unit of work (connGuard.ts)
+    const linkDays = settingOf<number>(await governanceIn(d, c.actor), "vendor.linkDays"); // phase 3a, read before the unit of work (connGuard.ts)
     const out = await tx(d, c, async (t) => {
       const rec = await load(t, r.path[2]); const v = rec.data;
       if (await waitingFor(t, v.id)) invalid("A questionnaire is already waiting for this vendor's answers.");
       const id = `VQ-${await t.next("vendor-questionnaire", 0)}`; const preset = presetFor(v.tier);
       const added = await addedQuestions(t, custom); const qs = [...presetQuestions(v.tier), ...added];
-      const { portal, token } = newPortal(email, day(t.now + dueIn * 86_400_000), t.now, qs, preset); // the tier's preset and the company's questions, copied
+      const { portal, token } = newPortal(email, day(t.now + dueIn * 86_400_000), t.now, qs, preset, linkDays); // the tier's preset and the company's questions, copied
       const q: PortalQuestionnaire = { id, vendorId: v.id, vendor: v.name, contact: email, contactId: "", customer: company, questions: qs.map((x) => ({ q: x.text, required: x.critical })),
         answers: qs.map(() => ""), status: "Sent", sentBy: t.actor.name, sentById: t.actor.id, at: day(t.now), portal, preset, tier: v.tier, ...(added.length ? { custom: added.length } : {}) };
       await t.insert("vendor-questionnaire", id, q);
@@ -404,12 +412,13 @@ export function vendorRoutes(h: WsHelpers) {
   const portalRelink = wsRoute(h, "vendors", async (d, r, c) => {
     refuse(vendorManageBlock(c.actor.role));
     if (!mailConfigured(d)) invalid("Email is not set up yet.");
+    const linkDays = settingOf<number>(await governanceIn(d, c.actor), "vendor.linkDays"); // phase 3a, read before the unit of work (connGuard.ts)
     const out = await tx(d, c, async (t) => {
       const rec = (await t.get<PortalQuestionnaire>("vendor-questionnaire", str(r.path[2], 20))) ?? missing("Questionnaire"); const p = rec.data.portal;
       if (!p) invalid("This questionnaire was sent to a member, not by email.");
       if (rec.data.status === "Submitted") invalid("This questionnaire was submitted. Ask for a clarification instead.");
       if (rec.data.status === "Cancelled") invalid("This questionnaire was cancelled.");
-      const fresh = newPortal(p!.email, p!.due, t.now); p!.tokenHash = fresh.portal.tokenHash; p!.expiresAt = fresh.portal.expiresAt; p!.fails = 0; p!.dead = false;
+      const fresh = newPortal(p!.email, p!.due, t.now, undefined, undefined, linkDays); p!.tokenHash = fresh.portal.tokenHash; p!.expiresAt = fresh.portal.expiresAt; p!.fails = 0; p!.dead = false;
       delete p!.linkUsed; // GAP-054: the new link starts a sign-in (a reopened questionnaire's link was used for the submission)
       await t.update("vendor-questionnaire", rec.id, rec.data, rec.version);
       await t.audit("vendor.portal.link_sent", `${rec.data.vendor} (${rec.id}) to ${p!.email}`, "Vendor");
@@ -422,6 +431,7 @@ export function vendorRoutes(h: WsHelpers) {
   const reopenQ = wsRoute(h, "vendors", async (d, r, c) => {
     refuse(vendorManageBlock(c.actor.role));
     const note = txt(r.body.note, 500); if (note.length < 10) invalid("Say what needs clarifying (at least 10 characters).");
+    const linkDays = settingOf<number>(await governanceIn(d, c.actor), "vendor.linkDays"); // phase 3a, read before the unit of work (connGuard.ts)
     const out = await tx(d, c, async (t) => {
       const rec = (await t.get<PortalQuestionnaire>("vendor-questionnaire", str(r.path[2], 20))) ?? missing("Questionnaire");
       if (rec.data.status !== "Submitted") invalid("Only a submitted questionnaire can be reopened.");
@@ -430,7 +440,7 @@ export function vendorRoutes(h: WsHelpers) {
         const ids = (Array.isArray(r.body.questions) ? (r.body.questions as unknown[]) : []).map((x) => str(x, 10)).filter((x) => questionsOf(p).some((q) => q.id === x));
         if (!ids.length) invalid("Choose the questions that need a clarification.");
         p.clarify = [...new Set(ids)]; p.clarifyNote = note; p.base = Object.fromEntries(p.clarify.map((id) => [id, { ...p.items[id] }]));
-        const fresh = newPortal(p.email, p.due, t.now); p.tokenHash = fresh.portal.tokenHash; p.expiresAt = fresh.portal.expiresAt; p.fails = 0; p.dead = false; token = fresh.token;
+        const fresh = newPortal(p.email, p.due, t.now, undefined, undefined, linkDays); p.tokenHash = fresh.portal.tokenHash; p.expiresAt = fresh.portal.expiresAt; p.fails = 0; p.dead = false; token = fresh.token;
         delete p.linkUsed; // GAP-054: the clarification link starts a new sign-in (the submission's own link stays refused: its token is replaced)
       }
       rec.data.status = "Reopened"; rec.data.note = note; await t.update("vendor-questionnaire", rec.id, rec.data, rec.version);
@@ -468,6 +478,7 @@ export function vendorRoutes(h: WsHelpers) {
     refuse(vendorManageBlock(c.actor.role));
     const ms = await membersOf(d, c.actor); // read before the unit of work (connGuard.ts)
     const email = str(r.body.email, 254).toLowerCase(); const contactId = str(r.body.contactId, 100);
+    const linkDays = settingOf<number>(await governanceIn(d, c.actor), "vendor.linkDays"); // phase 3a, read before the unit of work (connGuard.ts)
     const out = await tx(d, c, async (t) => {
       const rec = (await t.get<PortalQuestionnaire>("vendor-questionnaire", str(r.path[2], 20))) ?? missing("Questionnaire"); const q = rec.data;
       if (!OPEN_Q.includes(q.status)) invalid(q.status === "Cancelled" ? "This questionnaire was cancelled." : "This questionnaire was submitted. Its contact can no longer change.");
@@ -477,7 +488,7 @@ export function vendorRoutes(h: WsHelpers) {
         if (!isEmail(email)) invalid("This questionnaire was sent by email. Enter the new contact's work email.");
         const block = workEmailBlock(email); if (block) invalid(block);
         if (email === p.email) invalid("That is already the contact's address. Use Send a new link instead.");
-        const fresh = newPortal(email, p.due, t.now);
+        const fresh = newPortal(email, p.due, t.now, undefined, undefined, linkDays);
         p.email = email; p.tokenHash = fresh.portal.tokenHash; p.expiresAt = fresh.portal.expiresAt; p.fails = 0; p.dead = false; delete p.linkUsed; q.contact = email;
         await t.update("vendor-questionnaire", rec.id, q, rec.version);
         await t.audit("vendor.questionnaire.contact_changed", `${q.vendor} (${rec.id}): ${was} → ${email}; a new link was sent to the new address and the earlier link no longer works`, "Vendor");

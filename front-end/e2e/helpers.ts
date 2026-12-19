@@ -91,3 +91,14 @@ export async function pickOption(scope: Page, label: string | RegExp, option: st
   await scope.getByLabel(label).click();
   await scope.getByRole("option", { name: option }).click();
 }
+
+/** Phase 4f: the demonstration seeds a live engagement for the External Auditor persona (AUD-06, led by Morgan Blake, sharing IAM-1, EV-204
+ *  and EV-205). A test that needs an auditor with no live engagement revokes it first (as an admin), then moves on client-side with nextPush:
+ *  a full page load would reset the demonstration's data. */
+export async function revokeSeededEngagement(page: Page) {
+  await gotoModule(page, "/ws/audits/AUD-06");
+  await page.getByRole("button", { name: "Revoke auditor access" }).click();
+  await page.getByLabel("Reason for revoking access").fill("Start this test from an auditor with no live engagement");
+  await page.getByRole("button", { name: "Revoke access" }).click();
+  await expect(page.getByText("Auditor access revoked", { exact: true }).first()).toBeVisible();
+}

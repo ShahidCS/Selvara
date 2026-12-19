@@ -2,7 +2,7 @@
  "SUBSCRIPTION": {
   "plan": "Enterprise",
   "cycle": "Annual",
-  "seatsUsed": 24,
+  "seatsUsed": 8,
   "seatLimit": 100,
   "amount": 117600,
   "nextInvoice": "01 Jan 2027",
@@ -10,30 +10,30 @@
    "brand": "Visa",
    "last4": "4242",
    "exp": "08 / 28",
-   "name": "Example Co Ltd"
+   "name": "Northwind Payments"
   },
   "usage": [
    {
     "k": "Seats",
-    "used": 24,
+    "used": 8,
     "limit": 100,
     "unit": ""
    },
    {
-    "k": "Screening checks",
-    "used": 612000,
-    "limit": 1000000,
+    "k": "Frameworks",
+    "used": 10,
+    "limit": 20,
     "unit": ""
    },
    {
-    "k": "Identity verifications",
-    "used": 284000,
-    "limit": 500000,
+    "k": "AI assistant questions this month",
+    "used": 1840,
+    "limit": 5000,
     "unit": ""
    },
    {
     "k": "Evidence storage",
-    "used": 1340,
+    "used": 134,
     "limit": 2000,
     "unit": " GB"
    }

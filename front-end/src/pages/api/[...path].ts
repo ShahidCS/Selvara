@@ -2,11 +2,13 @@ import type { NextApiRequest, NextApiResponse } from "next";
 import { FILE_RESPONSE_HEADERS, handle, queryOf, RESPONSE_HEADERS } from "@/server/core";
 import { clientAddress, deps } from "@/server/env";
 import { UPLOAD_MAX_BYTES } from "@/lib/uploadPolicy";
+import { isScimGroupWrite, SCIM_GROUP_JSON_MAX } from "@/server/scimGroups";
+import { scimError } from "@/lib/scim";
 
 /* The production API (/api/...), contract in docs/security/CONTROLS.md. Off (503) unless the Supabase environment is set.
    Bodies are read here, not by Next.js: JSON up to 16 KB everywhere, and the raw bytes of a file (at most 4 MB) only on
-   POST /api/ws/evidence/<id>/files, /api/ws/evidence-requests/<id>/files (WS4), /api/ws/kb-docs and /api/ws/trust/resources/<id>/file with Content-Type application/octet-stream and the file name in ?name=, up to 96 KB of JSON to add a framework, and up to 1 MB of JSON to import a risk register (at most 5,000 rows), and up to 2 MB of JSON to verify a signed audit checkpoint (LOG-05). The handlers check the rest.
-   Answers are JSON, except a stored file's bytes from the file routes (core.ts BYTES_ROUTES, WS2): those are sent as they are, with the
+   POST /api/ws/evidence/<id>/files, /api/ws/evidence-requests/<id>/files (WS4), /api/ws/kb-docs and /api/ws/trust/resources/<id>/file with Content-Type application/octet-stream and the file name in ?name=, up to 96 KB of JSON to add a framework, and up to 1 MB of JSON to import a risk register (at most 5,000 rows), and up to 2 MB of JSON to verify a signed audit checkpoint (LOG-05), and up to 512 KB of a SCIM group (SSO phase S5: up to 5,000 members). The handlers check the rest.
+   Answers are JSON (SCIM's as application/scim+json, SSO phase S6), except a stored file's bytes from the file routes (core.ts BYTES_ROUTES, WS2): those are sent as they are, with the
    headers server/files/serve.ts sets (content type, disposition, nosniff, the sandbox CSP of inline bytes, private no-store, CORP). */
 /** maxDuration: an integration sync needs more than the default time; each sync also stops itself well before this. */
 export const config = { api: { bodyParser: false }, maxDuration: 60 };
@@ -33,14 +35,14 @@ export default async function api(req: NextApiRequest, res: NextApiResponse) {
   const hook = isWebhook(req.method, path);
   let body: Record<string, unknown> = {}; let raw: Uint8Array | undefined;
   if (req.method !== "GET" && req.method !== "HEAD") {
-    const buf = await readBody(req, upload ? UPLOAD_MAX_BYTES : hook ? 512 * 1024 : LARGE_JSON[`${req.method} ${path.join("/")}`] ?? JSON_MAX);
-    if (!buf) { res.status(413).json({ error: upload ? `This file is larger than the ${UPLOAD_MAX_BYTES / 1024 / 1024} MB limit.` : "Request too large." }); return; }
+    const buf = await readBody(req, upload ? UPLOAD_MAX_BYTES : hook ? 512 * 1024 : isScimGroupWrite(req.method, path) ? SCIM_GROUP_JSON_MAX : LARGE_JSON[`${req.method} ${path.join("/")}`] ?? JSON_MAX);
+    if (!buf) { send(res, path, 413, { error: upload ? `This file is larger than the ${UPLOAD_MAX_BYTES / 1024 / 1024} MB limit.` : "Request too large." }); return; }
     if (upload) { raw = new Uint8Array(buf); body = { name: String(req.query.name ?? "").slice(0, 200) }; }
     else if (hook) raw = new Uint8Array(buf);
     else if (buf.length) {
       // A JSON array is accepted only from browsers' CSP reports (Reporting API), passed on as { reports: [...] }.
       try { const v = JSON.parse(buf.toString("utf8")); body = Array.isArray(v) ? (path.join("/") === "csp-report" ? { reports: v } : {}) : v && typeof v === "object" ? v : {}; }
-      catch { res.status(400).json({ error: "Send valid JSON." }); return; }
+      catch { send(res, path, 400, { error: "Send valid JSON." }); return; }
     }
   }
   const headers = Object.fromEntries(Object.entries(req.headers).map(([k, v]) => [k, Array.isArray(v) ? v.join(",") : v]));
@@ -50,5 +52,12 @@ export default async function api(req: NextApiRequest, res: NextApiResponse) {
   for (const [k, v] of Object.entries(out.headers ?? {})) if (RESPONSE_HEADERS.has(k.toLowerCase()) || (file && FILE_RESPONSE_HEADERS.has(k.toLowerCase()))) res.setHeader(k, v);
   res.status(out.status);
   if (file) res.end(Buffer.from(out.bytes!.buffer, out.bytes!.byteOffset, out.bytes!.byteLength));
-  else if (out.body === undefined) res.end(); else res.json(out.body);
+  else if (out.body === undefined) res.end(); else send(res, path, out.status, out.body);
+}
+/** JSON, or for SCIM (SSO phase S6) application/scim+json with errors in SCIM's message, as RFC 7644 asks. */
+function send(res: NextApiResponse, path: string[], status: number, body: unknown) {
+  if (path[0] !== "scim") { res.status(status).json(body); return; }
+  const b = body as { error?: unknown; schemas?: unknown };
+  const out = status >= 400 && typeof b?.error === "string" && !b.schemas ? scimError(status, b.error) : body;
+  res.status(status).setHeader("Content-Type", "application/scim+json; charset=utf-8"); res.end(JSON.stringify(out));
 }

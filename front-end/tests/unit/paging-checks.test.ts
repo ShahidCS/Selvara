@@ -269,7 +269,7 @@ describe("paging: a Trust Center viewer's account past the first 5,000 accounts"
       people: [{ key: `e:${String(i).padStart(40, "0")}`, email: `buyer@customer${i}.example`, access: [] }], access: [], status: "Active" }));
     newest("trust-account", "TA-NEW", { company: "Buyer", domain: "buyer.example", nda: "Pending", viewers: ["reader@buyer.example"], people: [{ key: visitorKey(d, "reader@buyer.example"), email: "reader@buyer.example", access: [] }], access: [], status: "Active" });
     expect(await listed("trust-account")).not.toContain("TA-NEW");
-    const r = await call("POST", "trust-public/acme-eu/nda", {}, undefined, await visitor("reader@buyer.example"));
+    const r = await call("POST", "trust-public/acme-eu/nda", { version: 0 }, undefined, await visitor("reader@buyer.example"));
     expect(r.status).toBe(200);
     expect(dataOf<{ people: { nda?: { by: string } }[] }>("trust-account", "TA-NEW").people[0].nda).toMatchObject({ by: expect.stringContaining("@buyer.example") });
   }, 60_000);

@@ -189,7 +189,7 @@
       "sources": [
         {
           "file": "front-end/src/server/admin.ts",
-          "find": "const elevationGet = staff(async (d, _r, c) => ok({ elevation: await d.plat.elevation(c.p.id, d.now()), canElevate: c.a.role === \"super\" }));",
+          "find": "const mine = await d.plat.elevation(c.p.id, d.now(), elevationSession(c.s.idHash));",
           "what": "own elevation only"
         },
         {
@@ -683,12 +683,12 @@
         },
         {
           "file": "front-end/src/server/admin.ts",
-          "find": "return (await d.plat.elevation(c.p.id, d.now())) ? fn(d, r, c) : err(403, ELEVATE_FIRST);",
+          "find": "return (await d.plat.elevation(c.p.id, d.now(), elevationSession(c.s.idHash))) ? fn(d, r, c) : err(403, ELEVATE_FIRST);",
           "what": "changes need a live elevation"
         },
         {
           "file": "front-end/src/server/admin8.ts",
-          "find": "return (await d.plat.elevation(c.p.id, d.now())) ? fn(d, r, c) : err(403, ELEVATE);",
+          "find": "return (await d.plat.elevation(c.p.id, d.now(), elevationSession(c.s.idHash))) ? fn(d, r, c) : err(403, ELEVATE);",
           "what": "admin8 changes: super admin with a live elevation (the role check precedes it)"
         },
         {

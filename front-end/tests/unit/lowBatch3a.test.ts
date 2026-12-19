@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { latestSession } from "./elevationTestSession";
 import { COOKIE, handle, type Req, type Res } from "@/server/core";
 import { MemoryAuth, MemoryStore } from "@/server/memory";
 import { MemoryDirectory } from "@/server/directory";
@@ -81,7 +82,7 @@ async function superAdmin(email: string, name: string) {
 const by = (id: string, name: string, action: string, target: string): AuditRow => ({ at: clock, actor: name, actorId: id, tenantId: null, action, target, cat: "Access", space: "admin", ip: IP });
 /** An elevation started at the clock's time (the passkey step-up before it is proven in admin-batch3.test.ts). */
 const elevate = async (p: { id: string }, minutes = 30, ticket = "OPS-7") => {
-  const e = await plat.startElevation(p.id, { reason: "Customer onboarding for a new contract", ticket, minutes }, clock, by(p.id, "Dana Test", "platform.elevation.started", ticket));
+  const e = await plat.startElevation(p.id, { reason: "Customer onboarding for a new contract", ticket, minutes }, clock, by(p.id, "Dana Test", "platform.elevation.started", ticket), await latestSession(store, p.id));
   expect(e).not.toBeNull(); return e!;
 };
 const iso = (ms: number) => new Date(ms).toISOString();
@@ -144,7 +145,7 @@ describe("GAP-086 follow-up: the daily job records elevations whose holder never
   it("closes a ran-out elevation at its end time and records it once, by System, with the holder's name; a live one is left alone", async () => {
     const dana = await superAdmin("dana@platform.example", "Dana Test"); const erin = await superAdmin("erin@platform.example", "Erin Test");
     const e = await elevate(dana, 15, "OPS-7"); clock += 10 * MIN;
-    const live = await plat.startElevation(erin.id, { reason: "Customer onboarding for a new contract", ticket: "OPS-8", minutes: 30 }, clock, by(erin.id, "Erin Test", "platform.elevation.started", "OPS-8"));
+    const live = await plat.startElevation(erin.id, { reason: "Customer onboarding for a new contract", ticket: "OPS-8", minutes: 30 }, clock, by(erin.id, "Erin Test", "platform.elevation.started", "OPS-8"), await latestSession(store, erin.id));
     clock = e.expiresAt + 5 * MIN; // Dana never came back; Erin's (until 40 minutes in) is still running
     expect((await call("GET", "cron/purge", {})).status).toBe(403); // the job needs its secret
     const res = await call("GET", "cron/purge", {}, {}, PURGE);
@@ -153,7 +154,7 @@ describe("GAP-086 follow-up: the daily job records elevations whose holder never
       target: `Dana Test: elevation ran out at ${iso(e.expiresAt)} (started ${iso(e.startedAt)}; ticket OPS-7)` })]);
     expect(plat.elevations.find((x) => x.id === e.id)!.endedAt).toBe(e.expiresAt); // closed at its end time, not at the job's
     expect(plat.elevations.find((x) => x.id === live!.id)!.endedAt).toBeUndefined();
-    expect(await plat.elevation(erin.id, clock)).not.toBeNull();
+    expect(await plat.elevation(erin.id, clock, null)).not.toBeNull();
 
     expect(body<{ elevationsExpired: number }>(await call("GET", "cron/purge", {}, {}, PURGE)).elevationsExpired).toBe(0); // once
     await call("GET", "admin/elevation", {}, await dana.again()); // Dana comes back later: nothing left to record

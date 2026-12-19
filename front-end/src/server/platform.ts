@@ -2,7 +2,9 @@
    approvals (four-eyes, domain 'admin', no company) and the platform audit log. Every query runs as `selvara_app` with the platform flag set;
    creating, suspending and reactivating a company and creating its first admin's link go through database functions that check, in the
    database, that the caller is an active platform super admin with a live elevation. MemoryPlatform is the stand-in for the server tests. */
-import { withdrawBlock } from "@/lib/rules";
+import { createHash } from "node:crypto";
+import { isAssisted, withdrawBlock } from "@/lib/rules";
+import { DEFAULT_PLATFORM, platformGovernanceOf } from "@/lib/governance";
 import type { Db, Tx } from "./db";
 import { ApplyConflict, auditArgs, auditSql, loadApprovals, names, refuse, type ApprovalRow, type Log, type MemoryDirectory, type Outcome } from "./directory";
 import { UpstreamError } from "./errors";
@@ -19,6 +21,8 @@ import { SWEEP_MAX } from "./expiry";
 import type { ChainCheck, ChainHead, ExpectedHead } from "@/lib/auditHead";
 import { lineReason, type CheckpointHead, type CheckpointLineResult, type CheckpointReason } from "@/lib/auditCheckpoint";
 
+/** Phase 4a (migration 0039): the keyed hash an elevation is bound to, from the asking session's own hash (never the session id). */
+export const elevationSession = (sessionIdHash: string) => createHash("sha256").update(`platform-elevation|${sessionIdHash}`).digest("hex");
 export interface ElevationRow { id: string; reason: string; ticket: string; startedAt: number; expiresAt: number }
 export type CompanyStatus = "Active" | "Suspended" | "Closed";
 /** `pendingInvites`: the company's invitations still open, of any role; `pendingAdminInvites`: those for the admin role (0032). */
@@ -51,13 +55,30 @@ const openInviteOf = (v: unknown): ReinviteOpenInvite | null => (v === "admin-in
 export interface NewPlatformApproval { kind: PlatformKind; title: string; subject: string; payload: Record<string, unknown>; ttlMs: number; forbid?: string[] }
 /** The change an approved request of a group 8 kind makes, inside the decision's transaction (Pg) or before the in-memory decision is kept. */
 export type ApplyExtra = (q: Tx | null, a: ApprovalRow, approvers: string) => Promise<void>;
-const COMPANY_KINDS = ["platform-company-create", "platform-company-suspend", "platform-company-reactivate", REINVITE_KIND];
+/** Migration 0035: a company's plan tier and locked governance settings, set by platform staff (four-eyes). */
+export const GOVERNANCE_KIND = "platform-governance";
+const COMPANY_KINDS = ["platform-company-create", "platform-company-suspend", "platform-company-reactivate", REINVITE_KIND, GOVERNANCE_KIND];
 
+/** Decision 4 (migration 0034): a company's people decision waiting for platform staff, because the company has no second admin who could
+ *  decide it. Only what the decision needs: never workspace data. */
+export interface AssistRequest { id: string; tenantId: string; ref: string; company: string; kind: string; title: string; requestedBy: string; requester: string; createdAt: number; expiresAt: number;
+  detail: { email?: string; role?: string; name?: string; from?: string; to?: string; toName?: string } }
+/** platform_assist_decide's answer (0034). */
+export type AssistAnswer = "ok" | "not-found" | "expired" | "has-approver" | "conflict";
+export const ASSIST_REFUSED: Record<Exclude<AssistAnswer, "ok">, { code: number; error: string }> = {
+  "not-found": { code: 404, error: "Request not found, or already decided." },
+  expired: { code: 409, error: "This request expired. The company asks again if it still needs it." },
+  "has-approver": { code: 409, error: "The company now has a second admin who can decide this. It decides the request itself (they withdraw it and ask again)." },
+  conflict: { code: 409, error: "The change can no longer be made (the person's role, membership or invitation changed). Reject this request." },
+};
+const ASSIST_KINDS_ = ["team-invite", "team-role", "team-owner"];
 export interface Platform {
-  /** The person's live, unexpired elevation, or null. */
-  elevation(userId: string, at: number): Promise<ElevationRow | null>;
-  /** Starts an elevation. Null when one is already live. */
-  startElevation(userId: string, e: { reason: string; ticket: string; minutes: number }, at: number, entry: AuditRow): Promise<ElevationRow | null>;
+  /** The person's live, unexpired elevation, or null. Phase 4a (migration 0039): `session` is the keyed hash of the session asking
+   *  (elevationSession); an elevation started in another session, or before 0039, is null for it. `null` asks about any session (only to
+   *  say that one is live elsewhere, never to allow a change). */
+  elevation(userId: string, at: number, session: string | null): Promise<ElevationRow | null>;
+  /** Starts an elevation for this session. Null when one is already live. */
+  startElevation(userId: string, e: { reason: string; ticket: string; minutes: number }, at: number, entry: AuditRow, session: string): Promise<ElevationRow | null>;
   endElevation(userId: string, at: number, entry: AuditRow): Promise<boolean>;
   /** GAP-086: closes the person's own platform elevations that ran out (at their end time), each with the entry built from it, in one
    *  transaction. Row level security lets a person close only their own (0003), so this runs on their next request and at sign-out. */
@@ -118,8 +139,20 @@ export interface Platform {
   /** WS4 (0027 evidence_request_tenants): the active companies with evidence requests waiting for their assignee, for the reminder job (as the
    *  scheduled jobs: no person). Company ids only. */
   evidenceRequestTenants(): Promise<string[]>;
+  /** The scheduler (0036 scheduler_tenants): every active company's id, for the scheduled jobs only. */
+  schedulerTenants(): Promise<string[]>;
+  /** The scheduler (0036 scheduler_log): a run (`system.job.run`) or a failure (`system.job.failed`) in the platform's log, written by System. */
+  jobLog(action: "system.job.run" | "system.job.failed", target: string, at: number): Promise<void>;
   /** LOG-05 (0023 platform_audit_checkpoint_check): a verified checkpoint's lines against the chains now. Platform staff. */
   checkCheckpoint(userId: string, heads: CheckpointHead[]): Promise<CheckpointLineResult[]>;
+  /** Decision 4 (0034 platform_assist_requests): the people decisions waiting for platform staff in every company, oldest first. Super admins. */
+  assistRequests(userId: string, at: number): Promise<AssistRequest[]>;
+  /** Decision 4 (0034 platform_assist_decide): an elevated super admin decides one, in one transaction with the change, the company's
+   *  entries and `entry` in the platform log (written only when it was decided). Checks again, under a lock, that the company has no eligible
+   *  approver of its own. */
+  assistDecide(userId: string, id: string, approve: boolean, reason: string, at: number, entry: AuditRow): Promise<AssistAnswer>;
+  /** Migration 0035: the plan tier and locked settings Selvara set for a company (defaults when none). Platform staff. */
+  companyGovernance(userId: string, companyId: string): Promise<import("@/lib/governance").PlatformGovernance>;
   /** Every company's admins and owners (for admin-level MFA resets, 0010): no other member. */
   companyAdmins(userId: string): Promise<{ tenantId: string; ref: string; company: string; userId: string; person: string; email: string; role: string }[]>;
 }
@@ -142,15 +175,15 @@ const sweepLimit = (limit: number) => Math.max(1, Math.min(SWEEP_MAX, Math.floor
 export class PgPlatform implements Platform {
   constructor(private db: Db) {}
   private tx<T>(userId: string, work: (q: Tx) => Promise<T>) { return this.db.tx({ tenantId: null, userId, platform: true }, work); }
-  async elevation(userId: string, at: number) {
+  async elevation(userId: string, at: number, session: string | null) {
     const r = await this.tx(userId, (q) => q.query("select * from elevations where user_id = $1 and tenant_id is null and ended_ms is null and expires_ms > $2 order by started_ms desc limit 1", [userId, at]));
-    return r[0] ? elev(r[0]) : null;
+    return r[0] && (session === null || r[0].session_hash === session) ? elev(r[0]) : null;
   }
-  async startElevation(userId: string, e: { reason: string; ticket: string; minutes: number }, at: number, entry: AuditRow) {
+  async startElevation(userId: string, e: { reason: string; ticket: string; minutes: number }, at: number, entry: AuditRow, session: string) {
     return this.tx(userId, async (q) => {
       await q.query("update elevations set ended_ms = expires_ms where user_id = $1 and ended_ms is null and expires_ms <= $2", [userId, at]); // ran out: close it
-      const r = await q.query(`insert into elevations (user_id, reason, ticket, started_ms, expires_ms) values ($1, $2, $3, $4, $5)
-        on conflict (user_id) where ended_ms is null do nothing returning *`, [userId, e.reason, e.ticket, at, at + e.minutes * 60_000]);
+      const r = await q.query(`insert into elevations (user_id, reason, ticket, started_ms, expires_ms, session_hash) values ($1, $2, $3, $4, $5, $6)
+        on conflict (user_id) where ended_ms is null do nothing returning *`, [userId, e.reason, e.ticket, at, at + e.minutes * 60_000, session]);
       if (!r.length) return null;
       await q.query(auditSql, auditArgs(entry));
       return elev(r[0]);
@@ -193,6 +226,22 @@ export class PgPlatform implements Platform {
   async reinviteOpenInvite(userId: string, companyId: string, email: string) { // the database's clock decides
     const r = await this.tx(userId, (q) => q.query<{ r: string | null }>("select platform_reinvite_open_invite($1, $2) as r", [companyId, email]));
     return openInviteOf(r[0]?.r);
+  }
+  async companyGovernance(userId: string, companyId: string) {
+    const r = await this.tx(userId, (q) => q.query<{ tier: string; locks: unknown }>("select tier, locks from governance_platform where tenant_id = $1", [companyId]));
+    return platformGovernanceOf(r[0] ?? null);
+  }
+  async assistRequests(userId: string) { // the database's clock decides what is still open
+    const r = await this.tx(userId, (q) => q.query("select * from platform_assist_requests()"));
+    return r.map((x) => ({ id: String(x.id), tenantId: String(x.tenant_id), ref: String(x.ref), company: String(x.company), kind: String(x.kind), title: String(x.title), requestedBy: String(x.requested_by), requester: String(x.requester),
+      createdAt: Number(x.created_ms), expiresAt: Number(x.expires_ms), detail: (x.payload ?? {}) as AssistRequest["detail"] }));
+  }
+  async assistDecide(userId: string, id: string, approve: boolean, reason: string, _at: number, entry: AuditRow) {
+    return this.tx(userId, async (q) => {
+      const r = ((await q.query<{ r: string }>("select platform_assist_decide($1, $2, $3) as r", [id, approve, reason]))[0]?.r ?? "not-found") as AssistAnswer;
+      if (r === "ok") await q.query(auditSql, auditArgs(entry));
+      return r;
+    });
   }
   async pendingApproval(userId: string, kind: PlatformKind, subject: string, at: number) {
     const r = await this.tx(userId, (q) => q.query("select 1 from approvals where tenant_id is null and domain = 'admin' and kind = $1 and subject_ref = $2 and status = 'Pending' and expires_ms > $3 limit 1", [kind, subject, at]));
@@ -276,6 +325,15 @@ export class PgPlatform implements Platform {
     const r = await this.tx(userId, (q) => q.query<{ c: Record<string, unknown> }>("select platform_audit_check($1, $2) as c", [expect?.n ?? null, expect?.hash ?? null]));
     return chainCheckOf(r[0].c);
   }
+  async schedulerTenants() {
+    return this.db.tx({ tenantId: null, userId: null, platform: true, system: "retention-purge" }, async (q) => {
+      const r = await q.query<{ t: string[] | null }>("select public.scheduler_tenants() as t");
+      return (r[0]?.t ?? []).map(String);
+    });
+  }
+  async jobLog(action: "system.job.run" | "system.job.failed", target: string, at: number) {
+    await this.db.tx({ tenantId: null, userId: null, platform: true, system: "retention-purge" }, async (q) => { await q.query("select public.scheduler_log($1, $2, $3)", [action, target.slice(0, 1000), at]); });
+  }
   async evidenceRequestTenants() {
     return this.db.tx({ tenantId: null, userId: null, platform: true, system: "retention-purge" }, async (q) => {
       const r = await q.query<{ t: string[] | null }>("select public.evidence_request_tenants() as t");
@@ -342,6 +400,10 @@ async function applyPg(q: Tx, a: ApprovalRow, log: Log, approvers: string) {
     const r = await q.query<{ ok: boolean }>("select platform_set_company_status($1, $2, $3) as ok", [p.companyId, to, String(p.reason ?? "")]);
     if (!r[0]?.ok) throw new ApplyConflict(`The company is no longer ${to === "Suspended" ? "active" : "suspended"}. Reject this request.`);
     await q.query(auditSql, auditArgs(log(to === "Suspended" ? "platform.company.suspended" : "platform.company.reactivated", `${p.ref}; reason: ${p.reason}; ${by}`)));
+  } else if (a.kind === GOVERNANCE_KIND) {
+    const r = await q.query<{ ok: boolean }>("select platform_set_governance($1) as ok", [a.id]); // reads the company, tier and locks from the request
+    if (!r[0]?.ok) throw new ApplyConflict("The company is closed. Reject this request.");
+    await q.query(auditSql, auditArgs(log("platform.company.governance_set", governanceText(p, by))));
   } else if (a.kind === REINVITE_KIND) {
     // the database reads the company and the address from the approved request itself, checks them again, and writes the company's own entry
     const r = await q.query<{ r: string }>("select platform_reinvite_first_admin($1) as r", [a.id]);
@@ -356,12 +418,13 @@ async function applyPg(q: Tx, a: ApprovalRow, log: Log, approvers: string) {
 }
 
 /** The platform log's entry for an applied GAP-078 request. */
+const governanceText = (p: Record<string, unknown>, by: string) => `${p.ref}: plan tier ${p.tier}; locked: ${Object.keys((p.locks ?? {}) as object).sort().join(", ") || "none"}; reason: ${p.reason}; ${by}`;
 const reinviteText = (p: Record<string, unknown>, by: string) => `${p.ref}: no active admin; new first admin invited: ${String(p.adminEmail).trim().toLowerCase()}; reason: ${p.reason}; ${by}`;
 
 /** In-memory platform for the server tests, over the in-memory directory (companies and invitations live there). */
 export class MemoryPlatform implements Platform {
   /** Platform elevations, and support sessions (slice 3b: `tenantId` and `grantId` set, kept here because one person holds one live elevation of either kind). */
-  elevations: (ElevationRow & { userId: string; endedAt?: number; tenantId?: string; grantId?: string })[] = [];
+  elevations: (ElevationRow & { userId: string; endedAt?: number; tenantId?: string; grantId?: string; session?: string })[] = [];
   requests: ApprovalRow[] = [];
   /** A second connection inside a unit of work is refused (connGuard.ts). Closing a company and cancelling its closure are the database's
    *  functions on the decision's own transaction (`q`), so they join the decision of the person deciding. */
@@ -379,11 +442,11 @@ export class MemoryPlatform implements Platform {
   anyLive(userId: string, at: number) { return this.elevations.find((e) => e.userId === userId && !e.endedAt && e.expiresAt > at) ?? null; }
   /** What the database functions check: an active super admin with a live elevation. */
   private elevatedSuper(userId: string, at: number) { return this.dir.staff.get(userId) === "super" && !!this.live(userId, at); }
-  async elevation(userId: string, at: number) { const e = this.live(userId, at); return e ? { id: e.id, reason: e.reason, ticket: e.ticket, startedAt: e.startedAt, expiresAt: e.expiresAt } : null; }
-  async startElevation(userId: string, e: { reason: string; ticket: string; minutes: number }, at: number, entry: AuditRow) {
+  async elevation(userId: string, at: number, session: string | null) { const e = this.live(userId, at); return e && (session === null || e.session === session) ? { id: e.id, reason: e.reason, ticket: e.ticket, startedAt: e.startedAt, expiresAt: e.expiresAt } : null; }
+  async startElevation(userId: string, e: { reason: string; ticket: string; minutes: number }, at: number, entry: AuditRow, session: string) {
     if (this.anyLive(userId, at)) return null;
-    const row = { id: `e${this.elevations.length + 1}`, userId, reason: e.reason, ticket: e.ticket, startedAt: at, expiresAt: at + e.minutes * 60_000 };
-    this.elevations.push(row); await this.store.audit(entry); return this.elevation(userId, at);
+    const row = { id: `e${this.elevations.length + 1}`, userId, reason: e.reason, ticket: e.ticket, startedAt: at, expiresAt: at + e.minutes * 60_000, session };
+    this.elevations.push(row); await this.store.audit(entry); return this.elevation(userId, at, session);
   }
   async endElevation(userId: string, at: number, entry: AuditRow) { const e = this.live(userId, at); if (!e) return false; e.endedAt = at; await this.store.audit(entry); return true; }
   async closeRanOut(userId: string, at: number, entry: (e: ElevationRow) => AuditRow) {
@@ -415,6 +478,35 @@ export class MemoryPlatform implements Platform {
   async reinviteOpenInvite(userId: string, companyId: string, email: string, at: number) { // as platform_reinvite_open_invite (0032)
     if (!this.elevatedSuper(userId, at)) throw new UpstreamError("db.platform_reinvite_open_invite", "42501", 403, "an elevated platform super admin is required");
     return openInviteIn(this.dir.invites, companyId, email, at);
+  }
+  async companyGovernance(_userId: string, companyId: string) { return structuredClone(this.dir.govPlatform.get(companyId) ?? DEFAULT_PLATFORM); }
+  /** As platform_assist_requests (0034). */
+  async assistRequests(userId: string, at: number) {
+    if (this.dir.staff.get(userId) !== "super") throw new UpstreamError("db.platform_assist_requests", "42501", 403, "platform super admins only");
+    const pick = (p: Record<string, unknown>) => Object.fromEntries(["email", "role", "name", "from", "to", "toName"].filter((k) => p[k] != null).map((k) => [k, String(p[k])]));
+    return this.dir.requests.filter((a) => a.status === "Pending" && a.expiresAt > at && isAssisted(a.approverRoles) && ASSIST_KINDS_.includes(a.kind))
+      .sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id)).slice(0, 200)
+      .map((a) => { const c = this.dir.companies.get(a.tenantId)!; return { id: a.id, tenantId: a.tenantId, ref: c.ref, company: c.name, kind: a.kind, title: a.title, requestedBy: a.requestedBy, requester: a.requestedByName, createdAt: a.createdAt, expiresAt: a.expiresAt, detail: pick(a.payload) }; });
+  }
+  /** As platform_assist_decide (0034): the stand-in applies the change through the directory's own rules. */
+  async assistDecide(userId: string, id: string, approve: boolean, reason: string, at: number, entry: AuditRow): Promise<AssistAnswer> {
+    if (!this.elevatedSuper(userId, at)) throw new UpstreamError("db.platform_assist_decide", "42501", 403, "an elevated platform super admin is required");
+    const a = this.dir.requests.find((x) => x.id === id && isAssisted(x.approverRoles) && ASSIST_KINDS_.includes(x.kind));
+    if (!a || a.status !== "Pending") return "not-found";
+    const sys = (action: string, target: string, actor = "System"): AuditRow => ({ at, actor, action, target, cat: "Access", space: "ws", ip: "database", tenantId: a.tenantId });
+    if (a.expiresAt <= at) { a.status = "Expired"; await this.store.audit(sys(`approval.${a.kind}.expired`, `${a.title} (${a.id})`)); return "expired"; }
+    if ((await this.dir.admins(a.tenantId)).some((x) => x !== a.requestedBy && !a.forbid.includes(x))) return "has-approver";
+    const why = reason.trim(); const P = "Platform";
+    if (!approve) {
+      a.status = "Rejected"; a.decidedReason = why;
+      await this.store.audit(sys(`approval.${a.kind}.rejected`, `${a.title} (${a.id}); platform-assisted; reason: ${why}`, P)); await this.store.audit(entry); return "ok";
+    }
+    const applied = await this.dir.applyAssisted(a, at);
+    if (!applied) return "conflict";
+    a.votes.push({ by: userId, byName: await this.person(userId), at, reason: why }); a.status = "Approved"; a.decidedReason = why;
+    await this.store.audit(sys(`approval.${a.kind}.approved`, `${a.title} (${a.id}); platform-assisted; reason: ${why}`, P));
+    await this.store.audit(sys(applied.action, `${applied.target}; requested by the company, approved by Selvara platform staff (platform-assisted)`, P));
+    await this.store.audit(entry); return "ok";
   }
   async pendingApproval(_userId: string, kind: PlatformKind, subject: string, at: number) { return this.requests.some((a) => a.kind === kind && a.subject === subject && a.status === "Pending" && a.expiresAt > at); }
   async requestApproval(userId: string, a: NewPlatformApproval, at: number, entry: AuditRow) {
@@ -449,6 +541,15 @@ export class MemoryPlatform implements Platform {
         this.dir.invites.unshift({ tenantId: tid, id: `d0000000-0000-4000-8000-${String(this.dir.invites.length + 1).padStart(12, "0")}`, email: String(p.adminEmail), role: "admin", status: "Pending", invitedBy: a.requestedByName, invitedById: a.requestedBy, createdAt: at, expiresAt: at + 72 * 3600_000, approvalId: a.id, tokenHash: null });
         await this.store.audit({ ...log("tenant.created", `${p.ref}: ${p.name}; first admin invited: ${p.adminEmail}`), actor: "Platform", actorId: null, tenantId: tid, space: "ws" });
         await this.store.audit(log("platform.company.created", `${p.ref}: ${p.name}; first admin invited: ${p.adminEmail}; ${by}`));
+      };
+    } else if (a.kind === GOVERNANCE_KIND) { // as platform_set_governance (0035)
+      const c = this.dir.companies.get(String(p.companyId));
+      if (!c || c.status === "Closed") return { ok: false, code: 409, error: "The company is closed. Reject this request." };
+      after = async () => {
+        const before = this.dir.govPlatform.get(c.id)?.tier ?? "standard"; const locks = (p.locks ?? {}) as Record<string, string>;
+        this.dir.govPlatform.set(c.id, { tier: p.tier === "regulated" ? "regulated" : "standard", locks: { ...locks } });
+        await this.store.audit({ ...log("governance.platform.changed", `Plan tier ${before} → ${p.tier}; locked: ${Object.keys(locks).sort().join(", ") || "none"}; set by Selvara platform staff (${a.id})`), actor: "Platform", actorId: null, tenantId: c.id, space: "ws", ip: "database" });
+        await this.store.audit(log("platform.company.governance_set", governanceText(p, by)));
       };
     } else if (a.kind === REINVITE_KIND) { // as platform_reinvite_first_admin (0031)
       const c = this.dir.companies.get(String(p.companyId)); const e = String(p.adminEmail).trim().toLowerCase();
@@ -497,6 +598,12 @@ export class MemoryPlatform implements Platform {
   }
   async superAdmins() { return [...this.dir.staff.entries()].filter(([, r]) => r === "super").map(([id]) => id); }
   /** As audit_checkpoint_heads (0023): every chain with entries, platform first, then by company code. */
+  async schedulerTenants() { // as 0036: every active company
+    return [...this.dir.companies.values()].filter((c) => c.status === "Active").map((c) => c.id).sort();
+  }
+  async jobLog(action: "system.job.run" | "system.job.failed", target: string, at: number) {
+    await this.store.audit({ at, actor: "System", actorId: null, tenantId: null, action, target: target.slice(0, 1000), cat: "System", space: "admin", ip: "system" });
+  }
   async evidenceRequestTenants() { // as 0027: active companies with a request waiting for its assignee
     const rows = this.ws instanceof MemoryWsStore ? [...this.ws.rows.values()] : [];
     const ids = new Set(rows.filter((r) => r.kind === "evidence-request" && !r.deleted && ["Open", "Rejected"].includes(String((r.data as { status?: unknown }).status))).map((r) => r.tenantId));

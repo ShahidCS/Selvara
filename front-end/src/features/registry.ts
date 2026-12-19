@@ -17,6 +17,13 @@ type LoadState = { error?: Error | null; retry?: () => void; pastDelay?: boolean
 function ModuleLoading({ error, retry, pastDelay, timedOut }: LoadState) {
   const stale = !!error && isStaleChunkError(error) && (typeof navigator === "undefined" || navigator.onLine !== false);
   useEffect(() => { if (stale) reloadOnceForUpdate(); }, [stale]);
+  // phase 4f (review section 8.1): a load that failed offline tries again by itself as soon as the connection comes back
+  useEffect(() => {
+    if (!error || stale || !retry || typeof window === "undefined") return;
+    const back = () => retry();
+    window.addEventListener("online", back);
+    return () => window.removeEventListener("online", back);
+  }, [error, stale, retry]);
   const again = () => (retry && !stale ? retry() : window.location.reload());
   if (error) return createElement(PageLoadError, { onRetry: again, updated: stale });
   if (timedOut) return createElement(PageLoadError, { onRetry: again, slow: true });

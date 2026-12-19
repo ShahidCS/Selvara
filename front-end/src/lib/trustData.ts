@@ -15,7 +15,7 @@ export const TRUST_UPDATES: { at: string; title: string }[] = demo(seed.TRUST_UP
 /** `people`: each viewer, their own NDA state (F1-02: the NDA is accepted per person, never for the whole account) and the documents granted
  *  to them (GAP-061: per person; the account's `access` is only the union, for display). Production sends `access` as document names for
  *  display and `accessIds` as the references. */
-export interface TrustViewer { email: string; nda: string; access?: string[] }
+export interface TrustViewer { email: string; nda: string; access?: string[]; /** phase 3a: the day this person's grant ends (production) */ until?: string }
 export interface TrustAccount { id?: string; company: string; domain: string; nda: string; viewers: string[]; people?: TrustViewer[]; access: string | string[]; accessIds?: string[]; status: string }
 /** A document list as the seed and older records hold it ("A, B" or a list; "—" is none). */
 export const docList = (a: string | string[] | undefined): string[] => (Array.isArray(a) ? a : String(a ?? "").split(",").map((x) => x.trim())).filter((x) => x && x !== "—");

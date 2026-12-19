@@ -19,6 +19,8 @@
     "@supabase/supabase-js": "2.120.0",
     "jpeg-js": "0.4.4",
     "next": "^16.5.0",
+    "openid-client": "6.9.1",
+    "pdf-lib": "1.17.1",
     "pdfjs-dist": "6.5.438",
     "pg": "8.23.1",
     "pngjs": "7.0.0",

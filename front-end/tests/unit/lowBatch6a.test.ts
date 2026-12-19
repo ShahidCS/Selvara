@@ -201,3 +201,52 @@ describe("GAP-047: another contact before submission", () => {
     expect(body<{ error: string }>(await call("POST", `ws/vendor-questionnaires/${qid}/contact`, { contactId: vee.id }, jordan.c)).error).toMatch(/submitted/);
   });
 });
+
+describe("phase 3c: vendor collaborators (access ends at submission)", () => {
+  const LEAD = "contact@vendor.example"; const HELP = "helper@vendor.example";
+  async function sentQ() {
+    const jordan = await member("jordan@acme.example", "admin", "Jordan Test");
+    const vid = await addVendor(jordan);
+    const qid = body<{ id: string }>(await call("POST", `ws/vendors/${vid}/questionnaire/email`, { email: LEAD }, jordan.c)).id;
+    const lead = await portalSignIn(LEAD, tokenTo(LEAD));
+    return { jordan, qid, lead };
+  }
+  it("the contact adds a colleague at the same domain, who answers but never submits, adds or sees others", async () => {
+    const { lead } = await sentQ();
+    expect((await call("POST", "vendor-portal/collaborators", { email: "someone@other.example" }, lead.c)).status).toBe(400); // another domain
+    expect((await call("POST", "vendor-portal/collaborators", { email: LEAD }, lead.c)).status).toBe(409);
+    const add = await call("POST", "vendor-portal/collaborators", { email: HELP }, lead.c); expect(add.status).toBe(200);
+    expect(body<{ sent: boolean; collaborators: { email: string }[] }>(add)).toMatchObject({ sent: true, collaborators: [{ email: HELP }] });
+    expect(log("vendor.portal.collaborator_added")).toHaveLength(1);
+    const help = await portalSignIn(HELP, tokenTo(HELP)); // their own link, code and authenticator
+    const seen = body<{ lead: boolean; collaborators: unknown[] }>(await call("GET", "vendor-portal/questionnaire", {}, help.c));
+    expect(seen).toMatchObject({ lead: false, collaborators: [] });
+    expect((await call("POST", "vendor-portal/draft", { items: allNo() }, help.c)).status).toBe(200);
+    expect((await call("POST", "vendor-portal/collaborators", { email: "third@vendor.example" }, help.c)).status).toBe(403);
+    expect((await call("POST", "vendor-portal/submit", {}, help.c)).status).toBe(403);
+    // the lead submits what the colleague saved; the colleague's access ends then
+    expect((await call("POST", "vendor-portal/submit", {}, lead.c)).status).toBe(200);
+    expect((await call("GET", "vendor-portal/questionnaire", {}, help.c)).status).toBe(404);
+    expect((await call("POST", "vendor-portal/draft", { items: allNo() }, help.c)).status).toBe(404);
+    expect(log("vendor.portal.collaborators_ended")).toHaveLength(1);
+    expect((await call("POST", "vendor-portal/collaborators", { email: "late@vendor.example" }, lead.c)).status).toBe(409); // after submission
+  });
+  it("a removed colleague's link and session stop at once; at most five help at a time", async () => {
+    const { lead } = await sentQ();
+    await call("POST", "vendor-portal/collaborators", { email: HELP }, lead.c);
+    const token = tokenTo(HELP); const help = await portalSignIn(HELP, token);
+    expect((await call("POST", "vendor-portal/collaborators/remove", { email: HELP }, lead.c)).status).toBe(200);
+    expect((await call("GET", "vendor-portal/questionnaire", {}, help.c)).status).toBe(404);
+    expect((await call("POST", "vendor-portal/open", { token })).status).toBe(404);
+    expect(log("vendor.portal.collaborator_removed")).toHaveLength(1);
+    for (const n of [1, 2, 3, 4, 5]) expect((await call("POST", "vendor-portal/collaborators", { email: `help${n}@vendor.example` }, lead.c)).status).toBe(200);
+    expect((await call("POST", "vendor-portal/collaborators", { email: "help6@vendor.example" }, lead.c)).status).toBe(409);
+  });
+  it("a wrong address on a colleague's link ends only that link", async () => {
+    const { lead } = await sentQ();
+    await call("POST", "vendor-portal/collaborators", { email: HELP }, lead.c); const token = tokenTo(HELP);
+    for (let i = 0; i < 3; i++) await call("POST", "vendor-portal/verify-email", { token, email: `x${i}@vendor.example` });
+    expect((await call("POST", "vendor-portal/open", { token })).status).toBe(404);
+    expect((await call("GET", "vendor-portal/questionnaire", {}, lead.c)).status).toBe(200); // the contact is unaffected
+  });
+});

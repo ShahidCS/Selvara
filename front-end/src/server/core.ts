@@ -15,11 +15,16 @@ import { checkPassword, POLICY } from "@/lib/credentials";
 import { IP_POLICY, LEVEL_LABEL, REPUTATION } from "@/lib/ipGuard";
 import { netCovers, trustedNetBlock, TRUSTED_NETS_MAX } from "@/lib/trustedNets";
 import { generateRecoveryCodes } from "@/lib/me";
-import { approvalBlock, normaliseName, INVITE_TTL_H, grantNeedsSecondAdmin, isAssignableRole, nameBlock, reasonBlock, ROLE_LABEL, ROLE_REQUEST_TTL_H, roleChangeBlock, roleChangeNeedsSecondAdmin, secondAdminBlock } from "@/lib/rules";
+import { DUTIES, DUTY_HELP, DUTY_LABEL, dutiesOf, dutyChangeBlock, dutyNeedsSecondAdmin, EXTRA_DUTIES, isDuty, PRIVILEGED_DUTIES, TOXIC } from "@/lib/duties";
+import { changeOf, effective, GOVERNANCE, needsSecondAdmin, labelOf, SETTINGS_WHO, settingChangeBlock, settingDef, settingsEditor, tierDefault, tierLimit, withSetting, type SettingValue } from "@/lib/governance";
+import { approvalBlock, normaliseName, INVITE_TTL_H, grantNeedsSecondAdmin, isAssignableRole, nameBlock, reasonBlock, ROLE_LABEL, ROLE_REQUEST_TTL_H, roleChangeBlock, roleChangeNeedsSecondAdmin, secondAdminBlock, deputyBlock, transferBlock, OWNER_KEEPS_ADMIN, PLATFORM_APPROVER, isAssisted, DESIGNATION_LABEL, NEED_SECOND_ADMIN } from "@/lib/rules";
 import { isEmail } from "@/lib/security";
 import { domainAllowed, parseJoinDomains } from "@/lib/emailDomains";
 import { resolveRetention, retentionChange } from "@/lib/retention";
 import { isDisposable } from "./disposable";
+import { challengeHost, challengeValue, domainClaimBlock, normalDomain, recheckDue, SSO_PLAN_REFUSED, type CompanyDomain } from "@/lib/ssoDomains";
+import { lookupChallenge, newDomainId, proves } from "./domains";
+import { billingAccountOf, ssoEntitled } from "./entitlement";
 import { findMatch, recordMatch } from "./aliasMatch";
 import { checkRegistration, verifyAssertion } from "@/lib/webauthn";
 import { randomId, same, seal, sha256Hex, unseal } from "./crypto";
@@ -29,6 +34,9 @@ import { supportRoutes } from "./support";
 import { helpRoutes } from "./helpdesk";
 import { workspaceRoutes } from "./ws/routes";
 import { v1Routes } from "./ws/apikeys";
+import { SCIM_READ_ROUTES, SCIM_WRITE_ROUTES, scimRoutes } from "./scim";
+import { scimGroupRoutes } from "./scimGroups";
+import { scimError } from "@/lib/scim";
 import { admin8Routes, stripeWebhook } from "./admin8";
 import { logFailure, logSecurityEvent, logSignInRefused, PasswordRefused, passwordRefusedMessage } from "./errors";
 import { createHmac } from "node:crypto";
@@ -37,9 +45,12 @@ import { CSP_PER_HOUR, rawReports, reduceReport } from "./cspReport";
 import type { Company, Lockout, Log, Outcome } from "./directory";
 import type { Deps, Profile, SessionRow } from "./types";
 import { cronPurge } from "./purge";
+import { breakGlassUsed, enforceBlock, SSO_REQUIRED, ssoRequirement } from "./sso/enforce";
+import { begin as ssoBegin, clearCookie as ssoClear, connectionOf, identityBlock, noteAdminSignIn, personOf as ssoPersonOf, recordTest, returned as ssoReturned, trustsIdpMfa } from "./sso/connection";
 import { recordRanOut, sweepTeam } from "./expiry";
 import { noticeRoutes } from "./notices";
 import { cronReminders } from "./ws/evidenceRequests";
+import { cronTick } from "./scheduler";
 import { companyZone, userZone, zoneOf } from "./ws/timezone";
 import { WsRefused } from "./ws/store";
 import { CLOSING_WRITES, closingOnly, type ClosingAccess } from "./closure";
@@ -51,7 +62,7 @@ export interface Res { status: number; body?: unknown; cookies?: string[]; heade
 export const RESPONSE_HEADERS = new Set(["clear-site-data", "retry-after"]);
 /** The headers a file answer sets (WS2, phase 1b): its type and name, nosniff, the sandbox CSP of inline bytes, caching and CORP. (Paging
  *  phase 2b: an export is never cut short any more, so phase 3c-1c's x-export-truncated and x-export-row-limit are gone.) */
-export const FILE_RESPONSE_HEADERS = new Set(["content-type", "content-length", "content-disposition", "content-security-policy", "x-content-type-options", "cache-control", "cross-origin-resource-policy"]);
+export const FILE_RESPONSE_HEADERS = new Set(["content-type", "content-length", "content-disposition", "content-security-policy", "x-content-type-options", "cache-control", "cross-origin-resource-policy", "x-selvara-download-ref"]); // phase 3b: a protected download's reference
 /** The only routes that answer with a file's bytes (server/files/serve.ts); any other route returning bytes is an error. */
 export const BYTES_ROUTES = new Set(["GET files/:surface/:record/:file/:as", "GET trust-public/:ref/files/:id/:as", "GET vendor-portal/files/:q/:as", /* WS3: a server-built export (ws/exports.ts) */ "POST ws/exports/:dataset"]);
 /** Paging phase 2: the query string's parameters (each name with its values, in order), from the URL itself: never the catch-all path. All
@@ -179,7 +190,10 @@ async function challengeOk(d: Deps, c: unknown): Promise<boolean> {
 /* ---------- sessions ---------- */
 /** `orPasskey` (GAP-076): a person who is not a platform super admin and has a passkey may give it instead of the authenticator code; the
  *  ticket then also holds a challenge for it. It is never set for a super admin, whose passkey is required and comes first. */
-interface Ticket { userId: string; email: string; access: string; refresh: string; method: "totp" | "enroll" | "passkey"; factorId?: string; challenge?: string; register?: boolean; orPasskey?: boolean; tries: number; alerted?: boolean; expires: number }
+/** SSO phase S2b: `tenantId` and `sso` (the connection id) when the first step was the company's single sign-on; the session then works in that
+ *  company and records the method. `access`/`refresh` are then a Supabase session minted only for the second step (empty when the company
+ *  trusts the identity provider's second factor, method "idp"). */
+interface Ticket { userId: string; email: string; access: string; refresh: string; method: "totp" | "enroll" | "passkey" | "idp"; tenantId?: string; sso?: string; /** SSO phase S3: a password sign-in by a break-glass admin into a company that requires single sign-on (alerted at finish). */ breakGlass?: boolean; factorId?: string; challenge?: string; register?: boolean; orPasskey?: boolean; tries: number; alerted?: boolean; expires: number }
 async function loadTicket(d: Deps, id: unknown): Promise<Ticket | null> {
   if (typeof id !== "string" || id.length > 100) return null;
   const raw = await d.store.kvGet<string>("ticket", id); if (!raw) return null;
@@ -189,20 +203,26 @@ const saveTicket = async (d: Deps, id: string, t: Ticket) => d.store.kvSet("tick
 const device = (r: Req) => { const ua = r.headers["user-agent"] || ""; const b = /Edg\//.test(ua) ? "Edge" : /Firefox\//.test(ua) ? "Firefox" : /Chrome\//.test(ua) ? "Chrome" : /Safari\//.test(ua) ? "Safari" : "Browser"; const os = /iPhone|iPad/.test(ua) ? "iOS" : /Android/.test(ua) ? "Android" : /Mac OS X/.test(ua) ? "macOS" : /Windows/.test(ua) ? "Windows" : /Linux/.test(ua) ? "Linux" : "an unknown system"; return `${b} on ${os}`; };
 const cookie = (v: string, maxAgeS: number) => `${COOKIE}=${v}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=${maxAgeS}`;
 /** I6: the audit Detail says how the person signed in (the Actor column already names them). */
-const SIGN_IN_METHOD: Record<string, string> = { totp: "an authenticator code", enroll: "a newly added authenticator app", passkey: "a passkey" };
+const SIGN_IN_METHOD: Record<string, string> = { totp: "an authenticator code", enroll: "a newly added authenticator app", passkey: "a passkey", idp: "the identity provider's second factor" };
 async function finish(d: Deps, r: Req, ticketId: string, t: Ticket, extra: Record<string, unknown> = {}): Promise<Res> {
   await d.store.kvDel("ticket", ticketId); await d.store.kvDel("lock", t.email);
   const rec = await ipRec(d, r.ip); rec.fails = []; await d.store.kvSet("ip", r.ip, rec, IP_POLICY.RESET_MS);
-  await d.auth.signOut({ access: t.access, refresh: t.refresh }); // the Supabase session was only for the MFA step
+  if (t.access) await d.auth.signOut({ access: t.access, refresh: t.refresh }); // the Supabase session was only for the MFA step
   const p = await d.store.profileById(t.userId) as Profile;
-  const acc = await accessAtSignIn(d, p.id); if (!acc) return err(409, NO_COMPANY);
+  // SSO phase S3: single sign-on may have become required since the password step
+  if (!t.sso && t.tenantId) { const req = await ssoRequirement(d, t.tenantId, p, r.ip); if (req && !req.breakGlass) return { status: 409, body: { error: SSO_REQUIRED, sso: true } }; t.breakGlass = !!req; }
+  // SSO: the session works in the company whose single sign-on was used, and only while the person is an active member of it
+  const acc = t.tenantId ? await accessOf(d, p.id, t.tenantId) : await accessAtSignIn(d, p.id); if (!acc || (t.tenantId && acc.closing)) return err(409, NO_COMPANY);
+  if (t.tenantId) await d.store.kvSet("lastCompany", p.id, t.tenantId);
   const previous = await d.store.kvGet<{ at: number; ip: string; device: string }>("last", p.id); const failedSince = (await d.store.kvGet<number>("failedSince", p.id)) || 0;
   await d.store.kvSet("last", p.id, { at: d.now(), ip: r.ip, device: device(r) }); await d.store.kvSet("failedSince", p.id, 0);
   if (failedSince >= CHALLENGE.AFTER_FAILS) await notify(d, p.id, `Signed in after ${failedSince} failed attempts since your last sign-in. If you did not make them, change your password.`);
   const sid = randomId(32); const now = d.now(); const absolute = POLICY.absoluteHours * 60 * MIN;
-  await d.store.insertSession({ idHash: await sha256Hex(sid), userId: p.id, device: device(r), ip: r.ip, createdAt: now, lastSeen: now, expiresAt: now + absolute, tenantId: acc.company?.id ?? null });
+  await d.store.insertSession({ idHash: await sha256Hex(sid), userId: p.id, device: device(r), ip: r.ip, createdAt: now, lastSeen: now, expiresAt: now + absolute, tenantId: acc.company?.id ?? null, authMethod: t.sso ? "sso" : "password", ssoConnection: t.sso ?? null });
   await d.store.kvSet("reauth", await sha256Hex(sid), now, REAUTH_MS);
-  await audit(d, r, actorOf(p, acc), "auth.signed_in", `Signed in with ${"recoveryLeft" in extra ? "a recovery code" : SIGN_IN_METHOD[t.method] ?? "a second step"} · ${device(r)}`);
+  if (t.sso && t.tenantId && acc.role === "admin") await noteAdminSignIn(d, t.tenantId, t.sso, p, r.ip);
+  if (t.breakGlass && t.tenantId) await breakGlassUsed(d, t.tenantId, p, r.ip, "signed in", (action, target) => audit(d, r, actorOf(p, acc), action, target), (u, text) => notify(d, u, text));
+  await audit(d, r, actorOf(p, acc), "auth.signed_in", `Signed in ${t.sso ? "through single sign-on and " : "with "}${"recoveryLeft" in extra ? "a recovery code" : SIGN_IN_METHOD[t.method] ?? "a second step"} · ${device(r)}`);
   return ok({ roleId: acc.role, who: p.person, person: p.person, company: companyView(acc.company), previous, failedSince, ...(acc.closing ? { closing: acc.closing } : {}), ...extra }, [cookie(sid, absolute / 1000)]);
 }
 /** The signed-in session, person and access, enforcing the idle limit (15 minutes for privileged roles, 30 otherwise), the absolute limit and the
@@ -239,21 +259,73 @@ const signIn: H = async (d, r) => {
   if (p.status === "Pending") { await d.auth.signOut(res); return err(409, "Your request to join is waiting for a company admin to approve it."); }
   if (p.status === "Rejected") { await d.auth.signOut(res); return err(409, "Your request to join was not approved. Ask a company admin."); }
   const acc = await accessAtSignIn(d, p.id); if (!acc) { await d.auth.signOut(res); return err(409, NO_COMPANY); }
-  const tid = randomId(24); const t: Ticket = { userId: p.id, email, access: res.access, refresh: res.refresh, method: "totp", tries: 0, expires: d.now() + MFA.TICKET_MS };
+  // SSO phase S3: a company that requires single sign-on is not entered with a password (break-glass admins excepted); a person in several
+  // companies is signed in to the one they used last that does not require it
+  let tenantId: string | undefined; let breakGlass = false;
+  if (!acc.platform && acc.company && !acc.closing) {
+    const list = await d.dir.companiesOf(p.id); const last = await d.store.kvGet<string>("lastCompany", p.id);
+    const ordered = [...list.filter((x) => x.company.id === last), ...list.filter((x) => x.company.id !== last)];
+    let found = false;
+    for (const x of ordered) { const req = await ssoRequirement(d, x.company.id, p, r.ip); if (!req || req.breakGlass) { tenantId = x.company.id; breakGlass = !!req; found = true; break; } }
+    if (!found) { await d.auth.signOut(res); logSecurityEvent({ event: "auth.sso.required", route: "POST auth/sign-in", ip: r.ip, userId: p.id }, d.now()); return { status: 409, body: { error: SSO_REQUIRED, sso: true } }; }
+  }
+  const tid = randomId(24); const t: Ticket = { userId: p.id, email, access: res.access, refresh: res.refresh, method: "totp", tries: 0, expires: d.now() + MFA.TICKET_MS, ...(tenantId ? { tenantId, breakGlass } : {}) };
   if (isSuper(acc)) {
     const keys = await d.store.passkeysOf(p.id); t.method = "passkey"; t.challenge = randomId(32); t.register = keys.length === 0;
     await saveTicket(d, tid, t);
     return ok({ step: "passkey", ticket: tid, register: t.register, challenge: t.challenge, rpId: d.site.rpId, allow: keys.map((k) => k.id), email, name: p.person });
   }
+  return codeStep(d, tid, t, res);
+};
+/** The second step for everyone but a platform super admin: the authenticator app (added now if the person has none), or a passkey instead. */
+async function codeStep(d: Deps, tid: string, t: Ticket, res: { access: string; refresh: string }): Promise<Res> {
   const factor = await d.auth.verifiedTotpFactor(res);
   if (!factor) { const en = await d.auth.enrollTotp(res, appLabel("", 0)); t.method = "enroll"; t.factorId = en.factorId; await saveTicket(d, tid, t); return ok({ step: "enroll", ticket: tid, secret: en.secret, uri: en.uri }); }
   t.factorId = factor;
   // GAP-076 (owner's decision "Either one"): a passkey, when the person has added one, or the authenticator code completes the second step.
   // The authenticator app stays required (enrolment above, and Your account refuses removing the last one), with its recovery codes.
-  const keys = await d.store.passkeysOf(p.id);
+  const keys = await d.store.passkeysOf(t.userId);
   if (keys.length) { t.orPasskey = true; t.challenge = randomId(32); }
   await saveTicket(d, tid, t);
   return ok({ step: "mfa", ticket: tid, method: "totp", ...(keys.length ? { passkey: { challenge: t.challenge, rpId: d.site.rpId, allow: keys.map((k) => k.id) } } : {}) });
+}
+
+/* ---------- SSO phase S2b: sign-in through the company's identity provider (server/sso/connection.ts) ---------- */
+const SSO_NONE = "Single sign-on is not set up for this email address. Sign in with your password.";
+/** Starts single sign-on for an email address whose domain is a Verified domain of a company whose connection is on. */
+const ssoStart: H = async (d, r) => {
+  const email = norm(r.body.email); if (!isEmail(email)) return err(400, "Enter your work email address.");
+  if (await blocked(d, r.ip, await trustedFor(d, r.ip, undefined))) return err(403, BLOCKED_MSG);
+  if ((await d.store.hit("sso-start", r.ip, 10 * MIN)) > 30) return err(429, THROTTLED);
+  const tenantId = await d.dir.ssoTenantOfDomain(email.split("@").pop()!);
+  if (!tenantId || !ssoEntitled(await billingAccountOf(d, { tenantId, id: "" }))) return err(404, SSO_NONE);
+  const conn = await connectionOf(d, tenantId, r.ip); if (!conn || conn.status !== "Active") return err(404, SSO_NONE);
+  try { const b = await ssoBegin(d, conn, { tenantId, mode: "signin", email }); return ok({ url: b.url }, [b.cookie]); }
+  catch (e) { logFailure("POST auth/sso/start", e); return err(502, "Selvara could not reach your company's identity provider. Try again, or sign in with your password."); }
+};
+/** The browser came back from the identity provider (the /sso/callback page posts the query string). */
+const ssoCallback: H = async (d, r) => {
+  const back = await ssoReturned(d, r);
+  const refuse = (status: number, error: string, userId?: string) => { logSecurityEvent({ event: "auth.sso.refused", route: "POST auth/sso/callback", ip: r.ip, status, ...(userId ? { userId } : {}) }, d.now()); return { status, body: { error }, cookies: [ssoClear] } satisfies Res; };
+  if (back.ok === false) return refuse(back.status, back.error);
+  const { pending, conn, id } = back;
+  if (pending.mode === "test") {
+    const c = await current(d, r); if (!c || c.p.id !== pending.testerId || c.s.tenantId !== pending.tenantId) return refuse(403, "Sign in to Selvara as the admin who started the test, then test again.");
+    const test = await recordTest(d, r, pending, conn, id);
+    return { status: 200, body: { test: { ok: test.ok, detail: test.detail, email: test.email, name: test.name, mfa: test.mfa } }, cookies: [ssoClear] };
+  }
+  if (await blocked(d, r.ip, await trustedFor(d, r.ip, undefined))) return refuse(403, BLOCKED_MSG);
+  if (!ssoEntitled(await billingAccountOf(d, { tenantId: pending.tenantId, id: "" }))) return refuse(409, SSO_NONE);
+  const block = await identityBlock(d, pending.tenantId, id); if (block) return refuse(403, block);
+  const who = await ssoPersonOf(d, r, conn, pending.tenantId, id); if ("error" in who) return refuse(403, who.error);
+  const p = await d.store.profileById(who.userId); if (!p || p.status !== "Active") return refuse(403, "This account is not active. Ask a company admin.");
+  if (await locked(d, p.email)) return refuse(423, THROTTLED, p.id);
+  const m = await d.dir.membership(pending.tenantId, p.id); if (!m || m.status !== "Active") return refuse(403, "You are not an active member of this company. Ask a company admin.", p.id);
+  const tid = randomId(24); const t: Ticket = { userId: p.id, email: p.email, access: "", refresh: "", method: "idp", tenantId: pending.tenantId, sso: conn.id, tries: 0, expires: d.now() + MFA.TICKET_MS };
+  if (await trustsIdpMfa(d, pending.tenantId, conn, id, m.role)) { const out = await finish(d, r, tid, t); return { ...out, cookies: [...(out.cookies ?? []), ssoClear] }; }
+  const res = await d.auth.sessionFor(p.id); if (!res) return refuse(409, "Selvara could not start the second step. Try again, or sign in with your password.", p.id);
+  t.access = res.access; t.refresh = res.refresh; t.method = "totp";
+  const out = await codeStep(d, tid, t, res); return { ...out, cookies: [...(out.cookies ?? []), ssoClear] };
 };
 async function wrongSecond(d: Deps, r: Req, tid: string, t: Ticket): Promise<Res> {
   t.tries += 1; logSecurityEvent({ event: "auth.second-step.failed", ip: r.ip, userId: t.userId }, d.now());
@@ -338,7 +410,13 @@ const sessionInfo: H = async (d, r) => {
   // WS7: the zones times are shown in (the person's own, else the company's default; the browser's when neither is set)
   const company = c.a.company && !c.a.platform ? await companyZone(d, { id: c.p.id, name: c.p.person, role: c.a.role, tenantId: c.a.company.id, ip: r.ip }).catch(() => null) : null;
   const timeZone = { user: await userZone(d, c.p.id), company };
-  return ok({ roleId: c.a.role, who: c.p.person, company: companyView(c.a.company), companies, timeZone, ...(c.a.closing ? { closing: c.a.closing } : {}) }); // GAP-077: the export window
+  // duties (0037): what the screens may show beyond the role (an Internal Auditor's read-only modules); the server checks every request again
+  if (c.a.company && !c.a.platform) { // phase 3a (0038): the member was active (dormant accounts, job 17); never blocks the session
+    try { await d.dir.touchMember(c.a.company.id, c.p.id, d.now()); } catch (e) { logFailure("auth/session (activity)", e); }
+  }
+  const f = c.a.company && !c.a.platform ? await d.dir.dutyFacts(c.a.company.id, c.p.id) : null;
+  const duties = f ? dutiesOf(c.a.role, f.duties, f.tier === "regulated" ? "regulated" : "standard").effective : [];
+  return ok({ roleId: c.a.role, who: c.p.person, company: companyView(c.a.company), companies, timeZone, duties, ...(c.a.closing ? { closing: c.a.closing } : {}) }); // GAP-077: the export window
 };
 const signOut: H = async (d, r) => {
   const c = await current(d, r);
@@ -658,6 +736,10 @@ const switchCompany = signed(async (d, r, { s: me, p, a }) => {
   if (a.platform) return err(403, "Platform staff open a company workspace only through an elevated session.");
   const code = s(r.body.company, 40).trim().toLowerCase();
   const to = (await d.dir.companiesOf(p.id)).find((x) => x.company.ref === code); if (!to) return err(404, "Company not found.");
+  // SSO phase S3 (V-006-6): a company that requires single sign-on is entered only from a session that came through its connection
+  const req = await ssoRequirement(d, to.company.id, p, r.ip);
+  if (req && !req.breakGlass && me.ssoConnection !== req.conn.id) return { status: 409, body: { error: `${to.company.name} signs in with single sign-on. Sign out, then choose Use single sign-on with your work email.`, sso: true } };
+  if (req?.breakGlass && me.ssoConnection !== req.conn.id) await breakGlassUsed(d, to.company.id, p, r.ip, "switched into the company", (action, target) => audit(d, r, actorOf(p, { role: to.role, platform: false, company: to.company }), action, target), (u, text) => notify(d, u, text));
   await d.store.updateSession(me.idHash, { tenantId: to.company.id }); await d.store.kvSet("lastCompany", p.id, to.company.id);
   const next: Access = { role: to.role, platform: false, company: to.company };
   await audit(d, r, actorOf(p, next), "auth.company.switched", `${a.company?.ref ?? "none"} → ${to.company.ref}`);
@@ -668,7 +750,7 @@ const switchCompany = signed(async (d, r, { s: me, p, a }) => {
 type AdminCtx = Ctx & { company: Company };
 const admin = (h: (d: Deps, r: Req, c: AdminCtx) => Promise<Res>) => signed(async (d, r, c) => (c.a.role === "admin" && !c.a.platform && c.a.company ? h(d, r, { ...c, company: c.a.company }) : err(403, "Not permitted.")));
 const memberList = admin(async (d, _r, { p: me, company }) => ok((await d.dir.members(company.id, me.id)).filter((m) => m.status !== "Removed")
-  .map((m) => ({ id: m.userId, name: m.person, email: m.email, role: m.role, status: m.status, since: m.since, me: m.userId === me.id }))));
+  .map((m) => ({ id: m.userId, name: m.person, email: m.email, role: m.role, status: m.status, since: m.since, me: m.userId === me.id, designation: m.designation ?? null }))));
 /** Pending requests to join. EDGE-20: each says when it looks like the same mailbox as a request this company rejected or a member it removed
  *  (aliasMatch.ts); the admin decides, with a reason. */
 const joinList = admin(async (d, _r, { p: me, company }) => ok(await Promise.all((await d.dir.members(company.id, me.id, "Pending")).map(async (x) => {
@@ -797,6 +879,54 @@ const netRemove = admin(async (d, r, { p: me, a, company }) => {
   return gone ? ok({ ...gone, status: "Removed" }) : err(404, "Network not found.");
 });
 
+/* ---------- verified email domains for single sign-on (SSO phase S1, migration 0040; lib/ssoDomains.ts; SOD_MATRIX section 35) ---------- */
+/** Who may manage them: the Company Owner or an admin they delegated settings to (decision D8), on a plan with SSO (D1). Null: allowed. */
+const domainsBlock = async (d: Deps, tenantId: string, me: string) => {
+  if (!ssoEntitled(await billingAccountOf(d, { tenantId, id: me }))) return err(403, SSO_PLAN_REFUSED);
+  const { company: gov } = await d.dir.governanceOf(tenantId, me); const owner = (await d.dir.designations(tenantId, me)).owner;
+  return settingsEditor({ isAdmin: true, isOwner: owner === me, delegated: gov.delegates.includes(me) }) ? null : err(403, SETTINGS_WHO);
+};
+const domainView = (x: CompanyDomain, now: number) => ({ ...x, host: challengeHost(x.domain), value: challengeValue(x.challenge), recheckDue: recheckDue(x, now) });
+/** The company's domains with the record each needs; whether the plan includes SSO and whether this admin may change them. */
+const domainList = admin(async (d, _r, { p: me, company }) => {
+  const entitled = ssoEntitled(await billingAccountOf(d, { tenantId: company.id, id: me.id }));
+  const block = entitled ? await domainsBlock(d, company.id, me.id) : null; const now = d.now();
+  return ok({ entitled, canEdit: entitled && !block, domains: entitled ? (await d.dir.domains(company.id, me.id)).map((x) => domainView(x, now)) : [] });
+});
+/** Adds a domain as Pending with a new random challenge; nothing trusts it until Verify finds the record. */
+const domainAdd = admin(async (d, r, { p: me, a, company }) => {
+  const no = await domainsBlock(d, company.id, me.id); if (no) return no;
+  const domain = normalDomain(s(r.body.domain, 260)); const listed = (await d.dir.domains(company.id, me.id)).map((x) => x.domain);
+  const why = domainClaimBlock(domain, listed) ?? (isDisposable(`x@${domain}`) ? `${domain} is a disposable email domain, not your company's own.` : null);
+  if (why) return err(listed.includes(domain) ? 409 : 400, why);
+  const row: CompanyDomain = { id: newDomainId(), domain, challenge: randomId(24), status: "Pending", createdBy: me.person, createdAt: d.now(), verifiedAt: null, lastCheckAt: null, failures: 0 };
+  if (!(await d.dir.addDomain(company.id, me.id, row, d.now(), entry(d, r, actorOf(me, a), "team.domain.added", `${domain}: publish TXT ${challengeHost(domain)} to verify it`)))) return err(409, `${domain} is already listed.`);
+  return ok(domainView(row, d.now()));
+});
+/** Looks the record up now. Found: Verified (unless another company verified the domain first). Not found: the domain stays as it was. */
+const domainVerify = admin(async (d, r, { p: me, a, company }) => {
+  const no = await domainsBlock(d, company.id, me.id); if (no) return no;
+  const x = (await d.dir.domains(company.id, me.id)).find((y) => y.id === s(r.path[2], 40)); if (!x) return err(404, "Domain not found.");
+  const found = proves(await lookupChallenge(d, x.domain), x); const now = d.now();
+  if (found === null) return err(503, "The DNS lookup did not answer. Try again in a minute.");
+  if (!found) return err(409, `No matching TXT record at ${challengeHost(x.domain)} yet. DNS changes can take up to an hour to appear; check the value and try again.`);
+  const next = { status: "Verified" as const, failures: 0, verifiedAt: x.status === "Verified" ? x.verifiedAt : now, lastCheckAt: now };
+  const done = await d.dir.checkDomain(company.id, me.id, x.id, { status: x.status, failures: x.failures }, next, now,
+    x.status === "Verified" ? null : entry(d, r, actorOf(me, a), "team.domain.verified", `${x.domain}: TXT ${challengeHost(x.domain)} found`));
+  if (done === "taken") {
+    await audit(d, r, actorOf(me, a), "team.domain.verify_refused", `${x.domain}: already verified by another company`);
+    return err(409, `${x.domain} is verified by another company. If it is yours, contact Selvara support with proof of ownership.`);
+  }
+  if (done === "changed") return err(409, "This domain changed meanwhile. Reload and try again.");
+  return ok(domainView({ ...x, ...next }, now));
+});
+/** Removing one is immediate (it narrows what single sign-on accepts) and audited. */
+const domainRemove = admin(async (d, r, { p: me, a, company }) => {
+  const no = await domainsBlock(d, company.id, me.id); if (no) return no;
+  const gone = await d.dir.removeDomain(company.id, me.id, s(r.path[2], 40), d.now(), (x) => entry(d, r, actorOf(me, a), "team.domain.removed", `${x.domain} (was ${x.status})`));
+  return gone ? ok({ id: gone.id, domain: gone.domain, status: "Removed" }) : err(404, "Domain not found.");
+});
+
 /* ---------- role changes, invitations and the four-eyes requests behind them (slice 2c) ---------- */
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const HOUR = 3600_000;
@@ -824,15 +954,20 @@ const roleChange = admin(async (d, r, c) => {
   const why = roleChangeBlock({ self: id === me.id, from: m.role, to, valid: isAssignableRole(to), fromIsAdmin: m.role === "admin", toIsAdmin: to === "admin", admins: admins.length,
     pending: await d.dir.pendingApproval(company.id, me.id, "team-role", id, d.now()) });
   if (why) return err(id === me.id ? 403 : isAssignableRole(to) ? 409 : 400, why);
+  if (m.role === "admin" && to !== "admin" && (await d.dir.designations(company.id, me.id)).owner === id) return err(409, OWNER_KEEPS_ADMIN);
   if (!roleChangeNeedsSecondAdmin(m.role, to)) {
     const done = await d.dir.setRole(company.id, me.id, id, m.role, to, d.now(), entry(d, r, actorOf(me, c.a), "member.role.changed", `${who.person}: ${m.role} → ${to}`));
     return done ? ok({ pending: false }) : err(409, "The member's role changed meanwhile, or no admin would remain. Reload and try again.");
   }
-  const none = secondAdminBlock(admins.filter((x) => x !== me.id && x !== id).length); if (none) return err(409, none);
+  // Decision 4 (2026-12-17): with no eligible second admin, Selvara platform staff decide this people decision (platform-assisted approval)
+  // Grants only: taking admin away from the only other admin through the platform would let one admin push out the other.
+  const none = secondAdminBlock(admins.filter((x) => x !== me.id && x !== id).length);
+  if (none && !grantNeedsSecondAdmin(to)) return err(409, none);
+  const assisted = !!none;
   const title = grantNeedsSecondAdmin(to) ? `Grant ${to} to ${who.person}` : `Change ${who.person} from ${m.role} to ${to}`;
-  const ap = await d.dir.requestApproval(company.id, me.id, { kind: "team-role", title, subject: id, payload: { userId: id, name: who.person, from: m.role, to }, needs: 1, approverRoles: ["admin"], forbid: [id], ttlMs: ROLE_REQUEST_TTL_H * HOUR },
-    d.now(), entry(d, r, actorOf(me, c.a), "approval.team-role.requested", title));
-  return { status: 202, body: { pending: true, id: ap } };
+  const ap = await d.dir.requestApproval(company.id, me.id, { kind: "team-role", title, subject: id, payload: { userId: id, name: who.person, from: m.role, to }, needs: 1, approverRoles: assisted ? [PLATFORM_APPROVER] : ["admin"], forbid: [id], ttlMs: ROLE_REQUEST_TTL_H * HOUR },
+    d.now(), entry(d, r, actorOf(me, c.a), "approval.team-role.requested", assisted ? `${title}; platform-assisted` : title));
+  return { status: 202, body: { pending: true, id: ap, assisted } };
 });
 /** The company's four-eyes requests, with what the viewer may do on each (the shared rule explains a refusal before it happens). */
 const approvalList = admin(async (d, _r, { p: me, a, company }) => {
@@ -841,7 +976,7 @@ const approvalList = admin(async (d, _r, { p: me, a, company }) => {
   return ok((await d.dir.approvals(company.id, me.id)).filter((x) => x.kind.startsWith("team-")).map((x) => {
     const status = x.status === "Pending" && x.expiresAt <= now ? "Expired" : x.status;
     const block = status === "Pending" ? approvalBlock({ key: me.id, base: a.role }, { status, expiresAt: x.expiresAt, approverRoles: x.approverRoles, requestedBy: x.requestedBy, forbid: x.forbid, votes: x.votes.map((v) => v.by) }, now) : null;
-    return { id: x.id, kind: x.kind, title: x.title, requestedBy: x.requestedByName, status, createdAt: x.createdAt, expiresAt: x.expiresAt, reason: x.decidedReason ?? null,
+    return { id: x.id, kind: x.kind, title: x.title, requestedBy: x.requestedByName, status, createdAt: x.createdAt, expiresAt: x.expiresAt, reason: x.decidedReason ?? null, assisted: isAssisted(x.approverRoles),
       votes: x.votes.map((v) => ({ by: v.byName, at: v.at, reason: v.reason })), mine: x.requestedBy === me.id, block };
   }));
 });
@@ -852,6 +987,10 @@ const approvalDecide = admin(async (d, r, c) => {
   const actor = { id: c.p.id, role: c.a.role };
   if (decision === "withdraw") { const o = await d.dir.withdrawApproval(c.company.id, actor, id, d.now(), logFor(d, r, c)); return outcome(o); }
   const why = s(r.body.reason).trim(); const short = reasonBlock(why); if (short) return err(400, short);
+  if (decision === "approve") { // SSO phase S3: requiring single sign-on is checked again when it is approved
+    const ap = (await d.dir.approvals(c.company.id, c.p.id)).find((x) => x.id === id);
+    if (ap?.kind === SETTING_KIND && ap.payload.key === "sso.enforce" && ap.payload.to !== "off") { const b = await enforceBlock(d, c.company.id, r.ip); if (b) return err(409, b); }
+  }
   const o = await d.dir.decideApproval(c.company.id, actor, id, decision === "approve", why, d.now(), logFor(d, r, c));
   return outcome(o);
 });
@@ -871,11 +1010,11 @@ const inviteCreate = admin(async (d, r, c) => {
   if ((await d.dir.pendingApproval(company.id, me.id, "team-invite", email, now)) || (await d.dir.invitations(company.id, me.id)).some((i) => i.email === email && i.status === "Pending" && i.expiresAt > now))
     return err(409, "An invitation for this email is already pending.");
   if (grantNeedsSecondAdmin(role)) {
-    const none = secondAdminBlock((await d.dir.admins(company.id, me.id)).filter((x) => x !== me.id).length); if (none) return err(409, none);
+    const assisted = !!secondAdminBlock((await d.dir.admins(company.id, me.id)).filter((x) => x !== me.id).length); // decision 4: platform-assisted
     const title = `Invite ${email} as ${role}`;
-    const id = await d.dir.requestApproval(company.id, me.id, { kind: "team-invite", title, subject: email, payload: { email, role }, needs: 1, approverRoles: ["admin"], forbid: [], ttlMs: INVITE_TTL_H * HOUR },
-      now, entry(d, r, actorOf(me, c.a), "approval.team-invite.requested", title));
-    return { status: 202, body: { pending: true, id } };
+    const id = await d.dir.requestApproval(company.id, me.id, { kind: "team-invite", title, subject: email, payload: { email, role }, needs: 1, approverRoles: assisted ? [PLATFORM_APPROVER] : ["admin"], forbid: [], ttlMs: INVITE_TTL_H * HOUR },
+      now, entry(d, r, actorOf(me, c.a), "approval.team-invite.requested", assisted ? `${title}; platform-assisted` : title));
+    return { status: 202, body: { pending: true, id, assisted } };
   }
   const token = randomId(32);
   const id = await d.dir.createInvitation(company.id, me.id, { email, role, tokenHash: await sha256Hex(token) }, now, entry(d, r, actorOf(me, c.a), "member.invited", `${email} (${role})`));
@@ -898,6 +1037,149 @@ const inviteAction = admin(async (d, r, c) => {
   return v ? ok(await inviteOut(d, r, c, i.email, i.role, token, v.expiresAt)) : err(409, "This invitation is no longer pending.");
 });
 
+/* ---------- Company Owner and deputy (migration 0034; DECISIONS.md "Role journeys review" 3 to 5; SOD_MATRIX section 23) ---------- */
+const OWNER_KIND = "team-owner";
+/** Tells every active company admin, so a change to who holds the Company Owner role never goes unnoticed. */
+const tellAdmins = async (d: Deps, tenantId: string, me: string, text: string) => { for (const id of await d.dir.admins(tenantId, me)) await notify(d, id, text); };
+/** Who is Company Owner and deputy, and the transfer waiting for approval, if any (Team & Rules). */
+const ownerGet = admin(async (d, _r, { p: me, company }) => {
+  const des = await d.dir.designations(company.id, me.id); const now = d.now();
+  const pend = (await d.dir.approvals(company.id, me.id)).find((x) => x.kind === OWNER_KIND && x.status === "Pending" && x.expiresAt > now);
+  return ok({ ...des, you: des.owner === me.id ? "owner" : des.deputy === me.id ? "deputy" : null,
+    pending: pend ? { id: pend.id, to: String(pend.payload.to), toName: String(pend.payload.toName), assisted: isAssisted(pend.approverRoles), expiresAt: pend.expiresAt } : null });
+});
+/** The Company Owner appoints a deputy (another active admin) or clears it (`userId` null). Applies at once: it grants no right of its own,
+ *  only the first claim to succeed the owner. Audited, and every admin is told. */
+const deputySet = admin(async (d, r, c) => {
+  const { p: me, company } = c; const raw = r.body.userId; const id = raw === null || raw === undefined || raw === "" ? null : s(raw, 100);
+  if (id !== null && !UUID_RE.test(id)) return err(404, "Member not found.");
+  const des = await d.dir.designations(company.id, me.id);
+  const m = id ? await d.dir.membership(company.id, id) : null;
+  if (id && (!m || m.status !== "Active")) return err(404, "Member not found.");
+  const why = deputyBlock({ actorIsOwner: des.owner === me.id, target: id ? { activeAdmin: m?.role === "admin", isOwner: des.owner === id, isDeputy: des.deputy === id } : null, hasDeputy: !!des.deputy });
+  if (why) return err(des.owner === me.id ? 409 : 403, why);
+  const name = (await d.store.profileById((id ?? des.deputy)!))?.person ?? "";
+  const done = await d.dir.setDeputy(company.id, me.id, id, d.now(), entry(d, r, actorOf(me, c.a), id ? "company.deputy.set" : "company.deputy.removed", name));
+  if (!done) return err(409, "The member's role changed meanwhile. Reload and try again.");
+  await tellAdmins(d, company.id, me.id, id ? `${me.person} appointed ${name} ${DESIGNATION_LABEL.deputy} of ${company.name}.` : `${me.person} removed ${name} as ${DESIGNATION_LABEL.deputy} of ${company.name}.`);
+  return ok({ deputy: id });
+});
+/** The Company Owner asks to hand the role to another active admin. A third admin approves it (never the requester or the new owner); with
+ *  none, Selvara platform staff do (platform-assisted, decision 4). The old owner stays an admin. */
+const ownerTransfer = admin(async (d, r, c) => {
+  const { p: me, company } = c; const id = s(r.body.userId, 100); const why = s(r.body.reason).trim(); const short = reasonBlock(why); if (short) return err(400, short);
+  if (!UUID_RE.test(id)) return err(404, "Member not found.");
+  const m = await d.dir.membership(company.id, id); if (!m || m.status !== "Active") return err(404, "Member not found.");
+  const who = await d.store.profileById(id); if (!who) return err(404, "Member not found.");
+  const des = await d.dir.designations(company.id, me.id);
+  const block = transferBlock({ actorIsOwner: des.owner === me.id, self: id === me.id, targetActiveAdmin: m.role === "admin", pending: await d.dir.pendingApproval(company.id, me.id, OWNER_KIND, "owner", d.now()) });
+  if (block) return err(des.owner === me.id ? 409 : 403, block);
+  const assisted = !(await secondAdmin(d, company.id, me.id, [id]));
+  const title = `Make ${who.person} ${DESIGNATION_LABEL.owner} in place of ${me.person}`;
+  const ap = await d.dir.requestApproval(company.id, me.id, { kind: OWNER_KIND, title, subject: "owner", payload: { to: id, toName: who.person, fromName: me.person, reason: why }, needs: 1,
+    approverRoles: assisted ? [PLATFORM_APPROVER] : ["admin"], forbid: [id], ttlMs: 72 * HOUR },
+    d.now(), entry(d, r, actorOf(me, c.a), "approval.team-owner.requested", `${title}; reason: ${why}${assisted ? "; platform-assisted" : ""}`));
+  await tellAdmins(d, company.id, me.id, `${me.person} asked to make ${who.person} ${DESIGNATION_LABEL.owner} of ${company.name}.`);
+  return { status: 202, body: { pending: true, id: ap, assisted } };
+});
+
+/* ---------- governance settings registry (migration 0035; lib/governance.ts; DECISIONS.md "Role journeys review" 6 to 8; SOD_MATRIX section 24) ---------- */
+const SETTING_KIND = "team-setting";
+/** The settings, each with its value in force, default, the tier's limit, any lock, its version and a pending change; who may change them. */
+const governanceGet = admin(async (d, _r, { p: me, company }) => {
+  const { company: c, platform: pl } = await d.dir.governanceOf(company.id, me.id); const now = d.now();
+  const owner = (await d.dir.designations(company.id, me.id)).owner;
+  const pend = (await d.dir.approvals(company.id, me.id)).filter((x) => x.kind === SETTING_KIND && x.status === "Pending" && x.expiresAt > now);
+  return ok({
+    tier: pl.tier, canEdit: settingsEditor({ isAdmin: true, isOwner: owner === me.id, delegated: c.delegates.includes(me.id) }), isOwner: owner === me.id, delegates: c.delegates,
+    settings: GOVERNANCE.map((def) => {
+      const st = c.values[def.key]; const p = pend.find((x) => x.subject === def.key);
+      return { ...def, value: effective(def, pl, c), default: tierDefault(def, pl.tier), limit: tierLimit(def, pl.tier), locked: pl.locks[def.key] ?? null,
+        version: st?.version ?? 0, setBy: st?.by ?? null, setAt: st?.at ?? null, reason: st?.reason ?? null,
+        pending: p ? { id: p.id, to: p.payload.to, requestedBy: p.requestedByName, expiresAt: p.expiresAt } : null };
+    }),
+  });
+});
+/** Tightening applies at once; loosening waits for a second company admin (never the requester). Configuration is never platform-assisted. */
+const governanceSet = admin(async (d, r, c) => {
+  const { p: me, company } = c; const key = s(r.path[2], 80); const def = settingDef(key); const reason = s(r.body.reason).trim(); const now = d.now();
+  const { company: gov, platform: pl } = await d.dir.governanceOf(company.id, me.id);
+  const owner = (await d.dir.designations(company.id, me.id)).owner;
+  if (!settingsEditor({ isAdmin: true, isOwner: owner === me.id, delegated: gov.delegates.includes(me.id) })) return err(403, SETTINGS_WHO);
+  const from = def ? effective(def, pl, gov) : undefined; const to = r.body.value;
+  const block = settingChangeBlock({ def, platform: pl, from, to, reason, pending: !!def && (await d.dir.pendingApproval(company.id, me.id, SETTING_KIND, def.key, now)) });
+  if (block) return err(!def ? 404 : pl.locks[key] !== undefined ? 409 : 400, block);
+  const value = to as SettingValue; const text = `${def!.label}: ${labelOf(def!, from!)} → ${labelOf(def!, value)}`;
+  // SSO phase S3: requiring single sign-on needs an active connection an admin signed in through, and a break-glass admin (checked again on approval)
+  if (def!.key === "sso.enforce" && value !== "off") { const b = await enforceBlock(d, company.id, r.ip); if (b) return err(409, b); }
+  if (!needsSecondAdmin(def!, from!, value)) {
+    await d.dir.setGovernance(company.id, me.id, withSetting(gov, def!.key, value, { by: me.person, byId: me.id }, now, reason || undefined), now,
+      entry(d, r, actorOf(me, c.a), "governance.setting.changed", `${text}${reason ? `; reason: ${reason}` : ""}; tightened`));
+    return ok({ pending: false, value });
+  }
+  if (!(await secondAdmin(d, company.id, me.id))) return err(409, NEED_SECOND_ADMIN.replace(" while you have none, Selvara platform staff approve the invitation.", " Settings are never decided by Selvara staff."));
+  const title = `${changeOf(def!, from!, value) === "loosen" ? "Loosen" : "Change"} ${def!.label.toLowerCase()}: ${labelOf(def!, from!)} → ${labelOf(def!, value)}`;
+  const id = await d.dir.requestApproval(company.id, me.id, { kind: SETTING_KIND, title, subject: def!.key, payload: { key: def!.key, from, to: value, reason }, needs: 1, approverRoles: ["admin"], forbid: [], ttlMs: 72 * HOUR },
+    now, entry(d, r, actorOf(me, c.a), "approval.team-setting.requested", `${title}; reason: ${reason}`));
+  for (const x of await d.dir.admins(company.id, me.id)) if (x !== me.id) await notify(d, x, `${me.person} asked to ${changeOf(def!, from!, value) === "loosen" ? "loosen" : "change"} a governance setting of ${company.name}: ${def!.label}. A second admin decides it (Team & Rules › Requests).`);
+  return { status: 202, body: { pending: true, id } };
+});
+/* ---------- Duties: the split role model (migration 0037; SOD_MATRIX section 25) ---------- */
+const DUTY_KIND = "team-duty";
+/** Every active member's duties: from their role (the preset, by the plan tier) and the extras added to them; what is not in force and why. */
+const dutiesGet = admin(async (d, _r, { p: me, company }) => {
+  const tier = (await d.dir.governanceOf(company.id, me.id)).platform.tier; const now = d.now();
+  const pend = (await d.dir.approvals(company.id, me.id)).filter((x) => x.kind === DUTY_KIND && x.status === "Pending" && x.expiresAt > now);
+  const members = (await d.dir.members(company.id, me.id, "Active")).map((m) => {
+    const p = pend.find((x) => x.subject === m.userId);
+    return { id: m.userId, name: m.person, role: m.role, me: m.userId === me.id, ...dutiesOf(m.role, m.duties ?? [], tier),
+      pending: p ? { id: p.id, duty: String(p.payload.duty ?? ""), requestedBy: p.requestedByName, expiresAt: p.expiresAt } : null };
+  });
+  return ok({ tier, duties: DUTIES.map((x) => ({ id: x, label: DUTY_LABEL[x], help: DUTY_HELP[x], extra: EXTRA_DUTIES.includes(x), privileged: PRIVILEGED_DUTIES.includes(x) })),
+    toxic: TOXIC.map(([a, b, why]) => ({ a, b, why })), members });
+});
+/** Adds or removes one extra duty. Removing, and adding a duty that decides nothing, apply at once; adding Compliance Lead, Risk Committee
+ *  member or Internal Auditor waits for a second company admin (never the requester or the member). On the Regulated tier a toxic combination
+ *  is refused. Never platform-assisted. */
+const dutyChange = admin(async (d, r, c) => {
+  const { p: me, company } = c; const id = s(r.path[2], 100); const duty = s(r.body.duty, 40); const on = r.body.on === true; const reason = s(r.body.reason).trim(); const now = d.now();
+  if (!UUID_RE.test(id)) return err(404, "Member not found.");
+  const m = (await d.dir.members(company.id, me.id, "Active")).find((x) => x.userId === id); if (!m) return err(404, "Member not found.");
+  const tier = (await d.dir.governanceOf(company.id, me.id)).platform.tier; const stored = m.duties ?? [];
+  const block = dutyChangeBlock({ self: id === me.id, role: m.role, duty, on, stored, tier, pending: await d.dir.pendingApproval(company.id, me.id, DUTY_KIND, id, now) });
+  if (block) return err(id === me.id ? 403 : isDuty(duty) ? 409 : 400, block);
+  const label = DUTY_LABEL[duty as keyof typeof DUTY_LABEL];
+  if (!on || !dutyNeedsSecondAdmin(duty as never)) {
+    const next = on ? [...stored, duty] : stored.filter((x) => x !== duty);
+    const done = await d.dir.setDuties(company.id, me.id, id, stored, next, now, entry(d, r, actorOf(me, c.a), on ? "member.duty.granted" : "member.duty.removed", `${m.person}: ${label}${reason ? `; reason: ${reason}` : ""}`));
+    if (!done) return err(409, "The member's duties changed meanwhile. Reload and try again.");
+    await notify(d, id, on ? `${me.person} gave you the ${label} duty in ${company.name}.` : `${me.person} took the ${label} duty away from you in ${company.name}.`);
+    return ok({ pending: false });
+  }
+  const short = reasonBlock(reason); if (short) return err(400, short);
+  if (!(await secondAdmin(d, company.id, me.id, [id]))) return err(409, `Adding ${label} needs a second Company Admin to approve it, and your company has none. Duties are never decided by Selvara staff.`);
+  const title = `Give ${label} to ${m.person}`;
+  const ap = await d.dir.requestApproval(company.id, me.id, { kind: DUTY_KIND, title, subject: id, payload: { userId: id, name: m.person, duty, reason }, needs: 1, approverRoles: ["admin"], forbid: [id], ttlMs: ROLE_REQUEST_TTL_H * HOUR },
+    now, entry(d, r, actorOf(me, c.a), "approval.team-duty.requested", `${title}; reason: ${reason}`));
+  for (const x of await d.dir.admins(company.id, me.id)) if (x !== me.id && x !== id) await notify(d, x, `${me.person} asked to give ${m.person} the ${label} duty. Another admin decides it (Team & Rules › Requests).`);
+  return { status: 202, body: { pending: true, id: ap } };
+});
+/** The Company Owner delegates managing settings to another active company admin, or takes it back. Audited; the admin is told. */
+const governanceDelegate = admin(async (d, r, c) => {
+  const { p: me, company } = c; const id = s(r.body.userId, 100); const on = r.body.delegated === true;
+  if ((await d.dir.designations(company.id, me.id)).owner !== me.id) return err(403, "Only the Company Owner delegates governance settings.");
+  if (!UUID_RE.test(id) || id === me.id) return err(id === me.id ? 409 : 404, id === me.id ? "The Company Owner manages settings already." : "Member not found.");
+  const m = await d.dir.membership(company.id, id); if (!m || m.status !== "Active") return err(404, "Member not found.");
+  if (on && m.role !== "admin") return err(409, "Only an active Company Admin can manage governance settings.");
+  const { company: gov } = await d.dir.governanceOf(company.id, me.id);
+  if (gov.delegates.includes(id) === on) return err(409, on ? "They already manage governance settings." : "They do not manage governance settings.");
+  const name = (await d.store.profileById(id))?.person ?? "";
+  const next = { ...gov, delegates: on ? [...gov.delegates, id] : gov.delegates.filter((x) => x !== id) };
+  await d.dir.setGovernance(company.id, me.id, next, d.now(), entry(d, r, actorOf(me, c.a), on ? "governance.delegate.added" : "governance.delegate.removed", name));
+  await notify(d, id, on ? `${me.person} asked you to manage the governance settings of ${company.name}.` : `${me.person} took back managing the governance settings of ${company.name}.`);
+  return ok({ delegates: next.delegates });
+});
+
 /** CSP violation reports from browsers (cspReport.ts, migration 0012). No sign-in and no origin check (the browser sends them on its own);
  *  at most CSP_PER_HOUR requests an hour from one address are looked at. Always 204: a sender learns nothing, and nothing is echoed. */
 const cspIn: H = async (d, r) => {
@@ -913,15 +1195,17 @@ const cspList = signed(async (d, r, c) => (c.a.platform ? ok({ reports: d.csp ? 
 
 /** Method + path -> handler. Paths are relative to /api. */
 export const ROUTES: Record<string, H> = {
-  "POST auth/challenge": challenge, "POST auth/sign-in": signIn, "POST auth/sign-in/verify": verify, "POST auth/sign-in/passkey": passkeyStep,
+  "POST auth/challenge": challenge, "POST auth/sign-in": signIn, "POST auth/sso/start": ssoStart, "POST auth/sso/callback": ssoCallback, "POST auth/sign-in/verify": verify, "POST auth/sign-in/passkey": passkeyStep,
   "GET system/ready": ready, "GET auth/session": sessionInfo, "POST auth/sign-out": signOut, "POST auth/join-requests": join,
   "POST auth/password/reset-request": resetRequest, "GET auth/password/reset/:token": resetCheck, "POST auth/password/reset": resetDo,
   "GET me/security": security, "GET me/tours": getTours, "PUT me/tours": putTours, "GET me/time-zone": getZone, "PUT me/time-zone": putZone, "POST auth/company": switchCompany, "GET team/members": memberList, "POST me/reauth": reauth, "POST me/password": changePassword, "POST me/recovery-codes": newCodes,
   "POST me/sessions/revoke-others": revokeOthers, "POST me/authenticators": appAdd, "POST me/authenticators/verify": appVerify, "POST me/authenticators/:id/remove": appRemove, "POST me/passkeys/options": passkeyOptions, "POST me/passkeys": passkeyAdd, "DELETE me/passkeys/:id": passkeyDelete,
   "GET team/join-requests": joinList, "POST team/join-requests/:id/:decision": joinDecide, "POST team/settings": lockoutSet, "GET team/settings": lockoutGet,
   "GET team/retention": retentionGet, "POST team/retention/:id": retentionSet, "POST team/retention/:id/:action": retentionHold,
+  "GET team/domains": domainList, "POST team/domains": domainAdd, "POST team/domains/:id/verify": domainVerify, "DELETE team/domains/:id": domainRemove,
   "GET team/trusted-networks": netList, "POST team/trusted-networks": netRequest, "DELETE team/trusted-networks/:id": netRemove,
-  "POST team/members/:id/role": roleChange, "GET team/approvals": approvalList, "POST team/approvals/:id/:decision": approvalDecide,
+  "POST team/members/:id/role": roleChange, "GET team/duties": dutiesGet, "POST team/members/:id/duties": dutyChange, "GET team/approvals": approvalList, "POST team/approvals/:id/:decision": approvalDecide,
+  "GET team/owner": ownerGet, "GET team/governance": governanceGet, "POST team/governance/delegates": governanceDelegate, "POST team/governance/:key": governanceSet, "POST team/deputy": deputySet, "POST team/owner-transfer": ownerTransfer,
   "GET team/invitations": inviteList, "POST team/invitations": inviteCreate, "POST team/invitations/:id/:action": inviteAction,
   "POST csp-report": cspIn, "GET admin/security/csp-reports": cspList,
 };
@@ -930,17 +1214,20 @@ Object.assign(ROUTES, adminRoutes({ signed, entry: helperEntry, randomId, sha256
 Object.assign(ROUTES, helpRoutes({ signed, entry: helperEntry, notify: async (d, u, t) => { await notify(d, u, t); } }));
 Object.assign(ROUTES, workspaceRoutes({ signed, route: (m, p) => match(m, p) }), vendorPortalRoutes(), trustPublicRoutes());
 Object.assign(ROUTES, stepUpRoutes({ signed, entry: helperEntry, randomId, sha256Hex, blocked, fail: failAuth }));
-Object.assign(ROUTES, v1Routes(), noticeRoutes({ signed }));
+Object.assign(ROUTES, v1Routes(), scimRoutes(), scimGroupRoutes(), noticeRoutes({ signed }));
 Object.assign(ROUTES, admin8Routes({ signed, entry: helperEntry }), { "POST billing/stripe/webhook": stripeWebhook, "GET cron/purge": (d: Deps, r: Req) => cronPurge(d, r),
+  /* the hourly scheduler (ROLE_JOURNEYS_REVIEW.md section 13.4; CRON_SECRET; vercel.json) */ "GET cron/tick": (d: Deps, r: Req) => cronTick(d, r),
   /* WS4: evidence request reminders and overdue notices (CRON_SECRET; not scheduled in vercel.json until the owner decides, D9) */ "GET cron/reminders": (d: Deps, r: Req) => cronReminders(d, r), "POST cron/reminders": (d: Deps, r: Req) => cronReminders(d, r) });
 /** Payment-provider webhooks: signed by the provider over the raw body (JSON), never by the session cookie. */
 const WEBHOOK_ROUTES = new Set(["POST billing/stripe/webhook"]);
 /** The company API (/api/v1): authenticated by an API key in the Authorization header, never by the session cookie, so the cross-site check does not apply. */
-const KEY_ROUTES = new Set(["POST v1/events", "POST billing/stripe/webhook", /* the scheduled job's bearer secret */ "POST cron/reminders"]);
+const KEY_ROUTES = new Set(["POST v1/events", "POST billing/stripe/webhook", /* the scheduled job's bearer secret */ "POST cron/reminders", /* SSO phase S4: a SCIM token (server/scim.ts) */ ...SCIM_WRITE_ROUTES]);
+/** SCIM clients send application/scim+json (RFC 7644), or JSON; a DELETE may send no body and no type. */
+const SCIM_WRITES = new Set(SCIM_WRITE_ROUTES);
 /** Browser reports (CSP): no origin check, and the browser's own content types instead of JSON. */
 const REPORT_ROUTES = new Set(["POST csp-report"]);
 /** The sign-in steps log their own failures (with who they concern), so the generic 401 event skips them. */
-const SIGN_IN_ROUTES = new Set(["POST auth/sign-in", "POST auth/sign-in/verify", "POST auth/sign-in/passkey", "POST auth/sign-out"]);
+const SIGN_IN_ROUTES = new Set(["POST auth/sso/callback", "POST auth/sign-in", "POST auth/sign-in/verify", "POST auth/sign-in/passkey", "POST auth/sign-out"]);
 /** Routes that take raw bytes (application/octet-stream) instead of JSON: evidence file uploads (pages/api/[...path].ts reads them). */
 export const RAW_ROUTES = new Set(["POST ws/evidence/:id/files", "POST ws/evidence-requests/:id/files", "POST ws/kb-docs", "POST ws/trust/resources/:id/file", "POST vendor-portal/files/:q"]);
 
@@ -952,7 +1239,7 @@ export const RAW_ROUTES = new Set(["POST ws/evidence/:id/files", "POST ws/eviden
  *  address and hour, and always answered 204 so a sender learns nothing). */
 export const RATE = { WINDOW_MS: 60_000, READS: 600, WRITES: 120, ANON_READS: 300, ANON_WRITES: 60 } as const;
 export const RATE_LIMITED = "Too many requests. Wait a minute, then try again.";
-const UNCOUNTED = new Set(["GET system/ready", "GET cron/purge", "GET cron/reminders", "POST cron/reminders", "GET v1/:collection", ...WEBHOOK_ROUTES, ...KEY_ROUTES, ...REPORT_ROUTES]);
+const UNCOUNTED = new Set(["GET system/ready", "GET cron/purge", "GET cron/tick", "GET cron/reminders", "POST cron/reminders", "GET v1/:collection", ...SCIM_READ_ROUTES, ...WEBHOOK_ROUTES, ...KEY_ROUTES, ...REPORT_ROUTES]);
 async function overLimit(d: Deps, r: Req, key: string): Promise<Res | null> {
   if (UNCOUNTED.has(key)) return null;
   const write = r.method !== "GET"; const cookie = r.cookies[COOKIE];
@@ -975,6 +1262,16 @@ function match(method: string, path: string[]): [string, H] | null {
 }
 /** Origin check for every state-changing request (the cookie is SameSite=Strict too): a request from another site is refused. */
 export async function handle(d: Deps, r: Req): Promise<Res> {
+  const out = await dispatch(d, r);
+  return r.path[0] === "scim" ? scimShaped(out) : out;
+}
+/** SSO phase S6: identity providers read every SCIM answer's error in SCIM's own message (RFC 7644 section 3.12), also the refusals made
+ *  here before a SCIM handler runs (an unknown path, the content type, the rate limit, an unexpected failure). */
+function scimShaped(out: Res): Res {
+  const b = out.body as { error?: unknown; schemas?: unknown } | undefined;
+  return out.status >= 400 && b && typeof b.error === "string" && !b.schemas ? { ...out, body: scimError(out.status, b.error) } : out;
+}
+async function dispatch(d: Deps, r: Req): Promise<Res> {
   const found = match(r.method, r.path); if (!found) return err(404, "Not found.");
   const [key, h] = found; r.route = key; // the matched pattern, for the checks that depend on the route (GAP-077)
   if (r.method !== "GET") {
@@ -984,6 +1281,7 @@ export async function handle(d: Deps, r: Req): Promise<Res> {
       if (!KEY_ROUTES.has(key) && r.headers.origin !== d.site.origin) return err(403, "Cross-site request refused.");
       const raw = RAW_ROUTES.has(key); const hook = WEBHOOK_ROUTES.has(key);
       if (hook) { if (!r.raw || !/^application\/json/.test(r.headers["content-type"] || "")) return err(415, "Send JSON."); }
+      else if (SCIM_WRITES.has(key)) { if (r.raw || !(/^application\/(scim\+)?json/.test(r.headers["content-type"] || "") || (r.method === "DELETE" && !r.headers["content-type"]))) return err(415, "Send application/scim+json."); }
       else if (raw ? !r.raw || r.headers["content-type"] !== "application/octet-stream" : !/^application\/json/.test(r.headers["content-type"] || "")) return err(415, raw ? "Send the file's bytes." : "Send JSON.");
       if (!raw && !hook && r.raw) return err(415, "Send JSON.");
     }

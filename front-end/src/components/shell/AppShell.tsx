@@ -232,7 +232,7 @@ function StandaloneTheme() {
   return null;
 }
 /** Routes rendered WITHOUT the app chrome (external users have no workspace role, sidebar or role switcher). */
-const STANDALONE = ["/vendor-portal", "/login", "/trust"];
+const STANDALONE = ["/vendor-portal", "/login", "/trust", /* SSO phase S2b: the identity provider's return */ "/sso"];
 const noop = () => () => {};
 export function AppShell({ children }: { children: ReactNode }) {
   const { pathname } = useRouter();

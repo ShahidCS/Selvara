@@ -293,7 +293,7 @@
         },
         {
           "file": "front-end/src/server/ws/common.ts",
-          "find": "if (mod && !modAllowed(c.a.role, mod)) return err(403, \"Not permitted.\");",
+          "find": "if (mod && !modAllowed(c.a.role, mod) && !readOnly) return err(403, \"Not permitted.\");",
           "what": "wsRoute: the role must list the module in ROLE_MODS (deny by default)"
         },
         {
@@ -628,7 +628,7 @@
         },
         {
           "file": "front-end/src/server/ws/exports.ts",
-          "find": "if (!canExportModule(settings, me.role, ds.module))",
+          "find": "if (!canExportModule(settings, me.role, ds.module, me.tier))",
           "what": "the company's export permission for the module (deny by default; 403)"
         },
         {
@@ -989,7 +989,7 @@
         },
         {
           "file": "front-end/src/server/ws/assurance.ts",
-          "find": "const backing = status === \"Pass\" ? independentEvidence(linkedEvidence, id, (e) => e.review.byId === x.ownerId) : [];",
+          "find": "const backing = status === \"Pass\" ? independentEvidence(linkedEvidence, id, (e) => e.review.byId === x.ownerId, isoDayOf(t.now)) : [];",
           "what": "linked evidence accepted by someone other than the owner"
         },
         {
@@ -1151,7 +1151,7 @@
         "billing": "N"
       },
       "notes": {
-        "admin": "Manual tests only; note of at least 10 characters; not by the owner of a control the test covers.",
+        "admin": "Manual tests only; note of at least 10 characters; not by the owner of a control the test covers. Phase 4c: a Pass names accepted, unexpired evidence linked to a covered control and accepted by someone else (controls.testEvidence), the population and sample when controls.testSample requires them, and waits for sign-off when controls.testSignoff applies.",
         "owner": "As Company Admin.",
         "analyst": "As Company Admin."
       },
@@ -1175,6 +1175,81 @@
           "file": "front-end/src/lib/rulesWs.ts",
           "find": "export const runTestsBlock = (role: string) => roleBlock(role, \"running tests\", \"admin\", \"owner\", \"analyst\");",
           "what": "running tests: admin, owner or analyst"
+        },
+        {
+          "file": "front-end/src/server/ws/assurance.ts",
+          "find": "if (!evidenceId && settingOf<string>(g, \"controls.testEvidence\") === \"required\") refuse(TEST_EVIDENCE_BLOCK);",
+          "what": "a Pass names its evidence"
+        }
+      ],
+      "extra": true
+    },
+    {
+      "action": "Sign off a manual test Pass",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "C",
+        "analyst": "C",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N",
+        "billing": "N"
+      },
+      "notes": {
+        "admin": "Phase 4c: confirms or returns a Pass waiting for sign-off, with a note of at least 10 characters; not the person who recorded it, not the owner of a control the test covers.",
+        "owner": "As Company Admin.",
+        "analyst": "As Company Admin."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/assurance.ts",
+          "find": "if (action === \"signoff\") { // phase 4c: a second person confirms or returns a Pass waiting for sign-off",
+          "what": "sign off or return"
+        },
+        {
+          "file": "front-end/src/server/ws/assurance.ts",
+          "find": "if (p.byId === c.actor.id) refuse(TEST_SIGNOFF_SELF);",
+          "what": "not the tester"
+        },
+        {
+          "file": "front-end/src/server/ws/assurance.ts",
+          "find": "if (owned.length) refuse(`Segregation of duties: you own ${owned.join(\", \")}, which this test covers, so someone else signs its result off.`);",
+          "what": "not the owner of a covered control"
+        }
+      ],
+      "extra": true
+    },
+    {
+      "action": "Set test frequency",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "Y",
+        "owner": "Y",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N",
+        "billing": "N"
+      },
+      "notes": {
+        "admin": "Phase 4c: manual tests only (On demand to Annually); sets the next-due day the scheduler announces.",
+        "owner": "Same as admin."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/assurance.ts",
+          "find": "if (action === \"frequency\") { // phase 4c (review item 2): how often the test is due; the scheduler (job 1) announces it",
+          "what": "set the frequency"
+        },
+        {
+          "file": "front-end/src/lib/rulesWs.ts",
+          "find": "export const manageControlsBlock",
+          "what": "managing controls: admin or owner"
         }
       ],
       "extra": true
@@ -1416,7 +1491,7 @@
         },
         {
           "file": "front-end/src/server/ws/assurance.ts",
-          "find": "const backing = status === \"Pass\" ? independentEvidence(linkedEvidence, id, (e) => e.review.byId === x.ownerId) : [];",
+          "find": "const backing = status === \"Pass\" ? independentEvidence(linkedEvidence, id, (e) => e.review.byId === x.ownerId, isoDayOf(t.now)) : [];",
           "what": "linked evidence accepted by someone other than the owner"
         },
         {

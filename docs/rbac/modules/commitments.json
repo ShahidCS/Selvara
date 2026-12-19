@@ -216,7 +216,7 @@
         },
         {
           "file": "front-end/src/server/ws/common.ts",
-          "find": "if (mod && !modAllowed(c.a.role, mod)) return err(403, \"Not permitted.\");",
+          "find": "if (mod && !modAllowed(c.a.role, mod) && !readOnly) return err(403, \"Not permitted.\");",
           "what": "module must be in ROLE_MODS (admin: all; owner: lists commitments; no other role)"
         }
       ]
@@ -500,7 +500,7 @@
         },
         {
           "file": "front-end/src/server/ws/exports.ts",
-          "find": "if (!canExportModule(settings, me.role, ds.module))",
+          "find": "if (!canExportModule(settings, me.role, ds.module, me.tier))",
           "what": "the company's export permission for the module (deny by default; 403)"
         },
         {

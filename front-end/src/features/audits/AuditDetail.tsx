@@ -17,6 +17,7 @@ import { hasRole } from "@/lib/sod";
 import { attempt } from "./util";
 import { SharedTab } from "./SharedTab";
 import { AssignedAuditors } from "./AssignedAuditors";
+import { engagementText, openEngagementPeriod, openEngagementTest } from "./EngagementForms";
 import { ActivityPanel, useCanSeeActivity } from "@/components/kit/ActivityPanel";
 import { RecordStamps } from "@/components/ui";
 import { stampsOf } from "@/services/activity";
@@ -118,7 +119,7 @@ export function AuditDetail({ id }: { id: string }) {
           <KpiTile label="Open findings" value={open} delta={open ? { tone: "bad", text: "Needs action" } : undefined} />
         </KpiStrip>
         <dl className="meta-grid" style={{ marginTop: 14, maxWidth: 560 }}>
-          <dt>Scope</dt><dd>{a.scope}</dd><dt>Framework</dt><dd>{a.fw}</dd><dt>Auditor</dt><dd>{a.auditor}</dd><dt>Lead</dt><dd>{a.lead}</dd><dt>Timeline</dt><dd>{a.period}</dd><dt>Opened</dt><dd>{a.opened}</dd>
+          <dt>Scope</dt><dd>{a.scope}</dd><dt>Framework</dt><dd>{a.fw}</dd><dt>Auditor</dt><dd>{a.auditor}</dd><dt>Lead</dt><dd>{a.lead}</dd><dt>Engagement</dt><dd>{engagementText(a) ?? <span style={{ color: "var(--muted)" }}>Type and period not set</span>}{API_ON && canManage ? <> <button className="btn btn-ghost sm" {...dis(manageWhy || (a.populationsFrozen ? "The populations are frozen, so the period is fixed." : null))} onClick={() => openEngagementPeriod(L, a)}><Icon name="calendar" />{a.type ? "Change" : "Set"}</button></> : null}</dd><dt>Timeline</dt><dd>{a.period}</dd><dt>Opened</dt><dd>{a.opened}</dd>
         </dl>
         <div className="card" style={{ boxShadow: "none", background: "var(--surface-2)", marginTop: 14 }}><div className="c-body">
           <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", marginBottom: 10 }}>
@@ -190,11 +191,14 @@ export function AuditDetail({ id }: { id: string }) {
   } else if (tab === "tests") {
     body = (
       <>
-        <div className="sectitle">Control tests</div>
+        <div className="sectitle" style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>Control tests
+          {API_ON && role === "auditor" ? <button className="btn btn-secondary sm" {...dis(audWhy || (svc.sharedOf(a).controls.length ? null : "Management has not shared a control with this engagement yet."))} onClick={() => openEngagementTest(L, a)}><Icon name="plus" />Record a test</button> : null}</div>
         {a.tests.length ? (
-          <Table cols={[{ t: "Test" }, { t: "Control" }, { t: "Result" }, { t: "Note" }]}>
+          <Table cols={[{ t: "Test" }, { t: "Control" }, { t: "Procedure" }, { t: "Sample" }, { t: "Result" }, { t: "Note" }]}>
             {a.tests.map((t: any) => (
-              <tr key={t.id}><td className="strong num">{t.id}</td><td className="num">{t.ctrl}</td><td><StatusChip s={t.result === "Pass" ? "Pass" : t.result === "Exception" ? "Fail" : t.result} /></td><td>{t.note}</td></tr>
+              <tr key={t.id}><td className="strong num">{t.id}</td><td className="num">{t.ctrl}</td><td>{t.procedure ?? ""}</td>
+                <td className="num" title={t.picked ? `Items ${t.picked.join(", ")} (seed ${t.seed})` : undefined}>{t.population ? `${t.sample} of ${t.population}` : ""}</td>
+                <td><StatusChip s={t.result === "Pass" ? "Pass" : t.result === "Exception" ? "Fail" : t.result} /></td><td>{t.note}</td></tr>
             ))}
           </Table>
         ) : <Empty icon="controls" title="No tests recorded">Control testing begins once fieldwork is underway.</Empty>}

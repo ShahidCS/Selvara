@@ -1,4 +1,5 @@
 import { expect, test, type Browser, type ConsoleMessage, type Page } from "@playwright/test";
+import { latestSession } from "../../tests/unit/elevationTestSession";
 import { COOKIE } from "@/server/core";
 import { pstoreOf } from "@/server/closure";
 import { REFERENCE_PRICES, type Account, type PriceList } from "@/server/billing";
@@ -33,7 +34,7 @@ async function superAdmin(api: ApiServer, email: string, person: string) {
 async function elevate(api: ApiServer, p: { id: string }, name: string) {
   const at = Date.now();
   const entry: AuditRow = { at, actor: name, actorId: p.id, tenantId: null, action: "platform.elevation.started", target: "FIN-7", cat: "Access", space: "admin", ip: "198.51.100.7" };
-  expect(await api.d.plat.startElevation(p.id, { reason: "Turn on an add-on the customer ordered", ticket: "FIN-7", minutes: 30 }, at, entry)).not.toBeNull();
+  expect(await api.d.plat.startElevation(p.id, { reason: "Turn on an add-on the customer ordered", ticket: "FIN-7", minutes: 30 }, at, entry, await latestSession(api.d.store, p.id))).not.toBeNull();
 }
 /** The price list in force with a price for the add-on (set through the four-eyes price change in the unit test), and the company's billing
  *  account without it, written as the platform keeps them. */

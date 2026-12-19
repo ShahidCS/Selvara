@@ -204,7 +204,8 @@ export function setUploadLimit(mb: number) {
 
 /* ---------- production (NEXT_PUBLIC_API_MODE=http): the company's data from the server ---------- */
 /** A member of the session's company. Production: GET /team/members (company admins only; the server scopes it to the session's company). */
-export interface MemberRow { id: string; name: string; email: string; role: string; status: "Pending" | "Active" | "Suspended"; since: number; /** The signed-in admin's own row. */ me?: boolean }
+export interface MemberRow { id: string; name: string; email: string; role: string; status: "Pending" | "Active" | "Suspended"; since: number; /** The signed-in admin's own row. */ me?: boolean;
+  /** Company Owner or deputy (migration 0034): a designation on an active admin. */ designation?: "owner" | "deputy" | null }
 export const listMembers = () => apiFetch<MemberRow[]>("/team/members");
 /** The company's account lockout. Production: GET /team/settings. */
 export interface Lockout { preset: string; custom?: { attempts: number; minutes: number } }
@@ -212,6 +213,49 @@ export const getLockout = () => apiFetch<{ lockout: Lockout }>("/team/settings")
 /** EDGE-20: the email domains this company accepts requests to join from (empty: any). Production: GET / POST /team/settings, admins only. */
 export const getJoinDomains = () => apiFetch<{ joinDomains?: string[] }>("/team/settings").then((r) => r.joinDomains ?? []);
 export const setJoinDomains = (domains: string[]) => post<void>("/team/settings", { joinDomains: domains });
+/** SSO phase S1: the company's email domains (company admins; GET /team/domains). Only the server can look up DNS, so there is no demonstration
+ *  copy: the screen says so. Adding, verifying and removing are for the Company Owner or a delegated admin, on Professional and Enterprise. */
+export interface DomainView { id: string; domain: string; status: "Pending" | "Verified" | "Unverified"; host: string; value: string; createdBy: string; createdAt: number; verifiedAt: number | null; lastCheckAt: number | null; failures: number }
+export interface DomainsView { entitled: boolean; canEdit: boolean; domains: DomainView[] }
+export const getDomains = () => apiFetch<DomainsView>("/team/domains");
+export const addDomain = (domain: string) => post<DomainView>("/team/domains", { domain });
+export const verifyDomain = (id: string) => post<DomainView>(`/team/domains/${encodeURIComponent(id)}/verify`, {});
+export const removeDomain = (id: string) => apiFetch<{ id: string; domain: string }>(`/team/domains/${encodeURIComponent(id)}`, { method: "DELETE" });
+/** SSO phase S2b: the company's single sign-on connection (OpenID Connect; GET ws/data/sso). The client secret is never sent back, only its last
+ *  four characters. Production only: the server talks to the identity provider. */
+export interface SsoTestView { at: number; by: string; ok: boolean; email: string; name: string; mfa: boolean; detail: string; fresh: boolean }
+export interface SsoSamlView { acsUrl: string; spEntityId: string; metadataUrl: string | null; certNotAfter: number | null; /** Whole days until the expiry, by the server's clock (negative: expired). */ certDaysLeft: number | null; certSubject: string }
+export interface SsoConnectionView { id: string; protocol: "oidc" | "saml"; /** SSO phase S2: SAML only (issuer is then the identity provider's entity id). */ saml: SsoSamlView | null; status: "Draft" | "Tested" | "Active" | "Disabled"; issuer: string; clientId: string; secretHint: string; updatedBy: string; updatedAt: number; test: SsoTestView | null; activatedBy: string | null; activatedAt: number | null; disabledBy: string | null; disabledAt: number | null; breakGlass: { userId: string; name: string }[]; adminSignIn: { at: number; by: string } | null }
+export interface SsoView { entitled: boolean; canEdit: boolean; redirectUri: string; samlAvailable: boolean; verifiedDomains: number; mfa: "selvara" | "idp"; enforce: "off" | "domain" | "all"; jit: "off" | "on"; testDays: number; breakGlassMax: number; admins: { id: string; name: string }[]; connection: SsoConnectionView | null }
+export const getSso = () => apiFetch<SsoView>("/ws/data/sso");
+export const saveSso = (input: { protocol: "oidc"; issuer: string; clientId: string; clientSecret: string } | { protocol: "saml"; metadataUrl?: string; metadataXml?: string }) => post<SsoConnectionView>("/ws/sso/connection", input);
+export const testSso = () => post<{ url: string }>("/ws/sso/connection/test", {});
+export const activateSso = () => post<SsoConnectionView>("/ws/sso/connection/activate", {});
+export const setBreakGlass = (userIds: string[]) => post<SsoConnectionView>("/ws/sso/break-glass", { userIds });
+export const removeSso = (reason: string) => post<{ removed: true }>("/ws/sso/connection/remove", { reason });
+export const disableSso = (reason: string) => post<SsoConnectionView>("/ws/sso/connection/disable", { reason });
+/* SSO phase S4: SCIM provisioning (server/scim.ts). Tokens are approved through the workspace four-eyes engine (/ws/four-eyes). */
+export interface ScimTokenView { id: string; label: string; days: number; ips: string[]; prefix: string; created: string; expires: string; lastUsed: string; uses: number; requestedBy: string; approvalId?: string; status: string; revealable: boolean }
+export interface ScimHeldView { id: string; userId: string; userName: string; person: string; action: "deactivate" | "delete" | "role" | "grant" | "duty"; why: "privileged" | "bulk" | "mapping"; when: string; tokenLabel: string; from?: string; to?: string }
+interface WsApproval { id: string; kind: string; title: string; requestedBy: string; requestedById: string; status: ApprovalItem["status"]; createdAt: number; expiresAt: number; decidedReason?: string | null; approvals: { by: string; at: string; reason: string }[] }
+export interface ScimView { entitled: boolean; canEdit: boolean; enabled: boolean; bulkHold: number; baseUrl: string; me: string; tokens: ScimTokenView[]; held: ScimHeldView[]; linked: number; approvals: WsApproval[]; revealMinutes: number; days: number[] }
+export const getScim = () => apiFetch<ScimView>("/ws/data/scim");
+/** The token requests in the shape of the shared requests table; the server decides who may approve (never the requester). */
+export const scimRequests = async (): Promise<ApprovalItem[]> => {
+  const v = await getScim();
+  return v.approvals.map((a) => ({ id: a.id, kind: a.kind, title: a.title, requestedBy: a.requestedBy, status: a.status, createdAt: a.createdAt, expiresAt: a.expiresAt, reason: a.decidedReason ?? null,
+    votes: a.approvals.map((x) => ({ by: x.by, at: Date.parse(x.at), reason: x.reason })), mine: a.requestedById === v.me, block: a.requestedById === v.me ? "Another company admin approves your own request." : null }));
+};
+export const decideScimRequest = (id: string, decision: "approve" | "reject" | "withdraw", reason = "") => post<{ status: string }>(`/ws/four-eyes/${encodeURIComponent(id)}/${decision}`, { reason });
+export const requestScimToken = (label: string, days: number, ips: string[]) => post<{ id: string; pending: boolean }>("/ws/scim-tokens", { label, days, ips });
+export const revealScimToken = (id: string) => post<{ full?: string; label?: string; baseUrl?: string; expired?: boolean; message?: string }>(`/ws/scim-tokens/${encodeURIComponent(id)}/reveal`, {});
+export const revokeScimToken = (id: string) => post<ScimTokenView>(`/ws/scim-tokens/${encodeURIComponent(id)}/revoke`, {});
+export const decideScimHeld = (id: string, how: "apply" | "discard") => post<{ id: string; status: string }>(`/ws/scim-held/${encodeURIComponent(id)}/${how}`, {});
+/* SSO phase S5: groups and their role mapping (server/scimGroups.ts) */
+export interface ScimGroupView { id: string; displayName: string; members: number; role: string | null; duties: string[]; approvedBy: string | null; approvalId?: string; pendingRole?: string; pendingDuties?: string[] }
+export interface ScimGroupsView { entitled: boolean; canEdit: boolean; tier: string; roles: { id: string; label: string; reviewed: boolean }[]; duties: { id: string; label: string; help: string; reviewed: boolean }[]; groups: ScimGroupView[] }
+export const getScimGroups = () => apiFetch<ScimGroupsView>("/ws/data/scim-groups");
+export const requestScimMapping = (groupId: string, role: string, duties: string[] = []) => post<{ pending: boolean }>(`/ws/scim-groups/${encodeURIComponent(groupId)}/mapping`, { role, duties });
 /** EDGE-19: retention periods and legal holds of the session's company (company admins; lib/retention.ts). */
 export interface RetentionView { id: string; label: string; months: number; floor: number; basis: string; hold: { by: string; at: number; reason: string } | null; pendingMonths: number | null; releaseRequested: boolean }
 export const getRetention = () => apiFetch<RetentionView[]>("/team/retention");
@@ -262,8 +306,16 @@ registerKind("team-network", {
 /* Role changes, invitations and the four-eyes requests behind them (production, slice 2c). The server decides every rule (lib/rules.ts) and
    scopes everything to the session's company; these calls only carry the admin's choice. */
 /** Member-level roles (Member, Risk Analyst, ...) change at once; admin and owner create a request a second admin approves (`pending: true`). */
-export const changeRole = (memberId: string, role: string) => post<{ pending: boolean; id?: string }>(`/team/members/${encodeURIComponent(memberId)}/role`, { role });
-export interface ApprovalItem { id: string; kind: string; title: string; requestedBy: string; status: "Pending" | "Approved" | "Rejected" | "Withdrawn" | "Expired"; createdAt: number; expiresAt: number; reason: string | null; votes: { by: string; at: number; reason: string }[]; mine: boolean; /** Why you cannot decide it (null: you may). */ block: string | null }
+/** Who holds the Company Owner role and the deputy, and the transfer waiting for approval (migration 0034). */
+export interface OwnerInfo { owner: string | null; deputy: string | null; you: "owner" | "deputy" | null; pending: { id: string; to: string; toName: string; assisted: boolean; expiresAt: number } | null }
+export const ownerInfo = () => apiFetch<OwnerInfo>("/team/owner");
+/** The Company Owner appoints a deputy (another active admin), or clears it with null. */
+export const setDeputy = (userId: string | null) => post<{ deputy: string | null }>("/team/deputy", { userId });
+/** The Company Owner asks to hand the role to another active admin: a third admin approves, or platform staff when there is none (`assisted`). */
+export const transferOwner = (userId: string, reason: string) => post<{ pending: true; id: string; assisted: boolean }>("/team/owner-transfer", { userId, reason });
+export const changeRole = (memberId: string, role: string) => post<{ pending: boolean; id?: string; assisted?: boolean }>(`/team/members/${encodeURIComponent(memberId)}/role`, { role });
+export interface ApprovalItem { id: string; kind: string; title: string; requestedBy: string; status: "Pending" | "Approved" | "Rejected" | "Withdrawn" | "Expired"; createdAt: number; expiresAt: number; reason: string | null; votes: { by: string; at: number; reason: string }[]; mine: boolean; /** Why you cannot decide it (null: you may). */ block: string | null;
+  /** Selvara platform staff decide it: the company had no second admin who could (migration 0034). */ assisted?: boolean }
 export const listApprovals = () => apiFetch<ApprovalItem[]>("/team/approvals");
 export const decideRequest = (id: string, decision: "approve" | "reject" | "withdraw", reason = "") => post<{ status: string }>(`/team/approvals/${encodeURIComponent(id)}/${decision}`, { reason });
 export interface InvitationItem { id: string; email: string; role: string; status: "Pending" | "Accepted" | "Revoked" | "Expired"; invitedBy: string; createdAt: number; expiresAt: number; linkAt?: number; approvalId?: string }
@@ -271,7 +323,32 @@ export const listInvitations = () => apiFetch<InvitationItem[]>("/team/invitatio
 /** The link comes back once (only its hash is stored). Admin and owner invitations come back `pending` until a second admin approves them. */
 /** The server emails the invitation link (`emailed`); the link never comes back to the browser. `mail` says why it was not sent. */
 export interface InviteOut { emailed?: boolean; mail?: string; expiresAt?: number }
-export const invite = (email: string, role: string) => post<{ pending: boolean; id: string } & InviteOut>("/team/invitations", { email, role });
+export const invite = (email: string, role: string) => post<{ pending: boolean; id: string; assisted?: boolean } & InviteOut>("/team/invitations", { email, role });
 /** A new link for a pending invitation; the previous link stops working. */
 export const inviteLink = (id: string) => post<InviteOut & { expiresAt: number }>(`/team/invitations/${encodeURIComponent(id)}/link`, {});
 export const revokeInvite = (id: string) => post<void>(`/team/invitations/${encodeURIComponent(id)}/revoke`, {});
+
+/* Governance settings (migration 0035; SOD_MATRIX section 24). The server decides every rule: who may change a setting, the plan's limit,
+   Selvara's locks, and whether a change tightens (applies at once) or loosens (a second admin approves). */
+export interface GovernanceSetting {
+  key: string; area: string; label: string; help: string; kind: "enum" | "int";
+  options?: { value: string; label: string }[]; min?: number; max?: number; unit?: string; stricter?: "lower" | "higher";
+  value: string | number; default: string | number; limit: string | number; locked: string | null; version: number;
+  setBy: string | null; setAt: number | null; reason: string | null;
+  pending: { id: string; to: string | number; requestedBy: string; expiresAt: number } | null;
+}
+export interface GovernanceInfo { tier: "standard" | "regulated"; canEdit: boolean; isOwner: boolean; delegates: string[]; settings: GovernanceSetting[] }
+export const governance = () => apiFetch<GovernanceInfo>("/team/governance");
+export const setGovernanceSetting = (key: string, value: string | number, reason: string) =>
+  post<{ pending: boolean; id?: string; value?: string | number }>(`/team/governance/${encodeURIComponent(key)}`, { value, reason });
+export const setGovernanceDelegate = (userId: string, delegated: boolean) => post<{ delegates: string[] }>("/team/governance/delegates", { userId, delegated });
+
+/* Duties (migration 0037; SOD_MATRIX section 25): the duties each member's role gives, the extras added, and what is not in force. The server
+   decides every rule (lib/duties.ts): who may change them, the toxic combinations on the Regulated plan, and which additions a second admin approves. */
+export interface DutyDef { id: string; label: string; help: string; extra: boolean; privileged: boolean }
+export interface MemberDuties { id: string; name: string; role: string; me: boolean; preset: string[]; extra: string[]; effective: string[]; inactive: { duty: string; why: string }[];
+  pending: { id: string; duty: string; requestedBy: string; expiresAt: number } | null }
+export interface DutiesInfo { tier: "standard" | "regulated"; duties: DutyDef[]; toxic: { a: string; b: string; why: string }[]; members: MemberDuties[] }
+export const duties = () => apiFetch<DutiesInfo>("/team/duties");
+export const changeDuty = (memberId: string, duty: string, on: boolean, reason: string) =>
+  post<{ pending: boolean; id?: string }>(`/team/members/${encodeURIComponent(memberId)}/duties`, { duty, on, reason });

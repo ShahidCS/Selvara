@@ -1,5 +1,4 @@
 import { expect, test, type Browser, type ConsoleMessage, type Page } from "@playwright/test";
-import { RISK_EXPIRED_SUBMIT } from "@/lib/rulesWs";
 import type { MemoryWsStore } from "@/server/ws/store";
 import { ApiServer, settle } from "./apiServer";
 
@@ -37,6 +36,11 @@ test("GAP-033 and GAP-034: an expired acceptance shows Expired, and accepting it
   const lee = await api.member("lee@northwind.example", "analyst", "Lee Park");
   // the person who adds a risk never records its acceptance (SoD): an analyst adds it, an admin accepts it
   await ok(api, "POST", "ws/risks", { title: "Shadow IT tools", ownerId: owen.id, treat: "Mitigate", l: 3, i: 3, rl: 2, ri: 3 }, lee.cookie); // residual 6 Medium
+  // phase 4d: the assessment is approved before it is accepted (mapped to a control, submitted by the analyst, approved by an admin)
+  await ok(api, "POST", "ws/controls/adopt", { ids: ["GOV-1"], ownerId: owen.id }, jordan.cookie);
+  await ok(api, "POST", "ws/risks/RK-01/controls", { controlId: "GOV-1" }, lee.cookie);
+  await ok(api, "POST", "ws/risks/RK-01/submit", {}, lee.cookie);
+  await ok(api, "POST", "ws/risks/RK-01/approve", {}, casey.cookie);
   await ok(api, "POST", "ws/risks/RK-01/accept", { why: WHY, until: iso(30) }, jordan.cookie);
   // the acceptance's date passes: the next read's sweep makes the risk Expired
   const row = (api.d.ws as MemoryWsStore).rows.get(`${api.company}\u0000risk\u0000RK-01`)!;
@@ -51,7 +55,8 @@ test("GAP-033 and GAP-034: an expired acceptance shows Expired, and accepting it
   await expect(s.page.getByTestId("risk-acceptance-expired")).toContainText(`This acceptance expired on ${iso(-2)}`, { timeout: 30_000 });
   await expect(s.page.getByText("Was accepted by")).toBeVisible();
   await expect(s.page.getByText("Jordan Avery, Company Admin").first()).toBeVisible();
-  await expect(s.page.getByText(RISK_EXPIRED_SUBMIT)).toBeVisible(); // never Submit for approval
+  // phase 4d: the risk was approved before it was accepted, so there is nothing to submit (the hint for a Draft Expired risk is covered by
+  // the unit tests, lowBatch5a.test.ts, with the older rules)
   await expect(s.page.getByRole("button", { name: "Submit for approval" })).toHaveCount(0);
   await expect(s.page.getByRole("button", { name: "Reopen risk" })).toBeVisible();
   const auth = s.page.locator("#rk-acc-auth");

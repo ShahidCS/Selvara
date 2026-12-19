@@ -15,6 +15,7 @@ import { disposition } from "@/server/files/serve";
 import { PREVIEW_UNAVAILABLE, type FilePreview } from "@/lib/fileAccess";
 import { totpAt } from "@/lib/totp";
 import { PLAIN_PDF, docx, enc, msg, ole, png } from "./uploadFixtures";
+import { onePagePdf } from "./pdfFixture";
 
 /* WS2 (phase 1b): View and Download for every attachment, through the one file endpoint (GET files/<surface>/<record>/<file>/<as>) and its
    public Trust Center and vendor portal counterparts, as /api runs them. For each surface: the authorised person gets the bytes (or the
@@ -31,6 +32,8 @@ beforeEach(() => {
   d = { auth, store, dir, plat, sup: new MemorySupport(store, dir, plat), ws: new MemoryWsStore(store), files, site: { origin: ORIGIN, rpId: "app.example.test" }, secret: "x".repeat(40), now: () => clock, mail: MAIL };
   warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
 });
+/** Phase 4b: files from the vendor portal need a scanner (upload.outsideUnscanned), so these tests run with a stub that finds every file clean. */
+beforeEach(() => { d.scanner = { scan: async () => ({ clean: true, engine: "Test scanner" }) }; });
 afterEach(() => warn.mockRestore());
 type C = Record<string, string>;
 const call = (method: string, path: string, body: Record<string, unknown> = {}, cookies: C = {}, raw?: Uint8Array, ip = "198.51.100.7"): Promise<Res> => handle(d, { method, path: path.split("/").filter(Boolean), body, ip, raw,
@@ -178,6 +181,9 @@ describe("WS2: evidence files through GET files/evidence/<id>/<file>/<as>", () =
     await call("POST", `ws/audits/${aud}/shared`, { kind: "evidence", id: ev, on: true }, jordan.c);
     for (const as of BOTH) expect((await get(`${path(f.pdf)}/${as}`, mo.c)).status, as).toBe(200);
     expect(served().slice(n0).map((x) => [x.action, x.actor])).toEqual([["file.viewed", "Morgan Blake"], ["file.downloaded", "Morgan Blake"]]);
+    // phase 3b: an External Auditor's copy is stamped for them and this download
+    const down = await get(`${path(f.pdf)}/download`, mo.c); expect(down.headers!["x-selvara-download-ref"]).toMatch(/^DL-[0-9A-F]{12}$/);
+    expect(served().at(-1)!.target).toContain(`stamped, ref ${down.headers!["x-selvara-download-ref"]}`);
   });
   it("never serves a path outside the company's folder, and the storage store makes no links", async () => {
     const { jordan, ev, f, path } = await evidenceSetup();
@@ -223,7 +229,7 @@ describe("WS2: Trust Center documents for members", () => {
     const val = await member("val@customer.example", "viewer", "Val Ortiz");
     const priya = await member("priya@acme.example", "employee", "Priya Nair");
     const data = async (c: C) => body<{ resources: { id: string; file?: { can?: unknown } }[]; requests: { id: string }[]; approvals: { id: string; kind: string; status: string }[] }>(await call("GET", "ws/data/trust", {}, c));
-    const pdfDoc = enc("%PDF-1.7\n1 0 obj<<>>endobj\n");
+    const pdfDoc = onePagePdf();
     const pub = body<{ id: string }>(await call("POST", "ws/trust/resources", { name: "ISO certificate", access: "Public" }, jordan.c)).id;
     const ap = (await data(jordan.c)).approvals.find((x) => x.kind === "trust.publish" && x.status === "Pending")!;
     expect((await call("POST", `ws/four-eyes/${ap.id}/approve`, { reason: "Checked and agreed with the team" }, casey.c)).status).toBe(200);
@@ -250,7 +256,7 @@ describe("WS2: Trust Center documents for members", () => {
     const n0 = served().length;
     for (const as of BOTH) expect(await get(p(nda, as), val.c), as).toMatchObject({ status: 403, body: { error: "Accept the NDA first." } });
     expect(served()).toHaveLength(n0);
-    expect((await call("POST", "ws/trust/nda", {}, val.c)).status).toBe(200);
+    expect((await call("POST", "ws/trust/nda", { version: 0 }, val.c)).status).toBe(200);
     for (const as of BOTH) expect((await get(p(nda, as), val.c)).status, as).toBe(200);
     expect(served().slice(n0).map((x) => [x.action, x.actor, x.cat])).toEqual([["file.viewed", "Val Ortiz", "Policy"], ["file.downloaded", "Val Ortiz", "Policy"]]);
     expect((await get(`ws/trust/resources/${nda}/link`, val.c)).status).toBe(404); // the old link route is gone
@@ -258,7 +264,7 @@ describe("WS2: Trust Center documents for members", () => {
 });
 
 describe("WS2: vendor portal files", () => {
-  const PDF = enc("%PDF-1.7\n1 0 obj<<>>endobj\n");
+  const PDF = onePagePdf();
   async function portal() {
     const jordan = await member("jordan@acme.example", "admin", "Jordan Avery");
     await call("POST", "ws/vendors", { name: "Example Vendor Ltd", cat: "Cloud", tier: "High", data: false }, jordan.c);
@@ -282,6 +288,17 @@ describe("WS2: vendor portal files", () => {
     };
     return { jordan, qid: s.id, vc0, vc, halfway };
   }
+  it("phase 4b: without a scanner a vendor's file is refused and recorded, unless the company accepts it unscanned (Standard plan only)", async () => {
+    const { jordan, vc } = await portal(); d.scanner = null;
+    const r = await call("POST", "vendor-portal/files/G1", { name: "iso-cert.pdf" }, vc, PDF);
+    expect(r.status).toBe(422); expect((r.body as { error: string }).error).toMatch(/^Files cannot be accepted yet/);
+    expect(store.auditLog.filter((x) => x.action === "file.refused").at(-1)!.target).toBe("Vendor portal G1: no malware scanner is set up, and the company requires one for files from outside");
+    // the company accepts the risk (a loosening, recorded through the settings registry)
+    const g = await d.dir.governanceOf(ACME, jordan.id);
+    await d.dir.setGovernance(ACME, jordan.id, { ...g.company, values: { ...g.company.values, "upload.outsideUnscanned": { v: "accept", version: 1, by: "Jordan Avery", byId: jordan.id, at: clock, reason: "No scanner yet; vendors send PDFs only" } } }, clock,
+      { at: clock, actor: "Jordan Avery", actorId: jordan.id, tenantId: ACME, action: "settings.changed", target: "upload.outsideUnscanned", cat: "Security", space: "ws", ip: "198.51.100.7" });
+    expect((await call("POST", "vendor-portal/files/G1", { name: "iso-cert.pdf" }, vc, PDF)).status).toBe(200);
+  });
   it("company side: admins and owners view and download; others refused on both", async () => {
     const { jordan, qid, vc } = await portal();
     const owen = await member("owen@acme.example", "owner", "Owen Hart");
@@ -324,7 +341,7 @@ describe("WS2: vendor portal files", () => {
 });
 
 describe("WS2: the public Trust Center", () => {
-  const PDF = enc("%PDF-1.7\n1 0 obj<<>>endobj\n");
+  const PDF = onePagePdf();
   async function setup() {
     const jordan = await member("jordan@acme.example", "admin", "Jordan Avery");
     const casey = await member("casey@acme.example", "owner", "Casey Morgan");

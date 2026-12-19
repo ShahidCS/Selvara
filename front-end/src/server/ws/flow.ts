@@ -5,7 +5,7 @@
    change happens only on the final approval; an MFA reset then really resets (people.ts). */
 import { approvalBlock, reasonBlock } from "@/lib/rules";
 import { ACCESS_KINDS, grantFor, sweepAccess, type AccessRequest } from "./access";
-import { approvalsView, invalid, membersOf, missing, modAllowed, namesOf, ok, refuse, stepUp, str, txt, wsRoute, type WsHelpers } from "./common";
+import { approvalsView, invalid, membersOf, missing, modAllowed, namesOf, ok, refuse, stepUp, str, txt, wsRoute, type WsHelpers, baseOf } from "./common";
 import { actsAs } from "./delegation";
 import { approvalRecord } from "./structured";
 import { PEOPLE_KINDS, applyMfaReset, endSessions, mailMfaReset, offboardIn, sweepPeople } from "./people";
@@ -47,7 +47,7 @@ export function flowRoutes(h: WsHelpers) {
         await t.setApproval(a.id, "Withdrawn"); await t.audit(`approval.${a.kind}.withdrawn`, `${a.title} (${a.id})`, "Approval"); await closed("withdrawn");
         return ok({ status: "Withdrawn" });
       }
-      refuse(approvalBlock({ key: me.id, base: me.role }, { status: a.status, expiresAt: a.expiresAt, approverRoles: a.approverRoles, requestedBy: a.requestedBy, forbid: a.forbid, votes: a.votes.map((v) => v.by) }, t.now));
+      refuse(approvalBlock({ key: me.id, base: baseOf(me, a) }, { status: a.status, expiresAt: a.expiresAt, approverRoles: a.approverRoles, requestedBy: a.requestedBy, forbid: a.forbid, votes: a.votes.map((v) => v.by) }, t.now));
       if (a.kind === "access-request" && a.payload.firstApproverId === me.id) refuse("Segregation of duties: a different admin or owner must give the second approval.");
       const reason = txt(r.body.reason, 300); const bad = reasonBlock(reason); if (bad) invalid(bad);
       if (decision === "approve" && a.kind !== "access-request") await stepUp(d, c);

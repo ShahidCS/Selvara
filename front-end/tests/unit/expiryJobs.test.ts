@@ -1,0 +1,136 @@
+import { beforeEach, describe, expect, it } from "vitest";
+import { MemoryAuth, MemoryStore } from "@/server/memory";
+import { MemoryDirectory } from "@/server/directory";
+import { MemoryPlatform } from "@/server/platform";
+import { MemorySupport } from "@/server/support";
+import { MemoryWsStore, type Actor } from "@/server/ws/store";
+import { MemoryFileStore } from "@/server/ws/files";
+import type { Deps } from "@/server/types";
+import type { MailMessage } from "@/server/mail";
+import { DAILY_HOUR_UTC, runTick } from "@/server/scheduler";
+import { liveAccess } from "@/server/ws/trust";
+import { GOVERNANCE, tierDefault, tierLimit } from "@/lib/governance";
+
+/* Phase 3a: outside and privileged access that ends by itself (ROLE_JOURNEYS_REVIEW.md sections 13.4 jobs 16 to 20 and 13.5; migration
+   0038). Synthetic people, companies and addresses only. */
+const DAY = 86_400_000;
+const T0 = Date.UTC(2027, 0, 15, DAILY_HOUR_UTC, 7);
+let clock = T0; let d: Deps; let store: MemoryStore; let dir: MemoryDirectory; let ACME = ""; let sent: MailMessage[] = [];
+const ids = { admin: "22222222-2222-4222-8222-222222222222", admin2: "33333333-3333-4333-8333-333333333333", member: "44444444-4444-4444-8444-444444444444", auditor: "55555555-5555-4555-8555-555555555555" };
+
+beforeEach(async () => {
+  clock = T0; sent = [];
+  store = new MemoryStore(() => clock); dir = new MemoryDirectory(store);
+  const plat = new MemoryPlatform(store, dir);
+  ACME = dir.addCompany("acme-eu", "Acme Test Co");
+  d = { auth: new MemoryAuth(() => clock), store, dir, plat, sup: new MemorySupport(store, dir, plat), ws: new MemoryWsStore(store), files: new MemoryFileStore(),
+    site: { origin: "https://app.example.test", rpId: "app.example.test" }, secret: "x".repeat(40), now: () => clock,
+    mail: { provider: "resend", from: "noreply@example.test", send: async (m) => { sent.push(m); } } };
+  for (const [id, role, name] of [[ids.admin, "admin", "Ada Admin"], [ids.admin2, "admin", "Ben Admin"], [ids.member, "employee", "Eve Member"], [ids.auditor, "auditor", "Ola Auditor"]] as const) {
+    await store.insertProfile({ id, email: `${name.split(" ")[0].toLowerCase()}@acme.example.test`, person: name, status: "Active", requestedAt: clock });
+    dir.addMember(ACME, id, role); await dir.touchMember(ACME, id, clock);
+  }
+  dir.memberships.find((m) => m.userId === ids.auditor)!.decidedAt = T0;
+});
+const sys = (): Actor => ({ id: "", name: "System", role: "system", tenantId: ACME, ip: "system" });
+const put = (kind: string, id: string, data: object) => d.ws.tx(sys(), clock, (t) => t.insert(kind, id, data));
+const get = <T,>(kind: string, id: string) => d.ws.tx(sys(), clock, (t) => t.get<T>(kind, id));
+const told = (userId: string) => store.notices.filter((n) => n.userId === userId).map((n) => n.text);
+const actions = (a: string) => store.auditLog.filter((e) => e.action === a);
+const at = (days: number) => { clock = T0 + days * DAY; };
+
+describe("the settings (review section 13.5)", () => {
+  it("are in the registry with the recommended defaults and the Regulated limits", () => {
+    const def = (k: string) => GOVERNANCE.find((x) => x.key === k)!;
+    expect([tierDefault(def("trust.grantDays"), "standard"), tierDefault(def("trust.grantDays"), "regulated"), tierLimit(def("trust.grantDays"), "regulated")]).toEqual([90, 90, 180]);
+    expect([tierDefault(def("vendor.linkDays"), "standard"), tierDefault(def("vendor.linkDays"), "regulated")]).toEqual([30, 14]);
+    expect([tierDefault(def("access.privilegedDays"), "standard"), tierDefault(def("access.privilegedDays"), "regulated"), tierLimit(def("access.privilegedDays"), "regulated")]).toEqual([90, 30, 90]);
+    expect([tierDefault(def("auditor.idleDays"), "standard"), tierDefault(def("auditor.idleDays"), "regulated")]).toEqual([30, 14]);
+    expect([tierDefault(def("member.dormantDays"), "standard"), tierDefault(def("member.dormantDays"), "regulated")]).toEqual([60, 45]);
+  });
+});
+
+describe("privileged access grants (job 16)", () => {
+  it("gives an old grant an end at least 7 days ahead, warns the holder once, then ends it and tells the admins", async () => {
+    await put("grant", "G-1", { id: "G-1", userId: ids.member, user: "Eve Member", system: "Billing", level: "Admin", status: "Active", granted: new Date(T0 - 200 * DAY).toISOString() });
+    await put("grant", "G-2", { id: "G-2", userId: ids.member, user: "Eve Member", system: "Wiki", level: "Read", status: "Active", granted: new Date(T0 - 200 * DAY).toISOString() });
+    await runTick(d, ["access-grant-expiry"]);
+    expect((await get<{ until: number }>("grant", "G-1"))!.data.until).toBe(T0 + 7 * DAY); // never ended without a warning
+    expect((await get<{ until?: number }>("grant", "G-2"))!.data.until).toBeUndefined(); // standard access: job 15
+    at(1); await runTick(d, ["access-grant-expiry"]); await runTick(d, ["access-grant-expiry"]);
+    expect(told(ids.member).filter((x) => x.includes("ends on"))).toHaveLength(1);
+    at(7); await runTick(d, ["access-grant-expiry"]);
+    expect(await get("grant", "G-1")).toBeNull();
+    expect(actions("access.grant.expired")[0].target).toContain("confirm removal in the source system");
+    expect(told(ids.admin).some((x) => x.startsWith("Privileged access ran out"))).toBe(true);
+  });
+});
+
+describe("dormant accounts (job 17)", () => {
+  it("flags a member inactive for 60 days to the admins, once; an active member is not flagged", async () => {
+    at(30); await dir.touchMember(ACME, ids.admin, clock); await dir.touchMember(ACME, ids.admin2, clock);
+    at(61); await runTick(d, ["dormant-accounts"]); await runTick(d, ["dormant-accounts"]);
+    expect(actions("member.dormant.flagged").map((e) => e.target)).toEqual([expect.stringContaining("Eve Member")]);
+    expect(told(ids.admin).filter((x) => x.includes("has not signed in"))).toHaveLength(1);
+    expect(dir.memberships.find((m) => m.userId === ids.member)!.status).toBe("Active"); // the admins decide
+  });
+  it("records activity at most once an hour", async () => {
+    const m = dir.memberships.find((x) => x.userId === ids.member)!;
+    clock = T0 + 10 * 60_000; await dir.touchMember(ACME, ids.member, clock); expect(m.lastActive).toBe(T0);
+    clock = T0 + 61 * 60_000; await dir.touchMember(ACME, ids.member, clock); expect(m.lastActive).toBe(clock);
+  });
+});
+
+describe("auditor access and membership (job 18)", () => {
+  it("ends engagement access that ran out, warns 7 days before the membership ends, then ends it", async () => {
+    await put("audit", "AU-1", { id: "AU-1", name: "Synthetic SOC 2", fw: "SOC 2", auditor: "Ola Auditor", lead: "", stage: "Fieldwork", scope: "", period: "", progress: 0, opened: "2027-01-01", pbc: [], tests: [], findings: [], irs: [], populationsFrozen: false, createdBy: "Ada Admin", createdById: ids.admin,
+      access: { status: "granted", auditorId: ids.auditor, auditor: "Ola Auditor", from: "2027-01-01", until: "2027-01-20", untilAt: T0 + 5 * DAY, grantedBy: "Ada Admin", team: [] } });
+    at(4); await runTick(d, ["auditor-access"]); expect(told(ids.auditor)).toEqual([]); // live engagement
+    at(6); await runTick(d, ["auditor-access"]);
+    expect(actions("audit.auditor.access.expired")).toHaveLength(1);
+    at(29); await runTick(d, ["auditor-access"]); await runTick(d, ["auditor-access"]); // 30 days after the access ended: day 35
+    expect(told(ids.auditor).filter((x) => x.includes("membership ends on"))).toHaveLength(1);
+    expect(dir.memberships.find((m) => m.userId === ids.auditor)!.status).toBe("Active");
+    at(36); await runTick(d, ["auditor-access"]);
+    expect(dir.memberships.find((m) => m.userId === ids.auditor)!.status).toBe("Removed");
+    expect(actions("member.auditor.expired")).toHaveLength(1);
+  });
+});
+
+describe("Trust Center grants (job 19)", () => {
+  const account = (until?: number) => put("trust-account", "TA-1", { id: "TA-1", company: "Initech", domain: "initech.example.test", nda: "Pending", viewers: ["pat@initech.example.test"], access: ["TR-D1"], status: "Active",
+    people: [{ key: "e:visitor", email: "pat@initech.example.test", access: ["TR-D1"], nda: { at: "2027-01-01", by: "p•••@initech.example.test" }, ...(until === undefined ? {} : { until }) }] });
+  it("opens nothing once the grant has ended, even before the job runs", () => {
+    expect(liveAccess({ key: "e:x", email: "x@example.test", access: ["D1"], until: T0 }, T0 - 1)).toEqual(["D1"]);
+    expect(liveAccess({ key: "e:x", email: "x@example.test", access: ["D1"], until: T0 }, T0)).toEqual([]);
+    expect(liveAccess({ key: "e:x", email: "x@example.test", access: ["D1"] }, T0)).toEqual(["D1"]); // from before phase 3a: the job dates it
+  });
+  it("warns the visitor by email 14 days before, once, then ends the grant and emails again", async () => {
+    await account(T0 + 20 * DAY);
+    await runTick(d, ["trust-grant-expiry"]); expect(sent).toEqual([]);
+    at(7); await runTick(d, ["trust-grant-expiry"]); await runTick(d, ["trust-grant-expiry"]);
+    expect(sent.map((m) => m.subject)).toEqual([expect.stringContaining("Trust Center access ends")]);
+    at(20); await runTick(d, ["trust-grant-expiry"]);
+    const a = (await get<{ access: string[]; people: { access: string[] }[] }>("trust-account", "TA-1"))!.data;
+    expect(a.people[0].access).toEqual([]); expect(a.access).toEqual([]);
+    expect(sent.map((m) => m.subject)[1]).toContain("Trust Center access ended");
+    expect(actions("trust.access.expired")[0].target).not.toContain("pat@"); // the address is masked in the log
+  });
+  it("dates a grant from before this phase without ending it", async () => {
+    await account(); await runTick(d, ["trust-grant-expiry"]);
+    expect((await get<{ people: { until: number; access: string[] }[] }>("trust-account", "TA-1"))!.data.people[0]).toMatchObject({ until: T0 + 90 * DAY, access: ["TR-D1"] });
+  });
+});
+
+describe("vendor link reminders (job 20)", () => {
+  it("reminds the contact 7 and 2 days before the link stops, once each, and tells the sender at 2 days", async () => {
+    await put("vendor-questionnaire", "VQ-1", { id: "VQ-1", vendorId: "V-1", vendor: "Globex Hosting", contact: "sam@globex.example.test", contactId: "", customer: "Acme Test Co", questions: [], answers: [], status: "Sent", sentBy: "Ada Admin", sentById: ids.admin, at: "2027-01-01",
+      portal: { email: "sam@globex.example.test", tokenHash: "h", expiresAt: T0 + 10 * DAY, due: "2027-01-24", fails: 0, dead: false, items: {}, version: 0, clarify: [], history: [] } });
+    await runTick(d, ["vendor-link-reminders"]); expect(sent).toEqual([]);
+    at(4); await runTick(d, ["vendor-link-reminders"]); await runTick(d, ["vendor-link-reminders"]);
+    expect(sent).toHaveLength(1); expect(sent[0].text).not.toContain("http"); // no link: its token is never stored
+    at(9); await runTick(d, ["vendor-link-reminders"]);
+    expect(sent).toHaveLength(2);
+    expect(told(ids.admin).some((x) => x.includes("stops working"))).toBe(true);
+  });
+});

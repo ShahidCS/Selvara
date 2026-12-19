@@ -278,7 +278,7 @@
         },
         {
           "file": "front-end/src/server/admin8.ts",
-          "find": "if (c.a.role === \"super\" && !(await d.plat.elevation(c.p.id, d.now()))) return err(403, ELEVATE);",
+          "find": "if (c.a.role === \"super\" && !(await d.plat.elevation(c.p.id, d.now(), elevationSession(c.s.idHash)))) return err(403, ELEVATE);",
           "what": "super admins must be elevated"
         },
         {

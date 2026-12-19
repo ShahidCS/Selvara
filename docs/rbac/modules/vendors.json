@@ -396,7 +396,7 @@
         },
         {
           "file": "front-end/src/server/ws/common.ts",
-          "find": "if (mod && !modAllowed(c.a.role, mod)) return err(403, \"Not permitted.\");",
+          "find": "if (mod && !modAllowed(c.a.role, mod) && !readOnly) return err(403, \"Not permitted.\");",
           "what": "every workspace route refuses a role whose ROLE_MODS does not list the module"
         },
         {
@@ -648,7 +648,7 @@
         },
         {
           "file": "front-end/src/server/ws/foureyes.ts",
-          "find": "refuse(approvalBlock({ key: me.id, base: me.role }",
+          "find": "refuse(approvalBlock({ key: me.id, base: baseOf(me, a) }",
           "what": "engine rules applied"
         },
         {
@@ -779,7 +779,7 @@
         },
         {
           "file": "front-end/src/server/ws/exports.ts",
-          "find": "if (!canExportModule(settings, me.role, ds.module))",
+          "find": "if (!canExportModule(settings, me.role, ds.module, me.tier))",
           "what": "the company's export permission for the module (deny by default; 403)"
         },
         {

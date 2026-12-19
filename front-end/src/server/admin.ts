@@ -6,10 +6,11 @@ import { scalarText } from "@/server/text";
 import { sendMail } from "./mail";
 import { approvalBlock, companyBlock, elevationBlock, reasonBlock } from "@/lib/rules";
 import { isEmail } from "@/lib/security";
+import { GOVERNANCE, isTier, locksBlock, tierDefault, tierLimit } from "@/lib/governance";
 import type { Ctx, Req, Res } from "./core";
 import type { ApprovalRow, Log, Outcome } from "./directory";
 import type { AuditRow, Deps, Profile } from "./types";
-import { REINVITE_KIND, type PlatformAuditRow, type PlatformKind, type ReinviteOpenInvite } from "./platform";
+import { ASSIST_REFUSED, elevationSession, GOVERNANCE_KIND, REINVITE_KIND, type PlatformAuditRow, type PlatformKind, type ReinviteOpenInvite } from "./platform";
 import { applyGroup8, group8Check } from "./admin8";
 import { openClosure, pstoreOf as closurePstore } from "./closure";
 import { logSecurityEvent } from "./errors";
@@ -62,14 +63,19 @@ export function adminRoutes(h: AdminHelpers): Record<string, H> {
   /** Changes: a platform super admin with a live elevation. Support never changes anything. */
   const elevated = (fn: (d: Deps, r: Req, c: Ctx) => Promise<Res>) => staff(async (d, r, c) => {
     if (c.a.role !== "super") return err(403, "Not permitted.");
-    return (await d.plat.elevation(c.p.id, d.now())) ? fn(d, r, c) : err(403, ELEVATE_FIRST);
+    return (await d.plat.elevation(c.p.id, d.now(), elevationSession(c.s.idHash))) ? fn(d, r, c) : err(403, ELEVATE_FIRST);
   });
   const log = (d: Deps, r: Req, c: Ctx): Log => (action, target) => h.entry(d, r, c.p, c.a, action, target);
   const needSecond = async (d: Deps, c: Ctx) => (await d.plat.superAdmins(c.p.id)).filter((x) => x !== c.p.id).length < 1
     ? "No other platform super admin can approve this. Add a second one first (docs/guides/SUPABASE.md section 5)." : null;
 
   /* ---------- elevation ---------- */
-  const elevationGet = staff(async (d, _r, c) => ok({ elevation: await d.plat.elevation(c.p.id, d.now()), canElevate: c.a.role === "super" }));
+  /** Phase 4a: the elevation of this session; `elsewhere` when one is live in another session of the same person (it allows nothing here). */
+  const elevationGet = staff(async (d, _r, c) => {
+    const mine = await d.plat.elevation(c.p.id, d.now(), elevationSession(c.s.idHash));
+    const elsewhere = !mine && !!(await d.plat.elevation(c.p.id, d.now(), null));
+    return ok({ elevation: mine, canElevate: c.a.role === "super", elsewhere });
+  });
   /** GAP-084: a challenge for the passkey step-up, bound to this session and to starting an elevation; it replaces any earlier one. */
   const elevationChallenge = staff(async (d, _r, c) => {
     if (c.a.role !== "super") return err(403, "Only platform super admins can elevate.");
@@ -101,9 +107,21 @@ export function adminRoutes(h: AdminHelpers): Record<string, H> {
     await d.store.updatePasskey(key.id, { signCount: count });
     const at = d.now();
     const row = await d.plat.startElevation(c.p.id, e, at, h.entry(d, r, c.p, c.a, "platform.elevation.started",
-      `${e.minutes} minutes; ticket ${e.ticket}; reason: ${e.reason}; passkey confirmed with user verification (${key.label || "passkey"}, ${new Date(at).toISOString().slice(0, 19)}Z)`));
-    return row ? ok({ elevation: row }) : err(409, "This account is already elevated, or has a support session open. End it first.");
+      `${e.minutes} minutes; ticket ${e.ticket}; reason: ${e.reason}; passkey confirmed with user verification (${key.label || "passkey"}, ${new Date(at).toISOString().slice(0, 19)}Z); this session only`), elevationSession(c.s.idHash));
+    if (!row) return err(409, (await d.plat.elevation(c.p.id, at, null)) ? "You are elevated in another session. End it there, or wait for it to run out." : "This account is already elevated, or has a support session open. End it first.");
+    await alertElevation(d, r, c, e, row.expiresAt);
+    return ok({ elevation: row });
   });
+  /** Phase 4a (gap P2): every other active platform super admin is told by email when someone elevates (who, ticket, reason, until), and
+   *  a security event is logged. A failed email never stops the elevation; it is logged. */
+  async function alertElevation(d: Deps, r: Req, c: Ctx, e: { reason: string; ticket: string }, until: number) {
+    logSecurityEvent({ event: "platform.elevation.started", route: "POST admin/elevation", status: 200, ip: r.ip, userId: c.p.id }, d.now());
+    for (const id of (await d.plat.superAdmins(c.p.id)).filter((x) => x !== c.p.id)) {
+      const to = (await d.store.profileById(id))?.email; if (!to) continue;
+      await sendMail(d, to, { t: "elevation-started", person: c.p.person, ticket: e.ticket, reason: e.reason, until: `${new Date(until).toISOString().slice(0, 16).replace("T", " ")} UTC`, link: `${d.site.origin}/admin/adminlog` },
+        { tenantId: null, actor: c.p.person, ip: r.ip }).catch(() => undefined); // sendMail logs its own failures
+    }
+  }
   const elevationEnd = staff(async (d, r, c) => {
     const done = await d.plat.endElevation(c.p.id, d.now(), h.entry(d, r, c.p, c.a, "platform.elevation.ended", "ended early"));
     return done ? ok() : err(409, "This account is not elevated.");
@@ -169,10 +187,39 @@ export function adminRoutes(h: AdminHelpers): Record<string, H> {
     return { status: 202, body: { pending: true, id } };
   });
 
+  /* ---------- governance per company (migration 0035; SOD_MATRIX section 24) ---------- */
+  /** The company's plan tier and locked settings, with each setting's default and limit under that tier. Platform staff; never the company's
+   *  own values (they are company data). */
+  const governanceGet = staff(async (d, r, c) => {
+    const co = (await d.plat.companies(c.p.id, d.now())).find((x) => x.ref === s(r.path[2], 40).toLowerCase()); if (!co) return err(404, "Company not found.");
+    const g = await d.plat.companyGovernance(c.p.id, co.id);
+    return ok({ ref: co.ref, company: co.name, tier: g.tier, locks: g.locks,
+      pending: await d.plat.pendingApproval(c.p.id, GOVERNANCE_KIND, co.id, d.now()),
+      settings: GOVERNANCE.map((def) => ({ key: def.key, area: def.area, label: def.label, default: tierDefault(def, g.tier), limit: tierLimit(def, g.tier), locked: g.locks[def.key] ?? null })) });
+  });
+  /** Asks to set the company's tier and locks; a second elevated super admin approves, and only then does it apply (both logs). */
+  const governanceRequest = elevated(async (d, r, c) => {
+    const now = d.now(); const co = (await d.plat.companies(c.p.id, now)).find((x) => x.ref === s(r.path[2], 40).toLowerCase()); if (!co) return err(404, "Company not found.");
+    if (co.status === "Closed") return err(409, "The company is closed.");
+    const tier = r.body.tier; if (!isTier(tier)) return err(400, "Choose the Standard or Regulated tier.");
+    const locks = r.body.locks ?? {}; const bad = locksBlock(locks); if (bad) return err(400, bad);
+    const reason = s(r.body.reason).trim(); const short = reasonBlock(reason); if (short) return err(400, short);
+    const cur = await d.plat.companyGovernance(c.p.id, co.id);
+    const same = cur.tier === tier && JSON.stringify(Object.entries(cur.locks).sort()) === JSON.stringify(Object.entries(locks as Record<string, string>).map(([k, v]) => [k, v.trim()]).sort());
+    if (same) return err(409, "That is already the company's tier and locks.");
+    if (await d.plat.pendingApproval(c.p.id, GOVERNANCE_KIND, co.id, now)) return err(409, "A governance request for this company is already pending.");
+    const none = await needSecond(d, c); if (none) return err(409, none);
+    const clean = Object.fromEntries(Object.entries(locks as Record<string, string>).map(([k, v]) => [k, v.trim()]));
+    const title = `Set governance of ${co.ref} (${co.name}): ${tier} tier, ${Object.keys(clean).length} locked`;
+    const id = await d.plat.requestApproval(c.p.id, { kind: GOVERNANCE_KIND, title, subject: co.id, payload: { companyId: co.id, ref: co.ref, tier, locks: clean, reason }, ttlMs: 24 * HOUR },
+      now, h.entry(d, r, c.p, c.a, `approval.${GOVERNANCE_KIND}.requested`, `${title}; reason: ${reason}`));
+    return { status: 202, body: { pending: true, id } };
+  });
+
   /* ---------- platform requests (four-eyes) ---------- */
   const approvalList = staff(async (d, _r, c) => {
     await sweepPlatform(d, c.p.id, true); // GAP-081: every request that ran out is marked before the list is read
-    const now = d.now(); const live = c.a.role === "super" && !!(await d.plat.elevation(c.p.id, now));
+    const now = d.now(); const live = c.a.role === "super" && !!(await d.plat.elevation(c.p.id, now, elevationSession(c.s.idHash)));
     return ok((await d.plat.approvals(c.p.id)).map((x) => {
       const status = x.status === "Pending" && x.expiresAt <= now ? "Expired" : x.status;
       const rule = status === "Pending" ? approvalBlock({ key: c.p.id, base: c.a.role }, { status, expiresAt: x.expiresAt, approverRoles: x.approverRoles, requestedBy: x.requestedBy, forbid: x.forbid, votes: x.votes.map((v) => v.by) }, now) : null;
@@ -196,6 +243,31 @@ export function adminRoutes(h: AdminHelpers): Record<string, H> {
     const out = await d.plat.decideApproval(actor, id, decision === "approve", why, d.now(), log(d, r, c), async (q, a, by) => { after = await applyGroup8(d, q, a, by, { id: c.p.id, name: c.p.person, ip: r.ip }, checked); });
     if (out.ok && after) await after().catch(() => undefined); // never fails the committed decision (sendMail logs its own failures)
     return outcome(out);
+  });
+
+  /* ---------- platform-assisted approval (decision 4, migration 0034; SOD_MATRIX section 23) ---------- */
+  /** The companies' people decisions waiting for platform staff: a company with one admin cannot decide its own invitation or grant. Super
+   *  admins; the request only (company, kind, title, requester, the email, role and names concerned), never workspace data. */
+  const assistList = staff(async (d, _r, c) => {
+    if (c.a.role !== "super") return err(403, "Not permitted.");
+    const live = !!(await d.plat.elevation(c.p.id, d.now(), elevationSession(c.s.idHash)));
+    return ok((await d.plat.assistRequests(c.p.id, d.now())).map(({ requestedBy: _id, tenantId: _t, ...x }) => (void _id, void _t, { ...x, block: live ? null : ELEVATE_FIRST })));
+  });
+  /** An elevated super admin decides one, with a reason; the company's log records it as platform-assisted, the platform log too, and the
+   *  requester is told. Refused when the company now has an admin of its own who could decide it. */
+  const assistDecide = elevated(async (d, r, c) => {
+    const id = s(r.path[2], 100); const decision = r.path[3];
+    if (decision !== "approve" && decision !== "reject") return err(404, "Not found.");
+    if (!UUID_RE.test(id)) return err(404, "Request not found.");
+    const why = s(r.body.reason).trim(); const short = reasonBlock(why); if (short) return err(400, short);
+    const row = (await d.plat.assistRequests(c.p.id, d.now())).find((x) => x.id === id);
+    if (!row) return err(404, ASSIST_REFUSED["not-found"].error);
+    const approve = decision === "approve";
+    const out = await d.plat.assistDecide(c.p.id, id, approve, why, d.now(),
+      h.entry(d, r, c.p, c.a, approve ? "platform.assist.approved" : "platform.assist.rejected", `${row.ref}: ${row.title} (${id}); reason: ${why}`));
+    if (out !== "ok") return err(ASSIST_REFUSED[out].code, ASSIST_REFUSED[out].error);
+    await d.store.insertNotice({ id: h.randomId(9), userId: row.requestedBy, at: d.now(), text: `Selvara platform staff ${approve ? "approved" : "rejected"} your request: ${row.title}.` }).catch(() => undefined);
+    return ok({ status: approve ? "Approved" : "Rejected" });
   });
 
   /* ---------- platform audit log ---------- */
@@ -340,8 +412,8 @@ export function adminRoutes(h: AdminHelpers): Record<string, H> {
   return {
     "GET admin/audit/checkpoints": checkpointList, "GET admin/audit/checkpoints/:date": checkpointGet, "POST admin/audit/checkpoints/verify": checkpointVerify,
     "GET admin/elevation": elevationGet, "POST admin/elevation/challenge": elevationChallenge, "POST admin/elevation": elevationStart, "POST admin/elevation/end": elevationEnd,
-    "GET admin/companies": companyList, "POST admin/companies": companyCreate, "POST admin/companies/:ref/:action": companyAction,
-    "GET admin/approvals": approvalList, "POST admin/approvals/:id/:decision": approvalDecide, "GET admin/audit": auditList, "POST admin/audit/verify": auditVerify,
+    "GET admin/companies": companyList, "POST admin/companies": companyCreate, "GET admin/companies/:ref/governance": governanceGet, "POST admin/companies/:ref/governance": governanceRequest, "POST admin/companies/:ref/:action": companyAction,
+    "GET admin/assisted-requests": assistList, "POST admin/assisted-requests/:id/:decision": assistDecide, "GET admin/approvals": approvalList, "POST admin/approvals/:id/:decision": approvalDecide, "GET admin/audit": auditList, "POST admin/audit/verify": auditVerify,
     "GET admin/audit/ropa": ropaGet, "GET admin/audit/export-requests": exportList, "POST admin/audit/export-requests": exportRequest, "POST admin/audit/export-requests/:id/download": exportDownload,
     "POST admin/audit/export-requests/:id/withdraw": exportWithdraw,
   };

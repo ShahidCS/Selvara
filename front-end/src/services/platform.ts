@@ -9,7 +9,8 @@ import type { CheckpointLineResult, CheckpointRefusal } from "@/lib/auditCheckpo
 const post = <T,>(path: string, body: unknown) => apiFetch<T>(path, { method: "POST", body: JSON.stringify(body) });
 
 export interface ServerElevation { id: string; reason: string; ticket: string; startedAt: number; expiresAt: number }
-export const getElevation = () => apiFetch<{ elevation: ServerElevation | null; canElevate: boolean }>("/admin/elevation");
+/** Phase 4a: `elsewhere` when this person is elevated in another session (it allows nothing in this one). */
+export const getElevation = () => apiFetch<{ elevation: ServerElevation | null; canElevate: boolean; elsewhere?: boolean }>("/admin/elevation");
 /** GAP-084: the server's challenge for the passkey step-up before an elevation (this session, this purpose, once, 2 minutes). */
 export const elevationChallenge = () => post<{ challenge: string; rpId: string; allow: string[]; expiresAt: number }>("/admin/elevation/challenge", {});
 export interface PasskeyAssertion { id: string; authenticatorData: string; clientDataJSON: string; signature: string }
@@ -36,6 +37,12 @@ export const requestAdminInvite = (ref: string, adminEmail: string, reason: stri
 export const adminLink = (ref: string) => post<{ emailed?: boolean; mail?: string; email: string; expiresAt: number }>(`/admin/companies/${encodeURIComponent(ref)}/admin-link`, {});
 
 export const listPlatformRequests = () => apiFetch<ApprovalItem[]>("/admin/approvals");
+/** Decision 4 (migration 0034): a company's people decision waiting for platform staff (the company has no second admin who could decide it).
+ *  The request only: never workspace data. `block` says why this person cannot decide it now (not elevated). */
+export interface AssistedRequest { id: string; ref: string; company: string; kind: "team-invite" | "team-role" | "team-owner"; title: string; requester: string; createdAt: number; expiresAt: number;
+  detail: { email?: string; role?: string; name?: string; from?: string; to?: string; toName?: string }; block: string | null }
+export const listAssisted = () => apiFetch<AssistedRequest[]>("/admin/assisted-requests");
+export const decideAssisted = (id: string, decision: "approve" | "reject", reason: string) => post<{ status: string }>(`/admin/assisted-requests/${encodeURIComponent(id)}/${decision}`, { reason });
 export const decidePlatformRequest = (id: string, decision: "approve" | "reject" | "withdraw", reason = "") => post<{ status: string }>(`/admin/approvals/${encodeURIComponent(id)}/${decision}`, { reason });
 /** GAP-080: an MFA reset's requester withdraws it through the staff route, which needs no elevation (Platform Support may withdraw its own);
  *  approving and rejecting stay on the elevated decision route. */

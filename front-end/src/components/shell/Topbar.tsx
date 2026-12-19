@@ -50,7 +50,8 @@ export function Topbar() {
   }, [roleId, company?.ref]);
   const canAsk = canUseAi(roleId);
   const [title] = TITLE[route.mod] || [route.mod];
-  const homeHref = space === "admin" ? "/admin/customers" : "/ws/overview";
+  // phase 4f (review section 8.1): the breadcrumb's root is the person's own start page, never a module their role does not open
+  const homeHref = landingPath(roleId, space);
   // the company area is named after the company (production: the session's company; demo: the persona's seeded company)
   const companyName = (API_ON ? company?.name : me.tenant ? CUSTOMERS[me.tenant]?.name : null) || "Your company";
   const themeIcon = theme === "dark" ? "moon" : theme === "light" ? "sun" : "auto";

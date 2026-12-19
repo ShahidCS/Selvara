@@ -12,6 +12,7 @@ import { useGo } from "@/lib/route";
 import { clampText } from "@/lib/security";
 import { FAIL_MSG, fmtDay, parseDay, uiMessage } from "@/lib/grcSod";
 import * as svc from "@/features/questionnaires/services/questionnaires";
+import { useMembers } from "@/components/kit/MemberSelect";
 
 const LIST = "/ws/questionnaires";
 const Req = () => <span style={{ color: "var(--bad-ink)" }}>*</span>;
@@ -126,5 +127,36 @@ export function AddAnswerPage() {
         <FormActions><button type="button" className="btn btn-secondary" onClick={() => go(LIST)}>Cancel</button><button type="submit" className="btn btn-primary" disabled={busy}>Add to library</button></FormActions>
       </form></div>
     </Page>
+  );
+}
+
+/** Phase 4f (review section 6.4): who works on a questionnaire. Admins and owners choose among the members who work on questionnaires; a Member
+ *  then sees only the questionnaires they wrote, edited or were given (the server decides). */
+export function AssignForm({ i, current, close, L }: { i: number; current: string[]; close: () => void; L: LayerApi }) {
+  const members = useMembers().filter((m) => ["admin", "owner", "employee"].includes(m.role));
+  const [picked, setPicked] = useState<string[]>(() => members.filter((m) => current.includes(m.name)).map((m) => m.id));
+  const [err, setErr] = useState(""); const [busy, setBusy] = useState(false);
+  const toggle = (id: string) => setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]));
+  const submit = async (e: FormEvent) => {
+    e.preventDefault(); setErr(""); setBusy(true);
+    try {
+      const names = members.filter((m) => picked.includes(m.id)).map((m) => m.name);
+      await svc.assignQuestionnaire(i, picked, names);
+      L.toast(names.length ? `Assigned to ${names.join(", ")}` : "No one is assigned now"); bumpData(); close();
+    } catch (x) { setErr(uiMessage(x)); setBusy(false); }
+  };
+  return (
+    <form onSubmit={submit} noValidate>
+      {err ? <FormMessage id="qa-err">{err}</FormMessage> : null}
+      <fieldset className="field"><legend>Assigned to</legend>
+        {members.length ? members.map((m) => (
+          <label key={m.id} style={{ display: "flex", gap: 8, alignItems: "center", marginTop: 6 }}>
+            <input type="checkbox" checked={picked.includes(m.id)} onChange={() => toggle(m.id)} />{m.name}
+          </label>
+        )) : <p className="field help">Loading members…</p>}
+        <p className="field help">A Member sees only the questionnaires they wrote, worked on or were given. Admins and owners see them all.</p>
+      </fieldset>
+      <LayerFoot><button type="button" className="btn btn-secondary" onClick={close}>Cancel</button><button className="btn btn-primary" disabled={busy}>{busy ? "Saving…" : "Save"}</button></LayerFoot>
+    </form>
   );
 }

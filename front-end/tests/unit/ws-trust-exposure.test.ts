@@ -10,6 +10,7 @@ import type { Mailer, MailMessage } from "@/server/mail";
 import { VCOOKIE } from "@/server/visitor";
 import type { Deps } from "@/server/types";
 import { totpAt } from "@/lib/totp";
+import { onePagePdf } from "./pdfFixture";
 
 /* Security fix F1-02: what the Trust Center shows to people outside the company. Sections the company does not publish are left out of
    what the server sends (the anonymous page and the Viewer/Vendor view); the live control status needs a second admin to be shown;
@@ -45,7 +46,7 @@ async function member(email: string, role: string, person: string) {
 }
 const body = <T,>(r: Res) => r.body as T;
 const log = (action: string) => store.auditLog.filter((x) => x.action === action);
-const PDF = new TextEncoder().encode("%PDF-1.7\n1 0 obj<<>>endobj\n");
+const PDF = onePagePdf();
 type Page = Record<string, unknown> & { documents?: { id: string; name: string; open: boolean }[]; ndaCount?: number; visitor: { account: { nda: string; access: string[] } | null; requests: { resource: string }[] } | null };
 type Data = { resources: { id: string; name: string }[]; approvals: { id: string; kind: string; status: string }[]; requests: { id: string }[]; sections: Record<string, boolean>; sectionsPending: string | null;
   accounts: { id: string; people: { email: string; nda: string }[]; access: string[]; accessIds: string[] }[]; modeHist: { change: string }[]; public: Record<string, unknown> };
@@ -149,13 +150,13 @@ describe("NDA per person and stable references (F1-02)", () => {
       const rq = (await data()).requests[0]; expect((await call("POST", `ws/trust/requests/${rq.id}/approve`, { resourceIds: [soc.id] }, casey.c)).status).toBe(200);
     }
     const acc = (await data()).accounts; expect(acc).toHaveLength(1); // one account for the company
-    expect((await call("POST", "trust-public/acme-eu/nda", {}, a)).status).toBe(200);
-    expect((await call("POST", "trust-public/acme-eu/nda", {}, a)).status).toBe(409); // already accepted, by them
+    expect((await call("POST", "trust-public/acme-eu/nda", { version: 0 }, a)).status).toBe(200);
+    expect((await call("POST", "trust-public/acme-eu/nda", { version: 0 }, a)).status).toBe(409); // already accepted, by them
     expect((await call("GET", `trust-public/acme-eu/files/${soc.id}/download`, {}, a)).status).toBe(200);
     expect(body<{ error: string }>(await call("GET", `trust-public/acme-eu/files/${soc.id}/download`, {}, b))).toEqual({ error: "Accept the NDA first." });
     expect((await page(b)).visitor!.account!.nda).toBe("Pending");
-    expect((await data()).accounts[0].people).toEqual([{ email: "ana@customer.example", nda: expect.stringMatching(/^Accepted /), access: ["SOC 2 report"] }, { email: "ben@customer.example", nda: "Pending", access: ["SOC 2 report"] }]); // each granted it (GAP-061)
-    expect((await call("POST", "trust-public/acme-eu/nda", {}, b)).status).toBe(200);
+    expect((await data()).accounts[0].people).toEqual([{ email: "ana@customer.example", nda: expect.stringMatching(/^Accepted /), access: ["SOC 2 report"], until: expect.stringMatching(/^\d{4}-\d\d-\d\d$/) }, { email: "ben@customer.example", nda: "Pending", access: ["SOC 2 report"], until: expect.stringMatching(/^\d{4}-\d\d-\d\d$/) }]); // each granted it (GAP-061)
+    expect((await call("POST", "trust-public/acme-eu/nda", { version: 0 }, b)).status).toBe(200);
     expect((await call("GET", `trust-public/acme-eu/files/${soc.id}/download`, {}, b)).status).toBe(200);
     // the address is not the stored reference: the account keeps a keyed hash for each visitor
     const stored = await ws.tx({ id: "", name: "t", role: "admin", tenantId: ACME, ip: "x" }, clock, async (t) => (await t.list<{ people: { key: string }[] }>("trust-account"))[0].data.people.map((p) => p.key));
@@ -166,7 +167,7 @@ describe("NDA per person and stable references (F1-02)", () => {
     const vc = await visit("buyer@customer.example");
     await call("POST", "trust-public/acme-eu/requests", { reason: "Vendor due diligence" }, vc);
     await call("POST", `ws/trust/requests/${(await data()).requests[0].id}/approve`, { resourceIds: [soc.id] }, casey.c);
-    await call("POST", "trust-public/acme-eu/nda", {}, vc);
+    await call("POST", "trust-public/acme-eu/nda", { version: 0 }, vc);
     await ws.tx({ id: "", name: "t", role: "admin", tenantId: ACME, ip: "x" }, clock, async (t) => { const r = (await t.get<{ name: string }>("trust-resource", soc.id))!; await t.update("trust-resource", r.id, { ...r.data, name: "SOC 2 Type II report 2026" }, r.version); });
     expect((await call("GET", `trust-public/acme-eu/files/${soc.id}/download`, {}, vc)).status).toBe(200);
     expect((await data()).accounts[0]).toMatchObject({ accessIds: [soc.id], access: ["SOC 2 Type II report 2026"] });
@@ -186,9 +187,59 @@ describe("NDA per person and stable references (F1-02)", () => {
     expect(stored.people.find((x) => x.email === "val@customer.example")!.key).toBe(`u:${val.id}`); // a member is held by user id
     // the member viewer from the old record keeps the grant and accepts the NDA for themselves
     expect((await call("GET", `files/trust/${soc.id}/${soc.id}/download`, {}, val.c)).body).toEqual({ error: "Accept the NDA first." });
-    expect((await call("POST", "ws/trust/nda", {}, val.c)).status).toBe(200);
+    expect((await call("POST", "ws/trust/nda", { version: 0 }, val.c)).status).toBe(200);
     expect((await call("GET", `files/trust/${soc.id}/${soc.id}/download`, {}, val.c)).status).toBe(200);
     expect((await data()).accounts[0].people).toEqual([{ email: "buyer@customer.example", nda: "Pending", access: ["SOC 2 report"] }, { email: "val@customer.example", nda: expect.stringMatching(/^Accepted /), access: ["SOC 2 report"] }]); // viewers from before keep what the account held (GAP-061)
     expect(log("trust.account.access.dropped")).toHaveLength(1); // migrated once
+  });
+});
+
+describe("versioned NDA (phase 3c)", () => {
+  const TERMS = "Test terms for the synthetic company. ".repeat(8);
+  async function granted() {
+    const s = await setup(); const vc = await s.visit("buyer@customer.example");
+    await call("POST", "trust-public/acme-eu/requests", { reason: "Vendor due diligence" }, vc);
+    await call("POST", `ws/trust/requests/${(await s.data()).requests[0].id}/approve`, { resourceIds: [s.soc.id] }, s.casey.c);
+    return { ...s, vc, dl: async () => (await call("GET", `trust-public/acme-eu/files/${s.soc.id}/download`, {}, vc)).status };
+  }
+  it("a visitor reads the version in force and accepts that version; a stale version is refused", async () => {
+    const { vc, page, dl } = await granted();
+    const v = (await page(vc)).visitor as unknown as { ndaTerms: { version: number; text: string } };
+    expect(v.ndaTerms.version).toBe(0); expect(v.ndaTerms.text).toMatch(/non-disclosure/i);
+    expect((await call("POST", "trust-public/acme-eu/nda", {}, vc)).status).toBe(409); // no version read
+    expect((await call("POST", "trust-public/acme-eu/nda", { version: 1 }, vc)).status).toBe(409); // not the version in force
+    expect(await dl()).toBe(403);
+    expect((await call("POST", "trust-public/acme-eu/nda", { version: 0 }, vc)).status).toBe(200);
+    expect(await dl()).toBe(200);
+    expect(log("trust.nda.accepted").at(-1)!.target).toMatch(/: version 0 \(sha256 [0-9a-f]{16}\), until \d{4}-\d\d-\d\d$/);
+  });
+  it("a new version asks everyone again; only admins and owners publish one, and earlier versions are kept", async () => {
+    const { jordan, val, vc, page, data, dl } = await granted();
+    await call("POST", "trust-public/acme-eu/nda", { version: 0 }, vc); expect(await dl()).toBe(200);
+    expect((await call("POST", "ws/trust/nda-terms", { text: TERMS }, val.c)).status).toBe(403); // a viewer never publishes
+    expect((await call("POST", "ws/trust/nda-terms", { text: "too short" }, jordan.c)).status).toBe(400);
+    expect((await call("POST", "ws/trust/nda-terms", { text: TERMS }, jordan.c)).status).toBe(200);
+    expect((await call("POST", "ws/trust/nda-terms", { text: TERMS }, jordan.c)).status).toBe(400); // the same wording again
+    expect(await dl()).toBe(403); // version 0 no longer opens documents
+    expect((await page(vc)).visitor!.account!.nda).toBe("Again");
+    expect((await data()).accounts[0].people[0].nda).toBe("New version, to accept again");
+    const nda = (await data() as unknown as { nda: { version: number; text: string; versions: { version: number }[] } }).nda;
+    expect(nda).toMatchObject({ version: 1, text: TERMS.trim() }); expect(nda.versions.map((x) => x.version)).toEqual([1]);
+    expect(log("trust.nda.version.published")).toHaveLength(1);
+    expect((await call("POST", "trust-public/acme-eu/nda", { version: 0 }, vc)).status).toBe(409);
+    expect((await call("POST", "trust-public/acme-eu/nda", { version: 1 }, vc)).status).toBe(200);
+    expect(await dl()).toBe(200);
+  });
+  it("an acceptance lapses after trust.ndaMonths (12 by default) and is accepted again", async () => {
+    const { page, visit, soc, vc } = await granted();
+    await call("POST", "trust-public/acme-eu/nda", { version: 0 }, vc);
+    const dl = async (c: Cookies) => (await call("GET", `trust-public/acme-eu/files/${soc.id}/download`, {}, c)).status;
+    clock += 60 * 86_400_000; let c = await visit("buyer@customer.example"); expect(await dl(c)).toBe(200); // the grant (90 days) and the NDA are both live
+    // a long grant: move the grant's end out, then pass the NDA's 12 months
+    await ws.tx({ id: "", name: "t", role: "admin", tenantId: ACME, ip: "x" }, clock, async (t) => { const r = (await t.list<{ people: { until?: number }[] }>("trust-account"))[0]; r.data.people[0].until = clock + 400 * 86_400_000; await t.update("trust-account", r.id, r.data, r.version); });
+    clock += 310 * 86_400_000; c = await visit("buyer@customer.example"); expect(await dl(c)).toBe(403);
+    expect((await page(c)).visitor!.account!.nda).toBe("Again");
+    expect((await call("POST", "trust-public/acme-eu/nda", { version: 0 }, c)).status).toBe(200);
+    expect(await dl(c)).toBe(200);
   });
 });

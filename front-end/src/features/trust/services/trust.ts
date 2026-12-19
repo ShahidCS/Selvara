@@ -164,6 +164,8 @@ export function toggleVisibility(i: number) {
     t.publishPending = ap.id; return { name: t.name, access: t.access, pending: true };
   }, () => wsPost<{ name: string; access: string; pending: boolean }>(`/ws/trust/resources/${enc(DATA.trust[i]?.id ?? "")}/visibility`, {}));
 }
+/** Phase 3b (production): marks a document highly sensitive (view-only for outside people on the Regulated plan) or not. */
+export const setSensitivity = (id: string, sensitive: boolean) => wsPost<{ name: string; sensitive: boolean }>(`/ws/trust/resources/${enc(id)}/sensitivity`, { sensitive });
 /** Publishing as "On request, NDA" is immediate; publishing as Public is a four-eyes approval and the resource is not listed until approved. */
 export function publishResource(name: string, access: string) {
   return viaApi<{ name: string; pending: boolean }>(() => {
@@ -235,4 +237,7 @@ export function requestAccess(email: string, reason: string) {
 
 /* ---- production only: document files, links and the NDA (server/ws/trust.ts) ---- */
 export const uploadResourceFile = (i: number, file: File) => wsUpload<{ name: string }>(`/ws/trust/resources/${enc(DATA.trust[i]?.id ?? "")}/file`, file);
-export const acceptNda = () => wsPost<{ ok: boolean }>("/ws/trust/nda", {});
+/** Phase 3c: accepts the NDA version the person read (a newer one in force is refused, 409). */
+export const acceptNda = (version: number) => wsPost<{ ok: boolean }>("/ws/trust/nda", { version });
+/** Phase 3c: publishes a new version of the company's NDA (admins and owners); everyone accepts it again. */
+export const publishNda = (text: string) => wsPost<{ version: number }>("/ws/trust/nda-terms", { text });

@@ -34,6 +34,7 @@ const DENY = new Set([
 /** Route -> the deny-listed fields it may send (only the one-time values listed in the header). */
 export const ALLOWED: Record<string, readonly string[]> = {
   "POST auth/sign-in": ["secret", "uri"], // authenticator set-up at the first sign-in: the person scans or types the key
+  "POST auth/sso/callback": ["secret", "uri"], // SSO phase S2b: the same set-up when the first sign-in came through single sign-on
   "POST auth/sign-in/verify": ["recoveryCodes"], // issued once, right after the authenticator is confirmed
   "POST me/recovery-codes": ["codes"], // a new set, shown once
   "POST me/authenticators": ["secret", "uri"], // adding or replacing an authenticator from Your account
@@ -42,6 +43,7 @@ export const ALLOWED: Record<string, readonly string[]> = {
   "POST vendor-portal/mfa/confirm": ["recoveryCodes"], // issued once, right after the vendor contact's authenticator is confirmed
   "POST ws/api-keys": ["full"], // a read key is issued at once (no approval needed) and shown once
   "POST ws/api-keys/:id/reveal": ["full"], // the key, shown once to the admin who requested it
+  "POST ws/scim-tokens/:id/reveal": ["full"], // SSO phase S4: the SCIM token, shown once to the admin who requested it
   "POST ws/webhooks/:id/secret": ["secret"], // the signing secret, shown once to the admin who added the endpoint
   "POST me/step-up": ["token"], // WS3: the step-up token, bound to this session and one action, used once within 5 minutes (server/stepup.ts)
   // a file preview's text (email, CSV, TXT) is the stored file's own content, served only after the same checks as its download

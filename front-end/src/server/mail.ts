@@ -45,12 +45,19 @@ export type Template =
   | { t: "first-admin"; company: string; link: string; expires: string }
   | { t: "join-decided"; company: string; approved: boolean; link: string }
   | { t: "join-domain"; company: string }
+  /* SSO phase S4: the company's identity provider added the person (SCIM). Only the company and the sign-in link: never who asked or why. */
+  | { t: "scim-added"; company: string; link: string; newAccount: boolean }
+  /* SSO phase S2b: the person's identity provider account was linked to their Selvara account at their first single sign-on. */
+  | { t: "sso-linked"; company: string; when: string; device: string; link: string }
   /* GAP-075: Supabase Auth refused the password chosen on a request to join or an invitation. Never the password, only whether it was a breach. */
   | { t: "password-refused"; via: "join" | "invite"; company: string; breached: boolean }
   | { t: "mfa-reset"; link: string }
   | { t: "code"; code: string; purpose: string }
   | { t: "vendor-invite"; company: string; vendor: string; link: string; due: string }
   | { t: "vendor-clarify"; company: string; vendor: string; link: string }
+  | { t: "elevation-started"; person: string; ticket: string; reason: string; until: string; link: string }
+  | { t: "vendor-doc-expiry"; company: string; vendor: string; doc: string; expires: string; expired: boolean }
+  | { t: "vendor-collaborator"; company: string; vendor: string; link: string; due: string }
   | { t: "vendor-mfa-reset"; company: string }
   | { t: "trust-decided"; company: string; resource: string; approved: boolean; note: string; link: string }
   | { t: "trust-update"; company: string; title: string; link: string; unsubscribe: string }
@@ -63,13 +70,18 @@ export type Template =
      never the instructions, the files or anyone's note (owner's rule). */
   | { t: "evidence-request"; stage: "assigned" | "reminder" | "overdue" | "due-changed" | "co-requester-added"; title: string; due: string; link: string }
   /* WS1: a delegation of approvals started, extended, ended or ran out. Only the two names, the end time and the link: never the reason. */
-  | { t: "delegation"; event: DelegationEvent; from: string; to: string; until: string; link: string };
+  | { t: "delegation"; event: DelegationEvent; from: string; to: string; until: string; link: string }
+  /* Phase 3a: outside access about to end, or ended (the scheduler, jobs 19 and 20). Only what it is, the company and the date: never a
+     document's content or a questionnaire's answers; a vendor reminder carries no link (the link's token is never stored). */
+  | { t: "access-ending"; what: "trust" | "vendor-link"; stage: "warning" | "ended"; company: string; until: string; link: string };
 export type DelegationEvent = "created" | "extended" | "ended" | "expired";
 function render(m: Template): { subject: string; lines: string[]; link: string; button: string; foot?: string; pre?: string } {
   switch (m.t) {
     case "invite": return { subject: `${clip(m.company, 80)} invited you to Selvara`, lines: [`${clip(m.company, 80)} invited you to join its Selvara workspace as ${clip(m.role, 30)}.`, `The link works once, with this email address, until ${m.expires}.`], link: m.link, button: "Accept the invitation" };
     case "first-admin": return { subject: `Your Selvara workspace for ${clip(m.company, 80)} is ready`, lines: [`You are the first admin of ${clip(m.company, 80)} on Selvara.`, `The link works once, with this email address, until ${m.expires}. You set a password and an authenticator when you join.`], link: m.link, button: "Set up your account" };
     case "join-decided": return { subject: m.approved ? `You can now sign in to ${clip(m.company, 80)}` : `Your request to join ${clip(m.company, 80)}`, lines: [m.approved ? `A company admin approved your request to join ${clip(m.company, 80)}. Sign in with the password you chose.` : `A company admin of ${clip(m.company, 80)} did not approve your request to join. Ask them if you think this is a mistake.`], link: m.link, button: "Open Selvara" };
+    case "scim-added": return { subject: `You were added to ${clip(m.company, 80)} on Selvara`, lines: [`${clip(m.company, 80)} added you to its Selvara workspace through its identity provider.`, m.newAccount ? "To sign in the first time, choose \"Forgot password\" on the sign-in page and set a password with this email address (or use single sign-on, if your company has turned it on)." : "Sign in with your existing Selvara account."], link: m.link, button: "Open Selvara" };
+    case "sso-linked": return { subject: `Single sign-on was linked to your Selvara account`, lines: [`You signed in to ${clip(m.company, 80)} on Selvara through your company's single sign-on for the first time (${clip(m.when, 40)}, ${clip(m.device, 80)}). It is now linked to your Selvara account.`, "If this was not you, tell your company admin at once and change your Selvara password."], link: m.link, button: "Open Selvara" };
     case "join-domain": return { subject: `Your request to join ${clip(m.company, 80)}`, lines: [`${clip(m.company, 80)} accepts requests to join only from its own email addresses, so your request was not sent to its admins.`, "Ask a company admin to invite you, or ask again with your work email address. If you did not ask to join, ignore this message."], link: "", button: "" };
     case "password-refused": {
       const company = clip(m.company, 80);
@@ -80,6 +92,9 @@ function render(m: Template): { subject: string; lines: string[]; link: string; 
     case "mfa-reset": return { subject: "Your Selvara second factor was reset", lines: ["Your multi-factor authentication was reset after an identity check, and your sessions were ended.", "Sign in again and set up a new authenticator. If you did not ask for this, contact your company admin at once."], link: m.link, button: "Sign in" };
     case "code": return { subject: `Your Selvara code: ${m.code}`, lines: [`Your one-time code for ${clip(m.purpose, 80)} is ${m.code}.`, "It works once, for 10 minutes. Nobody from Selvara will ask you for it. If you did not ask for it, ignore this message."], link: "", button: "" };
     case "vendor-invite": return { subject: `${clip(m.company, 80)} asks ${clip(m.vendor, 80)} to complete a security questionnaire`, lines: [`${clip(m.company, 80)} asks you to complete its security questionnaire for ${clip(m.vendor, 80)}${m.due ? `, by ${m.due}` : ""}.`, "Open the link and confirm this email address; a one-time code is sent to it."], link: m.link, button: "Open the questionnaire" };
+    case "elevation-started": return { subject: `Selvara: ${clip(m.person, 80)} elevated (ticket ${clip(m.ticket, 20)})`, lines: [`${clip(m.person, 80)} started a platform elevation until ${clip(m.until, 30)}, for ticket ${clip(m.ticket, 20)}.`, `Reason: ${clip(m.reason, 300)}`, "If you did not expect this, check the platform audit log and end it with the person, or raise a security incident."], link: m.link, button: "Open the platform audit log" };
+    case "vendor-doc-expiry": return { subject: `${clip(m.company, 80)}: ${clip(m.vendor, 80)}'s ${clip(m.doc, 60)} ${m.expired ? "has expired" : "expires soon"}`, lines: [`${clip(m.company, 80)} holds ${clip(m.vendor, 80)}'s ${clip(m.doc, 60)}, which ${m.expired ? "expired" : "expires"} on ${clip(m.expires, 10)}. Please send them the renewed document.`, "Reply to your contact at the company; this address does not take replies."], link: "", button: "" };
+    case "vendor-collaborator": return { subject: `Help answer ${clip(m.company, 80)}'s security questionnaire for ${clip(m.vendor, 80)}`, lines: [`A colleague at ${clip(m.vendor, 80)} asked you to help answer ${clip(m.company, 80)}'s security questionnaire${m.due ? `, due ${m.due}` : ""}. You can save answers and attach evidence; your colleague submits them, and your access ends then.`, "Open the link and confirm this email address; a one-time code is sent to it."], link: m.link, button: "Open the questionnaire" };
     case "vendor-clarify": return { subject: `${clip(m.company, 80)} asks for a clarification`, lines: [`${clip(m.company, 80)} asks for a clarification on the security questionnaire for ${clip(m.vendor, 80)}. The note is in the portal.`], link: m.link, button: "Open the questionnaire" };
     case "vendor-mfa-reset": return { subject: `${clip(m.company, 80)} reset your authenticator app for its vendor portal`, lines: [`Two admins of ${clip(m.company, 80)} reset the authenticator app you use for its vendor portal, and your open sessions there were ended.`, "The next time you open your questionnaire link, you set up an authenticator app again and get new recovery codes. If you did not ask for this, contact the company at once."], link: "", button: "" };
     case "trust-decided": return { subject: `${clip(m.company, 80)} Trust Center: ${clip(m.resource, 80)}`, lines: [m.approved ? `${clip(m.company, 80)} gave you access to ${clip(m.resource, 80)}. Confirm your email address on the Trust Center, accept the NDA, and open the document.` : `${clip(m.company, 80)} declined your request for ${clip(m.resource, 80)}.${m.note ? ` Their note: ${clip(m.note, 300)}` : ""}`], link: m.link, button: "Open the Trust Center" };
@@ -103,6 +118,13 @@ function render(m: Template): { subject: string; lines: string[]; link: string; 
       if (m.event === "extended") return { subject: `Delegation extended: ${from} to ${to}`, lines: [`${from} extended the delegation of their approvals to ${to} until ${until}.`], link: m.link, button: "Open delegation" };
       if (m.event === "ended") return { subject: `Delegation ended: ${from} to ${to}`, lines: [`The delegation of ${from}'s approvals to ${to} was ended at ${until}.`], link: m.link, button: "Open delegation" };
       return { subject: `Delegation ran out: ${from} to ${to}`, lines: [`The delegation of ${from}'s approvals to ${to} ran out at ${until}.`], link: m.link, button: "Open delegation" };
+    }
+    case "access-ending": {
+      const company = clip(m.company, 80); const until = clip(m.until, 40);
+      if (m.what === "trust") return m.stage === "warning"
+        ? { subject: `Your ${company} Trust Center access ends ${until}`, lines: [`Your access to ${company}'s documents under NDA ends on ${until}.`, "To keep it, ask for the documents again on the Trust Center before then."], link: m.link, button: "Open the Trust Center" }
+        : { subject: `Your ${company} Trust Center access ended`, lines: [`Your access to ${company}'s documents under NDA ended on ${until}.`, "You can ask for the documents again on the Trust Center."], link: m.link, button: "Open the Trust Center" };
+      return { subject: `Your ${company} questionnaire link stops working ${until}`, lines: [`The link to ${company}'s security questionnaire stops working on ${until}.`, "Use the link in the email you received to finish and submit it before then, or ask your contact at the company for a new link."], link: "", button: "" };
     }
     case "invoice": return { subject: `Selvara invoice ${m.id}${m.resent ? " (copy)" : ""}`, lines: [`Invoice ${m.id} for ${m.amount} is due on ${m.due}.`, "Your company admins can see it and pay it in Selvara, under Billing & Invoices."], link: m.link, button: "Open Billing & Invoices" };
   }

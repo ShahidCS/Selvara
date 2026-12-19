@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
+import { latestSession } from "./elevationTestSession";
 import { COOKIE, handle, type Req, type Res } from "@/server/core";
 import { MemoryAuth, MemoryStore } from "@/server/memory";
 import { MemoryDirectory } from "@/server/directory";
@@ -75,7 +76,7 @@ async function superAdmin(email: string, name: string) {
 const by = (id: string, name: string, action: string, target: string): AuditRow => ({ at: clock, actor: name, actorId: id, tenantId: null, action, target, cat: "Access", space: "admin", ip: IP });
 /** An elevation started at the clock's time (the passkey step-up before it is proven in admin-batch3.test.ts). */
 const elevate = async (p: { id: string }, minutes = 30, ticket = "OPS-7") => {
-  const e = await plat.startElevation(p.id, { reason: "Customer onboarding for a new contract", ticket, minutes }, clock, by(p.id, "Dana Test", "platform.elevation.started", ticket));
+  const e = await plat.startElevation(p.id, { reason: "Customer onboarding for a new contract", ticket, minutes }, clock, by(p.id, "Dana Test", "platform.elevation.started", ticket), await latestSession(store, p.id));
   expect(e).not.toBeNull(); return e!;
 };
 const sentTo = (to: string) => [...sent].reverse().find((m) => m.to === to);

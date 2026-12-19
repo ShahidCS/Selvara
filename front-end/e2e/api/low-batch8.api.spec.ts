@@ -1,4 +1,5 @@
 import { expect, test, type ConsoleMessage, type Page } from "@playwright/test";
+import { latestSession } from "../../tests/unit/elevationTestSession";
 import { COOKIE } from "@/server/core";
 import { REINVITE_OPEN } from "@/server/admin";
 import type { AuditRow } from "@/server/types";
@@ -31,7 +32,7 @@ async function superAdmin(api: ApiServer, email: string, person: string) {
 async function elevate(api: ApiServer, p: { id: string }, name: string) {
   const at = Date.now();
   const entry: AuditRow = { at, actor: name, actorId: p.id, tenantId: null, action: "platform.elevation.started", target: "OPS-7", cat: "Access", space: "admin", ip: "198.51.100.7" };
-  expect(await api.d.plat.startElevation(p.id, { reason: "Customer onboarding for a new contract", ticket: "OPS-7", minutes: 30 }, at, entry)).not.toBeNull();
+  expect(await api.d.plat.startElevation(p.id, { reason: "Customer onboarding for a new contract", ticket: "OPS-7", minutes: 30 }, at, entry, await latestSession(api.d.store, p.id))).not.toBeNull();
 }
 
 test("GAP-078: Invite first admin for a company with no admin and no open admin invitation; a second super admin approves", async ({ browser, baseURL }) => {

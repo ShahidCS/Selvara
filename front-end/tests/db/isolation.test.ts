@@ -22,6 +22,8 @@ import type { AuditRow } from "@/server/types";
 import { PgPlatStore } from "@/server/platstore";
 import { RETENTION_DEFS } from "@/lib/retention";
 
+/** Phase 4a (0039): the session an elevation started in these tests is bound to. */
+const SESS = "a".repeat(64);
 const URL_ = process.env.TEST_DATABASE_URL;
 const ROOT = path.resolve(__dirname, "../../..");
 const MIGRATIONS = path.join(ROOT, "supabase/migrations");
@@ -337,27 +339,29 @@ describe.runIf(!!URL_)("tenant isolation in the database (row level security)", 
       expect(await call({ tenantId: A, userId: alex })).toBe("42501"); // a company admin
       expect(await call({ tenantId: null, userId: alex, platform: true })).toBe("42501"); // claims the platform flag but is not staff
       expect(await code(app.tx({ tenantId: null, userId: alex }, (q) => q.query("select * from platform_companies()")))).toBe("42501");
-      expect(await plat.startElevation(sid, plain, at(), log(sid)("x", "y"))).toBeTruthy(); // support may hold one, the functions still refuse
+      expect(await plat.startElevation(sid, plain, at(), log(sid)("x", "y"), SESS)).toBeTruthy(); // support may hold one, the functions still refuse
       expect(await call({ tenantId: null, userId: sid, platform: true })).toBe("42501");
       expect((await admin.query("select status from public.tenants where id = $1", [B])).rows[0].status).toBe("Active");
     });
 
     it("elevation: one live at a time, 60 minutes at most, an expired one is closed, and ending is audited", async () => {
-      expect(await code(plat.startElevation(drew, { ...plain, minutes: 61 }, at(), log(drew)("platform.elevation.started", "x")))).toMatch(/23514|db/);
+      expect(await code(plat.startElevation(drew, { ...plain, minutes: 61 }, at(), log(drew)("platform.elevation.started", "x"), SESS))).toMatch(/23514|db/);
       await admin.query("insert into public.elevations (user_id, reason, ticket, started_ms, expires_ms) values ($1, 'An old elevation from earlier', 'OPS-1', $2, $3)", [drew, at() - 7200_000, at() - 5400_000]);
-      expect(await plat.elevation(drew, at())).toBeNull();
-      const e = await plat.startElevation(drew, plain, at(), log(drew)("platform.elevation.started", "drew"));
+      expect(await plat.elevation(drew, at(), SESS)).toBeNull();
+      const e = await plat.startElevation(drew, plain, at(), log(drew)("platform.elevation.started", "drew"), SESS);
+      expect(await plat.elevation(drew, at(), "b".repeat(64))).toBeNull(); // phase 4a (0039): another session of the same person is not elevated
+      expect(await plat.elevation(drew, at(), null)).toBeTruthy();
       expect(e!.expiresAt - e!.startedAt).toBe(30 * 60_000);
-      expect(await plat.startElevation(drew, plain, at(), log(drew)("platform.elevation.started", "again"))).toBeNull();
+      expect(await plat.startElevation(drew, plain, at(), log(drew)("platform.elevation.started", "again"), SESS)).toBeNull();
       expect(await code(app.tx({ tenantId: null, userId: erin, platform: true }, (q) => q.query("insert into elevations (user_id, reason, ticket, started_ms, expires_ms) values ($1, 'Elevating someone else here', 'OPS-2', $2, $3)", [drew, at(), at() + 60_000])))).toBe("42501");
       expect(await plat.endElevation(drew, at(), log(drew)("platform.elevation.ended", "drew"))).toBe(true);
-      expect(await plat.elevation(drew, at())).toBeNull();
+      expect(await plat.elevation(drew, at(), SESS)).toBeNull();
       expect((await admin.query("select count(*)::int as n from public.audit_log where tenant_id is null and action like 'platform.elevation.%' and target like 'drew%'")).rows[0].n).toBe(2);
     });
 
     it("a company created through a platform approval gets its settings and an admin invitation; staff see counts, not members", async () => {
-      await plat.startElevation(drew, plain, at(), log(drew)("platform.elevation.started", "x"));
-      await plat.startElevation(erin, plain, at(), log(erin)("platform.elevation.started", "x"));
+      await plat.startElevation(drew, plain, at(), log(drew)("platform.elevation.started", "x"), SESS);
+      await plat.startElevation(erin, plain, at(), log(erin)("platform.elevation.started", "x"), SESS);
       const id = await plat.requestApproval(drew, { kind: "platform-company-create", title: "Create cust-c", subject: "cust-c", payload: { ref: "cust-c", name: "Company C", adminEmail: "first@c.example.test" }, ttlMs: 3600_000 }, at(), log(drew)("approval.platform-company-create.requested", "Create cust-c"));
       expect(await plat.pendingApproval(drew, "platform-company-create", "cust-c", at())).toBe(true);
       expect(await pdir.approvals(A, alex)).toEqual(expect.not.arrayContaining([expect.objectContaining({ id })])); // not a company's request
@@ -466,7 +470,7 @@ describe.runIf(!!URL_)("tenant isolation in the database (row level security)", 
       expect(await code(open({ tenantId: null, userId: sid, platform: true }, "x@r.example.test"))).toBe("42501");     // support
       expect(await plat.endElevation(drew, at(), log(drew)("platform.elevation.ended", "drew"))).toBe(true);
       expect(await code(open({ tenantId: null, userId: drew, platform: true }, "x@r.example.test"))).toBe("42501");    // super, not elevated
-      expect(await plat.startElevation(drew, plain, at(), log(drew)("platform.elevation.started", "drew"))).toBeTruthy();
+      expect(await plat.startElevation(drew, plain, at(), log(drew)("platform.elevation.started", "drew"), SESS)).toBeTruthy();
       const erinCtx = { tenantId: null, userId: erin, platform: true };
       expect(await open(erinCtx, "x@r.example.test")).toBeNull();                       // an open employee invitation for another address does not stop it
       expect(await open(erinCtx, " Emp@R.example.test ")).toBe("address-invite");       // one for the address does, whatever its role
@@ -546,7 +550,7 @@ describe.runIf(!!URL_)("tenant isolation in the database (row level security)", 
       const s = await sup.open(sam, A, plain, "198.51.100.7", at(), entry(sam, null, "platform.support.started"));
       expect(typeof s === "object" && s.company.ref).toBe("cust-a");
       expect(await sup.open(sam, A, plain, "198.51.100.7", at(), entry(sam, null, "x"))).toBe("busy");
-      expect(await plat.elevation(sam, at())).toBeNull(); // not a platform elevation
+      expect(await plat.elevation(sam, at(), SESS)).toBeNull(); // not a platform elevation
       const m = await sup.view(sam, A, "members", "198.51.100.9");
       const names = m && m.what === "members" ? m.members.map((x) => x.name) : [];
       expect(names).toEqual(expect.arrayContaining(["Alex Kim", "Blair Ng"])); expect(names).not.toContain("Casey Ito");
@@ -1325,14 +1329,14 @@ describe.runIf(!!URL_)("tenant isolation in the database (row level security)", 
       expect(await statusOf(B)).toBe("Active");
       expect(await app.tx(ctxA(), (q) => q.query("update tenants set status = 'Suspended' where id = $1 returning id", [A]))).toEqual([]); // a company admin, as before
       // support holding an elevation is still not an elevated super admin
-      expect(await new PgPlatform(app).startElevation(ugo, { reason: "Looking into a support ticket", ticket: "SUP-9", minutes: 10 }, Date.now(), { at: Date.now(), actor: "Ugo Diaz", actorId: ugo, tenantId: null, action: "platform.elevation.started", target: "test", cat: "Access", space: "admin", ip: "198.51.100.7" })).toBeTruthy();
+      expect(await new PgPlatform(app).startElevation(ugo, { reason: "Looking into a support ticket", ticket: "SUP-9", minutes: 10 }, Date.now(), { at: Date.now(), actor: "Ugo Diaz", actorId: ugo, tenantId: null, action: "platform.elevation.started", target: "test", cat: "Access", space: "admin", ip: "198.51.100.7" }, SESS)).toBeTruthy();
       expect(await app.tx(ctxP(ugo), (q) => q.query("update tenants set status = 'Suspended' where id = $1 returning id", [B]))).toEqual([]);
       expect(await statusOf(B)).toBe("Active");
     });
 
     it("no application transaction writes platform staff, elevated or not; reading staff roles still works", async () => {
       const plat = new PgPlatform(app);
-      await plat.startElevation(vera, { reason: "Checking the platform staff rules", ticket: "SEC-77", minutes: 10 }, Date.now(), { at: Date.now(), actor: "Vera Lund", actorId: vera, tenantId: null, action: "platform.elevation.started", target: "test", cat: "Access", space: "admin", ip: "198.51.100.7" });
+      await plat.startElevation(vera, { reason: "Checking the platform staff rules", ticket: "SEC-77", minutes: 10 }, Date.now(), { at: Date.now(), actor: "Vera Lund", actorId: vera, tenantId: null, action: "platform.elevation.started", target: "test", cat: "Access", space: "admin", ip: "198.51.100.7" }, SESS);
       for (const who of [vera, ugo]) {
         expect(await code(app.tx(ctxP(who), (q) => q.query("insert into platform_staff (user_id, role, created_ms) values ($1, 'super', $2)", [alex, now])))).toBe("42501");
         expect(await code(app.tx(ctxP(who), (q) => q.query("update platform_staff set role = 'super' where user_id = $1", [ugo])))).toBe("42501");
@@ -1848,8 +1852,8 @@ describe.runIf(!!URL_)("tenant isolation in the database (row level security)", 
 
     it("GAP-086: the holder closes their own elevation that ran out, with one entry; nobody else can close it", async () => {
       const t0 = Date.now() - 40 * 60_000;
-      const e = await plat.startElevation(kai, { reason: "Customer onboarding for a new contract", ticket: "OPS-301", minutes: 30 }, t0, sys(null)("platform.elevation.started", "kai"));
-      expect(e).toBeTruthy(); expect(await plat.elevation(kai, Date.now())).toBeNull(); // past its end
+      const e = await plat.startElevation(kai, { reason: "Customer onboarding for a new contract", ticket: "OPS-301", minutes: 30 }, t0, sys(null)("platform.elevation.started", "kai"), SESS);
+      expect(e).toBeTruthy(); expect(await plat.elevation(kai, Date.now(), SESS)).toBeNull(); // past its end
       // row level security: another super admin (and a company admin) cannot close it
       expect(await code(app.tx({ tenantId: null, userId: lou, platform: true }, (q) => q.query("update elevations set ended_ms = expires_ms where user_id = $1 and ended_ms is null", [kai])))).toBe("42501"); // the new row must still be the person's own (0003)
       expect(await plat.closeRanOut(lou, Date.now(), (x) => sys(null)("platform.elevation.expired", `lou ${x.ticket}`))).toBe(0);
@@ -1990,7 +1994,7 @@ describe.runIf(!!URL_)("tenant isolation in the database (row level security)", 
     const C = randomUUID(); let rae = "", robin = "", sol = "", tom = "";
     let dir: PgDirectory; let ps: PgPlatStore;
     const log = (actorId: string) => (action: string, target: string): AuditRow => ({ at: now, actor: "Someone", actorId, tenantId: C, action, target, cat: "Access", space: "ws", ip: "198.51.100.7" });
-    const roleChecks = async (table: string) => (await admin.query("select conname from pg_constraint where conrelid = $1::regclass and contype = 'c' and pg_get_constraintdef(oid) like '%role%' order by conname", [`public.${table}`])).rows.map((r) => r.conname);
+    const roleChecks = async (table: string) => (await admin.query("select conname from pg_constraint where conrelid = $1::regclass and contype = 'c' and pg_get_constraintdef(oid) like '%role%' and conname like '%role_check' order by conname", [`public.${table}`])).rows.map((r) => r.conname);
     beforeAll(async () => {
       dir = new PgDirectory(app); ps = new PgPlatStore(app);
       [rae, robin, sol, tom] = [randomUUID(), randomUUID(), randomUUID(), randomUUID()];
@@ -2035,6 +2039,366 @@ describe.runIf(!!URL_)("tenant isolation in the database (row level security)", 
       // nothing more: the audit chain check stays with company admins, and platform staff list only admins and owners for MFA resets
       for (const fn of ["company_audit_verify()", "company_audit_check(null, null)"]) expect(await code(app.tx({ tenantId: C, userId: robin }, (q) => q.query(`select ${fn}`)))).toBe("42501");
       expect((await app.tx({ tenantId: null, userId: drew, platform: true }, (q) => q.query("select user_id from platform_company_admins()"))).some((x) => x.user_id === robin)).toBe(false);
+    });
+  });
+
+  describe("Company Owner, deputy and platform-assisted approval (0034, DECISIONS.md role journeys review)", () => {
+    // a company of its own: three admins (Ola first), a Member; Zed is an elevated platform super admin, Vic one without an elevation
+    const O = randomUUID(); let ola = "", pat = "", quin = "", mel = "", zed = "", vic = "";
+    let dir: PgDirectory; let plat: PgPlatform;
+    const log = (actorId: string) => (action: string, target: string): AuditRow => ({ at: now, actor: "Someone", actorId, tenantId: O, action, target, cat: "Access", space: "ws", ip: "198.51.100.7" });
+    const des = async () => Object.fromEntries((await admin.query("select user_id, designation from public.memberships where tenant_id = $1 and designation is not null", [O])).rows.map((r) => [r.designation, r.user_id]));
+    const entries = async (action: string) => (await admin.query("select actor, target from public.audit_log where tenant_id = $1 and action = $2 order by seq", [O, action])).rows as { actor: string; target: string }[];
+    const ask = async (requester: string, kind: string, subject: string, payload: Record<string, unknown>, forbid: string[] = []) =>
+      dir.requestApproval(O, requester, { kind: kind as "team-invite", title: `${kind} ${subject}`, subject, payload, needs: 1, approverRoles: ["platform"], forbid, ttlMs: 3600_000 }, now, log(requester)(`approval.${kind}.requested`, subject));
+    const decide = (userId: string, id: string, approve: boolean, reason = "Verified with the customer on a call") =>
+      plat.assistDecide(userId, id, approve, reason, now, { at: now, actor: "Zed", actorId: userId, tenantId: null, action: approve ? "platform.assist.approved" : "platform.assist.rejected", target: id, cat: "Platform", space: "admin", ip: "198.51.100.7" });
+    beforeAll(async () => {
+      dir = new PgDirectory(app); plat = new PgPlatform(app);
+      [ola, pat, quin, mel, zed, vic] = [randomUUID(), randomUUID(), randomUUID(), randomUUID(), randomUUID(), randomUUID()];
+      for (const [id, email, person] of [[ola, "ola@o.example.test", "Ola Berg"], [pat, "pat@o.example.test", "Pat Lund"], [quin, "quin@o.example.test", "Quin Moss"], [mel, "mel@o.example.test", "Mel Shaw"],
+        [zed, "zed@platform.example.test", "Zed Hale"], [vic, "vic@platform.example.test", "Vic Rowe"]]) {
+        await admin.query("insert into auth.users (id, email) values ($1, $2)", [id, email]);
+        await admin.query("insert into public.profiles (id, email, person, status, requested_ms) values ($1, $2, $3, 'Active', $4)", [id, email, person, now]);
+      }
+      await admin.query("insert into public.platform_staff (user_id, role, created_ms) values ($1, 'super', $3), ($2, 'super', $3)", [zed, vic, now]);
+      await admin.query("insert into public.elevations (user_id, reason, ticket, started_ms, expires_ms) values ($1, 'Deciding assisted requests', 'OPS-34', $2, $3)", [zed, Date.now() - 1000, Date.now() + 1800_000]);
+      await admin.query("insert into public.tenants (id, ref, name, created_ms) values ($1, 'cust-owner', 'Company O', $2)", [O, now]);
+      await admin.query("insert into public.memberships (tenant_id, user_id, role, status, created_ms) values ($1, $2, 'admin', 'Active', $3)", [O, ola, now]);
+    });
+
+    it("the first admin becomes Company Owner without an entry; one owner and one deputy, active admins only", async () => {
+      expect(await des()).toEqual({ owner: ola });
+      expect(await entries("company.owner.succeeded")).toEqual([]);
+      await admin.query("insert into public.memberships (tenant_id, user_id, role, status, created_ms) values ($1, $2, 'admin', 'Active', $5), ($1, $3, 'admin', 'Active', $6), ($1, $4, 'employee', 'Active', $6)", [O, pat, quin, mel, now + 1, now + 2]);
+      expect(await des()).toEqual({ owner: ola }); // nothing moves while there is an owner
+      expect(await code(admin.query("update public.memberships set designation = 'owner' where tenant_id = $1 and user_id = $2", [O, pat]))).toMatch(/memberships_one_owner/);
+      await admin.query("update public.memberships set designation = 'deputy' where tenant_id = $1 and user_id = $2", [O, mel]); // not an admin: cleared before it is written
+      expect(await des()).toEqual({ owner: ola });
+      // through the application role: the deputy, then its row level security (another company's admin changes nothing)
+      expect(await dir.setDeputy(O, ola, pat, now, log(ola)("company.deputy.set", "Pat Lund"))).toBe(true);
+      expect(await dir.designations(O, ola)).toEqual({ owner: ola, deputy: pat });
+      expect(await dir.setDeputy(O, ola, mel, now, log(ola)("company.deputy.set", "Mel Shaw"))).toBe(false); // not an admin
+      expect(await dir.designations(O, ola)).toEqual({ owner: ola, deputy: pat });
+      expect((await dir.members(O, ola)).find((m) => m.userId === pat)!.designation).toBe("deputy");
+    });
+
+    it("succession: the owner leaving makes the deputy owner, else the longest-serving admin; each audited", async () => {
+      expect(await dir.setRole(O, pat, ola, "admin", "employee", now, log(pat)("member.role.changed", "Ola Berg: admin → employee"))).toBe(true);
+      expect(await des()).toEqual({ owner: pat });
+      expect((await entries("company.owner.succeeded")).map((e) => [e.actor, e.target])).toEqual([["System", "Pat Lund became Company Owner (Ola Berg left the role; the deputy succeeded)"]]);
+      await admin.query("update public.memberships set status = 'Removed' where tenant_id = $1 and user_id = $2", [O, pat]);
+      expect(await des()).toEqual({ owner: quin }); // no deputy left: the longest-serving active admin
+      expect((await entries("company.owner.succeeded")).at(-1)!.target).toBe("Quin Moss became Company Owner (Pat Lund left the role; no deputy: the longest-serving admin succeeded)");
+      // a transfer through the four-eyes engine moves both at once, without a succession in between
+      await admin.query("update public.memberships set role = 'admin', status = 'Active' where tenant_id = $1 and user_id in ($2, $3)", [O, ola, pat]);
+      const t = await dir.requestApproval(O, quin, { kind: "team-owner", title: "Make Ola Berg owner", subject: "owner", payload: { to: ola, toName: "Ola Berg", fromName: "Quin Moss" }, needs: 1, approverRoles: ["admin"], forbid: [ola], ttlMs: 3600_000 }, now, log(quin)("approval.team-owner.requested", "owner"));
+      expect(await dir.decideApproval(O, { id: pat, role: "admin" }, t, true, "Agreed at the board meeting", now, log(pat))).toEqual({ ok: true, status: "Approved" });
+      expect(await des()).toEqual({ owner: ola });
+      expect((await entries("company.owner.transferred")).at(-1)!.target).toBe("Quin Moss → Ola Berg; requested by Quin Moss, approved by Pat Lund");
+    });
+
+    it("platform_assist_decide: an elevated super admin only, people decisions only, refused once the company has an approver of its own", async () => {
+      await admin.query("update public.memberships set role = 'employee' where tenant_id = $1 and user_id in ($2, $3)", [O, pat, quin]); // Ola alone
+      const inv = await ask(ola, "team-invite", "new.admin@o.example.test", { email: "new.admin@o.example.test", role: "admin" });
+      // company admins cannot vote on it: the request names no company role
+      expect(await dir.decideApproval(O, { id: pat, role: "employee" }, inv, true, "I am not an admin here", now, log(pat))).toEqual(expect.objectContaining({ ok: false }));
+      const list = await plat.assistRequests(zed);
+      expect(list.find((x) => x.id === inv)).toEqual(expect.objectContaining({ ref: "cust-owner", company: "Company O", kind: "team-invite", requester: "Ola Berg", requestedBy: ola, detail: { email: "new.admin@o.example.test", role: "admin" } }));
+      expect(await code(plat.assistRequests(ola))).toBe("42501"); // not platform staff
+      expect(await code(decide(vic, inv, true))).toBe("42501"); // no elevation
+      expect(await code(decide(zed, inv, true, "short"))).toBe("22023");
+      expect(await decide(zed, inv, true)).toBe("ok");
+      expect((await admin.query("select role, status, approval_id from public.invitations where tenant_id = $1 and email = 'new.admin@o.example.test'", [O])).rows).toEqual([{ role: "admin", status: "Pending", approval_id: inv }]);
+      expect((await entries("member.invited")).at(-1)).toEqual({ actor: "Platform", target: "new.admin@o.example.test (admin); requested by the company, approved by Selvara platform staff (platform-assisted)" });
+      expect((await admin.query("select count(*)::int as n from public.audit_log where tenant_id is null and action = 'platform.assist.approved' and target = $1", [inv])).rows[0].n).toBe(1);
+      expect(await decide(zed, inv, true)).toBe("not-found"); // decided
+      // a grant, rejected; then one the company could decide itself once a second admin is back
+      const g = await ask(ola, "team-role", mel, { userId: mel, name: "Mel Shaw", from: "employee", to: "admin" }, [mel]);
+      expect(await decide(zed, g, false)).toBe("ok");
+      expect((await dir.membership(O, mel))!.role).toBe("employee");
+      const g2 = await ask(ola, "team-role", mel, { userId: mel, name: "Mel Shaw", from: "employee", to: "admin" }, [mel]);
+      await admin.query("update public.memberships set role = 'admin' where tenant_id = $1 and user_id = $2", [O, pat]);
+      expect(await decide(zed, g2, true)).toBe("has-approver");
+      expect((await dir.membership(O, mel))!.role).toBe("employee");
+      // configuration is never platform-assisted: a request of another kind is not listed and not decided
+      const net = await ask(ola, "team-network", "203.0.113.0/24", { id: "TN-1", net: "203.0.113.0/24", label: "Office" });
+      expect((await plat.assistRequests(zed)).some((x) => x.id === net)).toBe(false);
+      expect(await decide(zed, net, true)).toBe("not-found");
+    });
+  });
+
+  describe("governance settings registry (0035)", () => {
+    // a company of its own: two admins; Zoe and Yan are platform super admins with live elevations
+    const G = randomUUID(); let gia = "", hal = "", zoe = "", yan = "";
+    let dir: PgDirectory; let plat: PgPlatform;
+    const log = (actorId: string, tenantId: string | null = G) => (action: string, target: string): AuditRow => ({ at: now, actor: "Someone", actorId, tenantId, action, target, cat: "Access", space: tenantId ? "ws" : "admin", ip: "198.51.100.7" });
+    beforeAll(async () => {
+      dir = new PgDirectory(app); plat = new PgPlatform(app);
+      [gia, hal, zoe, yan] = [randomUUID(), randomUUID(), randomUUID(), randomUUID()];
+      for (const [id, email, person] of [[gia, "gia@g.example.test", "Gia Lowe"], [hal, "hal@g.example.test", "Hal Byrne"], [zoe, "zoe@platform.example.test", "Zoe Kerr"], [yan, "yan@platform.example.test", "Yan Ortiz"]]) {
+        await admin.query("insert into auth.users (id, email) values ($1, $2)", [id, email]);
+        await admin.query("insert into public.profiles (id, email, person, status, requested_ms) values ($1, $2, $3, 'Active', $4)", [id, email, person, now]);
+      }
+      await admin.query("insert into public.platform_staff (user_id, role, created_ms) values ($1, 'super', $3), ($2, 'super', $3)", [zoe, yan, now]);
+      await admin.query("insert into public.elevations (user_id, reason, ticket, started_ms, expires_ms) values ($1, 'Setting a customer tier', 'OPS-35', $3, $4), ($2, 'Setting a customer tier', 'OPS-35', $3, $4)", [zoe, yan, Date.now() - 1000, Date.now() + 1800_000]);
+      await admin.query("insert into public.tenants (id, ref, name, created_ms) values ($1, 'cust-gov', 'Company G', $2)", [G, now]);
+      await admin.query("insert into public.memberships (tenant_id, user_id, role, status, created_ms) values ($1, $2, 'admin', 'Active', $4), ($1, $3, 'admin', 'Active', $4)", [G, gia, hal, now]);
+    });
+
+    it("a company's settings: written by its admins through row level security; another company reads and writes nothing", async () => {
+      expect(await dir.governanceOf(G, gia)).toEqual({ company: { values: {}, delegates: [] }, platform: { tier: "standard", locks: {} } });
+      await dir.setGovernance(G, gia, { values: { "risk.maxAcceptanceMonths": { v: 6, version: 1, by: "Gia Lowe", byId: gia, at: now } }, delegates: [hal] }, now, log(gia)("governance.setting.changed", "tightened"));
+      expect((await dir.governanceOf(G, gia)).company.values["risk.maxAcceptanceMonths"].v).toBe(6);
+      expect((await app.tx(ctxA(), (q) => q.query("select governance from tenant_settings where tenant_id = $1", [G])))).toEqual([]); // another company
+      expect(await code(admin.query("update public.tenant_settings set governance = '[]'::jsonb where tenant_id = $1", [G]))).toMatch(/tenant_settings_governance_check/);
+      // the platform row: never written by the company, not even its own row
+      expect(await code(app.tx({ tenantId: G, userId: gia }, (q) => q.query("insert into governance_platform (tenant_id, tier, updated_ms) values ($1, 'standard', $2)", [G, now])))).toBe("42501");
+    });
+
+    it("a loosening applies when a second admin approves, only from the value in force when it was asked", async () => {
+      const ask = () => dir.requestApproval(G, gia, { kind: "team-setting", title: "Loosen", subject: "risk.maxAcceptanceMonths", payload: { key: "risk.maxAcceptanceMonths", from: 6, to: 12, reason: "Committee agreed in December" }, needs: 1, approverRoles: ["admin"], forbid: [], ttlMs: 3600_000 }, now, log(gia)("approval.team-setting.requested", "Loosen"));
+      const id = await ask();
+      expect(await dir.decideApproval(G, { id: hal, role: "admin" }, id, true, "Agreed in the committee", now, log(hal))).toEqual({ ok: true, status: "Approved" });
+      expect((await dir.governanceOf(G, gia)).company.values["risk.maxAcceptanceMonths"]).toMatchObject({ v: 12, version: 2, byId: gia });
+      const stale = await ask(); // asked from 6, but 12 is in force now
+      expect(await dir.decideApproval(G, { id: hal, role: "admin" }, stale, true, "Agreed in the committee", now, log(hal))).toEqual(expect.objectContaining({ ok: false, code: 409 }));
+    });
+
+    it("platform_set_governance: only for an approved request, by the super admin who approved it, and the company's log records it", async () => {
+      const id = await plat.requestApproval(zoe, { kind: "platform-governance", title: "Set governance", subject: G, payload: { companyId: G, ref: "cust-gov", tier: "regulated", locks: { "risk.maxAcceptanceMonths": "Required by the regulator" }, reason: "Signed the regulated plan" }, ttlMs: 3600_000 }, now, log(zoe, null)("approval.platform-governance.requested", "Set governance"));
+      expect(await code(app.tx({ tenantId: null, userId: zoe, platform: true }, (q) => q.query("select platform_set_governance($1)", [id])))).toBe("42501"); // not approved yet
+      expect(await plat.decideApproval({ id: zoe, role: "super" }, id, true, "Checked the order form", now, log(zoe, null))).toEqual(expect.objectContaining({ ok: false })); // the requester
+      expect(await plat.decideApproval({ id: yan, role: "super" }, id, true, "Checked the order form", now, log(yan, null))).toEqual({ ok: true, status: "Approved" });
+      expect((await dir.governanceOf(G, gia)).platform).toEqual({ tier: "regulated", locks: { "risk.maxAcceptanceMonths": "Required by the regulator" } });
+      expect(await plat.companyGovernance(zoe, G)).toEqual({ tier: "regulated", locks: { "risk.maxAcceptanceMonths": "Required by the regulator" } });
+      expect((await admin.query("select actor, target from public.audit_log where tenant_id = $1 and action = 'governance.platform.changed'", [G])).rows).toEqual([{ actor: "Platform", target: `Plan tier standard → regulated; locked: risk.maxAcceptanceMonths; set by Selvara platform staff (${id})` }]);
+      // applied once, by the approver only, with the request's own values: nothing to pass in, nothing to apply again
+      for (const who of [yan, zoe]) expect(await code(app.tx({ tenantId: null, userId: who, platform: true }, (q) => q.query("select platform_set_governance($1)", [id])))).toBe("42501");
+      expect((await dir.governanceOf(G, gia)).platform.tier).toBe("regulated");
+    });
+  });
+
+  describe("the scheduler (0036)", () => {
+    const S = randomUUID(); const sue = randomUUID(); const ian = randomUUID();
+    const job = { tenantId: null, userId: null, platform: true, system: "retention-purge" as const };
+    let ws: PgWsStore;
+    beforeAll(async () => {
+      ws = new PgWsStore(app, new MemoryStore(() => Date.now()));
+      for (const [id, email, person] of [[sue, "sue@s.example.test", "Sue Park"], [ian, "ian@s.example.test", "Ian Moss"]]) {
+        await admin.query("insert into auth.users (id, email) values ($1, $2)", [id, email]);
+        await admin.query("insert into public.profiles (id, email, person, status, requested_ms) values ($1, $2, $3, 'Active', $4)", [id, email, person, now]);
+      }
+      await admin.query("insert into public.tenants (id, ref, name, created_ms) values ($1, 'cust-sched', 'Company S', $2)", [S, now]);
+      await admin.query("insert into public.memberships (tenant_id, user_id, role, status, created_ms) values ($1, $2, 'admin', 'Active', $4), ($1, $3, 'employee', 'Active', $4)", [S, sue, ian, now]);
+    });
+    it("scheduler_tenants and scheduler_log: for the scheduled jobs only, active companies, and only the scheduler's two entries", async () => {
+      const ids = (await app.tx(job, (q) => q.query<{ t: string[] }>("select public.scheduler_tenants() as t")))[0].t;
+      expect(ids).toContain(S);
+      await admin.query("update public.tenants set status = 'Suspended' where id = $1", [S]);
+      expect(await new PgPlatform(app).schedulerTenants()).not.toContain(S);
+      await admin.query("update public.tenants set status = 'Active' where id = $1", [S]);
+      for (const ctx of [{ tenantId: S, userId: sue }, { tenantId: null, userId: null, platform: true, system: "billing-webhook" as const }, { tenantId: S, userId: sue, system: "retention-purge" as const }]) {
+        expect(await code(app.tx(ctx, (q) => q.query("select public.scheduler_tenants()")))).toBe("42501");
+        expect(await code(app.tx(ctx, (q) => q.query("select public.scheduler_log('system.job.run', 'x', 1)")))).toBe("42501");
+      }
+      expect(await code(app.tx(job, (q) => q.query("select public.scheduler_log('retention.purged', 'x', 1)")))).toBe("22023");
+      const at = Date.now();
+      await new PgPlatform(app).jobLog("system.job.run", "a synthetic run", at);
+      expect((await admin.query("select actor, tenant_id, space from public.audit_log where action = 'system.job.run' and at_ms = $1", [at])).rows).toEqual([{ actor: "System", tenant_id: null, space: "admin" }]);
+      for (const role of ["anon", "authenticated", "service_role"]) {
+        expect((await admin.query("select has_function_privilege($1, 'public.scheduler_tenants()', 'execute') as ok", [role])).rows[0].ok).toBe(false);
+      }
+    });
+    it("a job runs inside each company as System, and tells and records once", async () => {
+      const { runTick } = await import("@/server/scheduler");
+      await ws.tx({ id: sue, name: "Sue Park", role: "admin", tenantId: S, ip: "198.51.100.61" }, Date.now(), (t) => t.insert("issue", "ISS-1", { id: "ISS-1", title: "Synthetic issue", sev: "High", status: "Open", owner: "Ian Moss", ownerId: ian, createdBy: "Sue Park", createdById: sue, dueDate: "2020-01-01", tasks: [] }));
+      const d = { dir: new PgDirectory(app), plat: new PgPlatform(app), ws, now: () => Date.now() } as unknown as Parameters<typeof runTick>[0];
+      const first = await runTick(d, ["issue-sla"]); const second = await runTick(d, ["issue-sla"]);
+      expect(first.jobs["issue-sla"]).toEqual({ done: 2, failed: 0 }); // overdue, and escalated (years past due)
+      expect(second.jobs["issue-sla"]).toEqual({ done: 0, failed: 0 });
+      const entries = (await admin.query("select actor, action from public.audit_log where tenant_id = $1 and action like 'issue.%' order by at_ms, action desc", [S])).rows;
+      expect(entries).toEqual([{ actor: "System", action: "issue.overdue" }, { actor: "System", action: "issue.escalated" }]);
+      expect((await admin.query("select count(*)::int as n from public.ws_records where tenant_id = $1 and kind = 'job-stamp'", [S])).rows[0].n).toBe(2);
+    });
+  });
+
+  describe("duties (0037)", () => {
+    const D = randomUUID(); const ann = randomUUID(); const bo = randomUUID(); const cy = randomUUID();
+    let dir: PgDirectory;
+    const log = (actorId: string) => (action: string, target: string): AuditRow => ({ at: now, actor: "Someone", actorId, tenantId: D, action, target, cat: "Access", space: "ws", ip: "198.51.100.7" });
+    beforeAll(async () => {
+      dir = new PgDirectory(app);
+      for (const [id, email, person] of [[ann, "ann@d.example.test", "Ann Roy"], [bo, "bo@d.example.test", "Bo Diaz"], [cy, "cy@d.example.test", "Cy Lam"]]) {
+        await admin.query("insert into auth.users (id, email) values ($1, $2)", [id, email]);
+        await admin.query("insert into public.profiles (id, email, person, status, requested_ms) values ($1, $2, $3, 'Active', $4)", [id, email, person, now]);
+      }
+      await admin.query("insert into public.tenants (id, ref, name, created_ms) values ($1, 'cust-duty', 'Company D', $2)", [D, now]);
+      await admin.query("insert into public.memberships (tenant_id, user_id, role, status, created_ms) values ($1, $2, 'admin', 'Active', $5), ($1, $3, 'admin', 'Active', $5), ($1, $4, 'owner', 'Active', $5)", [D, ann, bo, cy, now]);
+    });
+    it("stores only known extra duties, written by the company's admins; another company sees nothing", async () => {
+      expect(await dir.setDuties(D, ann, cy, [], ["privacy_officer"], now, log(ann)("member.duty.granted", "Cy Lam: Privacy Officer"))).toBe(true);
+      expect((await dir.members(D, ann, "Active")).find((m) => m.userId === cy)!.duties).toEqual(["privacy_officer"]);
+      expect(await dir.setDuties(D, ann, cy, [], ["risk_committee"], now, log(ann)("member.duty.granted", "stale"))).toBe(false); // not what is stored now
+      expect(await code(admin.query("update public.memberships set duties = '{workspace_admin}' where tenant_id = $1 and user_id = $2", [D, cy]))).toMatch(/memberships_duties_check/);
+      expect(await app.tx(ctxA(), (q) => q.query("select duties from memberships where tenant_id = $1", [D]))).toEqual([]);
+    });
+    it("a member whose role holds no duties, or who leaves, loses them", async () => {
+      await admin.query("update public.memberships set role = 'auditor' where tenant_id = $1 and user_id = $2", [D, cy]);
+      expect((await admin.query("select duties from public.memberships where tenant_id = $1 and user_id = $2", [D, cy])).rows[0].duties).toEqual([]);
+      await admin.query("update public.memberships set role = 'owner' where tenant_id = $1 and user_id = $2", [D, cy]);
+    });
+    it("a team-duty request applies when a second admin approves, checked again against the plan tier", async () => {
+      const ask = (duty: string) => dir.requestApproval(D, ann, { kind: "team-duty", title: `Give ${duty}`, subject: cy, payload: { userId: cy, name: "Cy Lam", duty, reason: "Joins the committee" }, needs: 1, approverRoles: ["admin"], forbid: [cy], ttlMs: 3600_000 }, now, log(ann)("approval.team-duty.requested", duty));
+      const id = await ask("risk_committee");
+      expect(await dir.decideApproval(D, { id: bo, role: "admin" }, id, true, "Board minute confirms it", now, log(bo))).toEqual({ ok: true, status: "Approved" });
+      expect((await dir.members(D, ann, "Active")).find((m) => m.userId === cy)!.duties).toEqual(["risk_committee"]);
+      await admin.query("insert into public.governance_platform (tenant_id, tier, locks, updated_ms) values ($1, 'regulated', '{}'::jsonb, $2)", [D, now]);
+      const toxic = await ask("control_tester"); // Control Owner (the owner role) and Control Tester on the Regulated tier
+      expect(await dir.decideApproval(D, { id: bo, role: "admin" }, toxic, true, "Board minute confirms it", now, log(bo))).toEqual(expect.objectContaining({ ok: false, code: 409 }));
+    });
+  });
+
+  describe("outside access (0038)", () => {
+    const E = randomUUID(); const eva = randomUUID(); const oli = randomUUID(); const ada = randomUUID();
+    let dir: PgDirectory;
+    beforeAll(async () => {
+      dir = new PgDirectory(app);
+      for (const [id, email, person] of [[eva, "eva@e.example.test", "Eva Moss"], [oli, "oli@e.example.test", "Oli Park"], [ada, "ada@e.example.test", "Ada Lin"]]) {
+        await admin.query("insert into auth.users (id, email) values ($1, $2)", [id, email]);
+        await admin.query("insert into public.profiles (id, email, person, status, requested_ms) values ($1, $2, $3, 'Active', $4)", [id, email, person, now]);
+      }
+      await admin.query("insert into public.tenants (id, ref, name, created_ms) values ($1, 'cust-out', 'Company E', $2)", [E, now]);
+      await admin.query("insert into public.memberships (tenant_id, user_id, role, status, created_ms) values ($1, $2, 'employee', 'Active', $5), ($1, $3, 'auditor', 'Active', $5), ($1, $4, 'admin', 'Active', $5)", [E, eva, oli, ada, now]);
+    });
+    it("records a member's activity at most once an hour, and lists it", async () => {
+      await dir.touchMember(E, eva, now);
+      await dir.touchMember(E, eva, now + 600_000); // within the hour: unchanged
+      expect((await dir.members(E, eva, "Active")).find((m) => m.userId === eva)!.lastActive).toBe(now);
+      await dir.touchMember(E, eva, now + 3_700_000);
+      expect((await dir.members(E, eva, "Active")).find((m) => m.userId === eva)!.lastActive).toBe(now + 3_700_000);
+    });
+    it("the system ends an External Auditor's membership, with no person as decider, and never an admin's or another role's", async () => {
+      const entry = (target: string): AuditRow => ({ at: now, actor: "System", actorId: null, tenantId: E, action: "member.auditor.expired", target, cat: "Access", space: "ws", ip: "system" });
+      expect(await dir.expireMember(E, eva, "auditor", "No live engagement", now, entry("wrong role"))).toBe(false);
+      expect(await dir.expireMember(E, ada, "admin", "No live engagement", now, entry("an admin"))).toBe(false);
+      expect(await dir.expireMember(E, oli, "auditor", "No live engagement for 30 days", now, entry("Oli Park"))).toBe(true);
+      expect((await admin.query("select status, decided_by from public.memberships where tenant_id = $1 and user_id = $2", [E, oli])).rows[0]).toEqual({ status: "Removed", decided_by: null });
+      expect((await admin.query("select count(*)::int as n from public.audit_log where tenant_id = $1 and action = 'member.auditor.expired'", [E])).rows[0].n).toBe(1);
+    });
+  });
+
+  describe("verified domains (0040, SSO phase S1)", () => {
+    const F = randomUUID(); const G = randomUUID(); const fay = randomUUID(); const fin = randomUUID(); const gus = randomUUID();
+    let dir: PgDirectory;
+    const pgCode = async (p: Promise<unknown>) => { try { await p; return "ok"; } catch (e) { return String((e as { code?: unknown }).code); } };
+    const entry = (tenantId: string, actorId: string | null, action: string): AuditRow => ({ at: now, actor: "Someone", actorId, tenantId, action, target: "target", cat: "Access", space: "ws", ip: "198.51.100.7" });
+    const row = (id: string, domain: string) => ({ id, domain, challenge: "c".repeat(32), status: "Pending" as const, createdBy: "Someone", createdAt: now, verifiedAt: null, lastCheckAt: null, failures: 0 });
+    const verified = { status: "Verified" as const, failures: 0, verifiedAt: now, lastCheckAt: now };
+    beforeAll(async () => {
+      dir = new PgDirectory(app);
+      for (const [id, email, person] of [[fay, "fay@dom-f.example.test", "Fay Lee"], [fin, "fin@dom-f.example.test", "Fin Roe"], [gus, "gus@dom-g.example.test", "Gus Hale"]]) {
+        await admin.query("insert into auth.users (id, email) values ($1, $2)", [id, email]);
+        await admin.query("insert into public.profiles (id, email, person, status, requested_ms) values ($1, $2, $3, 'Active', $4)", [id, email, person, now]);
+      }
+      await admin.query("insert into public.tenants (id, ref, name, created_ms) values ($1, 'cust-dom-f', 'Company F', $3), ($2, 'cust-dom-g', 'Company G', $3)", [F, G, now]);
+      await admin.query("insert into public.memberships (tenant_id, user_id, role, status, created_ms) values ($1, $2, 'admin', 'Active', $6), ($1, $3, 'employee', 'Active', $6), ($4, $5, 'admin', 'Active', $6)", [F, fay, fin, G, gus, now]);
+    });
+    it("lets a company's admin add, verify and remove its own domains, with their entries", async () => {
+      expect(await dir.addDomain(F, fay, row("DOM-f0000001", "f.example.test"), now, entry(F, fay, "team.domain.added"))).toBe(true);
+      expect(await dir.addDomain(F, fay, row("DOM-f0000002", "f.example.test"), now, entry(F, fay, "team.domain.added"))).toBe(false); // the same domain twice
+      expect(await dir.checkDomain(F, fay, "DOM-f0000001", { status: "Pending", failures: 0 }, verified, now, entry(F, fay, "team.domain.verified"))).toBe("ok");
+      expect(await dir.checkDomain(F, fay, "DOM-f0000001", { status: "Pending", failures: 0 }, verified, now, null)).toBe("changed"); // a stale copy
+      expect((await dir.domains(F, fay)).map((x) => [x.domain, x.status])).toEqual([["f.example.test", "Verified"]]);
+      expect((await admin.query("select count(*)::int as n from public.audit_log where tenant_id = $1 and action like 'team.domain.%'", [F])).rows[0].n).toBe(2);
+    });
+    it("keeps a domain Verified in one company at most, though the other company cannot see it", async () => {
+      expect(await dir.addDomain(G, gus, row("DOM-g0000001", "f.example.test"), now, entry(G, gus, "team.domain.added"))).toBe(true); // claims may coexist
+      expect(await dir.domains(G, gus)).toHaveLength(1); // only its own row
+      expect(await dir.checkDomain(G, gus, "DOM-g0000001", { status: "Pending", failures: 0 }, verified, now, entry(G, gus, "team.domain.verified"))).toBe("taken");
+      expect((await admin.query("select count(*)::int as n from public.audit_log where tenant_id = $1 and action = 'team.domain.verified'", [G])).rows[0].n).toBe(0); // rolled back with it
+      expect(await pgCode(admin.query("update public.company_domains set status = 'Verified', verified_ms = $2 where tenant_id = $1", [G, now]))).toBe("23505"); // even for the owner of the database
+      // F removes it; then G may verify it
+      expect((await dir.removeDomain(F, fay, "DOM-f0000001", now, () => entry(F, fay, "team.domain.removed")))?.domain).toBe("f.example.test");
+      expect(await dir.checkDomain(G, gus, "DOM-g0000001", { status: "Pending", failures: 0 }, verified, now, null)).toBe("ok");
+    });
+    it("hides them from other companies and refuses writes by members who are not admins", async () => {
+      await dir.addDomain(F, fay, row("DOM-f0000003", "f2.example.test"), now, entry(F, fay, "team.domain.added"));
+      expect(await app.tx({ tenantId: G, userId: gus }, (q) => q.query("select id from company_domains where tenant_id = $1", [F]))).toEqual([]);
+      expect(await app.tx({ tenantId: F, userId: gus }, (q) => q.query("select id from company_domains"))).toEqual([]); // not a member of F
+      expect((await app.tx({ tenantId: F, userId: fin }, (q) => q.query("select id from company_domains"))).length).toBe(1); // a member reads them
+      expect(await app.tx({ tenantId: F, userId: fin }, (q) => q.query("delete from company_domains where tenant_id = $1 returning id", [F]))).toEqual([]);
+      expect(await code(app.tx({ tenantId: F, userId: fin }, (q) => q.query("insert into company_domains (tenant_id, id, domain, challenge, created_by_name, created_ms, updated_ms) values ($1, 'DOM-x0000001', 'x.example.test', $2, 'Fin', $3, $3)", [F, "c".repeat(32), now])))).toBe("42501");
+      expect(await code(app.tx({ tenantId: G, userId: gus }, (q) => q.query("insert into company_domains (tenant_id, id, domain, challenge, created_by_name, created_ms, updated_ms) values ($1, 'DOM-x0000002', 'x.example.test', $2, 'Gus', $3, $3)", [F, "c".repeat(32), now])))).toBe("42501");
+    });
+    it("lets the scheduler (no person) record a re-check, and refuses malformed rows", async () => {
+      expect(await dir.domains(F, "")).toHaveLength(1);
+      expect(await dir.checkDomain(F, "", "DOM-f0000003", { status: "Pending", failures: 0 }, { status: "Pending", failures: 0, verifiedAt: null, lastCheckAt: now }, now, null)).toBe("ok");
+      expect(await pgCode(admin.query("update public.company_domains set status = 'Verified', verified_ms = null where tenant_id = $1", [F]))).toBe("23514");
+      expect(await pgCode(admin.query("update public.company_domains set domain = 'Not A Domain' where tenant_id = $1", [F]))).toBe("23514");
+    });
+  });
+  describe("provisioning by the identity provider (0041, SSO phase S4)", () => {
+    const S = randomUUID(); const sam = randomUUID(); const sky = randomUUID(); const sol = randomUUID();
+    let dir: PgDirectory;
+    const pgCode = async (p: Promise<unknown>) => { try { await p; return "ok"; } catch (e) { return String((e as { code?: unknown }).code); } };
+    const entry = (action: string): AuditRow => ({ at: now, actor: "SCIM (token Okta)", actorId: null, tenantId: S, action, target: "target", cat: "Access", space: "ws", ip: "203.0.113.9" });
+    beforeAll(async () => {
+      dir = new PgDirectory(app);
+      for (const [id, email, person] of [[sam, "sam@scim-s.example.test", "Sam Ito"], [sky, "sky@scim-s.example.test", "Sky Moe"], [sol, "sol@scim-s.example.test", "Sol Paz"]]) {
+        await admin.query("insert into auth.users (id, email) values ($1, $2)", [id, email]);
+        await admin.query("insert into public.profiles (id, email, person, status, requested_ms) values ($1, $2, $3, 'Active', $4)", [id, email, person, now]);
+      }
+      await admin.query("insert into public.tenants (id, ref, name, created_ms) values ($1, 'cust-scim-s', 'Company S', $2)", [S, now]);
+      await admin.query("insert into public.memberships (tenant_id, user_id, role, status, created_ms) values ($1, $2, 'admin', 'Active', $4), ($1, $3, 'admin', 'Active', $4)", [S, sam, sky, now]);
+    });
+    it("adds a person as Member with the source 'scim', restores a removed one, and leaves an active member as they are", async () => {
+      expect(await dir.provisionMember(S, sol, now, entry("member.provisioned"))).toBe("added");
+      expect((await admin.query("select role, status, source from public.memberships where tenant_id = $1 and user_id = $2", [S, sol])).rows[0]).toEqual({ role: "employee", status: "Active", source: "scim" });
+      expect(await dir.provisionMember(S, sol, now, entry("member.provisioned"))).toBe("already");
+      expect(await dir.provisionMember(S, sam, now, entry("member.provisioned"))).toBe("already"); // an admin keeps their role
+      expect((await admin.query("select role from public.memberships where tenant_id = $1 and user_id = $2", [S, sam])).rows[0].role).toBe("admin");
+      // the system (no person) ends a membership: decided_by stays empty
+      expect(await dir.removeMember(S, "", sol, "Deprovisioned", now, entry("member.removed"))).toBe("ok");
+      expect((await admin.query("select status, decided_by from public.memberships where tenant_id = $1 and user_id = $2", [S, sol])).rows[0]).toEqual({ status: "Removed", decided_by: null });
+      expect(await dir.provisionMember(S, sol, now, entry("member.provisioned"))).toBe("restored");
+      expect((await admin.query("select count(*)::int as n from public.audit_log where tenant_id = $1 and action = 'member.provisioned'", [S])).rows[0].n).toBe(2);
+    });
+    it("refuses an unknown source", async () => {
+      expect(await pgCode(admin.query("update public.memberships set source = 'csv' where tenant_id = $1", [S]))).toBe("23514");
+    });
+    it("lets the system change a provisioned member's role from their groups (SSO phase S5), with its entry", async () => {
+      expect(await dir.setRole(S, "", sol, "employee", "analyst", now, entry("member.role.changed"))).toBe(true);
+      expect((await admin.query("select role from public.memberships where tenant_id = $1 and user_id = $2", [S, sol])).rows[0].role).toBe("analyst");
+      expect(await dir.setRole(S, "", sol, "employee", "owner", now, entry("member.role.changed"))).toBe(false); // a stale "from"
+      expect((await admin.query("select count(*)::int as n from public.audit_log where tenant_id = $1 and action = 'member.role.changed'", [S])).rows[0].n).toBe(1);
+    });
+  });
+
+  describe("single sign-on sessions (0042, SSO phase S2b)", () => {
+    const H = randomUUID(); const J = randomUUID(); const hal = randomUUID();
+    const pgCode = async (p: Promise<unknown>) => { try { await p; return "ok"; } catch (e) { return String((e as { code?: unknown }).code); } };
+    beforeAll(async () => {
+      await admin.query("insert into auth.users (id, email) values ($1, 'hal@sso-h.example.test')", [hal]);
+      await admin.query("insert into public.profiles (id, email, person, status, requested_ms) values ($1, 'hal@sso-h.example.test', 'Hal Ode', 'Active', $2)", [hal, now]);
+      await admin.query("insert into public.tenants (id, ref, name, created_ms) values ($1, 'cust-sso-h', 'Company H', $3), ($2, 'cust-sso-j', 'Company J', $3)", [H, J, now]);
+      await admin.query("insert into public.company_domains (tenant_id, id, domain, challenge, status, created_by_name, created_ms, updated_ms, verified_ms) values ($1, 'DOM-h0000001', 'sso-h.example.test', $3, 'Verified', 'Someone', $4, $4, $4), ($2, 'DOM-j0000001', 'sso-j.example.test', $3, 'Pending', 'Someone', $4, $4, null)", [H, J, "c".repeat(32), now]);
+    });
+    it("finds the company of a Verified domain only, for the server only", async () => {
+      const dir = new PgDirectory(app);
+      expect(await dir.ssoTenantOfDomain("SSO-H.example.test ")).toBe(H);
+      expect(await dir.ssoTenantOfDomain("sso-j.example.test")).toBeNull(); // not verified
+      expect(await dir.ssoTenantOfDomain("nobody.example.test")).toBeNull();
+      await admin.query("update public.tenants set status = 'Suspended' where id = $1", [H]);
+      expect(await dir.ssoTenantOfDomain("sso-h.example.test")).toBeNull(); // a suspended company has no single sign-on
+      await admin.query("update public.tenants set status = 'Active' where id = $1", [H]);
+      expect((await admin.query("select has_function_privilege('authenticated', 'public.sso_tenant_of_domain(text)', 'execute') as ok")).rows[0].ok).toBe(false);
+      expect((await admin.query("select has_function_privilege('anon', 'public.sso_tenant_of_domain(text)', 'execute') as ok")).rows[0].ok).toBe(false);
+    });
+    it("records how a session signed in, and refuses any other method", async () => {
+      await admin.query("insert into public.sessions (id_hash, user_id, device, ip, created_ms, last_seen_ms, expires_ms, tenant_id, auth_method, sso_connection) values ('sso-session-1', $1, 'Test', '198.51.100.7', $2, $2, $3, $4, 'sso', 'oidc-0001')", [hal, now, now + 3600_000, H]);
+      expect((await admin.query("select auth_method, sso_connection from public.sessions where id_hash = 'sso-session-1'")).rows[0]).toEqual({ auth_method: "sso", sso_connection: "oidc-0001" });
+      expect(await pgCode(admin.query("update public.sessions set auth_method = 'magic' where id_hash = 'sso-session-1'"))).toBe("23514");
     });
   });
 

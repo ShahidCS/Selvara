@@ -343,6 +343,31 @@
       "event": "vendor.question.added / vendor.question.changed / vendor.question.retired",
       "when": "a company admin adds, edits or retires one of the company's own vendor questions (custom vendor questions add-on; Team & Rules > Vendor rules > Company questions)",
       "fields": "actor, time, the question's id (CQ-n), its text and evidence (before and after for an edit, as changes), the question record, category Vendor"
+    },
+    {
+      "event": "team.domain.added / team.domain.verified / team.domain.verify_refused / team.domain.removed",
+      "when": "the Company Owner or a delegated admin adds, verifies or removes an email domain (Team & Rules > Single sign-on), or a verification is refused because another company verified the domain first",
+      "fields": "actor, time, IP, the domain and the record name or the status it had, category Access"
+    },
+    {
+      "event": "team.domain.check_failed / team.domain.unverified",
+      "when": "scheduler job 22 finds a verified domain's ownership record missing (weekly); the third time in a row it unverifies the domain and tells the company's admins",
+      "fields": "actor System, time, the domain and the count of missing checks, category Access"
+    },
+    {
+      "event": "scim.token.requested / scim.token.approved / scim.token.revealed / scim.token.revoked / scim.token.expired / scim.token.expired_unrevealed",
+      "when": "an admin asks for, approves, opens or revokes a SCIM token in Team & Rules > Provisioning, or a token expires (unopened within 60 minutes of approval, or at its end date)",
+      "fields": "actor (System for expiry), time, IP, the token's label and id, its lifetime and source addresses, category Access"
+    },
+    {
+      "event": "scim.user.created / scim.user.updated / scim.user.deactivated / scim.user.reactivated / scim.user.deleted / scim.user.refused / scim.user.held / scim.held.discarded / scim.held.superseded / member.provisioned",
+      "when": "the company's identity provider creates, renames, deactivates, reactivates or removes a person through SCIM; a change is refused (the last two admins) or held (a privileged person, or a burst); an admin applies or discards a held change",
+      "fields": "actor SCIM (token label) or the deciding admin, time, the caller's IP, the person's name and address, what happened to the membership, category Access"
+    },
+    {
+      "event": "scim.group.created / scim.group.updated / scim.group.deleted / scim.mapping.requested / scim.mapping.changed / scim.role.grant_held / scim.duty.held / scim.duty.refused / scim.held.applied",
+      "when": "the identity provider pushes, changes or deletes a group; an admin asks for or a second admin approves a group mapping (a role and duties); a mapped group asks for Company Admin, Billing admin or a deciding duty (held for a person); a duty would make a toxic combination on the Regulated plan (refused); a held change is applied",
+      "fields": "actor SCIM (token label), the mapping's approver or the deciding admin, time, IP, the group's name, members added and removed, the roles before and after, category Access"
     }
   ],
   "edgeCases": [
@@ -831,7 +856,7 @@
         },
         {
           "file": "front-end/src/server/ws/exports.ts",
-          "find": "if (!canExportModule(settings, me.role, ds.module))",
+          "find": "if (!canExportModule(settings, me.role, ds.module, me.tier))",
           "what": "the company's export permission for the module (deny by default; 403)"
         },
         {
@@ -1887,6 +1912,489 @@
           "file": "front-end/src/server/ws/vendors.ts",
           "find": "const added = await addedQuestions(t, custom); const qs = [...presetQuestions(v.tier), ...added];",
           "what": "added to the questionnaires sent while it is on"
+        }
+      ]
+    },
+    {
+      "action": "See the company's verified email domains (Single sign-on)",
+      "extra": true,
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N",
+        "billing": "N"
+      },
+      "notes": {
+        "super": "Platform staff are refused by every workspace route (no company in the session).",
+        "support": "Platform staff are refused by every workspace route (no company in the session).",
+        "admin": "Every company admin, on the Professional and Enterprise plans (the company's billing account; no account or another plan: refused, deny by default). Shows each domain, its status and the TXT record to publish."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/core.ts",
+          "find": "const domainList = admin(async (d, _r, { p: me, company }) => {",
+          "what": "company admins; plan read on the server"
+        },
+        {
+          "file": "front-end/src/server/entitlement.ts",
+          "find": "export const ssoEntitled = (acc: Account | null) => !!acc && SSO_PLANS.includes(acc.plan)",
+          "what": "Professional and Enterprise only"
+        }
+      ]
+    },
+    {
+      "action": "Add an email domain to verify (Single sign-on)",
+      "extra": true,
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N",
+        "billing": "N"
+      },
+      "notes": {
+        "super": "Platform staff are refused by every workspace route (no company in the session).",
+        "support": "Platform staff are refused by every workspace route (no company in the session).",
+        "admin": "Only the Company Owner, or an admin they delegated settings to (Governance), on Professional or Enterprise. Refused: public email providers, disposable domains, a malformed name, a repeat, more than 20. The server makes a random record value; the domain stays Pending until verified. Audited (team.domain.added)."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/core.ts",
+          "find": "return settingsEditor({ isAdmin: true, isOwner: owner === me, delegated: gov.delegates.includes(me) }) ? null : err(403, SETTINGS_WHO);",
+          "what": "the Company Owner or a delegated admin"
+        },
+        {
+          "file": "front-end/src/lib/ssoDomains.ts",
+          "find": "export function domainClaimBlock(domain: string, listed: readonly string[]): string | null {",
+          "what": "the domain rules"
+        },
+        {
+          "file": "front-end/src/server/core.ts",
+          "find": "isDisposable(`x@${domain}`)",
+          "what": "disposable domains refused"
+        }
+      ]
+    },
+    {
+      "action": "Verify an email domain by its DNS record (Single sign-on)",
+      "extra": true,
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N",
+        "billing": "N"
+      },
+      "notes": {
+        "super": "Platform staff are refused by every workspace route (no company in the session).",
+        "support": "Platform staff are refused by every workspace route (no company in the session).",
+        "admin": "Same people as adding. The server looks up the TXT record at _selvara-challenge.<domain>; without the exact value nothing changes. A domain another company verified first is refused (the database's unique rule) and the refusal is audited (team.domain.verify_refused); the company contacts Selvara support with proof. Audited (team.domain.verified)."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/core.ts",
+          "find": "const found = proves(await lookupChallenge(d, x.domain), x); const now = d.now();",
+          "what": "the DNS proof, looked up by the server"
+        },
+        {
+          "file": "supabase/migrations/0040_company_domains.sql",
+          "find": "create unique index if not exists company_domains_verified_once on public.company_domains (domain) where status = 'Verified';",
+          "what": "first verified wins, across companies"
+        }
+      ]
+    },
+    {
+      "action": "Remove an email domain (Single sign-on)",
+      "extra": true,
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N",
+        "billing": "N"
+      },
+      "notes": {
+        "super": "Platform staff are refused by every workspace route (no company in the session).",
+        "support": "Platform staff are refused by every workspace route (no company in the session).",
+        "admin": "Same people as adding. Immediate (it narrows what single sign-on will accept); audited with the status it had (team.domain.removed)."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/core.ts",
+          "find": "\"team.domain.removed\"",
+          "what": "immediate, audited"
+        }
+      ]
+    },
+    {
+      "action": "Ask for a SCIM token (Provisioning)",
+      "extra": true,
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N",
+        "billing": "N"
+      },
+      "notes": {
+        "super": "Platform staff are refused by every workspace route (no company in the session).",
+        "support": "Platform staff are refused by every workspace route (no company in the session).",
+        "admin": "Only the Company Owner or an admin they delegated settings to, on Professional or Enterprise; at most two tokens; a second admin approves (four-eyes kind scim.token); audited (scim.token.requested)."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/scim.ts",
+          "find": "\"scim.token.requested\"",
+          "what": "owner or delegate, plan, four-eyes"
+        }
+      ]
+    },
+    {
+      "action": "Approve or reject a SCIM token request",
+      "extra": true,
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N",
+        "billing": "N"
+      },
+      "notes": {
+        "super": "Platform staff are refused by every workspace route (no company in the session).",
+        "support": "Platform staff are refused by every workspace route (no company in the session).",
+        "admin": "Any other company admin, never the requester (the four-eyes engine, POST ws/four-eyes/:id/:decision, with a reason); audited (scim.token.approved)."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/scim.ts",
+          "find": "\"scim.token.approved\"",
+          "what": "applied on approval"
+        }
+      ]
+    },
+    {
+      "action": "Open a SCIM token (shown once)",
+      "extra": true,
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N",
+        "billing": "N"
+      },
+      "notes": {
+        "super": "Platform staff are refused by every workspace route (no company in the session).",
+        "support": "Platform staff are refused by every workspace route (no company in the session).",
+        "admin": "Only the admin who asked for it, once, within 60 minutes of the approval; only an HMAC is kept; audited (scim.token.revealed)."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/scim.ts",
+          "find": "\"scim.token.revealed\"",
+          "what": "requester only, once"
+        }
+      ]
+    },
+    {
+      "action": "Revoke a SCIM token",
+      "extra": true,
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "Y",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N",
+        "billing": "N"
+      },
+      "notes": {
+        "super": "Platform staff are refused by every workspace route (no company in the session).",
+        "support": "Platform staff are refused by every workspace route (no company in the session).",
+        "admin": "Any company admin, at once (a pending request is withdrawn); audited (scim.token.revoked)."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/scim.ts",
+          "find": "\"scim.token.revoked\"",
+          "what": "immediate"
+        }
+      ]
+    },
+    {
+      "action": "Apply or discard a held SCIM change",
+      "extra": true,
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N",
+        "billing": "N"
+      },
+      "notes": {
+        "super": "Platform staff are refused by every workspace route (no company in the session).",
+        "support": "Platform staff are refused by every workspace route (no company in the session).",
+        "admin": "Any company admin except the person the change is about; applying offboards the person (items to the Company Owner); audited (scim.user.deactivated, scim.held.discarded)."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/scim.ts",
+          "find": "\"scim.held.discarded\"",
+          "what": "never about oneself"
+        }
+      ]
+    },
+    {
+      "action": "Ask to map a SCIM group to a role",
+      "extra": true,
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N",
+        "billing": "N"
+      },
+      "notes": {
+        "super": "Platform staff are refused by every workspace route (no company in the session).",
+        "support": "Platform staff are refused by every workspace route (no company in the session).",
+        "admin": "Only the Company Owner or a delegated admin, on Professional or Enterprise; Member, Risk Analyst, Process Owner, Company Admin or Billing admin only, and up to 5 extra duties (never Workspace Admin; on Regulated not a toxic combination); a second admin approves (four-eyes kind scim.mapping); audited (scim.mapping.requested)."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/scimGroups.ts",
+          "find": "\"scim.mapping.requested\"",
+          "what": "owner or delegate, four-eyes"
+        }
+      ]
+    },
+    {
+      "action": "Approve or reject a SCIM group mapping",
+      "extra": true,
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N",
+        "billing": "N"
+      },
+      "notes": {
+        "super": "Platform staff are refused by every workspace route (no company in the session).",
+        "support": "Platform staff are refused by every workspace route (no company in the session).",
+        "admin": "Any other company admin, never the requester; on approval the members' roles and duties are recomputed (Company Admin, Billing admin, Compliance Lead, Risk Committee member and Internal Auditor are held for a person); audited (scim.mapping.changed)."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/scimGroups.ts",
+          "find": "\"scim.mapping.changed\"",
+          "what": "applied on approval"
+        }
+      ]
+    },
+    {
+      "action": "Set up, change or test the single sign-on connection",
+      "extra": true,
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N",
+        "billing": "N"
+      },
+      "notes": {
+        "super": "Platform staff are refused by every workspace route (no company in the session).",
+        "support": "Platform staff are refused by every workspace route (no company in the session).",
+        "admin": "Only the Company Owner or a delegated admin, on Professional or Enterprise; OpenID Connect: the issuer must be https on port 443 and its discovery document is read before saving; SAML: the metadata (https URL or XML without a DOCTYPE) is registered in Supabase Auth, one identity provider per company; the client secret is sealed and never shown again; a change returns the connection to not tested; the test signs the admin in at the provider and changes nobody's access; audited (sso.connection.created, sso.connection.changed, sso.connection.tested)."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/sso/connection.ts",
+          "find": "\"sso.connection.created\"",
+          "what": "owner or delegate, plan"
+        },
+        {
+          "file": "front-end/src/server/sso/connection.ts",
+          "find": "\"sso.connection.tested\"",
+          "what": "test records the result only"
+        },
+        {
+          "file": "front-end/src/server/sso/connection.ts",
+          "find": "const saveSaml",
+          "what": "SAML metadata, owner or delegate"
+        }
+      ]
+    },
+    {
+      "action": "Turn single sign-on on",
+      "extra": true,
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N",
+        "billing": "N"
+      },
+      "notes": {
+        "super": "Platform staff are refused by every workspace route (no company in the session).",
+        "support": "Platform staff are refused by every workspace route (no company in the session).",
+        "admin": "Only the Company Owner or a delegated admin, after a test that passed in the last 30 days and with a verified domain; the other admins are told; audited (sso.connection.activated)."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/sso/connection.ts",
+          "find": "\"sso.connection.activated\"",
+          "what": "needs a fresh passing test"
+        }
+      ]
+    },
+    {
+      "action": "Turn single sign-on off",
+      "extra": true,
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N",
+        "billing": "N"
+      },
+      "notes": {
+        "super": "Platform staff are refused by every workspace route (no company in the session).",
+        "support": "Platform staff are refused by every workspace route (no company in the session).",
+        "admin": "Any company admin, at once, with a reason (an emergency); every session that came through it ends; the other admins are told; audited (sso.connection.disabled, sso.sessions.ended)."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/sso/connection.ts",
+          "find": "\"sso.connection.disabled\"",
+          "what": "any admin, sessions revoked"
+        }
+      ]
+    },
+    {
+      "action": "Name the single sign-on break-glass admins",
+      "extra": true,
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N",
+        "billing": "N"
+      },
+      "notes": {
+        "super": "Platform staff are refused by every workspace route (no company in the session).",
+        "support": "Platform staff are refused by every workspace route (no company in the session).",
+        "admin": "Only the Company Owner or a delegated admin; at most two active company admins; at least one while single sign-on is required; the other admins are told; audited (sso.breakglass.changed). Each password sign-in by a break-glass admin while it is required is audited (sso.breakglass.used) and every other admin is told."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/sso/connection.ts",
+          "find": "\"sso.breakglass.changed\"",
+          "what": "owner or delegate, at most two admins"
+        },
+        {
+          "file": "front-end/src/server/sso/enforce.ts",
+          "find": "\"sso.breakglass.used\"",
+          "what": "alert on use"
+        }
+      ]
+    },
+    {
+      "action": "Remove the single sign-on connection",
+      "extra": true,
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N",
+        "billing": "N"
+      },
+      "notes": {
+        "super": "Platform staff are refused by every workspace route (no company in the session).",
+        "support": "Platform staff are refused by every workspace route (no company in the session).",
+        "admin": "Only the Company Owner or a delegated admin, on Professional or Enterprise, and only while single sign-on is off; needs a reason; the connection's links and break-glass list go and a SAML provider is removed from Supabase Auth; the other admins are told; audited (sso.connection.removed)."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/sso/connection.ts",
+          "find": "\"sso.connection.removed\"",
+          "what": "owner or delegate, only when off"
         }
       ]
     }

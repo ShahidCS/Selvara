@@ -45,7 +45,7 @@ const REVIEWED_FIELDS = [
   "policy.pendingException (case when jsonb_typeof(w.data -> 'exceptions') = 'array' then exists (select 1 from jsonb_array_elements(w.data -> 'exceptions') e where (e ->> 'status') = 'Pending') else false end)",
   "policy-ack.policyId (w.data ->> 'policyId')", "policy-ack.ver (w.data ->> 'ver')", "policy-ack.userId (w.data ->> 'userId')", // WS6: a person's acknowledgements
   "policy-feedback.policyId (w.data ->> 'policyId')", "policy-feedback.userId (w.data ->> 'userId')", // WS6: remarks and concerns by policy and by writer
-  "risk.ownerId (w.data ->> 'ownerId')", "risk.status (w.data ->> 'status')", "risk.actions (w.data -> 'actions')", "risk.pendingAcceptance (jsonb_typeof(w.data -> 'pendingAcceptance') = 'object')",
+  "risk.ownerId (w.data ->> 'ownerId')", "risk.status (w.data ->> 'status')", "risk.actions (w.data -> 'actions')", "risk.linked (w.data -> 'linked')", "risk.pendingAcceptance (jsonb_typeof(w.data -> 'pendingAcceptance') = 'object')",
   "risk.acceptanceUntil (w.data -> 'acceptance' ->> 'until')", "risk.acceptanceLogged coalesce((w.data -> 'acceptance' ->> 'expiredLogged') = 'true', false)",
   // paging phase 2: the risk register's query: filters, search, heat-map cells and the current rating band (riskNorm, then sCur and rband)
   "risk.id (w.data ->> 'id')", "risk.title (w.data ->> 'title')", "risk.desc (w.data ->> 'desc')", "risk.cat (w.data ->> 'cat')", "risk.team (w.data ->> 'team')", "risk.jur (w.data ->> 'jur')",
@@ -59,6 +59,7 @@ const REVIEWED_FIELDS = [
   `incident.closedAt ${NUM("closedAt")}`, "ai-system.ownerId (w.data ->> 'ownerId')", "ai-system.status (w.data ->> 'status')",
   "ai-system.builtin (w.data ->> 'builtin')", "ai-system.nameLower (lower(w.data ->> 'name'))", "ai-shadow.nameLower (lower(w.data ->> 'name'))", // paging: the remaining checks
   "agent.autonomy (w.data ->> 'autonomy')", "agent-run.agentId (w.data ->> 'agentId')", "agent-run.decision (w.data ->> 'decision')", "offboard-run.status (w.data ->> 'status')",
+  "scim-user.userName (w.data ->> 'userName')", "scim-user.externalId (w.data ->> 'externalId')",
   "trust-request.who (w.data ->> 'who')", "trust-request.whoId (w.data ->> 'whoId')", "trust-request.status (w.data ->> 'status')", `trust-request.atMs ${NUM("atMs")}`,
   "trust-chat.whoId (w.data ->> 'whoId')", `trust-chat.atMs ${NUM("atMs")}`, "trust-sub.token (w.data ->> 'token')", "trust-sub.userId (w.data ->> 'userId')", "trust-fanout.done coalesce((w.data ->> 'done') = 'true', false)",
   "vendor.nameLower (lower(w.data ->> 'name'))", "vendor-request.status (w.data ->> 'status')", "vendor-request.requesterId (w.data ->> 'requesterId')", "vendor-request.nameLower (lower(w.data ->> 'name'))",

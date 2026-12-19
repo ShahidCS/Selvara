@@ -23,6 +23,16 @@ export class SupabaseAuth implements AuthProvider {
     if (error || !data.session || !data.user) { logSignInRefused("auth-refused", error); return null; }
     return { userId: data.user.id, access: data.session.access_token, refresh: data.session.refresh_token };
   }
+  /** A one-time sign-in link made by the admin API (never emailed) and redeemed at once by the server: the only Supabase way to open a session
+   *  for a person without their password. Called only after the identity provider's token was checked (server/sso.ts). */
+  async sessionFor(userId: string) {
+    const svc = this.service();
+    const { data: u, error: e1 } = await svc.auth.admin.getUserById(userId); if (e1 || !u.user?.email) return null;
+    const { data: link, error: e2 } = await svc.auth.admin.generateLink({ type: "magiclink", email: u.user.email }); if (e2 || !link.properties?.hashed_token) { logSignInRefused("sso-link-refused", e2); return null; }
+    const { data, error } = await this.anon().auth.verifyOtp({ token_hash: link.properties.hashed_token, type: "magiclink" });
+    if (error || !data.session) { logSignInRefused("sso-session-refused", error); return null; }
+    return { access: data.session.access_token, refresh: data.session.refresh_token };
+  }
   async verifiedTotpFactor(t: T) { const { data } = await (await this.as(t)).auth.mfa.listFactors(); return data?.totp?.find((f) => f.status === "verified")?.id ?? null; }
   async enrollTotp(t: T, label: string) {
     const c = await this.as(t);
@@ -92,10 +102,10 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 /** Notice ids are short random letters, digits, "-" and "_" (core.ts, ws/store.ts). */
 const NOTICE_ID = /^[A-Za-z0-9_-]{1,40}$/;
 const P = (r: Record<string, unknown>): Profile => ({ id: String(r.id), email: String(r.email), person: String(r.person), status: r.status as Profile["status"], requestedAt: Number(r.requested_ms), decidedBy: (r.decided_by as string) ?? undefined, reason: (r.reason as string) ?? undefined });
-const S = (r: Record<string, unknown>): SessionRow => ({ idHash: String(r.id_hash), userId: String(r.user_id), device: String(r.device), ip: String(r.ip), createdAt: Number(r.created_ms), lastSeen: Number(r.last_seen_ms), expiresAt: Number(r.expires_ms), revokedAt: r.revoked_ms == null ? undefined : Number(r.revoked_ms), revokedWhy: (r.revoked_why as string) ?? undefined, tenantId: (r.tenant_id as string | null) ?? null });
+const S = (r: Record<string, unknown>): SessionRow => ({ idHash: String(r.id_hash), userId: String(r.user_id), device: String(r.device), ip: String(r.ip), createdAt: Number(r.created_ms), lastSeen: Number(r.last_seen_ms), expiresAt: Number(r.expires_ms), revokedAt: r.revoked_ms == null ? undefined : Number(r.revoked_ms), revokedWhy: (r.revoked_why as string) ?? undefined, tenantId: (r.tenant_id as string | null) ?? null, authMethod: (r.auth_method as SessionRow["authMethod"]) ?? null, ssoConnection: (r.sso_connection as string | null) ?? null });
 const snake = (o: Record<string, unknown>, map: Record<string, string>) => Object.fromEntries(Object.entries(o).filter(([k, v]) => k in map && v !== undefined).map(([k, v]) => [map[k], v]));
 const PMAP = { id: "id", email: "email", person: "person", status: "status", requestedAt: "requested_ms", decidedBy: "decided_by", reason: "reason" };
-const SMAP = { idHash: "id_hash", userId: "user_id", device: "device", ip: "ip", createdAt: "created_ms", lastSeen: "last_seen_ms", expiresAt: "expires_ms", revokedAt: "revoked_ms", revokedWhy: "revoked_why", tenantId: "tenant_id" };
+const SMAP = { idHash: "id_hash", userId: "user_id", device: "device", ip: "ip", createdAt: "created_ms", lastSeen: "last_seen_ms", expiresAt: "expires_ms", revokedAt: "revoked_ms", revokedWhy: "revoked_why", tenantId: "tenant_id", authMethod: "auth_method", ssoConnection: "sso_connection" };
 /** Unwraps a database result; a failure carries the table and Supabase's code and status (see errors.ts). */
 const check = <X,>(r: { data: X; error: unknown; status?: number }, table = "?"): X => { if (r.error) throw upstream(`db.${table}`, r.error, r.status); return r.data; };
 
@@ -120,6 +130,9 @@ export class SupabaseStore implements Store {
   async sessionByHash(h: string) { const d = check(await this.db.from("sessions").select("*").eq("id_hash", h).maybeSingle(), "sessions"); return d ? S(d) : null; }
   async updateSession(h: string, patch: Partial<SessionRow>) { check(await this.db.from("sessions").update(snake(patch as Record<string, unknown>, SMAP)).eq("id_hash", h), "sessions"); }
   async sessionsOf(u: string) { return (check(await this.db.from("sessions").select("*").eq("user_id", u).order("last_seen_ms", { ascending: false }).limit(50), "sessions") ?? []).map(S); }
+  async revokeSsoSessions(connection: string, why: string, at: number) {
+    return (check(await this.db.from("sessions").update({ revoked_ms: at, revoked_why: why }).eq("sso_connection", connection).is("revoked_ms", null).select("id_hash"), "sessions") ?? []).length;
+  }
   async insertNotice(n: NoticeRow) { check(await this.db.from("notices").insert({ id: n.id, user_id: n.userId, at_ms: n.at, text: n.text, ...(n.tenantId ? { tenant_id: n.tenantId } : {}), ...(n.link ? { link: n.link } : {}) }), "notices"); }
   /* Phase 4a (0027): the feed. The company comes from the session (a uuid, checked again before it is put in a filter); a notice id from the
      request only ever matches the person's own rows. */

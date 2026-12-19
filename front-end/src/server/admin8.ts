@@ -29,6 +29,7 @@ import { recordRanOut, sweepPlatform } from "./expiry";
 import { removePasskeysOnReset, resetKeepsPasskeys } from "./mfaReset";
 import { EXPORT_GRANT, EXPORT_KIND, type ExportGrant } from "./adminlog";
 import { addOnName, addOnOn, isAddOn } from "@/lib/vendorQuestions";
+import { elevationSession } from "./platform";
 
 type H = (d: Deps, r: Req) => Promise<Res>;
 export interface Admin8Helpers { signed: (h: (d: Deps, r: Req, c: Ctx) => Promise<Res>) => H; entry: (d: Deps, r: Req, p: Ctx["p"], a: Ctx["a"], action: string, target: string) => AuditRow }
@@ -156,7 +157,7 @@ export function admin8Routes(h: Admin8Helpers): Record<string, H> {
   });
   const elevated = (fn: (d: Deps, r: Req, c: Ctx) => Promise<Res>) => staff(async (d, r, c) => {
     if (c.a.role !== "super") return err(403, "Not permitted.");
-    return (await d.plat.elevation(c.p.id, d.now())) ? fn(d, r, c) : err(403, ELEVATE);
+    return (await d.plat.elevation(c.p.id, d.now(), elevationSession(c.s.idHash))) ? fn(d, r, c) : err(403, ELEVATE);
   });
   const second = async (d: Deps, c: Ctx) => ((await d.plat.superAdmins(c.p.id)).filter((x) => x !== c.p.id).length < 1 ? "No other platform super admin can approve this. Add a second one first." : null);
   /** A request another elevated super admin approves (one open request per kind and subject). */
@@ -421,7 +422,7 @@ export function admin8Routes(h: Admin8Helpers): Record<string, H> {
   });
   /** Support (no elevation needed: it only asks) or an elevated super admin asks; the named super admin decides. */
   const mfaRequest = staff(async (d, r, c) => {
-    if (c.a.role === "super" && !(await d.plat.elevation(c.p.id, d.now()))) return err(403, ELEVATE);
+    if (c.a.role === "super" && !(await d.plat.elevation(c.p.id, d.now(), elevationSession(c.s.idHash)))) return err(403, ELEVATE);
     const checks = Array.isArray(r.body.checks) ? r.body.checks.map(String) : [];
     if (!MFA_CHECKS.every((x) => checks.includes(x))) return err(400, "Confirm all three identity checks before submitting.");
     const reason = s(r.body.reason, 80); if (!MFA_REASONS.includes(reason)) return err(400, "Choose a reason from the list.");
@@ -457,7 +458,7 @@ export function admin8Routes(h: Admin8Helpers): Record<string, H> {
     const ip = s(r.path[3], 64); const why = s(r.body.reason); if (why.length < MIN_REASON) return err(400, `Give a reason of at least ${MIN_REASON} characters (who asked, how you verified them, the ticket).`);
     const rec = await d.store.kvGet<{ level: number; until: number; fails: number[] }>("ip", ip); if (!rec || rec.until <= d.now()) return err(404, "That address is not blocked.");
     const was = rec.level; rec.until = 0; rec.level = 0; rec.fails = []; await d.store.kvSet("ip", ip, rec, 30 * DAY);
-    const ticket = (await d.plat.elevation(c.p.id, d.now()))?.ticket ?? "none"; // GAP-087: the live elevation's ticket, as CONTROLS AUTH-04 says
+    const ticket = (await d.plat.elevation(c.p.id, d.now(), elevationSession(c.s.idHash)))?.ticket ?? "none"; // GAP-087: the live elevation's ticket, as CONTROLS AUTH-04 says
     await d.store.audit(h.entry(d, r, c.p, c.a, "auth.ip.unblocked", `${ip}: level ${was} lifted; reason: ${why}; ticket ${ticket}`));
     return ok({ ip });
   });

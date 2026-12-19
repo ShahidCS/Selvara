@@ -14,6 +14,8 @@ import type { Deps } from "@/server/types";
 const PUBLIC: Record<string, string> = {
   "POST auth/challenge": "sign-in proof-of-work challenge",
   "POST auth/sign-in": "sign-in, step one",
+  "POST auth/sso/start": "single sign-on, step one (SSO phase S2b)",
+  "POST auth/sso/callback": "single sign-on, the provider's answer (state bound to the browser, used once)",
   "POST auth/sign-in/verify": "sign-in, second factor (sealed ticket)",
   "POST auth/sign-in/passkey": "sign-in, passkey step (sealed ticket)",
   "GET system/ready": "readiness probe, no data",
@@ -24,6 +26,7 @@ const PUBLIC: Record<string, string> = {
   "POST auth/password/reset": "sets a password with a valid reset token and the second factor",
   "POST csp-report": "browser CSP reports (rate limited, reduced)",
   "POST billing/stripe/webhook": "payment provider webhook (signature over the raw body)",
+  "GET cron/tick": "the hourly scheduler (Vercel Cron; CRON_SECRET bearer token, compared in constant time; 503 when not set)",
   "GET cron/purge": "retention purge job (Vercel Cron; CRON_SECRET bearer token, compared in constant time; 503 when not set)",
   "GET cron/reminders": "WS4 evidence request reminder job (CRON_SECRET bearer token, compared in constant time; 503 when not set)",
   "POST cron/reminders": "WS4 evidence request reminder job (the same, for a scheduler that sends POST)",

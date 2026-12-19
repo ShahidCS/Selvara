@@ -39,8 +39,8 @@ export class ApiServer {
     this.d = { auth: this.auth, store: this.store, dir: this.dir, plat, sup: new MemorySupport(this.store, this.dir, plat), ws: new MemoryWsStore(this.store), files: new MemoryFileStore(),
       site: { origin, rpId: host }, secret: "e2e-harness-secret-not-a-real-one-0123456789", now: () => Date.now(), mail: null, payments: null, cronSecret: null };
   }
-  async call(method: string, path: string, body: Record<string, unknown> = {}, cookie?: string, headers: Record<string, string> = {}) {
-    const r: Req = { method, path: path.split("?")[0].split("/").filter(Boolean).map(decodeURIComponent), query: queryOf(path), body, ip: "198.51.100.7", cookies: cookie ? { [COOKIE]: cookie } : {},
+  async call(method: string, path: string, body: Record<string, unknown> = {}, cookie?: string, headers: Record<string, string> = {}, extra: Record<string, string> = {}) {
+    const r: Req = { method, path: path.split("?")[0].split("/").filter(Boolean).map(decodeURIComponent), query: queryOf(path), body, ip: "198.51.100.7", cookies: { ...extra, ...(cookie ? { [COOKIE]: cookie } : {}) },
       headers: { origin: this.origin, "content-type": "application/json", "user-agent": "Mozilla/5.0 Chrome/140", ...headers } };
     return handle(this.d, r);
   }
@@ -63,7 +63,7 @@ export class ApiServer {
   }
   /** Answers this page's /api requests from the in-process server, as `cookie`'s session (a cookie the server sets replaces it). */
   async serve(page: Page, cookie: string) {
-    let jar = cookie;
+    let jar = cookie; const others: Record<string, string> = {}; // SSO phase S2b: the single sign-on binding cookie (Path=/api/auth/sso) goes back too
     await page.route("**/api/**", async (route: Route) => {
       const req = route.request(); const url = new URL(req.url());
       const path = url.pathname.replace(/^\/api\//, "") + url.search; // paging phase 2: the query string goes along (call() splits it off the path)
@@ -71,8 +71,11 @@ export class ApiServer {
       const raw = req.postData();
       if (raw) { try { const v = JSON.parse(raw); body = v && typeof v === "object" && !Array.isArray(v) ? v : {}; } catch { body = {}; } }
       const h = await req.allHeaders();
-      const out = await this.call(req.method(), path, body, jar, { "content-type": h["content-type"] ?? "application/json", ...(h["x-time-zone"] ? { "x-time-zone": h["x-time-zone"] } : {}) });
-      for (const c of out.cookies ?? []) { const m = c.match(new RegExp(`^${COOKIE}=([^;]*)`)); if (m) jar = m[1]; }
+      const out = await this.call(req.method(), path, body, jar, { "content-type": h["content-type"] ?? "application/json", ...(h["x-time-zone"] ? { "x-time-zone": h["x-time-zone"] } : {}) }, path.startsWith("auth/sso/") ? others : {});
+      for (const c of out.cookies ?? []) {
+        const m = c.match(new RegExp(`^${COOKIE}=([^;]*)`)); if (m) { jar = m[1]; continue; }
+        const o = c.match(/^([A-Za-z_]+)=([^;]*)/); if (o) { if (o[2] && !/Max-Age=0\b/.test(c)) others[o[1]] = o[2]; else delete others[o[1]]; }
+      }
       if (out.status >= 500 || (req.method() === "GET" && out.status >= 400)) this.failures.push({ method: req.method(), path, status: out.status, error: JSON.stringify(out.body ?? null).slice(0, 300) });
       if (out.bytes) { await route.fulfill({ status: out.status, headers: out.headers, body: Buffer.from(out.bytes) }); return; }
       await route.fulfill({ status: out.status, headers: { "content-type": "application/json", "cache-control": "no-store", ...(out.headers ?? {}) }, body: out.body === undefined ? "" : JSON.stringify(out.body) });

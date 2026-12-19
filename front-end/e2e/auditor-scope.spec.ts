@@ -1,5 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
-import { gotoModule, heading, nextPush, openAs, switchTo } from "./helpers";
+import { heading, nextPush, openAs, revokeSeededEngagement, switchTo } from "./helpers";
 
 /* Security fix F1-01 (demonstration): management shares a control and an evidence item on an engagement; the external auditor then sees only
    those in Controls and Evidence, their Overview lists the engagement, and an unshared control's address shows "not found". */
@@ -8,7 +8,8 @@ const ctlBadge = (p: Page) => p.locator(".nav-item", { has: p.locator(".lbl", { 
 
 test("an auditor sees only what management shared with their engagement", async ({ browser }, ti) => {
   const s = await openAs(browser, ti, "admin"); const p = s.page;
-  await gotoModule(p, "/ws/audits/AUD-01");
+  await revokeSeededEngagement(p);
+  await nextPush(p, "/ws/audits/AUD-01"); // client-side: a full load would reset the demonstration's data
   await expect(ctlBadge(p)).toHaveCount(1); // management sees the company's figure
   await p.getByRole("button", { name: "Send to auditor" }).click();
   await expect(p.getByText("Auditor access granted", { exact: true }).first()).toBeVisible();
@@ -64,7 +65,8 @@ test("an auditor sees only what management shared with their engagement", async 
    what it shared is no longer shown. */
 test("an engagement and what it shares leave the lead auditor's view when their access is revoked", async ({ browser }, ti) => {
   const s = await openAs(browser, ti, "admin"); const p = s.page;
-  await gotoModule(p, "/ws/audits/AUD-01");
+  await revokeSeededEngagement(p);
+  await nextPush(p, "/ws/audits/AUD-01"); // client-side: a full load would reset the demonstration's data
   await p.getByRole("button", { name: "Send to auditor" }).click();
   await expect(p.getByText("Auditor access granted", { exact: true }).first()).toBeVisible();
   await p.getByRole("tab", { name: "Shared with the auditor" }).click();

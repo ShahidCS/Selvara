@@ -135,7 +135,10 @@ describe("Controls (GAP-005)", () => {
     expect((await call("POST", "ws/controls/GOV-1/owner", { ownerId: jordan.id }, casey.cookie)).status).toBe(204); // another admin assigns it
     const t = body<{ id: string }>(await call("POST", "ws/tests", { name: "Board minutes check", control: "GOV-1", source: "Manual" }, jordan.cookie)).id;
     expect(err(await call("POST", `ws/tests/${t}/result`, { result: "Pass", note: "Minutes for Q3 approved" }, jordan.cookie))).toBe("Segregation of duties: you own GOV-1, which this test covers, so someone else must record its result.");
-    expect((await call("POST", `ws/tests/${t}/result`, { result: "Pass", note: "Minutes for Q3 approved" }, sam.cookie)).status).toBe(200);
+    // phase 4c: a Pass names accepted evidence linked to the control
+    const ev = body<{ id: string }>(await call("POST", "ws/evidence", { name: "Q3 board minutes", type: "Record", controls: ["GOV-1"] }, jordan.cookie)).id;
+    expect((await call("POST", `ws/evidence/${ev}/review`, { decision: "Accepted" }, casey.cookie)).status).toBe(200);
+    expect((await call("POST", `ws/tests/${t}/result`, { result: "Pass", note: "Minutes for Q3 approved", evidenceId: ev }, sam.cookie)).status).toBe(200);
     // removing the test would let the owner set the control's status alone
     expect(err(await call("POST", `ws/tests/${t}/deactivate`, {}, jordan.cookie))).toBe("Segregation of duties: you own GOV-1, which this test covers, so someone else must deactivate it.");
     expect((await call("POST", `ws/tests/${t}/deactivate`, {}, casey.cookie)).status).toBe(200);

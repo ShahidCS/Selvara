@@ -23,7 +23,8 @@
         "editors (everyone who answered, marked a question mandatory or unmarked it, or submitted it)",
         "sentBy, reviewedBy",
         "questions given at import (optional, one per line)",
-        "sentHash: the fingerprint of the answers that were approved and sent"
+        "sentHash: the fingerprint of the answers that were approved and sent",
+        "assignees: the members an admin or owner gave it to (phase 4f)"
       ],
       "ownedBy": "the author (authorId), the person who imported it"
     },
@@ -307,7 +308,7 @@
         "admin": "Y",
         "owner": "Y",
         "analyst": "N",
-        "employee": "Y",
+        "employee": "C",
         "auditor": "N",
         "vendor": "C",
         "viewer": "N",
@@ -319,7 +320,8 @@
         "vendor": "Only the outbound vendor questionnaires sent to them (assigned); never the inbound list, library, knowledge base or approvals.",
         "analyst": "Questionnaires is not in their ROLE_MODS.",
         "auditor": "Questionnaires is not in their ROLE_MODS.",
-        "viewer": "Questionnaires is not in their ROLE_MODS."
+        "viewer": "Questionnaires is not in their ROLE_MODS.",
+        "employee": "Only the questionnaires they wrote, edited or were assigned (phase 4f, questionnaireVisible); any other answers as not found."
       },
       "sources": [
         {
@@ -352,14 +354,15 @@
         "admin": "Y",
         "owner": "Y",
         "analyst": "N",
-        "employee": "Y",
+        "employee": "C",
         "auditor": "N",
         "vendor": "C",
         "viewer": "N",
         "billing": "N"
       },
       "notes": {
-        "vendor": "Only a questionnaire sent to them."
+        "vendor": "Only a questionnaire sent to them.",
+        "employee": "Only the questionnaires they wrote, edited or were assigned (phase 4f, questionnaireVisible); any other answers as not found."
       },
       "sources": [
         {
@@ -369,8 +372,8 @@
         },
         {
           "file": "front-end/src/server/ws/questionnaires.ts",
-          "find": "questionnaires: (await t.list<Questionnaire>(\"questionnaire\")).map((x) => qView(x.data, pending)).reverse(),",
-          "what": "workers get every questionnaire"
+          "find": "questionnaires: (await t.list<Questionnaire>(\"questionnaire\")).filter((x) => questionnaireVisible(x.data, c.actor)).map((x) => qView(x.data, pending)).reverse(),",
+          "what": "admins and owners get every questionnaire; a Member only theirs (phase 4f)"
         }
       ]
     },
@@ -647,7 +650,7 @@
         },
         {
           "file": "front-end/src/server/ws/foureyes.ts",
-          "find": "refuse(approvalBlock({ key: me.id, base: me.role }",
+          "find": "refuse(approvalBlock({ key: me.id, base: baseOf(me, a) }",
           "what": "same rules as approval"
         }
       ]
@@ -739,7 +742,7 @@
         },
         {
           "file": "front-end/src/server/ws/exports.ts",
-          "find": "if (!canExportModule(settings, me.role, ds.module))",
+          "find": "if (!canExportModule(settings, me.role, ds.module, me.tier))",
           "what": "the company's export permission for the module (deny by default; 403)"
         },
         {
@@ -1210,6 +1213,38 @@
           "file": "front-end/src/lib/activity.ts",
           "find": "  \"kb-doc\": { mod: ",
           "what": "who may open kb-doc Activity"
+        }
+      ]
+    },
+    {
+      "action": "Assign a questionnaire to members",
+      "extra": true,
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "Y",
+        "owner": "Y",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N",
+        "billing": "N"
+      },
+      "notes": {
+        "admin": "Active members who work on questionnaires (admins, owners, Members); not once sent.",
+        "owner": "Active members who work on questionnaires (admins, owners, Members); not once sent."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/questionnaires.ts",
+          "find": "\"POST ws/questionnaires/:id/assign\": assign",
+          "what": "assign route"
+        },
+        {
+          "file": "front-end/src/lib/rulesWs.ts",
+          "find": "export const questionnaireAssignBlock = (role: string) =>",
+          "what": "rule"
         }
       ]
     }

@@ -6,14 +6,15 @@
    scope, only one exception request may be pending per control and its requester may withdraw it, custom control ids never take a library id. */
 import {
   endOfLocalDay, CONTROL_STATUSES, EXCEPTION_TTL_H, FW_KINDS, FW_MAX_LINES, TEST_RESULTS, attestBlock, decideExceptionBlock, exceptionInputBlock, exceptionStateOf, fwAddBlock,
-  fwAdminBlock, fwIdFor, fwNaBlock, independentEvidence, INTEGRATION_DEACTIVATE_BLOCK, INTEGRATION_RESULT_BLOCK, isIntegrationTest, isoDayOf, manageControlsBlock, passEvidenceBlock, requestExceptionBlock, runTestsBlock, setStatusBlock, statusFromTests, textBlock,
+  fwAdminBlock, fwIdFor, fwNaBlock, independentEvidence, INTEGRATION_DEACTIVATE_BLOCK, INTEGRATION_RESULT_BLOCK, isIntegrationTest, isoDayOf, isTestFrequency, manageControlsBlock, nextDueOf, passEvidenceBlock, sampleBlock, TEST_EVIDENCE_BLOCK, TEST_SIGNOFF_SELF, evidenceExpired, requestExceptionBlock, runTestsBlock, setStatusBlock, statusFromTests, textBlock,
 } from "@/lib/rulesWs";
 import { approvalBlock, reasonBlock } from "@/lib/rules";
+import { settingOf } from "@/lib/governance";
 import { requirementRows } from "@/lib/exportDatasets";
 import type { Deps } from "../types";
 import { LIB_CONTROLS, LIB_FRAMEWORKS, LIB_REQS } from "./catalogue";
 import { assertNotFrozen, auditorScope, frozenIn, scopeGuard, withoutMemberIds, type AuditorScope } from "./audits";
-import { approvalsView, invalid, memberIn, memberRef, membersOf, missing, namesOf, ok, refuse, str, sweepApprovals, sweepDue, txt, wsRoute, type Member, type WsHelpers } from "./common";
+import { approvalsView, governanceIn, invalid, memberIn, memberRef, membersOf, missing, namesOf, ok, refuse, str, sweepApprovals, sweepDue, txt, wsRoute, type Member, type WsHelpers, baseOf } from "./common";
 import { WsConflict, isoUtc, type Actor, type Rec, type WsTx } from "./store";
 import type { Evidence } from "./evidence";
 import { createRequest } from "./evidenceRequests";
@@ -22,7 +23,16 @@ export interface Exception { id: string; requestedBy: string; requestedById: str
 export interface Control { id: string; title: string; domain: string; owner: string; ownerId: string; status: string; map: Record<string, string[]>; custom?: boolean; library?: boolean; attestation?: { by: string; byId: string; at: string; note: string }; exceptions?: Exception[] }
 export interface Test { id: string; name: string; source: string; controls: string[]; logic: string; result: string; cadence: string; last: string; items: { item: string; result: string }[]; note?: string; /** Automated (integration) tests: when the provider last answered. */ syncedAt?: number;
   /** GAP-006: when Run now or Sync all last re-evaluated the controls from this test's result. `last` stays when the result was recorded (a
-   *  person's result, or the integration's sync), so re-evaluating never makes an old result look new. */ evaluated?: string }
+   *  person's result, or the integration's sync), so re-evaluating never makes an old result look new. */ evaluated?: string;
+  /** Phase 4c: how often a manual test is due (`cadence` shows it) and the day it is next due (set from each recorded result). */
+  nextDue?: string;
+  /** Phase 4c: the evidence a Pass rests on, and the population and sample checked. */
+  evidenceId?: string; population?: number; sample?: number;
+  /** Phase 4c: who recorded the result (a manual one) and, when sign-off applies, who signed the Pass off. */
+  by?: { name: string; id: string }; signedOff?: { name: string; id: string; at: string };
+  /** Phase 4c: a Pass waiting for a second person's sign-off; the result above is unchanged until then. */
+  pending?: { note: string; evidenceId?: string; population?: number; sample?: number; by: string; byId: string; at: string };
+}
 /** An integration's automated test (server/ws/integrations.ts): recorded only by its sync, never by hand. */
 export const isAutomated = isIntegrationTest;
 const AUTOMATED_STALE = 3 * 86_400_000;
@@ -95,9 +105,11 @@ async function newControlId(t: WsTx, domain: string) {
 }
 
 /* ---------- reads ---------- */
-async function controlsData(t: WsTx, members: Member[]) { // members read before the unit of work (connGuard.ts)
+/** Scheduler job 7 (and every read of the controls): exception requests that ran out, and approved exceptions past their date recorded once.
+ *  Returns how many exceptions were recorded as expired. */
+export async function sweepExceptions(t: WsTx): Promise<number> {
   await sweepApprovals(t, EXC);
-  const today = isoDayOf(t.now);
+  const today = isoDayOf(t.now); let n = 0;
   // an approved exception that ran out is recorded once. Paging phase 1b: only the controls with an exception whose expiry is not recorded are
   // read (every one, a batch at a time, never the oldest 5,000); paging phase 1c: each exception's request by its id
   await t.scan<Control>("control", { exceptionOpen: true }, async (batch) => {
@@ -106,21 +118,30 @@ async function controlsData(t: WsTx, members: Member[]) { // members read before
       let changed = false;
       for (const x of c.data.exceptions ?? []) {
         const a = aps.get(x.approvalId);
-        if (!x.expiryLogged && a?.status === "Approved" && exceptionStateOf(a.status, x.expires, today, { now: t.now, expiresAt: x.expiresAt }) === "Expired") { x.expiryLogged = true; changed = true; await t.audit("control.exception.expired", `${c.id} ${x.id} expired ${x.expires}`); }
+        if (!x.expiryLogged && a?.status === "Approved" && exceptionStateOf(a.status, x.expires, today, { now: t.now, expiresAt: x.expiresAt }) === "Expired") { x.expiryLogged = true; changed = true; n++; await t.audit("control.exception.expired", `${c.id} ${x.id} expired ${x.expires}`); }
       }
       if (changed) await t.update("control", c.id, c.data, c.version);
     }
   });
-  // an automated Pass not refreshed for 3 days needs data again (no scheduler: syncs run when an admin opens Integrations). Paging phase 1b:
+  return n;
+}
+/** Scheduler job 2 (and every read of the controls): an automated Pass not synced for 3 days needs data again. Returns how many decayed. */
+export async function decayStale(t: WsTx): Promise<number> {
+  // an automated Pass not refreshed for 3 days needs data again (syncs run when an admin opens Integrations; the scheduler's daily run records the decay too). Paging phase 1b:
   // only the tests that passed and were last synced before then are read; at most SWEEP_MAX a request, the next continues
-  const stale: string[] = [];
+  const stale: string[] = []; let n = 0;
   await sweepDue<Test>(t, "test", { result: "Pass", syncedAt: { lt: t.now - AUTOMATED_STALE } }, async (x) => {
     if (!(isAutomated(x.id) && x.data.result === "Pass" && x.data.syncedAt && t.now - x.data.syncedAt > AUTOMATED_STALE)) return false;
     Object.assign(x.data, { result: "Needs data", items: [], note: "Not refreshed for 3 days: an admin opens Integrations to sync it." }); await t.update("test", x.id, x.data, x.version);
-    await t.audit("test.result.recorded", `${x.id} ${x.data.name}: Needs data by System: not refreshed for 3 days`, "Control", true); stale.push(...x.data.controls);
+    await t.audit("test.result.recorded", `${x.id} ${x.data.name}: Needs data by System: not refreshed for 3 days`, "Control", true); stale.push(...x.data.controls); n++;
     return true;
   });
   if (stale.length) await followTests(t, stale);
+  return n;
+}
+
+async function controlsData(t: WsTx, members: Member[]) { // members read before the unit of work (connGuard.ts)
+  await sweepExceptions(t); await decayStale(t);
   const names = namesOf(members);
   const scope = await auditorScope(t); const sees = (id: string) => !scope || scope.controls.has(id); // an auditor: only what is shared with them
   // automated tests name employees' accounts as evidence: only admins (who see them in Integrations anyway) get those names
@@ -160,6 +181,33 @@ export async function controlCountFor(t: WsTx): Promise<number> {
 }
 /** A test exists for an auditor only when it supports a control in their scope. */
 const testInScope = (s: AuditorScope | null, x: Test) => !s || x.controls.some((id) => s.controls.has(id));
+/** Phase 4c: a control is high-risk when a High or Extreme risk (its current rating) is mapped to it. */
+async function highRisk(t: WsTx, controls: readonly string[]): Promise<boolean> {
+  for (const cid of controls) {
+    let hit = false;
+    await t.scan("risk", { linked: { contains: [cid] }, curBand: { in: ["High", "Extreme"] } }, (b) => { if (b.length) hit = true; });
+    if (hit) return true;
+  }
+  return false;
+}
+/** Phase 4c: the evidence a Pass names: accepted, unexpired, linked to a control the test covers, and accepted by someone other than the
+ *  tester (else a tester could accept their own workpaper and pass on it). */
+async function passEvidenceOf(t: WsTx, test: Test, evidenceId: string, testerId: string): Promise<Evidence> {
+  const e = (await t.get<Evidence>("evidence", evidenceId))?.data;
+  if (!e || e.review.status !== "Accepted" || e.review.byId === testerId || evidenceExpired(e, isoDayOf(t.now)) || !(e.controls ?? []).some((c) => test.controls.includes(c))) refuse(TEST_EVIDENCE_BLOCK);
+  return e!;
+}
+type ResultIn = { result: string; note: string; evidenceId?: string; population?: number; sample?: number; by: { name: string; id: string }; signedOff?: Test["signedOff"] };
+/** Phase 4c: records a manual result (and when the test is next due); the caller audits it and re-evaluates the controls. */
+async function applyResult(t: WsTx, rec: Rec<Test>, x: ResultIn) {
+  const d = rec.data;
+  Object.assign(d, { result: x.result, note: x.note, last: stamp(t.now), evidenceId: x.evidenceId, population: x.population, sample: x.sample, by: x.by, signedOff: x.signedOff });
+  delete d.pending;
+  if (isTestFrequency(d.cadence)) d.nextDue = nextDueOf(d.cadence, isoDayOf(t.now));
+  await t.update("test", d.id, d, rec.version);
+}
+const sampleText = (x: { population?: number; sample?: number; evidenceId?: string }) =>
+  `${x.population ? `; sample ${x.sample} of ${x.population}` : ""}${x.evidenceId ? `; evidence ${x.evidenceId}` : ""}`;
 
 export function assuranceRoutes(h: WsHelpers) {
   const tx = <T,>(d: Deps, c: { actor: Actor }, w: (t: WsTx) => Promise<T>) => d.ws.tx(c.actor, d.now(), w);
@@ -295,7 +343,7 @@ export function assuranceRoutes(h: WsHelpers) {
         // paging phase 1b: the accepted evidence linked to this control, every item (read by containment), not the oldest 5,000
         const linkedEvidence: Evidence[] = [];
         if (status === "Pass") await t.scan<Evidence>("evidence", { controls: { contains: [id] }, reviewStatus: "Accepted" }, (b) => { linkedEvidence.push(...b.map((y) => y.data)); });
-        const backing = status === "Pass" ? independentEvidence(linkedEvidence, id, (e) => e.review.byId === x.ownerId) : [];
+        const backing = status === "Pass" ? independentEvidence(linkedEvidence, id, (e) => e.review.byId === x.ownerId, isoDayOf(t.now)) : []; // phase 4c: unexpired
         refuse(passEvidenceBlock(status, backing.length));
         const from = x.status; x.status = status;
         const on = backing.length ? `; evidence ${backing.slice(0, 5).map((e) => `${e.id} accepted by ${e.review.by}`).join(", ")}` : "";
@@ -355,7 +403,7 @@ export function assuranceRoutes(h: WsHelpers) {
       }
       const state = exceptionStateOf(a.status === "Pending" && a.expiresAt <= t.now ? "Expired" : a.status, x.expires, isoDayOf(t.now), { now: t.now, expiresAt: x.expiresAt });
       refuse(decideExceptionBlock(state, me.role, me.id === x.requestedById || me.id === rec.data.ownerId),
-        approvalBlock({ key: me.id, base: me.role }, { status: a.status, expiresAt: a.expiresAt, approverRoles: a.approverRoles, requestedBy: a.requestedBy, forbid: a.forbid, votes: a.votes.map((v) => v.by) }, t.now));
+        approvalBlock({ key: me.id, base: baseOf(me, a) }, { status: a.status, expiresAt: a.expiresAt, approverRoles: a.approverRoles, requestedBy: a.requestedBy, forbid: a.forbid, votes: a.votes.map((v) => v.by) }, t.now));
       const reason = txt(r.body.reason, 300); const bad = reasonBlock(reason); if (bad) invalid(bad);
       if (decision === "approve") { await t.vote(a.id, reason); await t.setApproval(a.id, "Approved", reason); await t.audit("approval.control.exception.approved", `${a.title} (${a.id}); reason: ${reason}`, "Approval"); }
       else { await t.setApproval(a.id, "Rejected", reason); await t.audit("approval.control.exception.rejected", `${a.title} (${a.id}); reason: ${reason}`, "Approval"); }
@@ -379,6 +427,9 @@ export function assuranceRoutes(h: WsHelpers) {
   });
   const testAction = wsRoute(h, "controls", async (d, r, c) => {
     const id = str(r.path[2], 40); const action = r.path[3];
+    // phase 4c: the governance settings and the admins (told of a Pass to sign off), read before the unit of work (connGuard.ts)
+    const g = action === "result" || action === "signoff" ? await governanceIn(d, c.actor) : null;
+    const admins = action === "result" ? (await membersOf(d, c.actor)).filter((m) => m.role === "admin") : [];
     return tx(d, c, async (t) => {
       const rec = (await t.get<Test>("test", id)) ?? missing("Test");
       if (!testInScope(await auditorScope(t), rec.data)) missing("Test");
@@ -400,9 +451,62 @@ export function assuranceRoutes(h: WsHelpers) {
         // The result moves the status of the controls it covers: the owner of any of them does not test their own control.
         const owned = await ownedBy();
         if (owned.length) refuse(`Segregation of duties: you own ${owned.join(", ")}, which this test covers, so someone else must record its result.`);
-        rec.data.result = result; rec.data.note = note; rec.data.last = stamp(t.now);
-        await t.update("test", id, rec.data, rec.version); await t.audit("test.result.recorded", `${id} ${rec.data.name}: ${result} by ${c.actor.name}: ${note}`);
+        const me = { name: c.actor.name, id: c.actor.id };
+        // phase 4c: a Fail or Needs data is recorded at once (it can only take a control's status down)
+        if (result !== "Pass") {
+          await applyResult(t, rec, { result, note, by: me });
+          await t.audit("test.result.recorded", `${id} ${rec.data.name}: ${result} by ${c.actor.name}: ${note}`);
+          await followTests(t, rec.data.controls); return ok({ pending: false });
+        }
+        // phase 4c (review items 6 and O2): a Pass names its evidence and the population and sample, as the company's settings require
+        const evidenceId = str(r.body.evidenceId, 40);
+        if (!evidenceId && settingOf<string>(g, "controls.testEvidence") === "required") refuse(TEST_EVIDENCE_BLOCK);
+        if (evidenceId) await passEvidenceOf(t, rec.data, evidenceId, c.actor.id);
+        const badSample = sampleBlock(r.body.population, r.body.sample, settingOf<string>(g, "controls.testSample") === "required"); if (badSample) invalid(badSample);
+        const counts = r.body.population === undefined || r.body.population === null || r.body.population === "" ? {} : { population: Number(r.body.population), sample: Number(r.body.sample) };
+        const mode = settingOf<string>(g, "controls.testSignoff");
+        if (mode === "all" || (mode === "high" && await highRisk(t, rec.data.controls))) {
+          // a second person signs the Pass off before it moves the controls
+          rec.data.pending = { note, evidenceId: evidenceId || undefined, ...counts, by: c.actor.name, byId: c.actor.id, at: isoUtc(t.now) };
+          await t.update("test", id, rec.data, rec.version);
+          await t.audit("test.result.submitted", `${id} ${rec.data.name}: Pass by ${c.actor.name}, awaiting sign-off: ${note}${sampleText({ ...counts, evidenceId })}`);
+          for (const a of admins) if (a.id !== c.actor.id) await t.notify(a.id, `${c.actor.name} recorded a Pass on test ${id} ${rec.data.name.slice(0, 80)}; it needs someone else's sign-off.`, `/ws/controls/test/${encodeURIComponent(id)}`);
+          return ok({ pending: true });
+        }
+        await applyResult(t, rec, { result, note, evidenceId: evidenceId || undefined, ...counts, by: me });
+        await t.audit("test.result.recorded", `${id} ${rec.data.name}: ${result} by ${c.actor.name}: ${note}${sampleText({ ...counts, evidenceId })}`);
+        await followTests(t, rec.data.controls); return ok({ pending: false });
+      }
+      if (action === "signoff") { // phase 4c: a second person confirms or returns a Pass waiting for sign-off
+        refuse(runTestsBlock(c.actor.role));
+        if (isAutomated(id)) refuse(INTEGRATION_RESULT_BLOCK);
+        const p = rec.data.pending; if (!p) throw new WsConflict("No Pass on this test is waiting for sign-off.");
+        const decision = str(r.body.decision, 10); if (decision !== "confirm" && decision !== "return") invalid("Choose confirm or return.");
+        const note = txt(r.body.note, 500); const bad = textBlock(note, 10, "A sign-off note"); if (bad) invalid(bad);
+        if (p.byId === c.actor.id) refuse(TEST_SIGNOFF_SELF);
+        const owned = await ownedBy();
+        if (owned.length) refuse(`Segregation of duties: you own ${owned.join(", ")}, which this test covers, so someone else signs its result off.`);
+        if (decision === "return") {
+          delete rec.data.pending; await t.update("test", id, rec.data, rec.version);
+          await t.audit("test.result.returned", `${id} ${rec.data.name}: Pass by ${p.by} returned by ${c.actor.name}: ${note}`);
+          await t.notify(p.byId, `${c.actor.name} returned your Pass on test ${id}: ${note.slice(0, 200)}`, `/ws/controls/test/${encodeURIComponent(id)}`);
+          return ok(true);
+        }
+        if (p.evidenceId) await passEvidenceOf(t, rec.data, p.evidenceId, p.byId); // still accepted, linked and unexpired
+        if (settingOf<string>(g, "controls.testEvidence") === "required" && !p.evidenceId) refuse(TEST_EVIDENCE_BLOCK);
+        await applyResult(t, rec, { result: "Pass", note: p.note, evidenceId: p.evidenceId, population: p.population, sample: p.sample, by: { name: p.by, id: p.byId }, signedOff: { name: c.actor.name, id: c.actor.id, at: isoUtc(t.now) } });
+        await t.audit("test.result.signed_off", `${id} ${rec.data.name}: Pass by ${p.by} signed off by ${c.actor.name}: ${note}${sampleText(p)}`);
         await followTests(t, rec.data.controls); return ok(true);
+      }
+      if (action === "frequency") { // phase 4c (review item 2): how often the test is due; the scheduler (job 1) announces it
+        refuse(manageControlsBlock(c.actor.role));
+        if (isAutomated(id)) refuse("An integration's test follows its sync; its frequency is not set by hand.");
+        const f0: unknown = r.body.frequency; if (!isTestFrequency(f0)) return invalid("Choose a frequency: On demand, Weekly, Monthly, Quarterly, Semi-annually or Annually.");
+        const f = f0; const from = rec.data.cadence; const base = /^\d{4}-\d{2}-\d{2}/.test(rec.data.last) ? rec.data.last.slice(0, 10) : isoDayOf(t.now);
+        rec.data.cadence = f; rec.data.nextDue = nextDueOf(f, base);
+        await t.update("test", id, rec.data, rec.version);
+        await t.audit("test.frequency.set", `${id} ${rec.data.name}: ${from} → ${f}${rec.data.nextDue ? `, next due ${rec.data.nextDue}` : ""} by ${c.actor.name}`);
+        return ok({ nextDue: rec.data.nextDue ?? null });
       }
       if (action === "deactivate") {
         refuse(manageControlsBlock(c.actor.role));

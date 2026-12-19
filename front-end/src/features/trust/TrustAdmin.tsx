@@ -12,7 +12,7 @@ import { bumpData, useApp, useData, useModState } from "@/lib/store";
 import { TRUST, viewersOf } from "@/lib/trustData";
 import * as svc from "@/features/trust/services/trust";
 import { ApprovalsPanel, WhyNot, attempt } from "@/components/kit/sodKit";
-import { ApproveForm, BlockDomainForm, DenyForm, PublishForm } from "./TrustModals";
+import { ApproveForm, BlockDomainForm, DenyForm, NdaPublishForm, PublishForm } from "./TrustModals";
 import { TRUST_SECTIONS, type TrustSection } from "@/lib/trustSections";
 import { approvals } from "@/lib/approvals";
 import { useSyncExternalStore } from "react";
@@ -73,6 +73,8 @@ export default function TrustAdmin({ L, setPublic }: { L: LayerApi; setPublic: (
           <div className="card" key={i}><div className="c-body">
             <div style={{ display: "flex", justifyContent: "space-between", gap: 10, alignItems: "start" }}><div style={{ fontWeight: 600 }}>{t.name}</div><StatusChip s={t.status} /></div>
             <div style={{ fontSize: ".78125rem", color: "var(--muted)", marginTop: 8 }}><Icon name={t.access === "Public" ? "check" : "access"} /> {t.access}{API_ON && t.file ? ` · ${t.file.name}` : ""}</div>
+            {API_ON && t.access !== "Public" ? <div style={{ marginTop: 8 }}>{t.sensitive ? <Chip cls="warn" icon="alert">Highly sensitive</Chip> : null}
+              <p className="field help" style={{ margin: "6px 0 0" }}>Copies opened by people outside your company are stamped with their name, email and a reference{t.sensitive ? "; on the Regulated plan they can view it but not download it" : ""}.</p></div> : null}
             {API_ON ? <RecordStamps stamps={stampsOf("trust-resource", t as { id?: unknown; _stamps?: unknown }, true)} /> : null}
             <div className="btngrp" style={{ marginTop: 12 }}>
               {API_ON ? <>
@@ -81,6 +83,7 @@ export default function TrustAdmin({ L, setPublic }: { L: LayerApi; setPublic: (
                   <input type="file" style={{ display: "none" }} aria-label={"Attach file to " + t.name} aria-describedby="trust-upload-hint" {...uploadAccept("trust")} onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (!f) return; const bad = uploadProblem(f, "trust", uploadMax); if (bad) { L.toast(bad, false); return; } attempt(L, async () => { await svc.uploadResourceFile(i, f); L.toast("File attached to " + t.name); bumpData(); }); }} /></label> : null}
               </> : <AttachmentActions file={{ name: t.name }} />}
               {history && t.id ? <button className="btn btn-ghost sm" onClick={() => openActivity(L, "trust-resource", String(t.id), t.name)} aria-label={`Activity of ${t.name}`}><Icon name="log" />Activity</button> : null}
+              {API_ON && t.id && t.access !== "Public" ? <button className="btn btn-ghost sm" disabled={!canAct} title={noRole || undefined} onClick={() => attempt(L, async () => { const r = await svc.setSensitivity(String(t.id), !t.sensitive); L.toast(r.sensitive ? `${r.name} is marked highly sensitive` : `${r.name} is no longer marked highly sensitive`); bumpData(); })}>{t.sensitive ? "Unmark highly sensitive" : "Mark highly sensitive"}</button> : null}
               <button className="btn btn-ghost sm" disabled={!canAct || !!t.publishPending} title={noRole || undefined} onClick={() => toggleVis(i)}>{t.access === "Public" ? "Make private" : t.publishPending ? "Awaiting approval" : "Request to make public"}</button>
             </div>
           </div></div>
@@ -120,7 +123,7 @@ export default function TrustAdmin({ L, setPublic }: { L: LayerApi; setPublic: (
                 <td style={{ fontSize: ".75rem" }}>{a.viewers.length ? viewersOf(a).map((v, j) => (
                   <div key={j} style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap", padding: "2px 0" }}>{v.email}
                     {v.nda.startsWith("Accepted") ? <Chip cls="ok" icon="check">NDA {v.nda.toLowerCase()}</Chip> : <Chip cls="warn" icon="clock">NDA pending</Chip>}
-                    <span style={{ color: "var(--muted)", flexBasis: "100%" }}>Granted: {(v.access ?? []).join(", ") || "no documents"}</span></div>
+                    <span style={{ color: "var(--muted)", flexBasis: "100%" }}>Granted: {(v.access ?? []).join(", ") || "no documents"}{v.until && (v.access ?? []).length ? `, until ${v.until}` : ""}</span></div>
                 )) : <span style={{ color: "var(--muted)" }}>None yet</span>}</td>
                 <td style={{ fontSize: ".75rem" }}>{Array.isArray(a.access) ? a.access.join(", ") || "—" : a.access}</td><td><StatusChip s={a.status} /></td>
                 <td className="r">{a.status === "Active" ? <button className="btn btn-ghost sm" disabled={!canAct} title={noRole || undefined} onClick={() => revoke(i)}>Revoke</button> : null}</td>
@@ -178,6 +181,7 @@ export default function TrustAdmin({ L, setPublic }: { L: LayerApi; setPublic: (
           </div>
         </div>
         {API_ON ? <PublicPageCard canAct={canAct} noRole={noRole} /> : null}
+        {API_ON ? <NdaCard canAct={canAct} noRole={noRole} /> : null}
         <div className="sectitle" style={SEC}>Conversation log</div>
         {TRUST.chats.length ? TRUST.chats.map((c, i) => (
           <div key={i} style={{ marginBottom: 12 }}>
@@ -222,6 +226,26 @@ function PublicPageCard({ canAct, noRole }: { canAct: boolean; noRole?: string |
             {!pg.mail ? " Email is not set up for the platform, so visitors cannot verify an address to request documents or subscribe." : " Visitors confirm a work email with a code before they request a document, accept the NDA or subscribe."}</div>
         </div>
         <button className={`btn ${pg.on ? "btn-secondary" : "btn-primary"} sm`} disabled={!canAct || (!pg.on && !!pg.pending)} title={noRole || undefined} onClick={toggle}>{pg.on ? "Turn off" : "Ask to turn on"}</button>
+      </div>
+    </div>
+  );
+}
+
+/** Phase 3c: the NDA in force (Selvara's standard wording until the company publishes its own) and its versions. */
+function NdaCard({ canAct, noRole }: { canAct: boolean; noRole?: string | null }) {
+  const L = useLayer();
+  const nda = useSyncExternalStore(g4Meta.subscribe, () => g4Meta.get().trustNda ?? null, () => null);
+  if (!nda) return null;
+  return (
+    <div className="card" style={{ boxShadow: "none", background: "var(--surface-2)", borderColor: "transparent", marginBottom: 12 }} data-testid="trust-nda-card">
+      <div className="c-body" style={{ display: "flex", alignItems: "center", gap: 10, padding: "12px 14px", flexWrap: "wrap" }}>
+        <div style={{ flex: "1 1 320px" }}>
+          <div style={{ fontWeight: 600 }}>Non-disclosure agreement, version {nda.version}</div>
+          <div style={{ fontSize: ".78125rem", color: "var(--muted)" }}>{nda.version ? `Published ${nda.at} by ${nda.by}.` : "Selvara's standard wording, until you publish your own."}
+            {" Each person accepts the version in force before opening documents under NDA, and again when it lapses (Governance settings) or a new version is published."}
+            {nda.versions.length > 1 ? ` Earlier versions: ${nda.versions.slice(1).map((x) => `${x.version} (${x.at})`).join(", ")}.` : ""}</div>
+        </div>
+        <button className="btn btn-secondary sm" disabled={!canAct} title={noRole || undefined} onClick={() => L.openModal("Publish a new NDA version", <NdaPublishForm L={L} text={nda.text} />)}>Publish new version</button>
       </div>
     </div>
   );

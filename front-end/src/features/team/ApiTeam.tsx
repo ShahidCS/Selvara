@@ -4,12 +4,15 @@ import { LayerFoot, useLayer } from "@/hooks/useLayer";
 import { CUSTOM_BOUNDS, LOCKOUT, type LockoutPreset } from "@/lib/accountSecurity";
 import { parseJoinDomains } from "@/lib/emailDomains";
 import { apiMessage, notSentText, RequestsTable, utcMin } from "@/components/kit/serverRequests";
-import { ASSIGNABLE_ROLES, grantNeedsSecondAdmin, isAssignableRole, isBillingRole, roleChangeNeedsSecondAdmin, ROLE_LABEL } from "@/lib/rules";
+import { ASSIGNABLE_ROLES, ASSISTED_NOTE, DESIGNATION_LABEL, grantNeedsSecondAdmin, isAssignableRole, isBillingRole, REASON_MIN, reasonBlock, roleChangeNeedsSecondAdmin, ROLE_LABEL } from "@/lib/rules";
 import { bumpData, setModState, useApp, useData, useModState } from "@/lib/store";
 import * as svc from "@/services/team";
 import { ApiSupportAccess } from "./ApiSupportAccess";
 import { ApiRetention } from "./ApiRetention";
 import { ApiTrustedNetworks } from "./ApiTrustedNetworks";
+import { ApiSsoDomains } from "./ApiSsoDomains";
+import { ApiSsoConnection } from "./ApiSsoConnection";
+import { ApiScimProvisioning } from "./ApiScimProvisioning";
 import { UploadLimit } from "./UploadLimit";
 import { ExportPermissions } from "./ExportPermissions";
 import { PolicyWindow } from "./PolicyWindow";
@@ -18,13 +21,15 @@ import { useTableExport } from "@/components/kit/TableExport";
 import { TimeZoneSetting } from "./TimeZoneSetting";
 import { useRoute } from "@/lib/route";
 import { JoinRequests } from "./JoinRequests";
+import { Governance } from "./Governance";
+import { Duties } from "./Duties";
 
 /* Team & Rules in production (NEXT_PUBLIC_API_MODE=http): only what the server holds for the session's company. Members and requests to join
    come from the server, which scopes them to the company and decides who may see them; the account lockout is the company's own setting. Role
    changes and invitations go through the server's four-eyes engine (slice 2c): admin and owner need a second admin's approval, shown under
    Requests. Support access (slice 3b) is the company's read-only, revocable grant to Selvara support, with every session it allowed. The other settings move here when their server slice ships (docs/architecture/BACKEND_FOUNDATION.md). */
 
-const VIEWS: [string, string][] = [["members", "Members"], ["invitations", "Invitations"], ["requests", "Requests"], ["signin", "Sign-in protection"], ["retention", "Retention"], ["uploads", "Uploads"], ["exports", "Export permissions"], ["vendors", "Vendor rules"], ["policies", "Policy approvals"], ["timezone", "Time zone"], ["support", "Support access"]];
+const VIEWS: [string, string][] = [["members", "Members"], ["duties", "Duties"], ["invitations", "Invitations"], ["requests", "Requests"], ["signin", "Sign-in protection"], ["sso", "Single sign-on"], ["scim", "Provisioning"], ["retention", "Retention"], ["uploads", "Uploads"], ["exports", "Export permissions"], ["vendors", "Vendor rules"], ["policies", "Policy approvals"], ["governance", "Governance"], ["timezone", "Time zone"], ["support", "Support access"]];
 /** Guided-tour hooks on the tabs the tour points at (data/tours/ws-settings.ts). */
 const TAB_TOUR: Record<string, string> = { vendors: "team-vendor-rules", policies: "team-policy-window" };
 const roleName = (id: string) => ROLE_LABEL[id] ?? id;
@@ -46,11 +51,18 @@ export function ApiTeam() {
       <div className="card">
         <div className="c-head" style={{ padding: "0 8px" }}><div className="tabs" role="tablist" aria-label="Team and rules" data-tour="team-views">{VIEWS.map((x) => <button key={x[0]} className="tab" role="tab" data-tour={x[0] === "requests" ? "team-approvals" : TAB_TOUR[x[0]]} aria-selected={view === x[0]} onClick={() => setV(x[0])}>{x[1]}</button>)}</div></div>
         <div className={`c-body ${view === "members" ? "flush" : ""} scroll`} style={view === "members" ? { padding: 0 } : undefined} data-tour="team-body">
-          {view === "members" ? <Members /> : view === "invitations" ? <Invitations /> : view === "requests" ? <RequestsTable id="team-requests-api" load={svc.listApprovals} decide={svc.decideRequest} exportAs={exportReq} note="Granting or inviting an admin, owner or Billing admin needs a second admin. Nobody approves their own request or a request about themselves. A request expires after 72 hours." /> : view === "signin" ? <SignIn /> : view === "retention" ? <ApiRetention /> : view === "uploads" ? <UploadLimit manage /> : view === "exports" ? <ExportPermissions manage /> : view === "vendors" ? <VendorRules manage /> : view === "policies" ? <PolicyWindow manage /> : view === "timezone" ? <TimeZoneSetting manage /> : <ApiSupportAccess />}
+          {view === "members" ? <Members /> : view === "invitations" ? <Invitations /> : view === "requests" ? <RequestsTable id="team-requests-api" load={svc.listApprovals} decide={svc.decideRequest} exportAs={exportReq} note="Granting or inviting an admin, owner or Billing admin, adding Compliance Lead, Risk Committee member or Internal Auditor, and transferring the Company Owner role, need a second admin. Nobody approves their own request or a request about themselves. With no second admin, Selvara platform staff decide people requests (they see the request only). A request expires after 72 hours." /> : view === "signin" ? <SignIn /> : view === "sso" ? <><ApiSsoDomains /><ApiSsoConnection /></> : view === "scim" ? <ApiScimProvisioning /> : view === "retention" ? <ApiRetention /> : view === "uploads" ? <UploadLimit manage /> : view === "exports" ? <ExportPermissions manage /> : view === "vendors" ? <VendorRules manage /> : view === "policies" ? <PolicyWindow manage /> : view === "duties" ? <Duties /> : view === "governance" ? <GovernanceView /> : view === "timezone" ? <TimeZoneSetting manage /> : <ApiSupportAccess />}
         </div>
       </div>
     </Page>
   );
+}
+
+/** The governance tab needs the members for the Company Owner's delegate list. */
+function GovernanceView() {
+  const v = useData(); const [m, setM] = useState<svc.MemberRow[] | null>(null);
+  useEffect(() => { let on = true; svc.listMembers().then((x) => { if (on) setM(x); }, () => { if (on) setM([]); }); return () => { on = false; }; }, [v]);
+  return <Governance members={m} />;
 }
 
 function Members() {
@@ -59,7 +71,7 @@ function Members() {
   const L = useLayer(); const exportMembers = useTableExport("team-members");
   useEffect(() => { let on = true; svc.listMembers().then((x) => { if (on) { setRows(x); setErr(""); } }, (e) => { if (on) setErr(why(e, "Could not load the members")); }); return () => { on = false; }; }, [v]);
   const cols: DTColumn<svc.MemberRow>[] = [
-    { key: "name", header: "Member", value: (m) => m.name, locked: true, render: (m) => <span className="person"><Avatar name={m.name} /><span className="strong">{m.name}</span></span> },
+    { key: "name", header: "Member", value: (m) => m.name, locked: true, render: (m) => <><span className="person"><Avatar name={m.name} /><span className="strong">{m.name}</span></span>{m.designation ? <div className="person-chip"><Chip cls={m.designation === "owner" ? "ok" : "info"} icon="shieldcheck">{DESIGNATION_LABEL[m.designation]}</Chip></div> : null}</> },
     { key: "email", header: "Work email", value: (m) => m.email, render: (m) => m.email },
     { key: "role", header: "Workspace role", value: (m) => roleName(m.role), render: (m) => roleName(m.role) },
     { key: "status", header: "Status", value: (m) => m.status, render: (m) => (m.status === "Pending" ? <Chip cls="warn" icon="clock">Pending</Chip> : <StatusChip s={m.status} />) },
@@ -68,12 +80,87 @@ function Members() {
   ];
   return (
     <>
-      <div style={{ padding: 12 }}><JoinRequests manage /></div>
+      <div style={{ padding: 12 }}><JoinRequests manage />{rows ? <OwnerPanel members={rows} /> : null}</div>
       {err ? <p role="alert" style={{ padding: "0 12px", color: "var(--bad-ink)" }}>{err}</p> : null}
       {rows ? (
         <DataTable<svc.MemberRow> id="team-members-api" label="Members" rows={rows} rowKey={(m) => m.id} columns={cols} searchText={(m) => `${m.name} ${m.email} ${roleName(m.role)}`}
           filters={[{ key: "role", label: "Workspace role", options: Array.from(new Set(rows.map((m) => roleName(m.role)))), get: (m) => roleName(m.role) }]} export={exportMembers} />
       ) : err ? null : <p style={{ padding: 12, color: "var(--muted)" }}>Loading members…</p>}
+    </>
+  );
+}
+
+/* ---------- Company Owner and deputy (migration 0034; SOD_MATRIX section 23) ---------- */
+/** Who is Company Owner and deputy. The owner appoints the deputy and can ask to transfer the role; the server checks every rule. */
+function OwnerPanel({ members }: { members: svc.MemberRow[] }) {
+  const v = useData(); const L = useLayer();
+  const [o, setO] = useState<svc.OwnerInfo | null>(null); const [err, setErr] = useState("");
+  useEffect(() => { let on = true; svc.ownerInfo().then((x) => { if (on) { setO(x); setErr(""); } }, (e) => { if (on) setErr(why(e, "Could not load the Company Owner")); }); return () => { on = false; }; }, [v]);
+  if (err) return <p role="alert" style={{ color: "var(--bad-ink)" }}>{err}</p>;
+  if (!o) return null;
+  const name = (id: string | null) => members.find((m) => m.id === id)?.name ?? "No one";
+  const admins = members.filter((m) => m.role === "admin" && m.status === "Active");
+  return (
+    <section aria-labelledby="owner-h" className="card" style={{ marginTop: 12, padding: 12 }}>
+      <h3 id="owner-h" style={{ margin: "0 0 6px" }}>Company Owner</h3>
+      <p style={{ margin: "0 0 4px" }}><Icon name="shieldcheck" /> <strong>{name(o.owner)}</strong> is {DESIGNATION_LABEL.owner}{o.you === "owner" ? " (you)" : ""}. {o.deputy ? <>Deputy: <strong>{name(o.deputy)}</strong>{o.you === "deputy" ? " (you)" : ""}.</> : "No deputy."}</p>
+      <p className="field help" style={{ margin: "0 0 8px" }}>The Company Owner is a Company Admin who appoints the deputy and hands the role over. If the owner leaves, the deputy takes over, otherwise the longest-serving admin.</p>
+      {o.pending ? <p style={{ margin: "0 0 8px" }}><Chip cls="warn" icon="clock">Pending</Chip> Transfer to {o.pending.toName}, {o.pending.assisted ? "decided by Selvara platform staff" : "approved by another admin"} (Requests).</p> : null}
+      {o.you === "owner" ? (
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+          <button className="btn btn-secondary sm" onClick={() => L.openModal("Deputy Company Owner", (close) => <DeputyForm o={o} admins={admins} close={close} />)}><Icon name="edit" />{o.deputy ? "Change deputy" : "Appoint deputy"}</button>
+          <button className="btn btn-secondary sm" disabled={!!o.pending || admins.length < 2} title={admins.length < 2 ? "Make another member an admin first." : undefined} onClick={() => L.openModal("Transfer the Company Owner role", (close) => <TransferForm admins={admins.filter((m) => m.id !== o.owner)} close={close} />)}><Icon name="swap" />Transfer role</button>
+        </div>
+      ) : null}
+    </section>
+  );
+}
+function DeputyForm({ o, admins, close }: { o: svc.OwnerInfo; admins: svc.MemberRow[]; close: () => void }) {
+  const L = useLayer();
+  const [pick, setPick] = useState(o.deputy ?? ""); const [err, setErr] = useState(""); const [busy, setBusy] = useState(false);
+  const options = [{ value: "", label: "No deputy" }, ...admins.filter((m) => m.id !== o.owner).map((m) => ({ value: m.id, label: m.name }))];
+  const go = async () => {
+    if (busy) return; setBusy(true);
+    try { await svc.setDeputy(pick || null); close(); bumpData(); L.toast(pick ? `${admins.find((m) => m.id === pick)?.name ?? "The admin"} is now ${DESIGNATION_LABEL.deputy}` : "The deputy was removed"); }
+    catch (e) { setErr(why(e, "Could not change the deputy")); setBusy(false); }
+  };
+  return (
+    <>
+      <div className="field"><label htmlFor="dep-pick">Deputy</label>
+        <Listbox id="dep-pick" label="Deputy" value={pick} onChange={(x) => { setPick(x); setErr(""); }} invalid={!!err} describedBy="dep-help dep-err" options={options} /></div>
+      <p className="field help" id="dep-help">Only another active Company Admin can be the deputy. It gives no extra rights: the deputy becomes Company Owner if you leave. Every admin is told.</p>
+      <p className="field help" id="dep-err" role="alert" style={{ color: "var(--bad-ink)", display: err ? "block" : "none" }}>{err}</p>
+      <LayerFoot>
+        <button className="btn btn-secondary" onClick={close}>Cancel</button>
+        <button className="btn btn-primary" disabled={busy || pick === (o.deputy ?? "")} onClick={go}>Save</button>
+      </LayerFoot>
+    </>
+  );
+}
+function TransferForm({ admins, close }: { admins: svc.MemberRow[]; close: () => void }) {
+  const L = useLayer();
+  const [pick, setPick] = useState(admins[0]?.id ?? ""); const [reason, setReason] = useState(""); const [err, setErr] = useState(""); const [busy, setBusy] = useState(false);
+  const go = async () => {
+    if (busy) return;
+    const short = reasonBlock(reason.trim()); if (short) { setErr(short); return; }
+    setBusy(true);
+    try {
+      const r = await svc.transferOwner(pick, reason.trim()); close(); bumpData();
+      L.toast(r.assisted ? "Request sent to Selvara platform staff: no third admin can approve it (Requests)" : "Request sent: another admin approves the transfer (Requests)");
+    } catch (e) { setErr(why(e, "Could not ask for the transfer")); setBusy(false); }
+  };
+  return (
+    <>
+      <div className="field"><label htmlFor="tr-pick">New Company Owner</label>
+        <Listbox id="tr-pick" label="New Company Owner" value={pick} onChange={(x) => { setPick(x); setErr(""); }} describedBy="tr-help" options={admins.map((m) => ({ value: m.id, label: m.name }))} /></div>
+      <div className="field"><label htmlFor="tr-reason">Reason (at least {REASON_MIN} characters)</label>
+        <textarea className="input" id="tr-reason" rows={3} maxLength={300} value={reason} onChange={(e) => { setReason(e.target.value); setErr(""); }} aria-invalid={!!err} aria-describedby="tr-help tr-err" /></div>
+      <p className="field help" id="tr-help">Another admin approves it (never you or the new owner). With no third admin, Selvara platform staff decide it. You stay a Company Admin.</p>
+      <p className="field help" id="tr-err" role="alert" style={{ color: "var(--bad-ink)", display: err ? "block" : "none" }}>{err}</p>
+      <LayerFoot>
+        <button className="btn btn-secondary" onClick={close}>Cancel</button>
+        <button className="btn btn-primary" disabled={busy || !pick} onClick={go}>Request transfer</button>
+      </LayerFoot>
     </>
   );
 }
@@ -86,7 +173,8 @@ function RoleForm({ m, close }: { m: svc.MemberRow; close: () => void }) {
     if (busy) return; setBusy(true);
     try {
       const r = await svc.changeRole(m.id, role); close(); bumpData();
-      L.toast(r.pending ? `Request sent: a second admin approves the change to ${roleName(role)} for ${m.name} (Requests)` : `${m.name} is now ${roleName(role)}`);
+      L.toast(r.assisted ? `Request sent to Selvara platform staff: your company has no second admin to approve the change to ${roleName(role)} for ${m.name} (Requests)`
+        : r.pending ? `Request sent: a second admin approves the change to ${roleName(role)} for ${m.name} (Requests)` : `${m.name} is now ${roleName(role)}`);
     } catch (e) { setErr(why(e, "Could not change the role")); setBusy(false); }
   };
   return (
@@ -97,7 +185,7 @@ function RoleForm({ m, close }: { m: svc.MemberRow; close: () => void }) {
             assigned here (a Trust Center visitor joins by request, not by role change) shows why. */}
         <Listbox id="rf-role" label="Workspace role" value={role} onChange={(v) => { setRole(v); setErr(""); }} invalid={!!err} describedBy="rf-help rf-err"
           options={[...ASSIGNABLE_ROLES.map((r) => ({ value: r as string, label: roleName(r) })),
-            ...(isAssignableRole(m.role) ? [] : [{ value: m.role, label: roleName(m.role), disabled: "Current role. It cannot be given by a role change: the person joins this way through a Trust Center request." }])]} /></div>
+            ...(isAssignableRole(m.role) ? [] : [{ value: m.role, label: roleName(m.role), disabled: m.role === "vendor" ? "Current role. It cannot be given by a role change: vendor contacts answer through the vendor portal." : "Current role. It cannot be given by a role change: the person joins this way through a Trust Center request." }])]} /></div>
       <p className="field help" id="rf-help">{!needsSecond ? "Applies at once. Recorded in the audit log with your name."
         : isBillingRole(role) ? "Giving the Billing admin role needs a second admin's approval. The change applies when they approve."
         : "Giving or taking away the admin or owner role needs a second admin's approval. The change applies when they approve."}</p>
@@ -119,7 +207,8 @@ function Invitations() {
     e.preventDefault(); if (busy) return; setBusy(true); setFerr("");
     try {
       const r = await svc.invite(email, role); bumpData(); const to = email.trim().toLowerCase(); setEmail("");
-      if (r.pending) L.toast(`Request sent: a second admin approves inviting ${to} as ${roleName(role)} (Requests)`);
+      if (r.assisted) L.toast(`Request sent to Selvara platform staff: ${ASSISTED_NOTE}`);
+      else if (r.pending) L.toast(`Request sent: a second admin approves inviting ${to} as ${roleName(role)} (Requests)`);
       else if (r.emailed) L.toast(`Invitation emailed to ${to}`);
       else L.toast(notSentText(to, r.mail), false);
     } catch (x) { setFerr(why(x, "Could not create the invitation")); }

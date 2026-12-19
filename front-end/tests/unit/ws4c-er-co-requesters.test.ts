@@ -11,6 +11,7 @@ import type { MailMessage } from "@/server/mail";
 import type { Deps } from "@/server/types";
 import { totpAt } from "@/lib/totp";
 import { ER_JOIN_HIDDEN, erEarlierDue, erInScopeOf, erSameTarget, erSameTitle } from "@/lib/evidenceRequests";
+import { onePagePdf } from "./pdfFixture";
 
 /* Phase 4c follow-up (WS4, owner decisions A and B), through `handle` against the in-memory stand-ins:
    A. an external auditor's duplicate of an open request someone else made joins it as a co-requester (note, notices, audit; the earlier due
@@ -61,7 +62,7 @@ const body = <T,>(r: Res) => r.body as T;
 const err = (r: Res) => (r.body as { error: string }).error;
 const logged = (action: string) => store.auditLog.filter((x) => x.action === action);
 const noticesOf = (u: Who) => store.notices.filter((n) => n.userId === u.id);
-const pdf = (n: number) => new TextEncoder().encode(`%PDF-1.7\nsynthetic request file ${n}\n`);
+const pdf = (n: number) => onePagePdf(`synthetic request file ${n}`);
 const due = (days: number) => new Date(clock + days * DAY).toISOString().slice(0, 10);
 type ER = { id: string; title: string; status: string; requester: string; assignee: string; due: string; dueAt: number; evidenceIds: string[]; engagementId: string | null; engagementName: string | null;
   orphan: boolean; coRequesters: { name: string; note: string; due: string; userId?: string; withdrawn: { reason: string } | null }[];

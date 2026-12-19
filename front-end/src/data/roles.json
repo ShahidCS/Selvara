@@ -52,7 +52,7 @@
   },
   {
    "id": "owner",
-   "name": "Control, Policy and Risk Owner",
+   "name": "Process Owner",
    "person": "Owen Hart",
    "initials": "OH",
    "spaces": [
@@ -62,7 +62,7 @@
   },
   {
    "id": "owner2",
-   "name": "Control, Policy and Risk Owner",
+   "name": "Process Owner",
    "person": "Taylor Reed",
    "initials": "TR",
    "spaces": [

@@ -13,10 +13,11 @@ export const ROLE_REQUEST_TTL_H = 72;
 export const COMPANY_ROLES = ["admin", "owner", "analyst", "employee", "auditor", "vendor", "viewer", "billing"] as const;
 export type CompanyRole = (typeof COMPANY_ROLES)[number];
 export const isCompanyRole = (r: unknown): r is CompanyRole => typeof r === "string" && (COMPANY_ROLES as readonly string[]).includes(r);
-/** Roles a company admin may grant or invite to (the Trust Center visitor is not a team role). */
-export const ASSIGNABLE_ROLES = ["admin", "owner", "analyst", "employee", "auditor", "vendor", "billing"] as const;
+/** Roles a company admin may grant or invite to (the Trust Center visitor is not a team role). Phase 4f (review X4): nor is the Vendor contact,
+ *  who comes in through the vendor portal (server/vendorportal.ts); a member who already holds it keeps it until their role is changed. */
+export const ASSIGNABLE_ROLES = ["admin", "owner", "analyst", "employee", "auditor", "billing"] as const;
 export const isAssignableRole = (r: unknown): boolean => typeof r === "string" && (ASSIGNABLE_ROLES as readonly string[]).includes(r);
-export const ROLE_LABEL: Record<string, string> = { admin: "Company Admin", owner: "Control, Policy and Risk Owner", analyst: "Risk Analyst", employee: "Member", auditor: "External Auditor", vendor: "Vendor Contact", viewer: "Trust Center Visitor", billing: "Billing admin" };
+export const ROLE_LABEL: Record<string, string> = { admin: "Company Admin", owner: "Process Owner", analyst: "Risk Analyst", employee: "Member", auditor: "External Auditor", vendor: "Vendor Contact", viewer: "Trust Center Visitor", billing: "Billing admin" };
 /** The Billing admin role (owner decision 2026-12-06): the id `billing` on the server, the name "Billing admin" in the demonstration. */
 export const isBillingRole = (role: string): boolean => role === "billing" || role.trim().toLowerCase() === "billing admin";
 /** Admin, owner and super roles need a second admin to be granted (SOD_MATRIX section 3, Team). Works for role ids and role names. The Billing
@@ -40,7 +41,8 @@ export interface ApprovalFacts { status: string; expiresAt: number; approverRole
 export function approvalBlock(d: Decider, a: ApprovalFacts, now: number): string | null {
   if (a.status !== "Pending") return `Request is ${a.status.toLowerCase()}.`;
   if (a.expiresAt <= now) return "Request has expired.";
-  if (!a.approverRoles.includes(d.base)) return `Only ${a.approverRoles.join(" / ")} can approve.`;
+  if (d.base === "not-eligible") return "On the Regulated plan this request is decided by a Compliance Lead (Board evidence: a Risk Committee member). See Team & Rules › Duties.";
+  if (!a.approverRoles.includes(d.base)) return a.approverRoles.includes("platform") ? "Selvara platform staff decide this request: your company has no second admin who could." : `Only ${a.approverRoles.join(" / ")} can approve.`;
   if (same(d.key, a.requestedBy)) return "Segregation of duties: you cannot approve your own request.";
   if (a.forbid.some((f) => same(d.key, f))) return "Segregation of duties: you are the subject or owner of this request.";
   if (a.votes.some((v) => same(d.key, v))) return "You have already approved this request.";
@@ -67,6 +69,45 @@ export function roleChangeBlock(c: RoleChange): string | null {
 }
 /** A privileged grant or invitation needs another admin who could approve it: not the requester and not the person concerned. */
 export const secondAdminBlock = (eligible: number): string | null => (eligible < 1 ? "No eligible second admin (not you, not the member) to approve this." : null);
+
+/* ---------- Company Owner, deputy and platform-assisted approval (DECISIONS.md "Role journeys review" 3 to 5; migration 0034) ---------- */
+/** A designation on an active company admin's membership: every Company Admin right still applies. */
+export type Designation = "owner" | "deputy";
+export const DESIGNATION_LABEL: Record<Designation, string> = { owner: "Company Owner", deputy: "Deputy Company Owner" };
+export const isDesignation = (v: unknown): v is Designation => v === "owner" || v === "deputy";
+/** The approver role of a request the platform decides (approver_roles {platform}): no membership holds it, so no company member can vote. */
+export const PLATFORM_APPROVER = "platform";
+/** People decisions only (decision 5): workspace configuration is never decided by the platform. */
+export const ASSIST_KINDS = ["team-invite", "team-role", "team-owner"] as const;
+export const isAssistKind = (k: string): boolean => (ASSIST_KINDS as readonly string[]).includes(k);
+export const isAssisted = (approverRoles: readonly string[]): boolean => approverRoles.includes(PLATFORM_APPROVER);
+export const ASSISTED_NOTE = "Your company has no second admin who could approve this, so Selvara platform staff decide it. They see only this request, never your workspace. Invite a second admin to decide these yourselves.";
+/** A request the company cannot decide itself (configuration with one admin): where to go next. */
+export const NEED_SECOND_ADMIN = "No other company admin can approve this. Invite a second admin first (Team & Rules › Invite); while you have none, Selvara platform staff approve the invitation.";
+/** Why the actor cannot appoint (or clear, with `target` null) the deputy, or null. Only the Company Owner; the deputy is another active admin. */
+export function deputyBlock(c: { actorIsOwner: boolean; target: { activeAdmin: boolean; isOwner: boolean; isDeputy: boolean } | null; hasDeputy: boolean }): string | null {
+  if (!c.actorIsOwner) return "Only the Company Owner appoints or removes the deputy.";
+  if (!c.target) return c.hasDeputy ? null : "There is no deputy to remove.";
+  if (c.target.isOwner) return "The Company Owner cannot also be the deputy.";
+  if (!c.target.activeAdmin) return "The deputy must be an active Company Admin. Make them an admin first.";
+  if (c.target.isDeputy) return "They are already the deputy.";
+  return null;
+}
+/** Why the actor cannot ask to transfer the Company Owner role to this member, or null. A second person approves the transfer. */
+export function transferBlock(c: { actorIsOwner: boolean; self: boolean; targetActiveAdmin: boolean; pending: boolean }): string | null {
+  if (!c.actorIsOwner) return "Only the Company Owner can transfer the role.";
+  if (c.self) return "You are already the Company Owner.";
+  if (!c.targetActiveAdmin) return "The new Company Owner must be an active Company Admin. Make them an admin first.";
+  if (c.pending) return "A transfer of the Company Owner role is already pending.";
+  return null;
+}
+/** The Company Owner cannot lose the admin role (or leave) before handing the role over: the server refuses; the database would succeed them. */
+export const OWNER_KEEPS_ADMIN = "The Company Owner keeps the admin role. Transfer the Company Owner role first (Team & Rules), then change their role.";
+/** Who becomes Company Owner when the company has active admins and none: the deputy, else the longest-serving active admin (0034's trigger). */
+export function successorOf(admins: { userId: string; since: number; designation?: Designation | null }[]): string | null {
+  const s = [...admins].sort((a, b) => Number(b.designation === "deputy") - Number(a.designation === "deputy") || a.since - b.since || a.userId.localeCompare(b.userId));
+  return s[0]?.userId ?? null;
+}
 
 /** Names people type (join requests, profiles): letters and the usual punctuation, never markup. */
 /** A person's name as stored: Unicode NFC (so "José" typed two ways is one name), trimmed. */

@@ -20,7 +20,7 @@
    become editors, so they never review the send), never while the review is pending, and a sent questionnaire's questions are never
    unmarked. A questionnaire already sent is not changed; one still in progress meets the gate at its next submission. */
 import { createHash } from "node:crypto";
-import { answerVerifyBlock, isoDayOf, questionnaireWorkBlock, vendorAnswerBlock } from "@/lib/rulesWs";
+import { answerVerifyBlock, isoDayOf, questionnaireAssignBlock, questionnaireAssigneeOnly, questionnaireWorkBlock, vendorAnswerBlock } from "@/lib/rulesWs";
 import { gateMessage, MANDATORY_NA, NA_NOTE_MAX, questionnaireGate, UNMARK_SENT } from "@/lib/questionnaireGate";
 import type { Deps } from "../types";
 import { approvalsView, invalid, membersOf, missing, namesOf, ok, refuse, str, sweepApprovals, txt, wsRoute, type WsHelpers } from "./common";
@@ -42,7 +42,9 @@ export interface QAnswer { n: number; q: string; a: string; source: QSource; at:
 export interface Questionnaire { qid: string; name: string; total: number; answered: number; status: "Not started" | "In progress" | "Complete"; dueDate: string; author: string; authorId: string; editors: { id: string; name: string }[]; sentBy?: string; reviewedBy?: string;
   /** The questionnaire's own questions, when they were given at import (one per line); otherwise the library's questions stand in. */ questions?: string[];
   /** GAP-051: the answers, question by question (absent on questionnaires created before this release). */ answers?: QAnswer[];
-  /** The fingerprint of the answers that were approved and sent. */ sentHash?: string }
+  /** The fingerprint of the answers that were approved and sent. */ sentHash?: string;
+  /** Phase 4f (review section 6.4): the members an admin or owner gave it to. A Member works only on the questionnaires they wrote, edited or
+   *  were given; admins and owners see them all. */ assignees?: { id: string; name: string }[] }
 export interface Answer { id: string; q: string; a: string; verified: boolean; uses: number; author: string; authorId: string; editedBy?: string; editedById?: string; editorIds?: string[]; verifiedBy?: string; verifiedById?: string }
 export interface KbDoc { id: string; name: string; type: string; size: number; path: string; by: string; at: string; /** WS5 */ sha256?: string; scan?: ScanRecord }
 export const Q_KINDS = ["q.send"];
@@ -65,6 +67,9 @@ export const qView = (q: Questionnaire, pending: { id: string; payload: Record<s
   pendingSend: pending.find((a) => a.payload.qid === q.qid)?.id,
 });
 async function load(t: WsTx, id: string): Promise<Rec<Questionnaire>> { return (await t.get<Questionnaire>("questionnaire", str(id, 20))) ?? missing("Questionnaire"); }
+/** Phase 4f: whether this person may see and work on the questionnaire (a Member: only their own, edited or assigned ones). */
+export const questionnaireVisible = (q: Questionnaire, a: { id: string; role: string }) =>
+  !questionnaireAssigneeOnly(a.role) || q.authorId === a.id || q.editors.some((e) => e.id === a.id) || (q.assignees ?? []).some((e) => e.id === a.id);
 const editor = (q: Questionnaire, a: Actor) => { if (!q.editors.some((e) => e.id === a.id)) q.editors.push({ id: a.id, name: a.name }); };
 
 registerFourEyes("q.send", { mod: "questionnaires", apply: async (_d, t, a, by) => {
@@ -86,7 +91,11 @@ export function questionnaireRoutes(h: WsHelpers) {
   const tx = <T,>(d: Deps, c: { actor: Actor }, w: (t: WsTx) => Promise<T>) => d.ws.tx(c.actor, d.now(), w);
   const work = (fn: (d: Deps, t: WsTx, rec: Rec<Questionnaire>, b: Record<string, unknown>, path: string[]) => Promise<unknown>) => wsRoute(h, "questionnaires", async (d, r, c) => {
     refuse(questionnaireWorkBlock(c.actor.role));
-    return tx(d, c, async (t) => { await sweepApprovals(t, Q_KINDS); const rec = await load(t, r.path[2]); return ok(await fn(d, t, rec, r.body, r.path)); });
+    return tx(d, c, async (t) => {
+      await sweepApprovals(t, Q_KINDS); const rec = await load(t, r.path[2]);
+      if (!questionnaireVisible(rec.data, c.actor)) missing("Questionnaire"); // phase 4f: deny by default, the same answer as a missing one
+      return ok(await fn(d, t, rec, r.body, r.path));
+    });
   });
 
   const data = wsRoute(h, "questionnaires", async (d, _r, c) => {
@@ -101,7 +110,7 @@ export function questionnaireRoutes(h: WsHelpers) {
     await sweepApprovals(t, Q_KINDS);
     const pending = await pendingOf(t, Q_KINDS);
     return {
-      questionnaires: (await t.list<Questionnaire>("questionnaire")).map((x) => qView(x.data, pending)).reverse(),
+      questionnaires: (await t.list<Questionnaire>("questionnaire")).filter((x) => questionnaireVisible(x.data, c.actor)).map((x) => qView(x.data, pending)).reverse(),
       answers: (await t.list<Answer>("answer")).map((x) => x.data).reverse(),
       // file locations stay on the server; WS2: what the viewer offers on each document (a hint; GET files/kb/... decides)
       docs: (await t.list<KbDoc>("kb-doc")).map(({ data: { path: _p, ...x } }) => (void _p, { ...x, can: fileCan("kb", c.actor.role) })).reverse(),
@@ -243,7 +252,24 @@ export function questionnaireRoutes(h: WsHelpers) {
       return ok({ id, name: f.name });
     });
   });
+  /** Phase 4f: an admin or owner gives a questionnaire to members (replacing the list); each must be an active member who works on questionnaires. */
+  const assign = wsRoute(h, "questionnaires", async (d, r, c) => {
+    refuse(questionnaireAssignBlock(c.actor.role));
+    const ids = [...new Set((Array.isArray(r.body.ids) ? r.body.ids : []).slice(0, 50).map((x) => str(x, 64)).filter(Boolean))];
+    const members = await membersOf(d, c.actor); // before the unit of work (connGuard.ts)
+    const people = ids.map((id) => members.find((m) => m.id === id) ?? invalid("Choose active members of this company."));
+    if (people.some((m) => questionnaireWorkBlock(m.role))) invalid("Only admins, owners and members work on questionnaires.");
+    return tx(d, c, async (t) => {
+      const rec = await load(t, str(r.path[2], 20)); const q = rec.data;
+      if (q.status === "Complete") invalid("This questionnaire has already been sent.");
+      q.assignees = people.map((m) => ({ id: m.id, name: m.name }));
+      await t.update("questionnaire", rec.id, q, rec.version);
+      await t.audit("questionnaire.assigned", `${q.name} (${q.qid}) to ${q.assignees.length ? q.assignees.map((x) => x.name).join(", ") : "nobody"}`, "Vendor");
+      return ok({ qid: q.qid, assignees: q.assignees.map((x) => x.name) });
+    });
+  });
   return {
+    "POST ws/questionnaires/:id/assign": assign,
     "GET ws/data/questionnaires": data, "POST ws/questionnaires": create, "POST ws/questionnaires/:id/advance": advance, "POST ws/questionnaires/:id/answers/:n": answer, "POST ws/questionnaires/:id/questions/:n/mandatory": mandatory,
     "POST ws/questionnaires/:id/send-for-review": send,
     "POST ws/answer-library": addAnswer, "POST ws/answer-library/:id": editAnswer, "POST ws/answer-library/:id/verify": verify,

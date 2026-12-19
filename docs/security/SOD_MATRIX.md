@@ -21,7 +21,7 @@ Every decision below writes an audit entry (`wsLog`, and `adminLog` for platform
 |---|---|
 | Space access | `super`/`super2`: admin space only (no `ws`). `support`: admin space subset per ROLE_MODS. Workspace content only via a customer-approved support grant (read-only, expiring). In production (slice 3b, migration 0007): a company admin gives the grant in Team & Rules, Support access (reason, 8 hours at most, revocable at once); platform staff (super or support) open a read-only support session on it from Customers & Usage, Support access (reason of 15+ characters, ticket, 60 minutes at most and never beyond the grant, one live elevation of any kind at a time). The session is not a platform elevation and allows no change anywhere; the database enforces both. It reads members, the sign-in setting and the audit log; since migration 0031 the database refuses platform staff every workspace record even in a session (GAP-015). Its start, end and every view are written to the company's own audit log. |
 | Elevation | Required for EVERY mutation in `/admin/*` (customers, billing, rates, MFA reset requests/approvals). Browsing stays read-only. `useElevation()`/`elevationActive()` in `src/lib/elevation.ts`. Buttons are disabled with the exact text "Elevate to make changes"; services refuse without an active elevation (`SodError("Elevation required")`). |
-| Elevation request | super only; reason (>= 15 chars) + ticket reference (pattern `[A-Z]{2,6}-\d{1,6}`); max 60 minutes; ends on sign-out, timeout or "End elevation" (a different person never inherits it); audited start/end/expiry. Expiry (GAP-086, Low batch 3a): it stops working at its end time; in production the elevation is then closed at that time and recorded as `platform.elevation.expired` (by "System", with when it started and ended and its ticket) on its holder's next Admin Console request or when they sign out, and an open Admin Console asks the server again a second after the end time. Row level security lets only the holder close their own elevation (0003); one whose holder never comes back is closed at its end time and recorded by the daily job, through a database function only the scheduled jobs may call, which decides by the database's own clock (3a follow-up, migration 0030; owner's answer of 2026-12-05). Lifting a sign-in block records the elevation's ticket (GAP-087, CONTROLS AUTH-04). Step-up (GAP-084): in production starting it needs a fresh assertion with user verification from the person's own passkey, over a challenge the server issued for this session and this purpose (single use, 2 minutes); `platform.elevation.started` records it, a refused one is `platform.elevation.refused`. No fallback in any environment. The demonstration build simulates the key touch. |
+| Elevation request | super only; reason (>= 15 chars) + ticket reference (pattern `[A-Z]{2,6}-\d{1,6}`); max 60 minutes; ends on sign-out, timeout or "End elevation" (a different person never inherits it); audited start/end/expiry. Expiry (GAP-086, Low batch 3a): it stops working at its end time; in production the elevation is then closed at that time and recorded as `platform.elevation.expired` (by "System", with when it started and ended and its ticket) on its holder's next Admin Console request or when they sign out, and an open Admin Console asks the server again a second after the end time. Row level security lets only the holder close their own elevation (0003); one whose holder never comes back is closed at its end time and recorded by the daily job, through a database function only the scheduled jobs may call, which decides by the database's own clock (3a follow-up, migration 0030; owner's answer of 2026-12-05). Lifting a sign-in block records the elevation's ticket (GAP-087, CONTROLS AUTH-04). Step-up (GAP-084): in production starting it needs a fresh assertion with user verification from the person's own passkey, over a challenge the server issued for this session and this purpose (single use, 2 minutes); `platform.elevation.started` records it, a refused one is `platform.elevation.refused`. No fallback in any environment. The demonstration build simulates the key touch.. Phase 4a (migration 0039): an elevation belongs to the session that started it; another session of the same person is not elevated and cannot start a second one; every other active platform super admin is emailed when someone elevates |
 | Admin-log | Read-only for everyone; never editable. Export needs elevation not required (read) but is audited: production exports a range of days through the server (every entry, paged), which records `adminlog.exported` with the range and the row count (GAP-082). Each export carries the platform chain's head; "Check an export" verifies the chain against it and is recorded as `adminlog.chain.verified` (GAP-069). Signed audit checkpoints (LOG-05) are made only by the daily purge job, never by a person; any platform staff member may list, download (`adminlog.checkpoint.downloaded`) and verify them (`adminlog.checkpoint.verified`), a company admin only the company's own line (`auditlog.checkpoint.verified`); nobody can replace or delete one through the application. Since Low batch 3b (GAP-083) production lists the whole log a page at a time, optionally for a range of days (reading is not audited); the platform's RoPA register is read-only for every role (kept with the code, changed only by a reviewed release) and its export is recorded as `ropa.exported`; an evidence package (a range of days with the register, SHA-256 digests, the chain's state and head) is recorded as `evidence.package.generated` with both digests. Reading is for any platform staff member, no elevation. **Exports need a second step (owner decision 2026-12-05):** the platform log for a range of days, the RoPA register (JSON or CSV) and an evidence package are each a request (what, the days or the format, a reason of 10+ characters; `platform-audit-export`, 24 h) that any platform staff member may make without elevation and a different elevated super admin approves (never the requester; the requester must still be platform staff when it is approved). On approval only the requester downloads the file, once, within 24 hours of the approval (a single-use grant in the server's key-value store, taken when the file goes out). Recorded: the request, the decision, an expiry, a withdrawal, the file's own entry when it is made (`adminlog.exported`, `ropa.exported`, `evidence.package.generated`) and `platform.export.downloaded` with the requester and the approver. The demonstration build does the same. Signed checkpoints are not exports and are unchanged. |
 
 ## 3. Four-eyes actions
@@ -377,3 +377,238 @@ A company role, `billing` ("Billing admin"), for the people who manage the compa
 | Sign in | Billing admin | — | An authenticator app at the first sign-in and a code at every sign-in, as for every company role (section 12); the last app cannot be removed; there is no setting that turns this off |
 
 Open for compliance review: whether a Billing admin should be eligible as the owner of an issue, treatment action or AI system (today anyone whose role opens My Work is, which is how the owner path was built); whether the role should ever be allowed the invoice table export.
+
+## 23. Company Owner, deputy and platform-assisted approval (owner decisions 2026-12-17 and 2026-12-18; draft for compliance review)
+
+The Company Owner and the deputy are designations on an active Company Admin's membership (`memberships.designation`, migration 0034), not roles: every Company Admin right and refusal still applies to them. A company has at most one of each. Its first admin is the Company Owner. The server is the control (`server/core.ts` `team/owner`, `team/deputy`, `team/owner-transfer`; `lib/rules.ts` `deputyBlock`, `transferBlock`, `OWNER_KEEPS_ADMIN`, `successorOf`), and the database keeps one owner whenever the company has an active admin (0034's triggers). CONTROLS ACC-39.
+
+| Action | Who | Four-eyes | Notes |
+|---|---|---|---|
+| Appoint or remove the deputy | Company Owner only | No: it grants no right, only the first claim to succeed the owner | The deputy is another active Company Admin. Audited `company.deputy.set` or `company.deputy.removed`; every admin is told |
+| Transfer the Company Owner role | Company Owner, to another active Company Admin | Yes (`team-owner`, 72 h): a third Company Admin, never the requester and never the new owner; with none, platform staff (below) | The old owner stays a Company Admin. One transfer pending at a time. Audited `approval.team-owner.*`, then `company.owner.transferred` naming the requester and approver |
+| Take the admin role away from the Company Owner | Nobody | — | Refused (`OWNER_KEEPS_ADMIN`): transfer the role first. Offboarding the owner is allowed (a person who left must lose access at once) and triggers succession |
+| Succession | The database | — | When the owner stops being an active admin: the deputy, else the longest-serving active admin. Audited `company.owner.succeeded` (actor System). A company's first owner (its first admin, or 0034's backfill) is not audited |
+| Decide a people decision of a company with no second admin: invite an admin, owner or Billing admin; grant one of those roles; transfer the Company Owner role | An elevated platform super admin, with a reason of at least 10 characters | Platform-assisted: filed with approver `platform`, so no company member can vote | People decisions only: configuration (retention, holds, trusted networks) is never platform-assisted. Taking admin away is never platform-assisted either: one admin could otherwise push out the only other. Refused when the company now has an eligible admin of its own (`has-approver`). Platform staff see the request only (company, kind, title, requester, the email, role and names concerned), never workspace data. Audited in the company's log (`approval.*.approved` or `.rejected`, and the change, actor Platform, "platform-assisted") and in the platform log (`platform.assist.approved` or `.rejected`); the requester is told |
+
+Open for compliance review: whether platform-assisted approval should also need a second platform super admin for an admin grant; whether the Company Owner should be able to configure governance settings alone or only through four-eyes when a setting is loosened (phase 1, settings registry).
+
+## 24. Governance settings and risk-owner acceptance (owner decisions 2026-12-17 and 2026-12-18; draft for compliance review)
+
+Company settings that change how a control works live in one registry (`lib/governance.ts`, migration 0035) with three layers: the plan tier (Standard or Regulated) gives each setting its default and its loosest allowed value; Selvara platform staff can lock a setting to a value for a company; the company chooses within both. A stored value that is missing, invalid or past the plan's limit reads as the plan default or the strictest value allowed (deny by default). The server is the control (`server/core.ts` `team/governance`; `server/admin.ts` `admin/companies/:ref/governance`). CONTROLS ACC-40.
+
+| Action | Who | Four-eyes | Notes |
+|---|---|---|---|
+| Make a setting stricter | The Company Owner, or a Company Admin the owner delegated settings to | No: applies at once | Audited `governance.setting.changed` ("tightened") |
+| Make a setting looser | The Company Owner or a delegate, with a reason of at least 15 characters | Yes (`team-setting`, 72 h): a second Company Admin, never the requester | Never platform-assisted: a company with no second admin cannot loosen a setting. Applied only if the value is still the one the request started from and still within the plan and locks. Audited `approval.team-setting.*`, then `governance.setting.changed` |
+| Delegate settings to another admin, or take it back | Company Owner only | No | The delegate must be an active Company Admin. Audited `governance.delegate.added` or `.removed`; the admin is told |
+| Set a company's plan tier or locks | An elevated platform super admin, with a reason | Yes (`platform-governance`, 24 h): a second platform super admin, never the requester | Read from the request when applied, never from the approver. Audited in the platform log (`platform.company.governance_set`) and the company's (`governance.platform.changed`, actor Platform) |
+| Risk owner records acceptance (`risk.ownerMayAccept`) | Never: as before, someone other than the owner, editor or submitter records it. With concurrence (the default on both tiers, and the loosest a Regulated company may choose): the owner records it, and it applies only when a Company Admin or Risk Analyst who did not own, edit, submit or record the risk concurs. Alone (Standard only): the owner records it within their own authority | Concurrence is a four-eyes request (`risk.owner-acceptance`) | Only for a residual within the owner's own authority (score 15 or less); above that the board path applies. Audited `risk.acceptance.concurrence_requested`, `approval.risk.owner-acceptance.*`, then `risk.accepted` naming the concurring person, or `risk.acceptance.concurrence_declined` |
+| Longest acceptance, review cadences (`risk.maxAcceptanceMonths`, `risk.reviewMonths*`) | As for any setting | As above | The acceptance date is checked against the company's maximum; the scheduler uses the cadences |
+
+Open for compliance review: whether "Alone" should exist at all for a regulated firm (it cannot be chosen on the Regulated tier); whether a loosening should also need the Company Owner when a delegate asks for it.
+
+## 25. Duties: the split role model (owner decision 2026-12-17, item 2; draft for compliance review)
+
+A membership keeps one stored role, which is now a **preset** of duties (`lib/duties.ts`, migration 0037). A Company Admin adds other duties to a member (`memberships.duties`). The server is the control (`server/core.ts` `team/duties`, `team/members/:id/duties`). CONTROLS ACC-41.
+
+| Role (preset) | Standard tier | Regulated tier |
+|---|---|---|
+| Company Admin | Workspace Admin + Compliance Lead | Workspace Admin only: Compliance Lead goes to someone else |
+| Control, Policy and Risk Owner | Control Owner + Policy Owner + Risk Owner + Access Approver | the same |
+| Risk Analyst | Risk Manager + Control Tester | the same |
+| Member | none (extras may be added) | the same |
+| External Auditor, Vendor Contact, Trust Center visitor, Billing admin | none, and none can be added | the same |
+
+| Action | Who | Four-eyes | Notes |
+|---|---|---|---|
+| Add Control Tester, Policy Owner, Risk Owner, Risk Manager, Control Owner, Access Approver or Privacy Officer | Company Admin, never for themselves | No: applies at once | Audited `member.duty.granted`; the member is told |
+| Add Compliance Lead, Risk Committee member or Internal Auditor | Company Admin with a reason, never for themselves | Yes (`team-duty`, 72 h): a second Company Admin, never the requester or the member | Never platform-assisted. Checked again when approved (role, plan tier, toxic combinations). Audited `approval.team-duty.*`, then `member.duty.granted` |
+| Remove an added duty | Company Admin, never their own | No: removing a right is always safe | Audited `member.duty.removed`; the member is told |
+| Toxic combinations (Regulated tier) | Refused when added | — | Workspace Admin + Compliance Lead; Control Owner + Control Tester; Risk Manager + Risk Committee member; Workspace Admin or Compliance Lead + Internal Auditor. A combination held from before the company moved to Regulated is shown and is not in force (deny by default) |
+| Role change to one that holds no duties, or leaving | The database | — | The added duties are cleared in the same change (0037 trigger), so a later change back does not bring them back |
+
+**Rules that read duties (slice 2b).** Every workspace request reads the person's duties and the plan tier once, before its unit of work (`ws/common.ts` `wsRoute`, `server/directory.ts` `dutyFacts`), and every workspace decision asks the shared helper who the person counts as (`lib/duties.ts` `deciderBase`, `ws/common.ts` `baseOf`); the approval rule itself (`lib/rules.ts` `approvalBlock`) is unchanged.
+
+| Decision or access | Standard tier | Regulated tier |
+|---|---|---|
+| Verify Board evidence for an acceptance above the owner's authority (`risk.board-evidence`) | As before (admin or owner), and a Risk Committee member of any role that opens Risk | A Risk Committee member only; anyone else is told why |
+| Programme (GRC) requests: policies, control exceptions, issue closure, risk imports and concurrence, vendors, trust, reports, questionnaires, and any kind not listed as workspace configuration | As before | A Company Admin without Compliance Lead decides none; a Compliance Lead decides those that ask for a Company Admin, in the modules their role opens |
+| Workspace configuration requests: access requests, MFA resets, offboarding, AI, API keys, webhooks, integrations, exports, report domains, vendor portal MFA resets | As before | As before: the Workspace Admin |
+| Internal Auditor | Reads the programme modules (Overview, Frameworks, Controls, Evidence, Policies, Risk, Issues, Audits, Vendors, People, Access, Audit log, Reports, Commitments, AI, AppSec, Trust, Questionnaires) their role does not open, with GET requests only; any change there is refused | The same |
+
+Slice 2c: `GET auth/session` lists the effective duties, and the screens open the Internal Auditor's read modules in production (`rbac.setDutyMods`); this is presentation only, and the server checks every request again. Not yet: modules that show more to admins and owners show the Internal Auditor what their role sees, and the demonstration has no duties.
+
+Open for compliance review: whether Control Owner + Control Tester should be refused per control set rather than per person; whether removing Risk Committee membership should also need a second admin.
+
+## 26. Outside and privileged access ends by itself (phase 3a; review section 13.5; draft for compliance review)
+
+The periods are company settings (Team & Rules › Governance, areas "Outside access" and "Access"), changed as every setting is: tightening at once, loosening with a reason and a second admin, within the plan tier's limits.
+
+| Access | Setting (Standard / Regulated; Regulated limit) | Warning | At the end | Who decides the end |
+|---|---|---|---|---|
+| Trust Center documents under NDA, per person | `trust.grantDays` 90 / 90; ≤ 180 | Email (visitor) or notice (member), 14 days before | Access cleared; the person asks again; a new approval starts the period again | The scheduler (job 19); an admin's approval renews |
+| Vendor questionnaire link | `vendor.linkDays` 30 / 14 | Email to the contact 7 and 2 days before; notice to the sender at 2 days | The link stops working (as before); the company sends a new one | The scheduler (job 20) reminds; the link's own end applies |
+| External Auditor engagement access | The engagement's chosen end (≤ 180 days, unchanged) | Notice at the end | Ended as before, now also daily without anyone opening the engagement | The scheduler (job 18) |
+| External Auditor membership with no live engagement | `auditor.idleDays` 30 / 14 | Notice to the auditor and the admins 7 days before | The membership ends, decided by the system (no person) | The scheduler (job 18); never an admin's membership |
+| Privileged access grant (admin level or privileged system) | `access.privilegedDays` 90 / 30; ≤ 90 | Notice to the holder 7 days before | The grant is removed; the admins confirm removal in the source system | The scheduler (job 16) |
+| Dormant member | `member.dormantDays` 60 / 45 | — | Flagged to the admins only | The admins (People, Offboard, with four-eyes where the role needs it) |
+
+A record from before this phase has no end date: the first run dates it, never less than the warning period ahead, so nobody loses access without a warning. Not yet: invitation lifetime as a setting (72 h, unchanged), recertification of standard access (job 15) and deactivating a dormant member automatically.
+
+## 27. Protected downloads are stamped (phase 3b; review section 13.6; draft for compliance review)
+
+| What is opened | By whom | Standard | Regulated |
+|---|---|---|---|
+| Trust Center document under NDA | A member outside administration, or a verified visitor | Stamped; at most 5 downloads per document and grant; another file type is served unstamped with the reference in its name and the log | Stamped; only PDFs and pictures can be uploaded (others are refused when served); a document an admin marked highly sensitive is view-only |
+| Trust Center public document | Anyone | Not stamped | Not stamped |
+| Evidence, and files submitted for an evidence request | An External Auditor | Stamped | Stamped |
+| Anything | Company staff in their own workspace, a vendor's own uploads | Not stamped (logged as before) | Not stamped (logged as before) |
+
+The stamp is drawn on every page on the server when the file is served (a diagonal line and a footer): `CONFIDENTIAL · name · email · organisation · UTC date and time · Ref DL-…`. The reference is also in the PDF's metadata, and the SHA-256 of the exact bytes served is in the audit entry, so a leaked copy can be traced to one download. A file that cannot be read or stamped is refused, never served unstamped. One admin or owner marks a document highly sensitive or not (audited). Not yet: the board pack and report packs (built in the browser), turning the auditor's table export off by default on the Regulated tier, and forensic (crop-proof) marking.
+
+
+## 28. Versioned NDA and vendor collaborators (phase 3c; review section 13.7; draft for compliance review)
+
+| Action | Who | Rule |
+|---|---|---|
+| Publish a new NDA version | One Company Admin or Company Owner (audited) | 200 to 20,000 characters. Every earlier version is kept with its SHA-256. Every acceptance of an earlier version stops opening documents until the person accepts the new one. Until a company publishes its own, Selvara's standard wording is version 0. |
+| Accept the NDA | Each viewer for themselves (a member outside administration, or a verified visitor) | They accept the version they were shown; a version that is no longer in force is refused (409). The acceptance records the version, the wording's SHA-256 and its end: `trust.ndaMonths` (3 to 24, default 12, at most 12 on Regulated). After it ends, they accept again. An acceptance from before this release counts as version 0 and ends 12 months after its day. |
+| Add or remove a colleague on a vendor questionnaire | Only the invited vendor contact | The colleague must be at the same email domain, at most 5 at a time, and only while answers can change. The colleague gets their own link and signs in the same way (emailed code, then an authenticator app). They save answers and attach evidence, but never submit, never add others and never see who else was added. Their access ends when the answers are submitted or when they are removed. The company's sender is notified and every step is audited. |
+
+Not yet: an email before an NDA acceptance lapses (the person sees "accept again" on their next visit); collaborators are not listed on the company's side (the audit log records them).
+
+## 29. Review cadences the scheduler keeps (phase 3d; review section 13.4 jobs 12 to 15; draft for compliance review)
+
+| Job | What the system does | What stays with people |
+|---|---|---|
+| 12 Vendor reassessment | Announces a vendor's next review date (from its tier's cadence) 30 days ahead and on the day, to the company admins and the requester. A blocked vendor is not announced. | Sending the questionnaire: it needs a contact and its own approvals. |
+| 13 Vendor document expiry | Announces a vendor's certificate or report 60 and 30 days before it expires and on the day, to the admins and the requester, and emails the vendor's latest questionnaire contact. A waived document is not announced. | Recording the renewed document. |
+| 14 AI system review | Announces an approved AI system's review (12 months after the last) to its owner 30 days ahead, and to the owner and admins on the day. | Starting and completing the review (its usual rules). |
+| 15 Access recertification | Opens an access review (created by "System") of all accounts every `access.recertMonths` (governance setting: 12, 6 on Regulated and at most 6 there), and of privileged accounts every quarter. Not when a review of that scope was already started in the period; one of all accounts covers privileged accounts. A scope with more than 5,000 accounts is refused, and the admins are told. | Every Keep or Revoke decision, and completing the review: someone other than its creator when it holds privileged accounts. The system is the creator, so any admin may complete it. |
+
+Each announcement goes once per date and stage, and each is in the company's audit log. Not yet: a pre-filled reassessment questionnaire waiting for approval (job 12 announces only).
+
+## 30. Outside files and auditor exports by plan (phase 4b; review section 1.1 items 10 and 11; draft for compliance review)
+
+| Rule | Standard | Regulated |
+|---|---|---|
+| A vendor's file when no malware scanner is configured | Refused by default; the company may accept it, marked Not scanned (`upload.outsideUnscanned`, a loosening with a reason) | Always refused |
+| External Auditor in a module's default export list | Yes (within a live engagement's scope) | No: a company admin may add them; a second company admin approves the widening |
+
+## 31. Manual test results and evidence validity (phase 4c; review section 1.1 items 2 and 6; draft for compliance review)
+
+| Rule | Standard | Regulated |
+|---|---|---|
+| A manual test Pass names accepted, unexpired evidence linked to a covered control | Required (the company may make it optional, a loosening) | Required, locked |
+| The evidence a Pass names was accepted by someone other than the tester | Always | Always |
+| Population and sample on a Pass | Optional | Required |
+| A second person signs a Pass off before it moves the controls | Off | All tests (the least a company may set: High-risk controls) |
+| Who may sign off | Admin, Process Owner or Risk Analyst who did not record the result and owns no covered control | Same |
+| A Fail or Needs data | Recorded at once | Recorded at once |
+| Accepted evidence counts until | 12 months from acceptance (screenshots 3); a reviewer may set an earlier day | Same (the limit) |
+| When evidence expires | A Pass that named it falls to Needs data; a hand-set Pass with no other unexpired independent evidence falls to Needs evidence (by System, audited) | Same |
+| Test frequency | Set by an admin or Process Owner; the owners of covered controls are told 7 days before and on the day; Overdue after 7 days goes to the admins | Same |
+
+Members have no manager recorded yet, so the escalation the review names (to the control owner's manager) goes to the company admins.
+
+## 32. Risk acceptance and appetite (phase 4d; review section 1.1 item 8; draft for compliance review)
+
+| Rule | Standard | Regulated |
+|---|---|---|
+| Acceptance needs an Approved review | Yes (a company may make it optional, a loosening) | Yes, locked |
+| A Risk Analyst records an acceptance | No (a company may allow it up to Medium) | No, locked |
+| A second person approves an acceptance, from residual band | High | Medium (the least a company may set) |
+| Who approves | A Company Admin or Process Owner who did not own, edit, submit or record the risk | Same, decided as a programme request (a Compliance Lead among admins) |
+| High residual (11 to 15) | The Risk Committee route: a Risk Committee member decides whatever their role; an admin or owner without the duty still may | Only a Risk Committee member |
+| Above 15 | Board evidence, verified as before (section 22) | Same |
+| Appetite | Per category, Moderate (11) by default; tighter at once, looser after a second admin | Same |
+
+Before phase 4d an analyst could accept up to Medium and a risk could be accepted in Draft; existing acceptances are kept. The demonstration build keeps its older rules (no server).
+
+## 33. Audit engagement period, verdicts and test records (phase 4e; review section 1.1 item 7; draft for compliance review)
+
+| Action | Company Admin, Process Owner | External Auditor (assigned, access live) | Everyone else |
+|---|---|---|---|
+| Set the engagement type and period | Yes, until the populations are frozen | No | No |
+| Verdict on evidence shared with the engagement | No (management does not mark its own evidence) | Yes: Sufficient or Insufficient with what is missing | No |
+| Record a control test on a shared control | No | Yes, during fieldwork or reporting; the sample comes from a stored seed | No |
+
+The sample seed lets the company's reviewers and a second auditor re-perform the selection. Verdicts and tests show to the auditor by name, never by member id.
+
+## 34. Questionnaire assignment and role hygiene (phase 4f; review section 1.1 items 12, 13 and 15; draft for compliance review)
+
+| Action | Company Admin, Process Owner | Member | Everyone else |
+|---|---|---|---|
+| See and work on an inbound questionnaire | Yes, all | Only those they wrote, edited or were assigned | No |
+| Assign a questionnaire to members | Yes, to active admins, owners and Members; not once sent | No | No |
+| Grant or invite the Vendor contact role | No: vendor contacts come in through the vendor portal | No | No |
+
+Assigning is recorded (`questionnaire.assigned`). The send stays four-eyes (section 3): an assignee who edits a questionnaire cannot approve its send.
+
+## 35. Verified email domains for single sign-on (SSO phase S1; SSO_SCIM_PLAN section 4.1; draft for security and compliance review)
+
+| Action | Company Owner, or an admin they delegated settings to | Other Company Admins | Everyone else |
+|---|---|---|---|
+| See the company's domains and their records | Yes | Yes | No |
+| Add a domain | Yes, on Professional or Enterprise | No | No |
+| Verify a domain | Yes: only the published DNS record proves it, the person's word never does | No | No |
+| Remove a domain | Yes, at once | No | No |
+| Unverify a domain whose record went missing | No: the scheduler does it after 3 weekly misses, and tells the admins | No | No |
+| Claim a domain another company verified | No: the database refuses it; Selvara support decides with proof of ownership | No | No |
+
+No second admin is needed: the DNS record is the independent proof, and verifying gives nobody access by itself. Turning single sign-on enforcement on (phase S3) and issuing SCIM tokens (phase S4) will be four-eyes. Platform staff never add or verify a company's domain.
+
+## 36. SCIM provisioning of users (SSO phase S4; SSO_SCIM_PLAN section 4.7; draft for security and compliance review)
+
+| Action | Company Owner, or an admin they delegated settings to | Other Company Admins | The identity provider (SCIM token) | Everyone else |
+|---|---|---|---|---|
+| Ask for a SCIM token | Yes, on Professional or Enterprise | No | No | No |
+| Approve a token request | Yes, not their own request | Yes, not their own request | No | No |
+| See the token | Once, the requester only, within 60 minutes of approval | No | No | No |
+| Revoke a token | Yes, at once | Yes, at once | No | No |
+| Turn provisioning on (`scim.enabled`) | Yes, with a second admin's approval (loosening) | No | No | No |
+| Create a person in a verified domain | No | No | Yes, as Member only; an existing member keeps their role | No |
+| Deactivate or remove a person who is not privileged | No | No | Yes, up to `scim.bulkHold` in 10 minutes; their items move to the Company Owner | No |
+| Deactivate or remove an admin or the Company Owner | No | No | Held for a company admin; refused while the company has two or fewer active admins | No |
+| Apply or discard a held change | Yes, never one about themselves | Yes, never one about themselves | No | No |
+| Change a person's role or duties | Team & Rules, as section 3 | Team & Rules, as section 3 | Only through mapped groups (section 37) | No |
+| Erase an account | No | No | No: platform staff (section 3, Privacy, EDGE-19) | No |
+
+The token never acts for the admin who asked for it: provisioning is the system's, and audited under the token's name. Platform staff never hold a company's SCIM token.
+
+## 37. SCIM groups and role mapping (SSO phase S5; SSO_SCIM_PLAN section 4.7, D3; draft for security and compliance review)
+
+| Action | Company Owner, or an admin they delegated settings to | Other Company Admins | The identity provider (SCIM token) | Everyone else |
+|---|---|---|---|---|
+| Create, rename, change members of or delete a group | No | No | Yes; members must be provisioned users of the company | No |
+| Ask to map a group to a role, or to remove a mapping | Yes, on Professional or Enterprise | No | No | No |
+| Approve a mapping request | Yes, not their own request | Yes, not their own request | No | No |
+| Give Member, Risk Analyst or Process Owner through a mapped group | No | No | Yes, by group membership; over `scim.bulkHold` in 10 minutes the change is held | No |
+| Give Company Admin or Billing admin through a mapped group | Never directly: an admin applies the held change, which files a team request (section 3) a different admin approves | Same | No | No |
+| Give a duty that decides nothing through a mapped group (Control Owner, Control Tester, Policy Owner, Risk Owner, Risk Manager, Access Approver, Privacy Officer) | No | No | Yes, by group membership; never a toxic combination on the Regulated plan (refused and audited) | No |
+| Give Compliance Lead, Risk Committee member or Internal Auditor through a mapped group | Never directly: an admin applies the held change, which files a duty request (section 25) a different admin approves | Same | No | No |
+| Take away a duty a mapped group gave | No | No | Yes, when the person leaves every group that gives it; a duty an admin gave is never taken away by groups | No |
+| Change the role of an admin, Billing admin, the Company Owner or the deputy | Team & Rules, as section 3 | Team & Rules, as section 3 | No | No |
+| Map a group to External Auditor, Vendor Contact or Trust Center Visitor | No | No | No | No |
+
+A person's role follows their mapped groups only while SCIM manages it: a provisioned, active Member, Risk Analyst or Process Owner who is in at least one group mapped to one of those roles (owner decision, 2026-12-19). An admin's change in Team & Rules to such a person is replaced at their next group change. When they leave every such group they go back to Member once, and from then on a role an admin sets stays. A reactivated person gets their groups' role back at once.
+
+## 38. Single sign-on with OpenID Connect or SAML (SSO phases S2b, S2 and S3; SSO_SCIM_PLAN sections 4.2 to 4.5; draft for security and compliance review)
+
+| Action | Company Owner, or an admin they delegated settings to | Other Company Admins | Everyone else |
+|---|---|---|---|
+| Set up or change the connection (OpenID Connect: issuer, client id, client secret; SAML: the identity provider's metadata) | Yes, on Professional or Enterprise, while it is off; a change returns it to not tested; another identity provider is a new connection (no old link applies) | No | No |
+| Test the connection (sign in at the provider; nobody's access changes) | Yes; the result belongs to the admin who started it | No | No |
+| Turn single sign-on on | Yes, after a test that passed in the last 30 days, with a verified domain; the other admins are told | No | No |
+| Turn single sign-on off (ends every session that came through it) | Yes, at once, with a reason | Yes, at once, with a reason | No |
+| Remove the connection (only when it is off; its links and break-glass list go; phase S6) | Yes, with a reason; the other admins are told | No | No |
+| Trust the identity provider's MFA instead of Selvara's second step (`sso.mfa`) | Asks; a second admin approves (a looser setting, section 24) | Approves, not their own request | No |
+| Sign in through single sign-on | As a member: only as an active member whose email is in a verified domain | Same | Members: the same. Platform staff: never. People with no membership: only with `sso.jit` on, as Member (phase S3) |
+| Require single sign-on (`sso.enforce`), or stop requiring it (phase S3) | Asks, with a reason; turning it on needs an active connection an admin signed in through and a break-glass admin | Approves, not their own request (every change, tighter or looser) | No |
+| Name the break-glass admins (at most two company admins) | Yes; the other admins are told; while single sign-on is required at least one stays | No | No |
+| Sign in with a password while single sign-on is required | Only as a named break-glass admin (alerted to every admin, audited) | Same | Members in the verified domains (or everyone, under "everyone"): never. People outside the verified domains under "verified domains": yes |
+| Let people join at their first single sign-on (`sso.jit`) | Asks (a loosening, with a reason) | Approves, not their own request | No |
+
+Requiring single sign-on (phase S3) is suspended while the connection is off or the plan does not include it, so turning the connection off (any admin, at once) never locks the company out. A person who joins at the first sign-in is always a Member; someone an admin removed or suspended never rejoins this way.
+
+Linking: the first single sign-on of an active member links the provider's account to them by email (audited, and the person is emailed); afterwards the link is used, never the email. A person has one link per connection. Selvara's second step is skipped only when the company chose to trust the provider's MFA, a test showed the provider reports it, and this sign-in's token says one was used; never for a company admin on the Regulated plan.

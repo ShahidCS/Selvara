@@ -1,4 +1,5 @@
 import { API_ON } from "@/lib/rbac";
+import { evidenceExpired } from "@/lib/rulesWs";
 import { Chip, Empty, Icon, Page, StatusChip, Table, DocGrid } from "@/components/ui";
 import { Attachment } from "@/components/kit/Attachment";
 import { memberFile } from "@/services/files";
@@ -139,7 +140,7 @@ export function EvidenceDetail({ id }: { id: string }) {
 
           <aside className="rec-side">
             <div className="card"><div className="c-head"><h2>Details</h2></div><div className="c-body">
-              <dl className="meta-grid"><dt>Type</dt><dd>{e.type}</dd><dt>Current version</dt><dd>v{e.ver}</dd><dt>Updated</dt><dd><When at={e.updated} /></dd><dt>Collected by</dt><dd>{e.by}</dd>{e.reviewer?.name ? <><dt>Reviewer</dt><dd>{e.reviewer.name}</dd></> : null}{(e.requestIds ?? []).length ? <><dt>Evidence request</dt><dd>{(e.requestIds as string[]).map((r, i) => <span key={r}>{i ? ", " : ""}<a href={requestPath(encodeURIComponent(r))} onClick={(ev) => { ev.preventDefault(); go(requestPath(encodeURIComponent(r))); }}>{r}</a></span>)}</dd></> : null}<dt>ID</dt><dd className="num">{e.id}</dd></dl>
+              <dl className="meta-grid"><dt>Type</dt><dd>{e.type}</dd><dt>Current version</dt><dd>v{e.ver}</dd><dt>Updated</dt><dd><When at={e.updated} /></dd><dt>Collected by</dt><dd>{e.by}</dd>{e.reviewer?.name ? <><dt>Reviewer</dt><dd>{e.reviewer.name}</dd></> : null}{e.validUntil ? <><dt>Valid until</dt><dd>{e.validUntil}{evidenceExpired(e, new Date().toISOString().slice(0, 10)) ? <> <Chip cls="bad" icon="clock">Expired</Chip></> : null}</dd></> : null}{(e.requestIds ?? []).length ? <><dt>Evidence request</dt><dd>{(e.requestIds as string[]).map((r, i) => <span key={r}>{i ? ", " : ""}<a href={requestPath(encodeURIComponent(r))} onClick={(ev) => { ev.preventDefault(); go(requestPath(encodeURIComponent(r))); }}>{r}</a></span>)}</dd></> : null}<dt>ID</dt><dd className="num">{e.id}</dd></dl>
             </div></div>
             <div className="card"><div className="c-head"><h2>Notes</h2></div><div className="c-body"><p className="field help" style={{ margin: 0 }}>{e.note || "No notes."}</p></div></div>
           </aside>

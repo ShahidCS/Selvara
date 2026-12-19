@@ -37,7 +37,7 @@ test("GAP-020: a Company Admin names another approver for an approved policy, wi
   await ok(api, "POST", `ws/policies/${id}/approve`, { reason: "Reviewed against ISO A.5.10", hash: r.hash }, owen.cookie);
 
   const p = await as(browser, api, casey.cookie, `/ws/policies/${id}`);
-  await expect(p.page.getByText("Owen Hart (Control, Policy and Risk Owner)")).toBeVisible({ timeout: 30_000 });
+  await expect(p.page.getByText("Owen Hart (Process Owner)")).toBeVisible({ timeout: 30_000 });
   await p.page.getByRole("button", { name: "Change approver" }).click();
   const dlg = p.page.getByRole("dialog", { name: "Change approver" });
   await expect(dlg.getByLabel("New approver")).toContainText("Taylor Reed"); // not Casey herself, not Jordan (author and owner), not Owen (already named)
@@ -47,7 +47,7 @@ test("GAP-020: a Company Admin names another approver for an approved policy, wi
   await dlg.getByLabel("Reason").fill("Owen is on extended leave until March");
   await dlg.getByRole("button", { name: "Change approver" }).click();
   await expect(p.page.getByText("Taylor Reed is now the approver")).toBeVisible({ timeout: 30_000 });
-  await expect(p.page.getByText("Taylor Reed (Control, Policy and Risk Owner)")).toBeVisible({ timeout: 30_000 });
+  await expect(p.page.getByText("Taylor Reed (Process Owner)")).toBeVisible({ timeout: 30_000 });
   expect(log(api, "policy.approver.changed")).toEqual([`Casey Morgan: ${id} v1.0, approved by Owen Hart: Owen Hart → Taylor Reed; reason: Owen is on extended leave until March`]);
   expect(p.errors).toEqual([]);
   await p.close();
