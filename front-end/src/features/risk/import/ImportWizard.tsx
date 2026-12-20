@@ -41,7 +41,7 @@ function Stepper({ step }: { step: number }) {
           <span key={s} style={{ display: "contents" }}>
             <div style={{ display: "flex", alignItems: "center", gap: 7, background: cur ? "var(--accent-weak)" : "transparent", borderRadius: 8, padding: "5px 9px" }} aria-current={cur ? "step" : undefined}>
               <span style={{ flex: "0 0 auto", width: 21, height: 21, borderRadius: 999, background: dot, color: dc, display: "inline-flex", alignItems: "center", justifyContent: "center", fontSize: ".75rem", fontWeight: 600 }}>{done ? "✓" : n}</span>
-              <span style={{ fontSize: ".78125rem", fontWeight: cur ? 600 : 500, color: cur ? "var(--ink)" : "var(--muted)", whiteSpace: "nowrap" }}>{s}</span>
+              <span style={{ fontSize: ".8125rem", fontWeight: cur ? 600 : 500, color: cur ? "var(--ink)" : "var(--muted)", whiteSpace: "nowrap" }}>{s}</span>
             </div>
             {n < 3 ? <span style={{ flex: "0 0 auto", color: "var(--faint)" }}><Icon name="chevron" /></span> : null}
           </span>
@@ -131,7 +131,7 @@ export function ImportWizard({ L, onDone }: { L: LayerApi; onDone?: () => void }
           <label style={{ display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 9, border: "1.5px dashed var(--line-2)", borderRadius: 12, padding: "30px 16px", cursor: "pointer", background: "var(--surface-2)", textAlign: "center", outline: dropFocus ? "2px solid var(--accent)" : undefined, outlineOffset: 2 }}>
             <span style={{ width: 34, height: 34, color: "var(--accent)" }}><Icon name="download" /></span>
             <div style={{ fontWeight: 600, fontSize: ".875rem" }}>Choose your risk register file</div>
-            <div style={{ fontSize: ".78125rem", color: "var(--muted)", maxWidth: 430 }}>Excel .xlsx or .csv, first sheet, one risk per row, headers in the first row. Up to {LIMITS.maxRows.toLocaleString("en-US")} rows, {LIMITS.maxFileBytes / 1024 / 1024} MB.</div>
+            <div style={{ fontSize: ".8125rem", color: "var(--muted)", maxWidth: 430 }}>Excel .xlsx or .csv, first sheet, one risk per row, headers in the first row. Up to {LIMITS.maxRows.toLocaleString("en-US")} rows, {LIMITS.maxFileBytes / 1024 / 1024} MB.</div>
             <input type="file" data-focus accept=".xlsx,.csv,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" aria-label="Choose your risk register file"
               style={{ position: "absolute", width: 1, height: 1, opacity: 0, overflow: "hidden", clip: "rect(0 0 0 0)" }}
               onFocus={() => setDropFocus(true)} onBlur={() => setDropFocus(false)} onChange={(e) => onFile(e.currentTarget)} />
@@ -201,7 +201,7 @@ export function ImportWizard({ L, onDone }: { L: LayerApi; onDone?: () => void }
                   <tr key={k} style={{ borderTop: "1px solid var(--line)" }}>
                     <td style={{ padding: "6px 10px", color: "var(--muted)", fontSize: ".75rem" }}>{p.row}</td>
                     <td style={{ padding: "6px 10px" }}>{p.result === "New" ? <Chip cls="ok">New</Chip> : p.result === "Update" ? <Chip cls="info">Update</Chip> : <Chip cls="bad">Skip</Chip>}</td>
-                    <td style={{ padding: "6px 10px" }}><div className="strong" style={{ fontSize: ".78125rem" }}>{p.title}</div><div style={{ fontSize: ".75rem", color: "var(--muted)" }}>{p.id || "—"}{p.cat ? " · " + p.cat : ""}</div></td>
+                    <td style={{ padding: "6px 10px" }}><div className="strong" style={{ fontSize: ".8125rem" }}>{p.title}</div><div style={{ fontSize: ".75rem", color: "var(--muted)" }}>{p.id || "—"}{p.cat ? " · " + p.cat : ""}</div></td>
                     <td style={{ padding: "6px 10px", fontSize: ".75rem" }}>{p.owner || ""}</td>
                     <td style={{ padding: "6px 10px" }}>{p.inh ? <ScoreChip score={p.inh as number} /> : "—"}</td>
                     <td style={{ padding: "6px 10px" }}>{p.res ? <ScoreChip score={p.res as number} /> : "—"}</td>

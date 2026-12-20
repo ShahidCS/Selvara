@@ -60,7 +60,7 @@ function QuestionnairesList() {
   ];
   const libCols: DTColumn<Answer>[] = [
     { key: "q", header: narrow ? "Question and answer" : "Question", value: (a) => a.q, locked: true, render: (a) => narrow
-      ? <span style={{ display: "block", minWidth: 180 }}><span className="strong" style={{ display: "block" }}>{a.q}</span><span style={{ display: "block", marginTop: 4, fontSize: ".78125rem", color: "var(--muted)" }}>{a.a}</span></span>
+      ? <span style={{ display: "block", minWidth: 180 }}><span className="strong" style={{ display: "block" }}>{a.q}</span><span style={{ display: "block", marginTop: 4, fontSize: ".8125rem", color: "var(--muted)" }}>{a.a}</span></span>
       : <span className="strong" style={{ display: "block", maxWidth: 260 }}>{a.q}</span> },
     ...(narrow ? [] : [{ key: "a", header: "Answer", value: (a: Answer) => a.a, render: (a: Answer) => <span style={{ display: "block", maxWidth: 340, color: "var(--muted)" }}>{a.a}</span> }]),
     { key: "verified", header: "Verified", value: (a) => (a.verified ? "Verified" : "Unverified"), render: (a) => (a.verified ? <Chip cls="ok" icon="check">Verified</Chip> : <Chip cls="warn" icon="clock">Unverified</Chip>) },

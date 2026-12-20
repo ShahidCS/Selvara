@@ -80,7 +80,7 @@ function DemoRates() {
         <summary className="c-head" style={{ cursor: "pointer", listStyle: "none", display: "flex", alignItems: "center", gap: 8 }}>
           <Icon name="chevron" style={{ transform: rules ? "rotate(90deg)" : undefined, transition: "transform var(--dur, 150ms)" }} />
           <h3 style={{ margin: 0 }}>How rates are refreshed and held</h3>
-          <span style={{ marginLeft: "auto", fontSize: ".78125rem", color: "var(--accent-ink)", textDecoration: "underline" }}>{rules ? "Hide details" : "Show details"}</span>
+          <span style={{ marginLeft: "auto", fontSize: ".8125rem", color: "var(--accent-ink)", textDecoration: "underline" }}>{rules ? "Hide details" : "Show details"}</span>
         </summary>
         <div className="c-body" style={{ fontSize: ".8125rem", color: "var(--ink-2)", lineHeight: 1.55 }}>
           <p style={{ margin: "0 0 8px" }}>Rates refresh automatically every 12 hours while a super admin is signed in, cross-checked across two feeds.{held ? <> <b>{held} rate{held !== 1 ? "s are" : " is"} held for review.</b></> : null}</p>

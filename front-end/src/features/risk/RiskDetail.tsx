@@ -53,7 +53,7 @@ function AcceptForm({ id, needAuth, scRes, block, onDone }: { id: string; needAu
     <div style={{ display: "flex", flexDirection: "column", gap: 8, border: "1px solid var(--line)", borderRadius: 12, padding: 12 }}>
       {board ? (
         <>
-          <div style={{ fontSize: ".78125rem", color: "var(--warn-ink)", fontWeight: 600 }}>{RISK_BOARD_LABEL}, and this residual is {scRes}. The Board must have approved this acceptance. Enter the evidence; a second person verifies it before the acceptance takes effect.</div>
+          <div style={{ fontSize: ".8125rem", color: "var(--warn-ink)", fontWeight: 600 }}>{RISK_BOARD_LABEL}, and this residual is {scRes}. The Board must have approved this acceptance. Enter the evidence; a second person verifies it before the acceptance takes effect.</div>
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
             <label className="field" style={{ flex: "1 1 150px", margin: 0 }}><span className="flab">Board decision reference</span><input className="input" id="rk-bd-ref" maxLength={20} placeholder="BRD-2026-04" disabled={off} value={ref} onChange={(e) => setRef(e.target.value)} /></label>
             <label className="field" style={{ flex: "1 1 140px", margin: 0 }}><span className="flab">Decision date</span><input className="input" type="date" id="rk-bd-date" disabled={off} value={date} onChange={(e) => setDate(e.target.value)} /></label>

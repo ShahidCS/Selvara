@@ -10,11 +10,11 @@ export function ResponseCompare({ bad, good, neverSend }: { bad: string; good: s
       </div>
       <div className="split" style={{ gridTemplateColumns: "1fr 1fr", alignItems: "start" }}>
         <figure style={{ margin: 0 }}>
-          <figcaption style={{ fontSize: ".78125rem", fontWeight: 600, marginBottom: 6 }}><span className="chip bad">Not allowed</span> Common over-sharing login response</figcaption>
+          <figcaption style={{ fontSize: ".8125rem", fontWeight: 600, marginBottom: 6 }}><span className="chip bad">Not allowed</span> Common over-sharing login response</figcaption>
           <pre style={PRE} tabIndex={0} aria-label="Example of an over-sharing login response">{bad}</pre>
         </figure>
         <figure style={{ margin: 0 }}>
-          <figcaption style={{ fontSize: ".78125rem", fontWeight: 600, marginBottom: 6 }}><span className="chip ok">Required</span> Minimal response; identity stays on the server</figcaption>
+          <figcaption style={{ fontSize: ".8125rem", fontWeight: 600, marginBottom: 6 }}><span className="chip ok">Required</span> Minimal response; identity stays on the server</figcaption>
           <pre style={PRE} tabIndex={0} aria-label="Example of a minimal login response">{good}</pre>
         </figure>
       </div>

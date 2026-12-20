@@ -1,4 +1,4 @@
-Draft for approval · SEL-TYP-001 · Version 1.0.0 · Internal
+Draft for approval · SEL-TYP-001 · Version 1.1.0 · Internal
 
 # Selvara typography standard
 
@@ -6,13 +6,22 @@ One type system for every Selvara surface: Geist for text and Geist Mono for dat
 
 Reference model: the organisation's typography standard DS-TYP-001 (Material 3 scale in Roboto). Selvara follows its structure, controls and governance, keeps its own typefaces, and departs from its scale where Selvara's dense, number-led screens need it (Annex B).
 
-## Decisions needed before approval
+## Approval status
 
-1. Name the Design System Owner and the two approvers (section 10).
-2. Information Security to review sections 8 and 9, including the `data:` source in the font CSP (section 9, open item 5).
-3. Confirm the migration approach: legacy sizes move to roles module by module, held by the ratchet test, rather than in one release (section 10).
-4. Decide on italic: bundle Geist's italic files or stop using italic (open item 3).
-5. Review the before/after prototypes of every screen (light, dark, 200% text size, phone) and the decision boards, and attach the exported sign-off to the approval.
+The visual review (before and after prototypes of all 37 screens in light, dark, 200% text size and phone, with decision boards) was signed off by the **Design System Owner** on 20 December 2026: all 37 screens approved, no comments. Decisions taken in that review, now implemented:
+
+| Decision | Outcome | Where |
+|---|---|---|
+| Default bold | `b`, `strong` and headings render at 600, not the browser's 700 | `portal.css`; checked by the conformance test |
+| Italic | Bundle Geist's real variable italic (Geist 1.10.0), hash-recorded; no synthesized italic | `public/fonts/Geist-Italic-Variable.woff2`; section 4 |
+| Legacy sizes | All 125 off-scale uses moved to roles in one release; weight 700 removed | Section 10; the one-time-code inputs keep 18 px as a recorded deviation |
+
+Still needed before the standard is approved:
+
+1. Name the two approvers besides the Design System Owner, and record each person by name (section 10).
+2. A second approver's sign-off, independent of the Design System Owner (four-eyes; `docs/security/SOD_MATRIX.md` principle).
+3. Information Security to review sections 8 and 9, including the `data:` source in the font CSP (open item 5).
+4. Management acceptance of the residual risks in section 11.
 
 ## At a glance
 
@@ -66,7 +75,7 @@ The Selvara web application (`front-end/`): the company workspace, Admin Console
 | Weights | 300 Light, 400 Regular, 500 Medium, 600 Semibold only. Other weights must not be used. |
 | Fallback stack (text) | `"Geist", ui-sans-serif, system-ui, -apple-system, "Segoe UI", "Noto Sans Arabic", Roboto, Arial, sans-serif` |
 | Fallback stack (data) | `"Geist Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace` |
-| Italic | Not available in the bundled files (open item 3). Until decided, italic is limited to field placeholders and the "untitled" state of a record, and must not carry meaning. |
+| Italic | **Geist Italic**, variable, served from `/fonts/Geist-Italic-Variable.woff2` (Geist 1.10.0). For field placeholders, the "untitled" state of a record, titles of works and terms being defined. Not for whole paragraphs or controls, and never the only carrier of meaning. Geist Mono has no italic: do not italicize identifiers or code. |
 | Second typeface | Not permitted without an approved deviation. Hierarchy comes from size and weight within Geist. |
 | Delivery | Self-hosted with the application (section 9). Never rely on a font installed on the device. |
 
@@ -151,33 +160,33 @@ Choose the level from the document outline, then apply the role. The level and t
 | Element | Role | Current value | Status |
 |---|---|---|---|
 | Page title | `headline-lg` | fluid 28–38 px, 300 | Conforms (now in rem) |
-| Page subtitle | `body-sm` | 13.5 px | Migrate |
+| Page subtitle | `body-sm` | 13 px | Conforms (was 13.5 px) |
 | Breadcrumbs | `caption` (current page: `label-sm`) | 12 px | Conforms |
 | Section heading `.sec-h` | `title-md` | 15 px, 600 | Conforms |
 | Card title | `title-sm` | 14 px, 600 | Conforms |
-| Modal title | `title-lg` | 17 px | Migrate |
+| Modal title | `title-lg` | 16 px, 600 | Conforms (was 17 px) |
 | Drawer title | `title-lg` | 16 px, 600 | Conforms |
-| Sign-in heading | `title-lg` | 16.5 px | Migrate |
+| Sign-in heading | `title-lg` | 16 px | Conforms (was 16.5 px) |
 | Paragraph, default | `body-md` | 14 px / 1.45 | Conforms |
-| Help article | `body-lg`, max 72ch | 14.5 px / 1.65 | Migrate |
+| Help article | `body-lg`, max 72ch | 15 px / 1.65 | Conforms (was 14.5 px) |
 | Form input text | `body-md` | 14 px | Conforms |
-| Field label | `label-md` | 12.5 px | Migrate |
+| Field label | `label-md` | 13 px | Conforms (was 12.5 px) |
 | Field help | `body-sm` (`--fs-help`) | 13 px | Conforms |
 | Field error | `caption` with icon | 12 px | Conforms |
 | Button | `label-lg`; small button `label-md` | 14 / 13 px, 500 | Conforms |
 | Tab, segmented control | `label-md` | 13 px, 500 | Conforms |
-| Sidebar navigation item | `label-md` (active: `label-md-em`) | 13.5 px | Migrate |
-| Menu and command palette item | `label-md` | 13.5 px | Migrate |
+| Sidebar navigation item | `label-md` (active: `label-md-em`) | 13 px | Conforms (was 13.5 px) |
+| Menu and command palette item | `label-md` | 13 px | Conforms (was 13.5 px) |
 | Table cell | `body-sm`, tabular figures for numbers | 13 px | Conforms |
 | Table column header | `label-sm-em` | 12 px, 600 | Conforms |
 | Chip, badge, tag, count | `label-sm` | 12 px | Conforms |
-| KPI label | `overline` (tile) or `label-md` (strip) | 12 / 12.5 px | Migrate 12.5 px |
+| KPI label | `overline` (tile) or `label-md` (strip) | 12 / 13 px | Conforms (was 12.5 px) |
 | KPI value | `figure-xl` / `figure-lg` | 36 / 30 px, 300 | Conforms |
 | KPI supporting text | `caption` | 12 px | Conforms |
 | Audit-log timestamp, hash, id | `mono-sm` | `.mono` | Conforms |
-| One-time code input | `title-lg` size in Geist Mono, or deviation for 18 px | 18 px | Migrate or record deviation |
+| One-time code input | 18 px, recorded deviation | 18 px | Deviation (DESIGN_SYSTEM.md): six digits read at a glance |
 
-"Migrate" items are listed in the legacy baseline of the conformance test (section 10) and move at the module's next UI change.
+The values marked "was" moved to their role after the visual review of 20 December 2026.
 
 ### Readability
 
@@ -316,9 +325,9 @@ A module that cannot meet a requirement records a deviation in `DESIGN_SYSTEM.md
 
 ### Conformance and migration
 
-New and changed UI uses roles only. Existing values outside the scale are listed with their counts in `LEGACY_SIZES` and `LEGACY_WEIGHTS` in `tests/unit/typography.test.ts`. The counts may fall, never rise: a module that touches its UI moves its legacy sizes to roles and lowers the count in the same pull request. A new off-scale size fails the build. Design and code reviews check that only roles are used.
+New and changed UI uses roles only. A new off-scale size or weight fails the build. Design and code reviews check that only roles are used.
 
-Baseline at adoption (20 December 2026): 125 legacy size uses (84 at 12.5 px, 21 at 13.5 px, 10 at 18 px, 5 at 17 px, 2 at 24 px, and one each at 14.5, 16.5 and 21 px) and 3 uses of weight 700.
+At adoption (20 December 2026) Selvara had 125 font-size uses outside the scale (84 at 12.5 px, 21 at 13.5 px, 10 at 18 px, 5 at 17 px, 2 at 24 px, and one each at 14.5, 16.5 and 21 px) and 3 uses of weight 700. After the visual review all were moved to roles in one release: 12.5 and 13.5 px to 13 px, 14.5 px to 15 px, 16.5, 17 and 18 px to 16 px, 21 px to 20 px, 24 px to 26 px, 700 to 600. The only remaining exception is the one-time-code inputs (three uses of 18 px), listed in `LEGACY_SIZES` in `tests/unit/typography.test.ts` and recorded as a deviation. That count may fall, never rise.
 
 ---
 
@@ -332,24 +341,24 @@ Residual risk is low except for accessibility, which each module must still prov
 | Tampered or substituted font files (supply chain) | Official source; SHA-256 recorded and checked by the test; code-owner review | **Low** |
 | Licence non-compliance (legal) | OFL text shipped beside the files; licence hash checked | **Low to medium** until Geist is listed in the third-party notices (open item 4) |
 | Inaccessible text (legal, reputational; customers' procurement and accessibility reviews) | rem units, 200% test, 12 px floor, contrast tokens, light weight limited to large sizes | **Medium** until each module is tested at 200% with real content. The standard enables conformance; it does not prove it. |
-| Inconsistent type across modules (operational, brand) | Single token source, generated classes, ratchet test | **Medium**, falling to **low** as the 125 legacy uses migrate |
-| Browser default bold (700) on `<b>`, `<strong>` and unstyled headings | Not yet treated (open item 2) | **Low**: cosmetic, but outside the weight rule |
+| Inconsistent type across modules (operational, brand) | Single token source, generated classes; all legacy sizes migrated; conformance test blocks new ones | **Low** |
+| Mixed Geist releases: italic from 1.10.0, upright files from an unrecorded earlier release (operational) | Visually reviewed together and approved; hashes recorded | **Low**: metrics may differ slightly between upright and italic (open item 7) |
 | Arabic and Urdu users get a system fallback face (operational, market) | Out of scope for 1.0 (open item 1) | **Accepted** until a customer or market needs it |
 
-Management risk acceptance is needed for the two medium items, with owners and target dates for the migration and the 200% testing.
+Management risk acceptance is needed for the medium item, with an owner and a target date for 200% testing of each module.
 
 ---
 
 ## 12 Open items
 
-Seven items remain before the standard is complete.
+Five items remain open; items 2 and 3 were closed by the visual review of 20 December 2026.
 
 1. **Arabic and Urdu.** Needed before Selvara serves GCC or Pakistan users in their own language. Expected approach: bundle Noto Sans Arabic and Noto Nastaliq Urdu (both OFL), right-to-left layout rules, and taller line heights for Nastaliq.
-2. **Default bold.** `b`, `strong` and headings without a rule render at the browser's bold (700). Proposal: set them to 600 in `portal.css`, after a visual check.
-3. **Italic.** The bundled Geist files are upright only, so italic placeholders are synthesized obliques. Geist 1.10.0 (the official `geist` npm package) includes a variable italic, `Geist-Italic[wght].woff2` (73 KB, SHA-256 `8f9705d0…9e68`). Decide whether to bundle it, hash-recorded like the other files, or remove italic. The visual review shows both options.
+2. ~~**Default bold.**~~ Closed: `b`, `strong` and headings render at 600 (Design System Owner decision, 20 December 2026).
+3. ~~**Italic.**~~ Closed: Geist 1.10.0 variable italic bundled as `Geist-Italic-Variable.woff2`, SHA-256 `8f9705d0a8cec531072ca8e62fe5409f1ed8142ab7427f312b47035acf0a9e68`, from the official `geist` npm package; its licence text is identical to `OFL-Geist.txt` (Design System Owner decision, 20 December 2026).
 4. **Third-party notices.** Add Geist and Geist Mono (OFL 1.1, © 2023 Vercel, in collaboration with basement.studio) to `THIRD_PARTY_NOTICES.md` through `.github/scripts/generate-notices.mjs`, which covers npm dependencies only today.
 5. **`data:` in `font-src`.** Information Security to confirm why it is needed (for example fonts embedded in PDFs shown in the viewer) and remove it if not. The file is protected and needs explicit approval to change.
-6. **Owner and approvers.** Names to be added before approval.
+6. **Owner and approvers.** The Design System Owner has signed off the visual review; names of all three, and the second approver's sign-off, to be recorded before approval.
 7. **Geist release.** The bundled `Geist-Variable.woff2` and `GeistMono-Variable.woff2` do not match the files of Geist 1.10.0, the current release, so the version in use is unrecorded. Identify it (or adopt 1.10.0 through change control, after a visual check) and record it beside the hashes.
 
 ---
@@ -391,4 +400,4 @@ DS-TYP-001 adopts the Material 3 scale in Roboto for web and mobile products. Se
 
 ---
 
-SEL-TYP-001 Selvara typography standard · Version 1.0.0 · Draft for approval · Internal. Source of truth: `front-end/src/styles/typography.tokens.json` and this document.
+SEL-TYP-001 Selvara typography standard · Version 1.1.0 · Draft for approval · Internal. Source of truth: `front-end/src/styles/typography.tokens.json` and this document.

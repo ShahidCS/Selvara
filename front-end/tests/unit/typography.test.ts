@@ -25,18 +25,13 @@ const code = files.filter((f) => /\.(tsx?|jsx?)$/.test(f));
 const sha = (p: string) => createHash("sha256").update(fs.readFileSync(path.join(FE, p))).digest("hex");
 const norm = (v: string) => v.trim().replace(/^["'`]|["'`]$/g, "").replace(/^0\./, ".");
 
-/* Font sizes in use before the standard (1 December 2026 baseline), outside the scale. Migrate them to a role; when a count falls, lower it here. */
+/* Font sizes outside the scale that are still allowed. The 125 legacy uses were moved to roles after the visual review (Design System Owner
+   sign-off, 20 December 2026). What remains is a recorded deviation (DESIGN_SYSTEM.md): the one-time-code inputs keep 18px so the six digits
+   read clearly. A count may fall, never rise. */
 const LEGACY_SIZES: Record<string, number> = {
-  ".78125rem": 84, // 12.5px: field labels, KPI labels, notes -> label-md (13px)
-  ".84375rem": 21, // 13.5px: nav, menus, timeline -> label-md or body-md
-  "1.125rem": 10, // 18px: one-time-code inputs, My Queue heading -> title-lg; OTP entry may keep 18px by deviation
-  "1.0625rem": 5, // 17px: modal titles -> title-lg
-  "1.5rem": 2, // 24px: framework kind figure, focus figures -> figure-md
-  "1.03125rem": 1, // 16.5px: sign-in heading -> title-lg
-  "1.3125rem": 1, // 21px: legacy .kpi .v -> figure-sm
-  ".90625rem": 1, // 14.5px: help article body -> body-lg
+  "1.125rem": 3, // 18px: one-time-code inputs in features/auth/AuthPanels.tsx (deviation)
 };
-const LEGACY_WEIGHTS: Record<string, number> = { "700": 3 }; // vendor tile initials, preview marks, one more: move to 600
+const LEGACY_WEIGHTS: Record<string, number> = { "700": 0 };
 
 /* Values that are not literal sizes but are allowed: relative sizes, inheritance, tokens, and the avatar initials (sized from the avatar, in px). */
 const isRelative = (v: string) => /^[0-9.]+em$/.test(v) || v === "inherit" || /^var\(--(type-[a-z0-9-]+-size|fs-help)\)$/.test(v);
@@ -120,6 +115,18 @@ describe("SEL-TYP-001 typography standard", () => {
     for (const f of code) fs.readFileSync(f, "utf8").split("\n").forEach((l, i) => { for (const m of l.matchAll(/fontWeight\s*:\s*([^,}]+)/g)) check(`${rel(f)}:${i + 1}`, m[1]); });
     expect(bad).toEqual([]);
     expect(w700).toBeLessThanOrEqual(LEGACY_WEIGHTS["700"]);
+  });
+
+  it("bold and headings use 600, never the browser's 700", () => {
+    const portal = fs.readFileSync(path.join(SRC, "styles/portal.css"), "utf8");
+    expect(portal).toMatch(/b,strong\{font-weight:600\}/);
+    expect(portal).toMatch(/h1,h2,h3,h4,h5,h6\{font-weight:600\}/);
+  });
+
+  it("italic text has a real italic face (no synthesized italic)", () => {
+    const portal = fs.readFileSync(path.join(SRC, "styles/portal.css"), "utf8");
+    const italicFaces = [...portal.matchAll(/@font-face\s*\{[^}]*font-style:italic[^}]*\}/g)].map((m) => m[0]);
+    expect(italicFaces.some((f) => f.includes('font-family:"Geist"') && f.includes(`/${tokens.fonts.sansItalic.file.replace("public/", "")}`))).toBe(true);
   });
 
   it("no font-size clamp() or calc() has a px end point (it would not follow the browser's text size)", () => {
