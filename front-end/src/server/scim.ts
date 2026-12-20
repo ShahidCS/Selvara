@@ -33,6 +33,7 @@ import { approvalsView, governanceIn, invalid, membersOf, missing, namesOf, ok, 
 import { pendingOf, registerFourEyes } from "./ws/foureyes";
 import { endSessions, offboardIn } from "./ws/people";
 import { WsConflict, type Actor, type WsTx } from "./ws/store";
+import { seatRefusalAsCompany } from "./seats";
 
 export const SCIM_KIND = "scim.token";
 const TTL = 24 * 3600_000;
@@ -114,7 +115,7 @@ export function scimAdminRoutes(h: WsHelpers) {
     if (!ssoEntitled(await billingAccountOf(d, { tenantId: c.actor.tenantId, id: c.actor.id }))) refuse(SSO_PLAN_REFUSED);
     if (!(await editor(d, c.actor))) refuse(SETTINGS_WHO);
     const label = txt(r.body.label, 100); const days = Number(r.body.days);
-    const ips = (Array.isArray(r.body.ips) ? r.body.ips : []).slice(0, SCIM_IPS_MAX + 1).map((x) => str(x, 40).trim()).filter(Boolean);
+    const ips = (Array.isArray(r.body.ips) ? r.body.ips : []).slice(0, SCIM_IPS_MAX + 1).map((x) => str(x, 50).trim()).filter(Boolean);
     const bad = tokenRequestBlock(label, days, ips); if (bad) invalid(bad);
     return tx(d, c.actor, async (t) => {
       await sweepTokens(t);
@@ -318,6 +319,7 @@ export function scimRoutes() {
     // the identity: an existing account is linked; one that was never approved anywhere gets a password nobody knows first (its chooser is not proven)
     let prof = await d.store.profileByEmail(inp.userName); let createdIdentity = false;
     if (prof && (await d.dir.platformRole(prof.id))) return scimRes(409, "This address belongs to a Selvara staff account and cannot be provisioned.", "uniqueness");
+    if (inp.active && !(prof && (await d.dir.membership(a.tenantId, prof.id))?.status === "Active")) { const full = await seatRefusalAsCompany(d, a.tenantId, "member"); if (full) return scimRes(409, full); } // gap G4
     if (!prof) {
       try { const id = await d.auth.createUser(inp.userName, unknowable(), inp.displayName); await d.store.insertProfile({ id, email: inp.userName, person: inp.displayName, status: "Active", requestedAt: d.now(), decidedBy: a.name, reason: "Provisioned by the identity provider" }); createdIdentity = true; }
       catch { prof = await d.store.profileByEmail(inp.userName); if (!prof) return scimRes(409, "The account is being created by another call. Try again.", "uniqueness"); }
@@ -363,6 +365,7 @@ export function scimRoutes() {
       return ok(userResource(await rename(d, a, after, next), scimBase(d)));
     }
     if (!cur.active && next.active) {
+      const full = await seatRefusalAsCompany(d, a.tenantId, "member"); if (full) return scimRes(409, full); // gap G4: the plan's seats
       const joined = await d.dir.provisionMember(a.tenantId, id, d.now(), audited(a, "member.provisioned", `${cur.displayName} <${cur.userName}> restored as Member (SCIM)`, d.now()));
       await d.ws.tx(a, d.now(), async (t) => {
         for (const x of (await t.find<ScimHeld>("scim-held", {}, { limit: 500 })).filter((h) => h.data.userId === id)) { await t.remove("scim-held", x.id, x.version); await t.audit("scim.held.superseded", `${x.data.person} <${x.data.userName}> (${x.id}): the identity provider reactivated the user`, "Access"); }

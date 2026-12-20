@@ -16,7 +16,7 @@ export const PWD_RULES: Rule[] = [
   { text: "Refused if it contains the person's name, email or company name, or is a repeated character or simple sequence" },
   { text: "Unicode normalised (NFKC) before checking; strength feedback is advice only" },
   { text: "No scheduled expiry and no password-history rule: a change is required only on evidence of compromise" },
-  { text: "Stored by Supabase Auth as a salted hash, never in Selvara's own tables (algorithm and cost to be confirmed with the vendor, VC-31)" },
+  { text: "Stored by Supabase Auth as a salted hash, never in Selvara's own tables (bcrypt; the cost in use is measured on the project in production, VC-31)" },
   { text: "Argon2id with a pepper held in a hardware security module", planned: true },
 ];
 export const AUTH_RULES: Rule[] = [

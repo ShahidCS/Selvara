@@ -2,6 +2,7 @@
    elevation (reason, ticket, 60 minutes at most) changes anything, and every company change is a request another super admin approves
    (docs/security/SOD_MATRIX.md sections 2 and 3). The database checks the elevation again for the company functions (migration 0006).
    Registered into core.ts's route table through `adminRoutes`, which receives core's helpers (no import cycle). */
+import { credentialVerdicts } from "@/lib/credentialStorage";
 import { scalarText } from "@/server/text";
 import { sendMail } from "./mail";
 import { approvalBlock, companyBlock, elevationBlock, reasonBlock } from "@/lib/rules";
@@ -14,6 +15,8 @@ import { ASSIST_REFUSED, elevationSession, GOVERNANCE_KIND, REINVITE_KIND, type 
 import { applyGroup8, group8Check } from "./admin8";
 import { openClosure, pstoreOf as closurePstore } from "./closure";
 import { logSecurityEvent } from "./errors";
+import { endUncoveredSessions, enforceBlock } from "./sso/enforce";
+import { flagGovernanceChange } from "./ws/audits";
 import { verifyAssertion } from "@/lib/webauthn";
 import { EXPECTED_HEAD_FORMAT, anchorText, chainText, parseExpectedHead } from "@/lib/auditHead";
 import { ISO_DAY, REFUSAL_TEXT, checkpointLineText } from "@/lib/auditCheckpoint";
@@ -242,7 +245,17 @@ export function adminRoutes(h: AdminHelpers): Record<string, H> {
     let after: (() => Promise<void>) | undefined; // set again if the decision is retried; run only once it has committed
     const out = await d.plat.decideApproval(actor, id, decision === "approve", why, d.now(), log(d, r, c), async (q, a, by) => { after = await applyGroup8(d, q, a, by, { id: c.p.id, name: c.p.person, ip: r.ip }, checked); });
     if (out.ok && after) await after().catch(() => undefined); // never fails the committed decision (sendMail logs its own failures)
+    // gap G4: a tier or lock change during an engagement's covered period is flagged to its auditors
+    if (out.ok && decision === "approve" && row?.kind === GOVERNANCE_KIND && typeof row.payload.companyId === "string") await flagGovernanceChange(d, row.payload.companyId, `Selvara changed the plan tier or locks: ${row.title}`).catch(() => undefined);
     return outcome(out);
+  });
+
+  /* ---------- credential storage (gap G5; ADR-006 VC-31 and VC-32; migration 0045) ---------- */
+  /** How Supabase Auth stores passwords and authenticator secrets on this project, counted by shape, with the verdicts. Super admins; read only. */
+  const credentialStorage = staff(async (d, _r, c) => {
+    if (c.a.role !== "super") return err(403, "Not permitted.");
+    const rows = await d.plat.credentialStorage(c.p.id);
+    return ok({ at: d.now(), rows, verdicts: credentialVerdicts(rows) });
   });
 
   /* ---------- platform-assisted approval (decision 4, migration 0034; SOD_MATRIX section 23) ---------- */
@@ -263,9 +276,14 @@ export function adminRoutes(h: AdminHelpers): Record<string, H> {
     const row = (await d.plat.assistRequests(c.p.id, d.now())).find((x) => x.id === id);
     if (!row) return err(404, ASSIST_REFUSED["not-found"].error);
     const approve = decision === "approve";
+    // Migration 0043: requiring single sign-on is checked as when a company admin approves it (an active connection an admin signed in
+    // through, a break-glass admin, the plan); switching it off needs none of that.
+    if (approve && row.kind === "team-setting" && row.detail.key === "sso.enforce" && row.detail.to !== "off") { const b = await enforceBlock(d, row.tenantId, r.ip); if (b) return err(409, b); }
     const out = await d.plat.assistDecide(c.p.id, id, approve, why, d.now(),
       h.entry(d, r, c.p, c.a, approve ? "platform.assist.approved" : "platform.assist.rejected", `${row.ref}: ${row.title} (${id}); reason: ${why}`));
     if (out !== "ok") return err(ASSIST_REFUSED[out].code, ASSIST_REFUSED[out].error);
+    if (approve && row.kind === "team-setting" && row.detail.key === "sso.enforce" && row.detail.to !== "off") await endUncoveredSessions(d, row.tenantId, r.ip); // gap G2
+    if (approve && row.kind === "team-setting") await flagGovernanceChange(d, row.tenantId, `${row.title} (decided by Selvara platform staff)`).catch(() => undefined); // gap G4
     await d.store.insertNotice({ id: h.randomId(9), userId: row.requestedBy, at: d.now(), text: `Selvara platform staff ${approve ? "approved" : "rejected"} your request: ${row.title}.` }).catch(() => undefined);
     return ok({ status: approve ? "Approved" : "Rejected" });
   });
@@ -413,7 +431,7 @@ export function adminRoutes(h: AdminHelpers): Record<string, H> {
     "GET admin/audit/checkpoints": checkpointList, "GET admin/audit/checkpoints/:date": checkpointGet, "POST admin/audit/checkpoints/verify": checkpointVerify,
     "GET admin/elevation": elevationGet, "POST admin/elevation/challenge": elevationChallenge, "POST admin/elevation": elevationStart, "POST admin/elevation/end": elevationEnd,
     "GET admin/companies": companyList, "POST admin/companies": companyCreate, "GET admin/companies/:ref/governance": governanceGet, "POST admin/companies/:ref/governance": governanceRequest, "POST admin/companies/:ref/:action": companyAction,
-    "GET admin/assisted-requests": assistList, "POST admin/assisted-requests/:id/:decision": assistDecide, "GET admin/approvals": approvalList, "POST admin/approvals/:id/:decision": approvalDecide, "GET admin/audit": auditList, "POST admin/audit/verify": auditVerify,
+        "GET admin/security/credential-storage": credentialStorage, "GET admin/assisted-requests": assistList, "POST admin/assisted-requests/:id/:decision": assistDecide, "GET admin/approvals": approvalList, "POST admin/approvals/:id/:decision": approvalDecide, "GET admin/audit": auditList, "POST admin/audit/verify": auditVerify,
     "GET admin/audit/ropa": ropaGet, "GET admin/audit/export-requests": exportList, "POST admin/audit/export-requests": exportRequest, "POST admin/audit/export-requests/:id/download": exportDownload,
     "POST admin/audit/export-requests/:id/withdraw": exportWithdraw,
   };

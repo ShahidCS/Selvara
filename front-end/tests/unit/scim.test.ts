@@ -128,8 +128,22 @@ describe("the SCIM rules (lib/scim.ts)", () => {
     expect(tokenRequestBlock("", 90, [])).toMatch(/label/);
     expect(tokenRequestBlock("Okta", 30, [])).toMatch(/90, 180, 365/);
     expect(tokenRequestBlock("Okta", 90, ["203.0.113.0/24", "198.51.100.7"])).toBeNull();
-    expect(tokenRequestBlock("Okta", 90, ["203.0.113.5/24"])).toMatch(/not an IPv4/);
-    expect(tokenRequestBlock("Okta", 90, ["2001:db8::1"])).toMatch(/not an IPv4/);
+    expect(tokenRequestBlock("Okta", 90, ["203.0.113.5/24"])).toMatch(/host bits must be zero/);
+    // gap G3: wider IPv4 networks up to /16, and IPv6 up to /32
+    expect(tokenRequestBlock("Okta", 90, ["2001:db8::1", "198.51.96.0/20", "2001:db8:1200::/40", "203.0.0.0/16"])).toBeNull();
+    expect(tokenRequestBlock("Okta", 90, ["198.0.0.0/15"])).toMatch(/too wide: an IPv4 network is at most \/16/);
+    expect(tokenRequestBlock("Okta", 90, ["2001::/16"])).toMatch(/too wide: an IPv6 network is at most \/32/);
+    expect(tokenRequestBlock("Okta", 90, ["0.0.0.0/0"])).toMatch(/too wide/);
+    expect(tokenRequestBlock("Okta", 90, ["2001:db8::1::2"])).toMatch(/not an IPv4 or IPv6/);
+    expect(tokenRequestBlock("Okta", 90, ["198.51.100.07"])).toMatch(/not an IPv4 or IPv6/);
+    expect(ipAllowed(["198.51.96.0/20"], "198.51.111.250")).toBe(true);
+    expect(ipAllowed(["198.51.96.0/20"], "198.51.112.1")).toBe(false);
+    expect(ipAllowed(["2001:db8:1200::/40"], "2001:db8:12ff:ffff::9")).toBe(true);
+    expect(ipAllowed(["2001:db8:1200::/40"], "2001:db8:1300::1")).toBe(false);
+    expect(ipAllowed(["2001:db8::1"], "2001:0db8:0000:0000:0000:0000:0000:0001")).toBe(true);
+    expect(ipAllowed(["203.0.113.0/24"], "::ffff:203.0.113.9")).toBe(true); // IPv4-mapped, as a dual-stack server reports it
+    expect(ipAllowed(["203.0.113.0/24"], "2001:db8::cb00:7109")).toBe(false); // IPv6 never matches an IPv4 entry
+    expect(ipAllowed(["203.0.113.0/24"], "not-an-address")).toBe(false);
     expect(ipAllowed([], "203.0.113.9")).toBe(true);
     expect(ipAllowed(["203.0.113.0/24"], "203.0.113.9")).toBe(true);
     expect(ipAllowed(["203.0.113.0/24"], "203.0.114.9")).toBe(false);

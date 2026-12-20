@@ -72,9 +72,11 @@ Option **B**.
 | V-006-6 | Tenant switch to an SSO-enforced tenant from a password session returns `sso_required`; session id rotates on switch. |
 | V-006-7 | Platform elevation without a fresh passkey assertion is refused. |
 | V-006-8 | Documentation check closes A-40/A-41 (Supabase SAML plan and limits, MFA factors, recovery codes). Rev P5c: documentation read on 2026-12-09 (see Context); A-40 holds. Still open: the SAML provider limit per project (A-41), VC-31 cost factor and VC-32 TOTP secret protection, which need Supabase support or a test. |
+| V-006-9 | (Gap G5, 2026-12-19) VC-31 and VC-32 are measured on each project instead of asked of the vendor: migration 0045 `platform_credential_storage()` counts password hashes by bcrypt cost and verified TOTP secrets by stored shape (counts only), shown to platform super admins in Admin Console › Platform Security. VC-31 holds at cost 10 or more (ASVS 2.4.4 minimum). VC-32 holds only if every secret is encrypted; if any is plain, decision 8's AG-14 fallback applies, which re-enrols every person and is an owner decision. |
 
 ## Revision notes
 
 | Rev | Date | Change | Source |
 |---|---|---|---|
 | P5c | 2026-12-09 | Context replaces the "to verify" Supabase list with the vendor-page results of 2026-12-09 (SAML on Pro and Team; custom OIDC GA; MFA TOTP and phone only; passkeys pre-GA; Auth Hooks Beta). Decision 8 added: Selvara-side passkeys, WebAuthn and recovery codes stay (A-40 holds); phone MFA not used; TOTP depends on VC-32. Fallback and V-006-8 annotated. Option B is unchanged; the owner re-accepts the amended text (RA3-02). Note: Supabase SAML on Pro means the Team uplift for SAML may be unnecessary (2H H-C recompute); Selvara's own plan rule (SSO Enterprise-only, ADR-020) is unaffected. | VC-06, VC-29, VC-31, VC-32; A-40; assumptions-log second and third passes; P5-crosscheck-2026-12-09 Part 1 |
+| G5 | 2026-12-19 | V-006-9 added: VC-31 and VC-32 measured on the project (migration 0045) rather than left to a vendor answer. Decision 8 unchanged: TOTP stays with Supabase Auth while the measurement shows every secret encrypted. | Gap G5 |

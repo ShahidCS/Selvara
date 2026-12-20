@@ -44,7 +44,7 @@ import { ROPA_KINDS } from "@/lib/ropaRegister";
 import { ROPA_KIND, type RopaActivity } from "./ropa";
 import { createIssueIn } from "./issues";
 import type { RiskSnapshot } from "./risk";
-import { WsRefused, type Actor, type CompanyAuditEntry, type Rec, type WsTx } from "./store";
+import { WsRefused, isoUtc, type Actor, type CompanyAuditEntry, type Rec, type WsTx } from "./store";
 import { EXPECTED_HEAD_FORMAT, anchorText, chainText, headCsvLine, parseExpectedHead } from "@/lib/auditHead";
 import { REFUSAL_TEXT, checkpointLineText, lineReason } from "@/lib/auditCheckpoint";
 import { verifyHere } from "../checkpoint";
@@ -89,6 +89,26 @@ export interface Audit {
   /** GAP-021: the risk register snapshots management shared with this engagement (missing: none). */ sharedSnapshots?: string[];
   /** GAP-071: the period of the company audit log shared with this engagement's auditor (missing: none of it). */ logShare?: LogShare;
   /** The latest stage move short of Complete, so its Undo can put it back (who made it, by user id). Cleared by the undo. */ lastAdvance?: { from: string; to: string; byId: string };
+  /** Gap G4 (review section 13.2): governance setting changes made during the period the engagement covers, flagged for its auditors. */
+  governanceChanges?: { at: string; text: string }[];
+}
+/** Gap G4: records a change of the company's governance settings on every engagement whose covered period (Type I: its day; Type II: from
+ *  and to) includes today, so its auditors see it with the engagement, and tells the assigned auditors whose access is live. Audited per
+ *  engagement (`audit.governance.flagged`). Runs as System after the change committed; returns how many engagements were flagged. */
+export async function flagGovernanceChange(d: Deps, tenantId: string, text: string): Promise<number> {
+  const sys: Actor = { id: "", name: "System", role: "system", tenantId, ip: "system" };
+  return d.ws.tx(sys, d.now(), async (t) => {
+    const today = isoDayOf(t.now); let n = 0;
+    for (const rec of await t.list<Audit>("audit")) {
+      const a = rec.data; if (!a.periodFrom || a.periodFrom > today || (a.periodTo ?? a.periodFrom) < today) continue;
+      const next: Audit = { ...a, governanceChanges: [...(a.governanceChanges ?? []), { at: isoUtc(t.now), text: text.slice(0, 400) }].slice(-500) };
+      await t.update("audit", a.id, next, rec.version); n++;
+      await t.audit("audit.governance.flagged", `${a.id} ${a.name}: governance changed during the period it covers (${text.slice(0, 200)})`, "Audit");
+      if (live(a, today, t.now)) for (const id of [a.access.auditorId, ...teamOf(a).map((m) => m.auditorId)].filter((x): x is string => !!x))
+        await t.notify(id, `${a.name}: the company changed a governance setting during the period your engagement covers. See the engagement's Governance changes.`);
+    }
+    return n;
+  });
 }
 const manageBlock = (role: string) => roleBlock(role, "managing an audit", "admin", "owner");
 const stamp = (ms: number) => new Date(ms).toISOString().slice(0, 16).replace("T", " "); // the same form as a snapshot's `at`

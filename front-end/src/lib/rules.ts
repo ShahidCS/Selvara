@@ -77,9 +77,14 @@ export const DESIGNATION_LABEL: Record<Designation, string> = { owner: "Company 
 export const isDesignation = (v: unknown): v is Designation => v === "owner" || v === "deputy";
 /** The approver role of a request the platform decides (approver_roles {platform}): no membership holds it, so no company member can vote. */
 export const PLATFORM_APPROVER = "platform";
-/** People decisions only (decision 5): workspace configuration is never decided by the platform. */
+/** People decisions only (decision 5): workspace configuration is never decided by the platform, except the settings below (0043). */
 export const ASSIST_KINDS = ["team-invite", "team-role", "team-owner"] as const;
 export const isAssistKind = (k: string): boolean => (ASSIST_KINDS as readonly string[]).includes(k);
+/** Migration 0043: the one setting the platform decides for a company with one admin (every change of it is four-eyes). */
+export const ASSISTED_SETTINGS = ["sso.enforce"] as const;
+export const isAssistedSetting = (key: string): boolean => (ASSISTED_SETTINGS as readonly string[]).includes(key);
+/** Whether the platform may decide this request: a people decision, or a change of an assisted setting (team-setting). */
+export const isAssistRequest = (a: { kind: string; payload: Record<string, unknown> }): boolean => isAssistKind(a.kind) || (a.kind === "team-setting" && isAssistedSetting(String(a.payload.key ?? "")));
 export const isAssisted = (approverRoles: readonly string[]): boolean => approverRoles.includes(PLATFORM_APPROVER);
 export const ASSISTED_NOTE = "Your company has no second admin who could approve this, so Selvara platform staff decide it. They see only this request, never your workspace. Invite a second admin to decide these yourselves.";
 /** A request the company cannot decide itself (configuration with one admin): where to go next. */

@@ -205,7 +205,8 @@ export function setUploadLimit(mb: number) {
 /* ---------- production (NEXT_PUBLIC_API_MODE=http): the company's data from the server ---------- */
 /** A member of the session's company. Production: GET /team/members (company admins only; the server scopes it to the session's company). */
 export interface MemberRow { id: string; name: string; email: string; role: string; status: "Pending" | "Active" | "Suspended"; since: number; /** The signed-in admin's own row. */ me?: boolean;
-  /** Company Owner or deputy (migration 0034): a designation on an active admin. */ designation?: "owner" | "deputy" | null }
+  /** Company Owner or deputy (migration 0034): a designation on an active admin. */ designation?: "owner" | "deputy" | null;
+  /** Their manager's id (gap G4, migration 0044): told when their work is overdue. */ manager?: string | null }
 export const listMembers = () => apiFetch<MemberRow[]>("/team/members");
 /** The company's account lockout. Production: GET /team/settings. */
 export interface Lockout { preset: string; custom?: { attempts: number; minutes: number } }
@@ -313,6 +314,8 @@ export const ownerInfo = () => apiFetch<OwnerInfo>("/team/owner");
 export const setDeputy = (userId: string | null) => post<{ deputy: string | null }>("/team/deputy", { userId });
 /** The Company Owner asks to hand the role to another active admin: a third admin approves, or platform staff when there is none (`assisted`). */
 export const transferOwner = (userId: string, reason: string) => post<{ pending: true; id: string; assisted: boolean }>("/team/owner-transfer", { userId, reason });
+/** Gap G4: sets or clears a member's manager (any company admin; applies at once, audited). */
+export const setManager = (memberId: string, managerId: string | null) => post<{ manager: string | null }>(`/team/members/${encodeURIComponent(memberId)}/manager`, { managerId });
 export const changeRole = (memberId: string, role: string) => post<{ pending: boolean; id?: string; assisted?: boolean }>(`/team/members/${encodeURIComponent(memberId)}/role`, { role });
 export interface ApprovalItem { id: string; kind: string; title: string; requestedBy: string; status: "Pending" | "Approved" | "Rejected" | "Withdrawn" | "Expired"; createdAt: number; expiresAt: number; reason: string | null; votes: { by: string; at: number; reason: string }[]; mine: boolean; /** Why you cannot decide it (null: you may). */ block: string | null;
   /** Selvara platform staff decide it: the company had no second admin who could (migration 0034). */ assisted?: boolean }
@@ -335,12 +338,12 @@ export interface GovernanceSetting {
   options?: { value: string; label: string }[]; min?: number; max?: number; unit?: string; stricter?: "lower" | "higher";
   value: string | number; default: string | number; limit: string | number; locked: string | null; version: number;
   setBy: string | null; setAt: number | null; reason: string | null;
-  pending: { id: string; to: string | number; requestedBy: string; expiresAt: number } | null;
+  pending: { id: string; to: string | number; requestedBy: string; expiresAt: number; assisted?: boolean } | null;
 }
 export interface GovernanceInfo { tier: "standard" | "regulated"; canEdit: boolean; isOwner: boolean; delegates: string[]; settings: GovernanceSetting[] }
 export const governance = () => apiFetch<GovernanceInfo>("/team/governance");
 export const setGovernanceSetting = (key: string, value: string | number, reason: string) =>
-  post<{ pending: boolean; id?: string; value?: string | number }>(`/team/governance/${encodeURIComponent(key)}`, { value, reason });
+  post<{ pending: boolean; id?: string; value?: string | number; assisted?: boolean }>(`/team/governance/${encodeURIComponent(key)}`, { value, reason });
 export const setGovernanceDelegate = (userId: string, delegated: boolean) => post<{ delegates: string[] }>("/team/governance/delegates", { userId, delegated });
 
 /* Duties (migration 0037; SOD_MATRIX section 25): the duties each member's role gives, the extras added, and what is not in force. The server

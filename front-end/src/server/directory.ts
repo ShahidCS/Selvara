@@ -4,7 +4,7 @@
    MemoryDirectory is the stand-in for the server tests. */
 import { companyGovernanceOf, DEFAULT_PLATFORM, effective, labelOf, NO_GOVERNANCE, platformGovernanceOf, settingDef, validValue, withinLimit, withSetting, type CompanyGovernance, type PlatformGovernance, type SettingValue } from "@/lib/governance";
 import { resolveRetention, retentionDef, type RetentionSettings } from "@/lib/retention";
-import { approvalBlock, INVITE_TTL_H, isDesignation, successorOf, withdrawBlock, type Designation } from "@/lib/rules";
+import { approvalBlock, INVITE_TTL_H, isAssistedSetting, isDesignation, successorOf, withdrawBlock, type Designation } from "@/lib/rules";
 import { trustedNetBlock } from "@/lib/trustedNets";
 import { canHoldDuties, dutyChangeBlock, DUTY_LABEL, isDuty } from "@/lib/duties";
 import { guardStandIn } from "./connGuard";
@@ -16,7 +16,7 @@ import type { AuditRow, Store } from "./types";
 export interface Company { id: string; ref: string; name: string }
 export type MemberStatus = "Pending" | "Active" | "Suspended" | "Removed";
 export interface Membership { company: Company; role: string; status: MemberStatus }
-export interface MemberRow { userId: string; person: string; email: string; role: string; status: MemberStatus; since: number; decidedAt?: number; /** Company Owner or deputy (0034). */ designation?: Designation | null; /** Extra duties (0037). */ duties?: string[]; /** Last sign-in or session start (0038; UTC ms). */ lastActive?: number }
+export interface MemberRow { userId: string; person: string; email: string; role: string; status: MemberStatus; since: number; decidedAt?: number; /** Company Owner or deputy (0034). */ designation?: Designation | null; /** Extra duties (0037). */ duties?: string[]; /** Last sign-in or session start (0038; UTC ms). */ lastActive?: number; /** Their manager's user id (0044). */ manager?: string | null }
 export interface Lockout { preset: string; custom?: { attempts: number; minutes: number } }
 export type PlatformRole = "super" | "support";
 export type ApprovalStatus = "Pending" | "Approved" | "Rejected" | "Withdrawn" | "Expired";
@@ -124,6 +124,8 @@ export interface Directory {
   dutyFacts(tenantId: string, userId: string): Promise<{ role: string; duties: string[]; tier: string } | null>;
   /** Duties (0037): replaces a member's extra duties, only while they are still `from` and the member is active. */
   setDuties(tenantId: string, actorId: string, userId: string, from: string[], to: string[], at: number, entry: AuditRow): Promise<boolean>;
+  /** Gap G4 (0044): sets or clears an active member's manager when it is still `from`; false when the member or the value changed. */
+  setManager(tenantId: string, actorId: string, userId: string, from: string | null, to: string | null, at: number, entry: AuditRow): Promise<boolean>;
   /** Offboarding (production programme group 2): the active member leaves the company. Refused when they are its last admin. */
   removeMember(tenantId: string, actorId: string, userId: string, reason: string, at: number, entry: AuditRow): Promise<"ok" | "last-admin" | "not-active">;
   /** SSO phase S4 (SCIM, migration 0041): the company's identity provider adds the person, or restores them after they left, as a Member
@@ -163,7 +165,7 @@ export const auditArgs = (a: AuditRow) => {
   const rec = a.recordKind && a.recordId ? [a.recordKind, a.recordId] : [null, null];
   return [a.at, a.actor, a.action, a.target, a.cat, a.space, a.ip, a.tenantId ?? null, a.actorId ?? null, ...rec, a.onBehalfOf ?? null, a.changes && Object.keys(a.changes).length ? JSON.stringify(a.changes) : null];
 };
-const row = (r: Record<string, unknown>): MemberRow => ({ userId: String(r.user_id), person: String(r.person), email: String(r.email), role: String(r.role), status: r.status as MemberStatus, since: Number(r.created_ms), decidedAt: r.decided_ms == null ? undefined : Number(r.decided_ms), designation: isDesignation(r.designation) ? r.designation : null, duties: Array.isArray(r.duties) ? (r.duties as unknown[]).map(String) : [], ...(r.last_active_ms == null ? {} : { lastActive: Number(r.last_active_ms) }) });
+const row = (r: Record<string, unknown>): MemberRow => ({ userId: String(r.user_id), person: String(r.person), email: String(r.email), role: String(r.role), status: r.status as MemberStatus, since: Number(r.created_ms), decidedAt: r.decided_ms == null ? undefined : Number(r.decided_ms), designation: isDesignation(r.designation) ? r.designation : null, duties: Array.isArray(r.duties) ? (r.duties as unknown[]).map(String) : [], ...(r.last_active_ms == null ? {} : { lastActive: Number(r.last_active_ms) }), manager: r.manager == null ? null : String(r.manager) });
 
 export class PgDirectory implements Directory {
   constructor(private db: Db) {}
@@ -196,7 +198,7 @@ export class PgDirectory implements Directory {
   }
   async members(tenantId: string, actorId: string, status?: MemberStatus) {
     const r = await this.db.tx({ tenantId, userId: actorId }, (q) => q.query(
-      `select m.user_id, p.person, p.email, m.role, m.status, m.created_ms, m.decided_ms, m.designation, m.duties, m.last_active_ms from memberships m join profiles p on p.id = m.user_id
+      `select m.user_id, p.person, p.email, m.role, m.status, m.created_ms, m.decided_ms, m.designation, m.duties, m.last_active_ms, m.manager from memberships m join profiles p on p.id = m.user_id
        where m.tenant_id = $1 and ($2::text is null or m.status = $2) order by p.person limit ${LIMIT}`, [tenantId, status ?? null]));
     return r.map(row);
   }
@@ -430,6 +432,14 @@ export class PgDirectory implements Directory {
     void at;
     return this.db.tx({ tenantId, userId: actorId }, async (q) => {
       const r = await q.query("update memberships set duties = $4::text[] where tenant_id = $1 and user_id = $2 and status = 'Active' and duties = $3::text[] returning user_id", [tenantId, userId, from, to]);
+      if (r.length) await q.query(auditSql, auditArgs(entry));
+      return r.length === 1;
+    });
+  }
+  async setManager(tenantId: string, actorId: string, userId: string, from: string | null, to: string | null, at: number, entry: AuditRow) {
+    void at;
+    return this.db.tx({ tenantId, userId: actorId }, async (q) => {
+      const r = await q.query("update memberships set manager = $4 where tenant_id = $1 and user_id = $2 and status = 'Active' and manager is not distinct from $3::uuid returning user_id", [tenantId, userId, from, to]);
       if (r.length) await q.query(auditSql, auditArgs(entry));
       return r.length === 1;
     });
@@ -668,7 +678,7 @@ const plainDomain = (x: CompanyDomain & { tenantId: string }): CompanyDomain => 
 /** In-memory directory for the server tests. Audit entries go to the store's log, as the real one writes them to audit_log. */
 export class MemoryDirectory implements Directory {
   companies = new Map<string, Company & { status: "Active" | "Suspended" | "Closed" }>();
-  memberships: { tenantId: string; userId: string; role: string; status: MemberStatus; since: number; decidedAt?: number; decidedBy?: string; reason?: string; designation?: Designation | null; duties?: string[]; lastActive?: number; /** 0041 */ source?: string }[] = [];
+  memberships: { tenantId: string; userId: string; role: string; status: MemberStatus; since: number; decidedAt?: number; decidedBy?: string; reason?: string; designation?: Designation | null; duties?: string[]; lastActive?: number; /** 0041 */ source?: string; /** 0044 */ manager?: string | null }[] = [];
   staff = new Map<string, PlatformRole>();
   lockouts = new Map<string, Lockout>();
   /** Inside a workspace unit of work every call is refused as a second connection (connGuard.ts), except ending a membership and reading
@@ -723,7 +733,7 @@ export class MemoryDirectory implements Directory {
   async members(tenantId: string, _actorId: string, status?: MemberStatus) {
     const out: MemberRow[] = [];
     for (const m of this.memberships.filter((x) => x.tenantId === tenantId && (!status || x.status === status))) {
-      const p = await this.store.profileById(m.userId); if (p) out.push({ userId: m.userId, person: p.person, email: p.email, role: m.role, status: m.status, since: m.since, decidedAt: m.decidedAt, designation: m.designation ?? null, duties: [...(m.duties ?? [])], ...(m.lastActive === undefined ? {} : { lastActive: m.lastActive }) });
+      const p = await this.store.profileById(m.userId); if (p) out.push({ userId: m.userId, person: p.person, email: p.email, role: m.role, status: m.status, since: m.since, decidedAt: m.decidedAt, designation: m.designation ?? null, duties: [...(m.duties ?? [])], ...(m.lastActive === undefined ? {} : { lastActive: m.lastActive }), manager: m.manager ?? null });
     }
     return out.sort((a, b) => a.person.localeCompare(b.person));
   }
@@ -810,6 +820,11 @@ export class MemoryDirectory implements Directory {
     if (!m || JSON.stringify(m.duties ?? []) !== JSON.stringify(from)) return false;
     m.duties = [...to]; await this.store.audit(entry); return true;
   }
+  async setManager(tenantId: string, _actorId: string, userId: string, from: string | null, to: string | null, _at: number, entry: AuditRow) {
+    const m = this.memberships.find((x) => x.tenantId === tenantId && x.userId === userId && x.status === "Active");
+    if (!m || (m.manager ?? null) !== from || to === userId) return false;
+    m.manager = to; await this.store.audit(entry); return true;
+  }
   async setDeputy(tenantId: string, _actorId: string, userId: string | null, _at: number, entry: AuditRow) {
     const t = userId ? this.memberships.find((m) => m.tenantId === tenantId && m.userId === userId && m.role === "admin" && m.status === "Active" && !m.designation) : null;
     if (userId && !t) return false;
@@ -890,6 +905,13 @@ export class MemoryDirectory implements Directory {
       if (!from || !to) return null;
       from.designation = null; to.designation = "owner";
       return { action: "company.owner.transferred", target: `${p.fromName ?? ""} → ${p.toName ?? ""}` };
+    }
+    if (a.kind === "team-setting" && isAssistedSetting(String(p.key ?? ""))) { // as 0043: the setting is checked again, then written
+      try {
+        const def = settingDef(String(p.key))!; const r = applySettingApproval(a, this.governance.get(t) ?? NO_GOVERNANCE, this.govPlatform.get(t) ?? DEFAULT_PLATFORM, "", at);
+        this.governance.set(t, r.value);
+        return { action: "governance.setting.changed", target: `${def.label}: ${labelOf(def, p.from as SettingValue)} → ${labelOf(def, p.to as SettingValue)}; reason: ${String(p.reason ?? "")}` };
+      } catch (e) { if (e instanceof ApplyConflict) return null; throw e; }
     }
     return null;
   }

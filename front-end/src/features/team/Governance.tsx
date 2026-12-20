@@ -46,7 +46,7 @@ function SettingRow({ s, canEdit, onEdit }: { s: svc.GovernanceSetting; canEdit:
           Plan limit: {show(s.limit)}.{s.setBy && s.setAt ? ` Last changed by ${s.setBy}, ${utcMin(s.setAt)}.` : ""}
         </div>
         {s.locked !== null ? <div style={{ marginTop: 4 }}><Chip cls="info" icon="lock">Set by Selvara</Chip> Your plan fixes this value; it cannot be changed here.</div> : null}
-        {s.pending ? <div style={{ marginTop: 4 }}><Chip cls="warn" icon="clock">Pending</Chip> {s.pending.requestedBy} asked to change it to {show(s.pending.to)}; a second admin decides (Requests).</div> : null}
+        {s.pending ? <div style={{ marginTop: 4 }}><Chip cls="warn" icon="clock">Pending</Chip> {s.pending.requestedBy} asked to change it to {show(s.pending.to)}; {s.pending.assisted ? "Selvara platform staff decide, as the company has no second admin" : "a second admin decides"} (Requests).</div> : null}
       </div>
       {canEdit ? <button className="btn btn-secondary sm" disabled={s.locked !== null || !!s.pending} aria-label={`Change: ${s.label}`} onClick={onEdit}><Icon name="edit" />Change</button> : null}
     </li>
@@ -66,7 +66,7 @@ function SettingForm({ s, close }: { s: svc.GovernanceSetting; close: () => void
     setBusy(true);
     try {
       const r = await svc.setGovernanceSetting(s.key, to, reason.trim()); close(); bumpData();
-      L.toast(r.pending ? "Request sent: a second admin approves the looser value (Requests)" : `${s.label}: ${def ? labelOf(def, to) : val}`);
+      L.toast(r.pending ? (r.assisted ? "Request sent: with no second admin, Selvara platform staff decide it (Requests)" : "Request sent: a second admin approves it (Requests)") : `${s.label}: ${def ? labelOf(def, to) : val}`);
     } catch (e) { setErr(apiMessage(e, "Could not change the setting")); setBusy(false); }
   };
   return (

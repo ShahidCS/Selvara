@@ -2126,6 +2126,67 @@ describe.runIf(!!URL_)("tenant isolation in the database (row level security)", 
       expect((await plat.assistRequests(zed)).some((x) => x.id === net)).toBe(false);
       expect(await decide(zed, net, true)).toBe("not-found");
     });
+
+    it("0044: a member's manager is stored, read with the members, never the member themselves, and changed only from the value read", async () => {
+      expect(await dir.setManager(O, ola, mel, null, pat, now, log(ola)("member.manager.set", "Mel Shaw: manager Pat Lund"))).toBe(true);
+      expect((await dir.members(O, ola, "Active")).find((m) => m.userId === mel)!.manager).toBe(pat);
+      expect(await dir.setManager(O, ola, mel, null, quin, now, log(ola)("member.manager.set", "stale"))).toBe(false); // it is Pat now
+      expect(await code(admin.query("update public.memberships set manager = user_id where tenant_id = $1 and user_id = $2", [O, mel]))).toMatch(/memberships_manager_check/);
+      expect(await dir.setManager(O, ola, mel, pat, null, now, log(ola)("member.manager.cleared", "Mel Shaw: no manager"))).toBe(true);
+      expect((await dir.members(O, ola, "Active")).find((m) => m.userId === mel)!.manager).toBeNull();
+      expect((await entries("member.manager.set")).map((x) => x.target)).toEqual(["Mel Shaw: manager Pat Lund"]);
+    });
+
+    it("0045: credential storage is counted by shape for platform super admins, never a hash or a secret, and says when it cannot read", async () => {
+      await expect(plat.credentialStorage(ola)).rejects.toThrow(); // a company admin: platform super admins only
+      // this stand-in's auth tables have no password column and no factors table yet: unreadable, not a failure
+      expect(await plat.credentialStorage(zed)).toEqual([{ kind: "password", shape: "unreadable", n: 0 }, { kind: "totp", shape: "unreadable", n: 0 }]);
+      await admin.query("alter table auth.users add column if not exists encrypted_password text");
+      await admin.query("create table if not exists auth.mfa_factors (id uuid primary key, user_id uuid, factor_type text, status text, secret text)");
+      try {
+        const u = [randomUUID(), randomUUID(), randomUUID()];
+        for (const [i, id] of u.entries()) await admin.query("insert into auth.users (id, email, encrypted_password) values ($1, $2, $3)", [id, `cred${i}@company.example.test`, i < 2 ? `$2a$10$${"x".repeat(53)}` : `$2a$12$${"y".repeat(53)}`]);
+        await admin.query("insert into auth.mfa_factors values ($1, $2, 'totp', 'verified', $3), ($4, $5, 'totp', 'verified', $6), ($7, $8, 'totp', 'unverified', $9)",
+          [randomUUID(), u[0], '{"key_id":"k1","alg":"aes-gcm-hkdf","nonce":"bm9uY2U","data":"Y2lwaGVy"}', randomUUID(), u[1], "JBSWY3DPEHPK3PXP", randomUUID(), u[2], "JBSWY3DPEHPK3PXP"]);
+        const rows = await plat.credentialStorage(zed);
+        expect(rows.filter((r) => r.kind === "password").sort((a, b) => a.shape.localeCompare(b.shape))).toEqual([{ kind: "password", shape: "bcrypt-10", n: 2 }, { kind: "password", shape: "bcrypt-12", n: 1 }]);
+        expect(rows.filter((r) => r.kind === "totp").sort((a, b) => a.shape.localeCompare(b.shape))).toEqual([{ kind: "totp", shape: "encrypted", n: 1 }, { kind: "totp", shape: "plain", n: 1 }]); // unverified not counted
+        expect(JSON.stringify(rows)).not.toMatch(/JBSW|\$2a|cred0/);
+        for (const role of ["anon", "authenticated", "service_role"]) expect((await admin.query("select has_function_privilege($1, 'public.platform_credential_storage()', 'execute') as ok", [role])).rows[0].ok).toBe(false);
+      } finally {
+        await admin.query("drop table if exists auth.mfa_factors"); await admin.query("delete from auth.users where email like 'cred%@company.example.test'"); await admin.query("alter table auth.users drop column if exists encrypted_password");
+      }
+    });
+
+    it("0043: single sign-on required, and no other setting, is platform-assisted; checked again and written in the decision", async () => {
+      await admin.query("update public.memberships set role = 'employee' where tenant_id = $1 and user_id in ($2, $3)", [O, pat, quin]); // Ola alone
+      const gov = async () => (await admin.query("select governance -> 'values' -> 'sso.enforce' as v from public.tenant_settings where tenant_id = $1", [O])).rows[0]?.v;
+      const setting = (key: string, from: string, to: string) => ask(ola, "team-setting", key, { key, from, to, reason: "Single sign-on is our identity control now" });
+      const on = await setting("sso.enforce", "off", "domain");
+      expect((await plat.assistRequests(zed)).find((x) => x.id === on)).toEqual(expect.objectContaining({ kind: "team-setting", detail: { key: "sso.enforce", from: "off", to: "domain" } }));
+      expect(await decide(zed, on, true)).toBe("ok");
+      expect(await gov()).toEqual(expect.objectContaining({ v: "domain", version: 1, by: "Ola Berg", byId: ola, at: expect.any(Number), reason: "Single sign-on is our identity control now" }));
+      expect((await entries("governance.setting.changed")).at(-1)).toEqual({ actor: "Platform",
+        target: "Single sign-on required: Off → People in the verified domains; reason: Single sign-on is our identity control now; requested by the company, approved by Selvara platform staff (platform-assisted)" });
+      // the value in force is no longer the one the request started from
+      const stale = await setting("sso.enforce", "off", "all");
+      expect(await decide(zed, stale, true)).toBe("conflict");
+      expect(await decide(zed, stale, false)).toBe("ok");
+      // Selvara locked the setting since the request
+      await admin.query("insert into public.governance_platform (tenant_id, tier, locks, updated_ms) values ($1, 'standard', '{\"sso.enforce\": \"Under review\"}'::jsonb, $2) on conflict (tenant_id) do update set locks = excluded.locks", [O, now]);
+      const locked = await setting("sso.enforce", "domain", "off");
+      expect(await decide(zed, locked, true)).toBe("conflict");
+      await admin.query("update public.governance_platform set locks = '{}'::jsonb where tenant_id = $1", [O]);
+      expect(await decide(zed, locked, true)).toBe("ok");
+      expect((await gov()).v).toBe("off"); expect((await gov()).version).toBe(2);
+      // a value the setting does not have
+      expect(await decide(zed, await setting("sso.enforce", "off", "sometimes"), true)).toBe("conflict");
+      // any other setting is neither listed nor decided by the platform
+      const jit = await setting("sso.jit", "off", "on");
+      expect((await plat.assistRequests(zed)).some((x) => x.id === jit)).toBe(false);
+      expect(await decide(zed, jit, true)).toBe("not-found");
+      await admin.query("update public.memberships set role = 'admin' where tenant_id = $1 and user_id in ($2, $3)", [O, pat, quin]);
+    });
   });
 
   describe("governance settings registry (0035)", () => {

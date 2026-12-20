@@ -9,7 +9,7 @@
    with the two-admin deletion, or with the retention purge once the file has been out of use for the evidence period (migration 0026). */
 import { randomUUID } from "node:crypto";
 import {
-  EVIDENCE_DELETE_REASONS, EVIDENCE_DELETE_TTL_H, EVIDENCE_ERROR_DAYS, EVIDENCE_FILES_PER_ITEM, evidenceDeleteReason, evidenceRetentionBlock, EVIDENCE_HOLD_BLOCK, EVIDENCE_TYPES, evidenceDecideDeleteBlock, evidenceFileRemoveBlock, evidenceRequestDeleteBlock, evidenceReviewBlock, EVIDENCE_REMOVE_NOTE,
+  EVIDENCE_DELETE_REASONS, EVIDENCE_DELETE_TTL_H, EVIDENCE_ERROR_DAYS, EVIDENCE_FILES_PER_ITEM, evidenceDeleteReason, evidenceRetentionBlock, EVIDENCE_HOLD_BLOCK, EVIDENCE_TYPES, EVIDENCE_KINDS, evidenceKindOf, isEvidenceKind, evidenceDecideDeleteBlock, evidenceFileRemoveBlock, evidenceRequestDeleteBlock, evidenceReviewBlock, EVIDENCE_REMOVE_NOTE,
   evidenceReviewerRoleBlock, evidenceWriteBlock, isoDayOf, textBlock, addMonthsIso,
 } from "@/lib/rulesWs";
 import { resolveRetention } from "@/lib/retention";
@@ -30,7 +30,7 @@ export interface Attachment { id: string; name: string; size: string; bytes: num
 /** WS10: a file removed from the evidence and kept: the last version it was part of (`ver`), and when, by whom and why it was removed. */
 export interface RetainedFile extends Attachment { ver: number; removedInVer: number; removedAt: string; removedBy: string; removedById: string; note: string }
 export interface Evidence {
-  id: string; name: string; type: string; updated: string; by: string; byId: string; note: string; ver: number; attachments: Attachment[];
+  id: string; name: string; type: string; /** Gap G4: what it is (lib/rulesWs.ts EVIDENCE_KINDS); absent before G4. */ kind?: string; updated: string; by: string; byId: string; note: string; ver: number; attachments: Attachment[];
   history: { ver: number; at: string; by: string; byId: string; note: string; /** WS10: the version made by removing this file */ removed?: { id: string; name: string } }[];
   /** WS10: files removed from earlier versions, kept for the version history (oldest first). */
   retained?: RetainedFile[];
@@ -68,9 +68,9 @@ async function evidenceRetention(d: Deps, tenantId: string, actorId: string) {
 }
 /** The day an item went in (its first version). WS7: newer items keep the UTC instant; the rule compares days. */
 /** Phase 4c: the last day accepted evidence counts by default, from the day it is accepted and the company's validity for its type. */
-export const validityMonths = (e: Pick<Evidence, "type">, settings: Record<string, SettingValue> | null) =>
-  settingOf<number>(settings, e.type === "Screenshot" ? "evidence.screenshotValidityMonths" : "evidence.validityMonths");
-export const defaultValidUntil = (e: Pick<Evidence, "type">, acceptedDay: string, settings: Record<string, SettingValue> | null) =>
+export const validityMonths = (e: Pick<Evidence, "type" | "kind">, settings: Record<string, SettingValue> | null) =>
+  settingOf<number>(settings, EVIDENCE_KINDS.find((k) => k.id === evidenceKindOf(e))!.setting); // gap G4: by its kind
+export const defaultValidUntil = (e: Pick<Evidence, "type" | "kind">, acceptedDay: string, settings: Record<string, SettingValue> | null) =>
   addMonthsIso(acceptedDay, validityMonths(e, settings));
 const uploadedOn = (e: Evidence) => (e.history[0]?.at ?? e.updated).slice(0, 10);
 /** Any content change on reviewed evidence sends it back for review (audited). */
@@ -99,7 +99,8 @@ export function evidenceRoutes(h: WsHelpers) {
   const tx = <T,>(d: Deps, c: { actor: import("./store").Actor }, w: (t: WsTx) => Promise<T>) => d.ws.tx(c.actor, d.now(), w);
   const input = (b: Record<string, unknown>) => {
     const name = txt(b.name, 160); if (!name) invalid("Name is required.");
-    return { name, type: (EVIDENCE_TYPES as readonly string[]).includes(str(b.type, 20)) ? str(b.type, 20) : null, note: txt(b.note, 2000) };
+    if (b.kind !== undefined && b.kind !== null && !isEvidenceKind(b.kind)) invalid("Choose what the evidence is.");
+    return { name, type: (EVIDENCE_TYPES as readonly string[]).includes(str(b.type, 20)) ? str(b.type, 20) : null, kind: isEvidenceKind(b.kind) ? b.kind : null, note: txt(b.note, 2000) };
   };
   /** For an auditor, evidence outside their scope (not shared with a live engagement of theirs) does not exist: answered before any other check. */
   const hide = async (d: Deps, c: { actor: import("./store").Actor }, id: string) => { if (c.actor.role === "auditor") await tx(d, c, (t) => scopeGuard(t, "evidence", id, "Evidence")); };
@@ -118,7 +119,7 @@ export function evidenceRoutes(h: WsHelpers) {
     return tx(d, c, async (t) => {
       const id = `EV-${await t.next("evidence", 208)}`; const day = isoUtc(t.now); // WS7: the instant, shown in the reader's time zone
       const links = (await controlLinks(t, r.body.controls)) ?? [];
-      await t.insert("evidence", id, { id, name: x.name, type: x.type ?? EVIDENCE_TYPES[0], updated: day, by: me.name, byId: me.id, note: x.note, ver: 1, attachments: [],
+      await t.insert("evidence", id, { id, name: x.name, type: x.type ?? EVIDENCE_TYPES[0], ...(x.kind ? { kind: x.kind } : {}), updated: day, by: me.name, byId: me.id, note: x.note, ver: 1, attachments: [],
         history: [{ ver: 1, at: day, by: me.name, byId: me.id, note: "Evidence created" }], review: { status: "Pending review" }, controls: links } satisfies Evidence);
       await t.audit("evidence.created", `${id} v1 collected by ${me.name}${links.length ? `; supports ${links.join(", ")}` : ""}`);
       return ok({ id });
@@ -130,7 +131,7 @@ export function evidenceRoutes(h: WsHelpers) {
     await assertNotFrozen(d, c.actor, "evidence", id, "edit"); // GAP-025
     return tx(d, c, async (t) => {
       const rec = await item(t, id); const e = rec.data;
-      e.name = x.name; if (x.type) e.type = x.type; e.note = x.note; e.updated = isoUtc(t.now); // the collector never changes
+      e.name = x.name; if (x.type) e.type = x.type; if (x.kind) e.kind = x.kind; e.note = x.note; e.updated = isoUtc(t.now); // the collector never changes
       const links = await controlLinks(t, r.body.controls); const before = (e.controls ?? []).join(", ");
       if (links) e.controls = links; const after = (e.controls ?? []).join(", ");
       await touch(t, e); await t.update("evidence", id, e, rec.version); await t.audit("evidence.updated", `${id} v${e.ver}${after !== before ? `; supports ${after || "no control"} (was ${before || "none"})` : ""}`);

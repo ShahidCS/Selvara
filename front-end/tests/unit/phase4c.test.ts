@@ -9,6 +9,7 @@ import { MemoryFileStore } from "@/server/ws/files";
 import type { Deps } from "@/server/types";
 import { totpAt } from "@/lib/totp";
 import { GOVERNANCE, tierDefault, tierLimit } from "@/lib/governance";
+import { validityMonths } from "@/server/ws/evidence";
 import { nextDueOf, sampleBlock, TEST_EVIDENCE_BLOCK, TEST_SIGNOFF_SELF, testDueState } from "@/lib/rulesWs";
 import { runTick } from "@/server/scheduler";
 
@@ -89,6 +90,14 @@ describe("the rules", () => {
     expect(row("controls.testSample")).toEqual(["optional", "required", "required"]);
     expect(row("evidence.validityMonths")).toEqual([12, 12, 12]);
     expect(row("evidence.screenshotValidityMonths")).toEqual([3, 3, 3]);
+    expect([row("evidence.validityMonths.pentest"), row("evidence.validityMonths.certification"), row("evidence.validityMonths.accessReview")]).toEqual([[12, 12, 12], [12, 12, 12], [3, 3, 3]]);
+  });
+  it("gap G4: validity follows the evidence's kind; evidence with no kind reads as before (Screenshot: configuration, else Other)", () => {
+    const v = (e: { type: string; kind?: string }, s: Record<string, number> = {}) => validityMonths(e, s);
+    expect([v({ type: "Screenshot" }), v({ type: "PDF" }), v({ type: "PDF", kind: "pentest" }), v({ type: "CSV", kind: "access-review" }), v({ type: "PDF", kind: "certification" })]).toEqual([3, 12, 12, 3, 12]);
+    expect(v({ type: "Screenshot", kind: "other" })).toBe(12);
+    expect(v({ type: "Report", kind: "pentest" }, { "evidence.validityMonths.pentest": 6 })).toBe(6);
+    expect(v({ type: "Report", kind: "nonsense" }, { "evidence.validityMonths": 9 })).toBe(9);
   });
   it("frequency, due state and sample", () => {
     expect(nextDueOf("Monthly", "2027-01-31")).toBe("2027-02-28");

@@ -2397,6 +2397,37 @@
           "what": "owner or delegate, only when off"
         }
       ]
+    },
+    {
+      "action": "Set or clear a member's manager",
+      "extra": true,
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "Y",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N",
+        "billing": "N"
+      },
+      "notes": {
+        "admin": "Any company admin; applies at once and is audited. Never the member as their own manager, an outside role, or a loop. Grants nothing: it decides who hears of overdue work (gap G4, migration 0044)."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/core.ts",
+          "find": "const managerSet = admin(async (d, r, c) => {",
+          "what": "company admins only (admin wrapper)"
+        },
+        {
+          "file": "front-end/src/lib/managers.ts",
+          "find": "export function managerBlock(",
+          "what": "oneself, inactive, outside roles and loops refused"
+        }
+      ]
     }
   ],
   "gaps": [

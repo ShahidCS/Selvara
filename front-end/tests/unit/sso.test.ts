@@ -15,6 +15,7 @@ import { withSetting, type SettingValue } from "@/lib/governance";
 import { issuerBlock, type OidcFetch } from "@/server/sso/oidc";
 import { SSO_COOKIE } from "@/server/sso/connection";
 import { jwtRS256, newKeyPair } from "@/server/integrations/net";
+import { testAuthenticator } from "./passkeyHelper";
 
 /* SSO phase S2b: OpenID Connect sign-in (docs/architecture/SSO_SCIM_PLAN.md sections 4.2 and 4.3; server/sso; SOD_MATRIX section 38; CONTROLS
    AUTH-24). A fake identity provider answers discovery, its keys and the token endpoint through Deps.ssoFetch, and signs real RS256 ID tokens,
@@ -307,6 +308,29 @@ describe("requiring single sign-on (SSO phase S3)", () => {
     await call("POST", "ws/sso/connection/disable", { reason: "Identity provider outage drill" }, jordan.cookie);
     expect(await passwordSignIn("avery@acme-sso.example")).not.toBe("");
   });
+  it("ends the open password sessions of the people it covers when it comes into force (gap G2), not break-glass or single sign-on ones", async () => {
+    const { jordan } = await ready(); const casey = await member("casey@acme-sso.example", "admin", "Casey Moss");
+    const avery_ = await member("avery@acme-sso.example", "analyst", "Avery Stone");
+    const outsider = await auth.createUser("sam@auditfirm.example", PW, "Sam Auditor"); await auth.confirmUser(outsider);
+    await store.insertProfile({ id: outsider, email: "sam@auditfirm.example", person: "Sam Auditor", status: "Active", requestedAt: clock }); dir.addMember(ACME, outsider, "auditor");
+    const sam = await passwordSignIn("sam@auditfirm.example");
+    const jordanSsoCookie = await ssoSession("jordan@acme-sso.example", jordanSso); const averySso = await ssoSession("avery@acme-sso.example", avery);
+    await call("POST", "ws/sso/break-glass", { userIds: [jordan.id] }, jordan.cookie);
+    const live = async (cookie: string) => (await call("GET", "auth/session", {}, cookie)).status === 200;
+    const id = body<{ id: string }>(await ask(jordan.cookie, "sso.enforce", "domain")).id;
+    expect(await live(avery_.cookie)).toBe(true); // nothing ends while it is only asked for
+    expect((await call("POST", `team/approvals/${id}/approve`, { reason: "Agreed with the security team" }, casey.cookie)).status).toBe(200);
+    expect(await live(avery_.cookie)).toBe(false); expect(await live(casey.cookie)).toBe(false); // covered, by password
+    expect(await live(averySso)).toBe(true); expect(await live(jordanSsoCookie)).toBe(true); // through the connection
+    expect(await live(jordan.cookie)).toBe(true); // break-glass
+    expect(await live(sam)).toBe(true); // outside the verified domains
+    expect(log("sso.sessions.ended").at(-1)!.target).toBe("2 session(s) not through single sign-on ended: single sign-on is now required");
+    // turned off, a password works again; turned on again, that session ends
+    await call("POST", "ws/sso/connection/disable", { reason: "Identity provider outage drill" }, jordan.cookie);
+    const again = await passwordSignIn("avery@acme-sso.example");
+    expect((await call("POST", "ws/sso/connection/activate", {}, jordan.cookie)).status).toBe(200);
+    expect(await live(again)).toBe(false);
+  });
   it("signs a person in several companies in to one that does not require it, and refuses switching into it without single sign-on", async () => {
     const { jordan } = await ready(); const av = await member("avery@acme-sso.example", "analyst", "Avery Stone");
     const OTHER = dir.addCompany("other-co", "Other Test Co"); dir.addMember(OTHER, av.id, "employee");
@@ -319,6 +343,57 @@ describe("requiring single sign-on (SSO phase S3)", () => {
     const s2 = await ssoSession("avery@acme-sso.example", avery);
     expect((await call("POST", "auth/company", { company: "other-co" }, s2)).status).toBe(200);
     expect((await call("POST", "auth/company", { company: "acme-eu" }, s2)).status).toBe(200);
+  });
+});
+
+/** A platform super admin, signed in with a passkey; `elevate` starts a live elevation with a passkey step-up. */
+async function superAdmin(email: string, name: string) {
+  const id = await auth.createUser(email, PW, name); await auth.confirmUser(id);
+  await store.insertProfile({ id, email, person: name, status: "Active", requestedAt: clock }); dir.staff.set(id, "super");
+  const key = await testAuthenticator(RP, ORIGIN);
+  const st = body<{ ticket: string; challenge: string }>(await call("POST", "auth/sign-in", { email, password: PW }));
+  const res = await call("POST", "auth/sign-in/passkey", { ticket: st.ticket, register: key.register(st.challenge) }); expect(res.status).toBe(200);
+  const cookie = cookieOf(res);
+  const elevate = async () => {
+    const ch = body<{ challenge: string }>(await call("POST", "admin/elevation/challenge", {}, cookie));
+    expect((await call("POST", "admin/elevation", { reason: "Company has one admin and asked for help", ticket: "OPS-302", minutes: 30, assertion: await key.assert(ch.challenge) }, cookie)).status).toBe(200);
+  };
+  return { id, cookie, elevate };
+}
+
+describe("a company with one admin: Selvara platform staff decide single sign-on required (migration 0043, SSO plan D8)", () => {
+  it("files the sole admin's change for the platform; an elevated super admin applies it, checked as a company admin's approval is", async () => {
+    const { jordan } = await ready(); await ssoSession("jordan@acme-sso.example", jordanSso);
+    expect((await call("POST", "ws/sso/break-glass", { userIds: [jordan.id] }, jordan.cookie)).status).toBe(200);
+    // any other setting still needs a second company admin
+    expect(error(await ask(jordan.cookie, "sso.jit", "on", "New starters join through Okta"))).toMatch(/never decided by Selvara staff, except single sign-on required/);
+    const req = await ask(jordan.cookie, "sso.enforce", "domain"); expect(req.status).toBe(202);
+    const id = body<{ id: string; assisted: boolean }>(req).id; expect(body<{ assisted: boolean }>(req).assisted).toBe(true);
+    expect(log("approval.team-setting.requested").at(-1)!.target).toMatch(/; platform-assisted \(/);
+    // the company cannot decide it; the governance screen says who does
+    expect((await call("POST", `team/approvals/${id}/approve`, { reason: "Approving my own request" }, jordan.cookie)).status).toBe(403);
+    const gov = body<{ settings: { key: string; pending: { assisted: boolean } | null }[] }>(await call("GET", "team/governance", {}, jordan.cookie));
+    expect(gov.settings.find((x) => x.key === "sso.enforce")!.pending!.assisted).toBe(true);
+    // platform staff see the request only
+    const dana = await superAdmin("dana@platform.example", "Dana Whitfield");
+    const list = body<{ id: string; kind: string; detail: Record<string, string> }[]>(await call("GET", "admin/assisted-requests", {}, dana.cookie));
+    expect(list.find((x) => x.id === id)).toMatchObject({ kind: "team-setting", detail: { key: "sso.enforce", from: "off", to: "domain" } });
+    expect((await call("POST", `admin/assisted-requests/${id}/approve`, { reason: "Verified with the customer on a call" }, dana.cookie)).status).toBe(403); // no elevation
+    await dana.elevate();
+    expect(body(await call("POST", `admin/assisted-requests/${id}/approve`, { reason: "Verified with the customer on a call" }, dana.cookie))).toEqual({ status: "Approved" });
+    expect((await dir.governanceOf(ACME)).company.values["sso.enforce"]).toMatchObject({ v: "domain", byId: jordan.id });
+    expect(log("governance.setting.changed").at(-1)).toEqual(expect.objectContaining({ tenantId: ACME, actor: "Platform",
+      target: "Single sign-on required: Off → People in the verified domains; reason: Single sign-on is our identity control now; requested by the company, approved by Selvara platform staff (platform-assisted)" }));
+    // requiring it more widely is checked again when the platform approves: here the connection was turned off meanwhile
+    const wider = body<{ id: string }>(await ask(jordan.cookie, "sso.enforce", "all")).id;
+    expect((await call("POST", "ws/sso/connection/disable", { reason: "Identity provider outage drill" }, jordan.cookie)).status).toBe(200);
+    expect(error(await call("POST", `admin/assisted-requests/${wider}/approve`, { reason: "Verified with the customer on a call" }, dana.cookie))).toMatch(/Turn single sign-on on first/);
+    expect((await call("POST", `admin/assisted-requests/${wider}/reject`, { reason: "The connection is off; ask again later" }, dana.cookie)).status).toBe(200);
+    // switching it off needs no connection; once a second admin joins, the company decides it itself
+    const off = body<{ id: string; assisted: boolean }>(await ask(jordan.cookie, "sso.enforce", "off")); expect(off.assisted).toBe(true);
+    await member("casey@acme-sso.example", "admin", "Casey Moss");
+    expect(error(await call("POST", `admin/assisted-requests/${off.id}/approve`, { reason: "Verified with the customer on a call" }, dana.cookie))).toMatch(/second admin who can decide this/);
+    expect((await dir.governanceOf(ACME)).company.values["sso.enforce"]!.v).toBe("domain");
   });
 });
 
