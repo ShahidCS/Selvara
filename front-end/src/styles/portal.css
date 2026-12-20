@@ -7,7 +7,8 @@
       layer 1, so a module restyles by token without being edited;
    3. the brand channel is --c-brand-* only: a tenant re-skin overrides those six variables and nothing else. */
 :root{--fs-help:.8125rem;
-  /* Typography: Geist (SIL OFL 1.1, self-hosted from /public/fonts). Arabic falls back to the system Arabic face. */
+  /* Typography: Geist (SIL OFL 1.1, self-hosted from /public/fonts). Arabic falls back to the system Arabic face.
+     Type roles (--type-*, .t-*) are generated into typography.css; standard: docs/architecture/TYPOGRAPHY.md (SEL-TYP-001). */
   --font: "Geist", ui-sans-serif, system-ui, -apple-system, "Segoe UI", "Noto Sans Arabic", Roboto, Arial, sans-serif;
   --font-display: var(--font);
   --font-mono: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
@@ -917,7 +918,7 @@ aside#sidebar{background:var(--glass-chrome);-webkit-backdrop-filter:var(--glass
    overhang (inside the box, so it is not clipped). */
 .kpi-v{font-family:var(--font-display);font-size:2.25rem;line-height:2.5rem;font-weight:300;letter-spacing:-.01em;color:var(--ink);
   white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;padding-inline-end:.08em;font-variant-numeric:tabular-nums}
-.kpi-strip .kpi-v{font-size:clamp(24px,calc((100cqi - (var(--cols) - 1) * var(--kgap)) / var(--cols) / 6),36px);line-height:1.12}
+.kpi-strip .kpi-v{font-size:clamp(1.5rem,calc((100cqi - (var(--cols) - 1) * var(--kgap)) / var(--cols) / 6),2.25rem);line-height:1.12}
 .kpi-cap{font-size:.75rem;color:var(--muted);min-height:1.4em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .kpi-card{display:flex;flex-direction:column;align-items:flex-start;gap:6px;text-align:start;padding:16px;border:1px solid var(--line);border-radius:var(--radius-lg);background:var(--surface);color:var(--ink);font:inherit;cursor:pointer}
 .kpi-card:hover{border-color:var(--line-2);background:var(--surface-2)}
@@ -1102,7 +1103,7 @@ main#content{background:var(--surface);margin:0 8px 8px 0;border-radius:0 0 var(
 .crumbs .cur{color:var(--ink)}
 .page{padding:8px 28px 28px;gap:var(--section-gap)}
 @media (max-width:760px){.page{padding:10px 14px 18px}}
-.page-head h1{font-size:clamp(28px,2.6vw,38px);font-weight:300;letter-spacing:-.02em;line-height:1.15}
+.page-head h1{font-size:var(--type-headline-lg-size);font-weight:300;letter-spacing:-.02em;line-height:1.15}
 .page-head .sub{font-size:.84375rem;margin-top:4px}
 .page-head .acts{align-self:flex-end}
 .card{border-radius:var(--radius-panel);border-color:var(--line);box-shadow:none}
