@@ -287,7 +287,7 @@ Fonts never load from a third party, so no user IP address, referrer or page add
 | **Must:** self-host fonts from `/fonts/`. Loading fonts at runtime from `fonts.googleapis.com`, `fonts.gstatic.com`, Adobe Fonts, Bunny Fonts or any other third-party host is prohibited. Do not use `next/font/google`. | A runtime font request sends the user's IP address and referrer to the font host. In January 2022 the Munich Regional Court (case 3 O 17493/20) found that embedding Google Fonts this way breached the GDPR. Self-hosting removes the transfer and a third-party dependency. The test blocks known font hosts and any `@font-face` that does not point at `/fonts/`. |
 | **Must:** keep `font-src 'self'` in the Content Security Policy (`front-end/next.config.js`, protected file). | Stops a page loading fonts from anywhere else, including through injected CSS. The policy currently also allows `data:` (open item 5). |
 | **Must:** take font files from the official Geist release (github.com/vercel/geist-font), record their SHA-256 in `typography.tokens.json`, and change them only through change control. | Supply-chain integrity and an audit trail. Font files are parsed by the browser's and operating system's font engines, which have had exploitable bugs. The test fails if a file's hash changes. |
-| **Must:** ship the SIL OFL 1.1 text with the font files and list Geist and Geist Mono in the product's open-source notices. | Licence condition. The Geist licence text declares no Reserved Font Name, so subset files may keep the name. The fonts may not be sold on their own. `THIRD_PARTY_NOTICES.md` does not list them yet (open item 4). |
+| **Must:** ship the SIL OFL 1.1 text with the font files and list Geist and Geist Mono in the product's open-source notices. | Licence condition. The Geist licence text declares no Reserved Font Name, so subset files may keep the name. The fonts may not be sold on their own. `THIRD_PARTY_NOTICES.md` lists each font file, its release and SHA-256, generated from `typography.tokens.json` by `.github/scripts/generate-notices.mjs` and checked in CI (open item 4, closed). |
 | **Should:** subset to the scripts Selvara supports when a new release of the fonts is adopted. | Smaller downloads; less font-parser surface. |
 
 ---
@@ -339,7 +339,7 @@ Residual risk is low except for accessibility, which each module must still prov
 |---|---|---|
 | User IP addresses sent to a font CDN (privacy, GDPR) | Self-hosting mandated; test blocks third-party font hosts and non-local `@font-face`; CSP `font-src 'self'` | **Low.** The host list in the test is finite; the CSP is the backstop. |
 | Tampered or substituted font files (supply chain) | Official source; SHA-256 recorded and checked by the test; code-owner review | **Low** |
-| Licence non-compliance (legal) | OFL text shipped beside the files; licence hash checked | **Low to medium** until Geist is listed in the third-party notices (open item 4) |
+| Licence non-compliance (legal) | OFL text shipped beside the files; licence hash checked | **Low**: Geist, Geist Italic and Geist Mono listed in the third-party notices, generated from the tokens and checked in CI |
 | Inaccessible text (legal, reputational; customers' procurement and accessibility reviews) | rem units, 200% test, 12 px floor, contrast tokens, light weight limited to large sizes | **Medium** until each module is tested at 200% with real content. The standard enables conformance; it does not prove it. |
 | Inconsistent type across modules (operational, brand) | Single token source, generated classes; all legacy sizes migrated; conformance test blocks new ones | **Low** |
 | Mixed Geist releases: italic from 1.10.0, upright files from an unrecorded earlier release (operational) | Visually reviewed together and approved; hashes recorded | **Low**: metrics may differ slightly between upright and italic (open item 7) |
@@ -356,7 +356,7 @@ Five items remain open; items 2 and 3 were closed by the visual review of 20 Dec
 1. **Arabic and Urdu.** Needed before Selvara serves GCC or Pakistan users in their own language. Expected approach: bundle Noto Sans Arabic and Noto Nastaliq Urdu (both OFL), right-to-left layout rules, and taller line heights for Nastaliq.
 2. ~~**Default bold.**~~ Closed: `b`, `strong` and headings render at 600 (Design System Owner decision, 20 December 2026).
 3. ~~**Italic.**~~ Closed: Geist 1.10.0 variable italic bundled as `Geist-Italic-Variable.woff2`, SHA-256 `8f9705d0a8cec531072ca8e62fe5409f1ed8142ab7427f312b47035acf0a9e68`, from the official `geist` npm package; its licence text is identical to `OFL-Geist.txt` (Design System Owner decision, 20 December 2026).
-4. **Third-party notices.** Add Geist and Geist Mono (OFL 1.1, © 2023 Vercel, in collaboration with basement.studio) to `THIRD_PARTY_NOTICES.md` through `.github/scripts/generate-notices.mjs`, which covers npm dependencies only today.
+4. **Third-party notices.** Closed 2026-12-20. `.github/scripts/generate-notices.mjs` now reads the font files from `typography.tokens.json` and lists Geist, Geist Italic and Geist Mono (OFL 1.1, © 2023 Vercel, in collaboration with basement.studio) with file, release and SHA-256 in `THIRD_PARTY_NOTICES.md`. Its `--check` in CI fails if a font is added or replaced without regenerating the notices.
 5. **`data:` in `font-src`.** Information Security to confirm why it is needed (for example fonts embedded in PDFs shown in the viewer) and remove it if not. The file is protected and needs explicit approval to change.
 6. **Owner and approvers.** The Design System Owner has signed off the visual review; names of all three, and the second approver's sign-off, to be recorded before approval.
 7. **Geist release.** The bundled `Geist-Variable.woff2` and `GeistMono-Variable.woff2` do not match the files of Geist 1.10.0, the current release, so the version in use is unrecorded. Identify it (or adopt 1.10.0 through change control, after a visual check) and record it beside the hashes.
@@ -370,7 +370,7 @@ The standard supplies evidence for these controls; it does not prove compliance 
 | Framework | Reference | How the standard supports it |
 |---|---|---|
 | ISO/IEC 27001:2022 | A.5.21 Managing information security in the ICT supply chain | Official font source; SHA-256 register checked in CI |
-| ISO/IEC 27001:2022 | A.5.32 Intellectual property rights | OFL text shipped; notices (open item 4) |
+| ISO/IEC 27001:2022 | A.5.32 Intellectual property rights | OFL text shipped; fonts listed in `THIRD_PARTY_NOTICES.md` |
 | ISO/IEC 27001:2022 | A.5.34 Privacy and protection of PII | No runtime font requests to third parties |
 | ISO/IEC 27001:2022 | A.8.32 Change management | Pull request, generated output, conformance test, code-owner approval |
 | ISO/IEC 27001:2022 | A.8.28 Secure coding | CSP `font-src 'self'`; no third-party font code |
