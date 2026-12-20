@@ -12,6 +12,7 @@ Reference model: the organisation's typography standard DS-TYP-001 (Material 3 s
 2. Information Security to review sections 8 and 9, including the `data:` source in the font CSP (section 9, open item 5).
 3. Confirm the migration approach: legacy sizes move to roles module by module, held by the ratchet test, rather than in one release (section 10).
 4. Decide on italic: bundle Geist's italic files or stop using italic (open item 3).
+5. Review the before/after prototypes of every screen (light, dark, 200% text size, phone) and the decision boards, and attach the exported sign-off to the approval.
 
 ## At a glance
 
@@ -341,14 +342,15 @@ Management risk acceptance is needed for the two medium items, with owners and t
 
 ## 12 Open items
 
-Six items remain before the standard is complete.
+Seven items remain before the standard is complete.
 
 1. **Arabic and Urdu.** Needed before Selvara serves GCC or Pakistan users in their own language. Expected approach: bundle Noto Sans Arabic and Noto Nastaliq Urdu (both OFL), right-to-left layout rules, and taller line heights for Nastaliq.
 2. **Default bold.** `b`, `strong` and headings without a rule render at the browser's bold (700). Proposal: set them to 600 in `portal.css`, after a visual check.
-3. **Italic.** The bundled Geist files are upright only, so italic placeholders are synthesized obliques. Decide whether to bundle Geist's italic files (if available in the release adopted) or remove italic.
+3. **Italic.** The bundled Geist files are upright only, so italic placeholders are synthesized obliques. Geist 1.10.0 (the official `geist` npm package) includes a variable italic, `Geist-Italic[wght].woff2` (73 KB, SHA-256 `8f9705d0…9e68`). Decide whether to bundle it, hash-recorded like the other files, or remove italic. The visual review shows both options.
 4. **Third-party notices.** Add Geist and Geist Mono (OFL 1.1, © 2023 Vercel, in collaboration with basement.studio) to `THIRD_PARTY_NOTICES.md` through `.github/scripts/generate-notices.mjs`, which covers npm dependencies only today.
 5. **`data:` in `font-src`.** Information Security to confirm why it is needed (for example fonts embedded in PDFs shown in the viewer) and remove it if not. The file is protected and needs explicit approval to change.
-6. **Owner and approvers.** Names to be added before approval. Also record the Geist release version alongside the hashes.
+6. **Owner and approvers.** Names to be added before approval.
+7. **Geist release.** The bundled `Geist-Variable.woff2` and `GeistMono-Variable.woff2` do not match the files of Geist 1.10.0, the current release, so the version in use is unrecorded. Identify it (or adopt 1.10.0 through change control, after a visual check) and record it beside the hashes.
 
 ---
 
