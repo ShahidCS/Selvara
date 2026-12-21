@@ -27,3 +27,11 @@ export async function seatRefusalAsCompany(d: Deps, tenantId: string, role: stri
   const admin = (await d.dir.members(tenantId, "", "Active")).find((m) => m.role === "admin");
   return admin ? seatRefusal(d, tenantId, admin.userId, role) : null;
 }
+
+/** An approval that would take a seat, checked again when it is approved (the plan may have filled since the request): an invitation in an
+ *  internal role, or a role change from an outside role into one. `readAs` "" reads as one of the company's admins (platform staff deciding). */
+export async function approvalSeatRefusal(d: Deps, tenantId: string, readAs: string, kind: string, p: Record<string, unknown>): Promise<string | null> {
+  const role = kind === "team-invite" ? String(p.role ?? "") : kind === "team-role" && !seatCounts(String(p.from ?? "")) ? String(p.to ?? "") : "";
+  if (!role || !seatCounts(role)) return null;
+  return readAs ? seatRefusal(d, tenantId, readAs, role) : seatRefusalAsCompany(d, tenantId, role);
+}

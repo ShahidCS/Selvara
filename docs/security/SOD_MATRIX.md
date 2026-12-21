@@ -626,7 +626,7 @@ Linking: the first single sign-on of an active member links the provider's accou
 | Who takes a seat | An active member or an open invitation in any role but External Auditor, Vendor contact and Viewer |
 | The limit | The seats of the company's plan on the price list in force (the reference catalogue when none is published) |
 | A company without a billing account | No limit (it has no plan to hold it to) |
-| Where it is checked | On the server: an invitation, an approved request to join, a role change from an outside role into a seat, SCIM provisioning and reactivation, and joining at the first single sign-on |
+| Where it is checked | On the server: an invitation, an approved request to join, a role change from an outside role into a seat, SCIM provisioning and reactivation, and joining at the first single sign-on. An invitation or role change that waits for a second admin (or, in a company with one admin, a platform super admin) is checked when it is requested and again when it is approved; when the plan has filled meanwhile, the approval is refused and the request stays pending |
 | When the plan is full | Refused with the count and how to free a seat (remove a member, revoke an invitation) or change the plan (a billing admin) |
 
 Module entitlements shown in the demonstration are not enforced in production: enforcing them would lock companies without a billing account out of modules they use today. That is an owner decision (ROLE_JOURNEYS_REVIEW question 6) and stays open.
