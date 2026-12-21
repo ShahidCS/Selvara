@@ -81,7 +81,7 @@ describe("SEL-TYP-001 typography standard", () => {
     for (const f of css) for (const m of fs.readFileSync(f, "utf8").matchAll(/@font-face\s*\{[^}]*\}/g)) {
       for (const u of m[0].matchAll(/url\(\s*["']?([^"')]+)/g)) expect(u[1], rel(f)).toMatch(/^\/fonts\/[A-Za-z0-9-]+\.woff2$/);
     }
-    expect(fs.readFileSync(path.join(FE, "next.config.js"), "utf8")).toMatch(/"font-src 'self'( data:)?"/);
+    expect(fs.readFileSync(path.join(FE, "next.config.js"), "utf8")).toMatch(/"font-src 'self'"/); // no data: (SEL-TYP-001 open item 5, closed)
   });
 
   it("font sizes come from the scale; legacy values may only decrease", () => {

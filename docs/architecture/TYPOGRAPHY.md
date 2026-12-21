@@ -20,7 +20,7 @@ Still needed before the standard is approved:
 
 1. Name the two approvers besides the Design System Owner, and record each person by name (section 10).
 2. A second approver's sign-off, independent of the Design System Owner (four-eyes; `docs/security/SOD_MATRIX.md` principle).
-3. Information Security to review sections 8 and 9, including the `data:` source in the font CSP (open item 5).
+3. Information Security to review sections 8 and 9 (the `data:` font source was removed on 2026-12-21, open item 5).
 4. Management acceptance of the residual risks in section 11.
 
 ## At a glance
@@ -285,7 +285,7 @@ Fonts never load from a third party, so no user IP address, referrer or page add
 | Requirement | Rationale |
 |---|---|
 | **Must:** self-host fonts from `/fonts/`. Loading fonts at runtime from `fonts.googleapis.com`, `fonts.gstatic.com`, Adobe Fonts, Bunny Fonts or any other third-party host is prohibited. Do not use `next/font/google`. | A runtime font request sends the user's IP address and referrer to the font host. In January 2022 the Munich Regional Court (case 3 O 17493/20) found that embedding Google Fonts this way breached the GDPR. Self-hosting removes the transfer and a third-party dependency. The test blocks known font hosts and any `@font-face` that does not point at `/fonts/`. |
-| **Must:** keep `font-src 'self'` in the Content Security Policy (`front-end/next.config.js`, protected file). | Stops a page loading fonts from anywhere else, including through injected CSS. The policy currently also allows `data:`, which testing showed is not needed (open item 5). |
+| **Must:** keep `font-src 'self'` in the Content Security Policy (`front-end/next.config.js`, protected file). | Stops a page loading fonts from anywhere else, including through injected CSS. `data:` was removed on 2026-12-21 (open item 5); the unit test and `e2e/headers.spec.ts` keep it out. |
 | **Must:** take font files from the official Geist release (github.com/vercel/geist-font), record their SHA-256 in `typography.tokens.json`, and change them only through change control. | Supply-chain integrity and an audit trail. Font files are parsed by the browser's and operating system's font engines, which have had exploitable bugs. The test fails if a file's hash changes. |
 | **Must:** ship the SIL OFL 1.1 text with the font files and list Geist and Geist Mono in the product's open-source notices. | Licence condition. The Geist licence text declares no Reserved Font Name, so subset files may keep the name. The fonts may not be sold on their own. `THIRD_PARTY_NOTICES.md` lists each font file, its release and SHA-256, generated from `typography.tokens.json` by `.github/scripts/generate-notices.mjs` and checked in CI (open item 4, closed). |
 | **Should:** subset to the scripts Selvara supports when a new release of the fonts is adopted. | Smaller downloads; less font-parser surface. |
@@ -357,12 +357,12 @@ Five items remain open; items 2 and 3 were closed by the visual review of 20 Dec
 2. ~~**Default bold.**~~ Closed: `b`, `strong` and headings render at 600 (Design System Owner decision, 20 December 2026).
 3. ~~**Italic.**~~ Closed: Geist 1.10.0 variable italic bundled as `Geist-Italic-Variable.woff2`, SHA-256 `8f9705d0a8cec531072ca8e62fe5409f1ed8142ab7427f312b47035acf0a9e68`, from the official `geist` npm package; its licence text is identical to `OFL-Geist.txt` (Design System Owner decision, 20 December 2026).
 4. **Third-party notices.** Closed 2026-12-20. `.github/scripts/generate-notices.mjs` now reads the font files from `typography.tokens.json` and lists Geist, Geist Italic and Geist Mono (OFL 1.1, © 2023 Vercel, in collaboration with basement.studio) with file, release and SHA-256 in `THIRD_PARTY_NOTICES.md`. Its `--check` in CI fails if a font is added or replaced without regenerating the notices.
-5. **`data:` in `font-src`.** Tested 2026-12-20; the decision rests with Information Security. With `data:` removed locally (`font-src 'self'`, not committed; `next.config.js` is protected):
-   - the production build succeeded, and the full Playwright browser suite passed (474 of 474), including the header and CSP-violation checks in `e2e/headers.spec.ts` and the PDF viewer checks in `e2e/attachments.spec.ts`;
+5. **`data:` in `font-src`.** Closed 2026-12-21. `data:` was removed from `font-src` in `front-end/next.config.js` with the CISO's explicit approval, after testing on 2026-12-20 showed it was not needed:
+   - with `font-src 'self'`, the production build succeeded and the full Playwright browser suite passed (474 of 474), including the header and CSP-violation checks in `e2e/headers.spec.ts` and the PDF viewer checks in `e2e/attachments.spec.ts`;
    - a synthetic PDF with an embedded TrueType font and a standard (non-embedded) font, opened in the attachment viewer, gave the same result with and without `data:`: the embedded font loaded, no CSP violation, and the drawn page was byte-identical;
-   - the reason is in PDF.js 6.5: it loads embedded fonts through the browser's FontFace API from bytes in memory, which `font-src` does not govern. It builds a `data:` font URL only as a fallback for browsers without `document.fonts`, which every browser Selvara supports has.
+   - PDF.js 6.5 loads embedded fonts through the browser's FontFace API from bytes in memory, which `font-src` does not govern. It builds a `data:` font URL only as a fallback for browsers without `document.fonts`, which every browser Selvara supports has.
 
-   Recommendation: remove `data:` from `font-src`. The change is one line in a protected file and needs explicit approval. `img-src 'self' data: blob:` is a separate question and was not tested.
+   `tests/unit/typography.test.ts` and `e2e/headers.spec.ts` now fail if `data:` comes back. `img-src 'self' data: blob:` is a separate question and was not changed.
 6. **Owner and approvers.** The Design System Owner has signed off the visual review; names of all three, and the second approver's sign-off, to be recorded before approval.
 7. **Geist release.** The bundled `Geist-Variable.woff2` and `GeistMono-Variable.woff2` do not match the files of Geist 1.10.0, the current release, so the version in use is unrecorded. Identify it (or adopt 1.10.0 through change control, after a visual check) and record it beside the hashes.
 

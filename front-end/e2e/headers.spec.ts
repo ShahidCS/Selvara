@@ -27,6 +27,7 @@ for (const path of ["/", "/auth", "/vendor-portal", "/ws/overview", "/admin/cust
     expect(h["x-permitted-cross-domain-policies"]).toBe("none");
     expect(csp).toContain("frame-src 'none'");
     expect(csp).toContain("worker-src 'self'");
+    expect(csp, "fonts from the site only, no data: URLs").toMatch(/font-src 'self'(;|$)/);
     for (const f of ["microphone=()", "bluetooth=()", "display-capture=()", "browsing-topics=()"]) expect(h["permissions-policy"]).toContain(f);
     expect(h["permissions-policy"], "passkeys stay available").toContain("publickey-credentials-get=(self)");
     expect(h["strict-transport-security"]).toMatch(/max-age=\d{7,}/);
