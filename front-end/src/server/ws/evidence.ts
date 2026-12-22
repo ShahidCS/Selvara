@@ -11,6 +11,7 @@ import { randomUUID } from "node:crypto";
 import {
   EVIDENCE_DELETE_REASONS, EVIDENCE_DELETE_TTL_H, EVIDENCE_ERROR_DAYS, EVIDENCE_FILES_PER_ITEM, evidenceDeleteReason, evidenceRetentionBlock, EVIDENCE_HOLD_BLOCK, EVIDENCE_TYPES, EVIDENCE_KINDS, evidenceKindOf, isEvidenceKind, evidenceDecideDeleteBlock, evidenceFileRemoveBlock, evidenceRequestDeleteBlock, evidenceReviewBlock, EVIDENCE_REMOVE_NOTE,
   evidenceReviewerRoleBlock, evidenceWriteBlock, isoDayOf, textBlock, addMonthsIso,
+  recordTitleBlock,
 } from "@/lib/rulesWs";
 import { resolveRetention } from "@/lib/retention";
 import { settingOf, type SettingValue } from "@/lib/governance";
@@ -115,7 +116,7 @@ export function evidenceRoutes(h: WsHelpers) {
     return scope ? withoutMemberIds(out) : out; // an external auditor: collector and reviewer names stay, member ids do not
   })); });
   const create = wsRoute(h, "evidence", async (d, r, c) => {
-    refuse(evidenceWriteBlock(c.actor.role)); const x = input(r.body); const me = c.actor;
+    refuse(evidenceWriteBlock(c.actor.role)); const x = input(r.body); const me = c.actor; { const bad = recordTitleBlock("Evidence name", x.name); if (bad) invalid(bad); }
     return tx(d, c, async (t) => {
       const id = `EV-${await t.next("evidence", 208)}`; const day = isoUtc(t.now); // WS7: the instant, shown in the reader's time zone
       const links = (await controlLinks(t, r.body.controls)) ?? [];
@@ -131,6 +132,7 @@ export function evidenceRoutes(h: WsHelpers) {
     await assertNotFrozen(d, c.actor, "evidence", id, "edit"); // GAP-025
     return tx(d, c, async (t) => {
       const rec = await item(t, id); const e = rec.data;
+      { const bad = recordTitleBlock("Evidence name", x.name, e.name); if (bad) invalid(bad); } // a longer name already on the item stays until it is changed
       e.name = x.name; if (x.type) e.type = x.type; if (x.kind) e.kind = x.kind; e.note = x.note; e.updated = isoUtc(t.now); // the collector never changes
       const links = await controlLinks(t, r.body.controls); const before = (e.controls ?? []).join(", ");
       if (links) e.controls = links; const after = (e.controls ?? []).join(", ");

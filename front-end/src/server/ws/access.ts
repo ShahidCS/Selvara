@@ -3,7 +3,7 @@
    request names a real member or contractor, and the same pending request cannot be raised twice; a review's scope is applied (all accounts,
    or privileged accounts only); an admin or owner can record existing access found elsewhere and revoke a grant, each with a reason. Approving
    a request records the grant here: provisioning in the source system stays with its administrators until the integrations (group 7). */
-import { ACCESS_LEVELS, ACCESS_SECOND_TTL_H, accessDecideBlock, accessRequestBlock, isPrivilegedLevel, isPrivilegedSystem, roleBlock, textBlock } from "@/lib/rulesWs";
+import { ACCESS_LEVELS, ACCESS_SECOND_TTL_H, accessDecideBlock, accessRequestBlock, isPrivilegedLevel, isPrivilegedSystem, roleBlock, textBlock, recordTitleBlock } from "@/lib/rulesWs";
 import type { Deps } from "../types";
 import { approvalsView, invalid, membersOf, missing, modAllowed, namesOf, ok, refuse, str, sweepApprovals, txt, wsRoute, type Member, type WsHelpers } from "./common";
 import type { Contractor, Grant } from "./people";
@@ -165,7 +165,7 @@ export function accessRoutes(h: WsHelpers) {
   });
   const reviewCreate = wsRoute(h, "access", async (d, r, c) => {
     refuse(roleBlock(c.actor.role, "starting an access review", "admin", "owner"));
-    const name = txt(r.body.name, 120); if (!name) invalid("Review name is required.");
+    const name = txt(r.body.name, 120); if (!name) invalid("Review name is required."); { const bad = recordTitleBlock("Review name", name); if (bad) invalid(bad); }
     const scope = /privileged/i.test(str(r.body.scope, 160)) ? SCOPES[1] : SCOPES[0]; // "All privileged accounts" (the form's default) means privileged only
     const out = await tx(d, c, async (t) => {
       // paging phase 1b: the whole population, every grant read a batch at a time (never the oldest 5,000 of a list); a scope with more than

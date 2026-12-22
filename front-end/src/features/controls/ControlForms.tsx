@@ -1,5 +1,5 @@
 import { inAuditorScope } from "@/services/audits";
-import { CONTROL_TITLE_MAX } from "@/lib/rulesWs";
+import { CONTROL_TITLE_MAX, RECORD_TITLE_MAX } from "@/lib/rulesWs";
 import { MemberSelect, myMemberId, useMembers } from "@/components/kit/MemberSelect";
 import { API_ON } from "@/lib/rbac";
 import { useEffect, useRef, useState, type FormEvent } from "react";
@@ -91,7 +91,7 @@ export function TestFormPage() {
     <Page title="Build custom test" sub="An automated check that supports a control." back={back}>
       <div className="scroll rec-scroll"><form className="rec-form" onSubmit={submit} noValidate>
         <FormSection n={1} title="Test" note="What is checked and against which condition.">
-          <div className="field"><label htmlFor="tc-name">Test name <Req /></label><input ref={ref} className="input" id="tc-name" maxLength={200} placeholder="e.g. Object storage buckets are private" value={name} onChange={(e) => setName(e.target.value)} aria-invalid={!!err} aria-describedby={err ? "tc-err" : undefined} />{err ? <FormMessage id="tc-err">{err}</FormMessage> : null}</div>
+          <div className="field"><label htmlFor="tc-name">Test name <Req /></label><input ref={ref} className="input" id="tc-name" maxLength={RECORD_TITLE_MAX} placeholder="e.g. Object storage buckets are private" value={name} onChange={(e) => setName(e.target.value)} aria-invalid={!!err} aria-describedby={err ? "tc-err" : undefined} />{err ? <FormMessage id="tc-err">{err}</FormMessage> : null}</div>
           <div className="field"><label htmlFor="tc-logic">Condition each resource must meet</label><textarea className="input" id="tc-logic" rows={3} maxLength={500} style={{ resize: "vertical" }} placeholder="e.g. bucket.public = false" value={logic} onChange={(e) => setLogic(e.target.value)} /></div>
         </FormSection>
         <FormSection n={2} title="Source and control" note="Where the data comes from and which control the result supports.">

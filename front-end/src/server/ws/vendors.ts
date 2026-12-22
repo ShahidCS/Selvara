@@ -24,7 +24,7 @@
    once it committed, without any secret. */
 import { isLogoDataUrl, LOGO_MAX_BYTES } from "@/lib/logoImage";
 import { cleanLogo } from "../upload";
-import { MFA_RESET_TTL_H, VENDOR_CRITICAL_TTL_H, VENDOR_FINDING_SEVS, VENDOR_OUTCOMES, addMonthsIso, certStateOf, isoDayOf, roleBlock, vendorAnswerBlock, vendorManageBlock, vendorScore } from "@/lib/rulesWs";
+import { MFA_RESET_TTL_H, VENDOR_CRITICAL_TTL_H, VENDOR_FINDING_SEVS, VENDOR_OUTCOMES, addMonthsIso, certStateOf, isoDayOf, roleBlock, vendorAnswerBlock, vendorManageBlock, vendorScore, recordTitleBlock } from "@/lib/rulesWs";
 import { PRESET_LABEL, approvalsNeeded, isVendorTier, monthsFor, presetFor, presetQuestions, type VendorPreset } from "@/lib/vendorPolicy";
 import { customText } from "@/lib/vendorQuestions";
 import { addedQuestions, vendorQuestionsOn } from "./vendorQuestions";
@@ -249,7 +249,7 @@ export function vendorRoutes(h: WsHelpers) {
   });
   const create = wsRoute(h, "vendors", async (d, r, c) => {
     refuse(vendorManageBlock(c.actor.role));
-    const name = txt(r.body.name, 120); if (!name) invalid("Vendor name is required.");
+    const name = txt(r.body.name, 120); if (!name) invalid("Vendor name is required."); { const bad = recordTitleBlock("Vendor name", name); if (bad) invalid(bad); }
     const sc = String(r.body.score ?? "").trim() === "" ? 75 : vendorScore(r.body.score); if (sc === null) invalid("Enter a score between 0 and 100.");
     const tier = isVendorTier(r.body.tier) ? r.body.tier : "Medium";
     // GAP-049: asked when the vendor is added (as a My Work request asks): the Trust Center lists approved vendors that process customer data

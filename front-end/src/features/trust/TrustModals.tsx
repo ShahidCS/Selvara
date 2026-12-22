@@ -1,3 +1,4 @@
+import { RECORD_TITLE_MAX } from "@/lib/rulesWs";
 import { Empty, FormMessage, SelectList } from "@/components/ui";
 import { useState } from "react";
 import { API_ON } from "@/lib/rbac";
@@ -76,7 +77,7 @@ export function PublishForm({ L }: { L: LayerApi }) {
   return (
     <>
       <div>
-        <div className="field"><label htmlFor="tp-name">Resource name <Req /></label><input className="input" id="tp-name" data-focus maxLength={160} placeholder="e.g. CAIQ self-assessment 2026" value={name} onChange={(e) => { setName(e.target.value); setErr(false); }} aria-invalid={err} aria-describedby={err ? "tp-err" : undefined} />
+        <div className="field"><label htmlFor="tp-name">Resource name <Req /></label><input className="input" id="tp-name" data-focus maxLength={RECORD_TITLE_MAX} placeholder="e.g. CAIQ self-assessment 2026" value={name} onChange={(e) => { setName(e.target.value); setErr(false); }} aria-invalid={err} aria-describedby={err ? "tp-err" : undefined} />
           {err ? <FormMessage id="tp-err">Resource name is required.</FormMessage> : null}</div>
         <div className="field"><label htmlFor="tp-access">Visibility</label><SelectList className="select" id="tp-access" value={access} onChange={(e) => setAccess(e.target.value)}><option>Public</option><option>On request, NDA</option></SelectList></div>
         <p className="field help">Publishing as Public is a four-eyes step: it is listed only after a different admin or owner approves it. On-request resources are listed at once.</p>

@@ -1,3 +1,4 @@
+import { RECORD_TITLE_MAX } from "@/lib/rulesWs";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Empty, FormActions, FormMessage, FormSection, Page, Select } from "@/components/ui";
 import { useLayer } from "@/hooks/useLayer";
@@ -46,7 +47,7 @@ export function EvidenceFormPage({ id }: { id?: string }) {
     <Page title={id ? "Edit evidence" : "Add evidence"} sub={id ? e?.name : "Then attach the file and request a review from its page."} back={back}>
       <div className="scroll rec-scroll"><form className="rec-form" onSubmit={submit} noValidate>
         <FormSection n={1} title="Evidence" note="What it is and what kind of record.">
-          <div className="field"><label htmlFor="ev-name">Name <Req /></label><input ref={ref} className="input" id="ev-name" maxLength={160} value={name} onChange={(x) => setName(x.target.value)} placeholder="e.g. Access review Q4 sign-off" aria-invalid={!!err} aria-describedby={err ? "ev-err" : undefined} /></div>
+          <div className="field"><label htmlFor="ev-name">Name <Req /></label><input ref={ref} className="input" id="ev-name" maxLength={RECORD_TITLE_MAX} value={name} onChange={(x) => setName(x.target.value)} placeholder="e.g. Access review Q4 sign-off" aria-invalid={!!err} aria-describedby={err ? "ev-err" : undefined} /></div>
           <div className="field"><label htmlFor="ev-type">Type</label><Select id="ev-type" value={type} onChange={(x) => setType(x.target.value)}>{svc.EVIDENCE_TYPES.map((t) => <option key={t}>{t}</option>)}</Select></div>
           <div className="field"><label htmlFor="ev-kind">Kind</label><Select id="ev-kind" value={kind} aria-describedby="ev-kind-help" onChange={(x) => setKind(x.target.value)}>{EVIDENCE_KINDS.map((k) => <option key={k.id} value={k.id}>{k.label}</option>)}</Select>
             <p className="field help" id="ev-kind-help">How long accepted evidence counts depends on its kind (Team &amp; Rules › Governance, Evidence).</p></div>

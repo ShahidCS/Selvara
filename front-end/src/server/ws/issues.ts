@@ -9,6 +9,7 @@
 import { approvalBlock } from "@/lib/rules";
 import {
   ISSUE_CLOSE_TTL_H, ISSUE_SEVERITIES, ISSUE_STATES, isHighSeverity, isoDayOf, issueCoreBlock, issueDeleteBlock, issueDueText, issueWriteBlock, localDayOf, roleBlock,
+  recordTitleBlock,
 } from "@/lib/rulesWs";
 import type { Deps } from "../types";
 import { approvalsView, invalid, membersOf, missing, modAllowed, namesOf, ok, refuse, str, sweepApprovals, txt, wsRoute, type Member, type WsHelpers, baseOf } from "./common";
@@ -122,7 +123,7 @@ export function issueRoutes(h: WsHelpers) {
   });
   const create = wsRoute(h, "issues", async (d, r, c) => {
     refuse(issueWriteBlock(c.actor.role));
-    const title = txt(r.body.title, 200); if (!title) invalid("Title is required.");
+    const title = txt(r.body.title, 200); if (!title) invalid("Title is required."); { const bad = recordTitleBlock("Issue title", title); if (bad) invalid(bad); }
     const sev = (ISSUE_SEVERITIES as readonly string[]).includes(String(r.body.sev)) ? String(r.body.sev) : "High";
     const owner = await workOwner(d, c.actor, { id: r.body.ownerId, name: r.body.owner }, "issues");
     const dueDate = dueOf(r.body.due, d.now());
@@ -135,6 +136,7 @@ export function issueRoutes(h: WsHelpers) {
     return tx(d, c, async (t) => {
       await sweepApprovals(t, ISSUE_KINDS);
       const rec = await load(t, r.path[2]); const x = rec.data;
+      { const bad = recordTitleBlock("Issue title", title, x.title); if (bad) invalid(bad); } // a longer title already on the issue stays until it is changed
       const sev = String(r.body.sev ?? x.sev); const dueDate = r.body.due === undefined ? x.dueDate : dueOf(r.body.due, t.now);
       const ownerId = str(r.body.ownerId ?? x.ownerId, 100); const owner = ms.find((m) => m.id === ownerId && (modAllowed(m.role, "issues") || modAllowed(m.role, "work")));
       const prevOwner = x.ownerId;

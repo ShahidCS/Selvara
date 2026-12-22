@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
+import { recordTitleBlock } from "@/lib/rulesWs";
 
 /* Low findings, batch 2: exports and reads stay in scope. GAP-001 (no board pack for an External Auditor), GAP-004 (a gap report's audit
    entry is computed by the server), GAP-008 (export entries respect an auditor's scope), GAP-022 (risk snapshots through Audits are for
@@ -79,6 +80,18 @@ describe("control titles", () => {
     const long = await call("POST", "ws/controls", { title: "x".repeat(81), domain: "Governance", ownerId: jordan.id }, jordan.cookie);
     expect([long.status, body<{ error: string }>(long).error]).toEqual([400, "Control title: 80 characters at most (this one has 81)."]);
     expect((await call("POST", "ws/controls", { title: "x".repeat(80), domain: "Governance", ownerId: jordan.id }, jordan.cookie)).status).toBeLessThan(300);
+  });
+});
+
+describe("record titles", () => {
+  it("a new issue title over 80 characters is refused; a longer title already on a record stays until it is changed", async () => {
+    const { jordan } = await company();
+    const r = await call("POST", "ws/issues", { title: "y".repeat(81) }, jordan.cookie);
+    expect([r.status, body<{ error: string }>(r).error]).toEqual([400, "Issue title: 80 characters at most (this one has 81)."]);
+    const old = "z".repeat(120);
+    expect(recordTitleBlock("Policy name", old, old)).toBeNull(); // unchanged: the record's other fields can still be edited
+    expect(recordTitleBlock("Policy name", old + "!", old)).toBe("Policy name: 80 characters at most (this one has 121).");
+    expect(recordTitleBlock("Policy name", "x".repeat(80))).toBeNull();
   });
 });
 

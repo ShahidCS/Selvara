@@ -11,6 +11,7 @@
      "On push" tests are evaluated when an event for their target arrives; the others when they are due, the next time the module is opened.
    - Deleting a webhook or revoking a key withdraws its pending approval. Everything is in the company's audit log. */
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import { recordTitleBlock } from "@/lib/rulesWs";
 import { isSafeWebhookUrl, logSafeUrl } from "@/lib/security";
 import { policyBaseStatus } from "@/lib/policyStatus";
 import type { Req, Res } from "../core";
@@ -230,7 +231,7 @@ export function apiRoutes(h: WsHelpers) {
 
   /* custom tests and events */
   const createTest = route(async (d, r, c) => {
-    const name = txt(r.body.name, 120); if (!name) invalid("Test name is required.");
+    const name = txt(r.body.name, 120); if (!name) invalid("Test name is required."); { const bad = recordTitleBlock("Test name", name); if (bad) invalid(bad); }
     const target = txt(r.body.target, 80); if (!target) invalid("Target is required: the resource name your events are pushed for.");
     const schedule = TEST_SCHEDULES.includes(String(r.body.schedule)) ? String(r.body.schedule) : TEST_SCHEDULES[0];
     return tx(d, c, async (t) => {

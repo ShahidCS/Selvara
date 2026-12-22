@@ -48,9 +48,16 @@ export const fwNaBlock = (reason: string): string | null =>
   reason.trim().length >= FW_NA_MIN ? null : "Justify why it does not apply (at least 15 characters); auditors review this.";
 export const FW_KINDS = ["Standard", "Framework", "Regulation"] as const;
 export const FW_MAX_LINES = 300;
-/** A control's title: short enough to read whole in a record's header (two lines) and in a register row. Applies to new and edited titles. */
-export const CONTROL_TITLE_MAX = 80;
-export const controlTitleBlock = (title: string): string | null => (!title.trim() ? "Control title is required." : title.trim().length > CONTROL_TITLE_MAX ? `Control title: ${CONTROL_TITLE_MAX} characters at most (this one has ${title.trim().length}).` : null);
+/** A record's title or name (a control, risk, issue, policy, vendor, audit, test, AI system, evidence item, questionnaire, contract, access
+ *  review, framework, Trust Center document): short enough to read whole in the record's header (two lines) and in a register row. A new
+ *  title, or one that is being changed, is refused when longer; a longer title already on a record stays until someone changes it (`prev`),
+ *  so the record's other fields can still be edited. Imported and library text is kept as it came. */
+export const RECORD_TITLE_MAX = 80;
+export const recordTitleBlock = (what: string, title: string, prev?: string | null): string | null => {
+  const t = title.trim(); return t.length > RECORD_TITLE_MAX && t !== (prev ?? "").trim() ? `${what}: ${RECORD_TITLE_MAX} characters at most (this one has ${t.length}).` : null;
+};
+export const CONTROL_TITLE_MAX = RECORD_TITLE_MAX;
+export const controlTitleBlock = (title: string): string | null => (!title.trim() ? "Control title is required." : recordTitleBlock("Control title", title));
 /** The id a new framework gets: the template's id, or custom- and a slug of its short name. */
 export const fwIdFor = (short: string, template?: string | null) => template || "custom-" + short.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
 export function fwAddBlock(f: { short: string; exists: boolean; lines: string[] }): string | null {
