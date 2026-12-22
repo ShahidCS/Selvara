@@ -379,7 +379,7 @@ textarea.input{height:auto;padding:9px 11px;resize:vertical;min-height:72px}
 .field.help{display:block}
 .field.err .input,.field.err .select{border-color:var(--bad-ink)}
 .field.err .help{color:var(--bad-ink)} /* a field's own error text reads as an error (the words carry it; the colour supports it) */
-.field .errmsg{font-size:var(--type-body-sm-size);color:var(--bad-ink);display:flex;gap:5px;align-items:center;line-height:var(--type-body-sm-lh)}
+.field .errmsg,p.errmsg{font-size:var(--type-body-sm-size);color:var(--bad-ink);display:flex;gap:5px;align-items:center;line-height:var(--type-body-sm-lh)}
 /* A4 (A2-22, B2-38, D2-2): a form message keeps its icon inline with the text (.field stacks its children in a column) */
 .form-msg{display:flex;flex-direction:row;gap:6px;align-items:flex-start}
 .form-msg>svg{width:15px;height:15px;flex:0 0 auto;margin-top:.125rem}
