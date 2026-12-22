@@ -1,4 +1,4 @@
-import { SelectList } from "@/components/ui";
+import { SelectList, Icon } from "@/components/ui";
 import { Fragment, useState } from "react";
 import { LayerFoot } from "@/components/shell/LayerProvider";
 import { useLayer } from "@/hooks/useLayer";
@@ -56,7 +56,7 @@ function ResetFormBody({ intro, facts, approvers, submit, close }: {
           {!approvers.length ? <span className="help">No eligible approver (not you, not the subject).</span> : <span className="help">Cannot be you or the person being reset. The request expires in {SOD.MFA_RESET_REQUEST_TTL_H} hours.</span>}
         </div>
       </div>
-      <p className="field help" id="mfaErr" role="alert" style={{ color: "var(--bad-ink)", display: err ? "block" : "none", marginTop: 12 }}>{err}</p>
+      <p className="field help errmsg" id="mfaErr" role="alert" style={{ display: err ? "flex" : "none", marginTop: 12 }}><Icon name="alert" /><span>{err}</span></p>
       <LayerFoot><button className="btn btn-secondary" onClick={close}>Cancel</button><button className="btn btn-primary" disabled={!approvers.length} onClick={go}>Request reset</button></LayerFoot>
     </>
   );

@@ -123,7 +123,7 @@ function PlanForm({ d, close }: { d: Data; close: () => void }) {
         ))}
       </fieldset>
       <p className="field help">Prices in US dollars before tax; your invoices are in your account&apos;s currency at the rate on their issue day.</p>
-      <p className="field help" role="alert" style={{ color: "var(--bad-ink)", display: err ? "block" : "none" }}>{err}</p>
+      <p className="field help errmsg" role="alert" style={{ display: err ? "flex" : "none" }}><Icon name="alert" /><span>{err}</span></p>
       <LayerFoot><button className="btn btn-secondary" onClick={close}>Cancel</button><button className="btn btn-primary" disabled={busy || plan === cur} onClick={go}>Request the change</button></LayerFoot>
     </>
   );

@@ -157,7 +157,7 @@ function AdoptForm({ free, close }: { free: svc.RopaRegisterView["template"]; cl
       <div className="field"><label htmlFor="ropa-adopt">Reference activity</label>
         <SelectList className="select" id="ropa-adopt" value={id} onChange={(e) => { setId(e.target.value); setErr(""); }}>{free.map((x) => <option key={x.id} value={x.id}>{x.id} {x.name}</option>)}</SelectList></div>
       {p ? <Fields f={p} /> : null}
-      <p className="field help" role="alert" style={{ color: "var(--bad-ink)", display: err ? "block" : "none" }}>{err}</p>
+      <p className="field help errmsg" role="alert" style={{ display: err ? "flex" : "none" }}><Icon name="alert" /><span>{err}</span></p>
       <LayerFoot><button className="btn btn-secondary" onClick={close}>Cancel</button><button className="btn btn-primary" disabled={busy || !p} onClick={go}>Add as a draft</button></LayerFoot>
     </>
   );
@@ -181,7 +181,7 @@ function SubmitForm({ a, close }: { a: A; close: () => void }) {
       {a.draft ? <Fields f={a.draft.fields} changed={a.current ? changed : undefined} /> : null}
       <div className="field"><label htmlFor="ropa-note">What changed and why <span style={{ color: "var(--bad-ink)" }}>*</span></label>
         <textarea className="input" id="ropa-note" data-focus rows={3} maxLength={ROPA_NOTE_MAX} style={{ resize: "vertical" }} value={note} onChange={(e) => { setNote(e.target.value); setErr(""); }} aria-invalid={!!err} aria-describedby={err ? "ropa-note-err" : undefined} /></div>
-      <p className="field help" id="ropa-note-err" role="alert" style={{ color: "var(--bad-ink)", display: err ? "block" : "none" }}>{err}</p>
+      <p className="field help errmsg" id="ropa-note-err" role="alert" style={{ display: err ? "flex" : "none" }}><Icon name="alert" /><span>{err}</span></p>
       <LayerFoot><button className="btn btn-secondary" onClick={close}>Cancel</button><button className="btn btn-primary" disabled={busy} onClick={go}>Submit for approval</button></LayerFoot>
     </>
   );
@@ -197,7 +197,7 @@ function DiscardForm({ a, close }: { a: A; close: () => void }) {
   return (
     <>
       <p style={{ marginTop: 0 }}>{a.ver ? `The draft changes are discarded. Version ${a.ver} stays in force.` : `${a.id} was never approved, so it is removed from the register. The log keeps the record of it.`}</p>
-      <p className="field help" role="alert" style={{ color: "var(--bad-ink)", display: err ? "block" : "none" }}>{err}</p>
+      <p className="field help errmsg" role="alert" style={{ display: err ? "flex" : "none" }}><Icon name="alert" /><span>{err}</span></p>
       <LayerFoot><button className="btn btn-secondary" onClick={close}>Cancel</button><button className="btn btn-danger" disabled={busy} onClick={go}>Discard</button></LayerFoot>
     </>
   );
@@ -216,7 +216,7 @@ function RetireForm({ a, close }: { a: A; close: () => void }) {
       <p className="field help" style={{ marginTop: 0 }}>Retire an activity the company no longer carries out. A different company admin approves it within {ROPA_APPROVAL_TTL_H} hours; version {a.ver} stays in force until then. A retired activity leaves the export, and its versions are kept.</p>
       <div className="field"><label htmlFor="ropa-retire">Reason <span style={{ color: "var(--bad-ink)" }}>*</span></label>
         <textarea className="input" id="ropa-retire" data-focus rows={3} maxLength={300} style={{ resize: "vertical" }} value={reason} onChange={(e) => { setReason(e.target.value); setErr(""); }} aria-invalid={!!err} aria-describedby={err ? "ropa-retire-err" : undefined} /></div>
-      <p className="field help" id="ropa-retire-err" role="alert" style={{ color: "var(--bad-ink)", display: err ? "block" : "none" }}>{err}</p>
+      <p className="field help errmsg" id="ropa-retire-err" role="alert" style={{ display: err ? "flex" : "none" }}><Icon name="alert" /><span>{err}</span></p>
       <LayerFoot><button className="btn btn-secondary" onClick={close}>Cancel</button><button className="btn btn-danger" disabled={busy} onClick={go}>Request retirement</button></LayerFoot>
     </>
   );
@@ -225,7 +225,7 @@ function RetireForm({ a, close }: { a: A; close: () => void }) {
 function History({ a }: { a: A }) {
   const [vs, setVs] = useState<svc.RopaVersionView[] | null>(null); const [err, setErr] = useState("");
   useEffect(() => { svc.ropaVersions(a.id).then(setVs, (e) => setErr(apiMessage(e, "Could not load the versions"))); }, [a.id]);
-  if (err) return <p role="alert" style={{ color: "var(--bad-ink)" }}>{err}</p>;
+  if (err) return <p className="errmsg errmsg-inherit" role="alert"><Icon name="alert" /><span>{err}</span></p>;
   if (!vs) return <p className="field help" role="status">Loading the versions…</p>;
   return (
     <div>

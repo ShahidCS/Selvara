@@ -1,4 +1,4 @@
-import { SelectList } from "@/components/ui";
+import { SelectList, Icon } from "@/components/ui";
 import { useState } from "react";
 import { MemberSelect, useMembers, useMyMemberId } from "@/components/kit/MemberSelect";
 import { useLayer } from "@/hooks/useLayer";
@@ -29,7 +29,7 @@ export function RecordGrantForm({ close }: { close: () => void }) {
       <div className="field"><label htmlFor="rg-sys">System</label><input className="input" id="rg-sys" maxLength={100} value={system} onChange={(e) => { setSystem(e.target.value); setErr(""); }} /></div>
       <div className="field"><label htmlFor="rg-lvl">Level</label><SelectList className="select" id="rg-lvl" value={level} onChange={(e) => setLevel(e.target.value)}>{ACCESS_LEVELS.map((x) => <option key={x}>{x}</option>)}</SelectList></div>
       <div className="field"><label htmlFor="rg-why">Where you found it (at least 10 characters)</label><textarea className="input" id="rg-why" rows={2} maxLength={300} value={reason} onChange={(e) => { setReason(e.target.value); setErr(""); }} aria-invalid={!!err} aria-describedby="rg-err" /></div>
-      <p className="field help" id="rg-err" role="alert" style={{ color: "var(--bad-ink)", display: err ? "block" : "none" }}>{err}</p>
+      <p className="field help errmsg" id="rg-err" role="alert" style={{ display: err ? "flex" : "none" }}><Icon name="alert" /><span>{err}</span></p>
       <Foot close={close} busy={busy} label="Record access" onClick={save} />
     </>
   );
@@ -44,7 +44,7 @@ export function RevokeGrantForm({ grant, close }: { grant: { id: string; user: s
     <>
       <p style={{ margin: "0 0 12px" }}>{grant.user} → {grant.system} ({grant.level}). The grant leaves the inventory now; the system&apos;s administrators remove it in the source system.</p>
       <div className="field"><label htmlFor="rv-why">Reason (at least 10 characters)</label><textarea className="input" id="rv-why" data-focus rows={2} maxLength={300} value={reason} onChange={(e) => { setReason(e.target.value); setErr(""); }} aria-invalid={!!err} aria-describedby="rv-err" /></div>
-      <p className="field help" id="rv-err" role="alert" style={{ color: "var(--bad-ink)", display: err ? "block" : "none" }}>{err}</p>
+      <p className="field help errmsg" id="rv-err" role="alert" style={{ display: err ? "flex" : "none" }}><Icon name="alert" /><span>{err}</span></p>
       <Foot close={close} busy={busy} label="Revoke" onClick={save} />
     </>
   );

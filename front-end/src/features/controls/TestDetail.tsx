@@ -106,7 +106,7 @@ function ResultForm({ id, close }: { id: string; close: () => void }) {
         </div>
       </> : null}
       <div className="field"><label htmlFor="tr-note">What you checked (at least 10 characters)</label><textarea className="input" id="tr-note" data-focus rows={3} maxLength={500} style={{ resize: "vertical" }} value={note} onChange={(e) => { setNote(e.target.value); setErr(""); }} aria-invalid={!!err} aria-describedby="tr-err" /></div>
-      <p className="field help" id="tr-err" role="alert" style={{ color: "var(--bad-ink)", display: err ? "block" : "none" }}>{err}</p>
+      <p className="field help errmsg" id="tr-err" role="alert" style={{ display: err ? "flex" : "none" }}><Icon name="alert" /><span>{err}</span></p>
       <div className="btngrp" style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 12 }}>
         <button className="btn btn-secondary" onClick={close}>Cancel</button>
         <button className="btn btn-primary" disabled={busy} onClick={save}>Record result</button>
@@ -126,7 +126,7 @@ function SignOffForm({ id, decision, close }: { id: string; decision: "confirm" 
     <>
       <p className="field help" style={{ marginTop: 0 }}>{decision === "confirm" ? "You checked the tester's evidence and sample. The controls this test covers follow the Pass." : "The Pass is withdrawn and the tester is told why."}</p>
       <div className="field"><label htmlFor="so-note">{decision === "confirm" ? "What you reviewed" : "Why you return it"} (at least 10 characters)</label><textarea className="input" id="so-note" data-focus rows={3} maxLength={500} style={{ resize: "vertical" }} value={note} onChange={(e) => { setNote(e.target.value); setErr(""); }} aria-invalid={!!err} aria-describedby="so-err" /></div>
-      <p className="field help" id="so-err" role="alert" style={{ color: "var(--bad-ink)", display: err ? "block" : "none" }}>{err}</p>
+      <p className="field help errmsg" id="so-err" role="alert" style={{ display: err ? "flex" : "none" }}><Icon name="alert" /><span>{err}</span></p>
       <div className="btngrp" style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 12 }}>
         <button className="btn btn-secondary" onClick={close}>Cancel</button>
         <button className="btn btn-primary" disabled={busy} onClick={save}>{decision === "confirm" ? "Sign off" : "Return"}</button>
@@ -147,7 +147,7 @@ function FrequencyForm({ id, current, close }: { id: string; current: string; cl
     <>
       <div className="field"><label htmlFor="tf-f">Frequency</label><SelectList className="select" id="tf-f" data-focus value={f} onChange={(e) => { setF(e.target.value); setErr(""); }}>{TEST_FREQUENCIES.map((x) => <option key={x}>{x}</option>)}</SelectList>
         <p className="field help">The next-due day counts from the latest result. The owners of the controls it covers are told 7 days before and on the day; 7 days late it is Overdue and the admins are told too.</p></div>
-      <p className="field help" role="alert" style={{ color: "var(--bad-ink)", display: err ? "block" : "none" }}>{err}</p>
+      <p className="field help errmsg" role="alert" style={{ display: err ? "flex" : "none" }}><Icon name="alert" /><span>{err}</span></p>
       <div className="btngrp" style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 12 }}>
         <button className="btn btn-secondary" onClick={close}>Cancel</button>
         <button className="btn btn-primary" disabled={busy} onClick={save}>Save</button>

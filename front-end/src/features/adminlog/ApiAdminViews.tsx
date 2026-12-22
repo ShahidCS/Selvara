@@ -64,7 +64,7 @@ export function AskExport({ what, close }: { what: svc.PlatformExportWhat; close
         </>
       ) : <div className="field"><Segmented<"json" | "csv"> label="Format" value={format} onChange={setFormat} options={[{ value: "csv", label: "CSV" }, { value: "json", label: "JSON" }]} /></div>}
       <div className="field"><label htmlFor="ax-reason">Reason (at least {REASON_MIN} characters)</label><textarea className="input" id="ax-reason" data-focus rows={3} maxLength={300} style={{ resize: "vertical" }} value={reason} onChange={(e) => { setReason(e.target.value); setErr(""); }} aria-invalid={!!err} aria-describedby="ax-help ax-err" /></div>
-      <p className="field help" id="ax-err" role="alert" style={{ color: "var(--bad-ink)", display: err ? "block" : "none" }}>{err}</p>
+      <p className="field help errmsg" id="ax-err" role="alert" style={{ display: err ? "flex" : "none" }}><Icon name="alert" /><span>{err}</span></p>
       <LayerFoot>
         <button className="btn btn-secondary" onClick={close}>Cancel</button>
         <button className="btn btn-primary" disabled={busy || (days && (!from || !to || from > to))} onClick={go}>Ask for approval</button>
@@ -82,7 +82,7 @@ export function ApiRopaView({ tabs }: { tabs: React.ReactNode }) {
       <div className="c-head" style={{ flexWrap: "wrap", gap: 8 }}>{tabs}
         <div className="r"><button className="btn btn-secondary sm" data-tour="adminlog-export" disabled={!res} onClick={() => L.openModal("Ask to export the RoPA register", (close) => <AskExport what="ropa" close={close} />)}><Icon name="download" />Ask for an export</button></div></div>
       <div className="c-body scroll" style={{ minHeight: 0 }}>
-        {err ? <p role="alert" style={{ color: "var(--bad-ink)" }}>{err}</p> : res ? <RopaRegister activities={res.activities} intro={res.note} /> : <Skeleton />}
+        {err ? <p className="errmsg errmsg-inherit" role="alert"><Icon name="alert" /><span>{err}</span></p> : res ? <RopaRegister activities={res.activities} intro={res.note} /> : <Skeleton />}
       </div>
     </div>
   );
@@ -125,7 +125,7 @@ export function ApiPackageView({ tabs }: { tabs: React.ReactNode }) {
         </div>
         <div>
           <div className="sectitle">Packages generated</div>
-          {listErr ? <p role="alert" style={{ color: "var(--bad-ink)" }}>{listErr}</p>
+          {listErr ? <p className="errmsg errmsg-inherit" role="alert"><Icon name="alert" /><span>{listErr}</span></p>
             : !list ? <Skeleton />
             : list.length ? <DataTable<PackageEntry> id="platform-packages-api" label="Evidence packages generated" rows={list} rowKey={(e) => String(e.seq)} columns={cols} searchText={(e) => `${e.actor} ${e.target}`} onOpen={open} />
             : <Empty icon="download" title="No packages yet">Ask for a package to give an auditor a range of the platform log with the RoPA register.</Empty>}
@@ -167,7 +167,7 @@ export function ApiExportsView({ tabs }: { tabs: React.ReactNode }) {
         <div>
           <div className="sectitle" style={{ marginTop: 0 }}>Your exports</div>
           <p className="field help" style={{ margin: "0 0 10px" }}>Ask for an export from Platform log, RoPA register or Evidence package. Once a second platform super admin approves it, download it here: only you, once, within 24 hours of the approval. Ask again for another copy.</p>
-          {err ? <p role="alert" style={{ color: "var(--bad-ink)" }}>{err}</p>
+          {err ? <p className="errmsg errmsg-inherit" role="alert"><Icon name="alert" /><span>{err}</span></p>
             : !rows ? <Skeleton />
             : rows.length ? <DataTable<ExportRow> id="platform-exports-mine-api" label="Your exports" rows={rows} rowKey={(r) => r.id} columns={cols} searchText={(r) => `${r.title} ${r.reason} ${r.status}`} />
             : <Empty compact icon="download" title="No exports asked for yet">Your export requests and their downloads appear here.</Empty>}

@@ -59,7 +59,7 @@ function Lift({ ip, close }: { ip: string; close: () => void }) {
   return (
     <>
       <div className="field"><label htmlFor="ipb-reason">Reason (at least {LIFT_REASON_MIN} characters)</label><textarea className="input" id="ipb-reason" data-focus rows={3} maxLength={300} style={{ resize: "vertical" }} placeholder="Who asked, how you verified them, the ticket" value={reason} onChange={(e) => { setReason(e.target.value); setErr(""); }} aria-invalid={!!err} aria-describedby={err ? "ipb-err" : undefined} /></div>
-      <p className="field help" id="ipb-err" role="alert" style={{ color: "var(--bad-ink)", display: err ? "block" : "none" }}>{err}</p>
+      <p className="field help errmsg" id="ipb-err" role="alert" style={{ display: err ? "flex" : "none" }}><Icon name="alert" /><span>{err}</span></p>
       <p className="field help">The address can try again at once and its next block starts at {LEVEL_LABEL[0]}. Recorded in the admin log with your elevation ticket.</p>
       <LayerFoot><button className="btn btn-secondary" onClick={close}>Cancel</button><button className="btn btn-primary" disabled={busy} onClick={go}><Icon name="unlock" />Lift block</button></LayerFoot>
     </>

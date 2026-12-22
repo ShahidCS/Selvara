@@ -53,7 +53,7 @@ function Decide({ id, name, email, decision, match, close }: { id: string; name:
     <>
       <p style={{ margin: "0 0 10px" }}><strong>{name}</strong> ({email}) asked to join.</p>
       <div className="field"><label htmlFor="jr-reason">Reason (at least {JOIN.REASON_MIN} characters)</label><textarea className="input" id="jr-reason" data-focus rows={3} maxLength={300} style={{ resize: "vertical" }} value={reason} onChange={(e) => { setReason(e.target.value); setErr(""); }} aria-invalid={!!err} aria-describedby={err ? "jr-err" : undefined} /></div>
-      <p className="field help" id="jr-err" role="alert" style={{ color: "var(--bad-ink)", display: err ? "block" : "none" }}>{err}</p>
+      <p className="field help errmsg" id="jr-err" role="alert" style={{ display: err ? "flex" : "none" }}><Icon name="alert" /><span>{err}</span></p>
       {match && decision === "approve" ? <div className="banner warn" role="note" style={{ margin: "0 0 10px", fontSize: "var(--type-body-sm-size)" }}><b>{matchLabel(match)}.</b> The address looks like the same mailbox (for example a +tag or dots in a Gmail address). It may be a different person on a shared or recycled address: check before approving, and say why in the reason.</div> : null}
       <p className="field help">{decision === "approve" ? "They join as a Member. Any other role is a separate role change with its own approval." : "They cannot sign in. Recorded in the audit log with your name."}</p>
       <div className="btngrp" style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 12 }}>

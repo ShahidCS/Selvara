@@ -41,7 +41,7 @@ export function ApiMfa() {
       <div className="card" data-tour="mfa-admins">
         <div className="c-head"><div className="seg" role="tablist" aria-label="MFA reset views" data-tour="mfa-views">{[["admins", "Company admins"], ["requests", "Requests"], ["history", "History"]].map((x) => <button key={x[0]} role="tab" aria-selected={view === x[0]} onClick={() => setView(x[0])}>{x[1]}</button>)}</div></div>
         <div className="c-body scroll">
-          {err ? <p role="alert" style={{ color: "var(--bad-ink)" }}>{err}</p> : !d ? <Skeleton />
+          {err ? <p className="errmsg errmsg-inherit" role="alert"><Icon name="alert" /><span>{err}</span></p> : !d ? <Skeleton />
             : view === "requests" ? <MfaRequests />
             : view === "history" ? (history.length ? <History rows={history} /> : <Empty icon="check" title="No resets yet">Decided, withdrawn and expired requests are listed here.</Empty>)
             : d.admins.length ? (
@@ -102,7 +102,7 @@ function RequestForm({ d, a, close }: { d: Data; a: Admin; close: () => void }) 
       <div className="field"><label htmlFor="mr-named">Named second approver</label>
         <SelectList className="select" id="mr-named" value={named} onChange={(e) => setNamed(e.target.value)} disabled={!approvers.length}>{approvers.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</SelectList>
         <span className="help">{approvers.length ? "A platform super admin other than you and the person being reset. The request expires in 24 hours." : "No eligible approver."}</span></div>
-      <p className="field help" role="alert" style={{ color: "var(--bad-ink)", display: err ? "block" : "none" }}>{err}</p>
+      <p className="field help errmsg" role="alert" style={{ display: err ? "flex" : "none" }}><Icon name="alert" /><span>{err}</span></p>
       <LayerFoot><button className="btn btn-secondary" onClick={close}>Cancel</button><button className="btn btn-primary" disabled={busy || !approvers.length} onClick={go}><Icon name="shieldcheck" />Request reset</button></LayerFoot>
     </>
   );

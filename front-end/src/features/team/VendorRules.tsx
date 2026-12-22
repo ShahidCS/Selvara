@@ -16,7 +16,7 @@ export function VendorRules({ manage }: { manage: boolean }) {
   const v = useData(); const L = useLayer();
   const [cur, setCur] = useState<svc.VendorRulesView | null>(null); const [err, setErr] = useState("");
   useEffect(() => { let on = true; svc.getVendorRules().then((x) => { if (on) { setCur(x); setErr(""); } }, (e) => { if (on) setErr(apiMessage(e, "Could not load the vendor rules")); }); return () => { on = false; }; }, [v]);
-  if (err) return <p role="alert" style={{ color: "var(--bad-ink)" }}>{err}</p>;
+  if (err) return <p className="errmsg errmsg-inherit" role="alert"><Icon name="alert" /><span>{err}</span></p>;
   if (!cur) return <Skeleton />;
   const lowering = cur.requests.some((r) => r.status === "Pending");
   const rows = VENDOR_TIER_LIST.map((t) => ({ tier: t, months: cur.cadence[t], def: CADENCE_DEFAULTS[t] }));
@@ -86,7 +86,7 @@ function EditCadence({ cur, close }: { cur: Record<VendorTier, number>; close: (
             <span className="field help">Default {CADENCE_DEFAULTS[t]}</span></div>
         ))}
       </div>
-      <p className="field help" role="alert" style={{ color: "var(--bad-ink)", display: err ? "block" : "none" }}>{err}</p>
+      <p className="field help errmsg" role="alert" style={{ display: err ? "flex" : "none" }}><Icon name="alert" /><span>{err}</span></p>
       <LayerFoot>
         <button type="button" className="btn btn-secondary" onClick={close}>Cancel</button>
         <button type="button" className="btn btn-primary" disabled={busy} onClick={save}>Save</button>
@@ -116,7 +116,7 @@ function EditPeople({ cur, close }: { cur: number; close: () => void }) {
       <Segmented<string> label="People a Critical vendor's onboarding takes" value={n} onChange={(x) => { setN(x); setErr(""); }} options={PEOPLE.map((x) => ({ value: x, label: x, text: `${x} people` }))} />
       <p className="field help" style={{ margin: "8px 0 0" }}>{want === cur ? "No change." : `${want} people: ${peopleText(want)}. ${lower ? `Lowering waits for a second company admin's approval; until then each new request needs ${othersText(cur)}.` : "Applies at once to new requests."} A request already open keeps the number it started with.`}</p>
       {lower ? <div className="field"><label htmlFor="vp-reason">Why lower it? (at least {REASON_MIN} characters)</label><textarea className="input" id="vp-reason" rows={2} maxLength={300} value={reason} onChange={(e) => { setReason(e.target.value); setErr(""); }} /></div> : null}
-      <p className="field help" role="alert" style={{ color: "var(--bad-ink)", display: err ? "block" : "none" }}>{err}</p>
+      <p className="field help errmsg" role="alert" style={{ display: err ? "flex" : "none" }}><Icon name="alert" /><span>{err}</span></p>
       <LayerFoot>
         <button type="button" className="btn btn-secondary" onClick={close}>Cancel</button>
         <button type="button" className="btn btn-primary" disabled={busy} onClick={save}>{lower ? "Ask for approval" : "Save"}</button>
@@ -140,7 +140,7 @@ function Decide({ r, decision, close }: { r: svc.VendorRulesRequest; decision: "
       <p style={{ margin: "0 0 6px" }}><strong>{r.title}</strong></p>
       <p className="field help" style={{ marginTop: 0 }}>Requested by {r.requestedBy} on {utcMin(r.createdAt)}. A request already open keeps the number it started with.</p>
       <div className="field"><label htmlFor="vd-reason">Reason (at least {REASON_MIN} characters)</label><textarea className="input" id="vd-reason" data-focus rows={3} maxLength={300} value={reason} onChange={(e) => { setReason(e.target.value); setErr(""); }} /></div>
-      <p className="field help" role="alert" style={{ color: "var(--bad-ink)", display: err ? "block" : "none" }}>{err}</p>
+      <p className="field help errmsg" role="alert" style={{ display: err ? "flex" : "none" }}><Icon name="alert" /><span>{err}</span></p>
       <LayerFoot>
         <button type="button" className="btn btn-secondary" onClick={close}>Cancel</button>
         <button type="button" className={`btn ${decision === "approve" ? "btn-primary" : "btn-danger"}`} disabled={busy} onClick={go}>{decision === "approve" ? "Approve" : "Reject"}</button>

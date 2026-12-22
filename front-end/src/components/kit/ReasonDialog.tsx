@@ -1,4 +1,4 @@
-import { SelectList } from "@/components/ui";
+import { SelectList, Icon } from "@/components/ui";
 /* A dialog that asks for one piece of text (a reason, a note, an outcome) before a change is sent. Production records the text with the
    change; the server checks it again. Server refusals are shown in the dialog in the server's own words. */
 import { useState, type ReactNode } from "react";
@@ -32,7 +32,7 @@ function ReasonForm(o: Opts) {
         ) : null}
         {o.label ? <div className="field"><label htmlFor="rd-text">{o.label}{min ? <span style={{ color: "var(--bad-ink)" }}> *</span> : null}</label>
           {o.textType === "date" ? <input className="input" id="rd-text" type="date" data-focus aria-invalid={!!err} aria-describedby={err ? "rd-err" : undefined} value={text} onChange={(e) => { setText(e.target.value); setErr(""); }} /> : <textarea className="input" id="rd-text" data-focus rows={3} maxLength={o.max ?? 300} style={{ resize: "vertical" }} value={text} onChange={(e) => { setText(e.target.value); setErr(""); }} aria-invalid={!!err} aria-describedby={err ? "rd-err" : undefined} />}</div> : null}
-        <p className="field help" id="rd-err" role="alert" style={{ color: "var(--bad-ink)", display: err ? "block" : "none" }}>{err}</p>
+        <p className="field help errmsg" id="rd-err" role="alert" style={{ display: err ? "flex" : "none" }}><Icon name="alert" /><span>{err}</span></p>
       </div>
       <LayerFoot><button className="btn btn-secondary" data-focus={o.focusCancel && !o.label && !o.select ? "" : undefined} onClick={() => L.closeLayer()}>Cancel</button><button className={`btn ${o.danger ? "btn-danger" : "btn-primary"}`} disabled={busy} onClick={go}>{o.confirm}</button></LayerFoot>
     </>

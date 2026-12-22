@@ -19,7 +19,7 @@ export function ApiTrustedNetworks() {
   const [net, setNet] = useState(""); const [label, setLabel] = useState(""); const [err, setErr] = useState(""); const [busy, setBusy] = useState(false);
   const load = () => svc.getTrustedNets().then((x) => { setData(x); setLoadErr(""); }, (e) => setLoadErr(apiMessage(e, "Could not load the trusted networks")));
   useEffect(() => { void load(); }, [v]);
-  if (loadErr) return <p role="alert" style={{ color: "var(--bad-ink)", marginTop: 20 }}>{loadErr}</p>;
+  if (loadErr) return <p className="errmsg errmsg-inherit" role="alert" style={{ marginTop: 20 }}><Icon name="alert" /><span>{loadErr}</span></p>;
   if (!data) return null;
   const rows: Row[] = [
     ...data.networks.map((n) => ({ key: n.id, id: n.id, net: n.net, label: n.label, trusted: true, requestedBy: n.requestedBy, approvedBy: n.approvedBy, when: n.at })),

@@ -14,7 +14,7 @@ export function Governance({ members }: { members: svc.MemberRow[] | null }) {
   const v = useData(); const L = useLayer();
   const [g, setG] = useState<svc.GovernanceInfo | null>(null); const [err, setErr] = useState("");
   useEffect(() => { let on = true; svc.governance().then((x) => { if (on) { setG(x); setErr(""); } }, (e) => { if (on) setErr(apiMessage(e, "Could not load the governance settings")); }); return () => { on = false; }; }, [v]);
-  if (err) return <p role="alert" style={{ color: "var(--bad-ink)" }}>{err}</p>;
+  if (err) return <p className="errmsg errmsg-inherit" role="alert"><Icon name="alert" /><span>{err}</span></p>;
   if (!g) return <Skeleton rows={4} />;
   const areas = Array.from(new Set(g.settings.map((s) => s.area)));
   return (
@@ -83,7 +83,7 @@ function SettingForm({ s, close }: { s: svc.GovernanceSetting; close: () => void
         {s.kind === "int" ? `From ${s.min} to ${s.max} ${s.unit}; your plan allows up to ${def ? labelOf(def, s.limit) : s.limit}. ` : ""}
         {!valid ? "Not an allowed value." : change === "tighten" ? "Stricter: applies at once." : loosen ? "Looser: a second admin approves it (never you). Selvara staff never decide it." : "Choose a different value."}
       </p>
-      <p className="field help" id="gov-err" role="alert" style={{ color: "var(--bad-ink)", display: err ? "block" : "none" }}>{err}</p>
+      <p className="field help errmsg" id="gov-err" role="alert" style={{ display: err ? "flex" : "none" }}><Icon name="alert" /><span>{err}</span></p>
       <LayerFoot>
         <button className="btn btn-secondary" onClick={close}>Cancel</button>
         <button className="btn btn-primary" disabled={busy || change === "same"} onClick={go}>{loosen ? "Request change" : "Apply"}</button>
