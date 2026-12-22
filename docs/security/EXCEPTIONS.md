@@ -177,6 +177,22 @@ High and Critical only.
 - *Approval.* Approved by the exception owner, who is also the sole approver under EX-01. To be confirmed by an
   independent reviewer when one is appointed.
 
+**Binary scan added 2026-12-22 (open action 1, report only).** The "Deploy tooling audit" job now also runs
+`.github/scripts/scan-cli-binary.mjs`, which reads the npm packages compiled into the CLI's native binary (pnpm store
+paths and embedded package manifests), checks them against the npm registry's advisories (the source `npm audit`
+uses) and applies `audit-baseline.json` through `check-tooling-audit.mjs`. The scan fails closed (unreadable binary,
+fewer than 50 package versions found, registry unreachable). Its findings are **report only** (job summary and
+warnings) until the owner reviews them; then `TOOLING_AUDIT_REPORT_ONLY` is removed from the step and they block.
+- *First result (65.12.1, 2026-12-22):* 421 package versions; 64 High or Critical advisory ids, of which 7 are already
+  in the baseline and 57 are new: tar 7.5.11 (25), undici 5.23.0 (7 more), brace-expansion 1.1.15 (5), cross-spawn
+  6.0.5 (4), minimatch 3.x (4), follow-redirects 1.16.0 (3), js-yaml 3.13.1 (3), tar-fs 1.16.x (3), path-to-regexp
+  6.1.0, smol-toml 1.5.2 and ws 8.21.0 (1 each).
+- *Two are Critical,* which the policy never accepts: GHSA-ghv9-86vm-4v8m (cross-spawn, command injection on
+  **Windows** only; the runners are Linux) and GHSA-23hp-3jrh-7fpw (tar, denial of service from unlimited input; tar
+  handles only our own build output). Making the scan blocking needs either an owner decision on how a Critical in the
+  binary that is not reachable is treated, or the CLI out of the token path (open action 2).
+- *Limit:* a library compiled in without a package path or manifest is not seen.
+
 ## EX-05 CSP `script-src 'unsafe-inline'`
 
 **What.** The Pages Router injects inline bootstrap scripts, so a strict CSP needs per-request nonces, which a fully

@@ -3,6 +3,9 @@
 // Policy: a CRITICAL advisory always fails. A HIGH advisory fails unless it is in the baseline, and every baseline entry
 // has an owner-approved review_by date; past that date the check fails until the entry is re-assessed. Entries that npm no
 // longer reports are listed so they can be removed.
+// Optional environment: TOOLING_AUDIT_LABEL names the source in the summary heading (for example "CLI binary");
+// TOOLING_AUDIT_REPORT_ONLY=1 reports failures as warnings and exits 0 (used for the CLI binary scan until its entries
+// are reviewed, EX-04).
 import { readFileSync, appendFileSync } from "node:fs";
 
 const [auditPath, basePath] = process.argv.slice(2);
@@ -28,9 +31,14 @@ for (const [id, a] of found) {
   else if (e.review_by < today) failures.push(`baseline entry ${id} (${a.pkg}) expired on ${e.review_by}: re-assess it`);
 }
 const fixed = [...accepted.keys()].filter((id) => !found.has(id));
-const lines = [`### Deploy tooling audit`, ``,
+const label = process.env.TOOLING_AUDIT_LABEL ? ` (${process.env.TOOLING_AUDIT_LABEL})` : "";
+const reportOnly = process.env.TOOLING_AUDIT_REPORT_ONLY === "1";
+const lines = [`### Deploy tooling audit${label}${reportOnly ? ", report only" : ""}`, ``,
   `${found.size} High/Critical advisory id(s) reported; ${[...found.keys()].filter((id) => accepted.has(id)).length} covered by the accepted baseline; ${failures.length} failure(s).`,
   fixed.length ? `\nNo longer reported (remove from the baseline): ${fixed.join(", ")}` : ""].join("\n");
 console.log(lines);
 if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, lines + "\n");
-if (failures.length) { console.error("\n" + failures.map((f) => "  " + f).join("\n")); process.exit(1); }
+if (failures.length && reportOnly) {
+  for (const f of failures) console.log(`::warning title=Deploy tooling audit${label} (report only)::${f}`);
+  if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `\nNot yet blocking (EX-04):\n\n${failures.map((f) => "- " + f).join("\n")}\n`);
+} else if (failures.length) { console.error("\n" + failures.map((f) => "  " + f).join("\n")); process.exit(1); }
