@@ -111,8 +111,11 @@ export function QuestionnaireDetail({ id }: { id: string }) {
             <div className="card"><div className="c-head"><h2>Completion</h2></div><div className="c-body">
               <div style={{ display: "flex", gap: 16, alignItems: "center", flexWrap: "wrap" }}>
                 <Ring pct={pct} size={76} color="var(--accent)" />
-                <dl className="meta-grid lstart" style={{ flex: "1 1 220px", alignItems: "center" }}><dt>Progress</dt><dd>{done} of {total} count for the send</dd><dt>Due</dt><dd><DueCell q={q} /></dd>
-                  <dt>Assigned to</dt><dd><span style={{ display: "inline-flex", gap: 8, alignItems: "center" }}>{assignees.length ? assignees.join(", ") : "Nobody yet"}{canAssign ? <IconAction sm icon="edit" label={assignees.length ? "Change" : "Assign"} name={assignees.length ? "Change who it is assigned to" : "Assign the questionnaire"} onClick={assign} /> : null}</span></dd></dl>
+                <dl className="fact-cols" style={{ flex: "1 1 320px" }}>
+                  <div><dt>Assigned to</dt><dd><span style={{ display: "inline-flex", gap: 8, alignItems: "center" }}>{assignees.length ? assignees.join(", ") : "Nobody yet"}{canAssign ? <IconAction sm icon="edit" label={assignees.length ? "Change" : "Assign"} name={assignees.length ? "Change who it is assigned to" : "Assign the questionnaire"} onClick={assign} /> : null}</span></dd></div>
+                  <div><dt>Progress</dt><dd>{done} of {total} count for the send</dd></div>
+                  <div><dt>Due</dt><dd><DueCell q={q} /></dd></div>
+                </dl>
               </div>
               {sent && !g.answered && !g.naNoted ? null : (
                 <div style={{ marginTop: 12 }}>

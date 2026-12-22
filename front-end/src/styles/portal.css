@@ -1175,6 +1175,15 @@ main#content{background:var(--surface);margin:0 8px 8px 0;border-radius:0 0 var(
 /* a chart whose caption repeats its card's heading: the caption stays for screen readers and is not shown twice */
 .cap-dup>.chart>.chart-cap{position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 .cap-dup>.chart{position:relative}
+/* a person's device posture: check, finding (centred), result at the end of the row */
+.posture-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) 6rem;gap:12px;align-items:center;padding:6px 0}
+.posture-row>.nm{color:var(--ink-2)}
+.posture-v{text-align:center;color:var(--ink);font-size:var(--type-body-sm-size)}
+.posture-row>.chip{justify-self:end}
+/* a few facts side by side on one line, each a label over its value; they stack when the card is narrow */
+.fact-cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(11rem,1fr));gap:12px 24px;margin:0;align-items:start}
+.fact-cols dt{color:var(--muted);font-size:var(--type-caption-size);margin-bottom:4px}
+.fact-cols dd{margin:0;color:var(--ink);min-height:28px;display:flex;align-items:center}
 /* My Work task rows: the text takes the room, the due state and the button sit in fixed columns at the end, so every button lines up */
 .task-row{display:grid;grid-template-columns:minmax(0,1fr) max-content 7rem;gap:12px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}
 .task-row:last-child{border-bottom:0}
@@ -1312,6 +1321,11 @@ main#content{background:var(--surface);margin:0 8px 8px 0;border-radius:0 0 var(
 .focus-figs{display:flex;flex-wrap:wrap;gap:22px}
 .focus-figs>div{display:flex;flex-direction:column;gap:4px}
 .focus-figs b{font-size:1.625rem;font-weight:300;letter-spacing:-.5px}
+/* the next-audit card: the audit and its stages on the left, its two figures as tiles in one column on the right */
+.focus-split{display:flex;flex-direction:row;flex-wrap:wrap;gap:16px 28px;align-items:stretch}
+.focus-main{flex:1 1 26rem;min-width:0;display:flex;flex-direction:column;gap:12px}
+.focus-tiles{flex:0 1 16rem;flex-direction:column;flex-wrap:nowrap;gap:10px}
+.focus-tiles>div{flex:1 1 auto;justify-content:center;background:var(--surface);border:1px solid var(--line);border-radius:var(--radius-card);padding:14px 16px}
 .stages{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(90px,1fr))}
 .stages li{display:flex;flex-direction:column;gap:6px;position:relative;font-size:.8125rem;color:var(--muted)}
 .stages li:not(:last-child)::after{content:"";position:absolute;top:6px;left:18px;right:4px;height:3px;border-radius:3px;background:var(--line-2)}
