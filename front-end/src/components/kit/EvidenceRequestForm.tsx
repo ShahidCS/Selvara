@@ -130,7 +130,7 @@ function RequestForm({ target, bulk, close, toast, done }: { target?: ErTarget; 
           </div>
         ))}
       </fieldset>
-      <p className="field help" role="alert" style={{ color: "var(--bad-ink)", display: err ? "block" : "none" }}><ErMessage text={err} /></p>
+      <p className="field help errmsg" role="alert" style={{ display: err ? "flex" : "none" }}><Icon name="alert" /><span><ErMessage text={err} /></span></p>
       <LayerFoot>
         <button type="button" className="btn btn-secondary" onClick={close}>Cancel</button>
         <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void go()}>{busy ? "Sending…" : bulk ? "Request evidence" : "Send request"}</button>

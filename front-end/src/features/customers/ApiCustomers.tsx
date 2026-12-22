@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { DataTable, Empty, Page, StatusChip, type DTColumn, RowActions } from "@/components/ui";
+import { DataTable, Empty, Page, StatusChip, type DTColumn, RowActions, Icon } from "@/components/ui";
 import { useLayer } from "@/hooks/useLayer";
 import { ELEVATE_TEXT, ServerElevationBanner, useServerElevation, type ElevationState } from "@/components/kit/admin/ServerElevation";
 import { apiMessage, notSentText, RequestsTable, utcMin } from "@/components/kit/serverRequests";
@@ -65,7 +65,7 @@ function Assisted({ s }: { s: ElevationState }) {
         { label: "Reject", icon: "x", name: `Reject: ${a.title}`, run: () => L.openModal("Reject assisted request", (close) => <DecideAssisted a={a} approve={false} close={close} />) },
       ]} />)) },
   ];
-  if (err) return <p role="alert" style={{ color: "var(--bad-ink)" }}>{err}</p>;
+  if (err) return <p className="errmsg errmsg-inherit" role="alert"><Icon name="alert" /><span>{err}</span></p>;
   if (!rows) return <p style={{ color: "var(--muted)" }}>Loading assisted requests…</p>;
   return (
     <>
@@ -90,7 +90,7 @@ function DecideAssisted({ a, approve, close }: { a: svc.AssistedRequest; approve
       <p className="field help" style={{ marginTop: 0 }}>{a.company} ({a.ref}), requested by {a.requester} on {utcMin(a.createdAt)}.</p>
       <div className="field"><label htmlFor="as-reason">Reason, with how you confirmed it with the company (at least {REASON_MIN} characters)</label>
         <textarea className="input" id="as-reason" data-focus rows={3} maxLength={300} style={{ resize: "vertical" }} value={reason} onChange={(e) => { setReason(e.target.value); setErr(""); }} aria-invalid={!!err} aria-describedby={err ? "as-err" : undefined} /></div>
-      <p className="field help" id="as-err" role="alert" style={{ color: "var(--bad-ink)", display: err ? "block" : "none" }}>{err}</p>
+      <p className="field help errmsg" id="as-err" role="alert" style={{ display: err ? "flex" : "none" }}><Icon name="alert" /><span>{err}</span></p>
       <div className="btngrp" style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 12 }}>
         <button className="btn btn-secondary" onClick={close}>Cancel</button>
         <button className={`btn ${approve ? "btn-primary" : "btn-danger"}`} disabled={busy} onClick={go}>{approve ? "Approve" : "Reject"}</button>
@@ -129,7 +129,7 @@ function Companies({ s }: { s: ElevationState }) {
   return (
     <>
       <CreateForm locked={s.locked} />
-      {err ? <p role="alert" style={{ color: "var(--bad-ink)" }}>{err}</p> : null}
+      {err ? <p className="errmsg errmsg-inherit" role="alert"><Icon name="alert" /><span>{err}</span></p> : null}
       {rows ? <DataTable<svc.PlatformCompany> id="platform-companies-api" label="Companies" rows={rows} rowKey={(c) => c.id} rowLabel={(c) => c.name} columns={cols} searchText={(c) => `${c.name} ${c.ref} ${c.status}`}
         filters={[{ key: "status", label: "Status", options: ["Active", "Suspended", "Closed"], get: (c) => c.status }]} />
         : err ? null : <p style={{ color: "var(--muted)" }}>Loading companies…</p>}
@@ -155,7 +155,7 @@ function CreateForm({ locked }: { locked: boolean }) {
         <div className="field"><label htmlFor="cc-email">First admin&apos;s work email</label><input className="input" id="cc-email" type="email" maxLength={254} autoComplete="off" value={email} onChange={(e) => { setEmail(e.target.value); setErr(""); }} aria-describedby="cc-help cc-err" /></div>
       </div>
       <p className="field help" id="cc-help">The code is what people type to join (3 to 40 lower-case letters, digits and hyphens). Another platform super admin approves; then use Email first admin to send them an invitation by email. Platform staff cannot be a company admin.</p>
-      <p className="field help" id="cc-err" role="alert" style={{ color: "var(--bad-ink)", display: err ? "block" : "none" }}>{err}</p>
+      <p className="field help errmsg" id="cc-err" role="alert" style={{ display: err ? "flex" : "none" }}><Icon name="alert" /><span>{err}</span></p>
       <div className="form-acts"><button type="submit" className="btn btn-primary" disabled={busy || locked} title={locked ? ELEVATE_TEXT : undefined}>Request</button></div>
     </form>
   );
@@ -183,7 +183,7 @@ function Closures({ s }: { s: ElevationState }) {
   return (
     <>
       <p className="field help" style={{ marginTop: 0 }}>A closed company is suspended at once; for 30 days its admins and owners can still sign in to read and export its data. Then the daily purge job deletes its workspace, files, settings, memberships and audit log. Billing records are kept, as the law requires.</p>
-      {err ? <p role="alert" style={{ color: "var(--bad-ink)" }}>{err}</p> : null}
+      {err ? <p className="errmsg errmsg-inherit" role="alert"><Icon name="alert" /><span>{err}</span></p> : null}
       {rows ? <DataTable<svc.CompanyClosure> id="platform-closures-api" label="Closures" rows={rows} rowKey={(c) => `${c.tenantId}-${c.approvedAt}`} rowLabel={(c) => c.name} columns={cols} searchText={(c) => `${c.name} ${c.ref} ${c.status}`} />
         : err ? null : <p style={{ color: "var(--muted)" }}>Loading closures…</p>}
     </>
@@ -206,7 +206,7 @@ function ReasonTicket({ intro, button, danger, send, close }: { intro: string; b
       <p className="field help" style={{ marginTop: 0 }}>{intro}</p>
       <div className="field"><label htmlFor="ct-reason">Reason (at least 15 characters)</label><textarea className="input" id="ct-reason" data-focus rows={3} maxLength={300} style={{ resize: "vertical" }} value={reason} onChange={(e) => { setReason(e.target.value); setErr(""); }} aria-invalid={!!err} aria-describedby={err ? "ct-err" : undefined} /></div>
       <div className="field"><label htmlFor="ct-ticket">Ticket</label><input className="input num" id="ct-ticket" maxLength={12} placeholder="OPS-1234" value={ticket} onChange={(e) => { setTicket(e.target.value); setErr(""); }} aria-describedby={err ? "ct-err" : undefined} /></div>
-      <p className="field help" id="ct-err" role="alert" style={{ color: "var(--bad-ink)", display: err ? "block" : "none" }}>{err}</p>
+      <p className="field help errmsg" id="ct-err" role="alert" style={{ display: err ? "flex" : "none" }}><Icon name="alert" /><span>{err}</span></p>
       <div className="btngrp" style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 12 }}>
         <button className="btn btn-secondary" onClick={close}>Cancel</button>
         <button className={`btn ${danger ? "btn-danger" : "btn-primary"}`} disabled={busy} onClick={go}>{button}</button>
@@ -243,7 +243,7 @@ function ReinviteForm({ c, close }: { c: svc.PlatformCompany; close: () => void 
       <p className="field help" style={{ marginTop: 0 }}>{c.name} has no active admin and no open admin invitation. When another platform super admin approves, an admin invitation for this address is created (it works for 72 hours); then use Email first admin to send it. Use an address that has no open invitation to {c.name} for another role. The company&apos;s own audit log records it.</p>
       <div className="field"><label htmlFor="ri-email">New first admin&apos;s work email</label><input className="input" id="ri-email" data-focus type="email" maxLength={254} autoComplete="off" value={email} onChange={(e) => { setEmail(e.target.value); setErr(""); }} aria-invalid={!!err} aria-describedby={err ? "ri-err" : undefined} /></div>
       <div className="field"><label htmlFor="ri-reason">Reason (at least {REASON_MIN} characters)</label><textarea className="input" id="ri-reason" rows={3} maxLength={300} style={{ resize: "vertical" }} placeholder="e.g. The first admin's invitation ran out; the customer named a new admin in ticket OPS-1234" value={reason} onChange={(e) => { setReason(e.target.value); setErr(""); }} aria-invalid={!!err} aria-describedby={err ? "ri-err" : undefined} /></div>
-      <p className="field help" id="ri-err" role="alert" style={{ color: "var(--bad-ink)", display: err ? "block" : "none" }}>{err}</p>
+      <p className="field help errmsg" id="ri-err" role="alert" style={{ display: err ? "flex" : "none" }}><Icon name="alert" /><span>{err}</span></p>
       <div className="btngrp" style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 12 }}>
         <button className="btn btn-secondary" onClick={close}>Cancel</button>
         <button className="btn btn-primary" disabled={busy} onClick={go}>Request invitation</button>
@@ -266,7 +266,7 @@ function StatusForm({ c, action, close }: { c: svc.PlatformCompany; action: "sus
     <>
       <p className="field help" style={{ marginTop: 0 }}>{action === "suspend" ? `When approved, nobody in ${c.name} can sign in or use the workspace until it is reactivated. Their data is kept.` : `When approved, members of ${c.name} can sign in again.`} The company&apos;s own audit log records it.</p>
       <div className="field"><label htmlFor="sf-reason">Reason (at least {REASON_MIN} characters)</label><textarea className="input" id="sf-reason" data-focus rows={3} maxLength={300} style={{ resize: "vertical" }} value={reason} onChange={(e) => { setReason(e.target.value); setErr(""); }} aria-invalid={!!err} aria-describedby={err ? "sf-err" : undefined} /></div>
-      <p className="field help" id="sf-err" role="alert" style={{ color: "var(--bad-ink)", display: err ? "block" : "none" }}>{err}</p>
+      <p className="field help errmsg" id="sf-err" role="alert" style={{ display: err ? "flex" : "none" }}><Icon name="alert" /><span>{err}</span></p>
       <div className="btngrp" style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 12 }}>
         <button className="btn btn-secondary" onClick={close}>Cancel</button>
         <button className={`btn ${action === "suspend" ? "btn-danger" : "btn-primary"}`} disabled={busy} onClick={go}>Request {action === "suspend" ? "suspension" : "reactivation"}</button>

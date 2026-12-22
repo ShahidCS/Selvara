@@ -55,7 +55,7 @@ function NoteForm({ id, save }: { id: string; save: (text: string) => Promise<un
     <div className={err ? "field err" : "field"}>
       <label htmlFor={id}>Add a progress note</label>
       <textarea className="input" id={id} rows={3} maxLength={1000} style={{ resize: "vertical" }} value={text} onChange={(e) => setText(e.target.value)} aria-invalid={!!err} aria-describedby={err ? `${id}-err` : undefined} />
-      {err ? <p className="field help" id={`${id}-err`} role="alert" style={{ color: "var(--bad-ink)" }}>{err}</p> : null}
+      {err ? <p className="field help errmsg" id={`${id}-err`} role="alert"><Icon name="alert" /><span>{err}</span></p> : null}
       <div style={{ display: "flex", justifyContent: "flex-end", marginTop: 6 }}><button className="btn btn-secondary sm" disabled={busy} onClick={() => void submit()}>Add note</button></div>
     </div>
   );
@@ -108,7 +108,7 @@ export function OwnedIssueDialog({ id, close }: { id: string; close: () => void 
               <label htmlFor="oi-fix">What was fixed</label>
               <textarea className="input" id="oi-fix" rows={3} maxLength={500} style={{ resize: "vertical" }} value={fix} onChange={(e) => setFix(e.target.value)} aria-invalid={!!err} aria-describedby={err ? "oi-fix-err oi-fix-help" : "oi-fix-help"} />
               <p className="field help" id="oi-fix-help">At least 10 characters. The issue stays open until a colleague verifies the fix.</p>
-              {err ? <p className="field help" id="oi-fix-err" role="alert" style={{ color: "var(--bad-ink)" }}>{err}</p> : null}
+              {err ? <p className="field help errmsg" id="oi-fix-err" role="alert"><Icon name="alert" /><span>{err}</span></p> : null}
               <div style={{ display: "flex", justifyContent: "flex-end", marginTop: 6 }}><button className="btn btn-primary sm" disabled={busy} onClick={() => void propose()}>Propose closure</button></div>
             </div>
           )}
@@ -165,7 +165,7 @@ function SignalRow({ systemId, s }: { systemId: string; s: OwnedAiSignal }) {
         <div className={err ? "field err" : "field"} style={{ marginTop: 8 }}>
           <label htmlFor={fid}>Why dismiss it?</label>
           <input className="input" id={fid} data-focus maxLength={300} value={reason} onChange={(e) => setReason(e.target.value)} aria-invalid={!!err} aria-describedby={err ? `${fid}-err` : undefined} />
-          {err ? <p className="field help" id={`${fid}-err`} role="alert" style={{ color: "var(--bad-ink)" }}>{err}</p> : null}
+          {err ? <p className="field help errmsg" id={`${fid}-err`} role="alert"><Icon name="alert" /><span>{err}</span></p> : null}
           <div style={{ display: "flex", gap: 8, justifyContent: "flex-end", marginTop: 6 }}>
             <button className="btn btn-ghost sm" disabled={busy} onClick={() => { setDismissing(false); setErr(""); }}>Cancel</button>
             <button className="btn btn-secondary sm" disabled={busy} onClick={() => void run("dismiss")}>Dismiss signal</button>
@@ -203,7 +203,7 @@ export function OwnedAiDialog({ id, close }: { id: string; close: () => void }) 
         <section aria-labelledby="oai-desc-h" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
           <h3 id="oai-desc-h" style={H3}>Description</h3>
           <div className={err ? "field err" : "field"}><label htmlFor="oai-name">Name</label><input className="input" id="oai-name" maxLength={120} value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} aria-invalid={!!err} aria-describedby={err ? "oai-name-err" : undefined} />
-            {err ? <p className="field help" id="oai-name-err" role="alert" style={{ color: "var(--bad-ink)" }}>{err}</p> : null}</div>
+            {err ? <p className="field help errmsg" id="oai-name-err" role="alert"><Icon name="alert" /><span>{err}</span></p> : null}</div>
           <div className="field"><label htmlFor="oai-purpose">Purpose</label><input className="input" id="oai-purpose" maxLength={200} value={f.purpose} onChange={(e) => setF({ ...f, purpose: e.target.value })} /></div>
           <div className="field"><label htmlFor="oai-basis">Basis</label><input className="input" id="oai-basis" maxLength={200} value={f.basis} onChange={(e) => setF({ ...f, basis: e.target.value })} /></div>
           <div style={{ display: "flex", justifyContent: "flex-end" }}><button className="btn btn-secondary sm" disabled={busy} onClick={() => void save()}>Save description</button></div>

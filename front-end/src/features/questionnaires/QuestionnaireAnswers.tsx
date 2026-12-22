@@ -88,7 +88,7 @@ export function EditAnswer({ x, onSave, close }: { x: QAnswer; onSave: (v: Answe
         ? <WhyNot id="qa-na-why" text={MANDATORY_NA(x.n)} />
         : <div className="field"><label htmlFor="qa-note">Why it does not apply</label><textarea className="input" id="qa-note" rows={3} maxLength={NA_NOTE_MAX} style={{ resize: "vertical" }} value={note} onChange={(e) => { setNote(e.target.value); setErr(""); }} aria-describedby="qa-note-help" />
           <p className="field help" id="qa-note-help">{note.trim() ? "Recorded as marked N/A by you, with this note." : "N/A needs a note before the questionnaire can be sent. You can save it now and add the note later."}</p></div>) : null}
-      <p className="field help" id="qa-err" role="alert" style={{ color: "var(--bad-ink)", display: err ? "block" : "none" }}>{err}</p>
+      <p className="field help errmsg" id="qa-err" role="alert" style={{ display: err ? "flex" : "none" }}><Icon name="alert" /><span>{err}</span></p>
       <div className="btngrp" style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 12 }}>
         <button type="button" className="btn btn-secondary" onClick={close}>Cancel</button>
         <button type="button" className="btn btn-primary" disabled={busy || naBlocked} aria-describedby={naBlocked ? "qa-na-why" : undefined} onClick={go}>Save answer</button>

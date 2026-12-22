@@ -138,7 +138,7 @@ export function ImportWizard({ L, onDone }: { L: LayerApi; onDone?: () => void }
             <span className="btn btn-primary sm" style={{ pointerEvents: "none", marginTop: 2 }}>Browse files</span>
           </label>
           {reading ? <p className="field help" aria-live="polite" style={{ marginTop: 10 }}>Reading the file in your browser…</p> : null}
-          {err ? <p className="field help" role="alert" style={{ color: "var(--bad-ink)", marginTop: 10 }}>{err}</p> : null}
+          {err ? <p className="field help errmsg" role="alert" style={{ marginTop: 10 }}><Icon name="alert" /><span>{err}</span></p> : null}
           <p className="field help" style={{ marginTop: 12 }}>Any column names work; you match them in the next step. Useful columns: Risk ID, Title, Category, Owner, Likelihood, Impact, Residual likelihood, Residual impact, Treatment, Status, Due date, Controls. 3-point, 5-point, 10-point and High/Medium/Low ratings are converted to the 5×5 scale.</p>
           <button className="btn btn-ghost sm" onClick={sample} style={{ marginTop: 2 }}>Try with a sample register</button>
         </>
@@ -172,7 +172,7 @@ export function ImportWizard({ L, onDone }: { L: LayerApi; onDone?: () => void }
               </tbody>
             </table>
           </div>
-          {titleOk ? null : <p className="field help" role="alert" style={{ color: "var(--bad-ink)", marginTop: 10 }}>Map a column to <strong>Risk title</strong> to continue.</p>}
+          {titleOk ? null : <p className="field help errmsg" role="alert" style={{ marginTop: 10 }}><Icon name="alert" /><span>Map a column to <strong>Risk title</strong> to continue.</span></p>}
         </>
       )}
       {step === 3 && parsed && counts && (

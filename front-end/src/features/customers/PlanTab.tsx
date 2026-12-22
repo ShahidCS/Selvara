@@ -57,7 +57,7 @@ export function ChangePlanForm({ id, close }: { id: string; close: () => void })
         })}
       </div>
       <p className="field help" style={{ marginTop: 10 }}>Changing the plan updates seat and usage limits and the default module set. Add-ons already enabled are kept. A plan with fewer seats than are in use ({used}) is blocked.</p>
-      {tooSmall ? <p className="field help" role="alert" style={{ color: "var(--bad-ink)" }}>{pick} includes {PLANS[pick].seats} seats but {used} are in use. Remove users before downgrading.</p> : null}
+      {tooSmall ? <p className="field help errmsg" role="alert"><Icon name="alert" /><span>{pick} includes {PLANS[pick].seats} seats but {used} are in use. Remove users before downgrading.</span></p> : null}
       <div className="field"><label htmlFor="planReason">Reason (at least {ELEV_REASON_MIN} characters, recorded in the audit log)</label><textarea className="input" id="planReason" maxLength={300} value={reason} onChange={(e) => setReason(e.target.value)} /></div>
       {why ? <p className="field help" id="planWhy" style={{ margin: "8px 0 0" }}>{why}</p> : null}
       <LayerFoot><button className="btn btn-secondary" onClick={close}>Cancel</button><button className="btn btn-primary" onClick={apply} disabled={blocked} aria-describedby={why ? "planWhy" : undefined} title={gate.title || (tooSmall ? "Downgrade below seats in use is blocked" : undefined)}>Apply plan</button></LayerFoot>

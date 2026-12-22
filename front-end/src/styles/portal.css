@@ -379,7 +379,12 @@ textarea.input{height:auto;padding:9px 11px;resize:vertical;min-height:72px}
 .field.help{display:block}
 .field.err .input,.field.err .select{border-color:var(--bad-ink)}
 .field.err .help{color:var(--bad-ink)} /* a field's own error text reads as an error (the words carry it; the colour supports it) */
-.field .errmsg,p.errmsg{font-size:var(--type-body-sm-size);color:var(--bad-ink);display:flex;gap:5px;align-items:center;line-height:var(--type-body-sm-lh)}
+/* The shared error message: an alert icon with the text, never colour alone (DESIGN_SYSTEM.md; tests/unit/errorMessages.test.ts).
+   It also sits on help paragraphs (`field help errmsg`), whose block and column layout it overrides. An empty message hides itself. */
+.errmsg,.field.help.errmsg,.field .help.errmsg{font-size:var(--type-body-sm-size);color:var(--bad-ink);display:flex;flex-direction:row;gap:5px;align-items:center;line-height:var(--type-body-sm-lh)}
+.errmsg>svg{flex:0 0 auto}
+.errmsg.errmsg-inherit{font-size:inherit;line-height:inherit}
+.errmsg:has(>span:empty){display:none!important}
 /* A4 (A2-22, B2-38, D2-2): a form message keeps its icon inline with the text (.field stacks its children in a column) */
 .form-msg{display:flex;flex-direction:row;gap:6px;align-items:flex-start}
 .form-msg>svg{width:15px;height:15px;flex:0 0 auto;margin-top:.125rem}

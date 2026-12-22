@@ -21,7 +21,7 @@ export function PolicyWindow({ manage }: { manage: boolean }) {
   const [pick, setPick] = useState<number | null>(null); const [reason, setReason] = useState(""); const [formErr, setFormErr] = useState(""); const [busy, setBusy] = useState(false);
   const load = () => svc.getPolicyWindow().then((x) => { setCur(x); setErr(""); }, (e) => setErr(apiMessage(e, "Could not load the policy approval window")));
   useEffect(() => { let on = true; svc.getPolicyWindow().then((x) => { if (on) { setCur(x); setErr(""); } }, (e) => { if (on) setErr(apiMessage(e, "Could not load the policy approval window")); }); return () => { on = false; }; }, [v]);
-  if (err) return <p role="alert" style={{ color: "var(--bad-ink)" }}>{err}</p>;
+  if (err) return <p className="errmsg errmsg-inherit" role="alert"><Icon name="alert" /><span>{err}</span></p>;
   if (!cur) return <Skeleton />;
   const chosen = pick ?? cur.hours;
   const longer = chosen > cur.hours;
@@ -51,7 +51,7 @@ export function PolicyWindow({ manage }: { manage: boolean }) {
             options={choices.map((h) => ({ value: String(h), label: shortText(h), text: policyWindowText(h) }))} />
           {longer ? <div className="field" style={{ marginTop: 10 }}><label htmlFor="pw-reason">Why lengthen it to {policyWindowText(chosen)}? (at least {REASON_MIN} characters)</label><textarea className="input" id="pw-reason" rows={2} maxLength={300} value={reason} onChange={(e) => { setReason(e.target.value); setFormErr(""); }} /></div> : null}
           <p className="field help" style={{ margin: "6px 0 0" }}>{chosen === cur.hours ? "" : longer ? `Lengthening to ${policyWindowText(chosen)} waits for a second company admin; the window stays ${policyWindowText(cur.hours)} until then.` : `Shortening to ${policyWindowText(chosen)} applies at once to requests opened from now on.`}</p>
-          <p className="field help" role="alert" style={{ color: "var(--bad-ink)", display: formErr ? "block" : "none" }}>{formErr}</p>
+          <p className="field help errmsg" role="alert" style={{ display: formErr ? "flex" : "none" }}><Icon name="alert" /><span>{formErr}</span></p>
           <div className="btngrp" style={{ marginTop: 8 }}>
             <button type="button" className="btn btn-primary sm" disabled={busy || chosen === cur.hours} onClick={save}>{longer ? "Ask for approval" : "Save"}</button>
             {chosen !== cur.hours ? <button type="button" className="btn btn-ghost sm" onClick={() => { setPick(null); setReason(""); setFormErr(""); }}>Cancel</button> : null}
@@ -96,7 +96,7 @@ function Decide({ r, decision, close, done }: { r: svc.PolicyWindowRequest; deci
       <p style={{ margin: "0 0 6px" }}><strong>{r.title}</strong></p>
       <p className="field help" style={{ marginTop: 0 }}>Requested by {r.requestedBy} on <When at={r.createdAt} />.{r.reason ? ` Reason: ${r.reason}` : ""}</p>
       <div className="field"><label htmlFor="pwd-reason">Reason (at least {REASON_MIN} characters)</label><textarea className="input" id="pwd-reason" data-focus rows={3} maxLength={300} value={reason} onChange={(e) => { setReason(e.target.value); setErr(""); }} /></div>
-      <p className="field help" role="alert" style={{ color: "var(--bad-ink)", display: err ? "block" : "none" }}>{err}</p>
+      <p className="field help errmsg" role="alert" style={{ display: err ? "flex" : "none" }}><Icon name="alert" /><span>{err}</span></p>
       <LayerFoot>
         <button type="button" className="btn btn-secondary" onClick={close}>Cancel</button>
         <button type="button" className={`btn ${decision === "approve" ? "btn-primary" : "btn-danger"}`} disabled={busy} onClick={go}>{decision === "approve" ? "Approve" : "Reject"}</button>

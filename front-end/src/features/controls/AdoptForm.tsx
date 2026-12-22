@@ -39,7 +39,7 @@ export function AdoptForm({ close }: { close: () => void }) {
         ))}
       </div>
       <MemberSelect id="ad-owner" value={ownerId} onChange={setOwner} help="You can change each control's owner later." />
-      <p className="field help" role="alert" style={{ color: "var(--bad-ink)", display: err ? "block" : "none" }}>{err}</p>
+      <p className="field help errmsg" role="alert" style={{ display: err ? "flex" : "none" }}><Icon name="alert" /><span>{err}</span></p>
       <div className="btngrp" style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 12 }}>
         <button className="btn btn-secondary" onClick={close}>Cancel</button>
         <button className="btn btn-primary" disabled={busy || !pick.size} onClick={save}><Icon name="plus" />Adopt {pick.size || ""} control{pick.size === 1 ? "" : "s"}</button>

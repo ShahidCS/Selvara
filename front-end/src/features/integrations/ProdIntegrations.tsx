@@ -135,7 +135,7 @@ function SetupForm({ c }: { c: Conn }) {
           <input className="input" id={`int-${f.key}`} required aria-required="true" placeholder={f.example} value={v[f.key] ?? ""} onChange={(e) => setV({ ...v, [f.key]: e.target.value })} aria-describedby={`int-${f.key}-help`} autoComplete="off" spellCheck={false} />
           <p className="field help" id={`int-${f.key}-help`}>{f.help}</p></div>
       ))}
-      {err ? <p className="field help" role="alert" style={{ color: "var(--bad-ink)" }}>{err}</p> : null}
+      {err ? <p className="field help errmsg" role="alert"><Icon name="alert" /><span>{err}</span></p> : null}
       <div className="btngrp"><button className="btn btn-primary" disabled={busy || c.status === "Pending approval" || (needsSignIn && !c.verified)} onClick={go}><Icon name="check" />{busy ? "Testing…" : c.status === "Pending approval" ? "Waiting for approval" : "Test and request approval"}</button></div>
       <p className="field help" style={{ margin: 0 }}>Selvara makes one small read to test the connection. Nothing is read regularly until a second admin approves.</p>
     </div></div>
@@ -171,7 +171,7 @@ function ConnectionPage({ id }: { id: string }) {
         <ApprovalsPanel prefix="integration." title="Connection approvals (second admin)" />
         {setup ? <SetupForm c={c} /> : null}
         {c.status === "Disconnected" ? <div className="card" style={{ boxShadow: "none", background: "var(--surface-2)" }}><div className="c-body" style={{ padding: "10px 14px", fontSize: "var(--type-body-sm-size)" }}>Disconnected by {c.disconnectedBy}: {c.disconnectReason}. Its account list was erased.</div></div> : null}
-        {c.lastError ? <div className="card" style={{ boxShadow: "none", background: "var(--bad-bg)", borderColor: "transparent" }}><div className="c-body" role="alert" style={{ padding: "10px 14px", fontSize: "var(--type-body-sm-size)", color: "var(--bad-ink)" }}>The last sync failed: {c.lastError}</div></div> : null}
+        {c.lastError ? <div className="card" style={{ boxShadow: "none", background: "var(--bad-bg)", borderColor: "transparent" }}><div className="c-body" role="alert" style={{ padding: "10px 14px", fontSize: "var(--type-body-sm-size)", color: "var(--bad-ink)", display: "flex", flexDirection: "row", gap: 8, alignItems: "center" }}><Icon name="alert" style={{ flex: "0 0 auto" }} /><span>The last sync failed: {c.lastError}</span></div></div> : null}
         <div className="card"><div className="c-head"><h2>Details</h2></div><div className="c-body"><dl className="meta-grid">
           <dt>Reads</dt><dd>{c.scope}</dd><dt>Set up by</dt><dd>{c.createdBy}</dd><dt>Approved by</dt><dd>{c.approvedBy ?? "—"}</dd><dt>Connected</dt><dd>{c.connected || "—"}</dd><dt>Last sync</dt><dd>{c.lastSync}</dd>
           {Object.keys(c.counts ?? {}).length ? <><dt>Last read</dt><dd>{Object.entries(c.counts).map(([k, n]) => `${n} ${n === 1 ? String(k).replace(/ies$/, "y").replace(/s$/, "") : k}`).join(", ")}</dd></> : null}

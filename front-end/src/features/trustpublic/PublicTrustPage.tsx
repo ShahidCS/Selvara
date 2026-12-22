@@ -117,7 +117,7 @@ function RequestButton({ onSend }: { onSend: (reason: string) => Promise<void> }
       <label className="vh" htmlFor="rq-nda">Why you need the documents under NDA</label>
       <input className="input" id="rq-nda" maxLength={300} required placeholder="Why you need them (required)" value={reason} onChange={(e) => { setReason(e.target.value); setErr(false); }} aria-invalid={err} aria-describedby={err ? "rq-nda-err" : undefined} style={{ flex: "1 1 220px" }} />
       <button type="submit" className="btn btn-primary sm">Send request</button><button type="button" className="btn btn-ghost sm" onClick={() => setOpen(false)}>Cancel</button>
-      {err ? <p id="rq-nda-err" role="alert" style={{ margin: 0, flexBasis: "100%", color: "var(--bad-ink)" }}>Give a reason of at least 10 characters.</p> : null}
+      {err ? <p className="errmsg errmsg-inherit" id="rq-nda-err" role="alert" style={{ margin: 0, flexBasis: "100%" }}><Icon name="alert" /><span>Give a reason of at least 10 characters.</span></p> : null}
     </form>
   );
 }
@@ -154,7 +154,7 @@ function Ask({ base }: { base: string }) {
         <textarea className="input" id="tp-q" rows={3} maxLength={1000} value={q} onChange={(e) => setQ(e.target.value)} placeholder="For example: do you encrypt data at rest?" />
         <div><button type="submit" className="btn btn-secondary sm" disabled={!q.trim()}>Ask</button></div>
       </form>
-      {err ? <p role="alert" style={{ margin: 0, color: "var(--bad-ink)" }}>{err}</p> : null}
+      {err ? <p className="errmsg errmsg-inherit" role="alert" style={{ margin: 0 }}><Icon name="alert" /><span>{err}</span></p> : null}
       {a ? <div role="status" style={{ background: "var(--surface-2)", borderRadius: 10, padding: "10px 12px" }}><div className="strong" style={{ marginBottom: 4 }}>{a.ans ? "Answer from published material" : "Needs a person"}</div><p style={{ margin: 0 }}>{a.reply}</p>{a.ans ? <p className="field help" style={{ margin: "6px 0 0" }}>For anything binding, request the documents under NDA.</p> : null}</div> : null}
     </Card>
   );

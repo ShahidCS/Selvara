@@ -264,7 +264,7 @@ function ReqRow({ fwId, r }: { fwId: string; r: string[] }) {
                   <button className="btn btn-secondary sm" onClick={toggleNA}>Mark not applicable</button>
                 </div>
               )}
-              {err[id] ? <div role="alert" style={{ color: "var(--bad-ink)", fontSize: "var(--type-label-sm-size)", fontWeight: 600 }}>{err[id]}</div> : null}
+              {err[id] ? <div role="alert" style={{ color: "var(--bad-ink)", fontSize: "var(--type-label-sm-size)", fontWeight: 600, display: "flex", gap: 5, alignItems: "center" }}><Icon name="alert" style={{ flex: "0 0 auto" }} /><span>{err[id]}</span></div> : null}
             </div>
           ) : null}
         </div>

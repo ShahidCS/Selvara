@@ -18,7 +18,7 @@ export function ExportPermissions({ manage }: { manage: boolean }) {
   const v = useData(); const L = useLayer();
   const [cur, setCur] = useState<svc.ExportSettingsView | null>(null); const [err, setErr] = useState("");
   useEffect(() => { let on = true; svc.getExportSettings().then((x) => { if (on) { setCur(x); setErr(""); } }, (e) => { if (on) setErr(apiMessage(e, "Could not load the export permissions")); }); return () => { on = false; }; }, [v]);
-  if (err) return <p role="alert" style={{ color: "var(--bad-ink)" }}>{err}</p>;
+  if (err) return <p className="errmsg errmsg-inherit" role="alert"><Icon name="alert" /><span>{err}</span></p>;
   if (!cur) return <Skeleton />;
   const pending = cur.requests.filter((r) => r.status === "Pending" && r.kind === "widen");
   const relaxWaiting = cur.requests.some((r) => r.status === "Pending" && r.kind === "relax");
@@ -141,7 +141,7 @@ function DecideFlag({ f, decision, close }: { f: svc.FlagRow; decision: FlagDeci
       <p className="field help" style={{ marginTop: 0 }}>{valuesText(f.count)} that look like secrets, in {locationsText(f.locations, f.count, 10)}. Filters: {f.filters}. The values are never shown here.</p>
       <p style={{ margin: "0 0 10px", lineHeight: "var(--type-body-md-lh)" }}>{what}</p>
       <div className="field"><label htmlFor="xf-note">Note (optional)</label><textarea className="input" id="xf-note" data-focus rows={2} maxLength={300} value={note} onChange={(e) => { setNote(e.target.value); setErr(""); }} /></div>
-      <p className="field help" role="alert" style={{ color: "var(--bad-ink)", display: err ? "block" : "none" }}>{err}</p>
+      <p className="field help errmsg" role="alert" style={{ display: err ? "flex" : "none" }}><Icon name="alert" /><span>{err}</span></p>
       <LayerFoot>
         <button type="button" className="btn btn-secondary" onClick={close}>Cancel</button>
         <button type="button" className={`btn ${decision === "allow" ? "btn-primary" : "btn-danger"}`} disabled={busy} onClick={go}>{FLAG_DECISIONS[decision].label}</button>
@@ -164,7 +164,7 @@ function LiftBlock({ scope, p, close }: { scope: "person" | "company"; p?: svc.B
     <div>
       <p style={{ margin: "0 0 10px", lineHeight: "var(--type-body-md-lh)" }}>{scope === "company" ? "When a second company admin approves, flagged exports go to review again instead of being refused at once." : `When a second company admin approves, ${p!.name}'s flagged exports go to review again instead of being refused at once.`} The block stays until then.</p>
       <div className="field"><label htmlFor="xf-lift">Why lift it? (at least {REASON_MIN} characters)</label><textarea className="input" id="xf-lift" data-focus rows={2} maxLength={300} value={reason} onChange={(e) => { setReason(e.target.value); setErr(""); }} /></div>
-      <p className="field help" role="alert" style={{ color: "var(--bad-ink)", display: err ? "block" : "none" }}>{err}</p>
+      <p className="field help errmsg" role="alert" style={{ display: err ? "flex" : "none" }}><Icon name="alert" /><span>{err}</span></p>
       <LayerFoot>
         <button type="button" className="btn btn-secondary" onClick={close}>Cancel</button>
         <button type="button" className="btn btn-primary" disabled={busy} onClick={go}>Ask for approval</button>
@@ -200,7 +200,7 @@ function EditRoles({ m, close }: { m: svc.ExportModuleRow; close: () => void }) 
       </fieldset>
       {added.length ? <div className="field"><label htmlFor="xp-reason">Why add {rolesText(added)}? (at least {REASON_MIN} characters)</label><textarea className="input" id="xp-reason" rows={2} maxLength={300} value={reason} onChange={(e) => { setReason(e.target.value); setErr(""); }} /></div> : null}
       <p className="field help" style={{ margin: "4px 0 0" }}>{added.length ? `Adding ${rolesText(added)} waits for a second company admin.` : ""}{removed.length ? ` Removing ${rolesText(removed)} applies at once.` : ""}</p>
-      <p className="field help" role="alert" style={{ color: "var(--bad-ink)", display: err ? "block" : "none" }}>{err}</p>
+      <p className="field help errmsg" role="alert" style={{ display: err ? "flex" : "none" }}><Icon name="alert" /><span>{err}</span></p>
       <LayerFoot>
         <button type="button" className="btn btn-secondary" onClick={close}>Cancel</button>
         <button type="button" className="btn btn-primary" disabled={busy} onClick={save}>{added.length ? "Ask for approval" : "Save"}</button>
@@ -244,7 +244,7 @@ function EditStepUp({ rows, close }: { rows: svc.StepUpRow[]; close: () => void 
       </fieldset>
       {removed.length ? <div className="field"><label htmlFor="su-reason">Why take {stepUpLabels(removed)} off? (at least {REASON_MIN} characters)</label><textarea className="input" id="su-reason" rows={2} maxLength={300} value={reason} onChange={(e) => { setReason(e.target.value); setErr(""); }} /></div> : null}
       <p className="field help" style={{ margin: "4px 0 0" }}>{added.length ? `Adding ${stepUpLabels(added)} applies at once.` : ""}{removed.length ? ` Taking ${stepUpLabels(removed)} off waits for a second company admin.` : ""}</p>
-      <p className="field help" role="alert" style={{ color: "var(--bad-ink)", display: err ? "block" : "none" }}>{err}</p>
+      <p className="field help errmsg" role="alert" style={{ display: err ? "flex" : "none" }}><Icon name="alert" /><span>{err}</span></p>
       <LayerFoot>
         <button type="button" className="btn btn-secondary" onClick={close}>Cancel</button>
         <button type="button" className="btn btn-primary" disabled={busy} onClick={save}>{removed.length ? "Ask for approval" : "Save"}</button>
@@ -268,7 +268,7 @@ function Decide({ r, decision, close }: { r: svc.ExportRequestRow; decision: "ap
       <p style={{ margin: "0 0 6px" }}><strong>{r.title}</strong></p>
       <p className="field help" style={{ marginTop: 0 }}>Requested by {r.requestedBy} on {utcMin(r.createdAt)}.</p>
       <div className="field"><label htmlFor="xd-reason">Reason (at least {REASON_MIN} characters)</label><textarea className="input" id="xd-reason" data-focus rows={3} maxLength={300} value={reason} onChange={(e) => { setReason(e.target.value); setErr(""); }} /></div>
-      <p className="field help" role="alert" style={{ color: "var(--bad-ink)", display: err ? "block" : "none" }}>{err}</p>
+      <p className="field help errmsg" role="alert" style={{ display: err ? "flex" : "none" }}><Icon name="alert" /><span>{err}</span></p>
       <LayerFoot>
         <button type="button" className="btn btn-secondary" onClick={close}>Cancel</button>
         <button type="button" className={`btn ${decision === "approve" ? "btn-primary" : "btn-danger"}`} disabled={busy} onClick={go}>{decision === "approve" ? "Approve" : "Reject"}</button>

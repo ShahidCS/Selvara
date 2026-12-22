@@ -3,6 +3,7 @@
    delegation. The server decides (server/stepup.ts): the token it returns is bound to this session, this person and this action, works once
    and lapses after 5 minutes. Someone with neither factor is sent to Your account › Security to add one. */
 import { useEffect, useRef, useState } from "react";
+import { Icon } from "@/components/ui";
 import Link from "next/link";
 import { DemoCodeNotice } from "@/components/kit/DemoCodeNotice";
 import { apiMessage } from "@/components/kit/serverRequests";
@@ -73,7 +74,7 @@ function StepUpForm({ purpose, copy, done, gone }: { purpose: string; copy: Step
       <LayerFoot><Link className="btn btn-primary" href={SECURITY_PATH}>Go to Your account › Security</Link></LayerFoot>
     </div>
   );
-  if (loadErr) return <p role="alert" style={{ color: "var(--bad-ink)", margin: 0 }}>{loadErr}</p>;
+  if (loadErr) return <p className="errmsg errmsg-inherit" role="alert" style={{ margin: 0 }}><Icon name="alert" /><span>{loadErr}</span></p>;
   if (!opt) return <p style={{ color: "var(--muted)", margin: 0 }}>Preparing the confirmation…</p>;
   return (
     <form onSubmit={withCode} noValidate data-testid="step-up">
@@ -86,7 +87,7 @@ function StepUpForm({ purpose, copy, done, gone }: { purpose: string; copy: Step
             onChange={(e) => { setCode(e.target.value.replace(/\D/g, "")); setErr(""); }} aria-invalid={!!err} aria-describedby="su-x-err" data-focus /></div>
         </>
       ) : null}
-      <p className="field help" id="su-x-err" role="alert" style={{ color: "var(--bad-ink)", display: err ? "block" : "none" }}>{err}</p>
+      <p className="field help errmsg" id="su-x-err" role="alert" style={{ display: err ? "flex" : "none" }}><Icon name="alert" /><span>{err}</span></p>
       <LayerFoot>
         <button type="button" className="btn btn-secondary" onClick={() => done(null)}>Cancel</button>
         {opt.passkey && passkeysSupported() ? <button type="button" className="btn btn-secondary" disabled={busy} onClick={withPasskey}>Use a passkey</button> : null}

@@ -42,7 +42,7 @@ function InlineDecision({ id, title, L }: { id: string; title: string; L: LayerA
         <form onSubmit={(e) => { e.preventDefault(); void go(); }} noValidate>
           <div className="field"><label htmlFor={`ntr-${id}`}>Reason to {mode} (at least {REASON_MIN} characters)</label>
             <textarea ref={box} className="input" id={`ntr-${id}`} rows={2} maxLength={300} value={reason} onChange={(e) => setReason(e.target.value)} aria-describedby={err ? `nte-${id}` : undefined} /></div>
-          <p className="field help" id={`nte-${id}`} role="alert" style={{ color: "var(--bad-ink)", display: err ? "block" : "none", margin: "4px 0" }}>{err}</p>
+          <p className="field help errmsg" id={`nte-${id}`} role="alert" style={{ display: err ? "flex" : "none", margin: "4px 0" }}><Icon name="alert" /><span>{err}</span></p>
           <div className="btngrp">
             <button type="submit" className={`btn sm ${mode === "approve" ? "btn-primary" : "btn-danger"}`} disabled={short || busy}>Confirm {mode}</button>
             <button type="button" className="btn btn-ghost sm" onClick={() => { setMode(null); setReason(""); setErr(""); }}>Cancel</button>
@@ -114,7 +114,7 @@ function NoticeFeed({ space, go, close, L }: { space: "ws" | "admin"; go: (p: st
         </div>
       </div>
       <p className="nt-sum" role="status" aria-live="polite">{f.unread ? `${f.unread} unread` : f.items.length ? "You are all caught up" : ""}</p>
-      {f.error ? <p className="field help" role="alert" style={{ color: "var(--bad-ink)" }}>{f.error}</p> : null}
+      {f.error ? <p className="field help errmsg" role="alert"><Icon name="alert" /><span>{f.error}</span></p> : null}
       {!f.loaded ? <p className="field help">Loading your notifications…</p>
         : !f.items.length ? <div className="empty" style={{ padding: "32px 12px" }}><div className="ei"><Icon name="check" /></div><h4>Nothing here</h4><p>Nothing needs your attention right now.</p></div>
         : (

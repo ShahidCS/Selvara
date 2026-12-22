@@ -1,4 +1,4 @@
-import { SelectList } from "@/components/ui";
+import { SelectList, Icon } from "@/components/ui";
 import { useState } from "react";
 import { LayerFoot } from "@/components/shell/LayerProvider";
 import { useLayer } from "@/hooks/useLayer";
@@ -31,7 +31,7 @@ export function RateEditForm({ code, close }: { code: string; close: () => void 
   const why = gate.locked ? "Elevate to make changes: this needs an active elevated session." : reasonTicketWhy(reason, ticket, "Request override");
   const cls = (f: Fld) => "field" + (err?.f === f ? " err" : "");
   const inv = (f: Fld) => ({ "aria-invalid": err?.f === f, "aria-describedby": err?.f === f ? "eErr" : undefined });
-  const msg = (f: Fld) => (err?.f === f ? <span className="help" id="eErr" role="alert" style={{ color: "var(--bad-ink)" }}>{err.m}</span> : null);
+  const msg = (f: Fld) => (err?.f === f ? <span className="help errmsg" id="eErr" role="alert"><Icon name="alert" /><span>{err.m}</span></span> : null);
   return (
     <>
       <div className={cls("eCur")} style={{ marginBottom: 12 }}><label htmlFor="eCur">Currency</label><input className="input" id="eCur" data-focus maxLength={8} autoComplete="off" {...inv("eCur")} value={cur} onChange={(e) => { setCur(e.target.value); setErr(null); }} />{msg("eCur")}</div>

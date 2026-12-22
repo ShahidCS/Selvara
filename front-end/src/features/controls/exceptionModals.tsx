@@ -8,7 +8,7 @@ import * as svc from "@/features/controls/services/controls";
 import { DATA } from "@/lib/data";
 
 export const Req = () => <span style={{ color: "var(--bad-ink)" }}>*</span>;
-export const Err = ({ t }: { t: string }) => <p className="field help" role="alert" style={{ color: "var(--bad-ink)", display: t ? "block" : "none" }}>{t}</p>;
+export const Err = ({ t }: { t: string }) => <p className="field help errmsg" role="alert" style={{ display: t ? "flex" : "none" }}><Icon name="alert" /><span>{t}</span></p>;
 
 function ReasonForm({ L, label, confirm, intro, run, done }: { L: LayerApi; label: string; confirm: string; intro?: ReactNode; run: (r: string) => Promise<string>; done: () => void }) {
   const [reason, setReason] = useState(""); const [err, setErr] = useState("");

@@ -32,7 +32,7 @@ export function CheckpointList({ close }: { close: () => void }) {
   return (
     <>
       <p className="field help" style={{ marginTop: 0, maxWidth: "none" }}>Once a day the purge job signs the head of every audit chain (the platform&apos;s and each company&apos;s) with a key the database never sees, and stores the checkpoint here and by email. A checkpoint shows later whether any chain was rewritten up to the heads it names, even by someone who controls the database.</p>
-      {err ? <p role="alert" className="field help" style={{ color: "var(--bad-ink)" }}>{err}</p> : null}
+      {err ? <p role="alert" className="field help errmsg"><Icon name="alert" /><span>{err}</span></p> : null}
       {s ? (
         <dl className="meta-grid lstart" style={{ margin: "0 0 12px" }}>
           <dt>Signing key</dt><dd>{s.signing ? <span style={{ display: "inline-flex", gap: 6, alignItems: "center" }}><Chip cls="ok" icon="check">Set</Chip><span className="num">{s.kid}</span></span> : <Chip cls="warn" icon="alert">Not set: no checkpoint is made</Chip>}</dd>
@@ -73,7 +73,7 @@ export function VerifyCheckpoint({ close }: { close: () => void }) {
     <>
       <p className="field help" style={{ marginTop: 0, maxWidth: "none" }}>The server checks the signature against this environment&apos;s public keys first: an unknown key or a changed document is refused and nothing else is checked. Then it checks, for every chain the checkpoint names, that the chain still contains that entry with that hash and verifies up to it. The check is recorded in the platform log.</p>
       <CheckpointInput id="acp-json" value={text} onChange={(v) => { setText(v); setOut(null); setErr(""); }} describedBy="acp-err acp-out" />
-      <p className="field help" id="acp-err" role="alert" style={{ color: "var(--bad-ink)", display: err ? "block" : "none" }}>{err}</p>
+      <p className="field help errmsg" id="acp-err" role="alert" style={{ display: err ? "flex" : "none" }}><Icon name="alert" /><span>{err}</span></p>
       <div id="acp-out" role="status">
         {out && !("lines" in out) ? <p className="field help" style={{ display: "flex", gap: 6, color: "var(--bad-ink)", maxWidth: "none" }}><Icon name="x" />{out.message}{out.kid ? ` (key ${out.kid})` : ""}</p> : null}
         {out && "lines" in out ? (
