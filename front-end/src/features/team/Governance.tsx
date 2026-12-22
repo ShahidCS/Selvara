@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Chip, Empty, Icon, Listbox, Skeleton, Switch } from "@/components/ui";
+import { Chip, Empty, Listbox, Skeleton, Switch, IconAction } from "@/components/ui";
 import { LayerFoot, useLayer } from "@/hooks/useLayer";
 import { apiMessage, utcMin } from "@/components/kit/serverRequests";
 import { changeOf, labelOf, SETTING_LOOSEN_REASON_MIN, SETTINGS_WHO, settingDef, TIER_LABEL, validValue } from "@/lib/governance";
@@ -48,7 +48,7 @@ function SettingRow({ s, canEdit, onEdit }: { s: svc.GovernanceSetting; canEdit:
         {s.locked !== null ? <div style={{ marginTop: 4 }}><Chip cls="info" icon="lock">Set by Selvara</Chip> Your plan fixes this value; it cannot be changed here.</div> : null}
         {s.pending ? <div style={{ marginTop: 4 }}><Chip cls="warn" icon="clock">Pending</Chip> {s.pending.requestedBy} asked to change it to {show(s.pending.to)}; {s.pending.assisted ? "Selvara platform staff decide, as the company has no second admin" : "a second admin decides"} (Requests).</div> : null}
       </div>
-      {canEdit ? <button className="btn btn-secondary sm" disabled={s.locked !== null || !!s.pending} aria-label={`Change: ${s.label}`} onClick={onEdit}><Icon name="edit" />Change</button> : null}
+      {canEdit ? <IconAction icon="edit" label="Change" sm disabled={s.locked !== null || !!s.pending} name={`Change: ${s.label}`} onClick={onEdit} /> : null}
     </li>
   );
 }

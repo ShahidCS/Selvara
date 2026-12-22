@@ -1,4 +1,4 @@
-import { Chip, DataTable, Icon, KpiCard, Page, StatusChip, Table, When, type DTColumn, VendorTile } from "@/components/ui";
+import { Chip, DataTable, Icon, IconAction, KpiCard, Page, StatusChip, Table, When, type DTColumn, VendorTile } from "@/components/ui";
 import { DATA } from "@/lib/data";
 import { API_ON } from "@/lib/rbac";
 import { SodError } from "@/lib/sod";
@@ -106,7 +106,7 @@ function VendorsList() {
         </div>
       ) : null}
       <div className="card" data-tour="vendors-table">
-        <div className="c-head"><h2>Third parties{vt !== "All" ? ` · ${vt} tier` : ""}</h2>{vt !== "All" ? <button className="btn btn-ghost sm" style={{ marginLeft: "auto" }} onClick={() => setTier("All")}><Icon name="x" />Clear filter</button> : null}</div>
+        <div className="c-head"><h2>Third parties{vt !== "All" ? ` · ${vt} tier` : ""}</h2>{vt !== "All" ? <span style={{ marginLeft: "auto" }}><IconAction sm icon="x" label="Clear filter" name={`Clear filter: ${vt} tier`} onClick={() => setTier("All")} /></span> : null}</div>
         <div className="c-body flush scroll" style={{ padding: 0 }}>
           <DataTable<Vendor> id="vendors" label="Third parties" rows={list} rowKey={(v) => v.id} columns={cols} searchText={(v) => `${v.name} ${v.cat} ${v.tier} ${v.status}`}
             filters={[{ key: "cat", label: "Category", options: cats, get: (v: Vendor) => v.cat }, { key: "status", label: "Status", options: statuses, get: (v: Vendor) => v.status }]}

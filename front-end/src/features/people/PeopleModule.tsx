@@ -1,4 +1,4 @@
-import { Chip, DataTable, Icon, KpiStrip, KpiTile, Page, type DTColumn, Avatar } from "@/components/ui";
+import { Chip, DataTable, Icon, KpiStrip, KpiTile, Page, type DTColumn, Avatar, IconAction } from "@/components/ui";
 import { DATA } from "@/lib/data";
 import { useApp, useData, useModState } from "@/lib/store";
 import { canManagePeople, whyCannotRequestMfaReset } from "@/services/people";
@@ -60,7 +60,7 @@ function PeopleList() {
             <button className="tab" role="tab" aria-selected={view === "People"} onClick={() => setV("People")}>People &amp; devices</button>
             <button className="tab" role="tab" aria-selected={view === "Access"} onClick={() => setV("Access")}>Access grants</button>
           </div>
-          {canAct ? <button className="btn btn-secondary sm" data-tour="people-add" style={{ marginLeft: "auto" }} onClick={() => go("/ws/people/new")}><Icon name="plus" />Add contractor</button> : null}
+          {canAct ? <span style={{ marginLeft: "auto" }}><IconAction icon="plus" label="Add contractor" sm tour="people-add" onClick={() => go("/ws/people/new")} /></span> : null}
         </div>
         <div className="c-body flush scroll" style={{ padding: 0 }} id="pplBody">
           {view === "People" ? (

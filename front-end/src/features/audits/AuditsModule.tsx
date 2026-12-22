@@ -1,4 +1,4 @@
-import { Chip, DataTable, Icon, KpiStrip, KpiTile, Page, type DTColumn } from "@/components/ui";
+import { Chip, DataTable, Icon, KpiStrip, KpiTile, Page, type DTColumn, IconAction } from "@/components/ui";
 import { DATA } from "@/lib/data";
 import { setModState, useApp, useData } from "@/lib/store";
 import { isOpenFinding, visibleAudits, whyCannotManage } from "@/services/audits";
@@ -37,7 +37,7 @@ export default function AuditsModule({ param: propParam }: { param?: string | nu
   const outstanding = pool.reduce((n: number, a: Audit) => n + (a.pbc || []).filter((p: { status: string }) => p.status === "Outstanding").length, 0);
   return (
     <Page mod="audits" acts={auditorView
-      ? <button className="btn btn-secondary" data-tour="audits-requests" disabled={!pool.length} onClick={() => { setModState("audits.tab", "ir"); go("/ws/audits/" + encodeURIComponent(pool[0].id)); }}><Icon name="evidence" />Information requests</button>
+      ? <IconAction icon="evidence" label="Information requests" tour="audits-requests" disabled={!pool.length} onClick={() => { setModState("audits.tab", "ir"); go("/ws/audits/" + encodeURIComponent(pool[0].id)); }} />
       : <button className="btn btn-primary" data-tour={whyCannotManage() ? undefined : "audits-add"} disabled={!!whyCannotManage()} title={whyCannotManage() || undefined} onClick={newAudit}><Icon name="plus" />New audit</button>}>
       <KpiStrip label="Audit summary">
         <KpiTile label="In fieldwork" value={pool.filter((a: Audit) => a.stage === "Fieldwork").length} caption={`${pool.length} audits in total`} />

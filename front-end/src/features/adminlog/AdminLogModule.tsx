@@ -1,5 +1,5 @@
 import { Fragment } from "react";
-import { DataTable, Icon, KpiStrip, KpiTile, Page, activate, type DTColumn } from "@/components/ui";
+import { DataTable, Icon, KpiStrip, KpiTile, Page, activate, type DTColumn, IconAction } from "@/components/ui";
 import { API_ON } from "@/lib/rbac";
 import { ApiAdminLog } from "./ApiAdminLog";
 import { ADMIN_AUDIT, verifyChain } from "@/lib/adminAudit";
@@ -36,7 +36,7 @@ function DemoAdminLogModule() {
   const doPackage = () => ask("package");
   // The export request stays on every tab (the RoPA tab asks for the register); the demo-wide reset comes last and the same on every tab.
   const acts = (
-    <><button className="btn btn-secondary" data-tour="adminlog-export" disabled={!can} onClick={() => ask(view === "ropa" ? "ropa" : "log")}><Icon name="download" />Ask for an export</button><button className="btn btn-ghost" disabled={gate.locked} title={gate.title} onClick={() => openConfirmReset(L)}><Icon name="refresh" />Reset demo data</button></>
+    <><IconAction icon="download" label="Ask for an export" tour="adminlog-export" disabled={!can} onClick={() => ask(view === "ropa" ? "ropa" : "log")} /><button className="btn btn-ghost" disabled={gate.locked} title={gate.title} onClick={() => openConfirmReset(L)}><Icon name="refresh" />Reset demo data</button></>
   );
   const openEntry = (l: Entry) => {
     const rp = ropaById(ropaFor(l));

@@ -1,4 +1,4 @@
-import { Chip, Empty, Icon, Page } from "@/components/ui";
+import { Chip, Empty, Icon, Page, IconAction } from "@/components/ui";
 import { useApp, useData } from "@/lib/store";
 import * as svc from "@/features/integrations/services/integrations";
 import { HealthChip, useIntegrationActions } from "./IntegrationUI";
@@ -14,7 +14,7 @@ export function ConnectorDetail({ name }: { name: string }) {
   return (
     <Page title={r.name} back={back} acts={<>
       {manage ? (r.status === "Connected" ? (<>
-        <button className="btn btn-secondary" onClick={() => act.sync(r.name)}><Icon name="refresh" />Sync now</button>
+        <IconAction icon="refresh" label="Sync now" onClick={() => act.sync(r.name)} />
         <button className="btn btn-ghost" onClick={() => act.disconnect(r.name)}><Icon name="x" />Disconnect</button>
       </>) : <button className="btn btn-primary" onClick={() => act.toggle(r.name)}><Icon name="plus" />Connect read-only</button>) : null}
     </>}>

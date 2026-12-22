@@ -4,7 +4,7 @@
 import { useState } from "react";
 import { ExplainCard } from "@/components/kit/ExplainCard";
 import { explainRisk } from "@/lib/insights";
-import { Chip, Icon, StatusChip, Stepper, Empty, When, RecordStamps, Select } from "@/components/ui";
+import { Chip, Icon, StatusChip, Stepper, Empty, When, RecordStamps, Select, IconAction } from "@/components/ui";
 import { openActivity, useCanSeeActivity } from "@/components/kit/ActivityPanel";
 import { stampsOf } from "@/services/activity";
 import { API_ON } from "@/lib/rbac";
@@ -367,8 +367,8 @@ export default function RiskDetail({ id }: { id: string }) {
         </div>
         <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
           <div style={{ fontSize: ".8125rem", color: "var(--ink-2)", maxWidth: 280, textAlign: "right" }}>Accountable <strong>{r.owner}</strong> ({r.team}, {r.jur})</div>
-          {!ownerBlock ? <button className="btn btn-ghost sm" onClick={changeOwner}><Icon name="people" />Change owner</button> : null}
-          {history ? <button className="btn btn-ghost sm" onClick={() => openActivity(L, "risk", r.id, `${r.id} ${r.title}`)}><Icon name="log" />Activity</button> : null}
+          {!ownerBlock ? <IconAction icon="people" label="Change owner" sm onClick={changeOwner} /> : null}
+          {history ? <IconAction icon="log" label="Activity" sm onClick={() => openActivity(L, "risk", r.id, `${r.id} ${r.title}`)} /> : null}
           <button className="btn btn-ghost sm" onClick={closePanel}><Icon name="x" />Close</button>
         </div>
       </div>
@@ -427,7 +427,7 @@ export default function RiskDetail({ id }: { id: string }) {
             </label>
           )) : <Empty compact icon="risk" title="No treatment actions yet" />}
           {allDone || (acts.length > 0 && openActs.length === 0) ? <div style={{ fontSize: ".75rem", color: "var(--ok-ink)", fontWeight: 600 }}>All actions complete — exposure at residual.</div> : null}
-          {canEdit ? <button className="btn btn-ghost sm" style={{ alignSelf: "flex-start" }} onClick={addAction}><Icon name="plus" />Add action</button> : null}
+          {canEdit ? <span style={{ alignSelf: "flex-start" }}><IconAction icon="plus" label="Add action" sm onClick={addAction} /></span> : null}
         </div>
       </div>
       <div className="rgrid2">

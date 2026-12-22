@@ -1,4 +1,4 @@
-import { Chip, DataTable, Icon, RelTime, type DTColumn } from "@/components/ui";
+import { Chip, DataTable, Icon, RelTime, type DTColumn, IconAction } from "@/components/ui";
 import { openActivity, useCanSeeActivity } from "@/components/kit/ActivityPanel";
 import { whenSortKey } from "@/lib/format";
 import { useLayer } from "@/hooks/useLayer";
@@ -31,7 +31,7 @@ export function GrantsTable() {
   const L = useLayer(); const role = useApp((s) => s.role); const act = API_ON && canActOnAccess(role); const history = useCanSeeActivity("grant"); const meId = useMyMemberId();
   const grants = visibleGrants(role); // a Member sees their own accounts (as the server serves them)
   const cols: DTColumn<Grant>[] = act || history ? [...COLS, { key: "act", header: "Actions", render: (a) => <span className="btngrp" style={{ flexWrap: "nowrap" }}>
-    {history && a.id ? <button className="btn btn-ghost sm" aria-label={`Activity of ${a.user} → ${a.system}`} onClick={() => openActivity(L, "grant", String(a.id), `${a.user} → ${a.system}`)}><Icon name="log" />Activity</button> : null}
+    {history && a.id ? <IconAction icon="log" label="Activity" sm name={`Activity of ${a.user} → ${a.system}`} onClick={() => openActivity(L, "grant", String(a.id), `${a.user} → ${a.system}`)} /> : null}
     {/* GAP-042: the server refuses deciding on one's own access, so Revoke is not offered on the viewer's own grants (or before they are known) */}
     {act && meId && a.userId !== meId ? <button className="btn btn-ghost sm" aria-label={`Revoke ${a.user} → ${a.system}`} onClick={() => L.openModal("Revoke access", (close) => <RevokeGrantForm grant={a} close={close} />)}><Icon name="x" />Revoke</button> : null}
   </span> }] : COLS;

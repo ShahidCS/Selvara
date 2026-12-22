@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Chip, DataTable, Icon, Page, type DTColumn, Skeleton } from "@/components/ui";
+import { Chip, DataTable, Icon, Page, type DTColumn, Skeleton, IconAction } from "@/components/ui";
 import { apiMessage, utcMin } from "@/components/kit/serverRequests";
 import { LayerFoot, useLayer } from "@/hooks/useLayer";
 import { EXPECTED_HEAD_FORMAT, anchorText, chainText, parseExpectedHead } from "@/lib/auditHead";
@@ -79,7 +79,7 @@ function LogView({ tabs }: { tabs: React.ReactNode }) {
         <button className="btn btn-secondary sm" onClick={() => L.openModal("Check against an export", (close) => <CheckHeadForm close={close} />)}><Icon name="check" />Check an export</button>
         <button className="btn btn-secondary sm" data-tour="adminlog-checkpoints" onClick={() => L.openModal("Signed checkpoints", (close) => <CheckpointList close={close} />, undefined, { wide: true })}><Icon name="shieldcheck" />Checkpoints</button>
         <button className="btn btn-secondary sm" onClick={() => L.openModal("Verify a checkpoint", (close) => <VerifyCheckpoint close={close} />, undefined, { wide: true })}><Icon name="shieldcheck" />Verify a checkpoint</button>
-        <button className="btn btn-secondary sm" data-tour="adminlog-export" onClick={() => L.openModal("Ask to export the platform log", (close) => <AskExport what="log" close={close} />)}><Icon name="download" />Ask for an export</button></div></div>
+        <IconAction icon="download" label="Ask for an export" sm tour="adminlog-export" onClick={() => L.openModal("Ask to export the platform log", (close) => <AskExport what="log" close={close} />)} /></div></div>
       <form style={{ display: "flex", flexWrap: "wrap", gap: 12, alignItems: "flex-end", padding: "10px 16px", borderBottom: "1px solid var(--line)" }} onSubmit={(e) => { e.preventDefault(); if (!bad) show({ from: fromIn, to: toIn }); }} aria-label="Days shown">
         <div className="field" style={{ margin: 0 }}><label htmlFor="all-from">First day (UTC)</label><input className="input num" id="all-from" type="date" value={fromIn} max={toIn || today} onChange={(e) => setFromIn(e.target.value)} aria-describedby="all-help" /></div>
         <div className="field" style={{ margin: 0 }}><label htmlFor="all-to">Last day (UTC)</label><input className="input num" id="all-to" type="date" value={toIn} min={fromIn || undefined} max={today} onChange={(e) => setToIn(e.target.value)} aria-describedby="all-help" /></div>

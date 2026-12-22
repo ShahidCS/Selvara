@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Chip, DataTable, Icon, Skeleton } from "@/components/ui";
+import { Chip, DataTable, Icon, Skeleton, IconAction } from "@/components/ui";
 import { LayerFoot, useLayer } from "@/hooks/useLayer";
 import { apiMessage, utcMin } from "@/components/kit/serverRequests";
 import { questionInput, type CustomQuestion } from "@/lib/vendorQuestions";
@@ -45,8 +45,7 @@ export function CompanyQuestions() {
           { label: "Retire", run: retire, whyNot: off ?? (q.status !== "Active" ? "Already retired." : null) },
         ]} />
       <div style={{ marginTop: 8, display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
-        <button type="button" className="btn btn-secondary sm" disabled={!!off || full} title={off ?? (full ? `At most ${cur.limits.active} active questions. Retire one first.` : undefined)}
-          onClick={() => L.openModal("Add question", (close) => <QuestionForm limits={cur.limits} close={close} />)}><Icon name="plus" />Add question</button>
+        <IconAction icon="plus" label="Add question" sm disabled={!!off || full} title={off ?? (full ? `At most ${cur.limits.active} active questions. Retire one first.` : undefined)} onClick={() => L.openModal("Add question", (close) => <QuestionForm limits={cur.limits} close={close} />)} />
         <span className="field help" style={{ margin: 0 }}>{active} of {cur.limits.active} active</span>
       </div>
     </div>

@@ -1,5 +1,5 @@
 import { Fragment, useCallback, useEffect, useState } from "react";
-import { Chip, DataTable, Empty, Icon, KpiStrip, KpiTile, Page, StatusChip, type DTColumn, type DTRowAction, SelectList, Skeleton } from "@/components/ui";
+import { Chip, DataTable, Empty, Icon, KpiStrip, KpiTile, Page, StatusChip, type DTColumn, type DTRowAction, SelectList, Skeleton, IconAction } from "@/components/ui";
 import { LayerFoot } from "@/components/shell/LayerProvider";
 import { ReasonTicket, reasonTicketOk } from "@/components/kit/admin/ReasonTicket";
 import { ELEVATE_TEXT, ServerElevationBanner, useServerElevation } from "@/components/kit/admin/ServerElevation";
@@ -34,7 +34,7 @@ export function ApiBilling({ param }: { param?: string | null }) {
   useEffect(() => { let on = true; api.billing().then((x) => { if (on) { setB(x); setErr(""); } }, (e) => { if (on) setErr(apiMessage(e, "Could not load billing")); }); return () => { on = false; }; }, [v]);
   const lock = s.locked ? (s.canElevate ? ELEVATE_TEXT : "Support accounts read only") : undefined;
   const acts = b ? <>
-    <button className="btn btn-secondary" disabled={!!lock} title={lock} onClick={() => L.openModal("Set up a billing account", (close) => <AccountForm b={b} close={close} />)}><Icon name="plus" />Set up account</button>
+    <IconAction icon="plus" label="Set up account" disabled={!!lock} title={lock} onClick={() => L.openModal("Set up a billing account", (close) => <AccountForm b={b} close={close} />)} />
     <button className="btn btn-primary" data-tour="billing-issue" disabled={!!lock} title={lock} onClick={() => L.openModal("Issue invoices", (close) => <IssueForm b={b} close={close} />)}><Icon name="billing" />Issue invoices</button>
   </> : undefined;
   if (param) {
@@ -267,7 +267,7 @@ function Prices({ b, lock }: { b: api.Billing; lock?: string }) {
         <tbody>{Object.entries(b.prices.plans).map(([k, p]) => <tr key={k}><td className="strong">{k}</td><td className="r num">{minorMoney(p.monthly, "USD")}</td><td className="r num">{p.seats}</td></tr>)}</tbody></table></div>
       <div className="tbl-wrap"><table className="tbl"><thead><tr><th scope="col">Add-on</th><th scope="col" className="r">Per month</th></tr></thead>
         <tbody>{Object.entries(ADDONS).map(([id, name]) => { const p = b.prices.addOns?.[id]; return <tr key={id}><td className="strong">{name}</td><td className="r num">{p ? minorMoney(p.monthly, "USD") : <span className="field help" style={{ margin: 0 }}>No price yet: it cannot be turned on</span>}</td></tr>; })}</tbody></table></div>
-      <div><button className="btn btn-secondary" disabled={!!lock} title={lock} onClick={() => L.openModal("Change the price list", (close) => <PriceForm b={b} close={close} />)}><Icon name="edit" />Change the price list</button></div>
+      <div><IconAction icon="edit" label="Change the price list" disabled={!!lock} title={lock} onClick={() => L.openModal("Change the price list", (close) => <PriceForm b={b} close={close} />)} /></div>
       <p className="field help" style={{ margin: 0 }}>A change is a request a second platform super admin approves. It applies to invoices issued afterwards; issued invoices never change.</p>
     </div>
   );

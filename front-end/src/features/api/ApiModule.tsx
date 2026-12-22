@@ -1,4 +1,4 @@
-import { Chip, DataTable, Empty, Icon, Page, StatusChip, type DTColumn, RowActions } from "@/components/ui";
+import { Chip, DataTable, Empty, Icon, Page, StatusChip, type DTColumn, RowActions, IconAction } from "@/components/ui";
 import { useApp, useData, useModState } from "@/lib/store";
 import { useLayer } from "@/hooks/useLayer";
 import { wsLog } from "@/lib/audit";
@@ -112,7 +112,7 @@ function ApiTabs() {
     tab === "Keys" ? <button className="btn btn-primary" data-tour="api-add" onClick={() => go("/ws/api/new-key")}><Icon name="plus" />New API key</button>
     : tab === "Hooks" ? <button className="btn btn-primary" data-tour="api-add" onClick={() => go("/ws/api/new-webhook")}><Icon name="plus" />Add webhook</button>
     : tab === "Tests" ? <button className="btn btn-primary" data-tour="api-add" onClick={() => go("/ws/api/new-test")}><Icon name="plus" />New custom test</button>
-    : <button className="btn btn-secondary" data-tour="api-add" onClick={push}><Icon name="refresh" />Push test event</button>
+    : <IconAction icon="refresh" label="Push test event" tour="api-add" onClick={push} />
   ) : undefined;
 
   return (

@@ -3,7 +3,7 @@
    with the values Selvara generated for this company (AWS external id, Okta public key); connecting is tested, then approved by a second
    admin. The server enforces every rule; these screens explain and ask. */
 import { useEffect, useRef, useState } from "react";
-import { CardGrid, Chip, DataTable, Empty, Icon, KpiStrip, KpiTile, Page, type DTColumn, Select } from "@/components/ui";
+import { CardGrid, Chip, DataTable, Empty, Icon, KpiStrip, KpiTile, Page, type DTColumn, Select, IconAction } from "@/components/ui";
 import { useLayer } from "@/hooks/useLayer";
 import { DATA } from "@/lib/data";
 import { useG7, type G7Provider } from "@/lib/g7";
@@ -68,7 +68,7 @@ function ConnectionList() {
     { key: "act", header: "Actions", align: "end", locked: true, render: () => <Icon name="chevron" /> },
   ];
   return (
-    <Page mod="integrations" acts={live.length ? <button className="btn btn-secondary" data-tour="integrations-sync" onClick={syncAll}><Icon name="refresh" />Sync all</button> : undefined}>
+    <Page mod="integrations" acts={live.length ? <IconAction icon="refresh" label="Sync all" tour="integrations-sync" onClick={syncAll} /> : undefined}>
       <div className="scroll">
         <KpiStrip label="Integration summary">
           <KpiTile label="Connected" value={live.length} caption={`of ${providers.length} connectors`} />
@@ -128,8 +128,8 @@ function SetupForm({ c }: { c: Conn }) {
   return (
     <div className="card"><div className="c-head"><h2>Set up {c.name}</h2></div><div className="c-body fields-cap" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
       <ol style={{ margin: 0, paddingLeft: 20, fontSize: ".8125rem", lineHeight: 1.55, display: "flex", flexDirection: "column", gap: 6, overflowWrap: "anywhere" }}>{c.instructions.map((s: string, i: number) => <li key={i}>{s}</li>)}</ol>
-      {c.externalId ? <div className="field"><label htmlFor="int-ext">External id (for the role&apos;s trust policy)</label><div style={{ display: "flex", gap: 8 }}><input className="input num" id="int-ext" readOnly value={c.externalId} /><button className="btn btn-secondary sm" onClick={() => copy(c.externalId)}><Icon name="copy" />Copy</button></div></div> : null}
-      {c.jwk ? <div className="field"><label htmlFor="int-jwk">Public key for Okta (JSON)</label><div style={{ display: "flex", gap: 8, alignItems: "flex-start" }}><textarea className="input num" id="int-jwk" readOnly rows={3} value={c.jwk} style={{ fontSize: ".75rem" }} /><button className="btn btn-secondary sm" onClick={() => copy(c.jwk)}><Icon name="copy" />Copy</button></div><p className="field help">Selvara keeps the matching private key sealed; it is never shown.</p></div> : null}
+      {c.externalId ? <div className="field"><label htmlFor="int-ext">External id (for the role&apos;s trust policy)</label><div style={{ display: "flex", gap: 8 }}><input className="input num" id="int-ext" readOnly value={c.externalId} /><IconAction icon="copy" label="Copy" sm onClick={() => copy(c.externalId)} /></div></div> : null}
+      {c.jwk ? <div className="field"><label htmlFor="int-jwk">Public key for Okta (JSON)</label><div style={{ display: "flex", gap: 8, alignItems: "flex-start" }}><textarea className="input num" id="int-jwk" readOnly rows={3} value={c.jwk} style={{ fontSize: ".75rem" }} /><IconAction icon="copy" label="Copy" sm onClick={() => copy(c.jwk)} /></div><p className="field help">Selvara keeps the matching private key sealed; it is never shown.</p></div> : null}
       {c.verify ? <div><a className="btn btn-primary" href={c.verify.url}><Icon name="access" />{c.verify.label}</a><p className="field help">You return here afterwards. Selvara keeps only what the provider says about your organisation, never your password.</p></div> : null}
       {c.verified ? <p className="field help" style={{ margin: 0 }}><Chip cls="ok" icon="check">Organisation confirmed</Chip> by {c.verified.by}, {c.verified.at}{c.verified.config ? `: ${Object.values(c.verified.config).join(", ")}` : ""}</p> : null}
       {choices.length > 1 ? <div className="field"><label htmlFor="int-inst">Installation</label><Select id="int-inst" value={pick} onChange={(e) => setPick(e.target.value)}>{choices.map((ch) => <option key={ch.id} value={ch.id}>{ch.label} (installation {ch.id})</option>)}</Select></div> : null}
@@ -169,7 +169,7 @@ function ConnectionPage({ id }: { id: string }) {
   const setup = c.status === "Setting up" || c.status === "Pending approval" || c.status === "Not approved";
   return (
     <Page title={c.label} rid={c.id} sub={`${c.name} · ${c.type}`} back={back} acts={<><HealthOf c={c} />
-      {c.status === "Connected" ? <><button className="btn btn-secondary" onClick={sync}><Icon name="refresh" />Sync now</button><button className="btn btn-ghost" onClick={disconnect}><Icon name="x" />Disconnect</button></> : null}
+      {c.status === "Connected" ? <><IconAction icon="refresh" label="Sync now" onClick={sync} /><button className="btn btn-ghost" onClick={disconnect}><Icon name="x" />Disconnect</button></> : null}
       {setup ? <button className="btn btn-ghost" onClick={disconnect}><Icon name="x" />Cancel setup</button> : null}</>}>
       <div className="scroll" style={{ flex: "1 1 auto" }}><div style={{ display: "flex", flexDirection: "column", gap: 14, paddingRight: 2 }}>
         <ApprovalsPanel prefix="integration." title="Connection approvals (second admin)" />
@@ -189,7 +189,7 @@ function ConnectionPage({ id }: { id: string }) {
               <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center", marginTop: 8 }}>
                 <span style={{ fontSize: ".75rem", color: "var(--muted)" }}>Controls:</span>
                 {t.controls.map((ctl: string) => <span key={ctl} className="tag" style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>{ctl}<button className="icon-btn" style={{ width: 20, height: 20 }} aria-label={`Unlink ${ctl}`} onClick={() => unlink(t, ctl)}><Icon name="x" /></button></span>)}
-                <button className="btn btn-ghost sm" aria-label={`Link a control to: ${t.name}`} onClick={() => link(t)}><Icon name="plus" />Link control</button>
+                <IconAction icon="plus" label="Link control" sm name={`Link a control to: ${t.name}`} onClick={() => link(t)} />
               </div>
             </div>
           ))}

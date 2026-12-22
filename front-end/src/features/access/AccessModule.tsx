@@ -1,7 +1,7 @@
 import type { KeyboardEvent } from "react";
 import { RecordGrantForm } from "./GrantForms";
 import { API_ON } from "@/lib/rbac";
-import { Icon, Page } from "@/components/ui";
+import { Icon, Page, IconAction } from "@/components/ui";
 import { useApp, useData, useModState } from "@/lib/store";
 import { useLayer } from "@/hooks/useLayer";
 import { ACCESS_VIEWS, canActOnAccess, visibleReviews } from "@/services/access";
@@ -31,7 +31,7 @@ export default function AccessModule() {
     : view === "reviews" && canAct
       ? <button className="btn btn-primary" data-tour="access-review-create" onClick={() => L.openModal("Create access review", (close) => <ReviewForm close={close} />)}><Icon name="plus" />Create access review</button>
       : view === "inventory" && canAct && API_ON
-        ? <button className="btn btn-secondary" data-tour="access-record" onClick={() => L.openModal("Record existing access", (close) => <RecordGrantForm close={close} />)}><Icon name="plus" />Record existing access</button>
+        ? <IconAction icon="plus" label="Record existing access" tour="access-record" onClick={() => L.openModal("Record existing access", (close) => <RecordGrantForm close={close} />)} />
         : undefined;
   return (
     <Page mod="access" acts={acts}>

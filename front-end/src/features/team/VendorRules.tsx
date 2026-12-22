@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Chip, DataTable, Icon, Segmented, Skeleton, StatusChip } from "@/components/ui";
+import { Chip, DataTable, Icon, Segmented, Skeleton, StatusChip, IconAction } from "@/components/ui";
 import { LayerFoot, useLayer } from "@/hooks/useLayer";
 import { apiMessage, utcMin } from "@/components/kit/serverRequests";
 import { CADENCE_DEFAULTS, CADENCE_MAX, CADENCE_MIN, CRITICAL_PEOPLE, VENDOR_TIER_LIST, cadenceChanges, cadenceInput, othersText, peopleText, presetText, type VendorTier } from "@/lib/vendorPolicy";
@@ -30,7 +30,7 @@ export function VendorRules({ manage }: { manage: boolean }) {
         { key: "def", header: "Default", value: (r) => r.def, render: (r) => `${r.def} months` },
         { key: "q", header: "Questionnaire", value: (r) => presetText(r.tier), render: (r) => presetText(r.tier) },
       ]} />
-      {manage ? <div style={{ marginTop: 8 }}><button type="button" className="btn btn-secondary sm" onClick={() => L.openModal("Reassessment cadence", (close) => <EditCadence cur={cur.cadence} close={close} />)}><Icon name="edit" />Change cadence</button></div> : null}
+      {manage ? <div style={{ marginTop: 8 }}><IconAction icon="edit" label="Change cadence" sm onClick={() => L.openModal("Reassessment cadence", (close) => <EditCadence cur={cur.cadence} close={close} />)} /></div> : null}
 
       <div className="sectitle" style={{ marginTop: 20 }}>Critical vendor onboarding</div>
       <p className="field help" style={{ margin: "0 0 12px" }}>How many people a Critical vendor&apos;s onboarding takes: the admin or owner who starts the approval, then other admins or owners, each a different person and never the person who requested or added the vendor. From {CRITICAL_PEOPLE.min} to {CRITICAL_PEOPLE.max}; the default is {CRITICAL_PEOPLE.default}. Raising it applies at once. Lowering it needs a second company admin&apos;s approval. A request already open keeps the number it started with.</p>

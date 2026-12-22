@@ -22,7 +22,7 @@ export function useActionable(role: string): Actionable {
 const CHIP: Partial<Record<ActionItem["kind"], string>> = { "policy-approve": "info", "policy-publish": "info", approval: "info", "access-request": "info", "risk-review": "info", "evidence-review": "info", "evidence-request": "warn", "ai-signal": "warn" };
 const BUTTON: Partial<Record<ActionItem["kind"], string>> = { "policy-approve": "Open review", "policy-review": "Open review", "evidence-request": "Open request", "evidence-review": "Review" };
 
-/** My tasks: every open task, sorted by due date with the overdue ones first, then the policies to acknowledge. A button opens the task's
+/** Tasks: every open task, sorted by due date with the overdue ones first, then the policies to acknowledge. A button opens the task's
  *  page; nothing is completed from here (A6), except an acknowledgement, recorded under the policy's text (B3), and (GAP-028/GAP-045, in
  *  production and the demonstration) the owner's updates to an issue, treatment action or AI system in a module their role cannot open
  *  (Update, OwnedDialogs). */
@@ -37,9 +37,9 @@ export default function MyTasks({ role }: { role: string }) {
   const row = { display: "flex", justifyContent: "space-between", gap: 12, alignItems: "center", padding: "10px 0", borderBottom: "1px solid var(--line)", flexWrap: "wrap" } as const;
   return (
     <div className="card" style={{ flex: "1 1 420px" }} data-testid="my-tasks" data-tour="work-tasks">
-      <div className="c-head"><h2>My tasks</h2><span className="sub">{a.counts.open} open{a.counts.policies ? `, ${a.counts.policies} to acknowledge` : ""}</span>
+      <div className="c-head"><h2>Tasks</h2>
         {/* WS1: next to the decisions, for the roles that can hand over their approver slot (Your account › Out of office & delegation) */}
-        {canDelegate(role) ? <div className="r"><Link className="btn btn-ghost sm" href={DELEGATION_PAGE} data-tour="work-delegate"><Icon name="calendar" />Away? Delegate your approvals</Link></div> : null}</div>
+        {canDelegate(role) ? <div className="r"><Link className="btn btn-secondary sm ix" href={DELEGATION_PAGE} data-tour="work-delegate" aria-label="Away? Delegate your approvals"><Icon name="calendar" /><span className="ix-l">Delegate your approvals</span></Link></div> : null}</div>
       <div className="c-body flush">
         {!a.tasks.length && !a.acks.length ? <Empty compact icon="check" title="No open tasks">Nothing is waiting on you.</Empty> : (
           <>

@@ -1,4 +1,4 @@
-import { Chip, DataTable, Icon, KpiStrip, KpiTile, Page, type DTColumn, RowActions } from "@/components/ui";
+import { Chip, DataTable, Icon, KpiStrip, KpiTile, Page, type DTColumn, RowActions, IconAction } from "@/components/ui";
 import { useApp, useData } from "@/lib/store";
 import { useGo, useRoute } from "@/lib/route";
 import { INTEGRATIONS, intCanManage, type Integration } from "@/features/integrations/services/integrations";
@@ -39,7 +39,7 @@ function IntegrationsList() {
     ) : <button className="btn btn-ghost sm" aria-label={`Connect read-only: ${r.name}`} onClick={() => act.toggle(r.name)}><Icon name="plus" />Connect read-only</button>) : <Icon name="chevron" />) },
   ];
   return (
-    <Page mod="integrations" acts={manage ? <button className="btn btn-secondary" data-tour="integrations-sync" onClick={act.syncAll}><Icon name="refresh" />Sync all</button> : undefined}>
+    <Page mod="integrations" acts={manage ? <IconAction icon="refresh" label="Sync all" tour="integrations-sync" onClick={act.syncAll} /> : undefined}>
       <KpiStrip label="Integration summary">
         <KpiTile label="Connected" value={conn.length + " / " + INTEGRATIONS.length} caption="Connectors" />
         <KpiTile label="Sync health" value={deg ? deg : "Healthy"} delta={deg ? { tone: "bad", text: "Degraded" } : undefined} caption={deg ? "Connectors need attention" : "Connected connectors"} />

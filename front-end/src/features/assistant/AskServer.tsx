@@ -3,7 +3,7 @@
    either blocks (and explains what kind of data, where) or sends to the model. Answers are drafts: copy, mark reviewed. Questions and answers
    are not stored on the server; the thread lives in this browser tab only. */
 import { useEffect, useMemo, useState } from "react";
-import { AIPanel, Chip, Icon, Select } from "@/components/ui";
+import { AIPanel, Chip, Icon, Select, IconAction } from "@/components/ui";
 import { useLayer } from "@/hooks/useLayer";
 import { DATA } from "@/lib/data";
 import { NamesMatcher, findPii } from "@/lib/pii";
@@ -98,7 +98,7 @@ export function AskServer({ scrollRef }: { scrollRef: React.RefObject<HTMLDivEle
           <AIPanel source="Assistant" meta={`Draft${m.model ? ` · ${m.model}` : ""}`} label="Assistant answer"
             footer={<>
               {m.masked ? <Chip cls="warn" icon="alert">Personal data was masked before sending</Chip> : null}
-              <button className="btn btn-ghost sm" onClick={() => copy(m.text)}><Icon name="copy" />Copy</button>
+              <IconAction icon="copy" label="Copy" sm onClick={() => copy(m.text)} />
               {m.reviewed ? <Chip cls="ok" icon="check">Reviewed</Chip> : <button className="btn btn-ghost sm" onClick={() => reviewed(i)}><Icon name="check" />Mark reviewed</button>}
             </>}>
             <div style={{ fontSize: ".8125rem", lineHeight: 1.55, whiteSpace: "pre-wrap" }}>{m.text}</div>

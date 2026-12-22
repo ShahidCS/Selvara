@@ -1,4 +1,4 @@
-import { Empty, Icon, Page, ExportMenu } from "@/components/ui";
+import { Empty, Icon, Page, ExportMenu, IconAction } from "@/components/ui";
 import { useLayer } from "@/hooks/useLayer";
 import { useGo } from "@/lib/route";
 import { setModState, useApp, useData } from "@/lib/store";
@@ -22,12 +22,12 @@ function DemoBilling({ param }: { param?: string | null }) {
   if (param) {
     if (!findCustomer(param)) return <div className="page"><Empty icon="alert" title="Page not found" action={<button className="btn btn-primary" onClick={() => go("/ws/overview")}>Back to Overview</button>}>That route doesn&apos;t exist or has moved.</Empty></div>;
     const c = findCustomer(param);
-    return <Page mod="billing" title={c.name} sub={`Billing, ${c.plan} plan, ${c.region}`} back={{ href: "/admin/billing", label: "Billing" }} acts={<button className="btn btn-secondary no-print" onClick={() => window.print()}><Icon name="print" />Print</button>}><ElevateGateBanner />{panel}<BillingDetail id={param} /></Page>;
+    return <Page mod="billing" title={c.name} sub={`Billing, ${c.plan} plan, ${c.region}`} back={{ href: "/admin/billing", label: "Billing" }} acts={<span className="no-print"><IconAction icon="print" label="Print" onClick={() => window.print()} /></span>}><ElevateGateBanner />{panel}<BillingDetail id={param} /></Page>;
   }
   return (
     <Page mod="billing" acts={<>
-      <button className="btn btn-secondary" disabled={gate.locked} title={gate.title} onClick={() => { setModState("customers.onboardPending", true); go("/admin/customers"); }}><Icon name="plus" />Onboard customer</button>
-      <button className="btn btn-secondary" disabled={gate.locked} title={gate.title} onClick={() => L.openModal("Pricing & plans", (close) => <PricingForm close={close} />)}><Icon name="rates" />Pricing &amp; plans</button>
+      <IconAction icon="plus" label="Onboard customer" disabled={gate.locked} title={gate.title} onClick={() => { setModState("customers.onboardPending", true); go("/admin/customers"); }} />
+      <IconAction icon="rates" label="Pricing & plans" disabled={gate.locked} title={gate.title} onClick={() => L.openModal("Pricing & plans", (close) => <PricingForm close={close} />)} />
       <ExportMenu of="billing" items={[{ label: "Export", run: () => L.toast("Export billing (demo)") }]} />
       <button className="btn btn-primary" data-tour="billing-issue" disabled={gate.locked} title={gate.title} onClick={() => L.openModal("Issue monthly invoices", (close) => <IssueInvoicesBody close={close} />)}><Icon name="billing" />Issue invoices</button>
     </>}>

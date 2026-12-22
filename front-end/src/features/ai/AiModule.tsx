@@ -1,5 +1,5 @@
 import { adminLog } from "@/lib/adminAudit";
-import { Chip, DataTable, Icon, KpiStrip, KpiTile, Page, Ring, StatusChip, Table, type DTColumn, Person, RowActions } from "@/components/ui";
+import { Chip, DataTable, Icon, IconAction, KpiStrip, KpiTile, Page, Ring, StatusChip, Table, type DTColumn, Person, RowActions } from "@/components/ui";
 import { DATA } from "@/lib/data";
 import { useApp, useData } from "@/lib/store";
 import { hasRole } from "@/lib/sod";
@@ -118,7 +118,7 @@ function AiList() {
               </div>
             </div>
           </div>
-          <div className="card" data-tour="ai-iso42001"><div className="c-head"><h2>ISO/IEC 42001 readiness</h2><button className="btn btn-ghost sm" style={{ marginLeft: "auto" }} onClick={() => go("/ws/frameworks")}><Icon name="frameworks" />Open framework</button></div>
+          <div className="card" data-tour="ai-iso42001"><div className="c-head"><h2>ISO/IEC 42001 readiness</h2><span style={{ marginLeft: "auto" }}><IconAction sm icon="frameworks" label="Open framework" name="Open framework ISO/IEC 42001" onClick={() => go("/ws/frameworks")} /></span></div>
             <div className="c-body" style={{ display: "flex", gap: 18, alignItems: "center", flexWrap: "wrap" }}>
               <Ring pct={iso} size={72} color="var(--accent)" />
               <div style={{ flex: "1 1 220px" }}>

@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { Chip, Icon, Page, StatusChip, Table } from "@/components/ui";
+import { Chip, Icon, Page, StatusChip, Table, IconAction } from "@/components/ui";
 import { MFA_REQUESTS, TENANT_ADMINS } from "@/lib/platform";
 import { useApp, useData } from "@/lib/store";
 import { useGo } from "@/lib/route";
@@ -28,7 +28,7 @@ function DemoMfa() {
   const history = MFA_REQUESTS.filter((r) => r.status !== svc.PENDING);
   const lock = "Elevate to make changes";
   return (
-    <Page mod="mfa" acts={<button className="btn btn-secondary" data-tour="mfa-log" onClick={() => go("/admin/adminlog")}><Icon name="log" />Audit log</button>}>
+    <Page mod="mfa" acts={<IconAction icon="log" label="Audit log" tour="mfa-log" onClick={() => go("/admin/adminlog")} />}>
       <div className="scroll" tabIndex={0} role="region" aria-label="Second-factor reset requests" style={{ flex: "1 1 auto" }}>
         <div style={{ display: "flex", flexDirection: "column", gap: 14, paddingRight: 2 }}>
           {needsElev ? <ElevateGateBanner /> : null}

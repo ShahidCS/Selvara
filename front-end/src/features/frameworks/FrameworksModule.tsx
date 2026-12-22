@@ -1,15 +1,15 @@
-import { Chip, DataTable, Icon, KpiStrip, KpiTile, Page, type DTColumn, RowActions, Facts } from "@/components/ui";
+import { Chip, DataTable, Icon, KpiStrip, KpiTile, Page, type DTColumn, RowActions } from "@/components/ui";
 import { DATA, FRAMEWORK_REQS } from "@/lib/data";
 import { setModState, useApp, useData } from "@/lib/store";
-import { useFwEdits, REQ_PAGE, fwAssessed, fwBand, fwCanAdmin, fwLegend, fwLegendParts, fwReadiness, fwScopeIn, fwScore, fwSnoozed, NOT_ASSESSED } from "@/lib/frameworks";
+import { useFwEdits, REQ_PAGE, fwAssessed, fwBand, fwBandOf, fwCanAdmin, fwReadiness, fwScopeIn, fwScore, fwSnoozed, NOT_ASSESSED } from "@/lib/frameworks";
 import { useGo, useRoute } from "@/lib/route";
 import { uiMessage } from "@/lib/grcSod";
+import { useSyncExternalStore } from "react";
 import { useLayer } from "@/hooks/useLayer";
 import * as fw from "./services/frameworks";
 import { FwDetail } from "./FwDetail";
 import { FwAdd } from "./FwAdd";
 import { FwSegsBar } from "./FwSegsBar";
-import { ComplianceBand } from "@/components/kit/ComplianceBand";
 import { scoped } from "@/services/audits";
 import { useTableExport } from "@/components/kit/TableExport";
 
@@ -19,6 +19,15 @@ const KINDS = ["Standard", "Framework", "Regulation"];
 /* Ported as-is: Standard=0 is falsy, so `|| 3` sorts Standards last (Frameworks, Regulations, Standards). See checklist open question. */
 const KORD: Record<string, number> = { Standard: 0, Framework: 1, Regulation: 2 };
 const pctOf = (f: Fw) => { const sc = fwScore(f.id); return sc ? sc.pct : f.pct; };
+
+/* The register never scrolls sideways: one line per framework, and the columns the window has no room for start hidden (they stay in the
+   Columns menu). What is hidden first is what the page already says elsewhere: Region (its filter), Status (the Snoozed figure), Scope (the
+   "in scope" figure), then Type (the tabs). The widths are the window's, with the navigation open; 0 shows every column. */
+const ROOM = [1620, 1532, 1434, 1324];
+const roomLevel = () => ROOM.filter((w) => window.innerWidth < w).length;
+const onResize = (cb: () => void) => { window.addEventListener("resize", cb); return () => window.removeEventListener("resize", cb); };
+/** How many of the four optional columns start hidden at this window width (0 to 4). */
+const useRoomLevel = () => useSyncExternalStore(onResize, roomLevel, () => ROOM.length);
 
 /** `/ws/frameworks` is the library register; `/new` and `/:id` are pages. */
 export default function FrameworksModule() {
@@ -48,7 +57,7 @@ function FwAddPage() {
 function FrameworksList() {
   useData(); useFwEdits(); useApp((s) => s.role);
   const go = useGo();
-  const admin = fwCanAdmin();
+  const admin = fwCanAdmin(); const tight = useRoomLevel();
   const open = (id: string) => { resetReqView(); go(`/ws/frameworks/${encodeURIComponent(id)}`); };
   const L = useLayer();
   // phase 3c-1: the server builds the file from the frameworks list (and the controls the person sees, for readiness); the demonstration from these rows
@@ -71,28 +80,29 @@ function FrameworksList() {
   const gaps = inScope.reduce((a, f) => { const sc = fwScore(f.id); return a + (sc ? sc.cnt["Not met"] + sc.cnt["Not assessed"] : f.gaps || 0); }, 0);
   const snoozed = frameworks.filter((f) => fwSnoozed(f.id)).length;
 
+  /* One line per framework: the full name, publisher, version and counts of requirements and mapped controls are on the framework's own page. */
+  const cnt = (f: Fw, k: string): number | null => { const sc = fwScore(f.id); return sc ? sc.cnt[k] : null; };
+  const numCol = (key: string, header: string, k: string, width: number): DTColumn<Fw> => ({ key, header, width, align: "end", nowrap: true, value: (f) => cnt(f, k) ?? -1,
+    render: (f) => { const n = cnt(f, k); return n === null ? <span className="num" title="No requirement catalogue" aria-label="No requirement catalogue" style={{ color: "var(--muted)" }}>—</span> : <span className="num">{n}</span>; } });
   const cols: DTColumn<Fw>[] = [
-    { key: "name", header: "Name", width: 340, value: (f) => f.name, locked: true, render: (f) => {
-      const cat = FRAMEWORK_REQS[f.id];
-      return (<>
-        <div className="fw-name" style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}><span className="strong">{f.name}</span><Chip cls={f.kind === "Regulation" ? "info" : "neutral"}>{f.kind}</Chip>
-          {f.reqEdition ? <Chip cls="warn" icon="alert" title={`Requirements reflect an earlier edition: ${f.reqEdition}`}>Earlier edition</Chip> : null}</div>
-        {f.title ? <div className="fw-full">{f.title}</div> : null}
-        {f.publisher || f.version ? <Facts className="fw-src" items={[["Publisher", f.publisher], ["Version", f.version]]} /> : null}
-        <div style={{ fontSize: ".75rem", color: "var(--muted)", marginTop: 2 }}>{cat ? cat.r.length + " requirements, " : ""}{f.mapped} mapped controls{f.audit ? ", " + f.audit : ""}</div>
-      </>);
-    } },
-    { key: "region", header: "Region", width: 80, value: (f) => f.region || "-", render: (f) => f.region || "-" },
-    { key: "ready", header: "Readiness", width: 170, value: (f) => pctOf(f), render: (f) => {
+    { key: "name", header: "Name", width: 200, grow: true, value: (f) => f.name, locked: true, render: (f) => (
+      <span style={{ display: "flex", gap: 6, alignItems: "center", minWidth: 0 }}><span className="strong" style={{ flex: "0 1 auto", minWidth: 0, overflow: "hidden", textOverflow: "ellipsis" }}>{f.name}</span>
+        {/* the earlier-edition marker is an icon here (the row is one line); the framework's page says it in full */}
+        {f.reqEdition ? <span title={`Earlier edition: requirements reflect ${f.reqEdition}`} style={{ flex: "0 0 auto", display: "inline-flex", color: "var(--warn-ink)" }}><Icon name="alert" style={{ width: 14, height: 14 }} /><span className="vh">Earlier edition: requirements reflect {f.reqEdition}</span></span> : null}</span>
+    ) },
+    { key: "kind", header: "Type", width: 96, nowrap: true, defaultHidden: tight >= 4, value: (f) => f.kind, sortBy: (f) => KORD[f.kind] ?? 3, render: (f) => f.kind },
+    { key: "region", header: "Region", width: 90, nowrap: true, defaultHidden: tight >= 1, value: (f) => f.region || "-", render: (f) => f.region || "-" },
+    { key: "ready", header: "Readiness", width: 114, nowrap: true, value: (f) => pctOf(f), render: (f) => {
       const p = pctOf(f);
-      return (<div>
-        <div style={{ display: "flex", gap: 10, alignItems: "center" }}><FwSegsBar fwId={f.id} />{fwAssessed(f.id) ? <span className="num" style={{ fontSize: ".8125rem", fontWeight: 600, color: fwBand(p), width: 38, textAlign: "right" }}>{p}%</span> : <span className="num" title={NOT_ASSESSED} aria-label={NOT_ASSESSED} style={{ fontSize: ".8125rem", color: "var(--muted)", width: 38, textAlign: "right" }}>—</span>}</div>
-        {fwAssessed(f.id) ? <div style={{ marginTop: 3 }}><ComplianceBand p={p} /></div> : null}
-        {fwLegendParts(f.id).length ? <Facts className="fw-legend" items={fwLegendParts(f.id)} /> : <div style={{ fontSize: ".75rem", color: "var(--muted)", marginTop: 3 }}>{fwLegend(f.id)}</div>}
-      </div>);
+      return <span style={{ display: "flex", gap: 8, alignItems: "center" }}><FwSegsBar fwId={f.id} min={40} />{fwAssessed(f.id) ? <span className="num t-body-sm-em" style={{ color: fwBand(p), flex: "0 0 auto", minWidth: "2.25rem", textAlign: "right" }}>{p}%</span> : <span className="num t-body-sm" title={NOT_ASSESSED} aria-label={NOT_ASSESSED} style={{ color: "var(--muted)", flex: "0 0 auto", minWidth: "2.25rem", textAlign: "right" }}>—</span>}</span>;
     } },
-    { key: "status", header: "Status", width: 100, value: (f) => (fwSnoozed(f.id) ? "Snoozed" : "Active"), render: (f) => { const sn = fwSnoozed(f.id); return <Chip cls={sn ? "neutral" : "ok"} icon={sn ? "clock" : "check"}>{sn ? "Snoozed" : "Active"}</Chip>; } },
-    { key: "scope", header: "Scope", width: 120, value: (f) => (fwScopeIn(f.id) ? "In scope" : "Out of scope"), render: (f) => { const on = fwScopeIn(f.id); return <Chip cls={on ? "ok" : "neutral"} icon={on ? "check" : "dot"}>{on ? "In scope" : "Out of scope"}</Chip>; } },
+    { key: "band", header: "Compliance", width: 200, nowrap: true, value: (f) => (fwAssessed(f.id) ? fwBandOf(pctOf(f)).label : NOT_ASSESSED), sortBy: (f) => (fwAssessed(f.id) ? pctOf(f) : -1),
+      render: (f) => { if (!fwAssessed(f.id)) return <Chip cls="neutral" icon="dot">{NOT_ASSESSED}</Chip>; const b = fwBandOf(pctOf(f)); return <Chip cls={b.chip} icon={b.icon}>{b.label}</Chip>; } },
+    numCol("met", "Met", "Met", 72),
+    numCol("partly", "Partly met", "Partially met", 110),
+    numCol("notmet", "Not met", "Not met", 96),
+    { key: "status", header: "Status", width: 100, nowrap: true, defaultHidden: tight >= 2, value: (f) => (fwSnoozed(f.id) ? "Snoozed" : "Active"), render: (f) => { const sn = fwSnoozed(f.id); return <Chip cls={sn ? "neutral" : "ok"} icon={sn ? "clock" : "check"}>{sn ? "Snoozed" : "Active"}</Chip>; } },
+    { key: "scope", header: "Scope", width: 112, nowrap: true, defaultHidden: tight >= 3, value: (f) => (fwScopeIn(f.id) ? "In scope" : "Out of scope"), render: (f) => { const on = fwScopeIn(f.id); return <Chip cls={on ? "ok" : "neutral"} icon={on ? "check" : "dot"}>{on ? "In scope" : "Out of scope"}</Chip>; } },
     // I5: every row action in the labelled Actions column, in the same order on every row
     // A3: two or more actions fold into "More actions"
     { key: "act", header: "Actions", align: "end", locked: true, render: (f) => {

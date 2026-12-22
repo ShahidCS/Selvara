@@ -1,7 +1,7 @@
 /* An AI system as a page (`/ws/ai/:id`) with the same tabs the drawer had: overview, EU AI Act, impact, bias, signals. The short dialogs (guardrail, EU
    classification, impact assessment, bias test, oversight, owner) stay dialogs; the page re-renders from the data store behind them. */
 import type { ReactNode } from "react";
-import { Chip, Empty, Icon, Page, RecordStamps, StatusChip, When } from "@/components/ui";
+import { Chip, Empty, Icon, IconAction, Page, RecordStamps, StatusChip, Table, When } from "@/components/ui";
 import { ActivityPanel, useCanSeeActivity } from "@/components/kit/ActivityPanel";
 import { stampsOf } from "@/services/activity";
 import { useLayer } from "@/components/shell/LayerProvider";
@@ -57,29 +57,40 @@ export function AiDetail({ id }: { id: string }) {
     body = (
       <>
         <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 14 }}><span className="tag">{a.lifecycle}</span></div>
-        <dl className="meta-grid lstart">
-          <dt>Surface</dt><dd>{a.surface}</dd><dt>Model</dt><dd>{a.model}</dd><dt>Provider</dt><dd>{a.provider}</dd><dt>Data it can reach</dt><dd>{a.dataReached}</dd><dt>Autonomy</dt><dd>{a.autonomy}</dd><dt>Users</dt><dd>{a.users}</dd><dt>Discovered by</dt><dd>{a.discovered}</dd>
-          {a.tools ? <><dt>Tools &amp; MCP servers</dt><dd>{a.tools}</dd></> : null}
-          <dt>Owner</dt><dd>{a.owner}</dd><dt>Added on</dt><dd>{a.added || "-"}</dd><dt>Next review</dt><dd>{a.nextReview || "-"}</dd><dt>Evidence</dt><dd>{a.evidence ? a.evidence : "None attached"}</dd>
-        </dl>
+        {/* the fields run in two columns when the page is wide enough, one under the other when it is not */}
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 22rem), 1fr))", gap: "10px 32px", alignItems: "start" }}>
+          <dl className="meta-grid lstart">
+            <dt>Purpose</dt><dd>{a.purpose || "-"}</dd><dt>Surface</dt><dd>{a.surface}</dd><dt>Model</dt><dd>{a.model}</dd><dt>Provider</dt><dd>{a.provider}</dd><dt>Data it can reach</dt><dd>{a.dataReached}</dd><dt>Autonomy</dt><dd>{a.autonomy}</dd>
+            {a.tools ? <><dt>Tools &amp; MCP servers</dt><dd>{a.tools}</dd></> : null}
+          </dl>
+          <dl className="meta-grid lstart">
+            <dt>Users</dt><dd>{a.users}</dd><dt>Discovered by</dt><dd>{a.discovered}</dd>
+            <dt>Owner</dt><dd>{a.owner}</dd><dt>Added on</dt><dd>{a.added || "-"}</dd><dt>Next review</dt><dd>{a.nextReview || "-"}</dd><dt>Evidence</dt><dd>{a.evidence ? a.evidence : "None attached"}</dd>
+          </dl>
+        </div>
         <div className="hr" /><div className="sectitle">Guardrail tier</div>
-        <div style={{ border: "1px solid var(--line)", borderRadius: 12, padding: "12px 14px" }}>
-          <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 6 }}><AiGuardChip g={a.guardrail} /></div>
-          <div style={{ fontSize: ".8125rem", color: "var(--ink-2)", lineHeight: 1.5 }}>{gr[1]}</div>
-          {manage ? <button className="btn btn-ghost sm" style={{ marginTop: 8 }} disabled={pendingOf(a.guardrailPending)} onClick={() => openGuard(L, id)}><Icon name="edit" />{pendingOf(a.guardrailPending) ? "Change awaiting approval" : "Request guardrail change"}</button> : null}
+        <div style={{ border: "1px solid var(--line)", borderRadius: "var(--radius-md)", padding: "12px 14px", display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+          <AiGuardChip g={a.guardrail} />
+          <div className="t-body-sm" style={{ flex: "1 1 16rem", minWidth: 0, color: "var(--ink-2)" }}>{gr[1]}</div>
+          {manage ? <span style={{ marginInlineStart: "auto", flex: "0 0 auto" }}><IconAction icon="edit" label={pendingOf(a.guardrailPending) ? "Change awaiting approval" : "Request guardrail change"} disabled={pendingOf(a.guardrailPending)} onClick={() => openGuard(L, id)} /></span> : null}
         </div>
-        <div className="hr" /><div className="sectitle">ISO/IEC 42001 &amp; EU AI Act obligations</div>
-        <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-          {a.obligations.map((o: string[]) => <div key={o[0]} style={{ display: "flex", justifyContent: "space-between", gap: 8, alignItems: "center", fontSize: ".8125rem" }}><span style={{ color: "var(--ink-2)" }}>{o[0]}</span><Chip cls={o[1] === "Met" ? "ok" : o[1] === "Partial" ? "warn" : "bad"}>{o[1]}</Chip></div>)}
+        <div className="hr" />
+        <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", marginBottom: "var(--space-2)" }}>
+          <div className="sectitle" style={{ margin: 0 }}>ISO/IEC 42001 &amp; EU AI Act obligations</div>
+          <span style={{ marginInlineStart: "auto" }}><IconAction sm icon="frameworks" label="Open ISO 42001 / EU AI Act framework" onClick={() => go("/ws/frameworks")} /></span>
         </div>
-        <button className="btn btn-ghost sm" style={{ marginTop: 10 }} onClick={() => go("/ws/frameworks")}><Icon name="frameworks" />Open ISO 42001 / EU AI Act framework</button>
+        {a.obligations.length ? (
+          <Table label="Obligations" cols={[{ t: "Obligation" }, { t: "Status", r: true }]}>
+            {a.obligations.map((o: string[]) => <tr key={o[0]}><td>{o[0]}</td><td className="r"><Chip cls={o[1] === "Met" ? "ok" : o[1] === "Partial" ? "warn" : "bad"} icon={o[1] === "Met" ? "check" : o[1] === "Partial" ? "clock" : "x"}>{o[1]}</Chip></td></tr>)}
+          </Table>
+        ) : <p className="field help" style={{ margin: 0 }}>No obligations are recorded for this system.</p>}
         {manage ? (
           <>
             <div className="hr" /><div className="sectitle">Manage</div>
             <div className="btngrp">
-              <button className="btn btn-secondary sm" onClick={() => go(`/ws/ai/${encodeURIComponent(id)}/edit`)}><Icon name="edit" />Edit</button>
-              <button className="btn btn-secondary sm" onClick={() => openAssign(L, id)}><Icon name="user" />Assign owner</button>
-              <button className="btn btn-secondary sm" onClick={attach}><Icon name="evidence" />{a.evidence ? "Change evidence" : "Attach evidence"}</button>
+              <IconAction sm icon="edit" label="Edit" onClick={() => go(`/ws/ai/${encodeURIComponent(id)}/edit`)} />
+              <IconAction sm icon="user" label="Assign owner" onClick={() => openAssign(L, id)} />
+              <IconAction sm icon="evidence" label={a.evidence ? "Change evidence" : "Attach evidence"} onClick={attach} />
               <button className="btn btn-secondary sm" disabled={a.status === "In review" && !!reviewWhy} aria-describedby={a.status === "In review" && reviewWhy ? "ai-rw" : undefined} onClick={() => (API_ON && a.status !== "In review") ? withReason("Start a new review", "Why it needs a new review", "Start review", (reason) => svc.toggleReview(id, reason), "Review started for " + a.name, <><strong>{a.name}</strong>{a.nextReview ? `, next review due ${a.nextReview}` : ""}.</>) : act(() => svc.toggleReview(id), (r) => { aiLog(r.completed ? "ai.review.completed" : "ai.review.started", a.name); L.toast((r.completed ? "Review completed for " : "Review started for ") + r.name); bumpData(); })}><Icon name="play" />{a.status === "In review" ? "Complete review" : "Start review"}</button>
               <button className="btn btn-danger sm" disabled={pendingOf(a.archivePending) || a.status === "Archived"} onClick={() => act(() => svc.archiveSystem(id), (r) => { aiLog("ai.archive.requested", a.name); L.closeLayer(); bumpData(); L.toast("Archive of " + r.name + " requested; a second approver must confirm"); })}><Icon name="archive" />{pendingOf(a.archivePending) ? "Archive awaiting approval" : "Request archive"}</button>
             </div>
@@ -162,7 +173,7 @@ export function AiDetail({ id }: { id: string }) {
         {manage ? <button className="btn btn-secondary sm" style={{ marginTop: 8 }} onClick={() => openBias(L, id)}><Icon name="play" />Log bias / validation test</button> : null}
         <div className="hr" /><div className="sectitle">Human oversight</div>
         <ul style={{ margin: 0, paddingLeft: 18, fontSize: ".8125rem", color: "var(--ink-2)", display: "flex", flexDirection: "column", gap: 5 }}>{a.oversight.map((o: string, k: number) => <li key={k}>{o}</li>)}</ul>
-        {manage ? <button className="btn btn-ghost sm" style={{ marginTop: 10 }} onClick={() => openOversight(L, id)}><Icon name="edit" />Edit oversight measures</button> : GATE}
+        {manage ? <div style={{ marginTop: 10 }}><IconAction sm icon="edit" label="Edit oversight measures" onClick={() => openOversight(L, id)} /></div> : GATE}
       </>
     );
   } else if (!a.signals.length) {
@@ -199,9 +210,9 @@ export function AiDetail({ id }: { id: string }) {
     );
   }
   return (
-    <Page title={a.name} rid={a.id} sub={a.purpose} back={back} acts={<><AiEuChip c={a.euClass} /><AiGuardChip g={a.guardrail} /><StatusChip s={a.status} /></>}>
+    <Page title={a.name} rid={a.id} back={back} acts={<><AiEuChip c={a.euClass} /><AiGuardChip g={a.guardrail} /><StatusChip s={a.status} /></>}>
       <div className="card">
-        <div className="c-body scroll" id="aiDBody">{tabs}<RecordStamps stamps={stampsOf("ai-system", a, API_ON)} /><div style={{ maxWidth: 860 }}>{body}</div></div>
+        <div className="c-body scroll" id="aiDBody">{tabs}<RecordStamps stamps={stampsOf("ai-system", a, API_ON)} />{body}</div>
       </div>
     </Page>
   );

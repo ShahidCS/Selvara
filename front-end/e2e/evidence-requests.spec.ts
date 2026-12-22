@@ -177,7 +177,7 @@ async function badge(p: Page) {
 }
 const tile = async (p: Page, label: string) => Number(await p.getByRole("group", { name: "Your work summary" }).locator(".kpi-tile", { hasText: label }).locator(".kpi-v").innerText());
 
-test("My Work: the greeting, the cards, My tasks, the header pill and the sidebar badge agree (WS9)", async ({ browser }, ti) => {
+test("My Work: the cards, Tasks, the header pill and the sidebar badge agree (WS9)", async ({ browser }, ti) => {
   test.setTimeout(120_000);
   for (const role of ["employee", "admin", "owner", "analyst"]) {
     const s = await openAs(browser, ti, role); const p = s.page;
@@ -189,8 +189,6 @@ test("My Work: the greeting, the cards, My tasks, the header pill and the sideba
     expect(await badge(p), role).toBe(open + pol);
     const pill = p.getByRole("button", { name: /approvals? waiting for you$/ });
     if (dec) expect(Number((await pill.getAttribute("aria-label"))!.match(/^\d+/)![0]), role).toBe(dec); else await expect(pill).toHaveCount(0);
-    const sub = await p.locator("main#content").getByText(/^(Good (Morning|Afternoon|Evening)|Hello), /).first().innerText();
-    if (open && pol) expect(sub, role).toContain(`${open} open task${open === 1 ? "" : "s"} and ${pol} polic${pol === 1 ? "y" : "ies"} to acknowledge`);
     // overdue tasks come first
     const dues = await tasks.getByRole("list", { name: "Open tasks" }).getByRole("listitem").allInnerTexts();
     const firstNotOverdue = dues.findIndex((x) => !/Overdue since/.test(x));

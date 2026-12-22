@@ -37,6 +37,11 @@ function reportFacts(M: ReturnType<typeof metrics>): string[] {
   ];
 }
 
+/** The first chart row: Weighted compliance is twice as wide as the two beside it (2 : 1 : 1). The card grid still wraps them below its
+ *  narrowest card width, so they stack on a narrow screen as before. */
+const WIDE = { flex: "2 1 calc((100% - 2 * var(--grid-gap)) / 2)" } as const;
+const NARROW = { flex: "1 1 calc((100% - 2 * var(--grid-gap)) / 4)" } as const;
+
 /** Reports: readiness trend, scheduled packs, stored reports (source REND.reports, lines 3496-3525). */
 export default function ReportsModule() {
   useData();
@@ -90,13 +95,13 @@ export default function ReportsModule() {
           <KpiTile label="Stored reports" value={DATA.reports.length} caption="Generate now, on demand" />
         </KpiStrip>
         <CardGrid cols={3} tour="reports-charts">
-          <div className="card"><div className="c-head"><h2>Weighted compliance</h2><span className="tag" style={{ marginLeft: "auto" }}>{anyAssessed ? `${M.compliance}% now` : "Not assessed"}</span></div>
+          <div className="card" style={WIDE}><div className="c-head"><h2>Weighted compliance</h2><span className="tag" style={{ marginLeft: "auto" }}>{anyAssessed ? `${M.compliance}% now` : "Not assessed"}</span></div>
             <div className="c-body">{API_ON ? noHistory(anyAssessed ? `Weighted compliance today is ${M.compliance}%, against a target of ${TARGET}%.` : `Nothing has been assessed yet; the target is ${TARGET}%.`)
               : <LineChart title={`Weighted compliance, ${range}`} data={trend.map((v, i) => ({ label: ticksP[i].label, value: v }))} unit="%" target={TARGET} />}</div></div>
-          <div className="card"><div className="c-head"><h2>Issues closed and opened</h2></div>
+          <div className="card" style={NARROW}><div className="c-head"><h2>Issues closed and opened</h2></div>
             <div className="c-body">{API_ON ? noHistory(`${M.openIssues} issue${M.openIssues === 1 ? " is" : "s are"} open today.`)
               : <PairBarChart title={`Issues closed and opened, ${range}`} data={flow.map((f) => ({ label: f.label, a: f.closed, b: f.opened }))} aLabel="Closed" bLabel="Opened" aTone="ok" />}</div></div>
-          <div className="card"><div className="c-head"><h2>Open issues by severity</h2><span className="tag" style={{ marginLeft: "auto" }}>Today</span></div>
+          <div className="card" style={NARROW}><div className="c-head"><h2>Open issues by severity</h2><span className="tag" style={{ marginLeft: "auto" }}>Today</span></div>
             <div className="c-body">{sevs.length ? <DonutChart title="Open issues by severity" segments={sevs} center={String(open.length)} centerSub="open" />
               : <Empty compact icon="check" title="No open issues" />}</div></div>
           <div className="card"><div className="c-head"><h2>Framework readiness</h2><span className="tag" style={{ marginLeft: "auto" }}>Today</span></div>

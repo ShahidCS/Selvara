@@ -1,5 +1,5 @@
 import { Fragment, useState } from "react";
-import { Chip, DonutChart, Empty, ExportMenu, Icon, KpiStrip, KpiTile, Page, ReqStatusPill, StatusChip, Table, type Segment, Facts, Select } from "@/components/ui";
+import { Chip, DonutChart, Empty, ExportMenu, Icon, KpiStrip, KpiTile, Page, ReqStatusPill, StatusChip, Table, type Segment, InfoTip, Select } from "@/components/ui";
 import { ANNEXA, DATA, FRAMEWORK_REQS, annexCovered, controlsForFw } from "@/lib/data";
 import { useModState, setModState } from "@/lib/store";
 import {
@@ -63,7 +63,7 @@ export function FwDetail({ fwId }: { fwId: string }) {
   const viewInControls = () => { setModState("controls.fw", f.id); setModState("controls.status", "All"); setModState("controls.q", ""); setModState("controls.page", 1); go("/ws/controls"); };
 
   return (
-    <Page title={f.name} sub={<Facts items={[["Type", f.kind], ["Region", f.region || "Not set"], ["Audit", f.audit]]} />} back={back} acts={<>
+    <Page title={f.name} rid={f.id} back={back} acts={<>
       <Chip cls={fwSnoozed(f.id) ? "neutral" : "ok"}>{fwSnoozed(f.id) ? "Snoozed" : "Active"}</Chip>
       {/* both documents need the company's export permission for Frameworks: without it neither is offered, and the server refuses */}
       {cat && exportReqs ? <ExportMenu of={f.name} items={[{ label: "Gap assessment", run: gapExport }, { label: "Requirements", run: exportRequirements }]} /> : null}
@@ -71,27 +71,35 @@ export function FwDetail({ fwId }: { fwId: string }) {
     </>}>
       <RecordTabs kind="fw" id={f.id} stamps={stampsOf("fw", f as { id: string; _stamps?: unknown }, API_ON)}>
       <div className="scroll rec-scroll" style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-      <section className="card" aria-labelledby="fwSrcH"><div className="c-head"><h2 id="fwSrcH">Source</h2></div><div className="c-body stack">
-        <dl className="meta-grid lstart">
-          {f.title ? <><dt>Full name</dt><dd>{f.title}</dd></> : null}
-          <dt>Publisher</dt><dd>{f.publisher || "Not recorded"}</dd>
-          <dt>Latest version</dt><dd>{f.version || "Not recorded"}</dd>
-          {cat ? <><dt>Requirements modelled</dt><dd>{cat.r.length} in {cat.g.length} group{cat.g.length === 1 ? "" : "s"}</dd></> : null}
-        </dl>
-        {f.reqEdition ? <p className="banner warn" role="note" style={{ margin: 0, display: "flex", gap: 8, alignItems: "flex-start" }}><Icon name="alert" aria-hidden="true" /> <span><strong>Requirements reflect an earlier edition:</strong> {f.reqEdition}. Readiness here is measured against that text, not the latest version, until a qualified reviewer updates the requirements.</span></p> : null}
-      </div></section>
       <KpiStrip label="Framework summary">
         <KpiTile label="Readiness" value={ok ? p + "%" : "—"} delta={ok ? { tone: fwBandOf(p).kpi, text: fwBandLabel(p), icon: fwBandOf(p).icon } : undefined} caption={!ok ? `Not assessed: none of ${sc ? sc.total : 0} requirements assessed yet` : sc ? `${sc.impl} of ${sc.total} applicable requirements met` : undefined} />
         <KpiTile label="Mapped controls" value={ctrls.length} caption={`${passing} passing, ${needs} need evidence`} />
         <KpiTile label="Open gaps" value={sc ? sc.cnt["Not met"] + sc.cnt["Not assessed"] : f.gaps} delta={(sc ? sc.cnt["Not met"] + sc.cnt["Not assessed"] : f.gaps) ? { tone: "watch", text: "To close" } : { tone: "good", text: "None" }} caption={sc ? `${sc.cnt["Not met"]} not met, ${sc.cnt["Not assessed"]} not assessed` : "Requirements to close"} />
         <KpiTile label="Next audit" value={auditDate(f.audit) ?? "Not set"} caption={f.audit || "No audit milestone recorded"} />
       </KpiStrip>
+      {/* Source and requirement status side by side; one above the other when the page is narrow */}
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 22rem), 1fr))", gap: 14, alignItems: "stretch" }}>
+      <section className="card" aria-labelledby="fwSrcH"><div className="c-head"><h2 id="fwSrcH">Source</h2></div><div className="c-body stack">
+        <dl className="meta-grid lstart">
+          {f.title ? <><dt>Full name</dt><dd>{f.title}</dd></> : null}
+          <dt>Type</dt><dd>{f.kind}</dd>
+          <dt>Publisher</dt><dd>{f.publisher || "Not recorded"}</dd>
+          <dt>Latest version</dt><dd>{f.version || "Not recorded"}</dd>
+          <dt>Region</dt><dd>{f.region || "Not set"}</dd>
+          {cat ? <><dt>Requirements modelled</dt><dd>{cat.r.length} in {cat.g.length} group{cat.g.length === 1 ? "" : "s"}</dd></> : null}
+          <dt>Mapped controls</dt><dd>{ctrls.length}</dd>
+          <dt>Audit</dt><dd>{f.audit || "Not scheduled"}</dd>
+        </dl>
+        {f.reqEdition ? <p className="banner warn" role="note" style={{ margin: 0, display: "flex", gap: 8, alignItems: "flex-start" }}><Icon name="alert" aria-hidden="true" /> <span><strong>Requirements reflect an earlier edition:</strong> {f.reqEdition}. Readiness here is measured against that text, not the latest version, until a qualified reviewer updates the requirements.</span></p> : null}
+      </div></section>
       {sc ? (
-        <section className="card"><div className="c-head"><h2>Requirement status</h2></div><div className="c-body" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", gap: 24, alignItems: "center" }}>
-          <DonutChart title="Requirements by status" segments={REQ_ST.map((k) => ({ label: k, value: sc.cnt[k], tone: REQ_TONE[k], hatch: k === "Not applicable" }))} center={ok ? p + "%" : "—"} centerSub={ok ? "ready" : NOT_ASSESSED.toLowerCase()} />
-          <p className="field help" style={{ margin: 0 }}>Each requirement is scored from the status of its mapped controls. Readiness counts met requirements out of those that apply, so &ldquo;Not applicable&rdquo; is left out of the percentage.</p>
-        </div></section>
+        <section className="card" aria-labelledby="fwStH"><div className="c-head"><h2 id="fwStH">Requirement status</h2><div className="r"><InfoTip end label="How requirement status is scored">Each requirement is scored from the status of its mapped controls. Readiness counts met requirements out of those that apply, so &ldquo;Not applicable&rdquo; is left out of the percentage.</InfoTip></div></div>
+          {/* the donut on the left and its statuses as rows on the right (the shared chart's own legend, laid out beside it) */}
+          <div className="c-body fw-status" style={{ display: "flex", alignItems: "center" }}>
+            <DonutChart title="Requirements by status" segments={REQ_ST.map((k) => ({ label: k, value: sc.cnt[k], tone: REQ_TONE[k], hatch: k === "Not applicable" }))} center={ok ? p + "%" : "—"} centerSub={ok ? "ready" : NOT_ASSESSED.toLowerCase()} />
+          </div></section>
       ) : null}
+      </div>
 
       {cat && cat.r && cat.r.length ? (
         <div className="fwsplit">

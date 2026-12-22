@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { adminLog } from "@/lib/adminAudit";
-import { Chip, Empty, Icon, KpiStrip, KpiTile, Page, StatusChip, Table , SeverityBars } from "@/components/ui";
+import { Chip, Empty, Icon, KpiStrip, KpiTile, Page, StatusChip, Table , SeverityBars, IconAction } from "@/components/ui";
 import { useApp, useData, useModState, bumpData } from "@/lib/store";
 import { wsLog } from "@/lib/audit";
 import { downloadText } from "@/lib/format";
@@ -121,7 +121,7 @@ export function AuditDetail({ id }: { id: string }) {
           <KpiTile label="Open findings" value={open} delta={open ? { tone: "bad", text: "Needs action" } : undefined} />
         </KpiStrip>
         <dl className="meta-grid" style={{ marginTop: 14, maxWidth: 560 }}>
-          <dt>Scope</dt><dd>{a.scope}</dd><dt>Framework</dt><dd>{a.fw}</dd><dt>Auditor</dt><dd>{a.auditor}</dd><dt>Lead</dt><dd>{a.lead}</dd><dt>Engagement</dt><dd>{engagementText(a) ?? <span style={{ color: "var(--muted)" }}>Type and period not set</span>}{API_ON && canManage ? <> <button className="btn btn-ghost sm" {...dis(manageWhy || (a.populationsFrozen ? "The populations are frozen, so the period is fixed." : null))} onClick={() => openEngagementPeriod(L, a)}><Icon name="calendar" />{a.type ? "Change" : "Set"}</button></> : null}</dd><dt>Timeline</dt><dd>{a.period}</dd><dt>Opened</dt><dd>{a.opened}</dd>
+          <dt>Scope</dt><dd>{a.scope}</dd><dt>Framework</dt><dd>{a.fw}</dd><dt>Auditor</dt><dd>{a.auditor}</dd><dt>Lead</dt><dd>{a.lead}</dd><dt>Engagement</dt><dd>{engagementText(a) ?? <span style={{ color: "var(--muted)" }}>Type and period not set</span>}{API_ON && canManage ? <> <IconAction icon="calendar" label={a.type ? "Change" : "Set"} sm {...dis(manageWhy || (a.populationsFrozen ? "The populations are frozen, so the period is fixed." : null))} onClick={() => openEngagementPeriod(L, a)} /></> : null}</dd><dt>Timeline</dt><dd>{a.period}</dd><dt>Opened</dt><dd>{a.opened}</dd>
         </dl>
         {/* gap G4: governance settings changed during the period this engagement covers (server: flagGovernanceChange) */}
         {Array.isArray(a.governanceChanges) && a.governanceChanges.length ? (
@@ -162,7 +162,7 @@ export function AuditDetail({ id }: { id: string }) {
       <>
         <div style={{ display: "flex", alignItems: "center", marginBottom: 10 }}>
           <div className="sectitle" style={{ margin: 0 }}>Prepared-by-client requests</div>
-          <button className="btn btn-secondary sm" style={{ marginLeft: "auto" }} {...dis(manageWhy)} onClick={addPbc}><Icon name="plus" />Add request</button>
+          <span style={{ marginLeft: "auto" }}><IconAction icon="plus" label="Add request" sm {...dis(manageWhy)} onClick={addPbc} /></span>
         </div>
         {manageWhy && role !== "auditor" ? <p className="field help" role="note" style={{ margin: "0 0 8px" }}>{manageWhy}</p> : null}
         {a.pbc.length ? (
@@ -180,7 +180,7 @@ export function AuditDetail({ id }: { id: string }) {
       <>
         <div style={{ display: "flex", alignItems: "center", marginBottom: 10 }}>
           <div className="sectitle" style={{ margin: 0 }}>Information requests</div>
-          <button className="btn btn-secondary sm" style={{ marginLeft: "auto" }} {...dis(audWhy)} onClick={() => openRaiseIr(L, id, a.name)}><Icon name="plus" />Raise request</button>
+          <span style={{ marginLeft: "auto" }}><IconAction icon="plus" label="Raise request" sm {...dis(audWhy)} onClick={() => openRaiseIr(L, id, a.name)} /></span>
         </div>
         {audWhy && a.irs.length ? <p className="field help" role="note" style={{ margin: "0 0 8px" }}>{role === "auditor" ? `Raise request: ${audWhy}` : "Only an external auditor assigned to the engagement raises information requests. You respond to them here."}</p> : null}
         {a.irs.length ? (
@@ -189,7 +189,7 @@ export function AuditDetail({ id }: { id: string }) {
               <tr key={r.id}><td className="strong num">{r.id}</td><td>{r.item}</td><td>{r.by}</td><td style={{ whiteSpace: "nowrap" }}>{r.at || <span style={{ color: "var(--muted)" }}>—</span>}</td>
                 <td><IrChip s={r.status} /></td><td>{r.response || "—"}</td>
                 <td className="r"><div className="btngrp" style={{ justifyContent: "flex-end" }}>
-                  {r.status === "Open" ? <button className="btn btn-ghost sm" {...dis(manageWhy)} onClick={() => openRespondIr(L, id, r.id)}><Icon name="check" />Respond</button> : null}
+                  {r.status === "Open" ? <IconAction icon="check" label="Respond" sm {...dis(manageWhy)} onClick={() => openRespondIr(L, id, r.id)} /> : null}
                   {r.status !== "Closed" ? <button className="btn btn-ghost sm" {...dis(svc.whyLocked(a) || (API_ON && canManage && r.status === "Answered" ? null : closeWhy))} onClick={() => attempt(L, async () => { await svc.closeInformationRequest(id, r.id); L.toast("Request closed"); bumpData(); })}><Icon name="x" />Close</button> : null}
                 </div></td></tr>
             ))}
@@ -201,7 +201,7 @@ export function AuditDetail({ id }: { id: string }) {
     body = (
       <>
         <div className="sectitle" style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>Control tests
-          {API_ON && role === "auditor" ? <button className="btn btn-secondary sm" {...dis(audWhy || (svc.sharedOf(a).controls.length ? null : "Management has not shared a control with this engagement yet."))} onClick={() => openEngagementTest(L, a)}><Icon name="plus" />Record a test</button> : null}</div>
+          {API_ON && role === "auditor" ? <IconAction icon="plus" label="Record a test" sm {...dis(audWhy || (svc.sharedOf(a).controls.length ? null : "Management has not shared a control with this engagement yet."))} onClick={() => openEngagementTest(L, a)} /> : null}</div>
         {a.tests.length ? (
           <Table cols={[{ t: "Test" }, { t: "Control" }, { t: "Procedure" }, { t: "Sample" }, { t: "Result" }, { t: "Note" }]}>
             {a.tests.map((t: any) => (
@@ -222,7 +222,7 @@ export function AuditDetail({ id }: { id: string }) {
       <>
         <div style={{ display: "flex", alignItems: "center", marginBottom: 10 }}>
           <div className="sectitle" style={{ margin: 0 }}>Findings</div>
-          <button className="btn btn-secondary sm" style={{ marginLeft: "auto" }} {...dis(audWhy)} onClick={() => openDraftFinding(L, id, a.name)}><Icon name="plus" />Draft finding</button>
+          <span style={{ marginLeft: "auto" }}><IconAction icon="plus" label="Draft finding" sm {...dis(audWhy)} onClick={() => openDraftFinding(L, id, a.name)} /></span>
         </div>
         {audWhy && a.findings.length ? <p className="field help" role="note" style={{ margin: "0 0 8px" }}>{role === "auditor" ? `Draft finding: ${audWhy}` : "Only an external auditor assigned to the engagement drafts findings. You accept or decline them here."}</p> : null}
         {a.findings.length ? (
@@ -253,8 +253,8 @@ export function AuditDetail({ id }: { id: string }) {
     <Page title={a.name} sub={`${a.fw} · ${a.auditor} · ${a.lead}`} back={{ href: "/ws/audits", label: "Audits" }} acts={
       <>
         <StageChip st={a.stage} />
-        {!askWhy ? <button className="btn btn-secondary" onClick={askEvidence}><Icon name="evidence" />Request evidence</button> : null}
-        <button className="btn btn-secondary" {...dis(reportWhy)} onClick={report}><Icon name="reports" />Generate report</button>
+        {!askWhy ? <IconAction icon="evidence" label="Request evidence" onClick={askEvidence} /> : null}
+        <IconAction icon="reports" label="Generate report" {...dis(reportWhy)} onClick={report} />
         {a.stage !== "Complete" && next ? <button className="btn btn-primary" {...dis(manageWhy)} onClick={advance}><Icon name="check" />{nextIsComplete ? "Complete engagement" : `Move to ${next}`}</button> : null}
       </>}>
       <div className="card">

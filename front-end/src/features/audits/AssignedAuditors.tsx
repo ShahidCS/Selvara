@@ -1,5 +1,5 @@
 import type { LayerApi } from "@/components/shell/LayerProvider";
-import { Chip, Icon, Table } from "@/components/ui";
+import { Chip, Icon, Table, IconAction } from "@/components/ui";
 import { assignAuditorBlock } from "@/lib/rulesWs";
 import * as svc from "@/services/audits";
 import { openAssignAuditor, openRemoveAuditor } from "./AuditModals";
@@ -22,7 +22,7 @@ export function AssignedAuditors({ L, a, canManage, manageWhy }: { L: LayerApi; 
     <section aria-labelledby={`aud-team-${a.id}`} style={{ margin: "0 0 12px" }}>
       <div style={{ display: "flex", alignItems: "center", gap: 8, margin: "0 0 6px" }}>
         <div className="sectitle" id={`aud-team-${a.id}`} style={{ margin: 0, flex: "1 1 auto" }}>Assigned auditors</div>
-        {canManage && live ? <button className="btn btn-secondary sm" disabled={!!assignWhy} title={assignWhy || undefined} onClick={() => openAssignAuditor(L, a.id, a.name, candidates)}><Icon name="plus" />Assign auditor</button> : null}
+        {canManage && live ? <IconAction icon="plus" label="Assign auditor" sm disabled={!!assignWhy} title={assignWhy || undefined} onClick={() => openAssignAuditor(L, a.id, a.name, candidates)} /> : null}
       </div>
       <Table label="Assigned auditors" cols={cols}>
         {lead ? (

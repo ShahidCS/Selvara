@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Chip, Icon, Table, Skeleton } from "@/components/ui";
+import { Chip, Icon, Table, Skeleton, IconAction } from "@/components/ui";
 import { apiMessage } from "@/components/kit/serverRequests";
 import { LayerFoot, useLayer } from "@/hooks/useLayer";
 import { MAX_RETENTION_MONTHS } from "@/lib/retention";
@@ -36,7 +36,7 @@ export function ApiRetention() {
             <td>{t.hold ? t.hold.reason : dash}</td>
             <td className="r">
               <div className="btngrp" style={{ justifyContent: "flex-end", flexWrap: "wrap" }}>
-                <button className="btn btn-ghost sm" aria-label={`Change retention: ${t.label}`} onClick={() => L.openModal("Change retention", (close) => <Change t={t} close={close} />)}><Icon name="edit" />Change</button>
+                <IconAction icon="edit" label="Change" sm name={`Change retention: ${t.label}`} onClick={() => L.openModal("Change retention", (close) => <Change t={t} close={close} />)} />
                 {t.hold ? (t.releaseRequested ? null : <button className="btn btn-ghost sm" aria-label={`Release legal hold: ${t.label}`} onClick={() => L.openModal("Release legal hold", (close) => <Hold t={t} action="release" close={close} />)}><Icon name="unlock" />Release hold</button>)
                   : <button className="btn btn-ghost sm" aria-label={`Place legal hold: ${t.label}`} onClick={() => L.openModal("Place legal hold", (close) => <Hold t={t} action="hold" close={close} />)}><Icon name="pause" />Legal hold</button>}
               </div>

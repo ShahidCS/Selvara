@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Chip, DataTable, Icon, RowActions, Skeleton, StatusChip } from "@/components/ui";
+import { Chip, DataTable, Icon, RowActions, Skeleton, StatusChip, IconAction } from "@/components/ui";
 import { LayerFoot, useLayer } from "@/hooks/useLayer";
 import { apiMessage, utcMin } from "@/components/kit/serverRequests";
 import { EXPORT_ROLE_LABEL, exportChange, rolesText } from "@/lib/exportPolicy";
@@ -29,7 +29,7 @@ export function ExportPermissions({ manage }: { manage: boolean }) {
       <DataTable<svc.ExportModuleRow> id="export-permissions" label="Export permissions" rows={cur.modules} rowKey={(m) => m.id} sizes={[25]} columns={[
         { key: "name", header: "Module", locked: true, value: (m) => m.label, render: (m) => <span className="strong">{m.label}</span> },
         { key: "roles", header: "May export", value: (m) => rolesText(m.roles), render: (m) => <>{rolesText(m.roles)}{pending.some((r) => r.module === m.id) ? <> <Chip cls="warn" icon="clock">Widening waits for approval</Chip></> : null}</> },
-        ...(manage ? [{ key: "act", header: "Actions", render: (m: svc.ExportModuleRow) => <button type="button" className="btn btn-ghost sm" aria-label={`Change who may export ${m.label}`} onClick={() => L.openModal(`Who may export ${m.label}`, (close) => <EditRoles m={m} close={close} />)}><Icon name="edit" />Change</button> }] : []),
+        ...(manage ? [{ key: "act", header: "Actions", render: (m: svc.ExportModuleRow) => <IconAction icon="edit" label="Change" sm name={`Change who may export ${m.label}`} onClick={() => L.openModal(`Who may export ${m.label}`, (close) => <EditRoles m={m} close={close} />)} /> }] : []),
       ]} />
       <div className="sectitle" style={{ marginTop: 20 }}>Step-up before export</div>
       <p className="field help" style={{ margin: "0 0 12px" }}>These exports ask for a fresh code from the person&apos;s authenticator app or a passkey, every time. By default: personal data and the workspace&apos;s own configuration. Adding an export applies at once; taking one off needs a second company admin&apos;s approval.</p>

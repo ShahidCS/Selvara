@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { Chip, Empty, Icon, Page, StatusChip, Table , SeverityBars, VendorTile, When } from "@/components/ui";
+import { Chip, Empty, Icon, IconAction, KpiStrip, KpiTile, Page, StatusChip, Table, SeverityBars, VendorTile, When } from "@/components/ui";
 import { useRef, useState } from "react";
 import { LOGO_ACCEPT, LOGO_UPLOAD_MAX, makeLogo } from "@/lib/logoImage";
 import { UploadHint } from "@/components/kit/UploadHint";
@@ -71,39 +71,50 @@ export function VendorDetail({ id }: { id: string }) {
   const head = (title: string, extra?: ReactNode) => <div className="c-head" style={{ flexWrap: "wrap" }}><h2>{title}</h2>{extra}</div>;
   const gateVal = v.gate === "Approved" || v.gate === "Blocked" ? v.gate : "Pending";
 
+  const band: { tone: "ok" | "watch" | "bad"; text: string; icon: string } = v.score >= 80 ? { tone: "ok", text: "Acceptable", icon: "check" } : v.score >= 70 ? { tone: "watch", text: "Watch", icon: "clock" } : { tone: "bad", text: "Poor", icon: "alert" };
+  /* a row of the gate card: the value on the left, its action at the right end of the same row */
+  const rowDd = { display: "flex", alignItems: "center", gap: "6px 12px", flexWrap: "wrap" } as const;
+  const rowEnd = { marginInlineStart: "auto", display: "inline-flex", gap: 6, flexWrap: "wrap", flex: "0 0 auto" } as const;
+  const pair = { display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 22rem), 1fr))", gap: 14, alignItems: "start" } as const;
+
   return (
-    <Page title={v.name} sub={`${v.cat}, ${v.tier} tier`} back={back} acts={<>
+    <Page title={v.name} rid={String(v.id)} back={back} acts={<>
       <StatusChip s={v.status} />
-      <button className="btn btn-secondary" disabled={!can} title={manageTitle} onClick={sendQ}><Icon name="ext" />Send questionnaire</button>
-      <button className="btn btn-secondary" disabled={!can} title={manageTitle} onClick={() => openChangeTier(L, id)}><Icon name="frameworks" />Change tier</button>
+      <IconAction icon="ext" label="Send questionnaire" disabled={!can} title={manageTitle} onClick={sendQ} />
+      <IconAction icon="frameworks" label="Change tier" disabled={!can} title={manageTitle} onClick={() => openChangeTier(L, id)} />
       <button className="btn btn-primary" disabled={!can} title={manageTitle} onClick={() => go(`/ws/vendors/${encodeURIComponent(id)}/reassess`)}><Icon name="refresh" />Reassess</button>
     </>}>
       <RecordTabs kind="vendor" id={v.id} stamps={stampsOf("vendor", v, API_ON)}>
-      <div className="scroll rec-scroll">
-        <div className="rec-grid">
-          <div className="rec-main">
+      <div className="scroll rec-scroll" style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+            <KpiStrip label="Vendor summary">
+              <KpiTile label="Risk score" value={`${v.score}/100`} delta={band} caption="Higher is better" />
+              <KpiTile label="Tier" value={String(v.tier)} caption={tierCadence(v.tier).replace(" + continuous monitoring", "")} />
+              <KpiTile label="Review due" value={dueText(v)} caption={v.tier === "Critical" && MONITORING_ON ? "Continuous monitoring on" : "Next reassessment"} />
+              <KpiTile label="Procurement gate" value={gateVal} caption={API_ON ? undefined : v.tier === "Low" ? "DPA missing" : "DPA on file"} />
+            </KpiStrip>
+
             <div className="card">{head("Risk and procurement gate")}<div className="c-body">
-              <div style={{ display: "flex", gap: 16, alignItems: "center", marginBottom: 12 }}>
-                <div><div style={{ fontSize: ".8125rem", color: "var(--muted)" }}>Risk score <span style={{ fontSize: ".75rem" }}>(higher is better)</span></div><div style={{ fontSize: "1.375rem", fontWeight: 600 }}>{v.score}/100</div><div style={{ marginTop: 4, display: "flex", gap: 6, flexWrap: "wrap" }}><ScoreChip s={v.score} /><StatusChip s={v.status} /></div></div>
-              </div>
-              <dl className="meta-grid"><dt>Category</dt><dd>{v.cat}</dd><dt>Tier</dt><dd>{v.tier}</dd><dt>Reassessment cadence</dt><dd>{tierCadence(v.tier)}</dd><dt>Review due</dt><dd>{dueText(v)}</dd>{API_ON ? null : <><dt>DPA</dt><dd>{v.tier === "Low" ? "Missing" : "On file"}</dd></>}<dt>Procurement gate</dt><dd><Chip cls={GATE_CHIP[gateVal][0]} icon={GATE_CHIP[gateVal][1]}>{gateVal}</Chip></dd>
-                <dt>Customer data</dt><dd><span>{v.data === true ? "Processes customer or personal data" : "Does not process customer data"}{v.data === true && v.gate === "Approved" ? ", listed as a sub-processor on the Trust Center" : ""}{v.dataChangedBy ? ` (changed by ${v.dataChangedBy}, ${v.dataChangedAt})` : ""}</span> <button className="btn btn-ghost sm" disabled={!can} title={manageTitle} onClick={() => openChangeData(L, id)}>Change</button></dd></dl>
-              <div className="btngrp" style={{ marginTop: 12 }}>
-                {v.gate === "Approved" ? null : <button className="btn btn-secondary sm" disabled={!!gateWhy} aria-describedby={gateWhy ? "vg-why" : undefined} onClick={() => gate("Approved")}><Icon name="check" />{v.tier === "Critical" ? "Request approval" : "Approve gate"}</button>}
-                <button className="btn btn-secondary sm" disabled={!can} title={manageTitle} onClick={() => gate("Blocked")}><Icon name="x" />Block</button>
-              </div>
-              {v.gate === "Approved" ? <p className="field help">The gate is already approved. Block it if the vendor should no longer be used.</p> : <WhyNot id="vg-why" text={gateWhy} />}
+              <dl className="meta-grid lstart" style={{ alignItems: "center" }}><dt>Category</dt><dd>{v.cat}</dd>
+                <dt>Customer data</dt><dd style={rowDd}><span style={{ flex: "1 1 16rem", minWidth: 0 }}>{v.data === true ? "Processes customer or personal data" : "Does not process customer data"}{v.data === true && v.gate === "Approved" ? ", listed as a sub-processor on the Trust Center" : ""}{v.dataChangedBy ? ` (changed by ${v.dataChangedBy}, ${v.dataChangedAt})` : ""}</span>
+                  <span style={rowEnd}><IconAction sm icon="edit" label="Change" disabled={!can} title={manageTitle} onClick={() => openChangeData(L, id)} /></span></dd>
+                <dt>Procurement gate</dt><dd style={rowDd}><Chip cls={GATE_CHIP[gateVal][0]} icon={GATE_CHIP[gateVal][1]}>{gateVal}</Chip>
+                  {v.gate === "Approved" ? <span className="t-body-sm" style={{ flex: "1 1 16rem", minWidth: 0, color: "var(--muted)" }}>The gate is already approved. Block it if the vendor should no longer be used.</span> : null}
+                  <span style={rowEnd}>
+                    {v.gate === "Approved" ? null : <button className="btn btn-secondary sm" disabled={!!gateWhy} aria-describedby={gateWhy ? "vg-why" : undefined} onClick={() => gate("Approved")}><Icon name="check" />{v.tier === "Critical" ? "Request approval" : "Approve gate"}</button>}
+                    <button className="btn btn-secondary sm" disabled={!can} title={manageTitle} onClick={() => gate("Blocked")}><Icon name="x" />Block</button>
+                  </span></dd></dl>
+              {v.gate === "Approved" ? null : <WhyNot id="vg-why" text={gateWhy} />}
               {pendingOf(v.tierPending) ? <p className="field help">A tier change is awaiting approval (see Vendor approvals).</p> : null}
               {v.gate === "Blocked" && v.gateReason ? <p className="field help">Blocked: {v.gateReason}</p> : null}
             </div></div>
 
             <div className="card">{head("Certificates & attestations", <span style={{ marginLeft: "auto", display: "flex", gap: 6, flexWrap: "wrap" }}>
-              <button className="btn btn-secondary sm" disabled={!can} title={manageTitle} onClick={() => go(`/ws/vendors/${encodeURIComponent(id)}/waiver`)}><Icon name="flag" />Request waiver</button>
-              <button className="btn btn-secondary sm" disabled={!can} title={manageTitle} onClick={() => openAddCert(L, id)}><Icon name="plus" />Add certificate</button></span>)}
+              <IconAction sm icon="flag" label="Request waiver" disabled={!can} title={manageTitle} onClick={() => go(`/ws/vendors/${encodeURIComponent(id)}/waiver`)} />
+              <IconAction sm icon="plus" label="Add certificate" disabled={!can} title={manageTitle} onClick={() => openAddCert(L, id)} /></span>)}
               <div className="c-body flush" style={{ padding: 0 }}>
                 {pendingOf(v.waiverPending) ? <p className="field help" style={{ padding: "10px 14px 0" }}>A waiver is awaiting approval by someone other than the requester.</p> : null}
                 {v.certs.length ? (
-                  <Table cols={[{ t: "Type" }, { t: "Expires" }, { t: "Status" }, ...(anyWaiver ? [{ t: "Waiver" }, { t: "Waiver approved by" }, { t: "Waiver reason" }] : [])]}>
+                  <Table label="Certificates" cols={[{ t: "Type" }, { t: "Expires" }, { t: "Status" }, ...(anyWaiver ? [{ t: "Waiver" }, { t: "Waiver approved by" }, { t: "Waiver reason" }] : [])]}>
                     {v.certs.map((c: any, i: number) => <tr key={i}><td className="strong">{c.type}</td><td style={{ whiteSpace: "nowrap" }}>{c.expires}</td><td>{(() => { const [cl, ic] = CERT_CHIP[c.status] || ["bad", "alert"]; return <Chip cls={cl} icon={ic}>{c.status || "Expired"}</Chip>; })()}</td>
                       {anyWaiver ? <><td className="num">{c.waiver?.approvalId || <span style={{ color: "var(--muted)" }}>—</span>}</td><td>{c.waiver?.approvedBy || <span style={{ color: "var(--muted)" }}>—</span>}</td><td style={{ whiteSpace: "normal", minWidth: 200 }}>{c.waiver?.reason || <span style={{ color: "var(--muted)" }}>—</span>}</td></> : null}</tr>)}
                   </Table>
@@ -147,10 +158,10 @@ export function VendorDetail({ id }: { id: string }) {
               </div></div>
             )}
 
-            <div className="card">{head("Findings", <><span className="sub">{openFindings} open</span><button className="btn btn-secondary sm" style={{ marginLeft: "auto" }} disabled={!can} title={manageTitle} onClick={() => openAddFinding(L, id)}><Icon name="plus" />Flag finding</button></>)}
+            <div className="card">{head("Findings", <><span className="sub">{openFindings} open</span><span style={{ marginLeft: "auto" }}><IconAction sm icon="plus" label="Flag finding" disabled={!can} title={manageTitle} onClick={() => openAddFinding(L, id)} /></span></>)}
               <div className="c-body flush" style={{ padding: 0 }}>
                 {v.findings.length ? (
-                  <Table cols={[{ t: "ID" }, { t: "Finding" }, { t: "Severity" }, { t: "Status" }, { t: "" }]}>
+                  <Table label="Findings" cols={[{ t: "ID" }, { t: "Finding" }, { t: "Severity" }, { t: "Status" }, { t: "" }]}>
                     {v.findings.map((f: any, fi: number) => (
                       <tr key={fi}><td className="strong num">{f.id}</td><td>{f.title}</td><td><SeverityBars level={f.sev} /></td><td><StatusChip s={f.status} /></td>
                         <td className="r">{f.status !== "Closed" ? <button className="btn btn-ghost sm" disabled={!can} aria-label={`Close finding ${f.id}`} onClick={() => API_ON ? askReason(L, { title: "Close finding", label: "How was it resolved?", confirm: "Close finding", intro: <><strong>{f.title}</strong> ({f.id}), {String(f.sev).toLowerCase()} severity.</>, run: async (why) => { await must(svc.closeFinding(id, fi, why)); return "Finding closed"; } })
@@ -159,31 +170,32 @@ export function VendorDetail({ id }: { id: string }) {
                   </Table>
                 ) : <Empty icon="check" title="No findings">No open findings for this vendor.</Empty>}
               </div></div>
-          </div>
 
-          <aside className="rec-side">
-            <VendorLogo id={id} name={String(v.name)} logo={v.logo} can={can} />
-            <div className="card">{head("Continuous monitoring")}<div className="c-body">
-              {v.monitoring.length ? v.monitoring.map((a: any, i: number) => (
-                <div key={i} className="feed-item"><span className="dot" style={{ marginTop: 5, background: a.level === "Review" ? "var(--warn-ink)" : "var(--accent)" }} /><div className="fi"><div className="ft">{a.signal}</div><div className="fm">{a.at}</div></div>{a.level === "Review" ? <Chip cls="warn" icon="alert">Review</Chip> : <Chip cls="neutral" icon="dot">Info</Chip>}</div>
-              )) : (MONITORING_ON ? <Empty compact icon="vendors" title="No monitoring signals">Continuous monitoring is enabled for Critical-tier vendors.</Empty>
-                : <Empty compact icon="vendors" title="Not available yet">Selvara does not collect monitoring signals for vendors yet. Review Critical-tier vendors at least once a year.</Empty>)}
-            </div></div>
-            <div className="card">{head("Discovered applications")}<div className="c-body flush" style={{ padding: 0 }}>
-              {!v.apps.length ? <Empty compact icon="vendors" title="No applications discovered yet">Discovery arrives with the integrations.</Empty> : null}
-              <Table cols={[{ t: "App" }, { t: "Users" }, { t: "Status" }]}>
-                {v.apps.map((a: any, i: number) => <tr key={i}><td className="strong">{a.name}</td><td className="num">{a.users}</td><td>{a.sanctioned ? <Chip cls="ok" icon="check">Sanctioned</Chip> : <Chip cls="warn" icon="alert">Shadow IT</Chip>}</td></tr>)}
-              </Table>
-            </div></div>
+            <div style={pair}>
+              <div className="card">{head("Continuous monitoring")}<div className="c-body flush" style={{ padding: 0 }}>
+                {v.monitoring.length ? (
+                  <Table label="Continuous monitoring" cols={[{ t: "Signal" }, { t: "When" }, { t: "Status" }]}>
+                    {v.monitoring.map((a: any, i: number) => <tr key={i}><td className="strong">{a.signal}</td><td style={{ whiteSpace: "nowrap" }}>{a.at}</td><td>{a.level === "Review" ? <Chip cls="warn" icon="alert">Review</Chip> : <Chip cls="neutral" icon="dot">Info</Chip>}</td></tr>)}
+                  </Table>
+                ) : (MONITORING_ON ? <Empty compact icon="vendors" title="No monitoring signals">Continuous monitoring is enabled for Critical-tier vendors.</Empty>
+                  : <Empty compact icon="vendors" title="Not available yet">Selvara does not collect monitoring signals for vendors yet. Review Critical-tier vendors at least once a year.</Empty>)}
+              </div></div>
+              <div className="card">{head("Discovered applications")}<div className="c-body flush" style={{ padding: 0 }}>
+                {v.apps.length ? (
+                  <Table label="Discovered applications" cols={[{ t: "App" }, { t: "Users" }, { t: "Status" }]}>
+                    {v.apps.map((a: any, i: number) => <tr key={i}><td className="strong">{a.name}</td><td className="num">{a.users}</td><td>{a.sanctioned ? <Chip cls="ok" icon="check">Sanctioned</Chip> : <Chip cls="warn" icon="alert">Shadow IT</Chip>}</td></tr>)}
+                  </Table>
+                ) : <Empty compact icon="vendors" title="No applications discovered yet">Discovery arrives with the integrations.</Empty>}
+              </div></div>
+            </div>
             {v.reassessments.length ? (
               <div className="card">{head("Reassessment history")}<div className="c-body flush" style={{ padding: 0 }}>
-                <Table cols={[{ t: "Date" }, { t: "By" }, { t: "Score" }, { t: "Outcome" }]}>
+                <Table label="Reassessment history" cols={[{ t: "Date" }, { t: "By" }, { t: "Score" }, { t: "Outcome" }]}>
                   {v.reassessments.slice().reverse().map((a: any, i: number) => <tr key={i}><td style={{ whiteSpace: "nowrap" }}>{dayText(a.at)}</td><td>{a.by}</td><td className="num">{a.score}/100</td><td>{a.outcome}</td></tr>)}
                 </Table>
               </div></div>
             ) : null}
-          </aside>
-        </div>
+            <VendorLogo id={id} name={String(v.name)} logo={v.logo} can={can} />
       </div>
       </RecordTabs>
     </Page>
@@ -207,7 +219,7 @@ function VendorLogo({ id, name, logo, can }: { id: string; name: string; logo?: 
         <span className="cell-sub">{logo ? "Shown in lists and on this page." : "A letter tile is shown until you add a logo."}</span>
         {can ? <div className="btngrp">
           <input ref={input} type="file" className="vh" accept={LOGO_ACCEPT} tabIndex={-1} aria-hidden="true" onChange={(e) => void pick(e.target.files?.[0])} />
-          <button className="btn btn-secondary sm" disabled={busy} onClick={() => input.current?.click()}><Icon name="upload" />{logo ? "Change logo" : "Add logo"}</button>
+          <IconAction sm icon="upload" label={logo ? "Change logo" : "Add logo"} disabled={busy} onClick={() => input.current?.click()} />
           {logo ? <button className="btn btn-ghost sm" disabled={busy} onClick={() => void save(null)}><Icon name="trash" />Remove</button> : null}
         </div> : null}
         {can ? <UploadHint surface="logo" maxBytes={LOGO_UPLOAD_MAX} compact note="Stored as a 128-pixel PNG, without metadata." /> : null}
