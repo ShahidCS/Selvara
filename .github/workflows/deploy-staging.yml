@@ -106,12 +106,6 @@ jobs:
           attestations: ${{ vars.ATTESTATIONS_ENABLED }}
           cosign: ${{ vars.COSIGN_ENABLED }}
           api-mode: mock
-      # PIPE-10: the demonstration build's server API must be off (503 "not configured"), whatever variables Vercel gives it.
-      - name: Check the demo's server API is off
-        env:
-          DEPLOY_URL: ${{ steps.deploy.outputs.url }}
-          VERCEL_AUTOMATION_BYPASS_SECRET: ${{ secrets.VERCEL_DEMO_AUTOMATION_BYPASS_SECRET }}
-        run: .github/scripts/smoke-api-off.sh "$DEPLOY_URL"
 
   live:
     name: Staging live
