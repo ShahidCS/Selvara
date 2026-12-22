@@ -10,9 +10,14 @@
 //     uploads with it) gets the same checks, no secret file (`.env`, `.env.*` except `.env.example`) may be included,
 //     and every package in the bundle must carry a licence in BUNDLE_LICENCES. A new function, a native addon or a
 //     package outside those licences fails the build and needs a licence and security review before this list changes.
+//   - a licence outside BUNDLE_LICENCES passes only through an approved exception in .github/license-policy.json (the same
+//     file check-licenses.mjs reads): one for that exact package and that licence, not past its review_by date. An SPDX
+//     expression "A AND B" needs every part accepted, "A OR B" one; an expression mixing AND and OR fails closed.
+//     `--policy <file>` reads another policy file (the tests); a missing or unreadable policy fails closed.
 // Vercel's own `diagnostics/` metadata and Next's `cache/` directory are not shipped content and are skipped.
 import { readdirSync, readFileSync, statSync, existsSync } from "node:fs";
 import { join, basename, extname, resolve, dirname, relative, sep } from "node:path";
+import { fileURLToPath } from "node:url";
 
 /** Server functions that were reviewed (licences and security of their bundle). Paths relative to `<output>/functions`. */
 const ALLOWED_FUNCTIONS = new Set([
@@ -26,12 +31,39 @@ const ALLOWED_FUNCTIONS = new Set([
 /** Licences a package inside a shipped function bundle may carry (permissive only). */
 const BUNDLE_LICENCES = new Set(["MIT", "Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "ISC", "0BSD"]);
 
-const dirs = process.argv.slice(2);
-if (!dirs.length) { console.error("usage: check-shipped-artifact.mjs <dir> [<dir> ...]"); process.exit(2); }
+const args = process.argv.slice(2);
+const pi = args.indexOf("--policy");
+const policyPath = pi >= 0 ? args[pi + 1] : fileURLToPath(new URL("../license-policy.json", import.meta.url));
+const dirs = pi >= 0 ? args.filter((_, i) => i !== pi && i !== pi + 1) : args;
+if (!dirs.length || !policyPath) { console.error("usage: check-shipped-artifact.mjs [--policy <license-policy.json>] <dir> [<dir> ...]"); process.exit(2); }
 const SKIP_DIRS = new Set(["diagnostics", "cache", "trace", "trace-build"]);
 const TEXT_EXT = new Set([".js", ".mjs", ".cjs", ".json", ".html", ".css", ".map", ".txt", ".svg", ".xml"]);
 const MARKERS = [/sharp-libvips/i, /@img\/sharp/i, /\blibvips\b/i];
 const problems = [];
+// Approved licence exceptions (.github/license-policy.json; docs/security/EXCEPTIONS.md), as check-licenses.mjs reads them.
+const today = new Date().toISOString().slice(0, 10);
+const globToRe = (g) => new RegExp("^" + g.replace(/[.+^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*") + "$", "i");
+let exceptions = [];
+try { exceptions = (JSON.parse(readFileSync(policyPath, "utf8")).exceptions || []).map((e) => ({ ...e, re: globToRe(String(e.package)), expired: !(String(e.review_by) >= today), used: 0 })); }
+catch { problems.push(`${policyPath}: licence policy missing or unreadable (the check fails closed)`); }
+/** Why a bundled package's licence is not accepted, or null. */
+function licenceProblem(name, licence) {
+  const allowed = [...BUNDLE_LICENCES].join(", ");
+  if (typeof licence !== "string" || !licence.trim()) return `package ${name} has licence ${JSON.stringify(licence)}, not one of ${allowed}`;
+  const expr = licence.replace(/[()]/g, " ").trim();
+  const and = /\bAND\b/.test(expr), or = /\bOR\b/.test(expr);
+  if (and && or) return `package ${name} has licence ${JSON.stringify(licence)}, an expression mixing AND and OR: review it by hand`;
+  const ids = expr.split(or ? /\s+OR\s+/ : /\s+AND\s+/).map((x) => x.trim());
+  const verdicts = ids.map((id) => {
+    if (BUNDLE_LICENCES.has(id)) return null;
+    const exc = exceptions.find((e) => e.re.test(name) && (e.licenses || []).some((l) => String(l).toLowerCase() === id.toLowerCase()));
+    if (!exc) return `${id} is not one of ${allowed} and no approved exception covers ${name}`;
+    if (exc.expired) return `the exception for ${exc.package} (${id}) expired on ${exc.review_by}`;
+    exc.used++; return null;
+  });
+  const bad = or ? (verdicts.some((v) => v === null) ? [] : verdicts) : verdicts.filter(Boolean);
+  return bad.length ? `package ${name} has licence ${JSON.stringify(licence)}: ${bad.join("; ")}` : null;
+}
 let files = 0;
 let bundled = 0;
 const functions = [];
@@ -104,7 +136,7 @@ function checkBundle(fn, funcDir, repoRoot) {
     const pj = resolve(repoRoot, dir, "package.json");
     let licence = null;
     try { licence = JSON.parse(readFileSync(pj, "utf8")).license ?? null; } catch { /* missing or unreadable: fails below */ }
-    if (typeof licence !== "string" || !BUNDLE_LICENCES.has(licence)) problems.push(`${fn}: package ${name} has licence ${JSON.stringify(licence)}, not one of ${[...BUNDLE_LICENCES].join(", ")}`);
+    const why = licenceProblem(name, licence); if (why) problems.push(`${fn}: ${why}`);
   }
 }
 
@@ -124,7 +156,8 @@ for (const d of dirs) {
 }
 
 if (problems.length) { console.error(`Shipped-artefact check FAILED (${problems.length}):\n` + problems.map((x) => "  " + x).join("\n")); process.exit(1); }
-const server = functions.length ? `; reviewed server functions: ${functions.join(", ")} (${bundled} bundled files, permissive licences only)` : "; static content only";
+const used = exceptions.filter((e) => e.used).map((e) => `${e.package} (${e.licenses.join(", ")}, review by ${e.review_by})`);
+const server = functions.length ? `; reviewed server functions: ${functions.join(", ")} (${bundled} bundled files, permissive licences${used.length ? `, approved exceptions: ${used.join("; ")}` : " only"})` : "; static content only";
 const summary = `Shipped-artefact check OK: ${files} files in ${dirs.join(", ")}${server}; no node_modules directories, native addons, secret files or sharp/libvips.`;
 console.log(summary);
 if (process.env.GITHUB_STEP_SUMMARY) { import("node:fs").then((fs) => fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, summary + "\n")); }
