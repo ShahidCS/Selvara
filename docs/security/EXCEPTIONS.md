@@ -16,6 +16,7 @@ Review the whole register at least quarterly and whenever a "Review when" trigge
 | EX-08 | No environment approval gate and no rulesets (private repository, free plan) | @ShahidCS | **Closed 2026-11-26** (public repository; rulesets active; production approval proven by v0.3.3). Reopens if the repository goes private on the free plan |
 | EX-09 | No build-provenance or SBOM attestations (user-owned private repository) | @ShahidCS | If the repository becomes public or moves to an organisation whose plan supports attestations |
 | EX-10 | Zlib licence of `pako` (a `pdf-lib` dependency) | @ShahidCS | 2027-06-18, or when legal confirms Zlib for the allow list |
+| EX-11 | Scheduler runs once a day, not hourly (Vercel Hobby plan) | @ShahidCS | 2027-03-22, or when Vercel moves to a paid plan |
 
 ## EX-01 Sole-maintainer review and approval
 
@@ -266,3 +267,26 @@ origin of the software and to keep the notice in altered source. `pako` is used 
 
 **Exit.** Legal confirms Zlib for the allow list (then move it there and delete the exception), or by the review date.
 
+## EX-11 Scheduler runs once a day, not hourly
+
+**What.** The scheduler (`/api/cron/tick`, LOG-14) is designed to run every hour. The Vercel account is on the Hobby
+plan, which allows only daily cron jobs and refuses any deploy whose `vercel.json` asks for more: every staging deploy
+from 2026-12-22 04:33 UTC failed on it. Owner decision 2026-12-22: the tick runs once a day, `7 4 * * *`, until the
+plan is upgraded. The daily jobs are unchanged: they run in the 04:00 UTC tick (`DAILY_HOUR_UTC`), and Hobby fires a
+daily job within its scheduled hour.
+
+**What is weaker.** The two hourly jobs run once a day:
+- Job 21, approval reminders: the reminders at half and nine tenths of a request's window come at the daily run
+  instead. A request with a 24-hour window (MFA reset) may get one reminder or none before it expires.
+- Job 4, evidence request reminders: up to a day later than designed.
+
+**What is not weaker.** No approval rule depends on the tick. A request past its expiry is refused when someone tries
+to decide it, and the modules' sweeps record the expiry whenever their lists are read (SOD_MATRIX principle 7).
+Evidence requests bring their status up to date when they are opened. The daily retention purge is unaffected.
+
+**Guard.** `tests/unit/scheduler.test.ts` reads `vercel.json` and fails if the tick is scheduled daily in any hour
+other than `DAILY_HOUR_UTC`, which would silently stop every daily job.
+
+**Exit.** Upgrade Vercel to a paid plan, set the tick back to `7 * * * *` (owner approval: `vercel.json` is protected)
+and close this exception. Review by 2027-03-22. Before a customer relies on approval reminders (regulated customers in
+particular), the plan must be upgraded.
