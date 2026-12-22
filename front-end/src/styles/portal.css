@@ -1169,6 +1169,9 @@ main#content{background:var(--surface);margin:0 8px 8px 0;border-radius:0 0 var(
 @container (min-width:832px){.stepper[data-n="8"] .step{align-items:center;text-align:center;padding-inline-end:0}.stepper[data-n="8"] .step-dot{inset-inline-start:calc(50% - 8px)}.stepper[data-n="8"] .step::before,.stepper[data-n="8"] .step:last-child::before{inset-inline:calc(-50% + 12px) calc(50% + 12px)}.stepper[data-n="8"] .step:first-child::before{display:none}.stepper[data-n="8"] .step.now::before{background:var(--ok-ink)}}
 /* a list of facts carries no margin of its own (the browser gives a <dl> one line above and below, which read as an empty band at the top
    and bottom of every Details card); it keeps a gap only from a neighbour in the same card */
+/* a list of facts in the wide column of a record page runs in two columns, like `.cols2` (the side rail keeps one) */
+@media (min-width:1101px){.rec-main .meta-grid:not(.lstart):not(.cols2){grid-template-columns:max-content minmax(0,1fr) max-content minmax(0,1fr);column-gap:16px}
+.rec-main .meta-grid:not(.lstart):not(.cols2) dd{text-align:start;padding-inline-end:32px}}
 .meta-grid{margin:0}
 .meta-grid:not(:first-child){margin-top:var(--space-3)}
 .meta-grid:not(:last-child){margin-bottom:var(--space-3)}
@@ -1511,6 +1514,9 @@ main#content{background:var(--surface);margin:0 8px 8px 0;border-radius:0 0 var(
 /* A1, A2: running text is left-aligned and never hyphenated by the browser ("figures", "audit", "company" stay whole). */
 html,body{text-align:start;hyphens:manual;-webkit-hyphens:manual}
 p,li,dd,td,th,.field.help,.field .help,.page-head .sub,.brief-h,.banner>span{text-align:start;hyphens:manual;-webkit-hyphens:manual}
+/* A1b (owner decision, 2026-12-22): a paragraph of running text in a card or panel is stretched to both edges. Words are still never
+   hyphenated, and labels, list items, table cells and centred empty states keep their own alignment. */
+.card .c-body p:not(.empty *,.dt-empty *),.panel-soft p:not(.empty *),.c-body .field.help{text-align:justify;text-wrap:pretty}
 /* A4: paragraphs space themselves; an empty paragraph takes no room. */
 .card .c-body p+p{margin-top:var(--rhythm-para)}
 p:empty{display:none}

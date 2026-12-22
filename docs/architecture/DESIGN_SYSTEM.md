@@ -323,6 +323,8 @@ The sidebar takes about 280px when open, so the content of a 1024px window is na
 Rules that changed after the owner's screen-by-screen review (before/after evidence in the PR):
 - **Cards keep the height of their content.** `.panels` no longer stretches to the bottom of the window, and module cards no longer carry `flex: 1 1 auto`; a long register grows and the page scrolls. Cards side by side in one row share the tallest card's height. Only the chat assistant keeps a full-height panel.
 - ~~Running text is justified, with hyphenation~~ (reversed on 2026-11-26, see "Fix once, apply everywhere" below: all text is left-aligned and never hyphenated). Form text runs the full card width; the class `.fields-cap` keeps only inputs, selects and button rows at a readable width (640px).
+- **Paragraphs in cards are stretched to both edges** (owner decision, 2026-12-22; rule A1b in `portal.css`). This applies to running paragraphs only, without hyphenation; labels, list items, table cells and empty states keep their alignment. In a narrow card this can open wide gaps between words, which the owner accepted.
+- **A list of facts in the wide column of a record page runs in two columns** (`.meta-grid` inside `.rec-main`, or `.meta-grid.cols2`); the side rail keeps one column.
 - **One helper text size**, `--fs-help` (13px, `.8125rem`), for help text and banners.
 - **Plain forms space their fields** (12px between a field and what follows) unless the form lays itself out (`.rec-form`, or a `gap` of its own).
 - **One empty state.** `Empty` has a `compact` form (icon, title, one line) for empty lists inside a card; no plain "No …" sentences.
