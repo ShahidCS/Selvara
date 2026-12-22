@@ -180,7 +180,7 @@ export function ImportWizard({ L, onDone }: { L: LayerApi; onDone?: () => void }
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 12 }}>
             {([[counts.total, "Rows read", ""], [counts.nNew, "New risks", "var(--ok-ink)"], [counts.nUpd, "Update existing", "var(--info-ink)"], [counts.nWarn, "With warnings", "var(--warn-ink)"], [counts.nErr, "Skipped, errors", "var(--bad-ink)"]] as [number, string, string][]).map(([v, l, cl]) => (
               <div key={l} style={{ flex: "1 1 92px", background: "var(--surface-2)", borderRadius: 10, padding: "10px 12px" }}>
-                <div style={{ fontSize: "var(--type-headline-sm-size)", fontWeight: 600, color: cl || "var(--ink)" }}>{v}</div>
+                <div style={{ fontSize: "var(--type-headline-sm-size)", fontWeight: 400, color: cl || "var(--ink)" }}>{v}</div>
                 <div style={{ fontSize: "var(--type-caption-size)", color: "var(--muted)" }}>{l}</div>
               </div>
             ))}

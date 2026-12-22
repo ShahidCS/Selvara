@@ -32,7 +32,7 @@ function ResetFormBody({ intro, facts, approvers, submit, close }: {
       <p className="field help" style={{ marginBottom: 12 }}>{intro}</p>
       <dl className="meta-grid lstart" style={{ marginBottom: 12 }}>{facts.map(([k, v]) => <Fragment key={k}><dt>{k}</dt><dd>{v}</dd></Fragment>)}</dl>
       <div className="sectitle" style={{ marginTop: 0 }}>Effects when approved</div>
-      <ul style={{ margin: "0 0 12px", paddingLeft: 18, fontSize: "var(--type-body-sm-size)", lineHeight: 1.6 }}>{svc.MFA_EFFECTS.map((x) => <li key={x}>{x}</li>)}</ul>
+      <ul style={{ margin: "0 0 12px", paddingLeft: 18, fontSize: "var(--type-body-sm-size)", lineHeight: "var(--type-body-sm-lh)" }}>{svc.MFA_EFFECTS.map((x) => <li key={x}>{x}</li>)}</ul>
       <fieldset style={{ border: 0, margin: "0 0 14px", padding: 0, minWidth: 0 }} aria-describedby={checksErr ? "mfaErr" : undefined}>
         <legend className="sectitle" style={{ padding: 0 }}>Identity checks (all three required)</legend>
         <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>

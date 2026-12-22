@@ -48,7 +48,7 @@ export function showExportOutcome(L: LayerApi, kind: "flagged" | "too-large", te
   L.openModal("Export refused", (close) => (
     <div data-testid={kind === "flagged" ? "export-flagged" : "export-too-large"}>
       <p style={{ margin: "0 0 10px" }}>{kind === "flagged" ? <Chip cls="bad" icon="x">Refused: secret-looking values</Chip> : <Chip cls="bad" icon="x">Refused: too large for one file</Chip>}</p>
-      <p role="alert" style={{ margin: 0, lineHeight: 1.5 }}>{text}</p>
+      <p role="alert" style={{ margin: 0, lineHeight: "var(--type-body-md-lh)" }}>{text}</p>
       <LayerFoot><button type="button" className="btn btn-primary" data-focus onClick={close}>OK</button></LayerFoot>
     </div>
   ));

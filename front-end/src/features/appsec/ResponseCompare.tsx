@@ -1,4 +1,4 @@
-const PRE: React.CSSProperties = { margin: 0, padding: 12, overflow: "auto", maxHeight: 340, fontSize: "var(--type-caption-size)", lineHeight: 1.5, fontFamily: "ui-monospace,SFMono-Regular,Menlo,Consolas,monospace", background: "var(--surface-2)", color: "var(--ink)", border: "1px solid var(--line)", borderRadius: 8, whiteSpace: "pre-wrap", overflowWrap: "anywhere" };
+const PRE: React.CSSProperties = { margin: 0, padding: 12, overflow: "auto", maxHeight: 340, fontSize: "var(--type-caption-size)", lineHeight: "var(--type-caption-lh)", fontFamily: "ui-monospace,SFMono-Regular,Menlo,Consolas,monospace", background: "var(--surface-2)", color: "var(--ink)", border: "1px solid var(--line)", borderRadius: 8, whiteSpace: "pre-wrap", overflowWrap: "anywhere" };
 
 /** Two example responses side by side. Static specification text rendered as text only; no live values. */
 export function ResponseCompare({ bad, good, neverSend }: { bad: string; good: string; neverSend: string[] }) {

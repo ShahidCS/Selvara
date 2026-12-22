@@ -65,7 +65,7 @@ export function AiDetail({ id }: { id: string }) {
         <div className="hr" /><div className="sectitle">Guardrail tier</div>
         <div style={{ border: "1px solid var(--line)", borderRadius: 12, padding: "12px 14px" }}>
           <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 6 }}><AiGuardChip g={a.guardrail} /></div>
-          <div style={{ fontSize: "var(--type-body-sm-size)", color: "var(--ink-2)", lineHeight: 1.5 }}>{gr[1]}</div>
+          <div style={{ fontSize: "var(--type-body-sm-size)", color: "var(--ink-2)", lineHeight: "var(--type-body-sm-lh)" }}>{gr[1]}</div>
           {manage ? <button className="btn btn-ghost sm" style={{ marginTop: 8 }} disabled={pendingOf(a.guardrailPending)} onClick={() => openGuard(L, id)}><Icon name="edit" />{pendingOf(a.guardrailPending) ? "Change awaiting approval" : "Request guardrail change"}</button> : null}
         </div>
         <div className="hr" /><div className="sectitle">ISO/IEC 42001 &amp; EU AI Act obligations</div>
@@ -98,7 +98,7 @@ export function AiDetail({ id }: { id: string }) {
         <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", marginBottom: 8 }}>
           <AiEuChip c={a.euClass} /> {st.state === "Confirmed" ? <Chip cls="ok" icon="check">Confirmed</Chip> : st.state === "Draft" ? <Chip cls="warn" icon="clock">Draft — needs confirming</Chip> : <Chip cls="neutral">Not classified</Chip>}
         </div>
-        <p style={{ fontSize: "var(--type-body-sm-size)", color: "var(--ink-2)", lineHeight: 1.55 }}>{a.euRationale || aiEuRationale(a.euClass)}</p>
+        <p style={{ fontSize: "var(--type-body-sm-size)", color: "var(--ink-2)", lineHeight: "var(--type-body-sm-lh)" }}>{a.euRationale || aiEuRationale(a.euClass)}</p>
         {a.euDraftClass ? <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", margin: "6px 0" }}><span style={{ fontSize: "var(--type-body-sm-size)", color: "var(--muted)" }}>Proposed by the draft:</span><AiEuChip c={a.euDraftClass} /><span style={{ fontSize: "var(--type-body-sm-size)", color: "var(--ink-2)" }}>{a.euDraftRationale}</span></div> : null}
         <dl className="meta-grid lstart" style={{ marginTop: 8 }}>
           <dt>Basis</dt><dd>Art. 5 (prohibited), Art. 6 with Annexes I &amp; III (high-risk), Art. 50 (transparency)</dd>
@@ -129,7 +129,7 @@ export function AiDetail({ id }: { id: string }) {
         <div className="sectitle">AI impact assessment (FRIA / DPIA)</div>
         <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", marginBottom: 8 }}><AiFriaChip f={f} /> {revChip}</div>
         <dl className="meta-grid lstart"><dt>Completed</dt><dd>{f.date ? f.date : "—"}</dd><dt>Submitted by</dt><dd>{f.submittedBy ? f.submittedBy : "—"}</dd><dt>Approved by</dt><dd>{f.approvedBy ? f.approvedBy : <span style={{ color: "var(--muted)" }}>—</span>}</dd></dl>
-        {f.summary ? <p style={{ fontSize: "var(--type-body-sm-size)", color: "var(--ink-2)", marginTop: 8, lineHeight: 1.55 }}>{f.summary}</p> : null}
+        {f.summary ? <p style={{ fontSize: "var(--type-body-sm-size)", color: "var(--ink-2)", marginTop: 8, lineHeight: "var(--type-body-sm-lh)" }}>{f.summary}</p> : null}
         {f.returnReason && rev === "Changes requested" ? <div className="card" style={card("var(--bad-bg)", { marginTop: 8 })}><div className="c-body" style={{ padding: "10px 12px", fontSize: "var(--type-body-sm-size)", color: "var(--bad-ink)" }}>Returned: {f.returnReason}</div></div> : null}
         <div className="card" style={{ boxShadow: "none", background: "var(--surface-2)", marginTop: 10 }}><div className="c-body" style={{ padding: "10px 12px", fontSize: "var(--type-caption-size)", color: "var(--muted)" }}>{API_ON ? <>Version {f.version || 1}. Attach the signed assessment as evidence on the Overview tab. </> : <>Approval updates evidence <strong>D-07 (AI system impact assessment)</strong> and counts toward ISO/IEC 42001 clause 6.1.4. </>}The approver must be an admin or owner other than the submitter, the author and the system owner. An approved assessment is never edited in place: changes start a new version.</div></div>
         {rev === "Submitted" ? <div className="card" style={card("var(--warn-bg)", { marginTop: 8 })}><div className="c-body" style={{ padding: "10px 12px", fontSize: "var(--type-body-sm-size)", color: "var(--warn-ink)" }}>Submitted by {f.submittedBy || "—"}, awaiting a second approver.</div></div> : null}
@@ -158,7 +158,7 @@ export function AiDetail({ id }: { id: string }) {
       <>
         <div className="sectitle">Bias &amp; validation testing</div>
         <dl className="meta-grid lstart"><dt>Result</dt><dd><AiBiasChip b={bz} /></dd><dt>Last tested</dt><dd>{bz.last ? bz.last : "—"}</dd></dl>
-        {bz.result ? <p style={{ fontSize: "var(--type-body-sm-size)", color: "var(--ink-2)", marginTop: 6, lineHeight: 1.55 }}>{bz.result}</p> : null}
+        {bz.result ? <p style={{ fontSize: "var(--type-body-sm-size)", color: "var(--ink-2)", marginTop: 6, lineHeight: "var(--type-body-sm-lh)" }}>{bz.result}</p> : null}
         {manage ? <button className="btn btn-secondary sm" style={{ marginTop: 8 }} onClick={() => openBias(L, id)}><Icon name="play" />Log bias / validation test</button> : null}
         <div className="hr" /><div className="sectitle">Human oversight</div>
         <ul style={{ margin: 0, paddingLeft: 18, fontSize: "var(--type-body-sm-size)", color: "var(--ink-2)", display: "flex", flexDirection: "column", gap: 5 }}>{a.oversight.map((o: string, k: number) => <li key={k}>{o}</li>)}</ul>

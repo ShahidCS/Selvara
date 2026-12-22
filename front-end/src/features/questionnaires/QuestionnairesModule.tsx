@@ -79,7 +79,7 @@ function QuestionnairesList() {
         <div className="sectitle" style={{ marginTop: 0 }}>Question</div>
         <p style={{ margin: "0 0 14px", fontWeight: 600 }}>{a.q}</p>
         <div className="sectitle">Answer</div>
-        <p style={{ margin: "0 0 14px", whiteSpace: "pre-wrap", lineHeight: 1.55 }}>{a.a}</p>
+        <p style={{ margin: "0 0 14px", whiteSpace: "pre-wrap", lineHeight: "var(--type-body-md-lh)" }}>{a.a}</p>
         <dl className="meta-grid lstart"><dt>Written by</dt><dd>{a.author || "Not recorded"}</dd>{a.editedBy ? <><dt>Last edited by</dt><dd>{a.editedBy}</dd></> : null}<dt>Used</dt><dd>{a.uses} times</dd></dl>
         {a.verified ? null : <p className="field help" style={{ margin: "14px 0 0" }}>Verifying publishes this answer to your public Trust Center chatbot.</p>}
         <WhyNot id="vf-why" text={why} />

@@ -1,8 +1,8 @@
-Approved (sole approver, exception EX-01) · SEL-TYP-001 · Version 1.2.1 · Internal
+Draft for approval (visual review pending) · SEL-TYP-001 · Version 2.0.0 · Internal
 
 # Selvara typography standard
 
-One type system for every Selvara surface: Geist for text and Geist Mono for data, on a named scale of 20 roles, self-hosted with the application and never loaded from a font CDN. It replaces the ad hoc font sizes that grew with the modules (about 25 distinct font-size values in the stylesheets and about 530 literal sizes in component code before this standard).
+One type system for every Selvara surface: Geist for text and Geist Mono for data, on a named scale of 21 roles, self-hosted with the application and never loaded from a font CDN. It replaces the ad hoc font sizes that grew with the modules (about 25 distinct font-size values in the stylesheets and about 530 literal sizes in component code before this standard).
 
 Reference model: the organisation's typography standard DS-TYP-001 (Material 3 scale in Roboto). Selvara follows its structure, controls and governance, keeps its own typefaces, and departs from its scale where Selvara's dense, number-led screens need it (Annex B).
 
@@ -22,6 +22,27 @@ After the sign-off, on 22 December 2026, the upright and mono files were aligned
 
 **Version 1.2.1, 22 December 2026.** A patch requested by the CISO: no size, line height, weight, tracking or font file changed. The application now reads its sizes from the role tokens and the conformance test checks all four values of a role (section 10). The approval of 1.2.0 stands for every value in this document; the patch is approved by the merge of its pull request, under EX-01 as before.
 
+**Version 2.0.0, 22 December 2026: draft, not yet approved.** A major version requested by the CISO after the typography review of the same date. It changes values, so the approvals above do not cover it. Before it is approved it needs the before and after capture of all 37 screens (light, dark, 200% text size and phone) that 1.0 and 1.2.0 had, and the sign-offs in section 10. What changes:
+
+| Change | From | To |
+|---|---|---|
+| Titles | 16, 15 and 14 px | Two steps, 16 and 14 px. The 15 px role is retired; section and form-section headings use `title-lg` |
+| Panel statements (`headline-md`) | 22 px / 28 | 24 px / 32 |
+| Emphasized caption | 12 px, 500 | Removed: identical to `label-sm` |
+| New `code-entry` | 18 px one-time-code inputs as a recorded deviation; 20 px in the vendor portal | Geist Mono 18 px / 24, 500, +0.3em. The deviation is closed |
+| New `input-touch` | Input text 14 px everywhere | 16 px on touch devices (`pointer: coarse`), so iOS does not zoom the page on focus |
+| Field errors, table summaries | `caption`, 12 px | `body-sm`, 13 px (section 8: text needed to complete a task) |
+| Line height, letter spacing, weight beside a size | 81, 23 and 17 recorded values | A role's, except 14 line heights and 4 letter spacings recorded with their reasons (section 10) |
+| Vendor portal page titles | 22 px, 600 | `headline-lg`, as every other page title |
+| Links in running text | Colour only | Underlined (WCAG 1.4.1) |
+| Figures | Tabular everywhere | Proportional by default; tabular in tables, figures, counts and identifiers |
+| `overline` | Uppercase | Uppercase with capital-height punctuation (`case`) |
+| Long-form text | No rule | Headings, quotations and wrapping (section 6) |
+| Board pack and e-mail | 12.5, 13.5, 17, 24, 27 px; weight 700 | The roles' px values; 600. Checked by the test |
+| Dark theme `--faint` | #8a8a92 (4.40:1 on the raised surface) | #93939b (4.94:1) |
+
+Not in this version: metric-matched fallback fonts and subsetting (review finding 11). Their values must be measured against Geist, and a subset changes the font files and hashes, so they wait for the next Geist release (section 9).
+
 When a second approver is appointed (EX-01 exit criteria):
 
 1. Record the Design System Owner, the engineering lead and the Information Security reviewer by name (section 10).
@@ -32,7 +53,7 @@ When a second approver is appointed (EX-01 exit criteria):
 | | |
 |---|---|
 | Typefaces | **Geist** (text) and **Geist Mono** (identifiers, hashes, timestamps, code), SIL OFL 1.1 |
-| Roles | **20** in six groups: Figure, Headline, Title, Body, Label, Mono |
+| Roles | **21** in six groups: Figure, Headline, Title, Body, Label, Mono |
 | Weights | **4**: 300, 400, 500, 600. No 700. |
 | Smallest text | **12 px** (0.75rem). Nothing smaller. |
 | Units | **rem** for every size and line height, so text follows the browser's text-size setting |
@@ -89,7 +110,7 @@ The stacks are defined once, as `--font` and `--font-mono` in `front-end/src/sty
 
 ## 5 Type scale
 
-Twenty roles in six groups. Sizes are rem; the px column is the size at the browser's default text size (1rem = 16 px). The single source is `typography.tokens.json`; `scripts/generate-typography.mjs` writes the tokens and classes to `src/styles/typography.css`, and a test fails the build if the two drift.
+Twenty-one roles in six groups. Sizes are rem; the px column is the size at the browser's default text size (1rem = 16 px). The single source is `typography.tokens.json`; `scripts/generate-typography.mjs` writes the tokens and classes to `src/styles/typography.css`, and a test fails the build if the two drift.
 
 | Role | Size | px | Line height | Weight | Tracking | Use for |
 |---|---|---|---|---|---|---|
@@ -100,29 +121,30 @@ Twenty roles in six groups. Sizes are rem; the px column is the size at the brow
 | `figure-sm` | 1.25rem | 20 | 1.5rem | 300 | −0.01em | Inline figures in focus, agent and AI panels |
 | **Headline** | | | | | | |
 | `headline-lg` | 1.75–2.375rem fluid | 28–38 | 1.15 | 300 | −0.02em | Page title (`.page-head h1`), one per page |
-| `headline-md` | 1.375rem | 22 | 1.75rem | 400 | −0.01em | Focus and AI panel statements, hero headings in empty workspaces |
+| `headline-md` | 1.5rem | 24 | 2rem | 400 | −0.01em | Focus and AI panel statements, hero headings in empty workspaces |
 | `headline-sm` | 1.25rem | 20 | 1.625rem | 400 | −0.01em | Briefing headings, first heading of a full-page form |
 | **Title** | | | | | | |
-| `title-lg` | 1rem | 16 | 1.5rem | 600 | −0.01em | Modal, drawer and sign-in titles; calendar month |
-| `title-md` | 0.9375rem | 15 | 1.25rem | 600 | −0.01em | Section heading (`.sec-h`), form section, empty-state title, record header groups |
+| `title-lg` | 1rem | 16 | 1.5rem | 600 | −0.01em | Modal, drawer and sign-in titles; calendar month; section heading (`.sec-h`), form section, empty-state title, record header groups |
 | `title-sm` | 0.875rem | 14 | 1.25rem | 600 | −0.01em | Card title (`.c-head h2/h3`), settings menu heading |
 | **Body** | | | | | | |
 | `body-lg` | 0.9375rem | 15 | 1.5rem | 400 | 0 | Long-form reading: Help articles, policy text, AI answers |
 | `body-md` | 0.875rem | 14 | 1.25rem | 400 | 0 | Default text, form input text, list options |
-| `body-sm` | 0.8125rem | 13 | 1.25rem | 400 | 0 | Table cells, secondary text, page subtitle, field help (`--fs-help`) |
-| `caption` | 0.75rem | 12 | 1rem | 400 | 0 | Metadata, KPI supporting text, table summary, error messages under fields |
+| `body-sm` | 0.8125rem | 13 | 1.25rem | 400 | 0 | Table cells and summaries, secondary text, page subtitle, field help (`--fs-help`), error messages under fields |
+| `caption` | 0.75rem | 12 | 1rem | 400 | 0 | Metadata, KPI supporting text |
+| `input-touch` | 1rem | 16 | 1.5rem | 400 | 0 | Text typed into inputs and selects on touch devices |
 | **Label** | | | | | | |
 | `label-lg` | 0.875rem | 14 | 1.25rem | 500 | −0.005em | Buttons |
 | `label-md` | 0.8125rem | 13 | 1rem | 500 | −0.005em | Tabs, segmented controls, small buttons, menu and navigation items, field labels, KPI labels |
 | `label-sm` | 0.75rem | 12 | 1rem | 500 | 0 | Chips, badges, tags, table column headers, counts, eyebrows |
-| `overline` | 0.75rem | 12 | 1rem | 500 | +0.05em, uppercase | KPI label above a figure. The only uppercase tier. |
+| `overline` | 0.75rem | 12 | 1rem | 500 | +0.05em, uppercase, `case` | KPI label above a figure. The only uppercase tier. |
 | **Mono** (Geist Mono, tabular) | | | | | | |
+| `code-entry` | 1.125rem | 18 | 1.5rem | 500 | +0.3em | One-time and recovery code inputs (`.t-code-entry`) |
 | `mono-md` | 0.8125rem | 13 | 1.25rem | 400 | 0 | Identifiers, keys and endpoints in body text and tables |
 | `mono-sm` | 0.75rem | 12 | 1rem | 400 | 0 | Hashes, audit-log timestamps, request ids |
 
 Inline `code`, `kbd` and `samp` stay at 0.92em of the surrounding text, in Geist Mono.
 
-**Emphasized variants.** Body and Label roles have an emphasized variant one weight step heavier (`.t-body-md-em`: 400 to 500; `.t-label-md-em`: 500 to 600). Use it for state and key data: the active navigation item, a selected tab, a total, an unread count. Figure, Headline and Title roles have none.
+**Emphasized variants.** `body-lg`, `body-md`, `body-sm` and the Label roles have an emphasized variant one weight step heavier (`.t-body-md-em`: 400 to 500; `.t-label-md-em`: 500 to 600). Use it for state and key data: the active navigation item, a selected tab, a total, an unread count. Figure, Headline, Title and Mono roles, `caption` and `input-touch` have none: emphasized 12 px text is `label-sm`.
 
 ### What each group is for
 
@@ -154,7 +176,8 @@ Choose the level from the document outline, then apply the role. The level and t
 | Element | Role |
 |---|---|
 | `h1` (page title) | `headline-lg` |
-| `h2` section, card or form-section heading | `title-md` (section), `title-sm` (card) |
+| `h2` section, card or form-section heading | `title-lg` (section), `title-sm` (card) |
+| `h2`, `h3` inside long-form text (Help, policy) | `headline-sm`, `title-lg` |
 | `h2`/`h3` modal or drawer title | `title-lg` |
 | `h3`/`h4` heading inside a card | `title-sm` |
 | `p` | `body-md`; `body-lg` for long-form reading; `body-sm` in dense tables and side panels |
@@ -166,17 +189,17 @@ Choose the level from the document outline, then apply the role. The level and t
 | Page title | `headline-lg` | fluid 28–38 px, 300 | Conforms (now in rem) |
 | Page subtitle | `body-sm` | 13 px | Conforms (was 13.5 px) |
 | Breadcrumbs | `caption` (current page: `label-sm`) | 12 px | Conforms |
-| Section heading `.sec-h` | `title-md` | 15 px, 600 | Conforms |
+| Section heading `.sec-h` | `title-lg` | 16 px, 600 | Conforms (was 15 px) |
 | Card title | `title-sm` | 14 px, 600 | Conforms |
 | Modal title | `title-lg` | 16 px, 600 | Conforms (was 17 px) |
 | Drawer title | `title-lg` | 16 px, 600 | Conforms |
 | Sign-in heading | `title-lg` | 16 px | Conforms (was 16.5 px) |
-| Paragraph, default | `body-md` | 14 px / 1.45 | Size conforms; line height 1.45 predates the role's 1.43 (recorded in the test) |
-| Help article | `body-lg`, max 72ch | 15 px / 1.65 | Size conforms (was 14.5 px); line height 1.65 predates the role's 1.6 (recorded in the test) |
+| Paragraph, default | `body-md` | 14 px / 1.45 | Size conforms; the body's unitless 1.45 is recorded: elements that set only a size inherit a ratio, not a fixed height |
+| Help article | `body-lg`, max 72ch | 15 px / 24 px | Conforms (was 1.65) |
 | Form input text | `body-md` | 14 px | Conforms |
 | Field label | `label-md` | 13 px | Conforms (was 12.5 px) |
 | Field help | `body-sm` (`--fs-help`) | 13 px | Conforms |
-| Field error | `caption` with icon | 12 px | Conforms |
+| Field error | `body-sm` with icon | 13 px | Conforms (was 12 px) |
 | Button | `label-lg`; small button `label-md` | 14 / 13 px, 500 | Conforms |
 | Tab, segmented control | `label-md` | 13 px, 500 | Conforms |
 | Sidebar navigation item | `label-md` (active: `label-md-em`) | 13 px | Conforms (was 13.5 px) |
@@ -188,7 +211,9 @@ Choose the level from the document outline, then apply the role. The level and t
 | KPI value | `figure-xl` / `figure-lg` | 36 / 30 px, 300 | Conforms |
 | KPI supporting text | `caption` | 12 px | Conforms |
 | Audit-log timestamp, hash, id | `mono-sm` | `.mono` | Conforms |
-| One-time code input | 18 px, recorded deviation | 18 px | Deviation (DESIGN_SYSTEM.md): six digits read at a glance |
+| One-time code input | `code-entry` | 18 px Geist Mono, 500 | Conforms (was a recorded deviation) |
+| Input text on a touch device | `input-touch` | 16 px | Conforms (was 14 px) |
+| Link in running text | the surrounding role, underlined | | Conforms (was colour only) |
 
 The values marked "was" moved to their role after the visual review of 20 December 2026.
 
@@ -201,7 +226,10 @@ The values marked "was" moved to their role after the visual review of 20 Decemb
 | Alignment | Start-aligned (`text-align: start`). Centre only short empty states. Never justify. |
 | Hyphenation | Off (`hyphens: manual`), as today. |
 | Case | Sentence case for titles, headings, buttons, tabs and labels. Uppercase only in `overline`, and in abbreviations. Never in body text or the AI assistant's answers. |
-| Numbers | Tabular figures (`.tabular`) in tables, KPIs, amounts, scores and timers. `figure-*` and `mono-*` roles include them. |
+| Numbers | Proportional figures in running text. Tabular figures in tables, KPIs, amounts, scores, counts and timers (`.tabular`, `.num`); `figure-*` and `mono-*` roles include them. |
+| Links | A link inside running text is underlined; colour alone never marks a link (WCAG 1.4.1). Navigation, buttons and links that are controls are not underlined. |
+| Headings | Headings wrap balanced (`text-wrap: balance`). |
+| Quotations | A quotation in long-form text has a 2 px accent rule at its start and secondary colour. |
 | Truncation | One-line labels and table cells end in an ellipsis with the full text on hover and available to screen readers. At 200% text size labels wrap instead (DESIGN_SYSTEM.md, EDGE-13). Never truncate a figure. |
 | Colour | Section 8. Do not lighten secondary text with opacity. |
 
@@ -242,7 +270,7 @@ For each role the generated CSS provides four custom properties and a class:
 ### In components
 
 ```tsx
-<h2 className="t-title-md">Open findings</h2>
+<h2 className="t-title-lg">Open findings</h2>
 <p className="t-body-sm">Updated hourly from the connected sources.</p>
 <span className="t-mono-sm">{entry.hash}</span>
 ```
@@ -331,7 +359,9 @@ A module that cannot meet a requirement records a deviation in `DESIGN_SYSTEM.md
 
 New and changed UI uses roles only. A new off-scale size or weight fails the build. Design and code reviews check that only roles are used.
 
-At adoption (20 December 2026) Selvara had 125 font-size uses outside the scale (84 at 12.5 px, 21 at 13.5 px, 10 at 18 px, 5 at 17 px, 2 at 24 px, and one each at 14.5, 16.5 and 21 px) and 3 uses of weight 700. After the visual review all were moved to roles in one release: 12.5 and 13.5 px to 13 px, 14.5 px to 15 px, 16.5, 17 and 18 px to 16 px, 21 px to 20 px, 24 px to 26 px, 700 to 600. The only remaining exception is the one-time-code inputs (three uses of 18 px), listed in `LEGACY_SIZES` in `tests/unit/typography.test.ts` and recorded as a deviation. That count may fall, never rise.
+**Version 2.0.0.** The recorded values were moved to their roles. What the test still records, each for a reason: 14 line heights (six single-line controls at 1, the body's 1.45, the fluid KPI strip value, the tab bar label in large-text mode, and five lines that hold chips) and 4 letter spacings (the avatar initials, the demonstration code banner, the authenticator setup key and the 12-character recovery code). No pairing and no px letter spacing is left. The board pack and the e-mail templates are checked against the roles' px values and the four weights.
+
+At adoption (20 December 2026) Selvara had 125 font-size uses outside the scale (84 at 12.5 px, 21 at 13.5 px, 10 at 18 px, 5 at 17 px, 2 at 24 px, and one each at 14.5, 16.5 and 21 px) and 3 uses of weight 700. After the visual review all were moved to roles in one release: 12.5 and 13.5 px to 13 px, 14.5 px to 15 px, 16.5, 17 and 18 px to 16 px, 21 px to 20 px, 24 px to 26 px, 700 to 600. The one-time-code inputs (three uses of 18 px) stayed as a recorded deviation until version 2.0.0 gave them the `code-entry` role; `LEGACY_SIZES` in `tests/unit/typography.test.ts` is now empty.
 
 **Tokens as the source (22 December 2026).** Until this date the application met the scale with literal values that equalled it (739 font sizes: 204 in stylesheets, 535 in React style objects), so a change to `typography.tokens.json` would not have reached the screens. All 725 literal sizes now reference their role's token (`var(--type-<role>-size)`), `--fs-help` is an alias of `body-sm`, and the test refuses a literal size even when it equals a scale value. Each changed line resolves to the value it had before, so no screen changed. The role for each size was inferred from the weight and font family set beside it; where a later change makes two roles of the same size differ, check the assignment in that visual review.
 
@@ -416,7 +446,7 @@ DS-TYP-001 adopts the Material 3 scale in Roboto for web and mobile products. Se
 | Topic | DS-TYP-001 | This standard | Reason |
 |---|---|---|---|
 | Typeface | Roboto 3.015 | Geist and Geist Mono | Selvara's existing faces, already self-hosted and under the same licence (OFL 1.1); changing would restyle every screen for no control benefit |
-| Scale | M3, 15 roles, unchanged | 20 Selvara roles | Selvara is number-led (four Figure roles) and shows identifiers and hashes (two Mono roles); M3 has neither |
+| Scale | M3, 15 roles, unchanged | 21 Selvara roles | Selvara is number-led (four Figure roles) and shows identifiers and hashes (two Mono roles); M3 has neither |
 | Default body size | 14 px (dense) / 16 px (reading) | 14 px default, 15 px for long-form reading | Geist's larger x-height reads like Roboto one size up; 15 px fits more of a control's text in a card |
 | Smallest size | 11 px (Label Small) | 12 px | Existing Selvara rule: no text below 12 px |
 | Weights | 400, 500, 700 | 300, 400, 500, 600 | Light figures and headline are part of the Selvara look; 600 replaces 700 for titles |
@@ -428,4 +458,4 @@ DS-TYP-001 adopts the Material 3 scale in Roboto for web and mobile products. Se
 
 ---
 
-SEL-TYP-001 Selvara typography standard · Version 1.2.1 · Approved (sole approver, exception EX-01) · Internal. Source of truth: `front-end/src/styles/typography.tokens.json` and this document.
+SEL-TYP-001 Selvara typography standard · Version 2.0.0 · Draft for approval (visual review pending) · Internal. Source of truth: `front-end/src/styles/typography.tokens.json` and this document.

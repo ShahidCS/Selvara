@@ -47,7 +47,7 @@ function IntegrationsList() {
         <KpiTile label="Access" value={"Read\u2011only"} caption="Least privilege, scoped per connector" />
       </KpiStrip>
       <div className="card" style={{ background: "var(--surface-2)", borderColor: "transparent", flex: "0 0 auto" }}>
-        <div className="c-body" style={{ fontSize: "var(--type-body-sm-size)", color: "var(--ink-2)", lineHeight: 1.5 }}>
+        <div className="c-body" style={{ fontSize: "var(--type-body-sm-size)", color: "var(--ink-2)", lineHeight: "var(--type-body-sm-lh)" }}>
           <div className="sectitle" style={{ marginTop: 0 }}>Recommended connection order</div>
           Connect identity first (Arbor Identity), then cloud logs and monitoring, then source control, scanners and training. Connectors are <b>read-only</b> and scoped to the least privilege needed.
         </div>

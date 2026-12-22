@@ -22,7 +22,7 @@ export default function Questionnaire({ a, onSubmit, onToast, busy }: { a: Answe
             <div style={{ marginTop: 4 }}><H1>{INVITE.vendorSubject}</H1></div>
           </div>
           <div style={{ textAlign: "right" }}>
-            <div style={{ fontSize: "var(--type-headline-md-size)", fontWeight: 600 }}>{pct}%</div>
+            <div style={{ fontSize: "var(--type-headline-md-size)", fontWeight: 400 }}>{pct}%</div>
             <div style={{ fontSize: "var(--type-caption-size)", color: "var(--muted)" }}>{r.answered} of {r.total} answered · saved automatically</div>
           </div>
         </div>

@@ -139,7 +139,7 @@ function DecideFlag({ f, decision, close }: { f: svc.FlagRow; decision: FlagDeci
     <div>
       <p style={{ margin: "0 0 6px" }}><strong>{f.datasetLabel} export by {f.requestedBy}</strong> <FlagChip s={f.status} /></p>
       <p className="field help" style={{ marginTop: 0 }}>{valuesText(f.count)} that look like secrets, in {locationsText(f.locations, f.count, 10)}. Filters: {f.filters}. The values are never shown here.</p>
-      <p style={{ margin: "0 0 10px", lineHeight: 1.5 }}>{what}</p>
+      <p style={{ margin: "0 0 10px", lineHeight: "var(--type-body-md-lh)" }}>{what}</p>
       <div className="field"><label htmlFor="xf-note">Note (optional)</label><textarea className="input" id="xf-note" data-focus rows={2} maxLength={300} value={note} onChange={(e) => { setNote(e.target.value); setErr(""); }} /></div>
       <p className="field help" role="alert" style={{ color: "var(--bad-ink)", display: err ? "block" : "none" }}>{err}</p>
       <LayerFoot>
@@ -162,7 +162,7 @@ function LiftBlock({ scope, p, close }: { scope: "person" | "company"; p?: svc.B
   };
   return (
     <div>
-      <p style={{ margin: "0 0 10px", lineHeight: 1.5 }}>{scope === "company" ? "When a second company admin approves, flagged exports go to review again instead of being refused at once." : `When a second company admin approves, ${p!.name}'s flagged exports go to review again instead of being refused at once.`} The block stays until then.</p>
+      <p style={{ margin: "0 0 10px", lineHeight: "var(--type-body-md-lh)" }}>{scope === "company" ? "When a second company admin approves, flagged exports go to review again instead of being refused at once." : `When a second company admin approves, ${p!.name}'s flagged exports go to review again instead of being refused at once.`} The block stays until then.</p>
       <div className="field"><label htmlFor="xf-lift">Why lift it? (at least {REASON_MIN} characters)</label><textarea className="input" id="xf-lift" data-focus rows={2} maxLength={300} value={reason} onChange={(e) => { setReason(e.target.value); setErr(""); }} /></div>
       <p className="field help" role="alert" style={{ color: "var(--bad-ink)", display: err ? "block" : "none" }}>{err}</p>
       <LayerFoot>
