@@ -77,7 +77,7 @@ export function PolicyDetail({ id }: { id: string }) {
           return (
             <div key={x.id} className="card" style={{ boxShadow: "none", background: "var(--warn-bg)", borderColor: "var(--warn-ink)", marginBottom: 12 }} role="alert"><div className="c-body" style={{ padding: 12 }}>
               <div style={{ fontWeight: 600 }}><Icon name="alert" /> Emergency change v{x.ver}: retrospective approval {st === "Overdue" ? "OVERDUE" : "required"} by {x.dueBy}</div>
-              <div style={{ fontSize: ".78125rem", color: "var(--muted)", margin: "3px 0 8px" }}>Published by {x.by} on <When at={x.at} /> ({x.id}). Reason: {x.reason}. A different admin/owner must approve within {svc.EMERGENCY_DAYS} business days.</div>
+              <div style={{ fontSize: ".8125rem", color: "var(--muted)", margin: "3px 0 8px" }}>Published by {x.by} on <When at={x.at} /> ({x.id}). Reason: {x.reason}. A different admin/owner must approve within {svc.EMERGENCY_DAYS} business days.</div>
               <div className="btngrp">
                 {btn("Approve retrospectively", "check", why, () => retro(x, "approve"), "btn-primary")}
                 {btn("Reject", "x", why, () => retro(x, "reject"))}

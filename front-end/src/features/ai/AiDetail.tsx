@@ -65,7 +65,7 @@ export function AiDetail({ id }: { id: string }) {
         <div className="hr" /><div className="sectitle">Guardrail tier</div>
         <div style={{ border: "1px solid var(--line)", borderRadius: 12, padding: "12px 14px" }}>
           <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 6 }}><AiGuardChip g={a.guardrail} /></div>
-          <div style={{ fontSize: ".78125rem", color: "var(--ink-2)", lineHeight: 1.5 }}>{gr[1]}</div>
+          <div style={{ fontSize: ".8125rem", color: "var(--ink-2)", lineHeight: 1.5 }}>{gr[1]}</div>
           {manage ? <button className="btn btn-ghost sm" style={{ marginTop: 8 }} disabled={pendingOf(a.guardrailPending)} onClick={() => openGuard(L, id)}><Icon name="edit" />{pendingOf(a.guardrailPending) ? "Change awaiting approval" : "Request guardrail change"}</button> : null}
         </div>
         <div className="hr" /><div className="sectitle">ISO/IEC 42001 &amp; EU AI Act obligations</div>
@@ -99,13 +99,13 @@ export function AiDetail({ id }: { id: string }) {
           <AiEuChip c={a.euClass} /> {st.state === "Confirmed" ? <Chip cls="ok" icon="check">Confirmed</Chip> : st.state === "Draft" ? <Chip cls="warn" icon="clock">Draft — needs confirming</Chip> : <Chip cls="neutral">Not classified</Chip>}
         </div>
         <p style={{ fontSize: ".8125rem", color: "var(--ink-2)", lineHeight: 1.55 }}>{a.euRationale || aiEuRationale(a.euClass)}</p>
-        {a.euDraftClass ? <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", margin: "6px 0" }}><span style={{ fontSize: ".78125rem", color: "var(--muted)" }}>Proposed by the draft:</span><AiEuChip c={a.euDraftClass} /><span style={{ fontSize: ".78125rem", color: "var(--ink-2)" }}>{a.euDraftRationale}</span></div> : null}
+        {a.euDraftClass ? <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", margin: "6px 0" }}><span style={{ fontSize: ".8125rem", color: "var(--muted)" }}>Proposed by the draft:</span><AiEuChip c={a.euDraftClass} /><span style={{ fontSize: ".8125rem", color: "var(--ink-2)" }}>{a.euDraftRationale}</span></div> : null}
         <dl className="meta-grid lstart" style={{ marginTop: 8 }}>
           <dt>Basis</dt><dd>Art. 5 (prohibited), Art. 6 with Annexes I &amp; III (high-risk), Art. 50 (transparency)</dd>
           <dt>Drafted by</dt><dd>{st.draftBy || a.owner}</dd>
           <dt>Confirmed by</dt><dd>{st.state === "Confirmed" ? <>{st.by}{st.at ? <> · <When at={st.at} /></> : null}</> : <span style={{ color: "var(--muted)" }}>Awaiting a second person</span>}</dd>
         </dl>
-        {st.state === "Draft" ? <div className="card" style={card("var(--warn-bg)", { marginTop: 10 })}><div className="c-body" style={{ padding: "10px 12px", fontSize: ".78125rem", color: "var(--warn-ink)" }}>Draft legal determination. It must be confirmed by an admin or owner other than the drafter (and not the system owner) before the tier, guardrail and the ISO 42001 AI-inventory test take effect.</div></div> : null}
+        {st.state === "Draft" ? <div className="card" style={card("var(--warn-bg)", { marginTop: 10 })}><div className="c-body" style={{ padding: "10px 12px", fontSize: ".8125rem", color: "var(--warn-ink)" }}>Draft legal determination. It must be confirmed by an admin or owner other than the drafter (and not the system owner) before the tier, guardrail and the ISO 42001 AI-inventory test take effect.</div></div> : null}
         <div className="hr" /><div className="sectitle">What the categories mean</div>
         <dl className="meta-grid lstart"><dt>Prohibited</dt><dd>Unacceptable-risk uses — not permitted.</dd><dt>High-risk</dt><dd>Full obligations: risk management, data governance, documentation, human oversight, logging.</dd><dt>Limited risk</dt><dd>Transparency — users are told they interact with AI.</dd><dt>Minimal risk</dt><dd>No specific obligations; voluntary codes.</dd></dl>
         {manage ? (
@@ -130,9 +130,9 @@ export function AiDetail({ id }: { id: string }) {
         <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", marginBottom: 8 }}><AiFriaChip f={f} /> {revChip}</div>
         <dl className="meta-grid lstart"><dt>Completed</dt><dd>{f.date ? f.date : "—"}</dd><dt>Submitted by</dt><dd>{f.submittedBy ? f.submittedBy : "—"}</dd><dt>Approved by</dt><dd>{f.approvedBy ? f.approvedBy : <span style={{ color: "var(--muted)" }}>—</span>}</dd></dl>
         {f.summary ? <p style={{ fontSize: ".8125rem", color: "var(--ink-2)", marginTop: 8, lineHeight: 1.55 }}>{f.summary}</p> : null}
-        {f.returnReason && rev === "Changes requested" ? <div className="card" style={card("var(--bad-bg)", { marginTop: 8 })}><div className="c-body" style={{ padding: "10px 12px", fontSize: ".78125rem", color: "var(--bad-ink)" }}>Returned: {f.returnReason}</div></div> : null}
+        {f.returnReason && rev === "Changes requested" ? <div className="card" style={card("var(--bad-bg)", { marginTop: 8 })}><div className="c-body" style={{ padding: "10px 12px", fontSize: ".8125rem", color: "var(--bad-ink)" }}>Returned: {f.returnReason}</div></div> : null}
         <div className="card" style={{ boxShadow: "none", background: "var(--surface-2)", marginTop: 10 }}><div className="c-body" style={{ padding: "10px 12px", fontSize: ".75rem", color: "var(--muted)" }}>{API_ON ? <>Version {f.version || 1}. Attach the signed assessment as evidence on the Overview tab. </> : <>Approval updates evidence <strong>D-07 (AI system impact assessment)</strong> and counts toward ISO/IEC 42001 clause 6.1.4. </>}The approver must be an admin or owner other than the submitter, the author and the system owner. An approved assessment is never edited in place: changes start a new version.</div></div>
-        {rev === "Submitted" ? <div className="card" style={card("var(--warn-bg)", { marginTop: 8 })}><div className="c-body" style={{ padding: "10px 12px", fontSize: ".78125rem", color: "var(--warn-ink)" }}>Submitted by {f.submittedBy || "—"}, awaiting a second approver.</div></div> : null}
+        {rev === "Submitted" ? <div className="card" style={card("var(--warn-bg)", { marginTop: 8 })}><div className="c-body" style={{ padding: "10px 12px", fontSize: ".8125rem", color: "var(--warn-ink)" }}>Submitted by {f.submittedBy || "—"}, awaiting a second approver.</div></div> : null}
         {manage ? (
           <>
             <div className="btngrp" style={{ marginTop: 12 }}>

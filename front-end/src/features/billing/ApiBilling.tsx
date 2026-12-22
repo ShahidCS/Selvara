@@ -164,8 +164,8 @@ function Ledger({ b, rows }: { b: api.Billing; rows: api.Entry[] }) {
     { key: "company", header: "Company", value: (e) => inv.get(e.invoiceId)?.company ?? "", render: (e) => inv.get(e.invoiceId)?.company ?? "" },
     { key: "type", header: "Entry", value: (e) => e.type, render: (e) => <>{e.type === "unmatched" ? <Chip cls="warn" icon="alert">Received, not applied</Chip> : <Chip cls={e.type === "payment" || e.type === "markpaid" ? "ok" : e.type === "writeoff" || e.type === "void" ? "bad" : "info"} icon={e.type === "payment" || e.type === "markpaid" ? "check" : "dot"}>{ENTRY_LABEL[e.type] ?? e.type}</Chip>}{e.review ? <div style={{ fontSize: ".75rem", color: "var(--warn-ink)", marginTop: 4 }}>{`Needs review: ${e.review}`}</div> : null}</> },
     { key: "amount", header: "Amount", align: "end", value: (e) => e.amount, render: (e) => <span className="num">{minorMoney(e.amount, e.currency)}</span> },
-    { key: "by", header: "By", value: (e) => e.by, render: (e) => <span style={{ fontSize: ".78125rem" }}>{e.by}</span> },
-    { key: "reason", header: "Reason", value: (e) => e.reason, defaultHidden: true, render: (e) => <span style={{ fontSize: ".78125rem" }}>{e.reason}{e.ticket ? ` (${e.ticket})` : ""}</span> },
+    { key: "by", header: "By", value: (e) => e.by, render: (e) => <span style={{ fontSize: ".8125rem" }}>{e.by}</span> },
+    { key: "reason", header: "Reason", value: (e) => e.reason, defaultHidden: true, render: (e) => <span style={{ fontSize: ".8125rem" }}>{e.reason}{e.ticket ? ` (${e.ticket})` : ""}</span> },
   ];
   if (!rows.length) return <Empty icon="log" title="No ledger entries yet">Payments, credits, refunds, write-offs and voids are recorded here, each with who, why and the ticket.</Empty>;
   return <DataTable<api.Entry> id="billing-ledger-api" label="Ledger" rows={rows} rowKey={(e) => e.id} columns={cols} searchText={(e) => `${e.invoiceId} ${e.by} ${e.reason} ${e.ticket}`}

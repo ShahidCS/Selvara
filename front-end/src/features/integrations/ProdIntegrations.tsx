@@ -100,7 +100,7 @@ function ConnectionList() {
             : <Empty icon="ext" title="No connections yet">Set up a connector above. Each one is read-only and is approved by a second admin before it reads anything.</Empty>}
         </div></div>
         {runs.length ? <div className="card"><div className="c-head"><h2>Recent syncs</h2></div><div className="c-body" style={{ padding: "8px 14px" }}>
-          <ul style={{ margin: 0, paddingLeft: 18, fontSize: ".78125rem", color: "var(--ink-2)", display: "flex", flexDirection: "column", gap: 3 }}>
+          <ul style={{ margin: 0, paddingLeft: 18, fontSize: ".8125rem", color: "var(--ink-2)", display: "flex", flexDirection: "column", gap: 3 }}>
             {runs.slice(0, 10).map((r: Conn) => <li key={r.id}><span className="num">{r.when}</span> {connections.find((c: Conn) => c.id === r.conn)?.label ?? r.conn}: {r.ok ? `${r.pass} pass, ${r.fail} fail, ${r.needs} need data` : `failed: ${r.error}`} ({r.by})</li>)}
           </ul></div></div> : null}
       </div>
@@ -180,7 +180,7 @@ function ConnectionPage({ id }: { id: string }) {
           {c.checks.map((t: Conn) => (
             <div key={t.id} style={{ border: "1px solid var(--line)", borderRadius: 10, padding: "10px 12px" }}>
               <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}><ResultChip r={t.result} /><span className="strong">{t.name}</span><span style={{ fontSize: ".75rem", color: "var(--muted)", marginLeft: "auto" }}>{t.id} · {t.last}</span></div>
-              {t.note ? <div style={{ fontSize: ".78125rem", color: "var(--ink-2)", marginTop: 4 }}>{t.note}</div> : null}
+              {t.note ? <div style={{ fontSize: ".8125rem", color: "var(--ink-2)", marginTop: 4 }}>{t.note}</div> : null}
               {t.items?.length && t.result === "Fail" ? <ul style={{ margin: "6px 0 0", paddingLeft: 18, fontSize: ".75rem", color: "var(--ink-2)" }}>{t.items.map((it: Conn, i: number) => <li key={i}>{it.item}</li>)}</ul> : null}
               <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center", marginTop: 8 }}>
                 <span style={{ fontSize: ".75rem", color: "var(--muted)" }}>Controls:</span>
@@ -195,7 +195,7 @@ function ConnectionPage({ id }: { id: string }) {
             tabs={[{ key: "nomfa", label: "No MFA", match: (a: Conn) => a.status === "Active" && a.mfa === false }, { key: "admin", label: "Admins", match: (a: Conn) => a.admin }, { key: "unmatched", label: "Not matched", match: (a: Conn) => !a.member }]} />
         </div></div> : null}
         {runs.some((r: Conn) => r.conn === c.id) ? <div className="card"><div className="c-head"><h2>Sync history</h2></div><div className="c-body" style={{ padding: "8px 14px" }}>
-          <ul style={{ margin: 0, paddingLeft: 18, fontSize: ".78125rem", color: "var(--ink-2)" }}>{runs.filter((r: Conn) => r.conn === c.id).slice(0, 15).map((r: Conn) => <li key={r.id}><span className="num">{r.when}</span> {r.ok ? `${r.pass} pass, ${r.fail} fail, ${r.needs} need data` : `failed: ${r.error}`} ({r.by})</li>)}</ul>
+          <ul style={{ margin: 0, paddingLeft: 18, fontSize: ".8125rem", color: "var(--ink-2)" }}>{runs.filter((r: Conn) => r.conn === c.id).slice(0, 15).map((r: Conn) => <li key={r.id}><span className="num">{r.when}</span> {r.ok ? `${r.pass} pass, ${r.fail} fail, ${r.needs} need data` : `failed: ${r.error}`} ({r.by})</li>)}</ul>
         </div></div> : null}
       </div></div>
     </Page>

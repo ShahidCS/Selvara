@@ -52,7 +52,7 @@ export function IssueDetail({ id }: { id: string }) {
         {pend ? (
           <div className="card" style={{ background: "var(--warn-bg)", borderColor: "var(--warn-ink)", marginBottom: 12 }} role="alert"><div className="c-body" style={{ padding: 12 }}>
             <div style={{ fontWeight: 600 }}><Icon name="clock" /> Closure awaiting verification</div>
-            <div style={{ fontSize: ".78125rem", color: "var(--muted)", margin: "3px 0 8px" }}>Proposed by {pend.requestedBy}: {i.closure?.note}</div>
+            <div style={{ fontSize: ".8125rem", color: "var(--muted)", margin: "3px 0 8px" }}>Proposed by {pend.requestedBy}: {i.closure?.note}</div>
             <div className="btngrp">
               <button className="btn btn-primary btn-decide sm" {...dis(verifyWhy)} onClick={() => openDecideClosure(L, id, "verify")}><Icon name="check" />Verify and close</button>
               <button className="btn btn-secondary sm" {...dis(verifyWhy)} onClick={() => openDecideClosure(L, id, "reject")}><Icon name="x" />Reject</button>

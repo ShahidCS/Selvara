@@ -36,7 +36,7 @@ export function RulesTab({ manage }: { manage: boolean }) {
             return (
               <tr key={r.id}>
                 <td className="strong">{r.name}<div style={{ fontSize: ".75rem", color: "var(--muted)", fontWeight: 400 }}>{r.id} · by {r.createdBy}{r.approvedBy ? ` · approved by ${r.approvedBy}` : ""}</div></td>
-                <td style={{ fontSize: ".78125rem" }}>{gov.triggerLabel(r.trigger)} → {gov.actionLabel(r.action).toLowerCase()}</td>
+                <td style={{ fontSize: ".8125rem" }}>{gov.triggerLabel(r.trigger)} → {gov.actionLabel(r.action).toLowerCase()}</td>
                 <td><Chip cls={cls} icon={icon}>{r.status}</Chip></td>
                 <td style={{ fontSize: ".75rem" }}>{last ? `${fmt(last.at)}: ${last.acted} of ${last.matched}${last.capped ? " (capped)" : ""}` : "Never"}</td>
                 <td className="r">{manage ? (

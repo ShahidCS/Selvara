@@ -17,7 +17,7 @@ export function Meter({ label, used, limit }: { label: string; used: number; lim
   const col = over ? "var(--bad-ink)" : near ? "var(--warn-ink)" : "var(--accent)";
   return (
     <div style={{ marginBottom: 11 }}>
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, fontSize: ".78125rem", marginBottom: 4 }}>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, fontSize: ".8125rem", marginBottom: 4 }}>
         <span style={{ color: "var(--ink-2)" }}>{label}</span>
         <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
           {over ? <Chip cls="bad" icon="alert">Over plan</Chip> : near ? <Chip cls="warn" icon="clock">Near limit</Chip> : null}
@@ -85,7 +85,7 @@ export function PlanTab({ c }: { c: any }) {
     <div className="grid2" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 18 }}>
       <div><div className="sectitle" style={{ marginTop: 0 }}>Plan</div>
         <div style={{ border: "1px solid var(--line)", borderRadius: 12, padding: 14, marginBottom: 14 }}>
-          <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 6 }}><span style={{ fontSize: "1.125rem", fontWeight: 600 }}>{c.plan}</span><StatusChip s={c.status} /></div>
+          <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 6 }}><span style={{ fontSize: "1rem", fontWeight: 600 }}>{c.plan}</span><StatusChip s={c.status} /></div>
           <div style={{ fontSize: ".8125rem", color: "var(--muted)" }}>{money(p.price)}/mo base · {c.cycle} billing · {c.seatLimit} seats · {c.modules.length} modules</div>
           <button className="btn btn-secondary sm" style={{ marginTop: 10 }} disabled={gate.locked} title={gate.title} onClick={() => L.openModal("Change plan", (close) => <ChangePlanForm id={c.id} close={close} />)}><Icon name="edit" />Change plan</button>
         </div>
