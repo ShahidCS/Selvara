@@ -34,7 +34,9 @@ export default function MyTasks({ role }: { role: string }) {
     if (!p) { L.toast("This policy is not published, so it cannot be acknowledged", false); return; }
     openPolicyReader(L, p); // WS6: the policy viewer; Acknowledge opens once the text has been read to its end
   };
-  const row = { display: "flex", justifyContent: "space-between", gap: 12, alignItems: "center", padding: "10px 0", borderBottom: "1px solid var(--line)", flexWrap: "wrap" } as const;
+  /** The line under a task's title, less what the row already says: its kind (the chip), its due state (the due text beside the button) and
+   *  a submitter nobody is named for. An empty line is left out. */
+  const noteOf = (detail: string, kind: string) => detail.split(", ").filter((x) => { const v = x.trim().toLowerCase(); return v && v !== kind.toLowerCase() && !/^(overdue|due (today|this week|tomorrow)|submitted by a colleague)$/.test(v); }).join(", ");
   return (
     <div className="card" style={{ flex: "1 1 420px" }} data-testid="my-tasks" data-tour="work-tasks">
       <div className="c-head"><h2>Tasks</h2>
@@ -48,13 +50,13 @@ export default function MyTasks({ role }: { role: string }) {
                 {a.tasks.map((t) => {
                   const late = isOverdue(t, today);
                   return (
-                    <li key={t.id} style={row} data-kind={t.kind}>
+                    <li key={t.id} className="task-row" data-kind={t.kind}>
                       <div style={{ minWidth: 0 }}>
                         <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}><Chip cls={CHIP[t.kind] ?? "neutral"}>{KIND_LABEL[t.kind]}</Chip><span style={{ fontWeight: 600 }}>{t.title}</span></div>
-                        <div className="sub" style={{ fontSize: ".75rem", marginTop: 2 }}>{t.detail}</div>
+                        {noteOf(t.detail, KIND_LABEL[t.kind]) ? <div className="sub task-note">{noteOf(t.detail, KIND_LABEL[t.kind])}</div> : null}
                       </div>
-                      <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
-                        <span style={{ fontSize: ".75rem", fontWeight: 600, whiteSpace: "nowrap", color: late ? "var(--bad-ink)" : "var(--muted)", display: "inline-flex", gap: 4, alignItems: "center" }}>{late ? <Icon name="alert" /> : null}{dueText(t, today)}</span>
+                      <span className={`task-due${late ? " late" : ""}`}>{late ? <Icon name="alert" /> : null}{dueText(t, today)}</span>
+                      <div className="task-act">
                         {t.path ? <button className="btn btn-primary sm" onClick={() => go(t.path!)}>{BUTTON[t.kind] ?? "Open"}</button>
                           : t.own ? <button className="btn btn-primary sm" onClick={() => openOwned(L, t.own!)} aria-label={`Update: ${t.title}`}>Update</button> : null}
                       </div>
@@ -68,12 +70,12 @@ export default function MyTasks({ role }: { role: string }) {
                 <h3 style={{ fontSize: ".8125rem", margin: "12px 16px 0", color: "var(--muted)" }}>Policies to acknowledge</h3>
                 <ul style={{ listStyle: "none", margin: 0, padding: "0 16px" }} aria-label="Policies to acknowledge">
                   {a.acks.map((t) => (
-                    <li key={t.id} style={row}>
+                    <li key={t.id} className="task-row">
                       <div style={{ minWidth: 0 }}>
                         <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}><Chip cls="neutral">Acknowledge</Chip><span style={{ fontWeight: 600 }}>{t.title}</span></div>
-                        <div className="sub" style={{ fontSize: ".75rem", marginTop: 2 }}>Read the published policy and acknowledge it.</div>
                       </div>
-                      <button className="btn btn-primary sm" onClick={() => void ack(t)}>Acknowledge</button>
+                      <span className="task-due" />
+                      <div className="task-act"><button className="btn btn-primary sm" onClick={() => void ack(t)}>Acknowledge</button></div>
                     </li>
                   ))}
                 </ul>

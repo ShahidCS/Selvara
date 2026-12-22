@@ -120,7 +120,7 @@ export function AuditDetail({ id }: { id: string }) {
           <KpiTile label="Requests received" value={a.pbc.filter((p: any) => p.status === "Received").length + "/" + a.pbc.length} caption="Prepared-by-client requests" />
           <KpiTile label="Open findings" value={open} delta={open ? { tone: "bad", text: "Needs action" } : undefined} />
         </KpiStrip>
-        <dl className="meta-grid" style={{ marginTop: 14, maxWidth: 560 }}>
+        <dl className="meta-grid cols2" style={{ marginTop: 14 }}>
           <dt>Scope</dt><dd>{a.scope}</dd><dt>Framework</dt><dd>{a.fw}</dd><dt>Auditor</dt><dd>{a.auditor}</dd><dt>Lead</dt><dd>{a.lead}</dd><dt>Engagement</dt><dd>{engagementText(a) ?? <span style={{ color: "var(--muted)" }}>Type and period not set</span>}{API_ON && canManage ? <> <IconAction icon="calendar" label={a.type ? "Change" : "Set"} sm {...dis(manageWhy || (a.populationsFrozen ? "The populations are frozen, so the period is fixed." : null))} onClick={() => openEngagementPeriod(L, a)} /></> : null}</dd><dt>Timeline</dt><dd>{a.period}</dd><dt>Opened</dt><dd>{a.opened}</dd>
         </dl>
         {/* gap G4: governance settings changed during the period this engagement covers (server: flagGovernanceChange) */}

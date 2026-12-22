@@ -66,7 +66,7 @@ export function FwDetail({ fwId }: { fwId: string }) {
     <Page title={f.name} rid={f.id} back={back} acts={<>
       <Chip cls={fwSnoozed(f.id) ? "neutral" : "ok"}>{fwSnoozed(f.id) ? "Snoozed" : "Active"}</Chip>
       {/* both documents need the company's export permission for Frameworks: without it neither is offered, and the server refuses */}
-      {cat && exportReqs ? <ExportMenu of={f.name} items={[{ label: "Gap assessment", run: gapExport }, { label: "Requirements", run: exportRequirements }]} /> : null}
+      {cat && exportReqs ? <ExportMenu of={f.name} items={[{ label: "Gap assessment", note: "Requirements not yet met, with their mapped controls", format: "CSV", run: gapExport }, { label: "Requirements", note: "Every requirement shown, with its status", format: "CSV", run: exportRequirements }]} /> : null}
       <button className="btn btn-secondary" onClick={viewInControls}>View in controls</button>
     </>}>
       <RecordTabs kind="fw" id={f.id} stamps={stampsOf("fw", f as { id: string; _stamps?: unknown }, API_ON)}>
@@ -96,7 +96,7 @@ export function FwDetail({ fwId }: { fwId: string }) {
         <section className="card" aria-labelledby="fwStH"><div className="c-head"><h2 id="fwStH">Requirement status</h2><div className="r"><InfoTip end label="How requirement status is scored">Each requirement is scored from the status of its mapped controls. Readiness counts met requirements out of those that apply, so &ldquo;Not applicable&rdquo; is left out of the percentage.</InfoTip></div></div>
           {/* the donut on the left and its statuses as rows on the right (the shared chart's own legend, laid out beside it) */}
           <div className="c-body fw-status" style={{ display: "flex", alignItems: "center" }}>
-            <DonutChart title="Requirements by status" segments={REQ_ST.map((k) => ({ label: k, value: sc.cnt[k], tone: REQ_TONE[k], hatch: k === "Not applicable" }))} center={ok ? p + "%" : "—"} centerSub={ok ? "ready" : NOT_ASSESSED.toLowerCase()} />
+            <DonutChart hoverShare title="Requirements by status" segments={REQ_ST.map((k) => ({ label: k, value: sc.cnt[k], tone: REQ_TONE[k], hatch: k === "Not applicable" }))} center={ok ? p + "%" : "—"} centerSub={ok ? "ready" : NOT_ASSESSED.toLowerCase()} />
           </div></section>
       ) : null}
       </div>

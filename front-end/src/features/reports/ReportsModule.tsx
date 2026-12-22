@@ -81,7 +81,7 @@ export default function ReportsModule() {
   })} />);
 
   return (
-    <Page mod="reports" eyebrow={`Reports · ${range}`} acts={<>
+    <Page mod="reports" eyebrow={range} acts={<>
       <Segmented label="Period" value={period} options={PERIODS} onChange={setPeriod} />
       <button className="btn btn-primary" data-tour={can ? "reports-new" : undefined} disabled={!can} title={why} onClick={() => schedule()}><Icon name="plus" />New schedule</button>
     </>}>
@@ -96,13 +96,13 @@ export default function ReportsModule() {
         </KpiStrip>
         <CardGrid cols={3} tour="reports-charts">
           <div className="card" style={WIDE}><div className="c-head"><h2>Weighted compliance</h2><span className="tag" style={{ marginLeft: "auto" }}>{anyAssessed ? `${M.compliance}% now` : "Not assessed"}</span></div>
-            <div className="c-body">{API_ON ? noHistory(anyAssessed ? `Weighted compliance today is ${M.compliance}%, against a target of ${TARGET}%.` : `Nothing has been assessed yet; the target is ${TARGET}%.`)
+            <div className="c-body cap-dup">{API_ON ? noHistory(anyAssessed ? `Weighted compliance today is ${M.compliance}%, against a target of ${TARGET}%.` : `Nothing has been assessed yet; the target is ${TARGET}%.`)
               : <LineChart title={`Weighted compliance, ${range}`} data={trend.map((v, i) => ({ label: ticksP[i].label, value: v }))} unit="%" target={TARGET} />}</div></div>
           <div className="card" style={NARROW}><div className="c-head"><h2>Issues closed and opened</h2></div>
-            <div className="c-body">{API_ON ? noHistory(`${M.openIssues} issue${M.openIssues === 1 ? " is" : "s are"} open today.`)
+            <div className="c-body cap-dup">{API_ON ? noHistory(`${M.openIssues} issue${M.openIssues === 1 ? " is" : "s are"} open today.`)
               : <PairBarChart title={`Issues closed and opened, ${range}`} data={flow.map((f) => ({ label: f.label, a: f.closed, b: f.opened }))} aLabel="Closed" bLabel="Opened" aTone="ok" />}</div></div>
           <div className="card" style={NARROW}><div className="c-head"><h2>Open issues by severity</h2><span className="tag" style={{ marginLeft: "auto" }}>Today</span></div>
-            <div className="c-body">{sevs.length ? <DonutChart title="Open issues by severity" segments={sevs} center={String(open.length)} centerSub="open" />
+            <div className="c-body cap-dup">{sevs.length ? <DonutChart title="Open issues by severity" segments={sevs} center={String(open.length)} centerSub="open" />
               : <Empty compact icon="check" title="No open issues" />}</div></div>
           <div className="card"><div className="c-head"><h2>Framework readiness</h2><span className="tag" style={{ marginLeft: "auto" }}>Today</span></div>
             <div className="c-body">{fws.length ? <HBarList title="Furthest from target first" rows={fws.slice(0, FW_SHOWN)} max={100} unit="%" target={TARGET} legend={anyAssessed ? <ComplianceBandLegend /> : undefined} />

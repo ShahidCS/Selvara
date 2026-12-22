@@ -44,7 +44,7 @@ export default function AuditLogModule() {
   const doRopa = (fmt: "json" | "csv") => run(() => exportTable("ropa", {}, ROPA, (p) => askStepUp(L, p), undefined, fmt), (r) => { if (r) L.toast("RoPA register exported (" + fmt.toUpperCase() + ")"); });
   const doPackage = () => run(() => stepped((t) => svc.generatePackage(t)), (id) => { if (id !== null) L.toast("Evidence package " + String(id) + " generated"); });
   const expBtns = (fn: (f: "json" | "csv") => void) => (
-    <ExportMenu of={view === "ropa" ? "RoPA register" : "audit log"} tour="auditlog-export" items={[{ label: "JSON", whyNot: can ? null : "Not permitted", run: () => fn("json") }, { label: "CSV", whyNot: can ? null : "Not permitted", run: () => fn("csv") }]} />
+    <ExportMenu of={view === "ropa" ? "RoPA register" : "audit log"} tour="auditlog-export" items={[{ label: view === "ropa" ? "RoPA register" : "Audit log", note: "For another system to read", format: "JSON", whyNot: can ? null : "Not permitted", run: () => fn("json") }, { label: view === "ropa" ? "RoPA register" : "Audit log", note: "For a spreadsheet", format: "CSV", whyNot: can ? null : "Not permitted", run: () => fn("csv") }]} />
   );
   const acts = view === "ropa" ? expBtns(doRopa) : view === "exp" ? undefined : view === "log" ? expBtns(doExport) : undefined;
   const rows = WS_AUDIT.slice().reverse();

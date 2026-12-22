@@ -309,7 +309,7 @@ export function DataTable<T>(p: DataTableProps<T>) {
         <span className="dt-spacer" />
         <span className="dt-end"><span className="dt-sum vh" role="status" aria-live="polite">{srv?.loading && !srv.rows.length ? "Loading rows" : shown === of ? `${shown} row${shown === 1 ? "" : "s"}` : `${shown} of ${of} row${of === 1 ? "" : "s"}`}{sortCol ? `, sorted by ${sortCol.header}` : ""}</span>
         {sortable.length ? <button className="dt-sortbtn" aria-haspopup="menu" onClick={sortMenu}><span className="dt-sortlbl">Sorted by <b>{sortCol ? sortCol.header : "default order"}</b></span><span className="vh">{sortCol ? `, ${st.sort!.dir === "asc" ? "ascending" : "descending"}` : ""}. Change sort</span><Icon name="swap" /></button> : null}
-        <ExportMenu sm of={p.label} tour={p.exportTour} items={[p.export ? { label: p.exportMore?.length ? "This list, as filtered" : "Export", run: exportNow } : null, ...(p.exportMore || [])]} />
+        <ExportMenu sm of={p.label} tour={p.exportTour} items={[p.export ? (p.exportMore?.length ? { label: `List of ${p.label.toLowerCase()}`, note: `${shown} shown, with current filters`, format: "CSV", run: exportNow } : { label: "Export", run: exportNow }) : null, ...(p.exportMore || [])]} />
         <button className="icon-btn" aria-label="Columns" aria-haspopup="menu" onClick={(e) => L.popover(e, (close) => <ColumnsMenu id={p.id} cols={p.columns} sizes={sizes} close={close} />, { label: "Columns" })}><Icon name="rows" /></button></span>
       </div>
 
@@ -428,7 +428,7 @@ export function IconAction({ icon, label, name, onClick, sm, disabled, title, to
 
 /** Everything a screen exports, under one Export button: one document exports at once, two or more open a menu. Who may export, the step-up
  *  and the audit entry stay with each item's own service. */
-export interface ExportItem { label: string; run: () => void; whyNot?: string | null }
+export interface ExportItem { label: string; run: () => void; whyNot?: string | null; /** What the file holds, in a few words ("141 shown, with current filters"). */ note?: string; /** The file's format, shown at the end of the row ("CSV"). */ format?: string }
 export function ExportMenu({ items, of, sm, tour }: { items: (ExportItem | null | false | undefined)[]; /** What is exported, for the button's name ("Export Controls"). */ of: string; sm?: boolean; tour?: string }) {
   const L = useLayer();
   const list = items.filter(Boolean) as ExportItem[];
@@ -436,7 +436,9 @@ export function ExportMenu({ items, of, sm, tour }: { items: (ExportItem | null 
   if (list.length === 1) return <span className="dt-export"><IconAction icon="download" label={list[0].label} name={list[0].label === "Export" ? `Export ${of}` : list[0].label} sm={sm} tour={tour} disabled={!!list[0].whyNot} title={list[0].whyNot || undefined} onClick={list[0].run} /></span>;
   const open = (ev: React.MouseEvent) => L.popover(ev, (close) => (
     <><div className="ph">Export</div>{list.map((a) => (
-      <button key={a.label} type="button" role="menuitem" disabled={!!a.whyNot} title={a.whyNot || undefined} onClick={() => { close(); a.run(); }}><Icon name="download" />{a.label}</button>
+      <button key={a.label + (a.format ?? "")} type="button" role="menuitem" className="xm-i" disabled={!!a.whyNot} title={a.whyNot || undefined} onClick={() => { close(); a.run(); }}>
+        <Icon name="download" /><span className="xm-t">{a.label}{a.note ? <span className="xm-n">{a.note}</span> : null}</span>{a.format ? <span className="xm-f">{a.format}</span> : null}
+      </button>
     ))}</>
   ), { label: `Export ${of}`, role: "menu" });
   return <span className="dt-export"><IconAction icon="download" label="Export" name={`Export ${of}`} sm={sm} tour={tour} popup onClick={open} /></span>;
