@@ -143,7 +143,7 @@ export function PolicyDetail({ id }: { id: string }) {
             </div></div>
 
             <div className="card"><div className="c-head"><h2>Policy text</h2><span className="sub">{live ? `Published v${live.ver}` : work ? `Draft v${work.ver}, not published` : ""}</span></div><div className="c-body">
-              {(live?.body || (manager ? work?.body : "")) ? <div style={{ whiteSpace: "pre-wrap", lineHeight: 1.55, maxWidth: "75ch" }}>{live?.body || work?.body}</div>
+              {(live?.body || (manager ? work?.body : "")) ? <div style={{ whiteSpace: "pre-wrap", lineHeight: "var(--type-body-md-lh)", maxWidth: "75ch" }}>{live?.body || work?.body}</div>
                 : <p className="field help" style={{ margin: 0 }}>{live ? "No text has been written for this version." : "The text is shown here once the policy is published."}</p>}
             </div></div>
             <div className="card"><div className="c-head"><h2>Version history</h2><span className="sub">Immutable once approved</span></div><div className="c-body flush" style={{ padding: 0 }}>

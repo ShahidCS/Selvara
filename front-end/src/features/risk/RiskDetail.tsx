@@ -360,7 +360,7 @@ export default function RiskDetail({ id }: { id: string }) {
       <div style={{ display: "flex", flexWrap: "wrap", gap: 12, justifyContent: "space-between", alignItems: "flex-start" }}>
         <div style={{ minWidth: 0, flex: "1 1 420px" }}>
           <div style={{ fontSize: "var(--type-body-sm-size)", color: "var(--muted)" }}>{r.id} · {r.cat} · {r.register}{r.parent ? " · " + r.parent.id + " " + r.parent.title : ""}</div>
-          <h2 style={{ margin: "2px 0 8px", fontSize: "var(--type-headline-md-size)", fontWeight: 600 }}>{r.title}</h2>
+          <h2 style={{ margin: "2px 0 8px", fontSize: "var(--type-headline-md-size)", fontWeight: 400 }}>{r.title}</h2>
           <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
             <Chip cls={reviewTone}>{r.review}</Chip><RiskStatusChip s={r.status} />{acState === "Effective" && r.acceptance?.board ? <Chip cls="ok" icon="check">Board approved · {r.acceptance.board.ref} · {r.acceptance.board.date}</Chip> : null}{acState === "Awaiting evidence verification" ? <Chip cls="warn" icon="clock">Awaiting evidence verification</Chip> : null}<BandPill score={scInh} label="Inherent" /><BandPill score={scCur} label="Current" /><BandPill score={scRes} label="Residual" /><span className="tag">Priority {riskPriority(r)}</span>
           </div>

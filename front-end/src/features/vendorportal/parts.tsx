@@ -5,7 +5,7 @@ export const card = (extra?: CSSProperties): CSSProperties => ({ padding: 24, ga
 export function Section({ children, narrow, pad = 24, gap = 14, label }: { children: ReactNode; narrow?: number; pad?: number; gap?: number; label?: string }) {
   return <section className="card" aria-label={label} style={{ padding: pad, gap, maxWidth: narrow, width: "100%" }}>{children}</section>;
 }
-export const H1 = ({ children }: { children: ReactNode }) => <h1 style={{ margin: 0, fontSize: "var(--type-headline-md-size)", fontWeight: 600, letterSpacing: "var(--type-headline-md-track)" }}>{children}</h1>;
+export const H1 = ({ children }: { children: ReactNode }) => <h1 style={{ margin: 0, fontSize: "var(--type-headline-lg-size)", lineHeight: "var(--type-headline-lg-lh)", fontWeight: 300, letterSpacing: "var(--type-headline-lg-track)" }}>{children}</h1>;
 export const Lead = ({ children }: { children: ReactNode }) => <div style={{ fontSize: "var(--type-body-md-size)", color: "var(--ink-2)" }}>{children}</div>;
 export const Hint = ({ children }: { children: ReactNode }) => <div style={{ fontSize: "var(--type-caption-size)", color: "var(--muted)" }}>{children}</div>;
 export const ErrLine = ({ msg, id }: { msg: string; id?: string }) => (msg ? <div id={id} role="alert" style={{ fontSize: "var(--type-label-md-size)", fontWeight: 600, color: "var(--bad-ink)", display: "flex", gap: 6, alignItems: "center" }}><Icon name="alert" style={{ flex: "0 0 auto" }} />{msg}</div> : null);

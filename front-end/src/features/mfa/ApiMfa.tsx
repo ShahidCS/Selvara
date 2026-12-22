@@ -83,9 +83,9 @@ function RequestForm({ d, a, close }: { d: Data; a: Admin; close: () => void }) 
   };
   return (
     <>
-      <p style={{ marginTop: 0, lineHeight: 1.5 }}>This asks to reset multi-factor authentication for <b>{a.person}</b> ({a.email}), {a.role} of {a.company}. Nothing changes until the named platform super admin approves.</p>
+      <p style={{ marginTop: 0, lineHeight: "var(--type-body-md-lh)" }}>This asks to reset multi-factor authentication for <b>{a.person}</b> ({a.email}), {a.role} of {a.company}. Nothing changes until the named platform super admin approves.</p>
       <div className="sectitle" style={{ marginTop: 0 }}>Effects when approved</div>
-      <ul style={{ margin: "0 0 12px", paddingLeft: 18, fontSize: "var(--type-body-sm-size)", lineHeight: 1.6 }}>{EFFECTS.map((x) => <li key={x}>{x}</li>)}</ul>
+      <ul style={{ margin: "0 0 12px", paddingLeft: 18, fontSize: "var(--type-body-sm-size)", lineHeight: "var(--type-body-sm-lh)" }}>{EFFECTS.map((x) => <li key={x}>{x}</li>)}</ul>
       <fieldset style={{ border: 0, padding: 0, margin: 0 }}><legend className="sectitle">Identity checks (all three required)</legend>
         {d.checks.map((c, i) => (
           <label key={c} className="listrow" style={{ display: "flex", gap: 8, alignItems: "flex-start", cursor: "pointer", marginBottom: 6 }}>

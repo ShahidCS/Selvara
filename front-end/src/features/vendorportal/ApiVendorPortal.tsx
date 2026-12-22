@@ -141,7 +141,7 @@ export default function ApiVendorPortal() {
 }
 
 function Notice({ title, children }: { title: string; children: React.ReactNode }) {
-  return <section className="card" style={{ padding: "20px 22px", gap: 8 }}><h2 style={{ fontSize: "var(--type-title-lg-size)", margin: 0 }}>{title}</h2><p style={{ margin: 0, color: "var(--ink-2)", lineHeight: 1.55 }}>{children}</p></section>;
+  return <section className="card" style={{ padding: "20px 22px", gap: 8 }}><h2 style={{ fontSize: "var(--type-title-lg-size)", margin: 0 }}>{title}</h2><p style={{ margin: 0, color: "var(--ink-2)", lineHeight: "var(--type-body-md-lh)" }}>{children}</p></section>;
 }
 
 /** Phase 3c: the invited contact adds colleagues at the same email domain to help answer (at most 5); each gets their own link by email. */

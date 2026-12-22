@@ -77,7 +77,7 @@ function StepUpForm({ purpose, copy, done, gone }: { purpose: string; copy: Step
   if (!opt) return <p style={{ color: "var(--muted)", margin: 0 }}>Preparing the confirmation…</p>;
   return (
     <form onSubmit={withCode} noValidate data-testid="step-up">
-      <p style={{ margin: "0 0 12px", lineHeight: 1.5 }}>{copy.intro}</p>
+      <p style={{ margin: "0 0 12px", lineHeight: "var(--type-body-md-lh)" }}>{copy.intro}</p>
       {demo ? <DemoCodeNotice heading="Demo account." statement={copy.demo} code={opt.demoCode!} /> : null}
       {opt.totp ? (
         <>

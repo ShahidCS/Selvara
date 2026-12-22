@@ -42,7 +42,7 @@ export default function RiskParties() {
   return (
     <div className="rcaps">
       <section className="card"><div className="c-body">
-        <div style={{ marginBottom: 10 }}><h2 style={{ margin: 0, fontSize: "var(--type-headline-sm-size)", fontWeight: 600 }}>Interested parties</h2>
+        <div style={{ marginBottom: 10 }}><h2 style={{ margin: 0, fontSize: "var(--type-headline-sm-size)", fontWeight: 400 }}>Interested parties</h2>
           <p className="sub" style={{ margin: "4px 0 0" }}>Parties whose requirements the register must address (ISO/IEC 27001 clause 4.2), with the risks that affect them.</p></div>
         <Table cols={[{ t: "Interested party" }, { t: "Requirement or expectation" }, { t: "Location" }, { t: "Linked risks" }]} minw={820}>
           {RISK_PARTIES.map((p, pi) => (

@@ -47,8 +47,8 @@ export function QuestionnaireAnswers({ q, onEdit, onMandatory }: { q: any; onEdi
               {toggle ? <button type="button" className="btn btn-ghost sm" aria-label={`${x.mandatory ? "Unmark" : "Mark"} question ${x.n} ${x.mandatory ? "as mandatory" : "mandatory"}`} onClick={() => onMandatory!.run(x)}><Icon name="flag" />{x.mandatory ? "Unmark mandatory" : "Mark mandatory"}</button> : null}
             </div>
             {x.na
-              ? <p style={{ margin: "4px 0 0", whiteSpace: "pre-wrap", lineHeight: 1.55, maxWidth: "75ch" }}>{noteOf(x) ? `Not applicable. Note: ${noteOf(x)}` : "Not applicable. N/A needs a note before it can be sent."}</p>
-              : <p style={{ margin: "4px 0 0", whiteSpace: "pre-wrap", lineHeight: 1.55, maxWidth: "75ch" }}>{x.a.trim() || "No answer has been drafted for this question."}</p>}
+              ? <p style={{ margin: "4px 0 0", whiteSpace: "pre-wrap", lineHeight: "var(--type-body-md-lh)", maxWidth: "75ch" }}>{noteOf(x) ? `Not applicable. Note: ${noteOf(x)}` : "Not applicable. N/A needs a note before it can be sent."}</p>
+              : <p style={{ margin: "4px 0 0", whiteSpace: "pre-wrap", lineHeight: "var(--type-body-md-lh)", maxWidth: "75ch" }}>{x.a.trim() || "No answer has been drafted for this question."}</p>}
           </li>
         );
       })}
