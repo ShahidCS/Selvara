@@ -1,4 +1,4 @@
-Draft for approval · SEL-TYP-001 · Version 1.2.0 · Internal
+Approved (sole approver, exception EX-01) · SEL-TYP-001 · Version 1.2.0 · Internal
 
 # Selvara typography standard
 
@@ -18,13 +18,12 @@ The visual review (before and after prototypes of all 37 screens in light, dark,
 
 After the sign-off, on 22 December 2026, the upright and mono files were aligned to Geist 1.10.0, the same release as the italic (open item 7, version 1.2.0 of this standard). The review covered the earlier upright files; the change was checked by automated before and after captures and layout measurement rather than a second visual review.
 
-Still needed before the standard is approved:
+**Approval, 22 December 2026.** The CISO approved version 1.2.0 as the sole approver: the standard, the Geist 1.10.0 alignment (open item 7), the Information Security review of sections 8 and 9, and acceptance of the residual risks in section 11, including the open Sigstore provenance check. There is no second approver, so the four-eyes requirement in section 10 is not met. This falls under exception **EX-01** (sole-maintainer review and approval, `docs/security/EXCEPTIONS.md`): the pull request is merged by the repository admin's ruleset bypass, with every required check passing, and the bypass is in the GitHub audit log.
 
-1. Name the two approvers besides the Design System Owner, and record each person by name (section 10).
-2. A second approver's sign-off, independent of the Design System Owner (four-eyes; `docs/security/SOD_MATRIX.md` principle).
-3. Information Security to review sections 8 and 9 (the `data:` font source was removed on 2026-12-21, open item 5).
-4. Management acceptance of the residual risks in section 11.
-5. Design System Owner to confirm the Geist 1.10.0 alignment, on the evidence in open item 7.
+When a second approver is appointed (EX-01 exit criteria):
+
+1. Record the Design System Owner, the engineering lead and the Information Security reviewer by name (section 10).
+2. Have the second approver review this version and record the sign-off here; reopen any point they do not accept.
 
 ## At a glance
 
@@ -411,4 +410,4 @@ DS-TYP-001 adopts the Material 3 scale in Roboto for web and mobile products. Se
 
 ---
 
-SEL-TYP-001 Selvara typography standard · Version 1.2.0 · Draft for approval · Internal. Source of truth: `front-end/src/styles/typography.tokens.json` and this document.
+SEL-TYP-001 Selvara typography standard · Version 1.2.0 · Approved (sole approver, exception EX-01) · Internal. Source of truth: `front-end/src/styles/typography.tokens.json` and this document.
