@@ -49,7 +49,7 @@ No word names two things. Before, "Workspace" was the company area (breadcrumb r
 
 ## Typography
 
-Geist (upright and italic) and Geist Mono, SIL Open Font License 1.1, self-hosted from `front-end/public/fonts/` (the licence text is `OFL-Geist.txt` beside them). Bold and headings render at 600, never the browser's 700. The CSP allows `font-src 'self'`, so no header change and no dependency. Arabic falls back to the system Arabic face (the blueprint names Noto Sans Arabic; it is not bundled).
+Geist (upright and italic) and Geist Mono, release 1.10.0, SIL Open Font License 1.1, self-hosted from `front-end/public/fonts/` (the licence text is `OFL-Geist.txt` beside them). Bold and headings render at 600, never the browser's 700. The CSP allows `font-src 'self'`, so no header change and no dependency. Arabic falls back to the system Arabic face (the blueprint names Noto Sans Arabic; it is not bundled).
 
 The type scale, its 20 roles (`.t-<role>` classes and `--type-<role>-*` tokens), usage rules, font controls and governance are in the typography standard, [TYPOGRAPHY.md](TYPOGRAPHY.md) (SEL-TYP-001). Roles are generated from `front-end/src/styles/typography.tokens.json`; `tests/unit/typography.test.ts` keeps new code on the scale.
 

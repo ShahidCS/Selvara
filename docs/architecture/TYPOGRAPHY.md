@@ -1,4 +1,4 @@
-Draft for approval · SEL-TYP-001 · Version 1.1.0 · Internal
+Draft for approval · SEL-TYP-001 · Version 1.2.0 · Internal
 
 # Selvara typography standard
 
@@ -16,12 +16,15 @@ The visual review (before and after prototypes of all 37 screens in light, dark,
 | Italic | Bundle Geist's real variable italic (Geist 1.10.0), hash-recorded; no synthesized italic | `public/fonts/Geist-Italic-Variable.woff2`; section 4 |
 | Legacy sizes | All 125 off-scale uses moved to roles in one release; weight 700 removed | Section 10; the one-time-code inputs keep 18 px as a recorded deviation |
 
+After the sign-off, on 22 December 2026, the upright and mono files were aligned to Geist 1.10.0, the same release as the italic (open item 7, version 1.2.0 of this standard). The review covered the earlier upright files; the change was checked by automated before and after captures and layout measurement rather than a second visual review.
+
 Still needed before the standard is approved:
 
 1. Name the two approvers besides the Design System Owner, and record each person by name (section 10).
 2. A second approver's sign-off, independent of the Design System Owner (four-eyes; `docs/security/SOD_MATRIX.md` principle).
 3. Information Security to review sections 8 and 9 (the `data:` font source was removed on 2026-12-21, open item 5).
 4. Management acceptance of the residual risks in section 11.
+5. Design System Owner to confirm the Geist 1.10.0 alignment, on the evidence in open item 7.
 
 ## At a glance
 
@@ -70,8 +73,8 @@ The Selvara web application (`front-end/`): the company workspace, Admin Console
 
 | Item | Requirement |
 |---|---|
-| Text typeface | **Geist**, variable, served from `/fonts/Geist-Variable.woff2` |
-| Data typeface | **Geist Mono**, variable, served from `/fonts/GeistMono-Variable.woff2`, for identifiers, hashes, keys, endpoints, timestamps in audit entries and code |
+| Text typeface | **Geist**, variable, served from `/fonts/Geist-Variable.woff2` (Geist 1.10.0) |
+| Data typeface | **Geist Mono**, variable, served from `/fonts/GeistMono-Variable.woff2` (Geist 1.10.0), for identifiers, hashes, keys, endpoints, timestamps in audit entries and code |
 | Weights | 300 Light, 400 Regular, 500 Medium, 600 Semibold only. Other weights must not be used. |
 | Fallback stack (text) | `"Geist", ui-sans-serif, system-ui, -apple-system, "Segoe UI", "Noto Sans Arabic", Roboto, Arial, sans-serif` |
 | Fallback stack (data) | `"Geist Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace` |
@@ -286,7 +289,7 @@ Fonts never load from a third party, so no user IP address, referrer or page add
 |---|---|
 | **Must:** self-host fonts from `/fonts/`. Loading fonts at runtime from `fonts.googleapis.com`, `fonts.gstatic.com`, Adobe Fonts, Bunny Fonts or any other third-party host is prohibited. Do not use `next/font/google`. | A runtime font request sends the user's IP address and referrer to the font host. In January 2022 the Munich Regional Court (case 3 O 17493/20) found that embedding Google Fonts this way breached the GDPR. Self-hosting removes the transfer and a third-party dependency. The test blocks known font hosts and any `@font-face` that does not point at `/fonts/`. |
 | **Must:** keep `font-src 'self'` in the Content Security Policy (`front-end/next.config.js`, protected file). | Stops a page loading fonts from anywhere else, including through injected CSS. `data:` was removed on 2026-12-21 (open item 5); the unit test and `e2e/headers.spec.ts` keep it out. |
-| **Must:** take font files from the official Geist release (github.com/vercel/geist-font), record their SHA-256 in `typography.tokens.json`, and change them only through change control. | Supply-chain integrity and an audit trail. Font files are parsed by the browser's and operating system's font engines, which have had exploitable bugs. The test fails if a file's hash changes. |
+| **Must:** take font files from the official Geist release (github.com/vercel/geist-font, or the `geist` npm package Vercel publishes from it), record their SHA-256 in `typography.tokens.json`, and change them only through change control. | Supply-chain integrity and an audit trail. Font files are parsed by the browser's and operating system's font engines, which have had exploitable bugs. The test fails if a file's hash changes. |
 | **Must:** ship the SIL OFL 1.1 text with the font files and list Geist and Geist Mono in the product's open-source notices. | Licence condition. The Geist licence text declares no Reserved Font Name, so subset files may keep the name. The fonts may not be sold on their own. `THIRD_PARTY_NOTICES.md` lists each font file, its release and SHA-256, generated from `typography.tokens.json` by `.github/scripts/generate-notices.mjs` and checked in CI (open item 4, closed). |
 | **Should:** subset to the scripts Selvara supports when a new release of the fonts is adopted. | Smaller downloads; less font-parser surface. |
 
@@ -342,7 +345,7 @@ Residual risk is low except for accessibility, which each module must still prov
 | Licence non-compliance (legal) | OFL text shipped beside the files; licence hash checked | **Low**: Geist, Geist Italic and Geist Mono listed in the third-party notices, generated from the tokens and checked in CI |
 | Inaccessible text (legal, reputational; customers' procurement and accessibility reviews) | rem units, 200% test, 12 px floor, contrast tokens, light weight limited to large sizes | **Medium** until each module is tested at 200% with real content. The standard enables conformance; it does not prove it. |
 | Inconsistent type across modules (operational, brand) | Single token source, generated classes; all legacy sizes migrated; conformance test blocks new ones | **Low** |
-| Mixed Geist releases: italic from 1.10.0, upright files from an unrecorded earlier release (operational) | Visually reviewed together and approved; hashes recorded | **Low**: metrics may differ slightly between upright and italic (open item 7) |
+| Font supply chain (security) | All three files from Geist 1.10.0 (npm package `geist`, published by Vercel's release account from github.com/vercel/geist-font); package integrity checked against the registry; SHA-256 of each file pinned and tested | **Low.** The package's Sigstore provenance attestation has not been verified yet (open item 7) |
 | Arabic and Urdu users get a system fallback face (operational, market) | Out of scope for 1.0 (open item 1) | **Accepted** until a customer or market needs it |
 
 Management risk acceptance is needed for the medium item, with an owner and a target date for 200% testing of each module.
@@ -364,7 +367,10 @@ Five items remain open; items 2 and 3 were closed by the visual review of 20 Dec
 
    `tests/unit/typography.test.ts` and `e2e/headers.spec.ts` now fail if `data:` comes back. `img-src 'self' data: blob:` is a separate question and was not changed.
 6. **Owner and approvers.** The Design System Owner has signed off the visual review; names of all three, and the second approver's sign-off, to be recorded before approval.
-7. **Geist release.** The bundled `Geist-Variable.woff2` and `GeistMono-Variable.woff2` do not match the files of Geist 1.10.0, the current release, so the version in use is unrecorded. Identify it (or adopt 1.10.0 through change control, after a visual check) and record it beside the hashes.
+7. **Geist release.** Closed 2026-12-22. `Geist-Variable.woff2` and `GeistMono-Variable.woff2` were font version 1.200 from an unrecorded release, while the italic was 1.900 (Geist 1.10.0), so upright and italic text had different vertical metrics. All three are now Geist 1.10.0 (font version 1.900), taken from the `geist` npm package (tarball SHA-512 matches the registry's published integrity value; licence text identical to `OFL-Geist.txt`) and pinned by SHA-256 in `typography.tokens.json`.
+   - **What changes in the fonts.** Vertical metrics are now the same as the italic (ascender 1005, descender 295, line gap 0, was 920, 220 and 100). Several Geist letters and digits are slightly narrower (for example `a` 570 to 551, `7` 584 to 524 units); tabular figures stay 600 units wide, and Geist Mono widths are unchanged. Coverage grows from 645 to 728 characters (Geist) and 648 to 889 (Geist Mono); 18 rarely used symbols and CJK brackets are no longer in the files and fall back to system fonts (no Selvara source uses them). Geist Mono no longer has standard ligatures. The two files are 26 KB larger in total.
+   - **Visual check.** 37 screens in light desktop, 200% text size and phone, before and after: 111 of 111 captured; median pixel change 2.3% (desktop), 3.8% (200% text), 3.0% (phone), from letter shapes and rewrapped lines. A layout scan of 8,938 controls, headings, table cells and labels on all screens at 1440 and 390 px found none taller, none newly cut off and 18 shorter (a line fewer). On the Application Security page an empty actions slot no longer wraps under the page title, removing a 10 px gap.
+   - **Still to do.** Verify the package's Sigstore provenance attestation (`npm audit signatures` with `geist@1.10.0` installed); this environment could not reach the Sigstore service.
 
 ---
 
@@ -405,4 +411,4 @@ DS-TYP-001 adopts the Material 3 scale in Roboto for web and mobile products. Se
 
 ---
 
-SEL-TYP-001 Selvara typography standard · Version 1.1.0 · Draft for approval · Internal. Source of truth: `front-end/src/styles/typography.tokens.json` and this document.
+SEL-TYP-001 Selvara typography standard · Version 1.2.0 · Draft for approval · Internal. Source of truth: `front-end/src/styles/typography.tokens.json` and this document.

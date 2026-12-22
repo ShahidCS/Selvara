@@ -1,12 +1,13 @@
 {
   "$description": "Selvara typography tokens (SEL-TYP-001). The single source for the type roles: edit this file, then run `node scripts/generate-typography.mjs` from front-end/ to regenerate src/styles/typography.css. Never edit the generated CSS. Sizes and line heights are rem (1rem = 16px at the browser's default text size).",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "fonts": {
     "sans": {
       "family": "Geist",
       "stack": "\"Geist\", ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", \"Noto Sans Arabic\", Roboto, Arial, sans-serif",
+      "release": "Geist 1.10.0 (npm package geist, dist/fonts/geist-sans/Geist-Variable.woff2; font version 1.900)",
       "file": "public/fonts/Geist-Variable.woff2",
-      "sha256": "28258d0621216948416a859d32487ab6ad1c9effa0d08795698e70be3c917630",
+      "sha256": "67bf41ef6cef0fc7d3e1e5abe1e04e1e1d4ba0792ae2da13658b72c1b6b7c2ef",
       "licence": "SIL Open Font License 1.1",
       "licenceFile": "public/fonts/OFL-Geist.txt",
       "licenceSha256": "930853ee1daa68554d9e35c8a9175affb74f699fad9a5da6ee5ebe76379d9137"
@@ -14,7 +15,7 @@
     "sansItalic": {
       "family": "Geist",
       "style": "italic",
-      "release": "Geist 1.10.0 (npm package geist, dist/fonts/geist-sans/Geist-Italic[wght].woff2)",
+      "release": "Geist 1.10.0 (npm package geist, dist/fonts/geist-sans/Geist-Italic[wght].woff2; font version 1.900)",
       "stack": "\"Geist\", ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", \"Noto Sans Arabic\", Roboto, Arial, sans-serif",
       "file": "public/fonts/Geist-Italic-Variable.woff2",
       "sha256": "8f9705d0a8cec531072ca8e62fe5409f1ed8142ab7427f312b47035acf0a9e68",
@@ -25,8 +26,9 @@
     "mono": {
       "family": "Geist Mono",
       "stack": "\"Geist Mono\", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace",
+      "release": "Geist 1.10.0 (npm package geist, dist/fonts/geist-mono/GeistMono-Variable.woff2; font version 1.900)",
       "file": "public/fonts/GeistMono-Variable.woff2",
-      "sha256": "5bc6413e82be410dc057feccee55160495b999d0fe212b7b6c6499b29b8b1e4a",
+      "sha256": "a3046bc79f8898944237f1a313717eb814d269de934e00f8ab9501d473f84c6e",
       "licence": "SIL Open Font License 1.1",
       "licenceFile": "public/fonts/OFL-Geist.txt",
       "licenceSha256": "930853ee1daa68554d9e35c8a9175affb74f699fad9a5da6ee5ebe76379d9137"

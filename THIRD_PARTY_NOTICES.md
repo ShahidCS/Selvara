@@ -35,9 +35,9 @@ themselves. Source: https://github.com/vercel/geist-font.
 
 | Font | File | Release | Licence | SHA-256 |
 |---|---|---|---|---|
-| Geist | `front-end/public/fonts/Geist-Variable.woff2` | not recorded | SIL Open Font License 1.1 | `28258d0621216948416a859d32487ab6ad1c9effa0d08795698e70be3c917630` |
-| Geist Italic | `front-end/public/fonts/Geist-Italic-Variable.woff2` | Geist 1.10.0 (npm package geist, dist/fonts/geist-sans/Geist-Italic[wght].woff2) | SIL Open Font License 1.1 | `8f9705d0a8cec531072ca8e62fe5409f1ed8142ab7427f312b47035acf0a9e68` |
-| Geist Mono | `front-end/public/fonts/GeistMono-Variable.woff2` | not recorded | SIL Open Font License 1.1 | `5bc6413e82be410dc057feccee55160495b999d0fe212b7b6c6499b29b8b1e4a` |
+| Geist | `front-end/public/fonts/Geist-Variable.woff2` | Geist 1.10.0 (npm package geist, dist/fonts/geist-sans/Geist-Variable.woff2; font version 1.900) | SIL Open Font License 1.1 | `67bf41ef6cef0fc7d3e1e5abe1e04e1e1d4ba0792ae2da13658b72c1b6b7c2ef` |
+| Geist Italic | `front-end/public/fonts/Geist-Italic-Variable.woff2` | Geist 1.10.0 (npm package geist, dist/fonts/geist-sans/Geist-Italic[wght].woff2; font version 1.900) | SIL Open Font License 1.1 | `8f9705d0a8cec531072ca8e62fe5409f1ed8142ab7427f312b47035acf0a9e68` |
+| Geist Mono | `front-end/public/fonts/GeistMono-Variable.woff2` | Geist 1.10.0 (npm package geist, dist/fonts/geist-mono/GeistMono-Variable.woff2; font version 1.900) | SIL Open Font License 1.1 | `a3046bc79f8898944237f1a313717eb814d269de934e00f8ab9501d473f84c6e` |
 
 ## Production dependencies (120)
 
