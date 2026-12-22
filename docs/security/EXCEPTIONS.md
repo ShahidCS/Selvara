@@ -212,6 +212,28 @@ warnings) until the owner reviews them; then `TOOLING_AUDIT_REPORT_ONLY` is remo
 - *Evidence limit:* reachability rests on call sites in the binary and dependency declarations; `vercel deploy` was not
   traced (it needs the token).
 
+**Option B (open action 2) ready to test 2026-12-22 (owner approved: staging only, behind a variable).**
+- *What.* `.github/scripts/vercel-rest-deploy.mjs` uploads the attested build through Vercel's REST API (no new
+  dependency: Node's built-in `fetch`). With `VERCEL_REST_UPLOAD=true` (repository variable) the Staging live job
+  uses it, so no Vercel CLI runs in the step that holds the token; the Staging demo job keeps the CLI in the same run,
+  for comparison. The deploy action refuses `rest` for production.
+- *How it was checked (no real token).* `vercel deploy --prebuilt` was pointed at a local mock API with a synthetic
+  token and its requests recorded; the REST upload sends the same 646 files with the same hashes, sizes and modes, and
+  the same settings (region `fra1`, crons, project settings). It leaves out what Vercel does not need to serve the
+  site: the commit author's name and email address, the commit message, the branch, and an AI-agent identifier,
+  which the CLI sends with every deploy. It refuses symlinks, paths outside the archive, missing files and any API
+  host but `api.vercel.com`.
+- *Finding: the CLI deploy is not fully the attested archive.* The API function references 548 files (about 11 MB:
+  Next.js server code and its `node_modules`) through `filePathMap`. The CLI uploads them from the runner's working
+  copy at deploy time; the attested archive holds only `.vercel/output`. They are built in the same job from the
+  same commit, so the practical risk is low, but the provenance does not cover the server-side code. In `rest` mode
+  the archive holds every uploaded file, the deploy extracts it into an empty directory, and uploads only from
+  there, so the attestation covers what is deployed.
+- *Exit test.* Enable the variable for one staging deploy; pass if the live job deploys, the alias, header smoke test
+  and readiness check pass, and the owner signs in. Then decide whether production moves to `rest` (a separate
+  change to `release.yml` and the action, with its own approval), after which the CLI runs only in the build step,
+  with no secret.
+
 ## EX-05 CSP `script-src 'unsafe-inline'`
 
 **What.** The Pages Router injects inline bootstrap scripts, so a strict CSP needs per-request nonces, which a fully
