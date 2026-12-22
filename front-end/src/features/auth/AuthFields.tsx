@@ -30,13 +30,14 @@ export const EmailField = forwardRef<HTMLInputElement, { id: string; label: stri
             value={value} onChange={(e) => { onTouch(); onChange(e.target.value); }} aria-invalid={st === "bad" ? true : undefined} aria-describedby={st === "bad" ? `${id}-err` : undefined} />
           <span className={`in-valid${st === "none" ? "" : " " + st}`} aria-hidden="true">{st === "ok" ? <Icon name="check" /> : st === "bad" ? <Icon name="alert" /> : null}</span>
         </div>
-        <p className="field help in-err" id={`${id}-err`} role="alert" style={{ color: "var(--bad-ink)", display: st === "bad" ? "block" : "none", marginTop: 6 }}>{st === "bad" ? emailMessage(value) : ""}</p>
+        <p className="errmsg in-err" id={`${id}-err`} role="alert" style={{ display: st === "bad" ? "flex" : "none", margin: "6px 0 0" }}><Icon name="alert" style={{ flex: "0 0 auto" }} /><span>{st === "bad" ? emailMessage(value) : ""}</span></p>
       </div>
     );
   });
 export const emailValid = (v: string) => EMAIL_RE.test(v.trim());
 
-/** Prototype: authErrP. */
+/** Prototype: authErrP. The shared error message: an icon with the text, never colour alone (DESIGN_SYSTEM.md). The element stays in the
+    page while empty so that a screen reader announces the message when it appears. */
 export function ErrP({ id, msg, mt = 8 }: { id: string; msg: string; mt?: number }) {
-  return <p className="field help" id={id} role="alert" style={{ color: "var(--bad-ink)", display: msg ? "block" : "none", marginTop: mt }}>{msg}</p>;
+  return <p className="errmsg" id={id} role="alert" style={{ display: msg ? "flex" : "none", margin: `${mt}px 0 0` }}><Icon name="alert" style={{ flex: "0 0 auto" }} /><span>{msg}</span></p>;
 }
