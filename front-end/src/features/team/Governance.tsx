@@ -42,7 +42,7 @@ function SettingRow({ s, canEdit, onEdit }: { s: svc.GovernanceSetting; canEdit:
         <div className="strong">{s.label}</div>
         <div style={{ margin: "2px 0" }}>{show(s.value)}{s.value === s.default ? <span style={{ color: "var(--muted)" }}> (plan default)</span> : null}</div>
         <div className="field help" style={{ margin: 0 }}>{s.help}</div>
-        <div style={{ fontSize: ".75rem", color: "var(--muted)", marginTop: 4 }}>
+        <div style={{ fontSize: "var(--type-caption-size)", color: "var(--muted)", marginTop: 4 }}>
           Plan limit: {show(s.limit)}.{s.setBy && s.setAt ? ` Last changed by ${s.setBy}, ${utcMin(s.setAt)}.` : ""}
         </div>
         {s.locked !== null ? <div style={{ marginTop: 4 }}><Chip cls="info" icon="lock">Set by Selvara</Chip> Your plan fixes this value; it cannot be changed here.</div> : null}

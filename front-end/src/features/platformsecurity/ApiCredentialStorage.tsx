@@ -31,7 +31,7 @@ export function ApiCredentialStorage() {
                 <tr key={x.id}>
                   <td className="strong">{x.title} <span className="muted num">({x.id})</span></td>
                   <td><Chip cls={cls} icon={icon}>{label}</Chip></td>
-                  <td style={{ fontSize: ".8125rem" }}>{x.text}</td>
+                  <td style={{ fontSize: "var(--type-body-sm-size)" }}>{x.text}</td>
                 </tr>
               ); })}
             </Table>

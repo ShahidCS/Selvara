@@ -61,7 +61,7 @@ export function AuditorLogSection({ L, a }: { L: LayerApi; a: any }) {
       render: (l) => <span className="strong" style={{ whiteSpace: "nowrap" }}>{l.actor}{l.onBehalfOf ? <span className="act-behalf"> on behalf of <b>{l.onBehalfOf}</b></span> : null}</span> },
     { key: "action", header: "Action", value: (l) => l.action, render: (l) => <span className="num">{l.action}</span> },
     { key: "target", header: "Target", value: (l) => l.target, render: (l) => <span style={{ display: "block", minWidth: 160, maxWidth: 320 }}>{l.target}</span> },
-    { key: "hash", header: "Hash", value: (l) => l.hash, render: (l) => <span className="num" title={l.hash} style={{ fontSize: ".75rem", color: "var(--muted)" }}>{l.hash.length > 12 ? l.hash.slice(0, 12) + "…" : l.hash}</span> },
+    { key: "hash", header: "Hash", value: (l) => l.hash, render: (l) => <span className="num" title={l.hash} style={{ fontSize: "var(--type-caption-size)", color: "var(--muted)" }}>{l.hash.length > 12 ? l.hash.slice(0, 12) + "…" : l.hash}</span> },
   ];
   return (
     <section aria-labelledby="sh-h-log" style={{ marginBottom: 18 }}>

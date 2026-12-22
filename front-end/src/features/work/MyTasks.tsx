@@ -51,10 +51,10 @@ export default function MyTasks({ role }: { role: string }) {
                     <li key={t.id} style={row} data-kind={t.kind}>
                       <div style={{ minWidth: 0 }}>
                         <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}><Chip cls={CHIP[t.kind] ?? "neutral"}>{KIND_LABEL[t.kind]}</Chip><span style={{ fontWeight: 600 }}>{t.title}</span></div>
-                        <div className="sub" style={{ fontSize: ".75rem", marginTop: 2 }}>{t.detail}</div>
+                        <div className="sub" style={{ fontSize: "var(--type-caption-size)", marginTop: 2 }}>{t.detail}</div>
                       </div>
                       <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
-                        <span style={{ fontSize: ".75rem", fontWeight: 600, whiteSpace: "nowrap", color: late ? "var(--bad-ink)" : "var(--muted)", display: "inline-flex", gap: 4, alignItems: "center" }}>{late ? <Icon name="alert" /> : null}{dueText(t, today)}</span>
+                        <span style={{ fontSize: "var(--type-label-sm-size)", fontWeight: 600, whiteSpace: "nowrap", color: late ? "var(--bad-ink)" : "var(--muted)", display: "inline-flex", gap: 4, alignItems: "center" }}>{late ? <Icon name="alert" /> : null}{dueText(t, today)}</span>
                         {t.path ? <button className="btn btn-primary sm" onClick={() => go(t.path!)}>{BUTTON[t.kind] ?? "Open"}</button>
                           : t.own ? <button className="btn btn-primary sm" onClick={() => openOwned(L, t.own!)} aria-label={`Update: ${t.title}`}>Update</button> : null}
                       </div>
@@ -65,13 +65,13 @@ export default function MyTasks({ role }: { role: string }) {
             ) : null}
             {a.acks.length ? (
               <>
-                <h3 style={{ fontSize: ".8125rem", margin: "12px 16px 0", color: "var(--muted)" }}>Policies to acknowledge</h3>
+                <h3 style={{ fontSize: "var(--type-body-sm-size)", margin: "12px 16px 0", color: "var(--muted)" }}>Policies to acknowledge</h3>
                 <ul style={{ listStyle: "none", margin: 0, padding: "0 16px" }} aria-label="Policies to acknowledge">
                   {a.acks.map((t) => (
                     <li key={t.id} style={row}>
                       <div style={{ minWidth: 0 }}>
                         <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}><Chip cls="neutral">Acknowledge</Chip><span style={{ fontWeight: 600 }}>{t.title}</span></div>
-                        <div className="sub" style={{ fontSize: ".75rem", marginTop: 2 }}>Read the published policy and acknowledge it.</div>
+                        <div className="sub" style={{ fontSize: "var(--type-caption-size)", marginTop: 2 }}>Read the published policy and acknowledge it.</div>
                       </div>
                       <button className="btn btn-primary sm" onClick={() => void ack(t)}>Acknowledge</button>
                     </li>

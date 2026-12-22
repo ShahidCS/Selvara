@@ -113,10 +113,10 @@ export default function ReportsModule() {
                 {!SCHED_PACKS.length ? <tr><td colSpan={4} style={{ color: "var(--muted)" }}>No packs are scheduled yet.</td></tr> : null}
                 {SCHED_PACKS.map((r, i) => (
                   <tr key={r.id ?? i}>
-                    <td><div className="strong">{r.name}</div><div style={{ fontSize: ".75rem", color: "var(--muted)" }}>To {r.recip}</div>{r.external ? <div style={{ fontSize: ".75rem", color: "var(--muted)" }}>External · approved{r.approvedBy ? " by " + r.approvedBy : ""}</div> : null}
+                    <td><div className="strong">{r.name}</div><div style={{ fontSize: "var(--type-caption-size)", color: "var(--muted)" }}>To {r.recip}</div>{r.external ? <div style={{ fontSize: "var(--type-caption-size)", color: "var(--muted)" }}>External · approved{r.approvedBy ? " by " + r.approvedBy : ""}</div> : null}
                       {r.held?.length ? <div className="field help" style={{ margin: "4px 0 0", display: "flex", gap: 4, alignItems: "flex-start", color: "var(--bad-ink)" }}><Icon name="alert" /><span>Held: {r.held.join(", ")} {r.held.length === 1 ? "is" : "are"} not on a verified company domain. Not sent until it is scheduled again.</span></div> : null}</td>
-                    <td>{r.freq}{r.detail ? <div style={{ fontSize: ".75rem", color: "var(--muted)" }}>{r.detail}</div> : null}</td>
-                    <td style={{ fontSize: ".75rem", whiteSpace: "nowrap" }}>{r.next}</td>
+                    <td>{r.freq}{r.detail ? <div style={{ fontSize: "var(--type-caption-size)", color: "var(--muted)" }}>{r.detail}</div> : null}</td>
+                    <td style={{ fontSize: "var(--type-caption-size)", whiteSpace: "nowrap" }}>{r.next}</td>
                     <td className="r"><button className="btn btn-ghost sm" disabled={!can} title={why ?? `Remove the schedule for ${r.name}`} onClick={() => unschedule(i)} aria-label={`Remove schedule for ${r.name}`}><Icon name="trash" /></button></td>
                   </tr>
                 ))}
@@ -129,7 +129,7 @@ export default function ReportsModule() {
             <Table cols={[{ t: "Domain" }, { t: "Verified" }, { t: "" }]}>
               {!COMPANY_DOMAINS.length ? <tr><td colSpan={3} style={{ color: "var(--muted)" }}>No verified domains yet. Until one is verified, every email address counts as outside the company.</td></tr> : null}
               {COMPANY_DOMAINS.map((d) => (
-                <tr key={d.domain}><td className="strong">{d.domain}</td><td style={{ fontSize: ".75rem" }}>Requested by {d.requestedBy}, approved by {d.approvedBy}</td>
+                <tr key={d.domain}><td className="strong">{d.domain}</td><td style={{ fontSize: "var(--type-caption-size)" }}>Requested by {d.requestedBy}, approved by {d.approvedBy}</td>
                   <td className="r"><button className="btn btn-ghost sm" disabled={!canDomains} title={domainsWhy ?? `Remove ${d.domain}`} aria-label={`Remove ${d.domain}`} onClick={() => L.openModal("Remove company domain", <DomainRemoveForm L={L} domain={d.domain} />)}><Icon name="trash" /></button></td></tr>
               ))}
             </Table>

@@ -29,8 +29,9 @@ describe("EDGE-13: type sizes in rem", () => {
 
   it("the body size, the help-text token and the top bar height are rem", () => {
     const css = fs.readFileSync(path.join(SRC, "styles/portal.css"), "utf8");
-    expect(css).toMatch(/body\{[^}]*font-size:\.875rem/);
-    expect(css).toMatch(/--fs-help:\.8125rem/);
+    // Both are role tokens (SEL-TYP-001), which tests/unit/typography.test.ts requires to be rem.
+    expect(css).toMatch(/body\{[^}]*font-size:var\(--type-body-md-size\)/);
+    expect(css).toMatch(/--fs-help:var\(--type-body-sm-size\)/);
     expect([...css.matchAll(/--topbar-h:([^;}]+)/g)].map((m) => m[1])).toEqual(["3.5rem", "3.75rem"]);
   });
 });

@@ -39,7 +39,7 @@ export function QuestionnaireAnswers({ q, onEdit, onMandatory }: { q: any; onEdi
         return (
           <li key={x.n} id={answerAnchor(x.n)} tabIndex={-1} style={{ padding: "10px 0", borderTop: x.n === list[0].n ? undefined : "1px solid var(--line)", scrollMarginTop: 80 }}>
             <div style={{ display: "flex", gap: 8, alignItems: "baseline", flexWrap: "wrap" }}>
-              <span className="num" style={{ color: "var(--muted)", fontSize: ".75rem" }}>Q{x.n}</span>
+              <span className="num" style={{ color: "var(--muted)", fontSize: "var(--type-caption-size)" }}>Q{x.n}</span>
               <span className="strong" style={{ flex: "1 1 240px", minWidth: 0 }}>{x.q}</span>
               {x.mandatory ? <MandatoryChip /> : null}
               <SourceChip x={x} />

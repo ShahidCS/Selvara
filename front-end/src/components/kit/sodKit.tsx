@@ -34,7 +34,7 @@ function DecideForm({ a, decision, review }: { a: Approval; decision: Decision; 
   return (
     <>
       <div>
-        <p style={{ margin: "0 0 8px", fontSize: ".8125rem" }}>{VERB[decision]}: <strong>{a.title}</strong></p>
+        <p style={{ margin: "0 0 8px", fontSize: "var(--type-body-sm-size)" }}>{VERB[decision]}: <strong>{a.title}</strong></p>
         <p className="field help" style={{ margin: "0 0 10px" }}>Requested by {a.requestedBy} · {a.id}. {decision === "approve" ? (a.needs > 1 ? `Needs ${a.needs} different approvers (${a.approvals.length} recorded).` : "Your decision is recorded in the audit log with your name and reason.") : decision === "reject" ? "The change will not be applied." : "Withdrawing is not a rejection."}</p>
         {/* What is being approved, read before deciding: it takes the first focus, above the reason (B3). */}
         {review && decision !== "withdraw" ? (
@@ -75,8 +75,8 @@ export function ApprovalsPanel({ prefix, title = "Pending approvals", review }: 
           return (
             <div key={a.id} style={{ display: "flex", flexWrap: "wrap", gap: 10, alignItems: "center", padding: "9px 0", borderTop: "1px solid var(--line)" }}>
               <div style={{ flex: "1 1 260px", minWidth: 0 }}>
-                <div style={{ fontWeight: 600, fontSize: ".8125rem", overflowWrap: "anywhere" }}>{a.title}</div>
-                <div style={{ fontSize: ".75rem", color: "var(--muted)" }}>{a.id} · requested by {a.requestedBy} · {a.approvals.length}/{a.needs} approval{a.needs > 1 ? "s" : ""}{a.approvals.length ? " (" + a.approvals.map((x) => x.by).join(", ") + ")" : ""}{a.decidedReason ? " · " + a.decidedReason : ""}</div>
+                <div style={{ fontWeight: 600, fontSize: "var(--type-label-md-size)", overflowWrap: "anywhere" }}>{a.title}</div>
+                <div style={{ fontSize: "var(--type-caption-size)", color: "var(--muted)" }}>{a.id} · requested by {a.requestedBy} · {a.approvals.length}/{a.needs} approval{a.needs > 1 ? "s" : ""}{a.approvals.length ? " (" + a.approvals.map((x) => x.by).join(", ") + ")" : ""}{a.decidedReason ? " · " + a.decidedReason : ""}</div>
                 {isPending && why ? <div className="field help" style={{ margin: "3px 0 0" }}>{why}</div> : null}
               </div>
               {statusChip(a.status)}

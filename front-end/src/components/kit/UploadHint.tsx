@@ -18,7 +18,7 @@ export const uploadProblem = (file: { name: string; size: number }, surface: Upl
 export function UploadHint({ surface, maxBytes, id, note, compact }: { surface: UploadSurface; maxBytes?: number; id?: string; note?: string; compact?: boolean }) {
   const limit = useUploadLimit(); const max = maxBytes ?? limit;
   return (
-    <span id={id} className={compact ? "upload-hint" : "field help upload-hint"} data-testid="upload-hint" style={compact ? { fontSize: ".75rem", color: "var(--muted)" } : { display: "block" }}>
+    <span id={id} className={compact ? "upload-hint" : "field help upload-hint"} data-testid="upload-hint" style={compact ? { fontSize: "var(--type-caption-size)", color: "var(--muted)" } : { display: "block" }}>
       Allowed: {typesText(surface)}; up to {sizeText(max)}.{note ? ` ${note}` : ""}
     </span>
   );
