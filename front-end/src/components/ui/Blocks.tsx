@@ -54,7 +54,7 @@ export function Table({ cols, children, minw, label }: { cols: Col[]; children: 
 /* Record and form pages (those with `back`) show who else has the record open. */
 /** The page header's action area, where a form's actions are placed (FormActions). */
 export const PageActsSlot = createContext<HTMLElement | null>(null);
-export function Page({ mod, title, sub, acts, back, status, eyebrow, children }: { mod?: string; title?: string; sub?: ReactNode; acts?: ReactNode; /** A small line above the title (the date on the Overview). */ eyebrow?: string; /** Record pages: a link back to the list, shown above the title. */ back?: { href: string; label: string }; /** Record pages: the status chip, shown beside the title. */ status?: ReactNode; children: ReactNode }) {
+export function Page({ mod, title, sub, acts, back, status, eyebrow, rid, children }: { mod?: string; /** Record pages: the record's own ID, shown as a tag beside the title; the title then runs to two lines at most (the full title is its tooltip). The line under the title carries only what the Details card does not. */ rid?: string; title?: string; sub?: ReactNode; acts?: ReactNode; /** A small line above the title (the date on the Overview). */ eyebrow?: string; /** Record pages: a link back to the list, shown above the title. */ back?: { href: string; label: string }; /** Record pages: the status chip, shown beside the title. */ status?: ReactNode; children: ReactNode }) {
   const [t, s] = mod ? TITLE[mod] || ["", ""] : ["", ""];
   const T = title ?? t, S = sub ?? s;
   // R29: a form's actions (Cancel, Save, Create) render here, in the header that stays in view while the form scrolls
@@ -66,7 +66,7 @@ export function Page({ mod, title, sub, acts, back, status, eyebrow, children }:
     <div className="page">
       <div className="page-head">
         {back ? <Link className="back-round" href={back.href} aria-label={`Back to ${back.label}`} title={`Back to ${back.label}`}><Icon name="back" /></Link> : null}
-        <div className="pt">{eyebrow ? <div className="page-eyebrow">{eyebrow}</div> : null}{status ? <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}><h1>{T}</h1>{status}</div> : <h1>{T}</h1>}{S ? <div className="sub">{S}</div> : null}</div>
+        <div className="pt">{eyebrow ? <div className="page-eyebrow">{eyebrow}</div> : null}{rid ? <div className="rec-head"><span className="tag num rec-id">{rid}</span><h1 className="rec-title" title={T}>{T}</h1>{status}</div> : status ? <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}><h1>{T}</h1>{status}</div> : <h1>{T}</h1>}{S ? <div className="sub">{S}</div> : null}</div>
         <div className="acts" ref={setSlot} hidden={!acts && !hasFormActs}>{acts}</div>
       </div>
       {back ? <Presence /> : null}

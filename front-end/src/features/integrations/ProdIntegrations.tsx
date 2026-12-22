@@ -168,7 +168,7 @@ function ConnectionPage({ id }: { id: string }) {
   ];
   const setup = c.status === "Setting up" || c.status === "Pending approval" || c.status === "Not approved";
   return (
-    <Page title={c.label} sub={`${c.name} · ${c.type} · ${c.id}`} back={back} acts={<><HealthOf c={c} />
+    <Page title={c.label} rid={c.id} sub={`${c.name} · ${c.type}`} back={back} acts={<><HealthOf c={c} />
       {c.status === "Connected" ? <><button className="btn btn-secondary" onClick={sync}><Icon name="refresh" />Sync now</button><button className="btn btn-ghost" onClick={disconnect}><Icon name="x" />Disconnect</button></> : null}
       {setup ? <button className="btn btn-ghost" onClick={disconnect}><Icon name="x" />Cancel setup</button> : null}</>}>
       <div className="scroll" style={{ flex: "1 1 auto" }}><div style={{ display: "flex", flexDirection: "column", gap: 14, paddingRight: 2 }}>

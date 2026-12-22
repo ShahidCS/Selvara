@@ -41,7 +41,7 @@ export function ControlDetail({ id }: { id: string }) {
   const excs = svc.exceptionsOf(c);
 
   return (
-    <Page title={c.title} sub={`${c.id}, ${c.domain}, owner ${c.owner}`} back={back} acts={<>
+    <Page title={c.title} rid={c.id} back={back} acts={<>
       {c.custom ? <span className="tag">Custom</span> : null}
       <ExportMenu of={c.id} items={[{ label: "Export workpaper", run: () => ctrlWorkpaper(L, id) }]} />
       <RowActions of={c.id} actions={[

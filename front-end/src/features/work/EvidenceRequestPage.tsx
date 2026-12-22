@@ -68,7 +68,7 @@ export function EvidenceRequestPage({ id }: { id: string }) {
     run: async (reason) => { await removeAuditorFromRequest(id, c, reason); return `${c.name} removed from ${id}`; } });
 
   return (
-    <Page title={x.title} sub={`${x.id}, requested by ${x.requester}, assigned to ${x.assignee}`} back={back} status={<ErStatusChip s={x.status} />} acts={<>
+    <Page title={x.title} rid={x.id} sub={`Requested by ${x.requester}, assigned to ${x.assignee}`} back={back} status={<ErStatusChip s={x.status} />} acts={<>
       {you.requester ? <button className="btn btn-secondary" disabled={!!reWhy} title={reWhy || undefined} onClick={reassign}><Icon name="user" />Reassign</button> : null}
       {you.requester || adminCancel ? <button className="btn btn-ghost" disabled={!!caWhy} title={caWhy || undefined} onClick={cancel}><Icon name="x" />Cancel request</button> : null}
       {coAdmin ? <button className="btn btn-secondary" disabled={!!addWhy} title={addWhy || undefined} onClick={addAuditor}><Icon name="user" />Add auditor</button> : null}

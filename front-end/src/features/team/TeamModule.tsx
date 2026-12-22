@@ -26,6 +26,8 @@ import { ExportPermissions } from "./ExportPermissions";
 import { VendorRules } from "./VendorRules";
 import { PolicyWindow } from "./PolicyWindow";
 
+/** The Ownership column names the role in its header, so the chip is the short word; sorting and export use the full label. */
+const OWNERSHIP_SHORT = { owner: "Owner", deputy: "Deputy" } as const;
 const NONE = <span style={{ color: "var(--muted)" }} aria-label="None">–</span>;
 
 const VIEWS: [string, string][] = [["members", "Members"], ["settings", "Review cycles & SLAs"], ["gates", "Approvers & baseline"], ["perms", "Permissions"], ["exports", "Export permissions"], ["vendors", "Vendor rules"], ["policies", "Policy approvals"], ["rules", "Automation rules"], ["retention", "Data retention"]];
@@ -62,8 +64,8 @@ function TeamTabs() {
   const memberCols: DTColumn<Member>[] = [
     { key: "name", header: "Member", value: (p) => p.name, locked: true, render: (p) => <span className="person"><Avatar name={p.name} /><span className="strong">{p.name}</span></span> },
     { key: "title", header: "Job title", grow: false, value: (p) => p.role, render: (p) => p.role },
-    { key: "role", header: "Workspace role", width: 150, value: (p) => memberRole(p), render: (p) => memberRole(p) },
-    { key: "ownership", header: "Ownership", width: 150, value: (p) => { const d = demoDesignation(p); return d ? DESIGNATION_LABEL[d] : ""; }, render: (p) => { const d = demoDesignation(p); return d ? <Chip cls={d === "owner" ? "ok" : "info"} icon="shieldcheck">{DESIGNATION_LABEL[d]}</Chip> : NONE; } },
+    { key: "role", header: "Workspace role", value: (p) => memberRole(p), render: (p) => memberRole(p) },
+    { key: "ownership", header: "Ownership", width: 120, value: (p) => { const d = demoDesignation(p); return d ? DESIGNATION_LABEL[d] : ""; }, render: (p) => { const d = demoDesignation(p); return d ? <Chip cls={d === "owner" ? "ok" : "info"} icon="shieldcheck">{OWNERSHIP_SHORT[d]}</Chip> : NONE; } },
     { key: "mfa", header: "MFA", width: 120, value: (p) => (p.mfa ? "Enrolled" : "No MFA"), render: (p) => (p.mfa ? <Chip cls="ok" icon="check">Enrolled</Chip> : <Chip cls="neutral" icon="dot">No MFA</Chip>) },
     { key: "status", header: "Status", width: 110, value: () => "Active", render: () => <StatusChip s="Active" /> },
     { key: "act", header: "Actions", align: "end", locked: true, render: (p) => (manage ? (sodReason("nobody changes their own role", p.name)

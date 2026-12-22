@@ -33,7 +33,7 @@ export function TestDetail({ id }: { id: string }) {
   const off = async () => { try { await svc.deactivateTest(id); wsLog("test.deactivated", id, "Control"); L.toast("Test deactivated"); go("/ws/controls"); bumpData(); } catch (e) { L.toast(uiMessage(e), false); } };
 
   return (
-    <Page title={t.name} sub={`${t.id}, ${t.source}`} back={back} acts={<>
+    <Page title={t.name} rid={t.id} back={back} acts={<>
       {API_ON ? <button className="btn btn-primary" {...dis(runWhy || (at ? INTEGRATION_RESULT_BLOCK : null))} onClick={() => L.openModal("Record a result", (close) => <ResultForm id={t.id} close={close} />)}><Icon name="check" />Record result</button> : null}
       <button className="btn btn-secondary" {...dis(runWhy)} onClick={run}><Icon name="refresh" />Run now</button>
       {API_ON && !at ? <button className="btn btn-secondary" {...dis(manageWhy)} onClick={() => L.openModal("Test frequency", (close) => <FrequencyForm id={t.id} current={t.cadence} close={close} />)}><Icon name="clock" />Frequency</button> : null}

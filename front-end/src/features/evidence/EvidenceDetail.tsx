@@ -65,7 +65,7 @@ export function EvidenceDetail({ id }: { id: string }) {
   const btn = (label: string, icon: string, why: string | null, onClick: () => void, cls = "btn-ghost", size = "sm") => <button className={`btn ${cls}${size ? " " + size : ""}`} disabled={!!why} title={why || undefined} onClick={onClick}><Icon name={icon} />{label}</button>;
 
   return (
-    <Page title={e.name} sub={`${e.id}, ${e.type}, v${e.ver}`} back={back} acts={<>
+    <Page title={e.name} rid={e.id} back={back} acts={<>
       {!writeWhy && !e.reviewer?.name && rv.status === "Pending review" ? btn("Assign reviewer", "user", null, assignReviewer, "btn-secondary", "") : null}
       {btn("Edit", "edit", writeWhy, () => go(`/ws/evidence/${encodeURIComponent(id)}/edit`), "btn-secondary", "")}
       {btn("Request deletion", "trash", delWhy, () => L.openModal("Request deletion", (close) => <DeleteEvidence id={id} close={close} />), "btn-ghost", "")}

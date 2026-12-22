@@ -7,6 +7,7 @@
 import {
   endOfLocalDay, CONTROL_STATUSES, EXCEPTION_TTL_H, FW_KINDS, FW_MAX_LINES, TEST_RESULTS, attestBlock, decideExceptionBlock, exceptionInputBlock, exceptionStateOf, fwAddBlock,
   fwAdminBlock, fwIdFor, fwNaBlock, independentEvidence, INTEGRATION_DEACTIVATE_BLOCK, INTEGRATION_RESULT_BLOCK, isIntegrationTest, isoDayOf, isTestFrequency, manageControlsBlock, nextDueOf, passEvidenceBlock, sampleBlock, TEST_EVIDENCE_BLOCK, TEST_SIGNOFF_SELF, evidenceExpired, requestExceptionBlock, runTestsBlock, setStatusBlock, statusFromTests, textBlock,
+  controlTitleBlock,
 } from "@/lib/rulesWs";
 import { approvalBlock, reasonBlock } from "@/lib/rules";
 import { settingOf } from "@/lib/governance";
@@ -287,7 +288,7 @@ export function assuranceRoutes(h: WsHelpers) {
   const ctrlData = wsRoute(h, "controls", async (d, _r, c) => { const members = await membersOf(d, c.actor); return ok(await tx(d, c, (t) => controlsData(t, members))); });
   const ctrlCreate = wsRoute(h, "controls", async (d, r, c) => {
     refuse(manageControlsBlock(c.actor.role));
-    const title = txt(r.body.title, 200); if (!title) invalid("Control title is required.");
+    const title = txt(r.body.title, 200); { const bad = controlTitleBlock(title); if (bad) invalid(bad); } // longer titles are refused, never cut short
     const domain = CONTROL_DOMAINS.includes(str(r.body.domain, 40)) ? str(r.body.domain, 40) : CONTROL_DOMAINS[0];
     const owner = await memberRef(d, c.actor, { id: r.body.ownerId, name: r.body.owner });
     return tx(d, c, async (t) => {

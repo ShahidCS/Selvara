@@ -199,7 +199,7 @@ export function AiDetail({ id }: { id: string }) {
     );
   }
   return (
-    <Page title={a.name} sub={`${a.id} · ${a.purpose}`} back={back} acts={<><AiEuChip c={a.euClass} /><AiGuardChip g={a.guardrail} /><StatusChip s={a.status} /></>}>
+    <Page title={a.name} rid={a.id} sub={a.purpose} back={back} acts={<><AiEuChip c={a.euClass} /><AiGuardChip g={a.guardrail} /><StatusChip s={a.status} /></>}>
       <div className="card">
         <div className="c-body scroll" id="aiDBody">{tabs}<RecordStamps stamps={stampsOf("ai-system", a, API_ON)} /><div style={{ maxWidth: 860 }}>{body}</div></div>
       </div>

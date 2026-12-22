@@ -1,4 +1,5 @@
 import { inAuditorScope } from "@/services/audits";
+import { CONTROL_TITLE_MAX } from "@/lib/rulesWs";
 import { MemberSelect, myMemberId, useMembers } from "@/components/kit/MemberSelect";
 import { API_ON } from "@/lib/rbac";
 import { useEffect, useRef, useState, type FormEvent } from "react";
@@ -48,7 +49,7 @@ export function ControlFormPage() {
     <Page title="Add custom control" sub="Then map it to frameworks and attach tests from its page." back={back}>
       <div className="scroll rec-scroll"><form className="rec-form" onSubmit={submit} noValidate>
         <FormSection n={1} title="Control" note="What the control is and where it sits.">
-          <div className="field"><label htmlFor="cc-title">Control title <Req /></label><input ref={ref} className="input" id="cc-title" maxLength={200} placeholder="e.g. Secrets rotated every 90 days" value={title} onChange={(e) => setTitle(e.target.value)} aria-invalid={!!err} aria-describedby={err ? "cc-err" : undefined} />{err ? <FormMessage id="cc-err">{err}</FormMessage> : null}</div>
+          <div className="field"><label htmlFor="cc-title">Control title <Req /></label><input ref={ref} className="input" id="cc-title" maxLength={CONTROL_TITLE_MAX} placeholder="e.g. Secrets rotated every 90 days" value={title} onChange={(e) => setTitle(e.target.value)} aria-invalid={!!err} aria-describedby={err ? "cc-err" : "cc-title-help"} /><p className="field help" id="cc-title-help">{title.trim().length} of {CONTROL_TITLE_MAX} characters. A short title reads whole in lists and in the record&rsquo;s header.</p>{err ? <FormMessage id="cc-err">{err}</FormMessage> : null}</div>
           <div className="field"><label htmlFor="cc-dom">Domain</label><Select id="cc-dom" value={dom} onChange={(e) => setDom(e.target.value)}>{svc.CONTROL_DOMAINS.map((d) => <option key={d}>{d}</option>)}</Select></div>
         </FormSection>
         <FormSection n={2} title="Ownership" note="The owner attests to the control and can change its status when no test applies.">

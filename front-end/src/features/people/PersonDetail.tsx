@@ -26,7 +26,7 @@ export function PersonDetail({ id }: { id: string }) {
   const roleWhy = svc.whyCannotRequestMfaReset(); // GAP-039
   const self = sodReason("self-service MFA reset is not allowed, ask another admin", p.name); const selfOff = sodReason("you cannot offboard yourself", p.name);
   return (
-    <Page title={p.name} sub={`${p.role}, ${p.dept}`} back={back} acts={<>
+    <Page title={p.name} back={back} acts={<>
       {p.mfa ? <Chip cls="ok" icon="check">MFA enrolled</Chip> : <Chip cls="neutral" icon="dot">No MFA</Chip>}<Chip cls="neutral" icon="user">{p.employment}</Chip>
       {canAct ? <>
         <button className="btn btn-ghost" disabled={!!roleWhy || !p.mfa || !!self} title={roleWhy || self || (p.mfa ? undefined : noMfa)} onClick={() => resetMfa(id)}><Icon name="refresh" />Reset MFA</button>

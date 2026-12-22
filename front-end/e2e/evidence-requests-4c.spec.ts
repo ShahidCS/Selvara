@@ -42,7 +42,7 @@ test("an external auditor requests evidence within their engagement and sees it 
   await p.waitForURL(/\/ws\/evidence\/ER-\d+$/); const mine = idOf(p);
   await expect(heading(p)).toHaveText(/^Evidence for GOV-1 /);
   await expect(status(p)).toContainText("Open");
-  await expect(p.getByRole("main")).toContainText("requested by Morgan Blake, assigned to Priya Nair");
+  await expect(p.getByRole("main")).toContainText("Requested by Morgan Blake, assigned to Priya Nair");
   // their list: only the request they made
   await nextPush(p, "/ws/evidence");
   await p.getByRole("tab", { name: "Requests" }).click();
@@ -58,7 +58,7 @@ test("an external auditor requests evidence within their engagement and sees it 
   // the assignee answers it as any request
   await switchTo(p, "Priya Nair");
   await nextPush(p, `/ws/work/${mine}`);
-  await expect(p.getByRole("main")).toContainText("requested by Morgan Blake");
+  await expect(p.getByRole("main")).toContainText("Requested by Morgan Blake");
   expect(s.errors).toEqual([]);
   await s.close();
 });

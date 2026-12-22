@@ -42,7 +42,7 @@ export function IssueDetail({ id }: { id: string }) {
   const step = Math.max(0, svc.ISSUE_STATUSES.indexOf(i.status));
 
   return (
-    <Page title={i.title} sub={`${i.id}, owner ${i.owner}`} back={back} acts={<>
+    <Page title={i.title} rid={i.id} back={back} acts={<>
       <StatusChip s={i.sev} /><StatusChip s={i.status} />
       <button className="btn btn-ghost" {...dis(writeWhy)} onClick={() => go(`/ws/issues/${encodeURIComponent(id)}/edit`)}><Icon name="edit" />Edit</button>
       <button className="btn btn-ghost" {...dis(delWhy)} onClick={() => openDelete(L, id, () => go("/ws/issues"))}><Icon name="trash" />Delete</button>

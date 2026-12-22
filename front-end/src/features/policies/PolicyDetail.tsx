@@ -69,7 +69,7 @@ export function PolicyDetail({ id }: { id: string }) {
   }));
 
   return (
-    <Page title={p.name} sub={`${p.id}${live ? `, published v${live.ver}` : ", not published yet"}`} back={back} acts={<PolicyStatusChip s={state} />}>
+    <Page title={p.name} rid={p.id} back={back} acts={<PolicyStatusChip s={state} />}>
       <RecordTabs kind="policy" id={id} stamps={stampsOf("policy", p, API_ON)}>
       <div className="scroll rec-scroll">
         {open.map((x: svc.PolicyException) => {

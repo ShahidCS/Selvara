@@ -73,6 +73,15 @@ describe("GAP-001: the board pack is not recorded for an External Auditor", () =
   });
 });
 
+describe("control titles", () => {
+  it("a custom control's title over 80 characters is refused, never cut short; 80 is accepted", async () => {
+    const { jordan } = await company();
+    const long = await call("POST", "ws/controls", { title: "x".repeat(81), domain: "Governance", ownerId: jordan.id }, jordan.cookie);
+    expect([long.status, body<{ error: string }>(long).error]).toEqual([400, "Control title: 80 characters at most (this one has 81)."]);
+    expect((await call("POST", "ws/controls", { title: "x".repeat(80), domain: "Governance", ownerId: jordan.id }, jordan.cookie)).status).toBeLessThan(300);
+  });
+});
+
 describe("GAP-004 and GAP-008: export entries come from the server's records, within the person's scope", () => {
   const reqs = (FW_REQS as unknown as Record<string, { r: string[][] }>).iso27001.r.map((r) => r[0]);
   async function mapped() {

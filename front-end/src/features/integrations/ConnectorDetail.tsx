@@ -12,7 +12,7 @@ export function ConnectorDetail({ name }: { name: string }) {
   const r = svc.intFind(name);
   if (!r) return <Page title="Connector not found" back={back}><Empty icon="access" title="No such connector">There is no connector called &ldquo;{name}&rdquo;.</Empty></Page>;
   return (
-    <Page title={r.name} sub={`${r.cat}, ${r.type}`} back={back} acts={<>
+    <Page title={r.name} back={back} acts={<>
       {manage ? (r.status === "Connected" ? (<>
         <button className="btn btn-secondary" onClick={() => act.sync(r.name)}><Icon name="refresh" />Sync now</button>
         <button className="btn btn-ghost" onClick={() => act.disconnect(r.name)}><Icon name="x" />Disconnect</button>

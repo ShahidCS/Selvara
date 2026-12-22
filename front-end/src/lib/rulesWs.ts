@@ -48,6 +48,9 @@ export const fwNaBlock = (reason: string): string | null =>
   reason.trim().length >= FW_NA_MIN ? null : "Justify why it does not apply (at least 15 characters); auditors review this.";
 export const FW_KINDS = ["Standard", "Framework", "Regulation"] as const;
 export const FW_MAX_LINES = 300;
+/** A control's title: short enough to read whole in a record's header (two lines) and in a register row. Applies to new and edited titles. */
+export const CONTROL_TITLE_MAX = 80;
+export const controlTitleBlock = (title: string): string | null => (!title.trim() ? "Control title is required." : title.trim().length > CONTROL_TITLE_MAX ? `Control title: ${CONTROL_TITLE_MAX} characters at most (this one has ${title.trim().length}).` : null);
 /** The id a new framework gets: the template's id, or custom- and a slug of its short name. */
 export const fwIdFor = (short: string, template?: string | null) => template || "custom-" + short.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
 export function fwAddBlock(f: { short: string; exists: boolean; lines: string[] }): string | null {

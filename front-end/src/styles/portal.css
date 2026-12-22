@@ -887,6 +887,9 @@ aside#sidebar{background:var(--glass-chrome);-webkit-backdrop-filter:var(--glass
 .tbl .dt-act{width:52px;padding-inline-start:0}
 /* the selected row. Named dt-sel: a bare "sel" is the Select wrapper's class (display:block), which took a selected row out of the table's layout */
 .tbl tbody tr.dt-sel td,.tbl tbody tr.dt-sel:hover td{background:var(--accent-weak)}
+/* selected rows next to each other keep a gap, so each reads as its own row: every cell carries the border (no height change on selecting) */
+.tbl.dt-fixed tbody td{border-block:2px solid transparent;padding-block:calc(var(--cell-y,11px) - 2px)}
+.tbl.dt-fixed tbody tr.dt-sel td{border-block-color:var(--surface);background-clip:padding-box}
 .tbl tbody tr:focus-visible{outline-offset:-2px}
 .dt-empty{text-align:center;padding:28px 14px!important;color:var(--muted)}
 .dt-foot{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:10px 14px;border-top:1px solid var(--line)}
@@ -1125,6 +1128,13 @@ main#content{background:var(--surface);margin:0 8px 8px 0;border-radius:0 0 var(
 @media (max-width:760px){.page{padding:10px 14px 18px}}
 .page-head h1{font-size:var(--type-headline-lg-size);font-weight:300;letter-spacing:-.02em;line-height:1.15}
 .page-head .sub{font-size:.8125rem;margin-top:4px}
+/* a record's header: its ID as a tag, then the title at a size that holds two lines beside the actions; a longer title ends in an ellipsis */
+.rec-head{display:flex;align-items:flex-start;gap:10px;min-width:0}
+.rec-head>.rec-id{flex:0 0 auto;margin-top:.3rem;white-space:nowrap}
+.page-head h1.rec-title{font-size:var(--type-headline-md-size);font-weight:400;line-height:1.25;letter-spacing:-.01em;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;overflow:hidden;min-width:0;overflow-wrap:anywhere}
+.rec-head>.chip{flex:0 0 auto;margin-top:.25rem}
+.page-head:has(.rec-head) .pt{flex:1 1 20rem}
+:root[data-text="large"] .page-head h1.rec-title{-webkit-line-clamp:unset;line-clamp:unset;display:block}
 .page-head .acts{align-self:flex-end}
 .card{border-radius:var(--radius-panel);border-color:var(--line);box-shadow:none}
 .kpi{border-radius:var(--radius-panel);box-shadow:none}
