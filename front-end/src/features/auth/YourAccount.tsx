@@ -306,7 +306,7 @@ function AddAppFlow({ close, email, replaces, recovery, needCode = true }: { clo
   );
   return (
     <form onSubmit={start} noValidate>
-      <p style={{ margin: "0 0 10px", fontSize: "var(--type-body-sm-size)", lineHeight: 1.5 }}>{recovery ? "Enter your password and one of your recovery codes. Your current authenticator apps are removed, and you set up a new one." : replaces ? `Enter your password and a current code to replace ${replaces.label}. It stops working once the new app is confirmed.` : askCode ? "Enter your password and a current code from an authenticator app you already use." : "Enter your password to add an authenticator app."}</p>
+      <p style={{ margin: "0 0 10px", fontSize: "var(--type-body-sm-size)", lineHeight: "var(--type-body-sm-lh)" }}>{recovery ? "Enter your password and one of your recovery codes. Your current authenticator apps are removed, and you set up a new one." : replaces ? `Enter your password and a current code to replace ${replaces.label}. It stops working once the new app is confirmed.` : askCode ? "Enter your password and a current code from an authenticator app you already use." : "Enter your password to add an authenticator app."}</p>
       {recovery ? null : <div className="field"><label htmlFor="aa-label">Name for the new app (optional)</label><input className="input" id="aa-label" maxLength={40} placeholder="For example: Work phone" value={label} onChange={(e) => setLabel(e.target.value)} /></div>}
       <PwField id="aa-pw" label="Password" ac="current-password" value={pw} onChange={setPw} invalid={!!err} describedBy={err ? "aa-err" : undefined} />
       {askCode ? <div className="field"><label htmlFor="aa-code">{recovery ? "Recovery code" : "Current 6-digit code"}</label>

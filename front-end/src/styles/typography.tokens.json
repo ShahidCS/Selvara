@@ -1,6 +1,6 @@
 {
   "$description": "Selvara typography tokens (SEL-TYP-001). The single source for the type roles: edit this file, then run `node scripts/generate-typography.mjs` from front-end/ to regenerate src/styles/typography.css. Never edit the generated CSS. Sizes and line heights are rem (1rem = 16px at the browser's default text size).",
-  "version": "1.2.1",
+  "version": "2.0.0",
   "fonts": {
     "sans": {
       "family": "Geist",
@@ -43,23 +43,24 @@
     "figure-sm":   { "group": "figure",   "font": "sans", "size": "1.25rem",  "lineHeight": "1.5rem",   "weight": 300, "tracking": "-0.01em", "tabular": true },
 
     "headline-lg": { "group": "headline", "font": "sans", "size": "clamp(1.75rem, 2.6vw, 2.375rem)", "lineHeight": "1.15", "weight": 300, "tracking": "-0.02em" },
-    "headline-md": { "group": "headline", "font": "sans", "size": "1.375rem", "lineHeight": "1.75rem",  "weight": 400, "tracking": "-0.01em" },
+    "headline-md": { "group": "headline", "font": "sans", "size": "1.5rem",   "lineHeight": "2rem",     "weight": 400, "tracking": "-0.01em" },
     "headline-sm": { "group": "headline", "font": "sans", "size": "1.25rem",  "lineHeight": "1.625rem", "weight": 400, "tracking": "-0.01em" },
 
     "title-lg":    { "group": "title",    "font": "sans", "size": "1rem",     "lineHeight": "1.5rem",   "weight": 600, "tracking": "-0.01em" },
-    "title-md":    { "group": "title",    "font": "sans", "size": "0.9375rem","lineHeight": "1.25rem",  "weight": 600, "tracking": "-0.01em" },
     "title-sm":    { "group": "title",    "font": "sans", "size": "0.875rem", "lineHeight": "1.25rem",  "weight": 600, "tracking": "-0.01em" },
 
     "body-lg":     { "group": "body",     "font": "sans", "size": "0.9375rem","lineHeight": "1.5rem",   "weight": 400, "tracking": "0", "emphasis": 500 },
     "body-md":     { "group": "body",     "font": "sans", "size": "0.875rem", "lineHeight": "1.25rem",  "weight": 400, "tracking": "0", "emphasis": 500 },
     "body-sm":     { "group": "body",     "font": "sans", "size": "0.8125rem","lineHeight": "1.25rem",  "weight": 400, "tracking": "0", "emphasis": 500 },
-    "caption":     { "group": "body",     "font": "sans", "size": "0.75rem",  "lineHeight": "1rem",     "weight": 400, "tracking": "0", "emphasis": 500 },
+    "caption":     { "group": "body",     "font": "sans", "size": "0.75rem",  "lineHeight": "1rem",     "weight": 400, "tracking": "0" },
+    "input-touch": { "group": "body",    "font": "sans", "size": "1rem",     "lineHeight": "1.5rem",   "weight": 400, "tracking": "0" },
 
     "label-lg":    { "group": "label",    "font": "sans", "size": "0.875rem", "lineHeight": "1.25rem",  "weight": 500, "tracking": "-0.005em", "emphasis": 600 },
     "label-md":    { "group": "label",    "font": "sans", "size": "0.8125rem","lineHeight": "1rem",     "weight": 500, "tracking": "-0.005em", "emphasis": 600 },
     "label-sm":    { "group": "label",    "font": "sans", "size": "0.75rem",  "lineHeight": "1rem",     "weight": 500, "tracking": "0",        "emphasis": 600 },
-    "overline":    { "group": "label",    "font": "sans", "size": "0.75rem",  "lineHeight": "1rem",     "weight": 500, "tracking": "0.05em",   "uppercase": true },
+    "overline":    { "group": "label",    "font": "sans", "size": "0.75rem",  "lineHeight": "1rem",     "weight": 500, "tracking": "0.05em",   "uppercase": true, "features": "\"case\"" },
 
+    "code-entry":  { "group": "mono",     "font": "mono", "size": "1.125rem", "lineHeight": "1.5rem",   "weight": 500, "tracking": "0.3em", "tabular": true },
     "mono-md":     { "group": "mono",     "font": "mono", "size": "0.8125rem","lineHeight": "1.25rem",  "weight": 400, "tracking": "0", "tabular": true },
     "mono-sm":     { "group": "mono",     "font": "mono", "size": "0.75rem",  "lineHeight": "1rem",     "weight": 400, "tracking": "0", "tabular": true }
   }

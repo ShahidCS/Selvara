@@ -18,7 +18,7 @@ export function AdminChainView({ ok, onVerify, can }: { ok: boolean; onVerify: (
         <div className="c-body" style={{ display: "flex", flexDirection: "row", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
           <Icon name={ok ? "check" : "alert"} style={{ color: ok ? "var(--ok-ink)" : "var(--bad-ink)", flex: "none" }} />
           <div style={{ flex: "1 1 240px", minWidth: 0 }}>
-            <div style={{ fontWeight: 600, fontSize: "var(--type-title-md-size)", color: ok ? "var(--ok-ink)" : "var(--bad-ink)" }} role="status">{ok ? "Chain intact" : "Chain broken — tampering detected"}</div>
+            <div style={{ fontWeight: 600, fontSize: "var(--type-title-lg-size)", color: ok ? "var(--ok-ink)" : "var(--bad-ink)" }} role="status">{ok ? "Chain intact" : "Chain broken — tampering detected"}</div>
             <div style={{ fontSize: "var(--type-body-sm-size)", color: "var(--ink-2)" }}>{ADMIN_AUDIT.length} entries sealed. Anchored head: <span className="num">{lastHash()}</span></div>
           </div>
           <button className="btn btn-primary sm" disabled={!can} onClick={onVerify}><Icon name="check" />Verify chain</button>

@@ -49,7 +49,7 @@ function OpenForm({ g, close }: { g: svc.LiveGrant; close: () => void }) {
   };
   return (
     <form onSubmit={go} noValidate>
-      <p style={{ margin: "0 0 12px", lineHeight: 1.5 }}>Read-only. It ends after the duration you choose, or when the grant ends at {utcMin(g.expiresAt)}, whichever comes first. {g.name} sees your name, reason, ticket and every view in its audit log.</p>
+      <p style={{ margin: "0 0 12px", lineHeight: "var(--type-body-md-lh)" }}>Read-only. It ends after the duration you choose, or when the grant ends at {utcMin(g.expiresAt)}, whichever comes first. {g.name} sees your name, reason, ticket and every view in its audit log.</p>
       <div className="field"><label htmlFor="ss-reason">Reason (at least {ELEVATION_REASON_MIN} characters)</label><textarea className="input" id="ss-reason" data-focus rows={3} maxLength={300} style={{ resize: "vertical" }} value={reason} onChange={(e) => { setReason(e.target.value); setErr(""); }} aria-invalid={!!err} aria-describedby="ss-err" /></div>
       <div className="field"><label htmlFor="ss-ticket">Ticket</label><input className="input" id="ss-ticket" maxLength={13} autoComplete="off" placeholder="SUP-1234" value={ticket} onChange={(e) => { setTicket(e.target.value); setErr(""); }} aria-invalid={!!err} aria-describedby="ss-err" /></div>
       <div className="field"><Segmented<string> label="Duration" value={minutes} onChange={setMinutes} options={DURATIONS.map((m) => ({ value: m, label: `${m} minutes` }))} /></div>

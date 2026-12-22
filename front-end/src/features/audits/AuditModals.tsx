@@ -49,7 +49,7 @@ export function AuditReportBody({ id }: { id: string }) {
   if (!a) return null;
   const open = a.findings.filter(svc.isOpenFinding).length;
   return (
-    <div style={{ fontSize: "var(--type-body-sm-size)", lineHeight: 1.6 }}>
+    <div style={{ fontSize: "var(--type-body-sm-size)", lineHeight: "var(--type-body-sm-lh)" }}>
       <p style={{ margin: "0 0 10px" }}>For <strong>{a.name}</strong>.</p>
       <div className="sectitle" style={{ marginTop: 0 }}>Summary</div>
       <dl className="meta-grid">

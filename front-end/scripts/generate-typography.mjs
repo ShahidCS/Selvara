@@ -24,7 +24,7 @@ export function render(tokens) {
   const vars = roles.map(([n, r]) =>
     `  --type-${n}-size:${r.size}; --type-${n}-lh:${r.lineHeight}; --type-${n}-weight:${r.weight}; --type-${n}-track:${r.tracking};`);
   const classes = roles.map(([n, r]) => {
-    const extra = (r.tabular ? "font-variant-numeric:tabular-nums;" : "") + (r.uppercase ? "text-transform:uppercase;" : "");
+    const extra = (r.tabular ? "font-variant-numeric:tabular-nums;" : "") + (r.uppercase ? "text-transform:uppercase;" : "") + (r.features ? `font-feature-settings:${r.features};` : "");
     const sel = r.emphasis !== undefined ? `.t-${n},.t-${n}-em` : `.t-${n}`;
     const base = `${sel}{font-family:${family(r)};font-size:var(--type-${n}-size);line-height:var(--type-${n}-lh);font-weight:var(--type-${n}-weight);letter-spacing:var(--type-${n}-track);${extra}}`;
     return r.emphasis !== undefined ? `${base}\n.t-${n}-em{font-weight:${r.emphasis}}` : base;

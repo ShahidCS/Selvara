@@ -82,7 +82,7 @@ function DemoRates() {
           <h3 style={{ margin: 0 }}>How rates are refreshed and held</h3>
           <span style={{ marginLeft: "auto", fontSize: "var(--type-body-sm-size)", color: "var(--accent-ink)", textDecoration: "underline" }}>{rules ? "Hide details" : "Show details"}</span>
         </summary>
-        <div className="c-body" style={{ fontSize: "var(--type-body-sm-size)", color: "var(--ink-2)", lineHeight: 1.55 }}>
+        <div className="c-body" style={{ fontSize: "var(--type-body-sm-size)", color: "var(--ink-2)", lineHeight: "var(--type-body-sm-lh)" }}>
           <p style={{ margin: "0 0 8px" }}>Rates refresh automatically every 12 hours while a super admin is signed in, cross-checked across two feeds.{held ? <> <b>{held} rate{held !== 1 ? "s are" : " is"} held for review.</b></> : null}</p>
           <ul style={{ margin: 0, paddingLeft: 18, maxWidth: "72ch" }}>
             <li>Two feeds: the first is used; the second cross-checks and takes over if the first fails.</li>

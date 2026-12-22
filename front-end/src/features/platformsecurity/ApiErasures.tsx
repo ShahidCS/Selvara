@@ -107,7 +107,7 @@ function EraseSummary({ x }: { x: Erasure }) {
   return (
     <>
       <p style={{ margin: "0 0 8px" }}>This erases <strong>{x.person}</strong> ({x.email}) for good. It cannot be undone.</p>
-      <ul style={{ margin: "0 0 8px", paddingLeft: 18, lineHeight: 1.55 }}>
+      <ul style={{ margin: "0 0 8px", paddingLeft: 18, lineHeight: "var(--type-body-md-lh)" }}>
         <li>Their sign-in account, credentials and sessions are removed. The account stays blocked.</li>
         <li>Their name is replaced with the pseudonym <strong>{x.pseudonym}</strong> in audit entries and workspace records.</li>
         <li>Their email and client addresses are removed.</li>

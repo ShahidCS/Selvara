@@ -91,7 +91,7 @@ export function ApiBillingWs() {
               ) : null}
               {d.requests.some((r) => r.answer) ? (
                 <div className="card"><div className="c-head"><h2>Plan change requests</h2></div><div className="c-body">
-                  <ul style={{ margin: 0, paddingLeft: 18, fontSize: "var(--type-body-sm-size)", lineHeight: 1.6 }}>{d.requests.filter((r) => r.answer).map((r) => <li key={r.id}>{r.plan} ({r.at}, {r.by}): {r.answer!.accepted ? "accepted, from the next period" : "declined"}; {r.answer!.reason}</li>)}</ul>
+                  <ul style={{ margin: 0, paddingLeft: 18, fontSize: "var(--type-body-sm-size)", lineHeight: "var(--type-body-sm-lh)" }}>{d.requests.filter((r) => r.answer).map((r) => <li key={r.id}>{r.plan} ({r.at}, {r.by}): {r.answer!.accepted ? "accepted, from the next period" : "declined"}; {r.answer!.reason}</li>)}</ul>
                 </div></div>
               ) : null}
             </>

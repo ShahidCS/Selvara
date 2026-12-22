@@ -69,7 +69,7 @@ export function Challenge({ api }: { api: PanelApi }) {
     <>
       <Head h="Two-factor authentication" sub="Enter the 6-digit code from your authenticator app." />
       <form onSubmit={submit} noValidate>
-        <div className="field"><label htmlFor="au-otp">Authentication code</label><input ref={ref} className="input" id="au-otp" inputMode="numeric" autoComplete="one-time-code" spellCheck={false} maxLength={6} placeholder="123456" style={{ textAlign: "center", letterSpacing: 6, fontSize: "1.125rem" }} value={v} disabled={locked} onChange={(e) => setV(e.target.value)} aria-invalid={err ? true : undefined} aria-describedby={err ? "au-otperr" : undefined} /></div>
+        <div className="field"><label htmlFor="au-otp">Authentication code</label><input ref={ref} className="input t-code-entry" id="au-otp" inputMode="numeric" autoComplete="one-time-code" spellCheck={false} maxLength={6} placeholder="123456" style={{ textAlign: "center" }} value={v} disabled={locked} onChange={(e) => setV(e.target.value)} aria-invalid={err ? true : undefined} aria-describedby={err ? "au-otperr" : undefined} /></div>
         <ErrP id="au-otperr" msg={err} />
         <button type="submit" className="btn btn-primary" disabled={locked} style={{ ...full, marginTop: 10 }}>Verify &amp; sign in</button>
         <div style={{ textAlign: "center", marginTop: 12, fontSize: "var(--type-body-sm-size)" }}><button type="button" className="linkbtn" onClick={() => api.toast("Recovery code entry (demo). Each code works once.")}>Use a recovery code</button> · <button type="button" className="linkbtn" onClick={() => api.go("signin")}>Back to sign in</button></div>
@@ -134,7 +134,7 @@ export function SetPassword({ api, pfx }: { api: PanelApi; pfx: "ap" | "rp" }) {
       <>
         <Head h="Confirm it's you" sub="Enter the 6-digit code from your authenticator app. We only accept the new password after this step." />
         <form onSubmit={confirmMfa} noValidate>
-          <div className="field"><label htmlFor="rp-otp">Authentication code</label><input ref={rc} className="input" id="rp-otp" inputMode="numeric" autoComplete="one-time-code" spellCheck={false} maxLength={6} placeholder="123456" style={{ textAlign: "center", letterSpacing: 6, fontSize: "1.125rem" }} value={code} onChange={(e) => setCode(e.target.value)} aria-invalid={codeErr ? true : undefined} aria-describedby={codeErr ? "rp-otperr" : undefined} /></div>
+          <div className="field"><label htmlFor="rp-otp">Authentication code</label><input ref={rc} className="input t-code-entry" id="rp-otp" inputMode="numeric" autoComplete="one-time-code" spellCheck={false} maxLength={6} placeholder="123456" style={{ textAlign: "center" }} value={code} onChange={(e) => setCode(e.target.value)} aria-invalid={codeErr ? true : undefined} aria-describedby={codeErr ? "rp-otperr" : undefined} /></div>
           <ErrP id="rp-otperr" msg={codeErr} />
           <button type="submit" className="btn btn-primary" style={{ ...full, marginTop: 10 }}>Verify &amp; update password</button>
         </form>
@@ -229,7 +229,7 @@ function Totp({ onDone }: { onDone: () => void }) {
         <div style={{ width: 120, height: 120, margin: "0 auto", background: "repeating-conic-gradient(var(--ink) 0 25%, var(--surface) 0 50%) 50%/12px 12px", borderRadius: 6 }} role="img" aria-label="Setup QR code (demo)" />
       </div>
       <form onSubmit={submit} noValidate>
-        <div className="field"><label htmlFor="au-totp">Enter the 6-digit code</label><input ref={ref} className="input" id="au-totp" inputMode="numeric" autoComplete="one-time-code" spellCheck={false} maxLength={6} placeholder="123456" style={{ textAlign: "center", letterSpacing: 6, fontSize: "1.125rem" }} value={v} onChange={(e) => setV(e.target.value)} aria-invalid={err ? true : undefined} aria-describedby={err ? "au-totperr" : undefined} /></div>
+        <div className="field"><label htmlFor="au-totp">Enter the 6-digit code</label><input ref={ref} className="input t-code-entry" id="au-totp" inputMode="numeric" autoComplete="one-time-code" spellCheck={false} maxLength={6} placeholder="123456" style={{ textAlign: "center" }} value={v} onChange={(e) => setV(e.target.value)} aria-invalid={err ? true : undefined} aria-describedby={err ? "au-totperr" : undefined} /></div>
         <ErrP id="au-totperr" msg={err} />
         <button type="submit" className="btn btn-primary" style={{ ...full, marginTop: 4 }}>Verify &amp; finish</button>
       </form>

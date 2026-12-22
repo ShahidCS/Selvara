@@ -27,12 +27,9 @@ const code = files.filter((f) => /\.(tsx?|jsx?)$/.test(f));
 const sha = (p: string) => createHash("sha256").update(fs.readFileSync(path.join(FE, p))).digest("hex");
 const norm = (v: string) => v.trim().replace(/^["'`]|["'`]$/g, "").replace(/^(-?)0\./, "$1.");
 
-/* Font sizes outside the scale that are still allowed. The 125 legacy uses were moved to roles after the visual review (Design System Owner
-   sign-off, 20 December 2026). What remains is a recorded deviation (DESIGN_SYSTEM.md): the one-time-code inputs keep 18px so the six digits
-   read clearly. A count may fall, never rise. */
-const LEGACY_SIZES: Record<string, number> = {
-  "1.125rem": 3, // 18px: one-time-code inputs in features/auth/AuthPanels.tsx (deviation)
-};
+/* Font sizes outside the scale. None is left: the one-time-code inputs, the last recorded deviation (18px), use the code-entry role
+   since version 2.0.0. The map stays so that a future deviation is recorded with its count. */
+const LEGACY_SIZES: Record<string, number> = {};
 const LEGACY_WEIGHTS: Record<string, number> = { "700": 0 };
 
 /* A size is a role token. Also allowed: sizes relative to the surrounding text, inheritance, the help-text alias of body-sm, and two computed
@@ -42,14 +39,15 @@ const isToken = (v: string) => /^var\(--(type-[a-z0-9-]+-size|fs-help)\)$/.test(
 const isRelative = (v: string) => /^[0-9.]+em$/.test(v) || v === "inherit";
 const SPECIAL = new Set(["calc(var(--s,28px) * .38)", "clamp(1.5rem,calc((100cqi - (var(--cols) - 1) * var(--kgap)) / var(--cols) / 6),2.25rem)"]);
 
-/* Line heights that are not a role's (--type-<role>-lh), by value and count, as found when the check was added (22 December 2026). The standard
-   says "use the role's line height"; these predate it. Moving one to its role changes how a screen looks, so it needs a visual review. */
-const LEGACY_LINE_HEIGHTS: Record<string, number> = { "1.5": 25, "1.55": 18, "1": 6, "1.7": 5, "1.15": 4, "1.3": 4, "1.6": 4, "1.2": 3, "1.25": 3, "1.45": 2, "1.1": 1, "1.12": 1, "1.125rem": 1, "1.25rem": 1, "1.35": 1, "1.4": 1, "1.65": 1 };
-/* Letter spacing that is not a role's (--type-<role>-track), likewise. Values in px ("6" is a number in a React style, so px: the one-time-code
-   inputs) do not follow the text size; none may be added. */
-const LEGACY_TRACKING: Record<string, number> = { "-.02em": 4, "6": 3, "-.2px": 2, ".01em": 2, ".02em": 2, ".3em": 2, "-.005em": 1, "-.5px": 1, "-.6px": 1, "-.8px": 1, ".06em": 1, ".08em": 1, ".12em": 1, "0": 1 };
-/* A weight set beside a role's size that is neither the role's weight nor its emphasized weight, as "<role>@<weight>". */
-const LEGACY_PAIRINGS: Record<string, number> = { "headline-sm@600": 7, "headline-md@600": 6, "figure-md@600": 2, "headline-md@300": 1, "title-lg@500": 1 };
+/* Line heights that are not a role's (--type-<role>-lh), by value and count. Version 2.0.0 moved the rest to their roles; these stay for a reason:
+   1 (six single-line controls and badges, centred by their height), 1.45 (the body: elements that set only a size must inherit a ratio),
+   1.12 (the fluid KPI strip value), 1.15 (the tab bar label in large-text mode) and 1.7 (five lines that hold chips, which are taller than the text). */
+const LEGACY_LINE_HEIGHTS: Record<string, number> = { "1": 6, "1.7": 5, "1.12": 1, "1.15": 1, "1.45": 1 };
+/* Letter spacing that is not a role's (--type-<role>-track). No px value is left. What stays: 0 on the avatar initials, the demonstration
+   code banner (.12em), the authenticator setup key (.06em) and the vendor portal's 12-character recovery code (.08em; code-entry's .3em is for 6 digits). */
+const LEGACY_TRACKING: Record<string, number> = { "0": 1, ".06em": 1, ".08em": 1, ".12em": 1 };
+/* A weight set beside a role's size that is neither the role's weight nor its emphasized weight, as "<role>@<weight>". None is left. */
+const LEGACY_PAIRINGS: Record<string, number> = {};
 
 const strip = (t: string) => t.replace(/\/\*[\s\S]*?\*\//g, "");
 /* The style object (or CSS block) around position i: from its opening brace to the matching closing brace. */
@@ -135,6 +133,8 @@ describe("SEL-TYP-001 typography standard", () => {
     for (const [v, max] of Object.entries(LEGACY_SIZES)) expect(legacy[v] ?? 0, `legacy ${v}: lower LEGACY_SIZES when you migrate`).toBeLessThanOrEqual(max);
     for (const { value } of sizesInUse()) for (const m of value.matchAll(/--type-([a-z0-9-]+)-size/g)) expect(Object.keys(tokens.roles), value).toContain(m[1]);
     const portal = fs.readFileSync(path.join(SRC, "styles/portal.css"), "utf8");
+    expect(portal, "links in running text are underlined").toMatch(/a:not\(\[class\]\)\{text-decoration:underline/);
+    expect(portal, "input text is 16px on touch devices").toMatch(/@media \(pointer:coarse\)\{\.input,\.select,textarea\.input\{font-size:var\(--type-input-touch-size\)\}\}/);
     expect(portal).toMatch(/--fs-help:var\(--type-body-sm-size\)/);
     expect(portal).toMatch(/body\{[^}]*font-size:var\(--type-body-md-size\)/);
   });
@@ -161,6 +161,24 @@ describe("SEL-TYP-001 typography standard", () => {
     for (const f of css.filter((f) => !f.endsWith("typography.css"))) for (const m of strip(fs.readFileSync(f, "utf8")).matchAll(/\{[^{}]*\}/g)) check(m[0], /font-weight\s*:\s*(\d00)/);
     for (const f of code) { const t = fs.readFileSync(f, "utf8"); for (const m of t.matchAll(/fontSize\s*:/g)) check(enclosing(t, m.index), /fontWeight\s*:\s*[^,}]*?(\d00)/); }
     expectRatchet(tally(pairs), LEGACY_PAIRINGS, "this size and weight together are no role: pick the role whose weight you need");
+  });
+
+  it("print and e-mail (px by design) use the px values of the roles and the same weights", () => {
+    // The board pack and the e-mail templates keep px (TYPOGRAPHY.md, section 7). Their sizes are the roles' sizes at 1rem = 16px; the fluid
+    // page title may take any whole size in its range.
+    const px = new Set<number>();
+    for (const r of Object.values(tokens.roles)) {
+      const rems = [...r.size.matchAll(/([0-9.]+)rem/g)].map((m) => Number(m[1]) * 16);
+      if (r.size.startsWith("clamp")) for (let v = Math.ceil(Math.min(...rems)); v <= Math.max(...rems); v++) px.add(v);
+      else px.add(rems[0]);
+    }
+    const bad: string[] = [];
+    for (const f of ["features/overview/lib/boardPack.ts", "server/mail.ts"]) {
+      const t = fs.readFileSync(path.join(SRC, f), "utf8");
+      for (const m of t.matchAll(/font-size:\s*([0-9.]+)px/g)) if (!px.has(Number(m[1]))) bad.push(`${f} ${m[0]}`);
+      for (const m of t.matchAll(/font-weight:\s*(\d00|bold(?:er)?)/g)) if (!tokens.weights.map(String).includes(m[1])) bad.push(`${f} ${m[0]}`);
+    }
+    expect(bad).toEqual([]);
   });
 
   it("font weights are 300 to 600; legacy 700 may only decrease", () => {
