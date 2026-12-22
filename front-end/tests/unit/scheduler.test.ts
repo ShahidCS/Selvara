@@ -9,6 +9,8 @@ import { MemoryFileStore } from "@/server/ws/files";
 import type { Deps } from "@/server/types";
 import { DAILY_HOUR_UTC, dueAt, ISSUE_ESCALATE_DAYS, JOBS, runTick } from "@/server/scheduler";
 import { withSetting } from "@/lib/governance";
+import fs from "node:fs";
+import path from "node:path";
 
 /* The scheduler (ROLE_JOURNEYS_REVIEW.md section 13.4; migration 0036): the hourly tick, its secret, which jobs run when, and that each job
    records and tells once. Synthetic people and companies only. */
@@ -51,6 +53,17 @@ describe("the tick", () => {
     expect(dueAt(daily, T0)).toBe(true); expect(dueAt(daily, T0 + 3600_000)).toBe(false);
     expect(dueAt(hourly, T0 + 3600_000)).toBe(true);
   });
+  it("is scheduled in vercel.json so the daily jobs run: every hour, or once a day in the daily hour (EX-11)", () => {
+    const cfg = JSON.parse(fs.readFileSync(path.join(__dirname, "../../vercel.json"), "utf8")) as { crons?: { path: string; schedule: string }[] };
+    const tick = cfg.crons?.find((c) => c.path === "/api/cron/tick");
+    expect(tick, "the tick is scheduled").toBeDefined();
+    const [minute, hour, ...rest] = tick!.schedule.split(" ");
+    expect(rest, "every day of every month").toEqual(["*", "*", "*"]);
+    expect(minute).toMatch(/^\d{1,2}$/);
+    // A daily schedule outside DAILY_HOUR_UTC would run the hourly jobs only and silently stop every daily job.
+    expect(hour === "*" || Number(hour) === DAILY_HOUR_UTC, `hour "${hour}"`).toBe(true);
+  });
+
   it("records each run in the platform's log", async () => {
     const r = await tick(`Bearer ${CRON}`); expect(r.status).toBe(200);
     const run = actions("system.job.run"); expect(run).toHaveLength(1);
