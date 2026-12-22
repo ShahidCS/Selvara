@@ -132,3 +132,5 @@ jobs:
           attestations: ${{ vars.ATTESTATIONS_ENABLED }}
           cosign: ${{ vars.COSIGN_ENABLED }}
           api-mode: http
+          # EX-04 option B test: the REST upload instead of the CLI, while the demo job keeps the CLI for comparison.
+          upload: ${{ vars.VERCEL_REST_UPLOAD == 'true' && 'rest' || 'cli' }}
