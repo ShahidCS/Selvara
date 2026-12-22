@@ -20,7 +20,7 @@ import { askReason } from "@/components/kit/ReasonDialog";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export const AI_TABS: [string, string][] = [["over", "Overview"], ["eu", "EU AI Act"], ["fria", "Impact"], ["bias", "Bias"], ["signals", "Signals"]];
-const GATE = <p style={{ fontSize: "var(--type-caption-size)", color: "var(--muted)", margin: "10px 0 0" }}>Read-only — only the AI system owner, an admin or an owner can change this.</p>;
+const GATE = <p style={{ fontSize: "var(--type-body-sm-size)", color: "var(--muted)", margin: "10px 0 0" }}>Read-only — only the AI system owner, an admin or an owner can change this.</p>;
 const pendingOf = (ref: unknown) => (ref ? getApproval(String(ref))?.status === "Pending" : false);
 const card = (bg: string, extra?: object) => ({ boxShadow: "none", background: bg, borderColor: "transparent", ...extra });
 
@@ -131,7 +131,7 @@ export function AiDetail({ id }: { id: string }) {
         <dl className="meta-grid lstart"><dt>Completed</dt><dd>{f.date ? f.date : "—"}</dd><dt>Submitted by</dt><dd>{f.submittedBy ? f.submittedBy : "—"}</dd><dt>Approved by</dt><dd>{f.approvedBy ? f.approvedBy : <span style={{ color: "var(--muted)" }}>—</span>}</dd></dl>
         {f.summary ? <p style={{ fontSize: "var(--type-body-sm-size)", color: "var(--ink-2)", marginTop: 8, lineHeight: "var(--type-body-sm-lh)" }}>{f.summary}</p> : null}
         {f.returnReason && rev === "Changes requested" ? <div className="card" style={card("var(--bad-bg)", { marginTop: 8 })}><div className="c-body" style={{ padding: "10px 12px", fontSize: "var(--type-body-sm-size)", color: "var(--bad-ink)" }}>Returned: {f.returnReason}</div></div> : null}
-        <div className="card" style={{ boxShadow: "none", background: "var(--surface-2)", marginTop: 10 }}><div className="c-body" style={{ padding: "10px 12px", fontSize: "var(--type-caption-size)", color: "var(--muted)" }}>{API_ON ? <>Version {f.version || 1}. Attach the signed assessment as evidence on the Overview tab. </> : <>Approval updates evidence <strong>D-07 (AI system impact assessment)</strong> and counts toward ISO/IEC 42001 clause 6.1.4. </>}The approver must be an admin or owner other than the submitter, the author and the system owner. An approved assessment is never edited in place: changes start a new version.</div></div>
+        <div className="card" style={{ boxShadow: "none", background: "var(--surface-2)", marginTop: 10 }}><div className="c-body" style={{ padding: "10px 12px", fontSize: "var(--type-body-sm-size)", color: "var(--muted)" }}>{API_ON ? <>Version {f.version || 1}. Attach the signed assessment as evidence on the Overview tab. </> : <>Approval updates evidence <strong>D-07 (AI system impact assessment)</strong> and counts toward ISO/IEC 42001 clause 6.1.4. </>}The approver must be an admin or owner other than the submitter, the author and the system owner. An approved assessment is never edited in place: changes start a new version.</div></div>
         {rev === "Submitted" ? <div className="card" style={card("var(--warn-bg)", { marginTop: 8 })}><div className="c-body" style={{ padding: "10px 12px", fontSize: "var(--type-body-sm-size)", color: "var(--warn-ink)" }}>Submitted by {f.submittedBy || "—"}, awaiting a second approver.</div></div> : null}
         {manage ? (
           <>

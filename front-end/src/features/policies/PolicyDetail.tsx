@@ -162,7 +162,7 @@ export function PolicyDetail({ id }: { id: string }) {
                 <>
                   <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 10 }}>
                     <Ring pct={a.required ? Math.round((a.done / a.required) * 100) : 0} size={60} color="var(--accent)" />
-                    <div><div style={{ fontWeight: 600 }}>{a.done} / {a.required} accepted</div><div style={{ fontSize: "var(--type-caption-size)", color: "var(--muted)" }}>{API_ON ? `Members who acknowledged v${live.ver}, of those whose role acknowledges (not auditors, vendors or viewers)` : `Workforce acknowledgement of v${live.ver} (demo figures)`}</div></div>
+                    <div><div style={{ fontWeight: 600 }}>{a.done} / {a.required} accepted</div><div style={{ fontSize: "var(--type-body-sm-size)", color: "var(--muted)" }}>{API_ON ? `Members who acknowledged v${live.ver}, of those whose role acknowledges (not auditors, vendors or viewers)` : `Workforce acknowledgement of v${live.ver} (demo figures)`}</div></div>
                   </div>
                   <div className="btngrp">
                     {manager ? btn("Remind outstanding", "bell", null, () => remind(), "btn-ghost") : null}

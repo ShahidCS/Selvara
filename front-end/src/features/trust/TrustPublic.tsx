@@ -128,7 +128,7 @@ export default function TrustPublic({ L, manage, back }: { L: LayerApi; manage: 
             {shown ? (shown.ans ? (
               <AIPanel source="Trust Center assistant" meta="From published material" label="Assistant answer">
                 <p style={{ margin: "6px 0 0", fontSize: "var(--type-body-sm-size)" }}>{shown.reply}</p>
-                <p style={{ margin: "6px 0 0", fontSize: "var(--type-caption-size)", color: "var(--muted)" }}>For anything binding, request documents under NDA.</p>
+                <p style={{ margin: "6px 0 0", fontSize: "var(--type-body-sm-size)", color: "var(--muted)" }}>For anything binding, request documents under NDA.</p>
               </AIPanel>
             ) : (
               <div className="card" style={{ boxShadow: "none", background: "var(--surface-2)" }}><div className="c-body" style={{ padding: "12px 14px" }}>

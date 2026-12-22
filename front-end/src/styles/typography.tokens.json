@@ -1,6 +1,6 @@
 {
   "$description": "Selvara typography tokens (SEL-TYP-001). The single source for the type roles: edit this file, then run `node scripts/generate-typography.mjs` from front-end/ to regenerate src/styles/typography.css. Never edit the generated CSS. Sizes and line heights are rem (1rem = 16px at the browser's default text size).",
-  "version": "2.0.0",
+  "version": "2.0.1",
   "fonts": {
     "sans": {
       "family": "Geist",
