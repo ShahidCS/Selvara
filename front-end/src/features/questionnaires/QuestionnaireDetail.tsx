@@ -38,7 +38,7 @@ export function WhatsMissing({ q, g, onDraft, draftWhy }: { q: any; g: Questionn
       <ul style={{ listStyle: "none", margin: 0, padding: 0 }} aria-label="Questions that still need an answer">
         {shown.map((m) => (
           <li key={m.n} style={{ display: "flex", gap: 8, alignItems: "baseline", flexWrap: "wrap", padding: "6px 0", borderTop: m.n === shown[0].n ? undefined : "1px solid var(--line)" }}>
-            <button type="button" className="linkbtn" style={{ flex: "1 1 240px", minWidth: 0, textAlign: "start" }} onClick={() => jumpTo(m.n)}><span className="num" style={{ color: "var(--muted)", fontSize: ".75rem" }}>Q{m.n}</span> {text(m.n)}</button>
+            <button type="button" className="linkbtn" style={{ flex: "1 1 240px", minWidth: 0, textAlign: "start" }} onClick={() => jumpTo(m.n)}><span className="num" style={{ color: "var(--muted)", fontSize: "var(--type-caption-size)" }}>Q{m.n}</span> {text(m.n)}</button>
             <Chip cls={m.why === "na-note" ? "warn" : "bad"} icon="alert">{MISSING_TEXT[m.why]}</Chip>
           </li>
         ))}

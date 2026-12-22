@@ -24,18 +24,18 @@ export function useOwned(): Owned {
   useSyncExternalStore(wsMeta.subscribe, () => wsMeta.get().actionable, () => wsMeta.get().actionable);
   return actionableFor(role).owned ?? NONE;
 }
-const H3 = { fontSize: ".8125rem", margin: "0 0 6px" } as const;
+const H3 = { fontSize: "var(--type-body-sm-size)", margin: "0 0 6px" } as const;
 const dueOf = (d: string) => (d ? formatDay(d) : "No due date");
 const focusId = (id: string) => document.getElementById(id)?.focus();
 
 function Notes({ notes }: { notes: OwnedNote[] }) {
-  if (!notes.length) return <p className="sub" style={{ margin: 0, fontSize: ".8125rem" }}>No progress notes yet.</p>;
+  if (!notes.length) return <p className="sub" style={{ margin: 0, fontSize: "var(--type-body-sm-size)" }}>No progress notes yet.</p>;
   return (
     <ol aria-label="Progress notes, newest first" style={{ listStyle: "none", margin: 0, padding: 0, display: "flex", flexDirection: "column", gap: 8, maxHeight: 220, overflowY: "auto" }}>
       {notes.slice().reverse().map((n, i) => (
         <li key={`${n.at}-${i}`} style={{ borderLeft: "2px solid var(--line)", paddingLeft: 10 }}>
-          <div className="sub" style={{ fontSize: ".75rem" }}>{n.by}, <When at={n.at} /></div>
-          <div style={{ fontSize: ".8125rem", whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{n.text}</div>
+          <div className="sub" style={{ fontSize: "var(--type-caption-size)" }}>{n.by}, <When at={n.at} /></div>
+          <div style={{ fontSize: "var(--type-body-sm-size)", whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{n.text}</div>
         </li>
       ))}
     </ol>
@@ -91,7 +91,7 @@ export function OwnedIssueDialog({ id, close }: { id: string; close: () => void 
   return (
     <>
       <div style={{ display: "flex", flexDirection: "column", gap: 14 }} data-testid="owned-issue">
-        <p style={{ margin: 0, fontSize: ".8125rem" }}>You own this issue, and your role cannot open Issues, so you update it here. Add progress notes, and propose closing it once it is fixed. A colleague who can open Issues verifies the fix and closes it; you cannot verify your own issue.</p>
+        <p style={{ margin: 0, fontSize: "var(--type-body-sm-size)" }}>You own this issue, and your role cannot open Issues, so you update it here. Add progress notes, and propose closing it once it is fixed. A colleague who can open Issues verifies the fix and closes it; you cannot verify your own issue.</p>
         <Facts items={[["Issue", `${x.id} ${x.title}`], ["Severity", x.sev], ["Status", x.status], ["Due", dueOf(x.dueDate)]]} />
         <section aria-labelledby="oi-notes-h"><h3 id="oi-notes-h" style={H3}>Progress notes</h3><Notes notes={x.notes} /></section>
         <NoteForm id="oi-note" save={(t) => addIssueNote(x.id, t)} />
@@ -132,7 +132,7 @@ export function OwnedActionDialog({ riskId, n, close }: { riskId: string; n: num
   return (
     <>
       <div style={{ display: "flex", flexDirection: "column", gap: 14 }} data-testid="owned-action">
-        <p style={{ margin: 0, fontSize: ".8125rem" }}>You own this treatment action, and your role cannot open Risk, so you update it here. Add progress notes, and mark it done when it is complete. Only someone who can open Risk can reopen it.</p>
+        <p style={{ margin: 0, fontSize: "var(--type-body-sm-size)" }}>You own this treatment action, and your role cannot open Risk, so you update it here. Add progress notes, and mark it done when it is complete. Only someone who can open Risk can reopen it.</p>
         <Facts items={[["Action", x.text], ["Risk", x.riskId], ["Due", dueOf(x.due)]]} />
         <section aria-labelledby="oa-notes-h"><h3 id="oa-notes-h" style={H3}>Progress notes</h3><Notes notes={x.notes} /></section>
         <NoteForm id="oa-note" save={(t) => addActionNote(x.riskId, x.n, t)} />
@@ -158,9 +158,9 @@ function SignalRow({ systemId, s }: { systemId: string; s: OwnedAiSignal }) {
   const [cls, icon] = SEV_CHIP[s.sev] ?? ["neutral", "dot"];
   return (
     <li style={{ padding: "10px 0", borderBottom: "1px solid var(--line)" }}>
-      <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}><Chip cls={cls} icon={icon}>{s.sev}</Chip><span className="sub" style={{ fontSize: ".75rem" }}>{s.source}, <When at={s.at} /></span></div>
-      <div style={{ fontSize: ".8125rem", marginTop: 4, overflowWrap: "anywhere" }}>{s.text}</div>
-      {s.rec ? <div className="sub" style={{ fontSize: ".75rem", marginTop: 2 }}>Recommended: {s.rec}</div> : null}
+      <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}><Chip cls={cls} icon={icon}>{s.sev}</Chip><span className="sub" style={{ fontSize: "var(--type-caption-size)" }}>{s.source}, <When at={s.at} /></span></div>
+      <div style={{ fontSize: "var(--type-body-sm-size)", marginTop: 4, overflowWrap: "anywhere" }}>{s.text}</div>
+      {s.rec ? <div className="sub" style={{ fontSize: "var(--type-caption-size)", marginTop: 2 }}>Recommended: {s.rec}</div> : null}
       {dismissing ? (
         <div className={err ? "field err" : "field"} style={{ marginTop: 8 }}>
           <label htmlFor={fid}>Why dismiss it?</label>
@@ -198,7 +198,7 @@ export function OwnedAiDialog({ id, close }: { id: string; close: () => void }) 
   return (
     <>
       <div style={{ display: "flex", flexDirection: "column", gap: 14 }} data-testid="owned-ai">
-        <p style={{ margin: 0, fontSize: ".8125rem" }}>You own this AI system, and your role cannot open AI governance, so you keep its description current and triage its signals here. A risk or issue you raise is yours to work on. Classification, assessments, guardrails and reviews stay with admins and owners.</p>
+        <p style={{ margin: 0, fontSize: "var(--type-body-sm-size)" }}>You own this AI system, and your role cannot open AI governance, so you keep its description current and triage its signals here. A risk or issue you raise is yours to work on. Classification, assessments, guardrails and reviews stay with admins and owners.</p>
         <Facts items={[["System", x.id], ["Status", x.status]]} />
         <section aria-labelledby="oai-desc-h" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
           <h3 id="oai-desc-h" style={H3}>Description</h3>
@@ -211,7 +211,7 @@ export function OwnedAiDialog({ id, close }: { id: string; close: () => void }) 
         <section aria-labelledby="oai-sig-h">
           <h3 id="oai-sig-h" style={H3}>Open signals</h3>
           {x.signals.length ? <ul aria-label="Open signals" style={{ listStyle: "none", margin: 0, padding: 0 }}>{x.signals.map((s) => <SignalRow key={s.id} systemId={x.id} s={s} />)}</ul>
-            : <p className="sub" style={{ margin: 0, fontSize: ".8125rem" }}>No open signals.</p>}
+            : <p className="sub" style={{ margin: 0, fontSize: "var(--type-body-sm-size)" }}>No open signals.</p>}
         </section>
       </div>
       <LayerFoot><button className="btn btn-secondary" onClick={close}>Close</button></LayerFoot>
@@ -240,7 +240,7 @@ export function YourAiSystems() {
             <li key={a.id} style={{ display: "flex", justifyContent: "space-between", gap: 12, alignItems: "center", padding: "10px 0", borderBottom: "1px solid var(--line)", flexWrap: "wrap" }}>
               <div style={{ minWidth: 0 }}>
                 <div style={{ fontWeight: 600 }}>{a.id} {a.name}</div>
-                <div className="sub" style={{ fontSize: ".75rem", marginTop: 2 }}>{a.status}; {a.signals.length ? `${a.signals.length} open ${a.signals.length === 1 ? "signal" : "signals"}` : "no open signals"}</div>
+                <div className="sub" style={{ fontSize: "var(--type-caption-size)", marginTop: 2 }}>{a.status}; {a.signals.length ? `${a.signals.length} open ${a.signals.length === 1 ? "signal" : "signals"}` : "no open signals"}</div>
               </div>
               <button className="btn btn-secondary sm" onClick={() => openOwned(L, `ai:${a.id}`)} aria-label={`Update ${a.id} ${a.name}`}>Update</button>
             </li>

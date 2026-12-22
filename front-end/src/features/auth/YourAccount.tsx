@@ -71,7 +71,7 @@ export function SecuritySection() {
       ) : null}
       <CardGrid cols={2} label="Security">
       <section className="card" aria-labelledby="ya-last"><div className="c-head"><h2 id="ya-last">Sign-in history</h2></div>
-        <div className="c-body" style={{ display: "flex", flexDirection: "column", gap: 8, fontSize: ".8125rem" }}>
+        <div className="c-body" style={{ display: "flex", flexDirection: "column", gap: 8, fontSize: "var(--type-body-sm-size)" }}>
           <div><b>{view.person}</b> · <span className="num">{view.email}</span>{view.demo ? <> <Chip cls="warn" icon="alert">Demo account</Chip></> : null}</div>
           <div>This sign-in: {view.thisSignIn ? <><When ms={view.thisSignIn.at} /> from {view.thisSignIn.ip} ({view.thisSignIn.device})</> : "not recorded"}</div>
           <div>Previous sign-in: {w?.previous ? <><When ms={w.previous.at} /> from {w.previous.ip} ({w.previous.device})</> : "none on record"}</div>
@@ -79,14 +79,14 @@ export function SecuritySection() {
         </div>
       </section>
       <section className="card" aria-labelledby="ya-mfa" data-tour="account-mfa"><div className="c-head"><h2 id="ya-mfa">Two-step verification</h2>{view.authenticators.length ? <div className="r"><span className="tag num">{view.authenticators.length} of {view.authenticatorsMax}</span></div> : null}</div>
-        <div className="c-body" style={{ display: "flex", flexDirection: "column", gap: 10, fontSize: ".8125rem" }}>
+        <div className="c-body" style={{ display: "flex", flexDirection: "column", gap: 10, fontSize: "var(--type-body-sm-size)" }}>
           {view.demo ? <p style={{ margin: 0 }}>Demo accounts have no authenticator: the second step shows its code on screen.</p> : <>
             {view.passkeyRequired ? <p style={{ margin: 0 }}>Your passkey is your second step. You can also add an authenticator app: its code is then asked for after the passkey, as an extra step.</p> : null}
             {view.authenticators.length ? (
               <ul style={{ listStyle: "none", margin: 0, padding: 0 }} aria-label="Authenticator apps">
                 {view.authenticators.map((x) => (
                   <li key={x.id} style={{ display: "flex", justifyContent: "space-between", gap: 10, alignItems: "center", padding: "8px 0", borderBottom: "1px solid var(--line)", flexWrap: "wrap" }}>
-                    <div><div style={{ fontWeight: 600 }}><Icon name="access" /> {x.label}</div><div className="sub" style={{ fontSize: ".75rem" }}>Added <When ms={x.addedAt} /></div></div>
+                    <div><div style={{ fontWeight: 600 }}><Icon name="access" /> {x.label}</div><div className="sub" style={{ fontSize: "var(--type-caption-size)" }}>Added <When ms={x.addedAt} /></div></div>
                     <div style={{ display: "flex", gap: 6 }}>
                       <button className="btn btn-ghost sm" aria-label={`Replace authenticator app: ${x.label}`} onClick={() => L.openModal(`Replace ${x.label}`, (close) => <AddAppFlow close={close} replaces={x} email={view.email} />)}><Icon name="refresh" />Replace</button>
                       <button className="btn btn-ghost sm" aria-label={`Remove authenticator app: ${x.label}`} disabled={view.authenticators.length <= 1 && !view.passkeyRequired} title={view.authenticators.length <= 1 && !view.passkeyRequired ? "Your account needs an authenticator app: add another one first, or use Replace" : undefined} onClick={() => L.openModal(`Remove ${x.label}`, (close) => <RemoveAppFlow close={close} app={x} />)}><Icon name="x" />Remove</button>
@@ -112,8 +112,8 @@ export function SecuritySection() {
         <div className="c-body" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
           <ul style={{ listStyle: "none", margin: 0, padding: 0 }} aria-label="Active sessions">
             {view.sessions.map((x) => (
-              <li key={x.id} style={{ display: "flex", justifyContent: "space-between", gap: 10, alignItems: "center", padding: "8px 0", borderBottom: "1px solid var(--line)", fontSize: ".8125rem", flexWrap: "wrap" }}>
-                <div><div style={{ fontWeight: 600 }}>{x.device}</div><div className="sub" style={{ fontSize: ".75rem" }}>{x.ip} · since <When ms={x.startedAt} />{x.expiresAt ? <> · ends <When ms={x.expiresAt} /></> : null}</div></div>
+              <li key={x.id} style={{ display: "flex", justifyContent: "space-between", gap: 10, alignItems: "center", padding: "8px 0", borderBottom: "1px solid var(--line)", fontSize: "var(--type-body-sm-size)", flexWrap: "wrap" }}>
+                <div><div style={{ fontWeight: 600 }}>{x.device}</div><div className="sub" style={{ fontSize: "var(--type-caption-size)" }}>{x.ip} · since <When ms={x.startedAt} />{x.expiresAt ? <> · ends <When ms={x.expiresAt} /></> : null}</div></div>
                 {x.current ? <Chip cls="ok" icon="check">This session</Chip> : <Chip cls="neutral" icon="dot">Active</Chip>}
               </li>
             ))}
@@ -124,7 +124,7 @@ export function SecuritySection() {
 
       {/* WS1: the session rules, which the sign-in page no longer repeats after a session ends */}
       <section className="card" aria-labelledby="ya-rules"><div className="c-head"><h2 id="ya-rules">Session rules</h2></div>
-        <div className="c-body" style={{ display: "flex", flexDirection: "column", gap: 8, fontSize: ".8125rem" }}>
+        <div className="c-body" style={{ display: "flex", flexDirection: "column", gap: 8, fontSize: "var(--type-body-sm-size)" }}>
           <p style={{ margin: 0 }}>{SESSION_RULES}</p>
           {view.demo ? <p style={{ margin: 0 }}>Demo accounts: a session ends {SESSION_MS.demo / 3_600_000} hour after you sign in.</p> : null}
           <p className="field help" style={{ margin: 0 }}>Sensitive actions ask you to confirm it&apos;s you again: changing your password or recovery codes, approvals that change someone&apos;s access, delegating your approvals and some exports.</p>
@@ -140,7 +140,7 @@ export function SecuritySection() {
         <div className="c-body">
           {view.notices.length ? (
             <ul style={{ listStyle: "none", margin: 0, padding: 0 }} aria-label="Security activity">
-              {view.notices.map((n) => <li key={n.id} style={{ display: "flex", gap: 10, padding: "8px 0", borderBottom: "1px solid var(--line)", fontSize: ".8125rem" }}><span aria-hidden="true" style={{ color: "var(--warn-ink)" }}><Icon name="access" /></span><span style={{ flex: 1 }}>{n.text}</span><span className="num sub" style={{ fontSize: ".75rem", whiteSpace: "nowrap" }}><When ms={n.at} /></span></li>)}
+              {view.notices.map((n) => <li key={n.id} style={{ display: "flex", gap: 10, padding: "8px 0", borderBottom: "1px solid var(--line)", fontSize: "var(--type-body-sm-size)" }}><span aria-hidden="true" style={{ color: "var(--warn-ink)" }}><Icon name="access" /></span><span style={{ flex: 1 }}>{n.text}</span><span className="num sub" style={{ fontSize: "var(--type-caption-size)", whiteSpace: "nowrap" }}><When ms={n.at} /></span></li>)}
             </ul>
           ) : <Empty compact icon="check" title="Nothing to report" />}
         </div>
@@ -216,7 +216,7 @@ function CodesFlow({ close }: { close: () => void }) {
   const gen = async () => { try { setList(await auth.regenerateRecoveryCodes()); } catch (x) { setErr(msg(x, "Could not generate codes.")); setOk(false); } };
   if (!ok) return (
     <form onSubmit={confirm} noValidate>
-      <p style={{ margin: "0 0 10px", fontSize: ".8125rem" }}>Confirm your password to continue. It stays confirmed for {REAUTH_MS / 60_000} minutes.</p>
+      <p style={{ margin: "0 0 10px", fontSize: "var(--type-body-sm-size)" }}>Confirm your password to continue. It stays confirmed for {REAUTH_MS / 60_000} minutes.</p>
       <PwField id="cf-pw" label="Password" ac="current-password" value={pw} onChange={setPw} invalid={!!err} describedBy={err ? "cf-err" : undefined} />
       <ErrP id="cf-err" msg={err} />
       <div className="btngrp" style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 12 }}><button type="button" className="btn btn-secondary" onClick={close}>Cancel</button><button type="submit" className="btn btn-primary">Confirm</button></div>
@@ -224,11 +224,11 @@ function CodesFlow({ close }: { close: () => void }) {
   );
   return (
     <div>
-      {!list ? <><p style={{ margin: 0, fontSize: ".8125rem" }}>New codes replace all of your old ones and are shown only once.</p><ErrP id="cg-err" msg={err} />
+      {!list ? <><p style={{ margin: 0, fontSize: "var(--type-body-sm-size)" }}>New codes replace all of your old ones and are shown only once.</p><ErrP id="cg-err" msg={err} />
         <div className="btngrp" style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 12 }}><button className="btn btn-secondary" onClick={close}>Cancel</button><button className="btn btn-primary" onClick={gen}>Generate codes</button></div></> : (
         <>
-          <ul aria-label="New recovery codes" style={{ listStyle: "none", margin: 0, padding: 0, display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6, fontFamily: "var(--mono, monospace)" }}>{list.map((c) => <li key={c} className="tagchip" style={{ fontSize: ".8125rem", textAlign: "center" }}>{c}</li>)}</ul>
-          <label style={{ display: "flex", gap: 8, alignItems: "center", marginTop: 12, fontSize: ".8125rem" }}><input type="checkbox" checked={saved} onChange={(e) => setSaved(e.target.checked)} />I have stored my recovery codes</label>
+          <ul aria-label="New recovery codes" style={{ listStyle: "none", margin: 0, padding: 0, display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6, fontFamily: "var(--mono, monospace)" }}>{list.map((c) => <li key={c} className="tagchip" style={{ fontSize: "var(--type-body-sm-size)", textAlign: "center" }}>{c}</li>)}</ul>
+          <label style={{ display: "flex", gap: 8, alignItems: "center", marginTop: 12, fontSize: "var(--type-body-sm-size)" }}><input type="checkbox" checked={saved} onChange={(e) => setSaved(e.target.checked)} />I have stored my recovery codes</label>
           <div style={{ display: "flex", justifyContent: "flex-end", marginTop: 12 }}><button className="btn btn-primary" disabled={!saved} onClick={() => { close(); L.toast("New recovery codes saved. Old codes no longer work"); }}>Done</button></div>
         </>
       )}
@@ -247,13 +247,13 @@ function Passkeys({ view }: { view: auth.AccountView }) {
   const remove = (id: string, label: string) => L.openModal("Remove passkey", (close) => <><p style={{ margin: "0 0 10px" }}>Passkey <strong>{label}</strong> no longer signs you in once it is removed.</p><ConfirmThen close={close} label="Remove passkey" danger run={async () => { await auth.removePasskey(id); bumpData(); L.toast("Passkey removed"); }} /></>);
   return (
     <section className="card" aria-labelledby="ya-pk" data-tour="account-passkeys"><div className="c-head"><h2 id="ya-pk">Passkeys</h2>{view.passkeyRequired ? <div className="r">{view.passkeys.length ? <span className="tag">Required for your role</span> : <Chip cls="warn" icon="alert">Required, none added</Chip>}</div> : null}</div>
-      <div className="c-body" style={{ display: "flex", flexDirection: "column", gap: 8, fontSize: ".8125rem" }}>
+      <div className="c-body" style={{ display: "flex", flexDirection: "column", gap: 8, fontSize: "var(--type-body-sm-size)" }}>
         {view.passkeyRequired ? null : <p style={{ margin: 0 }}>{PASSKEY_OPTIONAL}</p>}
         {view.passkeys.length ? (
           <ul style={{ listStyle: "none", margin: 0, padding: 0 }} aria-label="Passkeys">
             {view.passkeys.map((k) => (
               <li key={k.id} style={{ display: "flex", justifyContent: "space-between", gap: 10, alignItems: "center", padding: "8px 0", borderBottom: "1px solid var(--line)", flexWrap: "wrap" }}>
-                <div><div style={{ fontWeight: 600 }}>{k.label}</div><div className="sub" style={{ fontSize: ".75rem" }}>Added <When ms={k.createdAt} /></div></div>
+                <div><div style={{ fontWeight: 600 }}>{k.label}</div><div className="sub" style={{ fontSize: "var(--type-caption-size)" }}>Added <When ms={k.createdAt} /></div></div>
                 <button className="btn btn-ghost sm" aria-label={`Remove passkey: ${k.label}`} disabled={view.passkeyRequired && view.passkeys.length <= 1} title={view.passkeyRequired && view.passkeys.length <= 1 ? "Add another passkey before removing this one" : undefined} onClick={() => remove(k.id, k.label)}><Icon name="x" />Remove</button>
               </li>
             ))}
@@ -289,9 +289,9 @@ function AddAppFlow({ close, email, replaces, recovery, needCode = true }: { clo
   const actions = (submit: string) => <div className="btngrp" style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 12 }}><button type="button" className="btn btn-secondary" onClick={close}>Cancel</button><button type="submit" className="btn btn-primary" disabled={busy}>{submit}</button></div>;
   if (codes) return (
     <div>
-      <p style={{ margin: "0 0 10px", fontSize: ".8125rem" }}>Save these recovery codes in a password manager. Each works once if you lose your authenticator. They are shown only now.</p>
-      <ul aria-label="New recovery codes" style={{ listStyle: "none", margin: 0, padding: 0, display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6, fontFamily: "var(--mono, monospace)" }}>{codes.map((c) => <li key={c} className="tagchip" style={{ fontSize: ".8125rem", textAlign: "center" }}>{c}</li>)}</ul>
-      <label style={{ display: "flex", gap: 8, alignItems: "center", marginTop: 12, fontSize: ".8125rem" }}><input type="checkbox" checked={saved} onChange={(e) => setSaved(e.target.checked)} />I have stored my recovery codes</label>
+      <p style={{ margin: "0 0 10px", fontSize: "var(--type-body-sm-size)" }}>Save these recovery codes in a password manager. Each works once if you lose your authenticator. They are shown only now.</p>
+      <ul aria-label="New recovery codes" style={{ listStyle: "none", margin: 0, padding: 0, display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6, fontFamily: "var(--mono, monospace)" }}>{codes.map((c) => <li key={c} className="tagchip" style={{ fontSize: "var(--type-body-sm-size)", textAlign: "center" }}>{c}</li>)}</ul>
+      <label style={{ display: "flex", gap: 8, alignItems: "center", marginTop: 12, fontSize: "var(--type-body-sm-size)" }}><input type="checkbox" checked={saved} onChange={(e) => setSaved(e.target.checked)} />I have stored my recovery codes</label>
       <div style={{ display: "flex", justifyContent: "flex-end", marginTop: 12 }}><button className="btn btn-primary" disabled={!saved} onClick={() => { close(); L.toast("Authenticator app added and recovery codes saved"); }}>Done</button></div>
     </div>
   );
@@ -306,7 +306,7 @@ function AddAppFlow({ close, email, replaces, recovery, needCode = true }: { clo
   );
   return (
     <form onSubmit={start} noValidate>
-      <p style={{ margin: "0 0 10px", fontSize: ".8125rem", lineHeight: 1.5 }}>{recovery ? "Enter your password and one of your recovery codes. Your current authenticator apps are removed, and you set up a new one." : replaces ? `Enter your password and a current code to replace ${replaces.label}. It stops working once the new app is confirmed.` : askCode ? "Enter your password and a current code from an authenticator app you already use." : "Enter your password to add an authenticator app."}</p>
+      <p style={{ margin: "0 0 10px", fontSize: "var(--type-body-sm-size)", lineHeight: 1.5 }}>{recovery ? "Enter your password and one of your recovery codes. Your current authenticator apps are removed, and you set up a new one." : replaces ? `Enter your password and a current code to replace ${replaces.label}. It stops working once the new app is confirmed.` : askCode ? "Enter your password and a current code from an authenticator app you already use." : "Enter your password to add an authenticator app."}</p>
       {recovery ? null : <div className="field"><label htmlFor="aa-label">Name for the new app (optional)</label><input className="input" id="aa-label" maxLength={40} placeholder="For example: Work phone" value={label} onChange={(e) => setLabel(e.target.value)} /></div>}
       <PwField id="aa-pw" label="Password" ac="current-password" value={pw} onChange={setPw} invalid={!!err} describedBy={err ? "aa-err" : undefined} />
       {askCode ? <div className="field"><label htmlFor="aa-code">{recovery ? "Recovery code" : "Current 6-digit code"}</label>
@@ -326,7 +326,7 @@ function RemoveAppFlow({ close, app }: { close: () => void; app: { id: string; l
   };
   return (
     <form onSubmit={go} noValidate>
-      <p style={{ margin: "0 0 10px", fontSize: ".8125rem" }}>Enter your password and a current code from any of your authenticator apps.</p>
+      <p style={{ margin: "0 0 10px", fontSize: "var(--type-body-sm-size)" }}>Enter your password and a current code from any of your authenticator apps.</p>
       <PwField id="ra-pw" label="Password" ac="current-password" value={pw} onChange={setPw} invalid={!!err} describedBy={err ? "ra-err" : undefined} />
       <div className="field"><label htmlFor="ra-code">Current 6-digit code</label><input className="input num" id="ra-code" inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, "").slice(0, 6))} /></div>
       <ErrP id="ra-err" msg={err} />
@@ -342,7 +342,7 @@ function ConfirmThen({ close, label, run, danger }: { close: () => void; label: 
   const go = async () => { setBusy(true); setErr(""); try { await run(); close(); } catch (x) { setErr(x instanceof DOMException ? "The passkey request was cancelled or timed out." : msg(x, "Could not complete the change.")); } setBusy(false); };
   if (!ok) return (
     <form onSubmit={confirm} noValidate>
-      <p style={{ margin: "0 0 10px", fontSize: ".8125rem" }}>Confirm your password to continue. It stays confirmed for {REAUTH_MS / 60_000} minutes.</p>
+      <p style={{ margin: "0 0 10px", fontSize: "var(--type-body-sm-size)" }}>Confirm your password to continue. It stays confirmed for {REAUTH_MS / 60_000} minutes.</p>
       <PwField id="ct-pw" label="Password" ac="current-password" value={pw} onChange={setPw} invalid={!!err} describedBy={err ? "ct-err" : undefined} />
       <ErrP id="ct-err" msg={err} />
       <div className="btngrp" style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 12 }}><button type="button" className="btn btn-secondary" onClick={close}>Cancel</button><button type="submit" className="btn btn-primary">Confirm</button></div>

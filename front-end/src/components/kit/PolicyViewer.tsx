@@ -50,11 +50,11 @@ export function FeedbackItem({ f, head, action }: { f: PolicyFeedback; head?: Re
   return (
     <div className="pv-fb" data-feedback={f.id}>
       <div className="pv-fb-h"><span>{head ?? <>{f.type === "concern" ? "Concern" : "Remark"} on v{f.ver}</>}</span><FeedbackChip f={f} /></div>
-      <div style={{ fontSize: ".8125rem", whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{f.text}</div>
-      <div className="sub" style={{ fontSize: ".75rem" }}>{f.by}, <When at={f.at} /></div>
+      <div style={{ fontSize: "var(--type-body-sm-size)", whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{f.text}</div>
+      <div className="sub" style={{ fontSize: "var(--type-caption-size)" }}>{f.by}, <When at={f.at} /></div>
       {f.thread.length ? (
         <ul className="pv-thread" aria-label="Replies">
-          {f.thread.map((m, i) => <li key={i} style={{ fontSize: ".8125rem" }}><strong>{m.by}{m.byOwner ? " (policy owner)" : ""}</strong>, <When at={m.at} />: <span style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{m.text}</span></li>)}
+          {f.thread.map((m, i) => <li key={i} style={{ fontSize: "var(--type-body-sm-size)" }}><strong>{m.by}{m.byOwner ? " (policy owner)" : ""}</strong>, <When at={m.at} />: <span style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{m.text}</span></li>)}
         </ul>
       ) : null}
       {action}
@@ -133,7 +133,7 @@ function ViewerBody({ load, decide, initial }: ViewerOpts) {
         ["Version", `v${r.ver}`], ["Owner", r.owner], ["Approved", r.approvedAt ? <span key="a"><When at={r.approvedAt} />{r.approvedBy ? ` by ${r.approvedBy}` : ""}</span> : "Not recorded"],
         ["Effective", r.effective ? <When key="e" at={r.effective} /> : null],
       ]} />
-      {!review && r.ackStatus ? <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}><AckChip s={r.ackStatus} />{r.ack ? <span className="sub" style={{ fontSize: ".75rem" }}>You acknowledged v{r.ver} on <When at={r.ack.at} /></span> : null}</div> : null}
+      {!review && r.ackStatus ? <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}><AckChip s={r.ackStatus} />{r.ack ? <span className="sub" style={{ fontSize: "var(--type-caption-size)" }}>You acknowledged v{r.ver} on <When at={r.ack.at} /></span> : null}</div> : null}
       {review && r.bindingBroken ? <p className="errmsg" role="alert" style={{ margin: 0 }}><Icon name="alert" /><span>The text changed after it was approved, so that approval no longer counts. Publishing returns it to review for a new decision.</span></p> : null}
       {diff ? <Switch checked={marks} onChange={setMarks} label={`Mark the changes against v${r.previous!.ver}`} id="pv-marks" /> : null}
       <div>
@@ -164,7 +164,7 @@ function ViewerBody({ load, decide, initial }: ViewerOpts) {
           <p className="help" id="pv-text-help" style={{ margin: "4px 0 0" }}>{textHelp}</p></div>
       ) : null}
       {!review && r.feedback.length ? (
-        <div className="pv-stack" style={{ gap: 8 }}><h3 style={{ fontSize: ".8125rem", margin: 0 }}>Your remarks and concerns on this policy</h3>{r.feedback.map((f) => <FeedbackItem key={f.id} f={f} />)}</div>
+        <div className="pv-stack" style={{ gap: 8 }}><h3 style={{ fontSize: "var(--type-body-sm-size)", margin: 0 }}>Your remarks and concerns on this policy</h3>{r.feedback.map((f) => <FeedbackItem key={f.id} f={f} />)}</div>
       ) : null}
       <p className="errmsg" role="alert" style={{ margin: 0, display: err ? "flex" : "none" }}><Icon name="alert" /><span>{err}</span></p>
 

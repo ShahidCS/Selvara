@@ -18,7 +18,7 @@ export function CheckpointInput({ id, value, onChange, describedBy }: { id: stri
     <div className="field" style={{ margin: 0 }}>
       <label htmlFor={id}>Checkpoint (JSON)</label>
       <textarea className="input num" id={id} maxLength={CHECKPOINT_TEXT_MAX} rows={6} spellCheck={false} autoComplete="off" value={value} onChange={(e) => onChange(e.target.value)} aria-describedby={describedBy}
-        placeholder={'{ "version": 1, "kind": "selvara.audit.checkpoint", ... }'} style={{ fontSize: ".75rem" }} />
+        placeholder={'{ "version": 1, "kind": "selvara.audit.checkpoint", ... }'} style={{ fontSize: "var(--type-caption-size)" }} />
       <div style={{ display: "flex", gap: 8, marginTop: 6, flexWrap: "wrap", alignItems: "center" }}>
         <input ref={file} type="file" className="vh" accept=".json,application/json" tabIndex={-1} aria-hidden="true" onChange={(e) => void pick(e.target.files?.[0])} />
         <button type="button" className="btn btn-secondary sm" onClick={() => file.current?.click()}><Icon name="upload" />Choose file</button>

@@ -47,12 +47,12 @@ export function Duties() {
               ))}
             </div>
             {m.inactive.map((x) => (
-              <div key={x.duty} style={{ marginTop: 6, fontSize: ".8125rem" }}>
+              <div key={x.duty} style={{ marginTop: 6, fontSize: "var(--type-body-sm-size)" }}>
                 <Chip cls="bad" icon="alert">Not in force</Chip> {label(x.duty)}: {x.why}
                 {!m.me ? <button className="btn btn-ghost sm" onClick={() => remove(m, x.duty)}>Remove</button> : null}
               </div>
             ))}
-            {m.pending ? <div style={{ marginTop: 6, fontSize: ".8125rem" }}><Chip cls="warn" icon="clock">Pending</Chip> {m.pending.requestedBy} asked to add {label(m.pending.duty)}; another admin decides (Requests).</div> : null}
+            {m.pending ? <div style={{ marginTop: 6, fontSize: "var(--type-body-sm-size)" }}><Chip cls="warn" icon="clock">Pending</Chip> {m.pending.requestedBy} asked to add {label(m.pending.duty)}; another admin decides (Requests).</div> : null}
           </li>
         ))}
       </ul>
