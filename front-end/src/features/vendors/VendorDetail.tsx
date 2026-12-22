@@ -65,6 +65,7 @@ export function VendorDetail({ id }: { id: string }) {
   const sendQ = () => API_ON ? L.openModal("Send security questionnaire", (close) => <SendQuestionnaire vendorId={id} mail={!!g4.mail} contacts={g4.contacts} close={close} />) : act(() => svc.sendQuestionnaire(id), (r) => { L.toast(`Security questionnaire sent to ${r.name}: ${PRESET_LABEL[r.preset as keyof typeof PRESET_LABEL] ?? ""}`); bumpData(); });
   const gatePend = pendingOf(v.gatePending);
   const gateWhy = !can ? "Read-only: only admin or owner can decide the procurement gate." : gatePend ? awaitingText(getApproval(String(v.gatePending))) : sodReason("you requested or added this vendor, so another admin or owner must approve its gate", personOnly(v.requestedBy), personOnly(v.addedBy));
+  const anyWaiver = v.certs.some((c: any) => c.waiver);
   const manageTitle = can ? undefined : "Only admin or owner can do this";
   const openFindings = v.findings.filter((f: any) => f.status !== "Closed").length;
   const head = (title: string, extra?: ReactNode) => <div className="c-head" style={{ flexWrap: "wrap" }}><h2>{title}</h2>{extra}</div>;
@@ -102,8 +103,9 @@ export function VendorDetail({ id }: { id: string }) {
               <div className="c-body flush" style={{ padding: 0 }}>
                 {pendingOf(v.waiverPending) ? <p className="field help" style={{ padding: "10px 14px 0" }}>A waiver is awaiting approval by someone other than the requester.</p> : null}
                 {v.certs.length ? (
-                  <Table cols={[{ t: "Type" }, { t: "Expires" }, { t: "Status" }]}>
-                    {v.certs.map((c: any, i: number) => <tr key={i}><td className="strong">{c.type}{c.waiver ? <div style={{ fontSize: ".75rem", color: "var(--muted)" }}>Waiver {c.waiver.approvalId}, approved by {c.waiver.approvedBy}: {c.waiver.reason}</div> : null}</td><td>{c.expires}</td><td>{(() => { const [cl, ic] = CERT_CHIP[c.status] || ["bad", "alert"]; return <Chip cls={cl} icon={ic}>{c.status || "Expired"}</Chip>; })()}</td></tr>)}
+                  <Table cols={[{ t: "Type" }, { t: "Expires" }, { t: "Status" }, ...(anyWaiver ? [{ t: "Waiver" }, { t: "Waiver approved by" }, { t: "Waiver reason" }] : [])]}>
+                    {v.certs.map((c: any, i: number) => <tr key={i}><td className="strong">{c.type}</td><td style={{ whiteSpace: "nowrap" }}>{c.expires}</td><td>{(() => { const [cl, ic] = CERT_CHIP[c.status] || ["bad", "alert"]; return <Chip cls={cl} icon={ic}>{c.status || "Expired"}</Chip>; })()}</td>
+                      {anyWaiver ? <><td className="num">{c.waiver?.approvalId || <span style={{ color: "var(--muted)" }}>—</span>}</td><td>{c.waiver?.approvedBy || <span style={{ color: "var(--muted)" }}>—</span>}</td><td style={{ whiteSpace: "normal", minWidth: 200 }}>{c.waiver?.reason || <span style={{ color: "var(--muted)" }}>—</span>}</td></> : null}</tr>)}
                   </Table>
                 ) : <Empty icon="evidence" title="No certificates">No certificates are on file for this vendor.</Empty>}
               </div></div>

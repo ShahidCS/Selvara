@@ -1,4 +1,4 @@
-import { Chip, DataTable, Icon, Page, When, activate, type DTColumn } from "@/components/ui";
+import { Chip, DataTable, Icon, Page, When, activate, type DTColumn, ExportMenu } from "@/components/ui";
 import { WS_AUDIT, entryInstant, onBehalfOfEntry, verifyWsChain } from "@/lib/audit";
 import { ropaById, ropaFor } from "@/lib/ropa";
 import { useApp, useData, useModState } from "@/lib/store";
@@ -44,7 +44,7 @@ export default function AuditLogModule() {
   const doRopa = (fmt: "json" | "csv") => run(() => exportTable("ropa", {}, ROPA, (p) => askStepUp(L, p), undefined, fmt), (r) => { if (r) L.toast("RoPA register exported (" + fmt.toUpperCase() + ")"); });
   const doPackage = () => run(() => stepped((t) => svc.generatePackage(t)), (id) => { if (id !== null) L.toast("Evidence package " + String(id) + " generated"); });
   const expBtns = (fn: (f: "json" | "csv") => void) => (
-    <><button className="btn btn-secondary" data-tour="auditlog-export" disabled={!can} onClick={() => fn("json")}><Icon name="download" />Export JSON</button><button className="btn btn-secondary" disabled={!can} onClick={() => fn("csv")}><Icon name="download" />Export CSV</button></>
+    <ExportMenu of={view === "ropa" ? "RoPA register" : "audit log"} tour="auditlog-export" items={[{ label: "JSON", whyNot: can ? null : "Not permitted", run: () => fn("json") }, { label: "CSV", whyNot: can ? null : "Not permitted", run: () => fn("csv") }]} />
   );
   const acts = view === "ropa" ? expBtns(doRopa) : view === "exp" ? undefined : view === "log" ? expBtns(doExport) : undefined;
   const rows = WS_AUDIT.slice().reverse();
@@ -55,8 +55,9 @@ export default function AuditLogModule() {
     { key: "at", header: "Timestamp", value: (l) => l.at, render: (l) => <span className="num" style={{ color: "var(--muted)", whiteSpace: "nowrap" }}><When at={entryInstant(l)} /></span> },
     { key: "cat", header: "Category", value: (l) => l.cat, render: (l) => <Chip cls="neutral">{l.cat}</Chip> },
     // WS1: an action taken under a delegation reads "<delegate> on behalf of <delegator>"
-    { key: "actor", header: "Actor", value: (l) => { const b = onBehalfOfEntry(l); return b ? `${l.actor} on behalf of ${b}` : l.actor; }, locked: true,
-      render: (l) => { const b = onBehalfOfEntry(l); return <span className="strong" style={{ whiteSpace: "nowrap" }}>{l.actor}{b ? <span className="act-behalf" data-testid="audit-behalf"> on behalf of <b>{b}</b></span> : null}</span>; } },
+    { key: "actor", header: "Actor", value: (l) => l.actor, locked: true, render: (l) => <span className="strong" style={{ whiteSpace: "nowrap" }}>{l.actor}</span> },
+    { key: "behalf", header: "On behalf of", value: (l) => onBehalfOfEntry(l) ?? "", emptyWhen: (l) => !onBehalfOfEntry(l),
+      render: (l) => { const b = onBehalfOfEntry(l); return b ? <span data-testid="audit-behalf" style={{ whiteSpace: "nowrap" }}>{b}</span> : <span style={{ color: "var(--faint)" }}>—</span>; } },
     { key: "action", header: "Action", value: (l) => l.action, render: (l) => <span className="num">{l.action}</span> },
     { key: "target", header: "Target", value: (l) => l.target, render: (l) => <span style={{ display: "block", minWidth: 160, maxWidth: 320 }}>{l.target}</span> },
     // GAP-072: production suggests the company's own activity adopted from the reference activity the event's kind points to (lib/ropa.ts

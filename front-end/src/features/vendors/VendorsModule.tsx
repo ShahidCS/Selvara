@@ -79,7 +79,7 @@ function VendorsList() {
         <div className="card" data-tour="vendors-requests" style={{ flex: "0 0 auto", marginBottom: 12, borderColor: "color-mix(in srgb,var(--accent) 30%,var(--line))" }}>
           <div className="c-head"><h2>New vendor requests</h2><span className="tag" style={{ marginLeft: 6 }}>{VENDOR_REQS.length}</span></div>
           <div className="c-body flush" style={{ padding: 0 }}>
-            <Table cols={[{ t: "Request" }, { t: "Vendor" }, { t: "Purpose" }, { t: "Requested by" }, { t: "" }]}>
+            <Table cols={[{ t: "Request" }, { t: "Vendor" }, { t: "Category" }, { t: "Tier" }, { t: "Processes our data" }, { t: "Purpose" }, { t: "Requested by" }, { t: "Requested on" }, { t: "" }]}>
               {VENDOR_REQS.map((r) => {
                 const waiting = getApproval(r.pendingApproval)?.status === "Pending";
                 const why = waiting ? awaitingText(getApproval(r.pendingApproval)) : sodReason("you raised this request, so another admin or owner must approve it", personOnly(r.requester));
@@ -87,9 +87,13 @@ function VendorsList() {
                 return (
                   <tr key={r.id}>
                     <td className="strong num">{r.id}</td>
-                    <td className="strong">{r.name}<div style={{ fontSize: ".75rem", color: "var(--muted)" }}>{r.cat} · {r.crit} tier{r.data ? <> · <span style={{ color: "var(--warn-ink)" }}>processes our data</span></> : null}</div></td>
+                    <td className="strong">{r.name}</td>
+                    <td>{r.cat}</td>
+                    <td>{r.crit}</td>
+                    <td>{r.data ? <span style={{ color: "var(--warn-ink)" }}>Yes</span> : "No"}</td>
                     <td style={{ fontSize: ".8125rem" }}>{r.reason}</td>
-                    <td style={{ fontSize: ".75rem", color: "var(--muted)" }}>{r.requester}<div style={{ fontSize: ".75rem" }}><When at={r.at} /></div></td>
+                    <td>{r.requester}</td>
+                    <td style={{ whiteSpace: "nowrap" }}><When at={r.at} /></td>
                     <td className="r"><div style={{ display: "flex", flexWrap: "wrap", gap: 4, justifyContent: "flex-end" }}>
                       <button className="btn btn-ghost sm" disabled={!!why} aria-describedby={why ? "vrw-" + r.id : undefined} aria-label={`${crit ? "Request approval to add" : "Add"} ${r.name} to inventory`} onClick={() => approve(r.id)}><Icon name="check" />{crit ? "Request approval" : "Add to inventory"}</button>
                       <button className="btn btn-ghost sm" disabled={waiting} aria-label={`Dismiss request ${r.id}`} onClick={() => dismiss(r.id)}><Icon name="x" />Dismiss</button>

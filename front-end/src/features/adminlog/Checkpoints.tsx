@@ -62,7 +62,8 @@ export function VerifyCheckpoint({ close }: { close: () => void }) {
     finally { setBusy(false); }
   };
   const cols: DTColumn<svc.CheckpointLine>[] = [
-    { key: "scope", header: "Scope", value: (l) => l.companyRef, locked: true, render: (l) => <span className="strong">{l.companyRef}</span>, sub: (l) => (l.scope === "platform" ? null : <span className="num" style={{ color: "var(--muted)", fontSize: ".75rem" }}>{l.scope}</span>) },
+    { key: "scope", header: "Scope", value: (l) => l.companyRef, locked: true, render: (l) => <span className="strong">{l.companyRef}</span> },
+    { key: "scopeId", header: "Scope ID", nowrap: true, value: (l) => (l.scope === "platform" ? "" : l.scope), emptyWhen: (l) => l.scope === "platform", render: (l) => (l.scope === "platform" ? <span style={{ color: "var(--muted)" }}>—</span> : <span className="num">{l.scope}</span>) },
     { key: "n", header: "Entry", value: (l) => l.n, align: "end", render: (l) => <span className="num">{l.n}</span> },
     { key: "result", header: "Result", value: (l) => l.label, render: resultChip },
     { key: "detail", header: "Detail", value: (l) => l.text, grow: true, render: (l) => l.text },

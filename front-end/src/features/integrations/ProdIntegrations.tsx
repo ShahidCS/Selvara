@@ -58,9 +58,12 @@ function ConnectionList() {
   const start = (p: G7Provider) => attempt(L, async () => { const r = await svc.startConnection(p.id); go(`${LIST}/${encodeURIComponent(r.id)}`); });
   const syncAll = () => attempt(L, async () => { const r = await svc.syncAllConnections(); L.toast(r.of ? `${r.synced} of ${r.of} synced` : "Nothing to sync: every connection synced in the last 5 minutes"); });
   const cols: DTColumn<Conn>[] = [
-    { key: "label", header: "Connection", value: (c) => c.label, locked: true, render: (c) => <span className="strong">{c.label}<div style={{ fontSize: ".75rem", color: "var(--muted)", fontWeight: 400 }}>{c.name} · {c.type}</div></span> },
+    { key: "label", header: "Connection", value: (c) => c.label, locked: true, render: (c) => <span className="strong">{c.label}</span> },
+    { key: "provider", header: "Provider", value: (c) => c.name ?? "", render: (c) => c.name },
+    { key: "type", header: "Type", value: (c) => c.type ?? "", render: (c) => c.type },
     { key: "status", header: "Status", value: (c) => `${c.status} ${c.health}`, render: (c) => <HealthOf c={c} /> },
-    { key: "checks", header: "Checks", value: (c) => c.checks.length, render: (c) => (c.checks.length ? <span className="num">{c.checks.filter((x: Conn) => x.result === "Pass").length} pass · {c.checks.filter((x: Conn) => x.result === "Fail").length} fail</span> : <span style={{ color: "var(--faint)" }}>—</span>) },
+    { key: "checks", header: "Checks passing", value: (c) => c.checks.filter((x: Conn) => x.result === "Pass").length, render: (c) => (c.checks.length ? <span className="num">{c.checks.filter((x: Conn) => x.result === "Pass").length}</span> : <span style={{ color: "var(--faint)" }}>—</span>) },
+    { key: "checksFail", header: "Checks failing", value: (c) => c.checks.filter((x: Conn) => x.result === "Fail").length, render: (c) => (c.checks.length ? <span className="num">{c.checks.filter((x: Conn) => x.result === "Fail").length}</span> : <span style={{ color: "var(--faint)" }}>—</span>) },
     { key: "last", header: "Last sync", value: (c) => c.lastSync, render: (c) => <span style={{ color: "var(--muted)" }}>{c.lastSync}</span> },
     { key: "act", header: "Actions", align: "end", locked: true, render: () => <Icon name="chevron" /> },
   ];
@@ -155,7 +158,8 @@ function ConnectionPage({ id }: { id: string }) {
     intro: "The control then follows this check's result (with the other tests linked to it).", run: async (_t, pick) => { await svc.linkCheck(t.id, pick, true); return "Linked"; } });
   const unlink = (t: Conn, ctl: string) => attempt(L, async () => { await svc.linkCheck(t.id, ctl, false); L.toast("Link removed"); });
   const accCols: DTColumn<Conn>[] = [
-    { key: "name", header: "Account", value: (a) => a.name, locked: true, render: (a) => <span className="strong">{a.name}{a.email && a.email !== a.name ? <div style={{ fontSize: ".75rem", color: "var(--muted)", fontWeight: 400 }}>{a.email}</div> : null}</span> },
+    { key: "name", header: "Account", value: (a) => a.name, locked: true, render: (a) => <span className="strong">{a.name}</span> },
+    { key: "email", header: "Email", value: (a) => a.email ?? "", emptyWhen: (a) => !a.email || a.email === a.name, render: (a) => a.email || <span style={{ color: "var(--faint)" }}>—</span> },
     { key: "status", header: "Status", value: (a) => a.status, render: (a) => (a.status === "Active" ? <Chip cls="ok" icon="dot">Active</Chip> : <Chip cls="neutral" icon="dot">{a.status}</Chip>) },
     { key: "mfa", header: "MFA", value: (a) => String(a.mfa), render: (a) => (a.mfa === true ? <Chip cls="ok" icon="check">Enrolled</Chip> : a.mfa === false ? <Chip cls="bad" icon="x">None</Chip> : <span style={{ color: "var(--faint)" }}>Unknown</span>) },
     { key: "admin", header: "Admin", value: (a) => (a.admin ? "Yes" : "No"), render: (a) => (a.admin ? "Yes" : "No") },

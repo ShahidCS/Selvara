@@ -1,5 +1,5 @@
 import { greetingFor, postureEyebrow } from "@/lib/greeting";
-import { CardGrid, HBarList, Icon, KpiStrip, KpiTile, LineChart, Page, Segmented, StatusChip, activate, type Desirability, Empty } from "@/components/ui";
+import { CardGrid, HBarList, Icon, KpiStrip, KpiTile, LineChart, Page, Segmented, StatusChip, activate, type Desirability, Empty, ExportMenu } from "@/components/ui";
 import { DEMO_RISE, PERIODS, demoSeries, periodRange, periodTicks, setPeriod, usePeriod } from "@/lib/period";
 import { FocusCard } from "./FocusCard";
 import { ComplianceCalendar } from "./ComplianceCalendar";
@@ -114,7 +114,7 @@ function PostureOverview() {
   const greeting = `${greetingFor(hr)}${first ? `, ${first}` : ""}`;
   return (
     <Page eyebrow={postureEyebrow(now)} title={greeting} sub={postureLine(M.overdueControls, M.openIssues, can("controls") && can("issues"))} acts={<>
-      <button className="btn btn-secondary" data-tour="overview-boardpack" onClick={exportBoardPack}><Icon name="download" />Export board pack</button>
+      <ExportMenu of="board pack" tour="overview-boardpack" items={[{ label: "Export board pack", run: exportBoardPack }]} />
       {can("reports") ? <button className="btn btn-secondary" onClick={() => go("/ws/reports")}><Icon name="reports" />Reports</button> : null}
       {can("work") ? <button className="btn btn-primary" data-tour="overview-work" onClick={() => go("/ws/work")}><Icon name="work" />Open my work</button> : null}
     </>}>

@@ -36,8 +36,9 @@ export function RequestsTable({ id, load, decide, note, exportAs }: { id: string
     { key: "title", header: "Request", value: (a) => a.title, locked: true, render: (a) => <span className="strong">{a.title}{a.assisted ? <> <Chip cls="info" icon="shieldcheck">Platform staff decide</Chip></> : null}</span> },
     { key: "by", header: "Requested by", value: (a) => a.requestedBy, render: (a) => a.requestedBy },
     { key: "status", header: "Status", value: (a) => a.status, render: (a) => chip(a.status) },
-    { key: "when", header: "Requested", value: (a) => a.createdAt, render: (a) => <span className="num">{utcMin(a.createdAt)}</span> },
-    { key: "dec", header: "Decided by", value: (a) => a.votes.map((x) => x.by).join(", "), render: (a) => a.votes.map((x) => x.by).join(", ") || (a.reason ? `Rejected: ${a.reason}` : "") },
+    { key: "when", header: "Requested", nowrap: true, value: (a) => a.createdAt, render: (a) => <span className="num">{utcMin(a.createdAt)}</span> },
+    { key: "dec", header: "Decided by", value: (a) => a.votes.map((x) => x.by).join(", "), render: (a) => a.votes.map((x) => x.by).join(", ") || <span style={{ color: "var(--muted)" }}>—</span> },
+    { key: "reason", header: "Rejection reason", value: (a) => (a.votes.length ? "" : a.reason ?? ""), emptyWhen: (a) => a.votes.length > 0 || !a.reason, render: (a) => (!a.votes.length && a.reason) || <span style={{ color: "var(--muted)" }}>—</span> },
     { key: "act", header: "Actions", render: (a) => (a.status !== "Pending" ? null : a.mine ? (
       <button className="btn btn-ghost sm" aria-label={`Withdraw: ${a.title}`} onClick={() => withdraw(a)}><Icon name="x" />Withdraw</button>
     ) : a.block ? <span className="field help" style={{ margin: 0 }}>{a.block}</span> : (

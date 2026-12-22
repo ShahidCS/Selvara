@@ -29,8 +29,10 @@ export function ApiMfa() {
   useEffect(() => { let on = true; apiFetch<Data>("/admin/mfa").then((x) => { if (on) { setD(x); setErr(""); } }, (e) => { if (on) setErr(apiMessage(e, "Could not load the company admins")); }); return () => { on = false; }; }, [v]);
   const lock = s.canElevate && s.locked ? ELEVATE_TEXT : undefined; // support asks without an elevation; a super admin elevates first
   const cols: DTColumn<Admin>[] = [
-    { key: "person", header: "Admin", value: (a) => a.person, locked: true, render: (a) => <><span className="strong">{a.person}</span><div style={{ fontSize: ".75rem", color: "var(--muted)" }}>{a.email}</div></> },
-    { key: "company", header: "Company", value: (a) => a.company, render: (a) => <>{a.company}<div style={{ fontSize: ".75rem", color: "var(--muted)" }}>{a.ref}</div></> },
+    { key: "person", header: "Admin", value: (a) => a.person, locked: true, render: (a) => <span className="strong">{a.person}</span> },
+    { key: "email", header: "Email", value: (a) => a.email, render: (a) => a.email },
+    { key: "company", header: "Company", value: (a) => a.company, render: (a) => a.company },
+    { key: "ref", header: "Code", nowrap: true, value: (a) => a.ref, render: (a) => <span className="num">{a.ref}</span> },
     { key: "role", header: "Role", value: (a) => a.role, render: (a) => (a.role === "owner" ? "Owner" : "Admin") },
     { key: "mfa", header: "MFA", value: (a) => (a.pending ? "Reset pending" : a.mfa), render: (a) => (a.pending ? <Chip cls="warn" icon="clock">Reset pending</Chip> : <StatusChip s={a.mfa} />) },
   ];

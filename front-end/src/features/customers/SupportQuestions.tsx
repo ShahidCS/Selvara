@@ -22,7 +22,10 @@ export function SupportQuestions() {
   const q = sel ? data.questions.find((x) => x.id === sel) ?? null : null;
   const cols: DTColumn<svc.HelpQ>[] = [
     { key: "ref", header: "Ref", nowrap: true, locked: true, value: (x) => x.ref, render: (x) => <span className="strong num">{x.ref}</span> },
-    { key: "subject", header: "Question", value: (x) => x.subject, render: (x) => x.subject, sub: (x) => `${x.company ?? ""} · ${x.asker} · ${svc.topicName(x.topic)}` },
+    { key: "subject", header: "Question", value: (x) => x.subject, render: (x) => x.subject },
+    { key: "company", header: "Company", value: (x) => x.company ?? "", render: (x) => x.company || <span style={{ color: "var(--muted)" }}>—</span> },
+    { key: "asker", header: "Asked by", value: (x) => x.asker, render: (x) => x.asker },
+    { key: "topic", header: "Topic", value: (x) => svc.topicName(x.topic), render: (x) => svc.topicName(x.topic) },
     { key: "updated", header: "Updated", nowrap: true, value: (x) => when(x.updatedAt), sortBy: (x) => x.updatedAt, render: (x) => when(x.updatedAt) },
     { key: "status", header: "Status", value: (x) => x.status, render: (x) => <StatusChip s={x.status} /> },
     { key: "open", header: "View", hideHeader: true, align: "end", locked: true, render: (x) => <button className="btn btn-ghost sm" aria-label={`View ${x.ref}`} onClick={() => setSel(x.id)}>View</button> },

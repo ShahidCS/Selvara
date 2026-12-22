@@ -1,4 +1,4 @@
-import { Chip, Empty, Icon, KpiStrip, KpiTile, Page, Ring, StatusChip } from "@/components/ui";
+import { Chip, Empty, Icon, KpiStrip, KpiTile, Page, Ring, StatusChip, ExportMenu } from "@/components/ui";
 import { parseDay } from "@/lib/grcSod";
 import { useLayer } from "@/hooks/useLayer";
 import { DATA } from "@/lib/data";
@@ -102,7 +102,7 @@ export function QuestionnaireDetail({ id }: { id: string }) {
       {!sent ? (<>
         <button className="btn btn-secondary" disabled={waiting} onClick={advance}><Icon name="edit" />Answer next 10</button>
         <button className="btn btn-primary" disabled={waiting || !!sendWhy} aria-describedby={sendWhy ? "qs-why" : undefined} title={sendWhy ?? undefined} onClick={complete}><Icon name="check" />{waiting ? "Awaiting review" : "Submit for review"}</button>
-      </>) : API_ON ? <span className="sub">Sent by {q.sentBy}, reviewed by {q.reviewedBy}</span> : <button className="btn btn-secondary" onClick={() => L.toast("Exported responses (demo)")}><Icon name="download" />Export responses</button>}
+      </>) : API_ON ? <span className="sub">Sent by {q.sentBy}, reviewed by {q.reviewedBy}</span> : <ExportMenu of="responses" items={[{ label: "Export responses", run: () => L.toast("Exported responses (demo)") }]} />}
     </>}>
       <RecordTabs kind="questionnaire" id={id} stamps={stampsOf("questionnaire", q, API_ON)}>
       <div className="scroll rec-scroll">

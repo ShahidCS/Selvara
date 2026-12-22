@@ -94,7 +94,7 @@ test("an auditor requests evidence for the engagement itself; the assignee submi
   await nextPush(p, "/ws/evidence");
   await p.getByRole("tab", { name: "Requests" }).click();
   const row = p.getByRole("table", { name: "Evidence requests" }).locator("tbody tr", { hasText: er });
-  await expect(row.getByTestId("er-row-engagement")).toContainText("Engagement AUD-01");
+  await expect(row.getByTestId("er-row-engagement")).toContainText("AUD-01");
 
   // the assignee submits a file
   await switchTo(p, "Priya Nair");

@@ -8,6 +8,7 @@ import * as gov from "./services/governance";
 
 const fmt = (ms: number) => new Date(ms).toISOString().slice(0, 16).replace("T", " ") + " UTC";
 const STATUS: Record<gov.RuleStatus, [string, string]> = { Draft: ["neutral", "dot"], "Pending approval": ["warn", "clock"], Active: ["ok", "check"], Paused: ["neutral", "dot"] };
+const DASH = <span style={{ color: "var(--muted)" }}>—</span>;
 /** The first line of a rule's dialogs: which rule, and what it does. */
 const ruleLine = (r: gov.Rule) => <><strong>{r.name}</strong>: when {gov.triggerLabel(r.trigger).toLowerCase()}, {gov.actionLabel(r.action).toLowerCase()}.</>;
 
@@ -30,12 +31,14 @@ export function RulesTab({ manage }: { manage: boolean }) {
       ) : <p className="field help" style={{ margin: 0 }}>Read-only for your role.</p>}
       <p className="field help" id="rl-err" role="alert" style={{ color: "var(--bad-ink)", display: err ? "block" : "none", margin: 0 }}>{err}</p>
       {gov.RULES.length === 0 ? <Empty icon="auto" title="No rules yet">{manage ? "Save a rule as a draft above, then ask a different company admin to turn it on." : "An admin has not set up any automation rules."}</Empty> : (
-        <Table cols={[{ t: "Rule" }, { t: "When → then" }, { t: "Status" }, { t: "Last run" }, { t: "" }]}>
+        <Table cols={[{ t: "Rule" }, { t: "Created by" }, { t: "Approved by" }, { t: "When → then" }, { t: "Status" }, { t: "Last run" }, { t: "" }]}>
           {gov.RULES.map((r) => {
             const [cls, icon] = STATUS[r.status]; const last = r.runs[0];
             return (
               <tr key={r.id}>
-                <td className="strong">{r.name}<div style={{ fontSize: ".75rem", color: "var(--muted)", fontWeight: 400 }}>{r.id} · by {r.createdBy}{r.approvedBy ? ` · approved by ${r.approvedBy}` : ""}</div></td>
+                <td className="strong">{r.name}<span className="cell-sub">{r.id}</span></td>
+                <td>{r.createdBy}</td>
+                <td>{r.approvedBy || DASH}</td>
                 <td style={{ fontSize: ".8125rem" }}>{gov.triggerLabel(r.trigger)} → {gov.actionLabel(r.action).toLowerCase()}</td>
                 <td><Chip cls={cls} icon={icon}>{r.status}</Chip></td>
                 <td style={{ fontSize: ".75rem" }}>{last ? `${fmt(last.at)}: ${last.acted} of ${last.matched}${last.capped ? " (capped)" : ""}` : "Never"}</td>

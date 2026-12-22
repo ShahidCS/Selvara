@@ -100,7 +100,7 @@ export const matrixCols = (controls: Control[], sel: string[] | null): string[] 
 
 /** The cross-framework matrix: chosen in-scope catalogues as columns, one row per control mapped to at least one of them. Each cell is the
     number of requirements the control satisfies there, toned (with an icon) by the control's status; opening a cell lists them. */
-export function MappingMatrix({ controls, sel, setSel }: { controls: Control[]; sel: string[] | null; setSel: (v: string[]) => void }) {
+export function MappingMatrix({ controls, sel, setSel, moreExports }: { controls: Control[]; sel: string[] | null; setSel: (v: string[]) => void; /** The page's other exports of the matrix, offered under the table's one Export button. */ moreExports?: { label: string; run: () => void }[] }) {
   const L = useLayer(); const go = useGo(); const openReq = useOpenRequirement();
   const { count, ok, byMapped, chosen } = matrixState(controls, sel);
   const cols = byMapped.filter((f) => chosen.includes(f.id));
@@ -164,7 +164,7 @@ export function MappingMatrix({ controls, sel, setSel }: { controls: Control[]; 
       <DataTable<Control> id="matrix" label="Cross-framework matrix" rows={rows} rowKey={(c) => c.id} columns={columns}
         searchText={(c) => `${c.id} ${c.title} ${c.domain}`} emptyText="Choose at least one catalogue to see the matrix."
         tabs={["Pass", "Needs evidence", "Fail"].map((s) => ({ key: s, label: s, match: (c: Control) => c.status === s }))}
-        onOpen={(c) => go(`/ws/controls/${encodeURIComponent(c.id)}`)} export={exportMx} />
+        onOpen={(c) => go(`/ws/controls/${encodeURIComponent(c.id)}`)} export={exportMx} exportMore={moreExports} />
     </div>
   );
 }

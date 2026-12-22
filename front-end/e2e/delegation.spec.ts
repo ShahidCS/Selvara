@@ -77,7 +77,10 @@ test("an admin delegates the approver slot; the delegate approves a policy on th
   await p.getByRole("dialog").getByRole("button", { name: /^Approve \(immutable\)/ }).click();
   await expect(p.getByText("Approved: version is now immutable")).toBeVisible();
   // the version history says who it was for
-  await expect(p.getByRole("table").filter({ hasText: "Approved by" })).toContainText("Casey Morgan for Jordan Avery (delegation)");
+  const versions = p.getByRole("table").filter({ hasText: "Approved by" }); // one field per column: the approver, and who they acted for
+  await expect(versions.getByRole("columnheader", { name: "On behalf of" })).toBeVisible();
+  await expect(versions).toContainText("Casey Morgan");
+  await expect(versions).toContainText("Jordan Avery (delegation)");
 
   // the delegate's banner can be dismissed for this session
   await covering.getByRole("button", { name: /^Dismiss the banner about Jordan Avery's approvals/ }).click();
@@ -87,7 +90,7 @@ test("an admin delegates the approver slot; the delegate approves a policy on th
 
   // the audit log reads "Casey Morgan on behalf of Jordan Avery"
   await nextPush(p, "/ws/auditlog");
-  await expect(p.getByTestId("audit-behalf").first()).toContainText("on behalf of Jordan Avery");
+  await expect(p.getByTestId("audit-behalf").first()).toContainText("Jordan Avery");
 
   expect(s.errors).toEqual([]);
   await s.close();

@@ -194,14 +194,16 @@ export function ImportWizard({ L, onDone }: { L: LayerApi; onDone?: () => void }
           <div style={{ border: "1px solid var(--line)", borderRadius: 10, overflow: "auto", maxHeight: 320 }}>
             <table style={{ width: "100%", borderCollapse: "collapse" }}>
               <thead><tr style={{ background: "var(--surface-2)" }}>
-                {["Row", "Result", "Risk", "Owner", "Inherent", "Residual", "Notes"].map((h) => <th key={h} scope="col" style={thSticky}>{h}</th>)}
+                {["Row", "Result", "Risk ID", "Risk", "Category", "Owner", "Inherent", "Residual", "Notes"].map((h) => <th key={h} scope="col" style={thSticky}>{h}</th>)}
               </tr></thead>
               <tbody>
                 {parsed.slice(0, 150).map((p, k) => (
                   <tr key={k} style={{ borderTop: "1px solid var(--line)" }}>
                     <td style={{ padding: "6px 10px", color: "var(--muted)", fontSize: ".75rem" }}>{p.row}</td>
                     <td style={{ padding: "6px 10px" }}>{p.result === "New" ? <Chip cls="ok">New</Chip> : p.result === "Update" ? <Chip cls="info">Update</Chip> : <Chip cls="bad">Skip</Chip>}</td>
-                    <td style={{ padding: "6px 10px" }}><div className="strong" style={{ fontSize: ".8125rem" }}>{p.title}</div><div style={{ fontSize: ".75rem", color: "var(--muted)" }}>{p.id || "—"}{p.cat ? " · " + p.cat : ""}</div></td>
+                    <td style={{ padding: "6px 10px", fontSize: ".75rem", whiteSpace: "nowrap" }}>{p.id || "—"}</td>
+                    <td style={{ padding: "6px 10px" }}><span className="strong" style={{ fontSize: ".8125rem" }}>{p.title}</span></td>
+                    <td style={{ padding: "6px 10px", fontSize: ".75rem" }}>{p.cat || "—"}</td>
                     <td style={{ padding: "6px 10px", fontSize: ".75rem" }}>{p.owner || ""}</td>
                     <td style={{ padding: "6px 10px" }}>{p.inh ? <ScoreChip score={p.inh as number} /> : "—"}</td>
                     <td style={{ padding: "6px 10px" }}>{p.res ? <ScoreChip score={p.res as number} /> : "—"}</td>

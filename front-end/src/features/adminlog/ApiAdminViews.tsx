@@ -153,7 +153,8 @@ export function ApiExportsView({ tabs }: { tabs: React.ReactNode }) {
   const state = (r: ExportRow) => r.download === "Ready" ? <Chip cls="ok" icon="download">Ready to download</Chip> : r.download === "Downloaded" ? <Chip cls="info" icon="check">Downloaded</Chip>
     : r.download === "Window ended" ? <Chip cls="warn" icon="clock">Window ended</Chip> : r.status === "Pending" ? <Chip cls="warn" icon="clock">Waiting for approval</Chip> : <StatusChip s={r.status} />;
   const cols: DTColumn<ExportRow>[] = [
-    { key: "title", header: "Export", grow: true, locked: true, value: (r) => r.title, render: (r) => <><div className="strong">{r.title}</div><div className="meta">{r.reason}</div></> },
+    { key: "title", header: "Export", grow: true, locked: true, value: (r) => r.title, render: (r) => <span className="strong">{r.title}</span> },
+    { key: "reason", header: "Reason", value: (r) => r.reason ?? "", render: (r) => r.reason || "—" },
     { key: "state", header: "Status", width: 190, nowrap: true, value: (r) => r.download ?? r.status, render: state },
     { key: "when", header: "Requested (UTC)", width: 185, nowrap: true, value: (r) => r.createdAt, render: (r) => <span className="num">{utcMin(r.createdAt)}</span> },
     { key: "by", header: "Approved by", width: 170, value: (r) => r.approvedBy ?? "", render: (r) => r.approvedBy ?? "—" },

@@ -1,4 +1,4 @@
-import { Empty, Icon, Page } from "@/components/ui";
+import { Empty, Icon, Page, ExportMenu } from "@/components/ui";
 import { useLayer } from "@/hooks/useLayer";
 import { useGo } from "@/lib/route";
 import { setModState, useApp, useData } from "@/lib/store";
@@ -28,7 +28,7 @@ function DemoBilling({ param }: { param?: string | null }) {
     <Page mod="billing" acts={<>
       <button className="btn btn-secondary" disabled={gate.locked} title={gate.title} onClick={() => { setModState("customers.onboardPending", true); go("/admin/customers"); }}><Icon name="plus" />Onboard customer</button>
       <button className="btn btn-secondary" disabled={gate.locked} title={gate.title} onClick={() => L.openModal("Pricing & plans", (close) => <PricingForm close={close} />)}><Icon name="rates" />Pricing &amp; plans</button>
-      <button className="btn btn-secondary" onClick={() => L.toast("Export billing (demo)")}><Icon name="download" />Export</button>
+      <ExportMenu of="billing" items={[{ label: "Export", run: () => L.toast("Export billing (demo)") }]} />
       <button className="btn btn-primary" data-tour="billing-issue" disabled={gate.locked} title={gate.title} onClick={() => L.openModal("Issue monthly invoices", (close) => <IssueInvoicesBody close={close} />)}><Icon name="billing" />Issue invoices</button>
     </>}>
       <ElevateGateBanner />

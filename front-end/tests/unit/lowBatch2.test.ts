@@ -100,6 +100,14 @@ describe("GAP-004 and GAP-008: export entries come from the server's records, wi
     expect((await call("POST", "ws/exports", { action: "framework.gap.exported", target: `${name}, 3 gaps` }, jordan.cookie)).status).toBe(404); // text alone is not accepted
     expect(log("framework.gap.exported")).toHaveLength(1);
   });
+  it("the gap report needs the company's export permission for Frameworks: a role without it is refused and nothing is recorded", async () => {
+    const { jordan, owen } = await mapped();
+    expect((await call("POST", "ws/export-settings", { module: "frameworks", roles: ["admin", "auditor"] }, jordan.cookie)).status).toBe(200); // the owner loses it
+    const r = await call("POST", "ws/exports", { action: "framework.gap.exported", fw: "iso27001" }, owen.cookie);
+    expect(r.status).toBe(403); expect(body<{ error: string }>(r).error).toContain("permission to export Frameworks");
+    expect(log("framework.gap.exported")).toHaveLength(0);
+    expect((await call("POST", "ws/exports", { action: "framework.gap.exported", fw: "iso27001" }, jordan.cookie)).status).toBe(204); // the company admin keeps it
+  });
   it("GAP-004: an External Auditor's gap count uses only the controls shared with them; a framework outside their scope answers as a missing one", async () => {
     const { jordan, mo, name } = await mapped();
     expect((await call("POST", "ws/exports", { action: "framework.gap.exported", fw: "iso27001" }, mo.cookie)).status).toBe(204);

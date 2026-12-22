@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Chip, Empty, Icon, Segmented, Select } from "@/components/ui";
+import { Chip, Empty, Segmented, Select, IconAction } from "@/components/ui";
 import { WhyNot } from "@/components/kit/sodKit";
 import { ANSWER_LIB } from "@/lib/trustData";
 import { MANDATORY_NA, NA_NOTE_MAX, noteOf } from "@/lib/questionnaireGate";
@@ -43,8 +43,8 @@ export function QuestionnaireAnswers({ q, onEdit, onMandatory }: { q: any; onEdi
               <span className="strong" style={{ flex: "1 1 240px", minWidth: 0 }}>{x.q}</span>
               {x.mandatory ? <MandatoryChip /> : null}
               <SourceChip x={x} />
-              {onEdit ? <button type="button" className="btn btn-ghost sm" aria-label={`Edit the answer to question ${x.n}`} onClick={() => onEdit(x)}><Icon name="edit" />Edit</button> : null}
-              {toggle ? <button type="button" className="btn btn-ghost sm" aria-label={`${x.mandatory ? "Unmark" : "Mark"} question ${x.n} ${x.mandatory ? "as mandatory" : "mandatory"}`} onClick={() => onMandatory!.run(x)}><Icon name="flag" />{x.mandatory ? "Unmark mandatory" : "Mark mandatory"}</button> : null}
+              {onEdit ? <IconAction sm icon="edit" label="Edit" name={`Edit the answer to question ${x.n}`} onClick={() => onEdit(x)} /> : null}
+              {toggle ? <IconAction sm icon="flag" label={x.mandatory ? "Unmark mandatory" : "Mark mandatory"} name={`${x.mandatory ? "Unmark" : "Mark"} question ${x.n} ${x.mandatory ? "as mandatory" : "mandatory"}`} onClick={() => onMandatory!.run(x)} /> : null}
             </div>
             {x.na
               ? <p style={{ margin: "4px 0 0", whiteSpace: "pre-wrap", lineHeight: 1.55, maxWidth: "75ch" }}>{noteOf(x) ? `Not applicable. Note: ${noteOf(x)}` : "Not applicable. N/A needs a note before it can be sent."}</p>

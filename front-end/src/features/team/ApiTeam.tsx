@@ -74,9 +74,10 @@ function Members() {
   const nameOf = (id: string | null | undefined) => rows?.find((x) => x.id === id)?.name ?? "";
   const facts = (rows ?? []).map((x) => ({ userId: x.id, role: x.role, status: x.status, manager: x.manager ?? null }));
   const cols: DTColumn<svc.MemberRow>[] = [
-    { key: "name", header: "Member", value: (m) => m.name, locked: true, render: (m) => <><span className="person"><Avatar name={m.name} /><span className="strong">{m.name}</span></span>{m.designation ? <div className="person-chip"><Chip cls={m.designation === "owner" ? "ok" : "info"} icon="shieldcheck">{DESIGNATION_LABEL[m.designation]}</Chip></div> : null}</> },
+    { key: "name", header: "Member", value: (m) => m.name, locked: true, render: (m) => <span className="person"><Avatar name={m.name} /><span className="strong">{m.name}</span></span> },
     { key: "email", header: "Work email", value: (m) => m.email, render: (m) => m.email },
     { key: "role", header: "Workspace role", value: (m) => roleName(m.role), render: (m) => roleName(m.role) },
+    { key: "ownership", header: "Ownership", value: (m) => (m.designation ? DESIGNATION_LABEL[m.designation] : ""), render: (m) => (m.designation ? <Chip cls={m.designation === "owner" ? "ok" : "info"} icon="shieldcheck">{DESIGNATION_LABEL[m.designation]}</Chip> : <span style={{ color: "var(--muted)" }} aria-label="None">–</span>) },
     { key: "status", header: "Status", value: (m) => m.status, render: (m) => (m.status === "Pending" ? <Chip cls="warn" icon="clock">Pending</Chip> : <StatusChip s={m.status} />) },
     { key: "since", header: "Since", value: (m) => m.since, render: (m) => <span className="num">{utc(m.since)}</span> },
     { key: "manager", header: "Manager", value: (m) => nameOf(m.manager), render: (m) => (m.manager ? nameOf(m.manager) : <span style={{ color: "var(--muted)" }}>None</span>) },

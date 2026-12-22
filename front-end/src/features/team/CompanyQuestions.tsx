@@ -36,8 +36,9 @@ export function CompanyQuestions() {
           { key: "text", header: "Question", value: (q) => q.text, render: (q) => q.text },
           { key: "evidence", header: "Evidence when Yes", value: (q) => q.evidence, render: (q) => q.evidence || <span className="field help" style={{ margin: 0 }}>None</span> },
           { key: "status", header: "Status", value: (q) => q.status, render: (q) => q.status === "Active" ? <Chip cls="ok" icon="check">Active</Chip> : <Chip cls="neutral" icon="x">Retired</Chip> },
-          { key: "changed", header: "Last change", value: (q) => q.retiredAt ?? q.changedAt ?? q.addedAt,
-            render: (q) => q.retiredAt ? `Retired by ${q.retiredBy}, ${utcMin(q.retiredAt)}` : q.changedAt ? `Edited by ${q.changedBy}, ${utcMin(q.changedAt)}` : `Added by ${q.addedBy}, ${utcMin(q.addedAt)}` },
+          { key: "changed", header: "Last change", value: (q) => (q.retiredAt ? "Retired" : q.changedAt ? "Edited" : "Added"), render: (q) => (q.retiredAt ? "Retired" : q.changedAt ? "Edited" : "Added") },
+          { key: "changedBy", header: "Changed by", value: (q) => (q.retiredAt ? q.retiredBy : q.changedAt ? q.changedBy : q.addedBy) ?? "", render: (q) => (q.retiredAt ? q.retiredBy : q.changedAt ? q.changedBy : q.addedBy) },
+          { key: "changedOn", header: "Changed on", nowrap: true, value: (q) => q.retiredAt ?? q.changedAt ?? q.addedAt, render: (q) => <span className="num">{utcMin(q.retiredAt ?? q.changedAt ?? q.addedAt)}</span> },
         ]}
         rowActions={(q) => [
           { label: "Edit", run: () => L.openModal("Edit question", (close) => <QuestionForm q={q} limits={cur.limits} close={close} />), whyNot: off ?? (q.status !== "Active" ? "A retired question cannot be edited." : null) },

@@ -20,6 +20,7 @@ import { ADDONS, addOnOn } from "@/lib/vendorQuestions";
    under Requests. Card payments, when a payment provider is configured, are made on the provider's own page and recorded only when the
    provider confirms them. Nothing here computes an amount: the server does. */
 const VIEWS: [string, string][] = [["accounts", "Accounts"], ["invoices", "Invoices"], ["ledger", "Ledger"], ["plans", "Plan requests"], ["prices", "Price list"], ["requests", "Requests"]];
+const DASH = <span style={{ color: "var(--muted)" }}>—</span>;
 const KIND_LABEL: Record<api.FinanceKind, string> = { credit: "Credit", refund: "Refund", markpaid: "Mark paid", writeoff: "Write off", void: "Void" };
 /** E2-10: dialog titles are "<Verb> <object>"; the invoice is named on the first line of the dialog. */
 const FINANCE_TITLE: Record<api.FinanceKind, string> = { credit: "Credit an invoice", refund: "Refund an invoice", markpaid: "Mark an invoice paid", writeoff: "Write off an invoice", void: "Void an invoice" };
@@ -78,8 +79,10 @@ export function ApiBilling({ param }: { param?: string | null }) {
 function Accounts({ b, lock }: { b: api.Billing; lock?: string }) {
   const go = useGo(); const L = useLayer();
   const cols: DTColumn<api.Account>[] = [
-    { key: "company", header: "Company", value: (a) => a.company, locked: true, render: (a) => <><span className="strong">{a.company}</span><div style={{ fontSize: ".75rem", color: "var(--muted)" }}>{a.ref}</div></> },
-    { key: "plan", header: "Plan", value: (a) => a.plan, render: (a) => <>{a.plan}{a.pendingPlan ? <div style={{ fontSize: ".75rem", color: "var(--muted)" }}>{`${a.pendingPlan.plan} from the next period`}</div> : null}</> },
+    { key: "company", header: "Company", value: (a) => a.company, locked: true, render: (a) => <span className="strong">{a.company}</span> },
+    { key: "ref", header: "Code", nowrap: true, value: (a) => a.ref, render: (a) => <span className="num">{a.ref}</span> },
+    { key: "plan", header: "Plan", value: (a) => a.plan, render: (a) => a.plan },
+    { key: "nextPlan", header: "Plan from next period", value: (a) => a.pendingPlan?.plan ?? "", emptyWhen: (a) => !a.pendingPlan, render: (a) => a.pendingPlan?.plan ?? DASH },
     { key: "cycle", header: "Cycle", value: (a) => a.cycle, render: (a) => a.cycle },
     { key: "currency", header: "Currency", value: (a) => a.currency, render: (a) => <span className="num">{a.currency}</span> },
     { key: "next", header: "Next period", value: (a) => a.nextPeriod, render: (a) => <span className="num">{a.nextPeriod}</span> },
@@ -162,10 +165,12 @@ function Ledger({ b, rows }: { b: api.Billing; rows: api.Entry[] }) {
     { key: "at", header: "When", value: (e) => e.at, render: (e) => <span className="num">{utcMin(e.at)}</span> },
     { key: "inv", header: "Invoice", value: (e) => e.invoiceId, locked: true, render: (e) => <span className="strong num">{e.invoiceId}</span> },
     { key: "company", header: "Company", value: (e) => inv.get(e.invoiceId)?.company ?? "", render: (e) => inv.get(e.invoiceId)?.company ?? "" },
-    { key: "type", header: "Entry", value: (e) => e.type, render: (e) => <>{e.type === "unmatched" ? <Chip cls="warn" icon="alert">Received, not applied</Chip> : <Chip cls={e.type === "payment" || e.type === "markpaid" ? "ok" : e.type === "writeoff" || e.type === "void" ? "bad" : "info"} icon={e.type === "payment" || e.type === "markpaid" ? "check" : "dot"}>{ENTRY_LABEL[e.type] ?? e.type}</Chip>}{e.review ? <div style={{ fontSize: ".75rem", color: "var(--warn-ink)", marginTop: 4 }}>{`Needs review: ${e.review}`}</div> : null}</> },
+    { key: "type", header: "Entry", value: (e) => e.type, render: (e) => <>{e.type === "unmatched" ? <Chip cls="warn" icon="alert">Received, not applied</Chip> : <Chip cls={e.type === "payment" || e.type === "markpaid" ? "ok" : e.type === "writeoff" || e.type === "void" ? "bad" : "info"} icon={e.type === "payment" || e.type === "markpaid" ? "check" : "dot"}>{ENTRY_LABEL[e.type] ?? e.type}</Chip>}</> },
+    { key: "review", header: "Needs review", value: (e) => e.review ?? "", emptyWhen: (e) => !e.review, render: (e) => (e.review ? <span style={{ color: "var(--warn-ink)" }}>{e.review}</span> : DASH) },
     { key: "amount", header: "Amount", align: "end", value: (e) => e.amount, render: (e) => <span className="num">{minorMoney(e.amount, e.currency)}</span> },
     { key: "by", header: "By", value: (e) => e.by, render: (e) => <span style={{ fontSize: ".8125rem" }}>{e.by}</span> },
-    { key: "reason", header: "Reason", value: (e) => e.reason, defaultHidden: true, render: (e) => <span style={{ fontSize: ".8125rem" }}>{e.reason}{e.ticket ? ` (${e.ticket})` : ""}</span> },
+    { key: "reason", header: "Reason", value: (e) => e.reason, defaultHidden: true, render: (e) => <span style={{ fontSize: ".8125rem" }}>{e.reason}</span> },
+    { key: "ticket", header: "Ticket", nowrap: true, value: (e) => e.ticket ?? "", defaultHidden: true, emptyWhen: (e) => !e.ticket, render: (e) => (e.ticket ? <span className="num">{e.ticket}</span> : DASH) },
   ];
   if (!rows.length) return <Empty icon="log" title="No ledger entries yet">Payments, credits, refunds, write-offs and voids are recorded here, each with who, why and the ticket.</Empty>;
   return <DataTable<api.Entry> id="billing-ledger-api" label="Ledger" rows={rows} rowKey={(e) => e.id} columns={cols} searchText={(e) => `${e.invoiceId} ${e.by} ${e.reason} ${e.ticket}`}

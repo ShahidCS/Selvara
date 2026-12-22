@@ -28,7 +28,7 @@ Where each rule in the [access-control matrix](rbac-matrix.md) is enforced. Each
 - [Public Trust Center](#public-trust-center) (External)
 - [Team & Rules (users and company administration)](#team--rules-users-and-company-administration) (Workspace › Settings)
 - [Integrations](#integrations) (Workspace › Settings)
-- [API, Webhooks & Custom Tests](#api-webhooks--custom-tests) (Workspace › Settings)
+- [Developers](#api-webhooks--custom-tests) (Workspace › Settings)
 - [AI Assistant](#ai-assistant) (Workspace › Settings)
 - [Billing & Invoices](#billing--invoices) (Workspace › Settings)
 - [Audit Logs (workspace)](#audit-logs-workspace) (Workspace › Settings)
@@ -806,7 +806,7 @@ Workspace › Settings · `/ws/integrations`, `/ws/integrations/:id`
 | Withdraw own connection request * | [src/server/ws/foureyes.ts:46](../front-end/src/server/ws/foureyes.ts#L46) withdraw rule |
 | View activity * | [src/server/ws/activity.ts:79](../front-end/src/server/ws/activity.ts#L79) GET ws/activity/:kind/:id (and /before/:n): deny by default<br>[src/server/ws/activity.ts:82](../front-end/src/server/ws/activity.ts#L82) 403 for a role without the whole record's view or the module<br>[src/server/ws/activity.ts:86](../front-end/src/server/ws/activity.ts#L86) 404 for a record the person cannot see (another company, auditor scope, someone else's grant)<br>[src/lib/activity.ts:40](../front-end/src/lib/activity.ts#L40) who may open integration Activity |
 
-## API, Webhooks & Custom Tests
+## Developers
 
 Workspace › Settings · `/ws/api`, `/api/v1/:collection`, `/api/v1/events`
 

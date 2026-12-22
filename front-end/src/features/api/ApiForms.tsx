@@ -13,7 +13,7 @@ import { KeyCreated } from "./ApiModals";
 import { API_ON } from "@/lib/rbac";
 
 const LIST = "/ws/api";
-const back = { href: LIST, label: "API, Webhooks & Custom Tests" };
+const back = { href: LIST, label: "Developers" };
 const Req = () => <span style={{ color: "var(--bad-ink)" }}>*</span>;
 const Denied = ({ title }: { title: string }) => <Page title={title} back={back}><Empty icon="ext" title="You cannot do this">Only an admin can change API keys, webhooks and custom tests.</Empty></Page>;
 

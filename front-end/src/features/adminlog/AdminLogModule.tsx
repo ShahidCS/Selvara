@@ -58,7 +58,8 @@ function DemoAdminLogModule() {
   const cols: DTColumn<Entry>[] = [
     { key: "seq", header: "#", value: (l) => l.seq, render: (l) => <span className="num" style={{ color: "var(--muted)" }}>{l.seq}</span>, locked: true },
     { key: "at", header: "Timestamp (UTC)", value: (l) => l.at, render: (l) => <span className="num" style={{ color: "var(--muted)", whiteSpace: "nowrap" }}>{l.at}</span> },
-    { key: "actor", header: "Actor / role", value: (l) => `${l.actor} (${l.role})`, render: (l) => <><div className="strong" style={{ whiteSpace: "nowrap" }} title={l.actor}>{svc.actorDisplay(l.actor)}</div><div style={{ fontSize: ".75rem", color: "var(--muted)" }}>{l.role}</div></> },
+    { key: "actor", header: "Actor", value: (l) => l.actor, render: (l) => <span className="strong" style={{ whiteSpace: "nowrap" }} title={l.actor}>{svc.actorDisplay(l.actor)}</span> },
+    { key: "role", header: "Role", value: (l) => l.role, render: (l) => l.role },
     { key: "tenant", header: "Tenant", value: (l) => svc.tenantName(l.tenant), render: (l) => svc.tenantName(l.tenant) },
     { key: "action", header: "Action", value: (l) => l.action, render: (l) => <span className="num">{l.action}</span> },
     { key: "object", header: "Object", value: (l) => l.object, render: (l) => l.object },

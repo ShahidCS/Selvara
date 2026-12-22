@@ -77,7 +77,8 @@ test("GAP-092: a Company Admin asks to verify a company domain, a different one 
   await c.page.getByLabel(/^Reason/).fill("Our own mail domain, checked with IT");
   await c.page.getByRole("button", { name: "Confirm approve" }).click();
   const row = c.page.getByRole("row").filter({ hasText: "northwind.example" });
-  await expect(row.getByText("Requested by Jordan Avery, approved by Casey Morgan")).toBeVisible({ timeout: 30_000 });
+  await expect(row.getByText("Casey Morgan")).toBeVisible({ timeout: 30_000 }); // Requested by and Approved by are columns of their own
+  await expect(row.getByText("Jordan Avery")).toBeVisible();
   expect(log(api, "report.domain.verified")).toEqual(["Casey Morgan: northwind.example (requested by Jordan Avery; approved by Casey Morgan)"]);
   // an internal schedule now saves at once; removing the domain holds it
   expect(((await api.call("POST", "ws/reports/schedules", { name: "Risk register export", freq: "Monthly", detail: "1st", recip: "Board, priya@northwind.example" }, casey.cookie)).body as { pending: boolean }).pending).toBe(false);

@@ -46,13 +46,14 @@ export function ApiPurge({ s }: { s: ElevationState }) {
             </div>
             {!p.runs.length ? <Empty compact icon="shieldcheck" title="No runs yet" /> : (
               <div style={{ margin: "0 -16px" }}>
-                <Table cols={[{ t: "Run" }, { t: "Mode" }, { t: "Past their period", r: true }, { t: "Deleted", r: true }, { t: "" }]}>
+                <Table cols={[{ t: "Run" }, { t: "Mode" }, { t: "Past their period", r: true }, { t: "Deleted", r: true }, { t: "Files", r: true }, { t: "" }]}>
                   {p.runs.slice(0, 14).map((x) => (
                     <tr key={x.id}>
                       <td className="num" style={{ fontSize: ".75rem" }}>{utcMin(x.at)}</td>
                       <td>{x.mode === "delete" ? <Chip cls="warn" icon="trash">Delete</Chip> : <Chip cls="" icon="eye">Report</Chip>}</td>
                       <td className="num r">{x.due}</td>
-                      <td className="num r">{x.deleted}{x.files ? <div className="field help" style={{ margin: 0 }}>{x.files} file(s)</div> : null}</td>
+                      <td className="num r">{x.deleted}</td>
+                      <td className="num r">{x.files || <span style={{ color: "var(--muted)" }}>—</span>}</td>
                       <td className="r"><button className="btn btn-ghost sm" aria-label={`View run ${utcMin(x.at)}`} onClick={() => L.openModal("View purge run", () => <><p style={{ margin: "0 0 10px" }}>Run at <strong>{utcMin(x.at)}</strong>.</p><Run id={x.id} /></>)}><Icon name="eye" />View</button></td>
                     </tr>
                   ))}
@@ -77,11 +78,13 @@ function Run({ id }: { id: string }) {
     <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
       <p className="field help" style={{ margin: 0 }}>{r.mode === "delete" ? "Deletion run" : "Report only: nothing was deleted"}. {r.due} past their period, {r.deleted} deleted across {r.companies.length} compan{r.companies.length === 1 ? "y" : "ies"}.</p>
       {!rows.length ? <Empty compact icon="shieldcheck" title="Nothing past its period" /> : (
-        <Table cols={[{ t: "Company" }, { t: "Records" }, { t: "Kept for" }, { t: "Past period", r: true }, { t: "Deleted", r: true }]}>
+        <Table cols={[{ t: "Company" }, { t: "Code" }, { t: "Records" }, { t: "Handling" }, { t: "Kept for" }, { t: "Past period", r: true }, { t: "Deleted", r: true }]}>
           {rows.map(({ c, kind, k }) => (
             <tr key={c.tenantId + kind}>
-              <td><div className="strong">{c.name}</div><div className="field help" style={{ margin: 0 }}>{c.ref}</div></td>
-              <td>{label(kind)}{k.held ? <div><Chip cls="warn" icon="pause">Legal hold</Chip></div> : k.kept ? <div className="field help" style={{ margin: 0 }}>Counted only</div> : null}</td>
+              <td className="strong">{c.name}</td>
+              <td className="num" style={{ whiteSpace: "nowrap" }}>{c.ref}</td>
+              <td>{label(kind)}</td>
+              <td>{k.held ? <Chip cls="warn" icon="pause">Legal hold</Chip> : k.kept ? "Counted only" : <span style={{ color: "var(--muted)" }}>—</span>}</td>
               <td className="num">{k.months} months</td>
               <td className="num r">{k.due}</td>
               <td className="num r">{k.deleted}</td>

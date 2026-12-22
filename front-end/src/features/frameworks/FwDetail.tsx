@@ -1,5 +1,5 @@
 import { Fragment, useState } from "react";
-import { Chip, DonutChart, Empty, Icon, KpiStrip, KpiTile, Page, ReqStatusPill, StatusChip, Table, type Segment, Facts, Select } from "@/components/ui";
+import { Chip, DonutChart, Empty, ExportMenu, Icon, KpiStrip, KpiTile, Page, ReqStatusPill, StatusChip, Table, type Segment, Facts, Select } from "@/components/ui";
 import { ANNEXA, DATA, FRAMEWORK_REQS, annexCovered, controlsForFw } from "@/lib/data";
 import { useModState, setModState } from "@/lib/store";
 import {
@@ -42,15 +42,16 @@ export function FwDetail({ fwId }: { fwId: string }) {
   const passing = ctrls.filter((c) => c.status === "Pass").length, needs = ctrls.filter((c) => c.status !== "Pass").length;
   const gm = fwGroupMap(f.id);
 
-  const gapExport = () => {
+  const gapExport = async () => {
     const head = ["Framework", "Requirement ID", "Requirement title", "Group", "Status", "Mapped controls", "Not applicable reason"];
     const body = cat.r.filter((r) => reqStatus(f.id, r[0]) !== "Met").map((r) => {
       const st = reqStatus(f.id, r[0]); const na = fwEdits.get().NA[f.id]?.[r[0]];
       return [f.name, r[0], r[1], (r[2] ? r[2] + " " : "") + (gm[r[2]] || ""), st, fwReqControls(f.id, r[0]).filter((c) => inAuditorScope("controls", c.id)).map((c) => c.id + " (" + c.status + ")").join("; "), na ? na.reason : ""];
     });
     const csv = [head].concat(body).map((r) => r.map(csvCell).join(",")).join("\r\n");
+    // the export permission is checked and the audit entry written first: a refusal means no file is made
+    try { await fw.logGapExport(f.id, f.name, body.length); } catch (e) { L.toast(uiMessage(e), false); return; }
     if (!downloadText("gap-assessment-" + f.id + ".csv", csv, "text/csv;charset=utf-8")) { L.toast("Download not available in this view", false); return; }
-    void fw.logGapExport(f.id, f.name, body.length).catch((e) => L.toast(uiMessage(e), false));
     L.toast("Gap assessment exported (" + body.length + " row" + (body.length !== 1 ? "s" : "") + ")");
   };
   const reqRows = () => (cat ? cat.r.map((r) => {
@@ -64,8 +65,8 @@ export function FwDetail({ fwId }: { fwId: string }) {
   return (
     <Page title={f.name} sub={<Facts items={[["Type", f.kind], ["Region", f.region || "Not set"], ["Audit", f.audit]]} />} back={back} acts={<>
       <Chip cls={fwSnoozed(f.id) ? "neutral" : "ok"}>{fwSnoozed(f.id) ? "Snoozed" : "Active"}</Chip>
-      {cat ? <button className="btn btn-secondary" onClick={gapExport}><Icon name="download" />Export gap assessment</button> : null}
-      {cat && exportReqs ? <button className="btn btn-secondary" onClick={exportRequirements}><Icon name="download" />Export requirements</button> : null}
+      {/* both documents need the company's export permission for Frameworks: without it neither is offered, and the server refuses */}
+      {cat && exportReqs ? <ExportMenu of={f.name} items={[{ label: "Gap assessment", run: gapExport }, { label: "Requirements", run: exportRequirements }]} /> : null}
       <button className="btn btn-secondary" onClick={viewInControls}>View in controls</button>
     </>}>
       <RecordTabs kind="fw" id={f.id} stamps={stampsOf("fw", f as { id: string; _stamps?: unknown }, API_ON)}>

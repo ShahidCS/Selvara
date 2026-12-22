@@ -10,7 +10,7 @@ import { ackOf } from "@/lib/me";
 import { useApp, useData } from "@/lib/store";
 import { getActor } from "@/lib/sod";
 import { useGo } from "@/lib/route";
-import { isoDay, samePerson, uiMessage } from "@/lib/grcSod";
+import { isoDay, uiMessage } from "@/lib/grcSod";
 import { FeedbackItem, openFeedbackReply, openPolicyReader, openPolicyViewer, type Choice, type Decision } from "@/components/kit/PolicyViewer";
 import { feedbackOnPolicy } from "@/services/policyReading";
 import type { PolicyReading } from "@/lib/policyReading";
@@ -36,6 +36,7 @@ export function PolicyDetail({ id }: { id: string }) {
   svc.polInit(p);
   const me = getActor(); const manager = me.base === "admin" || me.base === "owner";
   const live = svc.liveVersion(p), work = svc.workVersion(p);
+  const anyBehalf = p.versions.some((v: svc.PolicyVersion) => v.approvedBy && v.approvedOnBehalfOf);
   const state = svc.policyState(p); const workState = workStatusOf(work);
   const open = svc.openExceptions(p);
   const request = reviewRequestOf(work); // owner decision 2026-12-06 (item 7): the review's request in the approvals queue
@@ -147,10 +148,10 @@ export function PolicyDetail({ id }: { id: string }) {
                 : <p className="field help" style={{ margin: 0 }}>{live ? "No text has been written for this version." : "The text is shown here once the policy is published."}</p>}
             </div></div>
             <div className="card"><div className="c-head"><h2>Version history</h2><span className="sub">Immutable once approved</span></div><div className="c-body flush" style={{ padding: 0 }}>
-              <Table cols={[{ t: "Version" }, { t: "State" }, { t: "Author / last editor" }, { t: "Approved by" }, { t: "Effective" }, { t: "Why" }]}>
+              <Table cols={[{ t: "Version" }, { t: "State" }, { t: "Author" }, { t: "Last editor" }, { t: "Approved by" }, ...(anyBehalf ? [{ t: "On behalf of" }] : []), { t: "Approved on" }, { t: "Effective" }, { t: "Why" }]}>
                 {p.versions.slice().reverse().map((v: svc.PolicyVersion, i: number) => (
                   <tr key={i}><td className="strong num">v{v.ver}</td><td><Chip cls={VER_TONE[v.status]} icon={VER_ICON[v.status]}>{v.status}</Chip>{v.emergency ? <> <Chip cls="bad" icon="alert">Emergency</Chip></> : null}{v.withdrawn ? <> <Chip cls="bad" icon="x">{v.withdrawn === "rejected" ? "Rejected" : "Not approved in time"}</Chip></> : null}</td>
-                    <td>{v.author}{!samePerson(v.author, v.lastEditor) ? ` / ${v.lastEditor}` : ""}</td><td>{v.approvedBy ? <>{v.approvedBy}{v.approvedOnBehalfOf ? ` for ${v.approvedOnBehalfOf} (delegation)` : ""} on <When at={v.approvedAt} /></> : v.approver ? `Awaiting ${v.approver}` : "—"}</td><td><When at={v.effective} empty="—" /></td><td style={{ whiteSpace: "normal", minWidth: 200 }}>{v.note}</td></tr>
+                    <td>{v.author}</td><td>{v.lastEditor || "—"}</td><td>{v.approvedBy ? v.approvedBy : v.approver ? `Awaiting ${v.approver}` : "—"}</td>{anyBehalf ? <td>{v.approvedBy && v.approvedOnBehalfOf ? `${v.approvedOnBehalfOf} (delegation)` : "—"}</td> : null}<td style={{ whiteSpace: "nowrap" }}>{v.approvedBy ? <When at={v.approvedAt} empty="—" /> : "—"}</td><td><When at={v.effective} empty="—" /></td><td style={{ whiteSpace: "normal", minWidth: 200 }}>{v.note}</td></tr>
                 ))}
               </Table>
             </div></div>

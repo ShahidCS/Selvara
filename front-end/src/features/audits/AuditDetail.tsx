@@ -108,6 +108,8 @@ export function AuditDetail({ id }: { id: string }) {
       })}><Icon name="download" />Export</button>
     </>);
 
+  // findings: a column only for a field some finding has
+  const fDrafted = a.findings.some((f: any) => f.status === "Draft" && f.draftedBy), fRejected = a.findings.some((f: any) => f.status === "Rejected" && f.rejectedReason), fClosed = a.findings.some((f: any) => f.status === "Closed" && f.closedHow);
   let body;
   if (tab === "over") {
     body = (
@@ -182,9 +184,9 @@ export function AuditDetail({ id }: { id: string }) {
         </div>
         {audWhy && a.irs.length ? <p className="field help" role="note" style={{ margin: "0 0 8px" }}>{role === "auditor" ? `Raise request: ${audWhy}` : "Only an external auditor assigned to the engagement raises information requests. You respond to them here."}</p> : null}
         {a.irs.length ? (
-          <Table cols={[{ t: "ID" }, { t: "Request" }, { t: "Raised by" }, { t: "Status" }, { t: "Response" }, { t: "" }]}>
+          <Table cols={[{ t: "ID" }, { t: "Request" }, { t: "Raised by" }, { t: "Raised on" }, { t: "Status" }, { t: "Response" }, { t: "" }]}>
             {a.irs.map((r: any) => (
-              <tr key={r.id}><td className="strong num">{r.id}</td><td>{r.item}</td><td>{r.by}<div style={{ fontSize: ".75rem", color: "var(--muted)" }}>{r.at}</div></td>
+              <tr key={r.id}><td className="strong num">{r.id}</td><td>{r.item}</td><td>{r.by}</td><td style={{ whiteSpace: "nowrap" }}>{r.at || <span style={{ color: "var(--muted)" }}>—</span>}</td>
                 <td><IrChip s={r.status} /></td><td>{r.response || "—"}</td>
                 <td className="r"><div className="btngrp" style={{ justifyContent: "flex-end" }}>
                   {r.status === "Open" ? <button className="btn btn-ghost sm" {...dis(manageWhy)} onClick={() => openRespondIr(L, id, r.id)}><Icon name="check" />Respond</button> : null}
@@ -224,12 +226,15 @@ export function AuditDetail({ id }: { id: string }) {
         </div>
         {audWhy && a.findings.length ? <p className="field help" role="note" style={{ margin: "0 0 8px" }}>{role === "auditor" ? `Draft finding: ${audWhy}` : "Only an external auditor assigned to the engagement drafts findings. You accept or decline them here."}</p> : null}
         {a.findings.length ? (
-          <Table cols={[{ t: "ID" }, { t: "Finding" }, { t: "Severity" }, { t: "Status" }, { t: "Linked issue" }, { t: "" }]}>
+          <Table cols={[{ t: "ID" }, { t: "Finding" }, { t: "Recommendation" }, { t: "Severity" }, { t: "Status" }, ...(fDrafted ? [{ t: "Drafted by" }] : []), ...(fRejected ? [{ t: "Decline reason" }] : []), ...(fClosed ? [{ t: "Closed on" }, { t: "Closed by" }, { t: "How closed" }] : []), { t: "Linked issue" }, { t: "" }]}>
             {a.findings.map((f: any) => (
               <tr key={f.id}>
                 <td className="strong num">{f.id}</td>
-                <td><div>{f.title}</div><div style={{ fontSize: ".75rem", color: "var(--muted)" }}>{f.rec}</div></td>
-                <td><SeverityBars level={f.sev} /></td><td><StatusChip s={f.status} />{f.status === "Draft" ? <div style={{ fontSize: ".75rem", color: "var(--muted)" }}>by {f.draftedBy}</div> : null}{f.status === "Rejected" ? <div style={{ fontSize: ".75rem", color: "var(--muted)" }}>{f.rejectedReason}</div> : null}{f.status === "Closed" && f.closedHow ? <div style={{ fontSize: ".75rem", color: "var(--muted)" }}>{f.closedAt}: {f.closedHow} by {f.closedBy}</div> : null}</td>
+                <td>{f.title}</td><td style={{ whiteSpace: "normal", minWidth: 200 }}>{f.rec || <span style={{ color: "var(--muted)" }}>—</span>}</td>
+                <td><SeverityBars level={f.sev} /></td><td><StatusChip s={f.status} /></td>
+                {fDrafted ? <td>{f.status === "Draft" && f.draftedBy ? f.draftedBy : <span style={{ color: "var(--muted)" }}>—</span>}</td> : null}
+                {fRejected ? <td style={{ whiteSpace: "normal", minWidth: 180 }}>{f.status === "Rejected" && f.rejectedReason ? f.rejectedReason : <span style={{ color: "var(--muted)" }}>—</span>}</td> : null}
+                {fClosed ? (f.status === "Closed" && f.closedHow ? <><td style={{ whiteSpace: "nowrap" }}>{f.closedAt || <span style={{ color: "var(--muted)" }}>—</span>}</td><td>{f.closedBy || <span style={{ color: "var(--muted)" }}>—</span>}</td><td>{f.closedHow}</td></> : <><td>{<span style={{ color: "var(--muted)" }}>—</span>}</td><td>{<span style={{ color: "var(--muted)" }}>—</span>}</td><td>{<span style={{ color: "var(--muted)" }}>—</span>}</td></>) : null}
                 <td className="num">{f.issue ? <Link href={`/ws/issues/${encodeURIComponent(f.issue)}`} onClick={(e) => { e.preventDefault(); go(`/ws/issues/${encodeURIComponent(f.issue)}`); }}>{f.issue}</Link> : <span style={{ color: "var(--muted)" }}>—</span>}</td>
                 <td className="r">{f.issue || f.status === "Closed" || f.status === "Rejected" ? null : (
                   <div className="btngrp" style={{ justifyContent: "flex-end" }}>
