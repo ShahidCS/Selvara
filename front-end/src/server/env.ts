@@ -1,4 +1,5 @@
-/* Server-only. Reads the server configuration from the environment (set in Vercel, never in the repository). Missing values -> the API is off (503). */
+/* Server-only. Reads the server configuration from the environment (set in Vercel, never in the repository). Missing values, or a demonstration
+   build, -> the API is off (503). */
 import type { Deps } from "./types";
 import { SupabaseAuth, SupabaseStore } from "./supabase";
 import { SupabaseSaml } from "./sso/saml";
@@ -21,8 +22,15 @@ let cached: Deps | null | undefined;
  *  required since sessions belong to a company: roles come from memberships, which only the database role bound by row level security reads
  *  (docs/guides/SUPABASE.md section 4b). Without it, or with a value that does not parse, the whole API answers 503 (fails closed). */
 export const REQUIRED_ENV = ["SUPABASE_URL", "SUPABASE_ANON_KEY", "SUPABASE_SERVICE_ROLE_KEY", "SITE_URL", "SERVER_SECRET", "DATABASE_URL"] as const;
+/** Whether this is the production build. SELVARA_BUILD_API_MODE is set by next.config.js `env` from NEXT_PUBLIC_API_MODE when the app is
+ *  built, and Next.js writes its value into the server bundle: a demonstration build keeps the API off for good (the code that reads the
+ *  server variables is not even in it), whatever variables its runtime is given. NEXT_PUBLIC_API_MODE itself is not used here: in server
+ *  code it is read at run time, where Vercel does not set it. Vercel gives every preview in a project the same variables, so without this
+ *  the demo preview would run a working API on the staging database (environment separation, CONTROLS PIPE-10). */
+export const productionBuild = () => process.env.SELVARA_BUILD_API_MODE === "http";
 export function deps(): Deps | null {
   if (cached !== undefined) return cached;
+  if (!productionBuild()) { cached = null; return cached; }
   const e = process.env;
   if (REQUIRED_ENV.some((k) => !e[k]) || String(e.SERVER_SECRET).length < 32) { cached = null; return cached; }
   const site = new URL(String(e.SITE_URL));

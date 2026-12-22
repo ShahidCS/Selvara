@@ -42,6 +42,7 @@ const permissions = [
 module.exports = {
   reactStrictMode: true,
   poweredByHeader: false,
+  env: { SELVARA_BUILD_API_MODE: process.env.NEXT_PUBLIC_API_MODE === "http" ? "http" : "mock" },
   async headers() {
     return [{
       source: "/(.*)",

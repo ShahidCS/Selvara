@@ -14,7 +14,8 @@ describe("SEC-11: environment configuration", () => {
   it(".env.example names every variable the server and the browser read", () => {
     const src = read(["src/server", "src/pages", "src/lib", "src/services"]);
     const used = new Set([...src.matchAll(/\b(?:e|env|process\.env)\.([A-Z][A-Z0-9_]{2,})\b/g)].map((m) => m[1]));
-    for (const skip of ["NODE_ENV", "VERCEL", "CI"]) used.delete(skip);
+    // SELVARA_BUILD_API_MODE is not configured by anyone: next.config.js derives it from NEXT_PUBLIC_API_MODE and fixes it in the build (PIPE-10).
+    for (const skip of ["NODE_ENV", "VERCEL", "CI", "SELVARA_BUILD_API_MODE"]) used.delete(skip);
     expect([...used].filter((n) => !names.has(n)).sort()).toEqual([]);
   });
   it("holds no secret values: every SECRET line is empty", () => {
