@@ -140,7 +140,7 @@ function RecertForm({ id }: { id: string }) {
         {why ? <p className="field help" id="rc-why" style={{ color: "var(--bad-ink)", marginTop: 10 }}>{why}</p> : (
           <div className="field" style={{ marginTop: 10 }}><label htmlFor="rc-reason">Attestation <span style={{ color: "var(--bad-ink)" }}>*</span></label><textarea className="input" id="rc-reason" data-focus rows={3} maxLength={300} style={{ resize: "vertical" }} placeholder="What you checked: its recent changes, its scope, its owner" value={reason} onChange={(e) => { setReason(e.target.value); setErr(""); }} aria-invalid={!!err} aria-describedby={err ? "rc-err" : undefined} /></div>
         )}
-        <p className="field help" id="rc-err" role="alert" style={{ color: "var(--bad-ink)", display: err ? "block" : "none" }}>{err}</p>
+        <p className="field help errmsg" id="rc-err" role="alert" style={{ display: err ? "flex" : "none" }}><Icon name="alert" /><span>{err}</span></p>
         <p className="field help">If it is not recertified in time it drops to &quot;Suggests only&quot; automatically before its next run.</p>
       </div>
       <LayerFoot><button className="btn btn-secondary" onClick={() => L.closeLayer()}>Cancel</button><button className="btn btn-primary" disabled={!!why} aria-describedby={why ? "rc-why" : undefined} onClick={go}>Request approval</button></LayerFoot>
@@ -173,7 +173,7 @@ function RaiseForm({ id }: { id: string }) {
         {why ? <p className="field help" id="ra-why" style={{ color: "var(--bad-ink)", marginTop: 10 }}>{why}</p> : (
           <div className="field" style={{ marginTop: 10 }}><label htmlFor="ra-reason">Reason <span style={{ color: "var(--bad-ink)" }}>*</span></label><textarea className="input" id="ra-reason" data-focus rows={3} maxLength={300} style={{ resize: "vertical" }} value={reason} onChange={(e) => { setReason(e.target.value); setErr(""); }} aria-invalid={!!err} aria-describedby={err ? "ra-err" : undefined} /></div>
         )}
-        <p className="field help" id="ra-err" role="alert" style={{ color: "var(--bad-ink)", display: err ? "block" : "none" }}>{err}</p>
+        <p className="field help errmsg" id="ra-err" role="alert" style={{ display: err ? "flex" : "none" }}><Icon name="alert" /><span>{err}</span></p>
         <p className="field help">{need === 2 ? "Two different admins or owners" : "A different admin or owner"}, not you and not the agent&apos;s creator, must approve. Any admin or owner can lower it again at once.</p>
       </div>
       <LayerFoot><button className="btn btn-secondary" onClick={() => L.closeLayer()}>Cancel</button><button className="btn btn-primary" disabled={!!why} aria-describedby={why ? "ra-why" : undefined} onClick={go}>Request approval</button></LayerFoot>
@@ -196,7 +196,7 @@ function RejectAppliedForm({ id }: { id: string }) {
       <div>
         <dl className="meta-grid lstart"><dt>Agent</dt><dd>{r.agent}</dd><dt>Applied change</dt><dd>{r.change}</dd></dl>
         <div className="field" style={{ marginTop: 10 }}><label htmlFor="rj-reason">Reason <span style={{ color: "var(--bad-ink)" }}>*</span></label><textarea className="input" id="rj-reason" data-focus rows={3} maxLength={300} style={{ resize: "vertical" }} value={reason} onChange={(e) => { setReason(e.target.value); setErr(""); }} aria-invalid={!!err} aria-describedby={err ? "rj-err" : undefined} /></div>
-        <p className="field help" id="rj-err" role="alert" style={{ color: "var(--bad-ink)", display: err ? "block" : "none" }}>{err}</p>
+        <p className="field help errmsg" id="rj-err" role="alert" style={{ display: err ? "flex" : "none" }}><Icon name="alert" /><span>{err}</span></p>
         <p className="field help">The agent moves back to &quot;Suggests only&quot; at once and the rejection counts against its record. Reverse the change itself where it was made. Recorded in the audit log with your name.</p>
       </div>
       <LayerFoot><button className="btn btn-secondary" onClick={() => L.closeLayer()}>Cancel</button><button className="btn btn-danger" onClick={go}>Confirm rejection</button></LayerFoot>
@@ -221,7 +221,7 @@ function DecideRunForm({ id, decision }: { id: string; decision: "Approved & app
         <p style={{ margin: "0 0 8px", fontSize: "var(--type-body-sm-size)" }}>{approving ? "Approve and apply" : "Reject"} this proposed change?</p>
         <dl className="meta-grid lstart"><dt>Agent</dt><dd>{r.agent}</dd><dt>Proposed change</dt><dd>{r.change}</dd><dt>Triggered by</dt><dd>{r.requestedBy || "Agent trigger"}</dd></dl>
         <div className="field" style={{ marginTop: 10 }}><label htmlFor="rd-reason">Reason <span style={{ color: "var(--bad-ink)" }}>*</span></label><textarea className="input" id="rd-reason" data-focus rows={3} maxLength={300} style={{ resize: "vertical" }} value={reason} onChange={(e) => { setReason(e.target.value); setErr(""); }} aria-invalid={!!err} aria-describedby={err ? "rd-err" : undefined} /></div>
-        <p className="field help" id="rd-err" role="alert" style={{ color: "var(--bad-ink)", display: err ? "block" : "none" }}>{err}</p>
+        <p className="field help errmsg" id="rd-err" role="alert" style={{ display: err ? "flex" : "none" }}><Icon name="alert" /><span>{err}</span></p>
         <p className="field help">Recorded in the audit log with your name. Decisions cannot be undone.</p>
       </div>
       <LayerFoot><button className="btn btn-secondary" onClick={() => L.closeLayer()}>Cancel</button><button className={`btn ${approving ? "btn-primary" : "btn-danger"}`} onClick={go}>{approving ? "Confirm approval" : "Confirm rejection"}</button></LayerFoot>

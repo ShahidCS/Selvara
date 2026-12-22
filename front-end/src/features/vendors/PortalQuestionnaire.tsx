@@ -47,7 +47,7 @@ export function SendQuestionnaire({ vendorId, mail, contacts, close }: { vendorI
       ) : contacts.length ? (
         <div className="field"><label htmlFor="sq-contact">Vendor contact</label><SelectList className="select" id="sq-contact" value={contact} onChange={(e) => setContact(e.target.value)}>{contacts.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</SelectList></div>
       ) : <Empty compact icon="team" title="No member has the Vendor role yet">Invite the vendor&apos;s contact in Team &amp; Rules with the Vendor role first.</Empty>}
-      <p className="field help" role="alert" style={{ color: "var(--bad-ink)", display: err ? "block" : "none" }}>{err}</p>
+      <p className="field help errmsg" role="alert" style={{ display: err ? "flex" : "none" }}><Icon name="alert" /><span>{err}</span></p>
       <LayerFoot><button className="btn btn-secondary" onClick={close}>Cancel</button><button className="btn btn-primary" disabled={busy || (how === "member" && !contacts.length)} onClick={go}>Send</button></LayerFoot>
     </>
   );
@@ -75,7 +75,7 @@ export function ChangeContact({ q, contacts, close }: { q: WsVendorQ; contacts: 
         <div className="field"><label htmlFor="cc-contact">New contact</label><SelectList className="select" id="cc-contact" value={contact} onChange={(e) => setContact(e.target.value)}>{others.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</SelectList>
           <span className="field help">The earlier contact no longer sees the questionnaire.</span></div>
       ) : <Empty compact icon="team" title="No other member has the Vendor role">Invite the vendor&apos;s new contact in Team &amp; Rules with the Vendor role first.</Empty>}
-      <p className="field help" role="alert" style={{ color: "var(--bad-ink)", display: err ? "block" : "none" }}>{err}</p>
+      <p className="field help errmsg" role="alert" style={{ display: err ? "flex" : "none" }}><Icon name="alert" /><span>{err}</span></p>
       <LayerFoot><button className="btn btn-secondary" onClick={close}>Cancel</button><button className="btn btn-primary" disabled={busy || (!q.portal && !others.length)} onClick={go}>Change contact</button></LayerFoot>
     </>
   );
@@ -123,7 +123,7 @@ function Clarify({ q, close }: { q: WsVendorQ; close: () => void }) {
       </fieldset>
       <div className="field"><label htmlFor="cl-note">What needs clarifying (at least 10 characters)</label><textarea className="input" id="cl-note" rows={3} maxLength={500} value={note} onChange={(e) => { setNote(e.target.value); setErr(""); }} /></div>
       <p className="field help">The vendor can change only these answers; each needs a new comment, and a &quot;Yes&quot; new evidence. Their answers become a new version.</p>
-      <p className="field help" role="alert" style={{ color: "var(--bad-ink)", display: err ? "block" : "none" }}>{err}</p>
+      <p className="field help errmsg" role="alert" style={{ display: err ? "flex" : "none" }}><Icon name="alert" /><span>{err}</span></p>
       <LayerFoot><button className="btn btn-secondary" onClick={close}>Cancel</button><button className="btn btn-primary" disabled={busy} onClick={go}>Reopen and email</button></LayerFoot>
     </>
   );

@@ -181,7 +181,7 @@ function Upload({ x, why }: { x: EvRequest; why: string | null }) {
       <div className="field" style={{ margin: 0 }}><label htmlFor="er-file">Add a file</label>
         <input className="input" type="file" id="er-file" accept={accept} disabled={!!why} onChange={(e) => { setFile(e.target.files?.[0] ?? null); setErr(""); }} aria-describedby="er-file-help er-file-err" /></div>
       <UploadHint surface="evidence" id="er-file-help" note={x.types.length ? `This request expects ${x.types.join(", ")} files.` : undefined} />
-      <p className="field help" id="er-file-err" role="alert" style={{ color: "var(--bad-ink)", display: err ? "block" : "none", margin: 0 }}>{err}</p>
+      <p className="field help errmsg" id="er-file-err" role="alert" style={{ display: err ? "flex" : "none", margin: 0 }}><Icon name="alert" /><span>{err}</span></p>
       <div><button className="btn btn-secondary sm" disabled={!!why || busy} title={why || undefined} onClick={() => void go()}><Icon name="upload" />{busy ? "Uploading…" : "Upload file"}</button></div>
       {why ? <p className="field help" style={{ margin: 0 }}>{why}</p> : null}
     </div>
@@ -198,7 +198,7 @@ function Submit({ x, why }: { x: EvRequest; why: string | null }) {
   return (
     <div className="card" data-testid="er-submit"><div className="c-head"><h2>Submit</h2></div><div className="c-body">
       <div className="field"><label htmlFor="er-note">Note for the reviewer (optional)</label><textarea className="input" id="er-note" rows={2} maxLength={ER_NOTE_MAX} value={note} onChange={(e) => setNote(e.target.value)} /></div>
-      <p className="field help" role="alert" style={{ color: "var(--bad-ink)", display: err ? "block" : "none" }}>{err}</p>
+      <p className="field help errmsg" role="alert" style={{ display: err ? "flex" : "none" }}><Icon name="alert" /><span>{err}</span></p>
       <button className="btn btn-primary" disabled={!!why || busy} title={why || undefined} onClick={() => void go()}><Icon name="check" />{busy ? "Submitting…" : "Submit evidence"}</button>
       {why ? <p className="field help" style={{ margin: "6px 0 0" }}>{why}</p> : <p className="field help" style={{ margin: "6px 0 0" }}>Your files become evidence waiting for review by someone else. You cannot review it yourself.</p>}
     </div></div>
@@ -220,7 +220,7 @@ function Reassign({ x, close, toast }: { x: EvRequest; close: () => void; toast:
       <AssigneePicker idBase="er-re" value={who?.id ?? ""} onChange={(p) => { setWho(p); setErr(""); }} label="New assignee" />
       <div className="field"><label htmlFor="er-re-due">Due date</label><input className="input" type="date" id="er-re-due" value={due} min={dayAhead(0)} onChange={(e) => setDue(e.target.value)} /></div>
       <div className="field"><label htmlFor="er-re-why">Reason <span style={{ color: "var(--bad-ink)" }}>*</span></label><textarea className="input" id="er-re-why" rows={2} maxLength={300} value={reason} onChange={(e) => { setReason(e.target.value); setErr(""); }} /></div>
-      <p className="field help" role="alert" style={{ color: "var(--bad-ink)", display: err ? "block" : "none" }}>{err}</p>
+      <p className="field help errmsg" role="alert" style={{ display: err ? "flex" : "none" }}><Icon name="alert" /><span>{err}</span></p>
       <LayerFoot><button type="button" className="btn btn-secondary" onClick={close}>Cancel</button><button type="button" className="btn btn-primary" disabled={busy} onClick={() => void go()}>Reassign</button></LayerFoot>
     </form>
   );

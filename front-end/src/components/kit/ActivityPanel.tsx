@@ -57,7 +57,7 @@ export function ActivityPanel({ kind, id }: { kind: string; id: string }) {
   if (entries === null) return <p className="field help" role="status">Loading activity…</p>;
   return (
     <div data-testid="activity-panel">
-      {err ? <p role="alert" style={{ color: "var(--bad-ink)" }}>{err}</p> : null}
+      {err ? <p className="errmsg errmsg-inherit" role="alert"><Icon name="alert" /><span>{err}</span></p> : null}
       {entries.length ? <ol className="tl" aria-label="Activity, newest first">{entries.map((e) => <Entry key={e.n} e={e} />)}</ol>
         : err ? null : <Empty compact icon="log" title="No activity recorded yet">Changes, approvals, files viewed and acknowledgements appear here.</Empty>}
       {next != null ? <div style={{ marginTop: 10 }}><button className="btn btn-secondary sm" disabled={busy} onClick={() => void more()}><Icon name="clock" />Show older activity</button></div> : null}

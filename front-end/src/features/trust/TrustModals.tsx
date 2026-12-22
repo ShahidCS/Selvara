@@ -1,4 +1,4 @@
-import { Empty, FormMessage, SelectList } from "@/components/ui";
+import { Empty, FormMessage, SelectList, Icon } from "@/components/ui";
 import { useState } from "react";
 import { API_ON } from "@/lib/rbac";
 import { uiMessage } from "@/lib/grcSod";
@@ -53,7 +53,7 @@ export function BlockDomainForm({ L }: { L: LayerApi }) {
       <div>
         <p style={{ margin: "0 0 8px", fontSize: "var(--type-body-sm-size)" }}>Access requests from this email domain are automatically flagged and cannot be approved.</p>
         <div className="field"><label htmlFor="tb-dom">Domain <Req /></label><input className="input" id="tb-dom" data-focus maxLength={253} placeholder="e.g. freemail.example" value={dom} onChange={(e) => setDom(e.target.value)} aria-invalid={err} aria-describedby={err ? "tb-err" : undefined} /></div>
-        <p className="field help" id="tb-err" role="alert" style={{ color: "var(--bad-ink)", display: err ? "block" : "none" }}>Enter a domain.</p>
+        <p className="field help errmsg" id="tb-err" role="alert" style={{ display: err ? "flex" : "none" }}><Icon name="alert" /><span>Enter a domain.</span></p>
       </div>
       <LayerFoot><button className="btn btn-secondary" onClick={() => L.closeLayer()}>Cancel</button><button className="btn btn-primary" onClick={submit}>Block</button></LayerFoot>
     </>
@@ -102,7 +102,7 @@ export function SubscribeForm({ L }: { L: LayerApi }) {
     <>
       <div>
         {API_ON ? <p style={{ margin: 0 }}>You get a notice in Selvara each time the company makes a document public. You can unsubscribe on this page at any time.</p> : <div className="field"><label htmlFor="ts-email">Email <Req /></label><input className="input" id="ts-email" data-focus type="email" maxLength={254} placeholder="name@company.example" value={email} onChange={(e) => setEmail(e.target.value)} aria-invalid={err} aria-describedby={err ? "ts-err" : undefined} /></div>}
-        <p className="field help" id="ts-err" role="alert" style={{ color: "var(--bad-ink)", display: err ? "block" : "none" }}>Enter a valid email address.</p>
+        <p className="field help errmsg" id="ts-err" role="alert" style={{ display: err ? "flex" : "none" }}><Icon name="alert" /><span>Enter a valid email address.</span></p>
       </div>
       <LayerFoot><button className="btn btn-secondary" onClick={() => L.closeLayer()}>Cancel</button><button className="btn btn-primary" onClick={submit}>Subscribe</button></LayerFoot>
     </>
@@ -126,9 +126,9 @@ export function RequestAccessForm({ L }: { L: LayerApi }) {
       <div>
         <p style={{ margin: "0 0 8px" }}>Documents under NDA are shared on request. Say why you need them; the security team decides which documents to share with you. You accept the NDA yourself before you open them.</p>
         {API_ON ? null : <div className="field"><label htmlFor="tr-email">Your work email <Req /></label><input className="input" id="tr-email" data-focus type="email" maxLength={254} placeholder="name@company.example" value={email} onChange={(e) => { setEmail(e.target.value); setErr(""); }} aria-invalid={!!err} aria-describedby={err ? "tr-err" : undefined} /></div>}
-        <p className="field help" id="tr-err" role="alert" style={{ color: "var(--bad-ink)", display: err ? "block" : "none" }}>{err}</p>
+        <p className="field help errmsg" id="tr-err" role="alert" style={{ display: err ? "flex" : "none" }}><Icon name="alert" /><span>{err}</span></p>
         <div className="field"><label htmlFor="tr-note">Reason <Req /></label><input className="input" id="tr-note" data-focus={API_ON ? true : undefined} maxLength={300} placeholder="e.g. Vendor due diligence for our 2026 renewal" value={note} onChange={(e) => { setNote(e.target.value); setReasonErr(false); }} aria-invalid={reasonErr} aria-describedby={reasonErr ? "tr-rerr" : undefined} /></div>
-        <p className="field help" id="tr-rerr" role="alert" style={{ color: "var(--bad-ink)", display: reasonErr ? "block" : "none" }}>Give a reason of at least 10 characters.</p>
+        <p className="field help errmsg" id="tr-rerr" role="alert" style={{ display: reasonErr ? "flex" : "none" }}><Icon name="alert" /><span>Give a reason of at least 10 characters.</span></p>
         <p className="field help">{API_ON ? "The request is made with your account's email address. You can send up to 3 requests an hour." : svc.REQUEST_ACCESS_COPY}</p>
       </div>
       <LayerFoot><button className="btn btn-secondary" onClick={() => L.closeLayer()}>Cancel</button><button className="btn btn-primary" onClick={submit}>Send request</button></LayerFoot>
@@ -162,7 +162,7 @@ export function ApproveForm({ id, L }: { id: string; L: LayerApi }) {
             </label>
           )) : <Empty compact icon="evidence" title="No documents are under NDA" />}
         </fieldset>
-        <p className="field help" id="ta-err" role="alert" style={{ color: "var(--bad-ink)", display: err ? "block" : "none" }}>{svc.NO_GRANT}</p>
+        <p className="field help errmsg" id="ta-err" role="alert" style={{ display: err ? "flex" : "none" }}><Icon name="alert" /><span>{svc.NO_GRANT}</span></p>
         <p className="field help">These documents are granted to {r.who} only, not to colleagues on the same account. The requester sees the names of these documents only, and accepts the NDA themselves before opening them.</p>
       </div>
       <LayerFoot><button className="btn btn-secondary" onClick={() => L.closeLayer()}>Cancel</button><button className="btn btn-primary" onClick={submit}>Approve and share</button></LayerFoot>
@@ -204,7 +204,7 @@ export function NdaPublishForm({ L, text: start }: { L: LayerApi; text: string }
         <label htmlFor="nda-text">NDA wording <Req /></label>
         <textarea className="input" id="nda-text" data-focus rows={14} maxLength={20000} value={text} onChange={(e) => { setText(e.target.value); setErr(""); }} aria-invalid={!!err} aria-describedby="nda-help nda-err" />
         <p className="field help" id="nda-help">Publishing makes this the version in force. Everyone who accepted an earlier version accepts this one before they open documents again. Earlier versions are kept.</p>
-        <p className="field help" id="nda-err" role="alert" style={{ color: "var(--bad-ink)", display: err ? "block" : "none" }}>{err}</p>
+        <p className="field help errmsg" id="nda-err" role="alert" style={{ display: err ? "flex" : "none" }}><Icon name="alert" /><span>{err}</span></p>
       </div>
       <LayerFoot><button className="btn btn-secondary" onClick={() => L.closeLayer()}>Cancel</button><button className="btn btn-primary" onClick={submit} disabled={busy}>Publish new version</button></LayerFoot>
     </>

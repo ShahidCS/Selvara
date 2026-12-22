@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Chip, Skeleton, Table } from "@/components/ui";
+import { Chip, Skeleton, Table, Icon } from "@/components/ui";
 import { apiMessage, utcMin } from "@/components/kit/serverRequests";
 import type { StorageRow, Verdict, VerdictStatus } from "@/lib/credentialStorage";
 import { hasRole } from "@/lib/sod";
@@ -24,7 +24,7 @@ export function ApiCredentialStorage() {
       <div className="c-head"><h2 id="cs-h">Credential storage, measured</h2><div className="r"><span className="tag num">{data ? utcMin(data.at) : "…"}</span></div></div>
       <div className="c-body" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
         <p className="field help" style={{ margin: 0 }}>Supabase Auth stores passwords and authenticator app secrets; Selvara cannot change how. This counts them on this project by the form they are stored in (never a hash or a secret) and says whether ADR-006&apos;s assumptions hold. A result is evidence for the security owner, not an approval.</p>
-        {err ? <p role="alert" style={{ margin: 0, color: "var(--bad-ink)" }}>{err}</p> : !data ? <Skeleton /> : (
+        {err ? <p className="errmsg errmsg-inherit" role="alert" style={{ margin: 0 }}><Icon name="alert" /><span>{err}</span></p> : !data ? <Skeleton /> : (
           <div style={{ margin: "0 -16px" }}>
             <Table cols={[{ t: "Check" }, { t: "Result" }, { t: "What was measured" }]}>
               {data.verdicts.map((x) => { const [cls, icon, label] = CHIP[x.status]; return (

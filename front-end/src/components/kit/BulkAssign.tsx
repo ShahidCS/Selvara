@@ -71,7 +71,7 @@ function BulkAssign({ spec, close, toast }: { spec: BulkAssignSpec; close: () =>
           {spec.pick.help ? <p className="field help" id="bulk-who-help">{spec.pick.help}</p> : null}</div>) : null}
       {spec.name ? <div className="field"><label htmlFor="bulk-name">{spec.name.label}</label><input className="input" id="bulk-name" maxLength={120} placeholder={spec.name.placeholder} value={name} onChange={(e) => setName(e.target.value)} /></div> : null}
       {spec.reason ? <div className="field"><label htmlFor="bulk-reason">Reason (at least {REASON_MIN} characters)</label><textarea className="input" id="bulk-reason" rows={2} maxLength={300} value={reason} onChange={(e) => { setReason(e.target.value); setErr(""); }} /></div> : null}
-      <p className="field help" role="alert" style={{ color: "var(--bad-ink)", display: err ? "block" : "none" }}>{err}</p>
+      <p className="field help errmsg" role="alert" style={{ display: err ? "flex" : "none" }}><Icon name="alert" /><span>{err}</span></p>
       <LayerFoot>
         <button type="button" className="btn btn-secondary" onClick={close}>Cancel</button>
         <button type="button" className="btn btn-primary" disabled={busy} onClick={go}>{spec.title}</button>

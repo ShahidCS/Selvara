@@ -38,7 +38,7 @@ export function DeleteEvidence({ id, close }: { id: string; close: () => void })
           : rule?.exception ? <p className="field help" id="ev-del-rule" role="note"><Icon name="clock" /> This item is kept until {rule.deletableFrom} under the retention period. Because it went in by mistake and you ask within {svc.EVIDENCE_ERROR_DAYS} days of upload, it can be deleted now: a second admin still approves, and the deletion is recorded as uploaded in error.</p>
           : rule ? <p className="field help" id="ev-del-rule" role="note"><Icon name="check" /> The retention period ended on {rule.deletableFrom}.</p> : null}
         <div className="field"><label htmlFor="ev-del-r">Reason <Req /></label><textarea className="input" id="ev-del-r" data-focus rows={3} maxLength={500} style={{ resize: "vertical" }} value={reason} onChange={(x) => setReason(x.target.value)} /></div>
-        <p className="field help" role="alert" style={{ color: "var(--bad-ink)", display: err ? "block" : "none" }}>{err}</p>
+        <p className="field help errmsg" role="alert" style={{ display: err ? "flex" : "none" }}><Icon name="alert" /><span>{err}</span></p>
       </div>
       <LayerFoot><button className="btn btn-secondary" onClick={close}>Cancel</button><button className="btn btn-danger" disabled={!!why} onClick={submit}>Request deletion</button></LayerFoot>
     </>
@@ -59,7 +59,7 @@ export function ReasonModal({ title, label, min, confirm, danger, close, run }: 
       <div>
         {title ? <p style={{ margin: "0 0 8px" }}>{title}</p> : null}
         <div className="field"><label htmlFor="ev-rs">{label}{min ? <> <Req /></> : null}</label><textarea className="input" id="ev-rs" data-focus rows={3} maxLength={500} style={{ resize: "vertical" }} value={reason} onChange={(x) => setReason(x.target.value)} /></div>
-        <p className="field help" role="alert" style={{ color: "var(--bad-ink)", display: err ? "block" : "none" }}>{err}</p>
+        <p className="field help errmsg" role="alert" style={{ display: err ? "flex" : "none" }}><Icon name="alert" /><span>{err}</span></p>
       </div>
       <LayerFoot><button className="btn btn-secondary" onClick={close}>Cancel</button><button className={`btn ${danger ? "btn-danger" : "btn-primary"}`} onClick={submit}>{confirm}</button></LayerFoot>
     </>
@@ -88,7 +88,7 @@ function UploadFile({ id, close }: { id: string; close: () => void }) {
       <div>
         <div className="field"><label htmlFor="ev-file">File <Req /></label><input className="input" id="ev-file" data-focus type="file" {...uploadAccept("evidence")} onChange={(x) => { setFile(x.target.files?.[0] ?? null); setErr(""); }} aria-invalid={!!err} aria-describedby="ev-filehelp ev-fnerr" /></div>
         <UploadHint surface="evidence" id="ev-filehelp" note="Stored privately for your company; the file's name and content are checked, pictures are saved again without their metadata." />
-        <p className="field help" id="ev-fnerr" role="alert" style={{ color: "var(--bad-ink)", display: err ? "block" : "none" }}>{err}</p>
+        <p className="field help errmsg" id="ev-fnerr" role="alert" style={{ display: err ? "flex" : "none" }}><Icon name="alert" /><span>{err}</span></p>
       </div>
       <LayerFoot><button className="btn btn-secondary" onClick={close}>Cancel</button><button className="btn btn-primary" disabled={busy} onClick={submit}>{busy ? "Uploading…" : "Upload"}</button></LayerFoot>
     </>
@@ -122,7 +122,7 @@ function AttachName({ id, close }: { id: string; close: () => void }) {
         <div className="field"><label htmlFor="ev-demo-file">Or choose a file to try the viewer (optional)</label><input className="input" id="ev-demo-file" type="file" {...uploadAccept("evidence")} aria-describedby="ev-demo-filehelp" onChange={(x) => { const f = x.target.files?.[0] ?? null; setFile(f); if (f) setFn(f.name); setErr(""); }} />
           <p className="field help" id="ev-demo-filehelp">It stays in this browser tab only: nothing is uploaded or stored, and it is gone when the page reloads.</p></div>
         <UploadHint surface="evidence" note="Synthetic attachment for the prototype. No file is uploaded." />
-        <p className="field help" id="ev-fnerr" role="alert" style={{ color: "var(--bad-ink)", display: err ? "block" : "none" }}>{err}</p>
+        <p className="field help errmsg" id="ev-fnerr" role="alert" style={{ display: err ? "flex" : "none" }}><Icon name="alert" /><span>{err}</span></p>
       </div>
       <LayerFoot><button className="btn btn-secondary" onClick={close}>Cancel</button><button className="btn btn-primary" onClick={submit}>Attach</button></LayerFoot>
     </>
@@ -147,7 +147,7 @@ export function NewVersion({ id, close }: { id: string; close: () => void }) {
     <>
       <div>
         <div className="field"><label htmlFor="ev-vnote">What changed <Req /></label><input className="input" id="ev-vnote" data-focus maxLength={300} placeholder="e.g. Refreshed export for Q4" value={note} onChange={(x) => setNote(x.target.value)} aria-invalid={err} aria-describedby={err ? "ev-vnerr" : undefined} /></div>
-        <p className="field help" id="ev-vnerr" role="alert" style={{ color: "var(--bad-ink)", display: err ? "block" : "none" }}>A note is required.</p>
+        <p className="field help errmsg" id="ev-vnerr" role="alert" style={{ display: err ? "flex" : "none" }}><Icon name="alert" /><span>A note is required.</span></p>
       </div>
       <LayerFoot><button className="btn btn-secondary" onClick={close}>Cancel</button><button className="btn btn-primary" onClick={submit}>Create version</button></LayerFoot>
     </>

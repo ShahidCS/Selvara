@@ -43,7 +43,7 @@ function DecideForm({ a, decision, review }: { a: Approval; decision: Decision; 
         {decision !== "withdraw" ? (
           <div className="field"><label htmlFor="ap-reason">Reason <span style={{ color: "var(--bad-ink)" }}>*</span></label><textarea className="input" id="ap-reason" data-focus rows={3} maxLength={300} style={{ resize: "vertical" }} value={reason} onChange={(e) => { setReason(e.target.value); setErr(""); }} aria-invalid={!!err} aria-describedby={err ? "ap-err" : undefined} /></div>
         ) : null}
-        <p className="field help" id="ap-err" role="alert" style={{ color: "var(--bad-ink)", display: err ? "block" : "none" }}>{err}</p>
+        <p className="field help errmsg" id="ap-err" role="alert" style={{ display: err ? "flex" : "none" }}><Icon name="alert" /><span>{err}</span></p>
       </div>
       <LayerFoot><button className="btn btn-secondary" onClick={() => L.closeLayer()}>Cancel</button><button className={`btn ${decision === "approve" ? "btn-primary" : "btn-danger"}`} onClick={go}>Confirm {VERB[decision].toLowerCase()}</button></LayerFoot>
     </>

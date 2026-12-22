@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Chip, Segmented, SelectList } from "@/components/ui";
+import { Chip, Segmented, SelectList, Icon } from "@/components/ui";
 import type { LayerApi } from "@/components/shell/LayerProvider";
 import { bumpData } from "@/lib/store";
 import { uiMessage } from "@/lib/grcSod";
@@ -14,7 +14,7 @@ import * as svc from "@/services/audits";
 export const engagementText = (a: any): string | null => (a?.type ? auditPeriodText(a.type, a.periodFrom ?? "", a.periodTo ?? "") : null);
 
 function Err({ id, err }: { id: string; err: string }) {
-  return <p className="field help" id={id} role="alert" style={{ color: "var(--bad-ink)", display: err ? "block" : "none" }}>{err}</p>;
+  return <p className="field help errmsg" id={id} role="alert" style={{ display: err ? "flex" : "none" }}><Icon name="alert" /><span>{err}</span></p>;
 }
 function Actions({ close, busy, save, label }: { close: () => void; busy: boolean; save: () => void; label: string }) {
   return (

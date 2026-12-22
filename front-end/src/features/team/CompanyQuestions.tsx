@@ -14,7 +14,7 @@ export function CompanyQuestions() {
   const v = useData(); const L = useLayer();
   const [cur, setCur] = useState<svc.VendorQuestionsView | null>(null); const [err, setErr] = useState("");
   useEffect(() => { let on = true; svc.getVendorQuestions().then((x) => { if (on) { setCur(x); setErr(""); } }, (e) => { if (on) setErr(apiMessage(e, "Could not load the company's questions")); }); return () => { on = false; }; }, [v]);
-  if (err) return <p role="alert" style={{ color: "var(--bad-ink)" }}>{err}</p>;
+  if (err) return <p className="errmsg errmsg-inherit" role="alert"><Icon name="alert" /><span>{err}</span></p>;
   if (!cur) return <Skeleton />;
   const active = cur.questions.filter((q) => q.status === "Active").length; const full = active >= cur.limits.active;
   const off = cur.on ? null : "The custom vendor questions add-on is not turned on for your company.";
@@ -74,7 +74,7 @@ function QuestionForm({ q, limits, close }: { q?: CustomQuestion; limits: svc.Ve
       <div className="field"><label htmlFor="cq-ev">Evidence to ask for when the answer is Yes (optional, at most {limits.evidenceMax} characters)</label>
         <input className="input" id="cq-ev" maxLength={limits.evidenceMax} value={evidence} onChange={(e) => { setEvidence(e.target.value); setErr(""); }} aria-describedby="cq-ev-help cq-err" />
         <span className="field help" id="cq-ev-help">With evidence, a Yes needs a file attached before the vendor can submit.</span></div>
-      <p className="field help" id="cq-err" role="alert" style={{ color: "var(--bad-ink)", display: err ? "block" : "none" }}>{err}</p>
+      <p className="field help errmsg" id="cq-err" role="alert" style={{ display: err ? "flex" : "none" }}><Icon name="alert" /><span>{err}</span></p>
       <LayerFoot>
         <button type="button" className="btn btn-secondary" onClick={close}>Cancel</button>
         <button type="button" className="btn btn-primary" disabled={busy} onClick={save}>{q ? "Save" : "Add question"}</button>
@@ -93,7 +93,7 @@ function Retire({ q, close }: { q: CustomQuestion; close: () => void }) {
     <div>
       <p style={{ margin: "0 0 6px" }}><strong>{q.id}</strong>: {q.text}</p>
       <p className="field help" style={{ marginTop: 0 }}>It stays listed and is no longer asked in questionnaires sent from now on. Questionnaires already sent keep it. A retired question cannot be brought back; add it again if you need it.</p>
-      <p className="field help" role="alert" style={{ color: "var(--bad-ink)", display: err ? "block" : "none" }}>{err}</p>
+      <p className="field help errmsg" role="alert" style={{ display: err ? "flex" : "none" }}><Icon name="alert" /><span>{err}</span></p>
       <LayerFoot>
         <button type="button" className="btn btn-secondary" onClick={close}>Cancel</button>
         <button type="button" className="btn btn-danger" disabled={busy} onClick={go}>Retire</button>

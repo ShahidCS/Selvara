@@ -21,7 +21,7 @@ export function DecisionForm({ title, verb, onSubmit, close, record }: { title: 
       {record ? <p style={{ margin: "0 0 8px", fontWeight: 600 }}>{record}</p> : null}
       <p style={{ margin: "0 0 8px" }}>{title}</p>
       <div className="field"><label htmlFor="dec-reason">Reason (at least 10 characters)</label><textarea className="input" id="dec-reason" data-focus rows={3} maxLength={300} value={reason} onChange={(e) => setReason(e.target.value)} aria-invalid={err} aria-describedby={err ? "dec-err" : undefined} /></div>
-      <p className="field help" id="dec-err" role="alert" style={{ color: "var(--bad-ink)", display: err ? "block" : "none" }}>Give a reason of at least 10 characters.</p>
+      <p className="field help errmsg" id="dec-err" role="alert" style={{ display: err ? "flex" : "none" }}><Icon name="alert" /><span>Give a reason of at least 10 characters.</span></p>
       <LayerFoot><button className="btn btn-secondary" onClick={close}>Cancel</button><button className={`btn ${verb === "Reject" || verb === "Deny" ? "btn-danger" : "btn-primary"}`} onClick={go}>{verb}</button></LayerFoot>
     </>
   );

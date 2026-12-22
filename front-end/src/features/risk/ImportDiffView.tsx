@@ -3,7 +3,7 @@
  * closed risk left as it is, and a plain warning when a risk changed after the import was staged. The server computes it (GET
  * ws/risk-imports/:id) and decides who may read it; this screen only shows it. Key-value cards from the kit; status is an icon and a label. */
 import { useEffect, useState } from "react";
-import { Chip, KvCard, Skeleton, When } from "@/components/ui";
+import { Chip, KvCard, Skeleton, When, Icon } from "@/components/ui";
 import { uiMessage } from "@/lib/grcSod";
 import { IMPORT_SINCE_TEXT, unchangedText, type ImportDiff, type ImportDiffChange, type ImportDiffRow } from "@/lib/riskImportDiff";
 import { riskImportDiff } from "@/features/risk/services/riskImport";
@@ -49,7 +49,7 @@ export default function ImportDiffView({ id }: { id: string }) {
   }, [id, from, want]);
   const base = `imp-${id.replace(/[^A-Za-z0-9_-]/g, "")}`;
   if (state.key !== want) return <Skeleton rows={3} label="Loading the changes" />;
-  if (state.err || !state.d) return <p role="alert" style={{ margin: 0, color: "var(--bad-ink)" }}>{state.err || "The changes could not be loaded."}</p>;
+  if (state.err || !state.d) return <p className="errmsg errmsg-inherit" role="alert" style={{ margin: 0 }}><Icon name="alert" /><span>{state.err || "The changes could not be loaded."}</span></p>;
   const d = state.d; const c = d.counts; const last = Math.min(d.from + d.page, c.rows);
   const rowsText = [plural(c.update, "update"), `${c.new} new`, ...(c.closed ? [`${c.closed} closed, left unchanged`] : []), ...(c.skipped ? [`${c.skipped} skipped`] : [])].join(", ");
   return (
