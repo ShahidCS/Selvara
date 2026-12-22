@@ -196,6 +196,7 @@ This register lists every security control in Selvara, where it is enforced, wha
 | PIPE-07 | Protected `main`: pull requests only, required checks, signed commits | `.github/rulesets/` | repository settings; EX-01, EX-08 |
 | PIPE-08 | What ships is checked before every deploy: no `node_modules`, native addons or sharp/libvips; server code only from reviewed functions (the authentication API), each bundled file checked, no secret files, permissive licences only | `.github/scripts/check-shipped-artifact.mjs` (deploy action and `ci.yml`) | staging and release run logs; EX-02 |
 | PIPE-09 | Database tests run in CI against a digest-pinned Postgres; a missing database fails the run instead of skipping. The server refuses a database older than its code (`schema_version`, 503) and verifies TLS to the database against the Supabase CA | `ci.yml`, `src/server/db.ts` | CI run log; db tests "schema check" |
+| PIPE-10 | Environments are separated: the demonstration build never runs the server API (the build mode is fixed when the app is built, so variables given at run time cannot switch it on), and the demo deploys to its own Vercel project with no server variables, apart from the staging project that holds the staging database's credentials | `src/server/env.ts` `productionBuild`, `next.config.js` `env`, `deploy-staging.yml` (demo job's project check) | unit tests "the build-mode guard"; staging run log "Check the demo has its own Vercel project" |
 
 ## Authentication API contract (production)
 
