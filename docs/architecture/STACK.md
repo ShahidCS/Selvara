@@ -26,7 +26,7 @@
 | --- | --- | --- | --- |
 | `@supabase/supabase-js` | Server-side client for Supabase Auth (and the sign-in tables), used only by the authentication API in src/server (never shipped to the browser) | `2.120.0` | `2.120.0` |
 | `jpeg-js` | Decodes and encodes uploaded JPEG pictures again on the server, dropping EXIF and other metadata (src/server/upload/image.ts; pure JavaScript, pinned; CONTROLS DATA-09) | `0.4.4` | `0.4.4` |
-| `next` | Web framework: Pages Router, server rendering, build and dev server | `^16.5.0` | `16.5.0` |
+| `next` | Web framework: Pages Router, server rendering, build and dev server | `^16.5.1` | `16.5.1` |
 | `openid-client` | OpenID Connect relying party for company single sign-on (SSO phase S2b): PKCE, state, nonce and ID token signature checks; pure JavaScript, no native code (pinned, MIT; with jose and oauth4webapi, MIT); owner-approved 2026-12-18 | `6.9.1` | `6.9.1` |
 | `pdf-lib` | Stamps protected PDF downloads on the server (visible watermark, download id in the metadata; role journeys review 13.6): pure JavaScript, no native code (pinned, MIT; its pako dependency is MIT AND Zlib, EXCEPTIONS EX-10) | `1.17.1` | `1.17.1` |
 | `pdfjs-dist` | Renders PDF attachments in the browser viewer (src/components/kit/PdfView.tsx) onto a canvas only: no eval, no scripting, no XFA, no annotation or form layer; the worker is served from the app's own origin (pinned, Apache-2.0; CONTROLS DATA-10) | `6.5.438` | `6.5.438` |
@@ -43,16 +43,16 @@
 | Package | Used for | Declared | Installed |
 | --- | --- | --- | --- |
 | `@axe-core/playwright` | Runs the axe accessibility rules against rendered pages in the end-to-end suite (development only; MPL-2.0 is allowed for dev dependencies) | `4.14.1` | `4.14.1` |
-| `@playwright/test` | End-to-end browser tests (Chromium) | `1.65.2` | `1.65.2` |
+| `@playwright/test` | End-to-end browser tests (Chromium) | `1.66.0` | `1.66.0` |
 | `@tailwindcss/postcss` | Runs Tailwind as a PostCSS plugin; its production optimiser also adds vendor prefixes, so autoprefixer is not used | `4.3.5` | `4.3.5` |
-| `@types/node` | Type definitions for Node.js APIs | `22.20.7` | `22.20.7` |
+| `@types/node` | Type definitions for Node.js APIs | `22.20.8` | `22.20.8` |
 | `@types/pg` | Type definitions for pg (development only) | `8.23.1` | `8.23.1` |
 | `@types/react` | Type definitions for React | `^19.3.3` | `19.3.3` |
 | `@types/react-dom` | Type definitions for React DOM | `^19.3.0` | `19.3.0` |
 | `cfb` | Builds OLE compound files (doc, xls, ppt, msg samples) for the upload tests only (development only; uploads are read by the bounded reader in src/server/upload/cfb.ts) | `1.2.2` | `1.2.2` |
-| `eslint` | Linting (flat config; see the lint script for the warning limit) | `^10.16.0` | `10.16.0` |
-| `eslint-config-next` | Next.js, React and React Hooks lint rules | `^16.5.0` | `16.5.0` |
-| `postcss` | CSS processing engine that the Tailwind plugin runs on | `8.5.34` | `8.5.34` |
+| `eslint` | Linting (flat config; see the lint script for the warning limit) | `^10.17.0` | `10.17.0` |
+| `eslint-config-next` | Next.js, React and React Hooks lint rules | `^16.5.1` | `16.5.1` |
+| `postcss` | CSS processing engine that the Tailwind plugin runs on | `8.5.35` | `8.5.35` |
 | `tailwindcss` | Utility CSS (v4), mapped to the original design tokens; utilities only, no reset (preflight is not imported) | `4.3.5` | `4.3.5` |
 | `typescript` | Type checking (tsc --noEmit); the build does not emit with it | `5.9.3` | `5.9.3` |
 | `vitest` | Unit tests | `5.1.2` | `5.1.2` |
