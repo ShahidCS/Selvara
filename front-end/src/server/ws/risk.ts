@@ -12,6 +12,7 @@
 import { createHash } from "node:crypto";
 import { ROLE_LABEL, approvalBlock, reasonBlock } from "@/lib/rules";
 import { acceptDays, validateAcceptExpiry, validateBoardEvidence } from "@/lib/riskBoard";
+import { DUTY_LABEL, isDuty } from "@/lib/duties";
 import { appetiteOf, settingOf, type OwnerAccept, type SettingValue } from "@/lib/governance";
 import {
   RISK_BOARD_TTL_H, RISK_CATEGORIES, RISK_CAT_TEAM, RISK_IMPORT_MAX_ROWS, RISK_IMPORT_TTL_H, RISK_SCORES, RISK_TREATMENTS, isoDayOf,
@@ -44,6 +45,7 @@ export interface RiskAction { text: string; owner: string; ownerId?: string; due
 export interface Acceptance {
   by: string; at: string; until: string; note: string; comp: string; recordedBy: string; recordedById: string; score: number; recordedRole?: string; required?: string;
   board?: { ref: string; date: string; body: string; minutes: string; verifiedBy?: string; verifiedById?: string; verifiedAt?: string; approvalId?: string };
+  /** Gap G4: the duty the second person must hold (`risk.authority.*`; absent or "any": none). */ authority?: string;
   approvalId?: string; expiredLogged?: boolean; invalidatedAt?: string; invalidatedReason?: string;
   /** Recorded by the risk's owner under the governance setting (0035): "concurrence" waits for, then names, the concurring person. */
   ownerAccepted?: "alone" | "concurrence";
@@ -575,11 +577,13 @@ export function riskRoutes(h: WsHelpers) {
     }
     if (needsSecond(sc, settingOf<string>(gov, "risk.fourEyesFrom"))) { // phase 4d: four-eyes; High goes to the Risk Committee
       const kind = riskBand(sc) === "High" ? COMMITTEE_KIND : SECOND_KIND;
+      const authority = settingOf<string>(gov, kind === COMMITTEE_KIND ? "risk.authority.high" : "risk.authority.medium"); // gap G4
+      const who = isDuty(authority) ? ` by a ${DUTY_LABEL[authority]}` : "";
       const ap = await t.request({ kind, title: `${kind === COMMITTEE_KIND ? "Risk Committee: approve" : "Approve"} the acceptance of risk ${r.id} (residual ${sc})`, subject: r.id, needs: 1, approverRoles: ["admin", "owner"],
-        forbid: [r.ownerId, r.lastEditedById, r.submittedById, me.id].filter((x): x is string => !!x), ttlMs: RISK_BOARD_TTL_H * 3600_000, payload: { riskId: r.id, residual: sc, until: acc.until } });
-      r.pendingAcceptance = { ...acc, approvalId: ap.id, second: kind === COMMITTEE_KIND ? "committee" : "second" };
-      log(t, r, `Acceptance recorded by ${me.name}; awaiting ${kind === COMMITTEE_KIND ? "the Risk Committee" : "a second approval"} (${ap.id})`); await save(t, rec);
-      await t.audit("risk.acceptance.second_requested", `${r.id} — ${by} (residual ${sc}, band requires ${required}), approval ${ap.id}${kind === COMMITTEE_KIND ? ", Risk Committee" : ""}`, "Risk");
+        forbid: [r.ownerId, r.lastEditedById, r.submittedById, me.id].filter((x): x is string => !!x), ttlMs: RISK_BOARD_TTL_H * 3600_000, payload: { riskId: r.id, residual: sc, until: acc.until, ...(who ? { authority } : {}) } });
+      r.pendingAcceptance = { ...acc, approvalId: ap.id, second: kind === COMMITTEE_KIND ? "committee" : "second", ...(who ? { authority } : {}) };
+      log(t, r, `Acceptance recorded by ${me.name}; awaiting ${kind === COMMITTEE_KIND ? "the Risk Committee" : "a second approval"}${who} (${ap.id})`); await save(t, rec);
+      await t.audit("risk.acceptance.second_requested", `${r.id} — ${by} (residual ${sc}, band requires ${required}), approval ${ap.id}${kind === COMMITTEE_KIND ? ", Risk Committee" : ""}${who ? `; to be approved${who}` : ""}`, "Risk");
       return { pending: true, approvalId: ap.id };
     }
     retireExpired(t, r, "accepted again");
@@ -635,6 +639,8 @@ export function riskRoutes(h: WsHelpers) {
       const reason = txt(r.body.reason, 300); if (reason.length < 10) invalid("Give a reason of at least 10 characters.");
       const a = (await t.approval(p!.approvalId!, RISK_KINDS)) ?? missing("Approval request");
       refuse(approvalBlock({ key: me.id, base: baseOf(me, a) }, { status: a.status, expiresAt: a.expiresAt, approverRoles: a.approverRoles, requestedBy: a.requestedBy, forbid: a.forbid, votes: a.votes.map((v) => v.by) }, t.now));
+      // gap G4: the company's acceptance authority for the band, as it was when the acceptance was recorded (not retroactive)
+      if (decision === "approve" && isDuty(p!.authority) && !(me.duties ?? []).includes(p!.authority)) refuse(`This acceptance is approved by a ${DUTY_LABEL[p!.authority]} (Team & Rules › Governance, Risk; Team & Rules › Duties).`);
       if (decision === "reject") {
         await t.setApproval(a.id, "Rejected", reason); await t.audit(`approval.${a.kind}.rejected`, `${a.title} (${a.id}); reason: ${reason}`, "Approval");
         delete x.pendingAcceptance; log(t, x, `Acceptance not approved by ${me.name}: ${reason}`); await save(t, rec);

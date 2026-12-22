@@ -2,7 +2,7 @@
    company at a time, as "System", each job in its own unit of work (server/scheduler.ts).
    - Job 1, control test due: a manual test with a frequency (Controls › test › Frequency) is announced to the owners of the controls it
      covers 7 days before its next-due day and on the day. Seven days after it, still not recorded, it is Overdue: announced again, to the
-     company admins as well (members have no manager yet, so the admins stand in for the escalation the review names).
+     manager of each owner as well (Team & Rules › Members, migration 0044), or the company admins for an owner with no active manager.
    - Job 3, evidence validity: accepted evidence is dated when it is accepted (the company's validity for its type, Team & Rules ›
      Governance); older accepted items are dated here from their acceptance. Its collector and reviewer are told 30 and 7 days before the
      day. After it the evidence no longer supports a Pass: a manual test Pass that named it falls to Needs data (its controls follow), and a
@@ -10,6 +10,7 @@
    Every announcement goes once per day and stage (a `job-stamp`), and is in the company's audit log. Recommendations, for compliance review. */
 import { CONTROL_STATUSES, independentEvidence, isIntegrationTest, isoDayOf } from "@/lib/rulesWs";
 import { once } from "./jobStamp";
+import { managerOf } from "@/lib/managers";
 import { admins, stageOf, tell } from "./reviewJobs";
 import type { JobCtx } from "./scheduler";
 import type { WsTx } from "./ws/store";
@@ -30,6 +31,15 @@ async function ownersOf(t: WsTx, ids: readonly string[]): Promise<string[]> {
   return out;
 }
 
+/** Gap G4 (0044): who hears of overdue work besides its owners: each owner's manager; the company admins when an owner has no active
+ *  manager, or when there is no owner at all. */
+export function escalateTo(c: JobCtx, owners: readonly string[]): string[] {
+  const facts = c.members.map((m) => ({ userId: m.id, role: m.role, status: "Active", manager: m.manager ?? null }));
+  const out = new Set<string>(); let noManager = !owners.length;
+  for (const o of owners) { const b = managerOf(facts, o); if (b) out.add(b); else noManager = true; }
+  if (noManager) for (const a of admins(c)) out.add(a.id);
+  return [...out];
+}
 /** Job 1: manual tests due in 7 days, due today, and Overdue 7 days after. */
 export async function controlTestDue(t: WsTx, c: JobCtx): Promise<number> {
   const due: Test[] = [];
@@ -40,8 +50,9 @@ export async function controlTestDue(t: WsTx, c: JobCtx): Promise<number> {
     if (left <= -TEST_DUE.overdueAfter) {
       if (!(await once(t, `test-overdue.${x.id}.${day}`))) continue;
       n++;
+      const owners = await ownersOf(t, x.controls);
       await t.audit("test.overdue", `${x.id} ${x.name} (${x.cadence}): due ${day}, not recorded since`, "Control", true);
-      await tell(t, c, [...(await ownersOf(t, x.controls)), ...admins(c).map((m) => m.id)], `Test ${x.id} ${x.name.slice(0, 80)} is overdue: it was due ${day} (${x.cadence}). Record its result.`, testLink(x.id));
+      await tell(t, c, [...owners, ...escalateTo(c, owners)], `Test ${x.id} ${x.name.slice(0, 80)} is overdue: it was due ${day} (${x.cadence}). Record its result.`, testLink(x.id));
       continue;
     }
     const stage = stageOf(day, t.now, TEST_DUE.before); if (stage === null) continue;

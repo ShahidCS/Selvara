@@ -5,6 +5,7 @@ import { ELEVATE_TEXT, ServerElevationBanner, useServerElevation, type Elevation
 import { apiMessage, notSentText, RequestsTable, utcMin } from "@/components/kit/serverRequests";
 import { REASON_MIN, reasonBlock } from "@/lib/rules";
 import { isEmail } from "@/lib/security";
+import { labelOf, settingDef } from "@/lib/governance";
 import { bumpData, useData, useModState } from "@/lib/store";
 import * as svc from "@/services/platform";
 import { ApiSupportSessions } from "./ApiSupportSessions";
@@ -41,15 +42,17 @@ export function ApiCustomers() {
 }
 
 /* ---------- platform-assisted approval (decision 4, migration 0034; SOD_MATRIX section 23) ---------- */
-const KIND_LABEL: Record<svc.AssistedRequest["kind"], string> = { "team-invite": "Invitation", "team-role": "Role grant", "team-owner": "Company Owner transfer" };
-/** A company with no second admin cannot decide its own invitation or grant of a privileged role, or a transfer of its Company Owner role:
+const KIND_LABEL: Record<svc.AssistedRequest["kind"], string> = { "team-invite": "Invitation", "team-role": "Role grant", "team-owner": "Company Owner transfer", "team-setting": "Single sign-on setting" };
+/** A company with no second admin cannot decide its own invitation or grant of a privileged role, a transfer of its Company Owner role, or
+ *  a change of "Single sign-on required" (migration 0043):
  *  an elevated super admin decides it here, with a reason, after checking with the company outside Selvara. The request only, never the
  *  company's workspace. */
 function Assisted({ s }: { s: ElevationState }) {
   const v = useData(); const L = useLayer();
   const [rows, setRows] = useState<svc.AssistedRequest[] | null>(null); const [err, setErr] = useState("");
   useEffect(() => { let on = true; svc.listAssisted().then((x) => { if (on) { setRows(x); setErr(""); } }, (e) => { if (on) setErr(apiMessage(e, "Could not load the assisted requests")); }); return () => { on = false; }; }, [v]);
-  const detail = (a: svc.AssistedRequest) => [a.detail.email, a.detail.name, a.detail.toName ? `to ${a.detail.toName}` : "", a.detail.role ?? (a.detail.to && a.detail.from ? `${a.detail.from} → ${a.detail.to}` : "")].filter(Boolean).join(" · ");
+  const setting = (a: svc.AssistedRequest, v: string) => { const def = a.detail.key ? settingDef(a.detail.key) : undefined; return def ? labelOf(def, v) : v; };
+  const detail = (a: svc.AssistedRequest) => [a.detail.email, a.detail.name, a.detail.toName ? `to ${a.detail.toName}` : "", a.detail.role ?? (a.detail.to && a.detail.from ? `${setting(a, a.detail.from)} → ${setting(a, a.detail.to)}` : "")].filter(Boolean).join(" · ");
   const cols: DTColumn<svc.AssistedRequest>[] = [
     { key: "company", header: "Company", value: (a) => a.company, locked: true, render: (a) => <span><span className="strong">{a.company}</span> <span className="num" style={{ color: "var(--muted)" }}>{a.ref}</span></span> },
     { key: "kind", header: "Kind", value: (a) => KIND_LABEL[a.kind], render: (a) => KIND_LABEL[a.kind] },

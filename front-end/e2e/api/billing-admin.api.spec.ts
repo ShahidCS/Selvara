@@ -68,7 +68,9 @@ test("granting the Billing admin role from Team & Rules is a request a second, d
   const casey = await api.member("casey@northwind.example", "admin", "Casey Morgan");
   const alex = await api.member("alex@northwind.example", "employee", "Alex Kim");
   const j = await as(browser, api, jordan.cookie, "/ws/team/members");
-  await j.page.getByRole("button", { name: "Change role: Alex Kim" }).click({ timeout: 30_000 });
+  // gap G4 added "Set manager", so a member's row actions sit in its More actions menu (the kit's RowActions)
+  await j.page.getByRole("button", { name: "More actions for Alex Kim" }).click({ timeout: 30_000 });
+  await j.page.getByRole("menuitem", { name: "Change role: Alex Kim" }).click();
   const dlg = j.page.getByRole("dialog");
   await dlg.getByRole("button", { name: /^Workspace role: / }).click();
   await dlg.getByRole("option", { name: "Billing admin" }).click();

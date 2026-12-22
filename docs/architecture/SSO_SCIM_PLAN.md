@@ -141,7 +141,7 @@ Row level security follows the existing pattern: every company table carries `te
 | Account takeover by linking an SSO identity to an existing password account | Linking only for verified-domain emails of a current member of that company; audited; the person is emailed; existing sessions unaffected |
 | Replay or forged assertion; IdP-initiated injection | Signature checked against metadata (Supabase); code flow with `state` bound to the browser; assertion id hash kept 24 hours; unsigned-assertion refusal verified in S0 |
 | Open redirect after sign-in | The callback goes only to a fixed Selvara path, then to the person's start page (`landingPath`); no return address is taken from the request |
-| Lockout after enforcement or an IdP outage | Break-glass admins; enforcement needs a successful SSO sign-in by an admin first; switching off is four-eyes, or platform-assisted when the company has one admin |
+| Lockout after enforcement or an IdP outage | Break-glass admins; enforcement needs a successful SSO sign-in by an admin first; switching off is four-eyes, or platform-assisted when the company has one admin (**built** 2026-12-19, migration 0043: either direction, an elevated platform super admin decides) |
 | Leaked SCIM token | Hashed at rest, shown once, expiry, IP allow-list, two-token rotation, revocation at once, never logged |
 | A misconfigured IdP deactivates everyone | Last-two-admins guard, admin deactivations and bulk changes held for review |
 | Privilege escalation through group mapping or JIT | Privileged roles never assigned directly; approval required |
@@ -198,4 +198,4 @@ S2 and S4 can run in parallel once S1 is done. Each phase ships behind the plan 
 - SSO conformance against real Microsoft Entra ID, Okta and Google tenants (checklist in docs/guides/SSO_SETUP.md section 9), with the same test tenants.
 - SCIM conformance against real Microsoft Entra ID and Okta test tenants (checklist in docs/guides/SCIM_SETUP.md section 8); needs tenants the owner creates, with synthetic users.
 - Token source addresses wider than `/24`, and IPv6 (docs/security/PENTEST_SCOPE_SSO_SCIM.md section 5).
-- VC-31 and VC-32 from ADR-006 (password hashing cost, protection of authenticator secrets) remain open and are unaffected by this plan.
+- VC-31 and VC-32 from ADR-006 (password hashing cost, protection of authenticator secrets) are unaffected by this plan. Since gap G5 they are measured on each project (migration 0045, ADR-006 V-006-9); the results are recorded per project.

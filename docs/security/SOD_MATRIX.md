@@ -388,7 +388,7 @@ The Company Owner and the deputy are designations on an active Company Admin's m
 | Transfer the Company Owner role | Company Owner, to another active Company Admin | Yes (`team-owner`, 72 h): a third Company Admin, never the requester and never the new owner; with none, platform staff (below) | The old owner stays a Company Admin. One transfer pending at a time. Audited `approval.team-owner.*`, then `company.owner.transferred` naming the requester and approver |
 | Take the admin role away from the Company Owner | Nobody | — | Refused (`OWNER_KEEPS_ADMIN`): transfer the role first. Offboarding the owner is allowed (a person who left must lose access at once) and triggers succession |
 | Succession | The database | — | When the owner stops being an active admin: the deputy, else the longest-serving active admin. Audited `company.owner.succeeded` (actor System). A company's first owner (its first admin, or 0034's backfill) is not audited |
-| Decide a people decision of a company with no second admin: invite an admin, owner or Billing admin; grant one of those roles; transfer the Company Owner role | An elevated platform super admin, with a reason of at least 10 characters | Platform-assisted: filed with approver `platform`, so no company member can vote | People decisions only: configuration (retention, holds, trusted networks) is never platform-assisted. Taking admin away is never platform-assisted either: one admin could otherwise push out the only other. Refused when the company now has an eligible admin of its own (`has-approver`). Platform staff see the request only (company, kind, title, requester, the email, role and names concerned), never workspace data. Audited in the company's log (`approval.*.approved` or `.rejected`, and the change, actor Platform, "platform-assisted") and in the platform log (`platform.assist.approved` or `.rejected`); the requester is told |
+| Decide a people decision of a company with no second admin: invite an admin, owner or Billing admin; grant one of those roles; transfer the Company Owner role | An elevated platform super admin, with a reason of at least 10 characters | Platform-assisted: filed with approver `platform`, so no company member can vote | People decisions, and one setting: "Single sign-on required" (`sso.enforce`, migration 0043), because every change of it needs a second admin and a company with one admin could otherwise never switch it on or off. Any other configuration (other settings, retention, holds, trusted networks) is never platform-assisted. Requiring single sign-on is checked again before the platform approves (active connection an admin signed in through, a break-glass admin, the plan); the setting is applied only if Selvara has not locked it and the value in force is still the one the request started from. Taking admin away is never platform-assisted either: one admin could otherwise push out the only other. Refused when the company now has an eligible admin of its own (`has-approver`). Platform staff see the request only (company, kind, title, requester, the email, role and names concerned), never workspace data. Audited in the company's log (`approval.*.approved` or `.rejected`, and the change, actor Platform, "platform-assisted") and in the platform log (`platform.assist.approved` or `.rejected`); the requester is told |
 
 Open for compliance review: whether platform-assisted approval should also need a second platform super admin for an admin grant; whether the Company Owner should be able to configure governance settings alone or only through four-eyes when a setting is loosened (phase 1, settings registry).
 
@@ -399,7 +399,7 @@ Company settings that change how a control works live in one registry (`lib/gove
 | Action | Who | Four-eyes | Notes |
 |---|---|---|---|
 | Make a setting stricter | The Company Owner, or a Company Admin the owner delegated settings to | No: applies at once | Audited `governance.setting.changed` ("tightened") |
-| Make a setting looser | The Company Owner or a delegate, with a reason of at least 15 characters | Yes (`team-setting`, 72 h): a second Company Admin, never the requester | Never platform-assisted: a company with no second admin cannot loosen a setting. Applied only if the value is still the one the request started from and still within the plan and locks. Audited `approval.team-setting.*`, then `governance.setting.changed` |
+| Make a setting looser | The Company Owner or a delegate, with a reason of at least 15 characters | Yes (`team-setting`, 72 h): a second Company Admin, never the requester | Never platform-assisted, except `sso.enforce` (migration 0043, section 23): a company with no second admin cannot loosen any other setting. Applied only if the value is still the one the request started from and still within the plan and locks. Audited `approval.team-setting.*`, then `governance.setting.changed` |
 | Delegate settings to another admin, or take it back | Company Owner only | No | The delegate must be an active Company Admin. Audited `governance.delegate.added` or `.removed`; the admin is told |
 | Set a company's plan tier or locks | An elevated platform super admin, with a reason | Yes (`platform-governance`, 24 h): a second platform super admin, never the requester | Read from the request when applied, never from the approver. Audited in the platform log (`platform.company.governance_set`) and the company's (`governance.platform.changed`, actor Platform) |
 | Risk owner records acceptance (`risk.ownerMayAccept`) | Never: as before, someone other than the owner, editor or submitter records it. With concurrence (the default on both tiers, and the loosest a Regulated company may choose): the owner records it, and it applies only when a Company Admin or Risk Analyst who did not own, edit, submit or record the risk concurs. Alone (Standard only): the owner records it within their own authority | Concurrence is a four-eyes request (`risk.owner-acceptance`) | Only for a residual within the owner's own authority (score 15 or less); above that the board path applies. Audited `risk.acceptance.concurrence_requested`, `approval.risk.owner-acceptance.*`, then `risk.accepted` naming the concurring person, or `risk.acceptance.concurrence_declined` |
@@ -505,11 +505,11 @@ Each announcement goes once per date and stage, and each is in the company's aud
 | A second person signs a Pass off before it moves the controls | Off | All tests (the least a company may set: High-risk controls) |
 | Who may sign off | Admin, Process Owner or Risk Analyst who did not record the result and owns no covered control | Same |
 | A Fail or Needs data | Recorded at once | Recorded at once |
-| Accepted evidence counts until | 12 months from acceptance (screenshots 3); a reviewer may set an earlier day | Same (the limit) |
+| Accepted evidence counts until | By the evidence's kind (gap G4): penetration test 12 months, SOC or ISO report 12, access review 3, configuration screenshot 3, other 12, from acceptance; a reviewer may set an earlier day. Evidence with no kind: a Screenshot reads as configuration screenshot, anything else as other | Same (the limit) |
 | When evidence expires | A Pass that named it falls to Needs data; a hand-set Pass with no other unexpired independent evidence falls to Needs evidence (by System, audited) | Same |
-| Test frequency | Set by an admin or Process Owner; the owners of covered controls are told 7 days before and on the day; Overdue after 7 days goes to the admins | Same |
+| Test frequency | Set by an admin or Process Owner; the owners of covered controls are told 7 days before and on the day; Overdue after 7 days goes to each owner's manager, or to the admins for an owner with no active manager | Same |
 
-Members have no manager recorded yet, so the escalation the review names (to the control owner's manager) goes to the company admins.
+A member's manager (gap G4, migration 0044) is set by any company admin in Team & Rules › Members, applies at once and is audited (`member.manager.set`, `member.manager.cleared`); it grants nothing. Refused: the member themselves, someone not active, an External Auditor, vendor contact or Trust Center visitor (as manager or as the member), and a loop. A manager who leaves counts as none. Policy acknowledgement (job 10): twice the reminder period after publication, the manager of a member who has still not acknowledged is told once.
 
 ## 32. Risk acceptance and appetite (phase 4d; review section 1.1 item 8; draft for compliance review)
 
@@ -522,6 +522,10 @@ Members have no manager recorded yet, so the escalation the review names (to the
 | High residual (11 to 15) | The Risk Committee route: a Risk Committee member decides whatever their role; an admin or owner without the duty still may | Only a Risk Committee member |
 | Above 15 | Board evidence, verified as before (section 22) | Same |
 | Appetite | Per category, Moderate (11) by default; tighter at once, looser after a second admin | Same |
+| Acceptance authority, Low and Medium (gap G4; `risk.authority.medium`) | Any eligible second person by default; a company may require a Risk Manager | Same |
+| Acceptance authority, High (gap G4; `risk.authority.high`) | Any eligible second person by default; a company may require a Risk Committee member or a Compliance Lead | A Risk Committee member, locked (a company may choose a Compliance Lead only if the platform lifts the limit) |
+
+The authority in force when an acceptance is recorded is stored with it and with its approval, and named in the log; a second approval by someone without that duty is refused with the setting to change. The eligibility rules above still apply first.
 
 Before phase 4d an analyst could accept up to Medium and a risk could be accepted in Draft; existing acceptances are kept. The demonstration build keeps its older rules (no server).
 
@@ -534,6 +538,8 @@ Before phase 4d an analyst could accept up to Medium and a risk could be accepte
 | Record a control test on a shared control | No | Yes, during fieldwork or reporting; the sample comes from a stored seed | No |
 
 The sample seed lets the company's reviewers and a second auditor re-perform the selection. Verdicts and tests show to the auditor by name, never by member id.
+
+Governance changes during the covered period (gap G4): a governance setting that changes while today falls within an engagement's period (a tightening applied at once, an approved loosening, a platform-assisted decision, a platform tier or lock change) is added to the engagement's list, audited (`audit.governance.flagged`) and notified to its live auditors, lead and team. The auditor sees it on the engagement; nobody in the company can remove an entry.
 
 ## 34. Questionnaire assignment and role hygiene (phase 4f; review section 1.1 items 12, 13 and 15; draft for compliance review)
 
@@ -604,7 +610,7 @@ A person's role follows their mapped groups only while SCIM manages it: a provis
 | Remove the connection (only when it is off; its links and break-glass list go; phase S6) | Yes, with a reason; the other admins are told | No | No |
 | Trust the identity provider's MFA instead of Selvara's second step (`sso.mfa`) | Asks; a second admin approves (a looser setting, section 24) | Approves, not their own request | No |
 | Sign in through single sign-on | As a member: only as an active member whose email is in a verified domain | Same | Members: the same. Platform staff: never. People with no membership: only with `sso.jit` on, as Member (phase S3) |
-| Require single sign-on (`sso.enforce`), or stop requiring it (phase S3) | Asks, with a reason; turning it on needs an active connection an admin signed in through and a break-glass admin | Approves, not their own request (every change, tighter or looser) | No |
+| Require single sign-on (`sso.enforce`), or stop requiring it (phase S3) | Asks, with a reason; turning it on needs an active connection an admin signed in through and a break-glass admin | Approves, not their own request (every change, tighter or looser) | A company with one admin: an elevated platform super admin decides it (section 23; migration 0043) |
 | Name the break-glass admins (at most two company admins) | Yes; the other admins are told; while single sign-on is required at least one stays | No | No |
 | Sign in with a password while single sign-on is required | Only as a named break-glass admin (alerted to every admin, audited) | Same | Members in the verified domains (or everyone, under "everyone"): never. People outside the verified domains under "verified domains": yes |
 | Let people join at their first single sign-on (`sso.jit`) | Asks (a loosening, with a reason) | Approves, not their own request | No |
@@ -612,3 +618,16 @@ A person's role follows their mapped groups only while SCIM manages it: a provis
 Requiring single sign-on (phase S3) is suspended while the connection is off or the plan does not include it, so turning the connection off (any admin, at once) never locks the company out. A person who joins at the first sign-in is always a Member; someone an admin removed or suspended never rejoins this way.
 
 Linking: the first single sign-on of an active member links the provider's account to them by email (audited, and the person is emailed); afterwards the link is used, never the email. A person has one link per connection. Selvara's second step is skipped only when the company chose to trust the provider's MFA, a test showed the provider reports it, and this sign-in's token says one was used; never for a company admin on the Regulated plan.
+
+## 39. The plan's seat limit (gap G4; ROLE_JOURNEYS_REVIEW G11 and X4; draft for compliance and finance review)
+
+| Rule | All plans |
+|---|---|
+| Who takes a seat | An active member or an open invitation in any role but External Auditor, Vendor contact and Viewer |
+| The limit | The seats of the company's plan on the price list in force (the reference catalogue when none is published) |
+| A company without a billing account | No limit (it has no plan to hold it to) |
+| Where it is checked | On the server: an invitation, an approved request to join, a role change from an outside role into a seat, SCIM provisioning and reactivation, and joining at the first single sign-on. An invitation or role change that waits for a second admin (or, in a company with one admin, a platform super admin) is checked when it is requested and again when it is approved; when the plan has filled meanwhile, the approval is refused and the request stays pending |
+| When the plan is full | Refused with the count and how to free a seat (remove a member, revoke an invitation) or change the plan (a billing admin) |
+
+Module entitlements shown in the demonstration are not enforced in production: enforcing them would lock companies without a billing account out of modules they use today. That is an owner decision (ROLE_JOURNEYS_REVIEW question 6) and stays open.
+

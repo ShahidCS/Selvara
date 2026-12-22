@@ -8,7 +8,10 @@
    - Break-glass: up to two named company admins keep their password and second step; each use is audited, logged as a security event and
      every other admin is told.
    - It is suspended while the connection is not active or the plan does not include single sign-on: nobody is locked out by turning the
-     connection off. Sessions already open are not ended when it is turned on; they end at their idle or absolute limit. */
+     connection off.
+   - When it comes into force (a change of `sso.enforce` other than to off is applied, or the connection is turned on again while it is set),
+     the open sessions in this company of the people it now covers end at once, unless they came through the company's connection or the
+     person is a break-glass admin (`endUncoveredSessions`). */
 import { settingOf } from "@/lib/governance";
 import { inVerifiedDomain } from "@/lib/ssoDomains";
 import type { Deps } from "../types";
@@ -53,4 +56,23 @@ export async function breakGlassUsed(d: Deps, tenantId: string, p: { id: string;
   await audit("sso.breakglass.used", `${p.person} ${how} with their password while single sign-on is required (break-glass)`);
   logSecurityEvent({ event: "auth.sso.break-glass", ip, userId: p.id }, d.now());
   for (const m of await d.dir.members(tenantId, "", "Active")) if (m.role === "admin" && m.userId !== p.id) await notify(m.userId, `${p.person} ${how} with their password, as a break-glass admin, while single sign-on is required. If this was not expected, check with them and review the audit log.`);
+}
+
+/** Ends, in this company, the open sessions of the people single sign-on now covers that did not come through its connection (break-glass
+ *  admins keep theirs). Called once a change to `sso.enforce` is applied, and when the connection is turned on again. Audited in the
+ *  company's log with the number ended; returns it. A person's newest 50 sessions are read (sessionsOf), which covers every open one in
+ *  practice: a session lasts at most its absolute limit. */
+export async function endUncoveredSessions(d: Deps, tenantId: string, ip: string): Promise<number> {
+  const now = d.now(); let n = 0;
+  if ((await enforceOf(d, tenantId)) === "off") return 0;
+  for (const m of await d.dir.members(tenantId, "", "Active")) {
+    const p = await d.store.profileById(m.userId); if (!p) continue;
+    const req = await ssoRequirement(d, tenantId, { id: p.id, email: p.email }, ip); if (!req || req.breakGlass) continue;
+    for (const s of await d.store.sessionsOf(p.id)) {
+      if (s.revokedAt || s.expiresAt <= now || s.tenantId !== tenantId || s.ssoConnection === req.conn.id) continue;
+      await d.store.updateSession(s.idHash, { revokedAt: now, revokedWhy: "Single sign-on is now required" }); n += 1;
+    }
+  }
+  if (n) await d.store.audit({ at: now, actor: "System", action: "sso.sessions.ended", target: `${n} session(s) not through single sign-on ended: single sign-on is now required`, cat: "Access", space: "ws", ip, tenantId });
+  return n;
 }

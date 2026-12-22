@@ -92,9 +92,9 @@ A mapping can also give up to 5 **duties** (Team & Rules › Duties explains eac
 | Operations per PATCH | 20 for a user, 50 for a group |
 | Deactivations, removals and role changes in 10 minutes | `scim.bulkHold`: 20 by default, 10 on Regulated. More are held for an admin. |
 | Admins | The last two active admins cannot be deactivated (`409`). Deactivating any admin or other privileged person is held for another admin. |
-| Token source addresses | Up to 10 single IPv4 addresses or `/24` networks |
+| Token source addresses | Up to 10 addresses or networks: IPv4 up to `/16`, IPv6 up to `/32`; a network's host bits must be zero |
 
-About source addresses: Microsoft Entra's and Okta's provisioning services call from wide, changing address ranges that do not fit in ten `/24` networks. Leave the list empty for them, and rely on the token's secrecy, expiry and revocation. The list suits an on-premises agent or a proxy with fixed addresses.
+About source addresses: Microsoft Entra's and Okta's provisioning services call from wide, changing address ranges published by the vendor. If those ranges fit in ten entries of at most `/16` (IPv4) or `/32` (IPv6), list them and keep the list up to date when the vendor changes them (a call from an address not listed is refused with `403`); otherwise leave the list empty and rely on the token's secrecy, expiry and revocation. The list suits an on-premises agent or a proxy with fixed addresses best.
 
 ## 7. Troubleshooting
 

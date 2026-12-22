@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { managerBlock } from "@/lib/managers";
 import { Chip, DataTable, Empty, Icon, Listbox, Page, Segmented, StatusChip, type DTColumn, Avatar, Skeleton, RowActions, Select } from "@/components/ui";
 import { LayerFoot, useLayer } from "@/hooks/useLayer";
 import { CUSTOM_BOUNDS, LOCKOUT, type LockoutPreset } from "@/lib/accountSecurity";
@@ -70,13 +71,20 @@ function Members() {
   const [rows, setRows] = useState<svc.MemberRow[] | null>(null); const [err, setErr] = useState("");
   const L = useLayer(); const exportMembers = useTableExport("team-members");
   useEffect(() => { let on = true; svc.listMembers().then((x) => { if (on) { setRows(x); setErr(""); } }, (e) => { if (on) setErr(why(e, "Could not load the members")); }); return () => { on = false; }; }, [v]);
+  const nameOf = (id: string | null | undefined) => rows?.find((x) => x.id === id)?.name ?? "";
+  const facts = (rows ?? []).map((x) => ({ userId: x.id, role: x.role, status: x.status, manager: x.manager ?? null }));
   const cols: DTColumn<svc.MemberRow>[] = [
     { key: "name", header: "Member", value: (m) => m.name, locked: true, render: (m) => <><span className="person"><Avatar name={m.name} /><span className="strong">{m.name}</span></span>{m.designation ? <div className="person-chip"><Chip cls={m.designation === "owner" ? "ok" : "info"} icon="shieldcheck">{DESIGNATION_LABEL[m.designation]}</Chip></div> : null}</> },
     { key: "email", header: "Work email", value: (m) => m.email, render: (m) => m.email },
     { key: "role", header: "Workspace role", value: (m) => roleName(m.role), render: (m) => roleName(m.role) },
     { key: "status", header: "Status", value: (m) => m.status, render: (m) => (m.status === "Pending" ? <Chip cls="warn" icon="clock">Pending</Chip> : <StatusChip s={m.status} />) },
     { key: "since", header: "Since", value: (m) => m.since, render: (m) => <span className="num">{utc(m.since)}</span> },
-    { key: "act", header: "Actions", render: (m) => (m.status === "Active" && !m.me ? <button className="btn btn-ghost sm" aria-label={`Change role: ${m.name}`} onClick={() => L.openModal("Change role", (close) => <RoleForm m={m} close={close} />)}><Icon name="edit" />Change role</button> : null) },
+    { key: "manager", header: "Manager", value: (m) => nameOf(m.manager), render: (m) => (m.manager ? nameOf(m.manager) : <span style={{ color: "var(--muted)" }}>None</span>) },
+    { key: "act", header: "Actions", render: (m) => (m.status !== "Active" ? null : (
+      <RowActions of={m.name} actions={[
+        ...(!m.me ? [{ label: "Change role", icon: "edit" as const, name: `Change role: ${m.name}`, run: () => L.openModal("Change role", (close) => <RoleForm m={m} close={close} />) }] : []),
+        ...(managerBlock(facts, m.id, null) ? [] : [{ label: "Set manager", icon: "users" as const, name: `Set manager: ${m.name}`, run: () => L.openModal("Set manager", (close) => <ManagerForm m={m} members={rows ?? []} close={close} />) }]),
+      ]} />)) },
   ];
   return (
     <>
@@ -160,6 +168,33 @@ function TransferForm({ admins, close }: { admins: svc.MemberRow[]; close: () =>
       <LayerFoot>
         <button className="btn btn-secondary" onClick={close}>Cancel</button>
         <button className="btn btn-primary" disabled={busy || !pick} onClick={go}>Request transfer</button>
+      </LayerFoot>
+    </>
+  );
+}
+
+/** Gap G4 (migration 0044): a member's manager, told when the member's work is overdue. It grants nothing; the server checks the same rule. */
+function ManagerForm({ m, members, close }: { m: svc.MemberRow; members: svc.MemberRow[]; close: () => void }) {
+  const L = useLayer();
+  const [to, setTo] = useState(m.manager ?? ""); const [err, setErr] = useState(""); const [busy, setBusy] = useState(false);
+  const facts = members.map((x) => ({ userId: x.id, role: x.role, status: x.status, manager: x.manager ?? null }));
+  const options = [{ value: "", label: "No manager" }, ...members.filter((x) => x.status === "Active" && x.id !== m.id).map((x) => {
+    const why = managerBlock(facts, m.id, x.id); return { value: x.id, label: x.name, ...(why ? { disabled: why } : {}) };
+  })];
+  const go = async () => {
+    if (busy) return; setBusy(true);
+    try { await svc.setManager(m.id, to || null); close(); bumpData(); L.toast(to ? `${members.find((x) => x.id === to)?.name ?? "The manager"} is now ${m.name}'s manager` : `${m.name} has no manager now`); }
+    catch (e) { setErr(why(e, "Could not set the manager")); setBusy(false); }
+  };
+  return (
+    <>
+      <div className="field"><label htmlFor="mf-manager">Manager of {m.name}</label>
+        <Listbox id="mf-manager" label={`Manager of ${m.name}`} value={to} onChange={(v) => { setTo(v); setErr(""); }} invalid={!!err} describedBy="mf-help mf-err" options={options} /></div>
+      <p className="field help" id="mf-help">Told when {m.name}&apos;s work is overdue: a control test past due, a policy not acknowledged. Gives no access. Applies at once and is recorded in the audit log.</p>
+      <p className="field help" id="mf-err" role="alert" style={{ color: "var(--bad-ink)", display: err ? "block" : "none" }}>{err}</p>
+      <LayerFoot>
+        <button className="btn btn-secondary" onClick={close}>Cancel</button>
+        <button className="btn btn-primary" disabled={busy || to === (m.manager ?? "")} onClick={go}>Save</button>
       </LayerFoot>
     </>
   );

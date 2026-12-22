@@ -120,8 +120,8 @@ function Ask({ close }: { close: () => void }) {
       <div className="field"><label htmlFor="scim-days">Expires after</label>
         <SelectList className="select" id="scim-days" value={days} onChange={(e) => setDays(Number(e.target.value))}>{SCIM_TOKEN_DAYS.map((d) => <option key={d} value={d}>{d} days</option>)}</SelectList></div>
       <div className="field"><label htmlFor="scim-ips">Accept calls only from (optional)</label>
-        <input className="input num" id="scim-ips" placeholder="203.0.113.0/24, 198.51.100.7" value={ips} onChange={(e) => { setIps(e.target.value); setErr(""); }} aria-describedby="scim-ips-help" />
-        <p className="field help" id="scim-ips-help">Up to {SCIM_IPS_MAX} IPv4 addresses or /24 networks, from your identity provider&apos;s documentation. Empty: any address.</p></div>
+        <input className="input num" id="scim-ips" placeholder="203.0.113.0/24, 2001:db8::/48" value={ips} onChange={(e) => { setIps(e.target.value); setErr(""); }} maxLength={600} aria-describedby="scim-ips-help" />
+        <p className="field help" id="scim-ips-help">Up to {SCIM_IPS_MAX} addresses or networks, IPv4 (at most /16) or IPv6 (at most /32), from your identity provider&apos;s documentation. Empty: any address.</p></div>
       {err ? <p role="alert" style={{ color: "var(--bad-ink)" }}><Icon name="alert" /> {err}</p> : null}
       <LayerFoot><button className="btn btn-secondary" onClick={close}>Cancel</button><button className="btn btn-primary" disabled={busy} onClick={() => void go()}>Ask for approval</button></LayerFoot>
     </>

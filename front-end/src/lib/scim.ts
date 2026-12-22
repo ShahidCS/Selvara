@@ -2,6 +2,7 @@
    that need no database: the resource Selvara returns, the filters it understands, how a PATCH changes a user, and the token rules. Shared
    by the server (the control) and Team & Rules › Provisioning (which only shows them). Groups are phase S5. Draft for security review. */
 
+import { cidrBlock, cidrCovers, type CidrBounds } from "./cidr";
 import { DUTY_LABEL, dutyNeedsSecondAdmin, EXTRA_DUTIES, isDuty, presetDuties, toxicWith, type Duty } from "./duties";
 import type { Tier } from "./governance";
 
@@ -120,21 +121,22 @@ export function applyPatch(cur: UserInput, body: Record<string, unknown>): UserI
 
 /** A token: "scim_<company code>_<token id>_<43 random characters>"; only an HMAC of it is stored. */
 export const SCIM_TOKEN_RE = /^Bearer (scim_([a-z0-9-]{2,40})_([a-z0-9]{1,12})_[A-Za-z0-9_-]{43})$/;
-const OCTET = "(25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)";
-const NET = new RegExp(`^${OCTET}\\.${OCTET}\\.${OCTET}\\.${OCTET}(\\/24)?$`);
-/** The admin's request for a token, checked: a label, a lifetime and optional source addresses (single IPv4 addresses or /24 networks). */
+/** Gap G3: a token's source list takes single addresses and networks, IPv4 up to /16 and IPv6 up to /32 (lib/cidr.ts). */
+export const SCIM_IP_BOUNDS: CidrBounds = { minV4: 16, minV6: 32 };
+/** The admin's request for a token, checked: a label, a lifetime and optional source addresses (IPv4 or IPv6 addresses or networks). */
 export function tokenRequestBlock(label: string, days: number, ips: readonly string[]): string | null {
   if (!label.trim()) return "Give the token a label, for example the identity provider's name.";
   if (label.length > SCIM_LABEL_MAX) return `A label has at most ${SCIM_LABEL_MAX} characters.`;
   if (!(SCIM_TOKEN_DAYS as readonly number[]).includes(days)) return `Choose ${SCIM_TOKEN_DAYS.join(", ")} days.`;
   if (ips.length > SCIM_IPS_MAX) return `List at most ${SCIM_IPS_MAX} addresses.`;
-  const bad = ips.find((x) => { const m = NET.exec(x); return !m || (!!m[5] && m[4] !== "0"); });
-  return bad ? `"${bad.slice(0, 40)}" is not an IPv4 address or a /24 network (for example 203.0.113.0/24).` : null;
+  for (const x of ips) { const why = cidrBlock(x, SCIM_IP_BOUNDS); if (why) return why; }
+  return null;
 }
-/** Whether a source address is allowed by the token's list (an empty list allows any). */
+/** Whether a source address is allowed by the token's list (an empty list allows any). Entries stored before G3 (an IPv4 address or a /24)
+ *  are read the same way. */
 export function ipAllowed(ips: readonly string[], ip: string): boolean {
   if (!ips.length) return true;
-  return ips.some((n) => (n.endsWith("/24") ? ip.split(".").slice(0, 3).join(".") === n.slice(0, -3).split(".").slice(0, 3).join(".") && ip.split(".").length === 4 : ip === n));
+  return ips.some((n) => cidrCovers(n, ip));
 }
 
 /* ---------------- SSO phase S5: Groups and role mapping (plan section 4.7, decision D3) ---------------- */

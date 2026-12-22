@@ -17,7 +17,11 @@ import { netCovers, trustedNetBlock, TRUSTED_NETS_MAX } from "@/lib/trustedNets"
 import { generateRecoveryCodes } from "@/lib/me";
 import { DUTIES, DUTY_HELP, DUTY_LABEL, dutiesOf, dutyChangeBlock, dutyNeedsSecondAdmin, EXTRA_DUTIES, isDuty, PRIVILEGED_DUTIES, TOXIC } from "@/lib/duties";
 import { changeOf, effective, GOVERNANCE, needsSecondAdmin, labelOf, SETTINGS_WHO, settingChangeBlock, settingDef, settingsEditor, tierDefault, tierLimit, withSetting, type SettingValue } from "@/lib/governance";
-import { approvalBlock, normaliseName, INVITE_TTL_H, grantNeedsSecondAdmin, isAssignableRole, nameBlock, reasonBlock, ROLE_LABEL, ROLE_REQUEST_TTL_H, roleChangeBlock, roleChangeNeedsSecondAdmin, secondAdminBlock, deputyBlock, transferBlock, OWNER_KEEPS_ADMIN, PLATFORM_APPROVER, isAssisted, DESIGNATION_LABEL, NEED_SECOND_ADMIN } from "@/lib/rules";
+import { flagGovernanceChange } from "./ws/audits";
+import { managerBlock } from "@/lib/managers";
+import { approvalSeatRefusal, seatRefusal } from "./seats";
+import { seatCounts } from "@/lib/seats";
+import { approvalBlock, normaliseName, INVITE_TTL_H, grantNeedsSecondAdmin, isAssignableRole, nameBlock, reasonBlock, ROLE_LABEL, ROLE_REQUEST_TTL_H, roleChangeBlock, roleChangeNeedsSecondAdmin, secondAdminBlock, deputyBlock, transferBlock, OWNER_KEEPS_ADMIN, PLATFORM_APPROVER, isAssisted, isAssistedSetting, DESIGNATION_LABEL, NEED_SECOND_ADMIN } from "@/lib/rules";
 import { isEmail } from "@/lib/security";
 import { domainAllowed, parseJoinDomains } from "@/lib/emailDomains";
 import { resolveRetention, retentionChange } from "@/lib/retention";
@@ -45,7 +49,7 @@ import { CSP_PER_HOUR, rawReports, reduceReport } from "./cspReport";
 import type { Company, Lockout, Log, Outcome } from "./directory";
 import type { Deps, Profile, SessionRow } from "./types";
 import { cronPurge } from "./purge";
-import { breakGlassUsed, enforceBlock, SSO_REQUIRED, ssoRequirement } from "./sso/enforce";
+import { breakGlassUsed, endUncoveredSessions, enforceBlock, SSO_REQUIRED, ssoRequirement } from "./sso/enforce";
 import { begin as ssoBegin, clearCookie as ssoClear, connectionOf, identityBlock, noteAdminSignIn, personOf as ssoPersonOf, recordTest, returned as ssoReturned, trustsIdpMfa } from "./sso/connection";
 import { recordRanOut, sweepTeam } from "./expiry";
 import { noticeRoutes } from "./notices";
@@ -750,7 +754,7 @@ const switchCompany = signed(async (d, r, { s: me, p, a }) => {
 type AdminCtx = Ctx & { company: Company };
 const admin = (h: (d: Deps, r: Req, c: AdminCtx) => Promise<Res>) => signed(async (d, r, c) => (c.a.role === "admin" && !c.a.platform && c.a.company ? h(d, r, { ...c, company: c.a.company }) : err(403, "Not permitted.")));
 const memberList = admin(async (d, _r, { p: me, company }) => ok((await d.dir.members(company.id, me.id)).filter((m) => m.status !== "Removed")
-  .map((m) => ({ id: m.userId, name: m.person, email: m.email, role: m.role, status: m.status, since: m.since, me: m.userId === me.id, designation: m.designation ?? null }))));
+  .map((m) => ({ id: m.userId, name: m.person, email: m.email, role: m.role, status: m.status, since: m.since, me: m.userId === me.id, designation: m.designation ?? null, manager: m.manager ?? null }))));
 /** Pending requests to join. EDGE-20: each says when it looks like the same mailbox as a request this company rejected or a member it removed
  *  (aliasMatch.ts); the admin decides, with a reason. */
 const joinList = admin(async (d, _r, { p: me, company }) => ok(await Promise.all((await d.dir.members(company.id, me.id, "Pending")).map(async (x) => {
@@ -767,6 +771,7 @@ const joinDecide = admin(async (d, r, { p: me, a, company }) => {
   if (m.status !== "Pending") return err(409, "That request has already been decided.");
   const p = await d.store.profileById(id); if (!p) return err(404, "Request not found.");
   const approve = decision === "approve";
+  if (approve) { const full = await seatRefusal(d, company.id, me.id, "member"); if (full) return err(409, full); } // gap G4: joins as Member
   // EDGE-20: an approval of a flagged request says so in the audit log
   const match = approve ? await findMatch(d, company.id, p.email) : null;
   const flagged = match ? `; matches a ${match.kind === "rejected" ? "request rejected" : "member removed"} on ${new Date(match.at).toISOString().slice(0, 10)}` : "";
@@ -955,6 +960,7 @@ const roleChange = admin(async (d, r, c) => {
     pending: await d.dir.pendingApproval(company.id, me.id, "team-role", id, d.now()) });
   if (why) return err(id === me.id ? 403 : isAssignableRole(to) ? 409 : 400, why);
   if (m.role === "admin" && to !== "admin" && (await d.dir.designations(company.id, me.id)).owner === id) return err(409, OWNER_KEEPS_ADMIN);
+  if (!seatCounts(m.role)) { const full = await seatRefusal(d, company.id, me.id, to); if (full) return err(409, full); } // gap G4: an outside role taking a seat
   if (!roleChangeNeedsSecondAdmin(m.role, to)) {
     const done = await d.dir.setRole(company.id, me.id, id, m.role, to, d.now(), entry(d, r, actorOf(me, c.a), "member.role.changed", `${who.person}: ${m.role} → ${to}`));
     return done ? ok({ pending: false }) : err(409, "The member's role changed meanwhile, or no admin would remain. Reload and try again.");
@@ -987,11 +993,16 @@ const approvalDecide = admin(async (d, r, c) => {
   const actor = { id: c.p.id, role: c.a.role };
   if (decision === "withdraw") { const o = await d.dir.withdrawApproval(c.company.id, actor, id, d.now(), logFor(d, r, c)); return outcome(o); }
   const why = s(r.body.reason).trim(); const short = reasonBlock(why); if (short) return err(400, short);
+  let enforcing = false; let ap: Awaited<ReturnType<typeof d.dir.approvals>>[number] | undefined;
   if (decision === "approve") { // SSO phase S3: requiring single sign-on is checked again when it is approved
-    const ap = (await d.dir.approvals(c.company.id, c.p.id)).find((x) => x.id === id);
-    if (ap?.kind === SETTING_KIND && ap.payload.key === "sso.enforce" && ap.payload.to !== "off") { const b = await enforceBlock(d, c.company.id, r.ip); if (b) return err(409, b); }
+    ap = (await d.dir.approvals(c.company.id, c.p.id)).find((x) => x.id === id);
+    enforcing = ap?.kind === SETTING_KIND && ap.payload.key === "sso.enforce" && ap.payload.to !== "off";
+    if (enforcing) { const b = await enforceBlock(d, c.company.id, r.ip); if (b) return err(409, b); }
+    if (ap) { const full = await approvalSeatRefusal(d, c.company.id, c.p.id, ap.kind, ap.payload); if (full) return err(409, full); } // the plan's seats, again
   }
   const o = await d.dir.decideApproval(c.company.id, actor, id, decision === "approve", why, d.now(), logFor(d, r, c));
+  if (o.ok && enforcing) await endUncoveredSessions(d, c.company.id, r.ip); // gap G2: password sessions of the people now covered end
+  if (o.ok && ap?.kind === SETTING_KIND) await flagGovernanceChange(d, c.company.id, ap.title).catch(() => undefined); // gap G4: to the auditors of a covered period
   return outcome(o);
 });
 const inviteList = admin(async (d, _r, { p: me, company }) => {
@@ -1009,6 +1020,7 @@ const inviteCreate = admin(async (d, r, c) => {
   if (ex && (await d.dir.membership(company.id, ex.id))?.status === "Active") return err(409, "That person is already a member.");
   if ((await d.dir.pendingApproval(company.id, me.id, "team-invite", email, now)) || (await d.dir.invitations(company.id, me.id)).some((i) => i.email === email && i.status === "Pending" && i.expiresAt > now))
     return err(409, "An invitation for this email is already pending.");
+  const full = await seatRefusal(d, company.id, me.id, role); if (full) return err(409, full); // gap G4: the plan's seats
   if (grantNeedsSecondAdmin(role)) {
     const assisted = !!secondAdminBlock((await d.dir.admins(company.id, me.id)).filter((x) => x !== me.id).length); // decision 4: platform-assisted
     const title = `Invite ${email} as ${role}`;
@@ -1096,11 +1108,12 @@ const governanceGet = admin(async (d, _r, { p: me, company }) => {
       const st = c.values[def.key]; const p = pend.find((x) => x.subject === def.key);
       return { ...def, value: effective(def, pl, c), default: tierDefault(def, pl.tier), limit: tierLimit(def, pl.tier), locked: pl.locks[def.key] ?? null,
         version: st?.version ?? 0, setBy: st?.by ?? null, setAt: st?.at ?? null, reason: st?.reason ?? null,
-        pending: p ? { id: p.id, to: p.payload.to, requestedBy: p.requestedByName, expiresAt: p.expiresAt } : null };
+        pending: p ? { id: p.id, to: p.payload.to, requestedBy: p.requestedByName, expiresAt: p.expiresAt, assisted: isAssisted(p.approverRoles) } : null };
     }),
   });
 });
-/** Tightening applies at once; loosening waits for a second company admin (never the requester). Configuration is never platform-assisted. */
+/** Tightening applies at once; loosening waits for a second company admin (never the requester). Configuration is never platform-assisted,
+ *  except "Single sign-on required" in a company with one admin (migration 0043). */
 const governanceSet = admin(async (d, r, c) => {
   const { p: me, company } = c; const key = s(r.path[2], 80); const def = settingDef(key); const reason = s(r.body.reason).trim(); const now = d.now();
   const { company: gov, platform: pl } = await d.dir.governanceOf(company.id, me.id);
@@ -1115,14 +1128,33 @@ const governanceSet = admin(async (d, r, c) => {
   if (!needsSecondAdmin(def!, from!, value)) {
     await d.dir.setGovernance(company.id, me.id, withSetting(gov, def!.key, value, { by: me.person, byId: me.id }, now, reason || undefined), now,
       entry(d, r, actorOf(me, c.a), "governance.setting.changed", `${text}${reason ? `; reason: ${reason}` : ""}; tightened`));
+    await flagGovernanceChange(d, company.id, `${text} (tightened)`).catch(() => undefined); // gap G4: to the auditors of a covered period
     return ok({ pending: false, value });
   }
-  if (!(await secondAdmin(d, company.id, me.id))) return err(409, NEED_SECOND_ADMIN.replace(" while you have none, Selvara platform staff approve the invitation.", " Settings are never decided by Selvara staff."));
+  // Migration 0043 (SSO plan D8): a company with one admin could never change "Single sign-on required", so that one setting is decided by
+  // Selvara platform staff while the company has no second admin. Every other setting still waits for a second company admin.
+  const assisted = !(await secondAdmin(d, company.id, me.id));
+  if (assisted && !isAssistedSetting(def!.key)) return err(409, NEED_SECOND_ADMIN.replace(" while you have none, Selvara platform staff approve the invitation.", " Settings are never decided by Selvara staff, except single sign-on required."));
   const title = `${changeOf(def!, from!, value) === "loosen" ? "Loosen" : "Change"} ${def!.label.toLowerCase()}: ${labelOf(def!, from!)} → ${labelOf(def!, value)}`;
-  const id = await d.dir.requestApproval(company.id, me.id, { kind: SETTING_KIND, title, subject: def!.key, payload: { key: def!.key, from, to: value, reason }, needs: 1, approverRoles: ["admin"], forbid: [], ttlMs: 72 * HOUR },
-    now, entry(d, r, actorOf(me, c.a), "approval.team-setting.requested", `${title}; reason: ${reason}`));
+  const id = await d.dir.requestApproval(company.id, me.id, { kind: SETTING_KIND, title, subject: def!.key, payload: { key: def!.key, from, to: value, reason }, needs: 1, approverRoles: assisted ? [PLATFORM_APPROVER] : ["admin"], forbid: [], ttlMs: 72 * HOUR },
+    now, entry(d, r, actorOf(me, c.a), "approval.team-setting.requested", `${title}; reason: ${reason}${assisted ? "; platform-assisted" : ""}`));
   for (const x of await d.dir.admins(company.id, me.id)) if (x !== me.id) await notify(d, x, `${me.person} asked to ${changeOf(def!, from!, value) === "loosen" ? "loosen" : "change"} a governance setting of ${company.name}: ${def!.label}. A second admin decides it (Team & Rules › Requests).`);
-  return { status: 202, body: { pending: true, id } };
+  return { status: 202, body: { pending: true, id, assisted } };
+});
+/* ---------- A member's manager (gap G4; migration 0044) ---------- */
+/** Sets or clears a member's manager, who is told when the member's work is overdue (scheduler job 1). Any company admin; it grants nothing,
+ *  so it applies at once and is audited. `managerId` null clears it. */
+const managerSet = admin(async (d, r, c) => {
+  const { p: me, company } = c; const id = s(r.path[2], 100); const raw = r.body.managerId; const now = d.now();
+  if (!UUID_RE.test(id)) return err(404, "Member not found.");
+  if (raw !== null && (typeof raw !== "string" || !UUID_RE.test(raw))) return err(400, "Choose a member, or none.");
+  const to = raw as string | null; const members = await d.dir.members(company.id, me.id, "Active");
+  const m = members.find((x) => x.userId === id); if (!m) return err(404, "Member not found.");
+  const why = managerBlock(members, id, to); if (why) return err(409, why);
+  const from = m.manager ?? null; if (from === to) return ok({ manager: to });
+  const boss = members.find((x) => x.userId === to);
+  const done = await d.dir.setManager(company.id, me.id, id, from, to, now, entry(d, r, actorOf(me, c.a), to ? "member.manager.set" : "member.manager.cleared", to ? `${m.person}: manager ${boss!.person}` : `${m.person}: no manager`));
+  return done ? ok({ manager: to }) : err(409, "The member changed meanwhile. Reload and try again.");
 });
 /* ---------- Duties: the split role model (migration 0037; SOD_MATRIX section 25) ---------- */
 const DUTY_KIND = "team-duty";
@@ -1204,7 +1236,7 @@ export const ROUTES: Record<string, H> = {
   "GET team/retention": retentionGet, "POST team/retention/:id": retentionSet, "POST team/retention/:id/:action": retentionHold,
   "GET team/domains": domainList, "POST team/domains": domainAdd, "POST team/domains/:id/verify": domainVerify, "DELETE team/domains/:id": domainRemove,
   "GET team/trusted-networks": netList, "POST team/trusted-networks": netRequest, "DELETE team/trusted-networks/:id": netRemove,
-  "POST team/members/:id/role": roleChange, "GET team/duties": dutiesGet, "POST team/members/:id/duties": dutyChange, "GET team/approvals": approvalList, "POST team/approvals/:id/:decision": approvalDecide,
+  "POST team/members/:id/role": roleChange, "GET team/duties": dutiesGet, "POST team/members/:id/duties": dutyChange, "POST team/members/:id/manager": managerSet, "GET team/approvals": approvalList, "POST team/approvals/:id/:decision": approvalDecide,
   "GET team/owner": ownerGet, "GET team/governance": governanceGet, "POST team/governance/delegates": governanceDelegate, "POST team/governance/:key": governanceSet, "POST team/deputy": deputySet, "POST team/owner-transfer": ownerTransfer,
   "GET team/invitations": inviteList, "POST team/invitations": inviteCreate, "POST team/invitations/:id/:action": inviteAction,
   "POST csp-report": cspIn, "GET admin/security/csp-reports": cspList,

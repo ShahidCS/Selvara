@@ -127,6 +127,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | Bulk import | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Bulk edit | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Lift a sign-in block * | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Elevated, single person, reason &gt;= 15; the level resets. |
+| Measure credential storage (VC-31, VC-32) * | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Read only, no elevation: counts of password hashes and TOTP secrets by stored shape (migration 0045), never a hash or a secret. |
 | Cancel a scheduled erasure * | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Elevated, single person (any super admin, including the requester), reason &gt;= 15, during the 14 days; unblocks the account. Refused once a completion has started (Completing). |
 | Switch retention deletion on (four-eyes) * | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Elevated request with reason &gt;= 15 and ticket, refused during the first 30 days of report-only runs; a second elevated super admin approves; the database re-checks before deleting. |
 | Switch retention deletion off * | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Elevated, single person, reason &gt;= 15 (safe direction). |

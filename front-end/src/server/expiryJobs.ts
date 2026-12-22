@@ -26,7 +26,7 @@ export const WARN_DAYS = { grant: 7, trust: 14, auditor: 7, vendorLink: [7, 2] }
 /** What a company's job gets (the scheduler reads it before the unit of work, connGuard.ts). */
 export interface ExpiryCtx {
   tenantId: string; company: string;
-  members: { id: string; name: string; role: string; email: string; since: number; decidedAt?: number; lastActive?: number }[];
+  members: { id: string; name: string; role: string; email: string; since: number; decidedAt?: number; lastActive?: number; /** 0044 */ manager?: string | null }[];
   settings: Record<string, string | number>;
   /** Work for after the unit of work committed (emails, ending a membership). */ after: ((d: Deps) => Promise<void>)[];
 }
