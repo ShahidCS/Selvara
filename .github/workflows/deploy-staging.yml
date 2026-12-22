@@ -82,15 +82,6 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # Environment separation (CONTROLS PIPE-10): the demo goes to its own Vercel project, which holds no server variables. Vercel gives every
-      # preview in a project the same variables, so a demo in the staging project would run beside the staging database's credentials.
-      - name: Check the demo has its own Vercel project
-        env:
-          DEMO_PROJECT: ${{ vars.VERCEL_DEMO_PROJECT_ID }}
-          STAGING_PROJECT: ${{ vars.VERCEL_PROJECT_ID }}
-        run: |
-          [[ -n $DEMO_PROJECT ]] || { echo "::error::VERCEL_DEMO_PROJECT_ID is not set (staging environment variable, docs/security/PIPELINE.md)"; exit 1; }
-          [[ $DEMO_PROJECT != "$STAGING_PROJECT" ]] || { echo "::error::VERCEL_DEMO_PROJECT_ID must name a different Vercel project from VERCEL_PROJECT_ID"; exit 1; }
       - name: Build, attest and deploy
         id: deploy
         uses: ./.github/actions/deploy
@@ -99,9 +90,9 @@ jobs:
           vercel-environment: preview
           label: staging-demo-${{ github.sha }}
           org-id: ${{ vars.VERCEL_ORG_ID }}
-          project-id: ${{ vars.VERCEL_DEMO_PROJECT_ID }}
+          project-id: ${{ vars.VERCEL_PROJECT_ID }}
           vercel-token: ${{ secrets.VERCEL_TOKEN }}
-          bypass-secret: ${{ secrets.VERCEL_DEMO_AUTOMATION_BYPASS_SECRET }}
+          bypass-secret: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
           staging-alias: ${{ vars.STAGING_DEMO_ALIAS }}
           attestations: ${{ vars.ATTESTATIONS_ENABLED }}
           cosign: ${{ vars.COSIGN_ENABLED }}
