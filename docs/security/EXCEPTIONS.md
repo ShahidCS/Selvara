@@ -9,7 +9,7 @@ Review the whole register at least quarterly and whenever a "Review when" trigge
 | EX-01 | Sole-maintainer review and approval | @ShahidCS | When a second maintainer joins |
 | EX-02 | LGPL-3.0 `@img/sharp-*` binaries in the lockfile | @ShahidCS | 2027-05-09 |
 | EX-03 | CC-BY-4.0 `caniuse-lite` data | @ShahidCS | 2027-05-09 |
-| EX-04 | Known advisories in the pinned Vercel CLI and its native binary (restated 2026-12-22) | @ShahidCS | 2027-02-09 (all seven), and each CLI release |
+| EX-04 | Known advisories in the pinned Vercel CLI and its native binary (restated 2026-12-22) | @ShahidCS | 2027-01-21 (the two Criticals in the binary), 2027-02-09 (the 62 Highs), and each CLI release |
 | EX-05 | CSP `script-src 'unsafe-inline'` | @ShahidCS | **Closed 2026-11-25** (webpack build, `script-src 'self'`) |
 | EX-06 | Public Sigstore signing disabled | @ShahidCS | Repository visibility decision |
 | EX-07 | No GitHub Advanced Security (private repository, current plan) | @ShahidCS | If the repository moves to an organisation with Advanced Security, or becomes public |
@@ -192,6 +192,25 @@ warnings) until the owner reviews them; then `TOOLING_AUDIT_REPORT_ONLY` is remo
   handles only our own build output). Making the scan blocking needs either an owner decision on how a Critical in the
   binary that is not reachable is treated, or the CLI out of the token path (open action 2).
 - *Limit:* a library compiled in without a package path or manifest is not seen.
+
+**Binary advisories accepted and scan made blocking 2026-12-22 (owner approved; [EX-04-BINARY-REVIEW-2026-12.md](EX-04-BINARY-REVIEW-2026-12.md)).**
+- *Critical policy changed.* A Critical in the deploy tooling is still never accepted in the npm tree. A Critical found
+  in the CLI's native binary may be accepted only with a reasoned entry marked `"critical": true` and
+  `"scope": "cli-binary"`, an approval record, and a review date at most 30 days after its assessment.
+  `check-tooling-audit.mjs` enforces each condition and fails otherwise (tested: 31 days, no approval, no flag, expired,
+  and a Critical in the npm tree are all refused).
+- *57 entries added* (scope `cli-binary`), each with the reason for its library: tar (25), undici (7), brace-expansion
+  (5), cross-spawn (4), minimatch (4), follow-redirects (3), js-yaml (3), tar-fs (3), path-to-regexp, smol-toml and ws
+  (1 each). Ratings: not reachable for tar, tar-fs, follow-redirects, smol-toml, ws and undici 7.27.2; Low for undici
+  6.26.0 (the CLI's HTTP client, denial of service only), cross-spawn (Windows-only injection; one ReDoS on our own
+  commands), minimatch, brace-expansion, js-yaml and path-to-regexp (build-time denial of service on this repository's
+  reviewed files).
+- *Two Criticals accepted to 2027-01-21:* GHSA-ghv9-86vm-4v8m (cross-spawn, Windows only) and GHSA-23hp-3jrh-7fpw (tar,
+  denial of service, not reached). Approved by the owner as sole approver under EX-01; independent confirmation pending.
+- *The binary scan now blocks* like the npm audit step: a new High, a Critical outside the exception, or an expired
+  entry fails the "Deploy tooling audit" check.
+- *Evidence limit:* reachability rests on call sites in the binary and dependency declarations; `vercel deploy` was not
+  traced (it needs the token).
 
 ## EX-05 CSP `script-src 'unsafe-inline'`
 

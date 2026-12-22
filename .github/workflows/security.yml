@@ -270,14 +270,13 @@ jobs:
           npm audit --omit=dev --json > "$RUNNER_TEMP/tooling-audit.json" || true
           node "$GITHUB_WORKSPACE/.github/scripts/check-tooling-audit.mjs" "$RUNNER_TEMP/tooling-audit.json" audit-baseline.json
       # EX-04 (restated 2026-12-22): on Linux the CLI runs a prebuilt native binary with its own libraries, which npm audit
-      # does not see. This scans the packages compiled into it against the same advisories and baseline. The scan fails
-      # closed (unreadable binary, layout change, registry unreachable); its findings are report only until the owner has
-      # reviewed them, then TOOLING_AUDIT_REPORT_ONLY is removed and they block like the step above.
-      - name: Scan the CLI's native binary (report only)
+      # does not see. This scans the packages compiled into it against the same advisories and baseline, and blocks like the
+      # step above (owner decision 2026-12-22). The scan fails closed (unreadable binary, layout change, registry
+      # unreachable). A Critical passes only under the binary-only exception that check-tooling-audit.mjs enforces.
+      - name: Scan the CLI's native binary
         working-directory: .github/vercel-cli
         env:
           TOOLING_AUDIT_LABEL: CLI binary
-          TOOLING_AUDIT_REPORT_ONLY: "1"
         run: |
           node "$GITHUB_WORKSPACE/.github/scripts/scan-cli-binary.mjs" node_modules/@vercel/vc-native-linux-x64/bin/vercel "$RUNNER_TEMP/binary-audit.json" node_modules
           node "$GITHUB_WORKSPACE/.github/scripts/check-tooling-audit.mjs" "$RUNNER_TEMP/binary-audit.json" audit-baseline.json
