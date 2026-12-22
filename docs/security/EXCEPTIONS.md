@@ -255,7 +255,10 @@ variable `ATTESTATIONS_ENABLED` (the steps default to on). Run `gh attestation v
 
 **What.** `pdf-lib` (owner-approved 2026-12-18 for stamping protected downloads on the server, role journeys review
 13.6) depends on `pako`, licensed MIT AND Zlib. Zlib is not on the allow list, so `check-licenses.mjs` fails without
-this exception.
+this exception. `pako` is also bundled in the server function Vercel deploys, so `check-shipped-artifact.mjs` checks it
+there: since 2026-12-22 it reads the same exceptions file (`.github/license-policy.json`), so this one exception, with
+its review date, covers both checks. Before that, the shipped-files check had no way to honour it and every staging
+deploy after #285 failed on `pako`.
 
 **Why acceptable.** Zlib is permissive and OSI-approved, with no copyleft: the conditions are not to misrepresent the
 origin of the software and to keep the notice in altered source. `pako` is used unmodified, and its notice is in
