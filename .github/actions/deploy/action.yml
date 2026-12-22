@@ -48,11 +48,12 @@ inputs:
     default: ""
   upload:
     description: >-
-      How the attested build is uploaded. 'cli' (default): `vercel deploy --prebuilt`. 'rest': the Vercel REST API through
-      .github/scripts/vercel-rest-deploy.mjs, with no Vercel CLI in the step that holds the token (EX-04 exit plan,
-      option B). 'rest' is refused for any environment but staging until it has been evaluated.
+      How the attested build is uploaded. 'rest' (default): the Vercel REST API through
+      .github/scripts/vercel-rest-deploy.mjs, with no Vercel CLI in the step that holds the token (EX-04, option B,
+      tested on staging 2026-12-22). 'cli': `vercel deploy --prebuilt`, kept only as a break-glass fallback
+      (repository variable VERCEL_UPLOAD_CLI=true); it is flagged as a warning on every run that uses it.
     required: false
-    default: cli
+    default: rest
 
 outputs:
   url:
@@ -78,7 +79,7 @@ runs:
         [[ $LABEL =~ ^[A-Za-z0-9._-]{1,64}$ ]]        || { echo "invalid label" >&2; exit 1; }
         [[ -z $API_MODE || $API_MODE =~ ^(mock|http)$ ]] || { echo "invalid api-mode: use mock or http (environment variable API_MODE)" >&2; exit 1; }
         [[ $UPLOAD =~ ^(cli|rest)$ ]] || { echo "invalid upload: use cli or rest" >&2; exit 1; }
-        [[ $UPLOAD == cli || $TARGET_ENV == staging ]] || { echo "upload 'rest' is only allowed for staging" >&2; exit 1; }
+        [[ $UPLOAD == rest ]] || echo "::warning title=Break-glass CLI upload::This deploy uploads with the Vercel CLI in the step that holds the token (VERCEL_UPLOAD_CLI=true). Record the reason under EX-04 and unset the variable afterwards."
         echo "### Upload: $UPLOAD ($([[ $UPLOAD == rest ]] && echo 'Vercel REST API, no CLI with the token' || echo 'vercel deploy --prebuilt'))" >> "$GITHUB_STEP_SUMMARY"
         echo "### Build mode: ${API_MODE:-mock} ($([[ $API_MODE == http ]] && echo 'production app on /api' || echo 'demonstration'))" >> "$GITHUB_STEP_SUMMARY"
         [[ -n $VERCEL_ORG_ID && -n $VERCEL_PROJECT_ID ]] || { echo "VERCEL_ORG_ID / VERCEL_PROJECT_ID are not set for environment $TARGET_ENV" >&2; exit 1; }

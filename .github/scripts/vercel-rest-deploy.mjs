@@ -18,7 +18,8 @@
 // Environment for deploy: VERCEL_TOKEN (secret, only ever sent in the Authorization header to the API host),
 // VERCEL_ORG_ID, VERCEL_PROJECT_ID, VERCEL_ENV (preview|production), META_* (optional, deployment metadata).
 // VERCEL_REST_API overrides the API host for local tests only, and only with http://127.0.0.1:<port>.
-// Fails closed: a symlink, a path outside <root>, a missing file or an API error stops the deploy.
+// Fails closed: a symlink, a path outside <root>, a missing file or an API error stops the deploy. For production it
+// also waits until Vercel has assigned the production domains, and fails if it reports an alias error.
 import { createHash } from "node:crypto";
 import { lstatSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
@@ -159,6 +160,13 @@ while (!/^(READY|ERROR|CANCELED)$/.test(state ?? "")) {
   state = deployment.readyState;
 }
 if (state !== "READY") die(`deployment ${deployment.id} ended ${state}: ${deployment.errorCode ?? ""} ${deployment.errorMessage ?? ""}`.trim());
+// Production: Vercel assigns the project's production domains after READY (as `vercel deploy --prod` waits for).
+while (env.VERCEL_ENV === "production" && !deployment.aliasAssigned) {
+  if (deployment.aliasError) die(`deployment ${deployment.id}: production domains not assigned: ${deployment.aliasError.code ?? ""}`.trim());
+  if (Date.now() > deadline) die(`deployment ${deployment.id}: production domains not assigned after 15 minutes`);
+  await sleep(5000);
+  ({ data: deployment } = await api("GET", `/v13/deployments/${deployment.id}${q()}`));
+}
 if (!/^[A-Za-z0-9.-]+$/.test(deployment.url ?? "")) die("unexpected deployment URL");
 console.error(`Deployed ${list.length} files as ${deployment.id}`);
 process.stdout.write(`https://${deployment.url}\n`);

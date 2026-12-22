@@ -97,6 +97,7 @@ jobs:
           attestations: ${{ vars.ATTESTATIONS_ENABLED }}
           cosign: ${{ vars.COSIGN_ENABLED }}
           api-mode: mock
+          upload: ${{ vars.VERCEL_UPLOAD_CLI == 'true' && 'cli' || 'rest' }}
 
   live:
     name: Staging live
@@ -132,5 +133,5 @@ jobs:
           attestations: ${{ vars.ATTESTATIONS_ENABLED }}
           cosign: ${{ vars.COSIGN_ENABLED }}
           api-mode: http
-          # EX-04 option B test: the REST upload instead of the CLI, while the demo job keeps the CLI for comparison.
-          upload: ${{ vars.VERCEL_REST_UPLOAD == 'true' && 'rest' || 'cli' }}
+          # EX-04: REST upload, no Vercel CLI with the token; VERCEL_UPLOAD_CLI=true is the break-glass fallback.
+          upload: ${{ vars.VERCEL_UPLOAD_CLI == 'true' && 'cli' || 'rest' }}

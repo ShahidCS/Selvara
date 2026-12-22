@@ -234,6 +234,24 @@ warnings) until the owner reviews them; then `TOOLING_AUDIT_REPORT_ONLY` is remo
   change to `release.yml` and the action, with its own approval), after which the CLI runs only in the build step,
   with no secret.
 
+**Option B tested on staging 2026-12-22: passed (open action 2 done).**
+- *Evidence.* Deploy staging run 51138328980 (commit f88eb5a, all 14 jobs passed). Staging live uploaded through the
+  REST API: 646 files in the attested archive, of which Vercel asked for 21 (the rest it already held), deployment
+  READY, staging alias set, security-header smoke test passed, `/api/system/ready` answered 200 ready. Staging demo
+  deployed with the CLI in the same run and passed its checks. The owner signed in to the live staging deployment
+  and confirmed it works.
+- *Production change prepared (owner decision pending).* All deploys, production included, upload through the REST
+  API by default, so the Vercel CLI no longer runs in any step that holds a token; it runs only in the build step,
+  with no secret. For production the uploader also waits until Vercel has assigned the production domains and fails
+  on an alias error (tested against the mock API). The CLI upload remains only as a break-glass fallback: the
+  repository variable `VERCEL_UPLOAD_CLI=true`, which every run that uses it flags as a warning; its use is to be
+  recorded here with the reason.
+- *Effect on EX-04 once production is on REST.* The token no longer meets the CLI's native binary or its 64
+  baselined advisories. Those advisories then affect only the build step, which has no secret, so their impact is
+  limited to the integrity of the build output, which the shipped-artifact check, the attestation and the smoke tests
+  cover. The residual risk for the token becomes the uploader script (about 170 reviewed lines, Node's built-in
+  `fetch`) and Node itself. The baseline and the blocking binary scan stay in place for the build step.
+
 ## EX-05 CSP `script-src 'unsafe-inline'`
 
 **What.** The Pages Router injects inline bootstrap scripts, so a strict CSP needs per-request nonces, which a fully
