@@ -1,4 +1,4 @@
-Draft for approval (visual review pending) · SEL-TYP-001 · Version 2.0.0 · Internal
+Approved (sole approver, exception EX-01) · SEL-TYP-001 · Version 2.0.0 · Internal
 
 # Selvara typography standard
 
@@ -22,7 +22,13 @@ After the sign-off, on 22 December 2026, the upright and mono files were aligned
 
 **Version 1.2.1, 22 December 2026.** A patch requested by the CISO: no size, line height, weight, tracking or font file changed. The application now reads its sizes from the role tokens and the conformance test checks all four values of a role (section 10). The approval of 1.2.0 stands for every value in this document; the patch is approved by the merge of its pull request, under EX-01 as before.
 
-**Version 2.0.0, 22 December 2026: draft, not yet approved.** A major version requested by the CISO after the typography review of the same date. It changes values, so the approvals above do not cover it. Before it is approved it needs the before and after capture of all 37 screens (light, dark, 200% text size and phone) that 1.0 and 1.2.0 had, and the sign-offs in section 10. What changes:
+**Version 2.0.0, approved 22 December 2026.** A major version requested by the CISO after the typography review of the same date. It changes values, so the earlier approvals did not cover it.
+
+*Visual review.* Before and after captures of 47 screens (the 31 navigation pages of the workspace and Admin Console, 14 record and form pages, sign-in and the vendor portal) in light, dark, 200% text size and phone: 188 pairs. Median share of pixels changed: 0.6% (light), 0.7% (dark), 1.8% (200% text), 2.5% (phone); the most changed screen is the vendor portal on a phone (13.7%), from its page title. Automated checks on every pair found no screen that newly scrolls sideways and none with more clipped controls than before. The CISO signed off the visual review and approved version 2.0.0 on 22 December 2026 as the sole approver, under exception EX-01 as for 1.2.0: the pull request is merged by the repository admin's ruleset bypass with every required check passing.
+
+*Limits of that evidence, accepted with the approval.* Each capture shows the first window of a page; dialogs, drawers, later steps of a flow, the one-time-code inputs and most field errors were reviewed as mock screens, not captures. The captures were taken in Chromium on Linux; macOS, Windows and iOS rendering was not checked, and the 16 px touch-input rule has not been tested on a device. The Design System Owner, engineering lead and Accessibility lead of section 10 are not yet named, so their review is part of the second approver's review below.
+
+What changes:
 
 | Change | From | To |
 |---|---|---|
@@ -458,4 +464,4 @@ DS-TYP-001 adopts the Material 3 scale in Roboto for web and mobile products. Se
 
 ---
 
-SEL-TYP-001 Selvara typography standard · Version 2.0.0 · Draft for approval (visual review pending) · Internal. Source of truth: `front-end/src/styles/typography.tokens.json` and this document.
+SEL-TYP-001 Selvara typography standard · Version 2.0.0 · Approved (sole approver, exception EX-01) · Internal. Source of truth: `front-end/src/styles/typography.tokens.json` and this document.
