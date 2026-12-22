@@ -9,7 +9,7 @@ Review the whole register at least quarterly and whenever a "Review when" trigge
 | EX-01 | Sole-maintainer review and approval | @ShahidCS | When a second maintainer joins |
 | EX-02 | LGPL-3.0 `@img/sharp-*` binaries in the lockfile | @ShahidCS | 2027-05-09 |
 | EX-03 | CC-BY-4.0 `caniuse-lite` data | @ShahidCS | 2027-05-09 |
-| EX-04 | Known advisories in the pinned Vercel CLI tree | @ShahidCS | 2027-01-09 (GHSA-2M5V-PCH6-74HX), 2027-02-09 (the other six), and each CLI release |
+| EX-04 | Known advisories in the pinned Vercel CLI and its native binary (restated 2026-12-22) | @ShahidCS | 2027-02-09 (all seven), and each CLI release |
 | EX-05 | CSP `script-src 'unsafe-inline'` | @ShahidCS | **Closed 2026-11-25** (webpack build, `script-src 'self'`) |
 | EX-06 | Public Sigstore signing disabled | @ShahidCS | Repository visibility decision |
 | EX-07 | No GitHub Advanced Security (private repository, current plan) | @ShahidCS | If the repository moves to an organisation with Advanced Security, or becomes public |
@@ -79,6 +79,10 @@ link `THIRD_PARTY_NOTICES.md` from it.
 
 ## EX-04 Known advisories in the Vercel CLI tree
 
+> **Restated 2026-12-22** (see the last entry of this section and [EX-04-REVIEW-2027-01.md](EX-04-REVIEW-2027-01.md)). On Linux the
+> code that runs is the CLI's native binary, not the npm tree that the paragraphs below and `npm audit` describe. Read
+> them with that correction.
+
 **What.** The pinned Vercel CLI exact-pins vulnerable transitive packages. After targeted same-major overrides,
 no Critical remain and 7 High remain (listed in `.github/vercel-cli/audit-baseline.json`), in `undici`, `zod` and
 `@fastify/busboy`; each needs a different major version. The three `minimatch` advisories were cleared on 2026-11-29
@@ -140,6 +144,38 @@ High and Critical only.
   the code that runs. No override was added.
 - *Checked again 2026-12-14.* `npm audit` against the lockfile on `main` reports exactly these seven High advisories,
   none Critical, and no `picomatch` advisory.
+
+**Restated 2026-12-22 (owner approved; review of GHSA-2M5V-PCH6-74HX due 2027-01-09, [EX-04-REVIEW-2027-01.md](EX-04-REVIEW-2027-01.md)).**
+- *What runs.* Since the 65.x line the `vercel` package is a launcher. On Linux, macOS and Windows it always runs a
+  prebuilt native binary (`@vercel/vc-native-linux-x64` on the runners, 182 MB, Node.js bundled, sha256
+  `e6755d5e8724bc9d6aafa241491d6736938f030c4fbb56db5a2631c43f1e18da` for 65.12.1), and the opt-out no longer
+  applies. A full `vercel build` traced with `strace` opened only the launcher and a few small configuration packages
+  from `.github/vercel-cli/node_modules`; none of the audited libraries.
+- *Correction.* The earlier entries of this section assume that the npm tree runs. It does not. `npm audit`, the
+  "Deploy tooling audit" check and the overrides in `.github/vercel-cli/package.json` (including the tar 8.0.4
+  override approved 2026-12-02) describe and change a tree that `vercel build` and `vercel deploy` do not load. The
+  binary carries its own copies, among them tar 7.5.22 and 7.5.11, undici 5.23.0, 5.29.0 and 6.26.0, path-to-regexp
+  2.2.1, minimatch 3.0.4, cross-spawn 6.0.5, js-yaml 3.13.1, ajv 6.12.3, smol-toml 1.5.2 and @fastify/busboy 2.1.1,
+  which no npm tool here can see or change. The overrides stay in place (they are harmless and keep the gate's
+  signal on the npm tree), but they are not a control over the running code.
+- *GHSA-2M5V-PCH6-74HX* re-verified in the binary: `checkServerIdentity` appears only in Node.js's own `tls` and `https`
+  code; no Vercel call site passes a custom one. Not reachable. No CLI release fixes it (69.7.0, 2026-12-21, still
+  bundles undici 5 and 6 below the patched releases). **Renewed to 2027-02-09**, with the other six.
+- *Token path.* `vercel build` runs with no secret in its environment. The token is used only by `vercel deploy
+  --prebuilt`; the alias is set through Vercel's REST API with `curl`. (Earlier entries list `vercel pull` and
+  `alias set`, which the deploy action no longer runs.)
+- *Provenance.* The binary is pinned by SHA-512 in the lockfile but has no npm provenance attestation, so its build
+  cannot be traced to a source commit.
+- *Residual risk.* Technical: **Low** (no secret during the build; the token meets only Vercel's API, under Node's
+  default TLS checks; the bundled flaws are mostly denial of service and parsing of our own build output).
+  Assurance: **Moderate** until the gate covers the binary, then Low.
+- *Open actions,* due by the 2027-02-09 review: (1) a CI check that reads the package versions embedded in the binary
+  and checks them against OSV, so the gate covers what runs (changes `.github/workflows/security.yml`, protected,
+  separate approval); (2) a spike on uploading `.vercel/output` through Vercel's REST API, to take the CLI out of the
+  step that holds the token; (3) confirm the deploy tokens are team-scoped, expire and are rotated; (4) send Vercel the
+  due-diligence questions in the review document; (5) reasoned entries for the tar 7.5.x advisories inside the binary.
+- *Approval.* Approved by the exception owner, who is also the sole approver under EX-01. To be confirmed by an
+  independent reviewer when one is appointed.
 
 ## EX-05 CSP `script-src 'unsafe-inline'`
 
