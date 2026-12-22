@@ -1,5 +1,5 @@
 {
-  "_comment": "Known, accepted HIGH advisories in the deploy tooling (.github/vercel-cli). A CRITICAL advisory is never accepted. A HIGH advisory that is not listed here fails the 'Deploy tooling audit' job; a listed one fails after review_by so it is re-assessed. Remove entries when npm stops reporting them. Owner: @ShahidCS.",
+  "_comment": "Known, accepted HIGH advisories in the deploy tooling (.github/vercel-cli). A CRITICAL advisory is never accepted. A HIGH advisory that is not listed here fails the 'Deploy tooling audit' job; a listed one fails after review_by so it is re-assessed. Remove entries when npm stops reporting them. Owner: @ShahidCS. Since CLI 65.x the code that runs on Linux is a native binary that bundles its own libraries; this baseline and npm audit describe the npm tree, not that binary (EX-04, restated 2026-12-22).",
   "accepted": [
     {
       "id": "GHSA-X8MW-P69M-V3MX",
@@ -7,7 +7,7 @@
       "severity": "high",
       "title": "@fastify/busboy vulnerable to Denial of Service via prototype-named multipart part header",
       "vulnerable_range": ">=1.0.0 <3.2.1",
-      "reason": "Denial of service while parsing a multipart body. In this tooling busboy is reached only through undici's FormData parsing (Response.formData()), which the CLI never calls; the builders that might (Node functions, Express, Hono, Python, Remix) do not run for this static Next.js project. Not reachable. No fix is available to us: the patched release is a newer major version; the newest Vercel CLI (68.6.0, 2026-12-03) still pins undici 5.29.0 (its Node builder 5.28.4); and the CLI's HTTP client carries its own bundled copy of undici 5, so an npm override would silence this audit without changing the code that runs. The deploy steps are vercel pull, build, deploy --prebuilt and alias set. Assessed 2026-11-09; re-assessed 2026-12-06.",
+      "reason": "Denial of service while parsing a multipart body. In this tooling busboy is reached only through undici's FormData parsing (Response.formData()), which the CLI never calls; the builders that might (Node functions, Express, Hono, Python, Remix) do not run for this static Next.js project. Not reachable. No fix is available to us: the newest Vercel CLI (69.7.0, 2026-12-21) still bundles undici 5 and 6 below the patched releases. On Linux the CLI runs a prebuilt native binary with its libraries compiled in, so an npm override cannot change the code that runs (docs/security/EX-04-REVIEW-2027-01.md). The CLI runs vercel build (no secret in its environment) and vercel deploy --prebuilt (the only step with the token); the alias is set through Vercel's REST API with curl. Assessed 2026-11-09; re-assessed 2026-12-06 and 2026-12-22.",
       "owner": "@ShahidCS",
       "review_by": "2027-02-09"
     },
@@ -17,7 +17,7 @@
       "severity": "high",
       "title": "Undici has Unbounded Memory Consumption in WebSocket permessage-deflate Decompression",
       "vulnerable_range": "<6.24.0",
-      "reason": "Denial of service in undici's WebSocket client. The only WebSocket use in the CLI is the 'vercel dev' tunnel, which the deploy workflows never run. Not reachable. No fix is available to us: the patched release is a newer major version; the newest Vercel CLI (68.6.0, 2026-12-03) still pins undici 5.29.0 (its Node builder 5.28.4); and the CLI's HTTP client carries its own bundled copy of undici 5, so an npm override would silence this audit without changing the code that runs. The deploy steps are vercel pull, build, deploy --prebuilt and alias set. Assessed 2026-11-09; re-assessed 2026-12-06.",
+      "reason": "Denial of service in undici's WebSocket client. The only WebSocket use in the CLI is the 'vercel dev' tunnel, which the deploy workflows never run. Not reachable. No fix is available to us: the newest Vercel CLI (69.7.0, 2026-12-21) still bundles undici 5 and 6 below the patched releases. On Linux the CLI runs a prebuilt native binary with its libraries compiled in, so an npm override cannot change the code that runs (docs/security/EX-04-REVIEW-2027-01.md). The CLI runs vercel build (no secret in its environment) and vercel deploy --prebuilt (the only step with the token); the alias is set through Vercel's REST API with curl. Assessed 2026-11-09; re-assessed 2026-12-06 and 2026-12-22.",
       "owner": "@ShahidCS",
       "review_by": "2027-02-09"
     },
@@ -27,7 +27,7 @@
       "severity": "high",
       "title": "Undici has Unhandled Exception in WebSocket Client Due to Invalid server_max_window_bits Validation",
       "vulnerable_range": "<6.24.0",
-      "reason": "Denial of service in undici's WebSocket client. The only WebSocket use in the CLI is the 'vercel dev' tunnel, which the deploy workflows never run. Not reachable. No fix is available to us: the patched release is a newer major version; the newest Vercel CLI (68.6.0, 2026-12-03) still pins undici 5.29.0 (its Node builder 5.28.4); and the CLI's HTTP client carries its own bundled copy of undici 5, so an npm override would silence this audit without changing the code that runs. The deploy steps are vercel pull, build, deploy --prebuilt and alias set. Assessed 2026-11-09; re-assessed 2026-12-06.",
+      "reason": "Denial of service in undici's WebSocket client. The only WebSocket use in the CLI is the 'vercel dev' tunnel, which the deploy workflows never run. Not reachable. No fix is available to us: the newest Vercel CLI (69.7.0, 2026-12-21) still bundles undici 5 and 6 below the patched releases. On Linux the CLI runs a prebuilt native binary with its libraries compiled in, so an npm override cannot change the code that runs (docs/security/EX-04-REVIEW-2027-01.md). The CLI runs vercel build (no secret in its environment) and vercel deploy --prebuilt (the only step with the token); the alias is set through Vercel's REST API with curl. Assessed 2026-11-09; re-assessed 2026-12-06 and 2026-12-22.",
       "owner": "@ShahidCS",
       "review_by": "2027-02-09"
     },
@@ -37,9 +37,9 @@
       "severity": "high",
       "title": "undici vulnerable to TLS certificate validation bypass via dropped tls options in Agent",
       "vulnerable_range": ">=4.0.0 <6.29.1",
-      "reason": "Certificate-validation bypass, not denial of service: undici's Agent drops a function-valued 'tls' option such as a custom checkServerIdentity. Only code that passes such an option is affected. The CLI passes none: it creates new Agent() with no options and its proxy agent with only the proxy URL (no checkServerIdentity anywhere in its code), so Node's default certificate and hostname checks apply to every request that carries the Vercel token. Not reachable. No fix is available to us: the patched release is a newer major version; the newest Vercel CLI (68.6.0, 2026-12-03) still pins undici 5.29.0 (its Node builder 5.28.4); and the CLI's HTTP client carries its own bundled copy of undici 5, so an npm override would silence this audit without changing the code that runs. The deploy steps are vercel pull, build, deploy --prebuilt and alias set. Assessed 2026-11-09; re-assessed 2026-12-06.",
+      "reason": "Certificate-validation bypass, not denial of service: undici's Agent drops a function-valued 'tls' option such as a custom checkServerIdentity. Only code that passes such an option is affected. The CLI passes none: re-verified 2026-12-22 in the native binary that runs, where checkServerIdentity appears only in Node.js's own tls and https code, so Node's default certificate and hostname checks apply to every request that carries the Vercel token. Not reachable. Renewed to 2027-02-09 by the owner on 2026-12-22, with the other six. No fix is available to us: the newest Vercel CLI (69.7.0, 2026-12-21) still bundles undici 5 and 6 below the patched releases. On Linux the CLI runs a prebuilt native binary with its libraries compiled in, so an npm override cannot change the code that runs (docs/security/EX-04-REVIEW-2027-01.md). The CLI runs vercel build (no secret in its environment) and vercel deploy --prebuilt (the only step with the token); the alias is set through Vercel's REST API with curl. Assessed 2026-11-09; re-assessed 2026-12-06 and 2026-12-22.",
       "owner": "@ShahidCS",
-      "review_by": "2027-01-09"
+      "review_by": "2027-02-09"
     },
     {
       "id": "GHSA-QRXM-FQHP-JWVM",
@@ -47,7 +47,7 @@
       "severity": "high",
       "title": "undici vulnerable to Denial of Service via TLS 1.2 certificate-changing renegotiation",
       "vulnerable_range": ">=4.2.1 <6.29.1",
-      "reason": "Denial of service: a server that renegotiates TLS 1.2 with a different valid certificate crashes the client. The CLI talks only to Vercel's own endpoints; the worst case is a failed deploy job that can be re-run, with no exposure of the token. No fix is available to us: the patched release is a newer major version; the newest Vercel CLI (68.6.0, 2026-12-03) still pins undici 5.29.0 (its Node builder 5.28.4); and the CLI's HTTP client carries its own bundled copy of undici 5, so an npm override would silence this audit without changing the code that runs. The deploy steps are vercel pull, build, deploy --prebuilt and alias set. Assessed 2026-11-09; re-assessed 2026-12-06.",
+      "reason": "Denial of service: a server that renegotiates TLS 1.2 with a different valid certificate crashes the client. The CLI talks only to Vercel's own endpoints; the worst case is a failed deploy job that can be re-run, with no exposure of the token. No fix is available to us: the newest Vercel CLI (69.7.0, 2026-12-21) still bundles undici 5 and 6 below the patched releases. On Linux the CLI runs a prebuilt native binary with its libraries compiled in, so an npm override cannot change the code that runs (docs/security/EX-04-REVIEW-2027-01.md). The CLI runs vercel build (no secret in its environment) and vercel deploy --prebuilt (the only step with the token); the alias is set through Vercel's REST API with curl. Assessed 2026-11-09; re-assessed 2026-12-06 and 2026-12-22.",
       "owner": "@ShahidCS",
       "review_by": "2027-02-09"
     },
@@ -57,7 +57,7 @@
       "severity": "high",
       "title": "undici WebSocket client vulnerable to denial of service via fragment count bypass",
       "vulnerable_range": "<6.27.0",
-      "reason": "Denial of service in undici's WebSocket client. The only WebSocket use in the CLI is the 'vercel dev' tunnel, which the deploy workflows never run. Not reachable. No fix is available to us: the patched release is a newer major version; the newest Vercel CLI (68.6.0, 2026-12-03) still pins undici 5.29.0 (its Node builder 5.28.4); and the CLI's HTTP client carries its own bundled copy of undici 5, so an npm override would silence this audit without changing the code that runs. The deploy steps are vercel pull, build, deploy --prebuilt and alias set. Assessed 2026-11-09; re-assessed 2026-12-06.",
+      "reason": "Denial of service in undici's WebSocket client. The only WebSocket use in the CLI is the 'vercel dev' tunnel, which the deploy workflows never run. Not reachable. No fix is available to us: the newest Vercel CLI (69.7.0, 2026-12-21) still bundles undici 5 and 6 below the patched releases. On Linux the CLI runs a prebuilt native binary with its libraries compiled in, so an npm override cannot change the code that runs (docs/security/EX-04-REVIEW-2027-01.md). The CLI runs vercel build (no secret in its environment) and vercel deploy --prebuilt (the only step with the token); the alias is set through Vercel's REST API with curl. Assessed 2026-11-09; re-assessed 2026-12-06 and 2026-12-22.",
       "owner": "@ShahidCS",
       "review_by": "2027-02-09"
     },
@@ -67,7 +67,7 @@
       "severity": "high",
       "title": "Zod can exhaust memory while validating oversized constrained collections",
       "vulnerable_range": "<4.6.6",
-      "reason": "Memory exhaustion while validating oversized collections. zod 3.22.4 is only in the Express, Hono, Python-analysis and backends builders, which do not run for this static Next.js project (the CLI itself uses zod 4.6.7, which is patched); their input would be this repository's own files. No fix is available to us: the patched release is a newer major version; the newest Vercel CLI (68.6.0, 2026-12-03) still pins undici 5.29.0 (its Node builder 5.28.4); and the CLI's HTTP client carries its own bundled copy of undici 5, so an npm override would silence this audit without changing the code that runs. The deploy steps are vercel pull, build, deploy --prebuilt and alias set. Assessed 2026-11-09; re-assessed 2026-12-06.",
+      "reason": "Memory exhaustion while validating oversized collections. zod 3.22.4 is only in the Express, Hono, Python-analysis and backends builders, which do not run for this static Next.js project (the CLI itself uses zod 4.6.7, which is patched); their input would be this repository's own files. No fix is available to us: the newest Vercel CLI (69.7.0, 2026-12-21) still bundles undici 5 and 6 below the patched releases. On Linux the CLI runs a prebuilt native binary with its libraries compiled in, so an npm override cannot change the code that runs (docs/security/EX-04-REVIEW-2027-01.md). The CLI runs vercel build (no secret in its environment) and vercel deploy --prebuilt (the only step with the token); the alias is set through Vercel's REST API with curl. Assessed 2026-11-09; re-assessed 2026-12-06 and 2026-12-22.",
       "owner": "@ShahidCS",
       "review_by": "2027-02-09"
     }
