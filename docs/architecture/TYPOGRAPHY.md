@@ -1,4 +1,4 @@
-Approved (sole approver, exception EX-01) · SEL-TYP-001 · Version 1.2.0 · Internal
+Approved (sole approver, exception EX-01) · SEL-TYP-001 · Version 1.2.1 · Internal
 
 # Selvara typography standard
 
@@ -19,6 +19,8 @@ The visual review (before and after prototypes of all 37 screens in light, dark,
 After the sign-off, on 22 December 2026, the upright and mono files were aligned to Geist 1.10.0, the same release as the italic (open item 7, version 1.2.0 of this standard). The review covered the earlier upright files; the change was checked by automated before and after captures and layout measurement rather than a second visual review.
 
 **Approval, 22 December 2026.** The CISO approved version 1.2.0 as the sole approver: the standard, the Geist 1.10.0 alignment (open item 7), the Information Security review of sections 8 and 9, and acceptance of the residual risks in section 11. There is no second approver, so the four-eyes requirement in section 10 is not met. This falls under exception **EX-01** (sole-maintainer review and approval, `docs/security/EXCEPTIONS.md`): the pull request is merged by the repository admin's ruleset bypass, with every required check passing, and the bypass is in the GitHub audit log.
+
+**Version 1.2.1, 22 December 2026.** A patch requested by the CISO: no size, line height, weight, tracking or font file changed. The application now reads its sizes from the role tokens and the conformance test checks all four values of a role (section 10). The approval of 1.2.0 stands for every value in this document; the patch is approved by the merge of its pull request, under EX-01 as before.
 
 When a second approver is appointed (EX-01 exit criteria):
 
@@ -426,4 +428,4 @@ DS-TYP-001 adopts the Material 3 scale in Roboto for web and mobile products. Se
 
 ---
 
-SEL-TYP-001 Selvara typography standard · Version 1.2.0 · Approved (sole approver, exception EX-01) · Internal. Source of truth: `front-end/src/styles/typography.tokens.json` and this document.
+SEL-TYP-001 Selvara typography standard · Version 1.2.1 · Approved (sole approver, exception EX-01) · Internal. Source of truth: `front-end/src/styles/typography.tokens.json` and this document.
