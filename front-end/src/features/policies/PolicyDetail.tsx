@@ -77,7 +77,7 @@ export function PolicyDetail({ id }: { id: string }) {
           return (
             <div key={x.id} className="card" style={{ boxShadow: "none", background: "var(--warn-bg)", borderColor: "var(--warn-ink)", marginBottom: 12 }} role="alert"><div className="c-body" style={{ padding: 12 }}>
               <div style={{ fontWeight: 600 }}><Icon name="alert" /> Emergency change v{x.ver}: retrospective approval {st === "Overdue" ? "OVERDUE" : "required"} by {x.dueBy}</div>
-              <div style={{ fontSize: ".8125rem", color: "var(--muted)", margin: "3px 0 8px" }}>Published by {x.by} on <When at={x.at} /> ({x.id}). Reason: {x.reason}. A different admin/owner must approve within {svc.EMERGENCY_DAYS} business days.</div>
+              <div style={{ fontSize: "var(--type-body-sm-size)", color: "var(--muted)", margin: "3px 0 8px" }}>Published by {x.by} on <When at={x.at} /> ({x.id}). Reason: {x.reason}. A different admin/owner must approve within {svc.EMERGENCY_DAYS} business days.</div>
               <div className="btngrp">
                 {btn("Approve retrospectively", "check", why, () => retro(x, "approve"), "btn-primary")}
                 {btn("Reject", "x", why, () => retro(x, "reject"))}
@@ -162,7 +162,7 @@ export function PolicyDetail({ id }: { id: string }) {
                 <>
                   <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 10 }}>
                     <Ring pct={a.required ? Math.round((a.done / a.required) * 100) : 0} size={60} color="var(--accent)" />
-                    <div><div style={{ fontWeight: 600 }}>{a.done} / {a.required} accepted</div><div style={{ fontSize: ".75rem", color: "var(--muted)" }}>{API_ON ? `Members who acknowledged v${live.ver}, of those whose role acknowledges (not auditors, vendors or viewers)` : `Workforce acknowledgement of v${live.ver} (demo figures)`}</div></div>
+                    <div><div style={{ fontWeight: 600 }}>{a.done} / {a.required} accepted</div><div style={{ fontSize: "var(--type-caption-size)", color: "var(--muted)" }}>{API_ON ? `Members who acknowledged v${live.ver}, of those whose role acknowledges (not auditors, vendors or viewers)` : `Workforce acknowledgement of v${live.ver} (demo figures)`}</div></div>
                   </div>
                   <div className="btngrp">
                     {manager ? btn("Remind outstanding", "bell", null, () => remind(), "btn-ghost") : null}
@@ -184,7 +184,7 @@ export function PolicyDetail({ id }: { id: string }) {
 
             <div className="card"><div className="c-head"><h2>Mapped controls</h2></div><div className="c-body">
               <div className="btngrp" style={{ marginBottom: 8 }}>
-                {mapped.length ? mapped.map((c: string, i: number) => <span key={i} className="tag num">{c}</span>) : <span style={{ color: "var(--muted)", fontSize: ".8125rem" }}>None mapped</span>}
+                {mapped.length ? mapped.map((c: string, i: number) => <span key={i} className="tag num">{c}</span>) : <span style={{ color: "var(--muted)", fontSize: "var(--type-body-sm-size)" }}>None mapped</span>}
               </div>
               {manager ? <button className="btn btn-ghost sm" onClick={() => openMapControl(L, id)}><Icon name="plus" />Map control</button> : null}
             </div></div>

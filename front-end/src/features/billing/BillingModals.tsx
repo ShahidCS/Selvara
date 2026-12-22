@@ -29,8 +29,8 @@ export function PricingForm({ close }: { close: () => void }) {
     return (
       <div key={id} style={{ marginBottom: 9 }}>
         <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-          <label htmlFor={id} style={{ flex: 1, minWidth: 0, fontSize: ".8125rem", color: "var(--ink-2)" }}>{label}</label>
-          <span style={{ fontSize: ".75rem", color: "var(--muted)", whiteSpace: "nowrap" }}>{unit}</span>
+          <label htmlFor={id} style={{ flex: 1, minWidth: 0, fontSize: "var(--type-body-sm-size)", color: "var(--ink-2)" }}>{label}</label>
+          <span style={{ fontSize: "var(--type-caption-size)", color: "var(--muted)", whiteSpace: "nowrap" }}>{unit}</span>
           <input className="input" id={id} type="number" min={0} max={max} step={step} inputMode="decimal" value={val} onChange={(e) => { set(e.target.value); setErr(null); }} aria-invalid={bad || undefined} aria-describedby={bad ? "pr-err" : undefined} style={{ width: 132, flex: "0 0 auto" }} />
         </div>
         {bad ? <FormMessage id="pr-err">{err.msg}</FormMessage> : null}

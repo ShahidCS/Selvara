@@ -40,7 +40,7 @@ export default function PendingImports() {
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", justifyContent: "space-between" }}>
               <span className="strong">{a.title}</span><Chip cls="warn" icon="clock">Awaiting approval</Chip>
             </div>
-            <div style={{ fontSize: ".75rem", color: "var(--muted)" }}>{a.id} · imported by {a.requestedBy} · {p.nUpd} update{p.nUpd !== 1 ? "s" : ""}, {p.nNew} new{p.ids ? " · " + p.ids.slice(0, 8).join(", ") + (p.ids.length > 8 ? " …" : "") : ""}</div>
+            <div style={{ fontSize: "var(--type-caption-size)", color: "var(--muted)" }}>{a.id} · imported by {a.requestedBy} · {p.nUpd} update{p.nUpd !== 1 ? "s" : ""}, {p.nNew} new{p.ids ? " · " + p.ids.slice(0, 8).join(", ") + (p.ids.length > 8 ? " …" : "") : ""}</div>
             {/* the server decides who may read the changes (an admin who could decide it, or its importer); the button only follows that rule */}
             {!why || mine ? (
               <div>
@@ -56,7 +56,7 @@ export default function PendingImports() {
               <button className="btn btn-secondary sm" disabled={!!why} title={why || undefined} onClick={() => decide(a.id, "reject")}>Reject</button>
               {mine ? <button className="btn btn-ghost sm" onClick={() => wd(a.id)}>Withdraw</button> : null}
             </div>
-            {why ? <div style={{ fontSize: ".75rem", color: "var(--muted)" }}>{why}</div> : null}
+            {why ? <div style={{ fontSize: "var(--type-caption-size)", color: "var(--muted)" }}>{why}</div> : null}
           </div>
         );
       })}

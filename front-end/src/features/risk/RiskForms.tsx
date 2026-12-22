@@ -118,7 +118,7 @@ export function ChangeOwnerForm({ id, owner, approved, close }: { id: string; ow
   return (
     <>
       <div style={stack}>
-        <p style={{ margin: 0, fontSize: ".8125rem" }}>Owned by <strong>{owner}</strong>. The change is recorded with your reason, and you become the risk&apos;s last editor.{approved ? " The risk is approved, so its review goes back to Draft for the new owner to submit." : ""}</p>
+        <p style={{ margin: 0, fontSize: "var(--type-body-sm-size)" }}>Owned by <strong>{owner}</strong>. The change is recorded with your reason, and you become the risk&apos;s last editor.{approved ? " The risk is approved, so its review goes back to Draft for the new owner to submit." : ""}</p>
         <div className="field"><label htmlFor="rko-to">New owner</label><SelectList className="select" id="rko-to" data-focus value={pick} onChange={(e) => setPick(e.target.value)}>{choices.map((x) => <option key={x.id ?? x.name} value={x.name}>{x.name}</option>)}</SelectList></div>
         <div className="field"><label htmlFor="rko-why">Reason (at least 10 characters) <Req /></label><input className="input" id="rko-why" maxLength={300} value={why} onChange={(e) => setWhy(e.target.value)} /></div>
         <p className="field help" role="alert" style={{ color: "var(--bad-ink)", display: err ? "block" : "none" }}>{err}</p>
@@ -141,7 +141,7 @@ export function CancelActionForm({ id, ai, text, close }: { id: string; ai: numb
   return (
     <>
       <div>
-        <p style={{ margin: "0 0 10px", fontSize: ".8125rem" }}>Cancel the action <strong>{text}</strong>? It stays in the history.</p>
+        <p style={{ margin: "0 0 10px", fontSize: "var(--type-body-sm-size)" }}>Cancel the action <strong>{text}</strong>? It stays in the history.</p>
         <div className="field"><label htmlFor="rkc-why">Reason (at least 10 characters)</label><input className="input" id="rkc-why" data-focus maxLength={300} value={why} onChange={(e) => setWhy(e.target.value)} /></div>
         <p className="field help" role="alert" style={{ color: "var(--bad-ink)", display: err ? "block" : "none" }}>{err}</p>
       </div>

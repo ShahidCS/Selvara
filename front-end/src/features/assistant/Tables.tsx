@@ -51,7 +51,7 @@ export function AgentsTab({ manage, decide }: { manage: boolean; decide: boolean
             {pending ? <Chip cls="warn" icon="clock">Raise requested</Chip> : null}
             <CertChip a={a} />
           </div>
-          {t ? <span style={{ fontSize: ".75rem", color: "var(--muted)" }}>{t.approved} of {n} approved suggestions</span> : null}
+          {t ? <span style={{ fontSize: "var(--type-caption-size)", color: "var(--muted)" }}>{t.approved} of {n} approved suggestions</span> : null}
           {(manage || decide) && !pending && a.status !== "Pending approval" && (manage || !up) ? (
             <div style={{ display: "flex", flexWrap: "wrap", gap: 2 }}>{up
               ? <button className="btn btn-ghost sm" aria-label={`Raise autonomy: ${a.name}`} onClick={() => raise(a)}>Raise</button>
@@ -70,7 +70,7 @@ export function AgentsTab({ manage, decide }: { manage: boolean; decide: boolean
         <button className="btn btn-ghost sm" title="Delete agent" aria-label={`Delete agent ${a.name}`} onClick={() => del(a)}><Icon name="trash" /></button>
       </div>
     ) : decide && a.status === "Active" ? <button className="btn btn-ghost sm" aria-label={`Pause ${a.name}`} onClick={() => toggle(a.id)}><Icon name="pause" />Pause</button>
-      : <span style={{ color: "var(--faint)", fontSize: ".75rem" }}>View only</span>);
+      : <span style={{ color: "var(--faint)", fontSize: "var(--type-caption-size)" }}>View only</span>);
   const actionsCell = (a: Agent) => (manage ? (
       <RowActions of={a.name} actions={[
         { label: "Run now", icon: "play", name: `Run ${a.name} now`, whyNot: a.status === "Active" ? null : "Only an active agent can run", run: () => run(a.id) },
@@ -78,7 +78,7 @@ export function AgentsTab({ manage, decide }: { manage: boolean; decide: boolean
         { label: "Delete", icon: "trash", name: `Delete agent ${a.name}`, run: () => del(a) },
       ]} />
     ) : decide && a.status === "Active" ? <RowActions of={a.name} actions={[{ label: "Pause", icon: "pause", name: `Pause ${a.name}`, run: () => toggle(a.id) }]} />
-      : <span style={{ color: "var(--faint)", fontSize: ".75rem" }}>View only</span>);
+      : <span style={{ color: "var(--faint)", fontSize: "var(--type-caption-size)" }}>View only</span>);
   const cols: DTColumn<Agent>[] = [
     { key: "name", header: "Agent", value: (a) => a.name, locked: true, render: (a) => <span className="strong">{a.name}</span> },
     { key: "trigger", header: "Trigger", value: (a) => a.trigger, render: (a) => a.trigger },
@@ -112,7 +112,7 @@ function CertChip({ a }: { a: Agent }) {
   if (a.pendingRecert && getApproval(a.pendingRecert)?.status === "Pending") return <Chip cls="warn" icon="clock">Recertification requested</Chip>;
   if (st === "transition") return <Chip cls="warn" icon="alert">Recertify by {certDate(a.certifiedUntil as number)}</Chip>;
   if (st === "due") return <Chip cls="warn" icon="clock">Recertification due {certDate(a.certifiedUntil as number)}</Chip>;
-  if (st === "valid") return <span style={{ fontSize: ".75rem", color: "var(--muted)" }}>Certified until {certDate(a.certifiedUntil as number)}</span>;
+  if (st === "valid") return <span style={{ fontSize: "var(--type-caption-size)", color: "var(--muted)" }}>Certified until {certDate(a.certifiedUntil as number)}</span>;
   return null;
 }
 
@@ -218,7 +218,7 @@ function DecideRunForm({ id, decision }: { id: string; decision: "Approved & app
   return (
     <>
       <div>
-        <p style={{ margin: "0 0 8px", fontSize: ".8125rem" }}>{approving ? "Approve and apply" : "Reject"} this proposed change?</p>
+        <p style={{ margin: "0 0 8px", fontSize: "var(--type-body-sm-size)" }}>{approving ? "Approve and apply" : "Reject"} this proposed change?</p>
         <dl className="meta-grid lstart"><dt>Agent</dt><dd>{r.agent}</dd><dt>Proposed change</dt><dd>{r.change}</dd><dt>Triggered by</dt><dd>{r.requestedBy || "Agent trigger"}</dd></dl>
         <div className="field" style={{ marginTop: 10 }}><label htmlFor="rd-reason">Reason <span style={{ color: "var(--bad-ink)" }}>*</span></label><textarea className="input" id="rd-reason" data-focus rows={3} maxLength={300} style={{ resize: "vertical" }} value={reason} onChange={(e) => { setReason(e.target.value); setErr(""); }} aria-invalid={!!err} aria-describedby={err ? "rd-err" : undefined} /></div>
         <p className="field help" id="rd-err" role="alert" style={{ color: "var(--bad-ink)", display: err ? "block" : "none" }}>{err}</p>
@@ -237,9 +237,9 @@ export function RunLogTab({ decide }: { decide: boolean }) {
   const open = (id: string, decision: "Approved & applied" | "Rejected") => L.openModal(decision === "Rejected" ? "Reject proposed change" : "Approve proposed change", () => <DecideRunForm id={id} decision={decision} />);
   const cols: DTColumn<Run>[] = [
     { key: "when", header: "When", value: (r) => r.when, render: (r) => <span style={{ color: "var(--muted)", whiteSpace: "nowrap" }}>{r.when}</span> },
-    { key: "agent", header: "Agent", value: (r) => r.agent, locked: true, render: (r) => <span className="strong">{r.agent}{r.requestedBy ? <div style={{ fontSize: ".75rem", color: "var(--muted)", fontWeight: 400 }}>run by {r.requestedBy}</div> : null}</span> },
+    { key: "agent", header: "Agent", value: (r) => r.agent, locked: true, render: (r) => <span className="strong">{r.agent}{r.requestedBy ? <div style={{ fontSize: "var(--type-caption-size)", color: "var(--muted)", fontWeight: 400 }}>run by {r.requestedBy}</div> : null}</span> },
     { key: "change", header: "Proposed change", value: (r) => r.change, render: (r) => r.change },
-    { key: "decision", header: "Decision", value: (r) => r.decision, render: (r) => (<>{r.decision === "Waiting" ? <Chip cls="warn" icon="clock">Waiting</Chip> : r.decision === "Rejected" || r.decision === REJECTED_AFTER ? <Chip cls="bad" icon="x">{r.decision}</Chip> : r.decision === "Blocked" ? <Chip cls="bad" icon="alert">Blocked (personal data)</Chip> : r.decision === "No change" ? <Chip cls="neutral" icon="dot">No change</Chip> : <Chip cls="ok" icon="check">{r.decision}</Chip>}{r.decidedBy ? <div style={{ fontSize: ".75rem", color: "var(--muted)" }}>by {r.decidedBy}</div> : null}</>) },
+    { key: "decision", header: "Decision", value: (r) => r.decision, render: (r) => (<>{r.decision === "Waiting" ? <Chip cls="warn" icon="clock">Waiting</Chip> : r.decision === "Rejected" || r.decision === REJECTED_AFTER ? <Chip cls="bad" icon="x">{r.decision}</Chip> : r.decision === "Blocked" ? <Chip cls="bad" icon="alert">Blocked (personal data)</Chip> : r.decision === "No change" ? <Chip cls="neutral" icon="dot">No change</Chip> : <Chip cls="ok" icon="check">{r.decision}</Chip>}{r.decidedBy ? <div style={{ fontSize: "var(--type-caption-size)", color: "var(--muted)" }}>by {r.decidedBy}</div> : null}</>) },
     { key: "act", header: "Actions", align: "end", locked: true, render: (r) => {
       if (decide && r.decision === "Auto-applied") return <button className="btn btn-ghost sm" aria-label={`Reject applied change: ${r.change}`} onClick={() => flag(r)}><Icon name="x" />Reject applied change</button>;
       const why = decide && r.decision === "Waiting" ? svc.runBlockReason(r) : null;

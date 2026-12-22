@@ -1,4 +1,4 @@
-Approved (sole approver, exception EX-01) · SEL-TYP-001 · Version 1.2.0 · Internal
+Approved (sole approver, exception EX-01) · SEL-TYP-001 · Version 1.2.1 · Internal
 
 # Selvara typography standard
 
@@ -19,6 +19,8 @@ The visual review (before and after prototypes of all 37 screens in light, dark,
 After the sign-off, on 22 December 2026, the upright and mono files were aligned to Geist 1.10.0, the same release as the italic (open item 7, version 1.2.0 of this standard). The review covered the earlier upright files; the change was checked by automated before and after captures and layout measurement rather than a second visual review.
 
 **Approval, 22 December 2026.** The CISO approved version 1.2.0 as the sole approver: the standard, the Geist 1.10.0 alignment (open item 7), the Information Security review of sections 8 and 9, and acceptance of the residual risks in section 11. There is no second approver, so the four-eyes requirement in section 10 is not met. This falls under exception **EX-01** (sole-maintainer review and approval, `docs/security/EXCEPTIONS.md`): the pull request is merged by the repository admin's ruleset bypass, with every required check passing, and the bypass is in the GitHub audit log.
+
+**Version 1.2.1, 22 December 2026.** A patch requested by the CISO: no size, line height, weight, tracking or font file changed. The application now reads its sizes from the role tokens and the conformance test checks all four values of a role (section 10). The approval of 1.2.0 stands for every value in this document; the patch is approved by the merge of its pull request, under EX-01 as before.
 
 When a second approver is appointed (EX-01 exit criteria):
 
@@ -169,8 +171,8 @@ Choose the level from the document outline, then apply the role. The level and t
 | Modal title | `title-lg` | 16 px, 600 | Conforms (was 17 px) |
 | Drawer title | `title-lg` | 16 px, 600 | Conforms |
 | Sign-in heading | `title-lg` | 16 px | Conforms (was 16.5 px) |
-| Paragraph, default | `body-md` | 14 px / 1.45 | Conforms |
-| Help article | `body-lg`, max 72ch | 15 px / 1.65 | Conforms (was 14.5 px) |
+| Paragraph, default | `body-md` | 14 px / 1.45 | Size conforms; line height 1.45 predates the role's 1.43 (recorded in the test) |
+| Help article | `body-lg`, max 72ch | 15 px / 1.65 | Size conforms (was 14.5 px); line height 1.65 predates the role's 1.6 (recorded in the test) |
 | Form input text | `body-md` | 14 px | Conforms |
 | Field label | `label-md` | 13 px | Conforms (was 12.5 px) |
 | Field help | `body-sm` (`--fs-help`) | 13 px | Conforms |
@@ -227,7 +229,7 @@ Teams use generated tokens; nobody types a font size by hand.
 | Generated CSS | `front-end/src/styles/typography.css`, imported by `globals.css` after `portal.css`, in the `components` layer |
 | Font files and licence | `front-end/public/fonts/` |
 | Font stacks and `@font-face` | top of `front-end/src/styles/portal.css` |
-| Conformance test | `front-end/tests/unit/typography.test.ts` (with `typeScale.test.ts` for rem units) |
+| Conformance test | `front-end/tests/unit/typography.test.ts` (with `typeScale.test.ts` for rem units): sizes are role tokens; line height, letter spacing and the weight beside a size are checked against the role |
 
 For each role the generated CSS provides four custom properties and a class:
 
@@ -322,7 +324,7 @@ A module that cannot meet a requirement records a deviation in `DESIGN_SYSTEM.md
 
 1. Every change is a pull request against the default branch; direct pushes are blocked by the repository ruleset.
 2. A change to the scale edits `typography.tokens.json`, includes the regenerated `typography.css`, updates this document and adds a `CHANGELOG.md` entry.
-3. CI passes: `typography.css` matches the tokens; no third-party font host; every `@font-face` is self-hosted; font files match their recorded hashes; sizes and weights come from the scale; no px type.
+3. CI passes: `typography.css` matches the tokens; no third-party font host; every `@font-face` is self-hosted; font files match their recorded hashes; every font size is a role token; weights come from the scale; line height, letter spacing and size-with-weight pairings are a role's or a recorded legacy value; no px type.
 4. A code owner approves before merge (`.github/CODEOWNERS`).
 
 ### Conformance and migration
@@ -330,6 +332,18 @@ A module that cannot meet a requirement records a deviation in `DESIGN_SYSTEM.md
 New and changed UI uses roles only. A new off-scale size or weight fails the build. Design and code reviews check that only roles are used.
 
 At adoption (20 December 2026) Selvara had 125 font-size uses outside the scale (84 at 12.5 px, 21 at 13.5 px, 10 at 18 px, 5 at 17 px, 2 at 24 px, and one each at 14.5, 16.5 and 21 px) and 3 uses of weight 700. After the visual review all were moved to roles in one release: 12.5 and 13.5 px to 13 px, 14.5 px to 15 px, 16.5, 17 and 18 px to 16 px, 21 px to 20 px, 24 px to 26 px, 700 to 600. The only remaining exception is the one-time-code inputs (three uses of 18 px), listed in `LEGACY_SIZES` in `tests/unit/typography.test.ts` and recorded as a deviation. That count may fall, never rise.
+
+**Tokens as the source (22 December 2026).** Until this date the application met the scale with literal values that equalled it (739 font sizes: 204 in stylesheets, 535 in React style objects), so a change to `typography.tokens.json` would not have reached the screens. All 725 literal sizes now reference their role's token (`var(--type-<role>-size)`), `--fs-help` is an alias of `body-sm`, and the test refuses a literal size even when it equals a scale value. Each changed line resolves to the value it had before, so no screen changed. The role for each size was inferred from the weight and font family set beside it; where a later change makes two roles of the same size differ, check the assignment in that visual review.
+
+A role is four values, and the test now checks the other three as well. What predates the check is recorded in `tests/unit/typography.test.ts` as ratchets that may fall, never rise:
+
+| Check | Rule | Recorded on 22 December 2026 |
+|---|---|---|
+| Line height | A role's `--type-<role>-lh` | 81 uses of 17 other values (`LEGACY_LINE_HEIGHTS`); most are 1.5 and 1.55 in panels and help text, and 1 in single-line controls |
+| Letter spacing | A role's `--type-<role>-track` | 23 uses of 14 other values (`LEGACY_TRACKING`), 8 of them in px, which do not follow the text size |
+| Size with weight | The role's weight or its emphasized weight | 17 pairings in 5 combinations that are no role (`LEGACY_PAIRINGS`): 20 and 22 px at 600, 22 px at 300, 26 px at 600, 16 px at 500 |
+
+Moving a recorded value to its role changes how a screen looks, so each is closed through a visual review, not mechanically.
 
 ---
 
@@ -414,4 +428,4 @@ DS-TYP-001 adopts the Material 3 scale in Roboto for web and mobile products. Se
 
 ---
 
-SEL-TYP-001 Selvara typography standard · Version 1.2.0 · Approved (sole approver, exception EX-01) · Internal. Source of truth: `front-end/src/styles/typography.tokens.json` and this document.
+SEL-TYP-001 Selvara typography standard · Version 1.2.1 · Approved (sole approver, exception EX-01) · Internal. Source of truth: `front-end/src/styles/typography.tokens.json` and this document.

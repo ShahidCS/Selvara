@@ -21,7 +21,7 @@ export function KeyCreated({ full, label, scope, close }: { full: string; label:
   return (
     <>
       <p style={{ margin: "0 0 10px" }}>Copy this key now. For security it will not be shown again.</p>
-      <div className="field"><input ref={ref} className="input num" id="ak-full" readOnly value={full} style={{ fontSize: ".75rem" }} aria-label={API_ON ? "New API key" : "New API key (demo)"} autoComplete="off" spellCheck={false} /></div>
+      <div className="field"><input ref={ref} className="input num" id="ak-full" readOnly value={full} style={{ fontSize: "var(--type-caption-size)" }} aria-label={API_ON ? "New API key" : "New API key (demo)"} autoComplete="off" spellCheck={false} /></div>
       <p className="field help">{label} · {scope} scope</p>
       <p className="field help">{API_ON ? "Selvara keeps only a fingerprint of this key: if it is lost, revoke it and create a new one." : "Demo key only: generated in this browser, accepted by nothing."}</p>
       {/* Focus starts on Copy key, not on the close icon, so Enter copies the key that is shown only once (D2-36). */}
@@ -75,7 +75,7 @@ export function RevealSecretModal({ id, close }: { id: string; close: () => void
   if (s) return (
     <>
       <p style={{ margin: "0 0 10px" }}>Copy this signing secret now and store it where your endpoint verifies signatures. It will not be shown again.</p>
-      <div className="field"><input ref={ref} className="input num" readOnly value={s} style={{ fontSize: ".75rem" }} aria-label="Webhook signing secret" autoComplete="off" spellCheck={false} /></div>
+      <div className="field"><input ref={ref} className="input num" readOnly value={s} style={{ fontSize: "var(--type-caption-size)" }} aria-label="Webhook signing secret" autoComplete="off" spellCheck={false} /></div>
       <LayerFoot><button ref={copyRef} className="btn btn-secondary" data-focus onClick={copy}><Icon name="copy" />Copy secret</button><button className="btn btn-primary" onClick={() => { setS(null); close(); }}>Done</button></LayerFoot>
     </>
   );

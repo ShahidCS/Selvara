@@ -62,11 +62,11 @@ export function VerifyCheckpoint({ close }: { close: () => void }) {
     finally { setBusy(false); }
   };
   const cols: DTColumn<svc.CheckpointLine>[] = [
-    { key: "scope", header: "Scope", value: (l) => l.companyRef, locked: true, render: (l) => <span className="strong">{l.companyRef}</span>, sub: (l) => (l.scope === "platform" ? null : <span className="num" style={{ color: "var(--muted)", fontSize: ".75rem" }}>{l.scope}</span>) },
+    { key: "scope", header: "Scope", value: (l) => l.companyRef, locked: true, render: (l) => <span className="strong">{l.companyRef}</span>, sub: (l) => (l.scope === "platform" ? null : <span className="num" style={{ color: "var(--muted)", fontSize: "var(--type-caption-size)" }}>{l.scope}</span>) },
     { key: "n", header: "Entry", value: (l) => l.n, align: "end", render: (l) => <span className="num">{l.n}</span> },
     { key: "result", header: "Result", value: (l) => l.label, render: resultChip },
     { key: "detail", header: "Detail", value: (l) => l.text, grow: true, render: (l) => l.text },
-    { key: "hash", header: "Hash", value: (l) => l.hash, defaultHidden: true, render: (l) => <span className="num" style={{ fontSize: ".75rem" }}>{l.hash}</span> },
+    { key: "hash", header: "Hash", value: (l) => l.hash, defaultHidden: true, render: (l) => <span className="num" style={{ fontSize: "var(--type-caption-size)" }}>{l.hash}</span> },
   ];
   const lines = out && "lines" in out ? out.lines : null; const deleted = lines ? lines.filter((l) => l.label === "Deleted").length : 0;
   return (

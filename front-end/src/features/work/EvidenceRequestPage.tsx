@@ -151,7 +151,7 @@ export function EvidenceRequestPage({ id }: { id: string }) {
               </dl>
             </div></div>
             <div className="card"><div className="c-head"><h2>Timeline</h2></div><div className="c-body">
-              <ol style={{ margin: 0, paddingLeft: 18, fontSize: ".8125rem", display: "grid", gap: 4 }} aria-label="Status changes">
+              <ol style={{ margin: 0, paddingLeft: 18, fontSize: "var(--type-body-sm-size)", display: "grid", gap: 4 }} aria-label="Status changes">
                 {x.events.map((v, i) => <li key={i}><strong>{v.status === "Rejected" ? "Returned" : v.status}</strong> by {v.by}, <When at={v.at} />{v.note ? `: ${v.note}` : ""}</li>)}
               </ol>
             </div></div>
