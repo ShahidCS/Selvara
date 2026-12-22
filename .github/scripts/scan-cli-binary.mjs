@@ -71,7 +71,9 @@ for (const [name, list] of Object.entries(advisories)) {
     const hit = versions.filter((v) => semver.satisfies(v, a.vulnerable_versions, { includePrerelease: true }));
     if (!hit.length) continue;
     counts[a.severity] = (counts[a.severity] || 0) + 1;
-    (vulnerabilities[name] ||= { name, source: "cli-binary", versions: hit, via: [] }).via.push({
+    const entry = (vulnerabilities[name] ||= { name, source: "cli-binary", versions: [], via: [] });
+    for (const v of hit) if (!entry.versions.includes(v)) entry.versions.push(v);
+    entry.via.push({
       source: a.id, name, title: `${a.title} (in the CLI binary: ${name}@${hit.join(", ")})`, url: a.url, severity: a.severity, range: a.vulnerable_versions,
     });
   }
