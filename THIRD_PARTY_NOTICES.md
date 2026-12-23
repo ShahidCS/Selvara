@@ -83,7 +83,7 @@ themselves. Source: https://github.com/vercel/geist-font.
 | @napi-rs/canvas-linux-x64-musl | 1.2.1 | MIT | yes |
 | @napi-rs/canvas-win32-arm64-msvc | 1.2.1 | MIT | yes |
 | @napi-rs/canvas-win32-x64-msvc | 1.2.1 | MIT | yes |
-| @next/env | 16.5.0 | MIT |  |
+| @next/env | 16.5.1 | MIT |  |
 | @next/safe-image-optimization | 0.0.5 | MIT |  |
 | @next/safe-image-optimization-darwin-arm64 | 0.0.5 | MIT | yes |
 | @next/safe-image-optimization-darwin-x64 | 0.0.5 | MIT | yes |
@@ -96,17 +96,17 @@ themselves. Source: https://github.com/vercel/geist-font.
 | @next/safe-image-optimization-webcontainers-wasm | 0.0.5 | MIT | yes |
 | @next/safe-image-optimization-win32-arm64-msvc | 0.0.5 | MIT | yes |
 | @next/safe-image-optimization-win32-x64-msvc | 0.0.5 | MIT | yes |
-| @next/swc-darwin-arm64 | 16.5.0 | MIT | yes |
-| @next/swc-darwin-x64 | 16.5.0 | MIT | yes |
-| @next/swc-linux-arm64-gnu | 16.5.0 | MIT | yes |
-| @next/swc-linux-arm64-musl | 16.5.0 | MIT | yes |
-| @next/swc-linux-x64-gnu | 16.5.0 | MIT | yes |
-| @next/swc-linux-x64-musl | 16.5.0 | MIT | yes |
-| @next/swc-win32-arm64-msvc | 16.5.0 | MIT | yes |
-| @next/swc-win32-x64-msvc | 16.5.0 | MIT | yes |
+| @next/swc-darwin-arm64 | 16.5.1 | MIT | yes |
+| @next/swc-darwin-x64 | 16.5.1 | MIT | yes |
+| @next/swc-linux-arm64-gnu | 16.5.1 | MIT | yes |
+| @next/swc-linux-arm64-musl | 16.5.1 | MIT | yes |
+| @next/swc-linux-x64-gnu | 16.5.1 | MIT | yes |
+| @next/swc-linux-x64-musl | 16.5.1 | MIT | yes |
+| @next/swc-win32-arm64-msvc | 16.5.1 | MIT | yes |
+| @next/swc-win32-x64-msvc | 16.5.1 | MIT | yes |
 | @pdf-lib/standard-fonts | 1.0.0 | MIT |  |
 | @pdf-lib/upng | 1.0.1 | MIT |  |
-| @playwright/test | 1.65.2 | Apache-2.0 |  |
+| @playwright/test | 1.66.0 | Apache-2.0 |  |
 | @supabase/auth-js | 2.120.0 | MIT |  |
 | @supabase/functions-js | 2.120.0 | MIT |  |
 | @supabase/phoenix | 0.4.5 | MIT |  |
@@ -123,7 +123,7 @@ themselves. Source: https://github.com/vercel/geist-font.
 | jose | 6.3.1 | MIT |  |
 | jpeg-js | 0.4.4 | BSD-3-Clause |  |
 | nanoid | 3.3.20 | MIT |  |
-| next | 16.5.0 | MIT |  |
+| next | 16.5.1 | MIT |  |
 | oauth4webapi | 3.8.9 | MIT |  |
 | openid-client | 6.9.1 | MIT |  |
 | pako | 1.0.11 | (MIT AND Zlib) |  |
@@ -138,8 +138,8 @@ themselves. Source: https://github.com/vercel/geist-font.
 | pg-types | 2.2.0 | MIT |  |
 | pgpass | 1.0.5 | MIT |  |
 | picocolors | 1.1.1 | ISC |  |
-| playwright | 1.65.2 | Apache-2.0 |  |
-| playwright-core | 1.65.2 | Apache-2.0 |  |
+| playwright | 1.66.0 | Apache-2.0 |  |
+| playwright-core | 1.66.0 | Apache-2.0 |  |
 | pngjs | 7.0.0 | MIT |  |
 | postcss | 8.5.23 | MIT |  |
 | postgres-array | 2.0.0 | MIT |  |
@@ -151,7 +151,7 @@ themselves. Source: https://github.com/vercel/geist-font.
 | scheduler | 0.28.0 | MIT |  |
 | semver | 7.8.6 | ISC |  |
 | sharp | 0.35.6 | Apache-2.0 | yes |
-| source-map-js | 1.2.4 | BSD-3-Clause |  |
+| source-map-js | 1.3.0 | BSD-3-Clause |  |
 | split2 | 4.2.0 | ISC |  |
 | styled-jsx | 5.1.6 | MIT |  |
 | tslib | 1.14.1 | 0BSD |  |
