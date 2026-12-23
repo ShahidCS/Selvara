@@ -4,6 +4,8 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 
 ## [Unreleased]
 
+- Staging pipeline: the demo preview deploys to its own Vercel project (`VERCEL_DEMO_PROJECT_ID`, with its own bypass secret `VERCEL_DEMO_AUTOMATION_BYPASS_SECRET`), which holds no server variables. The demo job stops if the variable is missing or names the staging project (PIPE-10, `deploy-staging.yml`; set-up in docs/security/PIPELINE.md step 2a). After each demo deploy, `.github/scripts/smoke-api-off.sh` checks that the demo's server API answers 503 not configured, and fails the deploy otherwise.
+
 ## [0.5.0] - 2026-12-23
 
 For production, this release moves from **v0.4.21** to v0.5.0. It is a large release: 21 merged changes and 12 database migrations. It adds:
