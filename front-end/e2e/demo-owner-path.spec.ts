@@ -64,7 +64,7 @@ test("demo owner path: the Employee updates the issue, treatment action and AI s
   await switchTo(p, "Sam Lee");
   await nextPush(p, "/ws/work");
   const verifyTask = p.getByTestId("my-tasks").getByRole("listitem").filter({ hasText: "Verify closure of R-041 Awareness training below 95% target" });
-  await expect(verifyTask).toContainText("Requested by Priya Nair");
+  await expect(verifyTask).toBeVisible(); // the row no longer carries a line under its title; who proposed it is on the record, asserted below
   await verifyTask.getByRole("button").click();
   await expect(p).toHaveURL(/\/ws\/issues\/R-041$/);
   await expect(p.getByTestId("issue-progress-notes").getByText("Reminder sent to the three teams below target.")).toBeVisible();

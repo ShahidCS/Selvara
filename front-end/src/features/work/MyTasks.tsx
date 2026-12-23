@@ -36,7 +36,6 @@ export default function MyTasks({ role }: { role: string }) {
   };
   /** The line under a task's title, less what the row already says: its kind (the chip), its due state (the due text beside the button) and
    *  a submitter nobody is named for. An empty line is left out. */
-  const noteOf = (detail: string, kind: string) => detail.split(", ").filter((x) => { const v = x.trim().toLowerCase(); return v && v !== kind.toLowerCase() && !/^(overdue|due (today|this week|tomorrow)|submitted by a colleague)$/.test(v); }).join(", ");
   return (
     <div className="card" style={{ flex: "1 1 420px" }} data-testid="my-tasks" data-tour="work-tasks">
       <div className="c-head"><h2>Tasks</h2>
@@ -53,7 +52,6 @@ export default function MyTasks({ role }: { role: string }) {
                     <li key={t.id} className="task-row" data-kind={t.kind}>
                       <div style={{ minWidth: 0 }}>
                         <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}><Chip cls={CHIP[t.kind] ?? "neutral"}>{KIND_LABEL[t.kind]}</Chip><span style={{ fontWeight: 600 }}>{t.title}</span></div>
-                        {noteOf(t.detail, KIND_LABEL[t.kind]) ? <div className="sub task-note">{noteOf(t.detail, KIND_LABEL[t.kind])}</div> : null}
                       </div>
                       <span className={`task-due${late ? " late" : ""}`}>{late ? <Icon name="alert" /> : null}{dueText(t, today)}</span>
                       <div className="task-act">

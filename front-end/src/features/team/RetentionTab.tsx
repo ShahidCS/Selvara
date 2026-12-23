@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Chip, FormMessage, Table } from "@/components/ui";
+import { Chip, FormMessage, RowActions, Table } from "@/components/ui";
 import { useLayer } from "@/hooks/useLayer";
 import { useData } from "@/lib/store";
 import * as gov from "./services/governance";
@@ -25,11 +25,11 @@ export function RetentionTab({ manage }: { manage: boolean }) {
               <td className="num">{years(t.floor)}</td>
               <td>{t.hold ? <Chip cls="warn" icon="alert">{t.hold.releaseApproval ? "Legal hold (release requested)" : "Legal hold"}</Chip> : <Chip cls="neutral" icon="dot">{prev.due ? `${prev.due} past retention` : "Nothing due"}</Chip>}</td>
               <td className="r">{manage ? (
-                <div className="btngrp" style={{ justifyContent: "flex-end", flexWrap: "wrap" }}>
-                  <button className="btn btn-ghost sm" aria-label={`Change retention: ${t.label}`} onClick={() => L.openModal("Change retention", (close) => <ChangeForm id={t.id} close={close} />)}>Change</button>
-                  {t.hold ? (t.hold.releaseApproval ? null : <button className="btn btn-ghost sm" aria-label={`Release legal hold: ${t.label}`} onClick={() => L.openModal("Release legal hold", (close) => <Reason close={close} label="Request release" intro={<><strong>{t.label}</strong>, on legal hold{t.hold ? ` placed by ${t.hold.by}` : ""}.</>} run={(why) => { gov.requestRelease(t.id, why); L.toast("A different company admin must approve releasing the hold"); }} />)}>Release hold</button>)
-                    : <button className="btn btn-ghost sm" aria-label={`Place legal hold: ${t.label}`} onClick={() => L.openModal("Place legal hold", (close) => <Reason close={close} label="Place hold" danger intro={<><strong>{t.label}</strong>, kept for {years(t.months)}.</>} run={(why) => { gov.placeHold(t.id, why); L.toast("Legal hold placed: nothing of this kind will be deleted"); }} />)}>Legal hold</button>}
-                </div>
+                <RowActions of={t.label} actions={[
+                  { label: "Change retention", icon: "edit", name: `Change retention: ${t.label}`, run: () => L.openModal("Change retention", (close) => <ChangeForm id={t.id} close={close} />) },
+                  t.hold ? (t.hold.releaseApproval ? null : { label: "Release legal hold", icon: "unlock", name: `Release legal hold: ${t.label}`, run: () => L.openModal("Release legal hold", (close) => <Reason close={close} label="Request release" intro={<><strong>{t.label}</strong>, on legal hold{t.hold ? ` placed by ${t.hold.by}` : ""}.</>} run={(why) => { gov.requestRelease(t.id, why); L.toast("A different company admin must approve releasing the hold"); }} />) })
+                    : { label: "Place legal hold", icon: "pause", name: `Place legal hold: ${t.label}`, run: () => L.openModal("Place legal hold", (close) => <Reason close={close} label="Place hold" danger intro={<><strong>{t.label}</strong>, kept for {years(t.months)}.</>} run={(why) => { gov.placeHold(t.id, why); L.toast("Legal hold placed: nothing of this kind will be deleted"); }} />) },
+                ]} />
               ) : null}</td>
             </tr>
           );

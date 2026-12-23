@@ -1193,7 +1193,7 @@ main#content{background:var(--surface);margin:0 8px 8px 0;border-radius:0 0 var(
 .cap-dup>.chart>.chart-cap{position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 .cap-dup>.chart{position:relative}
 /* a person's device posture: check, finding (centred), result at the end of the row */
-.posture-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) 6rem;gap:12px;align-items:center;padding:6px 0}
+.posture-row{display:grid;grid-template-columns:minmax(0,1fr) max-content minmax(0,1fr);gap:12px;align-items:center;padding:6px 0}
 .posture-row>.nm{color:var(--ink-2)}
 .posture-v{text-align:center;color:var(--ink);font-size:var(--type-body-sm-size)}
 .posture-row>.chip{justify-self:end}
@@ -1202,14 +1202,34 @@ main#content{background:var(--surface);margin:0 8px 8px 0;border-radius:0 0 var(
 .fact-cols dt{color:var(--muted);font-size:var(--type-body-sm-size);margin-bottom:4px}
 .fact-cols dd{margin:0;color:var(--ink);min-height:28px;display:flex;align-items:center}
 /* My Work task rows: the text takes the room, the due state and the button sit in fixed columns at the end, so every button lines up */
-.task-row{display:grid;grid-template-columns:minmax(0,1fr) max-content 7rem;gap:12px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}
+/* a questionnaire answer: the question and its answer on the left; its labels and actions on the right, centred against both lines */
+.qa-row{display:grid;grid-template-columns:minmax(0,1fr) max-content;column-gap:16px;align-items:center;padding:10px 0}
+.qa-main{min-width:0}
+.qa-side{display:flex;gap:8px;align-items:center;justify-content:flex-end;flex-wrap:wrap}
+@media (max-width:640px){.qa-row{grid-template-columns:minmax(0,1fr);row-gap:8px}.qa-side{justify-content:flex-start}}
+/* Request elevation: ticket reference, duration and the button on one line under the reason, to keep the card short */
+.el-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) max-content;gap:12px 20px;align-items:start}
+.el-row>.field{margin:0}
+.el-row .input,.el-row .sel{max-width:none;width:100%}
+.el-go{padding-top:calc(var(--type-body-sm-lh) + 6px)}
+#elReason{min-height:0}
+@media (max-width:760px){.el-row{grid-template-columns:minmax(0,1fr)}.el-go{padding-top:0}}
+/* a record's pending decision as a bar that stays at the bottom of the page while it scrolls (evidence review) */
+.decide-bar{position:sticky;bottom:0;z-index:5;display:flex;flex-wrap:wrap;align-items:center;gap:12px 16px;margin-top:var(--section-gap);padding:12px 16px;background:var(--surface);border:1px solid var(--line-2);border-radius:var(--radius-card);box-shadow:var(--shadow-card)}
+.decide-what{flex:1 1 16rem;min-width:0;display:flex;flex-wrap:wrap;gap:4px 10px;align-items:baseline}
+.decide-what>span{color:var(--muted);font-size:var(--type-body-sm-size);overflow-wrap:anywhere}
+/* a task row: the task on the left; on the right its due state above its button, in one column of fixed width so every row lines up */
+.task-row{display:grid;grid-template-columns:minmax(0,1fr) 12.5rem;column-gap:16px;row-gap:6px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}
 .task-row:last-child{border-bottom:0}
-.task-note{font-size:var(--type-body-sm-size);margin-top:2px}
-.task-due{font-size:var(--type-label-md-size);font-weight:600;white-space:nowrap;color:var(--muted);display:inline-flex;gap:4px;align-items:center;justify-self:end}
+.task-row>:first-child{grid-column:1;grid-row:1 / span 2}
+.task-due{grid-column:2;grid-row:1;align-self:end;justify-self:center;font-size:var(--type-label-md-size);font-weight:600;white-space:nowrap;color:var(--muted);display:inline-flex;gap:4px;align-items:center}
 .task-due.late{color:var(--bad-ink)}
-.task-act{display:flex;justify-content:flex-end}
+.task-act{grid-column:2;grid-row:2;align-self:start;display:flex;justify-content:flex-end}
 .task-act>.btn{width:100%}
-@media (max-width:640px){.task-row{grid-template-columns:minmax(0,1fr) max-content}.task-row>div:first-child{grid-column:1/-1}}
+/* a row with no due state (a policy to acknowledge): the button sits on the row's centre line */
+.task-due:empty{display:none}
+.task-due:empty+.task-act{grid-row:1 / span 2;align-self:center}
+@media (max-width:640px){.task-row{grid-template-columns:minmax(0,1fr)}.task-row>:first-child,.task-due,.task-act,.task-due:empty+.task-act{grid-column:1;grid-row:auto}.task-due{justify-self:start}}
 /* a module's description behind an (i) beside its title (InfoTip); also used in card heads */
 .page-title{display:flex;align-items:center;gap:10px;min-width:0}
 .infotip{position:relative;display:inline-flex;flex:0 0 auto}
@@ -1218,6 +1238,7 @@ main#content{background:var(--surface);margin:0 8px 8px 0;border-radius:0 0 var(
 .infotip-b svg{width:1.125rem;height:1.125rem}
 .infotip-t{position:absolute;inset-inline-start:calc(100% + 6px);top:50%;transform:translateY(-50%);z-index:20;width:max-content;max-width:min(22rem,70vw);padding:8px 10px;border-radius:var(--radius-sm);background:var(--bg-inverse);color:var(--text-inverse);font-family:var(--font);font-size:var(--type-body-sm-size);font-weight:400;letter-spacing:var(--type-body-sm-track);line-height:var(--type-body-sm-lh);text-align:start;white-space:normal;display:none;pointer-events:none}
 .infotip.end .infotip-t{inset-inline-start:auto;inset-inline-end:calc(100% + 6px)}
+.infotip.below .infotip-t{inset-inline-start:0;inset-inline-end:auto;top:calc(100% + 6px);transform:none;max-width:16rem}
 /* not laid out until asked for, so a hidden one never widens the page */
 .infotip:hover .infotip-t,.infotip:focus-within .infotip-t{display:block}
 @media (max-width:1100px){.infotip-t,.infotip.end .infotip-t{inset-inline:auto;inset-inline-start:0;top:calc(100% + 6px);transform:none}}
@@ -1480,13 +1501,14 @@ main#content{background:var(--surface);margin:0 8px 8px 0;border-radius:0 0 var(
 .grp-solo{margin-top:4px}
 
 /* Read-first key-value cards (R38) */
-.kv-card{border:1px solid var(--line);border-radius:var(--radius-panel);padding:14px 16px;display:flex;flex-direction:column;gap:10px;background:var(--surface)}
-.kv-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;padding-bottom:10px;border-bottom:1px solid var(--line)}
+.kv-card{border:1px solid var(--line);border-radius:var(--radius-panel);padding:16px;display:flex;flex-direction:column;gap:8px;background:var(--surface)}
+.kv-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;padding:0 12px 12px;border-bottom:1px solid var(--line)}
 .kv-head h2,.kv-head h3{margin:0;font-size:var(--type-title-lg-size);font-weight:600}
 .kv-head p{margin:2px 0 0}
 .kv-list{margin:0;display:flex;flex-direction:column}
-.kv-list>div{display:grid;grid-template-columns:minmax(120px,40%) minmax(0,1fr);gap:12px;padding:8px 0;border-bottom:1px solid var(--line)}
-.kv-list>div:last-child{border-bottom:0}
+/* rows are told apart by alternate shading, like the tables; label and value share one centre line */
+.kv-list>div{display:grid;grid-template-columns:minmax(120px,40%) minmax(0,1fr);gap:12px;align-items:center;padding:10px 12px;border-radius:var(--radius-sm)}
+.kv-list>div:nth-child(even){background:var(--surface-2)}
 .kv-list dt{color:var(--muted);font-size:var(--type-body-sm-size)}
 .kv-list dd{margin:0;font-weight:500;text-align:right;overflow-wrap:anywhere}
 .kv-edit{display:flex;flex-direction:column;gap:10px;align-items:flex-start}
