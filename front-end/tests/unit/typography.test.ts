@@ -110,6 +110,16 @@ describe("SEL-TYP-001 typography standard", () => {
     expect(portal).toContain(`--font-mono: ${tokens.fonts.mono.stack};`);
   });
 
+  it("the fallback faces match the token file, name only fonts on the device, and sit second in the stack", () => {
+    const fb = JSON.parse(fs.readFileSync(path.join(SRC, "styles/typography.tokens.json"), "utf8")).fallbacks as Record<string, { family: string; style: string; weight: string; local: string[]; sizeAdjust: string; ascentOverride: string; descentOverride: string; lineGapOverride: string } | string>;
+    const portal = fs.readFileSync(path.join(SRC, "styles/portal.css"), "utf8");
+    const faces = [...portal.matchAll(/@font-face\s*\{[^}]*\}/g)].map((m) => m[0]).filter((f) => f.includes('font-family:"Geist Fallback"'));
+    const want = Object.entries(fb).filter(([k]) => !k.startsWith("$")).map(([, f]) => { const x = f as Exclude<typeof f, string>; return `@font-face{font-family:"${x.family}";src:${x.local.map((n) => `local("${n}")`).join(",")};font-weight:${x.weight};font-style:${x.style};size-adjust:${x.sizeAdjust};ascent-override:${x.ascentOverride};descent-override:${x.descentOverride};line-gap-override:${x.lineGapOverride}}`; });
+    expect(faces).toEqual(want);
+    for (const f of faces) expect(f, "a fallback face never downloads a font").not.toMatch(/url\(/);
+    expect(tokens.fonts.sans.stack).toMatch(/^"Geist", "Geist Fallback", /);
+  });
+
   it("fonts are self-hosted: no third-party font host, every @font-face points at /fonts/", () => {
     const HOSTS = /fonts\.googleapis\.com|fonts\.gstatic\.com|use\.typekit\.net|p\.typekit\.net|fonts\.bunny\.net|fast\.fonts\.net|cdn\.jsdelivr\.net\/npm\/@fontsource|fontshare\.com/;
     const scanned = [...files.filter((f) => /\.(css|tsx?|jsx?|html|json)$/.test(f)), path.join(FE, "next.config.js"), path.join(FE, "vercel.json")];
