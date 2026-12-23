@@ -1,20 +1,17 @@
-import { localGreeting } from "@/lib/greeting";
 import { useEffect, type KeyboardEvent, type ReactNode } from "react";
 import { useRouter } from "next/router";
-import { Icon, KpiStrip, KpiTile, Page } from "@/components/ui";
+import { Icon, IconAction, KpiStrip, KpiTile, Page } from "@/components/ui";
 import { useApp, useData, useModState } from "@/lib/store";
 import { useGo } from "@/lib/route";
 import { useLayer } from "@/hooks/useLayer";
 import { AccessRequestForm, VendorRequestForm } from "./RequestModals";
 import { modAllowed } from "@/lib/rbac";
-import { getMe } from "@/lib/audit";
 import { hasRole } from "@/lib/sod";
 import { SECURITY_PATH, accountPathForWorkTab } from "@/lib/accountSections";
 import MyRemarks from "./MyRemarks";
 import MyTasks, { useActionable } from "./MyTasks";
 import { YourAiSystems } from "./OwnedDialogs";
 import PublishedPolicies from "./PublishedPolicies";
-import { workSummary } from "@/lib/actionable";
 import { EvidenceRequestPage } from "./EvidenceRequestPage";
 import { ER_ID } from "@/lib/evidenceRequests";
 import { useRoute } from "@/lib/route";
@@ -34,7 +31,7 @@ const queryTab = (asPath: string): string | null => {
   return q ? new URLSearchParams(q).get("tab") : null;
 };
 
-/** My Work: the greeting and counts, then Tasks and Policies. Deny by default: a tab the role may not see is not offered. */
+/** My Work: the counts, then Tasks and Policies. Deny by default: a tab the role may not see is not offered. */
 export default function WorkModule() {
   const { param } = useRoute(); const router = useRouter();
   // WS1: an old link to the former Account security or Delegation tab opens its section of Your account
@@ -79,12 +76,11 @@ function WorkHome() {
       </>;
   // the member banner explains what a member cannot do; a role that manages the team (company admin) does not need it
   const member = personal && !modAllowed(role, "ws", "team");
-  const greeting = useGreeting(role);
   return (
-    <Page mod="work" sub={personal ? greeting : undefined} acts={
+    <Page mod="work" sub={ABOUT} acts={
       <>
-        <button className="btn btn-secondary" data-tour="work-requests" onClick={() => L.openModal("Request access", (close) => <AccessRequestForm close={close} />)}><Icon name="access" />Request access</button>
-        <button className="btn btn-secondary" onClick={() => L.openModal("Request a new vendor", (close) => <VendorRequestForm close={close} />)}><Icon name="vendors" />Request a new vendor</button>
+        <IconAction icon="access" label="Request access" tour="work-requests" onClick={() => L.openModal("Request access", (close) => <AccessRequestForm close={close} />)} />
+        <IconAction icon="vendors" label="Request a new vendor" onClick={() => L.openModal("Request a new vendor", (close) => <VendorRequestForm close={close} />)} />
         {/* a role without the Overview (a Billing admin) is not offered a page it cannot open */}
         {modAllowed(role, "ws", "overview") ? <button className="btn btn-primary" onClick={() => go("/ws/overview")}><Icon name="overview" />Overview</button> : null}
       </>}>
@@ -112,14 +108,8 @@ function WorkHome() {
   );
 }
 
-/** "Good Morning, Priya. You have 3 open tasks and 2 policies to acknowledge": from the same object as the cards, My tasks, the pill and the
- *  badge (WS9, lib/actionable.ts), so they always agree. */
-function useGreeting(role: string): string {
-  const me = getMe(); const a = useActionable(role);
-  const first = me.name.split(" ")[0];
-  // the shell renders only on the client (after hydration), so the local hour is safe to read here
-  return `${localGreeting()}, ${first}. ${workSummary(a.counts)}`;
-}
+/** What the page is for, behind the (i) beside the title (the counts are in the summary tiles, from lib/actionable.ts). */
+const ABOUT = "Your open tasks, decisions waiting for you and policies to acknowledge.";
 
 /** The old address of the personal page (/ws/me, "My Workspace"): it now opens My Work on the Policies tab; its former security section
  *  (/ws/me#security) opens Your account › Security (WS1). */

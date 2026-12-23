@@ -1,5 +1,5 @@
 import { Fragment } from "react";
-import { DataTable, Icon, KpiStrip, KpiTile, Page, activate, type DTColumn } from "@/components/ui";
+import { DataTable, Icon, KpiStrip, KpiTile, Page, activate, type DTColumn, IconAction } from "@/components/ui";
 import { API_ON } from "@/lib/rbac";
 import { ApiAdminLog } from "./ApiAdminLog";
 import { ADMIN_AUDIT, verifyChain } from "@/lib/adminAudit";
@@ -36,7 +36,7 @@ function DemoAdminLogModule() {
   const doPackage = () => ask("package");
   // The export request stays on every tab (the RoPA tab asks for the register); the demo-wide reset comes last and the same on every tab.
   const acts = (
-    <><button className="btn btn-secondary" data-tour="adminlog-export" disabled={!can} onClick={() => ask(view === "ropa" ? "ropa" : "log")}><Icon name="download" />Ask for an export</button><button className="btn btn-ghost" disabled={gate.locked} title={gate.title} onClick={() => openConfirmReset(L)}><Icon name="refresh" />Reset demo data</button></>
+    <><IconAction icon="download" label="Ask for an export" tour="adminlog-export" disabled={!can} onClick={() => ask(view === "ropa" ? "ropa" : "log")} /><button className="btn btn-ghost" disabled={gate.locked} title={gate.title} onClick={() => openConfirmReset(L)}><Icon name="refresh" />Reset demo data</button></>
   );
   const openEntry = (l: Entry) => {
     const rp = ropaById(ropaFor(l));
@@ -58,7 +58,8 @@ function DemoAdminLogModule() {
   const cols: DTColumn<Entry>[] = [
     { key: "seq", header: "#", value: (l) => l.seq, render: (l) => <span className="num" style={{ color: "var(--muted)" }}>{l.seq}</span>, locked: true },
     { key: "at", header: "Timestamp (UTC)", value: (l) => l.at, render: (l) => <span className="num" style={{ color: "var(--muted)", whiteSpace: "nowrap" }}>{l.at}</span> },
-    { key: "actor", header: "Actor / role", value: (l) => `${l.actor} (${l.role})`, render: (l) => <><div className="strong" style={{ whiteSpace: "nowrap" }} title={l.actor}>{svc.actorDisplay(l.actor)}</div><div style={{ fontSize: "var(--type-caption-size)", color: "var(--muted)" }}>{l.role}</div></> },
+    { key: "actor", header: "Actor", value: (l) => l.actor, render: (l) => <span className="strong" style={{ whiteSpace: "nowrap" }} title={l.actor}>{svc.actorDisplay(l.actor)}</span> },
+    { key: "role", header: "Role", value: (l) => l.role, render: (l) => l.role },
     { key: "tenant", header: "Tenant", value: (l) => svc.tenantName(l.tenant), render: (l) => svc.tenantName(l.tenant) },
     { key: "action", header: "Action", value: (l) => l.action, render: (l) => <span className="num">{l.action}</span> },
     { key: "object", header: "Object", value: (l) => l.object, render: (l) => l.object },

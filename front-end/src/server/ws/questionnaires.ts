@@ -20,7 +20,7 @@
    become editors, so they never review the send), never while the review is pending, and a sent questionnaire's questions are never
    unmarked. A questionnaire already sent is not changed; one still in progress meets the gate at its next submission. */
 import { createHash } from "node:crypto";
-import { answerVerifyBlock, isoDayOf, questionnaireAssignBlock, questionnaireAssigneeOnly, questionnaireWorkBlock, vendorAnswerBlock } from "@/lib/rulesWs";
+import { answerVerifyBlock, isoDayOf, questionnaireAssignBlock, questionnaireAssigneeOnly, questionnaireWorkBlock, vendorAnswerBlock, recordTitleBlock } from "@/lib/rulesWs";
 import { gateMessage, MANDATORY_NA, NA_NOTE_MAX, questionnaireGate, UNMARK_SENT } from "@/lib/questionnaireGate";
 import type { Deps } from "../types";
 import { approvalsView, invalid, membersOf, missing, namesOf, ok, refuse, str, sweepApprovals, txt, wsRoute, type WsHelpers } from "./common";
@@ -120,7 +120,7 @@ export function questionnaireRoutes(h: WsHelpers) {
   });
   const create = wsRoute(h, "questionnaires", async (d, r, c) => {
     refuse(questionnaireWorkBlock(c.actor.role));
-    const name = txt(r.body.name, 160); if (!name) invalid("Name is required.");
+    const name = txt(r.body.name, 160); if (!name) invalid("Name is required."); { const bad = recordTitleBlock("Questionnaire name", name); if (bad) invalid(bad); }
     const total = Math.trunc(Number(r.body.total)); if (!Number.isFinite(total) || total < 1 || total > 100000) invalid("Enter the number of questions (1 to 100,000).");
     const due = txt(r.body.due, 10); if (due && (!/^\d{4}-\d{2}-\d{2}$/.test(due) || Number.isNaN(Date.parse(due + "T00:00:00Z")))) invalid("Enter a valid due date.");
     const questions = (Array.isArray(r.body.questions) ? r.body.questions : []).slice(0, 1000).map((x) => txt(x, 300)).filter(Boolean);

@@ -79,7 +79,7 @@ test("GAP-023: the finding closes with its issue, and the engagement's Findings 
   await p.page.getByRole("tab", { name: "Findings" }).click({ timeout: 30_000 });
   const row = p.page.getByRole("row").filter({ hasText: "Leavers keep access for several weeks" });
   await expect(row.getByText("Closed", { exact: true })).toBeVisible({ timeout: 30_000 });
-  await expect(row.getByText(new RegExp(`^\\d{4}-\\d{2}-\\d{2}: issue ${iid} closed by Jordan Avery$`))).toBeVisible();
+  await expect(row.getByText(`issue ${iid} closed`, { exact: true })).toBeVisible();
   expect(log(api, "audit.finding.closed")).toEqual([`Jordan Avery: ${aid} ${fid}: issue ${iid} closed by Jordan Avery`]);
   expect(p.errors).toEqual([]);
   await p.close();

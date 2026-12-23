@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Chip, DataTable, Icon, Skeleton } from "@/components/ui";
+import { Chip, DataTable, Icon, Skeleton, IconAction } from "@/components/ui";
 import { LayerFoot, useLayer } from "@/hooks/useLayer";
 import { apiMessage, utcMin } from "@/components/kit/serverRequests";
 import { questionInput, type CustomQuestion } from "@/lib/vendorQuestions";
@@ -36,16 +36,16 @@ export function CompanyQuestions() {
           { key: "text", header: "Question", value: (q) => q.text, render: (q) => q.text },
           { key: "evidence", header: "Evidence when Yes", value: (q) => q.evidence, render: (q) => q.evidence || <span className="field help" style={{ margin: 0 }}>None</span> },
           { key: "status", header: "Status", value: (q) => q.status, render: (q) => q.status === "Active" ? <Chip cls="ok" icon="check">Active</Chip> : <Chip cls="neutral" icon="x">Retired</Chip> },
-          { key: "changed", header: "Last change", value: (q) => q.retiredAt ?? q.changedAt ?? q.addedAt,
-            render: (q) => q.retiredAt ? `Retired by ${q.retiredBy}, ${utcMin(q.retiredAt)}` : q.changedAt ? `Edited by ${q.changedBy}, ${utcMin(q.changedAt)}` : `Added by ${q.addedBy}, ${utcMin(q.addedAt)}` },
+          { key: "changed", header: "Last change", value: (q) => (q.retiredAt ? "Retired" : q.changedAt ? "Edited" : "Added"), render: (q) => (q.retiredAt ? "Retired" : q.changedAt ? "Edited" : "Added") },
+          { key: "changedBy", header: "Changed by", value: (q) => (q.retiredAt ? q.retiredBy : q.changedAt ? q.changedBy : q.addedBy) ?? "", render: (q) => (q.retiredAt ? q.retiredBy : q.changedAt ? q.changedBy : q.addedBy) },
+          { key: "changedOn", header: "Changed on", nowrap: true, value: (q) => q.retiredAt ?? q.changedAt ?? q.addedAt, render: (q) => <span className="num">{utcMin(q.retiredAt ?? q.changedAt ?? q.addedAt)}</span> },
         ]}
         rowActions={(q) => [
           { label: "Edit", run: () => L.openModal("Edit question", (close) => <QuestionForm q={q} limits={cur.limits} close={close} />), whyNot: off ?? (q.status !== "Active" ? "A retired question cannot be edited." : null) },
           { label: "Retire", run: retire, whyNot: off ?? (q.status !== "Active" ? "Already retired." : null) },
         ]} />
       <div style={{ marginTop: 8, display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
-        <button type="button" className="btn btn-secondary sm" disabled={!!off || full} title={off ?? (full ? `At most ${cur.limits.active} active questions. Retire one first.` : undefined)}
-          onClick={() => L.openModal("Add question", (close) => <QuestionForm limits={cur.limits} close={close} />)}><Icon name="plus" />Add question</button>
+        <IconAction icon="plus" label="Add question" sm disabled={!!off || full} title={off ?? (full ? `At most ${cur.limits.active} active questions. Retire one first.` : undefined)} onClick={() => L.openModal("Add question", (close) => <QuestionForm limits={cur.limits} close={close} />)} />
         <span className="field help" style={{ margin: 0 }}>{active} of {cur.limits.active} active</span>
       </div>
     </div>

@@ -1,3 +1,4 @@
+import { RECORD_TITLE_MAX } from "@/lib/rulesWs";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Empty, FormActions, FormMessage, FormSection, Page, Select } from "@/components/ui";
 import { useLayer } from "@/hooks/useLayer";
@@ -44,7 +45,7 @@ export function AiRegisterPage({ shadowId }: { shadowId: string | null }) {
     <Page title="Register an AI system" sub="For AI the discovery sources did not capture, or to bring a discovered system into governance." back={back}>
       <div className="scroll rec-scroll"><form className="rec-form" onSubmit={submit} noValidate>
         <FormSection n={1} title="System" note="What it is and where it runs.">
-          <div className="field"><label htmlFor="rN">Name <Req /></label><input ref={ref} className="input" id="rN" maxLength={120} placeholder="e.g. Fraud detection model" value={f.name} onChange={set("name")} aria-invalid={!!err} aria-describedby={err ? "rN-err" : undefined} />{err ? <FormMessage id="rN-err">{err}</FormMessage> : null}</div>
+          <div className="field"><label htmlFor="rN">Name <Req /></label><input ref={ref} className="input" id="rN" maxLength={RECORD_TITLE_MAX} placeholder="e.g. Fraud detection model" value={f.name} onChange={set("name")} aria-invalid={!!err} aria-describedby={err ? "rN-err" : undefined} />{err ? <FormMessage id="rN-err">{err}</FormMessage> : null}</div>
           <div style={gridStyle(12)}>
             <div className="field"><label htmlFor="rSurf">Surface</label><input className="input" id="rSurf" maxLength={120} placeholder="Where it runs" value={f.surface} onChange={set("surface")} /></div>
             <div className="field"><label htmlFor="rT">Risk tier (interim)</label><Select id="rT" value={f.tier} onChange={set("tier")}>{AI_TIERS.map((t) => <option key={t}>{t}</option>)}</Select></div>
@@ -97,7 +98,7 @@ export function AiEditPage({ id }: { id: string }) {
     <Page title="Edit AI system" sub={a.name} back={back}>
       <div className="scroll rec-scroll"><form className="rec-form" onSubmit={submit} noValidate>
         <FormSection n={1} title="System" note="The service decides who may change it: the system owner, an admin or an owner.">
-          <div className="field"><label htmlFor="aN">Name</label><input ref={ref} className="input" id="aN" maxLength={120} value={v.n} onChange={(e) => setV({ ...v, n: e.target.value })} aria-invalid={!!err} aria-describedby={err ? "aN-err" : undefined} /></div>
+          <div className="field"><label htmlFor="aN">Name</label><input ref={ref} className="input" id="aN" maxLength={RECORD_TITLE_MAX} value={v.n} onChange={(e) => setV({ ...v, n: e.target.value })} aria-invalid={!!err} aria-describedby={err ? "aN-err" : undefined} /></div>
           <div className="field"><label htmlFor="aP">Purpose</label><input className="input" id="aP" maxLength={200} value={v.p} onChange={(e) => setV({ ...v, p: e.target.value })} /></div>
           <div className="field"><label htmlFor="aB">Governance basis</label><input className="input" id="aB" maxLength={200} value={v.b} onChange={(e) => setV({ ...v, b: e.target.value })} /></div>
         </FormSection>

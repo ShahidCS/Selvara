@@ -72,6 +72,11 @@ export interface DataTableProps<T> {
   /** WS3: the table's Export action (useTableExport), or null/absent when the person may not export this table. There is no per-selection
    *  export: the server exports what the table's filter shows (decision D8). */
   export?: DTExport<T> | null;
+  /** The other documents this screen exports (a Statement of Applicability, a matrix), offered with the list's own export under the one
+   *  Export button. Each runs through its own service, which decides who may export and writes the audit entry. */
+  exportMore?: (ExportItem | null | false | undefined)[];
+  /** A guided-tour anchor on the Export button. */
+  exportTour?: string;
   /** Shown when the list itself is empty (no search or filter on): say what will appear here, e.g. "No events yet". */
   emptyText?: string;
   /** Human name of a row for the "Select …" and "Actions for …" labels (a person's name rather than a user id). Defaults to `rowKey`. */
@@ -302,9 +307,9 @@ export function DataTable<T>(p: DataTableProps<T>) {
         {hiddenFilters.length ? <button className="fchip add" aria-haspopup="menu" onClick={addFilter}><Icon name="plus" />Add filter</button> : null}
         {filtered ? <button className="btn btn-ghost sm" onClick={reset}>Clear filters</button> : null}
         <span className="dt-spacer" />
-        <span className="dt-end"><span className="dt-sum" role="status" aria-live="polite">{srv?.loading && !srv.rows.length ? "Loading rows" : shown === of ? `${shown} row${shown === 1 ? "" : "s"}` : `${shown} of ${of} row${of === 1 ? "" : "s"}`}{sortCol ? `, sorted by ${sortCol.header}` : ""}</span>
+        <span className="dt-end"><span className="dt-sum vh" role="status" aria-live="polite">{srv?.loading && !srv.rows.length ? "Loading rows" : shown === of ? `${shown} row${shown === 1 ? "" : "s"}` : `${shown} of ${of} row${of === 1 ? "" : "s"}`}{sortCol ? `, sorted by ${sortCol.header}` : ""}</span>
         {sortable.length ? <button className="dt-sortbtn" aria-haspopup="menu" onClick={sortMenu}><span className="dt-sortlbl">Sorted by <b>{sortCol ? sortCol.header : "default order"}</b></span><span className="vh">{sortCol ? `, ${st.sort!.dir === "asc" ? "ascending" : "descending"}` : ""}. Change sort</span><Icon name="swap" /></button> : null}
-        {p.export ? <button type="button" className="btn btn-secondary sm dt-export" aria-label={`Export ${p.label}`} onClick={exportNow}><Icon name="download" />Export</button> : null}
+        <ExportMenu sm of={p.label} tour={p.exportTour} items={[p.export ? (p.exportMore?.length ? { label: `List of ${p.label.toLowerCase()}`, note: `${shown} shown, with current filters`, format: "CSV", run: exportNow } : { label: "Export", run: exportNow }) : null, ...(p.exportMore || [])]} />
         <button className="icon-btn" aria-label="Columns" aria-haspopup="menu" onClick={(e) => L.popover(e, (close) => <ColumnsMenu id={p.id} cols={p.columns} sizes={sizes} close={close} />, { label: "Columns" })}><Icon name="rows" /></button></span>
       </div>
 
@@ -364,7 +369,7 @@ export function DataTable<T>(p: DataTableProps<T>) {
             ) : pageRows.map((r) => {
               const id = p.rowKey(r); const on = selected.includes(id);
               return (
-                <tr key={id} className={`${p.onOpen ? "clickable" : ""}${on ? " sel" : ""}${p.activeKey === id ? " cur" : ""}`} aria-current={p.activeKey === id ? "true" : undefined}
+                <tr key={id} className={`${p.onOpen ? "clickable" : ""}${on ? " dt-sel" : ""}${p.activeKey === id ? " cur" : ""}`} aria-current={p.activeKey === id ? "true" : undefined}
                   tabIndex={p.onOpen ? 0 : undefined} onClick={(e) => onRowClick(e, r)} onKeyDown={(e) => onRowKey(e, r)}>
                   {selectable ? <td className="dt-cb"><label className="dt-cb-hit"><input type="checkbox" aria-label={`Select ${nameOf(r)}`} checked={on} onChange={() => patch({ selected: toggleOne(id, selected) })} /></label></td> : null}
                   {cols.map((c) => { const t = c.value ? String(c.value(r)) : undefined; return <td key={c.key} data-k={c.key} className={[c.align === "end" ? "r" : "", c.nowrap ? "nw" : ""].filter(Boolean).join(" ") || undefined}><div className={c.key === "act" ? "dt-c dt-c-act" : "dt-c"} title={c.key === "act" ? undefined : t}>{subOf(c, r)}</div></td>; })}
@@ -412,6 +417,31 @@ function ColResizer({ header, width, onResize }: { header: string; width: number
   };
   return <span className="col-rs" role="separator" aria-orientation="vertical" aria-label={`Resize column ${header}`} aria-valuenow={Math.round(width)} aria-valuemin={COL_MIN} aria-valuemax={COL_MAX} tabIndex={0}
     onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={() => { start.current = null; }} onKeyDown={key} onClick={(e) => e.stopPropagation()} />;
+}
+
+/** An action shown as its icon. Its label opens out on hover and on keyboard focus, and always shows where there is no hover (a touch
+ *  screen); the accessible name is always the full label. For low-consequence actions only (view, download, export, edit): a decision such
+ *  as approve, deny or revoke keeps a visible label. */
+export function IconAction({ icon, label, name, onClick, sm, disabled, title, tour, popup }: { icon: string; label: string; /** The accessible name when the label alone is not enough ("Export Controls"). */ name?: string; onClick: (e: React.MouseEvent<HTMLButtonElement>) => void; sm?: boolean; disabled?: boolean; title?: string; tour?: string; popup?: boolean }) {
+  return <button type="button" className={`btn btn-secondary ix${sm ? " sm" : ""}`} aria-label={name || label} aria-haspopup={popup ? "menu" : undefined} data-tour={tour} disabled={disabled} title={title} onClick={onClick}><Icon name={icon} /><span className="ix-l">{label}</span></button>;
+}
+
+/** Everything a screen exports, under one Export button: one document exports at once, two or more open a menu. Who may export, the step-up
+ *  and the audit entry stay with each item's own service. */
+export interface ExportItem { label: string; run: () => void; whyNot?: string | null; /** What the file holds, in a few words ("141 shown, with current filters"). */ note?: string; /** The file's format, shown at the end of the row ("CSV"). */ format?: string }
+export function ExportMenu({ items, of, sm, tour }: { items: (ExportItem | null | false | undefined)[]; /** What is exported, for the button's name ("Export Controls"). */ of: string; sm?: boolean; tour?: string }) {
+  const L = useLayer();
+  const list = items.filter(Boolean) as ExportItem[];
+  if (!list.length) return null;
+  if (list.length === 1) return <span className="dt-export"><IconAction icon="download" label={list[0].label} name={list[0].label === "Export" ? `Export ${of}` : list[0].label} sm={sm} tour={tour} disabled={!!list[0].whyNot} title={list[0].whyNot || undefined} onClick={list[0].run} /></span>;
+  const open = (ev: React.MouseEvent) => L.popover(ev, (close) => (
+    <><div className="ph">Export</div>{list.map((a) => (
+      <button key={a.label + (a.format ?? "")} type="button" role="menuitem" className="xm-i" disabled={!!a.whyNot} title={a.whyNot || undefined} onClick={() => { close(); a.run(); }}>
+        <Icon name="download" /><span className="xm-t">{a.label}{a.note ? <span className="xm-n">{a.note}</span> : null}</span>{a.format ? <span className="xm-f">{a.format}</span> : null}
+      </button>
+    ))}</>
+  ), { label: `Export ${of}`, role: "menu" });
+  return <span className="dt-export"><IconAction icon="download" label="Export" name={`Export ${of}`} sm={sm} tour={tour} popup onClick={open} /></span>;
 }
 
 /** A3: the actions of one table row. One action shows as a button; two or more fold into a "More actions" menu, so the Actions column stays

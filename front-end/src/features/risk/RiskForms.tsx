@@ -1,3 +1,4 @@
+import { RECORD_TITLE_MAX } from "@/lib/rulesWs";
 /* Add-risk and add-action modals (source riskFormBody/riskRead/riskCreate/riskSave 2771-2783 and riskAddAction/riskDoAddAction 2708-2709). */
 import { useState } from "react";
 import { LayerFoot, useLayer } from "@/components/shell/LayerProvider";
@@ -46,7 +47,7 @@ export function AddRiskForm({ close }: { close: () => void }) {
     <>
       <div style={stack}>
         <PrefillBanner form="risk" onFill={fill} filled={pf.count} />
-        <div className={pf.cls("title")}><label htmlFor="rk-title">Risk title <Req />{pf.tag("title")}</label><input className="input" id="rk-title" data-focus maxLength={200} value={title} onChange={(e) => { setTitle(e.target.value); pf.clear("title"); }} placeholder="e.g. Unencrypted data at rest in analytics store" aria-invalid={err} aria-describedby={err ? "rk-err" : undefined} />
+        <div className={pf.cls("title")}><label htmlFor="rk-title">Risk title <Req />{pf.tag("title")}</label><input className="input" id="rk-title" data-focus maxLength={RECORD_TITLE_MAX} value={title} onChange={(e) => { setTitle(e.target.value); pf.clear("title"); }} placeholder="e.g. Unencrypted data at rest in analytics store" aria-invalid={err} aria-describedby={err ? "rk-err" : undefined} />
           <p className="errmsg" id="rk-err" role="alert" style={{ margin: "4px 0 0", display: err ? "flex" : "none" }}><Icon name="alert" /><span>Risk title is required.</span></p></div>
         <div className={pf.cls("desc")}><label htmlFor="rk-desc">Description{pf.tag("desc")}</label><textarea className="input" id="rk-desc" rows={2} maxLength={1000} style={{ resize: "vertical" }} value={desc} onChange={(e) => { setDesc(e.target.value); pf.clear("desc"); }} /></div>
         <div className="grid2" style={grid2}>

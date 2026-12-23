@@ -44,20 +44,21 @@ export function FocusCard({ can }: { can: (mod: string) => boolean }) {
   if (!f) return null;
   if (f.kind === "audit") {
     const { a, days, answered, total } = f;
-    // the audit's period date is when fieldwork ends
-    const [endLabel, endValue] = days === null ? ["Fieldwork ends", "Not dated"] : days < 0 ? ["Fieldwork ended", `${dayCount(-days)} ago`] : days === 0 ? ["Fieldwork ends", "Today"] : ["Fieldwork ends in", dayCount(days)];
+    // the audit's period date is when fieldwork ends: the date is the figure, and the line under it says how far away it is
+    const date = (/\d{1,2} \w{3} \d{4}/.exec(str(a.period)) || [""])[0];
+    const when = days === null ? "No date set" : days < 0 ? `Passed ${dayCount(-days)} ago` : days === 0 ? "Due today" : `${dayCount(days)} from today`;
     return (
-      <section className="panel-soft focus" aria-labelledby="focus-h" data-tour="overview-focus">
-        <span className="eyebrow focus-why">Most urgent · next audit</span>
-        <div className="focus-top">
+      <section className="panel-soft focus focus-split" aria-labelledby="focus-h" data-tour="overview-focus">
+        <div className="focus-main">
+          <span className="eyebrow focus-why">Most urgent · next audit</span>
           <div><h2 id="focus-h">{str(a.name)}</h2><div className="cell-sub">{str(a.id)} · {str(a.auditor) || "Auditor not set"}{a.lead ? ` · ${str(a.lead)}` : ""}</div></div>
-          <div className="focus-figs">
-            <div><span className="eyebrow">{endLabel}</span><b>{endValue}</b><span className="cell-sub">{str(a.period)}</span></div>
-            {total ? <div><span className="eyebrow">Requests answered</span><b>{answered} / {total}</b><span className="cell-sub">{total - answered} open</span></div> : null}
-          </div>
+          <Stages list={AUDIT_STAGES} at={Math.max(0, AUDIT_STAGES.indexOf(str(a.stage)))} />
+          <div className="btngrp"><button className="btn btn-decide" onClick={() => go(`/ws/audits/${encodeURIComponent(str(a.id))}`)}>Open audit</button></div>
         </div>
-        <Stages list={AUDIT_STAGES} at={Math.max(0, AUDIT_STAGES.indexOf(str(a.stage)))} />
-        <div className="btngrp"><button className="btn btn-decide" onClick={() => go(`/ws/audits/${encodeURIComponent(str(a.id))}`)}>Open audit</button></div>
+        <div className="focus-figs focus-tiles">
+          <div><span className="eyebrow">Fieldwork end date</span><b>{date || "Not dated"}</b><span className="cell-sub">{when}</span></div>
+          {total ? <div><span className="eyebrow">Evidence requests answered</span><b>{answered} of {total}</b><span className="cell-sub">{total - answered} still open</span></div> : null}
+        </div>
       </section>
     );
   }

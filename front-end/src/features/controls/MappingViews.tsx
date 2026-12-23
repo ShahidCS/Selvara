@@ -35,12 +35,12 @@ export function useOpenRequirement() {
 const codeTitle = (fwId: string, code: string) => reqTitle(fwId === "iso27002" && !reqTitle("iso27002", code) ? "iso27001" : fwId, code);
 
 /** One framework's mapped requirement codes, with titles where the code resolves in the catalogue. */
-function ReqCodes({ fwId, codes, onOpen }: { fwId: string; codes: string[]; onOpen: (fw: string, req: string) => void }) {
+function ReqCodes({ fwId, codes, onOpen, width }: { fwId: string; codes: string[]; onOpen: (fw: string, req: string) => void; /** One code-column width shared by every group on the page, so the titles start on one line down the card. */ width?: React.CSSProperties }) {
   const [all, setAll] = useState(false);
   const shown = all ? codes : codes.slice(0, SHOW_CODES);
   return (
     <>
-      <ul className="req-list" style={codeWidth(shown)}>
+      <ul className="req-list" style={width ?? codeWidth(shown)}>
         {shown.map((code) => {
           const title = codeTitle(fwId, code);
           return (
@@ -66,6 +66,7 @@ export function RequirementsSatisfied({ c }: { c: Control }) {
   const n = keys.reduce((a, k) => a + c.map[k].length, 0);
   const unresolved = keys.some((k) => c.map[k].some((code: string) => !codeTitle(k, code)));
   if (!keys.length) return null;
+  const width = codeWidth(keys.flatMap((k) => c.map[k] as string[])); // every framework's titles start at the same place
   return (
     <div className="stack" style={{ gap: 12 }}>
       <p className="field help" style={{ margin: 0 }}>{n} requirement{n === 1 ? "" : "s"} across {keys.length} framework{keys.length === 1 ? "" : "s"}.{unresolved ? " Unresolved: a short reference that is not in the catalogue, kept for review." : ""} Mappings are draft content until reviewed by qualified compliance staff.</p>
@@ -75,7 +76,7 @@ export function RequirementsSatisfied({ c }: { c: Control }) {
             <button type="button" className="linkbtn strong" onClick={() => open(k)}>{FW_ID[k] || k}</button>
             <span className="tag">{c.map[k].length}</span>
           </div>
-          <ReqCodes fwId={k} codes={c.map[k]} onOpen={open} />
+          <ReqCodes fwId={k} codes={c.map[k]} onOpen={open} width={width} />
         </section>
       ))}
     </div>
@@ -100,7 +101,7 @@ export const matrixCols = (controls: Control[], sel: string[] | null): string[] 
 
 /** The cross-framework matrix: chosen in-scope catalogues as columns, one row per control mapped to at least one of them. Each cell is the
     number of requirements the control satisfies there, toned (with an icon) by the control's status; opening a cell lists them. */
-export function MappingMatrix({ controls, sel, setSel }: { controls: Control[]; sel: string[] | null; setSel: (v: string[]) => void }) {
+export function MappingMatrix({ controls, sel, setSel, moreExports }: { controls: Control[]; sel: string[] | null; setSel: (v: string[]) => void; /** The page's other exports of the matrix, offered under the table's one Export button. */ moreExports?: { label: string; run: () => void; note?: string; format?: string }[] }) {
   const L = useLayer(); const go = useGo(); const openReq = useOpenRequirement();
   const { count, ok, byMapped, chosen } = matrixState(controls, sel);
   const cols = byMapped.filter((f) => chosen.includes(f.id));
@@ -164,7 +165,7 @@ export function MappingMatrix({ controls, sel, setSel }: { controls: Control[]; 
       <DataTable<Control> id="matrix" label="Cross-framework matrix" rows={rows} rowKey={(c) => c.id} columns={columns}
         searchText={(c) => `${c.id} ${c.title} ${c.domain}`} emptyText="Choose at least one catalogue to see the matrix."
         tabs={["Pass", "Needs evidence", "Fail"].map((s) => ({ key: s, label: s, match: (c: Control) => c.status === s }))}
-        onOpen={(c) => go(`/ws/controls/${encodeURIComponent(c.id)}`)} export={exportMx} />
+        onOpen={(c) => go(`/ws/controls/${encodeURIComponent(c.id)}`)} export={exportMx} exportMore={moreExports} />
     </div>
   );
 }

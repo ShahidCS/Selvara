@@ -1,5 +1,5 @@
 import { adminLog } from "@/lib/adminAudit";
-import { Chip, DataTable, Icon, KpiStrip, KpiTile, Page, Ring, StatusChip, Table, type DTColumn, Person, RowActions } from "@/components/ui";
+import { Chip, DataTable, Icon, IconAction, KpiStrip, KpiTile, Page, Ring, StatusChip, Table, type DTColumn, Person, RowActions } from "@/components/ui";
 import { DATA } from "@/lib/data";
 import { useApp, useData } from "@/lib/store";
 import { hasRole } from "@/lib/sod";
@@ -48,7 +48,10 @@ function AiList() {
   });
   const open = (id: string) => go(`/ws/ai/${encodeURIComponent(id)}`);
   const cols: DTColumn<AiSys>[] = [
-    { key: "name", header: "System / model", value: (a) => a.name, locked: true, render: (a) => <span className="strong">{a.name}<div style={{ fontSize: "var(--type-caption-size)", color: "var(--muted)", fontWeight: 400 }}>{a.model} · {a.provider}</div></span> },
+    { key: "name", header: "System / model", value: (a) => a.name, locked: true, render: (a) => <span className="strong">{a.name}</span> },
+    { key: "model", header: "Model", value: (a) => a.model || "", render: (a) => a.model || <span style={{ color: "var(--muted)" }}>—</span> },
+    // shown from the Columns menu, so the table keeps to about eight columns
+    { key: "provider", header: "Provider", defaultHidden: true, value: (a) => a.provider || "", render: (a) => a.provider || <span style={{ color: "var(--muted)" }}>—</span> },
     { key: "surface", header: "Surface", value: (a) => a.surface, render: (a) => a.surface },
     { key: "eu", header: "EU AI Act", value: (a) => a.euClass || "Not classified", render: (a) => <><AiEuChip c={a.euClass} />{a.euState && a.euState.state === "Draft" ? <> <Chip cls="warn" icon="edit">Draft</Chip></> : null}</> },
     { key: "guard", header: "Guardrail", value: (a) => a.guardrail || "Controlled", render: (a) => <AiGuardChip g={a.guardrail} /> },
@@ -97,10 +100,11 @@ function AiList() {
             <div className="card" data-tour="ai-discovered"><div className="c-head"><h2>Discovered AI awaiting registration</h2>{AI_SHADOW.length ? <span className="tag" style={{ marginLeft: 6 }}>{AI_SHADOW.length}</span> : null}</div>
               <div className="c-body flush" style={{ padding: 0 }}>
                 {AI_SHADOW.length ? (
-                  <Table cols={[{ t: "AI found" }, { t: "Found by" }, { t: "Where" }, { t: "" }]}>
+                  <Table cols={[{ t: "AI found" }, { t: "Data" }, { t: "Risk" }, { t: "Found by" }, { t: "Where" }, { t: "" }]}>
                     {AI_SHADOW.map((s) => (
                       <tr key={s.id}>
-                        <td className="strong" style={{ minWidth: 200 }}>{s.name}<div style={{ fontSize: "var(--type-caption-size)", color: "var(--muted)", fontWeight: 400 }}>{s.data} · {s.risk}</div></td>
+                        <td className="strong" style={{ minWidth: 200 }}>{s.name}</td>
+                        <td style={{ fontSize: "var(--type-caption-size)" }}>{s.data}</td><td style={{ fontSize: "var(--type-caption-size)" }}>{s.risk}</td>
                         <td style={{ fontSize: "var(--type-caption-size)" }}>{s.found}</td><td style={{ fontSize: "var(--type-caption-size)", color: "var(--muted)" }}>{s.where}</td>
                         {/* A3: two row actions fold into "More actions" */}
                         <td className="r"><RowActions of={s.name} actions={[
@@ -114,7 +118,7 @@ function AiList() {
               </div>
             </div>
           </div>
-          <div className="card" data-tour="ai-iso42001"><div className="c-head"><h2>ISO/IEC 42001 readiness</h2><button className="btn btn-ghost sm" style={{ marginLeft: "auto" }} onClick={() => go("/ws/frameworks")}><Icon name="frameworks" />Open framework</button></div>
+          <div className="card" data-tour="ai-iso42001"><div className="c-head"><h2>ISO/IEC 42001 readiness</h2><span style={{ marginLeft: "auto" }}><IconAction sm icon="frameworks" label="Open framework" name="Open framework ISO/IEC 42001" onClick={() => go("/ws/frameworks")} /></span></div>
             <div className="c-body" style={{ display: "flex", gap: 18, alignItems: "center", flexWrap: "wrap" }}>
               <Ring pct={iso} size={72} color="var(--accent)" />
               <div style={{ flex: "1 1 220px" }}>

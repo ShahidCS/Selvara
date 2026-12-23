@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Chip, Icon, Table, Skeleton } from "@/components/ui";
+import { Chip, Icon, Table, Skeleton, IconAction } from "@/components/ui";
 import { apiMessage } from "@/components/kit/serverRequests";
 import { LayerFoot, useLayer } from "@/hooks/useLayer";
 import { MAX_RETENTION_MONTHS } from "@/lib/retention";
@@ -12,6 +12,8 @@ import * as svc from "@/services/team";
 const span = (m: number) => (m % 12 === 0 ? `${m / 12} year${m === 12 ? "" : "s"}` : `${m} month${m === 1 ? "" : "s"}`);
 const MIN_REASON = 10;
 
+const dash = <span style={{ color: "var(--muted)" }}>—</span>;
+
 export function ApiRetention() {
   const v = useData(); const L = useLayer();
   const [rows, setRows] = useState<svc.RetentionView[] | null>(null); const [err, setErr] = useState("");
@@ -21,17 +23,20 @@ export function ApiRetention() {
   return (
     <div style={{ maxWidth: 960, display: "flex", flexDirection: "column", gap: 12 }}>
       <div className="banner warn" style={{ margin: 0 }}><b>Draft for review.</b> The periods and minimums are proposals; compliance must confirm them for each regulator (for example, FATF Recommendation 11 asks for at least five years of due-diligence and transaction records). Keeping data longer takes effect at once; keeping it for less time needs a different company admin to approve and can never go below the minimum. A legal hold stops all deletion of that kind of record until a different admin approves releasing it. Nothing is deleted until the purge job is switched on.</div>
-      <Table cols={[{ t: "Records" }, { t: "Keep for" }, { t: "Minimum" }, { t: "Status" }, { t: "" }]}>
+      <Table cols={[{ t: "Records" }, { t: "Basis" }, { t: "Keep for" }, { t: "Awaiting approval" }, { t: "Minimum" }, { t: "Status" }, { t: "Hold placed by" }, { t: "Hold reason" }, { t: "" }]}>
         {rows.map((t) => (
           <tr key={t.id}>
-            <td className="strong">{t.label}<div style={{ fontSize: "var(--type-caption-size)", color: "var(--muted)", fontWeight: 400 }}>{t.basis}</div></td>
-            <td className="num">{span(t.months)}{t.pendingMonths ? <div style={{ fontSize: "var(--type-caption-size)", color: "var(--muted)" }}>{span(t.pendingMonths)} awaiting approval</div> : null}</td>
+            <td className="strong">{t.label}</td>
+            <td>{t.basis}</td>
+            <td className="num">{span(t.months)}</td>
+            <td className="num">{t.pendingMonths ? span(t.pendingMonths) : dash}</td>
             <td className="num">{span(t.floor)}</td>
-            <td>{t.hold ? <Chip cls="warn" icon="alert">{t.releaseRequested ? "Legal hold (release requested)" : "Legal hold"}</Chip> : <Chip cls="neutral" icon="dot">No hold</Chip>}
-              {t.hold ? <div style={{ fontSize: "var(--type-caption-size)", color: "var(--muted)" }}>by {t.hold.by}: {t.hold.reason}</div> : null}</td>
+            <td>{t.hold ? <Chip cls="warn" icon="alert">{t.releaseRequested ? "Legal hold (release requested)" : "Legal hold"}</Chip> : <Chip cls="neutral" icon="dot">No hold</Chip>}</td>
+            <td>{t.hold ? t.hold.by : dash}</td>
+            <td>{t.hold ? t.hold.reason : dash}</td>
             <td className="r">
               <div className="btngrp" style={{ justifyContent: "flex-end", flexWrap: "wrap" }}>
-                <button className="btn btn-ghost sm" aria-label={`Change retention: ${t.label}`} onClick={() => L.openModal("Change retention", (close) => <Change t={t} close={close} />)}><Icon name="edit" />Change</button>
+                <IconAction icon="edit" label="Change" sm name={`Change retention: ${t.label}`} onClick={() => L.openModal("Change retention", (close) => <Change t={t} close={close} />)} />
                 {t.hold ? (t.releaseRequested ? null : <button className="btn btn-ghost sm" aria-label={`Release legal hold: ${t.label}`} onClick={() => L.openModal("Release legal hold", (close) => <Hold t={t} action="release" close={close} />)}><Icon name="unlock" />Release hold</button>)
                   : <button className="btn btn-ghost sm" aria-label={`Place legal hold: ${t.label}`} onClick={() => L.openModal("Place legal hold", (close) => <Hold t={t} action="hold" close={close} />)}><Icon name="pause" />Legal hold</button>}
               </div>

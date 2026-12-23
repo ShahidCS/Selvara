@@ -274,6 +274,18 @@ a.nav-item{text-decoration:none}
 .btn svg{width:16px;height:16px;flex:0 0 auto}
 .btn.sm{height:2rem;padding:0 12px;font-size:var(--type-body-sm-size)}
 .btn.lg{height:2.5rem;padding:0 18px}
+/* an action shown as its icon (IconAction): the label opens out on hover and keyboard focus, and always shows where there is no hover */
+.btn.ix{gap:0;min-width:2.25rem;padding-inline:9px;position:relative}
+.btn.ix.sm{min-width:2rem;padding-inline:7px}
+.btn.ix>.ix-l{max-width:0;overflow:hidden;white-space:nowrap;transition:max-width var(--dur) var(--ease),margin var(--dur) var(--ease)}
+.btn.ix:hover>.ix-l,.btn.ix:focus-visible>.ix-l{max-width:16rem;margin-inline-start:8px}
+@media (hover:none){.btn.ix{min-height:2.75rem}.btn.ix>.ix-l{max-width:16rem;margin-inline-start:8px}}
+@media (prefers-reduced-motion:reduce){.btn.ix>.ix-l{transition:none}}
+/* in a table row the label opens beside the icon, over the row, so the columns never move */
+@media (hover:hover){
+  .tbl td .btn.ix>.ix-l{position:absolute;inset-inline-end:calc(100% + 4px);top:50%;transform:translateY(-50%);max-width:none;margin:0;padding:4px 8px;border-radius:var(--radius-sm);background:var(--bg-inverse);color:var(--text-inverse);visibility:hidden;pointer-events:none;z-index:2}
+  .tbl td .btn.ix:hover>.ix-l,.tbl td .btn.ix:focus-visible>.ix-l{visibility:visible;max-width:none;margin:0}
+}
 .btn-primary{background:var(--btn-primary);color:#fff;border-color:rgba(0,0,0,.12);box-shadow:inset 0 1px 0 rgba(255,255,255,.14)}
 .btn-primary:hover{background:var(--btn-primary-hover)} .btn-primary:active{background:var(--btn-primary-active)}
 .btn:active,.icon-btn:active{transform:scale(.95);transition-duration:.08s}
@@ -465,19 +477,23 @@ textarea.input{height:auto;padding:9px 11px;resize:vertical;min-height:72px}
 
 /* tables */
 table.tbl{width:100%;border-collapse:separate;border-spacing:0;font-size:var(--type-body-sm-size)}
-.tbl thead th{position:sticky;top:0;z-index:1;background:var(--surface);text-align:left;font-weight:600;color:var(--muted);font-size:var(--type-label-sm-size);letter-spacing:var(--type-label-sm-track);padding:var(--head-y,9px) 14px;border-bottom:1px solid var(--line);white-space:nowrap}
-.tbl tbody td{padding:var(--cell-y,11px) 14px;border-bottom:1px solid var(--line);color:var(--ink-2);vertical-align:middle}
-.tbl tbody tr:hover td{background:var(--surface-2)}
+.tbl thead th{position:sticky;top:0;z-index:1;background:var(--surface);text-align:left;font-weight:600;color:var(--muted);font-size:var(--type-label-sm-size);letter-spacing:var(--type-label-sm-track);padding:var(--head-y,9px) 14px;white-space:nowrap}
+/* rows are told apart by alternate shading, not by lines; the hover and the selection are a step stronger than the shading */
+.tbl tbody td{padding:var(--cell-y,11px) 14px;color:var(--ink-2);vertical-align:middle}
+.tbl tbody tr:nth-child(even)>td{background:var(--surface-2)}
+.tbl tbody tr:hover td{background:var(--surface-3)}
 /* F-32: a kit Table that scrolls sideways keeps its Actions column (the last one) pinned to the right edge of the scroll box */
 .tbl.act-sticky>thead>tr>th:last-child,.tbl.act-sticky>tbody>tr>td:last-child{position:sticky;right:0;background:var(--surface);box-shadow:-1px 0 0 var(--line)}
 .tbl.act-sticky>thead>tr>th:last-child{z-index:2}
-.tbl.act-sticky>tbody>tr:hover>td:last-child{background:var(--surface-2)}
+.tbl.act-sticky>tbody>tr:nth-child(even)>td:last-child{background:var(--surface-2)}
+.tbl.act-sticky>tbody>tr:hover>td:last-child{background:var(--surface-3)}
 .tbl tbody tr{cursor:default}
 .tbl tbody tr.clickable{cursor:pointer}
 .tbl .strong{color:var(--ink);font-weight:500}
 .tbl th.r,.tbl td.r{text-align:right}
 .tbl td.grouprow{background:var(--surface-2);font-size:var(--type-label-sm-size);font-weight:600;color:var(--muted);padding:7px 14px}
 .tbl tbody tr:hover td.grouprow{background:var(--surface-2)}
+.tbl tbody tr>td.dt-empty,.tbl tbody tr:hover>td.dt-empty{background:none}
 .tbl th.sortable{cursor:pointer}
 .tbl th.sortable:hover{color:var(--ink)}
 .pager{flex:0 0 auto;display:flex;align-items:center;gap:10px;padding:9px 14px;border-top:1px solid var(--line);font-size:var(--type-body-sm-size);color:var(--muted)}
@@ -586,6 +602,12 @@ table.tbl{width:100%;border-collapse:separate;border-spacing:0;font-size:var(--t
 .pop button{display:flex;align-items:center;gap:9px;width:100%;border:0;background:none;cursor:pointer;color:var(--ink-2);font-size:var(--type-label-md-size);font-weight:500;padding:8px 10px;border-radius:var(--radius-card);text-align:left}
 .pop button:hover{background:var(--surface-2);color:var(--ink)}
 .pop button svg{width:16px;height:16px;color:var(--muted)}
+/* an export menu's item: what it is, what the file holds, and its format at the end of the row (ExportMenu) */
+.pop button.xm-i{align-items:flex-start;min-width:18rem}
+.pop button.xm-i>svg{margin-top:2px;flex:0 0 auto}
+.xm-t{display:flex;flex-direction:column;gap:2px;min-width:0;flex:1 1 auto;color:var(--ink)}
+.xm-n{font-size:var(--type-body-sm-size);font-weight:400;color:var(--muted)}
+.xm-f{flex:0 0 auto;margin-inline-start:12px;padding:1px 6px;border:1px solid var(--line-2);border-radius:var(--radius-xs);font-size:var(--type-label-sm-size);font-weight:600;color:var(--muted)}
 .pop .div{height:1px;background:var(--line);margin:5px 2px}
 .pop .ph{font-size:var(--type-label-sm-size);color:var(--faint);padding:7px 10px 3px;font-weight:600}
 
@@ -883,7 +905,11 @@ aside#sidebar{background:var(--glass-chrome);-webkit-backdrop-filter:var(--glass
 .cal-mark::before{content:"";position:absolute;inset:-6px;border-radius:var(--radius-full)}
 .chart-hit:focus-visible{outline:none;stroke:var(--ring);stroke-width:2}
 .tbl .dt-act{width:52px;padding-inline-start:0}
-.tbl tbody tr.sel td{background:var(--accent-weak)}
+/* the selected row. Named dt-sel: a bare "sel" is the Select wrapper's class (display:block), which took a selected row out of the table's layout */
+.tbl tbody tr.dt-sel td,.tbl tbody tr.dt-sel:hover td{background:var(--accent-weak)}
+/* selected rows next to each other keep a gap, so each reads as its own row: every cell carries the border (no height change on selecting) */
+.tbl.dt-fixed tbody td{border-block:2px solid transparent;padding-block:calc(var(--cell-y,11px) - 2px)}
+.tbl.dt-fixed tbody tr.dt-sel td{border-block-color:var(--surface);background-clip:padding-box}
 .tbl tbody tr:focus-visible{outline-offset:-2px}
 .dt-empty{text-align:center;padding:28px 14px!important;color:var(--muted)}
 .dt-foot{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:10px 14px;border-top:1px solid var(--line)}
@@ -909,7 +935,9 @@ aside#sidebar{background:var(--glass-chrome);-webkit-backdrop-filter:var(--glass
 .kpi-tile{position:relative;padding-block:var(--tile-y,16px);display:flex;flex-direction:column;gap:6px;min-width:0}
 .kpi-tile::before{content:"";position:absolute;inset-block:0;inset-inline-start:calc(var(--kgap) / -2);width:1px;background:var(--line)}
 .kpi-tile::after{content:"";position:absolute;top:-1px;inset-inline:calc(var(--kgap) / -2);height:1px;background:var(--line)}
-@container (max-width:1199px){.kpi-strip[data-n="5"],.kpi-strip[data-n="6"]{--cols:3}}
+/* five tiles stay on one row down to 900px (My Work); six break to three a row below 1200px */
+@container (max-width:1199px){.kpi-strip[data-n="6"]{--cols:3}}
+@container (max-width:899px){.kpi-strip[data-n="5"]{--cols:3}}
 @container (max-width:699px){.kpi-strip[data-n="4"],.kpi-strip[data-n="7"],.kpi-strip[data-n="8"]{--cols:2}}
 @container (max-width:559px){.kpi-strip:not([data-n="1"]){--cols:2}.kpi-strip{--kgap:28px}.kpi-strip .kpi-v{font-size:var(--type-figure-lg-size);line-height:var(--type-figure-lg-lh)}}
 @container (max-width:359px){.kpi-strip{--cols:1}}
@@ -1122,7 +1150,78 @@ main#content{background:var(--surface);margin:0 8px 8px 0;border-radius:0 0 var(
 @media (max-width:760px){.page{padding:10px 14px 18px}}
 .page-head h1{font-size:var(--type-headline-lg-size);font-weight:300;letter-spacing:var(--type-headline-lg-track);line-height:var(--type-headline-lg-lh)}
 .page-head .sub{font-size:var(--type-body-sm-size);margin-top:4px}
+/* a record's header: its ID as a tag, then the title at a size that holds two lines beside the actions; a longer title ends in an ellipsis */
+.rec-head{display:flex;align-items:flex-start;gap:10px;min-width:0}
+.rec-head>.rec-id{flex:0 0 auto;margin-top:.3rem;white-space:nowrap}
+.page-head h1.rec-title{font-size:var(--type-headline-md-size);font-weight:400;line-height:var(--type-headline-md-lh);letter-spacing:var(--type-headline-md-track);display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;overflow:hidden;min-width:0;overflow-wrap:anywhere}
+.rec-head>.chip{flex:0 0 auto;margin-top:.25rem}
+.page-head:has(.rec-head) .pt{flex:1 1 20rem}
+:root[data-text="large"] .page-head h1.rec-title{-webkit-line-clamp:unset;line-clamp:unset;display:block}
 .page-head .acts{align-self:flex-end}
+/* one line across a page's header: the back button, the ID tag, the title and the actions share a centre line (a two-line title centres on it too) */
+.page-head{align-items:center}
+.page-head .acts{align-self:center}
+.page-head .back-round{align-self:center;margin-bottom:0}
+.rec-head{align-items:center}
+.rec-head>.rec-id,.rec-head>.chip{margin-top:0}
+/* text in a card starts on the card's own left edge: a text-style button and a compact empty state carry no inset of their own */
+.card>.c-body>.btn-ghost.sm,.card>.c-body>.btngrp>.btn-ghost.sm:first-child{margin-inline-start:-12px}
+.card>.c-body>.empty.compact,.card>.c-body>div>.empty.compact{padding-inline:0}
+/* a record's facts in two columns across the card's width: the pairs flow left then right, so the columns hold the same number (the first
+   holds one more when the count is odd); one column on a narrow screen */
+.meta-grid.cols2{grid-template-columns:max-content minmax(0,1fr) max-content minmax(0,1fr);column-gap:16px}
+.meta-grid.cols2 dd{text-align:start;padding-inline-end:32px}
+@media (max-width:900px){.meta-grid.cols2{grid-template-columns:auto minmax(0,1fr)}.meta-grid.cols2 dd{padding-inline-end:0}}
+/* a progress tracker laid across its card: the steps share the width equally, each label centred under its dot, the line running from dot to
+   dot (Stepper). Only while it is horizontal: the stacked form on a narrow card keeps its own layout above. */
+@container (min-width:208px){.stepper[data-n="2"] .step{align-items:center;text-align:center;padding-inline-end:0}.stepper[data-n="2"] .step-dot{inset-inline-start:calc(50% - 8px)}.stepper[data-n="2"] .step::before,.stepper[data-n="2"] .step:last-child::before{inset-inline:calc(-50% + 12px) calc(50% + 12px)}.stepper[data-n="2"] .step:first-child::before{display:none}.stepper[data-n="2"] .step.now::before{background:var(--ok-ink)}}
+@container (min-width:312px){.stepper[data-n="3"] .step{align-items:center;text-align:center;padding-inline-end:0}.stepper[data-n="3"] .step-dot{inset-inline-start:calc(50% - 8px)}.stepper[data-n="3"] .step::before,.stepper[data-n="3"] .step:last-child::before{inset-inline:calc(-50% + 12px) calc(50% + 12px)}.stepper[data-n="3"] .step:first-child::before{display:none}.stepper[data-n="3"] .step.now::before{background:var(--ok-ink)}}
+@container (min-width:416px){.stepper[data-n="4"] .step{align-items:center;text-align:center;padding-inline-end:0}.stepper[data-n="4"] .step-dot{inset-inline-start:calc(50% - 8px)}.stepper[data-n="4"] .step::before,.stepper[data-n="4"] .step:last-child::before{inset-inline:calc(-50% + 12px) calc(50% + 12px)}.stepper[data-n="4"] .step:first-child::before{display:none}.stepper[data-n="4"] .step.now::before{background:var(--ok-ink)}}
+@container (min-width:520px){.stepper[data-n="5"] .step{align-items:center;text-align:center;padding-inline-end:0}.stepper[data-n="5"] .step-dot{inset-inline-start:calc(50% - 8px)}.stepper[data-n="5"] .step::before,.stepper[data-n="5"] .step:last-child::before{inset-inline:calc(-50% + 12px) calc(50% + 12px)}.stepper[data-n="5"] .step:first-child::before{display:none}.stepper[data-n="5"] .step.now::before{background:var(--ok-ink)}}
+@container (min-width:624px){.stepper[data-n="6"] .step{align-items:center;text-align:center;padding-inline-end:0}.stepper[data-n="6"] .step-dot{inset-inline-start:calc(50% - 8px)}.stepper[data-n="6"] .step::before,.stepper[data-n="6"] .step:last-child::before{inset-inline:calc(-50% + 12px) calc(50% + 12px)}.stepper[data-n="6"] .step:first-child::before{display:none}.stepper[data-n="6"] .step.now::before{background:var(--ok-ink)}}
+@container (min-width:728px){.stepper[data-n="7"] .step{align-items:center;text-align:center;padding-inline-end:0}.stepper[data-n="7"] .step-dot{inset-inline-start:calc(50% - 8px)}.stepper[data-n="7"] .step::before,.stepper[data-n="7"] .step:last-child::before{inset-inline:calc(-50% + 12px) calc(50% + 12px)}.stepper[data-n="7"] .step:first-child::before{display:none}.stepper[data-n="7"] .step.now::before{background:var(--ok-ink)}}
+@container (min-width:832px){.stepper[data-n="8"] .step{align-items:center;text-align:center;padding-inline-end:0}.stepper[data-n="8"] .step-dot{inset-inline-start:calc(50% - 8px)}.stepper[data-n="8"] .step::before,.stepper[data-n="8"] .step:last-child::before{inset-inline:calc(-50% + 12px) calc(50% + 12px)}.stepper[data-n="8"] .step:first-child::before{display:none}.stepper[data-n="8"] .step.now::before{background:var(--ok-ink)}}
+/* a list of facts carries no margin of its own (the browser gives a <dl> one line above and below, which read as an empty band at the top
+   and bottom of every Details card); it keeps a gap only from a neighbour in the same card */
+/* a list of facts in the wide column of a record page runs in two columns, like `.cols2` (the side rail keeps one) */
+@media (min-width:1101px){.rec-main .meta-grid:not(.lstart):not(.cols2){grid-template-columns:max-content minmax(0,1fr) max-content minmax(0,1fr);column-gap:16px}
+.rec-main .meta-grid:not(.lstart):not(.cols2) dd{text-align:start;padding-inline-end:32px}}
+.meta-grid{margin:0}
+.meta-grid:not(:first-child){margin-top:var(--space-3)}
+.meta-grid:not(:last-child){margin-bottom:var(--space-3)}
+/* a chart whose caption repeats its card's heading: the caption stays for screen readers and is not shown twice */
+.cap-dup>.chart>.chart-cap{position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.cap-dup>.chart{position:relative}
+/* a person's device posture: check, finding (centred), result at the end of the row */
+.posture-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) 6rem;gap:12px;align-items:center;padding:6px 0}
+.posture-row>.nm{color:var(--ink-2)}
+.posture-v{text-align:center;color:var(--ink);font-size:var(--type-body-sm-size)}
+.posture-row>.chip{justify-self:end}
+/* a few facts side by side on one line, each a label over its value; they stack when the card is narrow */
+.fact-cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(11rem,1fr));gap:12px 24px;margin:0;align-items:start}
+.fact-cols dt{color:var(--muted);font-size:var(--type-body-sm-size);margin-bottom:4px}
+.fact-cols dd{margin:0;color:var(--ink);min-height:28px;display:flex;align-items:center}
+/* My Work task rows: the text takes the room, the due state and the button sit in fixed columns at the end, so every button lines up */
+.task-row{display:grid;grid-template-columns:minmax(0,1fr) max-content 7rem;gap:12px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}
+.task-row:last-child{border-bottom:0}
+.task-note{font-size:var(--type-body-sm-size);margin-top:2px}
+.task-due{font-size:var(--type-label-md-size);font-weight:600;white-space:nowrap;color:var(--muted);display:inline-flex;gap:4px;align-items:center;justify-self:end}
+.task-due.late{color:var(--bad-ink)}
+.task-act{display:flex;justify-content:flex-end}
+.task-act>.btn{width:100%}
+@media (max-width:640px){.task-row{grid-template-columns:minmax(0,1fr) max-content}.task-row>div:first-child{grid-column:1/-1}}
+/* a module's description behind an (i) beside its title (InfoTip); also used in card heads */
+.page-title{display:flex;align-items:center;gap:10px;min-width:0}
+.infotip{position:relative;display:inline-flex;flex:0 0 auto}
+.infotip-b{display:inline-grid;place-items:center;width:1.5rem;height:1.5rem;padding:0;border:0;border-radius:var(--radius-full);background:none;color:var(--muted);cursor:help}
+.infotip-b:hover,.infotip-b:focus-visible{color:var(--ink);background:var(--surface-2)}
+.infotip-b svg{width:1.125rem;height:1.125rem}
+.infotip-t{position:absolute;inset-inline-start:calc(100% + 6px);top:50%;transform:translateY(-50%);z-index:20;width:max-content;max-width:min(22rem,70vw);padding:8px 10px;border-radius:var(--radius-sm);background:var(--bg-inverse);color:var(--text-inverse);font-family:var(--font);font-size:var(--type-body-sm-size);font-weight:400;letter-spacing:var(--type-body-sm-track);line-height:var(--type-body-sm-lh);text-align:start;white-space:normal;display:none;pointer-events:none}
+.infotip.end .infotip-t{inset-inline-start:auto;inset-inline-end:calc(100% + 6px)}
+/* not laid out until asked for, so a hidden one never widens the page */
+.infotip:hover .infotip-t,.infotip:focus-within .infotip-t{display:block}
+@media (max-width:1100px){.infotip-t,.infotip.end .infotip-t{inset-inline:auto;inset-inline-start:0;top:calc(100% + 6px);transform:none}}
+@media (hover:none){.infotip-b{width:2.75rem;height:2.75rem}}
 .card{border-radius:var(--radius-panel);border-color:var(--line);box-shadow:none}
 .kpi{border-radius:var(--radius-panel);box-shadow:none}
 /* a soft grey panel for summaries and AI content (focus card, AI brief, calendar) */
@@ -1239,6 +1338,11 @@ main#content{background:var(--surface);margin:0 8px 8px 0;border-radius:0 0 var(
 .focus-figs{display:flex;flex-wrap:wrap;gap:22px}
 .focus-figs>div{display:flex;flex-direction:column;gap:4px}
 .focus-figs b{font-size:var(--type-figure-md-size);font-weight:300;letter-spacing:var(--type-figure-md-track)}
+/* the next-audit card: the audit and its stages on the left, its two figures as tiles in one column on the right */
+.focus-split{display:flex;flex-direction:row;flex-wrap:wrap;gap:16px 28px;align-items:stretch}
+.focus-main{flex:1 1 26rem;min-width:0;display:flex;flex-direction:column;gap:12px}
+.focus-tiles{flex:0 1 16rem;flex-direction:column;flex-wrap:nowrap;gap:10px}
+.focus-tiles>div{flex:1 1 auto;justify-content:center;background:var(--surface);border:1px solid var(--line);border-radius:var(--radius-card);padding:14px 16px}
 .stages{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(90px,1fr))}
 .stages li{display:flex;flex-direction:column;gap:6px;position:relative;font-size:var(--type-body-sm-size);color:var(--muted)}
 .stages li:not(:last-child)::after{content:"";position:absolute;top:6px;left:18px;right:4px;height:3px;border-radius:3px;background:var(--line-2)}
@@ -1428,6 +1532,9 @@ main#content{background:var(--surface);margin:0 8px 8px 0;border-radius:0 0 var(
 /* A1, A2: running text is left-aligned and never hyphenated by the browser ("figures", "audit", "company" stay whole). */
 html,body{text-align:start;hyphens:manual;-webkit-hyphens:manual}
 p,li,dd,td,th,.field.help,.field .help,.page-head .sub,.brief-h,.banner>span{text-align:start;hyphens:manual;-webkit-hyphens:manual}
+/* A1b (owner decision, 2026-12-22): a paragraph of running text in a card or panel is stretched to both edges. Words are still never
+   hyphenated, and labels, list items, table cells and centred empty states keep their own alignment. */
+.card .c-body p:not(.empty *,.dt-empty *),.panel-soft p:not(.empty *),.c-body .field.help{text-align:justify;text-wrap:pretty}
 /* A4: paragraphs space themselves; an empty paragraph takes no room. */
 .card .c-body p+p{margin-top:var(--rhythm-para)}
 p:empty{display:none}
@@ -1619,3 +1726,18 @@ th:hover .col-rs::after,.col-rs:focus-visible::after{opacity:1}
 .pv-fb{border:1px solid var(--line);border-radius:8px;padding:10px 12px;display:flex;flex-direction:column;gap:4px;min-width:0}
 .pv-fb-h{display:flex;justify-content:space-between;gap:8px;align-items:center;flex-wrap:wrap;font-size:var(--type-label-sm-size);font-weight:600}
 .pv-thread{margin:4px 0 0;padding:0 0 0 10px;border-left:2px solid var(--line);display:flex;flex-direction:column;gap:6px;list-style:none}
+/* Framework page, Requirement status card: the donut on the left and its statuses as rows on the right (the shared chart's own legend).
+   The card head already names the chart, so its caption is kept for assistive technology only. */
+.fw-status>.chart{flex:1 1 auto;flex-direction:row;flex-wrap:wrap;align-items:center;justify-content:center;gap:var(--space-4) var(--space-6);position:relative}
+/* a larger ring, and a list no wider than its labels need, so a count sits close to its label */
+.fw-status .donut2{width:200px;height:200px}
+.fw-status>.chart>.chart-cap{position:absolute;top:0;left:0;width:1px;height:1px;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.fw-status>.chart>.chart-body{flex:0 0 auto}
+.fw-status>.chart>.legend{flex:0 1 15rem;gap:0;min-width:0}
+.fw-status>.chart>.legend li{padding:10px 0;border-radius:0;border-bottom:1px dashed var(--line-2)}
+.fw-status>.chart>.legend li:last-child{border-bottom:0}
+/* a ring whose segments show their share in its centre on hover (DonutChart hoverShare) */
+.donut-seg{pointer-events:stroke;cursor:default;transition:stroke-width var(--dur) var(--ease)}
+.donut-seg.hot{stroke-width:18}
+.legend li.hot{background:var(--surface-2)}
+.donut2-c{pointer-events:none}

@@ -72,7 +72,7 @@ Earlier IDs: findings marked fixed in the v0.2 review that have come back say so
 | D2-33 | 🟡 Moderate | Data / Hierarchy | The "#" (connection order) column is 118px wide for one digit, because "order" falls back to the 170px default. Meanwhile the integration name is cut ("Meridian Clo…") and Status and Actions overflow (D2-1). The KPI labels and captions are cut too: "SYNC …", "Connectors need attenti…", "Least privilege, scoped …". "Last sync 4m ago" is fixed text and does not change after "Sync all". | Set `order` to `width: 48` (or drop the column and keep the sort). Shorten the captions ("Need attention", "Scoped per connector"). Compute the last sync time from the data. | features/integrations/IntegrationsModule.tsx:26, :43-46; lib/columnWidths.ts:22 | shots/D/full-integrations-L.png |
 | D2-34 | 🟢 Minor | Consistency | "Degraded" is red (bad) in the KPI pill but amber (warn) in the table and on the connector page. | Use one tone. Warn fits a degraded connector. | features/integrations/IntegrationsModule.tsx:44; features/integrations/IntegrationUI.tsx:76 | shots/D/full-integrations-L.png, integ-detail-L.png |
 
-## API, Webhooks & Custom Tests (`/ws/api`)
+## Developers (`/ws/api`)
 
 | ID | Severity | Area | Finding (what, where, seen how) | Recommendation (concrete fix) | File:line | Evidence |
 |---|---|---|---|---|---|---|

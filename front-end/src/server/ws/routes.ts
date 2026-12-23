@@ -43,8 +43,8 @@ import { ropaRoutes } from "./ropa";
 /** Documents the browser builds from data the person already sees (Statement of Applicability, the cross-framework matrix, a control's
  *  workpaper, a framework's gap report), recorded in the audit log before the file is made, and the module each belongs to. WS3: a table's
  *  rows are exported by the server (exports.ts, POST ws/exports/<dataset>); the "Export selected" kinds (GAP-032, 038, 041, 066), the risk
- *  register's browser-built file and the browser-built RoPA file are gone. The controls documents pass the company's export permission for
- *  Controls (decision D8). */
+ *  register's browser-built file and the browser-built RoPA file are gone. Each document passes the company's export permission for its
+ *  module, Controls or Frameworks (decision D8). */
 const EXPORTS: Record<string, string> = {
   "controls.soa.exported": "controls", "controls.matrix.exported": "controls", "control.workpaper.exported": "controls", "framework.gap.exported": "frameworks",
 };
@@ -59,7 +59,7 @@ export function workspaceRoutes(h: WsHelpers) {
   const exported = wsRoute(h, null, async (d, r, c) => {
     const action = txt(r.body.action, 60); const mod = EXPORTS[action]; if (!mod) invalid("Unknown export.");
     if (!modAllowed(c.actor.role, mod)) refuse("Not permitted.");
-    if (mod === "controls") { const gate = await exportGate(d, r, c, "controls", null); if (gate) return gate; }
+    { const gate = await exportGate(d, r, c, mod, null); if (gate) return gate; } // the company's export permission for the document's module (Controls, Frameworks)
     await d.ws.tx(c.actor, d.now(), async (t) => {
       // the entry's details come from the server's own records, read within the person's scope (GAP-008: an External Auditor's documents
       // count the shared controls only, and a control outside their scope answers as a missing one), never from the browser

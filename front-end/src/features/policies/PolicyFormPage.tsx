@@ -1,3 +1,4 @@
+import { RECORD_TITLE_MAX } from "@/lib/rulesWs";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Empty, FormActions, FormMessage, FormSection, Page, Select } from "@/components/ui";
 import { useLayer } from "@/hooks/useLayer";
@@ -54,7 +55,7 @@ export function PolicyFormPage({ id }: { id?: string }) {
         <form className="rec-form" onSubmit={submit} noValidate>
           {fresh ? <FormMessage kind="note">This policy is published and immutable. Saving creates a new draft version; the published version stays visible in the history until the new one is approved and published.</FormMessage> : null}
           <FormSection n={1} title="Policy" note="What the policy is called and what it says.">
-            <div className="field"><label htmlFor="pl-name">Policy name <Req /></label><input ref={nameRef} className="input" id="pl-name" maxLength={160} value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Remote Working Policy" aria-invalid={!!err && errAt === "name"} aria-describedby={err && errAt === "name" ? "pl-err" : undefined} />
+            <div className="field"><label htmlFor="pl-name">Policy name <Req /></label><input ref={nameRef} className="input" id="pl-name" maxLength={RECORD_TITLE_MAX} value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Remote Working Policy" aria-invalid={!!err && errAt === "name"} aria-describedby={err && errAt === "name" ? "pl-err" : undefined} />
               {errAt === "name" ? <FieldErr id="pl-err" t={err} /> : null}</div>
             <div className="field"><label htmlFor="pl-body">Policy text</label><textarea className="input" id="pl-body" rows={10} maxLength={8000} style={{ resize: "vertical" }} value={body} onChange={(e) => setBody(e.target.value)} /></div>
           </FormSection>

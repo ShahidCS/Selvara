@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Chip, Empty, Icon, StatusChip, Table } from "@/components/ui";
+import { Chip, Empty, Icon, StatusChip, Table, IconAction } from "@/components/ui";
 import { LayerFoot } from "@/components/shell/LayerProvider";
 import { ReasonTicket, reasonTicketWhy } from "@/components/kit/admin/ReasonTicket";
 import { useLayer } from "@/hooks/useLayer";
@@ -83,7 +83,7 @@ export function BillingDetail({ id }: { id: string }) {
                 <td className="r" style={nw}><div className="btngrp no-print" style={{ justifyContent: "flex-end", flexWrap: "nowrap" }}>
                   {iv.status === "Past due"
                     ? <button className="btn btn-secondary sm" aria-label={`Mark ${iv.id} paid (manual override)`} disabled={gate.locked} title={gate.title} onClick={() => fin(iv.id, "markpaid")}><Icon name="check" />Mark paid</button>
-                    : <button className="btn btn-ghost sm" aria-label={`Download ${iv.id} as PDF`} onClick={() => L.toast(`Downloading ${iv.id} (demo)`)}><Icon name="download" />PDF</button>}
+                    : <IconAction icon="download" label="PDF" sm name={`Download ${iv.id} as PDF`} onClick={() => L.toast(`Downloading ${iv.id} (demo)`)} />}
                   <button className="btn btn-ghost sm" aria-label={`More actions for ${iv.id}`} aria-haspopup="menu" onClick={(e) => more(e, iv)}><Icon name="more" /></button>
                 </div></td>
               </tr>

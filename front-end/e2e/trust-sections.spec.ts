@@ -104,7 +104,7 @@ test("approving a request for documents under NDA needs a choice of documents", 
   await expect(p.getByText("Access approved for security@wayne.example")).toBeVisible();
   const acct = p.getByRole("row", { name: /Wayne/ });
   await expect(acct).toContainText("Penetration test summary 2026");
-  await expect(acct).toContainText("NDA pending"); // approving never signs the NDA for them
+  await expect(acct).toContainText("Pending"); // approving never signs the NDA for them
   expect(s.errors).toEqual([]);
   await s.close();
 });

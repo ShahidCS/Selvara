@@ -53,7 +53,8 @@ export function UsersTab({ cid }: { cid: string }) {
     ];
   };
   const cols: DTColumn<User>[] = [
-    { key: "name", header: "User", locked: true, value: (u) => u.name, render: (u) => <><div className="strong">{u.name}</div><div style={{ fontSize: "var(--type-caption-size)", color: "var(--muted)" }}>{u.email}</div></> },
+    { key: "name", header: "User", locked: true, value: (u) => u.name, render: (u) => <span className="strong">{u.name}</span> },
+    { key: "email", header: "Email", value: (u) => u.email, render: (u) => u.email },
     { key: "role", header: "Role", value: (u) => u.role, render: (u) => u.role },
     { key: "country", header: "Location", value: (u) => u.country, render: (u) => u.country },
     { key: "status", header: "Status", value: (u) => u.status, render: (u) => <StatusChip s={u.status} /> },

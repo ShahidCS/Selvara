@@ -39,8 +39,9 @@ test("GAP-004: the gap report's audit entry is the server's count, the same as t
     const r = (await t.get<Record<string, unknown>>("control", "GOV-1"))!; await t.update("control", "GOV-1", { ...r.data, status: "Pass" }, r.version);
   });
   const s = await as(browser, api, jordan.cookie, "/ws/frameworks/iso27001");
-  const btn = s.page.getByRole("button", { name: "Export gap assessment" }); await expect(btn).toBeVisible({ timeout: 30_000 });
-  const [download] = await Promise.all([s.page.waitForEvent("download"), btn.click()]);
+  const btn = s.page.getByRole("button", { name: /^Export / }).first(); await expect(btn).toBeVisible({ timeout: 30_000 });
+  await btn.click(); // the framework's exports are under one Export button
+  const [download] = await Promise.all([s.page.waitForEvent("download"), s.page.getByRole("menuitem", { name: "Gap assessment" }).click()]);
   const file = await (await import("node:fs/promises")).readFile((await download.path())!, "utf8");
   const rows = file.split("\r\n").length - 1; // less the header
   await expect.poll(() => api.store.auditLog.filter((x) => x.action === "framework.gap.exported").map((x) => x.target)).toEqual([expect.stringMatching(new RegExp(`, ${rows} gaps$`))]);

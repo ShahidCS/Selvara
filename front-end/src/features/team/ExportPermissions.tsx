@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Chip, DataTable, Icon, RowActions, Skeleton, StatusChip } from "@/components/ui";
+import { Chip, DataTable, Icon, RowActions, Skeleton, StatusChip, IconAction } from "@/components/ui";
 import { LayerFoot, useLayer } from "@/hooks/useLayer";
 import { apiMessage, utcMin } from "@/components/kit/serverRequests";
 import { EXPORT_ROLE_LABEL, exportChange, rolesText } from "@/lib/exportPolicy";
@@ -29,7 +29,7 @@ export function ExportPermissions({ manage }: { manage: boolean }) {
       <DataTable<svc.ExportModuleRow> id="export-permissions" label="Export permissions" rows={cur.modules} rowKey={(m) => m.id} sizes={[25]} columns={[
         { key: "name", header: "Module", locked: true, value: (m) => m.label, render: (m) => <span className="strong">{m.label}</span> },
         { key: "roles", header: "May export", value: (m) => rolesText(m.roles), render: (m) => <>{rolesText(m.roles)}{pending.some((r) => r.module === m.id) ? <> <Chip cls="warn" icon="clock">Widening waits for approval</Chip></> : null}</> },
-        ...(manage ? [{ key: "act", header: "Actions", render: (m: svc.ExportModuleRow) => <button type="button" className="btn btn-ghost sm" aria-label={`Change who may export ${m.label}`} onClick={() => L.openModal(`Who may export ${m.label}`, (close) => <EditRoles m={m} close={close} />)}><Icon name="edit" />Change</button> }] : []),
+        ...(manage ? [{ key: "act", header: "Actions", render: (m: svc.ExportModuleRow) => <IconAction icon="edit" label="Change" sm name={`Change who may export ${m.label}`} onClick={() => L.openModal(`Who may export ${m.label}`, (close) => <EditRoles m={m} close={close} />)} /> }] : []),
       ]} />
       <div className="sectitle" style={{ marginTop: 20 }}>Step-up before export</div>
       <p className="field help" style={{ margin: "0 0 12px" }}>These exports ask for a fresh code from the person&apos;s authenticator app or a passkey, every time. By default: personal data and the workspace&apos;s own configuration. Adding an export applies at once; taking one off needs a second company admin&apos;s approval.</p>
@@ -78,6 +78,7 @@ const FLAG_CHIP: Record<FlagStatus, [string, string]> = {
 };
 const FlagChip = ({ s }: { s: FlagStatus }) => <Chip cls={FLAG_CHIP[s][0]} icon={FLAG_CHIP[s][1]}>{FLAG_STATUS_TEXT[s]}</Chip>;
 const DECISIONS: FlagDecision[] = ["allow", "refuse", "block-person", "block-company"];
+const DASH = <span style={{ color: "var(--muted)" }}>—</span>;
 const valuesText = (n: number) => `${n} value${n === 1 ? "" : "s"}`;
 
 function FlaggedExports({ cur, manage }: { cur: svc.ExportSettingsView; manage: boolean }) {
@@ -93,11 +94,18 @@ function FlaggedExports({ cur, manage }: { cur: svc.ExportSettingsView; manage: 
         emptyText="No flagged exports. An export refused for a secret-looking value appears here for review."
         columns={[
           { key: "id", header: "Flag", locked: true, nowrap: true, value: (f) => f.id, render: (f) => <span className="strong">{f.id}</span> },
-          { key: "who", header: "Requested by", value: (f) => f.requestedBy, render: (f) => f.requestedBy, sub: (f) => utcMin(f.createdAt) },
-          { key: "export", header: "Export", value: (f) => f.datasetLabel, render: (f) => f.datasetLabel, sub: (f) => `Filters: ${f.filters}` },
-          { key: "found", header: "Found", value: (f) => f.count, render: (f) => `${valuesText(f.count)} that look like secrets`, sub: (f) => locationsText(f.locations, f.count, 3) },
+          { key: "who", header: "Requested by", value: (f) => f.requestedBy, render: (f) => f.requestedBy },
+          { key: "requestedOn", header: "Requested on", nowrap: true, value: (f) => f.createdAt, render: (f) => <span className="num">{utcMin(f.createdAt)}</span> },
+          { key: "export", header: "Export", value: (f) => f.datasetLabel, render: (f) => f.datasetLabel },
+          { key: "filters", header: "Filters", defaultHidden: true, value: (f) => f.filters, render: (f) => f.filters || DASH },
+          { key: "found", header: "Found", value: (f) => f.count, render: (f) => `${valuesText(f.count)} that look like secrets` },
+          { key: "where", header: "Where found", value: (f) => locationsText(f.locations, f.count, 3), render: (f) => locationsText(f.locations, f.count, 3) || DASH },
           { key: "status", header: "Status", value: (f) => FLAG_STATUS_TEXT[f.status], render: (f) => <FlagChip s={f.status} />,
-            sub: (f) => (f.decidedBy ? `${f.decidedBy}, ${utcMin(f.decidedAt ?? 0)}${f.status === "Allowed" && f.allowedUntil ? `; until ${utcMin(f.allowedUntil)}` : ""}${f.note ? `; ${f.note}` : ""}` : f.status.startsWith("Blocked") ? "Refused at once: no decision needed" : "") },
+            sub: (f) => (!f.decidedBy && f.status.startsWith("Blocked") ? "Refused at once: no decision needed" : "") },
+          { key: "decidedBy", header: "Decided by", value: (f) => f.decidedBy ?? "", emptyWhen: (f) => !f.decidedBy, render: (f) => f.decidedBy || DASH },
+          { key: "decidedOn", header: "Decided on", nowrap: true, defaultHidden: true, value: (f) => (f.decidedBy ? f.decidedAt ?? 0 : 0), emptyWhen: (f) => !f.decidedBy, render: (f) => (f.decidedBy ? <span className="num">{utcMin(f.decidedAt ?? 0)}</span> : DASH) },
+          { key: "allowedUntil", header: "Allowed until", nowrap: true, defaultHidden: true, value: (f) => (f.status === "Allowed" && f.allowedUntil ? f.allowedUntil : 0), emptyWhen: (f) => !(f.status === "Allowed" && f.allowedUntil), render: (f) => (f.status === "Allowed" && f.allowedUntil ? <span className="num">{utcMin(f.allowedUntil)}</span> : DASH) },
+          { key: "note", header: "Note", defaultHidden: true, value: (f) => (f.decidedBy ? f.note ?? "" : ""), emptyWhen: (f) => !(f.decidedBy && f.note), render: (f) => (f.decidedBy && f.note) || DASH },
           ...(manage ? [{ key: "act", header: "Actions", render: (f: svc.FlagRow) => (f.status !== "Pending" ? null : f.mine ? <span className="field help" style={{ margin: 0 }}>{OWN_FLAG}</span>
             : <RowActions of={f.id} actions={DECISIONS.map((k) => ({ label: FLAG_DECISIONS[k].label, name: `${FLAG_DECISIONS[k].label}: ${f.id}`, icon: k === "allow" ? "check" : "x", run: () => L.openModal(`${FLAG_DECISIONS[k].label}: ${f.id}`, (close) => <DecideFlag f={f} decision={k} close={close} />) }))} />) }] : []),
         ]} />
@@ -114,8 +122,9 @@ function FlaggedExports({ cur, manage }: { cur: svc.ExportSettingsView; manage: 
         columns={[
           { key: "name", header: "Person", locked: true, value: (p) => p.name, render: (p) => <span className="strong">{p.name}</span> },
           { key: "state", header: "Status", value: () => "Blocked", render: (p) => (p.liftPending ? <Chip cls="warn" icon="clock">Lifting waits for approval</Chip> : <Chip cls="bad" icon="x">Blocked</Chip>) },
-          { key: "by", header: "Blocked by", value: (p) => p.by, render: (p) => p.by, sub: (p) => utcMin(p.at) },
-          { key: "note", header: "Note", value: (p) => p.note ?? "", render: (p) => p.note ?? "" },
+          { key: "by", header: "Blocked by", value: (p) => p.by, render: (p) => p.by },
+          { key: "blockedOn", header: "Blocked on", nowrap: true, value: (p) => p.at, render: (p) => <span className="num">{utcMin(p.at)}</span> },
+          { key: "note", header: "Note", value: (p) => p.note ?? "", render: (p) => p.note || DASH },
           ...(manage ? [{ key: "act", header: "Actions", render: (p: svc.BlockedPerson) => (p.liftPending ? null : p.self ? <span className="field help" style={{ margin: 0 }}>This block is on your own exports: another company admin asks.</span>
             : <button type="button" className="btn btn-ghost sm" aria-label={`Lift block on ${p.name}`} onClick={() => lift("person", p)}><Icon name="unlock" />Lift block</button>) }] : []),
         ]} />
