@@ -63,7 +63,7 @@ export default function RiskGov() {
         <section className="card"><div className="c-body">
           <div style={{ display: "flex", justifyContent: "space-between", gap: 10, flexWrap: "wrap", alignItems: "center", marginBottom: 6 }}><h3 style={{ margin: 0 }}>Register snapshots</h3>
             {admin ? <div className="btngrp"><button className="btn btn-primary sm" onClick={() => snap("approved")}>Snapshot approved</button><button className="btn btn-secondary sm" onClick={() => snap("all")}>Snapshot all</button></div> : null}</div>
-          <div style={{ fontSize: "var(--type-caption-size)", color: "var(--muted)" }}>{API_ON ? "Locked point-in-time copies of the register, sealed with a SHA-256 hash over every score, decision, date and status. Download one to keep it with your audit evidence." : "Locked point-in-time copies with a content hash over every score, decision, date and status."} A snapshot is shared with an auditor only when you share it from that engagement (Audits › Shared with the auditor).</div>
+          <div style={{ fontSize: "var(--type-body-sm-size)", color: "var(--muted)" }}>{API_ON ? "Locked point-in-time copies of the register, sealed with a SHA-256 hash over every score, decision, date and status. Download one to keep it with your audit evidence." : "Locked point-in-time copies with a content hash over every score, decision, date and status."} A snapshot is shared with an auditor only when you share it from that engagement (Audits › Shared with the auditor).</div>
           {admin && live.length ? <p className="field help" role="note" style={{ margin: "6px 0 0", color: "var(--warn-ink)" }}><Icon name="alert" /> {live.length === 1 ? "An external auditor has" : live.length + " external auditors have"} live access ({live.map((a) => a.id).join(", ")}). You are asked to confirm before a snapshot is taken.</p> : null}
           {!admin ? <p className="field help" style={{ margin: "6px 0 0" }}>Read-only: only a company admin can take snapshots.</p> : null}
           {RISK_SNAPSHOTS.length ? RISK_SNAPSHOTS.map((s) => (
@@ -74,7 +74,7 @@ export default function RiskGov() {
           )) : <Empty compact icon="risk" title="No snapshots taken yet" />}
         </div></section>
         <section className="card"><div className="c-body"><h3 style={{ margin: "0 0 2px" }}>Risk acceptances</h3>
-          <div style={{ fontSize: "var(--type-caption-size)", color: "var(--muted)", marginBottom: 6 }}>Acceptance lasts at most 12 months and names the person who recorded it and their role; the residual rating sets the authority it requires. Those ending within 60 days are highlighted; an acceptance that ran out makes the risk Expired.</div>
+          <div style={{ fontSize: "var(--type-body-sm-size)", color: "var(--muted)", marginBottom: 6 }}>Acceptance lasts at most 12 months and names the person who recorded it and their role; the residual rating sets the authority it requires. Those ending within 60 days are highlighted; an acceptance that ran out makes the risk Expired.</div>
           {accs.length ? accs.map((r) => (
             <button key={r.id} className="linkbtn" onClick={() => riskOpenDetail(r.id)} style={row}>
               <span style={{ display: "flex", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}><span className="strong">{r.id} {r.title}</span>{r.status === "Expired" ? <RiskStatusChip s="Expired" /> : expiresSoon(r.acceptance.until) ? <Chip cls="warn" icon="clock">Expires &lt;60d</Chip> : <Chip cls="ok" icon="check">Valid</Chip>}</span>

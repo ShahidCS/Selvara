@@ -349,7 +349,7 @@ a.nav-item{text-decoration:none}
 .pw-toggle:hover{color:var(--ink);background:var(--surface-2)}
 .pw-toggle svg{width:16px;height:16px}
 .pw-toggle.on{color:var(--accent)}
-.auth-reqs{list-style:none;margin:6px 0 12px;padding:0;display:flex;flex-direction:column;gap:6px;font-size:var(--type-caption-size);color:var(--muted)}
+.auth-reqs{list-style:none;margin:6px 0 12px;padding:0;display:flex;flex-direction:column;gap:6px;font-size:var(--type-body-sm-size);color:var(--muted)}
 .auth-reqs li{display:flex;align-items:center;gap:8px;transition:color .2s}
 .auth-reqs li .rq-i{width:16px;height:16px;border-radius:50%;border:1.5px solid var(--line-2);display:inline-flex;align-items:center;justify-content:center;flex:0 0 auto;transition:border-color .2s,background .25s}
 .auth-reqs li .rq-i svg{width:10px;height:10px;color:var(--surface);opacity:0;transform:scale(.3);transition:opacity .16s,transform .3s cubic-bezier(.34,1.56,.64,1)}
@@ -948,7 +948,7 @@ aside#sidebar{background:var(--glass-chrome);-webkit-backdrop-filter:var(--glass
 .ai-badge{display:inline-flex;align-items:center;gap:5px;height:1.375rem;padding:0 9px;border-radius:var(--radius-full);background:var(--c-brand-500);color:#fff;font-size:var(--type-label-sm-size);font-weight:500}
 .ai-badge svg{width:12px;height:12px}
 .aipanel-stmt{font-size:var(--type-headline-md-size);line-height:var(--type-headline-md-lh);font-weight:400;letter-spacing:var(--type-headline-md-track);color:var(--ink)}
-.aipanel-note{font-size:var(--type-caption-size);color:var(--muted)}
+.aipanel-note{font-size:var(--type-body-sm-size);color:var(--muted)}
 .aipanel-foot{display:flex;gap:8px;flex-wrap:wrap}
 .ai-filled{background:var(--accent-weak)!important;border-color:color-mix(in srgb,var(--accent) 40%,transparent)!important}
 /* stepper and timeline */
@@ -984,7 +984,7 @@ aside#sidebar{background:var(--glass-chrome);-webkit-backdrop-filter:var(--glass
 .tl-meta{display:flex;flex-direction:column;align-items:flex-end;gap:2px;font-size:var(--type-caption-size);color:var(--muted)} .tl-meta .mono{font-size:var(--type-caption-size)}
 /* switch and skeleton */
 .sw-row{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:10px 0}
-.sw-txt{display:flex;flex-direction:column;gap:2px;font-size:var(--type-body-sm-size);color:var(--ink)} .sw-hint{font-size:var(--type-caption-size);color:var(--muted)}
+.sw-txt{display:flex;flex-direction:column;gap:2px;font-size:var(--type-body-sm-size);color:var(--ink)} .sw-hint{font-size:var(--type-body-sm-size);color:var(--muted)}
 .sw{position:relative;display:inline-flex;align-items:center;gap:8px;height:28px;min-width:62px;padding:0 10px 0 30px;border:1px solid var(--line-2);border-radius:var(--radius-full);background:var(--surface-3);color:var(--ink-2);font:inherit;font-size:var(--type-label-sm-size);font-weight:600;cursor:pointer;transition:background var(--dur) var(--ease)}
 .sw-knob{position:absolute;inset-inline-start:3px;top:3px;width:20px;height:20px;border-radius:var(--radius-full);background:var(--surface);box-shadow:var(--shadow-sm);transition:transform var(--dur) var(--ease-soft)}
 .sw[aria-checked="true"]{background:var(--c-brand-500);border-color:var(--c-brand-500);color:#fff;padding:0 30px 0 10px}
@@ -1498,7 +1498,7 @@ form:not(.rec-form):not([style*="gap"])>.field+*,form:not(.rec-form):not([style*
 .lb-list [role="option"][data-active]{background:var(--surface-2)}
 .lb-list [role="option"][aria-selected="true"]{font-weight:600}
 .lb-list [role="option"][aria-disabled="true"]{cursor:not-allowed;color:var(--muted)}
-.lb-why{font-size:var(--type-caption-size);color:var(--muted);font-weight:400}
+.lb-why{font-size:var(--type-body-sm-size);color:var(--muted);font-weight:400}
 
 /* ---------- F1-F3: forms ----------
    A field is label -> input -> helper text. Helper text never runs into the next label or section: it keeps --rhythm-help below it.
