@@ -224,14 +224,14 @@ function ReqRow({ fwId, r }: { fwId: string; r: string[] }) {
   return (
     <div className={`fwreq${isOpen ? " open" : ""}${na ? " na" : ""}`}>
       <button type="button" className="fwreq-head" aria-expanded={isOpen} onClick={toggle}>
-        <span className="rh-main"><span className="rh-top"><span className="num strong" style={{ fontSize: ".75rem" }}>{id}</span> <span style={{ fontWeight: 500 }}>{title}</span></span><span className="rh-meta">{meta}</span></span>
+        <span className="rh-main"><span className="rh-top"><span className="num strong" style={{ fontSize: "var(--type-caption-size)" }}>{id}</span> <span style={{ fontWeight: 500 }}>{title}</span></span><span className="rh-meta">{meta}</span></span>
         <ReqStatusPill st={st} /><Icon name="chevd" className="rh-chev" />
       </button>
       {isOpen ? (
         <div className="fwreq-body">
-          <div style={{ fontSize: ".8125rem", color: "var(--ink-2)" }}>{gu || "No guidance recorded."}</div>
+          <div style={{ fontSize: "var(--type-body-sm-size)", color: "var(--ink-2)" }}>{gu || "No guidance recorded."}</div>
           <div className="stack" style={{ gap: 6 }}>
-            <span style={{ fontSize: ".75rem", color: "var(--muted)" }}>Mapped controls ({mc.length})</span>
+            <span style={{ fontSize: "var(--type-caption-size)", color: "var(--muted)" }}>Mapped controls ({mc.length})</span>
             {mc.length ? (
               <ul className="req-list ctrls" style={codeWidth(mc.map((c) => c.id))} aria-label={`Controls mapped to ${id}`}>
                 {mc.map((c) => (
@@ -247,10 +247,10 @@ function ReqRow({ fwId, r }: { fwId: string; r: string[] }) {
                   </li>
                 ))}
               </ul>
-            ) : <span style={{ fontSize: ".75rem", color: "var(--bad-ink)" }}>None — this requirement is not assessed until a control is mapped.</span>}
+            ) : <span style={{ fontSize: "var(--type-caption-size)", color: "var(--bad-ink)" }}>None — this requirement is not assessed until a control is mapped.</span>}
           </div>
-          {mod ? <div style={{ fontSize: ".75rem", color: "var(--warn-ink)" }}>Mapping edited by {mod.by} on <When at={mod.date} />; draft until compliance review.</div> : null}
-          {naRec ? <div style={{ background: "var(--surface-2)", borderRadius: 8, padding: "8px 12px", fontSize: ".8125rem", color: "var(--ink-2)" }}>Not applicable: {naRec.reason} ({naRec.by}, <When at={naRec.date} />)</div> : null}
+          {mod ? <div style={{ fontSize: "var(--type-caption-size)", color: "var(--warn-ink)" }}>Mapping edited by {mod.by} on <When at={mod.date} />; draft until compliance review.</div> : null}
+          {naRec ? <div style={{ background: "var(--surface-2)", borderRadius: 8, padding: "8px 12px", fontSize: "var(--type-body-sm-size)", color: "var(--ink-2)" }}>Not applicable: {naRec.reason} ({naRec.by}, <When at={naRec.date} />)</div> : null}
           {history || !whyCannotRequest() ? <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
             {history ? <button className="btn btn-ghost sm" onClick={() => openActivity(L, "fw-req", `${fwId}:${id}`, `${id} mappings`)} aria-label={`Activity of requirement ${id}`}><Icon name="log" />Activity</button> : null}
             {/* WS4, phase 4c: evidence for the requirement itself (an external auditor too, for their engagement's framework) */}
@@ -273,7 +273,7 @@ function ReqRow({ fwId, r }: { fwId: string; r: string[] }) {
                   <button className="btn btn-secondary sm" onClick={toggleNA}>Mark not applicable</button>
                 </div>
               )}
-              {err[id] ? <div role="alert" style={{ color: "var(--bad-ink)", fontSize: ".75rem", fontWeight: 600 }}>{err[id]}</div> : null}
+              {err[id] ? <div role="alert" style={{ color: "var(--bad-ink)", fontSize: "var(--type-label-sm-size)", fontWeight: 600, display: "flex", gap: 5, alignItems: "center" }}><Icon name="alert" style={{ flex: "0 0 auto" }} /><span>{err[id]}</span></div> : null}
             </div>
           ) : null}
         </div>

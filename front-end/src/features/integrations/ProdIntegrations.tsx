@@ -103,7 +103,7 @@ function ConnectionList() {
             : <Empty icon="ext" title="No connections yet">Set up a connector above. Each one is read-only and is approved by a second admin before it reads anything.</Empty>}
         </div></div>
         {runs.length ? <div className="card"><div className="c-head"><h2>Recent syncs</h2></div><div className="c-body" style={{ padding: "8px 14px" }}>
-          <ul style={{ margin: 0, paddingLeft: 18, fontSize: ".8125rem", color: "var(--ink-2)", display: "flex", flexDirection: "column", gap: 3 }}>
+          <ul style={{ margin: 0, paddingLeft: 18, fontSize: "var(--type-body-sm-size)", color: "var(--ink-2)", display: "flex", flexDirection: "column", gap: 3 }}>
             {runs.slice(0, 10).map((r: Conn) => <li key={r.id}><span className="num">{r.when}</span> {connections.find((c: Conn) => c.id === r.conn)?.label ?? r.conn}: {r.ok ? `${r.pass} pass, ${r.fail} fail, ${r.needs} need data` : `failed: ${r.error}`} ({r.by})</li>)}
           </ul></div></div> : null}
       </div>
@@ -127,9 +127,9 @@ function SetupForm({ c }: { c: Conn }) {
   };
   return (
     <div className="card"><div className="c-head"><h2>Set up {c.name}</h2></div><div className="c-body fields-cap" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-      <ol style={{ margin: 0, paddingLeft: 20, fontSize: ".8125rem", lineHeight: 1.55, display: "flex", flexDirection: "column", gap: 6, overflowWrap: "anywhere" }}>{c.instructions.map((s: string, i: number) => <li key={i}>{s}</li>)}</ol>
+      <ol style={{ margin: 0, paddingLeft: 20, fontSize: "var(--type-body-sm-size)", lineHeight: "var(--type-body-sm-lh)", display: "flex", flexDirection: "column", gap: 6, overflowWrap: "anywhere" }}>{c.instructions.map((s: string, i: number) => <li key={i}>{s}</li>)}</ol>
       {c.externalId ? <div className="field"><label htmlFor="int-ext">External id (for the role&apos;s trust policy)</label><div style={{ display: "flex", gap: 8 }}><input className="input num" id="int-ext" readOnly value={c.externalId} /><IconAction icon="copy" label="Copy" sm onClick={() => copy(c.externalId)} /></div></div> : null}
-      {c.jwk ? <div className="field"><label htmlFor="int-jwk">Public key for Okta (JSON)</label><div style={{ display: "flex", gap: 8, alignItems: "flex-start" }}><textarea className="input num" id="int-jwk" readOnly rows={3} value={c.jwk} style={{ fontSize: ".75rem" }} /><IconAction icon="copy" label="Copy" sm onClick={() => copy(c.jwk)} /></div><p className="field help">Selvara keeps the matching private key sealed; it is never shown.</p></div> : null}
+      {c.jwk ? <div className="field"><label htmlFor="int-jwk">Public key for Okta (JSON)</label><div style={{ display: "flex", gap: 8, alignItems: "flex-start" }}><textarea className="input num" id="int-jwk" readOnly rows={3} value={c.jwk} style={{ fontSize: "var(--type-caption-size)" }} /><IconAction icon="copy" label="Copy" sm onClick={() => copy(c.jwk)} /></div><p className="field help">Selvara keeps the matching private key sealed; it is never shown.</p></div> : null}
       {c.verify ? <div><a className="btn btn-primary" href={c.verify.url}><Icon name="access" />{c.verify.label}</a><p className="field help">You return here afterwards. Selvara keeps only what the provider says about your organisation, never your password.</p></div> : null}
       {c.verified ? <p className="field help" style={{ margin: 0 }}><Chip cls="ok" icon="check">Organisation confirmed</Chip> by {c.verified.by}, {c.verified.at}{c.verified.config ? `: ${Object.values(c.verified.config).join(", ")}` : ""}</p> : null}
       {choices.length > 1 ? <div className="field"><label htmlFor="int-inst">Installation</label><Select id="int-inst" value={pick} onChange={(e) => setPick(e.target.value)}>{choices.map((ch) => <option key={ch.id} value={ch.id}>{ch.label} (installation {ch.id})</option>)}</Select></div> : null}
@@ -138,7 +138,7 @@ function SetupForm({ c }: { c: Conn }) {
           <input className="input" id={`int-${f.key}`} required aria-required="true" placeholder={f.example} value={v[f.key] ?? ""} onChange={(e) => setV({ ...v, [f.key]: e.target.value })} aria-describedby={`int-${f.key}-help`} autoComplete="off" spellCheck={false} />
           <p className="field help" id={`int-${f.key}-help`}>{f.help}</p></div>
       ))}
-      {err ? <p className="field help" role="alert" style={{ color: "var(--bad-ink)" }}>{err}</p> : null}
+      {err ? <p className="field help errmsg" role="alert"><Icon name="alert" /><span>{err}</span></p> : null}
       <div className="btngrp"><button className="btn btn-primary" disabled={busy || c.status === "Pending approval" || (needsSignIn && !c.verified)} onClick={go}><Icon name="check" />{busy ? "Testing…" : c.status === "Pending approval" ? "Waiting for approval" : "Test and request approval"}</button></div>
       <p className="field help" style={{ margin: 0 }}>Selvara makes one small read to test the connection. Nothing is read regularly until a second admin approves.</p>
     </div></div>
@@ -174,8 +174,8 @@ function ConnectionPage({ id }: { id: string }) {
       <div className="scroll" style={{ flex: "1 1 auto" }}><div style={{ display: "flex", flexDirection: "column", gap: 14, paddingRight: 2 }}>
         <ApprovalsPanel prefix="integration." title="Connection approvals (second admin)" />
         {setup ? <SetupForm c={c} /> : null}
-        {c.status === "Disconnected" ? <div className="card" style={{ boxShadow: "none", background: "var(--surface-2)" }}><div className="c-body" style={{ padding: "10px 14px", fontSize: ".8125rem" }}>Disconnected by {c.disconnectedBy}: {c.disconnectReason}. Its account list was erased.</div></div> : null}
-        {c.lastError ? <div className="card" style={{ boxShadow: "none", background: "var(--bad-bg)", borderColor: "transparent" }}><div className="c-body" role="alert" style={{ padding: "10px 14px", fontSize: ".8125rem", color: "var(--bad-ink)" }}>The last sync failed: {c.lastError}</div></div> : null}
+        {c.status === "Disconnected" ? <div className="card" style={{ boxShadow: "none", background: "var(--surface-2)" }}><div className="c-body" style={{ padding: "10px 14px", fontSize: "var(--type-body-sm-size)" }}>Disconnected by {c.disconnectedBy}: {c.disconnectReason}. Its account list was erased.</div></div> : null}
+        {c.lastError ? <div className="card" style={{ boxShadow: "none", background: "var(--bad-bg)", borderColor: "transparent" }}><div className="c-body" role="alert" style={{ padding: "10px 14px", fontSize: "var(--type-body-sm-size)", color: "var(--bad-ink)", display: "flex", flexDirection: "row", gap: 8, alignItems: "center" }}><Icon name="alert" style={{ flex: "0 0 auto" }} /><span>The last sync failed: {c.lastError}</span></div></div> : null}
         <div className="card"><div className="c-head"><h2>Details</h2></div><div className="c-body"><dl className="meta-grid">
           <dt>Reads</dt><dd>{c.scope}</dd><dt>Set up by</dt><dd>{c.createdBy}</dd><dt>Approved by</dt><dd>{c.approvedBy ?? "—"}</dd><dt>Connected</dt><dd>{c.connected || "—"}</dd><dt>Last sync</dt><dd>{c.lastSync}</dd>
           {Object.keys(c.counts ?? {}).length ? <><dt>Last read</dt><dd>{Object.entries(c.counts).map(([k, n]) => `${n} ${n === 1 ? String(k).replace(/ies$/, "y").replace(/s$/, "") : k}`).join(", ")}</dd></> : null}
@@ -183,11 +183,11 @@ function ConnectionPage({ id }: { id: string }) {
         {c.checks.length ? <div className="card"><div className="c-head"><h2>Checks</h2></div><div className="c-body" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
           {c.checks.map((t: Conn) => (
             <div key={t.id} style={{ border: "1px solid var(--line)", borderRadius: 10, padding: "10px 12px" }}>
-              <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}><ResultChip r={t.result} /><span className="strong">{t.name}</span><span style={{ fontSize: ".75rem", color: "var(--muted)", marginLeft: "auto" }}>{t.id} · {t.last}</span></div>
-              {t.note ? <div style={{ fontSize: ".8125rem", color: "var(--ink-2)", marginTop: 4 }}>{t.note}</div> : null}
-              {t.items?.length && t.result === "Fail" ? <ul style={{ margin: "6px 0 0", paddingLeft: 18, fontSize: ".75rem", color: "var(--ink-2)" }}>{t.items.map((it: Conn, i: number) => <li key={i}>{it.item}</li>)}</ul> : null}
+              <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}><ResultChip r={t.result} /><span className="strong">{t.name}</span><span style={{ fontSize: "var(--type-caption-size)", color: "var(--muted)", marginLeft: "auto" }}>{t.id} · {t.last}</span></div>
+              {t.note ? <div style={{ fontSize: "var(--type-body-sm-size)", color: "var(--ink-2)", marginTop: 4 }}>{t.note}</div> : null}
+              {t.items?.length && t.result === "Fail" ? <ul style={{ margin: "6px 0 0", paddingLeft: 18, fontSize: "var(--type-caption-size)", color: "var(--ink-2)" }}>{t.items.map((it: Conn, i: number) => <li key={i}>{it.item}</li>)}</ul> : null}
               <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center", marginTop: 8 }}>
-                <span style={{ fontSize: ".75rem", color: "var(--muted)" }}>Controls:</span>
+                <span style={{ fontSize: "var(--type-caption-size)", color: "var(--muted)" }}>Controls:</span>
                 {t.controls.map((ctl: string) => <span key={ctl} className="tag" style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>{ctl}<button className="icon-btn" style={{ width: 20, height: 20 }} aria-label={`Unlink ${ctl}`} onClick={() => unlink(t, ctl)}><Icon name="x" /></button></span>)}
                 <IconAction icon="plus" label="Link control" sm name={`Link a control to: ${t.name}`} onClick={() => link(t)} />
               </div>
@@ -199,7 +199,7 @@ function ConnectionPage({ id }: { id: string }) {
             tabs={[{ key: "nomfa", label: "No MFA", match: (a: Conn) => a.status === "Active" && a.mfa === false }, { key: "admin", label: "Admins", match: (a: Conn) => a.admin }, { key: "unmatched", label: "Not matched", match: (a: Conn) => !a.member }]} />
         </div></div> : null}
         {runs.some((r: Conn) => r.conn === c.id) ? <div className="card"><div className="c-head"><h2>Sync history</h2></div><div className="c-body" style={{ padding: "8px 14px" }}>
-          <ul style={{ margin: 0, paddingLeft: 18, fontSize: ".8125rem", color: "var(--ink-2)" }}>{runs.filter((r: Conn) => r.conn === c.id).slice(0, 15).map((r: Conn) => <li key={r.id}><span className="num">{r.when}</span> {r.ok ? `${r.pass} pass, ${r.fail} fail, ${r.needs} need data` : `failed: ${r.error}`} ({r.by})</li>)}</ul>
+          <ul style={{ margin: 0, paddingLeft: 18, fontSize: "var(--type-body-sm-size)", color: "var(--ink-2)" }}>{runs.filter((r: Conn) => r.conn === c.id).slice(0, 15).map((r: Conn) => <li key={r.id}><span className="num">{r.when}</span> {r.ok ? `${r.pass} pass, ${r.fail} fail, ${r.needs} need data` : `failed: ${r.error}`} ({r.by})</li>)}</ul>
         </div></div> : null}
       </div></div>
     </Page>

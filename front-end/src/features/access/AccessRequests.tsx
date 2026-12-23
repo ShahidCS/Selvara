@@ -44,7 +44,7 @@ export function AccessRequests({ canAct }: { canAct: boolean }) {
           { label: "Approve", icon: "check", name: `Approve ${r.id}`, whyNot: why, run: () => decide(r, "Approved") },
           { label: "Deny", icon: "x", name: `Deny ${r.id}`, whyNot: why, run: () => decide(r, "Denied") },
         ]} />
-      ) : <span style={{ color: "var(--muted)", fontSize: ".75rem" }}>Read-only</span>) : null;
+      ) : <span style={{ color: "var(--muted)", fontSize: "var(--type-caption-size)" }}>Read-only</span>) : null;
     } },
   ];
   return (

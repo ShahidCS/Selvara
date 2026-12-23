@@ -139,7 +139,7 @@ export function AuditDetail({ id }: { id: string }) {
           {API_ON && a.access?.auditor ? <p className="field help" style={{ margin: "0 0 8px" }}>{a.access.auditor}, {a.access.from} to {a.access.until}{a.access.endedAt ? ` (${a.access.revokeReason ? "revoked" : "ended"} ${a.access.endedAt} by ${a.access.endedBy}${a.access.revokeReason ? `: ${a.access.revokeReason}` : ""})` : ""}.{a.frozenAt ? ` Populations frozen ${String(a.frozenAt).slice(0, 10)} by ${a.frozenBy}.` : ""}</p> : null}
           <AssignedAuditors L={L} a={a} canManage={canManage} manageWhy={manageWhy} />
           {API_ON && a.snapshots?.length ? <div style={{ margin: "0 0 10px" }}><div className="sectitle" style={{ margin: "0 0 6px" }}>Risk register snapshots shared with the auditor</div>
-            {a.snapshots.map((s: any) => <div key={s.id} style={{ display: "flex", gap: 8, alignItems: "center", fontSize: ".8125rem" }}><span className="num strong">{s.id}</span> {s.at} · {s.count} risks · SHA-256 {s.hash}
+            {a.snapshots.map((s: any) => <div key={s.id} style={{ display: "flex", gap: 8, alignItems: "center", fontSize: "var(--type-body-sm-size)" }}><span className="num strong">{s.id}</span> {s.at} · {s.count} risks · SHA-256 {s.hash}
               <button className="btn btn-ghost sm" {...dis(svc.whyCannotReadSnapshot())} onClick={() => attempt(L, async () => { downloadText(safeFileName(`${s.id}.json`), await svc.sharedSnapshot(id, s.id)); })}>Download</button></div>)}</div> : null}
           {canManage ? (
             <>

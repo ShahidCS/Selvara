@@ -33,7 +33,7 @@ function CheckHeadForm({ close }: { close: () => void }) {
       <p className="field help" style={{ marginTop: 0 }}>Each export ends with the chain head it was taken from (entry number and hash). Enter them to check that the platform log still contains that entry with that hash. The check is recorded in the platform log.</p>
       <div className="field"><label htmlFor="alh-n">Entry number</label><input className="input num" id="alh-n" inputMode="numeric" autoComplete="off" value={n} onChange={(e) => { setN(e.target.value); setErr(""); setOut(null); }} aria-describedby="alh-err" /></div>
       <div className="field"><label htmlFor="alh-hash">Hash (SHA-256, 64 characters)</label><input className="input num" id="alh-hash" autoComplete="off" spellCheck={false} value={hash} onChange={(e) => { setHash(e.target.value); setErr(""); setOut(null); }} aria-describedby="alh-err" /></div>
-      <p className="field help" id="alh-err" role="alert" style={{ color: "var(--bad-ink)", display: err ? "block" : "none" }}>{err}</p>
+      <p className="field help errmsg" id="alh-err" role="alert" style={{ display: err ? "flex" : "none" }}><Icon name="alert" /><span>{err}</span></p>
       {out ? <p className="field help" role="status" style={{ display: "flex", gap: 6, color: good ? "var(--ok-ink)" : "var(--bad-ink)" }}><Icon name={good ? "check" : "alert"} />{out}</p> : null}
       <LayerFoot>
         <button className="btn btn-secondary" onClick={close}>Close</button>
@@ -88,7 +88,7 @@ function LogView({ tabs }: { tabs: React.ReactNode }) {
         <p className="field help" id="all-help" role="status" style={{ margin: 0, flex: "1 1 240px" }}>{bad ? "The first day must be on or before the last day." : rows ? `${shown} entr${shown === 1 ? "y" : "ies"} shown, newest first${ranged ? `, ${days.from || "the start"} to ${days.to || "today"} (UTC)` : ", all days"}${next !== null ? "; older entries below" : ""}. Search and filters apply to the entries shown.` : ""}</p>
       </form>
       <div className="c-body flush scroll" style={{ padding: 0 }}>
-        {err ? <p role="alert" style={{ padding: 12, color: "var(--bad-ink)" }}>{err}</p> : null}
+        {err ? <p className="errmsg errmsg-inherit" role="alert" style={{ padding: 12 }}><Icon name="alert" /><span>{err}</span></p> : null}
         {rows ? <DataTable<svc.PlatformAuditEntry> id="platform-audit-api" label="Platform audit log" rows={rows} rowKey={(e) => String(e.seq)} columns={cols} searchText={(e) => `${e.actor} ${e.action} ${e.target}`}
           filters={[{ key: "action", label: "Action", options: Array.from(new Set(rows.map((e) => e.action.split(".").slice(0, 2).join(".")))).sort(), get: (e) => e.action.split(".").slice(0, 2).join(".") }]} />
           : err ? null : <Skeleton />}

@@ -70,8 +70,8 @@ export function ChainView({ ok, onVerify, can }: { ok: boolean; onVerify: () => 
         <div className="c-body" style={{ display: "flex", flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 12 }}>
           <Icon name={ok ? "check" : "alert"} style={{ color: ok ? "var(--ok-ink)" : "var(--bad-ink)" }} />
           <div style={{ flex: "1 1 240px", minWidth: 0 }}>
-            <div style={{ fontWeight: 600, fontSize: ".9375rem", color: ok ? "var(--ok-ink)" : "var(--bad-ink)" }} role="status">{ok ? "Chain intact" : "Chain broken — tampering detected"}</div>
-            <div style={{ fontSize: ".8125rem", color: "var(--ink-2)", overflowWrap: "anywhere" }}>{WS_AUDIT.length} entries sealed. Anchored head: <span className="num">{wsLastHash()}</span></div>
+            <div style={{ fontWeight: 600, fontSize: "var(--type-title-lg-size)", color: ok ? "var(--ok-ink)" : "var(--bad-ink)" }} role="status">{ok ? "Chain intact" : "Chain broken — tampering detected"}</div>
+            <div style={{ fontSize: "var(--type-body-sm-size)", color: "var(--ink-2)", overflowWrap: "anywhere" }}>{WS_AUDIT.length} entries sealed. Anchored head: <span className="num">{wsLastHash()}</span></div>
           </div>
           <button className="btn btn-primary sm" disabled={!can} onClick={onVerify}><Icon name="check" />Verify chain</button>
         </div>
@@ -80,7 +80,7 @@ export function ChainView({ ok, onVerify, can }: { ok: boolean; onVerify: () => 
       <CheckHead can={can} />
       <CheckCheckpoint can={can} />
       <div className="panels" style={{ gridTemplateColumns: "1.5fr 1fr", alignItems: "stretch" }}>
-        <div className="card"><div className="c-head"><h2>How the chain of evidence works</h2></div><div className="c-body"><ul style={{ margin: 0, paddingLeft: 18, lineHeight: 1.7, color: "var(--ink-2)", fontSize: ".8125rem" }}>
+        <div className="card"><div className="c-head"><h2>How the chain of evidence works</h2></div><div className="c-body"><ul style={{ margin: 0, paddingLeft: 18, lineHeight: 1.7, color: "var(--ink-2)", fontSize: "var(--type-body-sm-size)" }}>
           <li>Each workspace event records the time, actor, action, target and category, and the GDPR Article 30 processing activity it belongs to.</li>
           <li>Each entry is sealed by hashing its fields plus the previous entry&apos;s hash, so any later edit or deletion breaks every hash after it.</li>
           <li>The log is append-only. Verifying walks the chain from the genesis hash to the newest entry and checks that it is the head the log keeps, so removing the newest entries is detected too.</li>
@@ -100,7 +100,7 @@ export function ChainView({ ok, onVerify, can }: { ok: boolean; onVerify: () => 
                 <td>{linkOk(l, i) ? <Chip cls="ok" icon="check">Sealed</Chip> : <Chip cls="bad" icon="x">Broken</Chip>}</td>
                 <td className="num" style={{ color: "var(--muted)" }}><When at={entryInstant(l)} stack /></td>
                 <td className="strong" style={{ whiteSpace: "nowrap" }}>{l.actor}</td><td className="num">{l.action}</td><td>{l.target}</td>
-                <td className="num" title={l.prev} style={{ color: "var(--muted)", fontSize: ".75rem" }}>{short(l.prev)}</td><td className="num" title={l.hash} style={{ fontSize: ".75rem" }}>{short(l.hash)}</td>
+                <td className="num" title={l.prev} style={{ color: "var(--muted)", fontSize: "var(--type-caption-size)" }}>{short(l.prev)}</td><td className="num" title={l.hash} style={{ fontSize: "var(--type-caption-size)" }}>{short(l.hash)}</td>
               </tr>
             ))}
           </Table>

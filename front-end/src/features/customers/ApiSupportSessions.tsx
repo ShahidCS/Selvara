@@ -19,7 +19,7 @@ export function ApiSupportSessions() {
   const [data, setData] = useState<Awaited<ReturnType<typeof svc.getPlatformSupport>> | null>(null); const [err, setErr] = useState("");
   useEffect(() => { let on = true; svc.getPlatformSupport().then((x) => { if (on) { setData(x); setErr(""); } }, (e) => { if (on) setErr(apiMessage(e, "Could not load support access")); }); return () => { on = false; }; }, [v]);
   const end = async () => { try { await svc.closeSession(); bumpData(); L.toast("Support session ended"); } catch (x) { L.toast(apiMessage(x, "Could not end the session"), false); } };
-  if (err) return <p role="alert" style={{ color: "var(--bad-ink)" }}>{err}</p>;
+  if (err) return <p className="errmsg errmsg-inherit" role="alert"><Icon name="alert" /><span>{err}</span></p>;
   if (!data) return <Skeleton />;
   if (data.session) return <Session s={data.session} end={end} />;
   const cols: DTColumn<svc.LiveGrant>[] = [
@@ -49,11 +49,11 @@ function OpenForm({ g, close }: { g: svc.LiveGrant; close: () => void }) {
   };
   return (
     <form onSubmit={go} noValidate>
-      <p style={{ margin: "0 0 12px", lineHeight: 1.5 }}>Read-only. It ends after the duration you choose, or when the grant ends at {utcMin(g.expiresAt)}, whichever comes first. {g.name} sees your name, reason, ticket and every view in its audit log.</p>
+      <p style={{ margin: "0 0 12px", lineHeight: "var(--type-body-md-lh)" }}>Read-only. It ends after the duration you choose, or when the grant ends at {utcMin(g.expiresAt)}, whichever comes first. {g.name} sees your name, reason, ticket and every view in its audit log.</p>
       <div className="field"><label htmlFor="ss-reason">Reason (at least {ELEVATION_REASON_MIN} characters)</label><textarea className="input" id="ss-reason" data-focus rows={3} maxLength={300} style={{ resize: "vertical" }} value={reason} onChange={(e) => { setReason(e.target.value); setErr(""); }} aria-invalid={!!err} aria-describedby="ss-err" /></div>
       <div className="field"><label htmlFor="ss-ticket">Ticket</label><input className="input" id="ss-ticket" maxLength={13} autoComplete="off" placeholder="SUP-1234" value={ticket} onChange={(e) => { setTicket(e.target.value); setErr(""); }} aria-invalid={!!err} aria-describedby="ss-err" /></div>
       <div className="field"><Segmented<string> label="Duration" value={minutes} onChange={setMinutes} options={DURATIONS.map((m) => ({ value: m, label: `${m} minutes` }))} /></div>
-      <p className="field help" id="ss-err" role="alert" style={{ color: "var(--bad-ink)", display: err ? "block" : "none" }}>{err}</p>
+      <p className="field help errmsg" id="ss-err" role="alert" style={{ display: err ? "flex" : "none" }}><Icon name="alert" /><span>{err}</span></p>
       <div className="btngrp" style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 12 }}>
         <button type="button" className="btn btn-secondary" onClick={close}>Cancel</button>
         <button type="submit" className="btn btn-primary" disabled={busy}>Open session</button>
@@ -75,7 +75,7 @@ function Session({ s, end }: { s: svc.SupportSession; end: () => void }) {
         <button className="btn btn-secondary sm" onClick={end}>End session</button>
       </div>
       <div className="seg" role="tablist" style={{ marginBottom: 12 }}>{PARTS.map((x) => <button key={x[0]} role="tab" aria-selected={what === x[0]} onClick={() => setPart(x[0])}>{x[1]}</button>)}</div>
-      {err ? <p role="alert" style={{ color: "var(--bad-ink)" }}>{err}</p> : !view ? <Skeleton /> : <Part v={view} />}
+      {err ? <p className="errmsg errmsg-inherit" role="alert"><Icon name="alert" /><span>{err}</span></p> : !view ? <Skeleton /> : <Part v={view} />}
     </>
   );
 }

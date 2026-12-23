@@ -60,14 +60,14 @@ export function OnboardForm({ close }: { close: () => void }) {
       <div className="field" style={{ marginTop: 12 }}><label id="oModsLbl">Modules to enable</label>
         <div id="oMods" role="group" aria-labelledby="oModsLbl" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "4px 14px", marginTop: 4 }}>
           {svc.PLAN_MODULES.map((m, i) => (
-            <label key={m} htmlFor={`om-${i}`} style={{ display: "flex", alignItems: "center", gap: 7, fontSize: ".8125rem", padding: "3px 0", cursor: "pointer" }}>
+            <label key={m} htmlFor={`om-${i}`} style={{ display: "flex", alignItems: "center", gap: 7, fontSize: "var(--type-body-sm-size)", padding: "3px 0", cursor: "pointer" }}>
               <input type="checkbox" id={`om-${i}`} checked={mods.includes(m)} onChange={(x) => setMods(x.target.checked ? mods.concat([m]) : mods.filter((y) => y !== m))} /><span>{m}</span>
             </label>
           ))}
         </div>
       </div>
       <div className={cls("oReason")} style={{ marginTop: 12 }}><label htmlFor="oReason">Reason for onboarding, at least {ELEV_REASON_MIN} characters (recorded in the audit log)<Req /></label><textarea className="input" {...fp("oReason")} maxLength={300} value={reason} onChange={(x) => { setReason(x.target.value); clear("oReason"); }} />{msg("oReason")}</div>
-      {Object.keys(errs).length ? <p className="field help" role="alert" style={{ marginTop: 10, color: "var(--bad-ink)" }}>Check the {Object.keys(errs).length === 1 ? "highlighted field" : Object.keys(errs).length + " highlighted fields"} above.</p> : null}
+      {Object.keys(errs).length ? <p className="field help errmsg" role="alert" style={{ marginTop: 10 }}><Icon name="alert" /><span>Check the {Object.keys(errs).length === 1 ? "highlighted field" : Object.keys(errs).length + " highlighted fields"} above.</span></p> : null}
       <LayerFoot><button className="btn btn-secondary" onClick={close}>Cancel</button><button className="btn btn-primary" onClick={submit} disabled={gate.locked} title={gate.title}><Icon name="plus" />Create customer</button></LayerFoot>
     </>
   );

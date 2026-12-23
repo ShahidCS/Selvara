@@ -42,7 +42,7 @@ export function ApiBilling({ param }: { param?: string | null }) {
     return (
       <Page mod="billing" title={acc?.company} back={{ href: "/admin/billing", label: "Billing" }}>
         <ServerElevationBanner s={s} />
-        {err ? <p role="alert" style={{ color: "var(--bad-ink)" }}>{err}</p> : !b ? <Skeleton />
+        {err ? <p className="errmsg errmsg-inherit" role="alert"><Icon name="alert" /><span>{err}</span></p> : !b ? <Skeleton />
           : !acc ? <Empty icon="billing" title="No billing account">This company has no billing account yet.</Empty> : <AccountDetail b={b} acc={acc} lock={lock} />}
       </Page>
     );
@@ -63,7 +63,7 @@ export function ApiBilling({ param }: { param?: string | null }) {
       <div className="card" data-tour="billing-table" style={{ marginTop: 12 }}>
         <div className="c-head"><div className="seg" role="tablist" aria-label="Billing views" data-tour="billing-views">{VIEWS.map((x) => <button key={x[0]} role="tab" aria-selected={view === x[0]} onClick={() => setView(x[0])}>{x[1]}</button>)}</div></div>
         <div className="c-body scroll">
-          {err ? <p role="alert" style={{ color: "var(--bad-ink)" }}>{err}</p> : !b ? <Skeleton />
+          {err ? <p className="errmsg errmsg-inherit" role="alert"><Icon name="alert" /><span>{err}</span></p> : !b ? <Skeleton />
             : view === "invoices" ? <Invoices b={b} rows={b.invoices} lock={lock} />
             : view === "ledger" ? <Ledger b={b} rows={b.entries} />
             : view === "plans" ? <PlanRequests b={b} lock={lock} />
@@ -168,8 +168,8 @@ function Ledger({ b, rows }: { b: api.Billing; rows: api.Entry[] }) {
     { key: "type", header: "Entry", value: (e) => e.type, render: (e) => <>{e.type === "unmatched" ? <Chip cls="warn" icon="alert">Received, not applied</Chip> : <Chip cls={e.type === "payment" || e.type === "markpaid" ? "ok" : e.type === "writeoff" || e.type === "void" ? "bad" : "info"} icon={e.type === "payment" || e.type === "markpaid" ? "check" : "dot"}>{ENTRY_LABEL[e.type] ?? e.type}</Chip>}</> },
     { key: "review", header: "Needs review", value: (e) => e.review ?? "", emptyWhen: (e) => !e.review, render: (e) => (e.review ? <span style={{ color: "var(--warn-ink)" }}>{e.review}</span> : DASH) },
     { key: "amount", header: "Amount", align: "end", value: (e) => e.amount, render: (e) => <span className="num">{minorMoney(e.amount, e.currency)}</span> },
-    { key: "by", header: "By", value: (e) => e.by, render: (e) => <span style={{ fontSize: ".8125rem" }}>{e.by}</span> },
-    { key: "reason", header: "Reason", value: (e) => e.reason, defaultHidden: true, render: (e) => <span style={{ fontSize: ".8125rem" }}>{e.reason}</span> },
+    { key: "by", header: "By", value: (e) => e.by, render: (e) => <span style={{ fontSize: "var(--type-body-sm-size)" }}>{e.by}</span> },
+    { key: "reason", header: "Reason", value: (e) => e.reason, defaultHidden: true, render: (e) => <span style={{ fontSize: "var(--type-body-sm-size)" }}>{e.reason}</span> },
     { key: "ticket", header: "Ticket", nowrap: true, value: (e) => e.ticket ?? "", defaultHidden: true, emptyWhen: (e) => !e.ticket, render: (e) => (e.ticket ? <span className="num">{e.ticket}</span> : DASH) },
   ];
   if (!rows.length) return <Empty icon="log" title="No ledger entries yet">Payments, credits, refunds, write-offs and voids are recorded here, each with who, why and the ticket.</Empty>;
@@ -187,7 +187,7 @@ function PlanRequests({ b, lock }: { b: api.Billing; lock?: string }) {
         const acc = b.accounts.find((a) => a.tenantId === r.tenantId);
         return (
           <div key={r.id} className="listrow" style={{ display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap" }}>
-            <div style={{ flex: "1 1 280px" }}><span className="strong">{acc?.company ?? r.company ?? "Company"}</span>: {acc?.plan ?? "?"} → <b>{r.plan}</b><div style={{ fontSize: ".75rem", color: "var(--muted)" }}>Asked by {r.byName ?? "a company admin"}, {utcMin(r.at)}</div></div>
+            <div style={{ flex: "1 1 280px" }}><span className="strong">{acc?.company ?? r.company ?? "Company"}</span>: {acc?.plan ?? "?"} → <b>{r.plan}</b><div style={{ fontSize: "var(--type-caption-size)", color: "var(--muted)" }}>Asked by {r.byName ?? "a company admin"}, {utcMin(r.at)}</div></div>
             <div className="btngrp">
               <button className="btn btn-ghost sm" disabled={!!lock} title={lock} aria-label={`Accept plan change to ${r.plan} for ${acc?.company ?? ""}`} onClick={() => L.openModal(`Accept ${r.plan} for ${acc?.company ?? ""}`, (close) => <PlanDecide id={r.id} accept close={close} />)}><Icon name="check" />Accept</button>
               <button className="btn btn-ghost sm" disabled={!!lock} title={lock} aria-label={`Decline plan change to ${r.plan} for ${acc?.company ?? ""}`} onClick={() => L.openModal(`Decline ${r.plan} for ${acc?.company ?? ""}`, (close) => <PlanDecide id={r.id} accept={false} close={close} />)}><Icon name="x" />Decline</button>
@@ -236,7 +236,7 @@ function AddOnForm({ acc, id, name, on, price, close }: { acc: api.Account; id: 
         ? `Billed from the company's next invoice${price !== undefined ? ` at ${minorMoney(price, "USD")} a month` : ""}. Its company admins can then add their own vendor questions, asked in every questionnaire sent from then on.`
         : "Not billed from the company's next invoice. The company's questions are kept but no longer added to questionnaires, and they cannot be changed. Questionnaires already sent keep theirs."}</p>
       <ReasonTicket p="ao" reason={reason} setReason={(x) => { setReason(x); setErr(""); }} ticket={ticket} setTicket={(x) => { setTicket(x); setErr(""); }} />
-      <p className="field help" role="alert" style={{ color: "var(--bad-ink)", display: err ? "block" : "none" }}>{err}</p>
+      <p className="field help errmsg" role="alert" style={{ display: err ? "flex" : "none" }}><Icon name="alert" /><span>{err}</span></p>
       <LayerFoot><button className="btn btn-secondary" onClick={close}>Cancel</button><button className={`btn ${on ? "btn-primary" : "btn-danger"}`} disabled={busy} onClick={go}>{on ? "Turn on" : "Turn off"}</button></LayerFoot>
     </>
   );
@@ -252,7 +252,7 @@ function PlanDecide({ id, accept, close }: { id: string; accept: boolean; close:
     <>
       <p style={{ marginTop: 0 }}>{accept ? "The new plan applies from the company's next billing period; nothing is charged pro rata." : "The company keeps its plan. Its admins see your reason."}</p>
       <div className="field"><label htmlFor="pd-reason">Reason (at least 10 characters)</label><textarea className="input" id="pd-reason" data-focus rows={3} maxLength={300} value={reason} onChange={(e) => { setReason(e.target.value); setErr(""); }} aria-describedby="pd-err" /></div>
-      <p className="field help" id="pd-err" role="alert" style={{ color: "var(--bad-ink)", display: err ? "block" : "none" }}>{err}</p>
+      <p className="field help errmsg" id="pd-err" role="alert" style={{ display: err ? "flex" : "none" }}><Icon name="alert" /><span>{err}</span></p>
       <LayerFoot><button className="btn btn-secondary" onClick={close}>Cancel</button><button className="btn btn-primary" disabled={busy} onClick={go}>{accept ? "Accept" : "Decline"}</button></LayerFoot>
     </>
   );
@@ -306,7 +306,7 @@ function PriceForm({ b, close }: { b: api.Billing; close: () => void }) {
           <input className="input num" id={`pf-addon-${id}`} type="number" min={0} max={1000000} step="0.01" inputMode="decimal" value={extras[id]} onChange={(e) => { setExtras({ ...extras, [id]: e.target.value }); setErr(""); }} style={{ width: 160 }} /></div>
       ))}
       <ReasonTicket p="pf" reason={reason} setReason={(x) => { setReason(x); setErr(""); }} ticket={ticket} setTicket={(x) => { setTicket(x); setErr(""); }} />
-      <p className="field help" role="alert" style={{ color: "var(--bad-ink)", display: err ? "block" : "none" }}>{err}</p>
+      <p className="field help errmsg" role="alert" style={{ display: err ? "flex" : "none" }}><Icon name="alert" /><span>{err}</span></p>
       <LayerFoot><button className="btn btn-secondary" onClick={close}>Cancel</button><button className="btn btn-primary" disabled={busy} onClick={go}>Send for approval</button></LayerFoot>
     </>
   );
@@ -351,7 +351,7 @@ function AccountForm({ b, acc, close }: { b: api.Billing; acc?: api.Account; clo
       <div className="field"><label htmlFor="ba-addr">Billing address</label><textarea className="input" id="ba-addr" rows={2} maxLength={300} value={f.address} onChange={(e) => set("address", e.target.value)} /></div>
       {!acc ? <div className="field"><label htmlFor="ba-trial">Trial days (0 to 90; invoicing starts after the trial)</label><input className="input num" id="ba-trial" type="number" min={0} max={90} value={f.trialDays} onChange={(e) => set("trialDays", Number(e.target.value))} style={{ width: 120 }} /></div> : null}
       <ReasonTicket p="ba" reason={f.reason} setReason={(x) => set("reason", x)} ticket={f.ticket} setTicket={(x) => set("ticket", x)} />
-      <p className="field help" role="alert" style={{ color: "var(--bad-ink)", display: err ? "block" : "none" }}>{err}</p>
+      <p className="field help errmsg" role="alert" style={{ display: err ? "flex" : "none" }}><Icon name="alert" /><span>{err}</span></p>
       <LayerFoot><button className="btn btn-secondary" onClick={close}>Cancel</button><button className="btn btn-primary" disabled={busy} onClick={go}>{acc ? "Save changes" : "Set up account"}</button></LayerFoot>
     </>
   );
@@ -369,7 +369,7 @@ function IssueForm({ b, close }: { b: api.Billing; close: () => void }) {
   if (out) return (
     <>
       <p style={{ marginTop: 0 }}>{out.issued.length ? `Issued: ${out.issued.join(", ")}.` : "No invoice was due."}</p>
-      {out.skipped.length ? <><div className="sectitle">Not issued</div><ul style={{ margin: 0, paddingLeft: 18, fontSize: ".8125rem" }}>{out.skipped.map((x) => <li key={x}>{x}</li>)}</ul></> : null}
+      {out.skipped.length ? <><div className="sectitle">Not issued</div><ul style={{ margin: 0, paddingLeft: 18, fontSize: "var(--type-body-sm-size)" }}>{out.skipped.map((x) => <li key={x}>{x}</li>)}</ul></> : null}
       <p className="field help">{out.mail ? `${out.emailed} of ${out.issued.length} emailed to the billing contacts. Any not emailed can be sent again from the Invoices list.` : "Email is not set up for the platform yet, so nothing was emailed: send the invoices from the Invoices list (Download) or with a payment link."}</p>
       <LayerFoot><button className="btn btn-primary" onClick={close}>Done</button></LayerFoot>
     </>
@@ -379,7 +379,7 @@ function IssueForm({ b, close }: { b: api.Billing; close: () => void }) {
       <p style={{ marginTop: 0 }}>Issues each account&apos;s invoices for the periods that start on or before this day, with today&apos;s applied exchange rate and the tax of its country locked in. Accounts on trial start after their trial.</p>
       <div className="field"><label htmlFor="iss-upto">Invoice periods starting up to</label><input className="input num" id="iss-upto" type="date" value={upTo} onChange={(e) => { setUpTo(e.target.value); setErr(""); }} style={{ width: 180 }} /></div>
       <p className="field help">{due.length ? `Due: ${due.map((a) => a.company).join(", ")}.` : "No account has a period starting by then."}</p>
-      <p className="field help" role="alert" style={{ color: "var(--bad-ink)", display: err ? "block" : "none" }}>{err}</p>
+      <p className="field help errmsg" role="alert" style={{ display: err ? "flex" : "none" }}><Icon name="alert" /><span>{err}</span></p>
       <LayerFoot><button className="btn btn-secondary" onClick={close}>Cancel</button><button className="btn btn-primary" disabled={busy || !due.length} onClick={go}>Issue invoices</button></LayerFoot>
     </>
   );
@@ -411,7 +411,7 @@ function FinanceForm({ b, inv, kind, close }: { b: api.Billing; inv: api.Invoice
       {kind === "refund" && inv.providerPaid ? <p className="field help">Card payments are refunded through the payment provider; the rest is a ledger entry you pay back by bank transfer.</p> : null}
       <ReasonTicket p="fin" reason={reason} setReason={(x) => { setReason(x); setErr(""); }} ticket={ticket} setTicket={(x) => { setTicket(x); setErr(""); }} />
       <p className="field help" style={{ display: "flex", gap: 6, alignItems: "center" }}><Icon name={second ? "clock" : "check"} />{second ? `A second platform super admin approves this (${kind === "writeoff" ? "every write-off" : kind === "void" ? "every void" : `above USD ${b.thresholdUsd.toLocaleString("en-US")}${alone ? ", counting what was already applied alone on this invoice" : ""}`}). The server makes the final check.` : `You can apply this yourself (USD ${b.thresholdUsd.toLocaleString("en-US")} or less).`}</p>
-      <p className="field help" role="alert" style={{ color: "var(--bad-ink)", display: err ? "block" : "none" }}>{err}</p>
+      <p className="field help errmsg" role="alert" style={{ display: err ? "flex" : "none" }}><Icon name="alert" /><span>{err}</span></p>
       <LayerFoot><button className="btn btn-secondary" onClick={close}>Cancel</button><button className={"btn " + (kind === "void" || kind === "writeoff" ? "btn-danger" : "btn-primary")} disabled={busy} onClick={go}>{second ? "Send for approval" : KIND_LABEL[kind]}</button></LayerFoot>
     </>
   );

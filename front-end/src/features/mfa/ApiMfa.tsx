@@ -43,7 +43,7 @@ export function ApiMfa() {
       <div className="card" data-tour="mfa-admins">
         <div className="c-head"><div className="seg" role="tablist" aria-label="MFA reset views" data-tour="mfa-views">{[["admins", "Company admins"], ["requests", "Requests"], ["history", "History"]].map((x) => <button key={x[0]} role="tab" aria-selected={view === x[0]} onClick={() => setView(x[0])}>{x[1]}</button>)}</div></div>
         <div className="c-body scroll">
-          {err ? <p role="alert" style={{ color: "var(--bad-ink)" }}>{err}</p> : !d ? <Skeleton />
+          {err ? <p className="errmsg errmsg-inherit" role="alert"><Icon name="alert" /><span>{err}</span></p> : !d ? <Skeleton />
             : view === "requests" ? <MfaRequests />
             : view === "history" ? (history.length ? <History rows={history} /> : <Empty icon="check" title="No resets yet">Decided, withdrawn and expired requests are listed here.</Empty>)
             : d.admins.length ? (
@@ -62,7 +62,7 @@ function History({ rows }: { rows: Req[] }) {
     { key: "at", header: "Requested", value: (r) => r.at, render: (r) => <span className="num">{utcMin(r.at)}</span> },
     { key: "person", header: "Admin", value: (r) => r.person, locked: true, render: (r) => <span className="strong">{r.person}</span> },
     { key: "company", header: "Company", value: (r) => r.company, render: (r) => r.company },
-    { key: "reason", header: "Reason", value: (r) => r.reason, render: (r) => <span style={{ fontSize: ".8125rem" }}>{r.reason}</span> },
+    { key: "reason", header: "Reason", value: (r) => r.reason, render: (r) => <span style={{ fontSize: "var(--type-body-sm-size)" }}>{r.reason}</span> },
     { key: "ticket", header: "Ticket", value: (r) => r.ticket, render: (r) => <span className="num">{r.ticket}</span> },
     { key: "by", header: "Asked by", value: (r) => r.requestedBy, render: (r) => r.requestedBy },
     { key: "named", header: "Approver", value: (r) => r.named, render: (r) => r.named },
@@ -85,14 +85,14 @@ function RequestForm({ d, a, close }: { d: Data; a: Admin; close: () => void }) 
   };
   return (
     <>
-      <p style={{ marginTop: 0, lineHeight: 1.5 }}>This asks to reset multi-factor authentication for <b>{a.person}</b> ({a.email}), {a.role} of {a.company}. Nothing changes until the named platform super admin approves.</p>
+      <p style={{ marginTop: 0, lineHeight: "var(--type-body-md-lh)" }}>This asks to reset multi-factor authentication for <b>{a.person}</b> ({a.email}), {a.role} of {a.company}. Nothing changes until the named platform super admin approves.</p>
       <div className="sectitle" style={{ marginTop: 0 }}>Effects when approved</div>
-      <ul style={{ margin: "0 0 12px", paddingLeft: 18, fontSize: ".8125rem", lineHeight: 1.6 }}>{EFFECTS.map((x) => <li key={x}>{x}</li>)}</ul>
+      <ul style={{ margin: "0 0 12px", paddingLeft: 18, fontSize: "var(--type-body-sm-size)", lineHeight: "var(--type-body-sm-lh)" }}>{EFFECTS.map((x) => <li key={x}>{x}</li>)}</ul>
       <fieldset style={{ border: 0, padding: 0, margin: 0 }}><legend className="sectitle">Identity checks (all three required)</legend>
         {d.checks.map((c, i) => (
           <label key={c} className="listrow" style={{ display: "flex", gap: 8, alignItems: "flex-start", cursor: "pointer", marginBottom: 6 }}>
             <input type="checkbox" data-focus={i === 0 ? true : undefined} style={{ marginTop: 3 }} checked={checks.includes(c)} onChange={(e) => setChecks(e.target.checked ? [...checks, c] : checks.filter((x) => x !== c))} />
-            <span style={{ fontSize: ".8125rem" }}>{CHECK_TEXT[c] ?? c}</span>
+            <span style={{ fontSize: "var(--type-body-sm-size)" }}>{CHECK_TEXT[c] ?? c}</span>
           </label>
         ))}
       </fieldset>
@@ -104,7 +104,7 @@ function RequestForm({ d, a, close }: { d: Data; a: Admin; close: () => void }) 
       <div className="field"><label htmlFor="mr-named">Named second approver</label>
         <SelectList className="select" id="mr-named" value={named} onChange={(e) => setNamed(e.target.value)} disabled={!approvers.length}>{approvers.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</SelectList>
         <span className="help">{approvers.length ? "A platform super admin other than you and the person being reset. The request expires in 24 hours." : "No eligible approver."}</span></div>
-      <p className="field help" role="alert" style={{ color: "var(--bad-ink)", display: err ? "block" : "none" }}>{err}</p>
+      <p className="field help errmsg" role="alert" style={{ display: err ? "flex" : "none" }}><Icon name="alert" /><span>{err}</span></p>
       <LayerFoot><button className="btn btn-secondary" onClick={close}>Cancel</button><button className="btn btn-primary" disabled={busy || !approvers.length} onClick={go}><Icon name="shieldcheck" />Request reset</button></LayerFoot>
     </>
   );

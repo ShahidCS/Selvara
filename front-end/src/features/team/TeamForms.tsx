@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Listbox } from "@/components/ui";
+import { Listbox, Icon } from "@/components/ui";
 import { useLayer } from "@/hooks/useLayer";
 import { LayerFoot } from "@/components/shell/LayerProvider";
 import { sodMessage } from "@/lib/approvalFlow";
@@ -27,7 +27,7 @@ export function ApproverForm({ close }: { close: () => void }) {
   return (
     <>
       <div className="field"><label htmlFor="ta-name">Approver <Req /></label><input className="input" id="ta-name" data-focus maxLength={80} placeholder="e.g. N. Kim (Engineering)" value={name} onChange={(e) => setName(e.target.value)} aria-invalid={err} aria-describedby={err ? "ta-err" : undefined} /></div>
-      <p className="field help" id="ta-err" role="alert" style={{ color: "var(--bad-ink)", display: err ? "block" : "none" }}>Name is required.</p>
+      <p className="field help errmsg" id="ta-err" role="alert" style={{ display: err ? "flex" : "none" }}><Icon name="alert" /><span>Name is required.</span></p>
       <LayerFoot><button className="btn btn-secondary" onClick={close}>Cancel</button><button className="btn btn-primary" onClick={submit}>Add</button></LayerFoot>
     </>
   );

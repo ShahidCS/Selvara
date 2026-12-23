@@ -18,7 +18,7 @@ export function ApiRetention() {
   const v = useData(); const L = useLayer();
   const [rows, setRows] = useState<svc.RetentionView[] | null>(null); const [err, setErr] = useState("");
   useEffect(() => { let on = true; svc.getRetention().then((x) => { if (on) { setRows(x); setErr(""); } }, (e) => { if (on) setErr(apiMessage(e, "Could not load the retention settings")); }); return () => { on = false; }; }, [v]);
-  if (err) return <p role="alert" style={{ color: "var(--bad-ink)" }}>{err}</p>;
+  if (err) return <p className="errmsg errmsg-inherit" role="alert"><Icon name="alert" /><span>{err}</span></p>;
   if (!rows) return <Skeleton />;
   return (
     <div style={{ maxWidth: 960, display: "flex", flexDirection: "column", gap: 12 }}>
@@ -62,7 +62,7 @@ function Change({ t, close }: { t: svc.RetentionView; close: () => void }) {
       <p style={{ margin: "0 0 10px" }}><strong>{t.label}</strong>, kept for {span(t.months)}.</p>
       <div className="field"><label htmlFor="rt-m">Keep for (months, at least {t.floor})</label><input className="input num" id="rt-m" data-focus type="number" min={t.floor} max={MAX_RETENTION_MONTHS} value={months} onChange={(e) => { setMonths(e.target.value); setErr(""); }} /></div>
       <div className="field"><label htmlFor="rt-why">Reason (at least {MIN_REASON} characters)</label><textarea className="input" id="rt-why" rows={3} maxLength={300} style={{ resize: "vertical" }} value={reason} onChange={(e) => { setReason(e.target.value); setErr(""); }} aria-invalid={!!err} aria-describedby={err ? "rt-err" : undefined} /></div>
-      <p className="field help" id="rt-err" role="alert" style={{ color: "var(--bad-ink)", display: err ? "block" : "none" }}>{err}</p>
+      <p className="field help errmsg" id="rt-err" role="alert" style={{ display: err ? "flex" : "none" }}><Icon name="alert" /><span>{err}</span></p>
       <LayerFoot><button className="btn btn-secondary" onClick={close}>Cancel</button><button className="btn btn-primary" disabled={busy} onClick={go}>Save</button></LayerFoot>
     </>
   );
@@ -80,7 +80,7 @@ function Hold({ t, action, close }: { t: svc.RetentionView; action: "hold" | "re
     <>
       <p style={{ margin: "0 0 10px" }}><strong>{t.label}</strong>, {action === "release" && t.hold ? `on legal hold placed by ${t.hold.by}` : `kept for ${span(t.months)}`}.</p>
       <div className="field"><label htmlFor="rh-why">Reason (at least {MIN_REASON} characters)</label><textarea className="input" id="rh-why" data-focus rows={3} maxLength={300} style={{ resize: "vertical" }} placeholder={action === "hold" ? "For example: litigation notice, regulator inquiry" : "Why the hold is no longer needed"} value={reason} onChange={(e) => { setReason(e.target.value); setErr(""); }} aria-invalid={!!err} aria-describedby={err ? "rh-err" : undefined} /></div>
-      <p className="field help" id="rh-err" role="alert" style={{ color: "var(--bad-ink)", display: err ? "block" : "none" }}>{err}</p>
+      <p className="field help errmsg" id="rh-err" role="alert" style={{ display: err ? "flex" : "none" }}><Icon name="alert" /><span>{err}</span></p>
       <p className="field help">{action === "hold" ? "Takes effect at once. Releasing it later needs a company admin other than you." : "A company admin other than you and the one who placed it must approve. Until then the hold stays."}</p>
       <LayerFoot><button className="btn btn-secondary" onClick={close}>Cancel</button><button className={`btn ${action === "hold" ? "btn-danger" : "btn-primary"}`} disabled={busy} onClick={go}>{action === "hold" ? "Place hold" : "Request release"}</button></LayerFoot>
     </>

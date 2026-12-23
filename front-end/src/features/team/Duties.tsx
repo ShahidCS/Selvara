@@ -18,7 +18,7 @@ export function Duties() {
   const v = useData(); const L = useLayer();
   const [info, setInfo] = useState<svc.DutiesInfo | null>(null); const [err, setErr] = useState("");
   useEffect(() => { let on = true; svc.duties().then((x) => { if (on) { setInfo(x); setErr(""); } }, (e) => { if (on) setErr(apiMessage(e, "Could not load the duties")); }); return () => { on = false; }; }, [v]);
-  if (err) return <p role="alert" style={{ color: "var(--bad-ink)" }}>{err}</p>;
+  if (err) return <p className="errmsg errmsg-inherit" role="alert"><Icon name="alert" /><span>{err}</span></p>;
   if (!info) return <Skeleton rows={4} />;
   const remove = async (m: svc.MemberDuties, duty: string) => {
     try { await svc.changeDuty(m.id, duty, false, ""); bumpData(); L.toast(`${m.name} no longer holds ${label(duty)}`); }
@@ -47,12 +47,12 @@ export function Duties() {
               ))}
             </div>
             {m.inactive.map((x) => (
-              <div key={x.duty} style={{ marginTop: 6, fontSize: ".8125rem" }}>
+              <div key={x.duty} style={{ marginTop: 6, fontSize: "var(--type-body-sm-size)" }}>
                 <Chip cls="bad" icon="alert">Not in force</Chip> {label(x.duty)}: {x.why}
                 {!m.me ? <button className="btn btn-ghost sm" onClick={() => remove(m, x.duty)}>Remove</button> : null}
               </div>
             ))}
-            {m.pending ? <div style={{ marginTop: 6, fontSize: ".8125rem" }}><Chip cls="warn" icon="clock">Pending</Chip> {m.pending.requestedBy} asked to add {label(m.pending.duty)}; another admin decides (Requests).</div> : null}
+            {m.pending ? <div style={{ marginTop: 6, fontSize: "var(--type-body-sm-size)" }}><Chip cls="warn" icon="clock">Pending</Chip> {m.pending.requestedBy} asked to add {label(m.pending.duty)}; another admin decides (Requests).</div> : null}
           </li>
         ))}
       </ul>
@@ -92,7 +92,7 @@ function AddDuty({ info, m, close }: { info: svc.DutiesInfo; m: svc.MemberDuties
       <p className="field help" id="duty-help">{def?.help}</p>
       <div className="field"><label htmlFor="duty-reason">Reason{def?.privileged ? ` (at least ${REASON_MIN} characters)` : " (optional)"}</label>
         <textarea className="input" id="duty-reason" rows={3} maxLength={300} value={reason} onChange={(e) => { setReason(e.target.value); setErr(""); }} aria-invalid={!!err} aria-describedby="duty-help duty-err" /></div>
-      <p className="field help" id="duty-err" role="alert" style={{ color: "var(--bad-ink)", display: err ? "block" : "none" }}>{err}</p>
+      <p className="field help errmsg" id="duty-err" role="alert" style={{ display: err ? "flex" : "none" }}><Icon name="alert" /><span>{err}</span></p>
       <LayerFoot>
         <button className="btn btn-secondary" onClick={close}>Cancel</button>
         <button className="btn btn-primary" disabled={busy || !duty} onClick={go}>{def?.privileged ? "Request" : "Add duty"}</button>

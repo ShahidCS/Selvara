@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Chip, Segmented, Skeleton } from "@/components/ui";
+import { Chip, Segmented, Skeleton, Icon } from "@/components/ui";
 import { apiMessage } from "@/components/kit/serverRequests";
 import { useLayer } from "@/hooks/useLayer";
 import { TYPE_GROUPS, SURFACE_LABEL, SURFACE_TYPES, UPLOAD_SURFACES } from "@/lib/uploadPolicy";
@@ -19,7 +19,7 @@ export function UploadLimit({ manage }: { manage: boolean }) {
     const mb = Number(v); if (!cur || mb === cur.maxMb) return;
     try { await svc.setUploadLimit(mb); await load(); L.toast(`Upload limit: ${mb} MB`); } catch (e) { L.toast(apiMessage(e, "Could not change the upload limit"), false); await load(); }
   };
-  if (err) return <p role="alert" style={{ color: "var(--bad-ink)" }}>{err}</p>;
+  if (err) return <p className="errmsg errmsg-inherit" role="alert"><Icon name="alert" /><span>{err}</span></p>;
   if (!cur) return <Skeleton />;
   const sizes = Array.from({ length: cur.max - cur.min + 1 }, (_, i) => String(cur.min + i));
   const scanned = cur.scanner === "configured";

@@ -67,7 +67,7 @@ export default function MyTasks({ role }: { role: string }) {
             ) : null}
             {a.acks.length ? (
               <>
-                <h3 style={{ fontSize: ".8125rem", margin: "12px 16px 0", color: "var(--muted)" }}>Policies to acknowledge</h3>
+                <h3 style={{ fontSize: "var(--type-body-sm-size)", margin: "12px 16px 0", color: "var(--muted)" }}>Policies to acknowledge</h3>
                 <ul style={{ listStyle: "none", margin: 0, padding: "0 16px" }} aria-label="Policies to acknowledge">
                   {a.acks.map((t) => (
                     <li key={t.id} className="task-row">

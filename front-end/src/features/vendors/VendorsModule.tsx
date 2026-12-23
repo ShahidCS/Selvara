@@ -91,7 +91,7 @@ function VendorsList() {
                     <td>{r.cat}</td>
                     <td>{r.crit}</td>
                     <td>{r.data ? <span style={{ color: "var(--warn-ink)" }}>Yes</span> : "No"}</td>
-                    <td style={{ fontSize: ".8125rem" }}>{r.reason}</td>
+                    <td style={{ fontSize: "var(--type-body-sm-size)" }}>{r.reason}</td>
                     <td>{r.requester}</td>
                     <td style={{ whiteSpace: "nowrap" }}><When at={r.at} /></td>
                     <td className="r"><div style={{ display: "flex", flexWrap: "wrap", gap: 4, justifyContent: "flex-end" }}>

@@ -164,7 +164,7 @@ function OverdueSetting() {
           <button type="button" className="btn btn-secondary" onClick={() => void save(time)}>Save time</button>
         </div>
       ) : null}
-      <p className="field help" id="er-overdue-err" role="alert" style={{ color: "var(--bad-ink)", display: err ? "block" : "none", margin: "4px 0 0" }}>{err}</p>
+      <p className="field help errmsg" id="er-overdue-err" role="alert" style={{ display: err ? "flex" : "none", margin: "4px 0 0" }}><Icon name="alert" /><span>{err}</span></p>
       <p className="field help" id="er-overdue-help">In the company&apos;s time zone ({zone ? zone.replace(/_/g, " ") : "UTC: none is set in Team & Rules"}). Applies to requests made, or given a new due date, after the change; existing requests keep their deadline.</p>
     </div>
   );

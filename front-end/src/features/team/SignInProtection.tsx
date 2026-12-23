@@ -41,7 +41,7 @@ export function SignInProtection({ manage }: { manage: boolean }) {
           <button type="submit" className="btn btn-secondary">Save</button>
         </form>
       ) : null}
-      <p className="field help" id="lk-err" role="alert" style={{ color: "var(--bad-ink)", display: cerr ? "block" : "none", marginTop: 6 }}>{cerr}</p>
+      <p className="field help errmsg" id="lk-err" role="alert" style={{ display: cerr ? "flex" : "none", marginTop: 6 }}><Icon name="alert" /><span>{cerr}</span></p>
 
       <div className="sectitle" style={{ marginTop: 20 }}>Trusted office networks</div>
       <p className="field help" style={{ margin: "0 0 8px" }}>Sign-ins from these addresses are never blocked for repeated failures and skip the extra check, so one mistyping script cannot lock out a whole office. Accounts still lock and MFA still applies. Adding a network needs approval from a different company admin; removing one is immediate. Your current address is <span className="num">{clientIp()}</span>.</p>
@@ -63,7 +63,7 @@ export function SignInProtection({ manage }: { manage: boolean }) {
           <button type="submit" className="btn btn-secondary">Request</button>
         </form>
       ) : null}
-      <p className="field help" id="tn-err" role="alert" style={{ color: "var(--bad-ink)", display: err ? "block" : "none", marginTop: 6 }}>{err}</p>
+      <p className="field help errmsg" id="tn-err" role="alert" style={{ display: err ? "flex" : "none", marginTop: 6 }}><Icon name="alert" /><span>{err}</span></p>
     </>
   );
 }

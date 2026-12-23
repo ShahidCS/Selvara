@@ -14,7 +14,7 @@ export default function EvidenceUpload({ qid, file, onPick, hint }: { qid: strin
       <input ref={ref} type="file" hidden {...uploadAccept("vendor-portal")} aria-label={`Evidence file for ${qid}`}
         onChange={(e) => { const f = e.target.files && e.target.files[0]; if (f) onPick(f); e.target.value = ""; }} />
       <UploadHint surface="vendor-portal" maxBytes={VENDOR_UPLOAD_RULE.maxBytes} compact />
-      {hint ? <span style={{ fontSize: ".75rem", color: "var(--muted)" }}>Suggested: {hint}</span> : null}
+      {hint ? <span style={{ fontSize: "var(--type-caption-size)", color: "var(--muted)" }}>Suggested: {hint}</span> : null}
       {file ? <span className={"chip " + cls} role="status" style={{ height: "auto", minHeight: 22, whiteSpace: "normal", padding: "3px 8px" }}><Icon name={file.status === "clean" ? "check" : file.status === "blocked" ? "x" : "clock"} />{text}</span> : null}
     </div>
   );

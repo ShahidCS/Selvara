@@ -33,7 +33,7 @@ export function ApiPurge({ s }: { s: ElevationState }) {
           : <button className="btn btn-secondary sm" disabled={!!lock || early || p.pending} title={lock ?? (p.pending ? "A request is waiting for approval" : early ? "The first 30 days are report-only" : undefined)} onClick={() => L.openModal("Switch deletion on", (close) => <On close={close} />)}><Icon name="play" />Switch deletion on</button>) : null}</div></div>
       <div className="c-body" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
         <p className="field help" style={{ margin: 0 }}>Runs every day. It deletes company records past their retention period (Team &amp; Rules, Retention) and never touches a kind of record under a legal hold. For its first 30 days it only reports; after that, deleting needs a second super admin to approve. Audit log entries are counted, never deleted.</p>
-        {err ? <p role="alert" style={{ margin: 0, color: "var(--bad-ink)" }}>{err}</p> : !p ? <Skeleton /> : (
+        {err ? <p className="errmsg errmsg-inherit" role="alert" style={{ margin: 0 }}><Icon name="alert" /><span>{err}</span></p> : !p ? <Skeleton /> : (
           <>
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
               {on ? <Chip cls="warn" icon="trash">Deleting</Chip> : <Chip cls="ok" icon="eye">Report only</Chip>}
@@ -49,7 +49,7 @@ export function ApiPurge({ s }: { s: ElevationState }) {
                 <Table cols={[{ t: "Run" }, { t: "Mode" }, { t: "Past their period", r: true }, { t: "Deleted", r: true }, { t: "Files", r: true }, { t: "" }]}>
                   {p.runs.slice(0, 14).map((x) => (
                     <tr key={x.id}>
-                      <td className="num" style={{ fontSize: ".75rem" }}>{utcMin(x.at)}</td>
+                      <td className="num" style={{ fontSize: "var(--type-caption-size)" }}>{utcMin(x.at)}</td>
                       <td>{x.mode === "delete" ? <Chip cls="warn" icon="trash">Delete</Chip> : <Chip cls="" icon="eye">Report</Chip>}</td>
                       <td className="num r">{x.due}</td>
                       <td className="num r">{x.deleted}</td>
@@ -71,7 +71,7 @@ export function ApiPurge({ s }: { s: ElevationState }) {
 function Run({ id }: { id: string }) {
   const [r, setR] = useState<Report | null>(null); const [err, setErr] = useState("");
   useEffect(() => { let on = true; apiFetch<Report>(`/admin/purge/runs/${encodeURIComponent(id)}`).then((x) => { if (on) setR(x); }, (e) => { if (on) setErr(apiMessage(e, "Could not load the run")); }); return () => { on = false; }; }, [id]);
-  if (err) return <p role="alert" style={{ color: "var(--bad-ink)" }}>{err}</p>;
+  if (err) return <p className="errmsg errmsg-inherit" role="alert"><Icon name="alert" /><span>{err}</span></p>;
   if (!r) return <Skeleton />;
   const rows = r.companies.flatMap((c) => Object.entries(c.kinds).filter(([, k]) => k.due > 0 || k.held).map(([kind, k]) => ({ c, kind, k })));
   return (
@@ -109,7 +109,7 @@ function On({ close }: { close: () => void }) {
     <>
       <div className="field"><label htmlFor="pg-reason">Reason (at least {MIN} characters)</label><textarea className="input" id="pg-reason" data-focus rows={3} maxLength={300} style={{ resize: "vertical" }} placeholder="For example: 30 days of reports reviewed with compliance" value={reason} onChange={(e) => { setReason(e.target.value); setErr(""); }} aria-invalid={!!err} aria-describedby={err ? "pg-err" : undefined} /></div>
       <div className="field"><label htmlFor="pg-ticket">Ticket</label><input className="input num" id="pg-ticket" maxLength={12} placeholder="PRIV-123" value={ticket} onChange={(e) => { setTicket(e.target.value); setErr(""); }} /></div>
-      <p className="field help" id="pg-err" role="alert" style={{ color: "var(--bad-ink)", display: err ? "block" : "none" }}>{err}</p>
+      <p className="field help errmsg" id="pg-err" role="alert" style={{ display: err ? "flex" : "none" }}><Icon name="alert" /><span>{err}</span></p>
       <p className="field help">Once a second super admin approves, the next daily run deletes what is past its period. Deleted records cannot be restored except from backups.</p>
       <LayerFoot><button className="btn btn-secondary" onClick={close}>Cancel</button><button className="btn btn-danger" disabled={busy} onClick={go}>Ask to switch on</button></LayerFoot>
     </>
@@ -127,7 +127,7 @@ function Off({ close }: { close: () => void }) {
   return (
     <>
       <div className="field"><label htmlFor="pg-off">Reason (at least {MIN} characters)</label><textarea className="input" id="pg-off" data-focus rows={3} maxLength={300} style={{ resize: "vertical" }} placeholder="For example: pausing deletion during an audit" value={reason} onChange={(e) => { setReason(e.target.value); setErr(""); }} aria-invalid={!!err} aria-describedby={err ? "pg-oerr" : undefined} /></div>
-      <p className="field help" id="pg-oerr" role="alert" style={{ color: "var(--bad-ink)", display: err ? "block" : "none" }}>{err}</p>
+      <p className="field help errmsg" id="pg-oerr" role="alert" style={{ display: err ? "flex" : "none" }}><Icon name="alert" /><span>{err}</span></p>
       <p className="field help">Takes effect at once. Switching it on again needs a second super admin.</p>
       <LayerFoot><button className="btn btn-secondary" onClick={close}>Cancel</button><button className="btn btn-primary" disabled={busy} onClick={go}>Switch off</button></LayerFoot>
     </>

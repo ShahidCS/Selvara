@@ -124,7 +124,7 @@ export default function ReportsModule() {
                     <td style={{ whiteSpace: "normal" }}>{r.recip || <span style={{ color: "var(--muted)" }}>—</span>}</td>
                     {anyExternal ? <><td>{r.external ? "External" : <span style={{ color: "var(--muted)" }}>—</span>}</td><td>{r.external && r.approvedBy ? r.approvedBy : <span style={{ color: "var(--muted)" }}>—</span>}</td></> : null}
                     <td>{r.freq}</td><td>{r.detail || <span style={{ color: "var(--muted)" }}>—</span>}</td>
-                    <td style={{ fontSize: ".75rem", whiteSpace: "nowrap" }}>{r.next}</td>
+                    <td style={{ fontSize: "var(--type-caption-size)", whiteSpace: "nowrap" }}>{r.next}</td>
                     <td className="r"><button className="btn btn-ghost sm" disabled={!can} title={why ?? `Remove the schedule for ${r.name}`} onClick={() => unschedule(i)} aria-label={`Remove schedule for ${r.name}`}><Icon name="trash" /></button></td>
                   </tr>
                 ))}

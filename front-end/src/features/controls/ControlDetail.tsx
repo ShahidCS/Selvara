@@ -64,9 +64,9 @@ export function ControlDetail({ id }: { id: string }) {
                 const st = svc.exceptionState(x); const dw = svc.whyCannotDecideException(c, x);
                 return (
                   <div key={x.id} style={{ border: "1px solid var(--line)", borderRadius: 8, padding: "8px 10px", marginBottom: 6 }}>
-                    <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}><span className="tag num">{x.id}</span><StatusChip s={st === "Active" ? "Approved" : st === "Expired" ? "Overdue" : st} /><span style={{ fontSize: ".75rem", color: "var(--muted)" }}>until {x.expires}, requested by {x.requestedBy}</span></div>
-                    <div style={{ fontSize: ".8125rem", marginTop: 4 }}>{x.reason}</div>
-                    <div style={{ fontSize: ".8125rem", color: "var(--muted)" }}>Compensating control: {x.compensating}</div>
+                    <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}><span className="tag num">{x.id}</span><StatusChip s={st === "Active" ? "Approved" : st === "Expired" ? "Overdue" : st} /><span style={{ fontSize: "var(--type-caption-size)", color: "var(--muted)" }}>until {x.expires}, requested by {x.requestedBy}</span></div>
+                    <div style={{ fontSize: "var(--type-body-sm-size)", marginTop: 4 }}>{x.reason}</div>
+                    <div style={{ fontSize: "var(--type-body-sm-size)", color: "var(--muted)" }}>Compensating control: {x.compensating}</div>
                     {st === "Pending" ? (
                       <div className="btngrp" style={{ marginTop: 6 }}>
                         <button className="btn btn-primary btn-decide sm" {...dis(dw)} onClick={() => openReasonModal(L, "Approve exception", "Approval reason", "Approve", async (r) => { await svc.decideException(id, x.id, "approve", r); return "Exception approved"; }, refresh, <>Exception <strong>{x.id}</strong>, requested by {x.requestedBy}.</>)}><Icon name="check" />Approve</button>
@@ -108,7 +108,7 @@ export function ControlDetail({ id }: { id: string }) {
               {att ? (
                 <div className="card" style={{ boxShadow: "none", background: "var(--accent-weak)", borderColor: "transparent" }}><div className="c-body" style={{ padding: 11 }}>
                   <div style={{ fontWeight: 500 }}><Icon name="check" /> Attested by {att.by}</div>
-                  <div style={{ fontSize: ".75rem", color: "var(--muted)", marginTop: 3 }}><When at={att.at} />: &quot;{att.note}&quot;</div>
+                  <div style={{ fontSize: "var(--type-caption-size)", color: "var(--muted)", marginTop: 3 }}><When at={att.at} />: &quot;{att.note}&quot;</div>
                 </div></div>
               ) : <Empty compact icon="controls" title="No current attestation">The control owner should confirm the control is designed and operating.</Empty>}
               <div style={{ marginTop: 8 }}><button className="btn btn-secondary sm" {...dis(attestWhy)} onClick={() => openAttestModal(L, id)}><Icon name="check" />Record attestation</button></div>
@@ -133,7 +133,7 @@ function OwnerForm({ id, current, close, intro }: { id: string; current: string;
     <>
       <p style={{ margin: "0 0 10px" }}>{intro}</p>
       <MemberSelect id="co-owner" value={owner} onChange={(v) => { setOwner(v); setErr(""); }} help="The owner attests to the control and changes its status when no test applies. You cannot make yourself the owner: another admin or owner assigns it to you." />
-      <p className="field help" role="alert" style={{ color: "var(--bad-ink)", display: err ? "block" : "none" }}>{err}</p>
+      <p className="field help errmsg" role="alert" style={{ display: err ? "flex" : "none" }}><Icon name="alert" /><span>{err}</span></p>
       <div className="btngrp" style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 12 }}>
         <button className="btn btn-secondary" onClick={close}>Cancel</button>
         <button className="btn btn-primary" disabled={busy || owner === current} onClick={save}>Change owner</button>

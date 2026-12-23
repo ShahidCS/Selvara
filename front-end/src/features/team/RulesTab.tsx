@@ -29,7 +29,7 @@ export function RulesTab({ manage }: { manage: boolean }) {
           <button type="submit" className="btn btn-secondary" style={{ justifySelf: "start" }}>Save draft</button>
         </form>
       ) : <p className="field help" style={{ margin: 0 }}>Read-only for your role.</p>}
-      <p className="field help" id="rl-err" role="alert" style={{ color: "var(--bad-ink)", display: err ? "block" : "none", margin: 0 }}>{err}</p>
+      <p className="field help errmsg" id="rl-err" role="alert" style={{ display: err ? "flex" : "none", margin: 0 }}><Icon name="alert" /><span>{err}</span></p>
       {gov.RULES.length === 0 ? <Empty icon="auto" title="No rules yet">{manage ? "Save a rule as a draft above, then ask a different company admin to turn it on." : "An admin has not set up any automation rules."}</Empty> : (
         <Table cols={[{ t: "Rule" }, { t: "Created by" }, { t: "Approved by" }, { t: "When → then" }, { t: "Status" }, { t: "Last run" }, { t: "" }]}>
           {gov.RULES.map((r) => {
@@ -39,9 +39,9 @@ export function RulesTab({ manage }: { manage: boolean }) {
                 <td className="strong">{r.name}<span className="cell-sub">{r.id}</span></td>
                 <td>{r.createdBy}</td>
                 <td>{r.approvedBy || DASH}</td>
-                <td style={{ fontSize: ".8125rem" }}>{gov.triggerLabel(r.trigger)} → {gov.actionLabel(r.action).toLowerCase()}</td>
+                <td style={{ fontSize: "var(--type-body-sm-size)" }}>{gov.triggerLabel(r.trigger)} → {gov.actionLabel(r.action).toLowerCase()}</td>
                 <td><Chip cls={cls} icon={icon}>{r.status}</Chip></td>
-                <td style={{ fontSize: ".75rem" }}>{last ? `${fmt(last.at)}: ${last.acted} of ${last.matched}${last.capped ? " (capped)" : ""}` : "Never"}</td>
+                <td style={{ fontSize: "var(--type-caption-size)" }}>{last ? `${fmt(last.at)}: ${last.acted} of ${last.matched}${last.capped ? " (capped)" : ""}` : "Never"}</td>
                 <td className="r">{manage ? (
                   <div className="btngrp" style={{ justifyContent: "flex-end", flexWrap: "wrap" }}>
                     <button className="btn btn-ghost sm" aria-label={`Preview: ${r.name}`} onClick={() => L.openModal("Preview rule", <Preview id={r.id} />)}>Preview</button>
@@ -65,8 +65,8 @@ function Preview({ id }: { id: string }) {
   return (
     <>
       {r ? <p style={{ margin: "0 0 8px" }}>{ruleLine(r)}</p> : null}
-      <p style={{ margin: "0 0 8px", fontSize: ".8125rem" }}>{p.matches.length ? `It would act on ${p.matches.length} record${p.matches.length === 1 ? "" : "s"} now${p.capped ? `, ${gov.RULE_LIMITS.MAX_ACTIONS_PER_RUN} per run` : ""}. Nothing is changed by a preview.` : "Nothing matches now."}</p>
-      <ul style={{ margin: 0, paddingLeft: 18, fontSize: ".8125rem", maxHeight: 240, overflow: "auto" }}>{p.matches.map((m) => <li key={m.id}>{m.id}: {m.title} ({m.owner})</li>)}</ul>
+      <p style={{ margin: "0 0 8px", fontSize: "var(--type-body-sm-size)" }}>{p.matches.length ? `It would act on ${p.matches.length} record${p.matches.length === 1 ? "" : "s"} now${p.capped ? `, ${gov.RULE_LIMITS.MAX_ACTIONS_PER_RUN} per run` : ""}. Nothing is changed by a preview.` : "Nothing matches now."}</p>
+      <ul style={{ margin: 0, paddingLeft: 18, fontSize: "var(--type-body-sm-size)", maxHeight: 240, overflow: "auto" }}>{p.matches.map((m) => <li key={m.id}>{m.id}: {m.title} ({m.owner})</li>)}</ul>
     </>
   );
 }
@@ -84,7 +84,7 @@ export function Reason({ close, label, run, danger, intro, extra, onExtraErr }: 
       {intro ? <p style={{ margin: "0 0 10px" }}>{intro}</p> : null}
       {extra}
       <div className="field"><label htmlFor="gv-why">Reason (at least 10 characters)</label><textarea className="input" id="gv-why" data-focus rows={3} maxLength={300} style={{ resize: "vertical" }} value={why} onChange={(e) => { setWhy(e.target.value); setErr(""); }} aria-invalid={!!err} aria-describedby={err ? "gv-err" : undefined} /></div>
-      <p className="field help" id="gv-err" role="alert" style={{ color: "var(--bad-ink)", display: err ? "block" : "none" }}>{err}</p>
+      <p className="field help errmsg" id="gv-err" role="alert" style={{ display: err ? "flex" : "none" }}><Icon name="alert" /><span>{err}</span></p>
       <div className="btngrp" style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 12 }}><button className="btn btn-secondary" onClick={close}>Cancel</button><button className={`btn ${danger ? "btn-danger" : "btn-primary"}`} onClick={go}>{label}</button></div>
     </>
   );

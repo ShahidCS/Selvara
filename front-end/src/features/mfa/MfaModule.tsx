@@ -57,9 +57,9 @@ function DemoMfa() {
                 <Table cols={[{ t: "Request" }, { t: "Admin" }, { t: "Customer" }, { t: "Reason" }, { t: "Verified by" }, { t: "Ticket" }, { t: "Decision" }, { t: "Decided by" }, { t: "Decided on" }]}>
                   {history.slice().reverse().map((r) => (
                     <tr key={r.id}>
-                      <td className="strong num" style={{ whiteSpace: "nowrap" }}>{r.id}</td><td>{r.subject}</td><td>{cn(r.custId)}</td><td style={{ fontSize: ".75rem" }}>{r.reason}</td><td style={{ fontSize: ".75rem" }}>{r.method || "—"}</td><td className="num" style={{ fontSize: ".75rem" }}>{r.ticket || "—"}</td>
+                      <td className="strong num" style={{ whiteSpace: "nowrap" }}>{r.id}</td><td>{r.subject}</td><td>{cn(r.custId)}</td><td style={{ fontSize: "var(--type-caption-size)" }}>{r.reason}</td><td style={{ fontSize: "var(--type-caption-size)" }}>{r.method || "—"}</td><td className="num" style={{ fontSize: "var(--type-caption-size)" }}>{r.ticket || "—"}</td>
                       <td>{r.status === "Approved" ? <Chip cls="ok" icon="check">Approved</Chip> : r.status === "Rejected" ? <Chip cls="bad" icon="x">Rejected</Chip> : <Chip cls="neutral" icon={r.status === "Expired" ? "clock" : "x"}>{r.status}</Chip>}</td>
-                      <td style={{ fontSize: ".75rem" }}>{r.decidedBy || "—"}</td><td className="num" style={{ fontSize: ".75rem", whiteSpace: "nowrap" }}>{r.decidedAt || "—"}</td>
+                      <td style={{ fontSize: "var(--type-caption-size)" }}>{r.decidedBy || "—"}</td><td className="num" style={{ fontSize: "var(--type-caption-size)", whiteSpace: "nowrap" }}>{r.decidedAt || "—"}</td>
                     </tr>
                   ))}
                 </Table>

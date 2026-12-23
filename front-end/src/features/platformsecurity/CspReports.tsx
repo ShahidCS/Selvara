@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Chip, Empty, Table, Skeleton } from "@/components/ui";
+import { Chip, Empty, Table, Skeleton, Icon } from "@/components/ui";
 import { apiMessage, utcMin } from "@/components/kit/serverRequests";
 import { useData } from "@/lib/store";
 import { apiFetch } from "@/services/http";
@@ -23,7 +23,7 @@ export function CspReports() {
       <div className="c-head"><h2 id="csp-h">Blocked by the content security policy</h2><div className="r"><span className="tag">{rows ? `${total} in 30 days` : "…"}</span></div></div>
       <div className="c-body" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
         <p className="field help" style={{ margin: 0 }}>Browsers report what the site&apos;s security policy stopped: a script or style that is not part of Selvara. A new entry can mean an injection attempt or a release that needs fixing. Kept for 30 days, without people, addresses or page content.</p>
-        {err ? <p role="alert" style={{ margin: 0, color: "var(--bad-ink)" }}>{err}</p>
+        {err ? <p className="errmsg errmsg-inherit" role="alert" style={{ margin: 0 }}><Icon name="alert" /><span>{err}</span></p>
           : !rows ? <Skeleton />
           : !rows.length ? <Empty compact icon="shieldcheck" title="Nothing blocked">No browser has reported a blocked script or style in the last 30 days.</Empty>
           : (
@@ -32,11 +32,11 @@ export function CspReports() {
                 {rows.map((r) => (
                   <tr key={`${r.directive}|${r.blocked}|${r.page}|${r.source}|${r.line}`}>
                     <td className="strong">{r.blocked === "inline" || r.blocked === "eval" ? <Chip cls="bad" icon="alert">{r.blocked === "inline" ? "Inline code" : "eval"}</Chip> : <span className="num">{r.blocked}</span>}</td>
-                    <td className="num" style={{ fontSize: ".75rem" }}>{r.directive}</td>
-                    <td className="num" style={{ fontSize: ".75rem" }}>{r.page}</td>
-                    <td className="num" style={{ fontSize: ".75rem" }}>{r.source ? `${r.source}${r.line ? `:${r.line}` : ""}` : "—"}</td>
+                    <td className="num" style={{ fontSize: "var(--type-caption-size)" }}>{r.directive}</td>
+                    <td className="num" style={{ fontSize: "var(--type-caption-size)" }}>{r.page}</td>
+                    <td className="num" style={{ fontSize: "var(--type-caption-size)" }}>{r.source ? `${r.source}${r.line ? `:${r.line}` : ""}` : "—"}</td>
                     <td className="num r">{r.hits}</td>
-                    <td className="num" style={{ fontSize: ".75rem" }}>{utcMin(r.lastAt)}</td>
+                    <td className="num" style={{ fontSize: "var(--type-caption-size)" }}>{utcMin(r.lastAt)}</td>
                   </tr>
                 ))}
               </Table>

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Empty, Page, Segmented, Skeleton } from "@/components/ui";
+import { Empty, Page, Segmented, Skeleton, Icon } from "@/components/ui";
 import { useLayer } from "@/hooks/useLayer";
 import { ServerElevationBanner, useServerElevation } from "@/components/kit/admin/ServerElevation";
 import { apiMessage, utcMin } from "@/components/kit/serverRequests";
@@ -55,7 +55,7 @@ export function ApiElevation() {
             <div className="field"><label htmlFor="el-reason">Reason (at least {ELEVATION_REASON_MIN} characters)</label><textarea className="input" id="el-reason" rows={3} maxLength={300} style={{ resize: "vertical" }} value={reason} onChange={(e) => { setReason(e.target.value); setErr(""); }} aria-invalid={!!err} aria-describedby="el-err" /></div>
             <div className="field"><label htmlFor="el-ticket">Ticket</label><input className="input" id="el-ticket" maxLength={13} autoComplete="off" placeholder="SEC-1234" value={ticket} onChange={(e) => { setTicket(e.target.value); setErr(""); }} aria-invalid={!!err} aria-describedby="el-err" /></div>
             <div className="field"><Segmented<string> label="Duration" value={minutes} onChange={setMinutes} options={DURATIONS.map((m) => ({ value: m, label: `${m} minutes` }))} /></div>
-            <p className="field help" id="el-err" role="alert" style={{ color: "var(--bad-ink)", display: err ? "block" : "none" }}>{err}</p>
+            <p className="field help errmsg" id="el-err" role="alert" style={{ display: err ? "flex" : "none" }}><Icon name="alert" /><span>{err}</span></p>
             <button type="submit" className="btn btn-primary" disabled={busy}>{busy ? "Waiting for your passkey…" : "Confirm with passkey and elevate"}</button>
           </form>
         ) : <Skeleton />}
