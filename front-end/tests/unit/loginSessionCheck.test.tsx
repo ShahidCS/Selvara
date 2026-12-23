@@ -129,6 +129,25 @@ describe("production /login: a page loaded straight onto it asks the server once
     expect(h.replace).toHaveBeenCalledWith(rbac.landingPath("admin", "ws"));
   });
 
+  it("an answer the server gave before this page mounted is kept: the person goes on, and is not left on the form", async () => {
+    // the order that stranded a signed-in person: the shell's check was answered while this page's code was still loading
+    reply = () => ({ status: 200, json: SESSION });
+    await auth.confirmSession();
+    mount(); await settle(); render();
+    expect(store.appStore.get().signedIn).toBe(true);
+    expect(sessionChecks()).toBe(1); // the shell's; this page had no need to ask
+    expect(h.replace).toHaveBeenCalledWith(rbac.landingPath("admin", "ws"));
+  });
+
+  it("an answer of signed out given before this page mounted leaves the form, even if the browser remembers being signed in", async () => {
+    reply = () => ({ status: 401 });
+    await auth.confirmSession();
+    local.setItem(store.PKEY, JSON.stringify({ role: "admin", signedIn: true, who: "Alex Kim" }));
+    mount(); await settle(); render();
+    expect(store.appStore.get().signedIn).toBe(false);
+    expect(h.replace).not.toHaveBeenCalled();
+  });
+
   it("opened from an invitation or a reset link, the page is for that link and does not ask", async () => {
     win.location.hash = `#invite=${"A".repeat(43)}`;
     mount(); await settle();
