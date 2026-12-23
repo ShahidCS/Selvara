@@ -4,7 +4,7 @@ import { uiMessage } from "@/lib/grcSod";
 import { wsLog } from "@/lib/audit";
 import { downloadText } from "@/lib/format";
 import { useGo, useRoute } from "@/lib/route";
-import { DataTable, Icon, Page, RelTime, StatusChip, type DTColumn, Person } from "@/components/ui";
+import { DataTable, Icon, IconAction, Page, RelTime, StatusChip, type DTColumn, Person } from "@/components/ui";
 import { useLayer } from "@/components/shell/LayerProvider";
 import * as svc from "@/features/controls/services/controls";
 import { testChip } from "./controlDialogs";
@@ -97,8 +97,7 @@ function ControlsList() {
 
   const acts = view === "controls" ? (
     <>
-      <button className="btn btn-secondary" onClick={() => go("/ws/frameworks")}><Icon name="frameworks" />Frameworks</button>
-      <button className="btn btn-secondary" data-tour="controls-soa" onClick={soa}><Icon name="download" />Export SoA</button>
+      <IconAction icon="frameworks" label="Frameworks" onClick={() => go("/ws/frameworks")} />
       {API_ON && !manageWhy ? <button className="btn btn-secondary" data-tour="controls-adopt" onClick={() => L.openModal("Adopt controls from the library", (close) => <AdoptForm close={close} />)}><Icon name="controls" />Adopt from library</button> : null}
       {!manageWhy ? <button className="btn btn-primary" data-tour="controls-add" onClick={() => go("/ws/controls/new")}><Icon name="plus" />Add custom control</button> : null}
     </>
@@ -107,9 +106,7 @@ function ControlsList() {
       <button className="btn btn-secondary" disabled={!!runWhy} title={runWhy || undefined} onClick={syncAll}><Icon name="refresh" />Sync all</button>
       {!manageWhy ? <button className="btn btn-primary" onClick={() => go("/ws/controls/test/new")}><Icon name="plus" />Build custom test</button> : null}
     </>
-  ) : (
-    <button className="btn btn-secondary" onClick={matrixExport}><Icon name="download" />Export matrix (CSV)</button>
-  );
+  ) : null;
 
   const cols: DTColumn<Control>[] = [
     { key: "id", header: "Control", nowrap: true, value: (c) => c.id, locked: true, render: (c) => <span className="strong num">{c.id}</span> },
@@ -124,7 +121,8 @@ function ControlsList() {
   const testLabel = (r: string) => (r === "Pass" ? "Pass" : r === "Fail" ? "Fail" : "Needs evidence");
   const testTabs = ["Pass", "Needs evidence", "Fail"].filter((x) => tests.some((t: Test) => testLabel(t.result) === x));
   const testCols: DTColumn<Test>[] = [
-    { key: "name", header: "Test", value: (t) => t.name, locked: true, render: (t) => <><div className="strong">{t.name}</div><div style={{ fontSize: "var(--type-caption-size)", color: "var(--muted)" }}>{t.id}</div></> },
+    { key: "id", header: "ID", nowrap: true, locked: true, width: 110, value: (t) => t.id, render: (t) => <span className="strong num">{t.id}</span> },
+    { key: "name", header: "Title", value: (t) => t.name, locked: true, render: (t) => <span className="strong">{t.name}</span> },
     { key: "source", header: "Source", value: (t) => t.source, render: (t) => t.source },
     { key: "supports", header: "Supports", value: (t) => t.controls.join(" "), render: (t) => <>{t.controls.map((c: string, i: number) => <span key={c}>{i ? " " : ""}<span className="tag num">{c}</span></span>)}</> },
     { key: "cadence", header: "Cadence", value: (t) => t.cadence, render: (t) => t.cadence },
@@ -154,7 +152,7 @@ function ControlsList() {
       <Page mod="controls" acts={acts}>
         <div className="card">
           <div className="c-head">{seg}</div>
-          <div className="c-body scroll" id="matrixBody"><MappingMatrix controls={controls} sel={mxSel} setSel={setMxSel} /></div>
+          <div className="c-body scroll" id="matrixBody"><MappingMatrix controls={controls} sel={mxSel} setSel={setMxSel} moreExports={[{ label: "Matrix as shown", note: "The catalogues chosen as columns, with requirement counts", format: "CSV", run: matrixExport }]} /></div>
         </div>
       </Page>
     );
@@ -171,7 +169,7 @@ function ControlsList() {
           <DataTable<Control> id="controls" label="Controls" rows={controls} rowKey={(c) => c.id} columns={cols} searchText={(c) => `${c.id} ${c.title} ${c.owner} ${c.domain}`}
             tabs={STATUSES.filter((x) => x !== "All").map((x) => ({ key: x, label: x, match: (c: Control) => c.status === x }))}
             filters={[{ key: "fw", label: "Framework", options: scoped("frameworks", DATA.frameworks).map((f) => f.id), labels: FW_ID, get: () => "", test: (c: Control, want: string) => !!(c.map && c.map[want]) }]}
-            onOpen={(c) => go(`/ws/controls/${encodeURIComponent(c.id)}`)} emptyText={emptyText} export={exportControls} bulk={manageWhy ? undefined : [{ label: "Assign owner", icon: "user", run: assignOwner }, ...(whyCannotRequest() ? [] : [{ label: "Request evidence", icon: "evidence", run: (rows: Control[]) => openRequestEvidenceBulk(L, rows.map((c) => String(c.id))) }])]} />
+            onOpen={(c) => go(`/ws/controls/${encodeURIComponent(c.id)}`)} emptyText={emptyText} export={exportControls} exportTour="controls-soa" exportMore={[{ label: "Statement of Applicability", note: "Owner, status and mappings for every control", format: "CSV", run: soa }]} bulk={manageWhy ? undefined : [{ label: "Assign owner", icon: "user", run: assignOwner }, ...(whyCannotRequest() ? [] : [{ label: "Request evidence", icon: "evidence", run: (rows: Control[]) => openRequestEvidenceBulk(L, rows.map((c) => String(c.id))) }])]} />
         </div>
       </div>
     </Page>

@@ -6,7 +6,7 @@
    longer live). Follow-up 3: a company admin adds an external auditor (Add auditor: one with a live engagement, and an optional note) and
    removes one an admin added (Remove, with a reason). Every action asks the service, which the server checks again (production). */
 import { useState, useSyncExternalStore } from "react";
-import { DocGrid, Empty, Icon, Page, When } from "@/components/ui";
+import { DocGrid, Empty, Icon, Page, RowActions, When } from "@/components/ui";
 import { Attachment } from "@/components/kit/Attachment";
 import { RecordTabs } from "@/components/kit/ActivityPanel";
 import { AssigneePicker, ErStatusChip } from "@/components/kit/EvidenceRequestForm";
@@ -68,11 +68,14 @@ export function EvidenceRequestPage({ id }: { id: string }) {
     run: async (reason) => { await removeAuditorFromRequest(id, c, reason); return `${c.name} removed from ${id}`; } });
 
   return (
-    <Page title={x.title} sub={`${x.id}, requested by ${x.requester}, assigned to ${x.assignee}`} back={back} status={<ErStatusChip s={x.status} />} acts={<>
+    <Page title={x.title} rid={x.id} sub={`Requested by ${x.requester}, assigned to ${x.assignee}`} back={back} status={<ErStatusChip s={x.status} />} acts={<>
       {you.requester ? <button className="btn btn-secondary" disabled={!!reWhy} title={reWhy || undefined} onClick={reassign}><Icon name="user" />Reassign</button> : null}
-      {you.requester || adminCancel ? <button className="btn btn-ghost" disabled={!!caWhy} title={caWhy || undefined} onClick={cancel}><Icon name="x" />Cancel request</button> : null}
       {coAdmin ? <button className="btn btn-secondary" disabled={!!addWhy} title={addWhy || undefined} onClick={addAuditor}><Icon name="user" />Add auditor</button> : null}
-      {you.coRequester ? <button className="btn btn-ghost" disabled={!!whyCannot(found, "withdraw")} title={whyCannot(found, "withdraw") || undefined} onClick={withdraw}><Icon name="x" />Withdraw</button> : null}
+      {/* ending the request (cancel, withdraw) is under More actions; one of them alone shows as its own button */}
+      <RowActions of={x.id} actions={[
+        you.requester || adminCancel ? { label: "Cancel request", icon: "x", whyNot: caWhy, run: cancel } : null,
+        you.coRequester ? { label: "Withdraw", icon: "x", whyNot: whyCannot(found, "withdraw"), run: withdraw } : null,
+      ]} />
     </>}>
       <RecordTabs kind="evidence-request" id={id} stamps={stampsOf("evidence-request", x, API_ON)}>
       <div className="scroll rec-scroll">

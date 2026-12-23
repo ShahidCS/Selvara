@@ -1,3 +1,4 @@
+import { RECORD_TITLE_MAX } from "@/lib/rulesWs";
 /* GAP-028/GAP-045 (owner decision, Low batch 4b): the owner path from My Work. A person who owns an issue, a risk treatment action or an AI
    system, but whose role cannot open that module, updates it here: progress notes and a closure proposal for an issue, progress notes and
    "done" for an action, the description and signal triage for an AI system. Production: the server decides every change (server/ws/owned.ts)
@@ -202,7 +203,7 @@ export function OwnedAiDialog({ id, close }: { id: string; close: () => void }) 
         <Facts items={[["System", x.id], ["Status", x.status]]} />
         <section aria-labelledby="oai-desc-h" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
           <h3 id="oai-desc-h" style={H3}>Description</h3>
-          <div className={err ? "field err" : "field"}><label htmlFor="oai-name">Name</label><input className="input" id="oai-name" maxLength={120} value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} aria-invalid={!!err} aria-describedby={err ? "oai-name-err" : undefined} />
+          <div className={err ? "field err" : "field"}><label htmlFor="oai-name">Name</label><input className="input" id="oai-name" maxLength={RECORD_TITLE_MAX} value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} aria-invalid={!!err} aria-describedby={err ? "oai-name-err" : undefined} />
             {err ? <p className="field help errmsg" id="oai-name-err" role="alert"><Icon name="alert" /><span>{err}</span></p> : null}</div>
           <div className="field"><label htmlFor="oai-purpose">Purpose</label><input className="input" id="oai-purpose" maxLength={200} value={f.purpose} onChange={(e) => setF({ ...f, purpose: e.target.value })} /></div>
           <div className="field"><label htmlFor="oai-basis">Basis</label><input className="input" id="oai-basis" maxLength={200} value={f.basis} onChange={(e) => setF({ ...f, basis: e.target.value })} /></div>

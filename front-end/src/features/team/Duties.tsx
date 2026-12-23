@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Chip, Icon, Listbox, Skeleton } from "@/components/ui";
+import { Chip, Icon, Listbox, Skeleton, IconAction } from "@/components/ui";
 import { LayerFoot, useLayer } from "@/hooks/useLayer";
 import { apiMessage } from "@/components/kit/serverRequests";
 import { DUTY_LABEL, dutyChangeBlock, isDuty, type Duty } from "@/lib/duties";
@@ -35,7 +35,7 @@ export function Duties() {
           <li key={m.id} className="card" style={{ padding: 12 }}>
             <div style={{ display: "flex", justifyContent: "space-between", gap: 8, flexWrap: "wrap", alignItems: "baseline" }}>
               <div><span className="strong">{m.name}</span>{m.me ? " (you)" : ""} <span style={{ color: "var(--muted)" }}>· {ROLE_LABEL[m.role] ?? m.role}</span></div>
-              {!m.me ? <button className="btn btn-secondary sm" disabled={!!m.pending} aria-label={`Add a duty: ${m.name}`} onClick={() => L.openModal(`Add a duty for ${m.name}`, (close) => <AddDuty info={info} m={m} close={close} />)}><Icon name="plus" />Add duty</button> : null}
+              {!m.me ? <IconAction icon="plus" label="Add a duty" sm disabled={!!m.pending} name={`Add a duty: ${m.name}`} onClick={() => L.openModal(`Add a duty for ${m.name}`, (close) => <AddDuty info={info} m={m} close={close} />)} /> : null}
             </div>
             <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 6 }}>
               {m.effective.length === 0 ? <span style={{ color: "var(--muted)" }}>No duties.</span> : null}

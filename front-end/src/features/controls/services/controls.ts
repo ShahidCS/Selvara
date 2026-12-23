@@ -4,6 +4,7 @@ import { DATA, FW_SHORT, mappedFws, testsForControl } from "@/lib/data";
 import { nowStamp, csvCell } from "@/lib/format";
 import { wsLog } from "@/lib/audit";
 import { getActor, SodError } from "@/lib/sod";
+import { controlTitleBlock } from "@/lib/rulesWs";
 import { approve as engineApprove, getApproval, reject as engineReject, requestApproval, whyCannotApprove as engineWhy } from "@/lib/approvals";
 import { guard, iAm, isoDay, parseIso, reasonText, selfReason } from "@/lib/grcSod";
 import { viaApi } from "@/services/http";
@@ -66,7 +67,7 @@ function followTests(c: any): void {
 
 export function createControl(input: { title: string; domain: string; owner: string; ownerId?: string }) {
   return viaApi(() => {
-    guard(whyCannotManage());
+    guard(whyCannotManage()); guard(controlTitleBlock(input.title));
     const pre = (input.domain.match(/[A-Z]/g) || ["C"]).slice(0, 3).join("");
     const id = pre + "-" + (DATA.controls.filter((c) => c.id.startsWith(pre)).length + 1);
     DATA.controls.push({ id, title: input.title, domain: CONTROL_DOMAINS.includes(input.domain) ? input.domain : CONTROL_DOMAINS[0], owner: input.owner || getActor().name, status: "Needs evidence", map: {}, custom: true });

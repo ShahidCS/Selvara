@@ -16,12 +16,13 @@ export function JoinRequests({ manage }: { manage: boolean }) {
     <section className="card" style={{ boxShadow: "none" }} aria-labelledby="jr-h">
       <div className="c-head"><h2 id="jr-h">Requests to join</h2><div className="r"><span className="tag">join as Member</span></div></div>
       <div className="c-body flush" style={{ padding: 0 }}>
-        <Table cols={[{ t: "Name" }, { t: "Work email" }, { t: "Requested" }, { t: "Status" }, { t: "" }]}>
+        <Table cols={[{ t: "Name" }, { t: "Work email" }, { t: "Requested" }, { t: "Status" }, { t: "Earlier reason" }, { t: "" }]}>
           {list.map((m) => (
             <tr key={m.id}>
               <td className="strong">{m.name}</td><td>{m.email}</td>
               <td className="num" style={{ fontSize: "var(--type-caption-size)" }}>{new Date(m.requestedAt).toISOString().slice(0, 16).replace("T", " ")} UTC</td>
-              <td><Chip cls="warn" icon="clock">Pending</Chip>{m.match ? <div style={{ marginTop: 4 }}><Chip cls="bad" icon="alert">{matchLabel(m.match)}</Chip>{m.match.reason ? <div className="field help" style={{ margin: "2px 0 0" }}>Earlier reason: {m.match.reason}</div> : null}</div> : null}</td>
+              <td><Chip cls="warn" icon="clock">Pending</Chip>{m.match ? <> <Chip cls="bad" icon="alert">{matchLabel(m.match)}</Chip></> : null}</td>
+              <td>{m.match?.reason || <span style={{ color: "var(--muted)" }}>—</span>}</td>
               <td className="r">{manage ? (
                 <div className="btngrp" style={{ justifyContent: "flex-end" }}>
                   <button className="btn btn-ghost sm" aria-label={`Approve: ${m.name}`} onClick={() => L.openModal("Approve request to join", (close) => <Decide id={m.id} name={m.name} email={m.email} decision="approve" match={m.match} close={close} />)}><Icon name="check" />Approve</button>

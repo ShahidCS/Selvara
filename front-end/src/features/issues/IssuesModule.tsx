@@ -47,7 +47,8 @@ function IssuesList() {
   const open = (id: string) => go(`/ws/issues/${encodeURIComponent(id)}`);
   const cols: DTColumn<Issue>[] = [
     { key: "id", header: "ID", nowrap: true, value: (i) => i.id, locked: true, render: (i) => <span className="strong num">{i.id}</span> },
-    { key: "title", header: "Issue", value: (i) => i.title, render: (i) => i.title, sub: (i) => linkedText(i) },
+    { key: "title", header: "Issue", value: (i) => i.title, render: (i) => i.title },
+    { key: "linked", header: "Linked to", emptyWhen: (i) => !linkedText(i), value: (i) => linkedText(i).replace(/^Linked /, ""), render: (i) => linkedText(i).replace(/^Linked /, "") || <span style={{ color: "var(--muted)" }}>—</span> },
     { key: "sev", header: "Severity", value: (i) => i.sev, sortBy: (i) => SEV_RANK(i.sev), render: (i) => <SeverityBars level={i.sev} /> },
     { key: "owner", header: "Owner", value: (i) => i.owner, render: (i) => <Person name={i.owner} /> },
     { key: "due", header: "Due", value: (i) => i.due, sortBy: (i) => dueRank(i.due), render: (i) => <DueText due={i.due} /> },

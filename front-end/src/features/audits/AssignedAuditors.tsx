@@ -1,5 +1,5 @@
 import type { LayerApi } from "@/components/shell/LayerProvider";
-import { Chip, Icon, Table } from "@/components/ui";
+import { Chip, Icon, Table, IconAction } from "@/components/ui";
 import { assignAuditorBlock } from "@/lib/rulesWs";
 import * as svc from "@/services/audits";
 import { openAssignAuditor, openRemoveAuditor } from "./AuditModals";
@@ -15,19 +15,21 @@ export function AssignedAuditors({ L, a, canManage, manageWhy }: { L: LayerApi; 
   const candidates = canManage ? svc.assignableAuditors(a) : [];
   const assignWhy = manageWhy || assignAuditorBlock({ accessLive: live, auditor: true, name: "", lead: false, assigned: false, count: team.length })
     || (candidates.length ? null : "No other member with the Auditor role to assign. Invite them in Team & Rules first.");
-  const cols = [{ t: "Auditor" }, { t: "Role" }, { t: "Details" }, ...(canManage ? [{ t: "" }] : [])];
+  // assigned auditors share the lead's access window, so every row shows it
+  const win = <><td style={{ whiteSpace: "nowrap" }}>{a.access?.from || "—"}</td><td style={{ whiteSpace: "nowrap" }}>{a.access?.from ? a.access.until : "—"}</td></>;
+  const cols = [{ t: "Auditor" }, { t: "Role" }, { t: "Access from" }, { t: "Access until" }, { t: "Assigned on" }, { t: "Assigned by" }, ...(canManage ? [{ t: "" }] : [])];
   return (
     <section aria-labelledby={`aud-team-${a.id}`} style={{ margin: "0 0 12px" }}>
       <div style={{ display: "flex", alignItems: "center", gap: 8, margin: "0 0 6px" }}>
         <div className="sectitle" id={`aud-team-${a.id}`} style={{ margin: 0, flex: "1 1 auto" }}>Assigned auditors</div>
-        {canManage && live ? <button className="btn btn-secondary sm" disabled={!!assignWhy} title={assignWhy || undefined} onClick={() => openAssignAuditor(L, a.id, a.name, candidates)}><Icon name="plus" />Assign auditor</button> : null}
+        {canManage && live ? <IconAction icon="plus" label="Assign auditor" sm disabled={!!assignWhy} title={assignWhy || undefined} onClick={() => openAssignAuditor(L, a.id, a.name, candidates)} /> : null}
       </div>
       <Table label="Assigned auditors" cols={cols}>
         {lead ? (
-          <tr><td className="strong">{lead}</td><td><Chip cls="info" icon="shieldcheck">Lead</Chip></td><td>{a.access?.from ? `Access ${a.access.from} to ${a.access.until}` : "—"}</td>{canManage ? <td /> : null}</tr>
+          <tr><td className="strong">{lead}</td><td><Chip cls="info" icon="shieldcheck">Lead</Chip></td>{win}<td>—</td><td>—</td>{canManage ? <td /> : null}</tr>
         ) : null}
         {team.map((m) => (
-          <tr key={m.auditorId || m.auditor}><td>{m.auditor}</td><td><Chip cls="neutral" icon="user">Assigned</Chip></td><td>Assigned {m.at}{m.by ? ` by ${m.by}` : ""}</td>
+          <tr key={m.auditorId || m.auditor}><td>{m.auditor}</td><td><Chip cls="neutral" icon="user">Assigned</Chip></td>{win}<td style={{ whiteSpace: "nowrap" }}>{m.at || "—"}</td><td>{m.by || "—"}</td>
             {canManage ? <td className="r"><button className="btn btn-ghost sm" disabled={!!manageWhy} title={manageWhy || undefined} aria-label={`Remove ${m.auditor}`} onClick={() => openRemoveAuditor(L, a.id, m.auditorId || m.auditor, m.auditor)}><Icon name="x" />Remove</button></td> : null}</tr>
         ))}
       </Table>

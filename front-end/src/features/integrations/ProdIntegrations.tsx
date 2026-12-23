@@ -3,7 +3,7 @@
    with the values Selvara generated for this company (AWS external id, Okta public key); connecting is tested, then approved by a second
    admin. The server enforces every rule; these screens explain and ask. */
 import { useEffect, useRef, useState } from "react";
-import { CardGrid, Chip, DataTable, Empty, Icon, KpiStrip, KpiTile, Page, type DTColumn, Select } from "@/components/ui";
+import { CardGrid, Chip, DataTable, Empty, Icon, KpiStrip, KpiTile, Page, type DTColumn, Select, IconAction } from "@/components/ui";
 import { useLayer } from "@/hooks/useLayer";
 import { DATA } from "@/lib/data";
 import { useG7, type G7Provider } from "@/lib/g7";
@@ -58,14 +58,17 @@ function ConnectionList() {
   const start = (p: G7Provider) => attempt(L, async () => { const r = await svc.startConnection(p.id); go(`${LIST}/${encodeURIComponent(r.id)}`); });
   const syncAll = () => attempt(L, async () => { const r = await svc.syncAllConnections(); L.toast(r.of ? `${r.synced} of ${r.of} synced` : "Nothing to sync: every connection synced in the last 5 minutes"); });
   const cols: DTColumn<Conn>[] = [
-    { key: "label", header: "Connection", value: (c) => c.label, locked: true, render: (c) => <span className="strong">{c.label}<div style={{ fontSize: "var(--type-caption-size)", color: "var(--muted)", fontWeight: 400 }}>{c.name} · {c.type}</div></span> },
+    { key: "label", header: "Connection", value: (c) => c.label, locked: true, render: (c) => <span className="strong">{c.label}</span> },
+    { key: "provider", header: "Provider", value: (c) => c.name ?? "", render: (c) => c.name },
+    { key: "type", header: "Type", value: (c) => c.type ?? "", render: (c) => c.type },
     { key: "status", header: "Status", value: (c) => `${c.status} ${c.health}`, render: (c) => <HealthOf c={c} /> },
-    { key: "checks", header: "Checks", value: (c) => c.checks.length, render: (c) => (c.checks.length ? <span className="num">{c.checks.filter((x: Conn) => x.result === "Pass").length} pass · {c.checks.filter((x: Conn) => x.result === "Fail").length} fail</span> : <span style={{ color: "var(--faint)" }}>—</span>) },
+    { key: "checks", header: "Checks passing", value: (c) => c.checks.filter((x: Conn) => x.result === "Pass").length, render: (c) => (c.checks.length ? <span className="num">{c.checks.filter((x: Conn) => x.result === "Pass").length}</span> : <span style={{ color: "var(--faint)" }}>—</span>) },
+    { key: "checksFail", header: "Checks failing", value: (c) => c.checks.filter((x: Conn) => x.result === "Fail").length, render: (c) => (c.checks.length ? <span className="num">{c.checks.filter((x: Conn) => x.result === "Fail").length}</span> : <span style={{ color: "var(--faint)" }}>—</span>) },
     { key: "last", header: "Last sync", value: (c) => c.lastSync, render: (c) => <span style={{ color: "var(--muted)" }}>{c.lastSync}</span> },
     { key: "act", header: "Actions", align: "end", locked: true, render: () => <Icon name="chevron" /> },
   ];
   return (
-    <Page mod="integrations" acts={live.length ? <button className="btn btn-secondary" data-tour="integrations-sync" onClick={syncAll}><Icon name="refresh" />Sync all</button> : undefined}>
+    <Page mod="integrations" acts={live.length ? <IconAction icon="refresh" label="Sync all" tour="integrations-sync" onClick={syncAll} /> : undefined}>
       <div className="scroll">
         <KpiStrip label="Integration summary">
           <KpiTile label="Connected" value={live.length} caption={`of ${providers.length} connectors`} />
@@ -125,8 +128,8 @@ function SetupForm({ c }: { c: Conn }) {
   return (
     <div className="card"><div className="c-head"><h2>Set up {c.name}</h2></div><div className="c-body fields-cap" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
       <ol style={{ margin: 0, paddingLeft: 20, fontSize: "var(--type-body-sm-size)", lineHeight: "var(--type-body-sm-lh)", display: "flex", flexDirection: "column", gap: 6, overflowWrap: "anywhere" }}>{c.instructions.map((s: string, i: number) => <li key={i}>{s}</li>)}</ol>
-      {c.externalId ? <div className="field"><label htmlFor="int-ext">External id (for the role&apos;s trust policy)</label><div style={{ display: "flex", gap: 8 }}><input className="input num" id="int-ext" readOnly value={c.externalId} /><button className="btn btn-secondary sm" onClick={() => copy(c.externalId)}><Icon name="copy" />Copy</button></div></div> : null}
-      {c.jwk ? <div className="field"><label htmlFor="int-jwk">Public key for Okta (JSON)</label><div style={{ display: "flex", gap: 8, alignItems: "flex-start" }}><textarea className="input num" id="int-jwk" readOnly rows={3} value={c.jwk} style={{ fontSize: "var(--type-caption-size)" }} /><button className="btn btn-secondary sm" onClick={() => copy(c.jwk)}><Icon name="copy" />Copy</button></div><p className="field help">Selvara keeps the matching private key sealed; it is never shown.</p></div> : null}
+      {c.externalId ? <div className="field"><label htmlFor="int-ext">External id (for the role&apos;s trust policy)</label><div style={{ display: "flex", gap: 8 }}><input className="input num" id="int-ext" readOnly value={c.externalId} /><IconAction icon="copy" label="Copy" sm onClick={() => copy(c.externalId)} /></div></div> : null}
+      {c.jwk ? <div className="field"><label htmlFor="int-jwk">Public key for Okta (JSON)</label><div style={{ display: "flex", gap: 8, alignItems: "flex-start" }}><textarea className="input num" id="int-jwk" readOnly rows={3} value={c.jwk} style={{ fontSize: "var(--type-body-sm-size)" }} /><IconAction icon="copy" label="Copy" sm onClick={() => copy(c.jwk)} /></div><p className="field help">Selvara keeps the matching private key sealed; it is never shown.</p></div> : null}
       {c.verify ? <div><a className="btn btn-primary" href={c.verify.url}><Icon name="access" />{c.verify.label}</a><p className="field help">You return here afterwards. Selvara keeps only what the provider says about your organisation, never your password.</p></div> : null}
       {c.verified ? <p className="field help" style={{ margin: 0 }}><Chip cls="ok" icon="check">Organisation confirmed</Chip> by {c.verified.by}, {c.verified.at}{c.verified.config ? `: ${Object.values(c.verified.config).join(", ")}` : ""}</p> : null}
       {choices.length > 1 ? <div className="field"><label htmlFor="int-inst">Installation</label><Select id="int-inst" value={pick} onChange={(e) => setPick(e.target.value)}>{choices.map((ch) => <option key={ch.id} value={ch.id}>{ch.label} (installation {ch.id})</option>)}</Select></div> : null}
@@ -155,7 +158,8 @@ function ConnectionPage({ id }: { id: string }) {
     intro: "The control then follows this check's result (with the other tests linked to it).", run: async (_t, pick) => { await svc.linkCheck(t.id, pick, true); return "Linked"; } });
   const unlink = (t: Conn, ctl: string) => attempt(L, async () => { await svc.linkCheck(t.id, ctl, false); L.toast("Link removed"); });
   const accCols: DTColumn<Conn>[] = [
-    { key: "name", header: "Account", value: (a) => a.name, locked: true, render: (a) => <span className="strong">{a.name}{a.email && a.email !== a.name ? <div style={{ fontSize: "var(--type-caption-size)", color: "var(--muted)", fontWeight: 400 }}>{a.email}</div> : null}</span> },
+    { key: "name", header: "Account", value: (a) => a.name, locked: true, render: (a) => <span className="strong">{a.name}</span> },
+    { key: "email", header: "Email", value: (a) => a.email ?? "", emptyWhen: (a) => !a.email || a.email === a.name, render: (a) => a.email || <span style={{ color: "var(--faint)" }}>—</span> },
     { key: "status", header: "Status", value: (a) => a.status, render: (a) => (a.status === "Active" ? <Chip cls="ok" icon="dot">Active</Chip> : <Chip cls="neutral" icon="dot">{a.status}</Chip>) },
     { key: "mfa", header: "MFA", value: (a) => String(a.mfa), render: (a) => (a.mfa === true ? <Chip cls="ok" icon="check">Enrolled</Chip> : a.mfa === false ? <Chip cls="bad" icon="x">None</Chip> : <span style={{ color: "var(--faint)" }}>Unknown</span>) },
     { key: "admin", header: "Admin", value: (a) => (a.admin ? "Yes" : "No"), render: (a) => (a.admin ? "Yes" : "No") },
@@ -164,8 +168,8 @@ function ConnectionPage({ id }: { id: string }) {
   ];
   const setup = c.status === "Setting up" || c.status === "Pending approval" || c.status === "Not approved";
   return (
-    <Page title={c.label} sub={`${c.name} · ${c.type} · ${c.id}`} back={back} acts={<><HealthOf c={c} />
-      {c.status === "Connected" ? <><button className="btn btn-secondary" onClick={sync}><Icon name="refresh" />Sync now</button><button className="btn btn-ghost" onClick={disconnect}><Icon name="x" />Disconnect</button></> : null}
+    <Page title={c.label} rid={c.id} sub={`${c.name} · ${c.type}`} back={back} acts={<><HealthOf c={c} />
+      {c.status === "Connected" ? <><IconAction icon="refresh" label="Sync now" onClick={sync} /><button className="btn btn-ghost" onClick={disconnect}><Icon name="x" />Disconnect</button></> : null}
       {setup ? <button className="btn btn-ghost" onClick={disconnect}><Icon name="x" />Cancel setup</button> : null}</>}>
       <div className="scroll" style={{ flex: "1 1 auto" }}><div style={{ display: "flex", flexDirection: "column", gap: 14, paddingRight: 2 }}>
         <ApprovalsPanel prefix="integration." title="Connection approvals (second admin)" />
@@ -185,7 +189,7 @@ function ConnectionPage({ id }: { id: string }) {
               <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center", marginTop: 8 }}>
                 <span style={{ fontSize: "var(--type-caption-size)", color: "var(--muted)" }}>Controls:</span>
                 {t.controls.map((ctl: string) => <span key={ctl} className="tag" style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>{ctl}<button className="icon-btn" style={{ width: 20, height: 20 }} aria-label={`Unlink ${ctl}`} onClick={() => unlink(t, ctl)}><Icon name="x" /></button></span>)}
-                <button className="btn btn-ghost sm" aria-label={`Link a control to: ${t.name}`} onClick={() => link(t)}><Icon name="plus" />Link control</button>
+                <IconAction icon="plus" label="Link control" sm name={`Link a control to: ${t.name}`} onClick={() => link(t)} />
               </div>
             </div>
           ))}

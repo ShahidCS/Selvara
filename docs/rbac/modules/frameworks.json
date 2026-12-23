@@ -515,7 +515,7 @@
         "billing": "N"
       },
       "notes": {
-        "admin": "Export in the table toolbar (phase 3c-1): the server builds the file from the module's list (filters applied), audited data.exported; no step-up by default (a company admin may add one at once). The Frameworks table and, on a framework, Export requirements (status, search and group as shown). The gap assessment CSV is still built in the browser and recorded; the entry's framework name and gap count are the server's, from its own records (GAP-004).",
+        "admin": "Export in the table toolbar (phase 3c-1): the server builds the file from the module's list (filters applied), audited data.exported; no step-up by default (a company admin may add one at once). The Frameworks table and, on a framework, Export requirements (status, search and group as shown). The gap assessment CSV is still built in the browser and recorded, and the server refuses to record it without the company's Frameworks export permission (the same check as the toolbar Export); the entry's framework name and gap count are the server's, from its own records (GAP-004).",
         "owner": "As Company Admin (default; a company admin may remove it at once).",
         "auditor": "Only within a live engagement: the engagement's frameworks, and requirement mappings that name only the controls shared with them; the gap CSV lists only controls shared with them. The recorded gap count uses only the controls shared with them; a framework outside their scope answers as a missing one."
       },
@@ -587,7 +587,7 @@
         },
         {
           "file": "front-end/src/features/frameworks/FwDetail.tsx",
-          "find": "void fw.logGapExport(f.id, f.name, body.length)",
+          "find": "await fw.logGapExport(f.id, f.name, body.length)",
           "what": "the gap CSV is built in the browser, then recorded by framework id (the server counts the gaps, GAP-004)"
         },
         {

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Chip, Icon, Segmented } from "@/components/ui";
+import { Chip, Icon, Segmented, IconAction } from "@/components/ui";
 import { LayerFoot, useLayer } from "@/hooks/useLayer";
 import { apiMessage, utcMin } from "@/components/kit/serverRequests";
 import * as svc from "@/services/team";
@@ -67,7 +67,7 @@ export function ApiSsoConnection() {
       ) : <p className="field help">No connection yet.</p>}
       {noEdit ? <p className="field help"><Icon name="access" /> {noEdit}</p> : null}
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-        {data.canEdit && c?.status !== "Active" ? <button type="button" className="btn btn-secondary" onClick={() => setEditing(true)}><Icon name={c ? "access" : "plus"} />{c ? "Change connection" : "Set up connection"}</button> : null}
+        {data.canEdit && c?.status !== "Active" ? <IconAction icon={c ? "access" : "plus"} label={c ? "Change connection" : "Set up connection"} onClick={() => setEditing(true)} /> : null}
         {data.canEdit && c && c.status !== "Disabled" ? <button type="button" className="btn btn-secondary" disabled={!!busy} onClick={() => void test()}>{busy === "test" ? "Opening the provider…" : "Test connection"}</button> : null}
         {data.canEdit && c && c.status !== "Active" && c.status !== "Disabled" ? <button type="button" className="btn btn-primary" disabled={!!busy || !!onWhy} aria-describedby={onWhy ? "sso-on-why" : undefined} onClick={() => void activate()}>Turn on single sign-on</button> : null}
         {c?.status === "Active" ? <button type="button" className="btn btn-danger" onClick={disable}>Turn off single sign-on</button> : null}

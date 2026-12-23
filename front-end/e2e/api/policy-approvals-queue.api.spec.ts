@@ -43,7 +43,7 @@ test("the named approver approves a policy version from My Work: the queue's req
 
   await api.serve(page, owner.cookie); const errors = watch(page);
   await start(page, "/ws/work");
-  const card = page.locator(".card", { has: page.getByRole("heading", { name: "My tasks" }) });
+  const card = page.locator(".card", { has: page.getByRole("heading", { name: "Tasks", exact: true }) });
   const row = card.locator("li", { hasText: "Approve Clean Desk Policy v0.1" });
   await expect(row).toBeVisible({ timeout: 30_000 });
   await row.getByRole("button", { name: "Open review" }).click();

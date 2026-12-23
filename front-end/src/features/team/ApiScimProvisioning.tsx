@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { Chip, DataTable, Empty, Icon, SelectList, type DTColumn } from "@/components/ui";
+import { Chip, DataTable, Empty, Icon, SelectList, type DTColumn, IconAction } from "@/components/ui";
 import { LayerFoot, useLayer } from "@/hooks/useLayer";
 import { apiMessage, RequestsTable } from "@/components/kit/serverRequests";
 import { SCIM_IPS_MAX, SCIM_TOKEN_DAYS, SCIM_TOKENS_ACTIVE_MAX, tokenRequestBlock } from "@/lib/scim";
@@ -73,7 +73,7 @@ export function ApiScimProvisioning() {
         <label htmlFor="scim-base">SCIM base URL</label>
         <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) auto", gap: 8 }}>
           <input className="input num" id="scim-base" readOnly value={data.baseUrl} onFocus={(e) => e.currentTarget.select()} />
-          <button type="button" className="btn btn-secondary" onClick={() => void copy(data.baseUrl, "Base URL")}><Icon name="copy" />Copy</button>
+          <IconAction icon="copy" label="Copy" onClick={() => void copy(data.baseUrl, "Base URL")} />
         </div>
       </div>
       <div className="sectitle">Tokens</div>

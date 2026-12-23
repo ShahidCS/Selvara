@@ -1,3 +1,4 @@
+import { RECORD_TITLE_MAX } from "@/lib/rulesWs";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Empty, FormActions, FormMessage, FormSection, Page, Select } from "@/components/ui";
 import { useLayer } from "@/hooks/useLayer";
@@ -64,7 +65,7 @@ export function VendorFormPage() {
       <div className="scroll rec-scroll"><form className="rec-form" onSubmit={submit} noValidate>
         <PrefillBanner form="vendor" onFill={fill} filled={pf.count} />
         <FormSection n={1} title="Vendor" note="Who the third party is and how critical it is.">
-          <div className={pf.cls("name")}><label htmlFor="vn-name">Vendor name <Req />{pf.tag("name")}</label><input ref={ref} className="input" id="vn-name" maxLength={120} placeholder="e.g. Acme Cloud" value={name} onChange={(e) => { setName(e.target.value); pf.clear("name"); setErr(""); }} {...inv("name")} />{errMsg("name")}</div>
+          <div className={pf.cls("name")}><label htmlFor="vn-name">Vendor name <Req />{pf.tag("name")}</label><input ref={ref} className="input" id="vn-name" maxLength={RECORD_TITLE_MAX} placeholder="e.g. Acme Cloud" value={name} onChange={(e) => { setName(e.target.value); pf.clear("name"); setErr(""); }} {...inv("name")} />{errMsg("name")}</div>
           <div style={grid2}>
             <div className={pf.cls("cat")}><label htmlFor="vn-cat">Category{pf.tag("cat")}</label><input className="input" id="vn-cat" maxLength={80} placeholder="e.g. Messaging" value={cat} onChange={(e) => { setCat(e.target.value); pf.clear("cat"); }} /></div>
             <div className={pf.cls("tier")}><label htmlFor="vn-tier">Tier{pf.tag("tier")}</label><Select id="vn-tier" value={tier} onChange={(e) => { setTier(e.target.value); pf.clear("tier"); }}>{VENDOR_TIERS.map((x) => <option key={x}>{x}</option>)}</Select></div>

@@ -1,6 +1,6 @@
 /* Risk Register (ISO/IEC 27005). Source: prototype lines 2411-2811 (REND.risk). Tab state is `risk.tab`, shared with the sidebar sub-nav. */
 import { useCallback, useEffect, useRef } from "react";
-import { Icon, Page } from "@/components/ui";
+import { Icon, Page, IconAction } from "@/components/ui";
 import { useLayer } from "@/hooks/useLayer";
 import { riskCanEdit } from "@/lib/risk";
 import { useGo } from "@/lib/route";
@@ -49,7 +49,7 @@ export default function RiskModule() {
 
   const acts = (
     <>
-      {canEdit ? <button className="btn btn-secondary" data-tour="risk-import" onClick={doImport}><Icon name="ext" />Import</button> : null}
+      {canEdit ? <IconAction icon="ext" label="Import" tour="risk-import" onClick={doImport} /> : null}
       {canEdit ? <button className="btn btn-primary" data-tour="risk-add" onClick={add}><Icon name="plus" />Add risk</button> : null}
     </>
   );

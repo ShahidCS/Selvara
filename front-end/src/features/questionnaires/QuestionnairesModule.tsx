@@ -1,4 +1,4 @@
-import { Chip, DataTable, Icon, Page, StatusChip, Table, type DTColumn } from "@/components/ui";
+import { Chip, DataTable, Icon, Page, StatusChip, Table, type DTColumn, IconAction } from "@/components/ui";
 import { AttachmentActions } from "@/components/kit/Attachment";
 import { memberFile } from "@/services/files";
 import { useLayer } from "@/hooks/useLayer";
@@ -53,7 +53,7 @@ function QuestionnairesList() {
   const exportQ = useTableExport("questionnaires"); const exportA = useTableExport("answers"); // phase 3c-1
 
   const flightCols: DTColumn<Quest>[] = [
-    { key: "name", header: "Questionnaire", value: (q) => q.name, locked: true, render: (q) => <span className="strong">{q.name}</span> },
+    { key: "name", header: "Questionnaire", grow: false, value: (q) => q.name, locked: true, render: (q) => <span className="strong">{q.name}</span> },
     { key: "prog", header: "Progress", value: (q) => svc.qPct(q.prog), render: (q) => <span style={{ whiteSpace: "nowrap" }}><span className="bar-track" style={{ width: 90, display: "inline-block", verticalAlign: "middle" }}>{svc.qPct(q.prog) > 0 ? <span className="bar-fill" style={{ width: `${svc.qPct(q.prog)}%`, background: "var(--accent)" }} /> : null}</span> <span className="num" style={{ fontSize: "var(--type-caption-size)" }}>{q.prog}</span></span> },
     { key: "due", header: "Due", value: (q) => (q.status === "Complete" ? "" : q.due), render: (q) => <DueCell q={q} /> },
     { key: "status", header: "Status", value: (q) => q.status, render: (q) => <StatusChip s={q.status === "Complete" ? "Completed" : q.status} /> },
@@ -67,7 +67,7 @@ function QuestionnairesList() {
     { key: "uses", header: "Uses", value: (a) => a.uses, align: "end", render: (a) => <span className="num">{a.uses}</span> },
     { key: "act", header: "Actions", align: "end", locked: true, render: (a) => a.verified
       ? <span style={{ fontSize: "var(--type-caption-size)", color: "var(--muted)" }}>{a.verifiedBy ? "by " + a.verifiedBy : ""}</span>
-      : <button className="btn btn-ghost sm" aria-label={`Review answer: ${a.q}`} onClick={() => openAnswer(a)}><Icon name="eye" />Review</button> },
+      : <IconAction icon="eye" label="Review" sm name={`Review answer: ${a.q}`} onClick={() => openAnswer(a)} /> },
   ];
   /** The reviewer reads every answer before approving the send (D2-27). */
   const reviewSend = (ap: Approval) => { const q = DATA.questionnaires.find((x: Quest) => svc.qidOf(x) === ap.payload.qid); return q ? <QuestionnaireAnswers q={q} /> : null; };
@@ -86,7 +86,7 @@ function QuestionnairesList() {
       </div>
     ), <>
       {/* GAP-052: the answer can be corrected here; a verified one is unpublished until verified again */}
-      {editWhy ? null : <button className="btn btn-secondary" onClick={() => L.openModal("Edit library answer", <EditAnswerForm i={i} L={L} />)}><Icon name="edit" />Edit</button>}
+      {editWhy ? null : <IconAction icon="edit" label="Edit" onClick={() => L.openModal("Edit library answer", <EditAnswerForm i={i} L={L} />)} />}
       {a.verified ? null : <button className="btn btn-primary" disabled={!!why} aria-describedby={why ? "vf-why" : undefined} onClick={() => verify(i)}><Icon name="check" />Verify and publish to chatbot</button>}
     </>);
   };
@@ -103,7 +103,7 @@ function QuestionnairesList() {
       ? <button className="btn btn-primary" data-tour="questionnaires-add-answer" onClick={() => go("/ws/questionnaires/answer")}><Icon name="plus" />Add answer</button>
       : API_ON ? <label className="btn btn-secondary" data-tour="questionnaires-upload" style={{ cursor: "pointer" }}><Icon name="plus" />Upload document
           <input type="file" style={{ display: "none" }} aria-label="Upload document" aria-describedby="kb-upload-hint" {...uploadAccept("kb")} onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (!f) return; const bad = uploadProblem(f, "kb", uploadMax); if (bad) { L.toast(bad, false); return; } attempt(L, async () => { const r = await svc.uploadKbDoc(f); L.toast(`${r.name} added to the knowledge base`); bumpData(); }); }} /></label>
-      : <button className="btn btn-secondary" data-tour="questionnaires-upload" onClick={() => L.toast("Upload document (demo)")}><Icon name="plus" />Upload document</button>;
+      : <IconAction icon="plus" label="Upload document" tour="questionnaires-upload" onClick={() => L.toast("Upload document (demo)")} />;
 
   let body;
   if (view === "flight") {

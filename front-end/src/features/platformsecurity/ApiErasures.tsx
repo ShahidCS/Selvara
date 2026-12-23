@@ -36,10 +36,11 @@ export function ApiErasures({ s }: { s: ElevationState }) {
         <p className="field help" style={{ margin: 0 }}>Erasure on request (GDPR Art. 17). A second super admin approves in Platform requests; the account is then blocked at once and erased after 14 days, unless cancelled. Erasing removes the sign-in account&apos;s data, credentials and sessions, replaces the person&apos;s name with a pseudonym in audit entries and workspace records, and removes their email and client addresses. Audit entries written before migration 0014 are kept, restricted, until their retention ends.</p>
         {err ? <p className="errmsg errmsg-inherit" role="alert" style={{ margin: 0 }}><Icon name="alert" /><span>{err}</span></p> : !rows ? <Skeleton /> : !rows.length ? <Empty compact icon="shieldcheck" title="No erasures" /> : (
           <div style={{ margin: "0 -16px" }}>
-            <Table cols={[{ t: "Person" }, { t: "Status" }, { t: "Erased after" }, { t: "Ticket" }, { t: "" }]}>
+            <Table cols={[{ t: "Person" }, { t: "Email" }, { t: "Status" }, { t: "Erased after" }, { t: "Ticket" }, { t: "" }]}>
               {rows.map((x) => (
                 <tr key={x.userId + x.scheduledAt}>
-                  <td><div className="strong">{x.person}</div><div className="field help" style={{ margin: 0 }}>{x.email}</div></td>
+                  <td className="strong">{x.person}</td>
+                  <td>{x.email}</td>
                   <td>{x.status === "Completed" ? <Chip cls="ok" icon="check">Erased</Chip> : x.status === "Cancelled" ? <Chip cls="" icon="x">Cancelled</Chip> : x.status === "Completing" ? <Chip cls="warn" icon="refresh" title="Being erased: it can no longer be cancelled">Completing</Chip> : x.due ? <Chip cls="warn" icon="alert">Due</Chip> : <Chip cls="warn" icon="clock">Blocked, waiting</Chip>}</td>
                   <td className="num" style={{ fontSize: "var(--type-caption-size)" }}>{x.status === "Completed" && x.completedAt ? `done ${utcMin(x.completedAt)}` : x.status === "Completing" && x.completing ? `started ${utcMin(x.completing.at)}` : utcMin(x.dueAt)}</td>
                   <td className="num">{x.ticket}</td>

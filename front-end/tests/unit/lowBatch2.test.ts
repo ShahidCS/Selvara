@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
+import { recordTitleBlock } from "@/lib/rulesWs";
 
 /* Low findings, batch 2: exports and reads stay in scope. GAP-001 (no board pack for an External Auditor), GAP-004 (a gap report's audit
    entry is computed by the server), GAP-008 (export entries respect an auditor's scope), GAP-022 (risk snapshots through Audits are for
@@ -73,6 +74,27 @@ describe("GAP-001: the board pack is not recorded for an External Auditor", () =
   });
 });
 
+describe("control titles", () => {
+  it("a custom control's title over 80 characters is refused, never cut short; 80 is accepted", async () => {
+    const { jordan } = await company();
+    const long = await call("POST", "ws/controls", { title: "x".repeat(81), domain: "Governance", ownerId: jordan.id }, jordan.cookie);
+    expect([long.status, body<{ error: string }>(long).error]).toEqual([400, "Control title: 80 characters at most (this one has 81)."]);
+    expect((await call("POST", "ws/controls", { title: "x".repeat(80), domain: "Governance", ownerId: jordan.id }, jordan.cookie)).status).toBeLessThan(300);
+  });
+});
+
+describe("record titles", () => {
+  it("a new issue title over 80 characters is refused; a longer title already on a record stays until it is changed", async () => {
+    const { jordan } = await company();
+    const r = await call("POST", "ws/issues", { title: "y".repeat(81) }, jordan.cookie);
+    expect([r.status, body<{ error: string }>(r).error]).toEqual([400, "Issue title: 80 characters at most (this one has 81)."]);
+    const old = "z".repeat(120);
+    expect(recordTitleBlock("Policy name", old, old)).toBeNull(); // unchanged: the record's other fields can still be edited
+    expect(recordTitleBlock("Policy name", old + "!", old)).toBe("Policy name: 80 characters at most (this one has 121).");
+    expect(recordTitleBlock("Policy name", "x".repeat(80))).toBeNull();
+  });
+});
+
 describe("GAP-004 and GAP-008: export entries come from the server's records, within the person's scope", () => {
   const reqs = (FW_REQS as unknown as Record<string, { r: string[][] }>).iso27001.r.map((r) => r[0]);
   async function mapped() {
@@ -99,6 +121,14 @@ describe("GAP-004 and GAP-008: export entries come from the server's records, wi
     expect([bad.status, body<{ error: string }>(bad).error]).toEqual([404, "Framework not found."]);
     expect((await call("POST", "ws/exports", { action: "framework.gap.exported", target: `${name}, 3 gaps` }, jordan.cookie)).status).toBe(404); // text alone is not accepted
     expect(log("framework.gap.exported")).toHaveLength(1);
+  });
+  it("the gap report needs the company's export permission for Frameworks: a role without it is refused and nothing is recorded", async () => {
+    const { jordan, owen } = await mapped();
+    expect((await call("POST", "ws/export-settings", { module: "frameworks", roles: ["admin", "auditor"] }, jordan.cookie)).status).toBe(200); // the owner loses it
+    const r = await call("POST", "ws/exports", { action: "framework.gap.exported", fw: "iso27001" }, owen.cookie);
+    expect(r.status).toBe(403); expect(body<{ error: string }>(r).error).toContain("permission to export Frameworks");
+    expect(log("framework.gap.exported")).toHaveLength(0);
+    expect((await call("POST", "ws/exports", { action: "framework.gap.exported", fw: "iso27001" }, jordan.cookie)).status).toBe(204); // the company admin keeps it
   });
   it("GAP-004: an External Auditor's gap count uses only the controls shared with them; a framework outside their scope answers as a missing one", async () => {
     const { jordan, mo, name } = await mapped();

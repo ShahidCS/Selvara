@@ -1,4 +1,4 @@
-import { Chip, DataTable, Icon, Page, StatusChip, Table, type DTColumn, Avatar } from "@/components/ui";
+import { Chip, DataTable, Icon, IconAction, Page, StatusChip, Table, type DTColumn, Avatar } from "@/components/ui";
 import { RulesTab } from "./RulesTab";
 import { RetentionTab } from "./RetentionTab";
 import { JoinRequests } from "./JoinRequests";
@@ -25,6 +25,10 @@ import { SettingsTab } from "./SettingsTab";
 import { ExportPermissions } from "./ExportPermissions";
 import { VendorRules } from "./VendorRules";
 import { PolicyWindow } from "./PolicyWindow";
+
+/** The Ownership column names the role in its header, so the chip is the short word; sorting and export use the full label. */
+const OWNERSHIP_SHORT = { owner: "Owner", deputy: "Deputy" } as const;
+const NONE = <span style={{ color: "var(--muted)" }} aria-label="None">–</span>;
 
 const VIEWS: [string, string][] = [["members", "Members"], ["settings", "Review cycles & SLAs"], ["gates", "Approvers & baseline"], ["perms", "Permissions"], ["exports", "Export permissions"], ["vendors", "Vendor rules"], ["policies", "Policy approvals"], ["rules", "Automation rules"], ["retention", "Data retention"]];
 
@@ -58,14 +62,15 @@ function TeamTabs() {
     intro: "They no longer approve procurement requests. You can add them again later.",
     run: async () => { const a = await svc.removeApprover(i); if (a === null) throw new Error("Approver not found"); return "Approver removed"; } });
   const memberCols: DTColumn<Member>[] = [
-    { key: "name", header: "Member", value: (p) => p.name, locked: true, render: (p) => { const d = demoDesignation(p); return <><span className="person"><Avatar name={p.name} /><span className="strong">{p.name}</span></span>{d ? <div className="person-chip"><Chip cls={d === "owner" ? "ok" : "info"} icon="shieldcheck">{DESIGNATION_LABEL[d]}</Chip></div> : null}</>; } },
+    { key: "name", header: "Member", value: (p) => p.name, locked: true, render: (p) => <span className="person"><Avatar name={p.name} /><span className="strong">{p.name}</span></span> },
     { key: "title", header: "Job title", grow: false, value: (p) => p.role, render: (p) => p.role },
     { key: "role", header: "Workspace role", value: (p) => memberRole(p), render: (p) => memberRole(p) },
-    { key: "mfa", header: "MFA", value: (p) => (p.mfa ? "Enrolled" : "No MFA"), render: (p) => (p.mfa ? <Chip cls="ok" icon="check">Enrolled</Chip> : <Chip cls="neutral" icon="dot">No MFA</Chip>) },
-    { key: "status", header: "Status", value: () => "Active", render: () => <StatusChip s="Active" /> },
+    { key: "ownership", header: "Ownership", width: 120, value: (p) => { const d = demoDesignation(p); return d ? DESIGNATION_LABEL[d] : ""; }, render: (p) => { const d = demoDesignation(p); return d ? <Chip cls={d === "owner" ? "ok" : "info"} icon="shieldcheck">{OWNERSHIP_SHORT[d]}</Chip> : NONE; } },
+    { key: "mfa", header: "MFA", width: 120, value: (p) => (p.mfa ? "Enrolled" : "No MFA"), render: (p) => (p.mfa ? <Chip cls="ok" icon="check">Enrolled</Chip> : <Chip cls="neutral" icon="dot">No MFA</Chip>) },
+    { key: "status", header: "Status", width: 110, value: () => "Active", render: () => <StatusChip s="Active" /> },
     { key: "act", header: "Actions", align: "end", locked: true, render: (p) => (manage ? (sodReason("nobody changes their own role", p.name)
       ? <span style={{ color: "var(--muted)", fontSize: "var(--type-caption-size)", whiteSpace: "nowrap" }}>You<span className="vh">: another admin changes your role</span></span>
-      : <button className="btn btn-ghost sm" aria-label={`Change role of ${p.name}`} onClick={() => L.openModal("Change role", (close) => <ChangeRoleForm personId={p.id} close={close} />)}><Icon name="access" />Role</button>) : null) },
+      : <IconAction sm icon="access" label="Change role" name={`Change role of ${p.name}`} onClick={() => L.openModal("Change role", (close) => <ChangeRoleForm personId={p.id} close={close} />)} />) : null) },
   ];
   const spaces: [string, string][] = [["ws", "Company"], ["admin", "Admin Console"]];
   return (
@@ -115,7 +120,7 @@ function TeamTabs() {
             </div>
           ) : (
             <div className="scroll">
-              <div style={{ padding: "12px 14px 8px", fontSize: "var(--type-caption-size)", color: "var(--muted)" }}>Server-side permission model: which roles may reach each space. Enforced by the route guard and nav filter.</div>
+              <div style={{ padding: "12px 14px 8px", fontSize: "var(--type-body-sm-size)", color: "var(--muted)" }}>Server-side permission model: which roles may reach each space. Enforced by the route guard and nav filter.</div>
               <table className="tbl">
                 <thead><tr><th scope="col">Role</th><th scope="col">Company</th>{spaces.map((s) => <th scope="col" key={s[0]}>{s[1]} modules</th>)}</tr></thead>
                 <tbody>

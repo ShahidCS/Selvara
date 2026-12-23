@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { ExplainCard } from "@/components/kit/ExplainCard";
 import { explainIssue } from "@/lib/insights";
-import { Empty, Icon, Page, Stepper, StatusChip, When } from "@/components/ui";
+import { Empty, Icon, Page, Stepper, StatusChip, When, IconAction } from "@/components/ui";
 import { useLayer } from "@/hooks/useLayer";
 import { bumpData, useApp, useData } from "@/lib/store";
 import { useGo } from "@/lib/route";
@@ -42,9 +42,9 @@ export function IssueDetail({ id }: { id: string }) {
   const step = Math.max(0, svc.ISSUE_STATUSES.indexOf(i.status));
 
   return (
-    <Page title={i.title} sub={`${i.id}, owner ${i.owner}`} back={back} acts={<>
+    <Page title={i.title} rid={i.id} back={back} acts={<>
       <StatusChip s={i.sev} /><StatusChip s={i.status} />
-      <button className="btn btn-ghost" {...dis(writeWhy)} onClick={() => go(`/ws/issues/${encodeURIComponent(id)}/edit`)}><Icon name="edit" />Edit</button>
+      <IconAction icon="edit" label="Edit" {...dis(writeWhy)} onClick={() => go(`/ws/issues/${encodeURIComponent(id)}/edit`)} />
       <button className="btn btn-ghost" {...dis(delWhy)} onClick={() => openDelete(L, id, () => go("/ws/issues"))}><Icon name="trash" />Delete</button>
     </>}>
       <RecordTabs kind="issue" id={i.id} stamps={stampsOf("issue", i, API_ON)}>
@@ -64,7 +64,7 @@ export function IssueDetail({ id }: { id: string }) {
 
         <div className="rec-grid">
           <div className="rec-main">
-            <div className="card"><div className="c-head"><h2>Progress</h2><span className="sub">{i.status}</span></div>
+            <div className="card"><div className="c-head"><h2>Progress</h2></div>
               <div className="c-body">
                 <Stepper label="Issue progress" steps={STEPS} current={step} overdue={/Overdue/.test(i.due) && i.status !== "Closed"} futureLabel="Next" />
                 {/* the current status is a state, not a button; only the other statuses are offered as moves */}
@@ -108,7 +108,7 @@ export function IssueDetail({ id }: { id: string }) {
                   <span style={t.done ? { textDecoration: "line-through", color: "var(--muted)" } : undefined}>{t.text}</span>
                 </label>
               )) : <Empty compact icon="issues" title="No tasks yet" />}
-              <button className="btn btn-ghost sm" {...dis(writeWhy)} onClick={() => openAddTask(L, id)}><Icon name="plus" />Add task</button>
+              <IconAction icon="plus" label="Add task" sm {...dis(writeWhy)} onClick={() => openAddTask(L, id)} />
             </div></div>
           </div>
 
@@ -126,8 +126,8 @@ export function IssueDetail({ id }: { id: string }) {
                 {i.linkedRisks.map((r: string) => <button key={"r" + r} className="fchip" onClick={() => openRisk(r)}><Icon name="risk" />{r}</button>)}
               </div>
               <div className="btngrp">
-                <button className="btn btn-ghost sm" {...dis(writeWhy)} onClick={() => openLink(L, id, "control")}><Icon name="controls" />Link control</button>
-                <button className="btn btn-ghost sm" {...dis(writeWhy)} onClick={() => openLink(L, id, "risk")}><Icon name="risk" />Link risk</button>
+                <IconAction icon="controls" label="Link control" sm {...dis(writeWhy)} onClick={() => openLink(L, id, "control")} />
+                <IconAction icon="risk" label="Link risk" sm {...dis(writeWhy)} onClick={() => openLink(L, id, "risk")} />
               </div>
             </div></div>
           </aside>

@@ -1,11 +1,11 @@
 import { API_ON } from "@/lib/rbac";
 import { evidenceExpired } from "@/lib/rulesWs";
-import { Chip, Empty, Icon, Page, StatusChip, Table, DocGrid } from "@/components/ui";
-import { Attachment } from "@/components/kit/Attachment";
+import { Chip, Empty, Icon, IconAction, Page, StatusChip, Table, DocGrid } from "@/components/ui";
+import { Attachment, AttachmentActions } from "@/components/kit/Attachment";
 import { memberFile } from "@/services/files";
 import { demoFile } from "@/lib/demoFiles";
 import { wsLog } from "@/lib/audit";
-import type { FileCan } from "@/lib/fileAccess";
+import { extOfName, type FileCan } from "@/lib/fileAccess";
 import { useLayer } from "@/hooks/useLayer";
 import { bumpData, useApp, useData } from "@/lib/store";
 import { useGo } from "@/lib/route";
@@ -65,9 +65,9 @@ export function EvidenceDetail({ id }: { id: string }) {
   const btn = (label: string, icon: string, why: string | null, onClick: () => void, cls = "btn-ghost", size = "sm") => <button className={`btn ${cls}${size ? " " + size : ""}`} disabled={!!why} title={why || undefined} onClick={onClick}><Icon name={icon} />{label}</button>;
 
   return (
-    <Page title={e.name} sub={`${e.id}, ${e.type}, v${e.ver}`} back={back} acts={<>
-      {!writeWhy && !e.reviewer?.name && rv.status === "Pending review" ? btn("Assign reviewer", "user", null, assignReviewer, "btn-secondary", "") : null}
-      {btn("Edit", "edit", writeWhy, () => go(`/ws/evidence/${encodeURIComponent(id)}/edit`), "btn-secondary", "")}
+    <Page title={e.name} rid={e.id} back={back} acts={<>
+      {!writeWhy && !e.reviewer?.name && rv.status === "Pending review" ? <IconAction icon="user" label="Assign reviewer" onClick={assignReviewer} /> : null}
+      <IconAction icon="edit" label="Edit" disabled={!!writeWhy} title={writeWhy || undefined} onClick={() => go(`/ws/evidence/${encodeURIComponent(id)}/edit`)} />
       {btn("Request deletion", "trash", delWhy, () => L.openModal("Request deletion", (close) => <DeleteEvidence id={id} close={close} />), "btn-ghost", "")}
     </>}>
       <RecordTabs kind="evidence" id={id} stamps={stampsOf("evidence", e, API_ON)}>
@@ -88,32 +88,37 @@ export function EvidenceDetail({ id }: { id: string }) {
         <div className="rec-grid">
           <div className="rec-main">
             <div className="card"><div className="c-head"><h2>Review</h2><ReviewChip status={rv.status} /></div><div className="c-body">
-              <p className="field help" style={{ marginTop: 0 }}>{rv.status}{rv.by ? <> by {rv.by} on <When at={rv.at} /></> : ""}{rv.note ? `: ${rv.note}` : ""}. A reviewer who did not collect, version or attach to this evidence accepts or rejects it.</p>
-              <div className="btngrp" style={{ marginTop: 12 }}>
-                {btn("Accept", "check", reviewWhy, () => review("Accepted"), "btn-primary")}
-                {btn("Reject", "x", rv.status === "Rejected" ? "Already rejected." : reviewWhy, () => review("Rejected"), "btn-secondary")}
+              {/* the sentence and its two decisions on one row; the decisions go under it where there is no room */}
+              <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 12 }}>
+                <p className="field help" style={{ margin: 0, flex: "1 1 18rem", minWidth: 0 }}>{rv.status}{rv.by ? <> by {rv.by} on <When at={rv.at} /></> : ""}{rv.note ? `: ${rv.note}` : ""}. A reviewer who did not collect, version or attach to this evidence accepts or rejects it.</p>
               </div>
               {reviewWhy ? <p className="field help" style={{ margin: "6px 0 0" }}>{reviewWhy}</p> : null}
             </div></div>
 
             <div className="card"><div className="c-head"><h2>Attachments</h2><span className="sub">{e.attachments.length}</span>
-              <button className="btn btn-ghost sm" style={{ marginLeft: "auto" }} disabled={!!writeWhy} title={writeWhy || undefined} onClick={() => L.openModal("Attach file", (close) => <AttachFile id={id} close={close} />)}><Icon name="plus" />Attach file</button></div>
+              <div className="r"><IconAction sm icon="plus" label="Attach file" disabled={!!writeWhy} title={writeWhy || undefined} onClick={() => L.openModal("Attach file", (close) => <AttachFile id={id} close={close} />)} /></div></div>
               <div className="c-body flush" style={{ padding: 0 }}>
                 {e.attachments.length ? (
-                  <DocGrid>
+                  <Table label="Attachments" cols={[{ t: "No." }, { t: "File name" }, { t: "Format" }, { t: "Size" }, { t: "", r: true }]}>
                     {e.attachments.map((a: { id?: string; name: string; size: string; can?: FileCan; localId?: string }, ai: number) => {
                       // WS2: View and Download from the server (production), or from bytes chosen in this tab (the demonstration); Remove unchanged
                       const name = safeFileName(a.name);
                       const file = API_ON ? { name, base: a.id ? memberFile("evidence", id, a.id) : undefined, can: a.can }
                         : { name, local: demoFile(a.localId), onLocal: (as: "view" | "download") => wsLog(as === "view" ? "file.viewed" : "file.downloaded", `Evidence ${id} v${e.ver}: ${name} (this browser tab)`, "Control") };
-                      return <Attachment key={a.id ?? ai} file={file} meta={a.size} extra={<button className="btn btn-ghost sm" disabled={!!removeWhy} title={removeWhy || undefined} aria-label={`Remove ${name}`} onClick={() => detach(ai, name)}><Icon name="x" />Remove</button>} />;
+                      // View and Download are icons whose label opens on hover and focus; Remove makes a new version, so it keeps its label
+                      return (
+                        <tr key={a.id ?? ai} data-testid="attachment">
+                          <td className="num">{ai + 1}</td><td className="strong" style={{ whiteSpace: "normal", overflowWrap: "anywhere" }}>{name}</td><td>{extOfName(name).toUpperCase() || "File"}</td><td className="num" style={{ whiteSpace: "nowrap" }}>{a.size}</td>
+                          <td className="r"><AttachmentActions expand file={file} extra={<button className="btn btn-ghost sm" disabled={!!removeWhy} title={removeWhy || undefined} aria-label={`Remove ${name}`} onClick={() => detach(ai, name)}><Icon name="x" />Remove</button>} /></td>
+                        </tr>
+                      );
                     })}
-                  </DocGrid>
+                  </Table>
                 ) : <Empty icon="evidence" title="No files attached">Attach the file this evidence refers to.</Empty>}
               </div></div>
 
             <div className="card"><div className="c-head"><h2>Version history</h2>
-              <button className="btn btn-ghost sm" style={{ marginLeft: "auto" }} disabled={!!writeWhy} title={writeWhy || undefined} onClick={() => L.openModal("New version", (close) => <NewVersion id={id} close={close} />)}><Icon name="plus" />New version</button></div>
+              <div className="r"><IconAction sm icon="plus" label="New version" disabled={!!writeWhy} title={writeWhy || undefined} onClick={() => L.openModal("New version", (close) => <NewVersion id={id} close={close} />)} /></div></div>
               <div className="c-body flush" style={{ padding: 0 }}>
                 <Table cols={[{ t: "Version" }, { t: "Date" }, { t: "By" }, { t: "Note" }]}>
                   {e.history.slice().reverse().map((h: { ver: number; at: string; by: string; note: string }, i: number) => (
@@ -145,6 +150,16 @@ export function EvidenceDetail({ id }: { id: string }) {
             <div className="card"><div className="c-head"><h2>Notes</h2></div><div className="c-body"><p className="field help" style={{ margin: 0 }}>{e.note || "No notes."}</p></div></div>
           </aside>
         </div>
+        {/* the review decision, out of the Review card: a bar that stays at the bottom of the page while the reviewer reads the attachments and versions */}
+        {rv.status !== "Accepted" || !reviewWhy ? (
+          <div className="decide-bar" role="region" aria-label="Review decision">
+            <div className="decide-what"><strong>{rv.status}</strong><span>{e.id} · {e.name} · collected by {e.by}</span></div>
+            <div className="btngrp">
+              {btn("Accept", "check", reviewWhy, () => review("Accepted"), "btn-primary")}
+              {btn("Reject", "x", rv.status === "Rejected" ? "Already rejected." : reviewWhy, () => review("Rejected"), "btn-secondary")}
+            </div>
+          </div>
+        ) : null}
       </div>
       </RecordTabs>
     </Page>

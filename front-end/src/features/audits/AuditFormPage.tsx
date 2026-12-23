@@ -1,3 +1,4 @@
+import { RECORD_TITLE_MAX } from "@/lib/rulesWs";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Empty, FormActions, FormSection, Icon, Page, Select } from "@/components/ui";
 import { useLayer } from "@/hooks/useLayer";
@@ -36,7 +37,7 @@ export function AuditFormPage() {
     <Page title="New audit" sub="Then add requests, share with the auditor and track findings from its page." back={back}>
       <div className="scroll rec-scroll"><form className="rec-form" onSubmit={submit} noValidate>
         <FormSection n={1} title="Audit" note="What is being audited, and against which framework.">
-          <div className="field"><label htmlFor="na-name">Audit name <Req /></label><input ref={ref} className="input" id="na-name" placeholder="e.g. PCI DSS readiness" maxLength={120} value={name} onChange={(e) => setName(e.target.value)} aria-invalid={!!err} aria-describedby={err ? "na-err" : undefined} />
+          <div className="field"><label htmlFor="na-name">Audit name <Req /></label><input ref={ref} className="input" id="na-name" placeholder="e.g. PCI DSS readiness" maxLength={RECORD_TITLE_MAX} value={name} onChange={(e) => setName(e.target.value)} aria-invalid={!!err} aria-describedby={err ? "na-err" : undefined} />
             {err ? <p className="errmsg" id="na-err" role="alert" style={{ margin: "4px 0 0" }}><Icon name="alert" /><span>{err}</span></p> : null}</div>
           <div className="field"><label htmlFor="na-fw">Framework</label><Select id="na-fw" value={fw} onChange={(e) => setFw(e.target.value)}>{svc.AUDIT_FWS.map((f) => <option key={f}>{f}</option>)}</Select></div>
         </FormSection>

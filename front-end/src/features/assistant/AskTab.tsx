@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { AIPanel, Chip, Icon } from "@/components/ui";
+import { AIPanel, Chip, Icon, IconAction } from "@/components/ui";
 import { useLayer } from "@/hooks/useLayer";
 import { getMe, wsLog } from "@/lib/audit";
 import { bumpData, useModState } from "@/lib/store";
@@ -50,7 +50,7 @@ function AskDemo({ scrollRef }: { scrollRef: React.RefObject<HTMLDivElement | nu
         <div key={i} style={{ alignSelf: "flex-start", maxWidth: "94%" }}>
           <AIPanel source="Assistant" meta="Draft" label="Assistant answer"
             footer={<>
-              <button className="btn btn-ghost sm" onClick={() => copy(i)}><Icon name="copy" />Copy</button>
+              <IconAction icon="copy" label="Copy" sm onClick={() => copy(i)} />
               {rev[i] ? <Chip cls="ok" icon="check">Reviewed by {rev[i]}</Chip> : <button className="btn btn-ghost sm" onClick={() => reviewed(i)}><Icon name="check" />Mark reviewed</button>}
             </>}>
             <div style={{ fontSize: "var(--type-body-sm-size)", lineHeight: "var(--type-body-sm-lh)", whiteSpace: "pre-wrap" }}>{mm.text}</div>

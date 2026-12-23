@@ -14,7 +14,7 @@
    - Signals become real risks and issues through the Risk and Issues modules (their own audit entries), with a real owner and due date;
      dismissing one needs a reason. In production signals come from the AI Assistant's PII blocker; other sources arrive with integrations.
    - Discovered (shadow) AI starts empty: no discovery source is connected yet. */
-import { aiObligationsRaised, aiReviewAgain, isoDayOf, roleBlock } from "@/lib/rulesWs";
+import { aiObligationsRaised, aiReviewAgain, isoDayOf, roleBlock, recordTitleBlock } from "@/lib/rulesWs";
 import type { ApprovalRow } from "../directory";
 import type { Deps } from "../types";
 import { registerFourEyes, pendingOf } from "./foureyes";
@@ -206,7 +206,7 @@ export function aiRoutes(h: WsHelpers) {
   });
   const register = wsRoute(h, "ai", async (d, r, c) => {
     refuse(decideBlock(c.actor, "registering an AI system"));
-    const name = txt(r.body.name, 120); if (!name) invalid("Give the system a name.");
+    const name = txt(r.body.name, 120); if (!name) invalid("Give the system a name."); { const bad = recordTitleBlock("AI system name", name); if (bad) invalid(bad); }
     const owner = await workOwner(d, c.actor, { id: r.body.ownerId, name: r.body.owner }, "ai"); // GAP-045: a role that opens AI or My Work
     return tx(d, c, async (t) => {
       const shadowId = str(r.body.shadowId, 20); const sh = shadowId ? await t.get<{ found: string; name: string }>("ai-shadow", shadowId) : null;

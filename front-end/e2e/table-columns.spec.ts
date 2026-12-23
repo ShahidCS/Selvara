@@ -16,23 +16,23 @@ test("columns keep their widths across pages and reloads, resize by drag and key
   await p.getByRole("button", { name: "Page 2" }).click();
   expect(await widths()).toEqual(page1); // I2: paging never recalculates widths
 
-  // I3: drag the Region column's edge 80 px to the right
-  const rs = table.getByRole("separator", { name: "Resize column Region" });
+  // I3: drag the Readiness column's edge (Region starts hidden at this width; it is in the Columns menu) 80 px to the right
+  const rs = table.getByRole("separator", { name: "Resize column Readiness" });
   await rs.scrollIntoViewIfNeeded(); // paging scrolled the header out of view
-  const before = Math.round((await head("Region").boundingBox())!.width);
+  const before = Math.round((await head("Readiness").boundingBox())!.width);
   const box = (await rs.boundingBox())!;
   await p.mouse.move(box.x + box.width / 2, box.y + box.height / 2); await p.mouse.down();
   await p.mouse.move(box.x + box.width / 2 + 80, box.y + box.height / 2, { steps: 5 }); await p.mouse.up();
-  const dragged = Math.round((await head("Region").boundingBox())!.width);
+  const dragged = Math.round((await head("Readiness").boundingBox())!.width);
   expect(dragged).toBeGreaterThan(before + 60);
   // and with the keyboard
   await rs.focus(); await p.keyboard.press("ArrowLeft");
-  await expect.poll(async () => Math.round((await head("Region").boundingBox())!.width)).toBeLessThan(dragged);
+  await expect.poll(async () => Math.round((await head("Readiness").boundingBox())!.width)).toBeLessThan(dragged);
 
   // kept for the session (a reload keeps it) ...
-  const kept = Math.round((await head("Region").boundingBox())!.width);
-  await p.reload(); await expect(head("Region")).toBeVisible();
-  expect(Math.abs(Math.round((await head("Region").boundingBox())!.width) - kept)).toBeLessThanOrEqual(2);
+  const kept = Math.round((await head("Readiness").boundingBox())!.width);
+  await p.reload(); await expect(head("Readiness")).toBeVisible();
+  expect(Math.abs(Math.round((await head("Readiness").boundingBox())!.width) - kept)).toBeLessThanOrEqual(2);
   expect(await p.evaluate(() => Object.keys(sessionStorage).filter((k) => k.startsWith("selvara.colw.")).length)).toBeGreaterThan(0);
 
   // ... and cleared at sign-out

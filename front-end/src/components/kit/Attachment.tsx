@@ -43,13 +43,13 @@ export function useAttachment(file: AttachmentRef) {
   return { canView, canDownload, view, download };
 }
 
-export function AttachmentActions({ file, extra, compact }: { file: AttachmentRef; extra?: ReactNode; compact?: boolean }) {
+export function AttachmentActions({ file, extra, compact, expand }: { file: AttachmentRef; extra?: ReactNode; compact?: boolean; /** Icons whose label opens out on hover and focus (and always shows on a touch screen). */ expand?: boolean }) {
   const a = useAttachment(file);
   const demoOnly = !file.base && !file.local;
   return (
     <span className="att-acts">
-      {a.canView ? <button type="button" className="btn btn-ghost sm" aria-label={`View ${file.name}`} onClick={a.view}><Icon name="eye" />{compact ? null : "View"}</button> : null}
-      {file.can?.download !== false ? <button type="button" className="btn btn-ghost sm" aria-label={`Download ${file.name}`} disabled={demoOnly} title={demoOnly ? "Downloading needs the production server" : undefined} onClick={a.download}><Icon name="download" />{compact ? null : "Download"}</button> : null}
+      {a.canView ? <button type="button" className={expand ? "btn btn-secondary sm ix" : "btn btn-ghost sm"} aria-label={`View ${file.name}`} onClick={a.view}><Icon name="eye" />{expand ? <span className="ix-l">View</span> : compact ? null : "View"}</button> : null}
+      {file.can?.download !== false ? <button type="button" className={expand ? "btn btn-secondary sm ix" : "btn btn-ghost sm"} aria-label={`Download ${file.name}`} disabled={demoOnly} title={demoOnly ? "Downloading needs the production server" : undefined} onClick={a.download}><Icon name="download" />{expand ? <span className="ix-l">Download</span> : compact ? null : "Download"}</button> : null}
       {extra}
     </span>
   );

@@ -30,13 +30,16 @@ export function OffboardingLeft({ canAct }: { canAct: boolean }) {
         <p className="field help" style={{ margin: 0 }}>One run changes at most {OFFBOARD_RUN_MAX} items. Membership, sessions and delegations already ended; the rest is still with the person who left until it is continued.</p>
       </div>
       <div className="c-body flush" style={{ padding: 0 }}>
-        <Table label="Offboarding not finished" cols={[{ t: "Person" }, { t: "Still left" }, { t: "Items go to" }, { t: "Runs" }, { t: "" }]}>
+        <Table label="Offboarding not finished" cols={[{ t: "Person" }, { t: "Status" }, { t: "Still left" }, { t: "Items go to" }, { t: "Runs", r: true }, { t: "Last run by" }, { t: "Last run" }, { t: "" }]}>
           {runs.map((x) => (
             <tr key={x.id}>
               <td className="strong">{x.person}<div style={{ fontSize: "var(--type-caption-size)", color: "var(--muted)" }}>{x.id}</div></td>
-              <td style={{ fontSize: "var(--type-caption-size)" }}><Chip cls="warn" icon="clock">Not finished</Chip><div>{offboardLeftText(x.left)}</div></td>
+              <td><Chip cls="warn" icon="clock">Not finished</Chip></td>
+              <td style={{ fontSize: "var(--type-caption-size)" }}>{offboardLeftText(x.left)}</td>
               <td style={{ fontSize: "var(--type-caption-size)" }}>{x.transferTo}</td>
-              <td className="num" style={{ fontSize: "var(--type-caption-size)" }}>{x.runs}<div style={{ color: "var(--muted)" }}>last by {x.lastRunBy}, {new Date(x.lastRunAt).toISOString().slice(0, 16).replace("T", " ")} UTC</div></td>
+              <td className="r num" style={{ fontSize: "var(--type-caption-size)" }}>{x.runs}</td>
+              <td style={{ fontSize: "var(--type-caption-size)" }}>{x.lastRunBy}</td>
+              <td className="num" style={{ fontSize: "var(--type-caption-size)", whiteSpace: "nowrap" }}>{new Date(x.lastRunAt).toISOString().slice(0, 16).replace("T", " ")} UTC</td>
               <td className="r">{canAct ? <button className="btn btn-secondary sm" disabled={!!busy} aria-label={`Continue offboarding ${x.person}`} onClick={() => go(x.id, x.person)}><Icon name="refresh" />{busy === x.id ? "Continuing…" : "Continue offboarding"}</button> : null}</td>
             </tr>
           ))}

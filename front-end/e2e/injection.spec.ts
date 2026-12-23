@@ -125,7 +125,8 @@ test.describe("create forms", () => {
     await page.getByRole("searchbox", { name: "Search Frameworks" }).fill("ISO/IEC 27001:2022");
     await page.getByRole("button", { name: "More actions for ISO/IEC 27001:2022" }).click(); // A3: row actions are in a menu
     await page.getByRole("menuitem", { name: "Details for ISO/IEC 27001:2022" }).click();
-    const [dl] = await Promise.all([page.waitForEvent("download"), page.locator("text=Export gap assessment").click()]);
+    await page.getByRole("button", { name: /^Export / }).first().click(); // the framework's exports are under one Export button
+    const [dl] = await Promise.all([page.waitForEvent("download"), page.getByRole("menuitem", { name: "Gap assessment" }).click()]);
     const fs = await import("node:fs");
     const csv = fs.readFileSync(await dl.path(), "utf8");
     const unguarded = csv.split("\n").filter((l) => l.split(",").some((c) => /^"[=+\-@]/.test(c)));

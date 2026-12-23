@@ -4,7 +4,7 @@
 import { useState } from "react";
 import { ExplainCard } from "@/components/kit/ExplainCard";
 import { explainRisk } from "@/lib/insights";
-import { Chip, Icon, StatusChip, Stepper, Empty, When, RecordStamps, Select } from "@/components/ui";
+import { Chip, Icon, StatusChip, Stepper, Empty, When, RecordStamps, Select, IconAction } from "@/components/ui";
 import { openActivity, useCanSeeActivity } from "@/components/kit/ActivityPanel";
 import { stampsOf } from "@/services/activity";
 import { API_ON } from "@/lib/rbac";
@@ -36,7 +36,7 @@ const box: React.CSSProperties = { border: "1px solid var(--line)", borderRadius
 /** GAP-034: who an acceptance at residual 15 or less names: the person recording it and their app role (the server derives the same). */
 const recorderLabel = () => { const a = getActor(); return `${a.name}, ${ROLE_LABEL[a.base] ?? a.roleName}`; };
 
-const errStyle: React.CSSProperties = { color: "var(--bad-ink)", fontSize: "var(--type-label-sm-size)", fontWeight: 600 };
+const errStyle: React.CSSProperties = { color: "var(--bad-ink)", fontSize: "var(--type-label-md-size)", fontWeight: 600 };
 function AcceptForm({ id, needAuth, scRes, block, onDone }: { id: string; needAuth: string; scRes: number; block: string | null; onDone: () => void }) {
   const L = useLayer();
   const board = riskNeedsBoard(scRes);
@@ -98,7 +98,7 @@ function ConcurBox({ r }: { r: any }) {
       <div><Chip cls="warn" icon="clock">Awaiting second-line concurrence</Chip></div>
       <div className="strong">Accepted by its owner, {p.by}</div>
       <div>Rationale: {p.note}</div>
-      <div style={{ fontSize: "var(--type-caption-size)", color: "var(--muted)" }}>Valid until {p.until} · request {p.approvalId}. Your company lets the risk owner record its acceptance when a Company Admin or Risk Analyst who did not own, edit or submit it concurs. It is not effective until then.</div>
+      <div style={{ fontSize: "var(--type-body-sm-size)", color: "var(--muted)" }}>Valid until {p.until} · request {p.approvalId}. Your company lets the risk owner record its acceptance when a Company Admin or Risk Analyst who did not own, edit or submit it concurs. It is not effective until then.</div>
       {hasRole(role, "admin", "analyst") ? (
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "flex-end" }}>
           <label className="field" style={{ flex: "1 1 220px", margin: 0 }}><span className="flab">Reason (at least 10 characters)</span><input className="input" id="rk-cc-reason" maxLength={300} value={reason} onChange={(e) => setReason(e.target.value)} /></label>
@@ -132,7 +132,7 @@ function SecondBox({ r }: { r: any }) {
       <div><Chip cls="warn" icon="clock">{committee ? "Awaiting the Risk Committee" : "Awaiting a second approval"}</Chip></div>
       <div className="strong">Accepted by {p.by}</div>
       <div>Rationale: {p.note}</div>
-      <div style={{ fontSize: "var(--type-caption-size)", color: "var(--muted)" }}>Valid until {p.until} · request {p.approvalId}. Your company asks a second person who did not own, edit, submit or record the risk to approve acceptances from this residual band{committee ? "; a High residual goes to the Risk Committee (on the Regulated plan, only its members decide)" : ""}. It is not effective until then.</div>
+      <div style={{ fontSize: "var(--type-body-sm-size)", color: "var(--muted)" }}>Valid until {p.until} · request {p.approvalId}. Your company asks a second person who did not own, edit, submit or record the risk to approve acceptances from this residual band{committee ? "; a High residual goes to the Risk Committee (on the Regulated plan, only its members decide)" : ""}. It is not effective until then.</div>
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "flex-end" }}>
         <label className="field" style={{ flex: "1 1 220px", margin: 0 }}><span className="flab">Reason (at least 10 characters)</span><input className="input" id="rk-sa-reason" maxLength={300} value={reason} onChange={(e) => setReason(e.target.value)} /></label>
         <button className="btn btn-primary btn-decide sm" disabled={!!block} title={block || undefined} onClick={() => decide("approve")}>Approve</button>
@@ -165,7 +165,7 @@ function BoardVerifyBox({ r }: { r: any }) {
       <div className="strong">{ev.body} decision {ev.ref} · {ev.date}</div>
       <div>Minutes: {ev.minutes}</div>
       <div>Reason: {p.note}</div>
-      <div style={{ fontSize: "var(--type-caption-size)", color: "var(--muted)" }}>Recorded by {p.recordedBy} · valid until {p.until} · request {p.approvalId}. The acceptance is not effective until a second person verifies the evidence.</div>
+      <div style={{ fontSize: "var(--type-body-sm-size)", color: "var(--muted)" }}>Recorded by {p.recordedBy} · valid until {p.until} · request {p.approvalId}. The acceptance is not effective until a second person verifies the evidence.</div>
       {mine || hasRole(role, "admin", "owner") ? (
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "flex-end" }}>
           <label className="field" style={{ flex: "1 1 220px", margin: 0 }}><span className="flab">Reason (at least 10 characters)</span><input className="input" id="rk-bd-reason" maxLength={300} value={reason} onChange={(e) => setReason(e.target.value)} /></label>
@@ -328,10 +328,10 @@ export default function RiskDetail({ id }: { id: string }) {
   } else if (canEdit && riskOpen(r)) {
     acceptBlock = (
       <>
-        <div style={{ fontSize: "var(--type-caption-size)", color: "var(--muted)" }}>Residual is <strong>{resBand} ({scRes})</strong>. {riskNeedsBoard(scRes)
+        <div style={{ fontSize: "var(--type-body-sm-size)", color: "var(--muted)" }}>Residual is <strong>{resBand} ({scRes})</strong>. {riskNeedsBoard(scRes)
           ? <>{RISK_BOARD_LABEL}: <strong>Board approval evidence is required</strong> and a second person must verify it.</>
           : <>Lowest authority that can accept: <strong>{riskAuthorityText(needAuth)}</strong>. {RISK_BOARD_LABEL}; this residual is within it.</>} Whoever owns, last edited or submitted this risk cannot accept it. Acceptance lasts at most 12 months.</div>
-        {r.invalidatedAcceptance ? <div style={{ fontSize: "var(--type-caption-size)", color: "var(--warn-ink)" }}>Previous acceptance was withdrawn on {r.invalidatedAcceptance.invalidatedAt}: {r.invalidatedAcceptance.invalidatedReason}.</div> : null}
+        {r.invalidatedAcceptance ? <div style={{ fontSize: "var(--type-body-sm-size)", color: "var(--warn-ink)" }}>Previous acceptance was withdrawn on {r.invalidatedAcceptance.invalidatedAt}: {r.invalidatedAcceptance.invalidatedReason}.</div> : null}
         <AcceptForm key={id + ":" + needAuth + ":" + riskNeedsBoard(scRes)} id={r.id} needAuth={needAuth} scRes={scRes} block={accBlock} onDone={bumpData} />
       </>
     );
@@ -367,8 +367,8 @@ export default function RiskDetail({ id }: { id: string }) {
         </div>
         <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
           <div style={{ fontSize: "var(--type-body-sm-size)", color: "var(--ink-2)", maxWidth: 280, textAlign: "right" }}>Accountable <strong>{r.owner}</strong> ({r.team}, {r.jur})</div>
-          {!ownerBlock ? <button className="btn btn-ghost sm" onClick={changeOwner}><Icon name="people" />Change owner</button> : null}
-          {history ? <button className="btn btn-ghost sm" onClick={() => openActivity(L, "risk", r.id, `${r.id} ${r.title}`)}><Icon name="log" />Activity</button> : null}
+          {!ownerBlock ? <IconAction icon="people" label="Change owner" sm onClick={changeOwner} /> : null}
+          {history ? <IconAction icon="log" label="Activity" sm onClick={() => openActivity(L, "risk", r.id, `${r.id} ${r.title}`)} /> : null}
           <button className="btn btn-ghost sm" onClick={closePanel}><Icon name="x" />Close</button>
         </div>
       </div>
@@ -390,14 +390,14 @@ export default function RiskDetail({ id }: { id: string }) {
           <strong style={{ fontSize: "var(--type-body-sm-size)" }}>Unsaved score changes</strong>
           <ul style={{ margin: 0, paddingLeft: 18, fontSize: "var(--type-body-sm-size)" }}>{scoreChanges(sv, nx).map((c) => <li key={c}>{c}</li>)}</ul>
           {lockNote ? <div style={{ fontSize: "var(--type-caption-size)", color: "var(--ink-2)" }}>{lockNote}</div> : null}
-          {effect.withdraws ? <div style={{ fontSize: "var(--type-label-sm-size)", color: "var(--warn-ink)", fontWeight: 600 }}>Saving withdraws the acceptance: the {effect.withdraws}.</div> : null}
-          {effect.cancelsPending ? <div style={{ fontSize: "var(--type-label-sm-size)", color: "var(--warn-ink)", fontWeight: 600 }}>Saving cancels the acceptance waiting for Board evidence verification.</div> : null}
+          {effect.withdraws ? <div style={{ fontSize: "var(--type-label-md-size)", color: "var(--warn-ink)", fontWeight: 600 }}>Saving withdraws the acceptance: the {effect.withdraws}.</div> : null}
+          {effect.cancelsPending ? <div style={{ fontSize: "var(--type-label-md-size)", color: "var(--warn-ink)", fontWeight: 600 }}>Saving cancels the acceptance waiting for Board evidence verification.</div> : null}
           <div className="btngrp"><button className="btn btn-primary sm" onClick={saveScores}>Save scores</button><button className="btn btn-ghost sm" onClick={discard}>Discard changes</button></div>
         </div>
       ) : null}
       <div className="rgrid2">
         <div style={box}><h3 style={{ margin: 0, fontSize: "var(--type-body-lg-size)" }}>Mapped platform controls</h3>
-          <div style={{ fontSize: "var(--type-caption-size)", color: "var(--muted)" }}>The owner is alerted when a mapped control fails, because the current score relies on it.</div>
+          <div style={{ fontSize: "var(--type-body-sm-size)", color: "var(--muted)" }}>The owner is alerted when a mapped control fails, because the current score relies on it.</div>
           {links.length ? links.map((x: any) => (
             <div key={x.cid} style={{ display: "flex", gap: 8, alignItems: "center", justifyContent: "space-between", padding: "6px 0", borderTop: "1px solid var(--line)" }}>
               <button className="linkbtn" disabled={!x.c} onClick={() => x.c && openCtrl(x.cid)} style={{ font: "inherit", background: "none", border: 0, textAlign: "left", cursor: x.c ? "pointer" : "default", color: "var(--ink)", minWidth: 0 }}>
@@ -416,7 +416,7 @@ export default function RiskDetail({ id }: { id: string }) {
           ) : null}
         </div>
         <div style={box}><h3 style={{ margin: 0, fontSize: "var(--type-body-lg-size)" }}>Treatment actions</h3>
-          <div style={{ fontSize: "var(--type-caption-size)", color: "var(--muted)" }}>When every action is done, exposure moves to the residual score.</div>
+          <div style={{ fontSize: "var(--type-body-sm-size)", color: "var(--muted)" }}>When every action is done, exposure moves to the residual score.</div>
           {acts.length ? acts.map((a, ai) => (
             <label key={ai} className="listrow" style={{ border: "1px solid var(--line)", borderRadius: 8, marginBottom: 6, display: "flex", alignItems: "center", gap: 8, padding: "8px 10px", cursor: "pointer" }}>
               <input type="checkbox" checked={!!a.done} disabled={!canEdit || !!a.cancelled} onChange={() => toggle(ai)} />
@@ -426,8 +426,8 @@ export default function RiskDetail({ id }: { id: string }) {
               {canEdit && !a.done && !a.cancelled ? <button type="button" className="btn btn-ghost sm" aria-label={`Cancel action ${a.text}`} onClick={(e) => { e.preventDefault(); cancelAct(ai, a.text); }}>Cancel</button> : null}
             </label>
           )) : <Empty compact icon="risk" title="No treatment actions yet" />}
-          {allDone || (acts.length > 0 && openActs.length === 0) ? <div style={{ fontSize: "var(--type-label-sm-size)", color: "var(--ok-ink)", fontWeight: 600 }}>All actions complete — exposure at residual.</div> : null}
-          {canEdit ? <button className="btn btn-ghost sm" style={{ alignSelf: "flex-start" }} onClick={addAction}><Icon name="plus" />Add action</button> : null}
+          {allDone || (acts.length > 0 && openActs.length === 0) ? <div style={{ fontSize: "var(--type-label-md-size)", color: "var(--ok-ink)", fontWeight: 600 }}>All actions complete — exposure at residual.</div> : null}
+          {canEdit ? <span style={{ alignSelf: "flex-start" }}><IconAction icon="plus" label="Add action" sm onClick={addAction} /></span> : null}
         </div>
       </div>
       <div className="rgrid2">

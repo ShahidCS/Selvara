@@ -9,7 +9,7 @@ test("settings: one sidebar entry, a left menu across the settings pages, and ol
   await side.getByRole("link", { name: "Settings", exact: true }).click();
   await expect(p).toHaveURL(/\/ws\/team$/);
   const menu = p.getByRole("navigation", { name: "Settings" });
-  for (const name of ["Team & Rules", "Billing & Invoices", "Integrations", "API, Webhooks & Custom Tests", "AI Assistant", "Security Controls", "Audit Logs", "Profile", "Security", "Out of office & delegation"]) await expect(menu.getByRole("link", { name, exact: true })).toBeVisible(); // WS1: Your account in its sections
+  for (const name of ["Team & Rules", "Billing & Invoices", "Integrations", "Developers", "AI Assistant", "Security Controls", "Audit Logs", "Profile", "Security", "Out of office & delegation"]) await expect(menu.getByRole("link", { name, exact: true })).toBeVisible(); // WS1: Your account in its sections
   await menu.getByRole("link", { name: "Integrations" }).click();
   await expect(p).toHaveURL(/\/ws\/integrations$/);
   await expect(menu.getByRole("link", { name: "Integrations" })).toHaveAttribute("aria-current", "page");

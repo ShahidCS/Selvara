@@ -39,7 +39,8 @@ test("data retention: shorter needs approval and never goes below the minimum; a
   await gotoModule(p, "/ws/team");
   await p.getByRole("tab", { name: "Data retention" }).click();
   expect(await axe(p)).toEqual([]);
-  await p.getByRole("button", { name: "Change retention: Audit logs" }).click();
+  await p.getByRole("button", { name: "More actions for Audit logs" }).click();
+  await p.getByRole("menuitem", { name: "Change retention: Audit logs" }).click();
   await p.getByLabel(/^Keep for/).fill("24");
   // if this fails, the typed period went elsewhere (focus moved while typing) and Save would quietly keep 84 months and close the dialog
   await expect(p.getByLabel(/^Keep for/), "the period typed is in the field").toHaveValue("24");
@@ -51,8 +52,9 @@ test("data retention: shorter needs approval and never goes below the minimum; a
   await expect(p.getByLabel(/^Keep for/), "the period typed is in the field").toHaveValue("72");
   await p.getByRole("dialog").getByRole("button", { name: "Save" }).click();
   await expect(p.getByText("A shorter period needs a different company admin to approve")).toBeVisible();
-  await expect(p.getByRole("row", { name: /Audit logs/ }).last()).toContainText("6 years awaiting approval");
-  await p.getByRole("button", { name: "Place legal hold: Control evidence" }).click();
+  await expect(p.getByRole("row", { name: /Audit logs/ }).last().getByRole("cell").nth(3), "the Awaiting approval column").toHaveText("6 years");
+  await p.getByRole("button", { name: "More actions for Control evidence" }).click();
+  await p.getByRole("menuitem", { name: "Place legal hold: Control evidence" }).click();
   await p.getByLabel(/^Reason/).fill("Regulator inquiry REF-1234 opened");
   await p.getByRole("dialog").getByRole("button", { name: "Place hold" }).click();
   await expect(p.getByRole("row", { name: /Control evidence/ }).last()).toContainText("Legal hold");
@@ -67,7 +69,8 @@ test("a dialog's opening focus does not take focus from a field already chosen",
   await gotoModule(p, "/ws/team");
   await p.getByRole("tab", { name: "Data retention" }).click();
   // open the dialog and focus "Keep for" in the same task: the dialog's opening frame cannot have run yet
-  const before = await p.getByRole("button", { name: "Change retention: Audit logs" }).evaluate((b) => new Promise<boolean>((done) => {
+  await p.getByRole("button", { name: "More actions for Audit logs" }).click();
+  const before = await p.getByRole("menuitem", { name: "Change retention: Audit logs" }).evaluate((b) => new Promise<boolean>((done) => {
     const pick = () => { const f = document.getElementById("rt-m") as HTMLInputElement | null; if (!f) return false; f.focus(); f.select(); return true; };
     const mo = new MutationObserver(() => { if (pick()) { mo.disconnect(); done(!document.querySelector(".modal.on")); } });
     mo.observe(document.body, { childList: true, subtree: true });
