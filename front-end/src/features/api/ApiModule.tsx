@@ -73,7 +73,7 @@ function ApiTabs() {
     { key: "url", header: "Endpoint", value: (w) => w.url, locked: true, render: (w) => <span className="num">{w.url}</span> },
     { key: "events", header: "Events", value: (w) => w.events.join(" "), render: (w) => <>{w.events.map((e) => <span key={e} className="tag num" style={{ margin: "1px 2px 1px 0" }}>{e}</span>)}</> },
     { key: "sig", header: "Signature", defaultHidden: true, value: () => "HMAC-SHA256", render: () => <span className="num" style={{ whiteSpace: "nowrap" }}>HMAC-SHA256</span> },
-    { key: "last", header: "Last delivery", value: (w) => w.lastDelivery || "", render: (w) => <span style={{ color: "var(--muted)" }}>{w.lastDelivery || "—"}{w.failures ? <div style={{ color: "var(--bad-ink)", fontSize: "var(--type-caption-size)" }}>{w.failures} failed in a row</div> : null}</span> },
+    { key: "last", header: "Last delivery", value: (w) => w.lastDelivery || "", render: (w) => <span style={{ color: "var(--muted)" }}>{w.lastDelivery || "—"}{w.failures ? <div style={{ color: "var(--bad-ink)", fontSize: "var(--type-body-sm-size)" }}>{w.failures} failed in a row</div> : null}</span> },
     { key: "status", header: "Status", value: (w) => w.status, render: (w) => (w.status === "Active" ? <Chip cls="ok" icon="check">Active</Chip> : w.status === "Pending approval" ? <Chip cls="warn" icon="clock">Pending approval</Chip> : w.status === "Not approved" ? <Chip cls="neutral" icon="x">Not approved</Chip> : <Chip cls="neutral" icon="dot">Paused</Chip>) },
     { key: "act", header: "Actions", align: "end", locked: true, render: (w) => (manage ? (
       <RowActions of={`webhook ${w.url}`} actions={[

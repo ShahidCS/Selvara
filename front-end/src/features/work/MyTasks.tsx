@@ -71,7 +71,7 @@ export default function MyTasks({ role }: { role: string }) {
                     <li key={t.id} style={row}>
                       <div style={{ minWidth: 0 }}>
                         <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}><Chip cls="neutral">Acknowledge</Chip><span style={{ fontWeight: 600 }}>{t.title}</span></div>
-                        <div className="sub" style={{ fontSize: "var(--type-caption-size)", marginTop: 2 }}>Read the published policy and acknowledge it.</div>
+                        <div className="sub" style={{ fontSize: "var(--type-body-sm-size)", marginTop: 2 }}>Read the published policy and acknowledge it.</div>
                       </div>
                       <button className="btn btn-primary sm" onClick={() => void ack(t)}>Acknowledge</button>
                     </li>

@@ -25,7 +25,7 @@ export default function Clarification({ a, base, refId, ver, onSend, onToast, bu
             <EvidenceUpload qid={q.id} file={a.files[q.id]} onPick={(f) => a.pickFile(q.id, f)} />
           </div>
           <div className="field">
-            <label htmlFor={`vp-clar-${q.id}`} style={{ fontSize: "var(--type-label-sm-size)", fontWeight: 600 }}>Your clarification (required)</label>
+            <label htmlFor={`vp-clar-${q.id}`} style={{ fontSize: "var(--type-label-md-size)", fontWeight: 600 }}>Your clarification (required)</label>
             <textarea id={`vp-clar-${q.id}`} className="input" rows={3} maxLength={MAX_COMMENT} value={a.notes[q.id] || ""} onChange={(e) => a.setNote(q.id, e.target.value)} style={{ height: "auto", padding: "8px 10px", fontSize: "var(--type-body-sm-size)", resize: "vertical" }} />
           </div>
         </section>
