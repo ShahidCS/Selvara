@@ -181,6 +181,26 @@ describe("SEL-TYP-001 typography standard", () => {
     expect(bad).toEqual([]);
   });
 
+  it("text needed to complete a task is never one of the 12px roles (section 8)", () => {
+    // caption, label-sm, overline and mono-sm are for short supplementary text. Error messages, field labels, help under a field and the
+    // text inside inputs are read to complete a task, so they use body-sm (13px) or larger.
+    const SMALL = /--type-(caption|label-sm|overline|mono-sm)-size/;
+    const bad: string[] = [];
+    for (const f of code.filter((f) => f.endsWith(".tsx"))) {
+      const t = fs.readFileSync(f, "utf8");
+      for (const m of t.matchAll(/<([a-z][a-z0-9]*)\b((?:[^>{]|\{(?:[^{}]|\{[^{}]*\})*\})*?)>/g)) {
+        const task = /^(label|input|textarea|select)$/.test(m[1]) || /role="alert"/.test(m[2]);
+        if (task && SMALL.test(m[2])) bad.push(`${rel(f)}:${t.slice(0, m.index).split("\n").length} <${m[1]}>`);
+      }
+    }
+    const TASK_RULE = /(^|[\s>,+~])label\b|\.input\b|\.select\b|textarea|\.errmsg\b|\.help\b|\.auth-reqs\b|\.sw-hint\b/;
+    for (const f of css.filter((f) => !f.endsWith("typography.css"))) for (const m of strip(fs.readFileSync(f, "utf8")).matchAll(/([^{}]*)\{([^{}]*)\}/g)) {
+      const sel = m[1].trim().split("\n").pop()!.trim();
+      if (TASK_RULE.test(sel) && SMALL.test(m[2])) bad.push(`${rel(f)} ${sel}`);
+    }
+    expect(bad, "use body-sm or label-md (13px) or larger for text a person must read to complete a task").toEqual([]);
+  });
+
   it("font weights are 300 to 600; legacy 700 may only decrease", () => {
     const allowed = new Set(tokens.weights.map(String));
     const bad: string[] = [];

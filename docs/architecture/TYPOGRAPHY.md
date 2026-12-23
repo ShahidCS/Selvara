@@ -1,4 +1,4 @@
-Approved (sole approver, exception EX-01) · SEL-TYP-001 · Version 2.0.0 · Internal
+Approved (sole approver, exception EX-01) · SEL-TYP-001 · Version 2.0.1 · Internal
 
 # Selvara typography standard
 
@@ -48,6 +48,8 @@ What changes:
 | Dark theme `--faint` | #8a8a92 (4.40:1 on the raised surface) | #93939b (4.94:1) |
 
 Not in this version: metric-matched fallback fonts and subsetting (review finding 11). Their values must be measured against Geist, and a subset changes the font files and hashes, so they wait for the next Geist release (section 9).
+
+**Version 2.0.1, 22 December 2026.** A patch requested by the CISO after a review of the remaining 12 px text: no role value changed. Forty uses that held text needed to complete a task moved from a 12 px role to its 13 px counterpart, as section 8 requires: the consequences of saving and the acceptance rules in the risk module, the vendor portal's field labels and its instruction to attach evidence, the password requirements, the reason an option is unavailable, setting hints, the caution on AI answers, several error and warning lines, and the text inside four read-only inputs. The conformance test now refuses a 12 px role on error messages, field labels, field help and input text. The approval of 2.0.0 stands for every value in this document; the patch is approved by the merge of its pull request, under EX-01 as before.
 
 When a second approver is appointed (EX-01 exit criteria):
 
@@ -310,7 +312,7 @@ Text must survive 200% enlargement and user spacing overrides.
 
 ### Internal rules
 
-- `caption`, `label-sm`, `overline` and `mono-sm` (12 px) are for short supplementary text. Text a person must read to complete a task is 13 px (`body-sm`) or larger.
+- `caption`, `label-sm`, `overline` and `mono-sm` (12 px) are for short supplementary text. Text a person must read to complete a task is 13 px (`body-sm`) or larger: error messages, field labels, help under a field, text inside inputs, instructions, and what an action will change or undo. The test enforces the first four; the others are checked in review.
 - Light weight (300) is for `figure-*` and `headline-lg` only, at 20 px or larger.
 - Test each new screen at 200% browser text size, in light and dark themes, and with real content (long names, long control titles), not only the demonstration data.
 
@@ -464,4 +466,4 @@ DS-TYP-001 adopts the Material 3 scale in Roboto for web and mobile products. Se
 
 ---
 
-SEL-TYP-001 Selvara typography standard · Version 2.0.0 · Approved (sole approver, exception EX-01) · Internal. Source of truth: `front-end/src/styles/typography.tokens.json` and this document.
+SEL-TYP-001 Selvara typography standard · Version 2.0.1 · Approved (sole approver, exception EX-01) · Internal. Source of truth: `front-end/src/styles/typography.tokens.json` and this document.

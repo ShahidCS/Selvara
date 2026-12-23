@@ -247,9 +247,9 @@ function ReqRow({ fwId, r }: { fwId: string; r: string[] }) {
                   </li>
                 ))}
               </ul>
-            ) : <span style={{ fontSize: "var(--type-caption-size)", color: "var(--bad-ink)" }}>None — this requirement is not assessed until a control is mapped.</span>}
+            ) : <span style={{ fontSize: "var(--type-body-sm-size)", color: "var(--bad-ink)" }}>None — this requirement is not assessed until a control is mapped.</span>}
           </div>
-          {mod ? <div style={{ fontSize: "var(--type-caption-size)", color: "var(--warn-ink)" }}>Mapping edited by {mod.by} on <When at={mod.date} />; draft until compliance review.</div> : null}
+          {mod ? <div style={{ fontSize: "var(--type-body-sm-size)", color: "var(--warn-ink)" }}>Mapping edited by {mod.by} on <When at={mod.date} />; draft until compliance review.</div> : null}
           {naRec ? <div style={{ background: "var(--surface-2)", borderRadius: 8, padding: "8px 12px", fontSize: "var(--type-body-sm-size)", color: "var(--ink-2)" }}>Not applicable: {naRec.reason} ({naRec.by}, <When at={naRec.date} />)</div> : null}
           {history || !whyCannotRequest() ? <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
             {history ? <button className="btn btn-ghost sm" onClick={() => openActivity(L, "fw-req", `${fwId}:${id}`, `${id} mappings`)} aria-label={`Activity of requirement ${id}`}><Icon name="log" />Activity</button> : null}
@@ -273,7 +273,7 @@ function ReqRow({ fwId, r }: { fwId: string; r: string[] }) {
                   <button className="btn btn-secondary sm" onClick={toggleNA}>Mark not applicable</button>
                 </div>
               )}
-              {err[id] ? <div role="alert" style={{ color: "var(--bad-ink)", fontSize: "var(--type-label-sm-size)", fontWeight: 600, display: "flex", gap: 5, alignItems: "center" }}><Icon name="alert" style={{ flex: "0 0 auto" }} /><span>{err[id]}</span></div> : null}
+              {err[id] ? <div role="alert" style={{ color: "var(--bad-ink)", fontSize: "var(--type-label-md-size)", fontWeight: 600, display: "flex", gap: 5, alignItems: "center" }}><Icon name="alert" style={{ flex: "0 0 auto" }} /><span>{err[id]}</span></div> : null}
             </div>
           ) : null}
         </div>

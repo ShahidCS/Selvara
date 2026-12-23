@@ -120,7 +120,7 @@ function TeamTabs() {
             </div>
           ) : (
             <div className="scroll">
-              <div style={{ padding: "12px 14px 8px", fontSize: "var(--type-caption-size)", color: "var(--muted)" }}>Server-side permission model: which roles may reach each space. Enforced by the route guard and nav filter.</div>
+              <div style={{ padding: "12px 14px 8px", fontSize: "var(--type-body-sm-size)", color: "var(--muted)" }}>Server-side permission model: which roles may reach each space. Enforced by the route guard and nav filter.</div>
               <table className="tbl">
                 <thead><tr><th scope="col">Role</th><th scope="col">Company</th>{spaces.map((s) => <th scope="col" key={s[0]}>{s[1]} modules</th>)}</tr></thead>
                 <tbody>

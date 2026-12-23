@@ -361,7 +361,7 @@ a.nav-item{text-decoration:none}
 .pw-toggle:hover{color:var(--ink);background:var(--surface-2)}
 .pw-toggle svg{width:16px;height:16px}
 .pw-toggle.on{color:var(--accent)}
-.auth-reqs{list-style:none;margin:6px 0 12px;padding:0;display:flex;flex-direction:column;gap:6px;font-size:var(--type-caption-size);color:var(--muted)}
+.auth-reqs{list-style:none;margin:6px 0 12px;padding:0;display:flex;flex-direction:column;gap:6px;font-size:var(--type-body-sm-size);color:var(--muted)}
 .auth-reqs li{display:flex;align-items:center;gap:8px;transition:color .2s}
 .auth-reqs li .rq-i{width:16px;height:16px;border-radius:50%;border:1.5px solid var(--line-2);display:inline-flex;align-items:center;justify-content:center;flex:0 0 auto;transition:border-color .2s,background .25s}
 .auth-reqs li .rq-i svg{width:10px;height:10px;color:var(--surface);opacity:0;transform:scale(.3);transition:opacity .16s,transform .3s cubic-bezier(.34,1.56,.64,1)}
@@ -606,7 +606,7 @@ table.tbl{width:100%;border-collapse:separate;border-spacing:0;font-size:var(--t
 .pop button.xm-i{align-items:flex-start;min-width:18rem}
 .pop button.xm-i>svg{margin-top:2px;flex:0 0 auto}
 .xm-t{display:flex;flex-direction:column;gap:2px;min-width:0;flex:1 1 auto;color:var(--ink)}
-.xm-n{font-size:var(--type-caption-size);font-weight:400;color:var(--muted)}
+.xm-n{font-size:var(--type-body-sm-size);font-weight:400;color:var(--muted)}
 .xm-f{flex:0 0 auto;margin-inline-start:12px;padding:1px 6px;border:1px solid var(--line-2);border-radius:var(--radius-xs);font-size:var(--type-label-sm-size);font-weight:600;color:var(--muted)}
 .pop .div{height:1px;background:var(--line);margin:5px 2px}
 .pop .ph{font-size:var(--type-label-sm-size);color:var(--faint);padding:7px 10px 3px;font-weight:600}
@@ -976,7 +976,7 @@ aside#sidebar{background:var(--glass-chrome);-webkit-backdrop-filter:var(--glass
 .ai-badge{display:inline-flex;align-items:center;gap:5px;height:1.375rem;padding:0 9px;border-radius:var(--radius-full);background:var(--c-brand-500);color:#fff;font-size:var(--type-label-sm-size);font-weight:500}
 .ai-badge svg{width:12px;height:12px}
 .aipanel-stmt{font-size:var(--type-headline-md-size);line-height:var(--type-headline-md-lh);font-weight:400;letter-spacing:var(--type-headline-md-track);color:var(--ink)}
-.aipanel-note{font-size:var(--type-caption-size);color:var(--muted)}
+.aipanel-note{font-size:var(--type-body-sm-size);color:var(--muted)}
 .aipanel-foot{display:flex;gap:8px;flex-wrap:wrap}
 .ai-filled{background:var(--accent-weak)!important;border-color:color-mix(in srgb,var(--accent) 40%,transparent)!important}
 /* stepper and timeline */
@@ -1012,7 +1012,7 @@ aside#sidebar{background:var(--glass-chrome);-webkit-backdrop-filter:var(--glass
 .tl-meta{display:flex;flex-direction:column;align-items:flex-end;gap:2px;font-size:var(--type-caption-size);color:var(--muted)} .tl-meta .mono{font-size:var(--type-caption-size)}
 /* switch and skeleton */
 .sw-row{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:10px 0}
-.sw-txt{display:flex;flex-direction:column;gap:2px;font-size:var(--type-body-sm-size);color:var(--ink)} .sw-hint{font-size:var(--type-caption-size);color:var(--muted)}
+.sw-txt{display:flex;flex-direction:column;gap:2px;font-size:var(--type-body-sm-size);color:var(--ink)} .sw-hint{font-size:var(--type-body-sm-size);color:var(--muted)}
 .sw{position:relative;display:inline-flex;align-items:center;gap:8px;height:28px;min-width:62px;padding:0 10px 0 30px;border:1px solid var(--line-2);border-radius:var(--radius-full);background:var(--surface-3);color:var(--ink-2);font:inherit;font-size:var(--type-label-sm-size);font-weight:600;cursor:pointer;transition:background var(--dur) var(--ease)}
 .sw-knob{position:absolute;inset-inline-start:3px;top:3px;width:20px;height:20px;border-radius:var(--radius-full);background:var(--surface);box-shadow:var(--shadow-sm);transition:transform var(--dur) var(--ease-soft)}
 .sw[aria-checked="true"]{background:var(--c-brand-500);border-color:var(--c-brand-500);color:#fff;padding:0 30px 0 10px}
@@ -1199,13 +1199,13 @@ main#content{background:var(--surface);margin:0 8px 8px 0;border-radius:0 0 var(
 .posture-row>.chip{justify-self:end}
 /* a few facts side by side on one line, each a label over its value; they stack when the card is narrow */
 .fact-cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(11rem,1fr));gap:12px 24px;margin:0;align-items:start}
-.fact-cols dt{color:var(--muted);font-size:var(--type-caption-size);margin-bottom:4px}
+.fact-cols dt{color:var(--muted);font-size:var(--type-body-sm-size);margin-bottom:4px}
 .fact-cols dd{margin:0;color:var(--ink);min-height:28px;display:flex;align-items:center}
 /* My Work task rows: the text takes the room, the due state and the button sit in fixed columns at the end, so every button lines up */
 .task-row{display:grid;grid-template-columns:minmax(0,1fr) max-content 7rem;gap:12px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}
 .task-row:last-child{border-bottom:0}
-.task-note{font-size:var(--type-caption-size);margin-top:2px}
-.task-due{font-size:var(--type-label-sm-size);font-weight:600;white-space:nowrap;color:var(--muted);display:inline-flex;gap:4px;align-items:center;justify-self:end}
+.task-note{font-size:var(--type-body-sm-size);margin-top:2px}
+.task-due{font-size:var(--type-label-md-size);font-weight:600;white-space:nowrap;color:var(--muted);display:inline-flex;gap:4px;align-items:center;justify-self:end}
 .task-due.late{color:var(--bad-ink)}
 .task-act{display:flex;justify-content:flex-end}
 .task-act>.btn{width:100%}
@@ -1605,7 +1605,7 @@ form:not(.rec-form):not([style*="gap"])>.field+*,form:not(.rec-form):not([style*
 .lb-list [role="option"][data-active]{background:var(--surface-2)}
 .lb-list [role="option"][aria-selected="true"]{font-weight:600}
 .lb-list [role="option"][aria-disabled="true"]{cursor:not-allowed;color:var(--muted)}
-.lb-why{font-size:var(--type-caption-size);color:var(--muted);font-weight:400}
+.lb-why{font-size:var(--type-body-sm-size);color:var(--muted);font-weight:400}
 
 /* ---------- F1-F3: forms ----------
    A field is label -> input -> helper text. Helper text never runs into the next label or section: it keeps --rhythm-help below it.

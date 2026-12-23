@@ -22,13 +22,13 @@ export default function QuestionCard({ q, value, note, file, prefilled, needsEvi
         <div style={{ flex: "999 1 380px", minWidth: 0 }}>
           <div style={{ fontSize: "var(--type-caption-size)", color: "var(--muted)" }}>{q.domain} · {q.id}</div>
           <div style={{ fontSize: "var(--type-title-sm-size)", fontWeight: 600 }}>{q.text} {q.critical ? <span className="chip warn" style={{ height: "1.25rem", fontSize: "var(--type-caption-size)" }}><Icon name="evidence" />Evidence required</span> : null}</div>
-          {needsEvidence ? <div style={{ fontSize: "var(--type-label-sm-size)", fontWeight: 600, color: "var(--warn-ink)", marginTop: 4, display: "flex", gap: 6, alignItems: "center" }}><Icon name="alert" style={{ width: 14, height: 14 }} />Attach evidence for this &quot;Yes&quot; answer before you submit.</div> : null}
-          {prefilled ? <div style={{ fontSize: "var(--type-label-sm-size)", fontWeight: 600, color: "var(--info-ink)", marginTop: 2 }}>Prefilled from your upload, please check</div> : null}
+          {needsEvidence ? <div style={{ fontSize: "var(--type-label-md-size)", fontWeight: 600, color: "var(--warn-ink)", marginTop: 4, display: "flex", gap: 6, alignItems: "center" }}><Icon name="alert" style={{ width: 14, height: 14 }} />Attach evidence for this &quot;Yes&quot; answer before you submit.</div> : null}
+          {prefilled ? <div style={{ fontSize: "var(--type-label-md-size)", fontWeight: 600, color: "var(--info-ink)", marginTop: 2 }}>Prefilled from your upload, please check</div> : null}
         </div>
         <AnswerSelect qid={q.id} value={value} onChange={onAnswer} />
       </div>
       <div className="field">
-        <label htmlFor={`vp-note-${q.id}`} style={{ fontSize: "var(--type-label-sm-size)", fontWeight: 600 }}>Comment (optional)</label>
+        <label htmlFor={`vp-note-${q.id}`} style={{ fontSize: "var(--type-label-md-size)", fontWeight: 600 }}>Comment (optional)</label>
         <textarea id={`vp-note-${q.id}`} className="input" rows={2} maxLength={MAX_COMMENT} value={note} onChange={(e) => onNote(e.target.value)} style={{ height: "auto", padding: "8px 10px", fontSize: "var(--type-body-sm-size)", resize: "vertical" }} />
       </div>
       <EvidenceUpload qid={q.id} file={file} onPick={onPick} hint={q.evidence} />
