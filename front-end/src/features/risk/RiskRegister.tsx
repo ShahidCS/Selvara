@@ -30,7 +30,7 @@ function Sel({ id, val, opts, label, set }: { id: keyof RiskFilter; val: string;
 
 type Risk = (typeof DATA.risks)[number];
 const COLS: DTColumn<Risk>[] = [
-  { key: "id", header: "ID", nowrap: true, locked: true, width: 90, value: (r) => r.id, render: (r) => <span className="strong num">{r.id}</span> },
+  { key: "id", fit: true, header: "ID", nowrap: true, locked: true, width: 90, value: (r) => r.id, render: (r) => <span className="strong num">{r.id}</span> },
   { key: "title", header: "Risk", locked: true, value: (r) => r.title, render: (r) => <span className="strong">{r.title}</span> },
   // one field per column (uniform row height): these three were a second line under the title. Category shows by default in place of Team (owner decision 2026-12-22); Team, Parent risk and Source are in the Columns menu, so Status stays in view at 1280px
   { key: "cat", header: "Category", width: 130, value: (r) => r.cat, render: (r) => r.cat },
@@ -39,9 +39,9 @@ const COLS: DTColumn<Risk>[] = [
   { key: "team", header: "Team", width: 130, defaultHidden: true, value: (r) => r.team, render: (r) => r.team },
   // A3: Jurisdiction is in the Columns menu and the filters, so Status stays in view at 1280px
   { key: "jur", header: "Jurisdiction", width: 120, defaultHidden: true, value: (r) => r.jur, render: (r) => r.jur },
-  { key: "inh", header: "Inherent", width: 110, value: (r) => sInh(r), render: (r) => <ScoreBars score={sInh(r)} /> },
-  { key: "cur", header: "Current", width: 110, value: (r) => sCur(r), render: (r) => <ScoreBars score={sCur(r)} /> },
-  { key: "res", header: "Residual", width: 110, value: (r) => sRes(r), render: (r) => <ScoreBars score={sRes(r)} /> },
+  { key: "inh", fit: true, header: "Inherent", width: 110, value: (r) => sInh(r), render: (r) => <ScoreBars score={sInh(r)} /> },
+  { key: "cur", fit: true, header: "Current", width: 110, value: (r) => sCur(r), render: (r) => <ScoreBars score={sCur(r)} /> },
+  { key: "res", fit: true, header: "Residual", width: 110, value: (r) => sRes(r), render: (r) => <ScoreBars score={sRes(r)} /> },
   { key: "prio", header: "Priority", width: 90, value: (r) => riskPriority(r), render: (r) => <span className="tag">{riskPriority(r)}</span> },
   { key: "treat", header: "Treatment", width: 110, value: (r) => r.treat, render: (r) => r.treat },
   { key: "status", header: "Status", value: (r) => r.status, render: (r) => <RiskStatusChip s={r.status} /> },
