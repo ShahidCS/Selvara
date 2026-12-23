@@ -1,4 +1,4 @@
-Approved (sole approver, exception EX-01) · SEL-TYP-001 · Version 2.1.0 · Internal
+Approved (sole approver, exception EX-01) · SEL-TYP-001 · Version 2.2.0 · Internal
 
 # Selvara typography standard
 
@@ -52,6 +52,8 @@ Not in this version: metric-matched fallback fonts and subsetting (review findin
 **Version 2.0.1, 22 December 2026.** A patch requested by the CISO after a review of the remaining 12 px text: no role value changed. Forty uses that held text needed to complete a task moved from a 12 px role to its 13 px counterpart, as section 8 requires: the consequences of saving and the acceptance rules in the risk module, the vendor portal's field labels and its instruction to attach evidence, the password requirements, the reason an option is unavailable, setting hints, the caution on AI answers, several error and warning lines, and the text inside four read-only inputs. The conformance test now refuses a 12 px role on error messages, field labels, field help and input text. The approval of 2.0.0 stands for every value in this document; the patch is approved by the merge of its pull request, under EX-01 as before.
 
 **Version 2.1.0, 23 December 2026.** A minor version requested by the CISO: metric-matched fallback faces (section 4), with no change to any role or font file. Measured in Chromium on 35 lines of interface text against an Arial-compatible font: before, text shown in the fallback was 1.8% narrower than Geist at weight 400 and 4.1% narrower at 500; with the fallback faces it is 0.6% wider and 1.8% narrower, and within 0.1% at weights 300 and 600. The effect is on the first load only, between first paint and Geist arriving, and is small because Geist is preloaded. Not measured on macOS, Windows or a phone; Android has no Arial, so it shows the next font in the stack as before. Subsetting was measured and the CISO decided against it (open item 8, closed). The approval of 2.0.0 stands for every role value; this version is approved by the merge of its pull request, under EX-01 as before.
+
+**Version 2.2.0, 23 December 2026.** A minor version requested by the CISO: the last line heights and letter spacings that were literal values now come from the token file. No role changed and no screen changed: each of the 18 uses resolves to the value it had before. The token file gains two blocks of named values that belong to no role, each for one stated purpose (section 10): five line heights (`--type-leading-<name>`) and three letter spacings for codes (`--type-tracking-<name>`). The avatar initials' `letter-spacing:0` became `normal`, which is the same value. The conformance test's lists of recorded values are now empty, so a new literal line height or letter spacing fails. Not done, because it would change screens and so needs a visual review: merging the near-equal values (1.12 with 1.15; the three code spacings).
 
 When a second approver is appointed (EX-01 exit criteria):
 
@@ -363,7 +365,7 @@ A module that cannot meet a requirement records a deviation in `DESIGN_SYSTEM.md
 
 1. Every change is a pull request against the default branch; direct pushes are blocked by the repository ruleset.
 2. A change to the scale edits `typography.tokens.json`, includes the regenerated `typography.css`, updates this document and adds a `CHANGELOG.md` entry.
-3. CI passes: `typography.css` matches the tokens; no third-party font host; every `@font-face` is self-hosted; font files match their recorded hashes; every font size is a role token; weights come from the scale; line height, letter spacing and size-with-weight pairings are a role's or a recorded legacy value; no px type.
+3. CI passes: `typography.css` matches the tokens; no third-party font host; every `@font-face` is self-hosted; font files match their recorded hashes; every font size is a role token; weights come from the scale; line height, letter spacing and size-with-weight pairings are a role's, a named value from the token file, or a recorded legacy value; no px type.
 4. A code owner approves before merge (`.github/CODEOWNERS`).
 
 ### Conformance and migration
@@ -385,6 +387,21 @@ A role is four values, and the test now checks the other three as well. What pre
 | Size with weight | The role's weight or its emphasized weight | 17 pairings in 5 combinations that are no role (`LEGACY_PAIRINGS`): 20 and 22 px at 600, 22 px at 300, 26 px at 600, 16 px at 500 |
 
 Moving a recorded value to its role changes how a screen looks, so each is closed through a visual review, not mechanically.
+
+**All three lists are empty since version 2.2.0 (23 December 2026).** Version 2.0.0 moved most values to their roles. The 18 that fit no role are named in the token file and generated with the roles, so the test refuses any literal line height or letter spacing:
+
+| Token | Value | Purpose | Uses |
+|---|---|---|---|
+| `--type-leading-control` | 1 | Single-line controls, chips and badges, centred by their own height | 6 |
+| `--type-leading-body` | 1.45 | The `body` element: an element that sets only a size must inherit a ratio, not a fixed height | 1 |
+| `--type-leading-list` | 1.7 | Bulleted lists in panels, whose lines hold chips taller than the text | 5 |
+| `--type-leading-kpi-fluid` | 1.12 | The KPI strip value, whose size is fluid | 1 |
+| `--type-leading-tabbar-large` | 1.15 | The tab bar label in large-text mode | 1 |
+| `--type-tracking-code-key` | 0.06em | The authenticator setup key | 1 |
+| `--type-tracking-code-recovery` | 0.08em | The vendor portal's 12-character recovery code | 1 |
+| `--type-tracking-code-demo` | 0.12em | The demonstration code banner (and its leading padding) | 1 |
+
+These are not roles and not a general-purpose scale: use a role wherever one fits. The test checks that each is a ratio or an em value and is in use; adding one is a change to this standard (minor version).
 
 ---
 
@@ -475,4 +492,4 @@ DS-TYP-001 adopts the Material 3 scale in Roboto for web and mobile products. Se
 
 ---
 
-SEL-TYP-001 Selvara typography standard · Version 2.1.0 · Approved (sole approver, exception EX-01) · Internal. Source of truth: `front-end/src/styles/typography.tokens.json` and this document.
+SEL-TYP-001 Selvara typography standard · Version 2.2.0 · Approved (sole approver, exception EX-01) · Internal. Source of truth: `front-end/src/styles/typography.tokens.json` and this document.

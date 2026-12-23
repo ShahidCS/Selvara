@@ -6,7 +6,7 @@ export function ResponseCompare({ bad, good, neverSend }: { bad: string; good: s
     <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
       <div>
         <div className="sectitle">Not allowed</div>
-        <ul style={{ margin: 0, paddingLeft: 18, lineHeight: 1.7, color: "var(--ink-2)" }}>{neverSend.map((x, i) => <li key={i}>{x}</li>)}</ul>
+        <ul style={{ margin: 0, paddingLeft: 18, lineHeight: "var(--type-leading-list)", color: "var(--ink-2)" }}>{neverSend.map((x, i) => <li key={i}>{x}</li>)}</ul>
       </div>
       <div className="split" style={{ gridTemplateColumns: "1fr 1fr", alignItems: "start" }}>
         <figure style={{ margin: 0 }}>

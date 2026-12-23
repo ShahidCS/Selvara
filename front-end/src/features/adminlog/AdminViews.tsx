@@ -27,7 +27,7 @@ export function AdminChainView({ ok, onVerify, can }: { ok: boolean; onVerify: (
       <p className="field help" style={{ margin: "0 0 14px" }}>{DEMO_HASH_NOTE}</p>
       <p className="field help" role="note" style={{ margin: "0 0 14px", display: "flex", gap: 6 }}><Icon name="help" />{CHECKPOINT_DEMO_NOTE}</p>
       <div className="sectitle">How the chain of evidence works</div>
-      <ul style={{ margin: "0 0 14px", paddingLeft: 18, lineHeight: 1.7, color: "var(--ink-2)", maxWidth: "72ch", fontSize: "var(--type-body-sm-size)" }}>
+      <ul style={{ margin: "0 0 14px", paddingLeft: 18, lineHeight: "var(--type-leading-list)", color: "var(--ink-2)", maxWidth: "72ch", fontSize: "var(--type-body-sm-size)" }}>
         <li>Each entry records the UTC time, the actor and role, the tenant, the action and object, the before and after state, the lawful basis, the data categories and the GDPR Article 30 processing activity it belongs to.</li>
         <li>The entry is sealed: its fields plus the previous entry&apos;s hash are hashed into this entry&apos;s hash, so any later edit or deletion breaks every hash after it.</li>
         <li>The log is append-only. Verifying walks the chain from the genesis hash to the anchored head and confirms every link.</li>

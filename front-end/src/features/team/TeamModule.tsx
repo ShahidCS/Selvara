@@ -116,7 +116,7 @@ function TeamTabs() {
               </Table>
               {manage ? <button className="btn btn-ghost sm" style={{ marginTop: 8 }} onClick={() => L.openModal("Add approver", (close) => <ApproverForm close={close} />)}><Icon name="plus" />Add approver</button> : null}
               <div className="hr" /><div className="sectitle">Security baseline</div>
-              <ul style={{ margin: 0, paddingLeft: 18, lineHeight: 1.7, color: "var(--ink-2)" }}>{T.baseline.map((x, i) => <li key={i}>{x}</li>)}</ul>
+              <ul style={{ margin: 0, paddingLeft: 18, lineHeight: "var(--type-leading-list)", color: "var(--ink-2)" }}>{T.baseline.map((x, i) => <li key={i}>{x}</li>)}</ul>
             </div>
           ) : (
             <div className="scroll">
