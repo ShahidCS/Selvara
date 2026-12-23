@@ -1,4 +1,4 @@
-Approved (sole approver, exception EX-01) · SEL-TYP-001 · Version 2.2.0 · Internal
+Approved (sole approver, exception EX-01) · SEL-TYP-001 · Version 2.3.0 · Internal
 
 # Selvara typography standard
 
@@ -54,6 +54,18 @@ Not in this version: metric-matched fallback fonts and subsetting (review findin
 **Version 2.1.0, 23 December 2026.** A minor version requested by the CISO: metric-matched fallback faces (section 4), with no change to any role or font file. Measured in Chromium on 35 lines of interface text against an Arial-compatible font: before, text shown in the fallback was 1.8% narrower than Geist at weight 400 and 4.1% narrower at 500; with the fallback faces it is 0.6% wider and 1.8% narrower, and within 0.1% at weights 300 and 600. The effect is on the first load only, between first paint and Geist arriving, and is small because Geist is preloaded. Not measured on macOS, Windows or a phone; Android has no Arial, so it shows the next font in the stack as before. Subsetting was measured and the CISO decided against it (open item 8, closed). The approval of 2.0.0 stands for every role value; this version is approved by the merge of its pull request, under EX-01 as before.
 
 **Version 2.2.0, 23 December 2026.** A minor version requested by the CISO: the last line heights and letter spacings that were literal values now come from the token file. No role changed and no screen changed: each of the 18 uses resolves to the value it had before. The token file gains two blocks of named values that belong to no role, each for one stated purpose (section 10): five line heights (`--type-leading-<name>`) and three letter spacings for codes (`--type-tracking-<name>`). The avatar initials' `letter-spacing:0` became `normal`, which is the same value. The conformance test's lists of recorded values are now empty, so a new literal line height or letter spacing fails. Not done, because it would change screens and so needs a visual review: merging the near-equal values (1.12 with 1.15; the three code spacings).
+
+**Version 2.3.0, 23 December 2026.** A minor version requested by the CISO: the near-equal named values of 2.2.0 are merged, eight to five. No role changed. Three of the five places change, each by a few pixels at most, shown before and after in the visual review for this version:
+
+| Where | Before | After | Measured effect (Chromium) |
+|---|---|---|---|
+| KPI strip value | line height 1.12 | 1.15 | The value's line is 1.1 px taller at its largest size (36 px); the Overview strip of two rows is 2.2 px taller |
+| Tab bar label, large-text mode | 1.15 | 1.15 | None |
+| Authenticator set-up key | spacing 0.06em | 0.08em | 0.24 px more between characters at 12 px; a 32-character key in groups of four is 9 px wider |
+| Vendor portal recovery code | 0.08em | 0.08em | None |
+| Demonstration code banner | 0.12em | 0.08em | 0.65 px less between digits at 16.25 px; the six digits are 4.5 px narrower |
+
+*Visual review.* Before and after captures of the five places (Chromium, light theme, one viewport each, from a local demonstration build with synthetic data) and the measurements above. The CISO signed off the visual review and approved version 2.3.0 on 23 December 2026 as the sole approver, under exception EX-01 as for 2.0.0. Limits of the evidence: dark theme, Safari and Firefox were not captured, and no second person reviewed the change.
 
 When a second approver is appointed (EX-01 exit criteria):
 
@@ -388,18 +400,15 @@ A role is four values, and the test now checks the other three as well. What pre
 
 Moving a recorded value to its role changes how a screen looks, so each is closed through a visual review, not mechanically.
 
-**All three lists are empty since version 2.2.0 (23 December 2026).** Version 2.0.0 moved most values to their roles. The 18 that fit no role are named in the token file and generated with the roles, so the test refuses any literal line height or letter spacing:
+**All three lists are empty since version 2.2.0 (23 December 2026).** Version 2.0.0 moved most values to their roles. The 18 that fit no role are named in the token file (eight names in 2.2.0, merged to five in 2.3.0) and generated with the roles, so the test refuses any literal line height or letter spacing:
 
 | Token | Value | Purpose | Uses |
 |---|---|---|---|
 | `--type-leading-control` | 1 | Single-line controls, chips and badges, centred by their own height | 6 |
 | `--type-leading-body` | 1.45 | The `body` element: an element that sets only a size must inherit a ratio, not a fixed height | 1 |
 | `--type-leading-list` | 1.7 | Bulleted lists in panels, whose lines hold chips taller than the text | 5 |
-| `--type-leading-kpi-fluid` | 1.12 | The KPI strip value, whose size is fluid | 1 |
-| `--type-leading-tabbar-large` | 1.15 | The tab bar label in large-text mode | 1 |
-| `--type-tracking-code-key` | 0.06em | The authenticator setup key | 1 |
-| `--type-tracking-code-recovery` | 0.08em | The vendor portal's 12-character recovery code | 1 |
-| `--type-tracking-code-demo` | 0.12em | The demonstration code banner (and its leading padding) | 1 |
+| `--type-leading-tight` | 1.15 | One line of text whose size is fluid or enlarged: the KPI strip value and the tab bar label in large-text mode | 2 |
+| `--type-tracking-code` | 0.08em | A code shown or typed outside a 6-digit entry field: the authenticator set-up key, the vendor portal's 12-character recovery code and the demonstration code banner (with its leading padding) | 3 |
 
 These are not roles and not a general-purpose scale: use a role wherever one fits. The test checks that each is a ratio or an em value and is in use; adding one is a change to this standard (minor version).
 
@@ -492,4 +501,4 @@ DS-TYP-001 adopts the Material 3 scale in Roboto for web and mobile products. Se
 
 ---
 
-SEL-TYP-001 Selvara typography standard · Version 2.2.0 · Approved (sole approver, exception EX-01) · Internal. Source of truth: `front-end/src/styles/typography.tokens.json` and this document.
+SEL-TYP-001 Selvara typography standard · Version 2.3.0 · Approved (sole approver, exception EX-01) · Internal. Source of truth: `front-end/src/styles/typography.tokens.json` and this document.

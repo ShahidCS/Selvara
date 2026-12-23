@@ -1,6 +1,6 @@
 {
   "$description": "Selvara typography tokens (SEL-TYP-001). The single source for the type roles: edit this file, then run `node scripts/generate-typography.mjs` from front-end/ to regenerate src/styles/typography.css. Never edit the generated CSS. Sizes and line heights are rem (1rem = 16px at the browser's default text size).",
-  "version": "2.2.0",
+  "version": "2.3.0",
   "fonts": {
     "sans": {
       "family": "Geist",
@@ -76,13 +76,10 @@
     "control":      "1",
     "body":         "1.45",
     "list":         "1.7",
-    "kpi-fluid":    "1.12",
-    "tabbar-large": "1.15"
+    "tight":        "1.15"
   },
   "tracking": {
-    "$description": "Letter spacing that belongs to no role: codes shown or typed in the mono font, spaced by their length so they can be read and compared. In em, so it follows the text size. Emitted as --type-tracking-<name>. A 6-digit code entry uses the code-entry role.",
-    "code-key":      "0.06em",
-    "code-recovery": "0.08em",
-    "code-demo":     "0.12em"
+    "$description": "Letter spacing that belongs to no role: one value for a code shown or typed outside a 6-digit entry field, so it can be read and compared. In em, so it follows the text size. Emitted as --type-tracking-<name>. A 6-digit code entry uses the code-entry role.",
+    "code": "0.08em"
   }
 }
