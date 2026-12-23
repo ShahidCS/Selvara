@@ -86,7 +86,7 @@ Roles: **Super Admin** = Platform Super Admin (`super`) · **Support** = Platfor
 | Frameworks | Reject / return | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Frameworks | Comment | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Frameworks | Upload attachment | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Frameworks | Download / export | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | Company Admin: Export in the table toolbar (phase 3c-1): the server builds the file from the module's list (filters applied), audited data.exported; no step-up by default (a company admin may add one at once). The Frameworks table and, on a framework, Export requirements (status, search and group as shown). The gap assessment CSV is still built in the browser and recorded; the entry's framework name and gap count are the server's, from its own records (GAP-004). · Control, Policy & Risk Owner: As Company Admin (default; a company admin may remove it at once). · External Auditor: Only within a live engagement: the engagement's frameworks, and requirement mappings that name only the controls shared with them; the gap CSV lists only controls shared with them. The recorded gap count uses only the controls shared with them; a framework outside their scope answers as a missing one. |
+| Frameworks | Download / export | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | Company Admin: Export in the table toolbar (phase 3c-1): the server builds the file from the module's list (filters applied), audited data.exported; no step-up by default (a company admin may add one at once). The Frameworks table and, on a framework, Export requirements (status, search and group as shown). The gap assessment CSV is still built in the browser and recorded, and the server refuses to record it without the company's Frameworks export permission (the same check as the toolbar Export); the entry's framework name and gap count are the server's, from its own records (GAP-004). · Control, Policy & Risk Owner: As Company Admin (default; a company admin may remove it at once). · External Auditor: Only within a live engagement: the engagement's frameworks, and requirement mappings that name only the controls shared with them; the gap CSV lists only controls shared with them. The recorded gap count uses only the controls shared with them; a framework outside their scope answers as a missing one. |
 | Frameworks | Archive | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Frameworks | Restore | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Frameworks | Soft delete | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
@@ -624,35 +624,35 @@ Roles: **Super Admin** = Platform Super Admin (`super`) · **Support** = Platfor
 | Integrations | Link or unlink an automated check to a control * | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | — |
 | Integrations | Withdraw own connection request * | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Only the requester, while pending. |
 | Integrations | View activity * | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Platform staff are refused by every workspace route (no company in the session). · Platform Support: Platform staff are refused by every workspace route (no company in the session). |
-| API, Webhooks & Custom Tests | View (list) | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | — |
-| API, Webhooks & Custom Tests | View (detail) | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: No separate detail route; the list rows carry every field (keys show only their prefix). |
-| API, Webhooks & Custom Tests | Create | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Read key at once (shown once); Read/Write key and every webhook only after another admin approves; custom tests at once. At most 20 webhooks. |
-| API, Webhooks & Custom Tests | Edit | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Only pausing or resuming an approved webhook; key label, scope, webhook URL and events, and custom tests cannot be edited. |
-| API, Webhooks & Custom Tests | Edit after approval | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Locked: no route edits an approved key or webhook; revoke or delete and create a new one (approved again). |
-| API, Webhooks & Custom Tests | Assign / reassign | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| API, Webhooks & Custom Tests | Submit for review | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Created automatically for Read/Write keys and webhooks. |
-| API, Webhooks & Custom Tests | Approve | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Not the requester; reason of 10+ characters; within 24 hours; the approver never sees the secret. |
-| API, Webhooks & Custom Tests | Reject / return | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Same people rules; reason of 10+ characters. |
-| API, Webhooks & Custom Tests | Comment | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| API, Webhooks & Custom Tests | Upload attachment | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| API, Webhooks & Custom Tests | Download / export | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Export in the table toolbar (phase 3c-1): built by the server from the module's list, a fresh code from an authenticator app or a passkey first (the company's step-up setting; on by default), audited data.exported. API keys (id, label, scope, created, expires, last used, calls, requested by, status; never the key or its prefix) and webhooks (id, endpoint host, events, last delivery, failures, status; never the path, query or signing secret). The custom tests and the event stream have no export. |
-| API, Webhooks & Custom Tests | Archive | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| API, Webhooks & Custom Tests | Restore | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| API, Webhooks & Custom Tests | Soft delete | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | — |
-| API, Webhooks & Custom Tests | Hard delete | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| API, Webhooks & Custom Tests | Change owner | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| API, Webhooks & Custom Tests | Bulk import | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| API, Webhooks & Custom Tests | Bulk edit | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| API, Webhooks & Custom Tests | Reveal an approved key once * | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Only the admin who requested it, within 60 minutes of approval; the key is generated then and shown once. |
-| API, Webhooks & Custom Tests | Show a webhook signing secret once * | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Only the admin who asked for the webhook, once, within 60 minutes of approval. |
-| API, Webhooks & Custom Tests | Revoke an API key * | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | — |
-| API, Webhooks & Custom Tests | Send a test event to a webhook * | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Only an approved, active webhook. |
-| API, Webhooks & Custom Tests | Run a custom test or push a test event * | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | — |
-| API, Webhooks & Custom Tests | Call the company API with a key (/api/v1) * | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Only through a key the admin created, while they are still an active admin: Read keys list seven registers; Read/Write keys also push events; 600 calls an hour per key. Reads are audited per key and hour (api.records.read on the first read of an hour, api.records.read.hourly with the totals once it is over). |
-| API, Webhooks & Custom Tests | Withdraw own key or webhook request * | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Only the requester, while pending. |
-| API, Webhooks & Custom Tests | Rotate a key or signing secret * | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| API, Webhooks & Custom Tests | Call the API or receive webhooks while the company is closing * | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Keys answer "not available" and webhooks deliver nothing during the closure's export window. |
-| API, Webhooks & Custom Tests | View activity * | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Platform staff are refused by every workspace route (no company in the session). · Platform Support: Platform staff are refused by every workspace route (no company in the session). |
+| Developers | View (list) | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | — |
+| Developers | View (detail) | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: No separate detail route; the list rows carry every field (keys show only their prefix). |
+| Developers | Create | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Read key at once (shown once); Read/Write key and every webhook only after another admin approves; custom tests at once. At most 20 webhooks. |
+| Developers | Edit | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Only pausing or resuming an approved webhook; key label, scope, webhook URL and events, and custom tests cannot be edited. |
+| Developers | Edit after approval | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Locked: no route edits an approved key or webhook; revoke or delete and create a new one (approved again). |
+| Developers | Assign / reassign | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
+| Developers | Submit for review | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Created automatically for Read/Write keys and webhooks. |
+| Developers | Approve | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Not the requester; reason of 10+ characters; within 24 hours; the approver never sees the secret. |
+| Developers | Reject / return | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Same people rules; reason of 10+ characters. |
+| Developers | Comment | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
+| Developers | Upload attachment | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
+| Developers | Download / export | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Export in the table toolbar (phase 3c-1): built by the server from the module's list, a fresh code from an authenticator app or a passkey first (the company's step-up setting; on by default), audited data.exported. API keys (id, label, scope, created, expires, last used, calls, requested by, status; never the key or its prefix) and webhooks (id, endpoint host, events, last delivery, failures, status; never the path, query or signing secret). The custom tests and the event stream have no export. |
+| Developers | Archive | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
+| Developers | Restore | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
+| Developers | Soft delete | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | — |
+| Developers | Hard delete | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
+| Developers | Change owner | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
+| Developers | Bulk import | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
+| Developers | Bulk edit | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
+| Developers | Reveal an approved key once * | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Only the admin who requested it, within 60 minutes of approval; the key is generated then and shown once. |
+| Developers | Show a webhook signing secret once * | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Only the admin who asked for the webhook, once, within 60 minutes of approval. |
+| Developers | Revoke an API key * | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | — |
+| Developers | Send a test event to a webhook * | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Only an approved, active webhook. |
+| Developers | Run a custom test or push a test event * | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | — |
+| Developers | Call the company API with a key (/api/v1) * | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Only through a key the admin created, while they are still an active admin: Read keys list seven registers; Read/Write keys also push events; 600 calls an hour per key. Reads are audited per key and hour (api.records.read on the first read of an hour, api.records.read.hourly with the totals once it is over). |
+| Developers | Withdraw own key or webhook request * | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Only the requester, while pending. |
+| Developers | Rotate a key or signing secret * | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
+| Developers | Call the API or receive webhooks while the company is closing * | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Keys answer "not available" and webhooks deliver nothing during the closure's export window. |
+| Developers | View activity * | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Platform staff are refused by every workspace route (no company in the session). · Platform Support: Platform staff are refused by every workspace route (no company in the session). |
 | AI Assistant | View (list) | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Control, Policy & Risk Owner: GAP-068 (owner decision 13): an Owner opens the AI Assistant for its decisions: agents, runs, MCP grants, settings history and requests. The Ask tab is not shown to them. |
 | AI Assistant | View (detail) | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Agents, runs (draft text is not returned in the list), MCP grants, settings history and requests from the same data route. · Control, Policy & Risk Owner: Same as admin (GAP-068). |
 | AI Assistant | Create | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Create an agent: it starts Paused at Suggests only with an enable request another admin must approve. · Control, Policy & Risk Owner: Refused (403): a Company Admin creates agents (GAP-068). |

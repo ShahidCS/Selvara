@@ -35,7 +35,7 @@
      policies it shares cannot be changed or deleted (`assertNotFrozen`, used by those modules' routes; a refused attempt is recorded as
      `audit.populations.change_refused`). Completing the engagement releases it; there is no unfreeze. */
 import { createHash, randomBytes } from "node:crypto";
-import { ENGAGEMENT_TEST_RESULTS, EVIDENCE_VERDICTS, auditPeriodBlock, auditPeriodText, engagementTestBlock, pickSample, type AuditType, AUDITOR_ACTS_ONLY, AUDIT_REMOVE_LEAD, AUDIT_REMOVE_NOT_ASSIGNED, AUDIT_REMOVE_REASON, LOG_READ_AUDITOR_ONLY, LOG_SHARE, SNAPSHOT_READ, assignAuditorBlock, endOfLocalDay, frozenBlock, frozenBy, isoDayOf, leadOnlyBlock, localDayOf, logPeriodBlock, namesOtherEngagement, roleBlock, textBlock, type FrozenKind } from "@/lib/rulesWs";
+import { ENGAGEMENT_TEST_RESULTS, EVIDENCE_VERDICTS, auditPeriodBlock, auditPeriodText, engagementTestBlock, pickSample, type AuditType, AUDITOR_ACTS_ONLY, AUDIT_REMOVE_LEAD, AUDIT_REMOVE_NOT_ASSIGNED, AUDIT_REMOVE_REASON, LOG_READ_AUDITOR_ONLY, LOG_SHARE, SNAPSHOT_READ, assignAuditorBlock, endOfLocalDay, frozenBlock, frozenBy, isoDayOf, leadOnlyBlock, localDayOf, logPeriodBlock, namesOtherEngagement, roleBlock, textBlock, type FrozenKind, recordTitleBlock } from "@/lib/rulesWs";
 import fwShort from "@/data/fwShort.json";
 import type { Deps } from "../types";
 import { LIB_FRAMEWORKS } from "./catalogue";
@@ -293,7 +293,7 @@ export function auditRoutes(h: WsHelpers) {
   });
   const create = wsRoute(h, "audits", async (d, r, c) => {
     refuse(manageBlock(c.actor.role));
-    const name = txt(r.body.name, 120); if (!name) invalid("Audit name is required.");
+    const name = txt(r.body.name, 120); if (!name) invalid("Audit name is required."); { const bad = recordTitleBlock("Audit name", name); if (bad) invalid(bad); }
     const fw = (AUDIT_FWS as readonly string[]).includes(String(r.body.fw)) ? String(r.body.fw) : AUDIT_FWS[0];
     // phase 4e: the type and the period may be set when the engagement is created, or later until the populations are frozen
     const type = r.body.type === undefined || r.body.type === "" ? undefined : r.body.type; const from = str(r.body.periodFrom, 10), to = str(r.body.periodTo, 10);

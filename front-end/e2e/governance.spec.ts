@@ -51,7 +51,7 @@ test("data retention: shorter needs approval and never goes below the minimum; a
   await expect(p.getByLabel(/^Keep for/), "the period typed is in the field").toHaveValue("72");
   await p.getByRole("dialog").getByRole("button", { name: "Save" }).click();
   await expect(p.getByText("A shorter period needs a different company admin to approve")).toBeVisible();
-  await expect(p.getByRole("row", { name: /Audit logs/ }).last()).toContainText("6 years awaiting approval");
+  await expect(p.getByRole("row", { name: /Audit logs/ }).last().getByRole("cell").nth(3), "the Awaiting approval column").toHaveText("6 years");
   await p.getByRole("button", { name: "Place legal hold: Control evidence" }).click();
   await p.getByLabel(/^Reason/).fill("Regulator inquiry REF-1234 opened");
   await p.getByRole("dialog").getByRole("button", { name: "Place hold" }).click();

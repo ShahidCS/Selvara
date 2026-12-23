@@ -18,6 +18,7 @@ import {
   RISK_BOARD_TTL_H, RISK_CATEGORIES, RISK_CAT_TEAM, RISK_IMPORT_MAX_ROWS, RISK_IMPORT_TTL_H, RISK_SCORES, RISK_TREATMENTS, isoDayOf,
   RISK_ACCEPT_NOT_APPROVED, RISK_ANALYST_ACCEPT_BLOCK, riskAcceptRoleBlock, riskAcceptSodBlock, riskBand, riskCloseBlock, riskCloseRoleBlock, riskClosedBlock, riskDecideBlock, riskEditBlock, riskOwnerRoleBlock, riskReviewResetNote, riskReviewResets, RISK_OWNER_SELF,
   RISK_EXPIRED_CLOSE, RISK_EXPIRED_SUBMIT, riskAcceptedBy, riskCreateTreatBlock, riskRequiredAuthority, riskScore, riskSubmitBlock, roleBlock, SNAPSHOT_READ,
+  recordTitleBlock,
 } from "@/lib/rulesWs";
 import type { Deps } from "../types";
 import { liveEngagements, sharedSnapshotsOf, type Audit } from "./audits";
@@ -414,7 +415,7 @@ export function riskRoutes(h: WsHelpers) {
   });
   const create = wsRoute(h, "risk", async (d, r, c) => {
     refuse(riskEditBlock(c.actor.role));
-    const title = txt(r.body.title, 200); if (!title) invalid("Risk title is required.");
+    const title = txt(r.body.title, 200); if (!title) invalid("Risk title is required."); { const bad = recordTitleBlock("Risk title", title); if (bad) invalid(bad); }
     const treatBad = riskCreateTreatBlock(r.body.treat); if (treatBad) invalid(treatBad); // GAP-031
     const owner = await workOwner(d, c.actor, { id: r.body.ownerId, name: r.body.owner }, "risk");
     return tx(d, c, async (t) => {

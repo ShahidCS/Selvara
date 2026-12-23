@@ -11,6 +11,7 @@
      "On push" tests are evaluated when an event for their target arrives; the others when they are due, the next time the module is opened.
    - Deleting a webhook or revoking a key withdraws its pending approval. Everything is in the company's audit log. */
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import { recordTitleBlock } from "@/lib/rulesWs";
 import { isSafeWebhookUrl, logSafeUrl } from "@/lib/security";
 import { policyBaseStatus } from "@/lib/policyStatus";
 import type { Req, Res } from "../core";
@@ -64,7 +65,7 @@ async function evaluate(t: WsTx, id: string, x: CustomTest, version: number, sys
    (written after the hourly call counter, whose row lock puts one key's calls of an hour in order, so the record never conflicts). The first
    read of an hour is audited at once, in the read's own transaction (api.records.read): an hour with reads always has an entry, or the read
    is not served. The hour's totals (calls, records per collection, addresses) are audited once the hour is over (api.records.read.hourly): at
-   the key's next read, when an admin opens API, Webhooks & Custom Tests, or when the key is revoked. Until then they stay in the record. */
+   the key's next read, when an admin opens Developers, or when the key is revoked. Until then they stay in the record. */
 export interface ReadHour { id: string; keyId: string; label: string; hour: number; calls: number; records: number; collections: Record<string, number>; ips: string[] }
 const HOUR_MS = 3600_000; const READ_IPS = 10;
 const hourOf = (ms: number) => Math.floor(ms / HOUR_MS);
@@ -105,7 +106,7 @@ registerFourEyes("api.key", { mod: "api", apply: async (_d, t, ap, by) => {
   if (k.status !== "Requested") invalid("This key request is no longer open.");
   k.status = "Approved"; k.approvedAt = t.now; await t.update("api-key", rec!.id, k, rec!.version);
   await t.audit("api.key.approved", `${k.label} (${k.scope}; approved by ${by}; requested by ${ap.requestedByName}); the requester has ${REVEAL_MIN} minutes to open it`, "System");
-  await t.notify(k.createdById, `Your API key "${k.label.slice(0, 60)}" was approved by ${by}. Open it within ${REVEAL_MIN} minutes in API, Webhooks & Custom Tests.`);
+  await t.notify(k.createdById, `Your API key "${k.label.slice(0, 60)}" was approved by ${by}. Open it within ${REVEAL_MIN} minutes in Developers.`);
 } });
 registerFourEyes("api.webhook", { mod: "api", apply: async (d, t, ap, by) => {
   const rec = (await t.get<Webhook>("webhook", String(ap.payload.id))) ?? missing("Webhook request"); const w = rec!.data;
@@ -113,7 +114,7 @@ registerFourEyes("api.webhook", { mod: "api", apply: async (d, t, ap, by) => {
   w.approved = true; w.approvedAt = t.now; w.secret = seal(d.secret, `whsec_${randomBytes(32).toString("base64url")}`);
   await t.update("webhook", rec!.id, w, rec!.version);
   await t.audit("webhook.approved", `${logSafeUrl(w.url)} (approved by ${by}; requested by ${ap.requestedByName})`, "System");
-  await t.notify(w.createdById, `Your webhook ${logSafeUrl(w.url).slice(0, 120)} was approved by ${by}. Show its signing secret once in API, Webhooks & Custom Tests.`);
+  await t.notify(w.createdById, `Your webhook ${logSafeUrl(w.url).slice(0, 120)} was approved by ${by}. Show its signing secret once in Developers.`);
 } });
 
 export function apiRoutes(h: WsHelpers) {
@@ -230,7 +231,7 @@ export function apiRoutes(h: WsHelpers) {
 
   /* custom tests and events */
   const createTest = route(async (d, r, c) => {
-    const name = txt(r.body.name, 120); if (!name) invalid("Test name is required.");
+    const name = txt(r.body.name, 120); if (!name) invalid("Test name is required."); { const bad = recordTitleBlock("Test name", name); if (bad) invalid(bad); }
     const target = txt(r.body.target, 80); if (!target) invalid("Target is required: the resource name your events are pushed for.");
     const schedule = TEST_SCHEDULES.includes(String(r.body.schedule)) ? String(r.body.schedule) : TEST_SCHEDULES[0];
     return tx(d, c, async (t) => {

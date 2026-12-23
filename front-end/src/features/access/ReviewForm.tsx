@@ -1,3 +1,4 @@
+import { RECORD_TITLE_MAX } from "@/lib/rulesWs";
 import { useState } from "react";
 import { Icon } from "@/components/ui";
 import { useLayer } from "@/hooks/useLayer";
@@ -23,7 +24,7 @@ export function ReviewForm({ close }: { close: () => void }) {
   return (
     <>
       <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-      <div className="field"><label htmlFor="arv-name">Review name <span style={{ color: "var(--bad-ink)" }}>*</span></label><input className="input" id="arv-name" data-focus maxLength={120} placeholder="e.g. Q1 2027 recertification" value={name} onChange={(e) => setName(e.target.value)} aria-invalid={err} aria-describedby={err ? "arv-err" : undefined} />
+      <div className="field"><label htmlFor="arv-name">Review name <span style={{ color: "var(--bad-ink)" }}>*</span></label><input className="input" id="arv-name" data-focus maxLength={RECORD_TITLE_MAX} placeholder="e.g. Q1 2027 recertification" value={name} onChange={(e) => setName(e.target.value)} aria-invalid={err} aria-describedby={err ? "arv-err" : undefined} />
         <p className="errmsg" id="arv-err" role="alert" style={{ margin: "4px 0 0", display: err ? "flex" : "none" }}><Icon name="alert" /><span>Review name is required.</span></p></div>
       <div className="field"><label htmlFor="arv-scope">Scope</label><input className="input" id="arv-scope" maxLength={160} value={scope} onChange={(e) => setScope(e.target.value)} /></div>
       <p className="field help">Starting a review freezes the account scope at this point in time.</p>

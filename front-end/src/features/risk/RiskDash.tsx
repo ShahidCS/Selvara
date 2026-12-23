@@ -23,14 +23,14 @@ function DistBlock({ open, which, title, note }: { open: any[]; which: "cur" | "
   return (
     <section className="card"><div className="c-body">
       <div style={{ marginBottom: 8 }}><h3 style={{ margin: 0 }}>{title}</h3><p className="sub" style={{ margin: "2px 0 0" }}>{note}</p></div>
-      <Table cols={[{ t: "Rating" }, { t: "Count", r: true }, { t: "% of open", r: true }, { t: "Action required" }]}>
+      <Table cols={[{ t: "Rating" }, { t: "Count", r: true }, { t: "% of open", r: true }, { t: "Criticality" }, { t: "Action required" }]}>
         {RBANDS.map((b) => (
           <tr key={b.name} className="clickable" {...activate(() => riskGoReg({ rating: b.name, status: "all", cell: null }))}>
             <td><RatingPill b={b} /></td><td className="r strong num">{counts[b.name]}</td><td className="r num">{Math.round(counts[b.name] / total * 100)}%</td>
-            <td><div className="strong" style={{ fontSize: "var(--type-caption-size)" }}>{CRIT[b.name]}</div><div style={{ fontSize: "var(--type-caption-size)", color: "var(--muted)" }}>{ACT[b.name]}</div></td>
+            <td className="strong">{CRIT[b.name]}</td><td style={{ color: "var(--muted)" }}>{ACT[b.name]}</td>
           </tr>
         ))}
-        <tr style={{ borderTop: "2px solid var(--ink)" }}><td className="strong">Total</td><td className="r strong num">{open.length}</td><td className="r num">100%</td><td style={{ fontSize: "var(--type-caption-size)", color: "var(--muted)" }}>Accepted &amp; closed excluded</td></tr>
+        <tr style={{ borderTop: "2px solid var(--ink)" }}><td className="strong">Total</td><td className="r strong num">{open.length}</td><td className="r num">100%</td><td /><td style={{ fontSize: "var(--type-caption-size)", color: "var(--muted)" }}>Accepted &amp; closed excluded</td></tr>
       </Table>
     </div></section>
   );
@@ -144,10 +144,10 @@ export default function RiskDash() {
         <h3 style={{ margin: "0 0 2px" }}>Treatment plan</h3>
         <p className="sub" style={{ margin: "0 0 10px" }}>Open treatments by earliest action due date. Overdue means the date has passed with the action still open.</p>
         {plan.length ? (
-          <Table cols={[{ t: "Risk" }, { t: "Decision" }, { t: "Responsible" }, { t: "Priority" }, { t: "Current" }, { t: "Planned" }, { t: "Status" }]} minw={760}>
+          <Table cols={[{ t: "ID" }, { t: "Risk" }, { t: "Decision" }, { t: "Responsible" }, { t: "Priority" }, { t: "Current" }, { t: "Planned" }, { t: "Status" }]} minw={840}>
             {plan.map((x) => (
               <tr key={x.r.id} className="clickable" {...activate(() => riskOpenDetail(x.r.id))}>
-                <td><span className="strong num">{x.r.id}</span> {x.r.title}</td><td>{x.r.treat}</td><td>{x.r.owner}</td><td>{riskPriority(x.r)}</td><td><ScoreChip score={sCur(x.r)} /></td>
+                <td className="strong num" style={{ whiteSpace: "nowrap" }}>{x.r.id}</td><td>{x.r.title}</td><td>{x.r.treat}</td><td>{x.r.owner}</td><td>{riskPriority(x.r)}</td><td><ScoreChip score={sCur(x.r)} /></td>
                 <td style={{ whiteSpace: "nowrap" }}>{x.due ? <>{x.due}{x.fromActions ? <> <span style={{ fontSize: "var(--type-caption-size)", color: "var(--muted)" }}>(from actions)</span></> : null}</> : "—"}</td>
                 <td>{x.overdue ? <Chip cls="bad" icon="alert">Overdue</Chip> : <StatusChip s="In progress" />}</td>
               </tr>

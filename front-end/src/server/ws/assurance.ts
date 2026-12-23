@@ -7,6 +7,8 @@
 import {
   endOfLocalDay, CONTROL_STATUSES, EXCEPTION_TTL_H, FW_KINDS, FW_MAX_LINES, TEST_RESULTS, attestBlock, decideExceptionBlock, exceptionInputBlock, exceptionStateOf, fwAddBlock,
   fwAdminBlock, fwIdFor, fwNaBlock, independentEvidence, INTEGRATION_DEACTIVATE_BLOCK, INTEGRATION_RESULT_BLOCK, isIntegrationTest, isoDayOf, isTestFrequency, manageControlsBlock, nextDueOf, passEvidenceBlock, sampleBlock, TEST_EVIDENCE_BLOCK, TEST_SIGNOFF_SELF, evidenceExpired, requestExceptionBlock, runTestsBlock, setStatusBlock, statusFromTests, textBlock,
+  controlTitleBlock,
+  recordTitleBlock,
 } from "@/lib/rulesWs";
 import { approvalBlock, reasonBlock } from "@/lib/rules";
 import { settingOf } from "@/lib/governance";
@@ -234,7 +236,7 @@ export function assuranceRoutes(h: WsHelpers) {
   });
   const fwAdd = wsRoute(h, "frameworks", async (d, r, c) => {
     refuse(fwAdminBlock(c.actor.role));
-    const short = txt(r.body.short, 40); const name = txt(r.body.name, 120) || short; const version = txt(r.body.version, 40);
+    const short = txt(r.body.short, 40); const name = txt(r.body.name, 120) || short; const version = txt(r.body.version, 40); { const bad = recordTitleBlock("Framework name", name); if (bad) invalid(bad); }
     const kind = (FW_KINDS as readonly string[]).includes(str(r.body.kind, 20)) ? str(r.body.kind, 20) : "Standard"; const region = txt(r.body.region, 60) || "Global";
     const template = str(r.body.template, 40) || null;
     const raw = Array.isArray(r.body.lines) ? r.body.lines : String(r.body.lines ?? "").split("\n");
@@ -287,7 +289,7 @@ export function assuranceRoutes(h: WsHelpers) {
   const ctrlData = wsRoute(h, "controls", async (d, _r, c) => { const members = await membersOf(d, c.actor); return ok(await tx(d, c, (t) => controlsData(t, members))); });
   const ctrlCreate = wsRoute(h, "controls", async (d, r, c) => {
     refuse(manageControlsBlock(c.actor.role));
-    const title = txt(r.body.title, 200); if (!title) invalid("Control title is required.");
+    const title = txt(r.body.title, 200); { const bad = controlTitleBlock(title); if (bad) invalid(bad); } // longer titles are refused, never cut short
     const domain = CONTROL_DOMAINS.includes(str(r.body.domain, 40)) ? str(r.body.domain, 40) : CONTROL_DOMAINS[0];
     const owner = await memberRef(d, c.actor, { id: r.body.ownerId, name: r.body.owner });
     return tx(d, c, async (t) => {
@@ -415,7 +417,7 @@ export function assuranceRoutes(h: WsHelpers) {
   /* ----- tests ----- */
   const testCreate = wsRoute(h, "controls", async (d, r, c) => {
     refuse(manageControlsBlock(c.actor.role));
-    const name = txt(r.body.name, 200); if (!name) invalid("Test name is required.");
+    const name = txt(r.body.name, 200); if (!name) invalid("Test name is required."); { const bad = recordTitleBlock("Test name", name); if (bad) invalid(bad); }
     const ctrl = str(r.body.control, 40);
     return tx(d, c, async (t) => {
       if (ctrl) await control(t, ctrl);

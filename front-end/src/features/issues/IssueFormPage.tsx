@@ -1,3 +1,4 @@
+import { RECORD_TITLE_MAX } from "@/lib/rulesWs";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Empty, FormActions, FormSection, Icon, Page, Person, SeverityBars, Select } from "@/components/ui";
 import { DATA } from "@/lib/data";
@@ -67,7 +68,7 @@ export function IssueFormPage({ id }: { id?: string }) {
         <div className="form-with-summary">
         <form className="rec-form" onSubmit={submit} noValidate>
           <FormSection n={1} title="Issue" note="What needs fixing.">
-            <div className="field"><label htmlFor="is-title">Title <Req /></label><input ref={ref} className="input" id="is-title" maxLength={200} placeholder="e.g. Encrypt backups at rest" value={title} onChange={(e) => setTitle(e.target.value)} aria-invalid={!!err && errAt === "title"} aria-describedby={err && errAt === "title" ? "is-err" : undefined} />
+            <div className="field"><label htmlFor="is-title">Title <Req /></label><input ref={ref} className="input" id="is-title" maxLength={RECORD_TITLE_MAX} placeholder="e.g. Encrypt backups at rest" value={title} onChange={(e) => setTitle(e.target.value)} aria-invalid={!!err && errAt === "title"} aria-describedby={err && errAt === "title" ? "is-err" : undefined} />
               {err && errAt === "title" ? <p className="errmsg" id="is-err" role="alert" style={{ margin: "4px 0 0" }}><Icon name="alert" /><span>{err}</span></p> : null}</div>
           </FormSection>
           <FormSection n={2} title="Ownership and timing" note="How serious it is, who fixes it and by when.">

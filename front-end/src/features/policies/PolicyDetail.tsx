@@ -1,7 +1,7 @@
 import { inAuditorScope } from "@/services/audits";
 import { API_ON } from "@/lib/rbac";
 import { useEffect } from "react";
-import { Chip, Empty, Icon, Page, Ring, Stepper, Table, Timeline, When, type TimelineItem } from "@/components/ui";
+import { Chip, Empty, Icon, IconAction, InfoTip, Page, Ring, Table, Timeline, When, type TimelineItem } from "@/components/ui";
 import { workStatusOf } from "@/lib/policyStatus";
 import { policyWindowText, requestWindowH } from "@/lib/rulesWs";
 import { PolicyStatusChip } from "./PolicyStatusChip";
@@ -10,7 +10,7 @@ import { ackOf } from "@/lib/me";
 import { useApp, useData } from "@/lib/store";
 import { getActor } from "@/lib/sod";
 import { useGo } from "@/lib/route";
-import { isoDay, samePerson, uiMessage } from "@/lib/grcSod";
+import { isoDay, uiMessage } from "@/lib/grcSod";
 import { FeedbackItem, openFeedbackReply, openPolicyReader, openPolicyViewer, type Choice, type Decision } from "@/components/kit/PolicyViewer";
 import { feedbackOnPolicy } from "@/services/policyReading";
 import type { PolicyReading } from "@/lib/policyReading";
@@ -24,6 +24,28 @@ const STEPS = [{ key: "draft", label: "Draft" }, { key: "review", label: "In rev
 const STEP_OF: Record<string, number> = { Draft: 0, "In review": 1, Approved: 2 };
 const tone = (what: string): TimelineItem["tone"] => (/publish|approv/i.test(what) ? "ok" : /reject|return|withdraw|emergency/i.test(what) ? "bad" : "brand");
 
+/** The version's progress, spread evenly across the card: one equal column per stage, the label centred under its dot and a line from each
+ *  dot to the next (green once the stage it leads to is reached, dashed before that). The same reading as the shared Stepper: the current
+ *  stage carries `aria-current="step"`, and each stage says Done, Current or Projected in words, never by colour alone. */
+function ProgressTrack({ label, steps, current }: { label: string; steps: { key: string; label: string }[]; current: number }) {
+  return (
+    <ol aria-label={label} style={{ listStyle: "none", margin: 0, padding: 0, display: "grid", gridTemplateColumns: `repeat(${steps.length},minmax(0,1fr))` }}>
+      {steps.map((s, i) => {
+        const st = i < current ? "done" : i === current ? "now" : "next";
+        const fill = st === "done" ? "var(--ok-ink)" : st === "now" ? "var(--accent)" : "var(--surface)";
+        return (
+          <li key={s.key} aria-current={i === current ? "step" : undefined} style={{ position: "relative", display: "flex", flexDirection: "column", alignItems: "center", gap: 3, minWidth: 0, textAlign: "center" }}>
+            {i ? <span aria-hidden="true" style={{ position: "absolute", top: 7, insetInlineStart: "calc(-50% + 14px)", insetInlineEnd: "calc(50% + 14px)", borderTop: st === "next" ? "2px dashed var(--line-2)" : "2px solid var(--ok-ink)" }} /> : null}
+            <span aria-hidden="true" style={{ width: 16, height: 16, marginBottom: 5, borderRadius: "var(--radius-full)", background: fill, border: `2px solid ${st === "next" ? "var(--line-2)" : fill}`, color: "var(--surface)", display: "inline-flex", alignItems: "center", justifyContent: "center" }}>{st === "done" ? <Icon name="check" style={{ width: 10, height: 10 }} /> : null}</span>
+            <span className="step-l">{s.label}</span>
+            <span className="step-n">{st === "done" ? "Done" : st === "now" ? "Current" : "Projected"}</span>
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
 /** A policy as a page (`/ws/policies/:id`): progress, details, the workflow actions, acceptance, mapped controls, version history and change log.
  *  Every action is the same service call as before; the short decision dialogs (reason, named approver, successor, control) remain dialogs. */
 export function PolicyDetail({ id }: { id: string }) {
@@ -36,6 +58,7 @@ export function PolicyDetail({ id }: { id: string }) {
   svc.polInit(p);
   const me = getActor(); const manager = me.base === "admin" || me.base === "owner";
   const live = svc.liveVersion(p), work = svc.workVersion(p);
+  const anyBehalf = p.versions.some((v: svc.PolicyVersion) => v.approvedBy && v.approvedOnBehalfOf);
   const state = svc.policyState(p); const workState = workStatusOf(work);
   const open = svc.openExceptions(p);
   const request = reviewRequestOf(work); // owner decision 2026-12-06 (item 7): the review's request in the approvals queue
@@ -68,7 +91,7 @@ export function PolicyDetail({ id }: { id: string }) {
   }));
 
   return (
-    <Page title={p.name} sub={`${p.id}${live ? `, published v${live.ver}` : ", not published yet"}`} back={back} acts={<PolicyStatusChip s={state} />}>
+    <Page title={p.name} rid={p.id} back={back} acts={<PolicyStatusChip s={state} />}>
       <RecordTabs kind="policy" id={id} stamps={stampsOf("policy", p, API_ON)}>
       <div className="scroll rec-scroll">
         {open.map((x: svc.PolicyException) => {
@@ -91,7 +114,7 @@ export function PolicyDetail({ id }: { id: string }) {
         <div className="rec-grid">
           <div className="rec-main">
             <div className="card"><div className="c-head"><h2>Progress</h2><span className="sub">{work ? `Working version v${work.ver}` : live ? `Published v${live.ver}` : "No version yet"}</span></div>
-              <div className="c-body"><Stepper label="Version progress" steps={STEPS} current={step} /></div></div>
+              <div className="c-body"><ProgressTrack label="Version progress" steps={STEPS} current={step} /></div></div>
 
             <div className="card"><div className="c-head"><h2>Details</h2></div><div className="c-body">
               <dl className="meta-grid">
@@ -106,38 +129,38 @@ export function PolicyDetail({ id }: { id: string }) {
               </dl>
             </div></div>
 
-            <div className="card"><div className="c-head"><h2>Workflow</h2></div><div className="c-body">
+            <div className="card"><div className="c-head"><h2>Workflow</h2>{manager ? <div className="r"><InfoTip end label="About the workflow rules">Only the creator edits content. Approval and publication are separate audited steps by the named approver, who is never the author or a last editor. Editing a published policy starts a new draft version; the published one stays immutable.</InfoTip></div> : null}</div><div className="c-body">
               {manager ? (
                 <>
                   {(() => {
                     /* the next step in the lifecycle is the one primary action; the others are secondary; blocked ones sit apart with the reason below */
-                    const acts: { label: string; icon: string; why: string | null; run: () => void; cls?: string }[] = [
+                    /* `ix`: a low-consequence action, shown as its icon with the label on hover and focus; a decision keeps its label */
+                    const acts: { label: string; icon: string; why: string | null; run: () => void; cls?: string; ix?: boolean }[] = [
                       { label: "Submit for review", icon: "ext", why: submitWhy, run: () => L.openModal("Submit for review", <SubmitForm id={id} L={L} />), cls: "btn-primary" },
                       { label: "Approve", icon: "check", why: apprWhy, cls: "btn-primary", run: () => review("approve") },
                       { label: "Publish", icon: "ext", why: pubWhy, run: () => review(), cls: "btn-primary" },
-                      { label: !work && live ? "New draft version" : "Edit", icon: "edit", why: editWhy, run: () => go(`/ws/policies/${encodeURIComponent(id)}/edit`) },
-                      { label: "Request changes", icon: "back", why: apprWhy, run: () => review("changes") },
+                      { label: !work && live ? "New draft version" : "Edit", icon: "edit", why: editWhy, ix: true, run: () => go(`/ws/policies/${encodeURIComponent(id)}/edit`) },
+                      { label: "Request changes", icon: "back", why: apprWhy, ix: true, run: () => review("changes") },
                       ...(work?.status === "In review" ? [{ label: "Reject", icon: "x", why: rejWhy, run: () => review("reject") }] : []),
                       ...(work?.status === "In review" ? [{ label: "Withdraw", icon: "back", why: svc.isPolicyOwner(p) ? null : "Only the policy owner can withdraw.", run: () => reasonModal(L, "Withdraw from review", { label: "Reason", min: 10, confirm: "Withdraw", run: async (r) => { await svc.returnToDraft(id, r); return "Withdrawn to draft"; } }) }] : []),
                       { label: "Emergency publish", icon: "alert", why: emWhy, cls: "btn-danger", run: () => reasonModal(L, "Emergency change", { label: "Emergency justification", min: 20, confirm: "Publish now (creates exception)", danger: true, run: async (r) => { const x = await svc.emergencyPublish(id, r); return `Published. Retrospective approval due by ${x.dueBy}`; } }) },
-                      ...(work?.status === "Approved" ? [{ label: "Change approver", icon: "user", why: svc.whyCannotChangeApprover(p), run: () => L.openModal("Change approver", <ChangeApproverForm id={id} L={L} />) }] : []),
-                      { label: "Reassign owner", icon: "user", why: svc.whyCannotReassign(p), run: () => L.openModal("Reassign owner", <ReassignForm id={id} L={L} />) },
+                      ...(work?.status === "Approved" ? [{ label: "Change approver", icon: "user", why: svc.whyCannotChangeApprover(p), ix: true, run: () => L.openModal("Change approver", <ChangeApproverForm id={id} L={L} />) }] : []),
+                      { label: "Reassign owner", icon: "user", why: svc.whyCannotReassign(p), ix: true, run: () => L.openModal("Reassign owner", <ReassignForm id={id} L={L} />) },
                     ];
                     const avail = acts.filter((x) => !x.why), blocked = acts.filter((x) => x.why);
                     const next = avail.find((x) => x.cls === "btn-primary");
                     return (
                       <>
-                        {avail.length ? <div className="btngrp">{avail.map((x) => btn(x.label, x.icon, null, x.run, x === next || x.cls === "btn-danger" ? x.cls : "btn-secondary"))}</div>
+                        {avail.length ? <div className="btngrp">{avail.map((x) => x.ix ? <IconAction key={x.label} sm icon={x.icon} label={x.label} onClick={x.run} /> : btn(x.label, x.icon, null, x.run, x === next || x.cls === "btn-danger" ? x.cls : "btn-secondary"))}</div>
                           : <Empty compact icon="policies" title="No workflow action is open to you at this stage" />}
                         {blocked.length ? <>
                           <div className="eyebrow" style={{ margin: "12px 0 6px" }}>Not available now</div>
-                          <div className="btngrp">{blocked.map((x) => btn(x.label, x.icon, x.why, x.run, "btn-ghost"))}</div>
+                          <div className="btngrp">{blocked.map((x) => x.ix ? <IconAction key={x.label} sm icon={x.icon} label={x.label} disabled title={x.why || undefined} onClick={x.run} /> : btn(x.label, x.icon, x.why, x.run, "btn-ghost"))}</div>
                         </> : null}
                       </>
                     );
                   })()}
                   <Why t={editWhy || (work?.status === "In review" ? apprWhy : work?.status === "Approved" ? pubWhy : submitWhy)} />
-                  <p className="field help" style={{ margin: "6px 0 0" }}>Only the creator edits content. Approval and publication are separate audited steps by the named approver, who is never the author or a last editor. Editing a published policy starts a new draft version; the published one stays immutable.</p>
                 </>
               ) : <p className="field help" role="note">Read-only for your role. Members read and acknowledge policies; auditors have read access.</p>}
             </div></div>
@@ -147,30 +170,31 @@ export function PolicyDetail({ id }: { id: string }) {
                 : <p className="field help" style={{ margin: 0 }}>{live ? "No text has been written for this version." : "The text is shown here once the policy is published."}</p>}
             </div></div>
             <div className="card"><div className="c-head"><h2>Version history</h2><span className="sub">Immutable once approved</span></div><div className="c-body flush" style={{ padding: 0 }}>
-              <Table cols={[{ t: "Version" }, { t: "State" }, { t: "Author / last editor" }, { t: "Approved by" }, { t: "Effective" }, { t: "Why" }]}>
+              <Table cols={[{ t: "Version" }, { t: "State" }, { t: "Author" }, { t: "Last editor" }, { t: "Approved by" }, ...(anyBehalf ? [{ t: "On behalf of" }] : []), { t: "Approved on" }, { t: "Effective" }, { t: "Why" }]}>
                 {p.versions.slice().reverse().map((v: svc.PolicyVersion, i: number) => (
                   <tr key={i}><td className="strong num">v{v.ver}</td><td><Chip cls={VER_TONE[v.status]} icon={VER_ICON[v.status]}>{v.status}</Chip>{v.emergency ? <> <Chip cls="bad" icon="alert">Emergency</Chip></> : null}{v.withdrawn ? <> <Chip cls="bad" icon="x">{v.withdrawn === "rejected" ? "Rejected" : "Not approved in time"}</Chip></> : null}</td>
-                    <td>{v.author}{!samePerson(v.author, v.lastEditor) ? ` / ${v.lastEditor}` : ""}</td><td>{v.approvedBy ? <>{v.approvedBy}{v.approvedOnBehalfOf ? ` for ${v.approvedOnBehalfOf} (delegation)` : ""} on <When at={v.approvedAt} /></> : v.approver ? `Awaiting ${v.approver}` : "—"}</td><td><When at={v.effective} empty="—" /></td><td style={{ whiteSpace: "normal", minWidth: 200 }}>{v.note}</td></tr>
+                    <td>{v.author}</td><td>{v.lastEditor || "—"}</td><td>{v.approvedBy ? v.approvedBy : v.approver ? `Awaiting ${v.approver}` : "—"}</td>{anyBehalf ? <td>{v.approvedBy && v.approvedOnBehalfOf ? `${v.approvedOnBehalfOf} (delegation)` : "—"}</td> : null}<td style={{ whiteSpace: "nowrap" }}>{v.approvedBy ? <When at={v.approvedAt} empty="—" /> : "—"}</td><td><When at={v.effective} empty="—" /></td><td style={{ whiteSpace: "normal", minWidth: 200 }}>{v.note}</td></tr>
                 ))}
               </Table>
             </div></div>
           </div>
 
           <aside className="rec-side">
-            <div className="card"><div className="c-head"><h2>Acceptance</h2></div><div className="c-body">
+            <div className="card"><div className="c-head"><h2>Acceptance</h2>
+              {live && (manager || (me.base !== "auditor" && !myAck)) ? <div className="r">
+                {manager ? <IconAction sm icon="bell" label="Remind outstanding" onClick={() => remind()} /> : null}
+                {me.base !== "auditor" && !myAck ? <IconAction sm icon="check" label="Read & acknowledge" disabled={!!canAckWhy} title={canAckWhy || undefined} onClick={() => openPolicyReader(L, p)} /> : null}
+              </div> : null}</div><div className="c-body">
               {live ? (
                 <>
                   <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 10 }}>
                     <Ring pct={a.required ? Math.round((a.done / a.required) * 100) : 0} size={60} color="var(--accent)" />
                     <div><div style={{ fontWeight: 600 }}>{a.done} / {a.required} accepted</div><div style={{ fontSize: "var(--type-body-sm-size)", color: "var(--muted)" }}>{API_ON ? `Members who acknowledged v${live.ver}, of those whose role acknowledges (not auditors, vendors or viewers)` : `Workforce acknowledgement of v${live.ver} (demo figures)`}</div></div>
                   </div>
-                  <div className="btngrp">
-                    {manager ? btn("Remind outstanding", "bell", null, () => remind(), "btn-ghost") : null}
-                    {me.base === "auditor" ? <span className="field help" style={{ margin: 0 }}>Auditors review policies; acknowledgement is for the company&apos;s own members.</span>
-                      : myAck ? <><Chip cls="ok" icon="check">You acknowledged v{live.ver}{myAck.at ? <> on <When at={myAck.at} /></> : ""}</Chip>
-                          <button className="btn btn-ghost sm" onClick={() => openPolicyReader(L, p)}><Icon name="policies" />Read</button></>
-                      : <button className="btn btn-primary sm" disabled={!!canAckWhy} title={canAckWhy || undefined} onClick={() => openPolicyReader(L, p)}><Icon name="check" />Read &amp; acknowledge</button>}
-                  </div>
+                  {me.base === "auditor" ? <span className="field help" style={{ margin: 0 }}>Auditors review policies; acknowledgement is for the company&apos;s own members.</span>
+                    : myAck ? <div className="btngrp"><Chip cls="ok" icon="check">You acknowledged v{live.ver}{myAck.at ? <> on <When at={myAck.at} /></> : ""}</Chip>
+                        <button className="btn btn-ghost sm" onClick={() => openPolicyReader(L, p)}><Icon name="policies" />Read</button></div>
+                    : null}
                 </>
               ) : <p className="field help">Acceptance tracking begins once the policy is published.</p>}
             </div></div>
@@ -178,15 +202,14 @@ export function PolicyDetail({ id }: { id: string }) {
             {/* WS6: the remarks and concerns members sent on this policy, for its owner only (the server sends them to the owner alone) */}
             {svc.isPolicyOwner(p) ? <div className="card" data-testid="policy-feedback"><div className="c-head"><h2>Remarks and concerns</h2><span className="sub">{feedback.filter((f) => f.status === "Open").length} open</span></div><div className="c-body" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
               {feedback.length ? feedback.map((f) => <FeedbackItem key={f.id} f={f} head={<>{f.type === "concern" ? "Concern" : "Remark"} on v{f.ver}</>}
-                action={f.canRespond ? <div className="btngrp" style={{ marginTop: 4 }}><button className="btn btn-ghost sm" onClick={() => openFeedbackReply(L, f, true)} aria-label={`Respond to ${f.by}`}><Icon name="message" />Respond</button></div> : null} />)
+                action={f.canRespond ? <div className="btngrp" style={{ marginTop: 4 }}><IconAction sm icon="message" label="Respond" name={`Respond to ${f.by}`} onClick={() => openFeedbackReply(L, f, true)} /></div> : null} />)
                 : <Empty compact icon="policies" title="No remarks or concerns">Members&apos; remarks and concerns on this policy appear here, kept with the version they read.</Empty>}
             </div></div> : null}
 
-            <div className="card"><div className="c-head"><h2>Mapped controls</h2></div><div className="c-body">
-              <div className="btngrp" style={{ marginBottom: 8 }}>
+            <div className="card"><div className="c-head"><h2>Mapped controls</h2>{manager ? <div className="r"><IconAction sm icon="plus" label="Map control" onClick={() => openMapControl(L, id)} /></div> : null}</div><div className="c-body">
+              <div className="btngrp">
                 {mapped.length ? mapped.map((c: string, i: number) => <span key={i} className="tag num">{c}</span>) : <span style={{ color: "var(--muted)", fontSize: "var(--type-body-sm-size)" }}>None mapped</span>}
               </div>
-              {manager ? <button className="btn btn-ghost sm" onClick={() => openMapControl(L, id)}><Icon name="plus" />Map control</button> : null}
             </div></div>
 
             <div className="card"><div className="c-head"><h2>Change log</h2></div><div className="c-body"><Timeline label="Change log" items={log} /></div></div>

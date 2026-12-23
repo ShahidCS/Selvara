@@ -29,7 +29,7 @@
      account when this rule came in keep what the account held then (recorded once, `trust.account.access.per_person`); nobody added
      later receives it. */
 import { createHash, createHmac } from "node:crypto";
-import { DOMAIN_RE, isoDayOf, trustManageBlock } from "@/lib/rulesWs";
+import { DOMAIN_RE, isoDayOf, trustManageBlock, recordTitleBlock } from "@/lib/rulesWs";
 import { isNdaDoc, isTrustSection, NDA_DOCS, sectionLabel, sectionsOf, visibleDocs, type TrustSection, type TrustSections } from "@/lib/trustSections";
 import type { Deps } from "../types";
 import { approvalsView, err, invalid, membersOf, missing, namesOf, ok, refuse, str, sweepApprovals, txt, wsRoute, governanceIn, type WsHelpers } from "./common";
@@ -466,7 +466,7 @@ export function trustRoutes(h: WsHelpers) {
     return on;
   });
   const publish = admin(async (_d, t, b, _p, me) => {
-    const name = txt(b.name, 160); if (!name) invalid("Resource name is required.");
+    const name = txt(b.name, 160); if (!name) invalid("Resource name is required."); { const bad = recordTitleBlock("Document name", name); if (bad) invalid(bad); }
     if ((await t.list<Resource>("trust-resource")).some((x) => x.data.name.toLowerCase() === name.toLowerCase())) invalid("A document with this name is already listed.");
     const id = `TRS-${await t.next("trust-resource", 0)}`; const wantsPublic = b.access === "Public";
     await t.insert("trust-resource", id, { id, name, access: "On request, NDA", status: "Active", editedBy: me.name, editedById: me.id, at: isoDayOf(t.now) } satisfies Resource);

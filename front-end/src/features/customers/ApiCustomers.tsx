@@ -42,6 +42,7 @@ export function ApiCustomers() {
 }
 
 /* ---------- platform-assisted approval (decision 4, migration 0034; SOD_MATRIX section 23) ---------- */
+const DASH = <span style={{ color: "var(--muted)" }}>—</span>;
 const KIND_LABEL: Record<svc.AssistedRequest["kind"], string> = { "team-invite": "Invitation", "team-role": "Role grant", "team-owner": "Company Owner transfer", "team-setting": "Single sign-on setting" };
 /** A company with no second admin cannot decide its own invitation or grant of a privileged role, a transfer of its Company Owner role, or
  *  a change of "Single sign-on required" (migration 0043):
@@ -52,13 +53,17 @@ function Assisted({ s }: { s: ElevationState }) {
   const [rows, setRows] = useState<svc.AssistedRequest[] | null>(null); const [err, setErr] = useState("");
   useEffect(() => { let on = true; svc.listAssisted().then((x) => { if (on) { setRows(x); setErr(""); } }, (e) => { if (on) setErr(apiMessage(e, "Could not load the assisted requests")); }); return () => { on = false; }; }, [v]);
   const setting = (a: svc.AssistedRequest, v: string) => { const def = a.detail.key ? settingDef(a.detail.key) : undefined; return def ? labelOf(def, v) : v; };
-  const detail = (a: svc.AssistedRequest) => [a.detail.email, a.detail.name, a.detail.toName ? `to ${a.detail.toName}` : "", a.detail.role ?? (a.detail.to && a.detail.from ? `${setting(a, a.detail.from)} → ${setting(a, a.detail.to)}` : "")].filter(Boolean).join(" · ");
+  const person = (a: svc.AssistedRequest) => [a.detail.email, a.detail.name, a.detail.toName ? `to ${a.detail.toName}` : ""].filter(Boolean).join(" · ");
+  const change = (a: svc.AssistedRequest) => a.detail.role ?? (a.detail.to && a.detail.from ? `${setting(a, a.detail.from)} → ${setting(a, a.detail.to)}` : "");
   const cols: DTColumn<svc.AssistedRequest>[] = [
-    { key: "company", header: "Company", value: (a) => a.company, locked: true, render: (a) => <span><span className="strong">{a.company}</span> <span className="num" style={{ color: "var(--muted)" }}>{a.ref}</span></span> },
+    { key: "company", header: "Company", value: (a) => a.company, locked: true, render: (a) => <span className="strong">{a.company}</span> },
+    { key: "ref", header: "Code", nowrap: true, value: (a) => a.ref, render: (a) => <span className="num">{a.ref}</span> },
     { key: "kind", header: "Kind", value: (a) => KIND_LABEL[a.kind], render: (a) => KIND_LABEL[a.kind] },
-    { key: "title", header: "Request", value: (a) => a.title, render: (a) => <span>{a.title}<br /><span className="field help" style={{ margin: 0 }}>{detail(a)}</span></span> },
+    { key: "title", header: "Request", value: (a) => a.title, render: (a) => a.title },
+    { key: "person", header: "Person", value: (a) => person(a), emptyWhen: (a) => !person(a), render: (a) => person(a) || DASH },
+    { key: "change", header: "Role or setting", value: (a) => change(a), emptyWhen: (a) => !change(a), render: (a) => change(a) || DASH },
     { key: "by", header: "Requested by", value: (a) => a.requester, render: (a) => a.requester },
-    { key: "when", header: "Expires", value: (a) => a.expiresAt, render: (a) => <span className="num">{utcMin(a.expiresAt)}</span> },
+    { key: "when", header: "Expires", nowrap: true, value: (a) => a.expiresAt, render: (a) => <span className="num">{utcMin(a.expiresAt)}</span> },
     { key: "act", header: "Actions", render: (a) => (a.block || s.locked ? <span className="field help" style={{ margin: 0 }}>{a.block ?? ELEVATE_TEXT}</span> : (
       <RowActions of={a.title} actions={[
         { label: "Approve", icon: "check", name: `Approve: ${a.title}`, run: () => L.openModal("Approve assisted request", (close) => <DecideAssisted a={a} approve close={close} />) },
@@ -170,11 +175,15 @@ function Closures({ s }: { s: ElevationState }) {
   const left = (c: svc.CompanyClosure) => (c.status !== "Window" ? "—" : c.due ? "Ended: deleted at the next daily run" : `${Math.ceil(c.msLeft / 86_400_000)} day${Math.ceil(c.msLeft / 86_400_000) === 1 ? "" : "s"} left (until ${day(c.exportUntil)})`);
   const chip = (c: svc.CompanyClosure) => c.status === "Window" ? <StatusChip s="Suspended" /> : c.status === "Cancelled" ? <StatusChip s="Active" /> : <StatusChip s="Closed" />;
   const cols: DTColumn<svc.CompanyClosure>[] = [
-    { key: "name", header: "Company", value: (c) => c.name, locked: true, render: (c) => <span className="strong">{c.name} <span className="num" style={{ color: "var(--muted)" }}>{c.ref}</span></span> },
+    { key: "name", header: "Company", value: (c) => c.name, locked: true, render: (c) => <span className="strong">{c.name}</span> },
+    { key: "ref", header: "Code", nowrap: true, value: (c) => c.ref, render: (c) => <span className="num">{c.ref}</span> },
     { key: "status", header: "Closure", value: (c) => c.status, render: (c) => <span style={{ display: "inline-flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>{chip(c)}<span>{c.status === "Window" ? "Export window" : c.status}</span></span> },
     { key: "left", header: "Export window", value: (c) => (c.status === "Window" ? c.msLeft : -1), render: (c) => <span>{left(c)}</span> },
-    { key: "by", header: "Requested and approved by", value: (c) => `${c.requestedBy} ${c.approvedBy}`, render: (c) => <span>{c.requestedBy}; {c.approvedBy} ({day(c.approvedAt)})</span> },
-    { key: "reason", header: "Reason", value: (c) => c.reason, render: (c) => <span>{c.reason} <span className="num" style={{ color: "var(--muted)" }}>{c.ticket}</span></span> },
+    { key: "by", header: "Requested by", value: (c) => c.requestedBy, render: (c) => c.requestedBy },
+    { key: "approvedBy", header: "Approved by", value: (c) => c.approvedBy, render: (c) => c.approvedBy },
+    { key: "approvedOn", header: "Approved on", nowrap: true, defaultHidden: true, value: (c) => c.approvedAt, render: (c) => <span className="num">{day(c.approvedAt)}</span> },
+    { key: "reason", header: "Reason", value: (c) => c.reason, render: (c) => c.reason },
+    { key: "ticket", header: "Ticket", nowrap: true, defaultHidden: true, value: (c) => c.ticket, render: (c) => (c.ticket ? <span className="num">{c.ticket}</span> : DASH) },
     { key: "act", header: "Actions", render: (c) => (
       <RowActions of={c.name} actions={[
         c.status === "Window" && !c.due && { label: "Cancel closure", icon: "refresh", name: `Cancel the closure: ${c.name}`, whyNot: s.locked ? ELEVATE_TEXT : null, run: () => L.openModal(`Cancel the closure of ${c.name}`, (close) => <CancelCloseForm c={c} close={close} />) },

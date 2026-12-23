@@ -3,7 +3,7 @@
    answer questions in the Admin Console (Customers, Support questions), not here. */
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { Empty, FormActions, FormMessage, FormSection, Icon, Page, StatusChip, Skeleton, Select } from "@/components/ui";
+import { Empty, FormActions, FormMessage, FormSection, Icon, Page, StatusChip, Skeleton, Select, IconAction } from "@/components/ui";
 import { useLayer } from "@/hooks/useLayer";
 import { useUnsavedGuard } from "@/hooks/useUnsavedGuard";
 import { HELP_ARTICLES, articleById, searchArticles, type HelpArticle } from "@/data/helpArticles";
@@ -40,7 +40,7 @@ function HelpHome() {
   const [q, setQ] = useState("");
   const hits = useMemo(() => searchArticles(q), [q]);
   return (
-    <Page mod="help" acts={staff ? undefined : <><button className="btn btn-secondary" data-tour="help-questions" onClick={() => go("/help/questions")}><Icon name="message" />My questions</button><button className="btn btn-primary" onClick={() => go("/help/ask")}><Icon name="plus" />Ask a question</button></>}>
+    <Page mod="help" acts={staff ? undefined : <><IconAction icon="message" label="My questions" tour="help-questions" onClick={() => go("/help/questions")} /><button className="btn btn-primary" onClick={() => go("/help/ask")}><Icon name="plus" />Ask a question</button></>}>
       <div className="scroll" style={{ overflow: "auto" }}>
         <div className="help-search" role="search" data-tour="help-search">
           <label htmlFor="help-q" className="vh">Search the Help centre</label>

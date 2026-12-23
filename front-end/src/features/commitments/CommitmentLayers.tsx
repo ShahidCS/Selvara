@@ -1,3 +1,4 @@
+import { RECORD_TITLE_MAX } from "@/lib/rulesWs";
 import { adminLog } from "@/lib/adminAudit";
 import { useState } from "react";
 import { API_ON } from "@/lib/rbac";
@@ -79,7 +80,7 @@ export function ImportContractForm({ L }: { L: LayerApi }) {
   return (
     <>
       <div>
-        <div className="field"><label htmlFor="ct-name">Contract name <Req /></label><input className="input" id="ct-name" data-focus maxLength={160} placeholder="e.g. ACME MSA 2026" value={name} onChange={(e) => { setName(e.target.value); setErr(false); }} aria-invalid={err} aria-describedby={err ? "ct-err" : undefined} /><p className="field help errmsg" id="ct-err" role="alert" style={{ display: err ? "flex" : "none" }}><Icon name="alert" /><span>Contract name is required.</span></p></div>
+        <div className="field"><label htmlFor="ct-name">Contract name <Req /></label><input className="input" id="ct-name" data-focus maxLength={RECORD_TITLE_MAX} placeholder="e.g. ACME MSA 2026" value={name} onChange={(e) => { setName(e.target.value); setErr(false); }} aria-invalid={err} aria-describedby={err ? "ct-err" : undefined} /><p className="field help errmsg" id="ct-err" role="alert" style={{ display: err ? "flex" : "none" }}><Icon name="alert" /><span>Contract name is required.</span></p></div>
         <div className="field"><label htmlFor="ct-detail">Key commitment</label><input className="input" id="ct-detail" maxLength={200} placeholder="e.g. 99.95% uptime" value={detail} onChange={(e) => setDetail(e.target.value)} /></div>
       </div>
       <LayerFoot><button className="btn btn-secondary" onClick={() => L.closeLayer()}>Cancel</button><button className="btn btn-primary" onClick={submit}>{API_ON ? "Import" : <>Import &amp; analyse</>}</button></LayerFoot>

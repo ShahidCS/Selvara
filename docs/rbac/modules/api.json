@@ -1,6 +1,6 @@
 {
   "slug": "api",
-  "name": "API, Webhooks & Custom Tests",
+  "name": "Developers",
   "area": "Workspace › Settings",
   "routes": [
     "/ws/api",

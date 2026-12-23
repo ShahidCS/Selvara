@@ -1,4 +1,4 @@
-import { Chip, DataTable, Empty, Icon, Page, StatusChip, type DTColumn, RowActions } from "@/components/ui";
+import { Chip, DataTable, Empty, Icon, Page, StatusChip, type DTColumn, RowActions, IconAction } from "@/components/ui";
 import { useApp, useData, useModState } from "@/lib/store";
 import { useLayer } from "@/hooks/useLayer";
 import { wsLog } from "@/lib/audit";
@@ -59,7 +59,8 @@ function ApiTabs() {
     { key: "prefix", header: "Prefix", value: (k) => k.prefix, render: (k) => <span className="num">{k.prefix}</span> },
     { key: "scope", header: "Scope", value: (k) => k.scope, render: (k) => k.scope },
     { key: "created", header: "Created", value: (k) => k.created, render: (k) => k.created },
-    { key: "last", header: "Last used", value: (k) => k.lastUsed, render: (k) => <span style={{ color: "var(--muted)" }}>{k.lastUsed}{k.uses ? ` · ${k.uses} calls` : ""}</span> },
+    { key: "last", header: "Last used", value: (k) => k.lastUsed, render: (k) => <span style={{ color: "var(--muted)" }}>{k.lastUsed}</span> },
+    { key: "uses", header: "Calls", align: "end", value: (k) => k.uses ?? 0, emptyWhen: (k) => !k.uses, render: (k) => <span className="num">{k.uses ?? 0}</span> },
     ...(API_ON ? [{ key: "expires", header: "Expires", value: (k: Key) => k.expires || "", render: (k: Key) => <span style={{ color: "var(--muted)" }}>{k.expires}</span> }] : []),
     { key: "status", header: "Status", value: (k) => k.status, render: (k) => (k.status === "Active" ? <Chip cls="ok" icon="check">Active</Chip> : k.status === "Pending approval" ? <Chip cls="warn" icon="clock">Pending approval</Chip> : k.status === "Not approved" ? <Chip cls="neutral" icon="x">Not approved</Chip> : k.status === "Approved, not yet issued" ? <Chip cls="warn" icon="clock">Approved, not yet issued</Chip> : k.status === "Expired" ? <Chip cls="neutral" icon="clock">Expired</Chip> : <Chip cls="bad" icon="x">Revoked</Chip>) },
     { key: "act", header: "Actions", align: "end", locked: true, render: (k) => (manage ? (
@@ -73,7 +74,8 @@ function ApiTabs() {
     { key: "url", header: "Endpoint", value: (w) => w.url, locked: true, render: (w) => <span className="num">{w.url}</span> },
     { key: "events", header: "Events", value: (w) => w.events.join(" "), render: (w) => <>{w.events.map((e) => <span key={e} className="tag num" style={{ margin: "1px 2px 1px 0" }}>{e}</span>)}</> },
     { key: "sig", header: "Signature", defaultHidden: true, value: () => "HMAC-SHA256", render: () => <span className="num" style={{ whiteSpace: "nowrap" }}>HMAC-SHA256</span> },
-    { key: "last", header: "Last delivery", value: (w) => w.lastDelivery || "", render: (w) => <span style={{ color: "var(--muted)" }}>{w.lastDelivery || "—"}{w.failures ? <div style={{ color: "var(--bad-ink)", fontSize: "var(--type-body-sm-size)" }}>{w.failures} failed in a row</div> : null}</span> },
+    { key: "last", header: "Last delivery", value: (w) => w.lastDelivery || "", render: (w) => <span style={{ color: "var(--muted)" }}>{w.lastDelivery || "—"}</span> },
+    { key: "failures", header: "Failed in a row", align: "end", value: (w) => w.failures ?? 0, emptyWhen: (w) => !w.failures, render: (w) => (w.failures ? <span className="num" style={{ color: "var(--bad-ink)" }}>{w.failures}</span> : <span className="num">0</span>) },
     { key: "status", header: "Status", value: (w) => w.status, render: (w) => (w.status === "Active" ? <Chip cls="ok" icon="check">Active</Chip> : w.status === "Pending approval" ? <Chip cls="warn" icon="clock">Pending approval</Chip> : w.status === "Not approved" ? <Chip cls="neutral" icon="x">Not approved</Chip> : <Chip cls="neutral" icon="dot">Paused</Chip>) },
     { key: "act", header: "Actions", align: "end", locked: true, render: (w) => (manage ? (
       <RowActions of={`webhook ${w.url}`} actions={[
@@ -110,7 +112,7 @@ function ApiTabs() {
     tab === "Keys" ? <button className="btn btn-primary" data-tour="api-add" onClick={() => go("/ws/api/new-key")}><Icon name="plus" />New API key</button>
     : tab === "Hooks" ? <button className="btn btn-primary" data-tour="api-add" onClick={() => go("/ws/api/new-webhook")}><Icon name="plus" />Add webhook</button>
     : tab === "Tests" ? <button className="btn btn-primary" data-tour="api-add" onClick={() => go("/ws/api/new-test")}><Icon name="plus" />New custom test</button>
-    : <button className="btn btn-secondary" data-tour="api-add" onClick={push}><Icon name="refresh" />Push test event</button>
+    : <IconAction icon="refresh" label="Push test event" tour="api-add" onClick={push} />
   ) : undefined;
 
   return (

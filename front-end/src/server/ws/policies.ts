@@ -32,6 +32,7 @@ import {
   POLICY_APPROVE_KIND, POLICY_CYCLES, POLICY_EMERGENCY_DAYS, addBusinessDaysIso, addMonthsIso, bumpMinor, endOfLocalDay, isoDayOf,
   policyApproveBlock, policyApproveTitle, policyApproverBlock, policyDecideExceptionBlock, policyEditBlock, policyEffectiveBlock, policyEmergencyBlock, policyPublishBlock,
   policyReviewExpired, policyReviewExpiredText, policySubmitBlock, requestWindowH, roleBlock, textBlock,
+  recordTitleBlock,
 } from "@/lib/rulesWs";
 import { policyBaseStatus } from "@/lib/policyStatus";
 import { policyWindowIn } from "./policyWindow";
@@ -318,7 +319,7 @@ export function policyRoutes(h: WsHelpers) {
 
   const create = wsRoute(h, "policies", async (d, r, c) => {
     refuse(roleBlock(c.actor.role, "creating a policy", "admin", "owner"));
-    const name = txt(r.body.name, 160); if (!name) invalid("Policy name is required.");
+    const name = txt(r.body.name, 160); if (!name) invalid("Policy name is required."); { const bad = recordTitleBlock("Policy name", name); if (bad) invalid(bad); }
     const me = c.actor;
     return tx(d, c, async (t) => {
       const id = "P-" + String(await t.next("policy", 0)).padStart(3, "0"); const day = isoUtc(t.now);
@@ -341,6 +342,7 @@ export function policyRoutes(h: WsHelpers) {
       w = { ver: bumpMinor(l!.ver), name: l!.name, status: "Draft", body: l!.body, note, cycle: l!.cycle, author: me.name, authorId: me.id, editors: [me.name], editorIds: [me.id], lastEditor: me.name, lastEditorId: me.id, createdAt: isoUtc(t.now) };
       p.versions.push(w);
     }
+    { const bad = recordTitleBlock("Policy name", name, w.name); if (bad) invalid(bad); } // a longer name already on the policy stays until it is changed
     w.name = name; w.body = txt(r.body.body, 8000); w.cycle = cycleOf(r.body.cycle, w.cycle); w.note = note;
     w.lastEditor = me.name; w.lastEditorId = me.id; if (!w.editorIds.includes(me.id)) { w.editorIds.push(me.id); w.editors.push(me.name); }
     syncTop(p); log(t, p, w.ver, fresh ? "New draft version" : "Draft edited", note);
