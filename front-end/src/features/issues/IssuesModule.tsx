@@ -49,9 +49,9 @@ function IssuesList() {
     { key: "id", header: "ID", nowrap: true, value: (i) => i.id, locked: true, render: (i) => <span className="strong num">{i.id}</span> },
     { key: "title", header: "Issue", value: (i) => i.title, render: (i) => i.title },
     { key: "linked", header: "Linked to", emptyWhen: (i) => !linkedText(i), value: (i) => linkedText(i).replace(/^Linked /, ""), render: (i) => linkedText(i).replace(/^Linked /, "") || <span style={{ color: "var(--muted)" }}>—</span> },
-    { key: "sev", header: "Severity", value: (i) => i.sev, sortBy: (i) => SEV_RANK(i.sev), render: (i) => <SeverityBars level={i.sev} /> },
+    { key: "sev", fit: true, header: "Severity", value: (i) => i.sev, sortBy: (i) => SEV_RANK(i.sev), render: (i) => <SeverityBars level={i.sev} /> },
     { key: "owner", header: "Owner", value: (i) => i.owner, render: (i) => <Person name={i.owner} /> },
-    { key: "due", header: "Due", value: (i) => i.due, sortBy: (i) => dueRank(i.due), render: (i) => <DueText due={i.due} /> },
+    { key: "due", fit: true, header: "Due", value: (i) => i.due, sortBy: (i) => dueRank(i.due), render: (i) => <DueText due={i.due} /> },
     { key: "status", header: "Status", value: (i) => i.status, render: (i) => <StatusChip s={i.status} /> },
     { key: "next", header: "Suggested next step", value: (i) => issueNextStep(i as never), render: (i) => issueNextStep(i as never) || <span style={{ color: "var(--faint)" }}>None</span> },
   ];
