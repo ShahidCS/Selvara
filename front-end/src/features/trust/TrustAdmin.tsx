@@ -27,7 +27,7 @@ import { RecordStamps } from "@/components/ui";
 import { stampsOf } from "@/services/activity";
 import { UploadHint, uploadAccept, uploadProblem, useUploadLimit } from "@/components/kit/UploadHint";
 
-const TABS: [string, string][] = [["resources", "Resources"], ["access", "Access & requests"], ["activity", "Activity & history"], ["chat", "Chatbot"]];
+const TABS: [string, string][] = [["resources", "Resources"], ["access", "Access & requests"], ["rules", "Access rules"], ["activity", "Activity & history"], ["chat", "Chatbot"]];
 const SEC = { margin: "0 0 8px" } as const;
 /** Decision rows made in the session use ISO dates and full names; show them like the seeded rows ("22 Oct 2026", "J. Avery"). */
 const dayText = (s: string) => { const d = parseDay(s); return d ? fmtDay(d) : s; };
@@ -145,7 +145,7 @@ export default function TrustAdmin({ L, setPublic }: { L: LayerApi; setPublic: (
             })}
           </Table></div>
         </section>
-        <div className="split" style={{ gridTemplateColumns: "1.4fr 1fr" }}>
+        <div>
           <section><div className="sectitle" style={SEC}>Decision history</div>
             {TRUST.decisions.length ? (
               <Table cols={[{ t: "When" }, { t: "Requester" }, { t: "Resource" }, { t: "Decision" }, { t: "By" }, { t: "Note" }]}>
@@ -159,16 +159,22 @@ export default function TrustAdmin({ L, setPublic }: { L: LayerApi; setPublic: (
               </Table>
             ) : <Empty compact icon="check" title="No decisions recorded yet" />}
           </section>
-          <section><div className="sectitle" style={SEC}>Blocked domains</div>
-            <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 10 }}>
-              {TRUST.blocked.length ? TRUST.blocked.map((d) => (
-                <span className="chip neutral" key={d} style={{ paddingRight: 2 }}>{d} <button type="button" className="btn btn-ghost sm" onClick={() => unblock(d)} aria-label={"Unblock " + d} title={"Unblock " + d} disabled={!canAct}
-                  style={{ minWidth: 24, minHeight: 24, width: 24, height: 24, padding: 0, justifyContent: "center" }}><Icon name="x" aria-hidden="true" /></button></span>
-              )) : <span style={{ fontSize: "var(--type-body-sm-size)", color: "var(--muted)" }}>No blocked domains.</span>}
-            </div>
-            <button className="btn btn-secondary sm" disabled={!canAct} title={noRole || undefined} onClick={() => L.openModal("Block a domain", <BlockDomainForm L={L} />)}><Icon name="plus" />Block a domain</button>
-          </section>
         </div>
+      </div>
+    );
+  } else if (tab === "rules") {
+    body = (
+      <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+        <p className="field help" style={{ margin: 0 }}>Standing rules for who may ask for access. A request from a blocked domain is refused when it is made; unblocking a domain does not grant access by itself.</p>
+        <section><div className="sectitle" style={SEC}>Blocked domains</div>
+          <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 10 }}>
+            {TRUST.blocked.length ? TRUST.blocked.map((d) => (
+              <span className="chip neutral" key={d} style={{ paddingRight: 2 }}>{d} <button type="button" className="btn btn-ghost sm" onClick={() => unblock(d)} aria-label={"Unblock " + d} title={"Unblock " + d} disabled={!canAct}
+                style={{ minWidth: 24, minHeight: 24, width: 24, height: 24, padding: 0, justifyContent: "center" }}><Icon name="x" aria-hidden="true" /></button></span>
+            )) : <span style={{ fontSize: "var(--type-body-sm-size)", color: "var(--muted)" }}>No blocked domains.</span>}
+          </div>
+          <button className="btn btn-secondary sm" disabled={!canAct} title={noRole || undefined} onClick={() => L.openModal("Block a domain", <BlockDomainForm L={L} />)}><Icon name="plus" />Block a domain</button>
+        </section>
       </div>
     );
   } else if (tab === "activity") {
@@ -215,7 +221,7 @@ export default function TrustAdmin({ L, setPublic }: { L: LayerApi; setPublic: (
     </>}>
       <div className="card" style={{ flex: "0 1 auto", minHeight: 0 }}>
         <div className="c-head"><div className="tabs" role="tablist" aria-label="Trust Center admin" data-tour="trust-tabs">{TABS.map((t) => (
-          <button key={t[0]} type="button" className="tab" role="tab" aria-selected={tab === t[0]} onClick={() => setTab(t[0])}>{t[1]}{t[0] === "access" && reqCount ? <> <span className="tag" style={{ marginLeft: 4 }}>{reqCount}</span></> : null}</button>
+          <button key={t[0]} type="button" className="tab" role="tab" aria-selected={tab === t[0]} onClick={() => setTab(t[0])}>{t[1]}{t[0] === "access" && reqCount ? <> <span className="tag" style={{ marginLeft: 4 }}>{reqCount}</span></> : null}{t[0] === "rules" && TRUST.blocked.length ? <> <span className="tag" style={{ marginLeft: 4 }}>{TRUST.blocked.length}</span></> : null}</button>
         ))}</div></div>
         <div className="c-body scroll" id="trustAdmBody">{body}</div>
       </div>
