@@ -25,10 +25,10 @@ export function VendorRules({ manage }: { manage: boolean }) {
       <div className="sectitle" style={{ marginTop: 0 }}>Reassessment cadence</div>
       <p className="field help" style={{ margin: "0 0 12px" }}>How often each vendor tier is reassessed, in whole months from {CADENCE_MIN} to {CADENCE_MAX}. A higher tier is never reviewed less often than a lower one. A change applies to the next review dates set from then on (a vendor added, reassessed or moved to another tier); dates already set stay. Every change is recorded in the audit log.</p>
       <DataTable<(typeof rows)[number]> id="vendor-cadence" label="Reassessment cadence by tier" rows={rows} rowKey={(r) => r.tier} columns={[
-        { key: "tier", header: "Tier", locked: true, value: (r) => r.tier, render: (r) => <span className="strong">{r.tier}</span> },
-        { key: "months", header: "Every", value: (r) => r.months, render: (r) => `${r.months} months` },
-        { key: "def", header: "Default", value: (r) => r.def, render: (r) => `${r.def} months` },
-        { key: "q", header: "Questionnaire", value: (r) => presetText(r.tier), render: (r) => presetText(r.tier) },
+        { key: "tier", header: "Tier", width: 116, grow: false, locked: true, value: (r) => r.tier, render: (r) => <span className="strong">{r.tier}</span> },
+        { key: "months", header: "Every", width: 116, value: (r) => r.months, render: (r) => `${r.months} months` },
+        { key: "def", header: "Default", width: 116, grow: false, value: (r) => r.def, render: (r) => `${r.def} months` },
+        { key: "q", header: "Questionnaire", grow: true, value: (r) => presetText(r.tier), render: (r) => presetText(r.tier) },
       ]} />
       {manage ? <div style={{ marginTop: 8 }}><IconAction icon="edit" label="Change cadence" sm onClick={() => L.openModal("Reassessment cadence", (close) => <EditCadence cur={cur.cadence} close={close} />)} /></div> : null}
 

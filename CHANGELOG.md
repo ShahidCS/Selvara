@@ -5,6 +5,45 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 ## [Unreleased]
 
 - Sign-in: a signed-in person who loaded a workspace page in a browser with no remembered state could be left on the sign-in form. The frame sent them to the sign-in page before the server had answered about the session; when the answer arrived first, the sign-in page's demonstration-only session check discarded it and nothing asked again. The frame now waits for the server's answer before it sends anyone to the sign-in page, and the sign-in page keeps an answer the server gave during the same page load (what the browser remembers from an earlier load is still discarded and checked with the server). Found as a browser test that passed only on retry in about three CI runs in ten; `e2e/api/signin-redirect.api.spec.ts` covers the order that failed, a visitor with no session, and the sign-in page opened with a valid session.
+
+## [0.5.0] - 2026-12-23
+
+For production, this release moves from **v0.4.21** to v0.5.0. It is a large release: 21 merged changes and 12 database migrations. It adds:
+- **Company roles and governance:** Company Owner and deputy, platform-assisted approval for a company with one admin, a governance settings registry, duties per role (the `owner` role is now labelled Process Owner), outside-access expiry, stamped downloads, versioned NDA terms, review cadences, and the risk acceptance, audit engagement and manual test rules from the role journeys review (#285, #286, #289);
+- **Single sign-on and provisioning:** verified email domains, OpenID Connect and SAML 2.0 sign-on, "single sign-on required", and SCIM 2.0 provisioning of users and groups with role and duty mapping (#285, #286). Setup guides: `docs/guides/SSO_SETUP.md` and `docs/guides/SCIM_SETUP.md`;
+- **The scheduler:** `GET /api/cron/tick` runs the scheduled jobs once a day at 04:07 UTC (`vercel.json`; daily because of the Vercel Hobby plan, EX-11) (#285, #292);
+- **Interface:** typography standard SEL-TYP-001 2.0.1 with self-hosted Geist 1.10.0 (#290, #294, #296, #303); error messages carry an icon, not colour alone (#300, #301); the owner's interface review, rounds 1 to 3 and the follow-up (#304, #306): shaded tables with one field per column, icon actions, one Export menu per screen, record headers with an ID tag, an 80-character limit on record titles, and the screen changes listed below;
+- **Security and pipeline:** a framework's gap-assessment export now needs the company's Frameworks export permission (#304); the Content Security Policy's `font-src` is `'self'` only (#290); the demonstration build keeps the server API off (PIPE-10, #293); every deploy uploads through the Vercel REST API, and the Vercel CLI's native binary is scanned (EX-04, #297, #298, #299, #302); a new approval request's window is exact (#305).
+
+**Twelve new migrations: the server needs schema 45** (it was 33). Run `supabase/migrations/0034_company_owner.sql` to `0045_credential_storage_check.sql` in order, on `selvara-staging` first, **before** deploying this code: the server refuses a database older than schema 45 (`SCHEMA_VERSION` in `front-end/src/server/db.ts`). `docs/guides/SUPABASE.md` describes each migration.
+
+Settings to check before the deploy (`docs/guides/SUPABASE.md`):
+- `CRON_SECRET` must be set: it is the bearer token for `/api/cron/purge` and now also for `/api/cron/tick`. Without it the scheduler does not run. Vercel Cron runs on production deployments only.
+- For SAML single sign-on: in Supabase, enable Authentication → Sign In / Providers → SAML 2.0 (a Pro plan feature) and add `<site>/sso/callback` to the redirect URLs. Companies that do not use single sign-on are not affected.
+- No new secret is needed for OpenID Connect or SCIM; each company enters its own identity provider's values in Team & Rules.
+
+Merge this version bump before pushing the signed tag `v0.5.0` on its merge commit: the release workflow refuses a tag whose commit is not versioned 0.5.0.
+
+**Before approving the production release:**
+1. **Migration.** Confirm schema 45 on production: `select max(version) from public.schema_version;` returns **45**.
+2. **Staging first.** Move `staging` to this commit and check the live preview on the staging database before tagging.
+3. **After the deploy:**
+   - `/api/system/ready` answers ready.
+   - Sign in with a password; the start page opens and My Work lists tasks with the due state above each button.
+   - Open a record page (a control, an evidence item): the header shows the ID tag, and evidence under review shows the decision bar.
+   - If a company uses single sign-on, sign in through its identity provider once.
+   - The next day, confirm the platform audit log has a `system.job.run` entry from the scheduler.
+4. **Review:** under the organisation's rules, this code needs technical, security and management review before it is deployed. That applies in particular to single sign-on, SCIM provisioning, the role and duty model and the migrations, which change who can sign in and what each role may do.
+5. **Rollback to v0.4.21:** a redeploy of v0.4.21 runs against schema 45, because the server refuses only an older database, not a newer one. The migrations add columns, tables and functions; whether v0.4.21 behaves correctly on them has not been tested. Test the rollback on staging before relying on it, and do not reverse the migrations without a data review.
+
+This summary was prepared from the merged changes and the documents named above. The release approver should confirm it against the pull requests before the tag is signed.
+
+The detailed notes for this release follow.
+
+---
+
+- Owner choices of 2026-12-23: a My Work task shows its due state above its button. The questionnaires list spreads its columns evenly and shows the days overdue on one line ("Overdue 44d"). A questionnaire answer row centres its labels and actions against the question and answer. Request elevation puts the ticket reference, duration and button on one line under the reason. An evidence record's Accept and Reject sit in a decision bar at the bottom of the page (`decide-bar`). The Trust Center has an Access rules tab that holds Blocked domains. Data retention folds Change retention and the legal-hold action into each row's More actions menu. No permission, reason, approval or audit rule changed.
+- Owner review of the shipped screens (2026-12-23): My Work task rows carry no line under the title (who requested an approval is on the record itself). Card headings no longer repeat a status beside the title (issue and policy Progress); the Summary card's "Computed from this record" note sits behind an info icon and says that no AI is used unless Write it with AI is chosen (`InfoTip below`). A person's device findings are centred on the card. A vendor portal contact's reason why reset is unavailable sits behind an info icon beside the button. Key-value cards (`KvCard`) shade alternate rows in place of lines. Export permissions and Vendor rules give the spare width to the column with the most text.
 - Typography (SEL-TYP-001 version 2.0.1, a patch: no role value changes): 40 uses of text needed to complete a task move from a 12px role to 13px (section 8). Risk module: what saving will withdraw or cancel, and the acceptance and appetite rules. Vendor portal: the clarification and comment labels and the instruction to attach evidence. Also the password requirements, the reason a list option is unavailable, setting hints, the caution under AI answers, several error and warning lines, and the text in four read-only inputs. `tests/unit/typography.test.ts` refuses a 12px role on error messages, field labels, field help and input text.
 - Approvals: a new request's window is now exactly its length. The clock was read twice, so a request could expire 1 ms late and a unit test failed intermittently (staging run 51153523390). A regression test makes the clock tick on every read.
 - Deploy: every deploy, production included, now uploads through the Vercel REST API by default, so the Vercel CLI no longer runs in a step that holds a token (EX-04). Tested on staging 2026-12-22 (run 51138328980). Production waits for its domains to be assigned. The CLI upload is kept only as a break-glass fallback (`VERCEL_UPLOAD_CLI=true`, flagged on every run); `VERCEL_REST_UPLOAD` is no longer read.

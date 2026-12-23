@@ -53,7 +53,7 @@ function QuestionnairesList() {
   const exportQ = useTableExport("questionnaires"); const exportA = useTableExport("answers"); // phase 3c-1
 
   const flightCols: DTColumn<Quest>[] = [
-    { key: "name", header: "Questionnaire", value: (q) => q.name, locked: true, render: (q) => <span className="strong">{q.name}</span> },
+    { key: "name", header: "Questionnaire", grow: false, value: (q) => q.name, locked: true, render: (q) => <span className="strong">{q.name}</span> },
     { key: "prog", header: "Progress", value: (q) => svc.qPct(q.prog), render: (q) => <span style={{ whiteSpace: "nowrap" }}><span className="bar-track" style={{ width: 90, display: "inline-block", verticalAlign: "middle" }}>{svc.qPct(q.prog) > 0 ? <span className="bar-fill" style={{ width: `${svc.qPct(q.prog)}%`, background: "var(--accent)" }} /> : null}</span> <span className="num" style={{ fontSize: "var(--type-caption-size)" }}>{q.prog}</span></span> },
     { key: "due", header: "Due", value: (q) => (q.status === "Complete" ? "" : q.due), render: (q) => <DueCell q={q} /> },
     { key: "status", header: "Status", value: (q) => q.status, render: (q) => <StatusChip s={q.status === "Complete" ? "Completed" : q.status} /> },

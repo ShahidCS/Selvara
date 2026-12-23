@@ -27,8 +27,8 @@ export function ExportPermissions({ manage }: { manage: boolean }) {
       <div className="sectitle" style={{ marginTop: 0 }}>Export permissions</div>
       <p className="field help" style={{ margin: "0 0 12px" }}>Who may use Export on each module&apos;s tables. Company admins always can. Removing a role applies at once; adding one needs a second company admin&apos;s approval. The exports chosen under Step-up before export also ask for a code from the person&apos;s authenticator app or a passkey. Every export is recorded in the audit log.</p>
       <DataTable<svc.ExportModuleRow> id="export-permissions" label="Export permissions" rows={cur.modules} rowKey={(m) => m.id} sizes={[25]} columns={[
-        { key: "name", header: "Module", locked: true, value: (m) => m.label, render: (m) => <span className="strong">{m.label}</span> },
-        { key: "roles", header: "May export", value: (m) => rolesText(m.roles), render: (m) => <>{rolesText(m.roles)}{pending.some((r) => r.module === m.id) ? <> <Chip cls="warn" icon="clock">Widening waits for approval</Chip></> : null}</> },
+        { key: "name", header: "Module", locked: true, grow: false, width: 240, value: (m) => m.label, render: (m) => <span className="strong">{m.label}</span> },
+        { key: "roles", header: "May export", grow: true, value: (m) => rolesText(m.roles), render: (m) => <>{rolesText(m.roles)}{pending.some((r) => r.module === m.id) ? <> <Chip cls="warn" icon="clock">Widening waits for approval</Chip></> : null}</> },
         ...(manage ? [{ key: "act", header: "Actions", render: (m: svc.ExportModuleRow) => <IconAction icon="edit" label="Change" sm name={`Change who may export ${m.label}`} onClick={() => L.openModal(`Who may export ${m.label}`, (close) => <EditRoles m={m} close={close} />)} /> }] : []),
       ]} />
       <div className="sectitle" style={{ marginTop: 20 }}>Step-up before export</div>

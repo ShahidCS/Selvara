@@ -1,7 +1,6 @@
 import { useSyncExternalStore } from "react";
-import { Chip, DataTable, Icon, type DTColumn } from "@/components/ui";
+import { Chip, DataTable, Icon, InfoTip, type DTColumn } from "@/components/ui";
 import { askReason } from "@/components/kit/ReasonDialog";
-import { WhyNot } from "@/components/kit/sodKit";
 import { useLayer } from "@/hooks/useLayer";
 import { approvals } from "@/lib/approvals";
 import { API_ON } from "@/lib/rbac";
@@ -36,9 +35,9 @@ export function PortalContacts() {
     { key: "mfa", header: "Authenticator app", value: (r) => (r.pending ? "Reset awaiting approval" : r.mfa ? "Set up" : "Not set up"),
       render: (r) => (r.pending ? <Chip cls="warn" icon="clock">Reset awaiting approval</Chip> : r.mfa ? <Chip cls="ok" icon="check">Set up</Chip> : <Chip cls="neutral" icon="dot">Not set up</Chip>) },
     { key: "act", header: "Actions", hideHeader: true, render: (r) => { const w = why(r); const id = `pcr-${r.email.replace(/[^a-z0-9]/gi, "-")}`; return (
-      <div style={{ textAlign: "end" }}>
+      <div style={{ display: "flex", justifyContent: "flex-end", alignItems: "center", gap: 6 }}>
+        {w ? <><InfoTip label="Why reset is not available" end>{w}</InfoTip><span id={id} className="vh">{w}</span></> : null}
         <button className="btn btn-ghost sm" disabled={!!w} aria-describedby={w ? id : undefined} aria-label={`Reset authenticator for ${r.email}`} onClick={() => reset(r)}><Icon name="refresh" />Reset authenticator</button>
-        <WhyNot id={id} text={w} />
       </div>); } },
   ];
   return (
