@@ -4,6 +4,8 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 
 ## [Unreleased]
 
+- Sign-in: a signed-in person who loaded a workspace page in a browser with no remembered state could be left on the sign-in form. The frame sent them to the sign-in page before the server had answered about the session; when the answer arrived first, the sign-in page's demonstration-only session check discarded it and nothing asked again. The frame now waits for the server's answer before it sends anyone to the sign-in page, and the sign-in page keeps an answer the server gave during the same page load (what the browser remembers from an earlier load is still discarded and checked with the server). Found as a browser test that passed only on retry in about three CI runs in ten; `e2e/api/signin-redirect.api.spec.ts` covers the order that failed, a visitor with no session, and the sign-in page opened with a valid session.
+
 ## [0.5.0] - 2026-12-23
 
 For production, this release moves from **v0.4.21** to v0.5.0. It is a large release: 21 merged changes and 12 database migrations. It adds:

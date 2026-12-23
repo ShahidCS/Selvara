@@ -61,10 +61,14 @@ function Frame({ children }: { children: ReactNode }) {
   // production: nothing acts on the role this browser remembered (it may be an older role, or another account's) until the server has confirmed
   // the session and sent the real role and company: no redirect, no data request, no page
   const [confirmed, setConfirmed] = useState(API_MODE !== "http");
+  // production: whether the server has answered that first check at all (yes or no). Until it has, this browser does not know whether it is
+  // signed in, so it must not send anyone to the sign-in page: a redirect made on the remembered "signed out" raced the server's "signed in"
+  // and could leave a signed-in person on the sign-in form.
+  const [answered, setAnswered] = useState(API_MODE !== "http");
   useEffect(() => installTabKeys(), []); // arrow keys on every tab bar
   // both first checks keep why the session ended, as the later ones do: in production a 401 to this tab while it was signed in (the page and
   // the person are read before it signs out, so the sign-in page says why)
-  useEffect(() => { loadPersisted(ROLES.map((r) => r.id)); if (API_MODE === "http") void confirmSession(() => keepForResume(snapshot(), "ended")).then(setConfirmed); else { checkDemoSession(); loadDemoZones(); } }, []);
+  useEffect(() => { loadPersisted(ROLES.map((r) => r.id)); if (API_MODE === "http") void confirmSession(() => keepForResume(snapshot(), "ended")).then((ok) => { setConfirmed(ok); setAnswered(true); }); else { checkDemoSession(); loadDemoZones(); } }, []);
   useEffect(() => {
     if (API_MODE === "http") return;
     const iv = setInterval(() => { if (appStore.get().signedIn) checkDemoSession(); }, 30_000);
@@ -95,7 +99,7 @@ function Frame({ children }: { children: ReactNode }) {
     return () => window.clearInterval(t);
   }, [s.signedIn, confirmed, path, L]);
   // signed out: every shell route goes to the sign-in page (DEMO ONLY: the real API must authenticate every request, see lib/session.ts)
-  useEffect(() => { if (s.hydrated && !s.signedIn) router.replace("/login"); }, [s.hydrated, s.signedIn, router]);
+  useEffect(() => { if (answered && s.hydrated && !s.signedIn) router.replace("/login"); }, [answered, s.hydrated, s.signedIn, router]);
   // Production: load the company's workspace records once signed in, and again whenever the company or role changes (company switch).
   const companyRef = s.company?.ref ?? null;
   useEffect(() => { if (API_MODE === "http" && confirmed && s.hydrated && s.signedIn) void loadWorkspace(); }, [confirmed, s.hydrated, s.signedIn, s.role, companyRef]);

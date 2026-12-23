@@ -38,6 +38,10 @@ let signIns = 0;
  *  page, outside the shell, asks only when nothing has, that is when the page was loaded straight onto /login. */
 let asked = false;
 export const sessionAsked = (): boolean => asked;
+/** Production: whether the server has confirmed this browser's session during this page load, and nothing has ended it since. What the browser
+ *  remembers from an earlier load is not this: the sign-in page discards that and asks, but it keeps an answer the server has just given. */
+let confirmedHere = false;
+export const sessionConfirmed = (): boolean => confirmedHere;
 
 /** The proof-of-work check. Production: the server issues the seed and verifies the answer. */
 export async function solveSignInChallenge(): Promise<{ seed: string; nonce: number }> {
@@ -104,7 +108,7 @@ export async function signOut(): Promise<void> {
     pendingSignOut = tracked;
     await Promise.race([req, new Promise<void>((r) => setTimeout(r, SIGN_OUT_WAIT_MS))]);
   });
-  local.signOut();
+  confirmedHere = false; local.signOut();
 }
 /** Production: confirms the server session on load (the cookie is HttpOnly, so only the server knows). False means signed out.
  *  `ended` runs, before this tab signs out, only when the server answers 401 to a tab that was signed in: the server ended the session (idle,
@@ -120,6 +124,7 @@ export async function confirmSession(ended?: () => void): Promise<boolean> {
       setDutyMods((r.duties ?? []).includes("internal_auditor") ? AUDITOR_READ_MODS : []); // the Internal Auditor's read-only modules (0037)
       local.applyServerSession(r.roleId, r.who, r.company ?? null, r.companies ?? [], r.closing ?? null);
       setZones({ user: r.timeZone?.user ?? null, company: r.timeZone?.company ?? null }); // WS7: the zone times are shown in
+      confirmedHere = true;
       return true;
     }
     catch (e) {
@@ -127,7 +132,7 @@ export async function confirmSession(ended?: () => void): Promise<boolean> {
       // /auth/* answers are left out of the session-ended handler (services/http.ts MEMBER_401: a wrong password is a 401 too), so this check
       // says why itself; NetworkError is status 0
       if (e instanceof ApiError && e.status === 401 && store.get().signedIn) ended?.();
-      local.signOut(false); return false;
+      confirmedHere = false; local.signOut(false); return false;
     }
   });
 }

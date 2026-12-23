@@ -37,7 +37,10 @@ export function LoginPage({ sso = false }: { sso?: boolean } = {}) {
   // A8: why the last session ended, and whether a form is waiting to be filled back in (this tab only)
   const [ended] = useState<Resume | null>(() => (typeof window === "undefined" ? null : peekResume()));
   useEffect(() => {
-    loadPersisted(ROLES.map((r) => r.id)); restoreSession();
+    // Demonstration build: the browser restores and checks its own session. Production: what the browser remembers from an earlier load is not
+    // trusted, so it is discarded here and the server is asked below. But an answer the server has given during this page load is kept: it
+    // used to be discarded too, and because the question had been asked already nothing asked again, which left a signed-in person on this form.
+    loadPersisted(ROLES.map((r) => r.id)); if (DEMO_ENABLED || !auth.sessionConfirmed()) restoreSession();
     let link = false;
     if (sso) link = true; // the answer is taken below, once the router is ready
     // production: the reset email from Supabase opens /login#access_token=…&refresh_token=…&type=recovery; take it out of the address at once
