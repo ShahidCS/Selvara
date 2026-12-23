@@ -4,6 +4,7 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 
 ## [Unreleased]
 
+- Approvals: a new request's window is now exactly its length. The clock was read twice, so a request could expire 1 ms late and a unit test failed intermittently (staging run 51153523390). A regression test makes the clock tick on every read.
 - Deploy: every deploy, production included, now uploads through the Vercel REST API by default, so the Vercel CLI no longer runs in a step that holds a token (EX-04). Tested on staging 2026-12-22 (run 51138328980). Production waits for its domains to be assigned. The CLI upload is kept only as a break-glass fallback (`VERCEL_UPLOAD_CLI=true`, flagged on every run); `VERCEL_REST_UPLOAD` is no longer read.
 - Error messages across the application carry an alert icon with the text (167 messages in 72 files were red text alone; WCAG 1.4.1, and the design system's rule that status is never colour alone). They keep their size, spacing and wording; an always-present message hides itself while empty. `tests/unit/errorMessages.test.ts` refuses an alert in the error colour, or a shared error message (`.errmsg`), without an icon.
 - Sign-in and delegation error messages carry an icon with the text (they were red text alone): `ErrP`, the email field's message and the two delegation errors now use the shared error message (`.errmsg`), which also applies outside a field. The message stays in the page while empty, so screen readers still announce it. Same size (13px) and colour as before.
