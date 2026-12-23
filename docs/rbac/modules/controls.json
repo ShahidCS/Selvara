@@ -678,7 +678,7 @@
         },
         {
           "file": "front-end/src/server/ws/routes.ts",
-          "find": "if (mod === \"controls\") { const gate = await exportGate(d, r, c, \"controls\", null); if (gate) return gate; }",
+          "find": "{ const gate = await exportGate(d, r, c, mod, null); if (gate) return gate; }",
           "what": "the controls documents pass the Controls export permission"
         },
         {
@@ -1413,7 +1413,7 @@
         },
         {
           "file": "front-end/src/features/controls/TestDetail.tsx",
-          "find": "{...dis(manageWhy || (at ? INTEGRATION_DEACTIVATE_BLOCK : null))}",
+          "find": "whyNot: manageWhy || (at ? INTEGRATION_DEACTIVATE_BLOCK : null)",
           "what": "Deactivate disabled on integration tests"
         },
         {
