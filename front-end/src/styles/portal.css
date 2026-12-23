@@ -1193,7 +1193,7 @@ main#content{background:var(--surface);margin:0 8px 8px 0;border-radius:0 0 var(
 .cap-dup>.chart>.chart-cap{position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 .cap-dup>.chart{position:relative}
 /* a person's device posture: check, finding (centred), result at the end of the row */
-.posture-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) 6rem;gap:12px;align-items:center;padding:6px 0}
+.posture-row{display:grid;grid-template-columns:minmax(0,1fr) max-content minmax(0,1fr);gap:12px;align-items:center;padding:6px 0}
 .posture-row>.nm{color:var(--ink-2)}
 .posture-v{text-align:center;color:var(--ink);font-size:var(--type-body-sm-size)}
 .posture-row>.chip{justify-self:end}
@@ -1204,7 +1204,6 @@ main#content{background:var(--surface);margin:0 8px 8px 0;border-radius:0 0 var(
 /* My Work task rows: the text takes the room, the due state and the button sit in fixed columns at the end, so every button lines up */
 .task-row{display:grid;grid-template-columns:minmax(0,1fr) max-content 7rem;gap:12px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}
 .task-row:last-child{border-bottom:0}
-.task-note{font-size:var(--type-body-sm-size);margin-top:2px}
 .task-due{font-size:var(--type-label-md-size);font-weight:600;white-space:nowrap;color:var(--muted);display:inline-flex;gap:4px;align-items:center;justify-self:end}
 .task-due.late{color:var(--bad-ink)}
 .task-act{display:flex;justify-content:flex-end}
@@ -1218,6 +1217,7 @@ main#content{background:var(--surface);margin:0 8px 8px 0;border-radius:0 0 var(
 .infotip-b svg{width:1.125rem;height:1.125rem}
 .infotip-t{position:absolute;inset-inline-start:calc(100% + 6px);top:50%;transform:translateY(-50%);z-index:20;width:max-content;max-width:min(22rem,70vw);padding:8px 10px;border-radius:var(--radius-sm);background:var(--bg-inverse);color:var(--text-inverse);font-family:var(--font);font-size:var(--type-body-sm-size);font-weight:400;letter-spacing:var(--type-body-sm-track);line-height:var(--type-body-sm-lh);text-align:start;white-space:normal;display:none;pointer-events:none}
 .infotip.end .infotip-t{inset-inline-start:auto;inset-inline-end:calc(100% + 6px)}
+.infotip.below .infotip-t{inset-inline-start:0;inset-inline-end:auto;top:calc(100% + 6px);transform:none;max-width:16rem}
 /* not laid out until asked for, so a hidden one never widens the page */
 .infotip:hover .infotip-t,.infotip:focus-within .infotip-t{display:block}
 @media (max-width:1100px){.infotip-t,.infotip.end .infotip-t{inset-inline:auto;inset-inline-start:0;top:calc(100% + 6px);transform:none}}
@@ -1480,13 +1480,14 @@ main#content{background:var(--surface);margin:0 8px 8px 0;border-radius:0 0 var(
 .grp-solo{margin-top:4px}
 
 /* Read-first key-value cards (R38) */
-.kv-card{border:1px solid var(--line);border-radius:var(--radius-panel);padding:14px 16px;display:flex;flex-direction:column;gap:10px;background:var(--surface)}
-.kv-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;padding-bottom:10px;border-bottom:1px solid var(--line)}
+.kv-card{border:1px solid var(--line);border-radius:var(--radius-panel);padding:16px;display:flex;flex-direction:column;gap:8px;background:var(--surface)}
+.kv-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;padding:0 12px 12px;border-bottom:1px solid var(--line)}
 .kv-head h2,.kv-head h3{margin:0;font-size:var(--type-title-lg-size);font-weight:600}
 .kv-head p{margin:2px 0 0}
 .kv-list{margin:0;display:flex;flex-direction:column}
-.kv-list>div{display:grid;grid-template-columns:minmax(120px,40%) minmax(0,1fr);gap:12px;padding:8px 0;border-bottom:1px solid var(--line)}
-.kv-list>div:last-child{border-bottom:0}
+/* rows are told apart by alternate shading, like the tables; label and value share one centre line */
+.kv-list>div{display:grid;grid-template-columns:minmax(120px,40%) minmax(0,1fr);gap:12px;align-items:center;padding:10px 12px;border-radius:var(--radius-sm)}
+.kv-list>div:nth-child(even){background:var(--surface-2)}
 .kv-list dt{color:var(--muted);font-size:var(--type-body-sm-size)}
 .kv-list dd{margin:0;font-weight:500;text-align:right;overflow-wrap:anywhere}
 .kv-edit{display:flex;flex-direction:column;gap:10px;align-items:flex-start}

@@ -64,7 +64,7 @@ export function IssueDetail({ id }: { id: string }) {
 
         <div className="rec-grid">
           <div className="rec-main">
-            <div className="card"><div className="c-head"><h2>Progress</h2><span className="sub">{i.status}</span></div>
+            <div className="card"><div className="c-head"><h2>Progress</h2></div>
               <div className="c-body">
                 <Stepper label="Issue progress" steps={STEPS} current={step} overdue={/Overdue/.test(i.due) && i.status !== "Closed"} futureLabel="Next" />
                 {/* the current status is a state, not a button; only the other statuses are offered as moves */}
