@@ -1,6 +1,13 @@
 @font-face{font-family:"Geist";src:url("/fonts/Geist-Variable.woff2") format("woff2");font-weight:100 900;font-style:normal;font-display:swap}
 @font-face{font-family:"Geist";src:url("/fonts/Geist-Italic-Variable.woff2") format("woff2");font-weight:100 900;font-style:italic;font-display:swap}
 @font-face{font-family:"Geist Mono";src:url("/fonts/GeistMono-Variable.woff2") format("woff2");font-weight:100 900;font-style:normal;font-display:swap}
+/* Fallback faces (SEL-TYP-001 section 4): a font already on the device, scaled to Geist's letter width and vertical metrics, so text does not
+   move when Geist arrives. Values come from typography.tokens.json (fallbacks), which says how they were measured. Semibold text uses the
+   device's real bold face, so no bold is synthesized. */
+@font-face{font-family:"Geist Fallback";src:local("Arial"),local("Liberation Sans"),local("Arimo");font-weight:100 350;font-style:normal;size-adjust:100.3%;ascent-override:100.2%;descent-override:29.41%;line-gap-override:0%}
+@font-face{font-family:"Geist Fallback";src:local("Arial"),local("Liberation Sans"),local("Arimo");font-weight:351 550;font-style:normal;size-adjust:102.5%;ascent-override:98.05%;descent-override:28.78%;line-gap-override:0%}
+@font-face{font-family:"Geist Fallback";src:local("Arial Bold"),local("Liberation Sans Bold"),local("Arimo Bold");font-weight:551 900;font-style:normal;size-adjust:99.75%;ascent-override:100.75%;descent-override:29.57%;line-gap-override:0%}
+@font-face{font-family:"Geist Fallback";src:local("Arial Italic"),local("Liberation Sans Italic"),local("Arimo Italic");font-weight:100 900;font-style:italic;size-adjust:100%;ascent-override:100.5%;descent-override:29.5%;line-gap-override:0%}
 /* ============================ TOKENS ============================
    Source of truth: docs/architecture/DESIGN_SYSTEM.md (Flow-System-Design blueprint). Three layers:
    1. raw ramps (--c-*) and blueprint semantic names (--bg-canvas, --text-primary, ...): the blueprint verbatim;
@@ -10,7 +17,7 @@
 :root{--fs-help:var(--type-body-sm-size);
   /* Typography: Geist (SIL OFL 1.1, self-hosted from /public/fonts). Arabic falls back to the system Arabic face.
      Type roles (--type-*, .t-*) are generated into typography.css; standard: docs/architecture/TYPOGRAPHY.md (SEL-TYP-001). */
-  --font: "Geist", ui-sans-serif, system-ui, -apple-system, "Segoe UI", "Noto Sans Arabic", Roboto, Arial, sans-serif;
+  --font: "Geist", "Geist Fallback", ui-sans-serif, system-ui, -apple-system, "Segoe UI", "Noto Sans Arabic", Roboto, Arial, sans-serif;
   --font-display: var(--font);
   --font-mono: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   --mono: var(--font-mono);

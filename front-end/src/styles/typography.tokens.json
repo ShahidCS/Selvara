@@ -1,10 +1,10 @@
 {
   "$description": "Selvara typography tokens (SEL-TYP-001). The single source for the type roles: edit this file, then run `node scripts/generate-typography.mjs` from front-end/ to regenerate src/styles/typography.css. Never edit the generated CSS. Sizes and line heights are rem (1rem = 16px at the browser's default text size).",
-  "version": "2.0.1",
+  "version": "2.1.0",
   "fonts": {
     "sans": {
       "family": "Geist",
-      "stack": "\"Geist\", ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", \"Noto Sans Arabic\", Roboto, Arial, sans-serif",
+      "stack": "\"Geist\", \"Geist Fallback\", ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", \"Noto Sans Arabic\", Roboto, Arial, sans-serif",
       "release": "Geist 1.10.0 (npm package geist, dist/fonts/geist-sans/Geist-Variable.woff2; font version 1.900)",
       "file": "public/fonts/Geist-Variable.woff2",
       "sha256": "67bf41ef6cef0fc7d3e1e5abe1e04e1e1d4ba0792ae2da13658b72c1b6b7c2ef",
@@ -16,7 +16,7 @@
       "family": "Geist",
       "style": "italic",
       "release": "Geist 1.10.0 (npm package geist, dist/fonts/geist-sans/Geist-Italic[wght].woff2; font version 1.900)",
-      "stack": "\"Geist\", ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", \"Noto Sans Arabic\", Roboto, Arial, sans-serif",
+      "stack": "\"Geist\", \"Geist Fallback\", ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", \"Noto Sans Arabic\", Roboto, Arial, sans-serif",
       "file": "public/fonts/Geist-Italic-Variable.woff2",
       "sha256": "8f9705d0a8cec531072ca8e62fe5409f1ed8142ab7427f312b47035acf0a9e68",
       "licence": "SIL Open Font License 1.1",
@@ -33,6 +33,13 @@
       "licenceFile": "public/fonts/OFL-Geist.txt",
       "licenceSha256": "930853ee1daa68554d9e35c8a9175affb74f699fad9a5da6ee5ebe76379d9137"
     }
+  },
+  "fallbacks": {
+    "$description": "Metric-matched fallback faces shown while Geist loads or if it fails, so text moves as little as possible when Geist arrives. They name fonts already on the device (local(), never a download) and scale them to Geist's width and vertical metrics. sizeAdjust is measured, not calculated: the width of 35 lines of interface text in Geist 1.10.0 divided by the same text in Liberation Sans, which has Arial's metrics (Chromium, 23 December 2026). The light face is measured at weight 300 (100.31%); the regular face covers 351 to 550 and is set between the values for 400 (101.88%) and 500 (104.29%); the bold face is measured at 600 against the device's bold. The overrides are Geist's ascender (1005) and descender (295) per 1000 units, divided by sizeAdjust.",
+    "sansLight": { "family": "Geist Fallback", "style": "normal", "weight": "100 350", "local": ["Arial", "Liberation Sans", "Arimo"], "sizeAdjust": "100.3%", "ascentOverride": "100.2%", "descentOverride": "29.41%", "lineGapOverride": "0%" },
+    "sans": { "family": "Geist Fallback", "style": "normal", "weight": "351 550", "local": ["Arial", "Liberation Sans", "Arimo"], "sizeAdjust": "102.5%", "ascentOverride": "98.05%", "descentOverride": "28.78%", "lineGapOverride": "0%" },
+    "sansBold": { "family": "Geist Fallback", "style": "normal", "weight": "551 900", "local": ["Arial Bold", "Liberation Sans Bold", "Arimo Bold"], "sizeAdjust": "99.75%", "ascentOverride": "100.75%", "descentOverride": "29.57%", "lineGapOverride": "0%" },
+    "sansItalic": { "family": "Geist Fallback", "style": "italic", "weight": "100 900", "local": ["Arial Italic", "Liberation Sans Italic", "Arimo Italic"], "sizeAdjust": "100%", "ascentOverride": "100.5%", "descentOverride": "29.5%", "lineGapOverride": "0%" }
   },
   "weights": [300, 400, 500, 600],
   "minimumSizeRem": 0.75,
