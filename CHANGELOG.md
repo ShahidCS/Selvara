@@ -4,6 +4,7 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 
 ## [Unreleased]
 
+- Tables: spare room goes where text is cut. The shared table (`DataTable`) now measures what each column's text needs on the rows shown and moves unused width from columns wider than their text to columns whose text is cut; a table with no title column shares its spare room by need instead of evenly. A column marked `fit` is never cut while the table fits its container (the Risk Register's ID and three ratings, the Issues list's Severity and Due): before, a rating's label was cut to one letter ("E" for Extreme). A scan of every table at 1440px found cut text in 18 tables before and 9 after, with cut cells down from 377 to 251; the 9 that remain are wider than their container allows. No column a person resized is changed.
 ## [0.5.0] - 2026-12-23
 
 For production, this release moves from **v0.4.21** to v0.5.0. It is a large release: 21 merged changes and 12 database migrations. It adds:
