@@ -47,7 +47,8 @@ function IssuesList() {
   const open = (id: string) => go(`/ws/issues/${encodeURIComponent(id)}`);
   const cols: DTColumn<Issue>[] = [
     { key: "id", header: "ID", nowrap: true, value: (i) => i.id, locked: true, render: (i) => <span className="strong num">{i.id}</span> },
-    { key: "title", header: "Issue", value: (i) => i.title, render: (i) => i.title, sub: (i) => linkedText(i) },
+    { key: "title", header: "Issue", value: (i) => i.title, render: (i) => i.title },
+    { key: "linked", header: "Linked to", emptyWhen: (i) => !linkedText(i), value: (i) => linkedText(i).replace(/^Linked /, ""), render: (i) => linkedText(i).replace(/^Linked /, "") || <span style={{ color: "var(--muted)" }}>—</span> },
     { key: "sev", header: "Severity", value: (i) => i.sev, sortBy: (i) => SEV_RANK(i.sev), render: (i) => <SeverityBars level={i.sev} /> },
     { key: "owner", header: "Owner", value: (i) => i.owner, render: (i) => <Person name={i.owner} /> },
     { key: "due", header: "Due", value: (i) => i.due, sortBy: (i) => dueRank(i.due), render: (i) => <DueText due={i.due} /> },
@@ -84,12 +85,12 @@ function IssuesList() {
                     {items.length ? items.map((i) => (
                       <div key={i.id} className="card clickable" style={{ marginBottom: 8 }} {...activate(() => open(i.id))}>
                         <div className="c-body" style={{ padding: 11 }}>
-                          <div style={{ fontWeight: 500, fontSize: ".8125rem", marginBottom: 6 }}>{i.title}</div>
+                          <div style={{ fontWeight: 500, fontSize: "var(--type-label-md-size)", marginBottom: 6 }}>{i.title}</div>
                           <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}><SeverityBars level={i.sev} /><span className="tag num">{i.id}</span></div>
-                          <div style={{ display: "flex", gap: 8, justifyContent: "space-between", flexWrap: "wrap", marginTop: 6, fontSize: ".75rem", color: "var(--muted)" }}><Person name={i.owner} size={22} /><DueText due={i.due} /></div>
+                          <div style={{ display: "flex", gap: 8, justifyContent: "space-between", flexWrap: "wrap", marginTop: 6, fontSize: "var(--type-caption-size)", color: "var(--muted)" }}><Person name={i.owner} size={22} /><DueText due={i.due} /></div>
                         </div>
                       </div>
-                    )) : <div style={{ color: "var(--faint)", fontSize: ".75rem", padding: 8 }}>Nothing here.</div>}
+                    )) : <div style={{ color: "var(--faint)", fontSize: "var(--type-caption-size)", padding: 8 }}>Nothing here.</div>}
                   </div>
                 );
               })}

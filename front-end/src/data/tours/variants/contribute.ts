@@ -72,7 +72,7 @@ export const VARIANTS: Record<string, TourVariant> = {
       { target: '[data-tour="controls-table"]', title: "Find and open a control", body: "Search, filter by framework or use the status tabs: Pass, Needs evidence and Fail. Click a row to open the control with its status, tests, exceptions and the requirements it satisfies." },
       { target: '[data-tour="controls-views"] [role="tab"]:nth-of-type(2)', title: "Tests drive status", body: "A control with tests takes its status from them. Sync all and Run now re-evaluate it (the demonstration simulates a run). In production, Record result records a manual test's result with a note, never for a control you own." },
       { title: "Owners and exceptions", body: "Without tests, a control's owner sets its status if they are a Company Admin or owner; Pass needs linked evidence someone else accepted. Attesting and requesting exceptions are theirs too; another admin or owner approves an exception." },
-      { target: '[data-tour="controls-soa"]', title: "Statement of Applicability", body: "Export SoA downloads your controls with their owner, status and mappings as a CSV. It works for Risk Analysts only once a Company Admin adds them to the Controls export permission." },
+      { target: '[data-tour="controls-soa"]', title: "Statement of Applicability", body: "Export, then Statement of Applicability, downloads your controls with their owner, status and mappings as a CSV. It works for Risk Analysts only once a Company Admin adds them to the Controls export permission." },
     ],
   },
   evidence: {

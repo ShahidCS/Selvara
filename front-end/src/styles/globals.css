@@ -7,6 +7,8 @@
 @layer theme, base, components, utilities;
 @import "tailwindcss/theme.css" layer(theme);
 @import "./portal.css" layer(components);
+/* Type roles (SEL-TYP-001), generated from typography.tokens.json by scripts/generate-typography.mjs. After portal.css so its tokens resolve. */
+@import "./typography.css" layer(components);
 /* source(none) + @source: scan the application source only (src/**), as the old `content: ["./src/**"]` did, not tests, docs or config. */
 @import "tailwindcss/utilities.css" layer(utilities) source(none);
 @source "..";

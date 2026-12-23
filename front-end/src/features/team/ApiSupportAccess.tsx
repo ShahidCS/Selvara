@@ -43,7 +43,7 @@ export function ApiSupportAccess() {
     { key: "what", header: "What", value: (x) => ACTION_LABEL[x.action] ?? x.action, render: (x) => ACTION_LABEL[x.action] ?? x.action },
     { key: "detail", header: "Details", value: (x) => x.target, render: (x) => (x.action === "support.viewed" ? VIEW_LABEL[x.target] ?? x.target : x.target) },
   ];
-  if (err) return <p role="alert" style={{ color: "var(--bad-ink)" }}>{err}</p>;
+  if (err) return <p className="errmsg errmsg-inherit" role="alert"><Icon name="alert" /><span>{err}</span></p>;
   if (!data) return <Skeleton />;
   return (
     <>
@@ -58,7 +58,7 @@ export function ApiSupportAccess() {
           <div className="field"><label htmlFor="sg-reason">Why Selvara support needs access (at least {REASON_MIN} characters)</label>
             <textarea className="input" id="sg-reason" rows={2} maxLength={300} style={{ resize: "vertical" }} value={reason} onChange={(e) => { setReason(e.target.value); setFerr(""); }} aria-invalid={!!ferr} aria-describedby="sg-err" /></div>
           <div className="field"><Segmented<string> label="For" value={hours} onChange={setHours} options={SUPPORT_GRANT_HOURS.map((h) => ({ value: String(h), label: `${h} hour${h === 1 ? "" : "s"}` }))} /></div>
-          <p className="field help" id="sg-err" role="alert" style={{ color: "var(--bad-ink)", display: ferr ? "block" : "none" }}>{ferr}</p>
+          <p className="field help errmsg" id="sg-err" role="alert" style={{ display: ferr ? "flex" : "none" }}><Icon name="alert" /><span>{ferr}</span></p>
           <button type="submit" className="btn btn-primary" disabled={busy}>Give support access</button>
         </form>
       )}

@@ -9,8 +9,10 @@ import { useResetMfa } from "./actions";
 /** A device shows its own state once: Compliant, At risk, or anything else as not compliant (tone, icon and word). */
 const DEVICE: Record<string, [string, string]> = { Compliant: ["ok", "check"], "At risk": ["warn", "alert"] };
 export const DeviceChip = ({ d }: { d: string }) => { const [c, i] = DEVICE[d] || ["bad", "x"]; return <Chip cls={c} icon={i}>{d}</Chip>; };
+/** One posture check on one line: what is checked, what was found (centred), and the result at the end of the row, so the results line up
+ *  down the card under the card's own status. */
 const Row = ({ k, v, ok }: { k: string; v: string; ok: boolean }) => (
-  <div className="bar-row" style={{ marginBottom: 6, alignItems: "center" }}><span className="nm" style={{ width: 150 }}>{k}</span><StatusChip s={ok ? "Pass" : "Fail"} /> <span style={{ color: "var(--muted)", fontSize: ".75rem", marginLeft: 6 }}>{v}</span></div>
+  <div className="posture-row"><span className="nm">{k}</span><span className="posture-v">{v}</span><StatusChip s={ok ? "Pass" : "Fail"} /></div>
 );
 
 /** A person as a page (`/ws/people/:id`): device posture and owned accounts. Reset MFA opens its request dialog; offboarding is a confirmation dialog. */
@@ -26,7 +28,7 @@ export function PersonDetail({ id }: { id: string }) {
   const roleWhy = svc.whyCannotRequestMfaReset(); // GAP-039
   const self = sodReason("self-service MFA reset is not allowed, ask another admin", p.name); const selfOff = sodReason("you cannot offboard yourself", p.name);
   return (
-    <Page title={p.name} sub={`${p.role}, ${p.dept}`} back={back} acts={<>
+    <Page title={p.name} back={back} acts={<>
       {p.mfa ? <Chip cls="ok" icon="check">MFA enrolled</Chip> : <Chip cls="neutral" icon="dot">No MFA</Chip>}<Chip cls="neutral" icon="user">{p.employment}</Chip>
       {canAct ? <>
         <button className="btn btn-ghost" disabled={!!roleWhy || !p.mfa || !!self} title={roleWhy || self || (p.mfa ? undefined : noMfa)} onClick={() => resetMfa(id)}><Icon name="refresh" />Reset MFA</button>
@@ -36,7 +38,7 @@ export function PersonDetail({ id }: { id: string }) {
       <div className="scroll rec-scroll">
         <div className="rec-grid">
           <div className="rec-main">
-            <div className="card"><div className="c-head"><h2>Device posture</h2>{p.device === "Not connected" ? null : <DeviceChip d={p.device} />}</div><div className="c-body">
+            <div className="card"><div className="c-head"><h2>Device posture</h2>{p.device === "Not connected" ? null : <span style={{ marginInlineStart: "auto" }}><DeviceChip d={p.device} /></span>}</div><div className="c-body">
               {p.device === "Not connected" ? <p className="field help" style={{ margin: 0 }}>Not connected. Device posture appears here once a device management integration is connected.</p> : <>
               <Row k="Operating system" v={pz.os} ok={!/EOL/.test(pz.os)} />
               <Row k="Disk encryption" v={pz.encryption} ok={pz.encryption === "On"} />

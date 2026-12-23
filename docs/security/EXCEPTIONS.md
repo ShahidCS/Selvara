@@ -9,13 +9,14 @@ Review the whole register at least quarterly and whenever a "Review when" trigge
 | EX-01 | Sole-maintainer review and approval | @ShahidCS | When a second maintainer joins |
 | EX-02 | LGPL-3.0 `@img/sharp-*` binaries in the lockfile | @ShahidCS | 2027-05-09 |
 | EX-03 | CC-BY-4.0 `caniuse-lite` data | @ShahidCS | 2027-05-09 |
-| EX-04 | Known advisories in the pinned Vercel CLI tree | @ShahidCS | 2027-01-09 (GHSA-2M5V-PCH6-74HX), 2027-02-09 (the other six), and each CLI release |
+| EX-04 | Known advisories in the pinned Vercel CLI and its native binary (restated 2026-12-22) | @ShahidCS | 2027-01-21 (the two Criticals in the binary), 2027-02-09 (the 62 Highs), and each CLI release |
 | EX-05 | CSP `script-src 'unsafe-inline'` | @ShahidCS | **Closed 2026-11-25** (webpack build, `script-src 'self'`) |
 | EX-06 | Public Sigstore signing disabled | @ShahidCS | Repository visibility decision |
 | EX-07 | No GitHub Advanced Security (private repository, current plan) | @ShahidCS | If the repository moves to an organisation with Advanced Security, or becomes public |
 | EX-08 | No environment approval gate and no rulesets (private repository, free plan) | @ShahidCS | **Closed 2026-11-26** (public repository; rulesets active; production approval proven by v0.3.3). Reopens if the repository goes private on the free plan |
 | EX-09 | No build-provenance or SBOM attestations (user-owned private repository) | @ShahidCS | If the repository becomes public or moves to an organisation whose plan supports attestations |
 | EX-10 | Zlib licence of `pako` (a `pdf-lib` dependency) | @ShahidCS | 2027-06-18, or when legal confirms Zlib for the allow list |
+| EX-11 | Scheduler runs once a day, not hourly (Vercel Hobby plan) | @ShahidCS | 2027-03-22, or when Vercel moves to a paid plan |
 
 ## EX-01 Sole-maintainer review and approval
 
@@ -78,6 +79,10 @@ link `THIRD_PARTY_NOTICES.md` from it.
 
 ## EX-04 Known advisories in the Vercel CLI tree
 
+> **Restated 2026-12-22** (see the last entry of this section and [EX-04-REVIEW-2027-01.md](EX-04-REVIEW-2027-01.md)). On Linux the
+> code that runs is the CLI's native binary, not the npm tree that the paragraphs below and `npm audit` describe. Read
+> them with that correction.
+
 **What.** The pinned Vercel CLI exact-pins vulnerable transitive packages. After targeted same-major overrides,
 no Critical remain and 7 High remain (listed in `.github/vercel-cli/audit-baseline.json`), in `undici`, `zod` and
 `@fastify/busboy`; each needs a different major version. The three `minimatch` advisories were cleared on 2026-11-29
@@ -139,6 +144,113 @@ High and Critical only.
   the code that runs. No override was added.
 - *Checked again 2026-12-14.* `npm audit` against the lockfile on `main` reports exactly these seven High advisories,
   none Critical, and no `picomatch` advisory.
+
+**Restated 2026-12-22 (owner approved; review of GHSA-2M5V-PCH6-74HX due 2027-01-09, [EX-04-REVIEW-2027-01.md](EX-04-REVIEW-2027-01.md)).**
+- *What runs.* Since the 65.x line the `vercel` package is a launcher. On Linux, macOS and Windows it always runs a
+  prebuilt native binary (`@vercel/vc-native-linux-x64` on the runners, 182 MB, Node.js bundled, sha256
+  `e6755d5e8724bc9d6aafa241491d6736938f030c4fbb56db5a2631c43f1e18da` for 65.12.1), and the opt-out no longer
+  applies. A full `vercel build` traced with `strace` opened only the launcher and a few small configuration packages
+  from `.github/vercel-cli/node_modules`; none of the audited libraries.
+- *Correction.* The earlier entries of this section assume that the npm tree runs. It does not. `npm audit`, the
+  "Deploy tooling audit" check and the overrides in `.github/vercel-cli/package.json` (including the tar 8.0.4
+  override approved 2026-12-02) describe and change a tree that `vercel build` and `vercel deploy` do not load. The
+  binary carries its own copies, among them tar 7.5.22 and 7.5.11, undici 5.23.0, 5.29.0 and 6.26.0, path-to-regexp
+  2.2.1, minimatch 3.0.4, cross-spawn 6.0.5, js-yaml 3.13.1, ajv 6.12.3, smol-toml 1.5.2 and @fastify/busboy 2.1.1,
+  which no npm tool here can see or change. The overrides stay in place (they are harmless and keep the gate's
+  signal on the npm tree), but they are not a control over the running code.
+- *GHSA-2M5V-PCH6-74HX* re-verified in the binary: `checkServerIdentity` appears only in Node.js's own `tls` and `https`
+  code; no Vercel call site passes a custom one. Not reachable. No CLI release fixes it (69.7.0, 2026-12-21, still
+  bundles undici 5 and 6 below the patched releases). **Renewed to 2027-02-09**, with the other six.
+- *Token path.* `vercel build` runs with no secret in its environment. The token is used only by `vercel deploy
+  --prebuilt`; the alias is set through Vercel's REST API with `curl`. (Earlier entries list `vercel pull` and
+  `alias set`, which the deploy action no longer runs.)
+- *Provenance.* The binary is pinned by SHA-512 in the lockfile but has no npm provenance attestation, so its build
+  cannot be traced to a source commit.
+- *Residual risk.* Technical: **Low** (no secret during the build; the token meets only Vercel's API, under Node's
+  default TLS checks; the bundled flaws are mostly denial of service and parsing of our own build output).
+  Assurance: **Moderate** until the gate covers the binary, then Low.
+- *Open actions,* due by the 2027-02-09 review: (1) a CI check that reads the package versions embedded in the binary
+  and checks them against OSV, so the gate covers what runs (changes `.github/workflows/security.yml`, protected,
+  separate approval); (2) a spike on uploading `.vercel/output` through Vercel's REST API, to take the CLI out of the
+  step that holds the token; (3) confirm the deploy tokens are team-scoped, expire and are rotated; (4) send Vercel the
+  due-diligence questions in the review document; (5) reasoned entries for the tar 7.5.x advisories inside the binary.
+- *Approval.* Approved by the exception owner, who is also the sole approver under EX-01. To be confirmed by an
+  independent reviewer when one is appointed.
+
+**Binary scan added 2026-12-22 (open action 1, report only).** The "Deploy tooling audit" job now also runs
+`.github/scripts/scan-cli-binary.mjs`, which reads the npm packages compiled into the CLI's native binary (pnpm store
+paths and embedded package manifests), checks them against the npm registry's advisories (the source `npm audit`
+uses) and applies `audit-baseline.json` through `check-tooling-audit.mjs`. The scan fails closed (unreadable binary,
+fewer than 50 package versions found, registry unreachable). Its findings are **report only** (job summary and
+warnings) until the owner reviews them; then `TOOLING_AUDIT_REPORT_ONLY` is removed from the step and they block.
+- *First result (65.12.1, 2026-12-22):* 421 package versions; 64 High or Critical advisory ids, of which 7 are already
+  in the baseline and 57 are new: tar 7.5.11 (25), undici 5.23.0 (7 more), brace-expansion 1.1.15 (5), cross-spawn
+  6.0.5 (4), minimatch 3.x (4), follow-redirects 1.16.0 (3), js-yaml 3.13.1 (3), tar-fs 1.16.x (3), path-to-regexp
+  6.1.0, smol-toml 1.5.2 and ws 8.21.0 (1 each).
+- *Two are Critical,* which the policy never accepts: GHSA-ghv9-86vm-4v8m (cross-spawn, command injection on
+  **Windows** only; the runners are Linux) and GHSA-23hp-3jrh-7fpw (tar, denial of service from unlimited input; tar
+  handles only our own build output). Making the scan blocking needs either an owner decision on how a Critical in the
+  binary that is not reachable is treated, or the CLI out of the token path (open action 2).
+- *Limit:* a library compiled in without a package path or manifest is not seen.
+
+**Binary advisories accepted and scan made blocking 2026-12-22 (owner approved; [EX-04-BINARY-REVIEW-2026-12.md](EX-04-BINARY-REVIEW-2026-12.md)).**
+- *Critical policy changed.* A Critical in the deploy tooling is still never accepted in the npm tree. A Critical found
+  in the CLI's native binary may be accepted only with a reasoned entry marked `"critical": true` and
+  `"scope": "cli-binary"`, an approval record, and a review date at most 30 days after its assessment.
+  `check-tooling-audit.mjs` enforces each condition and fails otherwise (tested: 31 days, no approval, no flag, expired,
+  and a Critical in the npm tree are all refused).
+- *57 entries added* (scope `cli-binary`), each with the reason for its library: tar (25), undici (7), brace-expansion
+  (5), cross-spawn (4), minimatch (4), follow-redirects (3), js-yaml (3), tar-fs (3), path-to-regexp, smol-toml and ws
+  (1 each). Ratings: not reachable for tar, tar-fs, follow-redirects, smol-toml, ws and undici 7.27.2; Low for undici
+  6.26.0 (the CLI's HTTP client, denial of service only), cross-spawn (Windows-only injection; one ReDoS on our own
+  commands), minimatch, brace-expansion, js-yaml and path-to-regexp (build-time denial of service on this repository's
+  reviewed files).
+- *Two Criticals accepted to 2027-01-21:* GHSA-ghv9-86vm-4v8m (cross-spawn, Windows only) and GHSA-23hp-3jrh-7fpw (tar,
+  denial of service, not reached). Approved by the owner as sole approver under EX-01; independent confirmation pending.
+- *The binary scan now blocks* like the npm audit step: a new High, a Critical outside the exception, or an expired
+  entry fails the "Deploy tooling audit" check.
+- *Evidence limit:* reachability rests on call sites in the binary and dependency declarations; `vercel deploy` was not
+  traced (it needs the token).
+
+**Option B (open action 2) ready to test 2026-12-22 (owner approved: staging only, behind a variable).**
+- *What.* `.github/scripts/vercel-rest-deploy.mjs` uploads the attested build through Vercel's REST API (no new
+  dependency: Node's built-in `fetch`). With `VERCEL_REST_UPLOAD=true` (repository variable) the Staging live job
+  uses it, so no Vercel CLI runs in the step that holds the token; the Staging demo job keeps the CLI in the same run,
+  for comparison. The deploy action refuses `rest` for production.
+- *How it was checked (no real token).* `vercel deploy --prebuilt` was pointed at a local mock API with a synthetic
+  token and its requests recorded; the REST upload sends the same 646 files with the same hashes, sizes and modes, and
+  the same settings (region `fra1`, crons, project settings). It leaves out what Vercel does not need to serve the
+  site: the commit author's name and email address, the commit message, the branch, and an AI-agent identifier,
+  which the CLI sends with every deploy. It refuses symlinks, paths outside the archive, missing files and any API
+  host but `api.vercel.com`.
+- *Finding: the CLI deploy is not fully the attested archive.* The API function references 548 files (about 11 MB:
+  Next.js server code and its `node_modules`) through `filePathMap`. The CLI uploads them from the runner's working
+  copy at deploy time; the attested archive holds only `.vercel/output`. They are built in the same job from the
+  same commit, so the practical risk is low, but the provenance does not cover the server-side code. In `rest` mode
+  the archive holds every uploaded file, the deploy extracts it into an empty directory, and uploads only from
+  there, so the attestation covers what is deployed.
+- *Exit test.* Enable the variable for one staging deploy; pass if the live job deploys, the alias, header smoke test
+  and readiness check pass, and the owner signs in. Then decide whether production moves to `rest` (a separate
+  change to `release.yml` and the action, with its own approval), after which the CLI runs only in the build step,
+  with no secret.
+
+**Option B tested on staging 2026-12-22: passed (open action 2 done).**
+- *Evidence.* Deploy staging run 51138328980 (commit f88eb5a, all 14 jobs passed). Staging live uploaded through the
+  REST API: 646 files in the attested archive, of which Vercel asked for 21 (the rest it already held), deployment
+  READY, staging alias set, security-header smoke test passed, `/api/system/ready` answered 200 ready. Staging demo
+  deployed with the CLI in the same run and passed its checks. The owner signed in to the live staging deployment
+  and confirmed it works.
+- *Production change prepared (owner decision pending).* All deploys, production included, upload through the REST
+  API by default, so the Vercel CLI no longer runs in any step that holds a token; it runs only in the build step,
+  with no secret. For production the uploader also waits until Vercel has assigned the production domains and fails
+  on an alias error (tested against the mock API). The CLI upload remains only as a break-glass fallback: the
+  repository variable `VERCEL_UPLOAD_CLI=true`, which every run that uses it flags as a warning; its use is to be
+  recorded here with the reason.
+- *Effect on EX-04 once production is on REST.* The token no longer meets the CLI's native binary or its 64
+  baselined advisories. Those advisories then affect only the build step, which has no secret, so their impact is
+  limited to the integrity of the build output, which the shipped-artifact check, the attestation and the smoke tests
+  cover. The residual risk for the token becomes the uploader script (about 170 reviewed lines, Node's built-in
+  `fetch`) and Node itself. The baseline and the blocking binary scan stay in place for the build step.
 
 ## EX-05 CSP `script-src 'unsafe-inline'`
 
@@ -255,7 +367,10 @@ variable `ATTESTATIONS_ENABLED` (the steps default to on). Run `gh attestation v
 
 **What.** `pdf-lib` (owner-approved 2026-12-18 for stamping protected downloads on the server, role journeys review
 13.6) depends on `pako`, licensed MIT AND Zlib. Zlib is not on the allow list, so `check-licenses.mjs` fails without
-this exception.
+this exception. `pako` is also bundled in the server function Vercel deploys, so `check-shipped-artifact.mjs` checks it
+there: since 2026-12-22 it reads the same exceptions file (`.github/license-policy.json`), so this one exception, with
+its review date, covers both checks. Before that, the shipped-files check had no way to honour it and every staging
+deploy after #285 failed on `pako`.
 
 **Why acceptable.** Zlib is permissive and OSI-approved, with no copyleft: the conditions are not to misrepresent the
 origin of the software and to keep the notice in altered source. `pako` is used unmodified, and its notice is in
@@ -263,3 +378,26 @@ origin of the software and to keep the notice in altered source. `pako` is used 
 
 **Exit.** Legal confirms Zlib for the allow list (then move it there and delete the exception), or by the review date.
 
+## EX-11 Scheduler runs once a day, not hourly
+
+**What.** The scheduler (`/api/cron/tick`, LOG-14) is designed to run every hour. The Vercel account is on the Hobby
+plan, which allows only daily cron jobs and refuses any deploy whose `vercel.json` asks for more: every staging deploy
+from 2026-12-22 04:33 UTC failed on it. Owner decision 2026-12-22: the tick runs once a day, `7 4 * * *`, until the
+plan is upgraded. The daily jobs are unchanged: they run in the 04:00 UTC tick (`DAILY_HOUR_UTC`), and Hobby fires a
+daily job within its scheduled hour.
+
+**What is weaker.** The two hourly jobs run once a day:
+- Job 21, approval reminders: the reminders at half and nine tenths of a request's window come at the daily run
+  instead. A request with a 24-hour window (MFA reset) may get one reminder or none before it expires.
+- Job 4, evidence request reminders: up to a day later than designed.
+
+**What is not weaker.** No approval rule depends on the tick. A request past its expiry is refused when someone tries
+to decide it, and the modules' sweeps record the expiry whenever their lists are read (SOD_MATRIX principle 7).
+Evidence requests bring their status up to date when they are opened. The daily retention purge is unaffected.
+
+**Guard.** `tests/unit/scheduler.test.ts` reads `vercel.json` and fails if the tick is scheduled daily in any hour
+other than `DAILY_HOUR_UTC`, which would silently stop every daily job.
+
+**Exit.** Upgrade Vercel to a paid plan, set the tick back to `7 * * * *` (owner approval: `vercel.json` is protected)
+and close this exception. Review by 2027-03-22. Before a customer relies on approval reminders (regulated customers in
+particular), the plan must be upgraded.

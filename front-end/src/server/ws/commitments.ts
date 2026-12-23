@@ -10,7 +10,7 @@
    - Everything is written to the company's own audit log, not to the platform's log.
    Standard terms are the shared reference catalogue (read-only). */
 import seed from "@/data/trustSeed.json";
-import { COMMITMENT_SELF_REVIEW_BLOCK, INCIDENT_NOTICE_H, isoDayOf, roleBlock } from "@/lib/rulesWs";
+import { COMMITMENT_SELF_REVIEW_BLOCK, INCIDENT_NOTICE_H, isoDayOf, roleBlock, recordTitleBlock } from "@/lib/rulesWs";
 import type { Deps } from "../types";
 import { invalid, missing, ok, refuse, str, txt, wsRoute, type WsHelpers } from "./common";
 import type { Actor, WsTx } from "./store";
@@ -61,7 +61,7 @@ export function commitmentRoutes(h: WsHelpers) {
   })));
   const create = wsRoute(h, "commitments", async (d, r, c) => {
     refuse(manage(c.actor.role, "importing a contract"));
-    const name = txt(r.body.name, 160); if (!name) invalid("Contract name is required.");
+    const name = txt(r.body.name, 160); if (!name) invalid("Contract name is required."); { const bad = recordTitleBlock("Contract name", name); if (bad) invalid(bad); }
     return tx(d, c, async (t) => {
       const id = `CM-${await t.next("commitment", 0)}`;
       await t.insert("commitment", id, { id, name, detail: txt(r.body.detail, 200) || "Imported contract", status: "Review", by: c.actor.name, byId: c.actor.id, at: isoDayOf(t.now) } satisfies Commitment);

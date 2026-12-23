@@ -102,10 +102,10 @@ export default function ApiVendorPortal() {
       <header style={{ background: "var(--surface)", borderBottom: "1px solid var(--line)", padding: "14px 24px", display: "flex", flexWrap: "wrap", gap: 12, justifyContent: "space-between", alignItems: "center" }}>
         <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
           <div aria-hidden="true" style={{ width: 32, height: 32, borderRadius: 8, background: "var(--accent)", color: "var(--text-inverse)", display: "flex", alignItems: "center", justifyContent: "center" }}><Icon name="shieldcheck" /></div>
-          <div><div style={{ fontWeight: 600 }}>Vendor assessment portal</div><div style={{ fontSize: ".75rem", color: "var(--muted)" }}>Selvara{info ? ` · requested by ${info.customer} for ${info.vendor}` : ""}</div></div>
+          <div><div style={{ fontWeight: 600 }}>Vendor assessment portal</div><div style={{ fontSize: "var(--type-caption-size)", color: "var(--muted)" }}>Selvara{info ? ` · requested by ${info.customer} for ${info.vendor}` : ""}</div></div>
         </div>
         {authed ? (
-          <div style={{ display: "flex", gap: 10, alignItems: "center", fontSize: ".8125rem", flexWrap: "wrap" }}>
+          <div style={{ display: "flex", gap: 10, alignItems: "center", fontSize: "var(--type-body-sm-size)", flexWrap: "wrap" }}>
             <span style={{ color: "var(--muted)" }}>Signed in{masked ? ` as ${masked}` : ""} · ends after 15 minutes idle</span>
             <button type="button" className="btn btn-secondary sm" onClick={() => signOut("Signed out. Your answers were saved.")}>Sign out</button>
           </div>
@@ -130,7 +130,7 @@ export default function ApiVendorPortal() {
           <aside aria-label="Access and security" style={{ flex: "1 1 300px", minWidth: 0, display: "flex", flexDirection: "column", gap: 14 }}>
             <div className="card" style={{ padding: "16px 18px", gap: 8 }}>
               <div style={{ fontWeight: 600 }}>What you can see</div>
-              <div style={{ fontSize: ".8125rem", color: "var(--ink-2)" }}>Only this questionnaire and the files you add. You cannot see {info?.customer ?? "your customer"}&apos;s data, other vendors or your risk rating.</div>
+              <div style={{ fontSize: "var(--type-body-sm-size)", color: "var(--ink-2)" }}>Only this questionnaire and the files you add. You cannot see {info?.customer ?? "your customer"}&apos;s data, other vendors or your risk rating.</div>
             </div>
             <SecurityPanel controls={CONTROLS} />
           </aside>
@@ -141,7 +141,7 @@ export default function ApiVendorPortal() {
 }
 
 function Notice({ title, children }: { title: string; children: React.ReactNode }) {
-  return <section className="card" style={{ padding: "20px 22px", gap: 8 }}><h2 style={{ fontSize: "1.125rem", margin: 0 }}>{title}</h2><p style={{ margin: 0, color: "var(--ink-2)", lineHeight: 1.55 }}>{children}</p></section>;
+  return <section className="card" style={{ padding: "20px 22px", gap: 8 }}><h2 style={{ fontSize: "var(--type-title-lg-size)", margin: 0 }}>{title}</h2><p style={{ margin: 0, color: "var(--ink-2)", lineHeight: "var(--type-body-md-lh)" }}>{children}</p></section>;
 }
 
 /** Phase 3c: the invited contact adds colleagues at the same email domain to help answer (at most 5); each gets their own link by email. */
@@ -156,10 +156,10 @@ function Collaborators({ p, setP, onToast }: { p: Portal; setP: (x: Portal) => v
   const remove = async (em: string) => { try { setP(await post<Portal>("/vendor-portal/collaborators/remove", { email: em })); onToast("Colleague removed. Their link no longer works.", "ok"); } catch (x) { onToast(msg(x, "Could not remove this colleague."), "bad"); } };
   return (
     <section className="card" style={{ padding: "16px 20px", gap: 10 }} aria-labelledby="vp-collab">
-      <h2 id="vp-collab" style={{ fontSize: "1rem", margin: 0 }}>Colleagues helping</h2>
-      <p style={{ margin: 0, color: "var(--ink-2)", fontSize: ".84375rem" }}>Add up to 5 colleagues with an address at your company. They can save answers and add evidence; only you submit, and their access ends when you do.</p>
+      <h2 id="vp-collab" style={{ fontSize: "var(--type-title-lg-size)", margin: 0 }}>Colleagues helping</h2>
+      <p style={{ margin: 0, color: "var(--ink-2)", fontSize: "var(--type-body-sm-size)" }}>Add up to 5 colleagues with an address at your company. They can save answers and add evidence; only you submit, and their access ends when you do.</p>
       {list.length ? <ul style={{ margin: 0, paddingLeft: 18 }}>{list.map((c) => <li key={c.email} style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}><span>{c.email}</span><button type="button" className="btn btn-ghost sm" onClick={() => remove(c.email)} aria-label={`Remove ${c.email}`}>Remove</button></li>)}</ul>
-        : <p style={{ margin: 0, color: "var(--muted)", fontSize: ".8125rem" }}>Nobody added yet.</p>}
+        : <p style={{ margin: 0, color: "var(--muted)", fontSize: "var(--type-body-sm-size)" }}>Nobody added yet.</p>}
       <form onSubmit={add} style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
         <label className="vh" htmlFor="vp-collab-email">Colleague&apos;s work email</label>
         <input className="input" id="vp-collab-email" type="email" maxLength={254} placeholder="colleague@your-company.example" value={email} onChange={(e) => setEmail(e.target.value)} style={{ flex: "1 1 240px" }} />
@@ -195,25 +195,25 @@ function Answers({ p, setP, onSubmit, busy, onToast }: { p: Portal; setP: (x: Po
   return (
     <>
       <section className="card" style={{ padding: "18px 20px", gap: 6 }}>
-        <h2 style={{ fontSize: "1.125rem", margin: 0 }}>{p.status === "Reopened" ? "Clarification requested" : "Security questionnaire"}</h2>
+        <h2 style={{ fontSize: "var(--type-title-lg-size)", margin: 0 }}>{p.status === "Reopened" ? "Clarification requested" : "Security questionnaire"}</h2>
         <p style={{ margin: 0, color: "var(--ink-2)" }}>{p.customer} asks {p.vendor} to answer the {PRESET_LABEL[p.preset ?? "short"].toLowerCase()}{p.due ? ` by ${p.due}` : ""}. Required items are marked; a &ldquo;Yes&rdquo; on them needs evidence. Answers are saved as you go{saving === "saving" ? " (saving…)" : saving === "saved" ? " (saved)" : ""}.</p>
         <UploadHint surface="vendor-portal" maxBytes={limit} id="vp-upload-hint" note="Evidence files are checked before they are stored." />
         {p.status === "Reopened" ? <div className="banner warn" role="status" style={{ marginTop: 6 }}><b>Note from {p.customer}:</b> {p.clarifyNote} Only the {p.clarify.length} questions marked below can change.</div> : null}
       </section>
       {domains.map((dom) => (
         <section key={dom} className="card" style={{ padding: "16px 20px", gap: 12 }} aria-labelledby={`dom-${dom}`}>
-          <h3 id={`dom-${dom}`} style={{ margin: 0, fontSize: ".9375rem" }}>{dom}</h3>
+          <h3 id={`dom-${dom}`} style={{ margin: 0, fontSize: "var(--type-body-lg-size)" }}>{dom}</h3>
           {p.questions.filter((q) => q.domain === dom).map((q) => {
             const it = items[q.id]; const can = editable.includes(q.id);
             return (
               <fieldset key={q.id} disabled={!can} style={{ border: "1px solid var(--line)", borderRadius: 10, padding: "12px 14px", margin: 0, opacity: can ? 1 : 0.7 }}>
-                <legend style={{ fontWeight: 600, fontSize: ".84375rem", padding: "0 4px" }}>{q.id}. {q.text}{q.critical ? " (required)" : ""}{p.status === "Reopened" && can ? " · reopened" : ""}</legend>
+                <legend style={{ fontWeight: 600, fontSize: "var(--type-label-md-size)", padding: "0 4px" }}>{q.id}. {q.text}{q.critical ? " (required)" : ""}{p.status === "Reopened" && can ? " · reopened" : ""}</legend>
                 <div role="radiogroup" aria-label={`Answer to ${q.id}`} style={{ display: "flex", gap: 14, flexWrap: "wrap", margin: "6px 0 8px" }}>
-                  {ANSWERS.map(([v, l]) => <label key={v} style={{ display: "flex", gap: 6, alignItems: "center", fontSize: ".84375rem" }}><input type="radio" name={`a-${q.id}`} checked={it.answer === v} onChange={() => save({ ...items, [q.id]: { ...it, answer: v } })} />{l}</label>)}
+                  {ANSWERS.map(([v, l]) => <label key={v} style={{ display: "flex", gap: 6, alignItems: "center", fontSize: "var(--type-body-sm-size)" }}><input type="radio" name={`a-${q.id}`} checked={it.answer === v} onChange={() => save({ ...items, [q.id]: { ...it, answer: v } })} />{l}</label>)}
                 </div>
                 <label className="vh" htmlFor={`c-${q.id}`}>Comment on {q.id}</label>
                 <textarea className="input" id={`c-${q.id}`} rows={2} maxLength={2000} placeholder="Comment (optional)" value={it.comment} onChange={(e) => save({ ...items, [q.id]: { ...it, comment: e.target.value } })} />
-                <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", marginTop: 8, fontSize: ".78125rem" }}>
+                <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", marginTop: 8, fontSize: "var(--type-body-sm-size)" }}>
                   <span style={{ color: "var(--muted)" }}>Evidence: {q.evidence}</span>
                   {it.file ? <><span className="chip ok"><Icon name="check" />{it.file.name}</span><AttachmentActions compact file={{ name: it.file.name, base: vendorPortalFile(q.id) }} /></> : q.critical && it.answer === "Y" ? <span className="chip warn"><Icon name="alert" />Evidence needed</span> : null}
                   {can ? <label className="btn btn-ghost sm" style={{ cursor: "pointer" }}><Icon name="plus" />{it.file ? "Replace file" : "Add file"}<input type="file" className="vh" {...uploadAccept("vendor-portal")} aria-label={`Evidence for ${q.id}`} aria-describedby="vp-upload-hint" onChange={(e) => { upload(q.id, e.target.files?.[0]); e.target.value = ""; }} /></label> : null}

@@ -46,10 +46,10 @@ export default function MfaStep({ mode, setup, account, submit, onDone, onEnded,
         {demoCode && shown ? <DemoCodeNotice heading="Demo only." statement="There is no phone in this demonstration. The code your authenticator app would show now:" code={shown} closing="Real vendor contacts read it from their app." /> : null}
         <div className="field">
           <label htmlFor="vp-mfa">{recovery ? "Recovery code" : "Authentication code"}</label>
-          <input ref={ref} id="vp-mfa" className="input num" type="text" inputMode={recovery ? "text" : "numeric"} autoComplete="one-time-code" maxLength={recovery ? 12 : 6} spellCheck={false}
+          <input ref={ref} id="vp-mfa" className="input num t-code-entry" type="text" inputMode={recovery ? "text" : "numeric"} autoComplete="one-time-code" maxLength={recovery ? 12 : 6} spellCheck={false}
             aria-invalid={!!err} aria-describedby={err ? "vp-mfa-err" : undefined} value={code}
             onChange={(e) => { setCode(recovery ? e.target.value.toUpperCase().slice(0, 12) : e.target.value.replace(/\D/g, "").slice(0, 6)); setErr(""); }}
-            style={{ fontSize: "1.25rem", letterSpacing: recovery ? ".08em" : ".3em", fontWeight: 600, height: "3rem", width: recovery ? "14rem" : "11.25rem" }} />
+            style={{ letterSpacing: recovery ? ".08em" : undefined, height: "3rem", width: recovery ? "14rem" : "11.25rem" }} />
           <ErrLine msg={err} id="vp-mfa-err" />
         </div>
         <button type="submit" className="btn btn-primary lg" disabled={busy || (enroll && !setup)} style={{ height: "3rem", borderRadius: 999, alignSelf: "flex-start", padding: "0 18px" }}>{busy ? "Checking…" : enroll ? "Verify and continue" : "Verify"}</button>
@@ -65,12 +65,12 @@ export function RecoveryCodesStep({ codes, onContinue }: { codes: string[]; onCo
   useEffect(() => { ref.current?.focus(); }, []);
   return (
     <Section narrow={620}>
-      <h1 ref={ref} tabIndex={-1} style={{ margin: 0, fontSize: "1.375rem", fontWeight: 600, letterSpacing: "-.01em" }}>Save your recovery codes</h1>
+      <h1 ref={ref} tabIndex={-1} style={{ margin: 0, fontSize: "var(--type-headline-lg-size)", lineHeight: "var(--type-headline-lg-lh)", fontWeight: 300, letterSpacing: "var(--type-headline-lg-track)" }}>Save your recovery codes</h1>
       <Lead>If you lose your authenticator app, each code signs you in once. They are shown only now; Selvara keeps only a scrambled copy.</Lead>
       <ul aria-label="Recovery codes" style={{ listStyle: "none", margin: 0, padding: 0, display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(8.5rem, 1fr))", gap: 6, fontFamily: "var(--mono, monospace)" }}>
-        {codes.map((c) => <li key={c} className="tagchip" style={{ fontSize: ".8125rem", textAlign: "center" }}>{c}</li>)}
+        {codes.map((c) => <li key={c} className="tagchip" style={{ fontSize: "var(--type-body-sm-size)", textAlign: "center" }}>{c}</li>)}
       </ul>
-      <label style={{ display: "flex", gap: 8, alignItems: "center", fontSize: ".8125rem" }}><input type="checkbox" checked={saved} onChange={(e) => setSaved(e.target.checked)} />I have stored my recovery codes</label>
+      <label style={{ display: "flex", gap: 8, alignItems: "center", fontSize: "var(--type-body-sm-size)" }}><input type="checkbox" checked={saved} onChange={(e) => setSaved(e.target.checked)} />I have stored my recovery codes</label>
       <button type="button" className="btn btn-primary" style={{ alignSelf: "flex-start" }} disabled={!saved} onClick={onContinue}>Continue to the questionnaire</button>
     </Section>
   );

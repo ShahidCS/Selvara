@@ -71,9 +71,9 @@ function SnapshotShare({ L, a, editable, canManage }: { L: LayerApi; a: any; edi
         </div>
       ) : null}
       {ids.length ? (
-        <Table cols={[{ t: "ID" }, { t: "Taken" }, { t: "Content" }, ...(editable ? [{ t: "" }] : [])]}>
+        <Table cols={[{ t: "ID" }, { t: "Taken" }, { t: "Risks", r: true }, { t: "Scope" }, ...(editable ? [{ t: "" }] : [])]}>
           {shown.map((s) => (
-            <tr key={s.id}><td className="strong num">{s.id}</td><td>{s.at || <span style={{ color: "var(--muted)" }}>Not available</span>}</td><td>{s.count ? `${s.count} risks · ${s.scope}` : "—"}</td>
+            <tr key={s.id}><td className="strong num">{s.id}</td><td>{s.at || <span style={{ color: "var(--muted)" }}>Not available</span>}</td><td className="r num">{s.count || "—"}</td><td>{s.count ? s.scope : "—"}</td>
               {editable ? <td className="r"><button className="btn btn-ghost sm" aria-label={`Stop sharing ${s.id}`} onClick={() => set(s.id, false)}><Icon name="x" />Remove</button></td> : null}</tr>
           ))}
         </Table>
@@ -98,7 +98,7 @@ export function SharedTab({ L, a, canManage, canRequest = false }: { L: LayerApi
             <div className="sectitle" id={`sh-h-${kind}`}>{k.label} <span className="tag" style={{ marginLeft: 4 }}>{ids.length}</span></div>
             {editable ? <ShareAdd L={L} id={a.id} kind={kind} have={ids} /> : null}
             {ids.length ? (
-              <Table cols={[{ t: "ID" }, { t: "Name" }, ...(kind === "controls" ? [{ t: "Status" }] : []), ...(kind === "evidence" && API_ON ? [{ t: "Auditor's verdict" }] : []), ...(editable ? [{ t: "" }] : [])]}>
+              <Table cols={[{ t: "ID" }, { t: "Name" }, ...(kind === "controls" ? [{ t: "Status" }] : []), ...(kind === "evidence" && API_ON ? [{ t: "Auditor's verdict" }, { t: "Verdict comment" }] : []), ...(editable ? [{ t: "" }] : [])]}>
                 {ids.map((x) => {
                   const rec = listOf(kind).find((y) => y.id === x); const href = k.path + encodeURIComponent(x);
                   const needs = kind === "controls" && rec?.status === "Needs evidence";
@@ -109,8 +109,8 @@ export function SharedTab({ L, a, canManage, canRequest = false }: { L: LayerApi
                       {kind === "controls" ? <td><div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>{rec?.status ? <StatusChip s={rec.status} /> : null}
                         {needs && canRequest ? <button className="btn btn-ghost sm" aria-label={`Request evidence for ${x}`} onClick={() => openRequestEvidence(L, { controlId: x, label: `${x} ${k.name(rec)}` }, (rid) => go(requestPath(encodeURIComponent(rid))))}><Icon name="evidence" />Request evidence</button> : null}</div></td> : null}
                       {kind === "evidence" && API_ON ? <td><div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}><VerdictChip v={a.verdicts?.[x]} />
-                        {a.verdicts?.[x]?.comment ? <span style={{ fontSize: ".75rem", color: "var(--muted)" }}>{a.verdicts[x].comment}</span> : null}
                         {isAuditor && a.stage !== "Complete" ? <button className="btn btn-ghost sm" aria-label={`Verdict on ${x}`} onClick={() => openVerdict(L, a, x)}><Icon name="check" />Verdict</button> : null}</div></td> : null}
+                      {kind === "evidence" && API_ON ? <td style={{ whiteSpace: "normal" }}>{a.verdicts?.[x]?.comment || <span style={{ color: "var(--muted)" }}>—</span>}</td> : null}
                       {editable ? <td className="r"><button className="btn btn-ghost sm" aria-label={`Stop sharing ${x}`} onClick={() => remove(kind, x)}><Icon name="x" />Remove</button></td> : null}
                     </tr>
                   );

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Chip, Icon, Table, Skeleton } from "@/components/ui";
+import { Chip, Icon, Table, Skeleton, IconAction } from "@/components/ui";
 import { apiMessage } from "@/components/kit/serverRequests";
 import { LayerFoot, useLayer } from "@/hooks/useLayer";
 import { MAX_RETENTION_MONTHS } from "@/lib/retention";
@@ -12,26 +12,31 @@ import * as svc from "@/services/team";
 const span = (m: number) => (m % 12 === 0 ? `${m / 12} year${m === 12 ? "" : "s"}` : `${m} month${m === 1 ? "" : "s"}`);
 const MIN_REASON = 10;
 
+const dash = <span style={{ color: "var(--muted)" }}>—</span>;
+
 export function ApiRetention() {
   const v = useData(); const L = useLayer();
   const [rows, setRows] = useState<svc.RetentionView[] | null>(null); const [err, setErr] = useState("");
   useEffect(() => { let on = true; svc.getRetention().then((x) => { if (on) { setRows(x); setErr(""); } }, (e) => { if (on) setErr(apiMessage(e, "Could not load the retention settings")); }); return () => { on = false; }; }, [v]);
-  if (err) return <p role="alert" style={{ color: "var(--bad-ink)" }}>{err}</p>;
+  if (err) return <p className="errmsg errmsg-inherit" role="alert"><Icon name="alert" /><span>{err}</span></p>;
   if (!rows) return <Skeleton />;
   return (
     <div style={{ maxWidth: 960, display: "flex", flexDirection: "column", gap: 12 }}>
       <div className="banner warn" style={{ margin: 0 }}><b>Draft for review.</b> The periods and minimums are proposals; compliance must confirm them for each regulator (for example, FATF Recommendation 11 asks for at least five years of due-diligence and transaction records). Keeping data longer takes effect at once; keeping it for less time needs a different company admin to approve and can never go below the minimum. A legal hold stops all deletion of that kind of record until a different admin approves releasing it. Nothing is deleted until the purge job is switched on.</div>
-      <Table cols={[{ t: "Records" }, { t: "Keep for" }, { t: "Minimum" }, { t: "Status" }, { t: "" }]}>
+      <Table cols={[{ t: "Records" }, { t: "Basis" }, { t: "Keep for" }, { t: "Awaiting approval" }, { t: "Minimum" }, { t: "Status" }, { t: "Hold placed by" }, { t: "Hold reason" }, { t: "" }]}>
         {rows.map((t) => (
           <tr key={t.id}>
-            <td className="strong">{t.label}<div style={{ fontSize: ".75rem", color: "var(--muted)", fontWeight: 400 }}>{t.basis}</div></td>
-            <td className="num">{span(t.months)}{t.pendingMonths ? <div style={{ fontSize: ".75rem", color: "var(--muted)" }}>{span(t.pendingMonths)} awaiting approval</div> : null}</td>
+            <td className="strong">{t.label}</td>
+            <td>{t.basis}</td>
+            <td className="num">{span(t.months)}</td>
+            <td className="num">{t.pendingMonths ? span(t.pendingMonths) : dash}</td>
             <td className="num">{span(t.floor)}</td>
-            <td>{t.hold ? <Chip cls="warn" icon="alert">{t.releaseRequested ? "Legal hold (release requested)" : "Legal hold"}</Chip> : <Chip cls="neutral" icon="dot">No hold</Chip>}
-              {t.hold ? <div style={{ fontSize: ".75rem", color: "var(--muted)" }}>by {t.hold.by}: {t.hold.reason}</div> : null}</td>
+            <td>{t.hold ? <Chip cls="warn" icon="alert">{t.releaseRequested ? "Legal hold (release requested)" : "Legal hold"}</Chip> : <Chip cls="neutral" icon="dot">No hold</Chip>}</td>
+            <td>{t.hold ? t.hold.by : dash}</td>
+            <td>{t.hold ? t.hold.reason : dash}</td>
             <td className="r">
               <div className="btngrp" style={{ justifyContent: "flex-end", flexWrap: "wrap" }}>
-                <button className="btn btn-ghost sm" aria-label={`Change retention: ${t.label}`} onClick={() => L.openModal("Change retention", (close) => <Change t={t} close={close} />)}><Icon name="edit" />Change</button>
+                <IconAction icon="edit" label="Change" sm name={`Change retention: ${t.label}`} onClick={() => L.openModal("Change retention", (close) => <Change t={t} close={close} />)} />
                 {t.hold ? (t.releaseRequested ? null : <button className="btn btn-ghost sm" aria-label={`Release legal hold: ${t.label}`} onClick={() => L.openModal("Release legal hold", (close) => <Hold t={t} action="release" close={close} />)}><Icon name="unlock" />Release hold</button>)
                   : <button className="btn btn-ghost sm" aria-label={`Place legal hold: ${t.label}`} onClick={() => L.openModal("Place legal hold", (close) => <Hold t={t} action="hold" close={close} />)}><Icon name="pause" />Legal hold</button>}
               </div>
@@ -57,7 +62,7 @@ function Change({ t, close }: { t: svc.RetentionView; close: () => void }) {
       <p style={{ margin: "0 0 10px" }}><strong>{t.label}</strong>, kept for {span(t.months)}.</p>
       <div className="field"><label htmlFor="rt-m">Keep for (months, at least {t.floor})</label><input className="input num" id="rt-m" data-focus type="number" min={t.floor} max={MAX_RETENTION_MONTHS} value={months} onChange={(e) => { setMonths(e.target.value); setErr(""); }} /></div>
       <div className="field"><label htmlFor="rt-why">Reason (at least {MIN_REASON} characters)</label><textarea className="input" id="rt-why" rows={3} maxLength={300} style={{ resize: "vertical" }} value={reason} onChange={(e) => { setReason(e.target.value); setErr(""); }} aria-invalid={!!err} aria-describedby={err ? "rt-err" : undefined} /></div>
-      <p className="field help" id="rt-err" role="alert" style={{ color: "var(--bad-ink)", display: err ? "block" : "none" }}>{err}</p>
+      <p className="field help errmsg" id="rt-err" role="alert" style={{ display: err ? "flex" : "none" }}><Icon name="alert" /><span>{err}</span></p>
       <LayerFoot><button className="btn btn-secondary" onClick={close}>Cancel</button><button className="btn btn-primary" disabled={busy} onClick={go}>Save</button></LayerFoot>
     </>
   );
@@ -75,7 +80,7 @@ function Hold({ t, action, close }: { t: svc.RetentionView; action: "hold" | "re
     <>
       <p style={{ margin: "0 0 10px" }}><strong>{t.label}</strong>, {action === "release" && t.hold ? `on legal hold placed by ${t.hold.by}` : `kept for ${span(t.months)}`}.</p>
       <div className="field"><label htmlFor="rh-why">Reason (at least {MIN_REASON} characters)</label><textarea className="input" id="rh-why" data-focus rows={3} maxLength={300} style={{ resize: "vertical" }} placeholder={action === "hold" ? "For example: litigation notice, regulator inquiry" : "Why the hold is no longer needed"} value={reason} onChange={(e) => { setReason(e.target.value); setErr(""); }} aria-invalid={!!err} aria-describedby={err ? "rh-err" : undefined} /></div>
-      <p className="field help" id="rh-err" role="alert" style={{ color: "var(--bad-ink)", display: err ? "block" : "none" }}>{err}</p>
+      <p className="field help errmsg" id="rh-err" role="alert" style={{ display: err ? "flex" : "none" }}><Icon name="alert" /><span>{err}</span></p>
       <p className="field help">{action === "hold" ? "Takes effect at once. Releasing it later needs a company admin other than you." : "A company admin other than you and the one who placed it must approve. Until then the hold stays."}</p>
       <LayerFoot><button className="btn btn-secondary" onClick={close}>Cancel</button><button className={`btn ${action === "hold" ? "btn-danger" : "btn-primary"}`} disabled={busy} onClick={go}>{action === "hold" ? "Place hold" : "Request release"}</button></LayerFoot>
     </>

@@ -121,7 +121,7 @@
      ],
      [
       "api",
-      "API, Webhooks & Custom Tests",
+      "Developers",
       "api"
      ],
      [
@@ -282,7 +282,7 @@
    "Connected tools and data sources"
   ],
   "api": [
-   "API, Webhooks & Custom Tests",
+   "Developers",
    "Developer surface and custom checks"
   ],
   "assistant": [

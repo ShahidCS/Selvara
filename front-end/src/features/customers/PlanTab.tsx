@@ -17,7 +17,7 @@ export function Meter({ label, used, limit }: { label: string; used: number; lim
   const col = over ? "var(--bad-ink)" : near ? "var(--warn-ink)" : "var(--accent)";
   return (
     <div style={{ marginBottom: 11 }}>
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, fontSize: ".78125rem", marginBottom: 4 }}>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, fontSize: "var(--type-body-sm-size)", marginBottom: 4 }}>
         <span style={{ color: "var(--ink-2)" }}>{label}</span>
         <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
           {over ? <Chip cls="bad" icon="alert">Over plan</Chip> : near ? <Chip cls="warn" icon="clock">Near limit</Chip> : null}
@@ -51,13 +51,13 @@ export function ChangePlanForm({ id, close }: { id: string; close: () => void })
           return (
             <label key={pn} className="listrow" style={{ display: "flex", gap: 10, alignItems: "flex-start", padding: "11px 12px", border: `1px solid ${c.plan === pn ? "var(--accent)" : "var(--line)"}`, borderRadius: 10, cursor: "pointer" }}>
               <input type="radio" name="planpick" value={pn} checked={pick === pn} onChange={() => setPick(pn)} style={{ marginTop: 3 }} />
-              <div><div style={{ fontWeight: 600 }}>{pn} · {money(p.price)}/mo</div><div style={{ fontSize: ".75rem", color: "var(--muted)" }}>{p.seats} seats · {p.modules.length} modules · {num(p.limits.screenings)} screenings/mo</div></div>
+              <div><div style={{ fontWeight: 600 }}>{pn} · {money(p.price)}/mo</div><div style={{ fontSize: "var(--type-caption-size)", color: "var(--muted)" }}>{p.seats} seats · {p.modules.length} modules · {num(p.limits.screenings)} screenings/mo</div></div>
             </label>
           );
         })}
       </div>
       <p className="field help" style={{ marginTop: 10 }}>Changing the plan updates seat and usage limits and the default module set. Add-ons already enabled are kept. A plan with fewer seats than are in use ({used}) is blocked.</p>
-      {tooSmall ? <p className="field help" role="alert" style={{ color: "var(--bad-ink)" }}>{pick} includes {PLANS[pick].seats} seats but {used} are in use. Remove users before downgrading.</p> : null}
+      {tooSmall ? <p className="field help errmsg" role="alert"><Icon name="alert" /><span>{pick} includes {PLANS[pick].seats} seats but {used} are in use. Remove users before downgrading.</span></p> : null}
       <div className="field"><label htmlFor="planReason">Reason (at least {ELEV_REASON_MIN} characters, recorded in the audit log)</label><textarea className="input" id="planReason" maxLength={300} value={reason} onChange={(e) => setReason(e.target.value)} /></div>
       {why ? <p className="field help" id="planWhy" style={{ margin: "8px 0 0" }}>{why}</p> : null}
       <LayerFoot><button className="btn btn-secondary" onClick={close}>Cancel</button><button className="btn btn-primary" onClick={apply} disabled={blocked} aria-describedby={why ? "planWhy" : undefined} title={gate.title || (tooSmall ? "Downgrade below seats in use is blocked" : undefined)}>Apply plan</button></LayerFoot>
@@ -85,8 +85,8 @@ export function PlanTab({ c }: { c: any }) {
     <div className="grid2" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 18 }}>
       <div><div className="sectitle" style={{ marginTop: 0 }}>Plan</div>
         <div style={{ border: "1px solid var(--line)", borderRadius: 12, padding: 14, marginBottom: 14 }}>
-          <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 6 }}><span style={{ fontSize: "1.125rem", fontWeight: 600 }}>{c.plan}</span><StatusChip s={c.status} /></div>
-          <div style={{ fontSize: ".8125rem", color: "var(--muted)" }}>{money(p.price)}/mo base · {c.cycle} billing · {c.seatLimit} seats · {c.modules.length} modules</div>
+          <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 6 }}><span style={{ fontSize: "var(--type-title-lg-size)", fontWeight: 600 }}>{c.plan}</span><StatusChip s={c.status} /></div>
+          <div style={{ fontSize: "var(--type-body-sm-size)", color: "var(--muted)" }}>{money(p.price)}/mo base · {c.cycle} billing · {c.seatLimit} seats · {c.modules.length} modules</div>
           <button className="btn btn-secondary sm" style={{ marginTop: 10 }} disabled={gate.locked} title={gate.title} onClick={() => L.openModal("Change plan", (close) => <ChangePlanForm id={c.id} close={close} />)}><Icon name="edit" />Change plan</button>
         </div>
         <div className="sectitle">Usage against plan limits</div>

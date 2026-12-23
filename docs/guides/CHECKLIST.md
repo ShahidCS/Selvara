@@ -26,7 +26,7 @@ Status below is the migration state of each route. "Pending" screens render an e
 | `/ws/commitments` | Commitments | `CommitmentsModule` | 3 | Done | [commitments](checklist/commitments.md) |
 | `/ws/reports` | Reports | `ReportsModule` | 3 | Done | [reports](checklist/reports.md) |
 | `/ws/integrations` | Integrations | `IntegrationsModule` | 3 | Done | [integrations](checklist/integrations.md) |
-| `/ws/api` | API, Webhooks & Custom Tests | `ApiModule` | 3 | Done | [api](checklist/api.md) |
+| `/ws/api` | Developers | `ApiModule` | 3 | Done | [api](checklist/api.md) |
 | `/ws/assistant` | AI Assistant | `AssistantModule` | 3 | Done | [assistant](checklist/assistant.md) |
 | `/ws/team` | Team & Rules | `TeamModule` | 3 | Done | [team](checklist/team.md) |
 | `/ws/billingws` | Billing & Invoices | `BillingWsModule` | 3 | Done | [billingws](checklist/billingws.md) |

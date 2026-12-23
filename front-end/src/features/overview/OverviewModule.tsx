@@ -1,5 +1,5 @@
 import { greetingFor, postureEyebrow } from "@/lib/greeting";
-import { CardGrid, HBarList, Icon, KpiStrip, KpiTile, LineChart, Page, Segmented, StatusChip, activate, type Desirability, Empty } from "@/components/ui";
+import { CardGrid, HBarList, Icon, KpiStrip, KpiTile, LineChart, Page, Segmented, StatusChip, activate, type Desirability, Empty, ExportMenu, IconAction } from "@/components/ui";
 import { DEMO_RISE, PERIODS, demoSeries, periodRange, periodTicks, setPeriod, usePeriod } from "@/lib/period";
 import { FocusCard } from "./FocusCard";
 import { ComplianceCalendar } from "./ComplianceCalendar";
@@ -113,9 +113,9 @@ function PostureOverview() {
   const first = (roleOf(appStore.get().role).person || "").split(/\s+/)[0];
   const greeting = `${greetingFor(hr)}${first ? `, ${first}` : ""}`;
   return (
-    <Page eyebrow={postureEyebrow(now)} title={greeting} sub={postureLine(M.overdueControls, M.openIssues, can("controls") && can("issues"))} acts={<>
-      <button className="btn btn-secondary" data-tour="overview-boardpack" onClick={exportBoardPack}><Icon name="download" />Export board pack</button>
-      {can("reports") ? <button className="btn btn-secondary" onClick={() => go("/ws/reports")}><Icon name="reports" />Reports</button> : null}
+    <Page subShown eyebrow={postureEyebrow(now)} title={greeting} sub={postureLine(M.overdueControls, M.openIssues, can("controls") && can("issues"))} acts={<>
+      <ExportMenu of="board pack" tour="overview-boardpack" items={[{ label: "Export board pack", run: exportBoardPack }]} />
+      {can("reports") ? <IconAction icon="reports" label="Reports" onClick={() => go("/ws/reports")} /> : null}
       {can("work") ? <button className="btn btn-primary" data-tour="overview-work" onClick={() => go("/ws/work")}><Icon name="work" />Open my work</button> : null}
     </>}>
       <div className="scroll" style={{ flex: "1 1 auto", minHeight: 0, display: "flex", flexDirection: "column", gap: 14 }}>
@@ -179,10 +179,10 @@ function PostureOverview() {
       </CardGrid>
       <ComplianceCalendar can={can} />
       <div className="card" data-tour="overview-coverage" style={{ flex: "0 0 auto" }}>
-        <div className="c-head"><h2>Control coverage</h2><div className="r" style={{ fontSize: ".75rem", color: "var(--muted)" }}>Implemented %, framework × category</div></div>
+        <div className="c-head"><h2>Control coverage</h2><div className="r" style={{ fontSize: "var(--type-caption-size)", color: "var(--muted)" }}>Implemented %, framework × category</div></div>
         <div className="c-body">
           <CoverageHeatmap />
-          <div style={{ display: "flex", gap: 14, flexWrap: "wrap", alignItems: "center", marginTop: 12, fontSize: ".75rem", color: "var(--muted)" }}>
+          <div style={{ display: "flex", gap: 14, flexWrap: "wrap", alignItems: "center", marginTop: 12, fontSize: "var(--type-caption-size)", color: "var(--muted)" }}>
             <span>Each cell: controls passing ÷ controls mapped to that framework in that category. &quot;—&quot; means no mapped controls.</span>
             <span style={{ display: "flex", gap: 10, marginLeft: "auto", alignItems: "center" }}>
               <span style={{ display: "inline-flex", gap: 5, alignItems: "center" }}><span style={{ width: 12, height: 12, borderRadius: 3, background: "color-mix(in srgb,var(--accent) 12%,var(--surface))", border: "1px solid color-mix(in srgb,var(--accent) 24%,var(--surface))" }} />lower</span>

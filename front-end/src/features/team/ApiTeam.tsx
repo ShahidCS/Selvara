@@ -74,9 +74,10 @@ function Members() {
   const nameOf = (id: string | null | undefined) => rows?.find((x) => x.id === id)?.name ?? "";
   const facts = (rows ?? []).map((x) => ({ userId: x.id, role: x.role, status: x.status, manager: x.manager ?? null }));
   const cols: DTColumn<svc.MemberRow>[] = [
-    { key: "name", header: "Member", value: (m) => m.name, locked: true, render: (m) => <><span className="person"><Avatar name={m.name} /><span className="strong">{m.name}</span></span>{m.designation ? <div className="person-chip"><Chip cls={m.designation === "owner" ? "ok" : "info"} icon="shieldcheck">{DESIGNATION_LABEL[m.designation]}</Chip></div> : null}</> },
+    { key: "name", header: "Member", value: (m) => m.name, locked: true, render: (m) => <span className="person"><Avatar name={m.name} /><span className="strong">{m.name}</span></span> },
     { key: "email", header: "Work email", value: (m) => m.email, render: (m) => m.email },
     { key: "role", header: "Workspace role", value: (m) => roleName(m.role), render: (m) => roleName(m.role) },
+    { key: "ownership", header: "Ownership", width: 120, value: (m) => (m.designation ? DESIGNATION_LABEL[m.designation] : ""), render: (m) => (m.designation ? <Chip cls={m.designation === "owner" ? "ok" : "info"} icon="shieldcheck">{m.designation === "owner" ? "Owner" : "Deputy"}</Chip> : <span style={{ color: "var(--muted)" }} aria-label="None">–</span>) },
     { key: "status", header: "Status", value: (m) => m.status, render: (m) => (m.status === "Pending" ? <Chip cls="warn" icon="clock">Pending</Chip> : <StatusChip s={m.status} />) },
     { key: "since", header: "Since", value: (m) => m.since, render: (m) => <span className="num">{utc(m.since)}</span> },
     { key: "manager", header: "Manager", value: (m) => nameOf(m.manager), render: (m) => (m.manager ? nameOf(m.manager) : <span style={{ color: "var(--muted)" }}>None</span>) },
@@ -89,7 +90,7 @@ function Members() {
   return (
     <>
       <div style={{ padding: 12 }}><JoinRequests manage />{rows ? <OwnerPanel members={rows} /> : null}</div>
-      {err ? <p role="alert" style={{ padding: "0 12px", color: "var(--bad-ink)" }}>{err}</p> : null}
+      {err ? <p className="errmsg errmsg-inherit" role="alert" style={{ padding: "0 12px" }}><Icon name="alert" /><span>{err}</span></p> : null}
       {rows ? (
         <DataTable<svc.MemberRow> id="team-members-api" label="Members" rows={rows} rowKey={(m) => m.id} columns={cols} searchText={(m) => `${m.name} ${m.email} ${roleName(m.role)}`}
           filters={[{ key: "role", label: "Workspace role", options: Array.from(new Set(rows.map((m) => roleName(m.role)))), get: (m) => roleName(m.role) }]} export={exportMembers} />
@@ -104,7 +105,7 @@ function OwnerPanel({ members }: { members: svc.MemberRow[] }) {
   const v = useData(); const L = useLayer();
   const [o, setO] = useState<svc.OwnerInfo | null>(null); const [err, setErr] = useState("");
   useEffect(() => { let on = true; svc.ownerInfo().then((x) => { if (on) { setO(x); setErr(""); } }, (e) => { if (on) setErr(why(e, "Could not load the Company Owner")); }); return () => { on = false; }; }, [v]);
-  if (err) return <p role="alert" style={{ color: "var(--bad-ink)" }}>{err}</p>;
+  if (err) return <p className="errmsg errmsg-inherit" role="alert"><Icon name="alert" /><span>{err}</span></p>;
   if (!o) return null;
   const name = (id: string | null) => members.find((m) => m.id === id)?.name ?? "No one";
   const admins = members.filter((m) => m.role === "admin" && m.status === "Active");
@@ -137,7 +138,7 @@ function DeputyForm({ o, admins, close }: { o: svc.OwnerInfo; admins: svc.Member
       <div className="field"><label htmlFor="dep-pick">Deputy</label>
         <Listbox id="dep-pick" label="Deputy" value={pick} onChange={(x) => { setPick(x); setErr(""); }} invalid={!!err} describedBy="dep-help dep-err" options={options} /></div>
       <p className="field help" id="dep-help">Only another active Company Admin can be the deputy. It gives no extra rights: the deputy becomes Company Owner if you leave. Every admin is told.</p>
-      <p className="field help" id="dep-err" role="alert" style={{ color: "var(--bad-ink)", display: err ? "block" : "none" }}>{err}</p>
+      <p className="field help errmsg" id="dep-err" role="alert" style={{ display: err ? "flex" : "none" }}><Icon name="alert" /><span>{err}</span></p>
       <LayerFoot>
         <button className="btn btn-secondary" onClick={close}>Cancel</button>
         <button className="btn btn-primary" disabled={busy || pick === (o.deputy ?? "")} onClick={go}>Save</button>
@@ -164,7 +165,7 @@ function TransferForm({ admins, close }: { admins: svc.MemberRow[]; close: () =>
       <div className="field"><label htmlFor="tr-reason">Reason (at least {REASON_MIN} characters)</label>
         <textarea className="input" id="tr-reason" rows={3} maxLength={300} value={reason} onChange={(e) => { setReason(e.target.value); setErr(""); }} aria-invalid={!!err} aria-describedby="tr-help tr-err" /></div>
       <p className="field help" id="tr-help">Another admin approves it (never you or the new owner). With no third admin, Selvara platform staff decide it. You stay a Company Admin.</p>
-      <p className="field help" id="tr-err" role="alert" style={{ color: "var(--bad-ink)", display: err ? "block" : "none" }}>{err}</p>
+      <p className="field help errmsg" id="tr-err" role="alert" style={{ display: err ? "flex" : "none" }}><Icon name="alert" /><span>{err}</span></p>
       <LayerFoot>
         <button className="btn btn-secondary" onClick={close}>Cancel</button>
         <button className="btn btn-primary" disabled={busy || !pick} onClick={go}>Request transfer</button>
@@ -191,7 +192,7 @@ function ManagerForm({ m, members, close }: { m: svc.MemberRow; members: svc.Mem
       <div className="field"><label htmlFor="mf-manager">Manager of {m.name}</label>
         <Listbox id="mf-manager" label={`Manager of ${m.name}`} value={to} onChange={(v) => { setTo(v); setErr(""); }} invalid={!!err} describedBy="mf-help mf-err" options={options} /></div>
       <p className="field help" id="mf-help">Told when {m.name}&apos;s work is overdue: a control test past due, a policy not acknowledged. Gives no access. Applies at once and is recorded in the audit log.</p>
-      <p className="field help" id="mf-err" role="alert" style={{ color: "var(--bad-ink)", display: err ? "block" : "none" }}>{err}</p>
+      <p className="field help errmsg" id="mf-err" role="alert" style={{ display: err ? "flex" : "none" }}><Icon name="alert" /><span>{err}</span></p>
       <LayerFoot>
         <button className="btn btn-secondary" onClick={close}>Cancel</button>
         <button className="btn btn-primary" disabled={busy || to === (m.manager ?? "")} onClick={go}>Save</button>
@@ -224,7 +225,7 @@ function RoleForm({ m, close }: { m: svc.MemberRow; close: () => void }) {
       <p className="field help" id="rf-help">{!needsSecond ? "Applies at once. Recorded in the audit log with your name."
         : isBillingRole(role) ? "Giving the Billing admin role needs a second admin's approval. The change applies when they approve."
         : "Giving or taking away the admin or owner role needs a second admin's approval. The change applies when they approve."}</p>
-      <p className="field help" id="rf-err" role="alert" style={{ color: "var(--bad-ink)", display: err ? "block" : "none" }}>{err}</p>
+      <p className="field help errmsg" id="rf-err" role="alert" style={{ display: err ? "flex" : "none" }}><Icon name="alert" /><span>{err}</span></p>
       <LayerFoot>
         <button className="btn btn-secondary" onClick={close}>Cancel</button>
         <button className="btn btn-primary" disabled={busy || role === m.role} onClick={go}>{needsSecond ? "Request change" : "Change role"}</button>
@@ -275,8 +276,8 @@ function Invitations() {
         <button type="submit" className="btn btn-primary" disabled={busy}>Invite</button>
       </form>
       <p className="field help" id="iv-help">Selvara emails the person an invitation link. It works once, only for that email address, for 72 hours. {grantNeedsSecondAdmin(role) ? "Admin, owner and Billing admin invitations need a second admin's approval first; then send the invitation here." : ""}</p>
-      <p className="field help" id="iv-err" role="alert" style={{ color: "var(--bad-ink)", display: ferr ? "block" : "none" }}>{ferr}</p>
-      {err ? <p role="alert" style={{ color: "var(--bad-ink)" }}>{err}</p> : null}
+      <p className="field help errmsg" id="iv-err" role="alert" style={{ display: ferr ? "flex" : "none" }}><Icon name="alert" /><span>{ferr}</span></p>
+      {err ? <p className="errmsg errmsg-inherit" role="alert"><Icon name="alert" /><span>{err}</span></p> : null}
       {rows ? (rows.length ? <DataTable<svc.InvitationItem> id="team-invitations-api" label="Invitations" rows={rows} rowKey={(i) => i.id} columns={cols} searchText={(i) => `${i.email} ${roleName(i.role)} ${i.status}`} export={exportInv} />
         : <Empty compact icon="team" title="No invitations yet" />) : err ? null : <p style={{ color: "var(--muted)" }}>Loading invitations…</p>}
     </>
@@ -299,7 +300,7 @@ function SignIn() {
     e.preventDefault(); setCerr("");
     try { await svc.setLockoutPreset("custom", { attempts: Number(att), minutes: Number(mins) }); await load(); L.toast("Account lockout saved"); } catch (x) { setCerr(why(x, "Could not save the custom lockout")); }
   };
-  if (err) return <p role="alert" style={{ color: "var(--bad-ink)" }}>{err}</p>;
+  if (err) return <p className="errmsg errmsg-inherit" role="alert"><Icon name="alert" /><span>{err}</span></p>;
   if (!cur) return <Skeleton />;
   return (
     <>
@@ -313,7 +314,7 @@ function SignIn() {
           <button type="submit" className="btn btn-secondary">Save</button>
         </form>
       ) : null}
-      <p className="field help" id="alk-err" role="alert" style={{ color: "var(--bad-ink)", display: cerr ? "block" : "none", marginTop: 6 }}>{cerr}</p>
+      <p className="field help errmsg" id="alk-err" role="alert" style={{ display: cerr ? "flex" : "none", marginTop: 6 }}><Icon name="alert" /><span>{cerr}</span></p>
       <ApiTrustedNetworks />
       <JoinDomains />
     </>
@@ -347,7 +348,7 @@ function JoinDomains() {
         </div>
         <div><button type="submit" className="btn btn-secondary">Save domains</button></div>
       </form>
-      <p className="field help" id="jd-err" role="alert" style={{ color: "var(--bad-ink)", display: err ? "block" : "none", marginTop: 6 }}>{err}</p>
+      <p className="field help errmsg" id="jd-err" role="alert" style={{ display: err ? "flex" : "none", marginTop: 6 }}><Icon name="alert" /><span>{err}</span></p>
     </>
   );
 }

@@ -16,12 +16,13 @@ export function JoinRequests({ manage }: { manage: boolean }) {
     <section className="card" style={{ boxShadow: "none" }} aria-labelledby="jr-h">
       <div className="c-head"><h2 id="jr-h">Requests to join</h2><div className="r"><span className="tag">join as Member</span></div></div>
       <div className="c-body flush" style={{ padding: 0 }}>
-        <Table cols={[{ t: "Name" }, { t: "Work email" }, { t: "Requested" }, { t: "Status" }, { t: "" }]}>
+        <Table cols={[{ t: "Name" }, { t: "Work email" }, { t: "Requested" }, { t: "Status" }, { t: "Earlier reason" }, { t: "" }]}>
           {list.map((m) => (
             <tr key={m.id}>
               <td className="strong">{m.name}</td><td>{m.email}</td>
-              <td className="num" style={{ fontSize: ".75rem" }}>{new Date(m.requestedAt).toISOString().slice(0, 16).replace("T", " ")} UTC</td>
-              <td><Chip cls="warn" icon="clock">Pending</Chip>{m.match ? <div style={{ marginTop: 4 }}><Chip cls="bad" icon="alert">{matchLabel(m.match)}</Chip>{m.match.reason ? <div className="field help" style={{ margin: "2px 0 0" }}>Earlier reason: {m.match.reason}</div> : null}</div> : null}</td>
+              <td className="num" style={{ fontSize: "var(--type-caption-size)" }}>{new Date(m.requestedAt).toISOString().slice(0, 16).replace("T", " ")} UTC</td>
+              <td><Chip cls="warn" icon="clock">Pending</Chip>{m.match ? <> <Chip cls="bad" icon="alert">{matchLabel(m.match)}</Chip></> : null}</td>
+              <td>{m.match?.reason || <span style={{ color: "var(--muted)" }}>—</span>}</td>
               <td className="r">{manage ? (
                 <div className="btngrp" style={{ justifyContent: "flex-end" }}>
                   <button className="btn btn-ghost sm" aria-label={`Approve: ${m.name}`} onClick={() => L.openModal("Approve request to join", (close) => <Decide id={m.id} name={m.name} email={m.email} decision="approve" match={m.match} close={close} />)}><Icon name="check" />Approve</button>
@@ -53,8 +54,8 @@ function Decide({ id, name, email, decision, match, close }: { id: string; name:
     <>
       <p style={{ margin: "0 0 10px" }}><strong>{name}</strong> ({email}) asked to join.</p>
       <div className="field"><label htmlFor="jr-reason">Reason (at least {JOIN.REASON_MIN} characters)</label><textarea className="input" id="jr-reason" data-focus rows={3} maxLength={300} style={{ resize: "vertical" }} value={reason} onChange={(e) => { setReason(e.target.value); setErr(""); }} aria-invalid={!!err} aria-describedby={err ? "jr-err" : undefined} /></div>
-      <p className="field help" id="jr-err" role="alert" style={{ color: "var(--bad-ink)", display: err ? "block" : "none" }}>{err}</p>
-      {match && decision === "approve" ? <div className="banner warn" role="note" style={{ margin: "0 0 10px", fontSize: ".8125rem" }}><b>{matchLabel(match)}.</b> The address looks like the same mailbox (for example a +tag or dots in a Gmail address). It may be a different person on a shared or recycled address: check before approving, and say why in the reason.</div> : null}
+      <p className="field help errmsg" id="jr-err" role="alert" style={{ display: err ? "flex" : "none" }}><Icon name="alert" /><span>{err}</span></p>
+      {match && decision === "approve" ? <div className="banner warn" role="note" style={{ margin: "0 0 10px", fontSize: "var(--type-body-sm-size)" }}><b>{matchLabel(match)}.</b> The address looks like the same mailbox (for example a +tag or dots in a Gmail address). It may be a different person on a shared or recycled address: check before approving, and say why in the reason.</div> : null}
       <p className="field help">{decision === "approve" ? "They join as a Member. Any other role is a separate role change with its own approval." : "They cannot sign in. Recorded in the audit log with your name."}</p>
       <div className="btngrp" style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 12 }}>
         <button className="btn btn-secondary" onClick={close}>Cancel</button>

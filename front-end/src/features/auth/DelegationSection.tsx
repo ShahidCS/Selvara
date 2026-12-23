@@ -83,7 +83,7 @@ function Current({ d }: { d: Delegation }) {
             <p className="field help" style={{ margin: "4px 0 0" }}>At most {room} more day{room === 1 ? "" : "s"}: a delegation lasts at most {DELEGATION.MAX_DAYS} days from its start.</p></div>
           <div className="field" style={{ margin: 0 }}><label htmlFor="dg-ext-why">Reason for the extension (at least {DELEGATION.REASON_MIN} characters)</label>
             <textarea className="input" id="dg-ext-why" rows={2} maxLength={300} value={reason} onChange={(e) => setReason(e.target.value)} aria-describedby={err ? "dg-ext-err" : undefined} aria-invalid={err ? true : undefined} /></div>
-          <p className="field help" id="dg-ext-err" role="alert" style={{ color: "var(--bad-ink)", display: err ? "block" : "none", margin: 0, gridColumn: "1 / -1" }}>{err}</p>
+          <p className="errmsg" id="dg-ext-err" role="alert" style={{ display: err ? "flex" : "none", margin: 0, gridColumn: "1 / -1" }}><Icon name="alert" style={{ flex: "0 0 auto" }} /><span>{err}</span></p>
           <div style={{ gridColumn: "1 / -1" }}><button type="submit" className="btn btn-secondary" disabled={short || busy}><Icon name="calendar" />Extend delegation</button></div>
         </form>
       ) : <p className="field help" style={{ margin: 0 }}>This delegation already lasts the {DELEGATION.MAX_DAYS}-day maximum. To cover longer, end it and start a new one.</p>}
@@ -116,7 +116,7 @@ function StartForm() {
       </div>
       <div className="field" style={{ margin: 0 }}><label htmlFor="dg-why">Reason (at least {DELEGATION.REASON_MIN} characters)</label>
         <textarea className="input" id="dg-why" rows={2} maxLength={300} value={reason} onChange={(e) => setReason(e.target.value)} aria-describedby={err ? "dg-err" : undefined} aria-invalid={err ? true : undefined} /></div>
-      <p className="field help" id="dg-err" role="alert" style={{ color: "var(--bad-ink)", display: err ? "block" : "none", margin: 0, gridColumn: "1 / -1" }}>{err}</p>
+      <p className="errmsg" id="dg-err" role="alert" style={{ display: err ? "flex" : "none", margin: 0, gridColumn: "1 / -1" }}><Icon name="alert" style={{ flex: "0 0 auto" }} /><span>{err}</span></p>
       <div style={{ gridColumn: "1 / -1" }}><button type="submit" className="btn btn-primary" disabled={short || busy || !people.length}><Icon name="access" />Delegate my approvals</button></div>
     </form>
   );

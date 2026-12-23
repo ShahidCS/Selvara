@@ -1,4 +1,5 @@
-import { SelectList } from "@/components/ui";
+import { RECORD_TITLE_MAX } from "@/lib/rulesWs";
+import { SelectList, Icon } from "@/components/ui";
 import { API_ON, modAllowed } from "@/lib/rbac";
 import { uiMessage } from "@/lib/grcSod";
 import { wsPost } from "@/services/ws";
@@ -40,7 +41,7 @@ export function AccessRequestForm({ close }: { close: () => void }) {
     <>
       <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
         <div className={err ? "field err" : "field"}><label htmlFor="arq-sys">System <Req /></label><input className="input" id="arq-sys" data-focus placeholder="e.g. Analytics warehouse" value={sys} onChange={(e) => setSys(e.target.value)} aria-invalid={err} aria-describedby={err ? "arq-err" : undefined} />
-          {err ? <p className="field help" id="arq-err" role="alert" style={{ color: "var(--bad-ink)" }}>Enter the system you need access to.</p> : null}</div>
+          {err ? <p className="field help errmsg" id="arq-err" role="alert"><Icon name="alert" /><span>Enter the system you need access to.</span></p> : null}</div>
         <div className="grid2" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
           <div className="field"><label htmlFor="arq-lvl">Level</label><SelectList className="select" id="arq-lvl" value={lvl} onChange={(e) => setLvl(e.target.value)}>{accessSvc.LEVELS.map((x) => <option key={x}>{x}</option>)}</SelectList></div>
           <div className="field"><label htmlFor="arq-user">User</label><input className="input" id="arq-user" value={user} readOnly={employee} maxLength={100} onChange={(e) => setUser(e.target.value)} />{employee ? <span className="help">{hasRole(role, "employee") ? "Members can request access for themselves only." : "You can request access for yourself only."}</span> : null}</div>
@@ -73,15 +74,15 @@ export function VendorRequestForm({ close }: { close: () => void }) {
   return (
     <>
       <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-      <p style={{ margin: 0, fontSize: ".8125rem" }}>Ask Security to assess a new supplier before procurement. Your request enters the vendor review queue.</p>
-      <div className={err.name ? "field err" : "field"}><label htmlFor="vr-name">Vendor name <Req /></label><input className="input" id="vr-name" data-focus maxLength={120} placeholder="e.g. Northstar Analytics" value={name} onChange={(e) => setName(e.target.value)} aria-invalid={err.name} aria-describedby={err.name ? "vr-name-err" : undefined} />
-        {err.name ? <p className="field help" id="vr-name-err" role="alert" style={{ color: "var(--bad-ink)" }}>Enter the vendor name.</p> : null}</div>
+      <p style={{ margin: 0, fontSize: "var(--type-body-sm-size)" }}>Ask Security to assess a new supplier before procurement. Your request enters the vendor review queue.</p>
+      <div className={err.name ? "field err" : "field"}><label htmlFor="vr-name">Vendor name <Req /></label><input className="input" id="vr-name" data-focus maxLength={RECORD_TITLE_MAX} placeholder="e.g. Northstar Analytics" value={name} onChange={(e) => setName(e.target.value)} aria-invalid={err.name} aria-describedby={err.name ? "vr-name-err" : undefined} />
+        {err.name ? <p className="field help errmsg" id="vr-name-err" role="alert"><Icon name="alert" /><span>Enter the vendor name.</span></p> : null}</div>
       <div className="grid2" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
         <div className="field"><label htmlFor="vr-cat">Category</label><input className="input" id="vr-cat" maxLength={60} placeholder="e.g. Analytics" value={cat} onChange={(e) => setCat(e.target.value)} /></div>
         <div className="field"><label htmlFor="vr-crit">Business criticality</label><SelectList className="select" id="vr-crit" value={crit} onChange={(e) => setCrit(e.target.value)}>{VENDOR_TIER_LIST.map((x) => <option key={x}>{x}</option>)}</SelectList></div>
       </div>
       <div className={err.reason ? "field err" : "field"}><label htmlFor="vr-reason">What will it be used for? <Req /></label><input className="input" id="vr-reason" maxLength={500} placeholder="e.g. Marketing attribution" value={reason} onChange={(e) => setReason(e.target.value)} aria-invalid={err.reason} aria-describedby={err.reason ? "vr-reason-err" : undefined} />
-        {err.reason ? <p className="field help" id="vr-reason-err" role="alert" style={{ color: "var(--bad-ink)" }}>Say what the vendor will be used for.</p> : null}</div>
+        {err.reason ? <p className="field help errmsg" id="vr-reason-err" role="alert"><Icon name="alert" /><span>Say what the vendor will be used for.</span></p> : null}</div>
       <label className="listrow" style={{ display: "flex", gap: 8, alignItems: "center", cursor: "pointer" }}><input type="checkbox" id="vr-data" checked={data} onChange={(e) => setData(e.target.checked)} /> <span>It will process our customer or personal data</span></label>
       </div>
       <LayerFoot><button className="btn btn-secondary" onClick={close}>Cancel</button><button className="btn btn-primary" onClick={submit}>Submit request</button></LayerFoot>

@@ -43,8 +43,8 @@ export function ApiRates() {
     { key: "tax", header: "Tax", nowrap: true, value: (r) => `${r.taxType} ${r.taxRate}%`, render: (r) => `${r.taxType} ${r.taxRate} %` },
     { key: "eff", header: "Tax from", value: (r) => r.taxEffective, defaultHidden: true, render: (r) => <span className="num">{r.taxEffective}</span> },
     { key: "status", header: "Status", value: (r) => r.status, render: (r) => (r.status === "Held" ? <Chip cls="warn" icon="alert">Held for review</Chip> : r.status === "Reference" ? <Chip cls="neutral" icon="dot">Reference only</Chip> : <StatusChip s="Applied" />) },
-    { key: "source", header: "Source", value: (r) => r.source, defaultHidden: true, render: (r) => <span style={{ fontSize: ".78125rem" }}>{r.source}{r.at ? `, ${utcMin(r.at)}` : ""}</span> },
-    { key: "why", header: "Why held", emptyWhen: (r) => !r.candidate?.reason, value: (r) => r.candidate?.reason ?? "", render: (r) => <span style={{ fontSize: ".78125rem" }}>{r.candidate?.reason ?? ""}</span> },
+    { key: "source", header: "Source", value: (r) => r.source, defaultHidden: true, render: (r) => <span style={{ fontSize: "var(--type-body-sm-size)" }}>{r.source}</span> },
+    { key: "why", header: "Why held", emptyWhen: (r) => !r.candidate?.reason, value: (r) => r.candidate?.reason ?? "", render: (r) => <span style={{ fontSize: "var(--type-body-sm-size)" }}>{r.candidate?.reason ?? ""}</span> },
   ];
   return (
     <Page mod="rates" sub="Exchange rates and tax used when invoices are issued." acts={!s.loaded || s.canElevate ? <button className="btn btn-primary" data-tour="rates-refresh" onClick={refresh} disabled={busy || !!lock} title={lock} aria-busy={busy}>{busy ? <span className="spin" /> : <Icon name="refresh" />}Refresh rates</button> : undefined}>
@@ -60,7 +60,7 @@ export function ApiRates() {
       <div className="card" data-tour="rates-table" style={{ marginTop: 12 }}>
         <div className="c-head"><div className="seg" role="tablist" aria-label="Rates views">{[["rates", "Rates and tax"], ["requests", "Requests"]].map((x) => <button key={x[0]} role="tab" aria-selected={view === x[0]} onClick={() => setView(x[0])}>{x[1]}</button>)}</div></div>
         <div className="c-body flush scroll" style={{ padding: view === "rates" ? 0 : undefined }}>
-          {err ? <p role="alert" style={{ padding: 12, color: "var(--bad-ink)" }}>{err}</p> : !d ? <Skeleton />
+          {err ? <p className="errmsg errmsg-inherit" role="alert" style={{ padding: 12 }}><Icon name="alert" /><span>{err}</span></p> : !d ? <Skeleton />
             : view === "requests" ? <div style={{ padding: 16 }}><RatesRequests /></div>
             : <DataTable<Rate> id="rates-api" label="Exchange rates and tax" rows={d.rates} rowKey={(r) => r.code} columns={cols} searchText={(r) => `${r.country} ${r.currency} ${r.code}`}
               rowActions={s.loaded && !s.canElevate ? undefined : (r) => r.status === "Held" ? [
@@ -89,7 +89,7 @@ function HeldForm({ r, release, close }: { r: Rate; release: boolean; close: () 
       <dl className="meta-grid lstart" style={{ marginTop: 0 }}><dt>Country</dt><dd>{r.country}</dd><dt>In force</dt><dd className="num">{fmt(r.rate)} {r.currency} per USD</dd><dt>Proposed</dt><dd className="num">{fmt(r.candidate?.rate ?? 0)}</dd><dt>European Central Bank</dt><dd className="num">{r.candidate?.ecb ? fmt(r.candidate.ecb) : "—"}</dd><dt>open.er-api.com</dt><dd className="num">{r.candidate?.er ? fmt(r.candidate.er) : "—"}</dd><dt>Why held</dt><dd>{r.candidate?.reason}</dd></dl>
       <p className="field help">{release ? "A second platform super admin approves the release; until then the rate in force stays." : "The proposed value is discarded and the rate in force stays. The next refresh checks again."}</p>
       <ReasonTicket p="hr" reason={reason} setReason={(x) => { setReason(x); setErr(""); }} ticket={ticket} setTicket={(x) => { setTicket(x); setErr(""); }} />
-      <p className="field help" role="alert" style={{ color: "var(--bad-ink)", display: err ? "block" : "none" }}>{err}</p>
+      <p className="field help errmsg" role="alert" style={{ display: err ? "flex" : "none" }}><Icon name="alert" /><span>{err}</span></p>
       <LayerFoot><button className="btn btn-secondary" onClick={close}>Cancel</button><button className="btn btn-primary" disabled={busy} onClick={go}>{release ? "Send for approval" : "Reject"}</button></LayerFoot>
     </>
   );
@@ -117,7 +117,7 @@ function OverrideForm({ r, close }: { r: Rate; close: () => void }) {
       </div>
       <div className="field"><label htmlFor="ov-eff">Tax rate applies from</label><input className="input num" id="ov-eff" type="date" value={f.taxEffective} onChange={(e) => set("taxEffective", e.target.value)} style={{ width: 180 }} /></div>
       <ReasonTicket p="ov" reason={reason} setReason={(x) => { setReason(x); setErr(""); }} ticket={ticket} setTicket={(x) => { setTicket(x); setErr(""); }} />
-      <p className="field help" role="alert" style={{ color: "var(--bad-ink)", display: err ? "block" : "none" }}>{err}</p>
+      <p className="field help errmsg" role="alert" style={{ display: err ? "flex" : "none" }}><Icon name="alert" /><span>{err}</span></p>
       <LayerFoot><button className="btn btn-secondary" onClick={close}>Cancel</button><button className="btn btn-primary" disabled={busy} onClick={go}>Send for approval</button></LayerFoot>
     </>
   );

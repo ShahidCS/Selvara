@@ -1,4 +1,4 @@
-import { DataTable, Icon, KpiStrip, KpiTile, Page, StatusChip, Table, type DTColumn } from "@/components/ui";
+import { DataTable, Icon, IconAction, KpiStrip, KpiTile, Page, StatusChip, Table, type DTColumn } from "@/components/ui";
 import { useLayer } from "@/hooks/useLayer";
 import { DATA } from "@/lib/data";
 import { useSyncExternalStore } from "react";
@@ -56,7 +56,7 @@ export default function CommitmentsModule() {
     <div className="card" data-tour="commitments-incident-banner" style={{ background: "var(--bad-bg,var(--warn-bg))", borderColor: "transparent", marginBottom: 12 }}>
       <div className="c-body" style={{ display: "flex", flexDirection: "row", alignItems: "center", gap: 10, color: "var(--bad-ink)" }} role="alert">
         <Icon name="alert" />
-        <div style={{ flex: "1 1 auto" }}><div style={{ fontWeight: 600 }}>Incident mode active</div><div style={{ fontSize: ".78125rem" }}>{INCIDENT.summary ? <div style={{ fontWeight: 500 }}>{INCIDENT.summary}</div> : null}Breach clock started {stampText(INCIDENT.started)}{INCIDENT.startedBy ? " by " + INCIDENT.startedBy : ""}. Customer notice obligations are in effect (48h){deadline ? <>: <strong>notify affected customers by {deadline}</strong></> : ""}.{INCIDENT.overdue ? " The notice deadline has passed." : ""}</div></div>
+        <div style={{ flex: "1 1 auto" }}><div style={{ fontWeight: 600 }}>Incident mode active</div><div style={{ fontSize: "var(--type-body-sm-size)" }}>{INCIDENT.summary ? <div style={{ fontWeight: 500 }}>{INCIDENT.summary}</div> : null}Breach clock started {stampText(INCIDENT.started)}{INCIDENT.startedBy ? " by " + INCIDENT.startedBy : ""}. Customer notice obligations are in effect (48h){deadline ? <>: <strong>notify affected customers by {deadline}</strong></> : ""}.{INCIDENT.overdue ? " The notice deadline has passed." : ""}</div></div>
         <button className="btn btn-secondary sm" disabled={!can} title={why} onClick={closeIncident}><Icon name="check" />Close incident</button>
       </div>
     </div>
@@ -75,21 +75,20 @@ export default function CommitmentsModule() {
         <KpiTile label="Incident mode" value={INCIDENT.active ? "Active" : "Off"} delta={INCIDENT.active ? { tone: "bad", text: "48h notice clock running", icon: "alert" } : { tone: "good", text: "No open incident", icon: "check" }} caption="Breach clock for customer notice" />
       </KpiStrip>
       <div className="scroll" style={{ flex: "1 1 auto" }}>
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(min(100%,340px),1fr))", gap: 14, alignItems: "start", paddingRight: 2 }}>
-          <div className="card" data-tour="commitments-table">
-            <div className="c-head"><h2>Commitments</h2><button className="btn btn-ghost sm" data-tour="commitments-analysis" style={{ marginLeft: "auto" }} onClick={() => openAnalysis(L)}><Icon name="search" />Run contract analysis</button></div>
-            <div className="c-body flush" style={{ padding: 0 }}>
-              <DataTable<Commitment> id="commitments" label="Commitments" export={exportCm} rows={DATA.commitments} rowKey={(c) => c.id ?? c.name} columns={cols} searchText={(c) => `${c.name} ${c.detail}`}
-                filters={[{ key: "status", label: "Status", options: Array.from(new Set<string>(DATA.commitments.map((c: Commitment) => String(c.status)))), get: (c: Commitment) => c.status }]} />
-            </div>
-          </div>
-          <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+        <div style={{ display: "flex", flexDirection: "column", gap: 14, paddingRight: 2 }}>
           <div className="card" data-tour="commitments-terms">
             <div className="c-head"><h2>Standard terms</h2></div>
             <div className="c-body flush" style={{ padding: 0 }}>
               <Table cols={[{ t: "Term" }, { t: "Commitment" }]}>
                 {STANDARD_TERMS.map((t) => <tr key={t.term}><td className="strong">{t.term}</td><td>{t.val}</td></tr>)}
               </Table>
+            </div>
+          </div>
+          <div className="card" data-tour="commitments-table">
+            <div className="c-head"><h2>Commitments</h2><div className="r"><IconAction sm icon="search" label="Run contract analysis" tour="commitments-analysis" onClick={() => openAnalysis(L)} /></div></div>
+            <div className="c-body flush" style={{ padding: 0 }}>
+              <DataTable<Commitment> id="commitments" label="Commitments" export={exportCm} rows={DATA.commitments} rowKey={(c) => c.id ?? c.name} columns={cols} searchText={(c) => `${c.name} ${c.detail}`}
+                filters={[{ key: "status", label: "Status", options: Array.from(new Set<string>(DATA.commitments.map((c: Commitment) => String(c.status)))), get: (c: Commitment) => c.status }]} />
             </div>
           </div>
           {API_ON && incidents.length ? (
@@ -102,7 +101,6 @@ export default function CommitmentsModule() {
               </div>
             </div>
           ) : null}
-          </div>
         </div>
       </div>
     </Page>

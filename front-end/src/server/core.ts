@@ -19,7 +19,7 @@ import { DUTIES, DUTY_HELP, DUTY_LABEL, dutiesOf, dutyChangeBlock, dutyNeedsSeco
 import { changeOf, effective, GOVERNANCE, needsSecondAdmin, labelOf, SETTINGS_WHO, settingChangeBlock, settingDef, settingsEditor, tierDefault, tierLimit, withSetting, type SettingValue } from "@/lib/governance";
 import { flagGovernanceChange } from "./ws/audits";
 import { managerBlock } from "@/lib/managers";
-import { seatRefusal } from "./seats";
+import { approvalSeatRefusal, seatRefusal } from "./seats";
 import { seatCounts } from "@/lib/seats";
 import { approvalBlock, normaliseName, INVITE_TTL_H, grantNeedsSecondAdmin, isAssignableRole, nameBlock, reasonBlock, ROLE_LABEL, ROLE_REQUEST_TTL_H, roleChangeBlock, roleChangeNeedsSecondAdmin, secondAdminBlock, deputyBlock, transferBlock, OWNER_KEEPS_ADMIN, PLATFORM_APPROVER, isAssisted, isAssistedSetting, DESIGNATION_LABEL, NEED_SECOND_ADMIN } from "@/lib/rules";
 import { isEmail } from "@/lib/security";
@@ -998,6 +998,7 @@ const approvalDecide = admin(async (d, r, c) => {
     ap = (await d.dir.approvals(c.company.id, c.p.id)).find((x) => x.id === id);
     enforcing = ap?.kind === SETTING_KIND && ap.payload.key === "sso.enforce" && ap.payload.to !== "off";
     if (enforcing) { const b = await enforceBlock(d, c.company.id, r.ip); if (b) return err(409, b); }
+    if (ap) { const full = await approvalSeatRefusal(d, c.company.id, c.p.id, ap.kind, ap.payload); if (full) return err(409, full); } // the plan's seats, again
   }
   const o = await d.dir.decideApproval(c.company.id, actor, id, decision === "approve", why, d.now(), logFor(d, r, c));
   if (o.ok && enforcing) await endUncoveredSessions(d, c.company.id, r.ip); // gap G2: password sessions of the people now covered end

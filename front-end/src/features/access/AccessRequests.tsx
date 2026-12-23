@@ -24,19 +24,19 @@ export function AccessRequests({ canAct }: { canAct: boolean }) {
   if (!rows.length) return <Empty icon="access" title="No requests">No access requests are open.</Empty>;
   const cols: DTColumn<Req>[] = [
     { key: "id", header: "ID", nowrap: true, value: (r) => r.id, locked: true, render: (r) => <span className="strong num">{r.id}</span> },
-    { key: "user", header: "User", value: (r) => r.user, render: (r) => <>{r.user}{r.requester && r.requester !== r.user ? <div style={{ fontSize: ".75rem", color: "var(--muted)" }}>requested by {r.requester}</div> : null}</> },
+    { key: "user", header: "User", value: (r) => r.user, render: (r) => r.user },
+    { key: "requester", header: "Requested by", emptyWhen: (r) => !r.requester || r.requester === r.user, value: (r) => r.requester || r.user, render: (r) => r.requester || r.user },
     { key: "system", header: "System", value: (r) => r.system, render: (r) => r.system },
     { key: "level", header: "Level", value: (r) => r.level, render: (r) => r.level },
     { key: "reason", header: "Reason", value: (r) => r.reason, render: (r) => r.reason },
-    { key: "status", header: "Status", value: (r) => r.status, render: (r) => {
-      const two = r.status === "Pending" && svc.isPrivilegedRequest(r);
+    { key: "status", header: "Status", value: (r) => r.status, sub: (r) => r.status === "Pending" && svc.isPrivilegedRequest(r) ? "Two approvers required" : "", render: (r) => {
       return (
         <>
           {r.status === "Approved" ? <Chip cls="ok" icon="check">Approved</Chip> : r.status === "Denied" ? <Chip cls="bad" icon="x">Denied</Chip> : r.status === "Expired" ? <Chip cls="neutral" icon="clock">Expired</Chip> : <Chip cls="warn" icon="clock">{r.stage === "second" ? "Awaiting 2nd approver" : "Pending"}</Chip>}
-          {two ? <div style={{ fontSize: ".75rem", color: "var(--muted)" }}>Two approvers required{r.firstApprover ? `; first: ${r.firstApprover}` : ""}</div> : null}
         </>
       );
     } },
+    { key: "firstApprover", header: "First approver", emptyWhen: (r) => !(r.status === "Pending" && svc.isPrivilegedRequest(r) && r.firstApprover), value: (r) => r.status === "Pending" && svc.isPrivilegedRequest(r) && r.firstApprover ? r.firstApprover : "", render: (r) => r.status === "Pending" && svc.isPrivilegedRequest(r) && r.firstApprover ? r.firstApprover : <span style={{ color: "var(--muted)" }}>—</span> },
     { key: "act", header: "Actions", align: "end", locked: true, render: (r) => {
       const why = r.status === "Pending" && canAct ? svc.whyCannotDecideRequest(r) : null;
       return r.status === "Pending" ? (canAct ? (
@@ -44,7 +44,7 @@ export function AccessRequests({ canAct }: { canAct: boolean }) {
           { label: "Approve", icon: "check", name: `Approve ${r.id}`, whyNot: why, run: () => decide(r, "Approved") },
           { label: "Deny", icon: "x", name: `Deny ${r.id}`, whyNot: why, run: () => decide(r, "Denied") },
         ]} />
-      ) : <span style={{ color: "var(--muted)", fontSize: ".75rem" }}>Read-only</span>) : null;
+      ) : <span style={{ color: "var(--muted)", fontSize: "var(--type-caption-size)" }}>Read-only</span>) : null;
     } },
   ];
   return (

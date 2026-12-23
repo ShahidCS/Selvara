@@ -149,7 +149,10 @@ export function PairBarChart({ title, data, aLabel, bLabel, aTone = "brand", bTo
 
 export interface Segment { label: string; value: number; tone: Tone; /** B2 (B2-32): a hatched fill, for a segment whose tone is close to a neighbour's (Not applicable beside Not assessed). */ hatch?: boolean }
 /** Donut with a centre label and a legend that carries label, count and share (never colour alone). */
-export function DonutChart({ title, segments, center, centerSub }: { title: string; segments: Segment[]; center?: string; centerSub?: string }) {
+/** `hoverShare`: the list beside the ring shows counts only, and a segment's share shows in the ring's centre while the pointer is over that
+ *  segment or its row in the list (a tap does the same on a touch screen). The shares stay in the chart's summary and data table. */
+export function DonutChart({ title, segments, center, centerSub, hoverShare }: { title: string; segments: Segment[]; center?: string; centerSub?: string; hoverShare?: boolean }) {
+  const [hot, setHot] = useState<number | null>(null);
   const total = segments.reduce((a, s) => a + s.value, 0); const R = 52, C = 2 * Math.PI * R;
   const arcs = donutArcs(segments.map((s) => s.value), R);
   const uid = useId().replace(/:/g, "");
@@ -157,14 +160,17 @@ export function DonutChart({ title, segments, center, centerSub }: { title: stri
   return (
     <ChartFigure title={title} summary={total ? segments.map((s) => `${s.label} ${s.value} (${percent(s.value, total)}%)`).join(", ") + "." : "No data."}
       head={["Segment", "Count", "Share"]} rows={segments.map((s) => [s.label, s.value, `${percent(s.value, total)}%`])}
-      legend={<ul className="legend">{segments.map((s) => <li key={s.label}><span className={`legend-sw${s.hatch ? " hatch" : ""}`} style={s.hatch ? { color: TONE_VAR[s.tone] } : { background: TONE_VAR[s.tone] }} aria-hidden="true" />{s.label}<span className="legend-n num">{s.value} <span className="legend-p">{percent(s.value, total)}%</span></span></li>)}</ul>}>
+      legend={<ul className="legend">{segments.map((s, i) => <li key={s.label} className={hoverShare && hot === i ? "hot" : undefined} onPointerEnter={hoverShare ? () => setHot(i) : undefined} onPointerLeave={hoverShare ? () => setHot(null) : undefined}><span className={`legend-sw${s.hatch ? " hatch" : ""}`} style={s.hatch ? { color: TONE_VAR[s.tone] } : { background: TONE_VAR[s.tone] }} aria-hidden="true" />{s.label}<span className="legend-n num">{s.value}{hoverShare ? null : <> <span className="legend-p">{percent(s.value, total)}%</span></>}</span></li>)}</ul>}>
       <div className="donut2">
         <svg viewBox="0 0 140 140" aria-hidden="true">
           <defs>{segments.map((s, i) => (s.hatch ? <pattern key={i} id={`h${uid}-${i}`} width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="5" height="5" fill="var(--surface)" /><rect width="2" height="5" fill={TONE_VAR[s.tone]} /></pattern> : null))}</defs>
           <circle cx="70" cy="70" r={R} fill="none" stroke="var(--surface-3)" strokeWidth="14" />
-          {total ? segments.map((s, i) => <circle key={s.label} cx="70" cy="70" r={R} fill="none" stroke={paint(s)} strokeWidth="14" strokeDasharray={`${arcs[i].len} ${C - arcs[i].len}`} strokeDashoffset={arcs[i].offset} transform="rotate(-90 70 70)" />) : null}
+          {total ? segments.map((s, i) => <circle key={s.label} cx="70" cy="70" r={R} fill="none" stroke={paint(s)} strokeWidth="14" strokeDasharray={`${arcs[i].len} ${C - arcs[i].len}`} strokeDashoffset={arcs[i].offset} transform="rotate(-90 70 70)"
+            className={hoverShare ? `donut-seg${hot === i ? " hot" : ""}` : undefined} onPointerEnter={hoverShare ? () => setHot(i) : undefined} onPointerLeave={hoverShare ? () => setHot(null) : undefined} />) : null}
         </svg>
-        <div className="donut2-c"><b className="num">{center ?? total}</b>{centerSub ? <span>{centerSub}</span> : null}</div>
+        <div className="donut2-c">{hoverShare && hot !== null && total
+          ? <><b className="num">{percent(segments[hot].value, total)}%</b><span>{segments[hot].label.toLowerCase()}</span></>
+          : <><b className="num">{center ?? total}</b>{centerSub ? <span>{centerSub}</span> : null}</>}</div>
       </div>
     </ChartFigure>
   );

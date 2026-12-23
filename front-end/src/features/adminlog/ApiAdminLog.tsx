@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Chip, DataTable, Icon, Page, type DTColumn, Skeleton } from "@/components/ui";
+import { Chip, DataTable, Icon, Page, type DTColumn, Skeleton, IconAction } from "@/components/ui";
 import { apiMessage, utcMin } from "@/components/kit/serverRequests";
 import { LayerFoot, useLayer } from "@/hooks/useLayer";
 import { EXPECTED_HEAD_FORMAT, anchorText, chainText, parseExpectedHead } from "@/lib/auditHead";
@@ -33,7 +33,7 @@ function CheckHeadForm({ close }: { close: () => void }) {
       <p className="field help" style={{ marginTop: 0 }}>Each export ends with the chain head it was taken from (entry number and hash). Enter them to check that the platform log still contains that entry with that hash. The check is recorded in the platform log.</p>
       <div className="field"><label htmlFor="alh-n">Entry number</label><input className="input num" id="alh-n" inputMode="numeric" autoComplete="off" value={n} onChange={(e) => { setN(e.target.value); setErr(""); setOut(null); }} aria-describedby="alh-err" /></div>
       <div className="field"><label htmlFor="alh-hash">Hash (SHA-256, 64 characters)</label><input className="input num" id="alh-hash" autoComplete="off" spellCheck={false} value={hash} onChange={(e) => { setHash(e.target.value); setErr(""); setOut(null); }} aria-describedby="alh-err" /></div>
-      <p className="field help" id="alh-err" role="alert" style={{ color: "var(--bad-ink)", display: err ? "block" : "none" }}>{err}</p>
+      <p className="field help errmsg" id="alh-err" role="alert" style={{ display: err ? "flex" : "none" }}><Icon name="alert" /><span>{err}</span></p>
       {out ? <p className="field help" role="status" style={{ display: "flex", gap: 6, color: good ? "var(--ok-ink)" : "var(--bad-ink)" }}><Icon name={good ? "check" : "alert"} />{out}</p> : null}
       <LayerFoot>
         <button className="btn btn-secondary" onClick={close}>Close</button>
@@ -79,7 +79,7 @@ function LogView({ tabs }: { tabs: React.ReactNode }) {
         <button className="btn btn-secondary sm" onClick={() => L.openModal("Check against an export", (close) => <CheckHeadForm close={close} />)}><Icon name="check" />Check an export</button>
         <button className="btn btn-secondary sm" data-tour="adminlog-checkpoints" onClick={() => L.openModal("Signed checkpoints", (close) => <CheckpointList close={close} />, undefined, { wide: true })}><Icon name="shieldcheck" />Checkpoints</button>
         <button className="btn btn-secondary sm" onClick={() => L.openModal("Verify a checkpoint", (close) => <VerifyCheckpoint close={close} />, undefined, { wide: true })}><Icon name="shieldcheck" />Verify a checkpoint</button>
-        <button className="btn btn-secondary sm" data-tour="adminlog-export" onClick={() => L.openModal("Ask to export the platform log", (close) => <AskExport what="log" close={close} />)}><Icon name="download" />Ask for an export</button></div></div>
+        <IconAction icon="download" label="Ask for an export" sm tour="adminlog-export" onClick={() => L.openModal("Ask to export the platform log", (close) => <AskExport what="log" close={close} />)} /></div></div>
       <form style={{ display: "flex", flexWrap: "wrap", gap: 12, alignItems: "flex-end", padding: "10px 16px", borderBottom: "1px solid var(--line)" }} onSubmit={(e) => { e.preventDefault(); if (!bad) show({ from: fromIn, to: toIn }); }} aria-label="Days shown">
         <div className="field" style={{ margin: 0 }}><label htmlFor="all-from">First day (UTC)</label><input className="input num" id="all-from" type="date" value={fromIn} max={toIn || today} onChange={(e) => setFromIn(e.target.value)} aria-describedby="all-help" /></div>
         <div className="field" style={{ margin: 0 }}><label htmlFor="all-to">Last day (UTC)</label><input className="input num" id="all-to" type="date" value={toIn} min={fromIn || undefined} max={today} onChange={(e) => setToIn(e.target.value)} aria-describedby="all-help" /></div>
@@ -88,7 +88,7 @@ function LogView({ tabs }: { tabs: React.ReactNode }) {
         <p className="field help" id="all-help" role="status" style={{ margin: 0, flex: "1 1 240px" }}>{bad ? "The first day must be on or before the last day." : rows ? `${shown} entr${shown === 1 ? "y" : "ies"} shown, newest first${ranged ? `, ${days.from || "the start"} to ${days.to || "today"} (UTC)` : ", all days"}${next !== null ? "; older entries below" : ""}. Search and filters apply to the entries shown.` : ""}</p>
       </form>
       <div className="c-body flush scroll" style={{ padding: 0 }}>
-        {err ? <p role="alert" style={{ padding: 12, color: "var(--bad-ink)" }}>{err}</p> : null}
+        {err ? <p className="errmsg errmsg-inherit" role="alert" style={{ padding: 12 }}><Icon name="alert" /><span>{err}</span></p> : null}
         {rows ? <DataTable<svc.PlatformAuditEntry> id="platform-audit-api" label="Platform audit log" rows={rows} rowKey={(e) => String(e.seq)} columns={cols} searchText={(e) => `${e.actor} ${e.action} ${e.target}`}
           filters={[{ key: "action", label: "Action", options: Array.from(new Set(rows.map((e) => e.action.split(".").slice(0, 2).join(".")))).sort(), get: (e) => e.action.split(".").slice(0, 2).join(".") }]} />
           : err ? null : <Skeleton />}

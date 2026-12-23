@@ -34,12 +34,12 @@ export function AdoptForm({ close }: { close: () => void }) {
           <label key={c.id} style={{ display: "flex", gap: 10, alignItems: "flex-start", padding: "8px 10px", borderBottom: "1px solid var(--line)" }}>
             <input type="checkbox" checked={pick.has(c.id)} onChange={() => flip(c.id)} style={{ marginTop: 3 }} />
             <span style={{ minWidth: 0 }}><span className="tag num">{c.id}</span> <span className="strong">{c.title}</span><br />
-              <span style={{ fontSize: ".75rem", color: "var(--muted)" }}>{c.domain} · {mappedFws(c).map((k) => FW_SHORT[k] || k).slice(0, 6).join(", ") || "No mappings"}</span></span>
+              <span style={{ fontSize: "var(--type-caption-size)", color: "var(--muted)" }}>{c.domain} · {mappedFws(c).map((k) => FW_SHORT[k] || k).slice(0, 6).join(", ") || "No mappings"}</span></span>
           </label>
         ))}
       </div>
       <MemberSelect id="ad-owner" value={ownerId} onChange={setOwner} help="You can change each control's owner later." />
-      <p className="field help" role="alert" style={{ color: "var(--bad-ink)", display: err ? "block" : "none" }}>{err}</p>
+      <p className="field help errmsg" role="alert" style={{ display: err ? "flex" : "none" }}><Icon name="alert" /><span>{err}</span></p>
       <div className="btngrp" style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 12 }}>
         <button className="btn btn-secondary" onClick={close}>Cancel</button>
         <button className="btn btn-primary" disabled={busy || !pick.size} onClick={save}><Icon name="plus" />Adopt {pick.size || ""} control{pick.size === 1 ? "" : "s"}</button>

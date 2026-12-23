@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Chip, Empty, Icon, Segmented, Select } from "@/components/ui";
+import { Chip, Empty, Segmented, Select, IconAction, Icon } from "@/components/ui";
 import { WhyNot } from "@/components/kit/sodKit";
 import { ANSWER_LIB } from "@/lib/trustData";
 import { MANDATORY_NA, NA_NOTE_MAX, noteOf } from "@/lib/questionnaireGate";
@@ -39,16 +39,16 @@ export function QuestionnaireAnswers({ q, onEdit, onMandatory }: { q: any; onEdi
         return (
           <li key={x.n} id={answerAnchor(x.n)} tabIndex={-1} style={{ padding: "10px 0", borderTop: x.n === list[0].n ? undefined : "1px solid var(--line)", scrollMarginTop: 80 }}>
             <div style={{ display: "flex", gap: 8, alignItems: "baseline", flexWrap: "wrap" }}>
-              <span className="num" style={{ color: "var(--muted)", fontSize: ".75rem" }}>Q{x.n}</span>
+              <span className="num" style={{ color: "var(--muted)", fontSize: "var(--type-caption-size)" }}>Q{x.n}</span>
               <span className="strong" style={{ flex: "1 1 240px", minWidth: 0 }}>{x.q}</span>
               {x.mandatory ? <MandatoryChip /> : null}
               <SourceChip x={x} />
-              {onEdit ? <button type="button" className="btn btn-ghost sm" aria-label={`Edit the answer to question ${x.n}`} onClick={() => onEdit(x)}><Icon name="edit" />Edit</button> : null}
-              {toggle ? <button type="button" className="btn btn-ghost sm" aria-label={`${x.mandatory ? "Unmark" : "Mark"} question ${x.n} ${x.mandatory ? "as mandatory" : "mandatory"}`} onClick={() => onMandatory!.run(x)}><Icon name="flag" />{x.mandatory ? "Unmark mandatory" : "Mark mandatory"}</button> : null}
+              {onEdit ? <IconAction sm icon="edit" label="Edit" name={`Edit the answer to question ${x.n}`} onClick={() => onEdit(x)} /> : null}
+              {toggle ? <IconAction sm icon="flag" label={x.mandatory ? "Unmark mandatory" : "Mark mandatory"} name={`${x.mandatory ? "Unmark" : "Mark"} question ${x.n} ${x.mandatory ? "as mandatory" : "mandatory"}`} onClick={() => onMandatory!.run(x)} /> : null}
             </div>
             {x.na
-              ? <p style={{ margin: "4px 0 0", whiteSpace: "pre-wrap", lineHeight: 1.55, maxWidth: "75ch" }}>{noteOf(x) ? `Not applicable. Note: ${noteOf(x)}` : "Not applicable. N/A needs a note before it can be sent."}</p>
-              : <p style={{ margin: "4px 0 0", whiteSpace: "pre-wrap", lineHeight: 1.55, maxWidth: "75ch" }}>{x.a.trim() || "No answer has been drafted for this question."}</p>}
+              ? <p style={{ margin: "4px 0 0", whiteSpace: "pre-wrap", lineHeight: "var(--type-body-md-lh)", maxWidth: "75ch" }}>{noteOf(x) ? `Not applicable. Note: ${noteOf(x)}` : "Not applicable. N/A needs a note before it can be sent."}</p>
+              : <p style={{ margin: "4px 0 0", whiteSpace: "pre-wrap", lineHeight: "var(--type-body-md-lh)", maxWidth: "75ch" }}>{x.a.trim() || "No answer has been drafted for this question."}</p>}
           </li>
         );
       })}
@@ -88,7 +88,7 @@ export function EditAnswer({ x, onSave, close }: { x: QAnswer; onSave: (v: Answe
         ? <WhyNot id="qa-na-why" text={MANDATORY_NA(x.n)} />
         : <div className="field"><label htmlFor="qa-note">Why it does not apply</label><textarea className="input" id="qa-note" rows={3} maxLength={NA_NOTE_MAX} style={{ resize: "vertical" }} value={note} onChange={(e) => { setNote(e.target.value); setErr(""); }} aria-describedby="qa-note-help" />
           <p className="field help" id="qa-note-help">{note.trim() ? "Recorded as marked N/A by you, with this note." : "N/A needs a note before the questionnaire can be sent. You can save it now and add the note later."}</p></div>) : null}
-      <p className="field help" id="qa-err" role="alert" style={{ color: "var(--bad-ink)", display: err ? "block" : "none" }}>{err}</p>
+      <p className="field help errmsg" id="qa-err" role="alert" style={{ display: err ? "flex" : "none" }}><Icon name="alert" /><span>{err}</span></p>
       <div className="btngrp" style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 12 }}>
         <button type="button" className="btn btn-secondary" onClick={close}>Cancel</button>
         <button type="button" className="btn btn-primary" disabled={busy || naBlocked} aria-describedby={naBlocked ? "qa-na-why" : undefined} onClick={go}>Save answer</button>

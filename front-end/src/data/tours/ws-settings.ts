@@ -18,7 +18,7 @@ export const TOURS: Tours = {
   },
   api: {
     version: 1,
-    title: "API, Webhooks & Custom Tests",
+    title: "Developers",
     steps: [
       { target: "main#content h1", title: "Your developer surface", body: "Create API keys to read your registers, send signed events to your systems with webhooks, and turn pushed events into custom tests." },
       { target: "[data-tour=\"api-tabs\"]", title: "Four views", body: "Switch between API keys, Webhooks, Custom tests and the Event stream, which lists recent events pushed to Selvara and deliveries to your webhooks." },

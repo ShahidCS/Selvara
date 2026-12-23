@@ -1,5 +1,5 @@
 import { Fragment, useState } from "react";
-import { Chip, DonutChart, Empty, Icon, KpiStrip, KpiTile, Page, ReqStatusPill, StatusChip, Table, type Segment, Facts, Select } from "@/components/ui";
+import { Chip, DonutChart, Empty, ExportMenu, Icon, KpiStrip, KpiTile, Page, ReqStatusPill, StatusChip, Table, type Segment, InfoTip, Select } from "@/components/ui";
 import { ANNEXA, DATA, FRAMEWORK_REQS, annexCovered, controlsForFw } from "@/lib/data";
 import { useModState, setModState } from "@/lib/store";
 import {
@@ -42,15 +42,16 @@ export function FwDetail({ fwId }: { fwId: string }) {
   const passing = ctrls.filter((c) => c.status === "Pass").length, needs = ctrls.filter((c) => c.status !== "Pass").length;
   const gm = fwGroupMap(f.id);
 
-  const gapExport = () => {
+  const gapExport = async () => {
     const head = ["Framework", "Requirement ID", "Requirement title", "Group", "Status", "Mapped controls", "Not applicable reason"];
     const body = cat.r.filter((r) => reqStatus(f.id, r[0]) !== "Met").map((r) => {
       const st = reqStatus(f.id, r[0]); const na = fwEdits.get().NA[f.id]?.[r[0]];
       return [f.name, r[0], r[1], (r[2] ? r[2] + " " : "") + (gm[r[2]] || ""), st, fwReqControls(f.id, r[0]).filter((c) => inAuditorScope("controls", c.id)).map((c) => c.id + " (" + c.status + ")").join("; "), na ? na.reason : ""];
     });
     const csv = [head].concat(body).map((r) => r.map(csvCell).join(",")).join("\r\n");
+    // the export permission is checked and the audit entry written first: a refusal means no file is made
+    try { await fw.logGapExport(f.id, f.name, body.length); } catch (e) { L.toast(uiMessage(e), false); return; }
     if (!downloadText("gap-assessment-" + f.id + ".csv", csv, "text/csv;charset=utf-8")) { L.toast("Download not available in this view", false); return; }
-    void fw.logGapExport(f.id, f.name, body.length).catch((e) => L.toast(uiMessage(e), false));
     L.toast("Gap assessment exported (" + body.length + " row" + (body.length !== 1 ? "s" : "") + ")");
   };
   const reqRows = () => (cat ? cat.r.map((r) => {
@@ -62,35 +63,43 @@ export function FwDetail({ fwId }: { fwId: string }) {
   const viewInControls = () => { setModState("controls.fw", f.id); setModState("controls.status", "All"); setModState("controls.q", ""); setModState("controls.page", 1); go("/ws/controls"); };
 
   return (
-    <Page title={f.name} sub={<Facts items={[["Type", f.kind], ["Region", f.region || "Not set"], ["Audit", f.audit]]} />} back={back} acts={<>
+    <Page title={f.name} rid={f.id} back={back} acts={<>
       <Chip cls={fwSnoozed(f.id) ? "neutral" : "ok"}>{fwSnoozed(f.id) ? "Snoozed" : "Active"}</Chip>
-      {cat ? <button className="btn btn-secondary" onClick={gapExport}><Icon name="download" />Export gap assessment</button> : null}
-      {cat && exportReqs ? <button className="btn btn-secondary" onClick={exportRequirements}><Icon name="download" />Export requirements</button> : null}
+      {/* both documents need the company's export permission for Frameworks: without it neither is offered, and the server refuses */}
+      {cat && exportReqs ? <ExportMenu of={f.name} items={[{ label: "Gap assessment", note: "Requirements not yet met, with their mapped controls", format: "CSV", run: gapExport }, { label: "Requirements", note: "Every requirement shown, with its status", format: "CSV", run: exportRequirements }]} /> : null}
       <button className="btn btn-secondary" onClick={viewInControls}>View in controls</button>
     </>}>
       <RecordTabs kind="fw" id={f.id} stamps={stampsOf("fw", f as { id: string; _stamps?: unknown }, API_ON)}>
       <div className="scroll rec-scroll" style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-      <section className="card" aria-labelledby="fwSrcH"><div className="c-head"><h2 id="fwSrcH">Source</h2></div><div className="c-body stack">
-        <dl className="meta-grid lstart">
-          {f.title ? <><dt>Full name</dt><dd>{f.title}</dd></> : null}
-          <dt>Publisher</dt><dd>{f.publisher || "Not recorded"}</dd>
-          <dt>Latest version</dt><dd>{f.version || "Not recorded"}</dd>
-          {cat ? <><dt>Requirements modelled</dt><dd>{cat.r.length} in {cat.g.length} group{cat.g.length === 1 ? "" : "s"}</dd></> : null}
-        </dl>
-        {f.reqEdition ? <p className="banner warn" role="note" style={{ margin: 0, display: "flex", gap: 8, alignItems: "flex-start" }}><Icon name="alert" aria-hidden="true" /> <span><strong>Requirements reflect an earlier edition:</strong> {f.reqEdition}. Readiness here is measured against that text, not the latest version, until a qualified reviewer updates the requirements.</span></p> : null}
-      </div></section>
       <KpiStrip label="Framework summary">
         <KpiTile label="Readiness" value={ok ? p + "%" : "—"} delta={ok ? { tone: fwBandOf(p).kpi, text: fwBandLabel(p), icon: fwBandOf(p).icon } : undefined} caption={!ok ? `Not assessed: none of ${sc ? sc.total : 0} requirements assessed yet` : sc ? `${sc.impl} of ${sc.total} applicable requirements met` : undefined} />
         <KpiTile label="Mapped controls" value={ctrls.length} caption={`${passing} passing, ${needs} need evidence`} />
         <KpiTile label="Open gaps" value={sc ? sc.cnt["Not met"] + sc.cnt["Not assessed"] : f.gaps} delta={(sc ? sc.cnt["Not met"] + sc.cnt["Not assessed"] : f.gaps) ? { tone: "watch", text: "To close" } : { tone: "good", text: "None" }} caption={sc ? `${sc.cnt["Not met"]} not met, ${sc.cnt["Not assessed"]} not assessed` : "Requirements to close"} />
         <KpiTile label="Next audit" value={auditDate(f.audit) ?? "Not set"} caption={f.audit || "No audit milestone recorded"} />
       </KpiStrip>
+      {/* Source and requirement status side by side; one above the other when the page is narrow */}
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 22rem), 1fr))", gap: 14, alignItems: "stretch" }}>
+      <section className="card" aria-labelledby="fwSrcH"><div className="c-head"><h2 id="fwSrcH">Source</h2></div><div className="c-body stack">
+        <dl className="meta-grid lstart">
+          {f.title ? <><dt>Full name</dt><dd>{f.title}</dd></> : null}
+          <dt>Type</dt><dd>{f.kind}</dd>
+          <dt>Publisher</dt><dd>{f.publisher || "Not recorded"}</dd>
+          <dt>Latest version</dt><dd>{f.version || "Not recorded"}</dd>
+          <dt>Region</dt><dd>{f.region || "Not set"}</dd>
+          {cat ? <><dt>Requirements modelled</dt><dd>{cat.r.length} in {cat.g.length} group{cat.g.length === 1 ? "" : "s"}</dd></> : null}
+          <dt>Mapped controls</dt><dd>{ctrls.length}</dd>
+          <dt>Audit</dt><dd>{f.audit || "Not scheduled"}</dd>
+        </dl>
+        {f.reqEdition ? <p className="banner warn" role="note" style={{ margin: 0, display: "flex", gap: 8, alignItems: "flex-start" }}><Icon name="alert" aria-hidden="true" /> <span><strong>Requirements reflect an earlier edition:</strong> {f.reqEdition}. Readiness here is measured against that text, not the latest version, until a qualified reviewer updates the requirements.</span></p> : null}
+      </div></section>
       {sc ? (
-        <section className="card"><div className="c-head"><h2>Requirement status</h2></div><div className="c-body" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", gap: 24, alignItems: "center" }}>
-          <DonutChart title="Requirements by status" segments={REQ_ST.map((k) => ({ label: k, value: sc.cnt[k], tone: REQ_TONE[k], hatch: k === "Not applicable" }))} center={ok ? p + "%" : "—"} centerSub={ok ? "ready" : NOT_ASSESSED.toLowerCase()} />
-          <p className="field help" style={{ margin: 0 }}>Each requirement is scored from the status of its mapped controls. Readiness counts met requirements out of those that apply, so &ldquo;Not applicable&rdquo; is left out of the percentage.</p>
-        </div></section>
+        <section className="card" aria-labelledby="fwStH"><div className="c-head"><h2 id="fwStH">Requirement status</h2><div className="r"><InfoTip end label="How requirement status is scored">Each requirement is scored from the status of its mapped controls. Readiness counts met requirements out of those that apply, so &ldquo;Not applicable&rdquo; is left out of the percentage.</InfoTip></div></div>
+          {/* the donut on the left and its statuses as rows on the right (the shared chart's own legend, laid out beside it) */}
+          <div className="c-body fw-status" style={{ display: "flex", alignItems: "center" }}>
+            <DonutChart hoverShare title="Requirements by status" segments={REQ_ST.map((k) => ({ label: k, value: sc.cnt[k], tone: REQ_TONE[k], hatch: k === "Not applicable" }))} center={ok ? p + "%" : "—"} centerSub={ok ? "ready" : NOT_ASSESSED.toLowerCase()} />
+          </div></section>
       ) : null}
+      </div>
 
       {cat && cat.r && cat.r.length ? (
         <div className="fwsplit">
@@ -215,14 +224,14 @@ function ReqRow({ fwId, r }: { fwId: string; r: string[] }) {
   return (
     <div className={`fwreq${isOpen ? " open" : ""}${na ? " na" : ""}`}>
       <button type="button" className="fwreq-head" aria-expanded={isOpen} onClick={toggle}>
-        <span className="rh-main"><span className="rh-top"><span className="num strong" style={{ fontSize: ".75rem" }}>{id}</span> <span style={{ fontWeight: 500 }}>{title}</span></span><span className="rh-meta">{meta}</span></span>
+        <span className="rh-main"><span className="rh-top"><span className="num strong" style={{ fontSize: "var(--type-caption-size)" }}>{id}</span> <span style={{ fontWeight: 500 }}>{title}</span></span><span className="rh-meta">{meta}</span></span>
         <ReqStatusPill st={st} /><Icon name="chevd" className="rh-chev" />
       </button>
       {isOpen ? (
         <div className="fwreq-body">
-          <div style={{ fontSize: ".8125rem", color: "var(--ink-2)" }}>{gu || "No guidance recorded."}</div>
+          <div style={{ fontSize: "var(--type-body-sm-size)", color: "var(--ink-2)" }}>{gu || "No guidance recorded."}</div>
           <div className="stack" style={{ gap: 6 }}>
-            <span style={{ fontSize: ".75rem", color: "var(--muted)" }}>Mapped controls ({mc.length})</span>
+            <span style={{ fontSize: "var(--type-caption-size)", color: "var(--muted)" }}>Mapped controls ({mc.length})</span>
             {mc.length ? (
               <ul className="req-list ctrls" style={codeWidth(mc.map((c) => c.id))} aria-label={`Controls mapped to ${id}`}>
                 {mc.map((c) => (
@@ -238,10 +247,10 @@ function ReqRow({ fwId, r }: { fwId: string; r: string[] }) {
                   </li>
                 ))}
               </ul>
-            ) : <span style={{ fontSize: ".75rem", color: "var(--bad-ink)" }}>None — this requirement is not assessed until a control is mapped.</span>}
+            ) : <span style={{ fontSize: "var(--type-body-sm-size)", color: "var(--bad-ink)" }}>None — this requirement is not assessed until a control is mapped.</span>}
           </div>
-          {mod ? <div style={{ fontSize: ".75rem", color: "var(--warn-ink)" }}>Mapping edited by {mod.by} on <When at={mod.date} />; draft until compliance review.</div> : null}
-          {naRec ? <div style={{ background: "var(--surface-2)", borderRadius: 8, padding: "8px 12px", fontSize: ".8125rem", color: "var(--ink-2)" }}>Not applicable: {naRec.reason} ({naRec.by}, <When at={naRec.date} />)</div> : null}
+          {mod ? <div style={{ fontSize: "var(--type-body-sm-size)", color: "var(--warn-ink)" }}>Mapping edited by {mod.by} on <When at={mod.date} />; draft until compliance review.</div> : null}
+          {naRec ? <div style={{ background: "var(--surface-2)", borderRadius: 8, padding: "8px 12px", fontSize: "var(--type-body-sm-size)", color: "var(--ink-2)" }}>Not applicable: {naRec.reason} ({naRec.by}, <When at={naRec.date} />)</div> : null}
           {history || !whyCannotRequest() ? <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
             {history ? <button className="btn btn-ghost sm" onClick={() => openActivity(L, "fw-req", `${fwId}:${id}`, `${id} mappings`)} aria-label={`Activity of requirement ${id}`}><Icon name="log" />Activity</button> : null}
             {/* WS4, phase 4c: evidence for the requirement itself (an external auditor too, for their engagement's framework) */}
@@ -264,7 +273,7 @@ function ReqRow({ fwId, r }: { fwId: string; r: string[] }) {
                   <button className="btn btn-secondary sm" onClick={toggleNA}>Mark not applicable</button>
                 </div>
               )}
-              {err[id] ? <div role="alert" style={{ color: "var(--bad-ink)", fontSize: ".75rem", fontWeight: 600 }}>{err[id]}</div> : null}
+              {err[id] ? <div role="alert" style={{ color: "var(--bad-ink)", fontSize: "var(--type-label-md-size)", fontWeight: 600, display: "flex", gap: 5, alignItems: "center" }}><Icon name="alert" style={{ flex: "0 0 auto" }} /><span>{err[id]}</span></div> : null}
             </div>
           ) : null}
         </div>

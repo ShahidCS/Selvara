@@ -22,7 +22,7 @@ Reviewed against the demo build at http://localhost:3100 as `admin` (plus `viewe
 | E-9 | 🟢 Minor | Responsive | At 390px the KPI values wrap: "1 degraded" breaks over two lines and "Read-only" is split at the hyphen. | Use shorter values ("1" with the label "Degraded") or `white-space:nowrap` with a smaller figure size on narrow tiles. | features/integrations/IntegrationsModule.tsx:44,46 | fixed |
 | E-10 | 🟢 Minor | Hierarchy | On the connector page the Healthy chip sits in the actions row, out of line with the buttons (about 7px higher). The main column holds only one sentence, so most of the page is empty. | Move the health chip next to the title (status beside the record, as other record pages do), and put the last sync or health history in the main column, or let the details card span the full width. | features/integrations/ConnectorDetail.tsx:17,26-29 | fixed |
 
-## API, Webhooks & Custom Tests (`/ws/api`)
+## Developers (`/ws/api`)
 
 | ID | Severity | Area | Finding (what, where, seen how) | Recommendation (concrete fix) | File:line | Status |
 |---|---|---|---|---|---|---|

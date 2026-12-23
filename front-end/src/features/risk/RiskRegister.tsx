@@ -31,9 +31,12 @@ function Sel({ id, val, opts, label, set }: { id: keyof RiskFilter; val: string;
 type Risk = (typeof DATA.risks)[number];
 const COLS: DTColumn<Risk>[] = [
   { key: "id", header: "ID", nowrap: true, locked: true, width: 90, value: (r) => r.id, render: (r) => <span className="strong num">{r.id}</span> },
-  { key: "title", header: "Risk", locked: true, value: (r) => r.title, render: (r) => <span className="strong">{r.title}</span>,
-    sub: (r) => <>{r.cat}{r.parent ? ", parent " + r.parent.id : ""}{r.imported ? <>, <span style={{ color: "var(--accent-ink)", fontWeight: 600 }}>imported</span></> : null}</> },
-  { key: "team", header: "Team", width: 130, value: (r) => r.team, render: (r) => r.team },
+  { key: "title", header: "Risk", locked: true, value: (r) => r.title, render: (r) => <span className="strong">{r.title}</span> },
+  // one field per column (uniform row height): these three were a second line under the title. Category shows by default in place of Team (owner decision 2026-12-22); Team, Parent risk and Source are in the Columns menu, so Status stays in view at 1280px
+  { key: "cat", header: "Category", width: 130, value: (r) => r.cat, render: (r) => r.cat },
+  { key: "parent", header: "Parent risk", nowrap: true, width: 110, defaultHidden: true, emptyWhen: (r) => !r.parent, value: (r) => r.parent?.id || "", render: (r) => r.parent ? <span className="num">{r.parent.id}</span> : <span style={{ color: "var(--faint)" }}>—</span> },
+  { key: "source", header: "Source", width: 110, defaultHidden: true, emptyWhen: (r) => !r.imported, value: (r) => r.imported ? "Imported" : "", render: (r) => r.imported ? <span className="tag">Imported</span> : <span style={{ color: "var(--faint)" }}>—</span> },
+  { key: "team", header: "Team", width: 130, defaultHidden: true, value: (r) => r.team, render: (r) => r.team },
   // A3: Jurisdiction is in the Columns menu and the filters, so Status stays in view at 1280px
   { key: "jur", header: "Jurisdiction", width: 120, defaultHidden: true, value: (r) => r.jur, render: (r) => r.jur },
   { key: "inh", header: "Inherent", width: 110, value: (r) => sInh(r), render: (r) => <ScoreBars score={sInh(r)} /> },

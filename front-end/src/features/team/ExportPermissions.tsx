@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Chip, DataTable, Icon, RowActions, Skeleton, StatusChip } from "@/components/ui";
+import { Chip, DataTable, Icon, RowActions, Skeleton, StatusChip, IconAction } from "@/components/ui";
 import { LayerFoot, useLayer } from "@/hooks/useLayer";
 import { apiMessage, utcMin } from "@/components/kit/serverRequests";
 import { EXPORT_ROLE_LABEL, exportChange, rolesText } from "@/lib/exportPolicy";
@@ -18,7 +18,7 @@ export function ExportPermissions({ manage }: { manage: boolean }) {
   const v = useData(); const L = useLayer();
   const [cur, setCur] = useState<svc.ExportSettingsView | null>(null); const [err, setErr] = useState("");
   useEffect(() => { let on = true; svc.getExportSettings().then((x) => { if (on) { setCur(x); setErr(""); } }, (e) => { if (on) setErr(apiMessage(e, "Could not load the export permissions")); }); return () => { on = false; }; }, [v]);
-  if (err) return <p role="alert" style={{ color: "var(--bad-ink)" }}>{err}</p>;
+  if (err) return <p className="errmsg errmsg-inherit" role="alert"><Icon name="alert" /><span>{err}</span></p>;
   if (!cur) return <Skeleton />;
   const pending = cur.requests.filter((r) => r.status === "Pending" && r.kind === "widen");
   const relaxWaiting = cur.requests.some((r) => r.status === "Pending" && r.kind === "relax");
@@ -29,7 +29,7 @@ export function ExportPermissions({ manage }: { manage: boolean }) {
       <DataTable<svc.ExportModuleRow> id="export-permissions" label="Export permissions" rows={cur.modules} rowKey={(m) => m.id} sizes={[25]} columns={[
         { key: "name", header: "Module", locked: true, value: (m) => m.label, render: (m) => <span className="strong">{m.label}</span> },
         { key: "roles", header: "May export", value: (m) => rolesText(m.roles), render: (m) => <>{rolesText(m.roles)}{pending.some((r) => r.module === m.id) ? <> <Chip cls="warn" icon="clock">Widening waits for approval</Chip></> : null}</> },
-        ...(manage ? [{ key: "act", header: "Actions", render: (m: svc.ExportModuleRow) => <button type="button" className="btn btn-ghost sm" aria-label={`Change who may export ${m.label}`} onClick={() => L.openModal(`Who may export ${m.label}`, (close) => <EditRoles m={m} close={close} />)}><Icon name="edit" />Change</button> }] : []),
+        ...(manage ? [{ key: "act", header: "Actions", render: (m: svc.ExportModuleRow) => <IconAction icon="edit" label="Change" sm name={`Change who may export ${m.label}`} onClick={() => L.openModal(`Who may export ${m.label}`, (close) => <EditRoles m={m} close={close} />)} /> }] : []),
       ]} />
       <div className="sectitle" style={{ marginTop: 20 }}>Step-up before export</div>
       <p className="field help" style={{ margin: "0 0 12px" }}>These exports ask for a fresh code from the person&apos;s authenticator app or a passkey, every time. By default: personal data and the workspace&apos;s own configuration. Adding an export applies at once; taking one off needs a second company admin&apos;s approval.</p>
@@ -78,6 +78,7 @@ const FLAG_CHIP: Record<FlagStatus, [string, string]> = {
 };
 const FlagChip = ({ s }: { s: FlagStatus }) => <Chip cls={FLAG_CHIP[s][0]} icon={FLAG_CHIP[s][1]}>{FLAG_STATUS_TEXT[s]}</Chip>;
 const DECISIONS: FlagDecision[] = ["allow", "refuse", "block-person", "block-company"];
+const DASH = <span style={{ color: "var(--muted)" }}>—</span>;
 const valuesText = (n: number) => `${n} value${n === 1 ? "" : "s"}`;
 
 function FlaggedExports({ cur, manage }: { cur: svc.ExportSettingsView; manage: boolean }) {
@@ -93,11 +94,18 @@ function FlaggedExports({ cur, manage }: { cur: svc.ExportSettingsView; manage: 
         emptyText="No flagged exports. An export refused for a secret-looking value appears here for review."
         columns={[
           { key: "id", header: "Flag", locked: true, nowrap: true, value: (f) => f.id, render: (f) => <span className="strong">{f.id}</span> },
-          { key: "who", header: "Requested by", value: (f) => f.requestedBy, render: (f) => f.requestedBy, sub: (f) => utcMin(f.createdAt) },
-          { key: "export", header: "Export", value: (f) => f.datasetLabel, render: (f) => f.datasetLabel, sub: (f) => `Filters: ${f.filters}` },
-          { key: "found", header: "Found", value: (f) => f.count, render: (f) => `${valuesText(f.count)} that look like secrets`, sub: (f) => locationsText(f.locations, f.count, 3) },
+          { key: "who", header: "Requested by", value: (f) => f.requestedBy, render: (f) => f.requestedBy },
+          { key: "requestedOn", header: "Requested on", nowrap: true, value: (f) => f.createdAt, render: (f) => <span className="num">{utcMin(f.createdAt)}</span> },
+          { key: "export", header: "Export", value: (f) => f.datasetLabel, render: (f) => f.datasetLabel },
+          { key: "filters", header: "Filters", defaultHidden: true, value: (f) => f.filters, render: (f) => f.filters || DASH },
+          { key: "found", header: "Found", value: (f) => f.count, render: (f) => `${valuesText(f.count)} that look like secrets` },
+          { key: "where", header: "Where found", value: (f) => locationsText(f.locations, f.count, 3), render: (f) => locationsText(f.locations, f.count, 3) || DASH },
           { key: "status", header: "Status", value: (f) => FLAG_STATUS_TEXT[f.status], render: (f) => <FlagChip s={f.status} />,
-            sub: (f) => (f.decidedBy ? `${f.decidedBy}, ${utcMin(f.decidedAt ?? 0)}${f.status === "Allowed" && f.allowedUntil ? `; until ${utcMin(f.allowedUntil)}` : ""}${f.note ? `; ${f.note}` : ""}` : f.status.startsWith("Blocked") ? "Refused at once: no decision needed" : "") },
+            sub: (f) => (!f.decidedBy && f.status.startsWith("Blocked") ? "Refused at once: no decision needed" : "") },
+          { key: "decidedBy", header: "Decided by", value: (f) => f.decidedBy ?? "", emptyWhen: (f) => !f.decidedBy, render: (f) => f.decidedBy || DASH },
+          { key: "decidedOn", header: "Decided on", nowrap: true, defaultHidden: true, value: (f) => (f.decidedBy ? f.decidedAt ?? 0 : 0), emptyWhen: (f) => !f.decidedBy, render: (f) => (f.decidedBy ? <span className="num">{utcMin(f.decidedAt ?? 0)}</span> : DASH) },
+          { key: "allowedUntil", header: "Allowed until", nowrap: true, defaultHidden: true, value: (f) => (f.status === "Allowed" && f.allowedUntil ? f.allowedUntil : 0), emptyWhen: (f) => !(f.status === "Allowed" && f.allowedUntil), render: (f) => (f.status === "Allowed" && f.allowedUntil ? <span className="num">{utcMin(f.allowedUntil)}</span> : DASH) },
+          { key: "note", header: "Note", defaultHidden: true, value: (f) => (f.decidedBy ? f.note ?? "" : ""), emptyWhen: (f) => !(f.decidedBy && f.note), render: (f) => (f.decidedBy && f.note) || DASH },
           ...(manage ? [{ key: "act", header: "Actions", render: (f: svc.FlagRow) => (f.status !== "Pending" ? null : f.mine ? <span className="field help" style={{ margin: 0 }}>{OWN_FLAG}</span>
             : <RowActions of={f.id} actions={DECISIONS.map((k) => ({ label: FLAG_DECISIONS[k].label, name: `${FLAG_DECISIONS[k].label}: ${f.id}`, icon: k === "allow" ? "check" : "x", run: () => L.openModal(`${FLAG_DECISIONS[k].label}: ${f.id}`, (close) => <DecideFlag f={f} decision={k} close={close} />) }))} />) }] : []),
         ]} />
@@ -114,8 +122,9 @@ function FlaggedExports({ cur, manage }: { cur: svc.ExportSettingsView; manage: 
         columns={[
           { key: "name", header: "Person", locked: true, value: (p) => p.name, render: (p) => <span className="strong">{p.name}</span> },
           { key: "state", header: "Status", value: () => "Blocked", render: (p) => (p.liftPending ? <Chip cls="warn" icon="clock">Lifting waits for approval</Chip> : <Chip cls="bad" icon="x">Blocked</Chip>) },
-          { key: "by", header: "Blocked by", value: (p) => p.by, render: (p) => p.by, sub: (p) => utcMin(p.at) },
-          { key: "note", header: "Note", value: (p) => p.note ?? "", render: (p) => p.note ?? "" },
+          { key: "by", header: "Blocked by", value: (p) => p.by, render: (p) => p.by },
+          { key: "blockedOn", header: "Blocked on", nowrap: true, value: (p) => p.at, render: (p) => <span className="num">{utcMin(p.at)}</span> },
+          { key: "note", header: "Note", value: (p) => p.note ?? "", render: (p) => p.note || DASH },
           ...(manage ? [{ key: "act", header: "Actions", render: (p: svc.BlockedPerson) => (p.liftPending ? null : p.self ? <span className="field help" style={{ margin: 0 }}>This block is on your own exports: another company admin asks.</span>
             : <button type="button" className="btn btn-ghost sm" aria-label={`Lift block on ${p.name}`} onClick={() => lift("person", p)}><Icon name="unlock" />Lift block</button>) }] : []),
         ]} />
@@ -139,9 +148,9 @@ function DecideFlag({ f, decision, close }: { f: svc.FlagRow; decision: FlagDeci
     <div>
       <p style={{ margin: "0 0 6px" }}><strong>{f.datasetLabel} export by {f.requestedBy}</strong> <FlagChip s={f.status} /></p>
       <p className="field help" style={{ marginTop: 0 }}>{valuesText(f.count)} that look like secrets, in {locationsText(f.locations, f.count, 10)}. Filters: {f.filters}. The values are never shown here.</p>
-      <p style={{ margin: "0 0 10px", lineHeight: 1.5 }}>{what}</p>
+      <p style={{ margin: "0 0 10px", lineHeight: "var(--type-body-md-lh)" }}>{what}</p>
       <div className="field"><label htmlFor="xf-note">Note (optional)</label><textarea className="input" id="xf-note" data-focus rows={2} maxLength={300} value={note} onChange={(e) => { setNote(e.target.value); setErr(""); }} /></div>
-      <p className="field help" role="alert" style={{ color: "var(--bad-ink)", display: err ? "block" : "none" }}>{err}</p>
+      <p className="field help errmsg" role="alert" style={{ display: err ? "flex" : "none" }}><Icon name="alert" /><span>{err}</span></p>
       <LayerFoot>
         <button type="button" className="btn btn-secondary" onClick={close}>Cancel</button>
         <button type="button" className={`btn ${decision === "allow" ? "btn-primary" : "btn-danger"}`} disabled={busy} onClick={go}>{FLAG_DECISIONS[decision].label}</button>
@@ -162,9 +171,9 @@ function LiftBlock({ scope, p, close }: { scope: "person" | "company"; p?: svc.B
   };
   return (
     <div>
-      <p style={{ margin: "0 0 10px", lineHeight: 1.5 }}>{scope === "company" ? "When a second company admin approves, flagged exports go to review again instead of being refused at once." : `When a second company admin approves, ${p!.name}'s flagged exports go to review again instead of being refused at once.`} The block stays until then.</p>
+      <p style={{ margin: "0 0 10px", lineHeight: "var(--type-body-md-lh)" }}>{scope === "company" ? "When a second company admin approves, flagged exports go to review again instead of being refused at once." : `When a second company admin approves, ${p!.name}'s flagged exports go to review again instead of being refused at once.`} The block stays until then.</p>
       <div className="field"><label htmlFor="xf-lift">Why lift it? (at least {REASON_MIN} characters)</label><textarea className="input" id="xf-lift" data-focus rows={2} maxLength={300} value={reason} onChange={(e) => { setReason(e.target.value); setErr(""); }} /></div>
-      <p className="field help" role="alert" style={{ color: "var(--bad-ink)", display: err ? "block" : "none" }}>{err}</p>
+      <p className="field help errmsg" role="alert" style={{ display: err ? "flex" : "none" }}><Icon name="alert" /><span>{err}</span></p>
       <LayerFoot>
         <button type="button" className="btn btn-secondary" onClick={close}>Cancel</button>
         <button type="button" className="btn btn-primary" disabled={busy} onClick={go}>Ask for approval</button>
@@ -200,7 +209,7 @@ function EditRoles({ m, close }: { m: svc.ExportModuleRow; close: () => void }) 
       </fieldset>
       {added.length ? <div className="field"><label htmlFor="xp-reason">Why add {rolesText(added)}? (at least {REASON_MIN} characters)</label><textarea className="input" id="xp-reason" rows={2} maxLength={300} value={reason} onChange={(e) => { setReason(e.target.value); setErr(""); }} /></div> : null}
       <p className="field help" style={{ margin: "4px 0 0" }}>{added.length ? `Adding ${rolesText(added)} waits for a second company admin.` : ""}{removed.length ? ` Removing ${rolesText(removed)} applies at once.` : ""}</p>
-      <p className="field help" role="alert" style={{ color: "var(--bad-ink)", display: err ? "block" : "none" }}>{err}</p>
+      <p className="field help errmsg" role="alert" style={{ display: err ? "flex" : "none" }}><Icon name="alert" /><span>{err}</span></p>
       <LayerFoot>
         <button type="button" className="btn btn-secondary" onClick={close}>Cancel</button>
         <button type="button" className="btn btn-primary" disabled={busy} onClick={save}>{added.length ? "Ask for approval" : "Save"}</button>
@@ -244,7 +253,7 @@ function EditStepUp({ rows, close }: { rows: svc.StepUpRow[]; close: () => void 
       </fieldset>
       {removed.length ? <div className="field"><label htmlFor="su-reason">Why take {stepUpLabels(removed)} off? (at least {REASON_MIN} characters)</label><textarea className="input" id="su-reason" rows={2} maxLength={300} value={reason} onChange={(e) => { setReason(e.target.value); setErr(""); }} /></div> : null}
       <p className="field help" style={{ margin: "4px 0 0" }}>{added.length ? `Adding ${stepUpLabels(added)} applies at once.` : ""}{removed.length ? ` Taking ${stepUpLabels(removed)} off waits for a second company admin.` : ""}</p>
-      <p className="field help" role="alert" style={{ color: "var(--bad-ink)", display: err ? "block" : "none" }}>{err}</p>
+      <p className="field help errmsg" role="alert" style={{ display: err ? "flex" : "none" }}><Icon name="alert" /><span>{err}</span></p>
       <LayerFoot>
         <button type="button" className="btn btn-secondary" onClick={close}>Cancel</button>
         <button type="button" className="btn btn-primary" disabled={busy} onClick={save}>{removed.length ? "Ask for approval" : "Save"}</button>
@@ -268,7 +277,7 @@ function Decide({ r, decision, close }: { r: svc.ExportRequestRow; decision: "ap
       <p style={{ margin: "0 0 6px" }}><strong>{r.title}</strong></p>
       <p className="field help" style={{ marginTop: 0 }}>Requested by {r.requestedBy} on {utcMin(r.createdAt)}.</p>
       <div className="field"><label htmlFor="xd-reason">Reason (at least {REASON_MIN} characters)</label><textarea className="input" id="xd-reason" data-focus rows={3} maxLength={300} value={reason} onChange={(e) => { setReason(e.target.value); setErr(""); }} /></div>
-      <p className="field help" role="alert" style={{ color: "var(--bad-ink)", display: err ? "block" : "none" }}>{err}</p>
+      <p className="field help errmsg" role="alert" style={{ display: err ? "flex" : "none" }}><Icon name="alert" /><span>{err}</span></p>
       <LayerFoot>
         <button type="button" className="btn btn-secondary" onClick={close}>Cancel</button>
         <button type="button" className={`btn ${decision === "approve" ? "btn-primary" : "btn-danger"}`} disabled={busy} onClick={go}>{decision === "approve" ? "Approve" : "Reject"}</button>

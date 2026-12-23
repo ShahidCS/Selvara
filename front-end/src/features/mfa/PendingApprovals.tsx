@@ -21,7 +21,7 @@ export function DecisionForm({ title, verb, onSubmit, close, record }: { title: 
       {record ? <p style={{ margin: "0 0 8px", fontWeight: 600 }}>{record}</p> : null}
       <p style={{ margin: "0 0 8px" }}>{title}</p>
       <div className="field"><label htmlFor="dec-reason">Reason (at least 10 characters)</label><textarea className="input" id="dec-reason" data-focus rows={3} maxLength={300} value={reason} onChange={(e) => setReason(e.target.value)} aria-invalid={err} aria-describedby={err ? "dec-err" : undefined} /></div>
-      <p className="field help" id="dec-err" role="alert" style={{ color: "var(--bad-ink)", display: err ? "block" : "none" }}>Give a reason of at least 10 characters.</p>
+      <p className="field help errmsg" id="dec-err" role="alert" style={{ display: err ? "flex" : "none" }}><Icon name="alert" /><span>Give a reason of at least 10 characters.</span></p>
       <LayerFoot><button className="btn btn-secondary" onClick={close}>Cancel</button><button className={`btn ${verb === "Reject" || verb === "Deny" ? "btn-danger" : "btn-primary"}`} onClick={go}>{verb}</button></LayerFoot>
     </>
   );
@@ -52,11 +52,12 @@ export function PendingApprovals({ kinds, title = "Pending approval", subjectLab
     catch (e) { L.toast(sodMessage(e, "Could not withdraw the request"), false); }
   };
   if (!pending.length && !recent.length) return null;
+  const anyNamed = pending.concat(recent).some((a) => !!a.payload.approver);
   return (
     <div className="card" style={pending.length ? { borderLeft: "3px solid var(--warn-ink)" } : undefined}>
       <div className="c-head"><h2>{title}</h2><div className="r"><span className={`chip ${pending.length ? "warn" : "neutral"}`}><Icon name="alert" />{pending.length} awaiting approval</span></div></div>
       <div className="c-body flush" style={{ padding: 0 }}>
-        <Table cols={[{ t: "Request" }, { t: subjectLabel }, { t: "Details" }, { t: "Requested by" }, { t: "Approvals" }, { t: "Status" }, { t: "" }]}>
+        <Table cols={[{ t: "Request" }, { t: subjectLabel }, { t: "Details" }, { t: "Requested by" }, { t: "Requested on" }, { t: "Approvals" }, ...(anyNamed ? [{ t: "Named approver" }] : []), { t: "Status" }, { t: "" }]}>
           {pending.concat(recent).map((a) => {
             const mine = myRequest(a); const live = a.status === "Pending";
             const why = live ? whyCannotDecide(a) : null; const adminLocked = withdrawNeedsElevation(a) && !elev.active;
@@ -64,9 +65,11 @@ export function PendingApprovals({ kinds, title = "Pending approval", subjectLab
             return (
               <tr key={a.id}>
                 <td className="strong num" style={{ whiteSpace: "nowrap" }}>{a.id}</td><td>{a.subject || "—"}</td>
-                <td style={{ fontSize: ".75rem" }}>{handlerFor(a.kind)?.describe(a) || a.title}</td>
-                <td style={{ fontSize: ".75rem" }}>{a.requestedBy}<div style={{ fontSize: ".75rem", color: "var(--muted)" }}>{new Date(a.createdAt).toISOString().slice(0, 16).replace("T", " ")} UTC</div></td>
-                <td style={{ fontSize: ".75rem" }}>{a.approvals.length}/{a.needs}{named ? <div style={{ fontSize: ".75rem", color: "var(--muted)" }}>Named: {named}</div> : null}</td>
+                <td style={{ fontSize: "var(--type-caption-size)" }}>{handlerFor(a.kind)?.describe(a) || a.title}</td>
+                <td style={{ fontSize: "var(--type-caption-size)" }}>{a.requestedBy}</td>
+                <td className="num" style={{ fontSize: "var(--type-caption-size)", whiteSpace: "nowrap" }}>{new Date(a.createdAt).toISOString().slice(0, 16).replace("T", " ")} UTC</td>
+                <td style={{ fontSize: "var(--type-caption-size)" }}>{a.approvals.length}/{a.needs}</td>
+                {anyNamed ? <td style={{ fontSize: "var(--type-caption-size)" }}>{named || "—"}</td> : null}
                 <td>{live ? <Chip cls="warn" icon="clock">Pending, expires in {hoursLeft(a)} h</Chip> : <Chip cls={a.status === "Approved" ? "ok" : "neutral"} icon={a.status === "Approved" ? "check" : "x"}>{a.status}</Chip>}</td>
                 <td className="r" style={{ whiteSpace: "nowrap" }}>
                   {live ? (mine ? (

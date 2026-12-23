@@ -88,6 +88,8 @@ jobs:
           attestations: ${{ vars.ATTESTATIONS_ENABLED }}
           cosign: ${{ vars.COSIGN_ENABLED }}
           api-mode: ${{ vars.API_MODE }}
+          # EX-04: REST upload, no Vercel CLI with the token; VERCEL_UPLOAD_CLI=true is the break-glass fallback.
+          upload: ${{ vars.VERCEL_UPLOAD_CLI == 'true' && 'cli' || 'rest' }}
 
   publish:
     name: Publish GitHub Release

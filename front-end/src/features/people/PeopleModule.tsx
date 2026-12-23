@@ -1,4 +1,4 @@
-import { Chip, DataTable, Icon, KpiStrip, KpiTile, Page, type DTColumn, Avatar } from "@/components/ui";
+import { Chip, DataTable, Icon, KpiStrip, KpiTile, Page, type DTColumn, Avatar, IconAction } from "@/components/ui";
 import { DATA } from "@/lib/data";
 import { useApp, useData, useModState } from "@/lib/store";
 import { canManagePeople, whyCannotRequestMfaReset } from "@/services/people";
@@ -36,7 +36,7 @@ function PeopleList() {
     { key: "name", header: "Name", value: (p) => p.name, locked: true, render: (p) => <span className="person"><Avatar name={p.name} /><span className="strong">{p.name}</span></span> },
     { key: "role", header: "Role", value: (p) => p.role, render: (p) => p.role },
     { key: "dept", header: "Department", value: (p) => p.dept, render: (p) => p.dept },
-    { key: "device", header: "Device", value: (p) => p.device, render: (p) => p.device === "Not connected" ? <span style={{ color: "var(--muted)", fontSize: ".75rem" }}>Not connected</span> : <DeviceChip d={p.device} /> },
+    { key: "device", header: "Device", value: (p) => p.device, render: (p) => p.device === "Not connected" ? <span style={{ color: "var(--muted)", fontSize: "var(--type-caption-size)" }}>Not connected</span> : <DeviceChip d={p.device} /> },
     { key: "mfa", header: "MFA", value: (p) => (p.mfa ? "Enrolled" : "Not enrolled"), render: (p) => (p.mfa ? <Chip cls="ok" icon="check">Enrolled</Chip> : <Chip cls="neutral" icon="dot">Not enrolled</Chip>) },
     { key: "act", header: "Actions", align: "end", locked: true, render: (p) => (canAct ? (
       <button className="btn btn-ghost sm" data-tour="people-reset-mfa" disabled={!!resetWhy || !p.mfa || !!sodReason("self-service MFA reset is not allowed, ask another admin", p.name)} title={resetWhy || sodReason("self-service MFA reset is not allowed, ask another admin", p.name) || (p.mfa ? undefined : "Not enrolled in MFA, so there is nothing to reset.")} aria-label={`Reset MFA for ${p.name}`} onClick={() => resetMfa(p.id)}><Icon name="refresh" />Reset MFA</button>
@@ -60,7 +60,7 @@ function PeopleList() {
             <button className="tab" role="tab" aria-selected={view === "People"} onClick={() => setV("People")}>People &amp; devices</button>
             <button className="tab" role="tab" aria-selected={view === "Access"} onClick={() => setV("Access")}>Access grants</button>
           </div>
-          {canAct ? <button className="btn btn-secondary sm" data-tour="people-add" style={{ marginLeft: "auto" }} onClick={() => go("/ws/people/new")}><Icon name="plus" />Add contractor</button> : null}
+          {canAct ? <span style={{ marginLeft: "auto" }}><IconAction icon="plus" label="Add contractor" sm tour="people-add" onClick={() => go("/ws/people/new")} /></span> : null}
         </div>
         <div className="c-body flush scroll" style={{ padding: 0 }} id="pplBody">
           {view === "People" ? (

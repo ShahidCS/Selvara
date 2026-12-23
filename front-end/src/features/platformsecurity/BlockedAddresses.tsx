@@ -30,7 +30,7 @@ export function BlockedAddresses() {
                 <tr key={r.ip}>
                   <td className="strong num">{r.ip}</td>
                   <td>{r.level >= LEVEL_LABEL.length ? <Chip cls="bad" icon="alert">{LEVEL_LABEL[r.level - 1]}</Chip> : <Chip cls="warn" icon="clock">{LEVEL_LABEL[r.level - 1]}</Chip>}</td>
-                  <td className="num" style={{ fontSize: ".75rem" }}>{fmt(r.until)}</td>
+                  <td className="num" style={{ fontSize: "var(--type-caption-size)" }}>{fmt(r.until)}</td>
                   <td className="num">{r.blocks}</td>
                   <td className="r">{isSuper ? <button className="btn btn-ghost sm" disabled={gate.locked} title={gate.title} aria-label={`Lift block: ${r.ip}`} onClick={() => L.openModal(`Lift block on ${r.ip}`, (close) => <Lift ip={r.ip} close={close} />)}><Icon name="unlock" />Lift block</button> : null}</td>
                 </tr>
@@ -39,9 +39,9 @@ export function BlockedAddresses() {
           </div>
         )}
         {!isSuper ? <p className="field help" style={{ margin: 0 }}>Read-only for your role: only a platform super admin can lift a block.</p> : null}
-        <h4 style={{ margin: "8px 0 0", fontSize: ".8125rem" }}>Address reputation</h4>
+        <h4 style={{ margin: "8px 0 0", fontSize: "var(--type-body-sm-size)" }}>Address reputation</h4>
         <p className="field help" style={{ margin: 0 }}>Hosting, VPN and proxy networks are blocked after {thresholdFor(REPUTATION[0].prefix + "1")} failures instead of {IP_POLICY.THRESHOLD}, and always get the extra check before a sign-in. In production this list comes from an IP intelligence feed; here the ranges are synthetic.</p>
-        <ul style={{ margin: 0, paddingLeft: 18, fontSize: ".8125rem" }}>{REPUTATION.map((r) => <li key={r.prefix}>{r.label}</li>)}</ul>
+        <ul style={{ margin: 0, paddingLeft: 18, fontSize: "var(--type-body-sm-size)" }}>{REPUTATION.map((r) => <li key={r.prefix}>{r.label}</li>)}</ul>
       </div>
     </section>
   );
@@ -59,7 +59,7 @@ function Lift({ ip, close }: { ip: string; close: () => void }) {
   return (
     <>
       <div className="field"><label htmlFor="ipb-reason">Reason (at least {LIFT_REASON_MIN} characters)</label><textarea className="input" id="ipb-reason" data-focus rows={3} maxLength={300} style={{ resize: "vertical" }} placeholder="Who asked, how you verified them, the ticket" value={reason} onChange={(e) => { setReason(e.target.value); setErr(""); }} aria-invalid={!!err} aria-describedby={err ? "ipb-err" : undefined} /></div>
-      <p className="field help" id="ipb-err" role="alert" style={{ color: "var(--bad-ink)", display: err ? "block" : "none" }}>{err}</p>
+      <p className="field help errmsg" id="ipb-err" role="alert" style={{ display: err ? "flex" : "none" }}><Icon name="alert" /><span>{err}</span></p>
       <p className="field help">The address can try again at once and its next block starts at {LEVEL_LABEL[0]}. Recorded in the admin log with your elevation ticket.</p>
       <LayerFoot><button className="btn btn-secondary" onClick={close}>Cancel</button><button className="btn btn-primary" disabled={busy} onClick={go}><Icon name="unlock" />Lift block</button></LayerFoot>
     </>

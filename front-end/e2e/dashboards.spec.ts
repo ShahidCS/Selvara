@@ -58,6 +58,10 @@ test("frameworks: the library is a table, a framework is a page with requirement
   await expect(table.locator("tbody tr")).toHaveCount(all);
 
   // the scope toggle (in the row's More actions menu, A3) works on its own and does not open the row
+  // at 1280 the Scope column starts hidden (the register never scrolls sideways): show it from the Columns menu
+  await p.getByRole("button", { name: "Columns" }).click();
+  await p.getByRole("menuitemcheckbox", { name: "Scope" }).click();
+  await p.getByRole("menuitem", { name: "Done" }).click();
   const scopeCell = table.locator("tbody tr").first().locator("td[data-k='scope']");
   const before = await scopeCell.innerText();
   await table.getByRole("button", { name: /^More actions for / }).first().click();

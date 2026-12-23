@@ -1,4 +1,4 @@
-import { DataTable, Icon, KpiStrip, KpiTile, Page, StatusChip, type DTColumn } from "@/components/ui";
+import { DataTable, Icon, KpiStrip, KpiTile, Page, StatusChip, type DTColumn, IconAction } from "@/components/ui";
 import { useApp, useData } from "@/lib/store";
 import { useLayer } from "@/hooks/useLayer";
 import { wsLog } from "@/lib/audit";
@@ -49,7 +49,7 @@ function BillingOverview() {
     { key: "period", header: "Period", value: (iv) => iv.period, render: (iv) => <span style={{ color: "var(--muted)" }}>{iv.period}</span> },
     { key: "amount", header: "Amount", value: (iv) => iv.amount, align: "end", render: (iv) => <span className="num">{money(iv.amount)}</span> },
     { key: "status", header: "Status", value: (iv) => iv.status, render: (iv) => <StatusChip s={iv.status} /> },
-    { key: "act", header: "Actions", align: "end", locked: true, render: (iv) => <button className="btn btn-ghost sm" aria-label={`Download invoice ${iv.id}`} onClick={() => download(iv.id)}><Icon name="download" />Download</button> },
+    { key: "act", header: "Actions", align: "end", locked: true, render: (iv) => <IconAction icon="download" label="Download" sm name={`Download invoice ${iv.id}`} onClick={() => download(iv.id)} /> },
   ];
   return (
     <Page mod="billingws" acts={manage ? <button className="btn btn-secondary" data-tour="billingws-plan" onClick={openPlan}>Manage plan</button> : undefined}>
@@ -68,9 +68,9 @@ function BillingOverview() {
                   const p = Math.min(100, Math.round(u.used / u.limit * 100));
                   return (
                     <div key={u.k}>
-                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", fontSize: ".8125rem", marginBottom: 6 }}>
+                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", fontSize: "var(--type-body-sm-size)", marginBottom: 6 }}>
                         <span style={{ color: "var(--ink-2)", fontWeight: 500 }}>{u.k}</span>
-                        <span className="num" style={{ color: "var(--muted)", fontSize: ".78125rem" }}>{num(u.used)}{u.unit} / {num(u.limit)}{u.unit} · {p}%</span>
+                        <span className="num" style={{ color: "var(--muted)", fontSize: "var(--type-body-sm-size)" }}>{num(u.used)}{u.unit} / {num(u.limit)}{u.unit} · {p}%</span>
                       </div>
                       <Meter used={u.used} limit={u.limit} label={`${u.k} used`} />
                     </div>

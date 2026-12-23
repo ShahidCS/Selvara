@@ -64,7 +64,7 @@ export function FwAdd({ onAdded }: { onAdded: (id: string) => void }) {
       {rows.length ? (
         <>
           <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center", marginTop: 4 }}>
-            <strong style={{ fontSize: ".8125rem" }}>{mappedN} of {rows.length} requirements map to existing control domains</strong>
+            <strong style={{ fontSize: "var(--type-body-sm-size)" }}>{mappedN} of {rows.length} requirements map to existing control domains</strong>
             <Chip cls={cov >= 80 ? "ok" : cov >= 50 ? "warn" : "bad"}>{cov}% covered</Chip>
           </div>
           <div className="scroll" style={{ maxHeight: 220, border: "1px solid var(--line)", borderRadius: 8, marginTop: 8 }}>

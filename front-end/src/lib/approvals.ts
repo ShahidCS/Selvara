@@ -22,10 +22,11 @@ const nextId = (() => { let n = 100; return () => "AP-" + (++n); })();
 export interface NewApproval { kind: string; title: string; subject?: string; payload?: Record<string, unknown>; needs?: 1 | 2; approverRoles: string[]; forbid?: unknown[]; ttlHours?: number; ticket?: string; domain?: "ws" | "admin" }
 export function requestApproval(o: NewApproval): Approval {
   const me = getActor();
+  const now = Date.now(); // read once: two reads could straddle a millisecond and lengthen the window
   const a: Approval = {
     id: nextId(), kind: o.kind, title: o.title, subject: o.subject, requestedBy: me.name, requestedByRole: me.roleName, payload: o.payload || {},
     needs: o.needs || 1, approverRoles: o.approverRoles, forbid: (o.forbid || []).map(String), approvals: [], status: "Pending",
-    createdAt: Date.now(), expiresAt: Date.now() + (o.ttlHours ?? 24) * 3600_000, ticket: o.ticket, domain: o.domain || "ws",
+    createdAt: now, expiresAt: now + (o.ttlHours ?? 24) * 3600_000, ticket: o.ticket, domain: o.domain || "ws",
   };
   approvals.set((s) => ({ list: [a, ...s.list] }));
   audit(a, "requested", `${a.title} (${a.id})`); bumpData(); return a;

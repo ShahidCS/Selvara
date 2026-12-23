@@ -34,14 +34,15 @@ export function ApiErasures({ s }: { s: ElevationState }) {
         <div className="r">{s.canElevate ? <button className="btn btn-secondary sm" disabled={!!lock} title={lock} onClick={() => L.openModal("Ask to erase an account", (close) => <Ask close={close} />)}><Icon name="plus" />Ask to erase</button> : null}</div></div>
       <div className="c-body" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
         <p className="field help" style={{ margin: 0 }}>Erasure on request (GDPR Art. 17). A second super admin approves in Platform requests; the account is then blocked at once and erased after 14 days, unless cancelled. Erasing removes the sign-in account&apos;s data, credentials and sessions, replaces the person&apos;s name with a pseudonym in audit entries and workspace records, and removes their email and client addresses. Audit entries written before migration 0014 are kept, restricted, until their retention ends.</p>
-        {err ? <p role="alert" style={{ margin: 0, color: "var(--bad-ink)" }}>{err}</p> : !rows ? <Skeleton /> : !rows.length ? <Empty compact icon="shieldcheck" title="No erasures" /> : (
+        {err ? <p className="errmsg errmsg-inherit" role="alert" style={{ margin: 0 }}><Icon name="alert" /><span>{err}</span></p> : !rows ? <Skeleton /> : !rows.length ? <Empty compact icon="shieldcheck" title="No erasures" /> : (
           <div style={{ margin: "0 -16px" }}>
-            <Table cols={[{ t: "Person" }, { t: "Status" }, { t: "Erased after" }, { t: "Ticket" }, { t: "" }]}>
+            <Table cols={[{ t: "Person" }, { t: "Email" }, { t: "Status" }, { t: "Erased after" }, { t: "Ticket" }, { t: "" }]}>
               {rows.map((x) => (
                 <tr key={x.userId + x.scheduledAt}>
-                  <td><div className="strong">{x.person}</div><div className="field help" style={{ margin: 0 }}>{x.email}</div></td>
+                  <td className="strong">{x.person}</td>
+                  <td>{x.email}</td>
                   <td>{x.status === "Completed" ? <Chip cls="ok" icon="check">Erased</Chip> : x.status === "Cancelled" ? <Chip cls="" icon="x">Cancelled</Chip> : x.status === "Completing" ? <Chip cls="warn" icon="refresh" title="Being erased: it can no longer be cancelled">Completing</Chip> : x.due ? <Chip cls="warn" icon="alert">Due</Chip> : <Chip cls="warn" icon="clock">Blocked, waiting</Chip>}</td>
-                  <td className="num" style={{ fontSize: ".75rem" }}>{x.status === "Completed" && x.completedAt ? `done ${utcMin(x.completedAt)}` : x.status === "Completing" && x.completing ? `started ${utcMin(x.completing.at)}` : utcMin(x.dueAt)}</td>
+                  <td className="num" style={{ fontSize: "var(--type-caption-size)" }}>{x.status === "Completed" && x.completedAt ? `done ${utcMin(x.completedAt)}` : x.status === "Completing" && x.completing ? `started ${utcMin(x.completing.at)}` : utcMin(x.dueAt)}</td>
                   <td className="num">{x.ticket}</td>
                   <td className="r">{s.canElevate && x.status === "Scheduled" ? (
                     <div className="btngrp" style={{ justifyContent: "flex-end" }}>
@@ -77,7 +78,7 @@ function Ask({ close }: { close: () => void }) {
       <div className="field"><label htmlFor="era-email">The person&apos;s email address</label><input className="input" id="era-email" data-focus type="email" maxLength={254} autoComplete="off" value={email} onChange={(e) => { setEmail(e.target.value); setErr(""); }} /></div>
       <div className="field"><label htmlFor="era-reason">Reason (at least {MIN} characters)</label><textarea className="input" id="era-reason" rows={3} maxLength={300} style={{ resize: "vertical" }} placeholder="Who asked, how you verified them" value={reason} onChange={(e) => { setReason(e.target.value); setErr(""); }} /></div>
       <div className="field"><label htmlFor="era-ticket">Ticket</label><input className="input num" id="era-ticket" maxLength={12} placeholder="PRIV-123" value={ticket} onChange={(e) => { setTicket(e.target.value); setErr(""); }} /></div>
-      <p className="field help" role="alert" style={{ color: "var(--bad-ink)", display: err ? "block" : "none" }}>{err}</p>
+      <p className="field help errmsg" role="alert" style={{ display: err ? "flex" : "none" }}><Icon name="alert" /><span>{err}</span></p>
       <p className="field help">The person must have left every company first. Once a second super admin approves, the account is blocked at once and erased after 14 days.</p>
       <LayerFoot><button className="btn btn-secondary" onClick={close}>Cancel</button><button className="btn btn-primary" disabled={busy} onClick={go}>Ask to erase</button></LayerFoot>
     </>
@@ -95,7 +96,7 @@ function Cancel({ x, close }: { x: Erasure; close: () => void }) {
   return (
     <>
       <div className="field"><label htmlFor="era-cancel">Reason (at least {MIN} characters)</label><textarea className="input" id="era-cancel" data-focus rows={3} maxLength={300} style={{ resize: "vertical" }} placeholder="For example: the person withdrew the request" value={reason} onChange={(e) => { setReason(e.target.value); setErr(""); }} aria-invalid={!!err} aria-describedby={err ? "era-cerr" : undefined} /></div>
-      <p className="field help" id="era-cerr" role="alert" style={{ color: "var(--bad-ink)", display: err ? "block" : "none" }}>{err}</p>
+      <p className="field help errmsg" id="era-cerr" role="alert" style={{ display: err ? "flex" : "none" }}><Icon name="alert" /><span>{err}</span></p>
       <p className="field help">The account is unblocked at once. Recorded in the platform audit log.</p>
       <LayerFoot><button className="btn btn-secondary" onClick={close}>Keep scheduled</button><button className="btn btn-primary" disabled={busy} onClick={go}>Cancel the erasure</button></LayerFoot>
     </>
@@ -107,7 +108,7 @@ function EraseSummary({ x }: { x: Erasure }) {
   return (
     <>
       <p style={{ margin: "0 0 8px" }}>This erases <strong>{x.person}</strong> ({x.email}) for good. It cannot be undone.</p>
-      <ul style={{ margin: "0 0 8px", paddingLeft: 18, lineHeight: 1.55 }}>
+      <ul style={{ margin: "0 0 8px", paddingLeft: 18, lineHeight: "var(--type-body-md-lh)" }}>
         <li>Their sign-in account, credentials and sessions are removed. The account stays blocked.</li>
         <li>Their name is replaced with the pseudonym <strong>{x.pseudonym}</strong> in audit entries and workspace records.</li>
         <li>Their email and client addresses are removed.</li>

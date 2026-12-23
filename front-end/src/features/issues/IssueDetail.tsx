@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { ExplainCard } from "@/components/kit/ExplainCard";
 import { explainIssue } from "@/lib/insights";
-import { Empty, Icon, Page, Stepper, StatusChip, When } from "@/components/ui";
+import { Empty, Icon, Page, Stepper, StatusChip, When, IconAction } from "@/components/ui";
 import { useLayer } from "@/hooks/useLayer";
 import { bumpData, useApp, useData } from "@/lib/store";
 import { useGo } from "@/lib/route";
@@ -42,9 +42,9 @@ export function IssueDetail({ id }: { id: string }) {
   const step = Math.max(0, svc.ISSUE_STATUSES.indexOf(i.status));
 
   return (
-    <Page title={i.title} sub={`${i.id}, owner ${i.owner}`} back={back} acts={<>
+    <Page title={i.title} rid={i.id} back={back} acts={<>
       <StatusChip s={i.sev} /><StatusChip s={i.status} />
-      <button className="btn btn-ghost" {...dis(writeWhy)} onClick={() => go(`/ws/issues/${encodeURIComponent(id)}/edit`)}><Icon name="edit" />Edit</button>
+      <IconAction icon="edit" label="Edit" {...dis(writeWhy)} onClick={() => go(`/ws/issues/${encodeURIComponent(id)}/edit`)} />
       <button className="btn btn-ghost" {...dis(delWhy)} onClick={() => openDelete(L, id, () => go("/ws/issues"))}><Icon name="trash" />Delete</button>
     </>}>
       <RecordTabs kind="issue" id={i.id} stamps={stampsOf("issue", i, API_ON)}>
@@ -52,7 +52,7 @@ export function IssueDetail({ id }: { id: string }) {
         {pend ? (
           <div className="card" style={{ background: "var(--warn-bg)", borderColor: "var(--warn-ink)", marginBottom: 12 }} role="alert"><div className="c-body" style={{ padding: 12 }}>
             <div style={{ fontWeight: 600 }}><Icon name="clock" /> Closure awaiting verification</div>
-            <div style={{ fontSize: ".78125rem", color: "var(--muted)", margin: "3px 0 8px" }}>Proposed by {pend.requestedBy}: {i.closure?.note}</div>
+            <div style={{ fontSize: "var(--type-body-sm-size)", color: "var(--muted)", margin: "3px 0 8px" }}>Proposed by {pend.requestedBy}: {i.closure?.note}</div>
             <div className="btngrp">
               <button className="btn btn-primary btn-decide sm" {...dis(verifyWhy)} onClick={() => openDecideClosure(L, id, "verify")}><Icon name="check" />Verify and close</button>
               <button className="btn btn-secondary sm" {...dis(verifyWhy)} onClick={() => openDecideClosure(L, id, "reject")}><Icon name="x" />Reject</button>
@@ -69,8 +69,8 @@ export function IssueDetail({ id }: { id: string }) {
                 <Stepper label="Issue progress" steps={STEPS} current={step} overdue={/Overdue/.test(i.due) && i.status !== "Closed"} futureLabel="Next" />
                 {/* the current status is a state, not a button; only the other statuses are offered as moves */}
                 <div className="btngrp" style={{ marginTop: 12, alignItems: "center" }}>
-                  <span style={{ fontSize: ".8125rem", color: "var(--muted)" }}>Status</span> <StatusChip s={i.status} />
-                  <span style={{ fontSize: ".8125rem", color: "var(--muted)", marginLeft: 8 }}>Move to</span>
+                  <span style={{ fontSize: "var(--type-body-sm-size)", color: "var(--muted)" }}>Status</span> <StatusChip s={i.status} />
+                  <span style={{ fontSize: "var(--type-body-sm-size)", color: "var(--muted)", marginLeft: 8 }}>Move to</span>
                   {svc.ISSUE_STATUSES.filter((s) => s !== i.status).map((s) => {
                     const toClosed = s === "Closed" && high;
                     const why = toClosed ? proposeWhy : pend ? "A closure is awaiting verification." : writeWhy;
@@ -87,8 +87,8 @@ export function IssueDetail({ id }: { id: string }) {
                 <ol aria-label="Progress notes, newest first" style={{ listStyle: "none", margin: 0, padding: 0, display: "flex", flexDirection: "column", gap: 8 }}>
                   {i.notes.slice().reverse().map((n: { at: number; by: string; text: string }, k: number) => (
                     <li key={`${n.at}-${k}`} style={{ borderLeft: "2px solid var(--line)", paddingLeft: 10 }}>
-                      <div style={{ fontSize: ".75rem", color: "var(--muted)" }}>{n.by}, <When at={n.at} /></div>
-                      <div style={{ fontSize: ".8125rem", whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{n.text}</div>
+                      <div style={{ fontSize: "var(--type-caption-size)", color: "var(--muted)" }}>{n.by}, <When at={n.at} /></div>
+                      <div style={{ fontSize: "var(--type-body-sm-size)", whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{n.text}</div>
                     </li>
                   ))}
                 </ol>
@@ -108,7 +108,7 @@ export function IssueDetail({ id }: { id: string }) {
                   <span style={t.done ? { textDecoration: "line-through", color: "var(--muted)" } : undefined}>{t.text}</span>
                 </label>
               )) : <Empty compact icon="issues" title="No tasks yet" />}
-              <button className="btn btn-ghost sm" {...dis(writeWhy)} onClick={() => openAddTask(L, id)}><Icon name="plus" />Add task</button>
+              <IconAction icon="plus" label="Add task" sm {...dis(writeWhy)} onClick={() => openAddTask(L, id)} />
             </div></div>
           </div>
 
@@ -121,13 +121,13 @@ export function IssueDetail({ id }: { id: string }) {
             </div></div>
             <div className="card"><div className="c-head"><h2>Linked controls &amp; risks</h2></div><div className="c-body">
               <div className="btngrp" style={{ marginBottom: 8 }}>
-                {i.linkedControls.length + i.linkedRisks.length === 0 ? <span style={{ color: "var(--muted)", fontSize: ".8125rem" }}>Nothing linked</span> : null}
+                {i.linkedControls.length + i.linkedRisks.length === 0 ? <span style={{ color: "var(--muted)", fontSize: "var(--type-body-sm-size)" }}>Nothing linked</span> : null}
                 {i.linkedControls.map((c: string) => <button key={"c" + c} className="fchip" onClick={() => go(`/ws/controls/${encodeURIComponent(c)}`)}><Icon name="controls" />{c}</button>)}
                 {i.linkedRisks.map((r: string) => <button key={"r" + r} className="fchip" onClick={() => openRisk(r)}><Icon name="risk" />{r}</button>)}
               </div>
               <div className="btngrp">
-                <button className="btn btn-ghost sm" {...dis(writeWhy)} onClick={() => openLink(L, id, "control")}><Icon name="controls" />Link control</button>
-                <button className="btn btn-ghost sm" {...dis(writeWhy)} onClick={() => openLink(L, id, "risk")}><Icon name="risk" />Link risk</button>
+                <IconAction icon="controls" label="Link control" sm {...dis(writeWhy)} onClick={() => openLink(L, id, "control")} />
+                <IconAction icon="risk" label="Link risk" sm {...dis(writeWhy)} onClick={() => openLink(L, id, "risk")} />
               </div>
             </div></div>
           </aside>

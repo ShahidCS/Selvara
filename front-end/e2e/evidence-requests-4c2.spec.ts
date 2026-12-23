@@ -55,7 +55,7 @@ test("an auditor's duplicate request joins the open one, and the earlier due dat
   await expect(p.locator("#toast")).toContainText(`you joined ${er}`);
   await p.waitForURL(new RegExp(`/ws/evidence/${er}$`));
   await expect(heading(p)).toHaveText(/^Evidence for GOV-1 /);
-  await expect(p.getByRole("main")).toContainText("requested by Jordan Avery, assigned to Priya Nair");
+  await expect(p.getByRole("main")).toContainText("Requested by Jordan Avery, assigned to Priya Nair");
   await expect(p.getByTestId("er-due").locator("time")).toHaveAttribute("datetime", earlier);
   await expect(p.getByTestId("er-co")).toContainText("Morgan Blake");
   await expect(p.getByTestId("er-co")).toContainText(AUDITOR_NOTE);
@@ -94,7 +94,7 @@ test("an auditor requests evidence for the engagement itself; the assignee submi
   await nextPush(p, "/ws/evidence");
   await p.getByRole("tab", { name: "Requests" }).click();
   const row = p.getByRole("table", { name: "Evidence requests" }).locator("tbody tr", { hasText: er });
-  await expect(row.getByTestId("er-row-engagement")).toContainText("Engagement AUD-01");
+  await expect(row.getByTestId("er-row-engagement")).toContainText("AUD-01");
 
   // the assignee submits a file
   await switchTo(p, "Priya Nair");

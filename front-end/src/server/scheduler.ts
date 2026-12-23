@@ -1,7 +1,9 @@
 /* Server-only. The scheduler (DECISIONS.md "Role journeys review" item 9; ROLE_JOURNEYS_REVIEW.md section 13.4; migration 0036).
-   - One Vercel cron calls GET /api/cron/tick every hour with "Authorization: Bearer <CRON_SECRET>" (the purge job's secret and check). Without
+   - One Vercel cron calls GET /api/cron/tick with "Authorization: Bearer <CRON_SECRET>" (the purge job's secret and check): once a day at
+     04:07 UTC while Vercel is on the Hobby plan, which allows daily cron jobs only (exception EX-11), every hour on a paid plan. Without
      CRON_SECRET (at least 32 characters) it answers 503 and nothing runs; a wrong secret gets 403.
-   - Each tick runs the hourly jobs, and the daily jobs in the tick of DAILY_HOUR_UTC. Every job is idempotent: what it records or sends is
+   - Each tick runs the hourly jobs, and the daily jobs in the tick of DAILY_HOUR_UTC, so a daily schedule must fire in that hour (the test
+     in scheduler.test.ts reads vercel.json). Every job is idempotent: what it records or sends is
      stamped (a `job-stamp` workspace record per thing and stage, or the record's own state), so a second run, or a run the next hour after a
      failed one, sends nothing twice.
    - A company's jobs run inside that company (its own context and row level security, as any request), each job in its own unit of work: a
@@ -233,7 +235,7 @@ export async function runTick(d: Deps, only?: string[]): Promise<TickResult> {
 }
 const isoHour = (at: number) => new Date(at).toISOString().slice(0, 13) + ":00Z";
 
-/** GET cron/tick: Vercel Cron, hourly, authenticated by CRON_SECRET only (no cookie, no origin), as the purge job. */
+/** GET cron/tick: Vercel Cron (daily on the Hobby plan, hourly on a paid one), authenticated by CRON_SECRET only (no cookie, no origin), as the purge job. */
 export async function cronTick(d: Deps, r: { headers: Record<string, string | undefined> }) {
   const secret = cronSecretOf(d);
   if (secret.length < 32) return { status: 503, body: { error: "The scheduler is not configured." } };

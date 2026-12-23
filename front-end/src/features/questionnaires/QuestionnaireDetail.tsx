@@ -1,4 +1,4 @@
-import { Chip, Empty, Icon, KpiStrip, KpiTile, Page, Ring, StatusChip } from "@/components/ui";
+import { Chip, Empty, Icon, KpiStrip, KpiTile, Page, Ring, StatusChip, ExportMenu, IconAction } from "@/components/ui";
 import { parseDay } from "@/lib/grcSod";
 import { useLayer } from "@/hooks/useLayer";
 import { DATA } from "@/lib/data";
@@ -38,7 +38,7 @@ export function WhatsMissing({ q, g, onDraft, draftWhy }: { q: any; g: Questionn
       <ul style={{ listStyle: "none", margin: 0, padding: 0 }} aria-label="Questions that still need an answer">
         {shown.map((m) => (
           <li key={m.n} style={{ display: "flex", gap: 8, alignItems: "baseline", flexWrap: "wrap", padding: "6px 0", borderTop: m.n === shown[0].n ? undefined : "1px solid var(--line)" }}>
-            <button type="button" className="linkbtn" style={{ flex: "1 1 240px", minWidth: 0, textAlign: "start" }} onClick={() => jumpTo(m.n)}><span className="num" style={{ color: "var(--muted)", fontSize: ".75rem" }}>Q{m.n}</span> {text(m.n)}</button>
+            <button type="button" className="linkbtn" style={{ flex: "1 1 240px", minWidth: 0, textAlign: "start" }} onClick={() => jumpTo(m.n)}><span className="num" style={{ color: "var(--muted)", fontSize: "var(--type-caption-size)" }}>Q{m.n}</span> {text(m.n)}</button>
             <Chip cls={m.why === "na-note" ? "warn" : "bad"} icon="alert">{MISSING_TEXT[m.why]}</Chip>
           </li>
         ))}
@@ -97,22 +97,25 @@ export function QuestionnaireDetail({ id }: { id: string }) {
   const assignees: string[] = q.assignees ?? [];
   const assign = () => L.openModal("Assign questionnaire", (close) => <AssignForm i={i} current={assignees} close={close} L={L} />);
   return (
-    <Page title={q.name} sub={sent ? "Sent to the customer" : `Due ${q.due}${qOverdue(q) ? " (overdue)" : ""}`} back={back} acts={<>
+    <Page title={q.name} rid={q.id} sub={sent ? "Sent to the customer" : undefined} back={back} acts={<>
       <StatusChip s={status} />
       {!sent ? (<>
         <button className="btn btn-secondary" disabled={waiting} onClick={advance}><Icon name="edit" />Answer next 10</button>
         <button className="btn btn-primary" disabled={waiting || !!sendWhy} aria-describedby={sendWhy ? "qs-why" : undefined} title={sendWhy ?? undefined} onClick={complete}><Icon name="check" />{waiting ? "Awaiting review" : "Submit for review"}</button>
-      </>) : API_ON ? <span className="sub">Sent by {q.sentBy}, reviewed by {q.reviewedBy}</span> : <button className="btn btn-secondary" onClick={() => L.toast("Exported responses (demo)")}><Icon name="download" />Export responses</button>}
+      </>) : API_ON ? <span className="sub">Sent by {q.sentBy}, reviewed by {q.reviewedBy}</span> : <ExportMenu of="responses" items={[{ label: "Export responses", run: () => L.toast("Exported responses (demo)") }]} />}
     </>}>
       <RecordTabs kind="questionnaire" id={id} stamps={stampsOf("questionnaire", q, API_ON)}>
       <div className="scroll rec-scroll">
-        <div className="rec-grid" style={{ gridTemplateColumns: "minmax(0,1fr)", maxWidth: 860 }}>
+        <div className="rec-grid" style={{ gridTemplateColumns: "minmax(0,1fr)" }}>
           <div className="rec-main">
             <div className="card"><div className="c-head"><h2>Completion</h2></div><div className="c-body">
               <div style={{ display: "flex", gap: 16, alignItems: "center", flexWrap: "wrap" }}>
                 <Ring pct={pct} size={76} color="var(--accent)" />
-                <dl className="meta-grid lstart" style={{ flex: "1 1 220px" }}><dt>Progress</dt><dd>{done} of {total} count for the send</dd><dt>Due</dt><dd><DueCell q={q} /></dd>
-                  <dt>Assigned to</dt><dd>{assignees.length ? assignees.join(", ") : "Nobody yet"}{canAssign ? <button className="btn btn-ghost btn-sm" style={{ marginLeft: 8 }} onClick={assign}>{assignees.length ? "Change" : "Assign"}</button> : null}</dd></dl>
+                <dl className="fact-cols" style={{ flex: "1 1 320px" }}>
+                  <div><dt>Assigned to</dt><dd><span style={{ display: "inline-flex", gap: 8, alignItems: "center" }}>{assignees.length ? assignees.join(", ") : "Nobody yet"}{canAssign ? <IconAction sm icon="edit" label={assignees.length ? "Change" : "Assign"} name={assignees.length ? "Change who it is assigned to" : "Assign the questionnaire"} onClick={assign} /> : null}</span></dd></div>
+                  <div><dt>Progress</dt><dd>{done} of {total} count for the send</dd></div>
+                  <div><dt>Due</dt><dd><DueCell q={q} /></dd></div>
+                </dl>
               </div>
               {sent && !g.answered && !g.naNoted ? null : (
                 <div style={{ marginTop: 12 }}>
@@ -124,7 +127,7 @@ export function QuestionnaireDetail({ id }: { id: string }) {
                 </div>
               )}
               {!sent ? <p className="field help" style={{ margin: "12px 0 0" }}>It can be sent when every question is answered or marked N/A with a note. A mandatory question needs a real answer. Sending it to the customer is then approved by an admin or owner who did not write or edit it. They approve these answers: if any changes after the review is asked for, the send is refused and it is reviewed again.</p> : null}
-              {sendWhy ? <p className="field help" id="qs-why" style={{ margin: "8px 0 0", display: "flex", gap: 6, alignItems: "baseline" }}><Icon name="alert" style={{ width: 14, height: 14, flex: "none", color: "var(--bad-ink)", alignSelf: "center" }} /><span><span className="strong">Submit for review is not available yet.</span> {sendWhy}.</span></p> : null}
+              {sendWhy ? <p className="t-body-sm" id="qs-why" style={{ margin: "8px 0 0", display: "grid", gridTemplateColumns: "auto minmax(0,1fr)", gap: 6, alignItems: "start", color: "var(--muted)" }}><Icon name="alert" style={{ width: 16, height: 16, marginTop: 2, color: "var(--bad-ink)" }} /><span><span className="strong">Submit for review is not available yet.</span> {sendWhy}.</span></p> : null}
               {waiting ? <WhyNot text="Awaiting review by someone other than the author. It cannot be edited meanwhile." /> : null}
             </div></div>
             {!sent && g.missing ? <WhatsMissing q={q} g={g} onDraft={advance} draftWhy={waiting ? "Awaiting review." : null} /> : null}

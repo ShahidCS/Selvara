@@ -1,3 +1,4 @@
+import { RECORD_TITLE_MAX } from "@/lib/rulesWs";
 /* Add-risk and add-action modals (source riskFormBody/riskRead/riskCreate/riskSave 2771-2783 and riskAddAction/riskDoAddAction 2708-2709). */
 import { useState } from "react";
 import { LayerFoot, useLayer } from "@/components/shell/LayerProvider";
@@ -46,7 +47,7 @@ export function AddRiskForm({ close }: { close: () => void }) {
     <>
       <div style={stack}>
         <PrefillBanner form="risk" onFill={fill} filled={pf.count} />
-        <div className={pf.cls("title")}><label htmlFor="rk-title">Risk title <Req />{pf.tag("title")}</label><input className="input" id="rk-title" data-focus maxLength={200} value={title} onChange={(e) => { setTitle(e.target.value); pf.clear("title"); }} placeholder="e.g. Unencrypted data at rest in analytics store" aria-invalid={err} aria-describedby={err ? "rk-err" : undefined} />
+        <div className={pf.cls("title")}><label htmlFor="rk-title">Risk title <Req />{pf.tag("title")}</label><input className="input" id="rk-title" data-focus maxLength={RECORD_TITLE_MAX} value={title} onChange={(e) => { setTitle(e.target.value); pf.clear("title"); }} placeholder="e.g. Unencrypted data at rest in analytics store" aria-invalid={err} aria-describedby={err ? "rk-err" : undefined} />
           <p className="errmsg" id="rk-err" role="alert" style={{ margin: "4px 0 0", display: err ? "flex" : "none" }}><Icon name="alert" /><span>Risk title is required.</span></p></div>
         <div className={pf.cls("desc")}><label htmlFor="rk-desc">Description{pf.tag("desc")}</label><textarea className="input" id="rk-desc" rows={2} maxLength={1000} style={{ resize: "vertical" }} value={desc} onChange={(e) => { setDesc(e.target.value); pf.clear("desc"); }} /></div>
         <div className="grid2" style={grid2}>
@@ -95,7 +96,7 @@ export function AddActionForm({ id, close }: { id: string; close: () => void }) 
             : <div className="field"><label htmlFor="rka-owner">Owner</label><input className="input" id="rka-owner" maxLength={100} value={owner} onChange={(e) => setOwner(e.target.value)} /></div>}
           <div className="field"><label htmlFor="rka-due">Due date</label><input className="input" type="date" id="rka-due" value={due} onChange={(e) => setDue(e.target.value)} /></div>
         </div>
-        <p className="field help" id="rka-err" role="alert" style={{ color: "var(--bad-ink)", display: err ? "block" : "none" }}>Action is required.</p>
+        <p className="field help errmsg" id="rka-err" role="alert" style={{ display: err ? "flex" : "none" }}><Icon name="alert" /><span>Action is required.</span></p>
       </div>
       <LayerFoot><button className="btn btn-secondary" onClick={close}>Cancel</button><button className="btn btn-primary" onClick={add}>Add</button></LayerFoot>
     </>
@@ -118,10 +119,10 @@ export function ChangeOwnerForm({ id, owner, approved, close }: { id: string; ow
   return (
     <>
       <div style={stack}>
-        <p style={{ margin: 0, fontSize: ".8125rem" }}>Owned by <strong>{owner}</strong>. The change is recorded with your reason, and you become the risk&apos;s last editor.{approved ? " The risk is approved, so its review goes back to Draft for the new owner to submit." : ""}</p>
+        <p style={{ margin: 0, fontSize: "var(--type-body-sm-size)" }}>Owned by <strong>{owner}</strong>. The change is recorded with your reason, and you become the risk&apos;s last editor.{approved ? " The risk is approved, so its review goes back to Draft for the new owner to submit." : ""}</p>
         <div className="field"><label htmlFor="rko-to">New owner</label><SelectList className="select" id="rko-to" data-focus value={pick} onChange={(e) => setPick(e.target.value)}>{choices.map((x) => <option key={x.id ?? x.name} value={x.name}>{x.name}</option>)}</SelectList></div>
         <div className="field"><label htmlFor="rko-why">Reason (at least 10 characters) <Req /></label><input className="input" id="rko-why" maxLength={300} value={why} onChange={(e) => setWhy(e.target.value)} /></div>
-        <p className="field help" role="alert" style={{ color: "var(--bad-ink)", display: err ? "block" : "none" }}>{err}</p>
+        <p className="field help errmsg" role="alert" style={{ display: err ? "flex" : "none" }}><Icon name="alert" /><span>{err}</span></p>
       </div>
       <LayerFoot><button className="btn btn-secondary" onClick={close}>Cancel</button><button className="btn btn-primary" onClick={go}>Change owner</button></LayerFoot>
     </>
@@ -141,9 +142,9 @@ export function CancelActionForm({ id, ai, text, close }: { id: string; ai: numb
   return (
     <>
       <div>
-        <p style={{ margin: "0 0 10px", fontSize: ".8125rem" }}>Cancel the action <strong>{text}</strong>? It stays in the history.</p>
+        <p style={{ margin: "0 0 10px", fontSize: "var(--type-body-sm-size)" }}>Cancel the action <strong>{text}</strong>? It stays in the history.</p>
         <div className="field"><label htmlFor="rkc-why">Reason (at least 10 characters)</label><input className="input" id="rkc-why" data-focus maxLength={300} value={why} onChange={(e) => setWhy(e.target.value)} /></div>
-        <p className="field help" role="alert" style={{ color: "var(--bad-ink)", display: err ? "block" : "none" }}>{err}</p>
+        <p className="field help errmsg" role="alert" style={{ display: err ? "flex" : "none" }}><Icon name="alert" /><span>{err}</span></p>
       </div>
       <LayerFoot><button className="btn btn-secondary" onClick={close}>Keep action</button><button className="btn btn-primary" onClick={go}>Cancel action</button></LayerFoot>
     </>

@@ -1190,7 +1190,7 @@
         },
         {
           "file": "front-end/src/features/audits/AssignedAuditors.tsx",
-          "find": "Assign auditor</button>",
+          "find": "label=\"Assign auditor\"",
           "what": "Assign auditor on the engagement page, disabled with the reason"
         }
       ]

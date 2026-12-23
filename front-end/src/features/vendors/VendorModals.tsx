@@ -1,4 +1,4 @@
-import { BusyButton, FormMessage, SelectList } from "@/components/ui";
+import { BusyButton, FormMessage, SelectList, Icon } from "@/components/ui";
 /* Short vendor dialogs: add certificate, flag finding, change tier. The record is a page (VendorDetail); add, reassess and waiver are form pages (VendorForms). */
 import { useState } from "react";
 import { API_ON } from "@/lib/rbac";
@@ -14,7 +14,7 @@ import { reasonBlock } from "@/lib/rules";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export const Req = () => <span style={{ color: "var(--bad-ink)" }}>*</span>;
-export const errP = (id: string, on: boolean, text: string) => <p className="field help" id={id} role="alert" style={{ color: "var(--bad-ink)", display: on ? "block" : "none" }}>{text}</p>;
+export const errP = (id: string, on: boolean, text: string) => <p className="field help errmsg" id={id} role="alert" style={{ display: on ? "flex" : "none" }}><Icon name="alert" /><span>{text}</span></p>;
 export const grid = { display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 };
 const NotFound = () => <p className="field help">Vendor not found.</p>;
 const Foot = ({ L, label, onSave }: { L: LayerApi; label: string; onSave: () => unknown }) => (

@@ -18,7 +18,7 @@ const csp = [
   `script-src 'self'${isDev ? " 'unsafe-inline' 'unsafe-eval'" : ""}`,
   `style-src 'self'${isDev ? " 'unsafe-inline'" : ""}`,
   "img-src 'self' data: blob:",
-  "font-src 'self' data:",
+  "font-src 'self'", // no data: fonts: PDF.js loads embedded PDF fonts through the FontFace API (SEL-TYP-001 open item 5)
   `connect-src 'self'${apiOrigin ? " " + apiOrigin : ""}${isDev ? " ws:" : ""}`,
   "worker-src 'self'",
   "manifest-src 'self'",
@@ -42,6 +42,7 @@ const permissions = [
 module.exports = {
   reactStrictMode: true,
   poweredByHeader: false,
+  env: { SELVARA_BUILD_API_MODE: process.env.NEXT_PUBLIC_API_MODE === "http" ? "http" : "mock" },
   async headers() {
     return [{
       source: "/(.*)",

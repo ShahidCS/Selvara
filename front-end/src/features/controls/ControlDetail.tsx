@@ -7,7 +7,7 @@ import { API_ON } from "@/lib/rbac";
 import { useState, type ReactNode } from "react";
 import { MemberSelect } from "@/components/kit/MemberSelect";
 import { useGo } from "@/lib/route";
-import { Empty, Icon, Page, StatusChip, When } from "@/components/ui";
+import { Empty, ExportMenu, Icon, Page, RowActions, StatusChip, When } from "@/components/ui";
 import { useLayer } from "@/hooks/useLayer";
 import * as svc from "@/features/controls/services/controls";
 import { ctrlJira, ctrlWorkpaper, openAttestModal, openMappingModal, testChip } from "./controlDialogs";
@@ -41,24 +41,19 @@ export function ControlDetail({ id }: { id: string }) {
   const excs = svc.exceptionsOf(c);
 
   return (
-    <Page title={c.title} sub={`${c.id}, ${c.domain}, owner ${c.owner}`} back={back} acts={<>
+    <Page title={c.title} rid={c.id} back={back} acts={<>
       {c.custom ? <span className="tag">Custom</span> : null}
-      <button className="btn btn-secondary" {...dis(ticketWhy)} onClick={() => ctrlJira(L, id)}><Icon name="ext" />Create Tasklane ticket</button>
-      <button className="btn btn-secondary" onClick={() => ctrlWorkpaper(L, id)}><Icon name="download" />Export workpaper</button>
-      {API_ON ? <button className="btn btn-secondary" {...dis(mapWhy)} onClick={() => L.openModal("Change owner", (close) => <OwnerForm id={c.id} current={c.ownerId} close={close} intro={<><strong>{c.title}</strong> ({c.id}) is owned by {c.owner}.</>} />)}><Icon name="user" />Change owner</button> : null}
+      <ExportMenu of={c.id} items={[{ label: "Export workpaper", run: () => ctrlWorkpaper(L, id) }]} />
+      <RowActions of={c.id} actions={[
+        { label: "Create Tasklane ticket", icon: "ext", whyNot: ticketWhy, run: () => ctrlJira(L, id) },
+        API_ON ? { label: "Change owner", icon: "user", whyNot: mapWhy, run: () => L.openModal("Change owner", (close) => <OwnerForm id={c.id} current={c.ownerId} close={close} intro={<><strong>{c.title}</strong> ({c.id}) is owned by {c.owner}.</>} />) } : null,
+      ]} />
       <button className="btn btn-primary" {...dis(askWhy)} onClick={askEvidence}>Request evidence</button>
     </>}>
       <RecordTabs kind="control" id={c.id} stamps={stampsOf("control", c, API_ON)}>
       <div className="scroll rec-scroll">
         <div className="rec-grid">
           <div className="rec-main">
-            <div className="card"><div className="c-head"><h2>Status</h2><StatusChip s={c.status} /></div><div className="c-body">
-              <p className="field help" style={{ marginTop: 0 }}>{c.status === "Pass" ? (tests.length ? "Every mapped test passes." : PASS_MANUAL_NOTE) : c.status === "Needs evidence" ? "The control is implemented but current evidence has not been attached for this period." : "A mapped test is failing. Remediation is tracked as an open issue in the register."}</p>
-              {tests.length ? <p className="field help">Status follows {tests.length} automated test{tests.length > 1 ? "s" : ""} and cannot be overridden manually. To accept a known gap, request an exception with a compensating control (approved by a different person).</p>
-                : <div className="btngrp"><button className="btn btn-ghost sm" {...dis(statusWhy)} onClick={() => openStatusModal(L, id, refresh)}><Icon name="edit" />Change status (owner)</button></div>}
-              {!tests.length && statusWhy ? <p className="field help" style={{ margin: "6px 0 0" }}>{statusWhy}</p> : null}
-            </div></div>
-
             <div className="card" data-tour="control-mappings"><div className="c-head"><h2>Requirements satisfied</h2><span className="sub">{reqN}</span></div><div className="c-body">
               {keys.length ? <RequirementsSatisfied c={c} /> : <Empty compact icon="controls" title="No mappings">Map this control to a framework requirement to count it there.</Empty>}
               <div style={{ marginTop: 10 }}><button className="btn btn-ghost sm" {...dis(mapWhy)} onClick={() => openMappingModal(L, id)}><Icon name="plus" />Add mapping</button></div>
@@ -69,9 +64,9 @@ export function ControlDetail({ id }: { id: string }) {
                 const st = svc.exceptionState(x); const dw = svc.whyCannotDecideException(c, x);
                 return (
                   <div key={x.id} style={{ border: "1px solid var(--line)", borderRadius: 8, padding: "8px 10px", marginBottom: 6 }}>
-                    <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}><span className="tag num">{x.id}</span><StatusChip s={st === "Active" ? "Approved" : st === "Expired" ? "Overdue" : st} /><span style={{ fontSize: ".75rem", color: "var(--muted)" }}>until {x.expires}, requested by {x.requestedBy}</span></div>
-                    <div style={{ fontSize: ".78125rem", marginTop: 4 }}>{x.reason}</div>
-                    <div style={{ fontSize: ".78125rem", color: "var(--muted)" }}>Compensating control: {x.compensating}</div>
+                    <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}><span className="tag num">{x.id}</span><StatusChip s={st === "Active" ? "Approved" : st === "Expired" ? "Overdue" : st} /><span style={{ fontSize: "var(--type-caption-size)", color: "var(--muted)" }}>until {x.expires}, requested by {x.requestedBy}</span></div>
+                    <div style={{ fontSize: "var(--type-body-sm-size)", marginTop: 4 }}>{x.reason}</div>
+                    <div style={{ fontSize: "var(--type-body-sm-size)", color: "var(--muted)" }}>Compensating control: {x.compensating}</div>
                     {st === "Pending" ? (
                       <div className="btngrp" style={{ marginTop: 6 }}>
                         <button className="btn btn-primary btn-decide sm" {...dis(dw)} onClick={() => openReasonModal(L, "Approve exception", "Approval reason", "Approve", async (r) => { await svc.decideException(id, x.id, "approve", r); return "Exception approved"; }, refresh, <>Exception <strong>{x.id}</strong>, requested by {x.requestedBy}.</>)}><Icon name="check" />Approve</button>
@@ -97,6 +92,14 @@ export function ControlDetail({ id }: { id: string }) {
           </div>
 
           <aside className="rec-side">
+            {/* the status leads the side column, above the details */}
+            <div className="card"><div className="c-head"><h2>Status</h2><StatusChip s={c.status} /></div><div className="c-body">
+              <p className="field help" style={{ marginTop: 0 }}>{c.status === "Pass" ? (tests.length ? "Every mapped test passes." : PASS_MANUAL_NOTE) : c.status === "Needs evidence" ? "The control is implemented but current evidence has not been attached for this period." : "A mapped test is failing. Remediation is tracked as an open issue in the register."}</p>
+              {tests.length ? <p className="field help">Status follows {tests.length} automated test{tests.length > 1 ? "s" : ""} and cannot be overridden manually. To accept a known gap, request an exception with a compensating control (approved by a different person).</p>
+                : <div className="btngrp"><button className="btn btn-ghost sm" {...dis(statusWhy)} onClick={() => openStatusModal(L, id, refresh)}><Icon name="edit" />Change status (owner)</button></div>}
+              {!tests.length && statusWhy ? <p className="field help" style={{ margin: "6px 0 0" }}>{statusWhy}</p> : null}
+            </div></div>
+
             <div className="card"><div className="c-head"><h2>Details</h2></div><div className="c-body">
               <dl className="meta-grid"><dt>Domain</dt><dd>{c.domain}</dd><dt>Owner</dt><dd>{c.owner}</dd><dt>Frameworks mapped</dt><dd>{keys.length}</dd><dt>Tests</dt><dd>{tests.length}</dd></dl>
             </div></div>
@@ -105,7 +108,7 @@ export function ControlDetail({ id }: { id: string }) {
               {att ? (
                 <div className="card" style={{ boxShadow: "none", background: "var(--accent-weak)", borderColor: "transparent" }}><div className="c-body" style={{ padding: 11 }}>
                   <div style={{ fontWeight: 500 }}><Icon name="check" /> Attested by {att.by}</div>
-                  <div style={{ fontSize: ".75rem", color: "var(--muted)", marginTop: 3 }}><When at={att.at} />: &quot;{att.note}&quot;</div>
+                  <div style={{ fontSize: "var(--type-caption-size)", color: "var(--muted)", marginTop: 3 }}><When at={att.at} />: &quot;{att.note}&quot;</div>
                 </div></div>
               ) : <Empty compact icon="controls" title="No current attestation">The control owner should confirm the control is designed and operating.</Empty>}
               <div style={{ marginTop: 8 }}><button className="btn btn-secondary sm" {...dis(attestWhy)} onClick={() => openAttestModal(L, id)}><Icon name="check" />Record attestation</button></div>
@@ -130,7 +133,7 @@ function OwnerForm({ id, current, close, intro }: { id: string; current: string;
     <>
       <p style={{ margin: "0 0 10px" }}>{intro}</p>
       <MemberSelect id="co-owner" value={owner} onChange={(v) => { setOwner(v); setErr(""); }} help="The owner attests to the control and changes its status when no test applies. You cannot make yourself the owner: another admin or owner assigns it to you." />
-      <p className="field help" role="alert" style={{ color: "var(--bad-ink)", display: err ? "block" : "none" }}>{err}</p>
+      <p className="field help errmsg" role="alert" style={{ display: err ? "flex" : "none" }}><Icon name="alert" /><span>{err}</span></p>
       <div className="btngrp" style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 12 }}>
         <button className="btn btn-secondary" onClick={close}>Cancel</button>
         <button className="btn btn-primary" disabled={busy || owner === current} onClick={save}>Change owner</button>

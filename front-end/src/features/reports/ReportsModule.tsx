@@ -37,6 +37,11 @@ function reportFacts(M: ReturnType<typeof metrics>): string[] {
   ];
 }
 
+/** The first chart row: Weighted compliance is twice as wide as the two beside it (2 : 1 : 1). The card grid still wraps them below its
+ *  narrowest card width, so they stack on a narrow screen as before. */
+const WIDE = { flex: "2 1 calc((100% - 2 * var(--grid-gap)) / 2)" } as const;
+const NARROW = { flex: "1 1 calc((100% - 2 * var(--grid-gap)) / 4)" } as const;
+
 /** Reports: readiness trend, scheduled packs, stored reports (source REND.reports, lines 3496-3525). */
 export default function ReportsModule() {
   useData();
@@ -68,6 +73,7 @@ export default function ReportsModule() {
     wsLog("report.generated", name, "System");
     L.toast(ok ? "Generated " + name + (API_ON ? " (draft: review before you share it)" : " (demo)") : "Download not available in this view", ok);
   });
+  const anyExternal = SCHED_PACKS.some((p) => p.external);
   const unschedule = (i: number) => SCHED_PACKS[i]?.external && API_ON ? L.openModal("Remove external schedule", <RemoveScheduleForm L={L} i={i} />) : L.openModal("Remove schedule", <ConfirmRemoveSchedule L={L} i={i} run={() => attempt(L, async () => {
     const r = await svc.removeSchedule(i);
     if (!r) return;
@@ -75,7 +81,7 @@ export default function ReportsModule() {
   })} />);
 
   return (
-    <Page mod="reports" eyebrow={`Reports · ${range}`} acts={<>
+    <Page mod="reports" eyebrow={range} acts={<>
       <Segmented label="Period" value={period} options={PERIODS} onChange={setPeriod} />
       <button className="btn btn-primary" data-tour={can ? "reports-new" : undefined} disabled={!can} title={why} onClick={() => schedule()}><Icon name="plus" />New schedule</button>
     </>}>
@@ -89,14 +95,14 @@ export default function ReportsModule() {
           <KpiTile label="Stored reports" value={DATA.reports.length} caption="Generate now, on demand" />
         </KpiStrip>
         <CardGrid cols={3} tour="reports-charts">
-          <div className="card"><div className="c-head"><h2>Weighted compliance</h2><span className="tag" style={{ marginLeft: "auto" }}>{anyAssessed ? `${M.compliance}% now` : "Not assessed"}</span></div>
-            <div className="c-body">{API_ON ? noHistory(anyAssessed ? `Weighted compliance today is ${M.compliance}%, against a target of ${TARGET}%.` : `Nothing has been assessed yet; the target is ${TARGET}%.`)
+          <div className="card" style={WIDE}><div className="c-head"><h2>Weighted compliance</h2><span className="tag" style={{ marginLeft: "auto" }}>{anyAssessed ? `${M.compliance}% now` : "Not assessed"}</span></div>
+            <div className="c-body cap-dup">{API_ON ? noHistory(anyAssessed ? `Weighted compliance today is ${M.compliance}%, against a target of ${TARGET}%.` : `Nothing has been assessed yet; the target is ${TARGET}%.`)
               : <LineChart title={`Weighted compliance, ${range}`} data={trend.map((v, i) => ({ label: ticksP[i].label, value: v }))} unit="%" target={TARGET} />}</div></div>
-          <div className="card"><div className="c-head"><h2>Issues closed and opened</h2></div>
-            <div className="c-body">{API_ON ? noHistory(`${M.openIssues} issue${M.openIssues === 1 ? " is" : "s are"} open today.`)
+          <div className="card" style={NARROW}><div className="c-head"><h2>Issues closed and opened</h2></div>
+            <div className="c-body cap-dup">{API_ON ? noHistory(`${M.openIssues} issue${M.openIssues === 1 ? " is" : "s are"} open today.`)
               : <PairBarChart title={`Issues closed and opened, ${range}`} data={flow.map((f) => ({ label: f.label, a: f.closed, b: f.opened }))} aLabel="Closed" bLabel="Opened" aTone="ok" />}</div></div>
-          <div className="card"><div className="c-head"><h2>Open issues by severity</h2><span className="tag" style={{ marginLeft: "auto" }}>Today</span></div>
-            <div className="c-body">{sevs.length ? <DonutChart title="Open issues by severity" segments={sevs} center={String(open.length)} centerSub="open" />
+          <div className="card" style={NARROW}><div className="c-head"><h2>Open issues by severity</h2><span className="tag" style={{ marginLeft: "auto" }}>Today</span></div>
+            <div className="c-body cap-dup">{sevs.length ? <DonutChart title="Open issues by severity" segments={sevs} center={String(open.length)} centerSub="open" />
               : <Empty compact icon="check" title="No open issues" />}</div></div>
           <div className="card"><div className="c-head"><h2>Framework readiness</h2><span className="tag" style={{ marginLeft: "auto" }}>Today</span></div>
             <div className="c-body">{fws.length ? <HBarList title="Furthest from target first" rows={fws.slice(0, FW_SHOWN)} max={100} unit="%" target={TARGET} legend={anyAssessed ? <ComplianceBandLegend /> : undefined} />
@@ -109,14 +115,16 @@ export default function ReportsModule() {
         <div>
           <div className="card" data-tour="reports-schedules"><div className="c-head"><h2>Scheduled packs</h2><button className="btn btn-ghost sm" style={{ marginLeft: "auto" }} disabled={!can} title={why} onClick={() => schedule()}><Icon name="plus" />Add</button></div>
             <div className="c-body flush scroll" style={{ padding: 0 }}>
-              <Table cols={[{ t: "Pack and recipients" }, { t: "Frequency" }, { t: "Next" }, { t: "" }]}>
-                {!SCHED_PACKS.length ? <tr><td colSpan={4} style={{ color: "var(--muted)" }}>No packs are scheduled yet.</td></tr> : null}
+              <Table cols={[{ t: "Pack" }, { t: "Recipients" }, ...(anyExternal ? [{ t: "Distribution" }, { t: "Approved by" }] : []), { t: "Frequency" }, { t: "When" }, { t: "Next" }, { t: "" }]}>
+                {!SCHED_PACKS.length ? <tr><td colSpan={6} style={{ color: "var(--muted)" }}>No packs are scheduled yet.</td></tr> : null}
                 {SCHED_PACKS.map((r, i) => (
                   <tr key={r.id ?? i}>
-                    <td><div className="strong">{r.name}</div><div style={{ fontSize: ".75rem", color: "var(--muted)" }}>To {r.recip}</div>{r.external ? <div style={{ fontSize: ".75rem", color: "var(--muted)" }}>External · approved{r.approvedBy ? " by " + r.approvedBy : ""}</div> : null}
+                    <td><div className="strong">{r.name}</div>
                       {r.held?.length ? <div className="field help" style={{ margin: "4px 0 0", display: "flex", gap: 4, alignItems: "flex-start", color: "var(--bad-ink)" }}><Icon name="alert" /><span>Held: {r.held.join(", ")} {r.held.length === 1 ? "is" : "are"} not on a verified company domain. Not sent until it is scheduled again.</span></div> : null}</td>
-                    <td>{r.freq}{r.detail ? <div style={{ fontSize: ".75rem", color: "var(--muted)" }}>{r.detail}</div> : null}</td>
-                    <td style={{ fontSize: ".75rem", whiteSpace: "nowrap" }}>{r.next}</td>
+                    <td style={{ whiteSpace: "normal" }}>{r.recip || <span style={{ color: "var(--muted)" }}>—</span>}</td>
+                    {anyExternal ? <><td>{r.external ? "External" : <span style={{ color: "var(--muted)" }}>—</span>}</td><td>{r.external && r.approvedBy ? r.approvedBy : <span style={{ color: "var(--muted)" }}>—</span>}</td></> : null}
+                    <td>{r.freq}</td><td>{r.detail || <span style={{ color: "var(--muted)" }}>—</span>}</td>
+                    <td style={{ fontSize: "var(--type-caption-size)", whiteSpace: "nowrap" }}>{r.next}</td>
                     <td className="r"><button className="btn btn-ghost sm" disabled={!can} title={why ?? `Remove the schedule for ${r.name}`} onClick={() => unschedule(i)} aria-label={`Remove schedule for ${r.name}`}><Icon name="trash" /></button></td>
                   </tr>
                 ))}
@@ -126,10 +134,10 @@ export default function ReportsModule() {
         <div className="card" data-tour="reports-domains"><div className="c-head"><h2>Company email domains</h2><button className="btn btn-ghost sm" style={{ marginLeft: "auto" }} disabled={!canDomains} title={domainsWhy} onClick={() => L.openModal("Verify a company email domain", <DomainRequestForm L={L} />)}><Icon name="plus" />Verify a domain</button></div>
           <div className="c-body flush scroll" style={{ padding: 0 }}>
             <p className="field help" style={{ margin: "0 16px 8px" }}>A pack sent only to addresses on these domains, or to groups such as Board, starts at once. Any other recipient needs a different admin&apos;s approval. A Company Admin asks to verify a domain, and a different Company Admin approves it.</p>
-            <Table cols={[{ t: "Domain" }, { t: "Verified" }, { t: "" }]}>
-              {!COMPANY_DOMAINS.length ? <tr><td colSpan={3} style={{ color: "var(--muted)" }}>No verified domains yet. Until one is verified, every email address counts as outside the company.</td></tr> : null}
+            <Table cols={[{ t: "Domain" }, { t: "Requested by" }, { t: "Approved by" }, { t: "" }]}>
+              {!COMPANY_DOMAINS.length ? <tr><td colSpan={4} style={{ color: "var(--muted)" }}>No verified domains yet. Until one is verified, every email address counts as outside the company.</td></tr> : null}
               {COMPANY_DOMAINS.map((d) => (
-                <tr key={d.domain}><td className="strong">{d.domain}</td><td style={{ fontSize: ".75rem" }}>Requested by {d.requestedBy}, approved by {d.approvedBy}</td>
+                <tr key={d.domain}><td className="strong">{d.domain}</td><td>{d.requestedBy}</td><td>{d.approvedBy}</td>
                   <td className="r"><button className="btn btn-ghost sm" disabled={!canDomains} title={domainsWhy ?? `Remove ${d.domain}`} aria-label={`Remove ${d.domain}`} onClick={() => L.openModal("Remove company domain", <DomainRemoveForm L={L} domain={d.domain} />)}><Icon name="trash" /></button></td></tr>
               ))}
             </Table>

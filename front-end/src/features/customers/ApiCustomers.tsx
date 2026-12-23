@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { DataTable, Empty, Page, StatusChip, type DTColumn, RowActions } from "@/components/ui";
+import { DataTable, Empty, Page, StatusChip, type DTColumn, RowActions, Icon } from "@/components/ui";
 import { useLayer } from "@/hooks/useLayer";
 import { ELEVATE_TEXT, ServerElevationBanner, useServerElevation, type ElevationState } from "@/components/kit/admin/ServerElevation";
 import { apiMessage, notSentText, RequestsTable, utcMin } from "@/components/kit/serverRequests";
@@ -42,6 +42,7 @@ export function ApiCustomers() {
 }
 
 /* ---------- platform-assisted approval (decision 4, migration 0034; SOD_MATRIX section 23) ---------- */
+const DASH = <span style={{ color: "var(--muted)" }}>—</span>;
 const KIND_LABEL: Record<svc.AssistedRequest["kind"], string> = { "team-invite": "Invitation", "team-role": "Role grant", "team-owner": "Company Owner transfer", "team-setting": "Single sign-on setting" };
 /** A company with no second admin cannot decide its own invitation or grant of a privileged role, a transfer of its Company Owner role, or
  *  a change of "Single sign-on required" (migration 0043):
@@ -52,20 +53,24 @@ function Assisted({ s }: { s: ElevationState }) {
   const [rows, setRows] = useState<svc.AssistedRequest[] | null>(null); const [err, setErr] = useState("");
   useEffect(() => { let on = true; svc.listAssisted().then((x) => { if (on) { setRows(x); setErr(""); } }, (e) => { if (on) setErr(apiMessage(e, "Could not load the assisted requests")); }); return () => { on = false; }; }, [v]);
   const setting = (a: svc.AssistedRequest, v: string) => { const def = a.detail.key ? settingDef(a.detail.key) : undefined; return def ? labelOf(def, v) : v; };
-  const detail = (a: svc.AssistedRequest) => [a.detail.email, a.detail.name, a.detail.toName ? `to ${a.detail.toName}` : "", a.detail.role ?? (a.detail.to && a.detail.from ? `${setting(a, a.detail.from)} → ${setting(a, a.detail.to)}` : "")].filter(Boolean).join(" · ");
+  const person = (a: svc.AssistedRequest) => [a.detail.email, a.detail.name, a.detail.toName ? `to ${a.detail.toName}` : ""].filter(Boolean).join(" · ");
+  const change = (a: svc.AssistedRequest) => a.detail.role ?? (a.detail.to && a.detail.from ? `${setting(a, a.detail.from)} → ${setting(a, a.detail.to)}` : "");
   const cols: DTColumn<svc.AssistedRequest>[] = [
-    { key: "company", header: "Company", value: (a) => a.company, locked: true, render: (a) => <span><span className="strong">{a.company}</span> <span className="num" style={{ color: "var(--muted)" }}>{a.ref}</span></span> },
+    { key: "company", header: "Company", value: (a) => a.company, locked: true, render: (a) => <span className="strong">{a.company}</span> },
+    { key: "ref", header: "Code", nowrap: true, value: (a) => a.ref, render: (a) => <span className="num">{a.ref}</span> },
     { key: "kind", header: "Kind", value: (a) => KIND_LABEL[a.kind], render: (a) => KIND_LABEL[a.kind] },
-    { key: "title", header: "Request", value: (a) => a.title, render: (a) => <span>{a.title}<br /><span className="field help" style={{ margin: 0 }}>{detail(a)}</span></span> },
+    { key: "title", header: "Request", value: (a) => a.title, render: (a) => a.title },
+    { key: "person", header: "Person", value: (a) => person(a), emptyWhen: (a) => !person(a), render: (a) => person(a) || DASH },
+    { key: "change", header: "Role or setting", value: (a) => change(a), emptyWhen: (a) => !change(a), render: (a) => change(a) || DASH },
     { key: "by", header: "Requested by", value: (a) => a.requester, render: (a) => a.requester },
-    { key: "when", header: "Expires", value: (a) => a.expiresAt, render: (a) => <span className="num">{utcMin(a.expiresAt)}</span> },
+    { key: "when", header: "Expires", nowrap: true, value: (a) => a.expiresAt, render: (a) => <span className="num">{utcMin(a.expiresAt)}</span> },
     { key: "act", header: "Actions", render: (a) => (a.block || s.locked ? <span className="field help" style={{ margin: 0 }}>{a.block ?? ELEVATE_TEXT}</span> : (
       <RowActions of={a.title} actions={[
         { label: "Approve", icon: "check", name: `Approve: ${a.title}`, run: () => L.openModal("Approve assisted request", (close) => <DecideAssisted a={a} approve close={close} />) },
         { label: "Reject", icon: "x", name: `Reject: ${a.title}`, run: () => L.openModal("Reject assisted request", (close) => <DecideAssisted a={a} approve={false} close={close} />) },
       ]} />)) },
   ];
-  if (err) return <p role="alert" style={{ color: "var(--bad-ink)" }}>{err}</p>;
+  if (err) return <p className="errmsg errmsg-inherit" role="alert"><Icon name="alert" /><span>{err}</span></p>;
   if (!rows) return <p style={{ color: "var(--muted)" }}>Loading assisted requests…</p>;
   return (
     <>
@@ -90,7 +95,7 @@ function DecideAssisted({ a, approve, close }: { a: svc.AssistedRequest; approve
       <p className="field help" style={{ marginTop: 0 }}>{a.company} ({a.ref}), requested by {a.requester} on {utcMin(a.createdAt)}.</p>
       <div className="field"><label htmlFor="as-reason">Reason, with how you confirmed it with the company (at least {REASON_MIN} characters)</label>
         <textarea className="input" id="as-reason" data-focus rows={3} maxLength={300} style={{ resize: "vertical" }} value={reason} onChange={(e) => { setReason(e.target.value); setErr(""); }} aria-invalid={!!err} aria-describedby={err ? "as-err" : undefined} /></div>
-      <p className="field help" id="as-err" role="alert" style={{ color: "var(--bad-ink)", display: err ? "block" : "none" }}>{err}</p>
+      <p className="field help errmsg" id="as-err" role="alert" style={{ display: err ? "flex" : "none" }}><Icon name="alert" /><span>{err}</span></p>
       <div className="btngrp" style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 12 }}>
         <button className="btn btn-secondary" onClick={close}>Cancel</button>
         <button className={`btn ${approve ? "btn-primary" : "btn-danger"}`} disabled={busy} onClick={go}>{approve ? "Approve" : "Reject"}</button>
@@ -129,7 +134,7 @@ function Companies({ s }: { s: ElevationState }) {
   return (
     <>
       <CreateForm locked={s.locked} />
-      {err ? <p role="alert" style={{ color: "var(--bad-ink)" }}>{err}</p> : null}
+      {err ? <p className="errmsg errmsg-inherit" role="alert"><Icon name="alert" /><span>{err}</span></p> : null}
       {rows ? <DataTable<svc.PlatformCompany> id="platform-companies-api" label="Companies" rows={rows} rowKey={(c) => c.id} rowLabel={(c) => c.name} columns={cols} searchText={(c) => `${c.name} ${c.ref} ${c.status}`}
         filters={[{ key: "status", label: "Status", options: ["Active", "Suspended", "Closed"], get: (c) => c.status }]} />
         : err ? null : <p style={{ color: "var(--muted)" }}>Loading companies…</p>}
@@ -155,7 +160,7 @@ function CreateForm({ locked }: { locked: boolean }) {
         <div className="field"><label htmlFor="cc-email">First admin&apos;s work email</label><input className="input" id="cc-email" type="email" maxLength={254} autoComplete="off" value={email} onChange={(e) => { setEmail(e.target.value); setErr(""); }} aria-describedby="cc-help cc-err" /></div>
       </div>
       <p className="field help" id="cc-help">The code is what people type to join (3 to 40 lower-case letters, digits and hyphens). Another platform super admin approves; then use Email first admin to send them an invitation by email. Platform staff cannot be a company admin.</p>
-      <p className="field help" id="cc-err" role="alert" style={{ color: "var(--bad-ink)", display: err ? "block" : "none" }}>{err}</p>
+      <p className="field help errmsg" id="cc-err" role="alert" style={{ display: err ? "flex" : "none" }}><Icon name="alert" /><span>{err}</span></p>
       <div className="form-acts"><button type="submit" className="btn btn-primary" disabled={busy || locked} title={locked ? ELEVATE_TEXT : undefined}>Request</button></div>
     </form>
   );
@@ -170,11 +175,15 @@ function Closures({ s }: { s: ElevationState }) {
   const left = (c: svc.CompanyClosure) => (c.status !== "Window" ? "—" : c.due ? "Ended: deleted at the next daily run" : `${Math.ceil(c.msLeft / 86_400_000)} day${Math.ceil(c.msLeft / 86_400_000) === 1 ? "" : "s"} left (until ${day(c.exportUntil)})`);
   const chip = (c: svc.CompanyClosure) => c.status === "Window" ? <StatusChip s="Suspended" /> : c.status === "Cancelled" ? <StatusChip s="Active" /> : <StatusChip s="Closed" />;
   const cols: DTColumn<svc.CompanyClosure>[] = [
-    { key: "name", header: "Company", value: (c) => c.name, locked: true, render: (c) => <span className="strong">{c.name} <span className="num" style={{ color: "var(--muted)" }}>{c.ref}</span></span> },
+    { key: "name", header: "Company", value: (c) => c.name, locked: true, render: (c) => <span className="strong">{c.name}</span> },
+    { key: "ref", header: "Code", nowrap: true, value: (c) => c.ref, render: (c) => <span className="num">{c.ref}</span> },
     { key: "status", header: "Closure", value: (c) => c.status, render: (c) => <span style={{ display: "inline-flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>{chip(c)}<span>{c.status === "Window" ? "Export window" : c.status}</span></span> },
     { key: "left", header: "Export window", value: (c) => (c.status === "Window" ? c.msLeft : -1), render: (c) => <span>{left(c)}</span> },
-    { key: "by", header: "Requested and approved by", value: (c) => `${c.requestedBy} ${c.approvedBy}`, render: (c) => <span>{c.requestedBy}; {c.approvedBy} ({day(c.approvedAt)})</span> },
-    { key: "reason", header: "Reason", value: (c) => c.reason, render: (c) => <span>{c.reason} <span className="num" style={{ color: "var(--muted)" }}>{c.ticket}</span></span> },
+    { key: "by", header: "Requested by", value: (c) => c.requestedBy, render: (c) => c.requestedBy },
+    { key: "approvedBy", header: "Approved by", value: (c) => c.approvedBy, render: (c) => c.approvedBy },
+    { key: "approvedOn", header: "Approved on", nowrap: true, defaultHidden: true, value: (c) => c.approvedAt, render: (c) => <span className="num">{day(c.approvedAt)}</span> },
+    { key: "reason", header: "Reason", value: (c) => c.reason, render: (c) => c.reason },
+    { key: "ticket", header: "Ticket", nowrap: true, defaultHidden: true, value: (c) => c.ticket, render: (c) => (c.ticket ? <span className="num">{c.ticket}</span> : DASH) },
     { key: "act", header: "Actions", render: (c) => (
       <RowActions of={c.name} actions={[
         c.status === "Window" && !c.due && { label: "Cancel closure", icon: "refresh", name: `Cancel the closure: ${c.name}`, whyNot: s.locked ? ELEVATE_TEXT : null, run: () => L.openModal(`Cancel the closure of ${c.name}`, (close) => <CancelCloseForm c={c} close={close} />) },
@@ -183,7 +192,7 @@ function Closures({ s }: { s: ElevationState }) {
   return (
     <>
       <p className="field help" style={{ marginTop: 0 }}>A closed company is suspended at once; for 30 days its admins and owners can still sign in to read and export its data. Then the daily purge job deletes its workspace, files, settings, memberships and audit log. Billing records are kept, as the law requires.</p>
-      {err ? <p role="alert" style={{ color: "var(--bad-ink)" }}>{err}</p> : null}
+      {err ? <p className="errmsg errmsg-inherit" role="alert"><Icon name="alert" /><span>{err}</span></p> : null}
       {rows ? <DataTable<svc.CompanyClosure> id="platform-closures-api" label="Closures" rows={rows} rowKey={(c) => `${c.tenantId}-${c.approvedAt}`} rowLabel={(c) => c.name} columns={cols} searchText={(c) => `${c.name} ${c.ref} ${c.status}`} />
         : err ? null : <p style={{ color: "var(--muted)" }}>Loading closures…</p>}
     </>
@@ -206,7 +215,7 @@ function ReasonTicket({ intro, button, danger, send, close }: { intro: string; b
       <p className="field help" style={{ marginTop: 0 }}>{intro}</p>
       <div className="field"><label htmlFor="ct-reason">Reason (at least 15 characters)</label><textarea className="input" id="ct-reason" data-focus rows={3} maxLength={300} style={{ resize: "vertical" }} value={reason} onChange={(e) => { setReason(e.target.value); setErr(""); }} aria-invalid={!!err} aria-describedby={err ? "ct-err" : undefined} /></div>
       <div className="field"><label htmlFor="ct-ticket">Ticket</label><input className="input num" id="ct-ticket" maxLength={12} placeholder="OPS-1234" value={ticket} onChange={(e) => { setTicket(e.target.value); setErr(""); }} aria-describedby={err ? "ct-err" : undefined} /></div>
-      <p className="field help" id="ct-err" role="alert" style={{ color: "var(--bad-ink)", display: err ? "block" : "none" }}>{err}</p>
+      <p className="field help errmsg" id="ct-err" role="alert" style={{ display: err ? "flex" : "none" }}><Icon name="alert" /><span>{err}</span></p>
       <div className="btngrp" style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 12 }}>
         <button className="btn btn-secondary" onClick={close}>Cancel</button>
         <button className={`btn ${danger ? "btn-danger" : "btn-primary"}`} disabled={busy} onClick={go}>{button}</button>
@@ -243,7 +252,7 @@ function ReinviteForm({ c, close }: { c: svc.PlatformCompany; close: () => void 
       <p className="field help" style={{ marginTop: 0 }}>{c.name} has no active admin and no open admin invitation. When another platform super admin approves, an admin invitation for this address is created (it works for 72 hours); then use Email first admin to send it. Use an address that has no open invitation to {c.name} for another role. The company&apos;s own audit log records it.</p>
       <div className="field"><label htmlFor="ri-email">New first admin&apos;s work email</label><input className="input" id="ri-email" data-focus type="email" maxLength={254} autoComplete="off" value={email} onChange={(e) => { setEmail(e.target.value); setErr(""); }} aria-invalid={!!err} aria-describedby={err ? "ri-err" : undefined} /></div>
       <div className="field"><label htmlFor="ri-reason">Reason (at least {REASON_MIN} characters)</label><textarea className="input" id="ri-reason" rows={3} maxLength={300} style={{ resize: "vertical" }} placeholder="e.g. The first admin's invitation ran out; the customer named a new admin in ticket OPS-1234" value={reason} onChange={(e) => { setReason(e.target.value); setErr(""); }} aria-invalid={!!err} aria-describedby={err ? "ri-err" : undefined} /></div>
-      <p className="field help" id="ri-err" role="alert" style={{ color: "var(--bad-ink)", display: err ? "block" : "none" }}>{err}</p>
+      <p className="field help errmsg" id="ri-err" role="alert" style={{ display: err ? "flex" : "none" }}><Icon name="alert" /><span>{err}</span></p>
       <div className="btngrp" style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 12 }}>
         <button className="btn btn-secondary" onClick={close}>Cancel</button>
         <button className="btn btn-primary" disabled={busy} onClick={go}>Request invitation</button>
@@ -266,7 +275,7 @@ function StatusForm({ c, action, close }: { c: svc.PlatformCompany; action: "sus
     <>
       <p className="field help" style={{ marginTop: 0 }}>{action === "suspend" ? `When approved, nobody in ${c.name} can sign in or use the workspace until it is reactivated. Their data is kept.` : `When approved, members of ${c.name} can sign in again.`} The company&apos;s own audit log records it.</p>
       <div className="field"><label htmlFor="sf-reason">Reason (at least {REASON_MIN} characters)</label><textarea className="input" id="sf-reason" data-focus rows={3} maxLength={300} style={{ resize: "vertical" }} value={reason} onChange={(e) => { setReason(e.target.value); setErr(""); }} aria-invalid={!!err} aria-describedby={err ? "sf-err" : undefined} /></div>
-      <p className="field help" id="sf-err" role="alert" style={{ color: "var(--bad-ink)", display: err ? "block" : "none" }}>{err}</p>
+      <p className="field help errmsg" id="sf-err" role="alert" style={{ display: err ? "flex" : "none" }}><Icon name="alert" /><span>{err}</span></p>
       <div className="btngrp" style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 12 }}>
         <button className="btn btn-secondary" onClick={close}>Cancel</button>
         <button className={`btn ${action === "suspend" ? "btn-danger" : "btn-primary"}`} disabled={busy} onClick={go}>Request {action === "suspend" ? "suspension" : "reactivation"}</button>

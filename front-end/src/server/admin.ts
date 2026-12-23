@@ -3,6 +3,7 @@
    (docs/security/SOD_MATRIX.md sections 2 and 3). The database checks the elevation again for the company functions (migration 0006).
    Registered into core.ts's route table through `adminRoutes`, which receives core's helpers (no import cycle). */
 import { credentialVerdicts } from "@/lib/credentialStorage";
+import { approvalSeatRefusal } from "./seats";
 import { scalarText } from "@/server/text";
 import { sendMail } from "./mail";
 import { approvalBlock, companyBlock, elevationBlock, reasonBlock } from "@/lib/rules";
@@ -279,6 +280,7 @@ export function adminRoutes(h: AdminHelpers): Record<string, H> {
     // Migration 0043: requiring single sign-on is checked as when a company admin approves it (an active connection an admin signed in
     // through, a break-glass admin, the plan); switching it off needs none of that.
     if (approve && row.kind === "team-setting" && row.detail.key === "sso.enforce" && row.detail.to !== "off") { const b = await enforceBlock(d, row.tenantId, r.ip); if (b) return err(409, b); }
+    if (approve) { const full = await approvalSeatRefusal(d, row.tenantId, "", row.kind, row.detail); if (full) return err(409, full); } // the plan's seats, again
     const out = await d.plat.assistDecide(c.p.id, id, approve, why, d.now(),
       h.entry(d, r, c.p, c.a, approve ? "platform.assist.approved" : "platform.assist.rejected", `${row.ref}: ${row.title} (${id}); reason: ${why}`));
     if (out !== "ok") return err(ASSIST_REFUSED[out].code, ASSIST_REFUSED[out].error);

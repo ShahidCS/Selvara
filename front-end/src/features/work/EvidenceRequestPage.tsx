@@ -6,7 +6,7 @@
    longer live). Follow-up 3: a company admin adds an external auditor (Add auditor: one with a live engagement, and an optional note) and
    removes one an admin added (Remove, with a reason). Every action asks the service, which the server checks again (production). */
 import { useState, useSyncExternalStore } from "react";
-import { DocGrid, Empty, Icon, Page, When } from "@/components/ui";
+import { DocGrid, Empty, Icon, Page, RowActions, When } from "@/components/ui";
 import { Attachment } from "@/components/kit/Attachment";
 import { RecordTabs } from "@/components/kit/ActivityPanel";
 import { AssigneePicker, ErStatusChip } from "@/components/kit/EvidenceRequestForm";
@@ -68,11 +68,14 @@ export function EvidenceRequestPage({ id }: { id: string }) {
     run: async (reason) => { await removeAuditorFromRequest(id, c, reason); return `${c.name} removed from ${id}`; } });
 
   return (
-    <Page title={x.title} sub={`${x.id}, requested by ${x.requester}, assigned to ${x.assignee}`} back={back} status={<ErStatusChip s={x.status} />} acts={<>
+    <Page title={x.title} rid={x.id} sub={`Requested by ${x.requester}, assigned to ${x.assignee}`} back={back} status={<ErStatusChip s={x.status} />} acts={<>
       {you.requester ? <button className="btn btn-secondary" disabled={!!reWhy} title={reWhy || undefined} onClick={reassign}><Icon name="user" />Reassign</button> : null}
-      {you.requester || adminCancel ? <button className="btn btn-ghost" disabled={!!caWhy} title={caWhy || undefined} onClick={cancel}><Icon name="x" />Cancel request</button> : null}
       {coAdmin ? <button className="btn btn-secondary" disabled={!!addWhy} title={addWhy || undefined} onClick={addAuditor}><Icon name="user" />Add auditor</button> : null}
-      {you.coRequester ? <button className="btn btn-ghost" disabled={!!whyCannot(found, "withdraw")} title={whyCannot(found, "withdraw") || undefined} onClick={withdraw}><Icon name="x" />Withdraw</button> : null}
+      {/* ending the request (cancel, withdraw) is under More actions; one of them alone shows as its own button */}
+      <RowActions of={x.id} actions={[
+        you.requester || adminCancel ? { label: "Cancel request", icon: "x", whyNot: caWhy, run: cancel } : null,
+        you.coRequester ? { label: "Withdraw", icon: "x", whyNot: whyCannot(found, "withdraw"), run: withdraw } : null,
+      ]} />
     </>}>
       <RecordTabs kind="evidence-request" id={id} stamps={stampsOf("evidence-request", x, API_ON)}>
       <div className="scroll rec-scroll">
@@ -151,7 +154,7 @@ export function EvidenceRequestPage({ id }: { id: string }) {
               </dl>
             </div></div>
             <div className="card"><div className="c-head"><h2>Timeline</h2></div><div className="c-body">
-              <ol style={{ margin: 0, paddingLeft: 18, fontSize: ".8125rem", display: "grid", gap: 4 }} aria-label="Status changes">
+              <ol style={{ margin: 0, paddingLeft: 18, fontSize: "var(--type-body-sm-size)", display: "grid", gap: 4 }} aria-label="Status changes">
                 {x.events.map((v, i) => <li key={i}><strong>{v.status === "Rejected" ? "Returned" : v.status}</strong> by {v.by}, <When at={v.at} />{v.note ? `: ${v.note}` : ""}</li>)}
               </ol>
             </div></div>
@@ -181,7 +184,7 @@ function Upload({ x, why }: { x: EvRequest; why: string | null }) {
       <div className="field" style={{ margin: 0 }}><label htmlFor="er-file">Add a file</label>
         <input className="input" type="file" id="er-file" accept={accept} disabled={!!why} onChange={(e) => { setFile(e.target.files?.[0] ?? null); setErr(""); }} aria-describedby="er-file-help er-file-err" /></div>
       <UploadHint surface="evidence" id="er-file-help" note={x.types.length ? `This request expects ${x.types.join(", ")} files.` : undefined} />
-      <p className="field help" id="er-file-err" role="alert" style={{ color: "var(--bad-ink)", display: err ? "block" : "none", margin: 0 }}>{err}</p>
+      <p className="field help errmsg" id="er-file-err" role="alert" style={{ display: err ? "flex" : "none", margin: 0 }}><Icon name="alert" /><span>{err}</span></p>
       <div><button className="btn btn-secondary sm" disabled={!!why || busy} title={why || undefined} onClick={() => void go()}><Icon name="upload" />{busy ? "Uploading…" : "Upload file"}</button></div>
       {why ? <p className="field help" style={{ margin: 0 }}>{why}</p> : null}
     </div>
@@ -198,7 +201,7 @@ function Submit({ x, why }: { x: EvRequest; why: string | null }) {
   return (
     <div className="card" data-testid="er-submit"><div className="c-head"><h2>Submit</h2></div><div className="c-body">
       <div className="field"><label htmlFor="er-note">Note for the reviewer (optional)</label><textarea className="input" id="er-note" rows={2} maxLength={ER_NOTE_MAX} value={note} onChange={(e) => setNote(e.target.value)} /></div>
-      <p className="field help" role="alert" style={{ color: "var(--bad-ink)", display: err ? "block" : "none" }}>{err}</p>
+      <p className="field help errmsg" role="alert" style={{ display: err ? "flex" : "none" }}><Icon name="alert" /><span>{err}</span></p>
       <button className="btn btn-primary" disabled={!!why || busy} title={why || undefined} onClick={() => void go()}><Icon name="check" />{busy ? "Submitting…" : "Submit evidence"}</button>
       {why ? <p className="field help" style={{ margin: "6px 0 0" }}>{why}</p> : <p className="field help" style={{ margin: "6px 0 0" }}>Your files become evidence waiting for review by someone else. You cannot review it yourself.</p>}
     </div></div>
@@ -220,7 +223,7 @@ function Reassign({ x, close, toast }: { x: EvRequest; close: () => void; toast:
       <AssigneePicker idBase="er-re" value={who?.id ?? ""} onChange={(p) => { setWho(p); setErr(""); }} label="New assignee" />
       <div className="field"><label htmlFor="er-re-due">Due date</label><input className="input" type="date" id="er-re-due" value={due} min={dayAhead(0)} onChange={(e) => setDue(e.target.value)} /></div>
       <div className="field"><label htmlFor="er-re-why">Reason <span style={{ color: "var(--bad-ink)" }}>*</span></label><textarea className="input" id="er-re-why" rows={2} maxLength={300} value={reason} onChange={(e) => { setReason(e.target.value); setErr(""); }} /></div>
-      <p className="field help" role="alert" style={{ color: "var(--bad-ink)", display: err ? "block" : "none" }}>{err}</p>
+      <p className="field help errmsg" role="alert" style={{ display: err ? "flex" : "none" }}><Icon name="alert" /><span>{err}</span></p>
       <LayerFoot><button type="button" className="btn btn-secondary" onClick={close}>Cancel</button><button type="button" className="btn btn-primary" disabled={busy} onClick={() => void go()}>Reassign</button></LayerFoot>
     </form>
   );

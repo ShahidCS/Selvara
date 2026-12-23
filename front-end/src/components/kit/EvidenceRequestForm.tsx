@@ -123,14 +123,14 @@ function RequestForm({ target, bulk, close, toast, done }: { target?: ErTarget; 
         <p className="field help" style={{ margin: "0 0 6px" }}>Leave all unticked to accept any type allowed for evidence.</p>
         {TYPE_GROUPS.map((g) => (
           <div key={g.label} style={{ display: "flex", flexWrap: "wrap", gap: "4px 12px", alignItems: "center", marginBottom: 4 }}>
-            <span style={{ fontSize: ".75rem", color: "var(--muted)", minWidth: 96 }}>{g.label}</span>
+            <span style={{ fontSize: "var(--type-caption-size)", color: "var(--muted)", minWidth: 96 }}>{g.label}</span>
             {g.exts.filter((x) => SURFACE_TYPES.evidence.includes(x)).map((x) => (
-              <label key={x} style={{ display: "inline-flex", gap: 4, alignItems: "center", fontSize: ".8125rem" }}><input type="checkbox" checked={types.includes(x)} onChange={() => flip(x)} />{x}</label>
+              <label key={x} style={{ display: "inline-flex", gap: 4, alignItems: "center", fontSize: "var(--type-body-sm-size)" }}><input type="checkbox" checked={types.includes(x)} onChange={() => flip(x)} />{x}</label>
             ))}
           </div>
         ))}
       </fieldset>
-      <p className="field help" role="alert" style={{ color: "var(--bad-ink)", display: err ? "block" : "none" }}><ErMessage text={err} /></p>
+      <p className="field help errmsg" role="alert" style={{ display: err ? "flex" : "none" }}><Icon name="alert" /><span><ErMessage text={err} /></span></p>
       <LayerFoot>
         <button type="button" className="btn btn-secondary" onClick={close}>Cancel</button>
         <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void go()}>{busy ? "Sending…" : bulk ? "Request evidence" : "Send request"}</button>

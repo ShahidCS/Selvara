@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Chip, Empty, Icon, Listbox, Skeleton, Switch } from "@/components/ui";
+import { Chip, Empty, Listbox, Skeleton, Switch, IconAction, Icon } from "@/components/ui";
 import { LayerFoot, useLayer } from "@/hooks/useLayer";
 import { apiMessage, utcMin } from "@/components/kit/serverRequests";
 import { changeOf, labelOf, SETTING_LOOSEN_REASON_MIN, SETTINGS_WHO, settingDef, TIER_LABEL, validValue } from "@/lib/governance";
@@ -14,7 +14,7 @@ export function Governance({ members }: { members: svc.MemberRow[] | null }) {
   const v = useData(); const L = useLayer();
   const [g, setG] = useState<svc.GovernanceInfo | null>(null); const [err, setErr] = useState("");
   useEffect(() => { let on = true; svc.governance().then((x) => { if (on) { setG(x); setErr(""); } }, (e) => { if (on) setErr(apiMessage(e, "Could not load the governance settings")); }); return () => { on = false; }; }, [v]);
-  if (err) return <p role="alert" style={{ color: "var(--bad-ink)" }}>{err}</p>;
+  if (err) return <p className="errmsg errmsg-inherit" role="alert"><Icon name="alert" /><span>{err}</span></p>;
   if (!g) return <Skeleton rows={4} />;
   const areas = Array.from(new Set(g.settings.map((s) => s.area)));
   return (
@@ -42,13 +42,13 @@ function SettingRow({ s, canEdit, onEdit }: { s: svc.GovernanceSetting; canEdit:
         <div className="strong">{s.label}</div>
         <div style={{ margin: "2px 0" }}>{show(s.value)}{s.value === s.default ? <span style={{ color: "var(--muted)" }}> (plan default)</span> : null}</div>
         <div className="field help" style={{ margin: 0 }}>{s.help}</div>
-        <div style={{ fontSize: ".75rem", color: "var(--muted)", marginTop: 4 }}>
+        <div style={{ fontSize: "var(--type-caption-size)", color: "var(--muted)", marginTop: 4 }}>
           Plan limit: {show(s.limit)}.{s.setBy && s.setAt ? ` Last changed by ${s.setBy}, ${utcMin(s.setAt)}.` : ""}
         </div>
         {s.locked !== null ? <div style={{ marginTop: 4 }}><Chip cls="info" icon="lock">Set by Selvara</Chip> Your plan fixes this value; it cannot be changed here.</div> : null}
         {s.pending ? <div style={{ marginTop: 4 }}><Chip cls="warn" icon="clock">Pending</Chip> {s.pending.requestedBy} asked to change it to {show(s.pending.to)}; {s.pending.assisted ? "Selvara platform staff decide, as the company has no second admin" : "a second admin decides"} (Requests).</div> : null}
       </div>
-      {canEdit ? <button className="btn btn-secondary sm" disabled={s.locked !== null || !!s.pending} aria-label={`Change: ${s.label}`} onClick={onEdit}><Icon name="edit" />Change</button> : null}
+      {canEdit ? <IconAction icon="edit" label="Change" sm disabled={s.locked !== null || !!s.pending} name={`Change: ${s.label}`} onClick={onEdit} /> : null}
     </li>
   );
 }
@@ -83,7 +83,7 @@ function SettingForm({ s, close }: { s: svc.GovernanceSetting; close: () => void
         {s.kind === "int" ? `From ${s.min} to ${s.max} ${s.unit}; your plan allows up to ${def ? labelOf(def, s.limit) : s.limit}. ` : ""}
         {!valid ? "Not an allowed value." : change === "tighten" ? "Stricter: applies at once." : loosen ? "Looser: a second admin approves it (never you). Selvara staff never decide it." : "Choose a different value."}
       </p>
-      <p className="field help" id="gov-err" role="alert" style={{ color: "var(--bad-ink)", display: err ? "block" : "none" }}>{err}</p>
+      <p className="field help errmsg" id="gov-err" role="alert" style={{ display: err ? "flex" : "none" }}><Icon name="alert" /><span>{err}</span></p>
       <LayerFoot>
         <button className="btn btn-secondary" onClick={close}>Cancel</button>
         <button className="btn btn-primary" disabled={busy || change === "same"} onClick={go}>{loosen ? "Request change" : "Apply"}</button>

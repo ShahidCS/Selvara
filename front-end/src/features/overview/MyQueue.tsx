@@ -21,7 +21,7 @@ export function MyQueue() {
   return (
     <section className="panel-soft" aria-labelledby="queue-h" data-tour="overview-queue">
       <div className="focus-top">
-        <div><span className="eyebrow focus-why">Your queue</span><h2 id="queue-h" style={{ margin: "4px 0 0", fontSize: "1.125rem", fontWeight: 500 }}>{k.open ? `${k.open} open task${k.open === 1 ? "" : "s"}` : "No open tasks"}</h2></div>
+        <div><span className="eyebrow focus-why">Your queue</span><h2 id="queue-h" style={{ margin: "4px 0 0", fontSize: "var(--type-title-lg-size)", fontWeight: 600 }}>{k.open ? `${k.open} open task${k.open === 1 ? "" : "s"}` : "No open tasks"}</h2></div>
         <div className="focus-figs">{figs.map(([l, n]) => <div key={l}><span className="eyebrow">{l}</span><b>{n}</b></div>)}</div>
       </div>
       <div className="feed">

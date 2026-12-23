@@ -11,7 +11,8 @@ import type { Account } from "@/server/billing";
 import type { Deps } from "@/server/types";
 import { totpAt } from "@/lib/totp";
 import { seatBlock, seatCounts } from "@/lib/seats";
-import { seatRefusalAsCompany } from "@/server/seats";
+import { approvalSeatRefusal, seatRefusalAsCompany } from "@/server/seats";
+import { testAuthenticator } from "./passkeyHelper";
 
 /* The plan's seat limit on the server (gap G4; ROLE_JOURNEYS_REVIEW G11). Synthetic people and companies only. */
 const ORIGIN = "https://app.example.test"; const PW = "Lantern-orbit-Quince-71";
@@ -89,5 +90,44 @@ describe("on the server", () => {
     expect(await seatRefusalAsCompany(d, ACME, "member")).toBeNull();
     await person("m3@company.example", "Member 3", "employee");
     expect(await seatRefusalAsCompany(d, ACME, "member")).toMatch(/5 are taken/);
+    // an approved role change takes a seat only from an outside role
+    expect(await approvalSeatRefusal(d, ACME, "", "team-role", { from: "viewer", to: "billing" })).toMatch(/5 are taken/);
+    expect(await approvalSeatRefusal(d, ACME, "", "team-role", { from: "employee", to: "billing" })).toBeNull();
+    expect(await approvalSeatRefusal(d, ACME, "", "team-invite", { role: "auditor" })).toBeNull();
+  });
+  it("a privileged invitation is checked again when a second admin approves it, and when the plan is full it waits", async () => {
+    await plan("Starter");
+    await person("ada@company.example", "Ada Quill", "admin"); await person("ben@company.example", "Ben Hart", "admin");
+    await person("m0@company.example", "Member 0", "employee");
+    const ada = await signIn("ada@company.example");
+    const req = await call("POST", "team/invitations", { email: "fin@company.example", role: "billing" }, ada); // 3 + 1: fits when asked
+    expect(req.status).toBe(202); const id = (req.body as { id: string }).id;
+    expect((await call("POST", "team/invitations", { email: "late@company.example", role: "employee" }, ada)).status).toBe(200); // the 4th seat
+    await person("m1@company.example", "Member 1", "employee"); // the 5th: the plan is full now
+    clock += 31_000; const ben = await signIn("ben@company.example");
+    const full = await call("POST", `team/approvals/${id}/approve`, { reason: "Finance runs our invoices" }, ben);
+    expect(full.status).toBe(409); expect(error(full)).toMatch(/Starter plan includes 5 seats, and 5 are taken/);
+    const late = ((await call("GET", "team/invitations", {}, ben)).body as { id: string; email: string }[]).find((x) => x.email === "late@company.example")!;
+    expect((await call("POST", `team/invitations/${late.id}/revoke`, {}, ben)).status).toBe(204);
+    expect((await call("POST", `team/approvals/${id}/approve`, { reason: "Finance runs our invoices" }, ben)).status).toBe(200);
+  });
+  it("a platform super admin's approval for a company with one admin is checked the same way", async () => {
+    await plan("Starter");
+    await person("ada@company.example", "Ada Quill", "admin");
+    for (let i = 0; i < 3; i++) await person(`m${i}@company.example`, `Member ${i}`, "employee");
+    const ada = await signIn("ada@company.example");
+    const req = await call("POST", "team/invitations", { email: "deputy@company.example", role: "admin" }, ada);
+    expect(req.body).toMatchObject({ pending: true, assisted: true }); const id = (req.body as { id: string }).id;
+    await person("m3@company.example", "Member 3", "employee"); // full
+    const gid = await auth.createUser("ops@selvara.example", PW, "Gale Ops"); await auth.confirmUser(gid);
+    await store.insertProfile({ id: gid, email: "ops@selvara.example", person: "Gale Ops", status: "Active", requestedAt: clock }); dir.staff.set(gid, "super");
+    const key = await testAuthenticator("app.example.test", ORIGIN);
+    const st = (await call("POST", "auth/sign-in", { email: "ops@selvara.example", password: PW })).body as { ticket: string; challenge: string };
+    const ops = cookieOf(await call("POST", "auth/sign-in/passkey", { ticket: st.ticket, register: key.register(st.challenge) }));
+    const ch = (await call("POST", "admin/elevation/challenge", {}, ops)).body as { challenge: string };
+    expect((await call("POST", "admin/elevation", { reason: "Company has one admin and asked for help", ticket: "OPS-410", minutes: 30, assertion: await key.assert(ch.challenge) }, ops)).status).toBe(200);
+    const full = await call("POST", `admin/assisted-requests/${id}/approve`, { reason: "Owner confirmed by phone, ticket OPS-410" }, ops);
+    expect(full.status).toBe(409); expect(error(full)).toMatch(/5 are taken/);
+    expect(dir.invites.some((x) => x.email === "deputy@company.example")).toBe(false);
   });
 });

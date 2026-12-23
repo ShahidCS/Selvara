@@ -1,4 +1,4 @@
-import { Chip, DataTable, Icon, KpiStrip, KpiTile, Page, type DTColumn } from "@/components/ui";
+import { Chip, DataTable, Icon, KpiStrip, KpiTile, Page, type DTColumn, IconAction } from "@/components/ui";
 import { DATA } from "@/lib/data";
 import { setModState, useApp, useData } from "@/lib/store";
 import { isOpenFinding, visibleAudits, whyCannotManage } from "@/services/audits";
@@ -37,7 +37,7 @@ export default function AuditsModule({ param: propParam }: { param?: string | nu
   const outstanding = pool.reduce((n: number, a: Audit) => n + (a.pbc || []).filter((p: { status: string }) => p.status === "Outstanding").length, 0);
   return (
     <Page mod="audits" acts={auditorView
-      ? <button className="btn btn-secondary" data-tour="audits-requests" disabled={!pool.length} onClick={() => { setModState("audits.tab", "ir"); go("/ws/audits/" + encodeURIComponent(pool[0].id)); }}><Icon name="evidence" />Information requests</button>
+      ? <IconAction icon="evidence" label="Information requests" tour="audits-requests" disabled={!pool.length} onClick={() => { setModState("audits.tab", "ir"); go("/ws/audits/" + encodeURIComponent(pool[0].id)); }} />
       : <button className="btn btn-primary" data-tour={whyCannotManage() ? undefined : "audits-add"} disabled={!!whyCannotManage()} title={whyCannotManage() || undefined} onClick={newAudit}><Icon name="plus" />New audit</button>}>
       <KpiStrip label="Audit summary">
         <KpiTile label="In fieldwork" value={pool.filter((a: Audit) => a.stage === "Fieldwork").length} caption={`${pool.length} audits in total`} />
@@ -49,7 +49,7 @@ export default function AuditsModule({ param: propParam }: { param?: string | nu
         {auditorView ? (
           <div className="card" role="note" data-tour="audits-auditor-note" style={{ background: "var(--surface-2)", borderColor: "var(--line)", marginBottom: 12 }}><div className="c-body" style={{ padding: 14 }}>
             <div style={{ fontWeight: 600, display: "flex", gap: 6, alignItems: "center" }}><Icon name="eye" /> Audits assigned to you</div>
-            <div style={{ fontSize: ".78125rem", color: "var(--muted)", marginTop: 2 }}>As external auditor you have read-only access to each engagement you lead or are assigned to: its framework and the controls, evidence and policies management shares with it, while your access is live. You can raise information requests, request evidence and draft findings; management accepts a finding into an issue. The engagement&apos;s lead auditor also closes information requests and generates the report. You cannot advance stages, freeze populations, end access, create issues or change management requests.</div>
+            <div style={{ fontSize: "var(--type-body-sm-size)", color: "var(--muted)", marginTop: 2 }}>As external auditor you have read-only access to each engagement you lead or are assigned to: its framework and the controls, evidence and policies management shares with it, while your access is live. You can raise information requests, request evidence and draft findings; management accepts a finding into an issue. The engagement&apos;s lead auditor also closes information requests and generates the report. You cannot advance stages, freeze populations, end access, create issues or change management requests.</div>
           </div></div>
         ) : null}
         <DataTable<Audit> id="audits" label="Audits" export={exportAud} rows={pool} rowKey={(a) => a.id} columns={cols} searchText={(a) => `${a.name} ${a.fw} ${a.auditor}`}

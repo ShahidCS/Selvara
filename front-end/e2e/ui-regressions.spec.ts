@@ -223,7 +223,7 @@ test("B3 (B2-14): Acknowledge in My tasks opens the policy text first, as My Wor
 test("A6 (B2-13, owner decision): a My tasks button opens the task instead of completing it", async ({ browser }, ti) => {
   const s = await openAs(browser, ti, "employee"); const p = s.page;
   await gotoModule(p, "/ws/work");
-  const card = p.locator(".card", { has: p.getByRole("heading", { name: "My tasks" }) });
+  const card = p.locator(".card", { has: p.getByRole("heading", { name: "Tasks", exact: true }) });
   await expect(card.getByText("Annual security & privacy awareness")).toHaveCount(0); // Training and Reply have no page, so they are not tasks
   await expect(card.getByRole("button", { name: "View reply" })).toHaveCount(0);
   const row = card.locator("li", { hasText: "Third-Party Risk Management Policy" });

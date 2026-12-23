@@ -5,5 +5,5 @@
   "git": { "deploymentEnabled": false },
   "installCommand": "npm ci --ignore-scripts --no-audit --no-fund",
   "buildCommand": "npm run build",
-  "crons": [{ "path": "/api/cron/purge", "schedule": "17 3 * * *" }, { "path": "/api/cron/tick", "schedule": "7 * * * *" }]
+  "crons": [{ "path": "/api/cron/purge", "schedule": "17 3 * * *" }, { "path": "/api/cron/tick", "schedule": "7 4 * * *" }]
 }
