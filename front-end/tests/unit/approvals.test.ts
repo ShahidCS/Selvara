@@ -9,6 +9,17 @@ const REASON = "Reviewed the evidence in full";
 beforeEach(() => { vi.useRealTimers(); approvals.set({ list: [] }); as("admin"); });
 
 describe("four-eyes approval engine", () => {
+  it("the window is exactly its length, even if the clock ticks while the request is created", () => {
+    let t = 1_800_000_000_000;
+    const now = vi.spyOn(Date, "now").mockImplementation(() => t++); // every read moves the clock on by 1 ms
+    try {
+      const a = requestApproval({ kind: "t", title: "x", approverRoles: ["admin"] });
+      expect(a.expiresAt - a.createdAt).toBe(24 * 3600_000);
+      const b = requestApproval({ kind: "t", title: "y", approverRoles: ["admin"], ttlHours: 2 });
+      expect(b.expiresAt - b.createdAt).toBe(2 * 3600_000);
+    } finally { now.mockRestore(); }
+  });
+
   it("records the requester and starts Pending", () => {
     const a = requestApproval({ kind: "t", title: "Do thing", approverRoles: ["admin", "owner"] });
     expect(a.status).toBe("Pending");
