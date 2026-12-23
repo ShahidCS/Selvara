@@ -1770,3 +1770,56 @@ th:hover .col-rs::after,.col-rs:focus-visible::after{opacity:1}
 .donut-seg.hot{stroke-width:18}
 .legend li.hot{background:var(--surface-2)}
 .donut2-c{pointer-events:none}
+
+/* ============================ SIGN-IN PAGE ============================
+   The public sign-in, invitation and request-to-join page (features/auth/AuthLayout.tsx; CONTROLS AUTH-31): no card, the form on the page,
+   and beside it a product preview or tour (sign in) or an illustration (invitation, request to join). Below 640px everything is one column. */
+.auth-page{position:relative;min-height:100dvh;display:flex;flex-direction:column;padding:var(--space-5) var(--space-6);background:var(--bg);overflow:hidden}
+.auth-page::before{content:"";position:absolute;inset:0;pointer-events:none;background-image:radial-gradient(circle,var(--line-2) 1px,transparent 1.5px);background-size:22px 22px;-webkit-mask-image:linear-gradient(215deg,black,transparent 65%);mask-image:linear-gradient(215deg,black,transparent 65%)}
+.auth-page>*{position:relative}
+.auth-top{display:flex;align-items:center;justify-content:space-between;gap:var(--space-4)}
+.auth-brand{display:inline-flex;align-items:center;gap:10px}
+.auth-main{flex:1 1 auto;display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-6) 64px;padding:var(--space-6) 0}
+.auth-form{flex:1 1 360px;min-width:0;max-width:420px;margin-inline-start:clamp(0px,6vw,96px)}
+.auth-aside{flex:1 1 380px;min-width:0;max-width:480px;margin-inline:auto clamp(0px,4vw,64px);display:flex;flex-direction:column;gap:var(--space-4)}
+.auth-aside:empty{display:none}
+.auth-aside.art{max-width:440px}
+.auth-art{display:block;width:100%;height:auto}
+.auth-page .auth-h{font-size:var(--type-headline-lg-size);line-height:var(--type-headline-lg-lh);font-weight:var(--type-headline-lg-weight);letter-spacing:var(--type-headline-lg-track);margin:0 0 var(--space-2)}
+.auth-page .sub{color:var(--muted);font-size:var(--type-body-lg-size);line-height:var(--type-body-lg-lh);margin:0 0 var(--space-5)}
+.auth-page .sub:empty{display:none}
+.auth-step,.auth-over,.auth-next h2,.auth-new .t-overline{color:var(--accent-ink)}
+.auth-step{margin:0 0 var(--space-3)}
+.auth-over,.auth-aside-h{margin:0}
+.auth-form form>.field+.field{margin-top:var(--space-3)}
+.auth-form .input{height:2.75rem;font-size:var(--type-input-touch-size)}
+.auth-form .pw-toggle{width:2.25rem;height:2.25rem}
+.auth-id{display:flex;align-items:center;gap:var(--space-2);padding:6px 6px 6px 12px;margin:0 0 var(--space-4);border:1px solid var(--line-2);border-radius:var(--radius-control);background:var(--surface)}
+.auth-id>svg{width:16px;height:16px;flex:0 0 auto;color:var(--muted)}
+.auth-id>span{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:var(--type-body-md-size)}
+.auth-links{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-2) var(--space-4);margin:var(--space-4) 0 0;font-size:var(--type-body-md-size);color:var(--muted)}
+.auth-links .linkbtn{min-height:1.5rem}
+.auth-invite{display:flex;gap:var(--space-3);align-items:flex-start;padding:var(--space-4);margin:0 0 var(--space-5);border:1px solid var(--line-2);border-radius:var(--radius-card);background:var(--surface)}
+.auth-invite p{margin:0}
+.auth-invite .t-body-sm,.auth-next .t-body-sm,.auth-new .t-body-sm,.auth-figure .t-body-sm,.auth-example-h .t-caption,.auth-tour>p{color:var(--muted)}
+.auth-avatar{width:2.5rem;height:2.5rem;flex:0 0 auto;border-radius:var(--radius-full);background:var(--surface-3);color:var(--ink);display:flex;align-items:center;justify-content:center;font-size:var(--type-label-lg-size);font-weight:var(--fw-semibold)}
+.auth-next{margin-top:var(--space-6);padding-top:var(--space-5);border-top:1px solid var(--line-2)}
+.auth-next h2{margin:0 0 var(--space-3)}
+.auth-next ol{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:var(--space-3)}
+.auth-next li{display:flex;gap:var(--space-3)}
+.auth-next li>span:last-child{display:flex;flex-direction:column}
+.auth-num{width:1.5rem;height:1.5rem;flex:0 0 auto;border:1px solid var(--line-2);border-radius:var(--radius-full);display:flex;align-items:center;justify-content:center;font-size:var(--type-label-sm-size);font-weight:var(--fw-semibold);font-variant-numeric:tabular-nums}
+.auth-example{padding:var(--space-4) var(--space-5);gap:var(--space-3);overflow:visible}
+.auth-example-h{display:flex;align-items:baseline;justify-content:space-between;gap:var(--space-3)}
+.auth-example-h h3{margin:0}
+.auth-example ul{list-style:none;margin:0;padding:0}
+.auth-example li{display:flex;align-items:center;justify-content:space-between;gap:var(--space-3);padding:var(--space-2) 0;border-top:1px solid var(--line);font-size:var(--type-body-sm-size)}
+.auth-figure{display:flex;align-items:baseline;gap:var(--space-2);margin:0}
+.auth-tour{display:flex;flex-direction:column;gap:var(--space-3)}
+.auth-tour>p{margin:0}
+.auth-new{display:flex;flex-wrap:wrap;align-items:baseline;gap:var(--space-1) var(--space-3)}
+.auth-foot{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:var(--space-2) var(--space-5);color:var(--muted);font-size:var(--type-body-sm-size)}
+.auth-foot p{display:flex;align-items:center;gap:var(--space-2);margin:0}
+.auth-foot p svg{width:16px;height:16px;flex:0 0 auto}
+.auth-foot nav{display:flex;flex-wrap:wrap;gap:var(--space-1) var(--space-4);margin-inline-start:auto}
+@media (max-width:640px){.auth-page{padding:var(--space-4)}.auth-form{margin-inline-start:0;max-width:none}.auth-aside{margin-inline:0;max-width:none}}

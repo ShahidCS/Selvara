@@ -24,6 +24,9 @@ import { seatCounts } from "@/lib/seats";
 import { approvalBlock, normaliseName, INVITE_TTL_H, grantNeedsSecondAdmin, isAssignableRole, nameBlock, reasonBlock, ROLE_LABEL, ROLE_REQUEST_TTL_H, roleChangeBlock, roleChangeNeedsSecondAdmin, secondAdminBlock, deputyBlock, transferBlock, OWNER_KEEPS_ADMIN, PLATFORM_APPROVER, isAssisted, isAssistedSetting, DESIGNATION_LABEL, NEED_SECOND_ADMIN } from "@/lib/rules";
 import { isEmail } from "@/lib/security";
 import { domainAllowed, parseJoinDomains } from "@/lib/emailDomains";
+import { MAGIC_BAD, MAGIC_LINK, MAGIC_TOKEN_RE } from "@/lib/magicLink";
+import { settingOf } from "@/lib/governance";
+import { governanceIn } from "./ws/common";
 import { resolveRetention, retentionChange } from "@/lib/retention";
 import { isDisposable } from "./disposable";
 import { challengeHost, challengeValue, domainClaimBlock, normalDomain, recheckDue, SSO_PLAN_REFUSED, type CompanyDomain } from "@/lib/ssoDomains";
@@ -197,7 +200,7 @@ async function challengeOk(d: Deps, c: unknown): Promise<boolean> {
 /** SSO phase S2b: `tenantId` and `sso` (the connection id) when the first step was the company's single sign-on; the session then works in that
  *  company and records the method. `access`/`refresh` are then a Supabase session minted only for the second step (empty when the company
  *  trusts the identity provider's second factor, method "idp"). */
-interface Ticket { userId: string; email: string; access: string; refresh: string; method: "totp" | "enroll" | "passkey" | "idp"; tenantId?: string; sso?: string; /** SSO phase S3: a password sign-in by a break-glass admin into a company that requires single sign-on (alerted at finish). */ breakGlass?: boolean; factorId?: string; challenge?: string; register?: boolean; orPasskey?: boolean; tries: number; alerted?: boolean; expires: number }
+interface Ticket { userId: string; email: string; access: string; refresh: string; method: "totp" | "enroll" | "passkey" | "idp"; tenantId?: string; sso?: string; /** AUTH-30: the first step was a sign-in link sent to the person's own email address, not their password. */ via?: "magic"; /** SSO phase S3: a password sign-in by a break-glass admin into a company that requires single sign-on (alerted at finish). */ breakGlass?: boolean; factorId?: string; challenge?: string; register?: boolean; orPasskey?: boolean; tries: number; alerted?: boolean; expires: number }
 async function loadTicket(d: Deps, id: unknown): Promise<Ticket | null> {
   if (typeof id !== "string" || id.length > 100) return null;
   const raw = await d.store.kvGet<string>("ticket", id); if (!raw) return null;
@@ -214,7 +217,9 @@ async function finish(d: Deps, r: Req, ticketId: string, t: Ticket, extra: Recor
   if (t.access) await d.auth.signOut({ access: t.access, refresh: t.refresh }); // the Supabase session was only for the MFA step
   const p = await d.store.profileById(t.userId) as Profile;
   // SSO phase S3: single sign-on may have become required since the password step
-  if (!t.sso && t.tenantId) { const req = await ssoRequirement(d, t.tenantId, p, r.ip); if (req && !req.breakGlass) return { status: 409, body: { error: SSO_REQUIRED, sso: true } }; t.breakGlass = !!req; }
+  if (!t.sso && t.tenantId) { const req = await ssoRequirement(d, t.tenantId, p, r.ip); if (req && (!req.breakGlass || t.via === "magic")) return { status: 409, body: { error: SSO_REQUIRED, sso: true } }; t.breakGlass = !!req; }
+  // AUTH-30: the company may have turned sign-in links off, or the person may have left it, since the link was opened
+  if (t.via === "magic" && !(t.tenantId && (await magicAllowedIn(d, t.tenantId, p, r.ip)))) return err(400, MAGIC_BAD);
   // SSO: the session works in the company whose single sign-on was used, and only while the person is an active member of it
   const acc = t.tenantId ? await accessOf(d, p.id, t.tenantId) : await accessAtSignIn(d, p.id); if (!acc || (t.tenantId && acc.closing)) return err(409, NO_COMPANY);
   if (t.tenantId) await d.store.kvSet("lastCompany", p.id, t.tenantId);
@@ -222,11 +227,11 @@ async function finish(d: Deps, r: Req, ticketId: string, t: Ticket, extra: Recor
   await d.store.kvSet("last", p.id, { at: d.now(), ip: r.ip, device: device(r) }); await d.store.kvSet("failedSince", p.id, 0);
   if (failedSince >= CHALLENGE.AFTER_FAILS) await notify(d, p.id, `Signed in after ${failedSince} failed attempts since your last sign-in. If you did not make them, change your password.`);
   const sid = randomId(32); const now = d.now(); const absolute = POLICY.absoluteHours * 60 * MIN;
-  await d.store.insertSession({ idHash: await sha256Hex(sid), userId: p.id, device: device(r), ip: r.ip, createdAt: now, lastSeen: now, expiresAt: now + absolute, tenantId: acc.company?.id ?? null, authMethod: t.sso ? "sso" : "password", ssoConnection: t.sso ?? null });
+  await d.store.insertSession({ idHash: await sha256Hex(sid), userId: p.id, device: device(r), ip: r.ip, createdAt: now, lastSeen: now, expiresAt: now + absolute, tenantId: acc.company?.id ?? null, authMethod: t.sso ? "sso" : t.via === "magic" ? "magic" : "password", ssoConnection: t.sso ?? null });
   await d.store.kvSet("reauth", await sha256Hex(sid), now, REAUTH_MS);
   if (t.sso && t.tenantId && acc.role === "admin") await noteAdminSignIn(d, t.tenantId, t.sso, p, r.ip);
   if (t.breakGlass && t.tenantId) await breakGlassUsed(d, t.tenantId, p, r.ip, "signed in", (action, target) => audit(d, r, actorOf(p, acc), action, target), (u, text) => notify(d, u, text));
-  await audit(d, r, actorOf(p, acc), "auth.signed_in", `Signed in ${t.sso ? "through single sign-on and " : "with "}${"recoveryLeft" in extra ? "a recovery code" : SIGN_IN_METHOD[t.method] ?? "a second step"} · ${device(r)}`);
+  await audit(d, r, actorOf(p, acc), "auth.signed_in", `Signed in ${t.sso ? "through single sign-on and " : t.via === "magic" ? "with an emailed sign-in link and " : "with "}${"recoveryLeft" in extra ? "a recovery code" : SIGN_IN_METHOD[t.method] ?? "a second step"} · ${device(r)}`);
   return ok({ roleId: acc.role, who: p.person, person: p.person, company: companyView(acc.company), previous, failedSince, ...(acc.closing ? { closing: acc.closing } : {}), ...extra }, [cookie(sid, absolute / 1000)]);
 }
 /** The signed-in session, person and access, enforcing the idle limit (15 minutes for privileged roles, 30 otherwise), the absolute limit and the
@@ -331,11 +336,87 @@ const ssoCallback: H = async (d, r) => {
   t.access = res.access; t.refresh = res.refresh; t.method = "totp";
   const out = await codeStep(d, tid, t, res); return { ...out, cookies: [...(out.cookies ?? []), ssoClear] };
 };
+/* ---------- email-first sign-in, sign-in links by email and the invitation page's context (CONTROLS AUTH-30, AUTH-31) ---------- */
+/** Which first step the sign-in page shows for an address: the company's single sign-on, or the password. Decided by the address's domain
+ *  alone (a verified domain of a company whose connection is on, what `auth/sso/start` already answers), never by whether an account
+ *  exists, so it cannot be used to find accounts. It grants nothing: every later step checks again. */
+const signInMethod: H = async (d, r) => {
+  const email = norm(r.body.email); if (!isEmail(email)) return err(400, "Enter your work email address.");
+  if ((await d.store.hit("sign-in-method", r.ip, 10 * MIN)) > 60) return err(429, THROTTLED);
+  const tenantId = await d.dir.ssoTenantOfDomain(email.split("@").pop()!);
+  let sso = false;
+  if (tenantId && ssoEntitled(await billingAccountOf(d, { tenantId, id: "" }))) { const conn = await connectionOf(d, tenantId, r.ip); sso = !!conn && conn.status === "Active"; }
+  return ok({ method: sso ? "sso" : "password" });
+};
+/** AUTH-30: whether a sign-in link may sign this person in to this company now: never platform staff, an active member, the company's
+ *  setting on, and no single sign-on requirement (a break-glass admin uses their password, not a link). */
+async function magicAllowedIn(d: Deps, tenantId: string, p: { id: string; email: string }, ip: string): Promise<boolean> {
+  if (await d.dir.platformRole(p.id)) return false;
+  const m = await d.dir.membership(tenantId, p.id); if (!m || m.status !== "Active") return false;
+  if (settingOf<string>(await governanceIn(d, { tenantId, id: "" }), "auth.magicLink") !== "on") return false;
+  return !(await ssoRequirement(d, tenantId, p, ip));
+}
+interface MagicRec { userId: string; tenantId: string; expires: number }
+/** Emails a single-use sign-in link. The answer is the same 202 whatever happens, so neither accounts nor a company's setting can be
+ *  probed. A link is sent only to an active person with a confirmed authenticator (the link replaces the password, never the second
+ *  step) whose account is not locked, for the company they used last that allows it. One live link per person: a new one ends the old. */
+const magicRequest: H = async (d, r) => {
+  const email = norm(r.body.email); if (!isEmail(email)) return err(400, "Enter a valid work email address.");
+  const p = await d.store.profileByEmail(email);
+  if (await blocked(d, r.ip, await trustedFor(d, r.ip, p?.id))) return err(403, BLOCKED_MSG);
+  if (!(await allow(d, r.ip, "magic", MAGIC_LINK.IP_MAX_PER_HOUR, 60 * MIN))) return err(429, "Too many sign-in link requests from your network. Try again in an hour.");
+  if (!p || p.status !== "Active" || (await locked(d, email)) || !(await d.auth.mfaEnrolled(p.id))) return { status: 202 };
+  const list = await d.dir.companiesOf(p.id); const last = await d.store.kvGet<string>("lastCompany", p.id);
+  let tenantId: string | null = null;
+  for (const x of [...list.filter((c) => c.company.id === last), ...list.filter((c) => c.company.id !== last)]) if (await magicAllowedIn(d, x.company.id, p, r.ip)) { tenantId = x.company.id; break; }
+  if (!tenantId || !(await allow(d, "acct:" + p.id, "magic", MAGIC_LINK.MAX_PER_HOUR, 60 * MIN))) return { status: 202 };
+  const token = randomId(32); const hash = await sha256Hex(token);
+  const old = await d.store.kvGet<string>("magicOf", p.id); if (old) await d.store.kvDel("magic", old);
+  await d.store.kvSet("magic", hash, { userId: p.id, tenantId, expires: d.now() + MAGIC_LINK.LINK_MS } satisfies MagicRec, MAGIC_LINK.LINK_MS);
+  await d.store.kvSet("magicOf", p.id, hash, MAGIC_LINK.LINK_MS);
+  // the token travels in the address's fragment, which browsers never send to a server, so it stays out of request logs and referrers
+  const sent = await sendMail(d, email, { t: "magic-link", link: `${d.site.origin}/login#magic=${token}`, minutes: MAGIC_LINK.LINK_MIN }, { tenantId, actor: "Selvara (sign-in link)", ip: r.ip });
+  if (!sent.sent) { await d.store.kvDel("magic", hash); await d.store.kvDel("magicOf", p.id); return { status: 202 }; }
+  await audit(d, r, { name: p.person, id: p.id, tenantId }, "auth.magic_link.requested", "Sign-in link requested by email");
+  return { status: 202 };
+};
+/** The page a sign-in link opens posts its token (after the person presses Continue, so a mail scanner that only loads the page uses
+ *  nothing). The token is taken out of the store in the same step (single use). Everything the request checked is checked again, since
+ *  the company's setting, the membership or a lock may have changed. A valid link gives the second step, never a session. */
+const magicVerify: H = async (d, r) => {
+  const token = s(r.body.token, 100);
+  if (await blocked(d, r.ip, await trustedFor(d, r.ip, undefined))) return err(403, BLOCKED_MSG);
+  if ((await d.store.hit("magic-verify", r.ip, 10 * MIN)) > 30) return err(429, THROTTLED);
+  const rec = MAGIC_TOKEN_RE.test(token) ? await d.store.kvTake<MagicRec>("magic", await sha256Hex(token)) : null;
+  const refuse = (userId?: string): Res => { logSecurityEvent({ event: "auth.magic-link.refused", route: "POST auth/magic-link/verify", ip: r.ip, status: 400, ...(userId ? { userId } : {}) }, d.now()); return err(400, MAGIC_BAD); };
+  if (!rec || rec.expires <= d.now()) return refuse();
+  await d.store.kvDel("magicOf", rec.userId);
+  const p = await d.store.profileById(rec.userId);
+  if (!p || p.status !== "Active" || (await locked(d, p.email)) || !(await magicAllowedIn(d, rec.tenantId, p, r.ip))) return refuse(rec.userId);
+  const res = await d.auth.sessionFor(p.id); if (!res) return refuse(p.id);
+  // never a first sign-in: adding the authenticator needs the password, so a mailbox alone can never enrol a second factor
+  if (!(await d.auth.verifiedTotpFactor(res))) { await d.auth.signOut(res); return refuse(p.id); }
+  await notify(d, p.id, "A sign-in link sent to your email address was opened. If this was not you, change your email password and tell your company admin: nobody can finish signing in without your second step.");
+  await audit(d, r, { name: p.person, id: p.id, tenantId: rec.tenantId }, "auth.magic_link.opened", `Sign-in link opened; the second step follows · ${device(r)}`);
+  const tid = randomId(24); const t: Ticket = { userId: p.id, email: p.email, access: res.access, refresh: res.refresh, method: "totp", tenantId: rec.tenantId, via: "magic", tries: 0, expires: d.now() + MFA.TICKET_MS };
+  return codeStep(d, tid, t, res);
+};
+/** AUTH-31: what the invitation page shows before the person accepts. Only the holder of a valid link gets an answer, and it never holds
+ *  the invited address: typing it stays part of accepting (joinByInvite). */
+const INVITE_BAD = "This invitation link is not valid or has expired. Ask your company admin for a new one.";
+const inviteContext: H = async (d, r) => {
+  const token = s(r.body.token, 100);
+  if (await blocked(d, r.ip)) return err(403, BLOCKED_MSG);
+  if ((await d.store.hit("invite-context", r.ip, 10 * MIN)) > 30) return err(429, THROTTLED);
+  const c = MAGIC_TOKEN_RE.test(token) ? await d.dir.invitationContext(await sha256Hex(token)) : null;
+  if (!c || c.expiresAt <= d.now()) return err(404, INVITE_BAD);
+  return ok({ company: c.company, role: ROLE_LABEL[c.role] ?? "Member", invitedBy: c.invitedBy, expiresAt: c.expiresAt });
+};
 async function wrongSecond(d: Deps, r: Req, tid: string, t: Ticket): Promise<Res> {
   t.tries += 1; logSecurityEvent({ event: "auth.second-step.failed", ip: r.ip, userId: t.userId }, d.now());
   const trust = await trustedFor(d, r.ip, t.userId);
   await ipFail(d, r, trust); const p = await d.store.profileById(t.userId); await accountFail(d, r, t.email, p);
-  if (!t.alerted && t.method !== "enroll" && p) { t.alerted = true; await notify(d, p.id, "Someone entered your correct password but then failed the second step. If this was not you, change your password now."); }
+  if (!t.alerted && t.method !== "enroll" && p) { t.alerted = true; await notify(d, p.id, t.via === "magic" ? "Someone opened a sign-in link sent to your email address but then failed the second step. If this was not you, change your email password now and tell your company admin." : "Someone entered your correct password but then failed the second step. If this was not you, change your password now."); }
   if (await locked(d, t.email)) { await d.store.kvDel("ticket", tid); return err(423, THROTTLED); }
   if (t.tries >= MFA.TRIES) { await d.store.kvDel("ticket", tid); return err(400, "Too many wrong codes. Start again."); }
   await saveTicket(d, tid, t);
@@ -1228,6 +1309,7 @@ const cspList = signed(async (d, r, c) => (c.a.platform ? ok({ reports: d.csp ? 
 /** Method + path -> handler. Paths are relative to /api. */
 export const ROUTES: Record<string, H> = {
   "POST auth/challenge": challenge, "POST auth/sign-in": signIn, "POST auth/sso/start": ssoStart, "POST auth/sso/callback": ssoCallback, "POST auth/sign-in/verify": verify, "POST auth/sign-in/passkey": passkeyStep,
+  "POST auth/sign-in/method": signInMethod, "POST auth/magic-link/request": magicRequest, "POST auth/magic-link/verify": magicVerify, "POST auth/invitations/context": inviteContext,
   "GET system/ready": ready, "GET auth/session": sessionInfo, "POST auth/sign-out": signOut, "POST auth/join-requests": join,
   "POST auth/password/reset-request": resetRequest, "GET auth/password/reset/:token": resetCheck, "POST auth/password/reset": resetDo,
   "GET me/security": security, "GET me/tours": getTours, "PUT me/tours": putTours, "GET me/time-zone": getZone, "PUT me/time-zone": putZone, "POST auth/company": switchCompany, "GET team/members": memberList, "POST me/reauth": reauth, "POST me/password": changePassword, "POST me/recovery-codes": newCodes,
@@ -1259,7 +1341,7 @@ const SCIM_WRITES = new Set(SCIM_WRITE_ROUTES);
 /** Browser reports (CSP): no origin check, and the browser's own content types instead of JSON. */
 const REPORT_ROUTES = new Set(["POST csp-report"]);
 /** The sign-in steps log their own failures (with who they concern), so the generic 401 event skips them. */
-const SIGN_IN_ROUTES = new Set(["POST auth/sso/callback", "POST auth/sign-in", "POST auth/sign-in/verify", "POST auth/sign-in/passkey", "POST auth/sign-out"]);
+const SIGN_IN_ROUTES = new Set(["POST auth/sso/callback", "POST auth/magic-link/verify", "POST auth/sign-in", "POST auth/sign-in/verify", "POST auth/sign-in/passkey", "POST auth/sign-out"]);
 /** Routes that take raw bytes (application/octet-stream) instead of JSON: evidence file uploads (pages/api/[...path].ts reads them). */
 export const RAW_ROUTES = new Set(["POST ws/evidence/:id/files", "POST ws/evidence-requests/:id/files", "POST ws/kb-docs", "POST ws/trust/resources/:id/file", "POST vendor-portal/files/:q"]);
 

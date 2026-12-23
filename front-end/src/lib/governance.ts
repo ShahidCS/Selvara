@@ -129,6 +129,11 @@ export const GOVERNANCE: SettingDef[] = [
   { key: "sso.jit", area: "Identity", kind: "enum", label: "Join at the first single sign-on",
     help: "On: a person whose email is in a verified domain and who has no membership becomes a Member the first time they sign in through the company's identity provider. Off: only existing members sign in this way. Someone an admin removed or suspended never joins again this way.",
     options: [{ value: "off", label: "Off" }, { value: "on", label: "On, as Member" }], std: "off", reg: "off" },
+  /* Sign-in links by email (CONTROLS AUTH-30; lib/magicLink.ts). Turning it on is a loosening (a reason and a second admin). The link replaces
+     the password step only; the second step still follows. Not available on the Regulated plan. */
+  { key: "auth.magicLink", area: "Identity", kind: "enum", label: "Sign-in links by email",
+    help: "On: a member may ask for a single-use link, sent to their own email address, instead of typing their password; it works for 15 minutes and the authenticator code or passkey is still required. Off: people sign in with their password or single sign-on. Never offered to Selvara platform staff, to a person without an authenticator, or where single sign-on is required. A person's mailbox then takes the place of their password, so turn it on only if your company's email is itself protected by multi-factor authentication.",
+    options: [{ value: "off", label: "Off" }, { value: "on", label: "On" }], std: "off", reg: "off", limitReg: "off" },
   { key: "scim.bulkHold", area: "Identity", kind: "int", label: "SCIM changes held for review", unit: "changes in 10 minutes", min: 5, max: 100, stricter: "lower",
     help: "Deactivations and removals beyond this many in 10 minutes wait for a company admin to apply or discard them (a misconfigured identity provider cannot empty the company). Deactivating an admin always waits.", std: 20, reg: 10 },
 ];
