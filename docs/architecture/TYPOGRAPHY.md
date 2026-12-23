@@ -65,7 +65,7 @@ Not in this version: metric-matched fallback fonts and subsetting (review findin
 | Vendor portal recovery code | 0.08em | 0.08em | None |
 | Demonstration code banner | 0.12em | 0.08em | 0.65 px less between digits at 16.25 px; the six digits are 4.5 px narrower |
 
-This version changes screens, so it is subject to the visual review of section 10. That review is the CISO's; it is not recorded here until given.
+*Visual review.* Before and after captures of the five places (Chromium, light theme, one viewport each, from a local demonstration build with synthetic data) and the measurements above. The CISO signed off the visual review and approved version 2.3.0 on 23 December 2026 as the sole approver, under exception EX-01 as for 2.0.0. Limits of the evidence: dark theme, Safari and Firefox were not captured, and no second person reviewed the change.
 
 When a second approver is appointed (EX-01 exit criteria):
 
