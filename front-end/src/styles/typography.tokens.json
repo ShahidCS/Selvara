@@ -1,6 +1,6 @@
 {
   "$description": "Selvara typography tokens (SEL-TYP-001). The single source for the type roles: edit this file, then run `node scripts/generate-typography.mjs` from front-end/ to regenerate src/styles/typography.css. Never edit the generated CSS. Sizes and line heights are rem (1rem = 16px at the browser's default text size).",
-  "version": "2.1.0",
+  "version": "2.2.0",
   "fonts": {
     "sans": {
       "family": "Geist",
@@ -70,5 +70,19 @@
     "code-entry":  { "group": "mono",     "font": "mono", "size": "1.125rem", "lineHeight": "1.5rem",   "weight": 500, "tracking": "0.3em", "tabular": true },
     "mono-md":     { "group": "mono",     "font": "mono", "size": "0.8125rem","lineHeight": "1.25rem",  "weight": 400, "tracking": "0", "tabular": true },
     "mono-sm":     { "group": "mono",     "font": "mono", "size": "0.75rem",  "lineHeight": "1rem",     "weight": 400, "tracking": "0", "tabular": true }
+  },
+  "leading": {
+    "$description": "Line heights that belong to no role, each for one stated purpose. A ratio, so it follows the text size it is set beside. Emitted as --type-leading-<name>. Use a role's line height (--type-<role>-lh) wherever a role fits.",
+    "control":      "1",
+    "body":         "1.45",
+    "list":         "1.7",
+    "kpi-fluid":    "1.12",
+    "tabbar-large": "1.15"
+  },
+  "tracking": {
+    "$description": "Letter spacing that belongs to no role: codes shown or typed in the mono font, spaced by their length so they can be read and compared. In em, so it follows the text size. Emitted as --type-tracking-<name>. A 6-digit code entry uses the code-entry role.",
+    "code-key":      "0.06em",
+    "code-recovery": "0.08em",
+    "code-demo":     "0.12em"
   }
 }

@@ -18,6 +18,8 @@ const tokens = JSON.parse(fs.readFileSync(path.join(SRC, "styles/typography.toke
   weights: number[];
   minimumSizeRem: number;
   roles: Record<string, { size: string; lineHeight: string; weight: number; tracking: string; emphasis?: number }>;
+  leading: Record<string, string>;
+  tracking: Record<string, string>;
 };
 const walk = (d: string): string[] => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(path.join(d, e.name)) : [path.join(d, e.name)]));
 const rel = (f: string) => path.relative(SRC, f).split(path.sep).join("/");
@@ -39,13 +41,12 @@ const isToken = (v: string) => /^var\(--(type-[a-z0-9-]+-size|fs-help)\)$/.test(
 const isRelative = (v: string) => /^[0-9.]+em$/.test(v) || v === "inherit";
 const SPECIAL = new Set(["calc(var(--s,28px) * .38)", "clamp(1.5rem,calc((100cqi - (var(--cols) - 1) * var(--kgap)) / var(--cols) / 6),2.25rem)"]);
 
-/* Line heights that are not a role's (--type-<role>-lh), by value and count. Version 2.0.0 moved the rest to their roles; these stay for a reason:
-   1 (six single-line controls and badges, centred by their height), 1.45 (the body: elements that set only a size must inherit a ratio),
-   1.12 (the fluid KPI strip value), 1.15 (the tab bar label in large-text mode) and 1.7 (five lines that hold chips, which are taller than the text). */
-const LEGACY_LINE_HEIGHTS: Record<string, number> = { "1": 6, "1.7": 5, "1.12": 1, "1.15": 1, "1.45": 1 };
-/* Letter spacing that is not a role's (--type-<role>-track). No px value is left. What stays: 0 on the avatar initials, the demonstration
-   code banner (.12em), the authenticator setup key (.06em) and the vendor portal's 12-character recovery code (.08em; code-entry's .3em is for 6 digits). */
-const LEGACY_TRACKING: Record<string, number> = { "0": 1, ".06em": 1, ".08em": 1, ".12em": 1 };
+/* A line height or letter spacing is a role's (--type-<role>-lh, --type-<role>-track) or one of the named values in the token file's
+   "leading" and "tracking" blocks (--type-leading-<name>, --type-tracking-<name>), each kept for one stated purpose. No literal is left
+   (SEL-TYP-001 2.2.0), so these stay empty: a new literal fails. */
+const LEGACY_LINE_HEIGHTS: Record<string, number> = {};
+const LEGACY_TRACKING: Record<string, number> = {};
+const namedTokens = (group: "leading" | "tracking") => new Set(Object.keys(tokens[group]).filter((n) => !n.startsWith("$")).map((n) => `var(--type-${group}-${n})`));
 /* A weight set beside a role's size that is neither the role's weight nor its emphasized weight, as "<role>@<weight>". None is left. */
 const LEGACY_PAIRINGS: Record<string, number> = {};
 
@@ -150,13 +151,19 @@ describe("SEL-TYP-001 typography standard", () => {
   });
 
   it("line heights are a role's; values that predate the check may only decrease", () => {
-    const other = valuesOf("line-height", "lineHeight").filter((v) => !/^var\(--type-[a-z0-9-]+-lh\)$/.test(v) && v !== "inherit");
+    const other = valuesOf("line-height", "lineHeight").filter((v) => !/^var\(--type-[a-z0-9-]+-lh\)$/.test(v) && !namedTokens("leading").has(v) && v !== "inherit");
     expectRatchet(tally(other), LEGACY_LINE_HEIGHTS, "use the role's line height: var(--type-<role>-lh) or a .t-<role> class");
   });
 
   it("letter spacing is a role's; values that predate the check may only decrease, and none is new in px", () => {
-    const other = valuesOf("letter-spacing", "letterSpacing").filter((v) => !/^var\(--type-[a-z0-9-]+-track\)$/.test(v) && v !== "inherit" && v !== "normal");
+    const other = valuesOf("letter-spacing", "letterSpacing").filter((v) => !/^var\(--type-[a-z0-9-]+-track\)$/.test(v) && !namedTokens("tracking").has(v) && v !== "inherit" && v !== "normal");
     expectRatchet(tally(other), LEGACY_TRACKING, "use the role's tracking: var(--type-<role>-track) or a .t-<role> class");
+  });
+
+  it("the named line heights and letter spacings are ratios and em, never px or rem, and each is in use", () => {
+    const used = [...css, ...code].filter((f) => !f.endsWith("typography.css")).map((f) => fs.readFileSync(f, "utf8")).join("\n");
+    for (const [n, v] of Object.entries(tokens.leading)) if (!n.startsWith("$")) { expect(v, `leading.${n}`).toMatch(/^[0-9.]+$/); expect(used, `leading.${n} is unused: remove it`).toContain(`var(--type-leading-${n})`); }
+    for (const [n, v] of Object.entries(tokens.tracking)) if (!n.startsWith("$")) { expect(v, `tracking.${n}`).toMatch(/^-?[0-9.]+em$/); expect(used, `tracking.${n} is unused: remove it`).toContain(`var(--type-tracking-${n})`); }
   });
 
   it("a weight set beside a role's size is that role's weight or its emphasized weight", () => {

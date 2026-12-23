@@ -23,6 +23,11 @@ export function render(tokens) {
   const family = (r) => (r.font === "mono" ? "var(--font-mono)" : "var(--font)");
   const vars = roles.map(([n, r]) =>
     `  --type-${n}-size:${r.size}; --type-${n}-lh:${r.lineHeight}; --type-${n}-weight:${r.weight}; --type-${n}-track:${r.tracking};`);
+  const named = (group, prefix) => Object.entries(tokens[group] ?? {}).filter(([n]) => !n.startsWith("$")).map(([n, v]) => {
+    if (tokens.roles[`${prefix}-${n}`]) throw new Error(`${group}.${n}: clashes with a role name`);
+    return `--type-${prefix}-${n}:${v};`;
+  });
+  const utilities = [named("leading", "leading"), named("tracking", "tracking")].filter((l) => l.length).map((l) => `  ${l.join(" ")}`);
   const classes = roles.map(([n, r]) => {
     const extra = (r.tabular ? "font-variant-numeric:tabular-nums;" : "") + (r.uppercase ? "text-transform:uppercase;" : "") + (r.features ? `font-feature-settings:${r.features};` : "");
     const sel = r.emphasis !== undefined ? `.t-${n},.t-${n}-em` : `.t-${n}`;
@@ -35,6 +40,7 @@ export function render(tokens) {
     "   never a literal size. The font stacks (--font, --font-mono) and @font-face rules stay in portal.css. */",
     ":root{",
     ...vars,
+    ...utilities,
     "}",
     ...classes,
     "",
