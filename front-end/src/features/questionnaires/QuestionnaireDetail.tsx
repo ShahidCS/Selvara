@@ -17,10 +17,13 @@ import { stampsOf } from "@/services/activity";
 /* eslint-disable @typescript-eslint/no-explicit-any */
 /** A due date that has passed while the questionnaire is still open. */
 export const qOverdue = (q: any): boolean => { if (q.status === "Complete") return false; const d = parseDay(q.due); if (!d) return false; const t = new Date(); t.setHours(0, 0, 0, 0); return d.getTime() < t.getTime(); };
+/** Whole days past the due date; 0 when it is not overdue. */
+export const qOverdueDays = (q: any): number => { if (!qOverdue(q)) return 0; const d = parseDay(q.due); if (!d) return 0; const t = new Date(); t.setHours(0, 0, 0, 0); return Math.round((t.getTime() - d.getTime()) / 86_400_000); };
 /** Due column and field: the date, flagged with an icon and a word when it has passed; a dash once the questionnaire is sent. */
 export function DueCell({ q }: { q: any }) {
   if (q.status === "Complete") return <span style={{ color: "var(--muted)" }}>—</span>;
-  return qOverdue(q) ? <span style={{ display: "inline-flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>{q.due}<Chip cls="bad" icon="alert">Overdue</Chip></span> : <>{q.due}</>;
+  const late = qOverdueDays(q);
+  return late > 0 ? <span style={{ display: "inline-flex", gap: 6, alignItems: "center", whiteSpace: "nowrap" }}>{q.due}<Chip cls="bad" icon="alert">Overdue {late}d</Chip></span> : <>{q.due}</>;
 }
 
 /** The longest list of missing questions shown at once; the rest are counted. */

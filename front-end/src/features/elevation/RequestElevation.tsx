@@ -58,19 +58,21 @@ export function RequestElevation() {
           <>
             <div className={"field" + (err ? " err" : "")}>
               <label htmlFor="elReason">Reason (required, at least {ELEV_REASON_MIN} characters)</label>
-              <textarea className="input" id="elReason" maxLength={ELEV_REASON_MAX} aria-invalid={err} aria-describedby="elReasonH" value={reason} onChange={(e) => { setReason(e.target.value.slice(0, ELEV_REASON_MAX)); setErr(false); }} />
+              <textarea className="input" id="elReason" rows={2} maxLength={ELEV_REASON_MAX} aria-invalid={err} aria-describedby="elReasonH" value={reason} onChange={(e) => { setReason(e.target.value.slice(0, ELEV_REASON_MAX)); setErr(false); }} />
               <span className="help" id="elReasonH" style={err ? ERR : undefined}>{err ? <><Icon name="alert" style={ERR_IC} />{ELEV_FAIL.reason + "."}</> : "Recorded in the platform audit log. Maximum " + ELEV_REASON_MAX + " characters."}</span>
             </div>
-            <div className={"field" + (terr ? " err" : "")} style={{ maxWidth: 420 }}>
+            <div className="el-row">
+            <div className={"field" + (terr ? " err" : "")}>
               <label htmlFor="elTicket">Ticket reference (required)</label>
-              <input className="input" style={{ maxWidth: 220 }} id="elTicket" maxLength={12} autoComplete="off" placeholder="SEC-1234" aria-invalid={terr} aria-describedby="elTicketH" value={ticket} onChange={(e) => { setTicket(e.target.value.toUpperCase()); setTerr(false); }} />
+              <input className="input" id="elTicket" maxLength={12} autoComplete="off" placeholder="SEC-1234" aria-invalid={terr} aria-describedby="elTicketH" value={ticket} onChange={(e) => { setTicket(e.target.value.toUpperCase()); setTerr(false); }} />
               <span className="help" id="elTicketH" style={terr ? ERR : undefined}>{terr ? <><Icon name="alert" style={ERR_IC} />{ticketError(ticket)}</> : "2 to 6 capital letters, a dash, up to 6 digits, such as SEC-1234. Recorded in every audit entry of this session."}</span>
             </div>
-            <div className="field" style={{ maxWidth: 220 }}>
+            <div className="field">
               <label htmlFor="elMins">Duration (maximum {ELEV_MAX_MIN} minutes)</label>
               <Select id="elMins" value={mins} onChange={(e) => setMins(Number(e.target.value))}>{ELEV_DURATIONS.map((m) => <option key={m} value={m}>{m} minutes</option>)}</Select>
             </div>
-            <div><button className="btn btn-primary" onClick={next}><Icon name="shieldcheck" />Continue to hardware key</button></div>
+            <div className="el-go"><button className="btn btn-primary" onClick={next}><Icon name="shieldcheck" />Continue to hardware key</button></div>
+            </div>
           </>
         ) : (
           <>

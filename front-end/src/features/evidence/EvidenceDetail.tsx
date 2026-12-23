@@ -91,10 +91,6 @@ export function EvidenceDetail({ id }: { id: string }) {
               {/* the sentence and its two decisions on one row; the decisions go under it where there is no room */}
               <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 12 }}>
                 <p className="field help" style={{ margin: 0, flex: "1 1 18rem", minWidth: 0 }}>{rv.status}{rv.by ? <> by {rv.by} on <When at={rv.at} /></> : ""}{rv.note ? `: ${rv.note}` : ""}. A reviewer who did not collect, version or attach to this evidence accepts or rejects it.</p>
-                <div className="btngrp" style={{ flex: "0 0 auto" }}>
-                  {btn("Accept", "check", reviewWhy, () => review("Accepted"), "btn-primary")}
-                  {btn("Reject", "x", rv.status === "Rejected" ? "Already rejected." : reviewWhy, () => review("Rejected"), "btn-secondary")}
-                </div>
               </div>
               {reviewWhy ? <p className="field help" style={{ margin: "6px 0 0" }}>{reviewWhy}</p> : null}
             </div></div>
@@ -154,6 +150,16 @@ export function EvidenceDetail({ id }: { id: string }) {
             <div className="card"><div className="c-head"><h2>Notes</h2></div><div className="c-body"><p className="field help" style={{ margin: 0 }}>{e.note || "No notes."}</p></div></div>
           </aside>
         </div>
+        {/* the review decision, out of the Review card: a bar that stays at the bottom of the page while the reviewer reads the attachments and versions */}
+        {rv.status !== "Accepted" || !reviewWhy ? (
+          <div className="decide-bar" role="region" aria-label="Review decision">
+            <div className="decide-what"><strong>{rv.status}</strong><span>{e.id} · {e.name} · collected by {e.by}</span></div>
+            <div className="btngrp">
+              {btn("Accept", "check", reviewWhy, () => review("Accepted"), "btn-primary")}
+              {btn("Reject", "x", rv.status === "Rejected" ? "Already rejected." : reviewWhy, () => review("Rejected"), "btn-secondary")}
+            </div>
+          </div>
+        ) : null}
       </div>
       </RecordTabs>
     </Page>

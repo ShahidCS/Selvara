@@ -57,10 +57,10 @@ export const PageActsSlot = createContext<HTMLElement | null>(null);
 /** An explanation kept out of the way: an (i) button whose text shows on hover, on keyboard focus and on a tap (the tap focuses it); Escape
  *  puts it away. The text is the button's description, so a screen reader reads it with the button. `end`: open towards the start, for a
  *  button near the right edge. */
-export function InfoTip({ label = "About this", end, children }: { label?: string; end?: boolean; children: ReactNode }) {
+export function InfoTip({ label = "About this", end, below, children }: { label?: string; end?: boolean; /** Opens under the icon, ending at its right edge: for a narrow card at the edge of the page. */ below?: boolean; children: ReactNode }) {
   const id = useId();
   return (
-    <span className={`infotip${end ? " end" : ""}`}>
+    <span className={`infotip${end ? " end" : ""}${below ? " below" : ""}`}>
       <button type="button" className="infotip-b" aria-label={label} aria-describedby={id} onKeyDown={(e) => { if (e.key === "Escape") e.currentTarget.blur(); }}><Icon name="info" /></button>
       <span role="tooltip" id={id} className="infotip-t">{children}</span>
     </span>

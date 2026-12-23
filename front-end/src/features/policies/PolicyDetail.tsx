@@ -113,7 +113,7 @@ export function PolicyDetail({ id }: { id: string }) {
 
         <div className="rec-grid">
           <div className="rec-main">
-            <div className="card"><div className="c-head"><h2>Progress</h2><span className="sub">{work ? `Working version v${work.ver}` : live ? `Published v${live.ver}` : "No version yet"}</span></div>
+            <div className="card"><div className="c-head"><h2>Progress</h2></div>
               <div className="c-body"><ProgressTrack label="Version progress" steps={STEPS} current={step} /></div></div>
 
             <div className="card"><div className="c-head"><h2>Details</h2></div><div className="c-body">
