@@ -35,6 +35,8 @@ export interface DTColumn<T> {
   width?: number;
   /** A3: this column takes the room the others leave (the title or control statement). Defaults to the `title` or `name` column. */
   grow?: boolean;
+  /** Never cut: the column is at least as wide as its widest value on the rows shown (a rating with its label, a due state). The title column gives up the room. */
+  fit?: boolean;
 }
 export interface DTTab<T> { key: string; label: string; match: (row: T) => boolean }
 export interface DTFilter<T> {
@@ -147,12 +149,31 @@ export function DataTable<T>(p: DataTableProps<T>) {
   // A3: what must show whole, measured from the rendered rows at the current text size: a column holding status chips is at least as wide
   // as its widest chip, and the Actions column is exactly as wide as its buttons (one action inline, two or more in a "More actions" menu).
   const tblRef = useRef<HTMLTableElement>(null); const [need, setNeed] = useState<Record<string, number>>({});
+  // What each column's text needs to show whole, on the rows now rendered (its heading included): used only to move spare room between columns.
+  const [want, setWant] = useState<Record<string, number>>({});
+  // Within one view of the table (the same rows, page, container width and text size) a column's measured need only grows: a width that is
+  // within a pixel or two of its text would otherwise read as cut on one pass and as fitting on the next, and the columns would never settle.
+  const wantSeen = useRef<{ key: string; vals: Record<string, number> }>({ key: "", vals: {} });
   const dataV = useData(); const largeText = useLargeText(); // re-measure when records change or the text size does
   useLayoutEffect(() => {
     const t = tblRef.current; if (!t) return;
     const next: Record<string, number> = {}; let seenAct = false;
+    const full: Record<string, number> = {};
+    // the content's own width: its scroll width when it is cut, otherwise the box of its text. Neither depends on the column's width.
+    // Content that is not cut never asks for more than the cell has: a value that stretches with its column (a field, a bar, wrapped text)
+    // would otherwise ask for a little more on every measurement and the widths would never settle.
+    const natural = (cell: HTMLElement, box: HTMLElement) => {
+      const one = box.children.length === 1 ? (box.firstElementChild as HTMLElement) : null;
+      const cut = box.scrollWidth > box.clientWidth + 1 || (!!one && one.scrollWidth > one.clientWidth + 1);
+      const cs = getComputedStyle(cell); const pad = parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight);
+      if (cut) return Math.ceil(Math.max(box.scrollWidth, one ? one.scrollWidth : 0) + pad) + 2;
+      const r = document.createRange(); r.selectNodeContents(box);
+      return Math.min(Math.ceil(r.getBoundingClientRect().width + pad) + 2, Math.floor(cell.getBoundingClientRect().width));
+    };
+    t.querySelectorAll<HTMLElement>("thead th[data-k]").forEach((th) => { const k = th.dataset.k as string; full[k] = Math.max(full[k] || 0, natural(th, (th.firstElementChild as HTMLElement) || th)); });
     t.querySelectorAll<HTMLElement>("tbody td[data-k]").forEach((td) => {
       const k = td.dataset.k as string; let w = 0;
+      if (k !== "act") full[k] = Math.max(full[k] || 0, natural(td, td.querySelector<HTMLElement>(".dt-c") || td));
       if (k === "act") { const a = td.querySelector<HTMLElement>(".dt-c-act"); w = a && a.childNodes.length ? a.scrollWidth : 0; seenAct = true; }
       else {
         const chips = td.querySelectorAll<HTMLElement>(".chip"); if (!chips.length) return;
@@ -174,20 +195,31 @@ export function DataTable<T>(p: DataTableProps<T>) {
     });
     if (seenAct) next.act = Math.max(next.act || 0, ACTIONS_W); // at least the width of its "Actions" header, also when no row has an action
     const keys = Object.keys(next);
+    const viewKey = `${measureKey}|${wrapW}|${largeText}|${dataV}`;
+    if (wantSeen.current.key === viewKey) for (const k of Object.keys(wantSeen.current.vals)) full[k] = Math.max(full[k] || 0, wantSeen.current.vals[k]);
+    wantSeen.current = { key: viewKey, vals: full };
+    const fk = Object.keys(full);
     if (keys.length !== Object.keys(need).length || keys.some((k) => next[k] !== need[k])) setNeed(next); // eslint-disable-line react-hooks/set-state-in-effect -- a layout measurement, set only when it changed (no loop: the measured sizes do not depend on the column widths)
-  }, [need, measureKey, wrapW, largeText, dataV]);
+    if (fk.length !== Object.keys(want).length || fk.some((k) => full[k] !== want[k])) setWant(full); // a layout measurement, set only when it changed
+  }, [need, want, measureKey, wrapW, largeText, dataV]);
   // When the default widths do not fit, they shrink together (to 70% at most); only a table that still does not fit scrolls. A column the
   // person resized keeps exactly their width; the Actions column is as wide as its buttons; a chip column never shrinks below its widest
   // chip (A3). Spare room goes to the title column.
   const fixedW = (p.bulk?.length ? CHECKBOX_W : 0) + (p.rowActions ? ACTIONS_W : 0); // the checkbox column shows only when the table has a bulk action
   const fixedOf = (c: DTColumn<T>): number | null => colW[c.key] ?? (c.key === "act" ? (need.act ?? baseOf(c)) : null);
-  const minOf = (c: DTColumn<T>) => need[c.key] ?? 0;
   const growKey = (cols.find((c) => c.grow) || cols.find((c) => (c.key === "title" || c.key === "name") && c.grow !== false))?.key;
   const grows = (c: DTColumn<T>) => c.key === growKey && fixedOf(c) === null;
   const flex = cols.filter((c) => fixedOf(c) === null);
   const keptW = fixedW + cols.reduce((a, c) => a + (fixedOf(c) ?? 0), 0);
+  // The widths are planned twice at most: with the never-cut columns at their full width, and, if the table would then be wider than its
+  // container, without that rule, so a narrow window keeps every column in view as before and a wide one shows the ratings whole.
+  const plan = (useFit: boolean) => {
+    const minOf = (c: DTColumn<T>) => Math.max(need[c.key] ?? 0, useFit && c.fit ? Math.min(want[c.key] ?? 0, COL_MAX) : 0);
   // The other text columns shrink first (to 70% at most), then the title column (A3: the title keeps the room the others leave). A chip
   // column whose share would cut its chip is pinned at its chip width and the rest share what is left.
+  // A table with a never-cut column lets its title give up more room (to half) before the table scrolls: a rating's label matters more than
+  // the end of a title, which the tooltip still shows in full.
+  const growFloor = useFit && cols.some((c) => c.fit) ? 0.5 : 0.7;
   const pinned = new Set<string>(); let scale = 1, growScale = 1;
   for (let i = 0; i < 4; i++) {
     const free = flex.filter((c) => !pinned.has(c.key) && !grows(c));
@@ -196,14 +228,35 @@ export function DataTable<T>(p: DataTableProps<T>) {
     const scalable = free.reduce((a, c) => a + baseOf(c), 0);
     const room = wrapW - keptW - pinW;
     scale = wrapW && scalable && scalable + growBase > room ? Math.max(0.7, (room - growBase) / scalable) : 1;
-    growScale = wrapW && growBase && scalable * scale + growBase > room ? Math.max(0.7, (room - scalable * scale) / growBase) : 1;
+    growScale = wrapW && growBase && scalable * scale + growBase > room ? Math.max(growFloor, (room - scalable * scale) / growBase) : 1;
     const more = free.filter((c) => Math.floor(baseOf(c) * scale) < minOf(c));
     if (!more.length) break; more.forEach((c) => pinned.add(c.key));
   }
   const own = (c: DTColumn<T>) => fixedOf(c) ?? (pinned.has(c.key) ? minOf(c) : Math.max(minOf(c), Math.floor(baseOf(c) * (grows(c) ? growScale : scale))));
   const sumW = fixedW + cols.reduce((a, c) => a + own(c), 0);
   const spare = growKey && colW[growKey] === undefined && wrapW > sumW ? wrapW - sumW : 0;
-  const widthOf = (c: DTColumn<T>) => own(c) + (c.key === growKey ? spare : 0);
+  const startW = (c: DTColumn<T>) => own(c) + (c.key === growKey ? spare : 0);
+  // A table with no title column to take the spare room: the room first goes to the columns whose text is cut, and what is left is shared
+  // in proportion, as the browser would share it. (Without this the browser shares all of it evenly, wherever the text is cut.)
+  const loose = !spare && wrapW > sumW ? wrapW - sumW : 0;
+  const open = (c: DTColumn<T>) => fixedOf(c) === null;
+  const short = (c: DTColumn<T>) => (loose && open(c) && want[c.key] !== undefined ? Math.max(0, Math.min(want[c.key], COL_MAX) - startW(c)) : 0);
+  const shortAll = loose ? cols.reduce((a, c) => a + short(c), 0) : 0; const given = Math.min(loose, shortAll);
+  const topped = (c: DTColumn<T>) => startW(c) + (given > 0 ? (short(c) * given) / shortAll : 0);
+  const openAll = loose ? cols.reduce((a, c) => a + (open(c) ? topped(c) : 0), 0) : 0;
+  const firstW = (c: DTColumn<T>) => (loose && open(c) && openAll ? topped(c) + ((loose - given) * topped(c)) / openAll : startW(c));
+  // Spare room goes where text is cut: a column wider than its text gives up what it does not use, in proportion, to the columns whose
+  // text does not fit. Nothing is taken from a column the person resized, from Actions, or from a column that has no measurement yet, and
+  // no column drops below its text, its heading or its chips. When no text is cut, the widths are exactly as before.
+  const movable = (c: DTColumn<T>) => fixedOf(c) === null && want[c.key] !== undefined;
+  const lack = (c: DTColumn<T>) => (movable(c) ? Math.max(0, Math.min(want[c.key], COL_MAX) - firstW(c)) : 0);
+  const extra = (c: DTColumn<T>) => (movable(c) ? Math.max(0, firstW(c) - Math.max(want[c.key], minOf(c), COL_MIN)) : 0);
+  const lackAll = cols.reduce((a, c) => a + lack(c), 0); const extraAll = cols.reduce((a, c) => a + extra(c), 0);
+  const moved = Math.min(lackAll, extraAll);
+  return (c: DTColumn<T>) => (moved > 0 ? Math.floor(firstW(c) + (lack(c) * moved) / lackAll - (extra(c) * moved) / extraAll) : firstW(c));
+  };
+  const fitPlan = plan(true);
+  const widthOf = cols.some((c) => c.fit) && wrapW > 0 && fixedW + cols.reduce((a, c) => a + fitPlan(c), 0) > wrapW + 1 ? plan(false) : fitPlan;
   const resizeTo = (key: string, px: number, save: boolean) => {
     const w = Math.round(Math.min(COL_MAX, Math.max(COL_MIN, px)));
     setColW((m) => ({ ...m, [key]: w })); if (save) saveSessionWidth(p.id, key, w);
@@ -339,7 +392,7 @@ export function DataTable<T>(p: DataTableProps<T>) {
               {cols.map((c) => {
                 const s = st.sort && st.sort.key === c.key ? st.sort.dir : null;
                 return (
-                  <th key={c.key} scope="col" className={`${c.align === "end" ? "r " : ""}${c.nowrap ? "nw " : ""}${canSort(c) ? "sortable" : ""}`} aria-sort={canSort(c) ? (s === "asc" ? "ascending" : s === "desc" ? "descending" : "none") : undefined}>
+                  <th key={c.key} data-k={c.key} scope="col" className={`${c.align === "end" ? "r " : ""}${c.nowrap ? "nw " : ""}${canSort(c) ? "sortable" : ""}`} aria-sort={canSort(c) ? (s === "asc" ? "ascending" : s === "desc" ? "descending" : "none") : undefined}>
                     {canSort(c) ? (
                       <button className="th-sort" onClick={() => patch({ sort: nextSort(st.sort, c.key), page: 1 })}>
                         {c.header}<Icon name="chevd" className={`th-car${s ? " on" : ""}${s === "asc" ? " up" : ""}`} />

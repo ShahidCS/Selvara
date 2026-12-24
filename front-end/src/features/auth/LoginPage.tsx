@@ -1,12 +1,16 @@
 import { useEffect, useRef, useState } from "react";
-import { ENROLL, INVITE, JOIN, SIGN_IN } from "./authCopy";
+import { ENROLL, INVITE, JOIN, MAGIC, SIGN_IN, STEPS } from "./authCopy";
+import { AuthLayout, NextSteps, type AuthContext } from "./AuthLayout";
+import { forgetLayout, initialsOf, pickLayout } from "./authLogic";
+import type { AuthLayoutId } from "./authContent";
+import { MAGIC_SENT, MAGIC_TOKEN_RE } from "@/lib/magicLink";
 import { DemoCodeNotice } from "@/components/kit/DemoCodeNotice";
 import { useRouter } from "next/router";
 import Link from "next/link";
 import { EmailField, ErrP, PwField, emailValid } from "./AuthFields";
 import { LENGTH_COPY, checkPassword } from "@/lib/credentials";
 import { nameBlock } from "@/lib/rules";
-import { BrandMark, Icon } from "@/components/ui";
+import { Icon, When } from "@/components/ui";
 import { allowedSpaces, landingPath, modAllowed, ROLES } from "@/lib/rbac";
 import { parseRoute } from "@/lib/route";
 import { peekResume, resumePathFor, whyText, type Resume } from "@/lib/sessionEnd";
@@ -31,13 +35,21 @@ export function LoginPage({ sso = false }: { sso?: boolean } = {}) {
   const ssoTaken = useRef(false);
   const [back, setBack] = useState<"waiting" | auth.SsoOutcome | { kind: "error"; error: string } | null>(sso ? "waiting" : null);
   const hydrated = useApp((s) => s.hydrated); const signedIn = useApp((s) => s.signedIn); const role = useApp((s) => s.role);
-  const [mode, setMode] = useState<"signin" | "join" | "forgot" | "reset">("signin"); const [token, setToken] = useState("");
+  const [mode, setMode] = useState<"signin" | "join" | "forgot" | "reset" | "magic">("signin"); const [token, setToken] = useState("");
+  // CONTROLS AUTH-31: the layout of this visit (null until the browser has picked), and what the server says about an invitation link
+  const [layout, setLayout] = useState<AuthLayoutId | null>(null);
+  const [inviteCtx, setInviteCtx] = useState<auth.InviteContext | "invalid" | "loading" | null>(null);
+  const [magicStep, setMagicStep] = useState<SignInStep | null>(null); // AUTH-30: the second step a sign-in link gave
   const [hold, setHold] = useState(false); // keep the page while new recovery codes are on screen
   const [invite, setInvite] = useState("");
   // A8: why the last session ended, and whether a form is waiting to be filled back in (this tab only)
   const [ended] = useState<Resume | null>(() => (typeof window === "undefined" ? null : peekResume()));
   useEffect(() => {
-    loadPersisted(ROLES.map((r) => r.id)); restoreSession();
+    // Demonstration build: the browser restores and checks its own session. Production: what the browser remembers from an earlier load is not
+    // trusted, so it is discarded here and the server is asked below. But an answer the server has given during this page load is kept: it
+    // used to be discarded too, and because the question had been asked already nothing asked again, which left a signed-in person on this form.
+    loadPersisted(ROLES.map((r) => r.id)); if (DEMO_ENABLED || !auth.sessionConfirmed()) restoreSession();
+    setLayout(pickLayout()); // eslint-disable-line react-hooks/set-state-in-effect -- once, on arrival: the browser picks the layout and reads the address
     let link = false;
     if (sso) link = true; // the answer is taken below, once the router is ready
     // production: the reset email from Supabase opens /login#access_token=…&refresh_token=…&type=recovery; take it out of the address at once
@@ -45,14 +57,20 @@ export function LoginPage({ sso = false }: { sso?: boolean } = {}) {
     if (h.get("type") === "recovery" && h.get("access_token") && h.get("refresh_token")) {
       const t = btoa(JSON.stringify({ access: h.get("access_token"), refresh: h.get("refresh_token") })).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
       window.history.replaceState(null, "", window.location.pathname);
-      setToken(t); setMode("reset"); link = true; // eslint-disable-line react-hooks/set-state-in-effect -- one-time read of the address on arrival
+      setToken(t); setMode("reset"); link = true; // one-time read of the address on arrival
     }
     // production: an invitation link is /login#invite=<token>; the token stays out of server logs (a fragment is never sent) and out of the address
     const inv = h.get("invite");
     if (!DEMO_ENABLED && inv && /^[A-Za-z0-9_-]{43}$/.test(inv)) {
       window.history.replaceState(null, "", window.location.pathname);
       setInvite(inv); setMode("join"); link = true;
+      // AUTH-31: who invited the person, to which company and as what; an invalid or expired link is said at once
+      setInviteCtx("loading"); void auth.inviteContext(inv).then(setInviteCtx);
     }
+    // AUTH-30: a sign-in link is /login#magic=<token>; like the others it is taken out of the address at once. Nothing is sent until the
+    // person presses Continue.
+    const mg = h.get("magic");
+    if (!DEMO_ENABLED && mg && MAGIC_TOKEN_RE.test(mg)) { window.history.replaceState(null, "", window.location.pathname); setToken(mg); setMode("magic"); link = true; }
     // production: the session cookie is HttpOnly, so only the server knows whether this browser is still signed in. The page is outside the app
     // shell, whose check never runs here. Arriving from the shell, its check has been made (it applies its own answer, even one still on its
     // way); a page loaded straight onto /login (a bookmark, a reload) asks once, and a session the server confirms goes on below as after a
@@ -73,40 +91,99 @@ export function LoginPage({ sso = false }: { sso?: boolean } = {}) {
   useEffect(() => {
     if (!hydrated || !signedIn || hold || back === "waiting" || (back && back.kind === "test")) return; // an admin's test result stays on screen
     const opens = (p: string) => { const r = parseRoute(p); return r.space === "auth" || (allowedSpaces(role).includes(r.space) && modAllowed(role, r.space, r.mod)); };
+    forgetLayout(); // the next visit to the sign-in page picks its layout again
     router.replace(resumePathFor(opens) ?? landingPath(role, "ws"));
   }, [hydrated, signedIn, hold, role, router, back]);
+  const first = magicStep ?? (back && back !== "waiting" && back.kind === "step" ? back.step : null);
+  const toSignIn = () => { setInvite(""); setInviteCtx(null); setMagicStep(null); setMode("signin"); };
+  const context: AuthContext = mode === "join" ? (invite ? "invite" : "join") : "signin";
   return (
-    <main id="content" style={{ minHeight: "100dvh", display: "grid", placeItems: "center", padding: "24px 16px" }}>
-      <div style={{ width: "100%", maxWidth: 420 }}>
-        <div className="card auth-card"><div className="c-body" style={{ padding: 24 }}>
-          <div style={{ display: "flex", alignItems: "center", gap: 9, marginBottom: 18 }}><BrandMark size={28} className="" /><span style={{ fontWeight: 600, fontSize: "var(--type-title-lg-size)" }}>Selvara</span></div>
-          {mode === "signin" && ended ? (
-            <div className="banner info" role="status" style={{ marginBottom: 14 }}>{whyText(ended.why)}{ended.fields ? " The changes you had not saved are kept, and come back when you return to the page." : ""}</div>
-          ) : null}
-          {back === "waiting" ? <p className="field help" role="status" aria-busy="true">Finishing single sign-on…</p>
-            : back?.kind === "test" ? <SsoTestResult test={back.test} />
-            : mode === "signin" ? <SignInForm key={back ? "sso" : "pw"} initialStep={back?.kind === "step" ? back.step : null} initialErr={back?.kind === "error" ? back.error : ""} onJoin={() => setMode("join")} onForgot={() => setMode("forgot")} onHold={setHold} />
-            : mode === "join" ? <JoinForm invite={invite} onBack={() => { setInvite(""); setMode("signin"); }} />
-            : mode === "forgot" ? <ForgotForm onBack={() => setMode("signin")} onOpen={(t) => { setToken(t); setMode("reset"); }} />
-            : <ResetForm token={token} onBack={() => setMode("signin")} />}
-        </div></div>
-        <p className="field help" style={{ textAlign: "center", marginTop: 12 }}>{DEMO_ENABLED ? "Demonstration build. Accounts and data are synthetic and nothing is sent to a server." : "Protected by multi-factor authentication. Activity is logged."}</p>
-      </div>
-    </main>
+    <AuthLayout layout={layout} context={context}>
+      {mode === "signin" && ended ? (
+        <div className="banner info" role="status" style={{ marginBottom: 16 }}>{whyText(ended.why)}{ended.fields ? " The changes you had not saved are kept, and come back when you return to the page." : ""}</div>
+      ) : null}
+      {back === "waiting" ? <p className="field help" role="status" aria-busy="true">Finishing single sign-on…</p>
+        : back?.kind === "test" ? <SsoTestResult test={back.test} />
+        : mode === "signin" ? <SignInForm key={magicStep ? "magic" : back ? "sso" : "pw"} initialStep={first} initialErr={back?.kind === "error" ? back.error : ""} onJoin={() => setMode("join")} onForgot={() => setMode("forgot")} onHold={setHold} onMagic={(t) => { setToken(t); setMode("magic"); }} />
+        : mode === "magic" ? <MagicOpen token={token} onBack={toSignIn} onStep={(st) => { setMagicStep(st); setMode("signin"); }} />
+        : mode === "join" && inviteCtx === "loading" ? <p className="field help" role="status" aria-busy="true">Checking the invitation…</p>
+        : mode === "join" && inviteCtx === "invalid" ? <InviteInvalid onBack={toSignIn} />
+        : mode === "join" ? <JoinForm invite={invite} ctx={typeof inviteCtx === "object" ? inviteCtx : null} onBack={toSignIn} />
+        : mode === "forgot" ? <ForgotForm onBack={() => setMode("signin")} onOpen={(t) => { setToken(t); setMode("reset"); }} />
+        : <ResetForm token={token} onBack={() => setMode("signin")} />}
+      {mode === "join" && inviteCtx !== "loading" && inviteCtx !== "invalid" ? <NextSteps of={invite ? "invite" : "join"} /> : null}
+    </AuthLayout>
   );
 }
 
-function SignInForm({ onJoin, onForgot, onHold, initialStep = null, initialErr = "" }: { onJoin: () => void; onForgot: () => void; onHold: (v: boolean) => void; initialStep?: SignInStep | null; initialErr?: string }) {
+/** "Step 2 of 3: Password" above a sign-in step (words, not a bar: the step is never shown by colour alone). */
+function StepLabel({ n, label }: { n: 1 | 2 | 3; label?: string }) {
+  return <p className="t-overline auth-step">Step {n} of {STEPS.length}: {label ?? STEPS[n - 1]}</p>;
+}
+/** The address being signed in, with a way back to change it. */
+function Identity({ email, onChange }: { email: string; onChange: () => void }) {
+  return (<div className="auth-id"><Icon name="user" /><span title={email}>{email}</span><button type="button" className="btn btn-secondary sm" onClick={onChange}>{SIGN_IN.change}</button></div>);
+}
+/** AUTH-31: an invitation link the server does not know, or one that has expired. */
+function InviteInvalid({ onBack }: { onBack: () => void }) {
+  const ref = useRef<HTMLHeadingElement>(null); useEffect(() => { ref.current?.focus(); }, []);
+  return (
+    <>
+      <h1 className="auth-h" tabIndex={-1} ref={ref}>Invitation not valid</h1>
+      <p className="sub">This invitation link is not valid or has expired. Links work once. Ask your company admin for a new invitation.</p>
+      <button type="button" className="btn btn-secondary lg" style={full} onClick={onBack}>Back to sign in</button>
+    </>
+  );
+}
+/** AUTH-30: the page a sign-in link opens. Pressing Continue sends the token (single use); the answer is the second step, never a session. */
+function MagicOpen({ token, onBack, onStep }: { token: string; onBack: () => void; onStep: (s: SignInStep) => void }) {
+  const [err, setErr] = useState(""); const [busy, setBusy] = useState(false); const btn = useRef<HTMLButtonElement>(null);
+  useEffect(() => { btn.current?.focus(); }, []);
+  const go = async () => {
+    if (busy) return; setBusy(true); setErr("");
+    try { onStep(await auth.openMagicLink(token)); } catch (x) { setErr(msg(x, "Could not open the sign-in link.")); setBusy(false); }
+  };
+  return (
+    <>
+      <StepLabel n={2} label="Sign-in link" />
+      <h1 className="auth-h">{err ? "Sign-in link not valid" : MAGIC.openH}</h1>
+      <p className="sub">{err ? "" : MAGIC.openSub}</p>
+      <ErrP id="mg-err" msg={err} mt={0} />
+      {err ? null : <button ref={btn} type="button" className="btn btn-primary lg" style={full} disabled={busy} onClick={() => void go()}>{busy ? "Opening…" : MAGIC.open}</button>}
+      <div className="auth-links"><button type="button" className="linkbtn inline" onClick={onBack}>Back to sign in</button></div>
+    </>
+  );
+}
+
+/** Email first (CONTROLS AUTH-31): the address, then the company's single sign-on or the password (or a sign-in link by email, AUTH-30),
+ *  then the second step. Which first step is shown comes from the server by the address's domain alone; it grants nothing. */
+function SignInForm({ onJoin, onForgot, onHold, onMagic, initialStep = null, initialErr = "" }: { onJoin: () => void; onForgot: () => void; onHold: (v: boolean) => void; onMagic: (token: string) => void; initialStep?: SignInStep | null; initialErr?: string }) {
+  const [stage, setStage] = useState<"email" | "password" | "sso">("email");
+  const [sent, setSent] = useState<{ token: string | null; demo: boolean } | null>(null); const sentRef = useRef<HTMLHeadingElement>(null); const ssoRef = useRef<HTMLButtonElement>(null);
   const [em, setEm] = useState(""); const [pw, setPw] = useState(""); const [err, setErr] = useState(initialErr); const [forced, setForced] = useState(false); const [busy, setBusy] = useState(false);
   const [check, setCheck] = useState<"" | "running" | "failed">("");
   const [step, setStep] = useState<SignInStep | null>(initialStep); const [codes, setCodes] = useState<string[] | null>(null);
   const emRef = useRef<HTMLInputElement>(null); const pwRef = useRef<HTMLInputElement>(null);
-  useEffect(() => { emRef.current?.focus(); }, []);
-  const submit = async (e: React.FormEvent) => {
+  // focus follows the step: the address, then the password (or the single sign-on button), then the confirmation that a link was sent
+  useEffect(() => { (sent ? sentRef.current : stage === "email" ? emRef.current : stage === "password" ? pwRef.current : ssoRef.current)?.focus(); }, [stage, sent]);
+  const next = async (e: React.FormEvent) => {
     e.preventDefault(); if (busy) return;
     if (!emailValid(em)) { setForced(true); emRef.current?.focus(); return; }
+    setBusy(true); setErr("");
+    const m = await auth.signInMethod(em); setBusy(false); setStage(m);
+  };
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault(); if (busy) return;
+    if (!emailValid(em)) { setStage("email"); setForced(true); return; }
     if (!pw) { setErr("Enter your password."); pwRef.current?.focus(); return; }
     await attempt();
+  };
+  /** AUTH-30: ask for a sign-in link. The answer is the same whether or not one was sent. */
+  const viaLink = async () => {
+    if (busy) return; setBusy(true); setErr("");
+    try { const r = await auth.requestMagicLink(em); setPw(""); setSent({ token: r.token, demo: em.trim().toLowerCase().endsWith("@" + DEMO_DOMAIN) }); }
+    catch (x) { setErr(msg(x, "Could not send the link.")); }
+    setBusy(false);
   };
   const attempt = async (challenge?: { seed: string; nonce: number }) => {
     setBusy(true); setErr("");
@@ -131,7 +208,7 @@ function SignInForm({ onJoin, onForgot, onHold, initialStep = null, initialErr =
     catch (x) { setCheck("failed"); setErr(msg(x, "The check could not be completed. Try again.")); return; }
     await attempt(solved);
   };
-  const restart = () => { setStep(null); setCodes(null); setErr(""); onHold(false); };
+  const restart = () => { setStep(null); setCodes(null); setErr(""); setStage("email"); onHold(false); };
   /** SSO phase S2b: single sign-on for the email typed (production only); the browser goes to the company's identity provider. */
   const viaSso = async () => {
     if (busy) return;
@@ -140,10 +217,23 @@ function SignInForm({ onJoin, onForgot, onHold, initialStep = null, initialErr =
     try { window.location.assign(await auth.ssoStart(em)); } catch (x) { setErr(msg(x, "Could not start single sign-on.")); setBusy(false); }
   };
   if (codes) return <RecoveryCodes codes={codes} done={() => { setCodes(null); onHold(false); }} />;
-  if (step) return <SecondStep step={step} onHold={onHold} onCodes={setCodes} onRestart={restart} onNext={setStep} />;
+  if (step) return <><StepLabel n={3} /><SecondStep step={step} onHold={onHold} onCodes={setCodes} onRestart={restart} onNext={setStep} /></>;
+  if (sent) return (
+    <>
+      <h1 className="auth-h" tabIndex={-1} ref={sentRef}>{MAGIC.sentH}</h1>
+      <p className="sub">{MAGIC_SENT}</p>
+      {sent.demo ? <div className="banner info" style={{ margin: "0 0 12px" }}>{MAGIC.demoShared}</div>
+        : sent.token ? <>
+          <div className="banner warn" style={{ margin: "0 0 12px" }}><b>Demo only.</b> There is no email in this build. The email would contain the link below.</div>
+          <button type="button" className="btn btn-primary lg" style={full} onClick={() => onMagic(sent.token as string)}>Open the sign-in link</button>
+        </> : null}
+      <button type="button" className="btn btn-secondary lg" style={{ ...full, marginTop: 8 }} onClick={() => { setSent(null); setStage("email"); }}>Back to sign in</button>
+    </>
+  );
   if (check) return (
     <>
-      <h1 className="auth-h" style={{ fontSize: "var(--type-headline-sm-size)" }}>Quick check</h1>
+      <StepLabel n={2} />
+      <h1 className="auth-h">Quick check</h1>
       <p className="sub" style={{ margin: "0 0 16px" }}>There were several failed sign-ins. Before you try again, your browser does a short calculation that slows down automated guessing. It takes a moment and needs nothing from you.</p>
       <p className="field help" role="status" aria-live="polite" style={{ margin: "0 0 12px", display: check === "running" ? "block" : "none" }}>{check === "running" ? "Checking…" : ""}</p>
       <ErrP id="li-check-err" msg={check === "failed" ? err : ""} mt={0} />
@@ -151,19 +241,48 @@ function SignInForm({ onJoin, onForgot, onHold, initialStep = null, initialErr =
       <button type="button" className="btn btn-secondary" style={{ ...full, marginTop: 8 }} onClick={() => { setCheck(""); setErr(""); setPw(""); setBusy(false); }}>Back</button>
     </>
   );
-  return (
+  if (stage === "sso") return (
     <>
-      <h1 className="auth-h" style={{ fontSize: "var(--type-headline-sm-size)" }}>{SIGN_IN.h}</h1>
-      <p className="sub" style={{ margin: "0 0 16px" }}>{SIGN_IN.sub}</p>
+      <StepLabel n={2} label="Single sign-on" />
+      <h1 className="auth-h">{SIGN_IN.ssoH}</h1>
+      <p className="sub">{SIGN_IN.ssoSub}</p>
+      <Identity email={em} onChange={() => { setErr(""); setStage("email"); }} />
+      <ErrP id="li-sso-err" msg={err} mt={0} />
+      <button ref={ssoRef} type="button" className="btn btn-primary lg" style={{ ...full, marginTop: err ? 12 : 0 }} disabled={busy} onClick={() => void viaSso()}><Icon name="shieldcheck" />{busy ? "Opening…" : SIGN_IN.sso}</button>
+      <div className="auth-links"><button type="button" className="linkbtn inline" onClick={() => { setErr(""); setStage("password"); }}>{SIGN_IN.usePw}</button></div>
+    </>
+  );
+  if (stage === "password") return (
+    <>
+      <StepLabel n={2} />
+      <h1 className="auth-h">{SIGN_IN.pwH}</h1>
+      <Identity email={em} onChange={() => { setErr(""); setPw(""); setStage("email"); }} />
       <form onSubmit={submit} noValidate>
-        <EmailField ref={emRef} id="li-email" label="Work email" value={em} onChange={setEm} forced={forced} onTouch={() => setForced(false)} />
+        {/* the address, for password managers: they fill and save the pair from one form */}
+        <input type="email" name="username" autoComplete="username" value={em} readOnly hidden />
         <PwField ref={pwRef} id="li-pw" label="Password" ac="current-password" value={pw} onChange={setPw} invalid={!!err} describedBy={err ? "li-err" : undefined} />
         <ErrP id="li-err" msg={err} />
-        <button type="submit" className="btn btn-primary" style={{ ...full, marginTop: 10 }} disabled={busy}>{busy ? "Signing in…" : "Sign in"}</button>
+        <button type="submit" className="btn btn-primary lg" style={{ ...full, marginTop: 12 }} disabled={busy}>{busy ? "Signing in…" : "Sign in"}</button>
       </form>
-      {auth.ssoAvailable() ? <button type="button" className="btn btn-secondary" style={{ ...full, marginTop: 8 }} disabled={busy} onClick={() => void viaSso()}><Icon name="shieldcheck" />{SIGN_IN.sso}</button> : null}
-      <div style={{ textAlign: "center", marginTop: 12, fontSize: "var(--type-body-sm-size)" }}><button type="button" className="linkbtn" onClick={onForgot}>{SIGN_IN.forgot}</button></div>
-      <p style={{ textAlign: "center", marginTop: 10, fontSize: "var(--type-body-sm-size)" }}>{SIGN_IN.joinLead} <button type="button" className="linkbtn inline" onClick={onJoin}>{SIGN_IN.join}</button></p>
+      <div className="auth-links">
+        <button type="button" className="linkbtn inline" onClick={onForgot}>{SIGN_IN.forgot}</button>
+        <button type="button" className="linkbtn inline" disabled={busy} onClick={() => void viaLink()}>{SIGN_IN.magic}</button>
+        {auth.ssoAvailable() ? <button type="button" className="linkbtn inline" disabled={busy} onClick={() => void viaSso()}>{SIGN_IN.sso}</button> : null}
+      </div>
+    </>
+  );
+  return (
+    <>
+      <StepLabel n={1} />
+      <h1 className="auth-h">{SIGN_IN.h}</h1>
+      <p className="sub">{SIGN_IN.sub}</p>
+      <form onSubmit={next} noValidate>
+        <EmailField ref={emRef} id="li-email" label="Work email" value={em} onChange={setEm} forced={forced} onTouch={() => setForced(false)} />
+        <ErrP id="li-email-err" msg={err} />
+        <button type="submit" className="btn btn-primary lg" style={{ ...full, marginTop: 12 }} disabled={busy}>{busy ? "Checking…" : SIGN_IN.next}</button>
+      </form>
+      <p className="auth-links">{SIGN_IN.joinLead} <button type="button" className="linkbtn inline" onClick={onJoin}>{SIGN_IN.join}</button></p>
+      <div className="auth-links"><button type="button" className="linkbtn inline" onClick={onForgot}>{SIGN_IN.forgot}</button></div>
     </>
   );
 }
@@ -192,7 +311,7 @@ function PasskeyStep({ step, onRestart, onNext }: { step: Extract<SignInStep, { 
   const submitCode = async (e: React.FormEvent) => { e.preventDefault(); if (!code.trim()) { setErr(EMPTY_CODE); codeRef.current?.focus(); return; } setErr(""); try { await auth.completeSignIn(step.ticket, code); } catch (x) { setErr(msg(x, "Could not verify the code.")); setCode(""); } };
   return (
     <>
-      <h1 className="auth-h" style={{ fontSize: "var(--type-headline-sm-size)" }}>{step.register ? "Add a passkey" : "Use your passkey"}</h1>
+      <h1 className="auth-h">{step.register ? "Add a passkey" : "Use your passkey"}</h1>
       <p className="sub" style={{ margin: "0 0 12px" }}>{step.register ? "Platform administrators sign in with a passkey: your device's fingerprint, face or PIN, or a security key. It cannot be phished. Add one now; you will use it at every sign-in." : "Confirm with the passkey on this device or your security key."}</p>
       {!useCode ? <>
         {supported ? null : <p className="banner warn" style={{ margin: "0 0 12px", fontSize: "var(--type-body-sm-size)" }}>This browser cannot use passkeys. Use a current version of Chrome, Edge, Safari or Firefox.</p>}
@@ -206,8 +325,8 @@ function PasskeyStep({ step, onRestart, onNext }: { step: Extract<SignInStep, { 
           <button type="submit" className="btn btn-primary" style={{ ...full, marginTop: 10 }}>Verify</button>
         </form>
       )}
-      {step.demoCode ? <div style={{ textAlign: "center", marginTop: 12, fontSize: "var(--type-body-sm-size)" }}><button type="button" className="linkbtn" onClick={() => { setUseCode((v) => !v); setErr(""); }}>{useCode ? "Use a passkey" : "No passkey on this device? Demo code"}</button></div> : null}
-      <div style={{ textAlign: "center", marginTop: 8, fontSize: "var(--type-body-sm-size)" }}><button type="button" className="linkbtn" onClick={onRestart}>Start again</button></div>
+      {step.demoCode ? <div className="auth-links"><button type="button" className="linkbtn inline" onClick={() => { setUseCode((v) => !v); setErr(""); }}>{useCode ? "Use a passkey" : "No passkey on this device? Demo code"}</button></div> : null}
+      <div className="auth-links"><button type="button" className="linkbtn inline" onClick={onRestart}>Start again</button></div>
     </>
   );
 }
@@ -241,7 +360,7 @@ function CodeStep({ step, onHold, onCodes, onRestart }: { step: Exclude<SignInSt
   const title = step.step === "enroll" ? ENROLL.h : "Two-step verification";
   return (
     <>
-      <h1 className="auth-h" style={{ fontSize: "var(--type-headline-sm-size)" }}>{title}</h1>
+      <h1 className="auth-h">{title}</h1>
       {step.step === "enroll" ? (
         <>
           <p className="sub" style={{ margin: "0 0 10px" }}>{ENROLL.sub}</p>
@@ -261,8 +380,8 @@ function CodeStep({ step, onHold, onCodes, onRestart }: { step: Exclude<SignInSt
         <button type="button" className="btn btn-secondary" style={{ ...full, marginTop: 8 }} disabled={busy} onClick={usePasskey}>Use a passkey instead</button>
         <ErrP id="mf-pkerr" msg={pkErr} />
       </> : null}
-      {step.step === "mfa" && step.method === "totp" ? <div style={{ textAlign: "center", marginTop: 12, fontSize: "var(--type-body-sm-size)" }}><button type="button" className="linkbtn" onClick={() => { setRecovery((r) => !r); setCode(""); setErr(""); }}>{recovery ? "Use your authenticator app" : "Use a recovery code instead"}</button></div> : null}
-      <div style={{ textAlign: "center", marginTop: 8, fontSize: "var(--type-body-sm-size)" }}><button type="button" className="linkbtn" onClick={onRestart}>Start again</button></div>
+      {step.step === "mfa" && step.method === "totp" ? <div className="auth-links"><button type="button" className="linkbtn inline" onClick={() => { setRecovery((r) => !r); setCode(""); setErr(""); }}>{recovery ? "Use your authenticator app" : "Use a recovery code instead"}</button></div> : null}
+      <div className="auth-links"><button type="button" className="linkbtn inline" onClick={onRestart}>Start again</button></div>
     </>
   );
 }
@@ -273,7 +392,7 @@ function RecoveryCodes({ codes, done }: { codes: string[]; done: () => void }) {
   useEffect(() => { ref.current?.focus(); }, []);
   return (
     <>
-      <h1 className="auth-h" style={{ fontSize: "var(--type-headline-sm-size)" }} tabIndex={-1} ref={ref}>Save your recovery codes</h1>
+      <h1 className="auth-h" tabIndex={-1} ref={ref}>Save your recovery codes</h1>
       <p className="sub" style={{ margin: "0 0 12px" }}>If you lose your authenticator, each code signs you in once. They are shown only now; we keep only a scrambled copy.</p>
       <ul aria-label="Recovery codes" style={{ listStyle: "none", margin: 0, padding: 0, display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6, fontFamily: "var(--mono, monospace)" }}>{codes.map((c) => <li key={c} className="tagchip" style={{ fontSize: "var(--type-body-sm-size)", textAlign: "center" }}>{c}</li>)}</ul>
       <label style={{ display: "flex", gap: 8, alignItems: "center", marginTop: 12, fontSize: "var(--type-body-sm-size)" }}><input type="checkbox" checked={saved} onChange={(e) => setSaved(e.target.checked)} />I have stored my recovery codes</label>
@@ -295,7 +414,7 @@ function ForgotForm({ onBack, onOpen }: { onBack: () => void; onOpen: (token: st
   };
   if (sent) return (
     <>
-      <h1 className="auth-h" style={{ fontSize: "var(--type-headline-sm-size)" }} tabIndex={-1} ref={doneRef}>Check your email</h1>
+      <h1 className="auth-h" tabIndex={-1} ref={doneRef}>Check your email</h1>
       <p className="sub" style={{ margin: "0 0 12px" }}>{RESET_SENT} You will also need your authenticator app or a recovery code.</p>
       {sent.demo ? <div className="banner info" style={{ margin: "0 0 12px", fontSize: "var(--type-body-sm-size)" }}>{DEMO_RESET_NOTE}</div>
         : sent.token ? <>
@@ -307,14 +426,14 @@ function ForgotForm({ onBack, onOpen }: { onBack: () => void; onOpen: (token: st
   );
   return (
     <>
-      <h1 className="auth-h" style={{ fontSize: "var(--type-headline-sm-size)" }}>Reset your password</h1>
+      <h1 className="auth-h">Reset your password</h1>
       <p className="sub" style={{ margin: "0 0 16px" }}>We will email you a link. You will also need your authenticator app or a recovery code.</p>
       <form onSubmit={submit} noValidate>
         <EmailField ref={emRef} id="fp-email" label="Work email" value={em} onChange={setEm} forced={forced} onTouch={() => setForced(false)} />
         <ErrP id="fp-err" msg={err} />
         <button type="submit" className="btn btn-primary" style={{ ...full, marginTop: 10 }}>Send link</button>
       </form>
-      <div style={{ textAlign: "center", marginTop: 14, fontSize: "var(--type-body-sm-size)" }}><button type="button" className="linkbtn" onClick={onBack}>Back to sign in</button></div>
+      <div className="auth-links"><button type="button" className="linkbtn inline" onClick={onBack}>Back to sign in</button></div>
     </>
   );
 }
@@ -334,21 +453,21 @@ function ResetForm({ token, onBack }: { token: string; onBack: () => void }) {
   if (valid === null) return <p className="field help" role="status">Checking the link…</p>;
   if (done) return (
     <>
-      <h1 className="auth-h" style={{ fontSize: "var(--type-headline-sm-size)" }} tabIndex={-1} ref={doneRef}>Password reset</h1>
+      <h1 className="auth-h" tabIndex={-1} ref={doneRef}>Password reset</h1>
       <p className="sub" style={{ margin: "0 0 16px" }}>Every session on your account has been signed out. Sign in with your new password.</p>
       <button type="button" className="btn btn-primary" style={full} onClick={onBack}>Back to sign in</button>
     </>
   );
   if (!valid) return (
     <>
-      <h1 className="auth-h" style={{ fontSize: "var(--type-headline-sm-size)" }}>Link not valid</h1>
+      <h1 className="auth-h">Link not valid</h1>
       <p className="sub" style={{ margin: "0 0 16px" }}>This link is not valid or has expired. Links work once, for 15 minutes. Ask for a new one.</p>
       <button type="button" className="btn btn-secondary" style={full} onClick={onBack}>Back to sign in</button>
     </>
   );
   return (
     <>
-      <h1 className="auth-h" style={{ fontSize: "var(--type-headline-sm-size)" }}>Choose a new password</h1>
+      <h1 className="auth-h">Choose a new password</h1>
       <p className="sub" style={{ margin: "0 0 16px" }}>Enter the code from your authenticator app (or a recovery code), then your new password.</p>
       <form onSubmit={submit} noValidate>
         <div className="field"><label htmlFor="rs-code">Authentication or recovery code</label><input ref={codeRef} className="input num" id="rs-code" autoComplete="one-time-code" maxLength={12} value={code} onChange={(e) => setCode(e.target.value.toUpperCase().slice(0, 12))} /></div>
@@ -361,7 +480,7 @@ function ResetForm({ token, onBack }: { token: string; onBack: () => void }) {
   );
 }
 
-function JoinForm({ onBack, invite = "" }: { onBack: () => void; invite?: string }) {
+function JoinForm({ onBack, invite = "", ctx = null }: { onBack: () => void; invite?: string; ctx?: auth.InviteContext | null }) {
   const [name, setName] = useState(""); const [em, setEm] = useState(""); const [pw, setPw] = useState(""); const [company, setCompany] = useState("");
   const [err, setErr] = useState(""); const [forced, setForced] = useState(false); const [busy, setBusy] = useState(false); const [sent, setSent] = useState(false);
   const [nameErr, setNameErr] = useState(""); const [pwErr, setPwErr] = useState("");
@@ -383,21 +502,28 @@ function JoinForm({ onBack, invite = "" }: { onBack: () => void; invite?: string
   };
   if (sent && invite) return (
     <>
-      <h1 className="auth-h" style={{ fontSize: "var(--type-headline-sm-size)" }} tabIndex={-1} ref={doneRef}>Invitation sent</h1>
+      <h1 className="auth-h" tabIndex={-1} ref={doneRef}>Invitation sent</h1>
       <p className="sub" style={{ margin: "0 0 16px" }}>If the invitation is valid for this email address, you can sign in now. You will set up an authenticator app at your first sign-in. If sign-in does not work, ask your company admin for a new invitation link.</p>
       <button type="button" className="btn btn-primary" style={full} onClick={onBack}>Sign in</button>
     </>
   );
   if (sent) return (
     <>
-      <h1 className="auth-h" style={{ fontSize: "var(--type-headline-sm-size)" }} tabIndex={-1} ref={doneRef}>Request sent</h1>
+      <h1 className="auth-h" tabIndex={-1} ref={doneRef}>Request sent</h1>
       <p className="sub" style={{ margin: "0 0 16px" }}>If you can join, a company admin will review your request. You can sign in once it is approved. You join as a Member; an admin can change your role later.</p>
       <button type="button" className="btn btn-secondary" style={full} onClick={onBack}>Back to sign in</button>
     </>
   );
   return (
     <>
-      <h1 className="auth-h" style={{ fontSize: "var(--type-headline-sm-size)" }}>{invite ? INVITE.h : JOIN.h}</h1>
+      {ctx ? (
+        <div className="auth-invite">
+          <span className="auth-avatar" aria-hidden="true">{initialsOf(ctx.invitedBy)}</span>
+          <div><p className="t-body-md-em">{ctx.invitedBy ? `${ctx.invitedBy} invited you to ${ctx.company}` : `You are invited to ${ctx.company}`}</p>
+            <p className="t-body-sm">Role: {ctx.role}. Expires <When at={ctx.expiresAt} />.</p></div>
+        </div>
+      ) : null}
+      <h1 className="auth-h">{invite ? INVITE.h : JOIN.h}</h1>
       <p className="sub" style={{ margin: "0 0 16px" }}>{invite ? INVITE.sub : JOIN.sub}</p>
       <form onSubmit={submit} noValidate>
         <div className="field"><label htmlFor="jn-name">Full name</label><input ref={nameRef} className="input" id="jn-name" autoComplete="name" maxLength={80} value={name} onChange={(e) => { setName(e.target.value); setNameErr(""); }}
@@ -413,9 +539,9 @@ function JoinForm({ onBack, invite = "" }: { onBack: () => void; invite?: string
         <ErrP id="jn-pw-err" msg={pwErr} mt={2} />
         <p className="field help" id="jn-help" style={{ marginTop: 4 }}>Use {LENGTH_COPY}. Common and breached passwords are refused.</p>
         <ErrP id="jn-err" msg={err} />
-        <button type="submit" className="btn btn-primary" style={{ ...full, marginTop: 10 }} disabled={busy}>{invite ? INVITE.submit : JOIN.submit}</button>
+        <button type="submit" className="btn btn-primary" style={{ ...full, marginTop: 10 }} disabled={busy}>{ctx ? `Join ${ctx.company}` : invite ? INVITE.submit : JOIN.submit}</button>
       </form>
-      <p style={{ textAlign: "center", marginTop: 14, fontSize: "var(--type-body-sm-size)" }}>Already have an account? <button type="button" className="linkbtn inline" onClick={onBack}>Sign in</button></p>
+      <p className="auth-links">Already have an account? <button type="button" className="linkbtn inline" onClick={onBack}>Sign in</button></p>
     </>
   );
 }
@@ -424,7 +550,7 @@ function JoinForm({ onBack, invite = "" }: { onBack: () => void; invite?: string
 function SsoTestResult({ test }: { test: Extract<auth.SsoOutcome, { kind: "test" }>["test"] }) {
   return (
     <>
-      <h1 className="auth-h" style={{ fontSize: "var(--type-headline-sm-size)" }}>Single sign-on test</h1>
+      <h1 className="auth-h">Single sign-on test</h1>
       <p role="status" style={{ margin: "0 0 12px", color: test.ok ? "var(--ok-ink)" : "var(--bad-ink)" }}><Icon name={test.ok ? "check" : "alert"} /> {test.ok ? "Passed" : "Failed"}: {test.detail}</p>
       <dl className="field help" style={{ display: "grid", gridTemplateColumns: "auto 1fr", gap: "4px 12px", margin: "0 0 16px" }}>
         <dt>Signed in at the provider as</dt><dd style={{ margin: 0 }}>{test.email || "No email sent"}{test.name ? ` (${test.name})` : ""}</dd>

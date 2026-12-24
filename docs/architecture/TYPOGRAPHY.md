@@ -1,4 +1,4 @@
-Approved (sole approver, exception EX-01) · SEL-TYP-001 · Version 2.0.1 · Internal
+Approved (sole approver, exception EX-01) · SEL-TYP-001 · Version 2.3.0 · Internal
 
 # Selvara typography standard
 
@@ -50,6 +50,22 @@ What changes:
 Not in this version: metric-matched fallback fonts and subsetting (review finding 11). Their values must be measured against Geist, and a subset changes the font files and hashes, so they wait for the next Geist release (section 9).
 
 **Version 2.0.1, 22 December 2026.** A patch requested by the CISO after a review of the remaining 12 px text: no role value changed. Forty uses that held text needed to complete a task moved from a 12 px role to its 13 px counterpart, as section 8 requires: the consequences of saving and the acceptance rules in the risk module, the vendor portal's field labels and its instruction to attach evidence, the password requirements, the reason an option is unavailable, setting hints, the caution on AI answers, several error and warning lines, and the text inside four read-only inputs. The conformance test now refuses a 12 px role on error messages, field labels, field help and input text. The approval of 2.0.0 stands for every value in this document; the patch is approved by the merge of its pull request, under EX-01 as before.
+
+**Version 2.1.0, 23 December 2026.** A minor version requested by the CISO: metric-matched fallback faces (section 4), with no change to any role or font file. Measured in Chromium on 35 lines of interface text against an Arial-compatible font: before, text shown in the fallback was 1.8% narrower than Geist at weight 400 and 4.1% narrower at 500; with the fallback faces it is 0.6% wider and 1.8% narrower, and within 0.1% at weights 300 and 600. The effect is on the first load only, between first paint and Geist arriving, and is small because Geist is preloaded. Not measured on macOS, Windows or a phone; Android has no Arial, so it shows the next font in the stack as before. Subsetting was measured and the CISO decided against it (open item 8, closed). The approval of 2.0.0 stands for every role value; this version is approved by the merge of its pull request, under EX-01 as before.
+
+**Version 2.2.0, 23 December 2026.** A minor version requested by the CISO: the last line heights and letter spacings that were literal values now come from the token file. No role changed and no screen changed: each of the 18 uses resolves to the value it had before. The token file gains two blocks of named values that belong to no role, each for one stated purpose (section 10): five line heights (`--type-leading-<name>`) and three letter spacings for codes (`--type-tracking-<name>`). The avatar initials' `letter-spacing:0` became `normal`, which is the same value. The conformance test's lists of recorded values are now empty, so a new literal line height or letter spacing fails. Not done, because it would change screens and so needs a visual review: merging the near-equal values (1.12 with 1.15; the three code spacings).
+
+**Version 2.3.0, 23 December 2026.** A minor version requested by the CISO: the near-equal named values of 2.2.0 are merged, eight to five. No role changed. Three of the five places change, each by a few pixels at most, shown before and after in the visual review for this version:
+
+| Where | Before | After | Measured effect (Chromium) |
+|---|---|---|---|
+| KPI strip value | line height 1.12 | 1.15 | The value's line is 1.1 px taller at its largest size (36 px); the Overview strip of two rows is 2.2 px taller |
+| Tab bar label, large-text mode | 1.15 | 1.15 | None |
+| Authenticator set-up key | spacing 0.06em | 0.08em | 0.24 px more between characters at 12 px; a 32-character key in groups of four is 9 px wider |
+| Vendor portal recovery code | 0.08em | 0.08em | None |
+| Demonstration code banner | 0.12em | 0.08em | 0.65 px less between digits at 16.25 px; the six digits are 4.5 px narrower |
+
+*Visual review.* Before and after captures of the five places (Chromium, light theme, one viewport each, from a local demonstration build with synthetic data) and the measurements above. The CISO signed off the visual review and approved version 2.3.0 on 23 December 2026 as the sole approver, under exception EX-01 as for 2.0.0. Limits of the evidence: dark theme, Safari and Firefox were not captured, and no second person reviewed the change.
 
 When a second approver is appointed (EX-01 exit criteria):
 
@@ -106,7 +122,8 @@ The Selvara web application (`front-end/`): the company workspace, Admin Console
 | Text typeface | **Geist**, variable, served from `/fonts/Geist-Variable.woff2` (Geist 1.10.0) |
 | Data typeface | **Geist Mono**, variable, served from `/fonts/GeistMono-Variable.woff2` (Geist 1.10.0), for identifiers, hashes, keys, endpoints, timestamps in audit entries and code |
 | Weights | 300 Light, 400 Regular, 500 Medium, 600 Semibold only. Other weights must not be used. |
-| Fallback stack (text) | `"Geist", ui-sans-serif, system-ui, -apple-system, "Segoe UI", "Noto Sans Arabic", Roboto, Arial, sans-serif` |
+| Fallback stack (text) | `"Geist", "Geist Fallback", ui-sans-serif, system-ui, -apple-system, "Segoe UI", "Noto Sans Arabic", Roboto, Arial, sans-serif` |
+| Fallback faces | `Geist Fallback`: four `@font-face` rules that name a font already on the device (`local("Arial")` and its metric-compatible equivalents, never a download) and scale it to Geist with `size-adjust`, `ascent-override` and `descent-override`, so text moves as little as possible when Geist arrives. One face each for light (to 350), regular (351 to 550), bold (551 and above, the device's real bold) and italic. Values and how they were measured are in `typography.tokens.json` (`fallbacks`); the test checks the stylesheet against them. |
 | Fallback stack (data) | `"Geist Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace` |
 | Italic | **Geist Italic**, variable, served from `/fonts/Geist-Italic-Variable.woff2` (Geist 1.10.0). For field placeholders, the "untitled" state of a record, titles of works and terms being defined. Not for whole paragraphs or controls, and never the only carrier of meaning. Geist Mono has no italic: do not italicize identifiers or code. |
 | Second typeface | Not permitted without an approved deviation. Hierarchy comes from size and weight within Geist. |
@@ -328,7 +345,7 @@ Fonts never load from a third party, so no user IP address, referrer or page add
 | **Must:** keep `font-src 'self'` in the Content Security Policy (`front-end/next.config.js`, protected file). | Stops a page loading fonts from anywhere else, including through injected CSS. `data:` was removed on 2026-12-21 (open item 5); the unit test and `e2e/headers.spec.ts` keep it out. |
 | **Must:** take font files from the official Geist release (github.com/vercel/geist-font, or the `geist` npm package Vercel publishes from it), record their SHA-256 in `typography.tokens.json`, and change them only through change control. | Supply-chain integrity and an audit trail. Font files are parsed by the browser's and operating system's font engines, which have had exploitable bugs. The test fails if a file's hash changes. |
 | **Must:** ship the SIL OFL 1.1 text with the font files and list Geist and Geist Mono in the product's open-source notices. | Licence condition. The Geist licence text declares no Reserved Font Name, so subset files may keep the name. The fonts may not be sold on their own. `THIRD_PARTY_NOTICES.md` lists each font file, its release and SHA-256, generated from `typography.tokens.json` by `.github/scripts/generate-notices.mjs` and checked in CI (open item 4, closed). |
-| **Should:** subset to the scripts Selvara supports when a new release of the fonts is adopted. | Smaller downloads; less font-parser surface. |
+| **Should:** subset to the scripts Selvara supports when a new release of the fonts is adopted. | Smaller downloads; less font-parser surface. Considered for Geist 1.10.0 and not done (open item 8): the saving was 17 KB on first load, against shipping files that are no longer the publisher's verified bytes. |
 
 ---
 
@@ -360,7 +377,7 @@ A module that cannot meet a requirement records a deviation in `DESIGN_SYSTEM.md
 
 1. Every change is a pull request against the default branch; direct pushes are blocked by the repository ruleset.
 2. A change to the scale edits `typography.tokens.json`, includes the regenerated `typography.css`, updates this document and adds a `CHANGELOG.md` entry.
-3. CI passes: `typography.css` matches the tokens; no third-party font host; every `@font-face` is self-hosted; font files match their recorded hashes; every font size is a role token; weights come from the scale; line height, letter spacing and size-with-weight pairings are a role's or a recorded legacy value; no px type.
+3. CI passes: `typography.css` matches the tokens; no third-party font host; every `@font-face` is self-hosted; font files match their recorded hashes; every font size is a role token; weights come from the scale; line height, letter spacing and size-with-weight pairings are a role's, a named value from the token file, or a recorded legacy value; no px type.
 4. A code owner approves before merge (`.github/CODEOWNERS`).
 
 ### Conformance and migration
@@ -382,6 +399,18 @@ A role is four values, and the test now checks the other three as well. What pre
 | Size with weight | The role's weight or its emphasized weight | 17 pairings in 5 combinations that are no role (`LEGACY_PAIRINGS`): 20 and 22 px at 600, 22 px at 300, 26 px at 600, 16 px at 500 |
 
 Moving a recorded value to its role changes how a screen looks, so each is closed through a visual review, not mechanically.
+
+**All three lists are empty since version 2.2.0 (23 December 2026).** Version 2.0.0 moved most values to their roles. The 18 that fit no role are named in the token file (eight names in 2.2.0, merged to five in 2.3.0) and generated with the roles, so the test refuses any literal line height or letter spacing:
+
+| Token | Value | Purpose | Uses |
+|---|---|---|---|
+| `--type-leading-control` | 1 | Single-line controls, chips and badges, centred by their own height | 6 |
+| `--type-leading-body` | 1.45 | The `body` element: an element that sets only a size must inherit a ratio, not a fixed height | 1 |
+| `--type-leading-list` | 1.7 | Bulleted lists in panels, whose lines hold chips taller than the text | 5 |
+| `--type-leading-tight` | 1.15 | One line of text whose size is fluid or enlarged: the KPI strip value and the tab bar label in large-text mode | 2 |
+| `--type-tracking-code` | 0.08em | A code shown or typed outside a 6-digit entry field: the authenticator set-up key, the vendor portal's 12-character recovery code and the demonstration code banner (with its leading padding) | 3 |
+
+These are not roles and not a general-purpose scale: use a role wherever one fits. The test checks that each is a ratio or an em value and is in use; adding one is a change to this standard (minor version).
 
 ---
 
@@ -427,6 +456,12 @@ Five items remain open; items 2 and 3 were closed by the visual review of 20 Dec
 
      Method: the build environment cannot reach Sigstore's update service, so the check ran offline with `@sigstore/verify` against the trust root embedded in `@sigstore/tuf` 5.0.2 (Sigstore root version 16, valid to 2027-04-22). A tarball changed by one byte and a forged provenance statement were both rejected. Limit: an offline trust root would not show a Sigstore key revoked after that package was published; `npm audit signatures` on a machine with normal network access closes that gap.
 
+8. **Subsetting.** Closed 2026-12-23: the CISO decided not to subset. Section 9 says the files should be subset to the scripts Selvara supports when a new font release is adopted. Measured on 23 December 2026 with fontTools 4.69.1: keeping Latin, Latin Extended, punctuation, currency, arrows and mathematical symbols and dropping Cyrillic (133 characters) and Greek takes the three files from 214 KB to 159 KB in total, a saving of 55 KB, of which 17 KB is on the first load (the upright text face; the italic and Geist Mono load only when used). Against that:
+   - the files would no longer be the bytes Vercel published, so the SLSA provenance and npm signature verified for Geist 1.10.0 (open item 7) would cover the source of the subset, not the shipped files; the evidence would become a recorded recipe and the hash of its output;
+   - names and text a person types in Cyrillic or Greek would switch to the device's font.
+
+   Decision (CISO, 23 December 2026): do not subset at this size of saving; the shipped files stay the bytes Vercel published. Revisit if a non-Latin script is bundled (open item 1), when subsetting by script becomes necessary anyway.
+
 ---
 
 ## Annex A · Supporting control references
@@ -466,4 +501,4 @@ DS-TYP-001 adopts the Material 3 scale in Roboto for web and mobile products. Se
 
 ---
 
-SEL-TYP-001 Selvara typography standard · Version 2.0.1 · Approved (sole approver, exception EX-01) · Internal. Source of truth: `front-end/src/styles/typography.tokens.json` and this document.
+SEL-TYP-001 Selvara typography standard · Version 2.3.0 · Approved (sole approver, exception EX-01) · Internal. Source of truth: `front-end/src/styles/typography.tokens.json` and this document.

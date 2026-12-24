@@ -41,19 +41,21 @@ test("a signed-in browser that opens /login with a full load goes on to its star
   await s.close();
 });
 
-test("the page is loaded again on /login before the shell's check has answered: it still goes on to the start page", async ({ browser, baseURL }) => {
+test("while the shell's check has not answered, nobody is sent to /login; a reload in that time still ends on the start page", async ({ browser, baseURL }) => {
   test.setTimeout(180_000);
   const s = await signedIn(browser, baseURL!);
-  // what made settle() time out: a fresh browser opens a workspace page, the shell sends it to /login before its session check has answered,
-  // and the page is then loaded again on /login (under `next dev`, a full reload while a route first compiles). The shell's answer is held
-  // until then, so the reload always comes first.
+  // A fresh browser opens a workspace page and the shell's session check is held. The shell used to send the browser to /login at once, on
+  // the remembered "signed out"; when the server's answer then arrived before /login had loaded, that page discarded it and the person was
+  // left on the form (which is how settle() timed out on /login now and then). The shell now waits for the answer, so the browser stays
+  // where it is. The page is then loaded again (under `next dev`, a full reload while a route first compiles) and the answers are released.
   const held: (() => void)[] = []; let holding = true;
   await s.page.route("**/api/auth/session", async (route) => {
     if (holding) await new Promise<void>((r) => held.push(r));
     await route.fallback().catch(() => undefined); // the held request belonged to the page before the reload
   });
   await s.page.goto("/ws/work");
-  await s.page.waitForURL(onLogin, { timeout: 60_000 });
+  await s.page.waitForTimeout(2_000); // the redirect to /login used to land well within this
+  expect(onLogin(new URL(s.page.url()))).toBe(false);
   holding = false;
   await s.page.reload();
   held.forEach((r) => r());

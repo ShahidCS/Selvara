@@ -32,6 +32,34 @@ describe("production sign-in", () => {
     reply = () => ({ status: 403 }); await expect(auth.signIn("x@company.example", "y")).rejects.toThrow(/network is blocked/);
     reply = () => ({ status: 423 }); await expect(auth.signIn("x@company.example", "y")).rejects.toThrow(/Too many attempts/);
   });
+  it("an empty 202 answer (a request to join, a reset link, a sign-in link) is success, not an error", async () => {
+    vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+      calls.push({ url, method: String(init.method || "GET"), body: init.body ? JSON.parse(String(init.body)) : undefined });
+      return { ok: true, status: 202, statusText: "Accepted", json: async () => JSON.parse("") } as Response; // as a real empty body: json() throws
+    });
+    try {
+      await expect(auth.requestReset("alex.kim@company.example")).resolves.toEqual(expect.objectContaining({ token: null }));
+      await expect(auth.requestMagicLink("alex.kim@company.example")).resolves.toEqual({ token: null });
+      expect(calls.at(-1)).toEqual(expect.objectContaining({ url: "https://api.example.test/auth/magic-link/request", body: { email: "alex.kim@company.example" } }));
+      await expect(auth.requestToJoin({ name: "Alex Kim", email: "alex.kim@company.example", password: "Lantern-orbit-Quince-71" })).resolves.toBeUndefined();
+    } finally {
+      vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+        calls.push({ url, method: String(init.method || "GET"), body: init.body ? JSON.parse(String(init.body)) : undefined, credentials: init.credentials as string, ...(init.keepalive ? { keepalive: true } : {}) });
+        const r = await reply(url);
+        return { ok: r.status < 400, status: r.status, statusText: "x", json: async () => r.json } as Response;
+      });
+    }
+  });
+  it("email first asks the server which step to show, and falls back to the password when it cannot", async () => {
+    reply = () => ({ status: 200, json: { method: "sso" } }); expect(await auth.signInMethod("riley@northwind.example")).toBe("sso");
+    expect(calls.at(-1)).toEqual(expect.objectContaining({ url: "https://api.example.test/auth/sign-in/method", body: { email: "riley@northwind.example" } }));
+    reply = () => ({ status: 429 }); expect(await auth.signInMethod("riley@northwind.example")).toBe("password");
+  });
+  it("the invitation page tells an invalid link (404) from a server it could not ask", async () => {
+    reply = () => ({ status: 200, json: { company: "Northwind", role: "Member", invitedBy: "Jordan Test", expiresAt: 1 } }); expect(await auth.inviteContext("t")).toEqual(expect.objectContaining({ company: "Northwind" }));
+    reply = () => ({ status: 404 }); expect(await auth.inviteContext("t")).toBe("invalid");
+    reply = () => ({ status: 429 }); expect(await auth.inviteContext("t")).toBeNull();
+  });
   it("a demo account email is just an unknown email to the server", async () => {
     reply = () => ({ status: 401 });
     await expect(auth.signIn("jordan.avery@demo.selvara.test", ["selvara", "demo"].join("-"))).rejects.toThrow(session.SIGNIN_FAILED);

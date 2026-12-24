@@ -38,6 +38,10 @@ let signIns = 0;
  *  page, outside the shell, asks only when nothing has, that is when the page was loaded straight onto /login. */
 let asked = false;
 export const sessionAsked = (): boolean => asked;
+/** Production: whether the server has confirmed this browser's session during this page load, and nothing has ended it since. What the browser
+ *  remembers from an earlier load is not this: the sign-in page discards that and asks, but it keeps an answer the server has just given. */
+let confirmedHere = false;
+export const sessionConfirmed = (): boolean => confirmedHere;
 
 /** The proof-of-work check. Production: the server issues the seed and verifies the answer. */
 export async function solveSignInChallenge(): Promise<{ seed: string; nonce: number }> {
@@ -82,6 +86,23 @@ export async function ssoCallback(query: string): Promise<SsoOutcome> {
   if ("step" in r) return { kind: "step", step: r };
   signIns += 1; local.applyServerSession(r.roleId, r.who, r.company ?? null, undefined, r.closing ?? null); return { kind: "signedIn" };
 }
+/* ---------- email-first sign-in, sign-in links and the invitation page's context (CONTROLS AUTH-30, AUTH-31) ---------- */
+/** Which first step the page shows for this address: the company's single sign-on or the password. The server decides by the address's
+ *  domain alone; the demonstration build has no single sign-on. A failed lookup shows the password step: it never blocks a sign-in. */
+export const signInMethod = (email: string): Promise<"sso" | "password"> =>
+  mode<"sso" | "password">(() => "password", () => post<{ method: "sso" | "password" }>("/auth/sign-in/method", { email }).then((r) => (r.method === "sso" ? "sso" : "password"), () => "password"));
+/** Asks for a sign-in link. Production answers the same whatever happens and returns no token (it goes only by email); the demonstration
+ *  build returns what the email would contain. */
+export const requestMagicLink = (email: string): Promise<{ token: string | null }> =>
+  mode<{ token: string | null }>(() => local.requestMagicLink(email), () => call(() => post<void>("/auth/magic-link/request", { email })).then(() => ({ token: null })));
+/** Opens a sign-in link (single use): the answer is the second step, never a session. */
+export const openMagicLink = (token: string): Promise<SignInStep> =>
+  mode(() => local.openMagicLink(token), () => afterSignOut().then(() => call(() => post<SignInStep>("/auth/magic-link/verify", { token }))));
+export interface InviteContext { company: string; role: string; invitedBy: string; expiresAt: number }
+/** What the invitation page shows before the person accepts (production only): "invalid" when the server says the link is not valid or has
+ *  expired; null when it could not be asked (the network, a limit), in which case the page shows the form without the details. */
+export const inviteContext = (token: string): Promise<InviteContext | "invalid" | null> =>
+  mode<InviteContext | "invalid" | null>(() => null, () => post<InviteContext>("/auth/invitations/context", { token }).then((r) => r, (e: unknown) => (e instanceof ApiError && e.status === 404 ? "invalid" : null)));
 export const requestToJoin = (input: local.JoinInput) => mode(() => local.requestToJoin(input), () => call(() => post<void>("/auth/join-requests", input)));
 export const requestReset = (email: string) => mode(() => local.requestReset(email), () => call(() => post<void>("/auth/password/reset-request", { email })).then(() => ({ token: null })));
 export const resetLinkValid = (token: string) => mode(() => local.resetLinkValid(token), () => call(() => apiFetch<{ valid: boolean }>(`/auth/password/reset/${encodeURIComponent(token)}`)).then((r) => r.valid));
@@ -104,7 +125,7 @@ export async function signOut(): Promise<void> {
     pendingSignOut = tracked;
     await Promise.race([req, new Promise<void>((r) => setTimeout(r, SIGN_OUT_WAIT_MS))]);
   });
-  local.signOut();
+  confirmedHere = false; local.signOut();
 }
 /** Production: confirms the server session on load (the cookie is HttpOnly, so only the server knows). False means signed out.
  *  `ended` runs, before this tab signs out, only when the server answers 401 to a tab that was signed in: the server ended the session (idle,
@@ -120,6 +141,7 @@ export async function confirmSession(ended?: () => void): Promise<boolean> {
       setDutyMods((r.duties ?? []).includes("internal_auditor") ? AUDITOR_READ_MODS : []); // the Internal Auditor's read-only modules (0037)
       local.applyServerSession(r.roleId, r.who, r.company ?? null, r.companies ?? [], r.closing ?? null);
       setZones({ user: r.timeZone?.user ?? null, company: r.timeZone?.company ?? null }); // WS7: the zone times are shown in
+      confirmedHere = true;
       return true;
     }
     catch (e) {
@@ -127,7 +149,7 @@ export async function confirmSession(ended?: () => void): Promise<boolean> {
       // /auth/* answers are left out of the session-ended handler (services/http.ts MEMBER_401: a wrong password is a 401 too), so this check
       // says why itself; NetworkError is status 0
       if (e instanceof ApiError && e.status === 401 && store.get().signedIn) ended?.();
-      local.signOut(false); return false;
+      confirmedHere = false; local.signOut(false); return false;
     }
   });
 }

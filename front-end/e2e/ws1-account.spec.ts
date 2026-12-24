@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { DEMO_PASS, demoEmail, demoSecondStep, gotoModule, heading, nextPush, openAs } from "./helpers";
+import { DEMO_PASS, demoEmail, demoSecondStep, gotoModule, heading, nextPush, openAs, enterEmail } from "./helpers";
 
 /* WS1: Account security and Delegation moved out of My Work into Settings › Your account (Profile, Security, Out of office & delegation);
    the avatar menu's "Your account" opens it; old addresses open the right section; My Work has Tasks and Policies only, with a link for
@@ -80,7 +80,7 @@ test("after a session ends, the sign-in page says why in one short sentence; the
   const p = await ctx.newPage();
   await p.clock.install();
   await p.goto("/login");
-  await p.getByLabel("Work email").fill(demoEmail("Jordan Avery"));
+  await enterEmail(p, demoEmail("Jordan Avery"));
   await p.getByLabel("Password", { exact: true }).fill(DEMO_PASS);
   await p.getByRole("button", { name: "Sign in", exact: true }).click();
   await demoSecondStep(p);
@@ -104,7 +104,7 @@ test("after a session ends, the sign-in page says why in one short sentence; the
 async function signInDemo(p: import("@playwright/test").Page) {
   await p.clock.install();
   await p.goto("/login");
-  await p.getByLabel("Work email").fill(demoEmail("Jordan Avery"));
+  await enterEmail(p, demoEmail("Jordan Avery"));
   await p.getByLabel("Password", { exact: true }).fill(DEMO_PASS);
   await p.getByRole("button", { name: "Sign in", exact: true }).click();
   await demoSecondStep(p);

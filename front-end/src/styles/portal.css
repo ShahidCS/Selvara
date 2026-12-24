@@ -1,6 +1,13 @@
 @font-face{font-family:"Geist";src:url("/fonts/Geist-Variable.woff2") format("woff2");font-weight:100 900;font-style:normal;font-display:swap}
 @font-face{font-family:"Geist";src:url("/fonts/Geist-Italic-Variable.woff2") format("woff2");font-weight:100 900;font-style:italic;font-display:swap}
 @font-face{font-family:"Geist Mono";src:url("/fonts/GeistMono-Variable.woff2") format("woff2");font-weight:100 900;font-style:normal;font-display:swap}
+/* Fallback faces (SEL-TYP-001 section 4): a font already on the device, scaled to Geist's letter width and vertical metrics, so text does not
+   move when Geist arrives. Values come from typography.tokens.json (fallbacks), which says how they were measured. Semibold text uses the
+   device's real bold face, so no bold is synthesized. */
+@font-face{font-family:"Geist Fallback";src:local("Arial"),local("Liberation Sans"),local("Arimo");font-weight:100 350;font-style:normal;size-adjust:100.3%;ascent-override:100.2%;descent-override:29.41%;line-gap-override:0%}
+@font-face{font-family:"Geist Fallback";src:local("Arial"),local("Liberation Sans"),local("Arimo");font-weight:351 550;font-style:normal;size-adjust:102.5%;ascent-override:98.05%;descent-override:28.78%;line-gap-override:0%}
+@font-face{font-family:"Geist Fallback";src:local("Arial Bold"),local("Liberation Sans Bold"),local("Arimo Bold");font-weight:551 900;font-style:normal;size-adjust:99.75%;ascent-override:100.75%;descent-override:29.57%;line-gap-override:0%}
+@font-face{font-family:"Geist Fallback";src:local("Arial Italic"),local("Liberation Sans Italic"),local("Arimo Italic");font-weight:100 900;font-style:italic;size-adjust:100%;ascent-override:100.5%;descent-override:29.5%;line-gap-override:0%}
 /* ============================ TOKENS ============================
    Source of truth: docs/architecture/DESIGN_SYSTEM.md (Flow-System-Design blueprint). Three layers:
    1. raw ramps (--c-*) and blueprint semantic names (--bg-canvas, --text-primary, ...): the blueprint verbatim;
@@ -10,7 +17,7 @@
 :root{--fs-help:var(--type-body-sm-size);
   /* Typography: Geist (SIL OFL 1.1, self-hosted from /public/fonts). Arabic falls back to the system Arabic face.
      Type roles (--type-*, .t-*) are generated into typography.css; standard: docs/architecture/TYPOGRAPHY.md (SEL-TYP-001). */
-  --font: "Geist", ui-sans-serif, system-ui, -apple-system, "Segoe UI", "Noto Sans Arabic", Roboto, Arial, sans-serif;
+  --font: "Geist", "Geist Fallback", ui-sans-serif, system-ui, -apple-system, "Segoe UI", "Noto Sans Arabic", Roboto, Arial, sans-serif;
   --font-display: var(--font);
   --font-mono: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   --mono: var(--font-mono);
@@ -105,7 +112,7 @@
 html,body{height:100%}
 /* The body line height stays unitless (1.45, recorded in tests/unit/typography.test.ts): elements that set only a size inherit a ratio,
    not body-md's fixed 1.25rem, which would clip larger text. Figures are proportional by default; tabular ones are set by role below. */
-body{margin:0;font-family:var(--font);background:var(--bg);color:var(--ink);font-size:var(--type-body-md-size);line-height:1.45;
+body{margin:0;font-family:var(--font);background:var(--bg);color:var(--ink);font-size:var(--type-body-md-size);line-height:var(--type-leading-body);
   -webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility;overflow:hidden}
 b,strong{font-weight:600}
 h1,h2,h3,h4,h5,h6{font-weight:600}
@@ -154,7 +161,7 @@ main#content{grid-area:main;min-width:0;min-height:0;overflow:hidden;display:fle
 #app.collapsed .sb-nav{padding:8px 8px}
 .grp{margin-bottom:4px}
 .grp-title{display:flex;align-items:center;justify-content:space-between;width:100%;background:none;border:0;cursor:pointer;
-  color:var(--muted);font-size:var(--type-label-sm-size);font-weight:600;padding:9px 8px 5px;line-height:1}
+  color:var(--muted);font-size:var(--type-label-sm-size);font-weight:600;padding:9px 8px 5px;line-height:var(--type-leading-control)}
 .grp-title .chev{transition:transform .18s ease;color:var(--faint)}
 .grp.closed .chev{transform:rotate(-90deg)}
 .grp.closed .grp-items{display:none}
@@ -269,7 +276,7 @@ a.nav-item{text-decoration:none}
 
 /* ============================ CONTROLS ============================ */
 .btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;height:2.25rem;padding:0 15px;border-radius:var(--radius-control);
-  font-size:var(--type-label-lg-size);font-weight:500;letter-spacing:var(--type-label-lg-track);line-height:1;cursor:pointer;border:1px solid transparent;white-space:nowrap;
+  font-size:var(--type-label-lg-size);font-weight:500;letter-spacing:var(--type-label-lg-track);line-height:var(--type-leading-control);cursor:pointer;border:1px solid transparent;white-space:nowrap;
   transition:background .15s,border-color .15s,box-shadow .15s,transform .25s cubic-bezier(.34,1.56,.64,1);user-select:none}
 .btn svg{width:16px;height:16px;flex:0 0 auto}
 .btn.sm{height:2rem;padding:0 12px;font-size:var(--type-body-sm-size)}
@@ -310,7 +317,7 @@ a.nav-item{text-decoration:none}
 /* The radius is half the height of one row (button: at least 28px, or its 1em line plus 10px padding; plus 3px padding and 1px border on
    each side), so one row is exactly a pill at any text size, and a control that wraps to two rows is a rounded box, never an oval. */
 .seg{display:inline-flex;flex-wrap:wrap;max-width:100%;background:var(--surface-2);border:1px solid var(--line);border-radius:calc(max(28px, .8125rem + 10px) / 2 + 4px);padding:3px;gap:3px}
-.seg button{border:0;background:none;cursor:pointer;color:var(--muted);font-size:var(--type-label-md-size);font-weight:500;letter-spacing:var(--type-label-md-track);padding:5px 11px;border-radius:var(--radius-chip);display:inline-flex;align-items:center;gap:7px;line-height:1;min-height:28px}
+.seg button{border:0;background:none;cursor:pointer;color:var(--muted);font-size:var(--type-label-md-size);font-weight:500;letter-spacing:var(--type-label-md-track);padding:5px 11px;border-radius:var(--radius-chip);display:inline-flex;align-items:center;gap:7px;line-height:var(--type-leading-control);min-height:28px}
 .seg button:hover{color:var(--ink)}
 .seg button[aria-selected="true"]{background:var(--surface);color:var(--ink);box-shadow:var(--shadow-sm)}
 :root[data-theme="dark"] .seg button[aria-selected="true"]{background:var(--surface-3);box-shadow:inset 0 0 0 1px var(--line-2)}
@@ -322,7 +329,7 @@ a.nav-item{text-decoration:none}
 .tabs{background:linear-gradient(to left,var(--surface-2) 16px,rgba(0,0,0,0)) right center/40px 100% no-repeat local,radial-gradient(farthest-side at 100% 50%,rgba(0,0,0,.18),rgba(0,0,0,0)) right center/12px 100% no-repeat scroll,var(--surface-2)}
 .tabs::-webkit-scrollbar{display:none}
 .card>.c-head>.tabs{margin:0}
-.tab{border:0;background:none;cursor:pointer;color:var(--muted);font-size:var(--type-label-md-size);font-weight:500;letter-spacing:var(--type-label-md-track);padding:5px 11px;border-radius:var(--radius-chip);white-space:nowrap;line-height:1;min-height:28px;display:inline-flex;align-items:center;gap:7px}
+.tab{border:0;background:none;cursor:pointer;color:var(--muted);font-size:var(--type-label-md-size);font-weight:500;letter-spacing:var(--type-label-md-track);padding:5px 11px;border-radius:var(--radius-chip);white-space:nowrap;line-height:var(--type-leading-control);min-height:28px;display:inline-flex;align-items:center;gap:7px}
 .tab:hover{color:var(--ink)}
 .tab[aria-selected="true"]{background:var(--surface);color:var(--ink);box-shadow:var(--shadow-sm)}
 :root[data-theme="dark"] .tab[aria-selected="true"]{background:var(--surface-3);box-shadow:inset 0 0 0 1px var(--line-2)}
@@ -403,7 +410,7 @@ textarea.input{height:auto;padding:9px 11px;resize:vertical;min-height:72px}
 .form-msg.err{color:var(--bad-ink)}
 
 /* chips */
-.chip{display:inline-flex;align-items:center;gap:5px;height:1.375rem;padding:0 8px;border-radius:var(--radius-chip);font-size:var(--type-label-sm-size);font-weight:500;line-height:1;white-space:nowrap}
+.chip{display:inline-flex;align-items:center;gap:5px;height:1.375rem;padding:0 8px;border-radius:var(--radius-chip);font-size:var(--type-label-sm-size);font-weight:500;line-height:var(--type-leading-control);white-space:nowrap}
 .tagchip{display:inline-block;padding:1px 7px;border-radius:6px;background:var(--surface-2);border:1px solid var(--line);color:var(--ink-2);font-size:var(--type-caption-size);white-space:nowrap;margin:1px 0}
 .xscroll{overflow-x:auto;overflow-y:hidden;scrollbar-width:thin;scrollbar-color:var(--line) transparent;max-width:100%}
 .xscroll::-webkit-scrollbar{height:9px}
@@ -667,7 +674,7 @@ button.tag:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
 /* The demonstration build's one-time code (components/kit/DemoCodeNotice): heading, then statement, code and closing line one line apart. */
 .banner.demo-code{display:flex;flex-direction:column;margin:0 0 12px;font-size:var(--type-body-sm-size)}
 .banner.demo-code .demo-code-body{display:flex;flex-direction:column;gap:1em}
-.banner.demo-code .demo-code-value{align-self:center;font-family:var(--font-mono);font-variant-numeric:tabular-nums;font-size:1.25em;font-weight:600;letter-spacing:.12em;padding-inline-start:.12em;user-select:text}
+.banner.demo-code .demo-code-value{align-self:center;font-family:var(--font-mono);font-variant-numeric:tabular-nums;font-size:1.25em;font-weight:600;letter-spacing:var(--type-tracking-code);padding-inline-start:var(--type-tracking-code);user-select:text}
 .banner.demo-code .demo-code-tail{text-align:justify}
 /* production: records of a module could not be loaded (shell, above the page) */
 .load-error{flex:0 0 auto;margin:12px 20px 0;display:flex;align-items:center;gap:10px}.load-error svg{width:16px;height:16px;flex:0 0 auto}.load-error .btn{margin-inline-start:auto;flex:0 0 auto}
@@ -963,7 +970,7 @@ aside#sidebar{background:var(--glass-chrome);-webkit-backdrop-filter:var(--glass
    overhang (inside the box, so it is not clipped). */
 .kpi-v{font-family:var(--font-display);font-size:var(--type-figure-xl-size);line-height:var(--type-figure-xl-lh);font-weight:300;letter-spacing:var(--type-figure-xl-track);color:var(--ink);
   white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;padding-inline-end:.08em;font-variant-numeric:tabular-nums}
-.kpi-strip .kpi-v{font-size:clamp(1.5rem,calc((100cqi - (var(--cols) - 1) * var(--kgap)) / var(--cols) / 6),2.25rem);line-height:1.12}
+.kpi-strip .kpi-v{font-size:clamp(1.5rem,calc((100cqi - (var(--cols) - 1) * var(--kgap)) / var(--cols) / 6),2.25rem);line-height:var(--type-leading-tight)}
 .kpi-cap{font-size:var(--type-caption-size);color:var(--muted);min-height:1.4em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .kpi-card{display:flex;flex-direction:column;align-items:flex-start;gap:6px;text-align:start;padding:16px;border:1px solid var(--line);border-radius:var(--radius-lg);background:var(--surface);color:var(--ink);font:inherit;cursor:pointer}
 .kpi-card:hover{border-color:var(--line-2);background:var(--surface-2)}
@@ -1255,7 +1262,7 @@ main#content{background:var(--surface);margin:0 8px 8px 0;border-radius:0 0 var(
 .ai-mark{display:inline-block;flex:0 0 auto;border-radius:var(--radius-full);background:var(--c-ink);box-shadow:inset 0 0 0 calc(var(--s,28px) * .22) var(--c-ink),inset 0 0 0 calc(var(--s,28px) * .3) var(--c-ai-400);width:var(--s,28px);height:var(--s,28px)}
 :root[data-theme="dark"] .ai-mark{box-shadow:inset 0 0 0 calc(var(--s,28px) * .22) var(--c-ink),inset 0 0 0 calc(var(--s,28px) * .3) var(--c-ai-400),0 0 0 1px var(--line-2)}
 /* R14, R17: avatars, vendor tiles, two-line cells, severity bars */
-.avatar-i,.vendor-tile{width:var(--s,28px);height:var(--s,28px);flex:0 0 auto;display:inline-grid;place-items:center;color:var(--c-white);font-size:calc(var(--s,28px) * .38);font-weight:600;line-height:1;letter-spacing:0}
+.avatar-i,.vendor-tile{width:var(--s,28px);height:var(--s,28px);flex:0 0 auto;display:inline-grid;place-items:center;color:var(--c-white);font-size:calc(var(--s,28px) * .38);font-weight:600;line-height:var(--type-leading-control);letter-spacing:normal}
 .avatar-i{border-radius:var(--radius-full)}
 .avatar-i::before,.vendor-tile::before{content:attr(data-i)}
 .vendor-tile.img::before{content:none}
@@ -1706,7 +1713,7 @@ th:hover .col-rs::after,.col-rs:focus-visible::after{opacity:1}
 /* one-line labels wrap */
 :root[data-text="large"] :is(.kpi-head .eyebrow,.kpi-cap,.nav-item .lbl,.subitem .slbl,.covlbl,.tabbar-l,.crumbs .cur,.crumbs a){
   white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:break-word}
-:root[data-text="large"] .tabbar-l{text-align:center;line-height:1.15}
+:root[data-text="large"] .tabbar-l{text-align:center;line-height:var(--type-leading-tight)}
 /* a KPI's change chip moves under its label when both do not fit; on phones the strip is one column */
 :root[data-text="large"] .kpi-head{flex-wrap:wrap}
 :root[data-text="large"] .kpi-head .eyebrow{flex-basis:8em}
@@ -1763,3 +1770,58 @@ th:hover .col-rs::after,.col-rs:focus-visible::after{opacity:1}
 .donut-seg.hot{stroke-width:18}
 .legend li.hot{background:var(--surface-2)}
 .donut2-c{pointer-events:none}
+
+/* ============================ SIGN-IN PAGE ============================
+   The public sign-in, invitation and request-to-join page (features/auth/AuthLayout.tsx; CONTROLS AUTH-31): no card, the form on the page,
+   and beside it a product preview or tour (sign in) or an illustration (invitation, request to join). Below 640px everything is one column. */
+.auth-page{position:relative;min-height:100dvh;display:flex;flex-direction:column;padding:var(--space-5) var(--space-6);background:var(--bg);overflow:hidden}
+.auth-page::before{content:"";position:absolute;inset:0;pointer-events:none;background-image:radial-gradient(circle,var(--line-2) 1px,transparent 1.5px);background-size:22px 22px;-webkit-mask-image:linear-gradient(215deg,black,transparent 65%);mask-image:linear-gradient(215deg,black,transparent 65%)}
+.auth-page>*{position:relative}
+.auth-top{display:flex;align-items:center;justify-content:space-between;gap:var(--space-4)}
+.auth-brand{display:inline-flex;align-items:center;gap:10px}
+/* main#content is the shell's white panel elsewhere (a column, clipped, rounded): here it is the page's own row */
+.auth-page main#content{flex:1 1 auto;display:flex;flex-direction:row;flex-wrap:wrap;align-items:center;gap:var(--space-6) 64px;padding:var(--space-6) 0;margin:0;background:none;border-radius:0;overflow:visible}
+.auth-form{flex:1 1 360px;min-width:0;max-width:420px;margin-inline-start:clamp(0px,6vw,96px)}
+.auth-aside{flex:1 1 380px;min-width:0;max-width:480px;margin-inline:auto clamp(0px,4vw,64px);display:flex;flex-direction:column;gap:var(--space-4)}
+.auth-aside:empty{display:none}
+.auth-aside.art{max-width:440px}
+.auth-page svg.auth-art{display:block;width:100%;height:auto}
+.auth-page .auth-h{font-size:var(--type-headline-lg-size);line-height:var(--type-headline-lg-lh);font-weight:var(--type-headline-lg-weight);letter-spacing:var(--type-headline-lg-track);margin:0 0 var(--space-2)}
+.auth-page .sub{color:var(--muted);font-size:var(--type-body-lg-size);line-height:var(--type-body-lg-lh);margin:0 0 var(--space-5)}
+.auth-page .sub:empty{display:none}
+.auth-step,.auth-over,.auth-next h2,.auth-new .t-overline{color:var(--accent-ink)}
+.auth-step{margin:0 0 var(--space-3)}
+.auth-over,.auth-aside-h{margin:0}
+.auth-form form>.field+.field{margin-top:var(--space-3)}
+.auth-form .input{height:2.75rem;font-size:var(--type-input-touch-size)}
+.auth-form .pw-toggle{width:2.25rem;height:2.25rem}
+.auth-id{display:flex;align-items:center;gap:var(--space-2);padding:6px 6px 6px 12px;margin:0 0 var(--space-4);border:1px solid var(--line-2);border-radius:var(--radius-control);background:var(--surface)}
+.auth-id>svg{width:16px;height:16px;flex:0 0 auto;color:var(--muted)}
+.auth-id>span{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:var(--type-body-md-size)}
+.auth-links{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-2) var(--space-4);margin:var(--space-4) 0 0;font-size:var(--type-body-md-size);color:var(--muted)}
+.auth-links .linkbtn{min-height:1.5rem}
+.auth-links+.auth-links{margin-top:var(--space-2)}
+.auth-invite{display:flex;gap:var(--space-3);align-items:flex-start;padding:var(--space-4);margin:0 0 var(--space-5);border:1px solid var(--line-2);border-radius:var(--radius-card);background:var(--surface)}
+.auth-invite p{margin:0}
+.auth-invite .t-body-sm,.auth-next .t-body-sm,.auth-new .t-body-sm,.auth-figure .t-body-sm,.auth-example-h .t-caption,.auth-tour>p{color:var(--muted)}
+.auth-avatar{width:2.5rem;height:2.5rem;flex:0 0 auto;border-radius:var(--radius-full);background:var(--surface-3);color:var(--ink);display:flex;align-items:center;justify-content:center;font-size:var(--type-label-lg-size);font-weight:var(--fw-semibold)}
+.auth-next{margin-top:var(--space-6);padding-top:var(--space-5);border-top:1px solid var(--line-2)}
+.auth-next h2{margin:0 0 var(--space-3)}
+.auth-next ol{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:var(--space-3)}
+.auth-next li{display:flex;gap:var(--space-3)}
+.auth-next li>span:last-child{display:flex;flex-direction:column}
+.auth-num{width:1.5rem;height:1.5rem;flex:0 0 auto;border:1px solid var(--line-2);border-radius:var(--radius-full);display:flex;align-items:center;justify-content:center;font-size:var(--type-label-sm-size);font-weight:var(--fw-semibold);font-variant-numeric:tabular-nums}
+.auth-example{padding:var(--space-4) var(--space-5);gap:var(--space-3);overflow:visible}
+.auth-example-h{display:flex;align-items:baseline;justify-content:space-between;gap:var(--space-3)}
+.auth-example-h h3{margin:0}
+.auth-example>ul{list-style:none;margin:0;padding:0}
+.auth-example>ul>li{display:flex;align-items:center;justify-content:space-between;gap:var(--space-3);padding:var(--space-2) 0;border-top:1px solid var(--line);font-size:var(--type-body-sm-size)}
+.auth-figure{display:flex;align-items:baseline;gap:var(--space-2);margin:0}
+.auth-tour{display:flex;flex-direction:column;gap:var(--space-3)}
+.auth-tour>p{margin:0}
+.auth-new{display:flex;flex-wrap:wrap;align-items:baseline;gap:var(--space-1) var(--space-3)}
+.auth-foot{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:var(--space-2) var(--space-5);color:var(--muted);font-size:var(--type-body-sm-size)}
+.auth-foot p{display:flex;align-items:center;gap:var(--space-2);margin:0}
+.auth-foot p svg{width:16px;height:16px;flex:0 0 auto}
+.auth-foot nav{display:flex;flex-wrap:wrap;gap:var(--space-1) var(--space-4);margin-inline-start:auto}
+@media (max-width:640px){.auth-page{padding:var(--space-4)}.auth-form{margin-inline-start:0;max-width:none}.auth-aside{margin-inline:0;max-width:none}}

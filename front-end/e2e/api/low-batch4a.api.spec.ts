@@ -1,3 +1,4 @@
+import { enterEmail } from "../helpers";
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type ConsoleMessage, type Page } from "@playwright/test";
 import { ApiServer, PW, settle } from "./apiServer";
@@ -49,7 +50,7 @@ test("GAP-076: a member adds a passkey on Your account and signs in with it inst
   // the next sign-in: the code step offers the passkey instead
   await page.getByRole("button", { name: /^Account:/ }).click(); await page.getByRole("menuitem", { name: "Sign out" }).click();
   await page.waitForURL(/\/login/, { timeout: 30_000 });
-  await page.getByLabel("Work email").fill("erin@northwind.example"); await page.getByLabel("Password", { exact: true }).fill(PW);
+  await enterEmail(page, "erin@northwind.example"); await page.getByLabel("Password", { exact: true }).fill(PW);
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Two-step verification" })).toBeVisible({ timeout: 30_000 });
   await expect(page.getByText("Enter the 6-digit code from your authenticator app, or use your passkey.")).toBeVisible();

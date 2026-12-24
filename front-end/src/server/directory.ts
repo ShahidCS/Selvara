@@ -112,6 +112,9 @@ export interface Directory {
   revokeInvitation(tenantId: string, actorId: string, id: string, at: number, entry: AuditRow): Promise<boolean>;
   /** The pending invitation with this link, in an active company, or null. */
   invitationByToken(tokenHash: string): Promise<{ id: string; tenantId: string; email: string; role: string; expiresAt: number } | null>;
+  /** AUTH-31: what the invitation page shows the holder of a valid link before they accept: the company's name, the role, who invited them
+   *  and when it expires. Never the invited address (typing it stays part of accepting) and no id. Migration 0046. */
+  invitationContext(tokenHash: string): Promise<{ company: string; role: string; invitedBy: string; expiresAt: number } | null>;
   /** Uses the invitation: the person becomes an active member with the invited role. False when it was used, revoked or expired meanwhile, or
    *  the person is already an active member. */
   acceptInvitation(tenantId: string, userId: string, id: string, at: number, entry: AuditRow): Promise<boolean>;
@@ -418,6 +421,10 @@ export class PgDirectory implements Directory {
   async invitationByToken(tokenHash: string) {
     const r = await this.db.tx({ tenantId: null, userId: null }, (q) => q.query<{ id: string; tenant_id: string; email: string; role: string; expires_ms: string }>("select * from invitation_by_token($1)", [tokenHash]));
     return r[0] ? { id: r[0].id, tenantId: r[0].tenant_id, email: r[0].email, role: r[0].role, expiresAt: Number(r[0].expires_ms) } : null;
+  }
+  async invitationContext(tokenHash: string) {
+    const r = await this.db.tx({ tenantId: null, userId: null }, (q) => q.query<{ company: string; role: string; invited_by: string; expires_ms: string }>("select * from invitation_context($1)", [tokenHash]));
+    return r[0] ? { company: r[0].company, role: r[0].role, invitedBy: r[0].invited_by, expiresAt: Number(r[0].expires_ms) } : null;
   }
   async designations(tenantId: string, actorId: string) {
     const r = await this.db.tx({ tenantId, userId: actorId }, (q) => q.query<{ user_id: string; designation: string }>("select user_id, designation from memberships where tenant_id = $1 and designation is not null", [tenantId]));
@@ -950,6 +957,10 @@ export class MemoryDirectory implements Directory {
   async invitationByToken(tokenHash: string) {
     const x = this.invites.find((v) => v.tokenHash === tokenHash && v.status === "Pending" && this.company(v.tenantId));
     return x ? { id: x.id, tenantId: x.tenantId, email: x.email, role: x.role, expiresAt: x.expiresAt } : null;
+  }
+  async invitationContext(tokenHash: string) {
+    const x = this.invites.find((v) => v.tokenHash === tokenHash && v.status === "Pending" && this.company(v.tenantId));
+    return x ? { company: this.company(x.tenantId)!.name, role: x.role, invitedBy: x.invitedBy, expiresAt: x.expiresAt } : null;
   }
   async removeMember(tenantId: string, actorId: string, userId: string, reason: string, at: number, entry: AuditRow) {
     const m = this.memberships.find((x) => x.tenantId === tenantId && x.userId === userId && x.status === "Active"); if (!m) return "not-active" as const;

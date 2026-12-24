@@ -52,6 +52,9 @@ async function fetchJson<T>(path: string, init: RequestInit): Promise<T> {
   });
   if (res.status === 401 && MEMBER_401(path)) sessionEnded?.();
   if (!res.ok) { let m = `${res.status} ${res.statusText}`; let code: string | undefined; try { const j = await res.json(); if (j && typeof j.error === "string") m = j.error; if (j && typeof j.code === "string") code = j.code; } catch { /* no JSON body */ } throw new ApiError(res.status, m, code); }
+  // 202 Accepted comes with a body (a pending approval) or with none (a request to join, a reset or sign-in link: the same answer whatever
+  // happened): an empty one is not an error
+  if (res.status === 202) return (await res.json().catch(() => undefined)) as T;
   return (res.status === 204 ? undefined : await res.json()) as T;
 }
 /** Run `mock()` in mock mode, else call the API. Keeps the UI synchronous-feeling in mock mode. */

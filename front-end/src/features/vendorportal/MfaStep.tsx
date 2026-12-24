@@ -49,7 +49,7 @@ export default function MfaStep({ mode, setup, account, submit, onDone, onEnded,
           <input ref={ref} id="vp-mfa" className="input num t-code-entry" type="text" inputMode={recovery ? "text" : "numeric"} autoComplete="one-time-code" maxLength={recovery ? 12 : 6} spellCheck={false}
             aria-invalid={!!err} aria-describedby={err ? "vp-mfa-err" : undefined} value={code}
             onChange={(e) => { setCode(recovery ? e.target.value.toUpperCase().slice(0, 12) : e.target.value.replace(/\D/g, "").slice(0, 6)); setErr(""); }}
-            style={{ letterSpacing: recovery ? ".08em" : undefined, height: "3rem", width: recovery ? "14rem" : "11.25rem" }} />
+            style={{ letterSpacing: recovery ? "var(--type-tracking-code)" : undefined, height: "3rem", width: recovery ? "14rem" : "11.25rem" }} />
           <ErrLine msg={err} id="vp-mfa-err" />
         </div>
         <button type="submit" className="btn btn-primary lg" disabled={busy || (enroll && !setup)} style={{ height: "3rem", borderRadius: 999, alignSelf: "flex-start", padding: "0 18px" }}>{busy ? "Checking…" : enroll ? "Verify and continue" : "Verify"}</button>

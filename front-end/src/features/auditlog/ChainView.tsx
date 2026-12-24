@@ -80,7 +80,7 @@ export function ChainView({ ok, onVerify, can }: { ok: boolean; onVerify: () => 
       <CheckHead can={can} />
       <CheckCheckpoint can={can} />
       <div className="panels" style={{ gridTemplateColumns: "1.5fr 1fr", alignItems: "stretch" }}>
-        <div className="card"><div className="c-head"><h2>How the chain of evidence works</h2></div><div className="c-body"><ul style={{ margin: 0, paddingLeft: 18, lineHeight: 1.7, color: "var(--ink-2)", fontSize: "var(--type-body-sm-size)" }}>
+        <div className="card"><div className="c-head"><h2>How the chain of evidence works</h2></div><div className="c-body"><ul style={{ margin: 0, paddingLeft: 18, lineHeight: "var(--type-leading-list)", color: "var(--ink-2)", fontSize: "var(--type-body-sm-size)" }}>
           <li>Each workspace event records the time, actor, action, target and category, and the GDPR Article 30 processing activity it belongs to.</li>
           <li>Each entry is sealed by hashing its fields plus the previous entry&apos;s hash, so any later edit or deletion breaks every hash after it.</li>
           <li>The log is append-only. Verifying walks the chain from the genesis hash to the newest entry and checks that it is the head the log keeps, so removing the newest entries is detected too.</li>

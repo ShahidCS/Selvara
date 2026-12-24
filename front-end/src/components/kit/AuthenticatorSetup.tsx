@@ -22,7 +22,7 @@ export function AuthenticatorSetup({ secret, uri, email }: { secret: string; uri
           {email ? <div><span style={{ color: "var(--muted)" }}>Account name:</span> <span className="num">{email}</span></div> : null}
           <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
             <span style={{ color: "var(--muted)" }} id="as-key-l">Set-up key</span>
-            <code className="num" aria-labelledby="as-key-l" style={{ fontWeight: 600, letterSpacing: ".06em", wordBreak: "break-all", padding: "4px 8px", borderRadius: 6, background: "var(--surface-2)" }}>{grouped}</code>
+            <code className="num" aria-labelledby="as-key-l" style={{ fontWeight: 600, letterSpacing: "var(--type-tracking-code)", wordBreak: "break-all", padding: "4px 8px", borderRadius: 6, background: "var(--surface-2)" }}>{grouped}</code>
             <button type="button" className="btn btn-ghost sm" onClick={copy}>Copy key</button><span role="status" style={{ color: "var(--muted)" }}>{copied}</span>
           </div>
         </div>
