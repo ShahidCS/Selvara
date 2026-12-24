@@ -6,7 +6,7 @@ Review the whole register at least quarterly and whenever a "Review when" trigge
 
 | ID | Exception | Owner | Expires / review |
 |---|---|---|---|
-| EX-01 | Sole-maintainer review and approval | @ShahidCS | When a second maintainer joins |
+| EX-01 | Sole-maintainer review and approval | @ShahidCS | 2027-03-24, or when a second maintainer joins, whichever is first |
 | EX-02 | LGPL-3.0 `@img/sharp-*` binaries in the lockfile | @ShahidCS | 2027-05-09 |
 | EX-03 | CC-BY-4.0 `caniuse-lite` data | @ShahidCS | 2027-05-09 |
 | EX-04 | Known advisories in the pinned Vercel CLI and its native binary (restated 2026-12-22) | @ShahidCS | 2027-01-21 (the two Criticals in the binary), 2027-02-09 (the 62 Highs), and each CLI release |
@@ -21,27 +21,45 @@ Review the whole register at least quarterly and whenever a "Review when" trigge
 ## EX-01 Sole-maintainer review and approval
 
 **What.** The repository has one maintainer. The branch ruleset requires an approving review from a code owner other
-than the last pusher, which one person cannot satisfy. The repository admin role is therefore a bypass actor, limited to
-pull requests, in both rulesets. The `production` environment has the same person as its only reviewer, with
+than the last pusher, which one person cannot satisfy. The repository admin role is therefore a bypass actor for two
+rules only, each in a ruleset of its own: the approving review (`main-review`, through a pull request only) and the
+creation of release tags (`release-tags-create`). The `production` environment has the same person as its only reviewer, with
 self-review allowed and a ten-minute wait timer.
 
 **Why this is an exception.** It fails a strict segregation-of-duties test (the author can approve their own change and
 their own production release). It is accepted because there is nobody else to approve, not because the control is
 unimportant.
 
-**Compensating controls (all still enforced).**
+**End date and acceptance.** The exception ends on 2027-03-24 (proposed 2026-12-24) unless it is renewed. The residual
+risk is to be accepted by someone other than the maintainer; that acceptance is pending. Renewal needs a new acceptance.
+
+**Compensating controls.**
 - Every change goes through a pull request; direct pushes to `main` are blocked.
-- All ten required status checks must pass and be up to date: typecheck, unit tests, build, audit, Playwright, CodeQL,
+- All ten required status checks must pass and be up to date, with no bypass (`main-protection`): typecheck, unit tests, build, audit, Playwright, CodeQL,
   secret scan, dependency review, licences, tooling audit, Trivy, ZAP.
 - Commits must be signed. No force pushes, no deletion, linear history.
 - Production deploys need the environment gate, run only from a signed, verified, annotated release tag on `main`,
   and produce an SBOM and a checksum for the exact bytes deployed (provenance attestation: see EX-09).
-- Each bypass is recorded in the GitHub audit log. The ten-minute timer gives a window to cancel.
-- Review the audit log monthly for bypass events: Settings, Audit log, filter `action:protected_branch.policy_override`.
+- Release tags cannot be moved or deleted, with no bypass (`release-tags`).
+- GitHub records each bypass in the repository's rule history. The ten-minute timer gives a window to cancel.
+- Someone other than the maintainer reviews the bypasses monthly, first by 2027-01-15, and keeps the export as evidence.
+  The history API goes back one month at most, so a missed month cannot be recovered from it:
+  `gh api "repos/ShahidCS/Selvara/rulesets/rule-suites?time_period=month&rule_suite_result=bypass&per_page=100"`
+  (add `&page=2` and so on until a page is empty).
+
+**What this does not prevent.** A repository admin can still edit or disable a ruleset. The monthly review therefore also
+checks that the live rulesets match `.github/rulesets/` and that each one is active.
+
+**Correction 2026-12-24.** Until the split rulesets are applied, the admin bypass covers every rule in `main-protection`,
+the required checks included, and lets an admin move or delete a release tag. Earlier text here said that the checks were
+always enforced and that the bypass was limited to pull requests in both rulesets; neither was accurate. It also named an
+audit-log filter that GitHub documents for organisations, and this repository belongs to a personal account.
+**Status: not applied yet.** The owner runs `apply-settings.sh --apply`, does the check in
+[PIPELINE.md](PIPELINE.md#checking-the-rulesets-after-applying-them), and records the date here.
 
 **Exit criteria.** When a second maintainer exists: add them to `.github/CODEOWNERS`; add them as a production
 reviewer; set `prevent_self_review` to `true` in `.github/scripts/apply-settings.sh`; remove the bypass actor from
-`.github/rulesets/main.json` and `release-tags.json`; re-run `apply-settings.sh --apply`.
+`.github/rulesets/main-review.json`, and decide who may create release tags (`release-tags-create.json`); re-run `apply-settings.sh --apply`.
 **For regulated customers:** require two production approvers before onboarding them; this exception must not be relied
 on in an audit of a bank or critical-infrastructure deployment.
 

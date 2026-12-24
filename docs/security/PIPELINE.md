@@ -65,7 +65,7 @@ Policy: **High and Critical findings block; Medium and below are reported.**
    .github/scripts/apply-settings.sh --apply
    ```
 
-   It sets squash-only merging, secret scanning with push protection, Dependabot alerts, a read-only default workflow token, an allow-list of third-party actions with SHA pinning required, the `staging` and `production` environments, and the two rulesets in `.github/rulesets/`.
+   It sets squash-only merging, secret scanning with push protection, Dependabot alerts, a read-only default workflow token, an allow-list of third-party actions with SHA pinning required, the `staging` and `production` environments, and the four rulesets in `.github/rulesets/`.
 2. **Create the Vercel project** with *Root Directory* `front-end`. Git auto-deploy is already disabled by `front-end/vercel.json`. The same file pins server functions to Frankfurt (`"regions": ["fra1"]`); keep the project's function region on Frankfurt as well.
 3. **Add secrets and variables** (Settings > Environments). Never paste a token into chat, an issue or a commit.
 
@@ -91,17 +91,35 @@ Policy: **High and Critical findings block; Medium and below are reported.**
 
 > **Plan note.** Rulesets and environment approvals need a paid GitHub plan on private repositories. On the free plan `apply-settings.sh` skips them and says so; the working rules until you upgrade are in [EXCEPTIONS.md](EXCEPTIONS.md) EX-08.
 
-`.github/rulesets/main.json` requires, on `main`: pull requests only, one approving review from a code owner who did not push last, stale approvals dismissed on push, conversations resolved, squash merge only, linear history, **signed commits**, no force push and no deletion, ten required status checks that must be up to date, and the required checks below. There is no code-scanning rule, because that needs GitHub Advanced Security (see EX-07 in [EXCEPTIONS.md](EXCEPTIONS.md)): CodeQL is a required check that gates on its own results instead.
+Two rulesets protect `main`, and GitHub enforces both. `.github/rulesets/main-review.json` requires one approving review from a code owner who did not push last, with stale approvals dismissed on push; it is the only one of the two that an admin may bypass. `.github/rulesets/main.json` has no bypass and requires pull requests only, conversations resolved, squash merge only, linear history, **signed commits**, no force push and no deletion, ten required status checks that must be up to date, and the required checks below. There is no code-scanning rule, because that needs GitHub Advanced Security (see EX-07 in [EXCEPTIONS.md](EXCEPTIONS.md)): CodeQL is a required check that gates on its own results instead.
 
-`.github/rulesets/release-tags.json` makes `v*` tags creatable only by repository admins and immutable (no update, delete or move).
+`.github/rulesets/release-tags-create.json` lets only repository admins create `v*` tags. `.github/rulesets/release-tags.json` makes them immutable for everyone, admins included (no update, delete or move).
+
+**Consequences of having no bypass.** A pull request that is behind `main` must be updated and pass its checks again before it can merge. A release tag made by mistake cannot be removed: leave it (the release workflow refuses it) and release under the next version number.
+
+### Checking the rulesets after applying them
+
+> **Not applied yet (2026-12-24).** The live settings are still the two rulesets of 2026-11-25, whose admin bypass covers every rule. Replace this note with the date once the steps below have passed.
+
+1. Run `.github/scripts/apply-settings.sh`, read the dry run, then run it with `--apply`. It creates `main-review` and `release-tags-create` before it removes the bypass from the other two, so no rule is missing in between. It also applies every other setting in the script.
+2. Read them back. All must be active, and only `main-review` and `release-tags-create` may list a bypass actor:
+
+   ```bash
+   for id in $(gh api repos/ShahidCS/Selvara/rulesets --jq '.[].id'); do gh api "repos/ShahidCS/Selvara/rulesets/$id" --jq '[.name, .enforcement, (.bypass_actors | tostring), ([.rules[].type] | join(","))] | @tsv'; done
+   ```
+
+3. Open a pull request and, while a required check is still running, confirm that GitHub refuses the merge even with the bypass option. Once every check is green, confirm that it merges with the bypass.
+4. At the next release, confirm that the signed tag can be created. Do not test deletion on a real release tag: step 2 shows that rule has no bypass.
+
+**To undo it:** revert the pull request that split the rulesets, run the script again, then delete `main-review` and `release-tags-create` under Settings > Rules > Rulesets.
 
 ### Sole-maintainer exception
 
-There is currently one maintainer, so "approval from someone other than the author" cannot be met by anyone but an admin. Both rulesets therefore list the **repository admin role as a bypass actor, limited to pull requests** for `main`. In practice: you open a pull request, every required check still has to pass, and you may merge it yourself. It is visible in the audit log every time it is used.
+There is currently one maintainer, so "approval from someone other than the author" cannot be met by anyone but an admin. The **repository admin role is therefore a bypass actor for the approving review** (`main-review`, through a pull request only) and for creating release tags. In practice: you open a pull request, every required check has to pass, and you may merge it yourself. GitHub records every use in the rule history. The end date, the monthly review and what this does not prevent are in [EXCEPTIONS.md](EXCEPTIONS.md) EX-01.
 
 Likewise the `production` environment lists you as the only reviewer with *prevent self-review* off and a ten-minute wait timer. This is a **documented exception that would fail a strict segregation-of-duties review**. It is meant to be temporary:
 
-- When a second maintainer exists, add them to `CODEOWNERS`, add them as a production reviewer, set `prevent_self_review` to `true` in `apply-settings.sh`, and remove the bypass actor from both rulesets.
+- When a second maintainer exists, add them to `CODEOWNERS`, add them as a production reviewer, set `prevent_self_review` to `true` in `apply-settings.sh`, and remove the bypass actor from `main-review`.
 - For regulated customers, require two production approvers.
 
 ## Commit signing
@@ -236,14 +254,14 @@ The full register, with owners, compensating controls, expiry dates and exit cri
 | LGPL-3.0 optional native binaries (`@img/sharp-*`) in the lockfile. | Unused (no `next/image`), dynamically linked, unmodified. | Time-boxed exception in `.github/license-policy.json`. | Exception expiry (2027-05-09) and before distributing the build. |
 | Keyless Sigstore signing would write the repository name and workflow identity to the public Sigstore log. | **Decision (owner): off.** Signing is opt-in (`COSIGN_ENABLED=true`). Integrity and origin evidence still come from GitHub's private artifact attestations and the SHA-256 checksum. | Default off in `.github/actions/deploy/action.yml`. | Decision on repository visibility, or if a customer requires a detached signature. |
 | ZAP baseline is a passive scan. | Active scanning needs a safe, isolated target. | Fails on High; weekly schedule. | When a staging data set exists, add an authenticated active scan. |
-| Sole-maintainer review exception. | Only one maintainer exists. | Required checks still apply; bypass is pull-request-only and audited. | A second maintainer joins. |
+| Sole-maintainer review exception. | Only one maintainer exists. | Required checks have no bypass; the review bypass is pull-request-only, recorded and reviewed monthly (EX-01). | 2027-03-24, or when a second maintainer joins. |
 
 ## Operations
 
 - **Rotate `VERCEL_TOKEN`:** create the new token in Vercel, update the environment secret, run the staging workflow manually (*Actions > Deploy staging > Run workflow*), then revoke the old token.
 - **A required check is stuck "Expected":** its job name changed. Job names are the check names; keep them in sync with `.github/rulesets/main.json` (the setup checklist and a local script comparison guard this).
 - **A pinned action needs updating:** accept the Dependabot pull request, then run `.github/scripts/verify-pins.sh`.
-- **Break glass:** repository admins can bypass the main ruleset through a pull request only. Every use appears in the audit log; record the reason in the pull request.
+- **Break glass:** repository admins can bypass the approving review through a pull request only; record the reason in the pull request. The required checks have no bypass. If one of them is broken and a fix cannot wait, an admin has to edit the `main-protection` ruleset: record who, when and why in the pull request and under EX-01, then run `apply-settings.sh --apply` to restore it and read it back.
 - **Licence exception expired:** `check-licenses.mjs` fails on purpose. Re-assess the package, then extend `review_by` in a reviewed pull request, or remove the dependency.
 
 ## What has and has not been proven
