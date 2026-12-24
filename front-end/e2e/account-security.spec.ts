@@ -1,6 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import { test, expect, type Browser, type Page, type TestInfo } from "@playwright/test";
-import { DEMO_PASS, demoEmail, demoSecondStep, gotoModule, heading, nextPush, openAs, totpNow } from "./helpers";
+import { DEMO_PASS, demoEmail, demoSecondStep, gotoModule, heading, nextPush, openAs, totpNow, enterEmail } from "./helpers";
 
 /* Login and sign-up controls: challenge step, last sign-in, password reset, the account page, company settings. DEMO ONLY (src/lib/session.ts). */
 async function signedOut(browser: Browser, ti: TestInfo) {
@@ -14,7 +14,7 @@ const axe = async (p: Page) => {
   return r.violations.filter((v) => v.impact === "serious" || v.impact === "critical").map((v) => `${v.id} x${v.nodes.length}: ${v.nodes.slice(0, 2).map((n) => n.target.join(" ")).join(" | ")}`);
 };
 const fill = async (p: Page, email: string, pw: string) => {
-  await p.getByLabel("Work email").fill(email);
+  await enterEmail(p, email);
   await p.getByLabel("Password", { exact: true }).fill(pw);
   await p.getByRole("button", { name: "Sign in", exact: true }).click();
 };

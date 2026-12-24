@@ -1,3 +1,4 @@
+import { enterEmail } from "../helpers";
 import { expect, test, type Browser, type ConsoleMessage, type Page } from "@playwright/test";
 import { pstoreOf } from "@/server/closure";
 import type { Account } from "@/server/billing";
@@ -74,7 +75,7 @@ test("SSO S2: the Company Owner sets up SAML from the identity provider's metada
   const r = await open(browser, api, "", saml, () => who, baseURL!);
   await r.page.goto("/login");
   await expect(r.page.getByLabel("Work email")).toBeVisible({ timeout: 60_000 });
-  await r.page.getByLabel("Work email").fill("riley@northwind.example");
+  await enterEmail(r.page, "riley@northwind.example"); // email first: this address's domain signs in through the company's connection
   who = { sub: "saml-riley", email: "riley@northwind.example", name: "Riley Chen" };
   await r.page.getByRole("button", { name: "Use single sign-on" }).click();
   await expect(r.page.getByRole("heading", { name: "Two-step verification" })).toBeVisible({ timeout: 60_000 });

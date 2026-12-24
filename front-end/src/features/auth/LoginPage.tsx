@@ -282,6 +282,7 @@ function SignInForm({ onJoin, onForgot, onHold, onMagic, initialStep = null, ini
         <button type="submit" className="btn btn-primary lg" style={{ ...full, marginTop: 12 }} disabled={busy}>{busy ? "Checking…" : SIGN_IN.next}</button>
       </form>
       <p className="auth-links">{SIGN_IN.joinLead} <button type="button" className="linkbtn inline" onClick={onJoin}>{SIGN_IN.join}</button></p>
+      <div className="auth-links"><button type="button" className="linkbtn inline" onClick={onForgot}>{SIGN_IN.forgot}</button></div>
     </>
   );
 }
@@ -324,8 +325,8 @@ function PasskeyStep({ step, onRestart, onNext }: { step: Extract<SignInStep, { 
           <button type="submit" className="btn btn-primary" style={{ ...full, marginTop: 10 }}>Verify</button>
         </form>
       )}
-      {step.demoCode ? <div style={{ textAlign: "center", marginTop: 12, fontSize: "var(--type-body-sm-size)" }}><button type="button" className="linkbtn" onClick={() => { setUseCode((v) => !v); setErr(""); }}>{useCode ? "Use a passkey" : "No passkey on this device? Demo code"}</button></div> : null}
-      <div style={{ textAlign: "center", marginTop: 8, fontSize: "var(--type-body-sm-size)" }}><button type="button" className="linkbtn" onClick={onRestart}>Start again</button></div>
+      {step.demoCode ? <div className="auth-links"><button type="button" className="linkbtn inline" onClick={() => { setUseCode((v) => !v); setErr(""); }}>{useCode ? "Use a passkey" : "No passkey on this device? Demo code"}</button></div> : null}
+      <div className="auth-links"><button type="button" className="linkbtn inline" onClick={onRestart}>Start again</button></div>
     </>
   );
 }
@@ -379,8 +380,8 @@ function CodeStep({ step, onHold, onCodes, onRestart }: { step: Exclude<SignInSt
         <button type="button" className="btn btn-secondary" style={{ ...full, marginTop: 8 }} disabled={busy} onClick={usePasskey}>Use a passkey instead</button>
         <ErrP id="mf-pkerr" msg={pkErr} />
       </> : null}
-      {step.step === "mfa" && step.method === "totp" ? <div style={{ textAlign: "center", marginTop: 12, fontSize: "var(--type-body-sm-size)" }}><button type="button" className="linkbtn" onClick={() => { setRecovery((r) => !r); setCode(""); setErr(""); }}>{recovery ? "Use your authenticator app" : "Use a recovery code instead"}</button></div> : null}
-      <div style={{ textAlign: "center", marginTop: 8, fontSize: "var(--type-body-sm-size)" }}><button type="button" className="linkbtn" onClick={onRestart}>Start again</button></div>
+      {step.step === "mfa" && step.method === "totp" ? <div className="auth-links"><button type="button" className="linkbtn inline" onClick={() => { setRecovery((r) => !r); setCode(""); setErr(""); }}>{recovery ? "Use your authenticator app" : "Use a recovery code instead"}</button></div> : null}
+      <div className="auth-links"><button type="button" className="linkbtn inline" onClick={onRestart}>Start again</button></div>
     </>
   );
 }
@@ -432,7 +433,7 @@ function ForgotForm({ onBack, onOpen }: { onBack: () => void; onOpen: (token: st
         <ErrP id="fp-err" msg={err} />
         <button type="submit" className="btn btn-primary" style={{ ...full, marginTop: 10 }}>Send link</button>
       </form>
-      <div style={{ textAlign: "center", marginTop: 14, fontSize: "var(--type-body-sm-size)" }}><button type="button" className="linkbtn" onClick={onBack}>Back to sign in</button></div>
+      <div className="auth-links"><button type="button" className="linkbtn inline" onClick={onBack}>Back to sign in</button></div>
     </>
   );
 }
@@ -540,7 +541,7 @@ function JoinForm({ onBack, invite = "", ctx = null }: { onBack: () => void; inv
         <ErrP id="jn-err" msg={err} />
         <button type="submit" className="btn btn-primary" style={{ ...full, marginTop: 10 }} disabled={busy}>{ctx ? `Join ${ctx.company}` : invite ? INVITE.submit : JOIN.submit}</button>
       </form>
-      <p style={{ textAlign: "center", marginTop: 14, fontSize: "var(--type-body-sm-size)" }}>Already have an account? <button type="button" className="linkbtn inline" onClick={onBack}>Sign in</button></p>
+      <p className="auth-links">Already have an account? <button type="button" className="linkbtn inline" onClick={onBack}>Sign in</button></p>
     </>
   );
 }

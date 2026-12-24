@@ -1,6 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import { test, expect, type Browser, type TestInfo } from "@playwright/test";
-import { DEMO_PASS, demoEmail, demoSecondStep, gotoModule, heading, nextPush, openAs, totpNow } from "./helpers";
+import { DEMO_PASS, demoEmail, demoSecondStep, gotoModule, heading, nextPush, openAs, totpNow, enterEmail } from "./helpers";
 
 /* Standard sign-in replaces the role switcher. DEMO ONLY: synthetic accounts, no backend (src/lib/session.ts). */
 async function signedOut(browser: Browser, ti: TestInfo) {
@@ -11,7 +11,7 @@ async function signedOut(browser: Browser, ti: TestInfo) {
 }
 /** Fills the sign-in form; the "Quick check" step, when it appears, runs by itself. Waits for an error or for the workspace. */
 async function tryLogin(p: import("@playwright/test").Page, email: string, pw: string) {
-  await p.getByLabel("Work email").fill(email);
+  await enterEmail(p, email);
   await p.getByLabel("Password", { exact: true }).fill(pw);
   await p.getByRole("button", { name: "Sign in", exact: true }).click();
   const check = p.getByRole("heading", { name: "Quick check" });
@@ -32,7 +32,7 @@ test("signed out, the workspace sends you to sign in; a wrong password gets a ge
   await expect(p.getByRole("heading", { name: "Sign in", level: 1 })).toBeVisible();
   await expect(p.getByText(/demo\.selvara\.test/)).toHaveCount(0); // demo accounts are documented, not shown
   expect(await axe(p)).toEqual([]);
-  await p.getByLabel("Work email").fill(demoEmail("Jordan Avery"));
+  await enterEmail(p, demoEmail("Jordan Avery"));
   await p.getByLabel("Password", { exact: true }).fill("not-the-password");
   await p.getByRole("button", { name: "Sign in", exact: true }).click();
   await expect(p.getByRole("alert").filter({ hasText: "Email or password is incorrect." })).toBeVisible();
@@ -68,12 +68,12 @@ test("a new person asks to join, a company admin approves, and they sign in as a
   await expect(p.getByRole("heading", { name: "Request sent" })).toBeVisible();
   await p.getByRole("button", { name: "Back to sign in" }).click();
 
-  await p.getByLabel("Work email").fill("alex.kim@company.example");
+  await enterEmail(p, "alex.kim@company.example");
   await p.getByLabel("Password", { exact: true }).fill(pw);
   await p.getByRole("button", { name: "Sign in", exact: true }).click();
   await expect(p.getByRole("alert").filter({ hasText: "waiting for a company admin" })).toBeVisible();
 
-  await p.getByLabel("Work email").fill(demoEmail("Jordan Avery"));
+  await enterEmail(p, demoEmail("Jordan Avery"));
   await p.getByLabel("Password", { exact: true }).fill(DEMO_PASS);
   await p.getByRole("button", { name: "Sign in", exact: true }).click();
   await demoSecondStep(p);
@@ -92,7 +92,7 @@ test("a new person asks to join, a company admin approves, and they sign in as a
   await p.getByRole("button", { name: /^Account:/ }).click();
   await p.getByRole("menuitem", { name: "Sign out" }).click();
   await p.waitForURL(/\/login$/);
-  await p.getByLabel("Work email").fill("alex.kim@company.example");
+  await enterEmail(p, "alex.kim@company.example");
   await p.getByLabel("Password", { exact: true }).fill(pw);
   await p.getByRole("button", { name: "Sign in", exact: true }).click();
   // first sign-in of a real account: add an authenticator, then save the recovery codes

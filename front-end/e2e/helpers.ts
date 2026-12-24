@@ -41,7 +41,7 @@ export async function switchTo(page: Page, person: string) {
   await page.getByRole("button", { name: /^Account:/ }).click();
   await page.getByRole("menuitem", { name: "Sign out" }).click();
   await page.waitForURL(/\/login$/);
-  await page.getByLabel("Work email").fill(demoEmail(person));
+  await enterEmail(page, demoEmail(person));
   await page.getByLabel("Password", { exact: true }).fill(DEMO_PASS);
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
   await demoSecondStep(page);
@@ -49,6 +49,14 @@ export async function switchTo(page: Page, person: string) {
   await expect(heading(page)).toBeVisible();
 }
 
+/** Email first (CONTROLS AUTH-31): types the address on the sign-in page and continues to the next step (the password, or the company's
+ *  single sign-on). From a later step it goes back to the address first. */
+export async function enterEmail(page: Page, email: string) {
+  const change = page.getByRole("button", { name: "Change", exact: true });
+  if (await change.isVisible().catch(() => false)) await change.click();
+  await page.getByLabel("Work email").fill(email);
+  await page.getByRole("button", { name: "Continue", exact: true }).click();
+}
 /** Demo accounts have no authenticator: the second step shows its code on screen. Reads it and verifies. */
 export async function demoSecondStep(page: Page) {
   const banner = page.locator(".banner.warn", { hasText: "Demo account." });
