@@ -604,6 +604,7 @@ Selvara/
 | [`docs/security/PIPELINE.md`](docs/security/PIPELINE.md) | CI/CD: gates, staging, release, supply chain, accepted risks |
 | [`docs/security/DATA_RETENTION.md`](docs/security/DATA_RETENTION.md) | Retention schedule, erasure and the audit log |
 | [`docs/security/EXCEPTIONS.md`](docs/security/EXCEPTIONS.md) | Accepted exceptions with owners and expiry |
+| [`docs/security/OPEN-ACTIONS.md`](docs/security/OPEN-ACTIONS.md) | Open actions that follow from the deploy pipeline work and EX-04, with owners, due dates and status |
 | [`docs/architecture/FRAMEWORKS.md`](docs/architecture/FRAMEWORKS.md) | Every framework covered, with sources and gaps |
 | [`docs/architecture/PRODUCTION_PROGRAMME.md`](docs/architecture/PRODUCTION_PROGRAMME.md) | How every module moved to the server |
 | [`docs/architecture/backend-v2/`](docs/architecture/backend-v2/README.md) | Back-end v2 design, audit and readiness gate |
