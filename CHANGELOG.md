@@ -4,6 +4,7 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 
 ## [Unreleased]
 
+- Sign-in page theme: the sign-in pages now always follow the device's light or dark setting. Before, they showed the theme last chosen in the browser (or, after signing out without a reload, the theme of the session that just ended), so a person whose device is dark could get a light sign-in page and the reverse. The vendor portal and the public Trust Center are unchanged, and the chosen theme returns after sign-in.
 - Phone layout and accessibility: three fixes to the shell.
   - **Account button:** it has a name for assistive technology again where only the avatar shows (a narrow top bar, or large text). It had none (WCAG 2.2, 4.1.2).
   - **Elevated session:** the top bar fits phones from 320 px wide while the time left and End stay visible. It needed 423 px, which widened every admin page and cut off its dialogs. While elevated on a phone the breadcrumb is not shown (the page heading names the page), and search is not shown below 360 px (the menu lists the same modules). With large text the time left takes a second row.
