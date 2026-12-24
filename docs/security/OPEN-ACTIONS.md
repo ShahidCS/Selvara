@@ -14,11 +14,11 @@ Status values: Open, In progress, Blocked, Done.
 | 2 | **Delete the repository variable `VERCEL_REST_UPLOAD`**; nothing reads it now. | Owner | Any time | Open |
 | 3 | **Token review: run the dashboard checks in section 5** of `EX-04-TOKEN-REVIEW-2026-12.md` (a draft in pull request #307). Is `VERCEL_PROJECT_ID` the same for staging and production? What are each token's scope and expiry? Are production secrets marked Sensitive? Is 2FA enforced? Then finalise the ratings. | Owner, then Claude | Before 2027-02-09 | Open |
 | 4 | **Send the 14 due-diligence questions to Vercel** (section 6 of the token review). Questions without an answer stay open as supplier risk. | Owner | Send by mid-January 2027; answers by 2027-02-09 | Open |
-| 5 | **Separate Vercel projects for production, staging live and demo**, each with its own project-scoped token (expiry of 90 days or less). This closes T1 (staging token can reach production). Needs approval: `deploy-staging.yml`, `release.yml` variables. | Owner decision, then Claude | Before 2027-02-09 | Open |
+| 5 | **Separate Vercel projects for production, staging live and demo**, each with its own project-scoped token (expiry of 90 days or less). Needs approval: `deploy-staging.yml`, `release.yml` variables. | Owner decision, then Claude | Before 2027-02-09 | Open |
 | 6 | **Demo Vercel project (PIPE-10).** Create the project; set `VERCEL_DEMO_PROJECT_ID` (staging environment variable) and `VERCEL_DEMO_AUTOMATION_BYPASS_SECRET` (staging environment secret), as in [PIPELINE.md](PIPELINE.md) step 2a. Then approve the change to `deploy-staging.yml` and merge pull request #307. | Owner | Part of action 5 | In progress: pull request #307 is open as a draft (2026-12-23); the Vercel project, the variable and the secret are not confirmed |
 | 7 | **Reassess the two Critical binary exceptions**: GHSA-ghv9-86vm-4v8m (cross-spawn) and GHSA-23hp-3jrh-7fpw (tar). The "Deploy tooling audit" check fails after this date until they are reassessed. | Owner | **2027-01-21** | Open |
 | 8 | **EX-04 review**: the 62 High baseline entries, actions 3 and 4, and each Vercel CLI release. | Owner | 2027-02-09 | Open |
-| 9 | **Monthly bypass review**: admin-bypass merges #290, #292, #293, #295, #297, #298, #299, #302, #305. Also check #294, #296, #300, #301 (merged by the owner) and #304 (another session). Add any later sole-approver merge, including #306 and #307 if they merge that way. | Owner | Next monthly review | Open |
+| 9 | **Monthly bypass review** under EX-01: every use of the admin bypass in the period, taken from the rule history export described in [EXCEPTIONS.md](EXCEPTIONS.md) (EX-01), not from a hand-kept list. Keep the export as evidence; the history goes back one month at most. Also confirm that the live rulesets match `.github/rulesets/`. | Reviewer other than the maintainer (to be named); the owner provides the export | **2027-01-15**, then monthly | Open: no reviewer named yet |
 | 10 | **Independent confirmation** of the sole approvals given under EX-01: SEL-TYP-001, the EX-04 restatement, the binary baseline and its two Critical exceptions, and the REST upload. | Independent reviewer, when appointed | When appointed | Blocked: no independent reviewer appointed |
 | 11 | **EX-11** (scheduler daily on Vercel Hobby): review, or upgrade the plan. | Owner | 2027-03-22 | Open |
 
@@ -28,10 +28,10 @@ Status values: Open, In progress, Blocked, Done.
 |---|---|
 | Next release tag | 1 |
 | Mid-January 2027 | 4 (send the questions) |
+| 2027-01-15 | 9 (first review), then monthly |
 | 2027-01-21 | 7 |
 | 2027-02-09 | 3, 4 (answers), 5, 6, 8 |
 | 2027-03-22 | 11 |
-| Next monthly review | 9 |
 | No date | 2, 10 |
 
 ## Completed work these actions follow from
