@@ -148,9 +148,11 @@ export function Topbar() {
       {waiting && route.space === "ws" ? <button className="appr-pill" onClick={() => go("/ws/work?tab=tasks")} aria-label={`${waiting} approval${waiting === 1 ? "" : "s"} waiting for you`}><span aria-hidden="true" style={APPR_ICON}><Icon name="check" width={18} height={18} /></span><span className="appr-t">{waiting} approval{waiting === 1 ? "" : "s"} waiting</span></button> : null}
       <button className="icon-btn" aria-label="Help" title="Help" aria-haspopup="menu" onClick={helpMenu}><Icon name="help" /></button>
       <div className="top-div" aria-hidden="true" />
+      {/* the button's name is its own hidden text: a narrow bar and large text show the avatar only (portal.css hides .tu-who). Not an aria-label (WCAG 2.5.3) */}
       <button className="top-user" aria-haspopup="menu" aria-expanded="false" onClick={roleMenu}>
         <span className="avatar" aria-hidden="true">{me.initials}</span>
-        <span className="tu-who"><span className="vh">Account: </span><b>{me.person}</b><span>{me.name}</span></span>
+        <span className="vh">{`Account: ${me.person}, ${me.name}`}</span>
+        <span className="tu-who" aria-hidden="true"><b>{me.person}</b><span>{me.name}</span></span>
         <Icon name="chevd" className="tu-chev" />
       </button>
     </header>
