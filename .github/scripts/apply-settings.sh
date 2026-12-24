@@ -68,6 +68,7 @@ echo; echo "== 4. Rulesets (main review and protection, release tags)"
 # Each pair splits one target in two: the first ruleset holds only the rule that admins may bypass (EX-01), the second
 # holds everything else and has no bypass. The first is applied first, and the second only if it succeeded: the second
 # no longer contains the bypassable rule, so applying it alone would drop the approval or tag-creation rule.
+# Never put the same rule type in both files of a pair: GitHub combines them, and the one without a bypass wins.
 ruleset() { # file; returns 1 if GitHub refused it
   local f=$1 name id=""
   name=$(sed -n 's/^  "name": *"\(.*\)",\{0,1\}$/\1/p' "$f" | head -1)   # no node/jq needed

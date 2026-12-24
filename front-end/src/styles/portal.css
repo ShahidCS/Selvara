@@ -1592,6 +1592,13 @@ form:not(.rec-form):not([style*="gap"])>.field+*,form:not(.rec-form):not([style*
   transition:opacity .2s,transform .2s;pointer-events:none;display:flex;align-items:center;gap:9px;max-width:min(92vw,520px)}
 #toast[data-on]{opacity:1;transform:translateX(-50%) translateY(0)}
 #toast[data-action],#toast[data-on]{pointer-events:auto} /* C2: hovering any toast holds it */
+/* small screens, either way up: a dialog reaches the bottom of the screen, so the toast sits on top of its action row (however many lines that
+   wraps to) and never covers an action. Not at the top: that would cover a drawer's title and Close. A dialog with no actions keeps the place above
+   the tab bar (the fallback). !important: the tab bar rule above has it. */
+@media (max-width:760px),(max-height:500px){
+  .modal .m-foot,.drawer .d-foot{anchor-name:--dialog-foot}
+  body:has(:is(.m-foot,.d-foot)) #toast{bottom:calc(anchor(--dialog-foot top,calc(68px + env(safe-area-inset-bottom))) + 8px)!important}
+}
 /* C2 (A2-5): the skip link is hidden until focused, then shows at the top left */
 .vh.skip:focus,.vh.skip:focus-visible{margin:0;position:fixed;top:8px;left:8px;width:auto;height:auto;clip:auto;overflow:visible;z-index:300;padding:8px 14px;background:var(--surface);color:var(--ink);border:2px solid var(--ring);border-radius:var(--radius-full);font-weight:500;text-decoration:none}
 
