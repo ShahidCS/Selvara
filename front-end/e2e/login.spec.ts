@@ -163,3 +163,19 @@ test("the production API is off (503, not cached) until the Supabase environment
   expect(r.status()).toBe(503);
   expect(r.headers()["cache-control"]).toContain("no-store");
 });
+
+test("the sign-in page follows the device's light or dark setting, whatever theme was chosen in this browser", async ({ browser }, ti) => {
+  for (const [device, chosen, dark] of [["dark", "light", true], ["light", "dark", false]] as const) {
+    const ctx = await browser.newContext({ baseURL: ti.project.use.baseURL, viewport: { width: 1280, height: 900 }, colorScheme: device });
+    const p = await ctx.newPage();
+    await p.addInitScript((t) => { try { localStorage.setItem("assurance.v1", JSON.stringify({ theme: t })); } catch { /* ignore */ } }, chosen);
+    await p.goto("/login");
+    await expect(p.getByRole("heading", { name: "Sign in", level: 1 })).toBeVisible();
+    await expect(p.locator("html")).toHaveAttribute("data-theme", "auto");
+    // the page's own colours, not only the attribute: a dark device gives a dark canvas and light text
+    const lum = await p.evaluate(() => { const [r, g, b] = getComputedStyle(document.querySelector(".auth-page")!).backgroundColor.match(/\d+/g)!.map(Number); return (r + g + b) / 3; });
+    expect(lum < 128).toBe(dark);
+    expect(await axe(p)).toEqual([]);
+    await ctx.close();
+  }
+});

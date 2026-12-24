@@ -228,9 +228,13 @@ function Frame({ children }: { children: ReactNode }) {
     </div>
   );
 }
-/** Standalone pages (sign-in, vendor portal, public Trust Center) follow the theme the person chose too, not only the device setting. */
-function StandaloneTheme() {
-  const theme = useApp((x) => x.theme);
+/** Standalone pages follow the theme the person chose in this browser, not only the device setting (vendor portal, public Trust Center).
+ *  The sign-in pages are the exception (owner's decision 2026-12-24): nobody is signed in there, so they always follow the device's light
+ *  or dark setting ("auto"), whatever a person chose in this browser before. The chosen theme comes back with the workspace. */
+const DEVICE_THEME = ["/login", "/sso"];
+export const standaloneTheme = (pathname: string, chosen: string): string => (DEVICE_THEME.some((p) => pathname === p || pathname.startsWith(p + "/")) ? "auto" : chosen);
+function StandaloneTheme({ pathname }: { pathname: string }) {
+  const theme = standaloneTheme(pathname, useApp((x) => x.theme));
   useEffect(() => { if (!appStore.get().hydrated) loadPersisted(ROLES.map((r) => r.id)); }, []);
   useEffect(() => { document.documentElement.setAttribute("data-theme", theme); }, [theme]);
   return null;
@@ -246,7 +250,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const client = useSyncExternalStore(noop, () => true, () => false);
   if (STANDALONE.some((p) => pathname === p || pathname.startsWith(p + "/"))) {
     // body is overflow:hidden in the portal CSS, so the standalone container scrolls itself (#standalone in portal.css)
-    return <LayerProvider><StandaloneTheme /><div id="standalone">{client ? children : null}</div></LayerProvider>;
+    return <LayerProvider><StandaloneTheme pathname={pathname} /><div id="standalone">{client ? children : null}</div></LayerProvider>;
   }
   return <LayerProvider><Frame>{children}</Frame>{API_MODE === "http" ? <StepUpHost /> : null}</LayerProvider>;
 }

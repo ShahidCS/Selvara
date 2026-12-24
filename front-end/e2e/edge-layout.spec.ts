@@ -1,7 +1,7 @@
 import { test, expect, type Page } from "@playwright/test";
-import { NAV, gotoModule, openAs } from "./helpers";
+import { NAV, gotoModule, nextPush, openAs } from "./helpers";
 
-/* EDGE-12 (rotation), EDGE-13 (large text: zoom and reflow), EDGE-17 (tablet and foldable sizes). Synthetic input only. */
+/* EDGE-12 (rotation), EDGE-13 (large text: zoom and reflow), EDGE-17 (tablet and foldable sizes), and the top bar and dialogs on a phone. Synthetic input only. */
 const noSideScroll = (p: Page) => p.evaluate(() => document.scrollingElement!.scrollWidth <= window.innerWidth + 1);
 
 test("rotating a phone or tablet keeps what was typed in a form, and the page never scrolls sideways", async ({ browser }, ti) => {
@@ -144,4 +144,75 @@ test("EDGE-13: with large text no label ends in an ellipsis, counts sit beside t
   await gotoModule(z.page, "/ws/overview");
   expect(await z.page.evaluate(() => document.documentElement.getAttribute("data-text"))).toBeNull();
   await z.close();
+});
+
+test("phone: the account button keeps its name where only the avatar shows (narrow bar, large text)", async ({ browser }, ti) => {
+  for (const [vp, large] of [[{ width: 1280, height: 900 }, false], [{ width: 390, height: 844 }, false], [{ width: 1280, height: 900 }, true]] as const) {
+    const s = await openAs(browser, ti, "admin", vp);
+    if (large) await textSize(s.page, 32);
+    await gotoModule(s.page, "/ws/overview");
+    const who = s.page.locator("header#topbar .top-user .tu-who");
+    if (vp.width === 390 || large) await expect(who).toBeHidden(); else await expect(who).toBeVisible();
+    await expect(s.page.getByRole("button", { name: "Account: Jordan Avery, Company Admin", exact: true })).toBeVisible();
+    await s.close();
+  }
+});
+
+test("phone: an elevated session never widens the page, and an admin dialog stays on screen", async ({ browser }, ti) => {
+  const s = await openAs(browser, ti, "super", { width: 390, height: 844 }); const p = s.page;
+  await gotoModule(p, "/admin/elevation");
+  await p.fill("#elReason", "Investigating a billing dispute for the customer");
+  await p.fill("#elTicket", "OPS-1234");
+  await p.locator("main button", { hasText: /Continue to hardware key/ }).click();
+  await p.locator("main button, .modal.on button", { hasText: /Simulate key touch/ }).first().click();
+  const chip = p.getByRole("group", { name: "Elevated session" });
+  await expect(chip).toBeVisible();
+  await nextPush(p, "/admin/customers"); // client-side: a full load would end the elevation
+  await expect(p.locator("main#content h1").first()).toHaveText(/Customers/);
+  for (const width of [441, 440, 390, 389, 360, 359, 320]) { // each side of every step in elevation-chip.css
+    await p.setViewportSize({ width, height: 844 });
+    expect(await noSideScroll(p), `at ${width}px`).toBe(true);
+    const off = await p.evaluate(() => [...document.querySelectorAll("header#topbar button, header#topbar .elev-chip")].filter((e) => { const r = e.getBoundingClientRect(); return r.width > 0 && (r.left < 0 || r.right > window.innerWidth + 0.5); }).map((e) => e.className));
+    expect(off, `top bar at ${width}px`).toEqual([]);
+    await expect(chip.getByRole("timer")).toBeVisible();
+    await expect(chip.getByRole("button", { name: "End elevation" })).toBeVisible();
+    await expect(p.getByRole("button", { name: /^Account:/ })).toBeVisible();
+  }
+  // the browser's text size at 200%: the chip takes a second row of the bar, and every control stays on screen
+  await textSize(p, 32);
+  await expect.poll(() => p.evaluate(() => document.documentElement.getAttribute("data-text"))).toBe("large");
+  for (const width of [390, 360, 320]) {
+    await p.setViewportSize({ width, height: 844 });
+    await expect.poll(() => noSideScroll(p), { message: `large text at ${width}px` }).toBe(true);
+    await expect(chip.getByRole("button", { name: "End elevation" })).toBeInViewport({ ratio: 1 });
+    await expect(p.getByRole("button", { name: /^Account:/ })).toBeInViewport({ ratio: 1 });
+    await expect(p.getByRole("button", { name: "Open menu" })).toBeInViewport({ ratio: 1 });
+  }
+  await textSize(p, 16);
+  await expect.poll(() => p.evaluate(() => document.documentElement.getAttribute("data-text"))).toBeNull();
+  await p.setViewportSize({ width: 390, height: 844 });
+  await p.getByRole("button", { name: "Onboard customer" }).first().click();
+  const box = (await p.getByRole("dialog").locator(".mbox").or(p.locator(".modal.on .mbox")).first().boundingBox())!;
+  expect(box.x).toBeGreaterThanOrEqual(0); expect(box.x + box.width).toBeLessThanOrEqual(390);
+  expect(s.errors).toEqual([]);
+  await s.close();
+});
+
+test("phone: every action of the policy dialog is inside it", async ({ browser }, ti) => {
+  for (const width of [390, 320]) {
+    const s = await openAs(browser, ti, "employee", { width, height: 844 }); const p = s.page;
+    await gotoModule(p, "/ws/work");
+    await p.getByRole("tab", { name: /^Policies/ }).first().click();
+    await p.getByRole("button", { name: "Read & acknowledge Cryptography & Key Management Policy" }).click();
+    const foot = p.locator(".modal.on .m-foot");
+    await expect(foot.getByRole("button")).toHaveText(["Cancel", "Raise a concern", "Acknowledge"]);
+    const f = (await foot.boundingBox())!;
+    for (const b of await foot.getByRole("button").all()) {
+      const r = (await b.boundingBox())!;
+      expect(r.x, `${await b.innerText()} at ${width}px`).toBeGreaterThanOrEqual(f.x);
+      expect(r.x + r.width, `${await b.innerText()} at ${width}px`).toBeLessThanOrEqual(f.x + f.width);
+    }
+    expect(s.errors).toEqual([]);
+    await s.close();
+  }
 });
