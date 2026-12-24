@@ -5,7 +5,8 @@ import { POLICY, RESET_ACK, SCORE_LABELS, SESSION_COPY, THROTTLED_MSG, type PwCo
 import { generateRecoveryCodes } from "@/lib/me";
 import * as svc from "@/services/auth";
 import { pwState, pwSubmitError, type AuthView } from "./authLogic";
-import { ENROLL, INVITE, JOIN, SIGN_IN } from "./authCopy";
+import { ENROLL, INVITE, JOIN, SIGN_IN, STEPS } from "./authCopy";
+import { MAGIC_SENT } from "@/lib/magicLink";
 
 const INVITED_EMAIL = "invited@company.example";
 
@@ -27,28 +28,54 @@ const full = { width: "100%" } as const;
 
 export interface PanelApi { go: (v: AuthView, focus?: () => void) => void; toast: (m: string) => void }
 
+/** The sign-in preview, email first like the real page (LoginPage.tsx; CONTROLS AUTH-31): the address, then the password. Same words
+ *  (authCopy.ts), nothing is sent or verified. */
 export function SignIn({ api }: { api: PanelApi }) {
   const [em, setEm] = useState(""); const [pw, setPw] = useState(""); const [err, setErr] = useState(""); const [forced, setForced] = useState(false);
+  const [stage, setStage] = useState<"email" | "password">("email");
   const emRef = useRef<HTMLInputElement>(null); const pwRef = useRef<HTMLInputElement>(null);
-  const submit = (e: React.FormEvent) => {
+  const moved = useRef(false); // focus follows the step once the person has moved, never on the first paint of the preview
+  useEffect(() => { if (moved.current) (stage === "email" ? emRef : pwRef).current?.focus(); }, [stage]);
+  const to = (st: "email" | "password") => { moved.current = true; setErr(""); setStage(st); };
+  const next = (e: React.FormEvent) => {
     e.preventDefault();
     if (!emailValid(em)) { setForced(true); emRef.current?.focus(); return; }
+    to("password");
+  };
+  const submit = (e: React.FormEvent) => {
+    e.preventDefault();
     if (!pw) { setErr("Enter your password."); pwRef.current?.focus(); return; }
     api.toast("Password verified — one more step"); // nothing is verified: demo
     api.go("challenge", () => document.getElementById("au-otp")?.focus());
   };
-  return (
+  const links = { display: "flex", flexWrap: "wrap", gap: "var(--space-2) var(--space-4)", marginTop: 12, fontSize: "var(--type-body-sm-size)" } as const;
+  if (stage === "password") return (
     <>
-      <Head h={SIGN_IN.h} sub={SIGN_IN.sub} />
+      <p className="t-overline" style={{ margin: "0 0 8px", color: "var(--accent-ink)" }}>Step 2 of {STEPS.length}: {STEPS[1]}</p>
+      <h2 className="auth-h">{SIGN_IN.pwH}</h2>
+      <div className="auth-id" style={{ marginTop: 12 }}><Icon name="user" /><span title={em}>{em}</span><button type="button" className="btn btn-secondary sm" onClick={() => { setPw(""); to("email"); }}>{SIGN_IN.change}</button></div>
       <form onSubmit={submit} noValidate>
-        <EmailField ref={emRef} id="au-email" label="Work email" value={em} onChange={setEm} forced={forced} onTouch={() => setForced(false)} />
         <PwField ref={pwRef} id="au-pw" label="Password" ac="current-password" value={pw} onChange={setPw} invalid={!!err && !pw} describedBy={err ? "au-err" : undefined} />
         <ErrP id="au-err" msg={err} />
         <button type="submit" className="btn btn-primary" style={{ ...full, marginTop: 10 }}>Sign in</button>
         <p className="field help" style={{ marginTop: 10 }}>After {POLICY.lockoutAttempts} failed attempts sign-in slows down. The message is the same whether or not the account exists.</p>
-        <div style={{ textAlign: "center", marginTop: 12, fontSize: "var(--type-body-sm-size)" }}><button type="button" className="linkbtn" onClick={() => api.go("reset")}>{SIGN_IN.forgot}</button></div>
-        <p style={{ textAlign: "center", marginTop: 10, fontSize: "var(--type-body-sm-size)" }}>{SIGN_IN.joinLead} <button type="button" className="linkbtn inline" onClick={() => api.toast(JOIN.h + ": " + JOIN.sub)}>{SIGN_IN.join}</button></p>
       </form>
+      <div style={links}>
+        <button type="button" className="linkbtn inline" onClick={() => api.go("reset")}>{SIGN_IN.forgot}</button>
+        <button type="button" className="linkbtn inline" onClick={() => api.toast(`${SIGN_IN.magic}: ${MAGIC_SENT}`)}>{SIGN_IN.magic}</button>
+      </div>
+    </>
+  );
+  return (
+    <>
+      <p className="t-overline" style={{ margin: "0 0 8px", color: "var(--accent-ink)" }}>Step 1 of {STEPS.length}: {STEPS[0]}</p>
+      <Head h={SIGN_IN.h} sub={SIGN_IN.sub} />
+      <form onSubmit={next} noValidate>
+        <EmailField ref={emRef} id="au-email" label="Work email" value={em} onChange={setEm} forced={forced} onTouch={() => setForced(false)} />
+        <button type="submit" className="btn btn-primary" style={{ ...full, marginTop: 10 }}>{SIGN_IN.next}</button>
+      </form>
+      <p style={links}>{SIGN_IN.joinLead} <button type="button" className="linkbtn inline" onClick={() => api.toast(JOIN.h + ": " + JOIN.sub)}>{SIGN_IN.join}</button></p>
+      <div style={{ ...links, marginTop: 8 }}><button type="button" className="linkbtn inline" onClick={() => api.go("reset")}>{SIGN_IN.forgot}</button></div>
     </>
   );
 }
