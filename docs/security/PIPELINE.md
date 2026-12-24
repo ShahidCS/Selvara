@@ -99,7 +99,7 @@ Two rulesets protect `main`, and GitHub enforces both. `.github/rulesets/main-re
 
 ### Checking the rulesets after applying them
 
-> **Not applied yet (2026-12-24).** The live settings are still the two rulesets of 2026-11-25, whose admin bypass covers every rule. Replace this note with the date once the steps below have passed.
+> **Applied 2026-12-24.** Steps 1 and 2 passed: the live rulesets match the files. Step 3 is done on the pull request that adds this note, and its result is recorded there. Step 4 is open until the next release.
 
 1. Run `.github/scripts/apply-settings.sh`, read the dry run, then run it with `--apply`. It creates `main-review` and `release-tags-create` before it removes the bypass from the other two, so no rule is missing in between. It also applies every other setting in the script.
 2. Read them back. All must be active, and only `main-review` and `release-tags-create` may list a bypass actor:
@@ -274,6 +274,7 @@ The full register, with owners, compensating controls, expiry dates and exit cri
 - The production release path (v0.3.1, 2026-11-24): `verify-tag.sh` against a real signed tag, the full gates in `release.yml`, the deploy to the `production` environment and the `publish` job that created the GitHub Release. (v0.3.0 was refused by the tag check: tag on the pre-bump commit.)
 - The production approval step (v0.3.3, 2026-11-26): the release run paused at the `production` environment (required reviewer, tag rule `v*.*.*`) after all gates passed, deployed only after the owner approved, and published the GitHub Release with the archive, its checksum and the SBOM. (v0.3.2 was refused by the tag check: tag pushed before the version bump merged.) This closes EX-08.
 - The `staging-protection` ruleset (2026-11-25): active on `staging` with no bypass; blocks deletion and force pushes and requires signed commits.
+- Rulesets split 2026-12-24 and read back through the API: `main-protection` and `release-tags` have no bypass; `main-review` and `release-tags-create` may be bypassed by a repository admin ([steps and open checks](#checking-the-rulesets-after-applying-them)). They replace the bypass described in the next entry.
 - Rulesets applied 2026-11-25 and read back through the API: `main-protection` (active on the default branch; no deletion or force push, linear history, signed commits, squash-only pull requests with one code-owner review, the 10 required checks; repository admins may bypass only through a pull request) and `release-tags` (active on `refs/tags/v*`; only repository admins may create, move or delete release tags).
 - Dependabot pull requests reviewed and merged through the pipeline (#93, #94), and the weekly scheduled security run (green on 2026-11-16 and 2026-11-23). Major-version bumps (TypeScript, Tailwind, ESLint) still each need their own review.
 - The REST upload (2026-12-22): staging run 51138328980 deployed the live preview through the Vercel REST API with no CLI in the token step (646 files from the attested archive, alias, header smoke test, readiness 200), the demo preview with the CLI in the same run, and the owner signed in. Production has not yet deployed this way.

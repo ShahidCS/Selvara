@@ -50,12 +50,14 @@ risk is to be accepted by someone other than the maintainer; that acceptance is 
 **What this does not prevent.** A repository admin can still edit or disable a ruleset. The monthly review therefore also
 checks that the live rulesets match `.github/rulesets/` and that each one is active.
 
-**Correction 2026-12-24.** Until the split rulesets are applied, the admin bypass covers every rule in `main-protection`,
-the required checks included, and lets an admin move or delete a release tag. Earlier text here said that the checks were
+**Correction 2026-12-24.** From 2026-11-25 until the split rulesets were applied on 2026-12-24, the admin bypass covered
+every rule in `main-protection`, the required checks included, and let an admin move or delete a release tag. Earlier text here said that the checks were
 always enforced and that the bypass was limited to pull requests in both rulesets; neither was accurate. It also named an
 audit-log filter that GitHub documents for organisations, and this repository belongs to a personal account.
-**Status: not applied yet.** The owner runs `apply-settings.sh --apply`, does the check in
-[PIPELINE.md](PIPELINE.md#checking-the-rulesets-after-applying-them), and records the date here.
+**Status: applied by the owner on 2026-12-24 (20:21 UTC)** and read back through the API the same day: all four rulesets
+are active and match `.github/rulesets/`, and only `main-review` and `release-tags-create` have a bypass actor. The two
+checks that need a real merge and a real release are tracked in
+[PIPELINE.md](PIPELINE.md#checking-the-rulesets-after-applying-them).
 
 **Exit criteria.** When a second maintainer exists: add them to `.github/CODEOWNERS`; add them as a production
 reviewer; set `prevent_self_review` to `true` in `.github/scripts/apply-settings.sh`; remove the bypass actor from
