@@ -11,4 +11,22 @@
 .elev-chip[data-warn]{border-color:var(--warn-ink);box-shadow:inset 0 0 0 1px var(--warn-ink)}
 @container topbar (max-width:760px){.elev-chip-tk{display:none}}
 @container topbar (max-width:520px){.elev-chip-l{position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}}
+/* phones: the chip takes the room of the breadcrumb (the page heading right below names the page), so the account button is never pushed off the
+   edge, which would widen the page and cut off every dialog. Media queries: the bar is the container, so it cannot query itself, and on a phone
+   it is as wide as the window. Below 360px (and at 400% zoom) search goes too; the menu lists the same modules. */
+@media (max-width:440px){
+  header#topbar:has(.elev-chip){gap:4px}
+  header#topbar:has(.elev-chip) :is(.crumbs,.spacer){display:none}
+  .elev-chip{gap:6px}
+}
+@media (max-width:389.98px){header#topbar:has(.elev-chip) .icon-btn{width:36px;height:36px}}
+@media (max-width:359.98px){header#topbar:has(.elev-chip) .top-search{display:none}}
+/* large text (EDGE-13): the chip goes to a second row of the bar instead, so nothing more has to be hidden */
+@media (max-width:440px){
+  :root[data-text="large"] #app:has(.elev-chip){grid-template-rows:auto minmax(0,1fr) auto}
+  :root[data-text="large"] header#topbar:has(.elev-chip){flex-wrap:wrap;justify-content:flex-end;padding-block:8px}
+  :root[data-text="large"] header#topbar:has(.elev-chip) .hamburger{margin-inline-end:auto}
+  :root[data-text="large"] header#topbar:has(.elev-chip) .top-search{margin-inline-start:0}
+  :root[data-text="large"] .elev-chip{order:1}
+}
 @media print{.elev-chip{display:none}}
