@@ -91,15 +91,17 @@ Policy: **High and Critical findings block; Medium and below are reported.**
 
 > **Plan note.** Rulesets and environment approvals need a paid GitHub plan on private repositories. On the free plan `apply-settings.sh` skips them and says so; the working rules until you upgrade are in [EXCEPTIONS.md](EXCEPTIONS.md) EX-08.
 
-Two rulesets protect `main`, and GitHub enforces both. `.github/rulesets/main-review.json` requires one approving review from a code owner who did not push last, with stale approvals dismissed on push; it is the only one of the two that an admin may bypass. `.github/rulesets/main.json` has no bypass and requires pull requests only, conversations resolved, squash merge only, linear history, **signed commits**, no force push and no deletion, ten required status checks that must be up to date, and the required checks below. There is no code-scanning rule, because that needs GitHub Advanced Security (see EX-07 in [EXCEPTIONS.md](EXCEPTIONS.md)): CodeQL is a required check that gates on its own results instead.
+Two rulesets protect `main`, and GitHub enforces both. `.github/rulesets/main-review.json` requires pull requests only, squash merge only, conversations resolved and one approving review from a code owner who did not push last, with stale approvals dismissed on push; it is the only one of the two that an admin may bypass, and only on a pull request, so a direct push stays blocked for admins too. `.github/rulesets/main.json` has no bypass and requires linear history, **signed commits**, no force push and no deletion, ten required status checks that must be up to date, and the required checks below. There is no code-scanning rule, because that needs GitHub Advanced Security (see EX-07 in [EXCEPTIONS.md](EXCEPTIONS.md)): CodeQL is a required check that gates on its own results instead.
 
 `.github/rulesets/release-tags-create.json` lets only repository admins create `v*` tags. `.github/rulesets/release-tags.json` makes them immutable for everyone, admins included (no update, delete or move).
+
+**Keep each rule type in one ruleset only.** GitHub combines rules of the same type and applies the strictest, so a pull request rule in `main.json` as well would cancel the bypass in `main-review.json` and leave a single maintainer unable to merge (found on 2026-12-24, #321).
 
 **Consequences of having no bypass.** A pull request that is behind `main` must be updated and pass its checks again before it can merge. A release tag made by mistake cannot be removed: leave it (the release workflow refuses it) and release under the next version number.
 
 ### Checking the rulesets after applying them
 
-> **Applied 2026-12-24.** Steps 1 and 2 passed: the live rulesets match the files. Step 3 is done on the pull request that adds this note, and its result is recorded there. Step 4 is open until the next release.
+> **Applied 2026-12-24.** Steps 1 and 2 passed. Step 3 then found that no pull request could be merged, because both rulesets held a pull request rule; it was removed from `main-protection`. Step 3 is done on the pull request that adds this note, and its result is recorded there. Step 4 is open until the next release.
 
 1. Run `.github/scripts/apply-settings.sh`, read the dry run, then run it with `--apply`. It creates `main-review` and `release-tags-create` before it removes the bypass from the other two, so no rule is missing in between. It also applies every other setting in the script.
 2. Read them back. All must be active, and only `main-review` and `release-tags-create` may list a bypass actor:

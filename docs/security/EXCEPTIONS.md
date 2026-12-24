@@ -22,8 +22,8 @@ Review the whole register at least quarterly and whenever a "Review when" trigge
 
 **What.** The repository has one maintainer. The branch ruleset requires an approving review from a code owner other
 than the last pusher, which one person cannot satisfy. The repository admin role is therefore a bypass actor for two
-rules only, each in a ruleset of its own: the approving review (`main-review`, through a pull request only) and the
-creation of release tags (`release-tags-create`). The `production` environment has the same person as its only reviewer, with
+rules only, each in a ruleset of its own: the pull request rule, which holds the approving review (`main-review`, through
+a pull request only), and the creation of release tags (`release-tags-create`). The `production` environment has the same person as its only reviewer, with
 self-review allowed and a ten-minute wait timer.
 
 **Why this is an exception.** It fails a strict segregation-of-duties test (the author can approve their own change and
@@ -55,8 +55,10 @@ every rule in `main-protection`, the required checks included, and let an admin 
 always enforced and that the bypass was limited to pull requests in both rulesets; neither was accurate. It also named an
 audit-log filter that GitHub documents for organisations, and this repository belongs to a personal account.
 **Status: applied by the owner on 2026-12-24 (20:21 UTC)** and read back through the API the same day: all four rulesets
-are active and match `.github/rulesets/`, and only `main-review` and `release-tags-create` have a bypass actor. The two
-checks that need a real merge and a real release are tracked in
+are active and match `.github/rulesets/`, and only `main-review` and `release-tags-create` have a bypass actor. The first
+version also had a pull request rule in `main-protection`, which cancelled the review bypass; it was removed the same day
+(#321). The review bypass therefore also covers resolving review conversations; squash-only merging is a repository
+setting as well. The two checks that need a real merge and a real release are tracked in
 [PIPELINE.md](PIPELINE.md#checking-the-rulesets-after-applying-them).
 
 **Exit criteria.** When a second maintainer exists: add them to `.github/CODEOWNERS`; add them as a production
