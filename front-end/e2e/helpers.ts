@@ -19,7 +19,7 @@ export function isAllowed(roleId: string, space: Space, key: string): boolean {
 export interface Session { page: Page; errors: string[]; dialogs: string[]; close: () => Promise<void> }
 
 /** New isolated browser context acting as `role` (persona is read from localStorage on first load). Collects console errors and dialogs. */
-export async function openAs(browser: Browser, testInfo: TestInfo, role: string, viewport = { width: 1280, height: 900 }): Promise<Session> {
+export async function openAs(browser: Browser, testInfo: TestInfo, role: string, viewport = { width: 1280, height: 900 }, theme: "light" | "dark" = "light"): Promise<Session> {
   const ctx = await browser.newContext({ baseURL: testInfo.project.use.baseURL, viewport });
   const page = await ctx.newPage();
   const errors: string[] = []; const dialogs: string[] = [];
@@ -27,9 +27,9 @@ export async function openAs(browser: Browser, testInfo: TestInfo, role: string,
   page.on("console", (m) => { if (m.type() === "error") errors.push(`console ${page.url()} ${m.text().slice(0, 200)} @ ${m.location().url}`); });
   // the browser's own "leave this page?" prompt (an unsaved form) is not page script: accept it so a test can move on, and do not count it as an injected dialog
   page.on("dialog", (d) => { if (d.type() === "beforeunload") { void d.accept(); return; } dialogs.push(d.message()); void d.dismiss(); });
-  await page.addInitScript((r) => {
-    try { localStorage.setItem("assurance.v1", JSON.stringify({ role: r, collapsed: false, theme: "light", signedIn: true })); } catch { /* ignore */ }
-  }, role);
+  await page.addInitScript(([r, t]) => {
+    try { localStorage.setItem("assurance.v1", JSON.stringify({ role: r, collapsed: false, theme: t, signedIn: true })); } catch { /* ignore */ }
+  }, [role, theme]);
   return { page, errors, dialogs, close: () => ctx.close() };
 }
 

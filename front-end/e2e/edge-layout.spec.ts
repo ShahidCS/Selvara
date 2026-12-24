@@ -146,20 +146,8 @@ test("EDGE-13: with large text no label ends in an ellipsis, counts sit beside t
   await z.close();
 });
 
-test("phone: the account button keeps its name where only the avatar shows (narrow bar, large text)", async ({ browser }, ti) => {
-  for (const [vp, large] of [[{ width: 1280, height: 900 }, false], [{ width: 390, height: 844 }, false], [{ width: 1280, height: 900 }, true]] as const) {
-    const s = await openAs(browser, ti, "admin", vp);
-    if (large) await textSize(s.page, 32);
-    await gotoModule(s.page, "/ws/overview");
-    const who = s.page.locator("header#topbar .top-user .tu-who");
-    if (vp.width === 390 || large) await expect(who).toBeHidden(); else await expect(who).toBeVisible();
-    await expect(s.page.getByRole("button", { name: "Account: Jordan Avery, Company Admin", exact: true })).toBeVisible();
-    await s.close();
-  }
-});
-
-test("phone: an elevated session never widens the page, and an admin dialog stays on screen", async ({ browser }, ti) => {
-  const s = await openAs(browser, ti, "super", { width: 390, height: 844 }); const p = s.page;
+/** The demonstration's elevation: reason, ticket, simulated key. Returns the chip in the top bar. */
+async function elevate(p: Page) {
   await gotoModule(p, "/admin/elevation");
   await p.fill("#elReason", "Investigating a billing dispute for the customer");
   await p.fill("#elTicket", "OPS-1234");
@@ -167,52 +155,101 @@ test("phone: an elevated session never widens the page, and an admin dialog stay
   await p.locator("main button, .modal.on button", { hasText: /Simulate key touch/ }).first().click();
   const chip = p.getByRole("group", { name: "Elevated session" });
   await expect(chip).toBeVisible();
-  await nextPush(p, "/admin/customers"); // client-side: a full load would end the elevation
-  await expect(p.locator("main#content h1").first()).toHaveText(/Customers/);
-  for (const width of [441, 440, 390, 389, 360, 359, 320]) { // each side of every step in elevation-chip.css
-    await p.setViewportSize({ width, height: 844 });
-    expect(await noSideScroll(p), `at ${width}px`).toBe(true);
-    const off = await p.evaluate(() => [...document.querySelectorAll("header#topbar button, header#topbar .elev-chip")].filter((e) => { const r = e.getBoundingClientRect(); return r.width > 0 && (r.left < 0 || r.right > window.innerWidth + 0.5); }).map((e) => e.className));
-    expect(off, `top bar at ${width}px`).toEqual([]);
-    await expect(chip.getByRole("timer")).toBeVisible();
-    await expect(chip.getByRole("button", { name: "End elevation" })).toBeVisible();
-    await expect(p.getByRole("button", { name: /^Account:/ })).toBeVisible();
-  }
-  // the browser's text size at 200%: the chip takes a second row of the bar, and every control stays on screen
-  await textSize(p, 32);
-  await expect.poll(() => p.evaluate(() => document.documentElement.getAttribute("data-text"))).toBe("large");
-  for (const width of [390, 360, 320]) {
-    await p.setViewportSize({ width, height: 844 });
-    await expect.poll(() => noSideScroll(p), { message: `large text at ${width}px` }).toBe(true);
-    await expect(chip.getByRole("button", { name: "End elevation" })).toBeInViewport({ ratio: 1 });
-    await expect(p.getByRole("button", { name: /^Account:/ })).toBeInViewport({ ratio: 1 });
-    await expect(p.getByRole("button", { name: "Open menu" })).toBeInViewport({ ratio: 1 });
-  }
-  await textSize(p, 16);
-  await expect.poll(() => p.evaluate(() => document.documentElement.getAttribute("data-text"))).toBeNull();
-  await p.setViewportSize({ width: 390, height: 844 });
-  await p.getByRole("button", { name: "Onboard customer" }).first().click();
-  const box = (await p.getByRole("dialog").locator(".mbox").or(p.locator(".modal.on .mbox")).first().boundingBox())!;
-  expect(box.x).toBeGreaterThanOrEqual(0); expect(box.x + box.width).toBeLessThanOrEqual(390);
-  expect(s.errors).toEqual([]);
-  await s.close();
-});
+  return chip;
+}
+/** The theme asked for is the one drawn: the page background is dark or light. */
+const expectTheme = (p: Page, theme: "light" | "dark") => expect.poll(() => p.evaluate(() => Number(/\d+/.exec(getComputedStyle(document.body).backgroundColor)![0]) < 128 ? "dark" : "light")).toBe(theme);
 
-test("phone: every action of the policy dialog is inside it", async ({ browser }, ti) => {
-  for (const width of [390, 320]) {
-    const s = await openAs(browser, ti, "employee", { width, height: 844 }); const p = s.page;
-    await gotoModule(p, "/ws/work");
-    await p.getByRole("tab", { name: /^Policies/ }).first().click();
-    await p.getByRole("button", { name: "Read & acknowledge Cryptography & Key Management Policy" }).click();
-    const foot = p.locator(".modal.on .m-foot");
-    await expect(foot.getByRole("button")).toHaveText(["Cancel", "Raise a concern", "Acknowledge"]);
-    const f = (await foot.boundingBox())!;
-    for (const b of await foot.getByRole("button").all()) {
-      const r = (await b.boundingBox())!;
-      expect(r.x, `${await b.innerText()} at ${width}px`).toBeGreaterThanOrEqual(f.x);
-      expect(r.x + r.width, `${await b.innerText()} at ${width}px`).toBeLessThanOrEqual(f.x + f.width);
+for (const theme of ["light", "dark"] as const) {
+  test(`phone, ${theme}: the account button keeps its name where only the avatar shows (narrow bar, large text)`, async ({ browser }, ti) => {
+    for (const [vp, large] of [[{ width: 1280, height: 900 }, false], [{ width: 390, height: 844 }, false], [{ width: 1280, height: 900 }, true]] as const) {
+      const s = await openAs(browser, ti, "admin", vp, theme);
+      if (large) await textSize(s.page, 32);
+      await gotoModule(s.page, "/ws/overview"); await expectTheme(s.page, theme);
+      const who = s.page.locator("header#topbar .top-user .tu-who");
+      if (vp.width === 390 || large) await expect(who).toBeHidden(); else await expect(who).toBeVisible();
+      await expect(s.page.getByRole("button", { name: "Account: Jordan Avery, Company Admin", exact: true })).toBeVisible();
+      await s.close();
     }
+  });
+
+  test(`phone, ${theme}: an elevated session never widens the page, and an admin dialog stays on screen`, async ({ browser }, ti) => {
+    const s = await openAs(browser, ti, "super", { width: 390, height: 844 }, theme); const p = s.page;
+    const chip = await elevate(p); await expectTheme(p, theme);
+    await nextPush(p, "/admin/customers"); // client-side: a full load would end the elevation
+    await expect(p.locator("main#content h1").first()).toHaveText(/Customers/);
+    for (const width of [441, 440, 390, 389, 360, 359, 320]) { // each side of every step in elevation-chip.css
+      await p.setViewportSize({ width, height: 844 });
+      expect(await noSideScroll(p), `at ${width}px`).toBe(true);
+      const off = await p.evaluate(() => [...document.querySelectorAll("header#topbar button, header#topbar .elev-chip")].filter((e) => { const r = e.getBoundingClientRect(); return r.width > 0 && (r.left < 0 || r.right > window.innerWidth + 0.5); }).map((e) => e.className));
+      expect(off, `top bar at ${width}px`).toEqual([]);
+      await expect(chip.getByRole("timer")).toBeVisible();
+      await expect(chip.getByRole("button", { name: "End elevation" })).toBeVisible();
+      await expect(p.getByRole("button", { name: /^Account:/ })).toBeVisible();
+    }
+    // the browser's text size at 200%: the chip takes a second row of the bar, and every control stays on screen
+    await textSize(p, 32);
+    await expect.poll(() => p.evaluate(() => document.documentElement.getAttribute("data-text"))).toBe("large");
+    for (const width of [390, 360, 320]) {
+      await p.setViewportSize({ width, height: 844 });
+      await expect.poll(() => noSideScroll(p), { message: `large text at ${width}px` }).toBe(true);
+      await expect(chip.getByRole("button", { name: "End elevation" })).toBeInViewport({ ratio: 1 });
+      await expect(p.getByRole("button", { name: /^Account:/ })).toBeInViewport({ ratio: 1 });
+      await expect(p.getByRole("button", { name: "Open menu" })).toBeInViewport({ ratio: 1 });
+    }
+    await textSize(p, 16);
+    await expect.poll(() => p.evaluate(() => document.documentElement.getAttribute("data-text"))).toBeNull();
+    await p.setViewportSize({ width: 390, height: 844 });
+    await p.getByRole("button", { name: "Onboard customer" }).first().click();
+    const box = (await p.getByRole("dialog").locator(".mbox").or(p.locator(".modal.on .mbox")).first().boundingBox())!;
+    expect(box.x).toBeGreaterThanOrEqual(0); expect(box.x + box.width).toBeLessThanOrEqual(390);
     expect(s.errors).toEqual([]);
     await s.close();
-  }
-});
+  });
+
+  test(`phone, ${theme}: every action of the policy dialog is inside it`, async ({ browser }, ti) => {
+    for (const width of [390, 320]) {
+      const s = await openAs(browser, ti, "employee", { width, height: 844 }, theme); const p = s.page;
+      await gotoModule(p, "/ws/work"); await expectTheme(p, theme);
+      await p.getByRole("tab", { name: /^Policies/ }).first().click();
+      await p.getByRole("button", { name: "Read & acknowledge Cryptography & Key Management Policy" }).click();
+      const foot = p.locator(".modal.on .m-foot");
+      await expect(foot.getByRole("button")).toHaveText(["Cancel", "Raise a concern", "Acknowledge"]);
+      const f = (await foot.boundingBox())!;
+      for (const b of await foot.getByRole("button").all()) {
+        const r = (await b.boundingBox())!;
+        expect(r.x, `${await b.innerText()} at ${width}px`).toBeGreaterThanOrEqual(f.x);
+        expect(r.x + r.width, `${await b.innerText()} at ${width}px`).toBeLessThanOrEqual(f.x + f.width);
+      }
+      expect(s.errors).toEqual([]);
+      await s.close();
+    }
+  });
+
+  test(`phone, ${theme}: a message never covers a dialog's actions, upright or on its side`, async ({ browser }, ti) => {
+    const s = await openAs(browser, ti, "super", { width: 390, height: 844 }, theme); const p = s.page;
+    await elevate(p); await expectTheme(p, theme);
+    const toast = p.locator("#toast");
+    await expect(toast).toContainText("Elevated for 30 min");
+    await toast.dispatchEvent("focusin"); // focus holds a message open, so the test does not race its 7 seconds
+    for (const [path, open, foot] of [["/admin/customers", "Onboard customer", ".modal.on .m-foot"], ["/admin/rates", /^Edit /, ".drawer.on .d-foot"]] as const) {
+      await p.setViewportSize({ width: 390, height: 844 });
+      await nextPush(p, path);
+      await p.getByRole("button", { name: open }).first().click();
+      for (const vp of [{ width: 390, height: 844 }, { width: 360, height: 640 }, { width: 844, height: 390 }]) {
+        await p.setViewportSize(vp);
+        await expect(toast).toHaveAttribute("data-on", "");
+        await expect.poll(async () => { const t = (await toast.boundingBox())!, f = (await p.locator(foot).boundingBox())!; return t.y >= 0 && t.y + t.height <= f.y; }, { message: `${path} at ${vp.width}x${vp.height}` }).toBe(true);
+      }
+      await p.locator(foot).getByRole("button", { name: "Cancel" }).click();
+      await expect(p.getByRole("dialog")).toHaveCount(0);
+    }
+    // a drawer with no actions: the message keeps its place above the tab bar
+    await p.setViewportSize({ width: 390, height: 844 });
+    await p.getByRole("button", { name: /^Notifications/ }).click();
+    await expect(p.getByRole("dialog", { name: "Notifications" })).toBeVisible();
+    await expect(toast).toBeInViewport({ ratio: 1 });
+    expect(s.errors).toEqual([]);
+    await s.close();
+  });
+}
