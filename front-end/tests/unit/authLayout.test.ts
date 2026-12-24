@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { forgetLayout, initialsOf, pickLayout } from "@/features/auth/authLogic";
+import { standaloneTheme } from "@/components/shell/AppShell";
 import { AUTH_LAYOUTS, EXAMPLES, LAYOUT_KEY, LEGAL_LINKS, POSTURE, WHATS_NEW } from "@/features/auth/authContent";
 
 /* CONTROLS AUTH-31: the sign-in page's layout is picked at random per visit and kept for the tab; it is presentation only. What stands
@@ -34,4 +35,11 @@ describe("what stands beside the form", () => {
     expect(text).not.toMatch(/@/); for (const x of Object.values(EXAMPLES)) expect(x.rows).toHaveLength(3);
   });
   it("draws the inviter's initials", () => { expect(initialsOf("Jordan Avery")).toBe("JA"); expect(initialsOf(" amira  khan  malik ")).toBe("AK"); expect(initialsOf("")).toBe("?"); });
+});
+describe("the theme of the pages outside the app shell", () => {
+  it("the sign-in pages always follow the device's setting; the others keep the theme chosen in this browser", () => {
+    for (const chosen of ["light", "dark", "auto"]) { expect(standaloneTheme("/login", chosen)).toBe("auto"); expect(standaloneTheme("/sso/callback", chosen)).toBe("auto"); }
+    expect(standaloneTheme("/vendor-portal", "dark")).toBe("dark"); expect(standaloneTheme("/trust/northwind", "light")).toBe("light");
+    expect(standaloneTheme("/login-help", "dark")).toBe("dark"); // only the sign-in routes themselves
+  });
 });
