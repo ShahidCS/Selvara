@@ -348,10 +348,12 @@ const signInMethod: H = async (d, r) => {
   if (tenantId && ssoEntitled(await billingAccountOf(d, { tenantId, id: "" }))) { const conn = await connectionOf(d, tenantId, r.ip); sso = !!conn && conn.status === "Active"; }
   return ok({ method: sso ? "sso" : "password" });
 };
-/** AUTH-30: whether a sign-in link may sign this person in to this company now: never platform staff, an active member, the company's
- *  setting on, and no single sign-on requirement (a break-glass admin uses their password, not a link). */
+/** AUTH-30: whether a sign-in link may sign this person in to this company now: never platform staff, never a person who is a Company
+ *  Admin of any company (owner's decision 2026-12-24: a mailbox must not stand in for an administrator's password; "any company", because
+ *  a session can switch company), an active member, the company's setting on, and no single sign-on requirement. */
 async function magicAllowedIn(d: Deps, tenantId: string, p: { id: string; email: string }, ip: string): Promise<boolean> {
   if (await d.dir.platformRole(p.id)) return false;
+  if ((await d.dir.companiesOf(p.id)).some((c) => c.role === "admin")) return false;
   const m = await d.dir.membership(tenantId, p.id); if (!m || m.status !== "Active") return false;
   if (settingOf<string>(await governanceIn(d, { tenantId, id: "" }), "auth.magicLink") !== "on") return false;
   return !(await ssoRequirement(d, tenantId, p, ip));
@@ -825,6 +827,9 @@ const switchCompany = signed(async (d, r, { s: me, p, a }) => {
   const req = await ssoRequirement(d, to.company.id, p, r.ip);
   if (req && !req.breakGlass && me.ssoConnection !== req.conn.id) return { status: 409, body: { error: `${to.company.name} signs in with single sign-on. Sign out, then choose Use single sign-on with your work email.`, sso: true } };
   if (req?.breakGlass && me.ssoConnection !== req.conn.id) await breakGlassUsed(d, to.company.id, p, r.ip, "switched into the company", (action, target) => audit(d, r, actorOf(p, { role: to.role, platform: false, company: to.company }), action, target), (u, text) => notify(d, u, text));
+  // AUTH-30: a session that began with a sign-in link enters only a company that allows sign-in links (the link never widens to a company
+  // that has the setting off)
+  if (me.authMethod === "magic" && !(await magicAllowedIn(d, to.company.id, p, r.ip))) return err(409, `${to.company.name} does not allow sign-in links. Sign out, then sign in with your password.`);
   await d.store.updateSession(me.idHash, { tenantId: to.company.id }); await d.store.kvSet("lastCompany", p.id, to.company.id);
   const next: Access = { role: to.role, platform: false, company: to.company };
   await audit(d, r, actorOf(p, next), "auth.company.switched", `${a.company?.ref ?? "none"} → ${to.company.ref}`);

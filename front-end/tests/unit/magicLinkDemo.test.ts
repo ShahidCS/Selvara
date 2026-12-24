@@ -20,7 +20,9 @@ describe("sign-in links in the demonstration build", () => {
     await completeSignIn(st.ticket, await codeFor(EMAIL)); expect(appStore.get().signedIn).toBe(true);
     expect(() => openMagicLink(token)).toThrow(MAGIC_BAD);
   });
-  it("answers the same for an unknown address and a shared demo account, whose link leads nowhere", () => {
+  // A Company Admin gets no link either. In this build the only admins are shared demo accounts (a real account always joins as Member),
+  // so the admin rule itself is tested on the server (magicLink.test.ts).
+  it("answers the same for an unknown address and a shared demo account (the admin persona included), whose link leads nowhere", () => {
     for (const e of ["nobody@company.example", "jordan.avery@demo.selvara.test"]) { const { token } = requestMagicLink(e); expect(token).toMatch(/^[0-9a-f]{64}$/); expect(() => openMagicLink(token)).toThrow(MAGIC_BAD); }
   });
   it("a new link ends the one before it, and requests are limited per person", async () => {

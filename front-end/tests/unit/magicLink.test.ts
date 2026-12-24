@@ -103,6 +103,26 @@ describe("sign-in links by email (AUTH-30)", () => {
     await store.kvSet("lock", EMAIL, { n: 0, until: clock + 10 * 60_000 }); // the account lockout (AUTH-03) after repeated failures
     expect((await ask(EMAIL, "192.0.2.9")).status).toBe(202); expect(linkTo(EMAIL)).toBeUndefined();
   });
+  it("never goes to a Company Admin, of this company or of another one the person belongs to", async () => {
+    await setting("on"); await member("jordan.avery@company.example", "admin", "Jordan Avery");
+    expect((await ask("jordan.avery@company.example")).status).toBe(202); expect(linkTo("jordan.avery@company.example")).toBeUndefined();
+    // a member here who is an admin elsewhere: a session can switch company, so the link is refused for the person
+    const m = await member(EMAIL); const other = dir.addCompany("globex-eu", "Globex Test Co"); dir.addMember(other, m.id, "admin");
+    expect((await ask(EMAIL)).status).toBe(202); expect(linkTo(EMAIL)).toBeUndefined();
+  });
+  it("a link sent before the person became a Company Admin no longer works", async () => {
+    const m = await member(EMAIL); await setting("on"); await ask(EMAIL); const token = linkTo(EMAIL)!;
+    const other = dir.addCompany("globex-eu", "Globex Test Co"); dir.addMember(other, m.id, "admin");
+    expect((await open(token)).body).toEqual({ error: MAGIC_BAD });
+  });
+  it("a session that began with a link cannot switch into a company that does not allow links", async () => {
+    const m = await member(EMAIL); await setting("on"); const other = dir.addCompany("globex-eu", "Globex Test Co"); dir.addMember(other, m.id, "employee");
+    await ask(EMAIL); const st = await open(linkTo(EMAIL)!);
+    const v = await call("POST", "auth/sign-in/verify", { ticket: (st.body as { ticket: string }).ticket, code: await code(EMAIL) }); expect(v.status).toBe(200);
+    const sw = await call("POST", "auth/company", { company: "globex-eu" }, { cookie: cookieOf(v) });
+    expect(sw.status).toBe(409); expect((sw.body as { error: string }).error).toMatch(/does not allow sign-in links/);
+    expect((await call("POST", "auth/company", { company: "globex-eu" }, { cookie: m.cookie })).status).toBe(200); // the password session may
+  });
   it("limits requests per person and per network address", async () => {
     await member(EMAIL); await setting("on");
     for (let i = 0; i < MAGIC_LINK.MAX_PER_HOUR + 2; i++) expect((await ask(EMAIL, `192.0.2.${i + 1}`)).status).toBe(202);
