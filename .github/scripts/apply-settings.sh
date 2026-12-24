@@ -63,15 +63,25 @@ if env_with_fallback production "{\"wait_timer\":$WAIT_MINUTES,\"prevent_self_re
   api_optional POST "repos/$REPO/environments/production/deployment-branch-policies" '{"name":"v*.*.*","type":"tag"}'
 fi
 
-echo; echo "== 4. Rulesets (main protection, release tags)"
+echo; echo "== 4. Rulesets (main review and protection, release tags)"
 # Rulesets on a PRIVATE repository also need a paid plan. If refused, the branch is NOT protected: this is reported loudly below.
-for f in .github/rulesets/main.json .github/rulesets/release-tags.json; do
+# Each pair splits one target in two: the first ruleset holds only the rule that admins may bypass (EX-01), the second
+# holds everything else and has no bypass. The first is applied first, and the second only if it succeeded: the second
+# no longer contains the bypassable rule, so applying it alone would drop the approval or tag-creation rule.
+ruleset() { # file; returns 1 if GitHub refused it
+  local f=$1 name id=""
   name=$(sed -n 's/^  "name": *"\(.*\)",\{0,1\}$/\1/p' "$f" | head -1)   # no node/jq needed
   [[ -n $name ]] || { echo "cannot read ruleset name from $f" >&2; exit 1; }
-  id=""
   if [[ $APPLY == 1 ]]; then id=$(gh api "repos/$REPO/rulesets" --jq ".[] | select(.name==\"$name\") | .id" 2>/dev/null || true); fi
-  if [[ -n $id ]]; then api_optional PUT "repos/$REPO/rulesets/$id" "$(cat "$f")"; else api_optional POST "repos/$REPO/rulesets" "$(cat "$f")"; fi
-done
+  if [[ -n $id ]]; then api PUT "repos/$REPO/rulesets/$id" "$(cat "$f")"; else api POST "repos/$REPO/rulesets" "$(cat "$f")"; fi && return 0
+  echo "refused  ruleset $name"; SKIPPED+=("ruleset $name ($f)"); return 1
+}
+ruleset_pair() { # bypassable-file unbypassable-file
+  if ruleset "$1"; then ruleset "$2" || true
+  else echo "skipped  $2: it is only applied after $1"; SKIPPED+=("ruleset $2 (left as it was)"); fi
+}
+ruleset_pair .github/rulesets/main-review.json .github/rulesets/main.json
+ruleset_pair .github/rulesets/release-tags-create.json .github/rulesets/release-tags.json
 
 if ((${#SKIPPED[@]})); then
   echo; echo "!! NOT APPLIED (${#SKIPPED[@]}): these controls are missing until your plan supports them or the repository becomes public:"
