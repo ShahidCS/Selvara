@@ -1,5 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
-import { DEMO_PASS, demoEmail, gotoModule, openAs } from "./helpers";
+import { DEMO_PASS, demoEmail, gotoModule, openAs, enterEmail } from "./helpers";
 
 /* Geometry checks that keep four fixed UI faults from coming back (measured in the browser, so they do not depend on screenshots that change
    with the platform's fonts). Synthetic demo personas only. */
@@ -9,7 +9,7 @@ test("demo code notice: heading, statement, centred monospace code and closing l
     const ctx = await browser.newContext({ baseURL: ti.project.use.baseURL, viewport: { width: w, height: h } });
     const p = await ctx.newPage();
     await p.goto("/login");
-    await p.getByLabel("Work email").fill(demoEmail("Casey Morgan"));
+    await enterEmail(p, demoEmail("Casey Morgan"));
     await p.getByLabel("Password", { exact: true }).fill(DEMO_PASS);
     await p.getByRole("button", { name: "Sign in", exact: true }).click();
     const box = p.getByTestId("demo-code-notice");

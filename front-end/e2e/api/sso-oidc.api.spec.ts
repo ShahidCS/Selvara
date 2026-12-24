@@ -1,3 +1,4 @@
+import { enterEmail } from "../helpers";
 import { expect, test, type Browser, type ConsoleMessage, type Page } from "@playwright/test";
 import { createHash, randomUUID } from "node:crypto";
 import { pstoreOf } from "@/server/closure";
@@ -101,7 +102,7 @@ test("SSO S2b and S3: the Company Owner sets up OpenID Connect, tests it, turns 
   const r = await open(browser, api, "", idp);
   await r.page.goto("/login");
   await expect(r.page.getByLabel("Work email")).toBeVisible({ timeout: 60_000 });
-  await r.page.getByLabel("Work email").fill("riley@northwind.example");
+  await enterEmail(r.page, "riley@northwind.example"); // email first: this address's domain signs in through the company's connection
   who = { sub: "00u-riley", email: "riley@northwind.example", email_verified: true, name: "Riley Chen", amr: ["pwd", "mfa"] };
   await r.page.getByRole("button", { name: "Use single sign-on" }).click();
   await expect(r.page.getByRole("heading", { name: "Two-step verification" })).toBeVisible({ timeout: 60_000 });
@@ -120,7 +121,7 @@ test("SSO S2b and S3: the Company Owner sets up OpenID Connect, tests it, turns 
   const p = await open(browser, api, "", idp);
   await p.page.goto("/login");
   await expect(p.page.getByLabel("Work email")).toBeVisible({ timeout: 60_000 });
-  await p.page.getByLabel("Work email").fill("riley@northwind.example"); await p.page.getByLabel("Password", { exact: true }).fill(PASSWORD);
+  await enterEmail(p.page, "riley@northwind.example"); await p.page.getByRole("button", { name: "Use your password instead" }).click(); await p.page.getByLabel("Password", { exact: true }).fill(PASSWORD);
   await p.page.getByRole("button", { name: "Sign in", exact: true }).click();
   await expect(p.page.getByText("Your company signs in with single sign-on. Choose Use single sign-on.")).toBeVisible({ timeout: 30_000 });
   await p.close();

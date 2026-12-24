@@ -123,6 +123,8 @@ describe("A2-30: the sign-in previews on /auth say what the real sign-in says", 
   it("the sign-in preview has the real heading, Forgot password and Request to join, and no passkey button", () => {
     const t = text(html(<SignIn api={api} />));
     for (const s of [SIGN_IN.h, SIGN_IN.sub, SIGN_IN.forgot, SIGN_IN.joinLead, SIGN_IN.join]) expect(t).toContain(s);
+    // email first, as the real page (AUTH-31): the address and Continue, and no password field until the next step
+    expect(t).toContain("Step 1 of 3: Email"); expect(t).toContain(SIGN_IN.next); expect(html(<SignIn api={api} />)).not.toContain('type="password"');
     expect(t.toLowerCase()).not.toContain("passkey");
   });
   it("the invitation preview and the authenticator preview use the real headings and buttons", () => {

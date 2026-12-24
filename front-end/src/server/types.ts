@@ -2,7 +2,7 @@
 /** A person (profiles). Their access comes from memberships and platform_staff, never from the profile (profiles.role was dropped in 0005). */
 export interface Profile { id: string; email: string; person: string; status: "Pending" | "Active" | "Rejected" | "Erased"; requestedAt: number; decidedBy?: string; reason?: string }
 export interface SessionRow { idHash: string; userId: string; device: string; ip: string; createdAt: number; lastSeen: number; expiresAt: number; revokedAt?: number; revokedWhy?: string; /** The company this session works in (null for platform staff). */ tenantId?: string | null;
-  /** SSO phase S2b (0042): how the person proved who they are first, and the company connection a single sign-on session came through. */ authMethod?: "password" | "sso" | null; ssoConnection?: string | null }
+  /** SSO phase S2b (0042): how the person proved who they are first, and the company connection a single sign-on session came through. */ authMethod?: "password" | "sso" | "magic" | null; ssoConnection?: string | null }
 /** An in-app notice for one person. Phase 4a (migration 0027): the company it is about (null or absent: the person's own account), the
  *  internal page of its record, and when the person marked it read (null or absent: unread). */
 export interface NoticeRow { id: string; userId: string; at: number; text: string; tenantId?: string | null; link?: string | null; readAt?: number | null }

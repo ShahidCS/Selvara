@@ -14,6 +14,7 @@ import { checkRegistration, newChallenge, verifyAssertion, type StoredPasskey } 
 import { generateRecoveryCodes } from "./me";
 import { SodError, baseRole } from "./sod";
 import { clampText, isEmail, secureHex } from "./security";
+import { MAGIC_BAD, MAGIC_LINK } from "./magicLink";
 import { checkPassword, THROTTLED_MSG } from "./credentials";
 import { appStore, bumpData, persist } from "./store";
 import { wsLog } from "./audit";
@@ -372,6 +373,43 @@ export function requestReset(emailIn: string): { token: string } {
     return { token: link.token };
   }
   return { token: secureHex(16) };
+}
+/* ---------- sign-in links by email (CONTROLS AUTH-30; the production rule is server/core.ts) ---------- */
+/** Demonstration build: the links asked for in this tab (never saved: a reload ends them), by token. The demonstration company is taken to
+ *  have the setting on, so the flow can be shown; in production it is off until a company turns it on. */
+const magicLinks = new Map<string, { email: string; expires: number }>();
+/** Never for platform staff or a Company Admin: a mailbox must not stand in for an administrator's password. */
+const noMagicLink = (roleId: string) => ["super", "support", "admin"].includes(baseRole(roleId));
+/** Ask for a sign-in link. The answer never says whether the account exists: the result carries what the email would contain (a random token
+ *  that leads nowhere when no link is due). Only an active person with an authenticator gets one, never platform staff, a Company Admin or a shared
+ *  demo account; the link replaces the password step only. Rate limited per address and per account. */
+export function requestMagicLink(emailIn: string): { token: string } {
+  const email = norm(emailIn); const ip = clientIp();
+  const blocked = ipBlockMessage(ip); if (blocked) throw new Error(blocked);
+  if (!isEmail(email)) throw new Error("Enter a valid work email address.");
+  if (!allowAction(ip, "magic", MAGIC_LINK.IP_MAX_PER_HOUR, 3_600_000)) throw new Error("Too many sign-in link requests from your network. Try again in an hour.");
+  const acc = accountOf(email); const f = fails.get(email);
+  const token = secureHex(32);
+  if (acc && acc.status === "Active" && !noMagicLink(acc.roleId) && acct().mfa[email] && !(f && f.until > Date.now()) && allowAction("acct:" + email, "magic", MAGIC_LINK.MAX_PER_HOUR, 3_600_000)) {
+    for (const [k, v] of magicLinks) if (v.email === email) magicLinks.delete(k); // one live link per person
+    magicLinks.set(token, { email, expires: Date.now() + MAGIC_LINK.LINK_MS });
+    wsLog("auth.magic_link.requested", acc.person, "Access", acc.person);
+  }
+  return { token };
+}
+/** Open a sign-in link: single use, 15 minutes. It gives the second step (the authenticator code, or a passkey when the person has one),
+ *  never a session. */
+export function openMagicLink(token: string): SignInStep {
+  const ip = clientIp(); const blocked = ipBlockMessage(ip); if (blocked) throw new Error(blocked);
+  const link = magicLinks.get(String(token)); magicLinks.delete(String(token));
+  const acc = link && link.expires > Date.now() ? accountOf(link.email) : null;
+  if (!link || !acc || acc.status !== "Active" || noMagicLink(acc.roleId) || !acct().mfa[link.email]) throw new Error(MAGIC_BAD);
+  const email = link.email;
+  notify(email, "A sign-in link sent to your email address was opened. If this was not you, change your email password and tell your company admin: nobody can finish signing in without your second step.");
+  const keys = acct().passkeys[email] || [];
+  if (!keys.length) return { step: "mfa", ticket: newTicket({ email, method: "totp" }).id, method: "totp" };
+  const pkChallenge = newChallenge(); const t = newTicket({ email, method: "totp", webauthn: { challenge: pkChallenge, register: false }, orPasskey: true });
+  return { step: "mfa", ticket: t.id, method: "totp", passkey: { challenge: pkChallenge, rpId: site().rpId, allow: keys.map((k) => k.id) } };
 }
 export const resetLinkValid = (token: string) => !!findReset(token);
 /** Finish a reset: the link (single use, 15 minutes) AND the second factor are both needed; every session ends and nobody is signed in. */

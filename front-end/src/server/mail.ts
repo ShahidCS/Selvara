@@ -52,6 +52,8 @@ export type Template =
   /* GAP-075: Supabase Auth refused the password chosen on a request to join or an invitation. Never the password, only whether it was a breach. */
   | { t: "password-refused"; via: "join" | "invite"; company: string; breached: boolean }
   | { t: "mfa-reset"; link: string }
+  /** AUTH-30: a single-use sign-in link, to its own owner. */
+  | { t: "magic-link"; link: string; minutes: number }
   | { t: "code"; code: string; purpose: string }
   | { t: "vendor-invite"; company: string; vendor: string; link: string; due: string }
   | { t: "vendor-clarify"; company: string; vendor: string; link: string }
@@ -89,6 +91,7 @@ function render(m: Template): { subject: string; lines: string[]; link: string; 
       if (m.via === "join") return { subject: `Your request to join ${company} was not sent`, lines: [`${why} Your request to join ${company} was not sent to its admins.`, "Ask again with a different password. If you didn't ask to join, you can ignore this message."], link: "", button: "" };
       return { subject: `Your invitation to ${company} is still open`, lines: [`${why} Your invitation to join ${company} was not accepted.`, "Open the link in the invitation again and choose a different password. It works until the invitation expires."], link: "", button: "" };
     }
+    case "magic-link": return { subject: "Your Selvara sign-in link", lines: [`Use this link to sign in to Selvara. It works once, for ${m.minutes} minutes, and you will still confirm with your authenticator app or passkey.`, "Nobody from Selvara will ask you for this link. If you did not ask for it, ignore this message: nobody can sign in with it without your second step, and your password has not changed."], link: m.link, button: "Sign in to Selvara" };
     case "mfa-reset": return { subject: "Your Selvara second factor was reset", lines: ["Your multi-factor authentication was reset after an identity check, and your sessions were ended.", "Sign in again and set up a new authenticator. If you did not ask for this, contact your company admin at once."], link: m.link, button: "Sign in" };
     case "code": return { subject: `Your Selvara code: ${m.code}`, lines: [`Your one-time code for ${clip(m.purpose, 80)} is ${m.code}.`, "It works once, for 10 minutes. Nobody from Selvara will ask you for it. If you did not ask for it, ignore this message."], link: "", button: "" };
     case "vendor-invite": return { subject: `${clip(m.company, 80)} asks ${clip(m.vendor, 80)} to complete a security questionnaire`, lines: [`${clip(m.company, 80)} asks you to complete its security questionnaire for ${clip(m.vendor, 80)}${m.due ? `, by ${m.due}` : ""}.`, "Open the link and confirm this email address; a one-time code is sent to it."], link: m.link, button: "Open the questionnaire" };
