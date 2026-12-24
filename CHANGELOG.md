@@ -4,6 +4,7 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 
 ## [Unreleased]
 
+- Docs: the design exploration behind the sign-in page redesign is archived in [`docs/changelog/2026-12-23-sign-in-redesign/`](docs/changelog/2026-12-23-sign-in-redesign/README.md): nine boards as standalone pages with screenshots, the canvas source, the owner's comments and the decision. The private canvas it came from is deleted.
 - Sign-in page theme: the sign-in pages now always follow the device's light or dark setting. Before, they showed the theme last chosen in the browser (or, after signing out without a reload, the theme of the session that just ended), so a person whose device is dark could get a light sign-in page and the reverse. The vendor portal and the public Trust Center are unchanged, and the chosen theme returns after sign-in.
 - Phone layout and accessibility: four fixes to the shell.
   - **Account button:** it has a name for assistive technology again where only the avatar shows (a narrow top bar, or large text). It had none (WCAG 2.2, 4.1.2).

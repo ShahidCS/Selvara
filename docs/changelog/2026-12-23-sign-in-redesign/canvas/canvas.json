@@ -1,0 +1,130 @@
+{
+ "v": 3,
+ "createdOnFiles": {
+  "v": 1,
+  "at": "2026-12-23T12:00:00Z"
+ },
+ "title": "Selvara sign-in, join and invitation redesign",
+ "launch": {
+  "view": "canvas"
+ },
+ "pages": [],
+ "boards": {
+  "Main.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1280,
+   "h": 900,
+   "title": "A. Assurance split: sign in",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "B-Preview.dc.html": {
+   "x": 1360,
+   "y": 0,
+   "w": 1280,
+   "h": 900,
+   "title": "B. Product preview split: sign in",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "C-Minimal.dc.html": {
+   "x": 2720,
+   "y": 0,
+   "w": 1280,
+   "h": 900,
+   "title": "C. Minimal, no card: sign in",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "A-Invite.dc.html": {
+   "x": 0,
+   "y": 1300,
+   "w": 1280,
+   "h": 900,
+   "title": "A. Assurance split: invitation",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "B-Invite.dc.html": {
+   "x": 1360,
+   "y": 1300,
+   "w": 1280,
+   "h": 900,
+   "title": "B. Product preview split: invitation",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "C-Invite.dc.html": {
+   "x": 2720,
+   "y": 1300,
+   "w": 1280,
+   "h": 1240,
+   "title": "C. Minimal, no card: invitation",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "C2-SidePreview.dc.html": {
+   "x": 0,
+   "y": 3000,
+   "w": 1280,
+   "h": 960,
+   "title": "C2. Minimal with side preview",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "C3-Band.dc.html": {
+   "x": 1360,
+   "y": 3000,
+   "w": 1280,
+   "h": 960,
+   "title": "C3. Minimal with highlights band",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "C4-Tour.dc.html": {
+   "x": 2720,
+   "y": 3000,
+   "w": 1280,
+   "h": 960,
+   "title": "C4. Minimal with product tour",
+   "expand": "fill",
+   "is_interactive": true
+  }
+ },
+ "order": [
+  "Main.dc.html",
+  "B-Preview.dc.html",
+  "C-Minimal.dc.html",
+  "A-Invite.dc.html",
+  "B-Invite.dc.html",
+  "C-Invite.dc.html",
+  "C2-SidePreview.dc.html",
+  "C3-Band.dc.html",
+  "C4-Tour.dc.html"
+ ],
+ "designSystems": [],
+ "notes": {
+  "t1": {
+   "x": 0,
+   "y": -300,
+   "text": "Sign in: three directions",
+   "kind": "title1",
+   "maxW": 4000
+  },
+  "t2": {
+   "x": 0,
+   "y": 1000,
+   "text": "Invitation: context-led",
+   "kind": "title1",
+   "maxW": 4000
+  },
+  "t3": {
+   "x": 0,
+   "y": 2700,
+   "text": "Option C: product preview, highlights and what's new",
+   "kind": "title1",
+   "maxW": 4000
+  }
+ }
+}
