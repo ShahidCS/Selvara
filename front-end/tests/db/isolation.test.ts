@@ -315,6 +315,20 @@ describe.runIf(!!URL_)("tenant isolation in the database (row level security)", 
         where p.proname in ('add_company_admin', 'invitation_by_token') and has_function_privilege(r.rolname, p.oid, 'execute')`)).rows.map((x) => `${x.rolname}:${x.proname}`);
       expect(exposed).toEqual(["selvara_app:invitation_by_token"]);
     });
+    it("the invitation page's context (0046, AUTH-31): company, role, inviter and expiry by the token's hash, never the invited address", async () => {
+      const id = (await dir.createInvitation(A, alex, { email: "nia@a.example.test", role: "analyst", tokenHash: hash(46) }, now, log(A, alex)("member.invited", "nia")))!;
+      const c = (await dir.invitationContext(hash(46)))!;
+      expect(c.role).toBe("analyst"); expect(c.company.length).toBeGreaterThan(0); expect(c.invitedBy.length).toBeGreaterThan(0); expect(c.expiresAt).toBeGreaterThan(now);
+      expect(c.company).toBe((await dir.joinPolicy(A)).company);
+      expect(JSON.stringify(c)).not.toContain("nia@"); expect(Object.keys(c).sort()).toEqual(["company", "expiresAt", "invitedBy", "role"]);
+      expect(await dir.invitationContext(hash(47))).toBeNull();
+      expect(await dir.revokeInvitation(A, alex, id, now, log(A, alex)("member.invitation.revoked", "nia"))).toBe(true);
+      expect(await dir.invitationContext(hash(46))).toBeNull(); // a revoked invitation says nothing
+      const exposed = (await admin.query(`select r.rolname from pg_proc p cross join (values ('anon'), ('authenticated'), ('service_role'), ('selvara_app')) r(rolname)
+        where p.proname = 'invitation_context' and has_function_privilege(r.rolname, p.oid, 'execute')`)).rows.map((x) => x.rolname);
+      expect(exposed).toEqual(["selvara_app"]);
+      expect((await admin.query("select name from public.schema_version where version = 46")).rows[0].name).toBe("0046_magic_link_invitation_context");
+    });
   });
 
   describe("Admin Console (migration 0006, src/server/platform.ts)", () => {
@@ -2459,7 +2473,9 @@ describe.runIf(!!URL_)("tenant isolation in the database (row level security)", 
     it("records how a session signed in, and refuses any other method", async () => {
       await admin.query("insert into public.sessions (id_hash, user_id, device, ip, created_ms, last_seen_ms, expires_ms, tenant_id, auth_method, sso_connection) values ('sso-session-1', $1, 'Test', '198.51.100.7', $2, $2, $3, $4, 'sso', 'oidc-0001')", [hal, now, now + 3600_000, H]);
       expect((await admin.query("select auth_method, sso_connection from public.sessions where id_hash = 'sso-session-1'")).rows[0]).toEqual({ auth_method: "sso", sso_connection: "oidc-0001" });
-      expect(await pgCode(admin.query("update public.sessions set auth_method = 'magic' where id_hash = 'sso-session-1'"))).toBe("23514");
+      // 0046 (CONTROLS AUTH-30): a sign-in link by email is the third method; anything else is still refused
+      expect(await pgCode(admin.query("update public.sessions set auth_method = 'magic' where id_hash = 'sso-session-1'"))).toBe("ok");
+      expect(await pgCode(admin.query("update public.sessions set auth_method = 'token' where id_hash = 'sso-session-1'"))).toBe("23514");
     });
   });
 
