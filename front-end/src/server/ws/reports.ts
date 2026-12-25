@@ -19,6 +19,7 @@ import type { AccessReview } from "./access";
 import type { Grant } from "./people";
 import type { Risk } from "./risk";
 import { approvalsView, invalid, membersOf, missing, namesOf, ok, opensRequest, refuse, str, sweepApprovals, txt, wsRoute, type WsHelpers, baseOf, governanceIn } from "./common";
+import { approvalStepUp } from "./decisionGate";
 import { pendingOf } from "./foureyes";
 import type { Actor, WsTx } from "./store";
 
@@ -196,6 +197,7 @@ export function reportRoutes(h: WsHelpers) {
       refuse(approvalBlock({ key: me.id, base: baseOf(me, a) }, { status: a.status, expiresAt: a.expiresAt, approverRoles: a.approverRoles, requestedBy: a.requestedBy, forbid: a.forbid, votes: a.votes.map((v) => v.by) }, t.now));
       const reason = txt(r.body.reason, 300); const bad = reasonBlock(reason); if (bad) invalid(bad);
       if (decision === "reject") { await t.setApproval(a.id, "Rejected", reason); await t.audit(`approval.${a.kind}.rejected`, `${a.title} (${a.id}); reason: ${reason}`, "Approval"); return ok({ status: "Rejected" }); }
+      await approvalStepUp(d, r, c, a); // BP-029: a company domain
       if (a.kind === "report.domain") { // GAP-092: a different Company Admin verifies the domain; checked again as things are now
         const domain = normalDomain(a.payload.domain); const no = companyDomainBlock(domain); if (no) invalid("Domain request is invalid.");
         const rec = await domainsRec(t); const list = rec?.data.list ?? [];

@@ -8,6 +8,7 @@ import { useElevation } from "@/lib/elevation";
 import { READ_ONLY_TEXT } from "@/components/kit/admin/ElevateGate";
 import { API_ON } from "@/lib/rbac";
 import { SERVER_KINDS } from "@/lib/rulesWs";
+import { demoDecision } from "@/services/identity";
 import { wsPost } from "@/services/ws";
 import { useApp, useData } from "@/lib/store";
 
@@ -43,7 +44,8 @@ export function PendingApprovals({ kinds, title = "Pending approval", subjectLab
             const r = await wsPost<{ status: string; votes?: number; needs?: number }>(`/ws/approvals/${encodeURIComponent(a.id)}/${ok ? "approve" : "reject"}`, { reason }); close();
             L.toast(ok ? (r.status === "Approved" ? "Approved, change applied" : `Approval recorded (${r.votes}/${r.needs})`) : "Request rejected"); return;
           }
-          const r = decideApproval(a.id, ok, reason); close(); L.toast(ok ? (r.status === "Approved" ? "Approved, change applied" : `Approval recorded (${r.approvals.length}/${r.needs})`) : "Request rejected");
+          const r = await demoDecision(a.domain === "ws" ? a : undefined, ok, whyCannotDecide(a), reason, () => decideApproval(a.id, ok, reason)); close(); // BP-029; the Admin Console asks for its elevation instead
+          L.toast(ok ? (r.status === "Approved" ? "Approved, change applied" : `Approval recorded (${r.approvals.length}/${r.needs})`) : "Request rejected");
         } catch (e) { L.toast(sodMessage(e, "Could not record the decision"), false); }
       }} />
   ));

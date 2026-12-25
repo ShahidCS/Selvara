@@ -166,6 +166,7 @@ async function recordBlock(t: WsTx, a: Agent, n: number): Promise<string | null>
   return null;
 }
 const cleanBlock = async (t: WsTx, a: Agent, n: number) => ((await trackRecord(t, a.id, n || 3)).recentRejection ? `A person rejected one of its last ${n || 3} changes. Lower it and let it earn its way back.` : null);
+const AGENT_OWNER_SUSPENDED = "This agent belongs to a person whose membership is suspended, so it cannot run. Resume the person, or create the agent again under your own name.";
 const approversFor = (a: Agent): 1 | 2 => (a.runsAs === "Service account" ? 2 : 1);
 /** Drops every acting agent whose certification lapsed to "Suggests only", once each, as System. Paging phase 1b: only the agents that act
  *  on their own are read (every one: the register has no cap), at most SWEEP_MAX lowered a request; the next continues. */
@@ -466,11 +467,15 @@ export function assistantRoutes(h: WsHelpers) {
   const run = wsRoute(h, "assistant", async (d, r, c) => {
     refuse(assistantUseBlock(c.actor.role, "running an agent"));
     const members = await membersOf(d, c.actor); // names to mask and the admins told, read before the unit of work (connGuard.ts)
+    // BP-028: an agent acts for the person who created it, so it waits while they are suspended (as their API keys do)
+    const ownerOff = (a: Agent, off: readonly { userId: string }[]) => refuse(off.some((m) => m.userId === a.createdById) ? AGENT_OWNER_SUSPENDED : null);
+    const off = await d.dir.members(c.actor.tenantId, c.actor.id, "Suspended");
     const prep = await tx(d, c, async (t) => {
       await sweepCerts(t);
       const s = await aiSettings(t); refuse(await aiBlock(d, t, s));
       const rec = await loadAgent(t, r.path[3]); const a = rec!.data;
       if (a.status !== "Active" || (await pendingOf(t, ["assistant.agent.enable"])).some((x) => x.subject === a.id)) invalid("Only an active agent can run.");
+      ownerOff(a, off);
       if (!(await grantOf(t, "workspace-read"))) invalid("Grant the agents their tools first: the Selvara workspace (read) MCP grant is not in place.");
       await hourly(t, "agent-runs", RUNS_PER_HOUR, `Agents can run ${RUNS_PER_HOUR} times an hour. Try again later.`);
       const { items, to } = await triggerRecords(t, a, members);
@@ -499,11 +504,13 @@ export function assistantRoutes(h: WsHelpers) {
     try { answer = await (d.ai as AiClient).ask({ system: prep.sent.system, messages: prep.sent.messages, maxTokens: 2000 }); }
     catch (e) { if (!(e instanceof AiUnavailable)) throw e; await tx(d, c, (t) => t.audit("assistant.agent.run_failed", `${prep.agent.name}: ${e.message}`, "System")); return invalid(e.message); }
     const admins = await membersOf(d, c.actor); // who is told of a proposed change, as they are once the model has answered
+    const offNow = await d.dir.members(c.actor.tenantId, c.actor.id, "Suspended");
     return tx(d, c, async (t) => {
       const rec = await loadAgent(t, prep.agent.id); const a = rec!.data;
       // the state may have changed while the model was answering: AI turned off, the agent paused, the read grant revoked
       refuse(await aiBlock(d, t, await aiSettings(t)));
       if (a.status !== "Active") invalid("The agent was paused while it ran; nothing was recorded.");
+      ownerOff(a, offNow);
       if (!(await grantOf(t, "workspace-read"))) invalid("The Selvara workspace (read) grant was revoked while the agent ran; nothing was recorded.");
       const acting = rungOf(a.autonomy) > 0 && !!a.certifiedUntil && a.certifiedUntil > t.now && (await grantOf(t, "notices"));
       const id = `RUN-${await t.next("agent-run", 0)}`; const draft = answer.text.slice(0, 1200);

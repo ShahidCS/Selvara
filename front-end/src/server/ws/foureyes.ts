@@ -4,12 +4,14 @@
    happens on the final approval. The engine's rules are the shared ones (lib/rules.ts): not the requester, not a forbidden person, one vote
    each, an approver role, not expired, a reason of at least 10 characters for approve and reject; only the requester withdraws. The change
    is applied in the same unit of work as the final approval, once. Pending markers are never stored: screens derive them from the requests.
-   A kind may also ask for the password confirmed in the last few minutes before an approval (`stepUp`, as a member MFA reset does) and write
-   its own entry when a request is rejected or withdrawn (`closed`). */
+   Approving a privileged kind needs a fresh authenticator code or passkey for that request (BP-029, decisionGate.ts); every kind is
+   privileged unless lib/privilegedRequests.ts lists it as ordinary. A kind may also write its own entry when a request is rejected or
+   withdrawn (`closed`). */
 import { approvalBlock, reasonBlock } from "@/lib/rules";
 import type { ApprovalRow } from "../directory";
 import type { Deps } from "../types";
-import { invalid, missing, needsOf, ok, opensRequest, refuse, stepUp, str, sweepApprovals, txt, wsRoute, type WsHelpers, baseOf } from "./common";
+import { invalid, missing, needsOf, ok, opensRequest, refuse, str, sweepApprovals, txt, wsRoute, type WsHelpers, baseOf } from "./common";
+import { approvalStepUp } from "./decisionGate";
 import { PENDING_APPROVALS_MAX, WsTooLarge, type WsTx } from "./store";
 import { approvalRecord } from "./structured";
 
@@ -17,7 +19,6 @@ export interface FourEyesKind { mod: string;
   /** Applies the change in the decision's unit of work. It may return what runs once that has committed (an email: its log entry is written
    *  on another connection and would wait for this unit of work's audit chain lock; connGuard.ts); a failure there never undoes the change. */
   apply: (d: Deps, t: WsTx, a: ApprovalRow, by: string) => Promise<void | (() => Promise<unknown>)>;
-  /** The approver confirms their password first (POST /api/me/reauth, within the last few minutes). */ stepUp?: boolean;
   /** Runs in the same unit of work when the request is rejected (with the reason) or withdrawn. */ closed?: (t: WsTx, a: ApprovalRow, how: "rejected" | "withdrawn", reason: string) => Promise<void> }
 const KINDS = new Map<string, FourEyesKind>();
 export const registerFourEyes = (kind: string, k: FourEyesKind) => { KINDS.set(kind, k); };
@@ -52,7 +53,7 @@ export function fourEyesRoutes(h: WsHelpers) {
       }
       refuse(approvalBlock({ key: me.id, base: baseOf(me, a) }, { status: a.status, expiresAt: a.expiresAt, approverRoles: a.approverRoles, requestedBy: a.requestedBy, forbid: a.forbid, votes: a.votes.map((v) => v.by) }, t.now));
       const reason = txt(r.body.reason, 300); const bad = reasonBlock(reason); if (bad) invalid(bad);
-      if (decision === "approve" && k.stepUp) await stepUp(d, c);
+      if (decision === "approve") await approvalStepUp(d, r, c, a);
       if (decision === "reject") {
         await t.setApproval(a.id, "Rejected", reason); await t.audit(`approval.${a.kind}.rejected`, `${a.title} (${a.id}); reason: ${reason}`, "Approval", false, rec);
         await k.closed?.(t, a, "rejected", reason);

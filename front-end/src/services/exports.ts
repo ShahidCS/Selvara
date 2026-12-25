@@ -28,6 +28,7 @@ import { notifyDemo } from "@/lib/demoNotices";
 import roles from "@/data/roles.json";
 import { appStore, bumpData, createStore } from "@/lib/store";
 import { API_BASE, API_MODE, ApiError, apiFetch, netFetch, viaApi } from "@/services/http";
+import { demoDecision } from "./identity";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export interface ExportAccess { datasets: Record<string, { allowed: boolean; sensitive: boolean }>; stepUp: { totp: boolean; passkey: boolean } }
@@ -294,7 +295,7 @@ export function setExportRoles(module: string, roles: string[], reason = ""): Pr
 }
 /** A second company admin approves or rejects a widening (with a reason); the requester may withdraw it. */
 export function decideExportRequest(id: string, decision: "approve" | "reject" | "withdraw", reason = ""): Promise<unknown> {
-  return viaApi(() => {
+  return viaApi<unknown>(() => {
     const a = me(); const x = demoRequests.find((r) => r.id === id); if (!x || x.status !== "Pending") throw new SodError("This request is no longer pending.");
     const kind = x.kind === "unblock" ? EXPORT_UNBLOCK_KIND : x.kind === "relax" ? "export.stepup.relax" : "export.permission.widen";
     if (decision === "withdraw") { if (x.requestedBy !== a.name) throw new SodError("Only the requester can withdraw a request."); x.status = "Withdrawn"; wsLog(`approval.${kind}.withdrawn`, x.id, "Approval"); bumpData(); return true; }
@@ -302,6 +303,7 @@ export function decideExportRequest(id: string, decision: "approve" | "reject" |
     if (x.requestedBy === a.name) throw new SodError("Segregation of duties: you cannot approve your own request.");
     if (x.kind === "unblock" && isSamePerson(x.person, a.name)) throw new SodError("Segregation of duties: you cannot decide a request about your own exports.");
     if (reason.trim().length < REASON_MIN) throw new SodError(`Give a reason of at least ${REASON_MIN} characters.`);
+    return demoDecision({ id, kind }, decision === "approve", null, reason, () => {
     x.status = decision === "approve" ? "Approved" : "Rejected"; x.decidedBy = a.name;
     if (decision === "approve" && x.kind === "unblock") {
       const people = Object.fromEntries(Object.entries(demoBlocks.people).filter(([id]) => x.scope === "company" || id !== x.person));
@@ -317,6 +319,7 @@ export function decideExportRequest(id: string, decision: "approve" | "reject" |
       wsLog("export.permission.widened", `${EXPORT_MODULES.find((m) => m.id === x.module)?.label}: ${rolesText(from)} → ${rolesText(to)}; requested by ${x.requestedBy}, approved by ${a.name} (${x.id})`, "Security");
     } else wsLog(`approval.${kind}.rejected`, `${x.id}; reason: ${reason.trim()}`, "Approval");
     bumpData(); void loadExportAccess(true); return true;
+    });
   }, async () => {
     const out = await apiFetch<unknown>(`/ws/four-eyes/${encodeURIComponent(id)}/${decision}`, { method: "POST", body: JSON.stringify({ reason }) });
     await loadExportAccess(true).catch(() => undefined); return out;

@@ -43,7 +43,7 @@ import { once } from "./jobStamp";
 import { managerOf } from "@/lib/managers";
 import { accessRecertification, aiSystemReview, vendorDocExpiry, vendorReassessment } from "./reviewJobs";
 import { controlTestDue, evidenceValidity } from "./controlJobs";
-import { accessGrantExpiry, auditorAccess, dormantMembers, trustGrantExpiry, vendorLinkReminders, type ExpiryCtx } from "./expiryJobs";
+import { accessGrantExpiry, auditorAccess, dormantMembers, contractorEnds, suspendedMembers, trustGrantExpiry, vendorLinkReminders, type ExpiryCtx } from "./expiryJobs";
 
 const DAY = 86_400_000;
 /** The hour (UTC) whose tick also runs the daily jobs. */
@@ -201,6 +201,10 @@ export const JOBS: Job[] = [
   { n: 22, id: "domain-recheck", name: "Verified domain re-check", cadence: "daily", ready: true, note: "Each verified domain every 7 days; 3 missing records in a row unverify it and tell the admins.", all: domainRecheck },
   /* SSO phase S2: SAML connections (server/sso/connection.ts) */
   { n: 23, id: "saml-certificate-expiry", name: "SAML certificate expiry", cadence: "daily", ready: true, note: "Tells the company admins 30 and 7 days before the identity provider's signing certificate expires.", all: samlCertificateExpiry },
+  /* BP-028: suspended members */
+  { n: 24, id: "suspended-members", name: "Suspended members", cadence: "daily", ready: true, note: "Reminds the admins once after 14 days; they resume or offboard the member.", company: suspendedMembers },
+  /* BP-017: contractors' end dates */
+  { n: 25, id: "contractor-ends", name: "Contractor end dates", cadence: "daily", ready: true, note: "Tells the sponsor 14 days before and on the day; flags one still active after it.", company: contractorEnds },
 ];
 
 /** Whether the job runs in the tick at `at`: hourly ones every tick, daily ones in the tick of DAILY_HOUR_UTC. */
@@ -227,7 +231,8 @@ export async function runTick(d: Deps, only?: string[]): Promise<TickResult> {
       try { // read before any unit of work (connGuard.ts)
         const g = await d.dir.governanceOf(tenantId, ""); const company = (await d.dir.joinPolicy(tenantId)).company;
         const rows = await d.dir.members(tenantId, "", "Active"); const tier = g.platform.tier;
-        c = { tenantId, company, after: [], settings: effectiveAll(g.platform, g.company), tier,
+        const off = perCompany.some((j) => j.id === "suspended-members") ? await d.dir.members(tenantId, "", "Suspended") : [];
+        c = { tenantId, company, after: [], suspended: off.map((m) => ({ id: m.userId, name: m.person, since: m.decidedAt ?? m.since })), settings: effectiveAll(g.platform, g.company), tier,
           duties: new Map(rows.map((m) => [m.userId, dutiesOf(m.role, m.duties ?? [], tier).effective])),
           members: rows.map((m) => ({ id: m.userId, name: m.person, role: m.role, email: m.email, since: m.since, decidedAt: m.decidedAt, lastActive: m.lastActive, manager: m.manager ?? null })) };
       } catch (e) { for (const j of perCompany) out.jobs[j.id].failed++; logFailure("cron/tick (company)", e); continue; }

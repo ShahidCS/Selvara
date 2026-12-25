@@ -732,6 +732,32 @@ describe.runIf(!!URL_)("tenant isolation in the database (row level security)", 
       expect((await admin.query("select status, reason from public.memberships where tenant_id = $1 and user_id = $2", [A, temp])).rows[0]).toEqual({ status: "Removed", reason: "Leaver" });
       expect(await dir.membership(A, temp)).toEqual(expect.objectContaining({ status: "Removed" }));
     });
+    it("BP-028: suspends an active member, never the owner or the last admin, only in the actor's company; only resuming ends it", async () => {
+      const dir = new PgDirectory(app); const e = (action: string): AuditRow => ({ at: Date.now(), actor: "Someone", actorId: alex, tenantId: A, action, target: "x", cat: "Access", space: "ws", ip: "198.51.100.7" });
+      const add = async (tenant: string, name: string, role: string) => {
+        const id = randomUUID(); await admin.query("insert into auth.users (id, email) values ($1, $2)", [id, `${id}@a.example.test`]);
+        await admin.query("insert into public.profiles (id, email, person, status, requested_ms) values ($1, $2, $3, 'Active', $4)", [id, `${id}@a.example.test`, name, now]);
+        await admin.query("insert into public.memberships (tenant_id, user_id, role, status, created_ms) values ($1, $2, $3, 'Active', $4)", [tenant, id, role, now]); return id;
+      };
+      const S = randomUUID(); await admin.query("insert into public.tenants (id, ref, name, created_ms) values ($1, 'cust-sus', 'Company Sus', $2)", [S, now]);
+      const owner = await add(S, "Owner Person", "admin"); const other = await add(S, "Other Admin", "admin"); const pat = await add(S, "Pat Member", "analyst"); // 0034: the first admin is the owner
+      const eS = (action: string): AuditRow => ({ ...e(action), tenantId: S, actorId: owner });
+      expect(await dir.suspendMember(S, other, owner, "Checking sign-ins", now, eS("member.suspended"))).toBe("owner");
+      expect(await dir.suspendMember(A, alex, pat, "Checking sign-ins", now, e("member.suspended"))).toBe("not-active"); // another company's member
+      expect(await dir.suspendMember(S, owner, pat, "Checking sign-ins", now, eS("member.suspended"))).toBe("ok");
+      expect(await dir.membership(S, pat)).toEqual(expect.objectContaining({ status: "Suspended" }));
+      expect((await dir.members(S, owner)).find((m) => m.userId === pat)).toMatchObject({ status: "Suspended", reason: "Checking sign-ins" });
+      expect(await dir.suspendMember(S, owner, pat, "Again", now, eS("member.suspended"))).toBe("not-active");
+      expect(await dir.provisionMember(S, pat, now, eS("scim.user.created"))).toBe("already"); // the identity provider does not end it
+      expect(await dir.membership(S, pat)).toEqual(expect.objectContaining({ status: "Suspended" }));
+      expect(await dir.resumeMember(S, owner, pat, "analyst", now, eS("member.resumed"))).toBe(true);
+      expect(await dir.resumeMember(S, owner, pat, "analyst", now, eS("member.resumed"))).toBe(false);
+      expect((await admin.query("select status, role from public.memberships where tenant_id = $1 and user_id = $2", [S, pat])).rows[0]).toEqual({ status: "Active", role: "analyst" });
+      expect(await dir.suspendMember(S, owner, other, "Checking sign-ins", now, eS("member.suspended"))).toBe("ok");
+      expect(await dir.suspendMember(S, other, owner, "Checking sign-ins", now, eS("member.suspended"))).toBe("owner"); // the only admin left is the owner
+      expect(await dir.suspendMember(S, owner, pat, "Checking sign-ins", now, eS("member.suspended"))).toBe("ok");
+      expect(await dir.removeMember(S, owner, pat, "Leaver", now, eS("member.removed"))).toBe("ok"); // a suspended person can still be offboarded
+    });
   });
 
   describe("platform records: billing and rates (migration 0010, src/server/platstore.ts)", () => {

@@ -8,7 +8,10 @@
    Recommendations, for compliance review. */
 import { settingOf } from "@/lib/governance";
 import { isoDayOf, isPrivilegedLevel, isPrivilegedSystem } from "@/lib/rulesWs";
+import { SUSPEND_REMIND_DAYS } from "@/lib/suspension";
+import { CONTRACTOR_NOTICE_DAYS } from "@/lib/contractors";
 import type { Deps } from "./types";
+import type { Contractor } from "./ws/people";
 import { sendMail, maskEmail, type Template } from "./mail";
 import { once } from "./jobStamp";
 import type { Rec, WsTx } from "./ws/store";
@@ -27,6 +30,7 @@ export const WARN_DAYS = { grant: 7, trust: 14, auditor: 7, vendorLink: [7, 2] }
 export interface ExpiryCtx {
   tenantId: string; company: string;
   members: { id: string; name: string; role: string; email: string; since: number; decidedAt?: number; lastActive?: number; /** 0044 */ manager?: string | null }[];
+  /** BP-028: members whose access is suspended, and since when. */ suspended?: { id: string; name: string; since: number }[];
   settings: Record<string, string | number>;
   /** Work for after the unit of work committed (emails, ending a membership). */ after: ((d: Deps) => Promise<void>)[];
 }
@@ -73,6 +77,38 @@ export async function dormantMembers(t: WsTx, c: ExpiryCtx): Promise<number> {
     await t.audit("member.dormant.flagged", `${m.name} (${m.role}): no sign-in since ${day(last)}, ${days} days or more`, "Access", true);
     for (const a of admins(c)) if (a.id !== m.id) await t.notify(a.id, `${m.name} has not signed in since ${day(last)}. Decide in People whether they still need access.`, "/ws/people");
     n++;
+  }
+  return n;
+}
+
+/** Job 24 (BP-028): a member suspended for SUSPEND_REMIND_DAYS: the admins are reminded, once per suspension, to resume or offboard them.
+ *  Nobody is resumed or removed by this job. */
+export async function suspendedMembers(t: WsTx, c: ExpiryCtx): Promise<number> {
+  let n = 0;
+  for (const m of c.suspended ?? []) {
+    if (t.now - m.since < SUSPEND_REMIND_DAYS * DAY || !(await once(t, `suspended:${m.id}:${m.since}`))) continue;
+    await t.audit("member.suspended.reminder", `${m.name}: suspended since ${day(m.since)}, ${SUSPEND_REMIND_DAYS} days or more`, "Access", true);
+    for (const a of admins(c)) await t.notify(a.id, `${m.name} has been suspended since ${day(m.since)}. Resume them in Team, or offboard them in People.`, "/ws/team");
+    n++;
+  }
+  return n;
+}
+
+/** Job 25 (BP-017): a contractor's sponsor is told CONTRACTOR_NOTICE_DAYS days before the end date and on the day; one still active after it is
+ *  flagged to the sponsor and the admins. Nobody is offboarded by this job. A changed end date gives new notices. */
+export async function contractorEnds(t: WsTx, c: ExpiryCtx): Promise<number> {
+  const due: Contractor[] = []; const today = day(t.now); const soon = day(t.now + CONTRACTOR_NOTICE_DAYS * DAY); let n = 0;
+  await t.scan<Contractor>("contractor", {}, (b) => { due.push(...b.map((x) => x.data).filter((x) => x.endDate && x.endDate <= soon)); }, { batch: 1000 });
+  for (const x of due) {
+    const stage = x.endDate! < today ? "after" : x.endDate === today ? "day" : "soon";
+    if (!(await once(t, `contractor:${x.id}:${x.endDate}:${stage}`))) continue;
+    const link = `/ws/people/${encodeURIComponent(x.id)}`;
+    const text = stage === "soon" ? `${x.name}'s engagement (${x.company}) ends on ${x.endDate}. Offboard them then, or ask an admin or owner to set a new end date.`
+      : stage === "day" ? `${x.name}'s engagement (${x.company}) ends today. Offboard them, or ask an admin or owner to set a new end date.`
+      : `${x.name}'s engagement (${x.company}) ended on ${x.endDate} and they are still active. Offboard them, or set a new end date.`;
+    const to = new Set([x.sponsorId, ...(stage === "after" ? admins(c).map((a) => a.id) : [])]);
+    for (const id of to) if (id) await t.notify(id, text, link);
+    await t.audit(`contractor.end.${stage === "after" ? "passed" : "reminder"}`, `${x.name}: ends ${x.endDate}; sponsor ${x.sponsor}`, "Access", true); n++;
   }
   return n;
 }

@@ -1,6 +1,6 @@
 import { test, expect, type Page } from "@playwright/test";
 import { readFileSync } from "node:fs";
-import { gotoModule, heading, nextPush, openAs, switchTo } from "./helpers";
+import { confirmItsYou, gotoModule, heading, nextPush, openAs, switchTo } from "./helpers";
 
 /* WS3 (phase 3a, owner decisions D6, D8, D10), in the demonstration build: no floating "N selected · Export selected" bar anywhere; selection
    only where a real bulk action exists; one Export in the table toolbar for the people allowed to export; a sensitive export asks for a fresh
@@ -148,6 +148,7 @@ test("step-up setting: stricter applies at once; taking an export off waits unti
   await p.getByRole("button", { name: /^Approve: No step-up for Account inventory/ }).click();
   await p.getByRole("dialog").getByLabel(/Reason/).fill("Weekly download for the auditors, agreed");
   await p.getByRole("dialog").getByRole("button", { name: "Approve" }).click();
+  await confirmItsYou(p); // BP-029
   await expect(p.getByRole("table", { name: "Step-up before export" }).getByRole("row", { name: /^Account inventory/ })).toContainText("Not needed");
   await go("/ws/access");
   const [dl] = await Promise.all([p.waitForEvent("download"), p.getByRole("button", { name: "Export Access grants" }).click()]);

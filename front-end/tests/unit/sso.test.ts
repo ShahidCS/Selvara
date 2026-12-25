@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { createHash, randomUUID } from "node:crypto";
-import { COOKIE, handle, type Req, type Res } from "@/server/core";
+import { COOKIE, type Req, type Res } from "@/server/core";
+import { handle } from "./confirmedHandle";
 import { MemoryAuth, MemoryStore } from "@/server/memory";
 import { MemoryDirectory } from "@/server/directory";
 import { MemoryPlatform } from "@/server/platform";
@@ -210,6 +211,13 @@ describe("signing in through the identity provider", () => {
     expect(error(await sso("avery@acme-sso.example", { ...avery, email: "avery@elsewhere.example" }))).toMatch(/verified domains/);
     expect(error(await sso("avery@acme-sso.example", { ...avery, email: undefined }))).toMatch(/no email/);
     expect((await call("POST", "auth/sso/start", { email: "someone@elsewhere.example" })).status).toBe(404);
+  });
+  it("BP-028: refuses a suspended member, also through a link made before", async () => {
+    await ready(); const av = await member("avery@acme-sso.example", "analyst", "Avery Stone");
+    expect((await sso("avery@acme-sso.example", avery)).status).toBe(200);
+    dir.memberships.find((m) => m.userId === av.id)!.status = "Suspended";
+    const r = await sso("avery@acme-sso.example", avery); expect(r.status).toBe(403); expect(error(r)).toMatch(/not an active member/);
+    expect(dir.memberships.find((m) => m.userId === av.id)!.status).toBe("Suspended");
   });
   it("refuses a forged, replayed or foreign answer", async () => {
     await ready(); await member("avery@acme-sso.example", "analyst", "Avery Stone", false);

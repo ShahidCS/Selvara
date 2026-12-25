@@ -55,7 +55,7 @@ export interface NewWsApproval { kind: string; title: string; subject: string; p
 /** A change that cannot be made as asked (stale copy, taken id, request decided meanwhile). Becomes a 409 with this message. */
 export class WsConflict extends PassThrough {}
 /** A rule refused the change. Becomes a 403 (or `status`) with the rule's own message, exactly as the browser explains it. */
-export class WsRefused extends PassThrough { constructor(msg: string, public status = 403) { super(msg); } }
+export class WsRefused extends PassThrough { /** The whole answer, when it carries more than the message (decisionGate.ts) */ answer?: { status: number; body?: unknown }; constructor(msg: string, public status = 403) { super(msg); } }
 /** Paging: a targeted read matched more records than it may return. It is never cut short (a check that saw only part of the records could
  *  pass when it must not): the unit of work is refused and rolled back (503) and one line is logged for the operator (`ws.read.too_large`,
  *  the operation, the kind and the limit; never a value). */

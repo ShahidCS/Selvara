@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { COOKIE, handle, type Req, type Res } from "@/server/core";
+import { COOKIE, type Req, type Res } from "@/server/core";
+import { handle } from "./confirmedHandle";
 import { MemoryAuth, MemoryStore } from "@/server/memory";
 import { MemoryDirectory } from "@/server/directory";
 import { MemoryPlatform } from "@/server/platform";
@@ -119,8 +120,7 @@ describe("follow-up 1: a vendor contact's authenticator reset, four eyes", () =>
 
     const a = await pendingReset(t.casey.c); expect(a.requestedBy).toBe("Jordan Avery");
     expect((await call("POST", `ws/four-eyes/${a.id}/approve`, { reason: "Checked with the vendor by phone" }, t.jordan.c)).status).toBe(403); // never the requester
-    expect(err(await call("POST", `ws/four-eyes/${a.id}/approve`, { reason: "Checked with the vendor by phone" }, t.casey.c))).toBe("Confirm your password first.");
-    await reauth(t.casey.c);
+    // BP-029: the approver proves it is them for this one request (bpPeopleStepUp.test.ts), instead of confirming their password
     expect(body(await call("POST", `ws/four-eyes/${a.id}/approve`, { reason: "Checked with the vendor by phone" }, t.casey.c))).toEqual({ status: "Approved" });
 
     const rec = mfaRecord(); expect(rec.secret).toBe(""); expect(rec.codes).toEqual([]);

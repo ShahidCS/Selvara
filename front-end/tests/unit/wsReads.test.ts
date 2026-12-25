@@ -30,13 +30,13 @@ const REVIEWED_FIELDS = [
   "grant.status (w.data ->> 'status')", "grant.user (w.data ->> 'user')", "grant.level (w.data ->> 'level')",
   "access-request.userId (w.data ->> 'userId')", "access-request.status (w.data ->> 'status')", "access-request.approvalId (w.data ->> 'approvalId')", "access-request.level (w.data ->> 'level')",
   // paging phase 1b
-  "access-review.status (w.data ->> 'status')", "access-review.accounts (w.data -> 'accounts')", "contractor.id (w.data ->> 'id')", "contractor.name (w.data ->> 'name')",
+  "access-review.status (w.data ->> 'status')", "access-review.accounts (w.data -> 'accounts')", "contractor.id (w.data ->> 'id')", "contractor.name (w.data ->> 'name')", "contractor.sponsorId (w.data ->> 'sponsorId')", "contractor.email (w.data ->> 'email')", // BP-017
   "delegation.fromId (w.data ->> 'fromId')", "delegation.toId (w.data ->> 'toId')", "delegation.revokedAt (w.data ->> 'revokedAt')", `delegation.until ${NUM("until")}`,
   "delegation.endedLogged coalesce((w.data ->> 'endedLogged') = 'true', false)",
   "control.ownerId (w.data ->> 'ownerId')",
   "control.exceptionOpen (case when jsonb_typeof(w.data -> 'exceptions') = 'array' then exists (select 1 from jsonb_array_elements(w.data -> 'exceptions') e where (e ->> 'expiryLogged') is distinct from 'true') else false end)",
   "test.controls (w.data -> 'controls')", "test.result (w.data ->> 'result')", `test.syncedAt ${NUM("syncedAt")}`,
-  "evidence.controls (w.data -> 'controls')", "evidence.reviewStatus (w.data -> 'review' ->> 'status')",
+  "evidence.controls (w.data -> 'controls')", "evidence.reviewStatus (w.data -> 'review' ->> 'status')", "evidence.reviewerId (w.data -> 'reviewer' ->> 'userId')", // BP-019
   // paging phase 2: the evidence register's query (the row's own id, for an external auditor's shared evidence)
   "evidence.rowId w.id", "evidence.id (w.data ->> 'id')", "evidence.name (w.data ->> 'name')", "evidence.type (w.data ->> 'type')", "evidence.by (w.data ->> 'by')",
   "evidence-request.status (w.data ->> 'status')", "evidence-request.assigneeId (w.data ->> 'assigneeId')", "evidence-request.controlId (w.data ->> 'controlId')", "evidence-request.fw (w.data ->> 'fw')",

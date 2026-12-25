@@ -1,0 +1,27 @@
+/* BP-028: suspending a member's access and giving it back, the rules shared by the server (server/ws/suspension.ts) and the demonstration.
+   One Company Admin suspends, with a reason, at once: a doubt about an account does not wait for a second person. It moves no work and takes
+   away no role; extra duties and the deputy designation end, as for anyone who is not an active member, and are given again if still needed.
+   Resuming needs a reason, and a second Company Admin when the person holds privileged access. Contract: docs/security/SOD_MATRIX.md. */
+import { reasonBlock } from "./rules";
+
+/** The admins are reminded once when a suspension has lasted this long: resume the person or offboard them. */
+export const SUSPEND_REMIND_DAYS = 14;
+export const RESUME_TTL_H = 72;
+export const SUSPENDED_INVITE_MSG = "That person's membership is suspended. Resume it under Members instead of inviting them again.";
+
+export interface SuspendFacts { self: boolean; status: string; owner: boolean; lastAdmin: boolean; reason: string }
+/** Why this member cannot be suspended now, or null. */
+export function suspendBlock(f: SuspendFacts): string | null {
+  if (f.self) return "Segregation of duties: you cannot suspend yourself.";
+  if (f.status === "Suspended") return "This member is already suspended.";
+  if (f.status !== "Active") return "Only an active member can be suspended.";
+  if (f.owner) return "The Company Owner cannot be suspended. Transfer the Company Owner role first (Team & Rules).";
+  if (f.lastAdmin) return "The last remaining admin cannot be suspended.";
+  return reasonBlock(f.reason);
+}
+/** Why this member cannot be resumed (or their resumption asked for) now, or null. */
+export function resumeBlock(f: { status: string; pending: boolean; reason: string }): string | null {
+  if (f.status !== "Suspended") return "This member is not suspended.";
+  if (f.pending) return "Resuming this member is already awaiting approval.";
+  return reasonBlock(f.reason);
+}

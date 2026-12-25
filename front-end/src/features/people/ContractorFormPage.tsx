@@ -6,15 +6,19 @@ import { wsLog } from "@/lib/audit";
 import { bumpData, setModState, useApp } from "@/lib/store";
 import { useGo } from "@/lib/route";
 import { clampText } from "@/lib/security";
+import { sodMessage } from "@/lib/approvalFlow";
+import { API_ON } from "@/lib/rbac";
 import * as svc from "@/services/people";
+import { ContractorFields, NO_DETAILS, checkDetails, type DetailError } from "./ContractorFields";
 
-/** `/ws/people/new`: add a contractor. Same fields, validation and service call as the dialog it replaces. */
+/** `/ws/people/new`: add a contractor. BP-017: with their work email, company, sponsor and end date. */
 export function ContractorFormPage() {
   const role = useApp((s) => s.role);
   const L = useLayer(); const go = useGo();
   const [name, setName] = useState(""); const [job, setJob] = useState(""); const [dept, setDept] = useState("External");
+  const [more, setMore] = useState(NO_DETAILS); const [bad, setBad] = useState<DetailError>(null);
   const [err, setErr] = useState(""); const [busy, setBusy] = useState(false);
-  const dirty = !busy && (name !== "" || job !== "" || dept !== "External");
+  const dirty = !busy && (name !== "" || job !== "" || dept !== "External" || Object.values(more).some(Boolean));
   const { allowLeave } = useUnsavedGuard(dirty, L);
   const ref = useRef<HTMLInputElement>(null); useEffect(() => { ref.current?.focus(); }, []);
   const back = { href: "/ws/people", label: "People" };
@@ -23,12 +27,14 @@ export function ContractorFormPage() {
     e.preventDefault();
     const n = clampText(name, 100);
     if (!n) { setErr("Name is required."); ref.current?.focus(); return; }
+    setErr(""); const wrong = checkDetails(more); setBad(wrong); if (wrong) return;
     setBusy(true);
     try {
-      const r = await svc.addContractor({ name: n, role: clampText(job, 100), dept: clampText(dept, 100) });
-      wsLog("contractor.added", n, "Access"); allowLeave(); L.toast("Contractor added");
+      const r = await svc.addContractor({ name: n, role: clampText(job, 100), dept: clampText(dept, 100), ...more });
+      if (!API_ON) wsLog("contractor.added", n, "Access"); // production: the server records it
+      allowLeave(); L.toast("Contractor added");
       setModState("people.view", "People"); bumpData(); go(r?.id ? `/ws/people/${encodeURIComponent(r.id)}` : "/ws/people");
-    } catch { setBusy(false); setErr(""); L.toast("Could not add the contractor", false); }
+    } catch (x) { setBusy(false); setBad({ field: null, msg: sodMessage(x, "Could not add the contractor") }); }
   };
   return (
     <Page title="Add contractor" sub="They start with an unmanaged device and no MFA; set both up from their page." back={back}>
@@ -40,6 +46,10 @@ export function ContractorFormPage() {
             <div className="field"><label htmlFor="pc-role">Role</label><input className="input" id="pc-role" maxLength={100} placeholder="e.g. Security consultant" value={job} onChange={(e) => setJob(e.target.value)} /></div>
             <div className="field"><label htmlFor="pc-dept">Department</label><input className="input" id="pc-dept" maxLength={100} value={dept} onChange={(e) => setDept(e.target.value)} /></div>
           </div>
+        </FormSection>
+        <FormSection n={2} title="Engagement" note="Who they work for, who answers for them here, and until when.">
+          <ContractorFields v={more} set={(p) => { setMore((s) => ({ ...s, ...p })); setBad(null); }} err={bad} />
+          {bad && !bad.field ? <p className="errmsg" role="alert"><Icon name="alert" /><span>{bad.msg}</span></p> : null}
         </FormSection>
         <FormActions><button type="button" className="btn btn-secondary" onClick={() => go("/ws/people")}>Cancel</button><button type="submit" className="btn btn-primary" disabled={busy}>Add contractor</button></FormActions>
       </form></div>

@@ -117,7 +117,8 @@ export const WS_FIELDS: Readonly<Record<string, Readonly<Record<string, FieldDef
     level: text("level", "(w.data ->> 'level')"),
   },
   "access-review": { status: text("status", "(w.data ->> 'status')"), accounts: json("accounts", "(w.data -> 'accounts')") },
-  contractor: { id: text("id", "(w.data ->> 'id')"), name: text("name", "(w.data ->> 'name')") },
+  contractor: { id: text("id", "(w.data ->> 'id')"), name: text("name", "(w.data ->> 'name')"),
+    /** BP-017: whose contractors they are, and one address per person */ sponsorId: text("sponsorId", "(w.data ->> 'sponsorId')"), email: text("email", "(w.data ->> 'email')") },
   delegation: {
     fromId: text("fromId", "(w.data ->> 'fromId')"),
     toId: text("toId", "(w.data ->> 'toId')"),
@@ -138,6 +139,7 @@ export const WS_FIELDS: Readonly<Record<string, Readonly<Record<string, FieldDef
   },
   evidence: {
     controls: json("controls", "(w.data -> 'controls')"), reviewStatus: textAt("review", "status", "(w.data -> 'review' ->> 'status')"),
+    /** BP-019: evidence waiting for one person's review */ reviewerId: textAt("reviewer", "userId", "(w.data -> 'reviewer' ->> 'userId')"),
     /* paging phase 2: the evidence register's query (ws/query.ts "evidence"); `rowId` is an external auditor's shared ids */
     rowId: rowId("w.id"), id: text("id", "(w.data ->> 'id')"), name: text("name", "(w.data ->> 'name')"), type: text("type", "(w.data ->> 'type')"), by: text("by", "(w.data ->> 'by')"),
   },

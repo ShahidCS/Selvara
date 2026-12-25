@@ -75,7 +75,7 @@ export function wsRoute(h: WsHelpers, mod: string | null, fn: WsHandler, opts: {
       return out;
     }
     catch (e) {
-      if (e instanceof WsRefused) return err(e.status, e.message);
+      if (e instanceof WsRefused) return e.answer ?? err(e.status, e.message);
       if (e instanceof WsConflict) return err(409, e.message);
       throw e;
     }

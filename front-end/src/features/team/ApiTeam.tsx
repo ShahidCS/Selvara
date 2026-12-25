@@ -23,6 +23,7 @@ import { TimeZoneSetting } from "./TimeZoneSetting";
 import { useRoute } from "@/lib/route";
 import { JoinRequests } from "./JoinRequests";
 import { Governance } from "./Governance";
+import { openResume, openSuspend } from "./suspend";
 import { Duties } from "./Duties";
 
 /* Team & Rules in production (NEXT_PUBLIC_API_MODE=http): only what the server holds for the session's company. Members and requests to join
@@ -52,7 +53,7 @@ export function ApiTeam() {
       <div className="card">
         <div className="c-head" style={{ padding: "0 8px" }}><div className="tabs" role="tablist" aria-label="Team and rules" data-tour="team-views">{VIEWS.map((x) => <button key={x[0]} className="tab" role="tab" data-tour={x[0] === "requests" ? "team-approvals" : TAB_TOUR[x[0]]} aria-selected={view === x[0]} onClick={() => setV(x[0])}>{x[1]}</button>)}</div></div>
         <div className={`c-body ${view === "members" ? "flush" : ""} scroll`} style={view === "members" ? { padding: 0 } : undefined} data-tour="team-body">
-          {view === "members" ? <Members /> : view === "invitations" ? <Invitations /> : view === "requests" ? <RequestsTable id="team-requests-api" load={svc.listApprovals} decide={svc.decideRequest} exportAs={exportReq} note="Granting or inviting an admin, owner or Billing admin, adding Compliance Lead, Risk Committee member or Internal Auditor, and transferring the Company Owner role, need a second admin. Nobody approves their own request or a request about themselves. With no second admin, Selvara platform staff decide people requests (they see the request only). A request expires after 72 hours." /> : view === "signin" ? <SignIn /> : view === "sso" ? <><ApiSsoDomains /><ApiSsoConnection /></> : view === "scim" ? <ApiScimProvisioning /> : view === "retention" ? <ApiRetention /> : view === "uploads" ? <UploadLimit manage /> : view === "exports" ? <ExportPermissions manage /> : view === "vendors" ? <VendorRules manage /> : view === "policies" ? <PolicyWindow manage /> : view === "duties" ? <Duties /> : view === "governance" ? <GovernanceView /> : view === "timezone" ? <TimeZoneSetting manage /> : <ApiSupportAccess />}
+          {view === "members" ? <Members /> : view === "invitations" ? <Invitations /> : view === "requests" ? <RequestsTable id="team-requests-api" load={svc.listApprovals} decide={svc.decideRequest} exportAs={exportReq} note="Granting or inviting an admin, owner or Billing admin, adding Compliance Lead, Risk Committee member or Internal Auditor, transferring the Company Owner role, and resuming a suspended person with privileged access, need a second admin. Nobody approves their own request or a request about themselves. With no second admin, Selvara platform staff decide people requests (they see the request only). A request expires after 72 hours." /> : view === "signin" ? <SignIn /> : view === "sso" ? <><ApiSsoDomains /><ApiSsoConnection /></> : view === "scim" ? <ApiScimProvisioning /> : view === "retention" ? <ApiRetention /> : view === "uploads" ? <UploadLimit manage /> : view === "exports" ? <ExportPermissions manage /> : view === "vendors" ? <VendorRules manage /> : view === "policies" ? <PolicyWindow manage /> : view === "duties" ? <Duties /> : view === "governance" ? <GovernanceView /> : view === "timezone" ? <TimeZoneSetting manage /> : <ApiSupportAccess />}
         </div>
       </div>
     </Page>
@@ -78,13 +79,14 @@ function Members() {
     { key: "email", header: "Work email", value: (m) => m.email, render: (m) => m.email },
     { key: "role", header: "Workspace role", value: (m) => roleName(m.role), render: (m) => roleName(m.role) },
     { key: "ownership", header: "Ownership", width: 120, value: (m) => (m.designation ? DESIGNATION_LABEL[m.designation] : ""), render: (m) => (m.designation ? <Chip cls={m.designation === "owner" ? "ok" : "info"} icon="shieldcheck">{m.designation === "owner" ? "Owner" : "Deputy"}</Chip> : <span style={{ color: "var(--muted)" }} aria-label="None">–</span>) },
-    { key: "status", header: "Status", value: (m) => m.status, render: (m) => (m.status === "Pending" ? <Chip cls="warn" icon="clock">Pending</Chip> : <StatusChip s={m.status} />) },
+    { key: "status", header: "Status", value: (m) => m.status, render: (m) => (m.status === "Pending" ? <Chip cls="warn" icon="clock">Pending</Chip> : m.suspended ? <span title={`Since ${utc(m.suspended.at)}: ${m.suspended.reason}`}><StatusChip s="Suspended" /></span> : <StatusChip s={m.status} />) },
     { key: "since", header: "Since", value: (m) => m.since, render: (m) => <span className="num">{utc(m.since)}</span> },
     { key: "manager", header: "Manager", value: (m) => nameOf(m.manager), render: (m) => (m.manager ? nameOf(m.manager) : <span style={{ color: "var(--muted)" }}>None</span>) },
-    { key: "act", header: "Actions", render: (m) => (m.status !== "Active" ? null : (
+    { key: "act", header: "Actions", render: (m) => (m.status === "Suspended" ? <RowActions of={m.name} actions={[{ label: "Resume", icon: "play", name: `Resume: ${m.name}`, run: () => openResume(L, { ...m, reason: m.suspended?.reason }) }]} /> : m.status !== "Active" ? null : (
       <RowActions of={m.name} actions={[
         ...(!m.me ? [{ label: "Change role", icon: "edit" as const, name: `Change role: ${m.name}`, run: () => L.openModal("Change role", (close) => <RoleForm m={m} close={close} />) }] : []),
         ...(managerBlock(facts, m.id, null) ? [] : [{ label: "Set manager", icon: "users" as const, name: `Set manager: ${m.name}`, run: () => L.openModal("Set manager", (close) => <ManagerForm m={m} members={rows ?? []} close={close} />) }]),
+        ...(!m.me ? [{ label: "Suspend", icon: "pause" as const, name: `Suspend: ${m.name}`, whyNot: m.designation === "owner" ? "The Company Owner cannot be suspended. Transfer the role first." : null, run: () => openSuspend(L, m) }] : []),
       ]} />)) },
   ];
   return (

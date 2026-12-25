@@ -325,6 +325,20 @@ export function reassignRequest(id: string, to: ErPerson | null, reason: string,
     bumpData(); return { assignee: to.name, status: x.status };
   }, () => wsPost<{ assignee: string; status: string }>(`/ws/evidence-requests/${enc(id)}/reassign`, { assigneeId: to?.id, reason, ...(due ? { due } : {}) }));
 }
+/** BP-019, demonstration: the requests a person still has to answer (a submitted one is with its reviewer). */
+export const requestsWith = (name: string): EvRequest[] => ((DATA as any).evidenceRequests as EvRequest[]).filter((x) => ["Open", "Rejected", "Overdue"].includes(x.status) && isSamePerson(x.assignee, name));
+/** Reassigned when the person is offboarded, as server/ws/offboardWork.ts does it; one the new person asked for themselves stays for its requester to reassign. */
+export function reassignRequestsOf(from: string, to: string): number {
+  let n = 0;
+  for (const x of requestsWith(from)) {
+    if (isSamePerson(x.requester, to) || coOf(x, to)) { notifyDemo(x.requester, `${from} was offboarded and cannot answer ${x.title}. Reassign the request to someone else.`, erPath(x.id)); continue; }
+    for (const f of x.drafts) dropDemoFile(f.localId); x.drafts = []; x.assignee = to; x.notified = { reminder: null, overdue: x.notified?.overdue ?? null };
+    x.events.push({ status: "Reassigned", at: isoNow(), by: me().name, note: `${from} → ${to}: ${from} was offboarded` }); n++;
+    wsLog("evidence.request.reassigned", `${x.id}: ${from} → ${to} by ${me().name}; due ${x.due}; reason: offboarding`, "Control");
+    notifyDemo(to, `${x.title}, due ${x.due}, is now yours to answer: ${from} was offboarded.`, erPath(x.id));
+  }
+  return n;
+}
 export function cancelRequest(id: string, reason: string) {
   return viaApi(() => {
     const x = need(id); const why = whyCannot(x, "cancel"); if (why) throw new SodError(why);

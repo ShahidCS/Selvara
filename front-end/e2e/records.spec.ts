@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { gotoModule, nextPush, openAs } from "./helpers";
+import { gotoModule, nextPush, openAs, pickOption } from "./helpers";
 
 /* Wave B: issues and controls are record pages; create, edit and request-exception are form pages. Short decisions stay dialogs. */
 test("issue: create on its own page, land on the record, add a task, move status, edit; only an untouched issue is deleted, with a reason", async ({ browser }, ti) => {
@@ -210,6 +210,13 @@ test("people: add a contractor on its own page, open the person page, offboardin
   await expect(p.locator("#pc-err")).toContainText("Name is required.");
   await p.getByLabel(/^Full name/).fill("Jordan Reyes");
   await p.getByLabel("Role").fill("Security consultant");
+  // BP-017: who they work for, how to reach them, who sponsors them and until when
+  await p.getByRole("button", { name: "Add contractor" }).last().click();
+  await expect(p.locator("#pc-derr")).toBeVisible();
+  await p.getByLabel(/^Work email/).fill("jordan.reyes@partner.example");
+  await p.locator("#pc-company").fill("Partner Consulting");
+  await pickOption(p, /^Sponsor/, /^Owen Hart/);
+  await p.getByLabel(/^End date/).fill(new Date(Date.now() + 90 * 86_400_000).toISOString().slice(0, 10));
   await p.getByRole("button", { name: "Add contractor" }).last().click();
   await expect(p).toHaveURL(/\/ws\/people\/[^/]+$/);
   await expect(p.getByRole("heading", { level: 1, name: "Jordan Reyes" })).toBeVisible();

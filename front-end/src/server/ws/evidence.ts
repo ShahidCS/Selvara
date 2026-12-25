@@ -61,7 +61,7 @@ async function controlLinks(t: WsTx, v: unknown): Promise<string[] | undefined> 
 /** The four-eyes kinds the evidence register sweeps before it reads (its data route, and an export's read: ws/query.ts). */
 export const DEL = ["evidence.delete"];
 const kb = (n: number) => `${Math.max(1, Math.round(n / 1024))} KB`;
-const contributors = (e: Evidence) => new Set([e.byId, ...e.history.map((h) => h.byId), ...e.attachments.map((a) => a.byId)].filter(Boolean));
+export const contributors = (e: Evidence) => new Set([e.byId, ...e.history.map((h) => h.byId), ...e.attachments.map((a) => a.byId)].filter(Boolean));
 async function item(t: WsTx, id: string) { return (await t.get<Evidence>("evidence", id)) ?? missing("Evidence"); }
 /** The company's retention settings for control evidence (Team & Rules › Data retention): whether a legal hold covers it, and its period. */
 async function evidenceRetention(d: Deps, tenantId: string, actorId: string) {

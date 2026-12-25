@@ -21,6 +21,7 @@ import { flagGovernanceChange } from "./ws/audits";
 import { managerBlock } from "@/lib/managers";
 import { approvalSeatRefusal, seatRefusal } from "./seats";
 import { seatCounts } from "@/lib/seats";
+import { SUSPENDED_INVITE_MSG } from "@/lib/suspension";
 import { approvalBlock, normaliseName, INVITE_TTL_H, grantNeedsSecondAdmin, isAssignableRole, nameBlock, reasonBlock, ROLE_LABEL, ROLE_REQUEST_TTL_H, roleChangeBlock, roleChangeNeedsSecondAdmin, secondAdminBlock, deputyBlock, transferBlock, OWNER_KEEPS_ADMIN, PLATFORM_APPROVER, isAssisted, isAssistedSetting, DESIGNATION_LABEL, NEED_SECOND_ADMIN } from "@/lib/rules";
 import { isEmail } from "@/lib/security";
 import { domainAllowed, parseJoinDomains } from "@/lib/emailDomains";
@@ -49,13 +50,15 @@ import { logFailure, logSecurityEvent, logSignInRefused, PasswordRefused, passwo
 import { createHmac } from "node:crypto";
 import { guardBody, ResponseLeak } from "./responseGuard";
 import { CSP_PER_HOUR, rawReports, reduceReport } from "./cspReport";
-import type { Company, Lockout, Log, Outcome } from "./directory";
+import { refuse as decisionRefusal, type Company, type Lockout, type Log, type Outcome } from "./directory";
 import type { Deps, Profile, SessionRow } from "./types";
 import { cronPurge } from "./purge";
 import { breakGlassUsed, endUncoveredSessions, enforceBlock, SSO_REQUIRED, ssoRequirement } from "./sso/enforce";
 import { begin as ssoBegin, clearCookie as ssoClear, connectionOf, identityBlock, noteAdminSignIn, personOf as ssoPersonOf, recordTest, returned as ssoReturned, trustsIdpMfa } from "./sso/connection";
 import { recordRanOut, sweepTeam } from "./expiry";
 import { noticeRoutes } from "./notices";
+import { confirmGate } from "./ws/decisionGate";
+import { ACCESS_CHANGE_STEP_UP_MSG, APPROVE_STEP_UP_MSG, approvalNeedsStepUp, approvePurpose, dutyPurpose, rolePurpose } from "@/lib/privilegedRequests";
 import { cronReminders } from "./ws/evidenceRequests";
 import { cronTick, jobsReady } from "./scheduler";
 import { companyZone, userZone, zoneOf } from "./ws/timezone";
@@ -848,7 +851,8 @@ const switchCompany = signed(async (d, r, { s: me, p, a }) => {
 type AdminCtx = Ctx & { company: Company };
 const admin = (h: (d: Deps, r: Req, c: AdminCtx) => Promise<Res>) => signed(async (d, r, c) => (c.a.role === "admin" && !c.a.platform && c.a.company ? h(d, r, { ...c, company: c.a.company }) : err(403, "Not permitted.")));
 const memberList = admin(async (d, _r, { p: me, company }) => ok((await d.dir.members(company.id, me.id)).filter((m) => m.status !== "Removed")
-  .map((m) => ({ id: m.userId, name: m.person, email: m.email, role: m.role, status: m.status, since: m.since, me: m.userId === me.id, designation: m.designation ?? null, manager: m.manager ?? null }))));
+  .map((m) => ({ id: m.userId, name: m.person, email: m.email, role: m.role, status: m.status, since: m.since, me: m.userId === me.id, designation: m.designation ?? null, manager: m.manager ?? null,
+    ...(m.status === "Suspended" ? { suspended: { at: m.decidedAt ?? m.since, reason: m.reason ?? "" } } : {}) }))));
 /** Pending requests to join. EDGE-20: each says when it looks like the same mailbox as a request this company rejected or a member it removed
  *  (aliasMatch.ts); the admin decides, with a reason. */
 const joinList = admin(async (d, _r, { p: me, company }) => ok(await Promise.all((await d.dir.members(company.id, me.id, "Pending")).map(async (x) => {
@@ -1055,14 +1059,15 @@ const roleChange = admin(async (d, r, c) => {
   if (why) return err(id === me.id ? 403 : isAssignableRole(to) ? 409 : 400, why);
   if (m.role === "admin" && to !== "admin" && (await d.dir.designations(company.id, me.id)).owner === id) return err(409, OWNER_KEEPS_ADMIN);
   if (!seatCounts(m.role)) { const full = await seatRefusal(d, company.id, me.id, to); if (full) return err(409, full); } // gap G4: an outside role taking a seat
-  if (!roleChangeNeedsSecondAdmin(m.role, to)) {
+  // Decision 4 (2026-12-17): with no eligible second admin, Selvara platform staff decide this people decision (platform-assisted approval)
+  // Grants only: taking admin away from the only other admin through the platform would let one admin push out the other.
+  const needsSecond = roleChangeNeedsSecondAdmin(m.role, to); const none = needsSecond ? secondAdminBlock(admins.filter((x) => x !== me.id && x !== id).length) : null;
+  if (none && !grantNeedsSecondAdmin(to)) return err(409, none);
+  const confirm = await confirmGate(d, r, c, rolePurpose(id, to), ACCESS_CHANGE_STEP_UP_MSG); if (confirm) return confirm; // BP-029
+  if (!needsSecond) {
     const done = await d.dir.setRole(company.id, me.id, id, m.role, to, d.now(), entry(d, r, actorOf(me, c.a), "member.role.changed", `${who.person}: ${m.role} → ${to}`));
     return done ? ok({ pending: false }) : err(409, "The member's role changed meanwhile, or no admin would remain. Reload and try again.");
   }
-  // Decision 4 (2026-12-17): with no eligible second admin, Selvara platform staff decide this people decision (platform-assisted approval)
-  // Grants only: taking admin away from the only other admin through the platform would let one admin push out the other.
-  const none = secondAdminBlock(admins.filter((x) => x !== me.id && x !== id).length);
-  if (none && !grantNeedsSecondAdmin(to)) return err(409, none);
   const assisted = !!none;
   const title = grantNeedsSecondAdmin(to) ? `Grant ${to} to ${who.person}` : `Change ${who.person} from ${m.role} to ${to}`;
   const ap = await d.dir.requestApproval(company.id, me.id, { kind: "team-role", title, subject: id, payload: { userId: id, name: who.person, from: m.role, to }, needs: 1, approverRoles: assisted ? [PLATFORM_APPROVER] : ["admin"], forbid: [id], ttlMs: ROLE_REQUEST_TTL_H * HOUR },
@@ -1092,7 +1097,10 @@ const approvalDecide = admin(async (d, r, c) => {
     ap = (await d.dir.approvals(c.company.id, c.p.id)).find((x) => x.id === id);
     enforcing = ap?.kind === SETTING_KIND && ap.payload.key === "sso.enforce" && ap.payload.to !== "off";
     if (enforcing) { const b = await enforceBlock(d, c.company.id, r.ip); if (b) return err(409, b); }
-    if (ap) { const full = await approvalSeatRefusal(d, c.company.id, c.p.id, ap.kind, ap.payload); if (full) return err(409, full); } // the plan's seats, again
+    if (!ap) return err(404, "Request not found."); // not among the requests Team lists: its kind is not known, so it is not approved
+    const full = await approvalSeatRefusal(d, c.company.id, c.p.id, ap.kind, ap.payload); if (full) return err(409, full); // the plan's seats, again
+    // BP-029: once this person may decide it, a privileged request needs a fresh authenticator code or passkey for exactly this request
+    if (approvalNeedsStepUp(ap.kind) && !decisionRefusal(ap, actor, d.now())) { const confirm = await confirmGate(d, r, c, approvePurpose(ap.id), APPROVE_STEP_UP_MSG); if (confirm) return confirm; }
   }
   const o = await d.dir.decideApproval(c.company.id, actor, id, decision === "approve", why, d.now(), logFor(d, r, c));
   if (o.ok && enforcing) await endUncoveredSessions(d, c.company.id, r.ip); // gap G2: password sessions of the people now covered end
@@ -1111,7 +1119,9 @@ const inviteCreate = admin(async (d, r, c) => {
   if (!isEmail(email)) return err(400, "Enter a valid email address.");
   if (!isAssignableRole(role)) return err(400, "Choose a valid role.");
   const ex = await d.store.profileByEmail(email);
-  if (ex && (await d.dir.membership(company.id, ex.id))?.status === "Active") return err(409, "That person is already a member.");
+  const had = ex ? (await d.dir.membership(company.id, ex.id))?.status : null;
+  if (had === "Active") return err(409, "That person is already a member.");
+  if (had === "Suspended") return err(409, SUSPENDED_INVITE_MSG); // BP-028: an invitation never ends a suspension
   if ((await d.dir.pendingApproval(company.id, me.id, "team-invite", email, now)) || (await d.dir.invitations(company.id, me.id)).some((i) => i.email === email && i.status === "Pending" && i.expiresAt > now))
     return err(409, "An invitation for this email is already pending.");
   const full = await seatRefusal(d, company.id, me.id, role); if (full) return err(409, full); // gap G4: the plan's seats
@@ -1275,15 +1285,19 @@ const dutyChange = admin(async (d, r, c) => {
   const block = dutyChangeBlock({ self: id === me.id, role: m.role, duty, on, stored, tier, pending: await d.dir.pendingApproval(company.id, me.id, DUTY_KIND, id, now) });
   if (block) return err(id === me.id ? 403 : isDuty(duty) ? 409 : 400, block);
   const label = DUTY_LABEL[duty as keyof typeof DUTY_LABEL];
-  if (!on || !dutyNeedsSecondAdmin(duty as never)) {
+  const needsSecond = on && dutyNeedsSecondAdmin(duty as never);
+  if (needsSecond) {
+    const short = reasonBlock(reason); if (short) return err(400, short);
+    if (!(await secondAdmin(d, company.id, me.id, [id]))) return err(409, `Adding ${label} needs a second Company Admin to approve it, and your company has none. Duties are never decided by Selvara staff.`);
+  }
+  const confirm = await confirmGate(d, r, c, dutyPurpose(id, duty, on), ACCESS_CHANGE_STEP_UP_MSG); if (confirm) return confirm; // BP-029
+  if (!needsSecond) {
     const next = on ? [...stored, duty] : stored.filter((x) => x !== duty);
     const done = await d.dir.setDuties(company.id, me.id, id, stored, next, now, entry(d, r, actorOf(me, c.a), on ? "member.duty.granted" : "member.duty.removed", `${m.person}: ${label}${reason ? `; reason: ${reason}` : ""}`));
     if (!done) return err(409, "The member's duties changed meanwhile. Reload and try again.");
     await notify(d, id, on ? `${me.person} gave you the ${label} duty in ${company.name}.` : `${me.person} took the ${label} duty away from you in ${company.name}.`);
     return ok({ pending: false });
   }
-  const short = reasonBlock(reason); if (short) return err(400, short);
-  if (!(await secondAdmin(d, company.id, me.id, [id]))) return err(409, `Adding ${label} needs a second Company Admin to approve it, and your company has none. Duties are never decided by Selvara staff.`);
   const title = `Give ${label} to ${m.person}`;
   const ap = await d.dir.requestApproval(company.id, me.id, { kind: DUTY_KIND, title, subject: id, payload: { userId: id, name: m.person, duty, reason }, needs: 1, approverRoles: ["admin"], forbid: [id], ttlMs: ROLE_REQUEST_TTL_H * HOUR },
     now, entry(d, r, actorOf(me, c.a), "approval.team-duty.requested", `${title}; reason: ${reason}`));

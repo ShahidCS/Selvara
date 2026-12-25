@@ -1,4 +1,4 @@
-import { Chip, DataTable, Icon, IconAction, Page, StatusChip, Table, type DTColumn, Avatar } from "@/components/ui";
+import { Chip, DataTable, Icon, Page, RowActions, StatusChip, Table, type DTColumn, Avatar } from "@/components/ui";
 import { RulesTab } from "./RulesTab";
 import { RetentionTab } from "./RetentionTab";
 import { JoinRequests } from "./JoinRequests";
@@ -22,6 +22,7 @@ import { ApproverForm, ChangeRoleForm } from "./TeamForms";
 import { askReason } from "@/components/kit/ReasonDialog";
 import { InviteFormPage } from "./InviteFormPage";
 import { SettingsTab } from "./SettingsTab";
+import { openResume, openSuspend } from "./suspend";
 import { ExportPermissions } from "./ExportPermissions";
 import { VendorRules } from "./VendorRules";
 import { PolicyWindow } from "./PolicyWindow";
@@ -67,10 +68,12 @@ function TeamTabs() {
     { key: "role", header: "Workspace role", value: (p) => memberRole(p), render: (p) => memberRole(p) },
     { key: "ownership", header: "Ownership", width: 120, value: (p) => { const d = demoDesignation(p); return d ? DESIGNATION_LABEL[d] : ""; }, render: (p) => { const d = demoDesignation(p); return d ? <Chip cls={d === "owner" ? "ok" : "info"} icon="shieldcheck">{OWNERSHIP_SHORT[d]}</Chip> : NONE; } },
     { key: "mfa", header: "MFA", width: 120, value: (p) => (p.mfa ? "Enrolled" : "No MFA"), render: (p) => (p.mfa ? <Chip cls="ok" icon="check">Enrolled</Chip> : <Chip cls="neutral" icon="dot">No MFA</Chip>) },
-    { key: "status", header: "Status", width: 110, value: () => "Active", render: () => <StatusChip s="Active" /> },
+    { key: "status", header: "Status", width: 110, value: (p) => (p.suspended ? "Suspended" : "Active"), render: (p) => <StatusChip s={p.suspended ? "Suspended" : "Active"} /> },
     { key: "act", header: "Actions", align: "end", locked: true, render: (p) => (manage ? (sodReason("nobody changes their own role", p.name)
       ? <span style={{ color: "var(--muted)", fontSize: "var(--type-caption-size)", whiteSpace: "nowrap" }}>You<span className="vh">: another admin changes your role</span></span>
-      : <IconAction sm icon="access" label="Change role" name={`Change role of ${p.name}`} onClick={() => L.openModal("Change role", (close) => <ChangeRoleForm personId={p.id} close={close} />)} />) : null) },
+      : p.suspended ? <RowActions of={p.name} actions={[{ label: "Resume", icon: "play", name: `Resume: ${p.name}`, run: () => openResume(L, { id: p.id, name: p.name, reason: p.suspended.reason }) }]} />
+      : <RowActions of={p.name} actions={[{ label: "Change role", icon: "access", name: `Change role of ${p.name}`, run: () => L.openModal("Change role", (close) => <ChangeRoleForm personId={p.id} close={close} />) },
+        { label: "Suspend", icon: "pause", name: `Suspend: ${p.name}`, whyNot: demoDesignation(p) === "owner" ? "The Company Owner cannot be suspended. Transfer the role first." : null, run: () => openSuspend(L, p) }]} />) : null) },
   ];
   const spaces: [string, string][] = [["ws", "Company"], ["admin", "Admin Console"]];
   return (

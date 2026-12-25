@@ -2,7 +2,7 @@
    a passkey, for one action. Used by the sensitive exports (TableExport.tsx, the audit log) and, WS1, by starting, extending and ending a
    delegation. The server decides (server/stepup.ts): the token it returns is bound to this session, this person and this action, works once
    and lapses after 5 minutes. Someone with neither factor is sent to Your account › Security to add one. */
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Icon } from "@/components/ui";
 import Link from "next/link";
 import { DemoCodeNotice } from "@/components/kit/DemoCodeNotice";
@@ -38,7 +38,18 @@ export async function withStepUp<T>(L: LayerApi, purpose: string, copy: StepUpCo
   }
 }
 
-function StepUpForm({ purpose, copy, done, gone }: { purpose: string; copy: StepUpCopy; done: (token: string | null) => void; gone: () => void }) {
+/** BP-029: what the prompt says for a privileged approval and for a role or duty change. */
+export const APPROVE_STEP_UP_COPY: StepUpCopy = {
+  intro: "This request changes access, a key or a safeguard. Confirm it's you to approve it: the confirmation works once, for this request only, within 5 minutes.",
+  demo: "Demo accounts have no authenticator app. Your code for this approval:", confirm: "Confirm and approve",
+};
+export const ACCESS_STEP_UP_COPY: StepUpCopy = {
+  intro: "This changes what someone can do in Selvara. Confirm it's you to continue: the confirmation works once, for this change only, within 5 minutes.",
+  demo: "Demo accounts have no authenticator app. Your code for this change:", confirm: "Confirm and continue",
+};
+
+/** `Foot`: where the buttons go; the dialog's fixed footer, or (StepUp.tsx IdentityHost, over an open dialog) the end of the form. */
+export function StepUpForm({ purpose, copy, done, gone, Foot = LayerFoot }: { purpose: string; copy: StepUpCopy; done: (token: string | null) => void; gone: () => void; Foot?: (p: { children: ReactNode }) => ReactNode }) {
   const [opt, setOpt] = useState<StepUpOptions | null>(null); const [noFactor, setNoFactor] = useState(""); const [loadErr, setLoadErr] = useState("");
   const [pw, setPw] = useState(""); const [code, setCode] = useState(""); const [err, setErr] = useState(""); const [busy, setBusy] = useState(false);
   const goneRef = useRef(gone); goneRef.current = gone; // eslint-disable-line react-hooks/refs -- the latest callback for the unmount below
@@ -71,7 +82,7 @@ function StepUpForm({ purpose, copy, done, gone }: { purpose: string; copy: Step
   if (noFactor) return (
     <div data-testid="step-up-no-factor">
       <p role="alert" style={{ margin: 0 }}>{noFactor}</p>
-      <LayerFoot><Link className="btn btn-primary" href={SECURITY_PATH}>Go to Your account › Security</Link></LayerFoot>
+      <Foot><Link className="btn btn-primary" href={SECURITY_PATH} data-focus onClick={() => done(null)}>Go to Your account › Security</Link></Foot>
     </div>
   );
   if (loadErr) return <p className="errmsg errmsg-inherit" role="alert" style={{ margin: 0 }}><Icon name="alert" /><span>{loadErr}</span></p>;
@@ -88,11 +99,11 @@ function StepUpForm({ purpose, copy, done, gone }: { purpose: string; copy: Step
         </>
       ) : null}
       <p className="field help errmsg" id="su-x-err" role="alert" style={{ display: err ? "flex" : "none" }}><Icon name="alert" /><span>{err}</span></p>
-      <LayerFoot>
+      <Foot>
         <button type="button" className="btn btn-secondary" onClick={() => done(null)}>Cancel</button>
         {opt.passkey && passkeysSupported() ? <button type="button" className="btn btn-secondary" disabled={busy} onClick={withPasskey}>Use a passkey</button> : null}
         {opt.totp ? <button type="button" className="btn btn-primary" disabled={busy} onClick={(e) => withCode(e as unknown as React.FormEvent)}>{copy.confirm}</button> : null}
-      </LayerFoot>
+      </Foot>
     </form>
   );
 }

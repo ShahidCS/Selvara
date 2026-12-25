@@ -13,6 +13,7 @@ import { MFA_RESET_KIND, requestContactMfaReset } from "@/features/vendors/servi
 import { BILLING_STOPPED, dueCustomers, invoiceAction, issueInvoices } from "@/features/billing/services/billing-admin";
 import { decide } from "@/services/sodApprovals";
 import { ClosingBanner, closingText } from "@/components/kit/ClosingBanner";
+import "./demoConfirm";
 
 /* The approved follow-ups of security batch 4 in the browser: the closing banner (from the server's session), and the demonstration build's
    mirror of the vendor contact's authenticator reset (four eyes) and of the billing stop for a closing company. Synthetic data only. */

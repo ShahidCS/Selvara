@@ -1,10 +1,53 @@
 /* Production step-up: when the server asks for a recently confirmed password (MFA resets, offboarding), this prompt asks for it, confirms it
    with the server (POST /api/me/reauth) and lets the change go through once. The password is sent only to the server, never kept. */
-import { useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { Icon } from "@/components/ui";
+import { ACCESS_STEP_UP_COPY, APPROVE_STEP_UP_COPY, StepUpForm } from "@/components/kit/StepUpPrompt";
+import { onStepUpNeeded } from "@/services/http";
 import { reauthenticate } from "@/services/authApi";
 import { apiMessage } from "@/components/kit/serverRequests";
 import { stepUp } from "@/services/ws";
+
+const OVER = { position: "fixed", inset: 0, background: "rgba(0,0,0,.45)", display: "grid", placeItems: "center", zIndex: 1000, padding: 16 } as const;
+const InlineFoot = ({ children }: { children: ReactNode }) => <div className="btngrp" style={{ display: "flex", flexWrap: "wrap", justifyContent: "flex-end", gap: 8, marginTop: 12 }}>{children}</div>;
+/** BP-029: "Confirm it's you" for a privileged approval or a role or duty change, over whatever dialog sent it, so what was written there
+ *  stays. The API client (services/http.ts) opens it when the server asks; the demonstration opens it through services/identity.ts. */
+export function IdentityHost() {
+  const [ask, setAsk] = useState<{ purpose: string; answer: (token: string | null) => void } | null>(null);
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    onStepUpNeeded((purpose) => new Promise((resolve) => setAsk((was) => { was?.answer(null); return { purpose, answer: resolve }; })));
+    return () => onStepUpNeeded(null);
+  }, []);
+  useEffect(() => {
+    if (!ask) return;
+    const before = document.activeElement as HTMLElement | null;
+    // the form's first field appears once the ways to confirm are known; until then the dialog itself holds the focus
+    box.current?.focus();
+    const seen = new MutationObserver(() => { const f = box.current?.querySelector<HTMLElement>("input,[data-focus]"); if (f && document.activeElement === box.current) f.focus(); });
+    if (box.current) seen.observe(box.current, { childList: true, subtree: true });
+    // before the dialog underneath (LayerProvider) sees them: Escape cancels only this prompt, and Tab stays in it
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") { e.preventDefault(); e.stopImmediatePropagation(); ask.answer(null); setAsk(null); return; }
+      if (e.key !== "Tab" || !box.current) return;
+      const items = [...box.current.querySelectorAll<HTMLElement>("a[href],button:not([disabled]),input:not([disabled])")]; const at = items.indexOf(document.activeElement as HTMLElement);
+      e.stopImmediatePropagation();
+      if (!items.length || (e.shiftKey ? at <= 0 : at === items.length - 1 || at < 0)) { e.preventDefault(); items[e.shiftKey ? items.length - 1 : 0]?.focus(); }
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => { seen.disconnect(); window.removeEventListener("keydown", onKey, true); before?.focus?.(); };
+  }, [ask]);
+  if (!ask) return null;
+  const done = (token: string | null) => { ask.answer(token); setAsk(null); };
+  return (
+    <div style={OVER}>
+      <div ref={box} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby="ih-title" className="card" style={{ width: "min(440px, 100%)", padding: 20 }}>
+        <h3 id="ih-title" style={{ margin: "0 0 8px" }}>Confirm it&apos;s you</h3>
+        <StepUpForm key={ask.purpose} purpose={ask.purpose} copy={ask.purpose.startsWith("approve:") ? APPROVE_STEP_UP_COPY : ACCESS_STEP_UP_COPY} done={done} gone={() => ask.answer(null)} Foot={InlineFoot} />
+      </div>
+    </div>
+  );
+}
 
 export function StepUpHost() {
   const answer = useSyncExternalStore(stepUp.subscribe, () => stepUp.get().answer, () => null);
@@ -16,7 +59,7 @@ export function StepUpHost() {
     try { await reauthenticate(pw); done(true); } catch (x) { setErr(apiMessage(x, "Could not confirm your password.")); setBusy(false); }
   };
   return (
-    <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,.45)", display: "grid", placeItems: "center", zIndex: 1000, padding: 16 }}>
+    <div style={OVER}>
       <form role="dialog" aria-modal="true" aria-labelledby="su-title" onSubmit={confirm} className="card" style={{ width: "min(420px, 100%)", padding: 20 }}>
         <h3 id="su-title" style={{ margin: "0 0 8px" }}>Confirm your password</h3>
         <p style={{ margin: "0 0 12px", lineHeight: "var(--type-body-md-lh)" }}>This change affects someone&apos;s access. Confirm your password to continue; it stays confirmed for a few minutes.</p>

@@ -3,8 +3,8 @@
  * The real API MUST enforce who may approve/deny (not the requester), who may review, and write the audit entry itself.
  * Creating a request lives in features/work/RequestModals.tsx (AccessRequestForm, shared with My Work). */
 import { DATA } from "@/lib/data";
-import { decideApproval, registerKind, settle } from "@/lib/approvalFlow";
-import { requestApproval } from "@/lib/approvals";
+import { decideApproval, registerKind, settle, whyCannotDecide } from "@/lib/approvalFlow";
+import { approvals, requestApproval } from "@/lib/approvals";
 import { wsLog } from "@/lib/audit";
 import { ACCESS_REQUESTS, ACCESS_REVIEWS } from "@/lib/requests";
 import { clampText } from "@/lib/security";
@@ -15,6 +15,7 @@ import { API_ON } from "@/lib/rbac";
 import { accessRequestBlock } from "@/lib/rulesWs";
 import { eligibleApprovers } from "./mfa";
 import { viaApi } from "./http";
+import { demoDecision } from "./identity";
 import { wsPost } from "./ws";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -109,8 +110,8 @@ export function decideRequest(id: string, d: AccessDecision, reason: string) {
     const me = getActor().name;
     if (r.approvalId) { // second stage of a two-approver request
       if (r.firstApprover && isSamePerson(r.firstApprover, me)) throw new SodError("Segregation of duties: a different admin or owner must give the second approval.");
-      decideApproval(r.approvalId, d === "Approved", why);
-      return { user: r.user as string, system: r.system as string, pending: false };
+      const a = approvals.get().list.find((x) => x.id === r.approvalId); const done = { user: r.user as string, system: r.system as string, pending: false };
+      return demoDecision(a, d === "Approved", a ? whyCannotDecide(a) : null, why, () => { decideApproval(String(r.approvalId), d === "Approved", why); return done; });
     }
     if (d === "Denied") {
       r.status = "Denied"; r.decidedBy = me; r.decisionReason = why;

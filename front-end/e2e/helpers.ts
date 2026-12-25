@@ -110,3 +110,13 @@ export async function revokeSeededEngagement(page: Page) {
   await page.getByRole("button", { name: "Revoke access" }).click();
   await expect(page.getByText("Auditor access revoked", { exact: true }).first()).toBeVisible();
 }
+
+/** BP-029: the "Confirm it's you" prompt of a privileged approval, or of a role or duty change, with the demonstration's on-screen code. */
+export async function confirmItsYou(page: Page) {
+  const dlg = page.getByRole("dialog", { name: "Confirm it's you" });
+  await expect(dlg).toBeVisible();
+  const code = (await dlg.locator(".demo-code-value").innerText()).trim();
+  await dlg.getByLabel("Authentication code").fill(code);
+  await dlg.getByRole("button", { name: /^Confirm and (approve|continue)$/ }).click();
+  await expect(dlg).toHaveCount(0);
+}
