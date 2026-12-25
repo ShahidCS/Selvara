@@ -69,8 +69,7 @@ describe("the list, by exclusion", () => {
     for (const k of ORDINARY_KINDS) expect(approvalNeedsStepUp(k)).toBe(false);
   });
   it("the ordinary list is reviewed by hand: a change to it changes this one", () => {
-    expect([...ORDINARY_KINDS].sort()).toEqual(["ai.archive", "ai.guardrail", "control.exception", "evidence.delete", "issue.close", "policy.approve", "policy.emergency", "q.send", "report.distribution", "risk.acceptance.committee", "risk.acceptance.second",
-      "risk.board-evidence", "risk.import", "risk.owner-acceptance", "ropa.retire", "ropa.version", "trust.public-page", "trust.publish", "trust.section-controls", "vendor.gate", "vendor.request.critical", "vendor.tier", "vendor.waiver"]);
+    expect([...ORDINARY_KINDS].sort()).toEqual(["ai.archive", "ai.guardrail", "control.exception", "control.restore", "evidence.delete", "issue.close", "policy.approve", "policy.emergency", "q.publish", "q.send", "report.distribution", "risk.acceptance.committee", "risk.acceptance.second", "risk.board-evidence", "risk.import", "risk.owner-acceptance", "ropa.retire", "ropa.version", "trust.nda", "trust.public-page", "trust.publish", "trust.section-controls", "vendor.gate", "vendor.request.critical", "vendor.tier", "vendor.waiver"]);
     expect(SERVER_KINDS.some((k) => approvalNeedsStepUp(k))).toBe(true);
   });
   it("purposes are valid and name one request or one change", () => {

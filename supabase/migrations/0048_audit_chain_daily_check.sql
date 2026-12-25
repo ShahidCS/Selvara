@@ -1,4 +1,4 @@
--- The daily check of every audit chain (gap BP-032: controls LOG-05 and LOG-14; schema version 49). Run after the migrations before it, in
+-- The daily check of every audit chain (gap BP-032: controls LOG-05 and LOG-14; schema version 48). Run after the migrations before it, in
 -- each project (staging first), BEFORE deploying the code that needs schema 48 (the server refuses an older database: SCHEMA_OUTDATED).
 -- Safe to run more than once, and while the previous release is live: it only adds functions; no table and no existing function changes.
 --

@@ -8,7 +8,7 @@
      that it was repaired or its loss accepted (CHAIN_CLEAR_KIND, admin8.ts): a chain that verifies again proves nothing, because whoever
      rewrote it can make it verify. The next run then verifies it whole. The platform log names the chain and the entry. The company's admins are told once a month at most, without the entry or the reason: neither helps them,
      and both would help whoever changed the log.
-   - In production a day without a signed checkpoint is a failed job too: job 25 makes the day's checkpoint when the purge job did not. */
+   - In production a day without a signed checkpoint is a failed job too: job 27 makes the day's checkpoint when the purge job did not. */
 import type { JobCount } from "@/lib/schedulerRun";
 import { isoDay, listCheckpoints, readCheckpoint, runCheckpoint, verifyHere } from "./checkpoint";
 import { logFailure } from "./errors";

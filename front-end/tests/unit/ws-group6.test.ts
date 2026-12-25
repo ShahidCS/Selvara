@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { COOKIE, type Req, type Res, handle } from "@/server/core";
+import { COOKIE, type Req, type Res } from "@/server/core";
 import { handle } from "./confirmedHandle";
 import type { WsTx } from "@/server/ws/store";
 import { SCHEDULE_REFUSED, scheduleLabel } from "@/lib/customTests";

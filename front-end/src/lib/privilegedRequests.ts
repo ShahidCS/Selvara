@@ -7,9 +7,9 @@
 export const ORDINARY_KINDS: readonly string[] = [
   "policy.approve", "policy.emergency",
   "risk.board-evidence", "risk.import", "risk.acceptance.second", "risk.acceptance.committee", "risk.owner-acceptance",
-  "issue.close", "evidence.delete", "control.exception", "report.distribution",
+  "issue.close", "evidence.delete", "control.exception", "control.restore", "report.distribution",
   "vendor.request.critical", "vendor.gate", "vendor.tier", "vendor.waiver",
-  "trust.publish", "trust.public-page", "trust.section-controls", "q.send",
+  "trust.publish", "trust.public-page", "trust.section-controls", "trust.nda", "q.send", "q.publish",
   "ai.guardrail", "ai.archive", "ropa.version", "ropa.retire",
 ];
 /** Whether approving a request of this kind needs the confirmation (deny by default: an unknown kind does). */

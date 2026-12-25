@@ -1,5 +1,5 @@
 -- The lasting record of each Trust Center NDA acceptance: written once, and deleted at the end of its retention period (gap BP-037; schema
--- version 50). Run after 0047 and any migration numbered between them, in each project (staging first), BEFORE deploying the code that needs
+-- version 49). Run after 0047 and any migration numbered between them, in each project (staging first), BEFORE deploying the code that needs
 -- schema 49 (the server refuses an older database: SCHEMA_OUTDATED). Safe to run more than once, and while the previous release is live: it
 -- replaces functions with the same signatures and adds one trigger; no table changes. The previous release writes no such record; its
 -- retention screens show the new kind by its id at most.
