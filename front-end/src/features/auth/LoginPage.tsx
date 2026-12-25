@@ -3,7 +3,7 @@ import { ENROLL, INVITE, JOIN, MAGIC, SIGN_IN, STEPS } from "./authCopy";
 import { AuthLayout, NextSteps, type AuthContext } from "./AuthLayout";
 import { forgetLayout, initialsOf, pickLayout } from "./authLogic";
 import type { AuthLayoutId } from "./authContent";
-import { MAGIC_SENT, MAGIC_TOKEN_RE } from "@/lib/magicLink";
+import { MAGIC_BAD, MAGIC_SENT, MAGIC_TOKEN_RE } from "@/lib/magicLink";
 import { DemoCodeNotice } from "@/components/kit/DemoCodeNotice";
 import { useRouter } from "next/router";
 import Link from "next/link";
@@ -95,7 +95,7 @@ export function LoginPage({ sso = false }: { sso?: boolean } = {}) {
     router.replace(resumePathFor(opens) ?? landingPath(role, "ws"));
   }, [hydrated, signedIn, hold, role, router, back]);
   const first = magicStep ?? (back && back !== "waiting" && back.kind === "step" ? back.step : null);
-  const toSignIn = () => { setInvite(""); setInviteCtx(null); setMagicStep(null); setMode("signin"); };
+  const toSignIn = () => { setInvite(""); setInviteCtx(null); setMagicStep(null); setBack(null); setMode("signin"); }; // a spent sign-in link or single sign-on step never comes back
   const context: AuthContext = mode === "join" ? (invite ? "invite" : "join") : "signin";
   return (
     <AuthLayout layout={layout} context={context}>
@@ -109,8 +109,8 @@ export function LoginPage({ sso = false }: { sso?: boolean } = {}) {
         : mode === "join" && inviteCtx === "loading" ? <p className="field help" role="status" aria-busy="true">Checking the invitation…</p>
         : mode === "join" && inviteCtx === "invalid" ? <InviteInvalid onBack={toSignIn} />
         : mode === "join" ? <JoinForm invite={invite} ctx={typeof inviteCtx === "object" ? inviteCtx : null} onBack={toSignIn} />
-        : mode === "forgot" ? <ForgotForm onBack={() => setMode("signin")} onOpen={(t) => { setToken(t); setMode("reset"); }} />
-        : <ResetForm token={token} onBack={() => setMode("signin")} />}
+        : mode === "forgot" ? <ForgotForm onBack={toSignIn} onOpen={(t) => { setToken(t); setMode("reset"); }} />
+        : <ResetForm token={token} onBack={toSignIn} />}
       {mode === "join" && inviteCtx !== "loading" && inviteCtx !== "invalid" ? <NextSteps of={invite ? "invite" : "join"} /> : null}
     </AuthLayout>
   );
@@ -139,6 +139,7 @@ function InviteInvalid({ onBack }: { onBack: () => void }) {
 function MagicOpen({ token, onBack, onStep }: { token: string; onBack: () => void; onStep: (s: SignInStep) => void }) {
   const [err, setErr] = useState(""); const [busy, setBusy] = useState(false); const btn = useRef<HTMLButtonElement>(null);
   useEffect(() => { btn.current?.focus(); }, []);
+  const bad = err === MAGIC_BAD; // the server refused the link; anything else (no network, a limit) may pass, and the link may still be unused
   const go = async () => {
     if (busy) return; setBusy(true); setErr("");
     try { onStep(await auth.openMagicLink(token)); } catch (x) { setErr(msg(x, "Could not open the sign-in link.")); setBusy(false); }
@@ -146,10 +147,10 @@ function MagicOpen({ token, onBack, onStep }: { token: string; onBack: () => voi
   return (
     <>
       <StepLabel n={2} label="Sign-in link" />
-      <h1 className="auth-h">{err ? "Sign-in link not valid" : MAGIC.openH}</h1>
-      <p className="sub">{err ? "" : MAGIC.openSub}</p>
+      <h1 className="auth-h">{bad ? "Sign-in link not valid" : MAGIC.openH}</h1>
+      <p className="sub">{bad ? "" : MAGIC.openSub}</p>
       <ErrP id="mg-err" msg={err} mt={0} />
-      {err ? null : <button ref={btn} type="button" className="btn btn-primary lg" style={full} disabled={busy} onClick={() => void go()}>{busy ? "Opening…" : MAGIC.open}</button>}
+      {bad ? null : <button ref={btn} type="button" className="btn btn-primary lg" style={{ ...full, marginTop: err ? 12 : 0 }} disabled={busy} onClick={() => void go()}>{busy ? "Opening…" : err ? "Try again" : MAGIC.open}</button>}
       <div className="auth-links"><button type="button" className="linkbtn inline" onClick={onBack}>Back to sign in</button></div>
     </>
   );

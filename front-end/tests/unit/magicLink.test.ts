@@ -123,6 +123,28 @@ describe("sign-in links by email (AUTH-30)", () => {
     expect(sw.status).toBe(409); expect((sw.body as { error: string }).error).toMatch(/does not allow sign-in links/);
     expect((await call("POST", "auth/company", { company: "globex-eu" }, { cookie: m.cookie })).status).toBe(200); // the password session may
   });
+  it("an account locked after the link was opened cannot finish, and the lock stays", async () => {
+    await member(EMAIL); await setting("on"); await ask(EMAIL); const st = await open(linkTo(EMAIL)!);
+    await store.kvSet("lock", EMAIL, { n: 0, until: clock + 10 * 60_000 });
+    const v = await call("POST", "auth/sign-in/verify", { ticket: (st.body as { ticket: string }).ticket, code: await code(EMAIL) });
+    expect(v.status).toBe(423); expect(v.cookies ?? []).toEqual([]); expect(await store.kvGet("lock", EMAIL)).not.toBeNull();
+  });
+  it("a session that began with a link ends when the person becomes a Company Admin; a password session does not", async () => {
+    const m = await member(EMAIL); await setting("on"); await ask(EMAIL); const st = await open(linkTo(EMAIL)!);
+    const v = await call("POST", "auth/sign-in/verify", { ticket: (st.body as { ticket: string }).ticket, code: await code(EMAIL) }); const viaLink = cookieOf(v);
+    expect((await call("GET", "auth/session", {}, { cookie: viaLink })).status).toBe(200);
+    dir.memberships.find((x) => x.userId === m.id && x.tenantId === ACME)!.role = "admin";
+    expect((await call("GET", "auth/session", {}, { cookie: viaLink })).status).toBe(401);
+    expect((await call("GET", "auth/session", {}, { cookie: m.cookie })).status).toBe(200);
+  });
+  it("requests sent at the same moment pass neither limit, and leave one working link", async () => {
+    await member(EMAIL); await setting("on");
+    await Promise.all(Array.from({ length: 8 }, (_, i) => ask(EMAIL, `192.0.2.${i + 1}`)));
+    const tokens = outbox.filter((m) => m.to === EMAIL).map((m) => m.text.match(/#magic=([A-Za-z0-9_-]{43})/)?.[1]).filter(Boolean) as string[];
+    expect(tokens.length).toBeLessThanOrEqual(MAGIC_LINK.MAX_PER_HOUR);
+    const answers: number[] = []; for (const t of tokens) answers.push((await open(t)).status);
+    expect(answers.filter((x) => x === 200)).toHaveLength(1);
+  });
   it("limits requests per person and per network address", async () => {
     await member(EMAIL); await setting("on");
     for (let i = 0; i < MAGIC_LINK.MAX_PER_HOUR + 2; i++) expect((await ask(EMAIL, `192.0.2.${i + 1}`)).status).toBe(202);
