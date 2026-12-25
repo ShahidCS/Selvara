@@ -57,7 +57,7 @@
     },
     {
       "name": "Pass",
-      "meaning": "All linked tests pass, or (no tests) the owner set it manually."
+      "meaning": "All linked tests pass, or (no tests) the owner set it manually. It falls when what it rests on stops counting: a manual test more than 14 days past its due day, or evidence that was edited, versioned, gained or lost a file, lost the control link, expired or was deleted, unless other valid independent evidence supports a Pass set by hand. While an engagement holds the control frozen its status stays, and it is decided when that engagement is complete (BP-004, BP-007)."
     },
     {
       "name": "Fail",
@@ -134,7 +134,8 @@
     "Exceptions: one approver (admin or owner) who is neither the requester nor the control owner (current owner, and the owner at request time through the request's forbid list); checked by decideExceptionBlock, approvalBlock and the database trigger on approval votes. Reason of at least 10 characters; one pending request per control; the requester may withdraw.",
     "Attestation and manual status: only the named control owner (compared by user id) holding the admin or owner role; no second person reviews either, and nothing is locked afterwards.",
     "Test results: any admin, owner or analyst who does not own a control the test covers (the owner never tests their own control, nor deactivates its tests).",
-    "Ownership: any admin or owner can reassign any control to any other active member, alone; never to themselves (another admin or owner assigns it to them). Creating or adopting controls can still name the creator as owner (GAP-091)."
+    "Ownership: any admin or owner can reassign any control to any other active member, alone; never to themselves (another admin or owner assigns it to them). Creating or adopting controls can still name the creator as owner (GAP-091).",
+    "On the Regulated plan an exception that asks for a Company Admin may be decided by a Compliance Lead other than the requester and the control owner, whatever their company role; an Owner still may. They decide it in My Work when their role does not open this module, where they see only the request and the facts of its record. A Company Admin without the duty decides none of them (BP-003, SOD_MATRIX section 25)."
   ],
   "deletion": [
     "Controls cannot be deleted, archived or retired (no route).",
@@ -207,7 +208,7 @@
     },
     {
       "event": "controls.soa.exported / controls.matrix.exported / control.workpaper.exported",
-      "when": "An export built in the browser is recorded",
+      "when": "An export built in the browser is recorded (controls.soa.exported is the Control list; the action keeps its earlier name)",
       "fields": "actor, time, target computed by the server (control count or control id), IP <IP>"
     }
   ],
@@ -248,7 +249,7 @@
     },
     {
       "q": "How are testing frequency and overdue status set?",
-      "a": "Not implemented. Manual tests are created with cadence 'On demand' and no route sets a frequency or due date; there is no overdue state for tests or controls. Integration tests show 'Daily (integration)', but there is no scheduler: they sync when an admin opens Integrations, and an automated Pass not refreshed for 3 days turns to 'Needs data' when Controls data is next read. 'Overdue' is shown only for an approved exception past its expiry."
+      "a": "An admin or owner sets a manual test's frequency; each recorded result sets the next-due day. The daily job tells the control owners 7 days before and on the day, and records the test as Overdue 7 days after (each owner's manager is told too, or the admins when an owner has none). More than 14 days after the due day a Pass no longer counts: the test needs data and its controls follow; a Fail stays a Fail (BP-004). A test that is On demand has no due day. Integration tests sync when an admin opens Integrations, and an automated Pass not refreshed for 3 days needs data again."
     },
     {
       "q": "Who runs or records tests?",
@@ -293,7 +294,7 @@
         },
         {
           "file": "front-end/src/server/ws/common.ts",
-          "find": "if (mod && !modAllowed(c.a.role, mod) && !readOnly) return err(403, \"Not permitted.\");",
+          "find": "if (mod && !modAllowed(c.a.role, mod) && !readOnly && !leads) return err(403, \"Not permitted.\");",
           "what": "wsRoute: the role must list the module in ROLE_MODS (deny by default)"
         },
         {
@@ -615,10 +616,10 @@
         "billing": "N"
       },
       "notes": {
-        "admin": "Export in the table toolbar: the server builds the file from the list (filters applied), audited data.exported. The Statement of Applicability, the cross-framework matrix and a control's workpaper (built in the browser, recorded first) use the same Controls export permission. Phase 3c-1: the Tests table and the cross-framework matrix have the toolbar Export too (the test's evidence items, employees' accounts, are never in the file).",
+        "admin": "Export in the table toolbar: the server builds the file from the list (filters applied), audited data.exported. The Control list, the cross-framework matrix and a control's workpaper (built in the browser, recorded first) use the same Controls export permission. Phase 3c-1: the Tests table and the cross-framework matrix have the toolbar Export too (the test's evidence items, employees' accounts, are never in the file).",
         "owner": "As Company Admin (default; a company admin may remove it at once).",
         "analyst": "Not by default: a company admin may add the role (a second company admin approves; Team & Rules › Export permissions).",
-        "auditor": "Only within a live engagement, and only what the list shows them (shared with that engagement). The Statement of Applicability, matrix and workpaper records count or name only the controls shared with them; a workpaper for any other control answers as a missing one (GAP-008)."
+        "auditor": "Only within a live engagement, and only what the list shows them (shared with that engagement). The Control list, matrix and workpaper records count or name only the controls shared with them; a workpaper for any other control answers as a missing one (GAP-008)."
       },
       "sources": [
         {
@@ -1237,7 +1238,7 @@
         "billing": "N"
       },
       "notes": {
-        "admin": "Phase 4c: manual tests only (On demand to Annually); sets the next-due day the scheduler announces.",
+        "admin": "Phase 4c: manual tests only (On demand to Annually); sets the next-due day the scheduler announces; more than 14 days after it, a Pass no longer counts (BP-004).",
         "owner": "Same as admin."
       },
       "sources": [

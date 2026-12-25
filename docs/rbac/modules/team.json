@@ -113,7 +113,7 @@
     },
     {
       "name": "Legal hold: Held / Release requested / Released",
-      "meaning": "Stops the purge job deleting that kind of record."
+      "meaning": "Stops the purge job deleting that kind of record, and stops the closure and deletion of the company."
     }
   ],
   "transitions": [
@@ -423,7 +423,7 @@
     },
     {
       "q": "Can a company (tenant) be deleted, and by whom?",
-      "a": "Not implemented. No company admin can delete or close their company, and no platform route deletes one: elevated platform super admins can only suspend or reactivate a company through a four-eyes request (admin.ts). The 'Closed' status exists in the schema but nothing sets it. Data leaves only through the retention purge job and account erasure (platform super admins, four-eyes)."
+      "a": "Company admins cannot close or delete their company. Platform super admins close it at the end of its contract (four eyes, a 30-day export window, then deletion by the daily job); a legal hold stops that until it is released. Other data leaves through the retention purge job and account erasure (platform super admins, four eyes)."
     },
     {
       "q": "Can an admin grant a role higher than their own?",
@@ -439,7 +439,7 @@
     },
     {
       "q": "Who places and lifts a legal hold?",
-      "a": "Any Company Admin places one at once with a reason. Releasing it is a team-hold request that a Company Admin approves who is neither the requester nor the admin who placed the hold; until then the hold stays: the purge job deletes nothing of that kind, and for evidence the deletion requests, their approval and file removal are refused too (since v0.4.6)."
+      "a": "Any Company Admin places one at once with a reason. Releasing it is a team-hold request that a Company Admin approves who is neither the requester nor the admin who placed the hold; until then the hold stays: the purge job deletes nothing of that kind, and for evidence the deletion requests, their approval and file removal are refused too (since v0.4.6). A hold also stops the closure of the company. While the company is closing an admin can still place a hold, but not release one or change a period."
     },
     {
       "q": "How do requests to join, company email domains and sign-in protection work?",
@@ -1376,7 +1376,7 @@
         "billing": "N"
       },
       "notes": {
-        "admin": "Request only; a Company Admin other than the requester and the admin who placed the hold approves; refused if no such admin exists."
+        "admin": "Request only; a Company Admin other than the requester and the admin who placed the hold approves; refused if no such admin exists. Not available while the company is closing."
       },
       "sources": [
         {

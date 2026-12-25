@@ -111,14 +111,14 @@
     "**Company Admin** enters the identifiers → Selvara makes one small read to test them → on success an integration.connect request is created (24 hours).",
     "**Another Company Admin** approves with a reason → the provider tenant is bound to this company (one company at a time) → the connection is Connected.",
     "**Company Admin** (or System, once a day when an admin opens the page) syncs → accounts, checks and discovered applications are recorded; a failure that changes health notifies every admin.",
-    "**Company Admin** links an automated check to a control, or disconnects with a reason → audited; on disconnect the key and data are erased."
+    "**Company Admin** links an automated check to a control, unlinks one from a control they do not own (with a reason), or disconnects with a reason (not the owner of a control its checks cover) → audited; on disconnect the key and data are erased."
   ],
   "sod": [
     "Connecting is four-eyes: the admin who requested it (after a passing test) cannot approve; one approval with a reason of 10+ characters within 24 hours (approvalBlock, and the database trigger on votes).",
     "Only company admins can open the module, so only they can decide; owners and other roles are refused by the module gate.",
-    "Disconnecting, syncing and linking a check to a control are single-admin by design (safe direction or evidence mapping) and audited.",
+    "Syncing and linking a check to a control are single-admin by design and audited. Unlinking a check needs a reason of 10+ characters and an admin who does not own the control. Disconnecting needs a reason of 10+ characters and an admin who owns none of the controls its checks cover. Linking, unlinking and disconnecting are refused while an engagement holds a covered control frozen, until that engagement is complete. (BP-005)",
     "A provider organisation or AWS role can be bound to only one Selvara company at a time.",
-    "Automated tests are recorded by System and cannot be overwritten by hand in Controls."
+    "Automated tests are recorded by System and cannot be overwritten by hand in Controls. A check that evaluated nothing, or whose list was refused or read only in part, shows Needs data, never Pass; a failure it found stays a Fail. The leavers check needs data while nobody has left (BP-008)."
   ],
   "deletion": [
     "Disconnect is the only removal: the connection is kept as Disconnected; its sealed key and binding are erased; its account list and automated tests are soft-deleted (test.deactivated) and its discovered vendor apps removed. A disconnected connection cannot be reconnected: set it up again.",
@@ -174,7 +174,7 @@
     },
     {
       "event": "test.control.linked / test.control.unlinked",
-      "when": "an admin links or unlinks a check",
+      "when": "an admin links a check, or unlinks one with a reason",
       "fields": "actor, test id, control id, IP <IP>"
     }
   ],
@@ -207,7 +207,7 @@
     },
     {
       "q": "Who can disconnect, sync or link checks?",
-      "a": "Any Company Admin, alone: disconnect needs a reason of 10+ characters and erases the key and the account data; sync is limited to once per 5 minutes per connection; linking a check to a control is audited."
+      "a": "Any Company Admin may sync (once per 5 minutes per connection) and link a check. Unlinking a check: an admin who does not own the control, with a reason of 10+ characters. Disconnecting: an admin who owns none of the controls its checks cover, with a reason of 10+ characters; it erases the key and the account data and removes the checks. Linking, unlinking and disconnecting are refused while an engagement holds a covered control frozen, until that engagement is complete."
     },
     {
       "q": "What credentials are kept and where?",
@@ -453,7 +453,7 @@
         },
         {
           "file": "front-end/src/server/ws/foureyes.ts",
-          "find": "if (!modAllowed(me.role, k.mod)) refuse(\"Not permitted.\");",
+          "find": "if (!opensRequest(me, k.mod, a)) refuse(\"Not permitted.\");",
           "what": "decider must be able to open Integrations"
         },
         {
@@ -641,7 +641,7 @@
         "billing": "N"
       },
       "notes": {
-        "admin": "Disconnect with a reason of 10+ characters: kept as Disconnected; key, binding, account list and automated tests removed; pending approval withdrawn."
+        "admin": "Disconnect with a reason of 10+ characters, by an admin who owns none of the controls its checks cover, and not while an engagement holds one of them frozen: kept as Disconnected; key, binding, account list and automated tests removed; pending approval withdrawn."
       },
       "sources": [
         {
@@ -830,7 +830,7 @@
         {
           "file": "front-end/src/server/ws/integrations.ts",
           "find": "const link = route(",
-          "what": "admin only, audited test.control.linked / unlinked"
+          "what": "admin only; unlinking not by the control's owner and with a reason; refused while the control is frozen; audited test.control.linked / unlinked"
         }
       ]
     },

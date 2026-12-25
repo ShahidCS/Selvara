@@ -131,6 +131,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 - A version is in force only when a Company Admin other than its submitter and other than anyone who edited that draft approves it (`ropa.version`, 72 hours); with no such admin the submission is refused before a request is made.
 - Retiring an activity in force needs a different Company Admin (`ropa.retire`, 72 hours).
 - The approval re-checks that the draft is exactly what was submitted and that no other version was approved meanwhile.
+- On the Regulated plan a version or a retirement is decided by a Compliance Lead other than the requester, whatever their company role. They decide it in My Work when their role does not open this module, where they see only the request and the facts of its record. A Company Admin without the duty decides none of them (BP-003, SOD_MATRIX section 25).
 
 ## 7. Delete and retention
 

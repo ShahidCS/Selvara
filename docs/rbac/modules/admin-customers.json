@@ -116,19 +116,19 @@
       "from": "Active or Suspended",
       "to": "Suspended (closure open, 30-day export window)",
       "action": "Close company (request + approve)",
-      "by": "an elevated platform super admin asks with a reason and a ticket; a different elevated super admin approves"
+      "by": "an elevated platform super admin asks with a reason and a ticket; a different elevated super admin approves. Both are refused while a legal hold is active on any kind of the company's records (BP-010)"
     },
     {
       "from": "Suspended (closure open)",
       "to": "Active or Suspended (as before)",
       "action": "Cancel the closure (request + approve)",
-      "by": "two different elevated platform super admins, within the 30 days"
+      "by": "two different elevated platform super admins, within the 30 days, or later while a legal hold stops the deletion"
     },
     {
-      "from": "Suspended (closure open, 30 days passed)",
+      "from": "Suspended (closure open, 30 days passed, no legal hold)",
       "to": "Closed",
       "action": "Deletion by the purge job",
-      "by": "the system (cron/purge; the database checks the approval and the 30 days)"
+      "by": "the system (cron/purge; the database checks the approval, the 30 days and that no legal hold is active)"
     },
     {
       "from": "Question Open",
@@ -173,8 +173,8 @@
     "Help inbox answers and status changes need no elevation and no second person (read-mostly support work)."
   ],
   "deletion": [
-    "A company is deleted only through a closure (GAP-077): two elevated super admins close it, it is suspended at once, its admins and owners may read and export for 30 days, and then the purge job has the database delete its workspace records, files named in them, settings, memberships, invitations, requests and audit chain (close_company_delete, after a platform audit entry). The company row (code, name, status Closed) and its billing records are kept; the application role still has no DELETE on tenants. Suspension alone keeps all data.",
-    "After a plain suspension the company's data stays as it is; the daily retention purge still runs per company (closed records past their period, legal holds skipped). The same job deletes closed companies whose export window has ended.",
+    "A company is deleted only through a closure (GAP-077): two elevated super admins close it, it is suspended at once, its admins and owners may read and export for 30 days (an admin may also place a legal hold), and then, unless a legal hold is active, the purge job has the database delete its workspace records, files named in them, settings, memberships, invitations, requests and audit chain (close_company_delete, after a platform audit entry). The company row (code, name, status Closed) and its billing records are kept; the application role still has no DELETE on tenants. Suspension alone keeps all data.",
+    "After a plain suspension the company's data stays as it is; the daily retention purge still runs per company (closed records past their period, legal holds skipped). The same job deletes closed companies whose export window has ended and that have no legal hold.",
     "Platform requests, support grants, elevations and help questions/messages are never deleted (status changes only; messages frozen by trigger)."
   ],
   "notifications": [
@@ -284,7 +284,7 @@
     },
     {
       "q": "Can a company be deleted, and what happens to its data?",
-      "a": "Yes, at the end of its contract (GAP-077, DATA_RETENTION.md section 4): an elevated super admin asks to close it (reason, ticket) and a different one approves; it is suspended at once; for 30 days its admins and owners can sign in to read and export, nothing else; a cancellation in that time (also four eyes) restores it; after it the daily purge job has the database delete the workspace, files, settings, memberships and audit chain, keeping billing, with a platform audit entry first."
+      "a": "Yes, at the end of its contract (GAP-077, DATA_RETENTION.md section 4): an elevated super admin asks to close it (reason, ticket) and a different one approves; it is suspended at once; for 30 days its admins and owners can sign in to read and export, and an admin can place a legal hold, nothing else; a cancellation in that time (also four eyes) restores it; after it the daily purge job has the database delete the workspace, files, settings, memberships and audit chain, keeping billing, with a platform audit entry first. A legal hold refuses the request, the approval and the deletion until it is released. If the window ends under a hold, cancel the closure (four eyes) so that the company's admins can release it; a company that was suspended before must also be reactivated."
     },
     {
       "q": "What does 'usage' show?",
@@ -332,7 +332,7 @@
         },
         {
           "file": "front-end/src/server/admin.ts",
-          "find": "const companyList = staff(async (d, _r, c) => ok(await d.plat.companies(c.p.id, d.now())));",
+          "find": "const companyList = staff(async (d, _r, c) => {",
           "what": "list: any platform staff"
         },
         {
@@ -828,13 +828,18 @@
         "billing": "N"
       },
       "notes": {
-        "super": "Only through a closure (Close company, four-eyes between elevated super admins); the deletion itself is done by the purge job after the 30-day export window, and the database checks the approval and the 30 days."
+        "super": "Only through a closure (Close company, four-eyes between elevated super admins); the deletion itself is done by the purge job after the 30-day export window, and the database checks the approval, the 30 days and that no legal hold is active."
       },
       "sources": [
         {
           "file": "supabase/migrations/0022_company_closure.sql",
           "find": "if blocked is not null then raise exception 'company deletion refused: %', blocked using errcode = '42501'; end if;",
           "what": "the database refuses unless the closure was approved by a second super admin 30 days ago"
+        },
+        {
+          "file": "supabase/migrations/0047_closure_hold_scheduler_run.sql",
+          "find": "if cardinality(held) > 0 then return",
+          "what": "nor while a legal hold is active"
         },
         {
           "file": "supabase/migrations/0022_company_closure.sql",
@@ -1286,7 +1291,7 @@
         "billing": "N"
       },
       "notes": {
-        "super": "Elevated; reason of 15+ characters and a ticket; Active or Suspended company with no open closure (cancel: only during the 30 days); applied when a different elevated super admin approves (never the requester); suspends at once, or restores the earlier status. During the export window the company's vendor portal, public Trust Center, API keys and webhooks answer \"not available\" and billing stops; cancelling gives everything back."
+        "super": "Elevated; reason of 15+ characters and a ticket; Active or Suspended company with no open closure and no legal hold (cancel: during the 30 days, or later while a legal hold stops the deletion); applied when a different elevated super admin approves (never the requester); suspends at once, or restores the earlier status. During the export window the company's vendor portal, public Trust Center, API keys and webhooks answer \"not available\" and billing stops; cancelling gives everything back."
       },
       "sources": [
         {
@@ -1306,8 +1311,8 @@
         },
         {
           "file": "front-end/src/server/core.ts",
-          "find": "if (c.a.closing && r.method !== \"GET\" && !CLOSING_WRITES.has(r.route ?? \"\")) return err(403, closingOnly(c.a.closing.exportUntil));",
-          "what": "in the export window: read and export only"
+          "find": "if (c.a.closing && r.method !== \"GET\" && !closingMay(r.route ?? \"\", r.path)) return err(403, closingOnly(c.a.closing.exportUntil));",
+          "what": "in the export window: read, export and (an admin) place a legal hold only"
         },
         {
           "file": "front-end/src/server/closing.ts",

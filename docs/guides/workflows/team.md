@@ -79,7 +79,7 @@ Company admins manage who belongs to the company and how they sign in: members a
 | Invitation: Pending / Accepted / Revoked / Expired | An emailed single-use link for 72 hours; expiry is derived from the date (the row stays Pending in the database). |
 | Team request: Pending / Approved / Rejected / Withdrawn / Expired | Four-eyes request; the change is applied in the same transaction as the approving vote. |
 | Support grant: Live / Revoked / Expired | Read-only access for Selvara support; one live grant at a time. |
-| Legal hold: Held / Release requested / Released | Stops the purge job deleting that kind of record. |
+| Legal hold: Held / Release requested / Released | Stops the purge job deleting that kind of record, and stops the closure and deletion of the company. |
 
 ```mermaid
 stateDiagram-v2
@@ -189,7 +189,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | Change the upload size limit * | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Lower (or raise back) the company's upload limit, 1 to 4 MB in whole megabytes, never above 4 MB (owner's decision D3, WS5); applies to every upload surface of the company; audited with before and after. |
 | Change a retention period * | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Reason of 10+ characters; longer at once; shorter through a team-retention request approved by a different admin; never below the minimum or above 240 months. |
 | Place a legal hold * | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | — |
-| Release a legal hold * | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Request only; a Company Admin other than the requester and the admin who placed the hold approves; refused if no such admin exists. |
+| Release a legal hold * | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Request only; a Company Admin other than the requester and the admin who placed the hold approves; refused if no such admin exists. Not available while the company is closing. |
 | Give a support access grant * | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Reason of 10+ characters; 1 to 8 hours; one live grant at a time. |
 | Revoke a support access grant * | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | — |
 | Remove a member (People › Offboard) * | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: In the People module: not themselves; password confirmed in the last 5 minutes; owned items transferred to another admin or owner; a privileged person needs a second admin or owner; never the last admin. · Control, Policy & Risk Owner: Same rules as a Company Admin (Control, Policy and Risk Owner can offboard in People). |
@@ -321,7 +321,7 @@ Not implemented. There is no company owner: a company has one or more Company Ad
 
 **Can a company (tenant) be deleted, and by whom?**
 
-Not implemented. No company admin can delete or close their company, and no platform route deletes one: elevated platform super admins can only suspend or reactivate a company through a four-eyes request (admin.ts). The 'Closed' status exists in the schema but nothing sets it. Data leaves only through the retention purge job and account erasure (platform super admins, four-eyes).
+Company admins cannot close or delete their company. Platform super admins close it at the end of its contract (four eyes, a 30-day export window, then deletion by the daily job); a legal hold stops that until it is released. Other data leaves through the retention purge job and account erasure (platform super admins, four eyes).
 
 **Can an admin grant a role higher than their own?**
 
@@ -337,7 +337,7 @@ Company Admins only, each change with a reason of 10+ characters. A longer perio
 
 **Who places and lifts a legal hold?**
 
-Any Company Admin places one at once with a reason. Releasing it is a team-hold request that a Company Admin approves who is neither the requester nor the admin who placed the hold; until then the hold stays: the purge job deletes nothing of that kind, and for evidence the deletion requests, their approval and file removal are refused too (since v0.4.6).
+Any Company Admin places one at once with a reason. Releasing it is a team-hold request that a Company Admin approves who is neither the requester nor the admin who placed the hold; until then the hold stays: the purge job deletes nothing of that kind, and for evidence the deletion requests, their approval and file removal are refused too (since v0.4.6). A hold also stops the closure of the company. While the company is closing an admin can still place a hold, but not release one or change a period.
 
 **How do requests to join, company email domains and sign-in protection work?**
 

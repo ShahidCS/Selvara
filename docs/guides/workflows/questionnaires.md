@@ -160,6 +160,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 - Verifying a library answer (publishes it to the public chatbot): an Admin or Owner who neither wrote nor ever edited it.
 - A Complete questionnaire is locked (cannot be advanced or submitted again, and its mandatory questions cannot be unmarked). A verified library answer can be edited by any Admin, Owner or Member, which unverifies it and takes it off the chatbot until someone else verifies it.
 - On rejection, withdrawal or expiry the questionnaire is editable again and can be resubmitted; only the requester withdraws.
+- On the Regulated plan sending a questionnaire may be approved by a Compliance Lead, whatever their company role, under the same people rules; an Owner still may. They decide it in My Work when their role does not open this module, where they see only the request and the facts of its record. A Company Admin without the duty decides none of them (BP-003, SOD_MATRIX section 25).
 
 ## 7. Delete and retention
 

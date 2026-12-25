@@ -20,7 +20,8 @@ jurisdiction and per contract.
 4. **Integrity of the audit trail.** Audit logs are append-only and hash-chained. They are never edited to erase a person. Instead they
    hold as little personal data as possible from the start, and personal data that must go is removed without breaking the chain (section 5).
 5. **Legal hold beats the schedule.** A hold placed by a company admin (or by the platform for a legal claim) stops deletion of the held
-   kind until released (four-eyes), as the product already enforces (`team-hold`).
+   kind until released (four-eyes), as the product already enforces (`team-hold`). A hold on any kind of a company's records also stops the
+   closure of that company and the deletion at the end of its contract (section 4).
 6. **Backups follow.** Deleted data leaves backups by expiry of the backup cycle, never by restoring and editing a backup.
 
 ## 2. Retention schedule
@@ -81,6 +82,12 @@ Trust Center, Trust Center documents for members outside administration, API key
 invoice or payment link is issued; invoices already issued are kept as billing records (`server/closing.ts`, `server/billing.ts`).
 Cancelling the closure gives all of it back.
 
+A legal hold stops all of this (BP-010, migration 0047, controls GOV-04 and ACC-15). While any kind of the company's records is under a hold,
+the request to close and its approval are refused, and the database refuses the deletion on the day. During the 30 days a company admin may
+place a hold (never release one or change a period), which stops the deletion until it is released. A closure held past its window is
+cancelled first (four eyes), which gives the admins access to release the hold; a company that was suspended before its closure must then
+also be reactivated. Platform staff see which kinds of record are held, never the reason or who placed the hold.
+
 ## 5. Erasure and the hash-chained audit log
 
 The audit log's chain hashes each entry, so editing a past entry breaks verification by design. To reconcile erasure with integrity (owner's
@@ -118,7 +125,7 @@ decision, 2026-11-26: this design in place of per-person encryption keys):
 | Account erasure and anonymisation | **Built** (EDGE-19, migration 0015, control ACC-29): platform super admins only, four-eyes, blocked at once, erased after 14 days. Differences from section 3: requests reach the platform through support (no self-service); the person must first be offboarded by every company; deleted (tombstoned) workspace records keep the name until their purge; the sign-in account is emptied and blocked rather than deleted, because records keep its id |
 | Erasable audit entries (section 5) | **Built** for entries written after migration 0014; older entries kept as section 5 says; version 3 entries' `changes` are redacted too (0024) |
 | Purge job (server, skips holds, audited) | **Built** (EDGE-19, migration 0017, control GOV-06): daily (Vercel Cron, `CRON_SECRET`); the database decides what is past its period and skips held kinds; report-only for its first 30 days; deletion is switched on with four-eyes between platform super admins (checked again by the database) and off at once; every run in the platform's audit log, every deletion in the company's, with ids; files named in deleted records are removed from storage. Covered: closed risks, issues and access reviews, removed evidence and its deletion records, files of earlier evidence versions removed from use longer ago than the evidence period (WS10, decision D13, migration 0026; the evidence itself stays), superseded policy versions, rejected requests to join (marked from migration 0017; earlier ones are kept) and decided invitations, ended sessions, notices, CSP reports, expired short-lived entries. **Not covered yet:** audit log entries (counted only: removing entries from the hash chain needs a checkpoint design, owner decision open); evidence still in use (only removed evidence); records of other modules (vendors, audits, questionnaires) until their closed states are mapped |
-| End of contract (section 4) | **Built** (GAP-077, migration 0022, control ACC-15): close with four eyes, 30-day export window for admins and owners, cancellable with four eyes, then deleted by the purge job through `close_company_delete` (checks the approval and the 30 days itself; platform entry first; billing kept). Files not named in a record (none are kept by design) are not listed from storage |
+| End of contract (section 4) | **Built** (GAP-077, migration 0022, control ACC-15): close with four eyes, 30-day export window for admins and owners, cancellable with four eyes, then deleted by the purge job through `close_company_delete` (checks the approval, the 30 days and, since migration 0047, that no legal hold is active; platform entry first; billing kept). Files not named in a record (none are kept by design) are not listed from storage |
 | Backups at most 35 days | Provider setting: to confirm |
 | Records of processing (Art. 30) | The product has a RoPA module for customers; Selvara's own RoPA to be written from this schedule |
 

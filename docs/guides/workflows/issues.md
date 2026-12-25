@@ -25,6 +25,7 @@ Remediation tracking: each issue has a severity, an owner and a due date, tasks,
 - root cause and corrective action (2000)
 - linked controls and risks (must exist)
 - closure proposal and verification (who, when, note, approval id)
+- closure history (each earlier closure, who reopened the issue, when and why)
 - source (audit finding, AI signal)
 
 ## 3. Lifecycle states
@@ -34,7 +35,7 @@ Remediation tracking: each issue has a severity, an owner and a due date, tasks,
 | Open | Raised; can move to In progress. |
 | In progress | Being worked on. |
 | Closure awaiting verification | High/Critical only: a proposal (14 days) waits for a different verifier; owner, due date and severity are frozen and status moves are refused. |
-| Closed | Closed directly (Medium/Low) or by verification (High/Critical); not locked, reopen by admin or owner (which clears the verification; a High/Critical issue keeps its severity). |
+| Closed | Closed directly (Medium/Low) or by verification (High/Critical). Never deleted; root cause, tasks and links no longer change. An admin or owner reopens it with a reason, which moves its closure and verification to Earlier closures; a High/Critical issue keeps its severity. |
 | Removed | Soft-deleted by an admin or owner (row kept). |
 
 ```mermaid
@@ -46,7 +47,7 @@ stateDiagram-v2
     state "Closed" as s3
     state "Removed" as s4
     state "previous status" as s5
-    state "any (not open High/Critical, not referenced by a finding)" as s6
+    state "Open, Medium/Low, with no work recorded and not referenced by a finding" as s6
     [*] --> s0 : Create (also from an audit finding or AI signal) (Company Admin, Owner or Risk Analyst)
     s0 --> s1 : Set status (Company Admin, Owner or Risk Analyst)
     s0 --> s3 : Set status (Medium/Low only) (Company Admin, Owner or Risk Analyst)
@@ -55,9 +56,9 @@ stateDiagram-v2
     s1 --> s2 : Propose closure (High/Critical) (Company Admin, Owner or Risk Analyst)
     s2 --> s3 : Verify (Company Admin, Owner or Risk Analyst who is not the owner o…)
     s2 --> s5 : Reject, withdraw (proposer) or expiry (14 days) (verifier, proposer, system)
-    s3 --> s0 : Reopen (clears the earlier verification) (Company Admin or Owner)
-    s3 --> s1 : Reopen (clears the earlier verification) (Company Admin or Owner)
-    s6 --> s4 : Delete (Company Admin or Owner)
+    s3 --> s0 : Reopen (reason of 10+ characters, the earlier closure and v… (Company Admin or Owner)
+    s3 --> s1 : Reopen (reason of 10+ characters, the earlier closure and v… (Company Admin or Owner)
+    s6 --> s4 : Delete (reason of 10+ characters) (Company Admin or Owner)
 ```
 
 | From | To | Action | Who can do it |
@@ -68,8 +69,8 @@ stateDiagram-v2
 | Open or In progress | Closure awaiting verification | Propose closure (High/Critical) | Company Admin, Owner or Risk Analyst |
 | Closure awaiting verification | Closed | Verify | Company Admin, Owner or Risk Analyst who is not the owner or proposer |
 | Closure awaiting verification | previous status | Reject, withdraw (proposer) or expiry (14 days) | verifier, proposer, system |
-| Closed | Open or In progress | Reopen (clears the earlier verification) | Company Admin or Owner |
-| any (not open High/Critical, not referenced by a finding) | Removed | Delete | Company Admin or Owner |
+| Closed | Open or In progress | Reopen (reason of 10+ characters; the earlier closure and verification are kept) | Company Admin or Owner |
+| Open, Medium/Low, with no work recorded and not referenced by a finding | Removed | Delete (reason of 10+ characters) | Company Admin or Owner |
 
 ## 4. Step-by-step workflow
 
@@ -88,7 +89,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | View (detail) | ❌ | ❌ | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | Member: Not in the Issues module. Issues they own are listed in My Work, where Update (Low batch 4b; in the demonstration too since 2026-12-06) opens a dialog for progress notes and a closure proposal, not the issue's page. |
 | Create | ❌ | ❌ | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | — |
 | Edit | ❌ | ❌ | ✅ | ✅ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Owner, due date and severity are refused while a closure awaits verification; a High/Critical issue cannot be lowered, open or closed. · Control, Policy & Risk Owner: As Company Admin. · Risk Analyst: Title, tasks, root cause and links only; owner, due date and severity need an admin or owner. |
-| Edit after approval | ❌ | ❌ | ✅ | ✅ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: A Closed (verified) issue is not locked: it can be edited (not lowered from High/Critical) and reopened, which clears the verification. · Control, Policy & Risk Owner: As Company Admin. · Risk Analyst: Title, tasks, root cause and links of a Closed issue; cannot reopen it. |
+| Edit after approval | ❌ | ❌ | ✅ | ✅ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: A Closed issue's title, owner, due date and severity can be edited (never lowered from High/Critical); its root cause, tasks and links cannot. It can be reopened with a reason, which keeps the closure and verification in Earlier closures. · Control, Policy & Risk Owner: As Company Admin. · Risk Analyst: Title of a Closed issue only; cannot reopen it. |
 | Assign / reassign | ❌ | ❌ | ⚠️ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: To a member whose role opens Issues or My Work; not while a closure awaits verification; the new owner is told. · Control, Policy & Risk Owner: As Company Admin. · Risk Analyst: Only when raising the issue (owner defaults to themselves); cannot reassign later. |
 | Submit for review | ❌ | ❌ | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ⚠️ | Company Admin: Propose closure of a High or Critical issue that is not closed and has no pending proposal, with a fix description of 10+ characters. · Control, Policy & Risk Owner: As Company Admin. · Risk Analyst: As Company Admin. · Member: Low batch 4b (in the demonstration too, owner decision 2026-12-06): an issue they own, from My Work, at any severity (their role cannot move the status); a fix description of 10+ characters; someone other than them verifies it in Issues. · Billing admin: Low batch 4b (in the demonstration too, owner decision 2026-12-06): an issue they own, from My Work, at any severity (their role cannot move the status); a fix description of 10+ characters; someone other than them verifies it in Issues. |
 | Approve | ❌ | ❌ | ⚠️ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Verify the closure: not the issue owner, not the proposer; note of 10+ characters; within 14 days. · Control, Policy & Risk Owner: As Company Admin. · Risk Analyst: As Company Admin. |
@@ -98,13 +99,13 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | Download / export | ❌ | ❌ | ✅ | ✅ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Export in the table toolbar: the server builds the file from the list (filters applied), audited data.exported. · Control, Policy & Risk Owner: As Company Admin (default; a company admin may remove it at once). · Risk Analyst: Not by default: a company admin may add the role (a second company admin approves; Team & Rules › Export permissions). |
 | Archive | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Restore | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Soft delete | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Not an open High/Critical issue; not an issue referenced by an audit finding. The row stays (deleted_ms) and a pending closure is withdrawn. · Control, Policy & Risk Owner: As Company Admin. |
+| Soft delete | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Only an Open Medium/Low issue with no work recorded on it and not referenced by an audit finding, with a reason of 10+ characters. The row stays (deleted_ms). · Control, Policy & Risk Owner: As Company Admin. |
 | Hard delete | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | Platform Super Admin: No role hard-deletes an issue. The retention purge removes closed and removed issues after the retention period (draft 3 years) when platform deletion is switched on with a second super admin's approval. |
 | Change owner | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Not while a closure awaits verification; new owner must be a member whose role opens Issues or My Work. · Control, Policy & Risk Owner: As Company Admin. |
 | Bulk import | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Bulk edit | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Assign owner to the selected issues: each through POST ws/issues/&lt;id&gt;/owner (admin or owner; not while a closure waits; an owner whose role works on issues), each audited issue.owner.changed. · Control, Policy & Risk Owner: As Company Admin. |
 | Close (Medium or Low) * | ❌ | ❌ | ⚠️ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Medium or Low only, no pending closure; the closer may be the creator or owner (logged as '(closer is the creator)'). · Control, Policy & Risk Owner: As Company Admin. · Risk Analyst: As Company Admin. |
-| Reopen a closed issue * | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: The earlier verification is cleared (it stays in the audit log), so a High/Critical issue is verified again before it closes. · Control, Policy & Risk Owner: As Company Admin. |
+| Reopen a closed issue * | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: With a reason of 10+ characters. The earlier closure and verification move to Earlier closures on the issue, so a High/Critical issue is verified again before it closes. · Control, Policy & Risk Owner: As Company Admin. |
 | Withdraw a closure proposal * | ❌ | ❌ | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ⚠️ | Company Admin: Only the proposer, while pending. · Control, Policy & Risk Owner: As Company Admin. · Risk Analyst: As Company Admin. · Member: Their own proposal on an issue they own, from My Work (Low batch 4b; in the demonstration too). · Billing admin: Their own proposal on an issue they own, from My Work (Low batch 4b; in the demonstration too). |
 | Record root cause, tasks and links * | ❌ | ❌ | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | — |
 | Add a progress note (owner, from My Work) * | ❌ | ❌ | ❌ | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ⚠️ | Company Admin: Refused ("You can open Issues: update it there."): the owner path is only for roles that cannot open Issues; in the module they record root cause, tasks and links. · Control, Policy & Risk Owner: As Company Admin. · Risk Analyst: As Company Admin. · Member: Low batch 4b (in the demonstration too, owner decision 2026-12-06): an open issue they own; 1 to 1,000 characters; at most 100 notes; shown on the issue's page as Progress notes and audited issue.progress.noted. Another person's issue is not found (404 in production). · External Auditor: No My Work. · Billing admin: Low batch 4b (in the demonstration too, owner decision 2026-12-06): an open issue they own; 1 to 1,000 characters; at most 100 notes; shown on the issue's page as Progress notes and audited issue.progress.noted. Another person's issue is not found (404 in production). |
@@ -113,14 +114,16 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 ## 6. Approval and segregation of duties
 
 - High/Critical closure needs two people: proposer and a verifier who is not the proposer and not the owner (server and database trigger).
-- Owner, due date and severity change only by an admin or owner, never while a closure is pending; a High/Critical issue is never lowered, open or closed, and reopening an issue clears its earlier verification.
+- Owner, due date and severity change only by an admin or owner, never while a closure is pending; a High/Critical issue is never lowered, open or closed, and reopening an issue moves its earlier closure and verification to its closure history (a proposal only when its verifier signed it off).
 - Medium/Low issues can be closed by their creator or owner (logged, not blocked), as the matrix allows.
-- Reopening and deleting need an admin or owner; open High/Critical issues and issues referenced by an audit finding cannot be deleted.
+- Reopening and deleting need an admin or owner and a reason of at least 10 characters. Closed issues, High/Critical issues, issues with any recorded work and issues referenced by an audit finding cannot be deleted (BP-001).
+- Root cause, tasks and links do not change while a closure waits for its verifier, nor once the issue is closed (BP-001).
+- On the Regulated plan a closure may be verified by a Compliance Lead who is neither the owner nor the proposer, whatever their company role; an Owner or Risk Analyst still may. They decide it in My Work when their role does not open this module, where they see only the request and the facts of its record. A Company Admin without the duty decides none of them (BP-003, SOD_MATRIX section 25).
 
 ## 7. Delete and retention
 
-- Delete is a soft delete: the row keeps deleted_ms and the audit trail; any pending closure request is withdrawn. No restore route.
-- Blocked for open High/Critical issues and for issues referenced by an audit finding.
+- Delete is a soft delete: the row keeps deleted_ms and the audit trail, with the reason. No restore route.
+- Blocked for closed issues, High/Critical issues, issues with any recorded work (a status move, a task, a progress note, a root cause or corrective action, or a closure request) and issues referenced by an audit finding.
 - Closed and removed issues are hard-deleted only by the retention purge (draft 3 years, minimum 1) when platform deletion is switched on with super-admin four-eyes.
 
 ## 8. Notifications
@@ -140,10 +143,10 @@ Every entry is written to the company's (or, in the Admin Console, the platform'
 |---|---|---|
 | issue.created | creation (any source) | actor, time, id, severity, IP &lt;IP&gt; |
 | issue.updated | title or core change | actor, time, id, before and after severity/owner/due |
-| issue.status.changed | status move (a finding the issue came from closes or reopens with it: audit.finding.closed / reopened, GAP-023) | actor, time, from, to, creator-closer flag |
+| issue.status.changed | status move (a finding the issue came from closes or reopens with it: audit.finding.closed / reopened, GAP-023) | actor, time, from, to, creator-closer flag, reason when reopened |
 | issue.closure.proposed / rejected / withdrawn, issue.closed.verified, approval.issue.close.* | closure four-eyes | actor, time, request id, proposer, verifier, note |
 | issue.rca.saved, issue.task.added / done / reopened, issue.linked | work on the issue | actor, time, id, task text or link |
-| issue.deleted | soft delete | actor, time, id, severity |
+| issue.deleted | soft delete | actor, time, id, severity, reason |
 | issue.progress.noted | the issue's owner adds a progress note from My Work (Low batch 4b); issue.closure.proposed / withdrawn from there end with "; by the owner from My Work" | actor, time, issue id, the note (first 200 characters) |
 
 ## 10. Edge cases

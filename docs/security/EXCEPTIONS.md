@@ -417,6 +417,9 @@ daily job within its scheduled hour.
 to decide it, and the modules' sweeps record the expiry whenever their lists are read (SOD_MATRIX principle 7).
 Evidence requests bring their status up to date when they are opened. The daily retention purge is unaffected.
 
+**Watched.** `GET /api/system/jobs` answers 503 when the daily jobs last completed 26 hours ago or more, or a job failed (BP-011, LOG-14). Moving
+to an hourly schedule does not change that: the last run with the daily jobs is kept separately.
+
 **Guard.** `tests/unit/scheduler.test.ts` reads `vercel.json` and fails if the tick is scheduled daily in any hour
 other than `DAILY_HOUR_UTC`, which would silently stop every daily job.
 

@@ -512,7 +512,7 @@
       "sources": [
         {
           "file": "front-end/src/server/ws/foureyes.ts",
-          "find": "if (!modAllowed(me.role, k.mod)) refuse(\"Not permitted.\");",
+          "find": "if (!opensRequest(me, k.mod, a)) refuse(\"Not permitted.\");",
           "what": "decider must open the assistant module (Owners do since GAP-068)"
         },
         {

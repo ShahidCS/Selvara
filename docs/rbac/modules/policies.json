@@ -257,7 +257,8 @@
     "Emergency change: one admin publishes immediately; retrospective approval by one different admin or owner (not the publisher, not an author or editor), also enforced by the database vote guard, within 5 business days, on the emergency version the server served to them (WS6). A rejection, or no decision by the deadline (the request expires then), takes the emergency version out of force.",
     "Return to draft needs a reason and notifies the owner when the approver asked for changes.",
     "WS6 read before deciding: an acknowledgement, a remark, a concern, and every decision (approve, reject, request changes, publish, save and decide later, and the retrospective approval or rejection of an emergency change, on its emergency version) name the content hash shown; the server refuses it unless it served that exact version (label and hash) to that person (deny by default). Staff never reject a published policy; they raise a concern. Who may decide is unchanged (owner decision D14): one named approver, a second person only on the emergency path.",
-    "Owner decision 2026-12-06 (item 7): the approval is a request in the approvals queue (kind policy.approve): requested by the person submitting the version or renaming its approver, forbidden to the policy owner, the submitter and every author or editor, one approval by an admin or owner, expiring after the company's policy approval window (24 hours by default; a Company Admin setting in Team & Rules › Policy approvals); a longer window only through a second, different Company Admin. Every decision on it runs the queue's checks (the shared approvalBlock rule; the database's vote guard on the approval) on top of every policy rule above and WS6, through the policy routes only (the generic approval routes do not decide it); one request is open per version. A named approver who lost the admin or owner role may still request changes (the queue's role check aside), never approve."
+    "Owner decision 2026-12-06 (item 7): the approval is a request in the approvals queue (kind policy.approve): requested by the person submitting the version or renaming its approver, forbidden to the policy owner, the submitter and every author or editor, one approval by an admin or owner, expiring after the company's policy approval window (24 hours by default; a Company Admin setting in Team & Rules › Policy approvals); a longer window only through a second, different Company Admin. Every decision on it runs the queue's checks (the shared approvalBlock rule; the database's vote guard on the approval) on top of every policy rule above and WS6, through the policy routes only (the generic approval routes do not decide it); one request is open per version. A named approver who lost the admin or owner role may still request changes (the queue's role check aside), never approve.",
+    "On the Regulated plan a version names a Process Owner (the Owner role) or a Company Admin who holds the Compliance Lead duty as its approver; a Company Admin without the duty is refused when named. An emergency change and a longer approval window may be decided by a Compliance Lead, whatever their company role, in My Work when their role does not open Policies; the emergency version is read in the policy viewer first (BP-003, SOD_MATRIX section 25)."
   ],
   "deletion": [
     "No delete, archive or restore of policies or versions (no route). Superseded versions stay in the version history.",
@@ -482,7 +483,7 @@
         },
         {
           "file": "front-end/src/server/ws/common.ts",
-          "find": "if (mod && !modAllowed(c.a.role, mod) && !readOnly) return err(403, \"Not permitted.\");",
+          "find": "if (mod && !modAllowed(c.a.role, mod) && !readOnly && !leads) return err(403, \"Not permitted.\");",
           "what": "wsRoute: the role must list the module in ROLE_MODS (deny by default)"
         },
         {
@@ -1216,7 +1217,7 @@
         },
         {
           "file": "front-end/src/server/ws/policies.ts",
-          "find": "return policyDecideExceptionBlock(x.status, me.role,",
+          "find": "return policyDecideExceptionBlock(x.status, decidingRole(me, a),",
           "what": "not the publisher or an author/editor"
         },
         {
@@ -1444,7 +1445,7 @@
         },
         {
           "file": "front-end/src/server/ws/policies.ts",
-          "find": "refuse(roleBlock(me.role, \"opening an emergency change for a decision\", \"admin\", \"owner\"));",
+          "find": "refuse(leadsProgramme(me.duties ?? [], me.tier ?? \"standard\") ? null : roleBlock(me.role, \"opening an emergency change for a decision\", \"admin\", \"owner\"));",
           "what": "admins and owners open an emergency change's version for its retrospective decision"
         },
         {
