@@ -7,7 +7,7 @@ import { MemorySupport } from "@/server/support";
 import { MemoryWsStore, type Actor } from "@/server/ws/store";
 import { MemoryFileStore } from "@/server/ws/files";
 import type { Deps } from "@/server/types";
-import { DAILY_HOUR_UTC, dueAt, ISSUE_ESCALATE_DAYS, JOBS, runTick } from "@/server/scheduler";
+import { DAILY_HOUR_UTC, dueAt, ISSUE_ESCALATE_DAYS, JOBS, jobsView, runTick } from "@/server/scheduler";
 import { withSetting } from "@/lib/governance";
 import fs from "node:fs";
 import path from "node:path";
@@ -111,9 +111,54 @@ describe("the scheduler's health (BP-011)", () => {
     d.plat.superAdmins = async () => { throw new Error("staff are down"); }; d.plat.recordRun = async () => { throw new Error("records are down"); };
     expect((await tick(`Bearer ${CRON}`)).status).toBe(200);
   });
+  it("an hourly run after a failed or missed daily run does not hide it", async () => {
+    const keep = d.dir.governanceOf; breakJob(); await tick(`Bearer ${CRON}`); d.dir.governanceOf = keep;
+    clock += HOUR; await tick(`Bearer ${CRON}`); // 05:07: the hourly jobs only, all fine
+    expect(await health()).toEqual([503, { status: "failed" }]);
+    const view = await jobsView(d); expect(view).toMatchObject({ status: "failed", finishedAt: T0 + HOUR, dailyAt: T0, ran: 2 });
+    expect(view.failed).toContainEqual({ name: "Issue SLA", failed: 1 });
+    clock = T0 + DAY; await tick(`Bearer ${CRON}`); expect(await health()).toEqual([200, { status: "ok" }]);
+    for (let h = 1; h <= 26; h++) { clock = T0 + DAY + h * HOUR; if (new Date(clock).getUTCHours() !== DAILY_HOUR_UTC) await tick(`Bearer ${CRON}`); }
+    expect(await health()).toEqual([503, { status: "late" }]); // the next daily run never came
+  });
+  it("a failed hourly run after a good daily one is failed; hourly runs alone are not a daily run", async () => {
+    clock += HOUR; await tick(`Bearer ${CRON}`); expect(await health()).toEqual([503, { status: "never run" }]);
+    clock = T0 + DAY; await tick(`Bearer ${CRON}`); expect(await health()).toEqual([200, { status: "ok" }]);
+    breakJob(); clock += HOUR; await tick(`Bearer ${CRON}`); expect(await health()).toEqual([503, { status: "failed" }]);
+  });
+  it("a list of companies that cannot be read fails every company job, and the run is still recorded and told", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {}); await tick(`Bearer ${CRON}`); clock += DAY;
+    d.plat.schedulerTenants = async () => { throw new Error("the database is down"); };
+    const r = await tick(`Bearer ${CRON}`); expect(r.status).toBe(200);
+    const jobs = (r.body as { jobs: Record<string, { failed: number }> }).jobs;
+    for (const j of JOBS.filter((x) => x.ready && x.company)) expect(jobs[j.id].failed, j.id).toBe(1);
+    expect(sent).toHaveLength(2); expect(sent[0].text).toContain("Trust Center grant expiry: 1 failure"); // the email lists them all
+    expect(told(DANA)).toHaveLength(1); expect(told(DANA)[0]).toMatch(/ and \d+ more\.$/); // the notice names five
+    expect(actions("system.job.run")).toHaveLength(2); expect(actions("system.job.failed").map((x) => x.target)).toContain("2027-01-16T04:00Z: issue-sla: 1 failure");
+    expect(await health()).toEqual([503, { status: "failed" }]);
+  });
+  it.each([["evidence-request-reminders", "Evidence request reminders"], ["domain-recheck", "Verified domain re-check"], ["saml-certificate-expiry", "SAML certificate expiry"]])("%s: an error in one company is a failed job, and the other companies still run", async (id, name) => {
+    vi.spyOn(console, "error").mockImplementation(() => {}); const GLOBEX = dir.addCompany("globex-eu", "Globex Test Co"); const seen: string[] = [];
+    await tick(`Bearer ${CRON}`); expect(await health()).toEqual([200, { status: "ok" }]);
+    d.plat.evidenceRequestTenants = async () => [ACME, GLOBEX];
+    const fail = (tenantId: string) => { seen.push(tenantId); if (tenantId === ACME) throw new Error("the sweep failed"); };
+    const tx = d.ws.tx.bind(d.ws); d.ws.tx = (async (a: Actor, ...rest: unknown[]) => { fail(a.tenantId); return (tx as (...x: unknown[]) => unknown)(a, ...rest); }) as typeof d.ws.tx;
+    const domains = dir.domains.bind(dir); d.dir.domains = async (t, a) => { fail(t); return domains(t, a); };
+    expect((await runTick(d, [id])).jobs[id]).toEqual({ done: 0, failed: 1 }); expect(seen).toContain(GLOBEX);
+    expect(sent.map((m) => m.to).sort()).toEqual(["dana@platform.example.test", "eli@platform.example.test"]); expect(sent[0].text).toContain(`${name}: 1 failure`);
+    expect(told(DANA)).toEqual([`The scheduled run of 2027-01-15 04:07 UTC had 1 failed job: ${name} (1).`]);
+    expect(await health()).toEqual([503, { status: "failed" }]);
+  });
+  it("work after a job's commit that fails (ending an auditor's membership) is a failed job", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    dir.addMember(ACME, OLD, "auditor"); clock += 400 * DAY;
+    d.dir.expireMember = async () => { throw new Error("the membership could not be ended"); };
+    expect((await runTick(d, ["auditor-access"])).jobs["auditor-access"].failed).toBe(1);
+    expect(await health()).toEqual([503, { status: "failed" }]);
+  });
   it("a last run that cannot be read is not reported as healthy", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
-    d.plat.lastRun = async () => { throw new Error("the database is down"); };
+    d.plat.lastRuns = async () => { throw new Error("the database is down"); };
     expect(await health()).toEqual([503, { status: "failed" }]);
   });
 });

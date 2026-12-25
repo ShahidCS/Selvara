@@ -150,6 +150,8 @@ describe("closing a company: four eyes, suspended at once, 30 days of read and e
     const again = await ask(); expect(again.status).toBe(409); expect(err(again)).toBe("Acme Test Co is under a legal hold (Audit logs, Control evidence). It cannot be closed until its admins release the hold.");
     const list = body<{ ref: string; holds: string[] }[]>(await call("GET", "admin/companies", {}, p.dana.cookie));
     expect(list.map((x) => [x.ref, x.holds]).sort()).toEqual([["acme-eu", ["Audit logs", "Control evidence"]], ["globex-eu", []]]);
+    dir.companies.get(ACME)!.status = "Suspended"; expect(err(await ask())).toMatch(/release the hold\. The company is suspended: reactivate it first, so its admins can sign in\.$/);
+    dir.companies.get(ACME)!.status = "Active";
     // a period without a hold (what a released hold can leave) does not refuse
     dir.retention.set(ACME, { audit: { months: 96 } }); expect((await ask()).status).toBe(202);
   });

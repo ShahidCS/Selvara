@@ -217,7 +217,7 @@ export function requestCloseCompany(id: string, reason: string, ticket: string) 
     if (!validTicket(ticket)) throw new SodError("Enter a ticket reference such as OPS-1234.");
     if (c.status === "Closed") throw new SodError("This company is already closed.");
     if (closureOf(c)?.status === "Window") throw new SodError("A closure is already open for this company.");
-    const held = closeHoldBlock(c.name, customerHolds(id)); if (held) throw new SodError(held);
+    const held = closeHoldBlock(c.name, customerHolds(id), c.status === "Suspended"); if (held) throw new SodError(held);
     return createAdminApproval({ kind: CLOSE_KIND, title: `Close company ${c.name}: suspend now, delete after a 30-day export window`, subject: id, payload: { id, reason: why }, ticket: ticket.trim() });
   }, () => post<any>("/admin/closures", { ref: id, reason, ticket }));
 }

@@ -17,6 +17,7 @@
    - The company's connection, its tests and the links are workspace records (no tokens, no assertion; only a hash of the subject). */
 import { createHash, randomBytes } from "node:crypto";
 import { settingOf, settingsEditor, SETTINGS_WHO } from "@/lib/governance";
+import type { JobCount } from "@/lib/schedulerRun";
 import { inVerifiedDomain, SSO_PLAN_REFUSED } from "@/lib/ssoDomains";
 import type { Req, Res } from "../core";
 import type { Deps, Profile } from "../types";
@@ -25,7 +26,7 @@ import { billingAccountOf, ssoEntitled } from "../entitlement";
 import { logFailure } from "../errors";
 import { sendMail } from "../mail";
 import { governanceIn, invalid, missing, ok, refuse, str, wsRoute, type WsHelpers } from "../ws/common";
-import type { Actor, WsTx } from "../ws/store";
+import { WsConflict, type Actor, type WsTx } from "../ws/store";
 import { seal, unseal } from "../ws/webhooks";
 import { BREAK_GLASS_MAX, endUncoveredSessions, enforceOf } from "./enforce";
 import { configOf, finishOf, forgetConfig, GOOGLE_ISSUER, issuerBlock, OidcError, pinnedFetch, startOf, type OidcIdentity } from "./oidc";
@@ -414,9 +415,10 @@ export function ssoAdminRoutes(h: WsHelpers) {
 /* ---------------- job 23: the SAML signing certificate's expiry ---------------- */
 export const CERT_NOTICE_DAYS = [30, 7] as const;
 /** Job 23 (daily): a SAML connection's signing certificate expires in 30 or 7 days (or has expired): every company admin is told once per stage.
- *  The certificate is read again from the metadata Supabase holds, which it refreshes from a metadata URL itself. */
-export async function samlCertificateExpiry(d: Deps): Promise<number> {
-  let n = 0; const now = d.now();
+ *  The certificate is read again from the metadata Supabase holds, which it refreshes from a metadata URL itself. A company whose check
+ *  stopped with an error is counted as failed (BP-011); a conflict waits for the next run. */
+export async function samlCertificateExpiry(d: Deps): Promise<JobCount> {
+  let n = 0, failed = 0; const now = d.now();
   for (const tenantId of await d.plat.schedulerTenants()) {
     try {
       const conn = await connectionOf(d, tenantId, "system"); if (conn?.protocol !== "saml" || !conn.saml || conn.status === "Disabled") continue;
@@ -439,7 +441,7 @@ export async function samlCertificateExpiry(d: Deps): Promise<number> {
         return true;
       });
       if (sent) n++;
-    } catch (e) { logFailure("cron/tick (saml-certificate)", e); }
+    } catch (e) { if (e instanceof WsConflict) continue; failed++; logFailure("cron/tick (saml-certificate)", e); }
   }
-  return n;
+  return { done: n, failed };
 }

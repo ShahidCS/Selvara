@@ -20,7 +20,7 @@ import { CANCEL_CLOSE_KIND, CLOSE_SYSTEM, CLOSURE_REC, EXPORT_WINDOW_MS, memoryA
 import { chainCheckOf, isoUtc } from "./ws/store";
 import { SWEEP_MAX } from "./expiry";
 import type { ChainCheck, ChainHead, ExpectedHead } from "@/lib/auditHead";
-import { schedulerRunOf, type SchedulerRun } from "@/lib/schedulerRun";
+import { lastRunsOf, type LastRuns, type SchedulerRun } from "@/lib/schedulerRun";
 import { lineReason, type CheckpointHead, type CheckpointLineResult, type CheckpointReason } from "@/lib/auditCheckpoint";
 
 /** Phase 4a (migration 0039): the keyed hash an elevation is bound to, from the asking session's own hash (never the session id). */
@@ -147,10 +147,10 @@ export interface Platform {
   schedulerTenants(): Promise<string[]>;
   /** The scheduler (0036 scheduler_log): a run (`system.job.run`) or a failure (`system.job.failed`) in the platform's log, written by System. */
   jobLog(action: "system.job.run" | "system.job.failed", target: string, at: number): Promise<void>;
-  /** BP-011 (0047 scheduler_record_run, scheduler_last_run): the scheduler's last completed run, kept by the scheduled jobs only. Null when it
-   *  never completed one. */
+  /** BP-011 (0047 scheduler_record_run, scheduler_last_run): the scheduler's last completed run and the last one that had the daily jobs, kept
+   *  by the scheduled jobs only. Null for one that never completed. */
   recordRun(run: SchedulerRun): Promise<void>;
-  lastRun(): Promise<SchedulerRun | null>;
+  lastRuns(): Promise<LastRuns>;
   /** LOG-05 (0023 platform_audit_checkpoint_check): a verified checkpoint's lines against the chains now. Platform staff. */
   checkCheckpoint(userId: string, heads: CheckpointHead[]): Promise<CheckpointLineResult[]>;
   /** Decision 4 (0034 platform_assist_requests): the people decisions waiting for platform staff in every company, oldest first. Super admins. */
@@ -351,9 +351,9 @@ export class PgPlatform implements Platform {
   async recordRun(run: SchedulerRun) {
     await this.db.tx({ tenantId: null, userId: null, platform: true, system: "retention-purge" }, async (q) => { await q.query("select public.scheduler_record_run($1::jsonb)", [JSON.stringify(run)]); });
   }
-  async lastRun() {
+  async lastRuns() {
     const r = await this.db.tx({ tenantId: null, userId: null, platform: true, system: "retention-purge" }, (q) => q.query<{ r: unknown }>("select public.scheduler_last_run() as r"));
-    return schedulerRunOf(r[0]?.r);
+    return lastRunsOf(r[0]?.r);
   }
   async evidenceRequestTenants() {
     return this.db.tx({ tenantId: null, userId: null, platform: true, system: "retention-purge" }, async (q) => {
@@ -637,9 +637,9 @@ export class MemoryPlatform implements Platform {
   async jobLog(action: "system.job.run" | "system.job.failed", target: string, at: number) {
     await this.store.audit({ at, actor: "System", actorId: null, tenantId: null, action, target: target.slice(0, 1000), cat: "System", space: "admin", ip: "system" });
   }
-  private run: SchedulerRun | null = null;
-  async recordRun(run: SchedulerRun) { this.run = structuredClone(run); }
-  async lastRun() { return schedulerRunOf(structuredClone(this.run)); }
+  private jobRuns: LastRuns = { last: null, daily: null };
+  async recordRun(run: SchedulerRun) { this.jobRuns = { last: structuredClone(run), daily: run.daily ? structuredClone(run) : this.jobRuns.daily }; }
+  async lastRuns() { return lastRunsOf(structuredClone(this.jobRuns)); }
   async evidenceRequestTenants() { // as 0027: active companies with a request waiting for its assignee
     const rows = this.ws instanceof MemoryWsStore ? [...this.ws.rows.values()] : [];
     const ids = new Set(rows.filter((r) => r.kind === "evidence-request" && !r.deleted && ["Open", "Rejected"].includes(String((r.data as { status?: unknown }).status))).map((r) => r.tenantId));

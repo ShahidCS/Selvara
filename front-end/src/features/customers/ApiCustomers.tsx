@@ -192,7 +192,7 @@ function Closures({ s }: { s: ElevationState }) {
   ];
   return (
     <>
-      <p className="field help" style={{ marginTop: 0 }}>A closed company is suspended at once; for 30 days its admins and owners can still sign in to read and export its data. Then the daily purge job deletes its workspace, files, settings, memberships and audit log. Billing records are kept, as the law requires. A legal hold stops the deletion until the company&apos;s admins release it; once the export window has ended, cancel the closure to give them access.</p>
+      <p className="field help" style={{ marginTop: 0 }}>A closed company is suspended at once; for 30 days its admins and owners can still sign in to read and export its data. Then the daily purge job deletes its workspace, files, settings, memberships and audit log. Billing records are kept, as the law requires. A legal hold stops the deletion until the company&apos;s admins release it; once the export window has ended, cancel the closure to give them access. A company that was suspended before its closure must then also be reactivated.</p>
       {err ? <p className="errmsg errmsg-inherit" role="alert"><Icon name="alert" /><span>{err}</span></p> : null}
       {rows ? <DataTable<svc.CompanyClosure> id="platform-closures-api" label="Closures" rows={rows} rowKey={(c) => `${c.tenantId}-${c.approvedAt}`} rowLabel={(c) => c.name} columns={cols} searchText={(c) => `${c.name} ${c.ref} ${c.status}`} />
         : err ? null : <p style={{ color: "var(--muted)" }}>Loading closures…</p>}

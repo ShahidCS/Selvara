@@ -9,7 +9,9 @@
 --   * platform_company_holds(): each company with a hold and the kinds held, for platform staff (they cannot read tenant_settings). Never
 --     the reason of a hold or who placed it.
 --   * scheduler_record_run(run): the last completed run of the scheduler (platform record scheduler-run, id last): when, and per job how many
---     succeeded and failed. The scheduled jobs only. scheduler_last_run() reads it: null when the scheduler never completed a run.
+--     succeeded and failed. A run that had the daily jobs ("daily": true) is also kept as id last-daily, so an hourly run after it does not
+--     hide its result. The scheduled jobs only. scheduler_last_run() reads both, { "last": ..., "daily": ... }: null for one that never
+--     completed.
 -- Running 0022 again puts its company_close_block back: run this file again after it.
 
 insert into public.schema_version (version, name, applied_ms) values (47, '0047_closure_hold_scheduler_run', (extract(epoch from now()) * 1000)::bigint)
@@ -64,7 +66,8 @@ begin
     or jsonb_typeof(p_run -> 'jobs') is distinct from 'object' then
     raise exception 'not a scheduler run' using errcode = '22023'; end if;
   insert into public.platform_records as r (kind, id, tenant_id, data, created_ms, updated_ms, updated_by)
-    values ('scheduler-run', 'last', null, p_run, ms, ms, null)
+    select 'scheduler-run', x.id, null, p_run, ms, ms, null
+      from unnest(case when p_run -> 'daily' = 'true'::jsonb then array['last', 'last-daily'] else array['last'] end) as x(id)
     on conflict (kind, id) do update set data = excluded.data, version = r.version + 1, updated_ms = ms, updated_by = null;
 end $$;
 
@@ -72,7 +75,9 @@ create or replace function public.scheduler_last_run() returns jsonb
 language plpgsql stable security definer set search_path = public, pg_temp as $$
 begin
   if not public.app_platform() then raise exception 'the platform only' using errcode = '42501'; end if;
-  return (select r.data from public.platform_records r where r.kind = 'scheduler-run' and r.id = 'last' and r.deleted_ms is null);
+  return jsonb_build_object(
+    'last', (select r.data from public.platform_records r where r.kind = 'scheduler-run' and r.id = 'last' and r.deleted_ms is null),
+    'daily', (select r.data from public.platform_records r where r.kind = 'scheduler-run' and r.id = 'last-daily' and r.deleted_ms is null));
 end $$;
 
 revoke all on function public.company_held_kinds(uuid), public.company_close_block(uuid, bigint), public.platform_company_holds(),

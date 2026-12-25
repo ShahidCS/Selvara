@@ -2300,15 +2300,17 @@ describe.runIf(!!URL_)("tenant isolation in the database (row level security)", 
         expect((await admin.query("select has_function_privilege($1, 'public.scheduler_tenants()', 'execute') as ok", [role])).rows[0].ok).toBe(false);
       }
     });
-    it("0047 (BP-011): the last completed run is kept by the scheduled jobs only; none reads as null", async () => {
+    it("0047 (BP-011): the last completed run and the last one with the daily jobs are kept by the scheduled jobs only; none reads as null", async () => {
       const plat = new PgPlatform(app);
       await admin.query("delete from public.platform_records where kind = 'scheduler-run'");
-      expect(await plat.lastRun()).toBeNull();
+      expect(await plat.lastRuns()).toEqual({ last: null, daily: null });
       const run = { at: now, finishedAt: now + 5, companies: 2, jobs: { "issue-sla": { done: 1, failed: 0 } } };
-      await plat.recordRun(run); expect(await plat.lastRun()).toEqual(run);
+      await plat.recordRun(run); expect(await plat.lastRuns()).toEqual({ last: run, daily: null });
+      const daily = { ...run, daily: true, jobs: { "issue-sla": { done: 0, failed: 2 } } };
+      await plat.recordRun(daily); expect(await plat.lastRuns()).toEqual({ last: daily, daily });
       const later = { ...run, finishedAt: now + 10, jobs: { "issue-sla": { done: 0, failed: 1 } } };
-      await plat.recordRun(later); expect(await plat.lastRun()).toEqual(later);
-      expect((await admin.query("select count(*)::int as n from public.platform_records where kind = 'scheduler-run'")).rows[0].n).toBe(1);
+      await plat.recordRun(later); expect(await plat.lastRuns()).toEqual({ last: later, daily }); // an hourly run leaves the daily one
+      expect((await admin.query("select count(*)::int as n from public.platform_records where kind = 'scheduler-run'")).rows[0].n).toBe(2);
       for (const ctx of [{ tenantId: S, userId: sue }, { tenantId: null, userId: null, platform: true, system: "billing-webhook" as const }, { tenantId: S, userId: sue, system: "retention-purge" as const }]) {
         expect(await code(app.tx(ctx, (q) => q.query("select public.scheduler_record_run($1::jsonb)", [JSON.stringify(run)])))).toBe("42501");
       }

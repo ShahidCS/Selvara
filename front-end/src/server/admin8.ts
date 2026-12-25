@@ -497,7 +497,7 @@ export function admin8Routes(h: Admin8Helpers): Record<string, H> {
     const m = meta(r); if (m.bad) return err(400, m.bad);
     const ref = s(r.body.ref, 40).toLowerCase(); const co = (await d.plat.companies(c.p.id, d.now())).find((x) => x.ref === ref); if (!co) return err(404, "Company not found.");
     if (co.status === "Closed") return err(409, "This company is already closed.");
-    const held = closeHoldBlock(co.name, (await d.plat.companyHolds(c.p.id)).get(co.id) ?? []); if (held) return err(409, held); // BP-010
+    const held = closeHoldBlock(co.name, (await d.plat.companyHolds(c.p.id)).get(co.id) ?? [], co.status === "Suspended"); if (held) return err(409, held); // BP-010
     if (await pstoreOf(d).tx(actorOf(c, r), d.now(), (t) => openClosure(t, co.id), { read: true })) return err(409, "A closure is already open for this company.");
     if (await d.plat.pendingApproval(c.p.id, "platform-company-suspend", co.id, d.now()) || await d.plat.pendingApproval(c.p.id, "platform-company-reactivate", co.id, d.now())) return err(409, "A request for this company is already pending.");
     return request(d, r, c, CLOSE_KIND, co.id, `Close company ${co.ref} (${co.name}): suspend now, delete after a ${EXPORT_WINDOW_MS / 86_400_000}-day export window; ticket ${m.ticket}`,
