@@ -33,6 +33,7 @@ import {
   policyApproveBlock, policyApproveTitle, policyApproverBlock, policyDecideExceptionBlock, policyEditBlock, policyEffectiveBlock, policyEmergencyBlock, policyPublishBlock,
   policyReviewExpired, policyReviewExpiredText, policySubmitBlock, requestWindowH, roleBlock, textBlock,
   recordTitleBlock,
+  archivedControlBlock,
 } from "@/lib/rulesWs";
 import { policyBaseStatus } from "@/lib/policyStatus";
 import { policyWindowIn } from "./policyWindow";
@@ -549,7 +550,7 @@ export function policyRoutes(h: WsHelpers) {
       }
       if (what === "controls") {
         refuse(roleBlock(me.role, "mapping controls", "admin", "owner"));
-        const ctrl = str(r.body.control, 40); if (!(await t.get("control", ctrl))) invalid("Unknown control.");
+        const ctrl = str(r.body.control, 40); const cr = await t.get<{ id: string; archived?: unknown }>("control", ctrl); if (!cr) invalid("Unknown control."); refuse(archivedControlBlock(cr!.data));
         if (p.mappedControls.includes(ctrl)) return ok(p);
         p.mappedControls.push(ctrl); await save(t, rec); await t.audit("policy.control.mapped", `${p.id} v${p.ver} → ${ctrl}`, "Policy");
         return ok(p);

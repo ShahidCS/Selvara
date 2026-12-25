@@ -11,7 +11,7 @@
 import { recordMatch } from "../aliasMatch";
 import { NOTHING_LEFT, OFFBOARD_RUN_MAX, offboardLeftText, offboardLeftTotal, type OffboardLeft, type OffboardingRun } from "@/lib/offboard";
 import { sendMail } from "../mail";
-import { MFA_RESET_TTL_H, OFFBOARD_TTL_H, isPrivilegedLevel, mfaResetFieldsBlock, roleBlock } from "@/lib/rulesWs";
+import { controlsInheritedText, MFA_RESET_TTL_H, OFFBOARD_TTL_H, isPrivilegedLevel, mfaResetFieldsBlock, roleBlock } from "@/lib/rulesWs";
 import { ROLE_LABEL, isPrivilegedRole as privRole } from "@/lib/rules";
 import type { Deps } from "../types";
 import { approvalsView, asMember, invalid, membersOf, missing, namesOf, ok, pickOne, refuse, stepUp, str, sweepApprovals, txt, wsRoute, type WsHelpers } from "./common";
@@ -111,6 +111,7 @@ export async function offboardRecords(t: WsTx, p: { id: string; name: string }, 
   await t.scan<{ ownerId?: string; owner?: string }>("control", { ownerId: p.id }, async (batch) => {
     for (const c of batch) { if (!take()) return false; c.data.ownerId = to.id; c.data.owner = to.name; await t.update("control", c.id, c.data, c.version); controls++; }
   });
+  if (controls && to.id !== t.actor.id) await t.notify(to.id, controlsInheritedText(p.name, controls), "/ws/controls"); // BP-014
   let returned = 0;
   await t.scan<Policy>("policy", { ownerId: p.id }, async (batch) => {
     for (const x of batch) { if (!take()) return false; if (await policyOwnerChanged(t, x.data, to, `${p.name} offboarded`)) returned++; await t.update("policy", x.id, x.data, x.version); policies++; }

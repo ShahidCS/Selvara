@@ -51,7 +51,7 @@ describe("demo My Work lists the four-eyes requests the person may decide, as th
     expect(listed("admin", a.id)).toBeUndefined(); expect(listed("admin", b.id)).toBeUndefined();
   });
   it("the shared list and paths are the ones the server reads", () => {
-    expect(Object.keys(FOUR_EYES_DECIDED_IN).sort()).toEqual(["access-request", "control.exception", "evidence.delete", "issue.close", "mfa-reset-member", "offboard", "policy.emergency", "report.distribution", "risk.acceptance.second", "risk.board-evidence", "risk.import", "risk.owner-acceptance"]);
+    expect(Object.keys(FOUR_EYES_DECIDED_IN).sort()).toEqual(["access-request", "control.exception", "control.restore", "evidence.delete", "issue.close", "mfa-reset-member", "offboard", "policy.emergency", "report.distribution", "risk.acceptance.second", "risk.board-evidence", "risk.import", "risk.owner-acceptance"]);
     expect(fourEyesPath("issue.close", "issues", "ISS-1", { issueId: "ISS-9" })).toBe("/ws/issues/ISS-9");
     expect(fourEyesPath("risk.import", "risk", "x", {})).toBe("/ws/risk");
   });

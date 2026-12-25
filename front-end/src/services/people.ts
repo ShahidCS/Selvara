@@ -8,7 +8,9 @@ import { wsLog } from "@/lib/audit";
 import { modAllowed } from "@/lib/rbac";
 import { ACCESS_REQUESTS } from "@/lib/requests";
 import { riskLog, riskResetReview } from "@/lib/risk";
-import { roleReason } from "@/lib/grcSod";
+import { iAm, roleReason } from "@/lib/grcSod";
+import { notifyDemo } from "@/lib/demoNotices";
+import { controlsInheritedText } from "@/lib/rulesWs";
 import { clampText } from "@/lib/security";
 import { assertNotSelf, assertRole, isSamePerson, SodError, SOD } from "@/lib/sod";
 import { appStore, bumpData } from "@/lib/store";
@@ -100,7 +102,8 @@ function revokeAllAccess(p: any, why: string): number {
 function transferOwnership(p: any, to: string): string {
   const mine = (owner: unknown) => isSamePerson(owner, p.name);
   let controls = 0, policies = 0, risks = 0, actions = 0, issues = 0, ai = 0, reset = 0;
-  for (const c of DATA.controls) if (mine(c.owner)) { c.owner = to; controls++; }
+  for (const c of [...DATA.controls, ...DATA.archivedControls]) if (mine(c.owner)) { c.owner = to; controls++; }
+  if (controls && !iAm(to)) notifyDemo(to, controlsInheritedText(p.name, controls), "/ws/controls"); // BP-014
   for (const x of DATA.policies) if (mine(x.owner)) { x.owner = to; policies++; }
   for (const r of DATA.risks) {
     if (r.status === "Closed") continue;

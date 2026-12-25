@@ -11,6 +11,8 @@ import { runBulk } from "@/services/bulk";
 import { EvidenceDetail, ReviewChip } from "./EvidenceDetail";
 import { EvidenceFormPage } from "./EvidenceFormPage";
 import { scoped } from "@/services/audits";
+import { hasRole } from "@/lib/sod";
+import { acceptedWithoutFile, WITHOUT_FILE } from "@/lib/evidenceVersions";
 import { RelTime, When } from "@/components/ui";
 import { whenSortKey } from "@/lib/format";
 import { useModState } from "@/lib/store";
@@ -39,8 +41,8 @@ function EvidenceList() {
   useData(); const role = useApp((s) => s.role);
   const go = useGo();
   const writeWhy = whyCannotWrite(); const L = useLayer(); const exportEv = useTableExport("evidence");
-  const evidence: Ev[] = scoped("evidence", DATA.evidence); // an external auditor: only what is shared with them
-  evidence.forEach(evInit);
+  DATA.evidence.forEach(evInit);
+  const evidence: Ev[] = scoped("evidence", DATA.evidence); // an external auditor: only what is shared with them, and only its accepted version (BP-013)
   const status = (e: Ev) => String(e.review?.status ?? "Pending review");
   const owners = Array.from(new Set<string>(evidence.map((e: Ev) => String(e.by)))).sort();
   const cols: DTColumn<Ev>[] = [
@@ -74,7 +76,9 @@ function EvidenceList() {
         <div className="c-body flush scroll" style={{ padding: 0 }} id="evList">
           <DataTable<Ev> id="evidence" label="Evidence" rows={evidence} rowKey={(e) => e.id} columns={cols} searchText={(e) => `${e.id} ${e.name} ${e.type} ${e.by}`}
             tabs={REVIEW_STATES.map((s) => ({ key: s, label: s, match: (e: Ev) => status(e) === s }))}
-            filters={[{ key: "type", label: "Type", options: EVIDENCE_TYPES, get: (e: Ev) => e.type }, { key: "by", label: "Collected by", options: owners, get: (e: Ev) => e.by }, { key: "by", label: "Collected by", options: Array.from(new Set(evidence.map((e: Ev) => String(e.by)))).sort(), get: (e: Ev) => String(e.by), more: true }]}
+            filters={[{ key: "type", label: "Type", options: EVIDENCE_TYPES, get: (e: Ev) => e.type }, { key: "by", label: "Collected by", options: owners, get: (e: Ev) => e.by }, { key: "by", label: "Collected by", options: Array.from(new Set(evidence.map((e: Ev) => String(e.by)))).sort(), get: (e: Ev) => String(e.by), more: true },
+              // BP-016: accepted before a file was needed; for the admins and owners who can have it fixed
+              ...(hasRole(role, "admin", "owner") ? [{ key: "files", label: "Files", options: [WITHOUT_FILE], get: (e: Ev) => (acceptedWithoutFile(e) ? WITHOUT_FILE : ""), more: true }] : [])]}
             onOpen={(e) => go(`/ws/evidence/${encodeURIComponent(e.id)}`)} export={exportEv}
             bulk={writeWhy ? undefined : [{ label: "Assign reviewer", icon: "user", run: (rows) => openBulkAssign(L, { title: "Assign reviewer", noun: rows.length === 1 ? "evidence item" : "evidence items", ids: rows.map((e: Ev) => String(e.id)),
               pick: { label: "Reviewer", help: "A company admin, owner or risk analyst who did not collect, version or attach to the evidence. They are told, and decide with the usual review rules.", demoPeople: demoPeople() },

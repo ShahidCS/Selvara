@@ -32,7 +32,7 @@ function StatusForm({ L, id, done }: { L: LayerApi; id: string; done: () => void
   const c = DATA.controls.find((x) => x.id === id);
   const [status, setStatus] = useState(c ? c.status : "Needs evidence"); const [reason, setReason] = useState(""); const [err, setErr] = useState("");
   // GAP-091: Pass needs evidence linked to the control and accepted by someone other than its owner (the server checks the same)
-  const passWhy = c ? svc.whyCannotSetStatusTo(c, status) : null; const backing = c && status === "Pass" ? svc.passEvidence(c) : [];
+  const passWhy = c ? svc.whyCannotSetStatusTo(c, status) : null; const backing = c && status === "Pass" ? svc.newPassEvidence(c) : [];
   const submit = async () => {
     if (passWhy) { setErr(passWhy); return; }
     if (clampText(reason, 500).length < 10) { setErr("Give a reason of at least 10 characters."); return; }

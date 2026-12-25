@@ -101,7 +101,7 @@ export async function pickOption(scope: Page, label: string | RegExp, option: st
 }
 
 /** Phase 4f: the demonstration seeds a live engagement for the External Auditor persona (AUD-06, led by Morgan Blake, sharing IAM-1, EV-204
- *  and EV-205). A test that needs an auditor with no live engagement revokes it first (as an admin), then moves on client-side with nextPush:
+ *  and EV-205; EV-204 waits for its first review, so the auditor does not see it). A test that needs an auditor with no live engagement revokes it first (as an admin), then moves on client-side with nextPush:
  *  a full page load would reset the demonstration's data. */
 export async function revokeSeededEngagement(page: Page) {
   await gotoModule(page, "/ws/audits/AUD-06");

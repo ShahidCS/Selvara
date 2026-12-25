@@ -1,5 +1,6 @@
 import { inAuditorScope } from "@/services/audits";
-import { DATA, mappedFws, testsForControl } from "@/lib/data";
+import { mappedFws } from "@/lib/data";
+import { ArchivedNotice, openArchive, openDelete, openRestore } from "./ControlLifecycle";
 import { RequirementsSatisfied } from "./MappingViews";
 import { bumpData, setModState, useApp, useData } from "@/lib/store";
 import { iAm, uiMessage } from "@/lib/grcSod";
@@ -8,7 +9,7 @@ import { hasRole } from "@/lib/sod";
 import { useState, type ReactNode } from "react";
 import { MemberSelect } from "@/components/kit/MemberSelect";
 import { useGo } from "@/lib/route";
-import { Empty, ExportMenu, Icon, Page, RowActions, StatusChip, When } from "@/components/ui";
+import { Chip, Empty, ExportMenu, Icon, Page, RowActions, StatusChip, When } from "@/components/ui";
 import { useLayer } from "@/hooks/useLayer";
 import * as svc from "@/features/controls/services/controls";
 import { ctrlJira, ctrlWorkpaper, openAttestModal, openMappingModal, testChip } from "./controlDialogs";
@@ -17,7 +18,7 @@ import { RecordTabs } from "@/components/kit/ActivityPanel";
 import { stampsOf } from "@/services/activity";
 import { openRequestEvidence } from "@/components/kit/EvidenceRequestForm";
 import { requestPath, whyCannotRequest } from "@/services/evidenceRequests";
-import { PASS_MANUAL_NOTE } from "@/lib/rulesWs";
+import { archivedControlBlock, PASS_MANUAL_NOTE } from "@/lib/rulesWs";
 
 /** A control as a page (`/ws/controls/:id`): attestation, status, exceptions, mappings and linked tests. Same service calls as the old drawer; the short dialogs
  *  (attestation, mapping, status change, exception decision) stay dialogs, and requesting an exception is a form page. */
@@ -25,17 +26,18 @@ export function ControlDetail({ id }: { id: string }) {
   useData(); const role = useApp((s) => s.role);
   const L = useLayer(); const go = useGo();
   const back = { href: "/ws/controls", label: "Controls" };
-  const c = DATA.controls.find((x) => x.id === id && inAuditorScope("controls", x.id)); // outside an auditor's scope it does not exist for them
+  const c = inAuditorScope("controls", id) ? svc.anyControl(id) : undefined; // outside an auditor's scope it does not exist for them
   if (!c) return <Page title="Control not found" back={back}><Empty icon="controls" title="No such control">There is no control with the ID &ldquo;{id}&rdquo;. It may have been removed, or the link may be wrong.</Empty></Page>;
   svc.sweepExceptions();
-  const attestWhy = svc.whyCannotAttest(c), statusWhy = svc.whyCannotSetStatus(c), mapWhy = svc.whyCannotManage(), excWhy = svc.whyCannotRequestException();
-  const ticketWhy = svc.whyCannotTicket();
+  const gone = archivedControlBlock(c); // BP-015: an archived control is read-only
+  const attestWhy = gone || svc.whyCannotAttest(c), statusWhy = gone || svc.whyCannotSetStatus(c), manageWhy = svc.whyCannotManage(), mapWhy = gone || manageWhy, excWhy = gone || svc.whyCannotRequestException();
+  const ticketWhy = gone || svc.whyCannotTicket(); const waiting = c.archived ? svc.pendingRestore(c.id) : undefined;
   // WS4: "Request evidence" asks a colleague for evidence (an evidence request with an assignee, a due date and instructions)
-  const askWhy = whyCannotRequest();
+  const askWhy = gone || whyCannotRequest();
   const askEvidence = () => openRequestEvidence(L, { controlId: c.id, label: `${c.id} ${c.title}` }, (rid) => go(requestPath(encodeURIComponent(rid))));
   const refresh = () => bumpData();
   const dis = (why: string | null) => ({ disabled: !!why, title: why || undefined });
-  const tests = testsForControl(c.id);
+  const tests = svc.allTestsFor(c.id);
   const att = c.attestation;
   const keys = mappedFws(c);
   const reqN = keys.reduce((a, k) => a + c.map[k].length, 0);
@@ -43,16 +45,21 @@ export function ControlDetail({ id }: { id: string }) {
 
   return (
     <Page title={c.title} rid={c.id} back={back} acts={<>
+      {c.archived ? <Chip cls="neutral" icon="archive">Archived</Chip> : null}
       {c.custom ? <span className="tag">Custom</span> : null}
       <ExportMenu of={c.id} items={[{ label: "Export workpaper", run: () => ctrlWorkpaper(L, id) }]} />
       <RowActions of={c.id} actions={[
         { label: "Create Tasklane ticket", icon: "ext", whyNot: ticketWhy, run: () => ctrlJira(L, id) },
         API_ON ? { label: "Change owner", icon: "user", whyNot: mapWhy, run: () => L.openModal("Change owner", (close) => <OwnerForm id={c.id} current={c.ownerId} close={close} intro={<><strong>{c.title}</strong> ({c.id}) is owned by {c.owner}.</>} />) } : null,
+        c.archived ? { label: "Restore control", icon: "refresh", whyNot: manageWhy || (waiting ? "Restoring it already waits for approval." : null), run: () => openRestore(L, c) }
+          : { label: "Archive control", icon: "archive", whyNot: manageWhy, run: () => void openArchive(L, c) },
+        c.custom ? { label: "Delete control", icon: "trash", whyNot: manageWhy, run: () => void openDelete(L, c, () => go("/ws/controls")) } : null, // only one added by hand can have been a mistake
       ]} />
       <button className="btn btn-primary" {...dis(askWhy)} onClick={askEvidence}>Request evidence</button>
     </>}>
       <RecordTabs kind="control" id={c.id} stamps={stampsOf("control", c, API_ON)}>
       <div className="scroll rec-scroll">
+        {c.archived ? <ArchivedNotice L={L} c={c} /> : null}
         <div className="rec-grid">
           <div className="rec-main">
             <div className="card" data-tour="control-mappings"><div className="c-head"><h2>Requirements satisfied</h2><span className="sub">{reqN}</span></div><div className="c-body">
@@ -62,7 +69,7 @@ export function ControlDetail({ id }: { id: string }) {
 
             <div className="card"><div className="c-head"><h2>Exceptions &amp; waivers</h2></div><div className="c-body">
               {excs.length ? excs.map((x) => {
-                const st = svc.exceptionState(x); const dw = svc.whyCannotDecideException(c, x);
+                const st = svc.exceptionState(x); const dw = gone || svc.whyCannotDecideException(c, x);
                 return (
                   <div key={x.id} style={{ border: "1px solid var(--line)", borderRadius: 8, padding: "8px 10px", marginBottom: 6 }}>
                     <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}><span className="tag num">{x.id}</span><StatusChip s={st === "Active" ? "Approved" : st === "Expired" ? "Overdue" : st} /><span style={{ fontSize: "var(--type-caption-size)", color: "var(--muted)" }}>until {x.expires}, requested by {x.requestedBy}</span></div>

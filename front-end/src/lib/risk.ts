@@ -63,6 +63,10 @@ export const isoInDays = (d: number) => isoPlusDays(d * 864e5);
 export const riskNormAll = () => { DATA.risks.forEach(riskNorm); };
 export const riskFindR = (id: string) => DATA.risks.find((x) => x.id === id);
 export const riskCtrl = (id: string) => DATA.controls.find((c) => c.id === id);
+/** BP-015: the archived control of this id (it stays on the risk, readable, and does not count as mapped). */
+export const riskCtrlArchived = (id: string) => DATA.archivedControls.find((c) => c.id === id);
+/** The mapped controls that count: every one that is not archived. */
+export const riskMapped = (r: { linked?: string[] }): string[] => (r.linked || []).filter((id) => !riskCtrlArchived(id));
 /** Role gates (prototype riskCanEdit / riskCanApprove). UI-only: the API must enforce them. */
 export const riskCanEdit = (role: string = appStore.get().role) => ["super", "admin", "owner", "analyst"].includes(role.replace(/2$/, ""));
 export const riskCanApprove = (role: string = appStore.get().role) => ["super", "admin"].includes(role.replace(/2$/, ""));

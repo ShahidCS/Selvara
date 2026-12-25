@@ -127,6 +127,8 @@ export const WS_FIELDS: Readonly<Record<string, Readonly<Record<string, FieldDef
   },
   control: {
     ownerId: text("ownerId", "(w.data ->> 'ownerId')"),
+    /** BP-015: archived controls are left out of every count and scheduled job */
+    archived: bool("coalesce(jsonb_typeof(w.data -> 'archived') = 'object', false)", (d) => isObj(d.archived)),
     /** an exception whose expiry is not recorded yet (the sweep reads these controls and decides with the rule) */
     exceptionOpen: bool("(case when jsonb_typeof(w.data -> 'exceptions') = 'array' then exists (select 1 from jsonb_array_elements(w.data -> 'exceptions') e where (e ->> 'expiryLogged') is distinct from 'true') else false end)",
       (d) => elements(d.exceptions).some((e) => !(isObj(e) && isTrueText(e.expiryLogged)))),
@@ -140,6 +142,8 @@ export const WS_FIELDS: Readonly<Record<string, Readonly<Record<string, FieldDef
     controls: json("controls", "(w.data -> 'controls')"), reviewStatus: textAt("review", "status", "(w.data -> 'review' ->> 'status')"),
     /* paging phase 2: the evidence register's query (ws/query.ts "evidence"); `rowId` is an external auditor's shared ids */
     rowId: rowId("w.id"), id: text("id", "(w.data ->> 'id')"), name: text("name", "(w.data ->> 'name')"), type: text("type", "(w.data ->> 'type')"), by: text("by", "(w.data ->> 'by')"),
+    /** BP-016: no file attached (the filter that finds items accepted without one) */
+    noFile: bool("(case when jsonb_typeof(w.data -> 'attachments') = 'array' then jsonb_array_length(w.data -> 'attachments') = 0 else true end)", (d) => !elements(d.attachments).length),
   },
   "evidence-request": {
     status: text("status", "(w.data ->> 'status')"),

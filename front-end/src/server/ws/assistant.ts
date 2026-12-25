@@ -188,13 +188,13 @@ async function triggerRecords(t: WsTx, a: Agent, members: readonly Member[]) {
   /** The trigger's rule decides each record, as before; the scan stops once RECORDS_MAX are taken. */
   const take = <T,>(kind: string, where: Where, pick: (x: Rec<T>) => void) =>
     t.scan<T>(kind, where, (b) => { for (const x of b) { if (items.length >= RECORDS_MAX) return false; pick(x); } return items.length < RECORDS_MAX; });
-  if (a.trigger === "Control fails") await take<Record<string, string>>("control", {}, (x) => { if (/fail/i.test(x.data.status ?? "")) add(x.id, x.data, x.data.ownerId); });
+  if (a.trigger === "Control fails") await take<Record<string, string>>("control", { archived: false }, (x) => { if (/fail/i.test(x.data.status ?? "")) add(x.id, x.data, x.data.ownerId); });
   if (a.trigger === "Risk updated") await take<Record<string, unknown>>("risk", { status: { not: "Closed" } }, (x) => { const r = x.data as { status: string; rl: number; ri: number; ownerId: string }; if (r.status !== "Closed" && r.rl * r.ri >= 12) add(x.id, x.data, r.ownerId); });
   if (a.trigger === "Evidence overdue") await take<Record<string, unknown>>("evidence", { reviewStatus: { in: ["Rejected", "Pending review"] } }, (x) => { const e = x.data as { review?: { status: string }; updated?: string; byId: string }; if (e.review?.status === "Rejected" || (e.review?.status === "Pending review" && String(e.updated ?? "") < isoDayOf(t.now - 14 * DAY))) add(x.id, x.data, e.byId); });
   if (a.trigger === "On new questionnaire") await take<Record<string, unknown>>("questionnaire", {}, (x) => { const q = x.data as { status: string; ownerId?: string; byId?: string }; if (!/complete|submitted/i.test(q.status ?? "")) add(x.id, x.data, q.ownerId ?? q.byId); });
   if (a.trigger === "On schedule (weekly)") {
     let controls = 0, controlsFailing = 0, openRisks = 0, highRisks = 0;
-    await t.scan<Record<string, unknown>>("control", {}, (b) => { for (const x of b) { controls++; if (/fail/i.test(String(x.data.status))) controlsFailing++; } }, { batch: 1000 });
+    await t.scan<Record<string, unknown>>("control", { archived: false }, (b) => { for (const x of b) { controls++; if (/fail/i.test(String(x.data.status))) controlsFailing++; } }, { batch: 1000 });
     await t.scan<Record<string, unknown>>("risk", { status: { not: "Closed" } }, (b) => { for (const x of b) { openRisks++; if (Number(x.data.rl) * Number(x.data.ri) >= 12) highRisks++; } }, { batch: 1000 });
     items.push({ ref: "Posture figures", data: {
       controls, controlsFailing, openRisks, highRisks,

@@ -15,6 +15,7 @@ import { rband, riskNormRows, sCur, sInh, sRes } from "./riskData";
 import { norm } from "./dataTable";
 import { ROLE_LABEL } from "./rules";
 import { policyStatusOf } from "./policyStatus";
+import { WITHOUT_FILE, acceptedWithoutFile } from "./evidenceVersions";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type Row = any;
@@ -130,7 +131,7 @@ export const EXPORT_DATASETS: Record<string, ExportDataset> = {
       { header: "Supports controls", value: (e) => (e.controls ?? []).join(" ") }],
     search: (e) => `${e.id} ${e.name} ${e.type} ${e.by}`,
     tab: (e, k) => reviewStatus(e) === k,
-    filters: { type: eq((e) => e.type), by: eq((e) => e.by) },
+    filters: { type: eq((e) => e.type), by: eq((e) => e.by), files: (e, want) => want === WITHOUT_FILE && acceptedWithoutFile(e) },
   },
   policies: {
     id: "policies", label: "Policies", module: "policies", stepUpDefault: false, list: "ws/data/policies", rows: (b) => b?.policies ?? [],

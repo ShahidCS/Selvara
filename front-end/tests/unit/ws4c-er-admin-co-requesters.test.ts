@@ -147,8 +147,11 @@ describe("a company admin adds an External Auditor to an open request (follow-up
     const seen = body<ER>(await one(t.mo, er)); expect(seen.you).toMatchObject({ coRequester: true, requester: false });
     expect(seen.coRequesters[0]).toMatchObject({ name: "Morgan Blake", added: { by: "Jordan Avery" } }); expect(seen.coRequesters[0].userId).toBeUndefined();
     const f = idOf(await upload(t.priya, er, "review.pdf", pdf(1)));
-    await submit(t.priya, er);
-    expect(noticesOf(t.mo).at(-1)!.text).toMatch(/submitted evidence/);
+    const ev = body<{ evidenceId: string }>(await submit(t.priya, er)).evidenceId;
+    // BP-013: answered and under the company's review; the file only once a reviewer accepts it
+    expect(noticesOf(t.mo).at(-1)!.text).toMatch(/answered the request/); expect(body<ER>(await one(t.mo, er)).submissions).toEqual([]);
+    expect((await call("GET", `files/evidence-request/${er}/${f}/download`, {}, t.mo.cookie)).status).toBe(404);
+    expect((await call("POST", `ws/evidence/${ev}/review`, { decision: "Accepted", unscannedAck: true }, t.jordan.cookie)).status).toBe(200);
     expect(body<ER>(await one(t.mo, er)).submissions[0].files.map((y) => y.id)).toEqual([f]);
     expect((await call("GET", `files/evidence-request/${er}/${f}/download`, {}, t.mo.cookie)).status).toBe(200);
     const act = await call("GET", `ws/activity/evidence-request/${er}`, {}, t.mo.cookie);
@@ -221,7 +224,7 @@ describe("a company admin adds an External Auditor to an open request (follow-up
     await upload(t.sam, acc, "review.pdf", pdf(2)); const ev = body<{ evidenceId: string }>(await submit(t.sam, acc)).evidenceId;
     expect((await add(t.jordan, acc, t.mo)).status).toBe(200); // Submitted: still open
     expect((await remove(t.jordan, acc, t.mo)).status).toBe(200);
-    expect((await call("POST", `ws/evidence/${ev}/review`, { decision: "Accepted" }, t.owen.cookie)).status).toBe(200);
+    expect((await call("POST", `ws/evidence/${ev}/review`, { decision: "Accepted", unscannedAck: true }, t.owen.cookie)).status).toBe(200);
     expect(body<ER>(await one(t.jordan, acc)).status).toBe("Accepted");
     const r4 = await add(t.jordan, acc, t.mo); expect(r4.status).toBe(403); expect(err(r4)).toBe("This request is already accepted.");
     expect(logged("evidence.request.coRequester.added")).toHaveLength(1);
@@ -268,7 +271,7 @@ describe("a company admin removes an auditor an admin added", () => {
     const er = idOf(await ask(t.owen, t.priya, { controlId: c }, { due: due(12) }));
     expect((await add(t.jordan, er, t.mo)).status).toBe(200);
     const f = idOf(await upload(t.priya, er, "review.pdf", pdf(1))); await submit(t.priya, er);
-    expect((await call("GET", `files/evidence-request/${er}/${f}/download`, {}, t.mo.cookie)).status).toBe(200);
+    expect((await call("GET", `files/evidence-request/${er}/${f}/download`, {}, t.mo.cookie)).status).toBe(404); // BP-013: under review
     // a reason of at least 10 characters
     expect((await remove(t.jordan, er, t.mo, "mistake")).status).toBe(400);
     const n0 = store.notices.length;

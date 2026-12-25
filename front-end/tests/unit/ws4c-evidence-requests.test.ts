@@ -157,9 +157,14 @@ describe("an external auditor requests evidence (decision 1)", () => {
     const draft = body<{ id: string }>(await upload(t.priya, mine, "review.pdf", pdf(1))).id;
     expect((await call("GET", `files/evidence-request/${mine}/${draft}/download`, {}, t.mo.cookie)).status).toBe(404);
     expect(body<ER>(await one(t.mo, mine)).drafts).toEqual([]);
-    await submit(t.priya, mine);
+    const ev = body<{ evidenceId: string }>(await submit(t.priya, mine)).evidenceId;
+    // BP-013: answered and under the company's review: no file, file name or evidence id, in the request, its Activity or its files
+    const waiting = JSON.stringify([body(await one(t.mo, mine)), body(await call("GET", `ws/activity/evidence-request/${mine}`, {}, t.mo.cookie))]);
+    expect(waiting).toContain("under the company's review"); for (const x of [draft, "review.pdf", ev]) expect(waiting).not.toContain(x);
+    expect((await call("GET", `files/evidence-request/${mine}/${draft}/download`, {}, t.mo.cookie)).status).toBe(404);
+    expect((await call("POST", `ws/evidence/${ev}/review`, { decision: "Accepted", unscannedAck: true }, t.jordan.cookie)).status).toBe(200);
     const seen = body<ER>(await one(t.mo, mine));
-    expect(seen.status).toBe("Submitted"); expect(seen.submissions[0].files.map((f) => f.id)).toEqual([draft]);
+    expect(seen.status).toBe("Accepted"); expect(seen.submissions[0].files.map((f) => f.id)).toEqual([draft]);
     expect((await call("GET", `files/evidence-request/${mine}/${draft}/download`, {}, t.mo.cookie)).status).toBe(200);
     expect(logged("file.downloaded").at(-1)).toMatchObject({ actorId: t.mo.id, recordKind: "evidence-request", recordId: mine });
     const other = body<{ id: string }>(await upload(t.sam, theirs, "other.pdf", pdf(2))).id; await submit(t.sam, theirs);
@@ -183,17 +188,19 @@ describe("an external auditor requests evidence (decision 1)", () => {
     expect(e.reviewer).toMatchObject({ name: "Owen Hart", userId: t.owen.id }); // the control's owner, not the auditor
     expect(logged("evidence.reviewer.assigned").at(-1)!.target).toMatch(/Owen Hart \(the owner of /);
     expect(noticesOf(t.owen).at(-1)!.text).toMatch(/Review it\.$/);
-    // the auditor cannot decide: not while the evidence is unshared (404), nor once shared (their role never reviews)
+    // the auditor cannot decide: evidence that waits for its review does not exist for them (404; BP-013: nor can it be shared yet)
     expect((await call("POST", `ws/evidence/${ev}/review`, { decision: "Accepted" }, t.mo.cookie)).status).toBe(404);
-    await call("POST", `ws/audits/${aud}/shared`, { kind: "evidence", id: ev, on: true }, t.jordan.cookie);
-    for (const decision of ["Accepted", "Rejected"]) expect((await call("POST", `ws/evidence/${ev}/review`, { decision, note: "Not what was asked for here" }, t.mo.cookie)).status).toBe(403);
+    expect((await call("POST", `ws/audits/${aud}/shared`, { kind: "evidence", id: ev, on: true }, t.jordan.cookie)).status).toBe(403);
     // and cannot be named reviewer
     const named = await call("POST", `ws/evidence/${ev}/reviewer`, { reviewerId: t.mo.id }, t.jordan.cookie);
     expect(named.status).toBe(403); expect(err(named)).toMatch(/cannot review evidence/);
     // the owner accepts: the auditor's request closes and they are told
-    expect((await call("POST", `ws/evidence/${ev}/review`, { decision: "Accepted" }, t.owen.cookie)).status).toBe(200);
-    expect(body<ER>(await one(t.mo, id)).status).toBe("Accepted");
+    expect((await call("POST", `ws/evidence/${ev}/review`, { decision: "Accepted", unscannedAck: true }, t.owen.cookie)).status).toBe(200);
     expect(noticesOf(t.mo).at(-1)).toMatchObject({ link: `/ws/evidence/${id}` });
+    // once shared, their role still never reviews
+    await call("POST", `ws/audits/${aud}/shared`, { kind: "evidence", id: ev, on: true }, t.jordan.cookie);
+    for (const decision of ["Accepted", "Rejected"]) expect((await call("POST", `ws/evidence/${ev}/review`, { decision, note: "Not what was asked for here" }, t.mo.cookie)).status).toBe(403);
+    expect(body<ER>(await one(t.mo, id)).status).toBe("Accepted");
   });
 
   it("reviewer left unassigned for a company admin when the control's owner is the assignee or a contributor", async () => {

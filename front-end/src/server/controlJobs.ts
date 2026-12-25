@@ -16,7 +16,7 @@ import { managerOf } from "@/lib/managers";
 import { admins, stageOf, tell } from "./reviewJobs";
 import type { JobCtx } from "./scheduler";
 import type { WsTx } from "./ws/store";
-import { evidenceStopped, followTests, type Control, type Test } from "./ws/assurance";
+import { archivedControls, evidenceStopped, followTests, type Control, type Test } from "./ws/assurance";
 import { defaultValidUntil, type Evidence } from "./ws/evidence";
 
 const DAY = 86_400_000;
@@ -32,7 +32,7 @@ const testLink = (id: string) => `/ws/controls/test/${encodeURIComponent(id)}`;
 
 async function ownersOf(t: WsTx, ids: readonly string[]): Promise<string[]> {
   const out: string[] = [];
-  for (const id of ids) { const c = await t.get<Control>("control", id); if (c?.data.ownerId) out.push(c.data.ownerId); }
+  for (const id of ids) { const c = await t.get<Control>("control", id); if (c?.data.ownerId && !c.data.archived) out.push(c.data.ownerId); }
   return out;
 }
 
@@ -49,6 +49,8 @@ export function escalateTo(c: JobCtx, owners: readonly string[]): string[] {
 export async function controlTestDue(t: WsTx, c: JobCtx): Promise<number> {
   const due: Test[] = [];
   await t.scan<Test>("test", {}, (b) => { for (const { data: x } of b) if (x.nextDue && !isIntegrationTest(x.id)) due.push(x); }, { batch: 500 });
+  const gone = new Set((await archivedControls(t)).map((x) => x.id)); // BP-015: a test of archived controls only is not due
+  if (gone.size) due.splice(0, due.length, ...due.filter((x) => !x.controls.length || x.controls.some((id) => !gone.has(id))));
   due.sort((a, b) => a.nextDue!.localeCompare(b.nextDue!));
   let n = 0; let lapses = 0; const follow: string[] = []; const today = isoDayOf(t.now);
   for (const x of due) {

@@ -1,11 +1,12 @@
 import Link from "next/link";
 import { useState, useSyncExternalStore } from "react";
-import { Empty, Icon, StatusChip, Table, Select } from "@/components/ui";
+import { Chip, Empty, Icon, StatusChip, Table, Select } from "@/components/ui";
 import { openRequestEvidence } from "@/components/kit/EvidenceRequestForm";
 import { requestPath } from "@/services/evidenceRequests";
 import type { LayerApi } from "@/components/shell/LayerProvider";
 import { DATA } from "@/lib/data";
 import { bumpData } from "@/lib/store";
+import { evidenceShareBlock } from "@/lib/evidenceVersions";
 import { useGo } from "@/lib/route";
 import * as svc from "@/services/audits";
 import { g4Meta } from "@/services/ws";
@@ -24,12 +25,16 @@ const KINDS: Record<svc.ShareKind, { label: string; one: string; path: string; n
   policies: { label: "Policies", one: "policy", path: "/ws/policies/", name: (x) => String(x.name ?? "") },
 };
 const listOf = (kind: svc.ShareKind): any[] => ((DATA as any)[kind] as any[]) ?? [];
+/** A shared record; a control archived since is still listed (BP-015). */
+const recOf = (kind: svc.ShareKind, id: string): any => listOf(kind).find((y) => y.id === id) ?? (kind === "controls" ? DATA.archivedControls.find((y) => y.id === id) : undefined);
+/** BP-013: only evidence a reviewer accepted is offered; the server refuses the rest. */
+const shareable = (kind: svc.ShareKind, x: any) => kind !== "evidence" || !evidenceShareBlock(x.id, x.review?.status);
 
 /** Management picks one of the company's records to share: a search box narrows the list, then the select chooses. */
 function ShareAdd({ L, a, kind, have, requestedOnly = false }: { L: LayerApi; a: any; kind: svc.ShareKind; have: string[]; /** populations are frozen: only evidence an auditor asked for is offered (the server checks it again) */ requestedOnly?: boolean }) {
   const k = KINDS[kind]; const [q, setQ] = useState(""); const [pick, setPick] = useState("");
   const needle = q.trim().toLowerCase();
-  const opts = listOf(kind).filter((x) => !have.includes(x.id) && (!requestedOnly || svc.auditorAskedFor(a, x.id)) && (!needle || `${x.id} ${k.name(x)}`.toLowerCase().includes(needle))).slice(0, 200);
+  const opts = listOf(kind).filter((x) => !have.includes(x.id) && shareable(kind, x) && (!requestedOnly || svc.auditorAskedFor(a, x.id)) && (!needle || `${x.id} ${k.name(x)}`.toLowerCase().includes(needle))).slice(0, 200);
   const chosen = opts.some((x) => x.id === pick) ? pick : opts[0]?.id ?? "";
   const share = () => attempt(L, async () => {
     if (!chosen) return;
@@ -42,7 +47,7 @@ function ShareAdd({ L, a, kind, have, requestedOnly = false }: { L: LayerApi; a:
       <div className="field" style={{ margin: 0, flex: "2 1 220px" }}><label htmlFor={`sh-pick-${kind}`}>{`${k.label} to share`}</label>
         <Select id={`sh-pick-${kind}`} value={chosen} onChange={(e) => setPick(e.target.value)} disabled={!opts.length}>
           {opts.length ? opts.map((x) => <option key={x.id} value={x.id}>{x.id} — {k.name(x)}</option>) : <option value="">Nothing to add</option>}
-        </Select></div>
+        </Select>{kind === "evidence" ? <p className="field help" style={{ margin: "4px 0 0" }}>Only evidence that a reviewer accepted can be shared.</p> : null}</div>
       <button className="btn btn-secondary sm" disabled={!chosen} onClick={share}><Icon name="plus" />Share {k.one}</button>
     </div>
   );
@@ -86,7 +91,7 @@ function SnapshotShare({ L, a, editable, canManage }: { L: LayerApi; a: any; edi
  *  control's status shows; one that needs evidence has a "Request evidence" shortcut for whoever may request it (phase 4c follow-up). */
 export function SharedTab({ L, a, canManage, canRequest = false }: { L: LayerApi; a: any; canManage: boolean; canRequest?: boolean }) {
   const go = useGo(); const isAuditor = hasRole(useApp((s) => s.role), "auditor");
-  const sh = svc.sharedOf(a); const editable = canManage && a.stage !== "Complete";
+  const sh = svc.sharedSeen(a); const editable = canManage && a.stage !== "Complete";
   const open = editable && !a.populationsFrozen; // BP-002: frozen populations close what is shared; the server refuses the same
   const remove = (kind: svc.ShareKind, x: string) => attempt(L, async () => { await svc.setShared(a.id, kind, x, false); L.toast(`${x} is no longer shared`); bumpData(); });
   return (
@@ -102,12 +107,12 @@ export function SharedTab({ L, a, canManage, canRequest = false }: { L: LayerApi
             {ids.length ? (
               <Table cols={[{ t: "ID" }, { t: "Name" }, ...(kind === "controls" ? [{ t: "Status" }] : []), ...(kind === "evidence" && API_ON ? [{ t: "Auditor's verdict" }, { t: "Verdict comment" }] : []), ...(open ? [{ t: "" }] : [])]}>
                 {ids.map((x) => {
-                  const rec = listOf(kind).find((y) => y.id === x); const href = k.path + encodeURIComponent(x);
-                  const needs = kind === "controls" && rec?.status === "Needs evidence";
+                  const rec = isAuditor ? svc.scoped(kind, [recOf(kind, x)].filter(Boolean))[0] : recOf(kind, x); const href = k.path + encodeURIComponent(x);
+                  const needs = kind === "controls" && rec?.status === "Needs evidence" && !rec.archived;
                   return (
                     <tr key={x}>
                       <td className="strong num">{rec ? <Link href={href} onClick={(e) => { e.preventDefault(); go(href); }}>{x}</Link> : x}</td>
-                      <td>{rec ? k.name(rec) : <span style={{ color: "var(--muted)" }}>Not available</span>}</td>
+                      <td>{rec ? <>{k.name(rec)}{rec.archived ? <> <Chip cls="neutral" icon="archive">Archived</Chip></> : null}{kind === "evidence" && !isAuditor && rec.review?.status !== "Accepted" ? <> <Chip cls="warn" icon="clock" title="The auditor sees the last accepted version only, and nothing when no version was accepted">Current version not accepted</Chip></> : null}</> : <span style={{ color: "var(--muted)" }}>Not available</span>}</td>
                       {kind === "controls" ? <td><div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>{rec?.status ? <StatusChip s={rec.status} /> : null}
                         {needs && canRequest ? <button className="btn btn-ghost sm" aria-label={`Request evidence for ${x}`} onClick={() => openRequestEvidence(L, { controlId: x, label: `${x} ${k.name(rec)}` }, (rid) => go(requestPath(encodeURIComponent(rid))))}><Icon name="evidence" />Request evidence</button> : null}</div></td> : null}
                       {kind === "evidence" && API_ON ? <td><div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}><VerdictChip v={a.verdicts?.[x]} />

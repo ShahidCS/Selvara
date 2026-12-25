@@ -12,6 +12,7 @@ import type { Deps } from "@/server/types";
 import { totpAt } from "@/lib/totp";
 import { ER_JOIN_HIDDEN, erEarlierDue, erInScopeOf, erSameTarget, erSameTitle } from "@/lib/evidenceRequests";
 import { onePagePdf } from "./pdfFixture";
+import { shareAsBefore } from "./evidenceFixtures";
 
 /* Phase 4c follow-up (WS4, owner decisions A and B), through `handle` against the in-memory stand-ins:
    A. an external auditor's duplicate of an open request someone else made joins it as a co-requester (note, notices, audit; the earlier due
@@ -207,15 +208,16 @@ describe("an external auditor's duplicate joins the open request (decision A)", 
     const f = idOf(await upload(t.priya, er, "review.pdf", pdf(1)));
     expect((await call("GET", `files/evidence-request/${er}/${f}/download`, {}, t.mo.cookie)).status).toBe(404); // never a draft
     const ev = body<{ evidenceId: string }>(await submit(t.priya, er)).evidenceId;
-    expect(noticesOf(t.mo).at(-1)).toMatchObject({ link: `/ws/evidence/${er}` }); expect(noticesOf(t.mo).at(-1)!.text).toMatch(/submitted evidence/);
-    const seen = body<ER>(await one(t.mo, er)); expect(seen.submissions[0].files.map((y) => y.id)).toEqual([f]);
-    expect((await call("GET", `files/evidence-request/${er}/${f}/download`, {}, t.mo.cookie)).status).toBe(200);
+    expect(noticesOf(t.mo).at(-1)).toMatchObject({ link: `/ws/evidence/${er}` }); expect(noticesOf(t.mo).at(-1)!.text).toMatch(/answered the request/);
+    // BP-013: under the company's review, so no submission, file or evidence id
+    const seen = body<ER>(await one(t.mo, er)); expect(seen).toMatchObject({ status: "Submitted", submissions: [], evidenceIds: [] }); expect(JSON.stringify(seen)).not.toContain(ev); expect(noticesOf(t.mo).at(-1)!.text).not.toContain(ev);
+    expect((await call("GET", `files/evidence-request/${er}/${f}/download`, {}, t.mo.cookie)).status).toBe(404);
     expect((await call("GET", `ws/activity/evidence-request/${er}`, {}, t.mo.cookie)).status).toBe(200);
     // the reviewer is the requester (an admin), never the co-requester; the auditor cannot decide or be named
     const e = body<{ evidence: { id: string; reviewer?: { userId: string } }[] }>(await call("GET", "ws/data/evidence", {}, t.jordan.cookie)).evidence.find((y) => y.id === ev)!;
     expect(e.reviewer?.userId).toBe(t.jordan.id);
-    await call("POST", `ws/audits/${aud}/shared`, { kind: "evidence", id: ev, on: true }, t.jordan.cookie);
-    expect((await call("POST", `ws/evidence/${ev}/review`, { decision: "Accepted" }, t.mo.cookie)).status).toBe(403);
+    expect((await call("POST", `ws/audits/${aud}/shared`, { kind: "evidence", id: ev, on: true }, t.jordan.cookie)).status).toBe(403); // BP-013
+    expect((await call("POST", `ws/evidence/${ev}/review`, { decision: "Accepted" }, t.mo.cookie)).status).toBe(404);
     expect((await call("POST", `ws/evidence/${ev}/reviewer`, { reviewerId: t.mo.id }, t.jordan.cookie)).status).toBe(403);
     // returned: told
     expect((await call("POST", `ws/evidence/${ev}/review`, { decision: "Rejected", note: "The reviewer list is missing" }, t.jordan.cookie)).status).toBe(200);
@@ -295,20 +297,16 @@ describe("engagement-level requests (decision B)", () => {
     expect(body<ER>(await one(t.mo, first)).you.coRequester).toBe(true);
   });
 
-  it("what is submitted is shared with the engagement (audited); an auditor's has no reviewer until a company admin assigns one; counted once in My Work", async () => {
+  it("what is submitted is shared with the engagement when a reviewer accepts it (audited; BP-013); an auditor's has no reviewer until a company admin assigns one; counted once in My Work", async () => {
     const t = await team(); const eng = await engagement(t, []);
     const er = idOf(await asks(t, t.mo, "Priya Nair", ENG(eng)));
     const w = await tasksOf(t.priya); expect(w.tasks.filter((x) => x.id === `er:${er}`)).toHaveLength(1);
     await upload(t.priya, er, "minutes.pdf", pdf(1));
     const ev = body<{ evidenceId: string }>(await submit(t.priya, er)).evidenceId;
-    // shared with the engagement, as management shares: in the auditor's scope now
-    const shared = logged("audit.shared.added").at(-1)!;
-    expect(shared).toMatchObject({ actorId: t.priya.id, recordKind: "audit", recordId: eng, cat: "Audit" });
-    expect(shared.target).toBe(`${eng} ISO 27001 surveillance: evidence ${ev} shared with the engagement on submission of evidence request ${er} by Priya Nair`);
-    expect(logged("evidence.request.submitted").at(-1)!.target).toContain(`; shared with ${eng}`);
-    const a = body<{ audits: { id: string; shared: { evidence: string[] } }[] }>(await call("GET", "ws/data/audits", {}, t.mo.cookie)).audits.find((y) => y.id === eng)!;
-    expect(a.shared.evidence).toEqual([ev]);
-    expect(body<{ evidence: { id: string }[] }>(await call("GET", "ws/data/evidence", {}, t.mo.cookie)).evidence.map((y) => y.id)).toContain(ev);
+    expect(logged("audit.shared.added")).toHaveLength(0); // not yet
+    const sees = async () => [body<{ audits: { id: string; shared: { evidence: string[] } }[] }>(await call("GET", "ws/data/audits", {}, t.mo.cookie)).audits.find((y) => y.id === eng)!.shared.evidence,
+      body<{ evidence: { id: string }[] }>(await call("GET", "ws/data/evidence", {}, t.mo.cookie)).evidence.map((y) => y.id)];
+    expect(await sees()).toEqual([[], []]);
     // no control owner: nobody reviews yet; company admins are told and get the task (once each)
     const e = body<{ evidence: { id: string; reviewer?: unknown; controls: string[] }[] }>(await call("GET", "ws/data/evidence", {}, t.jordan.cookie)).evidence.find((y) => y.id === ev)!;
     expect(e.reviewer).toBeUndefined(); expect(e.controls).toEqual([]);
@@ -322,6 +320,13 @@ describe("engagement-level requests (decision B)", () => {
     await upload(t.sam, er2, "risk.pdf", pdf(2)); const ev2 = body<{ evidenceId: string }>(await submit(t.sam, er2)).evidenceId;
     const e2 = body<{ evidence: { id: string; reviewer?: { userId: string } }[] }>(await call("GET", "ws/data/evidence", {}, t.jordan.cookie)).evidence.find((y) => y.id === ev2)!;
     expect(e2.reviewer?.userId).toBe(t.jordan.id);
+    // accepted: shared with the engagement, as management shares, and in the auditor's scope now
+    expect((await call("POST", `ws/evidence/${ev}/review`, { decision: "Accepted", unscannedAck: true }, t.jordan.cookie)).status).toBe(200);
+    const shared = logged("audit.shared.added").at(-1)!;
+    expect(shared).toMatchObject({ actorId: t.jordan.id, recordKind: "audit", recordId: eng, cat: "Audit" });
+    expect(shared.target).toBe(`${eng} ISO 27001 surveillance: evidence ${ev} shared with the engagement when Jordan Avery accepted it for evidence request ${er}`);
+    expect(logged("evidence.request.accepted").at(-1)!.target).toContain(`; shared with ${eng}`);
+    expect(await sees()).toEqual([[ev], [ev]]);
   });
 
   it("BP-002: after the freeze only evidence an auditor asked for is added, recorded as added after the freeze; an admin's request adds nothing", async () => {
@@ -329,18 +334,20 @@ describe("engagement-level requests (decision B)", () => {
     const early = idOf(await jordanAsks(t, t.sam, { controlId: c })); await upload(t.sam, early, "early.pdf", pdf(1)); const evJordan = body<{ evidenceId: string }>(await submit(t.sam, early)).evidenceId;
     expect((await call("POST", `ws/audits/${eng}/populations/freeze`, {}, t.jordan.cookie)).status).toBe(200);
     const shared = async () => body<{ audits: { shared: { evidence: string[] } }[] }>(await call("GET", "ws/data/audits", {}, t.jordan.cookie)).audits[0].shared.evidence;
-    // an engagement-level request by the auditor: shared on submission, marked
+    const accept = async (id: string) => expect((await call("POST", `ws/evidence/${id}/review`, { decision: "Accepted", unscannedAck: true }, t.jordan.cookie)).status).toBe(200);
+    // an engagement-level request by the auditor: shared when it is accepted (BP-013), marked
     const er = idOf(await asks(t, t.mo, "Priya Nair", ENG(eng))); await upload(t.priya, er, "minutes.pdf", pdf(2));
     const ev = body<{ evidenceId: string }>(await submit(t.priya, er)).evidenceId;
-    expect(await shared()).toEqual([ev]);
-    expect(logged("audit.shared.added").at(-1)!.target).toBe(`${eng} ISO 27001 surveillance: evidence ${ev} shared with the engagement on submission of evidence request ${er} by Priya Nair; added after the freeze`);
+    expect(await shared()).toEqual([]); await accept(ev); expect(await shared()).toEqual([ev]);
+    expect(logged("audit.shared.added").at(-1)!.target).toBe(`${eng} ISO 27001 surveillance: evidence ${ev} shared with the engagement when Jordan Avery accepted it for evidence request ${er}; added after the freeze`);
     expect((await call("PATCH", `ws/evidence/${ev}`, { name: "Changed", type: "PDF", note: "" }, t.jordan.cookie)).status).toBe(409); // locked with the rest
     // the same request by a company admin: collected, never shared; a company admin adding the auditor to it does not change that
     const own = idOf(await jordanAsks(t, t.priya, ENG(eng, "Q4 risk minutes"))); await upload(t.priya, own, "risk.pdf", pdf(3));
     expect((await call("POST", `ws/evidence-requests/${own}/co-requesters`, { auditorId: t.mo.id, note: "" }, t.jordan.cookie)).status).toBeLessThan(300);
-    const evOwn = body<{ evidenceId: string }>(await submit(t.priya, own)).evidenceId;
+    const evOwn = body<{ evidenceId: string }>(await submit(t.priya, own)).evidenceId; await call("POST", `ws/evidence/${evOwn}/reviewer`, { reviewerId: t.casey.id }, t.jordan.cookie);
+    expect((await call("POST", `ws/evidence/${evOwn}/review`, { decision: "Accepted", unscannedAck: true }, t.casey.cookie)).status).toBe(200);
     expect(await shared()).toEqual([ev]);
-    expect(logged("evidence.request.submitted").at(-1)!.target).toContain(`not shared with ${eng} (its populations are frozen and no auditor asked for it)`);
+    expect(logged("evidence.request.accepted").at(-1)!.target).toContain(`not shared with ${eng} (its populations are frozen and no auditor asked for it)`);
     expect(noticesOf(t.jordan).map((n) => n.text).join("\n")).toContain(`It was not shared with ${eng}: its populations are frozen and no auditor asked for it.`);
     // management sharing by hand: refused for what no auditor asked for, allowed for the evidence of the auditor's own control request
     for (const id of [evJordan, evOwn]) {
@@ -349,19 +356,29 @@ describe("engagement-level requests (decision B)", () => {
     }
     const ctl = idOf(await asks(t, t.mo, "Priya Nair", { controlId: c })); await upload(t.priya, ctl, "review.pdf", pdf(4));
     const evCtl = body<{ evidenceId: string }>(await submit(t.priya, ctl)).evidenceId;
+    const early2 = await call("POST", `ws/audits/${eng}/shared`, { kind: "evidence", id: evCtl }, t.jordan.cookie); // BP-013: not before it is accepted
+    expect([early2.status, err(early2)]).toEqual([403, `Evidence ${evCtl} is not accepted yet. It can be shared with an auditor once a reviewer accepts it.`]); await accept(evCtl);
     expect((await call("POST", `ws/audits/${eng}/shared`, { kind: "evidence", id: evCtl }, t.jordan.cookie)).status).toBe(200);
     expect(await shared()).toEqual([ev, evCtl]);
     expect(logged("audit.shared.added").at(-1)!.target).toBe(`${eng} ISO 27001 surveillance: evidence ${evCtl} by Jordan Avery; added after the freeze`);
   });
-  it("BP-002: evidence added after the freeze can be returned, submitted again and accepted; nothing else about it changes, and once accepted it is locked", async () => {
+  it("BP-002: evidence shared before BP-013, while unreviewed, stays shared: added after the freeze it can be returned, submitted again and accepted; nothing else about it changes, and once accepted it is locked", async () => {
     const t = await team(); const c = await control(t); const eng = await engagement(t, [c]);
-    const make = async (extra: Record<string, unknown>, n: number) => { const er = idOf(await asks(t, t.mo, "Priya Nair", extra)); await upload(t.priya, er, `f${n}.pdf`, pdf(n)); return { er, ev: body<{ evidenceId: string }>(await submit(t.priya, er)).evidenceId }; };
+    const make = async (extra: Record<string, unknown>, n: number) => { const er = idOf(await asks(t, t.mo, "Priya Nair", extra)); await upload(t.priya, er, `f${n}.pdf`, pdf(n)); const ev = body<{ evidenceId: string }>(await submit(t.priya, er)).evidenceId; if (extra.engagementId) shareAsBefore(ws, eng, ev); return { er, ev }; };
     const before = await make(ENG(eng, "Q2 board minutes"), 1); // shared, not yet reviewed, when the populations are frozen
     expect((await call("POST", `ws/audits/${eng}/populations/freeze`, {}, t.jordan.cookie)).status).toBe(200);
-    const review = (id: string, decision: string, note = "") => call("POST", `ws/evidence/${id}/review`, { decision, note }, t.jordan.cookie);
+    const review = (id: string, decision: string, note = "") => call("POST", `ws/evidence/${id}/review`, { decision, note, unscannedAck: true }, t.jordan.cookie);
     const lock = (id: string) => `Evidence ${id} is locked: populations are frozen for the engagement ${eng} ISO 27001 surveillance, which shares it with the auditor. It can change again once that engagement is complete.`;
     const mark = `; added after the freeze of ${eng} ISO 27001 surveillance`;
-    const r0 = await review(before.ev, "Accepted"); expect([r0.status, err(r0)]).toEqual([409, lock(before.ev)]); // what was frozen stays as it was
+    // frozen without an accepted version: the auditor sees nothing of it, so it is returned, submitted again and accepted as well
+    const held = `; allowed while the populations of ${eng} ISO 27001 surveillance are frozen, as no version of it was accepted before`;
+    expect((await review(before.ev, "Rejected", "The signature page is missing")).status).toBe(200); expect(logged("evidence.rejected").at(-1)!.target).toContain(held);
+    expect((await call("POST", `ws/evidence/${before.ev}/versions`, { note: "New version" }, t.jordan.cookie)).status).toBe(409); // only through its request
+    await upload(t.priya, before.er, "signed.pdf", pdf(9)); expect(body(await submit(t.priya, before.er))).toMatchObject({ evidenceId: before.ev, ver: 2 });
+    expect((await review(before.ev, "Accepted")).status).toBe(200); expect(body<ER>(await one(t.priya, before.er)).status).toBe("Accepted");
+    expect(body<{ evidence: { id: string }[] }>(await call("GET", "ws/data/evidence", {}, t.mo.cookie)).evidence.map((y) => y.id)).toEqual([before.ev]);
+    const act = JSON.stringify(body(await call("GET", `ws/activity/evidence/${before.ev}`, {}, t.mo.cookie))); expect(act).toContain("v2 by Jordan Avery"); expect(act).not.toContain("allowed while");
+    const r0 = await review(before.ev, "Rejected", "Changed my mind about this one"); expect([r0.status, err(r0)]).toEqual([409, lock(before.ev)]);
     const { er, ev } = await make(ENG(eng), 2);
     expect((await call("POST", `ws/evidence/${ev}/review`, { decision: "Accepted", note: "" }, t.priya.cookie)).status).toBe(403); // the collector still never reviews
     expect((await review(ev, "Rejected", "The wrong quarter was uploaded")).status).toBe(200);
@@ -376,12 +393,12 @@ describe("engagement-level requests (decision B)", () => {
     expect(logged("evidence.accepted").at(-1)!.target).toMatch(new RegExp(`^${ev} v2 by Jordan Avery .*${mark}$`));
     expect(body<ER>(await one(t.priya, er)).status).toBe("Accepted");
     const again = await review(ev, "Rejected", "Changed my mind about this one"); expect([again.status, err(again)]).toEqual([409, lock(ev)]);
-    // an engagement frozen before the list was stored: what came later cannot be told apart, so it is locked
+    // an engagement frozen before the list was stored: what came later cannot be told apart, but nobody accepted it, so it is reviewed
     const late = await make({ controlId: c }, 4);
-    expect((await call("POST", `ws/audits/${eng}/shared`, { kind: "evidence", id: late.ev }, t.jordan.cookie)).status).toBe(200);
+    shareAsBefore(ws, eng, late.ev);
     const rec = [...ws.rows.values()].find((r) => r.kind === "audit" && r.id === eng)!.data as Record<string, unknown>; const kept = rec.frozenItems; delete rec.frozenItems;
-    expect((await review(late.ev, "Accepted")).status).toBe(409);
-    rec.frozenItems = kept; expect((await review(late.ev, "Accepted")).status).toBe(200);
+    expect((await review(late.ev, "Accepted")).status).toBe(200); expect((await review(late.ev, "Rejected", "Changed my mind about this one")).status).toBe(409);
+    rec.frozenItems = kept;
   });
   it("when the engagement ends the auditor loses sight of the request; it stays for the assignee and company admins, and a company admin may cancel it", async () => {
     const t = await team(); const eng = await engagement(t, []);

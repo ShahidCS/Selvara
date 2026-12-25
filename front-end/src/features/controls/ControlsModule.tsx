@@ -4,7 +4,7 @@ import { uiMessage } from "@/lib/grcSod";
 import { wsLog } from "@/lib/audit";
 import { downloadText } from "@/lib/format";
 import { useGo, useRoute } from "@/lib/route";
-import { DataTable, Icon, IconAction, Page, RelTime, StatusChip, type DTColumn, Person } from "@/components/ui";
+import { Chip, DataTable, Icon, IconAction, Page, RelTime, StatusChip, type DTColumn, Person } from "@/components/ui";
 import { useLayer } from "@/components/shell/LayerProvider";
 import * as svc from "@/features/controls/services/controls";
 import { testChip } from "./controlDialogs";
@@ -24,7 +24,7 @@ import { whyCannotRequest } from "@/services/evidenceRequests";
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type Control = any;
 type Test = any;
-type View = "controls" | "tests" | "matrix";
+type View = "controls" | "tests" | "matrix" | "archived";
 const VIEWS: [View, string][] = [["controls", "Controls"], ["tests", "Tests"], ["matrix", "Cross-framework matrix"]];
 const STATUSES = ["All", "Pass", "Needs evidence", "Fail"];
 
@@ -59,7 +59,8 @@ function ControlsList() {
   // an external auditor sees only what a live engagement shares, so an empty list needs its reason
   const emptyText = role === "auditor" ? "No engagement shares controls with you yet. They appear here when management opens one." : undefined;
   const controls: Control[] = scoped("controls", DATA.controls), tests: Test[] = scopedTests(DATA.tests); // an external auditor: only what is shared with them
-  const [view, setView] = useModState<View>("controls.view", "controls");
+  const archived: Control[] = scoped("controls", DATA.archivedControls); // BP-015: in no other list or count
+  const [picked, setView] = useModState<View>("controls.view", "controls"); const view: View = picked === "archived" && !archived.length ? "controls" : picked;
   const [mxSel, setMxSel] = useModState<string[] | null>("controls.mxSel", null);
   const exportControls = useTableExport("controls"); const exportTests = useTableExport("control-tests"); // phase 3c-1: the tests table too
   // WS3 (decision D6) and WS4: assign owner, and request evidence (one evidence request per selected control)
@@ -69,7 +70,7 @@ function ControlsList() {
 
   const seg = (
     <div className="seg" role="tablist" data-tour="controls-views">
-      {VIEWS.map((v) => <button key={v[0]} role="tab" aria-selected={view === v[0]} onClick={() => setView(v[0])}>{v[1]}</button>)}
+      {[...VIEWS, ...(archived.length ? [["archived", "Archived"] as [View, string]] : [])].map((v) => <button key={v[0]} role="tab" aria-selected={view === v[0]} onClick={() => setView(v[0])}>{v[1]}</button>)}
     </div>
   );
 
@@ -141,6 +142,25 @@ function ControlsList() {
               tabs={testTabs.map((x) => ({ key: x, label: x, match: (t: Test) => testLabel(t.result) === x }))}
               filters={[{ key: "source", label: "Source", options: Array.from(new Set<string>(tests.map((t: Test) => String(t.source)))), get: (t: Test) => t.source }]}
               onOpen={(t) => go(`/ws/controls/test/${encodeURIComponent(t.id)}`)} export={exportTests} />
+          </div>
+        </div>
+      </Page>
+    );
+  }
+
+  if (view === "archived") {
+    const goneCols: DTColumn<Control>[] = [...cols.filter((c) => ["id", "title", "domain", "owner"].includes(c.key)),
+      { key: "archivedAt", header: "Archived", value: (c) => c.archived.at, render: (c) => <span style={{ color: "var(--muted)" }}><RelTime at={c.archived.at} /></span> },
+      { key: "archivedBy", header: "Archived by", value: (c) => c.archived.by, render: (c) => <Person name={c.archived.by} /> },
+      { key: "reason", header: "Reason", value: (c) => c.archived.reason, render: (c) => c.archived.reason },
+      { key: "restore", header: "Restore", value: (c) => (svc.pendingRestore(c.id) ? "Waiting for approval" : ""), emptyWhen: (c) => !svc.pendingRestore(c.id), render: (c) => (svc.pendingRestore(c.id) ? <Chip cls="warn" icon="clock">Waiting for approval</Chip> : <span style={{ color: "var(--muted)" }}>—</span>) }];
+    return (
+      <Page mod="controls" acts={acts}>
+        <div className="card">
+          <div className="c-head" style={{ flexWrap: "wrap", gap: 10 }}>{seg}</div>
+          <div className="c-body flush scroll" style={{ padding: 0 }} id="ctrlArchivedBody">
+            <DataTable<Control> id="controls-archived" label="Archived controls" rows={archived} rowKey={(c) => c.id} columns={goneCols} searchText={(c) => `${c.id} ${c.title} ${c.owner} ${c.domain} ${c.archived.by} ${c.archived.reason}`}
+              onOpen={(c) => go(`/ws/controls/${encodeURIComponent(c.id)}`)} />
           </div>
         </div>
       </Page>

@@ -1,6 +1,6 @@
 import { RECORD_TITLE_MAX } from "@/lib/rulesWs";
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { Empty, FormActions, FormMessage, FormSection, Page, Select } from "@/components/ui";
+import { Empty, Icon, FormActions, FormMessage, FormSection, Page, Select } from "@/components/ui";
 import { useLayer } from "@/hooks/useLayer";
 import { useUnsavedGuard } from "@/hooks/useUnsavedGuard";
 import { getMe } from "@/lib/audit";
@@ -21,6 +21,7 @@ export function EvidenceFormPage({ id }: { id?: string }) {
   const init = { name: e ? String(e.name) : "", type: e ? String(e.type) : svc.EVIDENCE_TYPES[0], kind: e ? evidenceKindOf({ kind: e.kind as string | undefined, type: String(e.type) }) : "other", note: e ? String(e.note ?? "") : "", controls: e && Array.isArray(e.controls) ? (e.controls as string[]) : [] };
   const [name, setName] = useState(init.name); const [type, setType] = useState(init.type); const [kind, setKind] = useState<string>(init.kind); const [note, setNote] = useState(init.note);
   const [controls, setControls] = useState<string[]>(init.controls);
+  const linkable = [...DATA.controls, ...DATA.archivedControls.filter((c) => init.controls.includes(c.id))]; // BP-015: a link to an archived control may stay or go; none is added
   const [err, setErr] = useState(""); const [busy, setBusy] = useState(false);
   const dirty = !busy && (name !== init.name || type !== init.type || kind !== init.kind || note !== init.note || controls.join() !== init.controls.join());
   const { allowLeave } = useUnsavedGuard(dirty, L);
@@ -55,10 +56,10 @@ export function EvidenceFormPage({ id }: { id?: string }) {
         <FormSection n={2} title="Controls it supports" note="A control's owner can set it to Pass only with evidence linked here and accepted by someone else. Changing the links sends accepted evidence back to review, and a Pass that rests on it stops counting.">
           <fieldset className="field" style={{ border: 0, padding: 0, margin: 0 }}><legend className="vh">Controls it supports</legend>
             <div className="scroll" style={{ maxHeight: 220, border: "1px solid var(--line)", borderRadius: 8, padding: "6px 10px" }}>
-              {DATA.controls.length ? DATA.controls.map((c) => (
+              {linkable.length ? linkable.map((c) => (
                 <label key={c.id} style={{ display: "flex", gap: 8, alignItems: "center", padding: "3px 0" }}>
                   <input type="checkbox" checked={controls.includes(c.id)} onChange={(x) => setControls(x.target.checked ? [...controls, c.id] : controls.filter((k) => k !== c.id))} />
-                  <span className="num">{c.id}</span> {c.title}
+                  <span className="num">{c.id}</span> {c.title}{c.archived ? <span className="tag"><Icon name="archive" /> Archived</span> : null}
                 </label>
               )) : <p className="field help" style={{ margin: 0 }}>No controls yet.</p>}
             </div>

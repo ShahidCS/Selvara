@@ -168,10 +168,10 @@ export function wsReadsContract(store: string, harness: () => ReadsHarness) {
       expect(ids(await y((t) => t.find("risk", { pendingAcceptance: false })))).toEqual(["A8", "A9"]);
       expect(await y((t) => t.count("risk", { pendingAcceptance: null }))).toBe(6);
       await h.ws.tx(h.X, h.t0 + 6, async (t) => {
-        for (const [id, data] of [["E1", { review: { status: "Accepted" }, controls: ["C-1", "C-2"] }], ["E2", { review: { status: "Rejected" }, controls: ["C-2"] }], ["E3", { review: ["Accepted"], controls: "C-1" }],
+        for (const [id, data] of [["E1", { review: { status: "Accepted" }, controls: ["C-1", "C-2"], attachments: [{ id: "f" }] }], ["E2", { review: { status: "Rejected" }, controls: ["C-2"], attachments: [] }], ["E3", { review: ["Accepted"], controls: "C-1" }],
           ["E4", { review: null, controls: [] }], ["E5", { review: { status: 5 }, controls: [{ id: "C-1" }] }]] as const) await t.insert("evidence", id, data);
         for (const [id, data] of [["K1", { exceptions: [{ expiryLogged: true }] }], ["K2", { exceptions: [{ expiryLogged: true }, { id: "x" }] }], ["K3", { exceptions: [] }], ["K4", { exceptions: { a: 1 } }],
-          ["K5", {}], ["K6", { exceptions: ["text"] }], ["K7", { exceptions: [{ expiryLogged: "true" }] }], ["K8", { exceptions: [{ expiryLogged: false }] }]] as const) await t.insert("control", id, data);
+          ["K5", { archived: { by: "x" } }], ["K6", { exceptions: ["text"], archived: ["x"] }], ["K7", { exceptions: [{ expiryLogged: "true" }], archived: null }], ["K8", { exceptions: [{ expiryLogged: false }] }]] as const) await t.insert("control", id, data);
         for (const [id, data] of [["P1", { exceptions: [{ status: "Pending" }] }], ["P2", { exceptions: [{ status: "Approved" }, { status: "Pending" }] }], ["P3", { exceptions: [{ status: "pending" }] }],
           ["P4", { exceptions: "Pending" }], ["P5", {}]] as const) await t.insert("policy", id, data);
         for (const [id, data] of [["R1", { notified: { reminder: 123 } }], ["R2", { notified: { reminder: null } }], ["R3", { notified: {} }], ["R4", {}], ["R5", { notified: { reminder: {} } }], ["R6", { notified: [1] }]] as const)
@@ -184,6 +184,9 @@ export function wsReadsContract(store: string, harness: () => ReadsHarness) {
       expect(ids(await tx((t) => t.find("evidence", { controls: { contains: ["C-2"] }, reviewStatus: { not: "Accepted" } })))).toEqual(["E2"]);
       expect(ids(await tx((t) => t.find("control", { exceptionOpen: true })))).toEqual(["K2", "K6", "K8"]);
       expect(ids(await tx((t) => t.find("control", { exceptionOpen: false })))).toEqual(["K1", "K3", "K4", "K5", "K7"]);
+      // BP-015 (only an object marks an archived control) and BP-016 (no list of files, or an empty one)
+      expect(ids(await tx((t) => t.find("control", { archived: true })))).toEqual(["K5"]); expect(await tx((t) => t.count("control", { archived: false }))).toBe(7);
+      expect(ids(await tx((t) => t.find("evidence", { noFile: true })))).toEqual(["E2", "E3", "E4", "E5"]); expect(ids(await tx((t) => t.find("evidence", { noFile: false })))).toEqual(["E1"]);
       expect(ids(await tx((t) => t.find("policy", { pendingException: true })))).toEqual(["P1", "P2"]);
       expect(ids(await tx((t) => t.find("evidence-request", { reminderSent: true })))).toEqual(["R1", "R5"]);
       expect(ids(await tx((t) => t.find("evidence-request", { reminderSent: false })))).toEqual(["R2", "R3", "R4", "R6"]);

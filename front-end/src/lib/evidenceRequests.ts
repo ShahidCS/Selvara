@@ -157,6 +157,9 @@ export function erTypesOf(v: unknown): string[] | null {
   const out = [...new Set(v.map((x) => String(x).trim().toLowerCase().replace(/^\./, "")))].filter(Boolean);
   return out.every((x) => SURFACE_TYPES.evidence.includes(x)) && out.length <= SURFACE_TYPES.evidence.length ? out : null;
 }
+/** BP-013: what an external auditor who asked is told, and sees, until the evidence is accepted. */
+export const ER_ANSWERED_TEXT = (by: string, title: string) => `${by} answered the request for ${title}. The company is reviewing the evidence; you see it once it is accepted.`;
+export const ER_UNDER_REVIEW = "The request was answered. The company is reviewing the evidence; it appears here once it is accepted.";
 export const ER_TYPES_BAD = `Choose expected file types from the allowed list: ${SURFACE_TYPES.evidence.join(", ")}.`;
 /** A file name against the request's expected types (none set: any type the evidence allowlist accepts). */
 export function erTypeBlock(name: string, types: readonly string[]): string | null {

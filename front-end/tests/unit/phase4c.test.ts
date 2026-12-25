@@ -13,6 +13,7 @@ import { validityMonths } from "@/server/ws/evidence";
 import { nextDueOf, sampleBlock, TEST_EVIDENCE_BLOCK, TEST_PASS_GRACE_DAYS, TEST_SIGNOFF_SELF, testDueState, testPassLapsed } from "@/lib/rulesWs";
 import { runTick } from "@/server/scheduler";
 import { LAPSES_PER_RUN } from "@/server/controlJobs";
+import { giveFile } from "./evidenceFixtures";
 
 /* Phase 4c (ROLE_JOURNEYS_REVIEW.md section 1.1 items 2 and 6): a manual test Pass names accepted evidence, records the population and
    sample, and waits for a second person's sign-off as the company's settings require; a test has a frequency and a next-due day (job 1);
@@ -68,6 +69,7 @@ async function team() {
 /** Evidence linked to GOV-1, collected by `by` and accepted by `reviewer`. */
 async function evidence(by: Who, reviewer: Who, extra: Record<string, unknown> = {}, type = "Record") {
   const id = body<{ id: string }>(await call("POST", "ws/evidence", { name: "Q3 board minutes", type, controls: ["GOV-1"] }, by.cookie)).id;
+  giveFile(d.ws, id);
   expect((await call("POST", `ws/evidence/${id}/review`, { decision: "Accepted", ...extra }, reviewer.cookie)).status).toBe(200);
   return id;
 }
@@ -248,7 +250,7 @@ describe("an overdue Pass stops counting after 14 days (BP-004)", () => {
 describe("a Pass falls when the evidence it rests on is changed or deleted (BP-007)", () => {
   const passed = async (hand = false) => {
     const p = await team(); const ev = await evidence(p.jordan, p.lee); const f = body<{ id: string }>(await upload(p.jordan, ev, 1)).id;
-    expect((await call("POST", `ws/evidence/${ev}/review`, { decision: "Accepted" }, p.lee.cookie)).status).toBe(200);
+    expect((await call("POST", `ws/evidence/${ev}/review`, { decision: "Accepted", unscannedAck: true }, p.lee.cookie)).status).toBe(200);
     if (hand) { await call("POST", `ws/tests/${p.test}/deactivate`, {}, p.jordan.cookie); await call("POST", "ws/controls/GOV-1/status", { status: "Pass", reason: "Minutes are approved" }, p.casey.cookie); }
     else await call("POST", `ws/tests/${p.test}/result`, { result: "Pass", note: "Minutes for Q3 approved", evidenceId: ev }, p.ana.cookie);
     expect((await controlOf(p.jordan, "GOV-1")).status).toBe("Pass");
@@ -301,7 +303,8 @@ describe("a Pass falls when the evidence it rests on is changed or deleted (BP-0
     expect(await read(p.jordan, "ws/data/controls")).toContain(`${hand ? '"backingLost":"evidence' : "The evidence this Pass named ("}${hand ? " " : ""}${p.ev}`);
     const seen = await read(aud, "ws/data/controls"); expect(seen).toContain("GOV-1"); for (const x of ["backingLost", "evidenceId", p.ev]) expect(seen).not.toContain(x);
     const act = await read(aud, hand ? "ws/activity/control/GOV-1" : `ws/activity/test/${p.test}`);
-    expect(act).toContain("evidence (not shared with you) has a new version"); expect(act).not.toContain(p.ev);
+    expect(act).toContain(hand ? "Pass kept while its populations are frozen: no unexpired independent evidence supports it" : "Pass → Needs data, the evidence it named no longer supports it"); // BP-013: nor why
+    for (const x of [p.ev, "new version", "waits for review"]) expect(act).not.toContain(x);
   });
   it("a hand-set control an audit holds frozen keeps its Pass, recorded as held, until the engagement completes; it cannot be released by un-sharing it (BP-002)", async () => {
     const p = await passed(true); const a = await freeze(p.jordan);
@@ -321,7 +324,9 @@ describe("evidence validity and job 3", () => {
     const shot = await evidence(jordan, lee, {}, "Screenshot");
     expect((await evidenceOf(jordan, shot)).validUntil).toBe("2027-04-15");
     const id = body<{ id: string }>(await call("POST", "ws/evidence", { name: "Pen test report", type: "Report", controls: ["GOV-1"] }, jordan.cookie)).id;
+    giveFile(d.ws, id);
     expect(err(await call("POST", `ws/evidence/${id}/review`, { decision: "Accepted", validUntil: "2028-06-01" }, lee.cookie))).toBe("Valid until must be a day from today to 2028-01-15.");
+    giveFile(d.ws, id);
     expect((await call("POST", `ws/evidence/${id}/review`, { decision: "Accepted", validUntil: "2027-09-30" }, lee.cookie)).status).toBe(200);
     expect((await evidenceOf(jordan, id)).validUntil).toBe("2027-09-30");
     await call("POST", `ws/evidence/${id}/versions`, { note: "Retest report" }, jordan.cookie);

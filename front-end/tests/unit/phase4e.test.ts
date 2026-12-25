@@ -9,6 +9,7 @@ import { MemoryFileStore } from "@/server/ws/files";
 import type { Deps } from "@/server/types";
 import { totpAt } from "@/lib/totp";
 import { auditPeriodBlock, pickSample } from "@/lib/rulesWs";
+import { acceptStored } from "./evidenceFixtures";
 
 /* Phase 4e (ROLE_JOURNEYS_REVIEW.md section 1.1 item 7, gaps M1, M2, M3): an engagement has a type and the period it covers; its
    auditor gives a verdict on shared evidence and records control tests with a sample a stored seed picks. Through `handle`, as /api runs
@@ -58,6 +59,7 @@ async function setup() {
   expect((await call("POST", "ws/controls/adopt", { ids: ["GOV-1", "IAM-1"], ownerId: owen.id }, jordan.cookie)).status).toBe(200);
   const ev = body<{ id: string }>(await call("POST", "ws/evidence", { name: "Q3 board minutes", type: "Record", controls: ["GOV-1"] }, owen.cookie)).id;
   const aud = body<{ id: string }>(await call("POST", "ws/audits", { name: "SOC 2 Type II", fw: "SOC 2", type: "Type II", periodFrom: "2027-01-01", periodTo: "2027-06-30" }, jordan.cookie)).id;
+  acceptStored(d.ws, ev); // BP-013: only accepted evidence is shared
   for (const [kind, id] of [["controls", "GOV-1"], ["evidence", ev]]) expect((await call("POST", `ws/audits/${aud}/shared`, { kind, id, on: true }, jordan.cookie)).status).toBe(200);
   expect((await call("POST", `ws/audits/${aud}/auditor-access`, { auditorId: mo.id, until: day(30) }, jordan.cookie)).status).toBe(200);
   return { jordan, owen, mo, kim, ev, aud };

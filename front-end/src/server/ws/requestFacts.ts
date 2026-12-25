@@ -47,6 +47,10 @@ async function factsOf(t: WsTx, a: ApprovalRow): Promise<{ facts: RequestFact[];
       const c = await record<Control>("control", p.controlId); const x = c?.exceptions?.find((y) => y.approvalId === a.id); if (!c || !x) return { facts: [] };
       return { ref: x.id, facts: [...fact("Control", `${c.id} ${c.title}`), ...fact("Status", c.status), ...fact("Owner", c.owner), ...fact("Reason", x.reason), ...fact("Compensating measure", x.compensating), ...fact("Ends", x.expires)] };
     }
+    case "control.restore": {
+      const c = await record<Control>("control", p.controlId); if (!c) return { facts: [] };
+      return { facts: [...fact("Control", `${c.id} ${c.title}`), ...fact("Owner", c.owner), ...fact("Archived", c.archived ? `${c.archived.at.slice(0, 10)} by ${c.archived.by}: ${c.archived.reason}` : ""), ...fact("Reason to restore", s(p.reason))] };
+    }
     case "policy.emergency": { // the version itself is read in the policy viewer, which the decision needs
       const x = (await record<{ exceptions: { id: string; approvalId: string; reason: string; dueBy: string }[] }>("policy", p.policyId))?.exceptions.find((y) => y.approvalId === a.id);
       return { ...(x ? { ref: x.id } : {}), facts: x ? [...fact("Justification", x.reason), ...fact("Decide by", x.dueBy)] : [] };

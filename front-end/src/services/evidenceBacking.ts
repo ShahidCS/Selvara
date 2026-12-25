@@ -8,7 +8,7 @@ import { independentEvidence } from "@/lib/rulesWs";
 import { frozenReason } from "./audits";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
-function backingLost(id: string, why: string) {
+export function backingLost(id: string, why: string) {
   const c: any = DATA.controls.find((x) => x.id === id); if (!c || c.status !== "Pass" || testsForControl(id).length) return;
   if (independentEvidence((DATA.evidence || []) as any[], id, (e) => !!e.review?.by && e.review.by === c.owner).length) return;
   if (frozenReason("control", id)) { c.backingLost = why; wsLog("control.status.held", `${id}: Pass kept while its populations are frozen: ${why} and no other independent evidence supports it`, "Control"); return; }

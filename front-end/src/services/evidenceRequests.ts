@@ -13,7 +13,7 @@ import { bumpData, createStore } from "@/lib/store";
 import { keepDemoFile, dropDemoFile } from "@/lib/demoFiles";
 import { sizeText } from "@/lib/uploadPolicy";
 import { notifyDemo } from "@/lib/demoNotices";
-import {
+import { ER_ANSWERED_TEXT,
   ER_ASSIGNEE_ROLES, ER_CO_PICK, ER_ENGAGEMENT_DONE, ER_ID, ER_JOIN_HIDDEN, ER_LIBRARY_ROLES, ER_LIVE, ER_NO_ENGAGEMENT, ER_NOTE_MAX, ER_OVERDUE_AT, ER_OVERDUE_AT_BAD, ER_REMINDER, ER_TYPES_BAD, ER_VIEW_ROLES,
   erAlreadyYoursBlock, erAssigneeBlock, erAuditor, erAuditorAsked, erCancelBlock, erCoAddBlock, erCoAdminBlock, erCoRemoveBlock, erCoRequesters, erOutsideScope, erDeadlineBlock, erDueAt, erDueBlock, erDuplicateBlock, erEarlierDue, erEvidenceType, erInScopeOf,
   erInstructionsBlock, erOverdueAtOf, erOverdueAtText, erPath, erPathFor, erReassignBlock, erReminderNow, erRequestBlock, erReviewerBlock, erSameTarget, erStatusNow, erSubmitBlock,
@@ -21,6 +21,7 @@ import {
 } from "@/lib/evidenceRequests";
 import { evidenceReviewerRoleBlock, localDayOf } from "@/lib/rulesWs";
 import { effectiveZone, validZone, zoneStore } from "@/lib/timeZone";
+import { auditorVersion, fileKey, keepAccepted } from "@/lib/evidenceVersions";
 import { addSharedDemo, assertEvidenceOpen, auditorScope, auditorScopeFor, engagementLive, findAudit } from "./audits";
 import { evidenceStoppedDemo } from "./evidenceBacking";
 import { viaApi } from "./http";
@@ -109,7 +110,13 @@ export function whyCannot(x: EvRequest, what: "upload" | "submit" | "reassign" |
   return erCancelBlock({ status: x.status, requester: y.requester, role: me().base, orphan: !y.requester && orphanOf(x) });
 }
 /** The demonstration's own files of a request for this person: the library all of them, the assignee their own. */
-const mineOnly = (x: EvRequest) => (inLibrary() ? x : erAuditor(me().base) ? { ...x, drafts: [] } // an external auditor: what was submitted for them, never drafts
+/** BP-013: an external auditor sees a submission once its files are the evidence's accepted version, and never why one was returned. */
+function forAuditor(x: EvRequest): EvRequest {
+  const ok = (s: EvRequest["submissions"][number]) => { const e = DATA.evidence.find((y) => y.id === s.evidenceId); const v = e && auditorVersion(e as Parameters<typeof auditorVersion>[0]); const keys = new Set((v?.attachments ?? []).map(fileKey)); return s.files.length > 0 && s.files.every((f) => keys.has(f.localId ?? f.id)); };
+  const submissions = x.submissions.filter(ok);
+  return { ...x, drafts: [], submissions, evidenceIds: [...new Set(submissions.map((s) => s.evidenceId))], rejection: null, events: x.events.map((e) => (["Submitted", "Rejected", "Open"].includes(e.status) ? { status: e.status, at: e.at, by: e.by } : e)) };
+}
+const mineOnly = (x: EvRequest) => (inLibrary() ? x : erAuditor(me().base) ? forAuditor(x)
   : { ...x, drafts: x.drafts.filter((f) => isSamePerson(f.by, me().name)), submissions: x.submissions.filter((s) => isSamePerson(s.by, me().name)) });
 export const viewOf = (x: EvRequest): EvRequest => (PRODUCTION ? x : mineOnly(x));
 
@@ -257,7 +264,7 @@ function submitDemo(id: string, noteIn: string) {
   const prev = x.evidenceIds.length ? DATA.evidence.find((e: any) => e.id === x.evidenceIds[x.evidenceIds.length - 1]) : null;
   let ev: any;
   if (prev) {
-    ev = prev; const earlier = new Set(x.submissions.flatMap((s) => s.files.map((f) => f.id))); const from = ev.ver; const counted = ev.review?.status === "Accepted";
+    ev = prev; const earlier = new Set(x.submissions.flatMap((s) => s.files.map((f) => f.id))); const from = ev.ver; const counted = ev.review?.status === "Accepted"; keepAccepted(ev);
     for (const f of ev.attachments.filter((a: any) => earlier.has(a.localId ?? a.id))) (ev.retained ??= []).push({ ...f, ver: from, removedInVer: from + 1, removedAt: at, removedBy: who, note: `Replaced when ${id} was submitted again` });
     ev.attachments = [...ev.attachments.filter((a: any) => !earlier.has(a.localId ?? a.id)), ...files.map((f) => ({ name: f.name, size: f.size, by: who, localId: f.localId }))];
     ev.ver = from + 1; ev.updated = at; ev.history.push({ ver: ev.ver, at, by: who, note: `Submitted again for ${id}${note ? `: ${note}` : ""}` });
@@ -283,19 +290,12 @@ function submitDemo(id: string, noteIn: string) {
       else if (ev.reviewer) { delete ev.reviewer; wsLog("evidence.reviewer.unassigned", `${ev.id} v${ev.ver}: the named reviewer may not review it now (a contributor or the assignee of ${id}); a company admin assigns one`, "Control"); }
     }
   } else if (!ok(ev.reviewer?.name) && ok(x.requester)) { ev.reviewer = { name: x.requester, at, by: who }; wsLog("evidence.reviewer.assigned", `${ev.id} v${ev.ver}: ${x.requester} (the requester of ${id})`, "Control"); }
-  // decision B: what an engagement-level request produced is shared with its engagement (a completed one is locked)
-  let shared = ""; let notShared = "";
-  if (x.engagementId) {
-    const r = addSharedDemo(x.engagementId, "evidence", ev.id, `shared with the engagement on submission of evidence request ${id} by ${who}`, erAuditorAsked(x, x.engagementId, () => false));
-    shared = r === "added" || r === "already" ? `; shared with ${x.engagementId}` : `; not shared with ${x.engagementId} (${r === "full" ? "it shares the most evidence allowed" : r === "frozen" ? "its populations are frozen and no auditor asked for it" : "the engagement is complete"})`;
-    if (r === "frozen") notShared = ` It was not shared with ${x.engagementId}: its populations are frozen and no auditor asked for it.`; // BP-002
-  }
   const from = x.status; x.status = "Submitted"; x.evidenceIds = [...new Set([...x.evidenceIds, ev.id])];
   x.submissions.push({ n: x.submissions.length + 1, at, by: who, evidenceId: ev.id, ver: ev.ver, files: files.map((f) => ({ ...f })), note });
   x.events.push({ status: "Submitted", at, by: who, ...(note ? { note } : {}) });
-  wsLog("evidence.request.submitted", `${id}: ${from} → Submitted by ${who}; ${files.length} file${files.length === 1 ? "" : "s"} as ${ev.id} v${ev.ver}, waiting for review${shared}`, "Control");
-  notifyDemo(x.requester, `${who} submitted evidence for ${x.title} (${ev.id}). It is waiting for review.${notShared}`, x.byAuditor ? reqPath(x) : `/ws/evidence/${ev.id}`);
-  tellCo(x, `${who} submitted evidence for ${x.title} (${ev.id}). It is waiting for review.`);
+  wsLog("evidence.request.submitted", `${id}: ${from} → Submitted by ${who}; ${files.length} file${files.length === 1 ? "" : "s"} as ${ev.id} v${ev.ver}, waiting for review`, "Control");
+  notifyDemo(x.requester, x.byAuditor ? ER_ANSWERED_TEXT(who, x.title) : `${who} submitted evidence for ${x.title} (${ev.id}). It is waiting for review.`, x.byAuditor ? reqPath(x) : `/ws/evidence/${ev.id}`);
+  tellCo(x, ER_ANSWERED_TEXT(who, x.title)); // BP-013: answered; never the evidence's id
   if (ev.reviewer?.name && !isSamePerson(ev.reviewer.name, x.requester)) notifyDemo(ev.reviewer.name, `${who} submitted evidence ${ev.id} for ${x.title}. Review it.`, `/ws/evidence/${ev.id}`);
   else if (x.byAuditor && !ev.reviewer) for (const r of ROLES.filter((p) => p.tenant && base(p.id) === "admin")) notifyDemo(r.person, `Evidence ${ev.id} for ${x.title} (requested by the external auditor ${x.requester}) needs a reviewer. Assign one.`, `/ws/evidence/${ev.id}`);
   bumpData();
@@ -443,9 +443,22 @@ export function onEvidenceReviewedDemo(e: { id: string; ver: number; requestIds?
     const by = me().name; const at = isoNow();
     if (decision === "Accepted") {
       x.status = "Accepted"; x.rejection = null; x.events.push({ status: "Accepted", at, by });
-      wsLog("evidence.request.accepted", `${x.id}: ${e.id} v${e.ver} accepted by ${by}; request closed`, "Control");
+      // BP-013: what an engagement-level request produced is shared with its engagement now (a completed one is locked; BP-002: frozen populations take only what an auditor asked for)
+      let shared = ""; let notShared = "";
+      if (x.engagementId) {
+        const r = addSharedDemo(x.engagementId, "evidence", e.id, `shared with the engagement when ${by} accepted it for evidence request ${x.id}`, erAuditorAsked(x, x.engagementId, () => false));
+        const why = r === "full" ? "it shares the most evidence allowed" : r === "frozen" ? "its populations are frozen and no auditor asked for it" : "the engagement is complete";
+        shared = r === "added" || r === "already" ? `; shared with ${x.engagementId}` : `; not shared with ${x.engagementId} (${why})`;
+        if (r !== "added" && r !== "already") {
+          notShared = ` It was not shared with ${x.engagementId}: ${why}.`;
+          if (x.byAuditor) { // told to the reviewer (the demonstration's engagements keep no creator), never to the auditor
+            notifyDemo(by, `Evidence ${e.id} for ${x.title}, which the auditor ${x.requester} asked for, was accepted.${notShared}`, `/ws/evidence/${e.id}`); notShared = "";
+          }
+        }
+      }
+      wsLog("evidence.request.accepted", `${x.id}: ${e.id} v${e.ver} accepted by ${by}; request closed${shared}`, "Control");
       notifyDemo(x.assignee, `Accepted: your evidence for ${x.title}. The request is closed.`, erPath(x.id));
-      if (!isSamePerson(x.requester, by)) notifyDemo(x.requester, `${by} accepted the evidence for ${x.title}. The request is closed.`, reqPath(x));
+      if (!isSamePerson(x.requester, by)) notifyDemo(x.requester, `${by} accepted the evidence for ${x.title}. The request is closed.${notShared}`, reqPath(x));
       tellCo(x, `${by} accepted the evidence for ${x.title}. The request is closed.`);
     } else {
       x.status = "Rejected"; x.rejection = { reason: note, by, at, evidenceId: e.id }; x.events.push({ status: "Rejected", at, by, note });

@@ -19,6 +19,7 @@ import {
   RISK_ACCEPT_NOT_APPROVED, RISK_ANALYST_ACCEPT_BLOCK, riskAcceptRoleBlock, riskAcceptSodBlock, riskBand, riskCloseBlock, riskCloseRoleBlock, riskClosedBlock, riskDecideBlock, riskEditBlock, riskOwnerRoleBlock, riskReviewResetNote, riskReviewResets, RISK_OWNER_SELF,
   RISK_EXPIRED_CLOSE, RISK_EXPIRED_SUBMIT, riskAcceptedBy, riskCreateTreatBlock, riskRequiredAuthority, riskScore, riskSubmitBlock, roleBlock, SNAPSHOT_READ,
   recordTitleBlock,
+  archivedControlBlock,
 } from "@/lib/rulesWs";
 import type { Deps } from "../types";
 import { liveEngagements, sharedSnapshotsOf, type Audit } from "./audits";
@@ -469,7 +470,7 @@ export function riskRoutes(h: WsHelpers) {
   });
   const mapC = edit(async (_d, t, rec, b) => {
     const r = rec.data; const cid = str(b.controlId, 40);
-    if (!cid || !(await t.get("control", cid))) invalid("Control not found");
+    const c = cid ? await t.get<{ id: string; archived?: unknown }>("control", cid) : null; if (!c) invalid("Control not found"); refuse(archivedControlBlock(c!.data));
     if ((r.linked ??= []).includes(cid)) invalid("Control already mapped");
     r.linked.push(cid); touch(t, r); log(t, r, "Mapped control " + cid); const reset = await reviewReset(t, r, "mapped controls"); await save(t, rec);
     await t.audit("risk.control.mapped", `${r.id} ← ${cid}`, "Risk");
@@ -510,7 +511,8 @@ export function riskRoutes(h: WsHelpers) {
   });
   const submit = edit(async (_d, t, rec) => {
     const r = rec.data; if (r.status === "Expired") invalid(RISK_EXPIRED_SUBMIT); // GAP-033: accept it again or reopen it
-    const bad = riskSubmitBlock(r.review, (r.linked ?? []).length); if (bad) invalid(bad);
+    const mapped = r.linked ?? []; const gone = (await t.getMany<{ archived?: unknown }>("control", mapped)).filter((x) => x.data.archived).length; // BP-015: an archived control does not count
+    const bad = riskSubmitBlock(r.review, mapped.length - gone, gone); if (bad) invalid(bad);
     if (!isOpen(r)) invalid("Only an open risk can be submitted.");
     r.review = "Submitted"; r.status = "In review"; r.submittedBy = t.actor.name; r.submittedById = t.actor.id; touch(t, r); log(t, r, "Submitted for approval");
     await save(t, rec); await t.audit("risk.submitted", r.id, "Risk");

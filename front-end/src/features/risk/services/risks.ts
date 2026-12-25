@@ -10,12 +10,12 @@ import { nowStamp } from "@/lib/format";
 import { clampText, isIsoDate } from "@/lib/security";
 import {
   RISK_CATS, RISK_PARTIES, RISK_SCORE_FIELDS, RISK_SNAPSHOTS, RISK_TREATS,
-  isoInDays, rband, riskCancelPending, riskCanApprove, riskCanEdit, riskCtrl, riskFindR, riskLog, riskNorm, riskOpen, riskOpenActions,
+  isoInDays, rband, riskCancelPending, riskCanApprove, riskCanEdit, riskCtrl, riskFindR, riskLog, riskMapped, riskNorm, riskOpen, riskOpenActions,
   riskResetReview, riskRevalidateAcceptance, riskScoresOf, sCur, sInh, sRes, todayIso, type RiskScores,
 } from "@/lib/risk";
 import { API_ON } from "@/lib/rbac";
 import {
-  RISK_EXPIRED_CLOSE, RISK_EXPIRED_SUBMIT, RISK_OWNER_SELF, riskAcceptRoleBlock, riskAcceptedBy, riskCloseRoleBlock, riskClosedBlock, riskCreateTreatBlock, riskOwnerRoleBlock,
+  RISK_EXPIRED_CLOSE, RISK_EXPIRED_SUBMIT, RISK_ONLY_ARCHIVED, RISK_OWNER_SELF, riskAcceptRoleBlock, riskAcceptedBy, riskCloseRoleBlock, riskClosedBlock, riskCreateTreatBlock, riskOwnerRoleBlock,
   riskRequiredAuthority,
 } from "@/lib/rulesWs";
 import { ROLE_LABEL } from "@/lib/rules";
@@ -145,7 +145,7 @@ export function submitRisk(id: string): Promise<Res> {
     if (!edit()) return DENIED;
     const r = riskFindR(id); if (!r) return NOT_FOUND; notClosed(r);
     if (r.status === "Expired") throw new SodError(RISK_EXPIRED_SUBMIT); // GAP-033: accept it again or reopen it
-    if (!(r.linked && r.linked.length)) return { ok: false, msg: "Map at least one control before submitting" };
+    if (!riskMapped(r).length) return { ok: false, msg: r.linked?.length ? RISK_ONLY_ARCHIVED : "Map at least one control before submitting" }; // BP-015
     r.review = "Submitted"; r.status = r.status === "Open" ? "In review" : r.status; r.submittedBy = getActor().name; touch(r); riskLog(r, "Submitted for approval");
     return { ok: true };
   }, () => post<Res>(`/risks/${enc(id)}/submit`, {}));

@@ -11,6 +11,7 @@ import { VCOOKIE } from "@/server/visitor";
 import type { Deps } from "@/server/types";
 import { totpAt } from "@/lib/totp";
 import { onePagePdf } from "./pdfFixture";
+import { giveFile } from "./evidenceFixtures";
 
 /* Security batch 2 of docs/rbac-gap-report.md (GAP-030 approved and closed risks; GAP-037 offboarding hand-over and the direct risk owner
    change; GAP-021 snapshots shared by choice; GAP-025 frozen populations are a lock; GAP-061 Trust Center grants per person) through
@@ -187,6 +188,7 @@ describe("frozen populations are a lock until the engagement is complete (GAP-02
     const other = body<{ id: string }>(await call("POST", "ws/controls", { title: "Backups tested", domain: "Governance", ownerId: t.owen.id }, t.jordan.cookie)).id;
     const ev = body<{ id: string }>(await call("POST", "ws/evidence", { name: "Q3 access review", type: "PDF", note: "" }, t.jordan.cookie)).id;
     const pol = body<{ id: string }>(await call("POST", "ws/policies", { name: "Access Control Policy", body: "Access is reviewed quarterly.", cycle: 12 }, t.jordan.cookie)).id;
+    giveFile(d.ws, ev); expect((await call("POST", `ws/evidence/${ev}/review`, { decision: "Accepted" }, t.casey.cookie)).status).toBe(200); // BP-013: only accepted evidence is shared
     const a = body<{ id: string }>(await call("POST", "ws/audits", { name: "ISO 27001 surveillance", fw: "ISO 27001" }, t.jordan.cookie)).id;
     for (const [kind, id] of [["controls", ctl], ["evidence", ev], ["policies", pol]]) expect((await call("POST", `ws/audits/${a}/shared`, { kind, id }, t.jordan.cookie)).status).toBe(200);
     // before freezing, changes go through
@@ -228,6 +230,7 @@ describe("freezing closes what the engagement shares (BP-002)", () => {
     const a = await mk("ws/audits", { name: "ISO 27001 surveillance", fw: "ISO 27001" });
     const share = (kind: string, id: string, on = true) => call("POST", `ws/audits/${a}/shared`, { kind, id, on }, t.jordan.cookie);
     const snap = (snapshotId: string, on = true) => call("POST", `ws/audits/${a}/snapshots`, { snapshotId, on }, t.jordan.cookie);
+    giveFile(d.ws, shared.evidence); expect((await call("POST", `ws/evidence/${shared.evidence}/review`, { decision: "Accepted" }, t.casey.cookie)).status).toBe(200); // BP-013
     for (const [k, id] of Object.entries(shared)) expect((await share(k, id)).status).toBe(200);
     const [s2, s1] = (await risks(t.jordan.cookie)).snapshots.map((x) => x.id); expect((await snap(s1)).status).toBe(200);
     expect((await call("POST", `ws/audits/${a}/populations/freeze`, {}, t.jordan.cookie)).status).toBe(200);
