@@ -184,7 +184,7 @@
     },
     {
       "trigger": "A control starts to fail (BP-014)",
-      "recipients": "the control owner, one notice for the controls that changed together; never the person who acted, and not again while it stays Fail",
+      "recipients": "the control owner, one notice for the controls that changed together; the company admins instead while the owner is not an active member. Not the person who acted (except after an integration sync, or when they are the only active admin to tell), and not again while it stays Fail",
       "channel": "in-app"
     },
     {
@@ -794,7 +794,7 @@
       "sources": [
         {
           "file": "front-end/src/server/ws/assurance.ts",
-          "find": "registerFourEyes(CONTROL_RESTORE, { mod: \"controls\", apply: async (_d, t, a, by) => {",
+          "find": "registerFourEyes(CONTROL_RESTORE, { mod: \"controls\", apply: async (_d, t, a, by, ms) => {",
           "what": "applied by the second person"
         },
         {

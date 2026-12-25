@@ -1674,7 +1674,7 @@
         },
         {
           "file": "front-end/src/server/ws/audits.ts",
-          "find": "await complete(t, rec, txt(b.reason, 500), \"advance stage\"); return { stage: \"Complete\" };",
+          "find": "await complete(t, rec, txt(b.reason, 500), \"advance stage\", ms); return { stage: \"Complete\" };",
           "what": "advance to Complete uses the same rules"
         }
       ]

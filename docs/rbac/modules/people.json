@@ -134,7 +134,7 @@
   ],
   "deletion": [
     "No delete route. Offboarding marks the membership Removed (kept), soft-removes the contractor record and grants, and records everything in the audit log.",
-    "Account erasure (EDGE-19) is a separate platform action by two super admins after the person has left every company."
+    "Account erasure (EDGE-19) is a separate platform action by two super admins after the person has left every company; a suspended member is offboarded first."
   ],
   "notifications": [
     {
@@ -159,7 +159,7 @@
     },
     {
       "trigger": "A contractor's end date is 14 days away, or today (daily job 25)",
-      "recipients": "the sponsor",
+      "recipients": "the sponsor; the company admins, with the reason, while the sponsor is not an active member",
       "channel": "in-app"
     },
     {

@@ -174,7 +174,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | Evidence requested on a control | the control owner | in-app |
 | Control set to Fail manually, or a manual test result recorded as Fail | the company's webhook subscribers (control.failed) | webhook (company-configured) |
 | Exception requested, approved, rejected or expired | Nobody (the request shows on the control page) | none |
-| A control starts to fail (BP-014) | the control owner, one notice for the controls that changed together; never the person who acted, and not again while it stays Fail | in-app |
+| A control starts to fail (BP-014) | the control owner, one notice for the controls that changed together; the company admins instead while the owner is not an active member. Not the person who acted (except after an integration sync, or when they are the only active admin to tell), and not again while it stays Fail | in-app |
 | A control changes owner, is archived or is restored | the old and the new owner (change of owner); the owner (archived, restored); never the person who acted | in-app |
 
 ## 9. Audit log events

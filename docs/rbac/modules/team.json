@@ -236,7 +236,7 @@
     "Lowering the number of people a Critical vendor's onboarding takes (vendor.settings.critical-approvers, owner decision of 2026-12-06): a different Company Admin approves, never the requester; a reason of 10+ characters; 72 hours; one pending at a time; refused when no other Company Admin exists. A Critical request already open keeps the number it started with. Raising it and changing the reassessment cadence apply at once and are audited.",
     "Billing admin (owner decision 2026-12-06): granting it, by invitation or by role change, needs a second, different Company Admin (the requester and the member never approve; an owner, analyst or Billing admin cannot open Team). Taking it away follows the role given: to admin or owner with a second admin, to any other role at once. A Billing admin approves nothing, anywhere.",
     "Suspending is one Company Admin with a reason, at once; never oneself, the Company Owner or the last active admin. Resuming is one Company Admin with a reason, and a second one when the person holds privileged access (team-resume, 72 h). Platform staff decide neither, and the identity provider cannot end a suspension (BP-028; draft for compliance review).",
-    "Approving a Team request, changing a member's role and giving or taking a duty each ask for a fresh confirmation (a passkey, or the password and an unused authenticator code) bound to that one request or change; rejecting does not (BP-029)."
+    "Approving a Team request, changing a member's role and giving or taking a duty each ask for a fresh confirmation (a passkey, or the password and an unused authenticator code) bound to that one request or change, as does applying any change held from the identity provider, a removal included; rejecting and discarding do not (BP-029)."
   ],
   "deletion": [
     "Members are never deleted here: a rejected request or an offboarded member keeps its membership row with status Removed (offboarding is in People). A removed person may ask to join again or be invited, which reopens the row.",
@@ -2201,7 +2201,7 @@
       "notes": {
         "super": "Platform staff are refused by every workspace route (no company in the session).",
         "support": "Platform staff are refused by every workspace route (no company in the session).",
-        "admin": "Any company admin except the person the change is about; applying offboards the person (items to the Company Owner); audited (scim.user.deactivated, scim.held.discarded)."
+        "admin": "Any company admin except the person the change is about; applying needs a fresh confirmation bound to that change (BP-029) and offboards the person (items to the Company Owner); audited (scim.user.deactivated, scim.held.discarded)."
       },
       "sources": [
         {

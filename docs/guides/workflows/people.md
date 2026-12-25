@@ -135,7 +135,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 ## 7. Delete and retention
 
 - No delete route. Offboarding marks the membership Removed (kept), soft-removes the contractor record and grants, and records everything in the audit log.
-- Account erasure (EDGE-19) is a separate platform action by two super admins after the person has left every company.
+- Account erasure (EDGE-19) is a separate platform action by two super admins after the person has left every company; a suspended member is offboarded first.
 
 ## 8. Notifications
 
@@ -145,7 +145,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | MFA reset applied | the member | in-app and email |
 | Delegation created | the delegate | in-app |
 | Offboarding requested or decided | none (the request appears in the module's approvals list) | none |
-| A contractor's end date is 14 days away, or today (daily job 25) | the sponsor | in-app |
+| A contractor's end date is 14 days away, or today (daily job 25) | the sponsor; the company admins, with the reason, while the sponsor is not an active member | in-app |
 | A contractor is still active after the end date (daily job 25) | the sponsor and the company admins | in-app |
 
 ## 9. Audit log events

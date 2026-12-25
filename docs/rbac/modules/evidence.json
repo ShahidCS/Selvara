@@ -171,8 +171,8 @@
       "channel": "in-app notice (with a link to the request) and email (title, due date and link only)"
     },
     {
-      "trigger": "WS4: evidence submitted for your request; the due date passed; phase 4c: evidence for an external auditor's request that nobody may review yet (company admins: assign a reviewer)",
-      "recipients": "the requester (and the reviewer); when overdue, the requester and the control owner (email) and the assignee (in-app)",
+      "trigger": "WS4: evidence submitted for your request; the due date passed; phase 4c: evidence for an external auditor's request that nobody may review yet, or evidence for any request whose named reviewer may no longer review it or whose requester is not an active member and nobody else is named (company admins: assign a reviewer)",
+      "recipients": "the requester (and the reviewer, or the company admins when one must be assigned); when overdue, the requester and the control owner (email) and the assignee (in-app)",
       "channel": "in-app notice and email for overdue; once per request and stage"
     },
     {

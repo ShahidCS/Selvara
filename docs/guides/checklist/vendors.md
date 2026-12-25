@@ -89,6 +89,6 @@ Services throw `SodError` (the UI shows only its message); every step still call
 
 **Follow-up fixes of 2026-12-25 (BP-023, BP-025 to BP-027; owner decision; they replace the lines above on who opens the module and when a vendor is Active)**
 * A **Risk Analyst** opens Third Parties again, to assess: they send the questionnaire or a new link, flag findings and record a reassessment. An admin or owner approves, blocks or reopens the gate, waives a certificate, changes the tier and closes findings.
-* Whoever requested or added a vendor, or recorded an assessment of it, never approves its gate, whatever its tier. Someone who assesses while a Critical approval is open is taken off that request. With only two admins or owners, let a Risk Analyst record the assessment.
+* Whoever requested or added a vendor, or recorded an assessment of it, never approves its gate, whatever its tier. Someone who assesses while a Critical approval is open is taken off that request. With only two admins or owners, let a Risk Analyst record the assessment. A Critical gate request is refused at once, saying why, when too few active people could approve it; anyone who assessed the vendor is not counted.
 * **Reopen the gate** (admin or owner, with a reason) puts a blocked vendor back to Pending and In review; it still needs approval. A vendor is Active only behind an approved gate.
 * A late reassessment is announced weekly from 7 days and escalated to all Company Admins from 14 days; it is a task in My Work. A contact whose answer date has passed gets one reminder.

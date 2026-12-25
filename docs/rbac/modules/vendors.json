@@ -189,7 +189,7 @@
   ],
   "sod": [
     "Vendor request: never approved by its requester (user id). Critical tier: the admin or owner who starts the approval (the initiator) is one of the company's number of people and other, different admins or owners approve until it is reached (four-eyes vendor.request.critical, 72 h). Default 3: the initiator and two other approvers; 2 to 5, set by a Company Admin, a lowering approved by a second Company Admin (Team module). The requester is never one of them, and a request keeps the number it started with.",
-    "Onboarding gate: never approved by the person who requested or added the vendor, nor by anyone who recorded an assessment of it, at any time and for every tier (BP-027), checked at every vote; Critical tier takes the same number of people (vendor.gate, 72 h). Whoever started or voted on an open gate approval cannot record an assessment meanwhile. Blocking is one admin or owner with a reason (safe direction) and withdraws a pending gate approval; a blocked gate is reopened with a reason before it can be approved (BP-023).",
+    "Onboarding gate: never approved by the person who requested or added the vendor, nor by anyone who recorded an assessment of it, at any time and for every tier (BP-027), checked at every vote; Critical tier takes the same number of people (vendor.gate, 72 h), and the request is refused at once when fewer active people than it needs could approve it. Whoever started or voted on an open gate approval cannot record an assessment meanwhile. Blocking is one admin or owner with a reason (safe direction) and withdraws a pending gate approval; a blocked gate is reopened with a reason before it can be approved (BP-023).",
     "Tier change (vendor.tier) and certificate waiver (vendor.waiver): approved by an admin or owner who is not the requester and not the vendor's requester or adder, within 24 h, reason of at least 10 characters.",
     "The four-eyes engine (lib/rules.ts approvalBlock, enforced again by the database trigger approval_vote_guard): not the requester, not a forbidden person, one vote each, approver role admin or owner, not expired; only the requester withdraws.",
     "No second person is needed to add a vendor directly, add a certificate, flag or close a finding, record a reassessment (score and outcome), change the logo, send or reopen a questionnaire, or dismiss a request. The person who added or requested a vendor may reassess it. A Risk Analyst may send a questionnaire or a new link, flag a finding and record a reassessment; every other vendor action stays with an Admin or Owner (BP-027; draft for compliance review).",
@@ -1043,7 +1043,7 @@
         },
         {
           "file": "front-end/src/server/ws/vendors.ts",
-          "find": "approverRoles: [\"admin\", \"owner\"], forbid: gateForbidOf(v), ttlMs: VENDOR_CRITICAL_TTL_H * 3600_000",
+          "find": "approverRoles: GATE_ROLES, forbid, ttlMs: VENDOR_CRITICAL_TTL_H * 3600_000",
           "what": "Critical gate four-eyes"
         },
         {

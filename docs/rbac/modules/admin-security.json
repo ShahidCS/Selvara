@@ -5,7 +5,7 @@
   "routes": [
     "/admin/security"
   ],
-  "purpose": "Platform-level security operations: the addresses blocked after repeated failed sign-ins (lifted early only by an elevated super admin), Content-Security-Policy violation reports, account erasure on request (four-eyes between super admins, 14-day grace) and the daily retention purge job (report-only first, deletion switched on with four-eyes). It also shows the last scheduled run, whether the daily jobs ran, the jobs that failed and any audit chain recorded as broken, and the written platform security rules.",
+  "purpose": "Platform-level security operations: the addresses blocked after repeated failed sign-ins (lifted early only by an elevated super admin), Content-Security-Policy violation reports, account erasure on request (four-eyes between super admins, 14-day grace) and the daily retention purge job (report-only first, deletion switched on with four-eyes). It also shows the last scheduled run, whether the daily jobs ran, the jobs that failed, how many companies a run had no time for and any audit chain recorded as broken, and the written platform security rules.",
   "objects": [
     {
       "name": "Sign-in block",
@@ -137,13 +137,13 @@
   ],
   "steps": [
     "**Sign-in protection** blocks an address after 10 failures in 15 minutes → **Platform Support** sees it read-only → **an elevated Platform Super Admin** lifts it early with a reason (>= 15) → auth.ip.unblocked is logged and the level resets",
-    "**Platform Super Admin** (elevated) asks to erase an account by email with a reason and ticket → the server checks the person left every company, is not platform staff and is not the requester → **a second elevated super admin** approves → the account is blocked and its sessions end; erasure is due in 14 days → **an elevated super admin** completes it (erase_person in the database) or cancels it with a reason",
+    "**Platform Super Admin** (elevated) asks to erase an account by email with a reason and ticket → the server checks the person left every company (a suspended member has not), is not platform staff and is not the requester → **a second elevated super admin** approves → the account is blocked and its sessions end; erasure is due in 14 days → **an elevated super admin** completes it (erase_person in the database) or cancels it with a reason",
     "**Retention purge job** (Vercel Cron with CRON_SECRET, no person) runs daily → report-only until deletion is on → **Platform Super Admin** (elevated) asks to switch deletion on after 30 days of runs → **a second elevated super admin** approves → the database checks the approval and the 30 days again before deleting; any elevated super admin can switch it off at once",
     "**Browsers** post CSP violation reports without sign-in → the server keeps a reduced form → **Platform Support or Super Admin** reads them"
   ],
   "sod": [
     "Lifting a sign-in block: one elevated super admin with a reason; support read-only.",
-    "Account erasure: four-eyes between two elevated super admins; never the requester, never the person erased, nobody asks for their own erasure; the person must have left every company and not be platform staff. Cancelling and completing are single elevated super admin steps; completing is refused by the database itself unless the erasure is scheduled, approved by a super admin other than the requester, and that approval is at least 14 days old (erase_person_block, migration 0018).",
+    "Account erasure: four-eyes between two elevated super admins; never the requester, never the person erased, nobody asks for their own erasure; the person must have left every company (no active or suspended membership) and not be platform staff. Cancelling and completing are single elevated super admin steps; completing is refused by the database itself unless the erasure is scheduled, approved by a super admin other than the requester, and that approval is at least 14 days old (erase_person_block, migration 0018), and while the person is still an active or suspended member of a company (0015, 0049).",
     "Retention deletion on: four-eyes between elevated super admins, refused in the first 30 days; the database itself checks that a second person voted (retention_deletion_block) before deleting; off is immediate by one elevated super admin.",
     "The purge job is not a person: only the scheduled caller with CRON_SECRET; it skips legal holds and never deletes audit entries.",
     "Recording the repair of a broken audit chain (platform-audit-chain-clear, BP-032): four-eyes between two elevated super admins, never the requester. It changes no audit entry; until it is approved the job fails on every run, even if the chain verifies again. Draft for compliance review; the two-person rule is for the owner to confirm."
@@ -155,7 +155,7 @@
   ],
   "notifications": [
     {
-      "trigger": "A scheduled run had a failed job",
+      "trigger": "A scheduled run had a failed job, or no time for every company",
       "recipients": "every active Platform Super Admin: job names and counts only, never a company or a record (BP-011)",
       "channel": "email and in-app"
     },
@@ -200,7 +200,7 @@
   "edgeCases": [
     {
       "case": "Owner leaves the company",
-      "behaviour": "An erasure is allowed only after the person left every company; if they become an active member again during the 14 days, completion is refused (eligibility re-checked)."
+      "behaviour": "An erasure is allowed only after the person left every company; a suspended member has not left, so the company offboards them first. If they become a member again during the 14 days, completion is refused (eligibility re-checked)."
     },
     {
       "case": "Role downgraded mid-workflow",
@@ -226,7 +226,7 @@
     },
     {
       "q": "Who erases an account, and is it four-eyes?",
-      "a": "Yes. An elevated super admin asks (email, reason >= 15, ticket); the person must have left every company and not be platform staff, and nobody asks for their own erasure. A second elevated super admin (not the requester, not the person) approves; the account is blocked and its sessions end at once; after 14 days any elevated super admin completes it (erase_person) or, before that, any elevated super admin cancels it with a reason (unblocking the account)."
+      "a": "Yes. An elevated super admin asks (email, reason >= 15, ticket); the person must have left every company (active and suspended memberships both count) and not be platform staff, and nobody asks for their own erasure. A second elevated super admin (not the requester, not the person) approves; the account is blocked and its sessions end at once; after 14 days any elevated super admin completes it (erase_person) or, before that, any elevated super admin cancels it with a reason (unblocking the account)."
     },
     {
       "q": "Who switches the retention purge from report-only to deleting?",

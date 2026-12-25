@@ -92,6 +92,7 @@ A mapping can also give up to 5 **duties** (Team & Rules › Duties explains eac
 | Operations per PATCH | 20 for a user, 50 for a group |
 | Deactivations, removals and role changes in 10 minutes | `scim.bulkHold`: 20 by default, 10 on Regulated. More are held for an admin. |
 | Admins | The last two active admins cannot be deactivated (`409`). Deactivating any admin or other privileged person is held for another admin. |
+| Applying a held change | The admin confirms who they are for each one, removals included: a passkey, or the password and an unused authenticator code (BP-029). Discarding asks for nothing. |
 | Suspended members | A person suspended in Selvara (BP-028) is not reactivated by the identity provider: a Company Admin resumes them, and group changes made meanwhile apply then. Deactivating them at the provider still offboards them. |
 | Token source addresses | Up to 10 addresses or networks: IPv4 up to `/16`, IPv6 up to `/32`; a network's host bits must be zero |
 

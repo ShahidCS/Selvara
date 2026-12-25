@@ -170,9 +170,10 @@ What was built is in the [changelog](../../CHANGELOG.md). The SoD and retention 
 | P4 | People who use single sign-on may set up their confirmation by adding a first authenticator app within 5 minutes of signing in, when the company trusts the identity provider's second factor | BP-029: `server/core.ts` |
 | P5 | On the Regulated plan, a Risk Analyst who also holds the Compliance Lead duty can approve vendors they did not assess | BP-027 with BP-003: `decidesByDuty` in `lib/duties.ts` |
 | P6 | The period of the raw audit log that a Company Admin shares with an auditor still shows entries about evidence that is not accepted | BP-013 with GAP-071: `server/ws/audits.ts` |
+| P7 | On an hourly schedule, after a daily run was cut short by the time limit, the monitor and Platform Security stay `failed` until the next daily run, even when a later run has caught up | BP-011: `runResult` in `lib/schedulerRun.ts`, `jobsView` in `server/scheduler.ts` |
 
 ## Still open (need an owner answer)
-- The six choices P1 to P6 above.
+- The seven choices P1 to P7 above.
 - How long the address and end date of a departed contractor are kept for the leavers check (BP-017; DATA_RETENTION.md section 2).
 
 ## Backend (cannot be solved in the front-end)

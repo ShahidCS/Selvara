@@ -216,7 +216,7 @@ Company Admins create agents (they start Paused, enabled by another admin or an 
 
 **Whose names does the PII blocker know?**
 
-Members, people who left, contractors, vendor contacts and Trust Center viewers who were given access, including those whose access was later revoked, and national identity numbers checked by their check digits (BP-020).
+Members, people who left, contractors and their sponsors, vendor contacts and Trust Center viewers who were given access, including those whose access was later revoked, with the names they stated for themselves (on their account, an approved request or an NDA acceptance). A contractor who left is known by name when their kept email address spells it out, or while their offboarding is unfinished. Someone who only asked for Trust Center access adds no name. Also national identity numbers checked by their check digits (BP-020).
 
 ## In the demonstration build
 
