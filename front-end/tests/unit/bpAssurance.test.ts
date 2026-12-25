@@ -101,6 +101,46 @@ describe("BP-013: an auditor sees accepted evidence only", () => {
     expect((await call("GET", `files/evidence/${ev}/${f}/download`, {}, mo.cookie)).status).toBe(404); expect((await call("GET", `ws/activity/evidence/${ev}`, {}, mo.cookie)).status).toBe(404);
     await ok(accept(casey, ev, { unscannedAck: true })); expect(await shared(mo)).toEqual([ev]); expect((await get<{ evidence: Ev[] }>(mo, "data/evidence")).evidence).toHaveLength(1);
   });
+  it("evidence shared and frozen before anyone accepted it can still get its file and be accepted; once a version was accepted it is locked", async () => {
+    const { jordan, casey, mo } = await team(); const aud = await engagement(jordan, mo); const ev = await evidence(jordan, "Board minutes"); shareAsBefore(ws, aud, ev);
+    const done = await evidence(jordan, "Access review"); giveFile(ws, done); await ok(accept(casey, done)); await ok(post(jordan, `audits/${aud}/shared`, { kind: "evidence", id: done, on: true }));
+    await ok(post(jordan, `evidence/${done}/versions`, { note: "Q4 export" })); await ok(post(jordan, `audits/${aud}/populations/freeze`)); const lock = /is locked: populations are frozen/;
+    await refused(accept(casey, done), 409, lock); await refused(post(jordan, `evidence/${done}/versions`, { note: "Again" }), 409, lock); // the auditor sees its accepted version
+    await refused(accept(casey, ev, { unscannedAck: true }), 403, EVIDENCE_NO_FILE);
+    const wrong = await upload(jordan, ev, "draft.pdf"); await upload(jordan, ev, "minutes.pdf"); await ok(post(jordan, `evidence/${ev}/files/${wrong}/remove`, { note: "The wrong file was added" })); await ok(post(jordan, `evidence/${ev}/versions`, { note: "Signed copy" }));
+    const mark = `; allowed while the populations of ${aud} ISO 27001 surveillance are frozen, as no version of it was accepted before`;
+    for (const x of ["evidence.attachment.added", "evidence.attachment.removed", "evidence.version.created"]) expect(log(x).at(-1)!.target.endsWith(mark), x).toBe(true);
+    await refused(call("PATCH", `ws/evidence/${ev}`, { name: "Other", type: "PDF" }, jordan.cookie), 409, lock); await refused(post(jordan, `evidence/${ev}/delete-requests`, { reason: "It is no longer needed here" }), 409, lock);
+    await ok(accept(casey, ev, { unscannedAck: true })); expect((await get<{ evidence: Ev[] }>(mo, "data/evidence")).evidence.map((x) => [x.name, x.ver]).sort()).toEqual([["Access review", 1], ["Board minutes", 3]]);
+    await refused(upload(jordan, ev, "late.pdf").then(() => ({ status: 200, body: {} }), () => post(jordan, `evidence/${ev}/versions`, { note: "Again" })), 409, lock);
+  });
+  it("nothing tells the auditor that a newer version waits: not the record's stamps, a test's note or the history", async () => {
+    const { jordan, casey, owen, mo } = await team(); const aud = await engagement(jordan, mo); const ev = await evidence(jordan, "Access review", ["GOV-1", "GOV-2"]); giveFile(ws, ev);
+    await ok(post(jordan, `evidence/${ev}/reviewer`, { reviewerId: casey.id })); await ok(accept(casey, ev));
+    for (const c of ["GOV-1", "GOV-2"]) await ok(post(jordan, `audits/${aud}/shared`, { kind: "controls", id: c, on: true })); await ok(post(jordan, `audits/${aud}/shared`, { kind: "evidence", id: ev, on: true }));
+    const test = body<{ id: string }>(await ok(post(jordan, "tests", { name: "Minutes check", control: "GOV-1" }))).id;
+    await ok(post(jordan, `tests/${test}/result`, { result: "Pass", note: "Read the signed minutes", evidenceId: ev, population: 4, sample: 2 }));
+    if ((await get<{ tests: { pending?: unknown }[] }>(jordan, "data/controls")).tests[0].pending) await ok(post(casey, `tests/${test}/signoff`, { decision: "confirm", note: "Checked the sample" }));
+    await ok(post(owen, "controls/GOV-2/status", { status: "Pass", reason: "The board approved the policy" }));
+    const row = async () => (await get<{ evidence: Record<string, unknown>[] }>(mo, "data/evidence")).evidence[0]; const before = await row();
+    clock += 5 * 60_000; await ok(post(jordan, `evidence/${ev}/versions`, { note: "Q4 export" }));
+    expect(await row()).toEqual(before); // the same answer, its stamps and its version included
+    const page = body<{ rows: Record<string, unknown>[] }>(await ok(call("GET", "ws/query/evidence", {}, mo.cookie))).rows[0]; expect([page._v, page._stamps]).toEqual([before._v, before._stamps]);
+    const inside = await get<{ tests: { note: string }[] }>(jordan, "data/controls"); expect(inside.tests[0].note).toContain(`(${ev}) has a new version`);
+    const seen = await get<{ tests: { result: string; note: string; evidenceId?: string }[] }>(mo, "data/controls"); expect(seen.tests[0]).toMatchObject({ result: "Needs data", note: "The evidence this Pass named no longer supports it. Test again." }); expect("evidenceId" in seen.tests[0]).toBe(false);
+    const acts = await Promise.all([`test/${test}`, "control/GOV-1", "control/GOV-2"].map(async (x) => JSON.stringify(await get(mo, `activity/${x}`))));
+    for (const x of [JSON.stringify(seen), ...acts]) for (const hidden of ["new version", "waits for review", "Q4 export"]) expect(x).not.toContain(hidden);
+    expect(acts[0]).toContain("Pass → Needs data, the evidence it named no longer supports it"); expect(acts[2]).toContain("Pass → Needs evidence by System: no unexpired independent evidence supports it");
+  });
+  it("the reviewer is told when what an auditor asked for could not be shared; the auditor is not", async () => {
+    const { jordan, casey, mo } = await team(); const aud = await engagement(jordan, mo);
+    const er = body<{ id: string }>(await ok(post(casey, "evidence-requests", { engagementId: aud, title: "Board minutes", assigneeId: jordan.id, due: day(10), instructions: "Send the signed board minutes" }))).id;
+    for (const r of ws.rows.values()) if (r.kind === "evidence-request" && r.id === er) Object.assign(r.data as object, { byAuditor: true, requester: mo.name, requesterId: mo.id });
+    await ok(call("POST", `ws/evidence-requests/${er}/files`, { name: "minutes.pdf" }, jordan.cookie, onePagePdf("minutes"))); const ev = body<{ evidenceId: string }>(await ok(post(jordan, `evidence-requests/${er}/submit`))).evidenceId;
+    for (const r of ws.rows.values()) if (r.kind === "audit") (r.data as { stage: string }).stage = "Complete";
+    await ok(accept(casey, ev, { unscannedAck: true })); const text = `Evidence ${ev} for Board minutes, which the auditor Morgan Blake asked for, was accepted. It was not shared with ${aud}: the engagement is complete.`;
+    expect([told(casey).includes(text), told(jordan).includes(text), told(mo).some((x) => x.includes("not shared"))]).toEqual([true, true, false]);
+  });
   it("the projection: nothing without an accepted version; the kept one is not replaced by a second change; no reviewer of what waits", () => {
     const e = { id: "EV-1", name: "One", type: "PDF", updated: "2027-01-01", ver: 1, reviewer: { name: "Casey Morgan" }, attachments: [{ id: "a", name: "a.pdf" }], retained: [] as { id: string; name: string }[], history: [{ ver: 1, note: "First" }], review: { status: "Pending review" } as { status: string } };
     expect(auditorVersion(e)).toBeNull(); keepAccepted(e); expect(auditorVersion(e)).toBeNull();
@@ -180,6 +220,25 @@ describe("BP-015: archive, restore and delete a control", () => {
     await ok(post(casey, `four-eyes/${a}/approve`, { reason: "Checked with the board" }));
     const c = await get<Ctl>(jordan, "data/controls"); expect(c.archivedControls).toEqual([]); expect(c.controls.map((x) => x.id)).toContain("GOV-1");
     expect(log("control.restored").at(-1)!.target).toMatch(/^GOV-1 approved by Casey Morgan; requested by Jordan Avery; archived /); expect(told(owen).at(-1)).toMatch(/was restored\.$/);
+  });
+  it("a test that covers only archived controls takes no result, sign-off, run or frequency", async () => {
+    const { jordan, casey } = await team(); const test = body<{ id: string }>(await ok(post(jordan, "tests", { name: "Minutes check", control: "GOV-1" }))).id; await ok(post(jordan, "controls/GOV-1/archive", { reason: REASON }));
+    for (const [what, b] of [["result", { result: "Fail", note: "The minutes are missing" }], ["signoff", { decision: "confirm", note: "Checked the sample" }], ["run", {}], ["frequency", { frequency: "Monthly" }]] as const)
+      await refused(post(casey, `tests/${test}/${what}`, b), 403, "Every control this test covers is archived. Restore one first.");
+    for (const r of ws.rows.values()) if (r.kind === "test" && r.id === test) (r.data as { controls: string[] }).controls.push("GOV-2"); // one in use is enough
+    await ok(post(casey, `tests/${test}/result`, { result: "Fail", note: "The minutes are missing" }));
+  });
+  it("a risk mapped only to archived controls is not submitted", async () => {
+    const { jordan } = await team(); const risk = body<{ id: string }>(await ok(post(jordan, "risks", { title: "Minutes are lost", desc: "Board minutes are not kept", cat: "Compliance", l: 3, i: 3, rl: 2, ri: 2, treat: "Mitigate" }))).id;
+    await ok(post(jordan, `risks/${risk}/controls`, { control: "GOV-1", controlId: "GOV-1", id: "GOV-1" })); await ok(post(jordan, "controls/GOV-1/archive", { reason: REASON }));
+    await refused(post(jordan, `risks/${risk}/submit`), 400, "Every control mapped to this risk is archived. Map a control that is in use before submitting.");
+    await ok(post(jordan, `risks/${risk}/controls`, { control: "GOV-2", controlId: "GOV-2", id: "GOV-2" })); await ok(post(jordan, `risks/${risk}/submit`));
+  });
+  it("is not deleted while a restore waits; once that is withdrawn it is", async () => {
+    const { jordan } = await team(); const id = body<{ id: string }>(await ok(post(jordan, "controls", { title: "Added twice by mistake", domain: "Governance" }))).id; await ok(post(jordan, `controls/${id}/archive`, { reason: REASON }));
+    const a = body<{ approvalId: string }>(await ok(post(jordan, `controls/${id}/restore`, { reason: "It is needed again" }))).approvalId; const why = `Control ${id} cannot be deleted while a request to restore it waits for approval. Reject or withdraw that request first.`;
+    expect((await get<{ deleteBlock: string }>(jordan, `controls/${id}/impact`)).deleteBlock).toBe(why); await refused(post(jordan, `controls/${id}/delete`, { reason: "It was added by mistake" }), 409, why);
+    await ok(post(jordan, `four-eyes/${a}/withdraw`)); await ok(post(jordan, `controls/${id}/delete`, { reason: "It was added by mistake" }));
   });
   it("only a custom control that nothing ever named is deleted, with a reason", async () => {
     const { jordan, casey } = await team(); const make = async (title: string) => body<{ id: string }>(await ok(post(jordan, "controls", { title, domain: "Governance" }))).id;

@@ -36,12 +36,12 @@ import type { Req } from "../core";
 import { invalid, missing, modAllowed, ok, refuse, sweepApprovals, wsRoute, type WsHelpers } from "./common";
 import { auditorScope, withoutMemberIds } from "./audits";
 import { ISSUE_KINDS, issueView, type Issue } from "./issues";
-import { DEL, evidenceView, type Evidence } from "./evidence";
+import { DEL, auditorRow, evidenceView, type Evidence } from "./evidence";
 import { sweepRisk } from "./risk";
 import { sweepAccess } from "./access";
 import { PAGE_DEFAULT, PAGE_MAX, WsConflict, type Actor, type Rec, type ScanCursor, type WsTx } from "./store";
 import { compileWhere, type Where } from "./fields";
-import { WITHOUT_FILE, auditorVersion } from "@/lib/evidenceVersions";
+import { WITHOUT_FILE } from "@/lib/evidenceVersions";
 
 /** What a dataset's functions know about the request: who asks, when, and the day it is for them (their time zone, as the data routes). */
 export interface QueryCtx { actor: Actor; now: number; today: string }
@@ -109,7 +109,7 @@ export const QUERY_DATASETS: Readonly<Record<string, QueryDataset>> = {
       const view = (rows: Rec<Record<string, unknown>>[]) => rows.map((x) => evidenceView(x as unknown as Rec<Evidence>, can));
       if (!s) return { where: {}, auditor: false, view };
       if (!s.evidence.size) return null; // an External Auditor: only the evidence shared with their live engagements, in its accepted version
-      const records = (await t.getMany<Evidence>("evidence", [...s.evidence])).map((x) => ({ ...x, data: auditorVersion(x.data)! as unknown as Record<string, unknown> }));
+      const records = (await t.getMany<Evidence>("evidence", [...s.evidence])).map((x) => auditorRow(x) as unknown as Rec<Record<string, unknown>>);
       return { where: {}, auditor: true, view, records };
     },
     // the review states; evidence never reviewed has no state and is "Pending review" (lib/exportDatasets.ts reviewStatus)

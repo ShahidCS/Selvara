@@ -303,7 +303,8 @@ describe("a Pass falls when the evidence it rests on is changed or deleted (BP-0
     expect(await read(p.jordan, "ws/data/controls")).toContain(`${hand ? '"backingLost":"evidence' : "The evidence this Pass named ("}${hand ? " " : ""}${p.ev}`);
     const seen = await read(aud, "ws/data/controls"); expect(seen).toContain("GOV-1"); for (const x of ["backingLost", "evidenceId", p.ev]) expect(seen).not.toContain(x);
     const act = await read(aud, hand ? "ws/activity/control/GOV-1" : `ws/activity/test/${p.test}`);
-    expect(act).toContain("evidence (not shared with you) has a new version"); expect(act).not.toContain(p.ev);
+    expect(act).toContain(hand ? "Pass kept while its populations are frozen: no unexpired independent evidence supports it" : "Pass → Needs data, the evidence it named no longer supports it"); // BP-013: nor why
+    for (const x of [p.ev, "new version", "waits for review"]) expect(act).not.toContain(x);
   });
   it("a hand-set control an audit holds frozen keeps its Pass, recorded as held, until the engagement completes; it cannot be released by un-sharing it (BP-002)", async () => {
     const p = await passed(true); const a = await freeze(p.jordan);

@@ -37,7 +37,9 @@
    - Freezing also closes what the engagement shares (BP-002): the ids are stored at that moment (`frozenItems`), and until the engagement is
      complete nothing is withdrawn and management adds nothing, risk register snapshots included (409, recorded as above). Evidence an auditor
      asked for through an evidence request may still be added; its entry says it was added after the freeze. Until it is accepted it may be
-     reviewed, and submitted again once returned (`assertEvidenceOpen`); every other change to it is refused like the rest.
+     reviewed, and submitted again once returned (`assertEvidenceOpen`); every other change to it is refused like the rest. The same holds for
+     evidence that was shared when the populations were frozen and that nobody ever accepted (as BP-013 allowed no more): no auditor sees it
+     until it is accepted. When it answers no evidence request, a new version or a file may be added to it, so that it can be accepted.
    - BP-013: an auditor sees accepted evidence only. Management shares only an item that is accepted; what an evidence request produced for the
      engagement is shared when an internal reviewer accepts it (evidenceRequests.ts), after the freeze too. While a newer version waits for
      review the auditor keeps the last accepted one (lib/evidenceVersions.ts), and an item shared before this rule that was never accepted
@@ -254,10 +256,15 @@ export async function assertNotFrozen(d: Deps, actor: Actor, kind: FrozenKind, i
   if (msg) throw new WsRefused(msg, 409);
 }
 /** BP-002: `assertNotFrozen` for a review of evidence and for submitting it again for its request: both go ahead on evidence added after the
- *  freeze and not yet accepted. Returns what their audit entries add ("" when no engagement holds the evidence). */
-export async function assertEvidenceOpen(d: Deps, actor: Actor, id: string, what: string): Promise<string> {
-  const open = await d.ws.tx(actor, d.now(), async (t) => openAfterFreeze((await t.list<Audit>("audit")).map((x) => x.data), id, (await t.get<Evidence>("evidence", id))?.data.review.status));
-  if (open) return changedAfterFreeze(open);
+ *  freeze and not yet accepted, and on evidence no version of which was ever accepted (openAfterFreeze). `own`: a new version or a file added
+ *  or removed outside a request, only for evidence that answers none (the others are submitted again for their request). Returns what their
+ *  audit entries add ("" when no engagement holds the evidence). */
+export async function assertEvidenceOpen(d: Deps, actor: Actor, id: string, what: string, own = false): Promise<string> {
+  const open = await d.ws.tx(actor, d.now(), async (t) => {
+    const e = (await t.get<Evidence>("evidence", id))?.data; if (own && e?.requestIds?.length) return null;
+    return openAfterFreeze((await t.list<Audit>("audit")).map((x) => x.data), id, e);
+  });
+  if (open) return changedAfterFreeze(open, id);
   await assertNotFrozen(d, actor, "evidence", id, what); return "";
 }
 const needsReason = (a: Audit) => a.findings.some(isOpenFinding) || a.pbc.some((p) => p.status !== "Received");

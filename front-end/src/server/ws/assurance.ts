@@ -8,7 +8,7 @@
    second admin or owner; only a custom control that nothing ever named is deleted. */
 import {
   endOfLocalDay, CONTROL_STATUSES, EXCEPTION_TTL_H, FW_KINDS, FW_MAX_LINES, TEST_RESULTS, attestBlock, decideExceptionBlock, exceptionInputBlock, exceptionStateOf, fwAddBlock,
-  fwAdminBlock, fwIdFor, fwNaBlock, independentEvidence, INTEGRATION_DEACTIVATE_BLOCK, INTEGRATION_RESULT_BLOCK, isIntegrationTest, isoDayOf, isTestFrequency, manageControlsBlock, nextDueOf, passEvidenceBlock, sampleBlock, TEST_EVIDENCE_BLOCK, TEST_SIGNOFF_SELF, evidenceExpired, requestExceptionBlock, runTestsBlock, setStatusBlock, statusFromTests, textBlock,
+  fwAdminBlock, fwIdFor, fwNaBlock, independentEvidence, INTEGRATION_DEACTIVATE_BLOCK, INTEGRATION_RESULT_BLOCK, isIntegrationTest, isoDayOf, isTestFrequency, manageControlsBlock, nextDueOf, passEvidenceBlock, sampleBlock, TEST_ARCHIVED_BLOCK, TEST_EVIDENCE_BLOCK, TEST_SIGNOFF_SELF, evidenceExpired, requestExceptionBlock, runTestsBlock, setStatusBlock, statusFromTests, textBlock,
   controlTitleBlock,
   CONTROL_ARCHIVE_REASON, CONTROL_DELETE_REASON, CONTROL_RESTORE, CONTROL_RESTORE_REASON, CONTROL_RESTORE_TTL_H, archiveControlBlock, archivedControlBlock, controlOwnerGainedText, controlOwnerLostText, controlUseText, controlsFailedText,
   deleteControlBlock, frozenBlock, withFile, type ControlArchived, type ControlUse,
@@ -16,6 +16,7 @@ import {
 } from "@/lib/rulesWs";
 import { approvalBlock, reasonBlock } from "@/lib/rules";
 import { settingOf } from "@/lib/governance";
+import { neutralNote, PASS_UNBACKED } from "@/lib/evidenceVersions";
 import { requirementRows } from "@/lib/exportDatasets";
 import type { Deps } from "../types";
 import { LIB_CONTROLS, LIB_FRAMEWORKS, LIB_REQS } from "./catalogue";
@@ -218,7 +219,8 @@ async function controlsData(t: WsTx, members: Member[]) { // members read before
   if (scope) for (const x of [...out.tests, ...out.archivedTests]) { // nor the id of evidence that is not shared with them (every row is their own copy, above)
     if (x.evidenceId && !scope.evidence.has(x.evidenceId)) delete x.evidenceId;
     if (x.pending?.evidenceId && !scope.evidence.has(x.pending.evidenceId)) x.pending = { ...x.pending, evidenceId: undefined };
-    if (x.note) x.note = withoutUnsharedEvidence(scope, x.note);
+    if (x.note) x.note = withoutUnsharedEvidence(scope, neutralNote(x.note));
+    if (x.note === PASS_UNBACKED) delete x.evidenceId; // BP-013: nor which evidence has a newer version
   }
   // an external auditor gets no member list and no member ids; the names on the shared records stay
   return scope ? withoutMemberIds({ ...out, members: [] }) : out;
@@ -316,7 +318,7 @@ async function deleteBlockOf(t: WsTx, x: Control, use: ControlUse): Promise<stri
     ever = page.some((e) => /^control\.(status\.followed-tests|status\.held|exception\.|attested)/.test(e.action) || (e.action === "control.status.changed" && /\bevidence EV-/.test(e.target)));
     if (page.length < 200) break; before = page[page.length - 1].chainN;
   }
-  return deleteControlBlock({ id: x.id, library: !!x.library, ever, use });
+  return deleteControlBlock({ id: x.id, library: !!x.library, ever, use, restoring: !!x.archived && (await pendingOf(t, [CONTROL_RESTORE])).some((a) => a.subject === x.id) });
 }
 /** A second admin or owner approved the restore: the control is back where it was, and takes the status its tests and evidence give it now. */
 registerFourEyes(CONTROL_RESTORE, { mod: "controls", apply: async (_d, t, a, by) => {
@@ -596,6 +598,9 @@ export function assuranceRoutes(h: WsHelpers) {
     return tx(d, c, async (t) => {
       const rec = (await t.get<Test>("test", id)) ?? missing("Test");
       if (!testInScope(await auditorScope(t), rec.data)) missing("Test");
+      if (["run", "result", "signoff", "frequency"].includes(action) && rec.data.controls.length) { // BP-015: a result would set the control's status on its restore
+        const covered = await t.getMany<Control>("control", rec.data.controls); refuse(covered.length && covered.every((x) => x.data.archived) ? TEST_ARCHIVED_BLOCK : null);
+      }
       if (action === "run") {
         refuse(runTestsBlock(c.actor.role));
         // GAP-006: re-evaluates the controls from the result as recorded; the result's time (`last`) is never re-stamped, for a manual test or

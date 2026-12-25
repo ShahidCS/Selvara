@@ -14,7 +14,7 @@ import { assertNotFrozen, frozenReason, scoped } from "@/services/audits";
 import { backingLost } from "@/services/evidenceBacking";
 import { notifyDemo } from "@/lib/demoNotices";
 import { reqCtrl } from "@/lib/frameworks";
-import { archiveControlBlock, archivedControlBlock, CONTROL_ARCHIVE_REASON, CONTROL_DELETE_REASON, CONTROL_RESTORE, CONTROL_RESTORE_REASON, CONTROL_RESTORE_TTL_H, controlOwnerGainedText, controlOwnerLostText, controlsFailedText, controlUseText, deleteControlBlock, withFile, type ControlUse, attestBlock, INTEGRATION_DEACTIVATE_BLOCK, isIntegrationTest, decideExceptionBlock, exceptionStateOf, independentEvidence, manageControlsBlock, passEvidenceBlock, requestExceptionBlock, runTestsBlock, setStatusBlock, statusFromTests, ticketBlock } from "@/lib/rulesWs";
+import { archiveControlBlock, archivedControlBlock, CONTROL_ARCHIVE_REASON, CONTROL_DELETE_REASON, CONTROL_RESTORE, CONTROL_RESTORE_REASON, CONTROL_RESTORE_TTL_H, controlOwnerGainedText, controlOwnerLostText, controlsFailedText, controlUseText, deleteControlBlock, withFile, type ControlUse, attestBlock, INTEGRATION_DEACTIVATE_BLOCK, isIntegrationTest, decideExceptionBlock, exceptionStateOf, independentEvidence, manageControlsBlock, passEvidenceBlock, requestExceptionBlock, runTestsBlock, setStatusBlock, statusFromTests, TEST_ARCHIVED_BLOCK, ticketBlock } from "@/lib/rulesWs";
 import { API_ON } from "@/lib/rbac";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -156,15 +156,17 @@ export function createTest(input: { name: string; source: string; control: strin
     return { id };
   }, () => post<{ id: string }>("/tests", input));
 }
+/** BP-015: why nothing is recorded on the test (every control it covers is archived), or null. */
+export const testArchivedBlock = (id: string): string | null => (DATA.archivedTests.some((x) => x.id === id) ? TEST_ARCHIVED_BLOCK : null);
 export function runTest(id: string) {
   return viaApi(() => {
-    guard(whyCannotRunTests()); const t = DATA.tests.find((x) => x.id === id)!; t.evaluated = nowStamp(); // GAP-006: never re-stamps the result's time
+    guard(whyCannotRunTests()); guard(testArchivedBlock(id)); const t = DATA.tests.find((x) => x.id === id)!; t.evaluated = nowStamp(); // GAP-006: never re-stamps the result's time
     followAll(DATA.controls.filter((x) => t.controls.includes(x.id)));
     return t;
   }, () => post<any>(`/tests/${encodeURIComponent(id)}/run`, {}));
 }
 export function deactivateTest(id: string) {
-  return viaApi(() => { guard(whyCannotManage(), isIntegrationTest(id) ? INTEGRATION_DEACTIVATE_BLOCK : null); DATA.tests = DATA.tests.filter((x) => x.id !== id); return true; }, () => post<boolean>(`/tests/${encodeURIComponent(id)}/deactivate`, {}));
+  return viaApi(() => { guard(whyCannotManage(), isIntegrationTest(id) ? INTEGRATION_DEACTIVATE_BLOCK : null); DATA.tests = DATA.tests.filter((x) => x.id !== id); DATA.archivedTests = DATA.archivedTests.filter((x) => x.id !== id); return true; }, () => post<boolean>(`/tests/${encodeURIComponent(id)}/deactivate`, {}));
 }
 export function syncAllTests() {
   return viaApi(() => {
@@ -246,7 +248,7 @@ const openAbout = (c: any): string[] => [...exceptionsOf(c).filter((x) => except
 function impactOf(id: string): ControlImpact {
   const c = anyControl(id); if (!c) throw new SodError("Control not found."); const use = namersOf(id); const held = frozenReason("control", id);
   // the demonstration's own library controls carry no mark: every control that was not added by hand is one
-  return { use, archiveBlock: held ?? archiveControlBlock({ id, archived: !!c.archived, open: openAbout(c) }), deleteBlock: held ?? deleteControlBlock({ id, library: !c.custom, ever: !!(c.used || c.exceptions?.length || c.attestation || c.backingLost), use }), restorePending: !!pendingRestore(id) };
+  return { use, archiveBlock: held ?? archiveControlBlock({ id, archived: !!c.archived, open: openAbout(c) }), deleteBlock: held ?? deleteControlBlock({ id, library: !c.custom, ever: !!(c.used || c.exceptions?.length || c.attestation || c.backingLost), use, restoring: !!c.archived && !!pendingRestore(id) }), restorePending: !!pendingRestore(id) };
 }
 /** What archiving the control takes out, and why it cannot be archived or deleted now (production: the server's answer). */
 export const controlImpact = (id: string): Promise<ControlImpact> => viaApi(() => { guard(whyCannotManage()); return impactOf(id); }, () => apiFetch<ControlImpact>(`/ws/controls/${encodeURIComponent(id)}/impact`));

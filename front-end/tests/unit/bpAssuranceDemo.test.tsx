@@ -16,6 +16,11 @@ import { archiveControl, assignControlOwnerDemo, controlImpact, createControl, c
 import { ControlDetail } from "@/features/controls/ControlDetail";
 import { EvidenceDetail } from "@/features/evidence/EvidenceDetail";
 import { EvidenceRequestPage } from "@/features/work";
+import RiskDetail from "@/features/risk/RiskDetail";
+import { submitRisk } from "@/features/risk/services/risks";
+import { riskMapped } from "@/lib/risk";
+import { RISK_ONLY_ARCHIVED } from "@/lib/rulesWs";
+import { activityOf, stampsOf } from "@/services/activity";
 
 /* BP-013 to BP-016 in the demonstration build: the same rules as the server (tests/unit/bpAssurance.test.ts), and what the screens say.
    Synthetic data only. Jordan Avery and Casey Morgan are company admins, Owen Hart an owner, Morgan Blake the external auditor of AUD-06. */
@@ -46,6 +51,30 @@ describe("demonstration: an auditor sees accepted evidence only (BP-013)", () =>
     as("admin2"); await reviewEvidence(ev, "Accepted", "", true); expect(a.shared.evidence).toContain(ev);
     expect(logged("audit.shared.added").at(-1)!.target).toBe(`AUD-06 ${a.name}: evidence ${ev} shared with the engagement when Casey Morgan accepted it for evidence request ER-950`);
     as("auditor"); expect(viewOf(x).submissions[0].files[0].name).toBe("signed.pdf"); DATA.evidenceRequests.shift();
+  });
+});
+
+describe("demonstration: corrections found in review", () => {
+  it("evidence frozen before anyone accepted it can get its file and be accepted; the auditor's history and stamps tell of no newer version", async () => {
+    const a = DATA.audits.find((x) => x.id === "AUD-06")!; const id = await item([], false); a.shared.evidence.push(id); a.populationsFrozen = true; a.frozenItems = { controls: [], evidence: [id], policies: [], snapshots: [] };
+    try {
+      await addAttachment(id, "minutes.pdf"); expect(logged("evidence.attachment.added").at(-1)!.target).toContain(`; allowed while the populations of AUD-06 ${a.name} are frozen`);
+      as("admin2"); await reviewEvidence(id, "Accepted", "", true); as("admin"); await expect(createVersion(id, "Corrected")).rejects.toThrow(/populations are frozen/);
+    } finally { a.populationsFrozen = false; delete a.frozenItems; }
+    await createVersion(id, "Corrected minutes"); as("auditor"); const seen = findEvidence(id); expect(stampsOf("evidence", seen, false)).toMatchObject({ updatedBy: "Casey Morgan" });
+    const own = (await activityOf("evidence", id)).entries; expect(own.map((e) => e.action)).toEqual(["evidence.accepted"]); expect(own[0].detail).not.toContain("AUD-06");
+    as("admin"); expect((await activityOf("evidence", id)).entries.map((e) => e.action)).toContain("evidence.version.created");
+  });
+  it("an archived control: its test is not run, it does not count as mapped to a risk, a waiting restore stops its deletion", async () => {
+    as("admin"); const { id } = await createControl({ title: "Minutes are filed", domain: "Governance", owner: "Owen Hart" }) as { id: string }; const { id: t } = await createTest({ name: "Filed", source: "", control: id, logic: "" }) as { id: string };
+    const { id: spare } = await createControl({ title: "Added by mistake", domain: "Governance", owner: "Owen Hart" }) as { id: string };
+    const r = DATA.risks.find((x) => x.status === "Open")!; const was = { linked: r.linked, review: r.review }; Object.assign(r, { linked: [id], review: "Draft" });
+    await archiveControl(id, "Replaced by GOV-2"); await archiveControl(spare, "Added by mistake"); await expect(runTest(t)).rejects.toThrow("Every control this test covers is archived. Restore one first.");
+    expect(riskMapped(r)).toEqual([]); expect(await submitRisk(r.id)).toEqual({ ok: false, msg: RISK_ONLY_ARCHIVED });
+    const shown = page("admin", <RiskDetail id={r.id} />); expect(shown).toContain("Every mapped control is archived."); expect(shown).toContain("Minutes are filed"); Object.assign(r, was);
+    as("admin"); await requestRestore(spare, "It is needed again"); expect((await controlImpact(spare)).deleteBlock).toContain("a request to restore it waits for approval"); await expect(deleteControl(spare, "It was added by mistake")).rejects.toThrow(/waits for approval/);
+    await decideRestore(spare, "withdraw"); await deleteControl(spare, "It was added by mistake"); expect(DATA.archivedControls.some((c) => c.id === spare)).toBe(false);
+    DATA.archivedControls = DATA.archivedControls.filter((c) => c.id !== id); DATA.archivedTests = DATA.archivedTests.filter((x) => x.id !== t);
   });
 });
 

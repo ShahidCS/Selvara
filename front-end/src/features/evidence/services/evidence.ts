@@ -189,10 +189,10 @@ export function withdrawDelete(id: string) {
 /** The demonstration: a file name, or a file chosen in this tab (`local`: its id in lib/demoFiles.ts and its size), kept in the browser only. */
 export function addAttachment(id: string, name: string, local?: { id: string; bytes: number }) {
   return viaApi(() => {
-    const e = need(id); guard(whyCannotWrite()); assertNotFrozen("evidence", id, "file upload"); keepAccepted(e);
+    const e = need(id); guard(whyCannotWrite()); const late = assertEvidenceOpen(id, "file upload", true); keepAccepted(e);
     e.attachments.push({ name, size: local ? sizeText(local.bytes) : demoSize(name, 60, 700), by: getActor().name, ...(local ? { localId: local.id } : {}) });
     const counted = touch(e, "attachment added");
-    wsLog("evidence.attachment.added", `${e.id} v${e.ver}: ${name}`, "Control");
+    wsLog("evidence.attachment.added", `${e.id} v${e.ver}: ${name}${late}`, "Control");
     evidenceStoppedDemo(e, { why: "had a file added and waits for review again", counted });
     return e;
   }, () => Promise.reject(new SodError("Choose a file to upload.")));
@@ -201,7 +201,7 @@ export function addAttachment(id: string, name: string, local?: { id: string; by
  *  (in the demonstration build its bytes stay in this tab) and the evidence goes back to review. Nothing is deleted. */
 export function removeAttachment(id: string, index: number, noteIn: string) {
   return viaApi(() => {
-    const e = need(id); guard(whyCannotRemoveFile(e)); assertNotFrozen("evidence", id, "file removal");
+    const e = need(id); guard(whyCannotRemoveFile(e)); const late = assertEvidenceOpen(id, "file removal", true);
     const f = e.attachments[index]; if (!f) throw new SodError("File not found.");
     const note = reasonText(noteIn, EVIDENCE_REMOVE_NOTE.min, "A note on why the file is removed").slice(0, EVIDENCE_REMOVE_NOTE.max);
     const me = getActor().name; const from = e.ver; const at = new Date().toISOString(); keepAccepted(e);
@@ -210,7 +210,7 @@ export function removeAttachment(id: string, index: number, noteIn: string) {
     e.ver = from + 1; e.updated = at;
     e.history.push({ ver: e.ver, at, by: me, note: `Removed ${f.name}: ${note}`, removed: { name: f.name } });
     const counted = touch(e, "attachment removed");
-    wsLog("evidence.attachment.removed", `${e.id} v${e.ver}: ${f.name} removed by ${me}; kept as part of v${from} (not deleted); note: ${note}`, "Control");
+    wsLog("evidence.attachment.removed", `${e.id} v${e.ver}: ${f.name} removed by ${me}; kept as part of v${from} (not deleted); note: ${note}${late}`, "Control");
     evidenceStoppedDemo(e, { why: "had a file removed and waits for review again", counted });
     return f as { name: string; size: string };
   }, async () => {
@@ -220,11 +220,11 @@ export function removeAttachment(id: string, index: number, noteIn: string) {
 }
 export function createVersion(id: string, note: string) {
   return viaApi(() => {
-    const e = need(id); guard(whyCannotWrite()); assertNotFrozen("evidence", id, "new version"); keepAccepted(e);
+    const e = need(id); guard(whyCannotWrite()); const late = assertEvidenceOpen(id, "new version", true); keepAccepted(e);
     e.ver++; e.updated = today();
     e.history.push({ ver: e.ver, at: e.updated, by: getActor().name, note });
     const counted = touch(e, "new version");
-    wsLog("evidence.version.created", `${e.id} v${e.ver} by ${getActor().name}`, "Control");
+    wsLog("evidence.version.created", `${e.id} v${e.ver} by ${getActor().name}${late}`, "Control");
     evidenceStoppedDemo(e, { why: "has a new version that waits for review", counted });
     return e;
   }, () => send<any>("POST", `/evidence/${enc(id)}/versions`, { note }));

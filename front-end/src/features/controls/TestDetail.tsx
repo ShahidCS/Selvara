@@ -26,7 +26,7 @@ export function TestDetail({ id }: { id: string }) {
   const back = { href: "/ws/controls", label: "Tests" };
   const t = scopedTests([...DATA.tests, ...DATA.archivedTests]).find((x) => x.id === id); // an auditor: only tests supporting a control in their scope
   if (!t) return <Page title="Test not found" back={back}><Empty icon="controls" title="No such test">There is no test with the ID &ldquo;{id}&rdquo;. It may have been deactivated, or the link may be wrong.</Empty></Page>;
-  const runWhy = (DATA.archivedTests.some((x) => x.id === id) ? "Every control this test covers is archived. Restore one first." : null) || svc.whyCannotRunTests(), // BP-015
+  const runWhy = svc.testArchivedBlock(id) || svc.whyCannotRunTests(), // BP-015
     manageWhy = svc.whyCannotManage();
   const at = isIntegrationTest(t.id); // GAP-007: an integration test is recorded and removed only through its integration
   const dis = (why: string | null) => ({ disabled: !!why, title: why || undefined });
@@ -39,7 +39,7 @@ export function TestDetail({ id }: { id: string }) {
       <button className="btn btn-secondary" {...dis(runWhy)} onClick={run}><Icon name="refresh" />Run now</button>
       {/* the two main actions stay in view; the rest are under More actions */}
       <RowActions of={t.name} actions={[
-        API_ON && !at ? { label: "Frequency", icon: "clock", whyNot: manageWhy, run: () => L.openModal("Test frequency", (close) => <FrequencyForm id={t.id} current={t.cadence} close={close} />) } : null,
+        API_ON && !at ? { label: "Frequency", icon: "clock", whyNot: manageWhy || svc.testArchivedBlock(id), run: () => L.openModal("Test frequency", (close) => <FrequencyForm id={t.id} current={t.cadence} close={close} />) } : null,
         { label: "Deactivate", icon: "x", whyNot: manageWhy || (at ? INTEGRATION_DEACTIVATE_BLOCK : null), run: off },
       ]} />
     </>}>

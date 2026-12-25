@@ -423,7 +423,13 @@ export async function onEvidenceReviewed(t: WsTx, e: Evidence, decision: "Accept
         const r = arec ? await addShared(t, arec, "evidence", e.id, `shared with the engagement when ${me.name} accepted it for evidence request ${id}`, erAuditorAsked(x, x.engagementId, () => false)) : "complete";
         const why = r === "full" ? "it shares the most evidence allowed" : r === "frozen" ? "its populations are frozen and no auditor asked for it" : "the engagement is complete";
         shared = r === "added" || r === "already" ? `; shared with ${x.engagementId}` : `; not shared with ${x.engagementId} (${why})`;
-        if (r !== "added" && r !== "already" && !x.byAuditor) notShared = ` It was not shared with ${x.engagementId}: ${why}.`;
+        if (r !== "added" && r !== "already") {
+          notShared = ` It was not shared with ${x.engagementId}: ${why}.`;
+          if (x.byAuditor) { // the auditor's own notice does not say why: the reviewer and whoever opened the engagement are told instead
+            for (const uid of new Set([me.id, arec?.data.createdById].filter((v): v is string => !!v))) await t.notify(uid, `Evidence ${e.id} for ${x.title}, which the auditor ${x.requester} asked for, was accepted.${notShared}`, `/ws/evidence/${e.id}`);
+            notShared = "";
+          }
+        }
       }
       await t.audit("evidence.request.accepted", `${id}: ${e.id} v${e.ver} accepted by ${me.name}; request closed${shared}`, CAT, false, { record: { kind: ER_KIND, id } });
       await t.notify(x.assigneeId, `Accepted: your evidence for ${x.title}. The request is closed.`, erPath(id));
@@ -530,7 +536,7 @@ export function evidenceRequestRoutes(h: WsHelpers) {
     if (!["submit", "reassign", "cancel", "withdraw"].includes(what)) return missing("Action");
     const people = what === "reassign" || what === "submit" ? await peopleOf(d, me) : null;
     let late = "";
-    if (what === "submit") { // frozen populations (GAP-025): a new version of evidence an engagement holds is refused, unless it was added after the freeze and returned (BP-002)
+    if (what === "submit") { // frozen populations (GAP-025): a new version of evidence an engagement holds is refused, unless it was added after the freeze and returned, or never accepted (BP-002)
       const evId = await tx(d, me, async (t) => (await request(t, me, id)).data.evidenceIds.at(-1) ?? null);
       if (evId) late = await assertEvidenceOpen(d, me, evId, "new version (evidence request)");
     }

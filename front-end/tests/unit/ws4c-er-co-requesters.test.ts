@@ -370,7 +370,15 @@ describe("engagement-level requests (decision B)", () => {
     const review = (id: string, decision: string, note = "") => call("POST", `ws/evidence/${id}/review`, { decision, note, unscannedAck: true }, t.jordan.cookie);
     const lock = (id: string) => `Evidence ${id} is locked: populations are frozen for the engagement ${eng} ISO 27001 surveillance, which shares it with the auditor. It can change again once that engagement is complete.`;
     const mark = `; added after the freeze of ${eng} ISO 27001 surveillance`;
-    const r0 = await review(before.ev, "Accepted"); expect([r0.status, err(r0)]).toEqual([409, lock(before.ev)]); // what was frozen stays as it was
+    // frozen without an accepted version: the auditor sees nothing of it, so it is returned, submitted again and accepted as well
+    const held = `; allowed while the populations of ${eng} ISO 27001 surveillance are frozen, as no version of it was accepted before`;
+    expect((await review(before.ev, "Rejected", "The signature page is missing")).status).toBe(200); expect(logged("evidence.rejected").at(-1)!.target).toContain(held);
+    expect((await call("POST", `ws/evidence/${before.ev}/versions`, { note: "New version" }, t.jordan.cookie)).status).toBe(409); // only through its request
+    await upload(t.priya, before.er, "signed.pdf", pdf(9)); expect(body(await submit(t.priya, before.er))).toMatchObject({ evidenceId: before.ev, ver: 2 });
+    expect((await review(before.ev, "Accepted")).status).toBe(200); expect(body<ER>(await one(t.priya, before.er)).status).toBe("Accepted");
+    expect(body<{ evidence: { id: string }[] }>(await call("GET", "ws/data/evidence", {}, t.mo.cookie)).evidence.map((y) => y.id)).toEqual([before.ev]);
+    const act = JSON.stringify(body(await call("GET", `ws/activity/evidence/${before.ev}`, {}, t.mo.cookie))); expect(act).toContain("v2 by Jordan Avery"); expect(act).not.toContain("allowed while");
+    const r0 = await review(before.ev, "Rejected", "Changed my mind about this one"); expect([r0.status, err(r0)]).toEqual([409, lock(before.ev)]);
     const { er, ev } = await make(ENG(eng), 2);
     expect((await call("POST", `ws/evidence/${ev}/review`, { decision: "Accepted", note: "" }, t.priya.cookie)).status).toBe(403); // the collector still never reviews
     expect((await review(ev, "Rejected", "The wrong quarter was uploaded")).status).toBe(200);
@@ -385,12 +393,12 @@ describe("engagement-level requests (decision B)", () => {
     expect(logged("evidence.accepted").at(-1)!.target).toMatch(new RegExp(`^${ev} v2 by Jordan Avery .*${mark}$`));
     expect(body<ER>(await one(t.priya, er)).status).toBe("Accepted");
     const again = await review(ev, "Rejected", "Changed my mind about this one"); expect([again.status, err(again)]).toEqual([409, lock(ev)]);
-    // an engagement frozen before the list was stored: what came later cannot be told apart, so it is locked
+    // an engagement frozen before the list was stored: what came later cannot be told apart, but nobody accepted it, so it is reviewed
     const late = await make({ controlId: c }, 4);
     shareAsBefore(ws, eng, late.ev);
     const rec = [...ws.rows.values()].find((r) => r.kind === "audit" && r.id === eng)!.data as Record<string, unknown>; const kept = rec.frozenItems; delete rec.frozenItems;
-    expect((await review(late.ev, "Accepted")).status).toBe(409);
-    rec.frozenItems = kept; expect((await review(late.ev, "Accepted")).status).toBe(200);
+    expect((await review(late.ev, "Accepted")).status).toBe(200); expect((await review(late.ev, "Rejected", "Changed my mind about this one")).status).toBe(409);
+    rec.frozenItems = kept;
   });
   it("when the engagement ends the auditor loses sight of the request; it stays for the assignee and company admins, and a company admin may cancel it", async () => {
     const t = await team(); const eng = await engagement(t, []);

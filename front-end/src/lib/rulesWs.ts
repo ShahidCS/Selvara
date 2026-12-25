@@ -232,6 +232,8 @@ export function sampleBlock(population: unknown, sample: unknown, required: bool
   return null;
 }
 export const TEST_EVIDENCE_BLOCK = "A Pass names the evidence it rests on: an accepted, unexpired evidence item with a file, linked to a control this test covers, accepted by someone other than you.";
+/** BP-015: nothing is recorded on a test while every control it covers is archived. */
+export const TEST_ARCHIVED_BLOCK = "Every control this test covers is archived. Restore one first.";
 export const TEST_SIGNOFF_SELF = "Segregation of duties: you recorded this result, so someone else signs it off.";
 export const requestExceptionBlock = (role: string) => roleBlock(role, "requesting an exception", "admin", "owner");
 export const EXCEPTION_TTL_H = 24 * 14;
@@ -296,12 +298,13 @@ export function archiveControlBlock(x: { id: string; archived: boolean; open: re
   return x.open.length ? `Control ${x.id} cannot be archived while a request about it is open: ${nameList(x.open)}. Decide, close or cancel it first.` : null;
 }
 /** Why the control cannot be deleted, or null: only a custom control created by mistake, that nothing ever named, is. `ever`: evidence, a test,
- *  an exception or an audit was on it at any time. */
-export function deleteControlBlock(x: { id: string; library: boolean; ever: boolean; use: ControlUse }): string | null {
+ *  an exception or an audit was on it at any time. `restoring`: a request to restore it waits, and would be left without its control. */
+export function deleteControlBlock(x: { id: string; library: boolean; ever: boolean; use: ControlUse; restoring?: boolean }): string | null {
   if (x.library) return `Control ${x.id} came from the library, so it is archived, not deleted.`;
   const used = controlUseText(x.use);
   if (used !== "nothing") return `Control ${x.id} cannot be deleted: it is linked to ${used}. Archive it instead.`;
-  return x.ever ? `Control ${x.id} cannot be deleted: evidence, a test, an exception, an attestation or an audit was recorded on it. Archive it instead.` : null;
+  if (x.ever) return `Control ${x.id} cannot be deleted: evidence, a test, an exception, an attestation or an audit was recorded on it. Archive it instead.`;
+  return x.restoring ? `Control ${x.id} cannot be deleted while a request to restore it waits for approval. Reject or withdraw that request first.` : null;
 }
 
 /* ---------- evidence ---------- */
@@ -585,10 +588,12 @@ export const riskBand = (score: number): "Low" | "Medium" | "High" | "Extreme" =
 export const riskScore = (v: unknown) => Math.max(1, Math.min(5, Math.trunc(Number(v)) || 1));
 export const riskEditBlock = (role: string) => roleBlock(role, "changing risks", "admin", "owner", "analyst");
 export const riskApproveRoleBlock = (role: string) => roleBlock(role, "approving risks", "admin");
-/** Submitting for approval: from a draft (or after changes were requested), with at least one mapped control. */
-export function riskSubmitBlock(review: string, mapped: number): string | null {
+export const RISK_ONLY_ARCHIVED = "Every control mapped to this risk is archived. Map a control that is in use before submitting.";
+/** Submitting for approval: from a draft (or after changes were requested), with at least one mapped control in use (`mapped`; BP-015: an
+ *  archived one, `archived`, does not count). */
+export function riskSubmitBlock(review: string, mapped: number, archived = 0): string | null {
   if (review !== "Draft" && review !== "Changes requested") return review === "Submitted" ? "The risk is already awaiting approval." : "The risk is already approved. Change it first.";
-  return mapped ? null : "Map at least one control before submitting";
+  return mapped ? null : archived ? RISK_ONLY_ARCHIVED : "Map at least one control before submitting";
 }
 /** Approving or requesting changes: only a submitted risk, by an admin who neither last edited nor submitted it (approve). */
 export function riskDecideBlock(p: { role: string; review: string; isEditorOrSubmitter: boolean; approve: boolean }): string | null {
@@ -661,12 +666,14 @@ export function frozenBy<A extends FrozenEngagement>(audits: readonly A[], kind:
   const list = kind === "control" ? "controls" : kind === "evidence" ? "evidence" : "policies";
   return audits.find((a) => a.populationsFrozen && a.stage !== "Complete" && ((a.frozenItems?.[list] ?? []).includes(id) || (a.shared?.[list] ?? []).includes(id))) ?? null;
 }
-/** BP-002: evidence added after the freeze was never sampled, so until it is accepted it may be reviewed, and submitted again for its request
- *  once returned; nothing else about it changes. This is the engagement it was added to, or null: also when another engagement froze it, or
- *  when the engagement was frozen before the list was stored (what came later cannot be told apart, so all of it stays locked). */
-export function openAfterFreeze<A extends FrozenEngagement>(audits: readonly A[], evidenceId: string, reviewStatus: string | undefined): A | null {
-  const by = audits.filter((a) => frozenBy([a], "evidence", evidenceId));
-  return reviewStatus !== "Accepted" && by.every((a) => a.frozenItems && !(a.frozenItems.evidence ?? []).includes(evidenceId)) ? by[0] ?? null : null;
+const addedLate = (a: FrozenEngagement, evidenceId: string) => !!a.frozenItems && !(a.frozenItems.evidence ?? []).includes(evidenceId);
+/** Evidence that may still be reviewed, and submitted again for its request, while an engagement's populations are frozen: what was added after
+ *  the freeze (BP-002: never sampled), and what no reviewer ever accepted (BP-013: no auditor sees it, so nothing sampled changes, and only an
+ *  acceptance shows it to them). This is the engagement that holds it, or null when it is accepted, or a version accepted before was frozen. */
+export function openAfterFreeze<A extends FrozenEngagement>(audits: readonly A[], evidenceId: string, e: { review?: { status?: string }; accepted?: unknown } | undefined): A | null {
+  if (!e || e.review?.status === "Accepted") return null;
+  const by = audits.filter((a) => frozenBy([a], "evidence", evidenceId)); const held = by.find((a) => !addedLate(a, evidenceId));
+  return held && e.accepted ? null : held ?? by[0] ?? null;
 }
 /** BP-002 (owner decision): once populations are frozen, what the engagement shares is closed until it is complete: nothing is withdrawn and
  *  management adds nothing (risk register snapshots included). The one exception is evidence an auditor asked for through an evidence request
@@ -679,7 +686,8 @@ export function frozenShareBlock(a: { id: string; name: string; stage: string; p
 /** BP-002: how the audit log marks evidence shared after the freeze. */
 export const ADDED_AFTER_FREEZE = "; added after the freeze";
 /** BP-002: how the audit log marks a decision on that evidence, or a new submission of it, while the populations are frozen. */
-export const changedAfterFreeze = (a: { id: string; name: string }) => `; added after the freeze of ${a.id} ${a.name}`;
+export const changedAfterFreeze = (a: FrozenEngagement, evidenceId: string) => (addedLate(a, evidenceId) ? `; added after the freeze of ${a.id} ${a.name}`
+  : `; allowed while the populations of ${a.id} ${a.name} are frozen, as no version of it was accepted before`);
 
 /* ---------- issues (group 3) ---------- */
 export const ISSUE_SEVERITIES = ["Critical", "High", "Medium", "Low"] as const;

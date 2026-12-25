@@ -12,7 +12,7 @@ import { useLayer } from "@/components/shell/LayerProvider";
 import { DATA } from "@/lib/data";
 import { wsLog } from "@/lib/audit";
 import {
-  ACCEPT_AUTH, Ib, Lb, RISK_PARTIES, RISK_SCORE_FIELDS, expiresSoon, isoInDays, rband, riskAcceptState, riskCanApprove, riskCanEdit, riskCtrl, riskFindR, riskOpen, riskPriority,
+  ACCEPT_AUTH, Ib, Lb, RISK_PARTIES, RISK_SCORE_FIELDS, expiresSoon, isoInDays, rband, riskAcceptState, riskCanApprove, riskCanEdit, riskCtrl, riskCtrlArchived, riskFindR, riskMapped, riskOpen, riskPriority,
   riskScoreEffect, riskScoresOf, sCur, sInh, sRes, type RiskScores,
 } from "@/lib/risk";
 import { askReason } from "@/components/kit/ReasonDialog";
@@ -225,13 +225,13 @@ export default function RiskDetail({ id }: { id: string }) {
   const canEdit = riskCanEdit(role) && !closed, canApprove = riskCanApprove(role);
   const scInh = sInh(r), scCur = sCur(r), scRes = sRes(r);
   const flow = ["Draft", "Submitted", "Approved"]; const curStep = r.review === "Changes requested" ? 0 : flow.indexOf(r.review);
-  const links = (r.linked || []).map((cid: string) => ({ cid, c: riskCtrl(cid) }));
+  const links = (r.linked || []).map((cid: string) => ({ cid, c: riskCtrl(cid), old: riskCtrlArchived(cid) }));
   const failing = links.filter((x: any) => x.c && x.c.status !== "Pass");
   const acts: any[] = r.actions || []; const allDone = acts.length > 0 && acts.every((a) => a.done);
   const resBand = rband(scRes).name; const needAuth = ACCEPT_AUTH[resBand];
   const parties = RISK_PARTIES.filter((p) => p.links.includes(r.id));
   const checks: string[] = [];
-  if (!(r.linked && r.linked.length)) checks.push("no control mapped");
+  if (!riskMapped(r).length) checks.push(links.length ? "every mapped control is archived" : "no control mapped");
   if (scCur < scRes) checks.push("current exposure is below residual — re-check scores");
   if (!r.actions || !r.actions.length) if (r.treat === "Mitigate") checks.push("mitigate decision has no treatment actions");
 
@@ -400,12 +400,13 @@ export default function RiskDetail({ id }: { id: string }) {
           <div style={{ fontSize: "var(--type-body-sm-size)", color: "var(--muted)" }}>The owner is alerted when a mapped control fails, because the current score relies on it.</div>
           {links.length ? links.map((x: any) => (
             <div key={x.cid} style={{ display: "flex", gap: 8, alignItems: "center", justifyContent: "space-between", padding: "6px 0", borderTop: "1px solid var(--line)" }}>
-              <button className="linkbtn" disabled={!x.c} onClick={() => x.c && openCtrl(x.cid)} style={{ font: "inherit", background: "none", border: 0, textAlign: "left", cursor: x.c ? "pointer" : "default", color: "var(--ink)", minWidth: 0 }}>
-                <span className="num strong">{x.cid}</span> {x.c ? x.c.title : <span style={{ color: "var(--muted)" }}>external control</span>}
+              <button className="linkbtn" disabled={!x.c && !x.old} onClick={() => (x.c || x.old) && openCtrl(x.cid)} style={{ font: "inherit", background: "none", border: 0, textAlign: "left", cursor: x.c || x.old ? "pointer" : "default", color: "var(--ink)", minWidth: 0 }}>
+                <span className="num strong">{x.cid}</span> {x.c || x.old ? (x.c || x.old).title : <span style={{ color: "var(--muted)" }}>external control</span>}
               </button>
-              <span style={{ display: "flex", gap: 6, alignItems: "center" }}>{x.c ? <StatusChip s={x.c.status} /> : <Chip cls="neutral">—</Chip>}{canEdit ? <button className="btn btn-ghost sm" aria-label={`Unmap ${x.cid}`} onClick={() => unmap(x.cid)}>Unmap</button> : null}</span>
+              <span style={{ display: "flex", gap: 6, alignItems: "center" }}>{x.c ? <StatusChip s={x.c.status} /> : x.old ? <Chip cls="neutral" icon="archive">Archived</Chip> : <Chip cls="neutral">—</Chip>}{canEdit ? <button className="btn btn-ghost sm" aria-label={`Unmap ${x.cid}`} onClick={() => unmap(x.cid)}>Unmap</button> : null}</span>
             </div>
           )) : <div style={{ fontSize: "var(--type-body-sm-size)", color: "var(--bad-ink)" }}>No platform control mapped. Map at least one before approval.</div>}
+          {links.length && !riskMapped(r).length ? <div style={{ fontSize: "var(--type-body-sm-size)", color: "var(--bad-ink)" }}>Every mapped control is archived. Map a control that is in use before approval.</div> : null}
           {canEdit ? (
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 6 }}>
               <Select id="rk-mapsel" aria-label="Map a control" boxStyle={{ flex: "1 1 220px" }} value={mapSel} onChange={(e) => setMapSel(e.target.value)}>

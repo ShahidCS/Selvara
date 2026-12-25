@@ -425,10 +425,11 @@ export function assertNotFrozen(kind: FrozenKind, id: string, what: string): voi
   throw new SodError(frozenBlock(kind, id, a));
 }
 /** BP-002: the same lock for a review of evidence, or submitting it again for its request (the demonstration's copy of the server's
- *  assertEvidenceOpen). Returns what the audit entry adds. */
-export function assertEvidenceOpen(id: string, what: string): string {
-  const open = openAfterFreeze((DATA.audits || []).map(auditInit), id, DATA.evidence.find((e: any) => e.id === id)?.review?.status);
-  if (open) return changedAfterFreeze(open);
+ *  assertEvidenceOpen; `own`: a new version or file outside a request). Returns what the audit entry adds. */
+export function assertEvidenceOpen(id: string, what: string, own = false): string {
+  const e: any = DATA.evidence.find((x: any) => x.id === id);
+  const open = own && e?.requestIds?.length ? null : openAfterFreeze((DATA.audits || []).map(auditInit), id, e);
+  if (open) return changedAfterFreeze(open, id);
   assertNotFrozen("evidence", id, what); return "";
 }
 

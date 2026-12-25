@@ -13,6 +13,7 @@ import { approveRequest } from "@/features/trust/services/trust";
 import { offboardPerson } from "@/services/people";
 import { addSharedDemo, advanceStage, auditorAskedFor, freezePopulations, setShared, setSnapshotShared } from "@/services/audits";
 import { openAfterFreeze } from "@/lib/rulesWs";
+import { keepAccepted } from "@/lib/evidenceVersions";
 import { submitRequest } from "@/services/evidenceRequests";
 
 /* Security batch 2 in the demonstration build: the same rules as the server (tests/unit/ws-batch2.test.ts). Synthetic data only. */
@@ -43,11 +44,13 @@ describe("demonstration: offboarding hands over risk work; a risk's owner is cha
     const mine = (owner: unknown) => /Rivera/.test(String(owner));
     const before = { risks: DATA.risks.filter((r) => mine(r.owner) && r.status !== "Closed").map((r) => r.id), issues: DATA.issues.filter((x) => mine(x.owner)).map((x) => x.id), ai: DATA.ai.filter((x) => mine(x.owner)).map((x) => x.id) };
     expect(before.risks.length).toBeGreaterThan(0); expect(before.issues.length).toBeGreaterThan(0); expect(before.ai.length).toBeGreaterThan(0);
+    DATA.archivedControls.push({ id: "GOV-90", title: "Archived earlier", owner: leaver.name, archived: { at: "2026-11-01", by: "Jordan Avery", byId: "", reason: "Replaced by GOV-2" } });
     const r = await offboardPerson(leaver.id, "Owen Hart");
     if (r.pending) { appStore.set({ role: "admin2" }); const a = approvals.get().list.find((x) => x.kind === "offboard" && x.status === "Pending")!; (await import("@/lib/approvals")).approve(a.id, "Checked the handover list"); (await import("@/lib/approvalFlow")).settle(); }
     for (const id of before.risks) expect(riskFindR(id)!.owner).toBe("Owen Hart");
     for (const id of before.issues) expect(DATA.issues.find((x) => x.id === id)!.owner).toBe("Owen Hart");
     for (const id of before.ai) expect(DATA.ai.find((x) => x.id === id)!.owner).toBe("Owen Hart");
+    expect(DATA.archivedControls.find((x) => x.id === "GOV-90")!.owner).toBe("Owen Hart"); DATA.archivedControls = DATA.archivedControls.filter((x) => x.id !== "GOV-90"); // an archived control too: it may be restored
     expect(logged("person.offboarded").at(-1)!.target).toMatch(new RegExp(`^Alex Rivera, items → Owen Hart; .*${before.risks.length} risk\\(s\\), .*${before.issues.length} issue\\(s\\) and ${before.ai.length} AI system\\(s\\) transferred`));
   });
   it("changes a risk's owner for admins and owners only, with a reason, never to oneself or to someone who left", async () => {
@@ -113,8 +116,9 @@ describe("demonstration: snapshots are shared by choice; frozen populations are 
     expect([{}, { byAuditor: false, requester: "Jordan Avery" }, { status: "Cancelled" }].map((x) => { const old = { ...req }; Object.assign(req, x); try { return auditorAskedFor(a, "EV-990"); } finally { Object.assign(req, old); } })).toEqual([true, false, false]);
     // held by another engagement's own freeze: locked, whatever this one allows
     const other = { id: "AUD-X", name: "Other", stage: "Fieldwork", populationsFrozen: true, frozenItems: { evidence: ["EV-990"] } };
-    expect([openAfterFreeze([a], "EV-990", "Pending review")?.id, openAfterFreeze([a, other], "EV-990", "Pending review"), openAfterFreeze([a], "EV-990", "Accepted")]).toEqual(["AUD-05", null, null]);
-    ev.review = { status: "Pending review" };
+    expect([openAfterFreeze([a], "EV-990", late)?.id, openAfterFreeze([a, other], "EV-990", { ...late, accepted: {} }), openAfterFreeze([a], "EV-990", { review: { status: "Accepted" } })]).toEqual(["AUD-05", null, null]);
+    expect(openAfterFreeze([a, other], "EV-990", late)?.id).toBe("AUD-X"); // unless no version of it was ever accepted (BP-013)
+    keepAccepted(ev); ev.review = { status: "Pending review" }; // a version accepted before it was frozen
     await expect(reviewEvidence(ev.id, "Rejected", "Not the final version")).rejects.toThrow(lock("Evidence", ev.id));
     await reviewEvidence("EV-990", "Rejected", "The wrong quarter was uploaded");
     expect(logged("evidence.rejected").at(-1)!.target).toBe(`EV-990 v1 by Jordan Avery (collector Priya Nair)${mark}`);

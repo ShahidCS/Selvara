@@ -449,7 +449,12 @@ export function onEvidenceReviewedDemo(e: { id: string; ver: number; requestIds?
         const r = addSharedDemo(x.engagementId, "evidence", e.id, `shared with the engagement when ${by} accepted it for evidence request ${x.id}`, erAuditorAsked(x, x.engagementId, () => false));
         const why = r === "full" ? "it shares the most evidence allowed" : r === "frozen" ? "its populations are frozen and no auditor asked for it" : "the engagement is complete";
         shared = r === "added" || r === "already" ? `; shared with ${x.engagementId}` : `; not shared with ${x.engagementId} (${why})`;
-        if (r !== "added" && r !== "already" && !x.byAuditor) notShared = ` It was not shared with ${x.engagementId}: ${why}.`;
+        if (r !== "added" && r !== "already") {
+          notShared = ` It was not shared with ${x.engagementId}: ${why}.`;
+          if (x.byAuditor) { // told to the reviewer (the demonstration's engagements keep no creator), never to the auditor
+            notifyDemo(by, `Evidence ${e.id} for ${x.title}, which the auditor ${x.requester} asked for, was accepted.${notShared}`, `/ws/evidence/${e.id}`); notShared = "";
+          }
+        }
       }
       wsLog("evidence.request.accepted", `${x.id}: ${e.id} v${e.ver} accepted by ${by}; request closed${shared}`, "Control");
       notifyDemo(x.assignee, `Accepted: your evidence for ${x.title}. The request is closed.`, erPath(x.id));

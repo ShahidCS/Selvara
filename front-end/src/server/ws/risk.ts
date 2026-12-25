@@ -511,7 +511,8 @@ export function riskRoutes(h: WsHelpers) {
   });
   const submit = edit(async (_d, t, rec) => {
     const r = rec.data; if (r.status === "Expired") invalid(RISK_EXPIRED_SUBMIT); // GAP-033: accept it again or reopen it
-    const bad = riskSubmitBlock(r.review, (r.linked ?? []).length); if (bad) invalid(bad);
+    const mapped = r.linked ?? []; const gone = (await t.getMany<{ archived?: unknown }>("control", mapped)).filter((x) => x.data.archived).length; // BP-015: an archived control does not count
+    const bad = riskSubmitBlock(r.review, mapped.length - gone, gone); if (bad) invalid(bad);
     if (!isOpen(r)) invalid("Only an open risk can be submitted.");
     r.review = "Submitted"; r.status = "In review"; r.submittedBy = t.actor.name; r.submittedById = t.actor.id; touch(t, r); log(t, r, "Submitted for approval");
     await save(t, rec); await t.audit("risk.submitted", r.id, "Risk");

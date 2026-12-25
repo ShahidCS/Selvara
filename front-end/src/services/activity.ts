@@ -4,6 +4,8 @@
    starts with the record id, with "on behalf of" taken from the entry's own words, and derives the stamps from the first and last of them. */
 import { WS_AUDIT, type WsEntry } from "@/lib/audit";
 import { activityKind, actionText, type ActivityEntry, type ActivityPage, type RecordStamps } from "@/lib/activity";
+import { auditorEntry } from "@/lib/evidenceVersions";
+import { getActor } from "@/lib/sod";
 import { apiFetch, viaApi } from "./http";
 
 const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -25,7 +27,8 @@ const PAGE = 50;
 /** One page of a record's Activity, newest first; `before` is the `next` of the page before. */
 export function activityOf(kind: string, id: string, before: number | null = null): Promise<ActivityPage> {
   return viaApi<ActivityPage>(() => {
-    const all = demoEntries(kind, id).filter((e) => before == null || e.seq < before).map(demoView);
+    const all = demoEntries(kind, id).filter((e) => before == null || e.seq < before)
+      .map((e) => (getActor().base === "auditor" ? auditorEntry(kind, e) : e)).filter((e) => !!e).map(demoView); // BP-013: as the server leaves out
     const entries = all.slice(0, PAGE);
     return { kind, id, entries, next: all.length > PAGE ? entries[entries.length - 1].n : null };
   }, () => apiFetch<ActivityPage>(`/ws/activity/${encodeURIComponent(kind)}/${encodeURIComponent(id)}${before ? `/before/${before}` : ""}`));
