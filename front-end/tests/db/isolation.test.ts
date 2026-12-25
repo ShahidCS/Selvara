@@ -1024,6 +1024,8 @@ describe.runIf(!!URL_)("tenant isolation in the database (row level security)", 
       // approved and due, but the person is an active member again: refused by the erasure's own checks
       await admin.query("update public.memberships set status = 'Active' where user_id = $1", [gwen]);
       expect(await code(erase(asDrew))).toBe("55000");
+      await admin.query("update public.memberships set status = 'Suspended' where user_id = $1", [gwen]); // 0049: a suspended one too
+      expect(await code(erase(asDrew))).toBe("55000");
       await admin.query("update public.memberships set status = 'Removed' where user_id = $1", [gwen]);
       // the unchecked body cannot be reached by the application role
       expect(await code(app.tx(asDrew, (q) => q.query("select public.erase_person_unchecked($1, 'Former member · M-0e1e1e1e')", [gwen])))).toBe("42501");

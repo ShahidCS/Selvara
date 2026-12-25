@@ -15,7 +15,9 @@
 --     hold as for the other kinds, and company_held_kinds (0047) finds the hold without a change.
 --   * retention_purge (0026), with every earlier check unchanged, also covers the kind: past its period it is counted, and deleted only when
 --     deletion is on and no hold is active; each deletion is in the company's audit log (retention.purged).
--- Running 0016, 0017 or 0026 again puts their functions back: run this file again after them.
+--   * erase_person (0018) also refuses while the person is a suspended member of a company (BP-028; 0015 refuses an active one): the company
+--     offboards them first, which hands over their work.
+-- Running 0016, 0017, 0018 or 0026 again puts their functions back: run this file again after them.
 
 insert into public.schema_version (version, name, applied_ms) values (49, '0049_nda_acceptance_records', (extract(epoch from now()) * 1000)::bigint)
 on conflict (version) do nothing;
@@ -224,5 +226,19 @@ end $$;
 
 revoke all on function public.retention_purge(boolean) from public, anon, authenticated, service_role;
 grant execute on function public.retention_purge(boolean) to selvara_app;
+
+-- ---------------------------------------------------------------------------------------------------------------------------------------
+-- As 0018, with the suspended member refused. The grants of 0018 stay.
+create or replace function public.erase_person(subject_id uuid, pseudonym text) returns jsonb
+language plpgsql security definer set search_path = public, pg_temp as $$
+declare blocked text;
+begin
+  if not public.app_elevated_super() then raise exception 'an elevated platform super admin is required' using errcode = '42501'; end if;
+  blocked := public.erase_person_block(subject_id, public.app_now_ms());
+  if blocked is not null then raise exception 'erasure refused: %', blocked using errcode = '42501'; end if;
+  if exists (select 1 from public.memberships where user_id = subject_id and status = 'Suspended') then
+    raise exception 'still a suspended member of a company: offboard first' using errcode = '55000'; end if;
+  return public.erase_person_unchecked(subject_id, pseudonym);
+end $$;
 
 notify pgrst, 'reload schema';
