@@ -163,11 +163,13 @@ export function syncAllTests() {
 }
 
 /* exports: return file text (mock builds it from DATA) */
-export function exportSoa() {
+/** BP-006: the list of controls. The Statement of Applicability is a report (Reports), built from the requirements. The audit action keeps its
+ *  earlier name, so past entries read the same. */
+export function exportControlList() {
   return viaApi(gated(() => csv(["Doc", "Control", "Title", "Domain", "Owner", "Status", "Frameworks"],
-    scoped("controls", DATA.controls).map((c) => ["SoA", c.id, c.title, c.domain, c.owner, c.status, mappedFws(c).map((k) => FW_SHORT[k] || k).join("|")]))),
+    scoped("controls", DATA.controls).map((c) => ["Control list", c.id, c.title, c.domain, c.owner, c.status, mappedFws(c).map((k) => FW_SHORT[k] || k).join("|")]))),
   logged(() => csv(["Doc", "Control", "Title", "Domain", "Owner", "Status", "Frameworks"],
-    scoped("controls", DATA.controls).map((c) => ["SoA", c.id, c.title, c.domain, c.owner, c.status, mappedFws(c).map((k) => FW_SHORT[k] || k).join("|")])), "controls.soa.exported", `${DATA.controls.length} controls`));
+    scoped("controls", DATA.controls).map((c) => ["Control list", c.id, c.title, c.domain, c.owner, c.status, mappedFws(c).map((k) => FW_SHORT[k] || k).join("|")])), "controls.soa.exported", `${DATA.controls.length} controls`));
 }
 /** The cross-framework matrix as shown: one row per control mapped to a chosen catalogue, the requirement codes per catalogue. */
 export function exportMatrix(fws: string[]) {

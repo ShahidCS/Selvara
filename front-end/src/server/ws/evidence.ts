@@ -18,7 +18,7 @@ import { settingOf, type SettingValue } from "@/lib/governance";
 import { approvalBlock, reasonBlock } from "@/lib/rules";
 import type { Deps } from "../types";
 import { approvalsView, governanceIn, invalid, membersOf, missing, namesOf, ok, refuse, str, sweepApprovals, txt, wsRoute, type WsHelpers, baseOf } from "./common";
-import { assertNotFrozen, auditorScope, scopeGuard, withoutMemberIds } from "./audits";
+import { assertEvidenceOpen, assertNotFrozen, auditorScope, scopeGuard, withoutMemberIds } from "./audits";
 import { acceptUpload, uploadLimitMb, type ScanRecord } from "../upload";
 import { uploadLimitBytes } from "@/lib/uploadPolicy";
 import { WsConflict, isoUtc, type Actor, type Rec, type WsTx } from "./store";
@@ -152,7 +152,8 @@ export function evidenceRoutes(h: WsHelpers) {
   const action = wsRoute(h, "evidence", async (d, r, c) => {
     const id = str(r.path[2], 40); const what = r.path[3]; const me = c.actor;
     await hide(d, c, id);
-    if (["review", "versions", "delete-requests"].includes(what)) await assertNotFrozen(d, me, "evidence", id, what === "delete-requests" ? "deletion request" : what === "versions" ? "new version" : "review"); // GAP-025
+    if (["versions", "delete-requests"].includes(what)) await assertNotFrozen(d, me, "evidence", id, what === "delete-requests" ? "deletion request" : "new version"); // GAP-025
+    const late = what === "review" ? await assertEvidenceOpen(d, me, id, "review") : ""; // BP-002: evidence added after the freeze is still reviewed
     const ret = what === "delete-requests" ? await evidenceRetention(d, me.tenantId, me.id) : null; const held = !!ret?.held;
     const ms = what === "reviewer" ? await membersOf(d, me) : []; // read before the unit of work (connGuard.ts)
     const g = what === "review" ? await governanceIn(d, me) : null; // phase 4c: evidence validity, read before the unit of work
@@ -174,7 +175,7 @@ export function evidenceRoutes(h: WsHelpers) {
         e.review = { status: decision as "Accepted" | "Rejected", by: me.name, byId: me.id, at: isoUtc(t.now), note };
         if (until) e.validUntil = until; else delete e.validUntil;
         await t.update("evidence", id, e, rec.version);
-        await t.audit(decision === "Accepted" ? "evidence.accepted" : "evidence.rejected", `${id} v${e.ver} by ${me.name} (collector ${e.by})${until ? `; valid until ${until}` : ""}`);
+        await t.audit(decision === "Accepted" ? "evidence.accepted" : "evidence.rejected", `${id} v${e.ver} by ${me.name} (collector ${e.by})${until ? `; valid until ${until}` : ""}${late}`);
         await onEvidenceReviewed(t, e, decision as "Accepted" | "Rejected", note); // WS4: closes or returns the request it answers
         return ok(e);
       }

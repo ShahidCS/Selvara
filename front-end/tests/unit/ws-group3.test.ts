@@ -1,4 +1,5 @@
 import { riskRulesBefore4d } from "./riskRulesBefore4d";
+import { LIB_REQS } from "@/server/ws/catalogue";
 import { beforeEach, describe, expect, it } from "vitest";
 import { COOKIE, handle, type Req, type Res } from "@/server/core";
 import { MemoryAuth, MemoryStore } from "@/server/memory";
@@ -345,6 +346,26 @@ describe("review findings (group 3 cross-check)", () => {
 });
 
 describe("reports", () => {
+  it("BP-006: the Statement of Applicability has one line per requirement, with exclusions, linked controls and gaps", async () => {
+    const { jordan, owen, ana } = await team(); const SOA = { name: "ISO 27001 Statement of Applicability" };
+    const c = body<{ id: string }>(await call("POST", "ws/controls", { title: "Screening before hire", ownerId: owen.id }, jordan.cookie)).id;
+    expect((await call("POST", "ws/frameworks/iso27001/requirements/A.6.1/map", { control: c }, jordan.cookie)).status).toBeLessThan(300);
+    expect((await call("POST", "ws/frameworks/iso27001/requirements/A.7.4/na", { reason: "No offices: the company is fully remote" }, jordan.cookie)).status).toBeLessThan(300);
+    expect((await call("POST", "ws/reports/generate", SOA, ana.cookie)).status).toBe(403);
+    const g = body<{ fileName: string; content: string }>(await call("POST", "ws/reports/generate", SOA, owen.cookie));
+    expect(g.fileName).toBe("iso-27001-statement-of-applicability.csv");
+    const lines = g.content.split("\r\n"); const head = lines.indexOf("Requirement,Title,Applicable,Justification,Linked controls,Status,Control owner,Needs attention");
+    const about = lines.slice(0, head).join("\n"); const rows = lines.slice(head + 1);
+    expect(about).toContain("Framework,ISO/IEC 27001:2022"); expect(about).toContain('Edition,"Oct 2022 (Amd 1:2024, Feb 2024)"'); expect(about).toContain("without Amd 1:2024");
+    expect(about).toMatch(/Generated,\d{4}-\d\d-\d\d \d\d:\d\d UTC by Owen Hart/); expect(about).toContain("Draft pending review");
+    expect(about).toContain("Requirements,123 in total; 1 not applicable; 121 with no control and no exclusion");
+    expect(rows.map((x) => x.split(",")[0])).toEqual(LIB_REQS.iso27001.r.map((r) => r[0])); // every requirement once, in order
+    const row = (ref: string) => rows.find((x) => x.startsWith(`${ref},`))!;
+    expect(row("A.7.4")).toMatch(/,No,No offices: the company is fully remote \(marked not applicable by Jordan Avery on \d{4}-\d\d-\d\d.*\),,Not applicable,,$/);
+    expect(row("A.6.1")).toMatch(new RegExp(`,Yes,No exclusion recorded,${c} \\([^)]+\\),[^,]+,Owen Hart,$`));
+    expect(row("A.8.1")).toMatch(/,Yes,No exclusion recorded,,Not assessed,,No control and no exclusion recorded$/);
+    expect(store.auditLog.filter((x) => x.action === "report.generated").at(-1)).toMatchObject({ target: SOA.name, actor: "Owen Hart" });
+  });
   it("generates real packs, schedules internal recipients at once and external ones after a different admin", async () => {
     const { jordan, casey, owen, ana } = await team();
     expect((await call("GET", "ws/data/reports", {}, ana.cookie)).status).toBe(403);

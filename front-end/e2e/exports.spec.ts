@@ -37,10 +37,15 @@ test("the toolbar Export is offered to a company admin and not to an analyst (de
   const a = await openAs(browser, ti, "admin");
   await gotoModule(a.page, "/ws/controls");
   await expect(a.page.getByRole("button", { name: "Export Controls" })).toBeVisible();
-  await a.page.getByRole("button", { name: "Export Controls" }).click(); // one Export button: the list, and the Statement of Applicability
+  await a.page.getByRole("button", { name: "Export Controls" }).click(); // one Export button: the list as filtered, and the Control list
   const [dl] = await Promise.all([a.page.waitForEvent("download"), a.page.getByRole("menuitem", { name: /^List of controls/ }).click()]);
   expect(dl.suggestedFilename()).toMatch(/^demo-controls-\d{8}T\d{6}Z\.csv$/);
   expect(readFileSync((await dl.path())!, "utf8").split("\r\n")[0]).toBe('"Control","Title","Domain","Mapped to","Owner","Status"');
+  // BP-006: the second export is the Control list; the Statement of Applicability is a report
+  await a.page.getByRole("button", { name: "Export Controls" }).click();
+  await expect(a.page.getByRole("menuitem", { name: /Statement of Applicability/ })).toHaveCount(0);
+  const [list] = await Promise.all([a.page.waitForEvent("download"), a.page.getByRole("menuitem", { name: /^Control list/ }).click()]);
+  expect(list.suggestedFilename()).toBe("control-list.csv");
   await a.close();
   const n = await openAs(browser, ti, "analyst");
   await gotoModule(n.page, "/ws/controls");

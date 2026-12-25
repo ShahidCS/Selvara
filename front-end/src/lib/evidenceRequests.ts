@@ -87,6 +87,15 @@ export interface ErCoRequester { userId: string; name: string; at: string; /** t
   /** follow-up 3: a company admin removed them, with a reason */ removed?: { by: string; byId: string; at: string; reason: string } | null }
 /** The co-requesters still on the request (one who withdrew or was removed is kept for the record, not counted). */
 export const erCoRequesters = <T extends { withdrawn?: unknown; removed?: unknown }>(x: { coRequesters?: T[] | null }): T[] => (x.coRequesters ?? []).filter((c) => !c.withdrawn && !c.removed);
+/** BP-002: whether an external auditor asked for this request's evidence for the engagement, so it may be shared after the populations are
+ *  frozen. Asked for: they made the request, or joined it themselves (never one a company admin added). An engagement-level request counts for
+ *  its own engagement only; any other, when one of those auditors is assigned to the engagement (`assigned`). A cancelled request never counts. */
+export function erAuditorAsked<C extends { name: string; userId?: string; withdrawn?: unknown; removed?: unknown; added?: unknown }>(
+  x: { status: ErStatus; byAuditor?: boolean; requester: string; requesterId?: string; engagementId?: string | null; coRequesters?: C[] | null }, engagementId: string, assigned: (who: { id?: string; name: string }) => boolean): boolean {
+  if (x.status === "Cancelled") return false;
+  const who = [...(x.byAuditor ? [{ id: x.requesterId, name: x.requester }] : []), ...erCoRequesters(x).filter((c) => !c.added).map((c) => ({ id: c.userId, name: c.name }))];
+  return x.engagementId ? x.engagementId === engagementId && who.length > 0 : who.some(assigned);
+}
 /** An auditor's duplicate when the open request names something outside their scope: refused without naming it (deny by default). */
 export const ER_JOIN_HIDDEN = "This person already has an open request for this evidence. Ask a company admin to add you to it.";
 /** An auditor's duplicate of a request they already made or joined: it is theirs to see, so it is named and linked. */

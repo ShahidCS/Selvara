@@ -74,7 +74,7 @@ export interface DataTableProps<T> {
   /** WS3: the table's Export action (useTableExport), or null/absent when the person may not export this table. There is no per-selection
    *  export: the server exports what the table's filter shows (decision D8). */
   export?: DTExport<T> | null;
-  /** The other documents this screen exports (a Statement of Applicability, a matrix), offered with the list's own export under the one
+  /** The other documents this screen exports (the Control list, a matrix), offered with the list's own export under the one
    *  Export button. Each runs through its own service, which decides who may export and writes the audit entry. */
   exportMore?: (ExportItem | null | false | undefined)[];
   /** A guided-tour anchor on the Export button. */

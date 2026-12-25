@@ -41,7 +41,8 @@
      minutes"). An external auditor assigned to the engagement (its lead or another, owner decision 2026-12-06) while it is live (another
      engagement: 404; none live: 403), or a company admin or owner for any engagement not yet complete. One open request per assignee,
      engagement and title. What the assignee submits is shared with the
-     engagement (audit.shared.added, as management shares it). An auditor's has no control owner, so a company admin assigns its reviewer.
+     engagement (audit.shared.added, as management shares it; once its populations are frozen, only when an
+     auditor asked for it: BP-002). An auditor's has no control owner, so a company admin assigns its reviewer.
      When the engagement is no longer live, the auditor loses sight of it; it stays for the assignee and company admins, who may cancel it.
    - Added by a company admin (follow-up 3): a Company Admin (only; not an Owner) adds an External Auditor of the company to an open request as a
      co-requester (POST ws/evidence-requests/<id>/co-requesters, by member id), when that auditor has a live engagement and every control and
@@ -55,7 +56,7 @@
 import { createHmac, randomUUID } from "node:crypto";
 import {
   ER_ASSIGNEE_ROLES, ER_CO_PICK, ER_ENGAGEMENT_DONE, ER_ID, ER_LIVE, ER_JOIN_HIDDEN, ER_NO_ENGAGEMENT, ER_NOTE_MAX, ER_OVERDUE_AT_BAD, ER_REMINDER, ER_TYPES_BAD, ER_VIEW_ROLES, erAlreadyYoursBlock,
-  erAssigneeBlock, erAuditor, erCancelBlock, erCoAddBlock, erCoAdminBlock, erCoRemoveBlock, erCoRequesters, erDeadlineBlock, erDueAt, erDueBlock, erDuplicateBlock, erEarlierDue, erEvidenceType, erInScopeOf, erInstructionsBlock,
+  erAssigneeBlock, erAuditor, erAuditorAsked, erCancelBlock, erCoAddBlock, erCoAdminBlock, erCoRemoveBlock, erCoRequesters, erDeadlineBlock, erDueAt, erDueBlock, erDuplicateBlock, erEarlierDue, erEvidenceType, erInScopeOf, erInstructionsBlock,
   erLibrary, erOutsideScope, erOverdueAt, erOverdueAtOf, erOverdueAtText, erPath, erPathFor, erReassignBlock, erReminderDays, erReminderNow, erRequestBlock, erSameTarget, erSubmitBlock, erTitle,
   erTitleBlock, erTypeBlock, erTypesOf, erUploadBlock, erWithdrawBlock, type ErCoRequester, type ErOverdueAt, type ErStatus,
 } from "@/lib/evidenceRequests";
@@ -72,7 +73,7 @@ import { acceptUpload, uploadLimitMb } from "../upload";
 import type { FileSurfaceDef } from "../files/routes";
 import { invalid, missing, ok, refuse, str, sweepDue, txt, wsRoute, type WsHelpers } from "./common";
 import { LIB_FRAMEWORKS, LIB_REQS } from "./catalogue";
-import { addShared, assertNotFrozen, assignedIds, auditorScope, auditorScopeOf, engagementLive, live, withoutMemberIds, type Audit, type AuditorScope } from "./audits";
+import { addShared, assertEvidenceOpen, assignedIds, auditorScope, auditorScopeOf, engagementLive, live, withoutMemberIds, type Audit, type AuditorScope } from "./audits";
 import { companyZoneIn } from "./timezone";
 import { isoUtc, WsConflict, WsRefused, type Actor, type WsTx } from "./store";
 import type { Attachment, Evidence } from "./evidence";
@@ -502,9 +503,10 @@ export function evidenceRequestRoutes(h: WsHelpers) {
     gate(c.actor); const id = str(r.path[2], 20); const what = r.path[3]; const me = c.actor;
     if (!["submit", "reassign", "cancel", "withdraw"].includes(what)) return missing("Action");
     const people = what === "reassign" || what === "submit" ? await peopleOf(d, me) : null;
-    if (what === "submit") { // frozen populations (GAP-025): a new version of evidence an engagement holds is refused, as on the evidence page
+    let late = "";
+    if (what === "submit") { // frozen populations (GAP-025): a new version of evidence an engagement holds is refused, unless it was added after the freeze and returned (BP-002)
       const evId = await tx(d, me, async (t) => (await request(t, me, id)).data.evidenceIds.at(-1) ?? null);
-      if (evId) await assertNotFrozen(d, me, "evidence", evId, "new version (evidence request)");
+      if (evId) late = await assertEvidenceOpen(d, me, evId, "new version (evidence request)");
     }
     let mails: Mail[] = []; let drop: string[] = [];
     const res = await tx(d, me, async (t) => {
@@ -553,17 +555,18 @@ export function evidenceRequestRoutes(h: WsHelpers) {
           await t.audit("evidence.created", `${ev.id} v1 collected by ${me.name} for evidence request ${id}${ev.controls?.length ? `; supports ${ev.controls.join(", ")}` : ""}`);
         } else {
           await t.update("evidence", ev.id, ev, evVersion);
-          await t.audit("evidence.version.created", `${ev.id} v${ev.ver} by ${me.name} for evidence request ${id}`);
+          await t.audit("evidence.version.created", `${ev.id} v${ev.ver} by ${me.name} for evidence request ${id}${late}`);
           await evidenceStopped(t, ev, { why: "has a new version that waits for review", counted }); // BP-007
         }
         for (const f of files) await t.audit("evidence.attachment.added", `${ev.id} v${ev.ver}: ${f.name} (${f.size}; malware scan: ${f.scan?.status ?? "Not scanned"}) from evidence request ${id}`, CAT, false, { record: { kind: "evidence", id: ev.id } });
         // decision B: what an engagement-level request produced is shared with its engagement, as management shares evidence (audited there);
-        // a completed engagement is locked, so nothing is added to it
-        let shared = "";
+        // a completed engagement is locked, so nothing is added to it; one with frozen populations takes only what an auditor asked for (BP-002)
+        let shared = ""; let notShared = "";
         if (x.engagementId) {
           const arec = await t.get<Audit>("audit", x.engagementId);
-          const r = arec ? await addShared(t, arec, "evidence", ev.id, `shared with the engagement on submission of evidence request ${id} by ${me.name}`) : "complete";
-          shared = r === "added" || r === "already" ? `; shared with ${x.engagementId}` : `; not shared with ${x.engagementId} (${r === "full" ? "it shares the most evidence allowed" : "the engagement is complete"})`;
+          const r = arec ? await addShared(t, arec, "evidence", ev.id, `shared with the engagement on submission of evidence request ${id} by ${me.name}`, erAuditorAsked(x, x.engagementId, () => false)) : "complete";
+          shared = r === "added" || r === "already" ? `; shared with ${x.engagementId}` : `; not shared with ${x.engagementId} (${r === "full" ? "it shares the most evidence allowed" : r === "frozen" ? "its populations are frozen and no auditor asked for it" : "the engagement is complete"})`;
+          if (r === "frozen") notShared = ` It was not shared with ${x.engagementId}: its populations are frozen and no auditor asked for it.`;
         }
         if (reviewerSet) await t.audit("evidence.reviewer.assigned", `${ev.id} v${ev.ver}: ${reviewerSet}`, CAT, false, { record: { kind: "evidence", id: ev.id } });
         if (reviewerCleared) await t.audit("evidence.reviewer.unassigned", `${ev.id} v${ev.ver}: the named reviewer may not review it now (a contributor or the assignee of ${id}); a company admin assigns one`, CAT, false, { record: { kind: "evidence", id: ev.id } });
@@ -572,7 +575,7 @@ export function evidenceRequestRoutes(h: WsHelpers) {
         x.events.push({ status: "Submitted", at, by: me.name, ...(note ? { note } : {}) });
         await t.update(ER_KIND, id, x, rec.version);
         await t.audit("evidence.request.submitted", `${id}: ${from} → Submitted by ${me.name}; ${files.length} file${files.length === 1 ? "" : "s"} as ${ev.id} v${ev.ver}, waiting for review${shared}`, CAT, false, { record: { kind: ER_KIND, id } });
-        await t.notify(x.requesterId, `${me.name} submitted evidence for ${x.title} (${ev.id}). It is waiting for review.`, x.byAuditor ? requesterPath(x) : `/ws/evidence/${ev.id}`);
+        await t.notify(x.requesterId, `${me.name} submitted evidence for ${x.title} (${ev.id}). It is waiting for review.${notShared}`, x.byAuditor ? requesterPath(x) : `/ws/evidence/${ev.id}`);
         await tellCo(t, x, `${me.name} submitted evidence for ${x.title} (${ev.id}). It is waiting for review.`);
         if (ev.reviewer?.userId && ev.reviewer.userId !== x.requesterId) await t.notify(ev.reviewer.userId, `${me.name} submitted evidence ${ev.id} for ${x.title}. Review it.`, `/ws/evidence/${ev.id}`);
         else if (x.byAuditor && !ev.reviewer) { // nobody may review it yet: every company admin is told to assign a reviewer (My Work lists it too)
