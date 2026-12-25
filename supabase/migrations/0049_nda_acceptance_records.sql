@@ -40,9 +40,12 @@ $$;
 
 -- ---------------------------------------------------------------------------------------------------------------------------------------
 -- An NDA acceptance is never changed (its removal is an update of deleted_ms, so it is refused too). The one exception is erase_person.
+-- Only the server stamps may be filled in later (the backfill of 0025), which the server's role cannot set (ws_records_stamp).
 create or replace function public.ws_records_append_only() returns trigger language plpgsql set search_path = public, pg_temp as $$
 begin
-  if old.kind = 'trust-nda-acceptance' and not public.app_elevated_super() then
+  if old.kind = 'trust-nda-acceptance' and not public.app_elevated_super()
+     and (new.tenant_id, new.kind, new.id, new.data, new.version, new.created_ms, new.deleted_ms)
+       is distinct from (old.tenant_id, old.kind, old.id, old.data, old.version, old.created_ms, old.deleted_ms) then
     raise exception 'an NDA acceptance is kept as it was written' using errcode = '42501'; end if;
   return new;
 end $$;

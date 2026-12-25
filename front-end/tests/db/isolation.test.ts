@@ -1218,7 +1218,8 @@ describe.runIf(!!URL_)("tenant isolation in the database (row level security)", 
       expect((await admin.query("select key from public.kv where ns = 'purge-test'")).rows).toEqual([{ key: "live" }]);
       const purged = (await admin.query("select target from public.audit_log where tenant_id = $1 and action = 'retention.purged' order by chain_n", [A])).rows.map((x) => x.target);
       expect(purged.find((x) => x.startsWith("issues:"))).toBe("issues: 1 deleted, older than 36 months (issue:PG-ISS-OLD)");
-      expect(purged.length).toBe(7);
+      expect(purged.find((x) => x.startsWith("nda:"))).toBe("nda: 1 deleted, older than 84 months (trust-nda-acceptance:PG-NDA-OLD)"); // BP-037
+      expect(purged.length).toBe(8);
       expect((await admin.query("select count(*)::int as n from public.audit_log where tenant_id = $1 and action = 'retention.purged'", [B])).rows[0].n).toBe(0);
       expect(r2.report.companies.find((c) => c.tenantId === B)!.kinds.issues.deleted).toBe(0);
       expect((await app.tx(ctxA(), (q) => q.query<{ bad: string | null }>("select public.company_audit_verify() as bad")))[0].bad).toBeNull(); // the chain still verifies
@@ -1656,7 +1657,7 @@ describe.runIf(!!URL_)("tenant isolation in the database (row level security)", 
     /** The approved repair: as drew, a platform super admin, with a live elevation. */
     const clear = async (at: number, elevated = true) => {
       await admin.query("update public.elevations set ended_ms = expires_ms where ended_ms is null");
-      if (elevated) await admin.query("insert into public.elevations (user_id, reason, ticket, started_ms, expires_ms) values ($1, 'Audit chain repair test', 'SEC-32', $2, $3)", [drew, Date.now() - 1000, Date.now() + 3600_000]);
+      if (elevated) await admin.query("insert into public.elevations (user_id, reason, ticket, started_ms, expires_ms) values ($1, 'Audit chain repair test', 'SEC-32', $2, $3)", [drew, Date.now() - 1000, Date.now() + 3500_000]);
       try { return await app.tx({ tenantId: null, userId: drew, platform: true }, (q) => plat().auditChainClear(q, drew, G, at)); }
       finally { await admin.query("update public.elevations set ended_ms = expires_ms where ended_ms is null"); }
     };
@@ -2655,7 +2656,7 @@ describe.runIf(!!URL_)("tenant isolation in the database (row level security)", 
     it("are never changed or removed, by a member's transaction or a direct update; other records still are", async () => {
       const at = Date.now(); const ins = (id: string, kind: string) => admin.query("insert into public.ws_records (tenant_id, kind, id, data, version, created_ms, updated_ms) values ($1, $2, $3, $4, 1, $5, $5)", [A, kind, id, JSON.stringify({ id, accountId: "TA-1" }), at]);
       await ins("NA-DB1", "trust-nda-acceptance"); await ins("TA-DB1", "trust-account");
-      for (const set of ["data = '{}'::jsonb, version = version + 1", `deleted_ms = ${at}, version = version + 1`]) {
+      for (const set of ["data = '{}'::jsonb, version = version + 1", `deleted_ms = ${at}, version = version + 1`, "version = version + 1"]) {
         await expect(admin.query(`update public.ws_records set ${set} where tenant_id = $1 and id = 'NA-DB1'`, [A])).rejects.toThrow(/kept as it was written/);
         expect(await code(app.tx({ tenantId: A, userId: alex }, (q) => q.query(`update public.ws_records set ${set} where tenant_id = $1 and id = 'NA-DB1'`, [A])))).toBe("42501");
       }
