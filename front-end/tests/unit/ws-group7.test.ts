@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { COOKIE, handle, type Req, type Res } from "@/server/core";
+import { COOKIE, type Req, type Res } from "@/server/core";
+import { handle } from "./confirmedHandle";
 import { MemoryAuth, MemoryStore } from "@/server/memory";
 import { LEAVERS_MAX, MemoryDirectory, PgDirectory } from "@/server/directory";
 import { MemoryPlatform } from "@/server/platform";
@@ -307,6 +308,17 @@ describe("the leavers check (BP-008)", () => {
     return [x.result, x.note];
   }
   it("passes only when someone left and the whole directory was read", async () => { expect(await okta(["jordan@acme.example"], ["lee@acme.example"])).toEqual(["Pass", "0 still active."]); });
+  it("BP-017: a contractor who left counts, unless they are an active contractor or a member again", async () => {
+    const left = (email: string) => (admin: string) => ws.tx({ id: admin, name: "Jordan", role: "admin", tenantId: ACME, ip: "" }, clock, (t) => t.insert("contractor-left", "PP-1", { id: "PP-1", email, leftAt: clock }));
+    expect(await okta(["grace@partner.example"], [], { before: left("grace@partner.example") })).toEqual(["Fail", "1 still active."]); reset();
+    expect(await okta(["jordan@acme.example"], [], { before: left("grace@partner.example") })).toEqual(["Pass", "0 still active."]); reset();
+    expect((await okta(["jordan@acme.example"], [], { before: left("jordan@acme.example") }))[0]).toBe("Needs data"); reset(); // joined as a member
+    expect((await okta(["grace@partner.example"], [], { before: async (admin) => { await left("grace@partner.example")(admin); await ws.tx({ id: admin, name: "Jordan", role: "admin", tenantId: ACME, ip: "" }, clock, (t) => t.insert("contractor", "PP-2", { id: "PP-2", name: "Grace Lin", email: "grace@partner.example" })); } }))[0]).toBe("Needs data");
+  });
+  it("BP-017: more departed contractors than can be compared needs data, and never fails the sync", async () => {
+    const many = (admin: string) => ws.tx({ id: admin, name: "Jordan", role: "admin", tenantId: ACME, ip: "" }, clock, async (t) => { for (let i = 0; i <= 5000; i++) await t.insert("contractor-left", `PP-${i}`, { id: `PP-${i}`, email: `c${i}@partner.example`, leftAt: clock }); });
+    expect(await okta(["jordan@acme.example"], [], { before: many })).toEqual(["Needs data", "Too many people have left to compare them all, so this cannot pass."]);
+  });
   it("needs data when the directory was read in part", async () => { expect(await okta(["jordan@acme.example"], ["lee@acme.example"], { more: true })).toEqual(["Needs data", "Not every account could be read, so this cannot pass."]); });
   it("still fails on a leaver found in a directory read in part", async () => { expect(await okta(["lee@acme.example"], ["lee@acme.example"], { more: true })).toEqual(["Fail", expect.stringMatching(/still active\. Not every account was read\.$/)]); });
   it("needs data when the directory is empty", async () => { expect((await okta([], ["lee@acme.example"]))[0]).toBe("Needs data"); });

@@ -9,6 +9,7 @@ import { DAY_MS, DELEGATION, delegations, givenBy, isLive, liveDelegations, type
 import { DELEGATION_STEP_UP, delegationExtendBlock, delegationExtendRoom } from "@/lib/rulesWs";
 import { STEP_UP_FAILED_MSG } from "@/lib/exportPolicy";
 import { wsLog } from "@/lib/audit";
+import { DATA } from "@/lib/data";
 import { clampText } from "@/lib/security";
 import { ROLES } from "@/lib/rbac";
 import { assertRole, getActor, hasRole, isSamePerson, SodError } from "@/lib/sod";
@@ -44,13 +45,21 @@ export function sweepDelegations(): void {
   if (changed) { delegations.set((s) => ({ list: [...s.list] })); bumpData(); }
 }
 
+/** BP-028, demonstration: a suspended person's delegations, both ways, end with their access (the server does it in ws/suspension.ts). */
+export function endDelegationsOf(name: string): void {
+  for (const d of liveDelegations().filter((x) => isSamePerson(x.from, name) || isSamePerson(x.to, name))) {
+    d.revokedAt = Date.now(); d.endedLogged = true; wsLog("delegation.revoked", `${d.id}: ${d.from} → ${d.to}, ended by a suspension`, "Approval");
+  }
+  delegations.set((s) => ({ list: [...s.list] }));
+}
+
 export interface NewDelegation { to: string; days: number; reason: string }
 /** The form's own checks (who, how long, why), before a step-up is asked for: the same order as the server. */
 function checkNew(input: NewDelegation) {
   assertRole("delegate approvals", ...DELEGATION.ROLES);
   const me = getActor();
   const to = ROLES.find((r) => isSamePerson(r.person, String(input.to)) && hasRole(r.id, ...DELEGATION.ROLES));
-  if (!to) throw new SodError("Choose another admin or owner.");
+  if (!to || DATA.people.some((p) => p.suspended && isSamePerson(p.name, to.person))) throw new SodError("Choose another admin or owner.");
   if (isSamePerson(to.person, me.name)) throw new SodError("Segregation of duties: you cannot delegate to yourself.");
   const days = Number(input.days);
   if (!Number.isInteger(days) || days < 1 || days > DELEGATION.MAX_DAYS) throw new SodError(`Choose 1 to ${DELEGATION.MAX_DAYS} days.`);

@@ -76,6 +76,12 @@ describe("sign-in links by email (AUTH-30)", () => {
     expect((await open(first)).body).toEqual({ error: MAGIC_BAD });
     expect((await open(second)).status).toBe(200); expect((await open(second)).body).toEqual({ error: MAGIC_BAD });
   });
+  it("BP-028: a suspended member gets no link, and one sent before the suspension opens nothing", async () => {
+    const m = await member(EMAIL); await setting("on"); await ask(EMAIL); const before = linkTo(EMAIL)!; const sent = outbox.length;
+    dir.memberships.find((x) => x.userId === m.id && x.tenantId === ACME)!.status = "Suspended";
+    expect((await open(before)).body).toEqual({ error: MAGIC_BAD });
+    expect((await ask(EMAIL)).status).toBe(202); expect(outbox.length).toBe(sent);
+  });
   it("expires after 15 minutes, and a made-up or malformed token is refused the same way", async () => {
     await member(EMAIL); await setting("on"); await ask(EMAIL); const token = linkTo(EMAIL)!;
     clock += MAGIC_LINK.LINK_MS + 1_000;

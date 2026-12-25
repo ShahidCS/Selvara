@@ -1,6 +1,6 @@
 import { expect, test, type Browser, type ConsoleMessage, type Page } from "@playwright/test";
 import { MemoryHelpDesk } from "@/server/helpdesk";
-import { ApiServer, settle } from "./apiServer";
+import { ApiServer, confirmItsYou, settle } from "./apiServer";
 
 /* The Billing admin role (owner decision 2026-12-06, docs/architecture/DECISIONS.md), in the production screens (NEXT_PUBLIC_API_MODE=http)
    against the real server code over the in-memory stand-ins (apiServer.ts). A Billing admin's sidebar shows My Work and Settings, whose menu
@@ -76,13 +76,14 @@ test("granting the Billing admin role from Team & Rules is a request a second, d
   await dlg.getByRole("option", { name: "Billing admin" }).click();
   await expect(dlg.getByText("Giving the Billing admin role needs a second admin's approval.", { exact: false })).toBeVisible();
   await dlg.getByRole("button", { name: "Request change" }).click();
+  await confirmItsYou(j.page, api, "jordan@northwind.example"); // BP-029
   await expect(j.page.getByText(/Request sent: a second admin approves the change to Billing admin for Alex Kim/)).toBeVisible({ timeout: 30_000 });
   const role = () => api.dir.memberships.find((m) => m.userId === alex.id)?.role;
   expect(role()).toBe("employee"); // nothing changes on request
   const req = ((await api.call("GET", "team/approvals", {}, jordan.cookie)).body as { id: string; title: string; status: string }[]).find((x) => x.title === "Grant billing to Alex Kim")!;
   expect(req.status).toBe("Pending");
   expect((await api.call("POST", `team/approvals/${req.id}/approve`, { reason: "Alex takes over the invoices" }, jordan.cookie)).status).toBe(403); // never their own
-  expect((await api.call("POST", `team/approvals/${req.id}/approve`, { reason: "Alex takes over the invoices" }, casey.cookie)).body).toEqual({ status: "Approved" });
+  expect((await api.approve("team/approvals", req.id, "Alex takes over the invoices", "casey@northwind.example", casey.cookie)).body).toEqual({ status: "Approved" });
   expect(role()).toBe("billing");
   expect(api.store.auditLog.filter((x) => x.action === "member.role.changed").map((x) => x.target)).toEqual(["Alex Kim: employee → billing; requested by Jordan Avery, approved by Casey Morgan"]);
   expect(j.errors).toEqual([]); await j.close();

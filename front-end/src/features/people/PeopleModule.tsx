@@ -1,4 +1,4 @@
-import { Chip, DataTable, Icon, KpiStrip, KpiTile, Page, type DTColumn, Avatar, IconAction } from "@/components/ui";
+import { Chip, DataTable, Icon, KpiStrip, KpiTile, Page, StatusChip, type DTColumn, Avatar, IconAction } from "@/components/ui";
 import { DATA } from "@/lib/data";
 import { useApp, useData, useModState } from "@/lib/store";
 import { canManagePeople, whyCannotRequestMfaReset } from "@/services/people";
@@ -9,6 +9,7 @@ import { DeviceChip, PersonDetail } from "./PersonDetail";
 import { useResetMfa } from "./actions";
 import { PendingApprovals } from "@/features/mfa";
 import { KINDS } from "@/services/people";
+import { ContractorChips } from "./ContractorChips";
 import { sodReason } from "@/lib/sod";
 import { useTableExport } from "@/components/kit/TableExport";
 import { OffboardingLeft } from "./OffboardingLeft";
@@ -33,7 +34,7 @@ function PeopleList() {
   const depts = Array.from(new Set<string>(DATA.people.map((p: Person) => String(p.dept)))).sort();
   const devices = Array.from(new Set<string>(DATA.people.map((p: Person) => String(p.device)))).sort();
   const cols: DTColumn<Person>[] = [
-    { key: "name", header: "Name", value: (p) => p.name, locked: true, render: (p) => <span className="person"><Avatar name={p.name} /><span className="strong">{p.name}</span></span> },
+    { key: "name", header: "Name", value: (p) => p.name, locked: true, render: (p) => <span className="person"><Avatar name={p.name} /><span className="strong">{p.name}</span>{p.suspended ? <StatusChip s="Suspended" /> : null}<ContractorChips p={p} /></span> },
     { key: "role", header: "Role", value: (p) => p.role, render: (p) => p.role },
     { key: "dept", header: "Department", value: (p) => p.dept, render: (p) => p.dept },
     { key: "device", header: "Device", value: (p) => p.device, render: (p) => p.device === "Not connected" ? <span style={{ color: "var(--muted)", fontSize: "var(--type-caption-size)" }}>Not connected</span> : <DeviceChip d={p.device} /> },

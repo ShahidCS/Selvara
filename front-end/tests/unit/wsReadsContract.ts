@@ -178,6 +178,14 @@ export function wsReadsContract(store: string, harness: () => ReadsHarness) {
           await t.insert("evidence-request", id, data);
       });
       expect(ids(await tx((t) => t.find("evidence", { reviewStatus: "Accepted" })))).toEqual(["E1"]);
+      // BP-019 and BP-017: evidence by its named reviewer; contractors by sponsor and by address
+      await tx(async (t) => {
+        for (const [id, data] of [["E8", { review: { status: "Pending review" }, reviewer: { userId: "u-r" } }], ["E9", { review: { status: "Accepted" }, reviewer: { userId: "u-r" } }], ["E10", { review: { status: "Pending review" }, reviewer: "u-r" }]] as const) await t.insert("evidence", id, data);
+        await t.insert("contractor", "BP-1", { id: "BP-1", name: "Sam", sponsorId: "u-r", email: "sam@partner.example" }); await t.insert("contractor", "BP-2", { id: "BP-2", name: "Old" });
+      });
+      expect(ids(await tx((t) => t.find("evidence", { reviewerId: "u-r", reviewStatus: "Pending review" })))).toEqual(["E8"]);
+      expect(ids(await tx((t) => t.find("contractor", { sponsorId: "u-r" })))).toEqual(["BP-1"]); expect(ids(await tx((t) => t.find("contractor", { email: "sam@partner.example" })))).toEqual(["BP-1"]);
+      await tx(async (t) => { for (const [k, id] of [["evidence", "E8"], ["evidence", "E9"], ["evidence", "E10"], ["contractor", "BP-1"], ["contractor", "BP-2"]] as const) { const r = (await t.get(k, id))!; await t.remove(k, id, r.version); } });
       expect(ids(await tx((t) => t.find("evidence", { reviewStatus: null })))).toEqual(["E3", "E4"]); // not an object: null, as ->> reads it
       expect(ids(await tx((t) => t.find("evidence", { reviewStatus: "5" })))).toEqual(["E5"]);
       expect(ids(await tx((t) => t.find("evidence", { controls: { contains: ["C-1"] } })))).toEqual(["E1"]);

@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { COOKIE, handle, type Req, type Res } from "@/server/core";
+import { COOKIE, type Req, type Res } from "@/server/core";
+import { handle } from "./confirmedHandle";
 import { MemoryAuth, MemoryStore } from "@/server/memory";
 import { MemoryDirectory, type MemberRow } from "@/server/directory";
 import { MemoryPlatform } from "@/server/platform";

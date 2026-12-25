@@ -15,6 +15,7 @@ import { baseRole, getActor, isSamePerson, SodError } from "@/lib/sod";
 import { appStore, bumpData, createStore } from "@/lib/store";
 import roles from "@/data/roles.json";
 import { apiFetch, viaApi } from "./http";
+import { demoDecision } from "./identity";
 import { wsPost } from "./ws";
 
 export interface VendorRules { cadence: VendorCadence; criticalPeople: number }
@@ -110,7 +111,7 @@ export function setCriticalPeople(people: number, reason = ""): Promise<{ critic
 
 /** A second company admin approves or rejects a lowering (with a reason); the requester may withdraw it. */
 export function decideVendorRulesRequest(id: string, decision: "approve" | "reject" | "withdraw", reason = ""): Promise<unknown> {
-  return viaApi(() => decideApproval(id, decision, reason), () => wsPost(`/ws/four-eyes/${encodeURIComponent(id)}/${decision}`, { reason }));
+  return viaApi<unknown>(() => { const a = approvals.get().list.find((x) => x.id === id); return demoDecision(a, decision === "approve", a ? whyCannotApprove(a) : null, reason, () => decideApproval(id, decision, reason)); }, () => wsPost(`/ws/four-eyes/${encodeURIComponent(id)}/${decision}`, { reason }));
 }
 /** The tiers in order, for the settings form. */
 export const RULE_TIERS = VENDOR_TIER_LIST;

@@ -7,7 +7,7 @@ test("Change role: listbox under the field, keyboard choice, Esc closes the list
   const s = await openAs(browser, ti, "admin");
   const p = s.page;
   await gotoModule(p, "/ws/team");
-  await p.getByRole("button", { name: /^Change role of / }).first().click();
+  await p.getByRole("row", { name: /Active/ }).getByRole("button", { name: /^More actions for / }).first().click(); await p.getByRole("menuitem", { name: /^Change role of / }).click();
   const dlg = p.getByRole("dialog");
   await expect(dlg.getByRole("heading", { name: /^Change role$/ })).toBeVisible();
   await expect(dlg.getByRole("button", { name: "Close", exact: true })).toHaveCount(1); // the header icon only

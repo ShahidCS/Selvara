@@ -22,8 +22,9 @@ import { AiUnavailable, type AiClient } from "../claude";
 import type { ApprovalRow } from "../directory";
 import type { Deps } from "../types";
 import { addAssistantSignal, assistantSystem, ensureAssistantSystem } from "./ai";
-import { approvalsView, invalid, membersOf, missing, modAllowed, namesOf, ok, refuse, str, sweepApprovals, sweepDue, txt, wsRoute, type Member, type WsHelpers } from "./common";
+import { approvalsView, asMember, invalid, membersOf, missing, modAllowed, namesOf, ok, refuse, str, sweepApprovals, sweepDue, txt, wsRoute, type Member, type WsHelpers } from "./common";
 import { pendingOf, registerFourEyes } from "./foureyes";
+import { currentMembers } from "./people";
 import type { Actor, Rec, WsTx } from "./store";
 import type { Where } from "./fields";
 
@@ -99,10 +100,12 @@ function partsOf(ref: string, data: Record<string, unknown>, prefix = ""): PiiPa
   }
   return out;
 }
+/** The members whose names are masked: suspended ones too (BP-028), whose names stay on their work. */
+const namesToMask = async (d: Deps, a: Actor) => (await currentMembers(d, a)).map(asMember);
 /** Names of the company's people (members, read before the unit of work, and contractors): a name in a request is personal data. Paging:
  *  every contractor, a batch at a time (never the oldest 5,000 of a list); more than the scan's maximum, or more names than the matcher holds
  *  (NAMES_MAX, lib/pii.ts), refuses the request (WsTooLarge) rather than send a name unchecked. Built once for the whole request. */
-async function peopleNames(t: WsTx, members: readonly Member[]): Promise<NamesMatcher> {
+async function peopleNames(t: WsTx, members: readonly { name: string }[]): Promise<NamesMatcher> {
   const names = members.map((m) => m.name);
   await t.scan<{ name: string }>("contractor", {}, (b) => { for (const x of b) names.push(x.data.name); }, { batch: 1000 });
   try { return new NamesMatcher(names); } catch (e) { if (e instanceof TooManyNames) throw new WsTooLarge("aiNames", "contractor", NAMES_MAX); throw e; }
@@ -166,6 +169,7 @@ async function recordBlock(t: WsTx, a: Agent, n: number): Promise<string | null>
   return null;
 }
 const cleanBlock = async (t: WsTx, a: Agent, n: number) => ((await trackRecord(t, a.id, n || 3)).recentRejection ? `A person rejected one of its last ${n || 3} changes. Lower it and let it earn its way back.` : null);
+const AGENT_OWNER_SUSPENDED = "This agent belongs to a person whose membership is suspended, so it cannot run. Resume the person, or create the agent again under your own name.";
 const approversFor = (a: Agent): 1 | 2 => (a.runsAs === "Service account" ? 2 : 1);
 /** Drops every acting agent whose certification lapsed to "Suggests only", once each, as System. Paging phase 1b: only the agents that act
  *  on their own are read (every one: the register has no cap), at most SWEEP_MAX lowered a request; the next continues. */
@@ -325,7 +329,7 @@ export function assistantRoutes(h: WsHelpers) {
     const refs = (Array.isArray(r.body.records) ? r.body.records : []).slice(0, RECORDS_MAX + 1) as { mod?: unknown; id?: unknown }[];
     if (refs.length > RECORDS_MAX) invalid(`Attach at most ${RECORDS_MAX} records.`);
     const history = (Array.isArray(r.body.history) ? r.body.history : []).slice(-HISTORY_MAX).map((x: { role?: unknown; text?: unknown }) => ({ role: x?.role === "assistant" ? "assistant" as const : "user" as const, text: txt(x?.text, 4000) })).filter((x) => x.text);
-    const members = await membersOf(d, c.actor); // names to mask, read before the unit of work (connGuard.ts)
+    const members = await namesToMask(d, c.actor); // read before the unit of work (connGuard.ts)
     const prep = await tx(d, c, async (t) => {
       const s = await aiSettings(t); refuse(await aiBlock(d, t, s));
       await hourly(t, `aiq-${safeId(c.actor.id)}`, ASKS_PER_HOUR, `You can ask ${ASKS_PER_HOUR} questions an hour (blocked ones count too). Try again later.`);
@@ -376,7 +380,7 @@ export function assistantRoutes(h: WsHelpers) {
     const form = str(r.body.form, 20); const fields = PREFILL_FORMS[form as keyof typeof PREFILL_FORMS];
     if (!fields) invalid("Unknown form.");
     const text = txt(r.body.text, PREFILL_TEXT_MAX); if (!text) invalid("The document has no text.");
-    const members = await membersOf(d, c.actor); // names to mask, read before the unit of work (connGuard.ts)
+    const members = await namesToMask(d, c.actor); // read before the unit of work (connGuard.ts)
     const prep = await tx(d, c, async (t) => {
       const s = await aiSettings(t); refuse(await aiBlock(d, t, s));
       await hourly(t, `aiq-${safeId(c.actor.id)}`, ASKS_PER_HOUR, `You can ask ${ASKS_PER_HOUR} questions an hour (blocked ones count too). Try again later.`);
@@ -466,11 +470,15 @@ export function assistantRoutes(h: WsHelpers) {
   const run = wsRoute(h, "assistant", async (d, r, c) => {
     refuse(assistantUseBlock(c.actor.role, "running an agent"));
     const members = await membersOf(d, c.actor); // names to mask and the admins told, read before the unit of work (connGuard.ts)
+    // BP-028: an agent acts for the person who created it, so it waits while they are suspended (as their API keys do)
+    const ownerOff = (a: Agent, off: readonly { userId: string }[]) => refuse(off.some((m) => m.userId === a.createdById) ? AGENT_OWNER_SUSPENDED : null);
+    const off = await d.dir.members(c.actor.tenantId, c.actor.id, "Suspended");
     const prep = await tx(d, c, async (t) => {
       await sweepCerts(t);
       const s = await aiSettings(t); refuse(await aiBlock(d, t, s));
       const rec = await loadAgent(t, r.path[3]); const a = rec!.data;
       if (a.status !== "Active" || (await pendingOf(t, ["assistant.agent.enable"])).some((x) => x.subject === a.id)) invalid("Only an active agent can run.");
+      ownerOff(a, off);
       if (!(await grantOf(t, "workspace-read"))) invalid("Grant the agents their tools first: the Selvara workspace (read) MCP grant is not in place.");
       await hourly(t, "agent-runs", RUNS_PER_HOUR, `Agents can run ${RUNS_PER_HOUR} times an hour. Try again later.`);
       const { items, to } = await triggerRecords(t, a, members);
@@ -480,7 +488,7 @@ export function assistantRoutes(h: WsHelpers) {
         const id = `RUN-${await t.next("agent-run", 0)}`; await t.insert("agent-run", id, { id, ...base, change: "Nothing to do: no records match the trigger", draft: "", recipients: [], decision: "No change" } satisfies Run);
         await t.audit("assistant.agent.run", `${a.name}: no records match "${a.trigger}"`, "System", false, { record: { kind: "agent", id: a.id } }); return { done: true as const, agent: a };
       }
-      const names = await peopleNames(t, members);
+      const names = await peopleNames(t, [...members, ...off.map(asMember)]);
       const sent = prepare(s.mode, names, items.flatMap((x) => partsOf(x.ref, x.data)), (m) => ({
         system: SYSTEM, refs: items.map((x) => x.ref),
         messages: [{ role: "user" as const, content: `<records>\n${items.map((x) => `${x.ref}: ${recordText(x.data, m)}`).join("\n")}\n</records>\n\n${a.trigger === "On schedule (weekly)" ? "Draft a short weekly posture summary for the company admins from these figures (at most 900 characters)." : `Trigger: ${a.trigger}. Draft one short reminder (at most 600 characters) for the owners of these records: what needs attention and the next step. Refer to records by their id.`}` }],
@@ -499,11 +507,13 @@ export function assistantRoutes(h: WsHelpers) {
     try { answer = await (d.ai as AiClient).ask({ system: prep.sent.system, messages: prep.sent.messages, maxTokens: 2000 }); }
     catch (e) { if (!(e instanceof AiUnavailable)) throw e; await tx(d, c, (t) => t.audit("assistant.agent.run_failed", `${prep.agent.name}: ${e.message}`, "System")); return invalid(e.message); }
     const admins = await membersOf(d, c.actor); // who is told of a proposed change, as they are once the model has answered
+    const offNow = await d.dir.members(c.actor.tenantId, c.actor.id, "Suspended");
     return tx(d, c, async (t) => {
       const rec = await loadAgent(t, prep.agent.id); const a = rec!.data;
       // the state may have changed while the model was answering: AI turned off, the agent paused, the read grant revoked
       refuse(await aiBlock(d, t, await aiSettings(t)));
       if (a.status !== "Active") invalid("The agent was paused while it ran; nothing was recorded.");
+      ownerOff(a, offNow);
       if (!(await grantOf(t, "workspace-read"))) invalid("The Selvara workspace (read) grant was revoked while the agent ran; nothing was recorded.");
       const acting = rungOf(a.autonomy) > 0 && !!a.certifiedUntil && a.certifiedUntil > t.now && (await grantOf(t, "notices"));
       const id = `RUN-${await t.next("agent-run", 0)}`; const draft = answer.text.slice(0, 1200);

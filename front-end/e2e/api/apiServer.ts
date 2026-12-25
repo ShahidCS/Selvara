@@ -12,6 +12,7 @@ import { MemoryWsStore } from "@/server/ws/store";
 import { MemoryFileStore } from "@/server/ws/files";
 import type { Deps } from "@/server/types";
 import { totpAt } from "@/lib/totp";
+import { approvePurpose } from "@/lib/privilegedRequests";
 
 export const PW = "Lantern-orbit-Quince-71";
 export interface Failure { method: string; path: string; status: number; error: string }
@@ -24,6 +25,16 @@ export async function settle(page: Page) {
     const u = page.url(); if (u !== last) { last = u; since = Date.now(); }
     return !new URL(u).pathname.startsWith("/login") && Date.now() - since >= 1_000;
   }, { timeout: 60_000, intervals: [200] }).toBe(true);
+}
+
+/** BP-029: the "Confirm it's you" prompt of a privileged approval or a role or duty change: the password and a fresh authenticator code. */
+export async function confirmItsYou(page: Page, api: ApiServer, email: string) {
+  const dlg = page.getByRole("dialog", { name: "Confirm it's you" });
+  await expect(dlg).toBeVisible({ timeout: 30_000 });
+  await dlg.getByLabel("Password").fill(PW);
+  await dlg.getByLabel("Authentication code").fill(await api.code(email));
+  await dlg.getByRole("button", { name: /^Confirm and (approve|continue)$/ }).click();
+  await expect(dlg).toHaveCount(0, { timeout: 15_000 });
 }
 
 export class ApiServer {
@@ -50,6 +61,11 @@ export class ApiServer {
     let step = Math.floor(Date.now() / 30_000);
     while ((this.lastStep.get(email) ?? -1) >= step) { await new Promise((r) => setTimeout(r, 1_000)); step = Math.floor(Date.now() / 30_000); }
     this.lastStep.set(email, step); return totpAt(this.auth.secretOf(email)!, Date.now());
+  }
+  /** BP-029: approves a privileged request through the routes, with the fresh confirmation it asks for. */
+  async approve(path: string, id: string, reason: string, email: string, cookie: string) {
+    const c = await this.call("POST", "me/step-up", { purpose: approvePurpose(id), method: "totp", password: PW, code: await this.code(email) }, cookie);
+    return this.call("POST", `${path}/${id}/approve`, { reason, stepUp: (c.body as { token?: string }).token }, cookie);
   }
   /** A member of the company with this role, signed in: returns the session cookie's value. */
   async member(email: string, role: string, person: string): Promise<{ id: string; cookie: string }> {

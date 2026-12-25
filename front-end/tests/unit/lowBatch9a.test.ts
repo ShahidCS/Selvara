@@ -5,7 +5,8 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
    GAP-068: an Owner opens the AI Assistant for its decisions only (SOD_MATRIX section 11): approving its four-eyes requests, deciding a
    change an agent proposed, and stopping agents (pause, pause all, lower, reject an applied change). Asking the AI and changing agents,
    grants and settings stay with a Company Admin, on the server and on the screens. Synthetic people and companies only. */
-import { COOKIE, handle, type Req, type Res } from "@/server/core";
+import { COOKIE, type Req, type Res } from "@/server/core";
+import { handle } from "./confirmedHandle";
 import { MemoryAuth, MemoryStore } from "@/server/memory";
 import { MemoryDirectory } from "@/server/directory";
 import { MemoryPlatform } from "@/server/platform";

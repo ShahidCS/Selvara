@@ -15,9 +15,13 @@ import { clampText, isEmail, secureHex } from "@/lib/security";
 import { grantNeedsSecondAdmin, roleChangeBlock, roleChangeNeedsSecondAdmin, secondAdminBlock } from "@/lib/rules";
 import { assertRole, getActor, hasRole, isSamePerson, SodError, SOD } from "@/lib/sod";
 import { bumpData } from "@/lib/store";
-import { ADMIN_ROLE, adminCount, isPrivilegedRoleName, memberRole } from "@/lib/teamRoles";
+import { ADMIN_ROLE, adminCount, demoDesignation, holdsPrivilegedAccess, isPrivilegedRoleName, memberRole } from "@/lib/teamRoles";
+import { RESUME_TTL_H, resumeBlock, suspendBlock } from "@/lib/suspension";
+import { endDelegationsOf } from "./delegation";
 import { eligibleApprovers } from "./mfa";
 import { apiFetch, viaApi } from "./http";
+import { demoConfirmed } from "./identity";
+import { rolePurpose } from "@/lib/privilegedRequests";
 import { wsMeta } from "./ws";
 import { UPLOAD_MAX_MB, UPLOAD_MIN_MB, uploadLimitBytes } from "@/lib/uploadPolicy";
 
@@ -30,7 +34,7 @@ const post = <T,>(path: string, body: unknown) => apiFetch<T>(path, { method: "P
 
 /** Admins only (admin, admin2). UI gate; every mutation below asserts the role again. */
 export const teamCanManage = (roleId: string) => hasRole(roleId, "admin");
-export const KINDS = ["team-role", "team-invite", "team-network", "team-rule", "team-retention", "team-hold"];
+export const KINDS = ["team-role", "team-invite", "team-network", "team-rule", "team-retention", "team-hold", "team-resume"];
 export const isPrivilegedRole = isPrivilegedRoleName;
 const fmtUtc = (ms: number) => new Date(ms).toISOString().slice(0, 16).replace("T", " ") + " UTC";
 
@@ -159,8 +163,10 @@ export function changeMemberRole(personId: string, role: string) {
     const why = roleChangeBlock({ self: isSamePerson(getActor().name, p.name), from, to: role, valid: USER_ROLES.includes(role), fromIsAdmin: from === ADMIN_ROLE, toIsAdmin: role === ADMIN_ROLE, admins: adminCount(),
       pending: approvals.get().list.some((a) => a.status === "Pending" && a.kind === "team-role" && isSamePerson(a.subject, p.name)) });
     if (why) throw new SodError(why);
-    if (roleChangeNeedsSecondAdmin(from, role)) {
-      const none = secondAdminBlock(eligibleApprovers(["admin"], p.name).length); if (none) throw new SodError(none);
+    const needsSecond = roleChangeNeedsSecondAdmin(from, role);
+    if (needsSecond) { const none = secondAdminBlock(eligibleApprovers(["admin"], p.name).length); if (none) throw new SodError(none); }
+    return demoConfirmed(rolePurpose(personId, role), () => { // BP-029, as the server
+    if (needsSecond) {
       const ap = requestApproval({ kind: "team-role", title: grantNeedsSecondAdmin(role) ? `Grant ${role} to ${p.name}` : `Change ${p.name} from ${from} to ${role}`, subject: p.name, needs: 1, approverRoles: ["admin"], forbid: [p.name], ttlHours: 72, domain: "ws", payload: { personId: p.id, role, from } });
       wsLog("member.role.requested", `${p.name}: ${from} → ${role}; second admin approval required (${ap.id})`, "Access");
       return { name: p.name as string, pending: true };
@@ -168,8 +174,47 @@ export function changeMemberRole(personId: string, role: string) {
     p.wsRole = role;
     wsLog("member.role.changed", `${p.name}: ${from} → ${role}`, "Access"); bumpData();
     return { name: p.name as string, pending: false };
+    });
   }, () => post<{ name: string; pending: boolean }>(`/team/members/${encodeURIComponent(personId)}/role`, { role }));
 }
+
+/* ---------- BP-028: suspending a member and giving their access back (lib/suspension.ts, as the server) ---------- */
+export function suspendMember(id: string, reason: string) {
+  return viaApi<{ status: string }>(() => {
+    settle(); assertRole("suspend a member", "admin");
+    const p = DATA.people.find((x) => x.id === id && !x.contractor); if (!p) throw new SodError("Person not found.");
+    const why = suspendBlock({ self: isSamePerson(getActor().name, p.name), status: p.suspended ? "Suspended" : "Active", owner: demoDesignation(p) === "owner", lastAdmin: memberRole(p) === ADMIN_ROLE && adminCount() <= 1, reason });
+    if (why) throw new SodError(why);
+    p.suspended = { at: Date.now(), reason: clampText(reason, 300) }; endDelegationsOf(p.name);
+    wsLog("member.suspended", `${p.name}; reason: ${p.suspended.reason}`, "Access"); bumpData();
+    return { status: "Suspended" };
+  }, () => post<{ status: string }>(`/ws/members/${encodeURIComponent(id)}/suspend`, { reason }));
+}
+export function resumeMember(id: string, reason: string) {
+  return viaApi<{ pending: boolean }>(() => {
+    settle(); assertRole("resume a member", "admin");
+    const p = DATA.people.find((x) => x.id === id); if (!p) throw new SodError("Person not found.");
+    const why = resumeBlock({ status: p.suspended ? "Suspended" : "Active", pending: approvals.get().list.some((a) => a.status === "Pending" && a.kind === "team-resume" && a.payload.personId === id), reason });
+    if (why) throw new SodError(why);
+    const text = clampText(reason, 300);
+    if (grantNeedsSecondAdmin(memberRole(p)) || holdsPrivilegedAccess(p.name)) {
+      const none = secondAdminBlock(eligibleApprovers(["admin"], p.name).length); if (none) throw new SodError(none);
+      const ap = requestApproval({ kind: "team-resume", title: `Resume ${p.name} (privileged access)`, subject: p.name, needs: 1, approverRoles: ["admin"], forbid: [p.name], ttlHours: RESUME_TTL_H, domain: "ws", payload: { personId: id, reason: text } });
+      wsLog("member.resume.requested", `${p.name}; reason: ${text}; second admin approval required (${ap.id})`, "Access"); bumpData();
+      return { pending: true };
+    }
+    delete p.suspended; wsLog("member.resumed", `${p.name}; reason: ${text}`, "Access"); bumpData();
+    return { pending: false };
+  }, () => post<{ pending: boolean }>(`/ws/members/${encodeURIComponent(id)}/resume`, { reason }));
+}
+registerKind("team-resume", {
+  describe: (a) => `Reason: ${a.payload.reason}`,
+  apply: (a) => {
+    const p = DATA.people.find((x) => x.id === a.payload.personId); if (!p?.suspended) return;
+    delete p.suspended; wsLog("member.resumed", `${p.name}; reason: ${a.payload.reason}; requested by ${a.requestedBy}, approved by ${a.approvals.map((x) => x.by).join(", ")}`, "Access"); bumpData();
+  },
+  closed: (a) => { wsLog("member.resume." + a.status.toLowerCase(), `${a.subject}${a.decidedReason ? "; reason: " + a.decidedReason : ""}`, "Access"); },
+});
 
 /* ---------- sign-in protection settings (docs/security/SOD_MATRIX.md section 12) ---------- */
 /** Account lockout preset for this company's workspace accounts: admin only, one of the presets, audited with before and after. */
@@ -206,7 +251,7 @@ export function setUploadLimit(mb: number) {
 /** A member of the session's company. Production: GET /team/members (company admins only; the server scopes it to the session's company). */
 export interface MemberRow { id: string; name: string; email: string; role: string; status: "Pending" | "Active" | "Suspended"; since: number; /** The signed-in admin's own row. */ me?: boolean;
   /** Company Owner or deputy (migration 0034): a designation on an active admin. */ designation?: "owner" | "deputy" | null;
-  /** Their manager's id (gap G4, migration 0044): told when their work is overdue. */ manager?: string | null }
+  /** Their manager's id (gap G4, migration 0044): told when their work is overdue. */ manager?: string | null; /** BP-028: since when and why (status Suspended). */ suspended?: { at: number; reason: string } }
 export const listMembers = () => apiFetch<MemberRow[]>("/team/members");
 /** The company's account lockout. Production: GET /team/settings. */
 export interface Lockout { preset: string; custom?: { attempts: number; minutes: number } }

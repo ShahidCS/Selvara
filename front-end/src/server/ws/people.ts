@@ -11,12 +11,14 @@
 import { recordMatch } from "../aliasMatch";
 import { NOTHING_LEFT, OFFBOARD_RUN_MAX, offboardLeftText, offboardLeftTotal, type OffboardLeft, type OffboardingRun } from "@/lib/offboard";
 import { sendMail } from "../mail";
-import { controlsInheritedText, MFA_RESET_TTL_H, OFFBOARD_TTL_H, isPrivilegedLevel, mfaResetFieldsBlock, roleBlock } from "@/lib/rulesWs";
+import { controlsInheritedText, MFA_RESET_TTL_H, OFFBOARD_TTL_H, isPrivilegedLevel, mfaResetFieldsBlock, roleBlock, isoDayOf } from "@/lib/rulesWs";
 import { ROLE_LABEL, isPrivilegedRole as privRole } from "@/lib/rules";
+import { canSponsor, CONTRACTOR_EMAIL_TAKEN, CONTRACTOR_IS_MEMBER, CONTRACTOR_NOTICE_DAYS, contractorBlock, SPONSOR_MSG } from "@/lib/contractors";
 import type { Deps } from "../types";
 import { approvalsView, asMember, invalid, membersOf, missing, namesOf, ok, pickOne, refuse, stepUp, str, sweepApprovals, txt, wsRoute, type WsHelpers } from "./common";
 import { aiOwnerChanged, type AiSystem } from "./ai";
 import { pendingOf } from "./foureyes";
+import { moveWork, ownedBy } from "./offboardWork";
 import type { Delegation } from "./delegation";
 import type { Issue } from "./issues";
 import { policyOwnerChanged, type Policy } from "./policies";
@@ -24,21 +26,28 @@ import { riskOwnerChanged, type Risk } from "./risk";
 import { WsConflict, type Actor, type Rec, type WsTx } from "./store";
 import { removePasskeysOnReset } from "../mfaReset";
 
-export interface Contractor { id: string; name: string; role: string; dept: string; contractor: true; addedBy: string; addedAt: number }
+export interface Contractor { id: string; name: string; role: string; dept: string; contractor: true; addedBy: string; addedAt: number;
+  /** BP-017 (missing on a contractor added before): lib/contractors.ts. */ email?: string; company?: string; vendorId?: string; sponsorId?: string; sponsor?: string; endDate?: string }
+/** BP-017: a contractor who left, kept for the connectors' leavers check (integrations.ts): the address and when, nothing else. */
+export const CONTRACTOR_LEFT = "contractor-left";
+export interface ContractorLeft { id: string; email: string; leftAt: number }
 export interface Grant { id: string; userId: string | null; user: string; system: string; level: string; status: string; granted: string; source?: string;
   /** Phase 3a: a privileged grant ends then (UTC ms; access.privilegedDays), set by the scheduler (job 16); `warnedFor`: the holder was told for it */ until?: number; warnedFor?: number }
 export const NOT_CONNECTED = "Not connected";
 const POSTURE = { antivirus: NOT_CONNECTED, encryption: NOT_CONNECTED, screenLock: NOT_CONNECTED, passwordMgr: NOT_CONNECTED, os: NOT_CONNECTED };
 
+/** BP-017: a contractor's details, as far as they are known. */
+type Details = Partial<Pick<Contractor, "email" | "company" | "vendorId" | "sponsorId" | "sponsor" | "endDate">>;
 type Account = { system: string; level: string };
 type MemberRow = Awaited<ReturnType<Deps["dir"]["members"]>>[number];
 /** A person as People shows them: an active member (with their MFA status) or a contractor, with their grants. */
 async function memberPerson(d: Deps, m: MemberRow, accounts: Account[]) {
   return { id: m.userId, name: m.person, role: ROLE_LABEL[m.role] ?? m.role, dept: "—", device: NOT_CONNECTED, mfa: await d.auth.mfaEnrolled(m.userId).catch(() => false),
-    employment: "Employee", wsRole: ROLE_LABEL[m.role] ?? m.role, memberRole: m.role, member: true as boolean, contractor: undefined as true | undefined, posture: POSTURE, accounts };
+    employment: "Employee", wsRole: ROLE_LABEL[m.role] ?? m.role, memberRole: m.role, member: true as boolean, contractor: undefined as true | undefined, posture: POSTURE, accounts,
+    /** BP-028 */ suspended: (m.status === "Suspended" ? { at: m.decidedAt ?? m.since, reason: m.reason ?? "" } : undefined) as { at: number; /** company admins only (GET ws/data/people) */ reason?: string } | undefined, details: undefined as Details | undefined };
 }
 function contractorPerson(c: Contractor, accounts: Account[]) {
-  return { id: c.id, name: c.name, role: c.role, dept: c.dept, device: NOT_CONNECTED, mfa: false, contractor: true as true | undefined, employment: "Contractor", wsRole: "Vendor Contact", memberRole: "", member: false as boolean, posture: POSTURE, accounts };
+  return { id: c.id, name: c.name, role: c.role, dept: c.dept, device: NOT_CONNECTED, mfa: false, contractor: true as true | undefined, employment: "Contractor", wsRole: "Vendor Contact", memberRole: "", member: false as boolean, posture: POSTURE, accounts, suspended: undefined, details: { email: c.email, company: c.company, vendorId: c.vendorId, sponsorId: c.sponsorId, sponsor: c.sponsor, endDate: c.endDate } as Details | undefined };
 }
 type Person = Awaited<ReturnType<typeof memberPerson>>;
 const accountsOf = (grants: Grant[], id: string): Account[] => grants.filter((g) => g.userId === id).map((g) => ({ system: g.system, level: g.level }));
@@ -46,7 +55,9 @@ const accountsOf = (grants: Grant[], id: string): Account[] => grants.filter((g)
 /** The company's active members as the directory gives them. Read before a unit of work and passed in: the directory takes its own database
  *  connection (connGuard.ts). */
 export const activeMembers = (d: Deps, a: Actor): Promise<MemberRow[]> => d.dir.members(a.tenantId, a.id, "Active");
-/** The active members as People shows them, before their grants: their MFA status comes from the authentication service, asked before the
+/** BP-028: with the suspended ones, who are still the company's people: People lists them and an admin or owner can offboard them. */
+export const currentMembers = async (d: Deps, a: Actor): Promise<MemberRow[]> => [...(await activeMembers(d, a)), ...(await d.dir.members(a.tenantId, a.id, "Suspended"))].sort((x, y) => x.person.localeCompare(y.person));
+/** The members as People shows them, before their grants: their MFA status comes from the authentication service, asked before the
  *  unit of work too, so it never holds a database connection through one call per member. */
 export async function memberPeople(d: Deps, rows: readonly MemberRow[]): Promise<Person[]> { const out: Person[] = []; for (const m of rows) out.push(await memberPerson(d, m, [])); return out; }
 /** Everyone the company tracks: active members (memberPeople, read before the unit of work) and contractors, each with their grants (the
@@ -79,24 +90,33 @@ export interface OffboardRun extends OffboardingRun { member: boolean; startedBy
 export const OFFBOARD_RUN = "offboard-run";
 const OPEN_RISK = { not: "Closed" } as const;
 
-/** What offboarding does inside the company's records (the membership itself is ended by the directory first). Every item is found by the
- *  person's id with the store's targeted reads (paging phase 1a), so nothing past the first 5,000 records of a kind is missed. At most
- *  OFFBOARD_RUN_MAX items are changed: when that is reached, `left` says what remains (null: nothing). */
-export async function offboardRecords(t: WsTx, p: { id: string; name: string }, to: { id: string; name: string }, note: string): Promise<{ revoked: number; left: OffboardLeft | null }> {
-  let budget = OFFBOARD_RUN_MAX; const take = () => (budget > 0 ? (budget--, true) : false);
-  let revoked = 0, denied = 0, controls = 0, policies = 0;
-  // delegations to or from the person end at once (at most one live delegation per person and direction, so never left for later)
-  for (const where of [{ fromId: p.id, revokedAt: null }, { toId: p.id, revokedAt: null }]) {
+/** Ends the live delegations to and from a person who is offboarded or suspended (BP-028). The other side is told; the person is not. */
+export async function endDelegations(t: WsTx, id: string, how: "offboarded" | "suspended") {
+  const by = how === "offboarded" ? "offboarding" : "a suspension";
+  for (const where of [{ fromId: id, revokedAt: null }, { toId: id, revokedAt: null }]) {
     await t.scan<Delegation>("delegation", where, async (batch) => {
       for (const x of batch) if (!x.data.revokedAt && x.data.until > t.now) {
         x.data.revokedAt = t.now; x.data.revokedBy = t.actor.name; x.data.endedLogged = true; await t.update("delegation", x.id, x.data, x.version);
-        await t.audit("delegation.revoked", `${x.id}: ${x.data.from} → ${x.data.to}, ended by offboarding`, "Approval");
+        await t.audit("delegation.revoked", `${x.id}: ${x.data.from} → ${x.data.to}, ended by ${by}`, "Approval");
         // WS1: the other side of the delegation is told it ended (the person leaving is not)
-        const other = x.data.fromId === p.id ? x.data.toId : x.data.fromId;
-        await t.notify(other, other === x.data.toId ? `The delegation of ${x.data.from}'s approvals to you ended: ${x.data.from} was offboarded.` : `The delegation of your approvals to ${x.data.to} ended: ${x.data.to} was offboarded.`, "/auth/delegation");
+        const other = x.data.fromId === id ? x.data.toId : x.data.fromId;
+        await t.notify(other, other === x.data.toId ? `The delegation of ${x.data.from}'s approvals to you ended: ${x.data.from} was ${how}.` : `The delegation of your approvals to ${x.data.to} ended: ${x.data.to} was ${how}.`, "/auth/delegation");
       }
     });
   }
+}
+
+/** A departed contractor without an address (added before it was asked for) cannot be looked for: nothing is kept. */
+async function rememberContractor(t: WsTx, c: Contractor) {
+  if (c.email && !(await t.get(CONTRACTOR_LEFT, c.id))) await t.insert(CONTRACTOR_LEFT, c.id, { id: c.id, email: c.email, leftAt: t.now } satisfies ContractorLeft);
+}
+/** What offboarding does inside the company's records (the membership itself is ended by the directory first). Every item is found by the
+ *  person's id with the store's targeted reads (paging phase 1a), so nothing past the first 5,000 records of a kind is missed. At most
+ *  OFFBOARD_RUN_MAX items are changed: when that is reached, `left` says what remains (null: nothing). */
+export async function offboardRecords(t: WsTx, p: { id: string; name: string }, to: { id: string; name: string }, note: string): Promise<{ revoked: number; left: OffboardLeft | null; files: string[] }> {
+  let budget = OFFBOARD_RUN_MAX; const take = () => (budget > 0 ? (budget--, true) : false);
+  let revoked = 0, denied = 0, controls = 0, policies = 0;
+  await endDelegations(t, p.id, "offboarded"); // at most one live delegation per person and direction, so never left for later
   // pending access requests first: a second approval still waiting is closed too, so it can never grant access to someone who has left
   await t.scan<{ userId: string; user: string; system: string; status: string; decidedBy?: string; decisionReason?: string; approvalId?: string }>("access-request", { userId: p.id, status: "Pending" }, async (batch) => {
     for (const r of batch) {
@@ -134,20 +154,18 @@ export async function offboardRecords(t: WsTx, p: { id: string; name: string }, 
   await t.scan<AiSystem>("ai-system", { ownerId: p.id, status: { not: "Archived" } }, async (batch) => {
     for (const x of batch) { if (!take()) return false; aiOwnerChanged(x.data, to); await t.update("ai-system", x.id, x.data, x.version); ai++; }
   });
-  const c = await t.get("contractor", p.id); if (c) await t.remove("contractor", p.id, c.version);
+  const work = await moveWork(t, p, to, take); // BP-019
+  const c = await t.get<Contractor>("contractor", p.id); if (c) { await rememberContractor(t, c.data); await t.remove("contractor", p.id, c.version); }
   // the run used all it may: count what is left (a run that stopped short of the limit reached everything)
-  const left: OffboardLeft | null = budget > 0 ? null : {
-    requests: await t.count("access-request", { userId: p.id, status: "Pending" }), grants: await t.count("grant", { userId: p.id }),
-    controls: await t.count("control", { ownerId: p.id }), policies: await t.count("policy", { ownerId: p.id }), risks: await t.count("risk", { ownerId: p.id, status: OPEN_RISK }),
-    riskActions: await t.count("risk", { status: OPEN_RISK, actions: { contains: [{ ownerId: p.id, done: false }] } }),
-    issues: await t.count("issue", { ownerId: p.id, status: { not: "Closed" } }), ai: await t.count("ai-system", { ownerId: p.id, status: { not: "Archived" } }),
-  };
+  const left: OffboardLeft | null = budget > 0 ? null : await ownedBy(t, p.id);
   const rest = left && offboardLeftTotal(left) ? left : null;
   const more = `${risks} risk(s), ${actions} risk treatment action(s), ${issues} issue(s) and ${ai} AI system(s) transferred${reset ? ` (${reset} approved risk(s) back to Draft for the new owner)` : ""}`;
-  await t.audit("person.offboarded", `${p.name}, items → ${to.name}; ${revoked} access grant(s) revoked; ${denied} request(s) denied; ${controls} control(s) and ${policies} polic${policies === 1 ? "y" : "ies"} transferred${returned ? ` (${returned} returned to draft: ${to.name} was the named approver)` : ""}; ${more}${rest ? `; not finished, left for the next run (at most ${OFFBOARD_RUN_MAX} items a run): ${offboardLeftText(rest)}` : ""}${note}`, "Access");
+  await t.audit("person.offboarded", `${p.name}, items → ${to.name}; ${revoked} access grant(s) revoked; ${denied} request(s) denied; ${controls} control(s) and ${policies} polic${policies === 1 ? "y" : "ies"} transferred${returned ? ` (${returned} returned to draft: ${to.name} was the named approver)` : ""}; ${more}${work.text ? `; ${work.text}` : ""}${rest ? `; not finished, left for the next run (at most ${OFFBOARD_RUN_MAX} items a run): ${offboardLeftText(rest)}` : ""}${note}`, "Access");
   if (risks + actions + issues + ai && to.id !== t.actor.id) await t.notify(to.id, `${p.name} was offboarded. You now own their open risk work: ${risks} risk(s), ${actions} treatment action(s), ${issues} issue(s), ${ai} AI system(s).`);
-  return { revoked, left: rest };
+  return { revoked, left: rest, files: work.files };
 }
+/** Files uploaded for evidence requests and never submitted, removed once the offboarding has committed. */
+export const dropFiles = async (d: Deps, files: readonly string[]) => { if (files.length) await d.files.remove([...files]).catch(() => undefined); };
 /** Ends the person's sessions in this company (their next request signs them out). */
 export async function endSessions(d: Deps, userId: string, tenantId: string | null, why: string) {
   for (const s of await d.store.sessionsOf(userId)) if (!s.revokedAt && (tenantId === null || (s.tenantId ?? null) === tenantId)) await d.store.updateSession(s.idHash, { revokedAt: d.now(), revokedWhy: why });
@@ -178,19 +196,50 @@ export async function sweepPeople(t: WsTx) {
 export function peopleRoutes(h: WsHelpers) {
   const tx = <T,>(d: Deps, c: { actor: Actor }, w: (t: WsTx) => Promise<T>) => d.ws.tx(c.actor, d.now(), w);
   const data = wsRoute(h, "people", async (d, _r, c) => {
-    const rows = await activeMembers(d, c.actor); const members = await memberPeople(d, rows); // before the unit of work (connGuard.ts)
+    const rows = await currentMembers(d, c.actor); const members = await memberPeople(d, rows); // before the unit of work (connGuard.ts)
     return ok(await tx(d, c, async (t) => {
       await sweepPeople(t);
-      return { people: await workforce(t, members), approvals: await approvalsView(t, PEOPLE_KINDS, namesOf(rows.map(asMember))), offboarding: await openOffboardings(t) };
+      // why someone is suspended is for the people who suspend and resume: company admins
+      const shown = c.actor.role === "admin" ? members : members.map((p) => (p.suspended ? { ...p, suspended: { at: p.suspended.at } } : p));
+      return { people: await workforce(t, shown), approvals: await approvalsView(t, PEOPLE_KINDS, namesOf(rows.map(asMember))), offboarding: await openOffboardings(t) };
     }));
+  });
+  /** BP-017: the details asked for, checked: one address per person (members, suspended ones too, and contractors), a real vendor, an active sponsor. */
+  const detailsIn = async (t: WsTx, b: Record<string, unknown>, rows: readonly MemberRow[], self: Contractor | null) => {
+    const x = { email: txt(b.email, 254).toLowerCase(), company: txt(b.company, 120), vendorId: str(b.vendorId, 40), sponsorId: str(b.sponsorId, 100), endDate: str(b.endDate, 10) };
+    const bad = contractorBlock(x, isoDayOf(t.now)); if (bad) invalid(bad.msg);
+    if (x.email !== self?.email) { // an address already on this record stays, so the engagement can still be extended
+      if (rows.some((m) => m.email.toLowerCase() === x.email)) throw new WsConflict(self ? CONTRACTOR_IS_MEMBER : CONTRACTOR_EMAIL_TAKEN);
+      if ((await t.find<Contractor>("contractor", { email: x.email }, { limit: 2 })).some((o) => o.id !== self?.id)) throw new WsConflict(CONTRACTOR_EMAIL_TAKEN);
+    }
+    const vendor = x.vendorId ? (await t.get<{ name: string }>("vendor", x.vendorId)) ?? invalid("Choose a vendor from your register, or enter the company's name.") : null;
+    const sponsor = rows.find((m) => m.userId === x.sponsorId && m.status === "Active" && canSponsor(m.role)) ?? invalid(SPONSOR_MSG);
+    return { email: x.email, company: vendor ? vendor.data.name : x.company, vendorId: vendor?.id, sponsorId: sponsor.userId, sponsor: sponsor.person, endDate: x.endDate };
+  };
+  const detailText = (x: { company: string; sponsor: string; endDate: string }) => `${x.company}; sponsor ${x.sponsor}; until ${x.endDate}`;
+  const tellSponsor = async (t: WsTx, name: string, x: { sponsorId: string; endDate: string }) => { if (x.sponsorId !== t.actor.id) await t.notify(x.sponsorId, `You are the sponsor of the contractor ${name}, until ${x.endDate}. You are reminded ${CONTRACTOR_NOTICE_DAYS} days before and on the day.`); };
+  /** Completes or changes a contractor's details (one added before BP-017 has none; an engagement that is extended gets a new end date). */
+  const contractorDetails = wsRoute(h, "people", async (d, r, c) => {
+    refuse(roleBlock(c.actor.role, "changing a contractor's details", "admin", "owner"));
+    const rows = await currentMembers(d, c.actor);
+    return tx(d, c, async (t) => {
+      const rec = (await t.get<Contractor>("contractor", str(r.path[3], 40))) ?? missing("Contractor");
+      const x = await detailsIn(t, r.body, rows, rec.data); const before = rec.data;
+      const next: Contractor = { ...before, ...x }; await t.update("contractor", rec.id, next, rec.version);
+      await t.audit("contractor.updated", `${before.name}: ${detailText(x)}${before.endDate && before.endDate !== x.endDate ? ` (was ${before.endDate})` : ""}${before.email && before.email !== x.email ? "; email changed" : ""}`, "Access");
+      if (before.sponsorId !== x.sponsorId) await tellSponsor(t, before.name, x);
+      return ok({ id: rec.id });
+    });
   });
   const addContractor = wsRoute(h, "people", async (d, r, c) => {
     refuse(roleBlock(c.actor.role, "adding contractors", "admin", "owner"));
     const name = txt(r.body.name, 100); if (name.length < 2) invalid("Name is required.");
+    const rows = await currentMembers(d, c.actor); // read before the unit of work (connGuard.ts)
     return tx(d, c, async (t) => {
-      const id = `PP-${await t.next("contractor", 0)}`;
-      await t.insert("contractor", id, { id, name, role: txt(r.body.role, 100) || "Contractor", dept: txt(r.body.dept, 100) || "External", contractor: true, addedBy: c.actor.name, addedAt: t.now } satisfies Contractor);
-      await t.audit("contractor.added", name, "Access");
+      const id = `PP-${await t.next("contractor", 0)}`; // first: two added at once wait for each other here, so the address check sees both
+      const x = await detailsIn(t, r.body, rows, null);
+      await t.insert("contractor", id, { id, name, role: txt(r.body.role, 100) || "Contractor", dept: txt(r.body.dept, 100) || "External", contractor: true, addedBy: c.actor.name, addedAt: t.now, ...x } satisfies Contractor);
+      await t.audit("contractor.added", `${name}: ${detailText(x)}`, "Access"); await tellSponsor(t, name, x);
       return ok({ id });
     });
   });
@@ -219,16 +268,22 @@ export function peopleRoutes(h: WsHelpers) {
       return ok({ id: a.id, needs });
     });
   });
+  /** BP-019: what the person holds, by kind, shown before the offboarding is confirmed. */
+  const offboardPreview = wsRoute(h, "people", async (d, r, c) => {
+    refuse(roleBlock(c.actor.role, "offboarding", "admin", "owner"));
+    const rows = await currentMembers(d, c.actor);
+    return ok(await tx(d, c, async (t) => ownedBy(t, (await personOf(d, t, str(r.path[2], 100), rows)).id)));
+  });
   /** Offboards a person: at once for a non-privileged person, through a second admin or owner for a privileged one. */
   const offboard = wsRoute(h, "people", async (d, r, c) => {
     const me = c.actor; refuse(roleBlock(me.role, "offboarding", "admin", "owner"));
     const pid = str(r.path[2], 100); if (pid === me.id) refuse("Segregation of duties: you cannot offboard yourself.");
     await stepUp(d, c);
-    const rows = await activeMembers(d, me); const members = rows.map(asMember); // read before the unit of work (connGuard.ts)
+    const rows = await currentMembers(d, me); const members = rows.filter((m) => m.status === "Active").map(asMember); // read before the unit of work (connGuard.ts)
     // owned controls and policies go to someone who can manage them: an admin or owner other than the person leaving
     const to = pickOne(members.filter((m) => ["admin", "owner"].includes(m.role) && m.id !== pid), r.body.transferToId, r.body.transferTo, "Transfer owned items to an admin or owner (not the person being offboarded).");
     const p = await tx(d, c, (t) => personOf(d, t, pid, rows));
-    if (p.member && p.memberRole === "admin" && members.filter((m) => m.role === "admin").length <= 1) invalid("The last remaining admin cannot be offboarded.");
+    if (p.member && p.memberRole === "admin" && !p.suspended && members.filter((m) => m.role === "admin").length <= 1) invalid("The last remaining admin cannot be offboarded.");
     if (privileged(p)) {
       return tx(d, c, async (t) => {
         if ((await pendingOf(t, ["offboard"])).some((a) => a.payload.personId === p.id)) invalid("An offboarding request is already pending for this person.");
@@ -241,6 +296,7 @@ export function peopleRoutes(h: WsHelpers) {
     }
     const n = await tx(d, c, (t) => offboardIn(t, d, p, to, ""));
     if (p.member) await endSessions(d, p.id, me.tenantId, "Offboarded");
+    await dropFiles(d, n.files);
     return ok({ pending: false, revoked: n.revoked, ...(n.run ? { remaining: n.run.left, runId: n.run.id } : {}) });
   });
   /** Paging phase 1a (owner decision 7): the next run of an offboarding one run did not finish: at most OFFBOARD_RUN_MAX more items, as an
@@ -249,21 +305,23 @@ export function peopleRoutes(h: WsHelpers) {
   const offboardContinue = wsRoute(h, "people", async (d, r, c) => {
     const me = c.actor; refuse(roleBlock(me.role, "offboarding", "admin", "owner"));
     await stepUp(d, c);
-    const members = await membersOf(d, me);
-    return tx(d, c, async (t) => {
+    const members = await membersOf(d, me); let files: string[] = [];
+    const out = await tx(d, c, async (t) => {
       const rec: Rec<OffboardRun> = (await t.get<OffboardRun>(OFFBOARD_RUN, str(r.path[3], 40))) ?? missing("Offboarding");
       const run = rec.data; if (run.status !== "Open") invalid("This offboarding is already finished.");
       if (run.personId === me.id) refuse("Segregation of duties: you cannot offboard yourself.");
       const to = pickOne(members.filter((m) => ["admin", "owner"].includes(m.role) && m.id !== run.personId), r.body.transferToId ?? run.transferToId, r.body.transferTo, "Transfer owned items to an admin or owner (not the person being offboarded).");
       const res = await offboardRecords(t, { id: run.personId, name: run.person }, to, `; continued by ${me.name} (${run.id}, run ${run.runs + 1})`);
-      const left = res.left ?? NOTHING_LEFT;
+      files = res.files; const left = res.left ?? NOTHING_LEFT;
       const next: OffboardRun = { ...run, runs: run.runs + 1, left, status: res.left ? "Open" : "Done", lastRunAt: t.now, lastRunBy: me.name, transferToId: to.id, transferTo: to.name };
       await t.update(OFFBOARD_RUN, rec.id, next, rec.version);
       await t.audit(res.left ? "person.offboard.continued" : "person.offboard.completed", `${run.person} (${run.id}), run ${next.runs} by ${me.name}; ${res.left ? `left: ${offboardLeftText(res.left)}` : "nothing left"}`, "Access", false, { record: null });
       return ok({ id: run.id, status: next.status, revoked: res.revoked, remaining: left });
     });
+    await dropFiles(d, files);
+    return out;
   });
-  return { "GET ws/data/people": data, "POST ws/people/contractors": addContractor, "POST ws/people/:id/mfa-reset": mfaReset, "POST ws/people/:id/offboard": offboard,
+  return { "GET ws/data/people": data, "POST ws/people/contractors": addContractor, "POST ws/people/contractors/:id": contractorDetails, "POST ws/people/:id/mfa-reset": mfaReset, "GET ws/people/:id/offboard": offboardPreview, "POST ws/people/:id/offboard": offboard,
     "POST ws/people/offboarding/:id/continue": offboardContinue };
 }
 /** Offboards inside the caller's unit of work: the records first, then the membership, which the directory ends in that same transaction
@@ -271,7 +329,7 @@ export function peopleRoutes(h: WsHelpers) {
  *  already ended is passed over, so a retry carries on). Sessions end after the commit
  *  (and fail their membership check at the next request anyway). Returns the grants revoked and, when one run could not reach everything,
  *  the run record that keeps what is left (paging phase 1a): the membership ends in this first run whatever is left. */
-export async function offboardIn(t: WsTx, d: Deps, p: { id: string; name: string; member: boolean }, to: { id: string; name: string }, note: string): Promise<{ revoked: number; run: OffboardRun | null }> {
+export async function offboardIn(t: WsTx, d: Deps, p: { id: string; name: string; member: boolean }, to: { id: string; name: string }, note: string): Promise<{ revoked: number; run: OffboardRun | null; files: string[] }> {
   const a = t.actor;
   const res = await offboardRecords(t, p, to, note);
   let run: OffboardRun | null = null;
@@ -288,7 +346,7 @@ export async function offboardIn(t: WsTx, d: Deps, p: { id: string; name: string
     // EDGE-20: a later request to join from the same mailbox is flagged to the admins for 12 months
     const prof = await d.store.profileById(p.id); if (prof) await recordMatch(d, a.tenantId, prof.email, "removed");
   }
-  return { revoked: res.revoked, run };
+  return { revoked: res.revoked, run, files: res.files };
 }
 /** The offboardings not finished yet, oldest first (admins and owners: the People module). */
 export async function openOffboardings(t: WsTx) { return (await t.find<OffboardRun>(OFFBOARD_RUN, { status: "Open" }, { limit: 200 })).map((x) => x.data); }

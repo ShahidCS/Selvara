@@ -34,7 +34,7 @@ test("GAP-068: an Owner sees the AI Assistant's decisions, not its AI, and pause
   // the Owner approves enabling it (the shared four-eyes route), which an Owner could not reach before GAP-068
   const ap = ((await api.call("GET", "ws/data/assistant", {}, owen.cookie)).body as { approvals: { id: string; kind: string; subject: string; status: string }[] })
     .approvals.find((a) => a.kind === "assistant.agent.enable" && a.subject === agent && a.status === "Pending")!;
-  await ok(api, "POST", `ws/four-eyes/${ap.id}/approve`, { reason: "Checked the agent's scope and trigger" }, owen.cookie);
+  expect((await api.approve("ws/four-eyes", ap.id, "Checked the agent's scope and trigger", "owen@northwind.example", owen.cookie)).status).toBe(200);
 
   const o = await as(browser, api, owen.cookie, "/ws/assistant");
   const tabs = o.page.locator("main#content [role=tab]");

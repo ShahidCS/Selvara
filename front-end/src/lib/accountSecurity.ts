@@ -166,6 +166,9 @@ export interface Ticket { id: string; email: string; method: "totp" | "enroll" |
 /** MAX_APPS: authenticator apps per person (owner decision 2026-11-24: a main and a backup). SETUP_MS: time to confirm a new app from Your account. */
 export const MFA = { TICKET_MS: 5 * MIN, TRIES: 5, RECOVERY_CODES: 10, MAX_APPS: 2, SETUP_MS: 10 * MIN, LABEL_MAX: 40 };
 /** GAP-076: for everyone but a platform super admin a passkey is an alternative to the authenticator code, never a replacement for the app. */
+/** BP-029: someone who joined through single sign-on has a password nobody knows. Their first authenticator app may be added without one, within
+ *  REAUTH_MS of a sign-in in which the identity provider reported its own second factor (server/core.ts ssoFirstApp). */
+export const SSO_APP_AGAIN = "Sign out, sign in again with single sign-on, then add the app within 5 minutes. If you have a Selvara password, you can enter it instead.";
 export const PASSKEY_NEEDS_APP = "Add an authenticator app first. A passkey can be used instead of its code, but the app stays your fallback.";
 /** The name a person gives an authenticator app: printable text, trimmed, at most LABEL_MAX characters; a default when empty. */
 export const appLabel = (v: unknown, have: number) => {

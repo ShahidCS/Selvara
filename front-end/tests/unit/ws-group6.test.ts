@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { COOKIE, handle, type Req, type Res } from "@/server/core";
+import { COOKIE, type Req, type Res } from "@/server/core";
+import { handle } from "./confirmedHandle";
 import { MemoryAuth, MemoryStore } from "@/server/memory";
 import { MemoryDirectory } from "@/server/directory";
 import { MemoryPlatform } from "@/server/platform";
@@ -192,6 +193,10 @@ describe("the AI Assistant on the server", () => {
     expect((await call("POST", `ws/assistant/agents/${ag.id}/run`, {}, t.jordan.cookie)).status).toBe(200);
     const run = (await adata(t.jordan.cookie)).runs[0];
     expect(run).toMatchObject({ decision: "Waiting", recipients: 1 });
+    // BP-028: it does not run while the person who created it is suspended, whoever starts it
+    const row = dir.memberships.find((m) => m.userId === t.jordan.id)!; row.status = "Suspended";
+    expect(body<{ error: string }>(await call("POST", `ws/assistant/agents/${ag.id}/run`, {}, t.casey.cookie)).error).toMatch(/^This agent belongs to a person whose membership is suspended/);
+    row.status = "Active";
     expect(JSON.stringify(asked.at(-1)!.messages)).toContain("Legacy VPN without MFA"); expect(JSON.stringify(asked.at(-1)!.messages)).not.toContain("Owen Hart");
     const decide = (c: string) => call("POST", `ws/assistant/runs/${run.id}/decision`, { decision: "Approved & applied", reason: "The note is accurate and useful" }, c);
     expect((await decide(t.jordan.cookie)).status).toBe(403); // ran it
@@ -281,6 +286,8 @@ describe("group 6 cross-check fixes", () => {
     const t = await team();
     const k = body<{ full: string }>(await call("POST", "ws/api-keys", { label: "Reporting", scope: "Read" }, t.riley.cookie)).full;
     expect((await v1("GET", "v1/risks", k)).status).toBe(200);
+    const row = dir.memberships.find((m) => m.userId === t.riley.id)!; row.status = "Suspended"; // BP-028: nor while they are suspended
+    expect((await v1("GET", "v1/risks", k)).status).toBe(401); row.status = "Active"; expect((await v1("GET", "v1/risks", k)).status).toBe(200);
     await dir.setRole(ACME, t.jordan.id, t.riley.id, "admin", "analyst", clock, { at: clock, actor: "test", action: "x", target: "x", cat: "System", space: "ws", ip: "" });
     expect(body<{ error: string }>(await v1("GET", "v1/risks", k)).error).toMatch(/no longer an admin/);
     await call("POST", "ws/api-keys", { label: "Writer", scope: "Read/Write" }, t.jordan.cookie);
@@ -337,6 +344,21 @@ describe("reference review part 3: pause all agents and prefill (server)", () =>
     expect((await adata(t.jordan.cookie)).agents.find((a) => a.id === a1)?.status).toBe("Active");
     // an employee cannot pause all (no access to the module)
     expect((await call("POST", "ws/assistant/agents/pause-all", { reason: "Trying without access here" }, t.priya.cookie)).status).toBe(403);
+  });
+  it("BP-028: masks a suspended member's name in what is sent to the model: a form, a question and an agent run", async () => {
+    const t = await team(); await turnAiOn(t); const text = "Service owner: Priya Nair";
+    expect((await call("POST", `ws/members/${t.priya.id}/suspend`, { reason: "Unusual sign-ins are being checked" }, t.jordan.cookie)).status).toBe(200);
+    const n0 = asked.length;
+    expect(body<{ blocked: boolean }>(await call("POST", "ws/assistant/prefill", { form: "vendor", text }, t.jordan.cookie)).blocked).toBe(true);
+    expect(body<{ blocked: boolean }>(await call("POST", "ws/assistant/ask", { question: `Who replaces ${text}?` }, t.jordan.cookie)).blocked).toBe(true);
+    await call("POST", "ws/risks", { title: "Laptop of Priya Nair without encryption", ownerId: t.owen.id, l: 4, i: 4, rl: 4, ri: 4 }, t.jordan.cookie);
+    const ag = body<{ id: string }>(await call("POST", "ws/assistant/agents", { name: "Risk nudger", trigger: "Risk updated", runsAs: "Read-only" }, t.jordan.cookie));
+    await four(t.casey.cookie, pending((await adata(t.jordan.cookie)).approvals, "assistant.agent.enable").id, "approve");
+    await call("POST", "ws/assistant/mcp/workspace-read/toggle", {}, t.jordan.cookie);
+    await four(t.casey.cookie, pending((await adata(t.jordan.cookie)).approvals, "assistant.mcp.grant").id, "approve");
+    expect((await call("POST", `ws/assistant/agents/${ag.id}/run`, {}, t.jordan.cookie)).status).toBe(200);
+    expect((await adata(t.jordan.cookie)).runs[0]).toMatchObject({ decision: "Blocked" });
+    expect(asked.length).toBe(n0);
   });
   it("fills a form from a document's text through the PII blocker, keeps only values that fit the fields, and logs no values", async () => {
     const t = await team();

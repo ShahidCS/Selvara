@@ -11,11 +11,14 @@ import { riskLog, riskResetReview } from "@/lib/risk";
 import { iAm, roleReason } from "@/lib/grcSod";
 import { notifyDemo } from "@/lib/demoNotices";
 import { controlsInheritedText } from "@/lib/rulesWs";
+import { ROLE_LABEL } from "@/lib/rules";
 import { clampText } from "@/lib/security";
 import { assertNotSelf, assertRole, isSamePerson, SodError, SOD } from "@/lib/sod";
 import { appStore, bumpData } from "@/lib/store";
 import { ADMIN_ROLE, adminCount, holdsPrivilegedAccess, isPrivilegedRoleName, memberRole } from "@/lib/teamRoles";
-import { viaApi } from "./http";
+import { apiFetch, viaApi } from "./http";
+import { reassignRequestsOf, requestsWith } from "./evidenceRequests";
+import { canSponsor, CONTRACTOR_EMAIL_TAKEN, contractorBlock, SPONSOR_MSG, type ContractorDetails } from "@/lib/contractors";
 import { wsPost } from "./ws";
 import { API_ON } from "@/lib/rbac";
 import { eligibleApprovers, KIND_MEMBER, validateResetFields } from "./mfa";
@@ -100,6 +103,7 @@ function revokeAllAccess(p: any, why: string): number {
  *  (not a closed one, which is final), open risk treatment actions, open issues and AI systems that are not archived. An approved risk goes
  *  back to Draft for its new owner (GAP-030). */
 function transferOwnership(p: any, to: string): string {
+  const work = transferWork(p.name, to);
   const mine = (owner: unknown) => isSamePerson(owner, p.name);
   let controls = 0, policies = 0, risks = 0, actions = 0, issues = 0, ai = 0, reset = 0;
   for (const c of [...DATA.controls, ...DATA.archivedControls]) if (mine(c.owner)) { c.owner = to; controls++; }
@@ -112,7 +116,34 @@ function transferOwnership(p: any, to: string): string {
   }
   for (const x of DATA.issues) if (mine(x.owner) && x.status !== "Closed") { x.owner = to; issues++; }
   for (const x of DATA.ai) if (mine(x.owner) && x.status !== "Archived") { x.owner = to; ai++; }
-  return `${controls} control(s) and ${policies} polic${policies === 1 ? "y" : "ies"} transferred; ${risks} risk(s), ${actions} risk treatment action(s), ${issues} issue(s) and ${ai} AI system(s) transferred${reset ? ` (${reset} approved risk(s) back to Draft for the new owner)` : ""}`;
+  return `${controls} control(s) and ${policies} polic${policies === 1 ? "y" : "ies"} transferred; ${risks} risk(s), ${actions} risk treatment action(s), ${issues} issue(s) and ${ai} AI system(s) transferred${reset ? ` (${reset} approved risk(s) back to Draft for the new owner)` : ""}${work ? `; ${work}` : ""}`;
+}
+/* BP-019: the open work the server moves too (server/ws/offboardWork.ts). The demonstration keeps no RoPA register of its own. */
+const openPbc = (name: string): any[] => DATA.audits.filter((a: any) => a.stage !== "Complete").flatMap((a: any) => (a.pbc ?? []).filter((x: any) => isSamePerson(x.owner, name) && x.status !== "Received"));
+const waitingReviews = (name: string): any[] => DATA.evidence.filter((e: any) => isSamePerson(e.reviewer?.name, name) && e.review?.status === "Pending review");
+const sponsoredBy = (name: string): any[] => DATA.people.filter((x: any) => x.contractor && isSamePerson(x.details?.sponsor, name));
+function transferWork(from: string, to: string): string {
+  const asked = reassignRequestsOf(from, to); const items = openPbc(from); for (const x of items) x.owner = to;
+  let reviews = 0, unnamed = 0;
+  for (const e of waitingReviews(from)) {
+    if ([e.by, ...(e.history ?? []).map((h: any) => h.by), ...(e.attachments ?? []).map((a: any) => a.by)].some((c) => isSamePerson(c, to))) { delete e.reviewer; unnamed++; }
+    else { e.reviewer = { ...e.reviewer, name: to }; reviews++; }
+  }
+  const mine = sponsoredBy(from); for (const c of mine) c.details = { ...c.details, sponsor: to, sponsorId: findByName(to)?.id };
+  return [[asked, "evidence request(s) reassigned"], [items.length, "audit request item(s) transferred"], [reviews, "evidence review(s) transferred"], [unnamed, "evidence review(s) without a named reviewer now"], [mine.length, "contractor(s) with a new sponsor"]]
+    .filter(([n]) => n).map(([n, w]) => `${n} ${w}`).join(", ");
+}
+const findByName = (name: string): any | undefined => DATA.people.find((x) => isSamePerson(x.name, name));
+/** BP-019: what the person holds, by kind, shown before the offboarding is confirmed. */
+export function offboardPreview(id: string): Promise<OffboardLeft> {
+  return viaApi<OffboardLeft>(() => {
+    const p = findPerson(id); if (!p) throw new SodError("Person not found.");
+    const mine = (o: unknown) => isSamePerson(o, p.name); const n = (list: any[], f: (x: any) => boolean) => list.filter(f).length;
+    const open = DATA.risks.filter((r: any) => r.status !== "Closed");
+    return { requests: n(ACCESS_REQUESTS, (r) => r.status === "Pending" && mine(r.user)), grants: n(DATA.access, (g) => mine(g.user)), controls: n(DATA.controls, (c) => mine(c.owner)), policies: n(DATA.policies, (x) => mine(x.owner)),
+      risks: n(open, (r) => mine(r.owner)), riskActions: n(open, (r) => (r.actions || []).some((a: any) => mine(a.owner) && !a.done && !a.cancelled)), issues: n(DATA.issues, (x) => mine(x.owner) && x.status !== "Closed"), ai: n(DATA.ai, (x) => mine(x.owner) && x.status !== "Archived"),
+      ropa: 0, evidenceRequests: requestsWith(p.name).length, auditItems: openPbc(p.name).length, reviews: waitingReviews(p.name).length, contractors: sponsoredBy(p.name).length };
+  }, () => apiFetch<OffboardLeft>(`/ws/people/${encodeURIComponent(id)}/offboard`));
 }
 function executeOffboard(p: any, transferTo: string, approvedBy: string): { name: string; revoked: number } {
   const revoked = revokeAllAccess(p, "offboarding");
@@ -165,14 +196,35 @@ export function continueOffboarding(runId: string) {
   return post<{ id: string; status: "Open" | "Done"; revoked: number; remaining: OffboardLeft }>(`/people/offboarding/${encodeURIComponent(runId)}/continue`, {});
 }
 
+/** Who can sponsor a contractor in the demonstration: active members with an internal role (its people carry role names, not ids). */
+export const demoSponsors = (): any[] => DATA.people.filter((p) => !p.contractor && !p.suspended && canSponsor(Object.keys(ROLE_LABEL).find((r) => ROLE_LABEL[r] === memberRole(p)) ?? ""));
+/** BP-017, demonstration: the details checked as the server checks them. */
+function demoDetails(x: ContractorDetails, self: string) {
+  const email = x.email.trim().toLowerCase(); const why = contractorBlock({ ...x, email }, new Date().toISOString().slice(0, 10)); if (why) throw new SodError(why.msg);
+  if (DATA.people.some((p) => p.id !== self && String(p.details?.email ?? p.email ?? "").toLowerCase() === email) && DATA.people.find((p) => p.id === self)?.details?.email !== email) throw new SodError(CONTRACTOR_EMAIL_TAKEN);
+  const sponsor = demoSponsors().find((p) => p.id === x.sponsorId); if (!sponsor) throw new SodError(SPONSOR_MSG);
+  return { email, company: clampText(x.company, 120), sponsorId: sponsor.id, sponsor: sponsor.name, endDate: x.endDate, ...(x.vendorId ? { vendorId: x.vendorId } : {}) };
+}
+/** Completes or changes a contractor's details. */
+export function saveContractorDetails(id: string, input: ContractorDetails) {
+  return viaApi<{ id: string }>(() => {
+    assertRole("change a contractor's details", "admin", "owner");
+    const p = findPerson(id); if (!p?.contractor) throw new SodError("Contractor not found.");
+    p.details = demoDetails(input, id);
+    wsLog("contractor.updated", `${p.name}: ${p.details.company}; sponsor ${p.details.sponsor}; until ${p.details.endDate}`, "Access"); bumpData();
+    return { id };
+  }, () => post<{ id: string }>(`/people/contractors/${encodeURIComponent(id)}`, input));
+}
+
 /** Prototype: pplDoAddContractor. The source id was "PP-"+(length+1), which can collide after an offboarding; pick the next unused number instead. */
-export function addContractor(input: { name: string; role: string; dept: string }) {
+export function addContractor(input: { name: string; role: string; dept: string } & ContractorDetails) {
   return viaApi<{ id: string; name: string }>(() => {
     assertRole("add a contractor", "admin", "owner");
+    const details = demoDetails(input, "");
     let n = DATA.people.length + 1;
     while (DATA.people.some((x) => x.id === "PP-" + n)) n++;
     const id = "PP-" + n;
-    DATA.people.push(initPerson({ id, name: input.name, role: input.role || "Contractor", dept: input.dept || "External", device: "Unmanaged", mfa: false, contractor: true }));
+    DATA.people.push(initPerson({ id, name: input.name, role: input.role || "Contractor", dept: input.dept || "External", device: "Unmanaged", mfa: false, contractor: true, details }));
     return { id, name: input.name };
   }, () => post<{ id: string; name: string }>("/people/contractors", input));
 }

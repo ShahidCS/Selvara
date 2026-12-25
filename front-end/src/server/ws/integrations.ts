@@ -19,7 +19,8 @@
      overwritten by hand in Controls, and a Pass not refreshed for 3 days needs data again.
    - Everything is in the company's own audit log, never a secret or token. */
 import { randomBytes, timingSafeEqual } from "node:crypto";
-import type { ApprovalRow, Leavers, MemberRow } from "../directory";
+import { LEAVERS_MAX, type ApprovalRow, type Leavers, type MemberRow } from "../directory";
+import { CONTRACTOR_LEFT, type Contractor, type ContractorLeft } from "./people";
 import { budget, httpsNet, newKeyPair, ProviderError } from "../integrations/net";
 import { integrationEnv, PROVIDERS, providerOf, type Account, type Check, type Config, type IntegrationEnv, type SyncOut } from "../integrations/providers";
 import type { Deps } from "../types";
@@ -63,20 +64,26 @@ registerFourEyes(KIND, { mod: "integrations", apply: async (d, t, ap: ApprovalRo
 /** Providers whose sync is checked for the accounts of people who left the company. */
 const LEAVERS = ["okta", "entra", "google"];
 /** Who left the company (the leavers check) and the admins a failed sync notifies, read before the sync's unit of work (connGuard.ts). */
-interface SyncPeople { left: Leavers; admins: MemberRow[] }
+interface SyncPeople { left: Leavers; admins: MemberRow[]; /** BP-017: the addresses of current members: a departed contractor who joined is not a leaver */ members: Set<string> }
 
 /** Writes a sync's results: automated tests (System), the account list, discovery, the run and the connection's health. */
 async function record(t: WsTx, c: Connection, out: SyncOut | null, error: ProviderError | null, system: boolean, people: SyncPeople) {
   const prov = providerOf(c.provider)!; let checks: Check[] = out?.checks ?? [];
   if (out && LEAVERS.includes(c.provider)) { // people who left the company in Selvara and are still active in the provider
     // an erased person's address is a placeholder (migration 0015): they cannot be looked for, so they are not counted as checked
-    const gone = new Set(people.left.emails.map((e) => e.toLowerCase()).filter((e) => !e.endsWith("@erased.invalid")));
+    // BP-017: contractors who left count too; someone who is a member or an active contractor (again) is not looked for
+    const former: string[] = []; const again = new Set<string>();
+    await t.scan<ContractorLeft>(CONTRACTOR_LEFT, {}, (b) => { former.push(...b.map((x) => x.data.email)); return former.length <= LEAVERS_MAX; }, { batch: 1000, order: "desc" });
+    const emails = [...new Set([...people.left.emails, ...former].map((e) => e.toLowerCase()))].filter((e) => !people.members.has(e));
+    await t.scan<Contractor>("contractor", {}, (b) => { for (const x of b) if (x.data.email) again.add(x.data.email); });
+    const cut = people.left.cut || former.length > LEAVERS_MAX;
+    const gone = new Set(emails.filter((e) => !e.endsWith("@erased.invalid") && !again.has(e)));
     const still = out.accounts.filter((a) => a.status === "Active" && a.email && gone.has(a.email));
     // BP-008: a Pass needs at least one leaver looked for in the whole directory; with none to look for, nothing was checked
-    const why = still.length ? null : !gone.size ? people.left.emails.length ? "Everyone who left has since been erased from Selvara, so there is no address to look for. This cannot pass."
+    const why = still.length ? null : !gone.size ? emails.some((e) => e.endsWith("@erased.invalid")) ? "Everyone who left has since been erased from Selvara, so there is no address to look for. This cannot pass."
       : "Nobody has left the company in Selvara yet, so there is no account to look for. This check can pass once someone has left."
       : !out.accounts.length ? `${prov.name} returned no accounts, so nothing could be compared.` : out.accountsPartial ? "Not every account could be read, so this cannot pass."
-      : people.left.cut ? "Too many people have left to compare them all, so this cannot pass." : null;
+      : cut ? "Too many people have left to compare them all, so this cannot pass." : null;
     checks = [...checks, { key: `${c.provider}-leavers`, name: `No ${prov.name} account of a person who left is still active`, logic: "Accounts of people removed from the company in Selvara are suspended or deleted in the provider.", result: still.length ? "Fail" : why ? "Needs data" : "Pass",
       items: still.length ? still.slice(0, 20).map((a) => ({ item: `${a.email}: left the company, account still active`, result: "Fail" })) : why ? [] : [{ item: `${gone.size} people who left checked`, result: "Pass" }], note: why ?? `${still.length} still active.${out.accountsPartial ? " Not every account was read." : ""}` }];
   }
@@ -182,6 +189,7 @@ export function integrationRoutes(h: WsHelpers) {
     try { out = await providerOf(c0.provider)!.sync(ctxOf(d), { ...c0.config, externalId: c0.externalId ?? "", privateKey: c0.sealedKey ?? "", kid: c0.config.kid ?? "" }); }
     catch (e) { error = e instanceof ProviderError ? e : new ProviderError("The provider's answer could not be read."); }
     const people: SyncPeople = {
+      members: new Set(out && LEAVERS.includes(c0.provider) ? (await d.dir.members(actor.tenantId, actor.id)).filter((m) => m.status === "Active" || m.status === "Suspended").map((m) => m.email.toLowerCase()) : []),
       left: out && LEAVERS.includes(c0.provider) ? await d.dir.leavers(actor.tenantId, actor.id) : { emails: [], cut: false },
       admins: error ? (await d.dir.members(actor.tenantId, actor.id, "Active")).filter((m) => m.role === "admin") : [],
     };

@@ -10,6 +10,7 @@ import { decideVendorRulesRequest, getVendorRules, resetVendorRules, setCritical
 import { approveRequest, changeTier, createVendor, reassess, sendQuestionnaire, setGate } from "@/features/vendors/services/vendors";
 import { VENDOR_TIERS, highTier, tierCadence, tierWindow } from "@/features/vendors/lib/vendors";
 import { INVITE, QUESTIONS } from "@/features/vendorportal/lib/vendorSubmission";
+import "./demoConfirm";
 
 /* The demonstration build follows the same vendor rules as the server (owner decisions of 2026-12-06; tests/unit/vendorTiers.test.ts):
    four tiers, the company's reassessment cadence, the number of people a Critical onboarding takes (a lowering approved by the second

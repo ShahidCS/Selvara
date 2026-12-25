@@ -11,6 +11,7 @@ import {
 import { policyStateOf } from "@/lib/exportDatasets";
 import { decidePolicyWindowRequest, demoPolicyWindowH, getPolicyWindow, resetPolicyWindowDemo, setPolicyWindow } from "@/services/policyWindow";
 import { approveVersion, createPolicy, findPolicy, openForReview, polInit, policyState, publishVersion, submitForReview, workVersion } from "@/features/policies/services/policies";
+import "./demoConfirm";
 
 /* Owner decisions A and F (2026-12-06, evening) in the demonstration build: the same rules and messages as the server
    (tests/unit/policy-window.test.ts) on the in-browser records and approvals engine. Synthetic personas and policies only. */

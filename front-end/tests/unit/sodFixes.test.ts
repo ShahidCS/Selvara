@@ -12,6 +12,7 @@ import { setIssueStatus, updateIssue } from "@/features/issues/services/issues";
 import { createPolicy, decideException, emergencyPublish, lapseEmergencies, liveVersion, openException, polInit, savePolicy } from "@/features/policies/services/policies";
 import { externalRecipients } from "@/features/reports/services/reports";
 import { reviewHasPrivileged } from "@/services/access";
+import "./demoConfirm";
 
 /* The demonstration build follows the same two rules as the server (tests/unit/server.test.ts and ws-group1.test.ts): taking away admin or
    owner needs a second admin, and accepted evidence keeps its files, with a legal hold stopping every deletion of evidence. Synthetic data. */

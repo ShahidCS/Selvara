@@ -8,7 +8,7 @@ import { restoreSession, signOut } from "@/lib/session";
 import { acct } from "@/lib/accountSecurity";
 import { clearResume, keepForResume, peekResume, restoreFields, resumeWaitsFor, snapshot } from "@/lib/sessionEnd";
 import { loadWorkspace, wsMeta } from "@/services/ws";
-import { StepUpHost } from "@/components/kit/StepUp";
+import { IdentityHost, StepUpHost } from "@/components/kit/StepUp";
 import { ClosingBanner } from "@/components/kit/ClosingBanner";
 import { DelegationBanners } from "@/components/kit/DelegationBanners";
 import { accountLabel } from "@/lib/accountSections";
@@ -252,5 +252,5 @@ export function AppShell({ children }: { children: ReactNode }) {
     // body is overflow:hidden in the portal CSS, so the standalone container scrolls itself (#standalone in portal.css)
     return <LayerProvider><StandaloneTheme pathname={pathname} /><div id="standalone">{client ? children : null}</div></LayerProvider>;
   }
-  return <LayerProvider><Frame>{children}</Frame>{API_MODE === "http" ? <StepUpHost /> : null}</LayerProvider>;
+  return <LayerProvider><Frame>{children}</Frame><IdentityHost />{API_MODE === "http" ? <StepUpHost /> : null}</LayerProvider>;
 }

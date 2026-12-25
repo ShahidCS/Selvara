@@ -170,7 +170,7 @@ registerFourEyes("vendor.waiver", { mod: "vendors", apply: async (_d, t, a, by) 
 } });
 /** A vendor contact's authenticator reset: applied in the approval's unit of work (the record emptied, every portal session of the contact
  *  ends at its next request). Refused (the approval rolls back) when the address no longer holds a questionnaire or has nothing to reset. */
-registerFourEyes(VENDOR_MFA_RESET, { mod: "vendors", stepUp: true, apply: async (d, t, a, by) => {
+registerFourEyes(VENDOR_MFA_RESET, { mod: "vendors", apply: async (d, t, a, by) => {
   const email = String(a.payload.email ?? ""); const who = `Vendor contact ${maskEmail(email)} (${String(a.payload.vendors ?? "")})`;
   const qs = await portalQs(t, email); if (!qs.length) invalid("This address no longer answers any questionnaire of your company. Reject this request.");
   if (!(await resetContactMfa(t, email))) invalid("This contact has no authenticator app to reset any more. Reject this request.");
