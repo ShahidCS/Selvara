@@ -270,7 +270,7 @@ function PublicPageCard({ canAct, noRole }: { canAct: boolean; noRole?: string |
 function NdaCard({ canAct, noRole }: { canAct: boolean; noRole?: string | null }) {
   const L = useLayer();
   const nda = useSyncExternalStore(g4Meta.subscribe, () => g4Meta.get().trustNda ?? null, () => null);
-  if (!nda) return null;
+  if (!nda) return null; const next = nda.next;
   return (
     <div className="card" style={{ boxShadow: "none", background: "var(--surface-2)", borderColor: "transparent", marginBottom: 12 }} data-testid="trust-nda-card">
       <div className="c-body" style={{ display: "flex", alignItems: "center", gap: 10, padding: "12px 14px", flexWrap: "wrap" }}>
@@ -282,7 +282,9 @@ function NdaCard({ canAct, noRole }: { canAct: boolean; noRole?: string | null }
             {nda.pending ? " A new version is waiting for a different admin or owner (Publishing approvals, on the Resources tab)." : ""}
             {nda.versions.length > 1 ? ` Earlier versions: ${nda.versions.slice(1).map((x) => `${x.version} (${x.at})`).join(", ")}.` : ""}</div>
         </div>
-        <button className="btn btn-secondary sm" disabled={!canAct || !!nda.pending} title={noRole || undefined} onClick={() => L.openModal("Ask for a new NDA version", <NdaPublishForm L={L} text={nda.text} />)}>Ask for a new version</button>
+        {next ? <button className="btn btn-secondary sm" disabled={!canAct} title={noRole || undefined} onClick={() => askReason(L, { title: `Withdraw the version that starts on ${next.starts}?`, label: "Reason", confirm: "Withdraw version", danger: true,
+          intro: `It will not start, and version ${nda.version} stays in force. Whoever asked for it and approved it is told.`, run: async (why) => { const r = await svc.withdrawNda(next.sha256, why); return `NDA version ${r.version} withdrawn`; } })}>Withdraw scheduled version</button> : null}
+        <button className="btn btn-secondary sm" disabled={!canAct || !!nda.pending} title={noRole || undefined} onClick={() => L.openModal("Ask for a new NDA version", <NdaPublishForm L={L} text={nda.text} next={nda.next?.starts} />)}>Ask for a new version</button>
       </div>
     </div>
   );

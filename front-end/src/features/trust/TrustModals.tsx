@@ -199,7 +199,7 @@ export function NdaAcceptForm({ L, version, text }: { L: LayerApi; version: numb
 }
 
 /* ---- BP-035: an admin or owner asks for a new NDA version; a different one approves it ---- */
-export function NdaPublishForm({ L, text: start }: { L: LayerApi; text: string }) {
+export function NdaPublishForm({ L, text: start, next }: { L: LayerApi; text: string; /** the start date of an approved version this one would replace */ next?: string }) {
   const [text, setText] = useState(start); const [again, setAgain] = useState(true); const [starts, setStarts] = useState("");
   const [err, setErr] = useState(""); const [busy, setBusy] = useState(false);
   const submit = async () => {
@@ -211,6 +211,7 @@ export function NdaPublishForm({ L, text: start }: { L: LayerApi; text: string }
   return (
     <>
       <div>
+        {next ? <p style={{ margin: "0 0 8px" }}>An approved version starts on {next}. If this request is approved, it replaces that version, which then never starts.</p> : null}
         <div className="field">
           <label htmlFor="nda-text">NDA wording <Req /></label>
           <textarea className="input" id="nda-text" data-focus rows={12} maxLength={20000} value={text} onChange={(e) => { setText(e.target.value); setErr(""); }} aria-invalid={!!err} aria-describedby="nda-help nda-err" />
@@ -229,9 +230,11 @@ export function NdaPublishForm({ L, text: start }: { L: LayerApi; text: string }
 /* ---- BP-035: what the approver of a new NDA version reads before deciding: when it starts, who accepts again, and each changed line ---- */
 export function NdaReview({ current, payload }: { current: { version: number; text: string }; payload: Record<string, unknown> }) {
   const diff = lineDiff(current.text, String(payload.text ?? "")); const n = diffCounts(diff);
+  const old = (payload.replaces as { starts?: string } | null | undefined)?.starts;
   return (
     <div data-testid="nda-review">
       <p className="field help" style={{ margin: "6px 0" }}>{payload.starts ? `Starts on ${String(payload.starts)}, 00:00 UTC.` : "Starts when you approve it."} {payload.again === false ? "Current acceptances stay valid until they lapse." : "Every current viewer must accept again."} Against version {current.version}: {n.added} added, {n.removed} removed lines.</p>
+      {old ? <p style={{ margin: "6px 0", display: "flex", gap: 6 }}><Icon name="alert" /><span>Approving this replaces the approved version that was to start on {old}. That version then never starts.</span></p> : null}
       {diff.map((d, i) => (
         <div key={i} className={`pv-line pv-${d.op}`} data-op={d.op}>
           <span className="pv-mark" aria-hidden="true">{d.op === "add" ? "+" : d.op === "del" ? "\u2212" : " "}</span>

@@ -12,7 +12,7 @@ import type { Mailer, MailMessage } from "@/server/mail";
 import { VCOOKIE } from "@/server/visitor";
 import type { Deps } from "@/server/types";
 import { totpAt } from "@/lib/totp";
-import { onePagePdf } from "./pdfFixture";
+import { drawnText, onePagePdf } from "./pdfFixture";
 import { runTick } from "@/server/scheduler";
 import { LEGAL_LINKS } from "@/lib/legalLinks";
 import { privacyLink, statedIdentity } from "@/lib/trustSections";
@@ -107,11 +107,19 @@ describe("BP-038: the public request says who is asking", () => {
     expect(await ask({ name: "x".repeat(121) })).toMatch(/at most 120/); expect((await data()).requests).toEqual([]);
     expect(statedIdentity({ name: " Bea\n Buyer ", company: "C1", relationship: "partner" })).toEqual({ name: "Bea Buyer", org: "C1", relationship: "partner" });
   });
-  it("shows them to the approver, keeps them on the viewer, and names the person in the stamp and the NDA record", async () => {
-    const { visit, admin } = await customers();
+  it("shows them to the approver, keeps them on the viewer and on the NDA record", async () => {
+    const { visit, admin, records } = await customers(); expect((await records()).find((x) => x.email === "ana@customer.example")).toMatchObject({ name: "Bea Buyer", org: "Customer Test Ltd" });
     const p = (await admin()).accounts[0].people[0]; expect(p.stated).toEqual({ name: "Bea Buyer", org: "Customer Test Ltd", relationship: "customer" });
     const c = await visit("new@other.example"); await call("POST", "trust-public/acme-eu/requests", { reason: "Vendor due diligence", ...WHO, relationship: "prospect" }, c);
     expect((await admin()).requests[0].stated).toEqual({ name: "Bea Buyer", org: "Customer Test Ltd", relationship: "prospect" });
+  });
+  it("stamps a visitor's copy with what they stated, marked as stated, beside the verified address and the reference", async () => {
+    const { soc, ana, ask, grant, accept } = await customers();
+    const copy = async (c: Cookies) => { const r = await call("GET", `trust-public/acme-eu/files/${soc.id}/view`, {}, c); expect(r.status).toBe(200); return { ref: r.headers!["x-selvara-download-ref"], lines: (await drawnText(r.bytes as Uint8Array)).map((x) => x.text) }; };
+    const a = await copy(ana); expect(a.lines).toHaveLength(2); // the diagonal and the footer
+    for (const l of a.lines) expect(l).toMatch(new RegExp(`^CONFIDENTIAL \u00b7 Bea Buyer \\(stated\\) \u00b7 ana@customer\\.example \u00b7 Customer Test Ltd \\(stated\\) \u00b7 [0-9: -]{16} UTC \u00b7 Ref ${a.ref}$`));
+    const max = (await ask("max@longname.example", { ...WHO, name: "N".repeat(120), company: "C".repeat(120) })).c; await grant(); expect(await accept(max)).toBe(200);
+    const m = await copy(max); for (const l of m.lines) { expect(l).toContain(" \u00b7 max@longname.example \u00b7 "); expect(l.endsWith(`UTC \u00b7 Ref ${m.ref}`)).toBe(true); }
   });
   it("a request and a viewer from before, without them, still work and read as not given", async () => {
     const { admin, casey, visit, soc, dl, accept, jordan } = await customers();
@@ -119,6 +127,7 @@ describe("BP-038: the public request says who is asking", () => {
     expect((await admin()).requests[0]).not.toHaveProperty("stated");
     expect((await call("POST", "ws/trust/requests/TR-90/approve", { resourceIds: [soc.id] }, casey.c)).status).toBe(200);
     const c = await visit("old@older.example"); expect(await accept(c)).toBe(200); expect(await dl(c)).toBe(200);
+    const file = await call("GET", `trust-public/acme-eu/files/${soc.id}/view`, {}, c); expect((await drawnText(file.bytes as Uint8Array))[0].text).toMatch(/^CONFIDENTIAL \u00b7 old@older\.example \u00b7 Older \u00b7 /); // the account's label
     const all = body<{ records: Row[] }>(await call("GET", "ws/trust/nda-records", {}, jordan.c)).records;
     expect(all.find((x) => x.email === "old@older.example")).toMatchObject({ name: "Not given", org: "Not given" });
   });
@@ -187,6 +196,12 @@ describe("BP-034: one viewer is revoked, or loses one document", () => {
     expect(log("trust.viewer.document_removed").at(-1)!.target).toMatch(/before: SOC 2 report, Pen test summary; now: Pen test summary; reason:/);
     expect(mails("ana@customer.example", /access changed/)[0].text).toContain("SOC 2 report");
   });
+  it("a company without a public page is named in its emails by its own name", async () => {
+    const { acc, key, jordan, newNda, approve } = await customers(); await call("POST", "ws/trust/public-page", { enabled: false }, jordan.c);
+    await raw(async (t) => { const r = (await t.get<Settings>("trust-settings", "settings"))!; delete r.data.publicPage; await t.update("trust-settings", r.id, r.data, r.version); });
+    await call("POST", `ws/trust/accounts/${(await acc()).id}/viewers/revoke`, { viewer: await key("ana@customer.example"), reason: REASON }, jordan.c); expect(mails("ana@customer.example", /^Acme Test Co Trust Center: your access changed/)).toHaveLength(1);
+    await newNda({}); await approve("trust.nda"); expect(mails("ben@customer.example", /^Acme Test Co: a new version of the NDA/)).toHaveLength(1);
+  });
   it("is for admins and owners only, and needs an active account", async () => {
     const { val, acc, key, jordan } = await customers(); const id = (await acc()).id; const viewer = await key("ana@customer.example");
     for (const p of ["revoke", "documents/remove"]) expect((await call("POST", `ws/trust/accounts/${id}/viewers/${p}`, { viewer, reason: REASON }, val.c)).status).toBe(403);
@@ -226,6 +241,37 @@ describe("BP-035: a new NDA version needs a second person", () => {
     await runTick(d, ["trust-grant-expiry"]);
     const s = await raw(async (t) => (await t.get<Settings>("trust-settings", "settings"))!.data); expect(s.ndaNext).toBeUndefined(); expect(s.nda!.map((x) => x.version)).toEqual([1]); expect(s.ndaTell).toBeUndefined();
     expect(mails("ana@customer.example", /new version/)).toHaveLength(1); expect(log("trust.nda.version.published").at(-1)!.target).toContain(`started on ${starts}`);
+  });
+  it("an approved version that has not started is withdrawn with a reason: the wording and every acceptance stay", async () => {
+    const { newNda, admin, approve, jordan, casey, val, visit, dl } = await customers(); const starts = iso(clock + 3 * DAY);
+    const drop = (b: object, c = jordan.c) => call("POST", "ws/trust/nda-terms/scheduled/withdraw", { reason: "Legal keeps the current wording", ...b }, c);
+    expect((await drop({ sha256: "" })).body).toEqual({ error: "No approved version is waiting to start." });
+    await newNda({ starts }); await approve("trust.nda"); const { sha256 } = ((await admin()).nda.next as unknown as { sha256: string });
+    expect((await drop({ sha256 }, val.c)).status).toBe(403); expect((await drop({ sha256: "0".repeat(64) })).status).toBe(409); expect((await drop({ sha256, reason: "short" })).body).toEqual({ error: "Give a reason of at least 10 characters." });
+    expect((await admin()).nda.next).toMatchObject({ version: 1, starts }); expect((await drop({ sha256 })).body).toEqual({ version: 1 }); expect((await admin()).nda).toMatchObject({ version: 0, next: null });
+    const e = log("trust.nda.version.withdrawn"); expect(e).toHaveLength(1); expect(e[0].target).toMatch(new RegExp(`requested by Jordan Avery, approved by Casey Morgan, was to start on ${starts}; version 0 stays in force; reason: Legal keeps`));
+    const told = async (id: string) => (await store.noticesOf(id, 100)).map((n) => n.text).filter((x) => x.includes(`was to start on ${starts} was withdrawn`)); expect(await told(casey.id)).toHaveLength(1); expect(await told(jordan.id)).toHaveLength(0); // whoever approved it, not the one who withdrew it
+    clock = Date.parse(`${starts}T00:00:00Z`) + 1000; await runTick(d, ["trust-grant-expiry"]); expect(await dl(await visit("ana@customer.example"))).toBe(200); expect(mails("ana@customer.example", /new version/)).toHaveLength(0);
+  });
+  it("once it has started, a version can no longer be withdrawn", async () => {
+    const { newNda, admin, approve, jordan } = await customers(); const starts = iso(clock + DAY); await newNda({ starts }); await approve("trust.nda"); const { sha256 } = ((await admin()).nda.next as unknown as { sha256: string });
+    await raw(async (t) => { const r = (await t.get<Settings>("trust-settings", "settings"))!; r.data.ndaNext!.startsMs = clock; await t.update("trust-settings", r.id, r.data, r.version); }); // its moment has come, not yet recorded
+    expect((await call("POST", "ws/trust/nda-terms/scheduled/withdraw", { sha256, reason: "Legal keeps the current wording" }, jordan.c)).body).toEqual({ error: "No approved version is waiting to start." });
+  });
+  it("a request that replaces a scheduled version says so, tells its approver, and is refused when that version changed meanwhile", async () => {
+    const { newNda, admin, approve, jordan, casey } = await customers(); const starts = iso(clock + 3 * DAY); await newNda({ starts }); expect((await admin()).approvals.find((x) => x.status === "Pending")).toMatchObject({ payload: { replaces: null } });
+    await approve("trust.nda"); await newNda({ text: TERMS2 });
+    const ask = async () => (await admin()).approvals.find((x) => x.kind === "trust.nda" && x.status === "Pending") as unknown as { id: string; title: string; payload: { replaces: { starts: string } } };
+    expect((await ask()).title).toContain(`replaces the approved version that was to start on ${starts}`); expect((await ask()).payload.replaces).toMatchObject({ starts });
+    expect(log("trust.nda.version.requested").at(-1)!.target).toContain(`replaces the approved version that was to start on ${starts}`);
+    // the scheduled version is withdrawn before the decision: the approver would no longer approve what the request says
+    const { sha256 } = ((await admin()).nda.next as unknown as { sha256: string }); expect((await call("POST", "ws/trust/nda-terms/scheduled/withdraw", { sha256, reason: "Legal keeps the current wording" }, jordan.c)).status).toBe(200);
+    const no = await call("POST", `ws/four-eyes/${(await ask()).id}/approve`, { reason: "Checked and agreed with Legal" }, casey.c); expect(no.status).toBe(403); expect(body<{ error: string }>(no).error).toMatch(/waiting to start changed after this request/);
+    expect((await call("POST", `ws/four-eyes/${(await ask()).id}/withdraw`, {}, jordan.c)).status).toBe(200);
+    // asked again with a version waiting, and approved: it is replaced, in the log and for the person who asked for it
+    await newNda({ starts }); await approve("trust.nda"); await newNda({ text: TERMS2 }); await approve("trust.nda");
+    expect((await admin()).nda).toMatchObject({ version: 1, next: null }); expect(log("trust.nda.version.published").at(-1)!.target).toContain(`replaces the approved version that was to start on ${starts}`);
+    expect((await store.noticesOf(jordan.id, 100)).some((n) => n.text.includes("was replaced by Casey Morgan"))).toBe(true);
   });
   it("a request written against wording that has changed since is refused when approved", async () => {
     const { newNda, admin, casey } = await customers(); await newNda({});

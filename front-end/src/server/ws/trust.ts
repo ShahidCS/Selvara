@@ -35,7 +35,8 @@
      the signer is emailed the terms they accepted. The retention purge deletes it at the end of its period (0050).
    - One viewer is revoked, or one document taken back from them, with a reason and at once (BP-034). Widening or extending stays a new request.
    - A new version of the NDA is a four-eyes request (`trust.nda`, BP-035): it starts when approved or on its start date, and says whether
-     current viewers must accept again. Those who must are emailed when it takes effect (settleNda). */
+     current viewers must accept again. Those who must are emailed when it takes effect (settleNda). An approved version that has not started
+     yet is withdrawn by one admin or owner with a reason (the wording in force stays); a request that would replace it says so. */
 import { createHash, createHmac } from "node:crypto";
 import { DOMAIN_RE, isoDayOf, trustManageBlock, recordTitleBlock } from "@/lib/rulesWs";
 import { isNdaDoc, isTrustSection, NDA_DOCS, ndaStart, NOT_GIVEN, privacyHref, privacyLink, sectionLabel, sectionsOf, visibleDocs, type StatedIdentity, type TrustSection, type TrustSections } from "@/lib/trustSections";
@@ -76,6 +77,11 @@ export function trustStamp(x: Pick<Resource, "id" | "sensitive">, p: Person, who
   const key = `dl-${createHash("sha256").update(`${p.key}|${x.id}|${p.until ?? 0}`).digest("hex").slice(0, 40)}`;
   return { for: who, cap: { key, max: DOWNLOAD_CAP }, viewOnly: tier === "regulated" && !!x.sensitive, stampedOnly: tier === "regulated" };
 }
+/** Who a visitor's copy is stamped for: the verified address with the name and company they stated (marked as stated), or, on a grant from
+ *  before BP-038, the account's label. */
+export const visitorStamp = (m: { acct: Pick<Account, "company">; person: Person }, email: string): StampFor => {
+  const x = m.person.stated; return x?.name || x?.org ? { name: x.name ?? "", email, org: x.org ?? "", stated: true } : { name: "", email, org: m.acct.company };
+};
 /** The document ids granted to this viewer (GAP-061: per person, never the account's). */
 export const personAccess = (p: Person | undefined | null): string[] => (Array.isArray(p?.access) ? p!.access : []);
 /** What this viewer may open now: nothing once their grant has ended (phase 3a), even before the scheduler clears it. */
@@ -92,6 +98,8 @@ export interface NdaVersion { version: number; text: string; sha256: string; at:
   /** BP-035: who approved it (missing on a version from before, published by one person). */ approvedBy?: string;
   /** BP-035: current viewers need not accept this version: an acceptance of the version before it still opens documents until it lapses.
    *  Missing: everyone accepts again. */ keep?: boolean }
+/** BP-035: an approved version that waits for its start date; `approvedById`: told when it is withdrawn or replaced. */
+export type NdaNext = NdaVersion & { startsMs: number; approvedById?: string };
 /** The version in force, and the oldest version whose acceptance still opens documents (`since`). */
 export type NdaInForce = NdaVersion & { since: number };
 /** One person's acceptance: the version and the SHA-256 of the wording they accepted, and when it lapses (trust.ndaMonths). An acceptance
@@ -162,7 +170,7 @@ export async function recordNda(t: WsTx, m: { acct: Account; person: Person }, c
 export const sendNdaCopy = async (d: Deps, company: string, rec: NdaRecord, text: string, log: { tenantId: string; actor: string; ip: string }) =>
   (await sendMail(d, rec.email, { t: "trust-nda-copy", company, version: rec.version, at: rec.at, sha256: rec.sha256, ref: rec.id, until: isoDayOf(rec.until), text }, log)).sent;
 export interface Settings { /** phase 3c: the company's NDA versions, oldest first */ nda?: NdaVersion[];
-  /** BP-035: an approved version that starts later (an earlier server reads only `nda`, so it never starts one early) */ ndaNext?: NdaVersion & { startsMs: number };
+  /** BP-035: an approved version that starts later (an earlier server reads only `nda`, so it never starts one early) */ ndaNext?: NdaNext;
   /** BP-035: viewers still have to be emailed about the version in force (settleNda) */ ndaTell?: boolean;
   /** BP-022: the company's own privacy notice (https), shown beside the request form */ privacyUrl?: string; chatbot: boolean; blocked: { domain: string; by: string; at: string }[]; unblocked: Record<string, string>; publicPage?: { on: boolean; name: string; ref: string; since: string; by: string }; sections?: Partial<TrustSections> }
 export interface Chat { id: string; at: string; atMs: number; who: string; whoId: string; q: string; a: string; answered: boolean }
@@ -316,8 +324,14 @@ registerFourEyes("trust.section-controls", { mod: "trust", apply: async (_d, t, 
 
 /* ----- a new version of the NDA (BP-035) ----- */
 const NDA_KIND = "trust.nda";
-/** What a request for new wording carries: `base` is the version it was written against; `starts` the day it starts, or null (on approval). */
-interface NdaAsk { base: number; text: string; sha256: string; again: boolean; starts: string | null }
+/** What a request for new wording carries: `base` is the version it was written against; `starts` the day it starts, or null (on approval);
+ *  `replaces` the approved version that was waiting to start when it was asked for, which its approval discards. */
+interface NdaAsk { base: number; text: string; sha256: string; again: boolean; starts: string | null; replaces: { starts: string; sha256: string } | null }
+const waiting = (n: NdaNext | undefined): NdaAsk["replaces"] => (n ? { starts: isoDayOf(n.startsMs), sha256: n.sha256 } : null);
+/** Tells whoever asked for and whoever approved a version that it will not start (never the person who just did it). */
+const tellNdaDropped = async (t: WsTx, n: NdaNext, how: string) => {
+  for (const id of new Set([n.byId, n.approvedById ?? ""])) if (id && id !== t.actor.id) await t.notify(id, `The NDA version that was to start on ${isoDayOf(n.startsMs)} was ${how} by ${t.actor.name}. It will not start.`, "/ws/trust");
+};
 /** Moves an approved version whose start date has come into the list of versions, once. The caller's `rec` follows. */
 async function startNda(t: WsTx, rec: Rec<Settings>) {
   const s = rec.data; const next = s.ndaNext; if (!next || next.startsMs > t.now) return;
@@ -332,11 +346,14 @@ registerFourEyes(NDA_KIND, { mod: "trust", apply: async (_d, t, a, by) => {
   const rec = await settings(t); await startNda(t, rec);
   const s = rec.data; const cur = ndaCurrent(s, t.now); const p = a.payload as unknown as NdaAsk;
   if (cur.version !== p.base || sha(p.text) !== p.sha256) refuse("The NDA changed after this request was raised. Reject this request and ask for the new wording again.");
+  const was = waiting(s.ndaNext), told = p.replaces ?? null;
+  if (was?.sha256 !== told?.sha256 || was?.starts !== told?.starts) refuse("The version waiting to start changed after this request was raised. Reject this request and ask for the new wording again.");
   const v: NdaVersion = { version: cur.version + 1, text: p.text, sha256: p.sha256, at: isoDayOf(t.now), atMs: t.now, by: a.requestedByName, byId: a.requestedBy, approvedBy: by, ...(p.again === false ? { keep: true } : {}) };
   const startsMs = p.starts ? Date.parse(`${p.starts}T00:00:00Z`) : 0; const later = startsMs > t.now;
   const note = `version ${v.version} (sha256 ${v.sha256.slice(0, 16)}), requested by ${a.requestedByName}, approved by ${by}`;
-  const replaced = s.ndaNext ? `; replaces the one that was to start on ${isoDayOf(s.ndaNext.startsMs)}` : "";
-  if (later) s.ndaNext = { ...v, startsMs }; else { delete s.ndaNext; s.nda = [...(s.nda ?? []), v]; if (!v.keep) s.ndaTell = true; }
+  const replaced = was ? `; replaces the approved version that was to start on ${was.starts} (sha256 ${was.sha256.slice(0, 16)})` : "";
+  if (s.ndaNext) await tellNdaDropped(t, s.ndaNext, "replaced");
+  if (later) s.ndaNext = { ...v, startsMs, approvedById: t.actor.id }; else { delete s.ndaNext; s.nda = [...(s.nda ?? []), v]; if (!v.keep) s.ndaTell = true; }
   await t.update("trust-settings", rec.id, s, rec.version);
   await t.audit(later ? "trust.nda.version.scheduled" : "trust.nda.version.published", `${note}${later ? `, starts on ${p.starts}` : ""}; ${ndaEffect(v, cur.version)}${replaced}`, "Policy");
   await history(t, later ? `NDA version ${v.version} approved, starts on ${p.starts}` : `NDA version ${v.version} published`);
@@ -365,12 +382,14 @@ export async function settleNda(d: Deps, tenantId: string) {
       return { to, version: cur.version, page: rec.data.publicPage, more: !!rec.data.ndaTell };
     });
     if (!out) return;
-    const company = out.page?.name || "A company you work with";
+    const company = await companyName(d, tenantId, out.page);
     for (let i = 0; i < out.to.length; i += 5) await Promise.all(out.to.slice(i, i + 5).map((p) =>
       sendMail(d, p.email, { t: "trust-nda-new", company, version: out.version, link: viewerLink(d, p.key, out.page) }, { tenantId, actor: "System", ip: "system" }).catch(() => undefined)));
     if (!out.more || Date.now() - start > NDA_TELL_MS) return;
   }
 }
+/** The company's name for an email to its viewers: its public page's, or its own when it has no public page (its members). */
+const companyName = async (d: Deps, tenantId: string, page: Settings["publicPage"]) => page?.name || (await d.dir.joinPolicy(tenantId)).company;
 /** Where a viewer opens the Trust Center: the workspace for a member, the public page for a visitor ("" while it is off). */
 const viewerLink = (d: Deps, key: string, page: Settings["publicPage"]) => (key.startsWith("u:") ? `${d.site.origin}/ws/trust` : page?.on ? `${d.site.origin}/trust/${page.ref}` : "");
 
@@ -441,7 +460,7 @@ export function trustRoutes(h: WsHelpers) {
       decisions: reqs.filter((x) => x.status !== "Pending").reverse().map((x) => ({ at: x.decidedAt ?? x.at, who: x.who, resource: grantText(x), decision: x.status, by: x.by ?? "", note: x.note ?? "" })),
       blocked: s.blocked.map((b) => b.domain), chatbot: s.chatbot,
       nda: { version: cur.version, text: cur.text, sha256: cur.sha256, at: cur.at, by: cur.by, approvedBy: cur.approvedBy ?? "",
-        next: s.ndaNext && s.ndaNext.startsMs > t.now ? { version: s.ndaNext.version, starts: isoDayOf(s.ndaNext.startsMs), again: !s.ndaNext.keep, approvedBy: s.ndaNext.approvedBy ?? "" } : null, pending: ndaAsk?.id ?? null,
+        next: s.ndaNext && s.ndaNext.startsMs > t.now ? { version: s.ndaNext.version, starts: isoDayOf(s.ndaNext.startsMs), again: !s.ndaNext.keep, approvedBy: s.ndaNext.approvedBy ?? "", sha256: s.ndaNext.sha256 } : null, pending: ndaAsk?.id ?? null,
         versions: ndaVersions(s, t.now).map((x) => ({ version: x.version, at: x.at, by: x.by, sha256: x.sha256 })).reverse() },
       publicPage: { on: !!s.publicPage?.on, ref: s.publicPage?.ref ?? "", since: s.publicPage?.since ?? "", by: s.publicPage?.by ?? "", pending: pending.find((a) => a.kind === "trust.public-page")?.id ?? null, mail: mailConfigured(d) },
       privacyUrl: privacyHref(s.privacyUrl),
@@ -570,8 +589,8 @@ export function trustRoutes(h: WsHelpers) {
     return ok({ ok: true });
   });
   /** The viewer is emailed that access ended (after it committed). The reason stays in the company's log. */
-  const tellRemoved = (d: Deps, x: { person: Person; page: Settings["publicPage"] }, resource: string, log: { tenantId: string; actor: string; ip: string }) =>
-    sendMail(d, x.person.email, { t: "trust-access-removed", company: x.page?.name || "A company you work with", resource, link: viewerLink(d, x.person.key, x.page) }, log);
+  const tellRemoved = async (d: Deps, x: { person: Person; page: Settings["publicPage"] }, resource: string, log: { tenantId: string; actor: string; ip: string }) =>
+    sendMail(d, x.person.email, { t: "trust-access-removed", company: await companyName(d, log.tenantId, x.page), resource, link: viewerLink(d, x.person.key, x.page) }, log);
   /** BP-037: the lasting NDA records, newest first: one account's, or all of them (what the export is built from). */
   const ndaRecordsOf = async (t: WsTx, accountId?: string) => {
     const out: NdaRecord[] = []; await t.scan<NdaRecord>(NDA_RECORD, accountId ? { accountId } : {}, (b) => { out.push(...b.map((x) => x.data)); }, { batch: 1000 });
@@ -749,12 +768,24 @@ export function trustRoutes(h: WsHelpers) {
     const at = ndaStart(b.starts, t.now); if ("error" in at) invalid(at.error);
     const starts = (at as { starts: number | null }).starts; const again = b.again !== false;
     if ((await pendingOf(t, [NDA_KIND])).length) invalid("A new version is already awaiting approval. It is decided or withdrawn first.");
-    const payload: NdaAsk = { base: cur.version, text, sha256: sha(text), again, starts: starts === null ? null : isoDayOf(starts) };
-    const when = payload.starts ? `starts on ${payload.starts}` : "starts when approved";
+    const payload: NdaAsk = { base: cur.version, text, sha256: sha(text), again, starts: starts === null ? null : isoDayOf(starts), replaces: waiting(s.ndaNext && s.ndaNext.startsMs > t.now ? s.ndaNext : undefined) };
+    const when = `${payload.starts ? `starts on ${payload.starts}` : "starts when approved"}${payload.replaces ? `; replaces the approved version that was to start on ${payload.replaces.starts}` : ""}`;
     await t.request({ kind: NDA_KIND, title: `Publish version ${cur.version + 1} of the Trust Center NDA (${when}; ${again ? "current viewers accept again" : "current acceptances stay valid"})`, subject: "nda", payload: { ...payload }, needs: 1, approverRoles: ["admin", "owner"], forbid: [me.id], ttlMs: 24 * 3600_000 });
     await t.audit("trust.nda.version.requested", `version ${cur.version + 1} (sha256 ${payload.sha256.slice(0, 16)}), ${when}; ${again ? "current viewers accept again" : "current acceptances stay valid until they lapse"}`, "Policy");
     await history(t, `Asked to publish NDA version ${cur.version + 1} (needs a second admin or owner)`);
     return { version: cur.version + 1, pending: true };
+  });
+  /** BP-035: an approved version that has not started is withdrawn at once, with a reason: the wording in force simply stays. `sha256` names
+   *  the version the person saw. Once it has started, only a new version changes the wording. */
+  const withdrawNda = admin(async (_d, t, b) => {
+    const rec = await settings(t); const s = rec.data; const n = s.ndaNext;
+    if (!n || n.startsMs <= t.now) return invalid("No approved version is waiting to start.");
+    if (str(b.sha256, 64) !== n.sha256) throw new WsRefused("The version waiting to start changed since you opened the page. Check it, then try again.", 409);
+    const reason = txt(b.reason, 300); if (reason.length < 10) invalid("Give a reason of at least 10 characters.");
+    delete s.ndaNext; await t.update("trust-settings", rec.id, s, rec.version); const day = isoDayOf(n.startsMs);
+    await t.audit("trust.nda.version.withdrawn", `version ${n.version} (sha256 ${n.sha256.slice(0, 16)}), requested by ${n.by}, approved by ${n.approvedBy}, was to start on ${day}; version ${ndaCurrent(s, t.now).version} stays in force; reason: ${reason}`, "Policy");
+    await history(t, `NDA version ${n.version}, to start on ${day}, withdrawn`); await tellNdaDropped(t, n, "withdrawn");
+    return { version: n.version };
   });
   const subscribe = visitor(async (d, t, _b, _p, me) => {
     if (await t.get("trust-sub", me.id)) invalid("You are already subscribed.");
@@ -788,7 +819,7 @@ export function trustRoutes(h: WsHelpers) {
     "POST ws/trust/privacy-link": privacy,
     "POST ws/trust/blocked-domains": block, "POST ws/trust/blocked-domains/:domain/delete": unblock, "POST ws/trust/chatbot": chatbot, "POST ws/trust/public-page": publicPage, "POST ws/trust/sections": sections,
     "POST ws/trust/resources": publish, "POST ws/trust/resources/:id/visibility": visibility, "POST ws/trust/resources/:id/sensitivity": sensitivity, "POST ws/trust/resources/:id/file": upload,
-    "POST ws/trust/access-requests": requestAccess, "POST ws/trust/nda": nda, "POST ws/trust/nda-terms": ndaTerms, "POST ws/trust/subscriptions": subscribe, "POST ws/trust/subscriptions/cancel": unsubscribe, "POST ws/trust/questions": ask,
+    "POST ws/trust/access-requests": requestAccess, "POST ws/trust/nda": nda, "POST ws/trust/nda-terms": ndaTerms, "POST ws/trust/nda-terms/scheduled/withdraw": withdrawNda, "POST ws/trust/subscriptions": subscribe, "POST ws/trust/subscriptions/cancel": unsubscribe, "POST ws/trust/questions": ask,
   };
 }
 

@@ -29,7 +29,7 @@ import { onCommitted } from "./ws/common";
 import type { Answer } from "./ws/questionnaires";
 import { WsConflict, WsRefused, cursorOf, type Actor, type Rec, type ScanCursor, type WsTx } from "./ws/store";
 import { logFailure, logSecurityEvent } from "./errors";
-import { accountFor, accountsOf, acceptNda, activity, liveAccess, ndaCurrent, ndaOk, recordNda, sendNdaCopy, trustStamp, visitorSignedOut, blockedBy, botAnswer, labelOf, NDA_RECORD, NEEDS_PERSON, pageView, settings, visitorKey, type Chat, type Resource, type Settings, type TrustRequest } from "./ws/trust";
+import { accountFor, accountsOf, acceptNda, activity, liveAccess, ndaCurrent, ndaOk, recordNda, sendNdaCopy, trustStamp, visitorSignedOut, visitorStamp, blockedBy, botAnswer, labelOf, NDA_RECORD, NEEDS_PERSON, pageView, settings, visitorKey, type Chat, type Resource, type Settings, type TrustRequest } from "./ws/trust";
 import { isNdaDoc, NDA_DOCS, sectionsOf, statedIdentity } from "@/lib/trustSections";
 import { companyClosing } from "./closing";
 import { FILE_AS, type FileAs } from "@/lib/fileAccess";
@@ -177,7 +177,7 @@ const docFile = guard(async (d, r) => {
       if (!mine || !liveAccess(mine.person, t.now).includes(x.id)) bad(NO_DOC, 404); // GAP-061: granted to this visitor; phase 3a: until it ends
       if (!x.file) bad("No file has been attached to this document yet.", 404);
       if (!ndaOk(mine!.person, ndaCurrent((await settings(t)).data, t.now), t.now)) bad("Accept the NDA first.", 403); // phase 3c
-      stamp = trustStamp(x, mine!.person, { name: mine!.person.stated?.name ?? "", email: me.email, org: mine!.person.stated?.org || mine!.acct.company }, tier); // phase 3b
+      stamp = trustStamp(x, mine!.person, visitorStamp(mine!, me.email), tier); // phase 3b
     }
     if (!x.file) bad("No file has been attached to this document yet.", 404);
     return serveFile(d, r, t, { surface: "trust-public", recordId: rec.id, recordVersion: rec.version, fileId: rec.id, name: x.file!.name, path: x.file!.path, sha256: x.file!.sha256, cat: "Policy",

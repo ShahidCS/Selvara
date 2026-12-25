@@ -76,7 +76,7 @@ async function factsOf(t: WsTx, a: ApprovalRow): Promise<{ facts: RequestFact[];
     case "trust.public-page": return { facts: fact("Public page", `/trust/${s(p.ref)}`) };
     case "trust.nda": { // BP-035: the change against the wording in force
       const cur = ndaCurrent((await record<Settings>("trust-settings", "settings")) ?? {}, t.now);
-      return { facts: [...fact("Version", s(Number(p.base) + 1), s(cur.version)), ...fact("Starts", s(p.starts) || "When approved"), ...fact("Current viewers", p.again === false ? "Their acceptance stays valid until it lapses" : "Must accept again"), ...fact("Wording", s(p.text), cur.text)] };
+      return { facts: [...fact("Version", s(Number(p.base) + 1), s(cur.version)), ...fact("Starts", s(p.starts) || "When approved"), ...fact("Replaces", s((p.replaces as { starts?: unknown } | null)?.starts) && `The approved version that was to start on ${s((p.replaces as { starts?: unknown }).starts)}`), ...fact("Current viewers", p.again === false ? "Their acceptance stays valid until it lapses" : "Must accept again"), ...fact("Wording", s(p.text), cur.text)] };
     }
     case "q.send": {
       const q = await record<Questionnaire>("questionnaire", p.qid); if (!q) return { facts: [] };

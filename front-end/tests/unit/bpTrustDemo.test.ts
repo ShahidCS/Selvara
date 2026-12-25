@@ -39,6 +39,7 @@ describe("shared parts", () => {
   });
   it("the NDA approver reads each changed line in words, the start date and whether viewers accept again", () => {
     const html = renderToStaticMarkup(createElement(NdaReview, { current: { version: 1, text: "Same\nOld line" }, payload: { text: "Same\nNew line", starts: "2027-01-05", again: false } }));
-    expect(html).toContain("Added: </span>New line"); expect(html).toContain("Removed: </span>Old line"); expect(html).toContain("Starts on 2027-01-05"); expect(html).toContain("Current acceptances stay valid"); expect(html).toContain("1 added, 1 removed");
+    expect(html).toContain("Added: </span>New line"); expect(html).toContain("Removed: </span>Old line"); expect(html).toContain("Starts on 2027-01-05"); expect(html).toContain("Current acceptances stay valid"); expect(html).toContain("1 added, 1 removed"); expect(html).not.toContain("replaces the approved version");
+    expect(renderToStaticMarkup(createElement(NdaReview, { current: { version: 1, text: "Same" }, payload: { text: "New", replaces: { starts: "2027-01-10", sha256: "x" } } }))).toContain("replaces the approved version that was to start on 2027-01-10"); // the approver is told
   });
 });

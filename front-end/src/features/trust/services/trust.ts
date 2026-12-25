@@ -266,6 +266,8 @@ export const uploadResourceFile = (i: number, file: File) => wsUpload<{ name: st
 export const acceptNda = (version: number) => wsPost<{ ok: boolean; /** BP-037: a copy of the terms was emailed to them */ copied?: boolean }>("/ws/trust/nda", { version });
 /** BP-035: asks for a new version of the company's NDA (admins and owners); a different admin or owner approves it. */
 export const publishNda = (text: string, again: boolean, starts: string) => wsPost<{ version: number; pending: boolean }>("/ws/trust/nda-terms", { text, again, starts });
+/** BP-035: withdraws an approved version that has not started, with a reason; the wording in force stays. */
+export const withdrawNda = (sha256: string, reason: string) => wsPost<{ version: number }>("/ws/trust/nda-terms/scheduled/withdraw", { sha256, reason });
 /** BP-037: the lasting records of one account's NDA acceptances (admins and owners). */
 export interface NdaRecordRow { id: string; email: string; name: string; org: string; version: number; sha256: string; at: string; until: string; ip: string; basis: string }
 export const ndaRecords = (accountId: string) => apiFetch<{ records: NdaRecordRow[] }>(`/ws/trust/accounts/${enc(accountId)}/nda-records`);
