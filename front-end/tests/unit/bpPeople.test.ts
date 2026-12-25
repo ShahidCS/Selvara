@@ -10,7 +10,7 @@ import { MemoryFileStore } from "@/server/ws/files";
 import { runTick } from "@/server/scheduler";
 import type { Deps } from "@/server/types";
 import { totpAt } from "@/lib/totp";
-import { contractorBlock, contractorState } from "@/lib/contractors";
+import { contractorBlock, contractorState, CONTRACTOR_IS_MEMBER, SPONSOR_MSG } from "@/lib/contractors";
 import { suspendBlock } from "@/lib/suspension";
 
 /* BP-017 (contractor details), BP-019 (offboarding covers all the work a person holds) and BP-028 (Suspend and Resume) through `handle`, against
@@ -229,6 +229,18 @@ describe("BP-019: offboarding covers the rest of the work a person holds", () =>
   });
 });
 
+describe("BP-028: who sees why", () => {
+  it("only company admins read the reason of a suspension on People, not a Process Owner or an Internal Auditor", async () => {
+    const { jordan, priya } = await team(); const owen = await member("owen@acme.example", "owner", "Owen Hart"); const ivy = await member("ivy@acme.example", "analyst", "Ivy Cole");
+    dir.memberships.find((m) => m.userId === ivy.id)!.duties = ["internal_auditor"];
+    await suspend(priya.id, jordan.cookie);
+    for (const x of [owen, ivy]) {
+      const r = await call("GET", "ws/data/people", {}, x.cookie); expect(r.status).toBe(200); expect(JSON.stringify(r.body)).not.toContain(WHY);
+      expect(body<{ people: Row[] }>(r).people.find((p) => p.id === priya.id)!.suspended).toEqual({ at: expect.any(Number) });
+    }
+  });
+});
+
 describe("BP-017: contractors", () => {
   const good = (sponsorId: string, x: object = {}) => ({ name: "Grace Lin", role: "GRC Lead", dept: "External", email: "Grace@partner.example", company: "Partner Consulting", sponsorId, endDate: isoDay(clock + 60 * DAY), ...x });
   const add = (b: object, cookie: string) => call("POST", "ws/people/contractors", b as Record<string, unknown>, cookie);
@@ -247,6 +259,19 @@ describe("BP-017: contractors", () => {
     expect((await add(good(priya.id), jordan.cookie)).status).toBe(409); // an active contractor's address
     expect(told(priya.id).some((x) => /^You are the sponsor of the contractor Grace Lin/.test(x))).toBe(true);
     expect((await add(good(priya.id, { email: "other@partner.example" }), priya.cookie)).status).toBe(403);
+  });
+  it("a sponsor is one of the company's own people, not an outside role", async () => {
+    const { jordan, priya } = await team();
+    for (const role of ["auditor", "vendor", "viewer"]) { const x = await member(`${role}@outside.example`, role, `Outside ${role}`); expect(err(await add(good(x.id), jordan.cookie))).toEqual([400, SPONSOR_MSG]); }
+    expect((await add(good(priya.id), jordan.cookie)).status).toBe(200);
+  });
+  it("a record whose address now belongs to a member can still be extended; one being completed says what to do", async () => {
+    const { jordan, priya } = await team(); const at = (id: string, x: object) => call("POST", `ws/people/contractors/${id}`, good(priya.id, x) as Record<string, unknown>, jordan.cookie);
+    const base = { role: "x", dept: "x", contractor: true, addedBy: "x", addedAt: 1 };
+    await put("contractor", "PP-1", { id: "PP-1", name: "Priya Nair", ...base, email: "priya@acme.example", company: "Partner", sponsorId: jordan.id, sponsor: "Jordan Avery", endDate: isoDay(clock) });
+    await put("contractor", "PP-2", { id: "PP-2", name: "Casey Morgan", ...base });
+    expect((await at("PP-1", { email: "priya@acme.example" })).status).toBe(200);
+    expect(err(await at("PP-2", { email: "casey@acme.example" }))).toEqual([409, CONTRACTOR_IS_MEMBER]);
   });
   it("a contractor added before is shown as missing details and can be completed, extended and offboarded", async () => {
     const { jordan, priya } = await team();
@@ -269,8 +294,10 @@ describe("BP-017: contractors", () => {
     const mine = (id: string) => told(id).filter((x) => x.startsWith("Sam Old's engagement"));
     await run(5); expect(mine(priya.id)).toHaveLength(0);
     await run(6); await run(7); expect(mine(priya.id)).toEqual([expect.stringContaining("ends on")]);
+    expect(store.notices.find((n) => n.userId === priya.id && n.text.startsWith("Sam Old"))!.link ?? null).toBeNull(); // a Member cannot open People
     await run(20); expect(mine(priya.id)).toHaveLength(2); expect(mine(jordan.id)).toHaveLength(0);
     await run(21); await run(22); expect(mine(priya.id)).toHaveLength(3); expect(mine(jordan.id)).toEqual([expect.stringContaining("still active")]);
+    expect(store.notices.find((n) => n.userId === jordan.id && n.text.startsWith("Sam Old"))!.link).toBe("/ws/people/PP-1");
     expect(contractorState((await get("contractor", "PP-1"))!, isoDay(clock)).ended).toBe(true);
   });
 });

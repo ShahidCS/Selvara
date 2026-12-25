@@ -428,6 +428,20 @@ describe("SCIM Groups and role mapping (/api/scim/v2/Groups)", () => {
     expect((await scim("PATCH", `Users/${a}`, token, { schemas: [SCIM_PATCH], Operations: [{ op: "Replace", path: "active", value: "True" }] })).status).toBe(200);
     expect(await roleOf(a)).toBe("analyst");
   });
+  it("BP-028: a group left during a suspension takes its role away when the person is resumed, directly or through a second admin", async () => {
+    const { jordan, casey, token } = await ready(); const why = { reason: "Unusual sign-ins are being checked" };
+    for (const role of ["analyst", "owner"]) {
+      const a = body<{ id: string }>(await scim("POST", "Users", token, newUser(`${role}.stone@acme-sso.example`))).id;
+      const g = body<{ id: string }>(await scim("POST", "Groups", token, groupBody(`Group ${role}`, [a]))).id;
+      await mapGroup(jordan.cookie, casey.cookie, g, role); expect(await roleOf(a)).toBe(role);
+      expect((await call("POST", `ws/members/${a}/suspend`, why, jordan.cookie)).status).toBe(200);
+      await scim("PATCH", `Groups/${g}`, token, { schemas: [SCIM_PATCH], Operations: [{ op: "remove", path: "members" }] });
+      expect(await memberOf(a)).toMatchObject({ role, status: "Suspended" });
+      const r = await call("POST", `ws/members/${a}/resume`, why, jordan.cookie);
+      if (role === "owner") { expect(r.status).toBe(202); expect((await call("POST", `team/approvals/${body<{ id: string }>(r).id}/approve`, why, casey.cookie)).status).toBeLessThan(300); }
+      expect(await memberOf(a)).toMatchObject({ role: "employee", status: "Active" });
+    }
+  });
   it("gives a mapping's duties: one that decides nothing at once, a deciding one through a held change and a second admin", async () => {
     const { jordan, casey, token } = await ready();
     const riley = await member("riley@acme-sso.example", "admin", "Riley Park");

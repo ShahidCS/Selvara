@@ -14,6 +14,8 @@ import { SECURITY_PATH } from "@/lib/accountSections";
 import { ApiError } from "@/services/http";
 import { confirmStepUp, stepUpOptions, type StepUpOptions } from "@/services/exports";
 
+/** For someone signed in with single sign-on, whose Selvara password may never have been set. */
+export const SSO_NO_PASSWORD = "Never set a Selvara password? Sign out and choose Forgot password on the sign-in page: it asks for a code from your app. Or add a passkey under Your account › Security within 5 minutes of signing in.";
 /** What the prompt says for one kind of action: why it asks, the demonstration code's line, and the confirm button. */
 export interface StepUpCopy { intro: string; demo: string; confirm: string }
 export const EXPORT_STEP_UP_COPY: StepUpCopy = {
@@ -48,9 +50,26 @@ export const ACCESS_STEP_UP_COPY: StepUpCopy = {
   demo: "Demo accounts have no authenticator app. Your code for this change:", confirm: "Confirm and continue",
 };
 
+type FootOf = (p: { children: ReactNode }) => ReactNode;
+/** While the ways to confirm load, when they could not be loaded, and when the person has none: each can be cancelled from the screen, so
+ *  what was typed underneath is kept. */
+export function StepUpNotice({ state, text, cancel, again, Foot }: { state: "loading" | "failed" | "no-factor"; text: string; cancel: () => void; again: () => void; Foot: FootOf }) {
+  return (
+    <div data-testid={`step-up-${state}`}>
+      {state === "loading" ? <p role="status" style={{ color: "var(--muted)", margin: 0 }}>{text}</p>
+        : state === "failed" ? <p className="errmsg errmsg-inherit" role="alert" style={{ margin: 0 }}><Icon name="alert" /><span>{text}</span></p>
+        : <p role="alert" style={{ margin: 0 }}>{text}</p>}
+      <Foot>
+        <button type="button" className="btn btn-secondary" onClick={cancel}>Cancel</button>
+        {state === "failed" ? <button type="button" className="btn btn-primary" data-focus onClick={again}>Try again</button> : null}
+        {state === "no-factor" ? <Link className="btn btn-primary" href={SECURITY_PATH} data-focus onClick={cancel}>Go to Your account › Security</Link> : null}
+      </Foot>
+    </div>
+  );
+}
 /** `Foot`: where the buttons go; the dialog's fixed footer, or (StepUp.tsx IdentityHost, over an open dialog) the end of the form. */
-export function StepUpForm({ purpose, copy, done, gone, Foot = LayerFoot }: { purpose: string; copy: StepUpCopy; done: (token: string | null) => void; gone: () => void; Foot?: (p: { children: ReactNode }) => ReactNode }) {
-  const [opt, setOpt] = useState<StepUpOptions | null>(null); const [noFactor, setNoFactor] = useState(""); const [loadErr, setLoadErr] = useState("");
+export function StepUpForm({ purpose, copy, done, gone, Foot = LayerFoot }: { purpose: string; copy: StepUpCopy; done: (token: string | null) => void; gone: () => void; Foot?: FootOf }) {
+  const [opt, setOpt] = useState<StepUpOptions | null>(null); const [noFactor, setNoFactor] = useState(""); const [loadErr, setLoadErr] = useState(""); const [tries, setTries] = useState(0);
   const [pw, setPw] = useState(""); const [code, setCode] = useState(""); const [err, setErr] = useState(""); const [busy, setBusy] = useState(false);
   const goneRef = useRef(gone); goneRef.current = gone; // eslint-disable-line react-hooks/refs -- the latest callback for the unmount below
   // closed with Escape or the close icon: the action is cancelled. WS1: only once it is really gone; React's development mode mounts, unmounts
@@ -64,7 +83,7 @@ export function StepUpForm({ purpose, copy, done, gone, Foot = LayerFoot }: { pu
       if (e instanceof ApiError && e.code === STEP_UP_NO_FACTOR) setNoFactor(e.message || STEP_UP_NO_FACTOR_MSG); else setLoadErr(apiMessage(e, "Could not start the confirmation."));
     });
     return () => { on = false; };
-  }, [purpose]);
+  }, [purpose, tries]);
   const demo = !!opt?.demoCode;
   const withCode = async (e: React.FormEvent) => {
     e.preventDefault(); if (busy) return;
@@ -79,21 +98,15 @@ export function StepUpForm({ purpose, copy, done, gone, Foot = LayerFoot }: { pu
     try { const assertion = await getAssertion({ challenge: opt.challenge, rpId: opt.rpId, allow: opt.allow ?? [] }); done(await confirmStepUp(purpose, { method: "passkey", assertion })); }
     catch (x) { setErr(x instanceof ApiError ? apiMessage(x, "Your passkey could not be verified. Try again.") : "Your passkey could not be used. Try again, or use your authenticator app."); setBusy(false); void stepUpOptions(purpose).then(setOpt, () => undefined); }
   };
-  if (noFactor) return (
-    <div data-testid="step-up-no-factor">
-      <p role="alert" style={{ margin: 0 }}>{noFactor}</p>
-      <Foot><Link className="btn btn-primary" href={SECURITY_PATH} data-focus onClick={() => done(null)}>Go to Your account › Security</Link></Foot>
-    </div>
-  );
-  if (loadErr) return <p className="errmsg errmsg-inherit" role="alert" style={{ margin: 0 }}><Icon name="alert" /><span>{loadErr}</span></p>;
-  if (!opt) return <p style={{ color: "var(--muted)", margin: 0 }}>Preparing the confirmation…</p>;
+  if (!opt) return <StepUpNotice state={noFactor ? "no-factor" : loadErr ? "failed" : "loading"} text={noFactor || loadErr || "Preparing the confirmation…"} cancel={() => done(null)} again={() => { setLoadErr(""); setTries((n) => n + 1); }} Foot={Foot} />;
   return (
     <form onSubmit={withCode} noValidate data-testid="step-up">
       <p style={{ margin: "0 0 12px", lineHeight: "var(--type-body-md-lh)" }}>{copy.intro}</p>
       {demo ? <DemoCodeNotice heading="Demo account." statement={copy.demo} code={opt.demoCode!} /> : null}
       {opt.totp ? (
         <>
-          {!demo ? <div className="field"><label htmlFor="su-x-pw">Password</label><input className="input" id="su-x-pw" type="password" autoComplete="current-password" value={pw} onChange={(e) => { setPw(e.target.value); setErr(""); }} /></div> : null}
+          {!demo ? <div className="field"><label htmlFor="su-x-pw">Password</label><input className="input" id="su-x-pw" type="password" autoComplete="current-password" value={pw} onChange={(e) => { setPw(e.target.value); setErr(""); }} aria-describedby={opt.sso ? "su-x-sso" : undefined} /></div> : null}
+          {opt.sso && !demo ? <p className="field help" id="su-x-sso">{SSO_NO_PASSWORD}</p> : null}
           <div className="field"><label htmlFor="su-x-code">Authentication code</label><input className="input" id="su-x-code" inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={code}
             onChange={(e) => { setCode(e.target.value.replace(/\D/g, "")); setErr(""); }} aria-invalid={!!err} aria-describedby="su-x-err" data-focus /></div>
         </>

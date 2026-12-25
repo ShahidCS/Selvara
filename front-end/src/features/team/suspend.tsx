@@ -4,9 +4,10 @@ import type { LayerApi } from "@/components/shell/LayerProvider";
 import { REASON_MIN } from "@/lib/rules";
 import { resumeMember, suspendMember } from "@/services/team";
 
-export function openSuspend(L: LayerApi, m: { id: string; name: string }) {
+/** `lastOther`: suspending this person leaves the signed-in admin alone, and resuming a privileged person needs a second admin. */
+export function openSuspend(L: LayerApi, m: { id: string; name: string; lastOther?: boolean }) {
   askReason(L, { title: `Suspend ${m.name}`, label: "Reason", confirm: "Suspend member", danger: true, min: REASON_MIN,
-    intro: <>They are signed out of this company now and cannot sign in to it until they are resumed. Their API keys and AI agents stop, and delegations to and from them end. Their role, work and other companies do not change; extra duties and the deputy role end and are given again if still needed.</>,
+    intro: <>They are signed out of this company now and cannot sign in to it until they are resumed. Their API keys and AI agents stop, and delegations to and from them end. Their role, work and other companies do not change; extra duties and the deputy role end and are given again if still needed.{m.lastOther ? <> <b>You would be the only active admin.</b> Resuming {m.name} needs a second admin, so you would have to appoint another one first.</> : null}</>,
     run: async (reason) => { await suspendMember(m.id, reason); return `${m.name} is suspended`; } });
 }
 export function openResume(L: LayerApi, m: { id: string; name: string; reason?: string }) {

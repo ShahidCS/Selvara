@@ -1,7 +1,7 @@
 import { Chip, Empty, Icon, Page, StatusChip, Table } from "@/components/ui";
 import { useLayer } from "@/hooks/useLayer";
 import { useApp, useData } from "@/lib/store";
-import { sodReason } from "@/lib/sod";
+import { hasRole, sodReason } from "@/lib/sod";
 import * as svc from "@/services/people";
 import { contractorState } from "@/lib/contractors";
 import { ContractorDetailsForm, today } from "./ContractorFields";
@@ -22,7 +22,8 @@ const Row = ({ k, v, ok }: { k: string; v: string; ok: boolean }) => (
 export function PersonDetail({ id }: { id: string }) {
   useData();
   const L = useLayer(); const resetMfa = useResetMfa();
-  const canAct = svc.canManagePeople(useApp((s) => s.role));
+  const role = useApp((s) => s.role); const canAct = svc.canManagePeople(role);
+  const seesWhy = hasRole(role, "admin"); // why someone is suspended is for company admins; the server sends it to nobody else
   const back = { href: "/ws/people", label: "People" };
   const found = svc.findPerson(id);
   if (!found) return <Page title="Person not found" back={back}><Empty icon="people" title="No such person">This person is not in the workforce list. They may have been offboarded, or the link may be wrong.</Empty></Page>;
@@ -63,7 +64,7 @@ export function PersonDetail({ id }: { id: string }) {
           </div>
           <aside className="rec-side">
             <div className="card"><div className="c-head"><h2>Details</h2></div><div className="c-body">
-              <dl className="meta-grid"><dt>Role</dt><dd>{p.role}</dd><dt>Department</dt><dd>{p.dept}</dd><dt>Employment</dt><dd>{p.employment}</dd><dt>MFA</dt><dd>{p.mfa ? "Enrolled" : "Not enrolled"}</dd><dt>Device</dt><dd>{p.device}</dd>{k ? <><dt>Work email</dt><dd>{k.email || "Missing"}</dd><dt>Company</dt><dd>{k.company || "Missing"}</dd><dt>Sponsor</dt><dd>{k.sponsor || "Missing"}</dd><dt>End date</dt><dd>{k.endDate || "Missing"}</dd></> : null}{p.suspended ? <><dt>Suspended</dt><dd>Since {new Date(p.suspended.at).toISOString().slice(0, 10)}: {p.suspended.reason}. A company admin resumes them in Team &amp; Rules.</dd></> : null}</dl>
+              <dl className="meta-grid"><dt>Role</dt><dd>{p.role}</dd><dt>Department</dt><dd>{p.dept}</dd><dt>Employment</dt><dd>{p.employment}</dd><dt>MFA</dt><dd>{p.mfa ? "Enrolled" : "Not enrolled"}</dd><dt>Device</dt><dd>{p.device}</dd>{k ? <><dt>Work email</dt><dd>{k.email || "Missing"}</dd><dt>Company</dt><dd>{k.company || "Missing"}</dd><dt>Sponsor</dt><dd>{k.sponsor || "Missing"}</dd><dt>End date</dt><dd>{k.endDate || "Missing"}</dd></> : null}{p.suspended ? <><dt>Suspended</dt><dd>Since {new Date(p.suspended.at).toISOString().slice(0, 10)}{seesWhy && p.suspended.reason ? `: ${p.suspended.reason}` : ""}. A company admin resumes them in Team &amp; Rules.</dd></> : null}</dl>
               {canAct ? (roleWhy || self || selfOff || !canReset ? <ul className="field help" role="note" style={{ margin: "8px 0 0", paddingLeft: 18 }}>
                 {roleWhy || self || !canReset ? <li>Reset MFA: {roleWhy || self || noMfa}</li> : null}
                 {selfOff ? <li>Offboard: {selfOff}</li> : null}

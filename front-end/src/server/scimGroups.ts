@@ -154,6 +154,12 @@ export async function syncRoles(d: Deps, a: Actor, userIds: readonly string[], m
   });
   return { changed, held: apply.heldN };
 }
+/** BP-028: groups changed while a member was suspended are applied when they are resumed (syncRoles reads active members only), so a role the
+ *  identity provider took away meanwhile does not come back. Nothing to do for someone the identity provider does not manage. */
+export async function syncAfterResume(d: Deps, tenantId: string, ip: string, userId: string, by: string): Promise<void> {
+  const a: Actor = { id: "", name: "SCIM group mapping (after a suspension)", role: "system", tenantId, ip };
+  if (await d.ws.tx(a, d.now(), (t) => t.get("scim-user", userId))) await syncRoles(d, a, [userId], "mapping", 0, `resumed by ${by}`);
+}
 const dutyLabel = (x: unknown) => (isDuty(x) ? DUTY_LABEL[x] : String(x ?? ""));
 
 /* ---------------- mappings (Team & Rules › Provisioning) ---------------- */

@@ -72,10 +72,11 @@ async function record(t: WsTx, c: Connection, out: SyncOut | null, error: Provid
   if (out && LEAVERS.includes(c.provider)) { // people who left the company in Selvara and are still active in the provider
     // an erased person's address is a placeholder (migration 0015): they cannot be looked for, so they are not counted as checked
     // BP-017: contractors who left count too; someone who is a member or an active contractor (again) is not looked for
-    const former = await t.find<ContractorLeft>(CONTRACTOR_LEFT, {}, { limit: LEAVERS_MAX }); const again = new Set<string>();
-    const emails = [...new Set([...people.left.emails, ...former.map((x) => x.data.email)].map((e) => e.toLowerCase()))].filter((e) => !people.members.has(e));
+    const former: string[] = []; const again = new Set<string>();
+    await t.scan<ContractorLeft>(CONTRACTOR_LEFT, {}, (b) => { former.push(...b.map((x) => x.data.email)); return former.length <= LEAVERS_MAX; }, { batch: 1000, order: "desc" });
+    const emails = [...new Set([...people.left.emails, ...former].map((e) => e.toLowerCase()))].filter((e) => !people.members.has(e));
     await t.scan<Contractor>("contractor", {}, (b) => { for (const x of b) if (x.data.email) again.add(x.data.email); });
-    const cut = people.left.cut || former.length >= LEAVERS_MAX;
+    const cut = people.left.cut || former.length > LEAVERS_MAX;
     const gone = new Set(emails.filter((e) => !e.endsWith("@erased.invalid") && !again.has(e)));
     const still = out.accounts.filter((a) => a.status === "Active" && a.email && gone.has(a.email));
     // BP-008: a Pass needs at least one leaver looked for in the whole directory; with none to look for, nothing was checked

@@ -24,7 +24,7 @@ export function IdentityHost() {
     const before = document.activeElement as HTMLElement | null;
     // the form's first field appears once the ways to confirm are known; until then the dialog itself holds the focus
     box.current?.focus();
-    const seen = new MutationObserver(() => { const f = box.current?.querySelector<HTMLElement>("input,[data-focus]"); if (f && document.activeElement === box.current) f.focus(); });
+    const seen = new MutationObserver(() => { const f = box.current?.querySelector<HTMLElement>("input,[data-focus]"); if (f && (document.activeElement === box.current || document.activeElement === document.body)) f.focus(); });
     if (box.current) seen.observe(box.current, { childList: true, subtree: true });
     // before the dialog underneath (LayerProvider) sees them: Escape cancels only this prompt, and Tab stays in it
     const onKey = (e: KeyboardEvent) => {

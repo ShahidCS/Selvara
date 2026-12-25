@@ -2,7 +2,7 @@
 import { useState } from "react";
 import { Icon, Listbox } from "@/components/ui";
 import { useLayer, LayerFoot } from "@/hooks/useLayer";
-import { contractorBlock, type ContractorDetails, type ContractorField } from "@/lib/contractors";
+import { canSponsor, contractorBlock, type ContractorDetails, type ContractorField } from "@/lib/contractors";
 import { DATA } from "@/lib/data";
 import { API_ON } from "@/lib/rbac";
 import { sodMessage } from "@/lib/approvalFlow";
@@ -22,7 +22,7 @@ export function checkDetails(v: ContractorDetails): DetailError {
 const Req = () => <span style={{ color: "var(--bad-ink)" }}>*</span>;
 
 export function ContractorFields({ v, set, err }: { v: ContractorDetails; set: (p: Partial<ContractorDetails>) => void; err: DetailError }) {
-  const people: { id: string; name: string }[] = API_ON ? wsMeta.get().members : DATA.people.filter((p) => !p.contractor && !p.suspended);
+  const people: { id: string; name: string }[] = API_ON ? wsMeta.get().members.filter((m) => canSponsor(m.role)) : svc.demoSponsors();
   const vendors: { id?: string; name: string }[] = DATA.vendors.filter((x: { id?: string }) => x.id);
   const bad = (f: ContractorField) => (err?.field === f ? { "aria-invalid": true as const, "aria-describedby": "pc-derr" } : {});
   const msg = (f: ContractorField) => (err?.field === f ? <p className="errmsg" id="pc-derr" role="alert" style={{ margin: "4px 0 0" }}><Icon name="alert" /><span>{err.msg}</span></p> : null);

@@ -345,6 +345,21 @@ describe("reference review part 3: pause all agents and prefill (server)", () =>
     // an employee cannot pause all (no access to the module)
     expect((await call("POST", "ws/assistant/agents/pause-all", { reason: "Trying without access here" }, t.priya.cookie)).status).toBe(403);
   });
+  it("BP-028: masks a suspended member's name in what is sent to the model: a form, a question and an agent run", async () => {
+    const t = await team(); await turnAiOn(t); const text = "Service owner: Priya Nair";
+    expect((await call("POST", `ws/members/${t.priya.id}/suspend`, { reason: "Unusual sign-ins are being checked" }, t.jordan.cookie)).status).toBe(200);
+    const n0 = asked.length;
+    expect(body<{ blocked: boolean }>(await call("POST", "ws/assistant/prefill", { form: "vendor", text }, t.jordan.cookie)).blocked).toBe(true);
+    expect(body<{ blocked: boolean }>(await call("POST", "ws/assistant/ask", { question: `Who replaces ${text}?` }, t.jordan.cookie)).blocked).toBe(true);
+    await call("POST", "ws/risks", { title: "Laptop of Priya Nair without encryption", ownerId: t.owen.id, l: 4, i: 4, rl: 4, ri: 4 }, t.jordan.cookie);
+    const ag = body<{ id: string }>(await call("POST", "ws/assistant/agents", { name: "Risk nudger", trigger: "Risk updated", runsAs: "Read-only" }, t.jordan.cookie));
+    await four(t.casey.cookie, pending((await adata(t.jordan.cookie)).approvals, "assistant.agent.enable").id, "approve");
+    await call("POST", "ws/assistant/mcp/workspace-read/toggle", {}, t.jordan.cookie);
+    await four(t.casey.cookie, pending((await adata(t.jordan.cookie)).approvals, "assistant.mcp.grant").id, "approve");
+    expect((await call("POST", `ws/assistant/agents/${ag.id}/run`, {}, t.jordan.cookie)).status).toBe(200);
+    expect((await adata(t.jordan.cookie)).runs[0]).toMatchObject({ decision: "Blocked" });
+    expect(asked.length).toBe(n0);
+  });
   it("fills a form from a document's text through the PII blocker, keeps only values that fit the fields, and logs no values", async () => {
     const t = await team();
     const pf = (b: Record<string, unknown>, c = t.jordan.cookie) => call("POST", "ws/assistant/prefill", b, c);

@@ -9,7 +9,7 @@ import { CUSTOMERS } from "@/lib/platform";
 import { ApiTeam } from "./ApiTeam";
 import { useEffect } from "react";
 import { sodMessage, settle } from "@/lib/approvalFlow";
-import { demoDesignation, memberRole } from "@/lib/teamRoles";
+import { ADMIN_ROLE, adminCount, demoDesignation, isPrivilegedRoleName, memberRole } from "@/lib/teamRoles";
 import { DESIGNATION_LABEL } from "@/lib/rules";
 import { sodReason } from "@/lib/sod";
 import { PendingApprovals } from "@/features/mfa";
@@ -73,7 +73,7 @@ function TeamTabs() {
       ? <span style={{ color: "var(--muted)", fontSize: "var(--type-caption-size)", whiteSpace: "nowrap" }}>You<span className="vh">: another admin changes your role</span></span>
       : p.suspended ? <RowActions of={p.name} actions={[{ label: "Resume", icon: "play", name: `Resume: ${p.name}`, run: () => openResume(L, { id: p.id, name: p.name, reason: p.suspended.reason }) }]} />
       : <RowActions of={p.name} actions={[{ label: "Change role", icon: "access", name: `Change role of ${p.name}`, run: () => L.openModal("Change role", (close) => <ChangeRoleForm personId={p.id} close={close} />) },
-        { label: "Suspend", icon: "pause", name: `Suspend: ${p.name}`, whyNot: demoDesignation(p) === "owner" ? "The Company Owner cannot be suspended. Transfer the role first." : null, run: () => openSuspend(L, p) }]} />) : null) },
+        { label: "Suspend", icon: "pause", name: `Suspend: ${p.name}`, whyNot: demoDesignation(p) === "owner" ? "The Company Owner cannot be suspended. Transfer the role first." : null, run: () => openSuspend(L, { id: p.id, name: p.name, lastOther: isPrivilegedRoleName(memberRole(p)) && adminCount() - (memberRole(p) === ADMIN_ROLE ? 1 : 0) <= 1 }) }]} />) : null) },
   ];
   const spaces: [string, string][] = [["ws", "Company"], ["admin", "Admin Console"]];
   return (

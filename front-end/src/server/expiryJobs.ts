@@ -99,6 +99,7 @@ export async function suspendedMembers(t: WsTx, c: ExpiryCtx): Promise<number> {
 export async function contractorEnds(t: WsTx, c: ExpiryCtx): Promise<number> {
   const due: Contractor[] = []; const today = day(t.now); const soon = day(t.now + CONTRACTOR_NOTICE_DAYS * DAY); let n = 0;
   await t.scan<Contractor>("contractor", {}, (b) => { due.push(...b.map((x) => x.data).filter((x) => x.endDate && x.endDate <= soon)); }, { batch: 1000 });
+  const opens = new Set(c.members.filter((m) => m.role === "admin" || m.role === "owner").map((m) => m.id)); // who can open People
   for (const x of due) {
     const stage = x.endDate! < today ? "after" : x.endDate === today ? "day" : "soon";
     if (!(await once(t, `contractor:${x.id}:${x.endDate}:${stage}`))) continue;
@@ -107,7 +108,7 @@ export async function contractorEnds(t: WsTx, c: ExpiryCtx): Promise<number> {
       : stage === "day" ? `${x.name}'s engagement (${x.company}) ends today. Offboard them, or ask an admin or owner to set a new end date.`
       : `${x.name}'s engagement (${x.company}) ended on ${x.endDate} and they are still active. Offboard them, or set a new end date.`;
     const to = new Set([x.sponsorId, ...(stage === "after" ? admins(c).map((a) => a.id) : [])]);
-    for (const id of to) if (id) await t.notify(id, text, link);
+    for (const id of to) if (id) await t.notify(id, text, opens.has(id) ? link : undefined);
     await t.audit(`contractor.end.${stage === "after" ? "passed" : "reminder"}`, `${x.name}: ends ${x.endDate}; sponsor ${x.sponsor}`, "Access", true); n++;
   }
   return n;

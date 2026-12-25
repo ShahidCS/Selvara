@@ -9,13 +9,14 @@ import { modAllowed } from "@/lib/rbac";
 import { ACCESS_REQUESTS } from "@/lib/requests";
 import { riskLog, riskResetReview } from "@/lib/risk";
 import { roleReason } from "@/lib/grcSod";
+import { ROLE_LABEL } from "@/lib/rules";
 import { clampText } from "@/lib/security";
 import { assertNotSelf, assertRole, isSamePerson, SodError, SOD } from "@/lib/sod";
 import { appStore, bumpData } from "@/lib/store";
 import { ADMIN_ROLE, adminCount, holdsPrivilegedAccess, isPrivilegedRoleName, memberRole } from "@/lib/teamRoles";
 import { apiFetch, viaApi } from "./http";
 import { reassignRequestsOf, requestsWith } from "./evidenceRequests";
-import { CONTRACTOR_EMAIL_TAKEN, contractorBlock, type ContractorDetails } from "@/lib/contractors";
+import { canSponsor, CONTRACTOR_EMAIL_TAKEN, contractorBlock, SPONSOR_MSG, type ContractorDetails } from "@/lib/contractors";
 import { wsPost } from "./ws";
 import { API_ON } from "@/lib/rbac";
 import { eligibleApprovers, KIND_MEMBER, validateResetFields } from "./mfa";
@@ -192,11 +193,13 @@ export function continueOffboarding(runId: string) {
   return post<{ id: string; status: "Open" | "Done"; revoked: number; remaining: OffboardLeft }>(`/people/offboarding/${encodeURIComponent(runId)}/continue`, {});
 }
 
+/** Who can sponsor a contractor in the demonstration: active members with an internal role (its people carry role names, not ids). */
+export const demoSponsors = (): any[] => DATA.people.filter((p) => !p.contractor && !p.suspended && canSponsor(Object.keys(ROLE_LABEL).find((r) => ROLE_LABEL[r] === memberRole(p)) ?? ""));
 /** BP-017, demonstration: the details checked as the server checks them. */
 function demoDetails(x: ContractorDetails, self: string) {
   const email = x.email.trim().toLowerCase(); const why = contractorBlock({ ...x, email }, new Date().toISOString().slice(0, 10)); if (why) throw new SodError(why.msg);
-  if (DATA.people.some((p) => p.id !== self && String(p.details?.email ?? p.email ?? "").toLowerCase() === email)) throw new SodError(CONTRACTOR_EMAIL_TAKEN);
-  const sponsor = DATA.people.find((p) => p.id === x.sponsorId && !p.contractor && !p.suspended); if (!sponsor) throw new SodError("Choose a sponsor: an active member of your company.");
+  if (DATA.people.some((p) => p.id !== self && String(p.details?.email ?? p.email ?? "").toLowerCase() === email) && DATA.people.find((p) => p.id === self)?.details?.email !== email) throw new SodError(CONTRACTOR_EMAIL_TAKEN);
+  const sponsor = demoSponsors().find((p) => p.id === x.sponsorId); if (!sponsor) throw new SodError(SPONSOR_MSG);
   return { email, company: clampText(x.company, 120), sponsorId: sponsor.id, sponsor: sponsor.name, endDate: x.endDate, ...(x.vendorId ? { vendorId: x.vendorId } : {}) };
 }
 /** Completes or changes a contractor's details. */

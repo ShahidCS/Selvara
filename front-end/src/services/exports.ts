@@ -77,7 +77,7 @@ export async function loadExportAccess(force = false): Promise<ExportAccess> {
 }
 
 /* ---------- the step-up ---------- */
-export interface StepUpOptions { totp: boolean; passkey: boolean; challenge?: string; rpId?: string; allow?: string[]; /** demonstration only: the code to type */ demoCode?: string }
+export interface StepUpOptions { totp: boolean; passkey: boolean; /** signed in with single sign-on: they may have no Selvara password */ sso?: boolean; challenge?: string; rpId?: string; allow?: string[]; /** demonstration only: the code to type */ demoCode?: string }
 export function stepUpOptions(purpose: string): Promise<StepUpOptions> {
   return viaApi<StepUpOptions>(() => {
     const code = String(100000 + Math.floor(Math.random() * 900000)); demoCode = { code, purpose, exp: Date.now() + 2 * 60_000 };

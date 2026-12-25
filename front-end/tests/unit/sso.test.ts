@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { createHash, randomUUID } from "node:crypto";
-import { COOKIE, type Req, type Res } from "@/server/core";
+import { COOKIE, handle as raw, type Req, type Res } from "@/server/core";
 import { handle } from "./confirmedHandle";
 import { MemoryAuth, MemoryStore } from "@/server/memory";
 import { MemoryDirectory } from "@/server/directory";
@@ -16,6 +16,7 @@ import { withSetting, type SettingValue } from "@/lib/governance";
 import { issuerBlock, type OidcFetch } from "@/server/sso/oidc";
 import { SSO_COOKIE } from "@/server/sso/connection";
 import { jwtRS256, newKeyPair } from "@/server/integrations/net";
+import { approvePurpose } from "@/lib/privilegedRequests";
 import { testAuthenticator } from "./passkeyHelper";
 
 /* SSO phase S2b: OpenID Connect sign-in (docs/architecture/SSO_SCIM_PLAN.md sections 4.2 and 4.3; server/sso; SOD_MATRIX section 38; CONTROLS
@@ -423,4 +424,55 @@ describe("joining at the first single sign-on (sso.jit, SSO phase S3)", () => {
     await dir.removeMember(ACME, "", ev.id, "Left the company", clock, { at: clock, actor: "test", action: "member.removed", target: "Evan", cat: "Access", space: "ws", ip: "test", tenantId: ACME });
     expect(error(await sso("evan@acme-sso.example", { ...dana, sub: "00u-evan", email: "evan@acme-sso.example" }))).toMatch(/removed or suspended/);
   });
+
+  /** Someone who joined at their first single sign-on, with the provider's second factor trusted, made an admin since. */
+  async function danaAdmin() {
+    const { jordan } = await ready(); await setting("sso.jit", "on"); await setting("sso.mfa", "idp");
+    const dana = { sub: "00u-dana", email: "dana@acme-sso.example", email_verified: true, name: "Dana Reyes", amr: ["pwd", "mfa"] };
+    const first = await sso(dana.email, dana); expect(first.status).toBe(200); expect(cookieOf(first)).toBeTruthy();
+    const id = (await store.profileByEmail(dana.email))!.id; dir.memberships.find((m) => m.userId === id)!.role = "admin";
+    const signIn = async () => cookieOf(await sso(dana.email, dana));
+    const a = await d.ws.tx({ id: jordan.id, name: "Jordan Lee", role: "admin", tenantId: ACME, ip: "" }, clock, (t) => t.request({ kind: "scim.mapping", title: "Map a group", subject: "g", payload: { groupId: "g", role: "" }, needs: 1, approverRoles: ["admin"], forbid: [], ttlMs: 86400_000 }));
+    await d.ws.tx({ id: "", name: "System", role: "system", tenantId: ACME, ip: "" }, clock, (t) => t.insert("scim-group", "g", { id: "g", displayName: "Staff", externalId: null, members: [], createdAt: clock, updatedAt: clock, tokenId: "" }));
+    const approve = (cookie: string, stepUp?: string) => raw(d, { method: "POST", path: ["ws", "four-eyes", a.id, "approve"], body: { reason: "Checked against the request", stepUp }, ip: "198.51.100.7", cookies: { [COOKIE]: cookie }, headers: { origin: ORIGIN, "content-type": "application/json" } });
+    return { email: dana.email, signIn, approve, purpose: approvePurpose(a.id) };
+  }
+  const addApp = async (cookie: string, email: string) => { const s = await call("POST", "me/authenticators", { password: "", code: "" }, cookie); return s.status === 200 ? call("POST", "me/authenticators/verify", { code: await totpAt(body<{ secret: string }>(s).secret, clock) }, cookie).then((r) => { used.set(email, Math.floor(clock / 30_000)); return r; }) : s; };
+  it("BP-029: such an admin adds a first app and a passkey without a password, just after signing in, and approves a privileged request", async () => {
+    const x = await danaAdmin(); let me = await x.signIn();
+    expect((await x.approve(me)).status).toBe(403);
+    const none = await call("POST", "me/step-up/options", { purpose: x.purpose }, me);
+    expect(none.status).toBe(409); expect(error(none)).toMatch(/^This change needs an authenticator app or a passkey.*sign in again with single sign-on/);
+    // not from a session that has been open for a while, nor once the connection is off; no wrong password is counted
+    clock += 6 * 60_000; expect(body<{ sso: { fresh: boolean } }>(await call("GET", "me/security", {}, me)).sso.fresh).toBe(false);
+    const late = await addApp(me, x.email); expect(late.status).toBe(409); expect(error(late)).toMatch(/^Sign out, sign in again with single sign-on/);
+    me = await x.signIn(); expect(body<{ sso: { fresh: boolean } }>(await call("GET", "me/security", {}, me)).sso.fresh).toBe(true);
+    expect((await addApp(me, x.email)).status).toBe(200); expect(log("auth.totp.added").at(-1)!.target).toMatch(/confirmed by a fresh single sign-on/);
+    // a second app needs a password and a code, however fresh the sign-in
+    expect((await call("POST", "me/authenticators", { password: "", code: "" }, me)).status).toBe(400);
+    const key = await testAuthenticator(RP, ORIGIN);
+    const reg = body<{ challenge: string }>(await call("POST", "me/passkeys/options", {}, me)); expect((await call("POST", "me/passkeys", key.register(reg.challenge), me)).status).toBe(204);
+    const o = body<{ challenge: string; sso: boolean }>(await call("POST", "me/step-up/options", { purpose: x.purpose }, me)); expect(o.sso).toBe(true);
+    const token = body<{ token: string }>(await call("POST", "me/step-up", { purpose: x.purpose, method: "passkey", assertion: await key.assert(o.challenge) }, me)).token;
+    expect((await x.approve(me, token)).status).toBeLessThan(300);
+  });
+  it("BP-029: or, with the app added, sets a password with Forgot password and confirms with the code", async () => {
+    const x = await danaAdmin(); let me = await x.signIn(); expect((await addApp(me, x.email)).status).toBe(200);
+    await call("POST", "auth/password/reset-request", { email: x.email });
+    expect((await call("POST", "auth/password/reset", { token: auth.outbox.at(-1)!.token, code: await code(x.email), password: PW })).status).toBe(204);
+    me = await x.signIn();
+    const token = body<{ token: string }>(await call("POST", "me/step-up", { purpose: x.purpose, method: "totp", password: PW, code: await code(x.email) }, me)).token;
+    expect((await x.approve(me, token)).status).toBeLessThan(300);
+  });
+  it("BP-029: a password session, or a single sign-on without the provider's second factor, never adds an app without a password", async () => {
+    const { jordan } = await ready(); await auth.resetMfa(jordan.id);
+    expect(error(await call("POST", "me/authenticators", { password: "", code: "" }, jordan.cookie))).toBe("That password is not correct.");
+    const x = await danaAdmin2(jordan.id); expect(x.status).toBe(409);
+  });
+  /** A single sign-on session with no app whose sign-in did not carry the provider's second factor. */
+  async function danaAdmin2(id: string) {
+    const sid = "sso-session-without-second-factor-0001"; const conn = (await d.ws.tx({ id: "", name: "x", role: "system", tenantId: ACME, ip: "" }, clock, (t) => t.get<{ id: string }>("sso-connection", "main")))!.data.id;
+    await store.insertSession({ idHash: createHash("sha256").update(sid).digest("hex"), userId: id, device: "Chrome", ip: "198.51.100.7", createdAt: clock, lastSeen: clock, expiresAt: clock + 3600_000, tenantId: ACME, authMethod: "sso", ssoConnection: conn });
+    return call("POST", "me/authenticators", { password: "", code: "" }, sid);
+  }
 });

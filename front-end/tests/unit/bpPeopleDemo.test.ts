@@ -36,6 +36,8 @@ describe("demonstration: contractors and offboarding (BP-017, BP-019)", () => {
     appStore.set({ role: "admin" }); const sponsor = owen();
     const ok = { email: "sam.reed@partner.example", company: "Partner Consulting", vendorId: "", sponsorId: sponsor.id, endDate: new Date(Date.now() + 60 * 86400_000).toISOString().slice(0, 10) };
     const base = { name: "Sam Reed", role: "Tester", dept: "" }; const n = DATA.people.length;
+    const p = members().find((x) => x.id !== sponsor.id)!; const role = p.wsRole; p.wsRole = "External Auditor";
+    await expect(run(() => addContractor({ ...base, ...ok, sponsorId: p.id }))).rejects.toThrow(/^Choose a sponsor/); if (role) p.wsRole = role; else delete p.wsRole; // an outside role
     for (const bad of [{ email: "" }, { company: "" }, { sponsorId: "" }, { endDate: "" }]) await expect(run(() => addContractor({ ...base, ...ok, ...bad }))).rejects.toThrow();
     expect(DATA.people.length).toBe(n);
     const { id } = await addContractor({ ...base, ...ok }); expect(findPerson(id)!.details).toMatchObject({ email: ok.email, sponsor: sponsor.name });

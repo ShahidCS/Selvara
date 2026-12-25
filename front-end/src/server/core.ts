@@ -10,7 +10,7 @@ import { scalarText } from "@/server/text";
 import { sendMail } from "./mail";
 import { vendorPortalRoutes } from "./vendorportal";
 import { trustPublicRoutes } from "./trustpublic";
-import { appLabel, CHALLENGE, CUSTOM_BOUNDS, LOCKOUT, MFA, PASSKEY_NEEDS_APP, REAUTH_MS, RESET, type LockoutRule } from "@/lib/accountSecurity";
+import { appLabel, CHALLENGE, CUSTOM_BOUNDS, LOCKOUT, MFA, PASSKEY_NEEDS_APP, REAUTH_MS, RESET, SSO_APP_AGAIN, type LockoutRule } from "@/lib/accountSecurity";
 import { checkPassword, POLICY } from "@/lib/credentials";
 import { IP_POLICY, LEVEL_LABEL, REPUTATION } from "@/lib/ipGuard";
 import { netCovers, trustedNetBlock, TRUSTED_NETS_MAX } from "@/lib/trustedNets";
@@ -43,7 +43,7 @@ import { helpRoutes } from "./helpdesk";
 import { workspaceRoutes } from "./ws/routes";
 import { v1Routes } from "./ws/apikeys";
 import { SCIM_READ_ROUTES, SCIM_WRITE_ROUTES, scimRoutes } from "./scim";
-import { scimGroupRoutes } from "./scimGroups";
+import { scimGroupRoutes, syncAfterResume } from "./scimGroups";
 import { scimError } from "@/lib/scim";
 import { admin8Routes, stripeWebhook } from "./admin8";
 import { logFailure, logSecurityEvent, logSignInRefused, PasswordRefused, passwordRefusedMessage } from "./errors";
@@ -234,6 +234,7 @@ async function finish(d: Deps, r: Req, ticketId: string, t: Ticket, extra: Recor
   const sid = randomId(32); const now = d.now(); const absolute = POLICY.absoluteHours * 60 * MIN;
   await d.store.insertSession({ idHash: await sha256Hex(sid), userId: p.id, device: device(r), ip: r.ip, createdAt: now, lastSeen: now, expiresAt: now + absolute, tenantId: acc.company?.id ?? null, authMethod: t.sso ? "sso" : t.via === "magic" ? "magic" : "password", ssoConnection: t.sso ?? null });
   await d.store.kvSet("reauth", await sha256Hex(sid), now, REAUTH_MS);
+  if (t.sso && t.method === "idp") await d.store.kvSet("sso-mfa", await sha256Hex(sid), t.sso, REAUTH_MS); // BP-029: ssoFirstApp
   if (t.sso && t.tenantId && acc.role === "admin") await noteAdminSignIn(d, t.tenantId, t.sso, p, r.ip);
   if (t.breakGlass && t.tenantId) await breakGlassUsed(d, t.tenantId, p, r.ip, "signed in", (action, target) => audit(d, r, actorOf(p, acc), action, target), (u, text) => notify(d, u, text));
   await audit(d, r, actorOf(p, acc), "auth.signed_in", `Signed in ${t.sso ? "through single sign-on and " : t.via === "magic" ? "with an emailed sign-in link and " : "with "}${"recoveryLeft" in extra ? "a recovery code" : SIGN_IN_METHOD[t.method] ?? "a second step"} · ${device(r)}`);
@@ -256,6 +257,16 @@ export async function current(d: Deps, r: Req): Promise<Ctx | null> {
 }
 export interface Ctx { s: SessionRow; p: Profile; a: Access }
 const recentAuth = async (d: Deps, s: SessionRow) => { const at = await d.store.kvGet<number>("reauth", s.idHash); return !!at && d.now() - at < REAUTH_MS; };
+
+/** BP-029: whether this session may add the person's first authenticator app without a password: it began within REAUTH_MS, through the company's
+ *  connection, which is still on, and the identity provider reported a second factor the company trusts (trustsIdpMfa). Someone who joined
+ *  through single sign-on has a password nobody knows, so without this they could never confirm a privileged change. Any other single
+ *  sign-on already adds the app at the second step (codeStep), without a password too. */
+async function ssoFirstApp(d: Deps, me: SessionRow, userId: string, ip: string): Promise<boolean> {
+  if (me.authMethod !== "sso" || !me.ssoConnection || !me.tenantId || (await d.store.kvGet<string>("sso-mfa", me.idHash)) !== me.ssoConnection) return false;
+  if ((await d.auth.listTotp(userId)).length || (await d.store.passkeysOf(userId)).length) return false;
+  const conn = await connectionOf(d, me.tenantId, ip); return conn?.id === me.ssoConnection && conn.status === "Active";
+}
 
 /* ---------- handlers ---------- */
 type H = (d: Deps, r: Req) => Promise<Res>;
@@ -678,6 +689,7 @@ const security = signed(async (d, r, { s: me, p, a }) => {
     mfa: apps.length ? { enrolledAt: mfa?.enrolledAt ?? apps[0].createdAt, codesLeft: recovery.filter((x) => !x.usedAt).length } : null,
     authenticators: apps.map((x) => ({ id: x.id, label: x.label, addedAt: x.createdAt })), authenticatorsMax: MFA.MAX_APPS,
     passkeys: (await d.store.passkeysOf(p.id)).map((k) => ({ id: k.id, label: k.label, createdAt: k.createdAt })), passkeyRequired: isSuper(a),
+    ...(me.authMethod === "sso" ? { sso: { fresh: apps.length ? await recentAuth(d, me) : await ssoFirstApp(d, me, p.id, r.ip) } } : {}),
   });
 });
 /* Guided tours (per person, on their account): how often a module's walkthrough starts by itself, and which version of each the person
@@ -740,13 +752,17 @@ const newCodes = signed(async (d, r, { s: me, p, a }) => {
 /* Authenticator apps from Your account (owner decision 2026-11-24). Each change needs the password again and a code from an app the person
    already uses; a lost app is replaced with a recovery code instead, which removes every app first. At most MFA.MAX_APPS apps. The set-up
    key and URI are returned once (responseGuard.ts ALLOWED); the session tokens wait sealed until the first code from the new app confirms it. */
-type AppSetup = { factorId: string; access: string; refresh: string; label: string; replaces?: string; tries: number; expires: number };
+type AppSetup = { factorId: string; access: string; refresh: string; label: string; replaces?: string; tries: number; expires: number; /** BP-029 */ sso?: boolean };
 const failAuth = async (d: Deps, r: Req, p: Profile) => { logSecurityEvent({ event: "auth.reauth.failed", ip: r.ip, userId: p.id }, d.now()); await ipFail(d, r, await trustedFor(d, r.ip, p.id)); await accountFail(d, r, p.email, p); };
 const appAdd = signed(async (d, r, { s: me, p, a }) => {
   if (await blocked(d, r.ip, await trustedFor(d, r.ip, p.id))) return err(403, BLOCKED_MSG);
   const prev = await d.store.kvGet<string>("appadd", me.idHash); // a set-up left unfinished ends here
   if (prev) { const o = await unseal<AppSetup>(d.secret, prev); await d.store.kvDel("appadd", me.idHash); if (o) await d.auth.signOut(o); }
-  const res = await d.auth.signInWithPassword(p.email, s(r.body.password, 1024));
+  const sso = me.authMethod === "sso" && !r.body.password && r.body.recovery !== true && r.body.replaces === undefined;
+  const first = sso && (await ssoFirstApp(d, me, p.id, r.ip));
+  if (sso && !first && !(await d.auth.listTotp(p.id)).length) return err(409, SSO_APP_AGAIN);
+  const res = first ? await d.auth.sessionFor(p.id) : await d.auth.signInWithPassword(p.email, s(r.body.password, 1024));
+  if (!res && first) return err(409, SSO_APP_AGAIN);
   if (!res) { await failAuth(d, r, p); return err(400, "That password is not correct."); }
   const apps = await d.auth.listTotp(p.id); const code = s(r.body.code, 20).trim(); const recovery = r.body.recovery === true;
   const replaces = typeof r.body.replaces === "string" ? s(r.body.replaces, 100) : undefined;
@@ -764,8 +780,8 @@ const appAdd = signed(async (d, r, { s: me, p, a }) => {
   } else if (apps.length) {
     if (!/^\d{6}$/.test(code)) return stop(400, "Enter the 6-digit code from an authenticator app you already use.");
     en = await d.auth.enrollTotpStepUp(res, code, label); if (!en) { await failAuth(d, r, p); return stop(400, "That code is not correct."); }
-  } else en = { ...(await d.auth.enrollTotp(res, label)), access: res.access, refresh: res.refresh }; // no app yet: the password is the check
-  const setup: AppSetup = { factorId: en.factorId, access: en.access, refresh: en.refresh, label, replaces: recovery ? undefined : replaces, tries: 0, expires: d.now() + MFA.SETUP_MS };
+  } else en = { ...(await d.auth.enrollTotp(res, label)), access: res.access, refresh: res.refresh }; // no app yet: the password (or the fresh single sign-on) is the check
+  const setup: AppSetup = { factorId: en.factorId, access: en.access, refresh: en.refresh, label, replaces: recovery ? undefined : replaces, tries: 0, expires: d.now() + MFA.SETUP_MS, ...(first ? { sso: true } : {}) };
   await d.store.kvSet("appadd", me.idHash, await seal(d.secret, setup), MFA.SETUP_MS);
   return ok({ secret: en.secret, uri: en.uri, label });
 });
@@ -785,7 +801,7 @@ const appVerify = signed(async (d, r, { s: me, p, a }) => {
   let codes: string[] | undefined;
   if (!(await d.store.recoveryOf(p.id)).some((x) => !x.usedAt)) { codes = generateRecoveryCodes(MFA.RECOVERY_CODES); await storeRecovery(d, p.id, codes); }
   await notify(d, p.id, `An authenticator app ("${t.label}") was ${t.replaces ? "added in place of another one" : "added"}${codes ? " and new recovery codes were issued" : ""}. If this was not you, change your password now.`);
-  await audit(d, r, actorOf(p, a), t.replaces ? "auth.totp.replaced" : "auth.totp.added", `Authenticator app "${t.label}" ${t.replaces ? "added in place of another" : "added"}${codes ? "; recovery codes issued" : ""}`);
+  await audit(d, r, actorOf(p, a), t.replaces ? "auth.totp.replaced" : "auth.totp.added", `Authenticator app "${t.label}" ${t.replaces ? "added in place of another" : "added"}${codes ? "; recovery codes issued" : ""}${t.sso ? "; confirmed by a fresh single sign-on" : ""}`);
   return ok(codes ? { recoveryCodes: codes } : {});
 });
 const appRemove = signed(async (d, r, { p, a }) => {
@@ -1104,6 +1120,7 @@ const approvalDecide = admin(async (d, r, c) => {
   }
   const o = await d.dir.decideApproval(c.company.id, actor, id, decision === "approve", why, d.now(), logFor(d, r, c));
   if (o.ok && enforcing) await endUncoveredSessions(d, c.company.id, r.ip); // gap G2: password sessions of the people now covered end
+  if (o.ok && ap?.kind === "team-resume") await syncAfterResume(d, c.company.id, r.ip, String(ap.payload.userId), c.p.person);
   if (o.ok && ap?.kind === SETTING_KIND) await flagGovernanceChange(d, c.company.id, ap.title).catch(() => undefined); // gap G4: to the auditors of a covered period
   return outcome(o);
 });

@@ -13,7 +13,7 @@ import { NOTHING_LEFT, OFFBOARD_RUN_MAX, offboardLeftText, offboardLeftTotal, ty
 import { sendMail } from "../mail";
 import { MFA_RESET_TTL_H, OFFBOARD_TTL_H, isPrivilegedLevel, isoDayOf, mfaResetFieldsBlock, roleBlock } from "@/lib/rulesWs";
 import { ROLE_LABEL, isPrivilegedRole as privRole } from "@/lib/rules";
-import { CONTRACTOR_EMAIL_TAKEN, CONTRACTOR_NOTICE_DAYS, contractorBlock } from "@/lib/contractors";
+import { canSponsor, CONTRACTOR_EMAIL_TAKEN, CONTRACTOR_IS_MEMBER, CONTRACTOR_NOTICE_DAYS, contractorBlock, SPONSOR_MSG } from "@/lib/contractors";
 import type { Deps } from "../types";
 import { approvalsView, asMember, invalid, membersOf, missing, namesOf, ok, pickOne, refuse, stepUp, str, sweepApprovals, txt, wsRoute, type WsHelpers } from "./common";
 import { aiOwnerChanged, type AiSystem } from "./ai";
@@ -44,7 +44,7 @@ type MemberRow = Awaited<ReturnType<Deps["dir"]["members"]>>[number];
 async function memberPerson(d: Deps, m: MemberRow, accounts: Account[]) {
   return { id: m.userId, name: m.person, role: ROLE_LABEL[m.role] ?? m.role, dept: "—", device: NOT_CONNECTED, mfa: await d.auth.mfaEnrolled(m.userId).catch(() => false),
     employment: "Employee", wsRole: ROLE_LABEL[m.role] ?? m.role, memberRole: m.role, member: true as boolean, contractor: undefined as true | undefined, posture: POSTURE, accounts,
-    /** BP-028 */ suspended: (m.status === "Suspended" ? { at: m.decidedAt ?? m.since, reason: m.reason ?? "" } : undefined) as { at: number; reason: string } | undefined, details: undefined as Details | undefined };
+    /** BP-028 */ suspended: (m.status === "Suspended" ? { at: m.decidedAt ?? m.since, reason: m.reason ?? "" } : undefined) as { at: number; /** company admins only (GET ws/data/people) */ reason?: string } | undefined, details: undefined as Details | undefined };
 }
 function contractorPerson(c: Contractor, accounts: Account[]) {
   return { id: c.id, name: c.name, role: c.role, dept: c.dept, device: NOT_CONNECTED, mfa: false, contractor: true as true | undefined, employment: "Contractor", wsRole: "Vendor Contact", memberRole: "", member: false as boolean, posture: POSTURE, accounts, suspended: undefined, details: { email: c.email, company: c.company, vendorId: c.vendorId, sponsorId: c.sponsorId, sponsor: c.sponsor, endDate: c.endDate } as Details | undefined };
@@ -198,16 +198,21 @@ export function peopleRoutes(h: WsHelpers) {
     const rows = await currentMembers(d, c.actor); const members = await memberPeople(d, rows); // before the unit of work (connGuard.ts)
     return ok(await tx(d, c, async (t) => {
       await sweepPeople(t);
-      return { people: await workforce(t, members), approvals: await approvalsView(t, PEOPLE_KINDS, namesOf(rows.map(asMember))), offboarding: await openOffboardings(t) };
+      // why someone is suspended is for the people who suspend and resume: company admins
+      const shown = c.actor.role === "admin" ? members : members.map((p) => (p.suspended ? { ...p, suspended: { at: p.suspended.at } } : p));
+      return { people: await workforce(t, shown), approvals: await approvalsView(t, PEOPLE_KINDS, namesOf(rows.map(asMember))), offboarding: await openOffboardings(t) };
     }));
   });
   /** BP-017: the details asked for, checked: one address per person (members, suspended ones too, and contractors), a real vendor, an active sponsor. */
-  const detailsIn = async (t: WsTx, b: Record<string, unknown>, rows: readonly MemberRow[], self: string) => {
+  const detailsIn = async (t: WsTx, b: Record<string, unknown>, rows: readonly MemberRow[], self: Contractor | null) => {
     const x = { email: txt(b.email, 254).toLowerCase(), company: txt(b.company, 120), vendorId: str(b.vendorId, 40), sponsorId: str(b.sponsorId, 100), endDate: str(b.endDate, 10) };
     const bad = contractorBlock(x, isoDayOf(t.now)); if (bad) invalid(bad.msg);
-    if (rows.some((m) => m.email.toLowerCase() === x.email) || (await t.find<Contractor>("contractor", { email: x.email }, { limit: 2 })).some((o) => o.id !== self)) throw new WsConflict(CONTRACTOR_EMAIL_TAKEN);
+    if (x.email !== self?.email) { // an address already on this record stays, so the engagement can still be extended
+      if (rows.some((m) => m.email.toLowerCase() === x.email)) throw new WsConflict(self ? CONTRACTOR_IS_MEMBER : CONTRACTOR_EMAIL_TAKEN);
+      if ((await t.find<Contractor>("contractor", { email: x.email }, { limit: 2 })).some((o) => o.id !== self?.id)) throw new WsConflict(CONTRACTOR_EMAIL_TAKEN);
+    }
     const vendor = x.vendorId ? (await t.get<{ name: string }>("vendor", x.vendorId)) ?? invalid("Choose a vendor from your register, or enter the company's name.") : null;
-    const sponsor = rows.find((m) => m.userId === x.sponsorId && m.status === "Active") ?? invalid("Choose a sponsor: an active member of your company.");
+    const sponsor = rows.find((m) => m.userId === x.sponsorId && m.status === "Active" && canSponsor(m.role)) ?? invalid(SPONSOR_MSG);
     return { email: x.email, company: vendor ? vendor.data.name : x.company, vendorId: vendor?.id, sponsorId: sponsor.userId, sponsor: sponsor.person, endDate: x.endDate };
   };
   const detailText = (x: { company: string; sponsor: string; endDate: string }) => `${x.company}; sponsor ${x.sponsor}; until ${x.endDate}`;
@@ -218,7 +223,7 @@ export function peopleRoutes(h: WsHelpers) {
     const rows = await currentMembers(d, c.actor);
     return tx(d, c, async (t) => {
       const rec = (await t.get<Contractor>("contractor", str(r.path[3], 40))) ?? missing("Contractor");
-      const x = await detailsIn(t, r.body, rows, rec.id); const before = rec.data;
+      const x = await detailsIn(t, r.body, rows, rec.data); const before = rec.data;
       const next: Contractor = { ...before, ...x }; await t.update("contractor", rec.id, next, rec.version);
       await t.audit("contractor.updated", `${before.name}: ${detailText(x)}${before.endDate && before.endDate !== x.endDate ? ` (was ${before.endDate})` : ""}${before.email && before.email !== x.email ? "; email changed" : ""}`, "Access");
       if (before.sponsorId !== x.sponsorId) await tellSponsor(t, before.name, x);
@@ -230,8 +235,8 @@ export function peopleRoutes(h: WsHelpers) {
     const name = txt(r.body.name, 100); if (name.length < 2) invalid("Name is required.");
     const rows = await currentMembers(d, c.actor); // read before the unit of work (connGuard.ts)
     return tx(d, c, async (t) => {
-      const x = await detailsIn(t, r.body, rows, "");
-      const id = `PP-${await t.next("contractor", 0)}`;
+      const id = `PP-${await t.next("contractor", 0)}`; // first: two added at once wait for each other here, so the address check sees both
+      const x = await detailsIn(t, r.body, rows, null);
       await t.insert("contractor", id, { id, name, role: txt(r.body.role, 100) || "Contractor", dept: txt(r.body.dept, 100) || "External", contractor: true, addedBy: c.actor.name, addedAt: t.now, ...x } satisfies Contractor);
       await t.audit("contractor.added", `${name}: ${detailText(x)}`, "Access"); await tellSponsor(t, name, x);
       return ok({ id });
