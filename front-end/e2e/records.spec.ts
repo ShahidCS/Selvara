@@ -2,7 +2,7 @@ import { test, expect } from "@playwright/test";
 import { gotoModule, nextPush, openAs } from "./helpers";
 
 /* Wave B: issues and controls are record pages; create, edit and request-exception are form pages. Short decisions stay dialogs. */
-test("issue: create on its own page, land on the record, add a task, move status, edit, delete back to the register", async ({ browser }, ti) => {
+test("issue: create on its own page, land on the record, add a task, move status, edit; only an untouched issue is deleted, with a reason", async ({ browser }, ti) => {
   const s = await openAs(browser, ti, "admin");
   const p = s.page;
   await gotoModule(p, "/ws/issues");
@@ -43,8 +43,20 @@ test("issue: create on its own page, land on the record, add a task, move status
   await expect(p).toHaveURL(new RegExp(`/ws/issues/${id}$`));
   await expect(p.getByRole("heading", { level: 1, name: "Rotate the shared service-account key" })).toBeVisible();
 
+  // BP-001: work is recorded on it, so it stays on the record
+  await expect(p.getByRole("button", { name: /^Delete$/ })).toBeDisabled();
+  await expect(p.getByText("Work was recorded on this issue (progress, tasks or a closure request), so it cannot be deleted. Close it instead.")).toBeVisible();
+
+  // one raised in error, with nothing recorded on it, is deleted with a reason
+  await nextPush(p, "/ws/issues/new");
+  await p.getByLabel(/^Title/).fill("Raised twice by mistake");
+  await p.getByLabel("Severity").selectOption("Low");
+  await p.getByRole("button", { name: "Create issue" }).click();
+  await expect(p.getByRole("heading", { level: 1, name: "Raised twice by mistake" })).toBeVisible();
   await p.getByRole("button", { name: /^Delete$/ }).click();
-  await p.getByRole("dialog").getByRole("button", { name: "Delete", exact: true }).click();
+  const dlg = p.getByRole("dialog", { name: "Delete issue?" });
+  await dlg.getByLabel(/^Why it was raised in error/).fill("Duplicate of another issue");
+  await dlg.getByRole("button", { name: "Delete", exact: true }).click();
   await expect(p).toHaveURL(/\/ws\/issues$/);
   expect(s.errors).toEqual([]);
   await s.close();

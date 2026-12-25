@@ -20,7 +20,7 @@ export interface ActionItem {
   /** a review or approval the person decides (counted in "Decisions waiting" and the header pill) */ decision: boolean;
   sev?: "High" | "Medium" | "Low";
   /** GAP-028/GAP-045: the person owns it but their role cannot open its module, so they update it from My Work ("issue:R-12",
-   *  "action:RK-1:0", "ai:AI-03") */ own?: string;
+   *  "action:RK-1:0", "ai:AI-03"), or decide it there by duty ("request:<id>", BP-003) */ own?: string;
 }
 /** A progress note as My Work shows it (GAP-028). */
 export interface OwnedNote { at: number; by: string; text: string }
@@ -30,7 +30,12 @@ export interface OwnedAction { riskId: string; n: number; text: string; due: str
 /** `at`: an instant (production) or the demonstration's relative text ("2d ago"). */
 export interface OwnedAiSignal { id: string; at: number | string; sev: string; source: string; text: string; rec: string }
 export interface OwnedAi { id: string; name: string; purpose: string; basis: string; status: string; signals: OwnedAiSignal[] }
-export interface Owned { issues: OwnedIssue[]; actions: OwnedAction[]; ai: OwnedAi[] }
+/** BP-003: a request the person decides by their Compliance Lead duty although their role does not open its module: what it changes (`was`:
+ *  the value now), `ref`, the entry on the record it concerns (an exception's id), and `seen`, the version of the record the facts were read
+ *  from, when the decision is refused if the record changed since (evidence deletion). Production only: the demonstration has no duties. */
+export interface RequestFact { label: string; value: string; was?: string }
+export interface OwnedRequest { id: string; kind: string; title: string; subject: string; ref?: string; seen?: number; requestedBy: string; expiresAt: number; facts: RequestFact[] }
+export interface Owned { issues: OwnedIssue[]; actions: OwnedAction[]; ai: OwnedAi[]; requests?: OwnedRequest[] }
 export interface AckItem { id: string; policyId: string; title: string; ver: string }
 export interface ActionCounts { open: number; policies: number; badge: number; overdue: number; dueWeek: number; decisions: number }
 export interface Actionable { tasks: ActionItem[]; acks: AckItem[]; counts: ActionCounts; /** the person's day the counts were made for */ today: string; /** GAP-028/GAP-045 */ owned?: Owned }

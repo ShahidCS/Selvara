@@ -6,7 +6,7 @@
      dates set from then on (a vendor added, reassessed or moved to another tier); the dates already set stay.
    - How many people a Critical vendor's onboarding takes (item 2): the initiator (the admin or owner who starts the approval) and the
      approvers after them, 2 to 5, default 3. Raising applies at once and is audited. Lowering is a four-eyes request
-     (vendor.settings.critical-approvers) a different Company Admin approves, never the requester (lib/rules.ts approvalBlock, and the
+     (vendor.settings.critical-approvers) a different Company Admin (on the Regulated plan a Compliance Lead) approves, never the requester (lib/rules.ts approvalBlock, and the
      database's guard); it needs a reason and is audited when asked for and when applied. A Critical request already open keeps the count it
      started with (its own request carries it: server/ws/vendors.ts). */
 import {
@@ -15,7 +15,7 @@ import {
 } from "@/lib/vendorPolicy";
 import { reasonBlock } from "@/lib/rules";
 import type { ApprovalRow } from "../directory";
-import { approvalsView, invalid, membersOf, ok, refuse, sweepApprovals, txt, wsRoute, type WsHelpers } from "./common";
+import { approvalsView, approversFor, invalid, membersOf, noApproverText, ok, refuse, sweepApprovals, txt, wsRoute, type WsHelpers } from "./common";
 import { pendingOf, registerFourEyes } from "./foureyes";
 import type { WsTx } from "./store";
 
@@ -85,7 +85,7 @@ export function vendorSettingsRoutes(h: WsHelpers) {
     const me = c.actor; refuse(adminOnly(me.role));
     const want = criticalPeopleInput(r.body.people); if ("error" in want) invalid(want.error);
     const n = (want as { people: number }).people;
-    const others = (await membersOf(d, me)).filter((m) => m.role === "admin" && m.id !== me.id); // read before the unit of work (connGuard.ts)
+    const others = await approversFor(d, me, "team", { kind: CRITICAL_APPROVERS_KIND, approverRoles: ["admin"] }); // read before the unit of work (connGuard.ts)
     return d.ws.tx(me, d.now(), async (t) => {
       await sweepApprovals(t, KINDS);
       const from = (await vendorSettingsOf(t)).criticalPeople;
@@ -97,7 +97,7 @@ export function vendorSettingsRoutes(h: WsHelpers) {
       }
       // lowering: a second Company Admin approves (never the requester)
       const reason = txt(r.body.reason, 300); const short = reasonBlock(reason); if (short) invalid(short);
-      if (!others.length) invalid("No other company admin can approve this. Invite a second company admin first.");
+      if (!others.length) invalid(noApproverText(me, CRITICAL_APPROVERS_KIND, "No other company admin can approve this. Invite a second company admin first."));
       if ((await pendingOf(t, KINDS)).length) invalid("A request to lower the number of people is already waiting.");
       const a = await t.request({ kind: CRITICAL_APPROVERS_KIND, title: `Critical vendor onboarding takes ${n} people instead of ${from} (${peopleText(n)})`, subject: "critical-approvers",
         payload: { from, to: n, reason }, needs: 1, approverRoles: ["admin"], forbid: [], ttlMs: CRITICAL_APPROVERS_TTL_H * 3600_000 });

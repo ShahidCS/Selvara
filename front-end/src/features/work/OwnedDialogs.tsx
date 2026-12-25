@@ -5,7 +5,7 @@ import { RECORD_TITLE_MAX } from "@/lib/rulesWs";
    and sends what these dialogs show (GET ws/data/actionable, `owned`). The demonstration (owner decision 2026-12-06, option A): the same
    dialogs, with the same rules on the demo data (services/ownedDemo.ts) and `owned` built from it (lib/approvalsWaiting.ts). Closing,
    approving and everything else stays with the roles that open the module. */
-import { useState, useSyncExternalStore } from "react";
+import { Fragment, useState, useSyncExternalStore } from "react";
 import { Chip, Empty, Facts, Icon, When } from "@/components/ui";
 import { useLayer, type LayerApi } from "@/hooks/useLayer";
 import { LayerFoot } from "@/components/shell/LayerProvider";
@@ -15,7 +15,10 @@ import type { Owned, OwnedAiSignal, OwnedNote } from "@/lib/actionable";
 import { actionableFor } from "@/lib/approvalsWaiting";
 import { useApp, useData } from "@/lib/store";
 import { wsMeta } from "@/services/ws";
-import { addActionNote, addIssueNote, describeAiSystem, markActionDone, proposeIssueClosure, triageAiSignal, withdrawIssueClosure } from "./services/owned";
+import { addActionNote, addIssueNote, describeAiSystem, markActionDone, proposeIssueClosure, triageAiSignal, withdrawIssueClosure, decideRequest } from "./services/owned";
+import { ImportDiffView } from "@/features/risk";
+import { openEmergencyReview } from "@/features/policies";
+import { askReason } from "@/components/kit/ReasonDialog";
 
 const NONE: Owned = { issues: [], actions: [], ai: [] };
 /** What the person owns for the owner path (the server's copy in production, the demo data's in the demonstration), re-read whenever My
@@ -220,11 +223,38 @@ export function OwnedAiDialog({ id, close }: { id: string; close: () => void }) 
   );
 }
 
-/** Opens the owner dialog for a task's `own` reference ("issue:R-12", "action:RK-1:0", "ai:AI-03"). */
+/** BP-003: a request a Compliance Lead decides by duty, not by role: what it changes, then approve or reject with a
+ *  reason (ReasonDialog). */
+function RequestDialog({ id, close }: { id: string; close: () => void }) {
+  const L = useLayer(); const r = useOwned().requests?.find((x) => x.id === id);
+  if (!r) return <Gone what="This request was decided, withdrawn or has expired." close={close} />;
+  const ask = (decision: "approve" | "reject") => askReason(L, { title: decision === "approve" ? "Approve request" : "Reject request", label: "Reason", confirm: decision === "approve" ? "Approve" : "Reject", max: 300, danger: decision === "reject",
+    intro: <><strong>{r.title}</strong>. Requested by {r.requestedBy}.</>, run: async (reason) => { await decideRequest(r, decision, reason); return decision === "approve" ? "Decision recorded" : "Request rejected"; } });
+  return (
+    <>
+      <div style={{ display: "flex", flexDirection: "column", gap: 14 }} data-testid="duty-request">
+        <p style={{ margin: 0, fontSize: "var(--type-body-sm-size)" }}>You decide this as a Compliance Lead. What it changes, and the record it concerns, are shown here.</p>
+        <Facts items={[["Request", r.title], ["Requested by", r.requestedBy], ["Expires", <When key="exp" at={r.expiresAt} />]]} />
+        <dl className="meta-grid lstart" style={{ gridTemplateColumns: "max-content minmax(0,1fr)" }}>
+          {r.facts.map((f, k) => <Fragment key={k}><dt style={{ maxWidth: "18rem", whiteSpace: "normal" }}>{f.label}{f.was !== undefined ? <> <span className="tag">changed</span></> : null}</dt><dd style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{f.was !== undefined ? <><span style={{ color: "var(--muted)" }}>Now: {f.was || "empty"}</span><br /></> : null}{f.value}</dd></Fragment>)}
+        </dl>
+        {r.kind === "risk.import" ? <ImportDiffView id={r.id} /> : null}
+      </div>
+      <LayerFoot><button className="btn btn-secondary" onClick={close}>Close</button><button className="btn btn-danger" onClick={() => ask("reject")}>Reject</button><button className="btn btn-decide" onClick={() => ask("approve")}><Icon name="check" />Approve</button></LayerFoot>
+    </>
+  );
+}
+
+/** Opens the dialog for a task's `own` reference ("issue:R-12", "action:RK-1:0", "ai:AI-03", "request:<id>"). */
 export function openOwned(L: LayerApi, own: string) {
   const [kind, a, b] = own.split(":");
   if (kind === "issue" && a) L.openModal("Update your issue", (close) => <OwnedIssueDialog id={a} close={close} />, undefined, { wide: true });
   else if (kind === "action" && a && b !== undefined) L.openModal("Update your treatment action", (close) => <OwnedActionDialog riskId={a} n={Number(b)} close={close} />, undefined, { wide: true });
+  else if (kind === "request" && a) {
+    const r = wsMeta.get().actionable?.owned?.requests?.find((x) => x.id === a);
+    if (r?.kind === "policy.emergency" && r.ref) openEmergencyReview(L, r.subject, r.ref, r.title); // decided on the version read (WS6)
+    else L.openModal("Decide request", (close) => <RequestDialog id={a} close={close} />, undefined, { wide: true });
+  }
   else if (kind === "ai" && a) L.openModal("Update your AI system", (close) => <OwnedAiDialog id={a} close={close} />, undefined, { wide: true });
 }
 

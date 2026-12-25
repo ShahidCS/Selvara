@@ -2,13 +2,13 @@
    data/roles.json), the acting person from the session, turning refusals into answers, and the company's members for owner pickers. */
 import { scalarText } from "@/server/text";
 import { validTimeZone } from "@/lib/rulesWs";
-import { AUDITOR_READ_MODS, deciderBase, dutiesOf } from "@/lib/duties";
+import { AUDITOR_READ_MODS, NO_COMPLIANCE_LEAD, NOT_ELIGIBLE, deciderBase, decidesByDuty, dutiesOf, isProgrammeKind, leadsProgramme } from "@/lib/duties";
 import { effectiveAll, type SettingValue, type Tier } from "@/lib/governance";
 import roles from "@/data/roles.json";
 import { REAUTH_MS } from "@/lib/accountSecurity";
 import type { Ctx, Req, Res } from "../core";
 import type { Deps } from "../types";
-import type { ApprovalRow } from "../directory";
+import type { ApprovalRow, MemberRow } from "../directory";
 import { WsConflict, WsRefused, type Actor, type Rec, type WsTx } from "./store";
 import type { Where } from "./fields";
 import { approvalRecord } from "./structured";
@@ -22,6 +22,22 @@ const MODS = (roles as unknown as { ROLE_MODS: Record<string, { ws?: string[] | 
 /** Who a person counts as when deciding this request (lib/duties.ts deciderBase): their role, or what their duties make them on this tier. */
 export const baseOf = (a: Actor, x: { kind: string; approverRoles: string[] }) => deciderBase(a.role, a.duties ?? [], a.tier ?? "standard", x.kind, x.approverRoles);
 export const modAllowed = (role: string, mod: string): boolean => { const m = MODS[role]?.ws; return m === "*" || (Array.isArray(m) && m.includes(mod)); };
+
+/* BP-003: one rule for who may decide a four-eyes request, for the decision and for the check made when it is submitted. */
+type Asked = { kind: string; approverRoles: string[] };
+/** Whether this person may open the request to decide it: their role opens its module, or their Compliance Lead duty decides it. */
+export const opensRequest = (a: Actor, mod: string, x: Asked): boolean => modAllowed(a.role, mod) || decidesByDuty(a.duties ?? [], a.tier ?? "standard", x.kind, x.approverRoles);
+/** The role a kind's own checks read when this person decides it: what baseOf makes them, or their stored role when the tier took the right
+ *  away (approvalBlock then says so). */
+export const decidingRole = (a: Actor, x: Asked): string => { const b = baseOf(a, x); return b === NOT_ELIGIBLE ? a.role : b; };
+/** The active members, other than the person asking, who could decide such a request now. `rows`: read before the unit of work (connGuard.ts). */
+export const approversAmong = (rows: readonly MemberRow[], me: Actor, mod: string, x: Asked): Member[] => rows.filter((m) => {
+  const a = { ...me, role: m.role, duties: dutiesOf(m.role, m.duties ?? [], me.tier ?? "standard").effective };
+  return m.userId !== me.id && m.status === "Active" && opensRequest(a, mod, x) && x.approverRoles.includes(baseOf(a, x));
+}).map(asMember);
+export const approversFor = async (d: Deps, me: Actor, mod: string, x: Asked): Promise<Member[]> => approversAmong(await d.dir.members(me.tenantId, me.id, "Active"), me, mod, x);
+/** What a submission is told when nobody could decide it: `standard` (the kind's own words), or on the Regulated plan that a Compliance Lead is needed. */
+export const noApproverText = (me: Actor, kind: string, standard: string): string => (me.tier === "regulated" && isProgrammeKind(kind) ? NO_COMPLIANCE_LEAD : standard);
 
 export const ok = (body?: unknown): Res => ({ status: body === undefined ? 204 : 200, body });
 export const err = (status: number, error: string): Res => ({ status, body: { error } });
@@ -39,15 +55,16 @@ const expectedVersion = (r: Req): Actor["expect"] => {
   const v = Number(r.headers["x-record-version"]); const id = r.path[2];
   return r.method !== "GET" && id && Number.isSafeInteger(v) && v > 0 ? { id, version: v } : undefined;
 };
-export function wsRoute(h: WsHelpers, mod: string | null, fn: WsHandler): H {
+export function wsRoute(h: WsHelpers, mod: string | null, fn: WsHandler, opts: { /** BP-003: decides a programme request, so a Compliance Lead on the Regulated plan reaches it whatever their role opens */ decides?: boolean } = {}): H {
   return h.signed(async (d, r, c) => {
     if (c.a.platform || !c.a.company) return err(403, "Not permitted.");
     // duties (0037): read before any unit of work (connGuard.ts); a member who left meanwhile has none
     const f = await d.dir.dutyFacts(c.a.company.id, c.p.id); const tier: Tier = f?.tier === "regulated" ? "regulated" : "standard";
     const duties = f ? dutiesOf(c.a.role, f.duties, tier).effective : [];
     // an Internal Auditor reads the programme modules their role does not open, and changes nothing there (SOD_MATRIX section 25)
-    const readOnly = !!mod && !modAllowed(c.a.role, mod) && duties.includes("internal_auditor") && AUDITOR_READ_MODS.includes(mod);
-    if (mod && !modAllowed(c.a.role, mod) && !readOnly) return err(403, "Not permitted.");
+    const leads = !!opts.decides && leadsProgramme(duties, tier); // the route still applies the request's own rules (approvalBlock)
+    const readOnly = !leads && !!mod && !modAllowed(c.a.role, mod) && duties.includes("internal_auditor") && AUDITOR_READ_MODS.includes(mod);
+    if (mod && !modAllowed(c.a.role, mod) && !readOnly && !leads) return err(403, "Not permitted.");
     if (readOnly && r.method !== "GET") return err(403, "Internal Auditors read this module and change nothing in it.");
     const actor: Actor = { id: c.p.id, name: c.p.person, role: c.a.role, tenantId: c.a.company.id, ip: r.ip, duties, tier, ...(readOnly ? { readOnly } : {}), tz: validTimeZone(r.headers["x-time-zone"]), expect: expectedVersion(r), committed: [], ...(r.capped ? { capped: r.capped } : {}) };
     try {

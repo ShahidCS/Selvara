@@ -124,6 +124,9 @@ describe("AI governance on the server", () => {
     expect((await call("POST", `ws/ai/systems/${id}/impact-assessment/approve`, {}, t.jordan.cookie)).status).toBe(403); // author and submitter
     expect((await call("POST", `ws/ai/systems/${id}/impact-assessment/approve`, {}, t.casey.cookie)).status).toBe(200);
     expect((await call("POST", `ws/ai/systems/${id}/review`, {}, t.jordan.cookie)).status).toBe(403); // registered it
+    // BP-009: and a bias result
+    expect(body<{ error: string }>(await call("POST", `ws/ai/systems/${id}/review`, {}, t.casey.cookie)).error).toMatch(/needs a bias result first/);
+    await call("POST", `ws/ai/systems/${id}/bias-test`, { status: "Passed", notes: "Within thresholds" }, t.jordan.cookie);
     expect((await call("POST", `ws/ai/systems/${id}/review`, {}, t.casey.cookie)).status).toBe(200);
     // archive: four-eyes, never the system owner
     await call("POST", `ws/ai/systems/${id}/archive`, {}, t.jordan.cookie);

@@ -16,7 +16,7 @@ import { requirementRows } from "@/lib/exportDatasets";
 import type { Deps } from "../types";
 import { LIB_CONTROLS, LIB_FRAMEWORKS, LIB_REQS } from "./catalogue";
 import { assertNotFrozen, auditorScope, frozenIn, scopeGuard, withoutMemberIds, withoutUnsharedEvidence, type AuditorScope } from "./audits";
-import { approvalsView, governanceIn, invalid, memberIn, memberRef, membersOf, missing, namesOf, ok, refuse, str, sweepApprovals, sweepDue, txt, wsRoute, type Member, type WsHelpers, baseOf } from "./common";
+import { approvalsView, governanceIn, invalid, memberIn, memberRef, membersOf, missing, namesOf, ok, refuse, str, sweepApprovals, sweepDue, txt, wsRoute, type Member, type WsHelpers, baseOf, decidingRole } from "./common";
 import { WsConflict, isoUtc, type Actor, type Rec, type WsTx } from "./store";
 import type { Evidence } from "./evidence";
 import { createRequest } from "./evidenceRequests";
@@ -457,7 +457,7 @@ export function assuranceRoutes(h: WsHelpers) {
         return ok(true);
       }
       const state = exceptionStateOf(a.status === "Pending" && a.expiresAt <= t.now ? "Expired" : a.status, x.expires, isoDayOf(t.now), { now: t.now, expiresAt: x.expiresAt });
-      refuse(decideExceptionBlock(state, me.role, me.id === x.requestedById || me.id === rec.data.ownerId),
+      refuse(decideExceptionBlock(state, decidingRole(me, a), me.id === x.requestedById || me.id === rec.data.ownerId),
         approvalBlock({ key: me.id, base: baseOf(me, a) }, { status: a.status, expiresAt: a.expiresAt, approverRoles: a.approverRoles, requestedBy: a.requestedBy, forbid: a.forbid, votes: a.votes.map((v) => v.by) }, t.now));
       const reason = txt(r.body.reason, 300); const bad = reasonBlock(reason); if (bad) invalid(bad);
       if (decision === "approve") { await t.vote(a.id, reason); await t.setApproval(a.id, "Approved", reason); await t.audit("approval.control.exception.approved", `${a.title} (${a.id}); reason: ${reason}`, "Approval"); }
@@ -465,7 +465,7 @@ export function assuranceRoutes(h: WsHelpers) {
       await t.audit(`control.exception.${decision === "approve" ? "approved" : "rejected"}`, `${id} ${x.id} by ${me.name} (requester ${x.requestedBy}), expires ${x.expires}`);
       return ok(true);
     });
-  });
+  }, { decides: true });
 
   /* ----- tests ----- */
   const testCreate = wsRoute(h, "controls", async (d, r, c) => {

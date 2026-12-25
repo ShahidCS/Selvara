@@ -23,7 +23,7 @@ import {
 import type { Deps } from "../types";
 import { liveEngagements, sharedSnapshotsOf, type Audit } from "./audits";
 import { IMPORT_DIFF_GONE, IMPORT_DIFF_PAGE, importChanges, importDiffBlock, importDiffCounts, type ImportDiff, type ImportDiffRow, type ImportDiffSince, type ImportDiffValues } from "@/lib/riskImportDiff";
-import { approvalsView, invalid, memberIn, membersOf, missing, modAllowed, namesOf, ok, refuse, str, sweepApprovals, sweepDue, txt, wsRoute, type Member, type WsHelpers, baseOf, governanceIn } from "./common";
+import { approvalsView, decidingRole, invalid, memberIn, membersOf, missing, modAllowed, namesOf, ok, refuse, str, sweepApprovals, sweepDue, txt, wsRoute, type Member, type WsHelpers, baseOf, governanceIn } from "./common";
 import { WsConflict, type Actor, type Rec, type WsTx } from "./store";
 import type { ProgressNote } from "./issues";
 
@@ -602,10 +602,10 @@ export function riskRoutes(h: WsHelpers) {
       await sweepRisk(t);
       const rec = await load(t, r.path[2]); const x = rec.data; const p = x.pendingAcceptance;
       if (!p || p.ownerAccepted !== "concurrence") invalid("No acceptance is waiting for concurrence.");
-      refuse(roleBlock(me.role, "concurring with a risk acceptance", ...CONCUR_ROLES));
       refuse([p!.recordedById, x.ownerId, x.lastEditedById, x.submittedById].includes(me.id) ? "Segregation of duties: you recorded, own, edited or submitted this risk, so you cannot concur with its acceptance." : null);
       const reason = txt(r.body.reason, 300); if (reason.length < 10) invalid("Give a reason of at least 10 characters.");
       const a = (await t.approval(p!.approvalId!, RISK_KINDS)) ?? missing("Concurrence request");
+      refuse(roleBlock(decidingRole(me, a), "concurring with a risk acceptance", ...CONCUR_ROLES));
       refuse(approvalBlock({ key: me.id, base: baseOf(me, a) }, { status: a.status, expiresAt: a.expiresAt, approverRoles: a.approverRoles, requestedBy: a.requestedBy, forbid: a.forbid, votes: a.votes.map((v) => v.by) }, t.now));
       if (decision === "reject") {
         await t.setApproval(a.id, "Rejected", reason); await t.audit(`approval.${CONCUR_KIND}.rejected`, `${a.title} (${a.id}); reason: ${reason}`, "Approval");
@@ -627,7 +627,7 @@ export function riskRoutes(h: WsHelpers) {
       await save(t, rec);
       return ok({ ok: true });
     });
-  });
+  }, { decides: true });
   /** Phase 4d: the second person on an acceptance (or, for a High residual, a Risk Committee member) approves or rejects it, with a reason.
    *  Never the owner, an editor, the submitter or the person who recorded it; the residual must not have changed meanwhile. */
   const secondDecide = wsRoute(h, "risk", async (d, r, c) => {
@@ -663,7 +663,7 @@ export function riskRoutes(h: WsHelpers) {
       await save(t, rec);
       return ok({ ok: true });
     });
-  });
+  }, { decides: true });
   const boardDecide = wsRoute(h, "risk", async (d, r, c) => {
     const me = c.actor; const decision = str(r.body.decision, 10); if (decision !== "approve" && decision !== "reject") invalid("Choose approve or reject.");
     return tx(d, c, async (t) => {
@@ -843,7 +843,7 @@ export function riskRoutes(h: WsHelpers) {
         await t.audit("risk.import.withdrawn", `${a.id}: ${a.payload.fileName} not applied`, "Risk");
         return ok({ nNew: 0, nUpd: 0 });
       }
-      refuse(roleBlock(me.role, "deciding a risk import", "admin"));
+      refuse(roleBlock(decidingRole(me, a), "deciding a risk import", "admin"));
       refuse(approvalBlock({ key: me.id, base: baseOf(me, a) }, { status: a.status, expiresAt: a.expiresAt, approverRoles: a.approverRoles, requestedBy: a.requestedBy, forbid: a.forbid, votes: a.votes.map((v) => v.by) }, t.now));
       const reason = txt(r.body.reason, 300); const bad = reasonBlock(reason); if (bad) invalid(bad);
       if (decision === "reject") {
@@ -860,7 +860,7 @@ export function riskRoutes(h: WsHelpers) {
       await t.audit("risk.import.approved", `${a.id}: applied ${res.nNew} new, ${res.nUpd} updated (${rec!.data.fileName})`, "Risk");
       return ok(res);
     });
-  });
+  }, { decides: true });
   /** Owner decision 2026-12-06 (item 5): what approving a staged import does, row by row (importDiffOf), a page of IMPORT_DIFF_PAGE rows
    *  from `from`, with the file name, who staged it and when. Only the person who staged it, or an admin who could decide it now
    *  (importDiffBlock); anyone else is refused, and another company's request is not found. One read-only unit of work: like the other
@@ -878,7 +878,7 @@ export function riskRoutes(h: WsHelpers) {
       return { approvalId: a.id, fileName: x.fileName, stagedBy: names.get(x.importerId) ?? x.importer, stagedAt: a.createdAt, expiresAt: a.expiresAt, mine: a.requestedBy === me.id,
         counts: importDiffCounts(rows), from, page: IMPORT_DIFF_PAGE, rows: rows.slice(from, from + IMPORT_DIFF_PAGE) };
     }, { readOnly: true }));
-  });
+  }, { decides: true });
 
   return {
     "GET ws/data/risk": data, "POST ws/risks": create, "POST ws/risks/snapshots": snapshot, "GET ws/risks/snapshots/:id": snapshotGet,

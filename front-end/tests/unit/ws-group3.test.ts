@@ -294,6 +294,14 @@ describe("issues", () => {
     expect(await iss()).toMatchObject({ owner: "Casey Morgan", due: "Due 5d" });
     expect((await call("POST", `ws/issues/${id}/status`, { status: "Closed" }, ana.cookie)).body).toEqual({ error: "High/Critical issues are closed only after a different person verifies the fix." });
     expect((await call("POST", `ws/issues/${id}/status`, { status: "In progress" }, ana.cookie)).status).toBe(200);
+    // tasks, root cause and links are all recorded (before a closure waits: BP-001)
+    expect((await call("POST", `ws/issues/${id}/tasks`, { text: "Rotate keys" }, ana.cookie)).status).toBe(200);
+    expect((await call("POST", `ws/issues/${id}/tasks/0/toggle`, {}, ana.cookie)).status).toBe(200);
+    expect((await call("POST", `ws/issues/${id}/rca`, { rootCause: "No policy", corrective: "Policy added" }, ana.cookie)).status).toBe(200);
+    expect((await call("POST", `ws/issues/${id}/links`, { kind: "control", value: "NOPE" }, ana.cookie)).status).toBe(404);
+    const cid = await control(jordan.cookie);
+    expect((await call("POST", `ws/issues/${id}/links`, { kind: "control", value: cid }, ana.cookie)).status).toBe(200);
+    for (const a of ["issue.task.added", "issue.task.done", "issue.rca.saved", "issue.linked"]) expect(log(a).length, a).toBe(1);
     expect((await call("POST", `ws/issues/${id}/closure`, { note: "short" }, ana.cookie)).status).toBe(400);
     expect((await call("POST", `ws/issues/${id}/closure`, { note: "Backups now use KMS keys" }, ana.cookie)).status).toBe(200);
     expect((await call("POST", `ws/issues/${id}`, { title: "Encrypt all backups", sev: "Low", ownerId: casey.id, due: day(5) }, jordan.cookie)).body).toEqual({ error: "Withdraw the pending closure before changing owner, due date or severity." });
@@ -303,18 +311,13 @@ describe("issues", () => {
     expect((await iss()).status).toBe("Closed");
     expect(log("issue.closed.verified")[0].target).toMatch(/proposed by Ana Silva, verified by Owen Hart/);
     expect((await call("POST", `ws/issues/${id}/status`, { status: "Open" }, ana.cookie)).body).toEqual({ error: "Not permitted: reopening an issue requires admin or owner." });
-    // tasks, root cause and links are all recorded
-    expect((await call("POST", `ws/issues/${id}/tasks`, { text: "Rotate keys" }, ana.cookie)).status).toBe(200);
-    expect((await call("POST", `ws/issues/${id}/tasks/0/toggle`, {}, ana.cookie)).status).toBe(200);
-    expect((await call("POST", `ws/issues/${id}/rca`, { rootCause: "No policy", corrective: "Policy added" }, ana.cookie)).status).toBe(200);
-    expect((await call("POST", `ws/issues/${id}/links`, { kind: "control", value: "NOPE" }, ana.cookie)).status).toBe(404);
-    const cid = await control(jordan.cookie);
-    expect((await call("POST", `ws/issues/${id}/links`, { kind: "control", value: cid }, ana.cookie)).status).toBe(200);
-    for (const a of ["issue.task.added", "issue.task.done", "issue.rca.saved", "issue.linked"]) expect(log(a).length, a).toBe(1);
-    // delete: an analyst cannot; a High issue that is open cannot be deleted; a closed one can by an admin
-    expect((await call("POST", `ws/issues/${id}/delete`, {}, ana.cookie)).status).toBe(403);
-    expect((await call("POST", `ws/issues/${id}/delete`, {}, jordan.cookie)).status).toBe(200);
-    expect(body<{ issues: unknown[] }>(await call("GET", "ws/data/issues", {}, ana.cookie)).issues).toEqual([]);
+    // BP-001: a closed issue is never deleted (tests/unit/bpGovernance.test.ts); one raised in error goes, with a reason
+    expect((await call("POST", `ws/issues/${id}/delete`, { reason: "Raised in error" }, ana.cookie)).status).toBe(403);
+    expect((await call("POST", `ws/issues/${id}/delete`, { reason: "Raised in error" }, jordan.cookie)).status).toBe(403);
+    const slip = body<{ id: string }>(await call("POST", "ws/issues", { title: "Duplicate entry", sev: "Low", ownerId: owen.id }, ana.cookie)).id;
+    expect((await call("POST", `ws/issues/${slip}/delete`, { reason: "Raised in error" }, ana.cookie)).status).toBe(403); // an analyst cannot
+    expect((await call("POST", `ws/issues/${slip}/delete`, { reason: "Raised in error" }, jordan.cookie)).status).toBe(200);
+    expect(body<{ issues: { id: string }[] }>(await call("GET", "ws/data/issues", {}, ana.cookie)).issues.map((x) => x.id)).toEqual([id]);
     // Medium closes directly; the closer being the creator is noted
     const m = body<{ id: string }>(await call("POST", "ws/issues", { title: "Tidy firewall rules", sev: "Medium", ownerId: ana.id }, ana.cookie)).id;
     expect((await call("POST", `ws/issues/${m}/status`, { status: "Closed" }, ana.cookie)).status).toBe(200);
