@@ -15,9 +15,13 @@
      hourly run after it must not hide. A run with a failed job is told to every active platform super admin, by email and in the app (job
      names and counts only); a failure to tell never fails the run. GET /api/system/jobs answers an outside monitor: 200 while the last run
      with the daily jobs is under 26 hours old and neither run had a failed job (lib/schedulerRun.ts), else 503.
+   - One time limit for the whole run (runTime.ts RUN_MS, 45 of the function's 60 seconds). After it no company is started; the next run, in
+     any hour, starts with the company after the last one finished and runs the daily jobs the ones left over still miss. The companies left
+     are counted in the run, which is then failed: told and shown as one with a failed job. The jobs that keep their own list of companies
+     run first, in a third of the time; the audit chain check runs last, in what remains. A job's emails have a time limit of their own.
    - Jobs that need data Selvara does not hold yet (KRIs) are listed with `ready: false` and run nothing. Jobs 1 and 3
      (control test due, evidence validity) run since phase 4c (server/controlJobs.ts). */
-import { auditChainCheck, auditCheckpointJob } from "./auditChainJob";
+import { auditChainCheck, auditCheckpointJob, BUDGET_MS } from "./auditChainJob";
 import { domainRecheck } from "./domains";
 import { samlCertificateExpiry } from "./sso/connection";
 import { addMonthsIso, isoDayOf } from "@/lib/rulesWs";
@@ -28,7 +32,8 @@ import type { Deps } from "./types";
 import { cronAuthorized, cronSecretOf } from "./purge";
 import { logFailure } from "./errors";
 import { sendMail } from "./mail";
-import { failedJobs, runResult, type JobCount } from "@/lib/schedulerRun";
+import { COMPANIES, failedJobs, placeOf, runResult, type JobCount, type RunPlace } from "@/lib/schedulerRun";
+import { mailMs, RUN_MS, sendWithin, Turns } from "./runTime";
 import { randomUUID } from "node:crypto";
 import { WsConflict, type Actor, type WsTx } from "./ws/store";
 import { sweepRisk, type Risk } from "./ws/risk";
@@ -58,13 +63,14 @@ export const ISSUE_ESCALATE_DAYS = 7;
 
 export type Cadence = "hourly" | "daily";
 /** What a company's job gets: the company, its active members, read before its unit of work (connGuard.ts), the settings in force, and (phase
- *  3a) the work to do once the job's unit of work committed (emails, ending a membership): dropped when it fails or conflicts. */
+ *  3a) the work to do once the job's unit of work committed (ending a membership, then emails): dropped when it fails or conflicts. */
 export type JobCtx = ExpiryCtx & { settings: Record<string, SettingValue>; /** The company's plan tier. */ tier: Tier; /** Each member's duties in force (lib/duties.ts), by user id. */ duties: Map<string, readonly Duty[]> };
 export interface Job {
   n: number; id: string; name: string; cadence: Cadence; ready: boolean;
   /** Why the job runs nothing yet, or what it leaves to later work. */ note?: string;
   /** One company, in one unit of work; returns how many things it recorded or sent. */ company?: (t: WsTx, c: JobCtx) => Promise<number>;
-  /** Every company at once (a job that keeps its own list of companies): one company's error never stops the rest, so it is counted here. */ all?: (d: Deps) => Promise<JobCount>;
+  /** Every company at once (a job that keeps its own list of companies): one company's error never stops the rest, so it is counted here. `turns`: the run's time and its place. */ all?: (d: Deps, turns: Turns) => Promise<JobCount>;
+  /** Runs after the companies, with the time that remains. */ last?: true;
 }
 
 
@@ -178,7 +184,7 @@ export const JOBS: Job[] = [
   { n: 1, id: "control-test-due", name: "Control test due", cadence: "daily", ready: true, note: "Manual tests with a frequency: 7 days before, on the day, and Overdue 7 days after (to each owner's manager too, or the admins when an owner has none); a Pass stops counting more than 14 days after.", company: controlTestDue },
   { n: 2, id: "connector-sync", name: "Connector sync", cadence: "daily", ready: true, note: "Records the decay of an automated Pass not synced for 3 days; the syncs themselves still run when an admin opens Integrations.", company: (t) => decayStale(t) },
   { n: 3, id: "evidence-validity", name: "Evidence validity", cadence: "daily", ready: true, note: "Validity by type is Screenshot or other (evidence types are file formats, not the review's kinds).", company: evidenceValidity },
-  { n: 4, id: "evidence-request-reminders", name: "Evidence request reminders", cadence: "hourly", ready: true, all: async (d) => { const r = await runReminders(d); return { done: r.overdue + r.reminders, failed: r.failed }; } },
+  { n: 4, id: "evidence-request-reminders", name: "Evidence request reminders", cadence: "hourly", ready: true, all: async (d, turns) => { const r = await runReminders(d, turns); return { done: r.overdue + r.reminders, failed: r.failed }; } },
   { n: 5, id: "risk-review", name: "Risk review cadence", cadence: "daily", ready: true, company: riskReviews },
   { n: 6, id: "risk-acceptance-expiry", name: "Risk acceptance expiry", cadence: "daily", ready: true, company: async (t) => { await sweepRisk(t); return 0; } },
   { n: 7, id: "control-exception-expiry", name: "Control exception expiry", cadence: "daily", ready: true, company: (t) => sweepExceptions(t) },
@@ -207,72 +213,103 @@ export const JOBS: Job[] = [
   /* BP-017: contractors' end dates */
   { n: 25, id: "contractor-ends", name: "Contractor end dates", cadence: "daily", ready: true, note: "Tells the sponsor 14 days before and on the day; flags one still active after it.", company: contractorEnds },
   /* BP-032: the audit chains (server/auditChainJob.ts) */
-  { n: 26, id: "audit-chain-check", name: "Audit chain check", cadence: "daily", ready: true, note: "Each chain from the entry verified last, and in full every week; compared with the previous signed checkpoint.", all: auditChainCheck },
-  { n: 27, id: "audit-checkpoint", name: "Signed audit checkpoint", cadence: "daily", ready: true, note: "Production only: fails on a day without a signed checkpoint.", all: auditCheckpointJob },
+  { n: 26, id: "audit-chain-check", name: "Audit chain check", cadence: "daily", ready: true, note: "Each chain from the entry verified last, and in full every week; compared with the previous signed checkpoint.", last: true, all: (d, turns) => auditChainCheck(d, { budgetMs: Math.min(BUDGET_MS, turns.time()) }) },
+  { n: 27, id: "audit-checkpoint", name: "Signed audit checkpoint", cadence: "daily", ready: true, note: "Production only: fails on a day without a signed checkpoint.", all: (d) => auditCheckpointJob(d) },
 ];
 
 /** Whether the job runs in the tick at `at`: hourly ones every tick, daily ones in the tick of DAILY_HOUR_UTC. */
 export const dueAt = (j: Job, at: number) => j.ready && (j.cadence === "hourly" || new Date(at).getUTCHours() === DAILY_HOUR_UTC);
 
-export interface TickResult { at: number; companies: number; jobs: Record<string, JobCount> }
+export interface TickResult { at: number; companies: number; jobs: Record<string, JobCount>; /** The companies it had no time to finish (missing: none). */ left?: number }
 
-/** One tick: the due jobs for every active company. `only`: the tests' choice of jobs (the route never passes it). */
-export async function runTick(d: Deps, only?: string[]): Promise<TickResult> {
-  const at = d.now(); const due = JOBS.filter((j) => (only ? only.includes(j.id) && j.ready : dueAt(j, at)));
+/** One tick: the due jobs for every active company, and the ones the last run had no time for. `only`: the tests' choice of jobs (the route
+ *  never passes it, nor `clock`). */
+export async function runTick(d: Deps, only?: string[], clock: () => number = Date.now): Promise<TickResult> {
+  const start = clock(); const time = () => start + RUN_MS - clock();
+  const at = d.now(); const isDue = (j: Job) => (only ? only.includes(j.id) && j.ready : dueAt(j, at));
+  let place: RunPlace = { after: {}, daily: [] }; let lost = false; // a place that cannot be read: every job for every company (each is idempotent)
+  try { place = placeOf((await d.plat.lastRuns()).last); } catch (e) { lost = true; logFailure("cron/tick (place)", e); }
+  const owed = new Set(place.daily);
+  const due = JOBS.filter((j) => isDue(j) || (!only && j.ready && (lost || (j.all ? j.id in place.after : owed.size > 0))));
   const out: TickResult = { at, companies: 0, jobs: Object.fromEntries(due.map((j) => [j.id, { done: 0, failed: 0 }])) };
-  for (const j of due.filter((x) => x.all)) {
-    try { out.jobs[j.id] = await j.all!(d); } catch (e) { out.jobs[j.id].failed++; logFailure(`cron/tick (${j.id})`, e); }
-  }
+  const next: RunPlace = { after: {}, daily: [] }; const left = new Set<string>();
+  const every = async (j: Job, turns: Turns) => {
+    try {
+      out.jobs[j.id] = await j.all!(d, turns);
+      if (turns.left.length) { out.jobs[j.id].left = turns.left.length; next.after[j.id] = turns.place; for (const id of turns.left) left.add(id); }
+    } catch (e) { out.jobs[j.id].failed++; if (j.id in place.after) next.after[j.id] = place.after[j.id]; logFailure(`cron/tick (${j.id})`, e); }
+  };
+  for (const j of due.filter((x) => x.all && !x.last)) await every(j, new Turns(() => time() - (RUN_MS * 2) / 3, place.after[j.id]));
   const perCompany = due.filter((x) => x.company);
   if (perCompany.length) {
-    let tenants: string[] = [];
+    let tenants: string[] | null = null;
     try { tenants = await d.plat.schedulerTenants(); } // without the list no company's job can run: each one failed, and the run is still recorded and told
-    catch (e) { for (const j of perCompany) out.jobs[j.id].failed++; logFailure("cron/tick (companies)", e); }
-    out.companies = tenants.length;
-    for (const tenantId of tenants) {
-      const sys: Actor = { id: "", name: "System", role: "system", tenantId, ip: "system" };
-      let c: JobCtx;
-      try { // read before any unit of work (connGuard.ts)
-        const g = await d.dir.governanceOf(tenantId, ""); const company = (await d.dir.joinPolicy(tenantId)).company;
-        const rows = await d.dir.members(tenantId, "", "Active"); const tier = g.platform.tier;
-        const off = perCompany.some((j) => j.id === "suspended-members") ? await d.dir.members(tenantId, "", "Suspended") : [];
-        c = { tenantId, company, after: [], suspended: off.map((m) => ({ id: m.userId, name: m.person, since: m.decidedAt ?? m.since })), settings: effectiveAll(g.platform, g.company), tier,
-          duties: new Map(rows.map((m) => [m.userId, dutiesOf(m.role, m.duties ?? [], tier).effective])),
-          members: rows.map((m) => ({ id: m.userId, name: m.person, role: m.role, email: m.email, since: m.since, decidedAt: m.decidedAt, lastActive: m.lastActive, manager: m.manager ?? null })) };
-      } catch (e) { for (const j of perCompany) out.jobs[j.id].failed++; logFailure("cron/tick (company)", e); continue; }
-      for (const j of perCompany) {
-        const jc: JobCtx = { ...c, after: [] };
-        try { out.jobs[j.id].done += await d.ws.tx(sys, d.now(), (t) => { jc.after.length = 0; return j.company!(t, jc); }); }
-        catch (e) { if (e instanceof WsConflict) continue; out.jobs[j.id].failed++; logFailure(`cron/tick (${j.id})`, e); continue; } // a conflict waits for the next tick
-        for (const f of jc.after) { try { await f(d); } catch (e) { out.jobs[j.id].failed++; logFailure(`cron/tick (${j.id}, after)`, e); } } // committed: emails, ending a membership
+    catch (e) { for (const j of perCompany) out.jobs[j.id].failed++; Object.assign(next, { after: { ...place.after, ...next.after }, daily: place.daily }); logFailure("cron/tick (companies)", e); }
+    const turns = new Turns(time, place.after[COMPANIES]);
+    if (tenants) {
+      out.companies = tenants.length; await companiesJobs(d, out, perCompany, turns, tenants, (j, id) => isDue(j) || lost || owed.has(id));
+      if (turns.left.length) {
+        next.after[COMPANIES] = turns.place; for (const id of turns.left) left.add(id);
+        next.daily = turns.left.filter((id) => lost || owed.has(id) || perCompany.some((j) => j.cadence === "daily" && isDue(j)));
       }
     }
   }
+  for (const j of due.filter((x) => x.last)) await every(j, new Turns(time));
+  if (left.size) out.left = left.size;
+  const cut = out.left ? `; no time for ${out.left} compan${out.left === 1 ? "y" : "ies"}, the next run starts there` : "";
   const summary = Object.entries(out.jobs).map(([k, v]) => `${k} ${v.done}${v.failed ? ` (${v.failed} failed)` : ""}${v.left ? ` (${v.left} left to the next run)` : ""}`).join("; ");
   try {
-    await d.plat.jobLog("system.job.run", `${isoHour(at)}: ${out.companies} compan${out.companies === 1 ? "y" : "ies"}; ${summary || "nothing due"}`, at);
+    await d.plat.jobLog("system.job.run", `${isoHour(at)}: ${out.companies} compan${out.companies === 1 ? "y" : "ies"}${cut}; ${summary || "nothing due"}`, at);
     for (const [k, v] of Object.entries(out.jobs)) if (v.failed) await d.plat.jobLog("system.job.failed", `${isoHour(at)}: ${k}: ${v.failed} failure${v.failed === 1 ? "" : "s"}`, at);
+    if (out.left) await d.plat.jobLog("system.job.failed", `${isoHour(at)}: ran out of time${cut}`, at);
   } catch (e) { logFailure("cron/tick (log)", e); }
-  try { await d.plat.recordRun({ ...out, finishedAt: d.now(), daily: due.some((j) => j.cadence === "daily") }); } catch (e) { logFailure("cron/tick (record)", e); }
+  try { await d.plat.recordRun({ ...out, finishedAt: d.now(), daily: due.some((j) => j.cadence === "daily" && isDue(j)), ...(Object.keys(next.after).length ? { place: next } : {}) }); } catch (e) { logFailure("cron/tick (record)", e); }
   await tellFailed(d, out).catch((e) => logFailure("cron/tick (alert)", e)); // never fails the run
   return out;
+}
+/** The companies' jobs, one company at a time. Out of time between two jobs, the company is not finished: its jobs run again (each is
+ *  idempotent) when the next run starts with it. `runs`: whether a job runs for this company now. */
+async function companiesJobs(d: Deps, out: TickResult, perCompany: Job[], turns: Turns, tenants: string[], runs: (j: Job, tenantId: string) => boolean): Promise<void> {
+  for (const tenantId of turns.of(tenants)) {
+    const jobs = perCompany.filter((j) => runs(j, tenantId)); if (!jobs.length) continue;
+    const sys: Actor = { id: "", name: "System", role: "system", tenantId, ip: "system" };
+    let c: JobCtx;
+    try { // read before any unit of work (connGuard.ts)
+      const g = await d.dir.governanceOf(tenantId, ""); const company = (await d.dir.joinPolicy(tenantId)).company;
+      const rows = await d.dir.members(tenantId, "", "Active"); const tier = g.platform.tier;
+      const off = jobs.some((j) => j.id === "suspended-members") ? await d.dir.members(tenantId, "", "Suspended") : [];
+      c = { tenantId, company, after: [], mails: [], suspended: off.map((m) => ({ id: m.userId, name: m.person, since: m.decidedAt ?? m.since })), settings: effectiveAll(g.platform, g.company), tier,
+        duties: new Map(rows.map((m) => [m.userId, dutiesOf(m.role, m.duties ?? [], tier).effective])),
+        members: rows.map((m) => ({ id: m.userId, name: m.person, role: m.role, email: m.email, since: m.since, decidedAt: m.decidedAt, lastActive: m.lastActive, manager: m.manager ?? null })) };
+    } catch (e) { for (const j of jobs) out.jobs[j.id].failed++; logFailure("cron/tick (company)", e); continue; }
+    for (const [i, j] of jobs.entries()) {
+      if (i && turns.time() <= 0) return;
+      const jc: JobCtx = { ...c, after: [], mails: [] };
+      try { out.jobs[j.id].done += await d.ws.tx(sys, d.now(), (t) => { jc.after.length = 0; jc.mails.length = 0; return j.company!(t, jc); }); }
+      catch (e) { if (e instanceof WsConflict) continue; out.jobs[j.id].failed++; logFailure(`cron/tick (${j.id})`, e); continue; } // a conflict waits for the next tick
+      for (const f of jc.after) { try { await f(d); } catch (e) { out.jobs[j.id].failed++; logFailure(`cron/tick (${j.id}, after)`, e); } } // committed: ending a membership
+      const ms = mailMs(turns.time()); out.jobs[j.id].failed += await sendWithin(jc.mails.map((f) => () => f(d, ms)), ms, (e) => logFailure(`cron/tick (${j.id}, emails)`, e));
+    }
+  }
 }
 const jobName = (id: string) => JOBS.find((j) => j.id === id)?.name ?? id;
 const failedOf = (jobs: Record<string, JobCount>) => failedJobs(jobs).map(([id, v]) => ({ name: jobName(id), failed: v.failed }));
 /** How many failed jobs a notice names; the email and Platform Security list them all. */
 const NOTICE_JOBS = 5;
-/** BP-011: one email and one notice to each active platform super admin about a run with failed jobs. One person's failure never stops the rest. */
+/** The time the messages about a run have: with RUN_MS and the last job's own, inside the function's 60 seconds. */
+const TELL_MS = 8_000;
+/** BP-011: one email and one notice to each active platform super admin about a run with failed jobs, or with no time for every company. One
+ *  person's failure never stops the rest. */
 async function tellFailed(d: Deps, run: TickResult): Promise<void> {
-  const jobs = failedOf(run.jobs); if (!jobs.length) return;
+  const jobs = failedOf(run.jobs); const left = run.left ?? 0; if (!jobs.length && !left) return;
   const when = `${new Date(run.at).toISOString().slice(0, 16).replace("T", " ")} UTC`;
-  for (const id of await d.plat.superAdmins("")) {
-    try {
-      const p = await d.store.profileById(id); if (p?.status !== "Active") continue;
-      await d.store.insertNotice({ id: randomUUID().replace(/-/g, "").slice(0, 12), userId: id, at: d.now(), link: "/admin/security",
-        text: `The scheduled run of ${when} had ${jobs.length} failed job${jobs.length === 1 ? "" : "s"}: ${jobs.slice(0, NOTICE_JOBS).map((j) => `${j.name} (${j.failed})`).join(", ")}${jobs.length > NOTICE_JOBS ? ` and ${jobs.length - NOTICE_JOBS} more` : ""}.`.slice(0, 300) }).catch((e) => logFailure("cron/tick (alert notice)", e));
-      await sendMail(d, p.email, { t: "jobs-failed", run: when, jobs, link: `${d.site.origin}/admin/security` }, { tenantId: null, actor: "System", ip: "system" });
-    } catch (e) { logFailure("cron/tick (alert)", e); }
-  }
+  const what = [...(left ? [`ran out of time before ${left} compan${left === 1 ? "y" : "ies"} (the next run starts there)`] : []),
+    ...(jobs.length ? [`had ${jobs.length} failed job${jobs.length === 1 ? "" : "s"}: ${jobs.slice(0, NOTICE_JOBS).map((j) => `${j.name} (${j.failed})`).join(", ")}${jobs.length > NOTICE_JOBS ? ` and ${jobs.length - NOTICE_JOBS} more` : ""}`] : [])].join(" and ");
+  await sendWithin((await d.plat.superAdmins("")).map((id) => async () => {
+    const p = await d.store.profileById(id); if (p?.status !== "Active") return;
+    await d.store.insertNotice({ id: randomUUID().replace(/-/g, "").slice(0, 12), userId: id, at: d.now(), link: "/admin/security", text: `The scheduled run of ${when} ${what}.`.slice(0, 300) }).catch((e) => logFailure("cron/tick (alert notice)", e));
+    await sendMail(d, p.email, { t: "jobs-failed", run: when, jobs, ...(left ? { left } : {}), link: `${d.site.origin}/admin/security` }, { tenantId: null, actor: "System", ip: "system" });
+  }), TELL_MS, (e) => logFailure("cron/tick (alert)", e));
 }
 
 /** GET system/jobs (BP-011): the scheduler's health for an outside monitor, without a session: one word, nothing else. Runs that cannot
@@ -282,11 +319,11 @@ export async function jobsReady(d: Deps) {
   catch (e) { logFailure("GET system/jobs", e); return { status: 503, body: { status: "failed" } }; }
 }
 /** GET admin/jobs: the same result for platform staff, with when the last run and the last one with the daily jobs finished, the
- *  failed jobs of both (a job in both: as in the last run), and what a job with a time limit left to the next daily run (BP-032). */
+ *  failed jobs of both (a job in both: as in the last run), and what a run or a job left when its time was up (BP-032). */
 export async function jobsView(d: Deps) {
-  const runs = await d.plat.lastRuns(); const { last, daily } = runs;
+  const runs = await d.plat.lastRuns(); const { last, daily } = runs; const companies = last?.left || daily?.left;
   return { status: runResult(runs, d.now()), finishedAt: last?.finishedAt ?? null, dailyAt: daily?.finishedAt ?? null, companies: last?.companies ?? 0, ran: Object.keys(last?.jobs ?? {}).length,
-    left: Object.entries(daily?.jobs ?? {}).flatMap(([id, v]) => (v.left ? [{ name: jobName(id), left: v.left }] : [])),
+    left: [...(companies ? [{ name: "Companies", left: companies }] : []), ...Object.entries(daily?.jobs ?? {}).flatMap(([id, v]) => (v.left ? [{ name: jobName(id), left: v.left }] : []))],
     failed: failedOf({ ...Object.fromEntries(failedJobs(daily?.jobs ?? {})), ...Object.fromEntries(failedJobs(last?.jobs ?? {})) }) };
 }
 const isoHour = (at: number) => new Date(at).toISOString().slice(0, 13) + ":00Z";

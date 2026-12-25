@@ -18,7 +18,7 @@ import { settingOf } from "@/lib/governance";
 import { addMonthsIso, isoDayOf, isPrivilegedLevel, isPrivilegedSystem } from "@/lib/rulesWs";
 import { sendMail } from "./mail";
 import { once } from "./jobStamp";
-import type { ExpiryCtx } from "./expiryJobs";
+import { MAILS_MAX, type ExpiryCtx } from "./expiryJobs";
 import type { WsTx } from "./ws/store";
 import type { Vendor } from "./ws/vendors";
 import type { AiSystem } from "./ws/ai";
@@ -80,6 +80,7 @@ export async function vendorDocExpiry(t: WsTx, c: ExpiryCtx): Promise<number> {
       for (const cert of Array.isArray(v.certs) ? v.certs : []) {
         if (cert.waived) continue;
         const stage = stageOf(cert.expires, t.now, ANNOUNCE.vendorDoc); if (stage === null) continue;
+        if (c.mails.length >= MAILS_MAX) return false; // the next run goes on
         if (!(await once(t, `vendor-doc.${v.id}.${cert.id}.${cert.expires}.${stage}`))) continue;
         n++;
         const what = stage === 0 ? `expired on ${cert.expires}` : `expires in ${stage} days (${cert.expires})`;
@@ -88,7 +89,7 @@ export async function vendorDocExpiry(t: WsTx, c: ExpiryCtx): Promise<number> {
         // the vendor's latest questionnaire contact (an address the company already sent to), by its indexed vendor id
         const qs = (await t.find<PortalQuestionnaire>("vendor-questionnaire", { vendorId: v.id })).map((x) => x.data).filter((q) => q.portal?.email);
         const to = qs.sort((a, b2) => String(b2.at).localeCompare(String(a.at)))[0]?.portal?.email;
-        if (to) c.after.push((d) => sendMail(d, to, { t: "vendor-doc-expiry", company: c.company, vendor: v.name, doc: cert.type, expires: cert.expires, expired: stage === 0 }, { tenantId: c.tenantId, actor: "System", ip: "system" }).then(() => undefined));
+        if (to) c.mails.push((d) => sendMail(d, to, { t: "vendor-doc-expiry", company: c.company, vendor: v.name, doc: cert.type, expires: cert.expires, expired: stage === 0 }, { tenantId: c.tenantId, actor: "System", ip: "system" }).then(() => undefined));
       }
     }
   }, { batch: 500 });

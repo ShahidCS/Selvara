@@ -72,6 +72,7 @@ import type { Res } from "../core";
 import type { Deps } from "../types";
 import { logFailure } from "../errors";
 import { sendMail } from "../mail";
+import { mailMs, sendWithin, type Turns } from "../runTime";
 import { cronAuthorized, cronSecretOf } from "../purge";
 import { acceptUpload, uploadLimitMb } from "../upload";
 import type { FileSurfaceDef } from "../files/routes";
@@ -230,15 +231,17 @@ async function sweepIn(t: WsTx, people: Map<string, Person>, lim: SweepLimits = 
   }, lim) : { changed: 0, more: false };
   return { mails, overdue, reminders, more: late.more || soon.more };
 }
-/** Runs the overdue and reminder sweep for the actor's company. A conflict with someone else's change at the same moment is left for the next
+/** Runs the overdue and reminder sweep for the actor's company (`ms`: the time its emails have left; the scheduled run's). A conflict with someone else's change at the same moment is left for the next
  *  read or run (nothing is sent twice: the notice is queued in the same unit of work that stamps the stage). */
-async function sweep(d: Deps, a: Actor, lim: SweepLimits = {}) {
+async function sweep(d: Deps, a: Actor, lim: SweepLimits = {}, ms?: () => number) {
   const people = await peopleOf(d, a);
   try {
     const r = await d.ws.tx(a, d.now(), (t) => sweepIn(t, people, lim));
-    await sendAll(d, a.tenantId, r.mails, "System", "system");
-    return r;
-  } catch (e) { if (e instanceof WsConflict) return { mails: [], overdue: 0, reminders: 0, more: false }; throw e; }
+    let unsent = 0;
+    if (ms) unsent = await sendWithin(r.mails.map((m) => () => sendAll(d, a.tenantId, [m], "System", "system")), mailMs(ms()), (e) => logFailure("cron/reminders (emails)", e));
+    else await sendAll(d, a.tenantId, r.mails, "System", "system");
+    return { ...r, unsent };
+  } catch (e) { if (e instanceof WsConflict) return { mails: [], overdue: 0, reminders: 0, more: false, unsent: 0 }; throw e; }
 }
 /** Paging phase 1b: the most sweeps the job runs for one company (each changes at most SWEEP_MAX of each stage); the rest wait for the next. */
 const SWEEP_PASSES = 4;
@@ -246,14 +249,21 @@ const SWEEP_PASSES = 4;
  *  SWEEP_MAX and about one second, hotfix v0.4.12). */
 type SweepLimits = { max?: number; budgetMs?: number };
 const JOB_LIMITS: SweepLimits = { max: 500, budgetMs: 10_000 };
-/** The reminder job: every company with requests waiting for their assignee (0027), each in its own context. */
-export async function runReminders(d: Deps) {
+/** In the scheduled run, which has one time limit: smaller passes, so the emails of each fit in the time, and more of them while there is time. */
+const RUN_LIMITS = { max: 25, passes: 80 };
+/** The reminder job: every company with requests waiting for their assignee (0027), each in its own context. `turns`: the scheduled run's
+ *  time and place; a company with more due when the time is up is where the next run goes on. */
+export async function runReminders(d: Deps, turns?: Turns) {
   const tenants = await d.plat.evidenceRequestTenants();
   let overdue = 0, reminders = 0, failed = 0;
-  for (const tenantId of tenants) {
+  companies: for (const tenantId of turns ? turns.of(tenants) : tenants) {
     const sys: Actor = { id: "", name: "System", role: "system", tenantId, ip: "system" };
     try { // paging phase 1b: a company with more due than one run changes gets a few more runs (each its own unit of work)
-      for (let pass = 0; pass < SWEEP_PASSES; pass++) { const r = await sweep(d, sys, JOB_LIMITS); overdue += r.overdue; reminders += r.reminders; if (!r.more) break; }
+      for (let pass = 0; pass < (turns ? RUN_LIMITS.passes : SWEEP_PASSES); pass++) {
+        const lim = turns ? { max: RUN_LIMITS.max, budgetMs: Math.min(JOB_LIMITS.budgetMs!, Math.max(1, turns.time())) } : JOB_LIMITS;
+        const r = await sweep(d, sys, lim, turns?.time); overdue += r.overdue; reminders += r.reminders; failed += r.unsent; if (!r.more) break;
+        if (turns && turns.time() <= 0) break companies;
+      }
     } catch (e) { failed++; logFailure("cron/reminders", e); }
   }
   return { companies: tenants.length, overdue, reminders, failed };
