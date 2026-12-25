@@ -13,7 +13,7 @@ interface JobsView { status: RunResult; finishedAt: number | null; dailyAt: numb
 /** BP-032: an audit chain the daily check found broken, until two super admins record its repair (server/auditChainJob.ts). */
 interface Chain { scope: string; companyRef: string; n: number; reason: string; at: number; pending: boolean }
 const MIN = 15;
-const CHIP: Record<RunResult, [string, string, string]> = { ok: ["ok", "check", "Completed"], failed: ["bad", "alert", "Failed jobs"], late: ["bad", "clock", "Late"], "never run": ["neutral", "dot", "Never run"] };
+const CHIP: Record<RunResult, [string, string, string]> = { ok: ["ok", "check", "Completed"], failed: ["bad", "alert", "Failed or incomplete"], late: ["bad", "clock", "Late"], "never run": ["neutral", "dot", "Never run"] };
 
 export function ApiJobs({ s }: { s: ElevationState }) {
   const v = useData(); const L = useLayer(); const lock = s.locked ? ELEVATE_TEXT : undefined;
@@ -24,14 +24,14 @@ export function ApiJobs({ s }: { s: ElevationState }) {
     <section className="card" aria-labelledby="jobs-h">
       <div className="c-head"><h2 id="jobs-h">Scheduled jobs</h2></div>
       <div className="c-body" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-        <p className="field help" style={{ margin: 0 }}>Reminders, expiries and reviews in every company run on a schedule, and every audit chain is verified each day and in full each week. When a job fails, every platform super admin is told by email and in the app. The daily jobs are late when they have not completed in the last 26 hours.</p>
+        <p className="field help" style={{ margin: 0 }}>Reminders, expiries and reviews in every company run on a schedule, and every audit chain is verified each day and in full each week. When a job fails, or a run has no time for every company, every platform super admin is told by email and in the app. The daily jobs are late when they have not completed in the last 26 hours.</p>
         {err ? <p className="errmsg errmsg-inherit" role="alert" style={{ margin: 0 }}><Icon name="alert" /><span>{err}</span></p> : !j ? <Skeleton /> : (
           <>
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
               <Chip cls={cls} icon={icon}>{label}</Chip>
               <span className="field help" style={{ margin: 0 }}>{j.finishedAt === null ? "No run has completed yet." : `Last run completed ${utcMin(j.finishedAt)}: ${j.ran} job${j.ran === 1 ? "" : "s"}, ${j.companies} compan${j.companies === 1 ? "y" : "ies"}.${j.dailyAt === null ? " The daily jobs have not completed a run yet." : j.dailyAt === j.finishedAt ? "" : ` Daily jobs last completed ${utcMin(j.dailyAt)}.`}`}</span>
             </div>
-            {(j.left ?? []).map((x) => <p key={x.name} className="field help" style={{ margin: 0 }}><Icon name="clock" /> {x.name}: {x.left} not finished within its time limit. The next daily run continues them.</p>)}
+            {(j.left ?? []).map((x) => <p key={x.name} className="field help" style={{ margin: 0 }}><Icon name="clock" /> {x.name}: {x.left} not finished within the time limit. A later run continues them.</p>)}
             {j.failed.length ? (
               <div style={{ margin: "0 -16px" }}>
                 <Table cols={[{ t: "Failed job" }, { t: "Failures", r: true }]}>

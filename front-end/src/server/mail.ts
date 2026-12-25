@@ -4,8 +4,8 @@
      Dependabot). Set MAIL_PROVIDER, MAIL_API_KEY and MAIL_FROM (an address on a domain with SPF, DKIM and DMARC) in Vercel.
    - Messages carry a title, a short sentence and a link, never record detail beyond that (SOD_MATRIX section 10) and never a secret other
      than a one-time code sent to its own owner.
-   - At most 10 messages an hour to one address. A failure never blocks the change that asked for the message: it is recorded and the screen
-     falls back to showing the link.
+   - At most 10 messages to one address in an hour that starts with the first, counted atomically (emails are sent several at once).
+     A failure never blocks the change that asked for the message: it is recorded and the screen falls back to showing the link.
    - The audit log records the template and a masked address, never the message.
    - One exception to "a title, a sentence and a link": the signed audit checkpoint (LOG-05, checkpoint.ts) goes to the platform's own
      AUDIT_CHECKPOINT_EMAIL with the signed JSON in the body, so a copy is kept outside Selvara. It holds chain heads (company codes, entry
@@ -61,7 +61,7 @@ export type Template =
   | { t: "vendor-invite"; company: string; vendor: string; link: string; due: string; /** BP-025: the answer date passed (no link: its token is never stored) */ overdue?: boolean }
   | { t: "vendor-clarify"; company: string; vendor: string; link: string }
   /* BP-011: a scheduled run had a failed job, to each platform super admin. Job names and counts only: never a company or a record. */
-  | { t: "jobs-failed"; run: string; jobs: { name: string; failed: number }[]; link: string }
+  | { t: "jobs-failed"; run: string; jobs: { name: string; failed: number }[]; /** companies it had no time for */ left?: number; link: string }
   | { t: "elevation-started"; person: string; ticket: string; reason: string; until: string; link: string }
   | { t: "vendor-doc-expiry"; company: string; vendor: string; doc: string; expires: string; expired: boolean }
   | { t: "vendor-collaborator"; company: string; vendor: string; link: string; due: string }
@@ -110,7 +110,10 @@ function render(m: Template): { subject: string; lines: string[]; link: string; 
     case "code": return { subject: `Your Selvara code: ${m.code}`, lines: [`Your one-time code for ${clip(m.purpose, 80)} is ${m.code}.`, "It works once, for 10 minutes. Nobody from Selvara will ask you for it. If you did not ask for it, ignore this message."], link: "", button: "" };
     case "vendor-invite": if (m.overdue) return { subject: `Reminder: ${clip(m.company, 80)}'s security questionnaire for ${clip(m.vendor, 80)} was due ${m.due}`, lines: [`${clip(m.company, 80)} is still waiting for its security questionnaire for ${clip(m.vendor, 80)}, which was due on ${m.due}.`, "Use the link in the email you received to finish and submit it, or ask your contact at the company for a new link."], link: "", button: "" };
       return { subject: `${clip(m.company, 80)} asks ${clip(m.vendor, 80)} to complete a security questionnaire`, lines: [`${clip(m.company, 80)} asks you to complete its security questionnaire for ${clip(m.vendor, 80)}${m.due ? `, by ${m.due}` : ""}.`, "Open the link and confirm this email address; a one-time code is sent to it."], link: m.link, button: "Open the questionnaire" };
-    case "jobs-failed": return { subject: `Selvara: ${m.jobs.length} scheduled job${m.jobs.length === 1 ? "" : "s"} failed`, lines: [`The scheduled run of ${clip(m.run, 30)} finished with ${m.jobs.length} failed job${m.jobs.length === 1 ? "" : "s"}:`, ...m.jobs.map((j) => `${clip(j.name, 80)}: ${j.failed} failure${j.failed === 1 ? "" : "s"}`), "What failed runs again with the next scheduled run. The reason is in the server's log."], link: m.link, button: "Open Platform Security" };
+    case "jobs-failed": { const n = m.jobs.length; const left = m.left ?? 0; const cut = `ran out of time before ${left} compan${left === 1 ? "y" : "ies"}`;
+      return { subject: n ? `Selvara: ${n} scheduled job${n === 1 ? "" : "s"} failed` : "Selvara: the scheduled run did not finish",
+        lines: [...(n ? [`The scheduled run of ${clip(m.run, 30)} finished with ${n} failed job${n === 1 ? "" : "s"}:`, ...m.jobs.map((j) => `${clip(j.name, 80)}: ${j.failed} failure${j.failed === 1 ? "" : "s"}`), "What failed runs again with the next scheduled run. The reason is in the server's log."] : []),
+          ...(left ? [`The scheduled run of ${clip(m.run, 30)} ${cut}. The next scheduled run starts with ${left === 1 ? "it" : "them"}.`] : [])], link: m.link, button: "Open Platform Security" }; }
     case "elevation-started": return { subject: `Selvara: ${clip(m.person, 80)} elevated (ticket ${clip(m.ticket, 20)})`, lines: [`${clip(m.person, 80)} started a platform elevation until ${clip(m.until, 30)}, for ticket ${clip(m.ticket, 20)}.`, `Reason: ${clip(m.reason, 300)}`, "If you did not expect this, check the platform audit log and end it with the person, or raise a security incident."], link: m.link, button: "Open the platform audit log" };
     case "vendor-doc-expiry": return { subject: `${clip(m.company, 80)}: ${clip(m.vendor, 80)}'s ${clip(m.doc, 60)} ${m.expired ? "has expired" : "expires soon"}`, lines: [`${clip(m.company, 80)} holds ${clip(m.vendor, 80)}'s ${clip(m.doc, 60)}, which ${m.expired ? "expired" : "expires"} on ${clip(m.expires, 10)}. Please send them the renewed document.`, "Reply to your contact at the company; this address does not take replies."], link: "", button: "" };
     case "vendor-collaborator": return { subject: `Help answer ${clip(m.company, 80)}'s security questionnaire for ${clip(m.vendor, 80)}`, lines: [`A colleague at ${clip(m.vendor, 80)} asked you to help answer ${clip(m.company, 80)}'s security questionnaire${m.due ? `, due ${m.due}` : ""}. You can save answers and attach evidence; your colleague submits them, and your access ends then.`, "Open the link and confirm this email address; a one-time code is sent to it."], link: m.link, button: "Open the questionnaire" };
@@ -169,10 +172,8 @@ export async function sendMail(d: Deps, to: string, m: Template, log: { tenantId
   const mailer = mailerOf(d); if (!mailer) return { sent: false, reason: "not configured" };
   const addr = to.trim().toLowerCase(); if (!isMailable(addr)) return { sent: false, reason: "invalid address" };
   const key = createHash("sha256").update(addr).digest("hex").slice(0, 32); const now = d.now();
-  const recent = ((await d.store.kvGet<number[]>("mailrate", key)) ?? []).filter((t) => now - t < HOUR);
   const record = (action: string, extra = "") => d.store.audit({ at: now, actor: log.actor, actorId: null, tenantId: log.tenantId, action, target: `${m.t} to ${maskEmail(addr)}${extra}`, cat: "Email", space: log.tenantId ? "ws" : "admin", ip: log.ip });
-  if (recent.length >= RATE) { await record("email.rate_limited"); return { sent: false, reason: "rate limited" }; }
-  await d.store.kvSet("mailrate", key, [...recent, now], HOUR);
+  if ((await d.store.hit("mail-rate", key, HOUR)) > RATE) { await record("email.rate_limited"); return { sent: false, reason: "rate limited" }; }
   try { await mailer.send(compose(addr, m)); await record("email.sent"); return { sent: true }; }
   catch { await record("email.failed", ` (${mailer.provider})`); return { sent: false, reason: "failed" }; }
 }

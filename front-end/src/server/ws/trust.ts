@@ -64,7 +64,7 @@ export interface Resource { id: string; name: string; access: "Public" | "On req
  *  and email only. `nda`: when and by whom this viewer accepted the NDA. */
 export interface Person { key: string; email: string; nda?: NdaAcceptance; /** GAP-061: the document ids granted to this person */ access?: string[];
   /** Phase 3a: when this person's grant ends (UTC ms; trust.grantDays from the latest approval). Missing on a grant from before: no end until
-   *  the scheduler (job 19) gives it one. */ until?: number; /** the warning email was sent for this `until` */ warnedFor?: number;
+   *  the scheduler (job 19) gives it one. */ until?: number; /** the warning email was sent for this `until` */ warnedFor?: number; /** when their access ended, while the email that says so waits for a later run (server/expiryJobs.ts MAILS_MAX) */ endUntold?: number;
   /** BP-038: what the person said about themselves in the approved request (missing on one from before). */ stated?: StatedIdentity;
   /** BP-035: the NDA version they were emailed about, to accept again */ ndaTold?: number }
 /** Phase 3b: the file types a Regulated company's Trust Center documents may be (each is stamped when served). */
@@ -363,12 +363,12 @@ registerFourEyes(NDA_KIND, { mod: "trust", apply: async (_d, t, a, by) => {
   await history(t, later ? `NDA version ${v.version} approved, starts on ${p.starts}` : `NDA version ${v.version} published`);
   return later ? undefined : () => settleNda(_d, t.actor.tenantId);
 } });
-/** Viewers told in one unit of work, and how long one call goes on (the next admin visit or the daily job continues). */
+/** Viewers told in one unit of work, and how long one call goes on (the next admin visit or the daily job continues; the job passes less). */
 const NDA_TELL_BATCH = 50, NDA_TELL_MS = 10_000;
 export const ndaUnsettled = (s: Pick<Settings, "ndaNext" | "ndaTell">, now: number) => !!s.ndaTell || (!!s.ndaNext && s.ndaNext.startsMs <= now);
 /** Starts an approved version whose day has come, and emails the viewers who must accept it again: those with documents now whose acceptance
  *  it ended, each once per version. Each viewer is marked in the unit of work before their email leaves, so nobody is told twice. */
-export async function settleNda(d: Deps, tenantId: string) {
+export async function settleNda(d: Deps, tenantId: string, ms = NDA_TELL_MS, batch = NDA_TELL_BATCH) {
   const start = Date.now(); const sys: Actor = { id: "", name: "System", role: "viewer", tenantId, ip: "system" };
   for (;;) {
     const out = await d.ws.tx({ ...sys }, d.now(), async (t) => {
@@ -377,11 +377,11 @@ export async function settleNda(d: Deps, tenantId: string) {
       const cur = ndaCurrent(rec.data, t.now); const to: { email: string; key: string }[] = [];
       const accs: Rec<Account>[] = []; await t.scan<Account>("trust-account", {}, (b) => { accs.push(...b.filter((x) => x.data.status === "Active" && Array.isArray(x.data.people))); }, { batch: 1000 });
       for (const acc of accs) {
-        if (to.length >= NDA_TELL_BATCH) break; let changed = false;
+        if (to.length >= batch) break; let changed = false;
         for (const p of acc.data.people!) if (liveAccess(p, t.now).length && p.ndaTold !== cur.version && ndaState(p, cur, t.now) === "new-version") { p.ndaTold = cur.version; changed = true; to.push({ email: p.email, key: p.key }); }
         if (changed) await t.update("trust-account", acc.id, acc.data, acc.version);
       }
-      if (to.length < NDA_TELL_BATCH) { delete rec.data.ndaTell; await t.update("trust-settings", rec.id, rec.data, rec.version); }
+      if (to.length < batch) { delete rec.data.ndaTell; await t.update("trust-settings", rec.id, rec.data, rec.version); }
       for (const p of to) if (p.key.startsWith("u:")) await t.notify(p.key.slice(2), `The Trust Center's NDA has a new version (${cur.version}). Read and accept it to keep opening your documents.`, "/ws/trust");
       return { to, version: cur.version, page: rec.data.publicPage, more: !!rec.data.ndaTell };
     });
@@ -389,7 +389,7 @@ export async function settleNda(d: Deps, tenantId: string) {
     const company = await companyName(d, tenantId, out.page);
     for (let i = 0; i < out.to.length; i += 5) await Promise.all(out.to.slice(i, i + 5).map((p) =>
       sendMail(d, p.email, { t: "trust-nda-new", company, version: out.version, link: viewerLink(d, p.key, out.page) }, { tenantId, actor: "System", ip: "system" }).catch(() => undefined)));
-    if (!out.more || Date.now() - start > NDA_TELL_MS) return;
+    if (!out.more || Date.now() - start > ms) return;
   }
 }
 /** The company's name for an email to its viewers: its public page's, or its own when it has no public page (its members). */

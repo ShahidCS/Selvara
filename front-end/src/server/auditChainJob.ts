@@ -1,7 +1,8 @@
 /* Server-only. The daily check of the audit chains (gap BP-032; CONTROLS LOG-05 and LOG-14; migration 0048), as scheduled jobs 26 and 27.
    - Every chain (the platform's and each company's) is verified every day from the entry verified last, and in full once a week. The work is
      done in steps of STEP entries, each its own statement, and stops at BUDGET_MS: what is left goes on with the next run, the chains that
-     waited longest first, and the run says how many were left.
+     waited longest first, and the run says how many were left. A run with no time left for it at all is a failed job. After either, the next run in any hour does
+     it before the companies' jobs (scheduler.ts).
    - The chains are then compared with the newest signed checkpoint of an earlier day (checkpoint.ts), whose signature is checked first: a
      database owner who rewrites a chain and its head together cannot make it agree with that.
    - A broken chain is a failed job on every run (every super admin is told: scheduler.ts tellFailed), until two elevated super admins record
@@ -27,7 +28,7 @@ export const CHAIN_CLEAR_KIND = "platform-audit-chain-clear";
 const DAY = 86_400_000;
 /** Entries one step verifies: well inside the database's 8 second limit for a statement. */
 export const STEP = 2000;
-/** The time one run may start steps for: the tick has 60 seconds for every job. */
+/** The time one run may start steps for, when the companies' jobs left that much (scheduler.ts runs this check last, or first when it is owed). */
 export const BUDGET_MS = 10_000;
 /** The whole chain is verified again this long after the last full check (a little under 7 days, so a daily run at the same hour is weekly). */
 export const FULL_EVERY_MS = 7 * DAY - 2 * 3600_000;
@@ -38,7 +39,7 @@ export const BROKEN_NOTICE = "Selvara's daily check found that your company's au
 /** Production, where the signed checkpoint is required (the staging and preview deployments have no signing key by design). */
 const inProduction = (d: Deps) => d.production ?? process.env.VERCEL_ENV === "production";
 
-/** Job 24. `o`: the tests' step size and clock. */
+/** Job 26. `o`: the tests' step size and clock. */
 export async function auditChainCheck(d: Deps, o: { step?: number; budgetMs?: number; clock?: () => number } = {}): Promise<JobCount> {
   const now = d.now(); const clock = o.clock ?? Date.now; const start = clock(); const budget = o.budgetMs ?? BUDGET_MS; const step = o.step ?? STEP;
   const due = await d.plat.auditChainDue(); const broken = new Map<string, { ref: string; n: number; reason: string }>();
@@ -80,6 +81,7 @@ export async function auditChainCheck(d: Deps, o: { step?: number; budgetMs?: nu
   } catch (e) { errors++; compared = "the comparison with the signed checkpoint failed"; logFailure("cron/tick (audit-chain-check, checkpoint)", e); }
   for (const x of broken.keys()) { verified.delete(x); left.delete(x); }
   for (const x of left) verified.delete(x);
+  if (left.size && budget <= 0) errors++; // no chain was looked at
   const log = (action: string, target: string) => d.store.audit({ at: d.now(), actor: "System", actorId: null, tenantId: null, action, target, cat: "System", space: "admin", ip: "system" });
   for (const [scope, x] of broken) {
     try { await log("platform.audit.chain.broken", `${x.ref}: does not verify at entry ${x.n} (${x.reason})`); if (scope !== "platform") await tellCompany(d, scope); }
@@ -102,7 +104,7 @@ export async function brokenChains(d: Deps, userId: string): Promise<(ChainBroke
   return out;
 }
 
-/** Job 25: the day's signed checkpoint exists, or is made now. Without one in production (no signing key, no storage, a failure) the job fails. */
+/** Job 27: the day's signed checkpoint exists, or is made now. Without one in production (no signing key, no storage, a failure) the job fails. */
 export async function auditCheckpointJob(d: Deps): Promise<JobCount> {
   if (!inProduction(d)) return { done: 0, failed: 0 };
   const r = await runCheckpoint(d); return r.status === "made" || r.status === "exists" ? { done: 1, failed: 0 } : { done: 0, failed: 1 };

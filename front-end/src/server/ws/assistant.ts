@@ -24,7 +24,8 @@ import type { Deps } from "../types";
 import { addAssistantSignal, assistantSystem, ensureAssistantSystem } from "./ai";
 import { approvalsView, asMember, invalid, membersOf, missing, modAllowed, namesOf, ok, refuse, str, sweepApprovals, sweepDue, txt, wsRoute, type Member, type WsHelpers } from "./common";
 import { pendingOf, registerFourEyes } from "./foureyes";
-import { currentMembers } from "./people";
+import { CONTRACTOR_LEFT, currentMembers, OFFBOARD_RUN } from "./people";
+import { NDA_RECORD } from "./trust";
 import type { Actor, Rec, WsTx } from "./store";
 import type { Where } from "./fields";
 
@@ -100,7 +101,7 @@ function partsOf(ref: string, data: Record<string, unknown>, prefix = ""): PiiPa
   }
   return out;
 }
-/** BP-020: at most this many of the newest questionnaires, Trust Center accounts and approved access requests are read for their contacts' names in
+/** BP-020: at most this many of the newest questionnaires, Trust Center accounts, approved access requests, NDA acceptances and contractors who left are read for their contacts' names in
  *  one request, and only the contact fields of each (a questionnaire with its answers is large). */
 const CONTACT_SCAN = 2000;
 /** The names a request is checked for, read before the unit of work (connGuard.ts): the active and suspended members (BP-028: their names stay on their work) and the newest 5,000 who left (their
@@ -108,20 +109,22 @@ const CONTACT_SCAN = 2000;
 async function heldNames(d: Deps, me: Actor, members?: readonly Member[]): Promise<string[]> {
   return [...(members ?? (await currentMembers(d, me)).map(asMember)).map((m) => m.name), ...(await d.dir.leavers(me.tenantId, me.id)).names];
 }
-/** Names of the people the company holds (heldNames, contractors, vendor questionnaire contacts and the Trust Center visitors it gave
- *  access): a name in a request is personal data. Paging:
+/** Names of the people the company holds (heldNames, contractors and their sponsors, contractors who left only when an address that spells the name out or an unfinished offboarding is kept, vendor
+ *  questionnaire contacts, and the Trust Center visitors it gave access: the name they stated and the one their address spells out): a name in a request is personal data. Paging:
  *  every contractor, a batch at a time (never the oldest 5,000 of a list); more than the scan's maximum, or more names than the matcher holds
  *  (NAMES_MAX, lib/pii.ts), refuses the request (WsTooLarge) rather than send a name unchecked. Contacts held by address only give the name
  *  the address spells out. A visitor who only asked for access adds no name: a stranger does not decide what is masked. Built once for the
  *  whole request. */
 async function peopleNames(t: WsTx, held: readonly string[]): Promise<NamesMatcher> {
   const names = [...held]; const add = (v: unknown) => { const s = typeof v === "string" ? v : ""; const n = s.includes("@") ? nameFromAddress(s) : s; if (n) names.push(n); };
-  await t.scan<{ name: string }>("contractor", {}, (b) => { for (const x of b) names.push(x.data.name); }, { batch: 1000 });
+  await t.scan<{ name: string; sponsor?: string }>("contractor", {}, (b) => { for (const x of b) { names.push(x.data.name); add(x.data.sponsor); } }, { batch: 1000 });
   const newest = async (kind: string, only: readonly string[], pick: (x: Record<string, unknown>) => void, where: Where = {}) => { let n = 0; await t.scan<Record<string, unknown>>(kind, where, (b) => { for (const x of b) pick(x.data); n += b.length; return n < CONTACT_SCAN; }, { batch: 500, order: "desc", only }); };
-  const emails = (v: unknown) => { for (const p of Array.isArray(v) ? v as { email?: string }[] : []) add(p?.email); };
+  const emails = (v: unknown) => { for (const p of Array.isArray(v) ? v as { email?: string; stated?: { name?: string } }[] : []) { add(p?.email); add(p?.stated?.name); } };
   await newest("vendor-questionnaire", ["contact", "portal.email", "portal.collaborators"], (x) => { add(x.contact); add(x["portal.email"]); emails(x["portal.collaborators"]); });
   await newest("trust-account", ["people", "viewers"], (x) => { emails(x.people); if (!Array.isArray(x.people) && Array.isArray(x.viewers)) x.viewers.forEach(add); }); // one from before per-person grants has only viewers
-  await newest("trust-request", ["who"], (x) => add(x.who), { status: "Approved" }); // revoking an account empties it; the request it came from stays
+  await newest("trust-request", ["who", "stated.name"], (x) => { add(x.who); add(x["stated.name"]); }, { status: "Approved" }); // revoking an account empties it; the request it came from stays
+  await newest(NDA_RECORD, ["name", "email"], (x) => { add(x.name); add(x.email); }); // kept after the request and the account are gone
+  await newest(CONTRACTOR_LEFT, ["email"], (x) => add(x.email)); await newest(OFFBOARD_RUN, ["person"], (x) => add(x.person)); // contractors who left
   try { return new NamesMatcher(names, names); } catch (e) { if (e instanceof TooManyNames) throw new WsTooLarge("aiNames", "contractor", NAMES_MAX); throw e; }
 }
 /** A record as the model reads it: each value masked first (masking JSON text would miss a name split over lines), and "<" escaped so a

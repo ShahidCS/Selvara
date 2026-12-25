@@ -332,6 +332,20 @@ describe("group 6 cross-check fixes", () => {
     expect((await found("Summarise the quarterly review and the vendor assessment")).blocked).toBe(false); // names a stranger could have chosen
     expect((await found("Draft a note to Ivan Stranger")).blocked).toBe(false);
   });
+  it("BP-038: the names visitors stated are masked once they were given access, and so are the other names a record keeps", async () => {
+    const t = await team(); await turnAiOn(t); const me = { id: t.jordan.id, name: "Jordan Avery", role: "admin", tenantId: ACME, ip: "" };
+    await d.ws.tx(me, clock, async (w) => { // addresses that do not spell the name
+      await w.insert("trust-account", "TA-1", { id: "TA-1", company: "Example Buyer", people: [{ key: "k", email: "jd77@buyer.example", stated: { name: "Jana Dvorak", org: "Example Buyer" } }] });
+      await w.insert("trust-request", "TR-1", { id: "TR-1", who: "x1@former.example", status: "Approved", stated: { name: "Oskar Lindholm" } });
+      await w.insert("trust-request", "TR-2", { id: "TR-2", who: "x2@stranger.example", status: "Pending", stated: { name: "Quarterly Review" } }); await w.insert("trust-request", "TR-3", { id: "TR-3", who: "x3@stranger.example", status: "Denied", stated: { name: "Vendor Assessment" } });
+      await w.insert("trust-nda-acceptance", "NA-1", { id: "NA-1", accountId: "TA-9", name: "Teresa Kowalska", email: "tk9@gone.example" }); // the account and the request are gone
+      await w.insert("contractor", "CT-1", { id: "CT-1", name: "Rafael Moreno", company: "Example Staffing", sponsor: "Birgit Halvorsen" });
+      await w.insert("contractor-left", "CT-2", { id: "CT-2", email: "yusuf.karaman@staffing.example", leftAt: clock }); await w.insert("offboard-run", "OR-1", { id: "OR-1", person: "Elena Petrova", status: "Open" });
+    });
+    const found = async (question: string) => body<{ blocked: boolean; findings?: { kind: string }[] }>(await call("POST", "ws/assistant/ask", { question }, t.jordan.cookie));
+    for (const name of ["Jana Dvorak", "Oskar Lindholm", "Teresa Kowalska", "Rafael Moreno", "Birgit Halvorsen", "Yusuf Karaman", "Elena Petrova"]) expect([name, (await found(`Draft a note to ${name} about the review`)).findings?.map((f) => f.kind)]).toEqual([name, ["person's name"]]);
+    expect((await found("Summarise the quarterly review and the vendor assessment")).blocked).toBe(false); // stated by strangers never given access
+  });
   it("BP-020: a scan reads only the places it asks for, and such a record cannot be written back", async () => {
     const t = await team(); const me = { id: t.jordan.id, name: "Jordan Avery", role: "admin", tenantId: ACME, ip: "" };
     await d.ws.tx(me, clock, (w) => w.insert("vendor-questionnaire", "VQ-1", { id: "VQ-1", contact: "Mira Solberg", answers: ["long"], portal: { email: "n@vendor.example", items: { q1: { comment: "long" } } } }));
