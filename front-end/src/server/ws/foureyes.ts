@@ -16,6 +16,7 @@ import { PENDING_APPROVALS_MAX, WsTooLarge, type WsTx } from "./store";
 import { approvalRecord } from "./structured";
 
 export interface FourEyesKind { mod: string;
+  /** A kind's own reason why this person may not approve or reject (BP-027), asked before any vote is recorded. */ block?: (t: WsTx, a: ApprovalRow) => Promise<string | null>;
   /** Applies the change in the decision's unit of work. It may return what runs once that has committed (an email: its log entry is written
    *  on another connection and would wait for this unit of work's audit chain lock; connGuard.ts); a failure there never undoes the change. */
   apply: (d: Deps, t: WsTx, a: ApprovalRow, by: string) => Promise<void | (() => Promise<unknown>)>;
@@ -51,6 +52,7 @@ export function fourEyesRoutes(h: WsHelpers) {
         await k.closed?.(t, a, "withdrawn", "");
         return ok({ status: "Withdrawn" });
       }
+      if (k.block && a.status === "Pending") refuse(await k.block(t, a));
       refuse(approvalBlock({ key: me.id, base: baseOf(me, a) }, { status: a.status, expiresAt: a.expiresAt, approverRoles: a.approverRoles, requestedBy: a.requestedBy, forbid: a.forbid, votes: a.votes.map((v) => v.by) }, t.now));
       const reason = txt(r.body.reason, 300); const bad = reasonBlock(reason); if (bad) invalid(bad);
       if (decision === "approve") await approvalStepUp(d, r, c, a);

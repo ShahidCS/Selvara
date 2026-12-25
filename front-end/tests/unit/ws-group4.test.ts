@@ -142,7 +142,7 @@ describe("vendors", () => {
     expect((await call("POST", "ws/vendors/V-001/gate", { decision: "Blocked", reason: "Sanctions screening hit" }, casey.cookie)).status).toBe(200);
     expect(await vendor(casey.cookie, "V-001")).toMatchObject({ gate: "Blocked", status: "In review", gateReason: "Sanctions screening hit" });
     await call("POST", "ws/vendors/V-001/reassessments", { score: "71", outcome: "Approved with conditions" }, casey.cookie);
-    expect(await vendor(casey.cookie, "V-001")).toMatchObject({ score: 71, status: "Active" });
+    expect(await vendor(casey.cookie, "V-001")).toMatchObject({ score: 71, status: "In review", gate: "Blocked" }); // BP-026: never Active behind a blocked gate
     // overdue review shows as "Overdue Nd"
     clock += 37 * 31 * 86400_000; const c2 = await signIn("casey@acme.example");
     expect((await vendor(c2, "V-001")).due).toMatch(/^Overdue \d+d$/);

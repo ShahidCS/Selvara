@@ -105,7 +105,7 @@ test("a role group with its own tour sees it; another role sees the module's gen
 
 /* Every role-group variant plays to the end as a role of its group, with no page errors. */
 const VARIANT_WALKS: [role: string, paths: string[]][] = [
-  ["analyst", ["/ws/overview", "/ws/work", "/ws/risk", "/ws/issues", "/ws/controls", "/ws/evidence"]],
+  ["analyst", ["/ws/overview", "/ws/work", "/ws/risk", "/ws/issues", "/ws/controls", "/ws/evidence", "/ws/vendors"]],
   ["employee", ["/ws/overview", "/ws/work", "/ws/policies", "/ws/access", "/ws/questionnaires"]],
   ["auditor", ["/ws/overview", "/ws/audits", "/ws/controls", "/ws/evidence", "/ws/policies", "/ws/frameworks"]],
   ["viewer", ["/ws/trust"]], ["vendor", ["/ws/questionnaires", "/ws/trust"]], ["billing", ["/ws/billingws", "/ws/work"]],

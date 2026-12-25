@@ -1,5 +1,6 @@
 /* Third-party (vendor) API stubs. Mock mode mutates DATA / VENDOR_REQS and returns what the caller needs for wsLog / toast.
- * CONTRACT (docs/security/SOD_MATRIX.md section 3, Vendor): every decision is admin/owner only (assertRole, deny by default); approving a request or the
+ * CONTRACT (docs/security/SOD_MATRIX.md section 3, Vendor): every decision is admin/owner only (assertRole, deny by default); a risk analyst
+ * sends questionnaires and records findings and assessments (BP-027), and whoever recorded an assessment never approves the gate; approving a request or the
  * onboarding gate needs an approver other than the requester / whoever added the vendor; a Critical vendor's onboarding takes the number of people
  * the company set (owner decision of 2026-12-06, default 3: the initiator and two other approvers, approvals engine); the request keeps its count;
  * a tier change and a certificate waiver are approvals by someone other than the initiator (waivers carry reason + expiry + named approver).
@@ -21,6 +22,7 @@ import { customText } from "@/lib/vendorQuestions";
 import { demoAddedQuestions } from "@/services/vendorQuestions";
 import { viaApi } from "@/services/http";
 import { vendorRules } from "@/services/vendorSettings";
+import { VENDOR_APPROVER_ASSESS, VENDOR_ASSESSOR_GATE, VENDOR_GATE_BLOCKED, vendorActiveOnApproval, vendorAssessedBy, vendorStatusAfterAssessment } from "@/lib/rulesWs";
 import { wsPost } from "@/services/ws";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -32,10 +34,16 @@ const fail = (msg: string): { ok: false; msg: string } => ({ ok: false, msg });
 const NOT_FOUND = fail("Vendor not found");
 const pickOf = (v: string, list: string[], fb: string) => (list.includes(v) ? v : fb);
 const gate = () => assertRole("vendor decisions", "admin", "owner");
+/** BP-027: the assessment actions, open to a risk analyst too (as the server's vendorAssessBlock). */
+const assess = () => assertRole("vendor assessments", "admin", "owner", "analyst");
 const stillPending = (id?: string) => !!id && getApproval(id)?.status === "Pending";
 const approversOf = (a: Approval) => a.approvals.map((x) => x.by).join(", ");
 /** Who may never approve a decision about this vendor: the person who requested it or added it. */
 const ownersOf = (v: any) => [v.requestedBy, v.addedBy].filter(Boolean);
+/** BP-027: nor the gate by whoever recorded an assessment of the vendor. */
+const gateForbid = (v: any): string[] => [...new Set<string>([...ownersOf(v), ...(v.reassessments ?? []).map((x: any) => x.recordedBy).filter(Boolean)])];
+/** Marks the gate Approved, and the vendor Active when nothing holds it in review (BP-026). The demonstration's questionnaires get no answers. */
+function approveGate(v: any) { const active = vendorActiveOnApproval(v, false); v.gate = "Approved"; delete v.gateReason; if (active) v.status = "Active"; }
 const APPROVERS = ["admin", "owner"];
 /** A Critical onboarding approval with the company's count as it is now: the initiator starts it, `people - 1` others approve. The request
  *  keeps its own count (a later change of the setting never changes it). The engine's request type allows 1 or 2; the count is set after. */
@@ -67,7 +75,9 @@ registerApprovalHandler("vendor.request.critical", {
 registerApprovalHandler("vendor.gate", {
   apply: (a) => {
     const v = vFind(payloadStr(a, "vendorId")); if (!v) throw new SodError("Vendor not found.");
-    v.gate = "Approved"; if (v.status === "Needs evidence") v.status = "Active"; delete v.gatePending;
+    if (v.gate !== "Pending") throw new SodError(`The gate is ${String(v.gate).toLowerCase()} now; this approval no longer applies.`);
+    if ([a.requestedBy, ...a.approvals.map((x) => x.by)].some((name) => vendorAssessedBy(v, { name }))) throw new SodError("Segregation of duties: someone who recorded an assessment of this vendor started or approved this request. Reject it, and a different admin or owner starts it again.");
+    approveGate(v); delete v.gatePending;
     wsLog("vendor.gate.approved", `${v.name} (Critical, approved by ${approversOf(a)})`, "Vendor");
   },
   closed: (a) => { const v = vFind(payloadStr(a, "vendorId")); if (v) delete v.gatePending; },
@@ -139,16 +149,40 @@ export function setGate(id: string, decision: string, reason = "") {
     gate();
     const v = vFind(id); if (!v) return NOT_FOUND;
     if (decision !== "Approved" && decision !== "Blocked") return fail("Invalid decision");
-    if (decision === "Blocked") { v.status = "In review"; v.gate = "Blocked"; return { ok: true, name: v.name as string, pending: false }; }
+    if (decision === "Blocked") {
+      const why = clampText(reason, 300); if (why.length < 10) return fail("Give a reason of at least 10 characters for blocking.");
+      // blocking wins, as on the server: a pending Critical gate approval is withdrawn so it can never override the block
+      const ap = v.gatePending ? getApproval(v.gatePending) : undefined;
+      if (ap?.status === "Pending") { ap.status = "Withdrawn"; ap.decidedReason = `gate blocked by ${getActor().name}`; wsLog("approval.vendor.gate.withdrawn", `${ap.title} (${ap.id}); gate blocked`, "Approval"); approvals.set((s) => ({ list: [...s.list] })); }
+      delete v.gatePending; v.status = "In review"; v.gate = "Blocked"; v.gateReason = why;
+      return { ok: true, name: v.name as string, pending: false };
+    }
+    if (v.gate === "Approved") return fail("The onboarding gate is already approved.");
+    if (v.gate === "Blocked") return fail(VENDOR_GATE_BLOCKED); // BP-023
     assertNotSelf("you requested or added this vendor, so you cannot approve its onboarding gate", ...ownersOf(v));
+    if (vendorAssessedBy(v, getActor())) throw new SodError(`Segregation of duties: ${VENDOR_ASSESSOR_GATE}.`); // BP-027
     if (stillPending(v.gatePending)) return fail("The onboarding gate is already awaiting approval");
     if (v.tier === "Critical") {
-      const ap = criticalApproval({ kind: "vendor.gate", title: `Approve onboarding gate for Critical-tier vendor ${clampText(v.name, 80)}`, subject: v.id, payload: { vendorId: v.id }, forbid: ownersOf(v) });
+      const ap = criticalApproval({ kind: "vendor.gate", title: `Approve onboarding gate for Critical-tier vendor ${clampText(v.name, 80)}`, subject: v.id, payload: { vendorId: v.id }, forbid: gateForbid(v) });
       v.gatePending = ap.id; return { ok: true, name: v.name as string, pending: true, people: Number(ap.payload.people) };
     }
-    v.gate = "Approved"; if (v.status === "Needs evidence") v.status = "Active";
+    approveGate(v);
     return { ok: true, name: v.name as string, pending: false };
   }, () => post<Res<{ name: string; pending: boolean; people?: number }>>(`/vendors/${enc(id)}/gate`, { decision, reason }));
+}
+/** BP-023: a blocked gate goes back to Pending with a reason; the vendor keeps its certificates, findings, assessments and questionnaires.
+ *  Audited here (the server writes its own entry). */
+export function reopenGate(id: string, reason: string) {
+  return viaApi<Res<{ name: string }>>(() => {
+    gate();
+    const v = vFind(id); if (!v) return NOT_FOUND;
+    if (v.gate !== "Blocked") return fail("Only a blocked onboarding gate can be reopened.");
+    const why = clampText(reason, 300); if (why.length < 10) return fail("Give a reason of at least 10 characters for reopening.");
+    const blocked = v.gateReason as string | undefined; v.gate = "Pending"; v.status = "In review"; delete v.gateReason;
+    v.gateReopened = { by: getActor().name, at: nowStamp().slice(0, 10), reason: why, ...(blocked ? { blocked } : {}) };
+    wsLog("vendor.gate.reopened", `${v.name}; reason: ${why}${blocked ? `; it was blocked because: ${blocked}` : ""}`, "Vendor");
+    return { ok: true, name: v.name as string };
+  }, () => post<Res<{ name: string }>>(`/vendors/${enc(id)}/gate/reopen`, { reason }));
 }
 /** Prototype: vendorDoCert. */
 export function addCert(id: string, input: { type: string; expires: string }) {
@@ -178,7 +212,7 @@ export function requestWaiver(id: string, input: { type: string; reason: string;
 /** Prototype: vendorDoFinding. The id is a demo value (random 3 digits, re-rolled on a clash). */
 export function addFinding(id: string, input: { title: string; sev: string }) {
   return viaApi<Res<{ title: string; name: string }>>(() => {
-    gate();
+    assess();
     const v = vFind(id); if (!v) return NOT_FOUND;
     const t = clampText(input.title, 300); if (!t) return fail("Finding description is required.");
     let fid = ""; do { fid = "VF-" + Math.floor(100 + Math.random() * 900); } while (v.findings.some((f: any) => f.id === fid));
@@ -202,7 +236,7 @@ export interface DemoVendorQ { id: string; preset: VendorPreset; tier: string; q
  *  of the vendor's tier (owner decision of 2026-12-06: Critical and High the full assessment, Medium and Low the short one), and recorded. */
 export function sendQuestionnaire(id: string, contactId = "") {
   return viaApi<Res<{ name: string; preset: VendorPreset }>>(() => {
-    gate();
+    assess();
     const v = vFind(id); if (!v) return NOT_FOUND;
     const preset = presetFor(v.tier); const list: DemoVendorQ[] = Array.isArray(v.questionnaires) ? v.questionnaires : (v.questionnaires = []);
     // the tier's set, then the company's own questions while the custom vendor questions add-on is on (services/vendorQuestions.ts), copied
@@ -215,15 +249,22 @@ export function sendQuestionnaire(id: string, contactId = "") {
 }
 /** Prototype: vendorDoReassess. Fix: score is parsed as a decimal 0-100 (the source's parseInt turned "7.9" into 7 and "12abc" into 12). The recorder is always the signed-in person. */
 export function reassess(id: string, input: { score: string; outcome: string; by: string }) {
-  return viaApi<Res<{ name: string; score: number; outcome: string }>>(() => {
-    gate();
+  return viaApi<Res<{ name: string; score: number; outcome: string; status?: string }>>(() => {
+    assess();
     const v = vFind(id); if (!v) return NOT_FOUND;
     const sc = parseScore(input.score); if (sc === null) return fail("Enter a score between 0 and 100.");
     const out = pickOf(input.outcome, REASSESS_OUTCOMES, REASSESS_OUTCOMES[0]);
-    v.score = sc; v.status = out.startsWith("Escalate") ? "In review" : "Active"; v.due = windowOf(v.tier);
+    const ap = v.gatePending ? getApproval(v.gatePending) : undefined; // BP-027, as the server
+    if (ap?.status === "Pending") assertNotSelf(VENDOR_APPROVER_ASSESS, ap.requestedBy, ...ap.approvals.map((x) => x.by));
+    v.score = sc; v.status = vendorStatusAfterAssessment(v.gate, out); v.due = windowOf(v.tier);
     v.reassessments.push({ at: nowStamp().slice(0, 10), by: clampText(input.by, 80) || getMe().name, recordedBy: getActor().name, score: sc, outcome: out });
-    return { ok: true, name: v.name as string, score: sc, outcome: out };
-  }, () => post<Res<{ name: string; score: number; outcome: string }>>(`/vendors/${enc(id)}/reassessments`, input));
+    // as the server: from now on they may not decide the open approval of this vendor's gate
+    if (ap?.status === "Pending" && !ap.forbid.includes(getActor().name)) {
+      ap.forbid.push(getActor().name); approvals.set((s) => ({ list: [...s.list] }));
+      wsLog("approval.vendor.gate.excluded", `${ap.title} (${ap.id}): ${getActor().name} recorded an assessment of this vendor, so they may not decide this request`, "Approval");
+    }
+    return { ok: true, name: v.name as string, score: sc, outcome: out, status: v.status as string };
+  }, () => post<Res<{ name: string; score: number; outcome: string; status?: string }>>(`/vendors/${enc(id)}/reassessments`, input));
 }
 /** R14: set (a 128px PNG data URL from lib/logoImage.ts) or remove (null) a vendor's logo. Admin or owner; the server checks the image again. */
 export function setVendorLogo(id: string, logo: string | null) {

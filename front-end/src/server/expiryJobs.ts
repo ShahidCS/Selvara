@@ -19,7 +19,7 @@ import type { Grant } from "./ws/people";
 import { adminSystems } from "./ws/access";
 import { settings as trustSettings, personAccess, type Account } from "./ws/trust";
 import { live as auditLive, sweepAudits, type Audit } from "./ws/audits";
-import { OPEN_Q } from "./ws/vendors";
+import { OPEN_Q, type Vendor } from "./ws/vendors";
 import type { PortalQuestionnaire } from "./vendorportal";
 
 const DAY = 86_400_000;
@@ -183,13 +183,24 @@ export async function trustGrantExpiry(t: WsTx, c: ExpiryCtx): Promise<number> {
   return n;
 }
 
+/** BP-025: an answer date longer ago than this is not reminded (the first run must not email every old questionnaire). */
+export const DUE_REMINDER_DAYS = 30;
 /** Job 20: a vendor contact is reminded 7 and 2 days before their questionnaire link stops working, by email (no link: its token is never
- *  stored); at 2 days the person who sent it is told too. */
+ *  stored); at 2 days the person who sent it is told too. BP-025: and once when the answer date has passed without a submission, also when the
+ *  link has run out by then (on Regulated both default to 14 days; the email says to ask for a new link), up to DUE_REMINDER_DAYS late and not
+ *  for a blocked vendor (one reopened for a clarification only when it was reopened by that date: its answers were in before). */
 export async function vendorLinkReminders(t: WsTx, c: ExpiryCtx): Promise<number> {
   let n = 0;
   for (const rec of await t.find<PortalQuestionnaire>("vendor-questionnaire", { status: { in: OPEN_Q } })) {
     const q = rec.data; const p = q.portal;
-    if (!p || p.dead || p.expiresAt <= t.now || !OPEN_Q.includes(q.status)) continue;
+    if (!p || p.dead || !OPEN_Q.includes(q.status)) continue;
+    if (p.due && p.due < day(t.now) && p.due >= day(t.now - DUE_REMINDER_DAYS * DAY) && (q.status === "Sent" || (!!p.clarifyAt && p.clarifyAt <= p.due))
+      && (await t.get<Vendor>("vendor", q.vendorId))?.data.gate !== "Blocked" && (await once(t, `vdue:${rec.id}:${p.due}`))) {
+      mail(c, p.email, { t: "vendor-invite", company: q.customer || c.company, vendor: q.vendor, link: "", due: p.due, overdue: true });
+      await t.audit("vendor.portal.due_reminder", `${q.vendor} (${rec.id}): ${maskEmail(p.email)} reminded, the answers were due ${p.due}`, "Vendor", true);
+      n++;
+    }
+    if (p.expiresAt <= t.now) continue;
     const left = p.expiresAt - t.now; const stage = WARN_DAYS.vendorLink.filter((s) => left <= s * DAY).pop(); // the most urgent stage reached
     if (stage === undefined || !(await once(t, `vlink:${rec.id}:${p.expiresAt}:${stage}`))) continue;
     mail(c, p.email, { t: "access-ending", what: "vendor-link", stage: "warning", company: c.company, until: day(p.expiresAt), link: "" });

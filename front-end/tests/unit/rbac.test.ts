@@ -33,6 +33,13 @@ describe("module access in production (API mode) and in the demonstration", () =
     expect(modAllowed("viewer", "ws", "team", true)).toBe(false);
   });
 
+  it("BP-027 (owner decision 2026-12-25): a Risk Analyst opens Vendors, in the demonstration and in production; no other role gained it, and nothing else opened to them", () => {
+    for (const apiOn of [false, true]) {
+      expect(ROLES.filter((r) => modAllowed(r.id, "ws", "vendors", apiOn)).map((r) => r.id).filter((r) => !["admin", "admin2", "owner", "owner2"].includes(r))).toEqual(["analyst"]);
+      for (const m of ["trust", "team", "api", "audits", "billingws"]) expect(modAllowed("analyst", "ws", m, apiOn), m).toBe(false);
+    }
+  });
+
   it("production lands company roles on the Overview (a Member on My Work), platform staff on Customers & Usage, and a role with nothing on the server yet on its account page", () => {
     expect(landingPath("admin", "ws", true)).toBe("/ws/overview");
     expect(firstMod("admin", "ws", true)).toBe("overview");

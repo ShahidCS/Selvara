@@ -10,11 +10,12 @@ import { bumpData, useApp, useData } from "@/lib/store";
 import { useGo } from "@/lib/route";
 import { getApproval } from "@/lib/approvals";
 import { sodReason } from "@/lib/sod";
-import { MONITORING_ON, personOnly, tierCadence, vFind, vInit, vInitAll, vendorCanManage } from "@/features/vendors/lib/vendors";
+import { MONITORING_ON, personOnly, tierCadence, vFind, vInit, vInitAll, vendorCanAssess, vendorCanManage } from "@/features/vendors/lib/vendors";
 import { PRESET_LABEL, awaitingText, othersText, peopleText, presetText } from "@/lib/vendorPolicy";
 import { CUSTOM_DOMAIN, customText } from "@/lib/vendorQuestions";
 import { vendorRules } from "@/services/vendorSettings";
 import * as svc from "@/features/vendors/services/vendors";
+import { VENDOR_ASSESSOR_GATE } from "@/lib/rulesWs";
 import { WhyNot, attempt } from "@/components/kit/sodKit";
 import { openAddCert, openAddFinding, openChangeData, openChangeTier } from "./VendorModals";
 import { useSyncExternalStore } from "react";
@@ -54,19 +55,25 @@ export function VendorDetail({ id }: { id: string }) {
   vInitAll(); const v = vFind(id);
   if (!v) return <Page title="Vendor not found" back={back}><Empty icon="vendors" title="No such vendor">There is no vendor with the ID &ldquo;{id}&rdquo;. It may have been removed, or the link may be wrong.</Empty></Page>;
   vInit(v);
-  const can = vendorCanManage(role);
+  const can = vendorCanManage(role); const canAssess = vendorCanAssess(role);
   const act = (p: () => Promise<svc.Res<any>>, ok: (r: any) => void) => attempt(L, async () => { const r = await p(); if (r.ok === false) { L.toast(r.msg, false); return; } ok(r); });
   const myQs = g4.vendorQs.filter((q) => q.vendorId === id).slice().reverse();
-  const gate = (decision: "Approved" | "Blocked") => API_ON && decision === "Blocked" ? askReason(L, { title: "Block procurement gate", label: "Reason for blocking", confirm: "Block", danger: true,
-    run: async (why) => { await must(svc.setGate(id, "Blocked", why)); return "Procurement gate blocked"; } }) : act(() => svc.setGate(id, decision), (r) => {
+  const gate = (decision: "Approved" | "Blocked") => decision === "Blocked" ? askReason(L, { title: "Block procurement gate", label: "Reason for blocking", confirm: "Block", danger: true,
+    run: async (why) => { const r = await must(svc.setGate(id, "Blocked", why)); wsLog("vendor.gate.blocked", `${r.name}; reason: ${why.trim()}`, "Vendor"); bumpData(); return "Procurement gate blocked"; } }) : act(() => svc.setGate(id, decision), (r) => {
     if (r.pending) { const n = r.people ?? vendorRules.get().criticalPeople; wsLog("vendor.gate.approval_requested", `${r.name} (Critical tier, ${n} people: ${peopleText(n)})`, "Vendor"); L.toast(`Critical tier: ${othersText(n)} must confirm the gate`); bumpData(); return; }
     wsLog("vendor.gate." + decision.toLowerCase(), r.name, "Vendor"); L.toast("Procurement gate " + decision.toLowerCase()); bumpData();
   });
+  /* BP-023: back to Pending with a reason; approving it is a separate decision */
+  const reopenGate = () => askReason(L, { title: "Reopen the gate", label: "Reason for reopening", confirm: "Reopen the gate",
+    intro: <>The gate goes back to Pending and still needs approval. The vendor keeps its certificates, findings and assessments.{v.gateReason ? <> It was blocked because: {v.gateReason}</> : null}</>,
+    run: async (why) => { await must(svc.reopenGate(id, why)); bumpData(); return "Procurement gate reopened. It still needs approval."; } });
   const sendQ = () => API_ON ? L.openModal("Send security questionnaire", (close) => <SendQuestionnaire vendorId={id} mail={!!g4.mail} contacts={g4.contacts} close={close} />) : act(() => svc.sendQuestionnaire(id), (r) => { L.toast(`Security questionnaire sent to ${r.name}: ${PRESET_LABEL[r.preset as keyof typeof PRESET_LABEL] ?? ""}`); bumpData(); });
   const gatePend = pendingOf(v.gatePending);
-  const gateWhy = !can ? "Read-only: only admin or owner can decide the procurement gate." : gatePend ? awaitingText(getApproval(String(v.gatePending))) : sodReason("you requested or added this vendor, so another admin or owner must approve its gate", personOnly(v.requestedBy), personOnly(v.addedBy));
+  const gateWhy = !can ? "Read-only: only admin or owner can decide the procurement gate." : gatePend ? awaitingText(getApproval(String(v.gatePending))) : sodReason("you requested or added this vendor, so another admin or owner must approve its gate", personOnly(v.requestedBy), personOnly(v.addedBy))
+    || sodReason(VENDOR_ASSESSOR_GATE, ...v.reassessments.map((x: any) => x.recordedBy).filter(Boolean));
   const anyWaiver = v.certs.some((c: any) => c.waiver);
   const manageTitle = can ? undefined : "Only admin or owner can do this";
+  const assessTitle = canAssess ? undefined : "Only a risk analyst, admin or owner can do this";
   const openFindings = v.findings.filter((f: any) => f.status !== "Closed").length;
   const head = (title: string, extra?: ReactNode) => <div className="c-head" style={{ flexWrap: "wrap" }}><h2>{title}</h2>{extra}</div>;
   const gateVal = v.gate === "Approved" || v.gate === "Blocked" ? v.gate : "Pending";
@@ -80,9 +87,9 @@ export function VendorDetail({ id }: { id: string }) {
   return (
     <Page title={v.name} rid={String(v.id)} back={back} acts={<>
       <StatusChip s={v.status} />
-      <IconAction icon="ext" label="Send questionnaire" disabled={!can} title={manageTitle} onClick={sendQ} />
+      <IconAction icon="ext" label="Send questionnaire" disabled={!canAssess} title={assessTitle} onClick={sendQ} />
       <IconAction icon="frameworks" label="Change tier" disabled={!can} title={manageTitle} onClick={() => openChangeTier(L, id)} />
-      <button className="btn btn-primary" disabled={!can} title={manageTitle} onClick={() => go(`/ws/vendors/${encodeURIComponent(id)}/reassess`)}><Icon name="refresh" />Reassess</button>
+      <button className="btn btn-primary" disabled={!canAssess} title={assessTitle} onClick={() => go(`/ws/vendors/${encodeURIComponent(id)}/reassess`)}><Icon name="refresh" />Reassess</button>
     </>}>
       <RecordTabs kind="vendor" id={v.id} stamps={stampsOf("vendor", v, API_ON)}>
       <div className="scroll rec-scroll" style={{ display: "flex", flexDirection: "column", gap: 14 }}>
@@ -100,12 +107,14 @@ export function VendorDetail({ id }: { id: string }) {
                 <dt>Procurement gate</dt><dd style={rowDd}><Chip cls={GATE_CHIP[gateVal][0]} icon={GATE_CHIP[gateVal][1]}>{gateVal}</Chip>
                   {v.gate === "Approved" ? <span className="t-body-sm" style={{ flex: "1 1 16rem", minWidth: 0, color: "var(--muted)" }}>The gate is already approved. Block it if the vendor should no longer be used.</span> : null}
                   <span style={rowEnd}>
-                    {v.gate === "Approved" ? null : <button className="btn btn-secondary sm" disabled={!!gateWhy} aria-describedby={gateWhy ? "vg-why" : undefined} onClick={() => gate("Approved")}><Icon name="check" />{v.tier === "Critical" ? "Request approval" : "Approve gate"}</button>}
-                    <button className="btn btn-secondary sm" disabled={!can} title={manageTitle} onClick={() => gate("Blocked")}><Icon name="x" />Block</button>
+                    {v.gate === "Blocked" ? <button className="btn btn-secondary sm" disabled={!can} title={manageTitle} onClick={reopenGate}><Icon name="refresh" />Reopen the gate</button> : v.gate === "Approved" ? null : <button className="btn btn-secondary sm" disabled={!!gateWhy} aria-describedby={gateWhy ? "vg-why" : undefined} onClick={() => gate("Approved")}><Icon name="check" />{v.tier === "Critical" ? "Request approval" : "Approve gate"}</button>}
+                    {v.gate === "Blocked" ? null : <button className="btn btn-secondary sm" disabled={!can} title={manageTitle} onClick={() => gate("Blocked")}><Icon name="x" />Block</button>}
                   </span></dd></dl>
-              {v.gate === "Approved" ? null : <WhyNot id="vg-why" text={gateWhy} />}
+              {v.gate === "Approved" || v.gate === "Blocked" ? null : <WhyNot id="vg-why" text={gateWhy} />}
               {pendingOf(v.tierPending) ? <p className="field help">A tier change is awaiting approval (see Vendor approvals).</p> : null}
               {v.gate === "Blocked" && v.gateReason ? <p className="field help">Blocked: {v.gateReason}</p> : null}
+              {v.gate === "Blocked" ? <p className="field help">{can ? "Reopen the gate with a reason before it can be approved." : "Read-only: only admin or owner can reopen the procurement gate."}</p> : null}
+              {v.gate === "Pending" && v.gateReopened ? <p className="field help">Reopened by {v.gateReopened.by}, {dayText(v.gateReopened.at)}: {v.gateReopened.reason}{v.gateReopened.blocked ? `. It had been blocked: ${v.gateReopened.blocked}` : ""}</p> : null}
             </div></div>
 
             <div className="card">{head("Certificates & attestations", <span style={{ marginLeft: "auto", display: "flex", gap: 6, flexWrap: "wrap" }}>
@@ -141,7 +150,7 @@ export function VendorDetail({ id }: { id: string }) {
                     </div>
                     {q.note && q.status === "Reopened" ? <p className="field help">Clarification asked: {q.note}</p> : null}
                     {q.status === "Cancelled" ? <p className="field help">Cancelled by {q.cancelledBy}{q.cancelledAt ? <>, <When at={q.cancelledAt} /></> : null}: {q.cancelReason}</p> : null}
-                    {q.portal ? <PortalAnswers q={q} can={can} /> : q.status !== "Sent" && q.status !== "Cancelled" ? <dl className="meta-grid" style={{ marginTop: 8 }}>{q.questions.flatMap((x, i) => [<dt key={"q" + i}>{x.q}</dt>, <dd key={"a" + i}>{q.answers[i] || "—"}</dd>])}</dl> : null}
+                    {q.portal ? <PortalAnswers q={q} can={can} canAssess={canAssess} /> : q.status !== "Sent" && q.status !== "Cancelled" ? <dl className="meta-grid" style={{ marginTop: 8 }}>{q.questions.flatMap((x, i) => [<dt key={"q" + i}>{x.q}</dt>, <dd key={"a" + i}>{q.answers[i] || "—"}</dd>])}</dl> : null}
                   </div>
                 ))}
               </div></div>
@@ -158,13 +167,13 @@ export function VendorDetail({ id }: { id: string }) {
               </div></div>
             )}
 
-            <div className="card">{head("Findings", <><span className="sub">{openFindings} open</span><span style={{ marginLeft: "auto" }}><IconAction sm icon="plus" label="Flag finding" disabled={!can} title={manageTitle} onClick={() => openAddFinding(L, id)} /></span></>)}
+            <div className="card">{head("Findings", <><span className="sub">{openFindings} open</span><span style={{ marginLeft: "auto" }}><IconAction sm icon="plus" label="Flag finding" disabled={!canAssess} title={assessTitle} onClick={() => openAddFinding(L, id)} /></span></>)}
               <div className="c-body flush" style={{ padding: 0 }}>
                 {v.findings.length ? (
                   <Table label="Findings" cols={[{ t: "ID" }, { t: "Finding" }, { t: "Severity" }, { t: "Status" }, { t: "" }]}>
                     {v.findings.map((f: any, fi: number) => (
                       <tr key={fi}><td className="strong num">{f.id}</td><td>{f.title}</td><td><SeverityBars level={f.sev} /></td><td><StatusChip s={f.status} /></td>
-                        <td className="r">{f.status !== "Closed" ? <button className="btn btn-ghost sm" disabled={!can} aria-label={`Close finding ${f.id}`} onClick={() => API_ON ? askReason(L, { title: "Close finding", label: "How was it resolved?", confirm: "Close finding", intro: <><strong>{f.title}</strong> ({f.id}), {String(f.sev).toLowerCase()} severity.</>, run: async (why) => { await must(svc.closeFinding(id, fi, why)); return "Finding closed"; } })
+                        <td className="r">{f.status !== "Closed" ? <button className="btn btn-ghost sm" disabled={!can} title={manageTitle} aria-label={`Close finding ${f.id}`} onClick={() => API_ON ? askReason(L, { title: "Close finding", label: "How was it resolved?", confirm: "Close finding", intro: <><strong>{f.title}</strong> ({f.id}), {String(f.sev).toLowerCase()} severity.</>, run: async (why) => { await must(svc.closeFinding(id, fi, why)); return "Finding closed"; } })
                           : act(() => svc.closeFinding(id, fi), (r) => { wsLog("vendor.finding.closed", r.title, "Vendor"); L.toast("Finding closed"); bumpData(); })}><Icon name="check" />Close</button> : null}</td></tr>
                     ))}
                   </Table>

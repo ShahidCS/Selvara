@@ -25,10 +25,12 @@ export const highTier = (tier: unknown) => tierWeight(tier) >= 3;
 export const REASSESS_OUTCOMES = ["Approved, continue", "Approved with conditions", "Escalate, remediation required"];
 export const FINDING_SEVS = ["High", "Medium", "Low"];
 
-/** Who may approve/dismiss vendor requests and run vendor decisions. SOD_MATRIX: admin and owner (base roles). The prototype also listed `analyst`
- * (and `super`), who cannot open the module per ROLE_MODS (analyst: no vendors; super: no workspace), so they are removed (deny by default).
+/** Who may approve/dismiss vendor requests and run vendor decisions. SOD_MATRIX: admin and owner (base roles); a risk analyst only assesses
+ * (vendorCanAssess, BP-027).
  * UI gate only: the services call the same rule and the API must enforce it. */
 export const vendorCanManage = (roleId: string = appStore.get().role) => hasRole(roleId, "admin", "owner");
+/** BP-027 (owner decision 2026-12-25): who assesses a vendor: sends questionnaires (or a new link), records findings and assessments. */
+export const vendorCanAssess = (roleId: string = appStore.get().role) => hasRole(roleId, "admin", "owner", "analyst");
 /** "P. Nair, Support" -> "P. Nair" (seed requesters carry a team suffix that would break person matching). */
 export const personOnly = (s: unknown): string => String(s ?? "").split(",")[0].trim();
 /** Score 0-100 with up to 2 decimals ("7.9" stays 7.9, "12abc" and "" are invalid). Returns null when invalid. */

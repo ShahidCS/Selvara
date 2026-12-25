@@ -186,7 +186,7 @@ export const JOBS: Job[] = [
   { n: 10, id: "policy-acknowledgement", name: "Policy acknowledgement", cadence: "daily", ready: true, note: "A reminder after the publication; twice as long after it, the member's manager is told (Team & Rules › Members).", company: ackReminders },
   { n: 11, id: "issue-sla", name: "Issue SLA", cadence: "daily", ready: true, company: issueSla },
   /* phase 3d: review cadences (server/reviewJobs.ts) */
-  { n: 12, id: "vendor-reassessment", name: "Vendor reassessment", cadence: "daily", ready: true, note: "Announces the date by tier cadence; a person sends the questionnaire (it needs a contact and its approvals).", company: vendorReassessment },
+  { n: 12, id: "vendor-reassessment", name: "Vendor reassessment", cadence: "daily", ready: true, note: "Announces the date by tier cadence, then weekly while it is late; a person sends the questionnaire (it needs a contact and its approvals).", company: vendorReassessment },
   { n: 13, id: "vendor-document-expiry", name: "Vendor document expiry", cadence: "daily", ready: true, company: vendorDocExpiry },
   { n: 14, id: "ai-system-review", name: "AI system review", cadence: "daily", ready: true, company: aiSystemReview },
   { n: 15, id: "access-recertification", name: "Access recertification", cadence: "daily", ready: true, company: accessRecertification },
@@ -195,7 +195,7 @@ export const JOBS: Job[] = [
   { n: 17, id: "dormant-accounts", name: "Dormant accounts", cadence: "daily", ready: true, note: "Flags to the admins; they decide in People whether the member leaves.", company: dormantMembers },
   { n: 18, id: "auditor-access", name: "Auditor access and membership", cadence: "daily", ready: true, company: auditorAccess },
   { n: 19, id: "trust-grant-expiry", name: "Trust Center grant expiry", cadence: "daily", ready: true, company: trustGrantExpiry },
-  { n: 20, id: "vendor-link-reminders", name: "Vendor link reminders", cadence: "daily", ready: true, company: vendorLinkReminders },
+  { n: 20, id: "vendor-link-reminders", name: "Vendor link reminders", cadence: "daily", ready: true, note: "Also one reminder to the contact when the answer date has passed.", company: vendorLinkReminders },
   { n: 21, id: "approval-reminders", name: "Approval reminders and expiry", cadence: "hourly", ready: true, company: approvalReminders },
   /* SSO phase S1: verified email domains (server/domains.ts) */
   { n: 22, id: "domain-recheck", name: "Verified domain re-check", cadence: "daily", ready: true, note: "Each verified domain every 7 days; 3 missing records in a row unverify it and tell the admins.", all: domainRecheck },
