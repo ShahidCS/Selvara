@@ -76,7 +76,7 @@ import { addShared, assertNotFrozen, assignedIds, auditorScope, auditorScopeOf, 
 import { companyZoneIn } from "./timezone";
 import { isoUtc, WsConflict, WsRefused, type Actor, type WsTx } from "./store";
 import type { Attachment, Evidence } from "./evidence";
-import type { Control, FwCustom } from "./assurance";
+import { evidenceStopped, type Control, type FwCustom } from "./assurance";
 
 export const ER_KIND = "evidence-request";
 const SETTINGS = { kind: "company-settings", id: "evidence-requests" };
@@ -514,7 +514,7 @@ export function evidenceRequestRoutes(h: WsHelpers) {
         const note = txt(r.body.note, ER_NOTE_MAX);
         const files = x.drafts; x.drafts = [];
         const prev = x.evidenceIds.length ? await t.get<Evidence>("evidence", x.evidenceIds.at(-1)!) : null;
-        let ev: Evidence; let evVersion = 0; let created = false;
+        let ev: Evidence; let evVersion = 0; let created = false; let counted = false;
         if (prev) {
           ev = prev.data; evVersion = prev.version;
           // the files of this request's earlier submission leave the current version and stay in its history (as WS10 keeps removed files)
@@ -525,7 +525,7 @@ export function evidenceRequestRoutes(h: WsHelpers) {
           ev.ver = from + 1; ev.updated = at;
           ev.history.push({ ver: ev.ver, at, by: me.name, byId: me.id, note: `Submitted again for ${id}${note ? `: ${note}` : ""}` });
           if (x.controlId && !(ev.controls ?? []).includes(x.controlId)) ev.controls = [...(ev.controls ?? []), x.controlId];
-          const old = ev.review.status; ev.review = { status: "Pending review" };
+          const old = ev.review.status; counted = old === "Accepted"; ev.review = { status: "Pending review" };
           if (old !== "Pending review") await t.audit("evidence.review.reset", `${ev.id} v${ev.ver}: ${old} → Pending review after a new submission for ${id}`);
         } else {
           const evId = `EV-${await t.next("evidence", 208)}`; created = true;
@@ -554,6 +554,7 @@ export function evidenceRequestRoutes(h: WsHelpers) {
         } else {
           await t.update("evidence", ev.id, ev, evVersion);
           await t.audit("evidence.version.created", `${ev.id} v${ev.ver} by ${me.name} for evidence request ${id}`);
+          await evidenceStopped(t, ev, { why: "has a new version that waits for review", counted }); // BP-007
         }
         for (const f of files) await t.audit("evidence.attachment.added", `${ev.id} v${ev.ver}: ${f.name} (${f.size}; malware scan: ${f.scan?.status ?? "Not scanned"}) from evidence request ${id}`, CAT, false, { record: { kind: "evidence", id: ev.id } });
         // decision B: what an engagement-level request produced is shared with its engagement, as management shares evidence (audited there);

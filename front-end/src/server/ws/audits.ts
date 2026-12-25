@@ -42,6 +42,7 @@ import { LIB_FRAMEWORKS } from "./catalogue";
 import { approvalsView, err, invalid, membersOf, missing, ok, refuse, str, txt, wsRoute, type Member, type WsHelpers } from "./common";
 import { ROPA_KINDS } from "@/lib/ropaRegister";
 import { ROPA_KIND, type RopaActivity } from "./ropa";
+import { controlsReleased } from "./assurance";
 import { createIssueIn } from "./issues";
 import type { RiskSnapshot } from "./risk";
 import { WsRefused, isoUtc, type Actor, type CompanyAuditEntry, type Rec, type WsTx } from "./store";
@@ -247,6 +248,7 @@ async function complete(t: WsTx, rec: Rec<Audit>, reason: string, how: string) {
   if (wasLive) { a.access.status = "ended"; a.access.endedBy = t.actor.name; a.access.endedAt = isoDayOf(t.now); a.access.endedAtStamp = stamp(t.now); team = endTeam(a, t.actor.name, a.access.endedAtStamp); }
   a.stage = "Complete"; a.progress = 100; a.closeReason = reason || undefined; await save(t, rec);
   await t.audit(wasLive ? "audit.auditor.access.ended" : "audit.stage.advanced", `${a.id} ${a.name} → Complete by ${t.actor.name}${reason ? `: ${reason}` : ""} (${how})${alsoEnded(team)}`, "Audit");
+  if (a.populationsFrozen) await controlsReleased(t, sharedOf(a).controls); // what was held while frozen follows its tests and evidence again
   for (const id of told) await t.notify(id, `${a.name} was completed and your auditor access ended.`);
 }
 
@@ -365,6 +367,7 @@ export function auditRoutes(h: WsHelpers) {
       sh[kind] = list.filter((x) => x !== id);
       a.shared = sh; await save(t, rec);
       await t.audit("audit.shared.removed", `${a.id} ${a.name}: ${kind} ${id} by ${t.actor.name}`, "Audit");
+      if (kind === "controls" && a.populationsFrozen) await controlsReleased(t, [id]); // no longer held by this engagement
     }
     await tellAssigned(t, a, on ? `${t.actor.name} shared ${id} with you on ${a.name}.` : `${t.actor.name} stopped sharing ${id} with you on ${a.name}.`);
     return { shared: sharedOf(a) };

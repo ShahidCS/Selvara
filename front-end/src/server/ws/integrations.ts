@@ -22,9 +22,11 @@ import type { ApprovalRow, MemberRow } from "../directory";
 import { budget, httpsNet, newKeyPair, ProviderError } from "../integrations/net";
 import { integrationEnv, PROVIDERS, providerOf, type Account, type Check, type Config, type IntegrationEnv, type SyncOut } from "../integrations/providers";
 import type { Deps } from "../types";
-import { followTests, type Test } from "./assurance";
+import { followTests, type Control, type Test } from "./assurance";
 import { approvalsView, invalid, missing, nameTakenIn, ok, refuse, str, sweepApprovals, txt, wsRoute, type WsHelpers } from "./common";
 import { pendingOf, registerFourEyes } from "./foureyes";
+import { assertNotFrozen } from "./audits";
+import { textBlock, unlinkCheckBlock, UNLINK_CHECK_REASON } from "@/lib/rulesWs";
 import { WsConflict, type Actor, type WsTx } from "./store";
 import { seal, unseal } from "./webhooks";
 
@@ -68,8 +70,11 @@ async function record(t: WsTx, c: Connection, out: SyncOut | null, error: Provid
   if (out && LEAVERS.includes(c.provider)) { // people who left the company in Selvara and are still active in the provider
     const gone = new Map(people.left.map((m) => [m.email.toLowerCase(), m.person]));
     const still = out.accounts.filter((a) => a.status === "Active" && a.email && gone.has(a.email));
-    checks = [...checks, { key: `${c.provider}-leavers`, name: `No ${prov.name} account of a person who left is still active`, logic: "Accounts of people removed from the company in Selvara are suspended or deleted in the provider.", result: still.length ? "Fail" : "Pass",
-      items: still.length ? still.slice(0, 20).map((a) => ({ item: `${a.email}: left the company, account still active`, result: "Fail" })) : [{ item: gone.size ? `${gone.size} people who left checked` : "Nobody has left the company in Selvara yet", result: "Pass" }], note: `${still.length} still active.` }];
+    // BP-008: a Pass needs at least one leaver looked for in the whole directory; with none to look for, nothing was checked
+    const why = still.length ? null : !gone.size ? "Nobody has left the company in Selvara yet, so there is no account to look for. This check can pass once someone has left."
+      : !out.accounts.length ? `${prov.name} returned no accounts, so nothing could be compared.` : out.accountsPartial ? "Not every account could be read, so this cannot pass." : null;
+    checks = [...checks, { key: `${c.provider}-leavers`, name: `No ${prov.name} account of a person who left is still active`, logic: "Accounts of people removed from the company in Selvara are suspended or deleted in the provider.", result: still.length ? "Fail" : why ? "Needs data" : "Pass",
+      items: still.length ? still.slice(0, 20).map((a) => ({ item: `${a.email}: left the company, account still active`, result: "Fail" })) : why ? [] : [{ item: `${gone.size} people who left checked`, result: "Pass" }], note: why ?? `${still.length} still active.${out.accountsPartial ? " Not every account was read." : ""}` }];
   }
   const keys = new Set(checks.map((x) => x.key)); const ids = new Set(c.tests); const touched: string[] = [];
   const save = async (id: string, f: (x: Test) => void, fresh?: Test) => {
@@ -173,7 +178,7 @@ export function integrationRoutes(h: WsHelpers) {
     try { out = await providerOf(c0.provider)!.sync(ctxOf(d), { ...c0.config, externalId: c0.externalId ?? "", privateKey: c0.sealedKey ?? "", kid: c0.config.kid ?? "" }); }
     catch (e) { error = e instanceof ProviderError ? e : new ProviderError("The provider's answer could not be read."); }
     const people: SyncPeople = {
-      left: out && LEAVERS.includes(c0.provider) ? await d.dir.members(actor.tenantId, actor.id, "Removed") : [],
+      left: out && LEAVERS.includes(c0.provider) ? (await d.dir.members(actor.tenantId, actor.id, "Removed")).filter((m) => !m.rejected) : [], // a rejected request to join is not a leaver
       admins: error ? (await d.dir.members(actor.tenantId, actor.id, "Active")).filter((m) => m.role === "admin") : [],
     };
     return d.ws.tx(actor, d.now(), async (t) => {
@@ -325,17 +330,20 @@ export function integrationRoutes(h: WsHelpers) {
       return ok({ id: y.id, choices: got.choices ?? null, preselect: got.choices?.some((ch) => ch.id === chosen) ? chosen : null });
     });
   });
-  /** Links an automated test to a control (or removes the link): the control then follows the test's result. */
-  const link = route(async (d, r, c) => tx(d, c, async (t) => {
+  /** Links an automated test to a control (or removes the link): the control then follows the test's result. BP-005: unlinking needs a reason
+   *  and someone other than the control's owner; neither is possible while an engagement holds the control frozen (its tests are part of it). */
+  const link = route(async (d, r, c) => { await assertNotFrozen(d, c.actor, "control", str(r.body.controlId, 40), r.body.on !== false ? "check link" : "check unlink"); return tx(d, c, async (t) => {
     const tr = (await t.get<Test>("test", str(r.path[3], 60))) ?? missing("Test"); if (!tr!.id.startsWith("AT-")) invalid("Only an integration's test is linked here.");
-    const ctrl = str(r.body.controlId, 40); if (!(await t.get("control", ctrl))) invalid("Choose a control from the list.");
+    const ctrl = str(r.body.controlId, 40); const cr = await t.get<Control>("control", ctrl); if (!cr) invalid("Choose a control from the list.");
     const on = r.body.on !== false; const has = tr!.data.controls.includes(ctrl);
     if (on === has) invalid(on ? "Already linked." : "Not linked.");
+    const reason = on ? "" : txt(r.body.reason, 300);
+    if (!on) { refuse(unlinkCheckBlock(cr!.data.ownerId === c.actor.id, ctrl)); const bad = textBlock(reason, 10, UNLINK_CHECK_REASON); if (bad) invalid(bad); }
     tr!.data.controls = on ? [...tr!.data.controls, ctrl] : tr!.data.controls.filter((x) => x !== ctrl); await t.update("test", tr!.id, tr!.data, tr!.version);
-    await t.audit(on ? "test.control.linked" : "test.control.unlinked", `${tr!.id} ${tr!.data.name} ↔ ${ctrl}`, "Control");
+    await t.audit(on ? "test.control.linked" : "test.control.unlinked", `${tr!.id} ${tr!.data.name} ↔ ${ctrl}${reason ? ` by ${c.actor.name}: ${reason}` : ""}`, "Control");
     await followTests(t, [ctrl]);
     return ok({ ok: true });
-  }));
+  }); });
   return {
     "GET ws/data/integrations": data, "POST ws/integrations/sync-all": syncAll, "POST ws/integrations/sync-due": syncDue, "POST ws/integrations/callback": callback, "POST ws/integrations/checks/:id/link": link,
     "POST ws/integrations/:provider/start": start, "POST ws/integrations/:id/connect": connect, "POST ws/integrations/:id/sync": sync, "POST ws/integrations/:id/disconnect": disconnect,

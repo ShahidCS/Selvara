@@ -14,6 +14,7 @@ import {
 } from "@/lib/rulesWs";
 import { WS_AUDIT } from "@/lib/audit";
 import { g4Meta, wsPost } from "./ws";
+import { controlsReleasedDemo } from "./evidenceBacking";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export const AUDIT_FWS = ["ISO 27001", "SOC 2", "GDPR", "PCI DSS", "NIST CSF", "-"];
@@ -123,6 +124,7 @@ export function endAuditorAccess(id: string, reason = "") {
     a.auditorAccess = "ended"; const team = endTeamDemo(a);
     if (a.stage !== "Complete") { a.stage = "Complete"; a.progress = 100; }
     wsLog("audit.auditor.access.ended", `${a.id} by ${getActor().name}` + (r ? `: ${r}` : "") + team, "Audit");
+    controlsReleasedDemo(sharedOf(a).controls);
     return true;
   }, () => post<boolean>(`/audits/${enc(id)}/auditor-access/end`, { reason }));
 }
@@ -193,6 +195,7 @@ export function advanceStage(id: string, reason = "") {
       a.stage = next; a.progress = Math.min(100, STAGE_PROGRESS[i + 1]);
       a.lastAdvance = next === "Complete" ? undefined : { from, to: next, by: me };
       wsLog("audit.stage.advanced", `${a.id} ${a.name} → ${next}` + (next === "Complete" ? ` by ${me}` + (why ? `: ${why}` : "") : ""), "Audit");
+      if (next === "Complete") controlsReleasedDemo(sharedOf(a).controls);
       return { stage: a.stage as string };
     }
     return null;
@@ -335,6 +338,7 @@ export function setShared(id: string, kind: ShareKind, itemId: string, on: boole
     }
     a.shared = sh;
     wsLog(on ? "audit.shared.added" : "audit.shared.removed", `${a.id} ${a.name}: ${kind} ${itemId} by ${getActor().name}`, "Audit");
+    if (!on && kind === "controls") controlsReleasedDemo([itemId]);
     return true;
   }, () => post<boolean>(`/audits/${enc(id)}/shared`, { kind, id: itemId, on }));
 }

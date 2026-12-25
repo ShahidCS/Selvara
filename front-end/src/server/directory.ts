@@ -16,7 +16,7 @@ import type { AuditRow, Store } from "./types";
 export interface Company { id: string; ref: string; name: string }
 export type MemberStatus = "Pending" | "Active" | "Suspended" | "Removed";
 export interface Membership { company: Company; role: string; status: MemberStatus }
-export interface MemberRow { userId: string; person: string; email: string; role: string; status: MemberStatus; since: number; decidedAt?: number; /** Company Owner or deputy (0034). */ designation?: Designation | null; /** Extra duties (0037). */ duties?: string[]; /** Last sign-in or session start (0038; UTC ms). */ lastActive?: number; /** Their manager's user id (0044). */ manager?: string | null }
+export interface MemberRow { userId: string; person: string; email: string; role: string; status: MemberStatus; since: number; decidedAt?: number; /** Company Owner or deputy (0034). */ designation?: Designation | null; /** Extra duties (0037). */ duties?: string[]; /** Last sign-in or session start (0038; UTC ms). */ lastActive?: number; /** Their manager's user id (0044). */ manager?: string | null; /** Removed because their request to join was rejected: they never were a member (0017). */ rejected?: boolean }
 export interface Lockout { preset: string; custom?: { attempts: number; minutes: number } }
 export type PlatformRole = "super" | "support";
 export type ApprovalStatus = "Pending" | "Approved" | "Rejected" | "Withdrawn" | "Expired";
@@ -168,7 +168,7 @@ export const auditArgs = (a: AuditRow) => {
   const rec = a.recordKind && a.recordId ? [a.recordKind, a.recordId] : [null, null];
   return [a.at, a.actor, a.action, a.target, a.cat, a.space, a.ip, a.tenantId ?? null, a.actorId ?? null, ...rec, a.onBehalfOf ?? null, a.changes && Object.keys(a.changes).length ? JSON.stringify(a.changes) : null];
 };
-const row = (r: Record<string, unknown>): MemberRow => ({ userId: String(r.user_id), person: String(r.person), email: String(r.email), role: String(r.role), status: r.status as MemberStatus, since: Number(r.created_ms), decidedAt: r.decided_ms == null ? undefined : Number(r.decided_ms), designation: isDesignation(r.designation) ? r.designation : null, duties: Array.isArray(r.duties) ? (r.duties as unknown[]).map(String) : [], ...(r.last_active_ms == null ? {} : { lastActive: Number(r.last_active_ms) }), manager: r.manager == null ? null : String(r.manager) });
+const row = (r: Record<string, unknown>): MemberRow => ({ userId: String(r.user_id), person: String(r.person), email: String(r.email), role: String(r.role), status: r.status as MemberStatus, since: Number(r.created_ms), decidedAt: r.decided_ms == null ? undefined : Number(r.decided_ms), designation: isDesignation(r.designation) ? r.designation : null, duties: Array.isArray(r.duties) ? (r.duties as unknown[]).map(String) : [], ...(r.last_active_ms == null ? {} : { lastActive: Number(r.last_active_ms) }), manager: r.manager == null ? null : String(r.manager), ...(r.rejected === true ? { rejected: true } : {}) });
 
 export class PgDirectory implements Directory {
   constructor(private db: Db) {}
@@ -201,7 +201,7 @@ export class PgDirectory implements Directory {
   }
   async members(tenantId: string, actorId: string, status?: MemberStatus) {
     const r = await this.db.tx({ tenantId, userId: actorId }, (q) => q.query(
-      `select m.user_id, p.person, p.email, m.role, m.status, m.created_ms, m.decided_ms, m.designation, m.duties, m.last_active_ms, m.manager from memberships m join profiles p on p.id = m.user_id
+      `select m.user_id, p.person, p.email, m.role, m.status, m.created_ms, m.decided_ms, m.designation, m.duties, m.last_active_ms, m.manager, m.rejected from memberships m join profiles p on p.id = m.user_id
        where m.tenant_id = $1 and ($2::text is null or m.status = $2) order by p.person limit ${LIMIT}`, [tenantId, status ?? null]));
     return r.map(row);
   }
@@ -485,7 +485,7 @@ export class PgDirectory implements Directory {
   }
   async expireMember(tenantId: string, userId: string, role: string, reason: string, at: number, entry: AuditRow) {
     return this.db.tx({ tenantId, userId: "" }, async (q) => {
-      const r = await q.query("update memberships set status = 'Removed', decided_by = null, decided_ms = $4, reason = $5 where tenant_id = $1 and user_id = $2 and status = 'Active' and role = $3 and role <> 'admin' returning user_id", [tenantId, userId, role, at, reason]);
+      const r = await q.query("update memberships set status = 'Removed', rejected = false, decided_by = null, decided_ms = $4, reason = $5 where tenant_id = $1 and user_id = $2 and status = 'Active' and role = $3 and role <> 'admin' returning user_id", [tenantId, userId, role, at, reason]);
       if (r.length) await q.query(auditSql, auditArgs(entry));
       return r.length === 1;
     });
@@ -517,7 +517,7 @@ const inv = (r: Record<string, unknown>): InvitationRow => ({ id: String(r.id), 
 async function removeActive(q: Tx, tenantId: string, actorId: string, userId: string, reason: string, at: number): Promise<"ok" | "last-admin" | "not-active"> {
   const admins = await q.query<{ user_id: string }>("select user_id from memberships where tenant_id = $1 and role = 'admin' and status = 'Active' order by user_id for update", [tenantId]);
   if (admins.length === 1 && admins[0].user_id === userId) return "last-admin";
-  const r = await q.query("update memberships set status = 'Removed', decided_by = nullif($3::text, '')::uuid, decided_ms = $4, reason = $5 where tenant_id = $1 and user_id = $2 and status = 'Active' returning user_id", [tenantId, userId, actorId, at, reason]); // the system (SCIM, phase S4) has no id
+  const r = await q.query("update memberships set status = 'Removed', rejected = false, decided_by = nullif($3::text, '')::uuid, decided_ms = $4, reason = $5 where tenant_id = $1 and user_id = $2 and status = 'Active' returning user_id", [tenantId, userId, actorId, at, reason]); // the system (SCIM, phase S4) has no id
   return r.length ? "ok" : "not-active";
 }
 async function changeRole(q: Tx, tenantId: string, userId: string, from: string, to: string): Promise<boolean> {
@@ -685,7 +685,7 @@ const plainDomain = (x: CompanyDomain & { tenantId: string }): CompanyDomain => 
 /** In-memory directory for the server tests. Audit entries go to the store's log, as the real one writes them to audit_log. */
 export class MemoryDirectory implements Directory {
   companies = new Map<string, Company & { status: "Active" | "Suspended" | "Closed" }>();
-  memberships: { tenantId: string; userId: string; role: string; status: MemberStatus; since: number; decidedAt?: number; decidedBy?: string; reason?: string; designation?: Designation | null; duties?: string[]; lastActive?: number; /** 0041 */ source?: string; /** 0044 */ manager?: string | null }[] = [];
+  memberships: { tenantId: string; userId: string; role: string; status: MemberStatus; since: number; decidedAt?: number; decidedBy?: string; reason?: string; designation?: Designation | null; duties?: string[]; lastActive?: number; /** 0041 */ source?: string; /** 0044 */ manager?: string | null; /** 0017 */ rejected?: boolean }[] = [];
   staff = new Map<string, PlatformRole>();
   lockouts = new Map<string, Lockout>();
   /** Inside a workspace unit of work every call is refused as a second connection (connGuard.ts), except ending a membership and reading
@@ -740,13 +740,13 @@ export class MemoryDirectory implements Directory {
   async members(tenantId: string, _actorId: string, status?: MemberStatus) {
     const out: MemberRow[] = [];
     for (const m of this.memberships.filter((x) => x.tenantId === tenantId && (!status || x.status === status))) {
-      const p = await this.store.profileById(m.userId); if (p) out.push({ userId: m.userId, person: p.person, email: p.email, role: m.role, status: m.status, since: m.since, decidedAt: m.decidedAt, designation: m.designation ?? null, duties: [...(m.duties ?? [])], ...(m.lastActive === undefined ? {} : { lastActive: m.lastActive }), manager: m.manager ?? null });
+      const p = await this.store.profileById(m.userId); if (p) out.push({ userId: m.userId, person: p.person, email: p.email, role: m.role, status: m.status, since: m.since, decidedAt: m.decidedAt, designation: m.designation ?? null, duties: [...(m.duties ?? [])], ...(m.lastActive === undefined ? {} : { lastActive: m.lastActive }), manager: m.manager ?? null, ...(m.rejected && m.status === "Removed" ? { rejected: true } : {}) });
     }
     return out.sort((a, b) => a.person.localeCompare(b.person));
   }
   async decide(tenantId: string, actorId: string, userId: string, to: "Active" | "Removed", reason: string, at: number, entry: AuditRow) {
     const m = this.memberships.find((x) => x.tenantId === tenantId && x.userId === userId && x.status === "Pending"); if (!m) return false;
-    Object.assign(m, { status: to, decidedBy: actorId, reason, decidedAt: at }); await this.store.audit(entry); return true;
+    Object.assign(m, { status: to, decidedBy: actorId, reason, decidedAt: at, rejected: to === "Removed" }); await this.store.audit(entry); return true;
   }
   async lockoutOf(tenantId: string) { return this.lockouts.get(tenantId) ?? { preset: "standard" }; }
   async lockoutsOf(userId: string) { return (await this.companiesOf(userId)).map((c) => this.lockouts.get(c.company.id) ?? { preset: "standard" }); }
@@ -966,7 +966,7 @@ export class MemoryDirectory implements Directory {
     const m = this.memberships.find((x) => x.tenantId === tenantId && x.userId === userId && x.status === "Active"); if (!m) return "not-active" as const;
     if (m.role === "admin" && (await this.admins(tenantId)).length <= 1) return "last-admin" as const;
     const lost = m.designation === "owner" ? userId : undefined;
-    Object.assign(m, { status: "Removed", decidedBy: actorId, decidedAt: at, reason, duties: [] }); await this.store.audit(entry); await this.succession(tenantId, at, lost); return "ok" as const;
+    Object.assign(m, { status: "Removed", rejected: false, decidedBy: actorId, decidedAt: at, reason, duties: [] }); await this.store.audit(entry); await this.succession(tenantId, at, lost); return "ok" as const;
   }
   async provisionMember(tenantId: string, userId: string, at: number, entry: AuditRow, source: "scim" | "jit" = "scim") {
     const m = this.memberships.find((x) => x.tenantId === tenantId && x.userId === userId);
@@ -982,7 +982,7 @@ export class MemoryDirectory implements Directory {
   }
   async expireMember(tenantId: string, userId: string, role: string, reason: string, at: number, entry: AuditRow) {
     const m = this.memberships.find((x) => x.tenantId === tenantId && x.userId === userId && x.status === "Active" && x.role === role && x.role !== "admin"); if (!m) return false;
-    Object.assign(m, { status: "Removed", decidedBy: undefined, decidedAt: at, reason, duties: [] }); await this.store.audit(entry); return true;
+    Object.assign(m, { status: "Removed", rejected: false, decidedBy: undefined, decidedAt: at, reason, duties: [] }); await this.store.audit(entry); return true;
   }
   async acceptInvitation(tenantId: string, userId: string, id: string, at: number, entry: AuditRow) {
     const x = this.invites.find((v) => v.tenantId === tenantId && v.id === id && v.status === "Pending" && v.expiresAt > at); if (!x) return false;
