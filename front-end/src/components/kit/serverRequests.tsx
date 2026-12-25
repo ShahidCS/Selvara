@@ -33,7 +33,7 @@ export function RequestsTable({ id, load, decide, note, exportAs }: { id: string
   const chip = (s: ApprovalItem["status"]) => (s === "Pending" ? <Chip cls="warn" icon="clock">Pending</Chip> : <StatusChip s={s} />);
   const open = (a: ApprovalItem, d: "approve" | "reject") => L.openModal(d === "approve" ? "Approve request" : "Reject request", (close) => <DecideRequest a={a} decision={d} decide={decide} close={close} />);
   const cols: DTColumn<ApprovalItem>[] = [
-    { key: "title", header: "Request", value: (a) => a.title, locked: true, render: (a) => <span className="strong">{a.title}{a.assisted ? <> <Chip cls="info" icon="shieldcheck">Platform staff decide</Chip></> : null}</span> },
+    { key: "title", header: "Request", value: (a) => a.title, locked: true, render: (a) => <span className="strong">{a.title}{a.assisted ? <> <Chip cls="info" icon="shieldcheck">Platform staff decide</Chip></> : null}{a.holds?.length ? <> <Chip cls="warn" icon="alert">Legal hold</Chip></> : null}</span> },
     { key: "by", header: "Requested by", value: (a) => a.requestedBy, render: (a) => a.requestedBy },
     { key: "status", header: "Status", value: (a) => a.status, render: (a) => chip(a.status) },
     { key: "when", header: "Requested", nowrap: true, value: (a) => a.createdAt, render: (a) => <span className="num">{utcMin(a.createdAt)}</span> },
@@ -58,6 +58,11 @@ export function RequestsTable({ id, load, decide, note, exportAs }: { id: string
   );
 }
 
+/** BP-010: the company's active legal holds, on the requests and screens that close it. The server refuses; this only says why. */
+export function LegalHoldNote({ holds }: { holds: string[] }) {
+  return <p className="field help" style={{ marginTop: 0 }}><Chip cls="warn" icon="alert">Legal hold</Chip> {holds.join(", ")}. The company cannot be closed until its admins release the hold.</p>;
+}
+
 function DecideRequest({ a, decision, decide, close }: { a: ApprovalItem; decision: "approve" | "reject"; decide: Decide; close: () => void }) {
   const L = useLayer();
   const [reason, setReason] = useState(""); const [err, setErr] = useState(""); const [busy, setBusy] = useState(false);
@@ -72,6 +77,7 @@ function DecideRequest({ a, decision, decide, close }: { a: ApprovalItem; decisi
     <>
       <p style={{ margin: "0 0 6px" }}><strong>{a.title}</strong></p>
       <p className="field help" style={{ marginTop: 0 }}>Requested by {a.requestedBy} on {utcMin(a.createdAt)}.</p>
+      {a.holds?.length ? <LegalHoldNote holds={a.holds} /> : null}
       <div className="field"><label htmlFor="dr-reason">Reason (at least {REASON_MIN} characters)</label><textarea className="input" id="dr-reason" data-focus rows={3} maxLength={300} style={{ resize: "vertical" }} value={reason} onChange={(e) => { setReason(e.target.value); setErr(""); }} aria-invalid={!!err} aria-describedby={err ? "dr-err" : undefined} /></div>
       <p className="field help errmsg" id="dr-err" role="alert" style={{ display: err ? "flex" : "none" }}><Icon name="alert" /><span>{err}</span></p>
       <div className="btngrp" style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 12 }}>

@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { handle, type Req } from "@/server/core";
 import { MemoryAuth, MemoryStore } from "@/server/memory";
 import { MemoryDirectory } from "@/server/directory";
@@ -7,7 +7,7 @@ import { MemorySupport } from "@/server/support";
 import { MemoryWsStore, type Actor } from "@/server/ws/store";
 import { MemoryFileStore } from "@/server/ws/files";
 import type { Deps } from "@/server/types";
-import { DAILY_HOUR_UTC, dueAt, ISSUE_ESCALATE_DAYS, JOBS, runTick } from "@/server/scheduler";
+import { DAILY_HOUR_UTC, dueAt, ISSUE_ESCALATE_DAYS, JOBS, jobsView, runTick } from "@/server/scheduler";
 import { withSetting } from "@/lib/governance";
 import fs from "node:fs";
 import path from "node:path";
@@ -69,6 +69,97 @@ describe("the tick", () => {
     const run = actions("system.job.run"); expect(run).toHaveLength(1);
     expect(run[0]).toMatchObject({ actor: "System", tenantId: null, space: "admin" });
     expect(run[0].target).toContain("issue-sla");
+  });
+});
+
+describe("the scheduler's health (BP-011)", () => {
+  afterEach(() => vi.restoreAllMocks());
+  const HOUR = 3600_000; const DANA = "55555555-5555-4555-8555-555555555555"; const ELI = "66666666-6666-4666-8666-666666666666"; const SUE = "77777777-7777-4777-8777-777777777777"; const OLD = "88888888-8888-4888-8888-888888888888";
+  const health = async () => { const r = await handle(d, { method: "GET", path: ["system", "jobs"], body: {}, ip: "203.0.113.9", cookies: {}, headers: {} }); return [r.status, r.body]; };
+  let sent: { to: string; subject: string; text: string }[] = [];
+  beforeEach(async () => {
+    sent = []; d.mail = { provider: "resend", from: "Selvara <no-reply@mail.example.test>", async send(m) { sent.push(m); } };
+    for (const [id, name, role, status] of [[DANA, "Dana", "super", "Active"], [ELI, "Eli", "super", "Active"], [SUE, "Sue", "support", "Active"], [OLD, "Old", "super", "Rejected"]] as const) {
+      await store.insertProfile({ id, email: `${name.toLowerCase()}@platform.example.test`, person: name, status, requestedAt: clock }); dir.staff.set(id, role);
+    }
+  });
+  const breakJob = () => { vi.spyOn(console, "error").mockImplementation(() => {}); d.dir.governanceOf = async () => { throw new Error("no settings for Acme Test Co"); }; };
+
+  it("says never run, then ok for 26 hours, then late; one word and nothing else, without a session", async () => {
+    expect(await health()).toEqual([503, { status: "never run" }]);
+    await tick(`Bearer ${CRON}`); expect(await health()).toEqual([200, { status: "ok" }]);
+    clock += 26 * HOUR - 1; expect(await health()).toEqual([200, { status: "ok" }]);
+    clock += 1; expect(await health()).toEqual([503, { status: "late" }]);
+    expect(sent).toEqual([]); expect(told(DANA)).toEqual([]); // a clean run tells nobody
+  });
+  it("a failed job: every active super admin gets one email and one notice with job names and counts only, and the check fails until a clean run", async () => {
+    const keep = d.dir.governanceOf; breakJob();
+    const out = await runTick(d, ["issue-sla", "policy-review"]); expect(out.jobs["issue-sla"].failed).toBe(1);
+    expect(sent.map((m) => m.to).sort()).toEqual(["dana@platform.example.test", "eli@platform.example.test"]); // not support, not a closed account
+    expect(sent[0].subject).toBe("Selvara: 2 scheduled jobs failed"); expect(sent[0].text).toContain("Issue SLA: 1 failure"); expect(sent[0].text).toContain("Policy review: 1 failure");
+    expect(told(DANA)).toEqual(["The scheduled run of 2027-01-15 04:07 UTC had 2 failed jobs: Policy review (1), Issue SLA (1)."]); expect(told(SUE)).toEqual([]); expect(told(OLD)).toEqual([]);
+    expect(JSON.stringify([sent, told(DANA)])).not.toMatch(/acme/i);
+    expect(await health()).toEqual([503, { status: "failed" }]);
+    d.dir.governanceOf = keep; await runTick(d, ["issue-sla"]); expect(await health()).toEqual([200, { status: "ok" }]);
+  });
+  it("a failure to send, to notify or to record never fails the run", async () => {
+    breakJob();
+    d.mail = { provider: "resend", from: "x@example.test", async send() { throw new Error("mail is down"); } };
+    store.insertNotice = async () => { throw new Error("notices are down"); };
+    expect((await tick(`Bearer ${CRON}`)).status).toBe(200);
+    expect(actions("email.failed")).toHaveLength(2); // both were tried
+    d.plat.superAdmins = async () => { throw new Error("staff are down"); }; d.plat.recordRun = async () => { throw new Error("records are down"); };
+    expect((await tick(`Bearer ${CRON}`)).status).toBe(200);
+  });
+  it("an hourly run after a failed or missed daily run does not hide it", async () => {
+    const keep = d.dir.governanceOf; breakJob(); await tick(`Bearer ${CRON}`); d.dir.governanceOf = keep;
+    clock += HOUR; await tick(`Bearer ${CRON}`); // 05:07: the hourly jobs only, all fine
+    expect(await health()).toEqual([503, { status: "failed" }]);
+    const view = await jobsView(d); expect(view).toMatchObject({ status: "failed", finishedAt: T0 + HOUR, dailyAt: T0, ran: 2 });
+    expect(view.failed).toContainEqual({ name: "Issue SLA", failed: 1 });
+    clock = T0 + DAY; await tick(`Bearer ${CRON}`); expect(await health()).toEqual([200, { status: "ok" }]);
+    for (let h = 1; h <= 26; h++) { clock = T0 + DAY + h * HOUR; if (new Date(clock).getUTCHours() !== DAILY_HOUR_UTC) await tick(`Bearer ${CRON}`); }
+    expect(await health()).toEqual([503, { status: "late" }]); // the next daily run never came
+  });
+  it("a failed hourly run after a good daily one is failed; hourly runs alone are not a daily run", async () => {
+    clock += HOUR; await tick(`Bearer ${CRON}`); expect(await health()).toEqual([503, { status: "never run" }]);
+    clock = T0 + DAY; await tick(`Bearer ${CRON}`); expect(await health()).toEqual([200, { status: "ok" }]);
+    breakJob(); clock += HOUR; await tick(`Bearer ${CRON}`); expect(await health()).toEqual([503, { status: "failed" }]);
+  });
+  it("a list of companies that cannot be read fails every company job, and the run is still recorded and told", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {}); await tick(`Bearer ${CRON}`); clock += DAY;
+    d.plat.schedulerTenants = async () => { throw new Error("the database is down"); };
+    const r = await tick(`Bearer ${CRON}`); expect(r.status).toBe(200);
+    const jobs = (r.body as { jobs: Record<string, { failed: number }> }).jobs;
+    for (const j of JOBS.filter((x) => x.ready && x.company)) expect(jobs[j.id].failed, j.id).toBe(1);
+    expect(sent).toHaveLength(2); expect(sent[0].text).toContain("Trust Center grant expiry: 1 failure"); // the email lists them all
+    expect(told(DANA)).toHaveLength(1); expect(told(DANA)[0]).toMatch(/ and \d+ more\.$/); // the notice names five
+    expect(actions("system.job.run")).toHaveLength(2); expect(actions("system.job.failed").map((x) => x.target)).toContain("2027-01-16T04:00Z: issue-sla: 1 failure");
+    expect(await health()).toEqual([503, { status: "failed" }]);
+  });
+  it.each([["evidence-request-reminders", "Evidence request reminders"], ["domain-recheck", "Verified domain re-check"], ["saml-certificate-expiry", "SAML certificate expiry"]])("%s: an error in one company is a failed job, and the other companies still run", async (id, name) => {
+    vi.spyOn(console, "error").mockImplementation(() => {}); const GLOBEX = dir.addCompany("globex-eu", "Globex Test Co"); const seen: string[] = [];
+    await tick(`Bearer ${CRON}`); expect(await health()).toEqual([200, { status: "ok" }]);
+    d.plat.evidenceRequestTenants = async () => [ACME, GLOBEX];
+    const fail = (tenantId: string) => { seen.push(tenantId); if (tenantId === ACME) throw new Error("the sweep failed"); };
+    const tx = d.ws.tx.bind(d.ws); d.ws.tx = (async (a: Actor, ...rest: unknown[]) => { fail(a.tenantId); return (tx as (...x: unknown[]) => unknown)(a, ...rest); }) as typeof d.ws.tx;
+    const domains = dir.domains.bind(dir); d.dir.domains = async (t, a) => { fail(t); return domains(t, a); };
+    expect((await runTick(d, [id])).jobs[id]).toEqual({ done: 0, failed: 1 }); expect(seen).toContain(GLOBEX);
+    expect(sent.map((m) => m.to).sort()).toEqual(["dana@platform.example.test", "eli@platform.example.test"]); expect(sent[0].text).toContain(`${name}: 1 failure`);
+    expect(told(DANA)).toEqual([`The scheduled run of 2027-01-15 04:07 UTC had 1 failed job: ${name} (1).`]);
+    expect(await health()).toEqual([503, { status: "failed" }]);
+  });
+  it("work after a job's commit that fails (ending an auditor's membership) is a failed job", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    dir.addMember(ACME, OLD, "auditor"); clock += 400 * DAY;
+    d.dir.expireMember = async () => { throw new Error("the membership could not be ended"); };
+    expect((await runTick(d, ["auditor-access"])).jobs["auditor-access"].failed).toBe(1);
+    expect(await health()).toEqual([503, { status: "failed" }]);
+  });
+  it("a last run that cannot be read is not reported as healthy", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    d.plat.lastRuns = async () => { throw new Error("the database is down"); };
+    expect(await health()).toEqual([503, { status: "failed" }]);
   });
 });
 

@@ -9,7 +9,9 @@ import { adminLog } from "@/lib/adminAudit";
 import { ELEV_REASON_MIN, assertElevated, ticketNote, validTicket } from "@/lib/elevation";
 import { createAdminApproval, decideAdminApproval, withdrawAdminApproval } from "@/lib/adminApprovals";
 import { getApproval, sweepExpired, type Approval } from "@/lib/approvals";
-import { modAllowed } from "@/lib/rbac";
+import { legalHoldOn } from "@/lib/legalHold";
+import { modAllowed, ROLES } from "@/lib/rbac";
+import { closeHoldBlock, RETENTION_DEFS } from "@/lib/retention";
 import { reasonBlock } from "@/lib/rules";
 import { SodError, assertRole, getActor, isSamePerson } from "@/lib/sod";
 import { appStore } from "@/lib/store";
@@ -205,6 +207,9 @@ export const CLOSE_KIND = "company.close";
 export const CANCEL_CLOSE_KIND = "company.close.cancel";
 export const CLOSE_WINDOW_MS = 30 * 86_400_000;
 export interface DemoClosure { status: "Window" | "Cancelled" | "Deleted"; approvalId: string; approvedAt: number; exportUntil: number; previousStatus: string; reason: string; ticket: string; requestedBy: string; approvedBy: string; deletedAt?: number }
+/** BP-010: the kinds of this customer's records under a legal hold. The demonstration has one workspace, that of the company roles. */
+const WORKSPACE = ROLES.find((r) => r.tenant)?.tenant;
+export const customerHolds = (id: string): string[] => (id === WORKSPACE ? RETENTION_DEFS.filter((d) => legalHoldOn(d.id)).map((d) => d.id) : []);
 const closureOf = (c: any): DemoClosure | null => c.closure ?? null;
 export function requestCloseCompany(id: string, reason: string, ticket: string) {
   return viaApi(() => {
@@ -212,6 +217,7 @@ export function requestCloseCompany(id: string, reason: string, ticket: string) 
     if (!validTicket(ticket)) throw new SodError("Enter a ticket reference such as OPS-1234.");
     if (c.status === "Closed") throw new SodError("This company is already closed.");
     if (closureOf(c)?.status === "Window") throw new SodError("A closure is already open for this company.");
+    const held = closeHoldBlock(c.name, customerHolds(id), c.status === "Suspended"); if (held) throw new SodError(held);
     return createAdminApproval({ kind: CLOSE_KIND, title: `Close company ${c.name}: suspend now, delete after a 30-day export window`, subject: id, payload: { id, reason: why }, ticket: ticket.trim() });
   }, () => post<any>("/admin/closures", { ref: id, reason, ticket }));
 }
@@ -220,7 +226,7 @@ export function requestCancelClose(id: string, reason: string, ticket: string) {
     guard("cancelling a closure"); const c = must(id); const why = reasonOf(reason); const cl = closureOf(c);
     if (!validTicket(ticket)) throw new SodError("Enter a ticket reference such as OPS-1234.");
     if (!cl || cl.status !== "Window") throw new SodError("No closure is open for this company.");
-    if (Date.now() >= cl.exportUntil) throw new SodError("The export window has ended; the company is being deleted.");
+    if (Date.now() >= cl.exportUntil && !customerHolds(id).length) throw new SodError("The export window has ended; the company is being deleted.");
     return createAdminApproval({ kind: CANCEL_CLOSE_KIND, title: `Cancel the closure of ${c.name}: give access back`, subject: id, payload: { id, reason: why }, ticket: ticket.trim() });
   }, () => post<any>(`/admin/closures/${encodeURIComponent(id)}/cancel`, { reason, ticket }));
 }
@@ -229,7 +235,8 @@ export function decideClosure(approvalId: string, approveIt: boolean, reason: st
   return decideAdminApproval(CLOSE_KIND, approvalId, approveIt, reason, (a) => {
     const c = must(String(a.payload.id)); const cl = closureOf(c);
     if (a.kind === CLOSE_KIND && (c.status === "Closed" || cl?.status === "Window")) throw new SodError("The company can no longer be closed as requested. Reject this request.");
-    if (a.kind === CANCEL_CLOSE_KIND && (!cl || cl.status !== "Window" || Date.now() >= cl.exportUntil)) throw new SodError("No closure can be cancelled any more. Reject this request.");
+    if (a.kind === CANCEL_CLOSE_KIND && (!cl || cl.status !== "Window" || (Date.now() >= cl.exportUntil && !customerHolds(c.id).length))) throw new SodError("No closure can be cancelled any more. Reject this request.");
+    const held = a.kind === CLOSE_KIND ? closeHoldBlock(c.name, customerHolds(c.id)) : null; if (held) throw new SodError(`${held} Reject this request, or approve it once the hold is released.`);
   }, (a) => {
     const c = must(String(a.payload.id)); const now = Date.now(); const approvedBy = a.approvals.map((x) => x.by).join(", ");
     if (a.kind === CLOSE_KIND) {
@@ -252,7 +259,7 @@ export function runClosureDeletion(now = Date.now()): number {
     const cl = closureOf(c); if (!cl || cl.status !== "Window" || now < cl.exportUntil) continue;
     const a = getApproval(cl.approvalId);
     const by = (a?.approvals ?? []).filter((x) => !isSamePerson(x.by, a!.requestedBy));
-    if (!a || a.kind !== CLOSE_KIND || a.status !== "Approved" || !by.length || c.status !== "Suspended") continue; // deny by default
+    if (!a || a.kind !== CLOSE_KIND || a.status !== "Approved" || !by.length || c.status !== "Suspended" || customerHolds(c.id).length) continue; // deny by default; a legal hold stops the deletion
     adminLog("platform.company.deleting", c.name, { tenant: c.id, after: "Export window ended; deleting the workspace, users and settings; invoices kept", categories: ["Account"] });
     const users = USERS.filter((u) => u.custId === c.id).length;
     for (let i = USERS.length - 1; i >= 0; i--) if (USERS[i].custId === c.id) USERS.splice(i, 1);

@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
-import { DataTable, Empty, Page, StatusChip, type DTColumn, RowActions, Icon } from "@/components/ui";
+import { DataTable, Empty, Page, StatusChip, type DTColumn, RowActions, Icon, Chip } from "@/components/ui";
 import { useLayer } from "@/hooks/useLayer";
 import { ELEVATE_TEXT, ServerElevationBanner, useServerElevation, type ElevationState } from "@/components/kit/admin/ServerElevation";
-import { apiMessage, notSentText, RequestsTable, utcMin } from "@/components/kit/serverRequests";
+import { apiMessage, LegalHoldNote, notSentText, RequestsTable, utcMin } from "@/components/kit/serverRequests";
 import { REASON_MIN, reasonBlock } from "@/lib/rules";
 import { isEmail } from "@/lib/security";
 import { labelOf, settingDef } from "@/lib/governance";
@@ -172,12 +172,13 @@ function Closures({ s }: { s: ElevationState }) {
   const [rows, setRows] = useState<svc.CompanyClosure[] | null>(null); const [err, setErr] = useState("");
   useEffect(() => { let on = true; svc.listClosures().then((x) => { if (on) { setRows(x); setErr(""); } }, (e) => { if (on) setErr(apiMessage(e, "Could not load the closures")); }); return () => { on = false; }; }, [v]);
   const day = (ms: number) => new Date(ms).toISOString().slice(0, 10);
-  const left = (c: svc.CompanyClosure) => (c.status !== "Window" ? "—" : c.due ? "Ended: deleted at the next daily run" : `${Math.ceil(c.msLeft / 86_400_000)} day${Math.ceil(c.msLeft / 86_400_000) === 1 ? "" : "s"} left (until ${day(c.exportUntil)})`);
+  const left = (c: svc.CompanyClosure) => (c.status !== "Window" ? "—" : c.due && c.holds?.length ? "Ended: not deleted while a legal hold is active" : c.due ? "Ended: deleted at the next daily run" : `${Math.ceil(c.msLeft / 86_400_000)} day${Math.ceil(c.msLeft / 86_400_000) === 1 ? "" : "s"} left (until ${day(c.exportUntil)})`);
   const chip = (c: svc.CompanyClosure) => c.status === "Window" ? <StatusChip s="Suspended" /> : c.status === "Cancelled" ? <StatusChip s="Active" /> : <StatusChip s="Closed" />;
   const cols: DTColumn<svc.CompanyClosure>[] = [
     { key: "name", header: "Company", value: (c) => c.name, locked: true, render: (c) => <span className="strong">{c.name}</span> },
     { key: "ref", header: "Code", nowrap: true, value: (c) => c.ref, render: (c) => <span className="num">{c.ref}</span> },
     { key: "status", header: "Closure", value: (c) => c.status, render: (c) => <span style={{ display: "inline-flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>{chip(c)}<span>{c.status === "Window" ? "Export window" : c.status}</span></span> },
+    { key: "holds", header: "Legal holds", value: (c) => (c.holds ?? []).join(", "), emptyWhen: (c) => !c.holds?.length, render: (c) => (c.holds?.length ? <Chip cls="warn" icon="alert">{c.holds.join(", ")}</Chip> : DASH) },
     { key: "left", header: "Export window", value: (c) => (c.status === "Window" ? c.msLeft : -1), render: (c) => <span>{left(c)}</span> },
     { key: "by", header: "Requested by", value: (c) => c.requestedBy, render: (c) => c.requestedBy },
     { key: "approvedBy", header: "Approved by", value: (c) => c.approvedBy, render: (c) => c.approvedBy },
@@ -186,12 +187,12 @@ function Closures({ s }: { s: ElevationState }) {
     { key: "ticket", header: "Ticket", nowrap: true, defaultHidden: true, value: (c) => c.ticket, render: (c) => (c.ticket ? <span className="num">{c.ticket}</span> : DASH) },
     { key: "act", header: "Actions", render: (c) => (
       <RowActions of={c.name} actions={[
-        c.status === "Window" && !c.due && { label: "Cancel closure", icon: "refresh", name: `Cancel the closure: ${c.name}`, whyNot: s.locked ? ELEVATE_TEXT : null, run: () => L.openModal(`Cancel the closure of ${c.name}`, (close) => <CancelCloseForm c={c} close={close} />) },
+        c.status === "Window" && (!c.due || !!c.holds?.length) && { label: "Cancel closure", icon: "refresh", name: `Cancel the closure: ${c.name}`, whyNot: s.locked ? ELEVATE_TEXT : null, run: () => L.openModal(`Cancel the closure of ${c.name}`, (close) => <CancelCloseForm c={c} close={close} />) },
       ]} />) },
   ];
   return (
     <>
-      <p className="field help" style={{ marginTop: 0 }}>A closed company is suspended at once; for 30 days its admins and owners can still sign in to read and export its data. Then the daily purge job deletes its workspace, files, settings, memberships and audit log. Billing records are kept, as the law requires.</p>
+      <p className="field help" style={{ marginTop: 0 }}>A closed company is suspended at once; for 30 days its admins and owners can still sign in to read and export its data. Then the daily purge job deletes its workspace, files, settings, memberships and audit log. Billing records are kept, as the law requires. A legal hold stops the deletion until the company&apos;s admins release it; once the export window has ended, cancel the closure to give them access. A company that was suspended before its closure must then also be reactivated.</p>
       {err ? <p className="errmsg errmsg-inherit" role="alert"><Icon name="alert" /><span>{err}</span></p> : null}
       {rows ? <DataTable<svc.CompanyClosure> id="platform-closures-api" label="Closures" rows={rows} rowKey={(c) => `${c.tenantId}-${c.approvedAt}`} rowLabel={(c) => c.name} columns={cols} searchText={(c) => `${c.name} ${c.ref} ${c.status}`} />
         : err ? null : <p style={{ color: "var(--muted)" }}>Loading closures…</p>}
@@ -224,8 +225,8 @@ function ReasonTicket({ intro, button, danger, send, close }: { intro: string; b
   );
 }
 function CloseForm({ c, close }: { c: svc.PlatformCompany; close: () => void }) {
-  return <ReasonTicket close={close} danger button="Request closure" send={(r, t) => svc.requestClose(c.ref, r, t)}
-    intro={`When another platform super admin approves, ${c.name} is suspended at once: its people lose access. For 30 days its admins and owners can still sign in to read and export its data; the closure can be cancelled in that time. After that its workspace, files, settings, memberships and audit log are deleted. Billing records are kept.`} />;
+  return <>{c.holds?.length ? <LegalHoldNote holds={c.holds} /> : null}<ReasonTicket close={close} danger button="Request closure" send={(r, t) => svc.requestClose(c.ref, r, t)}
+    intro={`When another platform super admin approves, ${c.name} is suspended at once: its people lose access. For 30 days its admins and owners can still sign in to read and export its data; the closure can be cancelled in that time. After that its workspace, files, settings, memberships and audit log are deleted. Billing records are kept.`} /></>;
 }
 function CancelCloseForm({ c, close }: { c: svc.CompanyClosure; close: () => void }) {
   return <ReasonTicket close={close} button="Request cancellation" send={(r, t) => svc.requestCancelClose(c.tenantId, r, t)}

@@ -125,7 +125,7 @@ describe("closing a company: four eyes, suspended at once, 30 days of read and e
     expect((await call("GET", "ws/data/auditlog", {}, p.jordan.cookie)).status).toBe(200); // the admin reads
     expect((await call("POST", "ws/auditlog/exports", { format: "json", stepUp: await su("jordan@acme.example", p.jordan.cookie) }, p.jordan.cookie)).status).toBe(200); // and exports
     const write = await call("POST", "ws/answer-library", { q: "Encryption at rest?", a: "Yes" }, p.jordan.cookie);
-    expect(write.status).toBe(403); expect(err(write)).toMatch(/^This company is closing\. Until .* UTC its admins and owners can only read and export its data\.$/);
+    expect(write.status).toBe(403); expect(err(write)).toMatch(/^This company is closing\. Until .* UTC its admins and owners can only read and export its data; its admins can also place a legal hold\.$/);
     const again = await signIn("jordan@acme.example"); expect(again.status).toBe(200); // a new sign-in in the window
     const until = (await closures(p.dana.cookie)).find((x) => x.tenantId === ACME)!.exportUntil;
     expect(body<{ closing?: { exportUntil: number } }>(again).closing?.exportUntil).toBe(until);
@@ -133,6 +133,48 @@ describe("closing a company: four eyes, suspended at once, 30 days of read and e
     clock = until + 1000;
     expect((await call("GET", "ws/data/auditlog", {}, cookieOf(again))).status).toBe(401); // the window ended
     expect((await signIn("jordan@acme.example")).status).toBe(409);
+  });
+
+  it("BP-010: a legal hold refuses the closure when it is asked for and when it is approved, and both screens show it", async () => {
+    const p = await setup(); await p.dana.elevate(); await p.eli.elevate();
+    const hold = (kind: string) => call("POST", `team/retention/${kind}/hold`, { reason: "Litigation hold, matter 12" }, p.jordan.cookie);
+    const ask = () => call("POST", "admin/closures", { ref: "acme-eu", ...REASON }, p.dana.cookie);
+    const id = body<{ id: string }>(await ask()).id; // asked for before any hold
+    expect((await hold("evidence")).status).toBe(200); expect((await hold("audit")).status).toBe(200);
+    const row = body<{ id: string; holds?: string[] }[]>(await call("GET", "admin/approvals", {}, p.eli.cookie)).find((x) => x.id === id)!;
+    expect(row.holds).toEqual(["Audit logs", "Control evidence"]); expect(JSON.stringify(row)).not.toContain("matter 12"); // never the reason
+    const no = await decide(p.eli.cookie, id, "approve");
+    expect(no.status).toBe(409); expect(err(no)).toMatch(/^Acme Test Co is under a legal hold \(Audit logs, Control evidence\)\. .*Reject this request/);
+    expect(dir.companies.get(ACME)!.status).toBe("Active"); expect(await closures(p.dana.cookie)).toEqual([]);
+    expect((await decide(p.eli.cookie, id, "reject")).body).toEqual({ status: "Rejected" });
+    const again = await ask(); expect(again.status).toBe(409); expect(err(again)).toBe("Acme Test Co is under a legal hold (Audit logs, Control evidence). It cannot be closed until its admins release the hold.");
+    const list = body<{ ref: string; holds: string[] }[]>(await call("GET", "admin/companies", {}, p.dana.cookie));
+    expect(list.map((x) => [x.ref, x.holds]).sort()).toEqual([["acme-eu", ["Audit logs", "Control evidence"]], ["globex-eu", []]]);
+    dir.companies.get(ACME)!.status = "Suspended"; expect(err(await ask())).toMatch(/release the hold\. The company is suspended: reactivate it first, so its admins can sign in\.$/);
+    dir.companies.get(ACME)!.status = "Active";
+    // a period without a hold (what a released hold can leave) does not refuse
+    dir.retention.set(ACME, { audit: { months: 96 } }); expect((await ask()).status).toBe(202);
+  });
+  it("BP-010: a hold placed in the export window stops the deletion until it is released, and the closure can still be cancelled", async () => {
+    const p = await setup(); await close(p);
+    expect((await call("POST", "team/retention/audit/hold", { reason: "Regulator asked to keep it" }, p.jordan.cookie)).status).toBe(200);
+    expect((await call("POST", "team/retention/audit/release", { reason: "Regulator asked to keep it" }, p.jordan.cookie)).status).toBe(403); // placing only
+    expect((await call("POST", "team/retention/audit", { months: 120, reason: "Longer than before" }, p.jordan.cookie)).status).toBe(403);
+    clock += 31 * DAY; await p.dana.again(); await p.eli.again();
+    const run = body<{ companiesDeleted: number; closuresRefused: string[] }>(await cron());
+    expect(run.companiesDeleted).toBe(0); expect(run.closuresRefused).toHaveLength(1);
+    expect(dir.memberships.some((m) => m.tenantId === ACME)).toBe(true); expect(store.auditLog.some((x) => x.tenantId === ACME)).toBe(true);
+    expect((await closures(p.dana.cookie)).find((x) => x.tenantId === ACME)).toMatchObject({ status: "Window", due: true, holds: ["Audit logs"] });
+    // the window has ended, so the admins have no access: cancelling (four eyes) is still possible while the hold stops the deletion
+    const cancel = body<{ id: string }>(await call("POST", `admin/closures/${ACME}/cancel`, REASON, p.dana.cookie)).id;
+    expect((await decide(p.eli.cookie, cancel, "approve")).body).toEqual({ status: "Approved" });
+    expect(dir.companies.get(ACME)!.status).toBe("Active");
+  });
+  it("BP-010: once the hold is released the deletion runs", async () => {
+    const p = await setup(); await close(p);
+    dir.retention.set(ACME, { audit: { hold: { by: "Jordan Avery", byId: p.jordan.id, at: clock, reason: "Regulator asked to keep it" } } });
+    clock += 31 * DAY; expect(body<{ companiesDeleted: number }>(await cron()).companiesDeleted).toBe(0);
+    dir.retention.set(ACME, {}); expect(body<{ companiesDeleted: number }>(await cron()).companiesDeleted).toBe(1);
   });
 
   it("a suspension or reactivation never runs over an open closure; only its cancellation (four eyes) gives access back", async () => {

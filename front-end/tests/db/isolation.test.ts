@@ -1454,8 +1454,22 @@ describe.runIf(!!URL_)("tenant isolation in the database (row level security)", 
       expect(await code(del())).toBe("42501");
       expect(await count("public.ws_records where tenant_id = $1", C)).toBe(2);
 
-      // after 30 days: deleted, platform entry first, billing kept
+      // BP-010 (0047): a hold placed in the window stops the deletion on the day, whatever the kind or the shape stored, until it is released
+      const retention = (r: object) => admin.query("update public.tenant_settings set retention = $2 where tenant_id = $1", [C, JSON.stringify(r)]);
+      const held = { by: "Cara Lin", byId: cara, at: now, reason: "Regulator asked to keep it" };
+      await retention({ audit: { hold: held } }); // placed before the 30 days have passed
+      expect(await block()).toBe("the 30-day export window has not ended");
       await admin.query("update public.approval_votes set at_ms = $2 where approval_id = $1", [close, Date.now() - 31 * day]);
+      expect(await block()).toBe("a legal hold is active (audit)"); expect(await code(del())).toBe("42501");
+      await retention({ issues: { months: 48, hold: held }, evidence: { hold: held }, risks: { months: 96 } });
+      expect(await block()).toBe("a legal hold is active (evidence, issues)"); expect(await code(del())).toBe("42501");
+      expect(await count("public.ws_records where tenant_id = $1", C)).toBe(2); expect(await count("public.audit_log where tenant_id = $1", C)).toBe(2);
+      expect((await new PgPlatform(app).companyHolds(rita)).get(C)).toEqual(["evidence", "issues"]); // platform staff: the kinds only
+      expect((await app.tx(asP(rita), (q) => new PgPlatform(app).companyHolds(rita, q))).has(E)).toBe(false); // inside a decision's transaction too
+      for (const ctx of [asP(cara), { tenantId: C, userId: cara }, job]) expect(await code(app.tx(ctx, (q) => q.query("select * from public.platform_company_holds()")))).toBe("42501");
+      await retention({ issues: { months: 48 } }); // both released: the changed period stays, the other kinds go
+
+      // after 30 days: deleted, platform entry first, billing kept
       expect(await block()).toBeNull();
       const before = (await admin.query<{ n: string }>("select max(seq) as n from public.audit_log")).rows[0].n;
       const r = await new PgPlatform(app).deleteClosedCompany(C);
@@ -1500,7 +1514,8 @@ describe.runIf(!!URL_)("tenant isolation in the database (row level security)", 
     });
 
     it("is safe to run again", async () => {
-      for (const f of ["0022_company_closure.sql", "0024_audit_structured.sql"]) await admin.query(readFileSync(path.join(MIGRATIONS, f), "utf8")); // 0024 replaces 0022's append-only guard: run again in order
+      for (const f of ["0022_company_closure.sql", "0024_audit_structured.sql", "0047_closure_hold_scheduler_run.sql"]) await admin.query(readFileSync(path.join(MIGRATIONS, f), "utf8")); // 0024 replaces 0022's append-only guard and 0047 its company_close_block: run again in order
+      expect((await admin.query("select has_function_privilege('selvara_app', 'public.company_held_kinds(uuid)', 'execute') as ok")).rows[0].ok).toBe(false); // internal
       expect((await admin.query("select status from public.tenants where id = $1", [C])).rows[0].status).toBe("Closed");
     });
   });
@@ -2283,6 +2298,26 @@ describe.runIf(!!URL_)("tenant isolation in the database (row level security)", 
       expect((await admin.query("select actor, tenant_id, space from public.audit_log where action = 'system.job.run' and at_ms = $1", [at])).rows).toEqual([{ actor: "System", tenant_id: null, space: "admin" }]);
       for (const role of ["anon", "authenticated", "service_role"]) {
         expect((await admin.query("select has_function_privilege($1, 'public.scheduler_tenants()', 'execute') as ok", [role])).rows[0].ok).toBe(false);
+      }
+    });
+    it("0047 (BP-011): the last completed run and the last one with the daily jobs are kept by the scheduled jobs only; none reads as null", async () => {
+      const plat = new PgPlatform(app);
+      await admin.query("delete from public.platform_records where kind = 'scheduler-run'");
+      expect(await plat.lastRuns()).toEqual({ last: null, daily: null });
+      const run = { at: now, finishedAt: now + 5, companies: 2, jobs: { "issue-sla": { done: 1, failed: 0 } } };
+      await plat.recordRun(run); expect(await plat.lastRuns()).toEqual({ last: run, daily: null });
+      const daily = { ...run, daily: true, jobs: { "issue-sla": { done: 0, failed: 2 } } };
+      await plat.recordRun(daily); expect(await plat.lastRuns()).toEqual({ last: daily, daily });
+      const later = { ...run, finishedAt: now + 10, jobs: { "issue-sla": { done: 0, failed: 1 } } };
+      await plat.recordRun(later); expect(await plat.lastRuns()).toEqual({ last: later, daily }); // an hourly run leaves the daily one
+      expect((await admin.query("select count(*)::int as n from public.platform_records where kind = 'scheduler-run'")).rows[0].n).toBe(2);
+      for (const ctx of [{ tenantId: S, userId: sue }, { tenantId: null, userId: null, platform: true, system: "billing-webhook" as const }, { tenantId: S, userId: sue, system: "retention-purge" as const }]) {
+        expect(await code(app.tx(ctx, (q) => q.query("select public.scheduler_record_run($1::jsonb)", [JSON.stringify(run)])))).toBe("42501");
+      }
+      expect(await code(app.tx({ tenantId: S, userId: sue }, (q) => q.query("select public.scheduler_last_run()")))).toBe("42501");
+      expect(await code(app.tx(job, (q) => q.query("select public.scheduler_record_run('{}'::jsonb)")))).toBe("22023");
+      for (const fn of ["public.scheduler_record_run(jsonb)", "public.scheduler_last_run()", "public.platform_company_holds()", "public.company_held_kinds(uuid)"]) for (const role of ["anon", "authenticated", "service_role"]) {
+        expect((await admin.query("select has_function_privilege($1, $2, 'execute') as ok", [role, fn])).rows[0].ok, `${role} ${fn}`).toBe(false);
       }
     });
     it("a job runs inside each company as System, and tells and records once", async () => {

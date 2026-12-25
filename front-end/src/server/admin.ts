@@ -14,7 +14,8 @@ import type { ApprovalRow, Log, Outcome } from "./directory";
 import type { AuditRow, Deps, Profile } from "./types";
 import { ASSIST_REFUSED, elevationSession, GOVERNANCE_KIND, REINVITE_KIND, type PlatformAuditRow, type PlatformKind, type ReinviteOpenInvite } from "./platform";
 import { applyGroup8, group8Check } from "./admin8";
-import { openClosure, pstoreOf as closurePstore } from "./closure";
+import { CLOSE_KIND, openClosure, pstoreOf as closurePstore } from "./closure";
+import { heldLabels } from "@/lib/retention";
 import { logSecurityEvent } from "./errors";
 import { endUncoveredSessions, enforceBlock } from "./sso/enforce";
 import { flagGovernanceChange } from "./ws/audits";
@@ -132,7 +133,10 @@ export function adminRoutes(h: AdminHelpers): Record<string, H> {
   });
 
   /* ---------- companies ---------- */
-  const companyList = staff(async (d, _r, c) => ok(await d.plat.companies(c.p.id, d.now())));
+  const companyList = staff(async (d, _r, c) => {
+    const held = await d.plat.companyHolds(c.p.id); // BP-010: shown before a closure is asked for
+    return ok((await d.plat.companies(c.p.id, d.now())).map((x) => ({ ...x, holds: heldLabels(held.get(x.id) ?? []) })));
+  });
   /** Asks to create a company with its first admin (by invitation). Another super admin approves; the company exists only then. */
   const companyCreate = elevated(async (d, r, c) => {
     const ref = s(r.body.ref, 40).trim().toLowerCase(); const name = s(r.body.name, 120).trim(); const adminEmail = s(r.body.adminEmail, 254).trim().toLowerCase(); const now = d.now();
@@ -224,11 +228,13 @@ export function adminRoutes(h: AdminHelpers): Record<string, H> {
   const approvalList = staff(async (d, _r, c) => {
     await sweepPlatform(d, c.p.id, true); // GAP-081: every request that ran out is marked before the list is read
     const now = d.now(); const live = c.a.role === "super" && !!(await d.plat.elevation(c.p.id, now, elevationSession(c.s.idHash)));
-    return ok((await d.plat.approvals(c.p.id)).map((x) => {
+    const rows = await d.plat.approvals(c.p.id);
+    const held = rows.some((x) => x.kind === CLOSE_KIND && x.status === "Pending") ? await d.plat.companyHolds(c.p.id) : null; // BP-010: shown to the approver
+    return ok(rows.map((x) => {
       const status = x.status === "Pending" && x.expiresAt <= now ? "Expired" : x.status;
       const rule = status === "Pending" ? approvalBlock({ key: c.p.id, base: c.a.role }, { status, expiresAt: x.expiresAt, approverRoles: x.approverRoles, requestedBy: x.requestedBy, forbid: x.forbid, votes: x.votes.map((v) => v.by) }, now) : null;
       return { id: x.id, kind: x.kind, title: x.title, requestedBy: x.requestedByName, status, createdAt: x.createdAt, expiresAt: x.expiresAt, reason: x.decidedReason ?? null,
-        votes: x.votes.map((v) => ({ by: v.byName, at: v.at, reason: v.reason })), mine: x.requestedBy === c.p.id, named: x.payload.namedName ?? null, payload: summary(x.payload),
+        votes: x.votes.map((v) => ({ by: v.byName, at: v.at, reason: v.reason })), mine: x.requestedBy === c.p.id, ...(x.kind === CLOSE_KIND && status === "Pending" ? { holds: heldLabels(held?.get(String(x.payload.companyId)) ?? []) } : {}), named: x.payload.namedName ?? null, payload: summary(x.payload),
         block: rule ?? (status === "Pending" && x.payload.named && x.payload.named !== c.p.id ? `Only the named approver (${String(x.payload.namedName)}) can decide this request.` : null) ?? (status === "Pending" && !live ? ELEVATE_FIRST : null) };
     }));
   });

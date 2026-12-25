@@ -26,6 +26,8 @@ describe("the workspace banner while the company is closing", () => {
     expect(out).toContain("This company is closing. You can read and export data until 2027-02-14 08:00 UTC.");
     expect(out).toContain("Closing"); expect(out).toMatch(/<svg/); expect(out).toContain('role="status"');
     expect(html(<ClosingBanner exportUntil={until} role="owner" />)).toContain(closingText(until));
+    expect(out).toContain("You can also place a legal hold"); // BP-010: admins only
+    expect(html(<ClosingBanner exportUntil={until} role="owner" />)).not.toContain("legal hold");
     expect(html(<ClosingBanner exportUntil={until} role="employee" />)).toBe("");
   });
   it("takes the end of the window from the server's session, and drops it with the next session that has none", () => {

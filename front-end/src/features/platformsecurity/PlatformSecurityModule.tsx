@@ -4,6 +4,7 @@ import { ServerElevationBanner, useServerElevation } from "@/components/kit/admi
 import { ApiBlocks } from "./ApiBlocks";
 import { ApiErasures } from "./ApiErasures";
 import { ApiCredentialStorage } from "./ApiCredentialStorage";
+import { ApiJobs } from "./ApiJobs";
 import { ApiPurge } from "./ApiPurge";
 import { CspReports } from "./CspReports";
 import { useApp } from "@/lib/store";
@@ -20,6 +21,7 @@ export default function PlatformSecurityModule() {
       <div className="scroll" style={{ flex: "1 1 auto" }}>
         <div style={{ display: "flex", flexDirection: "column", gap: 14, paddingRight: 2 }}>
           {API_ON ? <ApiSection /> : <><ElevateGateBanner /><BlockedAddresses /></>}
+          {API_ON ? <ApiJobs /> : null}
           <PlatformSecurity />
         </div>
       </div>

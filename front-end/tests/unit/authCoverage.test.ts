@@ -23,6 +23,7 @@ const PUBLIC: Record<string, string> = {
   "POST auth/magic-link/verify": "sign-in link: single-use token, gives the second step, never a session (AUTH-30)",
   "POST auth/invitations/context": "invitation page: company, role and inviter for the holder of a valid link, never the invited address (AUTH-31)",
   "GET system/ready": "readiness probe, no data",
+  "GET system/jobs": "scheduler health for an outside monitor: one word (ok, late, failed or never run), no other detail (BP-011)",
   "POST auth/sign-out": "ends whatever session the cookie names",
   "POST auth/join-requests": "request to join a company (same answer whether or not the email or code exists)",
   "POST auth/password/reset-request": "password reset request (same answer whether or not the email exists)",

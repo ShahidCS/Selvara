@@ -35,6 +35,15 @@ export function resolveRetention(stored: unknown): RetentionRow[] {
   });
 }
 
+/** The kinds of record under a legal hold in a company's stored settings (none stored: none held). */
+export const heldKinds = (stored: unknown): string[] => resolveRetention(stored).filter((x) => x.hold).map((x) => x.id);
+/** The kinds as people read them. An unknown kind is shown by its id, never left out. */
+export const heldLabels = (kinds: readonly string[]): string[] => kinds.map((k) => retentionDef(k)?.label ?? k);
+/** Why a company cannot be closed (BP-010): a legal hold on any kind of its records; null when there is none. The database checks it again
+ *  when the deletion runs (company_close_block, migration 0047). `suspended`: its admins cannot sign in to release it, so say what helps. */
+export const closeHoldBlock = (company: string, kinds: readonly string[], suspended = false): string | null =>
+  kinds.length ? `${company} is under a legal hold (${heldLabels(kinds).join(", ")}). It cannot be closed until its admins release the hold.${suspended ? " The company is suspended: reactivate it first, so its admins can sign in." : ""}` : null;
+
 /** Why a new period cannot be set, or null. `shorter` tells the caller a second admin must approve it. */
 export function retentionChange(id: string, months: unknown, current: number): { error: string } | { months: number; shorter: boolean } {
   const d = retentionDef(id); if (!d) return { error: "Unknown record type." };
