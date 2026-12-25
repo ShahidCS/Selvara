@@ -7,10 +7,10 @@
 [![Security](https://github.com/ShahidCS/Selvara/actions/workflows/security.yml/badge.svg?branch=main)](https://github.com/ShahidCS/Selvara/actions/workflows/security.yml)
 [![Deploy staging](https://github.com/ShahidCS/Selvara/actions/workflows/deploy-staging.yml/badge.svg?branch=staging)](https://github.com/ShahidCS/Selvara/actions/workflows/deploy-staging.yml)
 ![Licence: proprietary](https://img.shields.io/badge/licence-proprietary%20(all%20rights%20reserved)-lightgrey)
-![Node 20.9+](https://img.shields.io/badge/node-%E2%89%A520.9-339933) <!-- generated:release-badge -->![Release: v0.5.0](https://img.shields.io/badge/release-v0.5.0-5b36e0)<!-- /generated:release-badge -->
+![Node 20.9+](https://img.shields.io/badge/node-%E2%89%A520.9-339933) <!-- generated:release-badge -->![Release: v0.6.0](https://img.shields.io/badge/release-v0.6.0-5b36e0)<!-- /generated:release-badge -->
 ![Status: server built, in review](https://img.shields.io/badge/status-server%20built%2C%20in%20review-blue)
 
-> **Status:** latest release <!-- generated:release -->v0.5.0 (23 Dec 2026)<!-- /generated:release -->, in production once its signed tag is approved; **owner setup and review pending.** Every module runs on the server (Next.js API routes on Supabase Postgres with row level security per company, Supabase Auth with MFA). The same app also builds as a demonstration on synthetic in-browser data. See [Project status](#project-status).
+> **Status:** latest release <!-- generated:release -->v0.6.0 (25 Dec 2026)<!-- /generated:release -->, in production once its signed tag is approved; **owner setup and review pending.** Every module runs on the server (Next.js API routes on Supabase Postgres with row level security per company, Supabase Auth with MFA). The same app also builds as a demonstration on synthetic in-browser data. See [Project status](#project-status).
 
 ![Overview dashboard](docs/screenshots/01-overview.png)
 
@@ -101,7 +101,7 @@ Depth is uneven (some entries are summaries), several reflect an earlier edition
 
 ### Screenshots
 
-All screenshots use synthetic data and were taken on 8 Dec 2026. Most are from the demonstration build. Those marked *production* are from the production build (`NEXT_PUBLIC_API_MODE=http`), served by the real server code over the in-memory stores of the end-to-end test harness (`front-end/e2e/api`).
+All screenshots use synthetic data and were taken on 8 Dec 2026, except the two sign-in screens (25 Dec 2026). Most are from the demonstration build. Those marked *production* are from the production build (`NEXT_PUBLIC_API_MODE=http`), served by the real server code over the in-memory stores of the end-to-end test harness (`front-end/e2e/api`).
 
 **Overview and your work**
 
@@ -143,7 +143,7 @@ All screenshots use synthetic data and were taken on 8 Dec 2026. Most are from t
 
 | | |
 |---|---|
-| ![Sign in](docs/screenshots/16-sign-in.png) **Sign in:** generic errors, request to join, no demo accounts | ![Authenticator setup](docs/screenshots/10-authenticator-setup.png) **Authenticator setup:** two-step verification is required for every account |
+| ![Sign in](docs/screenshots/16-sign-in.png) **Sign in:** email first, request to join, no demo accounts; the figures beside the form are illustrative | ![Authenticator setup](docs/screenshots/10-authenticator-setup.png) **Authenticator setup:** two-step verification is required for every account |
 
 ### Project status
 
@@ -153,7 +153,7 @@ All screenshots use synthetic data and were taken on 8 Dec 2026. Most are from t
 | Server (API, database, authentication, sessions, tenant isolation) | **Built**: every module ([production programme](docs/architecture/PRODUCTION_PROGRAMME.md)) |
 | Segregation of duties | Enforced on the server and in the database; mirrored in the UI. Findings and fixes: [gap report](docs/rbac-gap-report.md) |
 | Automated tests and CI/CD | Unit, database-isolation and end-to-end suites; security gates; staging previews; signed-tag releases |
-| Production | Latest release <!-- generated:release -->v0.5.0 (23 Dec 2026)<!-- /generated:release -->, deployed by the signed-tag release once approved; what each release changes and needs is in the [CHANGELOG](CHANGELOG.md). Owner setup and review pending |
+| Production | Latest release <!-- generated:release -->v0.6.0 (25 Dec 2026)<!-- /generated:release -->, deployed by the signed-tag release once approved; what each release changes and needs is in the [CHANGELOG](CHANGELOG.md). Owner setup and review pending |
 | Back-end v2 (redesign) | Design approved through an independent audit; readiness gate **No-Go** until budget, vendor facts, open decisions and legal assumptions are settled ([backend-v2](docs/architecture/backend-v2/README.md)) |
 
 What production still needs: the owner setup in section 3 (production reviewer, platform super admins, the first company, an email provider, a separate staging database), the technical, security and management review, and the items listed as **Not implemented** in this guide and in the [gap report](docs/rbac-gap-report.md).
@@ -198,7 +198,7 @@ flowchart LR
 | Web app | One Next.js 16 application (Pages Router, React 19, TypeScript) in `front-end/`. The browser code only mirrors the rules; the server enforces them. |
 | Server API | Next.js API routes under `front-end/src/server`, one entry point (`src/pages/api/[...path].ts`). Every write is checked for the site's origin; every response passes a guard that strips credential fields. Without its required settings the API answers 503 and the demonstration is unaffected. |
 | Database | Supabase Postgres. Migrations <!-- generated:migrations -->`supabase/migrations/0001` to `0046`<!-- /generated:migrations -->. Workspace records live in one generic table (`ws_records`, per company), platform records in `platform_records`. The server refuses to run on an older schema. |
-| Authentication | Supabase Auth for passwords and TOTP; passkeys (WebAuthn) for platform super admins, asked again to start every elevation; an authenticator app (TOTP) for vendor portal contacts after their emailed code; sessions in an HttpOnly, Secure, SameSite=Strict `__Host-` cookie. |
+| Authentication | Supabase Auth for passwords and TOTP; the sign-in page asks for the email first, then the company's single sign-on or the password; a company may allow a single-use emailed link in place of the password (off by default); passkeys (WebAuthn) for platform super admins, asked again to start every elevation; an authenticator app (TOTP) for vendor portal contacts after their emailed code; sessions in an HttpOnly, Secure, SameSite=Strict `__Host-` cookie. |
 | File storage | One private Supabase Storage bucket. Paths start with the company's id; files are viewed and downloaded only through the server, after the same checks as their record, and each view and download is audited (no signed storage links; CONTROLS DATA-10). The platform's signed audit checkpoints are kept under `platform/audit-checkpoints/`, which no company path, signed link or removal reaches. |
 | Background jobs | The daily retention purge (`/api/cron/purge`, Vercel Cron, `CRON_SECRET`). It is report-only for its first 30 days; switching deletion on needs two platform super admins. It also deletes companies whose approved closure has passed its 30-day export window (section 3.5), even while retention deletion is off, makes the day's signed audit checkpoint (section 2, LOG-05) and runs the evidence request reminders. The reminder job also has its own route (`/api/cron/reminders`, `CRON_SECRET`, safe hourly), not scheduled until the owner decides (docs/guides/SUPABASE.md 4l). Agent schedules, integration syncs, automatic invoicing, rate refresh and email digests are **not implemented**. |
 | Demonstration build | The same app built with `NEXT_PUBLIC_API_MODE=mock` runs on synthetic data in the browser, with demo accounts. It is not a security boundary. |
@@ -305,6 +305,7 @@ Details: [`docs/security/PIPELINE.md`](docs/security/PIPELINE.md).
 |---|---|
 | Email | Invitations and first-admin links are sent only by email. Without an email provider they are not delivered. |
 | SSO (SAML, OIDC), SCIM | **Built, draft for security review** (SSO phases S1 to S6): verified domains, OpenID Connect and SAML 2.0 (through Supabase Auth) on Professional and Enterprise, requiring single sign-on with break-glass admins, SCIM 2.0 users and groups. Not yet tested against real identity providers (docs/architecture/SSO_SCIM_PLAN.md section 10). |
+| Sign-in links by email | Off by default. A company turns them on in its governance settings (a reason and a second admin; not available on the Regulated plan). A single-use link, valid 15 minutes, replaces the password only: the authenticator code or passkey is still required. Never for Company Admins or platform staff. Needs the email provider. Draft for security review ([CONTROLS](docs/security/CONTROLS.md) AUTH-30). |
 | MFA | Mandatory for everyone and not a company setting: an authenticator app (TOTP, at most two per person, ten recovery codes) for company members and platform support; an authenticator app (ten recovery codes) for vendor portal contacts, which a company admin and a second admin or owner can reset (Vendors › Vendor portal contacts) when a contact lost both the app and the codes; a passkey for platform super admins. Enable TOTP in Supabase Auth; turn phone factors off. |
 | Sessions | 15 minutes idle for Company Admins and platform staff, 30 minutes for everyone else, 12 hours at most; sensitive changes ask for the password again within 5 minutes. Sign-out ends the server session and clears the site's storage. |
 | Sign-in protection | Per-company lockout preset (Standard, Strict, PCI DSS v4 or Custom), a proof-of-work check after failures, and network-address blocking that escalates up to 24 hours. |
@@ -467,7 +468,7 @@ This section states what the product supports. It does not claim compliance with
 | Retention | A retention schedule with minimums per kind of record; each company can lengthen periods at once and shorten them only with a second admin; legal holds stop deletion of a kind; a daily purge job (report-only for its first 30 days). Approved evidence deletion respects the retention minimum, except an item uploaded in error (within 30 days, second admin). Policy: [`DATA_RETENTION.md`](docs/security/DATA_RETENTION.md) | — |
 | Records of processing (RoPA) | A fixed reference register of processing activities shown in both audit logs, with export; audit events are tagged to it. | Maintaining or approving processing activities in the app |
 | Data subject requests | Erasure: requested through support, four-eyes between platform super admins, completed after 14 days; the account is deleted, the profile pseudonymised and personal data in audit entries redacted without breaking the chain. | Self-service access or portability export. End-of-contract deletion is built (section 3.5); the customer's written confirmation is still sent by a person |
-| Security of processing | MFA for everyone, row level security per company, least-privilege database role, append-only hash-chained audit logs, four-eyes approvals, response guard, upload checks, malware scanning of uploads once the owner's scanner is configured | Scanner configured in production (go-live item); SSO |
+| Security of processing | MFA for everyone, row level security per company, least-privilege database role, append-only hash-chained audit logs, four-eyes approvals, response guard, upload checks, malware scanning of uploads once the owner's scanner is configured | Scanner configured in production (go-live item); single sign-on and SCIM are built, draft for security review (3.8) |
 | Breach and incident handling | The Commitments module tracks contractual incident clocks; audit logs support investigation. | Automatic breach notification |
 
 **UK GDPR** (and EU GDPR): the features above support accountability (audit logs, RoPA register), security of processing, erasure and retention. Access and portability requests, and the operator's own RoPA, need manual processes today.
@@ -502,6 +503,7 @@ This section states what the product supports. It does not claim compliance with
 
 | Date | Version | Change |
 |---|---|---|
+| 2026-12-25 | v0.6.0 | Sign-in page redesign, email-first sign-in, sign-in links by email (off by default) and invitation details (#317, #319); a wide-screen crash of the Audit log fixed before release; tables share spare room by need (#314); phone layout and accessibility fixes (#318, #322); a signed-in person no longer left on the sign-in form (#310); typography standard SEL-TYP-001 2.1.0 to 2.3.0 (#312, #315, #316); the admin bypass narrowed under EX-01 (#320, #321); `next` 16.5.1 and development dependencies (#288); documentation (#311, #313, #323). One migration: the server needs schema 46. |
 | 2026-12-23 | v0.5.0 | Company Owner and deputy, governance settings, duties and the role journeys rules (#285, #286, #289); single sign-on (OpenID Connect, SAML) and SCIM provisioning (#285, #286); the scheduler (#285, #292); typography standard SEL-TYP-001 2.0.1 (#290 to #303); the owner's interface review (#304, #306); pipeline hardening under EX-04 (#297 to #302). Twelve migrations: the server needs schema 45. |
 | 2026-12-15 | v0.4.21 | A signed-in browser that opens the sign-in page directly goes on to its start page instead of starting a second session (#283); `next` 16.5.0, `@supabase/supabase-js` 2.120.0, `@playwright/test` 1.65.2, `eslint-config-next` 16.5.0 and `actions/setup-node` 7.2.0 (#279, #280, #281); back-end v2 gate re-assessment and the EX-04 record (documentation, #278, #282). No migration (schema 33). |
 | 2026-12-08 | v0.4.20 | Ships v0.4.19, which was never tagged. Custom vendor questions as a paid add-on (#263, #264); guided tours refreshed for every module, with variants by role (#265, #266); the demonstration enforces the production rules and lists the same My Work items (#267, #268, #269); server functions pinned to Frankfurt (#270); README and screenshots refreshed (#271); back-end v2 decisions OD-27 to OD-32 recorded (#272). Schema 33, no new migration. |
