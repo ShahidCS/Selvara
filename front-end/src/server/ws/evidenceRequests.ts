@@ -614,7 +614,7 @@ export function evidenceRequestRoutes(h: WsHelpers) {
         await t.notify(x.requesterId, x.byAuditor ? ER_ANSWERED_TEXT(me.name, x.title) : `${me.name} submitted evidence for ${x.title} (${ev.id}). It is waiting for review.`, x.byAuditor ? requesterPath(x) : `/ws/evidence/${ev.id}`);
         await tellCo(t, x, ER_ANSWERED_TEXT(me.name, x.title));
         if (ev.reviewer?.userId && ev.reviewer.userId !== x.requesterId) await t.notify(ev.reviewer.userId, `${me.name} submitted evidence ${ev.id} for ${x.title}. Review it.`, `/ws/evidence/${ev.id}`);
-        else if (!ev.reviewer && (x.byAuditor || reviewerCleared || !people!.has(x.requesterId))) { // nobody may review it yet: every company admin is told to assign a reviewer (My Work lists it too)
+        else if (!ev.reviewer && (x.byAuditor || reviewerCleared || !people!.has(x.requesterId))) { // nobody may review it yet: every company admin is told to assign a reviewer (My Work lists it too when an auditor asked)
           for (const p of people!.values()) if (p.role === "admin") await t.notify(p.id, `Evidence ${ev.id} for ${x.title} (requested by ${x.byAuditor ? "the external auditor " : ""}${x.requester}) needs a reviewer. Assign one.`, `/ws/evidence/${ev.id}`);
         }
         return ok({ evidenceId: ev.id, ver: ev.ver });
