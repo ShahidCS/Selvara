@@ -36,9 +36,10 @@
      `audit.populations.change_refused`). Completing the engagement releases it; there is no unfreeze.
    - Freezing also closes what the engagement shares (BP-002): the ids are stored at that moment (`frozenItems`), and until the engagement is
      complete nothing is withdrawn and management adds nothing, risk register snapshots included (409, recorded as above). Evidence an auditor
-     asked for through an evidence request may still be added; its entry says it was added after the freeze. */
+     asked for through an evidence request may still be added; its entry says it was added after the freeze. Until it is accepted it may be
+     reviewed, and submitted again once returned (`assertEvidenceOpen`); every other change to it is refused like the rest. */
 import { createHash, randomBytes } from "node:crypto";
-import { ENGAGEMENT_TEST_RESULTS, EVIDENCE_VERDICTS, auditPeriodBlock, auditPeriodText, engagementTestBlock, pickSample, type AuditType, AUDITOR_ACTS_ONLY, AUDIT_REMOVE_LEAD, AUDIT_REMOVE_NOT_ASSIGNED, AUDIT_REMOVE_REASON, LOG_READ_AUDITOR_ONLY, LOG_SHARE, SNAPSHOT_READ, assignAuditorBlock, endOfLocalDay, ADDED_AFTER_FREEZE, frozenBlock, frozenBy, frozenShareBlock, isoDayOf, leadOnlyBlock, localDayOf, logPeriodBlock, namesOtherEngagement, roleBlock, textBlock, type FrozenItems, type FrozenKind, recordTitleBlock } from "@/lib/rulesWs";
+import { ENGAGEMENT_TEST_RESULTS, EVIDENCE_VERDICTS, auditPeriodBlock, auditPeriodText, engagementTestBlock, pickSample, type AuditType, AUDITOR_ACTS_ONLY, AUDIT_REMOVE_LEAD, AUDIT_REMOVE_NOT_ASSIGNED, AUDIT_REMOVE_REASON, LOG_READ_AUDITOR_ONLY, LOG_SHARE, SNAPSHOT_READ, assignAuditorBlock, endOfLocalDay, ADDED_AFTER_FREEZE, changedAfterFreeze, frozenBlock, frozenBy, frozenShareBlock, openAfterFreeze, isoDayOf, leadOnlyBlock, localDayOf, logPeriodBlock, namesOtherEngagement, roleBlock, textBlock, type FrozenItems, type FrozenKind, recordTitleBlock } from "@/lib/rulesWs";
 import fwShort from "@/data/fwShort.json";
 import type { Deps } from "../types";
 import { LIB_FRAMEWORKS } from "./catalogue";
@@ -238,6 +239,13 @@ export async function assertNotFrozen(d: Deps, actor: Actor, kind: FrozenKind, i
     return frozenBlock(kind, id, a);
   });
   if (msg) throw new WsRefused(msg, 409);
+}
+/** BP-002: `assertNotFrozen` for a review of evidence and for submitting it again for its request: both go ahead on evidence added after the
+ *  freeze and not yet accepted. Returns what their audit entries add ("" when no engagement holds the evidence). */
+export async function assertEvidenceOpen(d: Deps, actor: Actor, id: string, what: string): Promise<string> {
+  const open = await d.ws.tx(actor, d.now(), async (t) => openAfterFreeze((await t.list<Audit>("audit")).map((x) => x.data), id, (await t.get<Evidence>("evidence", id))?.data.review.status));
+  if (open) return changedAfterFreeze(open);
+  await assertNotFrozen(d, actor, "evidence", id, what); return "";
 }
 const needsReason = (a: Audit) => a.findings.some(isOpenFinding) || a.pbc.some((p) => p.status !== "Received");
 

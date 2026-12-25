@@ -9,7 +9,7 @@ import { apiFetch, viaApi } from "./http";
 import { API_ON } from "@/lib/rbac";
 import { RISK_SNAPSHOTS } from "@/lib/risk";
 import {
-  AUDITOR_ACTS_ONLY, AUDITOR_NOT_ASSIGNED, AUDIT_REMOVE_LEAD, AUDIT_REMOVE_NOT_ASSIGNED, AUDIT_REMOVE_REASON, LOG_READ_AUDITOR_ONLY, LOG_SHARE, SNAPSHOT_READ, assignAuditorBlock, ADDED_AFTER_FREEZE, frozenBlock, frozenBy, frozenShareBlock,
+  AUDITOR_ACTS_ONLY, AUDITOR_NOT_ASSIGNED, AUDIT_REMOVE_LEAD, AUDIT_REMOVE_NOT_ASSIGNED, AUDIT_REMOVE_REASON, LOG_READ_AUDITOR_ONLY, LOG_SHARE, SNAPSHOT_READ, assignAuditorBlock, ADDED_AFTER_FREEZE, changedAfterFreeze, frozenBlock, frozenBy, frozenShareBlock, openAfterFreeze,
   leadOnlyBlock, logPeriodBlock, namesOtherEngagement, type AuditLeadAction, type FrozenKind,
 } from "@/lib/rulesWs";
 import { erAuditorAsked } from "@/lib/evidenceRequests";
@@ -321,8 +321,9 @@ export type ShareKind = (typeof SHARE_KINDS)[number];
 export const SHARE_MAX = 500;
 export const sharedOf = (a: any): Record<ShareKind, string[]> => ({ controls: a?.shared?.controls ?? [], evidence: a?.shared?.evidence ?? [], policies: a?.shared?.policies ?? [] });
 const KIND_OF = { controls: "control", evidence: "evidence", policies: "policy" } as const;
-/** BP-002 (the demonstration): whether an auditor asked for this evidence, for this engagement, through a request it was submitted for. */
-const auditorAskedFor = (a: any, evidenceId: string): boolean => ((DATA as any).evidenceRequests ?? []).some((x: any) => (x.evidenceIds ?? []).includes(evidenceId) && erAuditorAsked(x, a.id, (w) => assignedTo(a, w.name)));
+/** BP-002: whether an auditor asked for this evidence, for this engagement, through a request it was submitted for (the demonstration's rule;
+ *  in production the server decides, and the screen offers only these). */
+export const auditorAskedFor = (a: any, evidenceId: string): boolean => ((DATA as any).evidenceRequests ?? []).some((x: any) => (x.evidenceIds ?? []).includes(evidenceId) && erAuditorAsked(x, a.id, (w) => assignedTo(a, w.name)));
 /** BP-002 (the demonstration): refuses a change to what a frozen engagement shares and logs the refused attempt, as the server does. */
 function guardFrozenShare(a: any, kind: FrozenKind | "snapshot", itemId: string, on: boolean, asked = false): void {
   const why = frozenShareBlock(a, kind, itemId, on, asked); if (!why) return;
@@ -415,6 +416,13 @@ export function assertNotFrozen(kind: FrozenKind, id: string, what: string): voi
   const a = frozenBy((DATA.audits || []).map(auditInit), kind, id); if (!a) return;
   wsLog("audit.populations.change_refused", `${kind} ${id}: ${what} by ${getActor().name} refused; populations frozen for ${a.id} ${a.name}`, "Audit");
   throw new SodError(frozenBlock(kind, id, a));
+}
+/** BP-002: the same lock for a review of evidence, or submitting it again for its request (the demonstration's copy of the server's
+ *  assertEvidenceOpen). Returns what the audit entry adds. */
+export function assertEvidenceOpen(id: string, what: string): string {
+  const open = openAfterFreeze((DATA.audits || []).map(auditInit), id, DATA.evidence.find((e: any) => e.id === id)?.review?.status);
+  if (open) return changedAfterFreeze(open);
+  assertNotFrozen("evidence", id, what); return "";
 }
 
 /* ---------- GAP-021: risk register snapshots, shared only by an explicit choice ---------- */

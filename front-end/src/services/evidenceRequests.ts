@@ -21,7 +21,7 @@ import {
 } from "@/lib/evidenceRequests";
 import { evidenceReviewerRoleBlock, localDayOf } from "@/lib/rulesWs";
 import { effectiveZone, validZone, zoneStore } from "@/lib/timeZone";
-import { addSharedDemo, auditorScope, auditorScopeFor, engagementLive, findAudit } from "./audits";
+import { addSharedDemo, assertEvidenceOpen, auditorScope, auditorScopeFor, engagementLive, findAudit } from "./audits";
 import { viaApi } from "./http";
 import { wsPost, wsUpload } from "./ws";
 
@@ -251,6 +251,7 @@ export function discardDraft(id: string, fileId: string) {
 }
 function submitDemo(id: string, noteIn: string) {
   const x = need(id); const why = whyCannot(x, "submit"); if (why) throw new SodError(why);
+  const evId = x.evidenceIds.at(-1); const late = evId ? assertEvidenceOpen(evId, "new version (evidence request)") : ""; // GAP-025, BP-002: before anything changes, as the server does
   const note = noteIn.trim().slice(0, 500); const at = isoNow(); const who = me().name; const files = x.drafts; x.drafts = [];
   const prev = x.evidenceIds.length ? DATA.evidence.find((e: any) => e.id === x.evidenceIds[x.evidenceIds.length - 1]) : null;
   let ev: any;
@@ -261,7 +262,7 @@ function submitDemo(id: string, noteIn: string) {
     ev.ver = from + 1; ev.updated = at; ev.history.push({ ver: ev.ver, at, by: who, note: `Submitted again for ${id}${note ? `: ${note}` : ""}` });
     if (x.controlId && !(ev.controls ?? []).includes(x.controlId)) ev.controls = [...(ev.controls ?? []), x.controlId];
     if (ev.review?.status !== "Pending review") { wsLog("evidence.review.reset", `${ev.id} v${ev.ver}: ${ev.review?.status} → Pending review after a new submission for ${id}`, "Control"); ev.review = { status: "Pending review" }; }
-    wsLog("evidence.version.created", `${ev.id} v${ev.ver} by ${who} for evidence request ${id}`, "Control");
+    wsLog("evidence.version.created", `${ev.id} v${ev.ver} by ${who} for evidence request ${id}${late}`, "Control");
   } else {
     let n = 209 + DATA.evidence.length; while (DATA.evidence.some((e: any) => e.id === "EV-" + n)) n++;
     ev = { id: "EV-" + n, name: x.title, type: erEvidenceType(files[0].name), updated: at, by: who, note: note || `Submitted for evidence request ${id}`, ver: 1,

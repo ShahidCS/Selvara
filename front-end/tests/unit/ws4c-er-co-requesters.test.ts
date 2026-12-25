@@ -353,6 +353,36 @@ describe("engagement-level requests (decision B)", () => {
     expect(await shared()).toEqual([ev, evCtl]);
     expect(logged("audit.shared.added").at(-1)!.target).toBe(`${eng} ISO 27001 surveillance: evidence ${evCtl} by Jordan Avery; added after the freeze`);
   });
+  it("BP-002: evidence added after the freeze can be returned, submitted again and accepted; nothing else about it changes, and once accepted it is locked", async () => {
+    const t = await team(); const c = await control(t); const eng = await engagement(t, [c]);
+    const make = async (extra: Record<string, unknown>, n: number) => { const er = idOf(await asks(t, t.mo, "Priya Nair", extra)); await upload(t.priya, er, `f${n}.pdf`, pdf(n)); return { er, ev: body<{ evidenceId: string }>(await submit(t.priya, er)).evidenceId }; };
+    const before = await make(ENG(eng, "Q2 board minutes"), 1); // shared, not yet reviewed, when the populations are frozen
+    expect((await call("POST", `ws/audits/${eng}/populations/freeze`, {}, t.jordan.cookie)).status).toBe(200);
+    const review = (id: string, decision: string, note = "") => call("POST", `ws/evidence/${id}/review`, { decision, note }, t.jordan.cookie);
+    const lock = (id: string) => `Evidence ${id} is locked: populations are frozen for the engagement ${eng} ISO 27001 surveillance, which shares it with the auditor. It can change again once that engagement is complete.`;
+    const mark = `; added after the freeze of ${eng} ISO 27001 surveillance`;
+    const r0 = await review(before.ev, "Accepted"); expect([r0.status, err(r0)]).toEqual([409, lock(before.ev)]); // what was frozen stays as it was
+    const { er, ev } = await make(ENG(eng), 2);
+    expect((await call("POST", `ws/evidence/${ev}/review`, { decision: "Accepted", note: "" }, t.priya.cookie)).status).toBe(403); // the collector still never reviews
+    expect((await review(ev, "Rejected", "The wrong quarter was uploaded")).status).toBe(200);
+    expect(logged("evidence.rejected").at(-1)!.target).toBe(`${ev} v1 by Jordan Avery (collector Priya Nair)${mark}`);
+    expect(body<ER>(await one(t.priya, er)).status).toBe("Rejected");
+    // returned: only the request's own new submission changes it
+    for (const r of [await call("PATCH", `ws/evidence/${ev}`, { name: "Changed", type: "PDF", note: "" }, t.jordan.cookie), await call("POST", `ws/evidence/${ev}/versions`, { note: "New version" }, t.jordan.cookie),
+      await call("POST", `ws/evidence/${ev}/delete-requests`, { reason: "Uploaded to the wrong request", category: "error" }, t.jordan.cookie), await call("POST", `ws/audits/${eng}/shared`, { kind: "evidence", id: ev, on: false }, t.jordan.cookie)]) expect(r.status).toBe(409);
+    await upload(t.priya, er, "right.pdf", pdf(3)); expect(body(await submit(t.priya, er))).toMatchObject({ evidenceId: ev, ver: 2 });
+    expect(logged("evidence.version.created").at(-1)!.target).toBe(`${ev} v2 by Priya Nair for evidence request ${er}${mark}`);
+    expect((await review(ev, "Accepted")).status).toBe(200);
+    expect(logged("evidence.accepted").at(-1)!.target).toMatch(new RegExp(`^${ev} v2 by Jordan Avery .*${mark}$`));
+    expect(body<ER>(await one(t.priya, er)).status).toBe("Accepted");
+    const again = await review(ev, "Rejected", "Changed my mind about this one"); expect([again.status, err(again)]).toEqual([409, lock(ev)]);
+    // an engagement frozen before the list was stored: what came later cannot be told apart, so it is locked
+    const late = await make({ controlId: c }, 4);
+    expect((await call("POST", `ws/audits/${eng}/shared`, { kind: "evidence", id: late.ev }, t.jordan.cookie)).status).toBe(200);
+    const rec = [...ws.rows.values()].find((r) => r.kind === "audit" && r.id === eng)!.data as Record<string, unknown>; const kept = rec.frozenItems; delete rec.frozenItems;
+    expect((await review(late.ev, "Accepted")).status).toBe(409);
+    rec.frozenItems = kept; expect((await review(late.ev, "Accepted")).status).toBe(200);
+  });
   it("when the engagement ends the auditor loses sight of the request; it stays for the assignee and company admins, and a company admin may cancel it", async () => {
     const t = await team(); const eng = await engagement(t, []);
     const er = idOf(await asks(t, t.mo, "Priya Nair", ENG(eng)));

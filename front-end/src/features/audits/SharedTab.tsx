@@ -26,14 +26,14 @@ const KINDS: Record<svc.ShareKind, { label: string; one: string; path: string; n
 const listOf = (kind: svc.ShareKind): any[] => ((DATA as any)[kind] as any[]) ?? [];
 
 /** Management picks one of the company's records to share: a search box narrows the list, then the select chooses. */
-function ShareAdd({ L, id, kind, have, requestedOnly = false }: { L: LayerApi; id: string; kind: svc.ShareKind; have: string[]; /** populations are frozen: only evidence submitted for an evidence request is offered (the server checks an auditor asked for it) */ requestedOnly?: boolean }) {
+function ShareAdd({ L, a, kind, have, requestedOnly = false }: { L: LayerApi; a: any; kind: svc.ShareKind; have: string[]; /** populations are frozen: only evidence an auditor asked for is offered (the server checks it again) */ requestedOnly?: boolean }) {
   const k = KINDS[kind]; const [q, setQ] = useState(""); const [pick, setPick] = useState("");
   const needle = q.trim().toLowerCase();
-  const opts = listOf(kind).filter((x) => !have.includes(x.id) && (!requestedOnly || !!x.requestIds?.length) && (!needle || `${x.id} ${k.name(x)}`.toLowerCase().includes(needle))).slice(0, 200);
+  const opts = listOf(kind).filter((x) => !have.includes(x.id) && (!requestedOnly || svc.auditorAskedFor(a, x.id)) && (!needle || `${x.id} ${k.name(x)}`.toLowerCase().includes(needle))).slice(0, 200);
   const chosen = opts.some((x) => x.id === pick) ? pick : opts[0]?.id ?? "";
   const share = () => attempt(L, async () => {
     if (!chosen) return;
-    await svc.setShared(id, kind, chosen, true); L.toast(`${chosen} shared with the auditor`); setPick(""); bumpData();
+    await svc.setShared(a.id, kind, chosen, true); L.toast(`${chosen} shared with the auditor`); setPick(""); bumpData();
   });
   return (
     <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "flex-end", margin: "0 0 10px" }}>
@@ -98,7 +98,7 @@ export function SharedTab({ L, a, canManage, canRequest = false }: { L: LayerApi
         return (
           <section key={kind} aria-labelledby={`sh-h-${kind}`} style={{ marginBottom: 18 }}>
             <div className="sectitle" id={`sh-h-${kind}`}>{k.label} <span className="tag" style={{ marginLeft: 4 }}>{ids.length}</span></div>
-            {open || (editable && kind === "evidence") ? <ShareAdd L={L} id={a.id} kind={kind} have={ids} requestedOnly={!open} /> : null}
+            {open || (editable && kind === "evidence") ? <ShareAdd L={L} a={a} kind={kind} have={ids} requestedOnly={!open} /> : null}
             {ids.length ? (
               <Table cols={[{ t: "ID" }, { t: "Name" }, ...(kind === "controls" ? [{ t: "Status" }] : []), ...(kind === "evidence" && API_ON ? [{ t: "Auditor's verdict" }, { t: "Verdict comment" }] : []), ...(open ? [{ t: "" }] : [])]}>
                 {ids.map((x) => {

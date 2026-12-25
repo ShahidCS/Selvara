@@ -73,7 +73,7 @@ import { acceptUpload, uploadLimitMb } from "../upload";
 import type { FileSurfaceDef } from "../files/routes";
 import { invalid, missing, ok, refuse, str, sweepDue, txt, wsRoute, type WsHelpers } from "./common";
 import { LIB_FRAMEWORKS, LIB_REQS } from "./catalogue";
-import { addShared, assertNotFrozen, assignedIds, auditorScope, auditorScopeOf, engagementLive, live, withoutMemberIds, type Audit, type AuditorScope } from "./audits";
+import { addShared, assertEvidenceOpen, assignedIds, auditorScope, auditorScopeOf, engagementLive, live, withoutMemberIds, type Audit, type AuditorScope } from "./audits";
 import { companyZoneIn } from "./timezone";
 import { isoUtc, WsConflict, WsRefused, type Actor, type WsTx } from "./store";
 import type { Attachment, Evidence } from "./evidence";
@@ -503,9 +503,10 @@ export function evidenceRequestRoutes(h: WsHelpers) {
     gate(c.actor); const id = str(r.path[2], 20); const what = r.path[3]; const me = c.actor;
     if (!["submit", "reassign", "cancel", "withdraw"].includes(what)) return missing("Action");
     const people = what === "reassign" || what === "submit" ? await peopleOf(d, me) : null;
-    if (what === "submit") { // frozen populations (GAP-025): a new version of evidence an engagement holds is refused, as on the evidence page
+    let late = "";
+    if (what === "submit") { // frozen populations (GAP-025): a new version of evidence an engagement holds is refused, unless it was added after the freeze and returned (BP-002)
       const evId = await tx(d, me, async (t) => (await request(t, me, id)).data.evidenceIds.at(-1) ?? null);
-      if (evId) await assertNotFrozen(d, me, "evidence", evId, "new version (evidence request)");
+      if (evId) late = await assertEvidenceOpen(d, me, evId, "new version (evidence request)");
     }
     let mails: Mail[] = []; let drop: string[] = [];
     const res = await tx(d, me, async (t) => {
@@ -554,7 +555,7 @@ export function evidenceRequestRoutes(h: WsHelpers) {
           await t.audit("evidence.created", `${ev.id} v1 collected by ${me.name} for evidence request ${id}${ev.controls?.length ? `; supports ${ev.controls.join(", ")}` : ""}`);
         } else {
           await t.update("evidence", ev.id, ev, evVersion);
-          await t.audit("evidence.version.created", `${ev.id} v${ev.ver} by ${me.name} for evidence request ${id}`);
+          await t.audit("evidence.version.created", `${ev.id} v${ev.ver} by ${me.name} for evidence request ${id}${late}`);
         }
         for (const f of files) await t.audit("evidence.attachment.added", `${ev.id} v${ev.ver}: ${f.name} (${f.size}; malware scan: ${f.scan?.status ?? "Not scanned"}) from evidence request ${id}`, CAT, false, { record: { kind: "evidence", id: ev.id } });
         // decision B: what an engagement-level request produced is shared with its engagement, as management shares evidence (audited there);

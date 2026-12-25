@@ -600,11 +600,19 @@ export const frozenBlock = (kind: FrozenKind, id: string, a: { id: string; name:
 type FrozenLists = Partial<Record<"controls" | "evidence" | "policies", string[]>>;
 /** BP-002: what an engagement shared when its populations were frozen, by id (missing on engagements frozen before it was stored). */
 export type FrozenItems = Record<"controls" | "evidence" | "policies" | "snapshots", string[]>;
+type FrozenEngagement = { id: string; name: string; stage: string; populationsFrozen?: boolean; shared?: FrozenLists; frozenItems?: FrozenLists };
 /** The engagement (not complete, populations frozen) that holds this record: by the list stored when it was frozen (`frozenItems`) or by what
  *  it shares now (`shared`), so an engagement frozen before the list was stored, and evidence added after the freeze, are locked too. */
-export function frozenBy<A extends { id: string; name: string; stage: string; populationsFrozen?: boolean; shared?: FrozenLists; frozenItems?: FrozenLists }>(audits: readonly A[], kind: FrozenKind, id: string): A | null {
+export function frozenBy<A extends FrozenEngagement>(audits: readonly A[], kind: FrozenKind, id: string): A | null {
   const list = kind === "control" ? "controls" : kind === "evidence" ? "evidence" : "policies";
   return audits.find((a) => a.populationsFrozen && a.stage !== "Complete" && ((a.frozenItems?.[list] ?? []).includes(id) || (a.shared?.[list] ?? []).includes(id))) ?? null;
+}
+/** BP-002: evidence added after the freeze was never sampled, so until it is accepted it may be reviewed, and submitted again for its request
+ *  once returned; nothing else about it changes. This is the engagement it was added to, or null: also when another engagement froze it, or
+ *  when the engagement was frozen before the list was stored (what came later cannot be told apart, so all of it stays locked). */
+export function openAfterFreeze<A extends FrozenEngagement>(audits: readonly A[], evidenceId: string, reviewStatus: string | undefined): A | null {
+  const by = audits.filter((a) => frozenBy([a], "evidence", evidenceId));
+  return reviewStatus !== "Accepted" && by.every((a) => a.frozenItems && !(a.frozenItems.evidence ?? []).includes(evidenceId)) ? by[0] ?? null : null;
 }
 /** BP-002 (owner decision): once populations are frozen, what the engagement shares is closed until it is complete: nothing is withdrawn and
  *  management adds nothing (risk register snapshots included). The one exception is evidence an auditor asked for through an evidence request
@@ -616,6 +624,8 @@ export function frozenShareBlock(a: { id: string; name: string; stage: string; p
 }
 /** BP-002: how the audit log marks evidence shared after the freeze. */
 export const ADDED_AFTER_FREEZE = "; added after the freeze";
+/** BP-002: how the audit log marks a decision on that evidence, or a new submission of it, while the populations are frozen. */
+export const changedAfterFreeze = (a: { id: string; name: string }) => `; added after the freeze of ${a.id} ${a.name}`;
 
 /* ---------- issues (group 3) ---------- */
 export const ISSUE_SEVERITIES = ["Critical", "High", "Medium", "Low"] as const;

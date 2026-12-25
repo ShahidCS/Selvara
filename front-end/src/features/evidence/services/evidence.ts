@@ -12,7 +12,7 @@ import { approve as engineApprove, getApproval, reject as engineReject, requestA
 import { guard, reasonText, selfReason } from "@/lib/grcSod";
 import { viaApi } from "@/services/http";
 import { wsPatch, wsPost, wsUpload } from "@/services/ws";
-import { assertNotFrozen, inAuditorScope } from "@/services/audits";
+import { assertEvidenceOpen, assertNotFrozen, inAuditorScope } from "@/services/audits";
 import { EVIDENCE_DELETE_REASONS, EVIDENCE_ERROR_DAYS, EVIDENCE_HOLD_BLOCK, EVIDENCE_REMOVE_NOTE, evidenceDecideDeleteBlock, evidenceDeleteReason, evidenceFileRemoveBlock, evidenceRequestDeleteBlock, evidenceRetentionBlock, evidenceReviewBlock, evidenceReviewerRoleBlock, evidenceWriteBlock } from "@/lib/rulesWs";
 import { legalHoldOn, retentionMonthsOf } from "@/lib/legalHold";
 import { onEvidenceReviewedDemo, requestReviewBlock } from "@/services/evidenceRequests";
@@ -129,10 +129,10 @@ export function updateEvidence(id: string, input: { name: string; type: string; 
 /** Reviewer accepts (or rejects) collected evidence. Reviewer must not be the collector or any contributor. */
 export function reviewEvidence(id: string, decision: "Accepted" | "Rejected", note: string) {
   return viaApi(() => {
-    const e = need(id); guard(whyCannotReview(e)); assertNotFrozen("evidence", id, "review");
+    const e = need(id); guard(whyCannotReview(e)); const late = assertEvidenceOpen(id, "review");
     const n = reasonText(note, decision === "Rejected" ? 10 : 0, "A review note");
     e.review = { status: decision, by: getActor().name, at: today(), note: n };
-    wsLog("evidence." + (decision === "Accepted" ? "accepted" : "rejected"), `${e.id} v${e.ver} by ${e.review.by} (collector ${e.by})`, "Control");
+    wsLog("evidence." + (decision === "Accepted" ? "accepted" : "rejected"), `${e.id} v${e.ver} by ${e.review.by} (collector ${e.by})${late}`, "Control");
     onEvidenceReviewedDemo(e, decision, n); // WS4: closes or returns the request it answers
     return e;
   }, () => send<any>("POST", `/evidence/${enc(id)}/review`, { decision, note, seen: findEvidence(id)?._v }));
