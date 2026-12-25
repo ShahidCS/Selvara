@@ -28,9 +28,9 @@ test.describe("password policy on /auth", () => {
       const text = async () => (await status.allInnerTexts()).join(" ").replace(/\s+/g, " ");
       if (good) {
         await expect.poll(text).toContain("All password rules are met");
-        await expect.poll(text).not.toMatch(/at least 12|common or breached|repeated characters/i);
+        await expect.poll(text).not.toMatch(/at least 12|common password list|repeated characters/i);
       } else {
-        await expect.poll(text).toMatch(/at least 12|common or breached|repeated characters|sequences/i);
+        await expect.poll(text).toMatch(/at least 12|common password list|repeated characters|sequences/i);
       }
       expect(s.errors).toEqual([]);
       await s.close();

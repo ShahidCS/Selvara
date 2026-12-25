@@ -190,7 +190,7 @@ export function integrationRoutes(h: WsHelpers) {
     catch (e) { error = e instanceof ProviderError ? e : new ProviderError("The provider's answer could not be read."); }
     const people: SyncPeople = {
       members: new Set(out && LEAVERS.includes(c0.provider) ? (await d.dir.members(actor.tenantId, actor.id)).filter((m) => m.status === "Active" || m.status === "Suspended").map((m) => m.email.toLowerCase()) : []),
-      left: out && LEAVERS.includes(c0.provider) ? await d.dir.leavers(actor.tenantId, actor.id) : { emails: [], cut: false },
+      left: out && LEAVERS.includes(c0.provider) ? await d.dir.leavers(actor.tenantId, actor.id) : { emails: [], names: [], cut: false },
       admins: error ? (await d.dir.members(actor.tenantId, actor.id, "Active")).filter((m) => m.role === "admin") : [],
     };
     return d.ws.tx(actor, d.now(), async (t) => {

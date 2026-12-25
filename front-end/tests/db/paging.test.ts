@@ -177,6 +177,8 @@ describe.runIf(!!URL_)("paging phases 1c and 1a (Postgres)", () => {
         found: (await t.find("grant", { userId: "u-leaver" })).map((x) => x.id), count: await t.count("grant"), exists: await t.exists("grant", { adminLike: true }),
         scanned: await t.scan("grant", {}, (b) => { n += b.length; }), n } as const; });
       expect(r.listed).toHaveLength(WS_LIST_LIMIT); expect(r.listed).not.toContain("G-LEAVER");
+      const cut = await ws.tx(alexE(), later + 1, async (t) => { let out: Rec[] = []; await t.scan("grant", { userId: "u-leaver" }, (b) => { out = b; return false; }, { batch: 1, order: "desc", only: ["userId", "a.b"] }); return out; });
+      expect(cut.map((x) => [x.id, x.version, x.data])).toEqual([["G-LEAVER", -1, { userId: "u-leaver", "a.b": null }]]); // BP-020: cut to the places asked for
       expect(r.many).toEqual(["G-ADMIN", "G-LEAVER"]); expect(r.found).toEqual(["G-LEAVER"]);
       expect(r.count).toBe(WS_LIST_LIMIT + 2); expect(r.exists).toBe(true); expect(r.scanned).toBe(WS_LIST_LIMIT + 2); expect(r.n).toBe(WS_LIST_LIMIT + 2);
     });

@@ -45,7 +45,7 @@ describe("the tick", () => {
     expect((await tick(`Bearer ${CRON}`)).status).toBe(200);
   });
   it("lists jobs 1 to 25; the ones without their data run nothing", () => {
-    expect(JOBS.map((j) => j.n)).toEqual(Array.from({ length: 25 }, (_, i) => i + 1)); // 22: SSO phase S1; 23: S2 (SAML certificates); 24: BP-028; 25: BP-017
+    expect(JOBS.map((j) => j.n)).toEqual(Array.from({ length: 27 }, (_, i) => i + 1)); // 22: SSO phase S1; 23: S2 (SAML certificates); 24: BP-028; 25: BP-017; 26 and 27: the audit chains (BP-032)
     for (const j of JOBS.filter((x) => !x.ready)) { expect(j.note).toBeTruthy(); expect(dueAt(j, T0)).toBe(false); }
   });
   it("runs the daily jobs only in the daily hour, the hourly ones every hour", () => {

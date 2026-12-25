@@ -7,7 +7,7 @@
    request; join requests, lockout settings and the member list are per company. Handlers take a plain request and return a plain response,
    so they are tested without a network. */
 import { scalarText } from "@/server/text";
-import { sendMail } from "./mail";
+import { NOT_YOU, sendMail } from "./mail";
 import { vendorPortalRoutes } from "./vendorportal";
 import { trustPublicRoutes } from "./trustpublic";
 import { appLabel, CHALLENGE, CUSTOM_BOUNDS, LOCKOUT, MFA, PASSKEY_NEEDS_APP, REAUTH_MS, RESET, SSO_APP_AGAIN, type LockoutRule } from "@/lib/accountSecurity";
@@ -214,6 +214,20 @@ const device = (r: Req) => { const ua = r.headers["user-agent"] || ""; const b =
 const cookie = (v: string, maxAgeS: number) => `${COOKIE}=${v}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=${maxAgeS}`;
 /** I6: the audit Detail says how the person signed in (the Actor column already names them). */
 const SIGN_IN_METHOD: Record<string, string> = { totp: "an authenticator code", enroll: "a newly added authenticator app", passkey: "a passkey", idp: "the identity provider's second factor" };
+/** BP-030: whether this browser and system are new for the account: in none of its kept sessions, and not the last sign-in's. Never on a first
+ *  sign-in (there is nothing to compare with). Read before the new session is stored, so a device is told about once. */
+async function newDevice(d: Deps, userId: string, dev: string, last: { device: string } | null): Promise<boolean> {
+  try { if (last?.device === dev) return false; const h = await d.store.deviceHistory(userId, dev); return !h.seen && (h.any || !!last); }
+  catch (e) { logFailure("sign-in (new device)", e); return false; } // the alert never stops a sign-in
+}
+async function tellNewDevice(d: Deps, r: Req, p: Profile, acc: Access): Promise<void> {
+  try {
+    const when = `${new Date(d.now()).toISOString().slice(0, 16).replace("T", " ")} UTC`;
+    await notify(d, p.id, `Your account signed in from a browser or device it has not used before: ${device(r)}, ${when}. ${NOT_YOU}`);
+    await audit(d, r, actorOf(p, acc), "auth.new_device", `First sign-in from ${device(r)}; the person was told`);
+    await sendMail(d, p.email, { t: "new-device", when, device: device(r), link: `${d.site.origin}/auth/security` }, { tenantId: acc.company?.id ?? null, actor: "Selvara (sign-in alert)", ip: r.ip });
+  } catch (e) { logFailure("sign-in (new device)", e); }
+}
 async function finish(d: Deps, r: Req, ticketId: string, t: Ticket, extra: Record<string, unknown> = {}): Promise<Res> {
   // AUTH-30: a lock set since the link was opened holds (checked before a completed sign-in clears it)
   if (t.via === "magic" && (await locked(d, t.email))) { await d.store.kvDel("ticket", ticketId); if (t.access) await d.auth.signOut({ access: t.access, refresh: t.refresh }); return err(423, THROTTLED); }
@@ -231,6 +245,7 @@ async function finish(d: Deps, r: Req, ticketId: string, t: Ticket, extra: Recor
   const previous = await d.store.kvGet<{ at: number; ip: string; device: string }>("last", p.id); const failedSince = (await d.store.kvGet<number>("failedSince", p.id)) || 0;
   await d.store.kvSet("last", p.id, { at: d.now(), ip: r.ip, device: device(r) }); await d.store.kvSet("failedSince", p.id, 0);
   if (failedSince >= CHALLENGE.AFTER_FAILS) await notify(d, p.id, `Signed in after ${failedSince} failed attempts since your last sign-in. If you did not make them, change your password.`);
+  const isNew = await newDevice(d, p.id, device(r), previous);
   const sid = randomId(32); const now = d.now(); const absolute = POLICY.absoluteHours * 60 * MIN;
   await d.store.insertSession({ idHash: await sha256Hex(sid), userId: p.id, device: device(r), ip: r.ip, createdAt: now, lastSeen: now, expiresAt: now + absolute, tenantId: acc.company?.id ?? null, authMethod: t.sso ? "sso" : t.via === "magic" ? "magic" : "password", ssoConnection: t.sso ?? null });
   await d.store.kvSet("reauth", await sha256Hex(sid), now, REAUTH_MS);
@@ -238,6 +253,7 @@ async function finish(d: Deps, r: Req, ticketId: string, t: Ticket, extra: Recor
   if (t.sso && t.tenantId && acc.role === "admin") await noteAdminSignIn(d, t.tenantId, t.sso, p, r.ip);
   if (t.breakGlass && t.tenantId) await breakGlassUsed(d, t.tenantId, p, r.ip, "signed in", (action, target) => audit(d, r, actorOf(p, acc), action, target), (u, text) => notify(d, u, text));
   await audit(d, r, actorOf(p, acc), "auth.signed_in", `Signed in ${t.sso ? "through single sign-on and " : t.via === "magic" ? "with an emailed sign-in link and " : "with "}${"recoveryLeft" in extra ? "a recovery code" : SIGN_IN_METHOD[t.method] ?? "a second step"} · ${device(r)}`);
+  if (isNew) await tellNewDevice(d, r, p, acc);
   return ok({ roleId: acc.role, who: p.person, person: p.person, company: companyView(acc.company), previous, failedSince, ...(acc.closing ? { closing: acc.closing } : {}), ...extra }, [cookie(sid, absolute / 1000)]);
 }
 /** The signed-in session, person and access, enforcing the idle limit (15 minutes for privileged roles, 30 otherwise), the absolute limit and the

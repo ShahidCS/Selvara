@@ -15,7 +15,7 @@
      records (the admins for the weekly summary), once approved. The `notices` MCP grant must be in place for that.
    - Questions and answers are not stored; the audit log records who asked, which records were sent, the model and the token counts. */
 import { WsRefused, WsTooLarge } from "./store";
-import { NAMES_MAX, NamesMatcher, TooManyNames, findPii, maskPii, piiExplain, type PiiFinding, type PiiPart } from "@/lib/pii";
+import { NAMES_MAX, NamesMatcher, TooManyNames, findPii, maskPii, nameFromAddress, piiExplain, type PiiFinding, type PiiPart } from "@/lib/pii";
 import { ASSISTANT_DECIDER_ROLES, assistantDecideBlock, assistantUseBlock, isoDayOf } from "@/lib/rulesWs";
 import { PREFILL_FORMS, checkValues } from "@/lib/prefill";
 import { AiUnavailable, type AiClient } from "../claude";
@@ -100,15 +100,29 @@ function partsOf(ref: string, data: Record<string, unknown>, prefix = ""): PiiPa
   }
   return out;
 }
-/** The members whose names are masked: suspended ones too (BP-028), whose names stay on their work. */
-const namesToMask = async (d: Deps, a: Actor) => (await currentMembers(d, a)).map(asMember);
-/** Names of the company's people (members, read before the unit of work, and contractors): a name in a request is personal data. Paging:
+/** BP-020: at most this many of the newest questionnaires, Trust Center accounts and approved access requests are read for their contacts' names in
+ *  one request, and only the contact fields of each (a questionnaire with its answers is large). */
+const CONTACT_SCAN = 2000;
+/** The names a request is checked for, read before the unit of work (connGuard.ts): the active and suspended members (BP-028: their names stay on their work) and the newest 5,000 who left (their
+ *  records still name them). Someone whose request to join was rejected was never held as a person of the company, so they add no name. */
+async function heldNames(d: Deps, me: Actor, members?: readonly Member[]): Promise<string[]> {
+  return [...(members ?? (await currentMembers(d, me)).map(asMember)).map((m) => m.name), ...(await d.dir.leavers(me.tenantId, me.id)).names];
+}
+/** Names of the people the company holds (heldNames, contractors, vendor questionnaire contacts and the Trust Center visitors it gave
+ *  access): a name in a request is personal data. Paging:
  *  every contractor, a batch at a time (never the oldest 5,000 of a list); more than the scan's maximum, or more names than the matcher holds
- *  (NAMES_MAX, lib/pii.ts), refuses the request (WsTooLarge) rather than send a name unchecked. Built once for the whole request. */
-async function peopleNames(t: WsTx, members: readonly { name: string }[]): Promise<NamesMatcher> {
-  const names = members.map((m) => m.name);
+ *  (NAMES_MAX, lib/pii.ts), refuses the request (WsTooLarge) rather than send a name unchecked. Contacts held by address only give the name
+ *  the address spells out. A visitor who only asked for access adds no name: a stranger does not decide what is masked. Built once for the
+ *  whole request. */
+async function peopleNames(t: WsTx, held: readonly string[]): Promise<NamesMatcher> {
+  const names = [...held]; const add = (v: unknown) => { const s = typeof v === "string" ? v : ""; const n = s.includes("@") ? nameFromAddress(s) : s; if (n) names.push(n); };
   await t.scan<{ name: string }>("contractor", {}, (b) => { for (const x of b) names.push(x.data.name); }, { batch: 1000 });
-  try { return new NamesMatcher(names); } catch (e) { if (e instanceof TooManyNames) throw new WsTooLarge("aiNames", "contractor", NAMES_MAX); throw e; }
+  const newest = async (kind: string, only: readonly string[], pick: (x: Record<string, unknown>) => void, where: Where = {}) => { let n = 0; await t.scan<Record<string, unknown>>(kind, where, (b) => { for (const x of b) pick(x.data); n += b.length; return n < CONTACT_SCAN; }, { batch: 500, order: "desc", only }); };
+  const emails = (v: unknown) => { for (const p of Array.isArray(v) ? v as { email?: string }[] : []) add(p?.email); };
+  await newest("vendor-questionnaire", ["contact", "portal.email", "portal.collaborators"], (x) => { add(x.contact); add(x["portal.email"]); emails(x["portal.collaborators"]); });
+  await newest("trust-account", ["people", "viewers"], (x) => { emails(x.people); if (!Array.isArray(x.people) && Array.isArray(x.viewers)) x.viewers.forEach(add); }); // one from before per-person grants has only viewers
+  await newest("trust-request", ["who"], (x) => add(x.who), { status: "Approved" }); // revoking an account empties it; the request it came from stays
+  try { return new NamesMatcher(names, names); } catch (e) { if (e instanceof TooManyNames) throw new WsTooLarge("aiNames", "contractor", NAMES_MAX); throw e; }
 }
 /** A record as the model reads it: each value masked first (masking JSON text would miss a name split over lines), and "<" escaped so a
  *  record cannot close the <records> block and pose as instructions. */
@@ -329,7 +343,7 @@ export function assistantRoutes(h: WsHelpers) {
     const refs = (Array.isArray(r.body.records) ? r.body.records : []).slice(0, RECORDS_MAX + 1) as { mod?: unknown; id?: unknown }[];
     if (refs.length > RECORDS_MAX) invalid(`Attach at most ${RECORDS_MAX} records.`);
     const history = (Array.isArray(r.body.history) ? r.body.history : []).slice(-HISTORY_MAX).map((x: { role?: unknown; text?: unknown }) => ({ role: x?.role === "assistant" ? "assistant" as const : "user" as const, text: txt(x?.text, 4000) })).filter((x) => x.text);
-    const members = await namesToMask(d, c.actor); // read before the unit of work (connGuard.ts)
+    const held = await heldNames(d, c.actor); // names to mask, read before the unit of work (connGuard.ts)
     const prep = await tx(d, c, async (t) => {
       const s = await aiSettings(t); refuse(await aiBlock(d, t, s));
       await hourly(t, `aiq-${safeId(c.actor.id)}`, ASKS_PER_HOUR, `You can ask ${ASKS_PER_HOUR} questions an hour (blocked ones count too). Try again later.`);
@@ -340,7 +354,7 @@ export function assistantRoutes(h: WsHelpers) {
         const rec = (await t.get<Record<string, unknown>>(m.kind, id)) ?? missing(`${m.label} ${id}`);
         items.push({ ref: `${m.label} ${rec!.id}`, data: project(rec!.data) });
       }
-      const names = await peopleNames(t, members);
+      const names = await peopleNames(t, held);
       const parts: PiiPart[] = [{ where: "your question", text: q }, ...history.map((h, i) => ({ where: `earlier ${h.role === "user" ? "question" : "answer"} ${i + 1}`, text: h.text })), ...items.flatMap((x) => partsOf(x.ref, x.data))];
       const sent = prepare(s.mode, names, parts, (m) => ({
         system: SYSTEM, refs: items.map((x) => x.ref),
@@ -380,11 +394,11 @@ export function assistantRoutes(h: WsHelpers) {
     const form = str(r.body.form, 20); const fields = PREFILL_FORMS[form as keyof typeof PREFILL_FORMS];
     if (!fields) invalid("Unknown form.");
     const text = txt(r.body.text, PREFILL_TEXT_MAX); if (!text) invalid("The document has no text.");
-    const members = await namesToMask(d, c.actor); // read before the unit of work (connGuard.ts)
+    const held = await heldNames(d, c.actor); // names to mask, read before the unit of work (connGuard.ts)
     const prep = await tx(d, c, async (t) => {
       const s = await aiSettings(t); refuse(await aiBlock(d, t, s));
       await hourly(t, `aiq-${safeId(c.actor.id)}`, ASKS_PER_HOUR, `You can ask ${ASKS_PER_HOUR} questions an hour (blocked ones count too). Try again later.`);
-      const names = await peopleNames(t, members);
+      const names = await peopleNames(t, held);
       const list = fields.map((f) => `${f.key}: ${f.label}${f.kind.type === "choice" ? ` (one of: ${f.kind.options.join(", ")})` : f.kind.type === "scale" ? " (a number 1 to 5)" : f.kind.type === "number" ? ` (a number ${f.kind.min} to ${f.kind.max})` : ""}`).join("\n");
       const sent = prepare(s.mode, names, [{ where: "the document", text }], (m) => ({
         system: PREFILL_SYSTEM, refs: [],
@@ -473,6 +487,7 @@ export function assistantRoutes(h: WsHelpers) {
     // BP-028: an agent acts for the person who created it, so it waits while they are suspended (as their API keys do)
     const ownerOff = (a: Agent, off: readonly { userId: string }[]) => refuse(off.some((m) => m.userId === a.createdById) ? AGENT_OWNER_SUSPENDED : null);
     const off = await d.dir.members(c.actor.tenantId, c.actor.id, "Suspended");
+    const held = await heldNames(d, c.actor, [...members, ...off.map(asMember)]); // the names to mask
     const prep = await tx(d, c, async (t) => {
       await sweepCerts(t);
       const s = await aiSettings(t); refuse(await aiBlock(d, t, s));
@@ -488,7 +503,7 @@ export function assistantRoutes(h: WsHelpers) {
         const id = `RUN-${await t.next("agent-run", 0)}`; await t.insert("agent-run", id, { id, ...base, change: "Nothing to do: no records match the trigger", draft: "", recipients: [], decision: "No change" } satisfies Run);
         await t.audit("assistant.agent.run", `${a.name}: no records match "${a.trigger}"`, "System", false, { record: { kind: "agent", id: a.id } }); return { done: true as const, agent: a };
       }
-      const names = await peopleNames(t, [...members, ...off.map(asMember)]);
+      const names = await peopleNames(t, held);
       const sent = prepare(s.mode, names, items.flatMap((x) => partsOf(x.ref, x.data)), (m) => ({
         system: SYSTEM, refs: items.map((x) => x.ref),
         messages: [{ role: "user" as const, content: `<records>\n${items.map((x) => `${x.ref}: ${recordText(x.data, m)}`).join("\n")}\n</records>\n\n${a.trigger === "On schedule (weekly)" ? "Draft a short weekly posture summary for the company admins from these figures (at most 900 characters)." : `Trigger: ${a.trigger}. Draft one short reminder (at most 600 characters) for the owners of these records: what needs attention and the next step. Refer to records by their id.`}` }],

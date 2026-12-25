@@ -32,7 +32,7 @@
      address, and they go with the viewer into the NDA record and the document stamp. Records from before show "Not given".
    - Every acceptance of the NDA is also its own record (kind trust-nda-acceptance, BP-037), never changed or removed by a person: revoking,
      expiry, a new approval or a new version leaves it as it was. Admins and owners read it on the account and export it (lib/exportDatasets.ts);
-     the signer is emailed the terms they accepted. The retention purge deletes it at the end of its period (0050).
+     the signer is emailed the terms they accepted. The retention purge deletes it at the end of its period (0049).
    - One viewer is revoked, or one document taken back from them, with a reason and at once (BP-034). Widening or extending stays a new request.
    - A new version of the NDA is a four-eyes request (`trust.nda`, BP-035): it starts when approved or on its start date, and says whether
      current viewers must accept again. Those who must are emailed when it takes effect (settleNda). An approved version that has not started
@@ -156,7 +156,7 @@ export function acceptNda(p: Person, cur: NdaInForce, version: unknown, now: num
   return {};
 }
 /** BP-037: one acceptance of the NDA, kept as its own record. Written once and never changed: the store and the database refuse it
- *  (store.ts APPEND_ONLY, 0050). `account`: the account's label; `name`, `org`: as stated ("" when they were never asked). */
+ *  (store.ts APPEND_ONLY, 0049). `account`: the account's label; `name`, `org`: as stated ("" when they were never asked). */
 export interface NdaRecord { id: string; accountId: string; account: string; who: "member" | "visitor"; userId: string; email: string; name: string; org: string; version: number; sha256: string; at: string; atMs: number; until: number; ip: string; basis: string }
 export const NDA_RECORD = "trust-nda-acceptance";
 const BASIS = { member: "Signed in to Selvara as a member", visitor: "Email address confirmed with a one-time code" };

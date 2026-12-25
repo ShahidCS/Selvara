@@ -220,8 +220,9 @@ export const EXPORT_DATASETS: Record<string, ExportDataset> = {
   ropa: {
     id: "ropa", label: "RoPA register", module: "auditlog", stepUpDefault: true, list: "ws/ropa",
     rows: (b) => (Array.isArray(b?.activities) ? ropaExportRows(b.activities) : (ROPA as Row[])),
-    columns: (["id", "name", "purpose", "basis", "subjects", "data", "recipients", "transfers", "retention", "tom", "owner", "version", "approvedBy", "approved", "reviewDue"] as const)
+    columns: (["id", "name", "role", "purpose", "controllers", "processing", "basis", "subjects", "data", "recipients", "transfers", "retention", "tom", "owner", "version", "approvedBy", "approved", "reviewDue"] as const)
       .map((k) => ({ header: k, value: (p: Row) => p[k] ?? "" })),
+    filters: { role: eq((p) => p.role) }, // BP-021: the register's role filter
   },
 
   /* ---------- phase 3c-1, group B (step-up by default: the workspace's own configuration; company admins only open these modules) ----------

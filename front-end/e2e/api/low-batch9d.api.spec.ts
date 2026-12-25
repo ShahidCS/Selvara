@@ -37,6 +37,9 @@ test("GAP-072: one company admin drafts a RoPA activity, a different admin appro
   await j.page.getByLabel("Reference activity").click();
   await j.page.getByRole("option", { name: `PA-05 ${NAME}` }).click();
   await j.page.getByRole("button", { name: "Add as a draft" }).click();
+  await expect(j.page.getByText("Role: choose controller, joint controller or processor.")).toBeVisible(); // BP-021: a new activity has a role
+  await j.page.locator("#ropa-adopt-role").selectOption({ label: "Controller" });
+  await j.page.getByRole("button", { name: "Add as a draft" }).click();
   const table = j.page.getByRole("table", { name: "RoPA register" });
   await expect(table.getByText("Draft, not in force")).toBeVisible({ timeout: 30_000 });
   await table.getByRole("button", { name: `Actions for ${ROW}` }).click();

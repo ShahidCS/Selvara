@@ -53,6 +53,8 @@ export type Template =
   /* GAP-075: Supabase Auth refused the password chosen on a request to join or an invitation. Never the password, only whether it was a breach. */
   | { t: "password-refused"; via: "join" | "invite"; company: string; breached: boolean }
   | { t: "mfa-reset"; link: string }
+  /* BP-030: a sign-in from a browser and system the account has not used before. Only their names and the time: never the address. */
+  | { t: "new-device"; when: string; device: string; link: string }
   /** AUTH-30: a single-use sign-in link, to its own owner. */
   | { t: "magic-link"; link: string; minutes: number }
   | { t: "code"; code: string; purpose: string }
@@ -86,6 +88,8 @@ export type Template =
      document's content or a questionnaire's answers; a vendor reminder carries no link (the link's token is never stored). */
   | { t: "access-ending"; what: "trust" | "vendor-link"; stage: "warning" | "ended"; company: string; until: string; link: string };
 export type DelegationEvent = "created" | "extended" | "ended" | "expired";
+/** BP-030: what to do about a sign-in that was not the person's own (the email and the notice say the same). */
+export const NOT_YOU = "If it was not you, open Your account, sign out the other sessions, change your password and tell your company admin at once.";
 function render(m: Template): { subject: string; lines: string[]; link: string; button: string; foot?: string; pre?: string } {
   switch (m.t) {
     case "invite": return { subject: `${clip(m.company, 80)} invited you to Selvara`, lines: [`${clip(m.company, 80)} invited you to join its Selvara workspace as ${clip(m.role, 30)}.`, `The link works once, with this email address, until ${m.expires}.`], link: m.link, button: "Accept the invitation" };
@@ -102,6 +106,7 @@ function render(m: Template): { subject: string; lines: string[]; link: string; 
     }
     case "magic-link": return { subject: "Your Selvara sign-in link", lines: [`Use this link to sign in to Selvara. It works once, for ${m.minutes} minutes, and you will still confirm with your authenticator app or passkey.`, "Nobody from Selvara will ask you for this link. If you did not ask for it, ignore this message: nobody can sign in with it without your second step, and your password has not changed."], link: m.link, button: "Sign in to Selvara" };
     case "mfa-reset": return { subject: "Your Selvara second factor was reset", lines: ["Your multi-factor authentication was reset after an identity check, and your sessions were ended.", "Sign in again and set up a new authenticator. If you did not ask for this, contact your company admin at once."], link: m.link, button: "Sign in" };
+    case "new-device": return { subject: "New sign-in to your Selvara account", lines: [`Your account signed in from a browser or device it has not used before: ${clip(m.device, 80)}, ${clip(m.when, 40)}.`, "If this was you, there is nothing to do.", NOT_YOU], link: m.link, button: "Open Your account" };
     case "code": return { subject: `Your Selvara code: ${m.code}`, lines: [`Your one-time code for ${clip(m.purpose, 80)} is ${m.code}.`, "It works once, for 10 minutes. Nobody from Selvara will ask you for it. If you did not ask for it, ignore this message."], link: "", button: "" };
     case "vendor-invite": if (m.overdue) return { subject: `Reminder: ${clip(m.company, 80)}'s security questionnaire for ${clip(m.vendor, 80)} was due ${m.due}`, lines: [`${clip(m.company, 80)} is still waiting for its security questionnaire for ${clip(m.vendor, 80)}, which was due on ${m.due}.`, "Use the link in the email you received to finish and submit it, or ask your contact at the company for a new link."], link: "", button: "" };
       return { subject: `${clip(m.company, 80)} asks ${clip(m.vendor, 80)} to complete a security questionnaire`, lines: [`${clip(m.company, 80)} asks you to complete its security questionnaire for ${clip(m.vendor, 80)}${m.due ? `, by ${m.due}` : ""}.`, "Open the link and confirm this email address; a one-time code is sent to it."], link: m.link, button: "Open the questionnaire" };

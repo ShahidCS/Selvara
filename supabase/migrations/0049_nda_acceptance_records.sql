@@ -1,6 +1,6 @@
 -- The lasting record of each Trust Center NDA acceptance: written once, and deleted at the end of its retention period (gap BP-037; schema
 -- version 50). Run after 0047 and any migration numbered between them, in each project (staging first), BEFORE deploying the code that needs
--- schema 50 (the server refuses an older database: SCHEMA_OUTDATED). Safe to run more than once, and while the previous release is live: it
+-- schema 49 (the server refuses an older database: SCHEMA_OUTDATED). Safe to run more than once, and while the previous release is live: it
 -- replaces functions with the same signatures and adds one trigger; no table changes. The previous release writes no such record; its
 -- retention screens show the new kind by its id at most.
 --
@@ -17,7 +17,7 @@
 --     deletion is on and no hold is active; each deletion is in the company's audit log (retention.purged).
 -- Running 0016, 0017 or 0026 again puts their functions back: run this file again after them.
 
-insert into public.schema_version (version, name, applied_ms) values (50, '0050_nda_acceptance_records', (extract(epoch from now()) * 1000)::bigint)
+insert into public.schema_version (version, name, applied_ms) values (49, '0049_nda_acceptance_records', (extract(epoch from now()) * 1000)::bigint)
 on conflict (version) do nothing;
 
 -- ---------------------------------------------------------------------------------------------------------------------------------------
@@ -79,7 +79,7 @@ begin
           or (k = 'access' and w.kind = 'access-review' and ((w.deleted_ms is null and w.data ->> 'status' = 'Complete' and w.updated_ms < cut) or w.deleted_ms < cut))
           or (k = 'evidence' and ((w.kind = 'evidence' and w.deleted_ms < cut) or (w.kind = 'evidence-tombstone' and w.created_ms < cut)))
           or (k = 'policies' and w.kind = 'policy' and w.deleted_ms < cut)
-          or (k = 'nda' and w.kind = 'trust-nda-acceptance' and w.created_ms < cut)); -- 0050 (BP-037): counted from the acceptance
+          or (k = 'nda' and w.kind = 'trust-nda-acceptance' and w.created_ms < cut)); -- 0049 (BP-037): counted from the acceptance
       n := cardinality(ids);
       -- superseded versions inside policies still in use
       if k = 'policies' then

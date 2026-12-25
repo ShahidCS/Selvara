@@ -3,7 +3,7 @@
    only when this person may decide the request now (lib/duties.ts decidesByDuty, then the shared approvalBlock); the decision goes through
    the request's own route, which checks everything again. A kind with no facts here still shows its title, requester and expiry. */
 import type { OwnedRequest, RequestFact } from "@/lib/actionable";
-import { ROPA_FIELDS, ROPA_RETIRE_KIND, ROPA_VERSION_KIND } from "@/lib/ropaRegister";
+import { ROPA_RETIRE_KIND, ROPA_VERSION_KIND, ropaFieldsOf, ropaRows } from "@/lib/ropaRegister";
 import { EVIDENCE_DELETE_REASONS, POLICY_WINDOW_KIND, evidenceDeleteReason, policyWindowText } from "@/lib/rulesWs";
 import { CRITICAL_APPROVERS_KIND } from "@/lib/vendorPolicy";
 import type { ApprovalRow } from "../directory";
@@ -26,9 +26,9 @@ async function factsOf(t: WsTx, a: ApprovalRow): Promise<{ facts: RequestFact[];
   const p = a.payload; const id = String(a.subject ?? ""); const record = async <T,>(kind: string, rid: unknown) => (await t.get<T>(kind, s(rid)))?.data;
   switch (a.kind) {
     case ROPA_VERSION_KIND: {
-      const to = (p.fields ?? {}) as Record<string, string>; const from = (p.prev ?? null) as Record<string, string> | null;
+      const to = ropaFieldsOf(p.fields); const from = p.prev ? ropaFieldsOf(p.prev) : null;
       return { facts: [...fact("Activity", id), ...fact("Version", s(p.v)), ...fact("Change note", s(p.note)), ...fact("Edited by", list(p.editors)), ...fact("Owner", s(p.owner), from ? s(p.prevOwner) || "None" : undefined),
-        ...ROPA_FIELDS.flatMap((f) => fact(f.label, s(to[f.key]), from ? s(from[f.key]) : undefined))] };
+        ...ropaRows(to, from).flatMap((x) => fact(x.label, x.value, x.was))] };
     }
     case ROPA_RETIRE_KIND: return { facts: [...fact("Activity", `${id} ${s(p.name)}`), ...fact("Version in force", s(p.v)), ...fact("Reason", s(p.reason))] };
     case POLICY_WINDOW_KIND: return { facts: [...fact("Policy approval window", policyWindowText(Number(p.hours)), policyWindowText(Number(p.from))), ...fact("Reason", s(p.reason))] };

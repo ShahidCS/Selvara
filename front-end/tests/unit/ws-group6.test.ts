@@ -1,6 +1,8 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { COOKIE, type Req, type Res } from "@/server/core";
+import { COOKIE, type Req, type Res, handle } from "@/server/core";
 import { handle } from "./confirmedHandle";
+import type { WsTx } from "@/server/ws/store";
+import { SCHEDULE_REFUSED, scheduleLabel } from "@/lib/customTests";
 import { MemoryAuth, MemoryStore } from "@/server/memory";
 import { MemoryDirectory } from "@/server/directory";
 import { MemoryPlatform } from "@/server/platform";
@@ -258,6 +260,25 @@ describe("API keys, the company API and webhooks on the server", () => {
     expect((await apidata(t.jordan.cookie)).keys[0].status).toBe("Expired");
     expect(log("api.key.expired_unrevealed").length).toBe(1);
   });
+  it("BP-018: a new custom test runs on push only, nothing runs it by itself, and a result whose newest event is over 30 days old reads No data", async () => {
+    const t = await team(); const make = (b: Record<string, unknown>) => call("POST", "ws/custom-tests", { name: "Database encrypted", target: "db-1", ...b }, t.jordan.cookie);
+    const refused = await make({ schedule: "Daily" });
+    expect([refused.status, body<{ error: string }>(refused).error]).toEqual([400, SCHEDULE_REFUSED]);
+    const id = body<{ id: string; schedule: string }>(await make({})).id;
+    // a test saved before with another schedule: opening Developers no longer runs it, and an admin still can
+    const actor = { id: t.jordan.id, name: "Jordan Avery", role: "admin", tenantId: ACME, ip: "" };
+    await d.ws.tx(actor, clock, (w) => w.insert("custom-test", "CT-90", { id: "CT-90", name: "Old daily test", target: "db-1", schedule: "Daily", result: "Pending" }));
+    await d.ws.tx(actor, clock, (w) => w.insert("api-event", "EV-90", { id: "EV-90", ev: "resource.checked", res: "db-1", status: "pass", detail: "", at: clock, source: "key Scanner" }));
+    const tests = async () => { const all = (await apidata(t.jordan.cookie)).tests as { id: string; result: string; schedule: string }[]; return Object.fromEntries(all.map((x) => [x.id, x.result])); };
+    expect(await tests()).toEqual({ [id]: "Pending", "CT-90": "Pending" }); expect(log("customtest.run")).toEqual([]);
+    for (const x of [id, "CT-90"]) expect(body<{ result: string }>(await call("POST", `ws/custom-tests/${x}/run`, {}, t.jordan.cookie)).result).toBe("Pass");
+    clock += 30 * 86400_000 - 3600_000; t.jordan.cookie = await signIn("jordan@acme.example");
+    expect(await tests()).toEqual({ [id]: "Pass", "CT-90": "Pass" });
+    clock += 2 * 3600_000; t.jordan.cookie = await signIn("jordan@acme.example");
+    expect(await tests()).toEqual({ [id]: "No data", "CT-90": "No data" });
+    expect(body<{ result: string }>(await call("POST", `ws/custom-tests/${id}/run`, {}, t.jordan.cookie)).result).toBe("No data"); // running it again does not make an old event count
+    expect([scheduleLabel("On push"), scheduleLabel("Daily")]).toEqual(["On push", "Runs when an admin presses Run"]);
+  });
   it("delivers signed events to approved webhooks only, with the secret shown once", async () => {
     const t = await team();
     expect((await call("POST", "ws/webhooks", { url: "http://hooks.example.com/x", events: ["issue.created"] }, t.jordan.cookie)).status).toBe(400);
@@ -293,6 +314,36 @@ describe("group 6 cross-check fixes", () => {
     await call("POST", "ws/api-keys", { label: "Writer", scope: "Read/Write" }, t.jordan.cookie);
     await four(t.casey.cookie, pending((await apidata(t.casey.cookie)).approvals, "api.key").id, "reject");
     expect((await apidata(t.jordan.cookie)).keys[0].status).toBe("Not approved");
+  });
+  it("BP-020: the blocker knows people who left, vendor contacts and visitors given access, never a stranger who only asked or was refused", async () => {
+    const t = await team(); await turnAiOn(t); const me = { id: t.jordan.id, name: "Jordan Avery", role: "admin", tenantId: ACME, ip: "" };
+    const person = async (email: string, name: string) => { const id = await auth.createUser(email, PW, name); await store.insertProfile({ id, email, person: name, status: "Active", requestedAt: clock }); return id; };
+    const left = await person("suharto@acme.example", "Suharto"); dir.addMember(ACME, left, "employee"); Object.assign(dir.memberships.find((m) => m.userId === left)!, { status: "Removed", decidedAt: clock });
+    const refused = await person("quarterly@stranger.example", "Quarterly Review"); dir.addMember(ACME, refused, "employee"); Object.assign(dir.memberships.find((m) => m.userId === refused)!, { status: "Removed", rejected: true, decidedAt: clock });
+    await d.ws.tx(me, clock, async (w) => {
+      await w.insert("vendor-questionnaire", "VQ-1", { id: "VQ-1", vendor: "Example Hosting", contact: "Mira Solberg", portal: { email: "nils.lindqvist@vendor.example", collaborators: [{ email: "petra.vesely@vendor.example" }] } });
+      await w.insert("trust-account", "TA-1", { id: "TA-1", company: "Example Buyer", people: [{ key: "k", email: "hugo.marchetti@buyer.example" }] });
+      await w.insert("trust-account", "TA-2", { id: "TA-2", company: "Older Buyer", viewers: ["klara.novotna@older.example"] }); // from before per-person grants
+      await w.insert("trust-account", "TA-3", { id: "TA-3", company: "Former Buyer", people: [], viewers: [], status: "Revoked" }); await w.insert("trust-request", "TR-3", { id: "TR-3", who: "ines.carvalho@former.example", status: "Approved" });
+      await w.insert("trust-request", "TR-1", { id: "TR-1", who: "vendor.assessment@stranger.example", status: "Pending" }); await w.insert("trust-request", "TR-2", { id: "TR-2", who: "ivan.stranger@else.example", status: "Pending" });
+    });
+    const found = async (question: string) => body<{ blocked: boolean; findings?: { kind: string }[] }>(await call("POST", "ws/assistant/ask", { question }, t.jordan.cookie));
+    for (const name of ["Suharto", "Mira Solberg", "Nils Lindqvist", "petra vesely", "Hugo Marchetti", "Klara Novotna", "Ines Carvalho"]) expect([name, (await found(`Draft a note to ${name} about the review`)).findings?.map((f) => f.kind)]).toEqual([name, ["person's name"]]);
+    expect((await found("Summarise the quarterly review and the vendor assessment")).blocked).toBe(false); // names a stranger could have chosen
+    expect((await found("Draft a note to Ivan Stranger")).blocked).toBe(false);
+  });
+  it("BP-020: a scan reads only the places it asks for, and such a record cannot be written back", async () => {
+    const t = await team(); const me = { id: t.jordan.id, name: "Jordan Avery", role: "admin", tenantId: ACME, ip: "" };
+    await d.ws.tx(me, clock, (w) => w.insert("vendor-questionnaire", "VQ-1", { id: "VQ-1", contact: "Mira Solberg", answers: ["long"], portal: { email: "n@vendor.example", items: { q1: { comment: "long" } } } }));
+    const got: { id: string; data: Record<string, unknown>; version: number }[] = [];
+    await d.ws.tx(me, clock, (w) => w.scan<Record<string, unknown>>("vendor-questionnaire", {}, (b) => { got.push(...b); }, { order: "desc", only: ["contact", "portal.email", "portal.collaborators"] }));
+    expect(got).toHaveLength(1); expect(got[0]).toMatchObject({ id: "VQ-1", version: -1 }); expect(got[0].data).toMatchObject({ contact: "Mira Solberg", "portal.email": "n@vendor.example", "portal.collaborators": null }); for (const k of ["portal", "answers"]) expect(got[0].data).not.toHaveProperty([k]);
+    await expect(d.ws.tx(me, clock, (w) => w.update("vendor-questionnaire", "VQ-1", got[0].data, got[0].version))).rejects.toThrow();
+    // what a question reads: never a whole questionnaire
+    await turnAiOn(t); const seen: unknown[] = []; const tx = d.ws.tx.bind(d.ws);
+    d.ws.tx = ((a: never, n: number, work: (w: WsTx) => Promise<unknown>, o?: never) => tx(a, n, (w) => work({ ...w, scan: ((k: string, wh: never, fn: never, op?: { only?: readonly string[] }) => { if (k === "vendor-questionnaire") seen.push(op?.only); return w.scan(k, wh, fn, op); }) as WsTx["scan"] }), o)) as typeof d.ws.tx;
+    await call("POST", "ws/assistant/ask", { question: "What is open?" }, t.jordan.cookie);
+    expect(seen).toEqual([["contact", "portal.email", "portal.collaborators"]]);
   });
   it("masks values before sending (a name split over lines included), escapes records, and obeys the AI register", async () => {
     const t = await team(); await turnAiOn(t);
