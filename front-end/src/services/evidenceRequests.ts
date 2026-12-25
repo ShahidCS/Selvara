@@ -22,6 +22,7 @@ import {
 import { evidenceReviewerRoleBlock, localDayOf } from "@/lib/rulesWs";
 import { effectiveZone, validZone, zoneStore } from "@/lib/timeZone";
 import { addSharedDemo, auditorScope, auditorScopeFor, engagementLive, findAudit } from "./audits";
+import { evidenceStoppedDemo } from "./evidenceBacking";
 import { viaApi } from "./http";
 import { wsPost, wsUpload } from "./ws";
 
@@ -255,13 +256,14 @@ function submitDemo(id: string, noteIn: string) {
   const prev = x.evidenceIds.length ? DATA.evidence.find((e: any) => e.id === x.evidenceIds[x.evidenceIds.length - 1]) : null;
   let ev: any;
   if (prev) {
-    ev = prev; const earlier = new Set(x.submissions.flatMap((s) => s.files.map((f) => f.id))); const from = ev.ver;
+    ev = prev; const earlier = new Set(x.submissions.flatMap((s) => s.files.map((f) => f.id))); const from = ev.ver; const counted = ev.review?.status === "Accepted";
     for (const f of ev.attachments.filter((a: any) => earlier.has(a.localId ?? a.id))) (ev.retained ??= []).push({ ...f, ver: from, removedInVer: from + 1, removedAt: at, removedBy: who, note: `Replaced when ${id} was submitted again` });
     ev.attachments = [...ev.attachments.filter((a: any) => !earlier.has(a.localId ?? a.id)), ...files.map((f) => ({ name: f.name, size: f.size, by: who, localId: f.localId }))];
     ev.ver = from + 1; ev.updated = at; ev.history.push({ ver: ev.ver, at, by: who, note: `Submitted again for ${id}${note ? `: ${note}` : ""}` });
     if (x.controlId && !(ev.controls ?? []).includes(x.controlId)) ev.controls = [...(ev.controls ?? []), x.controlId];
     if (ev.review?.status !== "Pending review") { wsLog("evidence.review.reset", `${ev.id} v${ev.ver}: ${ev.review?.status} → Pending review after a new submission for ${id}`, "Control"); ev.review = { status: "Pending review" }; }
     wsLog("evidence.version.created", `${ev.id} v${ev.ver} by ${who} for evidence request ${id}`, "Control");
+    evidenceStoppedDemo(ev, { why: "has a new version that waits for review", counted });
   } else {
     let n = 209 + DATA.evidence.length; while (DATA.evidence.some((e: any) => e.id === "EV-" + n)) n++;
     ev = { id: "EV-" + n, name: x.title, type: erEvidenceType(files[0].name), updated: at, by: who, note: note || `Submitted for evidence request ${id}`, ver: 1,

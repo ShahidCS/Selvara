@@ -16,6 +16,7 @@ import { assertNotFrozen, inAuditorScope } from "@/services/audits";
 import { EVIDENCE_DELETE_REASONS, EVIDENCE_ERROR_DAYS, EVIDENCE_HOLD_BLOCK, EVIDENCE_REMOVE_NOTE, evidenceDecideDeleteBlock, evidenceDeleteReason, evidenceFileRemoveBlock, evidenceRequestDeleteBlock, evidenceRetentionBlock, evidenceReviewBlock, evidenceReviewerRoleBlock, evidenceWriteBlock } from "@/lib/rulesWs";
 import { legalHoldOn, retentionMonthsOf } from "@/lib/legalHold";
 import { onEvidenceReviewedDemo, requestReviewBlock } from "@/services/evidenceRequests";
+import { evidenceStoppedDemo } from "@/services/evidenceBacking";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export const EVIDENCE_TYPES = ["Screenshot", "PDF", "Report", "Record", "CSV"];
@@ -83,12 +84,14 @@ export function whyCannotDecideDelete(e: any): string | null {
   return evidenceDecideDeleteBlock(!!a, getActor().base, !!a && !!selfReason("", a.requestedBy)) || (a ? engineWhy(a) : null);
 }
 
-/** Any content change to accepted evidence invalidates the acceptance (a new version needs a new review). */
-function touch(e: any, what: string) {
+/** Any content change to accepted evidence invalidates the acceptance (a new version needs a new review). Returns whether it counted. */
+function touch(e: any, what: string): boolean {
+  const counted = e.review?.status === "Accepted";
   if (e.review && e.review.status !== "Pending review") {
     wsLog("evidence.review.reset", `${e.id} v${e.ver}: ${e.review.status} → Pending review after ${what}`, "Control");
     e.review = { status: "Pending review" };
   }
+  return counted;
 }
 
 /** GAP-091: the controls an item supports (known control ids only, at most 20). */
@@ -118,11 +121,12 @@ export function createEvidence(input: { name: string; type: string; kind?: strin
 export function updateEvidence(id: string, input: { name: string; type: string; kind?: string; note: string; controls?: string[] }) {
   return viaApi(() => {
     const e = need(id); guard(whyCannotWrite()); assertNotFrozen("evidence", id, "edit");
-    const ctl = links(input.controls); const before = (e.controls || []).join(", ");
+    const ctl = links(input.controls); const was: string[] = e.controls || []; const before = was.join(", ");
     e.name = input.name; e.type = EVIDENCE_TYPES.includes(input.type) ? input.type : e.type; if (isEvidenceKind(input.kind)) e.kind = input.kind; e.note = input.note; // collector cannot be edited
     if (ctl) e.controls = ctl; const after = (e.controls || []).join(", ");
-    touch(e, "edit"); // the links are part of what the reviewer accepted
+    const counted = touch(e, "edit"); // the links are part of what the reviewer accepted
     wsLog("evidence.updated", `${e.id} v${e.ver}${after !== before ? `; supports ${after || "no control"} (was ${before || "none"})` : ""}`, "Control");
+    evidenceStoppedDemo(e, { why: "was edited and waits for review again", counted, controls: was }); // BP-007
     return e;
   }, () => send<any>("PATCH", `/evidence/${enc(id)}`, input));
 }
@@ -163,6 +167,7 @@ export function decideDelete(id: string, decision: "approve" | "reject", reason:
     DATA.evidence = DATA.evidence.filter((x) => x.id !== id);
     if (rule.exception) wsLog("evidence.deleted.uploaded_in_error", `${e.id} v${e.ver}; ${EVIDENCE_DELETE_REASONS[cat]}, before the retention period ends (${rule.deletableFrom}); requested by ${a.requestedBy}, approved by ${me} (${a.id})`, "Control");
     else wsLog("evidence.deleted", `${e.id} v${e.ver}; requested by ${a.requestedBy}, approved by ${me} (${a.id})`, "Control");
+    evidenceStoppedDemo(e, { why: "was deleted", counted: e.review?.status === "Accepted" });
     return true;
   }, () => send<boolean>("POST", `/evidence/${enc(id)}/delete-requests/${decision}`, { reason, seen: findEvidence(id)?._v }).then(() => decision === "approve"));
 }
@@ -177,8 +182,9 @@ export function addAttachment(id: string, name: string, local?: { id: string; by
   return viaApi(() => {
     const e = need(id); guard(whyCannotWrite()); assertNotFrozen("evidence", id, "file upload");
     e.attachments.push({ name, size: local ? sizeText(local.bytes) : demoSize(name, 60, 700), by: getActor().name, ...(local ? { localId: local.id } : {}) });
-    touch(e, "attachment added");
+    const counted = touch(e, "attachment added");
     wsLog("evidence.attachment.added", `${e.id} v${e.ver}: ${name}`, "Control");
+    evidenceStoppedDemo(e, { why: "had a file added and waits for review again", counted });
     return e;
   }, () => Promise.reject(new SodError("Choose a file to upload.")));
 }
@@ -194,8 +200,9 @@ export function removeAttachment(id: string, index: number, noteIn: string) {
     (e.retained ??= []).push({ ...f, ver: from, removedInVer: from + 1, removedAt: at, removedBy: me, note });
     e.ver = from + 1; e.updated = at;
     e.history.push({ ver: e.ver, at, by: me, note: `Removed ${f.name}: ${note}`, removed: { name: f.name } });
-    touch(e, "attachment removed");
+    const counted = touch(e, "attachment removed");
     wsLog("evidence.attachment.removed", `${e.id} v${e.ver}: ${f.name} removed by ${me}; kept as part of v${from} (not deleted); note: ${note}`, "Control");
+    evidenceStoppedDemo(e, { why: "had a file removed and waits for review again", counted });
     return f as { name: string; size: string };
   }, async () => {
     const e = findEvidence(id); const f = e?.attachments?.[index]; if (!f?.id) throw new SodError("File not found.");
@@ -207,8 +214,9 @@ export function createVersion(id: string, note: string) {
     const e = need(id); guard(whyCannotWrite()); assertNotFrozen("evidence", id, "new version");
     e.ver++; e.updated = today();
     e.history.push({ ver: e.ver, at: e.updated, by: getActor().name, note });
-    touch(e, "new version");
+    const counted = touch(e, "new version");
     wsLog("evidence.version.created", `${e.id} v${e.ver} by ${getActor().name}`, "Control");
+    evidenceStoppedDemo(e, { why: "has a new version that waits for review", counted });
     return e;
   }, () => send<any>("POST", `/evidence/${enc(id)}/versions`, { note }));
 }

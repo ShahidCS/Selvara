@@ -55,6 +55,7 @@ export const syncConnection = (id: string) => ws<{ ok: boolean; error?: string; 
 export const syncAllConnections = () => ws<{ synced: number; of: number }>("/sync-all");
 export const syncDueConnections = () => ws<{ synced: number }>("/sync-due");
 export const disconnectConnection = (id: string, reason: string) => ws<{ id: string }>(`/${enc(id)}/disconnect`, { reason });
-export const linkCheck = (testId: string, controlId: string, on: boolean) => ws<{ ok: true }>(`/checks/${enc(testId)}/link`, { controlId, on });
+/** Links a check to a control, or (BP-005) unlinks it with a reason of at least 10 characters. */
+export const linkCheck = (testId: string, controlId: string, on: boolean, reason = "") => ws<{ ok: true }>(`/checks/${enc(testId)}/link`, { controlId, on, reason });
 /** After the provider's sign-in: the server exchanges the code and binds the tenant it proves. */
 export const verifyCallback = (b: { code: string; state: string; installationId?: string }) => ws<{ id: string; choices: { id: string; label: string }[] | null; preselect: string | null }>("/callback", b);

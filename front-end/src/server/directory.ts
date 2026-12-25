@@ -17,6 +17,8 @@ export interface Company { id: string; ref: string; name: string }
 export type MemberStatus = "Pending" | "Active" | "Suspended" | "Removed";
 export interface Membership { company: Company; role: string; status: MemberStatus }
 export interface MemberRow { userId: string; person: string; email: string; role: string; status: MemberStatus; since: number; decidedAt?: number; /** Company Owner or deputy (0034). */ designation?: Designation | null; /** Extra duties (0037). */ duties?: string[]; /** Last sign-in or session start (0038; UTC ms). */ lastActive?: number; /** Their manager's user id (0044). */ manager?: string | null }
+/** The addresses of people who left the company (the leavers check). */
+export interface Leavers { emails: string[]; cut: boolean }
 export interface Lockout { preset: string; custom?: { attempts: number; minutes: number } }
 export type PlatformRole = "super" | "support";
 export type ApprovalStatus = "Pending" | "Approved" | "Rejected" | "Withdrawn" | "Expired";
@@ -48,6 +50,9 @@ export interface Directory {
   /** Adds a pending membership (or reopens a removed one). False when the person already has one. */
   requestToJoin(tenantId: string, userId: string, at: number, entry: AuditRow): Promise<boolean>;
   members(tenantId: string, actorId: string, status?: MemberStatus): Promise<MemberRow[]>;
+  /** BP-008: who left the company, newest first (an integration's leavers check). A rejected request to join is not a leaver, unless the
+   *  row shows the person was a member at some time. `cut`: more than LEAVERS_MAX left, so the list is not all of them. */
+  leavers(tenantId: string, actorId: string): Promise<Leavers>;
   /** Decides a pending membership. False when it is no longer pending. */
   decide(tenantId: string, actorId: string, userId: string, to: "Active" | "Removed", reason: string, at: number, entry: AuditRow): Promise<boolean>;
   /** The company's own lockout setting (standard when none is stored). */
@@ -162,6 +167,8 @@ export function refuse(a: ApprovalRow | undefined, actor: { id: string; role: st
 export const names = (a: ApprovalRow, extra?: string) => [...a.votes.map((v) => v.byName), ...(extra ? [extra] : [])].join(", ");
 
 const LIMIT = 500;
+/** BP-008: the most people who left that one leavers check compares; with more, the check cannot pass. */
+export const LEAVERS_MAX = 5000;
 export const auditSql = "insert into audit_log (at_ms, actor, action, target, cat, space, ip, tenant_id, actor_id, record_kind, record_id, on_behalf_of, changes) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)";
 /** The entry's columns. The structured fields (0024) are written only together: a record needs both its kind and id. */
 export const auditArgs = (a: AuditRow) => {
@@ -204,6 +211,15 @@ export class PgDirectory implements Directory {
       `select m.user_id, p.person, p.email, m.role, m.status, m.created_ms, m.decided_ms, m.designation, m.duties, m.last_active_ms, m.manager from memberships m join profiles p on p.id = m.user_id
        where m.tenant_id = $1 and ($2::text is null or m.status = $2) order by p.person limit ${LIMIT}`, [tenantId, status ?? null]));
     return r.map(row);
+  }
+  async leavers(tenantId: string, actorId: string) {
+    // `rejected` alone does not say the person never was a member: before BP-008 it stayed set when they were invited or provisioned later, and
+    // a former member can ask to join again and be rejected. An invitation, a provisioning source or any activity shows a membership.
+    const r = await this.db.tx({ tenantId, userId: actorId }, (q) => q.query<{ email: string }>(
+      `select p.email from memberships m join profiles p on p.id = m.user_id
+       where m.tenant_id = $1 and m.status = 'Removed' and (not m.rejected or m.invited_by is not null or m.source is not null or m.last_active_ms is not null)
+       order by m.decided_ms desc nulls last limit $2`, [tenantId, LEAVERS_MAX + 1]));
+    return { emails: r.slice(0, LEAVERS_MAX).map((x) => String(x.email)), cut: r.length > LEAVERS_MAX };
   }
   async decide(tenantId: string, actorId: string, userId: string, to: "Active" | "Removed", reason: string, at: number, entry: AuditRow) {
     return this.db.tx({ tenantId, userId: actorId }, async (q) => {
@@ -473,7 +489,7 @@ export class PgDirectory implements Directory {
     return this.db.tx({ tenantId, userId: "" }, async (q) => {
       const r = await q.query<{ was: string | null }>(`insert into memberships (tenant_id, user_id, role, status, reason, created_ms, decided_ms, source)
         values ($1, $2, 'employee', 'Active', $4, $3, $3, $5)
-        on conflict (tenant_id, user_id) do update set role = 'employee', status = 'Active', reason = excluded.reason, decided_ms = excluded.decided_ms, decided_by = null, source = excluded.source, duties = '{}'
+        on conflict (tenant_id, user_id) do update set role = 'employee', status = 'Active', reason = excluded.reason, decided_ms = excluded.decided_ms, decided_by = null, source = excluded.source, duties = '{}', rejected = false
         where memberships.status <> 'Active' returning (xmax <> 0)::text as was`, [tenantId, userId, at, source === "jit" ? "Joined at the first single sign-on" : "Added by the identity provider (SCIM)", source]);
       if (!r.length) return "already" as const;
       await q.query(auditSql, auditArgs(entry));
@@ -485,7 +501,7 @@ export class PgDirectory implements Directory {
   }
   async expireMember(tenantId: string, userId: string, role: string, reason: string, at: number, entry: AuditRow) {
     return this.db.tx({ tenantId, userId: "" }, async (q) => {
-      const r = await q.query("update memberships set status = 'Removed', decided_by = null, decided_ms = $4, reason = $5 where tenant_id = $1 and user_id = $2 and status = 'Active' and role = $3 and role <> 'admin' returning user_id", [tenantId, userId, role, at, reason]);
+      const r = await q.query("update memberships set status = 'Removed', rejected = false, decided_by = null, decided_ms = $4, reason = $5 where tenant_id = $1 and user_id = $2 and status = 'Active' and role = $3 and role <> 'admin' returning user_id", [tenantId, userId, role, at, reason]);
       if (r.length) await q.query(auditSql, auditArgs(entry));
       return r.length === 1;
     });
@@ -505,7 +521,7 @@ async function acceptPg(q: Tx, tenantId: string, userId: string, id: string, at:
   if (!i.length) return false;
   const m = await q.query(`insert into memberships (tenant_id, user_id, role, status, invited_by, reason, created_ms, decided_ms)
     select $1, $2, $3, 'Active', invited_by, 'Accepted an invitation', $4, $4 from invitations where id = $5
-    on conflict (tenant_id, user_id) do update set role = excluded.role, status = 'Active', invited_by = excluded.invited_by, reason = excluded.reason, decided_ms = excluded.decided_ms, decided_by = null
+    on conflict (tenant_id, user_id) do update set role = excluded.role, status = 'Active', invited_by = excluded.invited_by, reason = excluded.reason, decided_ms = excluded.decided_ms, decided_by = null, rejected = false
     where memberships.status <> 'Active' returning user_id`, [tenantId, userId, i[0].role, at, id]);
   if (!m.length) throw new ApplyConflict("already a member");
   await q.query(auditSql, auditArgs(entry));
@@ -517,7 +533,7 @@ const inv = (r: Record<string, unknown>): InvitationRow => ({ id: String(r.id), 
 async function removeActive(q: Tx, tenantId: string, actorId: string, userId: string, reason: string, at: number): Promise<"ok" | "last-admin" | "not-active"> {
   const admins = await q.query<{ user_id: string }>("select user_id from memberships where tenant_id = $1 and role = 'admin' and status = 'Active' order by user_id for update", [tenantId]);
   if (admins.length === 1 && admins[0].user_id === userId) return "last-admin";
-  const r = await q.query("update memberships set status = 'Removed', decided_by = nullif($3::text, '')::uuid, decided_ms = $4, reason = $5 where tenant_id = $1 and user_id = $2 and status = 'Active' returning user_id", [tenantId, userId, actorId, at, reason]); // the system (SCIM, phase S4) has no id
+  const r = await q.query("update memberships set status = 'Removed', rejected = false, decided_by = nullif($3::text, '')::uuid, decided_ms = $4, reason = $5 where tenant_id = $1 and user_id = $2 and status = 'Active' returning user_id", [tenantId, userId, actorId, at, reason]); // the system (SCIM, phase S4) has no id
   return r.length ? "ok" : "not-active";
 }
 async function changeRole(q: Tx, tenantId: string, userId: string, from: string, to: string): Promise<boolean> {
@@ -685,7 +701,7 @@ const plainDomain = (x: CompanyDomain & { tenantId: string }): CompanyDomain => 
 /** In-memory directory for the server tests. Audit entries go to the store's log, as the real one writes them to audit_log. */
 export class MemoryDirectory implements Directory {
   companies = new Map<string, Company & { status: "Active" | "Suspended" | "Closed" }>();
-  memberships: { tenantId: string; userId: string; role: string; status: MemberStatus; since: number; decidedAt?: number; decidedBy?: string; reason?: string; designation?: Designation | null; duties?: string[]; lastActive?: number; /** 0041 */ source?: string; /** 0044 */ manager?: string | null }[] = [];
+  memberships: { tenantId: string; userId: string; role: string; status: MemberStatus; since: number; decidedAt?: number; decidedBy?: string; reason?: string; designation?: Designation | null; duties?: string[]; lastActive?: number; /** 0041 */ source?: string; /** 0044 */ manager?: string | null; /** 0017 */ rejected?: boolean; /** 0003 */ invitedBy?: string }[] = [];
   staff = new Map<string, PlatformRole>();
   lockouts = new Map<string, Lockout>();
   /** Inside a workspace unit of work every call is refused as a second connection (connGuard.ts), except ending a membership and reading
@@ -744,9 +760,15 @@ export class MemoryDirectory implements Directory {
     }
     return out.sort((a, b) => a.person.localeCompare(b.person));
   }
+  async leavers(tenantId: string) {
+    const emails: string[] = [];
+    const left = this.memberships.filter((x) => x.tenantId === tenantId && x.status === "Removed" && (!x.rejected || x.invitedBy || x.source || x.lastActive !== undefined));
+    for (const m of left.sort((a, b) => (b.decidedAt ?? 0) - (a.decidedAt ?? 0))) { const p = await this.store.profileById(m.userId); if (p) emails.push(p.email); }
+    return { emails: emails.slice(0, LEAVERS_MAX), cut: emails.length > LEAVERS_MAX };
+  }
   async decide(tenantId: string, actorId: string, userId: string, to: "Active" | "Removed", reason: string, at: number, entry: AuditRow) {
     const m = this.memberships.find((x) => x.tenantId === tenantId && x.userId === userId && x.status === "Pending"); if (!m) return false;
-    Object.assign(m, { status: to, decidedBy: actorId, reason, decidedAt: at }); await this.store.audit(entry); return true;
+    Object.assign(m, { status: to, decidedBy: actorId, reason, decidedAt: at, rejected: to === "Removed" }); await this.store.audit(entry); return true;
   }
   async lockoutOf(tenantId: string) { return this.lockouts.get(tenantId) ?? { preset: "standard" }; }
   async lockoutsOf(userId: string) { return (await this.companiesOf(userId)).map((c) => this.lockouts.get(c.company.id) ?? { preset: "standard" }); }
@@ -966,13 +988,13 @@ export class MemoryDirectory implements Directory {
     const m = this.memberships.find((x) => x.tenantId === tenantId && x.userId === userId && x.status === "Active"); if (!m) return "not-active" as const;
     if (m.role === "admin" && (await this.admins(tenantId)).length <= 1) return "last-admin" as const;
     const lost = m.designation === "owner" ? userId : undefined;
-    Object.assign(m, { status: "Removed", decidedBy: actorId, decidedAt: at, reason, duties: [] }); await this.store.audit(entry); await this.succession(tenantId, at, lost); return "ok" as const;
+    Object.assign(m, { status: "Removed", rejected: false, decidedBy: actorId, decidedAt: at, reason, duties: [] }); await this.store.audit(entry); await this.succession(tenantId, at, lost); return "ok" as const;
   }
   async provisionMember(tenantId: string, userId: string, at: number, entry: AuditRow, source: "scim" | "jit" = "scim") {
     const m = this.memberships.find((x) => x.tenantId === tenantId && x.userId === userId);
     if (m?.status === "Active") return "already" as const;
     const reason = source === "jit" ? "Joined at the first single sign-on" : "Added by the identity provider (SCIM)";
-    if (m) Object.assign(m, { role: "employee", status: "Active", decidedAt: at, decidedBy: undefined, reason, duties: [], designation: null, source });
+    if (m) Object.assign(m, { role: "employee", status: "Active", decidedAt: at, decidedBy: undefined, reason, duties: [], designation: null, source, rejected: false });
     else this.memberships.push({ tenantId, userId, role: "employee", status: "Active", since: at, decidedAt: at, reason, source });
     await this.store.audit(entry); return m ? "restored" as const : "added" as const;
   }
@@ -982,15 +1004,15 @@ export class MemoryDirectory implements Directory {
   }
   async expireMember(tenantId: string, userId: string, role: string, reason: string, at: number, entry: AuditRow) {
     const m = this.memberships.find((x) => x.tenantId === tenantId && x.userId === userId && x.status === "Active" && x.role === role && x.role !== "admin"); if (!m) return false;
-    Object.assign(m, { status: "Removed", decidedBy: undefined, decidedAt: at, reason, duties: [] }); await this.store.audit(entry); return true;
+    Object.assign(m, { status: "Removed", rejected: false, decidedBy: undefined, decidedAt: at, reason, duties: [] }); await this.store.audit(entry); return true;
   }
   async acceptInvitation(tenantId: string, userId: string, id: string, at: number, entry: AuditRow) {
     const x = this.invites.find((v) => v.tenantId === tenantId && v.id === id && v.status === "Pending" && v.expiresAt > at); if (!x) return false;
     const m = this.memberships.find((v) => v.tenantId === tenantId && v.userId === userId);
     if (m?.status === "Active") return false;
     x.status = "Accepted"; x.tokenHash = null;
-    if (m) Object.assign(m, { role: x.role, status: "Active", decidedAt: at, decidedBy: undefined, reason: "Accepted an invitation" });
-    else this.memberships.push({ tenantId, userId, role: x.role, status: "Active", since: at, decidedAt: at, reason: "Accepted an invitation" });
+    if (m) Object.assign(m, { role: x.role, status: "Active", decidedAt: at, decidedBy: undefined, reason: "Accepted an invitation", invitedBy: x.invitedBy, rejected: false });
+    else this.memberships.push({ tenantId, userId, role: x.role, status: "Active", since: at, decidedAt: at, reason: "Accepted an invitation", invitedBy: x.invitedBy });
     await this.store.audit(entry); await this.succession(tenantId, at); return true;
   }
 }

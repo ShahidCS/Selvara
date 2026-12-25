@@ -210,6 +210,14 @@ export function nextDueOf(freq: TestFrequency, fromDay: string): string | undefi
 /** A test's due state on `today`: Overdue past its next-due day, Due on it, else null. */
 export const testDueState = (t: { nextDue?: string }, today: string): "Overdue" | "Due" | null =>
   !t.nextDue ? null : t.nextDue < today ? "Overdue" : t.nextDue === today ? "Due" : null;
+/** BP-004 (owner decision): days past its next-due day for which a manual Pass still counts; after them the test needs data. */
+export const TEST_PASS_GRACE_DAYS = 14;
+/** The last day a manual Pass counts without a new result, or undefined when the test has no next-due day. */
+export const testPassUntil = (t: { nextDue?: string }): string | undefined => (t.nextDue ? addDaysIso(t.nextDue, TEST_PASS_GRACE_DAYS) : undefined);
+/** Whether a manual test's Pass has lapsed on `today`: only a Pass, never a Fail (which stays a Fail) or an integration's test. */
+export const testPassLapsed = (t: { id: string; result: string; nextDue?: string }, today: string): boolean => {
+  const until = testPassUntil(t); return t.result === "Pass" && !isIntegrationTest(t.id) && !!until && until < today;
+};
 export const POPULATION_MAX = 10_000_000;
 /** The population and sample of a manual test: whole numbers, 1 ≤ sample ≤ population. Both or neither; `required` asks for both. */
 export function sampleBlock(population: unknown, sample: unknown, required: boolean): string | null {
@@ -246,6 +254,13 @@ export function decideExceptionBlock(state: ExceptionState, role: string, isRequ
   if (state !== "Pending") return "This request is no longer pending.";
   return roleBlock(role, "approving an exception", "admin", "owner") || (isRequesterOrOwner ? "Segregation of duties: the requester and the control owner cannot approve the exception." : null);
 }
+/** BP-005: the owner of a control never unlinks a check from it (it could be the one that fails it). Unlinking needs a reason too. */
+export const unlinkCheckBlock = (ownsControl: boolean, controlId: string): string | null =>
+  ownsControl ? `Segregation of duties: you own ${controlId}, so another admin must unlink a check from it.` : null;
+/** BP-005: disconnecting an integration takes its checks off every control they cover, so an owner of one of those (`owned`) never does it. */
+export const disconnectOwnerBlock = (owned: readonly string[]): string | null =>
+  owned.length ? `Segregation of duties: you own ${owned.slice(0, 5).join(", ")}${owned.length > 5 ? ` and ${owned.length - 5} more` : ""}, which this integration's checks cover, so another admin must disconnect it.` : null;
+export const UNLINK_CHECK_REASON = "A reason for unlinking the check";
 /** A control's status from its linked tests: any failure fails it, all passing passes it, otherwise it needs evidence. */
 export const statusFromTests = (results: string[]): string | null =>
   !results.length ? null : results.some((r) => r === "Fail") ? "Fail" : results.every((r) => r === "Pass") ? "Pass" : "Needs evidence";
