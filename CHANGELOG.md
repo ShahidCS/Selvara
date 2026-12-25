@@ -22,7 +22,7 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
   - **A check that evaluated nothing never passes (BP-008).** Integration checks with no items, or with a refused or partly read list, need data: for example an AWS account without console users or active keys, or the leavers check when nobody has left. A failure that was found stays a Fail. The leavers check now compares up to 5,000 people who left (it was 500) and no longer skips some former members.
 
   **Audits and reports**
-  - **Frozen populations close what an engagement shares (BP-002).** Until the engagement is complete, nothing can be withdrawn and management can add nothing, risk register snapshots included. Evidence an auditor asked for through an evidence request can still be added; it is recorded as added after the freeze, and can be reviewed, and submitted again once returned, until it is accepted. Evidence shared before the freeze and not yet reviewed waits until the engagement is complete, so review it first.
+  - **Frozen populations close what an engagement shares (BP-002).** Until the engagement is complete, nothing can be withdrawn and management can add nothing, risk register snapshots included. Evidence an auditor asked for through an evidence request can still be added; it is recorded as added after the freeze, and can be reviewed, and submitted again once returned, until it is accepted. Evidence shared before the freeze and never accepted can still be reviewed as well (BP-013, below).
   - A control held frozen keeps its Pass, shown to the company as "Held during an audit" with the reason when its evidence no longer supports it, and is decided when the engagement is complete.
   - An external auditor no longer receives the id of evidence that is not shared with them in the controls, the tests or their Activity.
   - **The ISO 27001 Statement of Applicability covers every requirement (BP-006):** applicable or not, the recorded reason with who and when, linked controls, status and control owner, with a flag where there is neither a control nor an exclusion. It is marked as a draft pending review. The second export in Controls, which had the same name, is now **Control list** (`control-list.csv`).
@@ -38,6 +38,66 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
   - Two people changing the same records at the same moment are asked to reload and try again, instead of seeing a general error.
 
   The choices made while building, confirmed by the owner on 2026-12-25, are in [`docs/architecture/DECISIONS.md`](docs/architecture/DECISIONS.md). The segregation-of-duties and control wording is a draft for compliance review, and this code needs technical, security and management review before it is deployed.
+
+- **Follow-up fixes (BP-013 to BP-039).** Auditors see evidence once it is accepted, contractors and suspended members are managed in the product, Risk Analysts assess vendors, library answers become public only with a second approval, privileged approvals ask who is approving, and every audit chain is checked daily.
+
+  **Two new migrations: the server needs schema 49** (it was 47 after the entry above). Run `supabase/migrations/0048_audit_chain_daily_check.sql`, then `supabase/migrations/0049_nda_acceptance_records.sql`, on `selvara-staging`, then both on `selvara-production`, **before** deploying this code: the server refuses an older database. They change no table and can run while the previous release is live. No new environment variable.
+
+  **What people will notice after the upgrade:**
+  - **The public FAQ and the chatbot have no library answers until someone publishes them.** Answers verified earlier count as internal. Plan the first request for the day of the deploy: an admin or owner asks (up to 50 answers in one request) and a second one approves within 24 hours. Questionnaires shows how many verified answers wait for a decision.
+  - **Auditors see evidence only once it is accepted.** Evidence shared earlier that nobody accepted stays shared but is hidden until a reviewer accepts it, so review those items first.
+  - **Evidence needs a file to be accepted.** Items accepted earlier without a file stay accepted but support no new Pass; an admin or owner finds them with the filter **Accepted without a file**.
+  - **Approvers of privileged changes confirm who they are:** a passkey, or the password and an unused authenticator code, for each such approval and each role or duty change. People who use single sign-on and have neither an authenticator app nor a passkey must add one first (see Approvals below).
+  - **Contractors added before the upgrade show "Details missing"** until an admin or owner adds a work email, a company, a sponsor and an end date.
+  - **Processing activities approved earlier show "Role not set"** until their next version, which must say whether the company is controller, joint controller or processor.
+  - **Custom tests run only when an event for their target is pushed, or when an admin presses Run.** One saved with another schedule says so. A result whose newest event is more than 30 days old reads "No data".
+  - Risk Analysts see Third Parties in the menu. Whoever recorded an assessment of a vendor cannot approve that vendor's onboarding gate. A company with only two admins or owners can be left with nobody to approve: let a Risk Analyst record the assessment, or give a third person the Company Admin or Owner role.
+  - The first daily run sends one notice for each vendor whose reassessment is a week or more late, and one email to each vendor contact whose answers were due in the last 30 days and are not submitted.
+  - Questionnaires in progress that were imported without the customer's questions keep their drafts, but the drafts do not count until the questions are added. Questions longer than 300 characters imported before this release were cut and stay cut: compare them with the customer's document before sending.
+
+  **Before rolling back to 0.6.0, turn off the public page, or its FAQ section and the chatbot.** Version 0.6.0 does not know that an answer is internal and would show every verified answer again. It can run on schema 49: the server refuses only an older database.
+
+  **Evidence, controls and audits**
+  - **An auditor sees evidence once an internal reviewer accepts it (BP-013).** What answers an engagement-level request is shared at that moment, not when it is submitted. Until then the auditor sees that the request was answered and is under the company's review. While a newer version waits, the auditor keeps the last accepted one. Evidence that is not accepted cannot be shared. Shared evidence that was never accepted can still be reviewed, returned and submitted again while the engagement is frozen, and the audit log says so.
+  - **Control owners are told (BP-014)** once, in one grouped notice, when their controls start to fail. The old and the new owner are told when a control changes hands.
+  - **Controls can be archived (BP-015)** by an admin or owner, with a reason, after seeing what is linked. An archived control leaves counts, coverage, reports and reminders, and does not count as mapped to a risk. A second admin or owner approves a restore. Only a control added by hand that nothing ever used can be deleted.
+  - **Accepted evidence has a file (BP-016).** A file the malware scan holds cannot be accepted. Where no scanner is connected, the reviewer confirms that they know the files were not scanned.
+
+  **People and access**
+  - **Contractors have details and an end (BP-017):** a work email, a company, an internal sponsor and an end date. The sponsor is told 14 days before and on the day; the sponsor and the admins are told when the date has passed. Nobody is removed automatically. The leavers check of connected directories includes departed contractors.
+  - **Offboarding hands over more (BP-019):** processing activities (as a draft that still needs approval), open evidence requests, open audit request items, evidence waiting for the person's review, and the contractors they sponsor. The dialog shows the counts first.
+  - **Suspend a member (BP-028).** One Company Admin suspends at once, with a reason. Every way into the company is refused and no work moves, but the person's extra duties, deputy role and live delegations end. Resuming someone with privileged access needs a second admin. Only Company Admins see the reason, and they are reminded once after 14 days.
+
+  **Approvals**
+  - **Confirm it's you (BP-029).** The confirmation is single use and valid for one request or change only. Every kind of request counts as privileged unless it is listed as ordinary. Rejecting asks for nothing.
+  - Someone who signed in with single sign-on in the last 5 minutes, with a second factor at the identity provider that the company trusts, can add a first authenticator app, and then a passkey, without a Selvara password.
+
+  **Vendors and risks**
+  - **A blocked gate can be reopened (BP-023)** by an admin or owner with a reason. It goes back to Pending and still needs approval.
+  - **A risk's title, description, category and treatment can be edited (BP-024)**, with the values before and after in the audit log. An approved risk goes back to Draft.
+  - **Late vendors are followed up (BP-025):** a weekly notice to the Company Admins and the requester, an escalation to all Company Admins from 14 days, a task in My Work, and one reminder to a contact whose answer date has passed.
+  - **Active means approved (BP-026).** A vendor is Active only once its gate is approved; until then it is In review.
+  - **Risk Analysts assess vendors (BP-027).** They send questionnaires and record findings and assessments. They do not approve, block or reopen a gate, waive, change a tier or close a finding.
+
+  **Questionnaires and the answer library**
+  - **Drafts come only from the customer's own questions (BP-036).** Answer next 10 fills in the library answer to the same question. A similar question's answer is only suggested, and without a match the answer stays empty. A question may have 2,000 characters and one list 1,000 questions; more is refused and nothing is cut. A send is refused while a copied library answer is unverified or changed since. The total goes down only when someone lowers it, and the audit log says how many drafts were removed.
+  - **Verifying an answer no longer makes it public (BP-039).** Making answers public is a separate request that a second admin or owner approves. Making one internal is immediate. Hiding the FAQ section also stops the chatbot from using them.
+
+  **Trust Center**
+  - **Privacy notice link (BP-022, partly open).** A Company Admin can link the company's own privacy notice beside the request form. Selvara's own legal text is still to be supplied, and its links stay hidden until then.
+  - **Revoke one viewer, or take back one document (BP-034)**, with a reason and at once. Colleagues keep their access.
+  - **A new NDA version needs a second person (BP-035).** The request says whether current viewers must accept again and may set a start date. An approved version that has not started can be withdrawn with a reason.
+  - **Every NDA acceptance is kept as its own record (BP-037, migration 0049)** that nobody can change. Admins and owners read and export the records, and the signer is emailed a copy of the terms.
+  - **Requests for documents under NDA say who is asking (BP-038):** full name, company and relationship, shown to the approver. The name and company are printed on each stamped copy, marked as stated. Earlier requests show "Not given".
+
+  **Platform**
+  - **Custom tests (BP-018)** and the **role on each processing activity (BP-021)** work as described above. A processor's record names the controllers served and the categories of processing. The register is filtered and exported by role.
+  - **The AI personal data blocker recognises more (BP-020):** people who left, contractors, vendor contacts and Trust Center viewers, and national identity numbers of more countries.
+  - **Sign-in from a new device (BP-030, partly open).** A person gets a notice and an email the first time their account signs in from a browser and system it has not used before. The setting for breached passwords at the sign-in provider is a separate action.
+  - **Daily audit chain check (BP-032, migration 0048).** Every audit chain is verified daily from the entry verified last, in full about once a week, and compared with the previous signed checkpoint. A chain found broken stays a failed job until one platform super admin records its repair and a second one approves it. In production a day without a signed checkpoint is a failed job.
+  - BP-031 and BP-033 are actions in the settings of the services Selvara uses, not code.
+
+  The owner's decisions, and the choices that still wait for the owner, are in [`docs/architecture/DECISIONS.md`](docs/architecture/DECISIONS.md). The segregation-of-duties, retention and control wording is a draft for compliance review, and this code needs technical, security and management review before it is deployed.
 
 ## [0.6.0] - 2026-12-25
 

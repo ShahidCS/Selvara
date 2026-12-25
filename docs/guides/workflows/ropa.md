@@ -18,7 +18,7 @@ A GDPR Article 30 Record of Processing Activities, a tab of the workspace Audit 
 - template (the reference activity it was copied from, or none)
 - status (Draft, Approved, Retired)
 - ver (the version in force; 0 when never approved)
-- current (the nine Article 30(1) fields in force)
+- current (the fields in force, and the role: controller, joint controller or processor; a processor's record names the controllers served and the categories of processing instead of a lawful basis and data subjects, BP-021)
 - owner (an active member, by id and name)
 - approvedAt, approvedBy, reviewDue
 - draft (fields, owner, editors, savedAt)
@@ -132,6 +132,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 - Retiring an activity in force needs a different Company Admin (`ropa.retire`, 72 hours).
 - The approval re-checks that the draft is exactly what was submitted and that no other version was approved meanwhile.
 - On the Regulated plan a version or a retirement is decided by a Compliance Lead other than the requester, whatever their company role. They decide it in My Work when their role does not open this module, where they see only the request and the facts of its record. A Company Admin without the duty decides none of them (BP-003, SOD_MATRIX section 25).
+- The role (controller, joint controller, processor) is part of the version that is approved. An activity approved before roles were kept reads "Role not set" until its next version, which must state one (BP-021).
 
 ## 7. Delete and retention
 
@@ -165,7 +166,7 @@ Every entry is written to the company's (or, in the Admin Console, the platform'
 
 | Case | What happens |
 |---|---|
-| Owner leaves the company | The activity keeps its owner's name until a Company Admin edits it and chooses an active member (the server only accepts an active member); offboarding does not move RoPA ownership (a follow-up). |
+| Owner leaves the company | The version in force keeps the leaver's name until a new version is approved; offboarding prepares a draft that names the successor as owner, which a Company Admin submits and a second one approves as usual; a version request that was waiting is closed (BP-019). |
 | Role downgraded mid-workflow | A Company Admin who is downgraded loses Audit Logs and every RoPA route (403); an approval they have not given yet cannot be given (approver role re-checked). |
 | Record reassigned | The owner changes only through a draft that a second Company Admin approves. |
 | Plan limit reached | No plan limit; at most 200 activities not retired per company. |
@@ -184,7 +185,7 @@ A Company Admin other than the submitter and other than anyone who edited that d
 
 **Who can view and export it?**
 
-Company Admins only (it is a tab of the admin-only workspace Audit Logs; every RoPA route refuses other roles). The export lists the versions in force. Platform staff: no RoPA view in the production Admin Console (the demonstration has one).
+Company Admins only (it is a tab of the admin-only workspace Audit Logs; every RoPA route refuses other roles). The export lists the versions in force, filtered by role when the list is. Platform staff: no RoPA view in the production Admin Console (the demonstration has one).
 
 **How are log entries linked to activities?**
 

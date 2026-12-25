@@ -195,6 +195,7 @@ Every entry is written to the company's (or, in the Admin Console, the platform'
 | approval.platform-company-admin-invite.requested / .approved / .rejected / .withdrawn / .expired; platform.company.admin_invited (platform) + tenant.admin_invited (company, actor Platform) | a new first admin is asked for, decided, and invited when approved (GAP-078) | company code, the new admin's address, reason, requester and approver (the company's entry: code and address only) |
 | platform.support.started / ended (platform); support.access.started / ended, support.viewed (company) | support session lifecycle and each view | staff name and id, company, ticket, reason, what was viewed, IP &lt;IP&gt; |
 | help.question.asked / followed_up / closed (company); platform.help.answered / closed / reopened (platform) | help inbox steps | actor, question reference, subject |
+| approval.platform-audit-chain-clear.* | the repair of a broken audit chain is asked for and decided under Platform requests (BP-032, see Platform Security) | actor, time, chain, entry, reason, ticket |
 
 ## 10. Edge cases
 

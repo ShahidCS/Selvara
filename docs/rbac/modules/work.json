@@ -77,6 +77,11 @@
       "trigger": "Vendor request; acknowledgement",
       "recipients": "—",
       "channel": "none"
+    },
+    {
+      "trigger": "A vendor's reassessment is overdue (BP-025)",
+      "recipients": "the company admins and the member who requested the vendor",
+      "channel": "a My Work task (and a weekly notice, see Third Parties)"
     }
   ],
   "auditEvents": [

@@ -8,7 +8,7 @@
 
 ## 1. Purpose
 
-The company's workforce: its active members (with MFA enrolment from the authentication service and their access grants) and contractors added by an admin or owner. It is where a member's MFA reset is requested and approved and where people are offboarded. Device posture is shown as 'Not connected' until a device integration exists.
+The company's workforce: its active members (with MFA enrolment from the authentication service and their access grants) and contractors added by an admin or owner, each with a work email, a company, an internal sponsor and an end date (BP-017). It is where a member's MFA reset is requested and approved and where people are offboarded. Device posture is shown as 'Not connected' until a device integration exists.
 
 ## 2. Key objects and fields
 
@@ -26,6 +26,10 @@ The company's workforce: its active members (with MFA enrolment from the authent
 - name (required, 100)
 - role
 - department
+- work email (required, one per person)
+- company, typed or a vendor (required)
+- sponsor, an active internal member (required)
+- end date, today or later (required)
 - added by, added at
 
 **MFA reset request** (owned by the requesting admin)
@@ -50,7 +54,9 @@ The company's workforce: its active members (with MFA enrolment from the authent
 |---|---|
 | Active | Member or contractor on record. |
 | MFA reset pending / offboarding pending | A four-eyes request waits for its approver(s). |
-| Offboarded | Membership Removed (row kept), sessions ended, grants revoked, pending requests denied, delegations ended, controls, policies, risks, risk treatment actions, issues and AI systems transferred; contractor record removed (soft). |
+| Offboarded | Membership Removed (row kept), sessions ended, grants revoked, pending requests denied, delegations ended, controls, policies, risks, risk treatment actions, issues, AI systems, RoPA activities, evidence requests, audit request items, evidence reviews and sponsored contractors transferred; contractor record removed (soft). |
+| Details missing / Ended, still active | A contractor added before their details were asked for, or one whose end date has passed and who was not offboarded (BP-017). Nobody is removed automatically. |
+| Suspended | A member whose access a Company Admin stopped in Team (BP-028): still listed, still holding their work. The reason is shown to Company Admins only. |
 
 ```mermaid
 stateDiagram-v2
@@ -58,17 +64,19 @@ stateDiagram-v2
     state "Active" as s0
     state "MFA reset pending / offboarding pending" as s1
     state "Offboarded" as s2
-    state "MFA reset pending" as s3
-    state "Active (MFA reset applied)" as s4
-    state "Offboarding pending" as s5
-    state "any pending" as s6
+    state "Details missing / Ended, still active" as s3
+    state "Suspended" as s4
+    state "MFA reset pending" as s5
+    state "Active (MFA reset applied)" as s6
+    state "Offboarding pending" as s7
+    state "any pending" as s8
     [*] --> s0 : Add contractor (Company Admin or Owner)
-    s0 --> s3 : Request member MFA reset (Company Admin (not for themselves))
-    s3 --> s4 : Approve (final vote) (named approver (or delegate) and, for a privileged member,…)
+    s0 --> s5 : Request member MFA reset (Company Admin (not for themselves))
+    s5 --> s6 : Approve (final vote) (named approver (or delegate) and, for a privileged member,…)
     s0 --> s2 : Offboard (non-privileged) (Company Admin or Owner (not themselves))
-    s0 --> s5 : Offboard (privileged) (Company Admin or Owner)
-    s5 --> s2 : Approve (a different Company Admin or Owner (not the subject))
-    s6 --> s0 : Reject, withdraw or expiry (approver, requester, system)
+    s0 --> s7 : Offboard (privileged) (Company Admin or Owner)
+    s7 --> s2 : Approve (a different Company Admin or Owner (not the subject))
+    s8 --> s0 : Reject, withdraw or expiry (approver, requester, system)
 ```
 
 | From | To | Action | Who can do it |
@@ -84,8 +92,8 @@ stateDiagram-v2
 ## 4. Step-by-step workflow
 
 1. **Company Admin** confirms their password, checks identity three ways, enters reason and ticket and names an approver → the request (24 h) is logged and the named approver is told
-2. **Named approver** (or their live delegate), with password re-confirmed, approves with a reason → for a privileged member a second admin or owner must also approve → MFA factors, passkeys (not a platform super admin's) and recovery codes are removed, every session ends, the member is told in-app and by email
-3. **Company Admin or Owner** offboards a person, choosing an admin or owner to receive owned controls, policies, risks, risk treatment actions, issues and AI systems → immediate for a non-privileged person; otherwise a second admin or owner approves within 72 h
+2. **Named approver** (or their live delegate), approves with a reason and a fresh confirmation (BP-029) → for a privileged member a second admin or owner must also approve → MFA factors, passkeys (not a platform super admin's) and recovery codes are removed, every session ends, the member is told in-app and by email
+3. **Company Admin or Owner** offboards a person, after reading what the person holds now, and chooses an admin or owner to receive it → immediate for a non-privileged person; otherwise a second admin or owner approves within 72 h
 
 ## 5. Permissions
 
@@ -95,12 +103,12 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 |---|---|---|---|---|---|---|---|---|---|---|---|
 | View (list) | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Platform staff are refused by every workspace route (wsRoute: platform sessions have no company). A support session reads only a company's members, sign-in setting and audit log, never this module. · Platform Support: Same as Platform Super Admin: no workspace module access; a support session does not open this module. |
 | View (detail) | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | — |
-| Create | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Add a contractor (name, role, department). Members join through Team, not here. |
-| Edit | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
+| Create | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Add a contractor (name, role, department, work email, company, sponsor, end date). Members join through Team, not here. |
+| Edit | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: A contractor's details only: work email, company, sponsor and end date (BP-017). A member's role changes in Team. · Control, Policy & Risk Owner: As Company Admin. |
 | Edit after approval | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Assign / reassign | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Submit for review | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Request a member MFA reset (not for themselves; MFA enrolled; three identity checks, reason, ticket, named approver; password confirmed in the last few minutes) or offboard a privileged person (request for a second approver). · Control, Policy & Risk Owner: Offboarding of a privileged person only; cannot request an MFA reset. |
-| Approve | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Not the requester or the subject; one vote each; reason of 10+ characters; password re-confirmed. MFA reset: the named approver or their live delegate decides; a privileged member needs two approvers including the named one. Offboarding: any other admin or owner. · Control, Policy & Risk Owner: As Company Admin. |
+| Approve | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Not the requester or the subject; one vote each; reason of 10+ characters; a passkey, or the password and an unused authenticator code, for that one request (BP-029). MFA reset: the named approver or their live delegate decides; a privileged member needs two approvers including the named one. Offboarding: any other admin or owner. · Control, Policy & Risk Owner: As Company Admin. |
 | Reject / return | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Same people rules as approving (no step-up); reason of 10+ characters. · Control, Policy & Risk Owner: As Company Admin. |
 | Comment | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Upload attachment | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
@@ -113,8 +121,9 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | Bulk import | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Bulk edit | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Request member MFA reset * | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Not for themselves; member must have MFA; three identity checks, reason from the list, details, ticket such as SEC-1234, named approver among other admins/owners; 24 h; two approvers for a privileged member. |
-| Offboard * | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Immediate for a non-privileged person; a privileged person (admin/owner role or Admin-level grant) needs a second admin or owner within 72 h. The leaver's pending access requests are denied and any second approval still waiting on them is closed, so it cannot grant access later. Owned controls, policies, risks, open risk treatment actions, open issues and AI systems move to the chosen admin or owner in the same unit of work, counted in person.offboarded (GAP-037). · Control, Policy & Risk Owner: As Company Admin. |
+| Offboard * | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Immediate for a non-privileged person; a privileged person (admin/owner role or Admin-level grant) needs a second admin or owner within 72 h. The leaver's pending access requests are denied and any second approval still waiting on them is closed, so it cannot grant access later. What they own or were asked to do moves to the chosen admin or owner in the same unit of work, counted in person.offboarded (GAP-037, BP-019). A suspended member can be offboarded. · Control, Policy & Risk Owner: As Company Admin. |
 | Withdraw own MFA reset or offboarding request * | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Only the requester, while pending. · Control, Policy & Risk Owner: Only the requester (offboarding requests), while pending. |
+| See what a person holds before offboarding * | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Counts per kind, shown in the Offboard dialog (BP-019). · Control, Policy & Risk Owner: As Company Admin. |
 | View activity * | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Platform staff are refused by every workspace route (no company in the session). · Platform Support: Platform staff are refused by every workspace route (no company in the session). |
 
 ## 6. Approval and segregation of duties
@@ -136,6 +145,8 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | MFA reset applied | the member | in-app and email |
 | Delegation created | the delegate | in-app |
 | Offboarding requested or decided | none (the request appears in the module's approvals list) | none |
+| A contractor's end date is 14 days away, or today (daily job 25) | the sponsor | in-app |
+| A contractor is still active after the end date (daily job 25) | the sponsor and the company admins | in-app |
 
 ## 9. Audit log events
 
@@ -146,12 +157,13 @@ Every entry is written to the company's (or, in the Admin Console, the platform'
 | contractor.added | contractor added | actor, time, name, IP &lt;IP&gt; |
 | person.mfa.reset.requested, approval.mfa-reset-member.requested / approval.recorded / approved / rejected / withdrawn / on_behalf, person.mfa.reset (applied), person.mfa.reset.expired | MFA reset flow | actor, time, person, ticket, named approver, approvers, reason, request id |
 | person.offboard.requested, person.offboarded, member.removed, access.revoked, access.request.denied, delegation.revoked | offboarding | actor, time, person, transfer-to, counts of grants, requests, controls, policies, risks, risk treatment actions, issues and AI systems |
+| contractor.updated, contractor.end.reminder, contractor.end.passed | details completed or changed; end-date notices (BP-017) | actor (System for the notices), time, name, the details or the end date and sponsor, IP &lt;IP&gt; |
 
 ## 10. Edge cases
 
 | Case | What happens |
 |---|---|
-| Owner leaves the company | Offboarding moves the leaver's controls, policies, risks (not closed ones), open risk treatment actions, open issues and AI systems (not archived) to the chosen admin or owner in the same unit of work (GAP-037). |
+| Owner leaves the company | Offboarding moves the leaver's controls, policies, risks (not closed ones), open risk treatment actions, open issues and AI systems (not archived) to the chosen admin or owner in the same unit of work (GAP-037), and also RoPA activities (as a draft owner change that still needs approval), open evidence requests, open audit request items, evidence waiting for their review and the contractors they sponsor (BP-019). |
 | Role downgraded mid-workflow | Roles are read at every request. A named approver who is no longer admin or owner is refused (approver roles) and the request expires; a delegate who loses the role cannot use the delegation. |
 | Record reassigned | Not applicable; people records have no owner. A pending MFA reset keeps its named approver; delegation is the way to hand the slot over. |
 | Plan limit reached | No plan limit in code; the member list reads at most 500 members. |
@@ -161,15 +173,15 @@ Every entry is written to the company's (or, in the Admin Console, the platform'
 
 **What is recorded?**
 
-Active members (name, company role, MFA enrolment from the authentication service, access grants) and contractors (name, role, department, who added them and when). Device posture is 'Not connected' (no device source yet). MFA reset and offboarding requests are four-eyes requests in the approvals table.
+Active members (name, company role, MFA enrolment from the authentication service, access grants) and contractors (name, role, department, work email, company, sponsor, end date, who added them and when). Device posture is 'Not connected' (no device source yet). MFA reset and offboarding requests are four-eyes requests in the approvals table.
 
 **Who edits?**
 
-No one edits a person here (member roles change in Team). Company Admins and Owners add contractors and offboard; only Company Admins request a member MFA reset.
+A member is not edited here (member roles change in Team). Company Admins and Owners add contractors, complete or change their details, and offboard; only Company Admins request a member MFA reset.
 
 **Any approval?**
 
-MFA reset: named approver (another admin or owner, or their delegate), two approvers for a privileged member, 24 h, step-up on approval. Offboarding a privileged person: a second admin or owner, 72 h, step-up. Offboarding a non-privileged person and adding contractors need no approval.
+MFA reset: named approver (another admin or owner, or their delegate), two approvers for a privileged member, 24 h. Offboarding a privileged person: a second admin or owner, 72 h. Approving either asks for a fresh confirmation bound to that request (BP-029). Offboarding a non-privileged person and adding contractors need no approval.
 
 ## In the demonstration build
 

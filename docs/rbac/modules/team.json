@@ -97,7 +97,7 @@
     },
     {
       "name": "Membership: Suspended",
-      "meaning": "Allowed by the database schema; no route sets it."
+      "meaning": "A Company Admin stopped the person's access to this company (BP-028): every way in is refused, nothing they own moves, they hold no seat, and their extra duties and live delegations end. A Company Admin resumes them."
     },
     {
       "name": "Invitation: Pending / Accepted / Revoked / Expired",
@@ -200,6 +200,18 @@
       "to": "fewer people",
       "action": "Approve the vendor.settings.critical-approvers request",
       "by": "a Company Admin who is not the requester"
+    },
+    {
+      "from": "Membership: Active",
+      "to": "Membership: Suspended",
+      "action": "Suspend (reason of 10+ characters)",
+      "by": "a Company Admin; never themselves, the Company Owner or the last active admin"
+    },
+    {
+      "from": "Membership: Suspended",
+      "to": "Membership: Active",
+      "action": "Resume (reason of 10+ characters)",
+      "by": "a Company Admin; for a person with privileged access only once a different Company Admin approves the team-resume request within 72 hours"
     }
   ],
   "steps": [
@@ -222,7 +234,9 @@
     "Only the requester withdraws a pending request.",
     "Policy approval window (owner decision 2026-12-06, evening): only a Company Admin changes it; a shorter window applies at once; a longer one is a four-eyes request (policy.window.lengthen) a different Company Admin approves with a reason, never the requester, one at a time, refused when no other Company Admin exists.",
     "Lowering the number of people a Critical vendor's onboarding takes (vendor.settings.critical-approvers, owner decision of 2026-12-06): a different Company Admin approves, never the requester; a reason of 10+ characters; 72 hours; one pending at a time; refused when no other Company Admin exists. A Critical request already open keeps the number it started with. Raising it and changing the reassessment cadence apply at once and are audited.",
-    "Billing admin (owner decision 2026-12-06): granting it, by invitation or by role change, needs a second, different Company Admin (the requester and the member never approve; an owner, analyst or Billing admin cannot open Team). Taking it away follows the role given: to admin or owner with a second admin, to any other role at once. A Billing admin approves nothing, anywhere."
+    "Billing admin (owner decision 2026-12-06): granting it, by invitation or by role change, needs a second, different Company Admin (the requester and the member never approve; an owner, analyst or Billing admin cannot open Team). Taking it away follows the role given: to admin or owner with a second admin, to any other role at once. A Billing admin approves nothing, anywhere.",
+    "Suspending is one Company Admin with a reason, at once; never oneself, the Company Owner or the last active admin. Resuming is one Company Admin with a reason, and a second one when the person holds privileged access (team-resume, 72 h). Platform staff decide neither, and the identity provider cannot end a suspension (BP-028; draft for compliance review).",
+    "Approving a Team request, changing a member's role and giving or taking a duty each ask for a fresh confirmation (a passkey, or the password and an unused authenticator code) bound to that one request or change; rejecting does not (BP-029)."
   ],
   "deletion": [
     "Members are never deleted here: a rejected request or an offboarded member keeps its membership row with status Removed (offboarding is in People). A removed person may ask to join again or be invited, which reopens the row.",
@@ -256,6 +270,11 @@
       "trigger": "New request to join; Team request created, approved or rejected; support grant given; support session opened",
       "recipients": "nobody",
       "channel": "none (admins see them when they open Team & Rules; support sessions are listed in Support access from the company's audit log)"
+    },
+    {
+      "trigger": "A member has been suspended for 14 days (daily job 24)",
+      "recipients": "the company admins, once",
+      "channel": "in-app"
     }
   ],
   "auditEvents": [
@@ -368,6 +387,11 @@
       "event": "scim.group.created / scim.group.updated / scim.group.deleted / scim.mapping.requested / scim.mapping.changed / scim.role.grant_held / scim.duty.held / scim.duty.refused / scim.held.applied",
       "when": "the identity provider pushes, changes or deletes a group; an admin asks for or a second admin approves a group mapping (a role and duties); a mapped group asks for Company Admin, Billing admin or a deciding duty (held for a person); a duty would make a toxic combination on the Regulated plan (refused); a held change is applied",
       "fields": "actor SCIM (token label), the mapping's approver or the deciding admin, time, IP, the group's name, members added and removed, the roles before and after, category Access"
+    },
+    {
+      "event": "member.suspended / member.resumed / member.suspended.reminder (+ approval.team-resume.*)",
+      "when": "a member is suspended or resumed, or the admins are reminded after 14 days (BP-028)",
+      "fields": "actor (System for the reminder), time, name, reason, requester and approvers, IP <IP>"
     }
   ],
   "edgeCases": [
@@ -399,7 +423,7 @@
     },
     {
       "q": "How is a member deactivated or removed?",
-      "a": "Not in Team & Rules: production has no deactivate, suspend or remove action here, and nothing sets the schema's 'Suspended' status. Removal is People › Offboard (ws/people.ts): a Company Admin or Control, Policy and Risk Owner, never on themselves, with the password confirmed in the last 5 minutes, transferring owned controls and policies to another admin or owner. Offboarding a privileged person (admin or owner role, or admin-level access) needs a second admin or owner; the last admin cannot be offboarded. The membership becomes Removed (kept), the person's sessions in that company end and their access grants are revoked."
+      "a": "A Company Admin suspends a member at once with a reason, and resumes them later (Members › More actions; BP-028). Removal is People › Offboard (ws/people.ts): a Company Admin or Control, Policy and Risk Owner, never on themselves, with the password confirmed in the last 5 minutes, transferring owned controls and policies to another admin or owner. Offboarding a privileged person (admin or owner role, or admin-level access) needs a second admin or owner; the last admin cannot be offboarded. The membership becomes Removed (kept), the person's sessions in that company end and their access grants are revoked."
     },
     {
       "q": "Role change: when is four-eyes required?",
@@ -677,7 +701,7 @@
         },
         {
           "file": "front-end/src/server/core.ts",
-          "find": "if (!roleChangeNeedsSecondAdmin(m.role, to)) {",
+          "find": "const needsSecond = roleChangeNeedsSecondAdmin(m.role, to);",
           "what": "only changes between non-privileged roles apply at once"
         },
         {
@@ -2428,6 +2452,68 @@
           "what": "oneself, inactive, outside roles and loops refused"
         }
       ]
+    },
+    {
+      "action": "Suspend a member",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N",
+        "billing": "N"
+      },
+      "notes": {
+        "admin": "Reason of 10+ characters; at once; never themselves, the Company Owner or the last active admin (BP-028)."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/suspension.ts",
+          "find": "const me = c.actor; refuse(roleBlock(me.role, \"suspending a member\", \"admin\"));",
+          "what": "company admins"
+        },
+        {
+          "file": "front-end/src/lib/suspension.ts",
+          "find": "if (f.lastAdmin) return \"The last remaining admin cannot be suspended.\";",
+          "what": "never the last admin"
+        }
+      ],
+      "extra": true
+    },
+    {
+      "action": "Resume a suspended member",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N",
+        "billing": "N"
+      },
+      "notes": {
+        "admin": "Reason of 10+ characters; a free seat; a person with privileged access only once a different Company Admin approves (team-resume, 72 h; BP-028)."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/suspension.ts",
+          "find": "const me = c.actor; refuse(roleBlock(me.role, \"resuming a member\", \"admin\"));",
+          "what": "company admins"
+        },
+        {
+          "file": "front-end/src/server/ws/suspension.ts",
+          "find": "if (!(await d.dir.admins(me.tenantId, me.id)).some((x) => x !== me.id)) throw new WsConflict(NEED_SECOND_ADMIN);",
+          "what": "a second admin for a privileged person"
+        }
+      ],
+      "extra": true
     }
   ],
   "gaps": [
@@ -2439,7 +2525,7 @@
       "evidence": [
         {
           "file": "front-end/src/server/core.ts",
-          "find": "if (!roleChangeNeedsSecondAdmin(m.role, to)) {",
+          "find": "const needsSecond = roleChangeNeedsSecondAdmin(m.role, to);",
           "what": "the fix: only changes between non-privileged roles apply at once"
         },
         {

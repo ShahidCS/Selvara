@@ -75,7 +75,7 @@ Company admins manage who belongs to the company and how they sign in: members a
 | Membership: Pending | A request to join waiting for a company admin; the person cannot work in this company. |
 | Membership: Active | A member; the role in the membership is read again on every request. |
 | Membership: Removed | A rejected request to join or an offboarded member (People module); the row is kept and the person loses access at their next request. |
-| Membership: Suspended | Allowed by the database schema; no route sets it. |
+| Membership: Suspended | A Company Admin stopped the person's access to this company (BP-028): every way in is refused, nothing they own moves, they hold no seat, and their extra duties and live delegations end. A Company Admin resumes them. |
 | Invitation: Pending / Accepted / Revoked / Expired | An emailed single-use link for 72 hours; expiry is derived from the date (the row stays Pending in the database). |
 | Team request: Pending / Approved / Rejected / Withdrawn / Expired | Four-eyes request; the change is applied in the same transaction as the approving vote. |
 | Support grant: Live / Revoked / Expired | Read-only access for Selvara support; one live grant at a time. |
@@ -123,6 +123,8 @@ stateDiagram-v2
     s20 --> s21 : Place legal hold (reason) (any Company Admin)
     s21 --> s22 : Approve the team-hold request (a Company Admin who is neither the requester nor the admin…)
     s23 --> s24 : Approve the vendor.settings.critical-approvers request (a Company Admin who is not the requester)
+    s1 --> s3 : Suspend (reason of 10+ characters) (a Company Admin, never themselves, the Company Owner or the…)
+    s3 --> s1 : Resume (reason of 10+ characters) (a Company Admin, for a person with privileged access only o…)
 ```
 
 | From | To | Action | Who can do it |
@@ -141,6 +143,8 @@ stateDiagram-v2
 | Legal hold: none | Legal hold: Held | Place legal hold (reason) | any Company Admin |
 | Legal hold: Held | Legal hold: Released | Approve the team-hold request | a Company Admin who is neither the requester nor the admin who placed the hold |
 | Critical vendor onboarding: N people | fewer people | Approve the vendor.settings.critical-approvers request | a Company Admin who is not the requester |
+| Membership: Active | Membership: Suspended | Suspend (reason of 10+ characters) | a Company Admin; never themselves, the Company Owner or the last active admin |
+| Membership: Suspended | Membership: Active | Resume (reason of 10+ characters) | a Company Admin; for a person with privileged access only once a different Company Admin approves the team-resume request within 72 hours |
 
 ## 4. Step-by-step workflow
 
@@ -219,6 +223,8 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | Name the single sign-on break-glass admins * | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Platform staff are refused by every workspace route (no company in the session). · Platform Support: Platform staff are refused by every workspace route (no company in the session). · Company Admin: Only the Company Owner or a delegated admin; at most two active company admins; at least one while single sign-on is required; the other admins are told; audited (sso.breakglass.changed). Each password sign-in by a break-glass admin while it is required is audited (sso.breakglass.used) and every other admin is told. |
 | Remove the single sign-on connection * | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Platform staff are refused by every workspace route (no company in the session). · Platform Support: Platform staff are refused by every workspace route (no company in the session). · Company Admin: Only the Company Owner or a delegated admin, on Professional or Enterprise, and only while single sign-on is off; needs a reason; the connection's links and break-glass list go and a SAML provider is removed from Supabase Auth; the other admins are told; audited (sso.connection.removed). |
 | Set or clear a member's manager * | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Any company admin; applies at once and is audited. Never the member as their own manager, an outside role, or a loop. Grants nothing: it decides who hears of overdue work (gap G4, migration 0044). |
+| Suspend a member * | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Reason of 10+ characters; at once; never themselves, the Company Owner or the last active admin (BP-028). |
+| Resume a suspended member * | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Reason of 10+ characters; a free seat; a person with privileged access only once a different Company Admin approves (team-resume, 72 h; BP-028). |
 
 ## 6. Approval and segregation of duties
 
@@ -231,6 +237,8 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 - Policy approval window (owner decision 2026-12-06, evening): only a Company Admin changes it; a shorter window applies at once; a longer one is a four-eyes request (policy.window.lengthen) a different Company Admin approves with a reason, never the requester, one at a time, refused when no other Company Admin exists.
 - Lowering the number of people a Critical vendor's onboarding takes (vendor.settings.critical-approvers, owner decision of 2026-12-06): a different Company Admin approves, never the requester; a reason of 10+ characters; 72 hours; one pending at a time; refused when no other Company Admin exists. A Critical request already open keeps the number it started with. Raising it and changing the reassessment cadence apply at once and are audited.
 - Billing admin (owner decision 2026-12-06): granting it, by invitation or by role change, needs a second, different Company Admin (the requester and the member never approve; an owner, analyst or Billing admin cannot open Team). Taking it away follows the role given: to admin or owner with a second admin, to any other role at once. A Billing admin approves nothing, anywhere.
+- Suspending is one Company Admin with a reason, at once; never oneself, the Company Owner or the last active admin. Resuming is one Company Admin with a reason, and a second one when the person holds privileged access (team-resume, 72 h). Platform staff decide neither, and the identity provider cannot end a suspension (BP-028; draft for compliance review).
+- Approving a Team request, changing a member's role and giving or taking a duty each ask for a fresh confirmation (a passkey, or the password and an unused authenticator code) bound to that one request or change; rejecting does not (BP-029).
 
 ## 7. Delete and retention
 
@@ -249,6 +257,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | Request to join from an address outside the company's email domains | the person who asked | email |
 | Account locked under the company's lockout preset | the locked person | in-app |
 | New request to join; Team request created, approved or rejected; support grant given; support session opened | nobody | none (admins see them when they open Team & Rules; support sessions are listed in Support access from the company's audit log) |
+| A member has been suspended for 14 days (daily job 24) | the company admins, once | in-app |
 
 ## 9. Audit log events
 
@@ -278,6 +287,7 @@ Every entry is written to the company's (or, in the Admin Console, the platform'
 | scim.token.requested / scim.token.approved / scim.token.revealed / scim.token.revoked / scim.token.expired / scim.token.expired_unrevealed | an admin asks for, approves, opens or revokes a SCIM token in Team & Rules &gt; Provisioning, or a token expires (unopened within 60 minutes of approval, or at its end date) | actor (System for expiry), time, IP, the token's label and id, its lifetime and source addresses, category Access |
 | scim.user.created / scim.user.updated / scim.user.deactivated / scim.user.reactivated / scim.user.deleted / scim.user.refused / scim.user.held / scim.held.discarded / scim.held.superseded / member.provisioned | the company's identity provider creates, renames, deactivates, reactivates or removes a person through SCIM; a change is refused (the last two admins) or held (a privileged person, or a burst); an admin applies or discards a held change | actor SCIM (token label) or the deciding admin, time, the caller's IP, the person's name and address, what happened to the membership, category Access |
 | scim.group.created / scim.group.updated / scim.group.deleted / scim.mapping.requested / scim.mapping.changed / scim.role.grant_held / scim.duty.held / scim.duty.refused / scim.held.applied | the identity provider pushes, changes or deletes a group; an admin asks for or a second admin approves a group mapping (a role and duties); a mapped group asks for Company Admin, Billing admin or a deciding duty (held for a person); a duty would make a toxic combination on the Regulated plan (refused); a held change is applied | actor SCIM (token label), the mapping's approver or the deciding admin, time, IP, the group's name, members added and removed, the roles before and after, category Access |
+| member.suspended / member.resumed / member.suspended.reminder (+ approval.team-resume.*) | a member is suspended or resumed, or the admins are reminded after 14 days (BP-028) | actor (System for the reminder), time, name, reason, requester and approvers, IP &lt;IP&gt; |
 
 ## 10. Edge cases
 
@@ -297,7 +307,7 @@ Only a Company Admin (inviteCreate behind the company-admin wrapper). Assignable
 
 **How is a member deactivated or removed?**
 
-Not in Team & Rules: production has no deactivate, suspend or remove action here, and nothing sets the schema's 'Suspended' status. Removal is People › Offboard (ws/people.ts): a Company Admin or Control, Policy and Risk Owner, never on themselves, with the password confirmed in the last 5 minutes, transferring owned controls and policies to another admin or owner. Offboarding a privileged person (admin or owner role, or admin-level access) needs a second admin or owner; the last admin cannot be offboarded. The membership becomes Removed (kept), the person's sessions in that company end and their access grants are revoked.
+A Company Admin suspends a member at once with a reason, and resumes them later (Members › More actions; BP-028). Removal is People › Offboard (ws/people.ts): a Company Admin or Control, Policy and Risk Owner, never on themselves, with the password confirmed in the last 5 minutes, transferring owned controls and policies to another admin or owner. Offboarding a privileged person (admin or owner role, or admin-level access) needs a second admin or owner; the last admin cannot be offboarded. The membership becomes Removed (kept), the person's sessions in that company end and their access grants are revoked.
 
 **Role change: when is four-eyes required?**
 

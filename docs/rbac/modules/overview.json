@@ -79,7 +79,7 @@
   "specific": [
     {
       "q": "What does each role see?",
-      "a": "Company Admin and Owner: full posture (all six source modules are theirs). Risk Analyst: full detail for risks, issues and controls; frameworks, vendors and audits as figures only. Member: figures only for risks, issues, frameworks, vendors, audits and controls. External Auditor: no company figures, only their live engagements. Vendor Contact, Trust Center Visitor, Super Admin and Support: no access."
+      "a": "Company Admin and Owner: full posture (all six source modules are theirs). Risk Analyst: full detail for risks, issues, controls and vendors (BP-027); frameworks and audits as figures only. Member: figures only for risks, issues, frameworks, vendors, audits and controls. External Auditor: no company figures, only their live engagements. Vendor Contact, Trust Center Visitor, Super Admin and Support: no access."
     },
     {
       "q": "Who can export the board pack?",
@@ -106,7 +106,7 @@
         "billing": "N"
       },
       "notes": {
-        "analyst": "Frameworks, vendors and audits as figures only (no titles, owners or text).",
+        "analyst": "Frameworks and audits as figures only (no titles, owners or text).",
         "employee": "Risks, issues, frameworks, vendors, audits and controls as figures only.",
         "auditor": "No company figures (the route returns nothing); the page lists their engagements with live access from the Audits data.",
         "vendor": "Overview is not in ROLE_MODS for this role.",

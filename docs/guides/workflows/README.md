@@ -29,7 +29,7 @@ Each page stands on its own and follows the same template: purpose, key objects,
 | Module | Route | What it is for |
 |---|---|---|
 | [Risk Register](risk.md) | `/ws/risk` | The company's information security risk register on the ISO/IEC 27005 method: each risk is scored for likelihood and impact (inherent, current and residual on a 5x5 scale), mapped to controls, given treatment actions, r… |
-| [People & Devices](people.md) | `/ws/people` | The company's workforce: its active members (with MFA enrolment from the authentication service and their access grants) and contractors added by an admin or owner. |
+| [People & Devices](people.md) | `/ws/people` | The company's workforce: its active members (with MFA enrolment from the authentication service and their access grants) and contractors added by an admin or owner, each with a work email, a company, an internal sponsor… |
 | [Access](access.md) | `/ws/access` | The company's access inventory (grants: who has which level on which system), access requests with a second approver for privileged access, and access reviews (recertification) that keep or revoke frozen grants. |
 | [AI Governance](ai.md) | `/ws/ai` | The register of AI systems the company uses, with their EU AI Act classification, impact assessment (FRIA), bias tests, human oversight, guardrail tier, signals and archive. |
 

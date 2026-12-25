@@ -12,7 +12,7 @@
         "template (the reference activity it was copied from, or none)",
         "status (Draft, Approved, Retired)",
         "ver (the version in force; 0 when never approved)",
-        "current (the nine Article 30(1) fields in force)",
+        "current (the fields in force, and the role: controller, joint controller or processor; a processor's record names the controllers served and the categories of processing instead of a lawful basis and data subjects, BP-021)",
         "owner (an active member, by id and name)",
         "approvedAt, approvedBy, reviewDue",
         "draft (fields, owner, editors, savedAt)",
@@ -127,7 +127,8 @@
     "A version is in force only when a Company Admin other than its submitter and other than anyone who edited that draft approves it (`ropa.version`, 72 hours); with no such admin the submission is refused before a request is made.",
     "Retiring an activity in force needs a different Company Admin (`ropa.retire`, 72 hours).",
     "The approval re-checks that the draft is exactly what was submitted and that no other version was approved meanwhile.",
-    "On the Regulated plan a version or a retirement is decided by a Compliance Lead other than the requester, whatever their company role. They decide it in My Work when their role does not open this module, where they see only the request and the facts of its record. A Company Admin without the duty decides none of them (BP-003, SOD_MATRIX section 25)."
+    "On the Regulated plan a version or a retirement is decided by a Compliance Lead other than the requester, whatever their company role. They decide it in My Work when their role does not open this module, where they see only the request and the facts of its record. A Company Admin without the duty decides none of them (BP-003, SOD_MATRIX section 25).",
+    "The role (controller, joint controller, processor) is part of the version that is approved. An activity approved before roles were kept reads \"Role not set\" until its next version, which must state one (BP-021)."
   ],
   "deletion": [
     "A draft that was never approved may be discarded by a Company Admin: the activity leaves the register at once (nothing in force changes) and the audit log keeps `ropa.activity.discarded`.",
@@ -195,7 +196,7 @@
   "edgeCases": [
     {
       "case": "Owner leaves the company",
-      "behaviour": "The activity keeps its owner's name until a Company Admin edits it and chooses an active member (the server only accepts an active member); offboarding does not move RoPA ownership (a follow-up)."
+      "behaviour": "The version in force keeps the leaver's name until a new version is approved; offboarding prepares a draft that names the successor as owner, which a Company Admin submits and a second one approves as usual; a version request that was waiting is closed (BP-019)."
     },
     {
       "case": "Role downgraded mid-workflow",
@@ -229,7 +230,7 @@
     },
     {
       "q": "Who can view and export it?",
-      "a": "Company Admins only (it is a tab of the admin-only workspace Audit Logs; every RoPA route refuses other roles). The export lists the versions in force. Platform staff: no RoPA view in the production Admin Console (the demonstration has one)."
+      "a": "Company Admins only (it is a tab of the admin-only workspace Audit Logs; every RoPA route refuses other roles). The export lists the versions in force, filtered by role when the list is. Platform staff: no RoPA view in the production Admin Console (the demonstration has one)."
     },
     {
       "q": "How are log entries linked to activities?",
@@ -593,7 +594,7 @@
         },
         {
           "file": "front-end/src/features/auditlog/AuditLogModule.tsx",
-          "find": "exportTable(\"ropa\", {}, ROPA,",
+          "find": "exportTable(\"ropa\", role ? { filters: { role } } : {}, ROPA,",
           "what": "the RoPA view's Export JSON and Export CSV"
         },
         {

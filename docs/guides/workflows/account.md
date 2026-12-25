@@ -158,7 +158,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 ## 6. Approval and segregation of duties
 
 - Self-service only: nobody can change another person's password, factors or sessions here. Member MFA resets are People four-eyes requests; admin and owner MFA resets are the platform's requests to a named super admin.
-- Step-up: changing the password needs the current one; adding, replacing or removing an app needs the password and a current code; new recovery codes and adding or removing a passkey need the password confirmed in the last 5 minutes. Wrong passwords count as failed sign-ins.
+- Step-up: changing the password needs the current one; adding, replacing or removing an app needs the password and a current code (the first app of someone who signed in with single sign-on in the last 5 minutes, with a second factor the company trusts, needs no password, BP-029); new recovery codes and adding or removing a passkey need the password confirmed in the last 5 minutes. Wrong passwords count as failed sign-ins.
 - Delegation never adds authority: delegator and delegate must be Admin or Owner; no self-delegation; one live delegation per delegator; no loops; no chains (only the delegator's own slot); it does not cover requests the delegator raised or is excluded from; the delegate keeps their own exclusions; the delegate must still hold Admin or Owner when deciding; every on-behalf decision carries on_behalf_of. WS1: each create, extend and end needs a fresh step-up for that action (owner decision D10).
 
 ## 7. Delete and retention
@@ -177,6 +177,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | Password reset requested | the account email | email (reset link from Supabase Auth) |
 | Delegation created, extended, ended or expired (WS1) | the delegate and every other active Company Admin and Owner (not the person who made the change; on expiry, the delegator too) | in-app (link to Your account › Out of office & delegation) and email (names, end time and link only) |
 | Delegation ended by offboarding | the other side of the delegation | in-app |
+| The first sign-in from a browser and operating system the account's kept sessions do not show (BP-030) | the person | in-app and email |
 
 ## 9. Audit log events
 
@@ -194,6 +195,7 @@ Every entry is written to the company's (or, in the Admin Console, the platform'
 | delegation.extended | the delegator extended it (after a step-up) | actor, time, record, id, until before and after, days added, reason |
 | delegation.revoked / delegation.expired | ended by a person (after a step-up) or by offboarding / ran out (System) | actor or System, time, record, id, from → to, revokedAt before and after |
 | auth.step_up.confirmed (delegation:create, delegation:extend, delegation:end) | the step-up before a delegation change | actor, time, purpose, method |
+| auth.new_device | the first sign-in from a new browser and operating system | actor, device, IP &lt;IP&gt; |
 
 ## 10. Edge cases
 

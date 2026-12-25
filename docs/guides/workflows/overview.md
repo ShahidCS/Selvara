@@ -40,7 +40,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 
 | Action | Super Admin | Support | Company Admin | Owner | Risk Analyst | Member | Auditor | Vendor | Visitor | Billing admin | Notes / conditions |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| View (list) | ❌ | ❌ | ✅ | ✅ | ⚠️ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | Risk Analyst: Frameworks, vendors and audits as figures only (no titles, owners or text). · Member: Risks, issues, frameworks, vendors, audits and controls as figures only. · External Auditor: No company figures (the route returns nothing); the page lists their engagements with live access from the Audits data. · Vendor Contact: Overview is not in ROLE_MODS for this role. · Trust Center Visitor: Overview is not in ROLE_MODS for this role. |
+| View (list) | ❌ | ❌ | ✅ | ✅ | ⚠️ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | Risk Analyst: Frameworks and audits as figures only (no titles, owners or text). · Member: Risks, issues, frameworks, vendors, audits and controls as figures only. · External Auditor: No company figures (the route returns nothing); the page lists their engagements with live access from the Audits data. · Vendor Contact: Overview is not in ROLE_MODS for this role. · Trust Center Visitor: Overview is not in ROLE_MODS for this role. |
 | View (detail) | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | Company Admin: No records of its own; each item opens its module. |
 | Create | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Edit | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
@@ -96,7 +96,7 @@ Every entry is written to the company's (or, in the Admin Console, the platform'
 
 **What does each role see?**
 
-Company Admin and Owner: full posture (all six source modules are theirs). Risk Analyst: full detail for risks, issues and controls; frameworks, vendors and audits as figures only. Member: figures only for risks, issues, frameworks, vendors, audits and controls. External Auditor: no company figures, only their live engagements. Vendor Contact, Trust Center Visitor, Super Admin and Support: no access.
+Company Admin and Owner: full posture (all six source modules are theirs). Risk Analyst: full detail for risks, issues, controls and vendors (BP-027); frameworks and audits as figures only. Member: figures only for risks, issues, frameworks, vendors, audits and controls. External Auditor: no company figures, only their live engagements. Vendor Contact, Trust Center Visitor, Super Admin and Support: no access.
 
 **Who can export the board pack?**
 

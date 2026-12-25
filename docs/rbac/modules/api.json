@@ -44,7 +44,7 @@
       "fields": [
         "name (required)",
         "target (resource name events are pushed for)",
-        "schedule (Every 2h, Daily, Weekly, On push)",
+        "schedule (On push; one saved earlier with another schedule runs only when an admin presses Run)",
         "result (Pending, Pass, Fail, No data)",
         "eventId",
         "lastAt"
@@ -83,7 +83,7 @@
     },
     {
       "name": "Custom test: Pending / Pass / Fail / No data",
-      "meaning": "Result of the newest event pushed for its target."
+      "meaning": "Result of the newest event pushed for its target; No data when that event is more than 30 days old (BP-018)."
     }
   ],
   "transitions": [
@@ -152,7 +152,7 @@
     "**Company Admin** creates a Read key → it is generated on the server, shown once, and only its HMAC is kept → it reads the company's registers through /api/v1 until it expires.",
     "**Company Admin** asks for a Read/Write key → **another Company Admin** approves with a reason → the requester is notified and opens it once within 60 minutes (or it expires unissued) → it can also push events.",
     "**Company Admin** adds a webhook → **another Company Admin** approves → a signing secret is generated and sealed → the requester shows it once within 60 minutes → company events are delivered, signed with HMAC-SHA256, to the https endpoint.",
-    "**Company Admin** defines a custom test on a target → events pushed for that target set Pass or Fail (On push at once; others when due, the next time the module is opened)."
+    "**Company Admin** defines a custom test on a target → an event pushed for that target sets Pass or Fail at once, and an admin may press Run. Nothing runs a custom test on a schedule (BP-018)."
   ],
   "sod": [
     "Read/Write keys and every webhook are four-eyes (api.key, api.webhook): one approval by a Company Admin other than the requester, with a reason, within 24 hours; the approver never sees the secret.",
@@ -204,7 +204,7 @@
     },
     {
       "event": "customtest.created / customtest.run / customtest.deleted",
-      "when": "custom test actions (runs when due are System)",
+      "when": "custom test actions (a run after a pushed event is System)",
       "fields": "actor, test, result, event id"
     },
     {

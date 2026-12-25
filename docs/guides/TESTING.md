@@ -64,7 +64,7 @@ Unit tests import the real modules through the `@/` alias (see `vitest.config.ts
 | `vendor-portal.spec.ts` | Email, code `123456`, second factor choice, masked email; upload rejection of disallowed type and oversize, acceptance of a valid file (files are generated in memory, no fixtures) |
 | `headers.spec.ts` | CSP, nosniff, frame options, referrer policy, permissions policy, COOP, HSTS, no `X-Powered-By`; a browser refuses to frame the app |
 
-Conventions: the persona is set with `localStorage['assurance.v1']` through `page.addInitScript` (`e2e/helpers.ts`, `openAs`). Elevation is in-memory, so tests that need it navigate client-side with `window.next.router.push` (`nextPush`) instead of `page.goto`.
+Conventions: the persona is set with `localStorage['assurance.v1']` through `page.addInitScript` (`e2e/helpers.ts`, `openAs`). Elevation is in-memory, so tests that need it navigate client-side with `window.next.router.push` (`nextPush`) instead of `page.goto`. Approving a privileged request needs a fresh confirmation (BP-029): unit tests import `handle` from `tests/unit/confirmedHandle.ts`, and browser tests call `confirmItsYou` (`e2e/helpers.ts`, `e2e/api/apiServer.ts`).
 
 ## How CI works
 

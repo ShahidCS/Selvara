@@ -6,7 +6,7 @@
     "/vendor-portal",
     "/ws/questionnaires (Vendor role)"
   ],
-  "purpose": "How a vendor's contact answers the company's security questionnaire: account-less through the standalone portal at /vendor-portal (emailed link, confirm the invited work address, one-time code, then the code of an authenticator app added at the first sign-in, a short session that opens one questionnaire), or as a member with the Vendor role inside the workspace (Questionnaires). The company side (send, new link, clarification, evidence download) is done by Company Admins and Owners from the vendor's page in Third Parties.",
+  "purpose": "How a vendor's contact answers the company's security questionnaire: account-less through the standalone portal at /vendor-portal (emailed link, confirm the invited work address, one-time code, then the code of an authenticator app added at the first sign-in, a short session that opens one questionnaire), or as a member with the Vendor role inside the workspace (Questionnaires). The company side is done from the vendor's page in Third Parties: a Company Admin, Owner or Risk Analyst sends it or a new link and reads the answers; a clarification, another contact, cancelling and downloading evidence stay with an Admin or Owner (BP-027).",
   "objects": [
     {
       "name": "Portal questionnaire",
@@ -98,7 +98,7 @@
       "from": "Link ended (not submitted)",
       "to": "Link live",
       "action": "Send a new link",
-      "by": "a Company Admin or Owner"
+      "by": "a Company Admin, Owner or Risk Analyst"
     },
     {
       "from": "Link live",
@@ -108,7 +108,7 @@
     }
   ],
   "steps": [
-    "**Admin or Owner** sends the assessment by email from the vendor's page (work address, due in 3 to 60 days) → the link is emailed; only the token's hash is stored.",
+    "**Admin, Owner or Risk Analyst** sends the assessment by email from the vendor's page (work address, due in 3 to 60 days) → the link is emailed; only the token's hash is stored.",
     "**Vendor Contact** opens the link → confirms the invited address (a wrong address gets the same answer and counts; three end the link) → receives a 6-digit code → enters it (10 minutes, 5 tries) → adds an authenticator app at the first sign-in (scan the key, confirm a code, save 10 recovery codes shown once) or enters its code (or a recovery code) → a session for that one questionnaire (15 minutes idle, 8 hours at most). Nothing of the questionnaire is shown before the authenticator step.",
     "**Vendor Contact** answers the questions of the vendor's tier's preset (40 or 12, plus the company's own questions when the custom vendor questions add-on is on; answer and comment), attaches evidence in the portal (documents, spreadsheets, presentations or email such as pdf, docx, xlsx, pptx, eml; no pictures; 4 MB at most; content checked) → submits when every question is answered and every required Yes has evidence → answers lock (version 1) and the sender is told in-app.",
     "**Admin or Owner** reads the answers and views or downloads evidence through the server (audited when served, WS2) → may ask for a clarification on chosen questions → a new link is emailed → the vendor changes only those questions → version 2.",
@@ -117,7 +117,7 @@
     "While the company is suspended or closing (its closure's 30-day export window), or is not Active for any other reason, every portal step and questionnaire route answers \"not available\", open sessions included; reactivating the company or cancelling the closure gives the portal back."
   ],
   "sod": [
-    "SOD_MATRIX: sending, a new link and a clarification need one Admin or Owner and no second person (the vendor answers; the company reviews).",
+    "SOD_MATRIX: sending and a new link need one Admin, Owner or Risk Analyst, a clarification one Admin or Owner, and no second person (the vendor answers; the company reviews).",
     "The vendor sees only its own questionnaire: no company data, no other vendors, no risk rating; the company's browser never receives the link token or the evidence file locations.",
     "Submitted answers lock; only a Company Admin or Owner can reopen them, and in the portal only the chosen questions.",
     "There is no accept step for the answers: an Admin or Owner records the outcome as a reassessment in Third Parties.",
@@ -164,6 +164,11 @@
       "trigger": "The reset is approved",
       "recipients": "the contact's address",
       "channel": "email (no secret, no link)"
+    },
+    {
+      "trigger": "The answer date has passed without a submission (BP-025)",
+      "recipients": "the invited address, once, up to 30 days late, also when the link has stopped working; not for a blocked vendor",
+      "channel": "email (no link)"
     }
   ],
   "auditEvents": [
@@ -282,7 +287,7 @@
         "support": "N",
         "admin": "Y",
         "owner": "Y",
-        "analyst": "N",
+        "analyst": "Y",
         "employee": "N",
         "auditor": "N",
         "vendor": "C",
@@ -295,7 +300,8 @@
         "admin": "Every questionnaire of the company on each vendor's page; the link token, file locations and clarification base never leave the server.",
         "owner": "Every questionnaire of the company on each vendor's page; the link token, file locations and clarification base never leave the server.",
         "vendor": "Two ways in: a Vendor-role member in Questionnaires, or an account-less visitor of /vendor-portal (not a separate column). A member sees only questionnaires sent to them; a visitor only the one questionnaire the session was opened for.",
-        "employee": "The Questionnaires list shows questionnaires sent to them only while their role is Vendor; only Vendor-role members can be chosen as contacts."
+        "employee": "The Questionnaires list shows questionnaires sent to them only while their role is Vendor; only Vendor-role members can be chosen as contacts.",
+        "analyst": "BP-027: assessing the vendor (its answers, comments and evidence names)."
       },
       "sources": [
         {
@@ -322,7 +328,7 @@
         "support": "N",
         "admin": "Y",
         "owner": "Y",
-        "analyst": "N",
+        "analyst": "Y",
         "employee": "N",
         "auditor": "N",
         "vendor": "C",
@@ -332,7 +338,8 @@
       "notes": {
         "admin": "Answers, comments, evidence names, readiness, versions.",
         "owner": "Answers, comments, evidence names, readiness, versions.",
-        "vendor": "Two ways in: a Vendor-role member in Questionnaires, or an account-less visitor of /vendor-portal (not a separate column). Only their own questionnaire."
+        "vendor": "Two ways in: a Vendor-role member in Questionnaires, or an account-less visitor of /vendor-portal (not a separate column). Only their own questionnaire.",
+        "analyst": "BP-027: assessing the vendor (its answers, comments and evidence names)."
       },
       "sources": [
         {
@@ -359,7 +366,7 @@
         "support": "N",
         "admin": "C",
         "owner": "C",
-        "analyst": "N",
+        "analyst": "C",
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
@@ -368,7 +375,8 @@
       },
       "notes": {
         "admin": "Sending creates the questionnaire: one open per vendor; to a Vendor-role member, or by email (email set up, a work address, due in 3 to 60 days).",
-        "owner": "Sending creates the questionnaire: one open per vendor; to a Vendor-role member, or by email (email set up, a work address, due in 3 to 60 days)."
+        "owner": "Sending creates the questionnaire: one open per vendor; to a Vendor-role member, or by email (email set up, a work address, due in 3 to 60 days).",
+        "analyst": "As Company Admin: sending is part of assessing (BP-027)."
       },
       "sources": [
         {
@@ -483,7 +491,7 @@
         "billing": "NI"
       },
       "notes": {
-        "admin": "The contact or invited address is chosen when sending and cannot be changed."
+        "admin": "The contact or invited address is chosen when sending; an Admin or Owner can change it before submission (GAP-047)."
       },
       "sources": [
         {
@@ -660,17 +668,18 @@
       "notes": {
         "admin": "Evidence viewed or downloaded through the server, each audited when served (file.viewed / file.downloaded).",
         "owner": "Same as admin.",
-        "vendor": "Since WS2: the vendor contact, signed in to the portal with the second step, views and downloads the files now attached to their own questionnaire while its link is live (audited as the contact). A Vendor-role member in the workspace attaches no files."
+        "vendor": "Since WS2: the vendor contact, signed in to the portal with the second step, views and downloads the files now attached to their own questionnaire while its link is live (audited as the contact). A Vendor-role member in the workspace attaches no files.",
+        "analyst": "Views evidence only (see View attachment); no download."
       },
       "sources": [
         {
           "file": "front-end/src/lib/fileAccess.ts",
-          "find": "\"vendor-q\": { view: [\"admin\", \"owner\"], download: [\"admin\", \"owner\"] },",
-          "what": "vendor decisions (admins and owners)"
+          "find": "\"vendor-q\": { view: [\"admin\", \"owner\", \"analyst\"], download: [\"admin\", \"owner\"] },",
+          "what": "view: admin, owner or risk analyst; download: admin or owner"
         },
         {
           "file": "front-end/src/server/ws/vendors.ts",
-          "find": "refuse(vendorManageBlock(a.role));",
+          "find": "refuse(vendorAssessBlock(a.role));",
           "what": "checked again on the record"
         },
         {
@@ -864,7 +873,7 @@
         "support": "N",
         "admin": "C",
         "owner": "C",
-        "analyst": "N",
+        "analyst": "C",
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
@@ -873,7 +882,8 @@
       },
       "notes": {
         "admin": "Only for an emailed questionnaire not yet submitted; email set up; the old link stops working and the wrong-address count resets.",
-        "owner": "Only for an emailed questionnaire not yet submitted; email set up; the old link stops working and the wrong-address count resets."
+        "owner": "Only for an emailed questionnaire not yet submitted; email set up; the old link stops working and the wrong-address count resets.",
+        "analyst": "As Company Admin (BP-027)."
       },
       "sources": [
         {
@@ -992,13 +1002,13 @@
         },
         {
           "file": "front-end/src/server/ws/vendors.ts",
-          "find": "registerFourEyes(VENDOR_MFA_RESET, { mod: \"vendors\", stepUp: true, apply: async (d, t, a, by) => {",
+          "find": "registerFourEyes(VENDOR_MFA_RESET, { mod: \"vendors\", apply: async (d, t, a, by) => {",
           "what": "applied on a different admin's or owner's approval"
         },
         {
           "file": "front-end/src/server/ws/foureyes.ts",
-          "find": "if (decision === \"approve\" && k.stepUp) await stepUp(d, c);",
-          "what": "the approver confirms the password"
+          "find": "if (decision === \"approve\") await approvalStepUp(d, r, c, a);",
+          "what": "a fresh confirmation bound to this request (BP-029)"
         },
         {
           "file": "front-end/src/server/vendorportal.ts",
@@ -1050,7 +1060,7 @@
         "support": "N",
         "admin": "Y",
         "owner": "Y",
-        "analyst": "N",
+        "analyst": "Y",
         "employee": "N",
         "auditor": "N",
         "vendor": "C",
@@ -1060,13 +1070,14 @@
       "notes": {
         "admin": "Any portal evidence file: PDF drawn in the viewer, email, CSV and TXT as text previews, Office files: no preview. Audited file.viewed.",
         "owner": "Same as admin.",
-        "vendor": "The vendor contact in the portal: only the files now attached to their own questionnaire, while its link is live, after the second step; audited as the contact."
+        "vendor": "The vendor contact in the portal: only the files now attached to their own questionnaire, while its link is live, after the second step; audited as the contact.",
+        "analyst": "As Company Admin, to view only; never to download (BP-027)."
       },
       "sources": [
         {
           "file": "front-end/src/lib/fileAccess.ts",
-          "find": "\"vendor-q\": { view: [\"admin\", \"owner\"], download: [\"admin\", \"owner\"] },",
-          "what": "vendor decisions (admins and owners)"
+          "find": "\"vendor-q\": { view: [\"admin\", \"owner\", \"analyst\"], download: [\"admin\", \"owner\"] },",
+          "what": "view: admin, owner or risk analyst; download: admin or owner"
         },
         {
           "file": "front-end/src/server/files/routes.ts",
@@ -1075,7 +1086,7 @@
         },
         {
           "file": "front-end/src/server/ws/vendors.ts",
-          "find": "refuse(vendorManageBlock(a.role));",
+          "find": "refuse(vendorAssessBlock(a.role));",
           "what": "checked again on the record"
         },
         {
@@ -1108,13 +1119,14 @@
       "notes": {
         "admin": "The file's bytes as an attachment from the server; audited file.downloaded.",
         "owner": "Same as admin.",
-        "vendor": "The same files as View, in the portal only."
+        "vendor": "The same files as View, in the portal only.",
+        "analyst": "Refused: a Risk Analyst views the evidence and does not download it (BP-027)."
       },
       "sources": [
         {
           "file": "front-end/src/lib/fileAccess.ts",
-          "find": "\"vendor-q\": { view: [\"admin\", \"owner\"], download: [\"admin\", \"owner\"] },",
-          "what": "vendor decisions (admins and owners)"
+          "find": "\"vendor-q\": { view: [\"admin\", \"owner\", \"analyst\"], download: [\"admin\", \"owner\"] },",
+          "what": "view: admin, owner or risk analyst; download: admin or owner"
         },
         {
           "file": "front-end/src/server/files/routes.ts",
@@ -1123,7 +1135,7 @@
         },
         {
           "file": "front-end/src/server/ws/vendors.ts",
-          "find": "refuse(vendorManageBlock(a.role));",
+          "find": "refuse(vendorAssessBlock(a.role));",
           "what": "checked again on the record"
         },
         {

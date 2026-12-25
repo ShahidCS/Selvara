@@ -8,7 +8,7 @@
 
 ## 1. Purpose
 
-Inbound security questionnaires that customers send to the company: imported, answered, then reviewed by a second person before they count as sent. It also holds the answer library (verified answers feed the Trust Center FAQ and chatbot) and the knowledge base of supporting documents. A member with the Vendor role opens the same module but sees only the outbound vendor questionnaires a customer sent to them, and answers those.
+Inbound security questionnaires that customers send to the company: imported, answered, then reviewed by a second person before they count as sent. It also holds the answer library (answers made public feed the Trust Center FAQ and chatbot) and the knowledge base of supporting documents. A member with the Vendor role opens the same module but sees only the outbound vendor questionnaires a customer sent to them, and answers those.
 
 ## 2. Key objects and fields
 
@@ -23,7 +23,7 @@ Inbound security questionnaires that customers send to the company: imported, an
 - author and authorId
 - editors (everyone who answered, marked a question mandatory or unmarked it, or submitted it)
 - sentBy, reviewedBy
-- questions given at import (optional, one per line)
+- the customer's questions, given at import or added later (one per line, at most 1,000 at a time, 2,000 characters each); without them drafts do not count
 - sentHash: the fingerprint of the answers that were approved and sent
 - assignees: the members an admin or owner gave it to (phase 4f)
 
@@ -37,6 +37,7 @@ Inbound security questionnaires that customers send to the company: imported, an
 - author/authorId
 - editedBy/editedById, editorIds (everyone who ever edited)
 - verifiedBy/verifiedById
+- visibility: internal (default) or public, with the wording that was approved for the public page
 
 **Knowledge-base document** (owned by the uploader (by))
 
@@ -67,7 +68,7 @@ Inbound security questionnaires that customers send to the company: imported, an
 | In progress | Being answered: drafts from the library 10 at a time, each answer changeable (typed, from the library, or N/A with a note) and each drafted question can be marked mandatory, until it is submitted. |
 | Awaiting review (derived) | A pending four-eyes request q.send exists; it cannot be advanced or resubmitted. |
 | Complete | The review approved it: treated as sent to the customer and locked. |
-| Library answer Unverified / Verified | Verified answers are published to the Trust Center FAQ and chatbot. |
+| Library answer Unverified / Verified | Verified means the content is approved. The answer stays internal until a second admin or owner approves making it public (BP-039). |
 | Vendor questionnaire Sent / Submitted / Reopened | The outbound questionnaire as the Vendor-role contact answers it; Submitted locks it until reopened. |
 
 ```mermaid
@@ -112,10 +113,10 @@ stateDiagram-v2
 
 ## 4. Step-by-step workflow
 
-1. **Admin, Owner or Member** imports a questionnaire (name, number of questions, due date) → Not started.
-2. **Admin, Owner or Member** presses Answer next 10 (the next ten questions are drafted from the answer library, each with its source; they become an editor) and changes any answer (typed: written by them; another library answer; or N/A with a note saying why, which can be saved without the note but then counts as missing) → In progress. They can mark a drafted question mandatory (it then needs a real answer: N/A is refused for it and never counts) or unmark it; each mark and unmark is audited and makes them an editor.
+1. **Admin, Owner or Member** imports a questionnaire (name, number of questions, the customer's questions one per line, due date); more questions can be added later (at most 1,000 at a time, 2,000 characters each) → Not started.
+2. **Admin, Owner or Member** presses Answer next 10 (each of the next ten questions gets the library answer to the same question, with its source; a similar question's answer is only suggested, and without a match the answer stays empty; they become an editor) and changes any answer (typed: written by them; another library answer; or N/A with a note saying why, which can be saved without the note but then counts as missing) → In progress. They can mark a drafted question mandatory (it then needs a real answer: N/A is refused for it and never counts) or unmark it; each mark and unmark is audited and makes them an editor.
 3. When every question is answered or marked N/A with a note, and every mandatory question has a real answer, one of them submits it for review (owner decision of 2026-12-06: no override for any role; until then Submit for review is disabled with the reason, and What's missing lists each question with why and links to it) → four-eyes request q.send (24 h) → an **Admin or Owner** who is not the author and never edited it reads every answer with its source, N/A notes and mandatory markers, and approves with a reason of 10+ characters (the approval sends exactly the answers it was asked for: a SHA-256 fingerprint is in the request, and the gate is checked again) → Complete, with sentBy and reviewedBy recorded. Edits, marks and unmarks are refused while it waits.
-4. **Admin, Owner or Member** adds answers to the library → an **Admin or Owner** who did not write or edit an answer verifies it → it is published to the Trust Center FAQ and chatbot; any later edit unverifies it.
+4. **Admin, Owner or Member** adds answers to the library → an **Admin or Owner** who did not write or edit an answer verifies it → it can be used in questionnaires and stays internal → an **Admin or Owner** asks to make up to 50 verified answers public → a different **Admin or Owner** who wrote or edited none of them approves within 24 h → the Trust Center FAQ and chatbot use them (BP-039). Making an answer internal is immediate. An edit unverifies it.
 5. **Admin, Owner or Member** uploads knowledge-base documents (type, size, content and active content checked; stored privately) → views them in the viewer or downloads them, served by the server and audited when served (WS2).
 6. **Vendor Contact** (Vendor-role member) opens Questionnaires → sees only what a customer sent them → saves drafts and submits → locked until an admin or owner of that customer reopens it.
 
@@ -129,7 +130,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | View (detail) | ❌ | ❌ | ✅ | ✅ | ❌ | ⚠️ | ❌ | ⚠️ | ❌ | ❌ | Member: Only the questionnaires they wrote, edited or were assigned (phase 4f, questionnaireVisible); any other answers as not found. · Vendor Contact: Only a questionnaire sent to them. |
 | Create | ❌ | ❌ | ✅ | ✅ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | Company Admin: Import a questionnaire (name, 1 to 100,000 questions, due date) or add a library answer. · Control, Policy & Risk Owner: Import a questionnaire (name, 1 to 100,000 questions, due date) or add a library answer. · Member: Import a questionnaire (name, 1 to 100,000 questions, due date) or add a library answer. |
 | Edit | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ⚠️ | ❌ | ⚠️ | ❌ | ❌ | Company Admin: Answer next 10, and change one answer (typed, from a library answer, or N/A with a note; N/A is refused for a mandatory question), only while not Complete and not awaiting review; the person becomes an editor. Library answers are edited at any time from the answer's drawer (GAP-052); a verified one becomes unverified until verified again. · Control, Policy & Risk Owner: Answer next 10, and change one answer (typed, from a library answer, or N/A with a note; N/A is refused for a mandatory question), only while not Complete and not awaiting review; the person becomes an editor. Library answers are edited at any time from the answer's drawer (GAP-052); a verified one becomes unverified until verified again. · Member: Answer next 10, and change one answer (typed, from a library answer, or N/A with a note; N/A is refused for a mandatory question), only while not Complete and not awaiting review; the person becomes an editor. Library answers are edited at any time from the answer's drawer (GAP-052); a verified one becomes unverified until verified again. · Vendor Contact: Their answers to a questionnaire sent to them, while Sent or Reopened. |
-| Edit after approval | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ⚠️ | ❌ | ⚠️ | ❌ | ❌ | Company Admin: A Complete (sent) questionnaire is locked. A verified library answer can be edited, which takes it off the chatbot until a different admin or owner verifies it again. · Control, Policy & Risk Owner: A Complete (sent) questionnaire is locked. A verified library answer can be edited, which takes it off the chatbot until a different admin or owner verifies it again. · Member: A Complete (sent) questionnaire is locked. A verified library answer can be edited, which takes it off the chatbot until a different admin or owner verifies it again. · Vendor Contact: Only after the customer reopens it with a note. |
+| Edit after approval | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ⚠️ | ❌ | ⚠️ | ❌ | ❌ | Company Admin: A Complete (sent) questionnaire is locked. A verified library answer can be edited, which unverifies it; a public one leaves the public page until it is verified again and, if its wording changed, published again. · Control, Policy & Risk Owner: A Complete (sent) questionnaire is locked. A verified library answer can be edited, which unverifies it; a public one leaves the public page until it is verified again and, if its wording changed, published again. · Member: A Complete (sent) questionnaire is locked. A verified library answer can be edited, which unverifies it; a public one leaves the public page until it is verified again and, if its wording changed, published again. · Vendor Contact: Only after the customer reopens it with a note. |
 | Assign / reassign | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | Company Admin: No assignee field; anyone with questionnaire work can advance any questionnaire. |
 | Submit for review | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ⚠️ | ❌ | ⚠️ | ❌ | ❌ | Company Admin: Only when every question is answered or marked N/A with a note and every mandatory question has a real answer (no override for any role; the refusal counts what is missing and why), not Complete and not already awaiting review; the request carries a fingerprint of the answers; the submitter becomes an editor. · Control, Policy & Risk Owner: Only when every question is answered or marked N/A with a note and every mandatory question has a real answer (no override for any role; the refusal counts what is missing and why), not Complete and not already awaiting review; the request carries a fingerprint of the answers; the submitter becomes an editor. · Member: Only when every question is answered or marked N/A with a note and every mandatory question has a real answer (no override for any role; the refusal counts what is missing and why), not Complete and not already awaiting review; the request carries a fingerprint of the answers; the submitter becomes an editor. · Vendor Contact: Submit their answers to the customer when every required question is answered. |
 | Approve | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Decide q.send: not the requester, the author or any editor; reason of 10+ characters; within 24 h. Also verify a library answer they neither wrote nor edited. · Control, Policy & Risk Owner: Decide q.send: not the requester, the author or any editor; reason of 10+ characters; within 24 h. Also verify a library answer they neither wrote nor edited. |
@@ -144,11 +145,14 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | Change owner | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Bulk import | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Bulk edit | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Verify library answer (publishes to the Trust Center chatbot and FAQ) * | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Not the author or anyone who ever edited the answer; not already verified. · Control, Policy & Risk Owner: Not the author or anyone who ever edited the answer; not already verified. |
+| Verify library answer * | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Not the author or anyone who ever edited the answer; not already verified. · Control, Policy & Risk Owner: Not the author or anyone who ever edited the answer; not already verified. |
 | Withdraw send review * | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | Company Admin: Only the requester, while pending. · Control, Policy & Risk Owner: Only the requester, while pending. · Member: Only the requester, while pending. |
 | Mark a question mandatory, or unmark it * | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | Company Admin: A drafted question, while not Complete and not awaiting review; once sent, unmarking is refused. Audited with the question; the person becomes an editor, so never the send's reviewer. · Control, Policy & Risk Owner: A drafted question, while not Complete and not awaiting review; once sent, unmarking is refused. Audited with the question; the person becomes an editor, so never the send's reviewer. · Member: A drafted question, while not Complete and not awaiting review; once sent, unmarking is refused. Audited with the question; the person becomes an editor, so never the send's reviewer. |
 | View attachment * | ❌ | ❌ | ✅ | ✅ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | Company Admin: Any knowledge-base document: PDF drawn in the viewer, email, CSV and TXT as text previews, Office files: no preview. Audited file.viewed. · Control, Policy & Risk Owner: Same as admin. · Member: Same as admin. · Vendor Contact: A Vendor-role member opens Questionnaires but not the knowledge base: refused (403). |
 | Download attachment * | ❌ | ❌ | ✅ | ✅ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | Company Admin: The document's bytes as an attachment from the server; audited file.downloaded. · Control, Policy & Risk Owner: Same as admin. · Member: Same as admin. |
+| Make library answers public (second approval) * | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Asks for 1 to 50 verified answers; a different Admin or Owner who wrote or edited none of them approves within 24 h (q.publish, BP-039). · Control, Policy & Risk Owner: As Company Admin. |
+| Make a library answer internal * | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: At once; not while a request to make it public waits. · Control, Policy & Risk Owner: As Company Admin. |
+| Add the customer's questions or correct the total * | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | Company Admin: Not once sent or while a review waits; the person becomes an editor. The total goes down only when a lower one is typed, and the audit entry says how many drafts were removed (BP-036). · Control, Policy & Risk Owner: As Company Admin. · Member: As Company Admin, on a questionnaire they wrote, edited or were assigned. |
 | View activity * | ❌ | ❌ | ✅ | ✅ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Platform staff are refused by every workspace route (no company in the session). · Platform Support: Platform staff are refused by every workspace route (no company in the session). · Vendor Contact: A vendor contact sees only what was sent to them: 403. |
 | Assign a questionnaire to members * | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Active members who work on questionnaires (admins, owners, Members); not once sent. · Control, Policy & Risk Owner: Active members who work on questionnaires (admins, owners, Members); not once sent. |
 
@@ -157,10 +161,12 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 - Sending externally (q.send): one approver, an Admin or Owner who is not the requester, not the author and not anyone who advanced or submitted it (the forbid list), reason of 10+ characters, within 24 hours. The database trigger approval_vote_guard refuses a vote by the requester or a forbidden person. Authors cannot approve their own.
 - The send gate (owner decision of 2026-12-06, item 10) has no override for any role: an Admin or Owner is refused like anyone else. Whoever marks or unmarks a question as mandatory becomes an editor, so they can never review that send.
 - Members can import, answer and submit, but never approve a send or verify an answer.
-- Verifying a library answer (publishes it to the public chatbot): an Admin or Owner who neither wrote nor ever edited it.
-- A Complete questionnaire is locked (cannot be advanced or submitted again, and its mandatory questions cannot be unmarked). A verified library answer can be edited by any Admin, Owner or Member, which unverifies it and takes it off the chatbot until someone else verifies it.
+- Verifying a library answer: an Admin or Owner who neither wrote nor ever edited it. It approves the content only and never makes the answer public (BP-039).
+- A Complete questionnaire is locked (cannot be advanced or submitted again, and its mandatory questions cannot be unmarked). A verified library answer can be edited by any Admin, Owner or Member, which unverifies it; a public one leaves the public page until it is verified again and, if its wording changed, published again.
 - On rejection, withdrawal or expiry the questionnaire is editable again and can be resubmitted; only the requester withdraws.
 - On the Regulated plan sending a questionnaire may be approved by a Compliance Lead, whatever their company role, under the same people rules; an Owner still may. They decide it in My Work when their role does not open this module, where they see only the request and the facts of its record. A Company Admin without the duty decides none of them (BP-003, SOD_MATRIX section 25).
+- Making library answers public (q.publish, BP-039; draft for compliance review): only verified answers, at most 50 in one request; approved within 24 hours by an Admin or Owner who is not the requester and never wrote or edited one of them (Regulated plan: a Compliance Lead); refused when nobody could approve, or when an answer changed since. Making an answer internal is immediate, by one Admin or Owner.
+- An answer copied from the library counts for the send only while that library answer is verified and unchanged, checked at submission and at approval, unless a person saved the text as their own (BP-036).
 
 ## 7. Delete and retention
 
@@ -193,6 +199,8 @@ Every entry is written to the company's (or, in the Admin Console, the platform'
 | file.refused | an upload with active content | actor, time, file name and threat, category Security, IP &lt;IP&gt; |
 | vendor.questionnaire.submitted | a Vendor-role contact submits | actor (the contact), time, vendor, questionnaire id, IP &lt;IP&gt; |
 | file.viewed / file.downloaded | WS2: an attachment is served by the server: viewed (PDF or picture inline, or an email, CSV or TXT preview) or downloaded; never when nothing was served | actor (name and user id, or the masked visitor or vendor contact), server time, target '&lt;surface&gt; &lt;record id&gt; (record version &lt;n&gt;): &lt;file name&gt; [file &lt;id&gt;, sha256 &lt;hash&gt;]' and '(preview)' for a preview, IP &lt;IP&gt; |
+| questionnaire.questions.added / questionnaire.total.changed | the customer's questions are added, or the total is corrected (BP-036) | actor, time, name, the question numbers, the old and new total and the drafts removed, IP &lt;IP&gt; |
+| answer.publication_requested / answer.published / answer.made_internal / answer.kept_internal (+ approval.q.publish.*) | library answers are made public or internal (BP-039) | actor, time, answer ids and the start of each question, requester and approver, IP &lt;IP&gt; |
 
 ## 10. Edge cases
 
@@ -209,7 +217,7 @@ Every entry is written to the company's (or, in the Admin Console, the platform'
 
 **Who answers inbound questionnaires?**
 
-Company Admins, Owners and Members (questionnaireWorkBlock). Answer next 10 drafts the next ten answers from the library and keeps each with its source; POST ws/questionnaires/:id/answers/:n changes one answer, typed or from the library. Everyone who drafts or changes an answer becomes an editor and can never review the send.
+Company Admins, Owners and Members (questionnaireWorkBlock). Answer next 10 fills in the library answer to the same question for the next ten of the customer's questions and keeps each with its source; a similar one is only suggested (BP-036); POST ws/questionnaires/:id/answers/:n changes one answer, typed or from the library. Everyone who drafts or changes an answer becomes an editor and can never review the send.
 
 **Who approves an answer set before it is sent?**
 
@@ -219,9 +227,9 @@ One Company Admin or Owner who is not the requester, not the author and not anyo
 
 No. The author and every editor are in the request's forbid list, the requester can never vote (lib/rules.ts approvalBlock), and the database trigger approval_vote_guard refuses such a vote again. Members cannot approve at all.
 
-**Who verifies library answers that feed the public chatbot?**
+**Who verifies library answers, and who makes them public?**
 
-A Company Admin or Owner who neither wrote nor ever edited the answer (answerVerifyBlock). Any edit unverifies it again.
+A Company Admin or Owner who neither wrote nor ever edited the answer (answerVerifyBlock). Any edit unverifies it again. Verifying never makes an answer public. That is a separate four-eyes request (q.publish, up to 50 answers, 24 h), approved by an Admin or Owner who did not ask for it and wrote or edited none of the answers; it publishes exactly the wording asked for. Answers verified before this rule count as internal (BP-039).
 
 **What does a Vendor-role member see here?**
 

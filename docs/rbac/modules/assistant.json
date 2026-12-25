@@ -263,6 +263,10 @@
     {
       "q": "Who creates, approves and runs agents?",
       "a": "Company Admins create agents (they start Paused, enabled by another admin or an Owner) and run them (Active, with the workspace-read MCP grant); a Company Admin or Owner other than the runner decides proposed changes (GAP-068). Raising to Acts (logged) needs a track record (company setting 3, 2 or Off) and one approver (two for a service account) other than the requester and the creator; certification lasts 90 days."
+    },
+    {
+      "q": "Whose names does the PII blocker know?",
+      "a": "Members, people who left, contractors, vendor contacts and Trust Center viewers who were given access, including those whose access was later revoked, and national identity numbers checked by their check digits (BP-020)."
     }
   ],
   "demoDifferences": [

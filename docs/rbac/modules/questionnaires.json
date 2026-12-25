@@ -8,7 +8,7 @@
     "/ws/questionnaires/import",
     "/ws/questionnaires/answer"
   ],
-  "purpose": "Inbound security questionnaires that customers send to the company: imported, answered, then reviewed by a second person before they count as sent. It also holds the answer library (verified answers feed the Trust Center FAQ and chatbot) and the knowledge base of supporting documents. A member with the Vendor role opens the same module but sees only the outbound vendor questionnaires a customer sent to them, and answers those.",
+  "purpose": "Inbound security questionnaires that customers send to the company: imported, answered, then reviewed by a second person before they count as sent. It also holds the answer library (answers made public feed the Trust Center FAQ and chatbot) and the knowledge base of supporting documents. A member with the Vendor role opens the same module but sees only the outbound vendor questionnaires a customer sent to them, and answers those.",
   "objects": [
     {
       "name": "Questionnaire (inbound)",
@@ -22,7 +22,7 @@
         "author and authorId",
         "editors (everyone who answered, marked a question mandatory or unmarked it, or submitted it)",
         "sentBy, reviewedBy",
-        "questions given at import (optional, one per line)",
+        "the customer's questions, given at import or added later (one per line, at most 1,000 at a time, 2,000 characters each); without them drafts do not count",
         "sentHash: the fingerprint of the answers that were approved and sent",
         "assignees: the members an admin or owner gave it to (phase 4f)"
       ],
@@ -38,7 +38,8 @@
         "uses",
         "author/authorId",
         "editedBy/editedById, editorIds (everyone who ever edited)",
-        "verifiedBy/verifiedById"
+        "verifiedBy/verifiedById",
+        "visibility: internal (default) or public, with the wording that was approved for the public page"
       ],
       "ownedBy": "the author (authorId)"
     },
@@ -89,7 +90,7 @@
     },
     {
       "name": "Library answer Unverified / Verified",
-      "meaning": "Verified answers are published to the Trust Center FAQ and chatbot."
+      "meaning": "Verified means the content is approved. The answer stays internal until a second admin or owner approves making it public (BP-039)."
     },
     {
       "name": "Vendor questionnaire Sent / Submitted / Reopened",
@@ -147,10 +148,10 @@
     }
   ],
   "steps": [
-    "**Admin, Owner or Member** imports a questionnaire (name, number of questions, due date) → Not started.",
-    "**Admin, Owner or Member** presses Answer next 10 (the next ten questions are drafted from the answer library, each with its source; they become an editor) and changes any answer (typed: written by them; another library answer; or N/A with a note saying why, which can be saved without the note but then counts as missing) → In progress. They can mark a drafted question mandatory (it then needs a real answer: N/A is refused for it and never counts) or unmark it; each mark and unmark is audited and makes them an editor.",
+    "**Admin, Owner or Member** imports a questionnaire (name, number of questions, the customer's questions one per line, due date); more questions can be added later (at most 1,000 at a time, 2,000 characters each) → Not started.",
+    "**Admin, Owner or Member** presses Answer next 10 (each of the next ten questions gets the library answer to the same question, with its source; a similar question's answer is only suggested, and without a match the answer stays empty; they become an editor) and changes any answer (typed: written by them; another library answer; or N/A with a note saying why, which can be saved without the note but then counts as missing) → In progress. They can mark a drafted question mandatory (it then needs a real answer: N/A is refused for it and never counts) or unmark it; each mark and unmark is audited and makes them an editor.",
     "When every question is answered or marked N/A with a note, and every mandatory question has a real answer, one of them submits it for review (owner decision of 2026-12-06: no override for any role; until then Submit for review is disabled with the reason, and What's missing lists each question with why and links to it) → four-eyes request q.send (24 h) → an **Admin or Owner** who is not the author and never edited it reads every answer with its source, N/A notes and mandatory markers, and approves with a reason of 10+ characters (the approval sends exactly the answers it was asked for: a SHA-256 fingerprint is in the request, and the gate is checked again) → Complete, with sentBy and reviewedBy recorded. Edits, marks and unmarks are refused while it waits.",
-    "**Admin, Owner or Member** adds answers to the library → an **Admin or Owner** who did not write or edit an answer verifies it → it is published to the Trust Center FAQ and chatbot; any later edit unverifies it.",
+    "**Admin, Owner or Member** adds answers to the library → an **Admin or Owner** who did not write or edit an answer verifies it → it can be used in questionnaires and stays internal → an **Admin or Owner** asks to make up to 50 verified answers public → a different **Admin or Owner** who wrote or edited none of them approves within 24 h → the Trust Center FAQ and chatbot use them (BP-039). Making an answer internal is immediate. An edit unverifies it.",
     "**Admin, Owner or Member** uploads knowledge-base documents (type, size, content and active content checked; stored privately) → views them in the viewer or downloads them, served by the server and audited when served (WS2).",
     "**Vendor Contact** (Vendor-role member) opens Questionnaires → sees only what a customer sent them → saves drafts and submits → locked until an admin or owner of that customer reopens it."
   ],
@@ -158,10 +159,12 @@
     "Sending externally (q.send): one approver, an Admin or Owner who is not the requester, not the author and not anyone who advanced or submitted it (the forbid list), reason of 10+ characters, within 24 hours. The database trigger approval_vote_guard refuses a vote by the requester or a forbidden person. Authors cannot approve their own.",
     "The send gate (owner decision of 2026-12-06, item 10) has no override for any role: an Admin or Owner is refused like anyone else. Whoever marks or unmarks a question as mandatory becomes an editor, so they can never review that send.",
     "Members can import, answer and submit, but never approve a send or verify an answer.",
-    "Verifying a library answer (publishes it to the public chatbot): an Admin or Owner who neither wrote nor ever edited it.",
-    "A Complete questionnaire is locked (cannot be advanced or submitted again, and its mandatory questions cannot be unmarked). A verified library answer can be edited by any Admin, Owner or Member, which unverifies it and takes it off the chatbot until someone else verifies it.",
+    "Verifying a library answer: an Admin or Owner who neither wrote nor ever edited it. It approves the content only and never makes the answer public (BP-039).",
+    "A Complete questionnaire is locked (cannot be advanced or submitted again, and its mandatory questions cannot be unmarked). A verified library answer can be edited by any Admin, Owner or Member, which unverifies it; a public one leaves the public page until it is verified again and, if its wording changed, published again.",
     "On rejection, withdrawal or expiry the questionnaire is editable again and can be resubmitted; only the requester withdraws.",
-    "On the Regulated plan sending a questionnaire may be approved by a Compliance Lead, whatever their company role, under the same people rules; an Owner still may. They decide it in My Work when their role does not open this module, where they see only the request and the facts of its record. A Company Admin without the duty decides none of them (BP-003, SOD_MATRIX section 25)."
+    "On the Regulated plan sending a questionnaire may be approved by a Compliance Lead, whatever their company role, under the same people rules; an Owner still may. They decide it in My Work when their role does not open this module, where they see only the request and the facts of its record. A Company Admin without the duty decides none of them (BP-003, SOD_MATRIX section 25).",
+    "Making library answers public (q.publish, BP-039; draft for compliance review): only verified answers, at most 50 in one request; approved within 24 hours by an Admin or Owner who is not the requester and never wrote or edited one of them (Regulated plan: a Compliance Lead); refused when nobody could approve, or when an answer changed since. Making an answer internal is immediate, by one Admin or Owner.",
+    "An answer copied from the library counts for the send only while that library answer is verified and unchanged, checked at submission and at approval, unless a person saved the text as their own (BP-036)."
   ],
   "deletion": [
     "No delete, archive or restore route for questionnaires, library answers or knowledge-base documents; records stay in ws_records (no DELETE grant, migration 0008) and files stay in private storage.",
@@ -240,6 +243,16 @@
       "event": "file.viewed / file.downloaded",
       "when": "WS2: an attachment is served by the server: viewed (PDF or picture inline, or an email, CSV or TXT preview) or downloaded; never when nothing was served",
       "fields": "actor (name and user id, or the masked visitor or vendor contact), server time, target '<surface> <record id> (record version <n>): <file name> [file <id>, sha256 <hash>]' and '(preview)' for a preview, IP <IP>"
+    },
+    {
+      "event": "questionnaire.questions.added / questionnaire.total.changed",
+      "when": "the customer's questions are added, or the total is corrected (BP-036)",
+      "fields": "actor, time, name, the question numbers, the old and new total and the drafts removed, IP <IP>"
+    },
+    {
+      "event": "answer.publication_requested / answer.published / answer.made_internal / answer.kept_internal (+ approval.q.publish.*)",
+      "when": "library answers are made public or internal (BP-039)",
+      "fields": "actor, time, answer ids and the start of each question, requester and approver, IP <IP>"
     }
   ],
   "edgeCases": [
@@ -271,7 +284,7 @@
   "specific": [
     {
       "q": "Who answers inbound questionnaires?",
-      "a": "Company Admins, Owners and Members (questionnaireWorkBlock). Answer next 10 drafts the next ten answers from the library and keeps each with its source; POST ws/questionnaires/:id/answers/:n changes one answer, typed or from the library. Everyone who drafts or changes an answer becomes an editor and can never review the send."
+      "a": "Company Admins, Owners and Members (questionnaireWorkBlock). Answer next 10 fills in the library answer to the same question for the next ten of the customer's questions and keeps each with its source; a similar one is only suggested (BP-036); POST ws/questionnaires/:id/answers/:n changes one answer, typed or from the library. Everyone who drafts or changes an answer becomes an editor and can never review the send."
     },
     {
       "q": "Who approves an answer set before it is sent?",
@@ -282,8 +295,8 @@
       "a": "No. The author and every editor are in the request's forbid list, the requester can never vote (lib/rules.ts approvalBlock), and the database trigger approval_vote_guard refuses such a vote again. Members cannot approve at all."
     },
     {
-      "q": "Who verifies library answers that feed the public chatbot?",
-      "a": "A Company Admin or Owner who neither wrote nor ever edited the answer (answerVerifyBlock). Any edit unverifies it again."
+      "q": "Who verifies library answers, and who makes them public?",
+      "a": "A Company Admin or Owner who neither wrote nor ever edited the answer (answerVerifyBlock). Any edit unverifies it again. Verifying never makes an answer public. That is a separate four-eyes request (q.publish, up to 50 answers, 24 h), approved by an Admin or Owner who did not ask for it and wrote or edited none of the answers; it publishes exactly the wording asked for. Answers verified before this rule count as internal (BP-039)."
     },
     {
       "q": "What does a Vendor-role member see here?",
@@ -373,7 +386,7 @@
         },
         {
           "file": "front-end/src/server/ws/questionnaires.ts",
-          "find": "questionnaires: (await t.list<Questionnaire>(\"questionnaire\")).filter((x) => questionnaireVisible(x.data, c.actor)).map((x) => qView(x.data, pending)).reverse(),",
+          "find": "questionnaires: (await t.list<Questionnaire>(\"questionnaire\")).filter((x) => questionnaireVisible(x.data, c.actor)).map((x) => qView(x.data, pending, lib)).reverse(),",
           "what": "admins and owners get every questionnaire; a Member only theirs (phase 4f)"
         }
       ]
@@ -493,9 +506,9 @@
         "billing": "N"
       },
       "notes": {
-        "admin": "A Complete (sent) questionnaire is locked. A verified library answer can be edited, which takes it off the chatbot until a different admin or owner verifies it again.",
-        "owner": "A Complete (sent) questionnaire is locked. A verified library answer can be edited, which takes it off the chatbot until a different admin or owner verifies it again.",
-        "employee": "A Complete (sent) questionnaire is locked. A verified library answer can be edited, which takes it off the chatbot until a different admin or owner verifies it again.",
+        "admin": "A Complete (sent) questionnaire is locked. A verified library answer can be edited, which unverifies it; a public one leaves the public page until it is verified again and, if its wording changed, published again.",
+        "owner": "A Complete (sent) questionnaire is locked. A verified library answer can be edited, which unverifies it; a public one leaves the public page until it is verified again and, if its wording changed, published again.",
+        "employee": "A Complete (sent) questionnaire is locked. A verified library answer can be edited, which unverifies it; a public one leaves the public page until it is verified again and, if its wording changed, published again.",
         "vendor": "Only after the customer reopens it with a note."
       },
       "sources": [
@@ -569,7 +582,7 @@
         },
         {
           "file": "front-end/src/server/ws/questionnaires.ts",
-          "find": "const g = questionnaireGate(list, q.total); const why = gateMessage(g); if (why) invalid(why);",
+          "find": "const g = gateOf(q, await libOf(t, q)); const why = gateMessage(g); if (why) invalid(why);",
           "what": "the send gate (item 10)"
         },
         {
@@ -980,7 +993,7 @@
       ]
     },
     {
-      "action": "Verify library answer (publishes to the Trust Center chatbot and FAQ)",
+      "action": "Verify library answer",
       "extra": true,
       "cells": {
         "super": "N",
@@ -1165,6 +1178,98 @@
       "extra": true
     },
     {
+      "action": "Make library answers public (second approval)",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "C",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N",
+        "billing": "N"
+      },
+      "notes": {
+        "admin": "Asks for 1 to 50 verified answers; a different Admin or Owner who wrote or edited none of them approves within 24 h (q.publish, BP-039).",
+        "owner": "As Company Admin."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/questionnaires.ts",
+          "find": "registerFourEyes(\"q.publish\", { mod: \"questionnaires\", apply: async (_d, t, a, by) => {",
+          "what": "applied by the second person, only the wording asked for"
+        },
+        {
+          "file": "front-end/src/lib/rulesWs.ts",
+          "find": "export const answerVisibilityBlock = (role: string) => roleBlock(role, \"choosing who sees a library answer\", \"admin\", \"owner\");",
+          "what": "admin or owner"
+        }
+      ],
+      "extra": true
+    },
+    {
+      "action": "Make a library answer internal",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "Y",
+        "owner": "Y",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N",
+        "billing": "N"
+      },
+      "notes": {
+        "admin": "At once; not while a request to make it public waits.",
+        "owner": "As Company Admin."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/questionnaires.ts",
+          "find": "if (recs.some((x) => publishing(pending, x.id))) invalid(PUBLISH_PENDING);",
+          "what": "not while a request waits"
+        }
+      ],
+      "extra": true
+    },
+    {
+      "action": "Add the customer's questions or correct the total",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "C",
+        "analyst": "N",
+        "employee": "C",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N",
+        "billing": "N"
+      },
+      "notes": {
+        "admin": "Not once sent or while a review waits; the person becomes an editor. The total goes down only when a lower one is typed, and the audit entry says how many drafts were removed (BP-036).",
+        "owner": "As Company Admin.",
+        "employee": "As Company Admin, on a questionnaire they wrote, edited or were assigned."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/questionnaires.ts",
+          "find": "const addQuestions = work(async (_d, t, rec, b) => {",
+          "what": "questionnaire work"
+        },
+        {
+          "file": "front-end/src/server/ws/questionnaires.ts",
+          "find": "const q = rec.data; await editable(t, q);",
+          "what": "not sent, no review pending"
+        }
+      ],
+      "extra": true
+    },
+    {
       "action": "View activity",
       "extra": true,
       "cells": {
@@ -1259,7 +1364,7 @@
       "evidence": [
         {
           "file": "front-end/src/server/ws/questionnaires.ts",
-          "find": "list.push(hit ? { n, q: asked || hit.data.q, a: hit.data.a, source: { kind: \"library\", id: hit.id, version: hit.version, verified: hit.data.verified }, at: t.now }",
+          "find": "for (let n = from; n <= to; n++) { const asked = q.questions![n - 1]; list.push({ n, q: asked, ...draftFor(asked, lib), at: t.now }); }",
           "what": "answers kept per question with the library answer and version they came from"
         },
         {
@@ -1300,7 +1405,7 @@
         },
         {
           "file": "front-end/src/features/questionnaires/QuestionnaireForms.tsx",
-          "find": "Saving a change unpublishes it until a different admin or owner verifies it again.",
+          "find": "Saving a change makes it unverified until a different admin or owner verifies it again.",
           "what": "a verified answer says so before saving"
         },
         {

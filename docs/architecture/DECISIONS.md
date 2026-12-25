@@ -39,7 +39,7 @@ Lists, counts and exports read a page at a time from the server instead of the f
 | 1 | GAP-071 (batch 9b): the auditor reads each entry of the shared period as it was written, and that text can name people (a member, an approver, the person acted for). Accepted: names only, never user ids | ShahidCS/Selvara#224, as merged: `src/server/ws/audits.ts` `readLog`; SOD_MATRIX section 3, CONTROLS LOG-11 |
 | 2 | GAP-071 (batch 9b): an entry is left out of the auditor's read when its text names another engagement's `AUD-` id. That text match is enough | ShahidCS/Selvara#224, as merged: `src/lib/rulesWs.ts` `namesOtherEngagement` |
 | 3 | GAP-064 (batch 9c): from an address a company trusts, a member and a non-member can get different answers at sign-in (the member skips the network block and the challenge step), and the per-person check can take a different time. Both accepted | ShahidCS/Selvara#225, as merged: `src/server/core.ts` `trustedFor`; SOD_MATRIX section 12, CONTROLS AUTH-07 |
-| 4 | GAP-072 (batch 9d): the defaults stand. Only Company Admins keep the RoPA register; a version is due for review 12 months after approval, with no reminders; an owner who leaves keeps their name on the activity; offboarding does not move RoPA ownership | ShahidCS/Selvara#226, as merged: `src/lib/ropaRegister.ts` (`ROPA_REVIEW_MONTHS`), `src/server/ws/ropa.ts`; SOD_MATRIX section 21, CONTROLS GOV-08 |
+| 4 | GAP-072 (batch 9d): the defaults stand. Only Company Admins keep the RoPA register; a version is due for review 12 months after approval, with no reminders; an owner who leaves keeps their name on the activity; offboarding does not move RoPA ownership (the last point is replaced by BP-019, 2026-12-25: offboarding prepares a draft that names the successor, and it needs the usual approval) | ShahidCS/Selvara#226, as merged: `src/lib/ropaRegister.ts` (`ROPA_REVIEW_MONTHS`), `src/server/ws/ropa.ts`; SOD_MATRIX section 21, CONTROLS GOV-08 |
 | 5 | GAP-022 (batch 2): an Owner keeps choosing which risk register snapshots are shared with an engagement; downloading one stays with Company Admins among management, and with the engagement's auditor | ShahidCS/Selvara#222, as merged: `src/lib/rulesWs.ts` `SNAPSHOT_READ` |
 
 ## Low findings batches 3a to 8 (owner decisions, 2026-12-04 to 2026-12-06)
@@ -53,7 +53,7 @@ Recorded after the code merged; each row cites the pull request that carries it.
 | 5 | GAP-031, GAP-033, GAP-034 (batch 5a): Accept only through the acceptance workflow; an acceptance past its date makes the risk Expired; the acceptance names who recorded it and their app role | ShahidCS/Selvara#234, as merged |
 | 6 | GAP-047 (batch 6a), "both": an open questionnaire can be cancelled (reason of 10+ characters, kept on record) and can be given another contact | ShahidCS/Selvara#236, as merged |
 | 7 | GAP-020 (batch 6b): a Company Admin can name another approver for an Approved policy version, with a reason. The new approver is never the admin making the change, an author, the last editor, the policy owner or the submitter; the approval itself stays as given | ShahidCS/Selvara#237, as merged |
-| 8 | GAP-052 (batch 7a): the library answer drawer has Edit; saving a verified answer unpublishes it from the public chatbot until a different admin or owner verifies it again | ShahidCS/Selvara#238, as merged |
+| 8 | GAP-052 (batch 7a): the library answer drawer has Edit; saving a verified answer unpublishes it from the public chatbot until a different admin or owner verifies it again (since BP-039, 2026-12-25, verifying alone never makes an answer public: decision 9 of that day) | ShahidCS/Selvara#238, as merged |
 | 9 | GAP-062 (batch 7a): members who subscribe to Trust Center updates get an in-app notice when a document's publication is approved, and can unsubscribe | ShahidCS/Selvara#238, as merged |
 | 10 | GAP-092 (batch 7b): the company's email domains are only those a Company Admin asked to verify and a different Company Admin approved (four-eyes `report.domain`, 24 hours, at most 20, never a public mail provider); removing one is immediate, with a reason | ShahidCS/Selvara#239, as merged |
 | 11 | GAP-070 (batch 8), approved 2026-12-06: erasing a person redacts the entries they acted in, anywhere, and otherwise only entries that name them as a whole word, in the companies they belonged to (any status) or were invited to and in the platform log. A letter, digit or underscore, or a ".", "+" or "-" joined to one, counts as part of the word | ShahidCS/Selvara#240, as merged: `audit_redact_person` (migration 0031) |
@@ -143,12 +143,37 @@ What was built is in the [changelog](../../CHANGELOG.md). The SoD readings are d
 | # | Decision | Implementation |
 |---|---|---|
 | 3 | Once an engagement's populations are frozen, what it shares is closed to management until the engagement is complete: nothing is withdrawn and nothing added, risk register snapshots included. A control it holds is released only when the engagement completes | BP-002: `frozenShareBlock`, `frozenItems` |
-| 4 | Evidence an auditor asked for through an evidence request may still be added after the freeze, and reviewed, and submitted again once returned, until it is accepted. Then it is locked like the rest | BP-002: `erAuditorAsked`, `openAfterFreeze` |
+| 4 | Evidence an auditor asked for through an evidence request may still be added after the freeze, and reviewed, and submitted again once returned, until it is accepted. Then it is locked like the rest. Amended the same day by decision 7 below: the same holds for evidence shared before the freeze that was never accepted, and the auditor sees either only once it is accepted | BP-002: `erAuditorAsked`, `openAfterFreeze`; BP-013: `server/ws/audits.ts` |
 | 5 | On the Regulated plan a Compliance Lead, whatever their company role, decides the programme requests that ask for a Company Admin, so that none is left with nobody who can decide it; from My Work when their role does not open the module, seeing only the request and the facts of its record | BP-003: `decidesByDuty` in `lib/duties.ts`, `server/ws/requestFacts.ts`; SOD_MATRIX section 25 |
 | 6 | An integration whose checks cover a control that an audit holds frozen cannot be disconnected until that audit is complete. Accepted trade-off: to stop the reading at once, access is removed on the provider's side, and the stored key stays, encrypted, until the integration can be disconnected | BP-005: the disconnect route in `server/ws/integrations.ts` |
 
+## Follow-up fixes BP-013 to BP-039 (2026-12-25)
+
+What was built is in the [changelog](../../CHANGELOG.md). The SoD and retention readings are drafts for qualified compliance review.
+
+**Decided by the owner, 2026-12-25** (numbering continues from the section above)
+
+| # | Decision | Implementation |
+|---|---|---|
+| 7 | An auditor sees evidence **after an internal reviewer accepts it**, and only the accepted version. This replaces the part of decision B of the evidence requests (phase 4c follow-up) that shared evidence with the engagement when it was submitted | BP-013: `server/ws/evidence.ts`, `server/ws/evidenceRequests.ts`, `server/ws/audits.ts`; SOD_MATRIX sections 20 and 40 |
+| 8 | **Risk Analysts assess vendors and do not approve them.** They send questionnaires and record findings and assessments. Whoever assessed a vendor does not approve that vendor's onboarding gate. The change to the protected role files was approved for this | BP-027: `vendorAssessBlock` in `lib/rulesWs.ts`, `server/ws/vendors.ts`, `data/roles.json` |
+| 9 | Verifying a library answer does not make it public. **Answers that were already verified are internal until confirmed** by a separate request that a second person approves | BP-039: `q.publish` in `server/ws/questionnaires.ts` |
+| 10 | New fields and buttons are **built from the existing components and shown as screenshots before the pull request**, instead of mock-ups first | The screens of BP-013 to BP-039 |
+
+**Proposed, owner to confirm** (chosen while building; in force as described until the owner decides)
+
+| # | Choice | Where |
+|---|---|---|
+| P1 | Ending the record of a broken audit chain needs two elevated platform super admins, a reason and a ticket | BP-032: `platform-audit-chain-clear` in `server/admin8.ts`; migration 0048 |
+| P2 | Withdrawing an approved NDA version that has not started takes one admin or owner, with a reason: the version in force stays | BP-035: `withdrawNda` in `server/ws/trust.ts` |
+| P3 | NDA acceptance records are kept 84 months from the acceptance, never less than 60 | BP-037: `lib/retention.ts`, migration 0049; [DATA_RETENTION.md](../security/DATA_RETENTION.md) |
+| P4 | People who use single sign-on may set up their confirmation by adding a first authenticator app within 5 minutes of signing in, when the company trusts the identity provider's second factor | BP-029: `server/core.ts` |
+| P5 | On the Regulated plan, a Risk Analyst who also holds the Compliance Lead duty can approve vendors they did not assess | BP-027 with BP-003: `decidesByDuty` in `lib/duties.ts` |
+| P6 | The period of the raw audit log that a Company Admin shares with an auditor still shows entries about evidence that is not accepted | BP-013 with GAP-071: `server/ws/audits.ts` |
+
 ## Still open (need an owner answer)
-Nothing at the moment.
+- The six choices P1 to P6 above.
+- How long the address and end date of a departed contractor are kept for the leavers check (BP-017; DATA_RETENTION.md section 2).
 
 ## Backend (cannot be solved in the front-end)
 Design for the server foundation (tenants, isolation, server-side rules, approvals, audit), with the decisions it needs: [BACKEND_FOUNDATION.md](BACKEND_FOUNDATION.md) (design accepted by the owner on 2026-11-18, all six decisions as recommended; security and compliance review pending).

@@ -25,6 +25,7 @@ Administration of the company's Trust Center: documents and their files, which p
 **Access request** (owned by the requester (whoId or address))
 
 - id TR-n
+- full name, company and relationship as the visitor stated them (BP-038; "Not given" on earlier requests)
 - requester address and member id (none for a public visitor)
 - company label (from the email domain)
 - resource "Documents under NDA"
@@ -57,6 +58,15 @@ Administration of the company's Trust Center: documents and their files, which p
 - subscriber
 - viewer activity
 - public-page change history
+
+**NDA acceptance record** (owned by the company; never changed or removed by a person (BP-037, migration 0049); kept for the retention period of the kind nda)
+
+- id NA-n
+- account
+- signer's address, stated name and company
+- NDA version and its SHA-256
+- time, network address, basis
+- when the acceptance lapses
 
 ## 3. Lifecycle states
 
@@ -114,8 +124,8 @@ stateDiagram-v2
 2. To make a document public, an **Admin or Owner** requests it → a different **Admin or Owner** who did not last edit it approves with a reason within 24 h → Public; subscribers of the public page are emailed.
 3. **Admin or Owner** chooses which sections outsiders see (immediate; showing the live control status needs a second Admin or Owner) and asks to turn the anonymous page on (a second Admin or Owner approves).
 4. A **Trust Center Visitor or Vendor Contact** member, or a verified visitor of the public page, asks for "Documents under NDA" with a reason → an **Admin or Owner** who is not the requester chooses which documents under NDA to grant and approves, or denies → the requester is told (in-app for members, email for visitors).
-5. The requester accepts the NDA for themselves → views or downloads the granted documents through the server (audited when served, WS2).
-6. **Admin or Owner** revokes an account with a reason, blocks or unblocks domains, switches the chatbot, reads the chat log, viewer activity and history.
+5. The requester accepts the NDA for themselves → the acceptance is kept as its own record and a copy of the terms is emailed to them (BP-037) → views or downloads the granted documents through the server (audited when served, WS2).
+6. **Admin or Owner** revokes an account, one viewer or one document of a viewer with a reason, blocks or unblocks domains, switches the chatbot, reads the chat log, viewer activity and history.
 
 ## 5. Permissions
 
@@ -146,18 +156,23 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | Block or unblock a domain * | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Block: immediate. Unblock: reason of 10+ characters, and that person can then never approve the domain's requests. · Control, Policy & Risk Owner: Block: immediate. Unblock: reason of 10+ characters, and that person can then never approve the domain's requests. |
 | Turn the anonymous public page on or off * | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: On: a four-eyes request a different Admin or Owner approves; off: immediate. · Control, Policy & Risk Owner: On: a four-eyes request a different Admin or Owner approves; off: immediate. |
 | Show or hide page sections * | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Immediate, except showing the live control status, which a different Admin or Owner approves. · Control, Policy & Risk Owner: Immediate, except showing the live control status, which a different Admin or Owner approves. |
-| Switch the chatbot * | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Immediate; answers come only from verified library answers. · Control, Policy & Risk Owner: Immediate; answers come only from verified library answers. |
+| Switch the chatbot * | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Immediate; answers come only from library answers made public, and none while the FAQ section is hidden. · Control, Policy & Risk Owner: Immediate; answers come only from library answers made public, and none while the FAQ section is hidden. |
 | Mark a document highly sensitive * | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Marks or unmarks a document under NDA as highly sensitive (audited, one admin or owner). On the Regulated plan people outside the company can then view it, stamped, but not download it. · Control, Policy & Risk Owner: Marks or unmarks a document under NDA as highly sensitive (audited, one admin or owner). On the Regulated plan people outside the company can then view it, stamped, but not download it. |
-| Publish a new NDA version * | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Publishes a new version of the company's NDA (200 to 20,000 characters, audited). Every acceptance of an earlier version stops opening documents until the person accepts the new one; earlier versions are kept. · Control, Policy & Risk Owner: Publishes a new version of the company's NDA (200 to 20,000 characters, audited). Every acceptance of an earlier version stops opening documents until the person accepts the new one; earlier versions are kept. |
+| Publish a new NDA version * | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Asks for a new version of the company's NDA (200 to 20,000 characters, audited); a different Admin or Owner approves it (trust.nda, 24 h, BP-035). It starts when approved or on its start date. By default every acceptance of an earlier version then stops opening documents until the person accepts the new one; the request may say that current acceptances stay valid. Earlier versions are kept. · Control, Policy & Risk Owner: Asks for a new version of the company's NDA (200 to 20,000 characters, audited); a different Admin or Owner approves it (trust.nda, 24 h, BP-035). It starts when approved or on its start date. By default every acceptance of an earlier version then stops opening documents until the person accepts the new one; the request may say that current acceptances stay valid. Earlier versions are kept. |
 | Request documents under NDA * | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | Company Admin: Possible through the preview (no role check on this route); another Admin or Owner must approve it. · Control, Policy & Risk Owner: Possible through the preview (no role check on this route); another Admin or Owner must approve it. · Vendor Contact: Documents section published; reason of 10+ characters; 3 an hour; one pending; 200 pending overall; names no document. · Trust Center Visitor: Documents section published; reason of 10+ characters; 3 an hour; one pending; 200 pending overall; names no document. |
 | Accept the NDA * | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | Company Admin: Only if another Admin or Owner approved a request of theirs (no role check on this route). · Control, Policy & Risk Owner: Only if another Admin or Owner approved a request of theirs (no role check on this route). · Vendor Contact: Only as a person on an active account, for themselves. · Trust Center Visitor: Only as a person on an active account, for themselves. |
 | Subscribe to updates * | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ✅ | ✅ | ❌ | Company Admin: An in-app notice each time a document is made public, while the page shows documents (GAP-062); unsubscribe on the same page. · Control, Policy & Risk Owner: An in-app notice each time a document is made public, while the page shows documents (GAP-062); unsubscribe on the same page. · Vendor Contact: An in-app notice each time a document is made public, while the page shows documents (GAP-062); unsubscribe on the same page. · Trust Center Visitor: An in-app notice each time a document is made public, while the page shows documents (GAP-062); unsubscribe on the same page. |
-| Ask the chatbot * | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ✅ | ✅ | ❌ | Company Admin: 20 questions an hour per member; answered only from verified answers, otherwise passed to the security team (the chat log). · Control, Policy & Risk Owner: 20 questions an hour per member; answered only from verified answers, otherwise passed to the security team (the chat log). · Vendor Contact: 20 questions an hour per member; answered only from verified answers, otherwise passed to the security team (the chat log). · Trust Center Visitor: 20 questions an hour per member; answered only from verified answers, otherwise passed to the security team (the chat log). |
+| Ask the chatbot * | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ✅ | ✅ | ❌ | Company Admin: 20 questions an hour per member; answered only from library answers made public, otherwise passed to the security team (the chat log). · Control, Policy & Risk Owner: 20 questions an hour per member; answered only from library answers made public, otherwise passed to the security team (the chat log). · Vendor Contact: 20 questions an hour per member; answered only from library answers made public, otherwise passed to the security team (the chat log). · Trust Center Visitor: 20 questions an hour per member; answered only from library answers made public, otherwise passed to the security team (the chat log). |
 | Preview the public page * | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Shows what someone without access sees. · Control, Policy & Risk Owner: Shows what someone without access sees. |
 | Withdraw a four-eyes request * | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Only their own pending request. · Control, Policy & Risk Owner: Only their own pending request. |
 | Open documents, request, accept the NDA or ask while the company is closing * | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Read only during the export window: opening and previewing documents still work; every change is refused (core.ts). · Control, Policy & Risk Owner: Read only during the export window: opening and previewing documents still work; every change is refused (core.ts). · Trust Center Visitor: Refused with "not available" during the closure's export window. |
 | View attachment * | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | Company Admin: Any document with a file: PDF drawn in the viewer, email, CSV and TXT as text previews, Office files: no preview. Audited file.viewed. · Control, Policy & Risk Owner: Same as admin. · Vendor Contact: Public documents while the documents section is published; documents under NDA only once granted to them (per person) and after accepting the NDA themselves (404 when not granted, 403 before the NDA). · Trust Center Visitor: Public documents while the documents section is published; documents under NDA only once granted to them (per person) and after accepting the NDA themselves (404 when not granted, 403 before the NDA). |
 | Download attachment * | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | Company Admin: The file's bytes as an attachment from the server; audited file.downloaded. · Control, Policy & Risk Owner: Same as admin. · Vendor Contact: Public documents while the documents section is published; documents under NDA only once granted to them (per person) and after accepting the NDA themselves (404 when not granted, 403 before the NDA). · Trust Center Visitor: Public documents while the documents section is published; documents under NDA only once granted to them (per person) and after accepting the NDA themselves (404 when not granted, 403 before the NDA). |
+| Withdraw an approved NDA version that has not started * | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Reason of 10+ characters; the version in force stays; whoever asked for and approved it is told (BP-035). · Control, Policy & Risk Owner: As Company Admin. |
+| Revoke one viewer * | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Reason of 10+ characters; at once; a visitor's sessions end; colleagues on the account keep theirs (BP-034). · Control, Policy & Risk Owner: As Company Admin. |
+| Take back one document from a viewer * | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Reason of 10+ characters; at once; the viewer keeps the others (BP-034). · Control, Policy & Risk Owner: As Company Admin. |
+| Read and export NDA acceptance records * | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: On the account, or all of them; the export asks for a fresh confirmation by default and is audited as data.exported (BP-037). · Control, Policy & Risk Owner: As Company Admin. |
+| Set the privacy notice link * | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: The company's own privacy notice (https), shown beside the public request form (BP-022). · Control, Policy & Risk Owner: Refused: a Company Admin's decision. |
 | View activity * | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Platform staff are refused by every workspace route (no company in the session). · Platform Support: Platform staff are refused by every workspace route (no company in the session). · Vendor Contact: Members outside administration see the public page only: 403. · Trust Center Visitor: Members outside administration see the public page only: 403. |
 
 ## 6. Approval and segregation of duties
@@ -167,7 +182,9 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 - Approving access: an Admin or Owner who is not the requester (member id, or their own address for a public request), never for an address of any company member through the public page, never by the person who unblocked the requester's domain, never for a blocked domain (the refusal is audited). One approver. The approver must choose at least one document under NDA; approval never marks an NDA signed.
 - Denying access, revoking an account, blocking a domain, switching the chatbot and publishing as On request, NDA: one Admin or Owner, immediate. Unblocking needs a reason of 10+ characters.
 - Each viewer accepts the NDA for themselves; it never covers a colleague.
-- On the Regulated plan the four-eyes requests of this module (publishing a document, the public page, the live control status) may be decided by a Compliance Lead, whatever their company role, under the same people rules; an Owner still may. They decide it in My Work when their role does not open this module, where they see only the request and the facts of its record. A Company Admin without the duty decides none of them (BP-003, SOD_MATRIX section 25).
+- On the Regulated plan the four-eyes requests of this module (publishing a document, the public page, the live control status, a new NDA version) may be decided by a Compliance Lead, whatever their company role, under the same people rules; an Owner still may. They decide it in My Work when their role does not open this module, where they see only the request and the facts of its record. A Company Admin without the duty decides none of them (BP-003, SOD_MATRIX section 25).
+- A new version of the company's NDA is four-eyes (trust.nda, 24 h): a different Admin or Owner approves it. It starts when approved or on its start date, and the request says whether current viewers must accept again. An approved version that has not started is withdrawn at once by one Admin or Owner with a reason (BP-035; draft for compliance review).
+- Revoking one viewer, or taking back one document from them, is one Admin or Owner with a reason, at once; colleagues keep theirs, and giving access back is a new request (BP-034).
 
 ## 7. Delete and retention
 
@@ -186,6 +203,8 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | A four-eyes request (publish, public page, control status) is approved or rejected | its requester | in-app |
 | A new access request or a four-eyes request arrives | admins and owners | none (pending list, approvals panel and the bell's approvals list) |
 | A document's publication is approved and committed (GAP-062) | members who subscribed in the workspace (while the page shows documents) | in-app (opens the Trust Center) |
+| A viewer is revoked, or a document is taken back from them | the viewer, without the reason | email (and in-app for members) |
+| A new NDA version that current viewers must accept takes effect; an approved version is withdrawn or replaced | the viewers who must accept again, once; whoever asked for and approved the version | email; in-app |
 
 ## 9. Audit log events
 
@@ -202,6 +221,7 @@ Every entry is written to the company's (or, in the Admin Console, the platform'
 | trust.nda.accepted / trust.subscribed / trust.unsubscribed / trust.question.asked | member actions | actor, time, company or first 60 characters of the question, IP &lt;IP&gt; |
 | approval.trust.&lt;kind&gt;.* and trust.&lt;kind&gt;.applied, file.refused | four-eyes steps and refused uploads | actor, time, title, request id, reason or threat, IP &lt;IP&gt; |
 | trust.updates.members_told | a document made public with member subscribers (GAP-062) | System, time, document name and the number of members told (never who) |
+| trust.nda.version.requested / .scheduled / .published / .withdrawn, trust.viewer.revoked, trust.viewer.document_removed, trust.privacy_link.changed | NDA versions, one viewer's access, the privacy notice link (BP-022, BP-034, BP-035) | actor, time, version and SHA-256 or masked address and documents, reason, IP &lt;IP&gt; |
 
 ## 10. Edge cases
 
@@ -217,7 +237,7 @@ Every entry is written to the company's (or, in the Admin Console, the platform'
 
 **Who publishes content, and does publishing need a second person?**
 
-Company Admins and Owners. A document published as "On request, NDA" is listed at once (outsiders see only a count). Making a document Public needs a second Admin or Owner who is not the requester and not the document's last editor (four-eyes trust.publish, 24 h); a new file on a public document sends it back to NDA until approved again; making private is immediate. Sections: hiding or showing FAQ, sub-processors, updates and documents is immediate by one person; showing the live control status needs a second Admin or Owner. Turning the anonymous public page on needs a second Admin or Owner; off is immediate. FAQ and chatbot answers come only from library answers verified by an Admin or Owner who did not write or edit them (Questionnaires).
+Company Admins and Owners. A document published as "On request, NDA" is listed at once (outsiders see only a count). Making a document Public needs a second Admin or Owner who is not the requester and not the document's last editor (four-eyes trust.publish, 24 h); a new file on a public document sends it back to NDA until approved again; making private is immediate. Sections: hiding or showing FAQ, sub-processors, updates and documents is immediate by one person; showing the live control status needs a second Admin or Owner. Turning the anonymous public page on needs a second Admin or Owner; off is immediate. FAQ and chatbot answers come only from library answers made public with a second approval (Questionnaires, BP-039), and none while the FAQ section is hidden.
 
 **Gated document access requests: who can ask and how?**
 
@@ -229,7 +249,7 @@ One Company Admin or Owner who is not the requester, not the person who unblocke
 
 **What can the public see without verifying?**
 
-Only when the anonymous page is on (Public Trust Center module): the company name and the sections the company publishes (verified FAQ answers, approved sub-processors, recent public documents, the live control status by domain if a second admin approved it, documents: public ones named and openable, ones under NDA only counted) and the chatbot.
+Only when the anonymous page is on (Public Trust Center module): the company name and the sections the company publishes (FAQ answers made public, approved sub-processors, recent public documents, the live control status by domain if a second admin approved it, documents: public ones named and openable, ones under NDA only counted) and the chatbot.
 
 **What can a verified visitor do?**
 

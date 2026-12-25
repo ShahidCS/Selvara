@@ -5,7 +5,7 @@
   "routes": [
     "/ws/people"
   ],
-  "purpose": "The company's workforce: its active members (with MFA enrolment from the authentication service and their access grants) and contractors added by an admin or owner. It is where a member's MFA reset is requested and approved and where people are offboarded. Device posture is shown as 'Not connected' until a device integration exists.",
+  "purpose": "The company's workforce: its active members (with MFA enrolment from the authentication service and their access grants) and contractors added by an admin or owner, each with a work email, a company, an internal sponsor and an end date (BP-017). It is where a member's MFA reset is requested and approved and where people are offboarded. Device posture is shown as 'Not connected' until a device integration exists.",
   "objects": [
     {
       "name": "Member (read-only here)",
@@ -25,6 +25,10 @@
         "name (required, 100)",
         "role",
         "department",
+        "work email (required, one per person)",
+        "company, typed or a vendor (required)",
+        "sponsor, an active internal member (required)",
+        "end date, today or later (required)",
         "added by, added at"
       ],
       "ownedBy": "the admin or owner who added it"
@@ -63,7 +67,15 @@
     },
     {
       "name": "Offboarded",
-      "meaning": "Membership Removed (row kept), sessions ended, grants revoked, pending requests denied, delegations ended, controls, policies, risks, risk treatment actions, issues and AI systems transferred; contractor record removed (soft)."
+      "meaning": "Membership Removed (row kept), sessions ended, grants revoked, pending requests denied, delegations ended, controls, policies, risks, risk treatment actions, issues, AI systems, RoPA activities, evidence requests, audit request items, evidence reviews and sponsored contractors transferred; contractor record removed (soft)."
+    },
+    {
+      "name": "Details missing / Ended, still active",
+      "meaning": "A contractor added before their details were asked for, or one whose end date has passed and who was not offboarded (BP-017). Nobody is removed automatically."
+    },
+    {
+      "name": "Suspended",
+      "meaning": "A member whose access a Company Admin stopped in Team (BP-028): still listed, still holding their work. The reason is shown to Company Admins only."
     }
   ],
   "transitions": [
@@ -112,8 +124,8 @@
   ],
   "steps": [
     "**Company Admin** confirms their password, checks identity three ways, enters reason and ticket and names an approver → the request (24 h) is logged and the named approver is told",
-    "**Named approver** (or their live delegate), with password re-confirmed, approves with a reason → for a privileged member a second admin or owner must also approve → MFA factors, passkeys (not a platform super admin's) and recovery codes are removed, every session ends, the member is told in-app and by email",
-    "**Company Admin or Owner** offboards a person, choosing an admin or owner to receive owned controls, policies, risks, risk treatment actions, issues and AI systems → immediate for a non-privileged person; otherwise a second admin or owner approves within 72 h"
+    "**Named approver** (or their live delegate), approves with a reason and a fresh confirmation (BP-029) → for a privileged member a second admin or owner must also approve → MFA factors, passkeys (not a platform super admin's) and recovery codes are removed, every session ends, the member is told in-app and by email",
+    "**Company Admin or Owner** offboards a person, after reading what the person holds now, and chooses an admin or owner to receive it → immediate for a non-privileged person; otherwise a second admin or owner approves within 72 h"
   ],
   "sod": [
     "MFA reset: requester is an admin, never for themselves; approver is a different admin or owner, never the subject; the named approver (or delegate) must decide; two approvers for a privileged member with the named one among them; one vote per person; reason; step-up on approval; database refuses a vote by the requester or subject.",
@@ -144,6 +156,16 @@
       "trigger": "Offboarding requested or decided",
       "recipients": "none (the request appears in the module's approvals list)",
       "channel": "none"
+    },
+    {
+      "trigger": "A contractor's end date is 14 days away, or today (daily job 25)",
+      "recipients": "the sponsor",
+      "channel": "in-app"
+    },
+    {
+      "trigger": "A contractor is still active after the end date (daily job 25)",
+      "recipients": "the sponsor and the company admins",
+      "channel": "in-app"
     }
   ],
   "auditEvents": [
@@ -161,12 +183,17 @@
       "event": "person.offboard.requested, person.offboarded, member.removed, access.revoked, access.request.denied, delegation.revoked",
       "when": "offboarding",
       "fields": "actor, time, person, transfer-to, counts of grants, requests, controls, policies, risks, risk treatment actions, issues and AI systems"
+    },
+    {
+      "event": "contractor.updated, contractor.end.reminder, contractor.end.passed",
+      "when": "details completed or changed; end-date notices (BP-017)",
+      "fields": "actor (System for the notices), time, name, the details or the end date and sponsor, IP <IP>"
     }
   ],
   "edgeCases": [
     {
       "case": "Owner leaves the company",
-      "behaviour": "Offboarding moves the leaver's controls, policies, risks (not closed ones), open risk treatment actions, open issues and AI systems (not archived) to the chosen admin or owner in the same unit of work (GAP-037)."
+      "behaviour": "Offboarding moves the leaver's controls, policies, risks (not closed ones), open risk treatment actions, open issues and AI systems (not archived) to the chosen admin or owner in the same unit of work (GAP-037), and also RoPA activities (as a draft owner change that still needs approval), open evidence requests, open audit request items, evidence waiting for their review and the contractors they sponsor (BP-019)."
     },
     {
       "case": "Role downgraded mid-workflow",
@@ -188,15 +215,15 @@
   "specific": [
     {
       "q": "What is recorded?",
-      "a": "Active members (name, company role, MFA enrolment from the authentication service, access grants) and contractors (name, role, department, who added them and when). Device posture is 'Not connected' (no device source yet). MFA reset and offboarding requests are four-eyes requests in the approvals table."
+      "a": "Active members (name, company role, MFA enrolment from the authentication service, access grants) and contractors (name, role, department, work email, company, sponsor, end date, who added them and when). Device posture is 'Not connected' (no device source yet). MFA reset and offboarding requests are four-eyes requests in the approvals table."
     },
     {
       "q": "Who edits?",
-      "a": "No one edits a person here (member roles change in Team). Company Admins and Owners add contractors and offboard; only Company Admins request a member MFA reset."
+      "a": "A member is not edited here (member roles change in Team). Company Admins and Owners add contractors, complete or change their details, and offboard; only Company Admins request a member MFA reset."
     },
     {
       "q": "Any approval?",
-      "a": "MFA reset: named approver (another admin or owner, or their delegate), two approvers for a privileged member, 24 h, step-up on approval. Offboarding a privileged person: a second admin or owner, 72 h, step-up. Offboarding a non-privileged person and adding contractors need no approval."
+      "a": "MFA reset: named approver (another admin or owner, or their delegate), two approvers for a privileged member, 24 h. Offboarding a privileged person: a second admin or owner, 72 h. Approving either asks for a fresh confirmation bound to that request (BP-029). Offboarding a non-privileged person and adding contractors need no approval."
     }
   ],
   "demoDifferences": [
@@ -284,7 +311,7 @@
         "billing": "N"
       },
       "notes": {
-        "admin": "Add a contractor (name, role, department). Members join through Team, not here."
+        "admin": "Add a contractor (name, role, department, work email, company, sponsor, end date). Members join through Team, not here."
       },
       "sources": [
         {
@@ -297,23 +324,31 @@
     {
       "action": "Edit",
       "cells": {
-        "super": "NI",
-        "support": "NI",
-        "admin": "NI",
-        "owner": "NI",
-        "analyst": "NI",
-        "employee": "NI",
-        "auditor": "NI",
-        "vendor": "NI",
-        "viewer": "NI",
-        "billing": "NI"
+        "super": "N",
+        "support": "N",
+        "admin": "Y",
+        "owner": "Y",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N",
+        "billing": "N"
       },
-      "notes": {},
+      "notes": {
+        "admin": "A contractor's details only: work email, company, sponsor and end date (BP-017). A member's role changes in Team.",
+        "owner": "As Company Admin."
+      },
       "sources": [
         {
           "file": "front-end/src/server/ws/people.ts",
-          "find": "return { \"GET ws/data/people\": data, \"POST ws/people/contractors\": addContractor",
-          "what": "route table: no edit route"
+          "find": "refuse(roleBlock(c.actor.role, \"changing a contractor's details\", \"admin\", \"owner\"));",
+          "what": "admin or owner"
+        },
+        {
+          "file": "front-end/src/server/ws/people.ts",
+          "find": "await t.audit(\"contractor.updated\",",
+          "what": "audited"
         }
       ]
     },
@@ -409,7 +444,7 @@
         "billing": "N"
       },
       "notes": {
-        "admin": "Not the requester or the subject; one vote each; reason of 10+ characters; password re-confirmed. MFA reset: the named approver or their live delegate decides; a privileged member needs two approvers including the named one. Offboarding: any other admin or owner.",
+        "admin": "Not the requester or the subject; one vote each; reason of 10+ characters; a passkey, or the password and an unused authenticator code, for that one request (BP-029). MFA reset: the named approver or their live delegate decides; a privileged member needs two approvers including the named one. Offboarding: any other admin or owner.",
         "owner": "As Company Admin."
       },
       "sources": [
@@ -420,8 +455,8 @@
         },
         {
           "file": "front-end/src/server/ws/flow.ts",
-          "find": "if (decision === \"approve\" && a.kind !== \"access-request\") await stepUp(d, c);",
-          "what": "step-up on approval"
+          "find": "if (decision === \"approve\") await approvalStepUp(d, r, c, a); // BP-029: once every rule passed",
+          "what": "a fresh confirmation bound to this request (BP-029)"
         },
         {
           "file": "front-end/src/server/ws/flow.ts",
@@ -807,7 +842,7 @@
         "billing": "N"
       },
       "notes": {
-        "admin": "Immediate for a non-privileged person; a privileged person (admin/owner role or Admin-level grant) needs a second admin or owner within 72 h. The leaver's pending access requests are denied and any second approval still waiting on them is closed, so it cannot grant access later. Owned controls, policies, risks, open risk treatment actions, open issues and AI systems move to the chosen admin or owner in the same unit of work, counted in person.offboarded (GAP-037).",
+        "admin": "Immediate for a non-privileged person; a privileged person (admin/owner role or Admin-level grant) needs a second admin or owner within 72 h. The leaver's pending access requests are denied and any second approval still waiting on them is closed, so it cannot grant access later. What they own or were asked to do moves to the chosen admin or owner in the same unit of work, counted in person.offboarded (GAP-037, BP-019). A suspended member can be offboarded.",
         "owner": "As Company Admin."
       },
       "sources": [
@@ -857,6 +892,38 @@
           "file": "front-end/src/server/ws/flow.ts",
           "find": "if (a.requestedBy !== me.id) refuse(\"Only the requester can withdraw a request.\");",
           "what": "requester only"
+        }
+      ],
+      "extra": true
+    },
+    {
+      "action": "See what a person holds before offboarding",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "Y",
+        "owner": "Y",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N",
+        "billing": "N"
+      },
+      "notes": {
+        "admin": "Counts per kind, shown in the Offboard dialog (BP-019).",
+        "owner": "As Company Admin."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/people.ts",
+          "find": "\"GET ws/people/:id/offboard\": offboardPreview",
+          "what": "the route"
+        },
+        {
+          "file": "front-end/src/server/ws/people.ts",
+          "find": "const offboardPreview = wsRoute(h, \"people\", async (d, r, c) => {",
+          "what": "admin or owner"
         }
       ],
       "extra": true
@@ -923,7 +990,7 @@
         },
         {
           "file": "front-end/src/features/people/OffboardForm.tsx",
-          "find": "ownership of controls, policies, risks, risk treatment actions, issues and AI systems is transferred",
+          "find": "what they own or were asked to do goes to the person you choose in the same step.",
           "what": "UI states the scope"
         },
         {
@@ -990,7 +1057,7 @@
         },
         {
           "file": "front-end/src/features/people/PersonDetail.tsx",
-          "find": "disabled={!!roleWhy || !p.mfa || !!self}",
+          "find": "disabled={!!roleWhy || !canReset || !!self}",
           "what": "person page"
         },
         {

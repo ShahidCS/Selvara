@@ -37,3 +37,5 @@ See `docs/guides/checklist/elevation.md` (standing access vs elevation, support 
 ## Scheduled jobs (BP-011, production)
 * Platform Security has a **Scheduled jobs** card (`GET admin/jobs`; Support and Super Admin, read only): Completed, Failed jobs, Late (the daily jobs last completed 26 hours ago or more) or Never run, when the last run and the last daily jobs completed, and the failed jobs with counts. Never a company or a record.
 * A run with a failed job is told to every active super admin by email and in the app. `GET system/jobs` gives an outside monitor the same result in one word.
+
+* **Broken audit chain (BP-032)**: the daily check verifies every audit chain; one found broken is listed here with the entry number, and the job fails on every run until its repair is recorded. After investigating, an elevated super admin chooses **Record repair** (reason of 15+ characters and a ticket) and a second one approves it in Customers, Platform requests, within 24 hours. The next run verifies the whole chain again.

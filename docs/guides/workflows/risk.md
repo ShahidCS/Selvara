@@ -63,12 +63,12 @@ The company's information security risk register on the ISO/IEC 27005 method: ea
 |---|---|
 | Open / Draft | New or returned risk; can be scored, mapped, given actions, submitted, accepted or closed. |
 | In review / Submitted | Waiting for a company admin to approve or request changes; acceptance and closing are blocked. |
-| Open / Approved | Review approved; edits are still possible and do not reset the review. |
+| Open / Approved | Review approved. A material change (title, description, category, treatment, scores, mapped controls, actions, owner) returns it to Draft. |
 | Open / Changes requested | Returned with a note; can be resubmitted. |
 | Awaiting evidence verification | A Board-approved acceptance (residual above 15) recorded by an admin; not effective until a second person verifies the evidence (72 h). |
 | Accepted | Acceptance in force until its expiry date (inclusive). |
 | Expired | The acceptance ran out (GAP-033): recorded once by the system, the owner told, a My Work item added. Counts as open; accepted again (the expired acceptance is kept as invalidated) or reopened; not submitted or closed as it stands. |
-| Closed | Final; no reopen route. Still editable through the edit routes. |
+| Closed | Final; no reopen route, and it cannot be edited (GAP-030). |
 
 ```mermaid
 stateDiagram-v2
@@ -102,7 +102,7 @@ stateDiagram-v2
 | From | To | Action | Who can do it |
 |---|---|---|---|
 | (none) | Open / Draft | Create, import (new rows) or raise from an AI signal | Company Admin, Owner or Risk Analyst (AI signals: an admin or owner) |
-| Open / Draft or Changes requested | In review / Submitted | Submit for review | Company Admin, Owner or Risk Analyst (at least one mapped control) |
+| Open / Draft or Changes requested | In review / Submitted | Submit for review | Company Admin, Owner or Risk Analyst (at least one mapped control in use) |
 | In review / Submitted | Open / Approved | Approve | Company Admin who is not the last editor or submitter |
 | In review / Submitted | Open / Changes requested | Request changes (note) | Company Admin |
 | Open or Expired | Accepted | Accept risk (residual 15 or less) | Owner or Company Admin up to High; Risk Analyst up to Medium; never the owner, last editor or submitter. The acceptance names the recorder and their app role (GAP-034) |
@@ -132,10 +132,10 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | View (list) | ❌ | ❌ | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Platform staff are refused by every workspace route (wsRoute: platform sessions have no company). A support session reads only a company's members, sign-in setting and audit log, never this module. · Platform Support: Same as Platform Super Admin: no workspace module access; a support session does not open this module. · Member: Not in the risk module (ROLE_MODS). My Work lists treatment actions assigned to them (risk title hidden); Overview receives anonymised risk rows (no id, title or owner). · External Auditor: Not in the risk module. A register snapshot management shared with their engagement can be downloaded from Audits while their access is live (not here). |
 | View (detail) | ❌ | ❌ | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | Member: Not in the risk module (ROLE_MODS). My Work lists treatment actions assigned to them (risk title hidden); Update (Low batch 4b; in the demonstration too since 2026-12-06) adds a progress note or marks the action done. Overview receives anonymised risk rows (no id, title or owner). · External Auditor: Not in the risk module. A register snapshot management shared with their engagement can be downloaded from Audits while their access is live (not here). |
 | Create | ❌ | ❌ | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Starts Open / Draft; owner chosen from members whose role opens Risk or My Work (default: the creator); treatment Mitigate, Transfer or Avoid (Accept is refused: it is recorded through the acceptance workflow, GAP-031). · Control, Policy & Risk Owner: As Company Admin. · Risk Analyst: As Company Admin. |
-| Edit | ❌ | ❌ | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Scores (six together, explicit Save; saving makes the person last editor), mapped controls, treatment actions, interested parties; the owner through Change owner. Title, description and category have no edit route (only an import update). A Closed risk is final (GAP-030). · Control, Policy & Risk Owner: As Company Admin. · Risk Analyst: As Company Admin. |
+| Edit | ❌ | ❌ | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Scores (six together, explicit Save; saving makes the person last editor), mapped controls, treatment actions, interested parties; the owner through Change owner. Title, description, category and treatment through Edit risk (BP-024). A Closed risk is final (GAP-030). · Control, Policy & Risk Owner: As Company Admin. · Risk Analyst: As Company Admin. |
 | Edit after approval | ❌ | ❌ | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: A material change to an Approved risk (scores, mapped controls, treatment actions added or cancelled, the owner, content an import changes) returns its review to Draft and clears the approver (risk.review.reset); ticking an action done does not. A Closed risk cannot be changed. A residual change also re-checks an acceptance and may withdraw it (risk back to Open). · Control, Policy & Risk Owner: As Company Admin. · Risk Analyst: As Company Admin. |
 | Assign / reassign | ❌ | ❌ | ⚠️ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Assigns the risk owner when creating a risk and an owner for each new treatment action (a member whose role opens Risk or My Work). An existing risk's owner is changed through Change owner (admins and owners) or an import update approved by another admin; offboarding moves a leaver's risks and open actions to the successor. An action's owner cannot otherwise be changed. · Control, Policy & Risk Owner: As Company Admin. · Risk Analyst: As Company Admin. |
-| Submit for review | ❌ | ❌ | ⚠️ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Only an open risk in Draft or Changes requested with at least one mapped control, and not an Expired one (accept it again or reopen it, GAP-033); status becomes In review and the person is recorded as submitter. · Control, Policy & Risk Owner: As Company Admin. · Risk Analyst: As Company Admin. |
+| Submit for review | ❌ | ❌ | ⚠️ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Only an open risk in Draft or Changes requested with at least one mapped control in use, and not an Expired one (accept it again or reopen it, GAP-033); status becomes In review and the person is recorded as submitter. · Control, Policy & Risk Owner: As Company Admin. · Risk Analyst: As Company Admin. |
 | Approve | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Only a Submitted risk, and not by its last editor or submitter. |
 | Reject / return | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Request changes on a Submitted risk only, with a note; the submitter is told. No self-exclusion on returning. |
 | Comment | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
@@ -162,6 +162,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | Manage interested parties * | ❌ | ❌ | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | — |
 | Cancel treatment action * | ❌ | ❌ | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Reason of 10+ characters; a done or cancelled action cannot be cancelled. |
 | Update their own treatment action (owner, from My Work) * | ❌ | ❌ | ❌ | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ⚠️ | Company Admin: Refused ("You can open Risk: update it there."): the owner path is only for roles that cannot open Risk; in the register they tick the action done. · Control, Policy & Risk Owner: As Company Admin. · Risk Analyst: As Company Admin. · Member: Low batch 4b (in the demonstration too, owner decision 2026-12-06): an open action they own on a risk that is not closed: a progress note (1 to 1,000 characters, at most 100) or Mark done. Done does not make them the risk's last editor and cannot be undone there (reopening stays in the register). Another person's action is not found (404 in production). · External Auditor: No My Work. · Billing admin: Low batch 4b (in the demonstration too, owner decision 2026-12-06): an open action they own on a risk that is not closed: a progress note (1 to 1,000 characters, at most 100) or Mark done. Done does not make them the risk's last editor and cannot be undone there (reopening stays in the register). Another person's action is not found (404 in production). |
+| Edit title, description, category or treatment * | ❌ | ❌ | ⚠️ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Not while the review or an acceptance waits for a decision, and not on a closed risk. An approved risk returns to Draft and the editor becomes its last editor. Accept is entered and left only through the acceptance and reopen steps. · Control, Policy & Risk Owner: As Company Admin. · Risk Analyst: As Company Admin. |
 | View activity * | ❌ | ❌ | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Platform staff are refused by every workspace route (no company in the session). · Platform Support: Platform staff are refused by every workspace route (no company in the session). |
 
 ## 6. Approval and segregation of duties
@@ -173,7 +174,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 - Import updates: staged until a Company Admin other than the importer approves (one approver, reason, 72 h). New-only files apply without approval.
 - Before deciding, the approver sees the import's changes row by row, computed by the server from the staged rows and the current register: for an updated risk each changed field's current and imported value (unchanged fields counted) and a flag when the risk changed after staging; for a new risk every imported value. Only an admin who could decide it, or its importer, can see them (owner decision 2026-12-06, item 5).
 - Segregation uses the last editor only: someone who edited earlier but is no longer the last editor is not excluded.
-- Approved risks do not lock: edits leave the review Approved. A score change re-checks an acceptance and withdraws it when the residual leaves the accepted band.
+- Approved risks do not lock, but a material change returns the review to Draft (GAP-030, BP-024). A score change re-checks an acceptance and withdraws it when the residual leaves the accepted band.
 - On the Regulated plan a staged import, a concurrence and a second approval of an acceptance may be decided by a Compliance Lead, whatever their company role, under the same people rules. Risk Committee decisions (Board evidence, and an acceptance sent to the committee) and an acceptance authority the company set stay with the duty they name. They decide it in My Work when their role does not open this module, where they see only the request and the facts of its record. A Company Admin without the duty decides none of them (BP-003, SOD_MATRIX section 25).
 
 ## 7. Delete and retention
@@ -209,6 +210,7 @@ Every entry is written to the company's (or, in the Admin Console, the platform'
 | risk.import.staged / approved / rejected / withdrawn, approval.risk.import.* | import four-eyes | actor, time, request id, counts, file name, reason |
 | risk.register.snapshot / snapshot.downloaded / exported, risk.party.added / linked / unlinked | snapshots, export (full CSV only), parties | actor, time, count, SHA-256, party |
 | risk.action.noted, risk.action.done (owner path) | the action's owner adds a progress note or marks it done from My Work (Low batch 4b) | actor, time, risk id, action text, the note; ending "; by the owner from My Work" |
+| risk.edited | title, description, category or treatment edited on the risk page (BP-024) | actor, time, risk id, the fields that changed with the values before and after, IP &lt;IP&gt; |
 
 ## 10. Edge cases
 
@@ -233,7 +235,7 @@ Company Admin, Owner and Risk Analyst. The six scores (inherent, current, residu
 
 **Who sets the treatment option?**
 
-The code uses Mitigate (modify), Accept (retain), Avoid (avoid) and Transfer (share). The creator (admin, owner or analyst) picks Mitigate, Transfer or Avoid when adding a risk; Accept is refused (GAP-031, Low batch 5a): it is set only by recording an acceptance. An import never sets Accept (new rows start Mitigate; an update keeps the treatment and notes the request in the history; updates need admin approval; an Accepted or Expired risk keeps its treatment). There is no route to change it afterwards: recording an acceptance sets Accept; reopening or an invalidated acceptance sets Mitigate.
+The code uses Mitigate (modify), Accept (retain), Avoid (avoid) and Transfer (share). The creator (admin, owner or analyst) picks Mitigate, Transfer or Avoid when adding a risk; Accept is refused (GAP-031, Low batch 5a): it is set only by recording an acceptance. An import never sets Accept (new rows start Mitigate; an update keeps the treatment and notes the request in the history; updates need admin approval; an Accepted or Expired risk keeps its treatment). Edit risk changes it afterwards between Mitigate, Transfer and Avoid (BP-024). Accept is still set only by recording an acceptance, and left only by reopening or an invalidated acceptance, which set Mitigate.
 
 **Who approves risk acceptance and at what risk level?**
 
@@ -253,7 +255,7 @@ Company Admin, Owner or Risk Analyst can reopen an Accepted risk (optional reaso
 
 **What is the review cycle?**
 
-Not implemented as a periodic cycle. The review workflow (Draft, Submitted, Approved) runs once and is not reset by later edits; the 'reviewed' date updates when scores change or an import updates the risk; acceptances expire (at most 12 months) and the expiry is recorded and sent to the owner. Admins can take sealed snapshots at any time.
+Not implemented as a periodic cycle. The review workflow (Draft, Submitted, Approved) runs again after a material change, which returns an approved risk to Draft; the 'reviewed' date updates when scores change or an import updates the risk; acceptances expire (at most 12 months) and the expiry is recorded and sent to the owner. Admins can take sealed snapshots at any time.
 
 **Is risk history immutable?**
 

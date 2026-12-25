@@ -8,7 +8,7 @@
 
 ## 1. Purpose
 
-Platform-level security operations: the addresses blocked after repeated failed sign-ins (lifted early only by an elevated super admin), Content-Security-Policy violation reports, account erasure on request (four-eyes between super admins, 14-day grace) and the daily retention purge job (report-only first, deletion switched on with four-eyes). It also shows the last scheduled run, whether the daily jobs ran and the jobs that failed, and the written platform security rules.
+Platform-level security operations: the addresses blocked after repeated failed sign-ins (lifted early only by an elevated super admin), Content-Security-Policy violation reports, account erasure on request (four-eyes between super admins, 14-day grace) and the daily retention purge job (report-only first, deletion switched on with four-eyes). It also shows the last scheduled run, whether the daily jobs ran, the jobs that failed and any audit chain recorded as broken, and the written platform security rules.
 
 ## 2. Key objects and fields
 
@@ -47,6 +47,13 @@ Platform-level security operations: the addresses blocked after repeated failed 
 - reason, ticket
 - runs: mode, due, deleted, files, per-company counts
 
+**Broken audit chain record** (owned by the daily audit chain check (job 26, migration 0048); kept until its repair is recorded and approved)
+
+- chain (a company's or the platform's)
+- first entry that does not verify
+- reason
+- first found
+
 ## 3. Lifecycle states
 
 | State | Meaning |
@@ -73,6 +80,8 @@ stateDiagram-v2
     state "Report-only" as s12
     state "Deleting" as s13
     state "Report-only (off)" as s14
+    state "Audit chain recorded as broken" as s15
+    state "Record ended, the next daily run verifies the whole chain again" as s16
     s3 --> s4 : Lift a block (an elevated Platform Super Admin (single, reason = 15))
     [*] --> s5 : Create (ask to erase) (an elevated Platform Super Admin)
     s5 --> s6 : Approve (a second elevated Platform Super Admin (not the requester,…)
@@ -81,6 +90,7 @@ stateDiagram-v2
     s10 --> s11 : Finish erasure (complete again after a completion stopped h… (any elevated Platform Super Admin)
     s12 --> s13 : Switch deletion on (request + approve) (elevated super admin asks after 30 days of runs, a second e…)
     s13 --> s14 : Switch deletion off (one elevated super admin with a reason)
+    s15 --> s16 : Record repair (request + approve) (an elevated Platform Super Admin asks with a reason (= 15)…)
 ```
 
 | From | To | Action | Who can do it |
@@ -93,6 +103,7 @@ stateDiagram-v2
 | Completing | Completed | Finish erasure (complete again after a completion stopped half way) | any elevated Platform Super Admin |
 | Report-only | Deleting | Switch deletion on (request + approve) | elevated super admin asks after 30 days of runs; a second elevated super admin approves |
 | Deleting | Report-only (off) | Switch deletion off | one elevated super admin with a reason |
+| Audit chain recorded as broken | Record ended; the next daily run verifies the whole chain again | Record repair (request + approve) | an elevated Platform Super Admin asks with a reason (&gt;= 15) and a ticket; a second elevated super admin approves within 24 hours |
 
 ## 4. Step-by-step workflow
 
@@ -133,6 +144,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | Switch retention deletion off * | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Elevated, single person, reason &gt;= 15 (safe direction). |
 | Run the retention purge * | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | — |
 | View the scheduled jobs' last run * | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Read only: when the last run and the last run with the daily jobs completed, and the failed jobs with counts. · Platform Support: As Platform Super Admin. |
+| Record the repair of a broken audit chain (four-eyes) * | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: A live elevation, a reason (&gt;= 15) and a ticket; a second elevated super admin approves within 24 hours, never the requester. · Platform Support: Sees the broken chains; neither asks nor approves. |
 
 ## 6. Approval and segregation of duties
 
@@ -140,6 +152,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 - Account erasure: four-eyes between two elevated super admins; never the requester, never the person erased, nobody asks for their own erasure; the person must have left every company and not be platform staff. Cancelling and completing are single elevated super admin steps; completing is refused by the database itself unless the erasure is scheduled, approved by a super admin other than the requester, and that approval is at least 14 days old (erase_person_block, migration 0018).
 - Retention deletion on: four-eyes between elevated super admins, refused in the first 30 days; the database itself checks that a second person voted (retention_deletion_block) before deleting; off is immediate by one elevated super admin.
 - The purge job is not a person: only the scheduled caller with CRON_SECRET; it skips legal holds and never deletes audit entries.
+- Recording the repair of a broken audit chain (platform-audit-chain-clear, BP-032): four-eyes between two elevated super admins, never the requester. It changes no audit entry; until it is approved the job fails on every run, even if the chain verifies again. Draft for compliance review; the two-person rule is for the owner to confirm.
 
 ## 7. Delete and retention
 
@@ -165,6 +178,7 @@ Every entry is written to the company's (or, in the Admin Console, the platform'
 | auth.ip.blocked / auth.ip.unblocked | block by Sign-in protection; lift by a super admin | address &lt;IP&gt;, level, reason, the live elevation's ticket (unblock) |
 | approval.platform-account-erase.*; privacy.erasure.scheduled / cancelled / completed | erasure steps | pseudonym, masked email, ticket, requester and approver, result counts; companies get privacy.erasure.completed with the pseudonym only |
 | approval.platform-purge-delete.*; retention.purge.deletion_on / deletion_off; retention.purge.run (platform); retention.purged (company, with ids) | purge settings and runs | ticket, reason, requester and approver; per-company counts and ids |
+| platform.audit.chain.checked / .broken / .cleared; approval.platform-audit-chain-clear.* | the daily check finishes a full pass or finds a break; its repair is asked for, decided and recorded | chain, entry, reason, ticket, requester and approver |
 
 ## 10. Edge cases
 

@@ -25,6 +25,7 @@
       "name": "Access request",
       "fields": [
         "id TR-n",
+        "full name, company and relationship as the visitor stated them (BP-038; \"Not given\" on earlier requests)",
         "requester address and member id (none for a public visitor)",
         "company label (from the email domain)",
         "resource \"Documents under NDA\"",
@@ -68,6 +69,18 @@
         "public-page change history"
       ],
       "ownedBy": "the company"
+    },
+    {
+      "name": "NDA acceptance record",
+      "fields": [
+        "id NA-n",
+        "account",
+        "signer's address, stated name and company",
+        "NDA version and its SHA-256",
+        "time, network address, basis",
+        "when the acceptance lapses"
+      ],
+      "ownedBy": "the company; never changed or removed by a person (BP-037, migration 0049); kept for the retention period of the kind nda"
     }
   ],
   "states": [
@@ -147,8 +160,8 @@
     "To make a document public, an **Admin or Owner** requests it → a different **Admin or Owner** who did not last edit it approves with a reason within 24 h → Public; subscribers of the public page are emailed.",
     "**Admin or Owner** chooses which sections outsiders see (immediate; showing the live control status needs a second Admin or Owner) and asks to turn the anonymous page on (a second Admin or Owner approves).",
     "A **Trust Center Visitor or Vendor Contact** member, or a verified visitor of the public page, asks for \"Documents under NDA\" with a reason → an **Admin or Owner** who is not the requester chooses which documents under NDA to grant and approves, or denies → the requester is told (in-app for members, email for visitors).",
-    "The requester accepts the NDA for themselves → views or downloads the granted documents through the server (audited when served, WS2).",
-    "**Admin or Owner** revokes an account with a reason, blocks or unblocks domains, switches the chatbot, reads the chat log, viewer activity and history."
+    "The requester accepts the NDA for themselves → the acceptance is kept as its own record and a copy of the terms is emailed to them (BP-037) → views or downloads the granted documents through the server (audited when served, WS2).",
+    "**Admin or Owner** revokes an account, one viewer or one document of a viewer with a reason, blocks or unblocks domains, switches the chatbot, reads the chat log, viewer activity and history."
   ],
   "sod": [
     "Making a document public (trust.publish): approved by an Admin or Owner who is not the requester and not the document's last editor (checked again when applied), reason of 10+ characters, 24 hours. A new file on a public document sends it back to On request, NDA until approved again. Making private is immediate (safe direction).",
@@ -156,7 +169,9 @@
     "Approving access: an Admin or Owner who is not the requester (member id, or their own address for a public request), never for an address of any company member through the public page, never by the person who unblocked the requester's domain, never for a blocked domain (the refusal is audited). One approver. The approver must choose at least one document under NDA; approval never marks an NDA signed.",
     "Denying access, revoking an account, blocking a domain, switching the chatbot and publishing as On request, NDA: one Admin or Owner, immediate. Unblocking needs a reason of 10+ characters.",
     "Each viewer accepts the NDA for themselves; it never covers a colleague.",
-    "On the Regulated plan the four-eyes requests of this module (publishing a document, the public page, the live control status) may be decided by a Compliance Lead, whatever their company role, under the same people rules; an Owner still may. They decide it in My Work when their role does not open this module, where they see only the request and the facts of its record. A Company Admin without the duty decides none of them (BP-003, SOD_MATRIX section 25)."
+    "On the Regulated plan the four-eyes requests of this module (publishing a document, the public page, the live control status, a new NDA version) may be decided by a Compliance Lead, whatever their company role, under the same people rules; an Owner still may. They decide it in My Work when their role does not open this module, where they see only the request and the facts of its record. A Company Admin without the duty decides none of them (BP-003, SOD_MATRIX section 25).",
+    "A new version of the company's NDA is four-eyes (trust.nda, 24 h): a different Admin or Owner approves it. It starts when approved or on its start date, and the request says whether current viewers must accept again. An approved version that has not started is withdrawn at once by one Admin or Owner with a reason (BP-035; draft for compliance review).",
+    "Revoking one viewer, or taking back one document from them, is one Admin or Owner with a reason, at once; colleagues keep theirs, and giving access back is a new request (BP-034)."
   ],
   "deletion": [
     "No delete route for documents, requests, accounts, chats or history; records stay in ws_records (no DELETE grant, migration 0008).",
@@ -194,6 +209,16 @@
       "trigger": "A document's publication is approved and committed (GAP-062)",
       "recipients": "members who subscribed in the workspace (while the page shows documents)",
       "channel": "in-app (opens the Trust Center)"
+    },
+    {
+      "trigger": "A viewer is revoked, or a document is taken back from them",
+      "recipients": "the viewer, without the reason",
+      "channel": "email (and in-app for members)"
+    },
+    {
+      "trigger": "A new NDA version that current viewers must accept takes effect; an approved version is withdrawn or replaced",
+      "recipients": "the viewers who must accept again, once; whoever asked for and approved the version",
+      "channel": "email; in-app"
     }
   ],
   "auditEvents": [
@@ -241,6 +266,11 @@
       "event": "trust.updates.members_told",
       "when": "a document made public with member subscribers (GAP-062)",
       "fields": "System, time, document name and the number of members told (never who)"
+    },
+    {
+      "event": "trust.nda.version.requested / .scheduled / .published / .withdrawn, trust.viewer.revoked, trust.viewer.document_removed, trust.privacy_link.changed",
+      "when": "NDA versions, one viewer's access, the privacy notice link (BP-022, BP-034, BP-035)",
+      "fields": "actor, time, version and SHA-256 or masked address and documents, reason, IP <IP>"
     }
   ],
   "edgeCases": [
@@ -268,7 +298,7 @@
   "specific": [
     {
       "q": "Who publishes content, and does publishing need a second person?",
-      "a": "Company Admins and Owners. A document published as \"On request, NDA\" is listed at once (outsiders see only a count). Making a document Public needs a second Admin or Owner who is not the requester and not the document's last editor (four-eyes trust.publish, 24 h); a new file on a public document sends it back to NDA until approved again; making private is immediate. Sections: hiding or showing FAQ, sub-processors, updates and documents is immediate by one person; showing the live control status needs a second Admin or Owner. Turning the anonymous public page on needs a second Admin or Owner; off is immediate. FAQ and chatbot answers come only from library answers verified by an Admin or Owner who did not write or edit them (Questionnaires)."
+      "a": "Company Admins and Owners. A document published as \"On request, NDA\" is listed at once (outsiders see only a count). Making a document Public needs a second Admin or Owner who is not the requester and not the document's last editor (four-eyes trust.publish, 24 h); a new file on a public document sends it back to NDA until approved again; making private is immediate. Sections: hiding or showing FAQ, sub-processors, updates and documents is immediate by one person; showing the live control status needs a second Admin or Owner. Turning the anonymous public page on needs a second Admin or Owner; off is immediate. FAQ and chatbot answers come only from library answers made public with a second approval (Questionnaires, BP-039), and none while the FAQ section is hidden."
     },
     {
       "q": "Gated document access requests: who can ask and how?",
@@ -280,7 +310,7 @@
     },
     {
       "q": "What can the public see without verifying?",
-      "a": "Only when the anonymous page is on (Public Trust Center module): the company name and the sections the company publishes (verified FAQ answers, approved sub-processors, recent public documents, the live control status by domain if a second admin approved it, documents: public ones named and openable, ones under NDA only counted) and the chatbot."
+      "a": "Only when the anonymous page is on (Public Trust Center module): the company name and the sections the company publishes (FAQ answers made public, approved sub-processors, recent public documents, the live control status by domain if a second admin approved it, documents: public ones named and openable, ones under NDA only counted) and the chatbot."
     },
     {
       "q": "What can a verified visitor do?",
@@ -709,7 +739,7 @@
         },
         {
           "file": "front-end/src/server/ws/trust.ts",
-          "find": "if (!ndaOk(mine!.person, ndaCurrent((await settings(t)).data).version, t.now)) refuse(\"Accept the NDA first.\");",
+          "find": "if (!ndaOk(mine!.person, ndaCurrent((await settings(t)).data, t.now), t.now)) refuse(\"Accept the NDA first.\");",
           "what": "NDA first"
         }
       ]
@@ -1028,8 +1058,8 @@
         "billing": "N"
       },
       "notes": {
-        "admin": "Immediate; answers come only from verified library answers.",
-        "owner": "Immediate; answers come only from verified library answers."
+        "admin": "Immediate; answers come only from library answers made public, and none while the FAQ section is hidden.",
+        "owner": "Immediate; answers come only from library answers made public, and none while the FAQ section is hidden."
       },
       "sources": [
         {
@@ -1077,8 +1107,8 @@
       "cells": {
         "super": "N",
         "support": "N",
-        "admin": "Y",
-        "owner": "Y",
+        "admin": "C",
+        "owner": "C",
         "analyst": "N",
         "employee": "N",
         "auditor": "N",
@@ -1087,8 +1117,8 @@
         "billing": "N"
       },
       "notes": {
-        "admin": "Publishes a new version of the company's NDA (200 to 20,000 characters, audited). Every acceptance of an earlier version stops opening documents until the person accepts the new one; earlier versions are kept.",
-        "owner": "Publishes a new version of the company's NDA (200 to 20,000 characters, audited). Every acceptance of an earlier version stops opening documents until the person accepts the new one; earlier versions are kept."
+        "admin": "Asks for a new version of the company's NDA (200 to 20,000 characters, audited); a different Admin or Owner approves it (trust.nda, 24 h, BP-035). It starts when approved or on its start date. By default every acceptance of an earlier version then stops opening documents until the person accepts the new one; the request may say that current acceptances stay valid. Earlier versions are kept.",
+        "owner": "Asks for a new version of the company's NDA (200 to 20,000 characters, audited); a different Admin or Owner approves it (trust.nda, 24 h, BP-035). It starts when approved or on its start date. By default every acceptance of an earlier version then stops opening documents until the person accepts the new one; the request may say that current acceptances stay valid. Earlier versions are kept."
       },
       "sources": [
         {
@@ -1100,6 +1130,11 @@
           "file": "front-end/src/server/ws/trust.ts",
           "find": "const ndaTerms = admin(async (_d, t, b, _p, me) => {",
           "what": "admins and owners only (trustManageBlock)"
+        },
+        {
+          "file": "front-end/src/server/ws/trust.ts",
+          "find": "registerFourEyes(NDA_KIND, { mod: \"trust\", apply: async (_d, t, a, by) => {",
+          "what": "applied by the second person"
         }
       ]
     },
@@ -1226,10 +1261,10 @@
         "billing": "N"
       },
       "notes": {
-        "admin": "20 questions an hour per member; answered only from verified answers, otherwise passed to the security team (the chat log).",
-        "owner": "20 questions an hour per member; answered only from verified answers, otherwise passed to the security team (the chat log).",
-        "vendor": "20 questions an hour per member; answered only from verified answers, otherwise passed to the security team (the chat log).",
-        "viewer": "20 questions an hour per member; answered only from verified answers, otherwise passed to the security team (the chat log)."
+        "admin": "20 questions an hour per member; answered only from library answers made public, otherwise passed to the security team (the chat log).",
+        "owner": "20 questions an hour per member; answered only from library answers made public, otherwise passed to the security team (the chat log).",
+        "vendor": "20 questions an hour per member; answered only from library answers made public, otherwise passed to the security team (the chat log).",
+        "viewer": "20 questions an hour per member; answered only from library answers made public, otherwise passed to the security team (the chat log)."
       },
       "sources": [
         {
@@ -1364,7 +1399,7 @@
         },
         {
           "file": "front-end/src/server/ws/trust.ts",
-          "find": "if (!ndaOk(mine!.person, ndaCurrent((await settings(t)).data).version, t.now)) refuse(\"Accept the NDA first.\");",
+          "find": "if (!ndaOk(mine!.person, ndaCurrent((await settings(t)).data, t.now), t.now)) refuse(\"Accept the NDA first.\");",
           "what": "the NDA accepted by this person"
         },
         {
@@ -1418,13 +1453,168 @@
         },
         {
           "file": "front-end/src/server/ws/trust.ts",
-          "find": "if (!ndaOk(mine!.person, ndaCurrent((await settings(t)).data).version, t.now)) refuse(\"Accept the NDA first.\");",
+          "find": "if (!ndaOk(mine!.person, ndaCurrent((await settings(t)).data, t.now), t.now)) refuse(\"Accept the NDA first.\");",
           "what": "the NDA accepted by this person"
         },
         {
           "file": "front-end/src/server/files/serve.ts",
           "find": "await t.audit(as === \"download\" ? \"file.downloaded\" : \"file.viewed\", what, f.cat, false,",
           "what": "audited when the file is served (file.viewed or file.downloaded), with the record version and SHA-256"
+        }
+      ],
+      "extra": true
+    },
+    {
+      "action": "Withdraw an approved NDA version that has not started",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "Y",
+        "owner": "Y",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N",
+        "billing": "N"
+      },
+      "notes": {
+        "admin": "Reason of 10+ characters; the version in force stays; whoever asked for and approved it is told (BP-035).",
+        "owner": "As Company Admin."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/trust.ts",
+          "find": "\"POST ws/trust/nda-terms/scheduled/withdraw\": withdrawNda",
+          "what": "the route"
+        },
+        {
+          "file": "front-end/src/server/ws/trust.ts",
+          "find": "if (!n || n.startsMs <= t.now) return invalid(\"No approved version is waiting to start.\");",
+          "what": "only before it starts"
+        }
+      ],
+      "extra": true
+    },
+    {
+      "action": "Revoke one viewer",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "Y",
+        "owner": "Y",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N",
+        "billing": "N"
+      },
+      "notes": {
+        "admin": "Reason of 10+ characters; at once; a visitor's sessions end; colleagues on the account keep theirs (BP-034).",
+        "owner": "As Company Admin."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/trust.ts",
+          "find": "const revokeViewer = wsRoute(h, \"trust\", async (d, r, c) => {",
+          "what": "admins and owners"
+        },
+        {
+          "file": "front-end/src/server/ws/trust.ts",
+          "find": "await t.audit(\"trust.viewer.revoked\",",
+          "what": "audited with the reason"
+        }
+      ],
+      "extra": true
+    },
+    {
+      "action": "Take back one document from a viewer",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "Y",
+        "owner": "Y",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N",
+        "billing": "N"
+      },
+      "notes": {
+        "admin": "Reason of 10+ characters; at once; the viewer keeps the others (BP-034).",
+        "owner": "As Company Admin."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/trust.ts",
+          "find": "const removeDocument = wsRoute(h, \"trust\", async (d, r, c) => {",
+          "what": "admins and owners"
+        },
+        {
+          "file": "front-end/src/server/ws/trust.ts",
+          "find": "await t.audit(\"trust.viewer.document_removed\",",
+          "what": "audited with the reason"
+        }
+      ],
+      "extra": true
+    },
+    {
+      "action": "Read and export NDA acceptance records",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "Y",
+        "owner": "Y",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N",
+        "billing": "N"
+      },
+      "notes": {
+        "admin": "On the account, or all of them; the export asks for a fresh confirmation by default and is audited as data.exported (BP-037).",
+        "owner": "As Company Admin."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/trust.ts",
+          "find": "\"GET ws/trust/nda-records\": ndaRecords",
+          "what": "the records"
+        },
+        {
+          "file": "front-end/src/lib/exportDatasets.ts",
+          "find": "id: \"nda-records\", label: \"Trust Center NDA records\", module: \"trust\", stepUpDefault: true",
+          "what": "the export"
+        }
+      ],
+      "extra": true
+    },
+    {
+      "action": "Set the privacy notice link",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "Y",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N",
+        "billing": "N"
+      },
+      "notes": {
+        "admin": "The company's own privacy notice (https), shown beside the public request form (BP-022).",
+        "owner": "Refused: a Company Admin's decision."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/trust.ts",
+          "find": "if (me.role !== \"admin\") refuse(\"Only a company admin can change the privacy notice link.\");",
+          "what": "company admin only"
         }
       ],
       "extra": true

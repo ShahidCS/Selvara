@@ -100,6 +100,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | Trigger | Who receives it | Channel |
 |---|---|---|
 | Vendor request; acknowledgement | — | none |
+| A vendor's reassessment is overdue (BP-025) | the company admins and the member who requested the vendor | a My Work task (and a weekly notice, see Third Parties) |
 
 ## 9. Audit log events
 
