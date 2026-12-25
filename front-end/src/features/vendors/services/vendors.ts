@@ -22,7 +22,9 @@ import { customText } from "@/lib/vendorQuestions";
 import { demoAddedQuestions } from "@/services/vendorQuestions";
 import { viaApi } from "@/services/http";
 import { vendorRules } from "@/services/vendorSettings";
-import { VENDOR_APPROVER_ASSESS, VENDOR_ASSESSOR_GATE, VENDOR_GATE_BLOCKED, vendorActiveOnApproval, vendorAssessedBy, vendorStatusAfterAssessment } from "@/lib/rulesWs";
+import { VENDOR_APPROVER_ASSESS, VENDOR_ASSESSOR_GATE, VENDOR_GATE_BLOCKED, VENDOR_GATE_NOBODY, fewApproversText, vendorActiveOnApproval, vendorAssessedBy, vendorStatusAfterAssessment } from "@/lib/rulesWs";
+import { demoSuspended } from "@/lib/teamRoles";
+import { eligibleApprovers } from "@/services/mfa";
 import { wsPost } from "@/services/ws";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -163,6 +165,9 @@ export function setGate(id: string, decision: string, reason = "") {
     if (vendorAssessedBy(v, getActor())) throw new SodError(`Segregation of duties: ${VENDOR_ASSESSOR_GATE}.`); // BP-027
     if (stillPending(v.gatePending)) return fail("The onboarding gate is already awaiting approval");
     if (v.tier === "Critical") {
+      // as the server (ws/common.ts assertApprovers): refused when fewer active people than it needs could approve it
+      const needs = approvalsNeeded(vendorRules.get().criticalPeople); const left = eligibleApprovers(APPROVERS, ...gateForbid(v)).filter((x) => !demoSuspended(x)).length;
+      if (left < needs) return fail(left ? fewApproversText(needs, left) : VENDOR_GATE_NOBODY);
       const ap = criticalApproval({ kind: "vendor.gate", title: `Approve onboarding gate for Critical-tier vendor ${clampText(v.name, 80)}`, subject: v.id, payload: { vendorId: v.id }, forbid: gateForbid(v) });
       v.gatePending = ap.id; return { ok: true, name: v.name as string, pending: true, people: Number(ap.payload.people) };
     }

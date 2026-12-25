@@ -152,7 +152,7 @@ describe("BP-013: an auditor sees accepted evidence only", () => {
 describe("BP-014: control owners are told", () => {
   const follow = (u: Who, ids: string[], results: Record<string, string>) => ws.tx({ id: u.id, name: u.name, role: u.role, tenantId: ACME, ip: "", ua: "" } as never, clock, async (t: WsTx) => {
     for (const [id, result] of Object.entries(results)) { const x = await t.get<{ result: string }>("test", id); await t.update("test", id, { ...x!.data, result }, x!.version); }
-    await followTests(t, ids);
+    await followTests(t, ids, dir.memberships.filter((m) => m.status === "Active").map((m) => ({ id: m.userId, name: "", role: m.role })));
   });
   it("one notice an owner for all that fail together, not again while they fail, never to the person who did it", async () => {
     const { jordan, casey, owen } = await team(); const ids = ["GOV-1", "GOV-2", "IAM-1"]; const tests: string[] = [];
@@ -164,6 +164,21 @@ describe("BP-014: control owners are told", () => {
     expect(fails(casey)).toHaveLength(1); expect(fails(casey)[0]).toMatch(/^Control IAM-1 .*, which you own, now fails\./); expect(fails(jordan)).toEqual([]);
     await follow(jordan, ids, all("Fail")); expect([fails(owen).length, fails(casey).length]).toEqual([1, 1]); // still failing: not repeated
     await follow(jordan, ids, all("Pass")); await follow(casey, ids, all("Fail")); expect([fails(owen).length, fails(casey).length]).toEqual([2, 1]); // Casey ran it
+  });
+  it("BP-028: while the owner is suspended the company admins are told instead, once, and the owner again when they are back", async () => {
+    const { jordan, casey, owen } = await team(); const ana = await member("ana@acme.example", "analyst", "Ana Silva"); const tests: string[] = [];
+    for (const c of ["GOV-1", "GOV-2"]) tests.push(body<{ id: string }>(await ok(post(jordan, "tests", { name: `Check of ${c}`, control: c }))).id);
+    const all = (r: string) => Object.fromEntries(tests.map((x) => [x, r])); const fails = (u: Who) => told(u).filter((x) => /now fails?[ ,.:]/.test(x));
+    await ok(post(jordan, `members/${owen.id}/suspend`, { reason: "Unusual sign-ins are being checked" }));
+    // through the route: a person records the Fail
+    await ok(post(ana, `tests/${tests[0]}/result`, { result: "Fail", note: "The minutes are missing" }));
+    const text = /^Control GOV-1 .* now fails, and its owner, Owen Hart, is not an active member now\./;
+    expect(fails(owen)).toEqual([]); for (const u of [jordan, casey]) { expect(fails(u)).toHaveLength(1); expect(fails(u)[0]).toMatch(text); }
+    expect(store.notices.find((n) => n.userId === casey.id && text.test(n.text))!.link).toBe("/ws/controls/GOV-1");
+    await follow(jordan, ["GOV-1", "GOV-2"], all("Pass")); await follow(jordan, ["GOV-1", "GOV-2"], all("Fail"));
+    expect(fails(casey).at(-1)).toBe("2 controls now fail, and their owner, Owen Hart, is not an active member now: GOV-1, GOV-2. Open each one to see which test failed."); expect(fails(jordan)).toHaveLength(1); // Jordan did it
+    dir.memberships.find((m) => m.userId === owen.id)!.status = "Active";
+    await follow(jordan, ["GOV-1", "GOV-2"], all("Pass")); await follow(jordan, ["GOV-1", "GOV-2"], all("Fail")); expect([fails(owen).length, fails(casey).length]).toEqual([1, 2]);
   });
   it("the old and the new owner are told of a change, and a successor at offboarding; never the person who made it", async () => {
     const { jordan, casey, owen } = await team();

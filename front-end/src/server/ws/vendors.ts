@@ -28,14 +28,14 @@
    (BP-026). */
 import { isLogoDataUrl, LOGO_MAX_BYTES } from "@/lib/logoImage";
 import { cleanLogo } from "../upload";
-import { MFA_RESET_TTL_H, VENDOR_CRITICAL_TTL_H, VENDOR_FINDING_SEVS, VENDOR_OUTCOMES, addMonthsIso, certStateOf, isoDayOf, roleBlock, vendorAnswerBlock, vendorActiveOnApproval, vendorAssessBlock, vendorAssessedBy, vendorManageBlock, vendorScore, vendorStatusAfterAssessment, VENDOR_APPROVER_ASSESS, VENDOR_ASSESSOR_GATE, VENDOR_GATE_BLOCKED, recordTitleBlock } from "@/lib/rulesWs";
+import { MFA_RESET_TTL_H, VENDOR_CRITICAL_TTL_H, VENDOR_FINDING_SEVS, VENDOR_OUTCOMES, addMonthsIso, certStateOf, isoDayOf, roleBlock, vendorAnswerBlock, vendorActiveOnApproval, vendorAssessBlock, vendorAssessedBy, vendorManageBlock, vendorScore, vendorStatusAfterAssessment, VENDOR_APPROVER_ASSESS, VENDOR_ASSESSOR_GATE, VENDOR_GATE_BLOCKED, VENDOR_GATE_NOBODY, recordTitleBlock } from "@/lib/rulesWs";
 import { PRESET_LABEL, approvalsNeeded, isVendorTier, monthsFor, presetFor, presetQuestions, type VendorPreset } from "@/lib/vendorPolicy";
 import { customText } from "@/lib/vendorQuestions";
 import { addedQuestions, vendorQuestionsOn } from "./vendorQuestions";
 import { reasonBlock } from "@/lib/rules";
 import type { ApprovalRow } from "../directory";
 import type { Deps } from "../types";
-import { approvalsView, invalid, membersOf, missing, nameTakenIn, namesOf, needsOf, ok, refuse, stepUp, str, sweepApprovals, txt, wsRoute, governanceIn, type Member, type WsHelpers } from "./common";
+import { approvalsView, approversFor, assertApprovers, invalid, membersOf, missing, nameTakenIn, namesOf, needsOf, ok, refuse, stepUp, str, sweepApprovals, txt, wsRoute, governanceIn, type Member, type WsHelpers } from "./common";
 import { settingOf } from "@/lib/governance";
 import { pendingOf, registerFourEyes } from "./foureyes";
 import { vendorSettingsOf } from "./vendorSettings";
@@ -121,6 +121,7 @@ export function vendorDueText(next: string, today: string) {
   return d < 0 ? `Overdue ${-d}d` : fmt(next);
 }
 const forbidOf = (v: Vendor) => [v.requestedById, v.addedById].filter((x): x is string => !!x);
+const GATE_ROLES = ["admin", "owner"];
 /** BP-027: the gate is never approved by whoever requested or added the vendor, nor by whoever recorded an assessment of it. */
 const gateForbidOf = (v: Vendor) => [...new Set([...forbidOf(v), ...v.reassessments.flatMap((x) => (x.recordedById ? [x.recordedById] : []))])];
 /** The people behind a gate approval so far: who started it and who voted. */
@@ -214,10 +215,11 @@ const companyName = async (d: Deps, a: Actor) => (await d.dir.companiesOf(a.id))
 export function vendorRoutes(h: WsHelpers) {
   const tx = <T,>(d: Deps, c: { actor: Actor }, w: (t: WsTx) => Promise<T>) => d.ws.tx(c.actor, d.now(), w);
   /** `people`: the company's members and its name (`pre`), read before the unit of work (connGuard.ts) for the actions that need them. */
-  const manage = (fn: (d: Deps, t: WsTx, rec: Rec<Vendor>, b: Record<string, unknown>, p: string[], pre: { ms: Member[]; company: string; custom: boolean }) => Promise<unknown>, opts: { people?: boolean; /** BP-027: an assessment action, open to a risk analyst too */ assess?: boolean } = {}) => wsRoute(h, "vendors", async (d, r, c) => {
+  const manage = (fn: (d: Deps, t: WsTx, rec: Rec<Vendor>, b: Record<string, unknown>, p: string[], pre: { ms: Member[]; company: string; custom: boolean; approvers: Member[] }) => Promise<unknown>, opts: { people?: boolean; /** BP-027: an assessment action, open to a risk analyst too */ assess?: boolean; /** the kind it may ask approval for: who could decide it is read first */ asks?: string } = {}) => wsRoute(h, "vendors", async (d, r, c) => {
     refuse((opts.assess ? vendorAssessBlock : vendorManageBlock)(c.actor.role));
     // `custom`: whether the company's own questions are added (the custom vendor questions add-on, read from its billing account)
-    const pre = opts.people ? { ms: await membersOf(d, c.actor), company: await companyName(d, c.actor), custom: await vendorQuestionsOn(d, c.actor) } : { ms: [], company: "", custom: false };
+    const approvers = opts.asks ? await approversFor(d, c.actor, "vendors", { kind: opts.asks, approverRoles: GATE_ROLES }) : [];
+    const pre = opts.people ? { ms: await membersOf(d, c.actor), company: await companyName(d, c.actor), custom: await vendorQuestionsOn(d, c.actor), approvers } : { ms: [], company: "", custom: false, approvers };
     return tx(d, c, async (t) => { await sweepApprovals(t, VENDOR_KINDS); const rec = await load(t, r.path[2]); return ok({ ok: true, ...((await fn(d, t, rec, r.body, r.path, pre)) as object) }); });
   });
 
@@ -300,7 +302,7 @@ export function vendorRoutes(h: WsHelpers) {
     await t.audit("vendor.data.changed", `${v.name}: processes customer data ${was ? "yes" : "no"} → ${to ? "yes" : "no"}${listed}; reason: ${reason}`, "Vendor");
     return { data: to };
   });
-  const gate = manage(async (_d, t, rec, b) => {
+  const gate = manage(async (_d, t, rec, b, _p, pre) => {
     const v = rec.data; const decision = str(b.decision, 10);
     if (decision !== "Approved" && decision !== "Blocked") invalid("Invalid decision");
     if (decision === "Blocked") {
@@ -319,16 +321,17 @@ export function vendorRoutes(h: WsHelpers) {
     if (vendorAssessedBy(v, t.actor)) refuse(`Segregation of duties: ${VENDOR_ASSESSOR_GATE}.`); // BP-027
     if ((await pendingOf(t, ["vendor.gate"])).some((a) => a.payload.vendorId === v.id)) invalid("The onboarding gate is already awaiting approval");
     if (v.tier === "Critical") {
-      const n = await criticalNeeds(t);
+      const n = await criticalNeeds(t); const forbid = gateForbidOf(v);
+      assertApprovers(t.actor, pre.approvers, { kind: "vendor.gate", forbid, needs: n.approvals, none: VENDOR_GATE_NOBODY });
       await t.request({ kind: "vendor.gate", title: `Approve onboarding gate for Critical-tier vendor ${v.name.slice(0, 80)}`, subject: v.id, payload: { vendorId: v.id, firstApprover: t.actor.name, people: n.people, needsTotal: n.approvals }, needs: n.needs,
-        approverRoles: ["admin", "owner"], forbid: gateForbidOf(v), ttlMs: VENDOR_CRITICAL_TTL_H * 3600_000 });
+        approverRoles: GATE_ROLES, forbid, ttlMs: VENDOR_CRITICAL_TTL_H * 3600_000 });
       await t.audit("vendor.gate.approval_requested", `${v.name} (Critical tier, ${n.people} people: started by ${t.actor.name}; ${n.more})`, "Vendor", false, { record: { kind: "vendor", id: v.id } });
       return { name: v.name, pending: true, people: n.people };
     }
     await approveGate(t, rec);
     await t.audit("vendor.gate.approved", v.name, "Vendor");
     return { name: v.name, pending: false };
-  });
+  }, { asks: "vendor.gate" });
   /** BP-023: a blocked gate goes back to Pending with a reason, so the vendor can be approved without being added again. Its certificates,
    *  findings, assessments and questionnaires stay, with why it had been blocked. The approval that follows is a separate decision. */
   const gateReopen = manage(async (_d, t, rec, b) => {

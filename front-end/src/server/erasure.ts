@@ -1,6 +1,6 @@
 /* Server-only. Account erasure (EDGE-19; owner's decisions 2026-11-26; docs/security/DATA_RETENTION.md section 3).
    Only platform super admins, each with a live elevation:
-   1. One asks to erase an account (reason, ticket). The person must no longer be an active member of any company (the company offboards
+   1. One asks to erase an account (reason, ticket). The person must no longer be a member of any company, active or suspended (the company offboards
       them first, which hands over their work and access) and must not be platform staff.
    2. A second super admin approves (the platform four-eyes engine). From then the account is blocked at once: every session ends and
       sign-in is refused. The erasure is scheduled 14 days later.
@@ -47,6 +47,7 @@ export async function eraseBlock(d: Deps, userId: string): Promise<string | null
   if (p.status === "Erased") return "This account is already erased.";
   if (await d.dir.platformRole(userId)) return "Platform staff cannot be erased this way. Remove them from the platform staff first.";
   if ((await d.dir.companiesOf(userId)).length) return "This person is still an active member of a company. The company offboards them first (People, Offboard), which hands over their work and access.";
+  if (await d.dir.holdsMembership(userId)) return "This person is still a member of a company: their access, or the company, is suspended. The company offboards them first (People, Offboard), which hands over their work and access."; // BP-028
   return null;
 }
 

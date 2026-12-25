@@ -568,9 +568,10 @@ export function evidenceRequestRoutes(h: WsHelpers) {
             controls: x.controlId ? [x.controlId] : [], requestIds: [id] };
         }
         ev.requestIds = [...new Set([...(ev.requestIds ?? []), id])];
-        // the requester reviews it unless they contributed to it (the evidence rule); a named reviewer who now is a contributor is replaced
+        // the requester reviews it unless they contributed to it (the evidence rule); a named reviewer who now is a contributor,
+        // or is not an active member (suspended, BP-028), is replaced
         const contributors = new Set([ev.byId, ...ev.history.map((h) => h.byId), ...ev.attachments.map((a) => a.byId)].filter(Boolean));
-        const reviewerOk = (uid: string | undefined) => !!uid && !contributors.has(uid) && uid !== x.assigneeId && !(x.byAuditor && uid === x.requesterId) && !coOf(x, uid);
+        const reviewerOk = (uid: string | undefined) => !!uid && people!.has(uid) && !contributors.has(uid) && uid !== x.assigneeId && !(x.byAuditor && uid === x.requesterId) && !coOf(x, uid);
         let reviewerSet: string | null = null; let reviewerCleared = false;
         if (x.byAuditor) {
           // phase 4c (independence): an external auditor never reviews. The control's owner does when they may review evidence (a company
@@ -582,17 +583,18 @@ export function evidenceRequestRoutes(h: WsHelpers) {
             else if (ev.reviewer) { delete ev.reviewer; reviewerCleared = true; }
           }
         } else if (!reviewerOk(ev.reviewer?.userId) && reviewerOk(x.requesterId)) { ev.reviewer = { userId: x.requesterId, name: x.requester, at, by: me.name, byId: me.id }; reviewerSet = `${x.requester} (the requester of ${id})`; }
+        else if (ev.reviewer && !people!.has(ev.reviewer.userId)) { delete ev.reviewer; reviewerCleared = true; }
         if (created) {
           await t.insert("evidence", ev.id, ev);
           await t.audit("evidence.created", `${ev.id} v1 collected by ${me.name} for evidence request ${id}${ev.controls?.length ? `; supports ${ev.controls.join(", ")}` : ""}`);
         } else {
           await t.update("evidence", ev.id, ev, evVersion);
           await t.audit("evidence.version.created", `${ev.id} v${ev.ver} by ${me.name} for evidence request ${id}${late}`);
-          await evidenceStopped(t, ev, { why: "has a new version that waits for review", counted }); // BP-007
+          await evidenceStopped(t, ev, [...people!.values()], { why: "has a new version that waits for review", counted }); // BP-007
         }
         for (const f of files) await t.audit("evidence.attachment.added", `${ev.id} v${ev.ver}: ${f.name} (${f.size}; malware scan: ${f.scan?.status ?? "Not scanned"}) from evidence request ${id}`, CAT, false, { record: { kind: "evidence", id: ev.id } });
         if (reviewerSet) await t.audit("evidence.reviewer.assigned", `${ev.id} v${ev.ver}: ${reviewerSet}`, CAT, false, { record: { kind: "evidence", id: ev.id } });
-        if (reviewerCleared) await t.audit("evidence.reviewer.unassigned", `${ev.id} v${ev.ver}: the named reviewer may not review it now (a contributor or the assignee of ${id}); a company admin assigns one`, CAT, false, { record: { kind: "evidence", id: ev.id } });
+        if (reviewerCleared) await t.audit("evidence.reviewer.unassigned", `${ev.id} v${ev.ver}: the named reviewer may not review it now (a contributor, the assignee of ${id}, or not an active member); a company admin assigns one`, CAT, false, { record: { kind: "evidence", id: ev.id } });
         const from = x.status; x.status = "Submitted"; x.evidenceIds = [...new Set([...x.evidenceIds, ev.id])];
         x.submissions.push({ n: x.submissions.length + 1, at, by: me.name, byId: me.id, evidenceId: ev.id, ver: ev.ver, files: files.map((f) => ({ id: f.id, name: f.name })), note });
         x.events.push({ status: "Submitted", at, by: me.name, ...(note ? { note } : {}) });
@@ -602,8 +604,8 @@ export function evidenceRequestRoutes(h: WsHelpers) {
         await t.notify(x.requesterId, x.byAuditor ? ER_ANSWERED_TEXT(me.name, x.title) : `${me.name} submitted evidence for ${x.title} (${ev.id}). It is waiting for review.`, x.byAuditor ? requesterPath(x) : `/ws/evidence/${ev.id}`);
         await tellCo(t, x, ER_ANSWERED_TEXT(me.name, x.title));
         if (ev.reviewer?.userId && ev.reviewer.userId !== x.requesterId) await t.notify(ev.reviewer.userId, `${me.name} submitted evidence ${ev.id} for ${x.title}. Review it.`, `/ws/evidence/${ev.id}`);
-        else if (x.byAuditor && !ev.reviewer) { // nobody may review it yet: every company admin is told to assign a reviewer (My Work lists it too)
-          for (const p of people!.values()) if (p.role === "admin") await t.notify(p.id, `Evidence ${ev.id} for ${x.title} (requested by the external auditor ${x.requester}) needs a reviewer. Assign one.`, `/ws/evidence/${ev.id}`);
+        else if (!ev.reviewer && (x.byAuditor || reviewerCleared || !people!.has(x.requesterId))) { // nobody may review it yet: every company admin is told to assign a reviewer (My Work lists it too)
+          for (const p of people!.values()) if (p.role === "admin") await t.notify(p.id, `Evidence ${ev.id} for ${x.title} (requested by ${x.byAuditor ? "the external auditor " : ""}${x.requester}) needs a reviewer. Assign one.`, `/ws/evidence/${ev.id}`);
         }
         return ok({ evidenceId: ev.id, ver: ev.ver });
       }

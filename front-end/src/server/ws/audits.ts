@@ -284,7 +284,7 @@ export async function sweepAudits(t: WsTx) {
   }
 }
 /** Completes the engagement: ends access (the lead's and every assigned auditor's), closes answered requests, locks it. */
-async function complete(t: WsTx, rec: Rec<Audit>, reason: string, how: string) {
+async function complete(t: WsTx, rec: Rec<Audit>, reason: string, how: string, ms: readonly Member[]) {
   const a = rec.data; const why = whyCannotComplete(a); if (why) invalid(why);
   if (needsReason(a) && reason.length < 10) invalid("A reason for closing with open findings or outstanding requests of at least 10 characters is required.");
   for (const r of a.irs) if (r.status === "Answered") { r.status = "Closed"; r.closedBy = `${t.actor.name} (with the engagement)`; }
@@ -292,7 +292,7 @@ async function complete(t: WsTx, rec: Rec<Audit>, reason: string, how: string) {
   if (wasLive) { a.access.status = "ended"; a.access.endedBy = t.actor.name; a.access.endedAt = isoDayOf(t.now); a.access.endedAtStamp = stamp(t.now); team = endTeam(a, t.actor.name, a.access.endedAtStamp); }
   a.stage = "Complete"; a.progress = 100; a.closeReason = reason || undefined; await save(t, rec);
   await t.audit(wasLive ? "audit.auditor.access.ended" : "audit.stage.advanced", `${a.id} ${a.name} → Complete by ${t.actor.name}${reason ? `: ${reason}` : ""} (${how})${alsoEnded(team)}`, "Audit");
-  if (a.populationsFrozen) await controlsReleased(t, sharedOf(a).controls); // what was held while frozen follows its tests and evidence again
+  if (a.populationsFrozen) await controlsReleased(t, sharedOf(a).controls, ms); // what was held while frozen follows its tests and evidence again
   for (const id of told) await t.notify(id, `${a.name} was completed and your auditor access ended.`);
 }
 
@@ -448,7 +448,7 @@ export function auditRoutes(h: WsHelpers) {
     await tellAssigned(t, a, on ? `${t.actor.name} shared risk register snapshot ${sid} with you on ${a.name}.` : `${t.actor.name} stopped sharing risk register snapshot ${sid} with you on ${a.name}.`);
     return { snapshots: a.sharedSnapshots };
   });
-  const end = manage(async (_d, t, rec, b) => { if (rec.data.access.status !== "granted") invalid("Auditor access is not granted."); await complete(t, rec, txt(b.reason, 500), "complete and end auditor access"); return {}; });
+  const end = manage(async (_d, t, rec, b, _p, ms) => { if (rec.data.access.status !== "granted") invalid("Auditor access is not granted."); await complete(t, rec, txt(b.reason, 500), "complete and end auditor access", ms); return {}; }, { members: true });
   /** GAP-024: management ends the auditor's access now, with a reason, without completing the engagement: the lead's and every assigned
    *  auditor's. Drafted findings and open information requests stay for management to decide; the engagement keeps its stage and can be given
    *  auditor access again later (the same auditor or another). Each of them is told that their access ended, not why. */
@@ -471,16 +471,16 @@ export function auditRoutes(h: WsHelpers) {
     await t.audit("audit.populations.frozen", `${a.id} ${a.name}; locked until complete: ${sh.controls.length} control(s), ${sh.evidence.length} evidence item(s), ${sh.policies.length} polic${sh.policies.length === 1 ? "y" : "ies"}${snaps.length ? `, ${snaps.length} risk register snapshot(s)` : ""}`, "Audit");
     return {};
   });
-  const advance = manage(async (_d, t, rec, b) => {
+  const advance = manage(async (_d, t, rec, b, _p, ms) => {
     const a = rec.data; const i = (AUDIT_STAGES as readonly string[]).indexOf(a.stage); const to = AUDIT_STAGES[Math.max(0, i) + 1];
     if (to === "Complete") {
       if (a.access.status === "granted") invalid("Use “Complete & end auditor access” so the external auditor is revoked and the reason is recorded.");
-      await complete(t, rec, txt(b.reason, 500), "advance stage"); return { stage: "Complete" };
+      await complete(t, rec, txt(b.reason, 500), "advance stage", ms); return { stage: "Complete" };
     }
     a.lastAdvance = { from: a.stage, to, byId: t.actor.id }; a.stage = to; a.progress = PROGRESS[AUDIT_STAGES.indexOf(to)]; await save(t, rec);
     await t.audit("audit.stage.advanced", `${a.id} ${a.name} → ${to}`, "Audit");
     return { stage: to };
-  });
+  }, { members: true });
   /** Undo of the latest stage move: the same management check as advancing (a completed engagement stays locked), only by the person who made
    *  the move, only while the engagement is still at the stage it reached (`from`), never back to Planned while an auditor has access. */
   const undoAdvance = manage(async (_d, t, rec, b) => {

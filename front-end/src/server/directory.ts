@@ -42,6 +42,8 @@ export interface Directory {
   platformRole(userId: string): Promise<PlatformRole | null>;
   /** The active companies the person is an active member of, by name. */
   companiesOf(userId: string): Promise<{ company: Company; role: string }[]>;
+  /** Whether the person is still a member of any company, active or suspended (BP-028): not offboarded, so not erased (erasure.ts). */
+  holdsMembership(userId: string): Promise<boolean>;
   /** The person's membership in one company (any status), or null. `actorId`: read for a member of that company who is acting (the
    *  company's memberships are theirs to read), so that from inside their workspace unit of work it joins it (Db.within; connGuard.ts). */
   membership(tenantId: string, userId: string, actorId?: string): Promise<Membership | null>;
@@ -192,6 +194,9 @@ export class PgDirectory implements Directory {
     const r = await this.db.tx({ tenantId: null, userId }, (q) => q.query<{ id: string; ref: string; name: string; role: string }>(
       "select t.id, t.ref, t.name, m.role from memberships m join tenants t on t.id = m.tenant_id where m.user_id = $1 and m.status = 'Active' and t.status = 'Active' order by t.name, t.ref", [userId]));
     return r.map((x) => ({ company: { id: x.id, ref: x.ref, name: x.name }, role: x.role }));
+  }
+  async holdsMembership(userId: string) {
+    return (await this.db.tx({ tenantId: null, userId }, (q) => q.query("select 1 from memberships where user_id = $1 and status in ('Active', 'Suspended') limit 1", [userId]))).length > 0;
   }
   async membership(tenantId: string, userId: string, actorId?: string) {
     const r = await this.db.within({ tenantId, userId: actorId ?? userId }, (q) => q.query<{ role: string; status: MemberStatus; ref: string; name: string }>(
@@ -768,6 +773,7 @@ export class MemoryDirectory implements Directory {
     return this.memberships.filter((m) => m.userId === userId && m.status === "Active").flatMap((m) => { const c = this.company(m.tenantId); return c ? [{ company: c, role: m.role }] : []; })
       .sort((a, b) => a.company.name.localeCompare(b.company.name));
   }
+  async holdsMembership(userId: string) { return this.memberships.some((m) => m.userId === userId && (m.status === "Active" || m.status === "Suspended")); }
   async membership(tenantId: string, userId: string) {
     const m = this.memberships.find((x) => x.tenantId === tenantId && x.userId === userId); const c = this.company(tenantId);
     return m && c ? { company: c, role: m.role, status: m.status } : null;

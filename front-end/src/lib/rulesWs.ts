@@ -276,6 +276,15 @@ const nameList = (ids: readonly string[]) => (ids.length <= 5 ? ids.join(", ") :
 export const controlsFailedText = (list: readonly { id: string; title: string }[]): string =>
   list.length === 1 ? `Control ${list[0].id} ${list[0].title.slice(0, 80)}, which you own, now fails. Open it to see which test failed.`
     : `${list.length} controls you own now fail: ${nameList(list.map((c) => c.id))}. Open each one to see which test failed.`;
+/** What the company admins are told instead when that owner is not an active member (suspended, or gone): the owner cannot read a notice. */
+export const controlsFailedAdminText = (list: readonly { id: string; title: string }[], owner: string): string =>
+  list.length === 1 ? `Control ${list[0].id} ${list[0].title.slice(0, 80)} now fails, and its owner, ${owner}, is not an active member now. Open it to see which test failed.`
+    : `${list.length} controls now fail, and their owner, ${owner}, is not an active member now: ${nameList(list.map((c) => c.id))}. Open each one to see which test failed.`;
+/** The refusal of a Critical vendor gate request that nobody could approve. */
+export const VENDOR_GATE_NOBODY = "Nobody could approve this: it needs an active admin or owner other than you who did not request, add or assess this vendor. Resume or invite one first.";
+/** The refusal when some people could approve a request, but fewer than it needs (none at all: the kind's own words). */
+export const fewApproversText = (needs: number, left: number): string =>
+  `This needs approval from ${needs} other people, and only ${left} active ${left === 1 ? "person" : "people"} could approve it now. Resume or invite an admin or owner first, or ask for fewer approvers.`;
 export const controlsInheritedText = (from: string, n: number) => `You are now the owner of ${n} control${n === 1 ? "" : "s"} that ${from} owned.`;
 export const controlOwnerGainedText = (by: string, c: { id: string; title: string }) => `${by} made you the owner of control ${c.id} ${c.title.slice(0, 80)}.`;
 export const controlOwnerLostText = (by: string, c: { id: string; title: string }, to: string) => `${by} made ${to} the owner of control ${c.id} ${c.title.slice(0, 80)}. You no longer own it.`;

@@ -211,6 +211,12 @@ describe("BP-034: one viewer is revoked, or loses one document", () => {
 });
 
 describe("BP-035: a new NDA version needs a second person", () => {
+  it("is refused when no other active admin or owner could approve it, and accepted once one is active", async () => {
+    const jordan = await member("jordan@acme.example", "admin", "Jordan Avery"); const casey = await member("casey@acme.example", "owner", "Casey Morgan"); await member("val@acme.example", "viewer", "Val Viewer");
+    const ask = () => call("POST", "ws/trust/nda-terms", { text: TERMS }, jordan.c); const m = dir.memberships.find((x) => x.userId === casey.id)!; const pending = async () => body<Data>(await call("GET", "ws/data/trust", {}, jordan.c)).approvals.filter((x) => x.kind === "trust.nda");
+    m.status = "Suspended"; expect(await ask()).toMatchObject({ status: 400, body: { error: "Nobody could approve this: it needs an active admin or owner other than you. Resume or invite one first." } }); expect(await pending()).toEqual([]);
+    m.status = "Active"; expect((await ask()).status).toBe(200); expect(await pending()).toHaveLength(1);
+  });
   it("the first version too: the requester cannot approve it, and nothing changes until someone else does", async () => {
     const { newNda, admin, jordan, ana, dl, approve } = await customers();
     expect((await newNda({})).body).toEqual({ version: 1, pending: true }); expect((await admin()).nda.version).toBe(0); expect(await dl(ana)).toBe(200);

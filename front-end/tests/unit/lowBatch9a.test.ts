@@ -25,7 +25,9 @@ import { canExportModule, exportRoleChoices } from "@/lib/exportPolicy";
 import { fileCan } from "@/lib/fileAccess";
 import { EVIDENCE_REVIEWER_ROLES, assistantDecideBlock, assistantUseBlock, evidenceReviewBlock, evidenceReviewerRoleBlock } from "@/lib/rulesWs";
 import { ASST, asstCanDecide, asstCanManage, lowerAutonomy, pauseAllAgents, runAgent, toggleAgent } from "@/features/assistant/services/assistant";
-import { assignReviewerDemo } from "@/features/evidence/services/evidence";
+import { DATA } from "@/lib/data";
+import { actionableFor } from "@/lib/approvalsWaiting";
+import { assignReviewerDemo, reviewerInactive } from "@/features/evidence/services/evidence";
 import { SodError } from "@/lib/sod";
 import { giveFile } from "./evidenceFixtures";
 
@@ -123,6 +125,15 @@ describe("GAP-013: a Risk Analyst opens Evidence and reviews it", () => {
     // the demonstration: the analyst persona (Sam Lee) can be named reviewer, an employee cannot
     appStore.set({ role: "admin" });
     expect(assignReviewerDemo("EV-204", "Sam Lee").reviewer?.name).toBe("Sam Lee");
+    // BP-028: a suspended person is not named, and one who is suspended later counts as no reviewer: another is named, and My Work asks an admin
+    const people = DATA.people; const D = DATA as unknown as { evidenceRequests?: unknown[] }; const asked = D.evidenceRequests; const e = DATA.evidence.find((x) => x.id === "EV-204")!; const ids = e.requestIds;
+    const task = () => actionableFor("admin").tasks.some((t) => t.id === "assign-reviewer:EV-204");
+    try {
+      D.evidenceRequests = [...(asked ?? []), { id: "ER-T", byAuditor: true, status: "Submitted" }]; e.requestIds = ["ER-T"];
+      expect([reviewerInactive(e), task()]).toEqual([false, false]);
+      DATA.people = [...people, { name: "Sam Lee", suspended: { at: 1, reason: "Checked" } }];
+      expect([reviewerInactive(e), task()]).toEqual([true, true]); expect(() => assignReviewerDemo("EV-204", "Sam Lee")).toThrow("Choose an active member of your company.");
+    } finally { DATA.people = people; D.evidenceRequests = asked; e.requestIds = ids; }
     expect(() => assignReviewerDemo("EV-206", "Priya Nair")).toThrow("Priya Nair cannot review evidence: only company admins, owners and risk analysts do.");
   });
 });

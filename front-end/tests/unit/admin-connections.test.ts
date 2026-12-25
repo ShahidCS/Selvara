@@ -234,6 +234,20 @@ describe("account erasure takes one connection; a completion is never cancelled 
     expect((await store.profileById(priya.id))!.status).toBe("Active");
     expect((await cancel(dana.cookie, priya.id)).status).toBe(204);
   });
+  it("BP-028: a suspended member is not erased before their company offboards them: refused at the request, the approval and the completion", async () => {
+    const t = await team(); const priya = await account("priya@acme.example", "employee", "Priya Nair"); const m = dir.memberships.find((x) => x.userId === priya.id)!;
+    const why = "This person is still a member of a company: their access, or the company, is suspended. The company offboards them first (People, Offboard), which hands over their work and access.";
+    m.status = "Suspended"; expect(await ask(t.dana.cookie, "priya@acme.example")).toMatchObject({ status: 409, body: { error: why } });
+    m.status = "Removed"; expect((await ask(t.dana.cookie, "priya@acme.example")).status).toBe(202);
+    const a = (await approvals(t.dana.cookie)).find((x) => x.kind === "platform-account-erase")!;
+    m.status = "Suspended"; expect(await decide(t.ravi.cookie, a.id)).toEqual({ status: 409, body: { error: `${why} Reject this request.` } }); expect(await erasures(t.sam.cookie)).toEqual([]);
+  });
+  it("BP-028: a completion is refused for a suspended member, and the stand-in for the database refuses it too", async () => {
+    const { dana, sam, priya } = await scheduled(); const m = dir.memberships.find((x) => x.userId === priya.id)!; m.status = "Suspended";
+    const r = await complete(dana.cookie, priya.id); expect(r.status).toBe(409); expect(body<{ error: string }>(r).error).toMatch(/is suspended\. The company offboards them first/);
+    expect((await store.profileById(priya.id))!.status).toBe("Active"); expect((await erasures(sam.cookie))[0]).toMatchObject({ status: "Scheduled" });
+    dir.holdsMembership = async () => false; expect((await complete(dana.cookie, priya.id)).status).toBe(409); expect((await store.profileById(priya.id))!.status).toBe("Active");
+  });
   it("an approved erasure is refused before anything changes when the person may no longer be erased", async () => {
     const t = await team(); const priya = await account("priya@acme.example", "employee", "Priya Nair");
     dir.memberships.find((m) => m.userId === priya.id)!.status = "Removed";

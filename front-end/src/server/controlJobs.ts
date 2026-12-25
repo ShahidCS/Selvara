@@ -81,7 +81,7 @@ export async function controlTestDue(t: WsTx, c: JobCtx): Promise<number> {
     await t.audit("test.due", `${x.id} ${x.name} (${x.cadence}) ${when}`, "Control", true);
     await tell(t, c, await ownersOf(t, x.controls), `Test ${x.id} ${x.name.slice(0, 80)} ${when}. Have someone other than you record its result.`, testLink(x.id));
   }
-  if (follow.length) await followTests(t, follow);
+  if (follow.length) await followTests(t, follow, c.members);
   return n;
 }
 
@@ -103,7 +103,7 @@ export async function evidenceValidity(t: WsTx, c: JobCtx): Promise<number> {
       n++;
       await t.audit("evidence.expired", `${e.id} v${e.ver} ${e.name}: valid until ${day}; it no longer supports a Pass`, "Control", true);
       await tell(t, c, who, `Evidence ${e.id} ${e.name.slice(0, 80)} expired (valid until ${day}). Add a new version and have it reviewed.`, "/ws/evidence");
-      await evidenceStopped(t, e, { why: `expired on ${day}`, action: "test.result.expired" });
+      await evidenceStopped(t, e, c.members, { why: `expired on ${day}`, action: "test.result.expired" });
       continue;
     }
     const stage = stageOf(day, t.now, EVIDENCE_NOTICE); if (stage === null) continue;

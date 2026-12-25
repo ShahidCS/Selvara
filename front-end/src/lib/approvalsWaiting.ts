@@ -17,6 +17,7 @@ import { WORK_REVIEWS } from "@/data/workReviews";
 import { actionable, EMPTY_ACTIONABLE, type AckItem, type ActionItem, type Actionable, type Owned, type OwnedIssue, type OwnedNote } from "./actionable";
 import { approvals, getApproval, whyCannotApprove } from "./approvals";
 import { FOUR_EYES_DECIDED_IN, accessDecideBlock, fourEyesPath, riskDecideBlock } from "./rulesWs";
+import { demoSuspended } from "./teamRoles";
 import { ACCESS_REQUESTS } from "./requests";
 import { aiSignalsOf, demoSignalId } from "./aiSignals";
 import { erStatusNow, type ErStatus } from "./evidenceRequests";
@@ -153,11 +154,11 @@ export function actionableFor(role: string): Actionable {
   }
   // phase 3c-1c: flagged exports a company admin may decide (never their own; as the server's list)
   if (modAllowed(role, "ws", "team")) for (const f of demoFlagTasks(role)) tasks.push({ id: `export-flag:${f.id}`, kind: "approval", title: f.title, detail: f.detail, path: "/ws/team/exports", due: null, decision: true, sev: "High" });
-  // phase 4c: evidence for an external auditor's request with no reviewer yet: a company admin assigns one (as the server's list)
+  // phase 4c: evidence for an external auditor's request with no reviewer yet, or one whose access is suspended: a company admin assigns one (as the server's list)
   if (modAllowed(role, "ws", "evidence") && hasRole(role, "admin")) {
     const byAuditor = new Set(((DATA as any).evidenceRequests ?? []).filter((q: any) => q.byAuditor).map((q: any) => q.id));
     if (byAuditor.size) for (const e of DATA.evidence as any[]) {
-      if (e.reviewer?.name || (e.review?.status ?? "Pending review") !== "Pending review" || !(e.requestIds ?? []).some((id: string) => byAuditor.has(id))) continue;
+      if ((e.reviewer?.name && !demoSuspended(e.reviewer.name)) || (e.review?.status ?? "Pending review") !== "Pending review" || !(e.requestIds ?? []).some((id: string) => byAuditor.has(id))) continue;
       tasks.push({ id: `assign-reviewer:${e.id}`, kind: "evidence-review", title: `Assign a reviewer: evidence ${e.id} ${e.name}`, detail: `v${e.ver}, for an external auditor's evidence request; collected by ${e.by}`, path: `/ws/evidence/${encodeURIComponent(e.id)}`, due: null, decision: false, sev: "Medium" });
     }
   }

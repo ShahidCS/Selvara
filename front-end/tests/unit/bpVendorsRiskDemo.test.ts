@@ -1,10 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { appStore } from "@/lib/store";
 import { DATA } from "@/lib/data";
+import { ROLES } from "@/lib/rbac";
 import { WS_AUDIT } from "@/lib/audit";
 import { approvals, getApproval } from "@/lib/approvals";
 import { decideApproval } from "@/lib/approvalKit";
 import { addCert, addFinding, changeTier, createVendor, reassess, reopenGate, requestWaiver, sendQuestionnaire, setGate } from "@/features/vendors/services/vendors";
+import { vendorRules } from "@/services/vendorSettings";
 import { editRisk } from "@/features/risk/services/risks";
 
 /* The in-browser demonstration follows the server's rules for BP-023, BP-024, BP-026 and BP-027 (tests/unit/bpVendorsRisk.test.ts).
@@ -20,6 +22,14 @@ const add = async (name: string, tier = "High") => { as("admin"); const r: any =
 const A = { score: "80", outcome: "Approved, continue", by: "" };
 
 describe("vendors in the demonstration", () => {
+  it("a Critical gate request is refused when suspended people leave too few who could approve it", async () => {
+    const v = await add("Test Ledger", "Critical"); const people = clone(DATA.people); as("owner");
+    try {
+      for (const name of ROLES.filter((r) => /^(admin|owner)/.test(r.id) && r.tenant).map((r) => r.person)) DATA.people.push({ name, suspended: { at: 1, reason: "Checked" } } as any);
+      expect(await setGate(v.id, "Approved")).toMatchObject({ ok: false, msg: expect.stringMatching(/^(Nobody could approve this|This needs approval from)/) }); expect(approvals.get().list).toEqual([]);
+    } finally { DATA.people = people; }
+    expect(await setGate(v.id, "Approved")).toMatchObject({ ok: true, pending: true });
+  });
   it("BP-023: a block needs a reason, a blocked gate is not approved, and reopening needs a reason and keeps the history", async () => {
     const v = await add("Test Ledger"); as("admin2");
     expect(await setGate(v.id, "Blocked", "short")).toEqual({ ok: false, msg: "Give a reason of at least 10 characters for blocking." });
@@ -48,8 +58,9 @@ describe("vendors in the demonstration", () => {
     as("admin2"); await setGate(v.id, "Approved"); expect(v).toMatchObject({ gate: "Approved", status: "Active" });
   });
   it("BP-027: on a Critical vendor an assessor cannot approve, and whoever started the approval cannot assess", async () => {
-    const v = await add("Test Critical", "Critical"); as("owner"); await reassess(v.id, A);
-    as("admin2"); await setGate(v.id, "Approved"); const ap = v.gatePending;
+    const v = await add("Test Critical", "Critical"); as("owner"); await reassess(v.id, A); const rules = vendorRules.get();
+    as("admin2"); expect(await setGate(v.id, "Approved")).toEqual({ ok: false, msg: "This needs approval from 2 other people, and only 1 active person could approve it now. Resume or invite an admin or owner first, or ask for fewer approvers." });
+    vendorRules.set({ criticalPeople: 2 }); await setGate(v.id, "Approved"); const ap = v.gatePending; vendorRules.set(rules);
     await expect(reassess(v.id, A)).rejects.toThrow(/you are approving this vendor's onboarding gate/);
     as("owner"); await expect((async () => decideApproval(ap, "approve", "Checked the documents"))()).rejects.toThrow();
     expect(v.gate).toBe("Pending");

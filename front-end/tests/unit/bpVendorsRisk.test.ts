@@ -6,6 +6,7 @@ import { MemoryPlatform } from "@/server/platform";
 import { MemorySupport } from "@/server/support";
 import { MemoryWsStore, type Actor } from "@/server/ws/store";
 import { MemoryFileStore } from "@/server/ws/files";
+import { approversFor, assertApprovers } from "@/server/ws/common";
 import type { Deps } from "@/server/types";
 import type { Actionable } from "@/lib/actionable";
 import type { Vendor } from "@/server/ws/vendors";
@@ -61,6 +62,38 @@ const decide = (cookie: string, id: string, decision = "approve") => post(cookie
 const sys = (): Actor => ({ id: "", name: "System", role: "system", tenantId: ACME, ip: "system" });
 const ASSESSOR = "Segregation of duties: you recorded an assessment of this vendor, so a different admin or owner must approve its onboarding gate.";
 const BLOCKED = "The onboarding gate is blocked. Reopen the gate with a reason before it can be approved.";
+
+describe("a Critical gate request needs enough people who could approve it", () => {
+  const status = (id: string, s: "Active" | "Suspended") => { dir.memberships.find((m) => m.userId === id)!.status = s; };
+  it("refused when fewer active admins and owners are left than it needs, not counting the requester, who added or assessed the vendor, or anyone suspended", async () => {
+    const { jordan, casey, owen, taylor } = await team(); await add(jordan.cookie, "Critical"); await assess(owen.cookie); // 3 people: 2 approvals
+    expect(err(await gate(casey.cookie))).toBe("This needs approval from 2 other people, and only 1 active person could approve it now. Resume or invite an admin or owner first, or ask for fewer approvers.");
+    status(taylor.id, "Suspended"); expect(await gate(casey.cookie)).toMatchObject({ status: 400, body: { error: "Nobody could approve this: it needs an active admin or owner other than you who did not request, add or assess this vendor. Resume or invite one first." } });
+    expect(log("vendor.gate.approval_requested")).toHaveLength(0); expect((await vdata(casey.cookie)).approvals).toEqual([]);
+    expect((await gate(casey.cookie, "Blocked")).status).toBe(200); // blocking needs nobody else
+  });
+  it("accepted, and approved, in a company where exactly enough people are left", async () => {
+    const { jordan, casey, owen, taylor } = await team(); await add(jordan.cookie, "Critical");
+    expect((await gate(casey.cookie)).status).toBe(200); const a = (await vdata(casey.cookie)).approvals[0];
+    for (const u of [owen, taylor]) expect((await decide(u.cookie, a.id)).status).toBe(200);
+    expect((await vendor(casey.cookie)).gate).toBe("Approved");
+  });
+  it("a company that asks for two people needs one other: accepted with one left, refused with none", async () => {
+    const jordan = await member("jordan@acme.example.test", "admin", "Jordan Avery"); const casey = await member("casey@acme.example.test", "admin", "Casey Morgan");
+    await d.ws.tx({ id: jordan.id, name: "Jordan Avery", role: "admin", tenantId: ACME, ip: "" }, clock, (t) => t.insert("company-settings", "vendors", { criticalPeople: 2 })); // Vendor settings: two people
+    const ana = await member("ana@acme.example.test", "admin", "Ana Silva"); await add(ana.cookie, "Critical"); status(ana.id, "Suspended");
+    status(casey.id, "Suspended"); expect((await gate(jordan.cookie)).status).toBe(400);
+    status(casey.id, "Active"); expect((await gate(jordan.cookie)).status).toBe(200);
+    expect((await decide(casey.cookie, (await vdata(jordan.cookie)).approvals[0].id)).status).toBe(200); expect((await vendor(jordan.cookie)).gate).toBe("Approved");
+  });
+  it("on the Regulated plan a Compliance Lead counts, whatever their role; a company admin without the duty does not", async () => {
+    const { jordan, casey, owen, taylor, ana } = await team(); const eligible = () => approversFor(d, { id: casey.id, name: "Casey Morgan", role: "admin", tenantId: ACME, ip: "", tier: "regulated" }, "vendors", { kind: "vendor.gate", approverRoles: ["admin", "owner"] });
+    status(taylor.id, "Suspended"); expect((await eligible()).map((m) => m.id)).toEqual([owen.id]);
+    dir.memberships.find((m) => m.userId === ana.id)!.duties = ["compliance_lead"]; const now = await eligible(); expect(now.map((m) => m.id).sort()).toEqual([ana.id, owen.id].sort());
+    const me = { id: casey.id, name: "Casey Morgan", role: "admin", tenantId: ACME, ip: "", tier: "regulated" as const }; const x = { kind: "vendor.gate", needs: 1, none: "none" };
+    expect(() => assertApprovers(me, now, { ...x, forbid: [owen.id, jordan.id] })).not.toThrow(); expect(() => assertApprovers(me, now, { ...x, forbid: [owen.id, ana.id] })).toThrow(/^No Compliance Lead/);
+  });
+});
 
 describe("BP-023: a blocked gate", () => {
   it.each(["Critical", "High", "Medium", "Low"])("%s: approval is refused until an admin or owner reopens it with a reason; the history stays", async (tier) => {
@@ -152,13 +185,13 @@ describe("BP-027: a risk analyst assesses vendors and decides nothing", () => {
     expect(FOUR_EYES_DECIDED_IN["vendor.gate"] ?? "vendors").toBe("vendors");
   });
   it("whoever recorded an assessment never approves the gate: directly, as the initiator, or as an approver", async () => {
-    const { jordan, casey, owen, taylor } = await team(); await add(jordan.cookie);
+    const { jordan, casey, owen, taylor } = await team(); await add(jordan.cookie); await member("pat@acme.example.test", "admin", "Pat Quinn"); // two are left who could approve V-002
     await assess(casey.cookie);
     expect(await gate(casey.cookie)).toMatchObject({ status: 403, body: { error: "Segregation of duties: you recorded an assessment of this vendor, so a different admin or owner must approve its onboarding gate." } });
     expect((await gate(owen.cookie)).status).toBe(200);
     await post(jordan.cookie, "vendors", { name: "Core Ledger", tier: "Critical", data: false }); await assess(taylor.cookie, "Approved, continue", "V-002");
     expect((await post(taylor.cookie, "vendors/V-002/gate", { decision: "Approved" })).status).toBe(403);
-    await post(casey.cookie, "vendors/V-002/gate", { decision: "Approved" });
+    expect((await post(casey.cookie, "vendors/V-002/gate", { decision: "Approved" })).status).toBe(200);
     const a = (await vdata(casey.cookie)).approvals.find((x) => x.kind === "vendor.gate")!;
     expect((await decide(taylor.cookie, a.id)).status).toBe(403); // excluded by the request itself
   });
