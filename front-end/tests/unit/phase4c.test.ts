@@ -12,6 +12,7 @@ import { GOVERNANCE, tierDefault, tierLimit } from "@/lib/governance";
 import { validityMonths } from "@/server/ws/evidence";
 import { nextDueOf, sampleBlock, TEST_EVIDENCE_BLOCK, TEST_PASS_GRACE_DAYS, TEST_SIGNOFF_SELF, testDueState, testPassLapsed } from "@/lib/rulesWs";
 import { runTick } from "@/server/scheduler";
+import { LAPSES_PER_RUN } from "@/server/controlJobs";
 
 /* Phase 4c (ROLE_JOURNEYS_REVIEW.md section 1.1 items 2 and 6): a manual test Pass names accepted evidence, records the population and
    sample, and waits for a second person's sign-off as the company's settings require; a test has a frequency and a next-due day (job 1);
@@ -206,6 +207,15 @@ describe("an overdue Pass stops counting after 14 days (BP-004)", () => {
     expect(TEST_PASS_GRACE_DAYS).toBe(14);
     expect([testPassLapsed(x, "2027-03-01"), testPassLapsed(x, "2027-03-02")]).toEqual([false, true]);
     expect([testPassLapsed({ ...x, result: "Fail" }, "2027-06-01"), testPassLapsed({ ...x, id: "AT-1-gh-2fa" }, "2027-06-01"), testPassLapsed({ id: "TST-07", result: "Pass" }, "2027-06-01")]).toEqual([false, false, false]);
+  });
+  it("takes away a limited number of Passes a run, longest overdue first; the next run takes the rest", async () => {
+    await team();
+    await d.ws.tx({ id: "", name: "System", role: "system", tenantId: ACME, ip: "system" }, clock, async (t) => {
+      for (let i = 0; i <= LAPSES_PER_RUN; i++) await t.insert("test", `TST-${1000 + i}`, { id: `TST-${1000 + i}`, name: "Old check", controls: [], cadence: "Monthly", result: "Pass", nextDue: i === 0 ? "2026-12-02" : "2026-12-01" });
+    });
+    const left = () => d.ws.tx({ id: "", name: "System", role: "system", tenantId: ACME, ip: "system" }, clock, async (t) => (await t.list<{ id: string; result: string }>("test")).filter((r) => r.data.id.startsWith("TST-1") && r.data.result === "Pass").map((r) => r.data.id));
+    await runTick(d, ["control-test-due"]); expect(await left()).toEqual(["TST-1000"]);
+    await runTick(d, ["control-test-due"]); expect(await left()).toEqual([]);
   });
   it("the overdue notice says when; the Pass falls on day 15, the control follows, and a new result restores it", async () => {
     const { jordan, casey, ana, test, ev, all } = await monthly("Pass");

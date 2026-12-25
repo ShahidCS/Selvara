@@ -22,6 +22,9 @@ import { defaultValidUntil, type Evidence } from "./ws/evidence";
 const DAY = 86_400_000;
 /** Days before a test's next-due day at which it is announced (0: on the day); days after it at which it is Overdue. */
 export const TEST_DUE = { before: [7, 0], overdueAfter: 7 } as const;
+/** The most Passes one run takes away in a company, longest overdue first: the rest wait for the next run, so a large backlog (the first run
+ *  after an upgrade) is not one unit of work too long to finish. */
+export const LAPSES_PER_RUN = 300;
 /** Days before accepted evidence stops counting at which its collector and reviewer are told. */
 export const EVIDENCE_NOTICE = [30, 7] as const;
 const daysTo = (iso: string, now: number) => Math.round((Date.parse(`${iso}T00:00:00Z`) - Date.parse(`${isoDayOf(now)}T00:00:00Z`)) / DAY);
@@ -46,15 +49,16 @@ export function escalateTo(c: JobCtx, owners: readonly string[]): string[] {
 export async function controlTestDue(t: WsTx, c: JobCtx): Promise<number> {
   const due: Test[] = [];
   await t.scan<Test>("test", {}, (b) => { for (const { data: x } of b) if (x.nextDue && !isIntegrationTest(x.id)) due.push(x); }, { batch: 500 });
-  let n = 0; const follow: string[] = []; const today = isoDayOf(t.now);
+  due.sort((a, b) => a.nextDue!.localeCompare(b.nextDue!));
+  let n = 0; let lapses = 0; const follow: string[] = []; const today = isoDayOf(t.now);
   for (const x of due) {
     const day = x.nextDue!; const left = daysTo(day, t.now);
     const lapsed = testPassLapsed(x, today);
-    if (lapsed) { // whatever was announced before: read again, so a result recorded meanwhile is never overwritten
+    if (lapsed && lapses < LAPSES_PER_RUN) { // whatever was announced before: read again, so a result recorded meanwhile is never overwritten
       const rec = await t.get<Test>("test", x.id);
       if (rec && testPassLapsed(rec.data, today)) {
         rec.data.result = "Needs data"; rec.data.note = `This Pass was due again on ${day} and no new result was recorded within ${TEST_PASS_GRACE_DAYS} days. Test again.`;
-        await t.update("test", x.id, rec.data, rec.version); n++;
+        await t.update("test", x.id, rec.data, rec.version); n++; lapses++;
         await t.audit("test.result.lapsed", `${x.id} ${x.name} (${x.cadence}): Pass → Needs data by System: due ${day}, no new result within ${TEST_PASS_GRACE_DAYS} days`, "Control", true);
         await tell(t, c, await ownersOf(t, x.controls), `The Pass on test ${x.id} ${x.name.slice(0, 80)} no longer counts: it was due ${day} and was not recorded within ${TEST_PASS_GRACE_DAYS} days. Have someone other than you record its result.`, testLink(x.id));
         follow.push(...x.controls);

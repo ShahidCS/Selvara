@@ -221,4 +221,14 @@ describe("approval reminders (job 21)", () => {
     clock += 2 * 3600_000; await runTick(d, ["approval-reminders"]); // expired: closed by the module's sweep, no more reminders
     expect(told(ids.admin2)).toHaveLength(2); expect(actions("approval.issue.close.expired")).toHaveLength(1);
   });
+  it("on the Regulated plan reminds the Compliance Lead who decides, whatever their role, not an admin who cannot (BP-003)", async () => {
+    dir.govPlatform.set(ACME, { tier: "regulated", locks: {} });
+    const lead = "55555555-5555-4555-8555-555555555555";
+    await store.insertProfile({ id: lead, email: "lena@acme.example.test", person: "Lena Lead", status: "Active", requestedAt: clock }); dir.addMember(ACME, lead, "employee");
+    dir.memberships.find((m) => m.userId === lead)!.duties = ["compliance_lead"];
+    await d.ws.tx({ id: ids.admin, name: "Ada Admin", role: "admin", tenantId: ACME, ip: "test" }, clock, (t) =>
+      t.request({ kind: "issue.close", title: "Close ISS-9", subject: "ISS-9", payload: {}, needs: 1, approverRoles: ["admin"], forbid: [], ttlMs: 10 * 3600_000 }));
+    clock += 5 * 3600_000; await runTick(d, ["approval-reminders"]);
+    expect(told(lead)).toEqual([expect.stringContaining("Close ISS-9")]); expect(told(ids.admin2)).toHaveLength(0); expect(told(ids.member)).toHaveLength(0);
+  });
 });
