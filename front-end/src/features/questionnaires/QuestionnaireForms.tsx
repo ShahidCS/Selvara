@@ -1,7 +1,7 @@
 import { RECORD_TITLE_MAX } from "@/lib/rulesWs";
 import { API_ON } from "@/lib/rbac";
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { FormActions, FormMessage, FormSection, Page } from "@/components/ui";
+import { FormActions, FormMessage, FormSection, Icon, Page } from "@/components/ui";
 import { LayerFoot, useLayer } from "@/hooks/useLayer";
 import type { LayerApi } from "@/components/shell/LayerProvider";
 import { ANSWER_LIB } from "@/lib/trustData";
@@ -13,7 +13,7 @@ import { useGo } from "@/lib/route";
 import { clampText } from "@/lib/security";
 import { FAIL_MSG, fmtDay, parseDay, uiMessage } from "@/lib/grcSod";
 import * as svc from "@/features/questionnaires/services/questionnaires";
-import { QUESTION_MAX, QUESTIONS_MAX, QUESTIONS_TEXT_MAX, questionsBlock, questionsOf } from "@/lib/answerLibrary";
+import { listTotal, lowerTotalText, QUESTION_MAX, QUESTIONS_MAX, QUESTIONS_TEXT_MAX, questionsBlock, questionsOf, questionsPlan } from "@/lib/answerLibrary";
 import { useMembers } from "@/components/kit/MemberSelect";
 
 const LIST = "/ws/questionnaires";
@@ -27,7 +27,8 @@ export function ImportFormPage() {
   const [due0] = useState(() => (API_ON ? new Date(Date.now() + 30 * 86400_000).toISOString().slice(0, 10) : "2026-11-30")); // a real date in both modes
   const [name, setName] = useState(""); const [total, setTotal] = useState("120"); const [totalSet, setTotalSet] = useState(false); const [due, setDue] = useState(due0); const [questions, setQuestions] = useState("");
   const [err, setErr] = useState(""); const [qsErr, setQsErr] = useState(""); const [busy, setBusy] = useState(false);
-  const pasted = questionsOf(questions).length; const totalNow = totalSet || !pasted ? total : String(pasted); // counted from the list until someone types it
+  const [refused, setRefused] = useState(0); // the length of a list refused as too long: the total stays that when the list is given in parts
+  const pasted = questionsOf(questions).length; const totalNow = listTotal(totalSet || !pasted ? total : null, pasted, refused); // counted from the list until someone types it
   const dirty = !busy && (name !== "" || total !== "120" || due !== due0 || questions !== "");
   const { allowLeave } = useUnsavedGuard(dirty, L);
   const ref = useRef<HTMLInputElement>(null); useEffect(() => { ref.current?.focus(); }, []);
@@ -38,7 +39,7 @@ export function ImportFormPage() {
     const tot = Math.min(100000, Math.max(1, parseInt(totalNow, 10) || 120));
     const qs = questionsOf(questions); // BP-036: refused with the reason, never cut
     const bad = questionsBlock(qs) ?? (qs.length > tot ? `You gave ${qs.length} questions for a questionnaire of ${tot}.` : null);
-    if (bad) { setErr(""); setQsErr(bad); document.getElementById("qi-qs")?.focus(); return; }
+    if (bad) { setErr(""); setQsErr(bad); if (qs.length > QUESTIONS_MAX) setRefused(qs.length); document.getElementById("qi-qs")?.focus(); return; }
     setBusy(true);
     try {
       const dd = parseDay(due); // the demo stores dates as "30 Nov 2026", like its seeded rows
@@ -53,7 +54,7 @@ export function ImportFormPage() {
         <FormSection n={1} title="Questionnaire" note="Who sent it and how big it is.">
           <div className="field"><label htmlFor="qi-name">Name <Req /></label><input ref={ref} className="input" id="qi-name" maxLength={RECORD_TITLE_MAX} placeholder="e.g. Acme, CAIQ" value={name} onChange={(e) => setName(e.target.value)} aria-invalid={!!err} aria-describedby={err ? "qi-err" : undefined} />{err ? <FormMessage id="qi-err">{err}</FormMessage> : null}</div>
           <div className="grid2" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
-            <div className="field"><label htmlFor="qi-total">Total questions</label><input className="input" id="qi-total" type="number" min={1} max={100000} value={totalNow} onChange={(e) => { setTotal(e.target.value); setTotalSet(true); setQsErr(""); }} /></div>
+            <div className="field"><label htmlFor="qi-total">Total questions</label><input className="input" id="qi-total" type="number" min={1} max={100000} value={totalNow} onChange={(e) => { setTotal(e.target.value); setTotalSet(true); setQsErr(""); }} aria-describedby="qi-total-help" /><p className="field help" id="qi-total-help">Counted from your list. When more questions follow, enter the full number.</p></div>
             <div className="field"><label htmlFor="qi-due">Due</label><input className="input" id="qi-due" type="date" value={due} onChange={(e) => setDue(e.target.value)} /></div>
           </div>
           <div className="field"><label htmlFor="qi-qs">The customer&apos;s questions (one per line)</label><textarea className="input" id="qi-qs" maxLength={QUESTIONS_TEXT_MAX} rows={5} style={{ resize: "vertical" }} value={questions} onChange={(e) => { setQuestions(e.target.value); setQsErr(""); }} aria-invalid={!!qsErr} aria-describedby={qsErr ? "qi-qs-err qi-qs-help" : "qi-qs-help"} />
@@ -66,27 +67,33 @@ export function ImportFormPage() {
   );
 }
 
-/** BP-036: the customer's questions a questionnaire does not have yet, added after the ones it has. */
+/** BP-036: the customer's questions a questionnaire does not have yet, added after the ones it has, and the total corrected. The total never
+ *  goes down unless the person types a lower one, and the form then says what is removed. */
 export function AddQuestionsForm({ i, close, L }: { i: number; close: () => void; L: LayerApi }) {
   const q = DATA.questionnaires[i]; const known = svc.knownOf(q);
-  const [text, setText] = useState(""); const [total, setTotal] = useState<string | null>(null); const [err, setErr] = useState(""); const [busy, setBusy] = useState(false);
-  const list = questionsOf(text); const totalNow = total ?? String(known + list.length);
+  const [text, setText] = useState(""); const [total, setTotal] = useState<string | null>(null); const [refused, setRefused] = useState(0); const [err, setErr] = useState(""); const [totalErr, setTotalErr] = useState(""); const [busy, setBusy] = useState(false);
+  const was = svc.totalOf(q); const list = questionsOf(text); const totalNow = listTotal(total, known + list.length, Math.max(was, refused));
+  const asked = total !== null || refused > Math.max(was, known + list.length) ? Math.trunc(Number(totalNow)) : undefined; // sent only when it is not the one the server works out
+  const plan = questionsPlan(svc.answersOf(q) ?? [], known, list.length, was, asked); const lower = lowerTotalText(was, plan);
   const submit = async (e: FormEvent) => {
     e.preventDefault();
-    const bad = list.length ? questionsBlock(list) : "Paste the customer's questions, one per line."; if (bad) { setErr(bad); document.getElementById("aq-qs")?.focus(); return; }
+    const bad = questionsBlock(list) ?? (list.length || plan.total !== was ? null : plan.refuse); if (bad) { setErr(bad); if (list.length > QUESTIONS_MAX) setRefused(known + list.length); document.getElementById("aq-qs")?.focus(); return; }
+    if (plan.refuse) { setTotalErr(plan.refuse); document.getElementById("aq-total")?.focus(); return; }
     setBusy(true);
-    try { const r = await svc.addQuestions(i, list, Number(totalNow)); L.toast(`${r.added} question${r.added === 1 ? "" : "s"} added`); bumpData(); close(); }
+    try { const r = await svc.addQuestions(i, list, asked); L.toast(r.added ? `${r.added} question${r.added === 1 ? "" : "s"} added` : `Total changed to ${r.total}`); bumpData(); close(); }
     catch (x) { setErr(uiMessage(x)); setBusy(false); }
   };
   return (
     <form onSubmit={submit} noValidate>
       <p className="field help" style={{ marginTop: 0 }}>{known ? `The questionnaire has questions 1 to ${known}. These follow, in order.` : "Paste them in the customer's order, from question 1."} Earlier drafts are made again for the real questions; what a person wrote stays as a suggestion to accept.</p>
-      <div className="field"><label htmlFor="aq-qs">Questions (one per line) <Req /></label><textarea className="input" id="aq-qs" maxLength={QUESTIONS_TEXT_MAX} data-focus rows={8} style={{ resize: "vertical" }} value={text} onChange={(e) => { setText(e.target.value); setErr(""); }} aria-invalid={!!err} aria-describedby={err ? "aq-err aq-help" : "aq-help"} />
+      <div className="field"><label htmlFor="aq-qs">Questions (one per line)</label><textarea className="input" id="aq-qs" maxLength={QUESTIONS_TEXT_MAX} data-focus rows={8} style={{ resize: "vertical" }} value={text} onChange={(e) => { setText(e.target.value); setErr(""); setTotalErr(""); }} aria-invalid={!!err} aria-describedby={err ? "aq-err aq-help" : "aq-help"} />
         {err ? <FormMessage id="aq-err">{err}</FormMessage> : null}
-        <p className="field help" id="aq-help">{QS_HELP}</p></div>
-      <div className="field"><label htmlFor="aq-total">Total questions in the questionnaire</label><input className="input" id="aq-total" type="number" min={1} max={100000} value={totalNow} onChange={(e) => { setTotal(e.target.value); setErr(""); }} aria-describedby="aq-total-help" />
-        <p className="field help" id="aq-total-help">Counted from your list. Raise it only when more questions follow.</p></div>
-      <LayerFoot><button type="button" className="btn btn-secondary" onClick={close}>Cancel</button><button type="submit" className="btn btn-primary" disabled={busy}>Add questions</button></LayerFoot>
+        <p className="field help" id="aq-help">{QS_HELP} Leave this empty to change only the total.</p></div>
+      <div className="field"><label htmlFor="aq-total">Total questions in the questionnaire</label><input className="input" id="aq-total" type="number" min={1} max={100000} value={totalNow} onChange={(e) => { setTotal(e.target.value); setErr(""); setTotalErr(""); }} aria-invalid={!!totalErr} aria-describedby={totalErr ? "aq-total-err aq-total-help" : "aq-total-help"} />
+        {totalErr ? <FormMessage id="aq-total-err">{totalErr}</FormMessage> : null}
+        <p className="field help" id="aq-total-help">It stays at {was} unless you paste more or change it. Raise it when more questions follow; lower it when the customer&apos;s list is shorter.</p>
+        <div role="status">{lower ? <p className="field help" style={{ display: "flex", gap: 6, alignItems: "center" }}><Icon name="alert" /><span>{lower}</span></p> : null}</div></div>
+      <LayerFoot><button type="button" className="btn btn-secondary" onClick={close}>Cancel</button><button type="submit" className="btn btn-primary" disabled={busy}>{list.length || total === null ? "Add questions" : "Change the total"}</button></LayerFoot>
     </form>
   );
 }

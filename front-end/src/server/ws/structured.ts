@@ -83,6 +83,7 @@ const APPROVAL_RECORD: Record<string, string> = {
 };
 export function approvalRecord(a: { kind: string; subject?: string | null; payload?: Record<string, unknown> }): RecordRef | undefined {
   if (a.kind === "access-request" && typeof a.payload?.reqId === "string") return { kind: "access-request", id: a.payload.reqId };
+  if (a.kind === "q.publish") return a.subject && a.subject !== "answer-library" ? { kind: "answer", id: String(a.subject) } : undefined; // several answers in one request: no single record
   return Object.hasOwn(APPROVAL_RECORD, a.kind) && a.subject ? { kind: APPROVAL_RECORD[a.kind], id: String(a.subject) } : undefined;
 }
 const kindOf = (k: string): Kind => (Object.hasOwn(RECORD_KINDS, k) ? RECORD_KINDS[k] : { actions: [], keys: GENERIC });

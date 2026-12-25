@@ -1,11 +1,17 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup as html } from "react-dom/server";
+vi.mock("next/router", () => ({ useRouter: () => ({ events: { on: () => undefined, off: () => undefined }, asPath: "/ws/questionnaires", pathname: "/", push: async () => true }) }));
+import { LayerProvider } from "@/components/shell/LayerProvider";
+import type { LayerApi } from "@/components/shell/LayerProvider";
 import { approvals } from "@/lib/approvals";
 import { DATA } from "@/lib/data";
-import { appStore } from "@/lib/store";
-import { advanceQuestionnaire, gateOf, importQuestionnaire, setAnswer, setMandatory } from "@/features/questionnaires/services/questionnaires";
+import { appStore, setModState } from "@/lib/store";
+import { ANSWER_LIB } from "@/lib/trustData";
+import QuestionnairesModule from "@/features/questionnaires/QuestionnairesModule";
+import { AddQuestionsForm } from "@/features/questionnaires/QuestionnaireForms";
+import { advanceQuestionnaire, gateOf, importQuestionnaire, qidOf, setAnswer, setAnswerVisibility, setMandatory } from "@/features/questionnaires/services/questionnaires";
 import { QuestionnaireAnswers } from "@/features/questionnaires/QuestionnaireAnswers";
-import { WhatsMissing } from "@/features/questionnaires/QuestionnaireDetail";
+import { QuestionnaireDetail, WhatsMissing } from "@/features/questionnaires/QuestionnaireDetail";
 
 /* Owner decision of 2026-12-06, item 10, on screen (demonstration data, synthetic): What's missing lists each question with the reason in
    words and an icon, and links to it; a mandatory question carries a marker with an icon and a word; N/A says whether it needs a note. The
@@ -54,5 +60,21 @@ describe("the screen: what is missing, N/A and the mandatory marker", () => {
     expect(t).toContain("This library answer is not verified. Have it verified, or open Edit and save the text as your own.");
     expect(html(<QuestionnaireAnswers q={q} />)).not.toContain("Accept suggestion"); // the reviewer reads, never edits
     expect(text(html(<WhatsMissing q={q} g={gateOf(q)} onDraft={noop} draftWhy={null} />))).toContain("Library answer not verified");
+  });
+  it("BP-036: Add questions keeps the total and stays reachable while the questionnaire is not sent", async () => {
+    as("employee"); await importQuestionnaire("Umbrella, long review", 144, "30 Nov 2026"); const q = DATA.questionnaires[0];
+    const form = html(<LayerProvider><AddQuestionsForm i={0} close={noop} L={{} as LayerApi} /></LayerProvider>);
+    expect(form).toMatch(/id="aq-total"[^>]*value="144"/); expect(text(form)).toContain("It stays at 144 unless you paste more or change it.");
+    const page = () => html(<LayerProvider><QuestionnaireDetail id={qidOf(q)} /></LayerProvider>); const more = 'aria-label="Add questions or change the total"';
+    expect(page()).not.toContain(more); expect(text(page())).toContain("Add questions"); // the banner offers it
+    q.questions = Array(144).fill("Do you encrypt data at rest?"); expect(page()).toContain(more);
+    q.status = "Complete"; expect(page()).not.toContain(more);
+  });
+  it("BP-039: a waiting request to make an answer public shows on every view, for whoever My Work sends there", async () => {
+    const lib = JSON.stringify(ANSWER_LIB); const page = () => text(html(<LayerProvider><QuestionnairesModule /></LayerProvider>)); const title = "Answers awaiting approval to become public";
+    as("admin"); expect(page()).not.toContain(title);
+    const a = ANSWER_LIB.find((x) => x.verified)!; a.author = "Priya Nair"; delete a.editedBy; await setAnswerVisibility([a], "public"); expect(page()).toContain("Withdraw"); // whoever asked
+    as("admin2"); for (const v of ["flight", "kb", "library"]) { setModState("questionnaires.view", v); const t = page(); expect(t).toContain(title); expect(t).toContain("Approve"); expect(t).toContain("Reject"); }
+    setModState("questionnaires.view", "flight"); ANSWER_LIB.splice(0, ANSWER_LIB.length, ...JSON.parse(lib));
   });
 });

@@ -99,6 +99,24 @@ export function withQuestions<T extends Entry & { suggest?: StoredSuggestion; no
   });
 }
 
+/** The total a form offers for a list of `count` questions: what the person typed, else never less than `atLeast` (the questionnaire's total
+ *  now, or a longer list just refused). */
+export const listTotal = (typed: string | null, count: number, atLeast: number): string => typed ?? String(Math.max(count, atLeast));
+/** What adding `given` questions after the `known` ones does to the total. It never goes down unless `asked` says so: without it the total
+ *  stays, or grows to hold the list. No questions with another total only corrects the total. `refuse`: why not. `change`: for the audit
+ *  entry, with what a lower total removes. */
+export function questionsPlan(list: readonly (Entry & { suggest?: StoredSuggestion })[], known: number, given: number, was: number, asked?: number) {
+  const all = known + given, least = Math.max(1, all); const total = asked ?? Math.max(was, all);
+  const gone = list.filter((x) => x.n > total); const written = gone.filter((x) => (x.source as { kind?: string } | undefined)?.kind === "written" || x.suggest?.kind === "written").length;
+  const refuse = !given && (asked === undefined || total === was) ? "Paste the customer's questions, one per line."
+    : !Number.isFinite(total) || total < least || total > 100000 ? `Enter the number of questions in all (${least} to 100,000).` : null;
+  const change = total === was ? "" : `total ${was} to ${total}${gone.length ? `, ${gone.length} draft${gone.length === 1 ? "" : "s"} removed (${written} written by a person)` : ""}`;
+  return { total, all, drafts: gone.length, written, refuse, change };
+}
+/** Said before a lower total is saved, or null. */
+export const lowerTotalText = (was: number, p: { total: number; drafts: number; written: number; refuse: string | null }): string | null => (p.refuse || p.total >= was ? null
+  : `This lowers the total from ${count(was)} to ${count(p.total)}${p.drafts ? ` and removes ${count(p.drafts)} draft${p.drafts === 1 ? "" : "s"}, ${count(p.written)} written by a person.` : ". No drafts are removed."}`);
+
 /* ---- who may see a library answer (BP-039) ---- */
 export type AnswerVisibility = "internal" | "public";
 export interface AnswerVisible { q: string; a: string; verified: boolean;

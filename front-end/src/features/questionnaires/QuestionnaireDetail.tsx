@@ -124,7 +124,7 @@ export function QuestionnaireDetail({ id }: { id: string }) {
                 <Ring pct={pct} size={76} color="var(--accent)" />
                 <dl className="fact-cols" style={{ flex: "1 1 320px" }}>
                   <div><dt>Assigned to</dt><dd><span style={{ display: "inline-flex", gap: 8, alignItems: "center" }}>{assignees.length ? assignees.join(", ") : "Nobody yet"}{canAssign ? <IconAction sm icon="edit" label={assignees.length ? "Change" : "Assign"} name={assignees.length ? "Change who it is assigned to" : "Assign the questionnaire"} onClick={assign} /> : null}</span></dd></div>
-                  <div><dt>Progress</dt><dd>{done} of {total} count for the send</dd></div>
+                  <div><dt>Progress</dt><dd><span style={{ display: "inline-flex", gap: 8, alignItems: "center" }}>{done} of {total} count for the send{editable && !needQs ? <IconAction sm icon="plus" label="Add questions" name="Add questions or change the total" onClick={addQs} /> : null}</span></dd></div>
                   <div><dt>Due</dt><dd><DueCell q={q} /></dd></div>
                 </dl>
               </div>

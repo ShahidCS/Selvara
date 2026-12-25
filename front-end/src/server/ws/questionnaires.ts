@@ -24,13 +24,14 @@
    copied from the library counts for the send only while that library answer is verified and unchanged, checked at submission and again at the
    approval, unless a person saved the text as their own. A questionnaire from before this rule keeps its drafts; the ones made without the
    customer's question do not count until the questions are added (POST .../questions), and a draft from a similar question until it is
-   accepted. Nothing stored is rewritten by reading it.
+   accepted. Nothing stored is rewritten by reading it. Adding questions never lowers the total unless the request names a lower one; the
+   audit entry then says from what to what, and how many drafts went.
    BP-039 (owner decision 2026-12-25): each library answer has a visibility, internal unless a second admin or owner approved making it public
    (four-eyes `q.publish`, never the person who asked, wrote or edited it; one request may name several answers). The approval binds to the
    wording: a changed one is internal until published again, and an unverified one is not shown. Making it internal is immediate, by one admin
    or owner. Answers verified before this rule have no visibility and count as internal until someone decides. */
 import { createHash } from "node:crypto";
-import { answerShown, answerBlock, draftFor, isPublicAnswer, LIBRARY_CHANGED, librarySource, needQuestions, PUBLISH_CHANGED, PUBLISH_MAX, PUBLISH_PENDING, publishBlock, questionsBlock, questionsOf, withQuestions,
+import { answerShown, answerBlock, draftFor, isPublicAnswer, LIBRARY_CHANGED, librarySource, needQuestions, PUBLISH_CHANGED, PUBLISH_MAX, PUBLISH_PENDING, publishBlock, questionsBlock, questionsOf, questionsPlan, withQuestions,
   type AnswerVisibility, type LibraryRef, type LibrarySource, type StoredSuggestion, type Suggestion } from "@/lib/answerLibrary";
 import { answerVerifyBlock, answerVisibilityBlock, isoDayOf, questionnaireAssignBlock, questionnaireAssigneeOnly, questionnaireWorkBlock, vendorAnswerBlock, recordTitleBlock } from "@/lib/rulesWs";
 import { gateMessage, MANDATORY_NA, NA_NOTE_MAX, questionnaireGate, UNMARK_SENT } from "@/lib/questionnaireGate";
@@ -204,19 +205,19 @@ export function questionnaireRoutes(h: WsHelpers) {
   });
   /** BP-036: adds the customer's questions a questionnaire does not have yet (imported without them, or a longer list given in parts), in
    *  order after the ones it has. What was drafted while a question was not known is drafted again for the real question; what a person wrote
-   *  stays as a suggestion they can accept. `total`: the number of questions in all, when more follow. */
+   *  stays as a suggestion they can accept. `total`: the number of questions in all, when it is not the one the questionnaire has (it grows by
+   *  itself to hold the list); without questions it only corrects the total. */
   const addQuestions = work(async (_d, t, rec, b) => {
     const q = rec.data; await editable(t, q);
     const known = q.questions ?? []; const given = questionsOf(b.questions);
-    if (!given.length) invalid("Paste the customer's questions, one per line.");
     const bad = questionsBlock(given, known); if (bad) invalid(bad);
-    const all = known.length + given.length; const total = b.total === undefined ? all : Math.trunc(Number(b.total));
-    if (known.length >= q.total) invalid("This questionnaire already has every question.");
-    if (!Number.isFinite(total) || total < all || total > 100000) invalid(`Enter the number of questions in all (${all} to 100,000).`);
+    const plan = questionsPlan(answersOf(q), known.length, given.length, q.total, b.total === undefined ? undefined : Math.trunc(Number(b.total)));
+    if (plan.refuse) invalid(plan.refuse); const { all, total, change } = plan;
     q.answers = withQuestions(answersOf(q), known.length, given, total, await library(t));
     q.questions = [...known, ...given]; q.total = total; countAnswered(q); editor(q, t.actor);
     await t.update("questionnaire", rec.id, q, rec.version);
-    await t.audit("questionnaire.questions.added", `${q.name}: questions ${known.length + 1} to ${all} of ${total} added by ${t.actor.name}`, "Vendor");
+    if (given.length) await t.audit("questionnaire.questions.added", `${q.name}: questions ${known.length + 1} to ${all} of ${total} added by ${t.actor.name}${change ? `; ${change}` : ""}`, "Vendor");
+    else await t.audit("questionnaire.total.changed", `${q.name}: ${change} by ${t.actor.name}`, "Vendor");
     return { added: given.length, total };
   });
   /** GAP-051: one answer, typed (source: written by this person) or taken from a library answer (source: that answer and its version).
@@ -333,7 +334,7 @@ export function questionnaireRoutes(h: WsHelpers) {
         invalid(noApproverText(c.actor, "q.publish", `Nobody could approve this: it needs an admin or owner other than you who did not write or edit ${one ? "this answer" : "any of these answers. Ask for fewer at once"}.`));
       await t.request({ ...ask, title: one ? `Make the library answer "${recs[0].data.q.slice(0, 100)}" public` : `Make ${recs.length} library answers public`, subject: one ? recs[0].id : "answer-library",
         payload: { answers: recs.map((x) => ({ id: x.id, hash: wordingHash(x.data) })) }, needs: 1, forbid, ttlMs: 24 * 3600_000 });
-      await t.audit("answer.publication_requested", recs.map((x) => `${x.id} ${x.data.q.slice(0, 40)}`).join("; ").slice(0, 1000), "Vendor");
+      await t.audit("answer.publication_requested", `${recs.map((x) => x.id).join(", ")}: ${recs.map((x) => x.data.q.slice(0, 40)).join("; ")}`.slice(0, 1000), "Vendor");
       return ok({ visibility: "public", count: recs.length, pending: true });
     });
   });

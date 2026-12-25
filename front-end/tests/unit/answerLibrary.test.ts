@@ -7,8 +7,9 @@ import { MemorySupport } from "@/server/support";
 import { MemoryWsStore } from "@/server/ws/store";
 import { MemoryFileStore } from "@/server/ws/files";
 import type { Deps } from "@/server/types";
+import { approvalRecord } from "@/server/ws/structured";
 import { totpAt } from "@/lib/totp";
-import { answerBlock, answerShown, draftFor, isQuestionsWrite, LIBRARY_CHANGED, matchAnswer, PUBLISH_PENDING, QUESTIONS_BODY_MAX, QUESTIONS_BYTES_MAX, questionsBlock, withQuestions, type LibraryRef } from "@/lib/answerLibrary";
+import { answerBlock, answerShown, draftFor, isQuestionsWrite, LIBRARY_CHANGED, listTotal, lowerTotalText, matchAnswer, PUBLISH_PENDING, QUESTIONS_BODY_MAX, QUESTIONS_BYTES_MAX, questionsBlock, questionsPlan, withQuestions, type LibraryRef } from "@/lib/answerLibrary";
 import { NO_COMPLIANCE_LEAD } from "@/lib/duties";
 import { approvals } from "@/lib/approvals";
 import { DATA } from "@/lib/data";
@@ -55,6 +56,13 @@ describe("matching a customer's question with the library (BP-036)", () => {
     expect(answerBlock(e({ q: "Q?" }), 1, get({ q: "Other?" }))).toBe("changed"); expect(answerBlock(e({ q: "Q?" }), 1, () => undefined)).toBe("changed");
     expect(answerBlock(e({}, "Something else?"), 1, get())).toBe("unconfirmed"); expect(answerBlock(e({}), 1, get())).toBeNull(); // drafted before this rule
     expect(answerBlock({ n: 1, q: "Q?", a: "A", source: { kind: "written" } }, 1, () => undefined)).toBeNull();
+  });
+  it("the forms keep the longer total and say what a lower one removes", () => {
+    expect(listTotal(null, 100, 144)).toBe("144"); expect(listTotal(null, 1000, 1200)).toBe("1200"); expect(listTotal(null, 150, 144)).toBe("150"); expect(listTotal("100", 90, 144)).toBe("100");
+    const drafts = [{ n: 99, q: "", a: "" }, { n: 101, q: "", a: "" }, { n: 102, q: "", a: "", suggest: { kind: "written" as const, a: "Typed", by: "Priya Nair" } }];
+    expect(lowerTotalText(144, questionsPlan(drafts, 0, 100, 144, 100))).toBe("This lowers the total from 144 to 100 and removes 2 drafts, 1 written by a person.");
+    expect(lowerTotalText(144, questionsPlan(drafts, 0, 100, 144, 120))).toBe("This lowers the total from 144 to 120. No drafts are removed."); expect(lowerTotalText(144, questionsPlan(drafts, 0, 100, 144))).toBeNull();
+    expect(lowerTotalText(144, questionsPlan(drafts, 0, 100, 144, 50))).toBeNull(); expect(questionsPlan(drafts, 0, 100, 144, NaN).refuse).toBe("Enter the number of questions in all (100 to 100,000).");
   });
   it("adding questions later drafts again and keeps what a person wrote as a suggestion", () => {
     const old = [{ n: 1, q: "Stand-in", a: "Lib", source: { kind: "library", id: "AL-9" }, mandatory: true }, { n: 2, q: "Stand-in", a: "Typed", source: { kind: "written", by: "Priya Nair" } }, { n: 3, q: "x", a: "gone", source: { kind: "none" } }];
@@ -108,11 +116,34 @@ describe("the server: drafting and sources (BP-036)", () => {
     expect((await call("POST", `ws/questionnaires/${qid}/advance`, {}, priya.c)).status).toBe(200);
     r = await call("POST", `ws/questionnaires/${qid}/advance`, {}, priya.c); expect(err(r)).toBe("Questions 2 to 3 have no text yet. Add the customer's questions first.");
     expect((await add({ questions: ["Two?", "Three?"] })).status).toBe(200);
-    expect(err(await add({ questions: ["Four?"] }))).toBe("This questionnaire already has every question.");
     expect(log("questionnaire.questions.added").map((x) => x.target)).toEqual(["Globex, CAIQ: questions 1 to 1 of 3 added by Priya Nair", "Globex, CAIQ: questions 2 to 3 of 3 added by Priya Nair"]);
     await call("POST", `ws/questionnaires/${qid}/advance`, {}, priya.c);
     expect((await data(jordan.c)).questionnaires[0]).toMatchObject({ prog: "1 / 3", questionsKnown: 3, answers: [{ a: "Yes." }, { a: "", source: { kind: "none" } }, { a: "" }] });
     const other = await member("noor@acme.example", "employee", "Noor Diaz"); expect((await add({ questions: ["Four?"] }, other.c)).status).toBe(404); // not given to them
+  });
+  it("takes 1,200 questions in two parts, and an unsent questionnaire's total can be raised later", async () => {
+    const { jordan, casey, priya } = await team(); const all = Array.from({ length: 1200 }, (_, i) => `Question ${i + 1}?`);
+    const qid = await imp(priya.c, 1200); const add = (b: Record<string, unknown>) => call("POST", `ws/questionnaires/${qid}/questions`, b, priya.c); const now = async () => (await data(jordan.c)).questionnaires[0];
+    expect(err(await add({ questions: all }))).toMatch(/^You gave 1,200 questions/);
+    expect(body(await add({ questions: all.slice(0, 1000) }))).toEqual({ added: 1000, total: 1200 }); // the total it has stays
+    expect(await now()).toMatchObject({ prog: "0 / 1200", questionsKnown: 1000 });
+    expect(body(await add({ questions: all.slice(1000) }))).toEqual({ added: 200, total: 1200 }); expect((await now()).questionsKnown).toBe(1200);
+    expect(row("questionnaire", qid).data.questions).toEqual(all);
+    const short = await imp(priya.c, 1, ["One?"]); const more = (b: Record<string, unknown>, c = priya.c) => call("POST", `ws/questionnaires/${short}/questions`, b, c); // imported with a total that was too low
+    expect(body(await more({ questions: ["Two?"] }))).toEqual({ added: 1, total: 2 }); expect(body(await more({ total: 3 }))).toEqual({ added: 0, total: 3 });
+    expect(err(await more({ total: 3 }))).toBe("Paste the customer's questions, one per line."); expect(err(await more({ total: 1 }))).toBe("Enter the number of questions in all (2 to 100,000).");
+    expect(err(await call("POST", `ws/questionnaires/${short}/send-for-review`, {}, priya.c))).toMatch(/^3 questions still need an answer/); // the gate counts the raised total
+    expect((await more({ total: 2 })).status).toBe(200); expect(log("questionnaire.total.changed").map((x) => x.target)).toEqual(["Globex, CAIQ: total 2 to 3 by Priya Nair", "Globex, CAIQ: total 3 to 2 by Priya Nair"]);
+    await call("POST", `ws/questionnaires/${short}/advance`, {}, priya.c); for (const n of [1, 2]) await call("POST", `ws/questionnaires/${short}/answers/${n}`, { a: "Yes." }, priya.c);
+    expect((await call("POST", `ws/questionnaires/${short}/send-for-review`, {}, priya.c)).status).toBe(200); expect(err(await more({ total: 9 }))).toBe("This questionnaire is awaiting review and cannot be edited.");
+    expect((await four(casey.c, (await data(casey.c)).approvals[0].id)).status).toBe(200); expect(err(await more({ questions: ["Three?"] }))).toBe("This questionnaire has already been sent.");
+  });
+  it("never lowers the total by itself; a lower one is asked for, and the log says what went", async () => {
+    const { jordan, priya } = await team(); const qid = await imp(priya.c, 4); const add = (b: Record<string, unknown>) => call("POST", `ws/questionnaires/${qid}/questions`, b, priya.c);
+    row("questionnaire", qid).data.answers = [1, 2, 3, 4].map((n) => ({ n, q: "Stand-in", a: "Text", source: n === 4 ? { kind: "written", by: "Priya Nair" } : { kind: "none" } }));
+    expect(body(await add({ questions: ["One?"] }))).toEqual({ added: 1, total: 4 }); expect((await data(jordan.c)).questionnaires[0].answers).toHaveLength(4); // the written answer stays
+    expect(body(await add({ questions: ["Two?"], total: 2 }))).toEqual({ added: 1, total: 2 }); expect((await data(jordan.c)).questionnaires[0].answers).toHaveLength(2);
+    expect(log("questionnaire.questions.added").map((x) => x.target)).toEqual(["Globex, CAIQ: questions 1 to 1 of 4 added by Priya Nair", "Globex, CAIQ: questions 2 to 2 of 2 added by Priya Nair; total 4 to 2, 2 drafts removed (1 written by a person)"]);
   });
   it("refuses an import over the limits and saves nothing", async () => {
     const { priya, jordan } = await team();
@@ -193,6 +224,12 @@ describe("the server: who may see a library answer (BP-039)", () => {
     expect((await data(jordan.c)).answers[0].shown).toBe("confirm"); expect((await vis(jordan.c, [id], "internal")).status).toBe(200);
     expect((await data(jordan.c)).answers[0].shown).toBe("internal"); expect(log("answer.kept_internal")).toHaveLength(1);
   });
+  it("the log of a request for several answers names every one of them", async () => {
+    const { jordan, owen } = await team(); const ids: string[] = []; for (let i = 0; i < 40; i++) ids.push(await addLib(owen.c, `Question number ${i} about how we protect data?`, "Yes.", jordan.c));
+    expect((await vis(jordan.c, ids, "public")).status).toBe(200); const said = log("answer.publication_requested")[0].target as string;
+    expect(ids.filter((id) => !new RegExp(`${id}[,:]`).test(said))).toEqual([]);
+    expect(approvalRecord({ kind: "q.publish", subject: "answer-library" })).toBeUndefined(); expect(approvalRecord({ kind: "q.publish", subject: ids[0] })).toEqual({ kind: "answer", id: ids[0] });
+  });
   it("is refused when nobody could decide it, and on the Regulated plan a Compliance Lead decides it", async () => {
     const jordan = await member("jordan@acme.example", "admin", "Jordan Avery"), owen = await member("owen@acme.example", "owner", "Owen Hart"), priya = await member("priya@acme.example", "employee", "Priya Nair");
     const id = await addLib(owen.c, "One?", "First.", jordan.c);
@@ -211,6 +248,8 @@ describe("the demonstration follows the same rules", () => {
   afterEach(() => { DATA.questionnaires = JSON.parse(qSnap); ANSWER_LIB.splice(0, ANSWER_LIB.length, ...JSON.parse(lSnap)); approvals.set({ list: [] }); TRUST.sections.faq = true; as("admin"); });
   it("BP-036: no drafts without questions, suggestions to accept, limits and the gate", async () => {
     as("employee"); await importQuestionnaire("Umbrella", 2, "30 Nov 2026"); const q = DATA.questionnaires[0];
+    await importQuestionnaire("Umbrella, in parts", 3, "30 Nov 2026"); expect(await addQuestions(0, ["One?", "Two?"])).toEqual({ added: 2, total: 3 }); // the total stays, goes down only when asked, and can be corrected
+    expect(await addQuestions(0, [], 2)).toEqual({ added: 0, total: 2 }); expect(await addQuestions(0, ["Three?"])).toEqual({ added: 1, total: 3 }); await expect(addQuestions(0, [])).rejects.toThrow("Paste the customer's questions"); DATA.questionnaires.shift();
     await expect(advanceQuestionnaire(0)).rejects.toThrow("This questionnaire has no questions yet. Add the customer's questions first.");
     await expect(importQuestionnaire("Too long", 1, "x", ["x".repeat(2001)])).rejects.toThrow("Question 1 has 2,001 characters");
     await addQuestions(0, ["Do you encrypt data at rest and in backups?", "What is your RTO/RPO?"], 2); await advanceQuestionnaire(0);

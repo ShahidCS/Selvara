@@ -15,7 +15,7 @@ import { payloadStr, registerApprovalHandler } from "@/lib/approvalKit";
 import { assertNotSelf, assertRole, getActor, sodReason, SodError } from "@/lib/sod";
 import { clampText } from "@/lib/security";
 import { ANSWER_LIB, VENDOR_Q, type AnswerLibEntry } from "@/lib/trustData";
-import { answerBlock, answerShown, draftFor, isPublicAnswer, LIBRARY_CHANGED, librarySource, needQuestions, PUBLISH_CHANGED, PUBLISH_MAX, PUBLISH_PENDING, publishBlock, questionsBlock, withQuestions,
+import { answerBlock, answerShown, draftFor, isPublicAnswer, LIBRARY_CHANGED, librarySource, needQuestions, PUBLISH_CHANGED, PUBLISH_MAX, PUBLISH_PENDING, publishBlock, questionsBlock, questionsPlan, withQuestions,
   type AnswerBlock, type AnswerShown, type AnswerVisibility, type LibraryRef, type LibrarySource, type StoredSuggestion, type Suggestion } from "@/lib/answerLibrary";
 import { answerVisibilityBlock } from "@/lib/rulesWs";
 import { DEMO_WRITTEN, demoQuestions } from "@/features/questionnaires/data/demoQuestions";
@@ -215,22 +215,23 @@ export function draftBlock(q: any): string | null {
   const list = answersOf(q) ?? []; const known = knownOf(q), total = totalOf(q);
   return list.some((x) => x.n > known) || (known < total && list.length >= known) ? needQuestions(known, total) : null;
 }
-/** BP-036: adds the customer's questions a questionnaire does not have yet, after the ones it has (the server: POST ws/questionnaires/:id/questions). */
-export function addQuestions(i: number, given: string[], total: number) {
+/** BP-036: adds the customer's questions a questionnaire does not have yet, after the ones it has (the server: POST ws/questionnaires/:id/questions).
+ *  `asked`: the number of questions in all; without it the total stays, or grows to hold the list, and never goes down. */
+export function addQuestions(i: number, given: string[], asked?: number) {
   return viaApi<{ added: number; total: number }>(() => {
     work("adding questions");
     const q = DATA.questionnaires[i]; if (!q || !qVisible(q)) throw new SodError("Questionnaire not found.");
     if (q.status === "Complete") throw new SodError("This questionnaire has already been sent.");
     if (stillPending(q.pendingSend)) throw new SodError("This questionnaire is awaiting review and cannot be edited.");
-    const known = demoAsked(q); if (!given.length) throw new SodError("Paste the customer's questions, one per line.");
+    const known = demoAsked(q);
     const bad = questionsBlock(given, known); if (bad) throw new SodError(bad);
-    if (known.length >= totalOf(q)) throw new SodError("This questionnaire already has every question.");
-    const all = known.length + given.length; if (!Number.isFinite(total) || total < all || total > 100000) throw new SodError(`Enter the number of questions in all (${all} to 100,000).`);
+    const plan = questionsPlan(answersOf(q) ?? [], known.length, given.length, totalOf(q), asked); if (plan.refuse) throw new SodError(plan.refuse); const { all, total, change } = plan;
     q.answers = withQuestions(answersOf(q) ?? [], known.length, given, total, libRefs()); q.questions = [...known, ...given]; q.prog = `0 / ${total}`; recount(q);
     q.editors = Array.from(new Set([...(q.editors || []), getActor().name]));
-    wsLog("questionnaire.questions.added", `${q.name}: questions ${known.length + 1} to ${all} of ${total} added by ${getActor().name}`, "Vendor");
+    if (given.length) wsLog("questionnaire.questions.added", `${q.name}: questions ${known.length + 1} to ${all} of ${total} added by ${getActor().name}${change ? `; ${change}` : ""}`, "Vendor");
+    else wsLog("questionnaire.total.changed", `${q.name}: ${change} by ${getActor().name}`, "Vendor");
     return { added: given.length, total };
-  }, () => wsPost(`/ws/questionnaires/${encodeURIComponent(DATA.questionnaires[i]?.qid ?? "")}/questions`, { questions: given, total }));
+  }, () => wsPost(`/ws/questionnaires/${encodeURIComponent(DATA.questionnaires[i]?.qid ?? "")}/questions`, { questions: given, ...(asked === undefined ? {} : { total: asked }) }));
 }
 export function advanceQuestionnaire(i: number) {
   return viaApi(() => {
