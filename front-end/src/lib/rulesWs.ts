@@ -629,7 +629,7 @@ export function openAfterFreeze<A extends FrozenEngagement>(audits: readonly A[]
   const by = audits.filter((a) => frozenBy([a], "evidence", evidenceId));
   return reviewStatus !== "Accepted" && by.every((a) => a.frozenItems && !(a.frozenItems.evidence ?? []).includes(evidenceId)) ? by[0] ?? null : null;
 }
-/** BP-002 (proposed, docs/architecture/DECISIONS.md): once populations are frozen, what the engagement shares is closed until it is complete: nothing is withdrawn and
+/** BP-002 (owner decision): once populations are frozen, what the engagement shares is closed until it is complete: nothing is withdrawn and
  *  management adds nothing (risk register snapshots included). The one exception is evidence an auditor asked for through an evidence request
  *  (`asked`). Null when the change may go ahead. */
 export function frozenShareBlock(a: { id: string; name: string; stage: string; populationsFrozen?: boolean }, kind: FrozenKind | "snapshot", id: string, on: boolean, asked = false): string | null {
