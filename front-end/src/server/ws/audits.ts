@@ -33,9 +33,12 @@
      Controls, Evidence and Policies routes use it (a record outside the scope does not exist for the auditor).
    - Frozen populations are a lock (GAP-025): while an engagement's populations are frozen and it is not complete, the controls, evidence and
      policies it shares cannot be changed or deleted (`assertNotFrozen`, used by those modules' routes; a refused attempt is recorded as
-     `audit.populations.change_refused`). Completing the engagement releases it; there is no unfreeze. */
+     `audit.populations.change_refused`). Completing the engagement releases it; there is no unfreeze.
+   - Freezing also closes what the engagement shares (BP-002): the ids are stored at that moment (`frozenItems`), and until the engagement is
+     complete nothing is withdrawn and management adds nothing, risk register snapshots included (409, recorded as above). Evidence an auditor
+     asked for through an evidence request may still be added; its entry says it was added after the freeze. */
 import { createHash, randomBytes } from "node:crypto";
-import { ENGAGEMENT_TEST_RESULTS, EVIDENCE_VERDICTS, auditPeriodBlock, auditPeriodText, engagementTestBlock, pickSample, type AuditType, AUDITOR_ACTS_ONLY, AUDIT_REMOVE_LEAD, AUDIT_REMOVE_NOT_ASSIGNED, AUDIT_REMOVE_REASON, LOG_READ_AUDITOR_ONLY, LOG_SHARE, SNAPSHOT_READ, assignAuditorBlock, endOfLocalDay, frozenBlock, frozenBy, isoDayOf, leadOnlyBlock, localDayOf, logPeriodBlock, namesOtherEngagement, roleBlock, textBlock, type FrozenKind, recordTitleBlock } from "@/lib/rulesWs";
+import { ENGAGEMENT_TEST_RESULTS, EVIDENCE_VERDICTS, auditPeriodBlock, auditPeriodText, engagementTestBlock, pickSample, type AuditType, AUDITOR_ACTS_ONLY, AUDIT_REMOVE_LEAD, AUDIT_REMOVE_NOT_ASSIGNED, AUDIT_REMOVE_REASON, LOG_READ_AUDITOR_ONLY, LOG_SHARE, SNAPSHOT_READ, assignAuditorBlock, endOfLocalDay, ADDED_AFTER_FREEZE, frozenBlock, frozenBy, frozenShareBlock, isoDayOf, leadOnlyBlock, localDayOf, logPeriodBlock, namesOtherEngagement, roleBlock, textBlock, type FrozenItems, type FrozenKind, recordTitleBlock } from "@/lib/rulesWs";
 import fwShort from "@/data/fwShort.json";
 import type { Deps } from "../types";
 import { LIB_FRAMEWORKS } from "./catalogue";
@@ -44,6 +47,9 @@ import { ROPA_KINDS } from "@/lib/ropaRegister";
 import { ROPA_KIND, type RopaActivity } from "./ropa";
 import { createIssueIn } from "./issues";
 import type { RiskSnapshot } from "./risk";
+import type { Evidence } from "./evidence";
+import type { EvidenceRequest } from "./evidenceRequests";
+import { erAuditorAsked } from "@/lib/evidenceRequests";
 import { WsRefused, isoUtc, type Actor, type CompanyAuditEntry, type Rec, type WsTx } from "./store";
 import { EXPECTED_HEAD_FORMAT, anchorText, chainText, headCsvLine, parseExpectedHead } from "@/lib/auditHead";
 import { REFUSAL_TEXT, checkpointLineText, lineReason } from "@/lib/auditCheckpoint";
@@ -84,7 +90,7 @@ export interface Audit {
   /** Phase 4e: the engagement type and the period it covers (Type I: one day; lib/rulesWs.ts auditPeriodText says it in words). `period` stays
    *  what it was: the planning or access window. */ type?: AuditType; periodFrom?: string; periodTo?: string;
   /** Phase 4e: the auditor's verdicts on shared evidence, by evidence id. */ verdicts?: Record<string, Verdict>;
-  pbc: Pbc[]; tests: EngagementTest[]; findings: Finding[]; irs: Ir[]; access: Access; populationsFrozen: boolean; frozenAt?: string; frozenBy?: string; createdBy: string; createdById: string; closeReason?: string;
+  pbc: Pbc[]; tests: EngagementTest[]; findings: Finding[]; irs: Ir[]; access: Access; populationsFrozen: boolean; frozenAt?: string; frozenBy?: string; /** BP-002: what it shared when it was frozen (missing on engagements frozen before) */ frozenItems?: FrozenItems; createdBy: string; createdById: string; closeReason?: string;
   /** Shared with the auditor (missing on older records: nothing shared). */ shared?: Partial<Shared>;
   /** GAP-021: the risk register snapshots management shared with this engagement (missing: none). */ sharedSnapshots?: string[];
   /** GAP-071: the period of the company audit log shared with this engagement's auditor (missing: none of it). */ logShare?: LogShare;
@@ -195,20 +201,31 @@ export async function engagementLive(t: WsTx, id: string): Promise<boolean> {
 }
 /** Puts one record in what an engagement shares with its auditor, as management's share does, and records it (`how` says who and why). The
  *  share route and, for an engagement-level evidence request, the submission use it. Returns "added", "already" (nothing to do), "complete"
- *  (a completed engagement is locked: nothing changes) or "full" (SHARE_MAX reached). The caller checks who may do it. */
-export async function addShared(t: WsTx, rec: Rec<Audit>, kind: ShareKind, id: string, how: string): Promise<"added" | "already" | "complete" | "full"> {
+ *  (a completed engagement is locked: nothing changes), "frozen" (BP-002: its populations are frozen and no auditor asked for it, `asked`) or
+ *  "full" (SHARE_MAX reached). The caller checks who may do it. */
+export async function addShared(t: WsTx, rec: Rec<Audit>, kind: ShareKind, id: string, how: string, asked = false): Promise<"added" | "already" | "complete" | "frozen" | "full"> {
   const a = rec.data; const sh = sharedOf(a);
   if (sh[kind].includes(id)) return "already";
   if (a.stage === "Complete") return "complete";
+  if (frozenShareBlock(a, SHARE_KINDS[kind], id, true, asked)) return "frozen";
   if (sh[kind].length >= SHARE_MAX) return "full";
   sh[kind] = [...sh[kind], id]; a.shared = sh; await save(t, rec);
-  await t.audit("audit.shared.added", `${a.id} ${a.name}: ${kind} ${id} ${how}`, "Audit", false, { record: { kind: "audit", id: a.id } });
+  await t.audit("audit.shared.added", `${a.id} ${a.name}: ${kind} ${id} ${how}${a.populationsFrozen ? ADDED_AFTER_FREEZE : ""}`, "Audit", false, { record: { kind: "audit", id: a.id } });
   return "added";
 }
 /** For an auditor, a record outside their scope does not exist (404, before anything else); every other role passes. */
 export async function scopeGuard(t: WsTx, kind: keyof AuditorScope, id: string, what: string) {
   const s = await auditorScope(t); if (s && !s[kind].has(id)) missing(what);
   return s;
+}
+/** BP-002: whether an auditor asked for this evidence, for this engagement, through a request it was submitted for. */
+async function auditorAskedFor(t: WsTx, a: Audit, evidenceId: string): Promise<boolean> {
+  const assigned = assignedIds(a);
+  for (const rid of (await t.get<Evidence>("evidence", evidenceId))?.data.requestIds ?? []) {
+    const x = (await t.get<EvidenceRequest>("evidence-request", rid))?.data;
+    if (x && x.evidenceIds.includes(evidenceId) && erAuditorAsked(x, a.id, (w) => !!w.id && assigned.includes(w.id))) return true;
+  }
+  return false;
 }
 /** GAP-025: the engagement whose frozen populations hold this record, or null. */
 export async function frozenIn(t: WsTx, kind: FrozenKind, id: string): Promise<Audit | null> { return frozenBy((await t.list<Audit>("audit")).map((x) => x.data), kind, id); }
@@ -257,12 +274,19 @@ export function auditRoutes(h: WsHelpers) {
   const manage = (fn: (d: Deps, t: WsTx, rec: Rec<Audit>, b: Record<string, unknown>, p: string[], members: Member[]) => Promise<unknown>, opts: { whenComplete?: boolean; members?: boolean } = {}) => wsRoute(h, "audits", async (d, r, c) => {
     refuse(manageBlock(c.actor.role));
     const members = opts.members ? await membersOf(d, c.actor) : [];
-    return tx(d, c, async (t) => {
+    const out = await tx(d, c, async (t) => {
       await sweepAudits(t); const rec = await load(t, r.path[2]);
       if (rec.data.stage === "Complete" && !opts.whenComplete) invalid("This engagement is complete and locked.");
-      return ok({ ok: true, ...((await fn(d, t, rec, r.body, r.path, members)) as object) });
+      return (await fn(d, t, rec, r.body, r.path, members)) as { frozenRefused?: string };
     });
+    if (out.frozenRefused) throw new WsRefused(out.frozenRefused, 409); // after the unit of work, so the refusal's entry stays
+    return ok({ ok: true, ...out });
   });
+  /** BP-002: records the refusal of a change to what a frozen engagement shares; `manage` keeps the entry and refuses the request (409). */
+  const refusedFrozen = async (t: WsTx, a: Audit, item: string, on: boolean, msg: string) => {
+    await t.audit("audit.populations.change_refused", `${item}: ${on ? "sharing" : "withdrawal from sharing"} by ${t.actor.name} refused; populations frozen for ${a.id} ${a.name}`, "Audit");
+    return { frozenRefused: msg };
+  };
   /** An action of an auditor assigned to the engagement (its lead or another assigned auditor) while access is live. */
   const auditor = (fn: (t: WsTx, rec: Rec<Audit>, b: Record<string, unknown>, p: string[]) => Promise<unknown>) => wsRoute(h, "audits", async (d, r, c) => {
     if (c.actor.role !== "auditor") refuse(AUDITOR_ACTS_ONLY);
@@ -358,10 +382,13 @@ export function auditRoutes(h: WsHelpers) {
     if (on) {
       if (has) return {};
       if (!(await t.get(SHARE_KINDS[kind], id))) invalid("Unknown item: choose one of the company's records.");
+      const asked = !!a.populationsFrozen && kind === "evidence" && (await auditorAskedFor(t, a, id));
+      const why = frozenShareBlock(a, SHARE_KINDS[kind], id, true, asked); if (why) return refusedFrozen(t, a, `${SHARE_KINDS[kind]} ${id}`, true, why);
       if (list.length >= SHARE_MAX) invalid(`At most ${SHARE_MAX} ${kind} can be shared with one engagement.`);
-      await addShared(t, rec, kind, id, `by ${t.actor.name}`); // the engagement is not complete here (manage)
+      await addShared(t, rec, kind, id, `by ${t.actor.name}`, asked); // the engagement is not complete here (manage)
     } else {
       if (!has) return {};
+      const why = frozenShareBlock(a, SHARE_KINDS[kind], id, false); if (why) return refusedFrozen(t, a, `${SHARE_KINDS[kind]} ${id}`, false, why);
       sh[kind] = list.filter((x) => x !== id);
       a.shared = sh; await save(t, rec);
       await t.audit("audit.shared.removed", `${a.id} ${a.name}: ${kind} ${id} by ${t.actor.name}`, "Audit");
@@ -373,13 +400,16 @@ export function auditRoutes(h: WsHelpers) {
   const shareSnapshot = manage(async (_d, t, rec, b) => {
     const a = rec.data; const sid = str(b.snapshotId, 20); const on = b.on !== false; const ids = sharedSnapshotsOf(a);
     if (!sid) invalid("Choose a snapshot to share.");
+    const why = frozenShareBlock(a, "snapshot", sid, on);
     if (on) {
       if (ids.includes(sid)) return { snapshots: ids };
       if (!(await t.get("risk-snapshot", sid))) invalid("Unknown snapshot: choose one of the register's snapshots.");
+      if (why) return refusedFrozen(t, a, `risk register snapshot ${sid}`, true, why);
       if (ids.length >= SHARE_MAX) invalid(`At most ${SHARE_MAX} snapshots can be shared with one engagement.`);
       a.sharedSnapshots = [...ids, sid];
     } else {
       if (!ids.includes(sid)) return { snapshots: ids };
+      if (why) return refusedFrozen(t, a, `risk register snapshot ${sid}`, false, why);
       a.sharedSnapshots = ids.filter((x) => x !== sid);
     }
     await save(t, rec);
@@ -404,9 +434,10 @@ export function auditRoutes(h: WsHelpers) {
   });
   const freeze = manage(async (_d, t, rec) => {
     const a = rec.data; if (a.populationsFrozen) invalid("Populations are already frozen.");
-    a.populationsFrozen = true; a.frozenAt = new Date(t.now).toISOString(); a.frozenBy = t.actor.name; await save(t, rec);
-    const sh = sharedOf(a); // GAP-025: what it holds until the engagement is complete
-    await t.audit("audit.populations.frozen", `${a.id} ${a.name}; locked until complete: ${sh.controls.length} control(s), ${sh.evidence.length} evidence item(s), ${sh.policies.length} polic${sh.policies.length === 1 ? "y" : "ies"}`, "Audit");
+    a.populationsFrozen = true; a.frozenAt = new Date(t.now).toISOString(); a.frozenBy = t.actor.name;
+    const sh = sharedOf(a); const snaps = sharedSnapshotsOf(a); // GAP-025: what it holds until the engagement is complete
+    a.frozenItems = { controls: [...sh.controls], evidence: [...sh.evidence], policies: [...sh.policies], snapshots: [...snaps] }; await save(t, rec);
+    await t.audit("audit.populations.frozen", `${a.id} ${a.name}; locked until complete: ${sh.controls.length} control(s), ${sh.evidence.length} evidence item(s), ${sh.policies.length} polic${sh.policies.length === 1 ? "y" : "ies"}${snaps.length ? `, ${snaps.length} risk register snapshot(s)` : ""}`, "Audit");
     return {};
   });
   const advance = manage(async (_d, t, rec, b) => {

@@ -40,7 +40,7 @@ import { policyWindowRoutes } from "./policyWindow";
 import { queryRoutes } from "./query";
 import { ropaRoutes } from "./ropa";
 
-/** Documents the browser builds from data the person already sees (Statement of Applicability, the cross-framework matrix, a control's
+/** Documents the browser builds from data the person already sees (the Control list, the cross-framework matrix, a control's
  *  workpaper, a framework's gap report), recorded in the audit log before the file is made, and the module each belongs to. WS3: a table's
  *  rows are exported by the server (exports.ts, POST ws/exports/<dataset>); the "Export selected" kinds (GAP-032, 038, 041, 066), the risk
  *  register's browser-built file and the browser-built RoPA file are gone. Each document passes the company's export permission for its

@@ -73,11 +73,11 @@ function ControlsList() {
     </div>
   );
 
-  const soa = async () => {
+  const controlList = async () => {
     try {
-      downloadText("statement-of-applicability.csv", await svc.exportSoa());
+      downloadText("control-list.csv", await svc.exportControlList());
       wsLog("controls.soa.exported", controls.length + " controls", "Control");
-      L.toast("Statement of Applicability exported");
+      L.toast("Control list exported");
     } catch (e) { L.toast(uiMessage(e), false); }
   };
   const matrixExport = async () => {
@@ -169,7 +169,7 @@ function ControlsList() {
           <DataTable<Control> id="controls" label="Controls" rows={controls} rowKey={(c) => c.id} columns={cols} searchText={(c) => `${c.id} ${c.title} ${c.owner} ${c.domain}`}
             tabs={STATUSES.filter((x) => x !== "All").map((x) => ({ key: x, label: x, match: (c: Control) => c.status === x }))}
             filters={[{ key: "fw", label: "Framework", options: scoped("frameworks", DATA.frameworks).map((f) => f.id), labels: FW_ID, get: () => "", test: (c: Control, want: string) => !!(c.map && c.map[want]) }]}
-            onOpen={(c) => go(`/ws/controls/${encodeURIComponent(c.id)}`)} emptyText={emptyText} export={exportControls} exportTour="controls-soa" exportMore={[{ label: "Statement of Applicability", note: "Owner, status and mappings for every control", format: "CSV", run: soa }]} bulk={manageWhy ? undefined : [{ label: "Assign owner", icon: "user", run: assignOwner }, ...(whyCannotRequest() ? [] : [{ label: "Request evidence", icon: "evidence", run: (rows: Control[]) => openRequestEvidenceBulk(L, rows.map((c) => String(c.id))) }])]} />
+            onOpen={(c) => go(`/ws/controls/${encodeURIComponent(c.id)}`)} emptyText={emptyText} export={exportControls} exportTour="controls-soa" exportMore={[{ label: "Control list", note: "Every control with its owner, status and mapped frameworks, ignoring filters", format: "CSV", run: controlList }]} bulk={manageWhy ? undefined : [{ label: "Assign owner", icon: "user", run: assignOwner }, ...(whyCannotRequest() ? [] : [{ label: "Request evidence", icon: "evidence", run: (rows: Control[]) => openRequestEvidenceBulk(L, rows.map((c) => String(c.id))) }])]} />
         </div>
       </div>
     </Page>

@@ -168,14 +168,18 @@ async function frameworksData(t: WsTx) {
  *  Frameworks): its name and the requirements not Met, the rows the browser's file holds. Null when the framework does not exist for them or
  *  has no requirement catalogue (no gap report is offered). */
 export async function gapReportOf(t: WsTx, fwId: string): Promise<{ name: string; gaps: number } | null> {
+  const rows = await frameworkRequirementsOf(t, fwId);
+  return rows.length ? { name: String(rows[0].fwName), gaps: rows.filter((x) => x.status !== "Met").length } : null;
+}
+/** One row per requirement of a framework, as the Frameworks page computes them, within what this person may see (none: an empty list). */
+export async function frameworkRequirementsOf(t: WsTx, fwId: string): Promise<ReturnType<typeof requirementRows>> {
   const fws = await frameworksData(t); // an auditor: their frameworks, with mappings that name only the controls shared with them
   // only the controls this framework's requirements map to, read by id (paging: never a list of every control)
   const ids = [...new Set(Object.values(fws.state[fwId]?.reqCtrl ?? {}).flat())];
   const controls = (await t.getMany<Control>("control", ids)).map((x) => x.data);
-  const rows = requirementRows(fws, { controls }).filter((x) => x.fw === fwId);
-  return rows.length ? { name: String(rows[0].fwName), gaps: rows.filter((x) => x.status !== "Met").length } : null;
+  return requirementRows(fws, { controls }).filter((x) => x.fw === fwId);
 }
-/** GAP-008: how many controls this person's export documents (Statement of Applicability, matrix) cover: the shared ones that exist for an
+/** GAP-008: how many controls this person's export documents (Control list, matrix) cover: the shared ones that exist for an
  *  External Auditor, every control for anyone else (counted, never listed). */
 export async function controlCountFor(t: WsTx): Promise<number> {
   const scope = await auditorScope(t);

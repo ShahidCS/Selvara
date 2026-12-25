@@ -11,7 +11,7 @@ import { mapControl as mapPolicyControl } from "@/features/policies/services/pol
 import { addAction, changeRiskOwner, mapControl, saveScores, takeSnapshot } from "@/features/risk/services/risks";
 import { approveRequest } from "@/features/trust/services/trust";
 import { offboardPerson } from "@/services/people";
-import { advanceStage, freezePopulations, setShared, setSnapshotShared } from "@/services/audits";
+import { addSharedDemo, advanceStage, freezePopulations, setShared, setSnapshotShared } from "@/services/audits";
 
 /* Security batch 2 in the demonstration build: the same rules as the server (tests/unit/ws-batch2.test.ts). Synthetic data only. */
 afterEach(() => { approvals.set({ list: [] }); appStore.set({ role: "admin" }); });
@@ -86,6 +86,20 @@ describe("demonstration: snapshots are shared by choice; frozen populations are 
     await expect(mapPolicyControl(pol.id, "GOV-2")).rejects.toThrow(lock("Policy", pol.id));
     expect(logged("audit.populations.change_refused").slice(-3).map((e) => e.target.split(":")[0])).toEqual(["control GOV-1", `evidence ${ev.id}`, `policy ${pol.id}`]);
     expect(await addMapping("GOV-2", "iso27001", "A.5.2")).toBeTruthy(); // not shared with the engagement
+    // BP-002: what is shared is closed too, risk register snapshots included; evidence an auditor asked for may still be added
+    expect(a.frozenItems).toEqual({ controls: ["GOV-1"], evidence: [ev.id], policies: [pol.id], snapshots: [] });
+    const closed = `the engagement AUD-05 ${a.name}: its populations are frozen, so what it shares stays as it is until it is complete.`;
+    await expect(setShared("AUD-05", "controls", "GOV-1", false)).rejects.toThrow(`Control GOV-1 cannot be withdrawn from ${closed}`);
+    await expect(setShared("AUD-05", "controls", "GOV-2", true)).rejects.toThrow(`Control GOV-2 cannot be shared with ${closed}`);
+    await expect(setSnapshotShared("AUD-05", RISK_SNAPSHOTS[0].id, true)).rejects.toThrow(`cannot be shared with ${closed}`);
+    expect(logged("audit.populations.change_refused").at(-1)!.target).toMatch(/^risk register snapshot .*: sharing by Jordan Avery refused; populations frozen for AUD-05/);
+    const asked = DATA.evidence[1];
+    await expect(setShared("AUD-05", "evidence", asked.id, true)).rejects.toThrow("Only evidence an auditor asked for");
+    expect(addSharedDemo("AUD-05", "evidence", asked.id, "x")).toBe("frozen");
+    const reqs = DATA.evidenceRequests as unknown[];
+    reqs.unshift({ id: "ER-900", status: "Submitted", byAuditor: true, requester: "Morgan Blake", engagementId: "AUD-05", evidenceIds: [asked.id] });
+    try { await setShared("AUD-05", "evidence", asked.id, true); } finally { reqs.shift(); }
+    expect(logged("audit.shared.added").at(-1)!.target).toBe(`AUD-05 ${a.name}: evidence ${asked.id} by Jordan Avery; added after the freeze`);
     await advanceStage("AUD-05", "Closing with the report delivered"); // Complete releases the lock
     expect(await addMapping("GOV-1", "iso27001", "A.5.2")).toBeTruthy();
   });

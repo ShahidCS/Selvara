@@ -9,9 +9,10 @@ import { apiFetch, viaApi } from "./http";
 import { API_ON } from "@/lib/rbac";
 import { RISK_SNAPSHOTS } from "@/lib/risk";
 import {
-  AUDITOR_ACTS_ONLY, AUDITOR_NOT_ASSIGNED, AUDIT_REMOVE_LEAD, AUDIT_REMOVE_NOT_ASSIGNED, AUDIT_REMOVE_REASON, LOG_READ_AUDITOR_ONLY, LOG_SHARE, SNAPSHOT_READ, assignAuditorBlock, frozenBlock, frozenBy,
+  AUDITOR_ACTS_ONLY, AUDITOR_NOT_ASSIGNED, AUDIT_REMOVE_LEAD, AUDIT_REMOVE_NOT_ASSIGNED, AUDIT_REMOVE_REASON, LOG_READ_AUDITOR_ONLY, LOG_SHARE, SNAPSHOT_READ, assignAuditorBlock, ADDED_AFTER_FREEZE, frozenBlock, frozenBy, frozenShareBlock,
   leadOnlyBlock, logPeriodBlock, namesOtherEngagement, type AuditLeadAction, type FrozenKind,
 } from "@/lib/rulesWs";
+import { erAuditorAsked } from "@/lib/evidenceRequests";
 import { WS_AUDIT } from "@/lib/audit";
 import { g4Meta, wsPost } from "./ws";
 
@@ -170,9 +171,11 @@ export function removeAssignedAuditor(id: string, who: string, reason: string) {
     return true;
   }, () => post<boolean>(`/audits/${enc(id)}/auditors/${enc(who)}/remove`, { reason }));
 }
-/** GAP-025: from now until the engagement is complete, the controls, evidence and policies it shares cannot change. */
+/** GAP-025: from now until the engagement is complete, the controls, evidence and policies it shares cannot change, and nothing is
+ *  withdrawn or added (BP-002; the list is stored as it is now). */
 export function freezePopulations(id: string) {
-  return viaApi(() => { const a = need(id); guard(whyCannotManage()); if (a.populationsFrozen) throw new SodError("Populations are already frozen."); a.populationsFrozen = true; a.frozenBy = getActor().name; a.frozenAt = nowStamp(); return true; }, () => post<boolean>(`/audits/${enc(id)}/populations/freeze`, {}));
+  return viaApi(() => { const a = need(id); guard(whyCannotManage()); if (a.populationsFrozen) throw new SodError("Populations are already frozen."); a.populationsFrozen = true; a.frozenBy = getActor().name; a.frozenAt = nowStamp();
+    const sh = sharedOf(a); a.frozenItems = { controls: [...sh.controls], evidence: [...sh.evidence], policies: [...sh.policies], snapshots: [...sharedSnapshotsOf(a)] }; return true; }, () => post<boolean>(`/audits/${enc(id)}/populations/freeze`, {}));
 }
 /** The stage after this one, or null once the engagement is complete (a stage not in the list restarts at Planned, as before). */
 export const nextStage = (a: any): string | null => DATA.auditStages[DATA.auditStages.indexOf(a.stage) + 1] ?? null;
@@ -317,6 +320,15 @@ export const SHARE_KINDS = ["controls", "evidence", "policies"] as const;
 export type ShareKind = (typeof SHARE_KINDS)[number];
 export const SHARE_MAX = 500;
 export const sharedOf = (a: any): Record<ShareKind, string[]> => ({ controls: a?.shared?.controls ?? [], evidence: a?.shared?.evidence ?? [], policies: a?.shared?.policies ?? [] });
+const KIND_OF = { controls: "control", evidence: "evidence", policies: "policy" } as const;
+/** BP-002 (the demonstration): whether an auditor asked for this evidence, for this engagement, through a request it was submitted for. */
+const auditorAskedFor = (a: any, evidenceId: string): boolean => ((DATA as any).evidenceRequests ?? []).some((x: any) => (x.evidenceIds ?? []).includes(evidenceId) && erAuditorAsked(x, a.id, (w) => assignedTo(a, w.name)));
+/** BP-002 (the demonstration): refuses a change to what a frozen engagement shares and logs the refused attempt, as the server does. */
+function guardFrozenShare(a: any, kind: FrozenKind | "snapshot", itemId: string, on: boolean, asked = false): void {
+  const why = frozenShareBlock(a, kind, itemId, on, asked); if (!why) return;
+  wsLog("audit.populations.change_refused", `${kind === "snapshot" ? "risk register snapshot" : kind} ${itemId}: ${on ? "sharing" : "withdrawal from sharing"} by ${getActor().name} refused; populations frozen for ${a.id} ${a.name}`, "Audit");
+  throw new SodError(why);
+}
 /** Management adds (on) or removes one record from what the engagement's auditor may see. The server checks it again. */
 export function setShared(id: string, kind: ShareKind, itemId: string, on: boolean) {
   return viaApi(() => {
@@ -327,14 +339,16 @@ export function setShared(id: string, kind: ShareKind, itemId: string, on: boole
     if (on) {
       if (has) return true;
       if (!(DATA as any)[kind].some((x: any) => x.id === itemId)) throw new SodError("Unknown item: choose one of the company's records.");
+      guardFrozenShare(a, KIND_OF[kind], itemId, true, kind === "evidence" && auditorAskedFor(a, itemId));
       if (sh[kind].length >= SHARE_MAX) throw new SodError(`At most ${SHARE_MAX} ${kind} can be shared with one engagement.`);
       sh[kind] = [...sh[kind], itemId];
     } else {
       if (!has) return true;
+      guardFrozenShare(a, KIND_OF[kind], itemId, false);
       sh[kind] = sh[kind].filter((x) => x !== itemId);
     }
     a.shared = sh;
-    wsLog(on ? "audit.shared.added" : "audit.shared.removed", `${a.id} ${a.name}: ${kind} ${itemId} by ${getActor().name}`, "Audit");
+    wsLog(on ? "audit.shared.added" : "audit.shared.removed", `${a.id} ${a.name}: ${kind} ${itemId} by ${getActor().name}${on && a.populationsFrozen ? ADDED_AFTER_FREEZE : ""}`, "Audit");
     return true;
   }, () => post<boolean>(`/audits/${enc(id)}/shared`, { kind, id: itemId, on }));
 }
@@ -369,14 +383,15 @@ export const auditorScopeFor = (name: string): AuditorScope =>
 export const engagementLive = (id: string): boolean => { const a = findAudit(id); return !!a && auditInit(a).auditorAccess === "granted" && a.stage !== "Complete"; };
 /** Puts a record in what the engagement shares with its auditor, as management's share does (the submission of an engagement-level evidence
  *  request uses it); recorded. The demonstration's copy of the server's addShared. */
-export function addSharedDemo(id: string, kind: ShareKind, itemId: string, how: string): "added" | "already" | "complete" | "full" {
+export function addSharedDemo(id: string, kind: ShareKind, itemId: string, how: string, asked = false): "added" | "already" | "complete" | "frozen" | "full" {
   const a = findAudit(id); if (!a) return "complete";
   const sh = sharedOf(auditInit(a));
   if (sh[kind].includes(itemId)) return "already";
   if (a.stage === "Complete") return "complete";
+  if (frozenShareBlock(a, KIND_OF[kind], itemId, true, asked)) return "frozen";
   if (sh[kind].length >= SHARE_MAX) return "full";
   sh[kind] = [...sh[kind], itemId]; a.shared = sh;
-  wsLog("audit.shared.added", `${a.id} ${a.name}: ${kind} ${itemId} ${how}`, "Audit");
+  wsLog("audit.shared.added", `${a.id} ${a.name}: ${kind} ${itemId} ${how}${a.populationsFrozen ? ADDED_AFTER_FREEZE : ""}`, "Audit");
   return "added";
 }
 /** Whether the signed-in person may see this record (always, unless they are an auditor and it is outside their scope). */
@@ -414,10 +429,12 @@ export function setSnapshotShared(id: string, snapshotId: string, on: boolean) {
     if (on) {
       if (has) return true;
       if (!RISK_SNAPSHOTS.some((s) => s.id === snapshotId)) throw new SodError("Unknown snapshot: choose one of the register's snapshots.");
+      guardFrozenShare(a, "snapshot", snapshotId, true);
       if (ids.length >= SHARE_MAX) throw new SodError(`At most ${SHARE_MAX} snapshots can be shared with one engagement.`);
       a.sharedSnapshots = [...ids, snapshotId];
     } else {
       if (!has) return true;
+      guardFrozenShare(a, "snapshot", snapshotId, false);
       a.sharedSnapshots = ids.filter((x) => x !== snapshotId);
     }
     wsLog(on ? "audit.snapshot.shared" : "audit.snapshot.unshared", `${a.id} ${a.name}: risk register snapshot ${snapshotId} by ${getActor().name}`, "Audit");

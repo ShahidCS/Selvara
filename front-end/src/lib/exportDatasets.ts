@@ -98,7 +98,8 @@ export function requirementRows(b: any, controlsBody: any): Row[] {
     return x.cat.r.map((r) => {
       const na = (x.st.na ?? {})[r[0]]; const ctrl = mappedOf(x, r[0]);
       return { fw: x.fw.id, fwName: x.fw.name, ref: r[0], title: r[1], group: r[2] ?? "", groupName: [r[2], gm.get(r[2] ?? "")].filter(Boolean).join(" "), guidance: r[3] ?? "",
-        status: reqState(!!na, ctrl), controls: ctrl.map((c) => `${c.id} (${c.status})`).join("; "), naReason: na?.reason ?? "" };
+        status: reqState(!!na, ctrl), controls: ctrl.map((c) => `${c.id} (${c.status})`).join("; "), naReason: na?.reason ?? "",
+        /* BP-006: for the Statement of Applicability (server/ws/reports.ts) */ notApplicable: !!na, naBy: na?.by ?? "", naDate: na?.date ?? "", controlOwners: [...new Set(ctrl.map((c) => c.owner).filter(Boolean))].join("; ") };
     });
   });
 }

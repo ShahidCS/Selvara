@@ -15,7 +15,7 @@ import { sizeText } from "@/lib/uploadPolicy";
 import { notifyDemo } from "@/lib/demoNotices";
 import {
   ER_ASSIGNEE_ROLES, ER_CO_PICK, ER_ENGAGEMENT_DONE, ER_ID, ER_JOIN_HIDDEN, ER_LIBRARY_ROLES, ER_LIVE, ER_NO_ENGAGEMENT, ER_NOTE_MAX, ER_OVERDUE_AT, ER_OVERDUE_AT_BAD, ER_REMINDER, ER_TYPES_BAD, ER_VIEW_ROLES,
-  erAlreadyYoursBlock, erAssigneeBlock, erAuditor, erCancelBlock, erCoAddBlock, erCoAdminBlock, erCoRemoveBlock, erCoRequesters, erOutsideScope, erDeadlineBlock, erDueAt, erDueBlock, erDuplicateBlock, erEarlierDue, erEvidenceType, erInScopeOf,
+  erAlreadyYoursBlock, erAssigneeBlock, erAuditor, erAuditorAsked, erCancelBlock, erCoAddBlock, erCoAdminBlock, erCoRemoveBlock, erCoRequesters, erOutsideScope, erDeadlineBlock, erDueAt, erDueBlock, erDuplicateBlock, erEarlierDue, erEvidenceType, erInScopeOf,
   erInstructionsBlock, erOverdueAtOf, erOverdueAtText, erPath, erPathFor, erReassignBlock, erReminderNow, erRequestBlock, erReviewerBlock, erSameTarget, erStatusNow, erSubmitBlock,
   erTitle, erTitleBlock, erTypeBlock, erTypesOf, erUploadBlock, erWithdrawBlock, type ErOverdueAt, type ErStatus,
 } from "@/lib/evidenceRequests";
@@ -281,16 +281,17 @@ function submitDemo(id: string, noteIn: string) {
     }
   } else if (!ok(ev.reviewer?.name) && ok(x.requester)) { ev.reviewer = { name: x.requester, at, by: who }; wsLog("evidence.reviewer.assigned", `${ev.id} v${ev.ver}: ${x.requester} (the requester of ${id})`, "Control"); }
   // decision B: what an engagement-level request produced is shared with its engagement (a completed one is locked)
-  let shared = "";
+  let shared = ""; let notShared = "";
   if (x.engagementId) {
-    const r = addSharedDemo(x.engagementId, "evidence", ev.id, `shared with the engagement on submission of evidence request ${id} by ${who}`);
-    shared = r === "added" || r === "already" ? `; shared with ${x.engagementId}` : `; not shared with ${x.engagementId} (${r === "full" ? "it shares the most evidence allowed" : "the engagement is complete"})`;
+    const r = addSharedDemo(x.engagementId, "evidence", ev.id, `shared with the engagement on submission of evidence request ${id} by ${who}`, erAuditorAsked(x, x.engagementId, () => false));
+    shared = r === "added" || r === "already" ? `; shared with ${x.engagementId}` : `; not shared with ${x.engagementId} (${r === "full" ? "it shares the most evidence allowed" : r === "frozen" ? "its populations are frozen and no auditor asked for it" : "the engagement is complete"})`;
+    if (r === "frozen") notShared = ` It was not shared with ${x.engagementId}: its populations are frozen and no auditor asked for it.`; // BP-002
   }
   const from = x.status; x.status = "Submitted"; x.evidenceIds = [...new Set([...x.evidenceIds, ev.id])];
   x.submissions.push({ n: x.submissions.length + 1, at, by: who, evidenceId: ev.id, ver: ev.ver, files: files.map((f) => ({ ...f })), note });
   x.events.push({ status: "Submitted", at, by: who, ...(note ? { note } : {}) });
   wsLog("evidence.request.submitted", `${id}: ${from} → Submitted by ${who}; ${files.length} file${files.length === 1 ? "" : "s"} as ${ev.id} v${ev.ver}, waiting for review${shared}`, "Control");
-  notifyDemo(x.requester, `${who} submitted evidence for ${x.title} (${ev.id}). It is waiting for review.`, x.byAuditor ? reqPath(x) : `/ws/evidence/${ev.id}`);
+  notifyDemo(x.requester, `${who} submitted evidence for ${x.title} (${ev.id}). It is waiting for review.${notShared}`, x.byAuditor ? reqPath(x) : `/ws/evidence/${ev.id}`);
   tellCo(x, `${who} submitted evidence for ${x.title} (${ev.id}). It is waiting for review.`);
   if (ev.reviewer?.name && !isSamePerson(ev.reviewer.name, x.requester)) notifyDemo(ev.reviewer.name, `${who} submitted evidence ${ev.id} for ${x.title}. Review it.`, `/ws/evidence/${ev.id}`);
   else if (x.byAuditor && !ev.reviewer) for (const r of ROLES.filter((p) => p.tenant && base(p.id) === "admin")) notifyDemo(r.person, `Evidence ${ev.id} for ${x.title} (requested by the external auditor ${x.requester}) needs a reviewer. Assign one.`, `/ws/evidence/${ev.id}`);

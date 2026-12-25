@@ -597,11 +597,25 @@ const FROZEN_LABEL: Record<FrozenKind, string> = { control: "Control", evidence:
  *  or deleted. The lock ends when the engagement is complete. The refusal names the engagement. */
 export const frozenBlock = (kind: FrozenKind, id: string, a: { id: string; name: string }) =>
   `${FROZEN_LABEL[kind]} ${id} is locked: populations are frozen for the engagement ${a.id} ${a.name}, which shares it with the auditor. It can change again once that engagement is complete.`;
-/** The engagement (not complete, populations frozen) that holds this record, by the lists it shares (`shared.controls|evidence|policies`). */
-export function frozenBy<A extends { id: string; name: string; stage: string; populationsFrozen?: boolean; shared?: Partial<Record<"controls" | "evidence" | "policies", string[]>> }>(audits: readonly A[], kind: FrozenKind, id: string): A | null {
+type FrozenLists = Partial<Record<"controls" | "evidence" | "policies", string[]>>;
+/** BP-002: what an engagement shared when its populations were frozen, by id (missing on engagements frozen before it was stored). */
+export type FrozenItems = Record<"controls" | "evidence" | "policies" | "snapshots", string[]>;
+/** The engagement (not complete, populations frozen) that holds this record: by the list stored when it was frozen (`frozenItems`) or by what
+ *  it shares now (`shared`), so an engagement frozen before the list was stored, and evidence added after the freeze, are locked too. */
+export function frozenBy<A extends { id: string; name: string; stage: string; populationsFrozen?: boolean; shared?: FrozenLists; frozenItems?: FrozenLists }>(audits: readonly A[], kind: FrozenKind, id: string): A | null {
   const list = kind === "control" ? "controls" : kind === "evidence" ? "evidence" : "policies";
-  return audits.find((a) => a.populationsFrozen && a.stage !== "Complete" && (a.shared?.[list] ?? []).includes(id)) ?? null;
+  return audits.find((a) => a.populationsFrozen && a.stage !== "Complete" && ((a.frozenItems?.[list] ?? []).includes(id) || (a.shared?.[list] ?? []).includes(id))) ?? null;
 }
+/** BP-002 (owner decision): once populations are frozen, what the engagement shares is closed until it is complete: nothing is withdrawn and
+ *  management adds nothing (risk register snapshots included). The one exception is evidence an auditor asked for through an evidence request
+ *  (`asked`). Null when the change may go ahead. */
+export function frozenShareBlock(a: { id: string; name: string; stage: string; populationsFrozen?: boolean }, kind: FrozenKind | "snapshot", id: string, on: boolean, asked = false): string | null {
+  if (!a.populationsFrozen || a.stage === "Complete" || (on && kind === "evidence" && asked)) return null;
+  const what = kind === "snapshot" ? "Risk register snapshot" : FROZEN_LABEL[kind];
+  return `${what} ${id} cannot be ${on ? "shared with" : "withdrawn from"} the engagement ${a.id} ${a.name}: its populations are frozen, so what it shares stays as it is until it is complete.${on && kind === "evidence" ? " Only evidence an auditor asked for through an evidence request can still be added." : ""}`;
+}
+/** BP-002: how the audit log marks evidence shared after the freeze. */
+export const ADDED_AFTER_FREEZE = "; added after the freeze";
 
 /* ---------- issues (group 3) ---------- */
 export const ISSUE_SEVERITIES = ["Critical", "High", "Medium", "Low"] as const;

@@ -74,7 +74,7 @@ export const TOURS: Tours = {
       { target: '[data-tour="controls-adopt"]', title: "Adopt from the library", body: "Choose the controls you run from the shared library and name their owner. Their framework mappings come with them; each starts as Needs evidence." },
       { target: '[data-tour="controls-add"]', title: "Add your own", body: "Admins and owners add a control of their own with Add custom control. It starts as Needs evidence." },
       { title: "Owners and exceptions", body: "Without tests, only a control's owner sets its status, and Pass needs linked evidence someone else accepted. An exception needs a compensating control, lasts up to 12 months and is approved by another admin or owner." },
-      { target: '[data-tour="controls-soa"]', title: "Statement of Applicability", body: "Export, then Statement of Applicability, downloads your controls with their owner, status and mappings as a CSV for your auditor." },
+      { target: '[data-tour="controls-soa"]', title: "Control list", body: "Export, then Control list, downloads your controls with their owner, status and mappings as a CSV for your auditor." },
     ],
   },
   evidence: {
