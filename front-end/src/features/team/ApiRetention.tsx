@@ -3,7 +3,7 @@ import { Chip, Icon, RowActions, Table, Skeleton } from "@/components/ui";
 import { apiMessage } from "@/components/kit/serverRequests";
 import { LayerFoot, useLayer } from "@/hooks/useLayer";
 import { MAX_RETENTION_MONTHS } from "@/lib/retention";
-import { bumpData, useData } from "@/lib/store";
+import { bumpData, useApp, useData } from "@/lib/store";
 import * as svc from "@/services/team";
 
 /* Data retention in production (EDGE-19, migration 0016): the company's periods and legal holds, held by the server. Longer applies at once;
@@ -11,11 +11,13 @@ import * as svc from "@/services/team";
    than the one who placed it. The purge job that applies these periods comes next; until it runs, nothing is deleted. */
 const span = (m: number) => (m % 12 === 0 ? `${m / 12} year${m === 12 ? "" : "s"}` : `${m} month${m === 1 ? "" : "s"}`);
 const MIN_REASON = 10;
+/** BP-010: while the company is closing the server accepts a new hold only (server/closure.ts closingMay). */
+const CLOSING_WHY = "This company is closing: only a new legal hold can be placed.";
 
 const dash = <span style={{ color: "var(--muted)" }}>—</span>;
 
 export function ApiRetention() {
-  const v = useData(); const L = useLayer();
+  const v = useData(); const L = useLayer(); const closing = useApp((s) => s.closing) ? CLOSING_WHY : null;
   const [rows, setRows] = useState<svc.RetentionView[] | null>(null); const [err, setErr] = useState("");
   useEffect(() => { let on = true; svc.getRetention().then((x) => { if (on) { setRows(x); setErr(""); } }, (e) => { if (on) setErr(apiMessage(e, "Could not load the retention settings")); }); return () => { on = false; }; }, [v]);
   if (err) return <p className="errmsg errmsg-inherit" role="alert"><Icon name="alert" /><span>{err}</span></p>;
@@ -36,8 +38,8 @@ export function ApiRetention() {
             <td>{t.hold ? t.hold.reason : dash}</td>
             <td className="r">
               <RowActions of={t.label} actions={[
-                { label: "Change retention", icon: "edit", name: `Change retention: ${t.label}`, run: () => L.openModal("Change retention", (close) => <Change t={t} close={close} />) },
-                t.hold ? (t.releaseRequested ? null : { label: "Release legal hold", icon: "unlock", name: `Release legal hold: ${t.label}`, run: () => L.openModal("Release legal hold", (close) => <Hold t={t} action="release" close={close} />) })
+                { label: "Change retention", icon: "edit", name: `Change retention: ${t.label}`, whyNot: closing, run: () => L.openModal("Change retention", (close) => <Change t={t} close={close} />) },
+                t.hold ? (t.releaseRequested ? null : { label: "Release legal hold", icon: "unlock", name: `Release legal hold: ${t.label}`, whyNot: closing, run: () => L.openModal("Release legal hold", (close) => <Hold t={t} action="release" close={close} />) })
                   : { label: "Place legal hold", icon: "pause", name: `Place legal hold: ${t.label}`, run: () => L.openModal("Place legal hold", (close) => <Hold t={t} action="hold" close={close} />) },
               ]} />
             </td>

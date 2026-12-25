@@ -7,6 +7,7 @@
    Vendors module (group 4) with length limits. Overview: every role with the Overview sees the company's posture figures, but only the detail
    of modules it may open. The posture of a module the person cannot open comes as figures only (scores and statuses without titles, owners
    or text), so a person never sees a risk, issue or control they could not open. */
+import { decidesByDuty, isDuty } from "@/lib/duties";
 import { approvalBlock } from "@/lib/rules";
 import { VENDOR_TIER_LIST } from "@/lib/vendorPolicy";
 import { FOUR_EYES_DECIDED_IN, POLICY_WINDOW_KIND, accessDecideBlock, fourEyesPath, evidenceReviewBlock, isoDayOf, issueDueText, localDayOf, riskDecideBlock, riskStatusNow, roleBlock } from "@/lib/rulesWs";
@@ -16,7 +17,7 @@ import type { Deps } from "../types";
 import type { ApprovalRow } from "../directory";
 import type { Control, FwCustom, FwState } from "./assurance";
 import { LIB_FRAMEWORKS } from "./catalogue";
-import { invalid, modAllowed, nameTakenIn, ok, refuse, txt, wsRoute, type WsHelpers, baseOf } from "./common";
+import { invalid, modAllowed, nameTakenIn, ok, opensRequest, refuse, txt, wsRoute, type WsHelpers, baseOf } from "./common";
 import { pendingClosureOf, type Issue, type ProgressNote } from "./issues";
 import type { Risk } from "./risk";
 import type { AccessRequest } from "./access";
@@ -28,6 +29,7 @@ import type { Evidence } from "./evidence";
 import { requestsOfEvidence, type EvidenceRequest } from "./evidenceRequests";
 import { actsAs } from "./delegation";
 import { fourEyesKinds, fourEyesMod, pendingOf } from "./foureyes";
+import { requestView } from "./requestFacts";
 import { acknowledgesPolicies, policyWorkOf } from "./policies";
 import { EXPORT_FLAG_KIND, type ExportFlag } from "@/lib/exportFlags";
 import { FLAGS_PAGE } from "./exportFlags";
@@ -78,14 +80,19 @@ export async function actionableFor(t: WsTx, me: Actor, team: ApprovalRow[]): Pr
   // four-eyes requests the person may decide now (as the named approver's live delegate too), each on its own
   const kinds = [...new Set([...Object.keys(DECIDED_IN), ...fourEyesKinds()])];
   for (const a of await pendingOf(t, kinds)) { // every open request (paging phase 1c), not only those among the newest 200
-    const mod = fourEyesMod(a.kind) ?? DECIDED_IN[a.kind]; if (!mod || !can(mod)) continue;
+    const mod = fourEyesMod(a.kind) ?? DECIDED_IN[a.kind]; if (!mod || !opensRequest(me, mod, a)) continue;
     if (approvalBlock({ key: me.id, base: baseOf(me, a) }, { status: a.status, expiresAt: a.expiresAt, approverRoles: a.approverRoles, requestedBy: a.requestedBy, forbid: a.forbid, votes: a.votes.map((v) => v.by) }, t.now)) continue;
     if (a.kind === "access-request" && a.payload.firstApproverId === me.id) continue;
+    if (isDuty(a.payload.authority) && !(me.duties ?? []).includes(a.payload.authority)) continue; // gap G4: the acceptance authority the company set
     const named = a.payload.approverId ? String(a.payload.approverId) : null;
     const as = named ? await actsAs(t, me, named, { requestedBy: a.requestedBy, forbid: a.forbid }) : { ok: true, onBehalfOf: null };
     if (named && a.needs < 2 && !as.ok) continue; // only the named approver (or their delegate) decides it
+    // BP-003: a Compliance Lead decides it here, on the request and the facts of its record, when their role does not open the module or the
+    // module's own screen offers the decision to other roles only
+    const byDuty = decidesByDuty(me.duties ?? [], me.tier ?? "standard", a.kind, a.approverRoles) && !(can(mod) && a.approverRoles.includes(role));
+    const own = byDuty ? `request:${a.id}` : undefined; if (own) (owned.requests ??= []).push(await requestView(t, a));
     tasks.push({ id: `approval:${a.id}`, kind: a.kind === "access-request" ? "access-request" : "approval", title: a.title, detail: `Requested by ${a.requestedByName}${as.onBehalfOf ? `; on behalf of ${as.onBehalfOf} (delegation)` : ""}`,
-      path: approvalPath(a.kind, mod, a.subject, a.payload), due: dayOfMs(a.expiresAt - 1, me.tz), decision: true, sev: "Medium" });
+      path: own ? null : approvalPath(a.kind, mod, a.subject, a.payload), due: dayOfMs(a.expiresAt - 1, me.tz), decision: true, sev: "Medium", ...(own ? { own } : {}) });
   }
   // access requests waiting for their first decision, each on its own
   if (can("access")) for (const { data: q } of await t.list<AccessRequest>("access-request")) {

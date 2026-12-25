@@ -8,7 +8,7 @@
 
 ## 1. Purpose
 
-Generates draft report packs from the company's records on demand (executive posture, ISO 27001 SoA, risk register, access recertification, vendor risk) and keeps distribution schedules. A schedule to internal recipients saves at once; any external recipient needs a different Company Admin's approval first. Email delivery is not built yet, so nothing is sent.
+Generates draft report packs from the company's records on demand (executive posture, ISO 27001 SoA, risk register, access recertification, vendor risk) and keeps distribution schedules. A schedule to internal recipients saves at once; any external recipient needs a different Company Admin's approval first. Email delivery is not built yet, so nothing is sent. The ISO 27001 Statement of Applicability has one line per requirement, with recorded exclusions (reason, who, when), linked controls and a flag where there is neither (BP-006).
 
 ## 2. Key objects and fields
 
@@ -132,6 +132,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 - External distribution needs a different Company Admin (approver role admin only; Owners cannot approve); the requester cannot approve (server rule and database vote trigger); one pending request per pack; reason of 10+ characters to approve or reject; request expires after 24 h; only the requester withdraws.
 - Internal-only schedules, generation and removal are single-person actions by an Admin or Owner (removing or replacing an external schedule needs a reason).
 - "Internal" means a known internal group or an address on one of the company's verified email domains (GAP-092): a Company Admin asks to verify a domain and a different Company Admin approves it (never a public mail provider). A member's address, whatever their role, never makes a domain internal. With none verified, every address is external.
+- On the Regulated plan external distribution is decided by a Compliance Lead other than the requester, whatever their company role. Verifying an email domain is workspace configuration and stays with a second Company Admin. They decide it in My Work when their role does not open this module, where they see only the request and the facts of its record. A Company Admin without the duty decides none of them (BP-003, SOD_MATRIX section 25).
 
 ## 7. Delete and retention
 

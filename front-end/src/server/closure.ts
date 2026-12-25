@@ -4,13 +4,17 @@
    2. A different one approves it (four eyes; never the requester). In that decision the database suspends the company
       (platform_close_company: members lose access) and the closure is recorded (platform record company-closure, status Window).
    3. For 30 days the company's active admins and owners can still sign in, to read and export its data and nothing else
-      (closing_company_access; core.ts lets such a session use reads and the export routes only).
+      (closing_company_access; core.ts lets such a session use reads and the export routes only). BP-010: a company admin may also place
+      a legal hold, which only stops the deletion.
    4. During those 30 days two super admins can cancel the closure (a request one asks and another approves): the company gets back the
       status it had and its people their access.
    5. After them, the daily purge job (cron/purge, purge.ts) deletes the company through the database (close_company_delete), which
       checks the approved request and the 30 days again, writes a platform audit entry first, deletes the workspace records, requests,
       invitations, memberships, settings and the company's audit chain, keeps billing, marks the company Closed; the job then removes the
       files those records named from storage.
+   BP-010 (migration 0047): a legal hold on any kind of the company's records refuses the request, its approval and the deletion. A closure
+   whose window ended under a hold can still be cancelled (four eyes): the company's admins, who have no access by then, get it back and can
+   release the hold.
    Every step is in the platform's audit log; the company's own log records the closure and its cancellation while it exists. */
 import type { ApprovalRow } from "./directory";
 import { logFailure, UpstreamError } from "./errors";
@@ -24,6 +28,7 @@ import type { MemoryDirectory } from "./directory";
 import type { MemoryStore } from "./memory";
 import type { AuditRow } from "./types";
 import { CLOSURE_KIND } from "./closing";
+import { closeHoldBlock, heldKinds } from "@/lib/retention";
 
 export const CLOSE_KIND = "platform-company-close";
 export const CANCEL_CLOSE_KIND = "platform-company-close-cancel";
@@ -32,7 +37,9 @@ export const EXPORT_WINDOW_MS = 30 * 86_400_000;
 export const CLOSE_SYSTEM: PActor = { id: null, name: "Company closure job", ip: "system", system: "retention-purge" };
 /** Routes a session in a closing company's export window may use besides reads (GET): the exports, recorded in the company's log. */
 export const CLOSING_WRITES = new Set(["POST ws/exports", "POST ws/exports/:dataset", "POST me/step-up/options", "POST me/step-up", "POST ws/auditlog/exports", "POST ws/auditlog/packages", "POST ws/auditlog/verify", "POST ws/auditlog/checkpoint", "POST auth/sign-out", "POST me/reauth"]);
-export const closingOnly = (until: number) => `This company is closing. Until ${new Date(until).toISOString().slice(0, 16).replace("T", " ")} UTC its admins and owners can only read and export its data.`;
+/** Whether a session in the export window may make this change: the routes above, and placing a legal hold (never releasing one). */
+export const closingMay = (route: string, path: string[]) => CLOSING_WRITES.has(route) || (route === "POST team/retention/:id/:action" && path[3] === "hold");
+export const closingOnly = (until: number) => `This company is closing. Until ${new Date(until).toISOString().slice(0, 16).replace("T", " ")} UTC its admins and owners can only read and export its data; its admins can also place a legal hold.`;
 
 export interface ClosureRecord {
   tenantId: string; ref: string; name: string; status: "Window" | "Cancelled" | "Deleted";
@@ -65,6 +72,8 @@ export async function openClosure(t: PTx, tenantId: string) { const r = await t.
 export async function applyClose(d: Deps, q: Tx | null, t: PTx, a: ApprovalRow, approvers: string, deciderId: string) {
   const p = a.payload as Record<string, unknown>; const tenantId = String(p.companyId);
   if (await openClosure(t, tenantId)) throw new WsRefused("A closure is already open for this company. Reject this request.", 409);
+  const held = closeHoldBlock(String(p.name), (await d.plat.companyHolds(deciderId, q)).get(tenantId) ?? []); // BP-010: placed since the request
+  if (held) throw new WsRefused(`${held} Reject this request, or approve it once the hold is released.`, 409);
   const prev = await d.plat.closeCompany(q, deciderId, tenantId, a.id, t.now).catch(refusedBy);
   const rec: ClosureRecord = { tenantId, ref: String(p.ref), name: String(p.name), status: "Window", reason: String(p.reason), ticket: String(p.ticket), requestedBy: a.requestedByName,
     approvedBy: approvers, approvalId: a.id, approvedAt: t.now, exportUntil: t.now + EXPORT_WINDOW_MS, previousStatus: prev };
@@ -76,7 +85,7 @@ export async function applyClose(d: Deps, q: Tx | null, t: PTx, a: ApprovalRow, 
 export async function applyCancelClose(d: Deps, q: Tx | null, t: PTx, a: ApprovalRow, approvers: string, deciderId: string) {
   const p = a.payload as Record<string, unknown>; const tenantId = String(p.companyId);
   const cur = await openClosure(t, tenantId); if (!cur) throw new WsRefused("No closure is open for this company any more. Reject this request.", 409);
-  if (t.now >= cur.data.exportUntil) throw new WsRefused("The export window has ended; the company is being deleted. Reject this request.", 409);
+  if (t.now >= cur.data.exportUntil && !(await d.plat.companyHolds(deciderId, q)).get(tenantId)) throw new WsRefused("The export window has ended; the company is being deleted. Reject this request.", 409);
   const back = await d.plat.cancelCompanyClose(q, deciderId, tenantId, a.id, t.now).catch(refusedBy);
   const next: ClosureRecord = { ...cur.data, status: "Cancelled", cancelledAt: t.now, cancelledBy: approvers, cancelReason: String(p.reason), cancelApprovalId: a.id };
   await t.update(CLOSURE_REC, tenantId, next, cur.version);
@@ -111,7 +120,7 @@ export function memoryApprovedAt(plat: MemoryPlatform, tenantId: string, approva
   const votes = (a?.votes ?? []).filter((v) => v.by !== a!.requestedBy).map((v) => v.at);
   return votes.length ? Math.min(...votes) : null;
 }
-/** As company_close_block. */
+/** As company_close_block (0022, 0047). */
 export async function memoryCloseBlock(plat: MemoryPlatform, dir: MemoryDirectory, tenantId: string, now: number): Promise<string | null> {
   const rec = plat.pstore ? await plat.pstore.tx(CLOSE_SYSTEM, now, (t) => t.get<ClosureRecord>(CLOSURE_REC, tenantId), { read: true }) : null;
   if (!rec || rec.data.status !== "Window") return "no approved closure is open for this company";
@@ -121,6 +130,7 @@ export async function memoryCloseBlock(plat: MemoryPlatform, dir: MemoryDirector
   const at = memoryApprovedAt(plat, tenantId, a.id); if (at === null) return "the request was not approved by a second super admin";
   if (dir.companies.get(tenantId)?.status !== "Suspended") return "the company is not suspended for its closure";
   if (at > now - EXPORT_WINDOW_MS) return "the 30-day export window has not ended";
+  const held = heldKinds(dir.retention.get(tenantId)); if (held.length) return `a legal hold is active (${held.sort().join(", ")})`; // 0047
   return null;
 }
 /** As close_company_delete, over the stand-ins: the platform entry first, then the company's records, people, settings and log. */

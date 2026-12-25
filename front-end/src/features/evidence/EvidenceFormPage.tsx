@@ -52,7 +52,7 @@ export function EvidenceFormPage({ id }: { id?: string }) {
           <div className="field"><label htmlFor="ev-kind">Kind</label><Select id="ev-kind" value={kind} aria-describedby="ev-kind-help" onChange={(x) => setKind(x.target.value)}>{EVIDENCE_KINDS.map((k) => <option key={k.id} value={k.id}>{k.label}</option>)}</Select>
             <p className="field help" id="ev-kind-help">How long accepted evidence counts depends on its kind (Team &amp; Rules › Governance, Evidence).</p></div>
         </FormSection>
-        <FormSection n={2} title="Controls it supports" note="A control's owner can set it to Pass only with evidence linked here and accepted by someone else. Changing the links sends accepted evidence back to review.">
+        <FormSection n={2} title="Controls it supports" note="A control's owner can set it to Pass only with evidence linked here and accepted by someone else. Changing the links sends accepted evidence back to review, and a Pass that rests on it stops counting.">
           <fieldset className="field" style={{ border: 0, padding: 0, margin: 0 }}><legend className="vh">Controls it supports</legend>
             <div className="scroll" style={{ maxHeight: 220, border: "1px solid var(--line)", borderRadius: 8, padding: "6px 10px" }}>
               {DATA.controls.length ? DATA.controls.map((c) => (

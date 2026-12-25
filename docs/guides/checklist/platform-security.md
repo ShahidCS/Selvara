@@ -33,3 +33,7 @@ See `docs/guides/checklist/elevation.md` (standing access vs elevation, support 
 
 ## Security notes (added)
 * Landing: `landingPath` in `lib/rbac.ts` sends `super`/`super2` to `/admin/overview` (admin `*` makes `overview` allowed there) instead of `/admin/customers`; reported to the lead, not edited.
+
+## Scheduled jobs (BP-011, production)
+* Platform Security has a **Scheduled jobs** card (`GET admin/jobs`; Support and Super Admin, read only): Completed, Failed jobs, Late (the daily jobs last completed 26 hours ago or more) or Never run, when the last run and the last daily jobs completed, and the failed jobs with counts. Never a company or a record.
+* A run with a failed job is told to every active super admin by email and in the app. `GET system/jobs` gives an outside monitor the same result in one word.

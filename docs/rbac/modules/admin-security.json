@@ -5,7 +5,7 @@
   "routes": [
     "/admin/security"
   ],
-  "purpose": "Platform-level security operations: the addresses blocked after repeated failed sign-ins (lifted early only by an elevated super admin), Content-Security-Policy violation reports, account erasure on request (four-eyes between super admins, 14-day grace) and the daily retention purge job (report-only first, deletion switched on with four-eyes). It also shows the written platform security rules.",
+  "purpose": "Platform-level security operations: the addresses blocked after repeated failed sign-ins (lifted early only by an elevated super admin), Content-Security-Policy violation reports, account erasure on request (four-eyes between super admins, 14-day grace) and the daily retention purge job (report-only first, deletion switched on with four-eyes). It also shows the last scheduled run, whether the daily jobs ran and the jobs that failed, and the written platform security rules.",
   "objects": [
     {
       "name": "Sign-in block",
@@ -138,6 +138,11 @@
   ],
   "notifications": [
     {
+      "trigger": "A scheduled run had a failed job",
+      "recipients": "every active Platform Super Admin: job names and counts only, never a company or a record (BP-011)",
+      "channel": "email and in-app"
+    },
+    {
       "trigger": "Address blocked or lifted",
       "recipients": "nobody is notified by the server; staff see the list and the platform log (auth.ip.blocked / auth.ip.unblocked)",
       "channel": "none"
@@ -207,11 +212,11 @@
     },
     {
       "q": "Can company roles reach this module?",
-      "a": "No: every admin/security, erasure and purge route refuses a company session and company roles have no admin space. The only parts reachable without platform staff are the anonymous CSP report intake (any browser, no sign-in, reduced and rate-limited) and the cron route (CRON_SECRET only)."
+      "a": "No: every admin/security, erasure and purge route refuses a company session and company roles have no admin space. The only parts reachable without platform staff are the anonymous CSP report intake (any browser, no sign-in, reduced and rate-limited), the cron routes (CRON_SECRET only) and GET system/jobs (rate limited; one word: ok, late, failed or never run)."
     }
   ],
   "demoDifferences": [
-    "The demo shows only the blocked-address list (synthetic documentation-range addresses) and the static rules; account erasure, the purge job and CSP reports exist only in production."
+    "The demo shows only the blocked-address list (synthetic documentation-range addresses) and the static rules; account erasure, the purge job, the scheduled jobs card and CSP reports exist only in production."
   ],
   "actions": [
     {
@@ -1021,6 +1026,38 @@
           "file": "supabase/migrations/0017_retention_purge.sql",
           "find": "if not (public.app_platform() and public.app_system() = 'retention-purge') then",
           "what": "database: only the purge job"
+        }
+      ],
+      "extra": true
+    },
+    {
+      "action": "View the scheduled jobs' last run",
+      "cells": {
+        "super": "Y",
+        "support": "Y",
+        "admin": "N",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N",
+        "billing": "N"
+      },
+      "notes": {
+        "super": "Read only: when the last run and the last run with the daily jobs completed, and the failed jobs with counts.",
+        "support": "As Platform Super Admin."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/admin8.ts",
+          "find": "const jobs = staff(async (d) => ok(await jobsView(d)));",
+          "what": "platform staff only"
+        },
+        {
+          "file": "front-end/src/lib/schedulerRun.ts",
+          "find": "export const runResult =",
+          "what": "ok, late (26 hours without the daily jobs), failed or never run"
         }
       ],
       "extra": true

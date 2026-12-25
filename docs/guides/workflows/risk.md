@@ -174,6 +174,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 - Before deciding, the approver sees the import's changes row by row, computed by the server from the staged rows and the current register: for an updated risk each changed field's current and imported value (unchanged fields counted) and a flag when the risk changed after staging; for a new risk every imported value. Only an admin who could decide it, or its importer, can see them (owner decision 2026-12-06, item 5).
 - Segregation uses the last editor only: someone who edited earlier but is no longer the last editor is not excluded.
 - Approved risks do not lock: edits leave the review Approved. A score change re-checks an acceptance and withdraws it when the residual leaves the accepted band.
+- On the Regulated plan a staged import, a concurrence and a second approval of an acceptance may be decided by a Compliance Lead, whatever their company role, under the same people rules. Risk Committee decisions (Board evidence, and an acceptance sent to the committee) and an acceptance authority the company set stay with the duty they name. They decide it in My Work when their role does not open this module, where they see only the request and the facts of its record. A Company Admin without the duty decides none of them (BP-003, SOD_MATRIX section 25).
 
 ## 7. Delete and retention
 

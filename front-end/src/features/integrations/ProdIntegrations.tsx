@@ -152,11 +152,12 @@ function ConnectionPage({ id }: { id: string }) {
   if (!c) return <Page title="Connection not found" back={back}><Empty icon="ext" title="No such connection">There is no connection with the id &ldquo;{id}&rdquo;.</Empty></Page>;
   const sync = () => attempt(L, async () => { const r = await svc.syncConnection(c.id); L.toast(r.ok ? `${c.label} synced` : `Sync failed: ${r.error}`, r.ok); });
   const disconnect = () => askReason(L, { title: `Disconnect ${c.label}?`, label: "Why it is disconnected", danger: true, confirm: "Disconnect",
-    intro: "Selvara stops reading, erases the account list and its sealed key, and its checks need data again. Also remove Selvara's access on the provider's side (the app, role or consent).",
+    intro: "Selvara stops reading, erases the account list and its sealed key, and removes its checks from Controls. The owner of a control those checks cover cannot do this, and nobody can while an audit holds one of those controls frozen. Also remove Selvara's access on the provider's side (the app, role or consent): that stops the reading at once.",
     run: async (reason) => { await svc.disconnectConnection(c.id, reason); if (c.status !== "Connected") go(LIST); return `${c.label} ${c.status === "Connected" ? "disconnected" : "set-up cancelled"}`; } });
   const link = (t: Conn) => askReason(L, { title: `Link "${t.name}" to a control`, label: "", confirm: "Link", select: DATA.controls.filter((x: Conn) => !t.controls.includes(x.id)).map((x: Conn) => ({ id: x.id, name: `${x.id} ${x.title}` })), selectLabel: "Control",
     intro: "The control then follows this check's result (with the other tests linked to it).", run: async (_t, pick) => { await svc.linkCheck(t.id, pick, true); return "Linked"; } });
-  const unlink = (t: Conn, ctl: string) => attempt(L, async () => { await svc.linkCheck(t.id, ctl, false); L.toast("Link removed"); });
+  const unlink = (t: Conn, ctl: string) => askReason(L, { title: `Unlink "${t.name}" from ${ctl}?`, label: "Why the check no longer applies to this control", danger: true, confirm: "Unlink",
+    intro: "The control then follows its other tests; with none left, it keeps its status until someone changes it. The reason is kept in the audit log. The control's owner cannot unlink a check from it.", run: async (reason) => { await svc.linkCheck(t.id, ctl, false, reason); return "Link removed"; } });
   const accCols: DTColumn<Conn>[] = [
     { key: "name", header: "Account", value: (a) => a.name, locked: true, render: (a) => <span className="strong">{a.name}</span> },
     { key: "email", header: "Email", value: (a) => a.email ?? "", emptyWhen: (a) => !a.email || a.email === a.name, render: (a) => a.email || <span style={{ color: "var(--faint)" }}>—</span> },

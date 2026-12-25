@@ -8,7 +8,7 @@
 
 ## 1. Purpose
 
-Platform-level security operations: the addresses blocked after repeated failed sign-ins (lifted early only by an elevated super admin), Content-Security-Policy violation reports, account erasure on request (four-eyes between super admins, 14-day grace) and the daily retention purge job (report-only first, deletion switched on with four-eyes). It also shows the written platform security rules.
+Platform-level security operations: the addresses blocked after repeated failed sign-ins (lifted early only by an elevated super admin), Content-Security-Policy violation reports, account erasure on request (four-eyes between super admins, 14-day grace) and the daily retention purge job (report-only first, deletion switched on with four-eyes). It also shows the last scheduled run, whether the daily jobs ran and the jobs that failed, and the written platform security rules.
 
 ## 2. Key objects and fields
 
@@ -132,6 +132,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | Switch retention deletion on (four-eyes) * | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Elevated request with reason &gt;= 15 and ticket, refused during the first 30 days of report-only runs; a second elevated super admin approves; the database re-checks before deleting. |
 | Switch retention deletion off * | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Elevated, single person, reason &gt;= 15 (safe direction). |
 | Run the retention purge * | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | — |
+| View the scheduled jobs' last run * | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Read only: when the last run and the last run with the daily jobs completed, and the failed jobs with counts. · Platform Support: As Platform Super Admin. |
 
 ## 6. Approval and segregation of duties
 
@@ -150,6 +151,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 
 | Trigger | Who receives it | Channel |
 |---|---|---|
+| A scheduled run had a failed job | every active Platform Super Admin: job names and counts only, never a company or a record (BP-011) | email and in-app |
 | Address blocked or lifted | nobody is notified by the server; staff see the list and the platform log (auth.ip.blocked / auth.ip.unblocked) | none |
 | Erasure approved / completed | the person is not notified by the server; affected companies get privacy.erasure.completed in their log | in-app (audit log) |
 | Purge deletion switch-on requested | none (listed under Requests) | none |
@@ -190,13 +192,13 @@ An elevated super admin asks (reason &gt;= 15, ticket), refused until 30 days af
 
 **Can company roles reach this module?**
 
-No: every admin/security, erasure and purge route refuses a company session and company roles have no admin space. The only parts reachable without platform staff are the anonymous CSP report intake (any browser, no sign-in, reduced and rate-limited) and the cron route (CRON_SECRET only).
+No: every admin/security, erasure and purge route refuses a company session and company roles have no admin space. The only parts reachable without platform staff are the anonymous CSP report intake (any browser, no sign-in, reduced and rate-limited), the cron routes (CRON_SECRET only) and GET system/jobs (rate limited; one word: ok, late, failed or never run).
 
 ## In the demonstration build
 
 The public demonstration runs on synthetic data in the browser. Where it differs from production:
 
-- The demo shows only the blocked-address list (synthetic documentation-range addresses) and the static rules; account erasure, the purge job and CSP reports exist only in production.
+- The demo shows only the blocked-address list (synthetic documentation-range addresses) and the static rules; account erasure, the purge job, the scheduled jobs card and CSP reports exist only in production.
 
 ## Known gaps
 

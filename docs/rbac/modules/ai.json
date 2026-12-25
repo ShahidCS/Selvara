@@ -44,7 +44,7 @@
     },
     {
       "name": "Approved (Monitoring)",
-      "meaning": "Review completed; next review in 12 months; still editable."
+      "meaning": "Review completed; next review in 12 months; still editable. A system that does not meet the assessment and bias rules (for example one approved before them) is marked Needs review; its status does not change (BP-009)."
     },
     {
       "name": "Archived (Retired)",
@@ -219,7 +219,7 @@
     },
     {
       "q": "What approvals exist?",
-      "a": "Classification confirmation (another admin or owner, not drafter or system owner); impact assessment approval or return (not submitter, author or system owner); review completion (not registrant or system owner; for all three, not anyone who owned the system while it was open, with confirmed class, approved assessment for High-risk or High tier, not Prohibited, bias not failing); guardrail change and archive (four-eyes, 24 h, not requester or system owner, reason of 10+ characters)."
+      "a": "Classification confirmation (another admin or owner, not drafter or system owner); impact assessment approval or return (not submitter, author or system owner); review completion (not registrant or system owner; for all three, not anyone who owned the system while it was open, with confirmed class, for High-risk or High tier an approved assessment recorded as Complete and a bias result of Passed, or Not applicable with a written reason, not Prohibited, bias not failing); guardrail change and archive (four-eyes, 24 h, not requester or system owner, reason of 10+ characters)."
     }
   ],
   "demoDifferences": [
@@ -257,7 +257,7 @@
         },
         {
           "file": "front-end/src/server/ws/common.ts",
-          "find": "if (mod && !modAllowed(c.a.role, mod) && !readOnly) return err(403, \"Not permitted.\");",
+          "find": "if (mod && !modAllowed(c.a.role, mod) && !readOnly && !leads) return err(403, \"Not permitted.\");",
           "what": "module gate from ROLE_MODS (deny by default)"
         },
         {
@@ -441,7 +441,7 @@
         "billing": "N"
       },
       "notes": {
-        "admin": "Submit a recorded impact assessment (with a summary) that is not already submitted or approved; or start a new review of an Approved system with a reason of 10+ characters.",
+        "admin": "Submit an impact assessment that is Complete, or Not required with a written reason on a system that is not high-risk, and not already submitted or approved; or start a new review of an Approved system with a reason of 10+ characters.",
         "owner": "As Company Admin."
       },
       "sources": [
@@ -467,7 +467,7 @@
         "billing": "N"
       },
       "notes": {
-        "admin": "Confirm a classification (not the drafter, not the system owner); approve an impact assessment (not submitter, author or system owner); complete a review (not the registrant or system owner; class confirmed; approved assessment for High-risk or High tier; not Prohibited; bias not failing); approve a guardrail change or archiving (not the requester or system owner; reason; 24 h).",
+        "admin": "Confirm a classification (not the drafter, not the system owner); approve an impact assessment that meets the same rule (not submitter, author or system owner); complete a review (not the registrant or system owner; class confirmed; for High-risk or High tier an approved assessment recorded as Complete and a bias result of Passed, or Not applicable with a written reason; not Prohibited; bias not failing); approve a guardrail change or archiving (not the requester or system owner; reason; 24 h).",
         "owner": "As Company Admin."
       },
       "sources": [
@@ -1105,7 +1105,7 @@
         },
         {
           "file": "front-end/src/server/ws/common.ts",
-          "find": "if (mod && !modAllowed(c.a.role, mod) && !readOnly) return err(403, \"Not permitted.\");",
+          "find": "if (mod && !modAllowed(c.a.role, mod) && !readOnly && !leads) return err(403, \"Not permitted.\");",
           "what": "module gate from ROLE_MODS (deny by default)"
         },
         {

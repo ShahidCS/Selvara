@@ -15,7 +15,7 @@ export const NOT_AVAILABLE = "This connector isn't available yet. Contact your p
 export type Result = "Pass" | "Fail" | "Needs data";
 export interface Check { key: string; name: string; logic: string; result: Result; items: { item: string; result: string }[]; note: string }
 export interface Account { key: string; name: string; email: string; status: "Active" | "Suspended" | "Deprovisioned"; mfa: boolean | null; admin: boolean; lastLogin: string | null }
-export interface SyncOut { label: string; checks: Check[]; accounts: Account[]; apps: { name: string; users: number | null }[]; counts: Record<string, number> }
+export interface SyncOut { label: string; checks: Check[]; accounts: Account[]; apps: { name: string; users: number | null }[]; counts: Record<string, number>; /** BP-008: not every account could be read (the leavers check must not pass on it). */ accountsPartial?: boolean }
 export interface IntegrationEnv {
   github?: { appId: string; privateKey: string; slug: string; clientId: string; clientSecret: string };
   aws?: { accessKeyId: string; secretAccessKey: string; principalArn: string };
@@ -42,10 +42,12 @@ const claims = (idToken: string): Record<string, unknown> => { try { return JSON
 
 const DAY = 86_400_000;
 const day = (v: string | null | undefined) => (v ? String(v).slice(0, 10) : null);
-const check = (key: string, name: string, logic: string, bad: string[], ok: boolean | null, note: string, total?: number): Check => ({
+/** BP-008: `total` is how many items were evaluated. With none, nothing was proven: the check needs data, it never passes. */
+const check = (key: string, name: string, logic: string, bad: string[], ok: boolean | null, note: string, total?: number): Check => (total === 0 && !bad.length ? unknown(key, name, logic, NOTHING) : {
   key, name, logic, result: ok === null ? "Needs data" : ok ? "Pass" : "Fail", note,
   items: ok === null ? [] : bad.length ? [...bad.slice(0, 20).map((b) => ({ item: b, result: "Fail" })), ...(bad.length > 20 ? [{ item: `and ${bad.length - 20} more`, result: "Fail" }] : [])] : [{ item: total !== undefined ? `${total} checked` : "Checked", result: "Pass" }],
 });
+const NOTHING = "The provider returned nothing to check, so this cannot pass.";
 const unknown = (key: string, name: string, logic: string, why: string): Check => ({ key, name, logic, result: "Needs data", items: [], note: why });
 /** Identity checks shared by the identity providers, from the accounts they returned. */
 function identityChecks(prefix: string, src: string, accts: Account[], now: number, mfaKnown: boolean): Check[] {
@@ -67,12 +69,17 @@ async function paged<T>(net: Net, url: string, headers: Record<string, string>, 
     const r = await net(next, { headers }); if (r.status !== 200) failed("Reading a list", r);
     out.push(...pick(r));
     const m = /<([^>]+)>;\s*rel="next"/.exec(r.headers.link ?? ""); next = m && new URL(m[1]).host === host ? m[1] : null;
+    if (m && !next) out.truncated = true; // the next page is on another host: not followed, so the list is not whole
   }
   if (next) out.truncated = true; // more pages than were read: a check over this list must not Pass on what it did not see
   return out;
 }
 /** A check over a list that was only partly read: failures found still Fail; a clean partial read needs data, never Passes. */
 const partial = (ch: Check, truncated: boolean, what: string): Check => (truncated && ch.result === "Pass" ? { ...ch, result: "Needs data", items: [], note: `${ch.note} Not every ${what} could be read, so this cannot pass.` } : truncated ? { ...ch, note: `${ch.note} Not every ${what} was read.` } : ch);
+
+/** BP-008: the administrators' check when their list was refused or read only in part (`why`): an administrator found without MFA still Fails. */
+const adminsRead = (ch: Check, why: string): Check => (!why ? ch : ch.result === "Fail" ? { ...ch, note: `${ch.note} Not every administrator was read.` } : unknown(ch.key, ch.name, ch.logic, why));
+const ADMINS_PARTIAL = "Not every administrator could be read, so this cannot pass.";
 
 /* ---------------- GitHub (GitHub App, installation token) ---------------- */
 const GH = "https://api.github.com";
@@ -119,6 +126,8 @@ const github: Provider = {
     const tok = await ghToken(c, cfg.installationId); const H = ghHead(tok, "token");
     const repos = (await paged<{ name: string; default_branch: string; archived: boolean; owner: { login: string } }>(c.net, `${GH}/installation/repositories?per_page=100`, H, 10, (r) => json<{ repositories: never[] }>(r).repositories));
     const active = repos.filter((r) => !r.archived);
+    // BP-008: with no active repository there is nothing an alert could be about, so an empty alert list proves nothing
+    const overRepos = (ch: Check): Check => (!active.length && ch.result === "Pass" ? unknown(ch.key, ch.name, ch.logic, NOTHING) : ch);
     const checks: Check[] = []; const accounts: Account[] = []; let apps: { name: string; users: number | null }[] = [];
     if (isOrg) {
       const o = await c.net(`${GH}/orgs/${encodeURIComponent(org)}`, { headers: H });
@@ -141,10 +150,10 @@ const github: Provider = {
       const dep = await opt<{ number: number; created_at: string; repository: { name: string }; security_advisory?: { severity?: string } }>(`${GH}/orgs/${encodeURIComponent(org)}/dependabot/alerts?state=open&severity=critical,high&sort=created&direction=asc&per_page=100`);
       if (dep) {
         const old = dep.filter((a) => c.now - Date.parse(a.created_at) > 30 * DAY);
-        checks.push(partial(check("gh-vuln-sla", "No critical or high dependency alert open longer than 30 days", "Open Dependabot alerts of critical or high severity are fixed within 30 days.", old.map((a) => `${a.repository.name} #${a.number} (${a.security_advisory?.severity ?? "high"}, open since ${day(a.created_at)})`), old.length === 0, `${old.length} past the 30-day limit.`), !!dep.truncated, "alert"));
+        checks.push(overRepos(partial(check("gh-vuln-sla", "No critical or high dependency alert open longer than 30 days", "Open Dependabot alerts of critical or high severity are fixed within 30 days.", old.map((a) => `${a.repository.name} #${a.number} (${a.security_advisory?.severity ?? "high"}, open since ${day(a.created_at)})`), old.length === 0, `${old.length} past the 30-day limit.`), !!dep.truncated, "alert")));
       } else checks.push(unknown("gh-vuln-sla", "No critical or high dependency alert open longer than 30 days", "Open Dependabot alerts of critical or high severity are fixed within 30 days.", "Dependabot alerts could not be read (Dependabot alerts: read, and alerts enabled)."));
       const sec = await opt<{ number: number; repository: { name: string } }>(`${GH}/orgs/${encodeURIComponent(org)}/secret-scanning/alerts?state=open&per_page=100`);
-      checks.push(sec ? partial(check("gh-secrets", "No open secret-scanning alerts", "Secrets found in repositories are revoked and the alert closed.", sec.map((a) => `${a.repository.name} #${a.number}`), sec.length === 0, `${sec.length} open.`), !!sec.truncated, "alert")
+      checks.push(sec ? overRepos(partial(check("gh-secrets", "No open secret-scanning alerts", "Secrets found in repositories are revoked and the alert closed.", sec.map((a) => `${a.repository.name} #${a.number}`), sec.length === 0, `${sec.length} open.`), !!sec.truncated, "alert"))
         : unknown("gh-secrets", "No open secret-scanning alerts", "Secrets found in repositories are revoked and the alert closed.", "Secret-scanning alerts could not be read (secret scanning alerts: read, and scanning enabled)."));
     } else checks.push(unknown("gh-2fa", "GitHub organisation requires two-factor authentication", "The organisation setting 'Require two-factor authentication' is on.", "The app is installed on a personal account, not an organisation."));
     // branch protection: classic protection or a ruleset that applies to the default branch
@@ -221,10 +230,12 @@ const aws: Provider = {
       const split = (l: string) => { const p = l.split(","); const extra = p.length - cols.length; return extra > 0 ? [p.slice(0, extra + 1).join(","), ...p.slice(extra + 1)] : p; };
       const users = rows.map(split).filter((r) => at(r, "user") !== "<root_account>");
       const noMfa = users.filter((u) => at(u, "password_enabled") === "true" && at(u, "mfa_active") !== "true");
+      const consoleUsers = users.filter((u) => at(u, "password_enabled") === "true").length;
+      const keys = users.reduce((n, u) => n + ["1", "2"].filter((k) => at(u, `access_key_${k}_active`) === "true").length, 0);
       const oldKeys = users.flatMap((u) => ["1", "2"].filter((n) => at(u, `access_key_${n}_active`) === "true" && c.now - Date.parse(at(u, `access_key_${n}_last_rotated`)) > 90 * DAY).map((n) => `${at(u, "user")}: access key ${n} last rotated ${day(at(u, `access_key_${n}_last_rotated`))}`));
       for (const u of users) accounts.push({ key: at(u, "user"), name: at(u, "user"), email: "", status: "Active", mfa: at(u, "password_enabled") === "true" ? at(u, "mfa_active") === "true" : null, admin: false, lastLogin: /^\d{4}-/.test(at(u, "password_last_used")) ? at(u, "password_last_used") : null });
-      checks.push(check("aws-user-mfa", "AWS IAM users with a console password have MFA", "Every IAM user who can sign in to the console has an MFA device.", noMfa.map((u) => `${at(u, "user")}: console password without MFA`), noMfa.length === 0, `${noMfa.length} of ${users.length} users without MFA.`, users.length));
-      checks.push(check("aws-key-age", "AWS access keys rotated within 90 days", "Active IAM access keys are rotated at least every 90 days.", oldKeys, oldKeys.length === 0, `${oldKeys.length} keys older than 90 days.`, users.length));
+      checks.push(check("aws-user-mfa", "AWS IAM users with a console password have MFA", "Every IAM user who can sign in to the console has an MFA device.", noMfa.map((u) => `${at(u, "user")}: console password without MFA`), noMfa.length === 0, `${noMfa.length} of ${consoleUsers} users with a console password without MFA.`, consoleUsers));
+      checks.push(check("aws-key-age", "AWS access keys rotated within 90 days", "Active IAM access keys are rotated at least every 90 days.", oldKeys, oldKeys.length === 0, `${oldKeys.length} keys older than 90 days.`, keys));
     } else {
       const why = rep.status === 410 || /ReportInProgress|ReportNotPresent/.test(rep.text) ? "AWS is still preparing the credential report; it is read at the next sync." : "The credential report could not be read (iam:GetCredentialReport).";
       checks.push(unknown("aws-user-mfa", "AWS IAM users with a console password have MFA", "Every IAM user who can sign in to the console has an MFA device.", why), unknown("aws-key-age", "AWS access keys rotated within 90 days", "Active IAM access keys are rotated at least every 90 days.", why));
@@ -277,12 +288,13 @@ const okta: Provider = {
   async sync(c, cfg) {
     const H = { authorization: `Bearer ${await oktaToken(c, cfg)}`, accept: "application/json" }; const base = `https://${cfg.domain}/api/v1`;
     const users = await paged<{ id: string; status: string; lastLogin: string | null; profile: { email: string; firstName?: string; lastName?: string } }>(c.net, `${base}/users?limit=200`, H, 25);
-    const adminIds = new Set<string>(); let next: string | null = `${base}/iam/assignees/users?limit=200`;
+    const adminIds = new Set<string>(); let adminWhy = ""; let next: string | null = `${base}/iam/assignees/users?limit=200`;
     for (let i = 0; next && i < 10; i++) { // follows _links.next on the same host
-      const r = await c.net(next, { headers: H }); if (r.status !== 200) break;
+      const r = await c.net(next, { headers: H }); if (r.status !== 200) { adminWhy = "The list of administrators could not be read (okta.roles.read and the Read-Only Administrator role), so this cannot pass."; next = null; break; }
       const j = json<{ value?: { id: string }[]; _links?: { next?: { href?: string } } }>(r); for (const x of j.value ?? []) adminIds.add(x.id);
-      const href = j._links?.next?.href; next = href && new URL(href).host === cfg.domain ? href : null;
+      const href = j._links?.next?.href; next = href && new URL(href).host === cfg.domain ? href : null; if (href && !next) adminWhy = ADMINS_PARTIAL;
     }
+    if (next) adminWhy = ADMINS_PARTIAL;
     const ACTIVE = ["ACTIVE", "PASSWORD_EXPIRED", "LOCKED_OUT", "RECOVERY"];
     const active = users.filter((u) => ACTIVE.includes(u.status));
     const factors = new Map<string, boolean>(); let mfaKnown = true;
@@ -294,10 +306,11 @@ const okta: Provider = {
       }));
     }
     const accounts: Account[] = users.map((u) => ({ key: u.id, name: [u.profile.firstName, u.profile.lastName].filter(Boolean).join(" ") || u.profile.email, email: (u.profile.email ?? "").toLowerCase(), status: u.status === "DEPROVISIONED" ? "Deprovisioned" : ACTIVE.includes(u.status) ? "Active" : "Suspended" /* STAGED and PROVISIONED cannot sign in yet */, mfa: factors.has(u.id) ? factors.get(u.id)! : null, admin: adminIds.has(u.id), lastLogin: day(u.lastLogin) }));
-    const checks = identityChecks("okta", "Okta", accounts, c.now, mfaKnown && factors.size > 0)
-      .map((ch) => (ch.key === "okta-inactive" ? partial(ch, !!users.truncated, "account") : partial(ch, active.length > 300 || !!users.truncated, "account's MFA")));
+    const checks = identityChecks("okta", "Okta", accounts, c.now, mfaKnown)
+      .map((ch) => (ch.key === "okta-inactive" ? partial(ch, !!users.truncated, "account") : partial(ch, active.length > 300 || !!users.truncated, "account's MFA")))
+      .map((ch) => (ch.key === "okta-admin-mfa" ? adminsRead(ch, adminWhy) : ch));
     const apps = (await paged<{ label: string; status: string }>(c.net, `${base}/apps?limit=200`, H, 5)).filter((a) => a.status === "ACTIVE").map((a) => ({ name: a.label, users: null }));
-    return { label: `Okta ${cfg.domain}`, checks, accounts, apps, counts: { users: users.length, applications: apps.length } };
+    return { label: `Okta ${cfg.domain}`, checks, accounts, apps, counts: { users: users.length, applications: apps.length }, accountsPartial: !!users.truncated };
   },
 };
 
@@ -308,13 +321,14 @@ async function entraToken(c: Ctx, cfg: Config) {
   if (r.status !== 200) failed("Getting a Microsoft Graph token (has a Global Administrator granted consent?)", r);
   return json<{ access_token: string }>(r).access_token;
 }
-async function graphAll<T>(c: Ctx, url: string, H: Record<string, string>, max = 20): Promise<T[] | null> {
-  const out: T[] = []; let next: string | null = url;
+async function graphAll<T>(c: Ctx, url: string, H: Record<string, string>, max = 20): Promise<(T[] & { truncated?: boolean }) | null> {
+  const out: T[] & { truncated?: boolean } = []; let next: string | null = url;
   for (let i = 0; next && i < max; i++) {
     const r = await c.net(next, { headers: H }); if (r.status === 403) return null; if (r.status !== 200) failed("Reading from Microsoft Graph", r);
     const j = json<{ value: T[]; "@odata.nextLink"?: string }>(r); out.push(...j.value);
-    next = j["@odata.nextLink"]?.startsWith(GRAPH) ? j["@odata.nextLink"] : null;
+    const link = j["@odata.nextLink"]; next = link?.startsWith(GRAPH) ? link : null; if (link && !next) out.truncated = true;
   }
+  if (next) out.truncated = true; // BP-008: more pages than were read
   return out;
 }
 const MICROSOFT_TENANT = "f8cdef31-a31e-4b4a-93e4-5f571e91255a"; // owner of Microsoft's own first-party apps (not discovered as shadow AI)
@@ -350,21 +364,28 @@ const entra: Provider = {
     const users = (await graphAll<{ id: string; displayName: string; mail: string | null; userPrincipalName: string; accountEnabled: boolean }>(c, `${GRAPH}/users?$select=id,displayName,mail,userPrincipalName,accountEnabled&$top=999`, H)) ?? failed("Reading users (User.Read.All)", { status: 403, headers: {}, text: "" });
     const reg = await graphAll<{ id: string; isMfaRegistered: boolean; isAdmin: boolean }>(c, `${GRAPH}/reports/authenticationMethods/userRegistrationDetails`, H);
     const roles = await graphAll<{ id: string }>(c, `${GRAPH}/directoryRoles?$select=id`, H);
-    const admins = new Set<string>();
-    for (const role of (roles ?? []).slice(0, 40)) for (const m of (await graphAll<{ id: string }>(c, `${GRAPH}/directoryRoles/${encodeURIComponent(role.id)}/members?$select=id`, H, 5)) ?? []) admins.add(m.id);
+    const admins = new Set<string>(); const REFUSED = "The administrator roles or their members could not be read (RoleManagement.Read.Directory), so this cannot pass.";
+    let adminWhy = !roles ? REFUSED : roles.truncated || roles.length > 40 ? ADMINS_PARTIAL : "";
+    for (const role of (roles ?? []).slice(0, 40)) {
+      const list = await graphAll<{ id: string }>(c, `${GRAPH}/directoryRoles/${encodeURIComponent(role.id)}/members?$select=id`, H, 5);
+      if (!list) adminWhy = REFUSED; else if (list.truncated) adminWhy ||= ADMINS_PARTIAL;
+      for (const m of list ?? []) admins.add(m.id);
+    }
     const regBy = new Map((reg ?? []).map((x) => [x.id, x]));
     // a user missing from the registration report is unknown, not "no MFA"
     const accounts: Account[] = users.map((u) => ({ key: u.id, name: u.displayName, email: (u.mail ?? u.userPrincipalName ?? "").toLowerCase(), status: u.accountEnabled ? "Active" : "Suspended", mfa: regBy.has(u.id) ? regBy.get(u.id)!.isMfaRegistered : null, admin: admins.has(u.id) || !!regBy.get(u.id)?.isAdmin, lastLogin: null }));
     const missingReg = accounts.filter((a) => a.status === "Active" && a.mfa === null).length;
     const checks = identityChecks("entra", "Entra ID", accounts, c.now, !!reg).filter((x) => x.key !== "entra-inactive") // sign-in activity is not read (it needs more access)
-      .map((ch) => (ch.key.endsWith("mfa") ? partial(ch, !!reg && missingReg > 0, "account's MFA registration") : ch));
+      .map((ch) => (ch.key.endsWith("mfa") ? partial(ch, !!reg && missingReg > 0, "account's MFA registration") : ch))
+      .map((ch) => partial(ch, !!users.truncated || !!reg?.truncated, "account"))
+      .map((ch) => (ch.key === "entra-admin-mfa" ? adminsRead(ch, adminWhy) : ch));
     const ca = await graphAll<{ displayName: string; state: string; grantControls?: { builtInControls?: string[] } | null }>(c, `${GRAPH}/identity/conditionalAccess/policies`, H);
     const caMfa = (ca ?? []).filter((p) => p.state === "enabled" && (p.grantControls?.builtInControls ?? []).includes("mfa")).length;
-    checks.push(ca === null ? unknown("entra-ca-mfa", "A Conditional Access policy requires MFA", "At least one enabled Conditional Access policy requires multifactor authentication.", "Conditional Access policies could not be read (Policy.Read.All).")
+    checks.push(ca === null || (ca.truncated && !caMfa) ? unknown("entra-ca-mfa", "A Conditional Access policy requires MFA", "At least one enabled Conditional Access policy requires multifactor authentication.", "Conditional Access policies could not be read (Policy.Read.All).")
       : check("entra-ca-mfa", "A Conditional Access policy requires MFA", "At least one enabled Conditional Access policy requires multifactor authentication.", caMfa ? [] : ["no enabled policy requires MFA"], caMfa > 0, `${caMfa} enabled policies require MFA.`));
     const sps = (await graphAll<{ displayName: string; servicePrincipalType?: string; appOwnerOrganizationId?: string }>(c, `${GRAPH}/servicePrincipals?$select=displayName,servicePrincipalType,appOwnerOrganizationId&$top=999`, H, 5)) ?? [];
     const third = sps.filter((s) => s.servicePrincipalType === "Application" && s.appOwnerOrganizationId !== MICROSOFT_TENANT);
-    return { label: `Entra tenant ${cfg.tenantId}`, checks, accounts, apps: third.map((s) => ({ name: s.displayName, users: null })), counts: { users: users.length, applications: third.length } };
+    return { label: `Entra tenant ${cfg.tenantId}`, checks, accounts, apps: third.map((s) => ({ name: s.displayName, users: null })), counts: { users: users.length, applications: third.length }, accountsPartial: !!users.truncated };
   },
 };
 
@@ -415,14 +436,15 @@ const google: Provider = {
       const j = json<{ users?: typeof users; nextPageToken?: string }>(r); users.push(...(j.users ?? [])); token = j.nextPageToken ?? ""; if (!token) break;
     }
     const accounts: Account[] = users.map((u) => ({ key: u.primaryEmail.toLowerCase(), name: u.name?.fullName ?? u.primaryEmail, email: u.primaryEmail.toLowerCase(), status: u.archived ? "Deprovisioned" : u.suspended ? "Suspended" : "Active", mfa: !!u.isEnrolledIn2Sv, admin: !!u.isAdmin || !!u.isDelegatedAdmin, lastLogin: u.lastLoginTime && !u.lastLoginTime.startsWith("1970") ? day(u.lastLoginTime) : null }));
-    const checks = identityChecks("google", "Google Workspace", accounts, c.now, true);
+    const accountsPartial = !!token; // BP-008: another page was offered after the last one read
+    const checks = identityChecks("google", "Google Workspace", accounts, c.now, true).map((ch) => partial(ch, accountsPartial, "account"));
     // third-party apps people authorised in the last 30 days (names and how many people, nothing else)
     const since = new Date(c.now - 30 * DAY).toISOString(); const per = new Map<string, Set<string>>();
     const rep = await c.net(`https://admin.googleapis.com/admin/reports/v1/activity/users/all/applications/token?eventName=authorize&maxResults=1000&startTime=${encodeURIComponent(since)}`, { headers: H });
     if (rep.status === 200) for (const it of json<{ items?: { actor?: { email?: string }; events?: { parameters?: { name: string; value?: string }[] }[] }[] }>(rep).items ?? []) {
       const app = it.events?.[0]?.parameters?.find((p) => p.name === "app_name")?.value; if (app) { const s = per.get(app) ?? new Set(); s.add(it.actor?.email ?? ""); per.set(app, s); }
     }
-    return { label: `Google Workspace ${cfg.adminEmail.split("@")[1]}`, checks, accounts, apps: [...per].map(([name, s]) => ({ name, users: s.size })), counts: { users: users.length, "authorised apps": per.size } };
+    return { label: `Google Workspace ${cfg.adminEmail.split("@")[1]}`, checks, accounts, apps: [...per].map(([name, s]) => ({ name, users: s.size })), counts: { users: users.length, "authorised apps": per.size }, accountsPartial };
   },
 };
 

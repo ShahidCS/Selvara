@@ -4,6 +4,41 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 
 ## [Unreleased]
 
+- **Assurance and governance fixes (BP-001 to BP-011).** A Pass now stands only while its test and evidence support it, a frozen audit's shared list stays as it was, closed issues are kept, a legal hold stops a company closure, and failed scheduled jobs are reported.
+
+  **One new migration: the server needs schema 47** (it was 46). Run `supabase/migrations/0047_closure_hold_scheduler_run.sql` on `selvara-staging`, then on `selvara-production`, **before** deploying this code: the server refuses an older database. It changes no table and can run while the previous release is live. No new environment variable or setting.
+
+  **What people will notice after the upgrade:**
+  - Some tests and controls move away from Pass without anyone touching them. At the first daily run, a manual test more than 14 days past its due day shows **Needs data**, and its controls show **Needs evidence**. At each integration's first sync, a check that had nothing to evaluate, or could not read its whole list, does the same. A control that an audit holds frozen keeps its status until that audit is complete. The control owners are told when an overdue test stops counting. To restore a Pass, record a new test result or fix the connection's access. A company with more than 300 overdue Passes sees them move over several daily runs.
+  - An integration whose checks cover a control that an audit holds frozen cannot be disconnected until that audit is complete. To stop the reading at once, remove Selvara's access on the provider's side.
+  - Reasons (at least 10 characters) are now required to reopen or delete an issue and to unlink a check.
+  - Some approved high-risk AI systems are marked **Needs review**. Their status does not change.
+  - After the deploy `GET /api/system/jobs` answers 503 `never run` until the first daily run (04:07 UTC) has completed. Point an outside monitor at it after that.
+
+  **Controls, tests and evidence**
+  - **An overdue Pass stops counting (BP-004).** A manual Pass counts for a grace period of 14 days after its next-due day (the owner's decision of 2026-12-25). Then the test needs data and its controls follow. A Fail stays a Fail, and integration tests are not affected. The overdue notice says when the Pass stops counting. Audited as `test.result.lapsed`.
+  - **A Pass falls when its evidence changes (BP-007).** When accepted evidence is edited, gets a new version, gains or loses a file, loses a control link or is deleted, the test Passes that name it need data again, and a control set to Pass by hand on it alone moves to Needs evidence. Other valid independent evidence keeps the Pass.
+  - **Taking a check off a control (BP-005)** needs a reason and an admin who does not own the control. The owner of a control that an integration's checks cover cannot disconnect it. Linking, unlinking and disconnecting are refused while an audit holds a covered control frozen.
+  - **A check that evaluated nothing never passes (BP-008).** Integration checks with no items, or with a refused or partly read list, need data: for example an AWS account without console users or active keys, or the leavers check when nobody has left. A failure that was found stays a Fail. The leavers check now compares up to 5,000 people who left (it was 500) and no longer skips some former members.
+
+  **Audits and reports**
+  - **Frozen populations close what an engagement shares (BP-002).** Until the engagement is complete, nothing can be withdrawn and management can add nothing, risk register snapshots included. Evidence an auditor asked for through an evidence request can still be added; it is recorded as added after the freeze, and can be reviewed, and submitted again once returned, until it is accepted. Evidence shared before the freeze and not yet reviewed waits until the engagement is complete, so review it first.
+  - A control held frozen keeps its Pass, shown to the company as "Held during an audit" with the reason when its evidence no longer supports it, and is decided when the engagement is complete.
+  - An external auditor no longer receives the id of evidence that is not shared with them in the controls, the tests or their Activity.
+  - **The ISO 27001 Statement of Applicability covers every requirement (BP-006):** applicable or not, the recorded reason with who and when, linked controls, status and control owner, with a flag where there is neither a control nor an exclusion. It is marked as a draft pending review. The second export in Controls, which had the same name, is now **Control list** (`control-list.csv`).
+
+  **Issues, AI and approvals**
+  - **Closed issues are kept (BP-001).** A closed issue, or one with any recorded work, can no longer be deleted. Reopening keeps every earlier closure and verification on the issue under Earlier closures. Root cause, tasks and links cannot change while a closure awaits verification or after closure.
+  - **AI governance (BP-009).** An impact assessment can be submitted only when it is Complete, or Not required with a written reason on a system that is not high-risk. The review of a high-risk system needs an approved Complete assessment and a bias result of Passed, or Not applicable with a written reason. An unfinished assessment never shows an obligation as met.
+  - **Regulated plan (BP-003).** A Compliance Lead can decide the programme requests that ask for a Company Admin, whatever their company role, from My Work, where they see the request and the facts of its record only. Submitting a request checks for an approver with the same rule as the decision, and naming a Company Admin without the duty as a policy's approver is refused.
+
+  **Platform**
+  - **Legal holds stop a company closure (BP-010).** Closing a company is refused while any kind of its records is under a legal hold: when it is asked for, when it is approved, and in the database on the day of deletion. In the 30-day export window the company's admins can place a hold, not release one. A closure held past its window can still be cancelled (four eyes) so that they can release it. Platform staff see the kinds of record held, never the reason.
+  - **Failed and missed scheduled runs are reported (BP-011).** Every active platform super admin gets one email and one notice when a run has a failed job (job names and counts only). Platform Security shows the last run, and `GET /api/system/jobs` answers an outside monitor: 200 `ok`, or 503 `late`, `failed` or `never run`.
+  - Two people changing the same records at the same moment are asked to reload and try again, instead of seeing a general error.
+
+  The choices made while building that wait for the owner's confirmation are in [`docs/architecture/DECISIONS.md`](docs/architecture/DECISIONS.md). The segregation-of-duties and control wording is a draft for compliance review, and this code needs technical, security and management review before it is deployed.
+
 ## [0.6.0] - 2026-12-25
 
 For production, this release moves from **v0.5.0** to v0.6.0: 15 merged changes, the fixes made while preparing it, and one database migration. It adds:

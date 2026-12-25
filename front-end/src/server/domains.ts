@@ -1,6 +1,7 @@
 /* Server-only. SSO phase S1 (docs/architecture/SSO_SCIM_PLAN.md section 4.1; migration 0040; lib/ssoDomains.ts): looking up a company's
    ownership record, and scheduler job 22, which checks each verified domain again every 7 days. */
 import { Resolver } from "node:dns/promises";
+import type { JobCount } from "@/lib/schedulerRun";
 import { challengeHost, recheckDue, txtProves, UNVERIFY_AFTER, type CompanyDomain } from "@/lib/ssoDomains";
 import { randomId } from "./crypto";
 import { logFailure } from "./errors";
@@ -34,9 +35,9 @@ const sysEntry = (tenantId: string, at: number, action: string, target: string):
 
 /** Job 22 (daily; each domain at most once every 7 days): a verified domain whose record is still there is checked again; one whose record is
  *  gone counts a failure (audited); the third failure in a row unverifies it and tells the company's active admins. A lookup that fails is
- *  tried again the next day. */
-export async function domainRecheck(d: Deps): Promise<number> {
-  let n = 0; const now = d.now();
+ *  tried again the next day. A company whose check stopped with an error is counted as failed (BP-011). */
+export async function domainRecheck(d: Deps): Promise<JobCount> {
+  let n = 0, failed = 0; const now = d.now();
   for (const tenantId of await d.plat.schedulerTenants()) {
     try {
       for (const x of (await d.dir.domains(tenantId, "")).filter((y) => recheckDue(y, now))) {
@@ -51,7 +52,7 @@ export async function domainRecheck(d: Deps): Promise<number> {
         if (lost) for (const id of await d.dir.admins(tenantId, "")) await d.store.insertNotice({ id: randomId(9), userId: id, at: now,
           tenantId, text: `The domain ${x.domain} is no longer verified: its ownership record (TXT ${challengeHost(x.domain)}) was missing for ${UNVERIFY_AFTER} weekly checks. Publish it again and verify the domain in Settings › Single sign-on.` });
       }
-    } catch (e) { logFailure("cron/tick (domain-recheck)", e); }
+    } catch (e) { failed++; logFailure("cron/tick (domain-recheck)", e); }
   }
-  return n;
+  return { done: n, failed };
 }

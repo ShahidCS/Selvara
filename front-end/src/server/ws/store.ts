@@ -417,7 +417,7 @@ export class PgWsStore implements WsStore {
       actor.committed?.push(...done);
       return out;
     } catch (e) {
-      if (e instanceof UpstreamError && (e.code === "40001" || e.code === "23505")) throw new WsConflict("Someone changed this record meanwhile. Reload and try again.");
+      if (e instanceof UpstreamError && (e.code === "40001" || e.code === "40P01" || e.code === "23505")) throw new WsConflict("Someone changed this record meanwhile. Reload and try again.");
       throw e;
     }
   }

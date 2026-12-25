@@ -40,7 +40,7 @@ The register of AI systems the company uses, with their EU AI Act classification
 | State | Meaning |
 |---|---|
 | In review (Validation) | Registered or under periodic review; not approved for use. |
-| Approved (Monitoring) | Review completed; next review in 12 months; still editable. |
+| Approved (Monitoring) | Review completed; next review in 12 months; still editable. A system that does not meet the assessment and bias rules (for example one approved before them) is marked Needs review; its status does not change (BP-009). |
 | Archived (Retired) | Read-only after a four-eyes approval; no restore. |
 | Classification Not classified / Draft / Confirmed | A draft is a proposal; the class in force changes only on confirmation by another person. |
 | Impact assessment None / Draft / Submitted / Changes requested / Approved | Approved assessments are versioned, never edited in place. |
@@ -104,8 +104,8 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | Edit | ❌ | ❌ | ✅ | ✅ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ⚠️ | Company Admin: Name, purpose, basis, evidence link, bias test, oversight; not when archived. The code also lets the system's owner (by member id) use these routes, but only admins and owners open the module, so that exception does not apply. · Control, Policy & Risk Owner: As Company Admin. · Risk Analyst: Low batch 4b (in the demonstration too, owner decision 2026-12-06): a system they own that is not archived, from My Work: name, purpose and basis (audited ai.updated "; by the owner from My Work"). · Member: As Risk Analyst. · Billing admin: As Risk Analyst. |
 | Edit after approval | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: An Approved system is edited directly (no re-review); an approved impact assessment is kept as a version and a new draft starts; a new classification draft can be confirmed. · Control, Policy & Risk Owner: As Company Admin. |
 | Assign / reassign | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: To an active member whose role opens AI governance or My Work (not a vendor, auditor or viewer account); the new owner is told; no approval. · Control, Policy & Risk Owner: As Company Admin. |
-| Submit for review | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Submit a recorded impact assessment (with a summary) that is not already submitted or approved; or start a new review of an Approved system with a reason of 10+ characters. · Control, Policy & Risk Owner: As Company Admin. |
-| Approve | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Confirm a classification (not the drafter, not the system owner); approve an impact assessment (not submitter, author or system owner); complete a review (not the registrant or system owner; class confirmed; approved assessment for High-risk or High tier; not Prohibited; bias not failing); approve a guardrail change or archiving (not the requester or system owner; reason; 24 h). · Control, Policy & Risk Owner: As Company Admin. |
+| Submit for review | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Submit an impact assessment that is Complete, or Not required with a written reason on a system that is not high-risk, and not already submitted or approved; or start a new review of an Approved system with a reason of 10+ characters. · Control, Policy & Risk Owner: As Company Admin. |
+| Approve | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Confirm a classification (not the drafter, not the system owner); approve an impact assessment that meets the same rule (not submitter, author or system owner); complete a review (not the registrant or system owner; class confirmed; for High-risk or High tier an approved assessment recorded as Complete and a bias result of Passed, or Not applicable with a written reason; not Prohibited; bias not failing); approve a guardrail change or archiving (not the requester or system owner; reason; 24 h). · Control, Policy & Risk Owner: As Company Admin. |
 | Reject / return | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Return an impact assessment (same people rules, reason of 10+ characters, submitter told); reject a guardrail or archive request (not requester or system owner, reason). · Control, Policy & Risk Owner: As Company Admin. |
 | Comment | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Upload attachment | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | Company Admin: Evidence is linked to an existing evidence record, not uploaded here. |
@@ -182,7 +182,7 @@ Not confirmed. manageBlock allows the system owner (by member id), but every AI 
 
 **What approvals exist?**
 
-Classification confirmation (another admin or owner, not drafter or system owner); impact assessment approval or return (not submitter, author or system owner); review completion (not registrant or system owner; for all three, not anyone who owned the system while it was open, with confirmed class, approved assessment for High-risk or High tier, not Prohibited, bias not failing); guardrail change and archive (four-eyes, 24 h, not requester or system owner, reason of 10+ characters).
+Classification confirmation (another admin or owner, not drafter or system owner); impact assessment approval or return (not submitter, author or system owner); review completion (not registrant or system owner; for all three, not anyone who owned the system while it was open, with confirmed class, for High-risk or High tier an approved assessment recorded as Complete and a bias result of Passed, or Not applicable with a written reason, not Prohibited, bias not failing); guardrail change and archive (four-eyes, 24 h, not requester or system owner, reason of 10+ characters).
 
 ## In the demonstration build
 

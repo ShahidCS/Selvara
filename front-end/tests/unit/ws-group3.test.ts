@@ -1,4 +1,5 @@
 import { riskRulesBefore4d } from "./riskRulesBefore4d";
+import { LIB_REQS } from "@/server/ws/catalogue";
 import { beforeEach, describe, expect, it } from "vitest";
 import { COOKIE, handle, type Req, type Res } from "@/server/core";
 import { MemoryAuth, MemoryStore } from "@/server/memory";
@@ -293,6 +294,14 @@ describe("issues", () => {
     expect(await iss()).toMatchObject({ owner: "Casey Morgan", due: "Due 5d" });
     expect((await call("POST", `ws/issues/${id}/status`, { status: "Closed" }, ana.cookie)).body).toEqual({ error: "High/Critical issues are closed only after a different person verifies the fix." });
     expect((await call("POST", `ws/issues/${id}/status`, { status: "In progress" }, ana.cookie)).status).toBe(200);
+    // tasks, root cause and links are all recorded (before a closure waits: BP-001)
+    expect((await call("POST", `ws/issues/${id}/tasks`, { text: "Rotate keys" }, ana.cookie)).status).toBe(200);
+    expect((await call("POST", `ws/issues/${id}/tasks/0/toggle`, {}, ana.cookie)).status).toBe(200);
+    expect((await call("POST", `ws/issues/${id}/rca`, { rootCause: "No policy", corrective: "Policy added" }, ana.cookie)).status).toBe(200);
+    expect((await call("POST", `ws/issues/${id}/links`, { kind: "control", value: "NOPE" }, ana.cookie)).status).toBe(404);
+    const cid = await control(jordan.cookie);
+    expect((await call("POST", `ws/issues/${id}/links`, { kind: "control", value: cid }, ana.cookie)).status).toBe(200);
+    for (const a of ["issue.task.added", "issue.task.done", "issue.rca.saved", "issue.linked"]) expect(log(a).length, a).toBe(1);
     expect((await call("POST", `ws/issues/${id}/closure`, { note: "short" }, ana.cookie)).status).toBe(400);
     expect((await call("POST", `ws/issues/${id}/closure`, { note: "Backups now use KMS keys" }, ana.cookie)).status).toBe(200);
     expect((await call("POST", `ws/issues/${id}`, { title: "Encrypt all backups", sev: "Low", ownerId: casey.id, due: day(5) }, jordan.cookie)).body).toEqual({ error: "Withdraw the pending closure before changing owner, due date or severity." });
@@ -302,18 +311,13 @@ describe("issues", () => {
     expect((await iss()).status).toBe("Closed");
     expect(log("issue.closed.verified")[0].target).toMatch(/proposed by Ana Silva, verified by Owen Hart/);
     expect((await call("POST", `ws/issues/${id}/status`, { status: "Open" }, ana.cookie)).body).toEqual({ error: "Not permitted: reopening an issue requires admin or owner." });
-    // tasks, root cause and links are all recorded
-    expect((await call("POST", `ws/issues/${id}/tasks`, { text: "Rotate keys" }, ana.cookie)).status).toBe(200);
-    expect((await call("POST", `ws/issues/${id}/tasks/0/toggle`, {}, ana.cookie)).status).toBe(200);
-    expect((await call("POST", `ws/issues/${id}/rca`, { rootCause: "No policy", corrective: "Policy added" }, ana.cookie)).status).toBe(200);
-    expect((await call("POST", `ws/issues/${id}/links`, { kind: "control", value: "NOPE" }, ana.cookie)).status).toBe(404);
-    const cid = await control(jordan.cookie);
-    expect((await call("POST", `ws/issues/${id}/links`, { kind: "control", value: cid }, ana.cookie)).status).toBe(200);
-    for (const a of ["issue.task.added", "issue.task.done", "issue.rca.saved", "issue.linked"]) expect(log(a).length, a).toBe(1);
-    // delete: an analyst cannot; a High issue that is open cannot be deleted; a closed one can by an admin
-    expect((await call("POST", `ws/issues/${id}/delete`, {}, ana.cookie)).status).toBe(403);
-    expect((await call("POST", `ws/issues/${id}/delete`, {}, jordan.cookie)).status).toBe(200);
-    expect(body<{ issues: unknown[] }>(await call("GET", "ws/data/issues", {}, ana.cookie)).issues).toEqual([]);
+    // BP-001: a closed issue is never deleted (tests/unit/bpGovernance.test.ts); one raised in error goes, with a reason
+    expect((await call("POST", `ws/issues/${id}/delete`, { reason: "Raised in error" }, ana.cookie)).status).toBe(403);
+    expect((await call("POST", `ws/issues/${id}/delete`, { reason: "Raised in error" }, jordan.cookie)).status).toBe(403);
+    const slip = body<{ id: string }>(await call("POST", "ws/issues", { title: "Duplicate entry", sev: "Low", ownerId: owen.id }, ana.cookie)).id;
+    expect((await call("POST", `ws/issues/${slip}/delete`, { reason: "Raised in error" }, ana.cookie)).status).toBe(403); // an analyst cannot
+    expect((await call("POST", `ws/issues/${slip}/delete`, { reason: "Raised in error" }, jordan.cookie)).status).toBe(200);
+    expect(body<{ issues: { id: string }[] }>(await call("GET", "ws/data/issues", {}, ana.cookie)).issues.map((x) => x.id)).toEqual([id]);
     // Medium closes directly; the closer being the creator is noted
     const m = body<{ id: string }>(await call("POST", "ws/issues", { title: "Tidy firewall rules", sev: "Medium", ownerId: ana.id }, ana.cookie)).id;
     expect((await call("POST", `ws/issues/${m}/status`, { status: "Closed" }, ana.cookie)).status).toBe(200);
@@ -345,6 +349,26 @@ describe("review findings (group 3 cross-check)", () => {
 });
 
 describe("reports", () => {
+  it("BP-006: the Statement of Applicability has one line per requirement, with exclusions, linked controls and gaps", async () => {
+    const { jordan, owen, ana } = await team(); const SOA = { name: "ISO 27001 Statement of Applicability" };
+    const c = body<{ id: string }>(await call("POST", "ws/controls", { title: "Screening before hire", ownerId: owen.id }, jordan.cookie)).id;
+    expect((await call("POST", "ws/frameworks/iso27001/requirements/A.6.1/map", { control: c }, jordan.cookie)).status).toBeLessThan(300);
+    expect((await call("POST", "ws/frameworks/iso27001/requirements/A.7.4/na", { reason: "No offices: the company is fully remote" }, jordan.cookie)).status).toBeLessThan(300);
+    expect((await call("POST", "ws/reports/generate", SOA, ana.cookie)).status).toBe(403);
+    const g = body<{ fileName: string; content: string }>(await call("POST", "ws/reports/generate", SOA, owen.cookie));
+    expect(g.fileName).toBe("iso-27001-statement-of-applicability.csv");
+    const lines = g.content.split("\r\n"); const head = lines.indexOf("Requirement,Title,Applicable,Justification,Linked controls,Status,Control owner,Needs attention");
+    const about = lines.slice(0, head).join("\n"); const rows = lines.slice(head + 1);
+    expect(about).toContain("Framework,ISO/IEC 27001:2022"); expect(about).toContain('Edition,"Oct 2022 (Amd 1:2024, Feb 2024)"'); expect(about).toContain("without Amd 1:2024");
+    expect(about).toMatch(/Generated,\d{4}-\d\d-\d\d \d\d:\d\d UTC by Owen Hart/); expect(about).toContain("Draft pending review");
+    expect(about).toContain("Requirements,123 in total; 1 not applicable; 121 with no control and no exclusion");
+    expect(rows.map((x) => x.split(",")[0])).toEqual(LIB_REQS.iso27001.r.map((r) => r[0])); // every requirement once, in order
+    const row = (ref: string) => rows.find((x) => x.startsWith(`${ref},`))!;
+    expect(row("A.7.4")).toMatch(/,No,No offices: the company is fully remote \(marked not applicable by Jordan Avery on \d{4}-\d\d-\d\d.*\),,Not applicable,,$/);
+    expect(row("A.6.1")).toMatch(new RegExp(`,Yes,No exclusion recorded,${c} \\([^)]+\\),[^,]+,Owen Hart,$`));
+    expect(row("A.8.1")).toMatch(/,Yes,No exclusion recorded,,Not assessed,,No control and no exclusion recorded$/);
+    expect(store.auditLog.filter((x) => x.action === "report.generated").at(-1)).toMatchObject({ target: SOA.name, actor: "Owen Hart" });
+  });
   it("generates real packs, schedules internal recipients at once and external ones after a different admin", async () => {
     const { jordan, casey, owen, ana } = await team();
     expect((await call("GET", "ws/data/reports", {}, ana.cookie)).status).toBe(403);

@@ -167,6 +167,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 - Approving access: an Admin or Owner who is not the requester (member id, or their own address for a public request), never for an address of any company member through the public page, never by the person who unblocked the requester's domain, never for a blocked domain (the refusal is audited). One approver. The approver must choose at least one document under NDA; approval never marks an NDA signed.
 - Denying access, revoking an account, blocking a domain, switching the chatbot and publishing as On request, NDA: one Admin or Owner, immediate. Unblocking needs a reason of 10+ characters.
 - Each viewer accepts the NDA for themselves; it never covers a colleague.
+- On the Regulated plan the four-eyes requests of this module (publishing a document, the public page, the live control status) may be decided by a Compliance Lead, whatever their company role, under the same people rules; an Owner still may. They decide it in My Work when their role does not open this module, where they see only the request and the facts of its record. A Company Admin without the duty decides none of them (BP-003, SOD_MATRIX section 25).
 
 ## 7. Delete and retention
 
@@ -240,7 +241,7 @@ Created automatically when the first request from an email domain is approved: o
 
 **Documents while the company is closing?**
 
-Members outside administration (Trust Center Visitor, Vendor Contact and others who see the page) cannot open documents, request documents, accept the NDA, subscribe or ask during the closure's export window ("not available"). Admins and Owners keep reading (and previewing) as the window allows: read and export only.
+Members outside administration (Trust Center Visitor, Vendor Contact and others who see the page) cannot open documents, request documents, accept the NDA, subscribe or ask during the closure's export window ("not available"). Admins and Owners keep reading (and previewing) as the window allows: read and export only (an admin may also place a legal hold on the company's records).
 
 ## In the demonstration build
 

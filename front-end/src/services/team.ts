@@ -318,7 +318,7 @@ export const transferOwner = (userId: string, reason: string) => post<{ pending:
 export const setManager = (memberId: string, managerId: string | null) => post<{ manager: string | null }>(`/team/members/${encodeURIComponent(memberId)}/manager`, { managerId });
 export const changeRole = (memberId: string, role: string) => post<{ pending: boolean; id?: string; assisted?: boolean }>(`/team/members/${encodeURIComponent(memberId)}/role`, { role });
 export interface ApprovalItem { id: string; kind: string; title: string; requestedBy: string; status: "Pending" | "Approved" | "Rejected" | "Withdrawn" | "Expired"; createdAt: number; expiresAt: number; reason: string | null; votes: { by: string; at: number; reason: string }[]; mine: boolean; /** Why you cannot decide it (null: you may). */ block: string | null;
-  /** Selvara platform staff decide it: the company had no second admin who could (migration 0034). */ assisted?: boolean }
+  /** Selvara platform staff decide it: the company had no second admin who could (migration 0034). */ assisted?: boolean; /** BP-010: a request to close a company: its active legal holds, which refuse the approval. */ holds?: string[] }
 export const listApprovals = () => apiFetch<ApprovalItem[]>("/team/approvals");
 export const decideRequest = (id: string, decision: "approve" | "reject" | "withdraw", reason = "") => post<{ status: string }>(`/team/approvals/${encodeURIComponent(id)}/${decision}`, { reason });
 export interface InvitationItem { id: string; email: string; role: string; status: "Pending" | "Accepted" | "Revoked" | "Expired"; invitedBy: string; createdAt: number; expiresAt: number; linkAt?: number; approvalId?: string }

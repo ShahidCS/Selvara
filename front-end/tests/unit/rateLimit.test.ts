@@ -53,6 +53,7 @@ describe("general request rate limit", () => {
     expect((await call("GET", "auth/session", {}, undefined, "203.0.113.5")).status).toBe(429);
     expect((await call("GET", "auth/session", {}, undefined, "203.0.113.6")).status).not.toBe(429); // another address
     for (let i = 0; i < RATE.ANON_READS + 5; i++) expect((await call("GET", "system/ready", {}, undefined, "203.0.113.5")).status).not.toBe(429);
+    expect((await call("GET", "system/jobs", {}, undefined, "203.0.113.5")).status).toBe(429); // BP-011: the scheduler's health is counted
     const csp = { method: "POST", path: ["csp-report"], body: {}, ip: "203.0.113.5", cookies: {}, headers: { "content-type": "application/csp-report" }, raw: undefined } as Req;
     for (let i = 0; i < RATE.ANON_WRITES + 5; i++) expect((await handle(d, csp)).status).toBe(204);
   });

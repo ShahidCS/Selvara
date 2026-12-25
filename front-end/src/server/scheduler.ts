@@ -9,18 +9,26 @@
    - A company's jobs run inside that company (its own context and row level security, as any request), each job in its own unit of work: a
      failure in one job or company is logged and the rest go on. Entries are written by "System"; notices carry titles and ids only, never
      record content.
-   - The run is recorded in the platform's log: `system.job.run` (counts per job) and `system.job.failed` (job and count of companies, never
-     their data), through the database function only the scheduled jobs may call (0036 scheduler_log).
+   - The run is recorded in the platform's log: `system.job.run` (counts per job) and `system.job.failed` (job and count of failures, never
+     whose), through the database function only the scheduled jobs may call (0036 scheduler_log).
+   - BP-011 (migration 0047): the last completed run is kept (when, counts per job), and so is the last one that had the daily jobs, which an
+     hourly run after it must not hide. A run with a failed job is told to every active platform super admin, by email and in the app (job
+     names and counts only); a failure to tell never fails the run. GET /api/system/jobs answers an outside monitor: 200 while the last run
+     with the daily jobs is under 26 hours old and neither run had a failed job (lib/schedulerRun.ts), else 503.
    - Jobs that need data Selvara does not hold yet (KRIs) are listed with `ready: false` and run nothing. Jobs 1 and 3
      (control test due, evidence validity) run since phase 4c (server/controlJobs.ts). */
 import { domainRecheck } from "./domains";
 import { samlCertificateExpiry } from "./sso/connection";
 import { addMonthsIso, isoDayOf } from "@/lib/rulesWs";
-import { effectiveAll, settingOf, type SettingValue } from "@/lib/governance";
+import { deciderBase, dutiesOf, type Duty } from "@/lib/duties";
+import { effectiveAll, settingOf, type SettingValue, type Tier } from "@/lib/governance";
 import { POLICY_REVIEW_DUE_DAYS, reviewDayMs } from "@/lib/policyStatus";
 import type { Deps } from "./types";
 import { cronAuthorized, cronSecretOf } from "./purge";
 import { logFailure } from "./errors";
+import { sendMail } from "./mail";
+import { failedJobs, runResult, type JobCount } from "@/lib/schedulerRun";
+import { randomUUID } from "node:crypto";
 import { WsConflict, type Actor, type WsTx } from "./ws/store";
 import { sweepRisk, type Risk } from "./ws/risk";
 import { decayStale, sweepExceptions } from "./ws/assurance";
@@ -50,12 +58,12 @@ export const ISSUE_ESCALATE_DAYS = 7;
 export type Cadence = "hourly" | "daily";
 /** What a company's job gets: the company, its active members, read before its unit of work (connGuard.ts), the settings in force, and (phase
  *  3a) the work to do once the job's unit of work committed (emails, ending a membership): dropped when it fails or conflicts. */
-export type JobCtx = ExpiryCtx & { settings: Record<string, SettingValue> };
+export type JobCtx = ExpiryCtx & { settings: Record<string, SettingValue>; /** The company's plan tier. */ tier: Tier; /** Each member's duties in force (lib/duties.ts), by user id. */ duties: Map<string, readonly Duty[]> };
 export interface Job {
   n: number; id: string; name: string; cadence: Cadence; ready: boolean;
   /** Why the job runs nothing yet, or what it leaves to later work. */ note?: string;
   /** One company, in one unit of work; returns how many things it recorded or sent. */ company?: (t: WsTx, c: JobCtx) => Promise<number>;
-  /** Every company at once (a job that keeps its own list of companies). */ all?: (d: Deps) => Promise<number>;
+  /** Every company at once (a job that keeps its own list of companies): one company's error never stops the rest, so it is counted here. */ all?: (d: Deps) => Promise<JobCount>;
 }
 
 
@@ -148,7 +156,7 @@ async function issueSla(t: WsTx, c: JobCtx): Promise<number> {
 const addDays = (iso: string, days: number) => isoDayOf(Date.parse(iso + "T00:00:00Z") + days * DAY);
 
 /** Job 21: the requests that ran out are closed by their modules' sweeps (each records what its own expiry means); every pending request
- *  past half and nine tenths of its window reminds the people who may still decide it, once per stage. Platform-assisted requests are left
+ *  past half and nine tenths of its window reminds the people who may still decide it (by role and duty, the rule the decision uses: BP-003), once per stage. Platform-assisted requests are left
  *  to platform staff (their list shows the expiry). */
 async function approvalReminders(t: WsTx, c: JobCtx): Promise<number> {
   await sweepRisk(t); await sweepExceptions(t); await sweepPolicies(t); await sweepPeople(t); await sweepApprovals(t, ISSUE_KINDS);
@@ -158,7 +166,7 @@ async function approvalReminders(t: WsTx, c: JobCtx): Promise<number> {
     const done = ((t.now - a.createdAt) / span) * 100; const stage = [...APPROVAL_STAGES].reverse().find((s) => done >= s);
     if (!stage || !(await once(t, `approval.${a.id}.${stage}`))) continue;
     const voted = new Set(a.votes.map((v) => v.by));
-    const who = c.members.filter((m) => a.approverRoles.includes(m.role) && m.id !== a.requestedBy && !a.forbid.includes(m.id) && !voted.has(m.id));
+    const who = c.members.filter((m) => a.approverRoles.includes(deciderBase(m.role, c.duties.get(m.id) ?? [], c.tier, a.kind, a.approverRoles)) && m.id !== a.requestedBy && !a.forbid.includes(m.id) && !voted.has(m.id));
     for (const m of who) await t.notify(m.id, `Reminder: "${a.title.slice(0, 120)}" waits for a decision. It expires ${new Date(a.expiresAt).toISOString().slice(0, 16).replace("T", " ")} UTC.`);
     n++; await t.audit("approval.reminder.sent", `${a.title} (${a.id}): ${stage}% of its window; ${who.length} approver${who.length === 1 ? "" : "s"} reminded`, "Approval", true);
   }
@@ -166,10 +174,10 @@ async function approvalReminders(t: WsTx, c: JobCtx): Promise<number> {
 }
 
 export const JOBS: Job[] = [
-  { n: 1, id: "control-test-due", name: "Control test due", cadence: "daily", ready: true, note: "Manual tests with a frequency: 7 days before, on the day, and Overdue 7 days after (to each owner's manager too, or the admins when an owner has none).", company: controlTestDue },
+  { n: 1, id: "control-test-due", name: "Control test due", cadence: "daily", ready: true, note: "Manual tests with a frequency: 7 days before, on the day, and Overdue 7 days after (to each owner's manager too, or the admins when an owner has none); a Pass stops counting more than 14 days after.", company: controlTestDue },
   { n: 2, id: "connector-sync", name: "Connector sync", cadence: "daily", ready: true, note: "Records the decay of an automated Pass not synced for 3 days; the syncs themselves still run when an admin opens Integrations.", company: (t) => decayStale(t) },
   { n: 3, id: "evidence-validity", name: "Evidence validity", cadence: "daily", ready: true, note: "Validity by type is Screenshot or other (evidence types are file formats, not the review's kinds).", company: evidenceValidity },
-  { n: 4, id: "evidence-request-reminders", name: "Evidence request reminders", cadence: "hourly", ready: true, all: async (d) => { const r = await runReminders(d); return r.overdue + r.reminders; } },
+  { n: 4, id: "evidence-request-reminders", name: "Evidence request reminders", cadence: "hourly", ready: true, all: async (d) => { const r = await runReminders(d); return { done: r.overdue + r.reminders, failed: r.failed }; } },
   { n: 5, id: "risk-review", name: "Risk review cadence", cadence: "daily", ready: true, company: riskReviews },
   { n: 6, id: "risk-acceptance-expiry", name: "Risk acceptance expiry", cadence: "daily", ready: true, company: async (t) => { await sweepRisk(t); return 0; } },
   { n: 7, id: "control-exception-expiry", name: "Control exception expiry", cadence: "daily", ready: true, company: (t) => sweepExceptions(t) },
@@ -198,40 +206,78 @@ export const JOBS: Job[] = [
 /** Whether the job runs in the tick at `at`: hourly ones every tick, daily ones in the tick of DAILY_HOUR_UTC. */
 export const dueAt = (j: Job, at: number) => j.ready && (j.cadence === "hourly" || new Date(at).getUTCHours() === DAILY_HOUR_UTC);
 
-export interface TickResult { at: number; companies: number; jobs: Record<string, { done: number; failed: number }> }
+export interface TickResult { at: number; companies: number; jobs: Record<string, JobCount> }
 
 /** One tick: the due jobs for every active company. `only`: the tests' choice of jobs (the route never passes it). */
 export async function runTick(d: Deps, only?: string[]): Promise<TickResult> {
   const at = d.now(); const due = JOBS.filter((j) => (only ? only.includes(j.id) && j.ready : dueAt(j, at)));
   const out: TickResult = { at, companies: 0, jobs: Object.fromEntries(due.map((j) => [j.id, { done: 0, failed: 0 }])) };
   for (const j of due.filter((x) => x.all)) {
-    try { out.jobs[j.id].done += await j.all!(d); } catch (e) { out.jobs[j.id].failed++; logFailure(`cron/tick (${j.id})`, e); }
+    try { out.jobs[j.id] = await j.all!(d); } catch (e) { out.jobs[j.id].failed++; logFailure(`cron/tick (${j.id})`, e); }
   }
   const perCompany = due.filter((x) => x.company);
   if (perCompany.length) {
-    const tenants = await d.plat.schedulerTenants(); out.companies = tenants.length;
+    let tenants: string[] = [];
+    try { tenants = await d.plat.schedulerTenants(); } // without the list no company's job can run: each one failed, and the run is still recorded and told
+    catch (e) { for (const j of perCompany) out.jobs[j.id].failed++; logFailure("cron/tick (companies)", e); }
+    out.companies = tenants.length;
     for (const tenantId of tenants) {
       const sys: Actor = { id: "", name: "System", role: "system", tenantId, ip: "system" };
       let c: JobCtx;
       try { // read before any unit of work (connGuard.ts)
         const g = await d.dir.governanceOf(tenantId, ""); const company = (await d.dir.joinPolicy(tenantId)).company;
-        c = { tenantId, company, after: [], settings: effectiveAll(g.platform, g.company),
-          members: (await d.dir.members(tenantId, "", "Active")).map((m) => ({ id: m.userId, name: m.person, role: m.role, email: m.email, since: m.since, decidedAt: m.decidedAt, lastActive: m.lastActive, manager: m.manager ?? null })) };
+        const rows = await d.dir.members(tenantId, "", "Active"); const tier = g.platform.tier;
+        c = { tenantId, company, after: [], settings: effectiveAll(g.platform, g.company), tier,
+          duties: new Map(rows.map((m) => [m.userId, dutiesOf(m.role, m.duties ?? [], tier).effective])),
+          members: rows.map((m) => ({ id: m.userId, name: m.person, role: m.role, email: m.email, since: m.since, decidedAt: m.decidedAt, lastActive: m.lastActive, manager: m.manager ?? null })) };
       } catch (e) { for (const j of perCompany) out.jobs[j.id].failed++; logFailure("cron/tick (company)", e); continue; }
       for (const j of perCompany) {
         const jc: JobCtx = { ...c, after: [] };
         try { out.jobs[j.id].done += await d.ws.tx(sys, d.now(), (t) => { jc.after.length = 0; return j.company!(t, jc); }); }
         catch (e) { if (e instanceof WsConflict) continue; out.jobs[j.id].failed++; logFailure(`cron/tick (${j.id})`, e); continue; } // a conflict waits for the next tick
-        for (const f of jc.after) { try { await f(d); } catch (e) { logFailure(`cron/tick (${j.id}, after)`, e); } } // committed: emails, ending a membership
+        for (const f of jc.after) { try { await f(d); } catch (e) { out.jobs[j.id].failed++; logFailure(`cron/tick (${j.id}, after)`, e); } } // committed: emails, ending a membership
       }
     }
   }
   const summary = Object.entries(out.jobs).map(([k, v]) => `${k} ${v.done}${v.failed ? ` (${v.failed} failed)` : ""}`).join("; ");
   try {
     await d.plat.jobLog("system.job.run", `${isoHour(at)}: ${out.companies} compan${out.companies === 1 ? "y" : "ies"}; ${summary || "nothing due"}`, at);
-    for (const [k, v] of Object.entries(out.jobs)) if (v.failed) await d.plat.jobLog("system.job.failed", `${isoHour(at)}: ${k} failed for ${v.failed} compan${v.failed === 1 ? "y" : "ies"}`, at);
+    for (const [k, v] of Object.entries(out.jobs)) if (v.failed) await d.plat.jobLog("system.job.failed", `${isoHour(at)}: ${k}: ${v.failed} failure${v.failed === 1 ? "" : "s"}`, at);
   } catch (e) { logFailure("cron/tick (log)", e); }
+  try { await d.plat.recordRun({ ...out, finishedAt: d.now(), daily: due.some((j) => j.cadence === "daily") }); } catch (e) { logFailure("cron/tick (record)", e); }
+  await tellFailed(d, out).catch((e) => logFailure("cron/tick (alert)", e)); // never fails the run
   return out;
+}
+const jobName = (id: string) => JOBS.find((j) => j.id === id)?.name ?? id;
+const failedOf = (jobs: Record<string, JobCount>) => failedJobs(jobs).map(([id, v]) => ({ name: jobName(id), failed: v.failed }));
+/** How many failed jobs a notice names; the email and Platform Security list them all. */
+const NOTICE_JOBS = 5;
+/** BP-011: one email and one notice to each active platform super admin about a run with failed jobs. One person's failure never stops the rest. */
+async function tellFailed(d: Deps, run: TickResult): Promise<void> {
+  const jobs = failedOf(run.jobs); if (!jobs.length) return;
+  const when = `${new Date(run.at).toISOString().slice(0, 16).replace("T", " ")} UTC`;
+  for (const id of await d.plat.superAdmins("")) {
+    try {
+      const p = await d.store.profileById(id); if (p?.status !== "Active") continue;
+      await d.store.insertNotice({ id: randomUUID().replace(/-/g, "").slice(0, 12), userId: id, at: d.now(), link: "/admin/security",
+        text: `The scheduled run of ${when} had ${jobs.length} failed job${jobs.length === 1 ? "" : "s"}: ${jobs.slice(0, NOTICE_JOBS).map((j) => `${j.name} (${j.failed})`).join(", ")}${jobs.length > NOTICE_JOBS ? ` and ${jobs.length - NOTICE_JOBS} more` : ""}.`.slice(0, 300) }).catch((e) => logFailure("cron/tick (alert notice)", e));
+      await sendMail(d, p.email, { t: "jobs-failed", run: when, jobs, link: `${d.site.origin}/admin/security` }, { tenantId: null, actor: "System", ip: "system" });
+    } catch (e) { logFailure("cron/tick (alert)", e); }
+  }
+}
+
+/** GET system/jobs (BP-011): the scheduler's health for an outside monitor, without a session: one word, nothing else. Runs that cannot
+ *  be read answer failed. The deploy check does not use it (system/ready). */
+export async function jobsReady(d: Deps) {
+  try { const status = runResult(await d.plat.lastRuns(), d.now()); return { status: status === "ok" ? 200 : 503, body: { status } }; }
+  catch (e) { logFailure("GET system/jobs", e); return { status: 503, body: { status: "failed" } }; }
+}
+/** GET admin/jobs: the same result for platform staff, with when the last run and the last one with the daily jobs finished, and the
+ *  failed jobs of both (a job in both: as in the last run). */
+export async function jobsView(d: Deps) {
+  const runs = await d.plat.lastRuns(); const { last, daily } = runs;
+  return { status: runResult(runs, d.now()), finishedAt: last?.finishedAt ?? null, dailyAt: daily?.finishedAt ?? null, companies: last?.companies ?? 0, ran: Object.keys(last?.jobs ?? {}).length,
+    failed: failedOf({ ...Object.fromEntries(failedJobs(daily?.jobs ?? {})), ...Object.fromEntries(failedJobs(last?.jobs ?? {})) }) };
 }
 const isoHour = (at: number) => new Date(at).toISOString().slice(0, 13) + ":00Z";
 

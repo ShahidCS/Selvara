@@ -39,7 +39,7 @@ export const VARIANTS: Record<string, TourVariant> = {
       { target: '[data-tour="controls-table"]', title: "Find and open a control", body: "Search, filter by framework or use the status tabs: Pass, Needs evidence and Fail. Click a row to open the control, its tests, mappings and history. Export downloads only what you see." },
       { target: '[data-tour="controls-views"] [role="tab"]:nth-of-type(2)', title: "Tests drive status", body: "A control with tests takes its status from them. The company's admins, owners and risk analysts record manual results; integration tests update when they sync. You do not run tests or record results." },
       { title: "Request evidence", body: "On a shared control, Request evidence asks a company member for evidence. Someone at the company reviews what is submitted, never you. Your requests are listed under Evidence › Requests." },
-      { target: '[data-tour="controls-soa"]', title: "Statement of Applicability", body: "Export, then Statement of Applicability, downloads the controls shared with you, with their owner, status and mappings, as a CSV." },
+      { target: '[data-tour="controls-soa"]', title: "Control list", body: "Export, then Control list, downloads the controls shared with you, with their owner, status and mappings, as a CSV." },
       { title: "Read-only for you", body: "Status, owners, mappings, tests and exceptions are changed by the company's own staff. If you need more, raise an information request on the engagement." },
     ],
   },

@@ -1,5 +1,6 @@
 /* Server-only. One decision route for the four-eyes requests of modules that apply a change when the last approver signs (production
-   programme group 4: vendors, trust, questionnaires). Each module registers its kinds: the module a person must be able to open, and what
+   programme group 4: vendors, trust, questionnaires). Each module registers its kinds: the module a person must be able to open (a Compliance
+   Lead on the Regulated plan decides programme kinds without it: BP-003), and what
    happens on the final approval. The engine's rules are the shared ones (lib/rules.ts): not the requester, not a forbidden person, one vote
    each, an approver role, not expired, a reason of at least 10 characters for approve and reject; only the requester withdraws. The change
    is applied in the same unit of work as the final approval, once. Pending markers are never stored: screens derive them from the requests.
@@ -8,7 +9,7 @@
 import { approvalBlock, reasonBlock } from "@/lib/rules";
 import type { ApprovalRow } from "../directory";
 import type { Deps } from "../types";
-import { invalid, missing, modAllowed, needsOf, ok, refuse, stepUp, str, sweepApprovals, txt, wsRoute, type WsHelpers, baseOf } from "./common";
+import { invalid, missing, needsOf, ok, opensRequest, refuse, stepUp, str, sweepApprovals, txt, wsRoute, type WsHelpers, baseOf } from "./common";
 import { PENDING_APPROVALS_MAX, WsTooLarge, type WsTx } from "./store";
 import { approvalRecord } from "./structured";
 
@@ -41,7 +42,7 @@ export function fourEyesRoutes(h: WsHelpers) {
       const kinds = fourEyesKinds(); await sweepApprovals(t, kinds);
       const a = (await t.approval(str(r.path[2], 60), kinds)) ?? missing("Request");
       const k = KINDS.get(a.kind)!; const rec = { record: approvalRecord(a) }; // WS7: the request's record, on each of its entries
-      if (!modAllowed(me.role, k.mod)) refuse("Not permitted.");
+      if (!opensRequest(me, k.mod, a)) refuse("Not permitted."); // BP-003: or decided by the Compliance Lead duty
       if (decision === "withdraw") {
         if (a.requestedBy !== me.id) refuse("Only the requester can withdraw a request.");
         if (a.status !== "Pending") invalid(`Request is ${a.status.toLowerCase()}.`);

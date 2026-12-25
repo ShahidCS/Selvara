@@ -26,14 +26,14 @@ const KINDS: Record<svc.ShareKind, { label: string; one: string; path: string; n
 const listOf = (kind: svc.ShareKind): any[] => ((DATA as any)[kind] as any[]) ?? [];
 
 /** Management picks one of the company's records to share: a search box narrows the list, then the select chooses. */
-function ShareAdd({ L, id, kind, have }: { L: LayerApi; id: string; kind: svc.ShareKind; have: string[] }) {
+function ShareAdd({ L, a, kind, have, requestedOnly = false }: { L: LayerApi; a: any; kind: svc.ShareKind; have: string[]; /** populations are frozen: only evidence an auditor asked for is offered (the server checks it again) */ requestedOnly?: boolean }) {
   const k = KINDS[kind]; const [q, setQ] = useState(""); const [pick, setPick] = useState("");
   const needle = q.trim().toLowerCase();
-  const opts = listOf(kind).filter((x) => !have.includes(x.id) && (!needle || `${x.id} ${k.name(x)}`.toLowerCase().includes(needle))).slice(0, 200);
+  const opts = listOf(kind).filter((x) => !have.includes(x.id) && (!requestedOnly || svc.auditorAskedFor(a, x.id)) && (!needle || `${x.id} ${k.name(x)}`.toLowerCase().includes(needle))).slice(0, 200);
   const chosen = opts.some((x) => x.id === pick) ? pick : opts[0]?.id ?? "";
   const share = () => attempt(L, async () => {
     if (!chosen) return;
-    await svc.setShared(id, kind, chosen, true); L.toast(`${chosen} shared with the auditor`); setPick(""); bumpData();
+    await svc.setShared(a.id, kind, chosen, true); L.toast(`${chosen} shared with the auditor`); setPick(""); bumpData();
   });
   return (
     <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "flex-end", margin: "0 0 10px" }}>
@@ -87,18 +87,20 @@ function SnapshotShare({ L, a, editable, canManage }: { L: LayerApi; a: any; edi
 export function SharedTab({ L, a, canManage, canRequest = false }: { L: LayerApi; a: any; canManage: boolean; canRequest?: boolean }) {
   const go = useGo(); const isAuditor = hasRole(useApp((s) => s.role), "auditor");
   const sh = svc.sharedOf(a); const editable = canManage && a.stage !== "Complete";
+  const open = editable && !a.populationsFrozen; // BP-002: frozen populations close what is shared; the server refuses the same
   const remove = (kind: svc.ShareKind, x: string) => attempt(L, async () => { await svc.setShared(a.id, kind, x, false); L.toast(`${x} is no longer shared`); bumpData(); });
   return (
     <>
       <p className="field help" role="note" style={{ margin: "0 0 12px" }}>The auditor sees only this engagement&apos;s framework and the items shared here, including any period of the audit log, and only while their access is live.</p>
+      {editable && !open ? <p className="banner info" role="note" style={{ margin: "0 0 12px" }}>Populations are frozen, so nothing shared here can be withdrawn and nothing can be added, except evidence an auditor asked for through an evidence request.</p> : null}
       {svc.SHARE_KINDS.map((kind) => {
         const k = KINDS[kind]; const ids = sh[kind];
         return (
           <section key={kind} aria-labelledby={`sh-h-${kind}`} style={{ marginBottom: 18 }}>
             <div className="sectitle" id={`sh-h-${kind}`}>{k.label} <span className="tag" style={{ marginLeft: 4 }}>{ids.length}</span></div>
-            {editable ? <ShareAdd L={L} id={a.id} kind={kind} have={ids} /> : null}
+            {open || (editable && kind === "evidence") ? <ShareAdd L={L} a={a} kind={kind} have={ids} requestedOnly={!open} /> : null}
             {ids.length ? (
-              <Table cols={[{ t: "ID" }, { t: "Name" }, ...(kind === "controls" ? [{ t: "Status" }] : []), ...(kind === "evidence" && API_ON ? [{ t: "Auditor's verdict" }, { t: "Verdict comment" }] : []), ...(editable ? [{ t: "" }] : [])]}>
+              <Table cols={[{ t: "ID" }, { t: "Name" }, ...(kind === "controls" ? [{ t: "Status" }] : []), ...(kind === "evidence" && API_ON ? [{ t: "Auditor's verdict" }, { t: "Verdict comment" }] : []), ...(open ? [{ t: "" }] : [])]}>
                 {ids.map((x) => {
                   const rec = listOf(kind).find((y) => y.id === x); const href = k.path + encodeURIComponent(x);
                   const needs = kind === "controls" && rec?.status === "Needs evidence";
@@ -111,16 +113,16 @@ export function SharedTab({ L, a, canManage, canRequest = false }: { L: LayerApi
                       {kind === "evidence" && API_ON ? <td><div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}><VerdictChip v={a.verdicts?.[x]} />
                         {isAuditor && a.stage !== "Complete" ? <button className="btn btn-ghost sm" aria-label={`Verdict on ${x}`} onClick={() => openVerdict(L, a, x)}><Icon name="check" />Verdict</button> : null}</div></td> : null}
                       {kind === "evidence" && API_ON ? <td style={{ whiteSpace: "normal" }}>{a.verdicts?.[x]?.comment || <span style={{ color: "var(--muted)" }}>—</span>}</td> : null}
-                      {editable ? <td className="r"><button className="btn btn-ghost sm" aria-label={`Stop sharing ${x}`} onClick={() => remove(kind, x)}><Icon name="x" />Remove</button></td> : null}
+                      {open ? <td className="r"><button className="btn btn-ghost sm" aria-label={`Stop sharing ${x}`} onClick={() => remove(kind, x)}><Icon name="x" />Remove</button></td> : null}
                     </tr>
                   );
                 })}
               </Table>
-            ) : <Empty icon={kind === "controls" ? "controls" : kind === "evidence" ? "evidence" : "policies"} title={`No ${k.label.toLowerCase()} shared`}>{canManage ? `Share a ${k.one} for the auditor to review.` : "Management has not shared any yet."}</Empty>}
+            ) : <Empty icon={kind === "controls" ? "controls" : kind === "evidence" ? "evidence" : "policies"} title={`No ${k.label.toLowerCase()} shared`}>{open ? `Share a ${k.one} for the auditor to review.` : canManage ? "None were shared." : "Management has not shared any yet."}</Empty>}
           </section>
         );
       })}
-      <SnapshotShare L={L} a={a} editable={editable} canManage={canManage} />
+      <SnapshotShare L={L} a={a} editable={open} canManage={canManage && !a.populationsFrozen} />
       {isAuditor ? <AuditorLogSection L={L} a={a} /> : <LogShareSection L={L} a={a} editable={editable} />}
     </>
   );

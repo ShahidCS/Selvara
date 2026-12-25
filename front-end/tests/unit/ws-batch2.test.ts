@@ -218,6 +218,53 @@ describe("frozen populations are a lock until the engagement is complete (GAP-02
   });
 });
 
+describe("freezing closes what the engagement shares (BP-002)", () => {
+  async function frozen() {
+    const t = await team();
+    const mk = async (path: string, b: Record<string, unknown>) => body<{ id: string }>(await call("POST", path, b, t.jordan.cookie)).id;
+    const shared = { controls: await mk("ws/controls", { title: "Access reviews quarterly", domain: "Governance", ownerId: t.owen.id }), evidence: await mk("ws/evidence", { name: "Q3 access review", type: "PDF", note: "" }), policies: await mk("ws/policies", { name: "Access Control Policy", body: "Access is reviewed quarterly.", cycle: 12 }) };
+    const other = { controls: await mk("ws/controls", { title: "Backups tested", domain: "Governance", ownerId: t.owen.id }), evidence: await mk("ws/evidence", { name: "Q4 access review", type: "PDF", note: "" }), policies: await mk("ws/policies", { name: "Backup Policy", body: "Backups are tested.", cycle: 12 }) };
+    for (let i = 0; i < 2; i++) { await call("POST", "ws/risks", { title: `Ransomware ${i}`, ownerId: t.owen.id }, t.ana.cookie); expect((await call("POST", "ws/risks/snapshots", { scope: "all" }, t.jordan.cookie)).status).toBe(200); }
+    const a = await mk("ws/audits", { name: "ISO 27001 surveillance", fw: "ISO 27001" });
+    const share = (kind: string, id: string, on = true) => call("POST", `ws/audits/${a}/shared`, { kind, id, on }, t.jordan.cookie);
+    const snap = (snapshotId: string, on = true) => call("POST", `ws/audits/${a}/snapshots`, { snapshotId, on }, t.jordan.cookie);
+    for (const [k, id] of Object.entries(shared)) expect((await share(k, id)).status).toBe(200);
+    const [s2, s1] = (await risks(t.jordan.cookie)).snapshots.map((x) => x.id); expect((await snap(s1)).status).toBe(200);
+    expect((await call("POST", `ws/audits/${a}/populations/freeze`, {}, t.jordan.cookie)).status).toBe(200);
+    const rec = () => [...ws.rows.values()].find((r) => r.kind === "audit" && r.id === a)!.data as Record<string, unknown>;
+    return { t, a, shared, other, s1, s2, share, snap, rec };
+  }
+  const LABEL = { controls: "Control", evidence: "Evidence", policies: "Policy" } as Record<string, string>;
+  it("stores the list, refuses withdrawing and adding every kind and snapshots, records each refusal, and changes nothing", async () => {
+    const { a, shared, other, s1, s2, share, snap, rec, t } = await frozen();
+    const list = { controls: [shared.controls], evidence: [shared.evidence], policies: [shared.policies] };
+    expect(rec().frozenItems).toEqual({ ...list, snapshots: [s1] });
+    expect(log("audit.populations.frozen")[0].target).toMatch(/1 policy, 1 risk register snapshot\(s\)$/);
+    const tail = `the engagement ${a} ISO 27001 surveillance: its populations are frozen, so what it shares stays as it is until it is complete.`;
+    for (const k of ["controls", "evidence", "policies"] as const) {
+      const off = await share(k, shared[k], false); expect([off.status, err(off)]).toEqual([409, `${LABEL[k]} ${shared[k]} cannot be withdrawn from ${tail}`]);
+      const on = await share(k, other[k]); expect([on.status, err(on)]).toEqual([409, `${LABEL[k]} ${other[k]} cannot be shared with ${tail}${k === "evidence" ? " Only evidence an auditor asked for through an evidence request can still be added." : ""}`]);
+    }
+    const off = await snap(s1, false); expect([off.status, err(off)]).toEqual([409, `Risk register snapshot ${s1} cannot be withdrawn from ${tail}`]);
+    const on = await snap(s2); expect([on.status, err(on)]).toEqual([409, `Risk register snapshot ${s2} cannot be shared with ${tail}`]);
+    expect(rec()).toMatchObject({ shared: list, sharedSnapshots: [s1] });
+    expect(log("audit.shared.removed")).toHaveLength(0); expect(log("audit.populations.change_refused")).toHaveLength(8);
+    expect(log("audit.populations.change_refused")[0].target).toBe(`control ${shared.controls}: withdrawal from sharing by Jordan Avery refused; populations frozen for ${a} ISO 27001 surveillance`);
+    // sharing again what is shared already changes nothing and is no refusal
+    expect((await share("controls", shared.controls)).status).toBe(200);
+    // the bypass itself: the control is still locked after the attempt
+    expect((await call("POST", `ws/controls/${shared.controls}/status`, { status: "Fail", reason: "Q2 review was missed" }, t.owen.cookie)).status).toBe(409);
+  });
+  it("locks by the stored list or the current one: an engagement frozen before the list was stored keeps its lock and refuses withdrawal", async () => {
+    const { shared, share, rec, t } = await frozen();
+    const status = () => call("POST", `ws/controls/${shared.controls}/status`, { status: "Fail", reason: "Q2 review was missed" }, t.owen.cookie);
+    const r = rec(); const kept = r.frozenItems; delete r.frozenItems; // an older record
+    expect((await status()).status).toBe(409); expect((await share("controls", shared.controls, false)).status).toBe(409);
+    r.frozenItems = kept; r.shared = {}; // gone from the current list: the stored one still holds it
+    expect((await status()).status).toBe(409);
+  });
+});
+
 describe("Trust Center documents are granted per person, not per customer account (GAP-061)", () => {
   const PDF = onePagePdf();
   type Page = { documents?: { id: string; name: string }[]; ndaCount?: number; visitor: { account: { access: string[] } | null } | null };

@@ -6,15 +6,17 @@
      drafter and the system owner confirms it. A re-run never overwrites a confirmed class in place.
    - Confirming a classification may tighten the guardrail at once (two people agreed); it never loosens it: that needs the guardrail four-eyes.
      A guardrail must match the class in force (Prohibited needs Blocked, High-risk needs Restricted or Blocked), checked again on approval.
-   - Completing a review needs a confirmed class, an approved impact assessment for a high-risk system and a bias test that is not failing.
+   - Completing a review needs a confirmed class, a bias test that is not failing and, for a high-risk system, an approved
+     assessment recorded as Complete and a bias result (Passed, or Not applicable with a written reason: BP-009).
    - The system owner never decides on their own system, and handing ownership to someone else does not change that: whoever owned the system
      while a classification draft, an impact assessment or a review was open stays excluded from deciding it (formerOwnerIds).
    - Returning an impact assessment needs a reason and the same people rules as approving it; approving keeps the status that was recorded.
+     Only a Complete one, or Not required with a reason on a system that is not high-risk, is submitted or approved (BP-009).
    - Evidence is a link to a real evidence record (group 1), not a file name. Archived systems are read-only.
    - Signals become real risks and issues through the Risk and Issues modules (their own audit entries), with a real owner and due date;
      dismissing one needs a reason. In production signals come from the AI Assistant's PII blocker; other sources arrive with integrations.
    - Discovered (shadow) AI starts empty: no discovery source is connected yet. */
-import { aiObligationsRaised, aiReviewAgain, isoDayOf, roleBlock, recordTitleBlock } from "@/lib/rulesWs";
+import { aiAssessmentBlock, aiAssessmentObligation, aiBiasObligation, aiObligationsRaised, aiReviewAgain, aiReviewEvidenceBlock, isoDayOf, roleBlock, recordTitleBlock } from "@/lib/rulesWs";
 import type { ApprovalRow } from "../directory";
 import type { Deps } from "../types";
 import { registerFourEyes, pendingOf } from "./foureyes";
@@ -66,8 +68,7 @@ export function classify(q: { prohibited: boolean; high: boolean; transparency: 
 }
 /** Obligations of the class in force, each judged from what is recorded (never assumed). */
 function obligations(a: AiSystem): [string, string][] {
-  const fria = a.fria.review === "Approved" ? "Met" : a.fria.review === "None" ? "Missing" : "Partial";
-  const bias = a.bias.status === "Passed" ? "Met" : a.bias.status === "Issues found" ? "Partial" : "Missing";
+  const fria = aiAssessmentObligation(a); const bias = aiBiasObligation(a);
   const over = a.oversight.length >= 2 ? "Met" : a.oversight.length ? "Partial" : "Missing";
   const docs = a.evidence ? "Met" : "Missing";
   const cls = a.euState.state === "Confirmed" ? a.euClass : "Not classified";
@@ -256,9 +257,8 @@ export function aiRoutes(h: WsHelpers) {
       if (me.id === a.registeredById || me.id === a.ownerId) refuse("Segregation of duties: you registered or own this AI system, so a different admin or owner must complete its review.");
       if (a.formerOwnerIds?.includes(me.id)) refuse("Segregation of duties: you owned this AI system during this review, so a different admin or owner must complete it.");
       if (a.euState.state !== "Confirmed") invalid("Confirm the EU AI Act classification first.");
-      if ((a.euClass === "High-risk" || a.tier === "High") && a.fria.review !== "Approved") invalid("A high-risk system needs an approved impact assessment first.");
       if (a.euClass === "Prohibited") invalid("A prohibited system cannot be approved for use.");
-      if (a.bias.status === "Issues found") invalid("The last bias test found issues. Log a passing test first.");
+      const gap = aiReviewEvidenceBlock(a); if (gap) invalid(gap); // BP-009
       a.status = "Approved"; a.lastReview = isoDayOf(t.now); a.nextReview = isoDayOf(t.now + 365 * 86400_000); a.reviewedBy = me.name; delete a.formerOwnerIds;
       await save(t, rec); await t.audit("ai.review.completed", `${a.id} ${a.name}; next review ${a.nextReview}`, CAT);
       return { name: a.name, completed: true };
@@ -327,6 +327,7 @@ export function aiRoutes(h: WsHelpers) {
     const a = rec.data; const f = a.fria;
     if (f.review === "Approved" || f.review === "Submitted") invalid(`This assessment is already ${f.review.toLowerCase()}.`);
     if (f.review === "None" || !f.summary) invalid("Record the assessment (with a summary of findings) first.");
+    const gap = aiAssessmentBlock(a); if (gap) invalid(gap); // BP-009
     f.review = "Submitted"; f.submittedBy = me.name; f.submittedById = me.id; delete f.returnReason;
     await save(t, rec); await t.audit("ai.impact_assessment.submitted", `${a.id} ${a.name} v${f.version}`, CAT);
   });
@@ -337,6 +338,7 @@ export function aiRoutes(h: WsHelpers) {
     if ([f.submittedById, f.byId, a.ownerId].includes(me.id)) refuse(`Segregation of duties: a different person than the submitter, the author or the system owner must ${approve ? "approve" : "review"} this impact assessment.`);
     if (f.formerOwnerIds?.includes(me.id)) refuse(`Segregation of duties: you owned this AI system while this impact assessment was open, so a different person must ${approve ? "approve" : "review"} it.`);
     if (approve) {
+      const gap = aiAssessmentBlock(a); if (gap) invalid(`${gap} Return it with changes.`); // BP-009: submitted before this rule, or the class was raised meanwhile
       f.review = "Approved"; f.approvedBy = me.name; f.approvedById = me.id; f.date = f.date || isoDayOf(t.now);
       await save(t, rec); await t.audit("ai.impact_assessment.approved", `${a.id} ${a.name} v${f.version} (${f.status})`, CAT);
       if (f.submittedById) await t.notify(f.submittedById, `${me.name} approved the impact assessment of ${a.id} ${a.name.slice(0, 80)}.`);

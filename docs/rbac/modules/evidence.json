@@ -56,7 +56,7 @@
     },
     {
       "name": "Accepted",
-      "meaning": "A reviewer who did not contribute accepted it; not locked: any change returns it to Pending review."
+      "meaning": "A reviewer who did not contribute accepted it; not locked (unless a frozen engagement holds it): any change returns it to Pending review, and a Pass that rests on it stops counting."
     },
     {
       "name": "Rejected",
@@ -136,13 +136,15 @@
   ],
   "sod": [
     "Review: the collector and every contributor (each person who versioned it or attached a file), compared by user id, can never accept or reject it; one reviewer suffices. Company Admins, Owners and Risk Analysts review (GAP-013, owner decision 13).",
-    "Accepted evidence is not locked: any change by an admin, owner or risk analyst sends it back to Pending review (audited), which forces a new review.",
+    "Accepted evidence is not locked: any change by an admin, owner or risk analyst sends it back to Pending review (audited), which forces a new review. Test Passes that name the evidence then need data again, and a control set to Pass by hand on it alone moves to Needs evidence (BP-007).",
     "Deletion of an item: four-eyes between two different Company Admins (request reason of at least 15 characters, decision reason of at least 10, 72 hours), also enforced by the database trigger on approval votes. The approving admin may be the collector.",
     "Removing a single file (one Company Admin, Owner or Risk Analyst, with a note of 10 to 300 characters) deletes nothing: it makes a new version without the file, which goes back to review and which the remover cannot accept; the file stays viewable and downloadable from the version history (WS10, phase 3b; both builds, the demonstration keeps the bytes in the tab). Allowed on accepted evidence too, since nothing is destroyed (GAP-010, fixed).",
     "WS4 evidence requests: the requester is never the assignee; the evidence a request produces is reviewed by someone who neither contributed to it (the existing rule) nor is the request's assignee (also refused when assigning a reviewer); only the requester reassigns or cancels it, with a reason.",
     "Phase 4c: an External Auditor who requests evidence is never its reviewer and never accepts or returns it (independence); the reviewer is the control's owner when that person may review evidence and is neither a contributor nor the assignee, otherwise a company admin assigns one. The auditor requests only within their live engagement scope and sees only their own requests.",
     "Phase 4c follow-up: a co-requester (an External Auditor) is never the reviewer and never reassigns or cancels the request; for an auditor's engagement-level request no control owner exists, so no reviewer is named until a Company Admin assigns one.",
-    "Phase 4c follow-up 3: only a Company Admin (never an Owner, Risk Analyst, Member or the auditor) adds an External Auditor to an open request as a co-requester, and only within that auditor's live engagement scope; never the requester or one already on it; the due date never changes. Only a Company Admin removes one an admin added (an auditor who joined themselves withdraws). Only a Company Admin (not an Owner) cancels an External Auditor's engagement-level request once its engagement has ended. A co-requester added by an admin is still never the reviewer."
+    "Phase 4c follow-up 3: only a Company Admin (never an Owner, Risk Analyst, Member or the auditor) adds an External Auditor to an open request as a co-requester, and only within that auditor's live engagement scope; never the requester or one already on it; the due date never changes. Only a Company Admin removes one an admin added (an auditor who joined themselves withdraws). Only a Company Admin (not an Owner) cancels an External Auditor's engagement-level request once its engagement has ended. A co-requester added by an admin is still never the reviewer.",
+    "On the Regulated plan a deletion request is decided by a Compliance Lead other than the requester, whatever their company role. If the evidence changed after they read the request, the decision is refused and the list is read again. They decide it in My Work when their role does not open this module, where they see only the request and the facts of its record. A Company Admin without the duty decides none of them (BP-003, SOD_MATRIX section 25).",
+    "While an engagement that holds the evidence has frozen populations, only evidence added after the freeze (an auditor asked for it) can be reviewed, or submitted again for its request once returned, and only until it is accepted. Every other change is refused until that engagement is complete (GAP-025, BP-002)."
   ],
   "deletion": [
     "Evidence item: soft delete only, through four-eyes; the row keeps deleted_ms and the database refuses any later change (no restore); a tombstone records requester, approver, reason and each file's name, size and SHA-256.",
@@ -277,7 +279,7 @@
     },
     {
       "q": "Can accepted evidence be replaced or only versioned?",
-      "a": "Replaced in place. Admins, owners and risk analysts can edit its name, type and note, add files, or add a 'new version', which is only a numbered note in the history: files are one cumulative list and earlier names and notes are not kept. Removing a file (also from accepted evidence) makes a new version without it, with a note; the file is not deleted and stays viewable and downloadable from the version history. Every change resets the review to Pending review (audited). Deleting the whole item needs a second admin; nothing is deleted while a legal hold covers evidence."
+      "a": "Replaced in place. Admins, owners and risk analysts can edit its name, type and note, add files, or add a 'new version', which is only a numbered note in the history: files are one cumulative list and earlier names and notes are not kept. Removing a file (also from accepted evidence) makes a new version without it, with a note; the file is not deleted and stays viewable and downloadable from the version history. Every change resets the review to Pending review (audited), and a Pass that rests on it stops counting. Deleting the whole item needs a second admin; nothing is deleted while a legal hold covers evidence."
     },
     {
       "q": "Expiry and re-collection?",
@@ -339,7 +341,7 @@
         },
         {
           "file": "front-end/src/server/ws/common.ts",
-          "find": "if (mod && !modAllowed(c.a.role, mod) && !readOnly) return err(403, \"Not permitted.\");",
+          "find": "if (mod && !modAllowed(c.a.role, mod) && !readOnly && !leads) return err(403, \"Not permitted.\");",
           "what": "wsRoute: the role must list the module in ROLE_MODS (deny by default)"
         },
         {
@@ -479,7 +481,7 @@
         "billing": "N"
       },
       "notes": {
-        "admin": "Allowed directly (edit, new version or add a file), but the acceptance is withdrawn and a new review is needed; earlier names and notes are not kept. Removing a file is allowed too (WS10): it makes a new version without the file, which is kept in the version history, and the review starts again.",
+        "admin": "Allowed directly (edit, new version or add a file), but the acceptance is withdrawn and a new review is needed; earlier names and notes are not kept. Removing a file is allowed too (WS10): it makes a new version without the file, which is kept in the version history, and the review starts again. Test Passes that name the evidence then need data again, and a control set to Pass by hand on it alone moves to Needs evidence (BP-007).",
         "owner": "Same as admin.",
         "analyst": "Same as admin."
       },

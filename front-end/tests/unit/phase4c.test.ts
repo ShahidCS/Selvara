@@ -10,8 +10,9 @@ import type { Deps } from "@/server/types";
 import { totpAt } from "@/lib/totp";
 import { GOVERNANCE, tierDefault, tierLimit } from "@/lib/governance";
 import { validityMonths } from "@/server/ws/evidence";
-import { nextDueOf, sampleBlock, TEST_EVIDENCE_BLOCK, TEST_SIGNOFF_SELF, testDueState } from "@/lib/rulesWs";
+import { nextDueOf, sampleBlock, TEST_EVIDENCE_BLOCK, TEST_PASS_GRACE_DAYS, TEST_SIGNOFF_SELF, testDueState, testPassLapsed } from "@/lib/rulesWs";
 import { runTick } from "@/server/scheduler";
+import { LAPSES_PER_RUN } from "@/server/controlJobs";
 
 /* Phase 4c (ROLE_JOURNEYS_REVIEW.md section 1.1 items 2 and 6): a manual test Pass names accepted evidence, records the population and
    sample, and waits for a second person's sign-off as the company's settings require; a test has a frequency and a next-due day (job 1);
@@ -79,6 +80,14 @@ type TestView = { id: string; result: string; cadence: string; nextDue?: string;
 const testOf = async (who: Who, id: string) => body<{ tests: TestView[] }>(await call("GET", "ws/data/controls", {}, who.cookie)).tests.find((x) => x.id === id)!;
 const controlOf = async (who: Who, id: string) => body<{ controls: { id: string; status: string }[] }>(await call("GET", "ws/data/controls", {}, who.cookie)).controls.find((x) => x.id === id)!;
 const evidenceOf = async (who: Who, id: string) => body<{ evidence: { id: string; validUntil?: string }[] }>(await call("GET", "ws/data/evidence", {}, who.cookie)).evidence.find((x) => x.id === id)!;
+/** An engagement that shares GOV-1 and freezes its populations; and its completion. */
+async function freeze(by: Who) {
+  const a = body<{ id: string }>(await call("POST", "ws/audits", { name: "ISO 27001 surveillance", fw: "ISO 27001" }, by.cookie)).id;
+  await call("POST", `ws/audits/${a}/shared`, { kind: "controls", id: "GOV-1" }, by.cookie);
+  expect((await call("POST", `ws/audits/${a}/populations/freeze`, {}, by.cookie)).status).toBe(200);
+  return a;
+}
+const finish = async (by: Who, a: string) => { for (let i = 0; i < 3; i++) expect((await call("POST", `ws/audits/${a}/advance`, {}, by.cookie)).status).toBe(200); };
 const later = async (days: number, people: Who[]) => { clock += days * DAY; for (const p of people) { p.cookie = await signIn(p.email); await dir.touchMember(ACME, p.id, clock); } };
 
 describe("the rules", () => {
@@ -182,6 +191,125 @@ describe("frequency and job 1", () => {
     expect(log("test.overdue")).toHaveLength(1); expect(told(jordan.id).at(-1)).toMatch(/is overdue: it was due 2027-02-15/);
     await call("POST", `ws/tests/${test}/result`, { result: "Fail", note: "Minutes still missing" }, ana.cookie);
     expect((await testOf(jordan, test)).nextDue).toBe(nextDueOf("Monthly", iso(clock)));
+  });
+});
+
+describe("an overdue Pass stops counting after 14 days (BP-004)", () => {
+  /** A monthly test on GOV-1 with a result recorded on 2027-01-15 (next due 2027-02-15). */
+  async function monthly(result: "Pass" | "Fail") {
+    const p = await team(); const ev = await evidence(p.jordan, p.lee);
+    await call("POST", `ws/tests/${p.test}/frequency`, { frequency: "Monthly" }, p.jordan.cookie);
+    expect((await call("POST", `ws/tests/${p.test}/result`, { result, note: "Minutes for Q3 checked", evidenceId: ev }, p.ana.cookie)).status).toBe(200);
+    return { ...p, ev, all: [p.jordan, p.casey, p.ana, p.lee] };
+  }
+  it("the rule: 14 whole days, only a Pass, never an integration's test or a test without a due day", () => {
+    const x = { id: "TST-07", result: "Pass", nextDue: "2027-02-15" };
+    expect(TEST_PASS_GRACE_DAYS).toBe(14);
+    expect([testPassLapsed(x, "2027-03-01"), testPassLapsed(x, "2027-03-02")]).toEqual([false, true]);
+    expect([testPassLapsed({ ...x, result: "Fail" }, "2027-06-01"), testPassLapsed({ ...x, id: "AT-1-gh-2fa" }, "2027-06-01"), testPassLapsed({ id: "TST-07", result: "Pass" }, "2027-06-01")]).toEqual([false, false, false]);
+  });
+  it("takes away a limited number of Passes a run, longest overdue first; the next run takes the rest", async () => {
+    await team();
+    await d.ws.tx({ id: "", name: "System", role: "system", tenantId: ACME, ip: "system" }, clock, async (t) => {
+      for (let i = 0; i <= LAPSES_PER_RUN; i++) await t.insert("test", `TST-${1000 + i}`, { id: `TST-${1000 + i}`, name: "Old check", controls: [], cadence: "Monthly", result: "Pass", nextDue: i === 0 ? "2026-12-02" : "2026-12-01" });
+    });
+    const left = () => d.ws.tx({ id: "", name: "System", role: "system", tenantId: ACME, ip: "system" }, clock, async (t) => (await t.list<{ id: string; result: string }>("test")).filter((r) => r.data.id.startsWith("TST-1") && r.data.result === "Pass").map((r) => r.data.id));
+    await runTick(d, ["control-test-due"]); expect(await left()).toEqual(["TST-1000"]);
+    await runTick(d, ["control-test-due"]); expect(await left()).toEqual([]);
+  });
+  it("the overdue notice says when; the Pass falls on day 15, the control follows, and a new result restores it", async () => {
+    const { jordan, casey, ana, test, ev, all } = await monthly("Pass");
+    await later(38, all); await runTick(d, ["control-test-due"]); // 7 days late
+    expect(told(casey.id).at(-1)).toBe(`Test ${test} Board minutes check is overdue: it was due 2027-02-15 (Monthly). Record its result. Its Pass stops counting after 2027-03-01.`);
+    await later(7, all); await runTick(d, ["control-test-due"]); // the 14th day: it still counts
+    expect((await testOf(jordan, test)).result).toBe("Pass"); expect((await controlOf(jordan, "GOV-1")).status).toBe("Pass");
+    await later(1, all); await runTick(d, ["control-test-due"]);
+    expect((await testOf(jordan, test)).result).toBe("Needs data"); expect((await controlOf(jordan, "GOV-1")).status).toBe("Needs evidence");
+    expect(log("test.result.lapsed").map((x) => [x.actor, x.target])).toEqual([["System", `${test} Board minutes check (Monthly): Pass → Needs data by System: due 2027-02-15, no new result within 14 days`]]);
+    expect(told(casey.id).at(-1)).toMatch(/no longer counts: it was due 2027-02-15/);
+    await runTick(d, ["control-test-due"]); expect(log("test.result.lapsed")).toHaveLength(1); // once
+    expect((await call("POST", `ws/tests/${test}/result`, { result: "Pass", note: "Minutes for February checked", evidenceId: ev }, ana.cookie)).status).toBe(200);
+    await runTick(d, ["control-test-due"]);
+    expect((await testOf(jordan, test)).result).toBe("Pass"); expect((await controlOf(jordan, "GOV-1")).status).toBe("Pass");
+  });
+  it("a Fail stays a Fail", async () => {
+    const { jordan, test, all } = await monthly("Fail");
+    await later(90, all); await runTick(d, ["control-test-due"]);
+    expect((await testOf(jordan, test)).result).toBe("Fail"); expect((await controlOf(jordan, "GOV-1")).status).toBe("Fail"); expect(log("test.result.lapsed")).toHaveLength(0);
+  });
+  it("a control an audit holds frozen keeps its status until the engagement is complete", async () => {
+    const { jordan, test, all } = await monthly("Pass"); const a = await freeze(jordan);
+    await later(60, all); await runTick(d, ["control-test-due"]);
+    expect((await testOf(jordan, test)).result).toBe("Needs data"); expect((await controlOf(jordan, "GOV-1")).status).toBe("Pass");
+    await finish(jordan, a); expect((await controlOf(jordan, "GOV-1")).status).toBe("Needs evidence");
+  });
+});
+
+describe("a Pass falls when the evidence it rests on is changed or deleted (BP-007)", () => {
+  const passed = async (hand = false) => {
+    const p = await team(); const ev = await evidence(p.jordan, p.lee); const f = body<{ id: string }>(await upload(p.jordan, ev, 1)).id;
+    expect((await call("POST", `ws/evidence/${ev}/review`, { decision: "Accepted" }, p.lee.cookie)).status).toBe(200);
+    if (hand) { await call("POST", `ws/tests/${p.test}/deactivate`, {}, p.jordan.cookie); await call("POST", "ws/controls/GOV-1/status", { status: "Pass", reason: "Minutes are approved" }, p.casey.cookie); }
+    else await call("POST", `ws/tests/${p.test}/result`, { result: "Pass", note: "Minutes for Q3 approved", evidenceId: ev }, p.ana.cookie);
+    expect((await controlOf(p.jordan, "GOV-1")).status).toBe("Pass");
+    return { ...p, ev, f };
+  };
+  const upload = (by: Who, ev: string, n: number) => handle(d, { method: "POST", path: ["ws", "evidence", ev, "files"], body: { name: `minutes-${n}.pdf` }, ip: "198.51.100.7", cookies: { [COOKIE]: by.cookie }, query: queryOf(undefined), raw: new TextEncoder().encode(`%PDF-1.7\nsynthetic ${n}\n`),
+    headers: { origin: ORIGIN, "content-type": "application/octet-stream", "user-agent": "Mozilla/5.0 Chrome/140" } });
+  type P = Awaited<ReturnType<typeof passed>>;
+  const remove = async (p: P) => {
+    await call("POST", `ws/evidence/${p.ev}/delete-requests`, { reason: "This is the wrong company's file", category: "error" }, p.jordan.cookie);
+    return call("POST", `ws/evidence/${p.ev}/delete-requests/approve`, { reason: "Checked: it is the wrong file" }, p.casey.cookie);
+  };
+  const paths: [string, (p: P) => Promise<Res>, string][] = [
+    ["is edited", (p) => call("PATCH", `ws/evidence/${p.ev}`, { name: "Board minutes", type: "Record", controls: ["GOV-1"] }, p.jordan.cookie), "was edited and waits for review again"],
+    ["loses the control link", (p) => call("PATCH", `ws/evidence/${p.ev}`, { name: "Board minutes", type: "Record", controls: [] }, p.jordan.cookie), "was edited and waits for review again"],
+    ["gets a new version", (p) => call("POST", `ws/evidence/${p.ev}/versions`, { note: "Corrected minutes" }, p.jordan.cookie), "has a new version that waits for review"],
+    ["gets a file", (p) => upload(p.jordan, p.ev, 2), "had a file added and waits for review again"],
+    ["loses a file", (p) => call("POST", `ws/evidence/${p.ev}/files/${p.f}/remove`, { note: "This is the wrong file" }, p.jordan.cookie), "had a file removed and waits for review again"],
+    ["is deleted", remove, "was deleted"],
+  ];
+  it.each(paths)("evidence that %s: the test needs data and the control follows", async (_n, act, why) => {
+    const p = await passed(); expect((await act(p)).status).toBe(200);
+    expect(await testOf(p.jordan, p.test)).toMatchObject({ result: "Needs data", note: `The evidence this Pass named (${p.ev}) ${why}. Test again.` });
+    expect((await controlOf(p.jordan, "GOV-1")).status).toBe("Needs evidence");
+    expect(log("test.result.reset").map((x) => [x.actor, x.target])).toEqual([["System", `${p.test} Board minutes check: Pass → Needs data, evidence ${p.ev} ${why}`]]);
+  });
+  it.each(paths)("evidence that %s: a control set to Pass by hand on it alone falls", async (_n, act, why) => {
+    const p = await passed(true); expect((await act(p)).status).toBe(200);
+    expect((await controlOf(p.jordan, "GOV-1")).status).toBe("Needs evidence");
+    expect(log("control.status.changed").at(-1)!.target).toBe(`GOV-1: Pass → Needs evidence by System: evidence ${p.ev} ${why} and no other unexpired independent evidence supports it`);
+  });
+  it.each(paths)("evidence that %s: a hand-set Pass stays on other valid evidence", async (_n, act) => {
+    const p = await passed(true); await evidence(p.jordan, p.lee); expect((await act(p)).status).toBe(200);
+    expect((await controlOf(p.jordan, "GOV-1")).status).toBe("Pass");
+  });
+  it("a Pass that names other evidence, or none (recorded before evidence was named), stays", async () => {
+    const p = await passed(); const other = await evidence(p.jordan, p.lee);
+    expect((await call("POST", `ws/evidence/${other}/versions`, { note: "Corrected minutes" }, p.jordan.cookie)).status).toBe(200);
+    expect((await testOf(p.jordan, p.test)).result).toBe("Pass");
+    const row = ws.rows.get(`${ACME}\u0000test\u0000${p.test}`)! as { data: string | { evidenceId?: string } };
+    const data = typeof row.data === "string" ? JSON.parse(row.data) : row.data; delete data.evidenceId; if (typeof row.data === "string") row.data = JSON.stringify(data);
+    expect((await call("POST", `ws/evidence/${p.ev}/versions`, { note: "Corrected minutes" }, p.jordan.cookie)).status).toBe(200);
+    expect((await testOf(p.jordan, p.test)).result).toBe("Pass"); expect(log("test.result.reset")).toHaveLength(0);
+  });
+  it.each([["a control's held Pass", true], ["a test's Pass", false]])("an external auditor does not get the id of evidence that is not shared with them (%s)", async (_n, hand) => {
+    const p = await passed(hand); const aud = await member("ivy@audit.example", "auditor", "Ivy Stone"); const a = await freeze(p.jordan);
+    expect((await call("POST", `ws/audits/${a}/auditor-access`, { auditorId: aud.id, until: iso(clock + 20 * DAY) }, p.jordan.cookie)).status).toBe(200);
+    expect((await call("POST", `ws/evidence/${p.ev}/versions`, { note: "Corrected minutes" }, p.jordan.cookie)).status).toBe(200);
+    const read = async (who: Who, path: string) => JSON.stringify((await call("GET", path, {}, who.cookie)).body);
+    expect(await read(p.jordan, "ws/data/controls")).toContain(`${hand ? '"backingLost":"evidence' : "The evidence this Pass named ("}${hand ? " " : ""}${p.ev}`);
+    const seen = await read(aud, "ws/data/controls"); expect(seen).toContain("GOV-1"); for (const x of ["backingLost", "evidenceId", p.ev]) expect(seen).not.toContain(x);
+    const act = await read(aud, hand ? "ws/activity/control/GOV-1" : `ws/activity/test/${p.test}`);
+    expect(act).toContain("evidence (not shared with you) has a new version"); expect(act).not.toContain(p.ev);
+  });
+  it("a hand-set control an audit holds frozen keeps its Pass, recorded as held, until the engagement completes; it cannot be released by un-sharing it (BP-002)", async () => {
+    const p = await passed(true); const a = await freeze(p.jordan);
+    expect((await call("POST", `ws/evidence/${p.ev}/versions`, { note: "Corrected minutes" }, p.jordan.cookie)).status).toBe(200);
+    expect((await controlOf(p.jordan, "GOV-1")).status).toBe("Pass"); expect(log("control.status.held")).toHaveLength(1);
+    expect((await call("POST", `ws/audits/${a}/shared`, { kind: "controls", id: "GOV-1", on: false }, p.jordan.cookie)).status).toBe(409);
+    expect((await controlOf(p.jordan, "GOV-1")).status).toBe("Pass"); await finish(p.jordan, a);
+    const c = await controlOf(p.jordan, "GOV-1"); expect(c.status).toBe("Needs evidence"); expect(c).not.toHaveProperty("backingLost");
   });
 });
 

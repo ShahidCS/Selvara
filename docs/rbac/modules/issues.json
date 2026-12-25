@@ -21,6 +21,7 @@
         "root cause and corrective action (2000)",
         "linked controls and risks (must exist)",
         "closure proposal and verification (who, when, note, approval id)",
+        "closure history (each earlier closure, who reopened the issue, when and why)",
         "source (audit finding, AI signal)"
       ],
       "ownedBy": "the issue owner (ownerId); the creator is recorded"
@@ -41,7 +42,7 @@
     },
     {
       "name": "Closed",
-      "meaning": "Closed directly (Medium/Low) or by verification (High/Critical); not locked, reopen by admin or owner (which clears the verification; a High/Critical issue keeps its severity)."
+      "meaning": "Closed directly (Medium/Low) or by verification (High/Critical). Never deleted; root cause, tasks and links no longer change. An admin or owner reopens it with a reason, which moves its closure and verification to Earlier closures; a High/Critical issue keeps its severity."
     },
     {
       "name": "Removed",
@@ -88,13 +89,13 @@
     {
       "from": "Closed",
       "to": "Open or In progress",
-      "action": "Reopen (clears the earlier verification)",
+      "action": "Reopen (reason of 10+ characters; the earlier closure and verification are kept)",
       "by": "Company Admin or Owner"
     },
     {
-      "from": "any (not open High/Critical, not referenced by a finding)",
+      "from": "Open, Medium/Low, with no work recorded and not referenced by a finding",
       "to": "Removed",
-      "action": "Delete",
+      "action": "Delete (reason of 10+ characters)",
       "by": "Company Admin or Owner"
     }
   ],
@@ -106,13 +107,15 @@
   ],
   "sod": [
     "High/Critical closure needs two people: proposer and a verifier who is not the proposer and not the owner (server and database trigger).",
-    "Owner, due date and severity change only by an admin or owner, never while a closure is pending; a High/Critical issue is never lowered, open or closed, and reopening an issue clears its earlier verification.",
+    "Owner, due date and severity change only by an admin or owner, never while a closure is pending; a High/Critical issue is never lowered, open or closed, and reopening an issue moves its earlier closure and verification to its closure history (a proposal only when its verifier signed it off).",
     "Medium/Low issues can be closed by their creator or owner (logged, not blocked), as the matrix allows.",
-    "Reopening and deleting need an admin or owner; open High/Critical issues and issues referenced by an audit finding cannot be deleted."
+    "Reopening and deleting need an admin or owner and a reason of at least 10 characters. Closed issues, High/Critical issues, issues with any recorded work and issues referenced by an audit finding cannot be deleted (BP-001).",
+    "Root cause, tasks and links do not change while a closure waits for its verifier, nor once the issue is closed (BP-001).",
+    "On the Regulated plan a closure may be verified by a Compliance Lead who is neither the owner nor the proposer, whatever their company role; an Owner or Risk Analyst still may. They decide it in My Work when their role does not open this module, where they see only the request and the facts of its record. A Company Admin without the duty decides none of them (BP-003, SOD_MATRIX section 25)."
   ],
   "deletion": [
-    "Delete is a soft delete: the row keeps deleted_ms and the audit trail; any pending closure request is withdrawn. No restore route.",
-    "Blocked for open High/Critical issues and for issues referenced by an audit finding.",
+    "Delete is a soft delete: the row keeps deleted_ms and the audit trail, with the reason. No restore route.",
+    "Blocked for closed issues, High/Critical issues, issues with any recorded work (a status move, a task, a progress note, a root cause or corrective action, or a closure request) and issues referenced by an audit finding.",
     "Closed and removed issues are hard-deleted only by the retention purge (draft 3 years, minimum 1) when platform deletion is switched on with super-admin four-eyes."
   ],
   "notifications": [
@@ -151,7 +154,7 @@
     {
       "event": "issue.status.changed",
       "when": "status move (a finding the issue came from closes or reopens with it: audit.finding.closed / reopened, GAP-023)",
-      "fields": "actor, time, from, to, creator-closer flag"
+      "fields": "actor, time, from, to, creator-closer flag, reason when reopened"
     },
     {
       "event": "issue.closure.proposed / rejected / withdrawn, issue.closed.verified, approval.issue.close.*",
@@ -166,7 +169,7 @@
     {
       "event": "issue.deleted",
       "when": "soft delete",
-      "fields": "actor, time, id, severity"
+      "fields": "actor, time, id, severity, reason"
     },
     {
       "event": "issue.progress.noted",
@@ -253,7 +256,7 @@
         },
         {
           "file": "front-end/src/server/ws/common.ts",
-          "find": "if (mod && !modAllowed(c.a.role, mod) && !readOnly) return err(403, \"Not permitted.\");",
+          "find": "if (mod && !modAllowed(c.a.role, mod) && !readOnly && !leads) return err(403, \"Not permitted.\");",
           "what": "module gate from ROLE_MODS (deny by default)"
         },
         {
@@ -383,15 +386,15 @@
         "billing": "N"
       },
       "notes": {
-        "admin": "A Closed (verified) issue is not locked: it can be edited (not lowered from High/Critical) and reopened, which clears the verification.",
+        "admin": "A Closed issue's title, owner, due date and severity can be edited (never lowered from High/Critical); its root cause, tasks and links cannot. It can be reopened with a reason, which keeps the closure and verification in Earlier closures.",
         "owner": "As Company Admin.",
-        "analyst": "Title, tasks, root cause and links of a Closed issue; cannot reopen it."
+        "analyst": "Title of a Closed issue only; cannot reopen it."
       },
       "sources": [
         {
           "file": "front-end/src/server/ws/issues.ts",
           "find": "const update = wsRoute(h, \"issues\", async (d, r, c) => {",
-          "what": "update has no status check"
+          "what": "title and core fields have no status check"
         }
       ]
     },
@@ -704,7 +707,7 @@
         "billing": "N"
       },
       "notes": {
-        "admin": "Not an open High/Critical issue; not an issue referenced by an audit finding. The row stays (deleted_ms) and a pending closure is withdrawn.",
+        "admin": "Only an Open Medium/Low issue with no work recorded on it and not referenced by an audit finding, with a reason of 10+ characters. The row stays (deleted_ms).",
         "owner": "As Company Admin."
       },
       "sources": [
@@ -888,7 +891,7 @@
         "billing": "N"
       },
       "notes": {
-        "admin": "The earlier verification is cleared (it stays in the audit log), so a High/Critical issue is verified again before it closes.",
+        "admin": "With a reason of 10+ characters. The earlier closure and verification move to Earlier closures on the issue, so a High/Critical issue is verified again before it closes.",
         "owner": "As Company Admin."
       },
       "sources": [
@@ -899,8 +902,8 @@
         },
         {
           "file": "front-end/src/server/ws/issues.ts",
-          "find": "if (was === \"Closed\") { delete x.verification; delete x.closure; }",
-          "what": "verification cleared on reopen"
+          "find": "delete x.verification; delete x.closure; delete x.closedBy;",
+          "what": "after they were copied to the closure history"
         }
       ],
       "extra": true
@@ -1067,8 +1070,8 @@
         },
         {
           "file": "front-end/src/server/ws/issues.ts",
-          "find": "if (was === \"Closed\") { delete x.verification; delete x.closure; }",
-          "what": "reopening clears the earlier verification"
+          "find": "delete x.verification; delete x.closure; delete x.closedBy;",
+          "what": "reopening takes the earlier verification off the issue and keeps it in the closure history"
         }
       ],
       "risk": "M",

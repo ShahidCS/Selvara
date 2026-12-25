@@ -23,7 +23,7 @@
         "period",
         "opened",
         "createdBy / createdById",
-        "populationsFrozen, frozenAt, frozenBy",
+        "populationsFrozen, frozenAt, frozenBy, frozenItems (what was shared when frozen)",
         "closeReason",
         "lastAdvance {from, to, byId}"
       ],
@@ -245,7 +245,9 @@
     "Undo of a stage move is limited to the person who made the move (compared by user id).",
     "Completed engagements lock: every management route answers \"This engagement is complete and locked.\" Accepted findings cannot be declined or re-linked.",
     "Granting auditor access is a single-person decision (no four-eyes) by a Company Admin or Owner; it names one person by user id and expires by itself.",
-    "Firm membership alone grants nothing: an Auditor member who is not assigned to the engagement, even from the lead's firm, gets 404 on every auditor route and sees nothing of it. Assigning or removing an auditor is a single management decision, compared by user id, and recorded."
+    "Firm membership alone grants nothing: an Auditor member who is not assigned to the engagement, even from the lead's firm, gets 404 on every auditor route and sees nothing of it. Assigning or removing an auditor is a single management decision, compared by user id, and recorded.",
+    "Frozen populations also hold the automated checks of a shared control: checks cannot be linked to it or unlinked from it, and an integration whose checks cover it cannot be disconnected, until the engagement is complete. A Pass whose test or evidence stops counting meanwhile is kept and decided when the engagement completes (BP-005, BP-007).",
+    "An auditor sees \"not shared with you\" in place of the id of evidence outside their scope in the controls, the tests and their Activity, and is not told why a Pass is held (BP-007)."
   ],
   "deletion": [
     "There is no delete, archive or restore route for engagements, PBC requests, information requests or findings. Records stay; a completed engagement is locked.",
@@ -352,7 +354,7 @@
     },
     {
       "event": "audit.shared.added / audit.shared.removed",
-      "when": "a control, evidence item or policy shared or unshared",
+      "when": "a control, evidence item or policy shared or unshared; evidence added while populations are frozen ends \"; added after the freeze\"",
       "fields": "actor, time, kind and record id"
     },
     {
@@ -531,7 +533,7 @@
         },
         {
           "file": "front-end/src/server/ws/common.ts",
-          "find": "if (mod && !modAllowed(c.a.role, mod) && !readOnly) return err(403, \"Not permitted.\");",
+          "find": "if (mod && !modAllowed(c.a.role, mod) && !readOnly && !leads) return err(403, \"Not permitted.\");",
           "what": "module gate from ROLE_MODS"
         },
         {
@@ -1254,7 +1256,7 @@
         "billing": "N"
       },
       "notes": {
-        "admin": "Known control, evidence or policy ids, and risk register snapshots (shared only this way, GAP-021); at most 500 per kind; not on a completed engagement. Phase 4c follow-up: evidence submitted for an engagement-level evidence request is shared with that engagement by the same path, recorded with the assignee as actor."
+        "admin": "Known control, evidence or policy ids, and risk register snapshots (shared only this way, GAP-021); at most 500 per kind; not on a completed engagement. Phase 4c follow-up: evidence submitted for an engagement-level evidence request is shared with that engagement by the same path, recorded with the assignee as actor. Once populations are frozen nothing can be withdrawn and nothing added, snapshots included, except evidence an auditor asked for through an evidence request (BP-002)."
       },
       "sources": [
         {
@@ -1375,7 +1377,7 @@
         "billing": "N"
       },
       "notes": {
-        "admin": "Phase 4c follow-up: from the engagement page, for any engagement of the company that is not complete: a title (\"Q3 board minutes\"), the assignee, a due date, instructions and optional expected types (Evidence section 20 rules). The submitted evidence is shared with the engagement (audit.shared.added).",
+        "admin": "Phase 4c follow-up: from the engagement page, for any engagement of the company that is not complete: a title (\"Q3 board minutes\"), the assignee, a due date, instructions and optional expected types (Evidence section 20 rules). The submitted evidence is shared with the engagement (audit.shared.added); after the freeze, only when an auditor asked for it.",
         "owner": "Same as admin.",
         "auditor": "Phase 4c follow-up: only an engagement they are assigned to (as the lead or another assigned auditor) while access is live (another engagement: 404; none live: 403). One open request per assignee, engagement and title; a duplicate of someone else's joins it as a co-requester. No reviewer is named for it: a Company Admin assigns one. When the engagement is no longer live they lose sight of it; it stays for the assignee and the Company Admins, who may cancel it."
       },
@@ -1555,7 +1557,7 @@
         "billing": "N"
       },
       "notes": {
-        "admin": "Locks the controls, evidence and policies shared with the engagement until it is complete: changes and deletions are refused (409, naming the engagement) and each refusal is recorded as audit.populations.change_refused (GAP-025). No unfreeze; completing releases it."
+        "admin": "Locks the controls, evidence and policies shared with the engagement until it is complete, and closes what is shared (the list is stored): changes, deletions, withdrawals and additions are refused (409, naming the engagement) and each refusal is recorded as audit.populations.change_refused (GAP-025, BP-002). Evidence an auditor asked for may still be added and, until accepted, reviewed, and submitted again once returned. Evidence shared before the freeze and not yet reviewed waits until the engagement is complete, so review it first. No unfreeze, and nothing is released by withdrawing it: only completing the engagement does."
       },
       "sources": [
         {

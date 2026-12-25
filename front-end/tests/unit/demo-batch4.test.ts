@@ -11,6 +11,7 @@ import { USERS } from "@/lib/tenantUsers";
 import * as vp from "@/features/vendorportal/services/vendorPortal";
 import { advanceQuestionnaire, answersOf, gateOf, requestSend, setAnswer } from "@/features/questionnaires/services/questionnaires";
 import { decide } from "@/services/sodApprovals";
+import { placeHold, RETENTION } from "@/features/team/services/governance";
 import { CLOSE_WINDOW_MS, closureLeft, decideClosure, requestCancelClose, requestCloseCompany, runClosureDeletion } from "@/services/customers";
 
 /* Security batch 4 in the demonstration build: the same rules as the server (tests/unit/ws-batch4.test.ts, admin-batch4.test.ts).
@@ -63,6 +64,21 @@ describe("demonstration: the send review approves the answers themselves (GAP-05
 
 describe("demonstration: closing a customer (GAP-077)", () => {
   const elevate = (role: string) => { as(role); endElevation("ended"); expect(startElevation(role, "End of contract for a customer", 15, "OPS-77")).toMatchObject({ ok: true }); };
+  it("BP-010: a legal hold refuses the closure when asked for and when approved, and stops the deletion", async () => {
+    const id = "cust-101"; const c = CUSTOMERS[id]; const before = c.status; const kind = RETENTION.find((t) => t.id === "audit")!;
+    const hold = () => { as("admin"); placeHold("audit", "Litigation hold, matter 12"); };
+    try {
+      elevate("super"); const a = await requestCloseCompany(id, "Contract ended on the agreed date", "OPS-80") as { id: string };
+      hold(); elevate("super2");
+      expect(() => decideClosure(a.id, true, "Contract end confirmed with the customer")).toThrow(/under a legal hold \(Audit logs\)/);
+      expect(c.status).toBe(before);
+      delete kind.hold; decideClosure(a.id, true, "Contract end confirmed with the customer"); expect(c.status).toBe("Suspended");
+      hold(); expect(runClosureDeletion(Date.now() + CLOSE_WINDOW_MS + 1000)).toBe(0); expect(c.status).toBe("Suspended");
+      elevate("super"); const x = await requestCancelClose(id, "Customer renewed the contract after all", "OPS-81") as { id: string };
+      elevate("super2"); decideClosure(x.id, true, "Renewal confirmed by finance"); expect(c.status).toBe(before);
+      await expect((async () => requestCloseCompany(id, "Contract ended on the agreed date", "OPS-82"))()).rejects.toThrow(/under a legal hold/);
+    } finally { delete kind.hold; }
+  });
   it("four eyes to close and to cancel; deleted only after 30 days, keeping invoices", async () => {
     const id = Object.keys(CUSTOMERS).find((k) => USERS.some((u) => u.custId === k))!; const c = CUSTOMERS[id];
     const invoices = (c.invoices ?? []).length; const before = c.status;

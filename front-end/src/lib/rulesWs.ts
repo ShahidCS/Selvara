@@ -210,6 +210,14 @@ export function nextDueOf(freq: TestFrequency, fromDay: string): string | undefi
 /** A test's due state on `today`: Overdue past its next-due day, Due on it, else null. */
 export const testDueState = (t: { nextDue?: string }, today: string): "Overdue" | "Due" | null =>
   !t.nextDue ? null : t.nextDue < today ? "Overdue" : t.nextDue === today ? "Due" : null;
+/** BP-004 (owner decision): days past its next-due day for which a manual Pass still counts; after them the test needs data. */
+export const TEST_PASS_GRACE_DAYS = 14;
+/** The last day a manual Pass counts without a new result, or undefined when the test has no next-due day. */
+export const testPassUntil = (t: { nextDue?: string }): string | undefined => (t.nextDue ? addDaysIso(t.nextDue, TEST_PASS_GRACE_DAYS) : undefined);
+/** Whether a manual test's Pass has lapsed on `today`: only a Pass, never a Fail (which stays a Fail) or an integration's test. */
+export const testPassLapsed = (t: { id: string; result: string; nextDue?: string }, today: string): boolean => {
+  const until = testPassUntil(t); return t.result === "Pass" && !isIntegrationTest(t.id) && !!until && until < today;
+};
 export const POPULATION_MAX = 10_000_000;
 /** The population and sample of a manual test: whole numbers, 1 ≤ sample ≤ population. Both or neither; `required` asks for both. */
 export function sampleBlock(population: unknown, sample: unknown, required: boolean): string | null {
@@ -246,6 +254,13 @@ export function decideExceptionBlock(state: ExceptionState, role: string, isRequ
   if (state !== "Pending") return "This request is no longer pending.";
   return roleBlock(role, "approving an exception", "admin", "owner") || (isRequesterOrOwner ? "Segregation of duties: the requester and the control owner cannot approve the exception." : null);
 }
+/** BP-005: the owner of a control never unlinks a check from it (it could be the one that fails it). Unlinking needs a reason too. */
+export const unlinkCheckBlock = (ownsControl: boolean, controlId: string): string | null =>
+  ownsControl ? `Segregation of duties: you own ${controlId}, so another admin must unlink a check from it.` : null;
+/** BP-005: disconnecting an integration takes its checks off every control they cover, so an owner of one of those (`owned`) never does it. */
+export const disconnectOwnerBlock = (owned: readonly string[]): string | null =>
+  owned.length ? `Segregation of duties: you own ${owned.slice(0, 5).join(", ")}${owned.length > 5 ? ` and ${owned.length - 5} more` : ""}, which this integration's checks cover, so another admin must disconnect it.` : null;
+export const UNLINK_CHECK_REASON = "A reason for unlinking the check";
 /** A control's status from its linked tests: any failure fails it, all passing passes it, otherwise it needs evidence. */
 export const statusFromTests = (results: string[]): string | null =>
   !results.length ? null : results.some((r) => r === "Fail") ? "Fail" : results.every((r) => r === "Pass") ? "Pass" : "Needs evidence";
@@ -597,11 +612,35 @@ const FROZEN_LABEL: Record<FrozenKind, string> = { control: "Control", evidence:
  *  or deleted. The lock ends when the engagement is complete. The refusal names the engagement. */
 export const frozenBlock = (kind: FrozenKind, id: string, a: { id: string; name: string }) =>
   `${FROZEN_LABEL[kind]} ${id} is locked: populations are frozen for the engagement ${a.id} ${a.name}, which shares it with the auditor. It can change again once that engagement is complete.`;
-/** The engagement (not complete, populations frozen) that holds this record, by the lists it shares (`shared.controls|evidence|policies`). */
-export function frozenBy<A extends { id: string; name: string; stage: string; populationsFrozen?: boolean; shared?: Partial<Record<"controls" | "evidence" | "policies", string[]>> }>(audits: readonly A[], kind: FrozenKind, id: string): A | null {
+type FrozenLists = Partial<Record<"controls" | "evidence" | "policies", string[]>>;
+/** BP-002: what an engagement shared when its populations were frozen, by id (missing on engagements frozen before it was stored). */
+export type FrozenItems = Record<"controls" | "evidence" | "policies" | "snapshots", string[]>;
+type FrozenEngagement = { id: string; name: string; stage: string; populationsFrozen?: boolean; shared?: FrozenLists; frozenItems?: FrozenLists };
+/** The engagement (not complete, populations frozen) that holds this record: by the list stored when it was frozen (`frozenItems`) or by what
+ *  it shares now (`shared`), so an engagement frozen before the list was stored, and evidence added after the freeze, are locked too. */
+export function frozenBy<A extends FrozenEngagement>(audits: readonly A[], kind: FrozenKind, id: string): A | null {
   const list = kind === "control" ? "controls" : kind === "evidence" ? "evidence" : "policies";
-  return audits.find((a) => a.populationsFrozen && a.stage !== "Complete" && (a.shared?.[list] ?? []).includes(id)) ?? null;
+  return audits.find((a) => a.populationsFrozen && a.stage !== "Complete" && ((a.frozenItems?.[list] ?? []).includes(id) || (a.shared?.[list] ?? []).includes(id))) ?? null;
 }
+/** BP-002: evidence added after the freeze was never sampled, so until it is accepted it may be reviewed, and submitted again for its request
+ *  once returned; nothing else about it changes. This is the engagement it was added to, or null: also when another engagement froze it, or
+ *  when the engagement was frozen before the list was stored (what came later cannot be told apart, so all of it stays locked). */
+export function openAfterFreeze<A extends FrozenEngagement>(audits: readonly A[], evidenceId: string, reviewStatus: string | undefined): A | null {
+  const by = audits.filter((a) => frozenBy([a], "evidence", evidenceId));
+  return reviewStatus !== "Accepted" && by.every((a) => a.frozenItems && !(a.frozenItems.evidence ?? []).includes(evidenceId)) ? by[0] ?? null : null;
+}
+/** BP-002 (proposed, docs/architecture/DECISIONS.md): once populations are frozen, what the engagement shares is closed until it is complete: nothing is withdrawn and
+ *  management adds nothing (risk register snapshots included). The one exception is evidence an auditor asked for through an evidence request
+ *  (`asked`). Null when the change may go ahead. */
+export function frozenShareBlock(a: { id: string; name: string; stage: string; populationsFrozen?: boolean }, kind: FrozenKind | "snapshot", id: string, on: boolean, asked = false): string | null {
+  if (!a.populationsFrozen || a.stage === "Complete" || (on && kind === "evidence" && asked)) return null;
+  const what = kind === "snapshot" ? "Risk register snapshot" : FROZEN_LABEL[kind];
+  return `${what} ${id} cannot be ${on ? "shared with" : "withdrawn from"} the engagement ${a.id} ${a.name}: its populations are frozen, so what it shares stays as it is until it is complete.${on && kind === "evidence" ? " Only evidence an auditor asked for through an evidence request can still be added." : ""}`;
+}
+/** BP-002: how the audit log marks evidence shared after the freeze. */
+export const ADDED_AFTER_FREEZE = "; added after the freeze";
+/** BP-002: how the audit log marks a decision on that evidence, or a new submission of it, while the populations are frozen. */
+export const changedAfterFreeze = (a: { id: string; name: string }) => `; added after the freeze of ${a.id} ${a.name}`;
 
 /* ---------- issues (group 3) ---------- */
 export const ISSUE_SEVERITIES = ["Critical", "High", "Medium", "Low"] as const;
@@ -616,11 +655,34 @@ export function issueDueText(due: string, today: string): string {
   const d = Math.round((Date.parse(due + "T00:00:00Z") - Date.parse(today + "T00:00:00Z")) / 86400_000);
   return d < 0 ? `Overdue ${-d}d` : d === 0 ? "Due today" : `Due ${d}d`;
 }
-export function issueDeleteBlock(p: { sev: string; status: string; referenced: boolean; role: string }): string | null {
-  if (isHighSeverity(p.sev) && p.status !== "Closed") return "High/Critical issues cannot be deleted; close them through verification.";
+/** BP-001: what an issue keeps of its work. Fields are absent on older issues. */
+export interface IssueWork { status: string; progressed?: boolean; tasks?: unknown[]; notes?: unknown[]; closure?: unknown; verification?: unknown; closures?: unknown[]; rootCause?: string; corrective?: string }
+/** BP-001: whether work was ever recorded on an issue: a status move, a task, a progress note, a root cause or corrective action, or a closure
+ *  request (whatever became of it). Such an issue is a record and is never deleted. */
+export const issueHasWork = (x: IssueWork): boolean => x.status !== "Open" || !!x.progressed || !!x.closure || !!x.verification || !!x.rootCause || !!x.corrective
+  || [x.tasks, x.notes, x.closures].some((l) => !!l?.length);
+/** BP-001: the proposal that goes with a closure in the closure history. Only the one its verifier signed off: a rejected, withdrawn or expired
+ *  proposal also stays on the issue, but the issue was not closed on it (its outcome is in the audit log). */
+export const closureSignedOff = <C extends { approvalId: string }>(x: { closure?: C; verification?: { approvalId: string } }): C | undefined =>
+  (x.closure && x.closure.approvalId === x.verification?.approvalId ? x.closure : undefined);
+/** The audit actions that show the same for an issue written before `progressed` was kept on it. */
+export const ISSUE_WORK_ACTION = /^issue\.(status\.|closure\.|closed\.|task\.|progress\.|rca\.)/;
+export const ISSUE_CLOSED_DELETE_BLOCK = "A closed issue is never deleted: it stays on the record.";
+export const ISSUE_WORK_DELETE_BLOCK = "Work was recorded on this issue (progress, tasks or a closure request), so it cannot be deleted. Close it instead.";
+/** Only an issue raised in error, with nothing recorded on it, is deleted (with a reason: issueReasonBlock). */
+export function issueDeleteBlock(p: { sev: string; status: string; worked: boolean; referenced: boolean; role: string }): string | null {
+  if (p.status === "Closed") return ISSUE_CLOSED_DELETE_BLOCK;
+  if (isHighSeverity(p.sev)) return "High/Critical issues cannot be deleted; close them through verification.";
+  if (p.worked) return ISSUE_WORK_DELETE_BLOCK;
   if (p.referenced) return "An audit finding references this issue.";
   return roleBlock(p.role, "deleting an issue", "admin", "owner");
 }
+/** Deleting an issue and reopening a closed one need a reason (at least 10 characters). */
+export const issueReasonBlock = (what: "deleting" | "reopening", reason: string): string | null => (reason.trim().length < 10 ? `Give a reason of at least 10 characters for ${what} this issue.` : null);
+/** BP-001: root cause, tasks and links are what the verifier signs off, so they do not change while a closure waits or once the issue is closed. */
+export const issueContentBlock = (status: string, closurePending: boolean): string | null =>
+  status === "Closed" ? "This issue is closed: its root cause, tasks and links no longer change. Reopen it with a reason, or raise a new issue."
+    : closurePending ? "A closure is awaiting verification: root cause, tasks and links cannot change until it is decided or withdrawn." : null;
 
 /* ---------- reports (group 3) ---------- */
 export const REPORT_FREQS = ["Weekly", "Monthly", "Quarterly", "Bi-annually", "Yearly", "Custom", "On demand"] as const;
@@ -715,7 +777,7 @@ export const assistantDecideBlock = (role: string, what: string): string | null 
 /** The four-eyes kinds of the workspace's own approval tables, with the module that decides each: My Work lists a pending one to anyone who
  *  opens that module and may decide it now (server/ws/insight.ts; the demonstration's lib/approvalsWaiting.ts reads the same list). */
 export const FOUR_EYES_DECIDED_IN: Readonly<Record<string, string>> = {
-  "risk.board-evidence": "risk", "risk.import": "risk", "issue.close": "issues", "report.distribution": "reports", "evidence.delete": "evidence", "control.exception": "controls",
+  "risk.board-evidence": "risk", "risk.import": "risk", "risk.acceptance.second": "risk", "risk.owner-acceptance": "risk", "issue.close": "issues", "report.distribution": "reports", "evidence.delete": "evidence", "control.exception": "controls",
   "policy.emergency": "policies", "mfa-reset-member": "people", offboard: "people", "access-request": "access",
 };
 /** Where such a request opens in My Work: its record's page when its subject is a record, else its module. */
@@ -743,3 +805,36 @@ export function aiObligationsRaised(from: { cls?: string; tier?: string }, to: {
 }
 /** GAP-044: why an Approved system went back to In review on a confirmed classification (its audit entry and the owner's notice). */
 export const aiReviewAgain = (from: string, to: string) => `the confirmed EU AI Act class ${to} asks more than ${from || "the earlier classification"}; the system is back in review`;
+
+/** BP-009: what the assessment and bias rules read of an AI system. */
+export interface AiAssessed { status?: string; euClass?: string; tier?: string; fria?: { status?: string; review?: string; summary?: string }; bias?: { status?: string; result?: string } }
+const AI_REASON_MIN = 10;
+const reasoned = (v: string | undefined) => String(v ?? "").trim().length >= AI_REASON_MIN;
+/** A system with the high-risk obligations: by its class in force, or by a High tier (also before it is classified). */
+export const aiHighRisk = (a: AiAssessed): boolean => a.euClass === "High-risk" || a.euClass === "Prohibited" || a.tier === "High";
+/** Why the impact assessment cannot be submitted or approved: it is Complete, or Not required with a written reason (its summary) on a system
+ *  that is not high-risk. */
+export function aiAssessmentBlock(a: AiAssessed): string | null {
+  const st = a.fria?.status || "Not started";
+  if (st === "Complete") return null;
+  if (st !== "Not required") return `Only a finished impact assessment can be submitted: this one is recorded as ${st}. Record it as Complete first.`;
+  if (aiHighRisk(a)) return "A high-risk system needs a Complete impact assessment: Not required does not apply to it.";
+  return reasoned(a.fria?.summary) ? null : `Write why no impact assessment is required, in at least ${AI_REASON_MIN} characters.`;
+}
+/** Why the review of a system cannot be completed on its assessment and bias results. */
+export function aiReviewEvidenceBlock(a: AiAssessed): string | null {
+  const high = aiHighRisk(a); const bias = a.bias?.status;
+  if (high && a.fria?.review !== "Approved") return "A high-risk system needs an approved impact assessment first.";
+  if (high && a.fria?.status !== "Complete") return `A high-risk system needs a Complete impact assessment: the approved one is recorded as ${a.fria?.status || "Not started"}. Start a new version.`;
+  if (bias === "Issues found") return "The last bias test found issues. Log a passing test first.";
+  if (!high || bias === "Passed") return null;
+  if (bias !== "Not applicable") return "A high-risk system needs a bias result first: Passed, or Not applicable with a written reason.";
+  return reasoned(a.bias?.result) ? null : `Write why a bias test does not apply, in at least ${AI_REASON_MIN} characters (Bias tab).`;
+}
+/** Why an Approved system needs a new review: it no longer meets (or, approved before these rules, never met) them. Its status is not changed. */
+export const aiNeedsReview = (a: AiAssessed): string | null => (a.status === "Approved" ? aiReviewEvidenceBlock(a) : null);
+/** The obligations read from the assessment and the bias result: never Met on an unfinished one. */
+export const aiAssessmentObligation = (a: AiAssessed): "Met" | "Partial" | "Missing" =>
+  (!a.fria?.review || a.fria.review === "None" ? "Missing" : a.fria.review === "Approved" && !aiAssessmentBlock(a) ? "Met" : "Partial");
+export const aiBiasObligation = (a: AiAssessed): "Met" | "Partial" | "Missing" =>
+  (a.bias?.status === "Passed" || (a.bias?.status === "Not applicable" && reasoned(a.bias.result)) ? "Met" : a.bias?.status === "Issues found" ? "Partial" : "Missing");

@@ -12,7 +12,7 @@ import { UpstreamError } from "./errors";
 import { guardStandIn, holding } from "./connGuard";
 import type { AuditRow, Store } from "./types";
 import { MemoryWsStore, WsConflict, WsRefused } from "./ws/store";
-import { resolveRetention } from "@/lib/retention";
+import { heldKinds, resolveRetention } from "@/lib/retention";
 import { PLATFORM_DECISION, type PlatStore } from "./platstore";
 import { NOT_ON, PURGE_SYSTEM, purgeState, type PurgeReport } from "./purge";
 import type { MemoryStore } from "./memory";
@@ -20,6 +20,7 @@ import { CANCEL_CLOSE_KIND, CLOSE_SYSTEM, CLOSURE_REC, EXPORT_WINDOW_MS, memoryA
 import { chainCheckOf, isoUtc } from "./ws/store";
 import { SWEEP_MAX } from "./expiry";
 import type { ChainCheck, ChainHead, ExpectedHead } from "@/lib/auditHead";
+import { lastRunsOf, type LastRuns, type SchedulerRun } from "@/lib/schedulerRun";
 import { lineReason, type CheckpointHead, type CheckpointLineResult, type CheckpointReason } from "@/lib/auditCheckpoint";
 
 /** Phase 4a (migration 0039): the keyed hash an elevation is bound to, from the asking session's own hash (never the session id). */
@@ -134,6 +135,9 @@ export interface Platform {
   closingAccess(userId: string, at: number): Promise<import("./closure").ClosingAccess[]>;
   /** GAP-077 (0022 close_company_delete): the deletion of a company whose export window ended, as the purge job (no person). */
   deleteClosedCompany(tenantId: string, at: number): Promise<import("./closure").CloseDeletion>;
+  /** BP-010 (0047 platform_company_holds): the companies with a legal hold and the kinds of record held (never the reason). Platform staff.
+   *  `q`: inside a platform decision's own transaction, by the person deciding. */
+  companyHolds(userId: string, q?: Tx | null): Promise<Map<string, string[]>>;
   /** LOG-05 (0023 audit_checkpoint_heads): every chain's head, platform first, as the purge job (no person). */
   checkpointHeads(at: number): Promise<CheckpointHead[]>;
   /** WS4 (0027 evidence_request_tenants): the active companies with evidence requests waiting for their assignee, for the reminder job (as the
@@ -143,6 +147,10 @@ export interface Platform {
   schedulerTenants(): Promise<string[]>;
   /** The scheduler (0036 scheduler_log): a run (`system.job.run`) or a failure (`system.job.failed`) in the platform's log, written by System. */
   jobLog(action: "system.job.run" | "system.job.failed", target: string, at: number): Promise<void>;
+  /** BP-011 (0047 scheduler_record_run, scheduler_last_run): the scheduler's last completed run and the last one that had the daily jobs, kept
+   *  by the scheduled jobs only. Null for one that never completed. */
+  recordRun(run: SchedulerRun): Promise<void>;
+  lastRuns(): Promise<LastRuns>;
   /** LOG-05 (0023 platform_audit_checkpoint_check): a verified checkpoint's lines against the chains now. Platform staff. */
   checkCheckpoint(userId: string, heads: CheckpointHead[]): Promise<CheckpointLineResult[]>;
   /** Decision 4 (0034 platform_assist_requests): the people decisions waiting for platform staff in every company, oldest first. Super admins. */
@@ -340,6 +348,13 @@ export class PgPlatform implements Platform {
   async jobLog(action: "system.job.run" | "system.job.failed", target: string, at: number) {
     await this.db.tx({ tenantId: null, userId: null, platform: true, system: "retention-purge" }, async (q) => { await q.query("select public.scheduler_log($1, $2, $3)", [action, target.slice(0, 1000), at]); });
   }
+  async recordRun(run: SchedulerRun) {
+    await this.db.tx({ tenantId: null, userId: null, platform: true, system: "retention-purge" }, async (q) => { await q.query("select public.scheduler_record_run($1::jsonb)", [JSON.stringify(run)]); });
+  }
+  async lastRuns() {
+    const r = await this.db.tx({ tenantId: null, userId: null, platform: true, system: "retention-purge" }, (q) => q.query<{ r: unknown }>("select public.scheduler_last_run() as r"));
+    return lastRunsOf(r[0]?.r);
+  }
   async evidenceRequestTenants() {
     return this.db.tx({ tenantId: null, userId: null, platform: true, system: "retention-purge" }, async (q) => {
       const r = await q.query<{ t: string[] | null }>("select public.evidence_request_tenants() as t");
@@ -378,6 +393,10 @@ export class PgPlatform implements Platform {
   }
   async cancelCompanyClose(q: Tx | null, _deciderId: string, tenantId: string, approvalId: string) {
     const r = await q!.query<{ back: string }>("select public.platform_cancel_company_close($1, $2) as back", [tenantId, approvalId]); return String(r[0].back);
+  }
+  async companyHolds(userId: string, q?: Tx | null) {
+    const read = (x: Tx) => x.query<{ tenant_id: string; kinds: string[] }>("select tenant_id, kinds from public.platform_company_holds()");
+    return new Map((await (q ? read(q) : this.tx(userId, read))).map((x) => [String(x.tenant_id), x.kinds.map(String)]));
   }
   async closingAccess(userId: string) {
     const r = await this.db.tx({ tenantId: null, userId }, (q) => q.query("select * from public.closing_company_access($1)", [userId]));
@@ -438,6 +457,7 @@ export class MemoryPlatform implements Platform {
     guardStandIn(this, "plat", {
       closeCompany: (_q: Tx | null, deciderId: string) => [null, deciderId],
       cancelCompanyClose: (_q: Tx | null, deciderId: string) => [null, deciderId],
+      companyHolds: (userId: string) => [null, userId],
     });
   }
   private async person(id: string) { return (await this.store.profileById(id))?.person ?? ""; }
@@ -617,6 +637,9 @@ export class MemoryPlatform implements Platform {
   async jobLog(action: "system.job.run" | "system.job.failed", target: string, at: number) {
     await this.store.audit({ at, actor: "System", actorId: null, tenantId: null, action, target: target.slice(0, 1000), cat: "System", space: "admin", ip: "system" });
   }
+  private jobRuns: LastRuns = { last: null, daily: null };
+  async recordRun(run: SchedulerRun) { this.jobRuns = { last: structuredClone(run), daily: run.daily ? structuredClone(run) : this.jobRuns.daily }; }
+  async lastRuns() { return lastRunsOf(structuredClone(this.jobRuns)); }
   async evidenceRequestTenants() { // as 0027: active companies with a request waiting for its assignee
     const rows = this.ws instanceof MemoryWsStore ? [...this.ws.rows.values()] : [];
     const ids = new Set(rows.filter((r) => r.kind === "evidence-request" && !r.deleted && ["Open", "Rejected"].includes(String((r.data as { status?: unknown }).status))).map((r) => r.tenantId));
@@ -697,6 +720,9 @@ export class MemoryPlatform implements Platform {
     if (c.status === "Suspended") c.status = back;
     await this.store.audit({ at, actor: "Platform", actorId: null, tenantId, action: "tenant.closure_cancelled", target: `${c.ref}: closure cancelled; status ${back}`, cat: "Access", space: "ws", ip: "database" });
     return back;
+  }
+  async companyHolds() { // as 0047
+    return new Map([...this.dir.companies.keys()].map((id): [string, string[]] => [id, heldKinds(this.dir.retention.get(id)).sort()]).filter(([, k]) => k.length > 0));
   }
   async closingAccess(userId: string, at: number) {
     if (!this.pstore) return [];

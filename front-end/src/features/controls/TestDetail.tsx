@@ -3,7 +3,7 @@ import { useState } from "react";
 import { DATA } from "@/lib/data";
 import { API_ON } from "@/lib/rbac";
 import { Segmented } from "@/components/ui";
-import { evidenceExpired, INTEGRATION_DEACTIVATE_BLOCK, INTEGRATION_RESULT_BLOCK, isIntegrationTest, TEST_FREQUENCIES, TEST_RESULTS, testDueState } from "@/lib/rulesWs";
+import { evidenceExpired, INTEGRATION_DEACTIVATE_BLOCK, INTEGRATION_RESULT_BLOCK, isIntegrationTest, TEST_FREQUENCIES, TEST_PASS_GRACE_DAYS, TEST_RESULTS, testDueState, testPassUntil } from "@/lib/rulesWs";
 import { Chip, SelectList } from "@/components/ui";
 import { iAm } from "@/lib/grcSod";
 import { bumpData, useApp, useData } from "@/lib/store";
@@ -66,7 +66,7 @@ export function TestDetail({ id }: { id: string }) {
           </div>
           <aside className="rec-side">
             <div className="card"><div className="c-head"><h2>Details</h2></div><div className="c-body">
-              <dl className="meta-grid"><dt>Latest result</dt><dd>{testChip(t.result)}</dd><dt>Frequency</dt><dd>{t.cadence}</dd>{t.nextDue ? <><dt>Next due</dt><dd>{t.nextDue}{(() => { const st = testDueState(t, todayIso()); return st ? <> <Chip cls={st === "Overdue" ? "bad" : "warn"} icon="clock">{st}</Chip></> : null; })()}</dd></> : null}{t.population ? <><dt>Sample</dt><dd>{t.sample} of {t.population}</dd></> : null}{t.evidenceId ? <><dt>Evidence</dt><dd>{t.evidenceId}</dd></> : null}{t.signedOff ? <><dt>Signed off by</dt><dd>{t.signedOff.name}</dd></> : null}<dt>Result recorded</dt><dd><When at={t.last} /></dd><dt>Last evaluated</dt><dd><When at={t.evaluated} empty="Not since the result" /></dd><dt>Source</dt><dd>{t.source}</dd></dl>
+              <dl className="meta-grid"><dt>Latest result</dt><dd>{testChip(t.result)}</dd><dt>Frequency</dt><dd>{t.cadence}</dd>{t.nextDue ? <><dt>Next due</dt><dd>{t.nextDue}{(() => { const st = testDueState(t, todayIso()); return st ? <> <Chip cls={st === "Overdue" ? "bad" : "warn"} icon="clock">{st}</Chip></> : null; })()}</dd></> : null}{API_ON && t.nextDue && t.result === "Pass" ? <><dt>Pass counts until</dt><dd>{testPassUntil(t)}</dd></> : null}{t.population ? <><dt>Sample</dt><dd>{t.sample} of {t.population}</dd></> : null}{t.evidenceId ? <><dt>Evidence</dt><dd>{t.evidenceId}</dd></> : null}{t.signedOff ? <><dt>Signed off by</dt><dd>{t.signedOff.name}</dd></> : null}<dt>Result recorded</dt><dd><When at={t.last} /></dd><dt>Last evaluated</dt><dd><When at={t.evaluated} empty="Not since the result" /></dd><dt>Source</dt><dd>{t.source}</dd></dl>
             </div></div>
             <div className="card"><div className="c-head"><h2>Controls this test supports</h2></div><div className="c-body">
               <div className="btngrp">{t.controls.map((c: string) => <button key={c} className="fchip" onClick={() => go(`/ws/controls/${encodeURIComponent(c)}`)}><Icon name="controls" />{c}</button>)}</div>
@@ -149,7 +149,7 @@ function FrequencyForm({ id, current, close }: { id: string; current: string; cl
   return (
     <>
       <div className="field"><label htmlFor="tf-f">Frequency</label><SelectList className="select" id="tf-f" data-focus value={f} onChange={(e) => { setF(e.target.value); setErr(""); }}>{TEST_FREQUENCIES.map((x) => <option key={x}>{x}</option>)}</SelectList>
-        <p className="field help">The next-due day counts from the latest result. The owners of the controls it covers are told 7 days before and on the day; 7 days late it is Overdue and the admins are told too.</p></div>
+        <p className="field help">The next-due day counts from the latest result. The owners of the controls it covers are told 7 days before and on the day; 7 days late it is Overdue and the admins are told too. More than {TEST_PASS_GRACE_DAYS} days late, a Pass stops counting and the test needs data.</p></div>
       <p className="field help errmsg" role="alert" style={{ display: err ? "flex" : "none" }}><Icon name="alert" /><span>{err}</span></p>
       <div className="btngrp" style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 12 }}>
         <button className="btn btn-secondary" onClick={close}>Cancel</button>

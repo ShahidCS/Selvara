@@ -88,7 +88,7 @@ stateDiagram-v2
 2. **Company Admin** enters the identifiers → Selvara makes one small read to test them → on success an integration.connect request is created (24 hours).
 3. **Another Company Admin** approves with a reason → the provider tenant is bound to this company (one company at a time) → the connection is Connected.
 4. **Company Admin** (or System, once a day when an admin opens the page) syncs → accounts, checks and discovered applications are recorded; a failure that changes health notifies every admin.
-5. **Company Admin** links an automated check to a control, or disconnects with a reason → audited; on disconnect the key and data are erased.
+5. **Company Admin** links an automated check to a control, unlinks one from a control they do not own (with a reason), or disconnects with a reason (not the owner of a control its checks cover) → audited; on disconnect the key and data are erased.
 
 ## 5. Permissions
 
@@ -110,7 +110,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | Download / export | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Export in the table toolbar (phase 3c-1): built by the server from the module's list, a fresh code from an authenticator app or a passkey first (the company's step-up setting; on by default), audited data.exported. Connections: id, connector, type, connection, status, health, connected, last sync, requested by and approved by (names). Never the configuration, the public key, the external id or the matched accounts. |
 | Archive | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Restore | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Soft delete | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Disconnect with a reason of 10+ characters: kept as Disconnected; key, binding, account list and automated tests removed; pending approval withdrawn. |
+| Soft delete | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Disconnect with a reason of 10+ characters, by an admin who owns none of the controls its checks cover, and not while an engagement holds one of them frozen: kept as Disconnected; key, binding, account list and automated tests removed; pending approval withdrawn. |
 | Hard delete | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Change owner | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Bulk import | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
@@ -126,9 +126,9 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 
 - Connecting is four-eyes: the admin who requested it (after a passing test) cannot approve; one approval with a reason of 10+ characters within 24 hours (approvalBlock, and the database trigger on votes).
 - Only company admins can open the module, so only they can decide; owners and other roles are refused by the module gate.
-- Disconnecting, syncing and linking a check to a control are single-admin by design (safe direction or evidence mapping) and audited.
+- Syncing and linking a check to a control are single-admin by design and audited. Unlinking a check needs a reason of 10+ characters and an admin who does not own the control. Disconnecting needs a reason of 10+ characters and an admin who owns none of the controls its checks cover. Linking, unlinking and disconnecting are refused while an engagement holds a covered control frozen, until that engagement is complete. (BP-005)
 - A provider organisation or AWS role can be bound to only one Selvara company at a time.
-- Automated tests are recorded by System and cannot be overwritten by hand in Controls.
+- Automated tests are recorded by System and cannot be overwritten by hand in Controls. A check that evaluated nothing, or whose list was refused or read only in part, shows Needs data, never Pass; a failure it found stays a Fail. The leavers check needs data while nobody has left (BP-008).
 
 ## 7. Delete and retention
 
@@ -155,7 +155,7 @@ Every entry is written to the company's (or, in the Admin Console, the platform'
 | integration.synced / integration.sync_failed / integrations.synced / test.result.recorded | a sync runs (actor System for daily syncs) | actor, connection, counts or error |
 | ai.shadow.discovered / vendor.apps.discovered | a sync finds AI apps or vendor apps | System, counts |
 | integration.disconnected / test.deactivated | an admin disconnects | actor, connection, reason, IP &lt;IP&gt; |
-| test.control.linked / test.control.unlinked | an admin links or unlinks a check | actor, test id, control id, IP &lt;IP&gt; |
+| test.control.linked / test.control.unlinked | an admin links a check, or unlinks one with a reason | actor, test id, control id, IP &lt;IP&gt; |
 
 ## 10. Edge cases
 
@@ -175,7 +175,7 @@ A Company Admin starts it and runs the connection test; another Company Admin mu
 
 **Who can disconnect, sync or link checks?**
 
-Any Company Admin, alone: disconnect needs a reason of 10+ characters and erases the key and the account data; sync is limited to once per 5 minutes per connection; linking a check to a control is audited.
+Any Company Admin may sync (once per 5 minutes per connection) and link a check. Unlinking a check: an admin who does not own the control, with a reason of 10+ characters. Disconnecting: an admin who owns none of the controls its checks cover, with a reason of 10+ characters; it erases the key and the account data and removes the checks. Linking, unlinking and disconnecting are refused while an engagement holds a covered control frozen, until that engagement is complete.
 
 **What credentials are kept and where?**
 

@@ -363,3 +363,19 @@ describe("the Controls bulk action and the control route (WS4, 4b)", () => {
     expect((await call("POST", "ws/bulk/controls.request-evidence", { ids: [c2], ...params }, t.priya.cookie)).status).toBe(403); // no Controls
   });
 });
+
+describe("submitting again replaces evidence a Pass rests on (BP-007)", () => {
+  it("evidence returned, then accepted, then submitted again: the Pass that named it needs data and the control follows", async () => {
+    const t = await team(); const ctl = await control(t.jordan, t.owen);
+    const a = body<{ id: string }>(await ask(t.jordan, t.priya, ctl)).id;
+    await upload(t.priya, a, "review.pdf", pdf(1)); const ev = body<{ evidenceId: string }>(await submit(t.priya, a)).evidenceId;
+    expect((await review(t.jordan, ev, "Rejected", "The reviewer list is missing")).status).toBe(200);
+    expect((await review(t.jordan, ev, "Accepted")).status).toBe(200); // the reviewer changed their mind; the request stays returned
+    const test = body<{ id: string }>(await call("POST", "ws/tests", { name: "Access review done", control: ctl }, t.jordan.cookie)).id;
+    expect((await call("POST", `ws/tests/${test}/result`, { result: "Pass", note: "Checked the signed record", evidenceId: ev }, t.ana.cookie)).status).toBe(200);
+    const view = async () => body<{ tests: { id: string; result: string }[]; controls: { id: string; status: string }[] }>(await call("GET", "ws/data/controls", {}, t.jordan.cookie));
+    expect((await view()).controls.find((x) => x.id === ctl)!.status).toBe("Pass");
+    await upload(t.priya, a, "review-2.pdf", pdf(2)); expect((await submit(t.priya, a)).status).toBe(200);
+    const v = await view(); expect([v.tests.find((x) => x.id === test)!.result, v.controls.find((x) => x.id === ctl)!.status]).toEqual(["Needs data", "Needs evidence"]);
+  });
+});

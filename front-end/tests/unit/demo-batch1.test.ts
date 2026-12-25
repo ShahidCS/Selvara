@@ -5,8 +5,9 @@ import { DATA } from "@/lib/data";
 import { WS_AUDIT } from "@/lib/audit";
 import { approvals } from "@/lib/approvals";
 import { confirmStepUp, exportTable, resetExportDemo, stepUpOptions } from "@/services/exports";
-import { createEvidence, decideDelete, deleteRetention, evInit, requestDelete, reviewEvidence, updateEvidence } from "@/features/evidence/services/evidence";
-import { setControlStatus, whyCannotSetStatus, whyCannotSetStatusTo } from "@/features/controls/services/controls";
+import { addAttachment, createEvidence, createVersion, decideDelete, deleteRetention, evInit, removeAttachment, requestDelete, reviewEvidence, updateEvidence } from "@/features/evidence/services/evidence";
+import { advanceStage, freezePopulations, setShared } from "@/services/audits";
+import { createControl, setControlStatus, whyCannotSetStatus, whyCannotSetStatusTo } from "@/features/controls/services/controls";
 import "@/features/team/services/governance"; // registers the retention period the evidence rules read
 
 /* Security batch 1 in the demonstration build: the same rules as the server (tests/unit/ws-batch1.test.ts). Synthetic data only. */
@@ -74,5 +75,35 @@ describe("demonstration: a manual Pass needs evidence accepted by someone other 
     expect(whyCannotSetStatusTo(c, "Pass")).toBeNull();
     expect(await setControlStatus(c.id, "Pass", "Policy approved by the board")).toBe(true);
     expect(logged("control.status.changed").at(-1)!.target).toBe(`${c.id}: Fail → Pass by Owen Hart: Policy approved by the board; evidence ${id} accepted by Casey Morgan`);
+  });
+});
+
+describe("demonstration: a hand-set Pass falls when its evidence is changed or deleted (BP-007)", () => {
+  /** A new control of Owen's, set to Pass on `n` items collected by Jordan and accepted by Casey. */
+  async function passed(n: number) {
+    appStore.set({ role: "admin" }); const { id: c } = await createControl({ title: "Board minutes are kept", domain: "Governance", owner: "Owen Hart" }) as { id: string }; const ids: string[] = [];
+    for (let i = 0; i < n; i++) {
+      appStore.set({ role: "admin" }); const { id } = await createEvidence({ name: `Minutes ${i}`, type: "PDF", note: "", controls: [c] }); await addAttachment(id, "minutes.pdf");
+      appStore.set({ role: "admin2" }); await reviewEvidence(id, "Accepted", ""); ids.push(id);
+    }
+    appStore.set({ role: "owner" }); await setControlStatus(c, "Pass", "Policy approved by the board"); appStore.set({ role: "admin" });
+    return { c, ev: ids[0], status: () => DATA.controls.find((x) => x.id === c)!.status };
+  }
+  const input = { name: "Minutes", type: "PDF", note: "" };
+  const paths: [string, (ev: string) => Promise<unknown>][] = [
+    ["edited", (ev) => updateEvidence(ev, input)], ["unlinked", (ev) => updateEvidence(ev, { ...input, controls: [] })], ["versioned", (ev) => createVersion(ev, "Corrected minutes")],
+    ["given a file", (ev) => addAttachment(ev, "annex.pdf")], ["left without a file", (ev) => removeAttachment(ev, 0, "This is the wrong file")],
+    ["deleted", async (ev) => { await requestDelete(ev, "Exported the wrong company's records", "error"); appStore.set({ role: "admin2" }); await decideDelete(ev, "approve", "Checked the export"); }],
+  ];
+  it.each(paths)("%s: Needs evidence, or still Pass on other independent evidence", async (_n, act) => {
+    const one = await passed(1); expect(one.status()).toBe("Pass"); await act(one.ev); expect(one.status()).toBe("Needs evidence");
+    expect(logged("control.status.changed").at(-1)!.target).toMatch(new RegExp(`^${one.c}: Pass → Needs evidence by System: evidence ${one.ev} `));
+    const two = await passed(2); await act(two.ev); expect(two.status()).toBe("Pass");
+  });
+  it("a control an engagement holds frozen keeps its Pass until the engagement completes", async () => {
+    const { c, ev, status } = await passed(1); const a = DATA.audits.find((x) => x.id === "AUD-05")!;
+    await setShared(a.id, "controls", c, true); await freezePopulations(a.id);
+    await createVersion(ev, "Corrected minutes"); expect(status()).toBe("Pass"); expect(logged("control.status.held")).toHaveLength(1);
+    await advanceStage(a.id, "Closing with the report delivered"); expect(status()).toBe("Needs evidence");
   });
 });

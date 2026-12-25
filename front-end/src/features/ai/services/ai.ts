@@ -15,7 +15,7 @@ import {
   aiCanManage, aiFind, aiForbidden, aiInit, todayGB,
 } from "@/features/ai/lib/ai";
 import { riskNorm } from "@/lib/risk";
-import { aiObligationsRaised } from "@/lib/rulesWs";
+import { aiAssessmentBlock, aiAssessmentObligation, aiBiasObligation, aiObligationsRaised, aiReviewEvidenceBlock } from "@/lib/rulesWs";
 import { viaApi } from "@/services/http";
 import { wsPost } from "@/services/ws";
 import { nextId } from "@/services/audits";
@@ -57,6 +57,13 @@ registerApprovalHandler("ai.archive", {
   },
   closed: (ap) => { const a = aiFind(payloadStr(ap, "id")); if (a) delete a.archivePending; },
 });
+/** BP-009: the demonstration's obligations follow the recorded assessment and bias result, as the server derives them. */
+function syncObligations(a: any) {
+  for (const o of (a.obligations ?? []) as [string, string][]) {
+    if (o[0].startsWith("Risk management system")) o[1] = aiAssessmentObligation(a);
+    else if (o[0].startsWith("Data governance")) o[1] = aiBiasObligation(a);
+  }
+}
 const isFail = (g: any): g is { ok: false; msg: string } => g.ok === false;
 
 export interface RegisterInput { name: string; surface: string; tier: string; model: string; provider: string; purpose: string; data: string; autonomy: string; users: string; owner: string; ownerId?: string }
@@ -130,6 +137,8 @@ export function toggleReview(id: string, reason = "") {
       assertRole("completing the review (approval)", "admin", "owner");
       assertNotSelf("you registered or own this AI system, so a different admin or owner must complete its review", a.registeredBy, a.owner);
       assertNotSelf("you owned this AI system during this review, so a different admin or owner must complete it", ...(a.formerOwners || []));
+      if (a.euClass === "Prohibited") return fail("A prohibited system cannot be approved for use.");
+      const gap = aiReviewEvidenceBlock(a); if (gap) return fail(gap); // BP-009
       a.status = "Approved"; a.lastReview = todayGB(); a.reviewedBy = getActor().name; delete a.formerOwners; return { ok: true, name: a.name as string, completed: true };
     }
     a.status = "In review"; delete a.formerOwners; return { ok: true, name: a.name as string, completed: false };
@@ -209,7 +218,7 @@ export function saveFria(id: string, input: { status: string; summary: string })
     if (prev.review === "Approved") { a.friaVersions = [...(a.friaVersions || []), { ...prev }]; }
     a.fria = { status: st, date: st === "Complete" ? todayGB() : (prev.date || ""), by: getActor().name, summary: clampText(input.summary, 2000), review: "Draft", submittedBy: "", approvedBy: "", version: (prev.review === "Approved" ? (prev.version || 1) + 1 : (prev.version || 1)),
       formerOwners: ["Draft", "Submitted", "Changes requested"].includes(prev.review) ? prev.formerOwners || [] : [] };
-    return { ok: true };
+    syncObligations(a); return { ok: true };
   }, () => post<Res>(`/ai/systems/${enc(id)}/impact-assessment`, input));
 }
 export function submitFria(id: string) {
@@ -217,6 +226,7 @@ export function submitFria(id: string) {
     const g = gate(id, "Only the AI system owner or an admin can submit this"); if (isFail(g)) return g;
     const a = g.a; a.fria = a.fria || {};
     if (a.fria.review === "Approved" || a.fria.review === "Submitted") return fail("This assessment is already " + String(a.fria.review).toLowerCase());
+    const gap = aiAssessmentBlock(a); if (gap) return fail(gap); // BP-009
     a.fria.review = "Submitted"; a.fria.submittedBy = getActor().name; return { ok: true };
   }, () => post<Res>(`/ai/systems/${enc(id)}/impact-assessment/submit`, {}));
 }
@@ -229,9 +239,10 @@ export function approveFria(id: string) {
     if (f.review !== "Submitted") return fail("Nothing is awaiting approval");
     assertNotSelf("a different person than the submitter, the author or the system owner must approve this impact assessment", ...aiForbidden(a, f.submittedBy, f.by));
     assertNotSelf("you owned this AI system while this impact assessment was open, so a different person must approve it", ...(f.formerOwners || []));
-    f.review = "Approved"; f.status = "Complete"; f.approvedBy = getActor().name; f.date = f.date || todayGB();
+    const gap = aiAssessmentBlock(a); if (gap) return fail(`${gap} Return it with changes.`); // BP-009
+    f.review = "Approved"; f.approvedBy = getActor().name; f.date = f.date || todayGB();
     a.evidence = "D-07 AI system impact assessment " + nowStamp().slice(0, 10) + ".pdf";
-    return { ok: true };
+    syncObligations(a); return { ok: true };
   }, () => post<Res>(`/ai/systems/${enc(id)}/impact-assessment/approve`, {}));
 }
 export function returnFria(id: string, reason = "") {
@@ -252,7 +263,7 @@ export function saveBias(id: string, input: { status: string; notes: string }) {
     const g = gate(id, "Only the AI system owner or an admin can log this"); if (isFail(g)) return g;
     const a = g.a, st = pickOf(input.status, AI_BIAS_STATUSES, "Due");
     a.bias = { status: st, last: (st === "Passed" || st === "Issues found") ? todayGB() : ((a.bias && a.bias.last) || ""), result: clampText(input.notes, 2000) };
-    return { ok: true };
+    syncObligations(a); return { ok: true };
   }, () => post<Res>(`/ai/systems/${enc(id)}/bias-test`, input));
 }
 export function saveOversight(id: string, text: string) {

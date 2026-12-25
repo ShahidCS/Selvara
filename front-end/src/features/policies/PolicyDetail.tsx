@@ -15,6 +15,7 @@ import { FeedbackItem, openFeedbackReply, openPolicyReader, openPolicyViewer, ty
 import { feedbackOnPolicy } from "@/services/policyReading";
 import type { PolicyReading } from "@/lib/policyReading";
 import * as svc from "@/features/policies/services/policies";
+import { openEmergencyReview } from "./emergencyReview";
 import { ChangeApproverForm, ReassignForm, SubmitForm, VER_ICON, VER_TONE, Why, openMapControl, reasonModal } from "./PolicyLayers";
 import { RecordTabs } from "@/components/kit/ActivityPanel";
 import { reviewRequestOf } from "@/lib/policyApprovals";
@@ -72,12 +73,12 @@ export function PolicyDetail({ id }: { id: string }) {
       case "reject": await svc.rejectVersion(id, { reason: d.reason, hash: r.hash }); return "Rejected: the version is back in draft for its owner";
       case "defer": await svc.deferDecision(id, { remarks: d.remarks, hash: r.hash }); return "Saved: it stays in your queue to decide later";
       case "publish": await svc.publishVersion(id, r.hash); return "Published";
-      case "exception": await svc.decideException(id, d.id, d.decision, d.reason, r.hash); return d.decision === "approve" ? "Emergency change approved retrospectively" : "Emergency change rejected";
+      case "exception": throw new Error("An emergency change is decided in its own review."); // emergencyReview.ts
     }
   };
   const review = (initial?: Choice) => openPolicyViewer(L, `Review ${p.name} v${work?.ver ?? ""}`, { load: () => svc.openForReview(id), decide, initial });
   /** WS6: the retrospective decision on an emergency change is taken in the viewer too, on the emergency version the server served */
-  const retro = (x: svc.PolicyException, initial: "approve" | "reject") => openPolicyViewer(L, `Review emergency change ${p.name} v${x.ver}`, { load: () => svc.openException(id, x.id), decide, initial });
+  const retro = (x: svc.PolicyException, initial: "approve" | "reject") => openEmergencyReview(L, id, x.id, `Review emergency change ${p.name} v${x.ver}`, initial);
   const feedback = feedbackOnPolicy(p);
   const a = p.acceptance; const myAck = live ? ackOf(me.name, p.id) : null;
   /** A blocked action never looks like the default one: a disabled primary or danger button drops to the secondary style. */

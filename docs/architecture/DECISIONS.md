@@ -127,8 +127,27 @@ Answers to section 9 of [SSO_SCIM_PLAN.md](SSO_SCIM_PLAN.md). The security rules
 | 4 | **Selvara's second factor after SSO by default**; a company may trust its IdP's MFA only when the IdP proves it sends an MFA indication; admins on the Regulated tier always use Selvara's factor | Setting `sso.mfa` |
 | 5 | **`openid-client` approved** as the OIDC relying-party library (owner, 2026-12-18) | Added in phase S2b, not before; licence and advisory check when added; Dependabot manages its version |
 
+## Assurance fixes BP-001 to BP-011 (2026-12-25)
+
+What was built is in the [changelog](../../CHANGELOG.md). The SoD readings are drafts for qualified compliance review, like the rest of `SOD_MATRIX.md`.
+
+**Decided by the owner, 2026-12-25**
+
+| # | Decision | Implementation |
+|---|---|---|
+| 1 | A manual test's Pass still counts for **14 days** after its next-due day. After that the test needs data until a new result is recorded; a Fail stays a Fail | BP-004: `TEST_PASS_GRACE_DAYS` in `lib/rulesWs.ts`, applied by the daily job (`server/controlJobs.ts`) |
+| 2 | A **full incident record** is a later module, not part of these fixes | Recorded; not started |
+
+**Proposed, owner to confirm** (chosen while building, in force in the code until decided otherwise)
+
+| # | Choice | Implementation |
+|---|---|---|
+| 3 | *Proposed, owner to confirm.* Once an engagement's populations are frozen, what it shares is closed to management until the engagement is complete: nothing is withdrawn and nothing added, risk register snapshots included. A control it holds is released only when the engagement completes | BP-002: `frozenShareBlock`, `frozenItems` |
+| 4 | *Proposed, owner to confirm.* Evidence an auditor asked for through an evidence request may still be added after the freeze, and reviewed, and submitted again once returned, until it is accepted. Then it is locked like the rest | BP-002: `erAuditorAsked`, `openAfterFreeze` |
+| 5 | *Proposed, owner to confirm.* On the Regulated plan a Compliance Lead, whatever their company role, decides the programme requests that ask for a Company Admin, so that none is left with nobody who can decide it; from My Work when their role does not open the module, seeing only the request and the facts of its record | BP-003: `decidesByDuty` in `lib/duties.ts`, `server/ws/requestFacts.ts`; SOD_MATRIX section 25 |
+
 ## Still open (need an owner answer)
-Nothing at the moment.
+Items 3 to 5 of the section above.
 
 ## Backend (cannot be solved in the front-end)
 Design for the server foundation (tenants, isolation, server-side rules, approvals, audit), with the decisions it needs: [BACKEND_FOUNDATION.md](BACKEND_FOUNDATION.md) (design accepted by the owner on 2026-11-18, all six decisions as recommended; security and compliance review pending).

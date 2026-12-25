@@ -60,7 +60,7 @@ export const VARIANTS: Record<string, TourVariant> = {
       { target: '[data-tour="issues-view"]', title: "Table or Kanban", body: "Switch to Kanban to see issues as cards grouped by status. Click a card to open it." },
       { target: '[data-tour="issues-add"]', title: "Create an issue", body: "New issue records something to fix with a severity, an owner and a due date. The owner starts as you; choose someone else now if needed, as you cannot change the owner later. The owner is told in the app." },
       { title: "Closing an issue", body: "You close a Medium or Low issue directly. For a High or Critical issue, propose the closure with a fix of at least 10 characters; someone other than its owner and you verifies it within 14 days." },
-      { title: "Verifying a closure", body: "You verify or reject a proposed closure when you are neither the issue's owner nor the proposer, with a note of at least 10 characters. Reopening a closed issue and deleting one are for Company Admins and owners." },
+      { title: "Verifying a closure", body: "You verify or reject a proposed closure when you are neither the issue's owner nor the proposer, with a note of at least 10 characters. Company Admins and owners reopen a closed issue, with a reason. It is never deleted." },
       { title: "Owners update from My Work", body: "Members find the issues they own in My Work. There they add progress notes and propose a closure, which someone else verifies on the issue's page." },
     ],
   },
@@ -72,7 +72,7 @@ export const VARIANTS: Record<string, TourVariant> = {
       { target: '[data-tour="controls-table"]', title: "Find and open a control", body: "Search, filter by framework or use the status tabs: Pass, Needs evidence and Fail. Click a row to open the control with its status, tests, exceptions and the requirements it satisfies." },
       { target: '[data-tour="controls-views"] [role="tab"]:nth-of-type(2)', title: "Tests drive status", body: "A control with tests takes its status from them. Sync all and Run now re-evaluate it (the demonstration simulates a run). In production, Record result records a manual test's result with a note, never for a control you own." },
       { title: "Owners and exceptions", body: "Without tests, a control's owner sets its status if they are a Company Admin or owner; Pass needs linked evidence someone else accepted. Attesting and requesting exceptions are theirs too; another admin or owner approves an exception." },
-      { target: '[data-tour="controls-soa"]', title: "Statement of Applicability", body: "Export, then Statement of Applicability, downloads your controls with their owner, status and mappings as a CSV. It works for Risk Analysts only once a Company Admin adds them to the Controls export permission." },
+      { target: '[data-tour="controls-soa"]', title: "Control list", body: "Export, then Control list, downloads your controls with their owner, status and mappings as a CSV. It works for Risk Analysts only once a Company Admin adds them to the Controls export permission." },
     ],
   },
   evidence: {

@@ -12,7 +12,7 @@ import { activityKind, actionText, activityModAllowed, activityRoleAllowed, fiel
 import type { Deps } from "../types";
 import type { AuditChanges } from "../types";
 import { LIB_FRAMEWORKS, LIB_REQS } from "./catalogue";
-import { auditorScope, liveFor, type Audit } from "./audits";
+import { auditorScope, liveFor, withoutUnsharedEvidence, type Audit } from "./audits";
 import { err, modAllowed, ok, str, wsRoute, type WsHelpers } from "./common";
 import { isoDayOf } from "@/lib/rulesWs";
 import { sees as erSees, type EvidenceRequest } from "./evidenceRequests";
@@ -84,7 +84,9 @@ export function activityRoutes(h: WsHelpers) {
     if (before !== null && (!Number.isSafeInteger(before) || before < 1)) return err(400, "Not a valid page.");
     const page = await d.ws.tx(c.actor, d.now(), async (t) => {
       if (!(await visible(t, c.actor, kind, id))) return null;
-      return t.recordAudit({ kind, id, legacy: [...k.legacy], mappedControl: kind === "control", before, limit: PAGE + 1 });
+      const got = await t.recordAudit({ kind, id, legacy: [...k.legacy], mappedControl: kind === "control", before, limit: PAGE + 1 });
+      const scope = await auditorScope(t); // an auditor: the entries, without the id of evidence that is not shared with them
+      return scope ? got.map((e) => ({ ...e, target: withoutUnsharedEvidence(scope, e.target) })) : got;
     });
     if (!page) return err(404, "Not found.");
     const name = await namesOf(d, c.actor); const entries = page.slice(0, PAGE);

@@ -12,12 +12,13 @@ import { approvalBlock, reasonBlock } from "@/lib/rules";
 import { COMPANY_DOMAIN_MAX, REPORT_CATALOGUE, REPORT_DIST_TTL_H, REPORT_FREQS, companyDomainBlock, externalRecipientsOf, heldRecipientsOf, isoDayOf, issueDueText, normalDomain, recipientsBlock, reportDomainBlock, reportRoleBlock, RISK_APPETITE_SCORE, RISK_BOARD_LABEL, riskStatusNow } from "@/lib/rulesWs";
 import { appetiteOf } from "@/lib/governance";
 import type { Deps } from "../types";
-import type { Control } from "./assurance";
+import { frameworkRequirementsOf, type Control } from "./assurance";
+import { LIB_FRAMEWORKS } from "./catalogue";
 import type { Issue } from "./issues";
 import type { AccessReview } from "./access";
 import type { Grant } from "./people";
 import type { Risk } from "./risk";
-import { approvalsView, invalid, membersOf, missing, namesOf, ok, refuse, str, sweepApprovals, txt, wsRoute, type WsHelpers, baseOf, governanceIn } from "./common";
+import { approvalsView, invalid, membersOf, missing, namesOf, ok, opensRequest, refuse, str, sweepApprovals, txt, wsRoute, type WsHelpers, baseOf, governanceIn } from "./common";
 import { pendingOf } from "./foureyes";
 import type { Actor, WsTx } from "./store";
 
@@ -35,6 +36,22 @@ const csv = (head: string[], rows: unknown[][]) => [head, ...rows].map((r) => r.
  *  address is outside the company (deny by default); the known internal groups still are inside. */
 async function domainsRec(t: WsTx) { return t.get<{ list: CompanyDomain[] }>(DOMAINS_KIND, DOMAINS_ID); }
 export async function verifiedDomains(t: WsTx): Promise<Set<string>> { return new Set(((await domainsRec(t))?.data.list ?? []).map((x) => x.domain)); }
+const SOA_FW = "iso27001";
+/** BP-006: the ISO 27001 Statement of Applicability: one line per requirement of the framework, as the Frameworks page computes it, with the
+ *  recorded exclusions (reason, who, when), the linked controls and their owners. A requirement with neither is flagged, never left out. */
+async function statementOfApplicability(t: WsTx, name: string, stamp: string): Promise<string> {
+  const fw = LIB_FRAMEWORKS.find((f) => f.id === SOA_FW)!; const reqs = await frameworkRequirementsOf(t, SOA_FW);
+  const uncovered = (r: (typeof reqs)[number]) => !r.notApplicable && !r.controls;
+  const about = [
+    [`${name} (DRAFT)`], ["Framework", fw.name], ["Edition", fw.version], ...(fw.reqEdition ? [["Requirements reflect", fw.reqEdition]] : []), ["Generated", `${stamp} by ${t.actor.name}`],
+    ["Review", "Draft pending review. Requirement-to-control mappings and applicability decisions are drafts until qualified compliance staff have reviewed them."],
+    ["Requirements", `${reqs.length} in total; ${reqs.filter((r) => r.notApplicable).length} not applicable; ${reqs.filter(uncovered).length} with no control and no exclusion`], [],
+  ];
+  const rows = reqs.map((r) => [r.ref, r.title, r.notApplicable ? "No" : "Yes",
+    r.notApplicable ? `${r.naReason || "No reason recorded"} (marked not applicable by ${r.naBy || "an unrecorded person"}${r.naDate ? ` on ${r.naDate}` : ""})` : "No exclusion recorded",
+    r.controls, r.status, r.controlOwners, uncovered(r) ? "No control and no exclusion recorded" : ""]);
+  return `${about.map((x) => x.map(cell).join(",")).join("\r\n")}\r\n${csv(["Requirement", "Title", "Applicable", "Justification", "Linked controls", "Status", "Control owner", "Needs attention"], rows)}`;
+}
 /** One report pack, built from the company's records. */
 async function generate(t: WsTx, name: string, appetite: Record<string, number> = {}): Promise<{ fileName: string; type: string; content: string }> {
   const stamp = new Date(t.now).toISOString().slice(0, 16).replace("T", " ") + " UTC"; const today = isoDayOf(t.now);
@@ -46,9 +63,7 @@ async function generate(t: WsTx, name: string, appetite: Record<string, number> 
     return { fileName: "risk-register-export.csv", type: "text/csv", content: csv(["Risk ID", "Title", "Category", "Owner", "Inherent", "Current", "Residual", "Treatment", "Status", "Review", "Accepted by", "Accepted until", "Reviewed"], rows) };
   }
   if (name === "ISO 27001 Statement of Applicability") {
-    const rows = (await controls()).filter((c) => Object.keys(c.map ?? {}).some((k) => /27001/.test(k)))
-      .map((c) => [Object.entries(c.map).filter(([k]) => /27001/.test(k)).flatMap(([, v]) => v).join(" "), c.id, c.title, "Applicable", c.status, c.owner]);
-    return { fileName: "iso-27001-statement-of-applicability.csv", type: "text/csv", content: csv(["ISO 27001 reference", "Control", "Title", "Applicability", "Status", "Owner"], rows) };
+    return { fileName: "iso-27001-statement-of-applicability.csv", type: "text/csv", content: await statementOfApplicability(t, name, stamp) };
   }
   if (name === "Access recertification pack") {
     const reviews = (await t.list<AccessReview>("access-review")).map((x) => x.data);
@@ -171,6 +186,7 @@ export function reportRoutes(h: WsHelpers) {
     return tx(d, c, async (t) => {
       await sweepApprovals(t, REPORT_KINDS);
       const a = (await t.approval(str(r.path[2], 60), REPORT_KINDS)) ?? missing("Request");
+      if (!opensRequest(me, "reports", a)) refuse("Not permitted."); // BP-003: a company domain is not a programme request
       if (decision === "withdraw") {
         if (a.requestedBy !== me.id) refuse("Only the requester can withdraw a request.");
         if (a.status !== "Pending") invalid(`Request is ${a.status.toLowerCase()}.`);
@@ -206,7 +222,7 @@ export function reportRoutes(h: WsHelpers) {
       await t.notify(a.requestedBy, `${me.name} approved the external distribution of ${rec.name}.`);
       return ok({ status: "Approved" });
     });
-  });
+  }, { decides: true });
   return { "GET ws/data/reports": data, "POST ws/reports/generate": gen, "POST ws/reports/schedules": schedule, "POST ws/reports/schedules/:id/delete": remove, "POST ws/report-approvals/:id/:decision": decide,
     "POST ws/reports/domains": domainAsk, "POST ws/reports/domains/remove": domainRemove };
 }
