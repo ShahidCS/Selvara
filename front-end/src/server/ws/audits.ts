@@ -404,7 +404,6 @@ export function auditRoutes(h: WsHelpers) {
       sh[kind] = list.filter((x) => x !== id);
       a.shared = sh; await save(t, rec);
       await t.audit("audit.shared.removed", `${a.id} ${a.name}: ${kind} ${id} by ${t.actor.name}`, "Audit");
-      if (kind === "controls" && a.populationsFrozen) await controlsReleased(t, [id]); // no longer held by this engagement
     }
     await tellAssigned(t, a, on ? `${t.actor.name} shared ${id} with you on ${a.name}.` : `${t.actor.name} stopped sharing ${id} with you on ${a.name}.`);
     return { shared: sharedOf(a) };

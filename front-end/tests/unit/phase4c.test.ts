@@ -293,11 +293,12 @@ describe("a Pass falls when the evidence it rests on is changed or deleted (BP-0
     const act = await read(aud, hand ? "ws/activity/control/GOV-1" : `ws/activity/test/${p.test}`);
     expect(act).toContain("evidence (not shared with you) has a new version"); expect(act).not.toContain(p.ev);
   });
-  it.each(["completes", "stops sharing it"])("a hand-set control an audit holds frozen keeps its Pass, recorded as held, until the engagement %s", async (release) => {
+  it("a hand-set control an audit holds frozen keeps its Pass, recorded as held, until the engagement completes; it cannot be released by un-sharing it (BP-002)", async () => {
     const p = await passed(true); const a = await freeze(p.jordan);
     expect((await call("POST", `ws/evidence/${p.ev}/versions`, { note: "Corrected minutes" }, p.jordan.cookie)).status).toBe(200);
     expect((await controlOf(p.jordan, "GOV-1")).status).toBe("Pass"); expect(log("control.status.held")).toHaveLength(1);
-    if (release === "completes") await finish(p.jordan, a); else expect((await call("POST", `ws/audits/${a}/shared`, { kind: "controls", id: "GOV-1", on: false }, p.jordan.cookie)).status).toBe(200);
+    expect((await call("POST", `ws/audits/${a}/shared`, { kind: "controls", id: "GOV-1", on: false }, p.jordan.cookie)).status).toBe(409);
+    expect((await controlOf(p.jordan, "GOV-1")).status).toBe("Pass"); await finish(p.jordan, a);
     const c = await controlOf(p.jordan, "GOV-1"); expect(c.status).toBe("Needs evidence"); expect(c).not.toHaveProperty("backingLost");
   });
 });

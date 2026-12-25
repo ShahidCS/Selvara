@@ -353,7 +353,6 @@ export function setShared(id: string, kind: ShareKind, itemId: string, on: boole
     }
     a.shared = sh;
     wsLog(on ? "audit.shared.added" : "audit.shared.removed", `${a.id} ${a.name}: ${kind} ${itemId} by ${getActor().name}${on && a.populationsFrozen ? ADDED_AFTER_FREEZE : ""}`, "Audit");
-    if (!on && kind === "controls") controlsReleasedDemo([itemId]);
     return true;
   }, () => post<boolean>(`/audits/${enc(id)}/shared`, { kind, id: itemId, on }));
 }
