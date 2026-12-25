@@ -12,9 +12,10 @@ import { useGo } from "@/lib/route";
 import { AI_GUARDRAILS, aiCanDecide, aiCanManage, aiEuRationale, aiFind, aiForbidden, aiInit, aiLog } from "@/features/ai/lib/ai";
 import * as svc from "@/features/ai/services/ai";
 import { WhyNot, attempt } from "@/components/kit/sodKit";
-import { AiBiasChip, AiEuChip, AiFriaChip, AiGuardChip } from "./AiChips";
+import { AiBiasChip, AiEuChip, AiFriaChip, AiGuardChip, AiReviewChip } from "./AiChips";
 import { openAssign, openBias, openEuClassify, openFria, openGuard, openOversight } from "./AiModals";
 import { API_ON } from "@/lib/rbac";
+import { aiAssessmentBlock, aiNeedsReview, aiReviewEvidenceBlock } from "@/lib/rulesWs";
 import { DATA } from "@/lib/data";
 import { askReason } from "@/components/kit/ReasonDialog";
 
@@ -53,10 +54,12 @@ export function AiDetail({ id }: { id: string }) {
   let body: React.ReactNode = null;
   if (tab === "over") {
     const gr = AI_GUARDRAILS.find((g) => g[0] === a.guardrail) || AI_GUARDRAILS[0];
-    const reviewWhy = !decider ? "Completing a review is an approval: only admin or owner can do it." : sodReason("you registered or own this system, so a different admin or owner must complete its review", a.registeredBy, a.owner);
+    const reviewWhy = !decider ? "Completing a review is an approval: only admin or owner can do it." : sodReason("you registered or own this system, so a different admin or owner must complete its review", a.registeredBy, a.owner) || (a.status === "In review" ? aiReviewEvidenceBlock(a) : null);
+    const again = aiNeedsReview(a);
     body = (
       <>
         <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 14 }}><span className="tag">{a.lifecycle}</span></div>
+        {again ? <div className="banner warn" role="note" style={{ display: "flex", gap: 10, alignItems: "flex-start", marginBottom: 14 }}><Icon name="alert" /><div style={{ minWidth: 0 }}><strong>Needs review.</strong> This system is approved, but it does not meet the current rules. {again} Start a review once that is recorded.</div></div> : null}
         {/* the fields run in two columns when the page is wide enough, one under the other when it is not */}
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 22rem), 1fr))", gap: "10px 32px", alignItems: "start" }}>
           <dl className="meta-grid lstart">
@@ -134,6 +137,7 @@ export function AiDetail({ id }: { id: string }) {
     const f = a.fria || { status: "Not started", review: "None" }; const rev = f.review || "None";
     const revChip = rev === "Approved" ? <Chip cls="ok" icon="check">Approved</Chip> : rev === "Submitted" ? <Chip cls="warn" icon="clock">Submitted for approval</Chip> : rev === "Changes requested" ? <Chip cls="bad" icon="alert">Changes requested</Chip> : rev === "Draft" ? <Chip cls="neutral">Draft</Chip> : <Chip cls="neutral">Not started</Chip>;
     const approveWhy = !decider ? "Approval is reserved for an admin or owner." : sodReason("you submitted, authored or own this assessment, so a different admin or owner must approve it", ...aiForbidden(a, f.submittedBy, f.by));
+    const submitWhy = aiAssessmentBlock(a);
     const canApprove = manage && rev === "Submitted" && !approveWhy;
     body = (
       <>
@@ -148,7 +152,7 @@ export function AiDetail({ id }: { id: string }) {
           <>
             <div className="btngrp" style={{ marginTop: 12 }}>
               {(rev === "None" || rev === "Draft" || rev === "Changes requested" || rev === "Approved") ? <button className="btn btn-secondary sm" onClick={() => openFria(L, id)}><Icon name="edit" />{rev === "None" ? "Record impact assessment" : rev === "Approved" ? "Start new version (needs approval again)" : "Edit"}</button> : null}
-              {(rev === "Draft" || rev === "Changes requested") ? <button className="btn btn-primary sm" onClick={() => act(() => svc.submitFria(id), () => { aiLog("ai.impact_assessment.submitted", a.name); bumpData(); L.toast("Impact assessment submitted for approval"); })}><Icon name="check" />Submit for approval</button> : null}
+              {(rev === "Draft" || rev === "Changes requested") ? <button className="btn btn-primary sm" disabled={!!submitWhy} aria-describedby={submitWhy ? "ai-sw" : undefined} onClick={() => act(() => svc.submitFria(id), () => { aiLog("ai.impact_assessment.submitted", a.name); bumpData(); L.toast("Impact assessment submitted for approval"); })}><Icon name="check" />Submit for approval</button> : null}
               {rev === "Submitted" ? (
                 <>
                   <button className="btn btn-primary btn-decide sm" disabled={!canApprove} onClick={() => act(() => svc.approveFria(id), () => { aiLog("ai.impact_assessment.approved", a.name); bumpData(); L.toast(API_ON ? "Impact assessment approved" : "Impact assessment approved; evidence D-07 updated"); })}><Icon name="check" />Approve</button>
@@ -156,6 +160,7 @@ export function AiDetail({ id }: { id: string }) {
                 </>
               ) : null}
             </div>
+            {rev === "Draft" || rev === "Changes requested" ? <WhyNot id="ai-sw" text={submitWhy} /> : null}
             {rev === "Submitted" && !canApprove ? <WhyNot text={approveWhy} /> : null}
           </>
         ) : GATE}
@@ -210,7 +215,7 @@ export function AiDetail({ id }: { id: string }) {
     );
   }
   return (
-    <Page title={a.name} rid={a.id} back={back} acts={<><AiEuChip c={a.euClass} /><AiGuardChip g={a.guardrail} /><StatusChip s={a.status} /></>}>
+    <Page title={a.name} rid={a.id} back={back} acts={<><AiEuChip c={a.euClass} /><AiGuardChip g={a.guardrail} /><StatusChip s={a.status} /><AiReviewChip a={a} /></>}>
       <div className="card">
         <div className="c-body scroll" id="aiDBody">{tabs}<RecordStamps stamps={stampsOf("ai-system", a, API_ON)} />{body}</div>
       </div>

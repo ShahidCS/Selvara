@@ -1,20 +1,23 @@
 /* Server-only. Issues (remediation) on the server (production programme group 3; inventory group 3, section 2). Writers are admins, owners and
    analysts; owner, due date and severity change only by an admin or owner and never while a closure waits; High and Critical issues close
    only when a different person verifies the fix (four-eyes request `issue.close`: never the owner or the proposer). A High or Critical issue
-   keeps its severity, open or closed, and reopening an issue clears its earlier verification. Deliberate differences
+   keeps its severity, open or closed. Reopening a closed issue needs a reason and moves its closure and verification to the issue's closure
+   history (BP-001). A closed issue, or one with any work recorded on it, is never deleted. Deliberate differences
    from the demonstration, decided for production: the owner is a member of the company and the due date is a real date (the screens read
    "Overdue 3d" / "Due 5d" computed from it each day), links point at controls and risks that exist, every action is in the audit log
    (including task changes, root cause and links), a deleted issue stays in storage for the audit trail, and the owner is told when an issue
    is assigned to them or a closure is decided. */
+import { leadsProgramme } from "@/lib/duties";
 import { approvalBlock } from "@/lib/rules";
 import {
-  ISSUE_CLOSE_TTL_H, ISSUE_SEVERITIES, ISSUE_STATES, isHighSeverity, isoDayOf, issueCoreBlock, issueDeleteBlock, issueDueText, issueWriteBlock, localDayOf, roleBlock,
+  ISSUE_CLOSE_TTL_H, ISSUE_SEVERITIES, ISSUE_STATES, ISSUE_WORK_ACTION, isHighSeverity, isoDayOf, issueContentBlock, issueCoreBlock, issueDeleteBlock, issueDueText, issueHasWork, issueReasonBlock,
+  issueWriteBlock, localDayOf, roleBlock,
   recordTitleBlock,
 } from "@/lib/rulesWs";
 import type { Deps } from "../types";
 import { approvalsView, invalid, membersOf, missing, modAllowed, namesOf, ok, refuse, str, sweepApprovals, txt, wsRoute, type Member, type WsHelpers, baseOf } from "./common";
 import { workOwner } from "./risk";
-import type { Actor, Rec, WsTx } from "./store";
+import type { Actor, Rec, RecordAuditEntry, WsTx } from "./store";
 
 export interface Issue {
   id: string; title: string; sev: string; status: string; owner: string; ownerId: string; dueDate: string; createdBy: string; createdById: string;
@@ -22,9 +25,17 @@ export interface Issue {
   closure?: { approvalId: string; by: string; byId: string; at: string; note: string };
   verification?: { by: string; at: string; note: string; approvalId: string; proposedBy: string };
   source?: string;
+  /** BP-001: the direct closure in force (Low and Medium), as `verification` is for a verified one. */
+  closedBy?: { by: string; byId: string; at: string };
+  /** BP-001: every closure the issue was reopened from, oldest first, never cleared. */
+  closures?: ClosureRecord[];
+  /** BP-001: its status moved at least once (a move back to Open leaves no other trace on the issue). */
+  progressed?: boolean;
   /** GAP-028: progress notes the owner adds from My Work when their role cannot open Issues (newest last, at most ISSUE_NOTES_MAX). */
   notes?: ProgressNote[];
 }
+/** BP-001: a closure as it stood when the issue was reopened, with who reopened it, when and why. */
+export interface ClosureRecord { closure?: Issue["closure"]; verification?: Issue["verification"]; closedBy?: Issue["closedBy"]; reopenedBy: string; reopenedById: string; reopenedAt: string; reason: string }
 /** A progress note on an issue or a treatment action (GAP-028). */
 export interface ProgressNote { at: number; by: string; byId: string; text: string }
 export const ISSUE_NOTES_MAX = 100;
@@ -108,11 +119,11 @@ export async function issueNoteIn(t: WsTx, rec: Rec<Issue>, textIn: unknown, via
 export function issueRoutes(h: WsHelpers) {
   const tx = <T,>(d: Deps, c: { actor: Actor }, w: (t: WsTx) => Promise<T>) => d.ws.tx(c.actor, d.now(), w);
   /** `members`: the company's members, read before the unit of work (connGuard.ts) for the actions that need them. */
-  const write = (fn: (d: Deps, t: WsTx, rec: Rec<Issue>, b: Record<string, unknown>, p: string[], members: Member[]) => Promise<unknown>, opts: { members?: boolean } = {}) => wsRoute(h, "issues", async (d, r, c) => {
-    refuse(issueWriteBlock(c.actor.role));
+  const write = (fn: (d: Deps, t: WsTx, rec: Rec<Issue>, b: Record<string, unknown>, p: string[], members: Member[]) => Promise<unknown>, opts: { members?: boolean; /** BP-003: decides a request (common.ts wsRoute) */ decides?: boolean } = {}) => wsRoute(h, "issues", async (d, r, c) => {
+    refuse(opts.decides && leadsProgramme(c.actor.duties ?? [], c.actor.tier ?? "standard") ? null : issueWriteBlock(c.actor.role));
     const members = opts.members ? await membersOf(d, c.actor) : [];
     return tx(d, c, async (t) => { await sweepApprovals(t, ISSUE_KINDS); const rec = await load(t, r.path[2]); const out = await fn(d, t, rec, r.body, r.path, members); return ok(out ?? true); });
-  });
+  }, { decides: opts.decides });
 
   const data = wsRoute(h, "issues", async (d, _r, c) => {
     const names = namesOf(await membersOf(d, c.actor)); // read before the unit of work (connGuard.ts)
@@ -180,11 +191,17 @@ export function issueRoutes(h: WsHelpers) {
     if (to === "Closed" && isHighSeverity(x.sev)) refuse("High/Critical issues are closed only after a different person verifies the fix.");
     if (x.status === "Closed") refuse(roleBlock(me.role, "reopening an issue", "admin", "owner"));
     if (await pendingOf(t, x)) invalid("A closure is awaiting verification.");
-    // a reopened issue is no longer verified: the earlier verification (kept in the audit log) does not cover the next closure
-    const was = x.status; const cleared = was === "Closed" && !!x.verification;
-    if (was === "Closed") { delete x.verification; delete x.closure; }
-    x.status = to; await t.update("issue", rec.id, x, rec.version);
-    await t.audit("issue.status.changed", `${x.id}: ${was} → ${to} by ${me.name}${to === "Closed" && x.createdById === me.id ? " (closer is the creator)" : ""}${cleared ? "; earlier verification cleared" : ""}`, "Control");
+    // a reopened issue is no longer verified: the earlier verification does not cover the next closure and moves to the closure history (BP-001)
+    const was = x.status; const verified = was === "Closed" && !!x.verification; let reason = "";
+    if (was === "Closed") {
+      reason = txt(b.reason, 500); const bad = issueReasonBlock("reopening", reason); if (bad) invalid(bad);
+      (x.closures ??= []).push({ ...(x.closure ? { closure: x.closure } : {}), ...(x.verification ? { verification: x.verification } : {}), ...(x.closedBy ? { closedBy: x.closedBy } : {}),
+        reopenedBy: me.name, reopenedById: me.id, reopenedAt: isoDayOf(t.now), reason });
+      delete x.verification; delete x.closure; delete x.closedBy;
+    }
+    if (to === "Closed") x.closedBy = { by: me.name, byId: me.id, at: isoDayOf(t.now) };
+    x.status = to; x.progressed = true; await t.update("issue", rec.id, x, rec.version);
+    await t.audit("issue.status.changed", `${x.id}: ${was} → ${to} by ${me.name}${to === "Closed" && x.createdById === me.id ? " (closer is the creator)" : ""}${reason ? `; reason: ${reason}` : ""}${verified ? "; earlier verification kept in the closure history" : ""}`, "Control");
     if (to === "Closed") await followFinding(t, x, true, "closed");
     else if (was === "Closed") await followFinding(t, x, false, "reopened");
     return { from: was };
@@ -210,23 +227,25 @@ export function issueRoutes(h: WsHelpers) {
     await followFinding(t, x, true, "closed after the fix was verified");
     if (x.closure!.byId !== me.id) await t.notify(x.closure!.byId, `${me.name} verified the fix and closed issue ${x.id}.`);
     return true;
-  });
+  }, { decides: true });
   const withdraw = wsRoute(h, "issues", async (d, r, c) => tx(d, c, async (t) => { await withdrawClosureIn(t, await load(t, r.path[2])); return ok(true); }));
-  const rca = write(async (_d, t, rec, b) => {
+  /** BP-001: root cause, tasks and links are frozen while a closure waits for its verifier and once the issue is closed. */
+  const content: typeof write = (fn) => write(async (d, t, rec, b, p, members) => { refuse(issueContentBlock(rec.data.status, !!(await pendingOf(t, rec.data)))); return fn(d, t, rec, b, p, members); });
+  const rca = content(async (_d, t, rec, b) => {
     const x = rec.data; x.rootCause = txt(b.rootCause, 2000); x.corrective = txt(b.corrective, 2000);
     await t.update("issue", rec.id, x, rec.version); await t.audit("issue.rca.saved", x.id, "Control"); return true;
   });
-  const addTask = write(async (_d, t, rec, b) => {
+  const addTask = content(async (_d, t, rec, b) => {
     const x = rec.data; const text = txt(b.text, 300); if (!text) invalid("Describe the task.");
     if ((x.tasks ??= []).length >= 100) invalid("An issue can have at most 100 tasks.");
     x.tasks.push({ text, done: false }); await t.update("issue", rec.id, x, rec.version); await t.audit("issue.task.added", `${x.id}: ${text}`, "Control"); return true;
   });
-  const toggleTask = write(async (_d, t, rec, _b, p) => {
+  const toggleTask = content(async (_d, t, rec, _b, p) => {
     const x = rec.data; const n = Number(p[4]); const k = Number.isInteger(n) ? x.tasks?.[n] : undefined; if (!k) missing("Task");
     k!.done = !k!.done; await t.update("issue", rec.id, x, rec.version);
     await t.audit(k!.done ? "issue.task.done" : "issue.task.reopened", `${x.id}: ${k!.text}`, "Control"); return true;
   });
-  const link = write(async (_d, t, rec, b) => {
+  const link = content(async (_d, t, rec, b) => {
     const x = rec.data; const kind = str(b.kind, 10); const v = str(b.value, 40);
     if (kind !== "control" && kind !== "risk") invalid("Choose a control or a risk.");
     if (!(await t.get(kind === "control" ? "control" : "risk", v))) missing(kind === "control" ? "Control" : "Risk");
@@ -234,13 +253,21 @@ export function issueRoutes(h: WsHelpers) {
     if (arr.includes(v)) invalid(`${v} is already linked.`);
     arr.push(v); await t.update("issue", rec.id, x, rec.version); await t.audit("issue.linked", `${x.id} → ${v}`, "Control"); return true;
   });
-  const del = write(async (_d, t, rec) => {
+  const del = write(async (_d, t, rec, b) => {
     const x = rec.data;
+    // an issue from before `progressed` was kept: its own audit entries say whether work was ever recorded on it (every page of them)
+    let worked = issueHasWork(x);
+    for (let before: number | null = null; !worked;) {
+      const page: RecordAuditEntry[] = await t.recordAudit({ kind: "issue", id: x.id, legacy: ["issue."], before, limit: 200 });
+      worked = page.some((e) => ISSUE_WORK_ACTION.test(e.action));
+      if (page.length < 200) break;
+      before = page[page.length - 1].chainN;
+    }
     const referenced = (await t.list<{ findings?: { issue?: string }[] }>("audit")).some((a) => (a.data.findings ?? []).some((f) => f.issue === x.id));
-    refuse(issueDeleteBlock({ sev: x.sev, status: x.status, referenced, role: t.actor.role }));
-    const a = await pendingOf(t, x); if (a) await t.setApproval(a.id, "Withdrawn", "issue deleted");
+    refuse(issueDeleteBlock({ sev: x.sev, status: x.status, worked, referenced, role: t.actor.role }));
+    const reason = txt(b.reason, 500); const bad = issueReasonBlock("deleting", reason); if (bad) invalid(bad);
     await t.remove("issue", rec.id, rec.version);
-    await t.audit("issue.deleted", `${x.id} (${x.sev}) by ${t.actor.name}`, "Control"); return true;
+    await t.audit("issue.deleted", `${x.id} (${x.sev}) by ${t.actor.name}; reason: ${reason}`, "Control"); return true;
   });
 
   return {

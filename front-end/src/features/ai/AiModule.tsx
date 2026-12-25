@@ -12,9 +12,10 @@ import * as svc from "@/features/ai/services/ai";
 import { ApprovalsPanel } from "@/components/kit/sodKit";
 import { askReason } from "@/components/kit/ReasonDialog";
 import { API_ON } from "@/lib/rbac";
+import { aiHighRisk, aiNeedsReview } from "@/lib/rulesWs";
 import { AiDetail } from "./AiDetail";
 import { AiEditPage, AiRegisterPage } from "./AiForms";
-import { AiEuChip, AiFriaChip, AiGuardChip } from "./AiChips";
+import { AiEuChip, AiFriaChip, AiGuardChip, AiReviewChip } from "./AiChips";
 import { useTableExport } from "@/components/kit/TableExport";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -55,13 +56,14 @@ function AiList() {
     { key: "surface", header: "Surface", value: (a) => a.surface, render: (a) => a.surface },
     { key: "eu", header: "EU AI Act", value: (a) => a.euClass || "Not classified", render: (a) => <><AiEuChip c={a.euClass} />{a.euState && a.euState.state === "Draft" ? <> <Chip cls="warn" icon="edit">Draft</Chip></> : null}</> },
     { key: "guard", header: "Guardrail", value: (a) => a.guardrail || "Controlled", render: (a) => <AiGuardChip g={a.guardrail} /> },
-    { key: "status", header: "Status", value: (a) => a.status, render: (a) => <StatusChip s={a.status} /> },
+    { key: "status", header: "Status", value: (a) => a.status, render: (a) => <><StatusChip s={a.status} /> <AiReviewChip a={a} /></> },
     { key: "owner", header: "Owner", value: (a) => a.owner, render: (a) => <Person name={a.owner} /> },
     { key: "fria", header: "Impact assessment", value: (a) => a.fria?.status || "", render: (a) => <AiFriaChip f={a.fria} /> },
   ];
   const readiness: [string, string][] = [
     ["Systems with a confirmed class", (live.length - unconf) + " / " + live.length],
-    ["Impact assessments approved", live.filter((a) => a.fria && a.fria.review === "Approved").length + " / " + live.filter((a) => a.tier === "High").length],
+    ["Impact assessments approved", live.filter((a) => aiHighRisk(a) && a.fria?.review === "Approved" && a.fria.status === "Complete").length + " / " + live.filter(aiHighRisk).length],
+    ["Approved systems that need a new review", String(live.filter((a) => aiNeedsReview(a)).length)],
     ["High-risk under a Restricted guardrail", live.filter((a) => a.tier === "High" && a.guardrail === "Restricted").length + " / " + euHigh],
   ];
   return (

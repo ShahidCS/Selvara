@@ -17,7 +17,7 @@ import type { Issue } from "./issues";
 import type { AccessReview } from "./access";
 import type { Grant } from "./people";
 import type { Risk } from "./risk";
-import { approvalsView, invalid, membersOf, missing, namesOf, ok, refuse, str, sweepApprovals, txt, wsRoute, type WsHelpers, baseOf, governanceIn } from "./common";
+import { approvalsView, invalid, membersOf, missing, namesOf, ok, opensRequest, refuse, str, sweepApprovals, txt, wsRoute, type WsHelpers, baseOf, governanceIn } from "./common";
 import { pendingOf } from "./foureyes";
 import type { Actor, WsTx } from "./store";
 
@@ -171,6 +171,7 @@ export function reportRoutes(h: WsHelpers) {
     return tx(d, c, async (t) => {
       await sweepApprovals(t, REPORT_KINDS);
       const a = (await t.approval(str(r.path[2], 60), REPORT_KINDS)) ?? missing("Request");
+      if (!opensRequest(me, "reports", a)) refuse("Not permitted."); // BP-003: a company domain is not a programme request
       if (decision === "withdraw") {
         if (a.requestedBy !== me.id) refuse("Only the requester can withdraw a request.");
         if (a.status !== "Pending") invalid(`Request is ${a.status.toLowerCase()}.`);
@@ -206,7 +207,7 @@ export function reportRoutes(h: WsHelpers) {
       await t.notify(a.requestedBy, `${me.name} approved the external distribution of ${rec.name}.`);
       return ok({ status: "Approved" });
     });
-  });
+  }, { decides: true });
   return { "GET ws/data/reports": data, "POST ws/reports/generate": gen, "POST ws/reports/schedules": schedule, "POST ws/reports/schedules/:id/delete": remove, "POST ws/report-approvals/:id/:decision": decide,
     "POST ws/reports/domains": domainAsk, "POST ws/reports/domains/remove": domainRemove };
 }

@@ -616,11 +616,30 @@ export function issueDueText(due: string, today: string): string {
   const d = Math.round((Date.parse(due + "T00:00:00Z") - Date.parse(today + "T00:00:00Z")) / 86400_000);
   return d < 0 ? `Overdue ${-d}d` : d === 0 ? "Due today" : `Due ${d}d`;
 }
-export function issueDeleteBlock(p: { sev: string; status: string; referenced: boolean; role: string }): string | null {
-  if (isHighSeverity(p.sev) && p.status !== "Closed") return "High/Critical issues cannot be deleted; close them through verification.";
+/** BP-001: what an issue keeps of its work. Fields are absent on older issues. */
+export interface IssueWork { status: string; progressed?: boolean; tasks?: unknown[]; notes?: unknown[]; closure?: unknown; verification?: unknown; closures?: unknown[]; rootCause?: string; corrective?: string }
+/** BP-001: whether work was ever recorded on an issue: a status move, a task, a progress note, a root cause or corrective action, or a closure
+ *  request (whatever became of it). Such an issue is a record and is never deleted. */
+export const issueHasWork = (x: IssueWork): boolean => x.status !== "Open" || !!x.progressed || !!x.closure || !!x.verification || !!x.rootCause || !!x.corrective
+  || [x.tasks, x.notes, x.closures].some((l) => !!l?.length);
+/** The audit actions that show the same for an issue written before `progressed` was kept on it. */
+export const ISSUE_WORK_ACTION = /^issue\.(status\.|closure\.|closed\.|task\.|progress\.|rca\.)/;
+export const ISSUE_CLOSED_DELETE_BLOCK = "A closed issue is never deleted: it stays on the record.";
+export const ISSUE_WORK_DELETE_BLOCK = "Work was recorded on this issue (progress, tasks or a closure request), so it cannot be deleted. Close it instead.";
+/** Only an issue raised in error, with nothing recorded on it, is deleted (with a reason: issueReasonBlock). */
+export function issueDeleteBlock(p: { sev: string; status: string; worked: boolean; referenced: boolean; role: string }): string | null {
+  if (p.status === "Closed") return ISSUE_CLOSED_DELETE_BLOCK;
+  if (isHighSeverity(p.sev)) return "High/Critical issues cannot be deleted; close them through verification.";
+  if (p.worked) return ISSUE_WORK_DELETE_BLOCK;
   if (p.referenced) return "An audit finding references this issue.";
   return roleBlock(p.role, "deleting an issue", "admin", "owner");
 }
+/** Deleting an issue and reopening a closed one need a reason (at least 10 characters). */
+export const issueReasonBlock = (what: "deleting" | "reopening", reason: string): string | null => (reason.trim().length < 10 ? `Give a reason of at least 10 characters for ${what} this issue.` : null);
+/** BP-001: root cause, tasks and links are what the verifier signs off, so they do not change while a closure waits or once the issue is closed. */
+export const issueContentBlock = (status: string, closurePending: boolean): string | null =>
+  status === "Closed" ? "This issue is closed: its root cause, tasks and links no longer change. Reopen it with a reason, or raise a new issue."
+    : closurePending ? "A closure is awaiting verification: root cause, tasks and links cannot change until it is decided or withdrawn." : null;
 
 /* ---------- reports (group 3) ---------- */
 export const REPORT_FREQS = ["Weekly", "Monthly", "Quarterly", "Bi-annually", "Yearly", "Custom", "On demand"] as const;
@@ -715,7 +734,7 @@ export const assistantDecideBlock = (role: string, what: string): string | null 
 /** The four-eyes kinds of the workspace's own approval tables, with the module that decides each: My Work lists a pending one to anyone who
  *  opens that module and may decide it now (server/ws/insight.ts; the demonstration's lib/approvalsWaiting.ts reads the same list). */
 export const FOUR_EYES_DECIDED_IN: Readonly<Record<string, string>> = {
-  "risk.board-evidence": "risk", "risk.import": "risk", "issue.close": "issues", "report.distribution": "reports", "evidence.delete": "evidence", "control.exception": "controls",
+  "risk.board-evidence": "risk", "risk.import": "risk", "risk.acceptance.second": "risk", "risk.owner-acceptance": "risk", "issue.close": "issues", "report.distribution": "reports", "evidence.delete": "evidence", "control.exception": "controls",
   "policy.emergency": "policies", "mfa-reset-member": "people", offboard: "people", "access-request": "access",
 };
 /** Where such a request opens in My Work: its record's page when its subject is a record, else its module. */
@@ -743,3 +762,36 @@ export function aiObligationsRaised(from: { cls?: string; tier?: string }, to: {
 }
 /** GAP-044: why an Approved system went back to In review on a confirmed classification (its audit entry and the owner's notice). */
 export const aiReviewAgain = (from: string, to: string) => `the confirmed EU AI Act class ${to} asks more than ${from || "the earlier classification"}; the system is back in review`;
+
+/** BP-009: what the assessment and bias rules read of an AI system. */
+export interface AiAssessed { status?: string; euClass?: string; tier?: string; fria?: { status?: string; review?: string; summary?: string }; bias?: { status?: string; result?: string } }
+const AI_REASON_MIN = 10;
+const reasoned = (v: string | undefined) => String(v ?? "").trim().length >= AI_REASON_MIN;
+/** A system with the high-risk obligations: by its class in force, or by a High tier (also before it is classified). */
+export const aiHighRisk = (a: AiAssessed): boolean => a.euClass === "High-risk" || a.euClass === "Prohibited" || a.tier === "High";
+/** Why the impact assessment cannot be submitted or approved: it is Complete, or Not required with a written reason (its summary) on a system
+ *  that is not high-risk. */
+export function aiAssessmentBlock(a: AiAssessed): string | null {
+  const st = a.fria?.status || "Not started";
+  if (st === "Complete") return null;
+  if (st !== "Not required") return `Only a finished impact assessment can be submitted: this one is recorded as ${st}. Record it as Complete first.`;
+  if (aiHighRisk(a)) return "A high-risk system needs a Complete impact assessment: Not required does not apply to it.";
+  return reasoned(a.fria?.summary) ? null : `Write why no impact assessment is required, in at least ${AI_REASON_MIN} characters.`;
+}
+/** Why the review of a system cannot be completed on its assessment and bias results. */
+export function aiReviewEvidenceBlock(a: AiAssessed): string | null {
+  const high = aiHighRisk(a); const bias = a.bias?.status;
+  if (high && a.fria?.review !== "Approved") return "A high-risk system needs an approved impact assessment first.";
+  if (high && a.fria?.status !== "Complete") return `A high-risk system needs a Complete impact assessment: the approved one is recorded as ${a.fria?.status || "Not started"}. Start a new version.`;
+  if (bias === "Issues found") return "The last bias test found issues. Log a passing test first.";
+  if (!high || bias === "Passed") return null;
+  if (bias !== "Not applicable") return "A high-risk system needs a bias result first: Passed, or Not applicable with a written reason.";
+  return reasoned(a.bias?.result) ? null : `Write why a bias test does not apply, in at least ${AI_REASON_MIN} characters (Bias tab).`;
+}
+/** Why an Approved system needs a new review: it no longer meets (or, approved before these rules, never met) them. Its status is not changed. */
+export const aiNeedsReview = (a: AiAssessed): string | null => (a.status === "Approved" ? aiReviewEvidenceBlock(a) : null);
+/** The obligations read from the assessment and the bias result: never Met on an unfinished one. */
+export const aiAssessmentObligation = (a: AiAssessed): "Met" | "Partial" | "Missing" =>
+  (!a.fria?.review || a.fria.review === "None" ? "Missing" : a.fria.review === "Approved" && !aiAssessmentBlock(a) ? "Met" : "Partial");
+export const aiBiasObligation = (a: AiAssessed): "Met" | "Partial" | "Missing" =>
+  (a.bias?.status === "Passed" || (a.bias?.status === "Not applicable" && reasoned(a.bias.result)) ? "Met" : a.bias?.status === "Issues found" ? "Partial" : "Missing");

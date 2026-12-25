@@ -10,7 +10,7 @@ import { wsLog } from "@/lib/audit";
 import { iAm } from "@/lib/grcSod";
 import * as svc from "@/features/issues/services/issues";
 import { useRiskDrawer } from "@/features/risk";
-import { DueText, attempt, openAddTask, openDecideClosure, openDelete, openLink, openProposeClosure } from "./IssueLayers";
+import { DueText, attempt, openAddTask, openDecideClosure, openDelete, openLink, openProposeClosure, openReopen } from "./IssueLayers";
 import { RecordTabs } from "@/components/kit/ActivityPanel";
 import { stampsOf } from "@/services/activity";
 import { API_ON } from "@/lib/rbac";
@@ -32,6 +32,7 @@ export function IssueDetail({ id }: { id: string }) {
   const high = svc.isHighSev(i.sev);
   const writeWhy = svc.whyCannotWrite();
   const pend = svc.pendingClosure(i);
+  const contentWhy = svc.whyCannotEditContent(i); const reopening = i.status === "Closed"; const reopenWhy = reopening ? svc.whyCannotReopen() : null;
   const verifyWhy = pend ? svc.whyCannotVerify(i) : null;
   const proposeWhy = svc.whyCannotProposeClose(i);
   const delWhy = svc.whyCannotDelete(i);
@@ -73,8 +74,8 @@ export function IssueDetail({ id }: { id: string }) {
                   <span style={{ fontSize: "var(--type-body-sm-size)", color: "var(--muted)", marginLeft: 8 }}>Move to</span>
                   {svc.ISSUE_STATUSES.filter((s) => s !== i.status).map((s) => {
                     const toClosed = s === "Closed" && high;
-                    const why = toClosed ? proposeWhy : pend ? "A closure is awaiting verification." : writeWhy;
-                    return <button key={s} className="btn btn-secondary sm" disabled={!!why} title={why || undefined} onClick={() => (toClosed ? openProposeClosure(L, id) : setStatus(s))}>{toClosed ? "Propose closure" : s}</button>;
+                    const why = toClosed ? proposeWhy : pend ? "A closure is awaiting verification." : writeWhy || reopenWhy;
+                    return <button key={s} className="btn btn-secondary sm" disabled={!!why} title={why || undefined} onClick={() => (toClosed ? openProposeClosure(L, id) : reopening ? openReopen(L, id, s) : setStatus(s))}>{toClosed ? "Propose closure" : s}</button>;
                   })}
                 </div>
                 {high && i.status !== "Closed" ? <p className="field help" style={{ margin: "8px 0 0" }}>Closing a {i.sev} issue needs a verifier who is not the assignee, the owner or the person proposing, with a verification note.</p> : null}
@@ -95,20 +96,37 @@ export function IssueDetail({ id }: { id: string }) {
               </div></div>
             ) : null}
 
+            {/* BP-001: every closure the issue was reopened from, newest first */}
+            {Array.isArray(i.closures) && i.closures.length ? (
+              <div className="card" data-testid="issue-closure-history"><div className="c-head"><h2>Earlier closures</h2></div><div className="c-body">
+                <ol aria-label="Earlier closures, newest first" style={{ listStyle: "none", margin: 0, padding: 0, display: "flex", flexDirection: "column", gap: 8 }}>
+                  {i.closures.slice().reverse().map((c: any, k: number) => (
+                    <li key={k} style={{ borderLeft: "2px solid var(--line)", paddingLeft: 10, fontSize: "var(--type-body-sm-size)", overflowWrap: "anywhere" }}>
+                      {c.closure ? <div>Closure proposed by {c.closure.by} on <When at={c.closure.at} />: {c.closure.note}</div> : null}
+                      {c.verification ? <div>Verified by {c.verification.by} on <When at={c.verification.at} />: {c.verification.note}</div> : null}
+                      {c.closedBy ? <div>Closed by {c.closedBy.by} on <When at={c.closedBy.at} /></div> : null}
+                      <div>Reopened by {c.reopenedBy} on <When at={c.reopenedAt} />: {c.reason}</div>
+                    </li>
+                  ))}
+                </ol>
+              </div></div>
+            ) : null}
+
             <div className="card"><div className="c-head"><h2>Root cause &amp; corrective action</h2></div><div className="c-body">
-              <div className="field"><label htmlFor={`rc-${id}`}>Root cause</label><textarea className="input" id={`rc-${id}`} rows={3} maxLength={2000} style={{ resize: "vertical" }} placeholder="Why did this happen?" value={rc} onChange={(e) => setRc(e.target.value)} /></div>
-              <div className="field"><label htmlFor={`ca-${id}`}>Corrective action</label><textarea className="input" id={`ca-${id}`} rows={3} maxLength={2000} style={{ resize: "vertical" }} placeholder="What will prevent recurrence?" value={ca} onChange={(e) => setCa(e.target.value)} /></div>
-              <button className="btn btn-secondary sm" {...dis(writeWhy)} onClick={saveRca}><Icon name="check" />Save root cause</button>
+              <div className="field"><label htmlFor={`rc-${id}`}>Root cause</label><textarea className="input" id={`rc-${id}`} rows={3} maxLength={2000} style={{ resize: "vertical" }} placeholder="Why did this happen?" readOnly={!!contentWhy} value={rc} onChange={(e) => setRc(e.target.value)} /></div>
+              <div className="field"><label htmlFor={`ca-${id}`}>Corrective action</label><textarea className="input" id={`ca-${id}`} rows={3} maxLength={2000} style={{ resize: "vertical" }} placeholder="What will prevent recurrence?" readOnly={!!contentWhy} value={ca} onChange={(e) => setCa(e.target.value)} /></div>
+              <button className="btn btn-secondary sm" {...dis(contentWhy)} onClick={saveRca}><Icon name="check" />Save root cause</button>
+              {contentWhy && !writeWhy ? <p className="field help" style={{ margin: "8px 0 0" }} role="note">{contentWhy}</p> : null}
             </div></div>
 
             <div className="card"><div className="c-head"><h2>Tasks</h2><span className="sub">{doneTasks} of {i.tasks.length} done</span></div><div className="c-body">
               {i.tasks.length ? i.tasks.map((t: any, ti: number) => (
                 <label key={ti} className="listrow" style={{ border: "1px solid var(--line)", borderRadius: 8, marginBottom: 6, cursor: "pointer", display: "flex", alignItems: "center", gap: 8, padding: "8px 10px" }}>
-                  <input type="checkbox" checked={!!t.done} disabled={!!writeWhy} onChange={() => toggle(ti)} />
+                  <input type="checkbox" checked={!!t.done} disabled={!!contentWhy} onChange={() => toggle(ti)} />
                   <span style={t.done ? { textDecoration: "line-through", color: "var(--muted)" } : undefined}>{t.text}</span>
                 </label>
               )) : <Empty compact icon="issues" title="No tasks yet" />}
-              <IconAction icon="plus" label="Add task" sm {...dis(writeWhy)} onClick={() => openAddTask(L, id)} />
+              <IconAction icon="plus" label="Add task" sm {...dis(contentWhy)} onClick={() => openAddTask(L, id)} />
             </div></div>
           </div>
 
@@ -126,8 +144,8 @@ export function IssueDetail({ id }: { id: string }) {
                 {i.linkedRisks.map((r: string) => <button key={"r" + r} className="fchip" onClick={() => openRisk(r)}><Icon name="risk" />{r}</button>)}
               </div>
               <div className="btngrp">
-                <IconAction icon="controls" label="Link control" sm {...dis(writeWhy)} onClick={() => openLink(L, id, "control")} />
-                <IconAction icon="risk" label="Link risk" sm {...dis(writeWhy)} onClick={() => openLink(L, id, "risk")} />
+                <IconAction icon="controls" label="Link control" sm {...dis(contentWhy)} onClick={() => openLink(L, id, "control")} />
+                <IconAction icon="risk" label="Link risk" sm {...dis(contentWhy)} onClick={() => openLink(L, id, "risk")} />
               </div>
             </div></div>
           </aside>

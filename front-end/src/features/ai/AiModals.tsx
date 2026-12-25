@@ -139,8 +139,8 @@ function FriaForm({ id, reopen }: { id: string; reopen: Reopen }) {
       <div>
         <p style={{ margin: "0 0 10px" }}>For <strong>{a.name}</strong>.</p>
         <div className="field" style={{ marginBottom: 12 }}><label htmlFor="aFs">Status</label><SelectList className="select" id="aFs" value={AI_FRIA_STATUSES.includes(st) ? st : AI_FRIA_STATUSES[0]} onChange={(e) => setSt(e.target.value)}>{AI_FRIA_STATUSES.map((s) => <option key={s}>{s}</option>)}</SelectList></div>
-        <div className="field"><label htmlFor="aFsum">Summary of findings</label><textarea className="input" id="aFsum" rows={3} maxLength={2000} style={{ resize: "vertical" }} value={sum} onChange={(e) => setSum(e.target.value)} /></div>
-        <p className="field help">Draft — needs human review before reliance.</p>
+        <div className="field"><label htmlFor="aFsum">{st === "Not required" ? "Why it is not required" : "Summary of findings"}</label><textarea className="input" id="aFsum" rows={3} maxLength={2000} style={{ resize: "vertical" }} value={sum} onChange={(e) => setSum(e.target.value)} /></div>
+        <p className="field help">Draft, needs human review before reliance. It can be submitted once it is Complete, or Not required with a reason for a system that is not high-risk.</p>
       </div>
       <Foot L={L} label="Save" onSave={save} />
     </>
@@ -163,7 +163,7 @@ function BiasForm({ id, reopen }: { id: string; reopen: Reopen }) {
       <div>
         <p style={{ margin: "0 0 10px" }}>For <strong>{a.name}</strong>.</p>
         <div className="field" style={{ marginBottom: 12 }}><label htmlFor="aBs">Result</label><SelectList className="select" id="aBs" value={AI_BIAS_STATUSES.includes(st) ? st : AI_BIAS_STATUSES[0]} onChange={(e) => setSt(e.target.value)}>{AI_BIAS_STATUSES.map((s) => <option key={s}>{s}</option>)}</SelectList></div>
-        <div className="field"><label htmlFor="aBn">Notes</label><textarea className="input" id="aBn" rows={3} maxLength={2000} style={{ resize: "vertical" }} value={n} onChange={(e) => setN(e.target.value)} /></div>
+        <div className="field"><label htmlFor="aBn">{st === "Not applicable" ? "Why it does not apply" : "Notes"}</label><textarea className="input" id="aBn" rows={3} maxLength={2000} style={{ resize: "vertical" }} value={n} onChange={(e) => setN(e.target.value)} /></div>
       </div>
       <Foot L={L} label="Save" onSave={save} />
     </>

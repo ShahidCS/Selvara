@@ -5,6 +5,7 @@ import { wsLog } from "@/lib/audit";
 import { getActor, SodError } from "@/lib/sod";
 import { approve as engineApprove, getApproval, reject as engineReject, requestApproval, sweepExpired, whyCannotApprove as engineWhy, withdraw as engineWithdraw } from "@/lib/approvals";
 import { guard, isoDay, reasonText, roleReason, samePerson, selfReason } from "@/lib/grcSod";
+import { issueContentBlock, issueDeleteBlock, issueHasWork, issueReasonBlock } from "@/lib/rulesWs";
 import { viaApi } from "@/services/http";
 import { wsPost } from "@/services/ws";
 import { followFindingDemo, nextId } from "@/services/audits";
@@ -48,11 +49,12 @@ export function whyCannotVerify(i: any): string | null {
   const a = pendingClosure(i); if (!a) return "No closure is awaiting verification.";
   return roleReason("verifying a closure", ...WRITERS) || selfReason("the verifier cannot be the assignee, the owner or the person who proposed the closure", i.owner, i.assignee, a.requestedBy) || engineWhy(a);
 }
-export const whyCannotDelete = (i: any): string | null => {
-  if (isHighSev(i.sev) && i.status !== "Closed") return "High/Critical issues cannot be deleted; close them through verification.";
-  if (DATA.audits.some((a: any) => (a.findings || []).some((f: any) => f.issue === i.id))) return "An audit finding references this issue.";
-  return roleReason("deleting an issue", "admin", "owner");
-};
+export const whyCannotDelete = (i: any): string | null => issueDeleteBlock({ sev: i.sev, status: i.status, worked: issueHasWork(i),
+  referenced: DATA.audits.some((a: any) => (a.findings || []).some((f: any) => f.issue === i.id)), role: getActor().base });
+/** BP-001: root cause, tasks and links are frozen while a closure waits for its verifier and once the issue is closed. */
+export const whyCannotEditContent = (i: any): string | null => whyCannotWrite() || issueContentBlock(i.status, !!pendingClosure(i));
+/** Reopening a closed issue: an admin or owner. */
+export const whyCannotReopen = (): string | null => roleReason("reopening an issue", "admin", "owner");
 
 /** `ownerId` (a member) and a due date (YYYY-MM-DD) in production; the demonstration keeps a typed owner and due text. */
 export interface IssueInput { title: string; sev: string; owner: string; due: string; ownerId?: string }
@@ -94,27 +96,35 @@ export function updateIssue(id: string, input: IssueInput) {
     return true;
   }, () => post<boolean>(`/issues/${enc(id)}`, input));
 }
-export function deleteIssue(id: string) {
+/** Only an issue raised in error, with nothing recorded on it, and with a reason. */
+export function deleteIssue(id: string, reason: string) {
   return viaApi(() => {
-    const i = need(id); guard(whyCannotDelete(i));
+    const i = need(id); guard(whyCannotDelete(i)); const why = String(reason ?? "").trim().slice(0, 500); guard(issueReasonBlock("deleting", why));
     DATA.issues = DATA.issues.filter((x) => x.id !== id);
-    wsLog("issue.deleted", `${id} (${i.sev}) by ${getActor().name}`, "Control"); return true;
-  }, () => post<boolean>(`/issues/${enc(id)}/delete`, {}));
+    wsLog("issue.deleted", `${id} (${i.sev}) by ${getActor().name}; reason: ${why}`, "Control"); return true;
+  }, () => post<boolean>(`/issues/${enc(id)}/delete`, { reason }));
 }
-/** Direct status moves. Closing High/Critical is refused here: it needs the verification step. Reopening needs admin/owner. */
-export function setIssueStatus(id: string, status: string) {
+/** Direct status moves. Closing High/Critical is refused here: it needs the verification step. Reopening needs admin/owner and a reason, and
+ *  keeps the closure and its verification in the issue's closure history (BP-001). */
+export function setIssueStatus(id: string, status: string, reason = "") {
   return viaApi(() => {
     const i = need(id); guard(whyCannotWrite());
     if (!ISSUE_STATUSES.includes(status)) throw new SodError("Unknown status.");
     if (status === "Closed" && isHighSev(i.sev)) throw new SodError("High/Critical issues are closed only after a different person verifies the fix.");
     if (i.status === "Closed") guard(roleReason("reopening an issue", "admin", "owner"));
     if (pendingClosure(i)) throw new SodError("A closure is awaiting verification.");
-    if (i.status === "Closed") delete i.verification; // a reopened issue is no longer verified
-    const from = i.status as string; i.status = status;
-    wsLog("issue.status.changed", `${i.id}: ${from} → ${status} by ${getActor().name}` + (status === "Closed" && samePerson(getActor().name, i.createdBy) ? " (closer is the creator)" : ""), "Control");
+    const from = i.status as string; const me = getActor().name; let why = "";
+    if (from === "Closed") { // a reopened issue is no longer verified
+      why = String(reason ?? "").trim().slice(0, 500); guard(issueReasonBlock("reopening", why));
+      i.closures = [...(i.closures ?? []), { ...(i.closure ? { closure: i.closure } : {}), ...(i.verification ? { verification: i.verification } : {}), ...(i.closedBy ? { closedBy: i.closedBy } : {}), reopenedBy: me, reopenedAt: isoDay(), reason: why }];
+      delete i.verification; delete i.closure; delete i.closedBy;
+    }
+    if (status === "Closed") i.closedBy = { by: me, at: isoDay() };
+    i.status = status; i.progressed = true;
+    wsLog("issue.status.changed", `${i.id}: ${from} → ${status} by ${getActor().name}` + (status === "Closed" && samePerson(getActor().name, i.createdBy) ? " (closer is the creator)" : "") + (why ? `; reason: ${why}` : ""), "Control");
     if (status === "Closed") followFindingDemo(i.id, true, "closed"); else if (from === "Closed") followFindingDemo(i.id, false, "reopened");
     return { from };
-  }, () => post<{ from: string } | null>(`/issues/${enc(id)}/status`, { status }));
+  }, () => post<{ from: string } | null>(`/issues/${enc(id)}/status`, { status, reason }));
 }
 /** Propose closing a High/Critical issue. Closure happens only when a different person verifies it with a note. */
 export function proposeClosure(id: string, note: string) {
@@ -147,20 +157,19 @@ export function withdrawClosure(id: string) {
   }, () => post<boolean>(`/issues/${enc(id)}/closure/withdraw`, {}));
 }
 export function saveRca(id: string, rootCause: string, corrective: string) {
-  return viaApi(() => { guard(whyCannotWrite()); const i = issFind(id); if (!i) return false; i.rootCause = rootCause; i.corrective = corrective; return true; },
+  return viaApi(() => { const i = need(id); guard(whyCannotEditContent(i)); i.rootCause = rootCause; i.corrective = corrective; return true; },
     () => post<boolean>(`/issues/${enc(id)}/rca`, { rootCause, corrective }));
 }
 export function addTask(id: string, text: string) {
-  return viaApi(() => { guard(whyCannotWrite()); const i = issInit(issFind(id)); i.tasks.push({ text, done: false }); return true; }, () => post<boolean>(`/issues/${enc(id)}/tasks`, { text }));
+  return viaApi(() => { const i = need(id); guard(whyCannotEditContent(i)); i.tasks.push({ text, done: false }); return true; }, () => post<boolean>(`/issues/${enc(id)}/tasks`, { text }));
 }
 export function toggleTask(id: string, ti: number) {
-  return viaApi(() => { guard(whyCannotWrite()); const i = issInit(issFind(id)); if (!i.tasks[ti]) return false; i.tasks[ti].done = !i.tasks[ti].done; return true; },
+  return viaApi(() => { const i = need(id); guard(whyCannotEditContent(i)); if (!i.tasks[ti]) return false; i.tasks[ti].done = !i.tasks[ti].done; return true; },
     () => post<boolean>(`/issues/${enc(id)}/tasks/${ti}/toggle`, {}));
 }
 export function linkIssue(id: string, kind: "control" | "risk", value: string) {
   return viaApi(() => {
-    guard(whyCannotWrite());
-    const i = issInit(issFind(id)); const arr: string[] = kind === "control" ? i.linkedControls : i.linkedRisks;
+    const i = need(id); guard(whyCannotEditContent(i)); const arr: string[] = kind === "control" ? i.linkedControls : i.linkedRisks;
     if (!arr.includes(value)) arr.push(value);
     return true;
   }, () => post<boolean>(`/issues/${enc(id)}/links`, { kind, value }));

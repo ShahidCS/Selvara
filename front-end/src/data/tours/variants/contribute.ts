@@ -60,7 +60,7 @@ export const VARIANTS: Record<string, TourVariant> = {
       { target: '[data-tour="issues-view"]', title: "Table or Kanban", body: "Switch to Kanban to see issues as cards grouped by status. Click a card to open it." },
       { target: '[data-tour="issues-add"]', title: "Create an issue", body: "New issue records something to fix with a severity, an owner and a due date. The owner starts as you; choose someone else now if needed, as you cannot change the owner later. The owner is told in the app." },
       { title: "Closing an issue", body: "You close a Medium or Low issue directly. For a High or Critical issue, propose the closure with a fix of at least 10 characters; someone other than its owner and you verifies it within 14 days." },
-      { title: "Verifying a closure", body: "You verify or reject a proposed closure when you are neither the issue's owner nor the proposer, with a note of at least 10 characters. Reopening a closed issue and deleting one are for Company Admins and owners." },
+      { title: "Verifying a closure", body: "You verify or reject a proposed closure when you are neither the issue's owner nor the proposer, with a note of at least 10 characters. Company Admins and owners reopen a closed issue, with a reason. It is never deleted." },
       { title: "Owners update from My Work", body: "Members find the issues they own in My Work. There they add progress notes and propose a closure, which someone else verifies on the issue's page." },
     ],
   },

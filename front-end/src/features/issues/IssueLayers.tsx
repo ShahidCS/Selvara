@@ -8,6 +8,7 @@ import { bumpData } from "@/lib/store";
 import { clampText } from "@/lib/security";
 import { wsLog } from "@/lib/audit";
 import { uiMessage } from "@/lib/grcSod";
+import { askReason } from "@/components/kit/ReasonDialog";
 import * as svc from "@/features/issues/services/issues";
 /** Run a handler; policy (SodError) messages are shown, anything else becomes a generic toast. */
 export const attempt = async (L: LayerApi, fn: () => Promise<void> | void) => { try { await fn(); } catch (e) { L.toast(uiMessage(e), false); } };
@@ -61,13 +62,14 @@ export function openLink(L: LayerApi, id: string, kind: "control" | "risk") { L.
 /* ---------------- delete ---------------- */
 export function openDelete(L: LayerApi, id: string, done: () => void) {
   const i = svc.issFind(id); if (!i) return;
-  const title = String(i.title);
-  const del = () => attempt(L, async () => {
-    await svc.deleteIssue(id);
-    L.closeLayer(); L.toast("Issue deleted"); done(); bumpData();
-  });
-  L.openModal("Delete issue?", <p style={{ margin: 0 }}>Delete <strong>{title}</strong> ({id})? This cannot be undone in the demo.</p>,
-    <><button className="btn btn-secondary" onClick={L.closeLayer}>Cancel</button><button className="btn btn-danger" onClick={del}>Delete</button></>);
+  askReason(L, { title: "Delete issue?", label: "Why it was raised in error", confirm: "Delete", danger: true, max: 500, intro: <>Delete <strong>{String(i.title)}</strong> ({id})? It leaves every list and report. The reason is kept in the audit log.</>,
+    run: async (reason) => { await svc.deleteIssue(id, reason); done(); return "Issue deleted"; } });
+}
+
+/* ---------------- reopen (BP-001): with a reason; the closure and its verification stay in the closure history ---------------- */
+export function openReopen(L: LayerApi, id: string, status: string) {
+  askReason(L, { title: "Reopen issue", label: "Why it needs reopening", confirm: "Reopen", max: 500, intro: <>{issueLine(id)} It moves to {status}. Its closure and verification stay in the closure history, and it needs a new closure.</>,
+    run: async (reason) => { await svc.setIssueStatus(id, status, reason); return `${id} moved to ${status}`; } });
 }
 
 /* ---------------- closure of High/Critical: propose, then a different person verifies ---------------- */

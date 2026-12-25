@@ -130,7 +130,7 @@ describe("GAP-023: a finding follows the issue it became", () => {
     // with every finding closed, the engagement completes without a reason for open findings
     expect((await call("POST", `ws/audits/${aid}/auditor-access/end`, { reason: "" }, t.jordan.cookie)).status).toBe(200);
     // reopening the issue (an admin or owner) opens the finding again, even on the completed engagement; nothing else in it changes
-    expect((await call("POST", `ws/issues/${iid}/status`, { status: "In progress" }, t.casey.cookie)).status).toBe(200);
+    expect((await call("POST", `ws/issues/${iid}/status`, { status: "In progress", reason: "The leaver kept their access" }, t.casey.cookie)).status).toBe(200); // BP-001: with a reason
     const f = await finding(t.jordan.cookie, aid, fid);
     expect(f.status).toBe("Open"); expect(f.closedBy).toBeUndefined(); expect(f.closedHow).toBeUndefined();
     expect(log("audit.finding.reopened").map((e) => [e.actor, e.target])).toEqual([["Casey Morgan", `${aid} ${fid}: issue ${iid} reopened by Casey Morgan`]]);
@@ -195,7 +195,7 @@ describe("the demonstration follows the same rules", () => {
     const f = DATA.audits.find((x: { id: string }) => x.id === "AUD-D23").findings[0];
     await setIssueStatus("R-D23", "Closed");
     expect(f).toMatchObject({ status: "Closed", closedBy: "Jordan Avery", closedHow: "issue R-D23 closed" });
-    await setIssueStatus("R-D23", "Open");
+    await setIssueStatus("R-D23", "Open", "The leaver kept their access"); // BP-001: with a reason
     expect(f.status).toBe("Open"); expect(f.closedHow).toBeUndefined();
   });
   it("GAP-052: the roles that work on questionnaires edit an answer; a verified one is unverified again", async () => {

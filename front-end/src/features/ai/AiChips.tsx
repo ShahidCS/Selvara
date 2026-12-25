@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { Chip } from "@/components/ui";
+import { aiNeedsReview, type AiAssessed } from "@/lib/rulesWs";
 import { AI_GUARDRAIL_TONE } from "@/features/ai/lib/ai";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -21,4 +22,9 @@ export function AiBiasChip({ b }: { b?: any }) {
   if (!b) return <Chip cls="neutral">—</Chip>;
   const m: Record<string, string> = { Passed: "ok", "Issues found": "bad", Due: "warn", "Not tested": "bad", "Not applicable": "neutral" };
   return <ToneChip t={m[b.status] || "neutral"}>{b.status}</ToneChip>;
+}
+/** BP-009: an Approved system that does not meet the assessment and bias rules (for example approved before them). */
+export function AiReviewChip({ a }: { a: AiAssessed }) {
+  const why = aiNeedsReview(a);
+  return why ? <Chip cls="warn" icon="alert" title={why}>Needs review</Chip> : null;
 }

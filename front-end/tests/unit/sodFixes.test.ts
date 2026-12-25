@@ -57,12 +57,14 @@ describe("demonstration: segregation-of-duties batch", () => {
     await expect(toggleReview("AI-02")).rejects.toThrow(/you owned this AI system during this review/);
     appStore.set({ role: "owner2" }); expect(await confirmEu("AI-02")).toMatchObject({ ok: true });
   });
-  it("GAP-027: a closed High issue keeps its severity, and reopening it clears the verification", async () => {
+  it("GAP-027: a closed High issue keeps its severity, and reopening it moves the verification to its closure history", async () => {
     appStore.set({ role: "admin" });
     const i = DATA.issues.find((x) => x.id === "R-014")!; i.status = "Closed"; i.verification = { by: "Casey Morgan", at: "2026-01-01", note: "Port closed", approvalId: "A-1", proposedBy: "Jordan Avery" };
     await expect(updateIssue("R-014", { title: i.title, sev: "Low", owner: i.owner, due: i.due })).rejects.toThrow(/keeps its severity, open or closed/);
-    await setIssueStatus("R-014", "Open");
+    await expect(setIssueStatus("R-014", "Open")).rejects.toThrow(/reason of at least 10 characters for reopening/); // BP-001
+    await setIssueStatus("R-014", "Open", "The port is open again");
     expect(i.verification).toBeUndefined();
+    expect(i.closures).toMatchObject([{ verification: { by: "Casey Morgan", note: "Port closed" }, reopenedBy: "Jordan Avery", reason: "The port is open again" }]);
   });
   it("GAP-017: a rejected emergency change gives the live version back; one not approved in time goes back to draft", async () => {
     appStore.set({ role: "admin" });

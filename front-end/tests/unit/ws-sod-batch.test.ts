@@ -119,6 +119,7 @@ describe("AI governance (GAP-043)", () => {
     expect((await call("POST", `ws/ai/systems/${id}/eu-classification/confirm`, {}, casey.cookie)).status).toBe(200);
     expect((await call("POST", `ws/ai/systems/${id}/impact-assessment/approve`, {}, casey.cookie)).status).toBe(200);
     expect(err(await call("POST", `ws/ai/systems/${id}/review`, {}, jordan.cookie))).toBe("Segregation of duties: you owned this AI system during this review, so a different admin or owner must complete it.");
+    await call("POST", `ws/ai/systems/${id}/bias-test`, { status: "Passed", notes: "Within thresholds" }, riley.cookie); // BP-009: a high-risk review needs a bias result
     expect((await call("POST", `ws/ai/systems/${id}/review`, {}, riley.cookie)).body).toMatchObject({ completed: true });
     // a new review starts afresh: only owners during that review are excluded
     expect((await call("POST", `ws/ai/systems/${id}/review`, { reason: "Annual review of the model" }, riley.cookie)).body).toMatchObject({ completed: false });
@@ -147,7 +148,7 @@ describe("Controls (GAP-005)", () => {
 });
 
 describe("Issues (GAP-027)", () => {
-  it("a High or Critical issue keeps its severity once closed, and reopening it clears the earlier verification", async () => {
+  it("a High or Critical issue keeps its severity once closed, and reopening it moves the earlier verification to its closure history", async () => {
     const { jordan, casey, owen } = await team();
     const id = body<{ id: string }>(await call("POST", "ws/issues", { title: "Open admin port", sev: "High", ownerId: owen.id, due: day(10) }, jordan.cookie)).id;
     await call("POST", `ws/issues/${id}/closure`, { note: "Port closed in the firewall rules" }, jordan.cookie);
@@ -155,10 +156,10 @@ describe("Issues (GAP-027)", () => {
     const issue = async () => body<{ issues: { id: string; status: string; sev: string; verification?: unknown }[] }>(await call("GET", "ws/data/issues", {}, jordan.cookie)).issues.find((x) => x.id === id)!;
     expect((await issue()).verification).toBeTruthy();
     expect(err(await call("POST", `ws/issues/${id}`, { title: "Open admin port", sev: "Low", ownerId: owen.id, due: day(10) }, jordan.cookie))).toBe("A High or Critical issue keeps its severity, open or closed: its closure always needs a different person to verify the fix.");
-    expect((await call("POST", `ws/issues/${id}/status`, { status: "In progress" }, jordan.cookie)).status).toBe(200);
+    expect((await call("POST", `ws/issues/${id}/status`, { status: "In progress", reason: "The port is open again" }, jordan.cookie)).status).toBe(200);
     expect(await issue()).toMatchObject({ status: "In progress", sev: "High" });
     expect((await issue()).verification).toBeUndefined();
-    expect(log("issue.status.changed").at(-1)!.target).toMatch(/Closed → In progress by Jordan Avery; earlier verification cleared$/);
+    expect(log("issue.status.changed").at(-1)!.target).toMatch(/Closed → In progress by Jordan Avery; reason: The port is open again; earlier verification kept in the closure history$/);
     expect(err(await call("POST", `ws/issues/${id}/status`, { status: "Closed" }, jordan.cookie))).toBe("High/Critical issues are closed only after a different person verifies the fix.");
   });
 });

@@ -75,7 +75,7 @@ export const TOURS: Tours = {
       { target: "[data-tour=\"auditlog-status\"]", title: "Chain status", body: "Each entry is sealed in a hash chain with the one before it. This says whether the chain is intact, or still needs verifying, and how many entries it holds." },
       { target: "[data-tour=\"auditlog-views\"]", title: "Four views", body: "Audit log lists the entries. Chain integrity verifies the chain, RoPA register holds your processing activities, and Evidence export builds a package for auditors." },
       { target: "[data-tour=\"auditlog-body\"]", title: "Search the log", body: "Use the category tabs and search to find an entry by actor, action or target. A RoPA tag points to the processing activity an entry likely belongs to; click it to open the register." },
-      { target: "[data-tour=\"auditlog-ropa\"]", title: "RoPA register", body: "Your Record of Processing Activities (GDPR Article 30). Where your company keeps its own, each version is a draft until a different Company Admin approves it, and every approved version is kept." },
+      { target: "[data-tour=\"auditlog-ropa\"]", title: "RoPA register", body: "Your Record of Processing Activities (GDPR Article 30). Where your company keeps its own, each version is a draft until a different Company Admin approves it (a Compliance Lead on the Regulated plan), and every approved version is kept." },
       { target: "[data-tour=\"auditlog-export\"]", title: "Export", body: "Export the log or the RoPA register as JSON or CSV. Every export is recorded." },
       { title: "Before an audit", body: "Verify the chain in Chain integrity, then generate an evidence package in Evidence export. To let an engagement's auditor read part of the log, share a period with it from Audits." },
     ],

@@ -2,7 +2,7 @@
    rules: src/lib/ropaRegister.ts). Company admins keep it, deny by default:
    - an activity starts as a draft, blank or copied from the reference template; admins edit the draft (each editor is recorded);
    - a draft takes effect only when a different company admin approves it (four-eyes `ropa.version`, 72 hours): never the person who submitted
-     it and never anyone who edited it. While it waits, the activity can't be changed; withdrawing, rejecting or expiry leaves the draft to edit;
+     it and never anyone who edited it (on the Regulated plan a Compliance Lead approves, whatever their role, from My Work: BP-003). While it waits, the activity can't be changed; withdrawing, rejecting or expiry leaves the draft to edit;
    - the approval checks the draft is still exactly what was submitted, keeps the version (`ropa-version`, never changed afterwards), makes it
      the version in force and sets its next review (12 months);
    - retiring an activity in force is approved the same way (`ropa.retire`); a draft that was never approved is discarded at once;
@@ -15,7 +15,7 @@ import { addMonthsIso, isoDayOf, roleBlock } from "@/lib/rulesWs";
 import { reasonBlock } from "@/lib/rules";
 import type { ApprovalRow } from "../directory";
 import type { Deps } from "../types";
-import { approvalsView, invalid, membersOf, missing, namesOf, ok, refuse, str, sweepApprovals, txt, wsRoute, type Member, type WsHelpers } from "./common";
+import { approvalsView, approversAmong, asMember, invalid, missing, namesOf, noApproverText, ok, refuse, str, sweepApprovals, txt, wsRoute, type Member, type WsHelpers } from "./common";
 import { pendingOf, registerFourEyes } from "./foureyes";
 import type { Actor, Rec, WsTx } from "./store";
 
@@ -71,16 +71,15 @@ export function activityView(a: RopaActivity, waiting: ApprovalRow | undefined, 
 }
 export function ropaRoutes(h: WsHelpers) {
   /** A company admin's route; the company's active members (owners, approvers) are read before the unit of work (connGuard.ts). */
-  const admin = (fn: (t: WsTx, b: Record<string, unknown>, id: string, me: Actor, members: Member[]) => Promise<unknown>) => wsRoute(h, "auditlog", async (d: Deps, r, c) => {
+  const admin = (fn: (t: WsTx, b: Record<string, unknown>, id: string, me: Actor, members: Member[], approvers: Member[]) => Promise<unknown>) => wsRoute(h, "auditlog", async (d: Deps, r, c) => {
     refuse(adminOnly(c.actor.role));
-    const members = await membersOf(d, c.actor);
-    return d.ws.tx(c.actor, d.now(), async (t) => { await sweepApprovals(t, ROPA_KINDS); return ok((await fn(t, r.body, str(r.path[2], 40), c.actor, members)) ?? { ok: true }); });
+    const rows = await d.dir.members(c.actor.tenantId, c.actor.id, "Active"); const members = rows.map(asMember);
+    const approvers = approversAmong(rows, c.actor, "auditlog", { kind: ROPA_VERSION_KIND, approverRoles: ["admin"] }); // the same rule as the decision (both RoPA kinds)
+    return d.ws.tx(c.actor, d.now(), async (t) => { await sweepApprovals(t, ROPA_KINDS); return ok((await fn(t, r.body, str(r.path[2], 40), c.actor, members, approvers)) ?? { ok: true }); });
   });
   const load = async (t: WsTx, id: string): Promise<Rec<RopaActivity>> => (await t.get<RopaActivity>(ROPA_KIND, id)) ?? missing("Activity");
   const waitingFor = async (t: WsTx, id: string) => (await pendingOf(t, ROPA_KINDS)).find((x) => x.subject === id);
   const ownerOf = (members: Member[], id: unknown) => members.find((m) => m.id === String(id ?? "")) ?? invalid("Choose the activity's owner from the company's active members.");
-  /** The admins who could approve, other than me and anyone `forbid` names. */
-  const approversLeft = (members: Member[], me: Actor, forbid: string[]) => members.filter((m) => m.role === "admin" && m.id !== me.id && !forbid.includes(m.id));
 
   const list = admin(async (t, _b, _id, _me, members) => {
     const pending = await pendingOf(t, ROPA_KINDS); const today = isoDayOf(t.now);
@@ -114,7 +113,7 @@ export function ropaRoutes(h: WsHelpers) {
     await t.audit("ropa.draft.saved", `${label(a)}: ${changed.length ? changed.join(", ") : "draft started, no change yet"}`, "RoPA");
     return { id };
   });
-  const submit = admin(async (t, b, id, me, members) => {
+  const submit = admin(async (t, b, id, me, _members, approvers) => {
     const rec = await load(t, id); const a = rec.data;
     if (a.status === "Retired") invalid("A retired activity can't be changed.");
     if (!a.draft) invalid("There is no draft to submit. Edit the activity first.");
@@ -122,7 +121,7 @@ export function ropaRoutes(h: WsHelpers) {
     const note = txt(b.note, 400); const bad = ropaNoteBlock(note); if (bad) invalid(bad);
     const why = ropaFieldsBlock(a.draft!.fields); if (why) invalid(why);
     const forbid = [...new Set([me.id, ...a.draft!.editorIds])];
-    if (!approversLeft(members, me, forbid).length) invalid(ROPA_NO_SECOND);
+    if (!approvers.some((m) => !forbid.includes(m.id))) invalid(noApproverText(me, ROPA_VERSION_KIND, ROPA_NO_SECOND));
     const changed = ropaChanges(a.current, a.draft!.fields, a.ownerId, a.draft!.ownerId);
     const req = await t.request({ kind: ROPA_VERSION_KIND, title: `RoPA ${a.id} ${a.draft!.fields.name.slice(0, 80)}: approve version ${a.ver + 1}`, subject: a.id,
       payload: { id: a.id, v: a.ver + 1, fields: a.draft!.fields, ownerId: a.draft!.ownerId, owner: a.draft!.owner, prev: a.current, prevOwner: a.owner, note, changed, editors: a.draft!.editors },
@@ -143,12 +142,12 @@ export function ropaRoutes(h: WsHelpers) {
     await t.audit("ropa.draft.discarded", `${label(a)}; v${a.ver} stays in force`, "RoPA");
     return { id, removed: false };
   });
-  const retire = admin(async (t, b, id, me, members) => {
+  const retire = admin(async (t, b, id, me, _members, approvers) => {
     const rec = await load(t, id); const a = rec.data;
     if (a.status !== "Approved") invalid(a.status === "Retired" ? "This activity is already retired." : "Only an activity in force is retired. Discard a draft that was never approved instead.");
     if (await waitingFor(t, id)) invalid(ROPA_WAITING);
     const reason = txt(b.reason, 300); const bad = reasonBlock(reason); if (bad) invalid(bad);
-    if (!approversLeft(members, me, [me.id]).length) invalid(ROPA_NO_SECOND);
+    if (!approvers.length) invalid(noApproverText(me, ROPA_RETIRE_KIND, ROPA_NO_SECOND));
     const req = await t.request({ kind: ROPA_RETIRE_KIND, title: `RoPA ${a.id} ${(a.current?.name ?? "").slice(0, 80)}: retire it`, subject: a.id, payload: { id: a.id, v: a.ver, reason, name: a.current?.name ?? "" },
       needs: 1, approverRoles: ["admin"], forbid: [me.id], ttlMs: ROPA_APPROVAL_TTL_H * 3600_000 });
     await t.audit("ropa.retire.requested", `${label(a)} v${a.ver} (${req.id}; reason: ${reason})`, "RoPA");

@@ -39,7 +39,8 @@ import { policyWindowIn } from "./policyWindow";
 import { approvalBlock, reasonBlock } from "@/lib/rules";
 import { unwindEmergency, unwoundText } from "@/lib/policyEmergency";
 import type { Deps } from "../types";
-import { approvalsView, invalid, membersOf, modAllowed, missing, namesOf, ok, refuse, str, sweepApprovals, txt, wsRoute, type WsHelpers, baseOf } from "./common";
+import { approversFor, approvalsView, decidingRole, invalid, membersOf, modAllowed, missing, namesOf, ok, refuse, str, sweepApprovals, txt, wsRoute, type WsHelpers, baseOf } from "./common";
+import { POLICY_APPROVER_NOT_ELIGIBLE, leadsProgramme } from "@/lib/duties";
 import { assertNotFrozen, auditorScope, scopeGuard, withoutMemberIds } from "./audits";
 import { actsAs, delegationsOf, sweepDelegations } from "./delegation";
 import { WsRefused, isoUtc, type Actor, type Rec, type WsTx } from "./store";
@@ -132,7 +133,7 @@ const emergencyOf = (p: Policy, x: PolicyException) => p.versions.find((y) => y.
 /** Why this person cannot decide the retrospective approval of an emergency change (null: they may): the exception is pending, an admin or
  *  owner, never the publisher or an author or editor of the version, and the four-eyes request's own rules (not expired, not forbidden). */
 function exceptionBlock(t: WsTx, me: Actor, x: PolicyException, v: Version | undefined, a: ApprovalRow): string | null {
-  return policyDecideExceptionBlock(x.status, me.role, me.id === x.byId || (!!v && editorIds(v).has(me.id)))
+  return policyDecideExceptionBlock(x.status, decidingRole(me, a), me.id === x.byId || (!!v && editorIds(v).has(me.id)))
     || approvalBlock({ key: me.id, base: baseOf(me, a) }, { status: a.status, expiresAt: a.expiresAt, approverRoles: a.approverRoles, requestedBy: a.requestedBy, forbid: a.forbid, votes: a.votes.map((y) => y.by) }, t.now);
 }
 /** The owner never approves or publishes their own policy: not as the named approver (ownership can change after the approver was named,
@@ -361,6 +362,8 @@ export function policyRoutes(h: WsHelpers) {
     // people chosen in a dialog are resolved before the unit of work
     const named = what === "submit" || what === "approver" || what === "approver-change" ? await adminOrOwner(d, me, { id: r.body.approverId, name: r.body.approver }, "Choose an approver with the admin or owner role.")
       : what === "owner" ? await adminOrOwner(d, me, { id: r.body.successorId, name: r.body.successor }, "Choose a successor with the admin or owner role.") : null;
+    // BP-003: the approver named must be able to decide the request (the rule its decision applies)
+    const eligible = what === "submit" || what === "approver" ? await approversFor(d, me, "policies", { kind: POLICY_APPROVE_KIND, approverRoles: ["admin", "owner"] }) : [];
     const everyone = what === "remind" || what === "approver-change" ? await membersOf(d, me) : []; // and the people a reminder or notice goes to (connGuard.ts)
     return tx(d, c, async (t) => {
       await lapseEmergencies(t); const lapsed = await lapseReviews(t);
@@ -371,6 +374,7 @@ export function policyRoutes(h: WsHelpers) {
         if (what === "submit") refuse(policySubmitBlock(me.role, p.ownerId === me.id, p.owner, w?.status ?? null));
         else { if (!w || w.status !== "In review") invalid("Only a version in review has an approver."); refuse(roleBlock(me.role, "naming an approver", "admin", "owner"), p.ownerId === me.id ? null : `Only the policy owner (${p.owner}) can name the approver.`); }
         const bad = policyApproverBlock(editorIds(w!).has(named!.id), named!.id === p.ownerId || named!.id === me.id); if (bad) refuse(bad);
+        if (!eligible.some((m) => m.id === named!.id)) invalid(POLICY_APPROVER_NOT_ELIGIBLE);
         const was = w!.approver;
         w!.approver = named!.name; w!.approverId = named!.id; w!.approverRole = named!.role === "admin" ? "Company Admin" : "Process Owner";
         if (what === "submit") { w!.status = "In review"; w!.submittedAt = isoUtc(t.now); w!.submittedById = me.id; log(t, p, w!.ver, "Submitted for review", "Approver: " + named!.name); }
@@ -574,7 +578,7 @@ export function policyRoutes(h: WsHelpers) {
   const exceptionReview = wsRoute(h, "policies", async (d, r, c) => {
     await hide(d, c, str(r.path[2], 20));
     const me = c.actor;
-    refuse(roleBlock(me.role, "opening an emergency change for a decision", "admin", "owner"));
+    refuse(leadsProgramme(me.duties ?? [], me.tier ?? "standard") ? null : roleBlock(me.role, "opening an emergency change for a decision", "admin", "owner"));
     return tx(d, c, async (t) => {
       await lapseEmergencies(t); // past the deadline there is nothing left to decide
       const p = (await policy(t, str(r.path[2], 20))).data; const x = p.exceptions.find((e) => e.id === str(r.path[4], 20)) ?? missing("Exception");
@@ -586,7 +590,7 @@ export function policyRoutes(h: WsHelpers) {
         exception: { id: x.id, by: x.by, at: x.at, reason: x.reason, dueBy: x.dueBy }, viewedAt: at };
       return ok(out);
     });
-  });
+  }, { decides: true });
 
   const exceptionDecide = wsRoute(h, "policies", async (d, r, c) => {
     await hide(d, c, str(r.path[2], 20));
@@ -614,7 +618,7 @@ export function policyRoutes(h: WsHelpers) {
       if (decision === "reject") await t.notify(p.ownerId, `${me.name} rejected the emergency change to policy ${p.id} v${x.ver}. ${what}.`);
       return ok(x);
     });
-  });
+  }, { decides: true });
 
   /* ---------- My Work's Policies tab and Your account › Out of office & delegation (WS1): published policies, my acknowledgements, my delegations (any role with "me") ---------- */
   const meData = wsRoute(h, "me", async (d, _r, c) => ok(await tx(d, c, async (t) => {

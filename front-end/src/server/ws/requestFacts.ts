@@ -1,0 +1,86 @@
+/* Server-only. BP-003: what a Compliance Lead on the Regulated plan reads in My Work to decide a programme request that is theirs by duty
+   and not by role: the request, and only the facts of the record it concerns (never the module, its list or its audit log). insight.ts asks for it
+   only when this person may decide the request now (lib/duties.ts decidesByDuty, then the shared approvalBlock); the decision goes through
+   the request's own route, which checks everything again. A kind with no facts here still shows its title, requester and expiry. */
+import type { OwnedRequest, RequestFact } from "@/lib/actionable";
+import { ROPA_FIELDS, ROPA_RETIRE_KIND, ROPA_VERSION_KIND } from "@/lib/ropaRegister";
+import { EVIDENCE_DELETE_REASONS, POLICY_WINDOW_KIND, evidenceDeleteReason, policyWindowText } from "@/lib/rulesWs";
+import { CRITICAL_APPROVERS_KIND } from "@/lib/vendorPolicy";
+import type { ApprovalRow } from "../directory";
+import type { Control } from "./assurance";
+import type { Evidence } from "./evidence";
+import type { VendorRequest } from "./insight";
+import type { Issue } from "./issues";
+import type { Questionnaire } from "./questionnaires";
+import type { Risk } from "./risk";
+import type { WsTx } from "./store";
+import type { Resource } from "./trust";
+import type { Vendor } from "./vendors";
+
+const s = (v: unknown) => (typeof v === "string" ? v : typeof v === "number" ? String(v) : "");
+const list = (v: unknown) => (Array.isArray(v) ? v.map(s).filter(Boolean).join(", ") : "");
+/** A fact, left out when it is empty; `was` only when it differs. */
+const fact = (label: string, value: string, was?: string): RequestFact[] => (value ? [{ label, value, ...(was !== undefined && was !== value ? { was } : {}) }] : []);
+
+async function factsOf(t: WsTx, a: ApprovalRow): Promise<{ facts: RequestFact[]; ref?: string }> {
+  const p = a.payload; const id = String(a.subject ?? ""); const record = async <T,>(kind: string, rid: unknown) => (await t.get<T>(kind, s(rid)))?.data;
+  switch (a.kind) {
+    case ROPA_VERSION_KIND: {
+      const to = (p.fields ?? {}) as Record<string, string>; const from = (p.prev ?? null) as Record<string, string> | null;
+      return { facts: [...fact("Activity", id), ...fact("Version", s(p.v)), ...fact("Change note", s(p.note)), ...fact("Edited by", list(p.editors)), ...fact("Owner", s(p.owner), from ? s(p.prevOwner) || "None" : undefined),
+        ...ROPA_FIELDS.flatMap((f) => fact(f.label, s(to[f.key]), from ? s(from[f.key]) : undefined))] };
+    }
+    case ROPA_RETIRE_KIND: return { facts: [...fact("Activity", `${id} ${s(p.name)}`), ...fact("Version in force", s(p.v)), ...fact("Reason", s(p.reason))] };
+    case POLICY_WINDOW_KIND: return { facts: [...fact("Policy approval window", policyWindowText(Number(p.hours)), policyWindowText(Number(p.from))), ...fact("Reason", s(p.reason))] };
+    case CRITICAL_APPROVERS_KIND: return { facts: [...fact("People a Critical vendor's onboarding takes", s(p.to), s(p.from)), ...fact("Reason", s(p.reason))] };
+    case "issue.close": {
+      const x = await record<Issue>("issue", p.issueId); if (!x) return { facts: [] };
+      return { facts: [...fact("Issue", `${x.id} ${x.title}`), ...fact("Severity", x.sev), ...fact("Owner", x.owner), ...fact("What was fixed", s(p.note)), ...fact("Root cause", x.rootCause), ...fact("Corrective action", x.corrective),
+        ...fact("Tasks", (x.tasks ?? []).map((k) => `${k.text} (${k.done ? "done" : "not done"})`).join("\n")), ...fact("Linked controls and risks", list([...(x.linkedControls ?? []), ...(x.linkedRisks ?? [])]))] };
+    }
+    case "evidence.delete": {
+      const e = await record<Evidence>("evidence", p.evidenceId); if (!e) return { facts: [] };
+      return { facts: [...fact("Evidence", `${e.id} ${e.name}, v${e.ver}`), ...fact("Ground", EVIDENCE_DELETE_REASONS[evidenceDeleteReason(p.category)]), ...fact("Reason", s(p.reason)), ...fact("Collected by", e.by), ...fact("Review", e.review.status),
+        ...fact("Files deleted with it", e.attachments.map((f) => f.name).join(", ")), ...fact("Controls it supports", list(e.controls))] };
+    }
+    case "control.exception": {
+      const c = await record<Control>("control", p.controlId); const x = c?.exceptions?.find((y) => y.approvalId === a.id); if (!c || !x) return { facts: [] };
+      return { ref: x.id, facts: [...fact("Control", `${c.id} ${c.title}`), ...fact("Status", c.status), ...fact("Owner", c.owner), ...fact("Reason", x.reason), ...fact("Compensating measure", x.compensating), ...fact("Ends", x.expires)] };
+    }
+    case "policy.emergency": { // the version itself is read in the policy viewer, which the decision needs
+      const x = (await record<{ exceptions: { id: string; approvalId: string; reason: string; dueBy: string }[] }>("policy", p.policyId))?.exceptions.find((y) => y.approvalId === a.id);
+      return { ...(x ? { ref: x.id } : {}), facts: x ? [...fact("Justification", x.reason), ...fact("Decide by", x.dueBy)] : [] };
+    }
+    case "risk.import": return { facts: [...fact("File", s(p.fileName)), ...fact("New risks", s(p.nNew)), ...fact("Updated risks", s(p.nUpd))] }; // the rows are read from the import itself
+    case "risk.acceptance.second": case "risk.owner-acceptance": {
+      const r = await record<Risk>("risk", p.riskId); const x = r?.pendingAcceptance; if (!r || !x) return { facts: [] };
+      return { facts: [...fact("Risk", `${r.id} ${r.title}`), ...fact("Description", r.desc), ...fact("Owner", r.owner), ...fact("Residual score", s(x.score)), ...fact("Accepted by", x.by), ...fact("Until", x.until), ...fact("Rationale", x.note), ...fact("Compensating measures", x.comp ?? "")] };
+    }
+    case "report.distribution": {
+      const r = (p.rec ?? {}) as Record<string, unknown>;
+      return { facts: [...fact("Report", s(p.name)), ...fact("Frequency", [s(r.freq), s(r.detail)].filter(Boolean).join(", ")), ...fact("Recipients", s(r.recip)), ...fact("Outside the company", list(p.external))] };
+    }
+    case "vendor.request.critical": {
+      const q = await record<VendorRequest>("vendor-request", p.reqId); if (!q) return { facts: [] };
+      return { facts: [...fact("Vendor", q.name), ...fact("Category", q.cat), ...fact("Tier", q.crit), ...fact("Purpose", q.reason), ...fact("Personal data", q.data ? "Yes" : "No"), ...fact("Asked for by", q.requester), ...fact("People needed", s(p.people))] };
+    }
+    case "vendor.gate": case "vendor.tier": case "vendor.waiver": {
+      const v = await record<Vendor>("vendor", p.vendorId); if (!v) return { facts: [] };
+      return { facts: [...fact("Vendor", `${v.id} ${v.name}`), ...fact("Category", v.cat), ...(a.kind === "vendor.tier" ? fact("Tier", s(p.to), s(p.from)) : fact("Tier", v.tier)), ...fact("Status", v.status), ...fact("Onboarding gate", v.gate),
+        ...fact("Certificate waived", s(p.type)), ...fact("Waived until", s(p.expires)), ...fact("Reason", s(p.reason)), ...fact("People needed", s(p.people))] };
+    }
+    case "trust.publish": {
+      const x = await record<Resource>("trust-resource", p.resourceId); if (!x) return { facts: [] };
+      return { facts: [...fact("Document", x.name), ...fact("Access", "Public", x.access), ...fact("File", x.file?.name ?? "None"), ...fact("Last changed by", x.editedBy)] };
+    }
+    case "trust.public-page": return { facts: fact("Public page", `/trust/${s(p.ref)}`) };
+    case "q.send": {
+      const q = await record<Questionnaire>("questionnaire", p.qid); if (!q) return { facts: [] };
+      return { facts: [...fact("Questionnaire", q.name), ...fact("Author", q.author), ...(q.answers ?? []).flatMap((x) => fact(`${x.n}. ${x.q}`, x.na ? `Not applicable: ${x.note ?? ""}` : x.a))] };
+    }
+    default: return { facts: [] };
+  }
+}
+export async function requestView(t: WsTx, a: ApprovalRow): Promise<OwnedRequest> {
+  return { id: a.id, kind: a.kind, title: a.title, subject: String(a.subject ?? ""), requestedBy: a.requestedByName, expiresAt: a.expiresAt, ...(await factsOf(t, a)) };
+}

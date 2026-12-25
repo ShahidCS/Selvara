@@ -17,7 +17,7 @@ import { resolveRetention } from "@/lib/retention";
 import { settingOf, type SettingValue } from "@/lib/governance";
 import { approvalBlock, reasonBlock } from "@/lib/rules";
 import type { Deps } from "../types";
-import { approvalsView, governanceIn, invalid, membersOf, missing, namesOf, ok, refuse, str, sweepApprovals, txt, wsRoute, type WsHelpers, baseOf } from "./common";
+import { approvalsView, decidingRole, governanceIn, invalid, membersOf, missing, namesOf, ok, refuse, str, sweepApprovals, txt, wsRoute, type WsHelpers, baseOf } from "./common";
 import { assertNotFrozen, auditorScope, scopeGuard, withoutMemberIds } from "./audits";
 import { acceptUpload, uploadLimitMb, type ScanRecord } from "../upload";
 import { uploadLimitBytes } from "@/lib/uploadPolicy";
@@ -226,7 +226,7 @@ export function evidenceRoutes(h: WsHelpers) {
         return ok(true);
       }
       stale(r.body.seen, rec.version);
-      refuse(evidenceDecideDeleteBlock(true, me.role, a!.requestedBy === me.id),
+      refuse(evidenceDecideDeleteBlock(true, decidingRole(me, a!), a!.requestedBy === me.id),
         approvalBlock({ key: me.id, base: baseOf(me, a!) }, { status: a!.status, expiresAt: a!.expiresAt, approverRoles: a!.approverRoles, requestedBy: a!.requestedBy, forbid: a!.forbid, votes: a!.votes.map((v) => v.by) }, t.now));
       const reason = txt(r.body.reason, 300); const bad = reasonBlock(reason); if (bad) invalid(bad);
       if (decision === "reject") {
@@ -250,7 +250,7 @@ export function evidenceRoutes(h: WsHelpers) {
     });
     if (gone.length) await d.files.remove(gone).catch(() => { /* the record is gone; an orphaned file is found by the storage review */ });
     return res;
-  });
+  }, { decides: true });
   /** Upload (raw bytes, at most 4 MB): checked, stored under the company's id, then recorded on the evidence in one transaction. */
   const upload = wsRoute(h, "evidence", async (d, r, c) => {
     await hide(d, c, str(r.path[2], 40));
