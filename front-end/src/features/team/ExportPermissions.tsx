@@ -33,7 +33,7 @@ export function ExportPermissions({ manage }: { manage: boolean }) {
       ]} />
       <div className="sectitle" style={{ marginTop: 20 }}>Step-up before export</div>
       <p className="field help" style={{ margin: "0 0 12px" }}>These exports ask for a fresh code from the person&apos;s authenticator app or a passkey, every time. By default: personal data and the workspace&apos;s own configuration. Adding an export applies at once; taking one off needs a second company admin&apos;s approval.</p>
-      <DataTable<svc.StepUpRow> id="export-step-up" label="Step-up before export" rows={cur.stepUp} rowKey={(x) => x.id} sizes={[25, 50]} searchText={(x) => `${x.label} ${x.moduleLabel}`}
+      <DataTable<svc.StepUpRow> id="export-step-up" label="Step-up before export" rows={cur.stepUp} rowKey={(x) => x.id} sizes={[50, 100]} searchText={(x) => `${x.label} ${x.moduleLabel}`}
         tabs={[{ key: "on", label: "Step-up needed", match: (x: svc.StepUpRow) => x.on }, { key: "off", label: "No step-up", match: (x: svc.StepUpRow) => !x.on }]}
         columns={[
           { key: "label", header: "Export", locked: true, value: (x) => x.label, render: (x) => <span className="strong">{x.label}</span> },

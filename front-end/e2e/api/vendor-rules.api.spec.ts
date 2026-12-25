@@ -92,7 +92,7 @@ test("Critical onboarding: lowering the number of people waits for a second comp
   const decide = c.page.getByRole("dialog", { name: "Approve request" });
   await decide.getByLabel(/^Reason/).fill("Agreed at the risk committee");
   await decide.getByRole("button", { name: "Approve", exact: true }).click();
-  await confirmItsYou(c.page, api, "casey@northwind.example"); // BP-029
+  await confirmItsYou(c.page, api, "casey@northwind.example", c.errors); // BP-029
   await expect(c.page.getByText("Approved: a Critical vendor's onboarding now takes 2 people")).toBeVisible({ timeout: 30_000 });
   await expect(c.page.getByTestId("critical-people").getByText("2 people", { exact: true })).toBeVisible({ timeout: 30_000 });
   await expect(c.page.getByTestId("critical-people").getByText("Below the default")).toBeVisible();

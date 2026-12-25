@@ -66,7 +66,7 @@ test("SSO S4: a SCIM token is approved by a second admin and shown once; a held 
   await c.page.getByRole("menuitem", { name: 'Approve: Create SCIM token "Okta"' }).click();
   await c.page.getByLabel(/Reason/).fill("Approved for the Okta set-up this week");
   await c.page.getByRole("dialog").getByRole("button", { name: "Approve" }).click();
-  await confirmItsYou(c.page, api, "casey@northwind.example"); // BP-029
+  await confirmItsYou(c.page, api, "casey@northwind.example", c.errors); // BP-029
   await expect(c.page.getByRole("table", { name: "SCIM tokens" }).getByText("Approved, open it")).toBeVisible({ timeout: 30_000 });
   await c.page.getByRole("table", { name: "SCIM tokens" }).getByRole("button", { name: "Actions for Okta" }).click();
   await expect(c.page.getByRole("menuitem", { name: 'Open "Okta" (shown once)' })).toHaveCount(0);
@@ -99,7 +99,7 @@ test("SSO S4: a SCIM token is approved by a second admin and shown once; a held 
   await expect(heldTable.getByText("Privileged person")).toBeVisible({ timeout: 30_000 });
   await heldTable.getByRole("button", { name: "Actions for Casey Morgan" }).click();
   await r.page.getByRole("menuitem", { name: "Apply: deactivate Casey Morgan" }).click();
-  await confirmItsYou(r.page, api, "riley@northwind.example"); // BP-029
+  await confirmItsYou(r.page, api, "riley@northwind.example", r.errors); // BP-029
   await expect(r.page.getByText("Nothing is waiting. Changes that need a company admin appear here.")).toBeVisible({ timeout: 30_000 });
   expect((await api.dir.members(api.company, "")).find((m) => m.userId === casey.id)?.status).toBe("Removed");
   expect(api.store.auditLog.filter((x) => x.action.startsWith("scim.")).map((x) => x.action)).toEqual(expect.arrayContaining(["scim.token.requested", "scim.token.approved", "scim.token.revealed", "scim.user.created", "scim.user.held", "scim.user.deactivated"]));
@@ -145,7 +145,7 @@ test("SSO S5: the Company Owner maps a pushed group to a role and a duty, a seco
   await c.page.getByRole("menuitem", { name: 'Approve: Map group "Risk team" to Risk Analyst + Privacy Officer' }).click();
   await c.page.getByLabel(/Reason/).fill("Approved: the risk team analyses risks");
   await c.page.getByRole("dialog").getByRole("button", { name: "Approve" }).click();
-  await confirmItsYou(c.page, api, "casey@northwind.example"); // BP-029
+  await confirmItsYou(c.page, api, "casey@northwind.example", c.errors); // BP-029
   await expect(c.page.getByRole("table", { name: "Groups" }).getByText("Risk Analyst + Privacy Officer", { exact: true })).toBeVisible({ timeout: 30_000 });
   const m = (await api.dir.members(api.company, "")).find((x) => x.userId === avery);
   expect(m?.role).toBe("analyst"); expect(m?.duties).toEqual(["privacy_officer"]);

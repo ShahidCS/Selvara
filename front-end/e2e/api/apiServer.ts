@@ -27,10 +27,15 @@ export async function settle(page: Page) {
   }, { timeout: 60_000, intervals: [200] }).toBe(true);
 }
 
-/** BP-029: the "Confirm it's you" prompt of a privileged approval or a role or duty change: the password and a fresh authenticator code. */
-export async function confirmItsYou(page: Page, api: ApiServer, email: string) {
+/** BP-029: the "Confirm it's you" prompt of a privileged approval or a role or duty change: the password and a fresh authenticator code.
+ *  The prompt opens on the server's 403, which the browser logs: given the page's collected `errors`, exactly that one line is taken out. */
+export async function confirmItsYou(page: Page, api: ApiServer, email: string, errors?: string[]) {
   const dlg = page.getByRole("dialog", { name: "Confirm it's you" });
   await expect(dlg).toBeVisible({ timeout: 30_000 });
+  if (errors) {
+    const at = () => errors.findIndex((x) => /status of 403/.test(x));
+    await expect.poll(at).toBeGreaterThanOrEqual(0); errors.splice(at(), 1);
+  }
   await dlg.getByLabel("Password").fill(PW);
   await dlg.getByLabel("Authentication code").fill(await api.code(email));
   await dlg.getByRole("button", { name: /^Confirm and (approve|continue)$/ }).click();

@@ -23,7 +23,7 @@ import {
   applyPatch, ipAllowed, listResponse, parseFilter, scimError, SCIM_IPS_MAX, SCIM_PAGE_MAX, SCIM_PER_HOUR, SCIM_REVEAL_MIN, SCIM_RT, SCIM_SCHEMA, SCIM_SPC,
   SCIM_GROUP, SCIM_TOKEN_DAYS, SCIM_TOKEN_RE, SCIM_TOKENS_ACTIVE_MAX, SCIM_USER, SCIM_WINDOW_MS, tokenRequestBlock, userInput, userResource, type ScimUser, type UserInput,
 } from "@/lib/scim";
-import { ACCESS_CHANGE_STEP_UP_MSG } from "@/lib/privilegedRequests";
+import { ACCESS_CHANGE_STEP_UP_MSG, HELD_REMOVAL_STEP_UP_MSG } from "@/lib/privilegedRequests";
 import { confirmGate } from "./ws/decisionGate";
 import type { Req, Res } from "./core";
 import type { MemberRow } from "./directory";
@@ -165,9 +165,8 @@ export function scimAdminRoutes(h: WsHelpers) {
     if (how === "discard") { await close("scim.held.discarded", `${what} (${h.id}) discarded by ${me.name}; the identity provider may send it again`); return ok({ id: h.id, status: "Discarded" }); }
     const ms = await d.dir.members(me.tenantId, "", "Active");
     const m = ms.find((y) => y.userId === h.userId) ?? (h.action === "deactivate" || h.action === "delete" ? (await d.dir.members(me.tenantId, "", "Suspended")).find((y) => y.userId === h.userId) : undefined); // BP-028
-    if (h.action === "role" || h.action === "grant" || h.action === "duty") { // BP-029: a role or duty change asks who is at the keyboard, as on Team & Rules
-      const confirm = await confirmGate(d, r, c, `scim-held:h-${h.id.toLowerCase()}`, ACCESS_CHANGE_STEP_UP_MSG); if (confirm) return confirm;
-    }
+    // BP-029: applying any held change asks who is at the keyboard, as a role or duty change on Team & Rules and an offboarding on People do
+    const confirm = await confirmGate(d, r, c, `scim-held:h-${h.id.toLowerCase()}`, h.action === "deactivate" || h.action === "delete" ? HELD_REMOVAL_STEP_UP_MSG : ACCESS_CHANGE_STEP_UP_MSG); if (confirm) return confirm;
     if (h.action === "role") { // a role change held for a burst: applied as it was asked, if the person still has the role it started from
       if (!m || m.role !== h.from) invalid("The person's role changed since. Discard this change; the identity provider sends the groups again.");
       const done = await d.dir.setRole(me.tenantId, me.id, h.userId, h.from!, h.to!, d.now(), audited(me, "member.role.changed", `${h.person}: ${h.from} → ${h.to} (SCIM group, held change ${h.id})`, d.now()));

@@ -260,6 +260,10 @@ describe("SCIM Users (/api/scim/v2)", () => {
     await scim("PATCH", `Users/${c.id}`, token, deactivateOkta); // sent again: still one held change
     const h = (await data(jordan.cookie)).held; expect(h).toHaveLength(1);
     expect((await call("POST", `ws/scim-held/${h[0].id}/apply`, {}, casey.cookie)).status).toBe(403); // not about yourself
+    // BP-029: applying a held removal needs a fresh confirmation (a session without a valid one is refused, and nobody is removed)
+    const unconfirmed = await call("POST", `ws/scim-held/${h[0].id}/apply`, { stepUp: "not-a-confirmation" }, riley.cookie);
+    expect(unconfirmed.status).toBe(403); expect(body<{ code: string }>(unconfirmed).code).toBe("STEP_UP_REQUIRED");
+    expect(await memberOf(casey.id)).toMatchObject({ status: "Active" }); expect((await data(jordan.cookie)).held).toHaveLength(1);
     expect((await call("POST", `ws/scim-held/${h[0].id}/apply`, {}, riley.cookie)).status).toBe(200);
     expect(await memberOf(casey.id)).toMatchObject({ status: "Removed" });
     // a burst: more than scim.bulkHold deactivations in ten minutes are held

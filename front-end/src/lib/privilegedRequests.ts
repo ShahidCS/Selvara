@@ -22,4 +22,5 @@ export const rolePurpose = (memberId: string, role: string) => `role.${part(role
 export const dutyPurpose = (memberId: string, duty: string, on: boolean) => `${on ? "duty" : "no-duty"}.${part(duty, 22)}:m-${part(memberId, 38)}`;
 
 export const APPROVE_STEP_UP_MSG = "Approving this request needs a fresh confirmation that it's you, with your authenticator app or a passkey.";
+export const HELD_REMOVAL_STEP_UP_MSG = "Removing someone's access needs a fresh confirmation that it's you, with your authenticator app or a passkey.";
 export const ACCESS_CHANGE_STEP_UP_MSG = "Changing someone's role or duties needs a fresh confirmation that it's you, with your authenticator app or a passkey.";

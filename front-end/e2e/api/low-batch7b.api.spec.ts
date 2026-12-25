@@ -76,7 +76,7 @@ test("GAP-092: a Company Admin asks to verify a company domain, a different one 
   await c.page.getByRole("button", { name: `Approve: ${TITLE}` }).click({ timeout: 30_000 });
   await c.page.getByLabel(/^Reason/).fill("Our own mail domain, checked with IT");
   await c.page.getByRole("button", { name: "Confirm approve" }).click();
-  await confirmItsYou(c.page, api, "casey@northwind.example"); // BP-029
+  await confirmItsYou(c.page, api, "casey@northwind.example", c.errors); // BP-029
   const row = c.page.getByRole("row").filter({ hasText: "northwind.example" });
   await expect(row.getByText("Casey Morgan")).toBeVisible({ timeout: 30_000 }); // Requested by and Approved by are columns of their own
   await expect(row.getByText("Jordan Avery")).toBeVisible();

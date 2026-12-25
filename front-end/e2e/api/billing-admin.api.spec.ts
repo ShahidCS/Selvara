@@ -76,7 +76,7 @@ test("granting the Billing admin role from Team & Rules is a request a second, d
   await dlg.getByRole("option", { name: "Billing admin" }).click();
   await expect(dlg.getByText("Giving the Billing admin role needs a second admin's approval.", { exact: false })).toBeVisible();
   await dlg.getByRole("button", { name: "Request change" }).click();
-  await confirmItsYou(j.page, api, "jordan@northwind.example"); // BP-029
+  await confirmItsYou(j.page, api, "jordan@northwind.example", j.errors); // BP-029
   await expect(j.page.getByText(/Request sent: a second admin approves the change to Billing admin for Alex Kim/)).toBeVisible({ timeout: 30_000 });
   const role = () => api.dir.memberships.find((m) => m.userId === alex.id)?.role;
   expect(role()).toBe("employee"); // nothing changes on request

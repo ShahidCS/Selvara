@@ -50,7 +50,7 @@ test("GAP-064: one company admin requests a trusted network, a different admin a
   await c.page.getByRole("menuitem", { name: `Approve: ${TITLE}` }).click();
   await c.page.getByLabel(/^Reason/).fill("Our head office range");
   await c.page.getByRole("dialog").getByRole("button", { name: "Approve", exact: true }).click();
-  await confirmItsYou(c.page, api, "casey@northwind.example"); // BP-029
+  await confirmItsYou(c.page, api, "casey@northwind.example", c.errors); // BP-029
   await expect.poll(() => actions(api, "team.network.")).toEqual([`Casey Morgan: team.network.trusted: ${NET} (Head office); requested by Jordan Avery, approved by Casey Morgan`]);
 
   // now trusted; Casey removes it, at once
