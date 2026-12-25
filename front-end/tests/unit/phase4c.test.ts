@@ -283,6 +283,16 @@ describe("a Pass falls when the evidence it rests on is changed or deleted (BP-0
     expect((await call("POST", `ws/evidence/${p.ev}/versions`, { note: "Corrected minutes" }, p.jordan.cookie)).status).toBe(200);
     expect((await testOf(p.jordan, p.test)).result).toBe("Pass"); expect(log("test.result.reset")).toHaveLength(0);
   });
+  it.each([["a control's held Pass", true], ["a test's Pass", false]])("an external auditor does not get the id of evidence that is not shared with them (%s)", async (_n, hand) => {
+    const p = await passed(hand); const aud = await member("ivy@audit.example", "auditor", "Ivy Stone"); const a = await freeze(p.jordan);
+    expect((await call("POST", `ws/audits/${a}/auditor-access`, { auditorId: aud.id, until: iso(clock + 20 * DAY) }, p.jordan.cookie)).status).toBe(200);
+    expect((await call("POST", `ws/evidence/${p.ev}/versions`, { note: "Corrected minutes" }, p.jordan.cookie)).status).toBe(200);
+    const read = async (who: Who, path: string) => JSON.stringify((await call("GET", path, {}, who.cookie)).body);
+    expect(await read(p.jordan, "ws/data/controls")).toContain(`${hand ? '"backingLost":"evidence' : "The evidence this Pass named ("}${hand ? " " : ""}${p.ev}`);
+    const seen = await read(aud, "ws/data/controls"); expect(seen).toContain("GOV-1"); for (const x of ["backingLost", "evidenceId", p.ev]) expect(seen).not.toContain(x);
+    const act = await read(aud, hand ? "ws/activity/control/GOV-1" : `ws/activity/test/${p.test}`);
+    expect(act).toContain("evidence (not shared with you) has a new version"); expect(act).not.toContain(p.ev);
+  });
   it.each(["completes", "stops sharing it"])("a hand-set control an audit holds frozen keeps its Pass, recorded as held, until the engagement %s", async (release) => {
     const p = await passed(true); const a = await freeze(p.jordan);
     expect((await call("POST", `ws/evidence/${p.ev}/versions`, { note: "Corrected minutes" }, p.jordan.cookie)).status).toBe(200);

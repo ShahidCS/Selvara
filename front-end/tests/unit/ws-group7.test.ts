@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { COOKIE, handle, type Req, type Res } from "@/server/core";
 import { MemoryAuth, MemoryStore } from "@/server/memory";
-import { MemoryDirectory } from "@/server/directory";
+import { LEAVERS_MAX, MemoryDirectory, PgDirectory } from "@/server/directory";
 import { MemoryPlatform } from "@/server/platform";
 import { MemorySupport } from "@/server/support";
 import { MemoryWsStore } from "@/server/ws/store";
@@ -22,7 +22,7 @@ const routes: { re: RegExp; method?: string; res: (url: string, init?: NetReques
 const J = (status: number, body: unknown, headers: Record<string, string> = {}): NetResponse => ({ status, headers, text: JSON.stringify(body) });
 const idTok = (claims: Record<string, unknown>) => `e30.${Buffer.from(JSON.stringify(claims)).toString("base64url")}.sig`;
 const on = (re: RegExp, res: NetResponse | ((url: string, init?: NetRequest) => NetResponse), method?: string) => routes.push({ re, method, res: typeof res === "function" ? res : () => res });
-beforeEach(() => {
+const reset = () => {
   clock = 1_800_000_000_000; used.clear(); auth = new MemoryAuth(() => clock); store = new MemoryStore(() => clock); dir = new MemoryDirectory(store);
   const plat = new MemoryPlatform(store, dir); ws = new MemoryWsStore(store); files = new MemoryFileStore();
   ACME = dir.addCompany("acme-eu", "Acme Test Co"); OTHER = dir.addCompany("other-co", "Other Test Co");
@@ -31,7 +31,8 @@ beforeEach(() => {
     net: async (url: string, init?: NetRequest) => { calls.push({ url, init }); const r = routes.find((x) => x.re.test(url) && (!x.method || x.method === (init?.method ?? "GET"))); return r ? r.res(url, init) : { status: 404, headers: {}, text: "{}" }; },
     intEnv: { github: { appId: "12345", privateKey: KEY, slug: "selvara-test", clientId: "Iv1.test", clientSecret: "gh-secret" }, aws: { accessKeyId: "AKIDEXAMPLE", secretAccessKey: "secret-example", principalArn: "arn:aws:iam::111122223333:user/selvara" },
       entra: { clientId: "00000000-1111-2222-3333-444444444444", clientSecret: "test-secret" }, google: { clientEmail: "reader@selvara-test.iam.example", privateKey: KEY, clientId: "1234567890", oauthClientId: "g-oauth", oauthClientSecret: "g-secret" } } };
-});
+};
+beforeEach(reset);
 const PW = "Lantern-orbit-Quince-71";
 async function call(method: string, path: string, body: Record<string, unknown> = {}, cookie?: string, raw?: Uint8Array): Promise<Res> {
   const r: Req = { method, path: path.split("/").filter(Boolean), body, ip: "198.51.100.7", cookies: cookie ? { [COOKIE]: cookie } : {}, raw,
@@ -263,9 +264,30 @@ describe("unlinking a check from a control (BP-005)", () => {
   });
 });
 
+describe("disconnecting takes checks off a control as unlinking does (BP-005)", () => {
+  it("is refused for the owner of a control the checks cover, and for everyone while an audit holds it frozen", async () => {
+    const t = await team(); github(); const id = await connect(t, "github", { installationId: "777" });
+    const ctl = body<{ id: string }>(await call("POST", "ws/controls", { title: "Code changes are reviewed", domain: "Operations", ownerId: t.casey.id }, t.jordan.cookie)).id;
+    await call("POST", `ws/integrations/${id}/sync`, {}, t.jordan.cookie);
+    for (const x of (await conn(t.jordan.cookie, id)).checks.filter((y) => /gh-(branch|2fa)$/.test(y.id))) await call("POST", `ws/integrations/checks/${x.id}/link`, { controlId: ctl }, t.jordan.cookie);
+    const cut = (cookie: string) => call("POST", `ws/integrations/${id}/disconnect`, { reason: "We moved to another code host" }, cookie);
+    const own = await cut(t.casey.cookie);
+    expect([own.status, body<{ error: string }>(own).error]).toEqual([403, `Segregation of duties: you own ${ctl}, which this integration's checks cover, so another admin must disconnect it.`]);
+    const a = body<{ id: string }>(await call("POST", "ws/audits", { name: "ISO 27001 surveillance", fw: "ISO 27001" }, t.jordan.cookie)).id;
+    await call("POST", `ws/audits/${a}/shared`, { kind: "controls", id: ctl }, t.jordan.cookie); expect((await call("POST", `ws/audits/${a}/populations/freeze`, {}, t.jordan.cookie)).status).toBe(200);
+    const frozen = await cut(t.jordan.cookie);
+    expect([frozen.status, body<{ error: string }>(frozen).error]).toEqual([409, expect.stringMatching(/is locked: populations are frozen for the engagement/)]);
+    expect(log("audit.populations.change_refused")[0].target).toContain(`control ${ctl}: disconnecting ${id}`);
+    const c = await conn(t.jordan.cookie, id); expect([c.status, result(c, "gh-branch")]).toEqual(["Connected", "Fail"]); // nothing was removed
+    for (let i = 0; i < 3; i++) await call("POST", `ws/audits/${a}/advance`, {}, t.jordan.cookie);
+    expect((await cut(t.jordan.cookie)).status).toBe(200);
+  });
+});
+
 describe("the leavers check (BP-008)", () => {
+  const E = { at: 0, actor: "test", action: "x", target: "x", cat: "System", space: "ws", ip: "" } as const;
   /** Okta with these users and, when `more`, a next page that is always offered. */
-  async function okta(emails: string[], left: string[], opts: { more?: boolean; rejected?: string } = {}) {
+  async function okta(emails: string[], left: string[], opts: { more?: boolean; rejected?: string; before?: (admin: string) => Promise<unknown> } = {}) {
     const t = await team();
     for (const e of left) { const m = await member(e, "employee", "Lee Park"); await dir.removeMember(ACME, t.jordan.id, m.id, "Left the company", clock, { at: clock, actor: "test", action: "x", target: "x", cat: "System", space: "ws", ip: "" }); }
     if (opts.rejected) {
@@ -273,6 +295,7 @@ describe("the leavers check (BP-008)", () => {
       const e = { at: clock, actor: "test", action: "x", target: "x", cat: "System", space: "ws", ip: "" } as const;
       await dir.requestToJoin(ACME, uid, clock, e); await dir.decide(ACME, t.jordan.id, uid, "Removed", "Not one of our people", clock, e);
     }
+    await opts.before?.(t.jordan.id);
     on(/oauth2\/v1\/token/, J(200, { access_token: "okta-tok" }), "POST");
     on(/api\/v1\/users\?/, J(200, emails.map((email, i) => ({ id: `u${i}`, status: "ACTIVE", lastLogin: new Date(clock).toISOString(), profile: { email } })), opts.more ? { link: '<https://acme.okta.com/api/v1/users?after=x>; rel="next"' } : {}));
     on(/iam\/assignees\/users/, J(200, { value: [{ id: "u0" }] })); on(/\/factors/, J(200, [{ status: "ACTIVE" }])); on(/api\/v1\/apps/, J(200, []));
@@ -288,6 +311,38 @@ describe("the leavers check (BP-008)", () => {
   it("still fails on a leaver found in a directory read in part", async () => { expect(await okta(["lee@acme.example"], ["lee@acme.example"], { more: true })).toEqual(["Fail", expect.stringMatching(/still active\. Not every account was read\.$/)]); });
   it("needs data when the directory is empty", async () => { expect((await okta([], ["lee@acme.example"]))[0]).toBe("Needs data"); });
   it("does not count a rejected request to join as someone who left", async () => { expect(await okta(["rae@acme.example"], [], { rejected: "rae@acme.example" })).toEqual(["Needs data", expect.stringMatching(/^Nobody has left/)]); });
+  it.each(["provisioned", "invited"])("counts someone rejected first, then %s and removed, also where the old code left the mark", async (how) => {
+    for (const old of [false, true]) {
+      const r = await okta(["rae@acme.example"], [], { rejected: "rae@acme.example", before: async (admin) => {
+        const uid = (await store.profileByEmail("rae@acme.example"))!.id; const row = dir.memberships.find((m) => m.userId === uid)!;
+        if (how === "provisioned") await dir.provisionMember(ACME, uid, clock, E);
+        else await dir.acceptInvitation(ACME, uid, (await dir.createInvitation(ACME, admin, { email: "rae@acme.example", role: "employee", tokenHash: "h" }, clock, E))!, clock, E);
+        expect([row.status, row.rejected]).toEqual(["Active", false]);
+        await dir.removeMember(ACME, admin, uid, "Left the company", clock, E); if (old) row.rejected = true;
+      } });
+      expect(r).toEqual(["Fail", "1 still active."]);
+      reset();
+    }
+  });
+  it("counts a former member whose later request to join was rejected", async () => {
+    expect((await okta(["lee@acme.example"], ["lee@acme.example"], { before: async (admin) => {
+      const uid = (await store.profileByEmail("lee@acme.example"))!.id; dir.memberships.find((m) => m.userId === uid)!.lastActive = clock - 86400_000; await dir.requestToJoin(ACME, uid, clock, E); await dir.decide(ACME, admin, uid, "Removed", "No longer works here", clock, E);
+    } }))[0]).toBe("Fail");
+  });
+  it("needs data when everyone who left was erased", async () => {
+    expect(await okta(["jordan@acme.example"], ["lee@acme.example"], { before: async () => { const p = (await store.profileByEmail("lee@acme.example"))!; await store.updateProfile(p.id, { email: `erased-${p.id}@erased.invalid` }); } }))
+      .toEqual(["Needs data", expect.stringMatching(/^Everyone who left has since been erased/)]);
+  });
+  it("needs data when the list of people who left was cut, and still fails on one found", async () => {
+    const cut = async () => { const all = dir.leavers.bind(dir); dir.leavers = async (a) => ({ ...(await all(a)), cut: true }); };
+    expect(await okta(["jordan@acme.example"], ["lee@acme.example"], { before: cut })).toEqual(["Needs data", "Too many people have left to compare them all, so this cannot pass."]);
+    reset(); expect((await okta(["lee@acme.example"], ["lee@acme.example"], { before: cut }))[0]).toBe("Fail");
+  });
+  it("the database read asks for one more than the most it compares, and says when the list was cut", async () => {
+    let sent: unknown[] = []; const rows = (n: number) => new PgDirectory({ tx: async (_c: unknown, w: (q: unknown) => unknown) => w({ query: async (s: string, v: unknown[]) => { sent = [/limit \$2$/.test(s), v[1]]; return Array.from({ length: n }, (_, i) => ({ email: `p${i}@acme.example` })); } }) } as never).leavers(ACME, "");
+    const full = await rows(LEAVERS_MAX), over = await rows(LEAVERS_MAX + 1);
+    expect([full.cut, full.emails.length, over.cut, over.emails.length]).toEqual([false, LEAVERS_MAX, true, LEAVERS_MAX]); expect(sent).toEqual([true, LEAVERS_MAX + 1]);
+  });
 });
 
 describe("group 7 cross-check fixes", () => {

@@ -230,10 +230,12 @@ const aws: Provider = {
       const split = (l: string) => { const p = l.split(","); const extra = p.length - cols.length; return extra > 0 ? [p.slice(0, extra + 1).join(","), ...p.slice(extra + 1)] : p; };
       const users = rows.map(split).filter((r) => at(r, "user") !== "<root_account>");
       const noMfa = users.filter((u) => at(u, "password_enabled") === "true" && at(u, "mfa_active") !== "true");
+      const consoleUsers = users.filter((u) => at(u, "password_enabled") === "true").length;
+      const keys = users.reduce((n, u) => n + ["1", "2"].filter((k) => at(u, `access_key_${k}_active`) === "true").length, 0);
       const oldKeys = users.flatMap((u) => ["1", "2"].filter((n) => at(u, `access_key_${n}_active`) === "true" && c.now - Date.parse(at(u, `access_key_${n}_last_rotated`)) > 90 * DAY).map((n) => `${at(u, "user")}: access key ${n} last rotated ${day(at(u, `access_key_${n}_last_rotated`))}`));
       for (const u of users) accounts.push({ key: at(u, "user"), name: at(u, "user"), email: "", status: "Active", mfa: at(u, "password_enabled") === "true" ? at(u, "mfa_active") === "true" : null, admin: false, lastLogin: /^\d{4}-/.test(at(u, "password_last_used")) ? at(u, "password_last_used") : null });
-      checks.push(check("aws-user-mfa", "AWS IAM users with a console password have MFA", "Every IAM user who can sign in to the console has an MFA device.", noMfa.map((u) => `${at(u, "user")}: console password without MFA`), noMfa.length === 0, `${noMfa.length} of ${users.length} users without MFA.`, users.length));
-      checks.push(check("aws-key-age", "AWS access keys rotated within 90 days", "Active IAM access keys are rotated at least every 90 days.", oldKeys, oldKeys.length === 0, `${oldKeys.length} keys older than 90 days.`, users.length));
+      checks.push(check("aws-user-mfa", "AWS IAM users with a console password have MFA", "Every IAM user who can sign in to the console has an MFA device.", noMfa.map((u) => `${at(u, "user")}: console password without MFA`), noMfa.length === 0, `${noMfa.length} of ${consoleUsers} users with a console password without MFA.`, consoleUsers));
+      checks.push(check("aws-key-age", "AWS access keys rotated within 90 days", "Active IAM access keys are rotated at least every 90 days.", oldKeys, oldKeys.length === 0, `${oldKeys.length} keys older than 90 days.`, keys));
     } else {
       const why = rep.status === 410 || /ReportInProgress|ReportNotPresent/.test(rep.text) ? "AWS is still preparing the credential report; it is read at the next sync." : "The credential report could not be read (iam:GetCredentialReport).";
       checks.push(unknown("aws-user-mfa", "AWS IAM users with a console password have MFA", "Every IAM user who can sign in to the console has an MFA device.", why), unknown("aws-key-age", "AWS access keys rotated within 90 days", "Active IAM access keys are rotated at least every 90 days.", why));

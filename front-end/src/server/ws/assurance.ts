@@ -15,7 +15,7 @@ import { settingOf } from "@/lib/governance";
 import { requirementRows } from "@/lib/exportDatasets";
 import type { Deps } from "../types";
 import { LIB_CONTROLS, LIB_FRAMEWORKS, LIB_REQS } from "./catalogue";
-import { assertNotFrozen, auditorScope, frozenIn, scopeGuard, withoutMemberIds, type AuditorScope } from "./audits";
+import { assertNotFrozen, auditorScope, frozenIn, scopeGuard, withoutMemberIds, withoutUnsharedEvidence, type AuditorScope } from "./audits";
 import { approvalsView, governanceIn, invalid, memberIn, memberRef, membersOf, missing, namesOf, ok, refuse, str, sweepApprovals, sweepDue, txt, wsRoute, type Member, type WsHelpers, baseOf } from "./common";
 import { WsConflict, isoUtc, type Actor, type Rec, type WsTx } from "./store";
 import type { Evidence } from "./evidence";
@@ -192,9 +192,14 @@ async function controlsData(t: WsTx, members: Member[]) { // members read before
   const scope = await auditorScope(t); const sees = (id: string) => !scope || scope.controls.has(id); // an auditor: only what is shared with them
   // automated tests name employees' accounts as evidence: only admins (who see them in Integrations anyway) get those names
   const tests = (await t.list<Test>("test")).map((x) => x.data).map((x) => (isAutomated(x.id) && t.actor.role !== "admin" && x.items.length ? { ...x, items: [{ item: `${x.items.length} item${x.items.length === 1 ? "" : "s"} (an admin sees them in Integrations)`, result: x.result }] } : x));
-  const out = { controls: (await t.list<Control>("control")).map((x) => x.data).filter((x) => sees(x.id)),
+  const out = { controls: (await t.list<Control>("control")).map((x) => x.data).filter((x) => sees(x.id)).map((x) => (scope ? { ...x, backingLost: undefined } : x)), // why a Pass is held is for the company, not its auditor
     tests: tests.filter((x) => !scope || x.controls.some(sees)).map((x) => (scope ? { ...x, controls: x.controls.filter(sees) } : x)), // an auditor: only shared control ids
     approvals: (await approvalsView(t, EXC, names)).filter((a) => sees(String(a.subject ?? ""))), members, library: LIB_CONTROLS };
+  if (scope) for (const x of out.tests) { // nor the id of evidence that is not shared with them (every row is their own copy, above)
+    if (x.evidenceId && !scope.evidence.has(x.evidenceId)) delete x.evidenceId;
+    if (x.pending?.evidenceId && !scope.evidence.has(x.pending.evidenceId)) x.pending = { ...x.pending, evidenceId: undefined };
+    if (x.note) x.note = withoutUnsharedEvidence(scope, x.note);
+  }
   // an external auditor gets no member list and no member ids; the names on the shared records stay
   return scope ? withoutMemberIds({ ...out, members: [] }) : out;
 }

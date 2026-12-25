@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 import { MemoryStore } from "@/server/memory";
 import type { Db, Tx } from "@/server/db";
-import { MemoryWsStore, PgWsStore, cmpC, type Actor } from "@/server/ws/store";
+import { UpstreamError } from "@/server/errors";
+import { MemoryWsStore, PgWsStore, WsConflict, cmpC, type Actor } from "@/server/ws/store";
 import { WS_FIELDS, compileWhere, jsonContains, type Where, type WhereValue } from "@/server/ws/fields";
 import { isPrivilegedLevel } from "@/lib/rulesWs";
 import { wsReadsContract } from "./wsReadsContract";
@@ -202,5 +203,12 @@ describe("paging phase 1a: every statement of the targeted reads keeps the list'
     expect(err).toHaveBeenCalledWith(JSON.stringify({ level: "error", event: "ws.read.too_large", op: "find", kind: "grant", limit: 1 }));
     expect(JSON.stringify(err.mock.calls)).not.toContain("secret-person");
     err.mockRestore();
+  });
+});
+
+describe("two people change the same records at the same moment", () => {
+  it.each(["40001", "40P01", "23505"])("the database's refusal %s asks the person to reload and try again", async (code) => {
+    const db = { tx: async () => { throw new UpstreamError("db.query", code); } } as unknown as Db;
+    await expect(new PgWsStore(db, new MemoryStore(() => 1)).tx(actor(X), 1, async () => null)).rejects.toThrow(WsConflict);
   });
 });

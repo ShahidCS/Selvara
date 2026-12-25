@@ -189,6 +189,8 @@ export function withoutMemberIds<T>(x: T): T {
   if (!x || typeof x !== "object") return x;
   return Object.fromEntries(Object.entries(x as Record<string, unknown>).map(([k, v]) => [k, MEMBER_ID_KEYS.has(k) ? (Array.isArray(v) ? [] : v == null ? v : "") : withoutMemberIds(v)])) as T;
 }
+/** Text an auditor receives (a test's note, an Activity entry) without the id of evidence that is not shared with them. */
+export const withoutUnsharedEvidence = (s: AuditorScope, text: string): string => text.replace(/\bEV-[A-Za-z0-9-]+/g, (id) => (s.evidence.has(id) ? id : "(not shared with you)"));
 /** Whether the engagement's auditor access is live now (follow-up decision B: an engagement-level request whose engagement is no longer live
  *  is left to the company admins). A missing engagement is not live. */
 export async function engagementLive(t: WsTx, id: string): Promise<boolean> {

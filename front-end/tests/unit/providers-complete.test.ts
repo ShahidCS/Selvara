@@ -83,6 +83,8 @@ describe("AWS", () => {
       [/iam\.amazonaws/, (_u, i) => X(String(i?.body).includes("GetCredentialReport") ? `<Content>${Buffer.from([HEAD, "<root_account>,not_supported,true,false,N/A,false,N/A,no_information", ...rows].join("\n")).toString("base64")}</Content>` : "<ok/>")]]);
     expect(results(await aws([]), "aws-user-mfa", "aws-key-age")).toEqual(["Needs data", "Needs data"]);
     expect(results(await aws([`ops-user,true,true,true,${RECENT},false,N/A,${RECENT}`]), "aws-user-mfa", "aws-key-age")).toEqual(["Pass", "Pass"]);
+    // users exist, but none has a console password or an active key: nothing was evaluated
+    expect(results(await aws(["role-only,false,false,false,N/A,false,N/A,N/A"]), "aws-user-mfa", "aws-key-age")).toEqual(["Needs data", "Needs data"]);
   });
 });
 

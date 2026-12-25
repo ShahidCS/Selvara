@@ -257,6 +257,9 @@ export function decideExceptionBlock(state: ExceptionState, role: string, isRequ
 /** BP-005: the owner of a control never unlinks a check from it (it could be the one that fails it). Unlinking needs a reason too. */
 export const unlinkCheckBlock = (ownsControl: boolean, controlId: string): string | null =>
   ownsControl ? `Segregation of duties: you own ${controlId}, so another admin must unlink a check from it.` : null;
+/** BP-005: disconnecting an integration takes its checks off every control they cover, so an owner of one of those (`owned`) never does it. */
+export const disconnectOwnerBlock = (owned: readonly string[]): string | null =>
+  owned.length ? `Segregation of duties: you own ${owned.slice(0, 5).join(", ")}${owned.length > 5 ? ` and ${owned.length - 5} more` : ""}, which this integration's checks cover, so another admin must disconnect it.` : null;
 export const UNLINK_CHECK_REASON = "A reason for unlinking the check";
 /** A control's status from its linked tests: any failure fails it, all passing passes it, otherwise it needs evidence. */
 export const statusFromTests = (results: string[]): string | null =>

@@ -4,6 +4,7 @@ import { RequirementsSatisfied } from "./MappingViews";
 import { bumpData, setModState, useApp, useData } from "@/lib/store";
 import { iAm, uiMessage } from "@/lib/grcSod";
 import { API_ON } from "@/lib/rbac";
+import { hasRole } from "@/lib/sod";
 import { useState, type ReactNode } from "react";
 import { MemberSelect } from "@/components/kit/MemberSelect";
 import { useGo } from "@/lib/route";
@@ -21,7 +22,7 @@ import { PASS_MANUAL_NOTE } from "@/lib/rulesWs";
 /** A control as a page (`/ws/controls/:id`): attestation, status, exceptions, mappings and linked tests. Same service calls as the old drawer; the short dialogs
  *  (attestation, mapping, status change, exception decision) stay dialogs, and requesting an exception is a form page. */
 export function ControlDetail({ id }: { id: string }) {
-  useData(); useApp((s) => s.role);
+  useData(); const role = useApp((s) => s.role);
   const L = useLayer(); const go = useGo();
   const back = { href: "/ws/controls", label: "Controls" };
   const c = DATA.controls.find((x) => x.id === id && inAuditorScope("controls", x.id)); // outside an auditor's scope it does not exist for them
@@ -95,6 +96,7 @@ export function ControlDetail({ id }: { id: string }) {
             {/* the status leads the side column, above the details */}
             <div className="card"><div className="c-head"><h2>Status</h2><StatusChip s={c.status} /></div><div className="c-body">
               <p className="field help" style={{ marginTop: 0 }}>{c.status === "Pass" ? (tests.length ? "Every mapped test passes." : PASS_MANUAL_NOTE) : c.status === "Needs evidence" ? "The control is implemented but current evidence has not been attached for this period." : "A mapped test is failing. Remediation is tracked as an open issue in the register."}</p>
+              {c.backingLost && !hasRole(role, "auditor") ? <p className="field help"><Icon name="clock" /> Held during an audit: {c.backingLost}. This Pass stays while the engagement holds the control frozen. When it is released, the control moves to Needs evidence unless other accepted evidence supports it.</p> : null}
               {tests.length ? <p className="field help">Status follows {tests.length} automated test{tests.length > 1 ? "s" : ""} and cannot be overridden manually. To accept a known gap, request an exception with a compensating control (approved by a different person).</p>
                 : <div className="btngrp"><button className="btn btn-ghost sm" {...dis(statusWhy)} onClick={() => openStatusModal(L, id, refresh)}><Icon name="edit" />Change status (owner)</button></div>}
               {!tests.length && statusWhy ? <p className="field help" style={{ margin: "6px 0 0" }}>{statusWhy}</p> : null}
