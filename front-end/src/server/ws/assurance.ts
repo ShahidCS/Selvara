@@ -77,8 +77,10 @@ export async function testsOf(t: WsTx, controlId: string): Promise<Test[]> {
 const FOLLOW_ONE_READ = 50;
 /** Re-derives the status of these controls from their linked tests (automatic; audited when it changes). Paging phase 1b: the tests of each
  *  control are read by containment, or for many controls every test once (refused past the scan's maximum, never cut). `ms`: the active
- *  members, read before the unit of work (connGuard.ts): the admins are told of a failure whose owner is not one of them. */
-export async function followTests(t: WsTx, ids: string[], ms: readonly Member[]) {
+ *  members, read before the unit of work (connGuard.ts): the admins are told of a failure whose owner is not one of them. The person acting
+ *  is not told what they did themselves, except after an integration's sync (`synced`): the provider decided the result, and opening
+ *  Integrations is enough to start one. */
+export async function followTests(t: WsTx, ids: string[], ms: readonly Member[], synced = false) {
   const want = [...new Set(ids)]; let byControl: Map<string, Test[]> | null = null;
   if (want.length > FOLLOW_ONE_READ) {
     const m = new Map<string, Test[]>(want.map((id) => [id, []]));
@@ -93,14 +95,16 @@ export async function followTests(t: WsTx, ids: string[], ms: readonly Member[])
       if (await frozenIn(t, "control", id)) continue; // GAP-025: held as frozen; the tests move it when the engagement completes (controlsReleased)
       const from = c.data.status; c.data.status = next; await t.update("control", id, c.data, c.version);
       await t.audit("control.status.followed-tests", `${id}: ${from} → ${next} (automated tests)`);
-      if (next === "Fail" && c.data.ownerId && c.data.ownerId !== t.actor.id) failed.set(c.data.ownerId, [...(failed.get(c.data.ownerId) ?? []), c.data]);
+      if (next === "Fail" && c.data.ownerId && (synced || c.data.ownerId !== t.actor.id)) failed.set(c.data.ownerId, [...(failed.get(c.data.ownerId) ?? []), c.data]);
     }
   }
   // one notice an owner for everything that failed in this sync or result; a control that already failed is not told again
   for (const [owner, list] of failed) {
     const link = list.length === 1 ? controlPath(list[0].id) : "/ws/controls";
     if (ms.some((m) => m.id === owner)) { await t.notify(owner, controlsFailedText(list), link); continue; }
-    for (const m of ms) if (m.role === "admin" && m.id !== t.actor.id) await t.notify(m.id, controlsFailedAdminText(list, list[0].owner), link); // BP-028: a suspended owner reads nothing here
+    // BP-028: a suspended owner reads nothing here, so the admins are told; the one acting too when there is no other
+    const admins = ms.filter((m) => m.role === "admin"); const others = admins.filter((m) => synced || m.id !== t.actor.id);
+    for (const m of others.length ? others : admins) await t.notify(m.id, controlsFailedAdminText(list, list[0].owner), link);
   }
 }
 const controlPath = (id: string) => `/ws/controls/${encodeURIComponent(id)}`;

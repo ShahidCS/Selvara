@@ -177,6 +177,9 @@ describe("BP-014: control owners are told", () => {
     expect(store.notices.find((n) => n.userId === casey.id && text.test(n.text))!.link).toBe("/ws/controls/GOV-1");
     await follow(jordan, ["GOV-1", "GOV-2"], all("Pass")); await follow(jordan, ["GOV-1", "GOV-2"], all("Fail"));
     expect(fails(casey).at(-1)).toBe("2 controls now fail, and their owner, Owen Hart, is not an active member now: GOV-1, GOV-2. Open each one to see which test failed."); expect(fails(jordan)).toHaveLength(1); // Jordan did it
+    // the only admin left is told although they did it: nobody else would be
+    const c = dir.memberships.find((m) => m.userId === casey.id)!; c.status = "Suspended"; await follow(jordan, ["GOV-1", "GOV-2"], all("Pass")); await follow(jordan, ["GOV-1", "GOV-2"], all("Fail"));
+    expect([fails(jordan).length, fails(casey).length]).toEqual([2, 2]); c.status = "Active";
     dir.memberships.find((m) => m.userId === owen.id)!.status = "Active";
     await follow(jordan, ["GOV-1", "GOV-2"], all("Pass")); await follow(jordan, ["GOV-1", "GOV-2"], all("Fail")); expect([fails(owen).length, fails(casey).length]).toEqual([1, 2]);
   });

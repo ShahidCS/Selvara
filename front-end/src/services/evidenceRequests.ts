@@ -20,6 +20,7 @@ import { ER_ANSWERED_TEXT,
   erTitle, erTitleBlock, erTypeBlock, erTypesOf, erUploadBlock, erWithdrawBlock, type ErOverdueAt, type ErStatus,
 } from "@/lib/evidenceRequests";
 import { evidenceReviewerRoleBlock, localDayOf } from "@/lib/rulesWs";
+import { demoSuspended } from "@/lib/teamRoles";
 import { effectiveZone, validZone, zoneStore } from "@/lib/timeZone";
 import { auditorVersion, fileKey, keepAccepted } from "@/lib/evidenceVersions";
 import { addSharedDemo, assertEvidenceOpen, auditorScope, auditorScopeFor, engagementLive, findAudit } from "./audits";
@@ -282,14 +283,16 @@ function submitDemo(id: string, noteIn: string) {
   }
   ev.requestIds = [...new Set([...(ev.requestIds ?? []), id])];
   const contributors = [ev.by, ...ev.history.map((h: any) => h.by), ...ev.attachments.map((a: any) => a.by)];
-  const ok = (name?: string) => !!name && !contributors.some((c: string) => isSamePerson(c, name)) && !isSamePerson(name, x.assignee) && !(x.byAuditor && isSamePerson(name, x.requester)) && !coOf(x, name);
+  const ok = (name?: string) => !!name && !demoSuspended(name) && !contributors.some((c: string) => isSamePerson(c, name)) && !isSamePerson(name, x.assignee) && !(x.byAuditor && isSamePerson(name, x.requester)) && !coOf(x, name);
+  let cleared = false; const clear = () => { delete ev.reviewer; cleared = true; wsLog("evidence.reviewer.unassigned", `${ev.id} v${ev.ver}: the named reviewer may not review it now (a contributor, the assignee of ${id}, or not an active member); a company admin assigns one`, "Control"); };
   if (x.byAuditor) { // phase 4c (independence): never the auditor; the control's owner when they may review, else a company admin assigns one
     if (!ok(ev.reviewer?.name)) {
       const owner = controlOwner(x.controlId);
       if (owner && !evidenceReviewerRoleBlock(owner, personaRole(owner)) && ok(owner)) { ev.reviewer = { name: owner, at, by: who }; wsLog("evidence.reviewer.assigned", `${ev.id} v${ev.ver}: ${owner} (the owner of ${x.controlId})`, "Control"); }
-      else if (ev.reviewer) { delete ev.reviewer; wsLog("evidence.reviewer.unassigned", `${ev.id} v${ev.ver}: the named reviewer may not review it now (a contributor or the assignee of ${id}); a company admin assigns one`, "Control"); }
+      else if (ev.reviewer) clear();
     }
   } else if (!ok(ev.reviewer?.name) && ok(x.requester)) { ev.reviewer = { name: x.requester, at, by: who }; wsLog("evidence.reviewer.assigned", `${ev.id} v${ev.ver}: ${x.requester} (the requester of ${id})`, "Control"); }
+  else if (ev.reviewer && !ok(ev.reviewer.name)) clear();
   const from = x.status; x.status = "Submitted"; x.evidenceIds = [...new Set([...x.evidenceIds, ev.id])];
   x.submissions.push({ n: x.submissions.length + 1, at, by: who, evidenceId: ev.id, ver: ev.ver, files: files.map((f) => ({ ...f })), note });
   x.events.push({ status: "Submitted", at, by: who, ...(note ? { note } : {}) });
@@ -297,7 +300,7 @@ function submitDemo(id: string, noteIn: string) {
   notifyDemo(x.requester, x.byAuditor ? ER_ANSWERED_TEXT(who, x.title) : `${who} submitted evidence for ${x.title} (${ev.id}). It is waiting for review.`, x.byAuditor ? reqPath(x) : `/ws/evidence/${ev.id}`);
   tellCo(x, ER_ANSWERED_TEXT(who, x.title)); // BP-013: answered; never the evidence's id
   if (ev.reviewer?.name && !isSamePerson(ev.reviewer.name, x.requester)) notifyDemo(ev.reviewer.name, `${who} submitted evidence ${ev.id} for ${x.title}. Review it.`, `/ws/evidence/${ev.id}`);
-  else if (x.byAuditor && !ev.reviewer) for (const r of ROLES.filter((p) => p.tenant && base(p.id) === "admin")) notifyDemo(r.person, `Evidence ${ev.id} for ${x.title} (requested by the external auditor ${x.requester}) needs a reviewer. Assign one.`, `/ws/evidence/${ev.id}`);
+  else if (!ev.reviewer && (x.byAuditor || cleared || demoSuspended(x.requester))) for (const r of ROLES.filter((p) => p.tenant && base(p.id) === "admin")) notifyDemo(r.person, `Evidence ${ev.id} for ${x.title} (requested by ${x.byAuditor ? "the external auditor " : ""}${x.requester}) needs a reviewer. Assign one.`, `/ws/evidence/${ev.id}`);
   bumpData();
   return { evidenceId: ev.id as string, ver: ev.ver as number };
 }

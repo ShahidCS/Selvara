@@ -86,6 +86,15 @@ describe("a Critical gate request needs enough people who could approve it", () 
     status(casey.id, "Active"); expect((await gate(jordan.cookie)).status).toBe(200);
     expect((await decide(casey.cookie, (await vdata(jordan.cookie)).approvals[0].id)).status).toBe(200); expect((await vendor(jordan.cookie)).gate).toBe("Approved");
   });
+  it("an assessment from before the member id was kept leaves its assessor out too, by name, as the decision does", async () => {
+    const jordan = await member("jordan@acme.example.test", "admin", "Jordan Avery"); const casey = await member("casey@acme.example.test", "admin", "Casey Morgan"); const ana = await member("ana@acme.example.test", "admin", "Ana Silva");
+    const me = { id: jordan.id, name: "Jordan Avery", role: "admin", tenantId: ACME, ip: "" };
+    await d.ws.tx(me, clock, (t) => t.insert("company-settings", "vendors", { criticalPeople: 2 })); await add(ana.cookie, "Critical"); await assess(casey.cookie);
+    await d.ws.tx(me, clock, async (t) => { const x = (await t.get<Vendor>("vendor", "V-001"))!; for (const a of x.data.reassessments) delete a.recordedById; await t.update("vendor", "V-001", x.data, x.version); });
+    expect(await gate(jordan.cookie)).toMatchObject({ status: 400, body: { error: expect.stringMatching(/^Nobody could approve this/) } }); expect((await vdata(jordan.cookie)).approvals).toEqual([]);
+    const owen = await member("owen@acme.example.test", "owner", "Owen Hart"); expect((await gate(jordan.cookie)).status).toBe(200); const a = (await vdata(jordan.cookie)).approvals[0];
+    expect((await decide(casey.cookie, a.id)).status).toBe(403); expect((await decide(owen.cookie, a.id)).status).toBe(200); expect((await vendor(jordan.cookie)).gate).toBe("Approved");
+  });
   it("on the Regulated plan a Compliance Lead counts, whatever their role; a company admin without the duty does not", async () => {
     const { jordan, casey, owen, taylor, ana } = await team(); const eligible = () => approversFor(d, { id: casey.id, name: "Casey Morgan", role: "admin", tenantId: ACME, ip: "", tier: "regulated" }, "vendors", { kind: "vendor.gate", approverRoles: ["admin", "owner"] });
     status(taylor.id, "Suspended"); expect((await eligible()).map((m) => m.id)).toEqual([owen.id]);

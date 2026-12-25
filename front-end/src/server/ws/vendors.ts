@@ -122,8 +122,10 @@ export function vendorDueText(next: string, today: string) {
 }
 const forbidOf = (v: Vendor) => [v.requestedById, v.addedById].filter((x): x is string => !!x);
 const GATE_ROLES = ["admin", "owner"];
-/** BP-027: the gate is never approved by whoever requested or added the vendor, nor by whoever recorded an assessment of it. */
-const gateForbidOf = (v: Vendor) => [...new Set([...forbidOf(v), ...v.reassessments.flatMap((x) => (x.recordedById ? [x.recordedById] : []))])];
+/** BP-027: the gate is never approved by whoever requested or added the vendor, nor by whoever recorded an assessment of it. `approvers`: the
+ *  people who could decide it; one who recorded an assessment before the id was kept is found by name, as the decision does (vendorAssessedBy). */
+const gateForbidOf = (v: Vendor, approvers: readonly Member[]) =>
+  [...new Set([...forbidOf(v), ...v.reassessments.flatMap((x) => (x.recordedById ? [x.recordedById] : [])), ...approvers.filter((m) => vendorAssessedBy(v, m)).map((m) => m.id)])];
 /** The people behind a gate approval so far: who started it and who voted. */
 const gateParties = (a: { requestedBy: string; requestedByName: string; votes: { by: string; byName: string }[] }) =>
   [{ id: a.requestedBy, name: a.requestedByName }, ...a.votes.map((x) => ({ id: x.by, name: x.byName }))];
@@ -321,7 +323,7 @@ export function vendorRoutes(h: WsHelpers) {
     if (vendorAssessedBy(v, t.actor)) refuse(`Segregation of duties: ${VENDOR_ASSESSOR_GATE}.`); // BP-027
     if ((await pendingOf(t, ["vendor.gate"])).some((a) => a.payload.vendorId === v.id)) invalid("The onboarding gate is already awaiting approval");
     if (v.tier === "Critical") {
-      const n = await criticalNeeds(t); const forbid = gateForbidOf(v);
+      const n = await criticalNeeds(t); const forbid = gateForbidOf(v, pre.approvers);
       assertApprovers(t.actor, pre.approvers, { kind: "vendor.gate", forbid, needs: n.approvals, none: VENDOR_GATE_NOBODY });
       await t.request({ kind: "vendor.gate", title: `Approve onboarding gate for Critical-tier vendor ${v.name.slice(0, 80)}`, subject: v.id, payload: { vendorId: v.id, firstApprover: t.actor.name, people: n.people, needsTotal: n.approvals }, needs: n.needs,
         approverRoles: GATE_ROLES, forbid, ttlMs: VENDOR_CRITICAL_TTL_H * 3600_000 });

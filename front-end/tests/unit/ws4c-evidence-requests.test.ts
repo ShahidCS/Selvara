@@ -227,6 +227,18 @@ describe("an external auditor requests evidence (decision 1)", () => {
     await upload(t.priya, id, "review-q4.pdf", pdf(2)); expect((await submit(t.priya, id)).status).toBe(200);
     expect(noticesOf(t.jordan).at(-1)!.text).toMatch(new RegExp(`^Evidence ${ev} .*requested by Owen Hart\\) needs a reviewer`));
   });
+  it("BP-028: the same when the named reviewer is active but has since added a file to the evidence", async () => {
+    const t = await team(); const c = await control(t);
+    const id = body<{ id: string }>(await call("POST", "ws/evidence-requests", { controlId: c, assigneeId: t.priya.id, due: due(10), instructions: INS }, t.owen.cookie)).id;
+    await upload(t.priya, id, "review.pdf", pdf(1)); const ev = body<{ evidenceId: string }>(await submit(t.priya, id)).evidenceId;
+    expect((await call("POST", `ws/evidence/${ev}/reviewer`, { reviewerId: t.casey.id }, t.jordan.cookie)).status).toBe(200);
+    expect((await call("POST", `ws/evidence/${ev}/files`, { name: "notes.pdf" }, t.casey.cookie, pdf(3))).status).toBeLessThan(300);
+    expect((await call("POST", `ws/evidence/${ev}/review`, { decision: "Rejected", note: "The wrong quarter was uploaded" }, t.jordan.cookie)).status).toBe(200);
+    dir.memberships.find((m) => m.userId === t.owen.id)!.status = "Suspended";
+    await upload(t.priya, id, "review-q4.pdf", pdf(2)); expect((await submit(t.priya, id)).status).toBe(200);
+    expect(logged("evidence.reviewer.unassigned").at(-1)).toMatchObject({ recordKind: "evidence", recordId: ev });
+    for (const u of [t.jordan, t.casey]) expect(noticesOf(u).at(-1)!.text).toMatch(new RegExp(`^Evidence ${ev} .*requested by Owen Hart\\) needs a reviewer`));
+  });
   it("reviewer left unassigned for a company admin when the control's owner is the assignee or a contributor", async () => {
     const t = await team(); const c = await control(t); const c2 = await control(t); await engagement(t, [c, c2]);
     // the owner is the assignee: nobody reviews yet; every company admin is told and My Work lists it

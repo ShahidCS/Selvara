@@ -583,7 +583,7 @@ export function evidenceRequestRoutes(h: WsHelpers) {
             else if (ev.reviewer) { delete ev.reviewer; reviewerCleared = true; }
           }
         } else if (!reviewerOk(ev.reviewer?.userId) && reviewerOk(x.requesterId)) { ev.reviewer = { userId: x.requesterId, name: x.requester, at, by: me.name, byId: me.id }; reviewerSet = `${x.requester} (the requester of ${id})`; }
-        else if (ev.reviewer && !people!.has(ev.reviewer.userId)) { delete ev.reviewer; reviewerCleared = true; }
+        else if (ev.reviewer && !reviewerOk(ev.reviewer.userId)) { delete ev.reviewer; reviewerCleared = true; }
         if (created) {
           await t.insert("evidence", ev.id, ev);
           await t.audit("evidence.created", `${ev.id} v1 collected by ${me.name} for evidence request ${id}${ev.controls?.length ? `; supports ${ev.controls.join(", ")}` : ""}`);

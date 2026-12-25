@@ -121,7 +121,7 @@ async function record(t: WsTx, c: Connection, out: SyncOut | null, error: Provid
   if (out) { c.lastOkAt = t.now; c.counts = out.counts; c.label = out.label; delete c.lastError; } else c.lastError = error?.message;
   await t.audit(error ? "integration.sync_failed" : "integration.synced", error ? `${c.label} (${c.id}): ${error.message}` : `${c.label} (${c.id}): ${pass} pass, ${fail} fail, ${needs} need data`, "System", system);
   if (error && was !== c.health) for (const m of people.active) if (m.role === "admin") await t.notify(m.id, `Integration ${c.label.slice(0, 60)} could not sync: ${error.message.slice(0, 160)}`);
-  await followTests(t, touched, people.active);
+  await followTests(t, touched, people.active, true);
 }
 /** The company's newest RUNS_KEEP runs stay; older ones are removed, oldest first (a run's time is when it was written, so the store's order
  *  is the runs' order). Paging: counted, and read a batch at a time, never the oldest 5,000 of a list; at most RUNS_PRUNE_MAX go in one sync
