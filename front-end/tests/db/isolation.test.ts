@@ -1624,11 +1624,19 @@ describe.runIf(!!URL_)("tenant isolation in the database (row level security)", 
       await admin.query("alter table public.audit_log disable trigger audit_log_no_change");
       try { await admin.query(sql, args); } finally { await admin.query("alter table public.audit_log enable trigger audit_log_no_change"); }
     };
+    /** The approved repair: as drew, a platform super admin, with a live elevation. */
+    const clear = async (at: number, elevated = true) => {
+      await admin.query("update public.elevations set ended_ms = expires_ms where ended_ms is null");
+      if (elevated) await admin.query("insert into public.elevations (user_id, reason, ticket, started_ms, expires_ms) values ($1, 'Audit chain repair test', 'SEC-32', $2, $3)", [drew, Date.now() - 1000, Date.now() + 3600_000]);
+      try { return await app.tx({ tenantId: null, userId: drew, platform: true }, (q) => plat().auditChainClear(q, drew, G, at)); }
+      finally { await admin.query("update public.elevations set ended_ms = expires_ms where ended_ms is null"); }
+    };
+    const repaired = async () => { expect(await clear((await due())!.broken!.at)).toBe(true); };
     const target = (n: number, text: string) => raw("update public.audit_log set target = $3 where tenant_id = $1 and chain_n = $2", [G, n, text]);
     beforeAll(async () => {
-      await admin.query("insert into auth.users (id, email) values ($1, 'gus@g.example.test')", [gus]);
-      await admin.query("insert into public.profiles (id, email, person, status, requested_ms) values ($1, 'gus@g.example.test', 'Gus Test', 'Active', $2)", [gus, now]);
-      await admin.query("insert into public.tenants (id, ref, name, created_ms) values ($1, 'cust-g', 'Company G', $2)", [G, now]);
+      await admin.query("insert into auth.users (id, email) values ($1, 'gus@g49.example.test')", [gus]);
+      await admin.query("insert into public.profiles (id, email, person, status, requested_ms) values ($1, 'gus@g49.example.test', 'Gus Test', 'Active', $2)", [gus, now]);
+      await admin.query("insert into public.tenants (id, ref, name, created_ms) values ($1, 'cust-g49', 'Company G', $2)", [G, now]);
       await admin.query("insert into public.memberships (tenant_id, user_id, role, status, created_ms) values ($1, $2, 'admin', 'Active', $3)", [G, gus, now]);
       await writeG(5);
     });
@@ -1638,7 +1646,7 @@ describe.runIf(!!URL_)("tenant isolation in the database (row level security)", 
     });
 
     it("verifies in steps, keeps its place, and then reads the new entries only", async () => {
-      expect(await due()).toEqual({ scope: G, companyRef: "cust-g", tailAt: null, fullAt: null, fullOpen: false });
+      expect(await due()).toEqual({ scope: G, companyRef: "cust-g49", tailAt: null, fullAt: null, fullOpen: false, broken: null, acceptedAt: null });
       expect(await step(true, 2)).toEqual({ firstBad: null, reason: null, entries: 2, done: false });
       expect(await due()).toMatchObject({ tailAt: null, fullAt: null, fullOpen: true });
       expect(await step(true, 2)).toMatchObject({ entries: 2, done: false });
@@ -1655,25 +1663,43 @@ describe.runIf(!!URL_)("tenant isolation in the database (row level security)", 
         expect({ firstBad: w.firstBad, reason: w.reason }, c.scope).toEqual({ firstBad: full.firstBad, reason: full.reason });
       }
     });
-    it("finds a new entry that was changed, an old one at the full check only, removed entries and a rewritten head; it stays broken until repaired", async () => {
+    it("finds a new entry that was changed, an old one at the full check only, removed entries and a rewritten head; it stays broken until its repair is recorded", async () => {
       const was = async (n: number) => (await admin.query("select target from public.audit_log where tenant_id = $1 and chain_n = $2", [G, n])).rows[0].target as string;
       await writeG(1); const t8 = await was(8); await target(8, "changed");
       expect(await step(false, 100)).toMatchObject({ firstBad: 8, reason: "entry", done: false }); expect(await step(false, 100)).toMatchObject({ firstBad: 8 });
-      await target(8, t8); expect(await step(false, 100)).toMatchObject({ firstBad: null, entries: 1, done: true });
+      await target(8, t8); expect(await step(false, 100)).toEqual({ firstBad: 8, reason: "entry", entries: 0, done: false }); // it verifies again: still broken
+      expect(await step(true, 100)).toMatchObject({ firstBad: 8 }); const found = (await due())!.broken!; expect(found).toMatchObject({ n: 8, reason: "entry" });
+      expect(await code(clear(found.at, false))).toBe("42501"); expect(await clear(found.at - 1)).toBe(false); await repaired(); expect(await clear(found.at)).toBe(false);
+      expect(await due()).toMatchObject({ broken: null, tailAt: null, fullAt: null, acceptedAt: expect.any(Number) }); // so the next run verifies all of it
+      expect(await step(true, 100)).toMatchObject({ firstBad: null, entries: 8, done: true });
       const t2 = await was(2); await target(2, "changed");
       expect((await step(false, 100)).firstBad).toBeNull(); expect(await step(true, 100)).toMatchObject({ firstBad: 2, reason: "entry" });
-      expect((await due())!.fullOpen).toBe(true); // so tomorrow's run looks again
-      await target(2, t2); expect(await step(true, 100)).toMatchObject({ firstBad: null, done: true });
+      await target(2, t2); await repaired(); expect(await step(true, 100)).toMatchObject({ firstBad: null, done: true });
       const head = (await admin.query("select n, last_hash from public.audit_chain where scope = $1", [G])).rows[0];
       await admin.query("update public.audit_chain set n = n + 1 where scope = $1", [G]); expect(await step(false, 100)).toMatchObject({ firstBad: 9, reason: "head-ahead" });
+      await admin.query("update public.audit_chain set n = n - 1 where scope = $1", [G]); await repaired(); expect((await step(true, 100)).firstBad).toBeNull();
       await admin.query("update public.audit_chain set n = $2, last_hash = $3 where scope = $1", [G, head.n, "a".repeat(64)]); expect(await step(false, 100)).toMatchObject({ firstBad: 8, reason: "head-hash" });
-      await admin.query("update public.audit_chain set last_hash = $2 where scope = $1", [G, head.last_hash]); expect((await step(false, 100)).firstBad).toBeNull();
+      await admin.query("update public.audit_chain set last_hash = $2 where scope = $1", [G, head.last_hash]); await repaired(); expect((await step(true, 100)).firstBad).toBeNull();
+    });
+    it("a chain rewritten whole, head included, is found by the tail check and by the full check, and stays broken on every later run", async () => {
+      const forge = async (text: string) => { // the entries again with their own hashes, by the triggers, as a database owner could
+        await raw("delete from public.audit_log where tenant_id = $1", [G]); await admin.query("delete from public.audit_chain where scope = $1", [G]);
+        await admin.query(`insert into public.audit_log (at_ms, actor, action, target, cat, space, ip, tenant_id, actor_id) select $3::bigint + i, 'Gus Test', 'chain.test', $4, 'Test', 'ws', '198.51.100.7', $1, $2 from generate_series(1, 8) i order by i`, [G, gus, now, text]);
+        expect((await admin.query("select public.audit_chain_status($1) as c", [G])).rows[0].c.firstBad).toBeNull(); // it verifies on its own
+      };
+      await forge("forged once"); expect(await step(true, 100)).toMatchObject({ firstBad: 8, reason: "hash-differs", done: false });
+      for (const full of [true, false, true]) expect(await step(full, 100)).toMatchObject({ firstBad: 8, reason: "hash-differs" });
+      await repaired(); expect(await step(true, 100)).toMatchObject({ firstBad: null, done: true });
+      await forge("forged twice"); expect(await step(false, 100)).toMatchObject({ firstBad: 8, reason: "hash-differs" }); expect(await step(true, 100)).toMatchObject({ firstBad: 8 });
+      await repaired(); expect(await step(true, 100)).toMatchObject({ firstBad: null, done: true });
     });
     it("compares with an earlier checkpoint's lines; a company closed and deleted is left out", async () => {
-      const line = async () => { const h = (await admin.query("select n, last_hash from public.audit_chain where scope = $1", [G])).rows[0]; return { scope: G, companyRef: "cust-g", n: Number(h.n), hash: String(h.last_hash) }; };
+      const line = async () => { const h = (await admin.query("select n, last_hash from public.audit_chain where scope = $1", [G])).rows[0]; return { scope: G, companyRef: "cust-g49", n: Number(h.n), hash: String(h.last_hash) }; };
       const cp = await line(); expect(await plat().auditChainAnchors([cp])).toEqual([]);
-      expect(await plat().auditChainAnchors([{ ...cp, hash: "b".repeat(64) }])).toEqual([{ scope: G, companyRef: "cust-g", n: cp.n, reason: "hash-differs" }]);
-      expect(await plat().auditChainAnchors([{ ...cp, n: cp.n + 5 }])).toMatchObject([{ scope: G, reason: "beyond-head" }]);
+      expect(await plat().auditChainAnchors([{ ...cp, hash: "b".repeat(64) }])).toEqual([{ scope: G, companyRef: "cust-g49", n: cp.n, reason: "hash-differs" }]);
+      expect((await due())!.broken).toMatchObject({ n: cp.n, reason: "checkpoint: hash-differs" }); expect((await step(true, 100)).firstBad).toBe(cp.n); // recorded: a clean pass does not remove it
+      expect(await plat().auditChainAnchors([{ ...cp, n: cp.n + 5 }])).toMatchObject([{ scope: G, reason: "beyond-head" }]); expect((await due())!.broken!.reason).toBe("checkpoint: hash-differs"); // the first one stays
+      await repaired(); expect((await step(true, 100)).firstBad).toBeNull();
       await raw("delete from public.audit_log where tenant_id = $1", [G]); await admin.query("delete from public.audit_chain where scope = $1", [G]);
       expect(await due()).toBeDefined(); expect((await step(false, 100)).reason).toBe("missing"); expect(await plat().auditChainAnchors([cp])).toHaveLength(1); // gone, and the company is not closed
       await admin.query("update public.tenants set status = 'Closed' where id = $1", [G]);
@@ -1689,7 +1715,7 @@ describe.runIf(!!URL_)("tenant isolation in the database (row level security)", 
       expect(await code(app.tx(job, (q) => q.query(`select public.audit_chain_check_anchors('[{"scope":"platform"}]'::jsonb)`)))).toBe("22023");
       await admin.query(readFileSync(path.join(MIGRATIONS, "0049_audit_chain_daily_check.sql"), "utf8"));
       expect((await admin.query("select count(*)::int as n from public.schema_version where version = 49")).rows[0].n).toBe(1);
-      const fns = ["audit_chain_walk(text, bigint, text, integer)", "audit_chain_check_due()", "audit_chain_check_step(text, boolean, integer)", "audit_chain_check_anchors(jsonb)"];
+      const fns = ["audit_chain_walk(text, bigint, text, integer)", "audit_chain_check_due()", "audit_chain_check_step(text, boolean, integer)", "audit_chain_check_anchors(jsonb)", "audit_chain_check_clear(text, bigint)"];
       for (const fn of fns) for (const role of ["anon", "authenticated", "service_role", "selvara_app"]) {
         expect((await admin.query("select has_function_privilege($1, $2, 'execute') as ok", [role, `public.${fn}`])).rows[0].ok, `${role} ${fn}`).toBe(role === "selvara_app" && fn !== fns[0]);
       }

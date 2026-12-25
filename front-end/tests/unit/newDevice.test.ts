@@ -1,3 +1,4 @@
+import { pwState } from "@/features/auth/authLogic";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { COOKIE, handle, type Req, type Res } from "@/server/core";
 import { MemoryAuth, MemoryStore } from "@/server/memory";
@@ -56,6 +57,9 @@ describe("BP-030: a sign-in from a new browser or device", () => {
     const s = Object.create(SupabaseStore.prototype) as SupabaseStore; Object.assign(s, { db });
     expect(await s.deviceHistory("u1", "Firefox on Linux")).toEqual({ any: true, seen: false });
     expect(asked).toEqual([[["user_id", "u1"]], [["user_id", "u1"], ["device", "Firefox on Linux"]]]);
+  });
+  it("the password checklist does not claim a breached-password check", () => {
+    expect(pwState("x", "", {}, false).rules.map((r) => r.label).join(" ")).not.toMatch(/breach/i);
   });
   it("Platform Security claims the new-device alert, and neither the country alert nor the breached-password check", () => {
     const rule = (rules: typeof AUTH_RULES, re: RegExp) => rules.find((r) => re.test(r.text))!;

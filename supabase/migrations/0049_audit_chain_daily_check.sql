@@ -11,10 +11,15 @@
 --     deleted (0022 close_company_delete removes its chain).
 --   * audit_chain_check_step(scope, full, max): one step of a chain's check, and the new place kept (platform record audit-chain-check, id the
 --     scope). full: from the first entry (a pass may take several steps and days; it goes on where it stopped); not full: from the entry
---     verified last. A step that finds a broken chain keeps the old place, so the next check finds it again until it is repaired.
---   * audit_chain_check_anchors(heads): the lines of an earlier checkpoint (0023) the chains no longer contain. Its signature is checked by
---     the server first.
--- The last three are for the scheduled jobs only. None returns an entry's content.
+--     verified last. A full pass is finished only when the chain still contains the entry verified last: a chain rewritten whole, its head
+--     included, verifies on its own. A step that finds a broken chain keeps the old place and records it as broken (entry, reason, when);
+--     from then on every step answers that, and no clean pass removes it: whoever could rewrite the chain could also make it verify.
+--   * audit_chain_check_anchors(heads): the lines of an earlier checkpoint (0023) the chains no longer contain, each recorded as broken in
+--     the same way. Its signature is checked by the server first.
+--   * audit_chain_check_clear(scope, found): ends the broken record found at that time, once the chain was repaired or its loss accepted. An
+--     elevated platform super admin only; the server calls it in the approval of a request by another one (admin8.ts). The chain's head now
+--     becomes the entry verified last, and the next run verifies the whole chain: one that is still broken is recorded again.
+-- The due, step and anchors functions are for the scheduled jobs only. None returns an entry's content.
 
 insert into public.schema_version (version, name, applied_ms) values (49, '0049_audit_chain_daily_check', (extract(epoch from now()) * 1000)::bigint)
 on conflict (version) do nothing;
@@ -74,7 +79,8 @@ begin
     raise exception 'only the scheduled jobs' using errcode = '42501'; end if;
   return coalesce((
     select jsonb_agg(jsonb_build_object('scope', s.scope, 'companyRef', case when s.scope = 'platform' then 'platform' else coalesce(t.ref, s.scope) end,
-        'tailAt', k.data -> 'tailAt', 'fullAt', k.data -> 'fullAt', 'fullOpen', coalesce(k.data ? 'full', false)) order by (s.scope <> 'platform'), s.scope)
+        'tailAt', k.data -> 'tailAt', 'fullAt', k.data -> 'fullAt', 'fullOpen', coalesce(k.data ? 'full', false),
+        'broken', k.data -> 'broken', 'acceptedAt', k.data -> 'acceptedAt') order by (s.scope <> 'platform'), s.scope)
       from (select c.scope from public.audit_chain c where c.n > 0
             union select r.id from public.platform_records r where r.kind = 'audit-chain-check' and r.deleted_ms is null) s
       left join public.tenants t on s.scope <> 'platform' and t.id::text = s.scope
@@ -82,10 +88,11 @@ begin
      where exists (select 1 from public.audit_chain c where c.scope = s.scope and c.n > 0) or t.status is distinct from 'Closed'), '[]'::jsonb);
 end $$;
 
--- One step. The record: { tail: {n, hash}, tailAt, full: {n, hash} (a full pass that has not finished), fullAt }.
+-- One step. The record: { tail: {n, hash}, tailAt, full: {n, hash} (a full pass that has not finished), fullAt, broken: {n, reason, at},
+-- acceptedAt (when a broken record was last ended) }.
 create or replace function public.audit_chain_check_step(p_scope text, p_full boolean, p_max integer) returns jsonb
 language plpgsql security definer set search_path = public, pg_temp as $$
-declare ms bigint := public.app_now_ms(); st jsonb; place jsonb; w jsonb; now_at jsonb; whole boolean;
+declare ms bigint := public.app_now_ms(); st jsonb; place jsonb; w jsonb; now_at jsonb; whole boolean; got text; tail_n bigint;
 begin
   if not (public.app_platform() and public.app_system() = 'retention-purge') then
     raise exception 'only the scheduled jobs' using errcode = '42501'; end if;
@@ -94,27 +101,36 @@ begin
   perform pg_advisory_xact_lock(hashtext('selvara.audit_chain_check.' || p_scope)); -- two runs never move one place at once
   select data into st from public.platform_records where kind = 'audit-chain-check' and id = p_scope and deleted_ms is null;
   st := coalesce(st, '{}'::jsonb);
+  if st ? 'broken' then -- until audit_chain_check_clear
+    return jsonb_build_object('firstBad', st #> '{broken,n}', 'reason', st #> '{broken,reason}', 'entries', 0, 'done', false); end if;
   whole := p_full or not st ? 'tail'; -- a chain never verified starts with its first entry
   place := coalesce(case when whole then st -> 'full' else st -> 'tail' end, jsonb_build_object('n', 0, 'hash', repeat('0', 64)));
   w := public.audit_chain_walk(p_scope, (place ->> 'n')::bigint, place ->> 'hash', p_max);
+  tail_n := coalesce((st #>> '{tail,n}')::bigint, 0);
+  if whole and (w ->> 'done')::boolean and tail_n > 0 then -- the entry verified last is still there, with the hash it had
+    select hash into got from public.audit_log where chain_n = tail_n and coalesce(tenant_id::text, 'platform') = p_scope;
+    if got is distinct from st #>> '{tail,hash}' then
+      w := w || jsonb_build_object('firstBad', tail_n, 'reason', case when got is null then 'missing' else 'hash-differs' end, 'done', false); end if;
+  end if;
   if w -> 'firstBad' = 'null'::jsonb then
     now_at := jsonb_build_object('n', w -> 'n', 'hash', w -> 'hash');
     if not whole then st := st || jsonb_build_object('tail', now_at);
     elsif (w ->> 'done')::boolean then st := (st - 'full') || jsonb_build_object('tail', now_at, 'fullAt', ms);
     else st := st || jsonb_build_object('full', now_at); end if;
     if (w ->> 'done')::boolean then st := st || jsonb_build_object('tailAt', ms); end if;
-  elsif whole and not st ? 'full' then
-    st := st || jsonb_build_object('full', place); -- broken in the pass's first step: the pass stays open, so tomorrow's check finds it again
+  else
+    st := st || jsonb_build_object('broken', jsonb_build_object('n', w -> 'firstBad', 'reason', w -> 'reason', 'at', ms));
   end if;
   insert into public.platform_records as r (kind, id, tenant_id, data, created_ms, updated_ms, updated_by) values ('audit-chain-check', p_scope, null, st, ms, ms, null)
     on conflict (kind, id) do update set data = excluded.data, version = r.version + 1, updated_ms = ms, updated_by = null;
   return jsonb_build_object('firstBad', w -> 'firstBad', 'reason', w -> 'reason', 'entries', w -> 'entries', 'done', w -> 'done');
 end $$;
 
--- The lines of an earlier checkpoint that the chains no longer contain: [{ scope, companyRef, n, reason }], empty when all are there.
+-- The lines of an earlier checkpoint that the chains no longer contain: [{ scope, companyRef, n, reason }], empty when all are there. Each is
+-- recorded as broken (one recorded before keeps its record).
 create or replace function public.audit_chain_check_anchors(heads jsonb) returns jsonb
-language plpgsql stable security definer set search_path = public, pg_temp as $$
-declare h jsonb; s text; a jsonb; t record; gone jsonb := '[]'::jsonb;
+language plpgsql security definer set search_path = public, pg_temp as $$
+declare ms bigint := public.app_now_ms(); h jsonb; s text; a jsonb; t record; gone jsonb := '[]'::jsonb;
 begin
   if not (public.app_platform() and public.app_system() = 'retention-purge') then
     raise exception 'only the scheduled jobs' using errcode = '42501'; end if;
@@ -130,15 +146,36 @@ begin
     if t.status = 'Closed' and not exists (select 1 from public.audit_chain c where c.scope = s) then continue; end if;
     a := public.audit_anchor_status(s, (h ->> 'n')::bigint, h ->> 'hash');
     if not (a ->> 'contained')::boolean then
-      gone := gone || jsonb_build_object('scope', s, 'companyRef', case when s = 'platform' then s else coalesce(t.ref, s) end, 'n', h -> 'n', 'reason', a -> 'reason'); end if;
+      gone := gone || jsonb_build_object('scope', s, 'companyRef', case when s = 'platform' then s else coalesce(t.ref, s) end, 'n', h -> 'n', 'reason', a -> 'reason');
+      insert into public.platform_records as r (kind, id, tenant_id, data, created_ms, updated_ms, updated_by) values ('audit-chain-check', s, null,
+          jsonb_build_object('broken', jsonb_build_object('n', h -> 'n', 'reason', 'checkpoint: ' || (a ->> 'reason'), 'at', ms)), ms, ms, null)
+        on conflict (kind, id) do update set data = r.data || excluded.data, version = r.version + 1, updated_ms = ms, updated_by = null where not (r.data ? 'broken');
+    end if;
   end loop;
   return gone;
 end $$;
 
+-- Ends a broken record: true, or false when the chain has no broken record found at p_found_ms (ended, or found again, meanwhile).
+create or replace function public.audit_chain_check_clear(p_scope text, p_found_ms bigint) returns boolean
+language plpgsql security definer set search_path = public, pg_temp as $$
+declare ms bigint := public.app_now_ms(); st jsonb; hn bigint; hh text;
+begin
+  if not public.app_elevated_super() then raise exception 'an elevated platform super admin is required' using errcode = '42501'; end if;
+  perform pg_advisory_xact_lock(hashtext('selvara.audit_chain_check.' || p_scope));
+  select data into st from public.platform_records where kind = 'audit-chain-check' and id = p_scope and deleted_ms is null;
+  if (st #>> '{broken,at}')::bigint is distinct from p_found_ms or p_found_ms is null then return false; end if;
+  select n, last_hash into hn, hh from public.audit_chain where scope = p_scope;
+  st := jsonb_build_object('acceptedAt', ms) || case when hn > 0 then jsonb_build_object('tail', jsonb_build_object('n', hn, 'hash', hh)) else '{}'::jsonb end;
+  update public.platform_records set data = st, version = version + 1, updated_ms = ms, updated_by = public.app_user()
+    where kind = 'audit-chain-check' and id = p_scope;
+  return true;
+end $$;
+
 revoke all on function public.audit_chain_walk(text, bigint, text, integer), public.audit_chain_check_due(), public.audit_chain_check_step(text, boolean, integer),
-  public.audit_chain_check_anchors(jsonb) from public, anon, authenticated, service_role;
+  public.audit_chain_check_anchors(jsonb), public.audit_chain_check_clear(text, bigint) from public, anon, authenticated, service_role;
 -- a repeated run also takes back a grant the application role should not have on the internal function
 revoke all on function public.audit_chain_walk(text, bigint, text, integer) from selvara_app;
-grant execute on function public.audit_chain_check_due(), public.audit_chain_check_step(text, boolean, integer), public.audit_chain_check_anchors(jsonb) to selvara_app;
+grant execute on function public.audit_chain_check_due(), public.audit_chain_check_step(text, boolean, integer), public.audit_chain_check_anchors(jsonb),
+  public.audit_chain_check_clear(text, bigint) to selvara_app;
 
 notify pgrst, 'reload schema';

@@ -347,3 +347,31 @@ describe("retention purge job", () => {
     expect((await call("POST", "admin/purge/deletion", { on: false, reason: "Pausing deletion during the audit" }, { cookie: t.ravi.cookie })).status).toBe(409);
   });
 });
+
+/* BP-032: a broken audit chain stays a failed job until two elevated super admins record its repair (server/auditChainJob.ts). */
+describe("recording the repair of a broken audit chain", () => {
+  type Chains = { chains: { scope: string; companyRef: string; n: number; reason: string; at: number; pending: boolean }[] };
+  const M2 = { reason: "Entry restored from the backup of the day before", ticket: "SEC-77" };
+  it("is asked by one elevated super admin with a reason and a ticket, approved by another, and audited", async () => {
+    const t = await team(); const plat = d.plat as MemoryPlatform; const ask = (cookie: string, b: object = M2) => call("POST", `admin/audit-chains/${ACME}/clear`, { ...b }, { cookie });
+    const chains = async () => body<Chains>(await call("GET", "admin/jobs", {}, { cookie: t.sam.cookie })).chains;
+    expect(await chains()).toEqual([]); expect((await ask(t.dana.cookie)).status).toBe(404); // nothing broken
+    const at = clock; plat.chainState.set(ACME, { broken: { n: 3, reason: "entry", at } }); await store.kvSet("chaintold", ACME, at, 86_400_000);
+    expect(await chains()).toMatchObject([{ scope: ACME, n: 3, reason: "entry", at, pending: false }]);
+    expect((await ask(t.jordan.cookie)).status).toBe(403); expect((await ask(t.sam.cookie)).status).toBe(403); // a company admin; support
+    expect((await ask(t.dana.cookie, { ...M2, reason: "short" })).status).toBe(400); expect((await ask(t.dana.cookie, { ...M2, ticket: "" })).status).toBe(400);
+    expect((await ask(t.dana.cookie)).status).toBe(202); expect((await ask(t.ravi.cookie)).status).toBe(409); expect((await chains())[0].pending).toBe(true);
+    const a = (await approvals(t.dana.cookie)).find((x) => x.kind === "platform-audit-chain-clear")!;
+    expect((await decide(t.dana.cookie, a.id)).status).toBe(403); expect(plat.chainState.get(ACME)!.broken).toBeDefined(); // never the requester
+    expect((await decide(t.ravi.cookie, a.id)).status).toBe(200);
+    expect(await chains()).toEqual([]); expect(plat.chainState.get(ACME)!.acceptedAt).toBe(clock); expect(await store.kvGet("chaintold", ACME)).toBeNull();
+    expect(log("platform.audit.chain.cleared")[0].target).toMatch(/broken at entry 3 \(entry\).*ticket SEC-77; reason: Entry restored.*requested by Dana Whitfield.*approved by .*Ravi Shah/);
+  });
+  it("is refused when the chain was found broken again since it was asked", async () => {
+    const t = await team(); const plat = d.plat as MemoryPlatform; plat.chainState.set(ACME, { broken: { n: 3, reason: "entry", at: clock } });
+    expect((await call("POST", `admin/audit-chains/${ACME}/clear`, { ...M2 }, { cookie: t.dana.cookie })).status).toBe(202);
+    plat.chainState.set(ACME, { broken: { n: 5, reason: "gap", at: clock + 1 } });
+    const a = (await approvals(t.dana.cookie)).find((x) => x.kind === "platform-audit-chain-clear")!; const r = await decide(t.ravi.cookie, a.id);
+    expect(r.status).toBe(409); expect(body<{ error: string }>(r).error).toMatch(/found again since this was requested/); expect(plat.chainState.get(ACME)!.broken!.n).toBe(5);
+  });
+});

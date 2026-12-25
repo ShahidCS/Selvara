@@ -75,7 +75,9 @@ export const SCAN_BATCH = 500; export const SCAN_MAX = 20_000;
 export const MANY_CHUNK = 500;
 export interface FindOptions { /** default FIND_MAX */ limit?: number; /** by (created, id): oldest first (default) or newest first */ order?: "asc" | "desc" }
 export interface ScanOptions { /** records a statement, default SCAN_BATCH */ batch?: number; /** default SCAN_MAX */ max?: number; order?: "asc" | "desc";
-  /** Paging phase 1b: start after this record (its created time and id, `cursorOf`), for work that continues in a later request */ after?: ScanCursor | null }
+  /** Paging phase 1b: start after this record (its created time and id, `cursorOf`), for work that continues in a later request */ after?: ScanCursor | null;
+  /** BP-020: read only these places of each record ("portal.email"), from the database already cut to them, as `data` keyed by the place (null
+   *  when missing). Such a record is not the whole one: its version is -1, so a write with it is refused. Newest first only. */ only?: readonly string[] }
 /** Where a scan stopped: a record's created time (ms) and id. */
 export interface ScanCursor { createdMs: number; id: string }
 /** The cursor of a record a read returned (its server stamps' created time and its id). */
@@ -218,6 +220,9 @@ const SEL = `select w.id, w.data, w.version, w.created_ms, w.created_by, w.creat
 const recOf = <R,>(x: Record<string, unknown>): Rec<R> => ({ id: String(x.id), data: x.data as R, version: Number(x.version), stamps: {
   createdAt: isoOf(x.created_ms), createdBy: x.created_by == null ? null : String(x.created_by), createdByName: x.created_name == null ? null : String(x.created_name),
   updatedAt: isoOf(x.updated_ms), updatedBy: x.updated_by == null ? null : String(x.updated_by), updatedByName: x.updated_name == null ? null : String(x.updated_name), backfilled: x.created_backfilled === true } });
+/** ScanOptions.only: the stand-in's cut, as the database's. */
+const cutTo = (only: readonly string[], data: unknown) => Object.fromEntries(only.map((p) => [p, p.split(".").reduce<unknown>((v, k) => (v && typeof v === "object" ? (v as Record<string, unknown>)[k] : undefined), data) ?? null]));
+const cutRec = <R,>(r: Rec<R>, data: unknown = r.data): Rec<R> => ({ ...r, data: data as R, version: -1 });
 const checkKind = (k: string) => { if (!KIND_RE.test(k)) throw new Error("bad kind"); };
 
 export class PgWsStore implements WsStore {
@@ -278,12 +283,18 @@ export class PgWsStore implements WsStore {
             return Number(r[0]?.n ?? 0);
           },
           async scan<R>(kind: string, where: Where, fn: ScanFn<R>, opts: ScanOptions = {}) {
-            checkKind(kind); const c = compileWhere(kind, where, 6);
+            checkKind(kind); if (opts.only && opts.order !== "desc") throw new Error("scan: only reads newest first");
+            const c = compileWhere(kind, where, opts.only ? 7 : 6);
             const batch = clampInt(opts.batch, 1, 1000, SCAN_BATCH); const max = clampInt(opts.max, 1, 1_000_000, SCAN_MAX);
             let seen = 0; let after: [string, string] | null = cursorArgs(opts.after);
             for (;;) {
-              const ask = Math.min(batch, max - seen + 1); const args = [actor.tenantId, kind, ask, after?.[0] ?? null, after?.[1] ?? null, ...c.args];
-              const r = opts.order === "desc"
+              const ask = Math.min(batch, max - seen + 1); const args = [actor.tenantId, kind, ask, after?.[0] ?? null, after?.[1] ?? null, ...(opts.only ? [opts.only] : []), ...c.args];
+              const r = opts.only
+                ? await q.query(`select r.id, (select jsonb_object_agg(p, r.data #> string_to_array(p, '.')) from unnest($6::text[]) p) as data, r.version, r.created_ms, r.created_by,
+                      r.created_backfilled, r.updated_ms, r.updated_by, r.created_name, r.updated_name from (${SEL} where w.tenant_id = $1 and w.kind = $2 and w.deleted_ms is null
+                    and ($4::bigint is null or w.created_ms < $4 or (w.created_ms = $4 and w.id collate "C" < $5::text))${c.sql} order by w.created_ms desc, w.id collate "C" desc limit $3) r
+                    order by r.created_ms desc, r.id collate "C" desc`, args)
+                : opts.order === "desc"
                 ? await q.query(`${SEL} where w.tenant_id = $1 and w.kind = $2 and w.deleted_ms is null
                     and ($4::bigint is null or w.created_ms < $4 or (w.created_ms = $4 and w.id collate "C" < $5::text))${c.sql} order by w.created_ms desc, w.id collate "C" desc limit $3`, args)
                 : await q.query(`${SEL} where w.tenant_id = $1 and w.kind = $2 and w.deleted_ms is null
@@ -292,7 +303,7 @@ export class PgWsStore implements WsStore {
               if (!r.length) return seen;
               seen += r.length; const last = r[r.length - 1]; after = [String(last.created_ms), String(last.id)];
               track.list(kind, r.map((x) => String(x.id)));
-              if ((await fn(r.map((x) => recOf<R>(x)))) === false || r.length < ask) return seen;
+              if ((await fn(r.map((x) => (opts.only ? cutRec(recOf<R>(x)) : recOf<R>(x))))) === false || r.length < ask) return seen;
             }
           },
           async page<R>(kind: string, where: Where, opts: PageOptions = {}) {
@@ -484,7 +495,8 @@ export class MemoryWsStore implements WsStore {
       async exists(kind, where) { checkKind(kind); const c = compileWhere(kind, where, 3); return matching(kind, c.test).length > 0; },
       async count(kind, where = {}) { checkKind(kind); const c = compileWhere(kind, where, 3); return matching(kind, c.test).length; },
       async scan<R>(kind: string, where: Where, fn: ScanFn<R>, opts: ScanOptions = {}) {
-        checkKind(kind); const c = compileWhere(kind, where, 6);
+        checkKind(kind); if (opts.only && opts.order !== "desc") throw new Error("scan: only reads newest first");
+        const c = compileWhere(kind, where, 6);
         const batch = clampInt(opts.batch, 1, 1000, SCAN_BATCH); const max = clampInt(opts.max, 1, 1_000_000, SCAN_MAX);
         const from = cursorArgs(opts.after); let seen = 0; let after: { created: number; id: string } | null = from ? { created: Number(from[0]), id: from[1] } : null; const desc = opts.order === "desc";
         for (;;) { // as the database: each batch is read anew after the last one's (created, id), so changes made by `fn` are seen as there
@@ -495,7 +507,7 @@ export class MemoryWsStore implements WsStore {
           if (seen + page.length > max) throw new WsTooLarge("scan", kind, max);
           if (!page.length) return seen;
           seen += page.length; after = page[page.length - 1];
-          const out: Rec<R>[] = []; for (const r of page) out.push(await recOfRow<R>(r));
+          const out: Rec<R>[] = []; for (const r of page) { const x = await recOfRow<R>(r); out.push(opts.only ? cutRec(x, cutTo(opts.only, x.data)) : x); }
           track.list(kind, out.map((r) => r.id));
           if ((await fn(out)) === false || page.length < ask) return seen;
         }

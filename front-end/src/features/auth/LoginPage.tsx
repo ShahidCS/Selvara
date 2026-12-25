@@ -473,7 +473,7 @@ function ResetForm({ token, onBack }: { token: string; onBack: () => void }) {
       <form onSubmit={submit} noValidate>
         <div className="field"><label htmlFor="rs-code">Authentication or recovery code</label><input ref={codeRef} className="input num" id="rs-code" autoComplete="one-time-code" maxLength={12} value={code} onChange={(e) => setCode(e.target.value.toUpperCase().slice(0, 12))} /></div>
         <PwField id="rs-pw" label="New password" ac="new-password" value={pw} onChange={setPw} invalid={!!err} describedBy={err ? "rs-err rs-help" : "rs-help"} />
-        <p className="field help" id="rs-help" style={{ marginTop: -4 }}>Use {LENGTH_COPY}. Common and breached passwords are refused.</p>
+        <p className="field help" id="rs-help" style={{ marginTop: -4 }}>Use {LENGTH_COPY}. Common passwords are refused.</p>
         <ErrP id="rs-err" msg={err} />
         <button type="submit" className="btn btn-primary" style={{ ...full, marginTop: 10 }} disabled={busy}>Reset password</button>
       </form>
@@ -538,7 +538,7 @@ function JoinForm({ onBack, invite = "", ctx = null }: { onBack: () => void; inv
         )}
         <PwField ref={pwRef} id="jn-pw" label="Password" ac="new-password" value={pw} onChange={(v) => { setPw(v); setPwErr(""); }} invalid={!!pwErr} describedBy={pwErr ? "jn-pw-err jn-help" : err ? "jn-err jn-help" : "jn-help"} />
         <ErrP id="jn-pw-err" msg={pwErr} mt={2} />
-        <p className="field help" id="jn-help" style={{ marginTop: 4 }}>Use {LENGTH_COPY}. Common and breached passwords are refused.</p>
+        <p className="field help" id="jn-help" style={{ marginTop: 4 }}>Use {LENGTH_COPY}. Common passwords are refused.</p>
         <ErrP id="jn-err" msg={err} />
         <button type="submit" className="btn btn-primary" style={{ ...full, marginTop: 10 }} disabled={busy}>{ctx ? `Join ${ctx.company}` : invite ? INVITE.submit : JOIN.submit}</button>
       </form>

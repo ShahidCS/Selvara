@@ -29,7 +29,7 @@ export function pwState(v: string, c: string, ctx: PwContext, breached: boolean)
   const hasCtx = r.errors.some((e) => e.startsWith("Do not include"));
   const rules: PwRule[] = [
     { key: "len", label: `${POLICY.minLength}–${POLICY.maxLength} characters (spaces and any language are fine)`, met: lenOk },
-    { key: "common", label: "Not on a common or breached password list", met: !empty && !hasCommon && !breached },
+    { key: "common", label: "Not on the common password list", met: !empty && !hasCommon && !breached },
     { key: "ctx", label: "Does not contain your name, email or company", met: !empty && !hasCtx },
   ];
   const errors = breached && !hasCommon ? [...r.errors, "This password is on a list of common or breached passwords. Choose a different one."] : r.errors;

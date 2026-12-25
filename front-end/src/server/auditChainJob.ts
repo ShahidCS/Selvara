@@ -4,8 +4,9 @@
      waited longest first, and the run says how many were left.
    - The chains are then compared with the newest signed checkpoint of an earlier day (checkpoint.ts), whose signature is checked first: a
      database owner who rewrites a chain and its head together cannot make it agree with that.
-   - A broken chain is a failed job on every run until it is repaired (every super admin is told: scheduler.ts tellFailed). The platform log
-     names the chain and the entry. The company's admins are told once a month at most, without the entry or the reason: neither helps them,
+   - A broken chain is a failed job on every run (every super admin is told: scheduler.ts tellFailed), until two elevated super admins record
+     that it was repaired or its loss accepted (CHAIN_CLEAR_KIND, admin8.ts): a chain that verifies again proves nothing, because whoever
+     rewrote it can make it verify. The next run then verifies it whole. The platform log names the chain and the entry. The company's admins are told once a month at most, without the entry or the reason: neither helps them,
      and both would help whoever changed the log.
    - In production a day without a signed checkpoint is a failed job too: job 25 makes the day's checkpoint when the purge job did not. */
 import type { JobCount } from "@/lib/schedulerRun";
@@ -15,11 +16,14 @@ import { randomId } from "./crypto";
 import type { Deps } from "./types";
 
 /** Where a chain's checks stand (0049 audit_chain_check_due): when the newest entry was last reached, when the whole chain was last verified,
- *  and whether a full pass is under way. */
-export interface ChainDue { scope: string; companyRef: string; tailAt: number | null; fullAt: number | null; fullOpen: boolean }
+ *  whether a full pass is under way, the broken record not ended yet, and when one was last ended. */
+export interface ChainDue { scope: string; companyRef: string; tailAt: number | null; fullAt: number | null; fullOpen: boolean; broken: ChainBroken | null; acceptedAt: number | null }
+export interface ChainBroken { n: number; reason: string; at: number }
 export interface ChainStep { firstBad: number | null; reason: string | null; entries: number; done: boolean }
 export interface ChainAnchorMiss { scope: string; companyRef: string; n: number; reason: string }
 
+/** The request (four-eyes between elevated super admins) that ends a chain's broken record. */
+export const CHAIN_CLEAR_KIND = "platform-audit-chain-clear";
 const DAY = 86_400_000;
 /** Entries one step verifies: well inside the database's 8 second limit for a statement. */
 export const STEP = 2000;
@@ -38,6 +42,7 @@ const inProduction = (d: Deps) => d.production ?? process.env.VERCEL_ENV === "pr
 export async function auditChainCheck(d: Deps, o: { step?: number; budgetMs?: number; clock?: () => number } = {}): Promise<JobCount> {
   const now = d.now(); const clock = o.clock ?? Date.now; const start = clock(); const budget = o.budgetMs ?? BUDGET_MS; const step = o.step ?? STEP;
   const due = await d.plat.auditChainDue(); const broken = new Map<string, { ref: string; n: number; reason: string }>();
+  for (const c of due) if (c.broken) broken.set(c.scope, { ref: c.companyRef, n: c.broken.n, reason: `${c.broken.reason}; first found ${isoDay(c.broken.at)}` });
   let entries = 0, errors = 0, whole = 0; const verified = new Set<string>(); const left = new Set<string>();
   const oldest = (at: (c: ChainDue) => number | null) => (a: ChainDue, b: ChainDue) => (at(a) ?? 0) - (at(b) ?? 0);
   // the new entries of every chain first, for two thirds of the time at most, so the full checks always advance; then the full checks that are
@@ -45,12 +50,13 @@ export async function auditChainCheck(d: Deps, o: { step?: number; budgetMs?: nu
   const passes = [...due.filter((c) => c.tailAt !== null).sort(oldest((c) => c.tailAt)).map((c) => ({ c, full: false })),
     ...due.filter((c) => c.fullOpen || c.fullAt === null || now - c.fullAt >= FULL_EVERY_MS).sort(oldest((c) => c.fullAt)).map((c) => ({ c, full: true }))];
   for (const { c, full } of passes) {
+    if (broken.has(c.scope)) continue; // its record stands whatever a pass finds
     const until = start + (full ? budget : (budget * 2) / 3);
     try {
       for (;;) {
         if (clock() >= until) { left.add(c.scope); break; }
         const s = await d.plat.auditChainStep(c.scope, full, step, now); entries += s.entries;
-        if (s.firstBad !== null) { if (!broken.has(c.scope)) broken.set(c.scope, { ref: c.companyRef, n: s.firstBad, reason: s.reason ?? "entry" }); break; }
+        if (s.firstBad !== null) { broken.set(c.scope, { ref: c.companyRef, n: s.firstBad, reason: s.reason ?? "entry" }); break; }
         if (s.done) { verified.add(c.scope); if (full) whole++; break; }
       }
     } catch (e) { errors++; logFailure("cron/tick (audit-chain-check)", e); }
@@ -62,7 +68,9 @@ export async function auditChainCheck(d: Deps, o: { step?: number; budgetMs?: nu
     if (day) {
       const v = verifyHere(d, text ?? "");
       if (v.ok === true) {
-        for (const x of await d.plat.auditChainAnchors(v.doc.heads)) if (!broken.has(x.scope)) broken.set(x.scope, { ref: x.companyRef, n: x.n, reason: `checkpoint of ${day}: ${x.reason}` });
+        // a checkpoint made before a chain's repair was recorded names the chain as it was then
+        const made = Date.parse(v.doc.createdAt); const accepted = new Map(due.map((c) => [c.scope, c.acceptedAt ?? -1]));
+        for (const x of await d.plat.auditChainAnchors(v.doc.heads.filter((h) => made > (accepted.get(h.scope) ?? -1)), now)) if (!broken.has(x.scope)) broken.set(x.scope, { ref: x.companyRef, n: x.n, reason: `checkpoint of ${day}: ${x.reason}` });
         compared = `compared with the signed checkpoint of ${day}`;
       } else {
         compared = `the checkpoint of ${day} could not be used (${v.reason})`;
@@ -85,6 +93,13 @@ async function tellCompany(d: Deps, tenantId: string): Promise<void> {
   if (await d.store.kvGet("chaintold", tenantId)) return;
   for (const userId of await d.dir.admins(tenantId, "")) await d.store.insertNotice({ id: randomId(9), userId, at: d.now(), tenantId, text: BROKEN_NOTICE, link: "/ws/auditlog" });
   await d.store.kvSet("chaintold", tenantId, d.now(), TOLD_MS);
+}
+
+/** The chains with a broken record, for platform staff (GET admin/jobs), and whether a request to end it is waiting. */
+export async function brokenChains(d: Deps, userId: string): Promise<(ChainBroken & { scope: string; companyRef: string; pending: boolean })[]> {
+  const out = [];
+  for (const c of await d.plat.auditChainDue()) if (c.broken) out.push({ scope: c.scope, companyRef: c.companyRef, ...c.broken, pending: await d.plat.pendingApproval(userId, CHAIN_CLEAR_KIND, c.scope, d.now()) });
+  return out;
 }
 
 /** Job 25: the day's signed checkpoint exists, or is made now. Without one in production (no signing key, no storage, a failure) the job fails. */

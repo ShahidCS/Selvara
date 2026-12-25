@@ -99,7 +99,8 @@ function partsOf(ref: string, data: Record<string, unknown>, prefix = ""): PiiPa
   }
   return out;
 }
-/** BP-020: at most this many of the newest questionnaires and Trust Center accounts are read for their contacts' names in one request. */
+/** BP-020: at most this many of the newest questionnaires, Trust Center accounts and approved access requests are read for their contacts' names in
+ *  one request, and only the contact fields of each (a questionnaire with its answers is large). */
 const CONTACT_SCAN = 2000;
 /** The names a request is checked for, read before the unit of work (connGuard.ts): the active members and the newest 5,000 who left (their
  *  records still name them). Someone whose request to join was rejected was never held as a person of the company, so they add no name. */
@@ -115,9 +116,11 @@ async function heldNames(d: Deps, me: Actor, members?: readonly Member[]): Promi
 async function peopleNames(t: WsTx, held: readonly string[]): Promise<NamesMatcher> {
   const names = [...held]; const add = (v: unknown) => { const s = typeof v === "string" ? v : ""; const n = s.includes("@") ? nameFromAddress(s) : s; if (n) names.push(n); };
   await t.scan<{ name: string }>("contractor", {}, (b) => { for (const x of b) names.push(x.data.name); }, { batch: 1000 });
-  const newest = async <T,>(kind: string, pick: (x: T) => void) => { let n = 0; await t.scan<T>(kind, {}, (b) => { for (const x of b) pick(x.data); n += b.length; return n < CONTACT_SCAN; }, { batch: 200, order: "desc" }); };
-  await newest<{ contact?: string; portal?: { email?: string; collaborators?: { email?: string }[] } }>("vendor-questionnaire", (x) => { add(x.contact); add(x.portal?.email); for (const c of x.portal?.collaborators ?? []) add(c.email); });
-  await newest<{ people?: { email?: string }[] }>("trust-account", (x) => { for (const p of x.people ?? []) add(p.email); });
+  const newest = async (kind: string, only: readonly string[], pick: (x: Record<string, unknown>) => void, where: Where = {}) => { let n = 0; await t.scan<Record<string, unknown>>(kind, where, (b) => { for (const x of b) pick(x.data); n += b.length; return n < CONTACT_SCAN; }, { batch: 500, order: "desc", only }); };
+  const emails = (v: unknown) => { for (const p of Array.isArray(v) ? v as { email?: string }[] : []) add(p?.email); };
+  await newest("vendor-questionnaire", ["contact", "portal.email", "portal.collaborators"], (x) => { add(x.contact); add(x["portal.email"]); emails(x["portal.collaborators"]); });
+  await newest("trust-account", ["people", "viewers"], (x) => { emails(x.people); if (!Array.isArray(x.people) && Array.isArray(x.viewers)) x.viewers.forEach(add); }); // one from before per-person grants has only viewers
+  await newest("trust-request", ["who"], (x) => add(x.who), { status: "Approved" }); // revoking an account empties it; the request it came from stays
   try { return new NamesMatcher(names, names); } catch (e) { if (e instanceof TooManyNames) throw new WsTooLarge("aiNames", "contractor", NAMES_MAX); throw e; }
 }
 /** A record as the model reads it: each value masked first (masking JSON text would miss a name split over lines), and "<" escaped so a

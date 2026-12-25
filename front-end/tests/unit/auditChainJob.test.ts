@@ -57,7 +57,10 @@ describe("the daily check of the audit chains (BP-032)", () => {
     await auditChainCheck(d); entry(ACME, 2).target = "rewritten";
     clock += DAY; expect((await auditChainCheck(d)).failed).toBe(0);
     clock = T0 + 7 * DAY; expect(await auditChainCheck(d)).toEqual({ done: 2, failed: 1 });
-    clock += DAY; expect((await auditChainCheck(d)).failed).toBe(1); // still, until it is repaired
+    clock += DAY; expect((await auditChainCheck(d)).failed).toBe(1);
+    entry(ACME, 2).target = "entry 1"; // put back: it stays broken until two super admins record the repair
+    for (let i = 0; i < 8; i++) { clock += DAY; expect((await auditChainCheck(d)).failed).toBe(1); }
+    expect(actions("platform.audit.chain.broken").at(-1)!.target).toBe("acme-eu: does not verify at entry 2 (entry; first found 2027-01-22)");
   });
   it("a chain rewritten whole, head included, is found against the previous signed checkpoint", async () => {
     expect((await runCheckpoint(d)).status).toBe("made"); await auditChainCheck(d); clock += DAY;
@@ -68,6 +71,32 @@ describe("the daily check of the audit chains (BP-032)", () => {
     expect(await auditChainCheck(d)).toEqual({ done: 2, failed: 1 });
     expect(actions("platform.audit.chain.broken")[0].target).toBe("globex-eu: does not verify at entry 4 (checkpoint of 2027-01-15: hash-differs)");
     expect(actions("platform.audit.chain.checked")[1].target).toContain("compared with the signed checkpoint of 2027-01-15");
+    // from tomorrow the newest earlier checkpoint is one signed over the forged chain, which then verifies and agrees with it
+    for (let i = 0; i < 8; i++) { expect((await runCheckpoint(d)).status).toBe("made"); clock += DAY; expect((await auditChainCheck(d)).failed).toBe(1); }
+  });
+  const forge = async (tenantId: string) => { // every entry and the head, as a database owner could
+    const forged = new MemoryStore(() => clock); for (const a of store.auditLog.filter((x) => x.tenantId === tenantId)) await forged.audit({ ...a, target: `forged ${clock}` });
+    store.auditLog = store.auditLog.filter((x) => x.tenantId !== tenantId); store.heads.delete(tenantId); for (const a of forged.auditLog) await store.audit(a);
+  };
+  it.each([["not due", 1], ["due on the same run", 7]])("a rewritten chain stays a failure on every later day, checkpoints made each day, the full check %s", async (_n, days) => {
+    await runCheckpoint(d); await auditChainCheck(d); clock += days * DAY; await forge(OTHER);
+    for (let i = 0; i < 9; i++) { await runCheckpoint(d); expect([i, (await auditChainCheck(d)).failed]).toEqual([i, 1]); clock += DAY; }
+    expect(told(ADMIN)).toEqual([]);
+  });
+  it("a full pass alone does not finish over a rewritten chain", async () => {
+    await auditChainCheck(d); await forge(OTHER);
+    expect(await plat.auditChainStep(OTHER, true, 100, clock)).toMatchObject({ firstBad: 4, reason: "hash-differs", done: false });
+    expect(plat.chainState.get(OTHER)!.fullAt).toBe(T0);
+  });
+  it("once its repair is recorded the chain is verified whole, against checkpoints made later only; one still broken is found again", async () => {
+    dir.staff.set(ADMIN, "super"); vi.spyOn(plat as unknown as { elevatedSuper: () => boolean }, "elevatedSuper").mockReturnValue(true);
+    await runCheckpoint(d); await auditChainCheck(d); clock += DAY; await forge(OTHER); expect((await auditChainCheck(d)).failed).toBe(1);
+    const at = clock; expect(await plat.auditChainClear(null, ADMIN, OTHER, at - 1, clock)).toBe(false);
+    clock += 1000; expect(await plat.auditChainClear(null, ADMIN, OTHER, at, clock)).toBe(true); expect(await plat.auditChainClear(null, ADMIN, OTHER, at, clock)).toBe(false);
+    expect(await auditChainCheck(d)).toEqual({ done: 3, failed: 0 }); // the checkpoint of the day before names the chain as it was
+    await runCheckpoint(d); clock += DAY; expect((await auditChainCheck(d)).failed).toBe(0);
+    await forge(OTHER); entry(OTHER, 2).target = "changed"; expect((await auditChainCheck(d)).failed).toBe(1);
+    await plat.auditChainClear(null, ADMIN, OTHER, clock, clock); expect((await auditChainCheck(d)).failed).toBe(1);
   });
   it("a checkpoint whose signature does not verify fails the job; one it has no key for fails it in production only", async () => {
     await runCheckpoint(d); clock += DAY;
@@ -96,7 +125,7 @@ describe("the daily check of the audit chains (BP-032)", () => {
     expect(await auditChainCheck(d)).toEqual({ done: 2, failed: 1 }); expect(told(ADMIN)).toEqual([]);
   });
   it("the scheduled run keeps what is left in the last-run record and in its log entry", async () => {
-    vi.spyOn(plat, "auditChainDue").mockResolvedValue([{ scope: ACME, companyRef: "acme-eu", tailAt: null, fullAt: null, fullOpen: false }]);
+    vi.spyOn(plat, "auditChainDue").mockResolvedValue([{ scope: ACME, companyRef: "acme-eu", tailAt: null, fullAt: null, fullOpen: false, broken: null, acceptedAt: null }]);
     let t = 1_000_000; vi.spyOn(Date, "now").mockImplementation(() => (t += 20_000)); // every look at the clock is past the limit
     await runTick(d, ["audit-chain-check"]); vi.spyOn(Date, "now").mockRestore();
     expect((await plat.lastRuns()).last?.jobs["audit-chain-check"]).toEqual({ done: 0, failed: 0, left: 1 });

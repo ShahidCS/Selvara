@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
+import type { WsTx } from "@/server/ws/store";
 import { SCHEDULE_REFUSED, scheduleLabel } from "@/lib/customTests";
 import { COOKIE, handle, type Req, type Res } from "@/server/core";
 import { MemoryAuth, MemoryStore } from "@/server/memory";
@@ -315,12 +316,27 @@ describe("group 6 cross-check fixes", () => {
     await d.ws.tx(me, clock, async (w) => {
       await w.insert("vendor-questionnaire", "VQ-1", { id: "VQ-1", vendor: "Example Hosting", contact: "Mira Solberg", portal: { email: "nils.lindqvist@vendor.example", collaborators: [{ email: "petra.vesely@vendor.example" }] } });
       await w.insert("trust-account", "TA-1", { id: "TA-1", company: "Example Buyer", people: [{ key: "k", email: "hugo.marchetti@buyer.example" }] });
+      await w.insert("trust-account", "TA-2", { id: "TA-2", company: "Older Buyer", viewers: ["klara.novotna@older.example"] }); // from before per-person grants
+      await w.insert("trust-account", "TA-3", { id: "TA-3", company: "Former Buyer", people: [], viewers: [], status: "Revoked" }); await w.insert("trust-request", "TR-3", { id: "TR-3", who: "ines.carvalho@former.example", status: "Approved" });
       await w.insert("trust-request", "TR-1", { id: "TR-1", who: "vendor.assessment@stranger.example", status: "Pending" }); await w.insert("trust-request", "TR-2", { id: "TR-2", who: "ivan.stranger@else.example", status: "Pending" });
     });
     const found = async (question: string) => body<{ blocked: boolean; findings?: { kind: string }[] }>(await call("POST", "ws/assistant/ask", { question }, t.jordan.cookie));
-    for (const name of ["Suharto", "Mira Solberg", "Nils Lindqvist", "petra vesely", "Hugo Marchetti"]) expect([name, (await found(`Draft a note to ${name} about the review`)).findings?.map((f) => f.kind)]).toEqual([name, ["person's name"]]);
+    for (const name of ["Suharto", "Mira Solberg", "Nils Lindqvist", "petra vesely", "Hugo Marchetti", "Klara Novotna", "Ines Carvalho"]) expect([name, (await found(`Draft a note to ${name} about the review`)).findings?.map((f) => f.kind)]).toEqual([name, ["person's name"]]);
     expect((await found("Summarise the quarterly review and the vendor assessment")).blocked).toBe(false); // names a stranger could have chosen
     expect((await found("Draft a note to Ivan Stranger")).blocked).toBe(false);
+  });
+  it("BP-020: a scan reads only the places it asks for, and such a record cannot be written back", async () => {
+    const t = await team(); const me = { id: t.jordan.id, name: "Jordan Avery", role: "admin", tenantId: ACME, ip: "" };
+    await d.ws.tx(me, clock, (w) => w.insert("vendor-questionnaire", "VQ-1", { id: "VQ-1", contact: "Mira Solberg", answers: ["long"], portal: { email: "n@vendor.example", items: { q1: { comment: "long" } } } }));
+    const got: { id: string; data: Record<string, unknown>; version: number }[] = [];
+    await d.ws.tx(me, clock, (w) => w.scan<Record<string, unknown>>("vendor-questionnaire", {}, (b) => { got.push(...b); }, { order: "desc", only: ["contact", "portal.email", "portal.collaborators"] }));
+    expect(got).toHaveLength(1); expect(got[0]).toMatchObject({ id: "VQ-1", version: -1 }); expect(got[0].data).toMatchObject({ contact: "Mira Solberg", "portal.email": "n@vendor.example", "portal.collaborators": null }); for (const k of ["portal", "answers"]) expect(got[0].data).not.toHaveProperty([k]);
+    await expect(d.ws.tx(me, clock, (w) => w.update("vendor-questionnaire", "VQ-1", got[0].data, got[0].version))).rejects.toThrow();
+    // what a question reads: never a whole questionnaire
+    await turnAiOn(t); const seen: unknown[] = []; const tx = d.ws.tx.bind(d.ws);
+    d.ws.tx = ((a: never, n: number, work: (w: WsTx) => Promise<unknown>, o?: never) => tx(a, n, (w) => work({ ...w, scan: ((k: string, wh: never, fn: never, op?: { only?: readonly string[] }) => { if (k === "vendor-questionnaire") seen.push(op?.only); return w.scan(k, wh, fn, op); }) as WsTx["scan"] }), o)) as typeof d.ws.tx;
+    await call("POST", "ws/assistant/ask", { question: "What is open?" }, t.jordan.cookie);
+    expect(seen).toEqual([["contact", "portal.email", "portal.collaborators"]]);
   });
   it("masks values before sending (a name split over lines included), escapes records, and obeys the AI register", async () => {
     const t = await team(); await turnAiOn(t);
