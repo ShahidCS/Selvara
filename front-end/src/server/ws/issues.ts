@@ -10,7 +10,7 @@
 import { leadsProgramme } from "@/lib/duties";
 import { approvalBlock } from "@/lib/rules";
 import {
-  ISSUE_CLOSE_TTL_H, ISSUE_SEVERITIES, ISSUE_STATES, ISSUE_WORK_ACTION, isHighSeverity, isoDayOf, issueContentBlock, issueCoreBlock, issueDeleteBlock, issueDueText, issueHasWork, issueReasonBlock,
+  ISSUE_CLOSE_TTL_H, ISSUE_SEVERITIES, ISSUE_STATES, ISSUE_WORK_ACTION, isHighSeverity, isoDayOf, closureSignedOff, issueContentBlock, issueCoreBlock, issueDeleteBlock, issueDueText, issueHasWork, issueReasonBlock,
   issueWriteBlock, localDayOf, roleBlock,
   recordTitleBlock,
 } from "@/lib/rulesWs";
@@ -80,6 +80,14 @@ async function followFinding(t: WsTx, x: Issue, closed: boolean, how: string) {
   else { f.status = "Open"; delete f.closedBy; delete f.closedAt; delete f.closedHow; }
   await t.update("audit", rec.id, rec.data, rec.version);
   await t.audit(closed ? "audit.finding.closed" : "audit.finding.reopened", `${rec.data.id} ${f.id}: issue ${x.id} ${how} by ${t.actor.name}`, "Audit", false, { record: { kind: "audit", id: rec.data.id } });
+}
+/** The newest of the issue's own audit entries that matches, reading every page of them (for issues written before a field was kept on them). */
+async function auditEntryOf(t: WsTx, id: string, match: (e: RecordAuditEntry) => boolean): Promise<RecordAuditEntry | undefined> {
+  for (let before: number | null = null; ;) {
+    const page: RecordAuditEntry[] = await t.recordAudit({ kind: "issue", id, legacy: ["issue."], before, limit: 200 });
+    const hit = page.find(match); if (hit || page.length < 200) return hit;
+    before = page[page.length - 1].chainN;
+  }
 }
 /** The pending closure of an issue, if any (a request that has not run out). */
 export const pendingClosureOf = pendingOf;
@@ -195,7 +203,13 @@ export function issueRoutes(h: WsHelpers) {
     const was = x.status; const verified = was === "Closed" && !!x.verification; let reason = "";
     if (was === "Closed") {
       reason = txt(b.reason, 500); const bad = issueReasonBlock("reopening", reason); if (bad) invalid(bad);
-      (x.closures ??= []).push({ ...(x.closure ? { closure: x.closure } : {}), ...(x.verification ? { verification: x.verification } : {}), ...(x.closedBy ? { closedBy: x.closedBy } : {}),
+      // closed directly before `closedBy` was kept: who closed it, and when, from its audit entry
+      if (!x.closedBy && !x.verification) {
+        const e = await auditEntryOf(t, x.id, (y) => y.action === "issue.status.changed" && y.target.includes(" → Closed by "));
+        if (e) x.closedBy = { by: e.actor, byId: e.actorId ?? "", at: isoDayOf(e.at) };
+      }
+      const signed = closureSignedOff(x);
+      (x.closures ??= []).push({ ...(signed ? { closure: signed } : {}), ...(x.verification ? { verification: x.verification } : {}), ...(x.closedBy ? { closedBy: x.closedBy } : {}),
         reopenedBy: me.name, reopenedById: me.id, reopenedAt: isoDayOf(t.now), reason });
       delete x.verification; delete x.closure; delete x.closedBy;
     }
@@ -256,13 +270,7 @@ export function issueRoutes(h: WsHelpers) {
   const del = write(async (_d, t, rec, b) => {
     const x = rec.data;
     // an issue from before `progressed` was kept: its own audit entries say whether work was ever recorded on it (every page of them)
-    let worked = issueHasWork(x);
-    for (let before: number | null = null; !worked;) {
-      const page: RecordAuditEntry[] = await t.recordAudit({ kind: "issue", id: x.id, legacy: ["issue."], before, limit: 200 });
-      worked = page.some((e) => ISSUE_WORK_ACTION.test(e.action));
-      if (page.length < 200) break;
-      before = page[page.length - 1].chainN;
-    }
+    const worked = issueHasWork(x) || !!(await auditEntryOf(t, x.id, (e) => ISSUE_WORK_ACTION.test(e.action)));
     const referenced = (await t.list<{ findings?: { issue?: string }[] }>("audit")).some((a) => (a.data.findings ?? []).some((f) => f.issue === x.id));
     refuse(issueDeleteBlock({ sev: x.sev, status: x.status, worked, referenced, role: t.actor.role }));
     const reason = txt(b.reason, 500); const bad = issueReasonBlock("deleting", reason); if (bad) invalid(bad);

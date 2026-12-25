@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { COOKIE, handle, type Req, type Res } from "@/server/core";
 import { MemoryAuth, MemoryStore } from "@/server/memory";
 import { MemoryDirectory, type MemberRow } from "@/server/directory";
@@ -20,8 +20,12 @@ import { totpAt } from "@/lib/totp";
 import { DATA } from "@/lib/data";
 import { appStore } from "@/lib/store";
 import { addTask, deleteIssue, linkIssue, saveRca, setIssueStatus, toggleTask, whyCannotDelete } from "@/features/issues/services/issues";
+import { decideRequest } from "@/features/work/services/owned";
 import { approveFria, saveBias, saveFria, submitFria, toggleReview } from "@/features/ai/services/ai";
 import { aiFind, aiInit } from "@/features/ai/lib/ai";
+
+const ws = vi.hoisted(() => ({ wsPost: vi.fn<(path: string, body?: Record<string, unknown>) => Promise<unknown>>(), loadWorkspace: vi.fn(async () => undefined) }));
+vi.mock("@/services/ws", async (orig) => ({ ...(await orig<typeof import("@/services/ws")>()), ...ws }));
 
 /* Governance fixes from the GRC blueprint review: BP-001 (closed issues), BP-003 (who decides a programme request on the Regulated plan) and
    BP-009 (the review of an AI system). Synthetic people and companies only. */
@@ -55,11 +59,13 @@ async function person(email: string, role: string, name: string) {
   return id;
 }
 async function member(email: string, role: string, name: string) {
-  const id = await person(email, role, name);
+  const id = await person(email, role, name); return { id, cookie: await signIn(email) };
+}
+async function signIn(email: string) {
   const st = await call("POST", "auth/sign-in", { email, password: PW });
   const v = await call("POST", "auth/sign-in/verify", { ticket: body<{ ticket: string }>(st).ticket, code: await code(email) });
   expect(v.status).toBe(200);
-  return { id, cookie: cookieOf(v) };
+  return cookieOf(v);
 }
 const log = (action: string) => store.auditLog.filter((x) => x.action === action);
 const regulated = () => dir.govPlatform.set(ACME, { tier: "regulated", locks: {} });
@@ -122,6 +128,28 @@ describe("BP-001: closed issues", () => {
       ["First firewall rule added", "Casey Morgan", "Jordan Avery", "The port is open again"], ["Second firewall rule added", "Casey Morgan", "Casey Morgan", "The rule was reverted"]]);
     expect(log("issue.status.changed").at(-1)!.target).toMatch(/reason: The rule was reverted; earlier verification kept/);
   });
+  it("a rejected or withdrawn proposal is never shown as part of a later direct closure", async () => {
+    const { jordan, casey, priya } = await people();
+    for (const end of ["reject", "withdraw"]) {
+      const id = await raise(jordan.cookie, priya.id);
+      expect((await call("POST", `ws/work/owned/issues/${id}/closure`, { note: "Patched the server" }, priya.cookie)).status).toBe(200);
+      const r = end === "reject" ? await call("POST", `ws/issues/${id}/closure/decision`, { decision: "reject", note: "The scan still fails" }, casey.cookie) : await call("POST", `ws/work/owned/issues/${id}/closure/withdraw`, {}, priya.cookie);
+      expect(r.status, end).toBe(200);
+      expect((await status(jordan.cookie, id, { status: "Closed" })).status).toBe(200);
+      expect((await status(jordan.cookie, id, { status: "Open", reason: "The port is open again" })).status).toBe(200);
+      const h = (await issue(jordan.cookie, id)).closures!; expect(h, end).toHaveLength(1);
+      expect(h[0].closure, end).toBeUndefined(); expect(h[0].closedBy, end).toMatchObject({ by: "Jordan Avery" });
+    }
+  });
+  it("an issue closed directly before the closer was kept takes them from its audit log when reopened", async () => {
+    const { jordan, casey, owen } = await people(); const id = await raise(jordan.cookie, owen.id);
+    await status(casey.cookie, id, { status: "Closed" }); const closedOn = day(0);
+    await d.ws.tx(system(jordan.id), clock, async (t) => { const r = (await t.get<Issue>("issue", id))!; delete r.data.closedBy; await t.update("issue", id, r.data, r.version); });
+    clock += 3 * 86400_000;
+    expect((await status(await signIn("jordan@acme.example.test"), id, { status: "Open", reason: "The port is open again" })).status).toBe(200);
+    const x = await d.ws.tx(system(jordan.id), clock, async (t) => (await t.get<Issue>("issue", id))!.data);
+    expect(x.closures).toMatchObject([{ closedBy: { by: "Casey Morgan", byId: casey.id, at: closedOn }, reopenedBy: "Jordan Avery", reason: "The port is open again" }]);
+  });
   it("root cause, tasks and links do not change while a closure waits or after it", async () => {
     const { jordan, casey, owen } = await people(); const id = await raise(jordan.cookie, owen.id, "High");
     await call("POST", "ws/controls/adopt", { ids: ["GOV-1"], ownerId: owen.id }, jordan.cookie);
@@ -142,6 +170,11 @@ describe("BP-001: closed issues", () => {
     for (const f of [() => saveRca("R-B1", "x", ""), () => addTask("R-B1", "x"), () => toggleTask("R-B1", 0), () => linkIssue("R-B1", "risk", "RK-01")]) await expect((async () => f())()).rejects.toThrow(/This issue is closed/);
     await setIssueStatus("R-B1", "Open", "It came back again");
     expect(i.closures).toMatchObject([{ closedBy: { by: "Jordan Avery" }, reason: "It came back again" }]); expect(whyCannotDelete(i)).toBe(ISSUE_WORK_DELETE_BLOCK);
+    // a proposal that was rejected stays out of the next closure's history; one that was verified is kept
+    i.closure = { approvalId: "AP-old", by: "Owen Hart", at: "2026-12-01", note: "Rejected proposal" };
+    await setIssueStatus("R-B1", "Closed"); await setIssueStatus("R-B1", "Open", "It came back again"); expect(i.closures[1].closedBy).toBeTruthy(); expect(i.closures[1].closure).toBeUndefined();
+    Object.assign(i, { status: "Closed", closure: { approvalId: "AP-new", by: "Owen Hart", at: "2026-12-02", note: "Patched" }, verification: { approvalId: "AP-new", by: "Casey Morgan", at: "2026-12-02", note: "Checked", proposedBy: "Owen Hart" } });
+    await setIssueStatus("R-B1", "Open", "It came back again"); expect(i.closures[2]).toMatchObject({ closure: { note: "Patched" }, verification: { note: "Checked" } });
     await expect((async () => deleteIssue("R-B2", "short"))()).rejects.toThrow(/reason of at least 10 characters/);
     await deleteIssue("R-B2", "Entered twice by mistake"); expect(DATA.issues.some((x) => x.id === "R-B2")).toBe(false);
   });
@@ -241,6 +274,22 @@ describe("BP-003: a Compliance Lead decides on the Regulated plan", () => {
     expect((await call("GET", `ws/risk-imports/${imp}`, {}, priya.cookie)).status).toBe(200); expect((await call("GET", `ws/risk-imports/${imp}`, {}, casey.cookie)).status).toBe(403);
     expect((await call("POST", `ws/risk-imports/${imp}/approve`, { reason: WHY }, casey.cookie)).status).toBe(403);
     expect((await call("POST", `ws/risk-imports/${imp}/approve`, { reason: WHY }, priya.cookie)).status).toBe(200);
+  });
+  it("Regulated: an evidence deletion is not approved from My Work once the evidence changed after the list was read", async () => {
+    const { jordan, ana, priya } = await people(); regulated(); duty(priya.id, "compliance_lead");
+    const ev = body<{ id: string }>(await call("POST", "ws/evidence", { name: "Q3 minutes", type: "Record" }, ana.cookie)).id;
+    await call("POST", `ws/evidence/${ev}/delete-requests`, { reason: "Uploaded by mistake", category: "error" }, jordan.cookie);
+    const seen = (await mine(priya.cookie, "evidence.delete"))!;
+    expect((await call("POST", `ws/evidence/${ev}/versions`, { note: "Signed copy received" }, ana.cookie)).status).toBe(200);
+    // what My Work sends (features/work/services/owned.ts)
+    ws.wsPost.mockRejectedValueOnce(Object.assign(new Error("changed"), { status: 409 }));
+    await expect(decideRequest(seen, "approve", WHY)).rejects.toThrow("changed");
+    expect(ws.loadWorkspace).toHaveBeenCalledTimes(1); // the list is read again
+    const [url, asSent] = ws.wsPost.mock.calls[0]; expect(url).toBe(`/ws/evidence/${ev}/delete-requests/approve`);
+    const late = await call("POST", `ws/evidence/${ev}/delete-requests/approve`, asSent, priya.cookie);
+    expect(late.status).toBe(409); expect(error(late)).toMatch(/changed since you opened it/);
+    const again = (await mine(priya.cookie, "evidence.delete"))!; expect(again.facts[0].value).toMatch(/, v2$/);
+    expect((await call("POST", `ws/evidence/${ev}/delete-requests/approve`, { ...asSent, seen: again.seen }, priya.cookie)).status).toBe(200);
   });
   it("Regulated: a Process Owner who is a Compliance Lead gets the requests their role would not decide in My Work, and the others in the module", async () => {
     const { jordan, casey, owen } = await people(); regulated(); duty(owen.id, "compliance_lead");

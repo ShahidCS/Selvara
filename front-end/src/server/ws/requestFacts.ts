@@ -22,7 +22,7 @@ const list = (v: unknown) => (Array.isArray(v) ? v.map(s).filter(Boolean).join("
 /** A fact, left out when it is empty; `was` only when it differs. */
 const fact = (label: string, value: string, was?: string): RequestFact[] => (value ? [{ label, value, ...(was !== undefined && was !== value ? { was } : {}) }] : []);
 
-async function factsOf(t: WsTx, a: ApprovalRow): Promise<{ facts: RequestFact[]; ref?: string }> {
+async function factsOf(t: WsTx, a: ApprovalRow): Promise<{ facts: RequestFact[]; ref?: string; seen?: number }> {
   const p = a.payload; const id = String(a.subject ?? ""); const record = async <T,>(kind: string, rid: unknown) => (await t.get<T>(kind, s(rid)))?.data;
   switch (a.kind) {
     case ROPA_VERSION_KIND: {
@@ -39,8 +39,8 @@ async function factsOf(t: WsTx, a: ApprovalRow): Promise<{ facts: RequestFact[];
         ...fact("Tasks", (x.tasks ?? []).map((k) => `${k.text} (${k.done ? "done" : "not done"})`).join("\n")), ...fact("Linked controls and risks", list([...(x.linkedControls ?? []), ...(x.linkedRisks ?? [])]))] };
     }
     case "evidence.delete": {
-      const e = await record<Evidence>("evidence", p.evidenceId); if (!e) return { facts: [] };
-      return { facts: [...fact("Evidence", `${e.id} ${e.name}, v${e.ver}`), ...fact("Ground", EVIDENCE_DELETE_REASONS[evidenceDeleteReason(p.category)]), ...fact("Reason", s(p.reason)), ...fact("Collected by", e.by), ...fact("Review", e.review.status),
+      const rec = await t.get<Evidence>("evidence", s(p.evidenceId)); if (!rec) return { facts: [] };
+      const e = rec.data; return { seen: rec.version, facts: [...fact("Evidence", `${e.id} ${e.name}, v${e.ver}`), ...fact("Ground", EVIDENCE_DELETE_REASONS[evidenceDeleteReason(p.category)]), ...fact("Reason", s(p.reason)), ...fact("Collected by", e.by), ...fact("Review", e.review.status),
         ...fact("Files deleted with it", e.attachments.map((f) => f.name).join(", ")), ...fact("Controls it supports", list(e.controls))] };
     }
     case "control.exception": {

@@ -5,7 +5,7 @@
 import type { OwnedRequest } from "@/lib/actionable";
 import { API_ON } from "@/lib/rbac";
 import { SERVER_ROUTES } from "@/services/sodApprovals";
-import { wsPost } from "@/services/ws";
+import { loadWorkspace, wsPost } from "@/services/ws";
 import { addActionNoteDemo, addIssueNoteDemo, describeAiSystemDemo, markActionDoneDemo, proposeIssueClosureDemo, triageAiSignalDemo, withdrawIssueClosureDemo } from "./ownedDemo";
 
 const seg = (v: string | number) => encodeURIComponent(String(v));
@@ -29,12 +29,15 @@ export const triageAiSignal = (id: string, sid: string, action: "risk" | "issue"
     : demo(() => triageAiSignalDemo(id, sid, action, reason));
 
 /** BP-003: a Compliance Lead's decision on a request listed in My Work, through that request's own route (which checks the duty, the request
- *  and the reason again). Production only: the demonstration has no duties. An emergency policy change is decided in the policy viewer. */
-export function decideRequest(r: OwnedRequest, decision: "approve" | "reject", reason: string): Promise<unknown> {
+ *  and the reason again). Production only: the demonstration has no duties. An emergency policy change is decided in the policy viewer. When the
+ *  record changed since My Work read it (409), the list is read again so the person looks at it as it is now. */
+export const decideRequest = (r: OwnedRequest, decision: "approve" | "reject", reason: string): Promise<unknown> =>
+  sendDecision(r, decision, reason).catch(async (e) => { if ((e as { status?: number })?.status === 409) await loadWorkspace(); throw e; });
+function sendDecision(r: OwnedRequest, decision: "approve" | "reject", reason: string): Promise<unknown> {
   const on = seg(r.subject);
   switch (r.kind) {
     case "issue.close": return wsPost(`/ws/issues/${on}/closure/decision`, { decision: decision === "approve" ? "verify" : "reject", note: reason });
-    case "evidence.delete": return wsPost(`/ws/evidence/${on}/delete-requests/${decision}`, { reason });
+    case "evidence.delete": return wsPost(`/ws/evidence/${on}/delete-requests/${decision}`, { reason, seen: r.seen });
     case "control.exception": return wsPost(`/ws/controls/${on}/exceptions/${seg(r.ref ?? "")}`, { decision, reason });
     case "risk.import": return wsPost(`/ws/risk-imports/${seg(r.id)}/${decision}`, { reason });
     case "risk.acceptance.second": return wsPost(`/ws/risks/${on}/second-approval/decision`, { decision, reason });

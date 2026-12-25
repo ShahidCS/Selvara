@@ -5,7 +5,7 @@ import { wsLog } from "@/lib/audit";
 import { getActor, SodError } from "@/lib/sod";
 import { approve as engineApprove, getApproval, reject as engineReject, requestApproval, sweepExpired, whyCannotApprove as engineWhy, withdraw as engineWithdraw } from "@/lib/approvals";
 import { guard, isoDay, reasonText, roleReason, samePerson, selfReason } from "@/lib/grcSod";
-import { issueContentBlock, issueDeleteBlock, issueHasWork, issueReasonBlock } from "@/lib/rulesWs";
+import { closureSignedOff, issueContentBlock, issueDeleteBlock, issueHasWork, issueReasonBlock } from "@/lib/rulesWs";
 import { viaApi } from "@/services/http";
 import { wsPost } from "@/services/ws";
 import { followFindingDemo, nextId } from "@/services/audits";
@@ -116,7 +116,8 @@ export function setIssueStatus(id: string, status: string, reason = "") {
     const from = i.status as string; const me = getActor().name; let why = "";
     if (from === "Closed") { // a reopened issue is no longer verified
       why = String(reason ?? "").trim().slice(0, 500); guard(issueReasonBlock("reopening", why));
-      i.closures = [...(i.closures ?? []), { ...(i.closure ? { closure: i.closure } : {}), ...(i.verification ? { verification: i.verification } : {}), ...(i.closedBy ? { closedBy: i.closedBy } : {}), reopenedBy: me, reopenedAt: isoDay(), reason: why }];
+      const signed = closureSignedOff(i);
+      i.closures = [...(i.closures ?? []), { ...(signed ? { closure: signed } : {}), ...(i.verification ? { verification: i.verification } : {}), ...(i.closedBy ? { closedBy: i.closedBy } : {}), reopenedBy: me, reopenedAt: isoDay(), reason: why }];
       delete i.verification; delete i.closure; delete i.closedBy;
     }
     if (status === "Closed") i.closedBy = { by: me, at: isoDay() };

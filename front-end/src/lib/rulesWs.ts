@@ -622,6 +622,10 @@ export interface IssueWork { status: string; progressed?: boolean; tasks?: unkno
  *  request (whatever became of it). Such an issue is a record and is never deleted. */
 export const issueHasWork = (x: IssueWork): boolean => x.status !== "Open" || !!x.progressed || !!x.closure || !!x.verification || !!x.rootCause || !!x.corrective
   || [x.tasks, x.notes, x.closures].some((l) => !!l?.length);
+/** BP-001: the proposal that goes with a closure in the closure history. Only the one its verifier signed off: a rejected, withdrawn or expired
+ *  proposal also stays on the issue, but the issue was not closed on it (its outcome is in the audit log). */
+export const closureSignedOff = <C extends { approvalId: string }>(x: { closure?: C; verification?: { approvalId: string } }): C | undefined =>
+  (x.closure && x.closure.approvalId === x.verification?.approvalId ? x.closure : undefined);
 /** The audit actions that show the same for an issue written before `progressed` was kept on it. */
 export const ISSUE_WORK_ACTION = /^issue\.(status\.|closure\.|closed\.|task\.|progress\.|rca\.)/;
 export const ISSUE_CLOSED_DELETE_BLOCK = "A closed issue is never deleted: it stays on the record.";
