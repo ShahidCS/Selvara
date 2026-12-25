@@ -3,7 +3,9 @@ import Head from "next/head";
 import Link from "next/link";
 import { Chip, Icon, StatusChip, Empty, Skeleton } from "@/components/ui";
 import { ApiError, apiFetch, API_MODE } from "@/services/http";
-import { NDA_DOCS, ndaCountText } from "@/lib/trustSections";
+import { NDA_DOCS, ndaCountText, statedIdentity } from "@/lib/trustSections";
+import { EMPTY_IDENTITY, IdentityFields, PrivacyNotice, type IdentityDraft } from "@/components/kit/IdentityFields";
+import { LegalLinks } from "@/components/kit/LegalLinks";
 import { AttachmentActions } from "@/components/kit/Attachment";
 import { publicTrustFile } from "@/services/files";
 
@@ -13,7 +15,7 @@ import { publicTrustFile } from "@/services/files";
    the answer at all, and documents under NDA come only as a count until they are shared with the visitor. */
 interface Doc { id: string; name: string; access: string; file: boolean; open: boolean }
 interface View {
-  company: string; ref: string; chatbot: boolean; mail: boolean; faq?: { q: string; a: string }[]; subprocessors?: { name: string; purpose: string }[]; updates?: { at: string; title: string }[];
+  company: string; ref: string; chatbot: boolean; mail: boolean; /** the company's own privacy notice (BP-022) */ privacyUrl?: string; faq?: { q: string; a: string }[]; subprocessors?: { name: string; purpose: string }[]; updates?: { at: string; title: string }[];
   controls?: [string, string][]; documents?: Doc[]; ndaCount?: number;
   visitor: { email: string; ndaTerms?: { version: number; text: string }; account: { company: string; nda: string; access: string[] } | null; requests: { resource: string; status: string; at: string }[]; subscribed: boolean } | null;
 }
@@ -40,7 +42,8 @@ export default function PublicTrustPage({ code }: { code: string }) {
   if (state === "loading") return <Shell title="Trust Center"><Skeleton /></Shell>;
   if (state === "missing" || !v) return <Shell title="Trust Center"><Card title="This Trust Center is not public">Check the address, or ask your contact at the company for their Trust Center link.</Card></Shell>;
   const asked = !!v.visitor?.requests.some((r) => r.resource === NDA_DOCS && r.status === "Pending");
-  const sendRequest = async (reason: string) => { try { const r = await post<{ queued: boolean; why?: string }>(`${base}/requests`, { reason }); say(r.queued ? "Request sent. You get an email when it is decided." : r.why ?? "Your request was not queued.", r.queued); await reload(); } catch (e) { say(msg(e), false); } };
+  const sendRequest = async (reason: string, who: IdentityDraft) => { try { const r = await post<{ queued: boolean; why?: string }>(`${base}/requests`, { reason, ...who }); say(r.queued ? "Request sent. You get an email when it is decided." : r.why ?? "Your request was not queued.", r.queued); await reload(); return true; } catch (e) { say(msg(e), false); return false; } };
+  const acceptNda = async () => { try { const r = await post<{ copied?: boolean }>(`${base}/nda`, { version: v.visitor?.ndaTerms?.version }); say(r.copied ? "NDA accepted. A copy of the terms was emailed to you." : "NDA accepted."); await reload(); } catch (e) { say(msg(e), false); } };
   return (
     <Shell title={`${v.company} Trust Center`} right={v.visitor ? <span style={{ fontSize: "var(--type-body-sm-size)", color: "var(--muted)" }}>Verified as {v.visitor.email} <button className="btn btn-ghost sm" onClick={() => act(() => post(`${base}/sign-out`, {}), "Signed out.")}>Sign out</button></span> : null}>
       {note ? <div className={`banner ${note.ok ? "info" : "warn"}`} role="status" style={{ display: "flex", gap: 8, alignItems: "center" }}><Icon name={note.ok ? "check" : "alert"} /><span style={{ flex: 1 }}>{note.text}</span><button className="btn btn-ghost sm" aria-label="Dismiss" onClick={() => setNote(null)}><Icon name="x" /></button></div> : null}
@@ -59,7 +62,7 @@ export default function PublicTrustPage({ code }: { code: string }) {
               <div style={{ display: "flex", gap: 10, alignItems: "center", padding: "8px 0", borderTop: "1px solid var(--line)", flexWrap: "wrap" }} data-testid="trust-nda-count">
                 <span style={{ flex: "1 1 200px" }} className="strong"><Icon name="access" /> {ndaCountText(v.ndaCount)}</span>
                 <Chip cls="neutral" icon="access">On request, NDA</Chip>
-                {asked ? <Chip cls="warn" icon="clock">Requested</Chip> : v.visitor ? <RequestButton onSend={sendRequest} /> : <span className="field help" style={{ margin: 0 }}>Confirm your email to request them</span>}
+                {asked ? <Chip cls="warn" icon="clock">Requested</Chip> : v.visitor ? <RequestButton onSend={sendRequest} privacyUrl={v.privacyUrl} /> : <span className="field help" style={{ margin: 0 }}>Confirm your email to request them</span>}
               </div>
             ) : null}
             {!v.documents.length && !v.ndaCount ? <Empty compact icon="evidence" title="No documents are published yet" /> : null}
@@ -78,7 +81,7 @@ export default function PublicTrustPage({ code }: { code: string }) {
                     <p style={{ margin: "0 0 8px" }}>{v.visitor.account.nda === "Again" ? "Your acceptance lapsed, or the company published a new version. Read it and accept it again to open the documents shared with you." : "Read and accept the NDA to open the documents shared with you. Your acceptance is yours only: each colleague accepts it for themselves."}</p>
                     {v.visitor.ndaTerms ? <details style={{ margin: "0 0 8px" }} data-testid="trust-nda-text"><summary>Read the NDA (version {v.visitor.ndaTerms.version})</summary>
                       <div tabIndex={0} style={{ whiteSpace: "pre-wrap", maxHeight: 280, overflow: "auto", border: "1px solid var(--line)", borderRadius: 8, padding: 12, marginTop: 8 }}>{v.visitor.ndaTerms.text}</div></details> : null}
-                    <button className="btn btn-primary sm" onClick={() => act(() => post(`${base}/nda`, { version: v.visitor?.ndaTerms?.version }), "NDA accepted.")}>I accept the NDA{v.visitor.ndaTerms ? ` (version ${v.visitor.ndaTerms.version})` : ""}</button></div>}
+                    <button className="btn btn-primary sm" onClick={acceptNda}>I accept the NDA{v.visitor.ndaTerms ? ` (version ${v.visitor.ndaTerms.version})` : ""}</button></div>}
               </> : <p style={{ margin: 0, color: "var(--ink-2)" }}>Request documents under NDA; when the request is approved, you see their names, accept the NDA here and open them.</p>}
               {v.visitor.requests.length ? <p className="field help" style={{ margin: 0 }}>Your requests: {v.visitor.requests.map((r) => `${r.resource} (${r.status})`).join("; ")}</p> : null}
               {v.visitor.subscribed ? <p className="field help" style={{ margin: 0 }}>You get an email when a document is published.</p>
@@ -101,23 +104,31 @@ function Shell({ title, right, children }: { title: string; right?: React.ReactN
         <div style={{ display: "flex", alignItems: "center", gap: 10 }}><div aria-hidden="true" style={{ width: 32, height: 32, borderRadius: 8, background: "var(--accent)", color: "var(--text-inverse)", display: "flex", alignItems: "center", justifyContent: "center" }}><Icon name="shieldcheck" /></div><h1 style={{ fontSize: "var(--type-title-lg-size)", margin: 0 }}>{title}</h1></div>
         {right}
       </header>
-      <main style={{ maxWidth: 1100, margin: "0 auto", padding: "24px 16px 48px", display: "flex", flexDirection: "column", gap: 16 }}>{children}</main>
+      <main style={{ maxWidth: 1100, margin: "0 auto", padding: "24px 16px 48px", display: "flex", flexDirection: "column", gap: 16 }}>{children}<LegalLinks /></main>
     </div>
   );
 }
 function Card({ title, children }: { title: string; children: React.ReactNode }) {
   return <section className="card" style={{ padding: "16px 20px", gap: 8 }} aria-label={title}><h2 style={{ fontSize: "var(--type-body-lg-size)", margin: 0 }}>{title}</h2>{children}</section>;
 }
-/** A request for documents under NDA names none (their names are not shown before they are shared); a reason is required. */
-function RequestButton({ onSend }: { onSend: (reason: string) => Promise<void> }) {
-  const [open, setOpen] = useState(false); const [reason, setReason] = useState(""); const [err, setErr] = useState(false);
+/** A request for documents under NDA names none (their names are not shown before they are shared); who is asking and a reason are required. */
+function RequestButton({ onSend, privacyUrl }: { onSend: (reason: string, who: IdentityDraft) => Promise<boolean>; privacyUrl?: string }) {
+  const [open, setOpen] = useState(false); const [reason, setReason] = useState(""); const [who, setWho] = useState(EMPTY_IDENTITY); const [err, setErr] = useState(""); const [busy, setBusy] = useState(false);
   if (!open) return <button className="btn btn-ghost sm" aria-label="Request documents under NDA" onClick={() => setOpen(true)}>Request</button>;
+  const SHORT = "Give a reason of at least 10 characters.";
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault(); if (busy) return;
+    const x = statedIdentity(who); if ("error" in x) { setErr(x.error); return; } if (reason.trim().length < 10) { setErr(SHORT); return; }
+    setBusy(true); if (await onSend(reason, who)) setOpen(false); setBusy(false);
+  };
   return (
-    <form style={{ display: "flex", gap: 6, flexBasis: "100%", flexWrap: "wrap" }} onSubmit={async (e) => { e.preventDefault(); if (reason.trim().length < 10) { setErr(true); return; } await onSend(reason); setOpen(false); }}>
-      <label className="vh" htmlFor="rq-nda">Why you need the documents under NDA</label>
-      <input className="input" id="rq-nda" maxLength={300} required placeholder="Why you need them (required)" value={reason} onChange={(e) => { setReason(e.target.value); setErr(false); }} aria-invalid={err} aria-describedby={err ? "rq-nda-err" : undefined} style={{ flex: "1 1 220px" }} />
-      <button type="submit" className="btn btn-primary sm">Send request</button><button type="button" className="btn btn-ghost sm" onClick={() => setOpen(false)}>Cancel</button>
-      {err ? <p className="errmsg errmsg-inherit" id="rq-nda-err" role="alert" style={{ margin: 0, flexBasis: "100%" }}><Icon name="alert" /><span>Give a reason of at least 10 characters.</span></p> : null}
+    <form noValidate style={{ display: "flex", flexDirection: "column", gap: 8, flexBasis: "100%" }} aria-label="Request documents under NDA" onSubmit={submit}>
+      <IdentityFields id="rq" value={who} onChange={(x) => { setWho(x); setErr(""); }} err={err} errId="rq-err" />
+      <div className="field"><label htmlFor="rq-nda">Why you need the documents <span style={{ color: "var(--bad-ink)" }}>*</span></label>
+        <input className="input" id="rq-nda" maxLength={300} value={reason} onChange={(e) => { setReason(e.target.value); setErr(""); }} aria-invalid={err === SHORT} aria-describedby={err === SHORT ? "rq-err" : undefined} /></div>
+      <PrivacyNotice href={privacyUrl} />
+      {err ? <p className="errmsg errmsg-inherit" id="rq-err" role="alert" style={{ margin: 0 }}><Icon name="alert" /><span>{err}</span></p> : null}
+      <div style={{ display: "flex", gap: 6 }}><button type="submit" className="btn btn-primary sm" disabled={busy}>Send request</button><button type="button" className="btn btn-ghost sm" onClick={() => setOpen(false)}>Cancel</button></div>
     </form>
   );
 }

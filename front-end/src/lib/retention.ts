@@ -15,6 +15,7 @@ export const RETENTION_DEFS: readonly RetentionDef[] = [
   { id: "issues", label: "Closed issues", months: 36, floor: 12, basis: "Remediation history" },
   { id: "access", label: "Access reviews", months: 36, floor: 12, basis: "Access recertification evidence" },
   { id: "security", label: "Sign-in history and security alerts", months: 12, floor: 6, basis: "Account security investigations" },
+  { id: "nda", label: "Trust Center NDA acceptances", months: 84, floor: 60, basis: "Proof of who agreed to which confidentiality terms, counted from the acceptance" },
   { id: "joins", label: "Rejected requests to join", months: 3, floor: 1, basis: "Data minimisation: personal data not needed after the decision" },
 ];
 export const MAX_RETENTION_MONTHS = 240;

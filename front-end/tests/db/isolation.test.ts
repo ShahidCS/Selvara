@@ -1159,6 +1159,8 @@ describe.runIf(!!URL_)("tenant isolation in the database (row level security)", 
       await ws(A, "risk", "PG-RSK-OLD", { status: "Closed", files: [{ path: `${A}/RISK/old.pdf` }, { path: `${B}/RISK/not-theirs.pdf` }] }, at - 90 * M);
       await ws(A, "access-review", "PG-AR-OLD", { status: "Complete" }, at - 40 * M);
       await ws(A, "evidence-tombstone", "PG-EV-OLD", { id: "PG-EV-OLD" }, at - 90 * M);
+      await ws(A, "trust-nda-acceptance", "PG-NDA-OLD", { id: "PG-NDA-OLD", accountId: "TA-1" }, at - 90 * M); // 0050: past 84 months
+      await ws(A, "trust-nda-acceptance", "PG-NDA-NEW", { id: "PG-NDA-NEW", accountId: "TA-1" }, at - 70 * M);
       const day = (ms: number) => new Date(ms).toISOString().slice(0, 10);
       await ws(A, "policy", "PG-POL", { versions: [{ v: "1.0", status: "Superseded", supersededAt: day(at - 125 * M) }, { v: "2.0", status: "Superseded", supersededAt: day(at - 2 * M) }, { v: "3.0", status: "Published" }] }, at - 2 * M);
       await ws(B, "issue", "PG-ISS-HELD", { status: "Closed" }, at - 40 * M);
@@ -1178,10 +1180,11 @@ describe.runIf(!!URL_)("tenant isolation in the database (row level security)", 
       expect(r1.block).toBe("deletion is not switched on"); expect(r1.report.mode).toBe("report"); expect(r1.paths).toEqual([]);
       const a1 = r1.report.companies.find((c) => c.tenantId === A)!; const b1 = r1.report.companies.find((c) => c.tenantId === B)!;
       expect([a1.kinds.issues.due, a1.kinds.risks.due, a1.kinds.access.due, a1.kinds.evidence.due, a1.kinds.policies.due, a1.kinds.joins.due, a1.kinds.security.due]).toEqual([1, 1, 1, 1, 1, 1, 1]);
+      expect(a1.kinds.nda.due).toBe(1);
       expect(a1.kinds.audit).toEqual(expect.objectContaining({ kept: true, deleted: 0 }));
       expect(b1.kinds.issues).toEqual(expect.objectContaining({ held: true, due: 1, deleted: 0 })); expect(b1.held).toEqual(["issues"]);
       expect(r1.report.platform.expired).toBeGreaterThanOrEqual(1);
-      expect((await admin.query("select count(*)::int as n from public.ws_records where id like 'PG-%'")).rows[0].n).toBe(8);
+      expect((await admin.query("select count(*)::int as n from public.ws_records where id like 'PG-%'")).rows[0].n).toBe(10);
       expect((await admin.query("select data->>'mode' as m from public.platform_records where kind = 'purge-run' and id = $1", [r1.report.id])).rows).toEqual([{ m: "report" }]);
       expect((await admin.query("select count(*)::int as n from public.audit_log where tenant_id is null and action = 'retention.purge.run'")).rows[0].n).toBe(1);
 
@@ -1207,7 +1210,7 @@ describe.runIf(!!URL_)("tenant isolation in the database (row level security)", 
       const r2 = await plat.retentionPurge(at);
       expect(r2.block).toBeNull(); expect(r2.report.mode).toBe("delete"); expect(r2.paths).toEqual([`${A}/RISK/old.pdf`]);
       const left = (await admin.query("select id from public.ws_records where id like 'PG-%' order by id")).rows.map((x) => x.id);
-      expect(left).toEqual(["PG-ISS-HELD", "PG-ISS-NEW", "PG-ISS-OPEN", "PG-POL"]);
+      expect(left).toEqual(["PG-ISS-HELD", "PG-ISS-NEW", "PG-ISS-OPEN", "PG-NDA-NEW", "PG-POL"]);
       const pol = (await admin.query("select data, version from public.ws_records where id = 'PG-POL'")).rows[0];
       expect(pol.data.versions.map((v: { v: string }) => v.v)).toEqual(["2.0", "3.0"]); expect(pol.version).toBe(2);
       expect((await admin.query("select user_id from public.memberships where tenant_id = $1 and user_id = any($2)", [A, [ned, ola]])).rows.map((x) => x.user_id)).toEqual([ola]);
@@ -2537,6 +2540,24 @@ describe.runIf(!!URL_)("tenant isolation in the database (row level security)", 
       // 0046 (CONTROLS AUTH-30): a sign-in link by email is the third method; anything else is still refused
       expect(await pgCode(admin.query("update public.sessions set auth_method = 'magic' where id_hash = 'sso-session-1'"))).toBe("ok");
       expect(await pgCode(admin.query("update public.sessions set auth_method = 'token' where id_hash = 'sso-session-1'"))).toBe("23514");
+    });
+  });
+
+  describe("NDA acceptance records (0050)", () => {
+    it("are never changed or removed, by a member's transaction or a direct update; other records still are", async () => {
+      const at = Date.now(); const ins = (id: string, kind: string) => admin.query("insert into public.ws_records (tenant_id, kind, id, data, version, created_ms, updated_ms) values ($1, $2, $3, $4, 1, $5, $5)", [A, kind, id, JSON.stringify({ id, accountId: "TA-1" }), at]);
+      await ins("NA-DB1", "trust-nda-acceptance"); await ins("TA-DB1", "trust-account");
+      for (const set of ["data = '{}'::jsonb, version = version + 1", `deleted_ms = ${at}, version = version + 1`]) {
+        await expect(admin.query(`update public.ws_records set ${set} where tenant_id = $1 and id = 'NA-DB1'`, [A])).rejects.toThrow(/kept as it was written/);
+        expect(await code(app.tx({ tenantId: A, userId: alex }, (q) => q.query(`update public.ws_records set ${set} where tenant_id = $1 and id = 'NA-DB1'`, [A])))).toBe("42501");
+      }
+      expect((await admin.query("select data, version from public.ws_records where tenant_id = $1 and id = 'NA-DB1'", [A])).rows).toEqual([{ data: { id: "NA-DB1", accountId: "TA-1" }, version: 1 }]);
+      await admin.query("update public.ws_records set data = '{}'::jsonb, version = version + 1 where tenant_id = $1 and id = 'TA-DB1'", [A]);
+      await admin.query("delete from public.ws_records where tenant_id = $1 and id in ('NA-DB1', 'TA-DB1')", [A]);
+    });
+    it("a company may set their period and a legal hold, and an unknown kind is still refused", async () => {
+      const ok = async (v: object) => (await admin.query<{ x: boolean }>("select public.valid_retention($1) as x", [JSON.stringify(v)])).rows[0].x;
+      expect(await ok({ nda: { months: 96, hold: { by: "Casey", at: 1 } } })).toBe(true); expect(await ok({ nda: { months: 0 } })).toBe(false); expect(await ok({ ndas: { months: 84 } })).toBe(false);
     });
   });
 

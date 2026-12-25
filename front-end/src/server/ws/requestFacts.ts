@@ -14,7 +14,7 @@ import type { Issue } from "./issues";
 import type { Questionnaire } from "./questionnaires";
 import type { Risk } from "./risk";
 import type { WsTx } from "./store";
-import type { Resource } from "./trust";
+import { ndaCurrent, type Resource, type Settings } from "./trust";
 import type { Vendor } from "./vendors";
 
 const s = (v: unknown) => (typeof v === "string" ? v : typeof v === "number" ? String(v) : "");
@@ -78,6 +78,10 @@ async function factsOf(t: WsTx, a: ApprovalRow): Promise<{ facts: RequestFact[];
       return { facts: [...fact("Document", x.name), ...fact("Access", "Public", x.access), ...fact("File", x.file?.name ?? "None"), ...fact("Last changed by", x.editedBy)] };
     }
     case "trust.public-page": return { facts: fact("Public page", `/trust/${s(p.ref)}`) };
+    case "trust.nda": { // BP-035: the change against the wording in force
+      const cur = ndaCurrent((await record<Settings>("trust-settings", "settings")) ?? {}, t.now);
+      return { facts: [...fact("Version", s(Number(p.base) + 1), s(cur.version)), ...fact("Starts", s(p.starts) || "When approved"), ...fact("Replaces", s((p.replaces as { starts?: unknown } | null)?.starts) && `The approved version that was to start on ${s((p.replaces as { starts?: unknown }).starts)}`), ...fact("Current viewers", p.again === false ? "Their acceptance stays valid until it lapses" : "Must accept again"), ...fact("Wording", s(p.text), cur.text)] };
+    }
     case "q.send": {
       const q = await record<Questionnaire>("questionnaire", p.qid); if (!q) return { facts: [] };
       return { facts: [...fact("Questionnaire", q.name), ...fact("Author", q.author), ...(q.answers ?? []).flatMap((x) => fact(`${x.n}. ${x.q}`, x.na ? `Not applicable: ${x.note ?? ""}` : x.a))] };

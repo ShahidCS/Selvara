@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AttachmentActions } from "@/components/kit/Attachment";
 import { vendorPortalFile } from "@/services/files";
+import { LegalLinks } from "@/components/kit/LegalLinks";
 import { Icon, Stepper } from "@/components/ui";
 import { ApiError, apiFetch, API_BASE } from "@/services/http";
 import VerifyEmail, { type StepOutcome } from "./VerifyEmail";
@@ -133,6 +134,7 @@ export default function ApiVendorPortal() {
               <div style={{ fontSize: "var(--type-body-sm-size)", color: "var(--ink-2)" }}>Only this questionnaire and the files you add. You cannot see {info?.customer ?? "your customer"}&apos;s data, other vendors or your risk rating.</div>
             </div>
             <SecurityPanel controls={CONTROLS} />
+            <LegalLinks />
           </aside>
         </div>
       </div>

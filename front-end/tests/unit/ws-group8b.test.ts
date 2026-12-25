@@ -49,6 +49,8 @@ const log = (action: string) => store.auditLog.filter((x) => x.action === action
 const body = <T,>(r: Res) => r.body as T;
 const last = () => sent[sent.length - 1];
 
+/** BP-038: what a visitor states about themselves with a request (synthetic). */
+const WHO = { name: "Bea Buyer", company: "Customer Test Ltd", relationship: "customer" };
 describe("email (off until configured)", () => {
   it("reads only a complete configuration, escapes what it renders, and never puts a link where none is", () => {
     expect(mailerFromEnv({ MAIL_PROVIDER: "resend", MAIL_API_KEY: "k" })).toBeUndefined(); // no sender
@@ -243,7 +245,7 @@ describe("public Trust Center (anonymous visitors)", () => {
     const vc = { [VCOOKIE]: v.cookies![0].match(new RegExp(`${VCOOKIE}=([^;]*)`))![1] };
     expect((await call("GET", "ws/data/trust", {}, vc)).status).toBe(401); // a visitor is never a member
     expect((await call("POST", "trust-public/acme-eu/requests", { resourceId: soc.id, reason: "Vendor due diligence" }, vc)).status).toBe(404); // F1-02: not named to them
-    expect(body<{ queued: boolean }>(await call("POST", "trust-public/acme-eu/requests", { reason: "Vendor due diligence" }, vc)).queued).toBe(true);
+    expect(body<{ queued: boolean }>(await call("POST", "trust-public/acme-eu/requests", { reason: "Vendor due diligence", ...WHO }, vc)).queued).toBe(true);
     const rq = (await data()).requests[0]; expect(rq.who).toBe("buyer@customer.example");
     expect((await call("POST", `ws/trust/requests/${rq.id}/approve`, { resourceIds: [soc.id] }, casey.c)).status).toBe(200);
     expect(last()).toMatchObject({ to: "buyer@customer.example", subject: "Acme Test Co Trust Center: SOC 2 report" });
@@ -275,7 +277,7 @@ describe("public Trust Center (anonymous visitors)", () => {
     const { jordan, casey, approve, soc } = await setup();
     await call("POST", "ws/trust/public-page", { enabled: true }, jordan.c); await approve("trust.public-page");
     const visit = async (email: string) => { await call("POST", "trust-public/acme-eu/code", { email }); const v = await call("POST", "trust-public/acme-eu/verify", { email, code: /is (\d{6})/.exec(last().text)![1] }); return { [VCOOKIE]: v.cookies![0].match(new RegExp(`${VCOOKIE}=([^;]*)`))![1] }; };
-    expect(body<{ queued: boolean }>(await call("POST", "trust-public/acme-eu/requests", { reason: "Checking our own page" }, await visit("jordan@acme.example"))).queued).toBe(true);
+    expect(body<{ queued: boolean }>(await call("POST", "trust-public/acme-eu/requests", { reason: "Checking our own page", ...WHO }, await visit("jordan@acme.example"))).queued).toBe(true);
     const rq = body<{ requests: { id: string }[] }>(await call("GET", "ws/data/trust", {}, jordan.c)).requests[0];
     expect((await call("POST", `ws/trust/requests/${rq.id}/approve`, { resourceIds: [soc.id] }, jordan.c)).status).toBe(403); // their own address
     expect((await call("POST", `ws/trust/requests/${rq.id}/approve`, { resourceIds: [soc.id] }, casey.c)).status).toBe(403); // a member's address

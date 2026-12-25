@@ -43,7 +43,7 @@ export interface WsVendorQ { id: string; vendorId: string; vendor: string; conta
  *  absent (security fix F1-02); documents under NDA are only counted until granted. */
 export interface WsTrustPublic { company: string; chatbot: boolean; faq?: { q: string; a: string }[]; subprocessors?: { name: string; purpose: string; region: string }[]; updates?: { at: string; title: string }[];
   controls?: [string, string][]; documents?: { id: string; name: string; access: string; file: boolean; open: boolean }[]; ndaCount?: number;
-  account: { company: string; nda: string; access: string[] } | null; /** phase 3c: the NDA wording in force and its version */ ndaTerms?: { version: number; text: string }; myRequests: { resource: string; status: string; at: string }[]; subscribed: boolean }
+  account: { company: string; nda: string; access: string[] } | null; /** phase 3c: the NDA wording in force and its version */ ndaTerms?: { version: number; text: string }; /** BP-022: the company's own privacy notice ("" for none) */ privacyUrl?: string; myRequests: { resource: string; status: string; at: string }[]; subscribed: boolean }
 /** Group 5: auditors who can be given access, and the company audit log's verification and evidence packages. */
 export interface WsAuditLog { firstBad: number | null; verifiedAt: string | null; verifiedBy?: string; packages: { id: string; at: string; by: string; entries: number; sha: string }[];
   /** GAP-072: the company's RoPA activities by the reference activity each was adopted from (the log's suggested "RoPA activity" column) */ ropa?: { id: string; template: string | null; status: string }[] }
@@ -52,7 +52,8 @@ export interface WsPortalContact { email: string; vendors: string[]; mfa: boolea
 export const g4Meta = createStore<{ contacts: { id: string; name: string }[]; vendorQs: WsVendorQ[]; /** email is set up (the vendor portal can be used) */ mail?: boolean;
   /** Vendor portal contacts (admins and owners). */ portalContacts?: WsPortalContact[];
   /** The anonymous public Trust Center page (group 8b), for admins and owners. */ trustPage?: { on: boolean; ref: string; since: string; by: string; pending: string | null; mail: boolean } | null;
-  /** Phase 3c: the company's NDA in force and its versions, for admins and owners. */ trustNda?: { version: number; text: string; sha256: string; at: string; by: string; versions: { version: number; at: string; by: string; sha256: string }[] } | null;
+  /** Phase 3c: the company's NDA in force and its versions, for admins and owners. */ trustNda?: { version: number; text: string; sha256: string; at: string; by: string; approvedBy?: string; /** BP-035: an approved version that starts later */ next?: { version: number; starts: string; again: boolean; approvedBy: string; sha256: string } | null; /** BP-035: the request waiting for a decision */ pending?: string | null; versions: { version: number; at: string; by: string; sha256: string }[] } | null;
+  /** BP-022: the company's privacy notice link, for admins and owners. */ trustPrivacyUrl?: string;
   /** The pending request to show the live control status (F1-02), for admins and owners. */ trustSectionsPending?: string | null; assigned: WsVendorQ[]; trustPublic: WsTrustPublic | null; incidents: any[]; subscribers: number;
   auditors: { id: string; name: string }[]; auditlog: WsAuditLog;
   /** GAP-021: the register's snapshots management may share with an engagement (not sent to an auditor). */ riskSnapshots?: { id: string; at: string; count: number; scope: string; hash: string }[] }>({ contacts: [], vendorQs: [], assigned: [], trustPublic: null, incidents: [], subscribers: 0, auditors: [], auditlog: { firstBad: null, verifiedAt: null, packages: [] }, riskSnapshots: [] });
@@ -114,13 +115,13 @@ const LOADERS: Record<string, (b: any) => void> = {
     g4Meta.set({ assigned: b.assigned }); if (b.filesConfigured) wsMeta.set({ filesConfigured: true, ...(b.uploadMax ? { uploadMax: b.uploadMax } : {}) });
   },
   trust(b) {
-    DATA.trust = b.resources; const p = b.public; g4Meta.set({ trustPublic: p, subscribers: b.subscribers ?? 0, trustPage: b.publicPage ?? null, trustSectionsPending: b.sectionsPending ?? null, trustNda: b.nda ?? null });
+    DATA.trust = b.resources; const p = b.public; g4Meta.set({ trustPublic: p, subscribers: b.subscribers ?? 0, trustPage: b.publicPage ?? null, trustSectionsPending: b.sectionsPending ?? null, trustNda: b.nda ?? null, trustPrivacyUrl: b.privacyUrl ?? "" });
     fill(TRUST_FAQ, p.faq ?? []); fill(TRUST_SUBPROC, p.subprocessors ?? []); fill(TRUST_UPDATES, p.updates ?? []);
     // admins and owners get the company's choice; anyone else only sees which sections were sent
     TRUST.sections = b.sections ?? sectionsOf({ faq: !!p.faq, subprocessors: !!p.subprocessors, updates: !!p.updates, documents: !!p.documents, controls: !!p.controls });
     TRUST.accounts = b.accounts ?? []; TRUST.requests = b.requests ?? []; TRUST.decisions = b.decisions ?? []; TRUST.blocked = b.blocked ?? []; TRUST.chats = b.chats ?? [];
     TRUST.chatbot = b.chatbot ?? p.chatbot; TRUST.activity = b.activity ?? []; TRUST.modeHist = b.modeHist ?? [];
-    if (b.approvals) setApprovals(["trust.publish", "trust.public-page", "trust.section-controls"], b.approvals);
+    if (b.approvals) setApprovals(["trust.publish", "trust.public-page", "trust.section-controls", "trust.nda"], b.approvals);
     if (b.filesConfigured) wsMeta.set({ filesConfigured: true, ...(b.uploadMax ? { uploadMax: b.uploadMax } : {}) });
   },
   commitments(b) {

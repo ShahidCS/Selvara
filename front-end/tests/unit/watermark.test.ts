@@ -10,10 +10,10 @@ import { MemoryFileStore } from "@/server/ws/files";
 import type { Deps } from "@/server/types";
 import type { Req } from "@/server/core";
 import { serveFile, NOT_STAMPABLE, VIEW_ONLY, type ServedFile } from "@/server/files/serve";
-import { stampImage, stampLine, stampPdf, StampFailed } from "@/server/watermark";
+import { STAMP_NAME_MAX, stampImage, stampLine, stampPdf, StampFailed } from "@/server/watermark";
 import { trustStamp, DOWNLOAD_CAP } from "@/server/ws/trust";
 import type { FileAs } from "@/lib/fileAccess";
-import { onePagePdf } from "./pdfFixture";
+import { drawnText, onePagePdf } from "./pdfFixture";
 import { docx, png } from "./uploadFixtures";
 
 /* Phase 3b: protected downloads are stamped on the server for one person and one download (ROLE_JOURNEYS_REVIEW.md section 13.6).
@@ -26,6 +26,18 @@ describe("the stamp", () => {
   it("names the person, their organisation, the time and the reference; only Latin-1 is drawn", () => {
     expect(stampLine(who, AT, "DL-0123456789AB")).toBe("CONFIDENTIAL \u00b7 Pat Lee \u00b7 pat@initech.example.test \u00b7 Initech \u00b7 2027-02-03 10:30 UTC \u00b7 Ref DL-0123456789AB");
     expect(stampLine({ name: "李 Wei", email: "wei@example.test", org: "" }, AT, "DL-1")).toBe("CONFIDENTIAL \u00b7 ? Wei \u00b7 wei@example.test \u00b7 2027-02-03 10:30 UTC \u00b7 Ref DL-1");
+  });
+  it("BP-038: a long or crafted name or company never hides the address, the time or the reference, and prints no second address", async () => {
+    const email = "lee.park@customer.example", ref = "DL-0123456789AB"; const end = `2027-02-03 10:30 UTC \u00b7 Ref ${ref}`;
+    const long = stampLine({ name: "N".repeat(120), email, org: "C".repeat(120), stated: true }, AT, ref);
+    expect(long.endsWith(end)).toBe(true); expect(long.split(" \u00b7 ")[2]).toBe(email); expect(long).toContain(`${"N".repeat(STAMP_NAME_MAX - 3)}... (stated)`); expect(long).not.toContain("N".repeat(STAMP_NAME_MAX));
+    // the longest address there can be is printed whole too
+    const far = `${"a".repeat(64)}@${"b".repeat(180)}.example`; expect(stampLine({ name: "N".repeat(120), email: far, org: "C".repeat(120), stated: true }, AT, ref)).toMatch(new RegExp(`${far.replace(/\./g, "\\.")}.*${ref}$`));
+    const forged = stampLine({ name: "Jane Doe \u00b7 jane@other.example", email, org: "Acme \u0387 Ref DL-FFFFFFFFFFFF", stated: true }, AT, ref);
+    expect(forged.split(" \u00b7 ")).toEqual(["CONFIDENTIAL", "Jane Doe jane other.example (stated)", email, "Acme Ref DL-FFFFFFFFFFFF (stated)", "2027-02-03 10:30 UTC", `Ref ${ref}`]); expect(forged.match(/@/g)).toHaveLength(1);
+    // and the whole line fits an A4 page: the diagonal within the page's diagonal, the footer within its width
+    const drawn = await drawnText(await stampPdf(onePagePdf("a4", [595, 842]), { name: "W".repeat(120), email, org: "W".repeat(120), stated: true }, AT, ref));
+    expect(drawn).toHaveLength(2); for (const x of drawn) { expect(x.text.endsWith(`Ref ${ref}`)).toBe(true); expect(x.width).toBeLessThanOrEqual(x.room); }
   });
   it("stamps every page and puts the reference in the metadata; each download differs", async () => {
     const a = await stampPdf(onePagePdf(), who, AT, "DL-AAAAAAAAAAAA"); const b = await stampPdf(onePagePdf(), who, AT, "DL-BBBBBBBBBBBB");

@@ -1,6 +1,8 @@
 import { RECORD_TITLE_MAX } from "@/lib/rulesWs";
-import { Empty, FormMessage, SelectList, Icon } from "@/components/ui";
-import { useState } from "react";
+import { Empty, Facts, FormMessage, SelectList, Icon, Skeleton, Switch, Table } from "@/components/ui";
+import { useEffect, useState } from "react";
+import { EMPTY_IDENTITY, IdentityFields, PrivacyNotice } from "@/components/kit/IdentityFields";
+import { diffCounts, lineDiff } from "@/lib/textDiff";
 import { API_ON } from "@/lib/rbac";
 import { uiMessage } from "@/lib/grcSod";
 import { LayerFoot } from "@/hooks/useLayer";
@@ -11,7 +13,7 @@ import { bumpData } from "@/lib/store";
 import { clampText, isEmail } from "@/lib/security";
 import { TRUST } from "@/lib/trustData";
 import * as svc from "@/features/trust/services/trust";
-import { isNdaDoc, NDA_DOCS } from "@/lib/trustSections";
+import { isNdaDoc, NDA_DOCS, relationshipLabel, statedIdentity, statedText } from "@/lib/trustSections";
 import { attempt } from "@/components/kit/sodKit";
 
 const Req = () => <span style={{ color: "var(--bad-ink)" }}>*</span>;
@@ -112,13 +114,15 @@ export function SubscribeForm({ L }: { L: LayerApi }) {
 
 /* ---- public: request documents under NDA (source trustRequest / trustDoRequest). F1-02: their names are not shown before they are
    granted, so the request names none; the security team chooses which to grant. ---- */
-export function RequestAccessForm({ L }: { L: LayerApi }) {
+export function RequestAccessForm({ L, privacyUrl }: { L: LayerApi; privacyUrl?: string }) {
+  const [who, setWho] = useState(EMPTY_IDENTITY); const [whoErr, setWhoErr] = useState(""); // BP-038: the demonstration's visitor is not signed in
   const [email, setEmail] = useState(""); const [note, setNote] = useState(""); const [err, setErr] = useState(""); const [reasonErr, setReasonErr] = useState(false);
   const submit = () => attempt(L, async () => {
     const em = clampText(email, 254);
     if (!API_ON && !isEmail(em)) { setErr("Enter a valid email address."); return; } // production requests for the signed-in member
+    if (!API_ON) { const x = statedIdentity(who); if ("error" in x) { setWhoErr(x.error); return; } }
     const why = clampText(note, 300); if (why.length < 10) { setReasonErr(true); return; }
-    const out = await svc.requestAccess(em, why); // enqueues for the admins; the reply is the same whether or not it was queued
+    const out = await svc.requestAccess(em, why, who); // enqueues for the admins; the reply is the same whether or not it was queued
     wsLog(out.queued ? "trust.access.requested" : "trust.access.request.ignored", NDA_DOCS + (API_ON ? "" : " by " + em), "Policy");
     L.closeLayer(); L.toast("Request sent. You are told when it is decided.");
   });
@@ -128,9 +132,12 @@ export function RequestAccessForm({ L }: { L: LayerApi }) {
         <p style={{ margin: "0 0 8px" }}>Documents under NDA are shared on request. Say why you need them; the security team decides which documents to share with you. You accept the NDA yourself before you open them.</p>
         {API_ON ? null : <div className="field"><label htmlFor="tr-email">Your work email <Req /></label><input className="input" id="tr-email" data-focus type="email" maxLength={254} placeholder="name@company.example" value={email} onChange={(e) => { setEmail(e.target.value); setErr(""); }} aria-invalid={!!err} aria-describedby={err ? "tr-err" : undefined} /></div>}
         <p className="field help errmsg" id="tr-err" role="alert" style={{ display: err ? "flex" : "none" }}><Icon name="alert" /><span>{err}</span></p>
+        {API_ON ? null : <><IdentityFields id="tr" value={who} onChange={(v) => { setWho(v); setWhoErr(""); }} err={whoErr} errId="tr-werr" />
+          <p className="field help errmsg" id="tr-werr" role="alert" style={{ display: whoErr ? "flex" : "none" }}><Icon name="alert" /><span>{whoErr}</span></p></>}
         <div className="field"><label htmlFor="tr-note">Reason <Req /></label><input className="input" id="tr-note" data-focus={API_ON ? true : undefined} maxLength={300} placeholder="e.g. Vendor due diligence for our 2026 renewal" value={note} onChange={(e) => { setNote(e.target.value); setReasonErr(false); }} aria-invalid={reasonErr} aria-describedby={reasonErr ? "tr-rerr" : undefined} /></div>
         <p className="field help errmsg" id="tr-rerr" role="alert" style={{ display: reasonErr ? "flex" : "none" }}><Icon name="alert" /><span>Give a reason of at least 10 characters.</span></p>
         <p className="field help">{API_ON ? "The request is made with your account's email address. You can send up to 3 requests an hour." : svc.REQUEST_ACCESS_COPY}</p>
+        <PrivacyNotice href={privacyUrl} />
       </div>
       <LayerFoot><button className="btn btn-secondary" onClick={() => L.closeLayer()}>Cancel</button><button className="btn btn-primary" onClick={submit}>Send request</button></LayerFoot>
     </>
@@ -155,6 +162,7 @@ export function ApproveForm({ id, L }: { id: string; L: LayerApi }) {
     <>
       <div>
         <p style={{ margin: "0 0 8px", fontSize: "var(--type-body-sm-size)" }}><strong>{r.who}</strong> asked for {r.resource}. Reason: {r.reason}</p>
+        <Facts items={[["Full name (stated)", statedText(r.stated?.name)], ["Company (stated)", statedText(r.stated?.org)], ["Relationship (stated)", relationshipLabel(r.stated?.relationship)]]} />
         <fieldset style={{ border: 0, padding: 0, margin: 0 }} aria-describedby={err ? "ta-err" : undefined}>
           <legend style={{ fontWeight: 600, fontSize: "var(--type-label-md-size)", marginBottom: 6 }}>Documents under NDA to share <Req /></legend>
           {docs.length ? docs.map(({ t, i }) => (
@@ -176,7 +184,7 @@ export function NdaAcceptForm({ L, version, text }: { L: LayerApi; version: numb
   const [busy, setBusy] = useState(false);
   const accept = async () => {
     if (busy) return; setBusy(true);
-    try { await svc.acceptNda(version); L.closeLayer(); L.toast("NDA accepted"); bumpData(); } catch (e) { L.toast(uiMessage(e), false); }
+    try { const r = await svc.acceptNda(version); L.closeLayer(); L.toast(r.copied ? "NDA accepted. A copy was emailed to you." : "NDA accepted"); bumpData(); } catch (e) { L.toast(uiMessage(e), false); }
     setBusy(false);
   };
   return (
@@ -190,24 +198,88 @@ export function NdaAcceptForm({ L, version, text }: { L: LayerApi; version: numb
   );
 }
 
-/* ---- phase 3c: an admin or owner publishes a new NDA version; every viewer accepts it again ---- */
-export function NdaPublishForm({ L, text: start }: { L: LayerApi; text: string }) {
-  const [text, setText] = useState(start); const [err, setErr] = useState(""); const [busy, setBusy] = useState(false);
+/* ---- BP-035: an admin or owner asks for a new NDA version; a different one approves it ---- */
+export function NdaPublishForm({ L, text: start, next }: { L: LayerApi; text: string; /** the start date of an approved version this one would replace */ next?: string }) {
+  const [text, setText] = useState(start); const [again, setAgain] = useState(true); const [starts, setStarts] = useState("");
+  const [err, setErr] = useState(""); const [busy, setBusy] = useState(false);
   const submit = async () => {
     const v = text.trim(); if (v.length < 200) { setErr("The NDA needs at least 200 characters."); return; }
     if (busy) return; setBusy(true);
-    try { const r = await svc.publishNda(v); L.closeLayer(); L.toast(`NDA version ${r.version} published`); bumpData(); } catch (e) { setErr(uiMessage(e)); }
+    try { const r = await svc.publishNda(v, again, starts); L.closeLayer(); L.toast(`NDA version ${r.version} needs approval from a different admin or owner`); bumpData(); } catch (e) { setErr(uiMessage(e)); }
     setBusy(false);
   };
   return (
     <>
-      <div className="field">
-        <label htmlFor="nda-text">NDA wording <Req /></label>
-        <textarea className="input" id="nda-text" data-focus rows={14} maxLength={20000} value={text} onChange={(e) => { setText(e.target.value); setErr(""); }} aria-invalid={!!err} aria-describedby="nda-help nda-err" />
-        <p className="field help" id="nda-help">Publishing makes this the version in force. Everyone who accepted an earlier version accepts this one before they open documents again. Earlier versions are kept.</p>
+      <div>
+        {next ? <p style={{ margin: "0 0 8px" }}>An approved version starts on {next}. If this request is approved, it replaces that version, which then never starts.</p> : null}
+        <div className="field">
+          <label htmlFor="nda-text">NDA wording <Req /></label>
+          <textarea className="input" id="nda-text" data-focus rows={12} maxLength={20000} value={text} onChange={(e) => { setText(e.target.value); setErr(""); }} aria-invalid={!!err} aria-describedby="nda-help nda-err" />
+          <p className="field help" id="nda-help">Nothing changes until a different admin or owner approves it (Publishing approvals, on the Resources tab). They see your changes against the version in force. Earlier versions are kept.</p>
+        </div>
+        <Switch id="nda-again" label="Current viewers must accept again" hint={again ? "When it starts, earlier acceptances stop opening documents, and those viewers are emailed." : "Earlier acceptances stay valid until they lapse. New viewers accept the new version."} checked={again} onChange={setAgain} />
+        <div className="field"><label htmlFor="nda-start">Start date (optional)</label><input className="input" type="date" id="nda-start" value={starts} onChange={(e) => { setStarts(e.target.value); setErr(""); }} aria-describedby="nda-start-help nda-err" />
+          <p className="field help" id="nda-start-help">Leave it empty to start as soon as it is approved. A date starts at 00:00 UTC.</p></div>
         <p className="field help errmsg" id="nda-err" role="alert" style={{ display: err ? "flex" : "none" }}><Icon name="alert" /><span>{err}</span></p>
       </div>
-      <LayerFoot><button className="btn btn-secondary" onClick={() => L.closeLayer()}>Cancel</button><button className="btn btn-primary" onClick={submit} disabled={busy}>Publish new version</button></LayerFoot>
+      <LayerFoot><button className="btn btn-secondary" onClick={() => L.closeLayer()}>Cancel</button><button className="btn btn-primary" onClick={submit} disabled={busy}>Ask for approval</button></LayerFoot>
+    </>
+  );
+}
+
+/* ---- BP-035: what the approver of a new NDA version reads before deciding: when it starts, who accepts again, and each changed line ---- */
+export function NdaReview({ current, payload }: { current: { version: number; text: string }; payload: Record<string, unknown> }) {
+  const diff = lineDiff(current.text, String(payload.text ?? "")); const n = diffCounts(diff);
+  const old = (payload.replaces as { starts?: string } | null | undefined)?.starts;
+  return (
+    <div data-testid="nda-review">
+      <p className="field help" style={{ margin: "6px 0" }}>{payload.starts ? `Starts on ${String(payload.starts)}, 00:00 UTC.` : "Starts when you approve it."} {payload.again === false ? "Current acceptances stay valid until they lapse." : "Every current viewer must accept again."} Against version {current.version}: {n.added} added, {n.removed} removed lines.</p>
+      {old ? <p style={{ margin: "6px 0", display: "flex", gap: 6 }}><Icon name="alert" /><span>Approving this replaces the approved version that was to start on {old}. That version then never starts.</span></p> : null}
+      {diff.map((d, i) => (
+        <div key={i} className={`pv-line pv-${d.op}`} data-op={d.op}>
+          <span className="pv-mark" aria-hidden="true">{d.op === "add" ? "+" : d.op === "del" ? "\u2212" : " "}</span>
+          <span>{d.op === "add" ? <span className="vh">Added: </span> : d.op === "del" ? <span className="vh">Removed: </span> : null}{d.text || " "}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/* ---- BP-037: the lasting records of one account's NDA acceptances (admins and owners; the server refuses anyone else) ---- */
+export function NdaRecords({ L, accountId, company }: { L: LayerApi; accountId: string; company: string }) {
+  const [rows, setRows] = useState<svc.NdaRecordRow[] | null>(null); const [err, setErr] = useState("");
+  useEffect(() => { let on = true; svc.ndaRecords(accountId).then((x) => { if (on) setRows(x.records); }, (e) => { if (on) setErr(uiMessage(e)); }); return () => { on = false; }; }, [accountId]);
+  return (
+    <>
+      <div>
+        <p className="field help" style={{ margin: "0 0 8px" }}>Each time a viewer of {company} accepted the NDA. A record is kept when access is revoked or a new version is published, until its retention period ends. Names and companies are as the person stated them.</p>
+        {err ? <p className="errmsg" role="alert" style={{ margin: 0 }}><Icon name="alert" /><span>{err}</span></p> : !rows ? <Skeleton /> : rows.length ? (
+          <Table cols={[{ t: "Record" }, { t: "Accepted (UTC)" }, { t: "Signer" }, { t: "Company" }, { t: "Version" }, { t: "Network address" }, { t: "Basis" }]}>
+            {rows.map((x) => <tr key={x.id}><td className="strong num">{x.id}</td><td className="num">{x.at.slice(0, 16).replace("T", " ")}</td><td>{x.name}<br />{x.email}</td><td>{x.org}</td><td>{x.version}<br /><span title={x.sha256} style={{ color: "var(--muted)" }}>SHA-256 {x.sha256.slice(0, 16)}</span></td><td className="num">{x.ip}</td><td>{x.basis}</td></tr>)}
+          </Table>
+        ) : <Empty compact icon="evidence" title="No acceptances recorded yet" />}
+      </div>
+      <LayerFoot><button className="btn btn-primary" data-focus onClick={() => L.closeLayer()}>Close</button></LayerFoot>
+    </>
+  );
+}
+
+/* ---- BP-022: the company's own privacy notice for its Trust Center (company admins) ---- */
+export function PrivacyLinkForm({ L, url: start }: { L: LayerApi; url: string }) {
+  const [url, setUrl] = useState(start); const [err, setErr] = useState(""); const [busy, setBusy] = useState(false);
+  const submit = async () => {
+    if (busy) return; setBusy(true);
+    try { const r = await svc.setPrivacyLink(url.trim()); L.closeLayer(); L.toast(r.url ? "Privacy notice link saved" : "Privacy notice link removed"); bumpData(); } catch (e) { setErr(uiMessage(e)); }
+    setBusy(false);
+  };
+  return (
+    <>
+      <div>
+        <div className="field"><label htmlFor="tpl-url">Web address</label><input className="input" id="tpl-url" data-focus type="url" maxLength={300} placeholder="https://example.com/privacy" value={url} onChange={(e) => { setUrl(e.target.value); setErr(""); }} aria-invalid={!!err} aria-describedby={err ? "tpl-err tpl-help" : "tpl-help"} /></div>
+        <p className="field help" id="tpl-help">Your company&apos;s own privacy notice, starting with https://. It is shown beside the request form. Leave it empty to remove the link.</p>
+        <p className="field help errmsg" id="tpl-err" role="alert" style={{ display: err ? "flex" : "none" }}><Icon name="alert" /><span>{err}</span></p>
+      </div>
+      <LayerFoot><button className="btn btn-secondary" onClick={() => L.closeLayer()}>Cancel</button><button className="btn btn-primary" onClick={submit} disabled={busy}>Save</button></LayerFoot>
     </>
   );
 }

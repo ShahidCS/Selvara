@@ -71,6 +71,8 @@ async function approvedRisk(t: Awaited<ReturnType<typeof team>>, ownerId: string
   return { id, ctl };
 }
 
+/** BP-038: what a visitor states about themselves with a request (synthetic). */
+const WHO = { name: "Bea Buyer", company: "Customer Test Ltd", relationship: "customer" };
 describe("an approved risk goes back to Draft on a material change; a closed risk is final (GAP-030)", () => {
   it("scores, mapped controls, actions added or cancelled reset the review and clear the approver; ticking an action done does not", async () => {
     const t = await team();
@@ -286,7 +288,7 @@ describe("Trust Center documents are granted per person, not per customer accoun
       return { [VCOOKIE]: v.cookies![0].match(new RegExp(`${VCOOKIE}=([^;]*)`))![1] } as Cookies;
     };
     const grant = async (c: Cookies, ids: string[]) => {
-      expect((await call("POST", "trust-public/acme-eu/requests", { reason: "Vendor due diligence" }, c)).status).toBe(200);
+      expect((await call("POST", "trust-public/acme-eu/requests", { reason: "Vendor due diligence", ...WHO }, c)).status).toBe(200);
       const rq = (await data()).requests[0]; expect((await call("POST", `ws/trust/requests/${rq.id}/approve`, { resourceIds: ids }, t.casey.cookie)).status).toBe(200);
     };
     const page = async (c: Cookies) => body<Page>(await call("GET", "trust-public/acme-eu", {}, c));
