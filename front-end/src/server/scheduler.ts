@@ -20,7 +20,8 @@
 import { domainRecheck } from "./domains";
 import { samlCertificateExpiry } from "./sso/connection";
 import { addMonthsIso, isoDayOf } from "@/lib/rulesWs";
-import { effectiveAll, settingOf, type SettingValue } from "@/lib/governance";
+import { deciderBase, dutiesOf, type Duty } from "@/lib/duties";
+import { effectiveAll, settingOf, type SettingValue, type Tier } from "@/lib/governance";
 import { POLICY_REVIEW_DUE_DAYS, reviewDayMs } from "@/lib/policyStatus";
 import type { Deps } from "./types";
 import { cronAuthorized, cronSecretOf } from "./purge";
@@ -57,7 +58,7 @@ export const ISSUE_ESCALATE_DAYS = 7;
 export type Cadence = "hourly" | "daily";
 /** What a company's job gets: the company, its active members, read before its unit of work (connGuard.ts), the settings in force, and (phase
  *  3a) the work to do once the job's unit of work committed (emails, ending a membership): dropped when it fails or conflicts. */
-export type JobCtx = ExpiryCtx & { settings: Record<string, SettingValue> };
+export type JobCtx = ExpiryCtx & { settings: Record<string, SettingValue>; /** The company's plan tier. */ tier: Tier; /** Each member's duties in force (lib/duties.ts), by user id. */ duties: Map<string, readonly Duty[]> };
 export interface Job {
   n: number; id: string; name: string; cadence: Cadence; ready: boolean;
   /** Why the job runs nothing yet, or what it leaves to later work. */ note?: string;
@@ -155,7 +156,7 @@ async function issueSla(t: WsTx, c: JobCtx): Promise<number> {
 const addDays = (iso: string, days: number) => isoDayOf(Date.parse(iso + "T00:00:00Z") + days * DAY);
 
 /** Job 21: the requests that ran out are closed by their modules' sweeps (each records what its own expiry means); every pending request
- *  past half and nine tenths of its window reminds the people who may still decide it, once per stage. Platform-assisted requests are left
+ *  past half and nine tenths of its window reminds the people who may still decide it (by role and duty, the rule the decision uses: BP-003), once per stage. Platform-assisted requests are left
  *  to platform staff (their list shows the expiry). */
 async function approvalReminders(t: WsTx, c: JobCtx): Promise<number> {
   await sweepRisk(t); await sweepExceptions(t); await sweepPolicies(t); await sweepPeople(t); await sweepApprovals(t, ISSUE_KINDS);
@@ -165,7 +166,7 @@ async function approvalReminders(t: WsTx, c: JobCtx): Promise<number> {
     const done = ((t.now - a.createdAt) / span) * 100; const stage = [...APPROVAL_STAGES].reverse().find((s) => done >= s);
     if (!stage || !(await once(t, `approval.${a.id}.${stage}`))) continue;
     const voted = new Set(a.votes.map((v) => v.by));
-    const who = c.members.filter((m) => a.approverRoles.includes(m.role) && m.id !== a.requestedBy && !a.forbid.includes(m.id) && !voted.has(m.id));
+    const who = c.members.filter((m) => a.approverRoles.includes(deciderBase(m.role, c.duties.get(m.id) ?? [], c.tier, a.kind, a.approverRoles)) && m.id !== a.requestedBy && !a.forbid.includes(m.id) && !voted.has(m.id));
     for (const m of who) await t.notify(m.id, `Reminder: "${a.title.slice(0, 120)}" waits for a decision. It expires ${new Date(a.expiresAt).toISOString().slice(0, 16).replace("T", " ")} UTC.`);
     n++; await t.audit("approval.reminder.sent", `${a.title} (${a.id}): ${stage}% of its window; ${who.length} approver${who.length === 1 ? "" : "s"} reminded`, "Approval", true);
   }
@@ -225,8 +226,10 @@ export async function runTick(d: Deps, only?: string[]): Promise<TickResult> {
       let c: JobCtx;
       try { // read before any unit of work (connGuard.ts)
         const g = await d.dir.governanceOf(tenantId, ""); const company = (await d.dir.joinPolicy(tenantId)).company;
-        c = { tenantId, company, after: [], settings: effectiveAll(g.platform, g.company),
-          members: (await d.dir.members(tenantId, "", "Active")).map((m) => ({ id: m.userId, name: m.person, role: m.role, email: m.email, since: m.since, decidedAt: m.decidedAt, lastActive: m.lastActive, manager: m.manager ?? null })) };
+        const rows = await d.dir.members(tenantId, "", "Active"); const tier = g.platform.tier;
+        c = { tenantId, company, after: [], settings: effectiveAll(g.platform, g.company), tier,
+          duties: new Map(rows.map((m) => [m.userId, dutiesOf(m.role, m.duties ?? [], tier).effective])),
+          members: rows.map((m) => ({ id: m.userId, name: m.person, role: m.role, email: m.email, since: m.since, decidedAt: m.decidedAt, lastActive: m.lastActive, manager: m.manager ?? null })) };
       } catch (e) { for (const j of perCompany) out.jobs[j.id].failed++; logFailure("cron/tick (company)", e); continue; }
       for (const j of perCompany) {
         const jc: JobCtx = { ...c, after: [] };
