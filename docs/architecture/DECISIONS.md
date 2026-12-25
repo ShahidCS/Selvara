@@ -138,16 +138,17 @@ What was built is in the [changelog](../../CHANGELOG.md). The SoD readings are d
 | 1 | A manual test's Pass still counts for **14 days** after its next-due day. After that the test needs data until a new result is recorded; a Fail stays a Fail | BP-004: `TEST_PASS_GRACE_DAYS` in `lib/rulesWs.ts`, applied by the daily job (`server/controlJobs.ts`) |
 | 2 | A **full incident record** is a later module, not part of these fixes | Recorded; not started |
 
-**Proposed, owner to confirm** (chosen while building, in force in the code until decided otherwise)
+**Confirmed by the owner, 2026-12-25** (chosen while building, confirmed as built after the deployment to staging)
 
-| # | Choice | Implementation |
+| # | Decision | Implementation |
 |---|---|---|
-| 3 | *Proposed, owner to confirm.* Once an engagement's populations are frozen, what it shares is closed to management until the engagement is complete: nothing is withdrawn and nothing added, risk register snapshots included. A control it holds is released only when the engagement completes | BP-002: `frozenShareBlock`, `frozenItems` |
-| 4 | *Proposed, owner to confirm.* Evidence an auditor asked for through an evidence request may still be added after the freeze, and reviewed, and submitted again once returned, until it is accepted. Then it is locked like the rest | BP-002: `erAuditorAsked`, `openAfterFreeze` |
-| 5 | *Proposed, owner to confirm.* On the Regulated plan a Compliance Lead, whatever their company role, decides the programme requests that ask for a Company Admin, so that none is left with nobody who can decide it; from My Work when their role does not open the module, seeing only the request and the facts of its record | BP-003: `decidesByDuty` in `lib/duties.ts`, `server/ws/requestFacts.ts`; SOD_MATRIX section 25 |
+| 3 | Once an engagement's populations are frozen, what it shares is closed to management until the engagement is complete: nothing is withdrawn and nothing added, risk register snapshots included. A control it holds is released only when the engagement completes | BP-002: `frozenShareBlock`, `frozenItems` |
+| 4 | Evidence an auditor asked for through an evidence request may still be added after the freeze, and reviewed, and submitted again once returned, until it is accepted. Then it is locked like the rest | BP-002: `erAuditorAsked`, `openAfterFreeze` |
+| 5 | On the Regulated plan a Compliance Lead, whatever their company role, decides the programme requests that ask for a Company Admin, so that none is left with nobody who can decide it; from My Work when their role does not open the module, seeing only the request and the facts of its record | BP-003: `decidesByDuty` in `lib/duties.ts`, `server/ws/requestFacts.ts`; SOD_MATRIX section 25 |
+| 6 | An integration whose checks cover a control that an audit holds frozen cannot be disconnected until that audit is complete. Accepted trade-off: to stop the reading at once, access is removed on the provider's side, and the stored key stays, encrypted, until the integration can be disconnected | BP-005: the disconnect route in `server/ws/integrations.ts` |
 
 ## Still open (need an owner answer)
-Items 3 to 5 of the section above.
+Nothing at the moment.
 
 ## Backend (cannot be solved in the front-end)
 Design for the server foundation (tenants, isolation, server-side rules, approvals, audit), with the decisions it needs: [BACKEND_FOUNDATION.md](BACKEND_FOUNDATION.md) (design accepted by the owner on 2026-11-18, all six decisions as recommended; security and compliance review pending).

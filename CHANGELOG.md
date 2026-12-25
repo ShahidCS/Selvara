@@ -37,7 +37,7 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
   - **Failed and missed scheduled runs are reported (BP-011).** Every active platform super admin gets one email and one notice when a run has a failed job (job names and counts only). Platform Security shows the last run, and `GET /api/system/jobs` answers an outside monitor: 200 `ok`, or 503 `late`, `failed` or `never run`.
   - Two people changing the same records at the same moment are asked to reload and try again, instead of seeing a general error.
 
-  The choices made while building that wait for the owner's confirmation are in [`docs/architecture/DECISIONS.md`](docs/architecture/DECISIONS.md). The segregation-of-duties and control wording is a draft for compliance review, and this code needs technical, security and management review before it is deployed.
+  The choices made while building, confirmed by the owner on 2026-12-25, are in [`docs/architecture/DECISIONS.md`](docs/architecture/DECISIONS.md). The segregation-of-duties and control wording is a draft for compliance review, and this code needs technical, security and management review before it is deployed.
 
 ## [0.6.0] - 2026-12-25
 
