@@ -247,3 +247,32 @@ describe("versioned NDA (phase 3c)", () => {
     expect(await dl(c)).toBe(200);
   });
 });
+
+describe("Library answers (BP-039)", () => {
+  it("only a public answer reaches the page, the member view and the chatbot; not a verified one, an edited one, or any while the FAQ is hidden", async () => {
+    const { jordan, casey, val, data, page, visit } = await setup(); const priya = await member("priya@acme.example", "employee", "Priya Nair");
+    await call("POST", "ws/trust/chatbot", { enabled: true }, jordan.c); const guest = await visit("buyer@customer.example"); const Q = "Where is customer data hosted?";
+    const seen = async () => {
+      const faq = [(await page()).faq, (await data(val.c)).public.faq] as ({ q: string; a: string }[] | undefined)[];
+      const bot = [await call("POST", "trust-public/acme-eu/questions", { q: Q }, guest), await call("POST", "ws/trust/questions", { q: Q }, val.c)].map((r) => { expect(r.status).toBe(200); return body<{ ans: string | null }>(r).ans; });
+      expect(faq[1]).toEqual(faq[0]); expect(bot[1]).toBe(bot[0]); return { faq: faq[0], bot: bot[0] };
+    };
+    const none = { faq: [], bot: null }; const id = body<{ id: string }>(await call("POST", "ws/answer-library", { q: Q, a: "In the EU." }, priya.c)).id;
+    await call("POST", `ws/answer-library/${id}/verify`, {}, jordan.c); expect(await seen()).toEqual(none); // verified is internal
+    const rec = ws.rows.get([...ws.rows.keys()].find((x) => x.includes(`answer\u0000${id}`))!)! as { data: Record<string, unknown> };
+    delete rec.data.visibility; expect(await seen()).toEqual(none); // verified before answers had a visibility
+    rec.data.visibility = "public"; expect(await seen()).toEqual(none); // without the approved wording: deny by default
+    delete rec.data.visibility;
+    const publish = async () => { expect((await call("POST", "ws/answer-visibility", { ids: [id], visibility: "public" }, jordan.c)).status).toBe(200); expect(await seen()).toEqual(none);
+      const a = body<{ approvals: { id: string; kind: string }[] }>(await call("GET", "ws/data/questionnaires", {}, jordan.c)).approvals.find((x) => x.kind === "q.publish")!;
+      expect((await call("POST", `ws/four-eyes/${a.id}/approve`, { reason: "Checked and agreed with the team" }, casey.c)).status).toBe(200); };
+    await publish(); expect(await seen()).toEqual({ faq: [{ q: Q, a: "In the EU." }], bot: "In the EU." });
+    expect(JSON.stringify(await page())).not.toContain("Casey Morgan"); // the question and the answer only
+    await call("POST", "ws/trust/sections", { section: "faq", on: false }, jordan.c); expect(await seen()).toEqual({ faq: undefined, bot: null });
+    await call("POST", "ws/trust/sections", { section: "faq", on: true }, jordan.c); expect((await seen()).bot).toBe("In the EU.");
+    await call("POST", `ws/answer-library/${id}`, { q: Q, a: "In the EU and the UK." }, priya.c); expect(await seen()).toEqual(none);
+    await call("POST", `ws/answer-library/${id}/verify`, {}, jordan.c); expect(await seen()).toEqual(none); // changed wording: published again first
+    await publish(); expect((await seen()).bot).toBe("In the EU and the UK.");
+    await call("POST", "ws/answer-visibility", { ids: [id], visibility: "internal" }, casey.c); expect(await seen()).toEqual(none);
+  });
+});

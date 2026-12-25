@@ -56,7 +56,7 @@ describe("phase 4f: questionnaires for Members", () => {
     const jordan = await member("jordan@acme.example", "admin", "Jordan Avery");
     const mia = await member("mia@acme.example", "employee", "Mia Lane");
     const noor = await member("noor@acme.example", "employee", "Noor Diaz");
-    const q1 = body<{ qid: string }>(await call("POST", "ws/questionnaires", { name: "Prospect security review", total: 5 }, jordan.cookie)).qid;
+    const q1 = body<{ qid: string }>(await call("POST", "ws/questionnaires", { name: "Prospect security review", total: 5, questions: ["Q one?", "Q two?", "Q three?", "Q four?", "Q five?"] }, jordan.cookie)).qid;
     const q2 = body<{ qid: string }>(await call("POST", "ws/questionnaires", { name: "Mia's own", total: 3 }, mia.cookie)).qid;
     expect(await qs(jordan)).toEqual(expect.arrayContaining([q1, q2]));
     expect(await qs(mia)).toEqual([q2]);

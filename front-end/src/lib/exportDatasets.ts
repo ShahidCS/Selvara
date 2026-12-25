@@ -8,6 +8,7 @@
    Phase 3c-1: which exports need a fresh step-up is the company's setting (stepUpListOf below; by default the datasets marked stepUpDefault
    and the audit log's own exports). Every column is chosen: names rather than emails unless the list shows them, and never a secret, key,
    token, key prefix or webhook URL path (tests/unit/ws3c-exports.test.ts runs every dataset through the response guard's secret patterns). */
+import { SHOWN_LABEL, type AnswerShown } from "@/lib/answerLibrary";
 import { ROPA } from "./platform";
 import { ropaExportRows } from "./ropaRegister";
 import FW_REQS_JSON from "@/data/frameworkReqs.json";
@@ -336,9 +337,9 @@ export const EXPORT_DATASETS: Record<string, ExportDataset> = {
   answers: {
     id: "answers", label: "Answer library", module: "questionnaires", stepUpDefault: false, list: "ws/data/questionnaires", rows: (b) => b?.answers ?? [],
     columns: [{ header: "Question", value: (a) => a.q }, { header: "Answer", value: (a) => a.a }, { header: "Verified", value: (a) => (a.verified ? "Verified" : "Unverified") },
-      { header: "Verified by", value: (a) => a.verifiedBy ?? "" }, { header: "Uses", value: (a) => a.uses }],
+      { header: "Verified by", value: (a) => a.verifiedBy ?? "" }, { header: "Visible to", value: (a) => SHOWN_LABEL[(a.shown ?? "internal") as AnswerShown] }, { header: "Uses", value: (a) => a.uses }],
     search: (a) => `${a.q} ${a.a}`,
-    tab: (a, k) => (k === "Verified" ? !!a.verified : k === "Unverified" ? !a.verified : false),
+    tab: (a, k) => (k === "Verified" ? !!a.verified : k === "Unverified" ? !a.verified : k === "Confirm" ? a.shown === "confirm" && !a.pendingPublish : false),
   },
   commitments: {
     id: "commitments", label: "Commitments", module: "commitments", stepUpDefault: false, list: "ws/data/commitments", rows: (b) => b?.commitments ?? [],

@@ -1,7 +1,7 @@
 /* Server-only. The anonymous public Trust Center (production programme group 8b; inventory group 4, section 4 and group 8, E12-E15), at
    /trust/<company code>. Off until a company turns it on (a second admin or owner approves, server/ws/trust.ts). What anyone sees is the same
    page members see, built from the company's own records and only the sections the company publishes (a hidden section is not sent at
-   all): its name, verified answers, approved sub-processors, control status by domain (off unless a second admin approved showing it),
+   all): its name, public answers, approved sub-processors, control status by domain (off unless a second admin approved showing it),
    recent publications and documents. Public documents are listed and open for anyone; documents under NDA are only counted, and named
    only to a verified visitor they were granted to (as a viewer of their company's account), who opens them after accepting the NDA
    themselves (security fix F1-02).
@@ -9,7 +9,7 @@
      (server/visitor.ts). Without email set up, the page is read-only and says so. A wrong code tried against the live code is recorded in the
      company's log (trust.visitor.code_failed, attempt n of 5; owner decision 2026-12-05, as the vendor portal), never the code itself.
    - Requests: for "Documents under NDA" with a reason (the approver chooses which to grant), 3 an hour per address, one pending at a time, 200 pending at most; a blocked domain may ask, but its requests cannot be
-     approved. Questions to the chatbot: 20 an hour per network address, answered only from verified answers. Paging phase 1b: the limits
+     approved. Questions to the chatbot: 20 an hour per network address, answered only from public answers. Paging phase 1b: the limits
      count the requests by address, status and time (targeted reads), never in a list cut at 5,000 (trust requests are never pruned).
    - Subscriptions: verified addresses only; each update email carries a one-click unsubscribe link (the subscription is found by its token).
      A new public document is emailed to every subscriber after its publication was approved and committed (paging phase 1b: in batches,
@@ -26,10 +26,9 @@ import { mailConfigured, maskEmail, sendMail } from "./mail";
 import type { Deps } from "./types";
 import { checkCode, endVisitor, sendCode, visitorOf, workEmailBlock, type Visitor, type WrongCode } from "./visitor";
 import { onCommitted } from "./ws/common";
-import type { Answer } from "./ws/questionnaires";
 import { WsConflict, WsRefused, cursorOf, type Actor, type Rec, type ScanCursor, type WsTx } from "./ws/store";
 import { logFailure, logSecurityEvent } from "./errors";
-import { accountFor, accountsOf, acceptNda, activity, liveAccess, ndaCurrent, ndaOk, recordNda, sendNdaCopy, trustStamp, visitorSignedOut, visitorStamp, blockedBy, botAnswer, labelOf, NDA_RECORD, NEEDS_PERSON, pageView, settings, visitorKey, type Chat, type Resource, type Settings, type TrustRequest } from "./ws/trust";
+import { accountFor, accountsOf, acceptNda, activity, liveAccess, ndaCurrent, ndaOk, recordNda, sendNdaCopy, trustStamp, visitorSignedOut, visitorStamp, blockedBy, botAnswer, labelOf, NDA_RECORD, NEEDS_PERSON, pageView, settings, visitorKey, type Chat, type Resource, type Settings, type TrustRequest, publicAnswers } from "./ws/trust";
 import { isNdaDoc, NDA_DOCS, sectionsOf, statedIdentity } from "@/lib/trustSections";
 import { companyClosing } from "./closing";
 import { FILE_AS, type FileAs } from "@/lib/fileAccess";
@@ -217,8 +216,7 @@ const ask = guard(async (d, r) => {
   if (!(await under(d, "trust-ask", h(`${tid}|${r.ip}`).slice(0, 32), 20))) return err(429, "Too many questions. Please wait an hour before asking again.");
   if (!(await under(d, "trust-ask-co", h(tid).slice(0, 32), 300))) return err(429, "This Trust Center has had many questions in the last hour. Please try again later.");
   const out = await onPage(d, r, r.path[1], async (t, _tid, _page, v) => {
-    const pool = (await t.list<Answer>("answer")).map((x) => x.data).filter((x) => x.verified);
-    const ans = (await settings(t)).data.chatbot ? botAnswer(q, pool) : null;
+    const cfg = (await settings(t)).data; const ans = cfg.chatbot ? botAnswer(q, await publicAnswers(t, cfg)) : null;
     const id = `TC-${await t.next("trust-chat", 0)}`;
     await t.insert("trust-chat", id, { id, at: new Date(t.now).toISOString().slice(0, 10), atMs: t.now, who: v ? v.email.split("@")[1] : "anonymous", whoId: "", q, a: ans ?? NEEDS_PERSON, answered: !!ans } satisfies Chat);
     await t.audit("trust.question.asked", `${q.slice(0, 60)} (public page)`, "Policy");

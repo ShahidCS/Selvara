@@ -161,14 +161,14 @@ describe("GAP-023: a finding follows the issue it became", () => {
 describe("GAP-052: a library answer is edited (the server route the drawer now uses)", () => {
   type Ans = { id: string; q: string; a: string; verified: boolean; editedBy?: string; verifiedBy?: string };
   const lib = async (cookie: string) => body<{ answers: Ans[] }>(await call("GET", "ws/data/questionnaires", {}, cookie)).answers;
-  it("an employee corrects a verified answer: it is unverified (out of the chatbot) until a different admin or owner verifies it again", async () => {
+  it("an employee corrects a verified answer: it is unverified until a different admin or owner verifies it again", async () => {
     const t = await team();
     expect((await call("POST", "ws/answer-library", { q: "Do you encrypt data at rest?", a: "Yes, with AES-256." }, t.casey.cookie)).status).toBe(200);
     const id = (await lib(t.jordan.cookie))[0].id;
     expect((await call("POST", `ws/answer-library/${id}/verify`, {}, t.owen.cookie)).status).toBe(200);
     expect((await call("POST", `ws/answer-library/${id}`, { q: "Do you encrypt data at rest?", a: "Yes, with AES-256 and keys in a managed KMS." }, t.priya.cookie)).status).toBe(200);
     expect((await lib(t.jordan.cookie)).find((x) => x.id === id)).toMatchObject({ a: "Yes, with AES-256 and keys in a managed KMS.", verified: false, editedBy: "Priya Nair" });
-    expect(log("answer.edited").map((e) => e.target)).toEqual(["Do you encrypt data at rest? (unpublished from the chatbot until verified again)"]);
+    expect(log("answer.edited").map((e) => e.target)).toEqual(["Do you encrypt data at rest? (unverified until verified again)"]);
     const mo = await member("mo@audit.example", "auditor", "Mo Reyes");
     expect((await call("POST", `ws/answer-library/${id}`, { q: "x", a: "y" }, mo.cookie)).status).toBe(403);
   });

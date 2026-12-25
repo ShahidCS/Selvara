@@ -14,7 +14,6 @@ import { listCalls, type ListCall } from "./listGuardScan";
 const TO_MIGRATE: Readonly<Record<string, Readonly<Record<string, number>>>> = {
   "src/server/trustpublic.ts": {
     "trust-request": 1, // display: a visitor's own requests (view)
-    answer: 1, // display: the chatbot's verified answers
   },
   "src/server/ws/access.ts": { grant: 1, "access-request": 1, "access-review": 1 }, // display: the inventory, the requests, the reviews
   "src/server/ws/ai.ts": {
@@ -57,7 +56,7 @@ const TO_MIGRATE: Readonly<Record<string, Readonly<Record<string, number>>>> = {
   "src/server/ws/reports.ts": { risk: 1, control: 1, "access-review": 1, grant: 1, vendor: 1, issue: 1 }, // display: generated report figures
   "src/server/ws/risk.ts": { risk: 1, "risk-snapshot": 1 }, // display: the register and its snapshots
   "src/server/ws/trust.ts": {
-    answer: 2, vendor: 1, control: 1, "trust-activity": 1, "trust-history": 1, // display: the page and the admin view
+    answer: 1, vendor: 1, control: 1, "trust-activity": 1, "trust-history": 1, // display: the page, its chatbot and the admin view
     "trust-request": 2, // display: requests, a member's own requests
     "trust-chat": 1, // display: questions
     "trust-sub": 1, // display: the number of subscribers

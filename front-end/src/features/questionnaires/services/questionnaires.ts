@@ -1,19 +1,24 @@
 /* Questionnaires API stubs (source lines 3443-3478). Caller does wsLog/toast/bumpData.
  * CONTRACT (docs/security/SOD_MATRIX.md section 3): SENDING a questionnaire externally ("Mark complete" in the source) is a four-eyes step: the author submits it for review and
- * a reviewer (admin/owner) who is not the author and has not edited it approves the send (approvals engine). VERIFYING an answer publishes it to the PUBLIC Trust Center
- * chatbot, so it needs admin/owner, a verifier who is not the answer's author/editor, and is audited. Violations throw SodError.
+ * a reviewer (admin/owner) who is not the author and has not edited it approves the send (approvals engine). VERIFYING an answer approves its content:
+ * it needs admin/owner, a verifier who is not the answer's author/editor, and is audited. Making it public is a separate four-eyes request (BP-039). Violations throw SodError.
  * The real API MUST enforce this, vendor-portal isolation (a vendor sees only its own questionnaire), required-answer checks and progress arithmetic.
  * SEND GATE (owner decision of 2026-12-06, item 10; lib/questionnaireGate.ts, the same function and words as the server): submitting for review, and
  * approving the send, are refused unless every question is answered or marked N/A with a note, and every mandatory question has a real answer (N/A
  * is not enough). No role overrides it. N/A without a note is saved but counts as missing. Marking a question mandatory or unmarking it: the roles
- * that work on questionnaires, never while the review is pending or once sent; audited, naming the question; the person becomes an editor. */
+ * that work on questionnaires, never while the review is pending or once sent; audited, naming the question; the person becomes an editor.
+ * DRAFTING (BP-036) and VISIBILITY (BP-039): lib/answerLibrary.ts, the same functions and words as the server. */
 import { DATA } from "@/lib/data";
 import { wsLog } from "@/lib/audit";
-import { getApproval, requestApproval } from "@/lib/approvals";
+import { approvals, getApproval, requestApproval, type Approval } from "@/lib/approvals";
 import { payloadStr, registerApprovalHandler } from "@/lib/approvalKit";
 import { assertNotSelf, assertRole, getActor, sodReason, SodError } from "@/lib/sod";
 import { clampText } from "@/lib/security";
-import { ANSWER_LIB, VENDOR_Q } from "@/lib/trustData";
+import { ANSWER_LIB, VENDOR_Q, type AnswerLibEntry } from "@/lib/trustData";
+import { answerBlock, answerShown, draftFor, isPublicAnswer, LIBRARY_CHANGED, librarySource, needQuestions, PUBLISH_CHANGED, PUBLISH_MAX, PUBLISH_PENDING, publishBlock, questionsBlock, questionsPlan, withQuestions,
+  type AnswerBlock, type AnswerShown, type AnswerVisibility, type LibraryRef, type LibrarySource, type StoredSuggestion, type Suggestion } from "@/lib/answerLibrary";
+import { answerVisibilityBlock } from "@/lib/rulesWs";
+import { DEMO_WRITTEN, demoQuestions } from "@/features/questionnaires/data/demoQuestions";
 import { apiFetch, viaApi } from "@/services/http";
 import { wsPost, wsUpload } from "@/services/ws";
 import { API_ON } from "@/lib/rbac";
@@ -72,12 +77,12 @@ export const splitProg = (prog: unknown): [number, number] => {
 };
 /** Why the signed-in person cannot verify this answer (null = may). Shared with the UI so the button shows the same reason. */
 export function verifyBlockReason(a: { author?: string; editedBy?: string }): string | null {
-  if (!["admin", "owner"].includes(getActor().base)) return "Only admin or owner can verify answers (verified answers feed the public chatbot).";
+  if (!["admin", "owner"].includes(getActor().base)) return "Only admin or owner can verify answers.";
   return sodReason("you wrote or edited this answer, so a different admin or owner must verify it", a.author, a.editedBy);
 }
 export function verifyAnswer(i: number) {
   return viaApi(() => {
-    assertRole("verifying an answer (it is published to the public Trust Center chatbot)", "admin", "owner");
+    assertRole("verifying an answer", "admin", "owner");
     const a = ANSWER_LIB[i]; if (!a) throw new SodError("Answer not found.");
     if (a.verified) return a;
     assertNotSelf("you wrote or edited this answer, so a different admin or owner must verify it", a.author, a.editedBy);
@@ -85,68 +90,149 @@ export function verifyAnswer(i: number) {
   }, () => wsPost<any>(`/ws/answer-library/${encodeURIComponent(ANSWER_LIB[i]?.id ?? "")}/verify`, {}));
 }
 export function addAnswer(q: string, a: string) {
-  return viaApi(() => { work("adding an answer"); ANSWER_LIB.unshift({ q, a, verified: false, uses: 0, author: getActor().name }); return { q }; }, () => wsPost<any>("/ws/answer-library", { q, a }));
+  return viaApi(() => { work("adding an answer"); ANSWER_LIB.unshift({ q, a, verified: false, uses: 0, author: getActor().name, visibility: "internal" }); return { q }; }, () => wsPost<any>("/ws/answer-library", { q, a }));
 }
 /** GAP-052: why the person cannot edit library answers (the roles that work on questionnaires), or null. */
 export const editAnswerBlock = (): string | null => roleReason("editing a library answer", "admin", "owner", "employee");
-/** GAP-052: changes a library answer. A verified answer becomes unverified, and so leaves the public Trust Center chatbot, until a different
- *  admin or owner verifies it again (the server does the same: POST ws/answer-library/:id). */
+/** GAP-052: changes a library answer. A verified answer becomes unverified until a different admin or owner verifies it again; a public one
+ *  leaves the public page until then and, when its wording changed, until it is published again (the server does the same: POST ws/answer-library/:id). */
 export function editAnswer(i: number, q: string, a: string) {
   const wasVerified = !!ANSWER_LIB[i]?.verified;
   return viaApi(() => {
     work("editing a library answer");
-    const x = ANSWER_LIB[i]; if (!x) throw new SodError("Answer not found.");
+    const x = ANSWER_LIB[i]; if (!x) throw new SodError("Answer not found."); const wasPublic = isPublicAnswer(x);
     const qq = clampText(q, 300), aa = clampText(a, 2000); if (!qq || !aa) throw new SodError("Question and answer are required.");
     Object.assign(x, { q: qq, a: aa, verified: false, editedBy: getActor().name }); delete x.verifiedBy;
-    wsLog("answer.edited", `${qq.slice(0, 40)}${wasVerified ? " (unpublished from the chatbot until verified again)" : ""}`, "Vendor");
+    wsLog("answer.edited", `${qq.slice(0, 40)}${wasPublic ? ` (off the public page until verified again${answerShown(x) === "republish" ? " and published again" : ""})` : wasVerified ? " (unverified until verified again)" : ""}`, "Vendor");
     return { wasVerified };
   }, async () => { await wsPost<unknown>(`/ws/answer-library/${encodeURIComponent(ANSWER_LIB[i]?.id ?? "")}`, { q, a }); return { wasVerified }; });
 }
-export function importQuestionnaire(name: string, total: number, due: string, questions: string[] = []) {
-  return viaApi(() => { work("importing a questionnaire"); const q: any = { name, prog: "0 / " + total, status: "Not started", due: due || "TBD", author: getActor().name, editors: [] }; qid(q); DATA.questionnaires.unshift(q); return { name }; },
-    () => wsPost<any>("/ws/questionnaires", { name, total, due, ...(questions.length ? { questions } : {}) }));
+/** BP-039: who may see a library answer now (the server sends it; the demonstration works it out from the same rule). */
+export const shownOf = (a: AnswerLibEntry): AnswerShown => (API_ON ? a.shown ?? "internal" : answerShown(a));
+const answersIn = (ap: Approval) => (Array.isArray(ap.payload.answers) ? ap.payload.answers : []) as { id: string; wording?: string }[];
+/** The open request to make this answer public, if any. */
+export const publishPending = (a: AnswerLibEntry): boolean => (API_ON ? !!a.pendingPublish : approvals.get().list.some((x) => x.kind === "q.publish" && x.status === "Pending" && x.expiresAt > Date.now() && answersIn(x).some((y) => y.id === idOf(a))));
+/** The library answers a publication request names, for its approver to read. */
+export const answersOfRequest = (ap: Approval): AnswerLibEntry[] => answersIn(ap).flatMap((x) => { const a = ANSWER_LIB.find((y) => idOf(y) === x.id); return a ? [a] : []; });
+/** Why the signed-in person cannot choose who sees library answers (null = may). */
+export const visibilityBlock = (): string | null => answerVisibilityBlock(getActor().base);
+const wording = (x: { q: string; a: string }) => JSON.stringify([x.q, x.a]);
+registerApprovalHandler("q.publish", { apply: (ap) => {
+  const asked = answersIn(ap); const good = answersOfRequest(ap).filter((a) => a.verified && asked.some((x) => x.id === idOf(a) && x.wording === wording(a)));
+  if (!asked.length || good.length !== asked.length) throw new SodError(PUBLISH_CHANGED(asked.length - good.length || 1));
+  const by = ap.approvals.map((x) => x.by).join(", ");
+  for (const a of good) { a.visibility = "public"; a.published = { q: a.q, a: a.a, by, at: new Date().toISOString().slice(0, 10) }; wsLog("answer.published", `${idOf(a)} ${a.q.slice(0, 80)} → Public (approved by ${by}; requested by ${ap.requestedBy})`, "Vendor"); }
+} });
+/** BP-039: "public" asks a second admin or owner (not whoever wrote or edited one of them) to approve; "internal" is immediate. Several at once. */
+export function setAnswerVisibility(list: AnswerLibEntry[], to: AnswerVisibility) {
+  return viaApi<{ visibility: AnswerVisibility; count: number; pending: boolean }>(() => {
+    const no = visibilityBlock(); if (no) throw new SodError(no);
+    if (!list.length) throw new SodError("Choose at least one answer."); if (list.length > PUBLISH_MAX) throw new SodError(`Choose at most ${PUBLISH_MAX} answers at once.`);
+    const one = list.length === 1;
+    if (to === "internal") {
+      if (list.some(publishPending)) throw new SodError(PUBLISH_PENDING);
+      const change = list.filter((a) => a.visibility !== "internal"); if (!change.length) throw new SodError(one ? "This answer is already internal." : "These answers are already internal.");
+      for (const a of change) { const was = a.visibility; a.visibility = "internal"; delete a.published; wsLog(was ? "answer.made_internal" : "answer.kept_internal", `${idOf(a)} ${a.q.slice(0, 80)} → Internal`, "Vendor"); }
+      return { visibility: to, count: change.length, pending: false };
+    }
+    for (const a of list) { const why = publishBlock(a, publishPending(a)); if (why) throw new SodError(one ? why : `"${a.q.slice(0, 80)}": ${why}`); }
+    requestApproval({ kind: "q.publish", title: one ? `Make the library answer "${list[0].q.slice(0, 100)}" public` : `Make ${list.length} library answers public`, subject: one ? idOf(list[0]) : "answer-library",
+      payload: { answers: list.map((a) => ({ id: idOf(a), wording: wording(a) })) }, needs: 1, approverRoles: ["admin", "owner"], forbid: list.flatMap((a) => [a.author, a.editedBy]).filter(Boolean) });
+    return { visibility: to, count: list.length, pending: true };
+  }, () => wsPost("/ws/answer-visibility", { ids: list.map((a) => a.id ?? ""), visibility: to }));
 }
-/** GAP-051: where an answer came from: a library answer (its id, the version of the library record it was copied from, and whether it was
- *  verified then), typed by a person, or nothing yet. The same shape as the server's (server/ws/questionnaires.ts). */
-export type QSource = { kind: "library"; id: string; version: number; verified: boolean } | { kind: "written"; by: string; byId?: string } | { kind: "none" };
-/** One answered question as the reviewer sees it: the answer and where it came from. `verified` mirrors a library source's flag. Item 10:
- *  `na` (the answer is then empty) with the `note` saying why, and `mandatory` (it needs a real answer; N/A is not enough). */
-export interface QAnswer { n: number; q: string; a: string; source: QSource; verified?: boolean; at?: number; na?: boolean; note?: string; mandatory?: boolean }
-const libId = (k: number) => ANSWER_LIB[k]?.id ?? `AL-${k + 1}`;
-/** A draft made from the answer library. Demonstration only and synthetic: the imported file's own questions are not kept, so the library
- *  question stands in for question `n`. */
-const draftFromLibrary = (n: number): QAnswer => {
-  const k = ANSWER_LIB.length ? (n - 1) % ANSWER_LIB.length : -1; const lib = k >= 0 ? ANSWER_LIB[k] : null;
-  return lib ? { n, q: lib.q, a: lib.a, source: { kind: "library", id: libId(k), version: (lib as { version?: number }).version ?? 1, verified: !!lib.verified }, verified: !!lib.verified } : { n, q: `Question ${n}`, a: "", source: { kind: "none" }, verified: false };
+export function importQuestionnaire(name: string, total: number, due: string, questions: string[] = []) {
+  return viaApi(() => {
+    work("importing a questionnaire"); const bad = questionsBlock(questions); if (bad) throw new SodError(bad);
+    if (questions.length > total) throw new SodError(`You gave ${questions.length} questions for a questionnaire of ${total}.`);
+    const q: any = { name, prog: "0 / " + total, status: "Not started", due: due || "TBD", author: getActor().name, editors: [], questions: [...questions], answers: [] }; qid(q); DATA.questionnaires.unshift(q); return { name };
+  }, () => wsPost<any>("/ws/questionnaires", { name, total, due, ...(questions.length ? { questions } : {}) }));
+}
+/** GAP-051: where an answer came from: a library answer (its id, the version of the library record it was copied from, and whether it is
+ *  verified), typed by a person, or nothing yet. The same shape as the server's (server/ws/questionnaires.ts). */
+export type QSource = LibrarySource | { kind: "written"; by: string; byId?: string } | { kind: "none" };
+/** One answered question as the reviewer sees it: the answer and where it came from. Item 10: `na` (the answer is then empty) with the `note`
+ *  saying why, and `mandatory` (it needs a real answer; N/A is not enough). BP-036: `block`, why an answer that is there does not count for
+ *  the send, and `suggest`, an answer offered but not used. */
+export interface QAnswer { n: number; q: string; a: string; source: QSource; at?: number; na?: boolean; note?: string; mandatory?: boolean; block?: AnswerBlock | null; suggest?: Suggestion | StoredSuggestion }
+/** An answer as the screens show it: a suggestion carries its text. */
+export type ShownAnswer = Omit<QAnswer, "suggest"> & { suggest?: Suggestion };
+/** A library answer's id. The demonstration numbers its answers the first time it needs one (the server assigns its own). */
+const idOf = (a: AnswerLibEntry): string => {
+  if (!a.id && !API_ON) for (const x of ANSWER_LIB) if (!x.id) x.id = `AL-${ANSWER_LIB.reduce((m, y) => Math.max(m, Number(/^AL-(\d+)$/.exec(y.id ?? "")?.[1] ?? 0)), 0) + 1}`;
+  return a.id ?? "";
 };
+const refOf = (a: AnswerLibEntry): LibraryRef => ({ id: idOf(a), version: 1, q: a.q, a: a.a, verified: !!a.verified });
+const libRefs = () => ANSWER_LIB.map(refOf);
+/** The customer's questions the demonstration holds. Its seeded questionnaires (no author) had only a count: theirs are synthetic. */
+const demoAsked = (q: any): string[] => (q.questions ??= q.author ? [] : demoQuestions(totalOf(q)));
+/** BP-036: how many of the customer's questions are known (the server sends the number, never the list twice). */
+export const knownOf = (q: any): number => (API_ON ? Number(q?.questionsKnown ?? 0) : demoAsked(q).length);
 /** GAP-051: the content a review approves: every answer's number, question, text and source, in order, and an N/A with its note. */
 export const answersContent = (list: QAnswer[]) => JSON.stringify(list.map((x) => {
   const row = [x.n, x.q, x.a, x.source.kind === "library" ? `library:${x.source.id}@${x.source.version}` : x.source.kind === "written" ? `written:${x.source.by}` : "none"];
   return x.na ? [...row, "N/A", x.note ?? ""] : row;
 }));
 /** Where an answer came from, in words. */
-export const sourceText = (x: QAnswer) => (x.na ? `Marked N/A${x.source.kind === "written" ? ` by ${x.source.by}` : ""}${(x.note ?? "").trim() ? ", with a note" : ", no note yet"}` : x.source.kind === "library" ? `Library answer ${x.source.id}, version ${x.source.version}${x.source.verified ? ", verified" : ", not verified"}` : x.source.kind === "written" ? `Written by ${x.source.by}` : "No source");
-/** Each drafted question with its answer, so the author and the reviewer see what is sent (B3, D2-27). The demonstration drafts one from the
- *  answer library for every question its seeded progress counts as answered, once; after that the drafts are the record (as on the server).
+export const sourceText = (x: QAnswer) => (x.na ? `Marked N/A${x.source.kind === "written" ? ` by ${x.source.by}` : ""}${(x.note ?? "").trim() ? ", with a note" : ", no note yet"}` : x.source.kind === "library" ? `Library answer ${x.source.id}, version ${x.source.version}${x.block === "changed" ? ", changed since" : x.source.verified ? ", verified" : ", not verified"}` : x.source.kind === "written" ? `Written by ${x.source.by}` : "No source");
+/** Each drafted question with its answer, so the author and the reviewer see what is sent (B3, D2-27). The demonstration fills in the ones
+ *  its seeded progress counts as answered, once; after that the drafts are the record (as on the server).
  *  Production: the answers the server kept, or null for a questionnaire whose answers were not kept. */
 export function answersOf(q: any): QAnswer[] | null {
   if (API_ON) return Array.isArray(q?.answers) ? q.answers : null;
   if (!q) return [];
   if (!Array.isArray(q.answers)) {
-    const [a] = splitProg(q.prog); q.answers = [];
-    while (q.answers.length < (a || 0)) q.answers.push(draftFromLibrary(q.answers.length + 1));
+    const [a] = splitProg(q.prog); const lib = libRefs(); const list: QAnswer[] = [];
+    for (const [k, asked] of demoAsked(q).slice(0, a || 0).entries()) {
+      const d = draftFor(asked, lib.filter((x) => x.verified)); // the seeded progress counts these, so each has an answer that counts
+      list.push(d.a ? { n: k + 1, q: asked, a: d.a, source: d.source } : { n: k + 1, q: asked, a: DEMO_WRITTEN.a, source: { kind: "written", by: DEMO_WRITTEN.by } });
+    }
+    q.answers = list;
   }
   return q.answers;
+}
+/** BP-036: the answers with why each does not count yet and the suggestions' text, as the server sends them. */
+export function shownAnswers(q: any): ShownAnswer[] | null {
+  const list = answersOf(q); if (list === null || API_ON) return list as ShownAnswer[] | null;
+  const lib = new Map(libRefs().map((x) => [x.id, x])); const sent = q?.status === "Complete"; const known = q ? knownOf(q) : 0;
+  return list.map(({ suggest, ...x }) => {
+    const block = sent ? null : answerBlock(x, known, (id) => lib.get(id)); const s = x.source; const l = suggest?.kind === "library" ? lib.get(suggest.id) : undefined;
+    const offer: Suggestion | undefined = suggest?.kind === "written" ? suggest : l ? { kind: "library", ...l } : undefined;
+    return { ...x, ...(s.kind === "library" && !sent ? { source: { ...s, verified: !!lib.get(s.id)?.verified } } : {}), ...(block ? { block } : {}), ...(offer ? { suggest: offer } : {}) };
+  });
 }
 /** The number of questions (the server's `total`; the demonstration keeps it in `prog`). */
 export const totalOf = (q: any): number => Number(q?.total) || splitProg(q?.prog)[1] || 0;
 /** Item 10: the send gate over the drafted answers (what still needs an answer, and why); the same function as the server. */
-export const gateOf = (q: any): QuestionnaireGate => questionnaireGate(answersOf(q) ?? [], totalOf(q));
+export const gateOf = (q: any): QuestionnaireGate => questionnaireGate(shownAnswers(q) ?? [], totalOf(q));
 /** Item 10: why this questionnaire cannot be submitted for review or sent yet (null = it can). Shared with the screen, which shows it under the
  *  disabled button. No role overrides it. */
 export const sendBlock = (q: any): string | null => gateMessage(gateOf(q));
 /** The demonstration's progress, as the server counts it: the questions that count for the send (answered, or N/A with a note). */
 const recount = (q: any) => { const g = gateOf(q); q.prog = `${g.total - g.missing} / ${g.total}`; };
+/** BP-036: why nothing can be drafted now (null = it can): the customer's next question is not known. */
+export function draftBlock(q: any): string | null {
+  const list = answersOf(q) ?? []; const known = knownOf(q), total = totalOf(q);
+  return list.some((x) => x.n > known) || (known < total && list.length >= known) ? needQuestions(known, total) : null;
+}
+/** BP-036: adds the customer's questions a questionnaire does not have yet, after the ones it has (the server: POST ws/questionnaires/:id/questions).
+ *  `asked`: the number of questions in all; without it the total stays, or grows to hold the list, and never goes down. */
+export function addQuestions(i: number, given: string[], asked?: number) {
+  return viaApi<{ added: number; total: number }>(() => {
+    work("adding questions");
+    const q = DATA.questionnaires[i]; if (!q || !qVisible(q)) throw new SodError("Questionnaire not found.");
+    if (q.status === "Complete") throw new SodError("This questionnaire has already been sent.");
+    if (stillPending(q.pendingSend)) throw new SodError("This questionnaire is awaiting review and cannot be edited.");
+    const known = demoAsked(q);
+    const bad = questionsBlock(given, known); if (bad) throw new SodError(bad);
+    const plan = questionsPlan(answersOf(q) ?? [], known.length, given.length, totalOf(q), asked); if (plan.refuse) throw new SodError(plan.refuse); const { all, total, change } = plan;
+    q.answers = withQuestions(answersOf(q) ?? [], known.length, given, total, libRefs()); q.questions = [...known, ...given]; q.prog = `0 / ${total}`; recount(q);
+    q.editors = Array.from(new Set([...(q.editors || []), getActor().name]));
+    if (given.length) wsLog("questionnaire.questions.added", `${q.name}: questions ${known.length + 1} to ${all} of ${total} added by ${getActor().name}${change ? `; ${change}` : ""}`, "Vendor");
+    else wsLog("questionnaire.total.changed", `${q.name}: ${change} by ${getActor().name}`, "Vendor");
+    return { added: given.length, total };
+  }, () => wsPost(`/ws/questionnaires/${encodeURIComponent(DATA.questionnaires[i]?.qid ?? "")}/questions`, { questions: given, ...(asked === undefined ? {} : { total: asked }) }));
+}
 export function advanceQuestionnaire(i: number) {
   return viaApi(() => {
     work("answering questions");
@@ -154,8 +240,10 @@ export function advanceQuestionnaire(i: number) {
     if (q.status === "Complete") throw new SodError("This questionnaire has already been sent.");
     if (stillPending(q.pendingSend)) throw new SodError("This questionnaire is awaiting review and cannot be edited.");
     const b = totalOf(q); const list = answersOf(q) ?? []; // the answers so far
-    const to = Math.min(b, list.length + 10);
-    while (list.length < to) list.push(draftFromLibrary(list.length + 1)); // drafts for the next ten questions
+    const why = draftBlock(q); if (why) throw new SodError(why);
+    if (list.length >= b) throw new SodError("Every question has a draft. Change any answer that needs it, then submit it for review.");
+    const to = Math.min(b, knownOf(q), list.length + 10); const lib = libRefs(); const asked = demoAsked(q);
+    while (list.length < to) { const q1 = asked[list.length]; list.push({ n: list.length + 1, q: q1, ...draftFor(q1, lib) }); } // drafts for the next ten questions
     recount(q); q.status = "In progress"; // never Complete by answering: sending needs the review (as on the server)
     const me = getActor().name; q.editors = Array.from(new Set([...(q.editors || []), me])); qid(q);
     return { q, a: splitProg(q.prog)[0], b };
@@ -163,7 +251,7 @@ export function advanceQuestionnaire(i: number) {
 }
 /** What one answer becomes: typed, a library answer, or N/A with a note saying why (item 10; the note may come later, but N/A without one
  *  counts as missing). */
-export type AnswerInput = { text: string } | { lib: number } | { na: true; note: string };
+export type AnswerInput = { text: string } | { lib: number } | /** a suggested library answer, accepted as it was read */ { libId: string; version: number } | { na: true; note: string };
 /** GAP-051: changes one answer, typed by the signed-in person (source: written by them) or taken from a library answer (its id and version).
  *  Item 10: or marks it N/A (the answer is then empty; the source is the person), refused for a mandatory question.
  *  Refused once sent or while the review is pending; the person becomes one of its editors, who can never review it. */
@@ -174,20 +262,22 @@ export function setAnswer(i: number, n: number, v: AnswerInput) {
     if (q.status === "Complete") throw new SodError("This questionnaire has already been sent.");
     if (stillPending(q.pendingSend)) throw new SodError("This questionnaire is awaiting review and cannot be edited.");
     const x = (answersOf(q) ?? []).find((y) => y.n === n); if (!x) throw new SodError("Answer not found.");
+    if (n > knownOf(q)) throw new SodError(needQuestions(knownOf(q), totalOf(q)));
     if ("na" in v) {
       if (x.mandatory) throw new SodError(MANDATORY_NA(n));
       const note = clampText(v.note, NA_NOTE_MAX);
-      x.a = ""; x.na = true; if (note) x.note = note; else delete x.note; x.source = { kind: "written", by: getActor().name }; x.verified = false;
-    } else if ("lib" in v) {
-      const lib = ANSWER_LIB[v.lib]; if (!lib) throw new SodError("Library answer not found.");
-      x.a = lib.a; x.source = { kind: "library", id: libId(v.lib), version: (lib as { version?: number }).version ?? 1, verified: !!lib.verified }; x.verified = !!lib.verified; delete x.na; delete x.note;
+      x.a = ""; x.na = true; if (note) x.note = note; else delete x.note; x.source = { kind: "written", by: getActor().name };
+    } else if ("lib" in v || "libId" in v) {
+      const lib = "lib" in v ? ANSWER_LIB[v.lib] : ANSWER_LIB.find((l) => idOf(l) === v.libId); if (!lib) throw new SodError("Library answer not found.");
+      const ref = refOf(lib); if ("libId" in v && v.version !== ref.version) throw new SodError(LIBRARY_CHANGED);
+      x.a = lib.a; x.source = librarySource(ref); delete x.na; delete x.note;
     } else {
       const t = clampText(v.text, 4000); if (!t) throw new SodError("Write the answer, or choose one from the library.");
-      x.a = t; x.source = { kind: "written", by: getActor().name }; x.verified = false; delete x.na; delete x.note;
+      x.a = t; x.source = { kind: "written", by: getActor().name }; delete x.na; delete x.note;
     }
-    x.at = Date.now(); q.editors = Array.from(new Set([...(q.editors || []), getActor().name])); recount(q);
+    delete x.suggest; x.at = Date.now(); q.editors = Array.from(new Set([...(q.editors || []), getActor().name])); recount(q);
     return { n };
-  }, () => wsPost<{ n: number }>(`/ws/questionnaires/${encodeURIComponent(DATA.questionnaires[i]?.qid ?? "")}/answers/${n}`, "na" in v ? { na: true, note: v.note } : "lib" in v ? { libraryId: ANSWER_LIB[v.lib]?.id ?? "" } : { a: v.text }));
+  }, () => wsPost<{ n: number }>(`/ws/questionnaires/${encodeURIComponent(DATA.questionnaires[i]?.qid ?? "")}/answers/${n}`, "na" in v ? { na: true, note: v.note } : "lib" in v ? { libraryId: ANSWER_LIB[v.lib]?.id ?? "" } : "libId" in v ? { libraryId: v.libId, version: v.version } : { a: v.text }));
 }
 /** Item 10: why the signed-in person cannot mark (or, with `unmark`, unmark) this questionnaire's questions as mandatory (null = may). Shared
  *  with the screen; the service and the server decide. */

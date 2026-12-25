@@ -44,7 +44,7 @@ export const TOURS: Tours = {
       { target: '[data-tour="trust-pub-access"]', title: "Your access", body: "Shows the documents shared with you. Each person accepts the NDA for themselves before opening documents under NDA. Subscribe to get a notice when a document is made public." },
       { target: '[data-tour="trust-pub-controls"]', title: "Control status", body: "The current status of the security control categories this company publishes." },
       { target: '[data-tour="trust-pub-docs"]', title: "Documents", body: "Public documents open with View. Documents under NDA are counted, not named: click Request and say why; the company decides which to share with you." },
-      { target: '[data-tour="trust-pub-ask"]', title: "Ask a question", body: "Answers come from the published FAQ and verified answers only. Anything else is sent to the security team. For anything binding, request documents under NDA." },
+      { target: '[data-tour="trust-pub-ask"]', title: "Ask a question", body: "Answers come from the published FAQ only. Anything else is sent to the security team. For anything binding, request documents under NDA." },
     ],
   },
   questionnaires: {
@@ -55,7 +55,7 @@ export const TOURS: Tours = {
       { target: '[data-tour="questionnaires-import"]', title: "Import a questionnaire", body: "Import questionnaire adds one a customer sent you. Open it and use Answer next 10 to draft answers from your library, each with its source." },
       { target: '#qBody .dt:has([aria-label="Questionnaires status"])', title: "Questionnaires in flight", body: "Submit for review opens once every question is answered or N/A with a note, and every mandatory question has a real answer. An admin or owner who did not work on it approves sending it." },
       { target: '[data-tour="questionnaires-add-answer"]', title: "Add an answer", body: "Add answer puts a reusable question and answer into the library." },
-      { target: '#qBody .dt:has([aria-label="Answer library status"])', title: "Answer library", body: "Click an answer to open it, then Edit or Verify. Verifying publishes it to your Trust Center, so an admin or owner who did not write or edit it verifies. An edit unverifies it." },
+      { target: '#qBody .dt:has([aria-label="Answer library status"])', title: "Answer library", body: "Click an answer to open it, then Edit or Verify. An admin or owner who did not write or edit it verifies it. It stays internal until a second one approves making it public. An edit unverifies it." },
       { target: '[data-tour="questionnaires-upload"]', title: "Upload a document", body: "Add the policies and reports you quote from to the knowledge base." },
       { target: '[data-tour="questionnaires-views"]', title: "Three views", body: "Switch between In flight, Answer library and Knowledge base, the documents you quote from." },
       { target: '[data-tour="questionnaires-portal"]', title: "Your questionnaire", body: "A customer sent you this questionnaire to answer. The header shows who it is from and how many questions you have answered." },

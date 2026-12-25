@@ -7,7 +7,7 @@ import { DATA } from "@/lib/data";
 import { getMe, wsLog } from "@/lib/audit";
 import { bumpData, useData } from "@/lib/store";
 import { clampText } from "@/lib/security";
-import { TRUST, TRUST_FAQ, TRUST_SUBPROC, TRUST_UPDATES } from "@/lib/trustData";
+import { TRUST, TRUST_SUBPROC, TRUST_UPDATES } from "@/lib/trustData";
 import { ndaCountText, visibleDocs } from "@/lib/trustSections";
 import * as svc from "@/features/trust/services/trust";
 import { NdaAcceptForm, RequestAccessForm, SubscribeForm } from "./TrustModals";
@@ -30,7 +30,7 @@ export default function TrustPublic({ L, manage, back }: { L: LayerApi; manage: 
   const pub = useSyncExternalStore(g4Meta.subscribe, () => g4Meta.get().trustPublic, () => g4Meta.get().trustPublic);
   /* production: the company's own name, control status and access from the server; the demonstration's fixed texts otherwise */
   const company = API_ON ? pub?.company || "Trust Center" : "Northwind Payments";
-  const show = TRUST.sections;
+  const show = TRUST.sections; const faq = svc.faqEntries();
   const ctrls: [string, string][] = API_ON ? pub?.controls ?? [] : LIVE_CTRLS;
   const acct = API_ON ? pub?.account ?? null : null;
   // production: the documents the server shows this person; the demonstration: public ones, and documents under NDA only counted
@@ -117,11 +117,11 @@ export default function TrustPublic({ L, manage, back }: { L: LayerApi; manage: 
           </div></div></div> : null}
         </div> : null}
         {show.faq ? <div className="card" style={{ marginBottom: 14 }}><div className="c-head"><h2>Frequently asked questions</h2></div><div className="c-body">
-          {!TRUST_FAQ.length ? <Empty compact icon="message" title="No answers published yet" /> : null}
-          {TRUST_FAQ.map((f, i) => <details key={i} style={{ marginBottom: 8 }}><summary style={{ cursor: "pointer", fontWeight: 500 }}>{f.q}</summary><p className="field help" style={{ margin: "6px 0 0" }}>{f.a}</p></details>)}
+          {!faq.length ? <Empty compact icon="message" title="No answers published yet">{manage ? "Make a verified answer public from Questionnaires, Answer library." : null}</Empty> : null}
+          {faq.map((f, i) => <details key={i} style={{ marginBottom: 8 }}><summary style={{ cursor: "pointer", fontWeight: 500 }}>{f.q}</summary><p className="field help" style={{ margin: "6px 0 0" }}>{f.a}</p></details>)}
         </div></div> : null}
         <div className="card" data-tour="trust-pub-ask"><div className="c-head"><h2>Ask a question</h2></div><div className="c-body">
-          {TRUST.chatbot ? <p className="field help" style={{ margin: "0 0 8px" }}>Answered instantly from our published FAQ and verified answer library. Anything it can’t answer is sent to the security team.</p> : null}
+          {TRUST.chatbot ? <p className="field help" style={{ margin: "0 0 8px" }}>Answered instantly from our published FAQ. Anything it can’t answer is sent to the security team.</p> : null}
           <div className="field"><label htmlFor="tq">Your question</label><textarea className="input" id="tq" rows={2} maxLength={1000} style={{ resize: "vertical" }} placeholder="Ask about our security posture…" value={q} onChange={(e) => { setQ(e.target.value); setQErr(""); }} aria-invalid={!!qErr} aria-describedby={qErr ? "tq-err" : undefined} />{qErr ? <FormMessage id="tq-err">{qErr}</FormMessage> : null}</div>
           <button className="btn btn-primary sm" onClick={ask}><Icon name="assistant" />{TRUST.chatbot ? "Ask the assistant" : "Ask"}</button>
           <div id="tq-ans" style={{ marginTop: 12 }} aria-live="polite">

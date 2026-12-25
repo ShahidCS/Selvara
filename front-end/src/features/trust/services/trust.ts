@@ -14,6 +14,7 @@ import { clampText, isEmail } from "@/lib/security";
 import { ANSWER_LIB, TRUST, TRUST_FAQ, viewersOf, type TrustViewer } from "@/lib/trustData";
 import { isNdaDoc, NDA_DOCS, sectionLabel, statedIdentity, type TrustSection } from "@/lib/trustSections";
 import { apiFetch, viaApi } from "@/services/http";
+import { isPublicAnswer } from "@/lib/answerLibrary";
 import { notifyDemo } from "@/lib/demoNotices";
 import { API_ON } from "@/lib/rbac";
 import { wsPost, wsUpload } from "@/services/ws";
@@ -21,11 +22,13 @@ import { wsPost, wsUpload } from "@/services/ws";
 const enc = encodeURIComponent;
 const today = () => nowStamp().slice(0, 10);
 
-/** source trustBotAnswer: best keyword overlap among verified library answers + FAQ; null when nothing scores. Pure text matching, no generation. */
+/** BP-039: what the public page's FAQ holds: its own entries and the library answers made public (production: the server sends the list). */
+export const faqEntries = (): { q: string; a: string }[] => (API_ON ? TRUST_FAQ : [...TRUST_FAQ, ...ANSWER_LIB.filter(isPublicAnswer).map((a) => ({ q: a.q, a: a.a }))]);
+/** source trustBotAnswer: best keyword overlap among the public FAQ, none while that section is hidden; null when nothing scores. Pure text matching, no generation. */
 export function botAnswer(q: string): string | null {
   const ql = q.toLowerCase();
   let best: { a: string } | null = null, bestScore = 0;
-  const pool = ANSWER_LIB.filter((a) => a.verified).concat(TRUST_FAQ.map((f) => ({ q: f.q, a: f.a, verified: true, uses: 0 })));
+  const pool = TRUST.sections.faq ? faqEntries() : [];
   pool.forEach((a) => {
     const words = a.q.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length > 3);
     const score = words.filter((w) => ql.includes(w)).length;

@@ -11,7 +11,7 @@ import type { Control } from "./assurance";
 import type { Evidence } from "./evidence";
 import type { VendorRequest } from "./insight";
 import type { Issue } from "./issues";
-import type { Questionnaire } from "./questionnaires";
+import type { Answer, Questionnaire } from "./questionnaires";
 import type { Risk } from "./risk";
 import type { WsTx } from "./store";
 import { ndaCurrent, type Resource, type Settings } from "./trust";
@@ -85,6 +85,11 @@ async function factsOf(t: WsTx, a: ApprovalRow): Promise<{ facts: RequestFact[];
     case "q.send": {
       const q = await record<Questionnaire>("questionnaire", p.qid); if (!q) return { facts: [] };
       return { facts: [...fact("Questionnaire", q.name), ...fact("Author", q.author), ...(q.answers ?? []).flatMap((x) => fact(`${x.n}. ${x.q}`, x.na ? `Not applicable: ${x.note ?? ""}` : x.a))] };
+    }
+    case "q.publish": { // BP-039: every answer in full, as visitors would read it
+      const ids = (Array.isArray(p.answers) ? p.answers : []).map((x) => s((x as { id?: unknown })?.id));
+      const xs = (await t.getMany<Answer>("answer", ids)).map((x) => x.data);
+      return { facts: [...fact("Shown to", "Everyone, on the public Trust Center page and in its chatbot"), ...xs.flatMap((x) => fact(x.q, x.a))] };
     }
     default: return { facts: [] };
   }

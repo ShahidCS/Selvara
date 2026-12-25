@@ -87,7 +87,7 @@ export const VARIANTS: Record<string, TourVariant> = {
       { target: '[data-tour="trust-pub-access"]', title: "Your access", body: "In production this shows the documents shared with you, your NDA status and your requests. You accept the NDA yourself before opening documents under NDA. Subscribe to get a notice when a document is made public." },
       { target: '[data-tour="trust-pub-controls"]', title: "Control status", body: "The current status of the security control categories the company publishes." },
       { target: '[data-tour="trust-pub-docs"]', title: "Documents", body: "Public documents open with View. For documents under NDA, click Request and give a reason of at least 10 characters; you can have one request pending. The company decides which documents to share with you." },
-      { target: '[data-tour="trust-pub-ask"]', title: "Ask a question", body: "Answers come from the published FAQ and verified answers only. Anything else is sent to the security team. For anything binding, request documents under NDA." },
+      { target: '[data-tour="trust-pub-ask"]', title: "Ask a question", body: "Answers come from the published FAQ only. Anything else is sent to the security team. For anything binding, request documents under NDA." },
       { title: "Good to know", body: "Sub-processors, updates and the FAQ appear when the company publishes them. You cannot change this page: the company's admins and owners manage it." },
     ],
   },
