@@ -4,8 +4,8 @@
      Dependabot). Set MAIL_PROVIDER, MAIL_API_KEY and MAIL_FROM (an address on a domain with SPF, DKIM and DMARC) in Vercel.
    - Messages carry a title, a short sentence and a link, never record detail beyond that (SOD_MATRIX section 10) and never a secret other
      than a one-time code sent to its own owner.
-   - At most 10 messages an hour to one address. A failure never blocks the change that asked for the message: it is recorded and the screen
-     falls back to showing the link.
+   - At most 10 messages to one address in an hour that starts with the first, counted atomically (emails are sent several at once).
+     A failure never blocks the change that asked for the message: it is recorded and the screen falls back to showing the link.
    - The audit log records the template and a masked address, never the message.
    - One exception to "a title, a sentence and a link": the signed audit checkpoint (LOG-05, checkpoint.ts) goes to the platform's own
      AUDIT_CHECKPOINT_EMAIL with the signed JSON in the body, so a copy is kept outside Selvara. It holds chain heads (company codes, entry
@@ -172,10 +172,8 @@ export async function sendMail(d: Deps, to: string, m: Template, log: { tenantId
   const mailer = mailerOf(d); if (!mailer) return { sent: false, reason: "not configured" };
   const addr = to.trim().toLowerCase(); if (!isMailable(addr)) return { sent: false, reason: "invalid address" };
   const key = createHash("sha256").update(addr).digest("hex").slice(0, 32); const now = d.now();
-  const recent = ((await d.store.kvGet<number[]>("mailrate", key)) ?? []).filter((t) => now - t < HOUR);
   const record = (action: string, extra = "") => d.store.audit({ at: now, actor: log.actor, actorId: null, tenantId: log.tenantId, action, target: `${m.t} to ${maskEmail(addr)}${extra}`, cat: "Email", space: log.tenantId ? "ws" : "admin", ip: log.ip });
-  if (recent.length >= RATE) { await record("email.rate_limited"); return { sent: false, reason: "rate limited" }; }
-  await d.store.kvSet("mailrate", key, [...recent, now], HOUR);
+  if ((await d.store.hit("mail-rate", key, HOUR)) > RATE) { await record("email.rate_limited"); return { sent: false, reason: "rate limited" }; }
   try { await mailer.send(compose(addr, m)); await record("email.sent"); return { sent: true }; }
   catch { await record("email.failed", ` (${mailer.provider})`); return { sent: false, reason: "failed" }; }
 }

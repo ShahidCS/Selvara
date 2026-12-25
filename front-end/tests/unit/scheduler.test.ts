@@ -180,7 +180,7 @@ describe("one time limit for the whole run", () => {
   afterEach(() => { vi.restoreAllMocks(); vi.useRealTimers(); });
 
   it("starts no company after it, says how many are left, and is recorded and told as not complete", async () => {
-    const { seen } = slow(RUN_MS * 0.45); const ran = daily(); const out = await run(); // two finish; the third is cut after its first job
+    const { seen } = slow(RUN_MS * 0.44); const ran = daily(); const out = await run(); // two finish; the third is cut after its first job
     expect(seen).toEqual(all.slice(0, 3)); expect(ran).toEqual(all.slice(0, 2)); expect(out).toMatchObject({ companies: 4, left: 2 });
     expect((await d.plat.lastRuns()).last).toMatchObject({ left: 2, place: { after: { companies: all[1] }, daily: all.slice(2) } });
     const view = await jobsView(d); expect(view.status).toBe("failed"); expect(view.left).toContainEqual({ name: "Companies", left: 2 });
@@ -189,6 +189,7 @@ describe("one time limit for the whole run", () => {
     expect(texts()).toEqual([expect.stringContaining("ran out of time before 2 companies (the next run starts there)")]);
     expect(sent).toHaveLength(1); expect(sent[0].text).toContain("ran out of time before 2 companies");
     expect(out.jobs["audit-chain-check"].failed).toBe(1); // no time remained for it: it is not silently skipped
+    expect((await d.plat.lastRuns()).last!.place!.after["audit-chain-check"]).toBe("");
     for (const id of all) expect(JSON.stringify([out, view, sent, texts(), store.auditLog.filter((e) => e.action.startsWith("system.job"))])).not.toContain(id);
   });
   it("only companies left, no failed job: still told", async () => {
@@ -197,14 +198,14 @@ describe("one time limit for the whole run", () => {
     expect(texts()).toEqual(["The scheduled run of 2027-01-15 05:07 UTC ran out of time before 1 company (the next run starts there)."]); expect(sent[0].subject).toBe("Selvara: the scheduled run did not finish");
   });
   it("the next hourly run starts with the ones left over and runs their daily jobs, and only theirs", async () => {
-    const first = slow(RUN_MS * 0.45); await run(); first.back();
+    const first = slow(RUN_MS * 0.44); await run(); first.back();
     clock += HOUR; ms = 0; const next = slow(0); const ran = daily(); const out = await run();
     expect(next.seen).toEqual([all[2], all[3], all[0], all[1]]); expect(ran).toEqual(all.slice(2)); expect(out.left).toBeUndefined();
     expect((await d.plat.lastRuns()).last).not.toHaveProperty("place"); expect((await jobsView(d)).status).toBe("failed"); // the daily run itself was not complete
     clock += HOUR; ran.length = 0; await run(); expect(ran).toEqual([]); // nothing is owed any more
   });
   it("on a daily schedule the next day starts there too, so every company gets its turn", async () => {
-    const ran = daily(); const got: string[][] = []; slow(RUN_MS * 0.45);
+    const ran = daily(); const got: string[][] = []; slow(RUN_MS * 0.44);
     for (let i = 0; i < 2; i++) { ms = 0; ran.length = 0; await run(); got.push([...ran]); clock += DAY; }
     expect(got).toEqual([all.slice(0, 2), all.slice(2)]);
   });
@@ -230,6 +231,46 @@ describe("one time limit for the whole run", () => {
   it("the audit chain check runs after the companies", async () => {
     const order: string[] = []; const { seen } = slow(0); const due = d.plat.auditChainDue.bind(d.plat); d.plat.auditChainDue = async () => { order.push(`after ${seen.length}`); return due(); };
     await run(); expect(order[0]).toBe("after 4");
+  });
+  /** How often a chain check looked at a chain, and after how many companies the check began. */
+  const steps = (seen: string[]) => { const s = { n: 0, after: [] as number[] }; const step = d.plat.auditChainStep.bind(d.plat); const due = d.plat.auditChainDue.bind(d.plat);
+    d.plat.auditChainStep = async (...a) => { s.n++; return step(...a); }; d.plat.auditChainDue = async () => { s.after.push(seen.length); return due(); }; return s; };
+  it("an audit chain check without time is owed: the next hourly run does it first, once", async () => {
+    const { seen, back } = slow(RUN_MS * 2); const s = steps(seen);
+    await store.audit({ at: clock, actor: "System", actorId: null, tenantId: null, action: "test.entry", target: "synthetic", cat: "System", space: "admin", ip: "system" }); // a chain to check
+    expect((await run()).jobs["audit-chain-check"]).toEqual({ done: 0, failed: 1, left: 1 }); expect(s.n).toBe(0); back();
+    clock += HOUR; ms = 0; seen.length = 0; const out = await run(); expect(s.n).toBeGreaterThan(0); expect(s.after).toEqual([1, 0]); expect(out.jobs["audit-chain-check"]).toMatchObject({ failed: 0 });
+    clock += HOUR; ms = 0; expect((await run()).jobs).not.toHaveProperty("audit-chain-check");
+  });
+  it("one that did not finish is owed too", async () => {
+    const step = d.plat.auditChainStep.bind(d.plat); d.plat.auditChainStep = async (...a) => { const end = Date.now() + 3; while (Date.now() < end); return { ...(await step(...a)), done: false }; };
+    slow(RUN_MS * 0.2199); const out = await run(); expect(out.jobs["audit-chain-check"].left).toBeGreaterThan(0); // the time kept for it remains
+    clock += HOUR; d.plat.auditChainStep = step; ms = 0; expect((await run()).jobs["audit-chain-check"]).not.toHaveProperty("left");
+  }, 20_000);
+  it("on a daily schedule whose runs are always full, the chains are checked: in the time kept for them, or first the day after", async () => {
+    const { seen } = slow(RUN_MS * 0.1); const s = steps(seen); for (const n of ["five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"]) dir.addCompany(`${n}-eu`, `Company ${n}`);
+    const got: number[] = []; for (let i = 0; i < 3; i++) { ms = 0; s.n = 0; const out = await run(); expect(out.left).toBeGreaterThan(0); got.push(s.n); clock += DAY; }
+    expect(got.every((n) => n > 0)).toBe(true);
+    d.dir.governanceOf = async () => { ms += RUN_MS * 2; throw new Error("synthetic"); }; got.length = 0; // each run overruns even that
+    for (let i = 0; i < 4; i++) { ms = 0; s.n = 0; await run(); got.push(s.n); clock += DAY; }
+    expect(got.map((n) => n > 0)).toEqual([false, true, false, true]);
+  });
+  it("the jobs with their own list of companies share their third: the first using its share every run never starves the others", async () => {
+    const seen: Record<string, Set<string>> = { evidence: new Set(), domains: new Set(), saml: new Set() };
+    const job = JOBS.find((j) => j.id === "evidence-request-reminders")!; const saml = JOBS.find((j) => j.id === "saml-certificate-expiry")!;
+    const visit = (k: string) => async (_: Deps, turns: Turns) => { for (const id of turns.of(all)) { seen[k].add(id); ms += 4000; } return { done: 0, failed: 0 }; };
+    vi.spyOn(job, "all").mockImplementation(visit("evidence")); vi.spyOn(saml, "all").mockImplementation(visit("saml"));
+    d.dir.domains = async (t) => { seen.domains.add(t); ms += 4000; return []; };
+    for (let i = 0; i < 4; i++) { ms = 0; await run(); clock += DAY; }
+    expect(Object.values(seen).map((s) => s.size)).toEqual([4, 4, 4]);
+  });
+  it("emails sent several at once still count one by one: at most 10 an hour to one address", async () => {
+    for (let i = 0; i < 30; i++) await put("evidence-request", `ER-${i}`, { id: `ER-${i}`, title: `Synthetic request ${i}`, status: "Open", controlId: "", requesterId: ids.admin, assigneeId: ids.member, assignee: "Eve Member", due: "2027-01-14", dueAt: T0 - DAY, notified: {}, events: [], coRequesters: [], submissions: [], drafts: [] });
+    d.plat.evidenceRequestTenants = async () => [ACME]; const to: string[] = []; d.mail!.send = async (m) => { await new Promise((r) => setTimeout(r, 1)); to.push(m.to); }; for (const k of ["kvGet", "kvSet", "hit"] as const) { const real = (store[k] as (...a: unknown[]) => Promise<unknown>).bind(store); (store as unknown as Record<string, unknown>)[k] = async (...a: unknown[]) => { await new Promise((r) => setTimeout(r, 1)); return real(...a); }; }
+    await runTick(d, ["evidence-request-reminders"]); expect(to).toEqual(Array(10).fill("ada@acme.example.test")); expect(actions("email.rate_limited")).toHaveLength(20);
+    clock += HOUR; to.length = 0;
+    await put("evidence-request", "ER-X", { id: "ER-X", title: "Synthetic request X", status: "Open", controlId: "", requesterId: ids.admin, assigneeId: ids.member, assignee: "Eve Member", due: "2027-01-14", dueAt: T0 - DAY, notified: {}, events: [], coRequesters: [], submissions: [], drafts: [] });
+    await runTick(d, ["evidence-request-reminders"]); expect(to).toHaveLength(1);
   });
   it("an email service that does not answer holds up neither the record nor the end of the run", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] }); d.mail = { provider: "resend", from: "x@example.test", send: () => new Promise(() => {}) }; d.dir.governanceOf = async () => { throw new Error("synthetic"); };

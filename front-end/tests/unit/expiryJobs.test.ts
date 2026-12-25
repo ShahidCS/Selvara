@@ -118,6 +118,14 @@ describe("Trust Center grants (job 19)", () => {
     expect(sent.map((m) => m.subject)[1]).toContain("Trust Center access ended");
     expect(actions("trust.access.expired")[0].target).not.toContain("pat@"); // the address is masked in the log
   });
+  it("many ends on one day: every access ends at once, one run sends a limited number of the emails, later runs the rest, none twice", async () => {
+    const n = MAILS_MAX + 5; type P = { access: string[]; endUntold?: number }; const people = async () => (await get<{ people: P[] }>("trust-account", "TA-1"))!.data.people;
+    await put("trust-account", "TA-1", { id: "TA-1", company: "Initech", domain: "initech.example.test", nda: "", viewers: [], access: ["TR-D1"], status: "Active", people: Array.from({ length: n }, (_, i) => ({ key: `e:${i}`, email: `v${i}@initech.example.test`, access: ["TR-D1"], until: T0 - 1 })) });
+    await runTick(d, ["trust-grant-expiry"]); expect(sent).toHaveLength(MAILS_MAX); expect((await people()).every((p) => !p.access.length)).toBe(true);
+    await d.ws.tx(sys(), clock, async (t) => { const r = (await t.get<{ people: P[] }>("trust-account", "TA-1"))!; r.data.people[n - 1].access = ["TR-D1"]; Object.assign(r.data.people[n - 1], { until: T0 + 90 * DAY }); await t.update("trust-account", "TA-1", r.data, r.version); }); // given access again before the email went
+    await runTick(d, ["trust-grant-expiry"]); await runTick(d, ["trust-grant-expiry"]);
+    expect(sent).toHaveLength(n - 1); expect(new Set(sent.map((m) => m.to)).size).toBe(n - 1); expect((await people()).every((p) => p.endUntold === undefined)).toBe(true); expect(actions("trust.access.expired")).toHaveLength(n);
+  });
   it("dates a grant from before this phase without ending it", async () => {
     await account(); await runTick(d, ["trust-grant-expiry"]);
     expect((await get<{ people: { until: number; access: string[] }[] }>("trust-account", "TA-1"))!.data.people[0]).toMatchObject({ until: T0 + 90 * DAY, access: ["TR-D1"] });

@@ -6,6 +6,7 @@ export interface JobCount { done: number; failed: number; /** BP-032: what a job
 export interface SchedulerRun { at: number; finishedAt: number; companies: number; daily?: boolean; jobs: Record<string, JobCount>;
   /** The companies it had no time to finish (missing: none), and where the next run goes on. */ left?: number; place?: RunPlace }
 /** `after`: the company finished last, per job that keeps its own list and for the companies' jobs (COMPANIES); one that finished has none.
+ *  The audit chain check, when it did not finish or had no time, is there with "" (it keeps its own place).
  *  `daily`: the companies whose daily jobs are still to run, in the next run whatever its hour. */
 export interface RunPlace { after: Record<string, string>; daily: string[] }
 export const COMPANIES = "companies";

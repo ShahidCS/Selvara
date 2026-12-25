@@ -1,7 +1,8 @@
 /* Server-only. The daily check of the audit chains (gap BP-032; CONTROLS LOG-05 and LOG-14; migration 0048), as scheduled jobs 26 and 27.
    - Every chain (the platform's and each company's) is verified every day from the entry verified last, and in full once a week. The work is
      done in steps of STEP entries, each its own statement, and stops at BUDGET_MS: what is left goes on with the next run, the chains that
-     waited longest first, and the run says how many were left. A run with no time left for it at all is a failed job.
+     waited longest first, and the run says how many were left. A run with no time left for it at all is a failed job. After either, the next run in any hour does
+     it before the companies' jobs (scheduler.ts).
    - The chains are then compared with the newest signed checkpoint of an earlier day (checkpoint.ts), whose signature is checked first: a
      database owner who rewrites a chain and its head together cannot make it agree with that.
    - A broken chain is a failed job on every run (every super admin is told: scheduler.ts tellFailed), until two elevated super admins record
@@ -27,7 +28,7 @@ export const CHAIN_CLEAR_KIND = "platform-audit-chain-clear";
 const DAY = 86_400_000;
 /** Entries one step verifies: well inside the database's 8 second limit for a statement. */
 export const STEP = 2000;
-/** The time one run may start steps for, when the companies' jobs left that much (scheduler.ts runs this check last). */
+/** The time one run may start steps for, when the companies' jobs left that much (scheduler.ts runs this check last, or first when it is owed). */
 export const BUDGET_MS = 10_000;
 /** The whole chain is verified again this long after the last full check (a little under 7 days, so a daily run at the same hour is weekly). */
 export const FULL_EVERY_MS = 7 * DAY - 2 * 3600_000;

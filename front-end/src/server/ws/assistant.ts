@@ -109,7 +109,7 @@ const CONTACT_SCAN = 2000;
 async function heldNames(d: Deps, me: Actor, members?: readonly Member[]): Promise<string[]> {
   return [...(members ?? (await currentMembers(d, me)).map(asMember)).map((m) => m.name), ...(await d.dir.leavers(me.tenantId, me.id)).names];
 }
-/** Names of the people the company holds (heldNames, contractors and their sponsors, contractors who left as far as they are kept, vendor
+/** Names of the people the company holds (heldNames, contractors and their sponsors, contractors who left only when an address that spells the name out or an unfinished offboarding is kept, vendor
  *  questionnaire contacts, and the Trust Center visitors it gave access: the name they stated and the one their address spells out): a name in a request is personal data. Paging:
  *  every contractor, a batch at a time (never the oldest 5,000 of a list); more than the scan's maximum, or more names than the matcher holds
  *  (NAMES_MAX, lib/pii.ts), refuses the request (WsTooLarge) rather than send a name unchecked. Contacts held by address only give the name

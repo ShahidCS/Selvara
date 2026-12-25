@@ -18,7 +18,9 @@
    - One time limit for the whole run (runTime.ts RUN_MS, 45 of the function's 60 seconds). After it no company is started; the next run, in
      any hour, starts with the company after the last one finished and runs the daily jobs the ones left over still miss. The companies left
      are counted in the run, which is then failed: told and shown as one with a failed job. The jobs that keep their own list of companies
-     run first, in a third of the time; the audit chain check runs last, in what remains. A job's emails have a time limit of their own.
+     run first, in a third of the time, each with its share of it. The audit chain check runs last, in what remains (CHECK_MS is kept for
+     it); one that did not finish, or had no time, is owed: the next run, in any hour, does it before the companies. A job's emails have a
+     time limit of their own.
    - Jobs that need data Selvara does not hold yet (KRIs) are listed with `ready: false` and run nothing. Jobs 1 and 3
      (control test due, evidence validity) run since phase 4c (server/controlJobs.ts). */
 import { auditChainCheck, auditCheckpointJob, BUDGET_MS } from "./auditChainJob";
@@ -70,7 +72,8 @@ export interface Job {
   /** Why the job runs nothing yet, or what it leaves to later work. */ note?: string;
   /** One company, in one unit of work; returns how many things it recorded or sent. */ company?: (t: WsTx, c: JobCtx) => Promise<number>;
   /** Every company at once (a job that keeps its own list of companies): one company's error never stops the rest, so it is counted here. `turns`: the run's time and its place. */ all?: (d: Deps, turns: Turns) => Promise<JobCount>;
-  /** Runs after the companies, with the time that remains. */ last?: true;
+  /** Runs after the companies, with the time that remains; before them when the last run did not finish it. */ last?: true;
+  /** An `all` job that goes through no companies: it takes no share of the time of those that do. */ noShare?: true;
 }
 
 
@@ -214,7 +217,7 @@ export const JOBS: Job[] = [
   { n: 25, id: "contractor-ends", name: "Contractor end dates", cadence: "daily", ready: true, note: "Tells the sponsor 14 days before and on the day; flags one still active after it.", company: contractorEnds },
   /* BP-032: the audit chains (server/auditChainJob.ts) */
   { n: 26, id: "audit-chain-check", name: "Audit chain check", cadence: "daily", ready: true, note: "Each chain from the entry verified last, and in full every week; compared with the previous signed checkpoint.", last: true, all: (d, turns) => auditChainCheck(d, { budgetMs: Math.min(BUDGET_MS, turns.time()) }) },
-  { n: 27, id: "audit-checkpoint", name: "Signed audit checkpoint", cadence: "daily", ready: true, note: "Production only: fails on a day without a signed checkpoint.", all: (d) => auditCheckpointJob(d) },
+  { n: 27, id: "audit-checkpoint", name: "Signed audit checkpoint", cadence: "daily", ready: true, note: "Production only: fails on a day without a signed checkpoint.", noShare: true, all: (d) => auditCheckpointJob(d) },
 ];
 
 /** Whether the job runs in the tick at `at`: hourly ones every tick, daily ones in the tick of DAILY_HOUR_UTC. */
@@ -222,6 +225,8 @@ export const dueAt = (j: Job, at: number) => j.ready && (j.cadence === "hourly" 
 
 export interface TickResult { at: number; companies: number; jobs: Record<string, JobCount>; /** The companies it had no time to finish (missing: none). */ left?: number }
 
+/** The time kept from the companies for the audit chain check, in a run that has it after them. */
+export const CHECK_MS = 5_000;
 /** One tick: the due jobs for every active company, and the ones the last run had no time for. `only`: the tests' choice of jobs (the route
  *  never passes it, nor `clock`). */
 export async function runTick(d: Deps, only?: string[], clock: () => number = Date.now): Promise<TickResult> {
@@ -237,15 +242,24 @@ export async function runTick(d: Deps, only?: string[], clock: () => number = Da
     try {
       out.jobs[j.id] = await j.all!(d, turns);
       if (turns.left.length) { out.jobs[j.id].left = turns.left.length; next.after[j.id] = turns.place; for (const id of turns.left) left.add(id); }
+      else if (j.last && out.jobs[j.id].left) next.after[j.id] = ""; // owed; it keeps its own place
     } catch (e) { out.jobs[j.id].failed++; if (j.id in place.after) next.after[j.id] = place.after[j.id]; logFailure(`cron/tick (${j.id})`, e); }
   };
-  for (const j of due.filter((x) => x.all && !x.last)) await every(j, new Turns(() => time() - (RUN_MS * 2) / 3, place.after[j.id]));
+  // each gets an equal share of what is left of the third, so one that always uses its share up never starves the next
+  const own = due.filter((x) => x.all && !x.last);
+  for (const [i, j] of own.entries()) {
+    const now = time(); const share = Math.max(0, now - (RUN_MS * 2) / 3) / Math.max(1, own.slice(i).filter((x) => !x.noShare).length);
+    await every(j, new Turns(() => time() - now + share, place.after[j.id]));
+  }
+  const checks = due.filter((x) => x.last); const isOwed = (j: Job) => j.id in place.after;
+  for (const j of checks.filter(isOwed)) await every(j, new Turns(time));
+  const kept = checks.every(isOwed) ? 0 : CHECK_MS;
   const perCompany = due.filter((x) => x.company);
   if (perCompany.length) {
     let tenants: string[] | null = null;
     try { tenants = await d.plat.schedulerTenants(); } // without the list no company's job can run: each one failed, and the run is still recorded and told
     catch (e) { for (const j of perCompany) out.jobs[j.id].failed++; Object.assign(next, { after: { ...place.after, ...next.after }, daily: place.daily }); logFailure("cron/tick (companies)", e); }
-    const turns = new Turns(time, place.after[COMPANIES]);
+    const turns = new Turns(() => time() - kept, place.after[COMPANIES]);
     if (tenants) {
       out.companies = tenants.length; await companiesJobs(d, out, perCompany, turns, tenants, (j, id) => isDue(j) || lost || owed.has(id));
       if (turns.left.length) {
@@ -254,7 +268,7 @@ export async function runTick(d: Deps, only?: string[], clock: () => number = Da
       }
     }
   }
-  for (const j of due.filter((x) => x.last)) await every(j, new Turns(time));
+  for (const j of checks.filter((x) => !isOwed(x))) await every(j, new Turns(time));
   if (left.size) out.left = left.size;
   const cut = out.left ? `; no time for ${out.left} compan${out.left === 1 ? "y" : "ies"}, the next run starts there` : "";
   const summary = Object.entries(out.jobs).map(([k, v]) => `${k} ${v.done}${v.failed ? ` (${v.failed} failed)` : ""}${v.left ? ` (${v.left} left to the next run)` : ""}`).join("; ");

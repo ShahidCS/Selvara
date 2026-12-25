@@ -35,7 +35,8 @@ export interface ExpiryCtx {
   /** Work for after the unit of work committed that is always done (ending a membership). */ after: ((d: Deps) => Promise<void>)[];
   /** Its emails, sent then too, for a limited time (`ms`, server/runTime.ts); one not sent in it is a failure of the job. */ mails: ((d: Deps, ms: number) => Promise<unknown>)[];
 }
-/** The emails one job asks for in one company in one run: what is left is not stamped as sent, so the next run sends it. */
+/** The emails one job asks for in one company in one run: what is left is not stamped as sent, so the next run sends it. Nothing
+ *  waits for its email to end: a Trust Center access ends at once, and `endUntold` keeps the email for a later run. */
 export const MAILS_MAX = 50;
 const day = (ms: number) => isoDayOf(ms);
 const mail = (c: ExpiryCtx, to: string, m: Template) => c.mails.push((d) => sendMail(d, to, m, { tenantId: c.tenantId, actor: "System", ip: "system" }));
@@ -172,12 +173,15 @@ export async function trustGrantExpiry(t: WsTx, c: ExpiryCtx): Promise<number> {
   for (const rec of accounts) {
     const a = rec.data; if (a.status !== "Active" || !Array.isArray(a.people)) continue; let changed = false;
     for (const p of a.people) {
-      if (!personAccess(p).length) continue;
+      const again = personAccess(p).length > 0;
+      if (p.endUntold !== undefined && (again || c.mails.length < MAILS_MAX)) { if (!again) { await tell(p.key, p.email, "ended", p.endUntold); n++; } delete p.endUntold; changed = true; } // access given again since: nothing to tell
+      if (!again) continue;
       if (p.until === undefined) { p.until = t.now + Math.max(days, WARN_DAYS.trust) * DAY; changed = true; await t.audit("trust.access.expiry.set", `${a.company}: ${maskEmail(p.email)} keeps their documents until ${day(p.until)}`, "Policy", true); n++; }
       else if (p.until <= t.now) {
         const until = p.until; p.access = []; delete p.warnedFor; changed = true;
         await t.audit("trust.access.expired", `${a.company}: ${maskEmail(p.email)}'s documents under NDA ended on ${day(until)}`, "Policy", true);
-        await tell(p.key, p.email, "ended", until); n++;
+        if (p.key.startsWith("u:") || c.mails.length < MAILS_MAX) await tell(p.key, p.email, "ended", until); else p.endUntold = until;
+        n++;
       } else if (p.until - t.now <= WARN_DAYS.trust * DAY && p.warnedFor !== p.until && c.mails.length < MAILS_MAX) {
         p.warnedFor = p.until; changed = true; await tell(p.key, p.email, "warning", p.until); n++;
       }

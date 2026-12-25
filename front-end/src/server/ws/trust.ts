@@ -64,7 +64,7 @@ export interface Resource { id: string; name: string; access: "Public" | "On req
  *  and email only. `nda`: when and by whom this viewer accepted the NDA. */
 export interface Person { key: string; email: string; nda?: NdaAcceptance; /** GAP-061: the document ids granted to this person */ access?: string[];
   /** Phase 3a: when this person's grant ends (UTC ms; trust.grantDays from the latest approval). Missing on a grant from before: no end until
-   *  the scheduler (job 19) gives it one. */ until?: number; /** the warning email was sent for this `until` */ warnedFor?: number;
+   *  the scheduler (job 19) gives it one. */ until?: number; /** the warning email was sent for this `until` */ warnedFor?: number; /** when their access ended, while the email that says so waits for a later run (server/expiryJobs.ts MAILS_MAX) */ endUntold?: number;
   /** BP-038: what the person said about themselves in the approved request (missing on one from before). */ stated?: StatedIdentity;
   /** BP-035: the NDA version they were emailed about, to accept again */ ndaTold?: number }
 /** Phase 3b: the file types a Regulated company's Trust Center documents may be (each is stamped when served). */
