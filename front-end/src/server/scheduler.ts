@@ -17,6 +17,7 @@
      with the daily jobs is under 26 hours old and neither run had a failed job (lib/schedulerRun.ts), else 503.
    - Jobs that need data Selvara does not hold yet (KRIs) are listed with `ready: false` and run nothing. Jobs 1 and 3
      (control test due, evidence validity) run since phase 4c (server/controlJobs.ts). */
+import { auditChainCheck, auditCheckpointJob } from "./auditChainJob";
 import { domainRecheck } from "./domains";
 import { samlCertificateExpiry } from "./sso/connection";
 import { addMonthsIso, isoDayOf } from "@/lib/rulesWs";
@@ -201,6 +202,9 @@ export const JOBS: Job[] = [
   { n: 22, id: "domain-recheck", name: "Verified domain re-check", cadence: "daily", ready: true, note: "Each verified domain every 7 days; 3 missing records in a row unverify it and tell the admins.", all: domainRecheck },
   /* SSO phase S2: SAML connections (server/sso/connection.ts) */
   { n: 23, id: "saml-certificate-expiry", name: "SAML certificate expiry", cadence: "daily", ready: true, note: "Tells the company admins 30 and 7 days before the identity provider's signing certificate expires.", all: samlCertificateExpiry },
+  /* BP-032: the audit chains (server/auditChainJob.ts) */
+  { n: 24, id: "audit-chain-check", name: "Audit chain check", cadence: "daily", ready: true, note: "Each chain from the entry verified last, and in full every week; compared with the previous signed checkpoint.", all: auditChainCheck },
+  { n: 25, id: "audit-checkpoint", name: "Signed audit checkpoint", cadence: "daily", ready: true, note: "Production only: fails on a day without a signed checkpoint.", all: auditCheckpointJob },
 ];
 
 /** Whether the job runs in the tick at `at`: hourly ones every tick, daily ones in the tick of DAILY_HOUR_UTC. */
@@ -239,7 +243,7 @@ export async function runTick(d: Deps, only?: string[]): Promise<TickResult> {
       }
     }
   }
-  const summary = Object.entries(out.jobs).map(([k, v]) => `${k} ${v.done}${v.failed ? ` (${v.failed} failed)` : ""}`).join("; ");
+  const summary = Object.entries(out.jobs).map(([k, v]) => `${k} ${v.done}${v.failed ? ` (${v.failed} failed)` : ""}${v.left ? ` (${v.left} left to the next run)` : ""}`).join("; ");
   try {
     await d.plat.jobLog("system.job.run", `${isoHour(at)}: ${out.companies} compan${out.companies === 1 ? "y" : "ies"}; ${summary || "nothing due"}`, at);
     for (const [k, v] of Object.entries(out.jobs)) if (v.failed) await d.plat.jobLog("system.job.failed", `${isoHour(at)}: ${k}: ${v.failed} failure${v.failed === 1 ? "" : "s"}`, at);
@@ -272,11 +276,12 @@ export async function jobsReady(d: Deps) {
   try { const status = runResult(await d.plat.lastRuns(), d.now()); return { status: status === "ok" ? 200 : 503, body: { status } }; }
   catch (e) { logFailure("GET system/jobs", e); return { status: 503, body: { status: "failed" } }; }
 }
-/** GET admin/jobs: the same result for platform staff, with when the last run and the last one with the daily jobs finished, and the
- *  failed jobs of both (a job in both: as in the last run). */
+/** GET admin/jobs: the same result for platform staff, with when the last run and the last one with the daily jobs finished, the
+ *  failed jobs of both (a job in both: as in the last run), and what a job with a time limit left to the next daily run (BP-032). */
 export async function jobsView(d: Deps) {
   const runs = await d.plat.lastRuns(); const { last, daily } = runs;
   return { status: runResult(runs, d.now()), finishedAt: last?.finishedAt ?? null, dailyAt: daily?.finishedAt ?? null, companies: last?.companies ?? 0, ran: Object.keys(last?.jobs ?? {}).length,
+    left: Object.entries(daily?.jobs ?? {}).flatMap(([id, v]) => (v.left ? [{ name: jobName(id), left: v.left }] : [])),
     failed: failedOf({ ...Object.fromEntries(failedJobs(daily?.jobs ?? {})), ...Object.fromEntries(failedJobs(last?.jobs ?? {})) }) };
 }
 const isoHour = (at: number) => new Date(at).toISOString().slice(0, 13) + ":00Z";

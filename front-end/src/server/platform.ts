@@ -2,6 +2,7 @@
    approvals (four-eyes, domain 'admin', no company) and the platform audit log. Every query runs as `selvara_app` with the platform flag set;
    creating, suspending and reactivating a company and creating its first admin's link go through database functions that check, in the
    database, that the caller is an active platform super admin with a live elevation. MemoryPlatform is the stand-in for the server tests. */
+import type { ChainAnchorMiss, ChainDue, ChainStep } from "./auditChainJob";
 import type { StorageRow } from "@/lib/credentialStorage";
 import { createHash } from "node:crypto";
 import { isAssistRequest, isAssisted, withdrawBlock } from "@/lib/rules";
@@ -151,6 +152,11 @@ export interface Platform {
    *  by the scheduled jobs only. Null for one that never completed. */
   recordRun(run: SchedulerRun): Promise<void>;
   lastRuns(): Promise<LastRuns>;
+  /** BP-032 (0049 audit_chain_check_due, _step, _anchors): the daily check of every chain, for the scheduled jobs only (server/auditChainJob.ts). */
+  auditChainDue(): Promise<ChainDue[]>;
+  /** `now` is used by the stand-in only (the database uses its clock). */
+  auditChainStep(scope: string, full: boolean, max: number, now: number): Promise<ChainStep>;
+  auditChainAnchors(heads: CheckpointHead[]): Promise<ChainAnchorMiss[]>;
   /** LOG-05 (0023 platform_audit_checkpoint_check): a verified checkpoint's lines against the chains now. Platform staff. */
   checkCheckpoint(userId: string, heads: CheckpointHead[]): Promise<CheckpointLineResult[]>;
   /** Decision 4 (0034 platform_assist_requests): the people decisions waiting for platform staff in every company, oldest first. Super admins. */
@@ -366,6 +372,19 @@ export class PgPlatform implements Platform {
       const r = await q.query<{ h: Record<string, unknown>[] | null }>("select public.audit_checkpoint_heads() as h");
       return (r[0]?.h ?? []).map((x) => ({ scope: String(x.scope), companyRef: String(x.companyRef), n: Number(x.n), hash: String(x.hash) }));
     });
+  }
+  private job<T extends Record<string, unknown>>(sql: string, args: unknown[] = []) { return this.db.tx({ tenantId: null, userId: null, platform: true, system: "retention-purge" }, (q) => q.query<T>(sql, args)); }
+  async auditChainDue() {
+    const r = await this.job<{ d: Record<string, unknown>[] }>("select public.audit_chain_check_due() as d"); const ms = (v: unknown) => (v == null ? null : Number(v));
+    return (r[0]?.d ?? []).map((x): ChainDue => ({ scope: String(x.scope), companyRef: String(x.companyRef), tailAt: ms(x.tailAt), fullAt: ms(x.fullAt), fullOpen: x.fullOpen === true }));
+  }
+  async auditChainStep(scope: string, full: boolean, max: number) {
+    const s = (await this.job<{ s: Record<string, unknown> }>("select public.audit_chain_check_step($1, $2, $3) as s", [scope, full, max]))[0].s;
+    return { firstBad: s.firstBad == null ? null : Number(s.firstBad), reason: s.reason == null ? null : String(s.reason), entries: Number(s.entries), done: s.done === true };
+  }
+  async auditChainAnchors(heads: CheckpointHead[]) {
+    const r = await this.job<{ a: Record<string, unknown>[] }>("select public.audit_chain_check_anchors($1::jsonb) as a", [JSON.stringify(heads.map((h) => ({ scope: h.scope, n: h.n, hash: h.hash })))]);
+    return (r[0]?.a ?? []).map((x): ChainAnchorMiss => ({ scope: String(x.scope), companyRef: String(x.companyRef), n: Number(x.n), reason: String(x.reason) }));
   }
   async checkCheckpoint(userId: string, heads: CheckpointHead[]) {
     const r = await this.tx(userId, (q) => q.query<{ c: Record<string, unknown>[] }>("select public.platform_audit_checkpoint_check($1::jsonb) as c", [JSON.stringify(heads.map((h) => ({ scope: h.scope, n: h.n, hash: h.hash })))]));
@@ -649,6 +668,26 @@ export class MemoryPlatform implements Platform {
     const st = this.store as MemoryStore; const ref = (scope: string) => (scope === "platform" ? "platform" : this.dir.companies.get(scope)?.ref ?? scope);
     return [...st.heads].filter(([, h]) => h.n > 0).map(([scope, h]) => ({ scope, companyRef: ref(scope), n: h.n, hash: h.hash }))
       .sort((a, b) => Number(a.scope !== "platform") - Number(b.scope !== "platform") || a.companyRef.localeCompare(b.companyRef) || a.scope.localeCompare(b.scope));
+  }
+  /** As 0049: where each chain's check stands, one step of it, and the lines of a checkpoint the chains no longer contain. */
+  chainState = new Map<string, { tail?: ExpectedHead; tailAt?: number; full?: ExpectedHead; fullAt?: number }>();
+  private closed(scope: string) { return this.dir.companies.get(scope)?.status === "Closed"; }
+  async auditChainDue() {
+    const st = this.store as MemoryStore; const all = [...new Set([...[...st.heads].filter(([, h]) => h.n > 0).map(([k]) => k), ...this.chainState.keys()])].filter((k) => st.heads.has(k) || !this.closed(k));
+    return all.map((scope): ChainDue => { const s = this.chainState.get(scope); return { scope, companyRef: this.dir.companies.get(scope)?.ref ?? scope, tailAt: s?.tailAt ?? null, fullAt: s?.fullAt ?? null, fullOpen: !!s?.full }; });
+  }
+  async auditChainStep(scope: string, full: boolean, max: number, now: number) {
+    const st = this.store as MemoryStore; const s = { ...(this.chainState.get(scope) ?? {}) }; const whole = full || !s.tail;
+    const place = (whole ? s.full : s.tail) ?? { n: 0, hash: "0".repeat(64) }; const w = st.auditWalk(scope, place, max);
+    if (w.firstBad === null) {
+      if (!whole) s.tail = w.at; else if (w.done) { delete s.full; s.tail = w.at; s.fullAt = now; } else s.full = w.at;
+      if (w.done) s.tailAt = now;
+    } else if (whole) s.full ??= place;
+    this.chainState.set(scope, s); return { firstBad: w.firstBad, reason: w.reason, entries: w.entries, done: w.done };
+  }
+  async auditChainAnchors(heads: CheckpointHead[]) {
+    const st = this.store as MemoryStore;
+    return heads.filter((h) => st.heads.has(h.scope) || !this.closed(h.scope)).flatMap((h): ChainAnchorMiss[] => { const a = st.auditStatus(h.scope, h).anchor!; return a.contained ? [] : [{ scope: h.scope, companyRef: h.companyRef, n: h.n, reason: a.reason }]; });
   }
   /** As platform_audit_checkpoint_check (0023). */
   async checkCheckpoint(_userId: string, heads: CheckpointHead[]) {

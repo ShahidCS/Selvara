@@ -5,6 +5,7 @@
  * The real API MUST generate and hash keys server-side (plaintext once, store only a hash + prefix), keep webhook signing secrets server-side, enforce RBAC and the
  * second-admin rule on every call, and defend webhook delivery against SSRF (resolve + pin the IP, block private ranges, no redirects). */
 import seed from "@/features/api/data/apiSeed.json";
+import { ON_PUSH, SCHEDULE_REFUSED, TEST_SCHEDULES } from "@/lib/customTests";
 import { nowStamp } from "@/lib/format";
 import { isSafeWebhookUrl, randInt, secureHex } from "@/lib/security";
 import { requestApproval } from "@/lib/approvals";
@@ -27,7 +28,6 @@ export interface ApiEvent { id?: string; ev: string; res: string; http: string; 
 /** Production: the events the server raises (lib/g6.ts). */
 export const WH_EVENTS: string[] = API_ON ? G6.webhookEvents : seed.WH_EVENTS;
 export const KEY_SCOPES = ["Read", "Read/Write"];
-export const TEST_SCHEDULES = ["Every 2h", "Daily", "Weekly", "On push"];
 const EVENT_CAP = 200;
 /** Mutable demo collections (prototype globals API_KEYS / WEBHOOKS / CUSTOM_TESTS / API_EVENTS). */
 export const API = {
@@ -140,8 +140,8 @@ export function deleteWebhook(id: string) {
 }
 export function createTest(input: { name: string; target: string; schedule: string }) {
   return viaApi<CustomTest>(() => {
-    gate("creating a custom test");
-    const t: CustomTest = { id: uid("T", API.tests), name: input.name, target: input.target || "—", schedule: TEST_SCHEDULES.includes(input.schedule) ? input.schedule : TEST_SCHEDULES[0], last: "not run", result: "Pending" };
+    gate("creating a custom test"); if (input.schedule && !TEST_SCHEDULES.includes(input.schedule)) throw new SodError(SCHEDULE_REFUSED);
+    const t: CustomTest = { id: uid("T", API.tests), name: input.name, target: input.target || "—", schedule: ON_PUSH, last: "not run", result: "Pending" };
     API.tests.unshift(t); return t;
   }, () => post<CustomTest>("/custom-tests", input));
 }

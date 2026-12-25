@@ -217,7 +217,7 @@ describe("BP-003: a Compliance Lead decides on the Regulated plan", () => {
   const four = (c: string, id: string, x = "approve") => call("POST", `ws/four-eyes/${id}/${x}`, { reason: WHY }, c);
   const mine = async (c: string, kind: string) => { const a = await actionable(c); const r = a.owned?.requests?.find((x) => x.kind === kind); if (r) expect(a.tasks.find((t) => t.id === `approval:${r.id}`)).toMatchObject({ own: `request:${r.id}`, path: null, decision: true }); return r; };
   async function activity(c: string) {
-    const id = body<{ id: string }>(await call("POST", "ws/ropa", { template: ROPA_TEMPLATE[0].id }, c)).id;
+    const id = body<{ id: string }>(await call("POST", "ws/ropa", { template: ROPA_TEMPLATE[0].id, fields: { role: "controller" } }, c)).id;
     return { id, submit: () => call("POST", `ws/ropa/${id}/submit`, { note: "First version for the register" }, c) };
   }
   it("Standard: a processing activity is approved by a second admin, and the duty opens nothing", async () => {

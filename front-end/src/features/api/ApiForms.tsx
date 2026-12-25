@@ -9,6 +9,7 @@ import { bumpData, useApp, useData } from "@/lib/store";
 import { useGo } from "@/lib/route";
 import { clampText, isSafeWebhookUrl, logSafeUrl } from "@/lib/security";
 import { FAIL_MSG, uiMessage } from "@/lib/grcSod";
+import { ON_PUSH, TEST_AGE_NOTE } from "@/lib/customTests";
 import * as svc from "@/features/api/services/api";
 import { KeyCreated } from "./ApiModals";
 import { API_ON } from "@/lib/rbac";
@@ -115,8 +116,8 @@ export function NewWebhookPage() {
 export function NewTestPage() {
   const role = useApp((s) => s.role);
   const L = useLayer(); const go = useGo();
-  const [name, setName] = useState(""); const [target, setTarget] = useState(""); const [sched, setSched] = useState(svc.TEST_SCHEDULES[0]); const [err, setErr] = useState(""); const [busy, setBusy] = useState(false);
-  const dirty = !busy && (name !== "" || target !== "" || sched !== svc.TEST_SCHEDULES[0]);
+  const [name, setName] = useState(""); const [target, setTarget] = useState(""); const [err, setErr] = useState(""); const [busy, setBusy] = useState(false);
+  const dirty = !busy && (name !== "" || target !== "");
   const { allowLeave } = useUnsavedGuard(dirty, L);
   const ref = useRef<HTMLInputElement>(null); useEffect(() => { ref.current?.focus(); }, []);
   if (!svc.apiCanManage(role)) return <Denied title="New custom test" />;
@@ -126,19 +127,20 @@ export function NewTestPage() {
     if (!n) { setErr("Test name is required."); ref.current?.focus(); return; }
     setBusy(true);
     try {
-      await svc.createTest({ name: n, target: clampText(target, 80), schedule: sched });
+      await svc.createTest({ name: n, target: clampText(target, 80), schedule: ON_PUSH });
       wsLog("customtest.created", n, "Control"); allowLeave(); L.toast("Custom test created"); bumpData(); go(LIST);
     } catch (x) { setBusy(false); setErr(""); L.toast(uiMessage(x) || FAIL_MSG, false); }
   };
   return (
     <Page title="New custom test" sub="An automated check on your own resources." back={back}>
       <div className="scroll rec-scroll"><form className="rec-form" onSubmit={submit} noValidate>
-        <FormSection n={1} title="Test" note="What is checked, against what, and how often.">
+        <FormSection n={1} title="Test" note="What is checked, against what, and when.">
           <div className="field"><label htmlFor="ct-name">Test name <Req /></label><input ref={ref} className="input" id="ct-name" maxLength={RECORD_TITLE_MAX} placeholder="e.g. Database encryption at rest" value={name} onChange={(e) => setName(e.target.value)} aria-invalid={!!err} aria-describedby={err ? "ct-err" : undefined} /></div>
           <div className="grid2" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
             <div className="field"><label htmlFor="ct-target">Target{API_ON ? <> <Req /></> : null}</label><input className="input" id="ct-target" maxLength={80} placeholder="e.g. Meridian" value={target} onChange={(e) => setTarget(e.target.value)} /></div>
-            <div className="field"><label htmlFor="ct-sched">Schedule</label><Select id="ct-sched" value={sched} onChange={(e) => setSched(e.target.value)}>{svc.TEST_SCHEDULES.map((x) => <option key={x}>{x}</option>)}</Select></div>
-          {API_ON ? <p className="field help" style={{ gridColumn: "1 / -1" }}>The target is the resource name your systems push events for (POST /api/v1/events with a read/write key). The newest event&apos;s status gives Pass or Fail. &quot;On push&quot; tests are evaluated as events arrive; the others when they are due, the next time this page is opened.</p> : null}
+            <div className="field"><label htmlFor="ct-sched">Schedule</label><input className="input" id="ct-sched" value={ON_PUSH} readOnly aria-describedby="ct-sched-help" /></div>
+          <p className="field help" id="ct-sched-help" style={{ gridColumn: "1 / -1" }}>The test runs each time an event for its target arrives, and when an admin presses Run. {TEST_AGE_NOTE}</p>
+          {API_ON ? <p className="field help" style={{ gridColumn: "1 / -1" }}>The target is the resource name your systems push events for (POST /api/v1/events with a read/write key). The newest event&apos;s status gives Pass or Fail.</p> : null}
           </div>
         </FormSection>
         {err ? <FormMessage id="ct-err">{err}</FormMessage> : null}

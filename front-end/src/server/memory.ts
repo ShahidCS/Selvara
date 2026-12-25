@@ -101,6 +101,7 @@ export class MemoryStore implements Store {
   async sessionByHash(h: string) { const s = this.sessions.get(h); return s ? { ...s } : null; }
   async updateSession(h: string, patch: Partial<SessionRow>) { const s = this.sessions.get(h); if (s) Object.assign(s, patch); }
   async sessionsOf(u: string) { return [...this.sessions.values()].filter((s) => s.userId === u).map((s) => ({ ...s })); }
+  async deviceHistory(u: string, device: string) { const all = await this.sessionsOf(u); return { any: all.length > 0, seen: all.some((s) => s.device === device) }; }
   async revokeSsoSessions(connection: string, why: string, at: number) { let n = 0; for (const s of this.sessions.values()) if (s.ssoConnection === connection && !s.revokedAt) { s.revokedAt = at; s.revokedWhy = why; n += 1; } return n; }
   async insertNotice(n: NoticeRow) { this.notices.push(n); }
   async noticesOf(u: string, limit: number) { return this.notices.filter((n) => n.userId === u).sort((a, b) => b.at - a.at).slice(0, limit); }
@@ -156,6 +157,20 @@ export class MemoryStore implements Store {
       out.anchor = anchorCheck((n) => found.get(n), head?.n ?? 0, expect);
     }
     return out;
+  }
+  /** As audit_chain_walk (0049): at most `max` entries after a verified one, then the head at the newest. */
+  auditWalk(scope: string, from: ExpectedHead, max: number): { firstBad: number | null; reason: string | null; at: ExpectedHead; entries: number; done: boolean } {
+    const rows = this.auditLog.filter((a) => scopeOf(a) === scope).map((a) => ({ a, x: this.sealed.get(a) })).filter((r) => r.x) as { a: AuditRow; x: { n: number; hash: string; prev: string } }[];
+    const bad = (firstBad: number, reason: string, entries = 0) => ({ firstBad, reason, at: from, entries, done: false });
+    if (from.n > 0) { const got = rows.find((r) => r.x.n === from.n)?.x.hash; if (got !== from.hash) return bad(from.n, got ? "hash-differs" : "missing"); }
+    let at = { n: from.n, hash: from.n ? from.hash : ZERO }; let entries = 0;
+    for (const { a, x } of rows.filter((r) => r.x.n > from.n).slice(0, max)) {
+      if (x.n !== at.n + 1) return bad(at.n + 1, "gap", entries);
+      if (x.prev !== at.hash || x.hash !== sealOf(scope, x.n, at.hash, a)) return bad(x.n, "entry", entries);
+      at = { n: x.n, hash: x.hash }; entries++;
+    }
+    if (entries === max) return { firstBad: null, reason: null, at, entries, done: false };
+    const h = headCheck(at, this.heads.get(scope) ?? null); return h.firstBad === null ? { firstBad: null, reason: null, at, entries, done: true } : bad(h.firstBad, h.reason ?? "head", entries);
   }
   async passkeysOf(u: string) { return this.passkeys.filter((p) => p.userId === u).map((p) => ({ ...p })); }
   async insertPasskey(p: PasskeyRow) { this.passkeys.push({ ...p }); }

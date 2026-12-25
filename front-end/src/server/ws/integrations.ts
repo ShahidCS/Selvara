@@ -182,7 +182,7 @@ export function integrationRoutes(h: WsHelpers) {
     try { out = await providerOf(c0.provider)!.sync(ctxOf(d), { ...c0.config, externalId: c0.externalId ?? "", privateKey: c0.sealedKey ?? "", kid: c0.config.kid ?? "" }); }
     catch (e) { error = e instanceof ProviderError ? e : new ProviderError("The provider's answer could not be read."); }
     const people: SyncPeople = {
-      left: out && LEAVERS.includes(c0.provider) ? await d.dir.leavers(actor.tenantId, actor.id) : { emails: [], cut: false },
+      left: out && LEAVERS.includes(c0.provider) ? await d.dir.leavers(actor.tenantId, actor.id) : { emails: [], names: [], cut: false },
       admins: error ? (await d.dir.members(actor.tenantId, actor.id, "Active")).filter((m) => m.role === "admin") : [],
     };
     return d.ws.tx(actor, d.now(), async (t) => {

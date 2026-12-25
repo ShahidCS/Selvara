@@ -21,8 +21,8 @@ export interface RopaVersionView { id: string; v: number; fields: RopaFields; ow
 const at = (id: string, what = "") => `/ws/ropa/${encodeURIComponent(id)}${what ? `/${what}` : ""}`;
 export const getRopa = () => apiFetch<RopaRegisterView>("/ws/ropa");
 export const ropaVersions = (id: string) => apiFetch<{ id: string; versions: RopaVersionView[] }>(at(id, "versions")).then((b) => b.versions);
-/** A new activity, as a draft: copied from a reference activity (`template`) or blank (`fields`). */
-export const createRopa = (b: { template: string } | { fields: RopaFields; ownerId: string }) => wsPost<{ id: string }>("/ws/ropa", b);
+/** A new activity, as a draft: copied from a reference activity (`template`, with the role in `fields`) or blank (`fields`). */
+export const createRopa = (b: { template: string; fields: Pick<RopaFields, "role" | "controllers" | "processing"> } | { fields: RopaFields; ownerId: string }) => wsPost<{ id: string }>("/ws/ropa", b);
 export const saveRopaDraft = (id: string, fields: RopaFields, ownerId: string) => wsPost<{ id: string }>(at(id, "draft"), { fields, ownerId });
 export const submitRopa = (id: string, note: string) => wsPost<{ id: string; approvalId: string }>(at(id, "submit"), { note });
 export const discardRopaDraft = (id: string) => wsPost<{ id: string; removed: boolean }>(at(id, "discard"));
