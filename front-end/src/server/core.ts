@@ -57,10 +57,10 @@ import { begin as ssoBegin, clearCookie as ssoClear, connectionOf, identityBlock
 import { recordRanOut, sweepTeam } from "./expiry";
 import { noticeRoutes } from "./notices";
 import { cronReminders } from "./ws/evidenceRequests";
-import { cronTick } from "./scheduler";
+import { cronTick, jobsReady } from "./scheduler";
 import { companyZone, userZone, zoneOf } from "./ws/timezone";
 import { WsRefused } from "./ws/store";
-import { CLOSING_WRITES, closingOnly, type ClosingAccess } from "./closure";
+import { closingMay, closingOnly, type ClosingAccess } from "./closure";
 
 export interface Req { method: string; path: string[]; body: Record<string, unknown>; headers: Record<string, string | undefined>; cookies: Record<string, string>; ip: string; /** Paging phase 2: the query string's parameters, each with its values in order (the dataset query route, ws/query.ts, reads them; no other route does). */ query?: Record<string, string[]>; /** Raw bytes, only for the upload routes (RAW_ROUTES). */ raw?: Uint8Array; /** The matched route pattern ("POST ws/exports"), set by handle(). */ route?: string; /** Phase 3c-1c: set only by the export route on the list routes it runs (never from the request): the kinds whose list reached the store's limit are added (server/ws/store.ts WS_LIST_LIMIT). */ capped?: Set<string> }
 /** headers: response headers a handler may add; the API route passes on only those named in RESPONSE_HEADERS (and, with `bytes`, those in
@@ -658,10 +658,11 @@ const resetDo: H = async (d, r) => {
 };
 
 /* ---------- signed-in endpoints ---------- */
-/** A signed-in route. GAP-077: in a closing company's export window a session may read (GET) and use the export routes, nothing else. */
+/** A signed-in route. GAP-077: in a closing company's export window a session may read (GET), use the export routes and place a
+ *  legal hold (closure.ts closingMay), nothing else. */
 const signed = (h: (d: Deps, r: Req, c: Ctx) => Promise<Res>): H => async (d, r) => {
   const c = await current(d, r); if (!c) return err(401, "Sign in first.");
-  if (c.a.closing && r.method !== "GET" && !CLOSING_WRITES.has(r.route ?? "")) return err(403, closingOnly(c.a.closing.exportUntil));
+  if (c.a.closing && r.method !== "GET" && !closingMay(r.route ?? "", r.path)) return err(403, closingOnly(c.a.closing.exportUntil));
   return h(d, r, c);
 };
 const security = signed(async (d, r, { s: me, p, a }) => {
@@ -1322,7 +1323,7 @@ const cspList = signed(async (d, r, c) => (c.a.platform ? ok({ reports: d.csp ? 
 export const ROUTES: Record<string, H> = {
   "POST auth/challenge": challenge, "POST auth/sign-in": signIn, "POST auth/sso/start": ssoStart, "POST auth/sso/callback": ssoCallback, "POST auth/sign-in/verify": verify, "POST auth/sign-in/passkey": passkeyStep,
   "POST auth/sign-in/method": signInMethod, "POST auth/magic-link/request": magicRequest, "POST auth/magic-link/verify": magicVerify, "POST auth/invitations/context": inviteContext,
-  "GET system/ready": ready, "GET auth/session": sessionInfo, "POST auth/sign-out": signOut, "POST auth/join-requests": join,
+  "GET system/ready": ready, /* BP-011: for an outside monitor; counted by the general rate limit */ "GET system/jobs": (d: Deps) => jobsReady(d), "GET auth/session": sessionInfo, "POST auth/sign-out": signOut, "POST auth/join-requests": join,
   "POST auth/password/reset-request": resetRequest, "GET auth/password/reset/:token": resetCheck, "POST auth/password/reset": resetDo,
   "GET me/security": security, "GET me/tours": getTours, "PUT me/tours": putTours, "GET me/time-zone": getZone, "PUT me/time-zone": putZone, "POST auth/company": switchCompany, "GET team/members": memberList, "POST me/reauth": reauth, "POST me/password": changePassword, "POST me/recovery-codes": newCodes,
   "POST me/sessions/revoke-others": revokeOthers, "POST me/authenticators": appAdd, "POST me/authenticators/verify": appVerify, "POST me/authenticators/:id/remove": appRemove, "POST me/passkeys/options": passkeyOptions, "POST me/passkeys": passkeyAdd, "DELETE me/passkeys/:id": passkeyDelete,

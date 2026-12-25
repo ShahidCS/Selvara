@@ -26,6 +26,8 @@ import { applyPurgeDeletion, cronSecretOf, enableBlock, PURGE_KIND, purgeState, 
 import { applyErasure, blockForErasure, cancelErasure, completeErasure, ERASE_KIND, eraseBlock, erasureRecords, listErasures, pseudonymOf, requestErasure } from "./erasure";
 import { applyCancelClose, applyClose, CANCEL_CLOSE_KIND, CLOSE_KIND, EXPORT_WINDOW_MS, listClosures, openClosure, pstoreOf as closurePstore } from "./closure";
 import { recordRanOut, sweepPlatform } from "./expiry";
+import { closeHoldBlock, heldLabels } from "@/lib/retention";
+import { jobsView } from "./scheduler";
 import { removePasskeysOnReset, resetKeepsPasskeys } from "./mfaReset";
 import { EXPORT_GRANT, EXPORT_KIND, type ExportGrant } from "./adminlog";
 import { addOnName, addOnOn, isAddOn } from "@/lib/vendorQuestions";
@@ -485,13 +487,17 @@ export function admin8Routes(h: Admin8Helpers): Record<string, H> {
     return ok(await completeErasure(d, pstoreOf(d), actorOf(c, r), id)); // its own short units of work (erasure.ts)
   });
   /* ---------- closing a company (GAP-077, closure.ts, migration 0022): closing and cancelling are four-eyes between elevated super admins ---------- */
-  const closures = staff(async (d, r, c) => ok(await pstoreOf(d).tx(actorOf(c, r), d.now(), (t) => listClosures(t), { read: true })));
+  const closures = staff(async (d, r, c) => {
+    const held = await d.plat.companyHolds(c.p.id); // BP-010: read before the store's unit of work (connGuard.ts)
+    return ok((await pstoreOf(d).tx(actorOf(c, r), d.now(), (t) => listClosures(t), { read: true })).map((x) => ({ ...x, holds: x.status === "Window" ? heldLabels(held.get(x.tenantId) ?? []) : [] })));
+  });
   /** Asks to close a company (Active or Suspended, no closure open): another elevated super admin approves; the company is then suspended
    *  and deleted after a 30-day export window. */
   const closeRequest = elevated(async (d, r, c) => {
     const m = meta(r); if (m.bad) return err(400, m.bad);
     const ref = s(r.body.ref, 40).toLowerCase(); const co = (await d.plat.companies(c.p.id, d.now())).find((x) => x.ref === ref); if (!co) return err(404, "Company not found.");
     if (co.status === "Closed") return err(409, "This company is already closed.");
+    const held = closeHoldBlock(co.name, (await d.plat.companyHolds(c.p.id)).get(co.id) ?? []); if (held) return err(409, held); // BP-010
     if (await pstoreOf(d).tx(actorOf(c, r), d.now(), (t) => openClosure(t, co.id), { read: true })) return err(409, "A closure is already open for this company.");
     if (await d.plat.pendingApproval(c.p.id, "platform-company-suspend", co.id, d.now()) || await d.plat.pendingApproval(c.p.id, "platform-company-reactivate", co.id, d.now())) return err(409, "A request for this company is already pending.");
     return request(d, r, c, CLOSE_KIND, co.id, `Close company ${co.ref} (${co.name}): suspend now, delete after a ${EXPORT_WINDOW_MS / 86_400_000}-day export window; ticket ${m.ticket}`,
@@ -503,7 +509,8 @@ export function admin8Routes(h: Admin8Helpers): Record<string, H> {
     const id = s(r.path[2], 40);
     const cur = await pstoreOf(d).tx(actorOf(c, r), d.now(), (t) => openClosure(t, id), { read: true });
     if (!cur) return err(404, "No closure is open for this company.");
-    if (d.now() >= cur.data.exportUntil) return err(409, "The export window has ended; the company is being deleted.");
+    // BP-010: once the window has ended under a legal hold nothing is deleted, and cancelling is how the company's admins get to the hold
+    if (d.now() >= cur.data.exportUntil && !(await d.plat.companyHolds(c.p.id)).get(id)) return err(409, "The export window has ended; the company is being deleted.");
     return request(d, r, c, CANCEL_CLOSE_KIND, id, `Cancel the closure of ${cur.data.ref} (${cur.data.name}): give access back; ticket ${m.ticket}`,
       { companyId: id, ref: cur.data.ref, company: cur.data.name, reason: m.reason, ticket: m.ticket });
   });
@@ -513,6 +520,8 @@ export function admin8Routes(h: Admin8Helpers): Record<string, H> {
     const pending = await d.plat.pendingApproval(c.p.id, PURGE_KIND, "settings", d.now());
     return ok({ settings: st.settings, firstRunAt: st.firstRunAt, deletionFrom: st.deletionFrom, open: st.deletionFrom !== null && d.now() >= st.deletionFrom, pending, cronConfigured: cronSecretOf(d).length >= 32, runs: st.runs.slice(0, 60).map(runSummary) });
   });
+  /** BP-011: the scheduler's last completed run and its result (counts per job; scheduler.ts). */
+  const jobs = staff(async (d) => ok(await jobsView(d)));
   const purgeRun = staff(async (d, r, c) => {
     const id = s(r.path[3], 80);
     const rec = await pstoreOf(d).tx(actorOf(c, r), d.now(), (t) => t.get<PurgeReport>("purge-run", id), { read: true });
@@ -543,7 +552,7 @@ export function admin8Routes(h: Admin8Helpers): Record<string, H> {
     "GET admin/security/blocks": blocks, "POST admin/security/blocks/:ip/lift": lift,
     "GET admin/erasures": erasures, "POST admin/erasures": erasureRequest, "POST admin/erasures/:id/cancel": erasureCancel, "POST admin/erasures/:id/complete": erasureComplete,
     "GET admin/closures": closures, "POST admin/closures": closeRequest, "POST admin/closures/:id/cancel": closeCancel,
-    "GET admin/purge": purge, "GET admin/purge/runs/:id": purgeRun, "POST admin/purge/deletion": purgeDeletion,
+    "GET admin/jobs": jobs, "GET admin/purge": purge, "GET admin/purge/runs/:id": purgeRun, "POST admin/purge/deletion": purgeDeletion,
   };
 }
 

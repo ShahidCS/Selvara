@@ -11,6 +11,9 @@
      record content.
    - The run is recorded in the platform's log: `system.job.run` (counts per job) and `system.job.failed` (job and count of companies, never
      their data), through the database function only the scheduled jobs may call (0036 scheduler_log).
+   - BP-011 (migration 0047): the last completed run is kept (when, counts per job). A run with a failed job is told to every active platform
+     super admin, by email and in the app (job names and counts only); a failure to tell never fails the run. GET /api/system/jobs answers
+     an outside monitor: 200 while the last completed run is under 26 hours old and had no failed job (lib/schedulerRun.ts), else 503.
    - Jobs that need data Selvara does not hold yet (KRIs) are listed with `ready: false` and run nothing. Jobs 1 and 3
      (control test due, evidence validity) run since phase 4c (server/controlJobs.ts). */
 import { domainRecheck } from "./domains";
@@ -21,6 +24,9 @@ import { POLICY_REVIEW_DUE_DAYS, reviewDayMs } from "@/lib/policyStatus";
 import type { Deps } from "./types";
 import { cronAuthorized, cronSecretOf } from "./purge";
 import { logFailure } from "./errors";
+import { sendMail } from "./mail";
+import { runResult, type SchedulerRun } from "@/lib/schedulerRun";
+import { randomUUID } from "node:crypto";
 import { WsConflict, type Actor, type WsTx } from "./ws/store";
 import { sweepRisk, type Risk } from "./ws/risk";
 import { decayStale, sweepExceptions } from "./ws/assurance";
@@ -231,7 +237,36 @@ export async function runTick(d: Deps, only?: string[]): Promise<TickResult> {
     await d.plat.jobLog("system.job.run", `${isoHour(at)}: ${out.companies} compan${out.companies === 1 ? "y" : "ies"}; ${summary || "nothing due"}`, at);
     for (const [k, v] of Object.entries(out.jobs)) if (v.failed) await d.plat.jobLog("system.job.failed", `${isoHour(at)}: ${k} failed for ${v.failed} compan${v.failed === 1 ? "y" : "ies"}`, at);
   } catch (e) { logFailure("cron/tick (log)", e); }
+  try { await d.plat.recordRun({ ...out, finishedAt: d.now() }); } catch (e) { logFailure("cron/tick (record)", e); }
+  await tellFailed(d, out).catch((e) => logFailure("cron/tick (alert)", e)); // never fails the run
   return out;
+}
+const jobName = (id: string) => JOBS.find((j) => j.id === id)?.name ?? id;
+const failedOf = (jobs: SchedulerRun["jobs"]) => Object.entries(jobs).filter(([, v]) => v.failed > 0).map(([id, v]) => ({ name: jobName(id), failed: v.failed }));
+/** BP-011: one email and one notice to each active platform super admin about a run with failed jobs. One person's failure never stops the rest. */
+async function tellFailed(d: Deps, run: TickResult): Promise<void> {
+  const jobs = failedOf(run.jobs); if (!jobs.length) return;
+  const when = `${new Date(run.at).toISOString().slice(0, 16).replace("T", " ")} UTC`;
+  for (const id of await d.plat.superAdmins("")) {
+    try {
+      const p = await d.store.profileById(id); if (p?.status !== "Active") continue;
+      await d.store.insertNotice({ id: randomUUID().replace(/-/g, "").slice(0, 12), userId: id, at: d.now(), link: "/admin/security",
+        text: `The scheduled run of ${when} had ${jobs.length} failed job${jobs.length === 1 ? "" : "s"}: ${jobs.map((j) => `${j.name} (${j.failed})`).join(", ")}.`.slice(0, 300) }).catch((e) => logFailure("cron/tick (alert notice)", e));
+      await sendMail(d, p.email, { t: "jobs-failed", run: when, jobs, link: `${d.site.origin}/admin/security` }, { tenantId: null, actor: "System", ip: "system" });
+    } catch (e) { logFailure("cron/tick (alert)", e); }
+  }
+}
+
+/** GET system/jobs (BP-011): the scheduler's health for an outside monitor, without a session: one word, nothing else. A last run that cannot
+ *  be read answers failed. The deploy check does not use it (system/ready). */
+export async function jobsReady(d: Deps) {
+  try { const status = runResult(await d.plat.lastRun(), d.now()); return { status: status === "ok" ? 200 : 503, body: { status } }; }
+  catch (e) { logFailure("GET system/jobs", e); return { status: 503, body: { status: "failed" } }; }
+}
+/** GET admin/jobs: the same result for platform staff, with when the run finished and its failed jobs. */
+export async function jobsView(d: Deps) {
+  const run = await d.plat.lastRun();
+  return { status: runResult(run, d.now()), finishedAt: run?.finishedAt ?? null, companies: run?.companies ?? 0, ran: Object.keys(run?.jobs ?? {}).length, failed: run ? failedOf(run.jobs) : [] };
 }
 const isoHour = (at: number) => new Date(at).toISOString().slice(0, 13) + ":00Z";
 
