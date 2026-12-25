@@ -19,7 +19,8 @@ describe("WS2: the shared rules, as the browser uses them for hints", () => {
     expect(fileCan("evidence", "auditor")).toEqual({ view: true, download: true });
     expect(fileCan("evidence", "employee")).toEqual({ view: false, download: false });
     expect(fileCan("vendor-q", "owner")).toEqual({ view: true, download: true });
-    expect(fileCan("vendor-q", "analyst")).toEqual({ view: false, download: false });
+    expect(fileCan("vendor-q", "analyst")).toEqual({ view: true, download: false }); // BP-027: assesses the vendor, view only
+    expect(fileCan("vendor-q", "employee")).toEqual({ view: false, download: false });
     expect(fileUseBlock("kb", "vendor", "view")).toBe("You do not have permission to open this file.");
     expect(fileUseBlock("trust-public", "admin", "download")).not.toBeNull(); // no member role reaches the public surfaces' rules
     expect(fileUseBlock("nope" as never, "admin", "view")).not.toBeNull();

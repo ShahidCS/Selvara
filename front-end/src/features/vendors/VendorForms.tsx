@@ -8,7 +8,7 @@ import { bumpData, useApp, useData } from "@/lib/store";
 import { useGo } from "@/lib/route";
 import { FAIL_MSG, uiMessage } from "@/lib/grcSod";
 import { DATA } from "@/lib/data";
-import { REASSESS_OUTCOMES, VENDOR_TIERS, tierCadence, tierWindow, vFind, vInitAll, vendorCanManage } from "@/features/vendors/lib/vendors";
+import { REASSESS_OUTCOMES, VENDOR_TIERS, tierCadence, tierWindow, vFind, vInitAll, vendorCanAssess, vendorCanManage } from "@/features/vendors/lib/vendors";
 import * as svc from "@/features/vendors/services/vendors";
 import { Req } from "./VendorModals";
 import { PrefillBanner, usePrefilled } from "@/components/kit/PrefillBanner";
@@ -16,7 +16,7 @@ import { PrefillBanner, usePrefilled } from "@/components/kit/PrefillBanner";
 /* eslint-disable @typescript-eslint/no-explicit-any */
 const LIST = "/ws/vendors";
 const INVALID = /required|between 0 and 100|at least 10|within 12 months|future date|Say whether/;
-const Denied = ({ title, back }: { title: string; back: { href: string; label: string } }) => <Page title={title} back={back}><Empty icon="vendors" title="You cannot do this">Only an admin or owner can change vendors.</Empty></Page>;
+const Denied = ({ title, back, text = "Only an admin or owner can change vendors." }: { title: string; back: { href: string; label: string }; text?: string }) => <Page title={title} back={back}><Empty icon="vendors" title="You cannot do this">{text}</Empty></Page>;
 const Missing = () => <Page title="Vendor not found" back={{ href: LIST, label: "Third parties" }}><Empty icon="vendors" title="No such vendor">That vendor is not in the inventory.</Empty></Page>;
 const grid2 = { display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 } as const;
 
@@ -105,9 +105,9 @@ export function ReassessFormPage({ id }: { id: string }) {
   const ref = useRef<HTMLInputElement>(null); useEffect(() => { ref.current?.focus(); }, []);
   const rec = `${LIST}/${encodeURIComponent(id)}`; const back = { href: rec, label: v?.name ? String(v.name) : "Vendor" };
   const submit = useSubmit({ run: () => svc.reassess(id, { score, outcome: out, by }), allowLeave, setErr, setBusy,
-    done: (r) => { wsLog("vendor.reassessed", r.name + ", score " + r.score + ", " + r.outcome, "Vendor"); L.toast(r.name + " reassessed"); bumpData(); go(rec); } });
+    done: (r) => { wsLog("vendor.reassessed", r.name + ", score " + r.score + ", " + r.outcome, "Vendor"); L.toast(r.name + " reassessed" + (r.status === "In review" ? (v?.gate === "Approved" ? ". It stays in review." : ". It stays in review until its gate is approved.") : "")); bumpData(); go(rec); } });
   if (!v) return <Missing />;
-  if (!vendorCanManage(role)) return <Denied title="Reassess vendor" back={back} />;
+  if (!vendorCanAssess(role)) return <Denied title="Reassess vendor" back={back} text="Only a risk analyst, admin or owner can assess vendors." />;
   return (
     <Page title="Reassess vendor" sub={`${v.name}, ${v.tier} tier: ${tierCadence(v.tier)}`} back={back}>
       <div className="scroll rec-scroll"><form className="rec-form" onSubmit={submit} noValidate>
@@ -117,7 +117,7 @@ export function ReassessFormPage({ id }: { id: string }) {
             <div className="field"><label htmlFor="vr-out">Outcome</label><Select id="vr-out" value={out} onChange={(e) => setOut(e.target.value)}>{REASSESS_OUTCOMES.map((o) => <option key={o}>{o}</option>)}</Select></div>
           </div>
         </FormSection>
-        <FormSection n={2} title="Assessor"><div className="field"><label htmlFor="vr-by">Assessor</label><input className="input" id="vr-by" maxLength={80} value={by} onChange={(e) => setBy(e.target.value)} /></div></FormSection>
+        <FormSection n={2} title="Assessor" note="Whoever records an assessment cannot approve this vendor's procurement gate."><div className="field"><label htmlFor="vr-by">Assessor</label><input className="input" id="vr-by" maxLength={80} value={by} onChange={(e) => setBy(e.target.value)} /></div></FormSection>
         {err ? <FormMessage id="vr-err">{err}</FormMessage> : null}
         <FormActions><button type="button" className="btn btn-secondary" onClick={() => go(rec)}>Cancel</button><button type="submit" className="btn btn-primary" disabled={busy}>Record reassessment</button></FormActions>
       </form></div>

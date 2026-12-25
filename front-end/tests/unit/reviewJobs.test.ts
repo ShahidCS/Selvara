@@ -68,6 +68,26 @@ describe("vendor reassessment (job 12)", () => {
     expect(actions("vendor.reassessment.due").at(-1)!.target).toMatch(/is due \(/);
     expect(actions("vendor.reassessment.due")).toHaveLength(2);
   });
+  it("BP-025: once a week while it is late, escalated to all company admins from 14 days, and quiet again once an assessment moves the date", async () => {
+    await put("vendor", "V-1", vendor("V-1", { nextReview: iso(T0) }));
+    await put("vendor", "V-2", vendor("V-2", { nextReview: iso(T0), gate: "Blocked" }));
+    for (const day of [0, 6, 7, 8, 13, 14, 15, 21]) { at(day); await runTick(d, ["vendor-reassessment"]); await runTick(d, ["vendor-reassessment"]); }
+    expect(actions("vendor.reassessment.due")).toHaveLength(1);
+    expect(actions("vendor.reassessment.overdue").map((e) => e.target)).toEqual([`V-1 Vendor V-1 (High): reassessment 7 days overdue (due ${iso(T0)})`]);
+    expect(actions("vendor.reassessment.escalated").map((e) => e.target)).toEqual([14, 21].map((n) => `V-1 Vendor V-1 (High): reassessment ${n} days overdue (due ${iso(T0)})`));
+    for (const id of [ids.admin, ids.admin2, ids.member]) {
+      expect(told(id)).toHaveLength(4);
+      expect(told(id).filter((x) => x.startsWith("Escalated to all company admins:"))).toHaveLength(2);
+    }
+    expect(told(ids.auditor)).toEqual([]);
+    await d.ws.tx(sys(), clock, async (t) => { const r = (await t.get<object>("vendor", "V-1"))!; await t.update("vendor", "V-1", { ...r.data, nextReview: iso(clock + 365 * DAY) }, r.version); });
+    at(28); await runTick(d, ["vendor-reassessment"]); expect(told(ids.admin)).toHaveLength(4);
+  });
+  it("BP-025: a vendor already late for weeks gets this week's notice only", async () => {
+    await put("vendor", "V-1", vendor("V-1", { nextReview: iso(T0 - 60 * DAY) }));
+    await runTick(d, ["vendor-reassessment"]); await runTick(d, ["vendor-reassessment"]);
+    expect(told(ids.admin)).toHaveLength(1); expect(actions("vendor.reassessment.escalated")).toHaveLength(1);
+  });
 });
 
 describe("vendor document expiry (job 13)", () => {

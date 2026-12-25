@@ -20,7 +20,7 @@ import { useUnsavedGuard } from "@/hooks/useUnsavedGuard";
 import { bumpData, setModState, useApp, useData } from "@/lib/store";
 import { SOD, getActor, hasRole, isMe, sodReason } from "@/lib/sod";
 import { ROLE_LABEL } from "@/lib/rules";
-import { RISK_BOARD_LABEL, RISK_EXPIRED_SUBMIT, riskAuthorityText } from "@/lib/rulesWs";
+import { RISK_BOARD_LABEL, RISK_EXPIRED_SUBMIT, riskAuthorityText, riskContentBlock } from "@/lib/rulesWs";
 import { BOARD_BODIES, riskNeedsBoard } from "@/lib/riskBoard";
 import { safeFileName } from "@/lib/security";
 import { useOpenControl } from "@/features/controls";
@@ -28,7 +28,7 @@ import { attemptR } from "./util";
 import * as svc from "@/features/risk/services/risks";
 import { riskOpenActions } from "@/lib/risk";
 import { BandPill, Req, RiskStatusChip } from "./RiskBits";
-import { AddActionForm, CancelActionForm, ChangeOwnerForm, REVIEW_RESET_TOAST } from "./RiskForms";
+import { AddActionForm, CancelActionForm, ChangeOwnerForm, EditRiskForm, REVIEW_RESET_TOAST } from "./RiskForms";
 import { K_SEL } from "./nav";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -296,6 +296,9 @@ export default function RiskDetail({ id }: { id: string }) {
   const closeRisk = () => run(() => svc.closeRisk(r.id, closeWhy), () => { L.toast("Risk " + r.id + " closed"); setCloseWhy(""); });
   const addAction = () => L.openModal("Add treatment action", (close) => <AddActionForm id={r.id} close={close} />);
   const ownerBlock = svc.ownerChangeBlock(r);
+  /* BP-024: refused while the review or an acceptance waits for a decision (the button says why) */
+  const contentBlock = riskContentBlock(r);
+  const editContent = () => L.openModal("Edit risk", (close) => <EditRiskForm risk={r} close={close} />);
   const changeOwner = () => L.openModal("Change risk owner", (close) => <ChangeOwnerForm id={r.id} owner={String(r.owner)} approved={r.review === "Approved"} close={close} />);
 
   const mapOpts = DATA.controls.filter((c) => !(r.linked || []).includes(c.id));
@@ -367,6 +370,7 @@ export default function RiskDetail({ id }: { id: string }) {
         </div>
         <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
           <div style={{ fontSize: "var(--type-body-sm-size)", color: "var(--ink-2)", maxWidth: 280, textAlign: "right" }}>Accountable <strong>{r.owner}</strong> ({r.team}, {r.jur})</div>
+          {canEdit ? <IconAction icon="edit" label="Edit risk" sm disabled={!!contentBlock} title={contentBlock ?? undefined} onClick={editContent} /> : null}
           {!ownerBlock ? <IconAction icon="people" label="Change owner" sm onClick={changeOwner} /> : null}
           {history ? <IconAction icon="log" label="Activity" sm onClick={() => openActivity(L, "risk", r.id, `${r.id} ${r.title}`)} /> : null}
           <button className="btn btn-ghost sm" onClick={closePanel}><Icon name="x" />Close</button>
@@ -378,7 +382,7 @@ export default function RiskDetail({ id }: { id: string }) {
       {failing.length ? <div role="alert" style={{ background: "var(--bad-bg)", color: "var(--bad-ink)", borderRadius: 10, padding: "10px 14px", fontSize: "var(--type-label-md-size)", fontWeight: 600, display: "flex", gap: 8, alignItems: "center" }}><Icon name="alert" style={{ flex: "0 0 auto" }} /><span>{failing.length} mapped control{failing.length > 1 ? "s are" : " is"} not passing ({failing.map((x: any) => x.cid).join(", ")}); current exposure relies on {failing.length > 1 ? "them" : "it"}.</span></div> : null}
       {checks.length ? <div style={{ background: "var(--warn-bg)", color: "var(--warn-ink)", borderRadius: 10, padding: "10px 14px", fontSize: "var(--type-body-sm-size)" }}><strong>Data quality:</strong> {checks.join("; ")}.</div> : null}
       {closed ? <p className="field help" role="note" style={{ margin: 0 }}><Icon name="check" /> This risk is closed, so it can no longer be changed. Its history stays.</p>
-        : r.review === "Approved" && riskCanEdit(role) ? <p className="field help" role="note" style={{ margin: 0 }}>Approved{r.approvedBy ? " by " + r.approvedBy : ""}. Changing its scores, mapped controls, treatment actions or owner sends the review back to Draft for approval again.</p> : null}
+        : r.review === "Approved" && riskCanEdit(role) ? <p className="field help" role="note" style={{ margin: 0 }}>Approved{r.approvedBy ? " by " + r.approvedBy : ""}. Changing its title, description, category, treatment, scores, mapped controls, treatment actions or owner sends the review back to Draft for approval again.</p> : null}
       {wf ? <div>{wf}</div> : null}
       <ExplainCard e={explainRisk(r)} record={{ mod: "risk", id: r.id }} />
       <div className="rgrid3">

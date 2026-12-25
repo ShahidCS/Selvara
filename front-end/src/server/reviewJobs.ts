@@ -2,7 +2,8 @@
    at a time, as "System", each job in its own unit of work (server/scheduler.ts).
    - Job 12, vendor reassessment: a vendor's next review date (set from its tier's cadence, Vendors settings) is announced 30 days ahead and
      on the day, to the company admins and the person who asked for the vendor. Sending the questionnaire stays a person's step (it needs a
-     contact, and its own approvals).
+     contact, and its own approvals). BP-025: while the date has passed and no assessment moved it, once a week to the same people, as an
+     escalation to every company admin from 14 days late.
    - Job 13, vendor document expiry: a vendor's certificate or report (Vendors, certificates) is announced 60 and 30 days before it expires
      and on the day, to the admins and the requester, and emailed to the vendor's latest questionnaire contact when there is one. A waived
      certificate is not announced.
@@ -44,13 +45,23 @@ export async function tell(t: WsTx, c: ExpiryCtx, ids: (string | undefined)[], t
 }
 const when = (stage: number, iso: string) => (stage === 0 ? `is due (${iso})` : `is due in ${stage} days (${iso})`);
 
-/** Job 12: a vendor's reassessment date, 30 days ahead and on the day. A blocked vendor is not announced. */
+/** BP-025: days late from which the weekly notice is an escalation. */
+export const VENDOR_ESCALATE_DAYS = 14;
+/** Job 12: a vendor's reassessment date, 30 days ahead and on the day, then once a week while it is late. A blocked vendor is not announced. */
 export async function vendorReassessment(t: WsTx, c: ExpiryCtx): Promise<number> {
   let n = 0;
   await t.scan<Vendor>("vendor", {}, async (b) => {
     for (const { data: v } of b) {
       if (v.gate === "Blocked") continue;
       const stage = stageOf(v.nextReview, t.now, ANNOUNCE.vendorReview); if (stage === null) continue;
+      const late = -daysTo(v.nextReview, t.now);
+      if (late >= 7) { // BP-025: this week's notice only (weeks missed by a stopped scheduler are not sent afterwards)
+        if (!(await once(t, `vendor-reassess.${v.id}.${v.nextReview}.w${Math.floor(late / 7)}`))) continue;
+        n++; const escalated = late >= VENDOR_ESCALATE_DAYS;
+        await t.audit(escalated ? "vendor.reassessment.escalated" : "vendor.reassessment.overdue", `${v.id} ${v.name} (${v.tier}): reassessment ${late} days overdue (due ${v.nextReview})`, "Vendor", true);
+        await tell(t, c, [...admins(c).map((m) => m.id), v.requestedById], `${escalated ? "Escalated to all company admins: vendor" : "Vendor"} reassessment ${late} days overdue: ${v.name} (${v.tier} tier, due ${v.nextReview}). Record a reassessment in Vendors.`, `/ws/vendors/${encodeURIComponent(v.id)}`);
+        continue;
+      }
       if (!(await once(t, `vendor-reassess.${v.id}.${v.nextReview}.${stage}`))) continue;
       n++;
       await t.audit("vendor.reassessment.due", `${v.id} ${v.name} (${v.tier}): reassessment ${when(stage, v.nextReview)}`, "Vendor", true);

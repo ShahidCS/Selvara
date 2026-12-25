@@ -20,6 +20,7 @@ import { FOUR_EYES_DECIDED_IN, accessDecideBlock, fourEyesPath, riskDecideBlock 
 import { ACCESS_REQUESTS } from "./requests";
 import { aiSignalsOf, demoSignalId } from "./aiSignals";
 import { erStatusNow, type ErStatus } from "./evidenceRequests";
+import { tierWeight } from "./vendorPolicy";
 import { tasksFor, ackOf } from "./me";
 import { policyApprovalsFor } from "./policyApprovals";
 
@@ -101,6 +102,12 @@ export function actionableFor(role: string): Actionable {
       tasks.push({ id: `risk-review:${r.id}`, kind: "risk-review", title: `Approve risk ${r.id} ${r.title}`, detail: `Risk review, submitted by ${r.submittedBy || "a colleague"}`, path: "/ws/risk", due: null, decision: true, sev: "Medium" });
     if (isSamePerson(r.owner, me) && r.review === "Changes requested") tasks.push({ id: `risk-update:${r.id}`, kind: "risk-followup", title: `Update risk ${r.id} ${r.title}`, detail: "Changes were requested", path: "/ws/risk", due: null, decision: false, sev: "Medium" });
     if (isSamePerson(r.owner, me) && r.acceptance?.until && r.acceptance.until < today) tasks.push({ id: `risk-accept:${r.id}`, kind: "risk-followup", title: `Review risk ${r.id}: acceptance expired`, detail: `Accepted until ${r.acceptance.until}`, path: "/ws/risk", due: r.acceptance.until, decision: false, sev: "High" });
+  }
+  // BP-025, as the server: overdue vendor reassessments, for the company admins and whoever requested the vendor
+  if (opens("vendors")) for (const v of DATA.vendors as any[]) {
+    const due = /^Overdue/.test(String(v.due ?? "")) ? demoDue(v.due) : null;
+    if (!due || v.gate === "Blocked" || !(base === "admin" || (v.requestedBy && isSamePerson(v.requestedBy, me)))) continue;
+    tasks.push({ id: `vendor-review:${v.id ?? v.name}`, kind: "vendor-review", title: `Reassess vendor ${v.name}`, detail: `${v.tier} tier, reassessment overdue`, path: v.id ? `/ws/vendors/${encodeURIComponent(v.id)}` : "/ws/vendors", due, decision: false, sev: tierWeight(v.tier) >= 3 ? "High" : "Medium" });
   }
   // access requests waiting for their first decision, each on its own (accessDecideBlock: an admin or owner, not the requester, not the beneficiary)
   if (opens("access")) for (const q of ACCESS_REQUESTS) {

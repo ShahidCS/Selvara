@@ -88,7 +88,7 @@ function WorkHome() {
         <div className="banner info">
           {/* one line per role: an owner or analyst creates and decides things, so the member wording would understate what they can do */}
           {hasRole(role, "owner") ? <><strong>Owner access.</strong> You manage the controls, policies and risks you own and decide the approvals assigned to you. Settings and team management are for company admins.</>
-            : hasRole(role, "analyst") ? <><strong>Risk analyst access.</strong> You work on risks, issues and controls. Settings and team management are for company admins.</>
+            : hasRole(role, "analyst") ? <><strong>Risk analyst access.</strong> You work on risks, issues and controls, and assess vendors. Settings and team management are for company admins.</>
             : <><strong>Member access.</strong> You can read published policies, acknowledge them, and send remarks or concerns to their owners. Only a policy&apos;s creator can edit it; settings and team management are for company admins.</>}
         </div>
       ) : null}

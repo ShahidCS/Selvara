@@ -82,7 +82,7 @@ export function ChangeContact({ q, contacts, close }: { q: WsVendorQ; contacts: 
 }
 
 /** A portal questionnaire's answers, evidence and actions on the vendor's page. */
-export function PortalAnswers({ q, can }: { q: WsVendorQ; can: boolean }) {
+export function PortalAnswers({ q, can, canAssess }: { q: WsVendorQ; can: boolean; canAssess: boolean }) {
   const L = useLayer(); const p = q.portal!; const QS = questionsOf(q);
   const relink = async () => { try { await svc.portalRelink(q.id); L.toast(`A new link was emailed to ${p.email}`); } catch (x) { L.toast(apiMessage(x, "Could not send a new link"), false); } };
   return (
@@ -90,7 +90,7 @@ export function PortalAnswers({ q, can }: { q: WsVendorQ; can: boolean }) {
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", fontSize: "var(--type-body-sm-size)", color: "var(--muted)" }}>
         <span>Vendor portal, due {p.due}{p.version ? `, version ${p.version}` : ""}; {PRESET_LABEL[p.preset ?? "short"]}.</span>
         {q.status === "Sent" || q.status === "Reopened" ? (p.linkLive ? <Chip cls="info" icon="clock">Link active</Chip> : <Chip cls="bad" icon="alert">Link ended</Chip>) : null}
-        {(q.status === "Sent" || q.status === "Reopened") && can ? <button className="btn btn-ghost sm" onClick={relink}><Icon name="ext" />Send a new link</button> : null}
+        {(q.status === "Sent" || q.status === "Reopened") && canAssess ? <button className="btn btn-ghost sm" onClick={relink}><Icon name="ext" />Send a new link</button> : null}
         {q.status === "Submitted" && can ? <button className="btn btn-ghost sm" onClick={() => L.openModal("Ask for clarification", (close) => <Clarify q={q} close={close} />)}><Icon name="refresh" />Ask for clarification</button> : null}
       </div>
       {(q.status === "Sent" || q.status === "Cancelled") && !p.version ? <p className="field help" style={{ margin: 0 }}>{q.status === "Cancelled" ? "Cancelled before the vendor submitted any answers." : `Waiting for the answers: ${QS.length - p.readiness.unanswered} of ${QS.length} answered so far.`}</p> : (

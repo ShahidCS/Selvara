@@ -68,7 +68,7 @@ export type PortalAnswer = "" | "Y" | "P" | "N" | "NA";
 export interface PortalItem { answer: PortalAnswer; comment: string; file?: { name: string; path: string; at: number; /** WS5 */ size?: number; sha256?: string; scan?: ScanRecord } }
 export interface Portal {
   email: string; tokenHash: string; expiresAt: number; due: string; fails: number; dead: boolean; /** the link cannot start a new sign-in after a submission */ linkUsed?: boolean;
-  items: Record<string, PortalItem>; version: number; clarify: string[]; clarifyNote?: string; base?: Record<string, PortalItem>; history: { version: number; at: number }[];
+  items: Record<string, PortalItem>; version: number; clarify: string[]; clarifyNote?: string; /** BP-025: the day it was last reopened for a clarification (missing before 2026-12-25) */ clarifyAt?: string; base?: Record<string, PortalItem>; history: { version: number; at: number }[];
   /** the questions it was sent with (its own copy) and their preset; missing on one sent before the presets (the short set) */ questions?: PortalQuestion[]; preset?: VendorPreset;
   /** phase 3c: colleagues the invited contact added to help answer */ collaborators?: PortalCollaborator[];
 }

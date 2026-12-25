@@ -1,4 +1,4 @@
-import { RECORD_TITLE_MAX } from "@/lib/rulesWs";
+import { RECORD_TITLE_MAX, RISK_DESC_MAX, RISK_TREAT_ACCEPT_OUT, riskTreatLocked } from "@/lib/rulesWs";
 /* Add-risk and add-action modals (source riskFormBody/riskRead/riskCreate/riskSave 2771-2783 and riskAddAction/riskDoAddAction 2708-2709). */
 import { useState } from "react";
 import { LayerFoot, useLayer } from "@/components/shell/LayerProvider";
@@ -69,6 +69,36 @@ export function AddRiskForm({ close }: { close: () => void }) {
         <p className="field help">Current score starts between inherent and residual; adjust it in the risk detail. New risks enter as Draft. To accept a risk, add it and then record its acceptance on its page.</p>
       </div>
       <LayerFoot><button className="btn btn-secondary" onClick={close}>Cancel</button><button className="btn btn-primary" onClick={save}>Add as draft</button></LayerFoot>
+    </>
+  );
+}
+
+/** BP-024: the title, description, category and treatment of a risk already in the register. Accept is not offered: it is recorded, and left,
+ *  through the acceptance section of the risk. */
+export function EditRiskForm({ risk, close }: { risk: { id: string; title: string; desc?: string; cat: string; treat: string; status: string; review: string }; close: () => void }) {
+  const L = useLayer(); const locked = riskTreatLocked(risk);
+  const [title, setTitle] = useState(risk.title); const [desc, setDesc] = useState(risk.desc ?? ""); const [cat, setCat] = useState(risk.cat); const [treat, setTreat] = useState(risk.treat);
+  const [err, setErr] = useState(""); const bad = /title/i.test(err);
+  const save = () => attemptR(L, async () => {
+    const res = await svc.editRisk(risk.id, { title, desc, cat, treat });
+    if (!res.ok) { const m = res.msg || ""; setErr(m); if (/title/i.test(m)) document.getElementById("rke-title")?.focus(); return; }
+    close(); bumpData(); L.toast("Risk " + risk.id + " updated" + (res.reviewReset ? ". " + REVIEW_RESET_TOAST : ""));
+  });
+  return (
+    <>
+      <div style={stack}>
+        <div className="field"><label htmlFor="rke-title">Risk title <Req /></label><input className="input" id="rke-title" data-focus maxLength={Math.max(RECORD_TITLE_MAX, risk.title.length)} value={title} onChange={(e) => { setTitle(e.target.value); setErr(""); }} aria-invalid={bad} aria-describedby={bad ? "rke-err" : undefined} /></div>
+        <div className="field"><label htmlFor="rke-desc">Description</label><textarea className="input" id="rke-desc" rows={4} maxLength={RISK_DESC_MAX} style={{ resize: "vertical" }} value={desc} onChange={(e) => { setDesc(e.target.value); setErr(""); }} /></div>
+        <div className="grid2" style={grid2}>
+          <div className="field"><label htmlFor="rke-cat">Category</label><SelectList className="select" id="rke-cat" value={cat} onChange={(e) => { setCat(e.target.value); setErr(""); }}>{(RISK_CATS.includes(risk.cat) ? RISK_CATS : [risk.cat, ...RISK_CATS]).map((c) => <option key={c}>{c}</option>)}</SelectList></div>
+          <div className="field"><label htmlFor="rke-treat">Treatment decision</label>
+            {locked ? <input className="input" id="rke-treat" value={risk.treat} disabled aria-describedby="rke-treat-help" />
+              : <SelectList className="select" id="rke-treat" value={treat} onChange={(e) => { setTreat(e.target.value); setErr(""); }}>{RISK_NEW_TREATS.map((t) => <option key={t}>{t}</option>)}</SelectList>}</div>
+        </div>
+        <p className="field help" id="rke-treat-help">{locked ? RISK_TREAT_ACCEPT_OUT : "To accept this risk, record its acceptance on its page."} Saving makes you this risk&apos;s last editor, so a different person must then approve it.{risk.review === "Approved" ? " The risk is approved, so its review goes back to Draft for approval again." : ""}</p>
+        <p className="field help errmsg" id="rke-err" role="alert" style={{ display: err ? "flex" : "none" }}><Icon name="alert" /><span>{err}</span></p>
+      </div>
+      <LayerFoot><button className="btn btn-secondary" onClick={close}>Cancel</button><button className="btn btn-primary" onClick={save}>Save changes</button></LayerFoot>
     </>
   );
 }

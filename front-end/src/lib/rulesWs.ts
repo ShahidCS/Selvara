@@ -588,9 +588,36 @@ export const riskCloseRoleBlock = (role: string) => roleBlock(role, "closing a r
 export const RISK_CLOSED_BLOCK = "This risk is closed, so it can no longer be changed.";
 export const riskClosedBlock = (status: string): string | null => (status === "Closed" ? RISK_CLOSED_BLOCK : null);
 /** GAP-030: what a material change to an approved risk does to its review: it goes back to Draft (approver cleared) and is approved again
- *  before an Approved-scope snapshot includes it. Material: scores, mapped controls, treatment actions added or cancelled, the owner, and
+ *  before an Approved-scope snapshot includes it. Material: title, description, category and treatment (BP-024), scores, mapped controls, treatment actions added or cancelled, the owner, and
  *  content an import changes. Ticking an action done is progress on the approved plan, not a change to it. */
 export const riskReviewResets = (review: string): boolean => review === "Approved";
+/** BP-024: a risk's title, description, category and treatment are changed on screen by whoever may edit risks; an approved risk goes back to
+ *  Draft (riskReviewResets). Accept is entered through the acceptance workflow and left through Reopen, never here; nothing changes while the
+ *  review or an acceptance waits for a decision, so nobody decides on content that moved. */
+export const RISK_DESC_MAX = 2000;
+export interface RiskContent { title: string; desc: string; cat: string; treat: string }
+export const RISK_CONTENT_LABEL: Record<keyof RiskContent, string> = { title: "title", desc: "description", cat: "category", treat: "treatment" };
+export const RISK_EDIT_REVIEW_PENDING = "The risk is awaiting approval. Decide the review first.";
+export const RISK_EDIT_ACCEPT_PENDING = "An acceptance of this risk is awaiting a decision. Decide or withdraw it first.";
+export const RISK_TREAT_ACCEPT_IN = "Accept is recorded through the acceptance workflow, not by changing the treatment.";
+export const RISK_TREAT_ACCEPT_OUT = "This risk's treatment is Accept, which changes only when the accepted risk is reopened.";
+/** Why the risk's content cannot be changed at all now, or null. */
+export const riskContentBlock = (r: { status: string; review: string; pendingAcceptance?: unknown }): string | null =>
+  riskClosedBlock(r.status) || (r.review === "Submitted" ? RISK_EDIT_REVIEW_PENDING : null) || (r.pendingAcceptance ? RISK_EDIT_ACCEPT_PENDING : null);
+export const riskTreatLocked = (r: { status: string; treat: string }) => r.treat === "Accept" || r.status === "Accepted" || r.status === RISK_EXPIRED;
+/** Why these values cannot be saved, or null (compared with the current ones). */
+export function riskContentError(cur: RiskContent & { status: string }, next: RiskContent): string | null {
+  if (!next.title) return "Risk title is required.";
+  const bad = recordTitleBlock("Risk title", next.title, cur.title); if (bad) return bad;
+  if (next.cat !== cur.cat && !(RISK_CATEGORIES as readonly string[]).includes(next.cat)) return "Choose a category from the list.";
+  if (next.treat !== cur.treat) {
+    if (riskTreatLocked(cur)) return RISK_TREAT_ACCEPT_OUT;
+    if (next.treat === "Accept") return RISK_TREAT_ACCEPT_IN;
+    if (!(RISK_TREATMENTS as readonly string[]).includes(next.treat)) return "Choose a treatment from the list.";
+  }
+  return riskContentChanged(cur, next).length ? null : "Nothing was changed.";
+}
+export const riskContentChanged = (cur: RiskContent, next: RiskContent) => (Object.keys(RISK_CONTENT_LABEL) as (keyof RiskContent)[]).filter((k) => (cur[k] ?? "") !== next[k]);
 /** GAP-037: a direct change of a risk's owner: company admins and owners, never to oneself (as for controls and policies), with a reason. */
 export const riskOwnerRoleBlock = (role: string) => roleBlock(role, "changing a risk's owner", "admin", "owner");
 export const RISK_OWNER_SELF = "Segregation of duties: you cannot make yourself the owner of a risk. Ask another admin or owner to assign it to you.";
@@ -731,6 +758,28 @@ export const VENDOR_OUTCOMES = ["Approved, continue", "Approved with conditions"
 export const VENDOR_FINDING_SEVS = ["High", "Medium", "Low"] as const;
 export const VENDOR_CRITICAL_TTL_H = 72;
 export const vendorManageBlock = (role: string) => roleBlock(role, "vendor decisions", "admin", "owner");
+/** BP-027 (owner decision 2026-12-25): assessing a vendor is not deciding about it. A risk analyst sends questionnaires (and a new link for
+ *  one), records findings and assessments; every other vendor action keeps vendorManageBlock (deny by default). */
+export const vendorAssessBlock = (role: string) => roleBlock(role, "vendor assessments", "admin", "owner", "analyst");
+export interface VendorAssessment { recordedBy?: string; recordedById?: string; outcome?: string }
+/** BP-027: whether the person recorded an assessment of the vendor (by id; by name for one recorded before the id was kept). */
+export const vendorAssessedBy = (v: { reassessments?: VendorAssessment[] }, who: { id?: string; name: string }) =>
+  (v.reassessments ?? []).some((x) => (x.recordedById ? !!who.id && x.recordedById === who.id : !!x.recordedBy && x.recordedBy === who.name));
+export const VENDOR_ASSESSOR_GATE = "you recorded an assessment of this vendor, so a different admin or owner must approve its onboarding gate";
+export const VENDOR_APPROVER_ASSESS = "you are approving this vendor's onboarding gate, so a different person must record the assessment";
+/** BP-023: a blocked gate is reopened with a reason before anyone approves it, whatever the tier. */
+export const VENDOR_GATE_BLOCKED = "The onboarding gate is blocked. Reopen the gate with a reason before it can be approved.";
+/** BP-026: a vendor is Active after an assessment only when its onboarding gate is Approved and the outcome does not escalate. */
+export const vendorStatusAfterAssessment = (gate: string | undefined, outcome: string): "Active" | "In review" =>
+  (gate === "Approved" && !outcome.startsWith("Escalate") ? "Active" : "In review");
+/** BP-026: whether approving the gate makes the vendor Active: a new vendor, or one in review that waits for no answers and whose latest
+ *  assessment does not escalate (one never assessed only when its gate was blocked and reopened). */
+export function vendorActiveOnApproval(v: { status: string; reassessments?: VendorAssessment[]; gateReopened?: unknown }, waiting: boolean): boolean {
+  if (v.status === "Needs evidence") return true;
+  if (v.status !== "In review" || waiting) return false;
+  const last = (v.reassessments ?? []).at(-1);
+  return last ? !String(last.outcome ?? "").startsWith("Escalate") : !!v.gateReopened;
+}
 /** Score 0-100 with up to 2 decimals ("7.9" stays 7.9; "12abc" and "" are invalid). */
 export function vendorScore(raw: unknown): number | null {
   const t = String(raw ?? "").trim(); if (!/^\d{1,3}(\.\d{1,2})?$/.test(t)) return null;

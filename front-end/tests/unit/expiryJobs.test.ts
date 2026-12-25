@@ -133,4 +133,15 @@ describe("vendor link reminders (job 20)", () => {
     expect(sent).toHaveLength(2);
     expect(told(ids.admin).some((x) => x.includes("stops working"))).toBe(true);
   });
+  it("BP-025: reminds the contact once when the answer date passes, and not a submitted, dead, expired or later reopened questionnaire", async () => {
+    const q = (id: string, status: string, portal: object = {}) => put("vendor-questionnaire", id, { id, vendorId: "V-1", vendor: "Globex Hosting", contact: "", contactId: "", customer: "Acme Test Co", questions: [], answers: [], status, sentBy: "Ada Admin", sentById: ids.admin, at: "2027-01-01",
+      portal: { email: `${id.toLowerCase()}@globex.example.test`, tokenHash: "h", expiresAt: T0 + 60 * DAY, due: "2027-01-24", fails: 0, dead: false, items: {}, version: 0, clarify: [], history: [], ...portal } });
+    await q("VQ-1", "Sent"); await q("VQ-2", "Submitted"); await q("VQ-3", "Sent", { dead: true }); await q("VQ-4", "Sent", { expiresAt: T0 + DAY });
+    await q("VQ-5", "Reopened"); await q("VQ-6", "Reopened", { clarifyAt: "2027-01-28" }); await q("VQ-7", "Reopened", { clarifyAt: "2027-01-20" }); await q("VQ-8", "Sent", { due: "" });
+    at(9); await runTick(d, ["vendor-link-reminders"]); // 24 January: the date itself is not late
+    sent = []; at(10); for (let i = 0; i < 3; i++) await runTick(d, ["vendor-link-reminders"]); at(20); await runTick(d, ["vendor-link-reminders"]);
+    expect(sent.map((m) => m.to).sort()).toEqual(["vq-1@globex.example.test", "vq-7@globex.example.test"]);
+    expect(sent[0].subject).toBe("Reminder: Acme Test Co's security questionnaire for Globex Hosting was due 2027-01-24"); expect(sent[0].text).not.toContain("/vendor");
+    expect(store.auditLog.filter((e) => e.action === "vendor.portal.due_reminder")).toHaveLength(2);
+  });
 });

@@ -21,10 +21,14 @@
    address as the company holds it, a reason, the password confirmed), and a different admin or owner approves it, also with the password
    confirmed (four-eyes `vendor.portal.mfa-reset`; never the requester). The approval empties the contact's authenticator record in the same
    unit of work (server/vendorportal.ts resetContactMfa: key and recovery codes gone, open portal sessions end) and the contact is emailed
-   once it committed, without any secret. */
+   once it committed, without any secret.
+   Follow-ups of 2026-12-25: a risk analyst assesses vendors (sends questionnaires, records findings and assessments) and decides nothing
+   (BP-027, vendorAssessBlock; every other action keeps vendorManageBlock), and whoever recorded an assessment never approves that vendor's
+   gate; a blocked gate is reopened with a reason before it can be approved (BP-023); a vendor is Active only once its gate is Approved
+   (BP-026). */
 import { isLogoDataUrl, LOGO_MAX_BYTES } from "@/lib/logoImage";
 import { cleanLogo } from "../upload";
-import { MFA_RESET_TTL_H, VENDOR_CRITICAL_TTL_H, VENDOR_FINDING_SEVS, VENDOR_OUTCOMES, addMonthsIso, certStateOf, isoDayOf, roleBlock, vendorAnswerBlock, vendorManageBlock, vendorScore, recordTitleBlock } from "@/lib/rulesWs";
+import { MFA_RESET_TTL_H, VENDOR_CRITICAL_TTL_H, VENDOR_FINDING_SEVS, VENDOR_OUTCOMES, addMonthsIso, certStateOf, isoDayOf, roleBlock, vendorAnswerBlock, vendorActiveOnApproval, vendorAssessBlock, vendorAssessedBy, vendorManageBlock, vendorScore, vendorStatusAfterAssessment, VENDOR_APPROVER_ASSESS, VENDOR_ASSESSOR_GATE, VENDOR_GATE_BLOCKED, recordTitleBlock } from "@/lib/rulesWs";
 import { PRESET_LABEL, approvalsNeeded, isVendorTier, monthsFor, presetFor, presetQuestions, type VendorPreset } from "@/lib/vendorPolicy";
 import { customText } from "@/lib/vendorQuestions";
 import { addedQuestions, vendorQuestionsOn } from "./vendorQuestions";
@@ -58,9 +62,10 @@ export interface Finding { id: string; title: string; sev: string; status: "Open
 export interface Vendor {
   id: string; name: string; cat: string; tier: string; score: number; /** R14: a 128px PNG data URL (lib/logoImage.ts), or none */ logo?: string; status: "Active" | "In review" | "Needs evidence"; gate: "Pending" | "Approved" | "Blocked"; gateReason?: string;
   nextReview: string; certs: Cert[]; findings: Finding[]; monitoring: unknown[]; apps: unknown[];
-  reassessments: { at: string; by: string; recordedBy: string; score: number; outcome: string }[];
+  reassessments: { at: string; by: string; recordedBy: string; /** BP-027: the recorder by id (missing on one recorded before 2026-12-25) */ recordedById?: string; score: number; outcome: string }[];
   requestedBy?: string; requestedById?: string; addedBy?: string; addedById?: string; approvedBy?: string; data?: boolean; requestId?: string;
   /** GAP-049: who last changed whether the vendor processes customer data, and when (a change by an admin or owner after it was added). */ dataChangedBy?: string; dataChangedAt?: string;
+  /** BP-023: the last time a blocked gate was reopened: who, when, why, and why it had been blocked. */ gateReopened?: { by: string; byId: string; at: string; reason: string; blocked?: string };
 }
 export interface VendorQuestionnaire {
   id: string; vendorId: string; vendor: string; contact: string; contactId: string; customer: string; questions: { q: string; required: boolean }[]; answers: string[];
@@ -114,6 +119,16 @@ export function vendorDueText(next: string, today: string) {
   return d < 0 ? `Overdue ${-d}d` : fmt(next);
 }
 const forbidOf = (v: Vendor) => [v.requestedById, v.addedById].filter((x): x is string => !!x);
+/** BP-027: the gate is never approved by whoever requested or added the vendor, nor by whoever recorded an assessment of it. */
+const gateForbidOf = (v: Vendor) => [...new Set([...forbidOf(v), ...v.reassessments.flatMap((x) => (x.recordedById ? [x.recordedById] : []))])];
+/** The people behind a gate approval so far: who started it and who voted. */
+const gateParties = (a: { requestedBy: string; requestedByName: string; votes: { by: string; byName: string }[] }) =>
+  [{ id: a.requestedBy, name: a.requestedByName }, ...a.votes.map((x) => ({ id: x.by, name: x.byName }))];
+/** Marks the gate Approved, and the vendor Active when nothing holds it in review (BP-026). */
+async function approveGate(t: WsTx, rec: Rec<Vendor>) {
+  const v = rec.data; const active = vendorActiveOnApproval(v, await waitingFor(t, v.id));
+  v.gate = "Approved"; delete v.gateReason; if (active) v.status = "Active"; await save(t, rec);
+}
 async function load(t: WsTx, id: string): Promise<Rec<Vendor>> { return (await t.get<Vendor>("vendor", str(id, 40))) ?? missing("Vendor"); }
 const save = (t: WsTx, rec: Rec<Vendor>) => t.update("vendor", rec.id, rec.data, rec.version);
 /** Vendor names are unique without case, among every vendor (paging phase 1b). */
@@ -151,7 +166,9 @@ registerFourEyes("vendor.request.critical", { mod: "vendors", apply: async (_d, 
 registerFourEyes("vendor.gate", { mod: "vendors", apply: async (_d, t, a, by) => {
   const rec = await load(t, String(a.payload.vendorId)); const v = rec.data;
   if (v.gate !== "Pending") invalid(`The gate is ${v.gate.toLowerCase()} now; this approval no longer applies.`);
-  v.gate = "Approved"; if (v.status === "Needs evidence") v.status = "Active"; await save(t, rec);
+  // BP-027: also for an assessment recorded after the approval started (the request's own list of excluded people is older)
+  if ([...gateParties(a), { id: t.actor.id, name: t.actor.name }].some((x) => vendorAssessedBy(v, x))) refuse("Segregation of duties: someone who recorded an assessment of this vendor started or approved this request. Reject it, and a different admin or owner starts it again.");
+  await approveGate(t, rec);
   await t.audit("vendor.gate.approved", `${v.name} (Critical, ${needsOf(a) + 1} people: approved by ${a.requestedByName}, ${by})`, "Vendor");
 } });
 registerFourEyes("vendor.tier", { mod: "vendors", apply: async (_d, t, a, by) => {
@@ -191,8 +208,8 @@ const companyName = async (d: Deps, a: Actor) => (await d.dir.companiesOf(a.id))
 export function vendorRoutes(h: WsHelpers) {
   const tx = <T,>(d: Deps, c: { actor: Actor }, w: (t: WsTx) => Promise<T>) => d.ws.tx(c.actor, d.now(), w);
   /** `people`: the company's members and its name (`pre`), read before the unit of work (connGuard.ts) for the actions that need them. */
-  const manage = (fn: (d: Deps, t: WsTx, rec: Rec<Vendor>, b: Record<string, unknown>, p: string[], pre: { ms: Member[]; company: string; custom: boolean }) => Promise<unknown>, opts: { people?: boolean } = {}) => wsRoute(h, "vendors", async (d, r, c) => {
-    refuse(vendorManageBlock(c.actor.role));
+  const manage = (fn: (d: Deps, t: WsTx, rec: Rec<Vendor>, b: Record<string, unknown>, p: string[], pre: { ms: Member[]; company: string; custom: boolean }) => Promise<unknown>, opts: { people?: boolean; /** BP-027: an assessment action, open to a risk analyst too */ assess?: boolean } = {}) => wsRoute(h, "vendors", async (d, r, c) => {
+    refuse((opts.assess ? vendorAssessBlock : vendorManageBlock)(c.actor.role));
     // `custom`: whether the company's own questions are added (the custom vendor questions add-on, read from its billing account)
     const pre = opts.people ? { ms: await membersOf(d, c.actor), company: await companyName(d, c.actor), custom: await vendorQuestionsOn(d, c.actor) } : { ms: [], company: "", custom: false };
     return tx(d, c, async (t) => { await sweepApprovals(t, VENDOR_KINDS); const rec = await load(t, r.path[2]); return ok({ ok: true, ...((await fn(d, t, rec, r.body, r.path, pre)) as object) }); });
@@ -211,7 +228,8 @@ export function vendorRoutes(h: WsHelpers) {
       mail: mailConfigured(d),
       contacts: ms.filter((m) => m.role === "vendor").map((m) => ({ id: m.id, name: m.name })),
       portalContacts: manager ? await portalContacts(t, pending) : [],
-      approvals: await approvalsView(t, VENDOR_KINDS, names),
+      // BP-027: who only assesses sees the decisions about vendors, not the requests that carry a contact's address or a colleague's vendor request
+      approvals: await approvalsView(t, manager || c.actor.readOnly ? VENDOR_KINDS : ["vendor.gate", "vendor.tier", "vendor.waiver"], names),
       settings: await vendorSettingsOf(t), // the company's cadence and Critical approver count (Team & Rules › Vendor rules)
     };
   })); });
@@ -290,18 +308,30 @@ export function vendorRoutes(h: WsHelpers) {
       return { name: v.name, pending: false };
     }
     if (v.gate === "Approved") invalid("The onboarding gate is already approved.");
+    if (v.gate === "Blocked") invalid(VENDOR_GATE_BLOCKED); // BP-023
     if (forbidOf(v).includes(t.actor.id)) refuse("Segregation of duties: you requested or added this vendor, so you cannot approve its onboarding gate.");
+    if (vendorAssessedBy(v, t.actor)) refuse(`Segregation of duties: ${VENDOR_ASSESSOR_GATE}.`); // BP-027
     if ((await pendingOf(t, ["vendor.gate"])).some((a) => a.payload.vendorId === v.id)) invalid("The onboarding gate is already awaiting approval");
     if (v.tier === "Critical") {
       const n = await criticalNeeds(t);
       await t.request({ kind: "vendor.gate", title: `Approve onboarding gate for Critical-tier vendor ${v.name.slice(0, 80)}`, subject: v.id, payload: { vendorId: v.id, firstApprover: t.actor.name, people: n.people, needsTotal: n.approvals }, needs: n.needs,
-        approverRoles: ["admin", "owner"], forbid: forbidOf(v), ttlMs: VENDOR_CRITICAL_TTL_H * 3600_000 });
+        approverRoles: ["admin", "owner"], forbid: gateForbidOf(v), ttlMs: VENDOR_CRITICAL_TTL_H * 3600_000 });
       await t.audit("vendor.gate.approval_requested", `${v.name} (Critical tier, ${n.people} people: started by ${t.actor.name}; ${n.more})`, "Vendor", false, { record: { kind: "vendor", id: v.id } });
       return { name: v.name, pending: true, people: n.people };
     }
-    v.gate = "Approved"; delete v.gateReason; if (v.status === "Needs evidence") v.status = "Active"; await save(t, rec);
+    await approveGate(t, rec);
     await t.audit("vendor.gate.approved", v.name, "Vendor");
     return { name: v.name, pending: false };
+  });
+  /** BP-023: a blocked gate goes back to Pending with a reason, so the vendor can be approved without being added again. Its certificates,
+   *  findings, assessments and questionnaires stay, with why it had been blocked. The approval that follows is a separate decision. */
+  const gateReopen = manage(async (_d, t, rec, b) => {
+    const v = rec.data; if (v.gate !== "Blocked") invalid("Only a blocked onboarding gate can be reopened.");
+    const reason = txt(b.reason, 300); if (reason.length < 10) invalid("Give a reason of at least 10 characters for reopening.");
+    const blocked = v.gateReason; v.gate = "Pending"; v.status = "In review"; delete v.gateReason;
+    v.gateReopened = { by: t.actor.name, byId: t.actor.id, at: day(t.now), reason, ...(blocked ? { blocked } : {}) }; await save(t, rec);
+    await t.audit("vendor.gate.reopened", `${v.name}; reason: ${reason}${blocked ? `; it was blocked because: ${blocked}` : ""}`, "Vendor");
+    return { name: v.name };
   });
   const cert = manage(async (_d, t, rec, b) => {
     const v = rec.data; const type = txt(b.type, 120); if (!type) invalid("Type is required.");
@@ -327,7 +357,7 @@ export function vendorRoutes(h: WsHelpers) {
     v.findings.push({ id: `VF-${await t.next("vendor-finding", 100)}`, title, sev, status: "Open", by: t.actor.name, at: day(t.now) }); await save(t, rec);
     await t.audit("vendor.finding.flagged", `${title} (${v.name})`, "Vendor");
     return { title, name: v.name };
-  });
+  }, { assess: true });
   const closeFinding = manage(async (_d, t, rec, b, p) => {
     const v = rec.data; const f = v.findings.find((x) => x.id === str(p[4], 20)) ?? missing("Finding");
     if (f.status === "Closed") invalid("The finding is already closed.");
@@ -339,11 +369,13 @@ export function vendorRoutes(h: WsHelpers) {
   const reassess = manage(async (_d, t, rec, b) => {
     const v = rec.data; const sc = vendorScore(b.score); if (sc === null) invalid("Enter a score between 0 and 100.");
     const out = (VENDOR_OUTCOMES as readonly string[]).includes(String(b.outcome)) ? String(b.outcome) : VENDOR_OUTCOMES[0];
-    v.score = sc!; v.status = out.startsWith("Escalate") ? "In review" : "Active"; v.nextReview = await nextReviewOf(t, v.tier);
-    v.reassessments.push({ at: day(t.now), by: txt(b.by, 80) || t.actor.name, recordedBy: t.actor.name, score: sc!, outcome: out }); await save(t, rec);
+    // BP-027: whoever starts or votes on the approval of this vendor's gate does not assess it meanwhile
+    if ((await pendingOf(t, ["vendor.gate"])).some((a) => a.payload.vendorId === v.id && gateParties(a).some((x) => x.id === t.actor.id))) refuse(`Segregation of duties: ${VENDOR_APPROVER_ASSESS}.`);
+    v.score = sc!; v.status = vendorStatusAfterAssessment(v.gate, out); v.nextReview = await nextReviewOf(t, v.tier);
+    v.reassessments.push({ at: day(t.now), by: txt(b.by, 80) || t.actor.name, recordedBy: t.actor.name, recordedById: t.actor.id, score: sc!, outcome: out }); await save(t, rec);
     await t.audit("vendor.reassessed", `${v.name}, score ${sc}, ${out}`, "Vendor");
-    return { name: v.name, score: sc, outcome: out };
-  });
+    return { name: v.name, score: sc, outcome: out, status: v.status };
+  }, { assess: true });
   /** R14: set or remove the vendor's logo (a small PNG, checked again here); no approval: it changes how the vendor looks, not its risk.
    *  WS5: the logo is its own upload surface (PNG only); its pixels are decoded and encoded again here and only the new PNG is kept. */
   const logo = manage(async (_d, t, rec, b) => {
@@ -382,10 +414,10 @@ export function vendorRoutes(h: WsHelpers) {
     await t.audit("vendor.questionnaire.sent", `${v.name} to ${contact!.name} (${id}): ${PRESET_LABEL[preset]}${customText(added.length)}, ${v.tier} tier`, "Vendor");
     await t.notify(contact!.id, `${t.actor.name} sent you the security questionnaire for ${v.name}.`);
     return { name: v.name, id };
-  }, { people: true });
+  }, { people: true, assess: true });
   /** Sends the vendor assessment to a contact's work email: they answer in the standalone vendor portal (server/vendorportal.ts). Needs email. */
   const sendQByEmail = wsRoute(h, "vendors", async (d, r, c) => {
-    refuse(vendorManageBlock(c.actor.role));
+    refuse(vendorAssessBlock(c.actor.role));
     if (!mailConfigured(d)) invalid("Email is not set up yet. Invite the vendor's contact with the Vendor role and send it to them instead.");
     const email = str(r.body.email, 254).toLowerCase(); if (!isEmail(email)) invalid("Enter the contact's work email.");
     const block = workEmailBlock(email); if (block) invalid(block);
@@ -410,7 +442,7 @@ export function vendorRoutes(h: WsHelpers) {
   });
   /** A new portal link for a questionnaire sent by email (the old one stops working; three wrong addresses are forgiven), emailed again. */
   const portalRelink = wsRoute(h, "vendors", async (d, r, c) => {
-    refuse(vendorManageBlock(c.actor.role));
+    refuse(vendorAssessBlock(c.actor.role));
     if (!mailConfigured(d)) invalid("Email is not set up yet.");
     const linkDays = settingOf<number>(await governanceIn(d, c.actor), "vendor.linkDays"); // phase 3a, read before the unit of work (connGuard.ts)
     const out = await tx(d, c, async (t) => {
@@ -439,7 +471,7 @@ export function vendorRoutes(h: WsHelpers) {
       if (p) {
         const ids = (Array.isArray(r.body.questions) ? (r.body.questions as unknown[]) : []).map((x) => str(x, 10)).filter((x) => questionsOf(p).some((q) => q.id === x));
         if (!ids.length) invalid("Choose the questions that need a clarification.");
-        p.clarify = [...new Set(ids)]; p.clarifyNote = note; p.base = Object.fromEntries(p.clarify.map((id) => [id, { ...p.items[id] }]));
+        p.clarify = [...new Set(ids)]; p.clarifyNote = note; p.clarifyAt = day(t.now); p.base = Object.fromEntries(p.clarify.map((id) => [id, { ...p.items[id] }]));
         const fresh = newPortal(p.email, p.due, t.now, undefined, undefined, linkDays); p.tokenHash = fresh.portal.tokenHash; p.expiresAt = fresh.portal.expiresAt; p.fails = 0; p.dead = false; token = fresh.token;
         delete p.linkUsed; // GAP-054: the clarification link starts a new sign-in (the submission's own link stays refused: its token is replaced)
       }
@@ -562,7 +594,7 @@ export function vendorRoutes(h: WsHelpers) {
 
   return {
     "GET ws/data/vendors": data, "POST ws/vendors": create, "POST ws/vendor-requests/:id/approve": reqApprove, "POST ws/vendor-requests/:id/dismiss": reqDismiss,
-    "POST ws/vendors/:id/gate": gate, "POST ws/vendors/:id/certificates": cert, "POST ws/vendors/:id/waivers": waiver, "POST ws/vendors/:id/findings": finding,
+    "POST ws/vendors/:id/gate": gate, "POST ws/vendors/:id/gate/reopen": gateReopen, "POST ws/vendors/:id/certificates": cert, "POST ws/vendors/:id/waivers": waiver, "POST ws/vendors/:id/findings": finding,
     "POST ws/vendors/:id/findings/:fid/close": closeFinding, "POST ws/vendors/:id/reassessments": reassess, "POST ws/vendors/:id/tier": tier, "POST ws/vendors/:id/data": dataFlag, "POST ws/vendors/:id/logo": logo, "POST ws/vendors/:id/questionnaire": sendQ,
     "POST ws/vendor-questionnaires/:id/reopen": reopenQ, "POST ws/vendors/:id/questionnaire/email": sendQByEmail, "POST ws/vendor-questionnaires/:id/link": portalRelink,
     "POST ws/vendor-questionnaires/:id/cancel": cancelQ, "POST ws/vendor-questionnaires/:id/contact": contactQ,
@@ -571,12 +603,12 @@ export function vendorRoutes(h: WsHelpers) {
   };
 }
 
-/** WS2: a file a vendor attached through the portal, for the viewer or a download on the company side: vendor decisions (admins and
- *  owners, vendorManageBlock), the file currently on that question (the file id is the question id). */
+/** WS2: a file a vendor attached through the portal, for the viewer or a download on the company side: the people who assess vendors
+ *  (vendorAssessBlock; the route applies fileUseBlock first, and a risk analyst views but does not download), the file currently on that question (the file id is the question id). */
 export const vendorQFiles: FileSurfaceDef = {
   mod: "vendors",
   async find(t, a, id, q) {
-    refuse(vendorManageBlock(a.role));
+    refuse(vendorAssessBlock(a.role));
     const rec = (await t.get<PortalQuestionnaire>("vendor-questionnaire", str(id, 20))) ?? missing("Questionnaire");
     const qid = str(q, 10); const f = rec.data.portal?.items[qid]?.file ?? missing("File");
     return { surface: "vendor-q", recordId: rec.id, recordLabel: `version ${rec.data.portal!.version}`, recordVersion: rec.version, fileId: qid, name: f.name, path: f.path, sha256: f.sha256, cat: "Vendor" };

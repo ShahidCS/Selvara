@@ -16,7 +16,7 @@ import { DUTY_LABEL, isDuty } from "@/lib/duties";
 import { appetiteOf, settingOf, type OwnerAccept, type SettingValue } from "@/lib/governance";
 import {
   RISK_BOARD_TTL_H, RISK_CATEGORIES, RISK_CAT_TEAM, RISK_IMPORT_MAX_ROWS, RISK_IMPORT_TTL_H, RISK_SCORES, RISK_TREATMENTS, isoDayOf,
-  RISK_ACCEPT_NOT_APPROVED, RISK_ANALYST_ACCEPT_BLOCK, riskAcceptRoleBlock, riskAcceptSodBlock, riskBand, riskCloseBlock, riskCloseRoleBlock, riskClosedBlock, riskDecideBlock, riskEditBlock, riskOwnerRoleBlock, riskReviewResetNote, riskReviewResets, RISK_OWNER_SELF,
+  RISK_ACCEPT_NOT_APPROVED, RISK_ANALYST_ACCEPT_BLOCK, riskAcceptRoleBlock, riskAcceptSodBlock, riskBand, riskCloseBlock, riskCloseRoleBlock, riskClosedBlock, riskDecideBlock, riskEditBlock, riskOwnerRoleBlock, riskReviewResetNote, riskReviewResets, RISK_CONTENT_LABEL, RISK_DESC_MAX, riskContentBlock, riskContentChanged, riskContentError, type RiskContent, RISK_OWNER_SELF,
   RISK_EXPIRED_CLOSE, RISK_EXPIRED_SUBMIT, riskAcceptedBy, riskCreateTreatBlock, riskRequiredAuthority, riskScore, riskSubmitBlock, roleBlock, SNAPSHOT_READ,
   recordTitleBlock,
 } from "@/lib/rulesWs";
@@ -135,6 +135,12 @@ export async function actionNoteIn(t: WsTx, rec: Rec<Risk>, n: unknown, textIn: 
   return a;
 }
 
+/** BP-024: a text before and after for the audit log, which keeps 300 characters of a value: a long one from just before the first difference. */
+function changedPart(from: string, to: string): { from: string; to: string } {
+  if (from.length <= 300 && to.length <= 300) return { from, to };
+  let k = 0; while (k < from.length && k < to.length && from[k] === to[k]) k++;
+  const at = Math.max(0, k - 40); return at ? { from: "…" + from.slice(at), to: "…" + to.slice(at) } : { from, to };
+}
 /** GAP-030: a material change to an approved risk sends its review back to Draft and clears the approver, in the history and the log. */
 export async function reviewReset(t: WsTx, r: Risk, what: string): Promise<boolean> {
   if (!riskReviewResets(r.review)) return false;
@@ -429,6 +435,20 @@ export function riskRoutes(h: WsHelpers) {
       if (owner.id !== t.actor.id) await t.notify(owner.id, `${t.actor.name} made you the owner of risk ${id} ${title.slice(0, 80)}.`);
       return ok({ ok: true, id });
     });
+  });
+  /** BP-024: the title, description, category and treatment (a field left out keeps its value), with the values before and after in the audit
+   *  log. An approved risk goes back to Draft; Accept is entered and left only through the acceptance and reopen routes. */
+  const content = edit(async (_d, t, rec, b) => {
+    const r = rec.data; { const why = riskContentBlock(r); if (why) invalid(why); }
+    const given = (k: keyof RiskContent, max: number) => (b[k] === undefined ? r[k] ?? "" : txt(b[k], max));
+    const next: RiskContent = { title: given("title", 200), desc: given("desc", RISK_DESC_MAX), cat: given("cat", 40), treat: given("treat", 20) };
+    { const bad = riskContentError(r, next); if (bad) invalid(bad); }
+    const changed = riskContentChanged(r, next); const names = changed.map((k) => RISK_CONTENT_LABEL[k]).join(", ");
+    const changes = Object.fromEntries(changed.map((k) => [k, changedPart(r[k] ?? "", next[k])]));
+    Object.assign(r, Object.fromEntries(changed.map((k) => [k, next[k]]))); touch(t, r); log(t, r, `Edited: ${names}`);
+    const reset = await reviewReset(t, r, names); await save(t, rec);
+    await t.audit("risk.edited", `${r.id}: ${names} changed`, "Risk", false, { record: { kind: "risk", id: r.id }, changes });
+    return { changed, reviewReset: reset };
   });
   const scoreR = edit(async (_d, t, rec, b) => {
     const r = rec.data; const field = str(b.field, 4);
@@ -883,7 +903,7 @@ export function riskRoutes(h: WsHelpers) {
   return {
     "GET ws/data/risk": data, "POST ws/risks": create, "POST ws/risks/snapshots": snapshot, "GET ws/risks/snapshots/:id": snapshotGet,
     "POST ws/risks/import": imp, "POST ws/risk-imports/:id/:decision": impDecide, "GET ws/risk-imports/:id": impDiff, "GET ws/risk-imports/:id/from/:n": impDiff,
-    "POST ws/risks/:id/score": scoreR, "POST ws/risks/:id/scores": scoresR, "POST ws/risks/:id/controls": mapC, "POST ws/risks/:id/controls/:cid/delete": unmapC,
+    "POST ws/risks/:id/edit": content, "POST ws/risks/:id/score": scoreR, "POST ws/risks/:id/scores": scoresR, "POST ws/risks/:id/controls": mapC, "POST ws/risks/:id/controls/:cid/delete": unmapC,
     "POST ws/risks/:id/actions": addAct, "POST ws/risks/:id/actions/:n/toggle": toggleAct, "POST ws/risks/:id/actions/:n/cancel": cancelAct,
     "POST ws/risks/:id/submit": submit, "POST ws/risks/:id/approve": decideReview(true), "POST ws/risks/:id/request-changes": decideReview(false),
     "POST ws/risks/:id/accept": accept, "POST ws/risks/:id/concurrence/decision": concurDecide, "POST ws/risks/:id/second-approval/decision": secondDecide, "POST ws/risks/:id/board-evidence/decision": boardDecide, "POST ws/risks/:id/board-evidence/withdraw": boardWithdraw,

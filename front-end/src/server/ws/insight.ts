@@ -9,7 +9,7 @@
    or text), so a person never sees a risk, issue or control they could not open. */
 import { decidesByDuty, isDuty } from "@/lib/duties";
 import { approvalBlock } from "@/lib/rules";
-import { VENDOR_TIER_LIST } from "@/lib/vendorPolicy";
+import { VENDOR_TIER_LIST, tierWeight } from "@/lib/vendorPolicy";
 import { FOUR_EYES_DECIDED_IN, POLICY_WINDOW_KIND, accessDecideBlock, fourEyesPath, evidenceReviewBlock, isoDayOf, issueDueText, localDayOf, riskDecideBlock, riskStatusNow, roleBlock } from "@/lib/rulesWs";
 import { actionable, type AckItem, type ActionItem, type Actionable, type Owned, type OwnedNote } from "@/lib/actionable";
 import { erStatusNow } from "@/lib/evidenceRequests";
@@ -77,6 +77,11 @@ export async function actionableFor(t: WsTx, me: Actor, team: ApprovalRow[]): Pr
     if (r.ownerId === me.id && r.review === "Changes requested") tasks.push({ id: `risk-update:${r.id}`, kind: "risk-followup", title: `Update risk ${r.id} ${r.title}`, detail: "Changes were requested", path: "/ws/risk", due: null, decision: false, sev: "Medium" });
     if (r.ownerId === me.id && r.acceptance && r.acceptance.until < today) tasks.push({ id: `risk-accept:${r.id}`, kind: "risk-followup", title: `Review risk ${r.id}: acceptance expired`, detail: `Accepted until ${r.acceptance.until}`, path: "/ws/risk", due: r.acceptance.until, decision: false, sev: "High" });
   }
+  // BP-025: vendors whose reassessment is overdue, for the company admins and whoever requested the vendor (the people the scheduler tells)
+  if (can("vendors")) await t.scan<Vendor>("vendor", {}, (b) => {
+    for (const { data: v } of b) if (v.gate !== "Blocked" && /^\d{4}-\d{2}-\d{2}$/.test(v.nextReview) && v.nextReview < today && (role === "admin" || v.requestedById === me.id))
+      tasks.push({ id: `vendor-review:${v.id}`, kind: "vendor-review", title: `Reassess vendor ${v.id} ${v.name}`, detail: `${v.tier} tier, reassessment overdue`, path: `/ws/vendors/${encodeURIComponent(v.id)}`, due: v.nextReview, decision: false, sev: tierWeight(v.tier) >= 3 ? "High" : "Medium" });
+  }, { batch: 500 });
   // four-eyes requests the person may decide now (as the named approver's live delegate too), each on its own
   const kinds = [...new Set([...Object.keys(DECIDED_IN), ...fourEyesKinds()])];
   for (const a of await pendingOf(t, kinds)) { // every open request (paging phase 1c), not only those among the newest 200
