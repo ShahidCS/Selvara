@@ -258,6 +258,11 @@ export function reassess(id: string, input: { score: string; outcome: string; by
     if (ap?.status === "Pending") assertNotSelf(VENDOR_APPROVER_ASSESS, ap.requestedBy, ...ap.approvals.map((x) => x.by));
     v.score = sc; v.status = vendorStatusAfterAssessment(v.gate, out); v.due = windowOf(v.tier);
     v.reassessments.push({ at: nowStamp().slice(0, 10), by: clampText(input.by, 80) || getMe().name, recordedBy: getActor().name, score: sc, outcome: out });
+    // as the server: from now on they may not decide the open approval of this vendor's gate
+    if (ap?.status === "Pending" && !ap.forbid.includes(getActor().name)) {
+      ap.forbid.push(getActor().name); approvals.set((s) => ({ list: [...s.list] }));
+      wsLog("approval.vendor.gate.excluded", `${ap.title} (${ap.id}): ${getActor().name} recorded an assessment of this vendor, so they may not decide this request`, "Approval");
+    }
     return { ok: true, name: v.name as string, score: sc, outcome: out, status: v.status as string };
   }, () => post<Res<{ name: string; score: number; outcome: string; status?: string }>>(`/vendors/${enc(id)}/reassessments`, input));
 }

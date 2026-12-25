@@ -53,9 +53,10 @@ function DecideForm({ a, decision, review }: { a: Approval; decision: Decision; 
 const statusChip = (s: Approval["status"]) => s === "Approved" ? <Chip cls="ok" icon="check">Approved</Chip> : s === "Pending" ? <Chip cls="warn" icon="clock">Pending</Chip> : s === "Rejected" ? <Chip cls="bad" icon="x">Rejected</Chip> : <Chip cls="neutral" icon="dot">{s}</Chip>;
 
 /** Card listing pending (and the latest decided) approval requests whose `kind` starts with one of `prefix`. */
-export function ApprovalsPanel({ prefix, title = "Pending approvals", review }: { prefix: string | string[]; title?: string;
+export function ApprovalsPanel({ prefix, title = "Pending approvals", review, whyNot }: { prefix: string | string[]; title?: string;
   /** What a request changes, shown in full in the Approve and Reject dialogs before the reason (for example each answer of a questionnaire). */
-  review?: (a: Approval) => ReactNode }) {
+  review?: (a: Approval) => ReactNode;
+  /** The module's own reason why this person may not decide a request, shown instead of the general one. */ whyNot?: (a: Approval) => string | null }) {
   useData(); useApp((s) => s.role);
   const L = useLayer();
   const pre = Array.isArray(prefix) ? prefix : [prefix];
@@ -71,7 +72,7 @@ export function ApprovalsPanel({ prefix, title = "Pending approvals", review }: 
       <div className="c-head"><h2>{title}</h2>{pending.length ? <span className="tag" style={{ marginLeft: 6 }}>{pending.length}</span> : null}</div>
       <div className="c-body" style={{ padding: "4px 14px 10px" }}>
         {rows.map((a) => {
-          const why = whyCannotApprove(a); const mine = isSamePerson(me, a.requestedBy); const isPending = a.status === "Pending";
+          const why = (a.status === "Pending" && whyNot?.(a)) || whyCannotApprove(a); const mine = isSamePerson(me, a.requestedBy); const isPending = a.status === "Pending";
           return (
             <div key={a.id} style={{ display: "flex", flexWrap: "wrap", gap: 10, alignItems: "center", padding: "9px 0", borderTop: "1px solid var(--line)" }}>
               <div style={{ flex: "1 1 260px", minWidth: 0 }}>

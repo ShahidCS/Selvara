@@ -54,6 +54,13 @@ describe("vendors in the demonstration", () => {
     as("owner"); await expect((async () => decideApproval(ap, "approve", "Checked the documents"))()).rejects.toThrow();
     expect(v.gate).toBe("Pending");
   });
+  it("BP-027: an assessment recorded while the approval is open takes the assessor off it before any vote", async () => {
+    const v = await add("Test Order", "Critical"); as("admin2"); await setGate(v.id, "Approved"); const ap = v.gatePending;
+    as("owner"); const n = logged("approval.vendor.gate.excluded").length; expect(await reassess(v.id, A)).toMatchObject({ ok: true }); await reassess(v.id, A);
+    expect(logged("approval.vendor.gate.excluded")).toHaveLength(n + 1);
+    await expect((async () => decideApproval(ap, "approve", "Checked the documents"))()).rejects.toThrow(/Segregation of duties/);
+    expect(getApproval(ap)).toMatchObject({ status: "Pending", approvals: [] });
+  });
   it("other roles assess nothing", async () => {
     const v = await add("Test Member"); as("employee"); await expect(reassess(v.id, A)).rejects.toThrow(); await expect(addFinding(v.id, { title: "x", sev: "Low" })).rejects.toThrow();
   });

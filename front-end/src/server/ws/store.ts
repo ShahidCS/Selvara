@@ -114,7 +114,7 @@ const READ_ONLY = "This unit of work is read-only: nothing can be written in it.
 /** A read-only unit of work: every write is refused here, before the database (which refuses it too: `read only`). */
 const readOnlyTx = (t: WsTx): WsTx => {
   const no = (): never => { throw new Error(READ_ONLY); };
-  return { ...t, insert: no, update: no, remove: no, next: no, audit: no, request: no, vote: no, setApproval: no, notify: no };
+  return { ...t, insert: no, update: no, remove: no, next: no, audit: no, request: no, vote: no, setApproval: no, forbidApprover: no, notify: no };
 };
 const clampInt = (v: unknown, lo: number, hi: number, dflt: number) => { const n = Number(v); return Number.isFinite(n) ? Math.max(lo, Math.min(hi, Math.floor(n))) : dflt; };
 
@@ -171,6 +171,8 @@ export interface WsTx {
   pendingApprovals(kinds: string[] | null, expired: boolean, limit: number): Promise<ApprovalRow[]>;
   vote(id: string, reason: string): Promise<void>;
   setApproval(id: string, status: ApprovalStatus, reason?: string): Promise<void>;
+  /** BP-027: adds a person to those who may never decide a pending request (the vote guard of 0003 reads the same list). Nobody is ever taken off it. */
+  forbidApprover(id: string, userId: string): Promise<void>;
   /** An in-app notice for one person, about this company (phase 4a: it shows in their feed while they work in it), with the internal page
    *  of its record when there is one ("/ws/work/ER-3"). Sent only once the change has committed; the same text to the same person once. */
   notify(userId: string, text: string, link?: string): Promise<void>;
@@ -383,6 +385,7 @@ export class PgWsStore implements WsStore {
             catch (e) { if (e instanceof UpstreamError && e.code === "42501") throw new WsRefused("Segregation of duties: you cannot approve this request."); throw e; } // the database's own guard (0003)
           },
           async setApproval(id, status, reason) { await q.query("update approvals set status = $2, decided_reason = coalesce($3, decided_reason) where id = $1", [id, status, reason ?? null]); },
+          async forbidApprover(id, userId) { if (isUuid(userId)) await q.query("update approvals set forbid = array_append(forbid, $2::uuid) where id = $1 and status = 'Pending' and not ($2::uuid = any (forbid))", [id, userId]); },
           async notify(userId, text, link) { if (isUuid(userId) && !notices.some((n) => n.userId === userId && n.text === text)) notices.push({ userId, text, link: noticeLink(link) }); }, // sent only once the change has committed
           async auditPage(before, limit) {
             const r = await q.query(`select chain_n, at_ms, actor, action, target, cat, hash, prev_hash, hash_v, pii_hash, redacted_ms, on_behalf_of from audit_log where tenant_id = $1 and chain_n is not null
@@ -563,6 +566,7 @@ export class MemoryWsStore implements WsStore {
         r.votes.push({ by: actor.id, byName: await person(actor.id), at: now, reason });
       },
       async setApproval(id, status, reason) { const r = st.requests.find((x) => x.id === id)!; r.status = status; if (reason) r.decidedReason = reason; },
+      async forbidApprover(id, userId) { const r = st.requests.find((x) => x.id === id)!; if (r.status !== "Pending" || r.forbid.includes(userId)) return; r.forbid = [...r.forbid, userId]; r.forbidIds = r.forbid; },
       async notify(userId, text, link) { if (!pending2.some((n) => n.userId === userId && n.text === text)) pending2.push({ userId, text, link: noticeLink(link) }); },
       async auditPage(before, limit) { return memoryLog().filter((x) => before == null || x.chainN < before).reverse().slice(0, limit); },
       async auditPeriod(fromMs, toMs, before, limit) { return memoryLog().filter((x) => x.at >= fromMs && x.at < toMs && (before == null || x.chainN < before)).reverse().slice(0, Math.min(500, Math.max(1, limit))); },

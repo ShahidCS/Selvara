@@ -9,6 +9,7 @@ import type { Deps } from "@/server/types";
 import type { MailMessage } from "@/server/mail";
 import { DAILY_HOUR_UTC, runTick } from "@/server/scheduler";
 import { liveAccess } from "@/server/ws/trust";
+import { newPortal } from "@/server/vendorportal";
 import { GOVERNANCE, tierDefault, tierLimit } from "@/lib/governance";
 
 /* Phase 3a: outside and privileged access that ends by itself (ROLE_JOURNEYS_REVIEW.md sections 13.4 jobs 16 to 20 and 13.5; migration
@@ -133,15 +134,24 @@ describe("vendor link reminders (job 20)", () => {
     expect(sent).toHaveLength(2);
     expect(told(ids.admin).some((x) => x.includes("stops working"))).toBe(true);
   });
-  it("BP-025: reminds the contact once when the answer date passes, and not a submitted, dead, expired or later reopened questionnaire", async () => {
+  it("BP-025: reminds the contact once when the answer date passes, and not a submitted, dead or later reopened questionnaire, nor a blocked vendor's", async () => {
     const q = (id: string, status: string, portal: object = {}) => put("vendor-questionnaire", id, { id, vendorId: "V-1", vendor: "Globex Hosting", contact: "", contactId: "", customer: "Acme Test Co", questions: [], answers: [], status, sentBy: "Ada Admin", sentById: ids.admin, at: "2027-01-01",
       portal: { email: `${id.toLowerCase()}@globex.example.test`, tokenHash: "h", expiresAt: T0 + 60 * DAY, due: "2027-01-24", fails: 0, dead: false, items: {}, version: 0, clarify: [], history: [], ...portal } });
-    await q("VQ-1", "Sent"); await q("VQ-2", "Submitted"); await q("VQ-3", "Sent", { dead: true }); await q("VQ-4", "Sent", { expiresAt: T0 + DAY });
+    await q("VQ-1", "Sent"); await q("VQ-2", "Submitted"); await q("VQ-3", "Sent", { dead: true }); await q("VQ-4", "Sent", { expiresAt: T0 + DAY }); // its link ran out: the email says to ask for a new one
+    await put("vendor", "V-2", { id: "V-2", name: "Initrode", gate: "Blocked" }); await q("VQ-9", "Sent"); { const r = (await get<object>("vendor-questionnaire", "VQ-9"))!; await d.ws.tx(sys(), clock, (t) => t.update("vendor-questionnaire", "VQ-9", { ...r.data, vendorId: "V-2" }, r.version)); }
+    await q("VQ-10", "Sent", { due: "2026-12-20" }); // more than 30 days ago when the job runs
     await q("VQ-5", "Reopened"); await q("VQ-6", "Reopened", { clarifyAt: "2027-01-28" }); await q("VQ-7", "Reopened", { clarifyAt: "2027-01-20" }); await q("VQ-8", "Sent", { due: "" });
     at(9); await runTick(d, ["vendor-link-reminders"]); // 24 January: the date itself is not late
     sent = []; at(10); for (let i = 0; i < 3; i++) await runTick(d, ["vendor-link-reminders"]); at(20); await runTick(d, ["vendor-link-reminders"]);
-    expect(sent.map((m) => m.to).sort()).toEqual(["vq-1@globex.example.test", "vq-7@globex.example.test"]);
+    expect(sent.map((m) => m.to).sort()).toEqual(["vq-1@globex.example.test", "vq-4@globex.example.test", "vq-7@globex.example.test"]);
     expect(sent[0].subject).toBe("Reminder: Acme Test Co's security questionnaire for Globex Hosting was due 2027-01-24"); expect(sent[0].text).not.toContain("/vendor");
-    expect(store.auditLog.filter((e) => e.action === "vendor.portal.due_reminder")).toHaveLength(2);
+    expect(store.auditLog.filter((e) => e.action === "vendor.portal.due_reminder")).toHaveLength(3);
+  });
+  it.each([[14, 14], [7, 14], [30, 14], [14, 60]])("BP-025: a questionnaire due in %i days with a link of %i days gets one overdue reminder", async (due, link) => {
+    const { portal } = newPortal("sam@globex.example.test", new Date(T0 + due * DAY).toISOString().slice(0, 10), T0, undefined, undefined, link);
+    await put("vendor-questionnaire", "VQ-1", { id: "VQ-1", vendorId: "V-1", vendor: "Globex Hosting", contact: "", contactId: "", customer: "Acme Test Co", questions: [], answers: [], status: "Sent", sentBy: "Ada Admin", sentById: ids.admin, at: "2027-01-15", portal });
+    const late: number[] = [];
+    for (let i = 0; i <= due + 35; i++) { sent = []; at(i); await runTick(d, ["vendor-link-reminders"]); if (sent.some((m) => m.subject.startsWith("Reminder:") && m.subject.includes("was due"))) late.push(i); }
+    expect(late).toEqual([due + 1]);
   });
 });

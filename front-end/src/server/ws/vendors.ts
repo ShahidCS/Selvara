@@ -33,6 +33,7 @@ import { PRESET_LABEL, approvalsNeeded, isVendorTier, monthsFor, presetFor, pres
 import { customText } from "@/lib/vendorQuestions";
 import { addedQuestions, vendorQuestionsOn } from "./vendorQuestions";
 import { reasonBlock } from "@/lib/rules";
+import type { ApprovalRow } from "../directory";
 import type { Deps } from "../types";
 import { approvalsView, invalid, membersOf, missing, nameTakenIn, namesOf, needsOf, ok, refuse, stepUp, str, sweepApprovals, txt, wsRoute, governanceIn, type Member, type WsHelpers } from "./common";
 import { settingOf } from "@/lib/governance";
@@ -40,6 +41,7 @@ import { pendingOf, registerFourEyes } from "./foureyes";
 import { vendorSettingsOf } from "./vendorSettings";
 import type { VendorRequest } from "./insight";
 import type { Actor, Rec, WsTx } from "./store";
+import { approvalRecord } from "./structured";
 import { isEmail } from "@/lib/security";
 import { mailConfigured, maskEmail, sendMail } from "../mail";
 import { workEmailBlock } from "../visitor";
@@ -163,10 +165,14 @@ registerFourEyes("vendor.request.critical", { mod: "vendors", apply: async (_d, 
   const v = await onboard(t, rec.data, all); await closeRequest(t, rec, "Approved", "");
   await t.audit("vendor.request.approved", `${v.name} → added to inventory (Critical, ${needsOf(a) + 1} people: approved by ${all}; requested by ${rec.data.requester})`, "Vendor");
 } });
-registerFourEyes("vendor.gate", { mod: "vendors", apply: async (_d, t, a, by) => {
+registerFourEyes("vendor.gate", { mod: "vendors", block: async (t, a) => {
+  // BP-027: at every vote, not only the last one, so an assessor's approval is never on record (also on a request from before 2026-12-25)
+  const rec = await t.get<Vendor>("vendor", String(a.payload.vendorId));
+  return rec && vendorAssessedBy(rec.data, t.actor) ? `Segregation of duties: ${VENDOR_ASSESSOR_GATE}.` : null;
+}, apply: async (_d, t, a, by) => {
   const rec = await load(t, String(a.payload.vendorId)); const v = rec.data;
   if (v.gate !== "Pending") invalid(`The gate is ${v.gate.toLowerCase()} now; this approval no longer applies.`);
-  // BP-027: also for an assessment recorded after the approval started (the request's own list of excluded people is older)
+  // BP-027: the last check, also for whoever started the request or voted before the rule existed
   if ([...gateParties(a), { id: t.actor.id, name: t.actor.name }].some((x) => vendorAssessedBy(v, x))) refuse("Segregation of duties: someone who recorded an assessment of this vendor started or approved this request. Reject it, and a different admin or owner starts it again.");
   await approveGate(t, rec);
   await t.audit("vendor.gate.approved", `${v.name} (Critical, ${needsOf(a) + 1} people: approved by ${a.requestedByName}, ${by})`, "Vendor");
@@ -370,10 +376,17 @@ export function vendorRoutes(h: WsHelpers) {
     const v = rec.data; const sc = vendorScore(b.score); if (sc === null) invalid("Enter a score between 0 and 100.");
     const out = (VENDOR_OUTCOMES as readonly string[]).includes(String(b.outcome)) ? String(b.outcome) : VENDOR_OUTCOMES[0];
     // BP-027: whoever starts or votes on the approval of this vendor's gate does not assess it meanwhile
-    if ((await pendingOf(t, ["vendor.gate"])).some((a) => a.payload.vendorId === v.id && gateParties(a).some((x) => x.id === t.actor.id))) refuse(`Segregation of duties: ${VENDOR_APPROVER_ASSESS}.`);
+    const open: ApprovalRow[] = []; // read again with a lock, so a vote being recorded now is seen
+    for (const x of await pendingOf(t, ["vendor.gate"])) if (x.payload.vendorId === v.id) { const a = await t.approval(x.id, ["vendor.gate"]); if (a?.status === "Pending") open.push(a); }
+    if (open.some((a) => gateParties(a).some((x) => x.id === t.actor.id))) refuse(`Segregation of duties: ${VENDOR_APPROVER_ASSESS}.`);
     v.score = sc!; v.status = vendorStatusAfterAssessment(v.gate, out); v.nextReview = await nextReviewOf(t, v.tier);
     v.reassessments.push({ at: day(t.now), by: txt(b.by, 80) || t.actor.name, recordedBy: t.actor.name, recordedById: t.actor.id, score: sc!, outcome: out }); await save(t, rec);
     await t.audit("vendor.reassessed", `${v.name}, score ${sc}, ${out}`, "Vendor");
+    // and from now on they may not decide the open approval: it leaves their My Work, its buttons are off and no vote of theirs is taken
+    for (const a of open.filter((x) => !x.forbid.includes(t.actor.id))) {
+      await t.forbidApprover(a.id, t.actor.id);
+      await t.audit("approval.vendor.gate.excluded", `${a.title} (${a.id}): ${t.actor.name} recorded an assessment of this vendor, so they may not decide this request`, "Approval", false, { record: approvalRecord(a) });
+    }
     return { name: v.name, score: sc, outcome: out, status: v.status };
   }, { assess: true });
   /** R14: set or remove the vendor's logo (a small PNG, checked again here); no approval: it changes how the vendor looks, not its risk.

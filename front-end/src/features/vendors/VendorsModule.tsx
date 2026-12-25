@@ -6,8 +6,10 @@ import { askReason } from "@/components/kit/ReasonDialog";
 import { wsLog } from "@/lib/audit";
 import { bumpData, useApp, useData, useModState } from "@/lib/store";
 import { VENDOR_REQS } from "@/lib/requests";
-import { VENDOR_TIERS, personOnly, vInitAll, vendorCanManage } from "@/features/vendors/lib/vendors";
-import { getApproval } from "@/lib/approvals";
+import { VENDOR_TIERS, personOnly, vFind, vInitAll, vendorCanManage } from "@/features/vendors/lib/vendors";
+import { getApproval, type Approval } from "@/lib/approvals";
+import { VENDOR_ASSESSOR_GATE } from "@/lib/rulesWs";
+import { payloadStr } from "@/lib/approvalKit";
 import { awaitingText, othersText, peopleText } from "@/lib/vendorPolicy";
 import { vendorRules } from "@/services/vendorSettings";
 import { sodReason } from "@/lib/sod";
@@ -19,6 +21,9 @@ import { ScoreChip, VendorDetail, scoreColor } from "./VendorDetail";
 import { ReassessFormPage, VendorFormPage, WaiverFormPage } from "./VendorForms";
 import { PortalContacts } from "./PortalContacts";
 import { useTableExport } from "@/components/kit/TableExport";
+
+/** BP-027: whoever recorded an assessment of the vendor does not decide its gate (the server refuses the vote too). */
+const assessorWhy = (a: Approval) => a.kind !== "vendor.gate" ? null : sodReason(VENDOR_ASSESSOR_GATE, ...(vFind(payloadStr(a, "vendorId"))?.reassessments ?? []).map((x: { recordedBy?: string }) => x.recordedBy).filter(Boolean));
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type Vendor = any;
@@ -66,7 +71,7 @@ function VendorsList() {
   ];
   return (
     <Page mod="vendors" acts={<button className="btn btn-primary" data-tour="vendors-add" disabled={!canManage} title={canManage ? undefined : "Only admin or owner can add vendors"} onClick={() => go("/ws/vendors/new")}><Icon name="plus" />Add vendor</button>}>
-      {canManage ? <ApprovalsPanel prefix="vendor." title="Vendor approvals (four-eyes)" /> : null}
+      {canManage ? <ApprovalsPanel prefix="vendor." title="Vendor approvals (four-eyes)" whyNot={assessorWhy} /> : null}
       {canManage ? <PortalContacts /> : null}
       <div className="kpis" data-tour="vendors-tiers" style={{ marginBottom: 12 }} role="group" aria-label="Vendors by tier">
         {VENDOR_TIERS.map((t) => {

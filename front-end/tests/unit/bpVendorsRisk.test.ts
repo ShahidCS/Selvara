@@ -59,6 +59,7 @@ const gate = (cookie: string, decision = "Approved", reason = "Failed the sancti
 const reopen = (cookie: string, reason = "The screening hit was a false match") => post(cookie, "vendors/V-001/gate/reopen", { reason });
 const decide = (cookie: string, id: string, decision = "approve") => post(cookie, `four-eyes/${id}/${decision}`, { reason: "Checked the documents" });
 const sys = (): Actor => ({ id: "", name: "System", role: "system", tenantId: ACME, ip: "system" });
+const ASSESSOR = "Segregation of duties: you recorded an assessment of this vendor, so a different admin or owner must approve its onboarding gate.";
 const BLOCKED = "The onboarding gate is blocked. Reopen the gate with a reason before it can be approved.";
 
 describe("BP-023: a blocked gate", () => {
@@ -168,8 +169,30 @@ describe("BP-027: a risk analyst assesses vendors and decides nothing", () => {
     expect(err(await assess(casey.cookie))).toBe(no); // started it
     await decide(owen.cookie, a.id); expect(err(await assess(owen.cookie))).toBe(no); // voted
     await assess(taylor.cookie); // not a party to it yet, and so no longer an approver
-    const r = await decide(taylor.cookie, a.id); expect(r.status).toBe(403); expect(err(r)).toMatch(/someone who recorded an assessment/);
+    const r = await decide(taylor.cookie, a.id); expect(r.status).toBe(403); expect(err(r)).toBe(ASSESSOR);
     expect(await vendor(casey.cookie)).toMatchObject({ gate: "Pending" });
+  });
+  it("an assessor's vote is refused at once, whatever its order: the task leaves their My Work and the others can still approve", async () => {
+    const { jordan, casey, owen, taylor } = await team(); const pat = await member("pat@acme.example.test", "admin", "Pat Quinn");
+    await post(jordan.cookie, "vendors", { name: "Core Ledger", tier: "Critical", data: false }); await gate(casey.cookie);
+    type Ap = { id: string; kind: string; forbid: string[]; approvals: unknown[] };
+    const ap = async () => (await vdata(casey.cookie)).approvals.find((x) => x.kind === "vendor.gate") as Ap; const id = (await ap()).id;
+    const offered = async (c: string) => body<Actionable>(await call("GET", "ws/data/actionable", {}, c)).tasks.some((t) => t.id === `approval:${id}`);
+    expect(await offered(taylor.cookie)).toBe(true);
+    expect((await assess(taylor.cookie)).status).toBe(200); expect((await assess(taylor.cookie)).status).toBe(200);
+    expect(await offered(taylor.cookie)).toBe(false); expect(await offered(owen.cookie)).toBe(true);
+    expect((await ap()).forbid).toContain("Taylor Reed"); // the screens' buttons read this list
+    const e = log("approval.vendor.gate.excluded"); expect(e).toHaveLength(1); expect(e[0]).toMatchObject({ actor: "Taylor Reed", recordKind: "vendor", recordId: "V-001" });
+    for (const x of ["approve", "reject"]) expect(await decide(taylor.cookie, id, x)).toMatchObject({ status: 403, body: { error: ASSESSOR } });
+    expect((await ap()).approvals).toHaveLength(0);
+    expect((await decide(owen.cookie, id)).body).toMatchObject({ status: "Pending" }); expect((await decide(pat.cookie, id)).body).toMatchObject({ status: "Approved" });
+    expect((await vendor(casey.cookie)).gate).toBe("Approved");
+  });
+  it("nor on a request whose own list does not name the assessor (an assessment from before the rule, kept by name only)", async () => {
+    const { jordan, casey, taylor } = await team(); await post(jordan.cookie, "vendors", { name: "Core Ledger", tier: "Critical", data: false }); await gate(casey.cookie);
+    await d.ws.tx(sys(), clock, async (t) => { const r = (await t.get<Vendor>("vendor", "V-001"))!; r.data.reassessments.push({ at: day(0), by: "Taylor Reed", recordedBy: "Taylor Reed", score: 80, outcome: "Approved, continue" }); await t.update("vendor", "V-001", r.data, r.version); });
+    const a = (await vdata(casey.cookie)).approvals.find((x) => x.kind === "vendor.gate")!;
+    expect(await decide(taylor.cookie, a.id)).toMatchObject({ status: 403, body: { error: ASSESSOR } });
   });
   it("on the Regulated plan, not even an analyst who decides by the Compliance Lead duty approves the gate of a vendor they assessed", async () => {
     dir.govPlatform.set(ACME, { tier: "regulated", locks: {} });
