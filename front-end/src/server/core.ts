@@ -212,6 +212,8 @@ const cookie = (v: string, maxAgeS: number) => `${COOKIE}=${v}; Path=/; HttpOnly
 /** I6: the audit Detail says how the person signed in (the Actor column already names them). */
 const SIGN_IN_METHOD: Record<string, string> = { totp: "an authenticator code", enroll: "a newly added authenticator app", passkey: "a passkey", idp: "the identity provider's second factor" };
 async function finish(d: Deps, r: Req, ticketId: string, t: Ticket, extra: Record<string, unknown> = {}): Promise<Res> {
+  // AUTH-30: a lock set since the link was opened holds (checked before a completed sign-in clears it)
+  if (t.via === "magic" && (await locked(d, t.email))) { await d.store.kvDel("ticket", ticketId); if (t.access) await d.auth.signOut({ access: t.access, refresh: t.refresh }); return err(423, THROTTLED); }
   await d.store.kvDel("ticket", ticketId); await d.store.kvDel("lock", t.email);
   const rec = await ipRec(d, r.ip); rec.fails = []; await d.store.kvSet("ip", r.ip, rec, IP_POLICY.RESET_MS);
   if (t.access) await d.auth.signOut({ access: t.access, refresh: t.refresh }); // the Supabase session was only for the MFA step
@@ -242,6 +244,8 @@ export async function current(d: Deps, r: Req): Promise<Ctx | null> {
   const p = await d.store.profileById(row.userId); if (!p || p.status !== "Active") return null;
   const a = await accessOf(d, p.id, row.tenantId);
   if (!a) { await d.store.updateSession(h, { revokedAt: d.now(), revokedWhy: "Access removed" }); return null; }
+  // AUTH-30: a person made a Company Admin while signed in with an emailed link signs in again, with their password or single sign-on
+  if (row.authMethod === "magic" && a.role === "admin") { await d.store.updateSession(h, { revokedAt: d.now(), revokedWhy: "Role changed" }); return null; }
   const idle = (PRIVILEGED.has(a.role) ? POLICY.idleMinutesPrivileged : POLICY.idleMinutes) * MIN;
   if (row.expiresAt <= d.now() || d.now() - row.lastSeen > idle) { await d.store.updateSession(h, { revokedAt: d.now(), revokedWhy: "Expired" }); return null; }
   await d.store.updateSession(h, { lastSeen: d.now() }); row.lastSeen = d.now();
@@ -359,19 +363,20 @@ async function magicAllowedIn(d: Deps, tenantId: string, p: { id: string; email:
   return !(await ssoRequirement(d, tenantId, p, ip));
 }
 interface MagicRec { userId: string; tenantId: string; expires: number }
-/** Emails a single-use sign-in link. The answer is the same 202 whatever happens, so neither accounts nor a company's setting can be
- *  probed. A link is sent only to an active person with a confirmed authenticator (the link replaces the password, never the second
+/** Emails a single-use sign-in link. A well-formed request within the limits gets the same 202 whether or not a link was sent, so the
+ *  answer says nothing about accounts or a company's setting (its response time is not equalised: CONTROLS AUTH-30, residual risk). A link is sent only to an active person with a confirmed authenticator (the link replaces the password, never the second
  *  step) whose account is not locked, for the company they used last that allows it. One live link per person: a new one ends the old. */
 const magicRequest: H = async (d, r) => {
   const email = norm(r.body.email); if (!isEmail(email)) return err(400, "Enter a valid work email address.");
   const p = await d.store.profileByEmail(email);
   if (await blocked(d, r.ip, await trustedFor(d, r.ip, p?.id))) return err(403, BLOCKED_MSG);
-  if (!(await allow(d, r.ip, "magic", MAGIC_LINK.IP_MAX_PER_HOUR, 60 * MIN))) return err(429, "Too many sign-in link requests from your network. Try again in an hour.");
+  // both limits count in the database in one step (store.hit), so requests sent at the same moment cannot pass them together
+  if ((await d.store.hit("magic-ip", r.ip, 60 * MIN)) > MAGIC_LINK.IP_MAX_PER_HOUR) return err(429, "Too many sign-in link requests from your network. Try again in an hour.");
   if (!p || p.status !== "Active" || (await locked(d, email)) || !(await d.auth.mfaEnrolled(p.id))) return { status: 202 };
   const list = await d.dir.companiesOf(p.id); const last = await d.store.kvGet<string>("lastCompany", p.id);
   let tenantId: string | null = null;
   for (const x of [...list.filter((c) => c.company.id === last), ...list.filter((c) => c.company.id !== last)]) if (await magicAllowedIn(d, x.company.id, p, r.ip)) { tenantId = x.company.id; break; }
-  if (!tenantId || !(await allow(d, "acct:" + p.id, "magic", MAGIC_LINK.MAX_PER_HOUR, 60 * MIN))) return { status: 202 };
+  if (!tenantId || (await d.store.hit("magic-acct", p.id, 60 * MIN)) > MAGIC_LINK.MAX_PER_HOUR) return { status: 202 };
   const token = randomId(32); const hash = await sha256Hex(token);
   const old = await d.store.kvGet<string>("magicOf", p.id); if (old) await d.store.kvDel("magic", old);
   await d.store.kvSet("magic", hash, { userId: p.id, tenantId, expires: d.now() + MAGIC_LINK.LINK_MS } satisfies MagicRec, MAGIC_LINK.LINK_MS);
@@ -389,9 +394,11 @@ const magicVerify: H = async (d, r) => {
   const token = s(r.body.token, 100);
   if (await blocked(d, r.ip, await trustedFor(d, r.ip, undefined))) return err(403, BLOCKED_MSG);
   if ((await d.store.hit("magic-verify", r.ip, 10 * MIN)) > 30) return err(429, THROTTLED);
-  const rec = MAGIC_TOKEN_RE.test(token) ? await d.store.kvTake<MagicRec>("magic", await sha256Hex(token)) : null;
+  const hash = await sha256Hex(token); const rec = MAGIC_TOKEN_RE.test(token) ? await d.store.kvTake<MagicRec>("magic", hash) : null;
   const refuse = (userId?: string): Res => { logSecurityEvent({ event: "auth.magic-link.refused", route: "POST auth/magic-link/verify", ip: r.ip, status: 400, ...(userId ? { userId } : {}) }, d.now()); return err(400, MAGIC_BAD); };
   if (!rec || rec.expires <= d.now()) return refuse();
+  // only the person's newest link works, also when several were asked for at the same moment
+  if ((await d.store.kvGet<string>("magicOf", rec.userId)) !== hash) return refuse(rec.userId);
   await d.store.kvDel("magicOf", rec.userId);
   const p = await d.store.profileById(rec.userId);
   if (!p || p.status !== "Active" || (await locked(d, p.email)) || !(await magicAllowedIn(d, rec.tenantId, p, r.ip))) return refuse(rec.userId);

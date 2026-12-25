@@ -4,6 +4,44 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-25
+
+For production, this release moves from **v0.5.0** to v0.6.0: 15 merged changes, the fixes made while preparing it, and one database migration. It adds:
+- **Sign-in:** a redesigned sign-in page, email-first sign-in, sign-in links by email (a company setting, off by default) and the invitation's details on the invitation page (#317); the page follows the device's light or dark setting (#319); a signed-in person is no longer left on the sign-in form after a page load (#310). A request to join or a password-reset request no longer shows an error after the server accepted it (#317);
+- **Interface:** tables share spare room by need, so ratings and due states are not cut (#314); phone layout and accessibility fixes to the shell (#318, #322); typography standard SEL-TYP-001 2.1.0 to 2.3.0 (#312, #315, #316);
+- **Pipeline:** the admin bypass is limited to review and tag creation, EX-01 (#320, #321);
+- **Dependencies:** `next` and `eslint-config-next` 16.5.1, `@playwright/test` 1.66.0, `eslint` 10.17.0, `postcss` 8.5.35 and `@types/node` 22.20.8 (#288);
+- **Documentation:** the open actions tracker (#311) and two archived design reviews (#313, #323).
+
+**One new migration: the server needs schema 46** (it was 45). Run `supabase/migrations/0046_magic_link_invitation_context.sql` on `selvara-staging`, then on `selvara-production`, **before** approving this release: the server refuses an older database (`SCHEMA_VERSION` in `front-end/src/server/db.ts`). It widens one check constraint and adds one read-only function, and can run while v0.5.0 is live.
+
+Settings to check before the deploy:
+- No new environment variable or secret. Sign-in links use the email service that sends invitations (`MAIL_PROVIDER`, `MAIL_API_KEY`, `MAIL_FROM`); without it no link is sent.
+- "Sign-in links by email" stays off until a company turns it on. Leave it off until CONTROLS AUTH-30 has had its security review and penetration test.
+
+Merge this version bump before pushing the signed tag `v0.6.0` on its merge commit: the release workflow refuses a tag whose commit is not versioned 0.6.0, and since 2026-12-24 nobody can move or delete a release tag (EX-01), so a mistaken tag uses up its version number.
+
+**Before approving the production release:**
+1. **Migration.** `select max(version) from public.schema_version;` returns **46** on production.
+2. **Staging first.** Move `staging` to this commit and check the live preview before tagging.
+3. **The upload.** Watch the deploy step (`docs/security/OPEN-ACTIONS.md`, action 1).
+4. **After the deploy:**
+   - `/api/system/ready` answers ready.
+   - Sign in with a password, and once through single sign-on if a company uses it.
+   - Open the Audit log on a wide screen: the table shows.
+   - Send an invitation to a test address and open its link: the inviter, company and role show.
+5. **Review:** under the organisation's rules, this code needs technical, security and management review before it is deployed. That applies in particular to AUTH-30 and AUTH-31, which are still drafts for security review, and to the statements beside the sign-in form, which anyone can read.
+6. **Rollback to v0.5.0:** it runs against schema 46, because the server refuses only an older database. The v0.5.0 database tests were run on schema 46: 167 passed and 2 failed, and the 2 check exactly what 0046 changes (the schema number and the accepted sign-in methods). If a company had turned sign-in links on, first end the sessions that began with one: v0.5.0 does not apply their limits (`update public.sessions set revoked_ms = (extract(epoch from now()) * 1000)::bigint, revoked_why = 'Rollback' where auth_method = 'magic' and revoked_ms is null;`).
+
+This summary was prepared from the merged changes and the documents named above. The release approver should confirm it against the pull requests before the tag is signed.
+
+The detailed notes for this release follow.
+
+- Release review fixes. An independent review of this release's changes before the tag found the following, fixed here:
+  - **Audit log crash:** on wide screens the Audit log could stop with an error page. The column measurement of #314 asked for 2px more on every pass for text capped by its own maximum width, and an ordinary sign-in entry is long enough. The measurement no longer depends on the column's width, and it has a limit on passes as a backstop. v0.5.0 is not affected. `e2e/api/table-settles.api.spec.ts` covers it.
+  - **Sign-in links:** an account locked after the link was opened cannot finish signing in; a session that began with a link ends when the person becomes a Company Admin; the hourly limits are counted atomically, and only the newest link works even when several are asked for at once.
+  - **Sign-in page:** a sign-in link that could not be opened because of the network or a limit offers Try again instead of saying that it is not valid; going back from Forgot password no longer returns to a spent code step; the invitation page no longer says that breached passwords are refused, which depends on a setting that is not yet on (GAP-075).
+  - **Documentation:** CONTROLS AUTH-30, the SOD matrix's sign-in rule, the README's sign-in parts and screenshots, and the 0046 entry in the Supabase guide.
 - Docs: the design exploration behind the sign-in page redesign is archived in [`docs/changelog/2026-12-23-sign-in-redesign/`](docs/changelog/2026-12-23-sign-in-redesign/README.md): nine boards as standalone pages with screenshots, the canvas source, the owner's comments and the decision. The private canvas it came from is deleted.
 - Sign-in page theme: the sign-in pages now always follow the device's light or dark setting. Before, they showed the theme last chosen in the browser (or, after signing out without a reload, the theme of the session that just ended), so a person whose device is dark could get a light sign-in page and the reverse. The vendor portal and the public Trust Center are unchanged, and the chosen theme returns after sign-in.
 - Phone layout and accessibility: four fixes to the shell.

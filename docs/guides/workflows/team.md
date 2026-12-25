@@ -313,7 +313,7 @@ Yes in production, and it is not a company setting. Every company member and Pla
 
 **Is SSO (single sign-on) available?**
 
-Not implemented. Sign-in is email and password with an authenticator app (passkeys for platform super admins). The Okta, Entra ID and Google Workspace integrations only read accounts for checks; they do not sign people in.
+Yes, built and draft for security review: OpenID Connect and SAML through the company's verified email domains (Team & Rules › Single sign-on; setup guide docs/guides/SSO_SETUP.md). Otherwise people sign in with their email, their password and an authenticator app (passkeys for platform super admins). The Okta, Entra ID and Google Workspace integrations only read accounts for checks; they do not sign people in.
 
 **Can company ownership be transferred?**
 

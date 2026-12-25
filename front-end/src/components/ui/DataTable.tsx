@@ -123,6 +123,8 @@ function ColumnsMenu<T>({ id, cols, sizes, close }: { id: string; cols: DTColumn
   );
 }
 
+/** Measurements of one view of a table before its widths are taken as they are (React stops a page at 50 nested updates). */
+const MAX_PASSES = 12;
 export function DataTable<T>(p: DataTableProps<T>) {
   const L = useLayer();
   const sizes = p.sizes || [10, 25, 50];
@@ -153,7 +155,9 @@ export function DataTable<T>(p: DataTableProps<T>) {
   const [want, setWant] = useState<Record<string, number>>({});
   // Within one view of the table (the same rows, page, container width and text size) a column's measured need only grows: a width that is
   // within a pixel or two of its text would otherwise read as cut on one pass and as fitting on the next, and the columns would never settle.
-  const wantSeen = useRef<{ key: string; vals: Record<string, number> }>({ key: "", vals: {} });
+  // `passes` is the backstop: content that still answers differently on every pass keeps the last widths instead of looping until React stops
+  // the page (the Audit log did, on wide screens).
+  const wantSeen = useRef<{ key: string; vals: Record<string, number>; passes: number }>({ key: "", vals: {}, passes: 0 });
   const dataV = useData(); const largeText = useLargeText(); // re-measure when records change or the text size does
   useLayoutEffect(() => {
     const t = tblRef.current; if (!t) return;
@@ -166,7 +170,15 @@ export function DataTable<T>(p: DataTableProps<T>) {
       const one = box.children.length === 1 ? (box.firstElementChild as HTMLElement) : null;
       const cut = box.scrollWidth > box.clientWidth + 1 || (!!one && one.scrollWidth > one.clientWidth + 1);
       const cs = getComputedStyle(cell); const pad = parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight);
-      if (cut) return Math.ceil(Math.max(box.scrollWidth, one ? one.scrollWidth : 0) + pad) + 2;
+      if (cut) {
+        // The box's scroll width is the text's only when the box itself is cut; when only the element inside is, it is the column's own width
+        // and says nothing about the text. An element capped by its own max-width stays cut however wide the column is: it asks for its cap.
+        const boxCut = box.scrollWidth > box.clientWidth + 1; const mw = one ? getComputedStyle(one).maxWidth : "";
+        const cap = mw.endsWith("px") ? parseFloat(mw) : Infinity;
+        const capped = !!one && !boxCut && one.offsetWidth < box.clientWidth - 1; // it does not fill its box, so the column is not what cuts it
+        const own = !one ? 0 : capped ? one.offsetWidth : Math.min(one.scrollWidth, cap);
+        return Math.ceil((boxCut ? Math.max(Math.min(box.scrollWidth, cap), own) : own) + pad) + 2;
+      }
       const r = document.createRange(); r.selectNodeContents(box);
       return Math.min(Math.ceil(r.getBoundingClientRect().width + pad) + 2, Math.floor(cell.getBoundingClientRect().width));
     };
@@ -196,8 +208,10 @@ export function DataTable<T>(p: DataTableProps<T>) {
     if (seenAct) next.act = Math.max(next.act || 0, ACTIONS_W); // at least the width of its "Actions" header, also when no row has an action
     const keys = Object.keys(next);
     const viewKey = `${measureKey}|${wrapW}|${largeText}|${dataV}`;
+    const passes = wantSeen.current.key === viewKey ? wantSeen.current.passes + 1 : 0;
+    if (passes > MAX_PASSES) return;
     if (wantSeen.current.key === viewKey) for (const k of Object.keys(wantSeen.current.vals)) full[k] = Math.max(full[k] || 0, wantSeen.current.vals[k]);
-    wantSeen.current = { key: viewKey, vals: full };
+    wantSeen.current = { key: viewKey, vals: full, passes };
     const fk = Object.keys(full);
     if (keys.length !== Object.keys(need).length || keys.some((k) => next[k] !== need[k])) setNeed(next); // eslint-disable-line react-hooks/set-state-in-effect -- a layout measurement, set only when it changed (no loop: the measured sizes do not depend on the column widths)
     if (fk.length !== Object.keys(want).length || fk.some((k) => full[k] !== want[k])) setWant(full); // a layout measurement, set only when it changed
