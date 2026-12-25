@@ -12,8 +12,9 @@ import { approve as engineApprove, getApproval, reject as engineReject, requestA
 import { guard, reasonText, selfReason } from "@/lib/grcSod";
 import { viaApi } from "@/services/http";
 import { wsPatch, wsPost, wsUpload } from "@/services/ws";
-import { assertEvidenceOpen, assertNotFrozen, inAuditorScope } from "@/services/audits";
-import { EVIDENCE_DELETE_REASONS, EVIDENCE_ERROR_DAYS, EVIDENCE_HOLD_BLOCK, EVIDENCE_REMOVE_NOTE, evidenceDecideDeleteBlock, evidenceDeleteReason, evidenceFileRemoveBlock, evidenceRequestDeleteBlock, evidenceRetentionBlock, evidenceReviewBlock, evidenceReviewerRoleBlock, evidenceWriteBlock } from "@/lib/rulesWs";
+import { assertEvidenceOpen, assertNotFrozen, scoped } from "@/services/audits";
+import { evidenceFilesBlock, keepAccepted, unscannedFiles } from "@/lib/evidenceVersions";
+import { archivedControlBlock, EVIDENCE_DELETE_REASONS, EVIDENCE_ERROR_DAYS, EVIDENCE_HOLD_BLOCK, EVIDENCE_REMOVE_NOTE, evidenceDecideDeleteBlock, evidenceDeleteReason, evidenceFileRemoveBlock, evidenceRequestDeleteBlock, evidenceRetentionBlock, evidenceReviewBlock, evidenceReviewerRoleBlock, evidenceWriteBlock } from "@/lib/rulesWs";
 import { legalHoldOn, retentionMonthsOf } from "@/lib/legalHold";
 import { onEvidenceReviewedDemo, requestReviewBlock } from "@/services/evidenceRequests";
 import { evidenceStoppedDemo } from "@/services/evidenceBacking";
@@ -40,8 +41,8 @@ export function evInit(e: any) {
   if (!e.review) e.review = { status: "Pending review" };
   return e;
 }
-/** An evidence item by id; outside an external auditor's scope it does not exist for them. */
-export const findEvidence = (id: string) => DATA.evidence.find((e) => e.id === id && inAuditorScope("evidence", e.id));
+/** An evidence item by id; outside an external auditor's scope it does not exist for them, and in it they read its accepted version (BP-013). */
+export const findEvidence = (id: string) => scoped("evidence", DATA.evidence.filter((e) => e.id === id).map(evInit))[0];
 const today = () => nowStamp().slice(0, 10);
 const need = (id: string) => { const e = findEvidence(id); if (!e) throw new SodError("Evidence not found."); return evInit(e); };
 
@@ -84,7 +85,8 @@ export function whyCannotDecideDelete(e: any): string | null {
   return evidenceDecideDeleteBlock(!!a, getActor().base, !!a && !!selfReason("", a.requestedBy)) || (a ? engineWhy(a) : null);
 }
 
-/** Any content change to accepted evidence invalidates the acceptance (a new version needs a new review). Returns whether it counted. */
+/** Any content change to accepted evidence invalidates the acceptance (a new version needs a new review). Returns whether it counted. The change
+ *  calls keepAccepted before it, so an auditor keeps the accepted version meanwhile (BP-013). */
 function touch(e: any, what: string): boolean {
   const counted = e.review?.status === "Accepted";
   if (e.review && e.review.status !== "Pending review") {
@@ -95,11 +97,13 @@ function touch(e: any, what: string): boolean {
 }
 
 /** GAP-091: the controls an item supports (known control ids only, at most 20). */
-const links = (v: unknown): string[] | undefined => {
+const links = (v: unknown, kept: string[] = []): string[] | undefined => {
   if (!Array.isArray(v)) return undefined;
   const ids = [...new Set(v.map((x) => String(x)))];
   if (ids.length > 20) throw new SodError("Link at most 20 controls.");
-  const bad = ids.find((x) => !DATA.controls.some((c) => c.id === x)); if (bad) throw new SodError(`Control ${bad} not found.`);
+  const gone = ids.find((x) => !kept.includes(x) && DATA.archivedControls.some((c) => c.id === x)); if (gone) guard(archivedControlBlock({ id: gone, archived: true })); // BP-015
+  const bad = ids.find((x) => ![...DATA.controls, ...DATA.archivedControls].some((c) => c.id === x)); if (bad) throw new SodError(`Control ${bad} not found.`);
+  for (const c of DATA.controls) if (ids.includes(c.id)) c.used = true; // BP-015: such a control is archived, never deleted
   return ids;
 };
 export function createEvidence(input: { name: string; type: string; kind?: string; note: string; controls?: string[] }) {
@@ -121,7 +125,7 @@ export function createEvidence(input: { name: string; type: string; kind?: strin
 export function updateEvidence(id: string, input: { name: string; type: string; kind?: string; note: string; controls?: string[] }) {
   return viaApi(() => {
     const e = need(id); guard(whyCannotWrite()); assertNotFrozen("evidence", id, "edit");
-    const ctl = links(input.controls); const was: string[] = e.controls || []; const before = was.join(", ");
+    const ctl = links(input.controls, e.controls); const was: string[] = e.controls || []; const before = was.join(", "); keepAccepted(e);
     e.name = input.name; e.type = EVIDENCE_TYPES.includes(input.type) ? input.type : e.type; if (isEvidenceKind(input.kind)) e.kind = input.kind; e.note = input.note; // collector cannot be edited
     if (ctl) e.controls = ctl; const after = (e.controls || []).join(", ");
     const counted = touch(e, "edit"); // the links are part of what the reviewer accepted
@@ -130,16 +134,21 @@ export function updateEvidence(id: string, input: { name: string; type: string; 
     return e;
   }, () => send<any>("PATCH", `/evidence/${enc(id)}`, input));
 }
-/** Reviewer accepts (or rejects) collected evidence. Reviewer must not be the collector or any contributor. */
-export function reviewEvidence(id: string, decision: "Accepted" | "Rejected", note: string) {
+/** BP-016: why the item's files stop its acceptance (null when they do not); `ack`: the reviewer confirmed they know the files were not scanned. */
+export const whyCannotAcceptFiles = (e: any, ack = true): string | null => evidenceFilesBlock(e, ack);
+export { unscannedFiles };
+/** Reviewer accepts (or rejects) collected evidence. Reviewer must not be the collector or any contributor. BP-016: only with a file, and with
+ *  the reviewer's confirmation when files were not scanned for malware. */
+export function reviewEvidence(id: string, decision: "Accepted" | "Rejected", note: string, unscannedAck = false) {
   return viaApi(() => {
-    const e = need(id); guard(whyCannotReview(e)); const late = assertEvidenceOpen(id, "review");
+    const e = need(id); guard(whyCannotReview(e)); const late = assertEvidenceOpen(id, "review"); if (decision === "Accepted") guard(evidenceFilesBlock(e, unscannedAck));
     const n = reasonText(note, decision === "Rejected" ? 10 : 0, "A review note");
-    e.review = { status: decision, by: getActor().name, at: today(), note: n };
-    wsLog("evidence." + (decision === "Accepted" ? "accepted" : "rejected"), `${e.id} v${e.ver} by ${e.review.by} (collector ${e.by})${late}`, "Control");
+    e.review = { status: decision, by: getActor().name, at: today(), note: n }; if (decision === "Accepted") delete e.accepted;
+    const open = decision === "Accepted" ? unscannedFiles(e) : 0;
+    wsLog("evidence." + (decision === "Accepted" ? "accepted" : "rejected"), `${e.id} v${e.ver} by ${e.review.by} (collector ${e.by})${late}${open ? `; ${open} file${open === 1 ? "" : "s"} not scanned for malware, confirmed by the reviewer` : ""}`, "Control");
     onEvidenceReviewedDemo(e, decision, n); // WS4: closes or returns the request it answers
     return e;
-  }, () => send<any>("POST", `/evidence/${enc(id)}/review`, { decision, note, seen: findEvidence(id)?._v }));
+  }, () => send<any>("POST", `/evidence/${enc(id)}/review`, { decision, note, ...(unscannedAck ? { unscannedAck } : {}), seen: findEvidence(id)?._v }));
 }
 /** Step 1 of deletion: an admin requests it with a reason. Nothing is deleted until a DIFFERENT admin approves. */
 export function requestDelete(id: string, reason: string, category = "retention") {
@@ -180,7 +189,7 @@ export function withdrawDelete(id: string) {
 /** The demonstration: a file name, or a file chosen in this tab (`local`: its id in lib/demoFiles.ts and its size), kept in the browser only. */
 export function addAttachment(id: string, name: string, local?: { id: string; bytes: number }) {
   return viaApi(() => {
-    const e = need(id); guard(whyCannotWrite()); assertNotFrozen("evidence", id, "file upload");
+    const e = need(id); guard(whyCannotWrite()); assertNotFrozen("evidence", id, "file upload"); keepAccepted(e);
     e.attachments.push({ name, size: local ? sizeText(local.bytes) : demoSize(name, 60, 700), by: getActor().name, ...(local ? { localId: local.id } : {}) });
     const counted = touch(e, "attachment added");
     wsLog("evidence.attachment.added", `${e.id} v${e.ver}: ${name}`, "Control");
@@ -195,7 +204,7 @@ export function removeAttachment(id: string, index: number, noteIn: string) {
     const e = need(id); guard(whyCannotRemoveFile(e)); assertNotFrozen("evidence", id, "file removal");
     const f = e.attachments[index]; if (!f) throw new SodError("File not found.");
     const note = reasonText(noteIn, EVIDENCE_REMOVE_NOTE.min, "A note on why the file is removed").slice(0, EVIDENCE_REMOVE_NOTE.max);
-    const me = getActor().name; const from = e.ver; const at = new Date().toISOString();
+    const me = getActor().name; const from = e.ver; const at = new Date().toISOString(); keepAccepted(e);
     e.attachments.splice(index, 1);
     (e.retained ??= []).push({ ...f, ver: from, removedInVer: from + 1, removedAt: at, removedBy: me, note });
     e.ver = from + 1; e.updated = at;
@@ -211,7 +220,7 @@ export function removeAttachment(id: string, index: number, noteIn: string) {
 }
 export function createVersion(id: string, note: string) {
   return viaApi(() => {
-    const e = need(id); guard(whyCannotWrite()); assertNotFrozen("evidence", id, "new version");
+    const e = need(id); guard(whyCannotWrite()); assertNotFrozen("evidence", id, "new version"); keepAccepted(e);
     e.ver++; e.updated = today();
     e.history.push({ ver: e.ver, at: e.updated, by: getActor().name, note });
     const counted = touch(e, "new version");

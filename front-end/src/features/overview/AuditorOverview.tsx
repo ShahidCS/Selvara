@@ -2,7 +2,7 @@ import { DataTable, Empty, Page, type DTColumn } from "@/components/ui";
 import { API_ON } from "@/lib/rbac";
 import { useData } from "@/lib/store";
 import { useGo } from "@/lib/route";
-import { myEngagements, sharedOf } from "@/services/audits";
+import { myEngagements, sharedSeen } from "@/services/audits";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type Eng = any;
@@ -18,9 +18,9 @@ export function AuditorOverview() {
     { key: "name", header: "Engagement", value: (a) => a.name, locked: true, render: (a) => <span className="strong">{a.name}</span> },
     { key: "fw", header: "Framework", value: (a) => a.fw, render: (a) => a.fw },
     { key: "window", header: "Access", value: (a) => windowOf(a), render: (a) => windowOf(a) },
-    { key: "controls", header: "Controls shared", value: (a) => sharedOf(a).controls.length, align: "end", render: (a) => <span className="num">{sharedOf(a).controls.length}</span> },
-    { key: "evidence", header: "Evidence shared", value: (a) => sharedOf(a).evidence.length, align: "end", render: (a) => <span className="num">{sharedOf(a).evidence.length}</span> },
-    { key: "policies", header: "Policies shared", value: (a) => sharedOf(a).policies.length, align: "end", render: (a) => <span className="num">{sharedOf(a).policies.length}</span> },
+    { key: "controls", header: "Controls shared", value: (a) => sharedSeen(a).controls.length, align: "end", render: (a) => <span className="num">{sharedSeen(a).controls.length}</span> },
+    { key: "evidence", header: "Evidence shared", value: (a) => sharedSeen(a).evidence.length, align: "end", render: (a) => <span className="num">{sharedSeen(a).evidence.length}</span> },
+    { key: "policies", header: "Policies shared", value: (a) => sharedSeen(a).policies.length, align: "end", render: (a) => <span className="num">{sharedSeen(a).policies.length}</span> },
     { key: "irs", header: "Open information requests", value: (a) => openIrs(a), align: "end", render: (a) => <span className="num">{openIrs(a)}</span> },
   ];
   return (

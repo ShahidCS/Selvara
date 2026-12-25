@@ -80,6 +80,7 @@ describe("demonstration: snapshots are shared by choice; frozen populations are 
     appStore.set({ role: "admin" });
     const a = DATA.audits.find((x) => x.id === "AUD-05")!; // Reporting
     const ev = DATA.evidence[0]; const pol = DATA.policies.find((p) => p.id === "P-001")!;
+    ev.review = { status: "Accepted", by: "Owen Hart" }; // BP-013: only accepted evidence is shared
     await setShared("AUD-05", "controls", "GOV-1", true); await setShared("AUD-05", "evidence", ev.id, true); await setShared("AUD-05", "policies", pol.id, true);
     await freezePopulations("AUD-05");
     const lock = (kind: string, id: string) => `${kind} ${id} is locked: populations are frozen for the engagement AUD-05 ${a.name}, which shares it with the auditor. It can change again once that engagement is complete.`;
@@ -106,20 +107,21 @@ describe("demonstration: snapshots are shared by choice; frozen populations are 
     const late = { id: "EV-990", name: "Late minutes", type: "PDF", by: "Priya Nair", ver: 1, attachments: [], history: [{ ver: 1, at: "2026-11-01", by: "Priya Nair", note: "" }], review: { status: "Pending review" }, controls: [], requestIds: ["ER-901"] };
     DATA.evidence.push(late as never);
     const req = { id: "ER-901", title: "Late minutes", status: "Submitted", byAuditor: true, requester: "Morgan Blake", assignee: "Priya Nair", engagementId: "AUD-05", controlId: null, types: [], due: "2099-01-01", dueAt: 4e12, evidenceIds: ["EV-990"], drafts: [] as unknown[], submissions: [{ n: 1, evidenceId: "EV-990", ver: 1, by: "Priya Nair", files: [] }], events: [], rejection: null };
-    reqs.unshift(req); await setShared("AUD-05", "evidence", "EV-990", true);
+    reqs.unshift(req); a.shared.evidence.push("EV-990"); // as one shared before BP-013, while it was not reviewed yet
     const mark = `; added after the freeze of AUD-05 ${a.name}`;
     // what the evidence box offers after the freeze: not what an admin asked for, nor a cancelled request
     expect([{}, { byAuditor: false, requester: "Jordan Avery" }, { status: "Cancelled" }].map((x) => { const old = { ...req }; Object.assign(req, x); try { return auditorAskedFor(a, "EV-990"); } finally { Object.assign(req, old); } })).toEqual([true, false, false]);
     // held by another engagement's own freeze: locked, whatever this one allows
     const other = { id: "AUD-X", name: "Other", stage: "Fieldwork", populationsFrozen: true, frozenItems: { evidence: ["EV-990"] } };
     expect([openAfterFreeze([a], "EV-990", "Pending review")?.id, openAfterFreeze([a, other], "EV-990", "Pending review"), openAfterFreeze([a], "EV-990", "Accepted")]).toEqual(["AUD-05", null, null]);
+    ev.review = { status: "Pending review" };
     await expect(reviewEvidence(ev.id, "Rejected", "Not the final version")).rejects.toThrow(lock("Evidence", ev.id));
     await reviewEvidence("EV-990", "Rejected", "The wrong quarter was uploaded");
     expect(logged("evidence.rejected").at(-1)!.target).toBe(`EV-990 v1 by Jordan Avery (collector Priya Nair)${mark}`);
     const again = async () => { req.drafts = [{ id: "f1", name: "right.pdf", size: "1 KB", by: "Priya Nair", at: "" }]; appStore.set({ role: "employee" }); try { return await submitRequest("ER-901", ""); } finally { appStore.set({ role: "admin" }); } };
     expect(await again()).toEqual({ evidenceId: "EV-990", ver: 2 });
     expect(logged("evidence.version.created").at(-1)!.target).toBe(`EV-990 v2 by Priya Nair for evidence request ER-901${mark}`);
-    await reviewEvidence("EV-990", "Accepted", "");
+    await reviewEvidence("EV-990", "Accepted", "", true);
     req.status = "Rejected"; await expect(again()).rejects.toThrow(lock("Evidence", "EV-990")); expect(req.drafts).toHaveLength(1); // refused before anything changes
     reqs.shift();
     await advanceStage("AUD-05", "Closing with the report delivered"); // Complete releases the lock

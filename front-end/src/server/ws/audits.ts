@@ -37,21 +37,26 @@
    - Freezing also closes what the engagement shares (BP-002): the ids are stored at that moment (`frozenItems`), and until the engagement is
      complete nothing is withdrawn and management adds nothing, risk register snapshots included (409, recorded as above). Evidence an auditor
      asked for through an evidence request may still be added; its entry says it was added after the freeze. Until it is accepted it may be
-     reviewed, and submitted again once returned (`assertEvidenceOpen`); every other change to it is refused like the rest. */
+     reviewed, and submitted again once returned (`assertEvidenceOpen`); every other change to it is refused like the rest.
+   - BP-013: an auditor sees accepted evidence only. Management shares only an item that is accepted; what an evidence request produced for the
+     engagement is shared when an internal reviewer accepts it (evidenceRequests.ts), after the freeze too. While a newer version waits for
+     review the auditor keeps the last accepted one (lib/evidenceVersions.ts), and an item shared before this rule that was never accepted
+     is not in their scope until it is. */
 import { createHash, randomBytes } from "node:crypto";
-import { ENGAGEMENT_TEST_RESULTS, EVIDENCE_VERDICTS, auditPeriodBlock, auditPeriodText, engagementTestBlock, pickSample, type AuditType, AUDITOR_ACTS_ONLY, AUDIT_REMOVE_LEAD, AUDIT_REMOVE_NOT_ASSIGNED, AUDIT_REMOVE_REASON, LOG_READ_AUDITOR_ONLY, LOG_SHARE, SNAPSHOT_READ, assignAuditorBlock, endOfLocalDay, ADDED_AFTER_FREEZE, changedAfterFreeze, frozenBlock, frozenBy, frozenShareBlock, openAfterFreeze, isoDayOf, leadOnlyBlock, localDayOf, logPeriodBlock, namesOtherEngagement, roleBlock, textBlock, type FrozenItems, type FrozenKind, recordTitleBlock } from "@/lib/rulesWs";
+import { ENGAGEMENT_TEST_RESULTS, EVIDENCE_VERDICTS, auditPeriodBlock, auditPeriodText, engagementTestBlock, pickSample, type AuditType, AUDITOR_ACTS_ONLY, AUDIT_REMOVE_LEAD, AUDIT_REMOVE_NOT_ASSIGNED, AUDIT_REMOVE_REASON, LOG_READ_AUDITOR_ONLY, LOG_SHARE, SNAPSHOT_READ, assignAuditorBlock, endOfLocalDay, ADDED_AFTER_FREEZE, archivedControlBlock, changedAfterFreeze, frozenBlock, frozenBy, frozenShareBlock, openAfterFreeze, isoDayOf, leadOnlyBlock, localDayOf, logPeriodBlock, namesOtherEngagement, roleBlock, textBlock, type FrozenItems, type FrozenKind, recordTitleBlock } from "@/lib/rulesWs";
 import fwShort from "@/data/fwShort.json";
 import type { Deps } from "../types";
 import { LIB_FRAMEWORKS } from "./catalogue";
 import { approvalsView, err, invalid, membersOf, missing, ok, refuse, str, txt, wsRoute, type Member, type WsHelpers } from "./common";
 import { ROPA_KINDS } from "@/lib/ropaRegister";
 import { ROPA_KIND, type RopaActivity } from "./ropa";
-import { controlsReleased } from "./assurance";
+import { controlsReleased, controlsUsed } from "./assurance";
 import { createIssueIn } from "./issues";
 import type { RiskSnapshot } from "./risk";
 import type { Evidence } from "./evidence";
 import type { EvidenceRequest } from "./evidenceRequests";
 import { erAuditorAsked } from "@/lib/evidenceRequests";
+import { auditorSees, auditorVersion, evidenceShareBlock } from "@/lib/evidenceVersions";
 import { WsRefused, isoUtc, type Actor, type CompanyAuditEntry, type Rec, type WsTx } from "./store";
 import { EXPECTED_HEAD_FORMAT, anchorText, chainText, headCsvLine, parseExpectedHead } from "@/lib/auditHead";
 import { REFUSAL_TEXT, checkpointLineText, lineReason } from "@/lib/auditCheckpoint";
@@ -147,9 +152,10 @@ export const liveEngagements = (all: Audit[], now: number) => all.filter((a) => 
 export const auditView = (a: Audit) => ({ ...a, auditorAccess: a.access.status, shared: sharedOf(a) });
 /** What an external auditor receives: names, never the company's internal user ids. `myRole`: whether they lead the engagement or are assigned
  *  to it besides the lead (the screen offers the lead-only actions by it; the routes decide). The other assigned auditors by name only. */
-const forAuditor = (a: Audit, me: string) => {
-  const { createdById: _c, lastAdvance: _l, ...rest } = a; void _c; void _l;
-  return { ...rest, auditorAccess: a.access.status, shared: sharedOf(a), myRole: a.access.auditorId === me ? "lead" : "assigned",
+const forAuditor = (a: Audit, me: string, scope: AuditorScope | null) => {
+  const { createdById: _c, lastAdvance: _l, ...rest } = a; void _c; void _l; const sh = sharedOf(a);
+  const seen = (ids: string[] | undefined) => (ids ?? []).filter((id) => !!scope?.evidence.has(id)); // BP-013: never the id of evidence that waits for its first acceptance
+  return { ...rest, ...(a.frozenItems ? { frozenItems: { ...a.frozenItems, evidence: seen(a.frozenItems.evidence) } } : {}), auditorAccess: a.access.status, shared: { ...sh, evidence: seen(sh.evidence) }, myRole: a.access.auditorId === me ? "lead" : "assigned",
     access: { status: a.access.status, auditor: a.access.auditor, from: a.access.from, until: a.access.until, endedAt: a.access.endedAt, endedBy: a.access.endedBy, team: teamOf(a).map((m) => ({ auditor: m.auditor, at: m.at })) },
     pbc: a.pbc.map(({ ownerId: _o, ...p }) => (void _o, p)), irs: a.irs.map(({ byId: _b, ...r }) => (void _b, r)), findings: a.findings.map(({ draftedById: _d, ...f }) => (void _d, f)),
     /* phase 4e: the auditors' own records, by name (never member ids) */
@@ -173,7 +179,11 @@ export interface AuditorScope { frameworks: Set<string>; controls: Set<string>; 
  *  today, of the engagement's framework and what management shared with it. Null for every other role (their role decides). Computed on
  *  each request, so it disappears when access ends or runs out. */
 export async function auditorScope(t: WsTx): Promise<AuditorScope | null> {
-  return t.actor.role === "auditor" ? auditorScopeOf(t, t.actor.id) : null;
+  if (t.actor.role !== "auditor") return null;
+  const s = await auditorScopeOf(t, t.actor.id);
+  // BP-013: evidence without an accepted version does not exist for them
+  if (s.evidence.size) s.evidence = new Set((await t.getMany<Evidence>("evidence", [...s.evidence])).filter((x) => auditorSees(x.data)).map((x) => x.id));
+  return s;
 }
 /** The same scope for a named auditor (phase 4c follow-up 3: a company admin adds an External Auditor to an evidence request only within it).
  *  The caller checks that the person is an active External Auditor of the company. */
@@ -204,7 +214,7 @@ export async function engagementLive(t: WsTx, id: string): Promise<boolean> {
   const rec = await t.get<Audit>("audit", id); return !!rec && live(rec.data, isoDayOf(t.now), t.now);
 }
 /** Puts one record in what an engagement shares with its auditor, as management's share does, and records it (`how` says who and why). The
- *  share route and, for an engagement-level evidence request, the submission use it. Returns "added", "already" (nothing to do), "complete"
+ *  share route and, for an engagement-level evidence request, its acceptance use it. Returns "added", "already" (nothing to do), "complete"
  *  (a completed engagement is locked: nothing changes), "frozen" (BP-002: its populations are frozen and no auditor asked for it, `asked`) or
  *  "full" (SHARE_MAX reached). The caller checks who may do it. */
 export async function addShared(t: WsTx, rec: Rec<Audit>, kind: ShareKind, id: string, how: string, asked = false): Promise<"added" | "already" | "complete" | "frozen" | "full"> {
@@ -314,14 +324,14 @@ export function auditRoutes(h: WsHelpers) {
     const isAuditor = c.actor.role === "auditor";
     const auditors = isAuditor ? [] : (await membersOf(d, c.actor)).filter((m) => m.role === "auditor").map((m) => ({ id: m.id, name: m.name })); // read before the unit of work (connGuard.ts)
     return ok(await tx(d, c, async (t) => {
-    await sweepAudits(t);
+    await sweepAudits(t); const scope = await auditorScope(t);
     const today = isoDayOf(t.now); const all = (await t.list<Audit>("audit")).map((x) => x.data);
     const mine = isAuditor ? all.filter((a) => liveFor(a, c.actor.id, today, t.now)) : all; // the lead's and the assigned auditors' live engagements only
     const snaps = (await t.list<RiskSnapshot>("risk-snapshot")).map((x) => x.data);
     const brief = (s: RiskSnapshot) => ({ id: s.id, at: s.at, count: s.count, scope: s.scope, hash: s.hash });
     const shared = (a: Audit) => { const ids = sharedSnapshotsOf(a); return snaps.filter((s) => ids.includes(s.id)).map(brief); };
     return {
-      audits: mine.map((a) => ({ ...(isAuditor ? forAuditor(a, c.actor.id) : auditView(a)), snapshots: shared(a) })).reverse(), stages: AUDIT_STAGES, fws: AUDIT_FWS,
+      audits: mine.map((a) => ({ ...(isAuditor ? forAuditor(a, c.actor.id, scope) : auditView(a)), snapshots: shared(a) })).reverse(), stages: AUDIT_STAGES, fws: AUDIT_FWS,
       auditors,
       /** management chooses from these which to share (an auditor gets none) */ riskSnapshots: isAuditor ? [] : snaps.map(brief).reverse(),
     };
@@ -393,9 +403,11 @@ export function auditRoutes(h: WsHelpers) {
     const sh = sharedOf(a); const list = sh[kind]; const has = list.includes(id);
     if (on) {
       if (has) return {};
-      if (!(await t.get(SHARE_KINDS[kind], id))) invalid("Unknown item: choose one of the company's records.");
+      const item = await t.get<{ archived?: unknown; review?: { status?: string }; id: string }>(SHARE_KINDS[kind], id); if (!item) invalid("Unknown item: choose one of the company's records.");
       const asked = !!a.populationsFrozen && kind === "evidence" && (await auditorAskedFor(t, a, id));
       const why = frozenShareBlock(a, SHARE_KINDS[kind], id, true, asked); if (why) return refusedFrozen(t, a, `${SHARE_KINDS[kind]} ${id}`, true, why);
+      if (kind === "evidence") refuse(evidenceShareBlock(id, item!.data.review?.status)); // BP-013
+      if (kind === "controls") { refuse(archivedControlBlock(item!.data)); await controlsUsed(t, [id]); } // BP-015
       if (list.length >= SHARE_MAX) invalid(`At most ${SHARE_MAX} ${kind} can be shared with one engagement.`);
       await addShared(t, rec, kind, id, `by ${t.actor.name}`, asked); // the engagement is not complete here (manage)
     } else {
@@ -556,12 +568,12 @@ export function auditRoutes(h: WsHelpers) {
   const verdict = auditor(async (t, rec, b, p) => {
     const a = rec.data; const eid = str(p[4], 40);
     if (!sharedOf(a).evidence.includes(eid)) missing("Evidence");
-    const ev = await t.get<{ ver: number; name: string; byId: string }>("evidence", eid); if (!ev) missing("Evidence");
+    const got = await t.get<Evidence>("evidence", eid); const ev = got ? auditorVersion(got.data) : null; if (!ev) missing("Evidence"); // BP-013: the version they see
     const v = str(b.verdict, 20); if (!(EVIDENCE_VERDICTS as readonly string[]).includes(v)) invalid("Choose Sufficient or Insufficient.");
     const comment = txt(b.comment, 1000); if (v === "Insufficient" && comment.length < 10) invalid("Say what is missing (at least 10 characters).");
-    a.verdicts = { ...(a.verdicts ?? {}), [eid]: { verdict: v as Verdict["verdict"], comment, by: t.actor.name, byId: t.actor.id, at: isoDayOf(t.now), ver: ev!.data.ver } }; await save(t, rec);
-    await t.audit("audit.evidence.verdict", `${a.id} ${eid} v${ev!.data.ver}: ${v} by ${t.actor.name}${comment ? `: ${comment.slice(0, 200)}` : ""}`, "Audit");
-    for (const id of new Set([a.createdById, ev!.data.byId].filter(Boolean))) await t.notify(id, `${t.actor.name} found evidence ${eid} ${v.toLowerCase()} for ${a.name}${v === "Insufficient" ? `: ${comment.slice(0, 120)}` : "."}`);
+    a.verdicts = { ...(a.verdicts ?? {}), [eid]: { verdict: v as Verdict["verdict"], comment, by: t.actor.name, byId: t.actor.id, at: isoDayOf(t.now), ver: ev!.ver } }; await save(t, rec);
+    await t.audit("audit.evidence.verdict", `${a.id} ${eid} v${ev!.ver}: ${v} by ${t.actor.name}${comment ? `: ${comment.slice(0, 200)}` : ""}`, "Audit");
+    for (const id of new Set([a.createdById, ev!.byId].filter(Boolean))) await t.notify(id, `${t.actor.name} found evidence ${eid} ${v.toLowerCase()} for ${a.name}${v === "Insufficient" ? `: ${comment.slice(0, 120)}` : "."}`);
     return { verdict: v };
   });
   /** Phase 4e (gaps M2, M3): an assigned auditor records a control test on a control shared with the engagement, during fieldwork or

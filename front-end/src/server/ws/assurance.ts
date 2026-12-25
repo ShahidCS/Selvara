@@ -3,11 +3,15 @@
    Differences from the demonstration, on purpose (listed in the PR): the requirement-side and control-side mappings are kept in step (the
    demonstration lets them drift), a framework's version is stored, a company adopts controls from the shared library instead of starting
    with synthetic ones, nothing is seeded by hashing, a manual test's result is recorded by a person, and there is no simulated ticketing. Also: frameworks start out of
-   scope, only one exception request may be pending per control and its requester may withdraw it, custom control ids never take a library id. */
+   scope, only one exception request may be pending per control and its requester may withdraw it, custom control ids never take a library id.
+   BP-015: a control is archived with a reason, never while an engagement holds it frozen or a request about it is open; restoring it needs a
+   second admin or owner; only a custom control that nothing ever named is deleted. */
 import {
   endOfLocalDay, CONTROL_STATUSES, EXCEPTION_TTL_H, FW_KINDS, FW_MAX_LINES, TEST_RESULTS, attestBlock, decideExceptionBlock, exceptionInputBlock, exceptionStateOf, fwAddBlock,
   fwAdminBlock, fwIdFor, fwNaBlock, independentEvidence, INTEGRATION_DEACTIVATE_BLOCK, INTEGRATION_RESULT_BLOCK, isIntegrationTest, isoDayOf, isTestFrequency, manageControlsBlock, nextDueOf, passEvidenceBlock, sampleBlock, TEST_EVIDENCE_BLOCK, TEST_SIGNOFF_SELF, evidenceExpired, requestExceptionBlock, runTestsBlock, setStatusBlock, statusFromTests, textBlock,
   controlTitleBlock,
+  CONTROL_ARCHIVE_REASON, CONTROL_DELETE_REASON, CONTROL_RESTORE, CONTROL_RESTORE_REASON, CONTROL_RESTORE_TTL_H, archiveControlBlock, archivedControlBlock, controlOwnerGainedText, controlOwnerLostText, controlUseText, controlsFailedText,
+  deleteControlBlock, frozenBlock, withFile, type ControlArchived, type ControlUse,
   recordTitleBlock,
 } from "@/lib/rulesWs";
 import { approvalBlock, reasonBlock } from "@/lib/rules";
@@ -15,14 +19,18 @@ import { settingOf } from "@/lib/governance";
 import { requirementRows } from "@/lib/exportDatasets";
 import type { Deps } from "../types";
 import { LIB_CONTROLS, LIB_FRAMEWORKS, LIB_REQS } from "./catalogue";
-import { assertNotFrozen, auditorScope, frozenIn, scopeGuard, withoutMemberIds, withoutUnsharedEvidence, type AuditorScope } from "./audits";
-import { approvalsView, governanceIn, invalid, memberIn, memberRef, membersOf, missing, namesOf, ok, refuse, str, sweepApprovals, sweepDue, txt, wsRoute, type Member, type WsHelpers, baseOf, decidingRole } from "./common";
-import { WsConflict, isoUtc, type Actor, type Rec, type WsTx } from "./store";
+import { assertNotFrozen, auditorScope, frozenIn, scopeGuard, withoutMemberIds, withoutUnsharedEvidence, type Audit, type AuditorScope } from "./audits";
+import { pendingOf, registerFourEyes } from "./foureyes";
+import type { Where } from "./fields";
+import { approvalsView, approversFor, noApproverText, governanceIn, invalid, memberIn, memberRef, membersOf, missing, namesOf, ok, refuse, str, sweepApprovals, sweepDue, txt, wsRoute, type Member, type WsHelpers, baseOf, decidingRole } from "./common";
+import { WsConflict, WsRefused, isoUtc, type Actor, type Rec, type RecordAuditEntry, type WsTx } from "./store";
 import type { Evidence } from "./evidence";
-import { createRequest } from "./evidenceRequests";
+import { createRequest, type EvidenceRequest } from "./evidenceRequests";
 
 export interface Exception { id: string; requestedBy: string; requestedById: string; at: string; reason: string; compensating: string; expires: string; /** EDGE-16: the UTC instant the expiry day ends where it was chosen */ expiresAt?: number; approvalId: string; expiryLogged?: boolean }
-export interface Control { id: string; title: string; domain: string; owner: string; ownerId: string; status: string; map: Record<string, string[]>; custom?: boolean; library?: boolean; attestation?: { by: string; byId: string; at: string; note: string }; exceptions?: Exception[]; /** BP-007: a hand-set Pass that lost its evidence while an engagement held the control frozen (why); decided when the engagement completes */ backingLost?: string }
+export interface Control { id: string; title: string; domain: string; owner: string; ownerId: string; status: string; map: Record<string, string[]>; custom?: boolean; library?: boolean; attestation?: { by: string; byId: string; at: string; note: string }; exceptions?: Exception[]; /** BP-007: a hand-set Pass that lost its evidence while an engagement held the control frozen (why); decided when the engagement completes */ backingLost?: string;
+  /** BP-015: archived (by whom, when and why): it leaves every list, count, coverage and reminder until a second person restores it. */ archived?: ControlArchived;
+  /** BP-015: evidence, a test or an audit named it at some time, so it is archived, never deleted (absent on older controls: their entries say). */ used?: true }
 export interface Test { id: string; name: string; source: string; controls: string[]; logic: string; result: string; cadence: string; last: string; items: { item: string; result: string }[]; note?: string; /** Automated (integration) tests: when the provider last answered. */ syncedAt?: number;
   /** GAP-006: when Run now or Sync all last re-evaluated the controls from this test's result. `last` stays when the result was recorded (a
    *  person's result, or the integration's sync), so re-evaluating never makes an old result look new. */ evaluated?: string;
@@ -75,15 +83,24 @@ export async function followTests(t: WsTx, ids: string[]) {
     await t.scan<Test>("test", {}, (b) => { for (const x of b) for (const id of Array.isArray(x.data.controls) ? new Set(x.data.controls) : []) m.get(id)?.push(x.data); });
     byControl = m;
   }
+  const failed = new Map<string, Control[]>(); // BP-014: by owner, the controls that now fail
   for (const id of want) {
-    const c = await t.get<Control>("control", id); if (!c) continue;
+    const c = await t.get<Control>("control", id); if (!c || c.data.archived) continue; // BP-015: an archived control waits until it is restored
     const next = statusFromTests((byControl?.get(id) ?? await testsOf(t, id)).map((x) => x.result));
     if (next && next !== c.data.status) {
       if (await frozenIn(t, "control", id)) continue; // GAP-025: held as frozen; the tests move it when the engagement completes (controlsReleased)
       const from = c.data.status; c.data.status = next; await t.update("control", id, c.data, c.version);
       await t.audit("control.status.followed-tests", `${id}: ${from} → ${next} (automated tests)`);
+      if (next === "Fail" && c.data.ownerId && c.data.ownerId !== t.actor.id) failed.set(c.data.ownerId, [...(failed.get(c.data.ownerId) ?? []), c.data]);
     }
   }
+  // one notice an owner for everything that failed in this sync or result; a control that already failed is not told again
+  for (const [owner, list] of failed) await t.notify(owner, controlsFailedText(list), list.length === 1 ? controlPath(list[0].id) : "/ws/controls");
+}
+const controlPath = (id: string) => `/ws/controls/${encodeURIComponent(id)}`;
+/** BP-015: evidence, a test or an audit now names these controls: kept on each, so none of them is ever deleted. */
+export async function controlsUsed(t: WsTx, ids: readonly string[]) {
+  for (const id of new Set(ids)) { const c = await t.get<Control>("control", id); if (c && !c.data.used) { c.data.used = true; await t.update("control", id, c.data, c.version); } }
 }
 /** BP-007: what happens when accepted evidence stops counting: it expired, was changed (so it waits for review again), lost a control or was
  *  deleted. Every manual test Pass that names it needs data and its controls follow; a control without tests that was set to Pass by hand
@@ -108,7 +125,7 @@ export async function evidenceStopped(t: WsTx, e: Evidence, x: { why: string; ac
 }
 /** A control without tests lost evidence: its Pass falls to Needs evidence unless other independent evidence supports it. */
 async function backingLost(t: WsTx, cid: string, why: string) {
-  const rec = await t.get<Control>("control", cid); if (!rec || rec.data.status !== "Pass") return;
+  const rec = await t.get<Control>("control", cid); if (!rec || rec.data.archived || rec.data.status !== "Pass") return;
   const linked: Evidence[] = [];
   await t.scan<Evidence>("evidence", { controls: { contains: [cid] }, reviewStatus: "Accepted" }, (b) => { linked.push(...b.map((y) => y.data)); });
   if (independentEvidence(linked, cid, (y) => y.review.byId === rec.data.ownerId, isoDayOf(t.now)).length) return;
@@ -158,7 +175,7 @@ export async function sweepExceptions(t: WsTx): Promise<number> {
   const today = isoDayOf(t.now); let n = 0;
   // an approved exception that ran out is recorded once. Paging phase 1b: only the controls with an exception whose expiry is not recorded are
   // read (every one, a batch at a time, never the oldest 5,000); paging phase 1c: each exception's request by its id
-  await t.scan<Control>("control", { exceptionOpen: true }, async (batch) => {
+  await t.scan<Control>("control", { exceptionOpen: true, archived: false }, async (batch) => {
     const aps = new Map((await t.approvalsById(batch.flatMap((c) => (c.data.exceptions ?? []).filter((x) => !x.expiryLogged).map((x) => x.approvalId)), EXC)).map((a) => [a.id, a]));
     for (const c of batch) {
       let changed = false;
@@ -187,15 +204,18 @@ export async function decayStale(t: WsTx): Promise<number> {
 }
 
 async function controlsData(t: WsTx, members: Member[]) { // members read before the unit of work (connGuard.ts)
-  await sweepExceptions(t); await decayStale(t);
+  await sweepExceptions(t); await decayStale(t); await sweepApprovals(t, [CONTROL_RESTORE]);
   const names = namesOf(members);
   const scope = await auditorScope(t); const sees = (id: string) => !scope || scope.controls.has(id); // an auditor: only what is shared with them
   // automated tests name employees' accounts as evidence: only admins (who see them in Integrations anyway) get those names
   const tests = (await t.list<Test>("test")).map((x) => x.data).map((x) => (isAutomated(x.id) && t.actor.role !== "admin" && x.items.length ? { ...x, items: [{ item: `${x.items.length} item${x.items.length === 1 ? "" : "s"} (an admin sees them in Integrations)`, result: x.result }] } : x));
-  const out = { controls: (await t.list<Control>("control")).map((x) => x.data).filter((x) => sees(x.id)).map((x) => (scope ? { ...x, backingLost: undefined } : x)), // why a Pass is held is for the company, not its auditor
-    tests: tests.filter((x) => !scope || x.controls.some(sees)).map((x) => (scope ? { ...x, controls: x.controls.filter(sees) } : x)), // an auditor: only shared control ids
-    approvals: (await approvalsView(t, EXC, names)).filter((a) => sees(String(a.subject ?? ""))), members, library: LIB_CONTROLS };
-  if (scope) for (const x of out.tests) { // nor the id of evidence that is not shared with them (every row is their own copy, above)
+  const all = (await t.list<Control>("control")).map((x) => x.data).filter((x) => sees(x.id)).map((x) => (scope ? { ...x, backingLost: undefined } : x)); // why a Pass is held is for the company, not its auditor
+  const kept = tests.filter((x) => !scope || x.controls.some(sees)).map((x) => (scope ? { ...x, controls: x.controls.filter(sees) } : x)); // an auditor: only shared control ids
+  // BP-015: archived controls, and the tests that cover nothing else, are answered apart, so no list, count or roll-up holds them
+  const gone = new Set(all.filter((x) => x.archived).map((x) => x.id)); const idle = (x: Test) => x.controls.length > 0 && x.controls.every((id) => gone.has(id));
+  const out = { controls: all.filter((x) => !x.archived), archivedControls: all.filter((x) => x.archived), tests: kept.filter((x) => !idle(x)), archivedTests: kept.filter(idle),
+    approvals: (await approvalsView(t, [...EXC, CONTROL_RESTORE], names)).filter((a) => sees(String(a.subject ?? ""))), members, library: LIB_CONTROLS };
+  if (scope) for (const x of [...out.tests, ...out.archivedTests]) { // nor the id of evidence that is not shared with them (every row is their own copy, above)
     if (x.evidenceId && !scope.evidence.has(x.evidenceId)) delete x.evidenceId;
     if (x.pending?.evidenceId && !scope.evidence.has(x.pending.evidenceId)) x.pending = { ...x.pending, evidenceId: undefined };
     if (x.note) x.note = withoutUnsharedEvidence(scope, x.note);
@@ -203,6 +223,13 @@ async function controlsData(t: WsTx, members: Member[]) { // members read before
   // an external auditor gets no member list and no member ids; the names on the shared records stay
   return scope ? withoutMemberIds({ ...out, members: [] }) : out;
 }
+/** Takes a control out of what the frameworks' requirements map to (the answer's own copies; the stored mapping stays for a restore). */
+function dropControl(state: Record<string, Pick<FwState, "reqCtrl">>, id: string) {
+  for (const st of Object.values(state)) for (const [req, ids] of Object.entries(st.reqCtrl ?? {})) if (ids.includes(id)) { const left = ids.filter((x) => x !== id); if (left.length) st.reqCtrl[req] = left; else delete st.reqCtrl[req]; }
+}
+/** BP-015: an archived control covers no requirement: readiness is counted without it. */
+export async function withoutArchived(t: WsTx, state: Record<string, Pick<FwState, "reqCtrl">>) { for (const x of await archivedControls(t)) dropControl(state, x.id); }
+export async function archivedControls(t: WsTx): Promise<Control[]> { const out: Control[] = []; await t.scan<Control>("control", { archived: true }, (b) => { out.push(...b.map((x) => x.data)); }); return out; }
 async function frameworksData(t: WsTx) {
   const scope = await auditorScope(t); const sees = (id: string) => !scope || scope.frameworks.has(id); // an auditor: their engagements' frameworks
   const state: Record<string, FwState> = {}; for (const s of await t.list<FwState>("fw")) if (sees(s.id)) state[s.id] = s.data;
@@ -211,6 +238,7 @@ async function frameworksData(t: WsTx) {
     for (const [req, ids] of Object.entries(st.reqCtrl ?? {})) { const keep = ids.filter((x) => scope.controls.has(x)); if (keep.length) reqCtrl[req] = keep; }
     state[id] = withoutMemberIds({ ...st, reqCtrl });
   }
+  if (!scope) await withoutArchived(t, state); else for (const x of (await t.getMany<Control>("control", [...scope.controls])).filter((y) => y.data.archived)) dropControl(state, x.id);
   return { library: LIB_FRAMEWORKS.filter((f) => sees(f.id)), state, custom: (await t.list<FwCustom>("fw-custom")).filter((x) => sees(x.id)).map((x) => ({ id: x.id, ...x.data })) };
 }
 /** GAP-004: a framework's gap report as the server counts it from the lists this person reads (an External Auditor's scope applies, as in
@@ -225,14 +253,14 @@ export async function frameworkRequirementsOf(t: WsTx, fwId: string): Promise<Re
   const fws = await frameworksData(t); // an auditor: their frameworks, with mappings that name only the controls shared with them
   // only the controls this framework's requirements map to, read by id (paging: never a list of every control)
   const ids = [...new Set(Object.values(fws.state[fwId]?.reqCtrl ?? {}).flat())];
-  const controls = (await t.getMany<Control>("control", ids)).map((x) => x.data);
+  const controls = (await t.getMany<Control>("control", ids)).map((x) => x.data).filter((x) => !x.archived);
   return requirementRows(fws, { controls }).filter((x) => x.fw === fwId);
 }
 /** GAP-008: how many controls this person's export documents (Control list, matrix) cover: the shared ones that exist for an
  *  External Auditor, every control for anyone else (counted, never listed). */
 export async function controlCountFor(t: WsTx): Promise<number> {
   const scope = await auditorScope(t);
-  return scope ? (await t.getMany("control", [...scope.controls])).length : t.count("control");
+  return scope ? (await t.getMany<Control>("control", [...scope.controls])).filter((x) => !x.data.archived).length : t.count("control", { archived: false });
 }
 /** A test exists for an auditor only when it supports a control in their scope. */
 const testInScope = (s: AuditorScope | null, x: Test) => !s || x.controls.some((id) => s.controls.has(id));
@@ -245,11 +273,11 @@ async function highRisk(t: WsTx, controls: readonly string[]): Promise<boolean> 
   }
   return false;
 }
-/** Phase 4c: the evidence a Pass names: accepted, unexpired, linked to a control the test covers, and accepted by someone other than the
+/** Phase 4c: the evidence a Pass names: accepted, unexpired, with a file (BP-016), linked to a control the test covers, and accepted by someone other than the
  *  tester (else a tester could accept their own workpaper and pass on it). */
 async function passEvidenceOf(t: WsTx, test: Test, evidenceId: string, testerId: string): Promise<Evidence> {
   const e = (await t.get<Evidence>("evidence", evidenceId))?.data;
-  if (!e || e.review.status !== "Accepted" || e.review.byId === testerId || evidenceExpired(e, isoDayOf(t.now)) || !(e.controls ?? []).some((c) => test.controls.includes(c))) refuse(TEST_EVIDENCE_BLOCK);
+  if (!e || e.review.status !== "Accepted" || e.review.byId === testerId || evidenceExpired(e, isoDayOf(t.now)) || !e.attachments?.length || !(e.controls ?? []).some((c) => test.controls.includes(c))) refuse(TEST_EVIDENCE_BLOCK);
   return e!;
 }
 type ResultIn = { result: string; note: string; evidenceId?: string; population?: number; sample?: number; by: { name: string; id: string }; signedOff?: Test["signedOff"] };
@@ -261,6 +289,44 @@ async function applyResult(t: WsTx, rec: Rec<Test>, x: ResultIn) {
   if (isTestFrequency(d.cadence)) d.nextDue = nextDueOf(d.cadence, isoDayOf(t.now));
   await t.update("test", d.id, d, rec.version);
 }
+/* ---------- BP-015: archive, restore and delete ---------- */
+/** Everything that names the control now (its impact when it is archived, and what stops its deletion). */
+async function controlUse(t: WsTx, id: string): Promise<ControlUse> {
+  const ids = async (kind: string, where: Where, label: (x: Record<string, unknown>) => string = () => "") => { const out: string[] = []; await t.scan<Record<string, unknown>>(kind, where, (b) => { for (const x of b) out.push([x.id, label(x.data)].filter(Boolean).join(" ")); }); return out; };
+  const name = (x: Record<string, unknown>) => String(x.name ?? x.title ?? "").slice(0, 80); const has = (l: unknown) => Array.isArray(l) && l.includes(id);
+  const requirements: string[] = [];
+  for (const f of await t.list<FwState>("fw")) for (const [req, list] of Object.entries(f.data.reqCtrl ?? {})) if (has(list)) requirements.push(`${LIB_FRAMEWORKS.find((l) => l.id === f.id)?.name ?? f.id} ${req}`);
+  const policies: string[] = []; await t.scan<{ name: string; mappedControls?: string[] }>("policy", {}, (b) => { for (const x of b) if (has(x.data.mappedControls)) policies.push(`${x.id} ${name(x.data)}`); });
+  const issues: string[] = []; await t.scan<{ title: string; linkedControls?: string[] }>("issue", {}, (b) => { for (const x of b) if (has(x.data.linkedControls)) issues.push(`${x.id} ${name(x.data)}`); });
+  const audits = (await t.list<Audit>("audit")).filter(({ data: a }) => has(a.shared?.controls) || has(a.frozenItems?.controls) || (a.tests ?? []).some((y) => y.ctrl === id)).map(({ data: a }) => `${a.id} ${a.name}`);
+  return { requirements, policies, issues, audits, risks: await ids("risk", { linked: { contains: [id] } }, name), tests: await ids("test", { controls: { contains: [id] } }, name),
+    evidence: await ids("evidence", { controls: { contains: [id] } }, name), requests: await ids("evidence-request", { controlId: id }) };
+}
+/** The open requests about the control: an exception that waits for a decision, and evidence asked for it. */
+async function openAbout(t: WsTx, x: Control): Promise<string[]> {
+  const waits = (await t.approvalsById((x.exceptions ?? []).map((e) => e.approvalId), EXC)).filter((a) => a.status === "Pending" && a.expiresAt > t.now).map((a) => `exception request ${a.id}`);
+  const asked: string[] = []; await t.scan<EvidenceRequest>("evidence-request", { controlId: x.id, status: { in: ["Open", "Submitted", "Rejected", "Overdue"] } }, (b) => { asked.push(...b.map((y) => `evidence request ${y.id}`)); });
+  return [...waits, ...asked];
+}
+/** Whether evidence, a test, an exception, an attestation or an audit was ever on it. An older control has no `used`: its own entries say. */
+async function deleteBlockOf(t: WsTx, x: Control, use: ControlUse): Promise<string | null> {
+  let ever = !!x.used || !!x.exceptions?.length || !!x.attestation || !!x.backingLost;
+  for (let before: number | null = null; !ever;) {
+    const page: RecordAuditEntry[] = await t.recordAudit({ kind: "control", id: x.id, legacy: ["control."], before, limit: 200 });
+    ever = page.some((e) => /^control\.(status\.followed-tests|status\.held|exception\.|attested)/.test(e.action) || (e.action === "control.status.changed" && /\bevidence EV-/.test(e.target)));
+    if (page.length < 200) break; before = page[page.length - 1].chainN;
+  }
+  return deleteControlBlock({ id: x.id, library: !!x.library, ever, use });
+}
+/** A second admin or owner approved the restore: the control is back where it was, and takes the status its tests and evidence give it now. */
+registerFourEyes(CONTROL_RESTORE, { mod: "controls", apply: async (_d, t, a, by) => {
+  const id = String((a.payload as { controlId?: string }).controlId ?? a.subject ?? ""); const rec = await control(t, id); if (!rec.data.archived) invalid(`Control ${id} is not archived.`);
+  const held = await frozenIn(t, "control", id); if (held) throw new WsRefused(frozenBlock("control", id, held), 409); // frozen since it was asked
+  const was = rec.data.archived; delete rec.data.archived; await t.update("control", id, rec.data, rec.version);
+  await t.audit("control.restored", `${id} approved by ${by}; requested by ${a.requestedByName}; archived ${was!.at.slice(0, 10)} by ${was!.by}: ${was!.reason}`);
+  if ((await testsOf(t, id)).length) await followTests(t, [id]); else await backingLost(t, id, "the control was archived");
+  if (rec.data.ownerId !== t.actor.id) await t.notify(rec.data.ownerId, `Control ${id} ${rec.data.title.slice(0, 80)}, which you own, was restored.`, controlPath(id));
+} });
 const sampleText = (x: { population?: number; sample?: number; evidenceId?: string }) =>
   `${x.population ? `; sample ${x.sample} of ${x.population}` : ""}${x.evidenceId ? `; evidence ${x.evidenceId}` : ""}`;
 
@@ -312,7 +378,7 @@ export function assuranceRoutes(h: WsHelpers) {
     return tx(d, c, async (t) => {
       const reqs = await reqsOf(t, fw); if (!reqs) missing("Framework");
       if (!reqs!.some((x) => x[0] === req)) missing("Requirement");
-      await control(t, ctrl);
+      const cr = await control(t, ctrl); if (on) refuse(archivedControlBlock(cr.data));
       const before = [...((await fwState(t, fw)).data.reqCtrl[req] ?? [])];
       await setMapping(t, fw, req, ctrl, on, c.actor.name);
       const after = (await fwState(t, fw)).data.reqCtrl[req] ?? [];
@@ -379,9 +445,10 @@ export function assuranceRoutes(h: WsHelpers) {
     // WS4: "Request evidence" creates an evidence request for this control (also the Controls bulk action); asking changes nothing on the control
     if (action === "evidence-request") return createRequest(d, me, { ...r.body, controlId: id, fw: undefined, ref: undefined, engagementId: undefined, title: undefined });
     await assertNotFrozen(d, me, "control", id, `control ${action}`); // GAP-025
+    if (action === "archive" || action === "restore" || action === "delete") return lifecycle(d, c, id, action, r.body);
     const members = action === "owner" ? await membersOf(d, me) : []; // read before the unit of work (connGuard.ts)
     return tx(d, c, async (t) => {
-      const rec = await control(t, id); const x = rec.data; const isOwner = x.ownerId === me.id;
+      const rec = await control(t, id); const x = rec.data; const isOwner = x.ownerId === me.id; refuse(archivedControlBlock(x));
       if (action === "attestation") {
         refuse(attestBlock(me.role, isOwner, x.owner));
         const note = txt(r.body.note, 500); const bad = textBlock(note, 1, "A statement"); if (bad) invalid(bad);
@@ -396,9 +463,10 @@ export function assuranceRoutes(h: WsHelpers) {
         const reason = txt(r.body.reason, 500); const bad = textBlock(reason, 10); if (bad) invalid(bad);
         // GAP-091: Pass only on evidence linked to this control and accepted by someone other than its owner
         // paging phase 1b: the accepted evidence linked to this control, every item (read by containment), not the oldest 5,000
+        // BP-016: an item without a file supports no new Pass
         const linkedEvidence: Evidence[] = [];
         if (status === "Pass") await t.scan<Evidence>("evidence", { controls: { contains: [id] }, reviewStatus: "Accepted" }, (b) => { linkedEvidence.push(...b.map((y) => y.data)); });
-        const backing = status === "Pass" ? independentEvidence(linkedEvidence, id, (e) => e.review.byId === x.ownerId, isoDayOf(t.now)) : []; // phase 4c: unexpired
+        const backing = status === "Pass" ? independentEvidence(withFile(linkedEvidence), id, (e) => e.review.byId === x.ownerId, isoDayOf(t.now)) : []; // phase 4c: unexpired
         refuse(passEvidenceBlock(status, backing.length));
         const from = x.status; x.status = status;
         const on = backing.length ? `; evidence ${backing.slice(0, 5).map((e) => `${e.id} accepted by ${e.review.by}`).join(", ")}` : "";
@@ -434,20 +502,60 @@ export function assuranceRoutes(h: WsHelpers) {
         if (o.id === x.ownerId) return ok();
         // As for policies: an admin cannot take a control over and then attest it or set its status alone (SOD_MATRIX section 3, Control).
         if (o.id === me.id) refuse("Segregation of duties: you cannot make yourself the owner of a control. Ask another admin or owner to assign it to you.");
-        const from = x.owner; x.owner = o.name; x.ownerId = o.id;
+        const from = x.owner; const was = x.ownerId; x.owner = o.name; x.ownerId = o.id;
         await t.update("control", id, x, rec.version); await t.audit("control.owner.changed", `${id}: ${from} → ${o.name}`);
+        await t.notify(o.id, controlOwnerGainedText(me.name, x), controlPath(id)); // BP-014 (the new owner is never the person asking)
+        if (was && was !== me.id && members.some((m) => m.id === was)) await t.notify(was, controlOwnerLostText(me.name, x, o.name), controlPath(id));
         return ok();
       }
       return missing("Action");
     });
   });
+  /** BP-015: what archiving the control would take out, shown before it is archived, and why it cannot be archived or deleted now. */
+  const ctrlImpact = wsRoute(h, "controls", async (d, r, c) => {
+    const id = str(r.path[2], 40); await hide(d, c, "controls", id, "Control"); refuse(manageControlsBlock(c.actor.role));
+    return ok(await tx(d, c, async (t) => {
+      const x = (await control(t, id)).data; const use = await controlUse(t, id); const held = await frozenIn(t, "control", id);
+      return { use, archiveBlock: held ? frozenBlock("control", id, held) : archiveControlBlock({ id, archived: !!x.archived, open: await openAbout(t, x) }), deleteBlock: held ? frozenBlock("control", id, held) : await deleteBlockOf(t, x, use),
+        restorePending: (await pendingOf(t, [CONTROL_RESTORE])).some((a) => a.subject === id) };
+    }));
+  });
+  /** BP-015: archive (a reason; at once), restore (a reason; a second admin or owner approves) and delete (a reason; only a custom control that
+   *  nothing ever named). Not while an engagement holds the control frozen (the caller checks it). */
+  const lifecycle = async (d: Deps, c: { actor: Actor }, id: string, action: "archive" | "restore" | "delete", b: Record<string, unknown>) => {
+    refuse(manageControlsBlock(c.actor.role)); const me = c.actor; const reason = txt(b.reason, 500);
+    const others = action === "restore" ? await approversFor(d, me, "controls", { kind: CONTROL_RESTORE, approverRoles: ["admin", "owner"] }) : []; // read before the unit of work (connGuard.ts)
+    return tx(d, c, async (t) => {
+      const rec = await control(t, id); const x = rec.data;
+      const bad = textBlock(reason, 10, action === "archive" ? CONTROL_ARCHIVE_REASON : action === "restore" ? CONTROL_RESTORE_REASON : CONTROL_DELETE_REASON); if (bad) invalid(bad);
+      if (action === "restore") {
+        if (!x.archived) invalid(`Control ${id} is not archived.`);
+        if ((await pendingOf(t, [CONTROL_RESTORE])).some((a) => a.subject === id)) invalid(`Restoring control ${id} already waits for approval.`);
+        if (!others.length) invalid(noApproverText(me, CONTROL_RESTORE, "No other company admin or owner can approve this. Invite one first."));
+        const a = await t.request({ kind: CONTROL_RESTORE, title: `Restore control ${id} ${x.title.slice(0, 80)}`, subject: id, payload: { controlId: id, reason }, needs: 1, approverRoles: ["admin", "owner"], forbid: [], ttlMs: CONTROL_RESTORE_TTL_H * 3600_000 });
+        await t.audit("control.restore.requested", `${id} (${a.id}) by ${me.name}: ${reason}`);
+        return ok({ approvalId: a.id });
+      }
+      const use = await controlUse(t, id);
+      if (action === "archive") {
+        const why = archiveControlBlock({ id, archived: !!x.archived, open: await openAbout(t, x) }); if (why) throw new WsRefused(why, 409);
+        x.archived = { at: isoUtc(t.now), by: me.name, byId: me.id, reason };
+        await t.update("control", id, x, rec.version); await t.audit("control.archived", `${id} ${x.title} (${x.status}, owner ${x.owner}) by ${me.name}: ${reason}; linked when archived: ${controlUseText(use)}`);
+        if (x.ownerId !== me.id) await t.notify(x.ownerId, `${me.name} archived control ${id} ${x.title.slice(0, 80)}, which you own.`, controlPath(id));
+        return ok({ use });
+      }
+      const why = await deleteBlockOf(t, x, use); if (why) throw new WsRefused(why, 409);
+      await t.remove("control", id, rec.version); await t.audit("control.deleted", `${id} ${x.title} (owner ${x.owner}) by ${me.name}: ${reason}`);
+      return ok(true);
+    });
+  };
   const exceptionDecide = wsRoute(h, "controls", async (d, r, c) => {
     const id = str(r.path[2], 40); const exId = str(r.path[4], 60); const decision = str(r.body.decision, 10); const me = c.actor;
     await hide(d, c, "controls", id, "Control");
     if (!["approve", "reject", "withdraw"].includes(decision)) invalid("Choose approve, reject or withdraw.");
     if (decision === "approve") await assertNotFrozen(d, me, "control", id, "exception approval"); // GAP-025: rejecting or withdrawing leaves it as it was
     return tx(d, c, async (t) => {
-      const rec = await control(t, id); const x = (rec.data.exceptions ?? []).find((e) => e.id === exId) ?? missing("Exception");
+      const rec = await control(t, id); const x = (rec.data.exceptions ?? []).find((e) => e.id === exId) ?? missing("Exception"); refuse(archivedControlBlock(rec.data));
       const a = (await t.approval(x.approvalId, EXC)) ?? missing("Request");
       if (decision === "withdraw") {
         if (a.requestedBy !== me.id) refuse("Only the requester can withdraw a request.");
@@ -473,7 +581,7 @@ export function assuranceRoutes(h: WsHelpers) {
     const name = txt(r.body.name, 200); if (!name) invalid("Test name is required."); { const bad = recordTitleBlock("Test name", name); if (bad) invalid(bad); }
     const ctrl = str(r.body.control, 40);
     return tx(d, c, async (t) => {
-      if (ctrl) await control(t, ctrl);
+      if (ctrl) { refuse(archivedControlBlock((await control(t, ctrl)).data)); await controlsUsed(t, [ctrl]); }
       const id = `TST-${String(await t.next("test", 6)).padStart(2, "0")}`;
       await t.insert("test", id, { id, name, source: txt(r.body.source, 80) || "Custom", controls: ctrl ? [ctrl] : [], logic: txt(r.body.logic, 500) || "Custom condition", result: "Needs data", cadence: "On demand", last: "Not yet run", items: [] } satisfies Test);
       await t.audit("test.created", name);
@@ -590,7 +698,7 @@ export function assuranceRoutes(h: WsHelpers) {
   return {
     "GET ws/data/frameworks": fwData, "POST ws/frameworks": fwAdd, "POST ws/frameworks/:id/:what": fwFlag,
     "POST ws/frameworks/:id/requirements/:req/map": fwMap, "POST ws/frameworks/:id/requirements/:req/na": fwNa,
-    "GET ws/data/controls": ctrlData, "POST ws/controls": ctrlCreate, "POST ws/controls/adopt": ctrlAdopt, "POST ws/controls/:id/:action": ctrlAction,
+    "GET ws/data/controls": ctrlData, "POST ws/controls": ctrlCreate, "POST ws/controls/adopt": ctrlAdopt, "GET ws/controls/:id/impact": ctrlImpact, "POST ws/controls/:id/:action": ctrlAction,
     "POST ws/controls/:id/exceptions/:exId": exceptionDecide,
     "POST ws/tests": testCreate, "POST ws/tests/sync": testSync, "POST ws/tests/:id/:action": testAction,
   };

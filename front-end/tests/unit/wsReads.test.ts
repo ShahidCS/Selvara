@@ -34,11 +34,13 @@ const REVIEWED_FIELDS = [
   "delegation.fromId (w.data ->> 'fromId')", "delegation.toId (w.data ->> 'toId')", "delegation.revokedAt (w.data ->> 'revokedAt')", `delegation.until ${NUM("until")}`,
   "delegation.endedLogged coalesce((w.data ->> 'endedLogged') = 'true', false)",
   "control.ownerId (w.data ->> 'ownerId')",
+  "control.archived coalesce(jsonb_typeof(w.data -> 'archived') = 'object', false)", // BP-015
   "control.exceptionOpen (case when jsonb_typeof(w.data -> 'exceptions') = 'array' then exists (select 1 from jsonb_array_elements(w.data -> 'exceptions') e where (e ->> 'expiryLogged') is distinct from 'true') else false end)",
   "test.controls (w.data -> 'controls')", "test.result (w.data ->> 'result')", `test.syncedAt ${NUM("syncedAt")}`,
   "evidence.controls (w.data -> 'controls')", "evidence.reviewStatus (w.data -> 'review' ->> 'status')",
   // paging phase 2: the evidence register's query (the row's own id, for an external auditor's shared evidence)
   "evidence.rowId w.id", "evidence.id (w.data ->> 'id')", "evidence.name (w.data ->> 'name')", "evidence.type (w.data ->> 'type')", "evidence.by (w.data ->> 'by')",
+  "evidence.noFile (case when jsonb_typeof(w.data -> 'attachments') = 'array' then jsonb_array_length(w.data -> 'attachments') = 0 else true end)", // BP-016
   "evidence-request.status (w.data ->> 'status')", "evidence-request.assigneeId (w.data ->> 'assigneeId')", "evidence-request.controlId (w.data ->> 'controlId')", "evidence-request.fw (w.data ->> 'fw')",
   "evidence-request.ref (w.data ->> 'ref')", "evidence-request.engagementId (w.data ->> 'engagementId')", `evidence-request.dueAt ${NUM("dueAt")}`, "evidence-request.reminderSent ((w.data -> 'notified' ->> 'reminder') is not null)",
   "export-flag.status (w.data ->> 'status')", "export-flag.requesterId (w.data ->> 'requesterId')", // paging: the remaining checks

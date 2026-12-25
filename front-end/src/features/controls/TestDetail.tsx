@@ -24,9 +24,10 @@ export function TestDetail({ id }: { id: string }) {
   useData(); useApp((s) => s.role);
   const L = useLayer(); const go = useGo();
   const back = { href: "/ws/controls", label: "Tests" };
-  const t = scopedTests(DATA.tests).find((x) => x.id === id); // an auditor: only tests supporting a control in their scope
+  const t = scopedTests([...DATA.tests, ...DATA.archivedTests]).find((x) => x.id === id); // an auditor: only tests supporting a control in their scope
   if (!t) return <Page title="Test not found" back={back}><Empty icon="controls" title="No such test">There is no test with the ID &ldquo;{id}&rdquo;. It may have been deactivated, or the link may be wrong.</Empty></Page>;
-  const runWhy = svc.whyCannotRunTests(), manageWhy = svc.whyCannotManage();
+  const runWhy = (DATA.archivedTests.some((x) => x.id === id) ? "Every control this test covers is archived. Restore one first." : null) || svc.whyCannotRunTests(), // BP-015
+    manageWhy = svc.whyCannotManage();
   const at = isIntegrationTest(t.id); // GAP-007: an integration test is recorded and removed only through its integration
   const dis = (why: string | null) => ({ disabled: !!why, title: why || undefined });
   const run = async () => { try { await svc.runTest(id); wsLog("test.run", t.name, "Control"); L.toast("Re-evaluated " + t.id + " from its latest result"); bumpData(); } catch (e) { L.toast(uiMessage(e), false); } };
@@ -86,7 +87,7 @@ function ResultForm({ id, close }: { id: string; close: () => void }) {
   const L = useLayer(); const t = DATA.tests.find((x) => x.id === id);
   const [result, setResult] = useState<string>("Pass"); const [note, setNote] = useState(""); const [err, setErr] = useState(""); const [busy, setBusy] = useState(false);
   const [evidenceId, setEvidenceId] = useState(""); const [population, setPopulation] = useState(""); const [sample, setSample] = useState("");
-  const usable = ((DATA.evidence || []) as any[]).filter((e) => e.review?.status === "Accepted" && (e.controls || []).some((c: string) => t?.controls.includes(c)) && !evidenceExpired(e, todayIso()) && !iAm(e.review?.by));
+  const usable = ((DATA.evidence || []) as any[]).filter((e) => e.review?.status === "Accepted" && e.attachments?.length && (e.controls || []).some((c: string) => t?.controls.includes(c)) && !evidenceExpired(e, todayIso()) && !iAm(e.review?.by));
   const save = async () => {
     if (busy) return; setBusy(true);
     const extra = result === "Pass" ? { evidenceId: evidenceId || undefined, ...(population || sample ? { population: Number(population), sample: Number(sample) } : {}) } : {};
@@ -102,7 +103,7 @@ function ResultForm({ id, close }: { id: string; close: () => void }) {
           {usable.length ? <SelectList className="select" id="tr-ev" value={evidenceId} onChange={(e) => { setEvidenceId(e.target.value); setErr(""); }}>
             <option value="">None</option>{usable.map((e) => <option key={e.id} value={e.id}>{e.id} {e.name}</option>)}</SelectList>
             : <input className="input" id="tr-ev" placeholder="EV-…" maxLength={40} value={evidenceId} onChange={(e) => { setEvidenceId(e.target.value.trim()); setErr(""); }} />}
-          <p className="field help">Accepted, unexpired evidence linked to a control this test covers, accepted by someone other than you.</p></div>
+          <p className="field help">Accepted, unexpired evidence with a file, linked to a control this test covers, accepted by someone other than you.</p></div>
         <div style={{ display: "flex", gap: 12 }}>
           <div className="field" style={{ flex: 1 }}><label htmlFor="tr-pop">Population</label><input className="input" id="tr-pop" inputMode="numeric" value={population} onChange={(e) => { setPopulation(e.target.value.replace(/\D/g, "")); setErr(""); }} /></div>
           <div className="field" style={{ flex: 1 }}><label htmlFor="tr-sam">Sample checked</label><input className="input" id="tr-sam" inputMode="numeric" value={sample} onChange={(e) => { setSample(e.target.value.replace(/\D/g, "")); setErr(""); }} /></div>

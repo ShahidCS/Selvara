@@ -57,7 +57,7 @@ async function generate(t: WsTx, name: string, appetite: Record<string, number> 
   const stamp = new Date(t.now).toISOString().slice(0, 16).replace("T", " ") + " UTC"; const today = isoDayOf(t.now);
   const head = `${name} (DRAFT)\nGenerated ${stamp} by ${t.actor.name}\nRequires review and approval before distribution.\n`;
   const risks = async () => (await t.list<Risk>("risk")).map((x) => x.data);
-  const controls = async () => (await t.list<Control>("control")).map((x) => x.data);
+  const controls = async () => (await t.list<Control>("control")).map((x) => x.data).filter((x) => !x.archived); // BP-015
   if (name === "Risk register export") {
     const rows = (await risks()).map((r) => [r.id, r.title, r.cat, r.owner, r.l * r.i, (r.cl || r.l) * (r.ci || r.i), r.rl * r.ri, r.treat, riskStatusNow(r, today), r.review, r.acceptance?.by ?? "", r.acceptance?.until ?? "", r.reviewed]);
     return { fileName: "risk-register-export.csv", type: "text/csv", content: csv(["Risk ID", "Title", "Category", "Owner", "Inherent", "Current", "Residual", "Treatment", "Status", "Review", "Accepted by", "Accepted until", "Reviewed"], rows) };

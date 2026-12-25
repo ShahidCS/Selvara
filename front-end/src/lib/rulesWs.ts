@@ -184,10 +184,10 @@ export function setStatusBlock(role: string, isOwner: boolean, owner: string, li
 }
 /** GAP-091 (owner-approved): a manual Pass needs something independent of the owner: at least one evidence item linked to the control and
  *  accepted by someone other than the control owner. Without it the owner may set Needs evidence or Fail, not Pass. */
-export const PASS_EVIDENCE_BLOCK = "Pass needs at least one evidence item linked to this control and accepted by someone other than the control owner. Link the evidence to the control (Evidence › Edit) and have it reviewed, or set Needs evidence or Fail.";
+export const PASS_EVIDENCE_BLOCK = "Pass needs at least one evidence item with a file, linked to this control and accepted by someone other than the control owner. Link the evidence to the control (Evidence › Edit) and have it reviewed, or set Needs evidence or Fail.";
 export const passEvidenceBlock = (status: string, independent: number): string | null => (status === "Pass" && independent < 1 ? PASS_EVIDENCE_BLOCK : null);
 /** GAP-009: what a Pass without tests means, as the rule above enforces it (a test-driven Pass needs no evidence; the control page says so). */
-export const PASS_MANUAL_NOTE = "Set to Pass by hand: that needs at least one evidence item linked to this control and accepted by someone other than its owner.";
+export const PASS_MANUAL_NOTE = "Set to Pass by hand: that needs at least one evidence item with a file, linked to this control and accepted by someone other than its owner.";
 /** The evidence that supports a manual Pass of `controlId`: linked to it and accepted, by a reviewer who is not the control's owner. */
 export function independentEvidence<T extends { controls?: unknown; review?: { status?: string }; validUntil?: string }>(items: readonly T[], controlId: string, reviewerIsOwner: (e: T) => boolean, today?: string): T[] {
   return items.filter((e) => Array.isArray(e.controls) && e.controls.includes(controlId) && e.review?.status === "Accepted" && !reviewerIsOwner(e) && !evidenceExpired(e, today));
@@ -195,6 +195,9 @@ export function independentEvidence<T extends { controls?: unknown; review?: { s
 /** Phase 4c (review item 2, O11): accepted evidence counts until the end of its `validUntil` day (UTC). Without a day it has not been dated
  *  yet (the scheduler's job 3 dates it from its acceptance). */
 export const evidenceExpired = (e: { validUntil?: string }, today?: string): boolean => !!today && !!e.validUntil && e.validUntil < today;
+
+/** BP-016: the evidence that may support a new Pass: an item without a file supports none (a Pass set before keeps what it rests on). */
+export const withFile = <T extends { attachments?: unknown[] }>(items: readonly T[]): T[] => items.filter((e) => !!e.attachments?.length);
 
 /* ---------- phase 4c: manual test results, frequency (review section 1.1 items 2 and 6) ---------- */
 /** How often a test is due. "On demand" has no next-due date. */
@@ -228,7 +231,7 @@ export function sampleBlock(population: unknown, sample: unknown, required: bool
   if (!Number.isInteger(n) || n < 1 || n > p) return "The sample is a whole number from 1 to the population.";
   return null;
 }
-export const TEST_EVIDENCE_BLOCK = "A Pass names the evidence it rests on: an accepted, unexpired evidence item linked to a control this test covers, accepted by someone other than you.";
+export const TEST_EVIDENCE_BLOCK = "A Pass names the evidence it rests on: an accepted, unexpired evidence item with a file, linked to a control this test covers, accepted by someone other than you.";
 export const TEST_SIGNOFF_SELF = "Segregation of duties: you recorded this result, so someone else signs it off.";
 export const requestExceptionBlock = (role: string) => roleBlock(role, "requesting an exception", "admin", "owner");
 export const EXCEPTION_TTL_H = 24 * 14;
@@ -264,6 +267,42 @@ export const UNLINK_CHECK_REASON = "A reason for unlinking the check";
 /** A control's status from its linked tests: any failure fails it, all passing passes it, otherwise it needs evidence. */
 export const statusFromTests = (results: string[]): string | null =>
   !results.length ? null : results.some((r) => r === "Fail") ? "Fail" : results.every((r) => r === "Pass") ? "Pass" : "Needs evidence";
+
+/* ---------- BP-014: control owners are told ---------- */
+const nameList = (ids: readonly string[]) => (ids.length <= 5 ? ids.join(", ") : `${ids.slice(0, 5).join(", ")} and ${ids.length - 5} more`);
+/** What an owner is told when controls of theirs move to Fail (one notice for all that failed together). */
+export const controlsFailedText = (list: readonly { id: string; title: string }[]): string =>
+  list.length === 1 ? `Control ${list[0].id} ${list[0].title.slice(0, 80)}, which you own, now fails. Open it to see which test failed.`
+    : `${list.length} controls you own now fail: ${nameList(list.map((c) => c.id))}. Open each one to see which test failed.`;
+export const controlsInheritedText = (from: string, n: number) => `You are now the owner of ${n} control${n === 1 ? "" : "s"} that ${from} owned.`;
+export const controlOwnerGainedText = (by: string, c: { id: string; title: string }) => `${by} made you the owner of control ${c.id} ${c.title.slice(0, 80)}.`;
+export const controlOwnerLostText = (by: string, c: { id: string; title: string }, to: string) => `${by} made ${to} the owner of control ${c.id} ${c.title.slice(0, 80)}. You no longer own it.`;
+
+/* ---------- BP-015: archive, restore and delete a control ---------- */
+/** An archived control leaves every list, count, coverage, report and reminder; it stays readable with its history until it is restored. */
+export interface ControlArchived { at: string; by: string; byId: string; reason: string }
+export const CONTROL_RESTORE = "control.restore"; export const CONTROL_RESTORE_TTL_H = 24 * 14;
+export const CONTROL_ARCHIVE_REASON = "A reason for archiving the control", CONTROL_RESTORE_REASON = "A reason for restoring the control", CONTROL_DELETE_REASON = "A reason for deleting the control";
+/** What names a control: shown before it is archived, and what stops its deletion. */
+export interface ControlUse { requirements: string[]; risks: string[]; policies: string[]; tests: string[]; evidence: string[]; audits: string[]; issues: string[]; /** evidence requests about it, whatever became of them */ requests: string[] }
+export const CONTROL_USE_LABELS: Readonly<Record<keyof ControlUse, string>> = { requirements: "Requirements", risks: "Risks", policies: "Policies", tests: "Tests", evidence: "Evidence", audits: "Audits", issues: "Issues", requests: "Evidence requests" };
+export const controlUseText = (u: ControlUse): string =>
+  (Object.keys(CONTROL_USE_LABELS) as (keyof ControlUse)[]).filter((k) => u[k].length).map((k) => `${CONTROL_USE_LABELS[k].toLowerCase()} ${u[k].length}`).join(", ") || "nothing";
+/** Why nothing on an archived control can change, and nothing new names it (null when it is in use). */
+export const archivedControlBlock = (c: { id: string; archived?: unknown }): string | null => (c.archived ? `Control ${c.id} is archived. Restore it first.` : null);
+/** Why the control cannot be archived now, or null. `open`: the requests about it that wait for someone, by id or name. */
+export function archiveControlBlock(x: { id: string; archived: boolean; open: readonly string[] }): string | null {
+  if (x.archived) return `Control ${x.id} is already archived.`;
+  return x.open.length ? `Control ${x.id} cannot be archived while a request about it is open: ${nameList(x.open)}. Decide, close or cancel it first.` : null;
+}
+/** Why the control cannot be deleted, or null: only a custom control created by mistake, that nothing ever named, is. `ever`: evidence, a test,
+ *  an exception or an audit was on it at any time. */
+export function deleteControlBlock(x: { id: string; library: boolean; ever: boolean; use: ControlUse }): string | null {
+  if (x.library) return `Control ${x.id} came from the library, so it is archived, not deleted.`;
+  const used = controlUseText(x.use);
+  if (used !== "nothing") return `Control ${x.id} cannot be deleted: it is linked to ${used}. Archive it instead.`;
+  return x.ever ? `Control ${x.id} cannot be deleted: evidence, a test, an exception, an attestation or an audit was recorded on it. Archive it instead.` : null;
+}
 
 /* ---------- evidence ---------- */
 export const EVIDENCE_TYPES = ["Screenshot", "PDF", "Report", "Record", "CSV"] as const;
@@ -777,17 +816,17 @@ export const assistantDecideBlock = (role: string, what: string): string | null 
 /** The four-eyes kinds of the workspace's own approval tables, with the module that decides each: My Work lists a pending one to anyone who
  *  opens that module and may decide it now (server/ws/insight.ts; the demonstration's lib/approvalsWaiting.ts reads the same list). */
 export const FOUR_EYES_DECIDED_IN: Readonly<Record<string, string>> = {
-  "risk.board-evidence": "risk", "risk.import": "risk", "risk.acceptance.second": "risk", "risk.owner-acceptance": "risk", "issue.close": "issues", "report.distribution": "reports", "evidence.delete": "evidence", "control.exception": "controls",
+  "risk.board-evidence": "risk", "risk.import": "risk", "risk.acceptance.second": "risk", "risk.owner-acceptance": "risk", "issue.close": "issues", "report.distribution": "reports", "evidence.delete": "evidence", "control.exception": "controls", "control.restore": "controls",
   "policy.emergency": "policies", "mfa-reset-member": "people", offboard: "people", "access-request": "access",
 };
 /** Where such a request opens in My Work: its record's page when its subject is a record, else its module. */
 export function fourEyesPath(kind: string, mod: string, subject: string | null | undefined, payload: Record<string, unknown> | undefined): string {
   const id = String(payload?.issueId ?? subject ?? "");
   if (kind === "issue.close" && id) return `/ws/issues/${id}`;
-  if ((kind === "control.exception" || kind === "evidence.delete" || kind === "policy.emergency") && subject) return `/ws/${mod === "controls" ? "controls" : mod === "evidence" ? "evidence" : "policies"}/${subject}`;
+  if ((kind === "control.exception" || kind === CONTROL_RESTORE || kind === "evidence.delete" || kind === "policy.emergency") && subject) return `/ws/${mod === "controls" ? "controls" : mod === "evidence" ? "evidence" : "policies"}/${subject}`;
   return `/ws/${mod}`;
 }
-export const SERVER_KINDS = ["control.exception", "evidence.delete", "policy.emergency", "policy.approve", "mfa-reset-member", "offboard", "access-request", "risk.board-evidence", "risk.import", "issue.close", "report.distribution",
+export const SERVER_KINDS = ["control.exception", CONTROL_RESTORE, "evidence.delete", "policy.emergency", "policy.approve", "mfa-reset-member", "offboard", "access-request", "risk.board-evidence", "risk.import", "issue.close", "report.distribution",
   "vendor.request.critical", "vendor.gate", "vendor.tier", "vendor.waiver", "vendor.portal.mfa-reset", "vendor.settings.critical-approvers", "trust.publish", "trust.public-page", "trust.section-controls", "q.send",
   "ai.guardrail", "ai.archive", "ai.enable", "ai.mask", "assistant.agent.enable", "assistant.agent.autonomy", "assistant.agent.recertify", "assistant.mcp.grant", "api.key", "api.webhook", "integration.connect", /* WS3 */ "export.permission.widen", /* phase 3c-1 */ "export.stepup.relax", /* phase 3c-1c */ "export.secret.unblock", /* GAP-072 */ "ropa.version", "ropa.retire", /* the policy approval window */ "policy.window.lengthen", /* SSO phases S4 and S5 */ "scim.token", "scim.mapping"];
 /** GAP-028/GAP-045 (Low batch 4b): the owner path from My Work is for an owner whose role cannot open the module; anyone who can open it

@@ -209,7 +209,7 @@ export async function pageView(d: Deps, t: WsTx, key: string | null) {
   if (sec.updates) view.updates = docs.filter((r) => r.access === "Public").sort((x, y) => y.at.localeCompare(x.at)).slice(0, 5).map((r) => ({ at: r.at, title: `${r.name} published` }));
   if (sec.controls) {
     const byDomain = new Map<string, { n: number; pass: number }>();
-    for (const c of (await t.list<Control>("control")).map((x) => x.data)) { const k = byDomain.get(c.domain) ?? { n: 0, pass: 0 }; k.n++; if (c.status === "Pass") k.pass++; byDomain.set(c.domain, k); }
+    for (const c of (await t.list<Control>("control")).map((x) => x.data).filter((x) => !x.archived)) { const k = byDomain.get(c.domain) ?? { n: 0, pass: 0 }; k.n++; if (c.status === "Pass") k.pass++; byDomain.set(c.domain, k); }
     view.controls = [...byDomain.entries()].map(([k, v]) => [k, v.pass === v.n ? "Pass" : "In review"]);
   }
   if (sec.documents) {

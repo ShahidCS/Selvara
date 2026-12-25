@@ -89,7 +89,7 @@ async function ask(by: Who, to: Who, controlId: string, extra: Record<string, un
 }
 const upload = (u: Who, id: string, name: string, bytes: Uint8Array) => call("POST", `ws/evidence-requests/${id}/files`, { name }, u.cookie, bytes);
 const submit = (u: Who, id: string, note = "") => call("POST", `ws/evidence-requests/${id}/submit`, { note }, u.cookie);
-const review = (u: Who, ev: string, decision: string, note = "") => call("POST", `ws/evidence/${ev}/review`, { decision, note }, u.cookie);
+const review = (u: Who, ev: string, decision: string, note = "") => call("POST", `ws/evidence/${ev}/review`, { decision, note, unscannedAck: true }, u.cookie);
 
 describe("creating a request (WS4)", () => {
   it("a company admin or owner asks an eligible member; the assignee is told in the app and by email (title, due date and link only)", async () => {

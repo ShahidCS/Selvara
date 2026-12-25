@@ -306,7 +306,7 @@ export function v1Routes() {
       if (!(await used(t, a.key))) return err(429, `At most ${V1_PER_HOUR} calls an hour per key.`);
       if (kind === "policy") await lapseEmergencies(t); // a lapsed emergency change is never served as the live version
       // a policy's status in the spec boards' words, whatever it was stored with ("Active" before is Approved; lib/policyStatus.ts)
-      const data = (await t.list<Record<string, unknown>>(kind)).map((x) => (kind === "policy" ? { ...strip(x.data), status: policyBaseStatus(x.data) } : strip(x.data)));
+      const data = (await t.list<Record<string, unknown>>(kind)).filter((x) => kind !== "control" || !x.data.archived).map((x) => (kind === "policy" ? { ...strip(x.data), status: policyBaseStatus(x.data) } : strip(x.data)));
       await recordRead(t, a.key, str(r.path[1], 30), data.length);
       return ok({ data });
     }));

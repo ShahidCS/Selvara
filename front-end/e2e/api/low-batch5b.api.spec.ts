@@ -1,5 +1,6 @@
 import { expect, test, type Browser, type ConsoleMessage, type Page } from "@playwright/test";
 import { ApiServer, settle } from "./apiServer";
+import { giveFile } from "../../tests/unit/evidenceFixtures";
 
 /* Low findings, batch 5b, in the production screens (NEXT_PUBLIC_API_MODE=http) against the real server code over the in-memory stand-ins
    (apiServer.ts). GAP-006: Run now stamps when a test was last evaluated and never when its result was recorded. GAP-044: confirming a
@@ -40,6 +41,7 @@ test("GAP-006: Run now stamps Last evaluated and leaves Result recorded alone", 
   const id = String((await ok(api, "POST", "ws/tests", { name: "Board minutes check", control: "GOV-1", source: "Manual" }, jordan.cookie)).id);
   // phase 4c: a Pass names accepted evidence linked to the control, accepted by someone other than the tester
   const ev = String((await ok(api, "POST", "ws/evidence", { name: "Q3 board minutes", type: "Record", controls: ["GOV-1"] }, jordan.cookie)).id);
+  giveFile(api.d.ws!, ev); // BP-016: only evidence with a file is accepted
   await ok(api, "POST", `ws/evidence/${ev}/review`, { decision: "Accepted" }, casey.cookie);
   await ok(api, "POST", `ws/tests/${id}/result`, { result: "Pass", note: "Minutes for Q3 approved", evidenceId: ev }, lee.cookie);
   const s = await as(browser, api, lee.cookie, `/ws/controls/test/${id}`);

@@ -1,5 +1,6 @@
 import { expect, test, type Browser, type ConsoleMessage, type Page } from "@playwright/test";
 import { ApiServer, settle } from "./apiServer";
+import { giveFile } from "../../tests/unit/evidenceFixtures";
 
 /* Low findings, batch 9a (owner decision 13), in the production screens (NEXT_PUBLIC_API_MODE=http) against the real server code over the
    in-memory stand-ins (apiServer.ts). GAP-068: an Owner opens the AI Assistant for its decisions only: no Ask tab, no Ask AI button, no
@@ -52,6 +53,7 @@ test("GAP-013: a Risk Analyst opens Evidence and accepts evidence a Company Admi
   const jordan = await api.member("jordan@northwind.example", "admin", "Jordan Avery");
   const sam = await api.member("sam@northwind.example", "analyst", "Sam Lee");
   const ev = String((await ok(api, "POST", "ws/evidence", { name: "Quarterly access review", type: "Report" }, jordan.cookie)).id);
+  giveFile(api.d.ws!, ev); // BP-016: only evidence with a file is accepted
   const s = await as(browser, api, sam.cookie, `/ws/evidence/${ev}`);
   const accept = s.page.getByRole("button", { name: "Accept" }).first();
   await expect(accept).toBeEnabled({ timeout: 30_000 }); await accept.click();

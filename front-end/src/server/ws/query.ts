@@ -40,14 +40,17 @@ import { DEL, evidenceView, type Evidence } from "./evidence";
 import { sweepRisk } from "./risk";
 import { sweepAccess } from "./access";
 import { PAGE_DEFAULT, PAGE_MAX, WsConflict, type Actor, type Rec, type ScanCursor, type WsTx } from "./store";
-import { WHERE_IN_MAX, WHERE_LIST_MAX, type Where } from "./fields";
+import { compileWhere, type Where } from "./fields";
+import { WITHOUT_FILE, auditorVersion } from "@/lib/evidenceVersions";
 
 /** What a dataset's functions know about the request: who asks, when, and the day it is for them (their time zone, as the data routes). */
 export interface QueryCtx { actor: Actor; now: number; today: string }
 /** A filter: the where for one value, and (when the screen offers a fixed list) the only values it takes. */
 export interface QueryFilter { options?: readonly string[]; where: (v: string, c: QueryCtx) => Where }
-/** What the viewer may see of a dataset: the where every read adds (`$and`), and how a page's records are answered. */
-export interface QueryScope { where: Where; view: (rows: Rec<Record<string, unknown>>[], c: QueryCtx) => unknown[]; auditor: boolean }
+/** What the viewer may see of a dataset: the where every read adds (`$and`), and how a page's records are answered. `records` (BP-013, an
+ *  External Auditor's evidence): the records themselves, oldest first and as the viewer sees them; the view is then worked out from these
+ *  and never from the stored fields, so no tab, filter, search or count tells of a version that is not accepted. */
+export interface QueryScope { where: Where; view: (rows: Rec<Record<string, unknown>>[], c: QueryCtx) => unknown[]; auditor: boolean; records?: Rec<Record<string, unknown>>[] }
 export interface QueryDataset {
   /** The module the role must open (modAllowed), as its data route. */ mod: string;
   /** The record kind. */ kind: string;
@@ -79,13 +82,6 @@ const dueWhere = (bucket: string, today: string): Where => {
 const OPEN_ISSUE: Where = { status: { not: "Closed" } };
 const OPEN_RISK: Where = { status: { notIn: ["Accepted", "Closed"] } };
 const eq = (field: string): QueryFilter => ({ where: (v) => ({ [field]: v }) });
-/** Ids as `in` lists of at most WHERE_IN_MAX each (an `$or` of them), or null when there are none. */
-const idsWhere = (field: string, ids: readonly string[]): Where | null => {
-  if (!ids.length) return null;
-  const chunks: Where[] = []; for (let i = 0; i < ids.length; i += WHERE_IN_MAX) chunks.push({ [field]: { in: ids.slice(i, i + WHERE_IN_MAX) } });
-  if (chunks.length > WHERE_LIST_MAX) refuse("More records are shared with you than one list can show. Contact the company's administrator.");
-  return chunks.length === 1 ? chunks[0] : { $or: chunks };
-};
 const BANDS = ["Extreme", "High", "Medium", "Low"] as const;
 const REVIEW_TABS = ["Pending review", "Accepted", "Rejected"] as const;
 const reviewWhere = (k: string): Where => (k === "Pending review" ? { $or: [{ reviewStatus: null }, { reviewStatus: k }] } : { reviewStatus: k });
@@ -112,12 +108,13 @@ export const QUERY_DATASETS: Readonly<Record<string, QueryDataset>> = {
       const s = await auditorScope(t); const can = fileCan("evidence", c.actor.role);
       const view = (rows: Rec<Record<string, unknown>>[]) => rows.map((x) => evidenceView(x as unknown as Rec<Evidence>, can));
       if (!s) return { where: {}, auditor: false, view };
-      const shared = idsWhere("rowId", [...s.evidence]); // an External Auditor: only the evidence shared with their live engagements
-      return shared ? { where: shared, auditor: true, view } : null;
+      if (!s.evidence.size) return null; // an External Auditor: only the evidence shared with their live engagements, in its accepted version
+      const records = (await t.getMany<Evidence>("evidence", [...s.evidence])).map((x) => ({ ...x, data: auditorVersion(x.data)! as unknown as Record<string, unknown> }));
+      return { where: {}, auditor: true, view, records };
     },
     // the review states; evidence never reviewed has no state and is "Pending review" (lib/exportDatasets.ts reviewStatus)
     tabs: { keys: REVIEW_TABS, where: reviewWhere },
-    filters: { type: eq("type"), by: eq("by") },
+    filters: { type: eq("type"), by: eq("by"), files: { options: [WITHOUT_FILE], where: () => ({ reviewStatus: "Accepted", noFile: true }) } }, // BP-016
     search: ["id", "name", "type", "by"],
     kpis: () => ({ pendingReview: reviewWhere("Pending review"), accepted: reviewWhere("Accepted"), rejected: reviewWhere("Rejected") }),
   },
@@ -210,6 +207,8 @@ function partsOf(ds: QueryDataset, v: View, c: QueryCtx): Where[] {
   for (const w of v.words) parts.push({ $or: ds.search.map((f) => ({ [f]: { has: w } })) });
   return parts;
 }
+/** The records of a scope that carries its own (`records`) which match, oldest first. */
+const matching = (kind: string, rows: Rec<Record<string, unknown>>[], ...parts: Where[]) => { if (!parts.length) return [...rows]; const w = compileWhere(kind, { $and: parts }, 1); return rows.filter((x) => w.test(x.data, x.id)); };
 const datasetOf = (dataset: string): QueryDataset | null => (Object.hasOwn(QUERY_DATASETS, dataset) ? QUERY_DATASETS[dataset] : null);
 const ctxOf = (d: Deps, actor: Actor): QueryCtx => { const now = d.now(); return { actor, now, today: localDayOf(now, actor.tz) }; };
 
@@ -230,6 +229,14 @@ export async function runQuery(d: Deps, r: Req, actor: Actor, dataset: string): 
       return { rows: [], next: null, limit: v.limit, total: 0, matched: 0, tabs: ds.tabs ? zero(tabKeys) : null, kpis: zero(["total", ...Object.keys(kpiWheres)]) };
     }
     const parts = partsOf(ds, v, c);
+    if (scope.records) { // BP-013
+      const all = scope.records; const count = (w: Where) => matching(ds.kind, all, w).length;
+      const hits = matching(ds.kind, all, ...parts); if (v.sort === "newest") hits.reverse();
+      const from = after ? hits.findIndex((x) => x.id === after.id) + 1 : 0; if (after && !from) return invalid(BAD_CURSOR);
+      const rows = hits.slice(from, from + v.limit); const more = from + v.limit < hits.length;
+      return { rows: withoutMemberIds(scope.view(rows, c)), next: more ? signCursor(d, actor, dataset, v, { createdMs: 0, id: rows[rows.length - 1].id }) : null, limit: v.limit, total: all.length, matched: hits.length,
+        tabs: ds.tabs ? Object.fromEntries(tabKeys.map((k) => [k, count(ds.tabs!.where(k))])) : null, kpis: { total: all.length, ...Object.fromEntries(Object.entries(kpiWheres).map(([k, w]) => [k, count(w)])) } };
+    }
     const page = await t.page<Record<string, unknown>>(ds.kind, { $and: [scope.where, ...parts] }, { limit: v.limit, after, sort: v.sort === "newest" ? "desc" : "asc" });
     // one read of the scope counts it all: the total, the view's matches, each tab and each KPI (names stay here, never in the statement)
     const named: Record<string, Where> = {};
@@ -282,6 +289,10 @@ export async function queryAll(d: Deps, actor: Actor, dataset: string, v: View, 
     const scope = await ds.scope(t, c);
     if (!scope) return { rows: [], total: 0, matched: 0 }; // nothing of it is theirs
     const parts = partsOf(ds, v, c);
+    if (scope.records) { // BP-013
+      const hits = matching(ds.kind, scope.records, ...parts); if (v.sort === "newest") hits.reverse();
+      return { rows: hits.length > max ? null : withoutMemberIds(scope.view(hits, c)), total: scope.records.length, matched: hits.length };
+    }
     const n = await t.countMany(ds.kind, scope.where, parts.length ? { matched: { $and: parts } } : {});
     const matched = parts.length ? n.counts.matched : n.total;
     if (matched > max) return { rows: null, total: n.total, matched };

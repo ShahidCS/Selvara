@@ -12,7 +12,7 @@ import { approvalBlock } from "@/lib/rules";
 import {
   ISSUE_CLOSE_TTL_H, ISSUE_SEVERITIES, ISSUE_STATES, ISSUE_WORK_ACTION, isHighSeverity, isoDayOf, closureSignedOff, issueContentBlock, issueCoreBlock, issueDeleteBlock, issueDueText, issueHasWork, issueReasonBlock,
   issueWriteBlock, localDayOf, roleBlock,
-  recordTitleBlock,
+  archivedControlBlock, recordTitleBlock,
 } from "@/lib/rulesWs";
 import type { Deps } from "../types";
 import { approvalsView, invalid, membersOf, missing, modAllowed, namesOf, ok, refuse, str, sweepApprovals, txt, wsRoute, type Member, type WsHelpers, baseOf } from "./common";
@@ -262,7 +262,8 @@ export function issueRoutes(h: WsHelpers) {
   const link = content(async (_d, t, rec, b) => {
     const x = rec.data; const kind = str(b.kind, 10); const v = str(b.value, 40);
     if (kind !== "control" && kind !== "risk") invalid("Choose a control or a risk.");
-    if (!(await t.get(kind === "control" ? "control" : "risk", v))) missing(kind === "control" ? "Control" : "Risk");
+    const to = await t.get<{ id: string; archived?: unknown }>(kind === "control" ? "control" : "risk", v); if (!to) missing(kind === "control" ? "Control" : "Risk");
+    if (kind === "control") refuse(archivedControlBlock(to!.data));
     const arr = kind === "control" ? (x.linkedControls ??= []) : (x.linkedRisks ??= []);
     if (arr.includes(v)) invalid(`${v} is already linked.`);
     arr.push(v); await t.update("issue", rec.id, x, rec.version); await t.audit("issue.linked", `${x.id} → ${v}`, "Control"); return true;

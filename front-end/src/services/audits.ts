@@ -13,6 +13,7 @@ import {
   leadOnlyBlock, logPeriodBlock, namesOtherEngagement, type AuditLeadAction, type FrozenKind,
 } from "@/lib/rulesWs";
 import { erAuditorAsked } from "@/lib/evidenceRequests";
+import { auditorSees, auditorVersion, evidenceShareBlock } from "@/lib/evidenceVersions";
 import { WS_AUDIT } from "@/lib/audit";
 import { g4Meta, wsPost } from "./ws";
 import { controlsReleasedDemo } from "./evidenceBacking";
@@ -344,8 +345,9 @@ export function setShared(id: string, kind: ShareKind, itemId: string, on: boole
       if (has) return true;
       if (!(DATA as any)[kind].some((x: any) => x.id === itemId)) throw new SodError("Unknown item: choose one of the company's records.");
       guardFrozenShare(a, KIND_OF[kind], itemId, true, kind === "evidence" && auditorAskedFor(a, itemId));
+      if (kind === "evidence") guard(evidenceShareBlock(itemId, DATA.evidence.find((x) => x.id === itemId)?.review?.status)); // BP-013
       if (sh[kind].length >= SHARE_MAX) throw new SodError(`At most ${SHARE_MAX} ${kind} can be shared with one engagement.`);
-      sh[kind] = [...sh[kind], itemId];
+      sh[kind] = [...sh[kind], itemId]; if (kind === "controls") DATA.controls.find((c) => c.id === itemId)!.used = true; // BP-015: never deleted from now on
     } else {
       if (!has) return true;
       guardFrozenShare(a, KIND_OF[kind], itemId, false);
@@ -374,7 +376,7 @@ function scopeOf(engagements: any[]): AuditorScope {
   for (const a of engagements) {
     s.engagements.add(a.id);
     const fw = fwIdOf(a.fw); if (fw) s.frameworks.add(fw);
-    const sh = sharedOf(a); for (const k of SHARE_KINDS) for (const x of sh[k]) s[k].add(x);
+    const sh = sharedOf(a); for (const k of SHARE_KINDS) for (const x of sh[k]) if (k !== "evidence" || DATA.evidence.some((e) => e.id === x && auditorSees(e))) s[k].add(x); // BP-013: evidence once a version of it was accepted
   }
   return s;
 }
@@ -385,8 +387,8 @@ export const auditorScopeFor = (name: string): AuditorScope =>
 /** Whether an engagement's auditor access is live (the demonstration: granted and not complete). Engagement-level evidence requests of one that
  *  is not are left to the company admins. Production: the server decides. */
 export const engagementLive = (id: string): boolean => { const a = findAudit(id); return !!a && auditInit(a).auditorAccess === "granted" && a.stage !== "Complete"; };
-/** Puts a record in what the engagement shares with its auditor, as management's share does (the submission of an engagement-level evidence
- *  request uses it); recorded. The demonstration's copy of the server's addShared. */
+/** Puts a record in what the engagement shares with its auditor, as management's share does (the acceptance of what an engagement-level
+ *  evidence request produced uses it); recorded. The demonstration's copy of the server's addShared. */
 export function addSharedDemo(id: string, kind: ShareKind, itemId: string, how: string, asked = false): "added" | "already" | "complete" | "frozen" | "full" {
   const a = findAudit(id); if (!a) return "complete";
   const sh = sharedOf(auditInit(a));
@@ -400,8 +402,10 @@ export function addSharedDemo(id: string, kind: ShareKind, itemId: string, how: 
 }
 /** Whether the signed-in person may see this record (always, unless they are an auditor and it is outside their scope). */
 export const inAuditorScope = (kind: keyof AuditorScope, id: string): boolean => { const s = auditorScope(); return !s || s[kind].has(id); };
-/** The records of a list the signed-in person may see. */
-export function scoped<T extends { id: string }>(kind: keyof AuditorScope, list: T[]): T[] { const s = auditorScope(); return s ? list.filter((x) => s[kind].has(x.id)) : list; }
+/** What an engagement shares, as the signed-in person may know it: an auditor is told of accepted evidence only (BP-013; production: the server). */
+export function sharedSeen(a: any): ReturnType<typeof sharedOf> { const sh = sharedOf(a); return auditorScope() ? { ...sh, evidence: sh.evidence.filter((x) => inAuditorScope("evidence", x)) } : sh; }
+/** The records of a list the signed-in person may see; an auditor gets the accepted version of evidence (BP-013). */
+export function scoped<T extends { id: string }>(kind: keyof AuditorScope, list: T[]): T[] { const s = auditorScope(); if (!s) return list; const seen = list.filter((x) => s[kind].has(x.id)); return kind === "evidence" ? seen.map((x) => auditorVersion(x as any) ?? x) as T[] : seen; }
 /** Tests the signed-in person may see: for an auditor, those supporting a control in their scope, each naming only the controls in it. */
 export function scopedTests<T extends { controls: string[] }>(list: T[]): T[] {
   const s = auditorScope(); if (!s) return list;

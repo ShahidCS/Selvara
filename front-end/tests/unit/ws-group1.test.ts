@@ -8,6 +8,7 @@ import { MemoryWsStore } from "@/server/ws/store";
 import { MemoryFileStore } from "@/server/ws/files";
 import type { Deps } from "@/server/types";
 import { totpAt } from "@/lib/totp";
+import { giveFile } from "./evidenceFixtures";
 
 /* Production programme, group 1 (Frameworks, Controls, Evidence) through `handle`, as /api runs it, against the in-memory stand-ins.
    Checked against the inventory in docs/architecture/inventory/group1-frameworks-controls-evidence.md. Synthetic people only. */
@@ -116,6 +117,7 @@ describe("controls and tests", () => {
     expect((await call("POST", "ws/controls/GOV-1/status", { status: "Pass", reason: "short" }, owen.cookie)).status).toBe(400);
     // GAP-091: Pass needs evidence linked to the control and accepted by someone other than its owner
     const ev = body<{ id: string }>(await call("POST", "ws/evidence", { name: "Board minutes", type: "PDF", controls: ["GOV-1"] }, owen.cookie)).id;
+    giveFile(d.ws, ev);
     expect((await call("POST", `ws/evidence/${ev}/review`, { decision: "Accepted" }, jordan.cookie)).status).toBe(200);
     expect((await call("POST", "ws/controls/GOV-1/status", { status: "Pass", reason: "Policy approved by the board" }, owen.cookie)).status).toBe(200);
     // a test linked to it: the status now follows the test; a person records a manual result
@@ -182,6 +184,7 @@ describe("evidence", () => {
     expect((await call("POST", `ws/evidence/${id}/review`, { decision: "Accepted" }, owen.cookie)).status).toBe(403);
     const casey = await member("casey@acme.example", "admin", "Casey Morgan");
     expect((await call("POST", `ws/evidence/${id}/review`, { decision: "Rejected", note: "short" }, casey.cookie)).status).toBe(400);
+    giveFile(d.ws, id);
     expect((await call("POST", `ws/evidence/${id}/review`, { decision: "Accepted", note: "Matches the system export" }, casey.cookie)).status).toBe(200);
     expect((await call("PATCH", `ws/evidence/${id}`, { name: "Access review Q3 (final)", type: "Report", note: "" }, jordan.cookie)).status).toBe(200);
     expect(body<{ evidence: { review: { status: string } }[] }>(await call("GET", "ws/data/evidence", {}, owen.cookie)).evidence[0].review.status).toBe("Pending review");
@@ -242,7 +245,7 @@ describe("evidence", () => {
     const casey = await member("casey@acme.example", "admin", "Casey Morgan");
     const id = body<{ id: string }>(await call("POST", "ws/evidence", { name: "Firewall config", type: "PDF" }, jordan.cookie)).id;
     const f = body<{ id: string }>(await call("POST", `ws/evidence/${id}/files`, { name: "rules.pdf" }, jordan.cookie, pdf)).id;
-    expect((await call("POST", `ws/evidence/${id}/review`, { decision: "Accepted" }, casey.cookie)).status).toBe(200);
+    expect((await call("POST", `ws/evidence/${id}/review`, { decision: "Accepted", unscannedAck: true }, casey.cookie)).status).toBe(200);
     expect((await call("POST", `ws/evidence/${id}/files/${f}/remove`, { note: "Superseded by the corrected rules" }, owen.cookie)).status).toBe(200);
     const now = body<{ evidence: { ver: number; review: { status: string }; attachments: unknown[]; retained: { id: string; ver: number }[] }[] }>(await call("GET", "ws/data/evidence", {}, jordan.cookie)).evidence[0];
     expect([now.ver, now.review.status, now.attachments.length, now.retained.map((x) => [x.id, x.ver])]).toEqual([2, "Pending review", 0, [[f, 1]]]);
@@ -278,6 +281,7 @@ describe("cross-check fixes", () => {
     await call("POST", `ws/evidence/${id}/versions`, { note: "Swapped in a different export" }, jordan.cookie); // changed after Casey looked
     expect((await call("POST", `ws/evidence/${id}/review`, { decision: "Accepted", seen }, casey.cookie)).status).toBe(409);
     const now = body<{ evidence: { _v: number }[] }>(await call("GET", "ws/data/evidence", {}, casey.cookie)).evidence[0]._v;
+    giveFile(d.ws, id);
     expect((await call("POST", `ws/evidence/${id}/review`, { decision: "Accepted", seen: now }, casey.cookie)).status).toBe(200);
   });
   it("custom controls never take a library id; export entries are built by the server; vendors get no member list", async () => {

@@ -79,9 +79,9 @@ const LOADERS: Record<string, (b: any) => void> = {
     touchFw();
   },
   controls(b) {
-    DATA.controls = b.controls; DATA.tests = b.tests;
+    DATA.controls = b.controls; DATA.tests = b.tests; DATA.archivedControls = b.archivedControls ?? []; DATA.archivedTests = b.archivedTests ?? [];
     wsMeta.set({ library: b.library || [] });
-    setApprovals(["control.exception"], b.approvals);
+    setApprovals(["control.exception", "control.restore"], b.approvals);
   },
   policies(b) {
     DATA.policies = b.policies; setAcks(appStore.get().who || "", b.acks || {});
@@ -172,7 +172,7 @@ let inflight: Promise<void> | null = null;
 let loadedFor = "";
 /** Empties every server-backed collection (another company or role: nothing of the previous one may remain on screen). */
 function clearAll() {
-  DATA.frameworks = []; DATA.controls = []; DATA.tests = []; DATA.evidence = []; DATA.policies = []; DATA.people = []; DATA.access = [];
+  DATA.frameworks = []; DATA.controls = []; DATA.tests = []; DATA.archivedControls = []; DATA.archivedTests = []; DATA.evidence = []; DATA.policies = []; DATA.people = []; DATA.access = [];
   DATA.evidenceRequests = []; DATA.risks = []; DATA.issues = []; DATA.reports = []; DATA.audits = []; fill(WS_AUDIT, []); DATA.vendors = []; DATA.questionnaires = []; DATA.trust = []; DATA.commitments = []; DATA.ai = []; clearG6(); clearG7();
   fill(ANSWER_LIB, []); fill(KB_DOCS, []); fill(TRUST_FAQ, []); fill(TRUST_SUBPROC, []); fill(TRUST_UPDATES, []); fill(STANDARD_TERMS, []);
   TRUST.accounts = []; TRUST.requests = []; TRUST.decisions = []; TRUST.blocked = []; TRUST.chats = []; TRUST.activity = []; TRUST.modeHist = [];

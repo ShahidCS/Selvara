@@ -59,7 +59,11 @@ test("evidence request lifecycle: request from a control → assignee told → u
   await nextPush(p, `/ws/evidence/${ev}`);
   await expect(heading(p)).toHaveText("Evidence for IAM-2 User access is reviewed on a defined cycle");
   await p.getByRole("button", { name: "Accept", exact: true }).click();
-  await p.getByRole("dialog", { name: "Accept evidence" }).getByRole("button", { name: "Accept" }).click();
+  const ask = p.getByRole("dialog", { name: "Accept evidence" });
+  await ask.getByRole("button", { name: "Accept" }).click(); // BP-016: the file was not scanned, and the reviewer has not said they know
+  await expect(ask.getByRole("alert")).toContainText("not scanned for malware");
+  await ask.getByRole("checkbox", { name: /not scanned for malware/ }).check();
+  await ask.getByRole("button", { name: "Accept" }).click();
   await expect(p.locator("#toast")).toContainText("Evidence accepted");
   await nextPush(p, url);
   await expect(status(p)).toContainText("Accepted");
@@ -110,7 +114,9 @@ test("evidence request returned with a reason, then submitted again and accepted
   await switchTo(p, "Jordan Avery");
   await nextPush(p, `/ws/evidence/${ev}`);
   await p.getByRole("button", { name: "Accept", exact: true }).click();
-  await p.getByRole("dialog", { name: "Accept evidence" }).getByRole("button", { name: "Accept" }).click();
+  const ask = p.getByRole("dialog", { name: "Accept evidence" });
+  await ask.getByRole("checkbox", { name: /not scanned for malware/ }).check();
+  await ask.getByRole("button", { name: "Accept" }).click();
   await nextPush(p, url);
   await expect(status(p)).toContainText("Accepted");
   expect(s.errors).toEqual([]);

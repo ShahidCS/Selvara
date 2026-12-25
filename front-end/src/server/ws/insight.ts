@@ -15,7 +15,7 @@ import { actionable, type AckItem, type ActionItem, type Actionable, type Owned,
 import { erStatusNow } from "@/lib/evidenceRequests";
 import type { Deps } from "../types";
 import type { ApprovalRow } from "../directory";
-import type { Control, FwCustom, FwState } from "./assurance";
+import { withoutArchived, type Control, type FwCustom, type FwState } from "./assurance";
 import { LIB_FRAMEWORKS } from "./catalogue";
 import { invalid, modAllowed, nameTakenIn, ok, opensRequest, refuse, txt, wsRoute, type WsHelpers, baseOf } from "./common";
 import { pendingClosureOf, type Issue, type ProgressNote } from "./issues";
@@ -160,6 +160,7 @@ async function overview(t: WsTx, role: string) {
   if (!modAllowed(role, "issues")) out.issues = (await t.list<Issue>("issue")).map((x, n) => ({ id: `#${n + 1}`, title: "", owner: "", sev: x.data.sev, status: x.data.status, due: issueDueText(x.data.dueDate, isoDayOf(t.now)) }));
   if (!modAllowed(role, "frameworks")) {
     const state: Record<string, FwState> = {}; for (const s of await t.list<FwState>("fw")) state[s.id] = s.data;
+    await withoutArchived(t, state); // BP-015
     // only what readiness needs: scope, which requirements are not applicable (no reasons or names) and which controls they map to
     const figures: Record<string, unknown> = {};
     for (const [id, s] of Object.entries(state)) figures[id] = { scope: s.scope, snooze: s.snooze, na: Object.fromEntries(Object.keys(s.na ?? {}).map((k) => [k, {}])), mod: {}, reqCtrl: s.reqCtrl ?? {} };
@@ -167,7 +168,7 @@ async function overview(t: WsTx, role: string) {
   }
   if (!modAllowed(role, "vendors")) out.vendors = (await t.list<Vendor>("vendor")).map((x, n) => ({ id: `#${n + 1}`, name: "", cat: "", tier: x.data.tier, status: x.data.status, due: vendorDueText(x.data.nextReview, isoDayOf(t.now)) }));
   if (!modAllowed(role, "audits")) out.audits = (await t.list<Audit>("audit")).map((x, n) => ({ id: `#${n + 1}`, name: "", fw: "", auditor: "", period: "", stage: x.data.stage, progress: x.data.progress }));
-  if (!modAllowed(role, "controls")) out.controls = (await t.list<Control>("control")).map((x) => ({ id: x.data.id, title: "", owner: "", domain: x.data.domain, status: x.data.status, map: x.data.map }));
+  if (!modAllowed(role, "controls")) out.controls = (await t.list<Control>("control")).filter((x) => !x.data.archived).map((x) => ({ id: x.data.id, title: "", owner: "", domain: x.data.domain, status: x.data.status, map: x.data.map }));
   return out;
 }
 

@@ -188,7 +188,7 @@ const ASKS: Record<string, string[]> = {
   "ropa.version": ADMIN, "ropa.retire": ADMIN, "policy.window.lengthen": ADMIN, "vendor.settings.critical-approvers": ADMIN,
   "vendor.request.critical": BOTH, "vendor.gate": BOTH, "vendor.tier": BOTH, "vendor.waiver": BOTH, "vendor.portal.mfa-reset": BOTH, "trust.publish": BOTH, "trust.public-page": BOTH, "trust.section-controls": BOTH, "q.send": BOTH,
   "risk.board-evidence": BOTH, "risk.acceptance.committee": BOTH, "risk.acceptance.second": BOTH, "risk.owner-acceptance": ["admin", "analyst"], "risk.import": ADMIN,
-  "issue.close": ["admin", "owner", "analyst"], "report.distribution": ADMIN, "report.domain": ADMIN, "evidence.delete": ADMIN, "control.exception": BOTH, "policy.emergency": BOTH, "policy.approve": BOTH,
+  "issue.close": ["admin", "owner", "analyst"], "report.distribution": ADMIN, "report.domain": ADMIN, "evidence.delete": ADMIN, "control.exception": BOTH, "control.restore": BOTH, "policy.emergency": BOTH, "policy.approve": BOTH,
   "mfa-reset-member": BOTH, offboard: BOTH, "access-request": BOTH,
 };
 const MOD: Record<string, string> = { "report.domain": "reports", "policy.approve": "policies", "risk.acceptance.committee": "risk" };

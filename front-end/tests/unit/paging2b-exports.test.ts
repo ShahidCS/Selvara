@@ -16,6 +16,7 @@ import { totpAt } from "@/lib/totp";
 import { appStore } from "@/lib/store";
 import { WS_AUDIT } from "@/lib/audit";
 import { exportTable, resetExportDemo } from "@/services/exports";
+import { acceptStored } from "./evidenceFixtures";
 
 /* Paging phase 2b (owner decision 1 of phase 2): a table export reads every row of its view, never cut short.
    - The lists read a page at a time (issues, evidence, risks, the account inventory) are exported from one read-only snapshot with the same
@@ -171,6 +172,7 @@ describe("paging phase 2b: an export reads every row of its view", () => {
     for (let i = 0; i < 30; i++) put("evidence", `EV-${i}`, { id: `EV-${i}`, name: `Access export ${i}`, type: "PDF", updated: day(-1), by: t.ana.name, byId: t.ana.id, note: "", ver: 1, history: [], review: {}, controls: [], attachments: [] }, clock - DAY + i);
     expect((await exp("evidence", t.mo)).status).toBe(403); // no live engagement yet (as before)
     const aud = body<{ id: string }>(await call("POST", "ws/audits", { name: "ISO 27001 surveillance", fw: "ISO 27001" }, t.jordan.cookie)).id;
+    acceptStored(d.ws, "EV-3", "EV-4", "EV-8", "EV-12"); // BP-013: only accepted evidence is shared
     for (const id of ["EV-3", "EV-4", "EV-8", "EV-12"]) expect((await call("POST", `ws/audits/${aud}/shared`, { kind: "evidence", id, on: true }, t.jordan.cookie)).status).toBe(200);
     expect((await call("POST", `ws/audits/${aud}/auditor-access`, { auditorId: t.mo.id, until: day(30) }, t.jordan.cookie)).status).toBe(200);
     const r = await exp("evidence", t.mo); expect(r.status).toBe(200);

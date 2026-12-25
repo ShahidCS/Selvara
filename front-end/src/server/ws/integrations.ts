@@ -23,11 +23,11 @@ import type { ApprovalRow, Leavers, MemberRow } from "../directory";
 import { budget, httpsNet, newKeyPair, ProviderError } from "../integrations/net";
 import { integrationEnv, PROVIDERS, providerOf, type Account, type Check, type Config, type IntegrationEnv, type SyncOut } from "../integrations/providers";
 import type { Deps } from "../types";
-import { followTests, type Control, type Test } from "./assurance";
+import { controlsUsed, followTests, type Control, type Test } from "./assurance";
 import { approvalsView, invalid, missing, nameTakenIn, ok, refuse, str, sweepApprovals, txt, wsRoute, type WsHelpers } from "./common";
 import { pendingOf, registerFourEyes } from "./foureyes";
 import { assertNotFrozen, frozenIn } from "./audits";
-import { disconnectOwnerBlock, textBlock, unlinkCheckBlock, UNLINK_CHECK_REASON } from "@/lib/rulesWs";
+import { archivedControlBlock, disconnectOwnerBlock, textBlock, unlinkCheckBlock, UNLINK_CHECK_REASON } from "@/lib/rulesWs";
 import { WsConflict, type Actor, type WsTx } from "./store";
 import { seal, unseal } from "./webhooks";
 
@@ -343,7 +343,7 @@ export function integrationRoutes(h: WsHelpers) {
    *  and someone other than the control's owner; neither is possible while an engagement holds the control frozen (its tests are part of it). */
   const link = route(async (d, r, c) => { await assertNotFrozen(d, c.actor, "control", str(r.body.controlId, 40), r.body.on !== false ? "check link" : "check unlink"); return tx(d, c, async (t) => {
     const tr = (await t.get<Test>("test", str(r.path[3], 60))) ?? missing("Test"); if (!tr!.id.startsWith("AT-")) invalid("Only an integration's test is linked here.");
-    const ctrl = str(r.body.controlId, 40); const cr = await t.get<Control>("control", ctrl); if (!cr) invalid("Choose a control from the list.");
+    const ctrl = str(r.body.controlId, 40); const cr = await t.get<Control>("control", ctrl); if (!cr) invalid("Choose a control from the list."); if (r.body.on !== false) { refuse(archivedControlBlock(cr!.data)); await controlsUsed(t, [ctrl]); }
     const on = r.body.on !== false; const has = tr!.data.controls.includes(ctrl);
     if (on === has) invalid(on ? "Already linked." : "Not linked.");
     const reason = on ? "" : txt(r.body.reason, 300);

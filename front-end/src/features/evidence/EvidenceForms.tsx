@@ -46,11 +46,12 @@ export function DeleteEvidence({ id, close }: { id: string; close: () => void })
 }
 
 /** Reviewer decision on a pending deletion (approve = second admin) or on collected evidence (accept / reject). */
-export function ReasonModal({ title, label, min, confirm, danger, close, run }: { title?: string; label: string; min: number; confirm: string; danger?: boolean; close: () => void; run: (reason: string) => Promise<string> }) {
+export function ReasonModal({ title, label, min, confirm, danger, close, run, ack, ackError }: { title?: string; label: string; min: number; confirm: string; danger?: boolean; close: () => void; run: (reason: string) => Promise<string>; /** A statement the person must tick first, and what is said when they did not. */ ack?: string; ackError?: string }) {
   const L = useLayer();
-  const [reason, setReason] = useState(""); const [err, setErr] = useState("");
+  const [reason, setReason] = useState(""); const [err, setErr] = useState(""); const [ticked, setTicked] = useState(false);
   const submit = async () => {
     const r = clampText(reason, 500);
+    if (ack && !ticked) { setErr(ackError ?? "Tick the box first."); return; }
     if (r.length < min) { setErr(`${label} must be at least ${min} characters.`); return; }
     try { const m = await run(r); close(); L.toast(m); bumpData(); } catch (x) { L.toast(uiMessage(x), false); }
   };
@@ -59,7 +60,8 @@ export function ReasonModal({ title, label, min, confirm, danger, close, run }: 
       <div>
         {title ? <p style={{ margin: "0 0 8px" }}>{title}</p> : null}
         <div className="field"><label htmlFor="ev-rs">{label}{min ? <> <Req /></> : null}</label><textarea className="input" id="ev-rs" data-focus rows={3} maxLength={500} style={{ resize: "vertical" }} value={reason} onChange={(x) => setReason(x.target.value)} /></div>
-        <p className="field help errmsg" role="alert" style={{ display: err ? "flex" : "none" }}><Icon name="alert" /><span>{err}</span></p>
+        {ack ? <label style={{ display: "flex", gap: 8, alignItems: "flex-start", margin: "0 0 8px" }}><input type="checkbox" checked={ticked} aria-describedby={err ? "ev-rs-err" : undefined} onChange={(x) => { setTicked(x.target.checked); setErr(""); }} style={{ marginTop: 3 }} /><span>{ack}</span></label> : null}
+        <p className="field help errmsg" id="ev-rs-err" role="alert" style={{ display: err ? "flex" : "none" }}><Icon name="alert" /><span>{err}</span></p>
       </div>
       <LayerFoot><button className="btn btn-secondary" onClick={close}>Cancel</button><button className={`btn ${danger ? "btn-danger" : "btn-primary"}`} onClick={submit}>{confirm}</button></LayerFoot>
     </>

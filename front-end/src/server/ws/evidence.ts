@@ -6,11 +6,14 @@
    WS10 (phase 3b): removing a file never deletes it. It makes a new version without the file, with a note (10 to 300 characters); the file
    is kept in `retained` with the version it left and stays viewable and downloadable from the version history (GET files/evidence/...),
    with the same permissions. The new version goes back to review and its author is a contributor (so they cannot accept it). Bytes go only
-   with the two-admin deletion, or with the retention purge once the file has been out of use for the evidence period (migration 0026). */
+   with the two-admin deletion, or with the retention purge once the file has been out of use for the evidence period (migration 0026).
+   BP-013: a change to accepted evidence keeps what was accepted (`accepted`), which is what an external auditor sees until the newer version
+   is accepted. BP-016: only an item with a file is accepted, and never while the malware scan of a file is unfinished or found something;
+   files nobody scanned need the reviewer's confirmation, recorded with the acceptance. */
 import { randomUUID } from "node:crypto";
 import {
   EVIDENCE_DELETE_REASONS, EVIDENCE_DELETE_TTL_H, EVIDENCE_ERROR_DAYS, EVIDENCE_FILES_PER_ITEM, evidenceDeleteReason, evidenceRetentionBlock, EVIDENCE_HOLD_BLOCK, EVIDENCE_TYPES, EVIDENCE_KINDS, evidenceKindOf, isEvidenceKind, evidenceDecideDeleteBlock, evidenceFileRemoveBlock, evidenceRequestDeleteBlock, evidenceReviewBlock, EVIDENCE_REMOVE_NOTE,
-  evidenceReviewerRoleBlock, evidenceWriteBlock, isoDayOf, textBlock, addMonthsIso,
+  archivedControlBlock, evidenceReviewerRoleBlock, evidenceWriteBlock, isoDayOf, textBlock, addMonthsIso,
   recordTitleBlock,
 } from "@/lib/rulesWs";
 import { resolveRetention } from "@/lib/retention";
@@ -25,8 +28,9 @@ import { WsConflict, isoUtc, type Actor, type Rec, type WsTx } from "./store";
 import { fileCan } from "@/lib/fileAccess";
 import type { FileSurfaceDef } from "../files/routes";
 import { onEvidenceDeleted, onEvidenceReviewed, requestsOfEvidence } from "./evidenceRequests";
-import { evidenceStopped } from "./assurance";
+import { controlsUsed, evidenceStopped, type Control } from "./assurance";
 import { erReviewerBlock } from "@/lib/evidenceRequests";
+import { auditorVersion, evidenceFilesBlock, keepAccepted, unscannedFiles, type AcceptedVersion } from "@/lib/evidenceVersions";
 
 export interface Attachment { id: string; name: string; size: string; bytes: number; by: string; byId: string; at: string; path: string; sha256: string; type: string; /** WS5: the malware scan of the file (absent before phase 1a) */ scan?: ScanRecord }
 /** WS10: a file removed from the evidence and kept: the last version it was part of (`ver`), and when, by whom and why it was removed. */
@@ -47,16 +51,19 @@ export interface Evidence {
   /** Phase 4c (review item 2, O11): accepted evidence counts until the end of this day (UTC); set when it is accepted, cleared by any change
    *  (which sends it back to review). The scheduler (job 3) dates older accepted items and announces the day. */
   validUntil?: string;
+  /** BP-013: the content last accepted, while a newer version waits for review or was rejected (absent while it is accepted, or never was). */
+  accepted?: AcceptedVersion;
 }
 const MAX_LINKS = 20;
-/** The controls named, each an existing control of the company (unknown ids are refused). Undefined when the request does not send the list. */
-async function controlLinks(t: WsTx, v: unknown): Promise<string[] | undefined> {
+/** The controls named, each an existing control of the company (unknown ids are refused, and an archived one unless `had` links it already).
+ *  Undefined when the request does not send the list. */
+async function controlLinks(t: WsTx, v: unknown, had: readonly string[] = []): Promise<string[] | undefined> {
   if (v === undefined) return undefined;
   if (!Array.isArray(v)) invalid("Controls must be a list of control ids.");
   const ids = [...new Set((v as unknown[]).map((x) => str(x, 40)).filter(Boolean))];
   if (ids.length > MAX_LINKS) invalid(`Link at most ${MAX_LINKS} controls.`);
-  for (const id of ids) if (!(await t.get("control", id))) invalid(`Control ${id} not found.`);
-  return ids;
+  for (const id of ids) { const c = await t.get<Control>("control", id); if (!c) invalid(`Control ${id} not found.`); if (!had.includes(id)) refuse(archivedControlBlock(c!.data)); }
+  await controlsUsed(t, ids); return ids;
 }
 /** The four-eyes kinds the evidence register sweeps before it reads (its data route, and an export's read: ws/query.ts). */
 export const DEL = ["evidence.delete"];
@@ -119,7 +126,7 @@ export function evidenceRoutes(h: WsHelpers) {
     const scope = await auditorScope(t); const sees = (id: string) => !scope || scope.evidence.has(id); // an auditor: only what is shared with them
     const can = fileCan("evidence", c.actor.role); // WS2: what the viewer offers on each file (a hint; GET files/evidence/... decides)
     // newest first, as the register shows them; file paths stay on the server
-    const items = (await t.list<Evidence>("evidence")).filter((x) => sees(x.id)).map((x) => evidenceView(x, can)).reverse();
+    const items = (await t.list<Evidence>("evidence")).filter((x) => sees(x.id)).map((x) => evidenceView(scope ? { ...x, data: auditorVersion(x.data)! } : x, can)).reverse(); // BP-013: an auditor, the accepted version
     const out = { evidence: items, approvals: (await approvalsView(t, DEL, names)).filter((a) => sees(String(a.subject ?? ""))), filesConfigured: d.files.configured, uploadMax: uploadLimitBytes(await uploadLimitMb(t)) };
     return scope ? withoutMemberIds(out) : out; // an external auditor: collector and reviewer names stay, member ids do not
   })); });
@@ -141,8 +148,8 @@ export function evidenceRoutes(h: WsHelpers) {
     return tx(d, c, async (t) => {
       const rec = await item(t, id); const e = rec.data;
       { const bad = recordTitleBlock("Evidence name", x.name, e.name); if (bad) invalid(bad); } // a longer name already on the item stays until it is changed
-      e.name = x.name; if (x.type) e.type = x.type; if (x.kind) e.kind = x.kind; e.note = x.note; e.updated = isoUtc(t.now); // the collector never changes
-      const links = await controlLinks(t, r.body.controls); const was = e.controls ?? []; const before = was.join(", ");
+      keepAccepted(e); e.name = x.name; if (x.type) e.type = x.type; if (x.kind) e.kind = x.kind; e.note = x.note; e.updated = isoUtc(t.now); // the collector never changes
+      const links = await controlLinks(t, r.body.controls, e.controls); const was = e.controls ?? []; const before = was.join(", ");
       if (links) e.controls = links; const after = (e.controls ?? []).join(", ");
       const settle = await change(t, e, rec.version, "was edited and waits for review again", was); await t.audit("evidence.updated", `${id} v${e.ver}${after !== before ? `; supports ${after || "no control"} (was ${before || "none"})` : ""}`);
       await settle();
@@ -165,6 +172,8 @@ export function evidenceRoutes(h: WsHelpers) {
         refuse(evidenceReviewBlock(e.review.status, me.role, contributors(e).has(me.id)), decision === "Rejected" && e.review.status === "Rejected" ? "Already rejected." : null);
         const asked = (await requestsOfEvidence(t, e)).find((x) => x.assigneeId === me.id); refuse(asked ? erReviewerBlock(asked.id) : null); // WS4
         const note = txt(r.body.note, 500); if (decision === "Rejected") { const bad = textBlock(note, 10, "A review note"); if (bad) invalid(bad); }
+        const blind = decision === "Accepted" ? unscannedFiles(e) : 0;
+        if (decision === "Accepted") refuse(evidenceFilesBlock(e, r.body.unscannedAck === true)); // BP-016
         // phase 4c: accepted evidence counts until a day: the company's validity for its type, or an earlier day the reviewer sets
         let until: string | undefined;
         if (decision === "Accepted") {
@@ -174,15 +183,16 @@ export function evidenceRoutes(h: WsHelpers) {
         }
         e.review = { status: decision as "Accepted" | "Rejected", by: me.name, byId: me.id, at: isoUtc(t.now), note };
         if (until) e.validUntil = until; else delete e.validUntil;
+        if (decision === "Accepted") delete e.accepted; // BP-013: the item itself is what auditors see again
         await t.update("evidence", id, e, rec.version);
-        await t.audit(decision === "Accepted" ? "evidence.accepted" : "evidence.rejected", `${id} v${e.ver} by ${me.name} (collector ${e.by})${until ? `; valid until ${until}` : ""}${late}`);
+        await t.audit(decision === "Accepted" ? "evidence.accepted" : "evidence.rejected", `${id} v${e.ver} by ${me.name} (collector ${e.by})${until ? `; valid until ${until}` : ""}${blind ? `; ${blind} file${blind === 1 ? "" : "s"} not scanned for malware, confirmed by the reviewer` : ""}${late}`);
         await onEvidenceReviewed(t, e, decision as "Accepted" | "Rejected", note); // WS4: closes or returns the request it answers
         return ok(e);
       }
       if (what === "versions") {
         refuse(evidenceWriteBlock(me.role));
         const note = txt(r.body.note, 300); const bad = textBlock(note, 1, "A note"); if (bad) invalid(bad);
-        e.ver += 1; e.updated = isoUtc(t.now); e.history.push({ ver: e.ver, at: e.updated, by: me.name, byId: me.id, note });
+        keepAccepted(e); e.ver += 1; e.updated = isoUtc(t.now); e.history.push({ ver: e.ver, at: e.updated, by: me.name, byId: me.id, note });
         const settle = await change(t, e, rec.version, "has a new version that waits for review"); await t.audit("evidence.version.created", `${id} v${e.ver} by ${me.name}`);
         await settle();
         return ok(e);
@@ -279,7 +289,7 @@ export function evidenceRoutes(h: WsHelpers) {
       return await tx(d, c, async (t) => {
         const rec = await item(t, id); const e = rec.data; const me = c.actor;
         if (e.attachments.length >= EVIDENCE_FILES_PER_ITEM) invalid(`At most ${EVIDENCE_FILES_PER_ITEM} files per evidence item.`); // again, under the row lock
-        e.attachments.push({ id: fileId, name: ok1.name, size: kb(bytes.length), bytes: bytes.length, by: me.name, byId: me.id, at: isoUtc(t.now), path, sha256: ok1.sha256, type: ok1.type, scan: ok1.scan });
+        keepAccepted(e); e.attachments.push({ id: fileId, name: ok1.name, size: kb(bytes.length), bytes: bytes.length, by: me.name, byId: me.id, at: isoUtc(t.now), path, sha256: ok1.sha256, type: ok1.type, scan: ok1.scan });
         const settle = await change(t, e, rec.version, "had a file added and waits for review again");
         await t.audit("evidence.attachment.added", `${id} v${e.ver}: ${ok1.name} (${kb(bytes.length)}; malware scan: ${ok1.scan.status})`);
         await settle();
@@ -299,7 +309,7 @@ export function evidenceRoutes(h: WsHelpers) {
       refuse(evidenceFileRemoveBlock(me.role));
       stale(r.body.seen, rec.version);
       const note = txt(r.body.note, EVIDENCE_REMOVE_NOTE.max); const bad = textBlock(note, EVIDENCE_REMOVE_NOTE.min, "A note on why the file is removed"); if (bad) invalid(bad);
-      const at = isoUtc(t.now); const from = e.ver;
+      const at = isoUtc(t.now); const from = e.ver; keepAccepted(e);
       e.attachments = e.attachments.filter((x) => x.id !== fileId);
       (e.retained ??= []).push({ ...f, ver: from, removedInVer: from + 1, removedAt: at, removedBy: me.name, removedById: me.id, note });
       e.ver = from + 1; e.updated = at;
@@ -325,7 +335,7 @@ export const evidenceFiles: FileSurfaceDef = {
   mod: "evidence",
   async find(t: WsTx, a: Actor, id: string, fileId: string) {
     if (a.role === "auditor") await scopeGuard(t, "evidence", id, "Evidence");
-    const rec = await item(t, id); const e = rec.data;
+    const rec = await item(t, id); const e = a.role === "auditor" ? auditorVersion(rec.data) ?? missing("Evidence") : rec.data; // BP-013: an auditor, the files of the accepted version
     const cur = e.attachments.find((x) => x.id === fileId);
     if (cur) return { surface: "evidence", recordId: id, recordVersion: rec.version, recordLabel: `v${e.ver}`, fileId, name: cur.name, path: cur.path, sha256: cur.sha256, cat: "Control" };
     // WS10: a file of an earlier version, kept when it was removed (gone only with the evidence's deletion or the retention purge)

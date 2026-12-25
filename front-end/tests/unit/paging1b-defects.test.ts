@@ -238,7 +238,7 @@ describe("paging phase 1b: control status and its rules read every linked test a
   it("evidence #5,001 accepted by someone else backs a manual Pass", async () => {
     const { jordan, owen, ctl } = await setup();
     fill("evidence", WS_LIST_LIMIT + 1, (i) => ({ name: `Old ${i}`, type: "PDF", controls: [`CTL-OLD-${i}`], review: { status: "Accepted", by: "Jordan Avery", byId: jordan.id }, attachments: [], history: [] }), "EV-OLD");
-    newest("evidence", "EV-LAST", { name: "Restore report", type: "PDF", controls: [ctl], review: { status: "Accepted", by: "Jordan Avery", byId: jordan.id }, attachments: [], history: [] });
+    newest("evidence", "EV-LAST", { name: "Restore report", type: "PDF", controls: [ctl], review: { status: "Accepted", by: "Jordan Avery", byId: jordan.id }, attachments: [{ id: "f1", name: "restore.pdf" }], history: [] });
     const r = await call("POST", `ws/controls/${ctl}/status`, { status: "Pass", reason: "Restore report reviewed and accepted" }, owen.cookie);
     expect(r.status).toBe(200); expect(log("control.status.changed").at(-1)!.target).toMatch(/evidence EV-LAST accepted by Jordan Avery/);
   });
