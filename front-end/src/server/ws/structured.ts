@@ -58,7 +58,7 @@ export const RECORD_KINDS: Record<string, Kind> = {
   "trust-resource": { actions: ["trust.resource.", "trust.visibility."], keys: ["access", "status", "name"] },
   "trust-request": { actions: ["trust.access."], keys: ["status"] },
   questionnaire: { actions: ["questionnaire."], keys: ["status", "dueDate", "answered"] },
-  answer: { actions: ["answer."], keys: ["verified"] },
+  answer: { actions: ["answer."], keys: ["verified", "visibility"] },
   "ai-system": { actions: ["ai.", "approval.ai."], keys: ["status", "tier", "ownerId", "euClass", "nextReview", "autonomy", "guardrail"] },
   grant: { actions: ["access.granted", "access.revoked", "access.recorded", "access.revoke."], keys: ["status", "level", "userId"] },
   "access-request": { actions: ["access.request", "access.requested", "approval.access-request."], keys: ["status", "stage"] },

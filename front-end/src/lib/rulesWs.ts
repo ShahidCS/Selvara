@@ -752,8 +752,10 @@ export const questionnaireAssignBlock = (role: string) => roleBlock(role, "assig
  *  another role, such as Member, which also opens Questionnaires, no longer can). */
 export const vendorAnswerBlock = (role: string) => roleBlock(role, "answering a vendor questionnaire", "vendor");
 export const answerVerifyBlock = (role: string, isAuthorOrEditor: boolean) =>
-  (["admin", "owner"].includes(role) ? null : "Only admin or owner can verify answers (verified answers feed the public chatbot).")
+  (["admin", "owner"].includes(role) ? null : "Only admin or owner can verify answers.")
   || (isAuthorOrEditor ? "Segregation of duties: you wrote or edited this answer, so a different admin or owner must verify it." : null);
+/** BP-039: who asks to make a library answer public, or makes it internal again. */
+export const answerVisibilityBlock = (role: string) => roleBlock(role, "choosing who sees a library answer", "admin", "owner");
 export const trustManageBlock = (role: string) => roleBlock(role, "Trust Center administration", "admin", "owner");
 /** A domain (or any of its parent domains) on the blocklist. */
 export const domainBlocked = (email: string, blocked: string[]) => { const d = String(email).trim().toLowerCase().split("@").pop() || ""; return blocked.some((b) => !!b && (d === b || d.endsWith("." + b))); };
@@ -788,7 +790,7 @@ export function fourEyesPath(kind: string, mod: string, subject: string | null |
   return `/ws/${mod}`;
 }
 export const SERVER_KINDS = ["control.exception", "evidence.delete", "policy.emergency", "policy.approve", "mfa-reset-member", "offboard", "access-request", "risk.board-evidence", "risk.import", "issue.close", "report.distribution",
-  "vendor.request.critical", "vendor.gate", "vendor.tier", "vendor.waiver", "vendor.portal.mfa-reset", "vendor.settings.critical-approvers", "trust.publish", "trust.public-page", "trust.section-controls", "q.send",
+  "vendor.request.critical", "vendor.gate", "vendor.tier", "vendor.waiver", "vendor.portal.mfa-reset", "vendor.settings.critical-approvers", "trust.publish", "trust.public-page", "trust.section-controls", "q.send", /* BP-039 */ "q.publish",
   "ai.guardrail", "ai.archive", "ai.enable", "ai.mask", "assistant.agent.enable", "assistant.agent.autonomy", "assistant.agent.recertify", "assistant.mcp.grant", "api.key", "api.webhook", "integration.connect", /* WS3 */ "export.permission.widen", /* phase 3c-1 */ "export.stepup.relax", /* phase 3c-1c */ "export.secret.unblock", /* GAP-072 */ "ropa.version", "ropa.retire", /* the policy approval window */ "policy.window.lengthen", /* SSO phases S4 and S5 */ "scim.token", "scim.mapping"];
 /** GAP-028/GAP-045 (Low batch 4b): the owner path from My Work is for an owner whose role cannot open the module; anyone who can open it
  *  updates the record there, with that module's rules. */

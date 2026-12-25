@@ -2,12 +2,13 @@ import type { NextApiRequest, NextApiResponse } from "next";
 import { FILE_RESPONSE_HEADERS, handle, queryOf, RESPONSE_HEADERS } from "@/server/core";
 import { clientAddress, deps } from "@/server/env";
 import { UPLOAD_MAX_BYTES } from "@/lib/uploadPolicy";
+import { isQuestionsWrite, QUESTIONS_BODY_MAX } from "@/lib/answerLibrary";
 import { isScimGroupWrite, SCIM_GROUP_JSON_MAX } from "@/server/scimGroups";
 import { scimError } from "@/lib/scim";
 
 /* The production API (/api/...), contract in docs/security/CONTROLS.md. Off (503) unless the Supabase environment is set.
    Bodies are read here, not by Next.js: JSON up to 16 KB everywhere, and the raw bytes of a file (at most 4 MB) only on
-   POST /api/ws/evidence/<id>/files, /api/ws/evidence-requests/<id>/files (WS4), /api/ws/kb-docs and /api/ws/trust/resources/<id>/file with Content-Type application/octet-stream and the file name in ?name=, up to 96 KB of JSON to add a framework, and up to 1 MB of JSON to import a risk register (at most 5,000 rows), and up to 2 MB of JSON to verify a signed audit checkpoint (LOG-05), and up to 512 KB of a SCIM group (SSO phase S5: up to 5,000 members). The handlers check the rest.
+   POST /api/ws/evidence/<id>/files, /api/ws/evidence-requests/<id>/files (WS4), /api/ws/kb-docs and /api/ws/trust/resources/<id>/file with Content-Type application/octet-stream and the file name in ?name=, up to 96 KB of JSON to add a framework, and up to 1 MB of JSON to import a risk register (at most 5,000 rows), and up to 2 MB of JSON to verify a signed audit checkpoint (LOG-05), and up to 1 MB of a customer's questions (BP-036), and up to 512 KB of a SCIM group (SSO phase S5: up to 5,000 members). The handlers check the rest.
    Answers are JSON (SCIM's as application/scim+json, SSO phase S6), except a stored file's bytes from the file routes (core.ts BYTES_ROUTES, WS2): those are sent as they are, with the
    headers server/files/serve.ts sets (content type, disposition, nosniff, the sandbox CSP of inline bytes, private no-store, CORP). */
 /** maxDuration: an integration sync needs more than the default time; each sync also stops itself well before this. */
@@ -35,7 +36,7 @@ export default async function api(req: NextApiRequest, res: NextApiResponse) {
   const hook = isWebhook(req.method, path);
   let body: Record<string, unknown> = {}; let raw: Uint8Array | undefined;
   if (req.method !== "GET" && req.method !== "HEAD") {
-    const buf = await readBody(req, upload ? UPLOAD_MAX_BYTES : hook ? 512 * 1024 : isScimGroupWrite(req.method, path) ? SCIM_GROUP_JSON_MAX : LARGE_JSON[`${req.method} ${path.join("/")}`] ?? JSON_MAX);
+    const buf = await readBody(req, upload ? UPLOAD_MAX_BYTES : hook ? 512 * 1024 : isScimGroupWrite(req.method, path) ? SCIM_GROUP_JSON_MAX : isQuestionsWrite(req.method, path) ? QUESTIONS_BODY_MAX : LARGE_JSON[`${req.method} ${path.join("/")}`] ?? JSON_MAX);
     if (!buf) { send(res, path, 413, { error: upload ? `This file is larger than the ${UPLOAD_MAX_BYTES / 1024 / 1024} MB limit.` : "Request too large." }); return; }
     if (upload) { raw = new Uint8Array(buf); body = { name: String(req.query.name ?? "").slice(0, 200) }; }
     else if (hook) raw = new Uint8Array(buf);

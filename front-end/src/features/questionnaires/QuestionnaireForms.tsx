@@ -13,18 +13,21 @@ import { useGo } from "@/lib/route";
 import { clampText } from "@/lib/security";
 import { FAIL_MSG, fmtDay, parseDay, uiMessage } from "@/lib/grcSod";
 import * as svc from "@/features/questionnaires/services/questionnaires";
+import { QUESTION_MAX, QUESTIONS_MAX, QUESTIONS_TEXT_MAX, questionsBlock, questionsOf } from "@/lib/answerLibrary";
 import { useMembers } from "@/components/kit/MemberSelect";
 
 const LIST = "/ws/questionnaires";
 const Req = () => <span style={{ color: "var(--bad-ink)" }}>*</span>;
 const back = { href: LIST, label: "Questionnaires" };
+const QS_HELP = `At most ${QUESTIONS_MAX.toLocaleString("en-US")} questions of ${QUESTION_MAX.toLocaleString("en-US")} characters. A question gets the library answer to the same question; a similar one is only suggested, and the rest need an answer.`;
 
 /** `/ws/questionnaires/import`: import a questionnaire. Same fields, validation and service call as the dialog it replaces. */
 export function ImportFormPage() {
   const L = useLayer(); const go = useGo();
   const [due0] = useState(() => (API_ON ? new Date(Date.now() + 30 * 86400_000).toISOString().slice(0, 10) : "2026-11-30")); // a real date in both modes
-  const [name, setName] = useState(""); const [total, setTotal] = useState("120"); const [due, setDue] = useState(due0); const [questions, setQuestions] = useState("");
-  const [err, setErr] = useState(""); const [busy, setBusy] = useState(false);
+  const [name, setName] = useState(""); const [total, setTotal] = useState("120"); const [totalSet, setTotalSet] = useState(false); const [due, setDue] = useState(due0); const [questions, setQuestions] = useState("");
+  const [err, setErr] = useState(""); const [qsErr, setQsErr] = useState(""); const [busy, setBusy] = useState(false);
+  const pasted = questionsOf(questions).length; const totalNow = totalSet || !pasted ? total : String(pasted); // counted from the list until someone types it
   const dirty = !busy && (name !== "" || total !== "120" || due !== due0 || questions !== "");
   const { allowLeave } = useUnsavedGuard(dirty, L);
   const ref = useRef<HTMLInputElement>(null); useEffect(() => { ref.current?.focus(); }, []);
@@ -32,12 +35,13 @@ export function ImportFormPage() {
     e.preventDefault();
     const n = clampText(name, 160);
     if (!n) { setErr("Name is required."); ref.current?.focus(); return; }
-    const tot = Math.min(100000, Math.max(1, parseInt(total, 10) || 120));
+    const tot = Math.min(100000, Math.max(1, parseInt(totalNow, 10) || 120));
+    const qs = questionsOf(questions); // BP-036: refused with the reason, never cut
+    const bad = questionsBlock(qs) ?? (qs.length > tot ? `You gave ${qs.length} questions for a questionnaire of ${tot}.` : null);
+    if (bad) { setErr(""); setQsErr(bad); document.getElementById("qi-qs")?.focus(); return; }
     setBusy(true);
     try {
       const dd = parseDay(due); // the demo stores dates as "30 Nov 2026", like its seeded rows
-      const qs = questions.split(/\r?\n/).map((x) => clampText(x, 300)).filter(Boolean).slice(0, 1000);
-      if (qs.length > tot) { setBusy(false); setErr(`You gave ${qs.length} questions for a questionnaire of ${tot}.`); return; }
       await svc.importQuestionnaire(n, tot, clampText(API_ON || !dd ? due : fmtDay(dd), 40), qs);
       wsLog("questionnaire.imported", n, "Vendor"); allowLeave(); L.toast("Questionnaire imported"); bumpData();
       const made = DATA.questionnaires[0]; go(made ? `${LIST}/${encodeURIComponent(svc.qidOf(made))}` : LIST);
@@ -49,11 +53,12 @@ export function ImportFormPage() {
         <FormSection n={1} title="Questionnaire" note="Who sent it and how big it is.">
           <div className="field"><label htmlFor="qi-name">Name <Req /></label><input ref={ref} className="input" id="qi-name" maxLength={RECORD_TITLE_MAX} placeholder="e.g. Acme, CAIQ" value={name} onChange={(e) => setName(e.target.value)} aria-invalid={!!err} aria-describedby={err ? "qi-err" : undefined} />{err ? <FormMessage id="qi-err">{err}</FormMessage> : null}</div>
           <div className="grid2" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
-            <div className="field"><label htmlFor="qi-total">Total questions</label><input className="input" id="qi-total" type="number" min={1} max={100000} value={total} onChange={(e) => setTotal(e.target.value)} /></div>
+            <div className="field"><label htmlFor="qi-total">Total questions</label><input className="input" id="qi-total" type="number" min={1} max={100000} value={totalNow} onChange={(e) => { setTotal(e.target.value); setTotalSet(true); setQsErr(""); }} /></div>
             <div className="field"><label htmlFor="qi-due">Due</label><input className="input" id="qi-due" type="date" value={due} onChange={(e) => setDue(e.target.value)} /></div>
           </div>
-          {API_ON ? <div className="field"><label htmlFor="qi-qs">Questions (optional, one per line)</label><textarea className="input" id="qi-qs" rows={5} maxLength={300000} style={{ resize: "vertical" }} value={questions} onChange={(e) => setQuestions(e.target.value)} aria-describedby="qi-qs-help" />
-            <p className="field help" id="qi-qs-help">Each answer is drafted from the library answer to the same question. Without questions, the library&apos;s answers are drafted in order.</p></div> : null}
+          <div className="field"><label htmlFor="qi-qs">The customer&apos;s questions (one per line)</label><textarea className="input" id="qi-qs" maxLength={QUESTIONS_TEXT_MAX} rows={5} style={{ resize: "vertical" }} value={questions} onChange={(e) => { setQuestions(e.target.value); setQsErr(""); }} aria-invalid={!!qsErr} aria-describedby={qsErr ? "qi-qs-err qi-qs-help" : "qi-qs-help"} />
+            {qsErr ? <FormMessage id="qi-qs-err">{qsErr}</FormMessage> : null}
+            <p className="field help" id="qi-qs-help">{QS_HELP} You can also add them later; nothing is drafted without them.</p></div>
         </FormSection>
         <FormActions><button type="button" className="btn btn-secondary" onClick={() => go(LIST)}>Cancel</button><button type="submit" className="btn btn-primary" disabled={busy}>Import</button></FormActions>
       </form></div>
@@ -61,9 +66,34 @@ export function ImportFormPage() {
   );
 }
 
+/** BP-036: the customer's questions a questionnaire does not have yet, added after the ones it has. */
+export function AddQuestionsForm({ i, close, L }: { i: number; close: () => void; L: LayerApi }) {
+  const q = DATA.questionnaires[i]; const known = svc.knownOf(q);
+  const [text, setText] = useState(""); const [total, setTotal] = useState<string | null>(null); const [err, setErr] = useState(""); const [busy, setBusy] = useState(false);
+  const list = questionsOf(text); const totalNow = total ?? String(known + list.length);
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    const bad = list.length ? questionsBlock(list) : "Paste the customer's questions, one per line."; if (bad) { setErr(bad); document.getElementById("aq-qs")?.focus(); return; }
+    setBusy(true);
+    try { const r = await svc.addQuestions(i, list, Number(totalNow)); L.toast(`${r.added} question${r.added === 1 ? "" : "s"} added`); bumpData(); close(); }
+    catch (x) { setErr(uiMessage(x)); setBusy(false); }
+  };
+  return (
+    <form onSubmit={submit} noValidate>
+      <p className="field help" style={{ marginTop: 0 }}>{known ? `The questionnaire has questions 1 to ${known}. These follow, in order.` : "Paste them in the customer's order, from question 1."} Earlier drafts are made again for the real questions; what a person wrote stays as a suggestion to accept.</p>
+      <div className="field"><label htmlFor="aq-qs">Questions (one per line) <Req /></label><textarea className="input" id="aq-qs" maxLength={QUESTIONS_TEXT_MAX} data-focus rows={8} style={{ resize: "vertical" }} value={text} onChange={(e) => { setText(e.target.value); setErr(""); }} aria-invalid={!!err} aria-describedby={err ? "aq-err aq-help" : "aq-help"} />
+        {err ? <FormMessage id="aq-err">{err}</FormMessage> : null}
+        <p className="field help" id="aq-help">{QS_HELP}</p></div>
+      <div className="field"><label htmlFor="aq-total">Total questions in the questionnaire</label><input className="input" id="aq-total" type="number" min={1} max={100000} value={totalNow} onChange={(e) => { setTotal(e.target.value); setErr(""); }} aria-describedby="aq-total-help" />
+        <p className="field help" id="aq-total-help">Counted from your list. Raise it only when more questions follow.</p></div>
+      <LayerFoot><button type="button" className="btn btn-secondary" onClick={close}>Cancel</button><button type="submit" className="btn btn-primary" disabled={busy}>Add questions</button></LayerFoot>
+    </form>
+  );
+}
+
 /** `/ws/questionnaires/answer`: add an answer to the library. It is unverified until a different admin or owner verifies it. */
-/** GAP-052: edit a library answer (from its drawer). A verified answer leaves the public Trust Center chatbot until a different admin or
- *  owner verifies it again; the dialog says so before saving. */
+/** GAP-052: edit a library answer (from its drawer). A verified answer is unverified until a different admin or owner verifies it again,
+ *  and a public one leaves the public page meanwhile; the dialog says so before saving. */
 export function EditAnswerForm({ i, L }: { i: number; L: LayerApi }) {
   const cur = ANSWER_LIB[i];
   const [q, setQ] = useState(cur?.q ?? ""); const [a, setA] = useState(cur?.a ?? ""); const [err, setErr] = useState(""); const [errField, setErrField] = useState<"" | "q" | "a">("");
@@ -84,7 +114,7 @@ export function EditAnswerForm({ i, L }: { i: number; L: LayerApi }) {
   return (
     <>
       <div>
-        {cur.verified ? <p className="field help" role="note" style={{ margin: "0 0 12px" }}>This answer is verified and published to your public Trust Center chatbot. Saving a change unpublishes it until a different admin or owner verifies it again.</p> : null}
+        {cur.verified ? <p className="field help" role="note" style={{ margin: "0 0 12px" }}>{svc.shownOf(cur) === "public" ? "This answer is public. Saving a change takes it off your public Trust Center page until a different admin or owner verifies it again and its new wording is published again." : "This answer is verified. Saving a change makes it unverified until a different admin or owner verifies it again."}</p> : null}
         <div className="field"><label htmlFor="qe-q">Question <Req /></label><input className="input" id="qe-q" data-focus maxLength={300} value={q} onChange={(e) => { setQ(e.target.value); setErr(""); }} {...inv("q")} />{errMsg("q")}</div>
         <div className="field"><label htmlFor="qe-a">Answer <Req /></label><textarea className="input" id="qe-a" rows={6} maxLength={2000} style={{ resize: "vertical" }} value={a} onChange={(e) => { setA(e.target.value); setErr(""); }} {...inv("a")} />{errMsg("a")}</div>
       </div>
@@ -118,7 +148,7 @@ export function AddAnswerPage() {
     } catch (x) { setBusy(false); setErr(""); L.toast(uiMessage(x) || FAIL_MSG, false); }
   };
   return (
-    <Page title="Add answer" sub="A new answer is unverified until a different admin or owner verifies it; verified answers feed the public Trust Center chatbot." back={back}>
+    <Page title="Add answer" sub="A new answer is unverified until a different admin or owner verifies it. It is internal unless it is made public, which needs a second approval." back={back}>
       <div className="scroll rec-scroll"><form className="rec-form" onSubmit={submit} noValidate>
         <FormSection n={1} title="Question and answer">
           <div className="field"><label htmlFor="qa-q">Question <Req /></label><input ref={ref} className="input" id="qa-q" maxLength={300} placeholder="e.g. Do you run background checks?" value={q} onChange={(e) => { setQ(e.target.value); setErr(""); }} {...inv("q")} />{errMsg("q")}</div>

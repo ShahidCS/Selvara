@@ -53,6 +53,7 @@ describe("demonstration: the send review approves the answers themselves (GAP-05
     await setAnswer(i, 2, { text: "Reviewed quarterly by the security lead." });
     expect(answersOf(q)![1]).toMatchObject({ a: "Reviewed quarterly by the security lead.", source: { kind: "written", by: "Priya Nair" } });
     while (gateOf(q).undrafted) await advanceQuestionnaire(i); // item 10: every question answered before the review
+    for (const m of gateOf(q).items) await setAnswer(i, m.n, { text: "Written for this customer." }); // BP-036: only the same question is drafted from the library
     await requestSend(i);
     await expect(setAnswer(i, 1, { text: "Changed during the review" })).rejects.toBeInstanceOf(SodError);
     answersOf(q)![0].a = "Changed behind the review"; // as a stale or forged copy would

@@ -19,7 +19,8 @@ const noop = () => undefined;
 describe("the screen: what is missing, N/A and the mandatory marker", () => {
   it("lists each drafted question that still needs an answer with its reason, counts the undrafted ones, and marks mandatory questions", async () => {
     as("employee");
-    await importQuestionnaire("Umbrella, security review", 14, "30 Nov 2026"); await advanceQuestionnaire(0);
+    await importQuestionnaire("Umbrella, security review", 14, "30 Nov 2026", Array(14).fill("Do you encrypt data at rest?")); // the library has a verified answer to it (BP-036)
+    await advanceQuestionnaire(0);
     const q = DATA.questionnaires[0];
     await setAnswer(0, 2, { na: true, note: "" });
     await setAnswer(0, 3, { na: true, note: "No offices outside the EU." }); await setMandatory(0, 3, true);
@@ -45,5 +46,13 @@ describe("the screen: what is missing, N/A and the mandatory marker", () => {
     // the reviewer's view (no actions) still shows the marker and the N/A notes
     const review = text(html(<QuestionnaireAnswers q={q} />));
     expect(review).toContain("Mandatory"); expect(review).not.toContain("Mark mandatory");
+  });
+  it("BP-036: shows a suggestion with its source and an Accept button, and why a library answer does not count", async () => {
+    as("employee"); await importQuestionnaire("Umbrella, short review", 2, "30 Nov 2026", ["Do you encrypt data at rest and in backups?", "What is your RTO/RPO?"]); await advanceQuestionnaire(0);
+    const q = DATA.questionnaires[0]; const m = html(<QuestionnaireAnswers q={q} onAccept={noop} />); const t = text(m);
+    expect(t).toMatch(/Suggestion from a similar library question: (&quot;|")Do you encrypt data at rest\?/); expect(m).toContain('aria-label="Accept the suggestion for question 1"');
+    expect(t).toContain("This library answer is not verified. Have it verified, or open Edit and save the text as your own.");
+    expect(html(<QuestionnaireAnswers q={q} />)).not.toContain("Accept suggestion"); // the reviewer reads, never edits
+    expect(text(html(<WhatsMissing q={q} g={gateOf(q)} onDraft={noop} draftWhy={null} />))).toContain("Library answer not verified");
   });
 });

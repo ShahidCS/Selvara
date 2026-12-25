@@ -85,7 +85,7 @@ test("GAP-023: the finding closes with its issue, and the engagement's Findings 
   await p.close();
 });
 
-test("GAP-052: an employee edits a verified library answer from its drawer, told it leaves the chatbot until verified again", async ({ browser, baseURL }) => {
+test("GAP-052: an employee edits a verified library answer from its drawer, told it is unverified until verified again", async ({ browser, baseURL }) => {
   test.setTimeout(240_000);
   const api = new ApiServer(baseURL!);
   const casey = await api.member("casey@northwind.example", "admin", "Casey Morgan");
@@ -100,7 +100,7 @@ test("GAP-052: an employee edits a verified library answer from its drawer, told
   await p.page.getByRole("table", { name: "Answer library", exact: true }).getByText("Do you encrypt data at rest?").click();
   await p.page.getByRole("button", { name: "Edit" }).click();
   const dlg = p.page.getByRole("dialog", { name: "Edit library answer" });
-  await expect(dlg.getByText("This answer is verified and published to your public Trust Center chatbot. Saving a change unpublishes it until a different admin or owner verifies it again.")).toBeVisible();
+  await expect(dlg.getByText("This answer is verified. Saving a change makes it unverified until a different admin or owner verifies it again.")).toBeVisible();
   await dlg.getByLabel("Answer").fill("");
   await dlg.getByRole("button", { name: "Save changes" }).click();
   await expect(dlg.getByText("Answer is required.")).toBeVisible();
@@ -109,7 +109,7 @@ test("GAP-052: an employee edits a verified library answer from its drawer, told
   await expect(p.page.getByText("Answer saved; it is unverified until a different admin or owner verifies it again")).toBeVisible({ timeout: 30_000 });
   const a = ((await api.call("GET", "ws/data/questionnaires", {}, casey.cookie)).body as { answers: { id: string; a: string; verified: boolean; editedBy: string }[] }).answers.find((x) => x.id === id)!;
   expect(a).toMatchObject({ a: "Yes, with AES-256 and keys held in a managed KMS.", verified: false, editedBy: "Priya Nair" });
-  expect(log(api, "answer.edited")).toEqual(["Priya Nair: Do you encrypt data at rest? (unpublished from the chatbot until verified again)"]);
+  expect(log(api, "answer.edited")).toEqual(["Priya Nair: Do you encrypt data at rest? (unverified until verified again)"]);
   expect(p.errors).toEqual([]);
   await p.close();
 });

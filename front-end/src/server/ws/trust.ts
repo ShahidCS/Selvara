@@ -9,7 +9,7 @@
    - Approving access never marks an NDA as signed: the account waits until a viewer accepts it. The approver is never the requester, and never
      the person who unblocked the requester's domain (so one person cannot unblock and approve). Revoking and unblocking need a reason.
    - The requester is the signed-in member (their own email), at most 3 requests an hour; questions to the chatbot at most 20 an hour.
-   - The public page is built from the company's own records: its name, verified library answers (the FAQ), sub-processors (approved vendors
+   - The public page is built from the company's own records: its name, public library answers (the FAQ), sub-processors (approved vendors
      that process customer data), published documents, and control status by domain. Nothing is invented.
    - A new public document is listed "On request, NDA" until its publication is approved. Names are unique.
    - The anonymous public page (group 8b, server/trustpublic.ts) is off until an admin or owner asks to turn it on and a second one approves
@@ -42,6 +42,7 @@ import { acceptUpload, uploadLimitMb, type ScanRecord } from "../upload";
 import { uploadLimitBytes } from "@/lib/uploadPolicy";
 import { pendingOf, registerFourEyes } from "./foureyes";
 import type { Answer } from "./questionnaires";
+import { isPublicAnswer } from "@/lib/answerLibrary";
 import { WsRefused, type Actor, type Rec, type WsTx } from "./store";
 import type { Vendor } from "./vendors";
 import { mailConfigured, sendMail } from "../mail";
@@ -134,7 +135,10 @@ export async function settings(t: WsTx): Promise<Rec<Settings>> {
   const fresh: Settings = { chatbot: true, blocked: [], unblocked: {} }; await t.insert("trust-settings", "settings", fresh);
   return (await t.get<Settings>("trust-settings", "settings"))!;
 }
-/** Best keyword overlap with the verified answers (the same matching as the demonstration); null when nothing scores. */
+/** BP-039: the library answers visitors may read, in the FAQ and through the chatbot: public ones only, and none while the FAQ section is hidden. */
+export const publicAnswers = async (t: WsTx, s: Settings): Promise<{ q: string; a: string }[]> =>
+  (sectionsOf(s.sections).faq ? (await t.list<Answer>("answer")).map((x) => x.data).filter(isPublicAnswer).map((x) => ({ q: x.q, a: x.a })) : []);
+/** Best keyword overlap with the public answers (the same matching as the demonstration); null when nothing scores. */
 export function botAnswer(q: string, pool: { q: string; a: string }[]): string | null {
   const ql = q.toLowerCase(); let best: string | null = null; let bestScore = 0;
   for (const a of pool) { const score = a.q.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length > 3 && ql.includes(w)).length; if (score > bestScore) { bestScore = score; best = a.a; } }
@@ -204,7 +208,7 @@ export async function pageView(d: Deps, t: WsTx, key: string | null) {
   const mine = key ? accountFor(await accountsOf(d, t), key) : null; const granted = new Set(liveAccess(mine?.person, t.now)); // GAP-061: this viewer's own; phase 3a: until it ends
   const cur = ndaCurrent(s); const ndaIn = ndaOk(mine?.person, cur.version, t.now); // phase 3c: of the version in force, not lapsed
   const view: PageView = { chatbot: s.chatbot };
-  if (sec.faq) view.faq = (await t.list<Answer>("answer")).map((x) => x.data).filter((x) => x.verified).map((x) => ({ q: x.q, a: x.a }));
+  if (sec.faq) view.faq = await publicAnswers(t, s);
   if (sec.subprocessors) view.subprocessors = (await t.list<Vendor>("vendor")).map((x) => x.data).filter((v) => v.data && v.gate === "Approved").map((v) => ({ name: v.name, purpose: v.cat }));
   if (sec.updates) view.updates = docs.filter((r) => r.access === "Public").sort((x, y) => y.at.localeCompare(x.at)).slice(0, 5).map((r) => ({ at: r.at, title: `${r.name} published` }));
   if (sec.controls) {
@@ -585,8 +589,7 @@ export function trustRoutes(h: WsHelpers) {
     const q = txt(b.q, 1000); if (!q) invalid("Enter a question first");
     // paging phase 1b: the person's questions of the last hour are counted (questions are never pruned)
     if ((await t.count("trust-chat", { whoId: me.id, atMs: { gt: t.now - 3600_000 } })) >= 20) invalid("Too many questions. Please wait an hour before asking again.");
-    const pool = (await t.list<Answer>("answer")).map((x) => x.data).filter((x) => x.verified);
-    const ans = (await settings(t)).data.chatbot ? botAnswer(q, pool) : null;
+    const cfg = (await settings(t)).data; const ans = cfg.chatbot ? botAnswer(q, await publicAnswers(t, cfg)) : null;
     const id = `TC-${await t.next("trust-chat", 0)}`;
     await t.insert("trust-chat", id, { id, at: isoDayOf(t.now), atMs: t.now, who: me.name, whoId: me.id, q, a: ans ?? NEEDS_PERSON, answered: !!ans } satisfies Chat);
     await t.audit("trust.question.asked", q.slice(0, 60), "Policy");

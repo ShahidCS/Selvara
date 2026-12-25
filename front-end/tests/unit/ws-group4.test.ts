@@ -175,9 +175,10 @@ describe("vendors", () => {
 describe("questionnaires", () => {
   it("complete only through a review by someone who did not work on it; answers verified by another admin or owner", async () => {
     const { jordan, casey, owen, priya } = await team();
-    const { qid } = body<{ qid: string }>(await call("POST", "ws/questionnaires", { name: "Globex, CAIQ", total: 15, due: day(20) }, priya.cookie));
+    const { qid } = body<{ qid: string }>(await call("POST", "ws/questionnaires", { name: "Globex, CAIQ", total: 15, due: day(20), questions: Array(15).fill("Do you have an incident response plan?") }, priya.cookie));
     expect((await call("POST", `ws/questionnaires/${qid}/send-for-review`, {}, priya.cookie)).status).toBe(400); // not all answered
-    await call("POST", "ws/answer-library", { q: "Do you have an incident response plan?", a: "Yes, tested yearly." }, owen.cookie); // drafts come from the library (GAP-051)
+    const plan = body<{ id: string }>(await call("POST", "ws/answer-library", { q: "Do you have an incident response plan?", a: "Yes, tested yearly." }, owen.cookie)).id; // drafts come from the library (GAP-051)
+    await call("POST", `ws/answer-library/${plan}/verify`, {}, jordan.cookie); // BP-036: a verified answer counts
     await call("POST", `ws/questionnaires/${qid}/advance`, {}, priya.cookie); await call("POST", `ws/questionnaires/${qid}/advance`, {}, casey.cookie);
     const qs = async () => body<{ questionnaires: { qid: string; prog: string; status: string; pendingSend?: string }[]; approvals: { id: string }[]; answers: { id: string; verified: boolean }[] }>(await call("GET", "ws/data/questionnaires", {}, jordan.cookie));
     expect((await qs()).questionnaires[0]).toMatchObject({ prog: "15 / 15", status: "In progress" }); // never Complete by answering
@@ -192,7 +193,7 @@ describe("questionnaires", () => {
     expect((await call("POST", `ws/answer-library/${id}/verify`, {}, priya.cookie)).status).toBe(403); // employees cannot verify
     expect((await call("POST", `ws/answer-library/${id}/verify`, {}, jordan.cookie)).status).toBe(200);
     await call("POST", `ws/answer-library/${id}`, { q: "Do you encrypt data at rest?", a: "Yes, AES-256 with KMS." }, casey.cookie);
-    expect((await qs()).answers[0].verified).toBe(false); // an edit unpublishes it
+    expect((await qs()).answers[0].verified).toBe(false); // an edit unverifies it
     expect((await call("POST", `ws/answer-library/${id}/verify`, {}, casey.cookie)).status).toBe(403);
     // knowledge base files
     const kb = await call("POST", "ws/kb-docs", {}, priya.cookie, new TextEncoder().encode("policy text"));
@@ -244,12 +245,16 @@ describe("trust center", () => {
     expect((await call("POST", `ws/trust/accounts/${acc.id}/revoke`, {}, owen.cookie)).status).toBe(400);
     expect((await call("POST", `ws/trust/accounts/${acc.id}/revoke`, { reason: "Contract ended" }, owen.cookie)).status).toBe(200);
     expect((await call("GET", `files/trust/${pen}/${pen}/download`, {}, val.cookie)).status).toBe(404); // F1-02: no longer granted, so not found
-    // the chatbot answers only from verified answers
+    // the chatbot answers only from answers made public (BP-039)
     await call("POST", "ws/answer-library", { q: "Where is customer data hosted?", a: "In the EU." }, owen.cookie);
     const ask = async () => body<{ ans: string | null }>(await call("POST", "ws/trust/questions", { q: "Where is my data hosted?" }, val.cookie));
     expect((await ask()).ans).toBeNull();
     const aid = body<{ answers: { id: string }[] }>(await call("GET", "ws/data/questionnaires", {}, jordan.cookie)).answers[0].id;
     await call("POST", `ws/answer-library/${aid}/verify`, {}, jordan.cookie);
+    expect((await ask()).ans).toBeNull(); // verified, still internal
+    expect((await call("POST", "ws/answer-visibility", { ids: [aid], visibility: "public" }, jordan.cookie)).body).toMatchObject({ pending: true });
+    const pa = body<{ approvals: { id: string; kind: string }[] }>(await call("GET", "ws/data/questionnaires", {}, jordan.cookie)).approvals.find((x) => x.kind === "q.publish")!;
+    expect((await four(casey.cookie, pa.id, "approve")).status).toBe(200);
     expect((await ask()).ans).toBe("In the EU.");
     expect((await tdata(val.cookie)).public.faq).toEqual([{ q: "Where is customer data hosted?", a: "In the EU." }]);
     for (const a of ["trust.resource.publish_requested", "trust.publish.applied", "trust.access.requested", "trust.domain.unblocked", "trust.access.approved", "trust.nda.accepted", "file.downloaded", "trust.account.revoked"]) expect(log(a).length, a).toBeGreaterThan(0);

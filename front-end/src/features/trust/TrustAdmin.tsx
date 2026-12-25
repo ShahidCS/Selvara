@@ -197,7 +197,7 @@ export default function TrustAdmin({ L, setPublic }: { L: LayerApi; setPublic: (
       <div style={{ maxWidth: 760 }}>
         <div className="card" style={{ boxShadow: "none", background: "var(--accent-weak)", borderColor: "transparent", marginBottom: 12 }}>
           <div className="c-body" style={{ padding: "12px 14px" }} title={noRole || undefined}>
-            <Switch id="trust-chatbot" label="Trust Center chatbot" hint="Answers visitor questions from your published FAQ and verified answer library only." checked={!!TRUST.chatbot} disabled={!canAct} onChange={() => toggleChatbot()} />
+            <Switch id="trust-chatbot" label="Trust Center chatbot" hint="Answers visitor questions from the library answers you made public only, and from none while the FAQ section is hidden." checked={!!TRUST.chatbot} disabled={!canAct} onChange={() => toggleChatbot()} />
           </div>
         </div>
         {API_ON ? <PublicPageCard canAct={canAct} noRole={noRole} /> : null}

@@ -126,10 +126,11 @@ describe("questionnaires: the send review approves the answers themselves (GAP-0
   it("keeps each answer with its library source or its writer, shows them to the reviewer, and the review binds to that content", async () => {
     const { jordan, owen, priya } = await team();
     const lib = body<{ id: string }>(await call("POST", "ws/answer-library", { q: "Do you encrypt data at rest?", a: "Yes, AES-256 with managed keys." }, owen.c)).id;
+    await call("POST", `ws/answer-library/${lib}/verify`, {}, jordan.c); // BP-036: only a verified library answer counts
     const { qid } = body<{ qid: string }>(await call("POST", "ws/questionnaires", { name: "Globex, CAIQ", total: 2, questions: ["Do you encrypt data at rest?", "Who approves firewall changes?"] }, priya.c));
     await call("POST", `ws/questionnaires/${qid}/advance`, {}, priya.c);
     let q = (await data(jordan.c)).questionnaires[0];
-    expect(q.answers[0]).toMatchObject({ n: 1, q: "Do you encrypt data at rest?", a: "Yes, AES-256 with managed keys.", source: { kind: "library", id: lib, version: 1, verified: false } });
+    expect(q.answers[0]).toMatchObject({ n: 1, q: "Do you encrypt data at rest?", a: "Yes, AES-256 with managed keys.", source: { kind: "library", id: lib, version: 2, verified: true } });
     expect(q.answers[1]).toMatchObject({ n: 2, q: "Who approves firewall changes?", a: "", source: { kind: "none" } });
     expect(q.prog).toBe("1 / 2");
     expect((await call("POST", `ws/questionnaires/${qid}/send-for-review`, {}, priya.c)).status).toBe(400); // not every question answered
@@ -153,12 +154,13 @@ describe("questionnaires: the send review approves the answers themselves (GAP-0
     const { jordan, owen, priya } = await team();
     const lib = body<{ id: string }>(await call("POST", "ws/answer-library", { q: "Do you run backups?", a: "Daily, kept 35 days." }, owen.c)).id;
     await call("POST", `ws/answer-library/${lib}`, { q: "Do you run backups?", a: "Daily, kept 35 days, restore tested monthly." }, owen.c); // version 2
-    const { qid } = body<{ qid: string }>(await call("POST", "ws/questionnaires", { name: "Initech, SIG Lite", total: 1 }, priya.c));
+    await call("POST", `ws/answer-library/${lib}/verify`, {}, jordan.c); // version 3
+    const { qid } = body<{ qid: string }>(await call("POST", "ws/questionnaires", { name: "Initech, SIG Lite", total: 1, questions: ["Do you run backups?"] }, priya.c));
     await call("POST", `ws/questionnaires/${qid}/advance`, {}, priya.c);
-    expect((await data(jordan.c)).questionnaires[0].answers[0].source).toEqual({ kind: "library", id: lib, version: 2, verified: false });
+    expect((await data(jordan.c)).questionnaires[0].answers[0].source).toEqual({ kind: "library", id: lib, version: 3, verified: true });
     await call("POST", `ws/questionnaires/${qid}/answers/1`, { a: "Daily." }, priya.c);
     expect((await call("POST", `ws/questionnaires/${qid}/answers/1`, { libraryId: lib }, priya.c)).status).toBe(200);
-    expect((await data(jordan.c)).questionnaires[0].answers[0]).toMatchObject({ a: "Daily, kept 35 days, restore tested monthly.", source: { kind: "library", id: lib, version: 2 } });
+    expect((await data(jordan.c)).questionnaires[0].answers[0]).toMatchObject({ a: "Daily, kept 35 days, restore tested monthly.", source: { kind: "library", id: lib, version: 3 } });
     await call("POST", `ws/questionnaires/${qid}/send-for-review`, {}, priya.c);
     const ap = (await data(jordan.c)).approvals[0];
     // the content changes behind the review (as a stale or forged copy would): the approval is refused and nothing is sent

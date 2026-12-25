@@ -2,6 +2,7 @@
  * Seed extracted from the source with scripts/extract-source.js (src/data/trustSeed.json). Mutate in an event handler, wsLog, then bumpData(). */
 import seed from "@/data/trustSeed.json";
 import { sectionsOf, type TrustSections } from "@/lib/trustSections";
+import type { AnswerShown, AnswerVisibility } from "@/lib/answerLibrary";
 import { presetQuestions } from "@/lib/vendorPolicy";
 
 const PRODUCTION = (process.env.NEXT_PUBLIC_API_MODE || "mock") === "http"; // production fills these from the server (services/ws.ts)
@@ -39,7 +40,9 @@ export const TRUST: {
 };
 
 /** `author`/`editedBy`: who wrote or last changed the answer (never allowed to verify it); `verifiedBy`: the different admin/owner who did. */
-export interface AnswerLibEntry { id?: string; q: string; a: string; verified: boolean; uses: number; author?: string; editedBy?: string; verifiedBy?: string }
+export interface AnswerLibEntry { id?: string; q: string; a: string; verified: boolean; uses: number; author?: string; editedBy?: string; verifiedBy?: string;
+  /** BP-039 (lib/answerLibrary.ts answerShown): the demonstration's own record. */ visibility?: AnswerVisibility; published?: { q: string; a: string; by: string; at: string };
+  /** Production: who may see it now, and the open request to make it public, as the server sends them. */ shown?: AnswerShown; pendingPublish?: string }
 export const ANSWER_LIB: AnswerLibEntry[] = demo(seed.ANSWER_LIB, []);
 export const KB_DOCS: { id?: string; name: string; type: string; /** WS2: what the server lets this person do with the file */ can?: import("@/lib/fileAccess").FileCan }[] = demo(seed.KB_DOCS, []);
 /** Records a vendor's answer to question `i` (the source mutated VENDOR_Q on every input event). */
