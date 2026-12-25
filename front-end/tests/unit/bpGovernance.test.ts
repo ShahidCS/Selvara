@@ -186,7 +186,7 @@ const ASKS: Record<string, string[]> = {
   "ai.guardrail": BOTH, "ai.archive": BOTH, "ai.enable": ADMIN, "ai.mask": ADMIN, "assistant.agent.enable": BOTH, "assistant.agent.autonomy": BOTH, "assistant.agent.recertify": BOTH, "assistant.mcp.grant": BOTH,
   "api.key": ADMIN, "api.webhook": ADMIN, "integration.connect": ADMIN, "export.permission.widen": ADMIN, "export.stepup.relax": ADMIN, "export.secret.unblock": ADMIN, "scim.token": ADMIN, "scim.mapping": ADMIN,
   "ropa.version": ADMIN, "ropa.retire": ADMIN, "policy.window.lengthen": ADMIN, "vendor.settings.critical-approvers": ADMIN,
-  "vendor.request.critical": BOTH, "vendor.gate": BOTH, "vendor.tier": BOTH, "vendor.waiver": BOTH, "vendor.portal.mfa-reset": BOTH, "trust.publish": BOTH, "trust.public-page": BOTH, "trust.section-controls": BOTH, "q.send": BOTH,
+  "vendor.request.critical": BOTH, "vendor.gate": BOTH, "vendor.tier": BOTH, "vendor.waiver": BOTH, "vendor.portal.mfa-reset": BOTH, "trust.publish": BOTH, "trust.public-page": BOTH, "trust.section-controls": BOTH, "trust.nda": BOTH, "q.send": BOTH,
   "risk.board-evidence": BOTH, "risk.acceptance.committee": BOTH, "risk.acceptance.second": BOTH, "risk.owner-acceptance": ["admin", "analyst"], "risk.import": ADMIN,
   "issue.close": ["admin", "owner", "analyst"], "report.distribution": ADMIN, "report.domain": ADMIN, "evidence.delete": ADMIN, "control.exception": BOTH, "policy.emergency": BOTH, "policy.approve": BOTH,
   "mfa-reset-member": BOTH, offboard: BOTH, "access-request": BOTH,

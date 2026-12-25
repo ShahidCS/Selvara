@@ -788,7 +788,7 @@ export function fourEyesPath(kind: string, mod: string, subject: string | null |
   return `/ws/${mod}`;
 }
 export const SERVER_KINDS = ["control.exception", "evidence.delete", "policy.emergency", "policy.approve", "mfa-reset-member", "offboard", "access-request", "risk.board-evidence", "risk.import", "issue.close", "report.distribution",
-  "vendor.request.critical", "vendor.gate", "vendor.tier", "vendor.waiver", "vendor.portal.mfa-reset", "vendor.settings.critical-approvers", "trust.publish", "trust.public-page", "trust.section-controls", "q.send",
+  "vendor.request.critical", "vendor.gate", "vendor.tier", "vendor.waiver", "vendor.portal.mfa-reset", "vendor.settings.critical-approvers", "trust.publish", "trust.public-page", "trust.section-controls", "trust.nda", "q.send",
   "ai.guardrail", "ai.archive", "ai.enable", "ai.mask", "assistant.agent.enable", "assistant.agent.autonomy", "assistant.agent.recertify", "assistant.mcp.grant", "api.key", "api.webhook", "integration.connect", /* WS3 */ "export.permission.widen", /* phase 3c-1 */ "export.stepup.relax", /* phase 3c-1c */ "export.secret.unblock", /* GAP-072 */ "ropa.version", "ropa.retire", /* the policy approval window */ "policy.window.lengthen", /* SSO phases S4 and S5 */ "scim.token", "scim.mapping"];
 /** GAP-028/GAP-045 (Low batch 4b): the owner path from My Work is for an owner whose role cannot open the module; anyone who can open it
  *  updates the record there, with that module's rules. */

@@ -10,8 +10,8 @@ export const LAYOUT_KEY = "selvara.signin.layout";
 
 /** The release note beside the form. Null: the block is not shown. Product owns it; keep it to a title, one sentence and an internal page. */
 export const WHATS_NEW: { title: string; summary: string; href: string } | null = null;
-/** Footer links (Privacy Notice, Terms, Trust Center). Empty until Legal gives the published addresses: a link that leads nowhere is not shown. */
-export const LEGAL_LINKS: { label: string; href: string }[] = [];
+/** Footer links: the one list every outside page uses (lib/legalLinks.ts, BP-022). */
+export { LEGAL_LINKS } from "@/lib/legalLinks";
 
 export const TOUR = [
   { id: "controls", label: "Controls", line: "Map each control once and track it across your frameworks." },

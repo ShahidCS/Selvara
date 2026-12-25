@@ -1,6 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import { test, expect, type Page } from "@playwright/test";
-import { gotoModule, nextPush, openAs, switchTo } from "./helpers";
+import { gotoModule, nextPush, openAs, pickOption, switchTo } from "./helpers";
 
 /* Security fix F1-02 (demonstration): the company chooses what visitors of its Trust Center see. Showing the live control status needs a
    different admin or owner; documents under NDA are counted, never named, on the public view. One session for the four-eyes step, because
@@ -80,6 +80,11 @@ test("a customer viewer sees documents under NDA as a count and requests them wi
   const dlg = p.getByRole("dialog");
   await dlg.getByLabel(/^Your work email/).fill("lee.park@customer.example");
   await dlg.getByLabel(/^Reason/).fill("short");
+  await dlg.getByRole("button", { name: "Send request" }).click();
+  await expect(dlg.getByText("Enter your full name.")).toBeVisible(); // BP-038: who is asking is required
+  await dlg.getByLabel(/^Full name/).fill("Lee Park");
+  await dlg.getByLabel(/^Company/).fill("Customer Example Ltd");
+  await pickOption(p, /^Your relationship with the company/, "Customer");
   await dlg.getByRole("button", { name: "Send request" }).click();
   await expect(dlg.getByText("Give a reason of at least 10 characters.")).toBeVisible();
   await dlg.getByLabel(/^Reason/).fill("Vendor due diligence for our renewal");

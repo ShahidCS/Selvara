@@ -76,6 +76,8 @@ async function visitor(email: string) {
 }
 const oldRequest = (i: number) => ({ who: `someone${i}@other${i % 50}.example`, whoId: "", company: "Other", resource: "Documents under NDA", resourceId: "", reason: "Older request", at: "2026-01-01", atMs: clock - 100 * DAY + i, status: "Denied" });
 
+/** BP-038: what a visitor states about themselves with a request (synthetic). */
+const WHO = { name: "Bea Buyer", company: "Customer Test Ltd", relationship: "customer" };
 describe("paging phase 1b: Trust Center limits past the list's limit", () => {
   it("a member's 3 requests an hour and one pending request count requests past the first 5,000", async () => {
     const vera = await member("vera@acme.example", "viewer", "Vera Lind");
@@ -101,11 +103,11 @@ describe("paging phase 1b: Trust Center limits past the list's limit", () => {
     fill("trust-request", WS_LIST_LIMIT + 1, oldRequest);
     const vc = await visitor("reader@customer.example");
     for (let i = 1; i <= 3; i++) newest("trust-request", `TR-V${i}`, { ...oldRequest(i), who: "reader@customer.example", atMs: clock });
-    const r = await call("POST", "trust-public/acme-eu/requests", { reason: "Vendor due diligence for our audit" }, undefined, vc);
+    const r = await call("POST", "trust-public/acme-eu/requests", { reason: "Vendor due diligence for our audit", ...WHO }, undefined, vc);
     expect(r.status).toBe(429); expect(body<{ error: string }>(r).error).toMatch(/Too many requests/);
     for (let i = 1; i <= 10; i++) newest("trust-request", `TR-D${i}`, { ...oldRequest(i), who: `colleague${i}@customer.example`, atMs: clock - 2 * HOUR, status: "Pending" });
     const vc2 = await visitor("second@customer.example");
-    const r2 = await call("POST", "trust-public/acme-eu/requests", { reason: "Vendor due diligence for our audit" }, undefined, vc2);
+    const r2 = await call("POST", "trust-public/acme-eu/requests", { reason: "Vendor due diligence for our audit", ...WHO }, undefined, vc2);
     expect(r2.status).toBe(429); expect(body<{ error: string }>(r2).error).toMatch(/organisation has many requests/);
   });
   it("unsubscribes subscriber #5,001 by the token in their email", async () => {

@@ -29,3 +29,53 @@ export function visibleDocs<T extends { access: string }>(docs: T[], granted: (d
   const listed = docs.filter((d) => !isNdaDoc(d.access) || granted(d));
   return { listed, ndaHidden: docs.length - listed.length };
 }
+
+/* ---------- who asks for documents under NDA (BP-038) ---------- */
+/** How the person asking stands to the company. */
+export const RELATIONSHIPS = [{ id: "customer", label: "Customer" }, { id: "prospect", label: "Prospect" }, { id: "partner", label: "Partner" }, { id: "other", label: "Other" }] as const;
+export type Relationship = (typeof RELATIONSHIPS)[number]["id"];
+/** What a visitor says about themselves. Only the email address is checked (by a code); the rest is what they stated. */
+export interface StatedIdentity { name?: string; org?: string; relationship?: Relationship }
+export const NOT_GIVEN = "Not given";
+export const STATED_MAX = 120;
+/** A stated name or company as shown: "Not given" on a record from before it was asked for. */
+export const statedText = (v: unknown): string => (typeof v === "string" && v.trim() ? v : NOT_GIVEN);
+export const relationshipLabel = (v: unknown): string => RELATIONSHIPS.find((x) => x.id === v)?.label ?? NOT_GIVEN;
+/** The full name, company and relationship a request must carry, or why they are refused. */
+export function statedIdentity(b: { name?: unknown; company?: unknown; relationship?: unknown }): { error: string } | Required<StatedIdentity> {
+  const one = (v: unknown) => (typeof v === "string" ? v.replace(/[\p{Cc}\p{Cf}]/gu, " ").replace(/\s+/g, " ").trim() : "");
+  const name = one(b.name), org = one(b.company);
+  if (name.length < 2 || !/\p{L}/u.test(name)) return { error: "Enter your full name." };
+  if (org.length < 2 || !/[\p{L}\p{N}]/u.test(org)) return { error: "Enter your company's name." };
+  if (name.length > STATED_MAX || org.length > STATED_MAX) return { error: `Names can be at most ${STATED_MAX} characters.` };
+  const rel = RELATIONSHIPS.find((x) => x.id === b.relationship); if (!rel) return { error: "Choose your relationship with the company." };
+  return { name, org, relationship: rel.id };
+}
+
+/* ---------- the company's own privacy notice link (BP-022) ---------- */
+export const PRIVACY_URL_MAX = 300;
+/** The company's privacy notice address, checked: https only, a public host name, no sign-in details in it. "" removes the link. */
+export function privacyLink(v: unknown): { error: string } | { url: string } {
+  const raw = typeof v === "string" ? v.trim() : ""; if (!raw) return { url: "" };
+  const error = "Enter a full web address that starts with https://, such as https://example.com/privacy.";
+  if (raw.length > PRIVACY_URL_MAX) return { error: `The address can be at most ${PRIVACY_URL_MAX} characters.` };
+  if (/[\s\p{Cc}<>"'\\]/u.test(raw) || !/^https:\/\//i.test(raw)) return { error };
+  let u: URL; try { u = new URL(raw); } catch { return { error }; }
+  if (u.protocol !== "https:" || u.username || u.password || !/^[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z][a-z0-9-]+$/i.test(u.hostname)) return { error };
+  return { url: u.href };
+}
+/** What an older or damaged setting shows: the link only when it is still valid. */
+export const privacyHref = (v: unknown): string => { const r = privacyLink(v); return "url" in r ? r.url : ""; };
+
+/* ---------- a new version of the NDA (BP-035) ---------- */
+/** How far ahead an approved version may start. */
+export const NDA_START_MAX_DAYS = 365;
+/** The day a new version starts ("" or missing: when it is approved), as UTC midnight, or why it is refused. */
+export function ndaStart(v: unknown, now: number): { error: string } | { starts: number | null } {
+  if (v === undefined || v === null || v === "") return { starts: null };
+  const s = String(v); const ms = /^\d{4}-\d{2}-\d{2}$/.test(s) ? Date.parse(`${s}T00:00:00Z`) : NaN;
+  if (!Number.isFinite(ms) || new Date(ms).toISOString().slice(0, 10) !== s) return { error: "Choose a valid start date." };
+  if (ms <= now) return { error: "Choose a start date after today, or leave it empty to start when it is approved." };
+  if (ms > now + NDA_START_MAX_DAYS * 86_400_000) return { error: `Choose a start date within ${NDA_START_MAX_DAYS} days.` };
+  return { starts: ms };
+}

@@ -36,7 +36,7 @@ export default function TrustPublic({ L, manage, back }: { L: LayerApi; manage: 
   // production: the documents the server shows this person; the demonstration: public ones, and documents under NDA only counted
   const demoDocs = visibleDocs(DATA.trust.map((t) => ({ id: String(t.id ?? t.name), name: String(t.name), access: String(t.access), file: true, open: t.access === "Public" })), () => false);
   const docs = API_ON ? pub?.documents ?? [] : demoDocs.listed; const ndaCount = API_ON ? pub?.ndaCount ?? 0 : demoDocs.ndaHidden;
-  const requestNda = () => L.openModal("Request documents under NDA", <RequestAccessForm L={L} />);
+  const requestNda = () => L.openModal("Request documents under NDA", <RequestAccessForm L={L} privacyUrl={pub?.privacyUrl} />);
   // GAP-062: a member who subscribed stops the in-app notices themselves
   const unsubscribe = async () => { try { await svc.unsubscribeUpdates(); L.toast("Unsubscribed from Trust Center updates"); bumpData(); } catch (e) { L.toast(uiMessage(e), false); } };
   // phase 3c: the person reads the version in force, then accepts that version

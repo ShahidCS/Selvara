@@ -9,7 +9,8 @@
    - The audit log records the template and a masked address, never the message.
    - One exception to "a title, a sentence and a link": the signed audit checkpoint (LOG-05, checkpoint.ts) goes to the platform's own
      AUDIT_CHECKPOINT_EMAIL with the signed JSON in the body, so a copy is kept outside Selvara. It holds chain heads (company codes, entry
-     numbers, hashes), no record content and no personal data. */
+     numbers, hashes), no record content and no personal data.
+   - A second exception (BP-037): a person who accepts a Trust Center NDA gets a copy of the terms they accepted, to their own address. */
 import { createHash } from "node:crypto";
 import { httpsNet, type Net } from "./integrations/net";
 import type { Deps } from "./types";
@@ -64,6 +65,12 @@ export type Template =
   | { t: "vendor-collaborator"; company: string; vendor: string; link: string; due: string }
   | { t: "vendor-mfa-reset"; company: string }
   | { t: "trust-decided"; company: string; resource: string; approved: boolean; note: string; link: string }
+  /* BP-037: the signer's copy of the NDA they accepted: the wording, its version and hash, when, and the record's number. */
+  | { t: "trust-nda-copy"; company: string; version: number; at: string; sha256: string; ref: string; until: string; text: string }
+  /* BP-035: a new version of the NDA took effect and this viewer accepts it again. */
+  | { t: "trust-nda-new"; company: string; version: number; link: string }
+  /* BP-034: a viewer's access, or one document (`resource`), was taken back. Never the reason. */
+  | { t: "trust-access-removed"; company: string; resource: string; link: string }
   | { t: "trust-update"; company: string; title: string; link: string; unsubscribe: string }
   | { t: "invoice"; id: string; amount: string; due: string; link: string; resent: boolean }
   | { t: "help-question"; ref: string; company: string; subject: string; link: string }
@@ -104,6 +111,9 @@ function render(m: Template): { subject: string; lines: string[]; link: string; 
     case "vendor-clarify": return { subject: `${clip(m.company, 80)} asks for a clarification`, lines: [`${clip(m.company, 80)} asks for a clarification on the security questionnaire for ${clip(m.vendor, 80)}. The note is in the portal.`], link: m.link, button: "Open the questionnaire" };
     case "vendor-mfa-reset": return { subject: `${clip(m.company, 80)} reset your authenticator app for its vendor portal`, lines: [`Two admins of ${clip(m.company, 80)} reset the authenticator app you use for its vendor portal, and your open sessions there were ended.`, "The next time you open your questionnaire link, you set up an authenticator app again and get new recovery codes. If you did not ask for this, contact the company at once."], link: "", button: "" };
     case "trust-decided": return { subject: `${clip(m.company, 80)} Trust Center: ${clip(m.resource, 80)}`, lines: [m.approved ? `${clip(m.company, 80)} gave you access to ${clip(m.resource, 80)}. Confirm your email address on the Trust Center, accept the NDA, and open the document.` : `${clip(m.company, 80)} declined your request for ${clip(m.resource, 80)}.${m.note ? ` Their note: ${clip(m.note, 300)}` : ""}`], link: m.link, button: "Open the Trust Center" };
+    case "trust-nda-copy": return { subject: `Your copy of the NDA with ${clip(m.company, 80)}`, lines: [`You accepted version ${m.version} of the non-disclosure agreement of ${clip(m.company, 80)} on ${clip(m.at.slice(0, 16).replace("T", " "), 20)} UTC. It is valid until ${clip(m.until, 10)}.`, `Record ${clip(m.ref, 20)}. SHA-256 of the wording: ${clip(m.sha256, 64)}.`, "The terms you accepted:"], link: "", button: "", pre: m.text };
+    case "trust-nda-new": return { subject: `${clip(m.company, 80)}: a new version of the NDA`, lines: [`Version ${m.version} of the non-disclosure agreement of ${clip(m.company, 80)} is now in effect. Read and accept it to keep opening the documents shared with you.`], link: m.link, button: "Open the Trust Center" };
+    case "trust-access-removed": return { subject: `${clip(m.company, 80)} Trust Center: your access changed`, lines: [m.resource ? `${clip(m.company, 80)} no longer shares ${clip(m.resource, 160)} with you.` : `${clip(m.company, 80)} ended your access to its documents under NDA.`, "If you think this is a mistake, contact the company."], link: m.link, button: "Open the Trust Center" };
     case "trust-update": return { subject: `${clip(m.company, 80)} Trust Center update`, lines: [`${clip(m.company, 80)} published: ${clip(m.title, 160)}.`], link: m.link, button: "Open the Trust Center", foot: `You get these because you subscribed. Unsubscribe: ${m.unsubscribe}` };
     case "help-question": return { subject: `New support question ${m.ref} from ${clip(m.company, 80)}`, lines: [`${clip(m.company, 80)} asked: ${clip(m.subject, 160)}.`, "Read and answer it in the Admin Console support inbox. The question itself is not included in this email."], link: m.link, button: "Open the support inbox" };
     case "help-answered": return { subject: `Selvara support answered your question ${m.ref}`, lines: [`Selvara support answered your question "${clip(m.subject, 160)}".`, "Read the answer in Selvara, under Help, My questions."], link: m.link, button: "Read the answer" };

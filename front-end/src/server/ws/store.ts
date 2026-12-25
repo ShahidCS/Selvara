@@ -607,6 +607,10 @@ const withoutVersion = (data: object): object => {
   if (!data || typeof data !== "object" || Array.isArray(data) || (!("_v" in data) && !("_stamps" in data))) return data;
   const { _v, _stamps, ...rest } = data as Record<string, unknown>; void _v; void _stamps; return rest;
 };
+/** BP-037: kinds written once and never changed or removed by the server (the database refuses it too, 0050). Only the retention purge, a
+ *  company's deletion and a person's erasure touch them, inside the database. */
+const APPEND_ONLY = new Set(["trust-nda-acceptance"]);
+const writable = (kind: string) => { if (APPEND_ONLY.has(kind)) throw new WsRefused("This record is kept as it was written and cannot be changed.", 403); };
 export function versioned(t: WsTx): WsTx {
   const check = (id: string, version: number) => {
     const ex = t.actor.expect; if (!ex || ex.done || ex.id !== id) return;
@@ -627,7 +631,7 @@ export function versioned(t: WsTx): WsTx {
     exists: (kind, where) => t.exists(kind, where),
     count: (kind, where) => t.count(kind, where),
     insert: (kind, id, data) => t.insert(kind, id, withoutVersion(data)),
-    update: (kind, id, data, version) => { check(id, version); return t.update(kind, id, withoutVersion(data), version); },
-    remove: (kind, id, version) => { check(id, version); return t.remove(kind, id, version); },
+    update: (kind, id, data, version) => { writable(kind); check(id, version); return t.update(kind, id, withoutVersion(data), version); },
+    remove: (kind, id, version) => { writable(kind); check(id, version); return t.remove(kind, id, version); },
   };
 }

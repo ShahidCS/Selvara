@@ -177,6 +177,15 @@ export const EXPORT_DATASETS: Record<string, ExportDataset> = {
     search: (v) => `${v.name} ${v.cat} ${v.tier} ${v.status}`,
     filters: { cat: eq((v) => v.cat), status: eq((v) => v.status), tier: eq((v) => v.tier) },
   },
+  /* BP-037: who accepted the Trust Center's NDA (admins and owners only: the list's own route refuses anyone else) */
+  "nda-records": {
+    id: "nda-records", label: "Trust Center NDA records", module: "trust", stepUpDefault: true, list: "ws/trust/nda-records", rows: (b) => b?.records ?? [],
+    columns: [{ header: "Record", value: (x) => x.id }, { header: "Account", value: (x) => x.account }, { header: "Address", value: (x) => x.email }, { header: "Stated name", value: (x) => x.name },
+      { header: "Stated company", value: (x) => x.org }, { header: "NDA version", value: (x) => x.version }, { header: "SHA-256 of the wording", value: (x) => x.sha256 }, { header: "Accepted (UTC)", value: (x) => x.at },
+      { header: "Valid until", value: (x) => x.until }, { header: "Network address", value: (x) => x.ip }, { header: "Basis", value: (x) => x.basis }],
+    search: (x) => `${x.account} ${x.email} ${x.name} ${x.org}`,
+    filters: { account: eq((x) => x.accountId) },
+  },
   access: {
     id: "access", label: "Account inventory", module: "access", stepUpDefault: true, list: "ws/data/access", rows: (b) => b?.grants ?? [],
     columns: [{ header: "User", value: (a) => a.user }, { header: "System", value: (a) => a.system }, { header: "Level", value: (a) => a.level }, { header: "Granted", value: (a) => a.granted },

@@ -22,6 +22,7 @@ export const EXPORT_MODULES: readonly ExportModule[] = [
   /* phase 3c-1, group A */
   { id: "frameworks", label: "Frameworks" }, { id: "ai", label: "AI governance" }, { id: "questionnaires", label: "Questionnaires" },
   { id: "commitments", label: "Commitments" }, { id: "audits", label: "Audits" },
+  { id: "trust", label: "Trust Center NDA records" }, // BP-037; only admins and owners open the list behind it
   /* phase 3c-1, group B (company admins only open these modules) */
   { id: "integrations", label: "Integrations" }, { id: "api", label: "API keys and webhooks" }, { id: "assistant", label: "AI Assistant" },
   { id: "billingws", label: "Billing" }, { id: "approvals", label: "Four-eyes requests" },

@@ -14,7 +14,7 @@ import { once } from "./jobStamp";
 import type { Rec, WsTx } from "./ws/store";
 import type { Grant } from "./ws/people";
 import { adminSystems } from "./ws/access";
-import { settings as trustSettings, personAccess, type Account } from "./ws/trust";
+import { ndaUnsettled, settleNda, settings as trustSettings, personAccess, type Account } from "./ws/trust";
 import { live as auditLive, sweepAudits, type Audit } from "./ws/audits";
 import { OPEN_Q } from "./ws/vendors";
 import type { PortalQuestionnaire } from "./vendorportal";
@@ -127,6 +127,7 @@ export async function trustGrantExpiry(t: WsTx, c: ExpiryCtx): Promise<number> {
     if (key.startsWith("u:")) return t.notify(key.slice(2), text, "/ws/trust");
     c.after.push((d) => sendMail(d, email, { t: "access-ending", what: "trust", stage, company: page?.name || c.company, until: day(until), link: link(d.site.origin) }, { tenantId: c.tenantId, actor: "System", ip: "system" }).then(() => undefined));
   };
+  if (ndaUnsettled((await trustSettings(t)).data, t.now)) c.after.push((d) => settleNda(d, c.tenantId)); // BP-035: a new NDA version whose day has come
   const accounts: Rec<Account>[] = []; await t.scan<Account>("trust-account", {}, (b) => { accounts.push(...b); }, { batch: 1000 });
   for (const rec of accounts) {
     const a = rec.data; if (a.status !== "Active" || !Array.isArray(a.people)) continue; let changed = false;

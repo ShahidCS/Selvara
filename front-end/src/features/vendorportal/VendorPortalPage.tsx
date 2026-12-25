@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { LegalLinks } from "@/components/kit/LegalLinks";
 import { Icon, Stepper } from "@/components/ui";
 import { API_MODE } from "@/services/http";
 import * as svc from "@/features/vendorportal/services/vendorPortal";
@@ -161,6 +162,7 @@ function VendorPortalDemo() {
               <div style={{ fontSize: "var(--type-body-sm-size)", color: "var(--ink-2)" }}>Only this questionnaire and the files you upload. You cannot see {INVITE.customerName}&apos;s data, other vendors or your organisation&apos;s risk rating. Once submitted, your answers can&apos;t be changed without a new request.</div>
             </div>
             <SecurityPanel controls={CONTROLS} />
+            <LegalLinks />
           </aside>
         </div>
       </div>

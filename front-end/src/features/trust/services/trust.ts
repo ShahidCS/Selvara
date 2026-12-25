@@ -11,9 +11,9 @@ import { payloadStr, registerApprovalHandler } from "@/lib/approvalKit";
 import { assertNotSelf, assertRole, getActor, SodError } from "@/lib/sod";
 import { nowStamp } from "@/lib/format";
 import { clampText, isEmail } from "@/lib/security";
-import { ANSWER_LIB, TRUST, TRUST_FAQ, viewersOf } from "@/lib/trustData";
-import { isNdaDoc, NDA_DOCS, sectionLabel, type TrustSection } from "@/lib/trustSections";
-import { viaApi } from "@/services/http";
+import { ANSWER_LIB, TRUST, TRUST_FAQ, viewersOf, type TrustViewer } from "@/lib/trustData";
+import { isNdaDoc, NDA_DOCS, sectionLabel, statedIdentity, type TrustSection } from "@/lib/trustSections";
+import { apiFetch, viaApi } from "@/services/http";
 import { notifyDemo } from "@/lib/demoNotices";
 import { API_ON } from "@/lib/rbac";
 import { wsPost, wsUpload } from "@/services/ws";
@@ -113,9 +113,9 @@ export function approveRequest(id: string, docs: number[]) {
       const revoked = acc.status !== "Active";
       const people = revoked ? [] : viewersOf(acc);
       const me = people.find((p) => p.email === r.who);
-      if (me) me.access = [...new Set([...(me.access ?? []), ...names])]; else people.push({ email: r.who, nda: "Pending", access: names });
+      if (me) { me.access = [...new Set([...(me.access ?? []), ...names])]; if (r.stated) me.stated = r.stated; } else people.push({ email: r.who, nda: "Pending", access: names, stated: r.stated });
       acc.people = people; acc.viewers = people.map((p) => p.email); acc.access = [...new Set(people.flatMap((p) => p.access ?? []))]; acc.status = "Active";
-    } else TRUST.accounts.push({ company: r.company, domain: domainOf(r.who) || "—", nda: "Pending", viewers: [r.who], people: [{ email: r.who, nda: "Pending", access: names }], access: names, status: "Active" });
+    } else TRUST.accounts.push({ company: r.company, domain: domainOf(r.who) || "—", nda: "Pending", viewers: [r.who], people: [{ email: r.who, nda: "Pending", access: names, stated: r.stated }], access: names, status: "Active" });
     return { ...r, resource: names.join(", ") };
   }, async () => {
     const r = TRUST.requests.find((x) => x.id === id) ?? null;
@@ -142,6 +142,29 @@ export function revokeAccount(i: number, reason = "") {
     return a;
   }, () => wsPost<(typeof TRUST.accounts)[number] | null>(`/ws/trust/accounts/${enc(TRUST.accounts[i]?.id ?? "")}/revoke`, { reason }));
 }
+/** BP-034: revokes one viewer of an account at once, with a reason; colleagues keep theirs. The demonstration names a viewer by address. */
+export function revokeViewer(i: number, v: TrustViewer, reason: string) {
+  return viaApi<unknown>(() => {
+    const { acc, why } = demoViewer(i, v, reason); acc.people = viewersOf(acc).filter((p) => p.email !== v.email); syncAccount(acc);
+    wsLog("trust.viewer.revoked", `${acc.company}: ${v.email}; reason: ${why}`, "Policy");
+  }, () => wsPost(`/ws/trust/accounts/${enc(TRUST.accounts[i]?.id ?? "")}/viewers/revoke`, { viewer: v.key, reason }));
+}
+/** BP-034: takes one document (by its name on the account) back from one viewer at once, with a reason. */
+export function removeDocument(i: number, v: TrustViewer, name: string, reason: string) {
+  return viaApi<unknown>(() => {
+    const { acc, why } = demoViewer(i, v, reason); const people = viewersOf(acc); const p = people.find((x) => x.email === v.email)!;
+    if (!p.access!.includes(name)) throw new SodError("This document is not shared with this viewer.");
+    p.access = p.access!.filter((x) => x !== name); acc.people = people; syncAccount(acc);
+    wsLog("trust.viewer.document_removed", `${acc.company}: ${v.email} no longer has ${name}; now: ${p.access.join(", ") || "no documents"}; reason: ${why}`, "Policy");
+  }, () => wsPost(`/ws/trust/accounts/${enc(TRUST.accounts[i]?.id ?? "")}/viewers/documents/remove`, { viewer: v.key, resourceId: DATA.trust.find((t) => t.name === name)?.id, reason }));
+}
+function demoViewer(i: number, v: TrustViewer, reason: string) {
+  gate("changing a viewer's Trust Center access"); const acc = TRUST.accounts[i]; const why = clampText(reason, 300);
+  if (!acc || acc.status !== "Active" || !viewersOf(acc).some((p) => p.email === v.email)) throw new SodError("This viewer no longer has access.");
+  if (why.length < 10) throw new SodError("Give a reason of at least 10 characters.");
+  return { acc, why };
+}
+const syncAccount = (acc: (typeof TRUST.accounts)[number]) => { acc.viewers = acc.people!.map((p) => p.email); acc.access = [...new Set(acc.people!.flatMap((p) => p.access ?? []))]; };
 export function blockDomain(d: string) {
   return viaApi(() => { gate("blocking a domain"); if (!TRUST.blocked.includes(d)) TRUST.blocked.push(d); return d; }, () => wsPost<string>("/ws/trust/blocked-domains", { domain: d }));
 }
@@ -219,10 +242,12 @@ export const REQUEST_RATE = { windowMs: 3600_000, perEmail: 3, overall: 30, maxQ
 export const REQUEST_ACCESS_COPY = "You can send up to 3 requests per hour from one email address. Our security team reviews every request and will reply by email.";
 const HITS = new Map<string, number[]>();
 function rateOk(key: string, max: number, now: number): boolean { const arr = (HITS.get(key) || []).filter((t) => now - t < REQUEST_RATE.windowMs); HITS.set(key, arr); return arr.length < max; }
-/** A request for documents under NDA, naming none (their names are not shown before they are granted); a reason is required. */
-export function requestAccess(email: string, reason: string) {
+/** A request for documents under NDA, naming none (their names are not shown before they are granted); a reason is required, and in the
+ *  demonstration (where the visitor is not signed in) who is asking (BP-038). */
+export function requestAccess(email: string, reason: string, who: { name?: string; company?: string; relationship?: string } = {}) {
   return viaApi<{ queued: boolean }>(() => {
     const em = clampText(email, 254).toLowerCase(); if (!isEmail(em)) throw new SodError("Enter a valid email address.");
+    const stated = statedIdentity(who); if ("error" in stated) throw new SodError(stated.error);
     const why = clampText(reason, 300); if (why.length < 10) throw new SodError("Give a reason of at least 10 characters.");
     const now = Date.now();
     if (!rateOk("e:" + em, REQUEST_RATE.perEmail, now) || !rateOk("all", REQUEST_RATE.overall, now)) throw new SodError("Too many requests. Please wait an hour before trying again.");
@@ -230,7 +255,7 @@ export function requestAccess(email: string, reason: string) {
     if (TRUST.requests.length >= REQUEST_RATE.maxQueue || TRUST.requests.some((x) => x.who === em && x.resource === NDA_DOCS)) return { queued: false };
     const n = TRUST.requests.reduce((m, x) => Math.max(m, parseInt(String(x.id).replace(/\D/g, ""), 10) || 0), 0) + 1;
     const label = domainOf(em).split(".")[0] || "";
-    TRUST.requests.unshift({ id: "TR-" + n, who: em, company: label ? label.charAt(0).toUpperCase() + label.slice(1, 80) : "—", resource: NDA_DOCS, resourceId: "", reason: why, at: today() });
+    TRUST.requests.unshift({ id: "TR-" + n, who: em, company: label ? label.charAt(0).toUpperCase() + label.slice(1, 80) : "—", resource: NDA_DOCS, resourceId: "", reason: why, at: today(), stated });
     return { queued: true };
   }, () => wsPost<{ queued: boolean }>("/ws/trust/access-requests", { reason }));
 }
@@ -238,6 +263,11 @@ export function requestAccess(email: string, reason: string) {
 /* ---- production only: document files, links and the NDA (server/ws/trust.ts) ---- */
 export const uploadResourceFile = (i: number, file: File) => wsUpload<{ name: string }>(`/ws/trust/resources/${enc(DATA.trust[i]?.id ?? "")}/file`, file);
 /** Phase 3c: accepts the NDA version the person read (a newer one in force is refused, 409). */
-export const acceptNda = (version: number) => wsPost<{ ok: boolean }>("/ws/trust/nda", { version });
-/** Phase 3c: publishes a new version of the company's NDA (admins and owners); everyone accepts it again. */
-export const publishNda = (text: string) => wsPost<{ version: number }>("/ws/trust/nda-terms", { text });
+export const acceptNda = (version: number) => wsPost<{ ok: boolean; /** BP-037: a copy of the terms was emailed to them */ copied?: boolean }>("/ws/trust/nda", { version });
+/** BP-035: asks for a new version of the company's NDA (admins and owners); a different admin or owner approves it. */
+export const publishNda = (text: string, again: boolean, starts: string) => wsPost<{ version: number; pending: boolean }>("/ws/trust/nda-terms", { text, again, starts });
+/** BP-037: the lasting records of one account's NDA acceptances (admins and owners). */
+export interface NdaRecordRow { id: string; email: string; name: string; org: string; version: number; sha256: string; at: string; until: string; ip: string; basis: string }
+export const ndaRecords = (accountId: string) => apiFetch<{ records: NdaRecordRow[] }>(`/ws/trust/accounts/${enc(accountId)}/nda-records`);
+/** BP-022: the company's own privacy notice link, or "" to remove it (company admins). */
+export const setPrivacyLink = (url: string) => wsPost<{ url: string }>("/ws/trust/privacy-link", { url });

@@ -27,10 +27,18 @@
    - Granted documents are held per person (GAP-061): approving a request grants the chosen documents to the requester only; the account's
      `access` is only the union, for display. A viewer opens, and sees named, only the documents granted to them. Viewers already on an
      account when this rule came in keep what the account held then (recorded once, `trust.account.access.per_person`); nobody added
-     later receives it. */
+     later receives it.
+   - A request from the public page states a full name, a company and a relationship (BP-038); the approver sees them beside the verified
+     address, and they go with the viewer into the NDA record and the document stamp. Records from before show "Not given".
+   - Every acceptance of the NDA is also its own record (kind trust-nda-acceptance, BP-037), never changed or removed by a person: revoking,
+     expiry, a new approval or a new version leaves it as it was. Admins and owners read it on the account and export it (lib/exportDatasets.ts);
+     the signer is emailed the terms they accepted. The retention purge deletes it at the end of its period (0050).
+   - One viewer is revoked, or one document taken back from them, with a reason and at once (BP-034). Widening or extending stays a new request.
+   - A new version of the NDA is a four-eyes request (`trust.nda`, BP-035): it starts when approved or on its start date, and says whether
+     current viewers must accept again. Those who must are emailed when it takes effect (settleNda). */
 import { createHash, createHmac } from "node:crypto";
 import { DOMAIN_RE, isoDayOf, trustManageBlock, recordTitleBlock } from "@/lib/rulesWs";
-import { isNdaDoc, isTrustSection, NDA_DOCS, sectionLabel, sectionsOf, visibleDocs, type TrustSection, type TrustSections } from "@/lib/trustSections";
+import { isNdaDoc, isTrustSection, NDA_DOCS, ndaStart, NOT_GIVEN, privacyHref, privacyLink, sectionLabel, sectionsOf, visibleDocs, type StatedIdentity, type TrustSection, type TrustSections } from "@/lib/trustSections";
 import type { Deps } from "../types";
 import { approvalsView, err, invalid, membersOf, missing, namesOf, ok, refuse, str, sweepApprovals, txt, wsRoute, governanceIn, type WsHelpers } from "./common";
 import { settingOf, type Tier } from "@/lib/governance";
@@ -44,7 +52,7 @@ import { pendingOf, registerFourEyes } from "./foureyes";
 import type { Answer } from "./questionnaires";
 import { WsRefused, type Actor, type Rec, type WsTx } from "./store";
 import type { Vendor } from "./vendors";
-import { mailConfigured, sendMail } from "../mail";
+import { mailConfigured, maskEmail, sendMail } from "../mail";
 import { companyClosing, NOT_AVAILABLE } from "../closing";
 import { fileCan } from "@/lib/fileAccess";
 import type { FileSurfaceDef } from "../files/routes";
@@ -54,7 +62,9 @@ export interface Resource { id: string; name: string; access: "Public" | "On req
  *  and email only. `nda`: when and by whom this viewer accepted the NDA. */
 export interface Person { key: string; email: string; nda?: NdaAcceptance; /** GAP-061: the document ids granted to this person */ access?: string[];
   /** Phase 3a: when this person's grant ends (UTC ms; trust.grantDays from the latest approval). Missing on a grant from before: no end until
-   *  the scheduler (job 19) gives it one. */ until?: number; /** the warning email was sent for this `until` */ warnedFor?: number }
+   *  the scheduler (job 19) gives it one. */ until?: number; /** the warning email was sent for this `until` */ warnedFor?: number;
+  /** BP-038: what the person said about themselves in the approved request (missing on one from before). */ stated?: StatedIdentity;
+  /** BP-035: the NDA version they were emailed about, to accept again */ ndaTold?: number }
 /** Phase 3b: the file types a Regulated company's Trust Center documents may be (each is stamped when served). */
 export const STAMPABLE_EXT = ["pdf", "png", "jpg", "jpeg"];
 export const STAMPABLE_ONLY = "On the Regulated plan, Trust Center documents are PDF files or pictures, so every copy can be stamped for the person who opens it. Save it as a PDF and upload it again.";
@@ -74,10 +84,16 @@ export const liveAccess = (p: Person | undefined | null, now: number): string[] 
  *  `nda`/`ndaBy` are from before F1-02 and open nothing any more. */
 export interface Account { id: string; company: string; domain: string; nda: string; ndaBy?: string; viewers: string[]; people?: Person[]; access: string[]; status: "Active" | "Revoked"; revokeReason?: string }
 /** `resourceId` "" with `resource` "Documents under NDA": a request that names no document; `granted`: the document ids the approver chose. */
-export interface TrustRequest { id: string; who: string; whoId: string; company: string; resource: string; resourceId: string; reason: string; at: string; atMs: number; status: "Pending" | "Approved" | "Denied"; by?: string; byId?: string; note?: string; decidedAt?: string; granted?: string[] }
+export interface TrustRequest { id: string; who: string; whoId: string; company: string; resource: string; resourceId: string; reason: string; at: string; atMs: number; status: "Pending" | "Approved" | "Denied"; by?: string; byId?: string; note?: string; decidedAt?: string; granted?: string[];
+  /** BP-038: the full name, company and relationship the requester stated (public page); missing on a request from before; a member's has their account's name */ stated?: StatedIdentity }
 /** Phase 3c (review section 13.7): one version of the company's NDA. Version 0 is Selvara's standard wording, in force until the company
  *  publishes its own. Each version is kept (the record of what each person accepted). */
-export interface NdaVersion { version: number; text: string; sha256: string; at: string; atMs: number; by: string; byId: string }
+export interface NdaVersion { version: number; text: string; sha256: string; at: string; atMs: number; by: string; byId: string;
+  /** BP-035: who approved it (missing on a version from before, published by one person). */ approvedBy?: string;
+  /** BP-035: current viewers need not accept this version: an acceptance of the version before it still opens documents until it lapses.
+   *  Missing: everyone accepts again. */ keep?: boolean }
+/** The version in force, and the oldest version whose acceptance still opens documents (`since`). */
+export type NdaInForce = NdaVersion & { since: number };
 /** One person's acceptance: the version and the SHA-256 of the wording they accepted, and when it lapses (trust.ndaMonths). An acceptance
  *  from before phase 3c has neither: it is of version 0 and lapses 12 months after its day. */
 export interface NdaAcceptance { at: string; by: string; version?: number; sha256?: string; atMs?: number; until?: number }
@@ -93,21 +109,30 @@ export const STANDARD_NDA = [
 export const NDA_TEXT_MIN = 200, NDA_TEXT_MAX = 20_000, NDA_VERSIONS_MAX = 100;
 const sha = (v: string) => createHash("sha256").update(v).digest("hex");
 const STANDARD: NdaVersion = { version: 0, text: STANDARD_NDA, sha256: sha(STANDARD_NDA), at: "", atMs: 0, by: "Selvara", byId: "" };
-/** The NDA in force: the company's latest version, else the standard wording. */
-export const ndaCurrent = (s: Pick<Settings, "nda">): NdaVersion => (Array.isArray(s.nda) && s.nda.length ? s.nda[s.nda.length - 1] : STANDARD);
+/** The company's versions that have taken effect by `now`, oldest first: an approved version whose start date has come counts from that
+ *  moment, even before settleNda has moved it. */
+const ndaVersions = (s: Pick<Settings, "nda" | "ndaNext">, now: number): NdaVersion[] => [...(Array.isArray(s.nda) ? s.nda : []), ...(s.ndaNext && s.ndaNext.startsMs <= now ? [s.ndaNext] : [])];
+/** The NDA in force: the company's latest version that has started, else the standard wording. */
+export function ndaCurrent(s: Pick<Settings, "nda" | "ndaNext">, now: number): NdaInForce {
+  const all = ndaVersions(s, now); if (!all.length) return { ...STANDARD, since: 0 };
+  let i = all.length - 1; while (i >= 0 && all[i].keep === true) i--;
+  return { ...all[all.length - 1], since: i >= 0 ? all[i].version : 0 };
+}
 export type NdaState = "accepted" | "pending" | "expired" | "new-version";
 const LEGACY_NDA_MS = 365 * DAY_MS;
-/** Whether this person's acceptance opens documents now: of the version in force and not lapsed. Deny by default. */
-export function ndaState(p: Person | undefined | null, current: number, now: number): NdaState {
+type InForce = Pick<NdaInForce, "version" | "since">;
+/** Whether this person's acceptance opens documents now: of the version in force (or an earlier one it keeps valid) and not lapsed. Deny by
+ *  default. */
+export function ndaState(p: Person | undefined | null, cur: InForce, now: number): NdaState {
   const n = p?.nda; if (!n) return "pending";
-  if ((n.version ?? 0) !== current) return "new-version";
+  const v = n.version ?? 0; if (!(v >= cur.since && v <= cur.version)) return "new-version";
   const until = n.until ?? (Date.parse(n.at) + LEGACY_NDA_MS || 0);
   return until > now ? "accepted" : "expired";
 }
-export const ndaOk = (p: Person | undefined | null, current: number, now: number) => ndaState(p, current, now) === "accepted";
+export const ndaOk = (p: Person | undefined | null, cur: InForce, now: number) => ndaState(p, cur, now) === "accepted";
 /** How the NDA reads for a person: "Accepted ..." only when it opens documents (callers test that prefix). */
-export function ndaLabel(p: Person | undefined | null, current: number, now: number): string {
-  const st = ndaState(p, current, now); const n = p?.nda;
+export function ndaLabel(p: Person | undefined | null, cur: InForce, now: number): string {
+  const st = ndaState(p, cur, now); const n = p?.nda;
   if (st === "accepted") return `Accepted ${n!.at} (version ${n!.version ?? 0}${n!.until ? `, until ${isoDayOf(n!.until)}` : ""})`;
   return st === "expired" ? "Expired, to accept again" : st === "new-version" ? "New version, to accept again" : "Pending";
 }
@@ -115,15 +140,33 @@ export function ndaLabel(p: Person | undefined | null, current: number, now: num
 export function ndaUntil(now: number, months: number): number { const x = new Date(now); x.setUTCMonth(x.getUTCMonth() + months); return x.getTime(); }
 /** Records this person's acceptance of the version in force. `version` is the version they read: a different one is refused (409), so
  *  nobody accepts wording they were not shown. A valid acceptance of the same version is refused too. */
-export function acceptNda(p: Person, cur: NdaVersion, version: unknown, now: number, months: number, by: string): { refused?: string; status?: number } {
+export function acceptNda(p: Person, cur: NdaInForce, version: unknown, now: number, months: number, by: string): { refused?: string; status?: number } {
   if (Number(version) !== cur.version || !Number.isInteger(Number(version))) return { refused: "The NDA changed since you opened the page. Read the current version, then accept it.", status: 409 };
-  if (ndaOk(p, cur.version, now)) return { refused: "You already accepted the NDA.", status: 400 };
+  if (ndaOk(p, cur, now)) return { refused: "You already accepted the NDA.", status: 400 };
   p.nda = { at: isoDayOf(now), by, version: cur.version, sha256: cur.sha256, atMs: now, until: ndaUntil(now, months) };
   return {};
 }
-export interface Settings { /** phase 3c: the company's NDA versions, oldest first */ nda?: NdaVersion[]; chatbot: boolean; blocked: { domain: string; by: string; at: string }[]; unblocked: Record<string, string>; publicPage?: { on: boolean; name: string; ref: string; since: string; by: string }; sections?: Partial<TrustSections> }
+/** BP-037: one acceptance of the NDA, kept as its own record. Written once and never changed: the store and the database refuse it
+ *  (store.ts APPEND_ONLY, 0050). `account`: the account's label; `name`, `org`: as stated ("" when they were never asked). */
+export interface NdaRecord { id: string; accountId: string; account: string; who: "member" | "visitor"; userId: string; email: string; name: string; org: string; version: number; sha256: string; at: string; atMs: number; until: number; ip: string; basis: string }
+export const NDA_RECORD = "trust-nda-acceptance";
+const BASIS = { member: "Signed in to Selvara as a member", visitor: "Email address confirmed with a one-time code" };
+/** Writes the lasting record of an acceptance that acceptNda just made. */
+export async function recordNda(t: WsTx, m: { acct: Account; person: Person }, cur: NdaInForce, who: { email: string; name: string; userId?: string }): Promise<NdaRecord> {
+  const id = `NA-${await t.next(NDA_RECORD, 0)}`; const how = who.userId ? "member" : "visitor";
+  const rec: NdaRecord = { id, accountId: m.acct.id, account: m.acct.company, who: how, userId: who.userId ?? "", email: who.email, name: who.name, org: m.person.stated?.org ?? "",
+    version: cur.version, sha256: cur.sha256, at: new Date(t.now).toISOString(), atMs: t.now, until: m.person.nda!.until!, ip: t.actor.ip ?? "", basis: BASIS[how] };
+  await t.insert(NDA_RECORD, id, rec); return rec;
+}
+/** The signer's copy of the terms they accepted (after the acceptance committed); false when it could not be sent. */
+export const sendNdaCopy = async (d: Deps, company: string, rec: NdaRecord, text: string, log: { tenantId: string; actor: string; ip: string }) =>
+  (await sendMail(d, rec.email, { t: "trust-nda-copy", company, version: rec.version, at: rec.at, sha256: rec.sha256, ref: rec.id, until: isoDayOf(rec.until), text }, log)).sent;
+export interface Settings { /** phase 3c: the company's NDA versions, oldest first */ nda?: NdaVersion[];
+  /** BP-035: an approved version that starts later (an earlier server reads only `nda`, so it never starts one early) */ ndaNext?: NdaVersion & { startsMs: number };
+  /** BP-035: viewers still have to be emailed about the version in force (settleNda) */ ndaTell?: boolean;
+  /** BP-022: the company's own privacy notice (https), shown beside the request form */ privacyUrl?: string; chatbot: boolean; blocked: { domain: string; by: string; at: string }[]; unblocked: Record<string, string>; publicPage?: { on: boolean; name: string; ref: string; since: string; by: string }; sections?: Partial<TrustSections> }
 export interface Chat { id: string; at: string; atMs: number; who: string; whoId: string; q: string; a: string; answered: boolean }
-export const TRUST_KINDS = ["trust.publish", "trust.public-page", "trust.section-controls"];
+export const TRUST_KINDS = ["trust.publish", "trust.public-page", "trust.section-controls", "trust.nda"];
 export const NEEDS_PERSON = "Thanks — this one needs a person. Your question was passed to the security team, who will reply to you.";
 export const domainOf = (email: string) => String(email).trim().toLowerCase().split("@").pop() || "";
 export const labelOf = (email: string) => { const l = domainOf(email).split(".")[0] || ""; return l ? l.charAt(0).toUpperCase() + l.slice(1, 80) : "—"; };
@@ -202,7 +245,7 @@ export async function pageView(d: Deps, t: WsTx, key: string | null) {
   const s = (await settings(t)).data; const sec = sectionsOf(s.sections);
   const docs = (await t.list<Resource>("trust-resource")).map((x) => x.data);
   const mine = key ? accountFor(await accountsOf(d, t), key) : null; const granted = new Set(liveAccess(mine?.person, t.now)); // GAP-061: this viewer's own; phase 3a: until it ends
-  const cur = ndaCurrent(s); const ndaIn = ndaOk(mine?.person, cur.version, t.now); // phase 3c: of the version in force, not lapsed
+  const cur = ndaCurrent(s, t.now); const ndaIn = ndaOk(mine?.person, cur, t.now); // phase 3c: of the version in force, not lapsed
   const view: PageView = { chatbot: s.chatbot };
   if (sec.faq) view.faq = (await t.list<Answer>("answer")).map((x) => x.data).filter((x) => x.verified).map((x) => ({ q: x.q, a: x.a }));
   if (sec.subprocessors) view.subprocessors = (await t.list<Vendor>("vendor")).map((x) => x.data).filter((v) => v.data && v.gate === "Approved").map((v) => ({ name: v.name, purpose: v.cat }));
@@ -226,8 +269,8 @@ export async function pageView(d: Deps, t: WsTx, key: string | null) {
     return doc && (!isNdaDoc(doc.access) || granted.has(doc.id)) ? doc.name : NDA_DOCS;
   };
   // phase 3c: the wording a viewer accepts (shown with its version, so an acceptance names what was read)
-  const nda = { version: cur.version, text: cur.text, state: ndaState(mine?.person, cur.version, t.now), label: ndaLabel(mine?.person, cur.version, t.now) };
-  return { view, sections: sec, mine, granted: [...granted].map(nameOf).filter(Boolean), requestLabel, docs, nda };
+  const nda = { version: cur.version, text: cur.text, state: ndaState(mine?.person, cur, t.now), label: ndaLabel(mine?.person, cur, t.now) };
+  return { view, privacyUrl: privacyHref(s.privacyUrl), sections: sec, mine, granted: [...granted].map(nameOf).filter(Boolean), requestLabel, docs, nda };
 }
 /** Which documents an approval grants: those the approver chose (each must be a document under NDA), or the one an older request named. */
 async function grantOf(t: WsTx, q: TrustRequest, chosen: unknown): Promise<{ ids: string[]; names: string[] }> {
@@ -271,6 +314,74 @@ registerFourEyes("trust.section-controls", { mod: "trust", apply: async (_d, t, 
   await t.audit("trust.section.changed", `${sectionLabel("controls")} → shown (approved by ${by}; requested by ${a.requestedByName})`, "Policy");
 } });
 
+/* ----- a new version of the NDA (BP-035) ----- */
+const NDA_KIND = "trust.nda";
+/** What a request for new wording carries: `base` is the version it was written against; `starts` the day it starts, or null (on approval). */
+interface NdaAsk { base: number; text: string; sha256: string; again: boolean; starts: string | null }
+/** Moves an approved version whose start date has come into the list of versions, once. The caller's `rec` follows. */
+async function startNda(t: WsTx, rec: Rec<Settings>) {
+  const s = rec.data; const next = s.ndaNext; if (!next || next.startsMs > t.now) return;
+  const { startsMs, ...v } = next; const prev = (s.nda ?? []).at(-1)?.version ?? 0;
+  s.nda = [...(s.nda ?? []), { ...v, at: isoDayOf(startsMs), atMs: startsMs }]; delete s.ndaNext; if (!v.keep) s.ndaTell = true;
+  await t.update("trust-settings", rec.id, s, rec.version); rec.version += 1;
+  await t.audit("trust.nda.version.published", `version ${v.version} (sha256 ${v.sha256.slice(0, 16)}) started on ${isoDayOf(startsMs)}, approved by ${v.approvedBy}; ${ndaEffect(v, prev)}`, "Policy", true);
+  await history(t, `NDA version ${v.version} published`);
+}
+const ndaEffect = (v: Pick<NdaVersion, "keep">, prev: number) => (v.keep ? `acceptances of version ${prev} stay valid until they lapse` : `acceptances of version ${prev} no longer open documents`);
+registerFourEyes(NDA_KIND, { mod: "trust", apply: async (_d, t, a, by) => {
+  const rec = await settings(t); await startNda(t, rec);
+  const s = rec.data; const cur = ndaCurrent(s, t.now); const p = a.payload as unknown as NdaAsk;
+  if (cur.version !== p.base || sha(p.text) !== p.sha256) refuse("The NDA changed after this request was raised. Reject this request and ask for the new wording again.");
+  const v: NdaVersion = { version: cur.version + 1, text: p.text, sha256: p.sha256, at: isoDayOf(t.now), atMs: t.now, by: a.requestedByName, byId: a.requestedBy, approvedBy: by, ...(p.again === false ? { keep: true } : {}) };
+  const startsMs = p.starts ? Date.parse(`${p.starts}T00:00:00Z`) : 0; const later = startsMs > t.now;
+  const note = `version ${v.version} (sha256 ${v.sha256.slice(0, 16)}), requested by ${a.requestedByName}, approved by ${by}`;
+  const replaced = s.ndaNext ? `; replaces the one that was to start on ${isoDayOf(s.ndaNext.startsMs)}` : "";
+  if (later) s.ndaNext = { ...v, startsMs }; else { delete s.ndaNext; s.nda = [...(s.nda ?? []), v]; if (!v.keep) s.ndaTell = true; }
+  await t.update("trust-settings", rec.id, s, rec.version);
+  await t.audit(later ? "trust.nda.version.scheduled" : "trust.nda.version.published", `${note}${later ? `, starts on ${p.starts}` : ""}; ${ndaEffect(v, cur.version)}${replaced}`, "Policy");
+  await history(t, later ? `NDA version ${v.version} approved, starts on ${p.starts}` : `NDA version ${v.version} published`);
+  return later ? undefined : () => settleNda(_d, t.actor.tenantId);
+} });
+/** Viewers told in one unit of work, and how long one call goes on (the next admin visit or the daily job continues). */
+const NDA_TELL_BATCH = 50, NDA_TELL_MS = 10_000;
+export const ndaUnsettled = (s: Pick<Settings, "ndaNext" | "ndaTell">, now: number) => !!s.ndaTell || (!!s.ndaNext && s.ndaNext.startsMs <= now);
+/** Starts an approved version whose day has come, and emails the viewers who must accept it again: those with documents now whose acceptance
+ *  it ended, each once per version. Each viewer is marked in the unit of work before their email leaves, so nobody is told twice. */
+export async function settleNda(d: Deps, tenantId: string) {
+  const start = Date.now(); const sys: Actor = { id: "", name: "System", role: "viewer", tenantId, ip: "system" };
+  for (;;) {
+    const out = await d.ws.tx({ ...sys }, d.now(), async (t) => {
+      const rec = await t.get<Settings>("trust-settings", "settings"); if (!rec || !ndaUnsettled(rec.data, t.now)) return null;
+      await startNda(t, rec); if (!rec.data.ndaTell) return null;
+      const cur = ndaCurrent(rec.data, t.now); const to: { email: string; key: string }[] = [];
+      const accs: Rec<Account>[] = []; await t.scan<Account>("trust-account", {}, (b) => { accs.push(...b.filter((x) => x.data.status === "Active" && Array.isArray(x.data.people))); }, { batch: 1000 });
+      for (const acc of accs) {
+        if (to.length >= NDA_TELL_BATCH) break; let changed = false;
+        for (const p of acc.data.people!) if (liveAccess(p, t.now).length && p.ndaTold !== cur.version && ndaState(p, cur, t.now) === "new-version") { p.ndaTold = cur.version; changed = true; to.push({ email: p.email, key: p.key }); }
+        if (changed) await t.update("trust-account", acc.id, acc.data, acc.version);
+      }
+      if (to.length < NDA_TELL_BATCH) { delete rec.data.ndaTell; await t.update("trust-settings", rec.id, rec.data, rec.version); }
+      for (const p of to) if (p.key.startsWith("u:")) await t.notify(p.key.slice(2), `The Trust Center's NDA has a new version (${cur.version}). Read and accept it to keep opening your documents.`, "/ws/trust");
+      return { to, version: cur.version, page: rec.data.publicPage, more: !!rec.data.ndaTell };
+    });
+    if (!out) return;
+    const company = out.page?.name || "A company you work with";
+    for (let i = 0; i < out.to.length; i += 5) await Promise.all(out.to.slice(i, i + 5).map((p) =>
+      sendMail(d, p.email, { t: "trust-nda-new", company, version: out.version, link: viewerLink(d, p.key, out.page) }, { tenantId, actor: "System", ip: "system" }).catch(() => undefined)));
+    if (!out.more || Date.now() - start > NDA_TELL_MS) return;
+  }
+}
+/** Where a viewer opens the Trust Center: the workspace for a member, the public page for a visitor ("" while it is off). */
+const viewerLink = (d: Deps, key: string, page: Settings["publicPage"]) => (key.startsWith("u:") ? `${d.site.origin}/ws/trust` : page?.on ? `${d.site.origin}/trust/${page.ref}` : "");
+
+/* ----- ending one visitor's sessions (BP-034) ----- */
+const SIGNED_OUT_MS = 8 * 3600_000; // a visitor session lasts at most 8 hours (server/visitor.ts)
+/** Ends the visitor sessions of one viewer that exist now; they may confirm their address again. */
+const signOutVisitor = (d: Deps, tenantId: string, key: string) => d.store.kvSet("trust-signed-out", `${tenantId}|${key}`, d.now(), SIGNED_OUT_MS);
+export async function visitorSignedOut(d: Deps, tenantId: string, email: string, created: number) {
+  const at = await d.store.kvGet<number>("trust-signed-out", `${tenantId}|${visitorKey(d, email)}`); return !!at && created <= at;
+}
+
 export function trustRoutes(h: WsHelpers) {
   const tx = <T,>(d: Deps, c: { actor: Actor }, w: (t: WsTx) => Promise<T>) => d.ws.tx(c.actor, d.now(), w);
   /** `company`: the company (name and code) is read before the unit of work (connGuard.ts) and passed in as `co`. */
@@ -294,13 +405,14 @@ export function trustRoutes(h: WsHelpers) {
     return {
       company, ...view, ...(view.subprocessors ? { subprocessors: view.subprocessors.map((x) => ({ ...x, region: "—" })) } : {}),
       account: pv.mine ? { company: pv.mine.acct.company, nda: pv.nda.label, access: pv.granted } : null,
-      ndaTerms: { version: pv.nda.version, text: pv.nda.text },
+      ndaTerms: { version: pv.nda.version, text: pv.nda.text }, privacyUrl: pv.privacyUrl,
       myRequests: preview ? [] : (await t.list<TrustRequest>("trust-request")).map((x) => x.data).filter((x) => x.whoId === a.id).map((x) => ({ resource: pv.requestLabel(x), status: x.status, at: x.at })),
       subscribed: !!(await t.get("trust-sub", a.id)),
     };
   }
   const data = wsRoute(h, "trust", async (d, _r, c) => {
     if (!trustManageBlock(c.actor.role)) await (await import("../trustpublic")).drainOutbox(d, c.actor.tenantId, 5_000).catch(() => undefined); // update emails still waiting
+    if (!trustManageBlock(c.actor.role)) await settleNda(d, c.actor.tenantId).catch(() => undefined); // BP-035: a version whose day has come
     return dataOf(d, c);
   });
   const dataOf = async (d: Deps, c: { actor: Actor }) => {
@@ -314,28 +426,32 @@ export function trustRoutes(h: WsHelpers) {
     const pub = await publicView(d, t, c.actor, company);
     // a member outside administration gets only the documents the page shows them (none when the company does not publish documents)
     if (trustManageBlock(c.actor.role)) { const seen = new Set((pub.documents ?? []).map((x) => x.id)); return { resources: resources.filter((x) => seen.has(x.id)).map((x) => ({ id: x.id, name: x.name, access: x.access, status: x.status, file: x.file ? { name: x.file.name } : undefined })), public: pub, filesConfigured: false }; }
-    const s = (await settings(t)).data; const cur = ndaCurrent(s);
+    const s = (await settings(t)).data; const cur = ndaCurrent(s, t.now); const ndaAsk = pending.find((a) => a.kind === NDA_KIND);
     const reqs = (await t.list<TrustRequest>("trust-request")).map((x) => x.data);
     const nameOf = (id: string) => resources.find((x) => x.id === id)?.name ?? "";
     const grantText = (q: TrustRequest) => (q.granted?.length ? `${q.resource}: ${q.granted.map(nameOf).filter(Boolean).join(", ")}` : q.resource);
     return {
       resources, public: pub, filesConfigured: d.files.configured, uploadMax: uploadLimitBytes(await uploadLimitMb(t)),
       accounts: (await accountsOf(d, t)).map(({ data: a }) => {
-        const people = (a.people ?? []).map((p) => ({ email: p.email, nda: ndaLabel(p, cur.version, t.now), access: personAccess(p).map(nameOf).filter(Boolean), ...(p.until !== undefined ? { until: isoDayOf(p.until) } : {}) })); const n = people.filter((p) => p.nda.startsWith("Accepted")).length;
+        const people = (a.people ?? []).map((p) => ({ key: p.key, email: p.email, ...(p.stated ? { stated: p.stated } : {}), nda: ndaLabel(p, cur, t.now), access: personAccess(p).map(nameOf).filter(Boolean), ...(p.until !== undefined ? { until: isoDayOf(p.until) } : {}) })); const n = people.filter((p) => p.nda.startsWith("Accepted")).length;
         return { id: a.id, company: a.company, domain: a.domain, status: a.status, revokeReason: a.revokeReason, viewers: people.map((p) => p.email), people,
           nda: n ? `Accepted by ${n} of ${people.length}` : "Pending", access: a.access.map(nameOf).filter(Boolean), accessIds: a.access };
       }),
       requests: reqs.filter((x) => x.status === "Pending").reverse(),
       decisions: reqs.filter((x) => x.status !== "Pending").reverse().map((x) => ({ at: x.decidedAt ?? x.at, who: x.who, resource: grantText(x), decision: x.status, by: x.by ?? "", note: x.note ?? "" })),
       blocked: s.blocked.map((b) => b.domain), chatbot: s.chatbot,
-      nda: { version: cur.version, text: cur.text, sha256: cur.sha256, at: cur.at, by: cur.by, versions: (s.nda ?? []).map((x) => ({ version: x.version, at: x.at, by: x.by, sha256: x.sha256 })).reverse() },
+      nda: { version: cur.version, text: cur.text, sha256: cur.sha256, at: cur.at, by: cur.by, approvedBy: cur.approvedBy ?? "",
+        next: s.ndaNext && s.ndaNext.startsMs > t.now ? { version: s.ndaNext.version, starts: isoDayOf(s.ndaNext.startsMs), again: !s.ndaNext.keep, approvedBy: s.ndaNext.approvedBy ?? "" } : null, pending: ndaAsk?.id ?? null,
+        versions: ndaVersions(s, t.now).map((x) => ({ version: x.version, at: x.at, by: x.by, sha256: x.sha256 })).reverse() },
       publicPage: { on: !!s.publicPage?.on, ref: s.publicPage?.ref ?? "", since: s.publicPage?.since ?? "", by: s.publicPage?.by ?? "", pending: pending.find((a) => a.kind === "trust.public-page")?.id ?? null, mail: mailConfigured(d) },
+      privacyUrl: privacyHref(s.privacyUrl),
       sections: sectionsOf(s.sections), sectionsPending: pending.find((a) => a.kind === "trust.section-controls")?.id ?? null,
       chats: (await t.list<Chat>("trust-chat")).map((x) => x.data).reverse().slice(0, 200).map((x) => ({ at: x.at, who: x.who, q: x.q, a: x.a })),
       subscribers: (await t.list("trust-sub")).length,
       activity: (await t.list<{ at: string; who: string; what: string }>("trust-activity")).map((x) => x.data).reverse().slice(0, 50),
       modeHist: (await t.list<{ at: string; who: string; change: string }>("trust-history")).map((x) => x.data).reverse().slice(0, 50),
-      approvals: await approvalsView(t, TRUST_KINDS, names),
+      // the wording of a decided NDA request is not sent again (up to 20,000 characters each); a pending one is, for the person deciding
+      approvals: (await approvalsView(t, TRUST_KINDS, names)).map((a) => (a.kind === NDA_KIND && a.status !== "Pending" ? { ...a, payload: { ...a.payload, text: "" } } : a)),
     };
     }));
   };
@@ -369,11 +485,11 @@ export function trustRoutes(h: WsHelpers) {
         // GAP-061: the chosen documents go to the requester only; nobody else on the account receives them
         const p = people.find((x) => x.key === key);
         // phase 3a: an approval (re)starts this person's period (trust.grantDays); what they held before ends with it
-        if (p) { fresh = !p.nda; p.email = q.who; p.access = [...new Set([...liveAccess(p, t.now), ...grant.ids])]; p.until = until; delete p.warnedFor; } else people.push({ key, email: q.who, access: [...grant.ids], until });
+        if (p) { fresh = !p.nda; p.email = q.who; p.access = [...new Set([...liveAccess(p, t.now), ...grant.ids])]; p.until = until; delete p.warnedFor; if (q.stated) p.stated = q.stated; } else people.push({ key, email: q.who, access: [...grant.ids], until, ...(q.stated ? { stated: q.stated } : {}) });
         a.people = people; a.access = [...new Set(people.flatMap(personAccess))]; a.viewers = people.map((x) => x.email); await t.update("trust-account", acc.id, a, acc.version);
       } else {
         const id = `TA-${await t.next("trust-account", 0)}`;
-        await t.insert("trust-account", id, { id, company: q.company, domain: domainOf(q.who), nda: "Pending", viewers: [q.who], people: [{ key, email: q.who, access: [...grant.ids], until }], access: grant.ids, status: "Active" } satisfies Account);
+        await t.insert("trust-account", id, { id, company: q.company, domain: domainOf(q.who), nda: "Pending", viewers: [q.who], people: [{ key, email: q.who, access: [...grant.ids], until, ...(q.stated ? { stated: q.stated } : {}) }], access: grant.ids, status: "Active" } satisfies Account);
       }
       const names = grant.names.join(", ");
       await t.audit("trust.access.approved", `${q.id}: ${q.company} → ${names}, granted to the requester only, until ${isoDayOf(until)}`, "Policy");
@@ -408,6 +524,70 @@ export function trustRoutes(h: WsHelpers) {
     a.status = "Revoked"; a.viewers = []; a.people = []; a.access = []; a.revokeReason = reason; await t.update("trust-account", rec.id, a, rec.version);
     await t.audit("trust.account.revoked", `${a.company}; reason: ${reason}`, "Policy");
     return a;
+  });
+  /** BP-034: one viewer of an active account, by their key, and the reason (at least 10 characters). */
+  async function viewerIn(t: WsTx, b: Record<string, unknown>, p: string[]) {
+    const rec = (await t.get<Account>("trust-account", str(p[3], 20))) ?? missing("Account"); const a = rec.data;
+    if (a.status !== "Active") invalid("Access is already revoked.");
+    const key = str(b.viewer, 80); const person = (a.people ?? []).find((x) => x.key === key) ?? missing("Viewer");
+    const reason = txt(b.reason, 300); if (reason.length < 10) invalid("Give a reason of at least 10 characters.");
+    return { rec, a, person, reason };
+  }
+  const saveViewers = async (t: WsTx, rec: Rec<Account>) => {
+    const a = rec.data; a.viewers = a.people!.map((x) => x.email); a.access = [...new Set(a.people!.flatMap(personAccess))]; await t.update("trust-account", rec.id, a, rec.version);
+  };
+  const docNames = async (t: WsTx, ids: string[]) => { const m = await t.getMany<Resource>("trust-resource", ids); return m.map((x) => x.data.name).join(", ") || "no documents"; };
+  /** BP-034: revokes one viewer at once: their documents, their place on the account and their visitor sessions. Colleagues keep theirs, and
+   *  the record of their NDA acceptance stays. */
+  const revokeViewer = wsRoute(h, "trust", async (d, r, c) => {
+    refuse(trustManageBlock(c.actor.role));
+    const out = await tx(d, c, async (t) => {
+      await accountsOf(d, t); // records from before get their people first
+      const { rec, a, person, reason } = await viewerIn(t, r.body, r.path);
+      const held = await docNames(t, personAccess(person)); a.people = a.people!.filter((x) => x !== person); await saveViewers(t, rec);
+      await t.audit("trust.viewer.revoked", `${a.company}: ${maskEmail(person.email)} (had ${held}); reason: ${reason}`, "Policy");
+      if (person.key.startsWith("u:")) await t.notify(person.key.slice(2), "Your access to the Trust Center's documents under NDA was ended.", "/ws/trust");
+      return { person, page: (await settings(t)).data.publicPage };
+    });
+    if (out.person.key.startsWith("e:")) await signOutVisitor(d, c.actor.tenantId, out.person.key);
+    await tellRemoved(d, out, "", { tenantId: c.actor.tenantId, actor: c.actor.name, ip: r.ip });
+    return ok({ ok: true });
+  });
+  /** BP-034: takes one document back from one viewer at once; they keep the others. */
+  const removeDocument = wsRoute(h, "trust", async (d, r, c) => {
+    refuse(trustManageBlock(c.actor.role));
+    const out = await tx(d, c, async (t) => {
+      await accountsOf(d, t);
+      const { rec, a, person, reason } = await viewerIn(t, r.body, r.path); const id = str(r.body.resourceId, 20);
+      const had = personAccess(person); if (!id || !had.includes(id)) missing("Document");
+      const name = await docNames(t, [id]); const before = await docNames(t, had);
+      person.access = had.filter((x) => x !== id); await saveViewers(t, rec);
+      await t.audit("trust.viewer.document_removed", `${a.company}: ${maskEmail(person.email)} no longer has ${name}; before: ${before}; now: ${await docNames(t, person.access)}; reason: ${reason}`, "Policy");
+      if (person.key.startsWith("u:")) await t.notify(person.key.slice(2), `${name} is no longer shared with you on the Trust Center.`, "/ws/trust");
+      return { person, page: (await settings(t)).data.publicPage, name };
+    });
+    await tellRemoved(d, out, out.name, { tenantId: c.actor.tenantId, actor: c.actor.name, ip: r.ip });
+    return ok({ ok: true });
+  });
+  /** The viewer is emailed that access ended (after it committed). The reason stays in the company's log. */
+  const tellRemoved = (d: Deps, x: { person: Person; page: Settings["publicPage"] }, resource: string, log: { tenantId: string; actor: string; ip: string }) =>
+    sendMail(d, x.person.email, { t: "trust-access-removed", company: x.page?.name || "A company you work with", resource, link: viewerLink(d, x.person.key, x.page) }, log);
+  /** BP-037: the lasting NDA records, newest first: one account's, or all of them (what the export is built from). */
+  const ndaRecordsOf = async (t: WsTx, accountId?: string) => {
+    const out: NdaRecord[] = []; await t.scan<NdaRecord>(NDA_RECORD, accountId ? { accountId } : {}, (b) => { out.push(...b.map((x) => x.data)); }, { batch: 1000 });
+    return out.sort((x, y) => y.atMs - x.atMs).map((x) => ({ id: x.id, accountId: x.accountId, account: x.account, email: x.email, name: x.name || NOT_GIVEN, org: x.org || NOT_GIVEN, version: x.version, sha256: x.sha256, at: x.at, until: isoDayOf(x.until), ip: x.ip, basis: x.basis }));
+  };
+  const accountNda = admin(async (_d, t, _b, p) => { const rec = (await t.get<Account>("trust-account", str(p[3], 20))) ?? missing("Account"); return { records: await ndaRecordsOf(t, rec.id) }; });
+  const ndaRecords = admin(async (_d, t) => ({ records: await ndaRecordsOf(t) }));
+  /** BP-022: the company's own privacy notice for its Trust Center (https), shown beside the request form. A company admin's decision. */
+  const privacy = admin(async (_d, t, b, _p, me) => {
+    if (me.role !== "admin") refuse("Only a company admin can change the privacy notice link.");
+    const v = privacyLink(b.url); if ("error" in v) invalid(v.error);
+    const url = (v as { url: string }).url; const rec = await settings(t); const from = privacyHref(rec.data.privacyUrl);
+    if (url === from) invalid(url ? "That is the link already." : "No link is set.");
+    if (url) rec.data.privacyUrl = url; else delete rec.data.privacyUrl; await t.update("trust-settings", rec.id, rec.data, rec.version);
+    await t.audit("trust.privacy_link.changed", `${from || "none"} → ${url || "none"}`, "Policy"); await history(t, url ? "Privacy notice link set" : "Privacy notice link removed");
+    return { url };
   });
   const block = admin(async (_d, t, b, _p, me) => {
     const dom = txt(b.domain, 253).toLowerCase().replace(/^@/, ""); if (!DOMAIN_RE.test(dom)) invalid("Enter a domain such as example.com.");
@@ -534,7 +714,7 @@ export function trustRoutes(h: WsHelpers) {
     const reason = txt(b.reason, 300); if (reason.length < 10) invalid("Give a reason of at least 10 characters.");
     if ((await t.find<TrustRequest>("trust-request", { whoId: me.id, status: "Pending" })).some((x) => !x.data.resourceId) || (await t.count("trust-request", { status: "Pending" })) >= 200) return { queued: false };
     const id = `TR-${await t.next("trust-request", 0)}`;
-    await t.insert("trust-request", id, { id, who: em, whoId: me.id, company: labelOf(em), resource: NDA_DOCS, resourceId: "", reason, at: isoDayOf(t.now), atMs: t.now, status: "Pending" } satisfies TrustRequest);
+    await t.insert("trust-request", id, { id, who: em, whoId: me.id, company: labelOf(em), resource: NDA_DOCS, resourceId: "", reason, at: isoDayOf(t.now), atMs: t.now, status: "Pending", stated: { name: me.name } } satisfies TrustRequest);
     await t.audit("trust.access.requested", `${id}: ${NDA_DOCS}`, "Policy");
     return { queued: true };
   });
@@ -543,30 +723,38 @@ export function trustRoutes(h: WsHelpers) {
   const nda = wsRoute(h, "trust", async (d, r, c) => {
     const me = c.actor; if (trustManageBlock(me.role) && (c.a.closing || (await companyClosing(d, me.tenantId)))) refuse(NOT_AVAILABLE);
     const months = settingOf<number>(await governanceIn(d, me), "trust.ndaMonths"); // read before the unit of work (connGuard.ts)
-    return tx(d, c, async (t) => {
+    const company = (await d.dir.companiesOf(me.id)).find((m) => m.company.id === me.tenantId)?.company.name ?? "";
+    const done = await tx(d, c, async (t) => {
       const mine = accountFor(await accountsOf(d, t), memberKey(me.id));
       if (!mine) invalid("You have no Trust Center access yet. Request documents first.");
-      const cur = ndaCurrent((await settings(t)).data);
+      const cur = ndaCurrent((await settings(t)).data, t.now);
       const out = acceptNda(mine!.person, cur, r.body.version, t.now, months, me.name); if (out.refused) throw new WsRefused(out.refused, out.status!);
       await t.update("trust-account", mine!.rec.id, mine!.acct, mine!.rec.version);
-      await t.audit("trust.nda.accepted", `${mine!.acct.company} by ${me.name}: version ${cur.version} (sha256 ${cur.sha256.slice(0, 16)}), until ${isoDayOf(mine!.person.nda!.until!)}`, "Policy");
-      return ok({ ok: true });
+      const rec = await recordNda(t, mine!, cur, { email: (await emailOf(d, me.id)) || mine!.person.email, name: me.name, userId: me.id }); // BP-037
+      await t.audit("trust.nda.accepted", `${mine!.acct.company} by ${me.name}: version ${cur.version} (sha256 ${cur.sha256.slice(0, 16)}), until ${isoDayOf(mine!.person.nda!.until!)}`, "Policy", false, { record: { kind: NDA_RECORD, id: rec.id } });
+      return { rec, text: cur.text };
     });
+    const copied = await sendNdaCopy(d, company, done.rec, done.text, { tenantId: me.tenantId, actor: me.name, ip: r.ip });
+    return ok({ ok: true, copied });
   });
-  /** Phase 3c: an admin or owner publishes a new version of the company's NDA. Every acceptance of an earlier version stops opening
-   *  documents: each viewer reads and accepts the new one. Earlier versions are kept (what each person accepted). */
+  /** Phase 3c, BP-035: an admin or owner asks for a new version of the company's NDA, the first one included; a different admin or owner
+   *  approves it (four-eyes `trust.nda`). It starts when approved, or on `starts`; unless `again` is false, every acceptance of an earlier
+   *  version stops opening documents then. Earlier versions are kept (what each person accepted). */
   const ndaTerms = admin(async (_d, t, b, _p, me) => {
     const text = typeof b.text === "string" ? b.text.replace(/\r\n?/g, "\n").trim() : "";
     if (text.length < NDA_TEXT_MIN || text.length > NDA_TEXT_MAX) invalid(`The NDA needs ${NDA_TEXT_MIN} to ${NDA_TEXT_MAX.toLocaleString("en-GB")} characters.`);
-    const rec = await settings(t); const s = rec.data; const cur = ndaCurrent(s);
+    const rec = await settings(t); const s = rec.data; const cur = ndaCurrent(s, t.now);
     if (text === cur.text) invalid("That is the version in force already.");
-    const versions = Array.isArray(s.nda) ? s.nda : [];
-    if (versions.length >= NDA_VERSIONS_MAX) invalid(`At most ${NDA_VERSIONS_MAX} versions are kept. Contact support.`);
-    const v: NdaVersion = { version: cur.version + 1, text, sha256: sha(text), at: isoDayOf(t.now), atMs: t.now, by: me.name, byId: me.id };
-    s.nda = [...versions, v]; await t.update("trust-settings", rec.id, s, rec.version);
-    await t.audit("trust.nda.version.published", `version ${v.version} (sha256 ${v.sha256.slice(0, 16)}); acceptances of version ${cur.version} no longer open documents`, "Policy");
-    await history(t, `NDA version ${v.version} published`);
-    return { version: v.version };
+    if (ndaVersions(s, t.now).length >= NDA_VERSIONS_MAX) invalid(`At most ${NDA_VERSIONS_MAX} versions are kept. Contact support.`);
+    const at = ndaStart(b.starts, t.now); if ("error" in at) invalid(at.error);
+    const starts = (at as { starts: number | null }).starts; const again = b.again !== false;
+    if ((await pendingOf(t, [NDA_KIND])).length) invalid("A new version is already awaiting approval. It is decided or withdrawn first.");
+    const payload: NdaAsk = { base: cur.version, text, sha256: sha(text), again, starts: starts === null ? null : isoDayOf(starts) };
+    const when = payload.starts ? `starts on ${payload.starts}` : "starts when approved";
+    await t.request({ kind: NDA_KIND, title: `Publish version ${cur.version + 1} of the Trust Center NDA (${when}; ${again ? "current viewers accept again" : "current acceptances stay valid"})`, subject: "nda", payload: { ...payload }, needs: 1, approverRoles: ["admin", "owner"], forbid: [me.id], ttlMs: 24 * 3600_000 });
+    await t.audit("trust.nda.version.requested", `version ${cur.version + 1} (sha256 ${payload.sha256.slice(0, 16)}), ${when}; ${again ? "current viewers accept again" : "current acceptances stay valid until they lapse"}`, "Policy");
+    await history(t, `Asked to publish NDA version ${cur.version + 1} (needs a second admin or owner)`);
+    return { version: cur.version + 1, pending: true };
   });
   const subscribe = visitor(async (d, t, _b, _p, me) => {
     if (await t.get("trust-sub", me.id)) invalid("You are already subscribed.");
@@ -596,6 +784,8 @@ export function trustRoutes(h: WsHelpers) {
   return {
     "GET ws/data/trust": data,
     "POST ws/trust/requests/:id/approve": approve, "POST ws/trust/requests/:id/deny": deny, "POST ws/trust/accounts/:id/revoke": revoke,
+    "POST ws/trust/accounts/:id/viewers/revoke": revokeViewer, "POST ws/trust/accounts/:id/viewers/documents/remove": removeDocument, "GET ws/trust/accounts/:id/nda-records": accountNda, "GET ws/trust/nda-records": ndaRecords,
+    "POST ws/trust/privacy-link": privacy,
     "POST ws/trust/blocked-domains": block, "POST ws/trust/blocked-domains/:domain/delete": unblock, "POST ws/trust/chatbot": chatbot, "POST ws/trust/public-page": publicPage, "POST ws/trust/sections": sections,
     "POST ws/trust/resources": publish, "POST ws/trust/resources/:id/visibility": visibility, "POST ws/trust/resources/:id/sensitivity": sensitivity, "POST ws/trust/resources/:id/file": upload,
     "POST ws/trust/access-requests": requestAccess, "POST ws/trust/nda": nda, "POST ws/trust/nda-terms": ndaTerms, "POST ws/trust/subscriptions": subscribe, "POST ws/trust/subscriptions/cancel": unsubscribe, "POST ws/trust/questions": ask,
@@ -620,7 +810,7 @@ export const trustFiles: FileSurfaceDef = {
         const mine = accountFor(await accountsOf(d, t), memberKey(a.id));
         if (!mine || !liveAccess(mine.person, t.now).includes(x.id)) missing("Resource"); // GAP-061: granted to this person; phase 3a: until it ends
         if (!x.file) invalid("No file has been attached to this document yet.");
-        if (!ndaOk(mine!.person, ndaCurrent((await settings(t)).data).version, t.now)) refuse("Accept the NDA first."); // phase 3c: the version in force, not lapsed
+        if (!ndaOk(mine!.person, ndaCurrent((await settings(t)).data, t.now), t.now)) refuse("Accept the NDA first."); // phase 3c: the version in force, not lapsed
         stamp = trustStamp(x, mine!.person, { name: a.name, email: await emailOf(d, a.id), org: mine!.acct.company }, a.tier);
       }
     }
