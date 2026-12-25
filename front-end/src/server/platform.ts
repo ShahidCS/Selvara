@@ -727,7 +727,7 @@ export class MemoryPlatform implements Platform {
     const st = this.store as unknown as import("./memory").MemoryStore; const p = st.profiles.get(person);
     if (!p) throw new PassThroughErasure("no such person", "P0002");
     if (p.status === "Erased") throw new PassThroughErasure("already erased", "55000");
-    if (this.dir.memberships.some((m) => m.userId === person && m.status === "Active")) throw new PassThroughErasure("still an active member", "55000");
+    if (this.dir.memberships.some((m) => m.userId === person && (m.status === "Active" || m.status === "Suspended"))) throw new PassThroughErasure("still a member", "55000");
     if (this.dir.staff.has(person)) throw new PassThroughErasure("active platform staff", "55000");
     // GAP-070, as audit_redact_person (0031): whole words only, in the logs of the companies the person belonged to or was invited to and in
     // the platform's own log; an entry the person made in any log; each log then records the numbers of its redacted entries

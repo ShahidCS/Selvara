@@ -95,7 +95,7 @@ export async function suspendedMembers(t: WsTx, c: ExpiryCtx): Promise<number> {
 }
 
 /** Job 25 (BP-017): a contractor's sponsor is told CONTRACTOR_NOTICE_DAYS days before the end date and on the day; one still active after it is
- *  flagged to the sponsor and the admins. Nobody is offboarded by this job. A changed end date gives new notices. */
+ *  flagged to the sponsor and the admins; the admins get every notice while the sponsor is not an active member (BP-028). Nobody is offboarded by this job. A changed end date gives new notices. */
 export async function contractorEnds(t: WsTx, c: ExpiryCtx): Promise<number> {
   const due: Contractor[] = []; const today = day(t.now); const soon = day(t.now + CONTRACTOR_NOTICE_DAYS * DAY); let n = 0;
   await t.scan<Contractor>("contractor", {}, (b) => { due.push(...b.map((x) => x.data).filter((x) => x.endDate && x.endDate <= soon)); }, { batch: 1000 });
@@ -107,8 +107,10 @@ export async function contractorEnds(t: WsTx, c: ExpiryCtx): Promise<number> {
     const text = stage === "soon" ? `${x.name}'s engagement (${x.company}) ends on ${x.endDate}. Offboard them then, or ask an admin or owner to set a new end date.`
       : stage === "day" ? `${x.name}'s engagement (${x.company}) ends today. Offboard them, or ask an admin or owner to set a new end date.`
       : `${x.name}'s engagement (${x.company}) ended on ${x.endDate} and they are still active. Offboard them, or set a new end date.`;
-    const to = new Set([x.sponsorId, ...(stage === "after" ? admins(c).map((a) => a.id) : [])]);
-    for (const id of to) if (id) await t.notify(id, text, opens.has(id) ? link : undefined);
+    // BP-028: a sponsor whose access is suspended reads nothing here, so the admins are told instead, and why
+    const active = c.members.some((m) => m.id === x.sponsorId); const note = active ? "" : ` You are told because their sponsor${x.sponsor ? `, ${x.sponsor},` : ""} is not an active member now.`;
+    const to = new Set([...(active ? [x.sponsorId!] : []), ...(stage === "after" || !active ? admins(c).map((a) => a.id) : [])]);
+    for (const id of to) await t.notify(id, text + note, opens.has(id) ? link : undefined);
     await t.audit(`contractor.end.${stage === "after" ? "passed" : "reminder"}`, `${x.name}: ends ${x.endDate}; sponsor ${x.sponsor}`, "Access", true); n++;
   }
   return n;

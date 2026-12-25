@@ -89,6 +89,28 @@ describe("demonstration: control owners are told (BP-014)", () => {
   });
 });
 
+describe("demonstration: suspended people are not relied on (BP-028)", () => {
+  const suspend = (name: string) => { const people = DATA.people; DATA.people = [...people, { name, suspended: { at: 1, reason: "Checked" } } as unknown as (typeof people)[number]]; return () => { DATA.people = people; }; };
+  it("a control that now fails is told to the company admins while its owner is suspended", async () => {
+    as("admin"); const { id } = await createControl({ title: "Minutes are dated", domain: "Governance", owner: "Owen Hart" }) as { id: string };
+    const { id: t } = await createTest({ name: "Dates check", source: "", control: id, logic: "" }) as { id: string }; const x = DATA.tests.find((y) => y.id === t)!;
+    const n = (who: string) => demoNoticesFor(who).filter((y) => y.text.startsWith(`Control ${id} Minutes are dated now fails, and its owner, Owen Hart, is not an active member now.`)).length;
+    const undo = suspend("Owen Hart"); const again = async () => { x.result = "Pass"; await runTest(t); x.result = "Fail"; await runTest(t); };
+    try { await again(); expect([n("Casey Morgan"), n("Jordan Avery")]).toEqual([1, 0]); const both = suspend("Casey Morgan"); await again(); both(); expect([n("Casey Morgan"), n("Jordan Avery")]).toEqual([1, 1]); } finally { undo(); } // Jordan ran it: told only when alone
+    expect(demoNoticesFor("Owen Hart").some((y) => y.text.includes(id) && y.text.includes("now fails"))).toBe(false);
+  });
+  it("evidence submitted again while its reviewer, who asked for it, is suspended names nobody, and the admins are told", async () => {
+    const x = { id: "ER-951", title: "Signed minutes", controlId: null, controlTitle: null, fw: null, ref: null, requester: "Owen Hart", assignee: "Priya Nair", due: "2099-01-01", dueAt: 4e12, instructions: "Send them", types: [], status: "Open", evidenceIds: [],
+      drafts: [{ id: "g1", localId: "g1", name: "a.pdf", size: "1 KB", by: "Priya Nair", at: "" }], submissions: [], rejection: null, cancelled: null, events: [] } as unknown as EvRequest;
+    DATA.evidenceRequests.unshift(x); as("employee"); const { evidenceId: ev } = await submitRequest("ER-951", "") as { evidenceId: string }; const e = DATA.evidence.find((y) => y.id === ev)!; expect(e.reviewer?.name).toBe("Owen Hart");
+    as("admin2"); await reviewEvidence(ev, "Rejected", "The wrong quarter was uploaded"); const undo = suspend("Owen Hart");
+    try {
+      as("employee"); x.drafts = [{ id: "g2", localId: "g2", name: "b.pdf", size: "1 KB", by: "Priya Nair", at: "" }] as never; await submitRequest("ER-951", "");
+      expect(e.reviewer).toBeUndefined(); expect(logged("evidence.reviewer.unassigned").at(-1)!.target).toContain("not an active member"); expect(latest("Casey Morgan")).toBe(`Evidence ${ev} for Signed minutes (requested by Owen Hart) needs a reviewer. Assign one.`);
+    } finally { undo(); DATA.evidenceRequests.shift(); }
+  });
+});
+
 describe("demonstration: archive, restore and delete a control (BP-015)", () => {
   it("leaves the lists with a reason, is read-only, and comes back when a second person approves", async () => {
     as("admin"); const { id } = await createControl({ title: "Minutes are kept", domain: "Governance", owner: "Owen Hart" }) as { id: string }; const { id: t } = await createTest({ name: "Kept", source: "", control: id, logic: "" }) as { id: string };

@@ -61,7 +61,7 @@ export function EvidenceDetail({ id }: { id: string }) {
     <ReasonModal title={`Collected by ${e.by}. You confirm you did not collect or change this evidence.`} label={d === "Accepted" ? "Review note (optional)" : "What needs fixing"} min={d === "Accepted" ? 0 : 10} confirm={d === "Accepted" ? "Accept" : "Reject"} close={close}
       ack={d === "Accepted" && unscanned ? `I know that ${unscanned === 1 ? "one file" : `${unscanned} files`} of this evidence ${unscanned === 1 ? "was" : "were"} not scanned for malware.` : undefined} ackError={EVIDENCE_NOT_SCANNED_ACK}
       run={async (r) => { await svc.reviewEvidence(id, d, r, d === "Accepted" && !!unscanned); return d === "Accepted" ? "Evidence accepted" : "Evidence rejected"; }} />);
-  // a reviewer for evidence nobody may review yet (phase 4c: evidence for an external auditor's request whose control owner cannot review it)
+  // a reviewer for evidence nobody may review yet (phase 4c: evidence for an external auditor's request whose control owner cannot review it), or whose reviewer is not an active member
   const assignReviewer = () => openBulkAssign(L, { title: "Assign reviewer", noun: "evidence item", ids: [String(e.id)],
     pick: { label: "Reviewer", help: "A company admin, owner or risk analyst who did not collect, version or attach to the evidence, and is not the assignee of a request it answers. External auditors never review.", demoPeople: demoPeople() },
     run: ({ person }) => runBulk("evidence.reviewer", "Evidence: assign reviewer", [String(e.id)], { reviewerId: person!.id }, (x) => svc.assignReviewerDemo(x, person!.name)) });
@@ -69,7 +69,7 @@ export function EvidenceDetail({ id }: { id: string }) {
 
   return (
     <Page title={e.name} rid={e.id} back={back} acts={<>
-      {!writeWhy && !e.reviewer?.name && rv.status === "Pending review" ? <IconAction icon="user" label="Assign reviewer" onClick={assignReviewer} /> : null}
+      {!writeWhy && (!e.reviewer?.name || svc.reviewerInactive(e)) && rv.status === "Pending review" ? <IconAction icon="user" label="Assign reviewer" onClick={assignReviewer} /> : null}
       <IconAction icon="edit" label="Edit" disabled={!!writeWhy} title={writeWhy || undefined} onClick={() => go(`/ws/evidence/${encodeURIComponent(id)}/edit`)} />
       {btn("Request deletion", "trash", delWhy, () => L.openModal("Request deletion", (close) => <DeleteEvidence id={id} close={close} />), "btn-ghost", "")}
     </>}>
@@ -149,7 +149,7 @@ export function EvidenceDetail({ id }: { id: string }) {
 
           <aside className="rec-side">
             <div className="card"><div className="c-head"><h2>Details</h2></div><div className="c-body">
-              <dl className="meta-grid"><dt>Type</dt><dd>{e.type}</dd><dt>Current version</dt><dd>v{e.ver}</dd><dt>Updated</dt><dd><When at={e.updated} /></dd><dt>Collected by</dt><dd>{e.by}</dd>{e.reviewer?.name ? <><dt>Reviewer</dt><dd>{e.reviewer.name}</dd></> : null}{e.validUntil ? <><dt>Valid until</dt><dd>{e.validUntil}{evidenceExpired(e, new Date().toISOString().slice(0, 10)) ? <> <Chip cls="bad" icon="clock">Expired</Chip></> : null}</dd></> : null}{(e.requestIds ?? []).length ? <><dt>Evidence request</dt><dd>{(e.requestIds as string[]).map((r, i) => <span key={r}>{i ? ", " : ""}<a href={requestPath(encodeURIComponent(r))} onClick={(ev) => { ev.preventDefault(); go(requestPath(encodeURIComponent(r))); }}>{r}</a></span>)}</dd></> : null}<dt>ID</dt><dd className="num">{e.id}</dd></dl>
+              <dl className="meta-grid"><dt>Type</dt><dd>{e.type}</dd><dt>Current version</dt><dd>v{e.ver}</dd><dt>Updated</dt><dd><When at={e.updated} /></dd><dt>Collected by</dt><dd>{e.by}</dd>{e.reviewer?.name ? <><dt>Reviewer</dt><dd>{e.reviewer.name}{svc.reviewerInactive(e) ? " (not an active member now)" : ""}</dd></> : null}{e.validUntil ? <><dt>Valid until</dt><dd>{e.validUntil}{evidenceExpired(e, new Date().toISOString().slice(0, 10)) ? <> <Chip cls="bad" icon="clock">Expired</Chip></> : null}</dd></> : null}{(e.requestIds ?? []).length ? <><dt>Evidence request</dt><dd>{(e.requestIds as string[]).map((r, i) => <span key={r}>{i ? ", " : ""}<a href={requestPath(encodeURIComponent(r))} onClick={(ev) => { ev.preventDefault(); go(requestPath(encodeURIComponent(r))); }}>{r}</a></span>)}</dd></> : null}<dt>ID</dt><dd className="num">{e.id}</dd></dl>
             </div></div>
             <div className="card"><div className="c-head"><h2>Notes</h2></div><div className="c-body"><p className="field help" style={{ margin: 0 }}>{e.note || "No notes."}</p></div></div>
           </aside>

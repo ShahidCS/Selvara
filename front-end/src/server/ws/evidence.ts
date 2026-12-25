@@ -20,7 +20,7 @@ import { resolveRetention } from "@/lib/retention";
 import { settingOf, type SettingValue } from "@/lib/governance";
 import { approvalBlock, reasonBlock } from "@/lib/rules";
 import type { Deps } from "../types";
-import { approvalsView, governanceIn, invalid, membersOf, missing, namesOf, ok, refuse, str, sweepApprovals, txt, wsRoute, type WsHelpers, baseOf, decidingRole } from "./common";
+import { approvalsView, governanceIn, invalid, membersOf, missing, namesOf, ok, refuse, str, sweepApprovals, txt, wsRoute, type Member, type WsHelpers, baseOf, decidingRole } from "./common";
 import { assertEvidenceOpen, assertNotFrozen, auditorScope, scopeGuard, withoutMemberIds } from "./audits";
 import { acceptUpload, uploadLimitMb, type ScanRecord } from "../upload";
 import { uploadLimitBytes } from "@/lib/uploadPolicy";
@@ -83,11 +83,12 @@ export const defaultValidUntil = (e: Pick<Evidence, "type" | "kind">, acceptedDa
   addMonthsIso(acceptedDay, validityMonths(e, settings));
 const uploadedOn = (e: Evidence) => (e.history[0]?.at ?? e.updated).slice(0, 10);
 /** Stores a content change (which sends reviewed evidence back for review) and returns the step that evaluates what rested on it again
- *  (BP-007), run after the change's own audit entry. `was`: its controls before the change (default: unchanged). */
-async function change(t: WsTx, e: Evidence, version: number, why: string, was: readonly string[] = []) {
+ *  (BP-007), run after the change's own audit entry. `was`: its controls before the change (default: unchanged). `ms`: the active members, read before the
+ *  unit of work (connGuard.ts). */
+async function change(t: WsTx, e: Evidence, ms: readonly Member[], version: number, why: string, was: readonly string[] = []) {
   const counted = e.review.status === "Accepted";
   await touch(t, e); await t.update("evidence", e.id, e, version);
-  return () => evidenceStopped(t, e, { why, counted, controls: [...was, ...(e.controls ?? [])] });
+  return () => evidenceStopped(t, e, ms, { why, counted, controls: [...was, ...(e.controls ?? [])] });
 }
 /** Any content change on reviewed evidence sends it back for review (audited). */
 async function touch(t: WsTx, e: Evidence) {
@@ -129,7 +130,10 @@ export function evidenceRoutes(h: WsHelpers) {
     const scope = await auditorScope(t); const sees = (id: string) => !scope || scope.evidence.has(id); // an auditor: only what is shared with them
     const can = fileCan("evidence", c.actor.role); // WS2: what the viewer offers on each file (a hint; GET files/evidence/... decides)
     // newest first, as the register shows them; file paths stay on the server
-    const items = (await t.list<Evidence>("evidence")).filter((x) => sees(x.id)).map((x) => evidenceView(scope ? auditorRow(x) : x, can)).reverse(); // BP-013: an auditor, the accepted version
+    const items = (await t.list<Evidence>("evidence")).filter((x) => sees(x.id)).map((x) => { // BP-013: an auditor, the accepted version
+      const v = evidenceView(scope ? auditorRow(x) : x, can); // members also read that the named reviewer is not active (suspended, or gone), so the screen offers to name another
+      return !scope && v.reviewer?.userId && !names.has(v.reviewer.userId) ? { ...v, reviewer: { ...v.reviewer, inactive: true } } : v;
+    }).reverse();
     const out = { evidence: items, approvals: (await approvalsView(t, DEL, names)).filter((a) => sees(String(a.subject ?? ""))), filesConfigured: d.files.configured, uploadMax: uploadLimitBytes(await uploadLimitMb(t)) };
     return scope ? withoutMemberIds(out) : out; // an external auditor: collector and reviewer names stay, member ids do not
   })); });
@@ -148,13 +152,14 @@ export function evidenceRoutes(h: WsHelpers) {
     const id = str(r.path[2], 40); await hide(d, c, id);
     refuse(evidenceWriteBlock(c.actor.role)); const x = input(r.body);
     await assertNotFrozen(d, c.actor, "evidence", id, "edit"); // GAP-025
+    const ms = await membersOf(d, c.actor); // read before the unit of work (connGuard.ts)
     return tx(d, c, async (t) => {
       const rec = await item(t, id); const e = rec.data;
       { const bad = recordTitleBlock("Evidence name", x.name, e.name); if (bad) invalid(bad); } // a longer name already on the item stays until it is changed
       keepAccepted(e); e.name = x.name; if (x.type) e.type = x.type; if (x.kind) e.kind = x.kind; e.note = x.note; e.updated = isoUtc(t.now); // the collector never changes
       const links = await controlLinks(t, r.body.controls, e.controls); const was = e.controls ?? []; const before = was.join(", ");
       if (links) e.controls = links; const after = (e.controls ?? []).join(", ");
-      const settle = await change(t, e, rec.version, "was edited and waits for review again", was); await t.audit("evidence.updated", `${id} v${e.ver}${after !== before ? `; supports ${after || "no control"} (was ${before || "none"})` : ""}`);
+      const settle = await change(t, e, ms, rec.version, "was edited and waits for review again", was); await t.audit("evidence.updated", `${id} v${e.ver}${after !== before ? `; supports ${after || "no control"} (was ${before || "none"})` : ""}`);
       await settle();
       return ok(e);
     });
@@ -166,7 +171,7 @@ export function evidenceRoutes(h: WsHelpers) {
     // BP-002, BP-013: evidence added after the freeze, or never accepted, is still reviewed; and gets the version or file it lacks
     const late = what === "review" ? await assertEvidenceOpen(d, me, id, "review") : what === "versions" ? await assertEvidenceOpen(d, me, id, "new version", true) : "";
     const ret = what === "delete-requests" ? await evidenceRetention(d, me.tenantId, me.id) : null; const held = !!ret?.held;
-    const ms = what === "reviewer" ? await membersOf(d, me) : []; // read before the unit of work (connGuard.ts)
+    const ms = what === "reviewer" || what === "versions" ? await membersOf(d, me) : []; // read before the unit of work (connGuard.ts)
     const g = what === "review" ? await governanceIn(d, me) : null; // phase 4c: evidence validity, read before the unit of work
     return tx(d, c, async (t) => {
       const rec = await item(t, id); const e = rec.data;
@@ -197,7 +202,7 @@ export function evidenceRoutes(h: WsHelpers) {
         refuse(evidenceWriteBlock(me.role));
         const note = txt(r.body.note, 300); const bad = textBlock(note, 1, "A note"); if (bad) invalid(bad);
         keepAccepted(e); e.ver += 1; e.updated = isoUtc(t.now); e.history.push({ ver: e.ver, at: e.updated, by: me.name, byId: me.id, note });
-        const settle = await change(t, e, rec.version, "has a new version that waits for review"); await t.audit("evidence.version.created", `${id} v${e.ver} by ${me.name}${late}`);
+        const settle = await change(t, e, ms, rec.version, "has a new version that waits for review"); await t.audit("evidence.version.created", `${id} v${e.ver} by ${me.name}${late}`);
         await settle();
         return ok(e);
       }
@@ -240,7 +245,7 @@ export function evidenceRoutes(h: WsHelpers) {
     if (!["approve", "reject", "withdraw"].includes(decision)) return missing("Action");
     if (decision === "approve") await assertNotFrozen(d, me, "evidence", id, "deletion"); // GAP-025: rejecting or withdrawing the request leaves it as it was
     const ret = decision === "approve" ? await evidenceRetention(d, me.tenantId, me.id) : null; const held = !!ret?.held;
-    let gone: string[] = [];
+    const ms = decision === "approve" ? await membersOf(d, me) : []; let gone: string[] = [];
     const res = await tx(d, c, async (t) => {
       const rec = await item(t, id); const e = rec.data;
       const a = await pendingDelete(t, e); if (!a) refuse("No pending deletion request.");
@@ -270,7 +275,7 @@ export function evidenceRoutes(h: WsHelpers) {
       await onEvidenceDeleted(t, e); // WS4: a submitted request waits for its assignee again
       if (rule.exception) await t.audit("evidence.deleted.uploaded_in_error", `${id} v${e.ver}; ${EVIDENCE_DELETE_REASONS[category]}, before the retention period ends (${rule.deletableFrom}); requested by ${a!.requestedByName}, approved by ${me.name} (${a!.id})`);
       else await t.audit("evidence.deleted", `${id} v${e.ver}; requested by ${a!.requestedByName}, approved by ${me.name} (${a!.id})`);
-      await evidenceStopped(t, e, { why: "was deleted", counted: e.review.status === "Accepted" }); // BP-007
+      await evidenceStopped(t, e, ms, { why: "was deleted", counted: e.review.status === "Accepted" }); // BP-007
       gone = all.map((f) => f.path);
       return ok(true);
     });
@@ -288,13 +293,13 @@ export function evidenceRoutes(h: WsHelpers) {
     const ok1 = await acceptUpload(d, c.actor, r, "evidence"); // WS5: name, type, size, content, re-encoded pictures, malware scan
     const bytes = ok1.bytes; // what is stored (a picture encoded again), with its own size and hash
     const fileId = randomUUID(); const path = `${c.actor.tenantId}/${id}/${fileId}.${ok1.ext}`;
-    await d.files.put(path, bytes, ok1.type);
+    const ms = await membersOf(d, c.actor); await d.files.put(path, bytes, ok1.type);
     try {
       return await tx(d, c, async (t) => {
         const rec = await item(t, id); const e = rec.data; const me = c.actor;
         if (e.attachments.length >= EVIDENCE_FILES_PER_ITEM) invalid(`At most ${EVIDENCE_FILES_PER_ITEM} files per evidence item.`); // again, under the row lock
         keepAccepted(e); e.attachments.push({ id: fileId, name: ok1.name, size: kb(bytes.length), bytes: bytes.length, by: me.name, byId: me.id, at: isoUtc(t.now), path, sha256: ok1.sha256, type: ok1.type, scan: ok1.scan });
-        const settle = await change(t, e, rec.version, "had a file added and waits for review again");
+        const settle = await change(t, e, ms, rec.version, "had a file added and waits for review again");
         await t.audit("evidence.attachment.added", `${id} v${e.ver}: ${ok1.name} (${kb(bytes.length)}; malware scan: ${ok1.scan.status})${late}`);
         await settle();
         return ok({ id: fileId });
@@ -308,6 +313,7 @@ export function evidenceRoutes(h: WsHelpers) {
     await hide(d, c, id);
     if (what !== "remove") return missing("Action");
     const late = await assertEvidenceOpen(d, me, id, "file removal", true); // GAP-025
+    const ms = await membersOf(d, me);
     return tx(d, c, async (t) => {
       const rec = await item(t, id); const e = rec.data; const f = e.attachments.find((x) => x.id === fileId) ?? missing("File");
       refuse(evidenceFileRemoveBlock(me.role));
@@ -318,7 +324,7 @@ export function evidenceRoutes(h: WsHelpers) {
       (e.retained ??= []).push({ ...f, ver: from, removedInVer: from + 1, removedAt: at, removedBy: me.name, removedById: me.id, note });
       e.ver = from + 1; e.updated = at;
       e.history.push({ ver: e.ver, at, by: me.name, byId: me.id, note: `Removed ${f.name}: ${note}`, removed: { id: f.id, name: f.name } }); // the remover is a contributor of the new version
-      const settle = await change(t, e, rec.version, "had a file removed and waits for review again");
+      const settle = await change(t, e, ms, rec.version, "had a file removed and waits for review again");
       await t.audit("evidence.attachment.removed", `${id} v${e.ver}: ${f.name} removed by ${me.name}; kept as part of v${from} (not deleted); note: ${note}${late}`);
       await settle();
       return ok({ ver: e.ver });

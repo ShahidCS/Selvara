@@ -10,7 +10,7 @@
 import { approvalBlock, reasonBlock } from "@/lib/rules";
 import type { ApprovalRow } from "../directory";
 import type { Deps } from "../types";
-import { invalid, missing, needsOf, ok, opensRequest, refuse, str, sweepApprovals, txt, wsRoute, type WsHelpers, baseOf } from "./common";
+import { invalid, membersOf, missing, needsOf, ok, opensRequest, refuse, str, sweepApprovals, txt, wsRoute, type Member, type WsHelpers, baseOf } from "./common";
 import { approvalStepUp } from "./decisionGate";
 import { PENDING_APPROVALS_MAX, WsTooLarge, type WsTx } from "./store";
 import { approvalRecord } from "./structured";
@@ -19,7 +19,7 @@ export interface FourEyesKind { mod: string;
   /** A kind's own reason why this person may not approve or reject (BP-027), asked before any vote is recorded. */ block?: (t: WsTx, a: ApprovalRow) => Promise<string | null>;
   /** Applies the change in the decision's unit of work. It may return what runs once that has committed (an email: its log entry is written
    *  on another connection and would wait for this unit of work's audit chain lock; connGuard.ts); a failure there never undoes the change. */
-  apply: (d: Deps, t: WsTx, a: ApprovalRow, by: string) => Promise<void | (() => Promise<unknown>)>;
+  apply: (d: Deps, t: WsTx, a: ApprovalRow, by: string, /** the active members, read before the unit of work (connGuard.ts) */ ms: readonly Member[]) => Promise<void | (() => Promise<unknown>)>;
   /** Runs in the same unit of work when the request is rejected (with the reason) or withdrawn. */ closed?: (t: WsTx, a: ApprovalRow, how: "rejected" | "withdrawn", reason: string) => Promise<void> }
 const KINDS = new Map<string, FourEyesKind>();
 export const registerFourEyes = (kind: string, k: FourEyesKind) => { KINDS.set(kind, k); };
@@ -40,6 +40,7 @@ export function fourEyesRoutes(h: WsHelpers) {
     const me = c.actor; const decision = r.path[3];
     if (!["approve", "reject", "withdraw"].includes(decision)) return missing("Action");
     let after: (() => Promise<unknown>) | null = null;
+    const ms = decision === "approve" ? await membersOf(d, me) : [];
     const res = await d.ws.tx(me, d.now(), async (t) => {
       const kinds = fourEyesKinds(); await sweepApprovals(t, kinds);
       const a = (await t.approval(str(r.path[2], 60), kinds)) ?? missing("Request");
@@ -65,7 +66,7 @@ export function fourEyesRoutes(h: WsHelpers) {
       await t.vote(a.id, reason); const needs = needsOf(a); // a Critical vendor request can need up to four approvals (owner decision 2)
       if (a.votes.length + 1 < needs) { await t.audit(`approval.${a.kind}.approval.recorded`, `${a.title} (${a.id})`, "Approval", false, rec); return ok({ status: "Pending", votes: a.votes.length + 1, needs }); }
       await t.setApproval(a.id, "Approved", reason); await t.audit(`approval.${a.kind}.approved`, `${a.title} (${a.id}); reason: ${reason}`, "Approval", false, rec);
-      after = (await k.apply(d, t, a, [...a.votes.map((v) => v.byName), me.name].join(", "))) || null;
+      after = (await k.apply(d, t, a, [...a.votes.map((v) => v.byName), me.name].join(", "), ms)) || null;
       await t.audit(`${a.kind}.applied`, `${a.title} (${a.id})`, "Approval", false, rec);
       await t.notify(a.requestedBy, `Approved by ${me.name}: ${a.title.slice(0, 120)}`);
       return ok({ status: "Approved" });

@@ -6,15 +6,16 @@ import { wsLog } from "@/lib/audit";
 import { getActor, SodError } from "@/lib/sod";
 import { controlTitleBlock } from "@/lib/rulesWs";
 import { approve as engineApprove, getApproval, pendingFor, reject as engineReject, requestApproval, sweepExpired, whyCannotApprove as engineWhy, withdraw as engineWithdraw } from "@/lib/approvals";
-import { guard, iAm, isoDay, parseIso, reasonText, selfReason } from "@/lib/grcSod";
+import { eligiblePeople, guard, iAm, isoDay, parseIso, reasonText, selfReason } from "@/lib/grcSod";
 import { apiFetch, viaApi } from "@/services/http";
 import { demoExportGate } from "@/services/exports";
 import { wsPost } from "@/services/ws";
 import { assertNotFrozen, frozenReason, scoped } from "@/services/audits";
 import { backingLost } from "@/services/evidenceBacking";
 import { notifyDemo } from "@/lib/demoNotices";
+import { demoSuspended } from "@/lib/teamRoles";
 import { reqCtrl } from "@/lib/frameworks";
-import { archiveControlBlock, archivedControlBlock, CONTROL_ARCHIVE_REASON, CONTROL_DELETE_REASON, CONTROL_RESTORE, CONTROL_RESTORE_REASON, CONTROL_RESTORE_TTL_H, controlOwnerGainedText, controlOwnerLostText, controlsFailedText, controlUseText, deleteControlBlock, withFile, type ControlUse, attestBlock, INTEGRATION_DEACTIVATE_BLOCK, isIntegrationTest, decideExceptionBlock, exceptionStateOf, independentEvidence, manageControlsBlock, passEvidenceBlock, requestExceptionBlock, runTestsBlock, setStatusBlock, statusFromTests, TEST_ARCHIVED_BLOCK, ticketBlock } from "@/lib/rulesWs";
+import { archiveControlBlock, archivedControlBlock, CONTROL_ARCHIVE_REASON, CONTROL_DELETE_REASON, CONTROL_RESTORE, CONTROL_RESTORE_REASON, CONTROL_RESTORE_TTL_H, controlOwnerGainedText, controlOwnerLostText, controlsFailedAdminText, controlsFailedText, controlUseText, deleteControlBlock, withFile, type ControlUse, attestBlock, INTEGRATION_DEACTIVATE_BLOCK, isIntegrationTest, decideExceptionBlock, exceptionStateOf, independentEvidence, manageControlsBlock, passEvidenceBlock, requestExceptionBlock, runTestsBlock, setStatusBlock, statusFromTests, TEST_ARCHIVED_BLOCK, ticketBlock } from "@/lib/rulesWs";
 import { API_ON } from "@/lib/rbac";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -68,7 +69,13 @@ export function sweepExceptions(): void {
 function followAll(list: any[]): void {
   const was = new Map(list.map((c) => [c, c.status])); list.forEach(followTests);
   const failed = list.filter((c) => c.status === "Fail" && was.get(c) !== "Fail" && c.owner && !iAm(c.owner));
-  for (const owner of new Set(failed.map((c) => String(c.owner)))) { const mine = failed.filter((c) => c.owner === owner); notifyDemo(owner, controlsFailedText(mine), mine.length === 1 ? `/ws/controls/${encodeURIComponent(mine[0].id)}` : "/ws/controls"); }
+  for (const owner of new Set(failed.map((c) => String(c.owner)))) {
+    const mine = failed.filter((c) => c.owner === owner); const link = mine.length === 1 ? `/ws/controls/${encodeURIComponent(mine[0].id)}` : "/ws/controls";
+    if (!demoSuspended(owner)) { notifyDemo(owner, controlsFailedText(mine), link); continue; }
+    // BP-028, as the server: the admins are told while the owner is suspended; the one acting too when there is no other
+    const admins = eligiblePeople("admin").map((p) => p.name).filter((p) => !demoSuspended(p)); const others = admins.filter((p) => !iAm(p));
+    for (const p of others.length ? others : admins) notifyDemo(p, controlsFailedAdminText(mine, owner), link);
+  }
 }
 function followTests(c: any): void {
   const ts = testsForControl(c.id); if (!ts.length) return;

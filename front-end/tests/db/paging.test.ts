@@ -264,7 +264,7 @@ describe.runIf(!!URL_)("paging phases 1c and 1a (Postgres)", () => {
 
     it("a control follows test #5,001; the risk sweep records the expired acceptance on risk #5,001", async () => {
       expect((await ws.tx(alexE(), now, (t) => testsOf(t, "CTL-A"))).map((x) => x.id)).toEqual(["T-LAST"]);
-      await ws.tx(alexE(), now, (t) => followTests(t, ["CTL-A"]));
+      await ws.tx(alexE(), now, (t) => followTests(t, ["CTL-A"], []));
       expect((await admin.query("select data->>'status' as s from public.ws_records where tenant_id = $1 and kind = 'control' and id = 'CTL-A'", [E])).rows[0].s).toBe("Fail");
       await ws.tx(alexE(), now, (t) => sweepRisk(t));
       expect((await admin.query("select data->'acceptance'->>'expiredLogged' as e, data->>'status' as s from public.ws_records where tenant_id = $1 and kind = 'risk' and id = 'RK-ACC'", [E])).rows[0]).toEqual({ e: "true", s: "Expired" }); // GAP-033

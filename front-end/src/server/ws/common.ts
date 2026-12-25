@@ -1,7 +1,7 @@
 /* Server-only. What every workspace module's routes share: which company roles may open which module (the same table the browser uses,
    data/roles.json), the acting person from the session, turning refusals into answers, and the company's members for owner pickers. */
 import { scalarText } from "@/server/text";
-import { validTimeZone } from "@/lib/rulesWs";
+import { fewApproversText, validTimeZone } from "@/lib/rulesWs";
 import { AUDITOR_READ_MODS, NO_COMPLIANCE_LEAD, NOT_ELIGIBLE, deciderBase, decidesByDuty, dutiesOf, isProgrammeKind, leadsProgramme } from "@/lib/duties";
 import { effectiveAll, type SettingValue, type Tier } from "@/lib/governance";
 import roles from "@/data/roles.json";
@@ -38,6 +38,13 @@ export const approversAmong = (rows: readonly MemberRow[], me: Actor, mod: strin
 export const approversFor = async (d: Deps, me: Actor, mod: string, x: Asked): Promise<Member[]> => approversAmong(await d.dir.members(me.tenantId, me.id, "Active"), me, mod, x);
 /** What a submission is told when nobody could decide it: `standard` (the kind's own words), or on the Regulated plan that a Compliance Lead is needed. */
 export const noApproverText = (me: Actor, kind: string, standard: string): string => (me.tier === "regulated" && isProgrammeKind(kind) ? NO_COMPLIANCE_LEAD : standard);
+
+/** Refuses a request that could never be approved: fewer of `eligible` (approversFor, by the decision's own rule: active members other than the
+ *  person asking) are left without the request's `forbid` list than the approvals it needs. */
+export function assertApprovers(me: Actor, eligible: readonly Member[], x: { kind: string; forbid: readonly string[]; needs: number; none: string }): void {
+  const left = eligible.filter((m) => !x.forbid.includes(m.id)).length; if (left >= x.needs) return;
+  invalid(left ? fewApproversText(x.needs, left) : noApproverText(me, x.kind, x.none));
+}
 
 export const ok = (body?: unknown): Res => ({ status: body === undefined ? 204 : 200, body });
 export const err = (status: number, error: string): Res => ({ status, body: { error } });

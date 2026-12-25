@@ -203,6 +203,42 @@ describe("an external auditor requests evidence (decision 1)", () => {
     expect(body<ER>(await one(t.mo, id)).status).toBe("Accepted");
   });
 
+  it("BP-028: a suspended reviewer counts as no reviewer: My Work asks an admin for another, and a new submission does not go to them", async () => {
+    const t = await team(); const c = await control(t); await engagement(t, [c]);
+    const a = body<{ id: string }>(await moAsks(t, "Priya Nair", { controlId: c })).id; await upload(t.priya, a, "review.pdf", pdf(1)); const ev = body<{ evidenceId: string }>(await submit(t.priya, a)).evidenceId;
+    const evOf = async (u: Who) => body<{ evidence: { id: string; reviewer?: { name: string; inactive?: boolean } }[] }>(await call("GET", "ws/data/evidence", {}, u.cookie)).evidence.find((y) => y.id === ev)!;
+    const task = async (u: Who) => body<{ tasks: { id: string }[] }>(await call("GET", "ws/data/actionable", {}, u.cookie)).tasks.some((x) => x.id === `assign-reviewer:${ev}`);
+    expect((await evOf(t.jordan)).reviewer!.name).toBe("Owen Hart"); expect((await evOf(t.jordan)).reviewer).not.toHaveProperty("inactive"); expect(await task(t.jordan)).toBe(false);
+    const owen = dir.memberships.find((m) => m.userId === t.owen.id)!; owen.status = "Suspended";
+    expect((await evOf(t.jordan)).reviewer).toMatchObject({ name: "Owen Hart", inactive: true }); expect(await task(t.jordan)).toBe(true); expect(await task(t.ana)).toBe(false);
+    // the auditor's request is returned and answered again while Owen is suspended
+    expect((await call("POST", `ws/evidence/${ev}/review`, { decision: "Rejected", note: "The wrong quarter was uploaded" }, t.casey.cookie)).status).toBe(200);
+    await upload(t.priya, a, "review-q4.pdf", pdf(2)); const n = noticesOf(t.owen).length; expect((await submit(t.priya, a)).status).toBe(200);
+    expect((await evOf(t.jordan)).reviewer).toBeUndefined(); expect(noticesOf(t.owen)).toHaveLength(n); expect(logged("evidence.reviewer.unassigned").at(-1)!.target).toMatch(/not an active member/);
+    for (const u of [t.jordan, t.casey]) expect(noticesOf(u).at(-1)!.text).toMatch(new RegExp(`Evidence ${ev} .*external auditor Morgan Blake\\) needs a reviewer`));
+    expect(await task(t.jordan)).toBe(true); expect((await call("POST", `ws/evidence/${ev}/reviewer`, { reviewerId: t.casey.id }, t.jordan.cookie)).status).toBe(200); expect(await task(t.jordan)).toBe(false);
+  });
+  it("BP-028: a colleague's request whose requester is suspended: nobody is named, and the admins are told", async () => {
+    const t = await team(); const c = await control(t);
+    const id = body<{ id: string }>(await call("POST", "ws/evidence-requests", { controlId: c, assigneeId: t.priya.id, due: due(10), instructions: INS }, t.owen.cookie)).id;
+    await upload(t.priya, id, "review.pdf", pdf(1)); const ev = body<{ evidenceId: string }>(await submit(t.priya, id)).evidenceId;
+    await call("POST", `ws/evidence/${ev}/review`, { decision: "Rejected", note: "The wrong quarter was uploaded" }, t.casey.cookie);
+    dir.memberships.find((m) => m.userId === t.owen.id)!.status = "Suspended";
+    await upload(t.priya, id, "review-q4.pdf", pdf(2)); expect((await submit(t.priya, id)).status).toBe(200);
+    expect(noticesOf(t.jordan).at(-1)!.text).toMatch(new RegExp(`^Evidence ${ev} .*requested by Owen Hart\\) needs a reviewer`));
+  });
+  it("BP-028: the same when the named reviewer is active but has since added a file to the evidence", async () => {
+    const t = await team(); const c = await control(t);
+    const id = body<{ id: string }>(await call("POST", "ws/evidence-requests", { controlId: c, assigneeId: t.priya.id, due: due(10), instructions: INS }, t.owen.cookie)).id;
+    await upload(t.priya, id, "review.pdf", pdf(1)); const ev = body<{ evidenceId: string }>(await submit(t.priya, id)).evidenceId;
+    expect((await call("POST", `ws/evidence/${ev}/reviewer`, { reviewerId: t.casey.id }, t.jordan.cookie)).status).toBe(200);
+    expect((await call("POST", `ws/evidence/${ev}/files`, { name: "notes.pdf" }, t.casey.cookie, pdf(3))).status).toBeLessThan(300);
+    expect((await call("POST", `ws/evidence/${ev}/review`, { decision: "Rejected", note: "The wrong quarter was uploaded" }, t.jordan.cookie)).status).toBe(200);
+    dir.memberships.find((m) => m.userId === t.owen.id)!.status = "Suspended";
+    await upload(t.priya, id, "review-q4.pdf", pdf(2)); expect((await submit(t.priya, id)).status).toBe(200);
+    expect(logged("evidence.reviewer.unassigned").at(-1)).toMatchObject({ recordKind: "evidence", recordId: ev });
+    for (const u of [t.jordan, t.casey]) expect(noticesOf(u).at(-1)!.text).toMatch(new RegExp(`^Evidence ${ev} .*requested by Owen Hart\\) needs a reviewer`));
+  });
   it("reviewer left unassigned for a company admin when the control's owner is the assignee or a contributor", async () => {
     const t = await team(); const c = await control(t); const c2 = await control(t); await engagement(t, [c, c2]);
     // the owner is the assignee: nobody reviews yet; every company admin is told and My Work lists it

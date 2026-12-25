@@ -263,7 +263,7 @@ describe("trust center", () => {
 
 describe("review findings (group 4 cross-check)", () => {
   it("a block withdraws a pending Critical gate approval; a public file change needs approval again; unblocking a parent domain still bars approval; revoke clears access; denials are recorded", async () => {
-    const { jordan, casey, owen, val } = await team();
+    const { jordan, casey, owen, val } = await team(); await member("taylor@acme.example", "owner", "Taylor Reed"); // a Critical gate needs two people who could approve it
     await call("POST", "ws/vendors", { name: "Ledgerly", tier: "Critical", data: false }, owen.cookie);
     await call("POST", "ws/vendors/V-001/gate", { decision: "Approved" }, jordan.cookie);
     const gate = (await vdata(jordan.cookie)).approvals[0];

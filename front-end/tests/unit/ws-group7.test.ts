@@ -265,6 +265,23 @@ describe("unlinking a check from a control (BP-005)", () => {
   });
 });
 
+describe("a control that fails in a sync is never told to nobody (BP-014 with BP-028)", () => {
+  it.each(["sync-due", "sync"])("%s: the only company admin is told although the sync ran in their name: for a suspended owner, and for a control of their own", async (how) => {
+    const t = await team(); github(); const branch = (status: number) => { on(/repos\/acme-test\/web\/branches\/main\/protection/, J(status, {})); routes.unshift(routes.pop()!); };
+    branch(200); const id = await connect(t, "github", { installationId: "777" }); const made = async (title: string, ownerId: string) => body<{ id: string }>(await call("POST", "ws/controls", { title, domain: "Operations", ownerId }, t.jordan.cookie)).id;
+    const owens = await made("Code changes are reviewed", t.owen.id); const own = await made("Branches are protected", t.jordan.id);
+    await call("POST", `ws/integrations/${id}/sync`, {}, t.jordan.cookie); const check = (await conn(t.jordan.cookie, id)).checks.find((x) => x.id.endsWith("gh-branch"))!; expect(check.result).toBe("Pass");
+    for (const controlId of [owens, own]) expect((await call("POST", `ws/integrations/checks/${check.id}/link`, { controlId }, t.jordan.cookie)).status).toBe(200);
+    for (const u of [t.casey, t.owen]) dir.memberships.find((m) => m.userId === u.id)!.status = "Suspended";
+    const told = (u: string) => store.notices.filter((n) => n.userId === u && n.text.includes("now fails")).map((n) => n.text);
+    branch(404); clock += 25 * 3600_000; t.jordan.cookie = await signIn("jordan@acme.example");
+    expect((await call("POST", how === "sync" ? `ws/integrations/${id}/sync` : "ws/integrations/sync-due", {}, t.jordan.cookie)).status).toBe(200);
+    expect(told(t.jordan.id).sort()).toEqual([`Control ${owens} Code changes are reviewed now fails, and its owner, Owen Hart, is not an active member now. Open it to see which test failed.`,
+      `Control ${own} Branches are protected, which you own, now fails. Open it to see which test failed.`].sort());
+    expect([told(t.owen.id), told(t.casey.id)]).toEqual([[], []]);
+  });
+});
+
 describe("disconnecting takes checks off a control as unlinking does (BP-005)", () => {
   it("is refused for the owner of a control the checks cover, and for everyone while an audit holds it frozen", async () => {
     const t = await team(); github(); const id = await connect(t, "github", { installationId: "777" });

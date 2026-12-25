@@ -41,7 +41,7 @@ import { createHash, createHmac } from "node:crypto";
 import { DOMAIN_RE, isoDayOf, trustManageBlock, recordTitleBlock } from "@/lib/rulesWs";
 import { isNdaDoc, isTrustSection, NDA_DOCS, ndaStart, NOT_GIVEN, privacyHref, privacyLink, sectionLabel, sectionsOf, visibleDocs, type StatedIdentity, type TrustSection, type TrustSections } from "@/lib/trustSections";
 import type { Deps } from "../types";
-import { approvalsView, err, invalid, membersOf, missing, namesOf, ok, refuse, str, sweepApprovals, txt, wsRoute, governanceIn, type WsHelpers } from "./common";
+import { approvalsView, approversFor, assertApprovers, err, invalid, membersOf, missing, namesOf, ok, refuse, str, sweepApprovals, txt, wsRoute, governanceIn, type Member, type WsHelpers } from "./common";
 import { settingOf, type Tier } from "@/lib/governance";
 import type { StampFor } from "../watermark";
 const DAY_MS = 86_400_000;
@@ -408,10 +408,11 @@ export async function visitorSignedOut(d: Deps, tenantId: string, email: string,
 export function trustRoutes(h: WsHelpers) {
   const tx = <T,>(d: Deps, c: { actor: Actor }, w: (t: WsTx) => Promise<T>) => d.ws.tx(c.actor, d.now(), w);
   /** `company`: the company (name and code) is read before the unit of work (connGuard.ts) and passed in as `co`. */
-  const admin = (fn: (d: Deps, t: WsTx, b: Record<string, unknown>, p: string[], a: Actor, co: Company | null) => Promise<unknown>, opts: { company?: boolean } = {}) => wsRoute(h, "trust", async (d, r, c) => {
+  const admin = (fn: (d: Deps, t: WsTx, b: Record<string, unknown>, p: string[], a: Actor, co: Company | null, approvers: Member[]) => Promise<unknown>, opts: { company?: boolean; /** the kind it asks approval for: who could decide it is read first */ asks?: string } = {}) => wsRoute(h, "trust", async (d, r, c) => {
     refuse(trustManageBlock(c.actor.role));
     const co = opts.company ? (await d.dir.companiesOf(c.actor.id)).find((m) => m.company.id === c.actor.tenantId)?.company ?? null : null;
-    return tx(d, c, async (t) => { await sweepApprovals(t, TRUST_KINDS); return ok((await fn(d, t, r.body, r.path, c.actor, co)) ?? { ok: true }); });
+    const approvers = opts.asks ? await approversFor(d, c.actor, "trust", { kind: opts.asks, approverRoles: ["admin", "owner"] }) : []; // read before the unit of work (connGuard.ts)
+    return tx(d, c, async (t) => { await sweepApprovals(t, TRUST_KINDS); return ok((await fn(d, t, r.body, r.path, c.actor, co, approvers)) ?? { ok: true }); });
   });
   /** What members outside administration do (documents, NDA, requests, questions). While the company is closing (its closure's export
    *  window, server/closing.ts) none of it is available; its admins and owners keep reading and exporting. */
@@ -763,7 +764,7 @@ export function trustRoutes(h: WsHelpers) {
   /** Phase 3c, BP-035: an admin or owner asks for a new version of the company's NDA, the first one included; a different admin or owner
    *  approves it (four-eyes `trust.nda`). It starts when approved, or on `starts`; unless `again` is false, every acceptance of an earlier
    *  version stops opening documents then. Earlier versions are kept (what each person accepted). */
-  const ndaTerms = admin(async (_d, t, b, _p, me) => {
+  const ndaTerms = admin(async (_d, t, b, _p, me, _co, approvers) => {
     const text = typeof b.text === "string" ? b.text.replace(/\r\n?/g, "\n").trim() : "";
     if (text.length < NDA_TEXT_MIN || text.length > NDA_TEXT_MAX) invalid(`The NDA needs ${NDA_TEXT_MIN} to ${NDA_TEXT_MAX.toLocaleString("en-GB")} characters.`);
     const rec = await settings(t); const s = rec.data; const cur = ndaCurrent(s, t.now);
@@ -772,13 +773,14 @@ export function trustRoutes(h: WsHelpers) {
     const at = ndaStart(b.starts, t.now); if ("error" in at) invalid(at.error);
     const starts = (at as { starts: number | null }).starts; const again = b.again !== false;
     if ((await pendingOf(t, [NDA_KIND])).length) invalid("A new version is already awaiting approval. It is decided or withdrawn first.");
+    assertApprovers(me, approvers, { kind: NDA_KIND, forbid: [me.id], needs: 1, none: "Nobody could approve this: it needs an active admin or owner other than you. Resume or invite one first." });
     const payload: NdaAsk = { base: cur.version, text, sha256: sha(text), again, starts: starts === null ? null : isoDayOf(starts), replaces: waiting(s.ndaNext && s.ndaNext.startsMs > t.now ? s.ndaNext : undefined) };
     const when = `${payload.starts ? `starts on ${payload.starts}` : "starts when approved"}${payload.replaces ? `; replaces the approved version that was to start on ${payload.replaces.starts}` : ""}`;
     await t.request({ kind: NDA_KIND, title: `Publish version ${cur.version + 1} of the Trust Center NDA (${when}; ${again ? "current viewers accept again" : "current acceptances stay valid"})`, subject: "nda", payload: { ...payload }, needs: 1, approverRoles: ["admin", "owner"], forbid: [me.id], ttlMs: 24 * 3600_000 });
     await t.audit("trust.nda.version.requested", `version ${cur.version + 1} (sha256 ${payload.sha256.slice(0, 16)}), ${when}; ${again ? "current viewers accept again" : "current acceptances stay valid until they lapse"}`, "Policy");
     await history(t, `Asked to publish NDA version ${cur.version + 1} (needs a second admin or owner)`);
     return { version: cur.version + 1, pending: true };
-  });
+  }, { asks: NDA_KIND });
   /** BP-035: an approved version that has not started is withdrawn at once, with a reason: the wording in force simply stays. `sha256` names
    *  the version the person saw. Once it has started, only a new version changes the wording. */
   const withdrawNda = admin(async (_d, t, b) => {

@@ -10,7 +10,7 @@ import {
   endOfLocalDay, CONTROL_STATUSES, EXCEPTION_TTL_H, FW_KINDS, FW_MAX_LINES, TEST_RESULTS, attestBlock, decideExceptionBlock, exceptionInputBlock, exceptionStateOf, fwAddBlock,
   fwAdminBlock, fwIdFor, fwNaBlock, independentEvidence, INTEGRATION_DEACTIVATE_BLOCK, INTEGRATION_RESULT_BLOCK, isIntegrationTest, isoDayOf, isTestFrequency, manageControlsBlock, nextDueOf, passEvidenceBlock, sampleBlock, TEST_ARCHIVED_BLOCK, TEST_EVIDENCE_BLOCK, TEST_SIGNOFF_SELF, evidenceExpired, requestExceptionBlock, runTestsBlock, setStatusBlock, statusFromTests, textBlock,
   controlTitleBlock,
-  CONTROL_ARCHIVE_REASON, CONTROL_DELETE_REASON, CONTROL_RESTORE, CONTROL_RESTORE_REASON, CONTROL_RESTORE_TTL_H, archiveControlBlock, archivedControlBlock, controlOwnerGainedText, controlOwnerLostText, controlUseText, controlsFailedText,
+  CONTROL_ARCHIVE_REASON, CONTROL_DELETE_REASON, CONTROL_RESTORE, CONTROL_RESTORE_REASON, CONTROL_RESTORE_TTL_H, archiveControlBlock, archivedControlBlock, controlOwnerGainedText, controlOwnerLostText, controlUseText, controlsFailedAdminText, controlsFailedText,
   deleteControlBlock, frozenBlock, withFile, type ControlArchived, type ControlUse,
   recordTitleBlock,
 } from "@/lib/rulesWs";
@@ -76,8 +76,11 @@ export async function testsOf(t: WsTx, controlId: string): Promise<Test[]> {
 /** Paging phase 1b: past this many controls, followTests reads every test once (a batch at a time) instead of the tests of each control. */
 const FOLLOW_ONE_READ = 50;
 /** Re-derives the status of these controls from their linked tests (automatic; audited when it changes). Paging phase 1b: the tests of each
- *  control are read by containment, or for many controls every test once (refused past the scan's maximum, never cut). */
-export async function followTests(t: WsTx, ids: string[]) {
+ *  control are read by containment, or for many controls every test once (refused past the scan's maximum, never cut). `ms`: the active
+ *  members, read before the unit of work (connGuard.ts): the admins are told of a failure whose owner is not one of them. The person acting
+ *  is not told what they did themselves, except after an integration's sync (`synced`): the provider decided the result, and opening
+ *  Integrations is enough to start one. */
+export async function followTests(t: WsTx, ids: string[], ms: readonly Member[], synced = false) {
   const want = [...new Set(ids)]; let byControl: Map<string, Test[]> | null = null;
   if (want.length > FOLLOW_ONE_READ) {
     const m = new Map<string, Test[]>(want.map((id) => [id, []]));
@@ -92,11 +95,17 @@ export async function followTests(t: WsTx, ids: string[]) {
       if (await frozenIn(t, "control", id)) continue; // GAP-025: held as frozen; the tests move it when the engagement completes (controlsReleased)
       const from = c.data.status; c.data.status = next; await t.update("control", id, c.data, c.version);
       await t.audit("control.status.followed-tests", `${id}: ${from} → ${next} (automated tests)`);
-      if (next === "Fail" && c.data.ownerId && c.data.ownerId !== t.actor.id) failed.set(c.data.ownerId, [...(failed.get(c.data.ownerId) ?? []), c.data]);
+      if (next === "Fail" && c.data.ownerId && (synced || c.data.ownerId !== t.actor.id)) failed.set(c.data.ownerId, [...(failed.get(c.data.ownerId) ?? []), c.data]);
     }
   }
   // one notice an owner for everything that failed in this sync or result; a control that already failed is not told again
-  for (const [owner, list] of failed) await t.notify(owner, controlsFailedText(list), list.length === 1 ? controlPath(list[0].id) : "/ws/controls");
+  for (const [owner, list] of failed) {
+    const link = list.length === 1 ? controlPath(list[0].id) : "/ws/controls";
+    if (ms.some((m) => m.id === owner)) { await t.notify(owner, controlsFailedText(list), link); continue; }
+    // BP-028: a suspended owner reads nothing here, so the admins are told; the one acting too when there is no other
+    const admins = ms.filter((m) => m.role === "admin"); const others = admins.filter((m) => synced || m.id !== t.actor.id);
+    for (const m of others.length ? others : admins) await t.notify(m.id, controlsFailedAdminText(list, list[0].owner), link);
+  }
 }
 const controlPath = (id: string) => `/ws/controls/${encodeURIComponent(id)}`;
 /** BP-015: evidence, a test or an audit now names these controls: kept on each, so none of them is ever deleted. */
@@ -108,7 +117,7 @@ export async function controlsUsed(t: WsTx, ids: readonly string[]) {
  *  keeps it only while other accepted, unexpired evidence from someone other than its owner supports it. Called after the item is stored.
  *  `controls`: the links before and after the change (default: the item's own). `counted`: false when the item was not accepted, so no
  *  hand-set Pass rested on it (a test that still names it is corrected all the same). */
-export async function evidenceStopped(t: WsTx, e: Evidence, x: { why: string; action?: string; controls?: readonly string[]; counted?: boolean }) {
+export async function evidenceStopped(t: WsTx, e: Evidence, ms: readonly Member[], x: { why: string; action?: string; controls?: readonly string[]; counted?: boolean }) {
   const follow = new Set<string>();
   for (const cid of new Set(x.controls ?? e.controls ?? [])) {
     const tests = await testsOf(t, cid);
@@ -122,7 +131,7 @@ export async function evidenceStopped(t: WsTx, e: Evidence, x: { why: string; ac
     }
     if (!tests.length && x.counted !== false) await backingLost(t, cid, `evidence ${e.id} ${x.why}`); // a control with tests follows them
   }
-  if (follow.size) await followTests(t, [...follow]);
+  if (follow.size) await followTests(t, [...follow], ms);
 }
 /** A control without tests lost evidence: its Pass falls to Needs evidence unless other independent evidence supports it. */
 async function backingLost(t: WsTx, cid: string, why: string) {
@@ -139,8 +148,8 @@ async function backingLost(t: WsTx, cid: string, why: string) {
   await t.audit("control.status.changed", `${cid}: Pass → ${to} by System: ${why} and no other unexpired independent evidence supports it`, "Control", true);
 }
 /** BP-004, BP-007: an engagement completed, so the controls it held frozen take the status their tests and evidence give them now. */
-export async function controlsReleased(t: WsTx, ids: readonly string[]) {
-  await followTests(t, [...ids]);
+export async function controlsReleased(t: WsTx, ids: readonly string[], ms: readonly Member[]) {
+  await followTests(t, [...ids], ms);
   for (const id of ids) {
     const c = await t.get<Control>("control", id); const why = c?.data.backingLost; if (!c || !why) continue;
     delete c.data.backingLost; await t.update("control", id, c.data, c.version);
@@ -190,7 +199,7 @@ export async function sweepExceptions(t: WsTx): Promise<number> {
   return n;
 }
 /** Scheduler job 2 (and every read of the controls): an automated Pass not synced for 3 days needs data again. Returns how many decayed. */
-export async function decayStale(t: WsTx): Promise<number> {
+export async function decayStale(t: WsTx, ms: readonly Member[]): Promise<number> {
   // an automated Pass not refreshed for 3 days needs data again (syncs run when an admin opens Integrations; the scheduler's daily run records the decay too). Paging phase 1b:
   // only the tests that passed and were last synced before then are read; at most SWEEP_MAX a request, the next continues
   const stale: string[] = []; let n = 0;
@@ -200,12 +209,12 @@ export async function decayStale(t: WsTx): Promise<number> {
     await t.audit("test.result.recorded", `${x.id} ${x.data.name}: Needs data by System: not refreshed for 3 days`, "Control", true); stale.push(...x.data.controls); n++;
     return true;
   });
-  if (stale.length) await followTests(t, stale);
+  if (stale.length) await followTests(t, stale, ms);
   return n;
 }
 
 async function controlsData(t: WsTx, members: Member[]) { // members read before the unit of work (connGuard.ts)
-  await sweepExceptions(t); await decayStale(t); await sweepApprovals(t, [CONTROL_RESTORE]);
+  await sweepExceptions(t); await decayStale(t, members); await sweepApprovals(t, [CONTROL_RESTORE]);
   const names = namesOf(members);
   const scope = await auditorScope(t); const sees = (id: string) => !scope || scope.controls.has(id); // an auditor: only what is shared with them
   // automated tests name employees' accounts as evidence: only admins (who see them in Integrations anyway) get those names
@@ -321,12 +330,12 @@ async function deleteBlockOf(t: WsTx, x: Control, use: ControlUse): Promise<stri
   return deleteControlBlock({ id: x.id, library: !!x.library, ever, use, restoring: !!x.archived && (await pendingOf(t, [CONTROL_RESTORE])).some((a) => a.subject === x.id) });
 }
 /** A second admin or owner approved the restore: the control is back where it was, and takes the status its tests and evidence give it now. */
-registerFourEyes(CONTROL_RESTORE, { mod: "controls", apply: async (_d, t, a, by) => {
+registerFourEyes(CONTROL_RESTORE, { mod: "controls", apply: async (_d, t, a, by, ms) => {
   const id = String((a.payload as { controlId?: string }).controlId ?? a.subject ?? ""); const rec = await control(t, id); if (!rec.data.archived) invalid(`Control ${id} is not archived.`);
   const held = await frozenIn(t, "control", id); if (held) throw new WsRefused(frozenBlock("control", id, held), 409); // frozen since it was asked
   const was = rec.data.archived; delete rec.data.archived; await t.update("control", id, rec.data, rec.version);
   await t.audit("control.restored", `${id} approved by ${by}; requested by ${a.requestedByName}; archived ${was!.at.slice(0, 10)} by ${was!.by}: ${was!.reason}`);
-  if ((await testsOf(t, id)).length) await followTests(t, [id]); else await backingLost(t, id, "the control was archived");
+  if ((await testsOf(t, id)).length) await followTests(t, [id], ms); else await backingLost(t, id, "the control was archived");
   if (rec.data.ownerId !== t.actor.id) await t.notify(rec.data.ownerId, `Control ${id} ${rec.data.title.slice(0, 80)}, which you own, was restored.`, controlPath(id));
 } });
 const sampleText = (x: { population?: number; sample?: number; evidenceId?: string }) =>
@@ -592,9 +601,9 @@ export function assuranceRoutes(h: WsHelpers) {
   });
   const testAction = wsRoute(h, "controls", async (d, r, c) => {
     const id = str(r.path[2], 40); const action = r.path[3];
-    // phase 4c: the governance settings and the admins (told of a Pass to sign off), read before the unit of work (connGuard.ts)
+    // phase 4c: the governance settings and the active members (the admins are told of a Pass to sign off), read before the unit of work (connGuard.ts)
     const g = action === "result" || action === "signoff" ? await governanceIn(d, c.actor) : null;
-    const admins = action === "result" ? (await membersOf(d, c.actor)).filter((m) => m.role === "admin") : [];
+    const members = await membersOf(d, c.actor); const admins = members.filter((m) => m.role === "admin");
     return tx(d, c, async (t) => {
       const rec = (await t.get<Test>("test", id)) ?? missing("Test");
       if (!testInScope(await auditorScope(t), rec.data)) missing("Test");
@@ -607,7 +616,7 @@ export function assuranceRoutes(h: WsHelpers) {
         // an integration's (which only its sync records)
         rec.data.evaluated = stamp(t.now); await t.update("test", id, rec.data, rec.version);
         await t.audit("test.run", `${id} ${rec.data.name}: re-evaluated from its result ${rec.data.result} (recorded ${rec.data.last})`);
-        await followTests(t, rec.data.controls); return ok(true);
+        await followTests(t, rec.data.controls, members); return ok(true);
       }
       // The controls this test covers that the caller owns: the owner of a control neither tests it nor removes its tests.
       const ownedBy = async () => { const out: string[] = []; for (const cid of rec.data.controls) { const cr = await t.get<Control>("control", cid); if (cr?.data.ownerId === c.actor.id) out.push(cid); } return out; };
@@ -624,7 +633,7 @@ export function assuranceRoutes(h: WsHelpers) {
         if (result !== "Pass") {
           await applyResult(t, rec, { result, note, by: me });
           await t.audit("test.result.recorded", `${id} ${rec.data.name}: ${result} by ${c.actor.name}: ${note}`);
-          await followTests(t, rec.data.controls); return ok({ pending: false });
+          await followTests(t, rec.data.controls, members); return ok({ pending: false });
         }
         // phase 4c (review items 6 and O2): a Pass names its evidence and the population and sample, as the company's settings require
         const evidenceId = str(r.body.evidenceId, 40);
@@ -643,7 +652,7 @@ export function assuranceRoutes(h: WsHelpers) {
         }
         await applyResult(t, rec, { result, note, evidenceId: evidenceId || undefined, ...counts, by: me });
         await t.audit("test.result.recorded", `${id} ${rec.data.name}: ${result} by ${c.actor.name}: ${note}${sampleText({ ...counts, evidenceId })}`);
-        await followTests(t, rec.data.controls); return ok({ pending: false });
+        await followTests(t, rec.data.controls, members); return ok({ pending: false });
       }
       if (action === "signoff") { // phase 4c: a second person confirms or returns a Pass waiting for sign-off
         refuse(runTestsBlock(c.actor.role));
@@ -664,7 +673,7 @@ export function assuranceRoutes(h: WsHelpers) {
         if (settingOf<string>(g, "controls.testEvidence") === "required" && !p.evidenceId) refuse(TEST_EVIDENCE_BLOCK);
         await applyResult(t, rec, { result: "Pass", note: p.note, evidenceId: p.evidenceId, population: p.population, sample: p.sample, by: { name: p.by, id: p.byId }, signedOff: { name: c.actor.name, id: c.actor.id, at: isoUtc(t.now) } });
         await t.audit("test.result.signed_off", `${id} ${rec.data.name}: Pass by ${p.by} signed off by ${c.actor.name}: ${note}${sampleText(p)}`);
-        await followTests(t, rec.data.controls); return ok(true);
+        await followTests(t, rec.data.controls, members); return ok(true);
       }
       if (action === "frequency") { // phase 4c (review item 2): how often the test is due; the scheduler (job 1) announces it
         refuse(manageControlsBlock(c.actor.role));
@@ -682,13 +691,13 @@ export function assuranceRoutes(h: WsHelpers) {
         const owned = await ownedBy(); // without its tests, the owner would set the control's status alone
         if (owned.length) refuse(`Segregation of duties: you own ${owned.join(", ")}, which this test covers, so someone else must deactivate it.`);
         await t.remove("test", id, rec.version); await t.audit("test.deactivated", id);
-        await followTests(t, rec.data.controls); return ok(true);
+        await followTests(t, rec.data.controls, members); return ok(true);
       }
       return missing("Action");
     });
   });
   const testSync = wsRoute(h, "controls", async (d, _r, c) => {
-    refuse(runTestsBlock(c.actor.role));
+    refuse(runTestsBlock(c.actor.role)); const members = await membersOf(d, c.actor); // read before the unit of work (connGuard.ts)
     return tx(d, c, async (t) => {
       // every manual test, a batch at a time (paging phase 1b: never the oldest 5,000; refused past the scan's maximum, never cut)
       // an automated test's time is its last sync, never re-stamped; GAP-006: a manual test's result time is not re-stamped either, only
@@ -696,7 +705,7 @@ export function assuranceRoutes(h: WsHelpers) {
       let n = 0; const controls: string[] = [];
       await t.scan<Test>("test", {}, async (b) => { for (const x of b) if (!isAutomated(x.id)) { x.data.evaluated = stamp(t.now); await t.update("test", x.id, x.data, x.version); n++; controls.push(...x.data.controls); } });
       await t.audit("tests.synced", `${n} tests re-evaluated from their recorded results`);
-      await followTests(t, controls); return ok(true);
+      await followTests(t, controls, members); return ok(true);
     });
   });
 

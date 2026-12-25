@@ -31,4 +31,6 @@ export const isPrivilegedSystem = (system: unknown): boolean => {
   return PRIV_SYSTEM.test(s) || DATA.access.some((a: any) => a.system === s && isPrivilegedLevel(a.level));
 };
 export const holdsPrivilegedAccess = (name: string): boolean => DATA.access.some((a: any) => isSamePerson(a.user, name) && isPrivilegedLevel(a.level));
+/** BP-028, demonstration: whether this person's access is suspended. */
+export const demoSuspended = (name: unknown): boolean => DATA.people.some((p: any) => p.suspended && isSamePerson(p.name, name));
 export const adminCount = (): number => DATA.people.filter((p: any) => memberRole(p) === ADMIN_ROLE && !p.suspended).length;

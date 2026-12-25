@@ -286,6 +286,13 @@ describe("BP-017: contractors", () => {
     expect((await call("POST", "ws/people/PP-1/offboard", { transferToId: jordan.id }, jordan.cookie)).status).toBe(200);
     expect(await get("contractor-left", "PP-1")).toMatchObject({ id: "PP-1", email: "sam@partner.example", leftAt: expect.any(Number) });
   });
+  it("BP-028: while the sponsor is suspended the company admins get the notices instead, with the reason", async () => {
+    const { jordan, casey, priya } = await team(); const T = clock; expect((await suspend(priya.id, jordan.cookie)).status).toBe(200);
+    await put("contractor", "PP-1", { id: "PP-1", name: "Sam Old", role: "x", dept: "x", contractor: true, email: "sam@partner.example", company: "Partner", sponsorId: priya.id, sponsor: "Priya Nair", endDate: isoDay(T + 10 * DAY) });
+    await runTick(d, ["contractor-ends"]); const about = (id: string) => told(id).filter((x) => x.startsWith("Sam Old's engagement"));
+    expect(about(priya.id)).toEqual([]);
+    for (const a of [jordan, casey]) expect(about(a.id)).toEqual([`Sam Old's engagement (Partner) ends on ${isoDay(T + 10 * DAY)}. Offboard them then, or ask an admin or owner to set a new end date. You are told because their sponsor, Priya Nair, is not an active member now.`]);
+  });
   it("tells the sponsor 14 days before and on the day, flags one still active after it to the admins, and removes nobody", async () => {
     const { jordan, priya } = await team(); clock = Date.UTC(2027, 0, 15, 8, 0); const T = clock;
     await put("contractor", "PP-1", { id: "PP-1", name: "Sam Old", role: "x", dept: "x", contractor: true, email: "sam@partner.example", company: "Partner", sponsorId: priya.id, sponsor: "Priya Nair", endDate: isoDay(T + 20 * DAY) });
