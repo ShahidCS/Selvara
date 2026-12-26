@@ -77,6 +77,8 @@ export interface Store {
   /** SSO phase S2b: ends every open session that came through this connection (it was disabled); returns how many. */
   revokeSsoSessions(connection: string, why: string, at: number): Promise<number>;
   insertNotice(n: NoticeRow): Promise<void>;
+  /** Several at once, in one statement (all or none): a unit of work's notices (ws/store.ts). */
+  insertNotices(ns: readonly NoticeRow[]): Promise<void>;
   noticesOf(userId: string, limit: number): Promise<NoticeRow[]>;
   /** Phase 4a: the person's notices for the session's company and their account notices (tenantId null: account notices only), newest first,
    *  after `before` (the previous page's last one). */

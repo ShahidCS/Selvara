@@ -111,6 +111,17 @@ export async function endDelegations(t: WsTx, id: string, how: "offboarded" | "s
 async function rememberContractor(t: WsTx, c: Contractor) {
   if (c.email && !(await t.get(CONTRACTOR_LEFT, c.id))) await t.insert(CONTRACTOR_LEFT, c.id, { id: c.id, email: c.email, leftAt: t.now } satisfies ContractorLeft);
 }
+/** The identity provider never ends a suspension, also not by removing the person and adding them again: this record says they left while
+ *  suspended. While it stands SCIM never makes them a member again (scim.ts); a company admin invites them, and it is cleared when they next
+ *  leave as an active member (cleared, not removed: a removed record's id cannot be used again). The membership row cannot carry it: a request to join clears its reason. */
+export const LEFT_SUSPENDED = "left-suspended";
+export interface LeftSuspended { id: string; at: number; stands: boolean }
+async function noteSuspended(t: WsTx, d: Deps, id: string) {
+  const was = (await d.dir.membership(t.actor.tenantId, id, t.actor.id))?.status; const rec = await t.get<LeftSuspended>(LEFT_SUSPENDED, id); // the read joins this unit of work
+  const stands = was === "Suspended"; if ((was !== "Active" && !stands) || (rec?.data.stands ?? false) === stands) return;
+  const next: LeftSuspended = { id, at: t.now, stands };
+  if (rec) await t.update(LEFT_SUSPENDED, id, next, rec.version); else await t.insert(LEFT_SUSPENDED, id, next);
+}
 /** What offboarding does inside the company's records (the membership itself is ended by the directory first). Every item is found by the
  *  person's id with the store's targeted reads (paging phase 1a), so nothing past the first 5,000 records of a kind is missed. At most
  *  OFFBOARD_RUN_MAX items are changed: when that is reached, `left` says what remains (null: nothing). */
@@ -341,6 +352,7 @@ export async function offboardIn(t: WsTx, d: Deps, p: { id: string; name: string
     await t.audit("person.offboard.partial", `${p.name} (${id}): one run changes at most ${OFFBOARD_RUN_MAX} items; left: ${offboardLeftText(res.left)}; an admin or owner continues it on People`, "Access", false, { record: null });
   }
   if (p.member) {
+    await noteSuspended(t, d, p.id);
     const res = await d.dir.removeMember(a.tenantId, a.id, p.id, `Offboarded by ${a.name}`, t.now,
       { at: t.now, actor: a.name, actorId: a.id, tenantId: a.tenantId, action: "member.removed", target: `${p.name}: offboarded`, cat: "Access", space: "ws", ip: a.ip });
     if (res === "last-admin") throw new WsConflict("The last remaining admin cannot be offboarded.");

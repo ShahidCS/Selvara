@@ -235,6 +235,48 @@ describe("SCIM Users (/api/scim/v2)", () => {
     const on = await scim("PATCH", `Users/${u.id}`, token, { schemas: [SCIM_PATCH], Operations: [{ op: "Replace", path: "active", value: "True" }] });
     expect([on.status, detail(on)]).toEqual([409, SUSPENDED]); expect(await memberOf(u.id)).toMatchObject({ status: "Suspended" });
   });
+  it("BP-028: a suspended person removed by the identity provider stays out, reactivated, created again or asking to join, until a company admin invites them", async () => {
+    const { jordan, token } = await ready(); const LEFT = "This person was suspended when they left the company in Selvara. A company admin invites them again there first.";
+    const activate = { schemas: [SCIM_PATCH], Operations: [{ op: "Replace", path: "active", value: "True" }] };
+    const avery = await member("avery@acme-sso.example", "employee", "Avery Stone");
+    const u = body<{ id: string }>(await scim("POST", "Users", token, newUser("avery@acme-sso.example"))); expect(u.id).toBe(avery.id);
+    expect((await call("POST", `ws/members/${u.id}/suspend`, { reason: "Unusual sign-ins are being checked" }, jordan.cookie)).status).toBe(200);
+    expect((await scim("PATCH", `Users/${u.id}`, token, deactivateOkta)).status).toBe(200); expect(await memberOf(u.id)).toMatchObject({ status: "Removed" });
+    const on = await scim("PATCH", `Users/${u.id}`, token, activate); expect([on.status, detail(on)]).toEqual([409, LEFT]); expect(await memberOf(u.id)).toMatchObject({ status: "Removed" });
+    // a request to join is not an admin's answer
+    expect(await dir.requestToJoin(ACME, u.id, clock, audited({ id: u.id, name: "Avery Stone", role: "", tenantId: ACME, ip: "" }, "team.join.requested", "Avery Stone", clock))).toBe(true);
+    expect(detail(await scim("PATCH", `Users/${u.id}`, token, activate))).toBe(LEFT); expect(await memberOf(u.id)).toMatchObject({ status: "Pending" });
+    // removed from the directory and created again
+    expect((await scim("DELETE", `Users/${u.id}`, token, {}, { type: null })).status).toBe(204);
+    const again = await scim("POST", "Users", token, newUser("avery@acme-sso.example")); expect([again.status, detail(again)]).toEqual([409, LEFT]);
+    // a company admin invites them: they are a member again
+    const inv = await call("POST", "team/invitations", { email: "avery@acme-sso.example", role: "employee" }, jordan.cookie); expect(inv.status).toBe(200);
+    const id = body<{ id: string }>(inv).id;
+    expect(await dir.acceptInvitation(ACME, u.id, id, clock, audited({ id: u.id, name: "Avery Stone", role: "", tenantId: ACME, ip: "" }, "member.joined", "Avery Stone", clock))).toBe(true);
+    expect(await memberOf(u.id)).toMatchObject({ status: "Active" });
+  });
+  it("BP-028: once invited again, the identity provider deactivates and reactivates them as anyone else", async () => {
+    const { jordan, token } = await ready(); const activate = { schemas: [SCIM_PATCH], Operations: [{ op: "Replace", path: "active", value: "True" }] };
+    const u = body<{ id: string }>(await scim("POST", "Users", token, newUser("avery@acme-sso.example")));
+    await call("POST", `ws/members/${u.id}/suspend`, { reason: "Unusual sign-ins are being checked" }, jordan.cookie); await scim("PATCH", `Users/${u.id}`, token, deactivateOkta);
+    expect((await scim("PATCH", `Users/${u.id}`, token, activate)).status).toBe(409);
+    const id = body<{ id: string }>(await call("POST", "team/invitations", { email: "avery@acme-sso.example", role: "employee" }, jordan.cookie)).id;
+    await dir.acceptInvitation(ACME, u.id, id, clock, audited({ id: u.id, name: "Avery Stone", role: "", tenantId: ACME, ip: "" }, "member.joined", "Avery Stone", clock));
+    for (const [change, status] of [[activate, "Active"], [deactivateOkta, "Removed"], [activate, "Active"]] as const) { expect((await scim("PATCH", `Users/${u.id}`, token, change)).status).toBe(200); expect(await memberOf(u.id)).toMatchObject({ status }); }
+    // suspended a second time, the same rule holds again
+    await call("POST", `ws/members/${u.id}/suspend`, { reason: "Unusual sign-ins are being checked" }, jordan.cookie); await scim("PATCH", `Users/${u.id}`, token, deactivateOkta);
+    expect((await scim("PATCH", `Users/${u.id}`, token, activate)).status).toBe(409);
+  });
+  it("finds a person beyond the first 500 members: deactivated, refused as one of the last two admins, held, and the held change applied", async () => {
+    const { jordan, casey, token } = await ready();
+    const u = body<{ id: string }>(await scim("POST", "Users", token, newUser("zoe@acme-sso.example"))); const c = body<{ id: string }>(await scim("POST", "Users", token, newUser("casey@acme-sso.example")));
+    const all = dir.members.bind(dir); dir.members = async (...a: Parameters<typeof all>) => (await all(...a)).filter((m) => m.userId !== u.id && m.userId !== casey.id); // as when both sort after the 500th
+    expect((await scim("PATCH", `Users/${u.id}`, token, deactivateOkta)).status).toBe(200); expect(dir.memberships.find((m) => m.userId === u.id)!.status).toBe("Removed");
+    expect(detail(await scim("PATCH", `Users/${c.id}`, token, deactivateOkta))).toMatch(/last two admins/);
+    const riley = await member("riley@acme-sso.example", "admin", "Riley Park");
+    expect(detail(await scim("PATCH", `Users/${c.id}`, token, deactivateOkta))).toMatch(/Held/); const h = (await data(jordan.cookie)).held[0];
+    expect((await call("POST", `ws/scim-held/${h.id}/apply`, {}, riley.cookie)).status).toBe(200); expect(dir.memberships.find((m) => m.userId === casey.id)!.status).toBe("Removed");
+  });
   it("deactivates (Okta) as offboarding, reactivates (Entra) as Member, and deletes", async () => {
     const { jordan, token } = await ready();
     const u = body<{ id: string }>(await scim("POST", "Users", token, newUser("avery@acme-sso.example")));

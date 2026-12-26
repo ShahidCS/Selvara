@@ -143,6 +143,20 @@ describe("BP-028: suspending a member", () => {
   });
 });
 
+describe("offboarding a privileged person", () => {
+  it("is refused at the decision, before the vote, when the person to receive the work can no longer take it", async () => {
+    const { jordan, casey, alex } = await team(); const owen = await member("owen@acme.example", "owner", "Owen Hart");
+    await call("POST", "me/reauth", { password: PW }, jordan.cookie);
+    const asked = await call("POST", `ws/people/${casey.id}/offboard`, { transferToId: owen.id }, jordan.cookie); expect(asked.status).toBe(202); const id = body<{ id: string }>(asked).id;
+    await suspend(owen.id, jordan.cookie);
+    const approve = () => call("POST", `ws/approvals/${id}/approve`, { reason: "Checked against the request" }, alex.cookie);
+    expect(err(await approve())).toEqual([409, "Owen Hart was to receive the work and is no longer an active admin or owner. Reject this request and ask again with another person."]);
+    const kept = await d.ws.tx(sys(), clock, (t) => t.approval(id, ["offboard"])); expect([kept!.status, kept!.votes.length, statusIn(ACME, casey.id)]).toEqual(["Pending", 0, "Active"]);
+    const row = dir.memberships.find((m) => m.userId === owen.id)!; Object.assign(row, { status: "Active", role: "employee" }); expect((await approve()).status).toBe(409);
+    row.role = "owner"; expect((await approve()).status).toBe(200); expect(statusIn(ACME, casey.id)).toBe("Removed");
+  });
+});
+
 describe("BP-028: resuming", () => {
   it("one admin with a reason for a person without privileged access", async () => {
     const { jordan, priya } = await team();

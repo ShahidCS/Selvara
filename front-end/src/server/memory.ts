@@ -104,6 +104,7 @@ export class MemoryStore implements Store {
   async deviceHistory(u: string, device: string) { const all = await this.sessionsOf(u); return { any: all.length > 0, seen: all.some((s) => s.device === device) }; }
   async revokeSsoSessions(connection: string, why: string, at: number) { let n = 0; for (const s of this.sessions.values()) if (s.ssoConnection === connection && !s.revokedAt) { s.revokedAt = at; s.revokedWhy = why; n += 1; } return n; }
   async insertNotice(n: NoticeRow) { this.notices.push(n); }
+  async insertNotices(ns: readonly NoticeRow[]) { for (const n of ns) await this.insertNotice(n); }
   async noticesOf(u: string, limit: number) { return this.notices.filter((n) => n.userId === u).sort((a, b) => b.at - a.at).slice(0, limit); }
   /** As the database's feed (0027): the person's own, of the session's company or about their account, newest first (then by id). */
   private feed(u: string, tenantId: string | null) {

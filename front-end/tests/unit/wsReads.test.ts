@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { MemoryStore } from "@/server/memory";
 import type { Db, Tx } from "@/server/db";
 import { UpstreamError } from "@/server/errors";
-import { MemoryWsStore, PgWsStore, WsConflict, cmpC, type Actor } from "@/server/ws/store";
+import { MemoryWsStore, NOTICE_CHUNK, PgWsStore, WsConflict, cmpC, type Actor } from "@/server/ws/store";
 import { WS_FIELDS, compileWhere, jsonContains, type Where, type WhereValue } from "@/server/ws/fields";
 import { isPrivilegedLevel } from "@/lib/rulesWs";
 import { wsReadsContract } from "./wsReadsContract";
@@ -212,5 +212,25 @@ describe("two people change the same records at the same moment", () => {
   it.each(["40001", "40P01", "23505"])("the database's refusal %s asks the person to reload and try again", async (code) => {
     const db = { tx: async () => { throw new UpstreamError("db.query", code); } } as unknown as Db;
     await expect(new PgWsStore(db, new MemoryStore(() => 1)).tx(actor(X), 1, async () => null)).rejects.toThrow(WsConflict);
+  });
+});
+
+describe("a unit of work's notices are written together once it has committed", () => {
+  const who = (i: number) => `00000000-0000-4000-8000-${String(i).padStart(12, "0")}`;
+  const setup = () => {
+    const store = new MemoryStore(() => 1); const calls: number[] = []; store.insertNotice = async () => { throw new Error("one by one"); };
+    const ws = new PgWsStore({ tx: async (_: unknown, work: (q: Tx) => Promise<unknown>) => work({ query: async () => [] } as unknown as Tx) } as unknown as Db, store);
+    return { store, calls, ws, send: (n: number) => ws.tx(actor(X), 1, async (t) => { for (let i = 0; i < n; i++) { await t.notify(who(i), "Synthetic notice", "/ws/vendors"); await t.notify(who(i), "Synthetic notice"); } }) };
+  };
+  it("in chunks, the same text to the same person once", async () => {
+    const { store, calls, send } = setup(); const got: string[] = []; store.insertNotices = async (ns) => { calls.push(ns.length); got.push(...ns.map((n) => n.userId)); expect(ns[0]).toMatchObject({ tenantId: X, link: "/ws/vendors", at: 1 }); };
+    await send(NOTICE_CHUNK + 20); expect(calls).toEqual([NOTICE_CHUNK, 20]); expect(new Set(got).size).toBe(NOTICE_CHUNK + 20);
+  });
+  it("one refused row (a person erased meanwhile) leaves out that one only; any other error is not tried again and never fails the change", async () => {
+    const { store, calls, send } = setup(); const got = new Set<string>();
+    store.insertNotices = async (ns) => { if (ns.some((n) => n.userId === who(3))) throw new UpstreamError("db.notices", "23503"); for (const n of ns) got.add(n.userId); };
+    await send(20); expect(got.size).toBe(19);
+    store.insertNotices = async (ns) => { calls.push(ns.length); throw new UpstreamError("db.notices", "57014"); };
+    await send(20); expect(calls).toEqual([20]);
   });
 });

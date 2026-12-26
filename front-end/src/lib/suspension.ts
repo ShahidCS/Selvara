@@ -9,6 +9,17 @@ export const SUSPEND_REMIND_DAYS = 14;
 export const RESUME_TTL_H = 72;
 export const SUSPENDED_INVITE_MSG = "That person's membership is suspended. Resume it under Members instead of inviting them again.";
 
+/** Only Company Admins read why someone was suspended or resumed. The entry keeps the reason (accountability); every view of the log for
+ *  anyone else shows this in its place (withoutSuspensionReason). */
+export const REASON_WITHHELD = "reason withheld";
+const REASON_ACTIONS = /^(member\.(suspended|resumed|resume\.[a-z_.]+)|approval\.team-resume\..+)$/;
+/** An audit entry as someone who is not a Company Admin of the company may read it. Everything after the first "; reason: " goes: the reason is
+ *  free text, so nothing after it can be told apart from it. */
+export function withoutSuspensionReason<T extends { action: string; target: string }>(e: T): T {
+  const at = REASON_ACTIONS.test(e.action) ? e.target.indexOf("; reason: ") : -1;
+  return at < 0 ? e : { ...e, target: `${e.target.slice(0, at)}; ${REASON_WITHHELD}` };
+}
+
 export interface SuspendFacts { self: boolean; status: string; owner: boolean; lastAdmin: boolean; reason: string }
 /** Why this member cannot be suspended now, or null. */
 export function suspendBlock(f: SuspendFacts): string | null {

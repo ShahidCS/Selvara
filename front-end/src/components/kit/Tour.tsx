@@ -2,7 +2,7 @@
    Steps come from data/tours; a step whose element is not on the page is left out, so each role sees only what it can use.
    The page stays usable underneath (no blocking scrim): the bubble is a non-modal dialog, Escape skips, and focus moves into it on
    each step and back to where it was when the tour ends. Finishing or skipping is remembered (lib/tours.ts). */
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
 import Link from "next/link";
 import { createStore } from "@/lib/store";
 import { markTourSeen } from "@/lib/tours";
@@ -33,6 +33,9 @@ export const tourHere = (r: { space: string; mod: string; param: string | null }
 export const tourRunning = () => tourStore.get().mod !== null;
 
 const GAP = 12, EDGE = 16, W = 340;
+/** In a short or zoomed window the bubble is never taller than the window and scrolls, so its buttons can be reached. With an arrow (drawn
+ *  outside its box, only when the bubble fits) nothing is cut. */
+export const tourFit = (arrow: boolean): CSSProperties => ({ maxHeight: `calc(100dvh - ${2 * EDGE}px)`, overflowY: arrow ? undefined : "auto" });
 /** The box the element scrolls in (the page, a panel), or the content area. */
 const scroller = (el: HTMLElement): HTMLElement | null => {
   for (let p = el.parentElement; p && p !== document.body; p = p.parentElement) {
@@ -92,7 +95,7 @@ export function TourHost() {
     const top = Math.min(Math.max(EDGE, below ? r.bottom + GAP : r.top - GAP - bh), vh - bh - EDGE);
     const left = Math.min(Math.max(EDGE, r.left + r.width / 2 - bw / 2), vw - bw - EDGE);
     const arrowX = Math.min(Math.max(18, r.left + r.width / 2 - left), bw - 18);
-    setPos({ top, left, arrow: below ? "up" : "down", arrowX, ring: clip(el, r), sheet: false });
+    setPos({ top, left, arrow: bh >= vh - 2 * EDGE ? null : below ? "up" : "down", arrowX, ring: clip(el, r), sheet: false });
   }, [step]);
 
   // each step: bring its element into view, place the bubble, move focus into it
@@ -142,7 +145,7 @@ export function TourHost() {
     <>
       {ring ? <div className="tour-ring" aria-hidden="true" style={{ top: ring.top - 4, left: ring.left - 4, width: ring.width + 8, height: ring.height + 8 }} /> : null}
       <div ref={box} className={`tour-bubble${pos?.sheet ? " sheet" : ""}`} role="dialog" aria-modal="false" aria-labelledby="tour-t" aria-describedby="tour-b" tabIndex={-1} onKeyDown={onKey}
-        style={pos && !pos.sheet ? { top: pos.top, left: pos.left, width: Math.min(W, window.innerWidth - 2 * EDGE) } : pos ? undefined : { visibility: "hidden" }}>
+        style={{ ...tourFit(!!pos?.arrow), ...(pos && !pos.sheet ? { top: pos.top, left: pos.left, width: Math.min(W, window.innerWidth - 2 * EDGE) } : pos ? undefined : { visibility: "hidden" }) }}>
         {pos?.arrow ? <span className={`tour-arrow ${pos.arrow}`} style={{ left: pos.arrowX }} aria-hidden="true" /> : null}
         <div className="tour-top"><span className="tour-k">{title}</span><span className="tour-n" aria-label={`Step ${i + 1} of ${steps.length}`}>{i + 1} / {steps.length}</span></div>
         <h2 id="tour-t">{step.title}</h2>

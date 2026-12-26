@@ -41,7 +41,7 @@ export function ApiJobs({ s }: { s: ElevationState }) {
             ) : null}
             {j.chains?.length ? (
               <>
-                <p className="field help" style={{ margin: 0 }}>These audit chains do not verify. They stay failed until one super admin records the repair and a second one approves it, even if they verify again.</p>
+                <p className="field help" style={{ margin: 0 }}>These audit chains do not verify. They stay failed until one super admin records the repair and a second one approves it, even if they verify again. An altered or missing entry that cannot be restored keeps the job failed until the platform&apos;s owner decides how to treat it.</p>
                 <div style={{ margin: "0 -16px" }}>
                   <Table cols={[{ t: "Broken audit chain" }, { t: "Entry", r: true }, { t: "Reason" }, { t: "First found" }, { t: "" }]}>
                     {j.chains.map((x) => (
@@ -62,7 +62,7 @@ export function ApiJobs({ s }: { s: ElevationState }) {
   );
 }
 
-function Repair({ x, close }: { x: Chain; close: () => void }) {
+export function Repair({ x, close }: { x: Chain; close: () => void }) {
   const L = useLayer(); const [reason, setReason] = useState(""); const [ticket, setTicket] = useState(""); const [err, setErr] = useState(""); const [busy, setBusy] = useState(false);
   const go = async () => {
     if (busy) return; if (reason.trim().length < MIN) { setErr(`Give a reason of at least ${MIN} characters.`); return; }
@@ -73,10 +73,10 @@ function Repair({ x, close }: { x: Chain; close: () => void }) {
   return (
     <>
       <p style={{ margin: "0 0 10px" }}>The audit chain of <strong>{x.companyRef}</strong> does not verify at entry <span className="num">{x.n}</span>.</p>
-      <div className="field"><label htmlFor="ch-reason">What was found and repaired, or why the loss is accepted (at least {MIN} characters)</label><textarea className="input" id="ch-reason" data-focus rows={3} maxLength={300} style={{ resize: "vertical" }} placeholder="For example: entry restored from the backup of the day before" value={reason} onChange={(e) => { setReason(e.target.value); setErr(""); }} aria-invalid={!!err} aria-describedby={err ? "ch-err" : undefined} /></div>
+      <div className="field"><label htmlFor="ch-reason">What was found and how it was repaired (at least {MIN} characters)</label><textarea className="input" id="ch-reason" data-focus rows={3} maxLength={300} style={{ resize: "vertical" }} placeholder="For example: entry restored from the backup of the day before" value={reason} onChange={(e) => { setReason(e.target.value); setErr(""); }} aria-invalid={!!err} aria-describedby={err ? "ch-err" : undefined} /></div>
       <div className="field"><label htmlFor="ch-ticket">Ticket</label><input className="input num" id="ch-ticket" maxLength={12} placeholder="SEC-123" value={ticket} onChange={(e) => { setTicket(e.target.value); setErr(""); }} /></div>
       <p className="field help errmsg" id="ch-err" role="alert" style={{ display: err ? "flex" : "none" }}><Icon name="alert" /><span>{err}</span></p>
-      <p className="field help">Once a second super admin approves, the next daily run verifies the whole chain again. If it is still broken, it is reported again.</p>
+      <p className="field help">Once a second super admin approves, the next daily run verifies the whole chain again. Record a repair only once the entry is restored: a chain that still has the altered or missing entry is recorded as broken again. If the entry cannot be restored, the job stays failed until the platform&apos;s owner decides how to treat it.</p>
       <LayerFoot><button className="btn btn-secondary" onClick={close}>Cancel</button><button className="btn btn-primary" disabled={busy} onClick={go}>Ask to record the repair</button></LayerFoot>
     </>
   );

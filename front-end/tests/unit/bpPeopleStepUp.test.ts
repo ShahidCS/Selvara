@@ -127,6 +127,12 @@ describe("on the server", () => {
     const { jordan } = await team(); const a = await ask(jordan, "Jordan Avery", "api.key");
     const r = await call("POST", `ws/four-eyes/${a.id}/approve`, R, jordan.cookie); expect(r.status).toBe(403); expect(needs(r).code).toBeUndefined();
   });
+  it("one authenticator code confirms one change, also when two requests arrive together", async () => {
+    const { jordan } = await team(); const c = await code("jordan@acme.example");
+    const both = await Promise.all(["delegation:create", "delegation:end"].map((purpose) => call("POST", "me/step-up", { purpose, method: "totp", password: PW, code: c }, jordan.cookie)));
+    expect(both.map((x) => x.status).sort()).toEqual([200, 400]);
+    expect(body<{ error: string }>(both.find((x) => x.status === 400)!).error).toMatch(/already used/);
+  });
   it("without a second factor, the confirmation answers with what to do", async () => {
     const { casey, priya } = await team(); await auth.resetMfa(casey.id);
     const r = await call("GET", `me/step-up?purpose=${encodeURIComponent(rolePurpose(priya.id, "analyst"))}`, {}, casey.cookie);

@@ -6,7 +6,7 @@ import { randomUUID } from "node:crypto";
 import type { Db, Tx } from "../db";
 import { auditArgs, auditSql, loadApprovals, loadWsApprovalsById, loadWsPendingApprovals, type ApprovalRow, type ApprovalStatus } from "../directory";
 import { PassThrough, UpstreamError, logWarning } from "../errors";
-import type { AuditRow, Store } from "../types";
+import type { AuditRow, NoticeRow, Store } from "../types";
 import type { MemoryStore } from "../memory";
 import type { ChainCheck, ChainHead, ExpectedHead } from "@/lib/auditHead";
 import { Tracker, approvalRecord, type AuditExtra } from "./structured";
@@ -227,6 +227,19 @@ const cutTo = (only: readonly string[], data: unknown) => Object.fromEntries(onl
 const cutRec = <R,>(r: Rec<R>, data: unknown = r.data): Rec<R> => ({ ...r, data: data as R, version: -1 });
 const checkKind = (k: string) => { if (!KIND_RE.test(k)) throw new Error("bad kind"); };
 
+/** A unit of work's notices are written this many at a time, once it has committed. */
+export const NOTICE_CHUNK = 500;
+const noticeRows = (ns: readonly { userId: string; text: string; link: string | null }[], at: number, tenantId: string): NoticeRow[] =>
+  ns.map((n) => ({ id: randomUUID().replace(/-/g, "").slice(0, 12), userId: n.userId, at, text: n.text.slice(0, 300), tenantId, link: n.link }));
+/** Writes notices in one statement. When a row is refused (class 23: a person who was erased meanwhile), only that one is left out: the
+ *  halves are tried again. Any other error drops them (never tried again: some may be there); a notice never fails the change it is about. */
+async function putNotices(store: Pick<Store, "insertNotices">, rows: readonly NoticeRow[]): Promise<void> {
+  try { await store.insertNotices(rows); }
+  catch (e) {
+    if (rows.length < 2 || !(e instanceof UpstreamError) || !e.code?.startsWith("23")) return;
+    const half = rows.length >> 1; await putNotices(store, rows.slice(0, half)); await putNotices(store, rows.slice(half));
+  }
+}
 export class PgWsStore implements WsStore {
   constructor(private db: Db, private store: Store) {}
   async tx<T>(actor: Actor, now: number, work: (t: WsTx) => Promise<T>, opts: WsTxOptions = {}): Promise<T> {
@@ -427,7 +440,8 @@ export class PgWsStore implements WsStore {
         };
         return work(versioned(readOnly ? readOnlyTx(t) : t));
       }, { readOnly });
-      for (const n of notices) await store.insertNotice({ id: randomUUID().replace(/-/g, "").slice(0, 12), userId: n.userId, at: now, text: n.text.slice(0, 300), tenantId: actor.tenantId, link: n.link }).catch(() => undefined);
+      const rows = noticeRows(notices, now, actor.tenantId);
+      for (let i = 0; i < rows.length; i += NOTICE_CHUNK) await putNotices(store, rows.slice(i, i + NOTICE_CHUNK));
       actor.committed?.push(...done);
       return out;
     } catch (e) {
@@ -600,7 +614,7 @@ export class MemoryWsStore implements WsStore {
       connectionFree("a unit of work (d.ws.tx)"); // the stand-in holds the pool's connection for the work: nothing it awaits may take another (connGuard.ts)
       const out = await holding({ owner: null, what: "a workspace unit of work (d.ws.tx)", tenantId: actor.tenantId, userId: actor.id }, () => work(versioned(opts.readOnly === true ? readOnlyTx(t) : t)));
       for (const e of pending) await store.audit(e);
-      for (const n of pending2) await store.insertNotice({ id: randomUUID().replace(/-/g, "").slice(0, 12), userId: n.userId, at: now, text: n.text.slice(0, 300), tenantId: actor.tenantId, link: n.link });
+      await store.insertNotices(noticeRows(pending2, now, actor.tenantId));
       actor.committed?.push(...pending.map(committedOf));
       return out;
     } catch (e) {

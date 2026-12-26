@@ -40,7 +40,7 @@ export function KpiTile({ label, value, delta, caption }: { label: string; value
     <div className="kpi-tile">
       <div className="kpi-head"><span className="eyebrow" title={label}>{label}</span>{delta ? <span className="kpi-badge"><DeltaPill tone={delta.tone} icon={delta.icon}>{delta.text}</DeltaPill></span> : null}</div>
       <div className="kpi-fig"><span className="kpi-v num" title={v.length > 8 ? v : undefined}>{v}</span></div>
-      <div className="kpi-cap">{caption ?? ""}</div>
+      <div className="kpi-cap" title={caption}>{caption ?? ""}</div>
     </div>
   );
 }

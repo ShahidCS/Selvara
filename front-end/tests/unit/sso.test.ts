@@ -317,6 +317,15 @@ describe("requiring single sign-on (SSO phase S3)", () => {
     await call("POST", "ws/sso/connection/disable", { reason: "Identity provider outage drill" }, jordan.cookie);
     expect(await passwordSignIn("avery@acme-sso.example")).not.toBe("");
   });
+  it("suspending the last break-glass admin goes ahead, warns the admin who did it and tells the others to name one", async () => {
+    const { jordan } = await ready(); const casey = await member("casey@acme-sso.example", "admin", "Casey Moss"); const robin = await member("robin@acme-sso.example", "admin", "Robin Vale"); const sam = await member("sam@acme-sso.example", "admin", "Sam Hart");
+    const suspend = async (id: string) => { const r = await call("POST", `ws/members/${id}/suspend`, { reason: "Unusual sign-ins are being checked" }, jordan.cookie); expect(r.status).toBe(200); return body<{ warning?: string }>(r).warning; };
+    const told = (id: string) => store.notices.filter((n) => n.userId === id && /No active break-glass admin is left/.test(n.text)).length;
+    await call("POST", "ws/sso/break-glass", { userIds: [casey.id, robin.id] }, jordan.cookie); await setting("sso.enforce", "domain");
+    expect(await suspend(casey.id)).toBeUndefined(); expect(told(sam.id)).toBe(0); // one is left
+    expect(await suspend(robin.id)).toMatch(/Name another one in Team & Rules/);
+    expect([told(sam.id), told(jordan.id), told(robin.id)]).toEqual([1, 0, 0]);
+  });
   it("ends the open password sessions of the people it covers when it comes into force (gap G2), not break-glass or single sign-on ones", async () => {
     const { jordan } = await ready(); const casey = await member("casey@acme-sso.example", "admin", "Casey Moss");
     const avery_ = await member("avery@acme-sso.example", "analyst", "Avery Stone");
@@ -423,6 +432,20 @@ describe("joining at the first single sign-on (sso.jit, SSO phase S3)", () => {
     const ev = await member("evan@acme-sso.example", "analyst", "Evan Park", false);
     await dir.removeMember(ACME, "", ev.id, "Left the company", clock, { at: clock, actor: "test", action: "member.removed", target: "Evan", cat: "Access", space: "ws", ip: "test", tenantId: ACME });
     expect(error(await sso("evan@acme-sso.example", { ...dana, sub: "00u-evan", email: "evan@acme-sso.example" }))).toMatch(/removed or suspended/);
+  });
+
+  it("BP-028: someone suspended when they left does not come back through single sign-on, also after asking to join", async () => {
+    const { jordan } = await ready(); await setting("sso.jit", "on"); const evan = await member("evan@acme-sso.example", "analyst", "Evan Park");
+    await call("POST", `ws/members/${evan.id}/suspend`, { reason: "Unusual sign-ins are being checked" }, jordan.cookie);
+    await dir.removeMember(ACME, "", evan.id, "Offboarded", clock, { at: clock, actor: "test", action: "member.removed", target: "Evan", cat: "Access", space: "ws", ip: "test", tenantId: ACME });
+    const claims = { sub: "00u-evan", email: "evan@acme-sso.example", email_verified: true, name: "Evan Park", amr: ["pwd"] };
+    expect(error(await sso(claims.email, claims))).toMatch(/removed or suspended/);
+    await dir.requestToJoin(ACME, evan.id, clock, { at: clock, actor: "test", action: "team.join.requested", target: "Evan", cat: "Access", space: "ws", ip: "test", tenantId: ACME });
+    expect(error(await sso(claims.email, claims))).toMatch(/removed or suspended/);
+    // a rejected request to join is deleted by the retention purge, the membership with it: the record that they left while suspended stays
+    dir.memberships.splice(dir.memberships.findIndex((m) => m.userId === evan.id), 1);
+    await d.ws.tx({ id: "", name: "System", role: "system", tenantId: ACME, ip: "system" }, clock, (t) => t.insert("left-suspended", evan.id, { id: evan.id, at: clock, stands: true }));
+    expect(error(await sso(claims.email, claims))).toMatch(/removed or suspended/); expect(dir.memberships.some((m) => m.userId === evan.id)).toBe(false);
   });
 
   /** Someone who joined at their first single sign-on, with the provider's second factor trusted, made an admin since. */

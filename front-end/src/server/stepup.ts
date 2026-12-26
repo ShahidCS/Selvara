@@ -25,7 +25,7 @@ export interface StepUpHelpers {
   /** The address is blocked (too many failures). */ blocked: (d: Deps, ip: string) => Promise<boolean>;
   /** A wrong password or code: counted against the address and the account, logged. */ fail: (d: Deps, r: Req, p: Profile) => Promise<void>;
 }
-export const STEP_UP = { NS: "step-up", CHALLENGE_NS: "step-up-ch", CODE_NS: "step-up-code", CHALLENGE_TTL_MS: 2 * 60_000, CODE_TTL_MS: 3 * 60_000 } as const;
+export const STEP_UP = { NS: "step-up", CHALLENGE_NS: "step-up-ch", CODE_NS: "step-up-code", CLAIM_NS: "step-up-claim", CHALLENGE_TTL_MS: 2 * 60_000, CODE_TTL_MS: 3 * 60_000 } as const;
 interface Token { sid: string; userId: string; purpose: string; exp: number; method: "totp" | "passkey" }
 const s = (v: unknown, max = 300) => scalarText(v).slice(0, max);
 const ok = (body?: unknown): Res => ({ status: body === undefined ? 204 : 200, body });
@@ -73,6 +73,8 @@ export function stepUpRoutes(h: StepUpHelpers): Record<string, H> {
       if (await d.store.kvGet(STEP_UP.CODE_NS, seen)) { await d.auth.signOut(res); return refused(400, "That code was already used. Wait for the next code from your app.", "code already used"); }
       const good = !!(await d.auth.verifyAnyTotp(res, code)); await d.auth.signOut(res);
       if (!good) { await h.fail(d, r, c.p); return refused(400, "That code is not correct.", "wrong code"); }
+      // two requests at once can both pass the check above: only the first to count the code (atomic, rate_hit) uses it
+      if ((await d.store.hit(STEP_UP.CLAIM_NS, seen, STEP_UP.CODE_TTL_MS)) > 1) return refused(400, "That code was already used. Wait for the next code from your app.", "code already used");
       await d.store.kvSet(STEP_UP.CODE_NS, seen, 1, STEP_UP.CODE_TTL_MS);
     } else {
       const as = r.body.assertion as { id?: unknown; authenticatorData?: unknown; clientDataJSON?: unknown; signature?: unknown } | undefined;

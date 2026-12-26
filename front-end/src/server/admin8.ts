@@ -96,7 +96,7 @@ export async function applyGroup8(d: Deps, q: Tx | null, a: ApprovalRow, approve
     const scope = String(p.scope);
     await within(d, q, decider, async (t) => {
       if (!(await d.plat.auditChainClear(q, decider.id!, scope, Number(p.foundAt), t.now))) throw new WsRefused("This chain's broken record was ended or found again since this was requested. Reject this request.", 409);
-      await t.audit("platform.audit.chain.cleared", `${p.ref}: broken at entry ${p.n} (${p.why}), found ${new Date(Number(p.foundAt)).toISOString().slice(0, 10)}, recorded as repaired or accepted; the next daily run verifies the whole chain; ticket ${p.ticket}; reason: ${p.reason}; ${by}`, "System");
+      await t.audit("platform.audit.chain.cleared", `${p.ref}: broken at entry ${p.n} (${p.why}), found ${new Date(Number(p.foundAt)).toISOString().slice(0, 10)}, recorded as repaired; the next daily run verifies the whole chain; ticket ${p.ticket}; reason: ${p.reason}; ${by}`, "System");
     });
     return async () => { await d.store.kvDel("chaintold", scope); }; // the company's admins are told again if it is found broken again
   }
@@ -531,7 +531,7 @@ export function admin8Routes(h: Admin8Helpers): Record<string, H> {
   });
   /** BP-011: the scheduler's last completed run and its result (counts per job; scheduler.ts). */
   const jobs = staff(async (d, _r, c) => ok({ ...(await jobsView(d)), chains: await brokenChains(d, c.p.id) }));
-  /** BP-032: asks to end an audit chain's broken record, once it was repaired or its loss accepted; another elevated super admin approves. */
+  /** BP-032: asks to end an audit chain's broken record, once it was repaired; another elevated super admin approves. */
   const chainClear = elevated(async (d, r, c) => {
     const m = meta(r); if (m.bad) return err(400, m.bad);
     const x = (await brokenChains(d, c.p.id)).find((y) => y.scope === s(r.path[2], 64)); if (!x) return err(404, "This audit chain has no broken record.");

@@ -186,3 +186,47 @@ describe("vendor link reminders (job 20)", () => {
     expect(late).toEqual([due + 1]);
   });
 });
+
+describe("an email that was not sent is not recorded as sent", () => {
+  const q = (id: string, email: string, portal: object = {}) => put("vendor-questionnaire", id, { id, vendorId: "V-1", vendor: "Globex Hosting", contact: "", contactId: "", customer: "Acme Test Co", questions: [], answers: [], status: "Sent", sentBy: "Ada Admin", sentById: ids.admin, at: "2027-01-01",
+    portal: { email, tokenHash: "h", expiresAt: T0 + 60 * DAY, due: "2027-01-10", fails: 0, dead: false, items: {}, version: 0, clarify: [], history: [], ...portal } });
+  const run = async (id = "vendor-link-reminders") => (await runTick(d, [id])).jobs[id]; const reminders = () => actions("vendor.portal.due_reminder").length + actions("vendor.portal.link_reminder").length;
+  it("no provider: nothing is recorded or failed, and the reminder goes once there is one", async () => {
+    const mail = d.mail; d.mail = null; await q("VQ-1", "a@globex.example.test", { expiresAt: T0 + DAY });
+    expect((await run()).failed).toBe(0); expect(reminders()).toBe(0); expect(told(ids.admin)).toHaveLength(1); // the sender is told in the app all the same
+    d.mail = mail; await run(); await run(); expect(sent).toHaveLength(2); expect(reminders()).toBe(2); expect(told(ids.admin)).toHaveLength(1);
+  });
+  it("refused: a failed job, not recorded as reminded, and sent by the next run, once", async () => {
+    await q("VQ-1", "a@globex.example.test"); const keep = d.mail!.send; d.mail!.send = async () => { throw new Error("refused"); };
+    expect(await run()).toMatchObject({ failed: 1 }); expect(reminders()).toBe(0);
+    d.mail!.send = keep; expect(await run()).toMatchObject({ failed: 0 }); await run(); expect(sent).toHaveLength(1); expect(reminders()).toBe(1);
+    expect(actions("vendor.portal.due_reminder")[0]).toMatchObject({ recordKind: "vendor-questionnaire", recordId: "VQ-1" });
+  });
+  it("sent, but its log entry failed: never sent again", async () => {
+    await q("VQ-1", "a@globex.example.test"); const audit = store.audit.bind(store);
+    store.audit = async (e) => { if (e.action === "email.sent") throw new Error("statement timeout"); return audit(e); };
+    expect(await run()).toMatchObject({ failed: 0 }); await run(); expect(sent).toHaveLength(1); expect(reminders()).toBe(1);
+  });
+  it("still waiting when the time was up: sent by the next run; one in flight is not sent again", async () => {
+    for (let i = 0; i < 12; i++) await q(`VQ-${i}`, `a${i}@globex.example.test`);
+    const keep = d.mail!.send; const begun: string[] = []; d.mail!.send = (m) => { begun.push(m.to); return new Promise(() => {}); };
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try { const first = run(); await vi.waitFor(async () => { await vi.advanceTimersByTimeAsync(1000); expect(begun).toHaveLength(5); }); await vi.advanceTimersByTimeAsync(20_000); expect((await first).failed).toBe(12); } finally { vi.useRealTimers(); }
+    d.mail!.send = keep; expect((await run()).failed).toBe(0); expect(sent.map((m) => m.to).filter((x) => begun.includes(x))).toEqual([]); expect(sent).toHaveLength(7);
+  });
+  it("over the address's limit: held for the next run, not a failure", async () => {
+    for (let i = 0; i < 12; i++) await q(`VQ-${i}`, "same@globex.example.test");
+    expect((await run()).failed).toBe(0); expect(sent).toHaveLength(10); expect(reminders()).toBe(10);
+    clock += 2 * 3600_000; await run(); await run(); expect(sent).toHaveLength(12); expect(reminders()).toBe(12);
+  });
+  it("Trust Center: a refused warning or end is told by a later run, at most three times; without a provider both wait", async () => {
+    const person = (key: string, until: number) => ({ key, email: `${key.slice(2)}@initech.example.test`, access: ["TR-D1"], until });
+    await put("trust-account", "TA-1", { id: "TA-1", company: "Initech", domain: "initech.example.test", nda: "", viewers: [], access: ["TR-D1"], status: "Active", people: [person("e:warn", T0 + 10 * DAY), person("e:end", T0 - 1)] });
+    const mail = d.mail!; d.mail = null; expect((await run("trust-grant-expiry")).failed).toBe(0);
+    let tried = 0; const keep = mail.send; mail.send = async () => { tried++; throw new Error("refused"); }; d.mail = mail;
+    expect((await run("trust-grant-expiry")).failed).toBe(2); mail.send = keep;
+    await run("trust-grant-expiry"); await run("trust-grant-expiry"); expect(sent.map((m) => m.to).sort()).toEqual(["end@initech.example.test", "warn@initech.example.test"]); expect(tried).toBe(2);
+    await put("trust-account", "TA-2", { id: "TA-2", company: "Initech", domain: "initech.example.test", nda: "", viewers: [], access: ["TR-D1"], status: "Active", people: [person("e:never", T0 - 1)] });
+    tried = 0; mail.send = async () => { tried++; throw new Error("refused"); }; for (let i = 0; i < 5; i++) await run("trust-grant-expiry"); expect(tried).toBe(3);
+  });
+});

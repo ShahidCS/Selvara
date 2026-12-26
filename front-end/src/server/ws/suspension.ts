@@ -7,7 +7,11 @@ import { grantNeedsSecondAdmin, NEED_SECOND_ADMIN } from "@/lib/rules";
 import { roleBlock } from "@/lib/rulesWs";
 import { RESUME_TTL_H, resumeBlock, suspendBlock } from "@/lib/suspension";
 import type { AuditRow, Deps } from "../types";
+import { logFailure } from "../errors";
 import { seatRefusal } from "../seats";
+import { connectionOf } from "../sso/connection";
+import { enforceOf } from "../sso/enforce";
+import { billingAccountOf, ssoEntitled } from "../entitlement";
 import { invalid, missing, ok, refuse, str, txt, wsRoute, type WsHelpers } from "./common";
 import { syncAfterResume } from "../scimGroups";
 import { endDelegations, endSessions, personOf, privileged } from "./people";
@@ -17,6 +21,17 @@ const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const entry = (a: Actor, at: number, action: string, target: string): AuditRow => ({ at, actor: a.name, actorId: a.id, tenantId: a.tenantId, action, target, cat: "Access", space: "ws", ip: a.ip });
 /** A rule's refusal: 403 when it is about who may do it, 400 when it is about the request. */
 const stop = (why: string | null) => { if (!why) return; if (why.startsWith("Segregation")) refuse(why); invalid(why); };
+
+const NO_BREAK_GLASS = "No active break-glass admin is left while single sign-on is required, so an outage of the identity provider would lock the company out. Name another one in Team & Rules › Single sign-on.";
+/** Suspending is never held up by it, but when it takes the last active break-glass admin while single sign-on is required, the other company
+ *  admins are told at once and the warning goes back to the admin who did it. Null: nothing to say. */
+async function breakGlassGone(d: Deps, me: Actor, m: { id: string; name: string }): Promise<string | null> {
+  if ((await enforceOf(d, me.tenantId)) === "off" || !ssoEntitled(await billingAccountOf(d, { tenantId: me.tenantId, id: me.id }))) return null;
+  const conn = await connectionOf(d, me.tenantId, me.ip); if (conn?.status !== "Active" || !conn.breakGlass?.some((b) => b.userId === m.id)) return null;
+  const admins = await d.dir.admins(me.tenantId, me.id); if (conn.breakGlass.some((b) => admins.includes(b.userId))) return null;
+  await d.ws.tx(me, d.now(), async (t) => { for (const id of admins) if (id !== me.id) await t.notify(id, `${m.name} was suspended. ${NO_BREAK_GLASS}`, "/ws/team"); });
+  return NO_BREAK_GLASS;
+}
 
 export function suspensionRoutes(h: WsHelpers) {
   /** The member by id, in this company: anyone else, or someone who left, is not found. */
@@ -35,7 +50,8 @@ export function suspensionRoutes(h: WsHelpers) {
       if (done !== "ok") throw new WsConflict(suspendBlock({ self: false, status: done === "not-active" ? "changed" : "Active", owner: done === "owner", lastAdmin: done === "last-admin", reason })!);
     });
     await endSessions(d, m.id, me.tenantId, "Membership suspended");
-    return ok({ status: "Suspended" });
+    const warning = await breakGlassGone(d, me, m).catch((e) => { logFailure("POST ws/members/:id/suspend (break-glass)", e); return null; }); // the suspension has committed: it is never reported as failed
+    return ok({ status: "Suspended", ...(warning ? { warning } : {}) });
   });
   const resume = wsRoute(h, "team", async (d, r, c) => {
     const me = c.actor; refuse(roleBlock(me.role, "resuming a member", "admin"));

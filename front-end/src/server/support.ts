@@ -8,6 +8,7 @@
    and restrictive policies refuse every platform write to company data. MemorySupport is the stand-in for the server tests. */
 import { scalarText } from "@/server/text";
 import { elevationBlock, supportGrantBlock, SUPPORT_GRANT_MAX_H } from "@/lib/rules";
+import { withoutSuspensionReason } from "@/lib/suspension";
 import type { Ctx, Req, Res } from "./core";
 import type { Db, Tx } from "./db";
 import { auditArgs, auditSql, type Company, type Lockout, type MemoryDirectory } from "./directory";
@@ -131,7 +132,7 @@ export class PgSupport implements Support {
           return { what, lockout: r[0]?.lockout ?? { preset: "standard" } };
         }
         const r = await q.query(`select at_ms, actor, action, target from audit_log where tenant_id = $1 order by seq desc limit ${LOG_LIMIT}`, [companyId]);
-        return { what, entries: r.map(line) };
+        return { what, entries: r.map(line).map(withoutSuspensionReason) };
       });
     } catch (x) { if (x instanceof UpstreamError && x.code === "42501") return null; throw x; }
   }
@@ -196,7 +197,7 @@ export class MemorySupport implements Support {
     await this.store.audit({ at, actor: `${await this.person(userId)} (Selvara platform)`, actorId: userId, tenantId: companyId, action: "support.viewed", target: what, cat: "Access", space: "ws", ip });
     if (what === "members") return { what, members: (await this.dir.members(companyId, userId)).filter((m) => m.status !== "Removed").map((m) => ({ name: m.person, email: m.email, role: m.role, status: m.status, since: m.since })) };
     if (what === "settings") return { what, lockout: await this.dir.lockoutOf(companyId) };
-    return { what, entries: this.log().filter((x) => x.tenantId === companyId).reverse().slice(0, LOG_LIMIT).map((x) => ({ at: x.at, actor: x.actor, action: x.action, target: x.target })) };
+    return { what, entries: this.log().filter((x) => x.tenantId === companyId).reverse().slice(0, LOG_LIMIT).map((x) => ({ at: x.at, actor: x.actor, action: x.action, target: x.target })).map(withoutSuspensionReason) };
   }
 }
 

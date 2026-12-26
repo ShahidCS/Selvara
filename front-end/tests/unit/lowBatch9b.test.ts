@@ -5,7 +5,9 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
    log with an engagement (deny by default: nothing is shared by granting access); the engagement's assigned auditor reads the entries made in
    it, only while their access is live, never an entry that names another engagement and never a member id; sharing, stopping and every page
    read are recorded. Synthetic people and companies only. */
-import { COOKIE, handle, type Req, type Res } from "@/server/core";
+import { COOKIE, type Req, type Res } from "@/server/core";
+import { handle, mintStepUp } from "./confirmedHandle";
+import { STEP_UP_AUDITLOG } from "@/lib/exportDatasets";
 import { MemoryAuth, MemoryStore } from "@/server/memory";
 import { MemoryDirectory } from "@/server/directory";
 import { MemoryPlatform } from "@/server/platform";
@@ -100,6 +102,26 @@ describe("GAP-071: a Company Admin shares one period of the audit log with an en
     expect(second.entries.some((e) => String(e.target).includes(other))).toBe(false);
     expect(store.auditLog.some((x) => x.action === "audit.created" && x.target.startsWith(other))).toBe(true); // it is in the log, not in what the auditor reads
     expect(store.notices.some((n) => n.userId === mo.id && n.text === `Jordan Avery shared the audit log from ${day0} to ${day3} with you on ISO 27001 surveillance.`)).toBe(true);
+  });
+
+  it("why a member was suspended or resumed is withheld from the auditor, the package and support; a company admin reads it", async () => {
+    const { jordan, owen, ana, mo, aud, day0 } = await company(); const casey = await member("casey@acme.example", "admin", "Casey Morgan"); const robin = await member("robin@acme.example", "admin", "Robin Vale");
+    const go = async (path: string, reason: string, cookie: string, status = 200) => { const r = await call("POST", path, { reason }, cookie); expect(r.status).toBe(status); return body<{ id?: string }>(r); };
+    await go(`ws/members/${ana.id}/suspend`, "Synthetic secret one; requested by nobody", jordan.cookie); await go(`ws/members/${ana.id}/resume`, "Synthetic secret two", jordan.cookie);
+    await go(`ws/members/${casey.id}/suspend`, "Synthetic secret three", jordan.cookie); const no = await go(`ws/members/${casey.id}/resume`, "Synthetic secret four", jordan.cookie, 202);
+    await go(`team/approvals/${no.id}/reject`, "Synthetic secret five", robin.cookie); const yes = await go(`ws/members/${casey.id}/resume`, "Synthetic secret six", jordan.cookie, 202);
+    await go(`team/approvals/${yes.id}/approve`, "Synthetic secret seven", robin.cookie);
+    expect((await share(aud, day0, dayOf(clock), jordan.cookie)).status).toBe(200);
+    const seen = body<Page>(await read(aud, mo.cookie)).entries; const about = seen.filter((e) => /^member\.(suspended|resumed)$|team-resume/.test(String(e.action)));
+    expect(about.map((e) => e.action)).toEqual(expect.arrayContaining(["member.suspended", "member.resumed", "approval.team-resume.requested", "approval.team-resume.rejected", "approval.team-resume.approved"]));
+    for (const e of about) expect(e.target).toMatch(/^[^;]+; reason withheld$/); expect(JSON.stringify(seen)).not.toContain("Synthetic secret");
+    // the stored entries keep it, and so does the company admins' own view; nobody else opens that one
+    expect(log("member.suspended")[0].target).toBe("Ana Silva; reason: Synthetic secret one; requested by nobody");
+    expect(JSON.stringify((await call("GET", "ws/data/auditlog", {}, jordan.cookie)).body)).toContain("Synthetic secret one"); expect((await call("GET", "ws/data/auditlog", {}, owen.cookie)).status).toBe(403);
+    const pack = await call("POST", "ws/auditlog/packages", { stepUp: await mintStepUp(d, jordan.cookie, `export:${STEP_UP_AUDITLOG}`) }, jordan.cookie); expect(pack.status).toBe(200); // made to be handed to an auditor
+    const content = body<{ content: string }>(pack).content; expect(content).toContain("Ana Silva; reason withheld"); expect(content).not.toContain("Synthetic secret");
+    const support = new MemorySupport(store, dir, d.plat as MemoryPlatform); support.session = async () => ({ company: { id: ACME } }) as Awaited<ReturnType<MemorySupport["session"]>>;
+    const v = JSON.stringify(await support.view("sam", ACME, "audit", "198.51.100.9", clock)); expect(v).toContain("Ana Silva; reason withheld"); expect(v).not.toContain("Synthetic secret");
   });
 
   it("deny by default: nothing shared, another auditor, ended or expired access, and every other role read nothing", async () => {
