@@ -1,8 +1,8 @@
 /* Server-only. What every workspace module's routes share: which company roles may open which module (the same table the browser uses,
    data/roles.json), the acting person from the session, turning refusals into answers, and the company's members for owner pickers. */
 import { scalarText } from "@/server/text";
-import { validTimeZone } from "@/lib/rulesWs";
-import { AUDITOR_READ_MODS, NO_COMPLIANCE_LEAD, NOT_ELIGIBLE, deciderBase, decidesByDuty, dutiesOf, isProgrammeKind, leadsProgramme } from "@/lib/duties";
+import { fewApproversText, validTimeZone } from "@/lib/rulesWs";
+import { AUDITOR_READ_MODS, NO_COMPLIANCE_LEAD, NO_VENDOR_LEAD, NOT_ELIGIBLE, deciderBase, decidesByDuty, dutiesOf, isProgrammeKind, leadsProgramme } from "@/lib/duties";
 import { effectiveAll, type SettingValue, type Tier } from "@/lib/governance";
 import roles from "@/data/roles.json";
 import { REAUTH_MS } from "@/lib/accountSecurity";
@@ -26,7 +26,7 @@ export const modAllowed = (role: string, mod: string): boolean => { const m = MO
 /* BP-003: one rule for who may decide a four-eyes request, for the decision and for the check made when it is submitted. */
 type Asked = { kind: string; approverRoles: string[] };
 /** Whether this person may open the request to decide it: their role opens its module, or their Compliance Lead duty decides it. */
-export const opensRequest = (a: Actor, mod: string, x: Asked): boolean => modAllowed(a.role, mod) || decidesByDuty(a.duties ?? [], a.tier ?? "standard", x.kind, x.approverRoles);
+export const opensRequest = (a: Actor, mod: string, x: Asked): boolean => modAllowed(a.role, mod) || decidesByDuty(a.role, a.duties ?? [], a.tier ?? "standard", x.kind, x.approverRoles);
 /** The role a kind's own checks read when this person decides it: what baseOf makes them, or their stored role when the tier took the right
  *  away (approvalBlock then says so). */
 export const decidingRole = (a: Actor, x: Asked): string => { const b = baseOf(a, x); return b === NOT_ELIGIBLE ? a.role : b; };
@@ -37,7 +37,14 @@ export const approversAmong = (rows: readonly MemberRow[], me: Actor, mod: strin
 }).map(asMember);
 export const approversFor = async (d: Deps, me: Actor, mod: string, x: Asked): Promise<Member[]> => approversAmong(await d.dir.members(me.tenantId, me.id, "Active"), me, mod, x);
 /** What a submission is told when nobody could decide it: `standard` (the kind's own words), or on the Regulated plan that a Compliance Lead is needed. */
-export const noApproverText = (me: Actor, kind: string, standard: string): string => (me.tier === "regulated" && isProgrammeKind(kind) ? NO_COMPLIANCE_LEAD : standard);
+export const noApproverText = (me: Actor, kind: string, standard: string): string => (me.tier === "regulated" && isProgrammeKind(kind) ? (kind.startsWith("vendor.") ? NO_VENDOR_LEAD : NO_COMPLIANCE_LEAD) : standard);
+
+/** Refuses a request that could never be approved: fewer of `eligible` (approversFor, by the decision's own rule: active members other than the
+ *  person asking) are left without the request's `forbid` list than the approvals it needs. */
+export function assertApprovers(me: Actor, eligible: readonly Member[], x: { kind: string; forbid: readonly string[]; needs: number; none: string }): void {
+  const left = eligible.filter((m) => !x.forbid.includes(m.id)).length; if (left >= x.needs) return;
+  invalid(left ? fewApproversText(x.needs, left) : noApproverText(me, x.kind, x.none));
+}
 
 export const ok = (body?: unknown): Res => ({ status: body === undefined ? 204 : 200, body });
 export const err = (status: number, error: string): Res => ({ status, body: { error } });
@@ -75,7 +82,7 @@ export function wsRoute(h: WsHelpers, mod: string | null, fn: WsHandler, opts: {
       return out;
     }
     catch (e) {
-      if (e instanceof WsRefused) return err(e.status, e.message);
+      if (e instanceof WsRefused) return e.answer ?? err(e.status, e.message);
       if (e instanceof WsConflict) return err(409, e.message);
       throw e;
     }

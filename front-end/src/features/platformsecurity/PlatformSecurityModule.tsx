@@ -21,7 +21,6 @@ export default function PlatformSecurityModule() {
       <div className="scroll" style={{ flex: "1 1 auto" }}>
         <div style={{ display: "flex", flexDirection: "column", gap: 14, paddingRight: 2 }}>
           {API_ON ? <ApiSection /> : <><ElevateGateBanner /><BlockedAddresses /></>}
-          {API_ON ? <ApiJobs /> : null}
           <PlatformSecurity />
         </div>
       </div>
@@ -30,4 +29,4 @@ export default function PlatformSecurityModule() {
 }
 
 /** Production: the server's elevation state and its sign-in blocks. */
-function ApiSection() { const s = useServerElevation(); return <><ServerElevationBanner s={s} /><ApiBlocks s={s} /><ApiErasures s={s} /><ApiPurge s={s} /><ApiCredentialStorage /><CspReports /></>; }
+function ApiSection() { const s = useServerElevation(); return <><ServerElevationBanner s={s} /><ApiBlocks s={s} /><ApiErasures s={s} /><ApiPurge s={s} /><ApiCredentialStorage /><CspReports /><ApiJobs s={s} /></>; }

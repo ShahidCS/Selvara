@@ -8,6 +8,7 @@ import { MemoryWsStore } from "@/server/ws/store";
 import { MemoryFileStore } from "@/server/ws/files";
 import type { Deps } from "@/server/types";
 import { totpAt } from "@/lib/totp";
+import { giveFile } from "./evidenceFixtures";
 
 /* WS7 (phase 2): the company's default time zone (company admins only, audited with before and after) and each person's own (a valid IANA
    zone), returned with the session; new events keep their UTC instant. Through `handle`, against the in-memory stand-ins. Synthetic people. */
@@ -85,6 +86,7 @@ describe("new events keep their UTC instant", () => {
     const e = ((await call("GET", "ws/data/evidence", {}, jordan.cookie)).body as { evidence: { id: string; updated: string; history: { at: string }[]; _stamps: { createdAt: string } }[] }).evidence.find((x) => x.id === ev)!;
     expect(e.updated).toBe(iso); expect(e.history[0].at).toBe(iso); expect(e._stamps.createdAt).toBe(iso);
     clock += 10 * 60_000;
+    giveFile(d.ws, ev);
     expect((await call("POST", `ws/evidence/${ev}/review`, { decision: "Accepted" }, casey.cookie)).status).toBe(200);
     const after = ((await call("GET", "ws/data/evidence", {}, jordan.cookie)).body as { evidence: { id: string; review: { at: string } }[] }).evidence.find((x) => x.id === ev)!;
     expect(after.review.at).toBe(new Date(clock).toISOString());

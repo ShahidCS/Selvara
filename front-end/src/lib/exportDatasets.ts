@@ -8,6 +8,7 @@
    Phase 3c-1: which exports need a fresh step-up is the company's setting (stepUpListOf below; by default the datasets marked stepUpDefault
    and the audit log's own exports). Every column is chosen: names rather than emails unless the list shows them, and never a secret, key,
    token, key prefix or webhook URL path (tests/unit/ws3c-exports.test.ts runs every dataset through the response guard's secret patterns). */
+import { SHOWN_LABEL, type AnswerShown } from "@/lib/answerLibrary";
 import { ROPA } from "./platform";
 import { ropaExportRows } from "./ropaRegister";
 import FW_REQS_JSON from "@/data/frameworkReqs.json";
@@ -15,6 +16,7 @@ import { rband, riskNormRows, sCur, sInh, sRes } from "./riskData";
 import { norm } from "./dataTable";
 import { ROLE_LABEL } from "./rules";
 import { policyStatusOf } from "./policyStatus";
+import { WITHOUT_FILE, acceptedWithoutFile } from "./evidenceVersions";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type Row = any;
@@ -130,7 +132,7 @@ export const EXPORT_DATASETS: Record<string, ExportDataset> = {
       { header: "Supports controls", value: (e) => (e.controls ?? []).join(" ") }],
     search: (e) => `${e.id} ${e.name} ${e.type} ${e.by}`,
     tab: (e, k) => reviewStatus(e) === k,
-    filters: { type: eq((e) => e.type), by: eq((e) => e.by) },
+    filters: { type: eq((e) => e.type), by: eq((e) => e.by), files: (e, want) => want === WITHOUT_FILE && acceptedWithoutFile(e) },
   },
   policies: {
     id: "policies", label: "Policies", module: "policies", stepUpDefault: false, list: "ws/data/policies", rows: (b) => b?.policies ?? [],
@@ -177,6 +179,15 @@ export const EXPORT_DATASETS: Record<string, ExportDataset> = {
     search: (v) => `${v.name} ${v.cat} ${v.tier} ${v.status}`,
     filters: { cat: eq((v) => v.cat), status: eq((v) => v.status), tier: eq((v) => v.tier) },
   },
+  /* BP-037: who accepted the Trust Center's NDA (admins and owners only: the list's own route refuses anyone else) */
+  "nda-records": {
+    id: "nda-records", label: "Trust Center NDA records", module: "trust", stepUpDefault: true, list: "ws/trust/nda-records", rows: (b) => b?.records ?? [],
+    columns: [{ header: "Record", value: (x) => x.id }, { header: "Account", value: (x) => x.account }, { header: "Address", value: (x) => x.email }, { header: "Stated name", value: (x) => x.name },
+      { header: "Stated company", value: (x) => x.org }, { header: "NDA version", value: (x) => x.version }, { header: "SHA-256 of the wording", value: (x) => x.sha256 }, { header: "Accepted (UTC)", value: (x) => x.at },
+      { header: "Valid until", value: (x) => x.until }, { header: "Network address", value: (x) => x.ip }, { header: "Basis", value: (x) => x.basis }],
+    search: (x) => `${x.account} ${x.email} ${x.name} ${x.org}`,
+    filters: { account: eq((x) => x.accountId) },
+  },
   access: {
     id: "access", label: "Account inventory", module: "access", stepUpDefault: true, list: "ws/data/access", rows: (b) => b?.grants ?? [],
     columns: [{ header: "User", value: (a) => a.user }, { header: "System", value: (a) => a.system }, { header: "Level", value: (a) => a.level }, { header: "Granted", value: (a) => a.granted },
@@ -209,8 +220,9 @@ export const EXPORT_DATASETS: Record<string, ExportDataset> = {
   ropa: {
     id: "ropa", label: "RoPA register", module: "auditlog", stepUpDefault: true, list: "ws/ropa",
     rows: (b) => (Array.isArray(b?.activities) ? ropaExportRows(b.activities) : (ROPA as Row[])),
-    columns: (["id", "name", "purpose", "basis", "subjects", "data", "recipients", "transfers", "retention", "tom", "owner", "version", "approvedBy", "approved", "reviewDue"] as const)
+    columns: (["id", "name", "role", "purpose", "controllers", "processing", "basis", "subjects", "data", "recipients", "transfers", "retention", "tom", "owner", "version", "approvedBy", "approved", "reviewDue"] as const)
       .map((k) => ({ header: k, value: (p: Row) => p[k] ?? "" })),
+    filters: { role: eq((p) => p.role) }, // BP-021: the register's role filter
   },
 
   /* ---------- phase 3c-1, group B (step-up by default: the workspace's own configuration; company admins only open these modules) ----------
@@ -326,9 +338,9 @@ export const EXPORT_DATASETS: Record<string, ExportDataset> = {
   answers: {
     id: "answers", label: "Answer library", module: "questionnaires", stepUpDefault: false, list: "ws/data/questionnaires", rows: (b) => b?.answers ?? [],
     columns: [{ header: "Question", value: (a) => a.q }, { header: "Answer", value: (a) => a.a }, { header: "Verified", value: (a) => (a.verified ? "Verified" : "Unverified") },
-      { header: "Verified by", value: (a) => a.verifiedBy ?? "" }, { header: "Uses", value: (a) => a.uses }],
+      { header: "Verified by", value: (a) => a.verifiedBy ?? "" }, { header: "Visible to", value: (a) => SHOWN_LABEL[(a.shown ?? "internal") as AnswerShown] }, { header: "Uses", value: (a) => a.uses }],
     search: (a) => `${a.q} ${a.a}`,
-    tab: (a, k) => (k === "Verified" ? !!a.verified : k === "Unverified" ? !a.verified : false),
+    tab: (a, k) => (k === "Verified" ? !!a.verified : k === "Unverified" ? !a.verified : k === "Confirm" ? a.shown === "confirm" && !a.pendingPublish : false),
   },
   commitments: {
     id: "commitments", label: "Commitments", module: "commitments", stepUpDefault: false, list: "ws/data/commitments", rows: (b) => b?.commitments ?? [],

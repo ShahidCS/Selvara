@@ -1,7 +1,8 @@
 /* Mutable demo state for Trust Center admin, Questionnaires, Commitments and Reports (the prototype kept these as module-level `let`s).
  * Seed extracted from the source with scripts/extract-source.js (src/data/trustSeed.json). Mutate in an event handler, wsLog, then bumpData(). */
 import seed from "@/data/trustSeed.json";
-import { sectionsOf, type TrustSections } from "@/lib/trustSections";
+import { sectionsOf, type StatedIdentity, type TrustSections } from "@/lib/trustSections";
+import type { AnswerShown, AnswerVisibility } from "@/lib/answerLibrary";
 import { presetQuestions } from "@/lib/vendorPolicy";
 
 const PRODUCTION = (process.env.NEXT_PUBLIC_API_MODE || "mock") === "http"; // production fills these from the server (services/ws.ts)
@@ -15,7 +16,7 @@ export const TRUST_UPDATES: { at: string; title: string }[] = demo(seed.TRUST_UP
 /** `people`: each viewer, their own NDA state (F1-02: the NDA is accepted per person, never for the whole account) and the documents granted
  *  to them (GAP-061: per person; the account's `access` is only the union, for display). Production sends `access` as document names for
  *  display and `accessIds` as the references. */
-export interface TrustViewer { email: string; nda: string; access?: string[]; /** phase 3a: the day this person's grant ends (production) */ until?: string }
+export interface TrustViewer { /** production: how a change names this viewer (BP-034) */ key?: string; /** BP-038: what they stated in their request */ stated?: StatedIdentity; email: string; nda: string; access?: string[]; /** phase 3a: the day this person's grant ends (production) */ until?: string }
 export interface TrustAccount { id?: string; company: string; domain: string; nda: string; viewers: string[]; people?: TrustViewer[]; access: string | string[]; accessIds?: string[]; status: string }
 /** A document list as the seed and older records hold it ("A, B" or a list; "—" is none). */
 export const docList = (a: string | string[] | undefined): string[] => (Array.isArray(a) ? a : String(a ?? "").split(",").map((x) => x.trim())).filter((x) => x && x !== "—");
@@ -23,7 +24,7 @@ export const docList = (a: string | string[] | undefined): string[] => (Array.is
 export const viewersOf = (a: TrustAccount): TrustViewer[] =>
   (a.people ?? a.viewers.map((email): TrustViewer => ({ email, nda: "Pending" }))).map((p) => ({ ...p, access: p.access ?? (a.status === "Active" ? docList(a.access) : []) }));
 /** `resourceId` empty and `resource` "Documents under NDA": a request that names no document; the approver chooses which to grant. */
-export interface TrustRequest { resourceId?: string; id: string; who: string; company: string; resource: string; reason: string; at: string; enteredBy?: string }
+export interface TrustRequest { /** BP-038: what the requester stated; missing on a request from before */ stated?: StatedIdentity; resourceId?: string; id: string; who: string; company: string; resource: string; reason: string; at: string; enteredBy?: string }
 export interface TrustDecision { at: string; who: string; resource: string; decision: string; by: string; note: string }
 export interface TrustChat { at: string; who: string; q: string; a: string }
 /** Reassignable collections live on one object so every module sees the current value. */
@@ -39,7 +40,9 @@ export const TRUST: {
 };
 
 /** `author`/`editedBy`: who wrote or last changed the answer (never allowed to verify it); `verifiedBy`: the different admin/owner who did. */
-export interface AnswerLibEntry { id?: string; q: string; a: string; verified: boolean; uses: number; author?: string; editedBy?: string; verifiedBy?: string }
+export interface AnswerLibEntry { id?: string; q: string; a: string; verified: boolean; uses: number; author?: string; editedBy?: string; verifiedBy?: string;
+  /** BP-039 (lib/answerLibrary.ts answerShown): the demonstration's own record. */ visibility?: AnswerVisibility; published?: { q: string; a: string; by: string; at: string };
+  /** Production: who may see it now, and the open request to make it public, as the server sends them. */ shown?: AnswerShown; pendingPublish?: string }
 export const ANSWER_LIB: AnswerLibEntry[] = demo(seed.ANSWER_LIB, []);
 export const KB_DOCS: { id?: string; name: string; type: string; /** WS2: what the server lets this person do with the file */ can?: import("@/lib/fileAccess").FileCan }[] = demo(seed.KB_DOCS, []);
 /** Records a vendor's answer to question `i` (the source mutated VENDOR_Q on every input event). */

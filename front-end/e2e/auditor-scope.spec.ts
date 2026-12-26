@@ -17,11 +17,11 @@ test("an auditor sees only what management shared with their engagement", async 
   await expect(p.getByText("The auditor sees only this engagement's framework and the items shared here")).toBeVisible();
   await p.getByLabel("Controls to share").selectOption("GOV-1");
   await p.getByRole("button", { name: "Share control" }).click();
-  await p.getByLabel("Search evidence").fill("EV-204");
-  await p.getByLabel("Evidence to share").selectOption("EV-204");
+  await p.getByLabel("Search evidence").fill("EV-205");
+  await p.getByLabel("Evidence to share").selectOption("EV-205");
   await p.getByRole("button", { name: "Share evidence item" }).click();
   await expect(p.getByRole("button", { name: "Stop sharing GOV-1" })).toBeVisible();
-  await expect(p.getByRole("button", { name: "Stop sharing EV-204" })).toBeVisible();
+  await expect(p.getByRole("button", { name: "Stop sharing EV-205" })).toBeVisible();
 
   await switchTo(p, "Morgan Blake");
   await nextPush(p, "/ws/overview");
@@ -41,7 +41,7 @@ test("an auditor sees only what management shared with their engagement", async 
   await expect(rows(p, "Controls").first()).toContainText("GOV-1");
   await nextPush(p, "/ws/evidence");
   await expect(rows(p, "Evidence")).toHaveCount(1);
-  await expect(rows(p, "Evidence").first()).toContainText("EV-204");
+  await expect(rows(p, "Evidence").first()).toContainText("EV-205");
   await nextPush(p, "/ws/policies");
   await expect(rows(p, "Policies")).toHaveText(["Nothing here yet."]); // nothing shared (H2: no search or filter is on)
 
@@ -55,7 +55,7 @@ test("an auditor sees only what management shared with their engagement", async 
 
   await nextPush(p, "/ws/controls/IAM-1");
   await expect(heading(p)).toHaveText("Control not found");
-  await nextPush(p, "/ws/evidence/EV-205");
+  await nextPush(p, "/ws/evidence/EV-204"); // waits for its first review: never shared, never shown
   await expect(heading(p)).toHaveText("Evidence not found");
   expect(s.errors).toEqual([]);
   await s.close();

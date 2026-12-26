@@ -1,5 +1,5 @@
 import { expect, test, type Browser, type ConsoleMessage, type Page } from "@playwright/test";
-import { ApiServer, settle } from "./apiServer";
+import { ApiServer, confirmItsYou, settle } from "./apiServer";
 
 /* Low findings, batch 9c (owner decision 13), in the production screens (NEXT_PUBLIC_API_MODE=http) against the real server code over the
    in-memory stand-ins (apiServer.ts). GAP-064: a company admin requests a trusted office network on Team & Rules, Sign-in protection; a
@@ -50,6 +50,7 @@ test("GAP-064: one company admin requests a trusted network, a different admin a
   await c.page.getByRole("menuitem", { name: `Approve: ${TITLE}` }).click();
   await c.page.getByLabel(/^Reason/).fill("Our head office range");
   await c.page.getByRole("dialog").getByRole("button", { name: "Approve", exact: true }).click();
+  await confirmItsYou(c.page, api, "casey@northwind.example", c.errors); // BP-029
   await expect.poll(() => actions(api, "team.network.")).toEqual([`Casey Morgan: team.network.trusted: ${NET} (Head office); requested by Jordan Avery, approved by Casey Morgan`]);
 
   // now trusted; Casey removes it, at once

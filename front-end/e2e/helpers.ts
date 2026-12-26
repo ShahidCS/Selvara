@@ -101,7 +101,7 @@ export async function pickOption(scope: Page, label: string | RegExp, option: st
 }
 
 /** Phase 4f: the demonstration seeds a live engagement for the External Auditor persona (AUD-06, led by Morgan Blake, sharing IAM-1, EV-204
- *  and EV-205). A test that needs an auditor with no live engagement revokes it first (as an admin), then moves on client-side with nextPush:
+ *  and EV-205; EV-204 waits for its first review, so the auditor does not see it). A test that needs an auditor with no live engagement revokes it first (as an admin), then moves on client-side with nextPush:
  *  a full page load would reset the demonstration's data. */
 export async function revokeSeededEngagement(page: Page) {
   await gotoModule(page, "/ws/audits/AUD-06");
@@ -109,4 +109,14 @@ export async function revokeSeededEngagement(page: Page) {
   await page.getByLabel("Reason for revoking access").fill("Start this test from an auditor with no live engagement");
   await page.getByRole("button", { name: "Revoke access" }).click();
   await expect(page.getByText("Auditor access revoked", { exact: true }).first()).toBeVisible();
+}
+
+/** BP-029: the "Confirm it's you" prompt of a privileged approval, or of a role or duty change, with the demonstration's on-screen code. */
+export async function confirmItsYou(page: Page) {
+  const dlg = page.getByRole("dialog", { name: "Confirm it's you" });
+  await expect(dlg).toBeVisible();
+  const code = (await dlg.locator(".demo-code-value").innerText()).trim();
+  await dlg.getByLabel("Authentication code").fill(code);
+  await dlg.getByRole("button", { name: /^Confirm and (approve|continue)$/ }).click();
+  await expect(dlg).toHaveCount(0);
 }

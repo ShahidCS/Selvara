@@ -3,7 +3,7 @@
    only when this person may decide the request now (lib/duties.ts decidesByDuty, then the shared approvalBlock); the decision goes through
    the request's own route, which checks everything again. A kind with no facts here still shows its title, requester and expiry. */
 import type { OwnedRequest, RequestFact } from "@/lib/actionable";
-import { ROPA_FIELDS, ROPA_RETIRE_KIND, ROPA_VERSION_KIND } from "@/lib/ropaRegister";
+import { ROPA_RETIRE_KIND, ROPA_VERSION_KIND, ropaFieldsOf, ropaRows } from "@/lib/ropaRegister";
 import { EVIDENCE_DELETE_REASONS, POLICY_WINDOW_KIND, evidenceDeleteReason, policyWindowText } from "@/lib/rulesWs";
 import { CRITICAL_APPROVERS_KIND } from "@/lib/vendorPolicy";
 import type { ApprovalRow } from "../directory";
@@ -11,10 +11,10 @@ import type { Control } from "./assurance";
 import type { Evidence } from "./evidence";
 import type { VendorRequest } from "./insight";
 import type { Issue } from "./issues";
-import type { Questionnaire } from "./questionnaires";
+import type { Answer, Questionnaire } from "./questionnaires";
 import type { Risk } from "./risk";
 import type { WsTx } from "./store";
-import type { Resource } from "./trust";
+import { ndaCurrent, type Resource, type Settings } from "./trust";
 import type { Vendor } from "./vendors";
 
 const s = (v: unknown) => (typeof v === "string" ? v : typeof v === "number" ? String(v) : "");
@@ -26,9 +26,9 @@ async function factsOf(t: WsTx, a: ApprovalRow): Promise<{ facts: RequestFact[];
   const p = a.payload; const id = String(a.subject ?? ""); const record = async <T,>(kind: string, rid: unknown) => (await t.get<T>(kind, s(rid)))?.data;
   switch (a.kind) {
     case ROPA_VERSION_KIND: {
-      const to = (p.fields ?? {}) as Record<string, string>; const from = (p.prev ?? null) as Record<string, string> | null;
+      const to = ropaFieldsOf(p.fields); const from = p.prev ? ropaFieldsOf(p.prev) : null;
       return { facts: [...fact("Activity", id), ...fact("Version", s(p.v)), ...fact("Change note", s(p.note)), ...fact("Edited by", list(p.editors)), ...fact("Owner", s(p.owner), from ? s(p.prevOwner) || "None" : undefined),
-        ...ROPA_FIELDS.flatMap((f) => fact(f.label, s(to[f.key]), from ? s(from[f.key]) : undefined))] };
+        ...ropaRows(to, from).flatMap((x) => fact(x.label, x.value, x.was))] };
     }
     case ROPA_RETIRE_KIND: return { facts: [...fact("Activity", `${id} ${s(p.name)}`), ...fact("Version in force", s(p.v)), ...fact("Reason", s(p.reason))] };
     case POLICY_WINDOW_KIND: return { facts: [...fact("Policy approval window", policyWindowText(Number(p.hours)), policyWindowText(Number(p.from))), ...fact("Reason", s(p.reason))] };
@@ -46,6 +46,10 @@ async function factsOf(t: WsTx, a: ApprovalRow): Promise<{ facts: RequestFact[];
     case "control.exception": {
       const c = await record<Control>("control", p.controlId); const x = c?.exceptions?.find((y) => y.approvalId === a.id); if (!c || !x) return { facts: [] };
       return { ref: x.id, facts: [...fact("Control", `${c.id} ${c.title}`), ...fact("Status", c.status), ...fact("Owner", c.owner), ...fact("Reason", x.reason), ...fact("Compensating measure", x.compensating), ...fact("Ends", x.expires)] };
+    }
+    case "control.restore": {
+      const c = await record<Control>("control", p.controlId); if (!c) return { facts: [] };
+      return { facts: [...fact("Control", `${c.id} ${c.title}`), ...fact("Owner", c.owner), ...fact("Archived", c.archived ? `${c.archived.at.slice(0, 10)} by ${c.archived.by}: ${c.archived.reason}` : ""), ...fact("Reason to restore", s(p.reason))] };
     }
     case "policy.emergency": { // the version itself is read in the policy viewer, which the decision needs
       const x = (await record<{ exceptions: { id: string; approvalId: string; reason: string; dueBy: string }[] }>("policy", p.policyId))?.exceptions.find((y) => y.approvalId === a.id);
@@ -74,9 +78,18 @@ async function factsOf(t: WsTx, a: ApprovalRow): Promise<{ facts: RequestFact[];
       return { facts: [...fact("Document", x.name), ...fact("Access", "Public", x.access), ...fact("File", x.file?.name ?? "None"), ...fact("Last changed by", x.editedBy)] };
     }
     case "trust.public-page": return { facts: fact("Public page", `/trust/${s(p.ref)}`) };
+    case "trust.nda": { // BP-035: the change against the wording in force
+      const cur = ndaCurrent((await record<Settings>("trust-settings", "settings")) ?? {}, t.now);
+      return { facts: [...fact("Version", s(Number(p.base) + 1), s(cur.version)), ...fact("Starts", s(p.starts) || "When approved"), ...fact("Replaces", s((p.replaces as { starts?: unknown } | null)?.starts) && `The approved version that was to start on ${s((p.replaces as { starts?: unknown }).starts)}`), ...fact("Current viewers", p.again === false ? "Their acceptance stays valid until it lapses" : "Must accept again"), ...fact("Wording", s(p.text), cur.text)] };
+    }
     case "q.send": {
       const q = await record<Questionnaire>("questionnaire", p.qid); if (!q) return { facts: [] };
       return { facts: [...fact("Questionnaire", q.name), ...fact("Author", q.author), ...(q.answers ?? []).flatMap((x) => fact(`${x.n}. ${x.q}`, x.na ? `Not applicable: ${x.note ?? ""}` : x.a))] };
+    }
+    case "q.publish": { // BP-039: every answer in full, as visitors would read it
+      const ids = (Array.isArray(p.answers) ? p.answers : []).map((x) => s((x as { id?: unknown })?.id));
+      const xs = (await t.getMany<Answer>("answer", ids)).map((x) => x.data);
+      return { facts: [...fact("Shown to", "Everyone, on the public Trust Center page and in its chatbot"), ...xs.flatMap((x) => fact(x.q, x.a))] };
     }
     default: return { facts: [] };
   }

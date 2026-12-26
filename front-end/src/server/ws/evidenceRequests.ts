@@ -41,8 +41,8 @@
      minutes"). An external auditor assigned to the engagement (its lead or another, owner decision 2026-12-06) while it is live (another
      engagement: 404; none live: 403), or a company admin or owner for any engagement not yet complete. One open request per assignee,
      engagement and title. What the assignee submits is shared with the
-     engagement (audit.shared.added, as management shares it; once its populations are frozen, only when an
-     auditor asked for it: BP-002). An auditor's has no control owner, so a company admin assigns its reviewer.
+     engagement when an internal reviewer accepts it (BP-013; audit.shared.added, as management shares it; once its populations are frozen,
+     only when an auditor asked for it: BP-002). An auditor's has no control owner, so a company admin assigns its reviewer.
      When the engagement is no longer live, the auditor loses sight of it; it stays for the assignee and company admins, who may cancel it.
    - Added by a company admin (follow-up 3): a Company Admin (only; not an Owner) adds an External Auditor of the company to an open request as a
      co-requester (POST ws/evidence-requests/<id>/co-requesters, by member id), when that auditor has a live engagement and every control and
@@ -52,15 +52,19 @@
      auditor an admin added, with a reason (POST .../co-requesters/<member id>/remove): they lose sight of the request at once and are told;
      the due date stays. One who joined by themselves withdraws. Audited evidence.request.coRequester.added / .removed (co-requesters by user
      id before and after). The list sends a company admin the eligible auditors (active, with a live engagement).
+   - BP-013: until a submission is accepted, an external auditor sees that the request was answered and waits for the company's review: no
+     file, file name, note or evidence id, and not why a reviewer returned it. The same for requests about a control or requirement.
    Every change is audited (evidence.request.*), with the record, the changes and the server's time. */
 import { createHmac, randomUUID } from "node:crypto";
 import {
-  ER_ASSIGNEE_ROLES, ER_CO_PICK, ER_ENGAGEMENT_DONE, ER_ID, ER_LIVE, ER_JOIN_HIDDEN, ER_NO_ENGAGEMENT, ER_NOTE_MAX, ER_OVERDUE_AT_BAD, ER_REMINDER, ER_TYPES_BAD, ER_VIEW_ROLES, erAlreadyYoursBlock,
+  ER_ANSWERED_TEXT, ER_ASSIGNEE_ROLES, ER_CO_PICK, ER_ENGAGEMENT_DONE, ER_ID, ER_LIVE, ER_JOIN_HIDDEN, ER_NO_ENGAGEMENT, ER_NOTE_MAX, ER_OVERDUE_AT_BAD, ER_REMINDER, ER_TYPES_BAD, ER_VIEW_ROLES, erAlreadyYoursBlock,
   erAssigneeBlock, erAuditor, erAuditorAsked, erCancelBlock, erCoAddBlock, erCoAdminBlock, erCoRemoveBlock, erCoRequesters, erDeadlineBlock, erDueAt, erDueBlock, erDuplicateBlock, erEarlierDue, erEvidenceType, erInScopeOf, erInstructionsBlock,
   erLibrary, erOutsideScope, erOverdueAt, erOverdueAtOf, erOverdueAtText, erPath, erPathFor, erReassignBlock, erReminderDays, erReminderNow, erRequestBlock, erSameTarget, erSubmitBlock, erTitle,
   erTitleBlock, erTypeBlock, erTypesOf, erUploadBlock, erWithdrawBlock, type ErCoRequester, type ErOverdueAt, type ErStatus,
 } from "@/lib/evidenceRequests";
 import { evidenceReviewerRoleBlock, isoDayOf } from "@/lib/rulesWs";
+import { archivedControlBlock } from "@/lib/rulesWs";
+import { auditorVersion, keepAccepted } from "@/lib/evidenceVersions";
 import { reasonBlock } from "@/lib/rules";
 import { fileCan } from "@/lib/fileAccess";
 import { uploadLimitBytes } from "@/lib/uploadPolicy";
@@ -68,6 +72,7 @@ import type { Res } from "../core";
 import type { Deps } from "../types";
 import { logFailure } from "../errors";
 import { sendMail } from "../mail";
+import { mailMs, sendWithin, type Turns } from "../runTime";
 import { cronAuthorized, cronSecretOf } from "../purge";
 import { acceptUpload, uploadLimitMb } from "../upload";
 import type { FileSurfaceDef } from "../files/routes";
@@ -226,15 +231,17 @@ async function sweepIn(t: WsTx, people: Map<string, Person>, lim: SweepLimits = 
   }, lim) : { changed: 0, more: false };
   return { mails, overdue, reminders, more: late.more || soon.more };
 }
-/** Runs the overdue and reminder sweep for the actor's company. A conflict with someone else's change at the same moment is left for the next
+/** Runs the overdue and reminder sweep for the actor's company (`ms`: the time its emails have left; the scheduled run's). A conflict with someone else's change at the same moment is left for the next
  *  read or run (nothing is sent twice: the notice is queued in the same unit of work that stamps the stage). */
-async function sweep(d: Deps, a: Actor, lim: SweepLimits = {}) {
+async function sweep(d: Deps, a: Actor, lim: SweepLimits = {}, ms?: () => number) {
   const people = await peopleOf(d, a);
   try {
     const r = await d.ws.tx(a, d.now(), (t) => sweepIn(t, people, lim));
-    await sendAll(d, a.tenantId, r.mails, "System", "system");
-    return r;
-  } catch (e) { if (e instanceof WsConflict) return { mails: [], overdue: 0, reminders: 0, more: false }; throw e; }
+    let unsent = 0;
+    if (ms) unsent = await sendWithin(r.mails.map((m) => () => sendAll(d, a.tenantId, [m], "System", "system")), mailMs(ms()), (e) => logFailure("cron/reminders (emails)", e));
+    else await sendAll(d, a.tenantId, r.mails, "System", "system");
+    return { ...r, unsent };
+  } catch (e) { if (e instanceof WsConflict) return { mails: [], overdue: 0, reminders: 0, more: false, unsent: 0 }; throw e; }
 }
 /** Paging phase 1b: the most sweeps the job runs for one company (each changes at most SWEEP_MAX of each stage); the rest wait for the next. */
 const SWEEP_PASSES = 4;
@@ -242,14 +249,21 @@ const SWEEP_PASSES = 4;
  *  SWEEP_MAX and about one second, hotfix v0.4.12). */
 type SweepLimits = { max?: number; budgetMs?: number };
 const JOB_LIMITS: SweepLimits = { max: 500, budgetMs: 10_000 };
-/** The reminder job: every company with requests waiting for their assignee (0027), each in its own context. */
-export async function runReminders(d: Deps) {
+/** In the scheduled run, which has one time limit: smaller passes, so the emails of each fit in the time, and more of them while there is time. */
+const RUN_LIMITS = { max: 25, passes: 80 };
+/** The reminder job: every company with requests waiting for their assignee (0027), each in its own context. `turns`: the scheduled run's
+ *  time and place; a company with more due when the time is up is where the next run goes on. */
+export async function runReminders(d: Deps, turns?: Turns) {
   const tenants = await d.plat.evidenceRequestTenants();
   let overdue = 0, reminders = 0, failed = 0;
-  for (const tenantId of tenants) {
+  companies: for (const tenantId of turns ? turns.of(tenants) : tenants) {
     const sys: Actor = { id: "", name: "System", role: "system", tenantId, ip: "system" };
     try { // paging phase 1b: a company with more due than one run changes gets a few more runs (each its own unit of work)
-      for (let pass = 0; pass < SWEEP_PASSES; pass++) { const r = await sweep(d, sys, JOB_LIMITS); overdue += r.overdue; reminders += r.reminders; if (!r.more) break; }
+      for (let pass = 0; pass < (turns ? RUN_LIMITS.passes : SWEEP_PASSES); pass++) {
+        const lim = turns ? { max: RUN_LIMITS.max, budgetMs: Math.min(JOB_LIMITS.budgetMs!, Math.max(1, turns.time())) } : JOB_LIMITS;
+        const r = await sweep(d, sys, lim, turns?.time); overdue += r.overdue; reminders += r.reminders; failed += r.unsent; if (!r.more) break;
+        if (turns && turns.time() <= 0) break companies;
+      }
     } catch (e) { failed++; logFailure("cron/reminders", e); }
   }
   return { companies: tenants.length, overdue, reminders, failed };
@@ -265,12 +279,23 @@ export async function cronReminders(d: Deps, r: { headers: Record<string, string
   return { status: 200, body: { ...reminders, ...(trustUpdates ? { trustUpdates } : {}) } };
 }
 
+/** BP-013: evidence id → the files of its accepted version, for the external auditor asking (empty for everyone else, who sees by role). */
+type AcceptedFiles = Map<string, Set<string>>;
+async function acceptedFilesOf(t: WsTx, xs: readonly EvidenceRequest[]): Promise<AcceptedFiles> {
+  const out: AcceptedFiles = new Map(); if (!erAuditor(t.actor.role)) return out;
+  for (const e of await t.getMany<Evidence>("evidence", xs.flatMap((x) => x.submissions.map((s) => s.evidenceId)))) { const v = auditorVersion(e.data); if (v) out.set(e.id, new Set(v.attachments.map((f) => f.id))); }
+  return out;
+}
+const acceptedSub = (files: AcceptedFiles, s: ErSubmission): boolean => s.files.length > 0 && s.files.every((f) => !!files.get(s.evidenceId)?.has(f.id));
+/** Events whose note tells of the company's review (what was submitted, why it was returned): an external auditor gets them without it. */
+const REVIEW_EVENTS: readonly string[] = ["Submitted", "Rejected", "Open"];
 /** The request as this person may see it: the Evidence library sees everything; anyone else their own uploads only, and no member ids. An
- *  external auditor (only their own requests reach here) sees the files submitted for them, never drafts, and no member ids at all. */
-function view(x: EvidenceRequest & { _v?: number; _stamps?: unknown }, a: Actor, liveIds?: Set<string>) {
+ *  external auditor (only their own requests reach here) sees the files submitted for them once they are accepted (`files`, acceptedFilesOf),
+ *  never drafts, and no member ids at all. */
+function view(x: EvidenceRequest & { _v?: number; _stamps?: unknown }, a: Actor, files: AcceptedFiles, liveIds?: Set<string>) {
   const lib = erLibrary(a.role); const can = fileCan("evidence-request", a.role); const auditor = erAuditor(a.role);
   const mine = (byId: string) => lib || byId === a.id;
-  const subs = x.submissions.filter((s) => auditor || mine(s.byId));
+  const subs = x.submissions.filter((s) => (auditor ? acceptedSub(files, s) : mine(s.byId)));
   const out = {
     id: x.id, title: x.title, controlId: x.controlId, controlTitle: x.controlTitle, fw: x.fw, ref: x.ref, requester: x.requester, assignee: x.assignee,
     ...(lib ? { requesterId: x.requesterId, assigneeId: x.assigneeId } : {}),
@@ -278,7 +303,7 @@ function view(x: EvidenceRequest & { _v?: number; _stamps?: unknown }, a: Actor,
     evidenceIds: lib ? x.evidenceIds : [...new Set(subs.map((s) => s.evidenceId))],
     drafts: x.drafts.filter((f) => mine(f.byId)).map((f) => ({ id: f.id, name: f.name, size: f.size, by: f.by, at: f.at, type: f.type, scan: f.scan, can })),
     submissions: subs.map((s) => ({ n: s.n, at: s.at, by: s.by, evidenceId: s.evidenceId, ver: s.ver, files: s.files.map((f) => ({ ...f, can })), note: s.note, ...(lib ? { byId: s.byId } : {}) })),
-    rejection: x.rejection ? { reason: x.rejection.reason, by: x.rejection.by, at: x.rejection.at, evidenceId: x.rejection.evidenceId } : null,
+    rejection: x.rejection && !auditor ? { reason: x.rejection.reason, by: x.rejection.by, at: x.rejection.at, evidenceId: x.rejection.evidenceId } : null,
     cancelled: x.cancelled ? { reason: x.cancelled.reason, by: x.cancelled.by, at: x.cancelled.at } : null,
     // phase 4c follow-up: co-requesters with their notes (seen by everyone who sees the request; user ids only for the Evidence library) and,
     // for an engagement-level request, the engagement; `orphan`: an external auditor asked for it and its engagement is no longer live (a
@@ -287,7 +312,7 @@ function view(x: EvidenceRequest & { _v?: number; _stamps?: unknown }, a: Actor,
       // follow-up 3: added by a company admin, or removed by one (names only)
       added: c.added ? { by: c.added.by, at: c.added.at } : null, removed: c.removed ? { by: c.removed.by, at: c.removed.at, reason: c.removed.reason } : null })),
     engagementId: x.engagementId ?? null, engagementName: x.engagementName ?? null, orphan: !!x.engagementId && !!x.byAuditor && !!liveIds && !liveIds.has(x.engagementId),
-    events: x.events, you: { requester: x.requesterId === a.id, assignee: x.assigneeId === a.id, library: lib, coRequester: coOf(x, a.id) },
+    events: auditor ? x.events.map((e) => (REVIEW_EVENTS.includes(e.status) ? { status: e.status, at: e.at, by: e.by } : e)) : x.events, you: { requester: x.requesterId === a.id, assignee: x.assigneeId === a.id, library: lib, coRequester: coOf(x, a.id) },
     _v: x._v, _stamps: x._stamps,
   };
   return auditor ? withoutMemberIds(out) : out;
@@ -332,7 +357,7 @@ export async function createRequest(d: Deps, me: Actor, b: NewRequest): Promise<
       if (a!.data.stage === "Complete") invalid(ER_ENGAGEMENT_DONE);
       engagementName = a!.data.name;
     }
-    if (controlId) { const c = await t.get<Control>("control", controlId); if (!c) missing("Control"); controlTitle = c!.data.title; }
+    if (controlId) { const c = await t.get<Control>("control", controlId); if (!c) missing("Control"); refuse(archivedControlBlock(c!.data)); controlTitle = c!.data.title; }
     if (fw && ref) fwName = await requirementOf(t, fw, ref);
     const newTitle = engagementId ? title.trim().replace(/\s+/g, " ") : erTitle({ controlId, controlTitle, fw, ref, fwName });
     const asked = { controlId, fw: fw && ref ? fw : null, ref: fw && ref ? ref : null, engagementId, title: newTitle };
@@ -400,9 +425,25 @@ export async function onEvidenceReviewed(t: WsTx, e: Evidence, decision: "Accept
     if (decision === "Accepted") {
       x.status = "Accepted"; x.rejection = null; x.events.push({ status: "Accepted", at, by: me.name });
       await t.update(ER_KIND, id, x, rec.version);
-      await t.audit("evidence.request.accepted", `${id}: ${e.id} v${e.ver} accepted by ${me.name}; request closed`, CAT, false, { record: { kind: ER_KIND, id } });
+      // BP-013: what an engagement-level request produced is shared with its engagement now, as management shares evidence (audited there); a
+      // completed engagement is locked, so nothing is added to it; one with frozen populations takes only what an auditor asked for (BP-002)
+      let shared = ""; let notShared = "";
+      if (x.engagementId) {
+        const arec = await t.get<Audit>("audit", x.engagementId);
+        const r = arec ? await addShared(t, arec, "evidence", e.id, `shared with the engagement when ${me.name} accepted it for evidence request ${id}`, erAuditorAsked(x, x.engagementId, () => false)) : "complete";
+        const why = r === "full" ? "it shares the most evidence allowed" : r === "frozen" ? "its populations are frozen and no auditor asked for it" : "the engagement is complete";
+        shared = r === "added" || r === "already" ? `; shared with ${x.engagementId}` : `; not shared with ${x.engagementId} (${why})`;
+        if (r !== "added" && r !== "already") {
+          notShared = ` It was not shared with ${x.engagementId}: ${why}.`;
+          if (x.byAuditor) { // the auditor's own notice does not say why: the reviewer and whoever opened the engagement are told instead
+            for (const uid of new Set([me.id, arec?.data.createdById].filter((v): v is string => !!v))) await t.notify(uid, `Evidence ${e.id} for ${x.title}, which the auditor ${x.requester} asked for, was accepted.${notShared}`, `/ws/evidence/${e.id}`);
+            notShared = "";
+          }
+        }
+      }
+      await t.audit("evidence.request.accepted", `${id}: ${e.id} v${e.ver} accepted by ${me.name}; request closed${shared}`, CAT, false, { record: { kind: ER_KIND, id } });
       await t.notify(x.assigneeId, `Accepted: your evidence for ${x.title}. The request is closed.`, erPath(id));
-      if (x.requesterId !== me.id) await t.notify(x.requesterId, `${me.name} accepted the evidence for ${x.title}. The request is closed.`, requesterPath(x));
+      if (x.requesterId !== me.id) await t.notify(x.requesterId, `${me.name} accepted the evidence for ${x.title}. The request is closed.${notShared}`, requesterPath(x));
       await tellCo(t, x, `${me.name} accepted the evidence for ${x.title}. The request is closed.`);
     } else {
       x.status = "Rejected"; x.rejection = { reason: note, by: me.name, byId: me.id, at, evidenceId: e.id }; x.events.push({ status: "Rejected", at, by: me.name, note });
@@ -438,8 +479,9 @@ export function evidenceRequestRoutes(h: WsHelpers) {
     const people = erAuditor(c.actor.role) || admin ? await peopleOf(d, c.actor) : null;
     return ok(await tx(d, c.actor, async (t) => {
       const scope = await auditorScope(t); const liveIds = await liveEngagementIds(t);
+      const mine = (await t.list<EvidenceRequest>(ER_KIND)).map((x) => x.data).filter((x) => sees(c.actor, x, scope)); const files = await acceptedFilesOf(t, mine);
       return {
-        requests: (await t.list<EvidenceRequest>(ER_KIND)).map((x) => x.data).filter((x) => sees(c.actor, x, scope)).map((x) => view(x, c.actor, liveIds)).reverse(),
+        requests: mine.map((x) => view(x, c.actor, files, liveIds)).reverse(),
         ...(await settingsIn(t)), filesConfigured: d.files.configured, uploadMax: uploadLimitBytes(await uploadLimitMb(t)),
         // phase 4c: an external auditor gets no member list (GET ws/members): the people they may ask, by name and reference only
         ...(people && erAuditor(c.actor.role) ? { assignees: assigneesFor(d, c.actor, people) } : {}),
@@ -450,7 +492,7 @@ export function evidenceRequestRoutes(h: WsHelpers) {
   });
   const detail = wsRoute(h, null, async (d, r, c) => {
     gate(c.actor); const id = str(r.path[2], 20); await sweep(d, c.actor);
-    return ok(await tx(d, c.actor, async (t) => view((await request(t, c.actor, id)).data, c.actor, await liveEngagementIds(t))));
+    return ok(await tx(d, c.actor, async (t) => { const x = (await request(t, c.actor, id)).data; return view(x, c.actor, await acceptedFilesOf(t, [x]), await liveEngagementIds(t)); }));
   });
   const create = wsRoute(h, null, async (d, r, c) => { gate(c.actor); return createRequest(d, c.actor, r.body); });
 
@@ -504,7 +546,7 @@ export function evidenceRequestRoutes(h: WsHelpers) {
     if (!["submit", "reassign", "cancel", "withdraw"].includes(what)) return missing("Action");
     const people = what === "reassign" || what === "submit" ? await peopleOf(d, me) : null;
     let late = "";
-    if (what === "submit") { // frozen populations (GAP-025): a new version of evidence an engagement holds is refused, unless it was added after the freeze and returned (BP-002)
+    if (what === "submit") { // frozen populations (GAP-025): a new version of evidence an engagement holds is refused, unless it was added after the freeze and returned, or never accepted (BP-002)
       const evId = await tx(d, me, async (t) => (await request(t, me, id)).data.evidenceIds.at(-1) ?? null);
       if (evId) late = await assertEvidenceOpen(d, me, evId, "new version (evidence request)");
     }
@@ -518,7 +560,7 @@ export function evidenceRequestRoutes(h: WsHelpers) {
         const prev = x.evidenceIds.length ? await t.get<Evidence>("evidence", x.evidenceIds.at(-1)!) : null;
         let ev: Evidence; let evVersion = 0; let created = false; let counted = false;
         if (prev) {
-          ev = prev.data; evVersion = prev.version;
+          ev = prev.data; evVersion = prev.version; keepAccepted(ev);
           // the files of this request's earlier submission leave the current version and stay in its history (as WS10 keeps removed files)
           const earlier = new Set(x.submissions.flatMap((s) => s.files.map((f) => f.id)));
           const from = ev.ver;
@@ -536,9 +578,10 @@ export function evidenceRequestRoutes(h: WsHelpers) {
             controls: x.controlId ? [x.controlId] : [], requestIds: [id] };
         }
         ev.requestIds = [...new Set([...(ev.requestIds ?? []), id])];
-        // the requester reviews it unless they contributed to it (the evidence rule); a named reviewer who now is a contributor is replaced
+        // the requester reviews it unless they contributed to it (the evidence rule); a named reviewer who now is a contributor,
+        // or is not an active member (suspended, BP-028), is replaced
         const contributors = new Set([ev.byId, ...ev.history.map((h) => h.byId), ...ev.attachments.map((a) => a.byId)].filter(Boolean));
-        const reviewerOk = (uid: string | undefined) => !!uid && !contributors.has(uid) && uid !== x.assigneeId && !(x.byAuditor && uid === x.requesterId) && !coOf(x, uid);
+        const reviewerOk = (uid: string | undefined) => !!uid && people!.has(uid) && !contributors.has(uid) && uid !== x.assigneeId && !(x.byAuditor && uid === x.requesterId) && !coOf(x, uid);
         let reviewerSet: string | null = null; let reviewerCleared = false;
         if (x.byAuditor) {
           // phase 4c (independence): an external auditor never reviews. The control's owner does when they may review evidence (a company
@@ -550,36 +593,29 @@ export function evidenceRequestRoutes(h: WsHelpers) {
             else if (ev.reviewer) { delete ev.reviewer; reviewerCleared = true; }
           }
         } else if (!reviewerOk(ev.reviewer?.userId) && reviewerOk(x.requesterId)) { ev.reviewer = { userId: x.requesterId, name: x.requester, at, by: me.name, byId: me.id }; reviewerSet = `${x.requester} (the requester of ${id})`; }
+        else if (ev.reviewer && !reviewerOk(ev.reviewer.userId)) { delete ev.reviewer; reviewerCleared = true; }
         if (created) {
           await t.insert("evidence", ev.id, ev);
           await t.audit("evidence.created", `${ev.id} v1 collected by ${me.name} for evidence request ${id}${ev.controls?.length ? `; supports ${ev.controls.join(", ")}` : ""}`);
         } else {
           await t.update("evidence", ev.id, ev, evVersion);
           await t.audit("evidence.version.created", `${ev.id} v${ev.ver} by ${me.name} for evidence request ${id}${late}`);
-          await evidenceStopped(t, ev, { why: "has a new version that waits for review", counted }); // BP-007
+          await evidenceStopped(t, ev, [...people!.values()], { why: "has a new version that waits for review", counted }); // BP-007
         }
         for (const f of files) await t.audit("evidence.attachment.added", `${ev.id} v${ev.ver}: ${f.name} (${f.size}; malware scan: ${f.scan?.status ?? "Not scanned"}) from evidence request ${id}`, CAT, false, { record: { kind: "evidence", id: ev.id } });
-        // decision B: what an engagement-level request produced is shared with its engagement, as management shares evidence (audited there);
-        // a completed engagement is locked, so nothing is added to it; one with frozen populations takes only what an auditor asked for (BP-002)
-        let shared = ""; let notShared = "";
-        if (x.engagementId) {
-          const arec = await t.get<Audit>("audit", x.engagementId);
-          const r = arec ? await addShared(t, arec, "evidence", ev.id, `shared with the engagement on submission of evidence request ${id} by ${me.name}`, erAuditorAsked(x, x.engagementId, () => false)) : "complete";
-          shared = r === "added" || r === "already" ? `; shared with ${x.engagementId}` : `; not shared with ${x.engagementId} (${r === "full" ? "it shares the most evidence allowed" : r === "frozen" ? "its populations are frozen and no auditor asked for it" : "the engagement is complete"})`;
-          if (r === "frozen") notShared = ` It was not shared with ${x.engagementId}: its populations are frozen and no auditor asked for it.`;
-        }
         if (reviewerSet) await t.audit("evidence.reviewer.assigned", `${ev.id} v${ev.ver}: ${reviewerSet}`, CAT, false, { record: { kind: "evidence", id: ev.id } });
-        if (reviewerCleared) await t.audit("evidence.reviewer.unassigned", `${ev.id} v${ev.ver}: the named reviewer may not review it now (a contributor or the assignee of ${id}); a company admin assigns one`, CAT, false, { record: { kind: "evidence", id: ev.id } });
+        if (reviewerCleared) await t.audit("evidence.reviewer.unassigned", `${ev.id} v${ev.ver}: the named reviewer may not review it now (a contributor, the assignee of ${id}, or not an active member); a company admin assigns one`, CAT, false, { record: { kind: "evidence", id: ev.id } });
         const from = x.status; x.status = "Submitted"; x.evidenceIds = [...new Set([...x.evidenceIds, ev.id])];
         x.submissions.push({ n: x.submissions.length + 1, at, by: me.name, byId: me.id, evidenceId: ev.id, ver: ev.ver, files: files.map((f) => ({ id: f.id, name: f.name })), note });
         x.events.push({ status: "Submitted", at, by: me.name, ...(note ? { note } : {}) });
         await t.update(ER_KIND, id, x, rec.version);
-        await t.audit("evidence.request.submitted", `${id}: ${from} → Submitted by ${me.name}; ${files.length} file${files.length === 1 ? "" : "s"} as ${ev.id} v${ev.ver}, waiting for review${shared}`, CAT, false, { record: { kind: ER_KIND, id } });
-        await t.notify(x.requesterId, `${me.name} submitted evidence for ${x.title} (${ev.id}). It is waiting for review.${notShared}`, x.byAuditor ? requesterPath(x) : `/ws/evidence/${ev.id}`);
-        await tellCo(t, x, `${me.name} submitted evidence for ${x.title} (${ev.id}). It is waiting for review.`);
+        await t.audit("evidence.request.submitted", `${id}: ${from} → Submitted by ${me.name}; ${files.length} file${files.length === 1 ? "" : "s"} as ${ev.id} v${ev.ver}, waiting for review`, CAT, false, { record: { kind: ER_KIND, id } });
+        // BP-013: an external auditor is told that it was answered, never the evidence's id; it is shared when a reviewer accepts it
+        await t.notify(x.requesterId, x.byAuditor ? ER_ANSWERED_TEXT(me.name, x.title) : `${me.name} submitted evidence for ${x.title} (${ev.id}). It is waiting for review.`, x.byAuditor ? requesterPath(x) : `/ws/evidence/${ev.id}`);
+        await tellCo(t, x, ER_ANSWERED_TEXT(me.name, x.title));
         if (ev.reviewer?.userId && ev.reviewer.userId !== x.requesterId) await t.notify(ev.reviewer.userId, `${me.name} submitted evidence ${ev.id} for ${x.title}. Review it.`, `/ws/evidence/${ev.id}`);
-        else if (x.byAuditor && !ev.reviewer) { // nobody may review it yet: every company admin is told to assign a reviewer (My Work lists it too)
-          for (const p of people!.values()) if (p.role === "admin") await t.notify(p.id, `Evidence ${ev.id} for ${x.title} (requested by the external auditor ${x.requester}) needs a reviewer. Assign one.`, `/ws/evidence/${ev.id}`);
+        else if (!ev.reviewer && (x.byAuditor || reviewerCleared || !people!.has(x.requesterId))) { // nobody may review it yet: every company admin is told to assign a reviewer (My Work lists it too when an auditor asked)
+          for (const p of people!.values()) if (p.role === "admin") await t.notify(p.id, `Evidence ${ev.id} for ${x.title} (requested by ${x.byAuditor ? "the external auditor " : ""}${x.requester}) needs a reviewer. Assign one.`, `/ws/evidence/${ev.id}`);
         }
         return ok({ evidenceId: ev.id, ver: ev.ver });
       }
@@ -744,6 +780,8 @@ export const evidenceRequestFiles: FileSurfaceDef = {
     const sub = x.submissions.find((s) => s.files.some((f) => f.id === fileId));
     // an external auditor reaches only their own request in scope (request() above): the files submitted for it, never drafts
     if (!sub || (!lib && sub.byId !== a.id && !erAuditor(a.role))) missing("File");
+    // BP-013: and only once a reviewer accepted them
+    if (erAuditor(a.role) && !acceptedSub(await acceptedFilesOf(t, [x]), sub!)) missing("File");
     const ev = await t.get<Evidence>("evidence", sub!.evidenceId);
     const f = ev ? [...ev.data.attachments, ...(ev.data.retained ?? [])].find((y) => y.id === fileId) : undefined;
     if (!f) missing("File");

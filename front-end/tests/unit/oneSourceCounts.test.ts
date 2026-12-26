@@ -101,7 +101,7 @@ describe("waiting for you: one figure for the pill, the bell, the sidebar, the t
     as("admin");
     const a = actionableFor("admin");
     // first-stage access requests and risk reviews are listed from their records, as the server does (not through decisionsFor)
-    const fromRecords = (x: typeof a) => x.tasks.filter((t) => /^(access|risk-review|risk-update|risk-accept):/.test(t.id)).length;
+    const fromRecords = (x: typeof a) => x.tasks.filter((t) => /^(access|risk-review|risk-update|risk-accept|vendor-review):/.test(t.id)).length;
     expect(fromRecords(a)).toBeGreaterThan(0); // the seed's pending access requests reach a Company Admin
     expect(countFor("work", "admin")).toBe(assignedIssues("admin").length + decisionsFor("admin").length + a.acks.length + a.tasks.filter((t) => t.kind === "policy-review").length + fromRecords(a));
     expect(countFor("work", "admin")).toBe(a.counts.badge);

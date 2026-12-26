@@ -6,7 +6,8 @@
    - View: an inline preview in Selvara's viewer (PDF drawn by PDF.js, pictures, the text of an email, CSV or TXT). Anyone who can read the
      parent record AND could download the file before (owner's rule: a preview never reaches anyone who could not already download it).
    - Download: the file's bytes as an attachment. Each surface's rule is the one that issued download links before this phase.
-   Today both rules give the same people on every surface; they are kept apart so the owner can narrow one of them (for example view-only
+   Both rules give the same people on every surface but one: a risk analyst views a vendor's files and does not download them (BP-027).
+   They are kept apart so the owner can narrow one of them (for example view-only
    documents under NDA) without touching the other (docs/security/SOD_MATRIX.md, "Attachments: view and download"). */
 
 export type FileSurface = "evidence" | "kb" | "trust" | "vendor-q" | "evidence-request" | "trust-public" | "vendor-portal";
@@ -28,8 +29,9 @@ const ROLE_RULES: Record<"evidence" | "kb" | "trust" | "vendor-q" | "evidence-re
   // Trust Center documents: administration sees every document; Viewer and Vendor members only what the page shows them (public, or granted
   // to them with the NDA accepted)
   trust: { view: ["admin", "owner", "vendor", "viewer"], download: ["admin", "owner", "vendor", "viewer"] },
-  // files a vendor attached in the standalone portal: vendor decisions (admins and owners)
-  "vendor-q": { view: ["admin", "owner"], download: ["admin", "owner"] },
+  // files a vendor attached in the standalone portal: admins and owners; a risk analyst who assesses the vendor opens them in the viewer only
+  // (BP-027, owner decision 2026-12-25)
+  "vendor-q": { view: ["admin", "owner", "analyst"], download: ["admin", "owner"] },
   // WS4: the files of an evidence request (drafts and submissions): the Evidence library (admins, owners) every file; the request's assignee
   // (an analyst or employee too) only the files they uploaded themselves; phase 4c: an external auditor only the files submitted for a
   // request they made, while it is in their live engagement scope (the record-level check, server/ws/evidenceRequests.ts)
@@ -50,7 +52,7 @@ export const FILE_MATRIX: Readonly<Record<FileSurface, { label: string; view: st
   evidence: { label: "Evidence attachments", view: "Company Admin, Owner, Risk Analyst; External Auditor for evidence shared with their live engagement", download: "The same people" },
   kb: { label: "Knowledge-base documents", view: "Company Admin, Owner, Member", download: "The same people" },
   trust: { label: "Trust Center documents (members)", view: "Company Admin, Owner: every document. Viewer and Vendor members: public documents, and documents under NDA granted to them once they accepted the NDA", download: "The same people" },
-  "vendor-q": { label: "Vendor portal evidence (company side)", view: "Company Admin, Owner", download: "The same people" },
+  "vendor-q": { label: "Vendor portal evidence (company side)", view: "Company Admin, Owner, Risk Analyst", download: "Company Admin, Owner" },
   "evidence-request": { label: "Evidence request files", view: "Company Admin, Owner: every file of a request; the assignee (any role with My Work): only the files they uploaded themselves, while the request is assigned to them; External Auditor: the files submitted for a request they made, while its control or requirement is in their live engagement scope", download: "The same people" },
   "trust-public": { label: "Public Trust Center documents", view: "Anyone for public documents; a verified visitor for documents under NDA granted to them, after accepting the NDA (60 opens an hour per network address, 1,000 per company)", download: "The same people, under the same limits" },
   "vendor-portal": { label: "Vendor portal evidence (vendor contact)", view: "The invited vendor contact, signed in with the second step, for the files currently attached to their own questionnaire while its link is live", download: "The same person" },

@@ -72,6 +72,7 @@ Google's issuer, `https://accounts.google.com`, signs in every Google account in
 2. **Turn on single sign-on** (needs a test that passed in the last 30 days). The other admins are told.
 3. **Second step after single sign-on** (Team & Rules › Governance, Identity): Selvara's authenticator app or passkey by default. "Trust the identity provider" skips it only when your test showed the provider reports a second factor and that sign-in used one; never for company admins on the Regulated plan. Loosening it needs a second admin.
 4. Sign in yourself through single sign-on once: requiring single sign-on needs an admin's sign-in through it.
+5. **People who approve privileged requests** need an authenticator app or a passkey in Selvara, even when your identity provider checks a second factor (BP-029). When you trust the provider's second factor, ask them to sign out, sign in again with single sign-on, and within 5 minutes open Your account › Security, add an authenticator app and then a passkey.
 
 ## 6. Requiring single sign-on, break-glass admins and joining at the first sign-in
 

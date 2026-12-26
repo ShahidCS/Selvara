@@ -1,5 +1,6 @@
 import { expect, test, type Browser, type ConsoleMessage, type Page } from "@playwright/test";
 import { ApiServer, settle } from "./apiServer";
+import { giveFile } from "../../tests/unit/evidenceFixtures";
 
 /* Low findings, batch 9a (owner decision 13), in the production screens (NEXT_PUBLIC_API_MODE=http) against the real server code over the
    in-memory stand-ins (apiServer.ts). GAP-068: an Owner opens the AI Assistant for its decisions only: no Ask tab, no Ask AI button, no
@@ -33,7 +34,7 @@ test("GAP-068: an Owner sees the AI Assistant's decisions, not its AI, and pause
   // the Owner approves enabling it (the shared four-eyes route), which an Owner could not reach before GAP-068
   const ap = ((await api.call("GET", "ws/data/assistant", {}, owen.cookie)).body as { approvals: { id: string; kind: string; subject: string; status: string }[] })
     .approvals.find((a) => a.kind === "assistant.agent.enable" && a.subject === agent && a.status === "Pending")!;
-  await ok(api, "POST", `ws/four-eyes/${ap.id}/approve`, { reason: "Checked the agent's scope and trigger" }, owen.cookie);
+  expect((await api.approve("ws/four-eyes", ap.id, "Checked the agent's scope and trigger", "owen@northwind.example", owen.cookie)).status).toBe(200);
 
   const o = await as(browser, api, owen.cookie, "/ws/assistant");
   const tabs = o.page.locator("main#content [role=tab]");
@@ -52,6 +53,7 @@ test("GAP-013: a Risk Analyst opens Evidence and accepts evidence a Company Admi
   const jordan = await api.member("jordan@northwind.example", "admin", "Jordan Avery");
   const sam = await api.member("sam@northwind.example", "analyst", "Sam Lee");
   const ev = String((await ok(api, "POST", "ws/evidence", { name: "Quarterly access review", type: "Report" }, jordan.cookie)).id);
+  giveFile(api.d.ws!, ev); // BP-016: only evidence with a file is accepted
   const s = await as(browser, api, sam.cookie, `/ws/evidence/${ev}`);
   const accept = s.page.getByRole("button", { name: "Accept" }).first();
   await expect(accept).toBeEnabled({ timeout: 30_000 }); await accept.click();

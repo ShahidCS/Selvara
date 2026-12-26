@@ -237,7 +237,7 @@
     "**External Auditor** (the lead or another assigned auditor) drafts a finding (title, severity, recommendation) → the creator is notified → **Company Admin or Owner** accepts it (a real issue is created, owned by the accepting manager, due in 14 days, linked to the finding) or declines it with a reason → the auditor is notified.",
     "**Lead auditor** or **Company Admin or Owner** generates the draft engagement report → `audit.report.generated`; another assigned auditor is refused with the lead's name.",
     "**Company Admin or Owner** completes the engagement (\"Complete & end auditor access\" while access is live) → refused while drafts await a decision or IRs are open; a reason is required if findings or PBC items are still open → access ends for the lead and every assigned auditor, answered IRs close, the engagement is locked.",
-    "Phase 4c follow-up: **External Auditor** assigned to the engagement (live access) or **Company Admin or Owner** chooses Request evidence on the engagement page (or Request evidence beside a shared control that needs evidence) → an evidence request (Evidence section 20) → the assignee submits → the evidence is shared with the engagement"
+    "Phase 4c follow-up: **External Auditor** assigned to the engagement (live access) or **Company Admin or Owner** chooses Request evidence on the engagement page (or Request evidence beside a shared control that needs evidence) → an evidence request (Evidence section 20) → the assignee submits → an internal reviewer accepts it → the evidence is shared with the engagement (BP-013)"
   ],
   "sod": [
     "Role separation by design: only an External Auditor assigned to the engagement (its lead or another assigned auditor) drafts findings and raises information requests (auditor-only routes refuse every other role); closing information requests and generating the engagement report stay with the lead auditor (owner decision 2026-12-06, item 8). Only management (Company Admin or Owner) accepts or declines findings, answers requests, moves stages, grants, revokes and ends access, and assigns or removes auditors. An auditor cannot create issues, advance stages, freeze populations, change PBC status or add a colleague.",
@@ -247,7 +247,8 @@
     "Granting auditor access is a single-person decision (no four-eyes) by a Company Admin or Owner; it names one person by user id and expires by itself.",
     "Firm membership alone grants nothing: an Auditor member who is not assigned to the engagement, even from the lead's firm, gets 404 on every auditor route and sees nothing of it. Assigning or removing an auditor is a single management decision, compared by user id, and recorded.",
     "Frozen populations also hold the automated checks of a shared control: checks cannot be linked to it or unlinked from it, and an integration whose checks cover it cannot be disconnected, until the engagement is complete. A Pass whose test or evidence stops counting meanwhile is kept and decided when the engagement completes (BP-005, BP-007).",
-    "An auditor sees \"not shared with you\" in place of the id of evidence outside their scope in the controls, the tests and their Activity, and is not told why a Pass is held (BP-007)."
+    "An auditor sees \"not shared with you\" in place of the id of evidence outside their scope in the controls, the tests and their Activity, and is not told why a Pass is held (BP-007).",
+    "An auditor sees evidence only once an internal reviewer has accepted it, and only the accepted version; until then a request shows that it was answered and is under review, without the file or its name (BP-013, owner decision of 2026-12-25; draft for compliance review)."
   ],
   "deletion": [
     "There is no delete, archive or restore route for engagements, PBC requests, information requests or findings. Records stay; a completed engagement is locked.",
@@ -450,7 +451,7 @@
     },
     {
       "q": "How is evidence requested?",
-      "a": "Two channels. (1) PBC requests: management (Admin/Owner) adds text requests with an owner and cycles their status Requested → Outstanding → Received; the owner gets an in-app notice. (2) Information requests: any External Auditor assigned to the engagement (the lead or another) raises them while access is live; management responds (5+ characters); the lead auditor closes any request, management can close only answered ones. Neither carries files: the auditor sees evidence only when management shares the Evidence item. (3) Evidence requests (WS4): an assigned auditor, or management, may ask a named person for evidence of a shared control, a requirement of the engagement's framework or (phase 4c follow-up) the engagement itself (\"Q3 board minutes\"); what is submitted for an engagement-level request is shared with the engagement automatically. An auditor's request that repeats an open one joins it as a co-requester."
+      "a": "Two channels. (1) PBC requests: management (Admin/Owner) adds text requests with an owner and cycles their status Requested → Outstanding → Received; the owner gets an in-app notice. (2) Information requests: any External Auditor assigned to the engagement (the lead or another) raises them while access is live; management responds (5+ characters); the lead auditor closes any request, management can close only answered ones. Neither carries files: the auditor sees evidence only when management shares the Evidence item. (3) Evidence requests (WS4): an assigned auditor, or management, may ask a named person for evidence of a shared control, a requirement of the engagement's framework or (phase 4c follow-up) the engagement itself (\"Q3 board minutes\"); what is submitted for an engagement-level request is shared with the engagement once an internal reviewer accepts it (BP-013). An auditor's request that repeats an open one joins it as a co-requester."
     },
     {
       "q": "Who drafts findings and who confirms them?",
@@ -563,7 +564,7 @@
       "sources": [
         {
           "file": "front-end/src/server/ws/audits.ts",
-          "find": "const forAuditor = (a: Audit, me: string) => {",
+          "find": "const forAuditor = (a: Audit, me: string, scope: AuditorScope | null) => {",
           "what": "what an auditor receives (ids stripped)"
         },
         {
@@ -1256,7 +1257,7 @@
         "billing": "N"
       },
       "notes": {
-        "admin": "Known control, evidence or policy ids, and risk register snapshots (shared only this way, GAP-021); at most 500 per kind; not on a completed engagement. Phase 4c follow-up: evidence submitted for an engagement-level evidence request is shared with that engagement by the same path, recorded with the assignee as actor. Once populations are frozen nothing can be withdrawn and nothing added, snapshots included, except evidence an auditor asked for through an evidence request (BP-002)."
+        "admin": "Known control, accepted evidence or policy ids (evidence that is not accepted is refused, 403, BP-013; an archived control is not offered), and risk register snapshots (shared only this way, GAP-021); at most 500 per kind; not on a completed engagement. Phase 4c follow-up: evidence for an engagement-level evidence request is shared with that engagement when a reviewer accepts it, recorded with the reviewer as actor (BP-013). Once populations are frozen nothing can be withdrawn and nothing added, snapshots included, except evidence an auditor asked for through an evidence request (BP-002)."
       },
       "sources": [
         {
@@ -1266,8 +1267,8 @@
         },
         {
           "file": "front-end/src/server/ws/audits.ts",
-          "find": "if (!(await t.get(SHARE_KINDS[kind], id))) invalid(\"Unknown item: choose one of the company's records.\");",
-          "what": "known ids only"
+          "find": "if (kind === \"evidence\") refuse(evidenceShareBlock(id, item!.data.review?.status));",
+          "what": "only accepted evidence is shared (BP-013)"
         },
         {
           "file": "front-end/src/server/ws/audits.ts",
@@ -1377,7 +1378,7 @@
         "billing": "N"
       },
       "notes": {
-        "admin": "Phase 4c follow-up: from the engagement page, for any engagement of the company that is not complete: a title (\"Q3 board minutes\"), the assignee, a due date, instructions and optional expected types (Evidence section 20 rules). The submitted evidence is shared with the engagement (audit.shared.added); after the freeze, only when an auditor asked for it.",
+        "admin": "Phase 4c follow-up: from the engagement page, for any engagement of the company that is not complete: a title (\"Q3 board minutes\"), the assignee, a due date, instructions and optional expected types (Evidence section 20 rules). The evidence is shared with the engagement (audit.shared.added) when an internal reviewer accepts it (BP-013); after the freeze, only when an auditor asked for it.",
         "owner": "Same as admin.",
         "auditor": "Phase 4c follow-up: only an engagement they are assigned to (as the lead or another assigned auditor) while access is live (another engagement: 404; none live: 403). One open request per assignee, engagement and title; a duplicate of someone else's joins it as a co-requester. No reviewer is named for it: a Company Admin assigns one. When the engagement is no longer live they lose sight of it; it stays for the assignee and the Company Admins, who may cancel it."
       },
@@ -1394,8 +1395,8 @@
         },
         {
           "file": "front-end/src/server/ws/evidenceRequests.ts",
-          "find": "const r = arec ? await addShared(t, arec, \"evidence\", ev.id,",
-          "what": "on submission"
+          "find": "const r = arec ? await addShared(t, arec, \"evidence\", e.id,",
+          "what": "shared when a reviewer accepts it (BP-013)"
         }
       ]
     },
@@ -1557,7 +1558,7 @@
         "billing": "N"
       },
       "notes": {
-        "admin": "Locks the controls, evidence and policies shared with the engagement until it is complete, and closes what is shared (the list is stored): changes, deletions, withdrawals and additions are refused (409, naming the engagement) and each refusal is recorded as audit.populations.change_refused (GAP-025, BP-002). Evidence an auditor asked for may still be added and, until accepted, reviewed, and submitted again once returned. Evidence shared before the freeze and not yet reviewed waits until the engagement is complete, so review it first. No unfreeze, and nothing is released by withdrawing it: only completing the engagement does."
+        "admin": "Locks the controls, evidence and policies shared with the engagement until it is complete, and closes what is shared (the list is stored): changes, deletions, withdrawals and additions are refused (409, naming the engagement) and each refusal is recorded as audit.populations.change_refused (GAP-025, BP-002). Evidence an auditor asked for may still be added and, until accepted, reviewed, and submitted again once returned. Evidence shared before the freeze that was never accepted may still be reviewed and submitted again, until it is accepted (BP-013). No unfreeze, and nothing is released by withdrawing it: only completing the engagement does."
       },
       "sources": [
         {
@@ -1673,7 +1674,7 @@
         },
         {
           "file": "front-end/src/server/ws/audits.ts",
-          "find": "await complete(t, rec, txt(b.reason, 500), \"advance stage\"); return { stage: \"Complete\" };",
+          "find": "await complete(t, rec, txt(b.reason, 500), \"advance stage\", ms); return { stage: \"Complete\" };",
           "what": "advance to Complete uses the same rules"
         }
       ]

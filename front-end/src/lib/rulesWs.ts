@@ -184,10 +184,10 @@ export function setStatusBlock(role: string, isOwner: boolean, owner: string, li
 }
 /** GAP-091 (owner-approved): a manual Pass needs something independent of the owner: at least one evidence item linked to the control and
  *  accepted by someone other than the control owner. Without it the owner may set Needs evidence or Fail, not Pass. */
-export const PASS_EVIDENCE_BLOCK = "Pass needs at least one evidence item linked to this control and accepted by someone other than the control owner. Link the evidence to the control (Evidence › Edit) and have it reviewed, or set Needs evidence or Fail.";
+export const PASS_EVIDENCE_BLOCK = "Pass needs at least one evidence item with a file, linked to this control and accepted by someone other than the control owner. Link the evidence to the control (Evidence › Edit) and have it reviewed, or set Needs evidence or Fail.";
 export const passEvidenceBlock = (status: string, independent: number): string | null => (status === "Pass" && independent < 1 ? PASS_EVIDENCE_BLOCK : null);
 /** GAP-009: what a Pass without tests means, as the rule above enforces it (a test-driven Pass needs no evidence; the control page says so). */
-export const PASS_MANUAL_NOTE = "Set to Pass by hand: that needs at least one evidence item linked to this control and accepted by someone other than its owner.";
+export const PASS_MANUAL_NOTE = "Set to Pass by hand: that needs at least one evidence item with a file, linked to this control and accepted by someone other than its owner.";
 /** The evidence that supports a manual Pass of `controlId`: linked to it and accepted, by a reviewer who is not the control's owner. */
 export function independentEvidence<T extends { controls?: unknown; review?: { status?: string }; validUntil?: string }>(items: readonly T[], controlId: string, reviewerIsOwner: (e: T) => boolean, today?: string): T[] {
   return items.filter((e) => Array.isArray(e.controls) && e.controls.includes(controlId) && e.review?.status === "Accepted" && !reviewerIsOwner(e) && !evidenceExpired(e, today));
@@ -195,6 +195,9 @@ export function independentEvidence<T extends { controls?: unknown; review?: { s
 /** Phase 4c (review item 2, O11): accepted evidence counts until the end of its `validUntil` day (UTC). Without a day it has not been dated
  *  yet (the scheduler's job 3 dates it from its acceptance). */
 export const evidenceExpired = (e: { validUntil?: string }, today?: string): boolean => !!today && !!e.validUntil && e.validUntil < today;
+
+/** BP-016: the evidence that may support a new Pass: an item without a file supports none (a Pass set before keeps what it rests on). */
+export const withFile = <T extends { attachments?: unknown[] }>(items: readonly T[]): T[] => items.filter((e) => !!e.attachments?.length);
 
 /* ---------- phase 4c: manual test results, frequency (review section 1.1 items 2 and 6) ---------- */
 /** How often a test is due. "On demand" has no next-due date. */
@@ -228,7 +231,9 @@ export function sampleBlock(population: unknown, sample: unknown, required: bool
   if (!Number.isInteger(n) || n < 1 || n > p) return "The sample is a whole number from 1 to the population.";
   return null;
 }
-export const TEST_EVIDENCE_BLOCK = "A Pass names the evidence it rests on: an accepted, unexpired evidence item linked to a control this test covers, accepted by someone other than you.";
+export const TEST_EVIDENCE_BLOCK = "A Pass names the evidence it rests on: an accepted, unexpired evidence item with a file, linked to a control this test covers, accepted by someone other than you.";
+/** BP-015: nothing is recorded on a test while every control it covers is archived. */
+export const TEST_ARCHIVED_BLOCK = "Every control this test covers is archived. Restore one first.";
 export const TEST_SIGNOFF_SELF = "Segregation of duties: you recorded this result, so someone else signs it off.";
 export const requestExceptionBlock = (role: string) => roleBlock(role, "requesting an exception", "admin", "owner");
 export const EXCEPTION_TTL_H = 24 * 14;
@@ -264,6 +269,54 @@ export const UNLINK_CHECK_REASON = "A reason for unlinking the check";
 /** A control's status from its linked tests: any failure fails it, all passing passes it, otherwise it needs evidence. */
 export const statusFromTests = (results: string[]): string | null =>
   !results.length ? null : results.some((r) => r === "Fail") ? "Fail" : results.every((r) => r === "Pass") ? "Pass" : "Needs evidence";
+
+/* ---------- BP-014: control owners are told ---------- */
+const nameList = (ids: readonly string[]) => (ids.length <= 5 ? ids.join(", ") : `${ids.slice(0, 5).join(", ")} and ${ids.length - 5} more`);
+/** What an owner is told when controls of theirs move to Fail (one notice for all that failed together). */
+export const controlsFailedText = (list: readonly { id: string; title: string }[]): string =>
+  list.length === 1 ? `Control ${list[0].id} ${list[0].title.slice(0, 80)}, which you own, now fails. Open it to see which test failed.`
+    : `${list.length} controls you own now fail: ${nameList(list.map((c) => c.id))}. Open each one to see which test failed.`;
+/** What the company admins are told instead when that owner is not an active member (suspended, or gone): the owner cannot read a notice. */
+export const controlsFailedAdminText = (list: readonly { id: string; title: string }[], owner: string): string =>
+  list.length === 1 ? `Control ${list[0].id} ${list[0].title.slice(0, 80)} now fails, and its owner, ${owner}, is not an active member now. Open it to see which test failed.`
+    : `${list.length} controls now fail, and their owner, ${owner}, is not an active member now: ${nameList(list.map((c) => c.id))}. Open each one to see which test failed.`;
+/** The refusal of a Critical vendor gate request that nobody could approve. */
+/** The same for a tier change, a certificate waiver and a Critical vendor request, which an assessor may approve. */
+export const VENDOR_ASK_NOBODY = "Nobody could approve this: it needs an active admin or owner other than you who did not request or add this vendor. Resume or invite one first.";
+export const VENDOR_GATE_NOBODY = "Nobody could approve this: it needs an active admin or owner other than you who did not request, add or assess this vendor. Resume or invite one first.";
+/** The refusal when some people could approve a request, but fewer than it needs (none at all: the kind's own words). */
+export const fewApproversText = (needs: number, left: number): string =>
+  `This needs approval from ${needs} other people, and only ${left} active ${left === 1 ? "person" : "people"} could approve it now. Resume or invite an admin or owner first, or ask for fewer approvers.`;
+export const controlsInheritedText = (from: string, n: number) => `You are now the owner of ${n} control${n === 1 ? "" : "s"} that ${from} owned.`;
+export const controlOwnerGainedText = (by: string, c: { id: string; title: string }) => `${by} made you the owner of control ${c.id} ${c.title.slice(0, 80)}.`;
+export const controlOwnerLostText = (by: string, c: { id: string; title: string }, to: string) => `${by} made ${to} the owner of control ${c.id} ${c.title.slice(0, 80)}. You no longer own it.`;
+
+/* ---------- BP-015: archive, restore and delete a control ---------- */
+/** An archived control leaves every list, count, coverage, report and reminder; it stays readable with its history until it is restored. */
+export interface ControlArchived { at: string; by: string; byId: string; reason: string }
+export const CONTROL_RESTORE = "control.restore"; export const CONTROL_RESTORE_TTL_H = 24 * 14;
+export const CONTROL_ARCHIVE_REASON = "A reason for archiving the control", CONTROL_RESTORE_REASON = "A reason for restoring the control", CONTROL_DELETE_REASON = "A reason for deleting the control";
+/** What names a control: shown before it is archived, and what stops its deletion. */
+export interface ControlUse { requirements: string[]; risks: string[]; policies: string[]; tests: string[]; evidence: string[]; audits: string[]; issues: string[]; /** evidence requests about it, whatever became of them */ requests: string[] }
+export const CONTROL_USE_LABELS: Readonly<Record<keyof ControlUse, string>> = { requirements: "Requirements", risks: "Risks", policies: "Policies", tests: "Tests", evidence: "Evidence", audits: "Audits", issues: "Issues", requests: "Evidence requests" };
+export const controlUseText = (u: ControlUse): string =>
+  (Object.keys(CONTROL_USE_LABELS) as (keyof ControlUse)[]).filter((k) => u[k].length).map((k) => `${CONTROL_USE_LABELS[k].toLowerCase()} ${u[k].length}`).join(", ") || "nothing";
+/** Why nothing on an archived control can change, and nothing new names it (null when it is in use). */
+export const archivedControlBlock = (c: { id: string; archived?: unknown }): string | null => (c.archived ? `Control ${c.id} is archived. Restore it first.` : null);
+/** Why the control cannot be archived now, or null. `open`: the requests about it that wait for someone, by id or name. */
+export function archiveControlBlock(x: { id: string; archived: boolean; open: readonly string[] }): string | null {
+  if (x.archived) return `Control ${x.id} is already archived.`;
+  return x.open.length ? `Control ${x.id} cannot be archived while a request about it is open: ${nameList(x.open)}. Decide, close or cancel it first.` : null;
+}
+/** Why the control cannot be deleted, or null: only a custom control created by mistake, that nothing ever named, is. `ever`: evidence, a test,
+ *  an exception or an audit was on it at any time. `restoring`: a request to restore it waits, and would be left without its control. */
+export function deleteControlBlock(x: { id: string; library: boolean; ever: boolean; use: ControlUse; restoring?: boolean }): string | null {
+  if (x.library) return `Control ${x.id} came from the library, so it is archived, not deleted.`;
+  const used = controlUseText(x.use);
+  if (used !== "nothing") return `Control ${x.id} cannot be deleted: it is linked to ${used}. Archive it instead.`;
+  if (x.ever) return `Control ${x.id} cannot be deleted: evidence, a test, an exception, an attestation or an audit was recorded on it. Archive it instead.`;
+  return x.restoring ? `Control ${x.id} cannot be deleted while a request to restore it waits for approval. Reject or withdraw that request first.` : null;
+}
 
 /* ---------- evidence ---------- */
 export const EVIDENCE_TYPES = ["Screenshot", "PDF", "Report", "Record", "CSV"] as const;
@@ -546,10 +599,12 @@ export const riskBand = (score: number): "Low" | "Medium" | "High" | "Extreme" =
 export const riskScore = (v: unknown) => Math.max(1, Math.min(5, Math.trunc(Number(v)) || 1));
 export const riskEditBlock = (role: string) => roleBlock(role, "changing risks", "admin", "owner", "analyst");
 export const riskApproveRoleBlock = (role: string) => roleBlock(role, "approving risks", "admin");
-/** Submitting for approval: from a draft (or after changes were requested), with at least one mapped control. */
-export function riskSubmitBlock(review: string, mapped: number): string | null {
+export const RISK_ONLY_ARCHIVED = "Every control mapped to this risk is archived. Map a control that is in use before submitting.";
+/** Submitting for approval: from a draft (or after changes were requested), with at least one mapped control in use (`mapped`; BP-015: an
+ *  archived one, `archived`, does not count). */
+export function riskSubmitBlock(review: string, mapped: number, archived = 0): string | null {
   if (review !== "Draft" && review !== "Changes requested") return review === "Submitted" ? "The risk is already awaiting approval." : "The risk is already approved. Change it first.";
-  return mapped ? null : "Map at least one control before submitting";
+  return mapped ? null : archived ? RISK_ONLY_ARCHIVED : "Map at least one control before submitting";
 }
 /** Approving or requesting changes: only a submitted risk, by an admin who neither last edited nor submitted it (approve). */
 export function riskDecideBlock(p: { role: string; review: string; isEditorOrSubmitter: boolean; approve: boolean }): string | null {
@@ -588,9 +643,36 @@ export const riskCloseRoleBlock = (role: string) => roleBlock(role, "closing a r
 export const RISK_CLOSED_BLOCK = "This risk is closed, so it can no longer be changed.";
 export const riskClosedBlock = (status: string): string | null => (status === "Closed" ? RISK_CLOSED_BLOCK : null);
 /** GAP-030: what a material change to an approved risk does to its review: it goes back to Draft (approver cleared) and is approved again
- *  before an Approved-scope snapshot includes it. Material: scores, mapped controls, treatment actions added or cancelled, the owner, and
+ *  before an Approved-scope snapshot includes it. Material: title, description, category and treatment (BP-024), scores, mapped controls, treatment actions added or cancelled, the owner, and
  *  content an import changes. Ticking an action done is progress on the approved plan, not a change to it. */
 export const riskReviewResets = (review: string): boolean => review === "Approved";
+/** BP-024: a risk's title, description, category and treatment are changed on screen by whoever may edit risks; an approved risk goes back to
+ *  Draft (riskReviewResets). Accept is entered through the acceptance workflow and left through Reopen, never here; nothing changes while the
+ *  review or an acceptance waits for a decision, so nobody decides on content that moved. */
+export const RISK_DESC_MAX = 2000;
+export interface RiskContent { title: string; desc: string; cat: string; treat: string }
+export const RISK_CONTENT_LABEL: Record<keyof RiskContent, string> = { title: "title", desc: "description", cat: "category", treat: "treatment" };
+export const RISK_EDIT_REVIEW_PENDING = "The risk is awaiting approval. Decide the review first.";
+export const RISK_EDIT_ACCEPT_PENDING = "An acceptance of this risk is awaiting a decision. Decide or withdraw it first.";
+export const RISK_TREAT_ACCEPT_IN = "Accept is recorded through the acceptance workflow, not by changing the treatment.";
+export const RISK_TREAT_ACCEPT_OUT = "This risk's treatment is Accept, which changes only when the accepted risk is reopened.";
+/** Why the risk's content cannot be changed at all now, or null. */
+export const riskContentBlock = (r: { status: string; review: string; pendingAcceptance?: unknown }): string | null =>
+  riskClosedBlock(r.status) || (r.review === "Submitted" ? RISK_EDIT_REVIEW_PENDING : null) || (r.pendingAcceptance ? RISK_EDIT_ACCEPT_PENDING : null);
+export const riskTreatLocked = (r: { status: string; treat: string }) => r.treat === "Accept" || r.status === "Accepted" || r.status === RISK_EXPIRED;
+/** Why these values cannot be saved, or null (compared with the current ones). */
+export function riskContentError(cur: RiskContent & { status: string }, next: RiskContent): string | null {
+  if (!next.title) return "Risk title is required.";
+  const bad = recordTitleBlock("Risk title", next.title, cur.title); if (bad) return bad;
+  if (next.cat !== cur.cat && !(RISK_CATEGORIES as readonly string[]).includes(next.cat)) return "Choose a category from the list.";
+  if (next.treat !== cur.treat) {
+    if (riskTreatLocked(cur)) return RISK_TREAT_ACCEPT_OUT;
+    if (next.treat === "Accept") return RISK_TREAT_ACCEPT_IN;
+    if (!(RISK_TREATMENTS as readonly string[]).includes(next.treat)) return "Choose a treatment from the list.";
+  }
+  return riskContentChanged(cur, next).length ? null : "Nothing was changed.";
+}
+export const riskContentChanged = (cur: RiskContent, next: RiskContent) => (Object.keys(RISK_CONTENT_LABEL) as (keyof RiskContent)[]).filter((k) => (cur[k] ?? "") !== next[k]);
 /** GAP-037: a direct change of a risk's owner: company admins and owners, never to oneself (as for controls and policies), with a reason. */
 export const riskOwnerRoleBlock = (role: string) => roleBlock(role, "changing a risk's owner", "admin", "owner");
 export const RISK_OWNER_SELF = "Segregation of duties: you cannot make yourself the owner of a risk. Ask another admin or owner to assign it to you.";
@@ -622,12 +704,14 @@ export function frozenBy<A extends FrozenEngagement>(audits: readonly A[], kind:
   const list = kind === "control" ? "controls" : kind === "evidence" ? "evidence" : "policies";
   return audits.find((a) => a.populationsFrozen && a.stage !== "Complete" && ((a.frozenItems?.[list] ?? []).includes(id) || (a.shared?.[list] ?? []).includes(id))) ?? null;
 }
-/** BP-002: evidence added after the freeze was never sampled, so until it is accepted it may be reviewed, and submitted again for its request
- *  once returned; nothing else about it changes. This is the engagement it was added to, or null: also when another engagement froze it, or
- *  when the engagement was frozen before the list was stored (what came later cannot be told apart, so all of it stays locked). */
-export function openAfterFreeze<A extends FrozenEngagement>(audits: readonly A[], evidenceId: string, reviewStatus: string | undefined): A | null {
-  const by = audits.filter((a) => frozenBy([a], "evidence", evidenceId));
-  return reviewStatus !== "Accepted" && by.every((a) => a.frozenItems && !(a.frozenItems.evidence ?? []).includes(evidenceId)) ? by[0] ?? null : null;
+const addedLate = (a: FrozenEngagement, evidenceId: string) => !!a.frozenItems && !(a.frozenItems.evidence ?? []).includes(evidenceId);
+/** Evidence that may still be reviewed, and submitted again for its request, while an engagement's populations are frozen: what was added after
+ *  the freeze (BP-002: never sampled), and what no reviewer ever accepted (BP-013: no auditor sees it, so nothing sampled changes, and only an
+ *  acceptance shows it to them). This is the engagement that holds it, or null when it is accepted, or a version accepted before was frozen. */
+export function openAfterFreeze<A extends FrozenEngagement>(audits: readonly A[], evidenceId: string, e: { review?: { status?: string }; accepted?: unknown } | undefined): A | null {
+  if (!e || e.review?.status === "Accepted") return null;
+  const by = audits.filter((a) => frozenBy([a], "evidence", evidenceId)); const held = by.find((a) => !addedLate(a, evidenceId));
+  return held && e.accepted ? null : held ?? by[0] ?? null;
 }
 /** BP-002 (owner decision): once populations are frozen, what the engagement shares is closed until it is complete: nothing is withdrawn and
  *  management adds nothing (risk register snapshots included). The one exception is evidence an auditor asked for through an evidence request
@@ -640,7 +724,8 @@ export function frozenShareBlock(a: { id: string; name: string; stage: string; p
 /** BP-002: how the audit log marks evidence shared after the freeze. */
 export const ADDED_AFTER_FREEZE = "; added after the freeze";
 /** BP-002: how the audit log marks a decision on that evidence, or a new submission of it, while the populations are frozen. */
-export const changedAfterFreeze = (a: { id: string; name: string }) => `; added after the freeze of ${a.id} ${a.name}`;
+export const changedAfterFreeze = (a: FrozenEngagement, evidenceId: string) => (addedLate(a, evidenceId) ? `; added after the freeze of ${a.id} ${a.name}`
+  : `; allowed while the populations of ${a.id} ${a.name} are frozen, as no version of it was accepted before`);
 
 /* ---------- issues (group 3) ---------- */
 export const ISSUE_SEVERITIES = ["Critical", "High", "Medium", "Low"] as const;
@@ -731,6 +816,28 @@ export const VENDOR_OUTCOMES = ["Approved, continue", "Approved with conditions"
 export const VENDOR_FINDING_SEVS = ["High", "Medium", "Low"] as const;
 export const VENDOR_CRITICAL_TTL_H = 72;
 export const vendorManageBlock = (role: string) => roleBlock(role, "vendor decisions", "admin", "owner");
+/** BP-027 (owner decision 2026-12-25): assessing a vendor is not deciding about it. A risk analyst sends questionnaires (and a new link for
+ *  one), records findings and assessments; every other vendor action keeps vendorManageBlock (deny by default). */
+export const vendorAssessBlock = (role: string) => roleBlock(role, "vendor assessments", "admin", "owner", "analyst");
+export interface VendorAssessment { recordedBy?: string; recordedById?: string; outcome?: string }
+/** BP-027: whether the person recorded an assessment of the vendor (by id; by name for one recorded before the id was kept). */
+export const vendorAssessedBy = (v: { reassessments?: VendorAssessment[] }, who: { id?: string; name: string }) =>
+  (v.reassessments ?? []).some((x) => (x.recordedById ? !!who.id && x.recordedById === who.id : !!x.recordedBy && x.recordedBy === who.name));
+export const VENDOR_ASSESSOR_GATE = "you recorded an assessment of this vendor, so a different admin or owner must approve its onboarding gate";
+export const VENDOR_APPROVER_ASSESS = "you are approving this vendor's onboarding gate, so a different person must record the assessment";
+/** BP-023: a blocked gate is reopened with a reason before anyone approves it, whatever the tier. */
+export const VENDOR_GATE_BLOCKED = "The onboarding gate is blocked. Reopen the gate with a reason before it can be approved.";
+/** BP-026: a vendor is Active after an assessment only when its onboarding gate is Approved and the outcome does not escalate. */
+export const vendorStatusAfterAssessment = (gate: string | undefined, outcome: string): "Active" | "In review" =>
+  (gate === "Approved" && !outcome.startsWith("Escalate") ? "Active" : "In review");
+/** BP-026: whether approving the gate makes the vendor Active: a new vendor, or one in review that waits for no answers and whose latest
+ *  assessment does not escalate (one never assessed only when its gate was blocked and reopened). */
+export function vendorActiveOnApproval(v: { status: string; reassessments?: VendorAssessment[]; gateReopened?: unknown }, waiting: boolean): boolean {
+  if (v.status === "Needs evidence") return true;
+  if (v.status !== "In review" || waiting) return false;
+  const last = (v.reassessments ?? []).at(-1);
+  return last ? !String(last.outcome ?? "").startsWith("Escalate") : !!v.gateReopened;
+}
 /** Score 0-100 with up to 2 decimals ("7.9" stays 7.9; "12abc" and "" are invalid). */
 export function vendorScore(raw: unknown): number | null {
   const t = String(raw ?? "").trim(); if (!/^\d{1,3}(\.\d{1,2})?$/.test(t)) return null;
@@ -752,8 +859,10 @@ export const questionnaireAssignBlock = (role: string) => roleBlock(role, "assig
  *  another role, such as Member, which also opens Questionnaires, no longer can). */
 export const vendorAnswerBlock = (role: string) => roleBlock(role, "answering a vendor questionnaire", "vendor");
 export const answerVerifyBlock = (role: string, isAuthorOrEditor: boolean) =>
-  (["admin", "owner"].includes(role) ? null : "Only admin or owner can verify answers (verified answers feed the public chatbot).")
+  (["admin", "owner"].includes(role) ? null : "Only admin or owner can verify answers.")
   || (isAuthorOrEditor ? "Segregation of duties: you wrote or edited this answer, so a different admin or owner must verify it." : null);
+/** BP-039: who asks to make a library answer public, or makes it internal again. */
+export const answerVisibilityBlock = (role: string) => roleBlock(role, "choosing who sees a library answer", "admin", "owner");
 export const trustManageBlock = (role: string) => roleBlock(role, "Trust Center administration", "admin", "owner");
 /** A domain (or any of its parent domains) on the blocklist. */
 export const domainBlocked = (email: string, blocked: string[]) => { const d = String(email).trim().toLowerCase().split("@").pop() || ""; return blocked.some((b) => !!b && (d === b || d.endsWith("." + b))); };
@@ -777,18 +886,18 @@ export const assistantDecideBlock = (role: string, what: string): string | null 
 /** The four-eyes kinds of the workspace's own approval tables, with the module that decides each: My Work lists a pending one to anyone who
  *  opens that module and may decide it now (server/ws/insight.ts; the demonstration's lib/approvalsWaiting.ts reads the same list). */
 export const FOUR_EYES_DECIDED_IN: Readonly<Record<string, string>> = {
-  "risk.board-evidence": "risk", "risk.import": "risk", "risk.acceptance.second": "risk", "risk.owner-acceptance": "risk", "issue.close": "issues", "report.distribution": "reports", "evidence.delete": "evidence", "control.exception": "controls",
+  "risk.board-evidence": "risk", "risk.import": "risk", "risk.acceptance.second": "risk", "risk.owner-acceptance": "risk", "issue.close": "issues", "report.distribution": "reports", "evidence.delete": "evidence", "control.exception": "controls", "control.restore": "controls",
   "policy.emergency": "policies", "mfa-reset-member": "people", offboard: "people", "access-request": "access",
 };
 /** Where such a request opens in My Work: its record's page when its subject is a record, else its module. */
 export function fourEyesPath(kind: string, mod: string, subject: string | null | undefined, payload: Record<string, unknown> | undefined): string {
   const id = String(payload?.issueId ?? subject ?? "");
   if (kind === "issue.close" && id) return `/ws/issues/${id}`;
-  if ((kind === "control.exception" || kind === "evidence.delete" || kind === "policy.emergency") && subject) return `/ws/${mod === "controls" ? "controls" : mod === "evidence" ? "evidence" : "policies"}/${subject}`;
+  if ((kind === "control.exception" || kind === CONTROL_RESTORE || kind === "evidence.delete" || kind === "policy.emergency") && subject) return `/ws/${mod === "controls" ? "controls" : mod === "evidence" ? "evidence" : "policies"}/${subject}`;
   return `/ws/${mod}`;
 }
-export const SERVER_KINDS = ["control.exception", "evidence.delete", "policy.emergency", "policy.approve", "mfa-reset-member", "offboard", "access-request", "risk.board-evidence", "risk.import", "issue.close", "report.distribution",
-  "vendor.request.critical", "vendor.gate", "vendor.tier", "vendor.waiver", "vendor.portal.mfa-reset", "vendor.settings.critical-approvers", "trust.publish", "trust.public-page", "trust.section-controls", "q.send",
+export const SERVER_KINDS = ["control.exception", CONTROL_RESTORE, "evidence.delete", "policy.emergency", "policy.approve", "mfa-reset-member", "offboard", "access-request", "risk.board-evidence", "risk.import", "issue.close", "report.distribution",
+  "vendor.request.critical", "vendor.gate", "vendor.tier", "vendor.waiver", "vendor.portal.mfa-reset", "vendor.settings.critical-approvers", "trust.publish", "trust.public-page", "trust.section-controls", "trust.nda", "q.send", /* BP-039 */ "q.publish",
   "ai.guardrail", "ai.archive", "ai.enable", "ai.mask", "assistant.agent.enable", "assistant.agent.autonomy", "assistant.agent.recertify", "assistant.mcp.grant", "api.key", "api.webhook", "integration.connect", /* WS3 */ "export.permission.widen", /* phase 3c-1 */ "export.stepup.relax", /* phase 3c-1c */ "export.secret.unblock", /* GAP-072 */ "ropa.version", "ropa.retire", /* the policy approval window */ "policy.window.lengthen", /* SSO phases S4 and S5 */ "scim.token", "scim.mapping"];
 /** GAP-028/GAP-045 (Low batch 4b): the owner path from My Work is for an owner whose role cannot open the module; anyone who can open it
  *  updates the record there, with that module's rules. */

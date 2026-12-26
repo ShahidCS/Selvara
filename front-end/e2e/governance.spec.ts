@@ -1,6 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import { test, expect, type Page } from "@playwright/test";
-import { gotoModule, nextPush, openAs, switchTo } from "./helpers";
+import { confirmItsYou, gotoModule, nextPush, openAs, switchTo } from "./helpers";
 
 /* Phase 5 drafts: automation rules, data retention and presence. One session per test where approvals must survive (they live in memory). */
 const axe = async (p: Page) => {
@@ -28,6 +28,7 @@ test("a rule is saved as a draft, a different admin approves turning it on, then
   await p.getByRole("button", { name: /^Approve/ }).first().click();
   await p.getByRole("dialog").getByRole("textbox").fill("Checked the rule and agreed");
   await p.getByRole("dialog").getByRole("button", { name: /Approve|Confirm/ }).last().click();
+  await confirmItsYou(p); // BP-029: a rule is privileged
   await expect(p.getByRole("row", { name: /Failing controls get an issue/ }).last()).toContainText("Active");
   await p.getByRole("button", { name: "Run now: Failing controls get an issue" }).click();
   await expect(p.getByRole("row", { name: /Failing controls get an issue/ }).last()).toContainText(/\d+ of \d+/);

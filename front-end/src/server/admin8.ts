@@ -28,6 +28,7 @@ import { applyCancelClose, applyClose, CANCEL_CLOSE_KIND, CLOSE_KIND, EXPORT_WIN
 import { recordRanOut, sweepPlatform } from "./expiry";
 import { closeHoldBlock, heldLabels } from "@/lib/retention";
 import { jobsView } from "./scheduler";
+import { brokenChains, CHAIN_CLEAR_KIND } from "./auditChainJob";
 import { removePasskeysOnReset, resetKeepsPasskeys } from "./mfaReset";
 import { EXPORT_GRANT, EXPORT_KIND, type ExportGrant } from "./adminlog";
 import { addOnName, addOnOn, isAddOn } from "@/lib/vendorQuestions";
@@ -91,6 +92,14 @@ export async function applyGroup8(d: Deps, q: Tx | null, a: ApprovalRow, approve
   }
   if (a.kind === CLOSE_KIND) { await within(d, q, decider, (t) => applyClose(d, q, t, a, approvers, decider.id!)); return undefined; }
   if (a.kind === CANCEL_CLOSE_KIND) { await within(d, q, decider, (t) => applyCancelClose(d, q, t, a, approvers, decider.id!)); return undefined; }
+  if (a.kind === CHAIN_CLEAR_KIND) {
+    const scope = String(p.scope);
+    await within(d, q, decider, async (t) => {
+      if (!(await d.plat.auditChainClear(q, decider.id!, scope, Number(p.foundAt), t.now))) throw new WsRefused("This chain's broken record was ended or found again since this was requested. Reject this request.", 409);
+      await t.audit("platform.audit.chain.cleared", `${p.ref}: broken at entry ${p.n} (${p.why}), found ${new Date(Number(p.foundAt)).toISOString().slice(0, 10)}, recorded as repaired or accepted; the next daily run verifies the whole chain; ticket ${p.ticket}; reason: ${p.reason}; ${by}`, "System");
+    });
+    return async () => { await d.store.kvDel("chaintold", scope); }; // the company's admins are told again if it is found broken again
+  }
   if (a.kind.startsWith("billing.") && a.kind !== "billing.pricing") {
     await within(d, q, decider, async (t) => {
       const rec = await t.get<Invoice>("billing-invoice", String(p.invoiceId)); if (!rec) throw new WsRefused("The invoice no longer exists.", 409);
@@ -521,7 +530,14 @@ export function admin8Routes(h: Admin8Helpers): Record<string, H> {
     return ok({ settings: st.settings, firstRunAt: st.firstRunAt, deletionFrom: st.deletionFrom, open: st.deletionFrom !== null && d.now() >= st.deletionFrom, pending, cronConfigured: cronSecretOf(d).length >= 32, runs: st.runs.slice(0, 60).map(runSummary) });
   });
   /** BP-011: the scheduler's last completed run and its result (counts per job; scheduler.ts). */
-  const jobs = staff(async (d) => ok(await jobsView(d)));
+  const jobs = staff(async (d, _r, c) => ok({ ...(await jobsView(d)), chains: await brokenChains(d, c.p.id) }));
+  /** BP-032: asks to end an audit chain's broken record, once it was repaired or its loss accepted; another elevated super admin approves. */
+  const chainClear = elevated(async (d, r, c) => {
+    const m = meta(r); if (m.bad) return err(400, m.bad);
+    const x = (await brokenChains(d, c.p.id)).find((y) => y.scope === s(r.path[2], 64)); if (!x) return err(404, "This audit chain has no broken record.");
+    return request(d, r, c, CHAIN_CLEAR_KIND, x.scope, `Record the repair of the audit chain of ${x.companyRef} (broken at entry ${x.n}); ticket ${m.ticket}`,
+      { scope: x.scope, ref: x.companyRef, company: x.companyRef, n: x.n, why: x.reason, foundAt: x.at, reason: m.reason, ticket: m.ticket });
+  });
   const purgeRun = staff(async (d, r, c) => {
     const id = s(r.path[3], 80);
     const rec = await pstoreOf(d).tx(actorOf(c, r), d.now(), (t) => t.get<PurgeReport>("purge-run", id), { read: true });
@@ -552,7 +568,7 @@ export function admin8Routes(h: Admin8Helpers): Record<string, H> {
     "GET admin/security/blocks": blocks, "POST admin/security/blocks/:ip/lift": lift,
     "GET admin/erasures": erasures, "POST admin/erasures": erasureRequest, "POST admin/erasures/:id/cancel": erasureCancel, "POST admin/erasures/:id/complete": erasureComplete,
     "GET admin/closures": closures, "POST admin/closures": closeRequest, "POST admin/closures/:id/cancel": closeCancel,
-    "GET admin/jobs": jobs, "GET admin/purge": purge, "GET admin/purge/runs/:id": purgeRun, "POST admin/purge/deletion": purgeDeletion,
+    "GET admin/jobs": jobs, "POST admin/audit-chains/:scope/clear": chainClear, "GET admin/purge": purge, "GET admin/purge/runs/:id": purgeRun, "POST admin/purge/deletion": purgeDeletion,
   };
 }
 

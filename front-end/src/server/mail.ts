@@ -4,12 +4,13 @@
      Dependabot). Set MAIL_PROVIDER, MAIL_API_KEY and MAIL_FROM (an address on a domain with SPF, DKIM and DMARC) in Vercel.
    - Messages carry a title, a short sentence and a link, never record detail beyond that (SOD_MATRIX section 10) and never a secret other
      than a one-time code sent to its own owner.
-   - At most 10 messages an hour to one address. A failure never blocks the change that asked for the message: it is recorded and the screen
-     falls back to showing the link.
+   - At most 10 messages to one address in an hour that starts with the first, counted atomically (emails are sent several at once).
+     A failure never blocks the change that asked for the message: it is recorded and the screen falls back to showing the link.
    - The audit log records the template and a masked address, never the message.
    - One exception to "a title, a sentence and a link": the signed audit checkpoint (LOG-05, checkpoint.ts) goes to the platform's own
      AUDIT_CHECKPOINT_EMAIL with the signed JSON in the body, so a copy is kept outside Selvara. It holds chain heads (company codes, entry
-     numbers, hashes), no record content and no personal data. */
+     numbers, hashes), no record content and no personal data.
+   - A second exception (BP-037): a person who accepts a Trust Center NDA gets a copy of the terms they accepted, to their own address. */
 import { createHash } from "node:crypto";
 import { httpsNet, type Net } from "./integrations/net";
 import type { Deps } from "./types";
@@ -52,18 +53,26 @@ export type Template =
   /* GAP-075: Supabase Auth refused the password chosen on a request to join or an invitation. Never the password, only whether it was a breach. */
   | { t: "password-refused"; via: "join" | "invite"; company: string; breached: boolean }
   | { t: "mfa-reset"; link: string }
+  /* BP-030: a sign-in from a browser and system the account has not used before. Only their names and the time: never the address. */
+  | { t: "new-device"; when: string; device: string; link: string }
   /** AUTH-30: a single-use sign-in link, to its own owner. */
   | { t: "magic-link"; link: string; minutes: number }
   | { t: "code"; code: string; purpose: string }
-  | { t: "vendor-invite"; company: string; vendor: string; link: string; due: string }
+  | { t: "vendor-invite"; company: string; vendor: string; link: string; due: string; /** BP-025: the answer date passed (no link: its token is never stored) */ overdue?: boolean }
   | { t: "vendor-clarify"; company: string; vendor: string; link: string }
   /* BP-011: a scheduled run had a failed job, to each platform super admin. Job names and counts only: never a company or a record. */
-  | { t: "jobs-failed"; run: string; jobs: { name: string; failed: number }[]; link: string }
+  | { t: "jobs-failed"; run: string; jobs: { name: string; failed: number }[]; /** companies it had no time for */ left?: number; link: string }
   | { t: "elevation-started"; person: string; ticket: string; reason: string; until: string; link: string }
   | { t: "vendor-doc-expiry"; company: string; vendor: string; doc: string; expires: string; expired: boolean }
   | { t: "vendor-collaborator"; company: string; vendor: string; link: string; due: string }
   | { t: "vendor-mfa-reset"; company: string }
   | { t: "trust-decided"; company: string; resource: string; approved: boolean; note: string; link: string }
+  /* BP-037: the signer's copy of the NDA they accepted: the wording, its version and hash, when, and the record's number. */
+  | { t: "trust-nda-copy"; company: string; version: number; at: string; sha256: string; ref: string; until: string; text: string }
+  /* BP-035: a new version of the NDA took effect and this viewer accepts it again. */
+  | { t: "trust-nda-new"; company: string; version: number; link: string }
+  /* BP-034: a viewer's access, or one document (`resource`), was taken back. Never the reason. */
+  | { t: "trust-access-removed"; company: string; resource: string; link: string }
   | { t: "trust-update"; company: string; title: string; link: string; unsubscribe: string }
   | { t: "invoice"; id: string; amount: string; due: string; link: string; resent: boolean }
   | { t: "help-question"; ref: string; company: string; subject: string; link: string }
@@ -79,6 +88,8 @@ export type Template =
      document's content or a questionnaire's answers; a vendor reminder carries no link (the link's token is never stored). */
   | { t: "access-ending"; what: "trust" | "vendor-link"; stage: "warning" | "ended"; company: string; until: string; link: string };
 export type DelegationEvent = "created" | "extended" | "ended" | "expired";
+/** BP-030: what to do about a sign-in that was not the person's own (the email and the notice say the same). */
+export const NOT_YOU = "If it was not you, open Your account, sign out the other sessions, change your password and tell your company admin at once.";
 function render(m: Template): { subject: string; lines: string[]; link: string; button: string; foot?: string; pre?: string } {
   switch (m.t) {
     case "invite": return { subject: `${clip(m.company, 80)} invited you to Selvara`, lines: [`${clip(m.company, 80)} invited you to join its Selvara workspace as ${clip(m.role, 30)}.`, `The link works once, with this email address, until ${m.expires}.`], link: m.link, button: "Accept the invitation" };
@@ -95,15 +106,23 @@ function render(m: Template): { subject: string; lines: string[]; link: string; 
     }
     case "magic-link": return { subject: "Your Selvara sign-in link", lines: [`Use this link to sign in to Selvara. It works once, for ${m.minutes} minutes, and you will still confirm with your authenticator app or passkey.`, "Nobody from Selvara will ask you for this link. If you did not ask for it, ignore this message: nobody can sign in with it without your second step, and your password has not changed."], link: m.link, button: "Sign in to Selvara" };
     case "mfa-reset": return { subject: "Your Selvara second factor was reset", lines: ["Your multi-factor authentication was reset after an identity check, and your sessions were ended.", "Sign in again and set up a new authenticator. If you did not ask for this, contact your company admin at once."], link: m.link, button: "Sign in" };
+    case "new-device": return { subject: "New sign-in to your Selvara account", lines: [`Your account signed in from a browser or device it has not used before: ${clip(m.device, 80)}, ${clip(m.when, 40)}.`, "If this was you, there is nothing to do.", NOT_YOU], link: m.link, button: "Open Your account" };
     case "code": return { subject: `Your Selvara code: ${m.code}`, lines: [`Your one-time code for ${clip(m.purpose, 80)} is ${m.code}.`, "It works once, for 10 minutes. Nobody from Selvara will ask you for it. If you did not ask for it, ignore this message."], link: "", button: "" };
-    case "vendor-invite": return { subject: `${clip(m.company, 80)} asks ${clip(m.vendor, 80)} to complete a security questionnaire`, lines: [`${clip(m.company, 80)} asks you to complete its security questionnaire for ${clip(m.vendor, 80)}${m.due ? `, by ${m.due}` : ""}.`, "Open the link and confirm this email address; a one-time code is sent to it."], link: m.link, button: "Open the questionnaire" };
-    case "jobs-failed": return { subject: `Selvara: ${m.jobs.length} scheduled job${m.jobs.length === 1 ? "" : "s"} failed`, lines: [`The scheduled run of ${clip(m.run, 30)} finished with ${m.jobs.length} failed job${m.jobs.length === 1 ? "" : "s"}:`, ...m.jobs.map((j) => `${clip(j.name, 80)}: ${j.failed} failure${j.failed === 1 ? "" : "s"}`), "What failed runs again with the next scheduled run. The reason is in the server's log."], link: m.link, button: "Open Platform Security" };
+    case "vendor-invite": if (m.overdue) return { subject: `Reminder: ${clip(m.company, 80)}'s security questionnaire for ${clip(m.vendor, 80)} was due ${m.due}`, lines: [`${clip(m.company, 80)} is still waiting for its security questionnaire for ${clip(m.vendor, 80)}, which was due on ${m.due}.`, "Use the link in the email you received to finish and submit it, or ask your contact at the company for a new link."], link: "", button: "" };
+      return { subject: `${clip(m.company, 80)} asks ${clip(m.vendor, 80)} to complete a security questionnaire`, lines: [`${clip(m.company, 80)} asks you to complete its security questionnaire for ${clip(m.vendor, 80)}${m.due ? `, by ${m.due}` : ""}.`, "Open the link and confirm this email address; a one-time code is sent to it."], link: m.link, button: "Open the questionnaire" };
+    case "jobs-failed": { const n = m.jobs.length; const left = m.left ?? 0; const cut = `ran out of time before ${left} compan${left === 1 ? "y" : "ies"}`;
+      return { subject: n ? `Selvara: ${n} scheduled job${n === 1 ? "" : "s"} failed` : "Selvara: the scheduled run did not finish",
+        lines: [...(n ? [`The scheduled run of ${clip(m.run, 30)} finished with ${n} failed job${n === 1 ? "" : "s"}:`, ...m.jobs.map((j) => `${clip(j.name, 80)}: ${j.failed} failure${j.failed === 1 ? "" : "s"}`), "What failed runs again with the next scheduled run. The reason is in the server's log."] : []),
+          ...(left ? [`The scheduled run of ${clip(m.run, 30)} ${cut}. The next scheduled run starts with ${left === 1 ? "it" : "them"}.`] : [])], link: m.link, button: "Open Platform Security" }; }
     case "elevation-started": return { subject: `Selvara: ${clip(m.person, 80)} elevated (ticket ${clip(m.ticket, 20)})`, lines: [`${clip(m.person, 80)} started a platform elevation until ${clip(m.until, 30)}, for ticket ${clip(m.ticket, 20)}.`, `Reason: ${clip(m.reason, 300)}`, "If you did not expect this, check the platform audit log and end it with the person, or raise a security incident."], link: m.link, button: "Open the platform audit log" };
     case "vendor-doc-expiry": return { subject: `${clip(m.company, 80)}: ${clip(m.vendor, 80)}'s ${clip(m.doc, 60)} ${m.expired ? "has expired" : "expires soon"}`, lines: [`${clip(m.company, 80)} holds ${clip(m.vendor, 80)}'s ${clip(m.doc, 60)}, which ${m.expired ? "expired" : "expires"} on ${clip(m.expires, 10)}. Please send them the renewed document.`, "Reply to your contact at the company; this address does not take replies."], link: "", button: "" };
     case "vendor-collaborator": return { subject: `Help answer ${clip(m.company, 80)}'s security questionnaire for ${clip(m.vendor, 80)}`, lines: [`A colleague at ${clip(m.vendor, 80)} asked you to help answer ${clip(m.company, 80)}'s security questionnaire${m.due ? `, due ${m.due}` : ""}. You can save answers and attach evidence; your colleague submits them, and your access ends then.`, "Open the link and confirm this email address; a one-time code is sent to it."], link: m.link, button: "Open the questionnaire" };
     case "vendor-clarify": return { subject: `${clip(m.company, 80)} asks for a clarification`, lines: [`${clip(m.company, 80)} asks for a clarification on the security questionnaire for ${clip(m.vendor, 80)}. The note is in the portal.`], link: m.link, button: "Open the questionnaire" };
     case "vendor-mfa-reset": return { subject: `${clip(m.company, 80)} reset your authenticator app for its vendor portal`, lines: [`Two admins of ${clip(m.company, 80)} reset the authenticator app you use for its vendor portal, and your open sessions there were ended.`, "The next time you open your questionnaire link, you set up an authenticator app again and get new recovery codes. If you did not ask for this, contact the company at once."], link: "", button: "" };
     case "trust-decided": return { subject: `${clip(m.company, 80)} Trust Center: ${clip(m.resource, 80)}`, lines: [m.approved ? `${clip(m.company, 80)} gave you access to ${clip(m.resource, 80)}. Confirm your email address on the Trust Center, accept the NDA, and open the document.` : `${clip(m.company, 80)} declined your request for ${clip(m.resource, 80)}.${m.note ? ` Their note: ${clip(m.note, 300)}` : ""}`], link: m.link, button: "Open the Trust Center" };
+    case "trust-nda-copy": return { subject: `Your copy of the NDA with ${clip(m.company, 80)}`, lines: [`You accepted version ${m.version} of the non-disclosure agreement of ${clip(m.company, 80)} on ${clip(m.at.slice(0, 16).replace("T", " "), 20)} UTC. It is valid until ${clip(m.until, 10)}.`, `Record ${clip(m.ref, 20)}. SHA-256 of the wording: ${clip(m.sha256, 64)}.`, "The terms you accepted:"], link: "", button: "", pre: m.text };
+    case "trust-nda-new": return { subject: `${clip(m.company, 80)}: a new version of the NDA`, lines: [`Version ${m.version} of the non-disclosure agreement of ${clip(m.company, 80)} is now in effect. Read and accept it to keep opening the documents shared with you.`], link: m.link, button: "Open the Trust Center" };
+    case "trust-access-removed": return { subject: `${clip(m.company, 80)} Trust Center: your access changed`, lines: [m.resource ? `${clip(m.company, 80)} no longer shares ${clip(m.resource, 160)} with you.` : `${clip(m.company, 80)} ended your access to its documents under NDA.`, "If you think this is a mistake, contact the company."], link: m.link, button: "Open the Trust Center" };
     case "trust-update": return { subject: `${clip(m.company, 80)} Trust Center update`, lines: [`${clip(m.company, 80)} published: ${clip(m.title, 160)}.`], link: m.link, button: "Open the Trust Center", foot: `You get these because you subscribed. Unsubscribe: ${m.unsubscribe}` };
     case "help-question": return { subject: `New support question ${m.ref} from ${clip(m.company, 80)}`, lines: [`${clip(m.company, 80)} asked: ${clip(m.subject, 160)}.`, "Read and answer it in the Admin Console support inbox. The question itself is not included in this email."], link: m.link, button: "Open the support inbox" };
     case "help-answered": return { subject: `Selvara support answered your question ${m.ref}`, lines: [`Selvara support answered your question "${clip(m.subject, 160)}".`, "Read the answer in Selvara, under Help, My questions."], link: m.link, button: "Read the answer" };
@@ -153,10 +172,8 @@ export async function sendMail(d: Deps, to: string, m: Template, log: { tenantId
   const mailer = mailerOf(d); if (!mailer) return { sent: false, reason: "not configured" };
   const addr = to.trim().toLowerCase(); if (!isMailable(addr)) return { sent: false, reason: "invalid address" };
   const key = createHash("sha256").update(addr).digest("hex").slice(0, 32); const now = d.now();
-  const recent = ((await d.store.kvGet<number[]>("mailrate", key)) ?? []).filter((t) => now - t < HOUR);
   const record = (action: string, extra = "") => d.store.audit({ at: now, actor: log.actor, actorId: null, tenantId: log.tenantId, action, target: `${m.t} to ${maskEmail(addr)}${extra}`, cat: "Email", space: log.tenantId ? "ws" : "admin", ip: log.ip });
-  if (recent.length >= RATE) { await record("email.rate_limited"); return { sent: false, reason: "rate limited" }; }
-  await d.store.kvSet("mailrate", key, [...recent, now], HOUR);
+  if ((await d.store.hit("mail-rate", key, HOUR)) > RATE) { await record("email.rate_limited"); return { sent: false, reason: "rate limited" }; }
   try { await mailer.send(compose(addr, m)); await record("email.sent"); return { sent: true }; }
   catch { await record("email.failed", ` (${mailer.provider})`); return { sent: false, reason: "failed" }; }
 }

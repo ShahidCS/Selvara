@@ -1,8 +1,11 @@
 import { Chip, Empty, Icon, Page, StatusChip, Table } from "@/components/ui";
 import { useLayer } from "@/hooks/useLayer";
 import { useApp, useData } from "@/lib/store";
-import { sodReason } from "@/lib/sod";
+import { hasRole, sodReason } from "@/lib/sod";
 import * as svc from "@/services/people";
+import { contractorState } from "@/lib/contractors";
+import { ContractorDetailsForm, today } from "./ContractorFields";
+import { ContractorChips } from "./ContractorChips";
 import { OffboardForm } from "./OffboardForm";
 import { useResetMfa } from "./actions";
 
@@ -19,19 +22,23 @@ const Row = ({ k, v, ok }: { k: string; v: string; ok: boolean }) => (
 export function PersonDetail({ id }: { id: string }) {
   useData();
   const L = useLayer(); const resetMfa = useResetMfa();
-  const canAct = svc.canManagePeople(useApp((s) => s.role));
+  const role = useApp((s) => s.role); const canAct = svc.canManagePeople(role);
+  const seesWhy = hasRole(role, "admin"); // why someone is suspended is for company admins; the server sends it to nobody else
   const back = { href: "/ws/people", label: "People" };
   const found = svc.findPerson(id);
   if (!found) return <Page title="Person not found" back={back}><Empty icon="people" title="No such person">This person is not in the workforce list. They may have been offboarded, or the link may be wrong.</Empty></Page>;
   const p = svc.initPerson(found); const pz = p.posture;
-  const noMfa = "Not enrolled in MFA, so there is nothing to reset.";
+  const noMfa = p.suspended ? "This member is suspended. Resume them first." : "Not enrolled in MFA, so there is nothing to reset.";
+  const canReset = p.mfa && !p.suspended;
+  const k = p.contractor ? p.details ?? {} : null; const state = k ? contractorState(k, today()) : null; // BP-017
   const roleWhy = svc.whyCannotRequestMfaReset(); // GAP-039
   const self = sodReason("self-service MFA reset is not allowed, ask another admin", p.name); const selfOff = sodReason("you cannot offboard yourself", p.name);
   return (
     <Page title={p.name} back={back} acts={<>
-      {p.mfa ? <Chip cls="ok" icon="check">MFA enrolled</Chip> : <Chip cls="neutral" icon="dot">No MFA</Chip>}<Chip cls="neutral" icon="user">{p.employment}</Chip>
+      {p.mfa ? <Chip cls="ok" icon="check">MFA enrolled</Chip> : <Chip cls="neutral" icon="dot">No MFA</Chip>}<Chip cls="neutral" icon="user">{p.employment}</Chip>{p.suspended ? <StatusChip s="Suspended" /> : null}<ContractorChips p={p} />
       {canAct ? <>
-        <button className="btn btn-ghost" disabled={!!roleWhy || !p.mfa || !!self} title={roleWhy || self || (p.mfa ? undefined : noMfa)} onClick={() => resetMfa(id)}><Icon name="refresh" />Reset MFA</button>
+        <button className="btn btn-ghost" disabled={!!roleWhy || !canReset || !!self} title={roleWhy || self || (canReset ? undefined : noMfa)} onClick={() => resetMfa(id)}><Icon name="refresh" />Reset MFA</button>
+        {k ? <button className="btn btn-ghost" onClick={() => L.openModal(`Details of ${p.name}`, (close) => <ContractorDetailsForm id={id} start={k} close={close} />)}><Icon name="edit" />{state?.detailsMissing ? "Complete details" : "Edit details"}</button> : null}
         <button className="btn btn-secondary" disabled={!!selfOff} title={selfOff || undefined} onClick={() => L.openModal("Offboard " + p.name, (close) => <OffboardForm id={id} close={close} />)}><Icon name="x" />Offboard</button>
       </> : null}
     </>}>
@@ -57,9 +64,9 @@ export function PersonDetail({ id }: { id: string }) {
           </div>
           <aside className="rec-side">
             <div className="card"><div className="c-head"><h2>Details</h2></div><div className="c-body">
-              <dl className="meta-grid"><dt>Role</dt><dd>{p.role}</dd><dt>Department</dt><dd>{p.dept}</dd><dt>Employment</dt><dd>{p.employment}</dd><dt>MFA</dt><dd>{p.mfa ? "Enrolled" : "Not enrolled"}</dd><dt>Device</dt><dd>{p.device}</dd></dl>
-              {canAct ? (roleWhy || self || selfOff || !p.mfa ? <ul className="field help" role="note" style={{ margin: "8px 0 0", paddingLeft: 18 }}>
-                {roleWhy || self || !p.mfa ? <li>Reset MFA: {roleWhy || self || noMfa}</li> : null}
+              <dl className="meta-grid"><dt>Role</dt><dd>{p.role}</dd><dt>Department</dt><dd>{p.dept}</dd><dt>Employment</dt><dd>{p.employment}</dd><dt>MFA</dt><dd>{p.mfa ? "Enrolled" : "Not enrolled"}</dd><dt>Device</dt><dd>{p.device}</dd>{k ? <><dt>Work email</dt><dd>{k.email || "Missing"}</dd><dt>Company</dt><dd>{k.company || "Missing"}</dd><dt>Sponsor</dt><dd>{k.sponsor || "Missing"}</dd><dt>End date</dt><dd>{k.endDate || "Missing"}</dd></> : null}{p.suspended ? <><dt>Suspended</dt><dd>Since {new Date(p.suspended.at).toISOString().slice(0, 10)}{seesWhy && p.suspended.reason ? `: ${p.suspended.reason}` : ""}. A company admin resumes them in Team &amp; Rules.</dd></> : null}</dl>
+              {canAct ? (roleWhy || self || selfOff || !canReset ? <ul className="field help" role="note" style={{ margin: "8px 0 0", paddingLeft: 18 }}>
+                {roleWhy || self || !canReset ? <li>Reset MFA: {roleWhy || self || noMfa}</li> : null}
                 {selfOff ? <li>Offboard: {selfOff}</li> : null}
               </ul> : null) : <p className="field help" role="note">Read-only for your role. Admins and owners reset MFA and offboard people.</p>}
             </div></div>

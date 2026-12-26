@@ -5,7 +5,8 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
    GAP-068: an Owner opens the AI Assistant for its decisions only (SOD_MATRIX section 11): approving its four-eyes requests, deciding a
    change an agent proposed, and stopping agents (pause, pause all, lower, reject an applied change). Asking the AI and changing agents,
    grants and settings stay with a Company Admin, on the server and on the screens. Synthetic people and companies only. */
-import { COOKIE, handle, type Req, type Res } from "@/server/core";
+import { COOKIE, type Req, type Res } from "@/server/core";
+import { handle } from "./confirmedHandle";
 import { MemoryAuth, MemoryStore } from "@/server/memory";
 import { MemoryDirectory } from "@/server/directory";
 import { MemoryPlatform } from "@/server/platform";
@@ -24,8 +25,11 @@ import { canExportModule, exportRoleChoices } from "@/lib/exportPolicy";
 import { fileCan } from "@/lib/fileAccess";
 import { EVIDENCE_REVIEWER_ROLES, assistantDecideBlock, assistantUseBlock, evidenceReviewBlock, evidenceReviewerRoleBlock } from "@/lib/rulesWs";
 import { ASST, asstCanDecide, asstCanManage, lowerAutonomy, pauseAllAgents, runAgent, toggleAgent } from "@/features/assistant/services/assistant";
-import { assignReviewerDemo } from "@/features/evidence/services/evidence";
+import { DATA } from "@/lib/data";
+import { actionableFor } from "@/lib/approvalsWaiting";
+import { assignReviewerDemo, reviewerInactive } from "@/features/evidence/services/evidence";
 import { SodError } from "@/lib/sod";
+import { giveFile } from "./evidenceFixtures";
 
 const ORIGIN = "https://app.example.test";
 let clock = 1_800_000_000_000; let d: Deps; let auth: MemoryAuth; let store: MemoryStore; let dir: MemoryDirectory; let ACME = "";
@@ -76,6 +80,7 @@ describe("GAP-013: a Risk Analyst opens Evidence and reviews it", () => {
     expect((await call("GET", "ws/data/evidence", {}, t.priya.cookie)).status).toBe(403); // employees still have no Evidence module
     // evidence Jordan collected: the analyst accepts it, recorded under their name
     const ev = body<{ id: string }>(await call("POST", "ws/evidence", { name: "Access review Q3", type: "Report" }, t.jordan.cookie)).id;
+    giveFile(d.ws, ev);
     expect((await call("POST", `ws/evidence/${ev}/review`, { decision: "Accepted" }, t.sam.cookie)).status).toBe(200);
     expect(log("evidence.accepted").at(-1)?.target).toMatch(new RegExp(`^${ev} v1 by Sam Lee \\(collector Jordan Avery\\); valid until \\d{4}-\\d{2}-\\d{2}$`)); // phase 4c
     // evidence the analyst collected: they cannot accept it (segregation of duties), an admin still can
@@ -88,6 +93,7 @@ describe("GAP-013: a Risk Analyst opens Evidence and reviews it", () => {
     const bad = await call("POST", `ws/evidence/${own}/reviewer`, { reviewerId: t.priya.id }, t.jordan.cookie);
     expect(bad.status).toBe(403); expect(body<{ error: string }>(bad).error).toBe("Priya Nair cannot review evidence: only company admins, owners and risk analysts do.");
     // admins keep reviewing (my default, stated in the PR)
+    giveFile(d.ws, own);
     expect((await call("POST", `ws/evidence/${own}/review`, { decision: "Accepted" }, t.casey.cookie)).status).toBe(200);
   });
   it("opens the files of the evidence they review (view and download, audited when served); an employee cannot", async () => {
@@ -119,6 +125,15 @@ describe("GAP-013: a Risk Analyst opens Evidence and reviews it", () => {
     // the demonstration: the analyst persona (Sam Lee) can be named reviewer, an employee cannot
     appStore.set({ role: "admin" });
     expect(assignReviewerDemo("EV-204", "Sam Lee").reviewer?.name).toBe("Sam Lee");
+    // BP-028: a suspended person is not named, and one who is suspended later counts as no reviewer: another is named, and My Work asks an admin
+    const people = DATA.people; const D = DATA as unknown as { evidenceRequests?: unknown[] }; const asked = D.evidenceRequests; const e = DATA.evidence.find((x) => x.id === "EV-204")!; const ids = e.requestIds;
+    const task = () => actionableFor("admin").tasks.some((t) => t.id === "assign-reviewer:EV-204");
+    try {
+      D.evidenceRequests = [...(asked ?? []), { id: "ER-T", byAuditor: true, status: "Submitted" }]; e.requestIds = ["ER-T"];
+      expect([reviewerInactive(e), task()]).toEqual([false, false]);
+      DATA.people = [...people, { name: "Sam Lee", suspended: { at: 1, reason: "Checked" } }];
+      expect([reviewerInactive(e), task()]).toEqual([true, true]); expect(() => assignReviewerDemo("EV-204", "Sam Lee")).toThrow("Choose an active member of your company.");
+    } finally { DATA.people = people; D.evidenceRequests = asked; e.requestIds = ids; }
     expect(() => assignReviewerDemo("EV-206", "Priya Nair")).toThrow("Priya Nair cannot review evidence: only company admins, owners and risk analysts do.");
   });
 });

@@ -13,7 +13,7 @@ import * as svc from "./services/controls";
 export function AdoptForm({ close }: { close: () => void }) {
   const L = useLayer(); const members = useMembers();
   const lib = useSyncExternalStore(wsMeta.subscribe, () => wsMeta.get().library, () => wsMeta.get().library) as any[];
-  const have = new Set(DATA.controls.map((c) => c.id));
+  const have = new Set([...DATA.controls, ...DATA.archivedControls].map((c) => c.id)); // an archived one is restored, not adopted again
   const open = lib.filter((c) => !have.has(c.id));
   const [pick, setPick] = useState<Set<string>>(new Set()); const [owner, setOwner] = useState(""); const [err, setErr] = useState(""); const [busy, setBusy] = useState(false);
   const ownerId = owner || myMemberId(members);

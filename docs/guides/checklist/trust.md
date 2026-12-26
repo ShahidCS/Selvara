@@ -19,7 +19,7 @@ State: `src/lib/trustData.ts` (mutable, seeded from `src/data/trustSeed.json`, e
 | Block a domain modal, "Enter a domain.", lower-case, strip leading @, log | 3404-3405 | `BlockDomainForm` | done | `trust.domain.blocked` |
 | Activity table + public-page change history | 3389-3394 | `TrustAdmin` | done | |
 | Chatbot card on/off toggle, conversation log / "No conversations yet." | 3395-3397, 3407 | `TrustAdmin` | done | log `trust.chatbot.enabled/disabled` |
-| `trustBotAnswer` (verified answers + FAQ, keyword overlap >= 1) | 3408-3410 | `svc.botAnswer` | done | text matching only |
+| `trustBotAnswer` (library answers made public + FAQ, keyword overlap >= 1) | 3408-3410 | `svc.botAnswer` | done | text matching only |
 | Public page: header, Your access, Live control status, Documents, Sub-processors, Updates, FAQ, Ask a question | 3411-3426 | `TrustPublic` | done | FAQ uses `<details>` as source |
 | Accept NDA (toast only) | 3415 | `TrustPublic` | done | demo |
 | Subscribe modal, "Enter a valid email address.", log `trust.subscribed` | 3427-3428 | `SubscribeForm` | done | `isEmail` (stricter than source regex) |
@@ -47,7 +47,7 @@ Enforced by the UI only (the API must enforce all of these):
 * **Blocked-domain rule** must be enforced server-side on submit and on approve (see Open question 1).
 * **Approve/deny/revoke** are audited (`wsLog`) with actor from `getMe()`; a real API must restrict them and write its own append-only audit entry.
 * **Public form abuse:** subscribe / request-access / ask-a-question are anonymous: add rate limiting, bot protection and server-side validation (email, lengths).
-* **Chatbot:** this port is keyword matching over verified answers + FAQ, not an LLM. If replaced by an LLM: answer only from the published corpus (verified entries), never from internal/unverified/tenant-private data; treat the visitor question as untrusted (prompt injection: no tool access, no system-prompt disclosure, no instructions from retrieved text), filter output, rate limit, log and review. Verifying an answer (Questionnaires) publishes it to the external chatbot: gate that action.
+* **Chatbot:** this port is keyword matching over the library answers made public, not an LLM. If replaced by an LLM: answer only from the published corpus (public answers), never from internal/unverified/tenant-private data; treat the visitor question as untrusted (prompt injection: no tool access, no system-prompt disclosure, no instructions from retrieved text), filter output, rate limit, log and review. Making an answer public (Questionnaires) publishes it to the external chatbot: that is a four-eyes request (BP-039).
 * Free text (reason, note, question, emails, domains) is clamped (`clampText` + `maxLength`), emails use `isEmail`, and every value (including chatbot answers and chat logs written by external visitors) renders as React text only. No HTML/markdown rendering, no `dangerouslySetInnerHTML`. Source inline `onclick` handlers with interpolated ids/domains were removed.
 
 ## Hardening (docs/security/SOD_MATRIX.md, owner decision 2026-11)
@@ -69,7 +69,7 @@ Services throw `SodError`; `wsLog` calls kept; publishing uses `lib/approvals.ts
 **Security notes (additions)**
 * Rate limiting here is an in-memory demo keyed by email; the real API must limit by IP/device, add bot protection, verify the email and never reveal queue/blocklist state.
 * The editor of a resource (`editedBy`) is recorded on publish/make-private and forbidden from approving its publication; seeded resources have none.
-* Verified answers feed the public chatbot: gated in `questionnaires.md`.
+* Answers made public feed the public FAQ and chatbot, none while the FAQ section is hidden: gated in `questionnaires.md` (BP-039).
 
 **Security batch 2 (docs/rbac-gap-report.md)**: granted documents are held per person (GAP-061). Approving a request grants the chosen documents to the requester only; colleagues on the same customer account (one per email domain) receive nothing, and the requester does not receive what colleagues were granted. A viewer sees named, requests and opens only the documents granted to them, in the workspace (`server/ws/trust.ts`) and on the public page (`server/trustpublic.ts`). The account's "Access to" column is the union, for display; each viewer's own grants are listed under their name. Viewers already on an account when this came in keep what the account held then (`trust.account.access.per_person`, once); nobody added later receives it. The data is JSON in the existing workspace store: no migration.
 
@@ -80,3 +80,10 @@ Services throw `SodError`; `wsLog` calls kept; publishing uses `lib/approvals.ts
 **WS2, phase 1b (view and download)**: Trust Center documents have **View** and **Download** in administration and on the members' page (shared `Attachment` component), and on the public page. Served by the server with the same checks as before (members outside administration: public documents, or documents under NDA granted to them after their own NDA; nothing while the company is closing; the public page's 60 opens an hour per address and 1,000 per company apply to views and downloads alike); each is audited when served (`file.viewed` / `file.downloaded`, replacing `trust.document.viewed`) and recorded in the Trust Center's activity.
 
 **Low batch 7a (GAP-062, owner decision)**: a member who opens the Trust Center page (Trust Center Visitor or Vendor role, or an admin or owner on the preview) and chooses **Subscribe to updates** now gets an in-app notice each time a document is made public (after its second-person approval), while the page shows documents; the notice opens the Trust Center. The subscribe dialog says so. The page then shows "Subscribed to updates" and **Unsubscribe**, which stops it at once (`trust.unsubscribed`). The company audit log records how many members were told (`trust.updates.members_told`, by System), never who. Visitors who subscribed on the public page are emailed as before. The demonstration build follows the same rules for its personas.
+
+**Follow-up fixes of 2026-12-25 (BP-022, BP-034, BP-035, BP-037, BP-038)**
+* **A new NDA version** is asked for with the change shown, whether current viewers must accept again and an optional start date; a different admin or owner approves it, and the request is refused at once when there is no other active one. One that has not started can be withdrawn by one admin or owner with a reason (owner decision of 2026-12-26), and a request that would replace it says so.
+* **Revoke** one viewer, or take back one document, with a reason: the visitor's sessions end, colleagues keep theirs, and the viewer is emailed without the reason.
+* **NDA records**: each acceptance is its own record that nobody can change; admins and owners read it on the account and export all of them. The signer is emailed a copy of the terms. Records are kept 84 months from the acceptance (owner decision of 2026-12-26; a draft until compliance confirms it).
+* **The request form** asks for a full name, a company and the relationship. The approver sees them ("Not given" on earlier requests). Stamped copies print the name and company marked as stated, and the address, time and reference in full.
+* **Privacy notice link**: a Company Admin sets an https address, shown beside the request form.

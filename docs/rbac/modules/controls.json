@@ -70,6 +70,10 @@
     {
       "name": "Test deactivated",
       "meaning": "A manual test removed by an admin or owner (row kept, marked removed)."
+    },
+    {
+      "name": "Archived",
+      "meaning": "Taken out of use with a reason (BP-015): it leaves counts, coverage, reports and reminders and no longer counts as mapped to a risk, and stays readable with its history under Controls, Archived."
     }
   ],
   "transitions": [
@@ -120,6 +124,24 @@
       "to": "Needs data",
       "action": "Not refreshed for 3 days (on the next read)",
       "by": "System"
+    },
+    {
+      "from": "In use",
+      "to": "Archived",
+      "action": "Archive (reason of at least 10 characters, after what is linked is shown)",
+      "by": "Company Admin or Owner; refused while the control is frozen or a request about it is open"
+    },
+    {
+      "from": "Archived",
+      "to": "In use",
+      "action": "Restore (four-eyes control.restore, 14 days)",
+      "by": "asked by a Company Admin or Owner, approved by a different one"
+    },
+    {
+      "from": "In use or Archived",
+      "to": "(removed)",
+      "action": "Delete (reason of at least 10 characters)",
+      "by": "Company Admin or Owner; only a custom control nothing ever used, and not while a restore waits"
     }
   ],
   "steps": [
@@ -135,10 +157,11 @@
     "Attestation and manual status: only the named control owner (compared by user id) holding the admin or owner role; no second person reviews either, and nothing is locked afterwards.",
     "Test results: any admin, owner or analyst who does not own a control the test covers (the owner never tests their own control, nor deactivates its tests).",
     "Ownership: any admin or owner can reassign any control to any other active member, alone; never to themselves (another admin or owner assigns it to them). Creating or adopting controls can still name the creator as owner (GAP-091).",
-    "On the Regulated plan an exception that asks for a Company Admin may be decided by a Compliance Lead other than the requester and the control owner, whatever their company role; an Owner still may. They decide it in My Work when their role does not open this module, where they see only the request and the facts of its record. A Company Admin without the duty decides none of them (BP-003, SOD_MATRIX section 25)."
+    "On the Regulated plan an exception that asks for a Company Admin may be decided by a Compliance Lead other than the requester and the control owner, whatever their company role; an Owner still may. They decide it in My Work when their role does not open this module, where they see only the request and the facts of its record. A Company Admin without the duty decides none of them (BP-003, SOD_MATRIX section 25).",
+    "Archiving a control is one admin or owner with a reason. Restoring it is four-eyes (control.restore): a different admin or owner approves within 14 days. Deleting is one admin or owner, only a custom control that nothing ever used, and is refused while a restore waits (BP-015; draft for compliance review)."
   ],
   "deletion": [
-    "Controls cannot be deleted, archived or retired (no route).",
+    "A control is archived, not deleted (BP-015): archiving keeps the record and its history, and a second admin or owner approves a restore. Only a custom control that nothing ever used can be deleted, with a reason.",
     "Tests: an admin or owner deactivates a manual test; the row is kept with deleted_ms (soft delete) and the database refuses any later change, so it cannot be restored; linked controls re-derive their status. Integration tests are removed only by disconnecting the integration.",
     "Exceptions and attestations stay on the control record; nothing is deleted.",
     "A control-side mapping to a free-text requirement code cannot be removed; catalogue mappings are removed from the framework side (unmap)."
@@ -158,6 +181,16 @@
       "trigger": "Exception requested, approved, rejected or expired",
       "recipients": "Nobody (the request shows on the control page)",
       "channel": "none"
+    },
+    {
+      "trigger": "A control starts to fail (BP-014)",
+      "recipients": "the control owner, one notice for the controls that changed together; the company admins instead while the owner is not an active member. Not the person who acted (except after an integration sync, or when they are the only active admin to tell), and not again while it stays Fail",
+      "channel": "in-app"
+    },
+    {
+      "trigger": "A control changes owner, is archived or is restored",
+      "recipients": "the old and the new owner (change of owner); the owner (archived, restored); never the person who acted",
+      "channel": "in-app"
     }
   ],
   "auditEvents": [
@@ -210,6 +243,11 @@
       "event": "controls.soa.exported / controls.matrix.exported / control.workpaper.exported",
       "when": "An export built in the browser is recorded (controls.soa.exported is the Control list; the action keeps its earlier name)",
       "fields": "actor, time, target computed by the server (control count or control id), IP <IP>"
+    },
+    {
+      "event": "control.archived / control.restore.requested / control.restored / control.deleted (+ approval.control.restore.*)",
+      "when": "Archive, restore and delete (BP-015)",
+      "fields": "actor, time, target with the control id, reason, what was linked when it was archived, requester and approver, IP <IP>"
     }
   ],
   "edgeCases": [
@@ -396,8 +434,8 @@
         },
         {
           "file": "front-end/src/server/ws/assurance.ts",
-          "find": "\"GET ws/data/controls\": ctrlData, \"POST ws/controls\": ctrlCreate, \"POST ws/controls/adopt\": ctrlAdopt, \"POST ws/controls/:id/:action\": ctrlAction,",
-          "what": "the full controls route list: no delete, archive, edit-details or comment route"
+          "find": "\"GET ws/data/controls\": ctrlData, \"POST ws/controls\": ctrlCreate, \"POST ws/controls/adopt\": ctrlAdopt, \"GET ws/controls/:id/impact\": ctrlImpact, \"POST ws/controls/:id/:action\": ctrlAction,",
+          "what": "the full controls route list: no edit-details or comment route"
         },
         {
           "file": "front-end/src/lib/rulesWs.ts",
@@ -424,8 +462,8 @@
       "sources": [
         {
           "file": "front-end/src/server/ws/assurance.ts",
-          "find": "\"GET ws/data/controls\": ctrlData, \"POST ws/controls\": ctrlCreate, \"POST ws/controls/adopt\": ctrlAdopt, \"POST ws/controls/:id/:action\": ctrlAction,",
-          "what": "the full controls route list: no delete, archive, edit-details or comment route. Controls have no approval state (exceptions are separate records)."
+          "find": "\"GET ws/data/controls\": ctrlData, \"POST ws/controls\": ctrlCreate, \"POST ws/controls/adopt\": ctrlAdopt, \"GET ws/controls/:id/impact\": ctrlImpact, \"POST ws/controls/:id/:action\": ctrlAction,",
+          "what": "the full controls route list: no edit-details or comment route. Controls have no approval state (exceptions are separate records)."
         }
       ]
     },
@@ -478,8 +516,8 @@
       "sources": [
         {
           "file": "front-end/src/server/ws/assurance.ts",
-          "find": "\"GET ws/data/controls\": ctrlData, \"POST ws/controls\": ctrlCreate, \"POST ws/controls/adopt\": ctrlAdopt, \"POST ws/controls/:id/:action\": ctrlAction,",
-          "what": "the full controls route list: no delete, archive, edit-details or comment route. No review workflow for controls."
+          "find": "\"GET ws/data/controls\": ctrlData, \"POST ws/controls\": ctrlCreate, \"POST ws/controls/adopt\": ctrlAdopt, \"GET ws/controls/:id/impact\": ctrlImpact, \"POST ws/controls/:id/:action\": ctrlAction,",
+          "what": "the full controls route list: no edit-details or comment route. No review workflow for controls."
         }
       ]
     },
@@ -573,8 +611,8 @@
       "sources": [
         {
           "file": "front-end/src/server/ws/assurance.ts",
-          "find": "\"GET ws/data/controls\": ctrlData, \"POST ws/controls\": ctrlCreate, \"POST ws/controls/adopt\": ctrlAdopt, \"POST ws/controls/:id/:action\": ctrlAction,",
-          "what": "the full controls route list: no delete, archive, edit-details or comment route. No comments."
+          "find": "\"GET ws/data/controls\": ctrlData, \"POST ws/controls\": ctrlCreate, \"POST ws/controls/adopt\": ctrlAdopt, \"GET ws/controls/:id/impact\": ctrlImpact, \"POST ws/controls/:id/:action\": ctrlAction,",
+          "what": "the full controls route list: no edit-details or comment route. No comments."
         }
       ]
     },
@@ -596,8 +634,8 @@
       "sources": [
         {
           "file": "front-end/src/server/ws/assurance.ts",
-          "find": "\"GET ws/data/controls\": ctrlData, \"POST ws/controls\": ctrlCreate, \"POST ws/controls/adopt\": ctrlAdopt, \"POST ws/controls/:id/:action\": ctrlAction,",
-          "what": "the full controls route list: no delete, archive, edit-details or comment route. Controls hold no files; evidence is a separate register."
+          "find": "\"GET ws/data/controls\": ctrlData, \"POST ws/controls\": ctrlCreate, \"POST ws/controls/adopt\": ctrlAdopt, \"GET ws/controls/:id/impact\": ctrlImpact, \"POST ws/controls/:id/:action\": ctrlAction,",
+          "what": "the full controls route list: no edit-details or comment route. Controls hold no files; evidence is a separate register."
         }
       ]
     },
@@ -707,46 +745,62 @@
     {
       "action": "Archive",
       "cells": {
-        "super": "NI",
-        "support": "NI",
-        "admin": "NI",
-        "owner": "NI",
-        "analyst": "NI",
-        "employee": "NI",
-        "auditor": "NI",
-        "vendor": "NI",
-        "viewer": "NI",
-        "billing": "NI"
+        "super": "N",
+        "support": "N",
+        "admin": "Y",
+        "owner": "Y",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N",
+        "billing": "N"
       },
-      "notes": {},
+      "notes": {
+        "admin": "Reason of at least 10 characters after what is linked is shown; refused while the control is frozen or a request about it is open (BP-015).",
+        "owner": "Same as admin."
+      },
       "sources": [
         {
           "file": "front-end/src/server/ws/assurance.ts",
-          "find": "\"GET ws/data/controls\": ctrlData, \"POST ws/controls\": ctrlCreate, \"POST ws/controls/adopt\": ctrlAdopt, \"POST ws/controls/:id/:action\": ctrlAction,",
-          "what": "the full controls route list: no delete, archive, edit-details or comment route. No archive or retire."
+          "find": "const lifecycle = async (d: Deps, c: { actor: Actor }, id: string, action: \"archive\" | \"restore\" | \"delete\", b: Record<string, unknown>) => {",
+          "what": "archive, restore and delete"
+        },
+        {
+          "file": "front-end/src/server/ws/assurance.ts",
+          "find": "refuse(manageControlsBlock(c.actor.role)); const me = c.actor; const reason = txt(b.reason, 500);",
+          "what": "admin or owner"
         }
       ]
     },
     {
       "action": "Restore",
       "cells": {
-        "super": "NI",
-        "support": "NI",
-        "admin": "NI",
-        "owner": "NI",
-        "analyst": "NI",
-        "employee": "NI",
-        "auditor": "NI",
-        "vendor": "NI",
-        "viewer": "NI",
-        "billing": "NI"
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "C",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N",
+        "billing": "N"
       },
-      "notes": {},
+      "notes": {
+        "admin": "Asks to restore an archived control with a reason; a different Company Admin or Owner approves within 14 days (control.restore). A removed test cannot be restored.",
+        "owner": "Same as admin."
+      },
       "sources": [
         {
-          "file": "supabase/migrations/0008_workspace_records.sql",
-          "find": "if old.deleted_ms is not null then raise exception 'a removed record cannot be changed'",
-          "what": "a removed test can never be brought back. No restore."
+          "file": "front-end/src/server/ws/assurance.ts",
+          "find": "registerFourEyes(CONTROL_RESTORE, { mod: \"controls\", apply: async (_d, t, a, by, ms) => {",
+          "what": "applied by the second person"
+        },
+        {
+          "file": "front-end/src/server/ws/assurance.ts",
+          "find": "if (!others.length) invalid(noApproverText(me, CONTROL_RESTORE, \"No other company admin or owner can approve this. Invite one first.\"));",
+          "what": "a second person must exist"
         }
       ]
     },
@@ -765,7 +819,7 @@
         "billing": "N"
       },
       "notes": {
-        "admin": "Tests only: deactivating a manual test (kept as removed), not by the owner of a control the test covers. Controls cannot be deleted; integration tests go when the integration is disconnected.",
+        "admin": "Tests only: deactivating a manual test (kept as removed), not by the owner of a control the test covers. Controls: only a custom control nothing ever used, with a reason, and not while a restore waits (BP-015). Integration tests go when the integration is disconnected.",
         "owner": "Same as admin."
       },
       "sources": [
@@ -809,8 +863,8 @@
       "sources": [
         {
           "file": "front-end/src/server/ws/assurance.ts",
-          "find": "\"GET ws/data/controls\": ctrlData, \"POST ws/controls\": ctrlCreate, \"POST ws/controls/adopt\": ctrlAdopt, \"POST ws/controls/:id/:action\": ctrlAction,",
-          "what": "the full controls route list: no delete, archive, edit-details or comment route. Nothing is hard-deleted."
+          "find": "\"GET ws/data/controls\": ctrlData, \"POST ws/controls\": ctrlCreate, \"POST ws/controls/adopt\": ctrlAdopt, \"GET ws/controls/:id/impact\": ctrlImpact, \"POST ws/controls/:id/:action\": ctrlAction,",
+          "what": "the full controls route list: no edit-details or comment route. Nothing is hard-deleted."
         },
         {
           "file": "supabase/migrations/0008_workspace_records.sql",
@@ -974,7 +1028,7 @@
         "billing": "N"
       },
       "notes": {
-        "admin": "Only the named control owner, only when no test is linked, reason of at least 10 characters. Pass also needs at least one evidence item linked to the control and accepted by someone other than its owner.",
+        "admin": "Only the named control owner, only when no test is linked, reason of at least 10 characters. Pass also needs at least one evidence item with a file, linked to the control and accepted by someone other than its owner.",
         "owner": "Same as admin."
       },
       "sources": [
@@ -990,7 +1044,7 @@
         },
         {
           "file": "front-end/src/server/ws/assurance.ts",
-          "find": "const backing = status === \"Pass\" ? independentEvidence(linkedEvidence, id, (e) => e.review.byId === x.ownerId, isoDayOf(t.now)) : [];",
+          "find": "const backing = status === \"Pass\" ? independentEvidence(withFile(linkedEvidence), id, (e) => e.review.byId === x.ownerId, isoDayOf(t.now)) : [];",
           "what": "linked evidence accepted by someone other than the owner"
         },
         {
@@ -1461,7 +1515,7 @@
         },
         {
           "file": "front-end/src/lib/rulesWs.ts",
-          "find": "export const PASS_MANUAL_NOTE = \"Set to Pass by hand: that needs at least one evidence item linked to this control and accepted by someone other than its owner.\";",
+          "find": "export const PASS_MANUAL_NOTE = \"Set to Pass by hand: that needs at least one evidence item with a file, linked to this control and accepted by someone other than its owner.\";",
           "what": "the wording, shared with the rule"
         },
         {
@@ -1492,7 +1546,7 @@
         },
         {
           "file": "front-end/src/server/ws/assurance.ts",
-          "find": "const backing = status === \"Pass\" ? independentEvidence(linkedEvidence, id, (e) => e.review.byId === x.ownerId, isoDayOf(t.now)) : [];",
+          "find": "const backing = status === \"Pass\" ? independentEvidence(withFile(linkedEvidence), id, (e) => e.review.byId === x.ownerId, isoDayOf(t.now)) : [];",
           "what": "linked evidence accepted by someone other than the owner"
         },
         {
@@ -1502,7 +1556,7 @@
         },
         {
           "file": "front-end/src/server/ws/evidence.ts",
-          "find": "const links = await controlLinks(t, r.body.controls);",
+          "find": "const links = await controlLinks(t, r.body.controls, e.controls);",
           "what": "evidence names the controls it supports; changing them sends it back to review"
         }
       ],
@@ -1528,7 +1582,7 @@
         },
         {
           "file": "front-end/src/server/ws/assurance.ts",
-          "find": "await t.scan<Control>(\"control\", { exceptionOpen: true }, async (batch) => {",
+          "find": "await t.scan<Control>(\"control\", { exceptionOpen: true, archived: false }, async (batch) => {",
           "what": "the exception expiry sweep reads only the controls concerned"
         },
         {

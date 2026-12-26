@@ -22,6 +22,7 @@ export const EXPORT_MODULES: readonly ExportModule[] = [
   /* phase 3c-1, group A */
   { id: "frameworks", label: "Frameworks" }, { id: "ai", label: "AI governance" }, { id: "questionnaires", label: "Questionnaires" },
   { id: "commitments", label: "Commitments" }, { id: "audits", label: "Audits" },
+  { id: "trust", label: "Trust Center NDA records" }, // BP-037; only admins and owners open the list behind it
   /* phase 3c-1, group B (company admins only open these modules) */
   { id: "integrations", label: "Integrations" }, { id: "api", label: "API keys and webhooks" }, { id: "assistant", label: "AI Assistant" },
   { id: "billingws", label: "Billing" }, { id: "approvals", label: "Four-eyes requests" },
@@ -105,8 +106,10 @@ export const STEP_UP_REQUIRED = "STEP_UP_REQUIRED";
 export const STEP_UP_NO_FACTOR = "STEP_UP_NO_FACTOR";
 export const STEP_UP_NEEDED_MSG = "Your company asks for a fresh confirmation before this export. Confirm it's you with your authenticator app or a passkey.";
 export const STEP_UP_NO_FACTOR_MSG = "This export needs a code from your authenticator app or a passkey, and your account has neither. Add one under Your account › Security, then try again.";
+/** BP-029: for someone signed in with single sign-on, who may have no Selvara password: each step works without one. */
+const SSO_NO_FACTOR = "needs an authenticator app or a passkey, and your account has neither. Sign out and sign in again with single sign-on. Within 5 minutes, add an authenticator app and then a passkey under Your account › Security, and try again.";
 /** WS1: the same answer for another action (a delegation change): it names what needs the confirmation. */
-export const stepUpNoFactorMsg = (purpose: string) => purpose.startsWith("export:") ? STEP_UP_NO_FACTOR_MSG
+export const stepUpNoFactorMsg = (purpose: string, sso = false) => sso ? `${purpose.startsWith("export:") ? "This export" : "This change"} ${SSO_NO_FACTOR}` : purpose.startsWith("export:") ? STEP_UP_NO_FACTOR_MSG
   : "This change needs a code from your authenticator app or a passkey, and your account has neither. Add one under Your account › Security, then try again.";
 export const STEP_UP_FAILED_MSG = "That confirmation is not valid any more. Confirm again.";
 /** How long a step-up stays usable, and that it is used once. */

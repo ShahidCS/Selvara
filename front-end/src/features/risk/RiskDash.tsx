@@ -4,7 +4,7 @@ import { DATA } from "@/lib/data";
 import { nowStamp } from "@/lib/format";
 import { risksAboveAppetite } from "@/lib/metrics";
 import {
-  Ib, Lb, RBANDS, RISK_APPETITE, bandTint, heatEdge, heatFill, heatInk, rband, riskOpen, riskPriority, sCur, sRes,
+  Ib, Lb, RBANDS, RISK_APPETITE, bandTint, heatEdge, heatFill, heatInk, rband, riskMapped, riskOpen, riskPriority, sCur, sRes,
 } from "@/lib/risk";
 import { RISK_BOARD_LABEL } from "@/lib/rulesWs";
 import { HeatView, K_HEAT, riskGoReg, riskOpenDetail } from "./nav";
@@ -97,7 +97,7 @@ export default function RiskDash() {
   const aboveApp = risksAboveAppetite().length; // the same list as the Overview, Reports and the board pack
   const awaiting = DATA.risks.filter((r) => r.review === "Submitted").length;
   const accepted = DATA.risks.filter((r) => r.status === "Accepted").length; // GAP-033: an expired acceptance is not valid
-  const unmapped = open.filter((r) => !(r.linked && r.linked.length)).length;
+  const unmapped = open.filter((r) => !riskMapped(r).length).length;
   const mix: Segment[] = [["Low", "ok"], ["Medium", "warn"], ["High", "high"], ["Extreme", "bad"]].map(([name, tone]) => ({ label: name, value: open.filter((r) => rband(sCur(r)).name === name).length, tone: tone as Segment["tone"] }));
   const today = nowStamp().slice(0, 10);
   const plan = open.filter((r) => r.treat !== "Accept").map((r) => {

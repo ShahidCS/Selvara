@@ -14,6 +14,7 @@ import { appStore } from "@/lib/store";
 import { runTest, syncAllTests } from "@/features/controls/services/controls";
 import { confirmEu, saveEuDraft } from "@/features/ai/services/ai";
 import { acknowledgesPolicies } from "@/server/ws/policies";
+import { giveFile } from "./evidenceFixtures";
 
 /* Low batch 5b: GAP-006 Run now and Sync all re-evaluate controls from the results as recorded and never re-stamp a result's time (a test's
    "last evaluated" is kept apart from when its result was recorded); GAP-044 a confirmed EU AI Act class that asks more of an Approved system
@@ -81,6 +82,7 @@ describe("GAP-006: Run now and Sync all never make a result look new", () => {
     const id = body<{ id: string }>(await call("POST", "ws/tests", { name: "Board minutes check", control: "GOV-1", source: "Manual" }, jordan.cookie)).id;
     // phase 4c: a Pass names accepted evidence linked to the control
     const ev = body<{ id: string }>(await call("POST", "ws/evidence", { name: "Q3 board minutes", type: "Record", controls: ["GOV-1"] }, jordan.cookie)).id;
+    giveFile(d.ws, ev);
     expect((await call("POST", `ws/evidence/${ev}/review`, { decision: "Accepted" }, lee.cookie)).status).toBe(200);
     expect((await call("POST", `ws/tests/${id}/result`, { result: "Pass", note: "Minutes for Q3 approved", evidenceId: ev }, ana.cookie)).status).toBe(200);
     const recorded = (await testOf(jordan.cookie, id)).last;

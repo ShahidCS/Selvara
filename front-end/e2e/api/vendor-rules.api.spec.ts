@@ -1,6 +1,6 @@
 import { expect, test, type Browser, type ConsoleMessage, type Page } from "@playwright/test";
 import { addMonthsIso } from "@/lib/rulesWs";
-import { ApiServer, settle } from "./apiServer";
+import { ApiServer, confirmItsYou, settle } from "./apiServer";
 
 /* Vendor rules (owner decisions of 2026-12-06), in the production screens (NEXT_PUBLIC_API_MODE=http) against the real server code over the
    in-memory stand-ins (apiServer.ts). A company admin sets the reassessment cadence by tier in Team & Rules › Vendor rules (at once, audited)
@@ -92,6 +92,7 @@ test("Critical onboarding: lowering the number of people waits for a second comp
   const decide = c.page.getByRole("dialog", { name: "Approve request" });
   await decide.getByLabel(/^Reason/).fill("Agreed at the risk committee");
   await decide.getByRole("button", { name: "Approve", exact: true }).click();
+  await confirmItsYou(c.page, api, "casey@northwind.example", c.errors); // BP-029
   await expect(c.page.getByText("Approved: a Critical vendor's onboarding now takes 2 people")).toBeVisible({ timeout: 30_000 });
   await expect(c.page.getByTestId("critical-people").getByText("2 people", { exact: true })).toBeVisible({ timeout: 30_000 });
   await expect(c.page.getByTestId("critical-people").getByText("Below the default")).toBeVisible();

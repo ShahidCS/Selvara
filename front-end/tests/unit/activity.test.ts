@@ -12,6 +12,7 @@ import type { Deps } from "@/server/types";
 import type { ActivityPage } from "@/lib/activity";
 import { actionText, activityRoleAllowed, fieldLabel } from "@/lib/activity";
 import { totpAt } from "@/lib/totp";
+import { acceptStored } from "./evidenceFixtures";
 
 /* WS7 (phase 2): every workspace audit entry names the record it is about, who the actor acted for by delegation and what changed, field by
    field, from what was really stored; every record carries server stamps; and GET ws/activity/<kind>/<id> serves one record's entries to
@@ -184,10 +185,11 @@ describe("GET ws/activity/<kind>/<id>", () => {
     expect((await activity(`evidence/${ev}`, mo.cookie)).status).toBe(404);
     expect((await call("POST", `ws/audits/${aud}/auditor-access`, { auditorId: mo.id, until: day(30) }, jordan.cookie)).status).toBe(200);
     expect((await activity(`evidence/${ev}`, mo.cookie)).status).toBe(404);             // live access, nothing shared yet
+    acceptStored(d.ws, ev);
     await call("POST", `ws/audits/${aud}/shared`, { kind: "evidence", id: ev, on: true }, jordan.cookie);
     await call("POST", `ws/audits/${aud}/shared`, { kind: "controls", id: "GOV-1", on: true }, jordan.cookie);
     const r = await activity(`evidence/${ev}`, mo.cookie); expect(r.status).toBe(200);
-    expect(body<ActivityPage>(r).entries.at(-1)!.action).toBe("evidence.created");
+    expect(body<ActivityPage>(r).entries).toEqual([]); // BP-013: when versions were accepted or expired, never how they were made
     expect((await activity("control/GOV-1", mo.cookie)).status).toBe(200);
     expect((await activity("control/IAM-1", mo.cookie)).status).toBe(404);              // not shared
     expect((await activity(`audit/${aud}`, mo.cookie)).status).toBe(200);              // their own engagement

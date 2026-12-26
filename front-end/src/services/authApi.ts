@@ -173,9 +173,11 @@ export interface AccountView {
   /** Authenticator apps (at most `authenticatorsMax`). The set-up key is never part of this view. */
   authenticators: { id: string; label: string; addedAt: number }[];
   authenticatorsMax: number;
+  /** BP-029: signed in with single sign-on. `fresh`: within 5 minutes of it, so the first authenticator app, or a passkey, needs no password. */
+  sso?: { fresh: boolean };
 }
 export function accountView(): Promise<AccountView | null> {
-  return mode(() => {
+  return mode<AccountView | null>(() => {
     const me = local.currentAccount(); if (!me) return null;
     const a = acct(); const f = a.mfa[me.email];
     return {

@@ -177,6 +177,8 @@ describe.runIf(!!URL_)("paging phases 1c and 1a (Postgres)", () => {
         found: (await t.find("grant", { userId: "u-leaver" })).map((x) => x.id), count: await t.count("grant"), exists: await t.exists("grant", { adminLike: true }),
         scanned: await t.scan("grant", {}, (b) => { n += b.length; }), n } as const; });
       expect(r.listed).toHaveLength(WS_LIST_LIMIT); expect(r.listed).not.toContain("G-LEAVER");
+      const cut = await ws.tx(alexE(), later + 1, async (t) => { let out: Rec[] = []; await t.scan("grant", { userId: "u-leaver" }, (b) => { out = b; return false; }, { batch: 1, order: "desc", only: ["userId", "a.b"] }); return out; });
+      expect(cut.map((x) => { const { _v, _stamps, ...data } = x.data as Record<string, unknown>; return [x.id, x.version, _v, !!_stamps, data]; })).toEqual([["G-LEAVER", -1, -1, true, { userId: "u-leaver", "a.b": null }]]); // BP-020: cut to the places asked for; every read adds the version and stamps
       expect(r.many).toEqual(["G-ADMIN", "G-LEAVER"]); expect(r.found).toEqual(["G-LEAVER"]);
       expect(r.count).toBe(WS_LIST_LIMIT + 2); expect(r.exists).toBe(true); expect(r.scanned).toBe(WS_LIST_LIMIT + 2); expect(r.n).toBe(WS_LIST_LIMIT + 2);
     });
@@ -262,7 +264,7 @@ describe.runIf(!!URL_)("paging phases 1c and 1a (Postgres)", () => {
 
     it("a control follows test #5,001; the risk sweep records the expired acceptance on risk #5,001", async () => {
       expect((await ws.tx(alexE(), now, (t) => testsOf(t, "CTL-A"))).map((x) => x.id)).toEqual(["T-LAST"]);
-      await ws.tx(alexE(), now, (t) => followTests(t, ["CTL-A"]));
+      await ws.tx(alexE(), now, (t) => followTests(t, ["CTL-A"], []));
       expect((await admin.query("select data->>'status' as s from public.ws_records where tenant_id = $1 and kind = 'control' and id = 'CTL-A'", [E])).rows[0].s).toBe("Fail");
       await ws.tx(alexE(), now, (t) => sweepRisk(t));
       expect((await admin.query("select data->'acceptance'->>'expiredLogged' as e, data->>'status' as s from public.ws_records where tenant_id = $1 and kind = 'risk' and id = 'RK-ACC'", [E])).rows[0]).toEqual({ e: "true", s: "Expired" }); // GAP-033

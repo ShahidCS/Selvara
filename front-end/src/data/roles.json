@@ -212,7 +212,8 @@
     "risk",
     "issues",
     "controls",
-    "evidence"
+    "evidence",
+    "vendors"
    ]
   },
   "billing": {

@@ -13,12 +13,13 @@ import { askReason } from "@/components/kit/ReasonDialog";
 import { wsLog } from "@/lib/audit";
 import { hasRole, SodError } from "@/lib/sod";
 import { bumpData, useApp, useData, useModState } from "@/lib/store";
-import { TRUST, viewersOf } from "@/lib/trustData";
+import { TRUST, viewersOf, type TrustViewer } from "@/lib/trustData";
+import { useTableExport } from "@/components/kit/TableExport";
 import * as svc from "@/features/trust/services/trust";
 import { ApprovalsPanel, WhyNot, attempt } from "@/components/kit/sodKit";
-import { ApproveForm, BlockDomainForm, DenyForm, NdaPublishForm, PublishForm } from "./TrustModals";
-import { TRUST_SECTIONS, type TrustSection } from "@/lib/trustSections";
-import { approvals } from "@/lib/approvals";
+import { ApproveForm, BlockDomainForm, DenyForm, NdaPublishForm, NdaRecords, NdaReview, PrivacyLinkForm, PublishForm } from "./TrustModals";
+import { NOT_GIVEN, relationshipLabel, statedText, TRUST_SECTIONS, type TrustSection } from "@/lib/trustSections";
+import { approvals, type Approval } from "@/lib/approvals";
 import { useSyncExternalStore } from "react";
 import { g4Meta } from "@/services/ws";
 import { useLayer } from "@/hooks/useLayer";
@@ -51,6 +52,12 @@ export default function TrustAdmin({ L, setPublic }: { L: LayerApi; setPublic: (
       if (!API_ON) wsLog("trust.account.revoked", `${a.company}; reason: ${why}`, "Policy");
       return `${a.company} access revoked`;
     } });
+  /* BP-034: one viewer, or one of their documents; colleagues on the account keep theirs. */
+  const revokeViewer = (i: number, v: TrustViewer) => askReason(L, { title: `Revoke ${v.email}'s access?`, label: "Reason", confirm: "Revoke this viewer", danger: true, intro: "They lose every document under NDA and are signed out of the Trust Center at once. Colleagues on the account keep their access.",
+    run: async (why) => { await svc.revokeViewer(i, v, why); return `${v.email} access revoked`; } });
+  const takeBack = (i: number, v: TrustViewer) => askReason(L, { title: `Take back a document from ${v.email}?`, label: "Reason", confirm: "Take back", danger: true, intro: "They can no longer open it from now on. Their other documents stay shared.",
+    select: (v.access ?? []).map((x) => ({ id: x, name: x })), selectLabel: "Document", run: async (why, name) => { await svc.removeDocument(i, v, name, why); return `${name} is no longer shared with ${v.email}`; } });
+  const ndaExport = useTableExport("nda-records");
   const unblock = (d: string) => askReason(L, { title: `Unblock ${d}?`, label: "Reason", confirm: "Unblock", intro: "Someone else must approve requests from this domain afterwards.",
     run: async (why) => { await svc.unblockDomain(d, why); if (!API_ON) wsLog("trust.domain.unblocked", `${d}; reason: ${why}`, "Policy"); return d + " unblocked"; } });
   const toggleChatbot = () => attempt(L, async () => { const on = await svc.setChatbot(!TRUST.chatbot); wsLog("trust.chatbot." + (on ? "enabled" : "disabled"), "Trust Center chatbot", "Policy"); bumpData(); });
@@ -69,7 +76,7 @@ export default function TrustAdmin({ L, setPublic }: { L: LayerApi; setPublic: (
   if (tab === "resources") {
     body = (
       <>
-      <ApprovalsPanel prefix="trust." title="Publishing approvals (four-eyes)" />
+      <ApprovalsPanel prefix="trust." title="Publishing approvals (four-eyes)" review={reviewNda} />
       <SectionsCard canAct={canAct} noRole={noRole} preview={setPublic} />
       {API_ON && canAct ? <UploadHint surface="trust" id="trust-upload-hint" note="Document files are checked before they are stored." /> : null}
       <div className="panels" data-tour="trust-resources" style={{ gridTemplateColumns: "repeat(auto-fit,minmax(260px,1fr))", gridAutoRows: "min-content", alignContent: "start" }}>
@@ -103,12 +110,12 @@ export default function TrustAdmin({ L, setPublic }: { L: LayerApi; setPublic: (
       <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
         <section><div className="sectitle" style={SEC}>Pending access requests</div>
           {reqCount ? (
-            <div style={ONE_LINE}><Table cols={[{ t: "Request" }, { t: "Requester" }, { t: "Company" }, { t: "Requested on" }, { t: "Resource" }, { t: "Reason" }, { t: "" }]}>
+            <div style={ONE_LINE}><Table cols={[{ t: "Request" }, { t: "Requester" }, { t: "Full name" }, { t: "Company" }, { t: "Relationship" }, { t: "Requested on" }, { t: "Resource" }, { t: "Reason" }, { t: "" }]}>
               {TRUST.requests.map((r) => (
                 <tr key={r.id}>
                   <td className="strong num">{r.id}</td>
                   <td>{r.who}{svc.isBlockedWho(r.who) ? <> <span className="chip bad" style={{ marginLeft: 4 }}><Icon name="alert" />Blocked domain</span></> : null}</td>
-                  <td>{r.company}</td><td className="num">{r.at}</td>
+                  <td>{statedText(r.stated?.name)}</td><td>{statedText(r.stated?.org)}<br /><span style={{ color: "var(--muted)" }}>Account {r.company}</span></td><td>{relationshipLabel(r.stated?.relationship)}</td><td className="num">{r.at}</td>
                   <td>{r.resource}</td><td>{r.reason}</td>
                   <td className="r">
                     {(() => { const why = svc.approveBlockReason(r); return (<><div style={{ display: "flex", gap: 4, justifyContent: "flex-end" }}>
@@ -123,8 +130,9 @@ export default function TrustAdmin({ L, setPublic }: { L: LayerApi; setPublic: (
           ) : <div className="empty" style={{ padding: 22 }}><div className="ei"><Icon name="check" /></div><h4>No requests waiting</h4></div>}
         </section>
         <section><div className="sectitle" style={SEC}>Customer trust accounts &amp; viewers with access</div>
-          <p className="field help" style={{ margin: "0 0 8px" }}>Documents are granted to each viewer, and each viewer accepts the NDA for themselves; one person&rsquo;s grant or acceptance never covers a colleague. Revoke removes access for the whole account.</p>
-          <div style={ONE_LINE}><Table cols={[{ t: "Account" }, { t: "Domain" }, { t: "Viewer" }, { t: "NDA" }, { t: "Documents granted" }, { t: "Access until" }, { t: "Status" }, { t: "" }]}>
+          <p className="field help" style={{ margin: "0 0 8px" }}>Documents are granted to each viewer, and each viewer accepts the NDA for themselves; one person&rsquo;s grant or acceptance never covers a colleague. Revoke one viewer, take back one document, or revoke the whole account.</p>
+          {API_ON && ndaExport ? <button type="button" className="btn btn-secondary sm" style={{ marginBottom: 8 }} onClick={() => ndaExport.run({}, [])}><Icon name="download" />Export NDA records</button> : null}
+          <div style={ONE_LINE}><Table cols={[{ t: "Account" }, { t: "Domain" }, { t: "Viewer" }, { t: "Name and company" }, { t: "NDA" }, { t: "Documents granted" }, { t: "Access until" }, { t: "Status" }, { t: "" }]}>
             {TRUST.accounts.flatMap((a, i) => {
               const vs = a.viewers.length ? viewersOf(a) : [null];
               return vs.map((v, j) => {
@@ -133,12 +141,18 @@ export default function TrustAdmin({ L, setPublic }: { L: LayerApi; setPublic: (
                   <tr key={i + "-" + j}>
                     <td className="strong">{a.company}</td><td>{a.domain}</td>
                     <td>{v ? v.email : <span style={{ color: "var(--muted)" }}>None yet</span>}</td>
+                    <td>{!v ? DASH : v.stated ? `${statedText(v.stated.name)}, ${statedText(v.stated.org)}` : NOT_GIVEN}</td>
                     <td>{v ? (v.nda.startsWith("Accepted") ? <Chip cls="ok" icon="check">{v.nda}</Chip> : <Chip cls="warn" icon="clock">Pending</Chip>) : DASH}</td>
                     <td>{v ? docs.join(", ") || "No documents" : DASH}</td>
                     <td className="num">{v && v.until && docs.length ? v.until : DASH}</td>
                     <td><StatusChip s={a.status} /></td>
                     {/* access is revoked for the whole account (every viewer); the action is on each of the account's lines, and says so */}
-                    <td className="r">{a.status === "Active" ? <button className="btn btn-ghost sm" aria-label={`Revoke account ${a.company}`} disabled={!canAct} title={noRole || undefined} onClick={() => revoke(i)}>Revoke account</button> : null}</td>
+                    <td className="r"><span style={{ display: "inline-flex", gap: 4, alignItems: "center" }}>{a.status === "Active" ? <button className="btn btn-ghost sm" aria-label={`Revoke account ${a.company}`} disabled={!canAct} title={noRole || undefined} onClick={() => revoke(i)}>Revoke account</button> : null}
+                      <RowActions of={v ? v.email : a.company} actions={[
+                        v && a.status === "Active" ? { label: "Revoke this viewer", icon: "x", name: `Revoke viewer ${v.email}`, whyNot: noRole, run: () => revokeViewer(i, v) } : null,
+                        v && a.status === "Active" ? { label: "Take back a document", icon: "evidence", name: `Take back a document from ${v.email}`, whyNot: noRole ?? (docs.length ? null : "No documents are shared with them."), run: () => takeBack(i, v) } : null,
+                        API_ON && a.id && canAct ? { label: "NDA records", icon: "log", name: `NDA records of ${a.company}`, run: () => L.openModal(`NDA records of ${a.company}`, <NdaRecords L={L} accountId={a.id!} company={a.company} />, undefined, { wide: true }) } : null,
+                      ]} /></span></td>
                   </tr>
                 );
               });
@@ -197,11 +211,12 @@ export default function TrustAdmin({ L, setPublic }: { L: LayerApi; setPublic: (
       <div style={{ maxWidth: 760 }}>
         <div className="card" style={{ boxShadow: "none", background: "var(--accent-weak)", borderColor: "transparent", marginBottom: 12 }}>
           <div className="c-body" style={{ padding: "12px 14px" }} title={noRole || undefined}>
-            <Switch id="trust-chatbot" label="Trust Center chatbot" hint="Answers visitor questions from your published FAQ and verified answer library only." checked={!!TRUST.chatbot} disabled={!canAct} onChange={() => toggleChatbot()} />
+            <Switch id="trust-chatbot" label="Trust Center chatbot" hint="Answers visitor questions from the library answers you made public only, and from none while the FAQ section is hidden." checked={!!TRUST.chatbot} disabled={!canAct} onChange={() => toggleChatbot()} />
           </div>
         </div>
         {API_ON ? <PublicPageCard canAct={canAct} noRole={noRole} /> : null}
         {API_ON ? <NdaCard canAct={canAct} noRole={noRole} /> : null}
+        {API_ON ? <PrivacyCard /> : null}
         <div className="sectitle" style={SEC}>Conversation log</div>
         {TRUST.chats.length ? TRUST.chats.map((c, i) => (
           <div key={i} style={{ marginBottom: 12 }}>
@@ -255,17 +270,41 @@ function PublicPageCard({ canAct, noRole }: { canAct: boolean; noRole?: string |
 function NdaCard({ canAct, noRole }: { canAct: boolean; noRole?: string | null }) {
   const L = useLayer();
   const nda = useSyncExternalStore(g4Meta.subscribe, () => g4Meta.get().trustNda ?? null, () => null);
-  if (!nda) return null;
+  if (!nda) return null; const next = nda.next;
   return (
     <div className="card" style={{ boxShadow: "none", background: "var(--surface-2)", borderColor: "transparent", marginBottom: 12 }} data-testid="trust-nda-card">
       <div className="c-body" style={{ display: "flex", alignItems: "center", gap: 10, padding: "12px 14px", flexWrap: "wrap" }}>
         <div style={{ flex: "1 1 320px" }}>
           <div style={{ fontWeight: 600 }}>Non-disclosure agreement, version {nda.version}</div>
-          <div style={{ fontSize: "var(--type-body-sm-size)", color: "var(--muted)" }}>{nda.version ? `Published ${nda.at} by ${nda.by}.` : "Selvara's standard wording, until you publish your own."}
-            {" Each person accepts the version in force before opening documents under NDA, and again when it lapses (Governance settings) or a new version is published."}
+          <div style={{ fontSize: "var(--type-body-sm-size)", color: "var(--muted)" }}>{nda.version ? `Published ${nda.at} by ${nda.by}${nda.approvedBy ? `, approved by ${nda.approvedBy}` : ""}.` : "Selvara's standard wording, until you publish your own."}
+            {" Each person accepts the version in force before opening documents under NDA, and again when it lapses (Governance settings) or a new version asks for it."}
+            {nda.next ? ` Version ${nda.next.version} is approved and starts on ${nda.next.starts}; ${nda.next.again ? "current viewers accept it again" : "current acceptances stay valid"}.` : ""}
+            {nda.pending ? " A new version is waiting for a different admin or owner (Publishing approvals, on the Resources tab)." : ""}
             {nda.versions.length > 1 ? ` Earlier versions: ${nda.versions.slice(1).map((x) => `${x.version} (${x.at})`).join(", ")}.` : ""}</div>
         </div>
-        <button className="btn btn-secondary sm" disabled={!canAct} title={noRole || undefined} onClick={() => L.openModal("Publish a new NDA version", <NdaPublishForm L={L} text={nda.text} />)}>Publish new version</button>
+        {next ? <button className="btn btn-secondary sm" disabled={!canAct} title={noRole || undefined} onClick={() => askReason(L, { title: `Withdraw the version that starts on ${next.starts}?`, label: "Reason", confirm: "Withdraw version", danger: true,
+          intro: `It will not start, and version ${nda.version} stays in force. Whoever asked for it and approved it is told.`, run: async (why) => { const r = await svc.withdrawNda(next.sha256, why); return `NDA version ${r.version} withdrawn`; } })}>Withdraw scheduled version</button> : null}
+        <button className="btn btn-secondary sm" disabled={!canAct || !!nda.pending} title={noRole || undefined} onClick={() => L.openModal("Ask for a new NDA version", <NdaPublishForm L={L} text={nda.text} next={nda.next?.starts} />)}>Ask for a new version</button>
+      </div>
+    </div>
+  );
+}
+
+/** BP-035: the approver of a new NDA version reads the change against the version in force before deciding. */
+const reviewNda = (a: Approval) => { const nda = g4Meta.get().trustNda; return a.kind === "trust.nda" && nda ? <NdaReview current={nda} payload={a.payload} /> : null; };
+
+/** BP-022: the company's own privacy notice, shown beside the request form. A company admin sets it. */
+function PrivacyCard() {
+  const L = useLayer(); const admin = hasRole(useApp((s) => s.role), "admin");
+  const url = useSyncExternalStore(g4Meta.subscribe, () => g4Meta.get().trustPrivacyUrl ?? "", () => "");
+  return (
+    <div className="card" style={{ boxShadow: "none", background: "var(--surface-2)", borderColor: "transparent", marginBottom: 12 }} data-testid="trust-privacy-card">
+      <div className="c-body" style={{ display: "flex", alignItems: "center", gap: 10, padding: "12px 14px", flexWrap: "wrap" }}>
+        <div style={{ flex: "1 1 320px" }}>
+          <div style={{ fontWeight: 600 }}>Your privacy notice</div>
+          <div style={{ fontSize: "var(--type-body-sm-size)", color: "var(--muted)", overflowWrap: "anywhere" }}>{url ? <>Shown beside the request form: <a href={url} target="_blank" rel="noopener noreferrer">{url}</a></> : "Not set. Visitors give a name, a company and an email address when they request documents; link your company's own privacy notice beside that form."}</div>
+        </div>
+        <button className="btn btn-secondary sm" disabled={!admin} title={admin ? undefined : "Only a company admin can change this link."} onClick={() => L.openModal("Privacy notice link", <PrivacyLinkForm L={L} url={url} />)}>{url ? "Change link" : "Add link"}</button>
       </div>
     </div>
   );

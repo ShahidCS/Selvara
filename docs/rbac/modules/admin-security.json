@@ -5,7 +5,7 @@
   "routes": [
     "/admin/security"
   ],
-  "purpose": "Platform-level security operations: the addresses blocked after repeated failed sign-ins (lifted early only by an elevated super admin), Content-Security-Policy violation reports, account erasure on request (four-eyes between super admins, 14-day grace) and the daily retention purge job (report-only first, deletion switched on with four-eyes). It also shows the last scheduled run, whether the daily jobs ran and the jobs that failed, and the written platform security rules.",
+  "purpose": "Platform-level security operations: the addresses blocked after repeated failed sign-ins (lifted early only by an elevated super admin), Content-Security-Policy violation reports, account erasure on request (four-eyes between super admins, 14-day grace) and the daily retention purge job (report-only first, deletion switched on with four-eyes). It also shows the last scheduled run, whether the daily jobs ran, the jobs that failed, how many companies a run had no time for and any audit chain recorded as broken, and the written platform security rules.",
   "objects": [
     {
       "name": "Sign-in block",
@@ -53,6 +53,16 @@
         "runs: mode, due, deleted, files, per-company counts"
       ],
       "ownedBy": "the platform; runs by the scheduled job"
+    },
+    {
+      "name": "Broken audit chain record",
+      "fields": [
+        "chain (a company's or the platform's)",
+        "first entry that does not verify",
+        "reason",
+        "first found"
+      ],
+      "ownedBy": "the daily audit chain check (job 26, migration 0048); kept until its repair is recorded and approved"
     }
   ],
   "states": [
@@ -117,19 +127,26 @@
       "to": "Report-only (off)",
       "action": "Switch deletion off",
       "by": "one elevated super admin with a reason"
+    },
+    {
+      "from": "Audit chain recorded as broken",
+      "to": "Record ended; the next daily run verifies the whole chain again",
+      "action": "Record repair (request + approve)",
+      "by": "an elevated Platform Super Admin asks with a reason (>= 15) and a ticket; a second elevated super admin approves within 24 hours"
     }
   ],
   "steps": [
     "**Sign-in protection** blocks an address after 10 failures in 15 minutes → **Platform Support** sees it read-only → **an elevated Platform Super Admin** lifts it early with a reason (>= 15) → auth.ip.unblocked is logged and the level resets",
-    "**Platform Super Admin** (elevated) asks to erase an account by email with a reason and ticket → the server checks the person left every company, is not platform staff and is not the requester → **a second elevated super admin** approves → the account is blocked and its sessions end; erasure is due in 14 days → **an elevated super admin** completes it (erase_person in the database) or cancels it with a reason",
+    "**Platform Super Admin** (elevated) asks to erase an account by email with a reason and ticket → the server checks the person left every company (a suspended member has not), is not platform staff and is not the requester → **a second elevated super admin** approves → the account is blocked and its sessions end; erasure is due in 14 days → **an elevated super admin** completes it (erase_person in the database) or cancels it with a reason",
     "**Retention purge job** (Vercel Cron with CRON_SECRET, no person) runs daily → report-only until deletion is on → **Platform Super Admin** (elevated) asks to switch deletion on after 30 days of runs → **a second elevated super admin** approves → the database checks the approval and the 30 days again before deleting; any elevated super admin can switch it off at once",
     "**Browsers** post CSP violation reports without sign-in → the server keeps a reduced form → **Platform Support or Super Admin** reads them"
   ],
   "sod": [
     "Lifting a sign-in block: one elevated super admin with a reason; support read-only.",
-    "Account erasure: four-eyes between two elevated super admins; never the requester, never the person erased, nobody asks for their own erasure; the person must have left every company and not be platform staff. Cancelling and completing are single elevated super admin steps; completing is refused by the database itself unless the erasure is scheduled, approved by a super admin other than the requester, and that approval is at least 14 days old (erase_person_block, migration 0018).",
+    "Account erasure: four-eyes between two elevated super admins; never the requester, never the person erased, nobody asks for their own erasure; the person must have left every company (no active or suspended membership) and not be platform staff. Cancelling and completing are single elevated super admin steps; completing is refused by the database itself unless the erasure is scheduled, approved by a super admin other than the requester, and that approval is at least 14 days old (erase_person_block, migration 0018), and while the person is still an active or suspended member of a company (0015, 0049).",
     "Retention deletion on: four-eyes between elevated super admins, refused in the first 30 days; the database itself checks that a second person voted (retention_deletion_block) before deleting; off is immediate by one elevated super admin.",
-    "The purge job is not a person: only the scheduled caller with CRON_SECRET; it skips legal holds and never deletes audit entries."
+    "The purge job is not a person: only the scheduled caller with CRON_SECRET; it skips legal holds and never deletes audit entries.",
+    "Recording the repair of a broken audit chain (platform-audit-chain-clear, BP-032): four-eyes between two elevated super admins, never the requester. It changes no audit entry; until it is approved the job fails on every run, even if the chain verifies again. Two people by owner decision of 2026-12-26; draft for compliance review."
   ],
   "deletion": [
     "Account erasure is the only person-driven hard deletion: after approval and 14 days, erase_person anonymises the profile, redacts version-2 audit entries, rewrites workspace records with the pseudonym and deletes sessions, passkeys, recovery codes and notices; the sign-in account is emptied and stays blocked. It cannot be undone; it can be cancelled only before completion.",
@@ -138,7 +155,7 @@
   ],
   "notifications": [
     {
-      "trigger": "A scheduled run had a failed job",
+      "trigger": "A scheduled run had a failed job, or no time for every company",
       "recipients": "every active Platform Super Admin: job names and counts only, never a company or a record (BP-011)",
       "channel": "email and in-app"
     },
@@ -173,12 +190,17 @@
       "event": "approval.platform-purge-delete.*; retention.purge.deletion_on / deletion_off; retention.purge.run (platform); retention.purged (company, with ids)",
       "when": "purge settings and runs",
       "fields": "ticket, reason, requester and approver; per-company counts and ids"
+    },
+    {
+      "event": "platform.audit.chain.checked / .broken / .cleared; approval.platform-audit-chain-clear.*",
+      "when": "the daily check finishes a full pass or finds a break; its repair is asked for, decided and recorded",
+      "fields": "chain, entry, reason, ticket, requester and approver"
     }
   ],
   "edgeCases": [
     {
       "case": "Owner leaves the company",
-      "behaviour": "An erasure is allowed only after the person left every company; if they become an active member again during the 14 days, completion is refused (eligibility re-checked)."
+      "behaviour": "An erasure is allowed only after the person left every company; a suspended member has not left, so the company offboards them first. If they become a member again during the 14 days, completion is refused (eligibility re-checked)."
     },
     {
       "case": "Role downgraded mid-workflow",
@@ -204,7 +226,7 @@
     },
     {
       "q": "Who erases an account, and is it four-eyes?",
-      "a": "Yes. An elevated super admin asks (email, reason >= 15, ticket); the person must have left every company and not be platform staff, and nobody asks for their own erasure. A second elevated super admin (not the requester, not the person) approves; the account is blocked and its sessions end at once; after 14 days any elevated super admin completes it (erase_person) or, before that, any elevated super admin cancels it with a reason (unblocking the account)."
+      "a": "Yes. An elevated super admin asks (email, reason >= 15, ticket); the person must have left every company (active and suspended memberships both count) and not be platform staff, and nobody asks for their own erasure. A second elevated super admin (not the requester, not the person) approves; the account is blocked and its sessions end at once; after 14 days any elevated super admin completes it (erase_person) or, before that, any elevated super admin cancels it with a reason (unblocking the account)."
     },
     {
       "q": "Who switches the retention purge from report-only to deleting?",
@@ -373,8 +395,8 @@
       "sources": [
         {
           "file": "front-end/src/features/platformsecurity/PlatformSecurityModule.tsx",
-          "find": "function ApiSection() { const s = useServerElevation(); return <><ServerElevationBanner s={s} /><ApiBlocks s={s} /><ApiErasures s={s} /><ApiPurge s={s} /><ApiCredentialStorage /><CspReports /></>; }",
-          "what": "production sections: blocks, erasures, purge, credential storage, CSP reports; no export, assign, comment, upload, archive or bulk actions"
+          "find": "function ApiSection() { const s = useServerElevation(); return <><ServerElevationBanner s={s} /><ApiBlocks s={s} /><ApiErasures s={s} /><ApiPurge s={s} /><ApiCredentialStorage /><CspReports /><ApiJobs s={s} /></>; }",
+          "what": "production sections: blocks, erasures, purge, credential storage, CSP reports, scheduled jobs; no export, assign, comment, upload, archive or bulk actions"
         }
       ]
     },
@@ -396,8 +418,8 @@
       "sources": [
         {
           "file": "front-end/src/features/platformsecurity/PlatformSecurityModule.tsx",
-          "find": "function ApiSection() { const s = useServerElevation(); return <><ServerElevationBanner s={s} /><ApiBlocks s={s} /><ApiErasures s={s} /><ApiPurge s={s} /><ApiCredentialStorage /><CspReports /></>; }",
-          "what": "production sections: blocks, erasures, purge, credential storage, CSP reports; no export, assign, comment, upload, archive or bulk actions"
+          "find": "function ApiSection() { const s = useServerElevation(); return <><ServerElevationBanner s={s} /><ApiBlocks s={s} /><ApiErasures s={s} /><ApiPurge s={s} /><ApiCredentialStorage /><CspReports /><ApiJobs s={s} /></>; }",
+          "what": "production sections: blocks, erasures, purge, credential storage, CSP reports, scheduled jobs; no export, assign, comment, upload, archive or bulk actions"
         }
       ]
     },
@@ -419,8 +441,8 @@
       "sources": [
         {
           "file": "front-end/src/features/platformsecurity/PlatformSecurityModule.tsx",
-          "find": "function ApiSection() { const s = useServerElevation(); return <><ServerElevationBanner s={s} /><ApiBlocks s={s} /><ApiErasures s={s} /><ApiPurge s={s} /><ApiCredentialStorage /><CspReports /></>; }",
-          "what": "production sections: blocks, erasures, purge, credential storage, CSP reports; no export, assign, comment, upload, archive or bulk actions"
+          "find": "function ApiSection() { const s = useServerElevation(); return <><ServerElevationBanner s={s} /><ApiBlocks s={s} /><ApiErasures s={s} /><ApiPurge s={s} /><ApiCredentialStorage /><CspReports /><ApiJobs s={s} /></>; }",
+          "what": "production sections: blocks, erasures, purge, credential storage, CSP reports, scheduled jobs; no export, assign, comment, upload, archive or bulk actions"
         }
       ]
     },
@@ -572,8 +594,8 @@
       "sources": [
         {
           "file": "front-end/src/features/platformsecurity/PlatformSecurityModule.tsx",
-          "find": "function ApiSection() { const s = useServerElevation(); return <><ServerElevationBanner s={s} /><ApiBlocks s={s} /><ApiErasures s={s} /><ApiPurge s={s} /><ApiCredentialStorage /><CspReports /></>; }",
-          "what": "production sections: blocks, erasures, purge, credential storage, CSP reports; no export, assign, comment, upload, archive or bulk actions"
+          "find": "function ApiSection() { const s = useServerElevation(); return <><ServerElevationBanner s={s} /><ApiBlocks s={s} /><ApiErasures s={s} /><ApiPurge s={s} /><ApiCredentialStorage /><CspReports /><ApiJobs s={s} /></>; }",
+          "what": "production sections: blocks, erasures, purge, credential storage, CSP reports, scheduled jobs; no export, assign, comment, upload, archive or bulk actions"
         }
       ]
     },
@@ -595,8 +617,8 @@
       "sources": [
         {
           "file": "front-end/src/features/platformsecurity/PlatformSecurityModule.tsx",
-          "find": "function ApiSection() { const s = useServerElevation(); return <><ServerElevationBanner s={s} /><ApiBlocks s={s} /><ApiErasures s={s} /><ApiPurge s={s} /><ApiCredentialStorage /><CspReports /></>; }",
-          "what": "production sections: blocks, erasures, purge, credential storage, CSP reports; no export, assign, comment, upload, archive or bulk actions"
+          "find": "function ApiSection() { const s = useServerElevation(); return <><ServerElevationBanner s={s} /><ApiBlocks s={s} /><ApiErasures s={s} /><ApiPurge s={s} /><ApiCredentialStorage /><CspReports /><ApiJobs s={s} /></>; }",
+          "what": "production sections: blocks, erasures, purge, credential storage, CSP reports, scheduled jobs; no export, assign, comment, upload, archive or bulk actions"
         }
       ]
     },
@@ -618,8 +640,8 @@
       "sources": [
         {
           "file": "front-end/src/features/platformsecurity/PlatformSecurityModule.tsx",
-          "find": "function ApiSection() { const s = useServerElevation(); return <><ServerElevationBanner s={s} /><ApiBlocks s={s} /><ApiErasures s={s} /><ApiPurge s={s} /><ApiCredentialStorage /><CspReports /></>; }",
-          "what": "production sections: blocks, erasures, purge, credential storage, CSP reports; no export, assign, comment, upload, archive or bulk actions"
+          "find": "function ApiSection() { const s = useServerElevation(); return <><ServerElevationBanner s={s} /><ApiBlocks s={s} /><ApiErasures s={s} /><ApiPurge s={s} /><ApiCredentialStorage /><CspReports /><ApiJobs s={s} /></>; }",
+          "what": "production sections: blocks, erasures, purge, credential storage, CSP reports, scheduled jobs; no export, assign, comment, upload, archive or bulk actions"
         }
       ]
     },
@@ -641,8 +663,8 @@
       "sources": [
         {
           "file": "front-end/src/features/platformsecurity/PlatformSecurityModule.tsx",
-          "find": "function ApiSection() { const s = useServerElevation(); return <><ServerElevationBanner s={s} /><ApiBlocks s={s} /><ApiErasures s={s} /><ApiPurge s={s} /><ApiCredentialStorage /><CspReports /></>; }",
-          "what": "production sections: blocks, erasures, purge, credential storage, CSP reports; no export, assign, comment, upload, archive or bulk actions"
+          "find": "function ApiSection() { const s = useServerElevation(); return <><ServerElevationBanner s={s} /><ApiBlocks s={s} /><ApiErasures s={s} /><ApiPurge s={s} /><ApiCredentialStorage /><CspReports /><ApiJobs s={s} /></>; }",
+          "what": "production sections: blocks, erasures, purge, credential storage, CSP reports, scheduled jobs; no export, assign, comment, upload, archive or bulk actions"
         }
       ]
     },
@@ -664,8 +686,8 @@
       "sources": [
         {
           "file": "front-end/src/features/platformsecurity/PlatformSecurityModule.tsx",
-          "find": "function ApiSection() { const s = useServerElevation(); return <><ServerElevationBanner s={s} /><ApiBlocks s={s} /><ApiErasures s={s} /><ApiPurge s={s} /><ApiCredentialStorage /><CspReports /></>; }",
-          "what": "production sections: blocks, erasures, purge, credential storage, CSP reports; no export, assign, comment, upload, archive or bulk actions"
+          "find": "function ApiSection() { const s = useServerElevation(); return <><ServerElevationBanner s={s} /><ApiBlocks s={s} /><ApiErasures s={s} /><ApiPurge s={s} /><ApiCredentialStorage /><CspReports /><ApiJobs s={s} /></>; }",
+          "what": "production sections: blocks, erasures, purge, credential storage, CSP reports, scheduled jobs; no export, assign, comment, upload, archive or bulk actions"
         }
       ]
     },
@@ -687,8 +709,8 @@
       "sources": [
         {
           "file": "front-end/src/features/platformsecurity/PlatformSecurityModule.tsx",
-          "find": "function ApiSection() { const s = useServerElevation(); return <><ServerElevationBanner s={s} /><ApiBlocks s={s} /><ApiErasures s={s} /><ApiPurge s={s} /><ApiCredentialStorage /><CspReports /></>; }",
-          "what": "production sections: blocks, erasures, purge, credential storage, CSP reports; no export, assign, comment, upload, archive or bulk actions"
+          "find": "function ApiSection() { const s = useServerElevation(); return <><ServerElevationBanner s={s} /><ApiBlocks s={s} /><ApiErasures s={s} /><ApiPurge s={s} /><ApiCredentialStorage /><CspReports /><ApiJobs s={s} /></>; }",
+          "what": "production sections: blocks, erasures, purge, credential storage, CSP reports, scheduled jobs; no export, assign, comment, upload, archive or bulk actions"
         }
       ]
     },
@@ -760,8 +782,8 @@
       "sources": [
         {
           "file": "front-end/src/features/platformsecurity/PlatformSecurityModule.tsx",
-          "find": "function ApiSection() { const s = useServerElevation(); return <><ServerElevationBanner s={s} /><ApiBlocks s={s} /><ApiErasures s={s} /><ApiPurge s={s} /><ApiCredentialStorage /><CspReports /></>; }",
-          "what": "production sections: blocks, erasures, purge, credential storage, CSP reports; no export, assign, comment, upload, archive or bulk actions"
+          "find": "function ApiSection() { const s = useServerElevation(); return <><ServerElevationBanner s={s} /><ApiBlocks s={s} /><ApiErasures s={s} /><ApiPurge s={s} /><ApiCredentialStorage /><CspReports /><ApiJobs s={s} /></>; }",
+          "what": "production sections: blocks, erasures, purge, credential storage, CSP reports, scheduled jobs; no export, assign, comment, upload, archive or bulk actions"
         }
       ]
     },
@@ -783,8 +805,8 @@
       "sources": [
         {
           "file": "front-end/src/features/platformsecurity/PlatformSecurityModule.tsx",
-          "find": "function ApiSection() { const s = useServerElevation(); return <><ServerElevationBanner s={s} /><ApiBlocks s={s} /><ApiErasures s={s} /><ApiPurge s={s} /><ApiCredentialStorage /><CspReports /></>; }",
-          "what": "production sections: blocks, erasures, purge, credential storage, CSP reports; no export, assign, comment, upload, archive or bulk actions"
+          "find": "function ApiSection() { const s = useServerElevation(); return <><ServerElevationBanner s={s} /><ApiBlocks s={s} /><ApiErasures s={s} /><ApiPurge s={s} /><ApiCredentialStorage /><CspReports /><ApiJobs s={s} /></>; }",
+          "what": "production sections: blocks, erasures, purge, credential storage, CSP reports, scheduled jobs; no export, assign, comment, upload, archive or bulk actions"
         }
       ]
     },
@@ -806,8 +828,8 @@
       "sources": [
         {
           "file": "front-end/src/features/platformsecurity/PlatformSecurityModule.tsx",
-          "find": "function ApiSection() { const s = useServerElevation(); return <><ServerElevationBanner s={s} /><ApiBlocks s={s} /><ApiErasures s={s} /><ApiPurge s={s} /><ApiCredentialStorage /><CspReports /></>; }",
-          "what": "production sections: blocks, erasures, purge, credential storage, CSP reports; no export, assign, comment, upload, archive or bulk actions"
+          "find": "function ApiSection() { const s = useServerElevation(); return <><ServerElevationBanner s={s} /><ApiBlocks s={s} /><ApiErasures s={s} /><ApiPurge s={s} /><ApiCredentialStorage /><CspReports /><ApiJobs s={s} /></>; }",
+          "what": "production sections: blocks, erasures, purge, credential storage, CSP reports, scheduled jobs; no export, assign, comment, upload, archive or bulk actions"
         }
       ]
     },
@@ -1051,13 +1073,45 @@
       "sources": [
         {
           "file": "front-end/src/server/admin8.ts",
-          "find": "const jobs = staff(async (d) => ok(await jobsView(d)));",
+          "find": "const jobs = staff(async (d, _r, c) => ok({ ...(await jobsView(d)), chains: await brokenChains(d, c.p.id) }));",
           "what": "platform staff only"
         },
         {
           "file": "front-end/src/lib/schedulerRun.ts",
           "find": "export const runResult =",
           "what": "ok, late (26 hours without the daily jobs), failed or never run"
+        }
+      ],
+      "extra": true
+    },
+    {
+      "action": "Record the repair of a broken audit chain (four-eyes)",
+      "cells": {
+        "super": "C",
+        "support": "N",
+        "admin": "N",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N",
+        "billing": "N"
+      },
+      "notes": {
+        "super": "A live elevation, a reason (>= 15) and a ticket; a second elevated super admin approves within 24 hours, never the requester.",
+        "support": "Sees the broken chains; neither asks nor approves."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/admin8.ts",
+          "find": "\"POST admin/audit-chains/:scope/clear\": chainClear",
+          "what": "the route"
+        },
+        {
+          "file": "front-end/src/server/admin8.ts",
+          "find": "const chainClear = elevated(async (d, r, c) => {",
+          "what": "a live elevation"
         }
       ],
       "extra": true

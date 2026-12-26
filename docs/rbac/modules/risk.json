@@ -76,7 +76,7 @@
     },
     {
       "name": "Open / Approved",
-      "meaning": "Review approved; edits are still possible and do not reset the review."
+      "meaning": "Review approved. A material change (title, description, category, treatment, scores, mapped controls, actions, owner) returns it to Draft."
     },
     {
       "name": "Open / Changes requested",
@@ -96,7 +96,7 @@
     },
     {
       "name": "Closed",
-      "meaning": "Final; no reopen route. Still editable through the edit routes."
+      "meaning": "Final; no reopen route, and it cannot be edited (GAP-030)."
     }
   ],
   "transitions": [
@@ -110,7 +110,7 @@
       "from": "Open / Draft or Changes requested",
       "to": "In review / Submitted",
       "action": "Submit for review",
-      "by": "Company Admin, Owner or Risk Analyst (at least one mapped control)"
+      "by": "Company Admin, Owner or Risk Analyst (at least one mapped control in use)"
     },
     {
       "from": "In review / Submitted",
@@ -184,7 +184,7 @@
     "Import updates: staged until a Company Admin other than the importer approves (one approver, reason, 72 h). New-only files apply without approval.",
     "Before deciding, the approver sees the import's changes row by row, computed by the server from the staged rows and the current register: for an updated risk each changed field's current and imported value (unchanged fields counted) and a flag when the risk changed after staging; for a new risk every imported value. Only an admin who could decide it, or its importer, can see them (owner decision 2026-12-06, item 5).",
     "Segregation uses the last editor only: someone who edited earlier but is no longer the last editor is not excluded.",
-    "Approved risks do not lock: edits leave the review Approved. A score change re-checks an acceptance and withdraws it when the residual leaves the accepted band.",
+    "Approved risks do not lock, but a material change returns the review to Draft (GAP-030, BP-024). A score change re-checks an acceptance and withdraws it when the residual leaves the accepted band.",
     "On the Regulated plan a staged import, a concurrence and a second approval of an acceptance may be decided by a Compliance Lead, whatever their company role, under the same people rules. Risk Committee decisions (Board evidence, and an acceptance sent to the committee) and an acceptance authority the company set stay with the duty they name. They decide it in My Work when their role does not open this module, where they see only the request and the facts of its record. A Company Admin without the duty decides none of them (BP-003, SOD_MATRIX section 25)."
   ],
   "deletion": [
@@ -274,6 +274,11 @@
       "event": "risk.action.noted, risk.action.done (owner path)",
       "when": "the action's owner adds a progress note or marks it done from My Work (Low batch 4b)",
       "fields": "actor, time, risk id, action text, the note; ending \"; by the owner from My Work\""
+    },
+    {
+      "event": "risk.edited",
+      "when": "title, description, category or treatment edited on the risk page (BP-024)",
+      "fields": "actor, time, risk id, the fields that changed with the values before and after, IP <IP>"
     }
   ],
   "edgeCases": [
@@ -313,7 +318,7 @@
     },
     {
       "q": "Who sets the treatment option?",
-      "a": "The code uses Mitigate (modify), Accept (retain), Avoid (avoid) and Transfer (share). The creator (admin, owner or analyst) picks Mitigate, Transfer or Avoid when adding a risk; Accept is refused (GAP-031, Low batch 5a): it is set only by recording an acceptance. An import never sets Accept (new rows start Mitigate; an update keeps the treatment and notes the request in the history; updates need admin approval; an Accepted or Expired risk keeps its treatment). There is no route to change it afterwards: recording an acceptance sets Accept; reopening or an invalidated acceptance sets Mitigate."
+      "a": "The code uses Mitigate (modify), Accept (retain), Avoid (avoid) and Transfer (share). The creator (admin, owner or analyst) picks Mitigate, Transfer or Avoid when adding a risk; Accept is refused (GAP-031, Low batch 5a): it is set only by recording an acceptance. An import never sets Accept (new rows start Mitigate; an update keeps the treatment and notes the request in the history; updates need admin approval; an Accepted or Expired risk keeps its treatment). Edit risk changes it afterwards between Mitigate, Transfer and Avoid (BP-024). Accept is still set only by recording an acceptance, and left only by reopening or an invalidated acceptance, which set Mitigate."
     },
     {
       "q": "Who approves risk acceptance and at what risk level?",
@@ -333,7 +338,7 @@
     },
     {
       "q": "What is the review cycle?",
-      "a": "Not implemented as a periodic cycle. The review workflow (Draft, Submitted, Approved) runs once and is not reset by later edits; the 'reviewed' date updates when scores change or an import updates the risk; acceptances expire (at most 12 months) and the expiry is recorded and sent to the owner. Admins can take sealed snapshots at any time."
+      "a": "Not implemented as a periodic cycle. The review workflow (Draft, Submitted, Approved) runs again after a material change, which returns an approved risk to Draft; the 'reviewed' date updates when scores change or an import updates the risk; acceptances expire (at most 12 months) and the expiry is recorded and sent to the owner. Admins can take sealed snapshots at any time."
     },
     {
       "q": "Is risk history immutable?",
@@ -496,7 +501,7 @@
         "billing": "N"
       },
       "notes": {
-        "admin": "Scores (six together, explicit Save; saving makes the person last editor), mapped controls, treatment actions, interested parties; the owner through Change owner. Title, description and category have no edit route (only an import update). A Closed risk is final (GAP-030).",
+        "admin": "Scores (six together, explicit Save; saving makes the person last editor), mapped controls, treatment actions, interested parties; the owner through Change owner. Title, description, category and treatment through Edit risk (BP-024). A Closed risk is final (GAP-030).",
         "owner": "As Company Admin.",
         "analyst": "As Company Admin."
       },
@@ -602,15 +607,15 @@
         "billing": "N"
       },
       "notes": {
-        "admin": "Only an open risk in Draft or Changes requested with at least one mapped control, and not an Expired one (accept it again or reopen it, GAP-033); status becomes In review and the person is recorded as submitter.",
+        "admin": "Only an open risk in Draft or Changes requested with at least one mapped control in use, and not an Expired one (accept it again or reopen it, GAP-033); status becomes In review and the person is recorded as submitter.",
         "owner": "As Company Admin.",
         "analyst": "As Company Admin."
       },
       "sources": [
         {
           "file": "front-end/src/server/ws/risk.ts",
-          "find": "const bad = riskSubmitBlock(r.review, (r.linked ?? []).length); if (bad) invalid(bad);",
-          "what": "submit rule"
+          "find": "const bad = riskSubmitBlock(r.review, mapped.length - gone, gone); if (bad) invalid(bad);",
+          "what": "a control in use must be mapped (BP-015)"
         },
         {
           "file": "front-end/src/server/ws/risk.ts",
@@ -1494,6 +1499,39 @@
           "what": "the latest note on the register's action row"
         }
       ]
+    },
+    {
+      "action": "Edit title, description, category or treatment",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "C",
+        "analyst": "C",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N",
+        "billing": "N"
+      },
+      "notes": {
+        "admin": "Not while the review or an acceptance waits for a decision, and not on a closed risk. An approved risk returns to Draft and the editor becomes its last editor. Accept is entered and left only through the acceptance and reopen steps.",
+        "owner": "As Company Admin.",
+        "analyst": "As Company Admin."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/risk.ts",
+          "find": "\"POST ws/risks/:id/edit\": content,",
+          "what": "the route"
+        },
+        {
+          "file": "front-end/src/server/ws/risk.ts",
+          "find": "const r = rec.data; { const why = riskContentBlock(r); if (why) invalid(why); }",
+          "what": "when it is refused"
+        }
+      ],
+      "extra": true
     },
     {
       "action": "View activity",

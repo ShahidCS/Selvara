@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { COOKIE, handle, type Req, type Res } from "@/server/core";
+import { COOKIE, type Req, type Res } from "@/server/core";
+import { handle } from "./confirmedHandle";
 import { MemoryAuth, MemoryStore } from "@/server/memory";
 import { MemoryDirectory } from "@/server/directory";
 import { MemoryPlatform } from "@/server/platform";
@@ -44,6 +45,8 @@ const body = <T,>(r: Res) => r.body as T;
 const stepUp = async (email: string, cookie: string, purpose: string) => body<{ token: string }>(await call("POST", "me/step-up", { purpose, method: "totp", password: PW, code: await code(email) }, cookie)).token;
 
 
+/** BP-017: what a new contractor needs besides a name. */
+const engaged = (sponsorId: string) => ({ email: "grace.lin@partner.example", company: "Partner Consulting", sponsorId, endDate: new Date(clock + 60 * 86400_000).toISOString().slice(0, 10) });
 const day = (n: number) => new Date(clock + n * 86400_000).toISOString().slice(0, 10);
 /** WS6: the version is opened (served and recorded) before a decision or an acknowledgement, which names the hash it was shown. */
 const review = async (cookie: string, id: string) => body<{ hash: string }>(await call("POST", `ws/policies/${id}/review`, {}, cookie)).hash;
@@ -132,7 +135,7 @@ describe("isolation", () => {
 describe("people", () => {
   it("the workforce is the real members (with real MFA status) plus contractors; device posture is never invented", async () => {
     const { jordan } = await team();
-    expect((await call("POST", "ws/people/contractors", { name: "Grace Lin", role: "GRC Lead", dept: "External" }, jordan.cookie)).status).toBe(200);
+    expect((await call("POST", "ws/people/contractors", { name: "Grace Lin", role: "GRC Lead", dept: "External", ...engaged(jordan.id) }, jordan.cookie)).status).toBe(200);
     const ppl = body<{ people: { name: string; mfa: boolean; device: string; employment: string }[] }>(await call("GET", "ws/data/people", {}, jordan.cookie)).people;
     expect(ppl.map((p) => p.name)).toEqual(expect.arrayContaining(["Jordan Avery", "Priya Nair", "Grace Lin"]));
     expect(ppl.find((p) => p.name === "Priya Nair")!.mfa).toBe(true);
@@ -225,8 +228,7 @@ describe("cross-check fixes (group 2)", () => {
     expect((await ask()).body).toEqual({ error: "Confirm your password first." });
     expect((await call("POST", "me/reauth", { password: PW }, jordan.cookie)).status).toBe(204);
     const id = body<{ id: string }>(await ask()).id;
-    expect((await call("POST", `ws/approvals/${id}/approve`, { reason: "Identity confirmed by call-back" }, casey.cookie)).body).toEqual({ error: "Confirm your password first." });
-    await call("POST", "me/reauth", { password: PW }, casey.cookie);
+    // BP-029: the approver proves it is them for this one request (bpPeopleStepUp.test.ts), instead of confirming their password
     expect((await call("POST", `ws/approvals/${id}/approve`, { reason: "Identity confirmed by call-back" }, casey.cookie)).body).toEqual({ status: "Approved" });
     expect([...store.sessions.values()].filter((s) => s.userId === priya.id).every((s) => !!s.revokedAt)).toBe(true);
     expect(await store.kvGet("mfa", priya.id)).toBeNull();
@@ -245,7 +247,7 @@ describe("cross-check fixes (group 2)", () => {
   });
   it("owned items go to an admin or owner; contractors with privileged access can be offboarded through a second approver", async () => {
     const { jordan, casey, priya } = await team();
-    const pp = body<{ id: string }>(await call("POST", "ws/people/contractors", { name: "Grace Lin", role: "GRC Lead" }, jordan.cookie)).id;
+    const pp = body<{ id: string }>(await call("POST", "ws/people/contractors", { name: "Grace Lin", role: "GRC Lead", ...engaged(jordan.id) }, jordan.cookie)).id;
     expect((await call("POST", `ws/people/${pp}/offboard`, { transferToId: priya.id }, jordan.cookie)).body).toEqual({ error: "Transfer owned items to an admin or owner (not the person being offboarded)." });
     const rec = body<{ approvalId: string }>(await call("POST", "ws/access/grants", { userId: pp, system: "Production database", level: "Admin", reason: "Found in the database role list" }, jordan.cookie));
     await call("POST", `ws/approvals/${rec.approvalId}/approve`, { reason: "Checked the database role list" }, casey.cookie);

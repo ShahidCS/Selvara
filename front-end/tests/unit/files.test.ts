@@ -16,6 +16,7 @@ import { PREVIEW_UNAVAILABLE, type FilePreview } from "@/lib/fileAccess";
 import { totpAt } from "@/lib/totp";
 import { PLAIN_PDF, docx, enc, msg, ole, png } from "./uploadFixtures";
 import { onePagePdf } from "./pdfFixture";
+import { acceptStored } from "./evidenceFixtures";
 
 /* WS2 (phase 1b): View and Download for every attachment, through the one file endpoint (GET files/<surface>/<record>/<file>/<as>) and its
    public Trust Center and vendor portal counterparts, as /api runs them. For each surface: the authorised person gets the bytes (or the
@@ -178,6 +179,7 @@ describe("WS2: evidence files through GET files/evidence/<id>/<file>/<as>", () =
     // shared with the auditor's live engagement: view and download work, and are audited as the auditor
     const { id: aud } = body<{ id: string }>(await call("POST", "ws/audits", { name: "ISO 27001 surveillance", fw: "ISO 27001" }, jordan.c));
     await call("POST", `ws/audits/${aud}/auditor-access`, { auditorId: mo.id, until: new Date(clock + 30 * 86400_000).toISOString().slice(0, 10) }, jordan.c);
+    acceptStored(d.ws!, ev); // BP-013: only accepted evidence is shared
     await call("POST", `ws/audits/${aud}/shared`, { kind: "evidence", id: ev, on: true }, jordan.c);
     for (const as of BOTH) expect((await get(`${path(f.pdf)}/${as}`, mo.c)).status, as).toBe(200);
     expect(served().slice(n0).map((x) => [x.action, x.actor])).toEqual([["file.viewed", "Morgan Blake"], ["file.downloaded", "Morgan Blake"]]);

@@ -95,7 +95,7 @@ for (const [space, mod] of ALL_ROUTES.map(([s, m]) => [s, m] as [string, string]
 /* A10: the main dialogs, open */
 const DIALOGS: { role: string; path: string; open: (p: import("@playwright/test").Page) => Promise<void> }[] = [
   { role: "admin", path: "/ws/risk", open: async (p) => { await p.getByRole("tab", { name: /Register/ }).first().click(); await p.getByRole("button", { name: /^Add risk/ }).first().click(); } },
-  { role: "admin", path: "/ws/team", open: async (p) => { await p.getByRole("button", { name: /^Change role of / }).first().click(); } },
+  { role: "admin", path: "/ws/team", open: async (p) => { await p.getByRole("row", { name: /Active/ }).getByRole("button", { name: /^More actions for / }).first().click(); await p.getByRole("menuitem", { name: /^Change role of / }).click(); } },
   { role: "admin", path: "/ws/api", open: async (p) => { await p.getByRole("button", { name: /^More actions for |^Revoke / }).first().click(); const r = p.getByRole("menuitem", { name: /^Revoke/ }); if (await r.count()) await r.first().click(); } },
   { role: "admin", path: "/ws/issues", open: async (p) => { await p.keyboard.press("Control+k"); } },
   { role: "employee", path: "/ws/work", open: async (p) => { await p.getByRole("tab", { name: /^Policies/ }).first().click(); await p.getByRole("button", { name: "Read & acknowledge" }).first().click(); } },

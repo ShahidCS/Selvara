@@ -11,6 +11,7 @@ import { VCOOKIE } from "@/server/visitor";
 import type { Deps } from "@/server/types";
 import { totpAt } from "@/lib/totp";
 import { onePagePdf } from "./pdfFixture";
+import { giveFile } from "./evidenceFixtures";
 
 /* Security batch 2 of docs/rbac-gap-report.md (GAP-030 approved and closed risks; GAP-037 offboarding hand-over and the direct risk owner
    change; GAP-021 snapshots shared by choice; GAP-025 frozen populations are a lock; GAP-061 Trust Center grants per person) through
@@ -70,6 +71,8 @@ async function approvedRisk(t: Awaited<ReturnType<typeof team>>, ownerId: string
   return { id, ctl };
 }
 
+/** BP-038: what a visitor states about themselves with a request (synthetic). */
+const WHO = { name: "Bea Buyer", company: "Customer Test Ltd", relationship: "customer" };
 describe("an approved risk goes back to Draft on a material change; a closed risk is final (GAP-030)", () => {
   it("scores, mapped controls, actions added or cancelled reset the review and clear the approver; ticking an action done does not", async () => {
     const t = await team();
@@ -187,6 +190,7 @@ describe("frozen populations are a lock until the engagement is complete (GAP-02
     const other = body<{ id: string }>(await call("POST", "ws/controls", { title: "Backups tested", domain: "Governance", ownerId: t.owen.id }, t.jordan.cookie)).id;
     const ev = body<{ id: string }>(await call("POST", "ws/evidence", { name: "Q3 access review", type: "PDF", note: "" }, t.jordan.cookie)).id;
     const pol = body<{ id: string }>(await call("POST", "ws/policies", { name: "Access Control Policy", body: "Access is reviewed quarterly.", cycle: 12 }, t.jordan.cookie)).id;
+    giveFile(d.ws, ev); expect((await call("POST", `ws/evidence/${ev}/review`, { decision: "Accepted" }, t.casey.cookie)).status).toBe(200); // BP-013: only accepted evidence is shared
     const a = body<{ id: string }>(await call("POST", "ws/audits", { name: "ISO 27001 surveillance", fw: "ISO 27001" }, t.jordan.cookie)).id;
     for (const [kind, id] of [["controls", ctl], ["evidence", ev], ["policies", pol]]) expect((await call("POST", `ws/audits/${a}/shared`, { kind, id }, t.jordan.cookie)).status).toBe(200);
     // before freezing, changes go through
@@ -228,6 +232,7 @@ describe("freezing closes what the engagement shares (BP-002)", () => {
     const a = await mk("ws/audits", { name: "ISO 27001 surveillance", fw: "ISO 27001" });
     const share = (kind: string, id: string, on = true) => call("POST", `ws/audits/${a}/shared`, { kind, id, on }, t.jordan.cookie);
     const snap = (snapshotId: string, on = true) => call("POST", `ws/audits/${a}/snapshots`, { snapshotId, on }, t.jordan.cookie);
+    giveFile(d.ws, shared.evidence); expect((await call("POST", `ws/evidence/${shared.evidence}/review`, { decision: "Accepted" }, t.casey.cookie)).status).toBe(200); // BP-013
     for (const [k, id] of Object.entries(shared)) expect((await share(k, id)).status).toBe(200);
     const [s2, s1] = (await risks(t.jordan.cookie)).snapshots.map((x) => x.id); expect((await snap(s1)).status).toBe(200);
     expect((await call("POST", `ws/audits/${a}/populations/freeze`, {}, t.jordan.cookie)).status).toBe(200);
@@ -283,7 +288,7 @@ describe("Trust Center documents are granted per person, not per customer accoun
       return { [VCOOKIE]: v.cookies![0].match(new RegExp(`${VCOOKIE}=([^;]*)`))![1] } as Cookies;
     };
     const grant = async (c: Cookies, ids: string[]) => {
-      expect((await call("POST", "trust-public/acme-eu/requests", { reason: "Vendor due diligence" }, c)).status).toBe(200);
+      expect((await call("POST", "trust-public/acme-eu/requests", { reason: "Vendor due diligence", ...WHO }, c)).status).toBe(200);
       const rq = (await data()).requests[0]; expect((await call("POST", `ws/trust/requests/${rq.id}/approve`, { resourceIds: ids }, t.casey.cookie)).status).toBe(200);
     };
     const page = async (c: Cookies) => body<Page>(await call("GET", "trust-public/acme-eu", {}, c));

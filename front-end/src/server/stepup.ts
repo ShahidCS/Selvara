@@ -30,7 +30,8 @@ interface Token { sid: string; userId: string; purpose: string; exp: number; met
 const s = (v: unknown, max = 300) => scalarText(v).slice(0, max);
 const ok = (body?: unknown): Res => ({ status: body === undefined ? 204 : 200, body });
 const err = (status: number, error: string, code?: string): Res => ({ status, body: code ? { error, code } : { error } });
-const noFactor = (purpose: string) => err(409, stepUpNoFactorMsg(purpose), STEP_UP_NO_FACTOR);
+const bySso = (c: Pick<Ctx, "s">) => c.s.authMethod === "sso";
+const noFactor = (purpose: string, c: Pick<Ctx, "s">) => err(409, stepUpNoFactorMsg(purpose, bySso(c)), STEP_UP_NO_FACTOR);
 
 /** Takes the step-up token for this action: true only when it was issued to this session and person, for exactly this purpose, and has not
  *  expired. The token is gone afterwards whatever the answer (single use). */
@@ -45,11 +46,12 @@ export function stepUpRoutes(h: StepUpHelpers): Record<string, H> {
   const options = h.signed(async (d, r, c) => {
     const purpose = s(r.body.purpose, 80); if (!validPurpose(purpose)) return err(400, "Unknown action.");
     const totp = (await d.auth.listTotp(c.p.id)).length > 0; const keys = await d.store.passkeysOf(c.p.id);
-    if (!totp && !keys.length) return noFactor(purpose);
-    if (!keys.length) return ok({ totp, passkey: false });
+    if (!totp && !keys.length) return noFactor(purpose, c);
+    const sso = bySso(c) ? { sso: true } : {}; // the form says what to do without a Selvara password
+    if (!keys.length) return ok({ totp, passkey: false, ...sso });
     const challenge = h.randomId(32);
     await d.store.kvSet(STEP_UP.CHALLENGE_NS, c.s.idHash, { challenge, purpose, userId: c.p.id }, STEP_UP.CHALLENGE_TTL_MS);
-    return ok({ totp, passkey: true, challenge, rpId: d.site.rpId, allow: keys.map((k) => k.id), expiresAt: d.now() + STEP_UP.CHALLENGE_TTL_MS });
+    return ok({ totp, passkey: true, ...sso, challenge, rpId: d.site.rpId, allow: keys.map((k) => k.id), expiresAt: d.now() + STEP_UP.CHALLENGE_TTL_MS });
   });
   const confirm = h.signed(async (d, r, c) => {
     const purpose = s(r.body.purpose, 80); if (!validPurpose(purpose)) return err(400, "Unknown action.");
@@ -62,7 +64,7 @@ export function stepUpRoutes(h: StepUpHelpers): Record<string, H> {
       return err(status, msg);
     };
     if (method === "totp") {
-      if (!(await d.auth.listTotp(c.p.id)).length) return noFactor(purpose);
+      if (!(await d.auth.listTotp(c.p.id)).length) return noFactor(purpose, c);
       const code = s(r.body.code, 20).trim();
       if (!/^\d{6}$/.test(code)) return err(400, "Enter the 6-digit code from your authenticator app.");
       const res = await d.auth.signInWithPassword(c.p.email, s(r.body.password, 1024));

@@ -1,5 +1,8 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { COOKIE, handle, type Req, type Res } from "@/server/core";
+import { COOKIE, type Req, type Res } from "@/server/core";
+import { handle } from "./confirmedHandle";
+import type { WsTx } from "@/server/ws/store";
+import { SCHEDULE_REFUSED, scheduleLabel } from "@/lib/customTests";
 import { MemoryAuth, MemoryStore } from "@/server/memory";
 import { MemoryDirectory } from "@/server/directory";
 import { MemoryPlatform } from "@/server/platform";
@@ -192,6 +195,10 @@ describe("the AI Assistant on the server", () => {
     expect((await call("POST", `ws/assistant/agents/${ag.id}/run`, {}, t.jordan.cookie)).status).toBe(200);
     const run = (await adata(t.jordan.cookie)).runs[0];
     expect(run).toMatchObject({ decision: "Waiting", recipients: 1 });
+    // BP-028: it does not run while the person who created it is suspended, whoever starts it
+    const row = dir.memberships.find((m) => m.userId === t.jordan.id)!; row.status = "Suspended";
+    expect(body<{ error: string }>(await call("POST", `ws/assistant/agents/${ag.id}/run`, {}, t.casey.cookie)).error).toMatch(/^This agent belongs to a person whose membership is suspended/);
+    row.status = "Active";
     expect(JSON.stringify(asked.at(-1)!.messages)).toContain("Legacy VPN without MFA"); expect(JSON.stringify(asked.at(-1)!.messages)).not.toContain("Owen Hart");
     const decide = (c: string) => call("POST", `ws/assistant/runs/${run.id}/decision`, { decision: "Approved & applied", reason: "The note is accurate and useful" }, c);
     expect((await decide(t.jordan.cookie)).status).toBe(403); // ran it
@@ -253,6 +260,25 @@ describe("API keys, the company API and webhooks on the server", () => {
     expect((await apidata(t.jordan.cookie)).keys[0].status).toBe("Expired");
     expect(log("api.key.expired_unrevealed").length).toBe(1);
   });
+  it("BP-018: a new custom test runs on push only, nothing runs it by itself, and a result whose newest event is over 30 days old reads No data", async () => {
+    const t = await team(); const make = (b: Record<string, unknown>) => call("POST", "ws/custom-tests", { name: "Database encrypted", target: "db-1", ...b }, t.jordan.cookie);
+    const refused = await make({ schedule: "Daily" });
+    expect([refused.status, body<{ error: string }>(refused).error]).toEqual([400, SCHEDULE_REFUSED]);
+    const id = body<{ id: string; schedule: string }>(await make({})).id;
+    // a test saved before with another schedule: opening Developers no longer runs it, and an admin still can
+    const actor = { id: t.jordan.id, name: "Jordan Avery", role: "admin", tenantId: ACME, ip: "" };
+    await d.ws.tx(actor, clock, (w) => w.insert("custom-test", "CT-90", { id: "CT-90", name: "Old daily test", target: "db-1", schedule: "Daily", result: "Pending" }));
+    await d.ws.tx(actor, clock, (w) => w.insert("api-event", "EV-90", { id: "EV-90", ev: "resource.checked", res: "db-1", status: "pass", detail: "", at: clock, source: "key Scanner" }));
+    const tests = async () => { const all = (await apidata(t.jordan.cookie)).tests as { id: string; result: string; schedule: string }[]; return Object.fromEntries(all.map((x) => [x.id, x.result])); };
+    expect(await tests()).toEqual({ [id]: "Pending", "CT-90": "Pending" }); expect(log("customtest.run")).toEqual([]);
+    for (const x of [id, "CT-90"]) expect(body<{ result: string }>(await call("POST", `ws/custom-tests/${x}/run`, {}, t.jordan.cookie)).result).toBe("Pass");
+    clock += 30 * 86400_000 - 3600_000; t.jordan.cookie = await signIn("jordan@acme.example");
+    expect(await tests()).toEqual({ [id]: "Pass", "CT-90": "Pass" });
+    clock += 2 * 3600_000; t.jordan.cookie = await signIn("jordan@acme.example");
+    expect(await tests()).toEqual({ [id]: "No data", "CT-90": "No data" });
+    expect(body<{ result: string }>(await call("POST", `ws/custom-tests/${id}/run`, {}, t.jordan.cookie)).result).toBe("No data"); // running it again does not make an old event count
+    expect([scheduleLabel("On push"), scheduleLabel("Daily")]).toEqual(["On push", "Runs when an admin presses Run"]);
+  });
   it("delivers signed events to approved webhooks only, with the secret shown once", async () => {
     const t = await team();
     expect((await call("POST", "ws/webhooks", { url: "http://hooks.example.com/x", events: ["issue.created"] }, t.jordan.cookie)).status).toBe(400);
@@ -281,11 +307,57 @@ describe("group 6 cross-check fixes", () => {
     const t = await team();
     const k = body<{ full: string }>(await call("POST", "ws/api-keys", { label: "Reporting", scope: "Read" }, t.riley.cookie)).full;
     expect((await v1("GET", "v1/risks", k)).status).toBe(200);
+    const row = dir.memberships.find((m) => m.userId === t.riley.id)!; row.status = "Suspended"; // BP-028: nor while they are suspended
+    expect((await v1("GET", "v1/risks", k)).status).toBe(401); row.status = "Active"; expect((await v1("GET", "v1/risks", k)).status).toBe(200);
     await dir.setRole(ACME, t.jordan.id, t.riley.id, "admin", "analyst", clock, { at: clock, actor: "test", action: "x", target: "x", cat: "System", space: "ws", ip: "" });
     expect(body<{ error: string }>(await v1("GET", "v1/risks", k)).error).toMatch(/no longer an admin/);
     await call("POST", "ws/api-keys", { label: "Writer", scope: "Read/Write" }, t.jordan.cookie);
     await four(t.casey.cookie, pending((await apidata(t.casey.cookie)).approvals, "api.key").id, "reject");
     expect((await apidata(t.jordan.cookie)).keys[0].status).toBe("Not approved");
+  });
+  it("BP-020: the blocker knows people who left, vendor contacts and visitors given access, never a stranger who only asked or was refused", async () => {
+    const t = await team(); await turnAiOn(t); const me = { id: t.jordan.id, name: "Jordan Avery", role: "admin", tenantId: ACME, ip: "" };
+    const person = async (email: string, name: string) => { const id = await auth.createUser(email, PW, name); await store.insertProfile({ id, email, person: name, status: "Active", requestedAt: clock }); return id; };
+    const left = await person("suharto@acme.example", "Suharto"); dir.addMember(ACME, left, "employee"); Object.assign(dir.memberships.find((m) => m.userId === left)!, { status: "Removed", decidedAt: clock });
+    const refused = await person("quarterly@stranger.example", "Quarterly Review"); dir.addMember(ACME, refused, "employee"); Object.assign(dir.memberships.find((m) => m.userId === refused)!, { status: "Removed", rejected: true, decidedAt: clock });
+    await d.ws.tx(me, clock, async (w) => {
+      await w.insert("vendor-questionnaire", "VQ-1", { id: "VQ-1", vendor: "Example Hosting", contact: "Mira Solberg", portal: { email: "nils.lindqvist@vendor.example", collaborators: [{ email: "petra.vesely@vendor.example" }] } });
+      await w.insert("trust-account", "TA-1", { id: "TA-1", company: "Example Buyer", people: [{ key: "k", email: "hugo.marchetti@buyer.example" }] });
+      await w.insert("trust-account", "TA-2", { id: "TA-2", company: "Older Buyer", viewers: ["klara.novotna@older.example"] }); // from before per-person grants
+      await w.insert("trust-account", "TA-3", { id: "TA-3", company: "Former Buyer", people: [], viewers: [], status: "Revoked" }); await w.insert("trust-request", "TR-3", { id: "TR-3", who: "ines.carvalho@former.example", status: "Approved" });
+      await w.insert("trust-request", "TR-1", { id: "TR-1", who: "vendor.assessment@stranger.example", status: "Pending" }); await w.insert("trust-request", "TR-2", { id: "TR-2", who: "ivan.stranger@else.example", status: "Pending" });
+    });
+    const found = async (question: string) => body<{ blocked: boolean; findings?: { kind: string }[] }>(await call("POST", "ws/assistant/ask", { question }, t.jordan.cookie));
+    for (const name of ["Suharto", "Mira Solberg", "Nils Lindqvist", "petra vesely", "Hugo Marchetti", "Klara Novotna", "Ines Carvalho"]) expect([name, (await found(`Draft a note to ${name} about the review`)).findings?.map((f) => f.kind)]).toEqual([name, ["person's name"]]);
+    expect((await found("Summarise the quarterly review and the vendor assessment")).blocked).toBe(false); // names a stranger could have chosen
+    expect((await found("Draft a note to Ivan Stranger")).blocked).toBe(false);
+  });
+  it("BP-038: the names visitors stated are masked once they were given access, and so are the other names a record keeps", async () => {
+    const t = await team(); await turnAiOn(t); const me = { id: t.jordan.id, name: "Jordan Avery", role: "admin", tenantId: ACME, ip: "" };
+    await d.ws.tx(me, clock, async (w) => { // addresses that do not spell the name
+      await w.insert("trust-account", "TA-1", { id: "TA-1", company: "Example Buyer", people: [{ key: "k", email: "jd77@buyer.example", stated: { name: "Jana Dvorak", org: "Example Buyer" } }] });
+      await w.insert("trust-request", "TR-1", { id: "TR-1", who: "x1@former.example", status: "Approved", stated: { name: "Oskar Lindholm" } });
+      await w.insert("trust-request", "TR-2", { id: "TR-2", who: "x2@stranger.example", status: "Pending", stated: { name: "Quarterly Review" } }); await w.insert("trust-request", "TR-3", { id: "TR-3", who: "x3@stranger.example", status: "Denied", stated: { name: "Vendor Assessment" } });
+      await w.insert("trust-nda-acceptance", "NA-1", { id: "NA-1", accountId: "TA-9", name: "Teresa Kowalska", email: "tk9@gone.example" }); // the account and the request are gone
+      await w.insert("contractor", "CT-1", { id: "CT-1", name: "Rafael Moreno", company: "Example Staffing", sponsor: "Birgit Halvorsen" });
+      await w.insert("contractor-left", "CT-2", { id: "CT-2", email: "yusuf.karaman@staffing.example", leftAt: clock }); await w.insert("offboard-run", "OR-1", { id: "OR-1", person: "Elena Petrova", status: "Open" });
+    });
+    const found = async (question: string) => body<{ blocked: boolean; findings?: { kind: string }[] }>(await call("POST", "ws/assistant/ask", { question }, t.jordan.cookie));
+    for (const name of ["Jana Dvorak", "Oskar Lindholm", "Teresa Kowalska", "Rafael Moreno", "Birgit Halvorsen", "Yusuf Karaman", "Elena Petrova"]) expect([name, (await found(`Draft a note to ${name} about the review`)).findings?.map((f) => f.kind)]).toEqual([name, ["person's name"]]);
+    expect((await found("Summarise the quarterly review and the vendor assessment")).blocked).toBe(false); // stated by strangers never given access
+  });
+  it("BP-020: a scan reads only the places it asks for, and such a record cannot be written back", async () => {
+    const t = await team(); const me = { id: t.jordan.id, name: "Jordan Avery", role: "admin", tenantId: ACME, ip: "" };
+    await d.ws.tx(me, clock, (w) => w.insert("vendor-questionnaire", "VQ-1", { id: "VQ-1", contact: "Mira Solberg", answers: ["long"], portal: { email: "n@vendor.example", items: { q1: { comment: "long" } } } }));
+    const got: { id: string; data: Record<string, unknown>; version: number }[] = [];
+    await d.ws.tx(me, clock, (w) => w.scan<Record<string, unknown>>("vendor-questionnaire", {}, (b) => { got.push(...b); }, { order: "desc", only: ["contact", "portal.email", "portal.collaborators"] }));
+    expect(got).toHaveLength(1); expect(got[0]).toMatchObject({ id: "VQ-1", version: -1 }); expect(got[0].data).toMatchObject({ contact: "Mira Solberg", "portal.email": "n@vendor.example", "portal.collaborators": null }); for (const k of ["portal", "answers"]) expect(got[0].data).not.toHaveProperty([k]);
+    await expect(d.ws.tx(me, clock, (w) => w.update("vendor-questionnaire", "VQ-1", got[0].data, got[0].version))).rejects.toThrow();
+    // what a question reads: never a whole questionnaire
+    await turnAiOn(t); const seen: unknown[] = []; const tx = d.ws.tx.bind(d.ws);
+    d.ws.tx = ((a: never, n: number, work: (w: WsTx) => Promise<unknown>, o?: never) => tx(a, n, (w) => work({ ...w, scan: ((k: string, wh: never, fn: never, op?: { only?: readonly string[] }) => { if (k === "vendor-questionnaire") seen.push(op?.only); return w.scan(k, wh, fn, op); }) as WsTx["scan"] }), o)) as typeof d.ws.tx;
+    await call("POST", "ws/assistant/ask", { question: "What is open?" }, t.jordan.cookie);
+    expect(seen).toEqual([["contact", "portal.email", "portal.collaborators"]]);
   });
   it("masks values before sending (a name split over lines included), escapes records, and obeys the AI register", async () => {
     const t = await team(); await turnAiOn(t);
@@ -337,6 +409,21 @@ describe("reference review part 3: pause all agents and prefill (server)", () =>
     expect((await adata(t.jordan.cookie)).agents.find((a) => a.id === a1)?.status).toBe("Active");
     // an employee cannot pause all (no access to the module)
     expect((await call("POST", "ws/assistant/agents/pause-all", { reason: "Trying without access here" }, t.priya.cookie)).status).toBe(403);
+  });
+  it("BP-028: masks a suspended member's name in what is sent to the model: a form, a question and an agent run", async () => {
+    const t = await team(); await turnAiOn(t); const text = "Service owner: Priya Nair";
+    expect((await call("POST", `ws/members/${t.priya.id}/suspend`, { reason: "Unusual sign-ins are being checked" }, t.jordan.cookie)).status).toBe(200);
+    const n0 = asked.length;
+    expect(body<{ blocked: boolean }>(await call("POST", "ws/assistant/prefill", { form: "vendor", text }, t.jordan.cookie)).blocked).toBe(true);
+    expect(body<{ blocked: boolean }>(await call("POST", "ws/assistant/ask", { question: `Who replaces ${text}?` }, t.jordan.cookie)).blocked).toBe(true);
+    await call("POST", "ws/risks", { title: "Laptop of Priya Nair without encryption", ownerId: t.owen.id, l: 4, i: 4, rl: 4, ri: 4 }, t.jordan.cookie);
+    const ag = body<{ id: string }>(await call("POST", "ws/assistant/agents", { name: "Risk nudger", trigger: "Risk updated", runsAs: "Read-only" }, t.jordan.cookie));
+    await four(t.casey.cookie, pending((await adata(t.jordan.cookie)).approvals, "assistant.agent.enable").id, "approve");
+    await call("POST", "ws/assistant/mcp/workspace-read/toggle", {}, t.jordan.cookie);
+    await four(t.casey.cookie, pending((await adata(t.jordan.cookie)).approvals, "assistant.mcp.grant").id, "approve");
+    expect((await call("POST", `ws/assistant/agents/${ag.id}/run`, {}, t.jordan.cookie)).status).toBe(200);
+    expect((await adata(t.jordan.cookie)).runs[0]).toMatchObject({ decision: "Blocked" });
+    expect(asked.length).toBe(n0);
   });
   it("fills a form from a document's text through the PII blocker, keeps only values that fit the fields, and logs no values", async () => {
     const t = await team();

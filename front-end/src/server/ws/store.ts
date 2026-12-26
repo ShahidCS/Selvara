@@ -55,7 +55,7 @@ export interface NewWsApproval { kind: string; title: string; subject: string; p
 /** A change that cannot be made as asked (stale copy, taken id, request decided meanwhile). Becomes a 409 with this message. */
 export class WsConflict extends PassThrough {}
 /** A rule refused the change. Becomes a 403 (or `status`) with the rule's own message, exactly as the browser explains it. */
-export class WsRefused extends PassThrough { constructor(msg: string, public status = 403) { super(msg); } }
+export class WsRefused extends PassThrough { /** The whole answer, when it carries more than the message (decisionGate.ts) */ answer?: { status: number; body?: unknown }; constructor(msg: string, public status = 403) { super(msg); } }
 /** Paging: a targeted read matched more records than it may return. It is never cut short (a check that saw only part of the records could
  *  pass when it must not): the unit of work is refused and rolled back (503) and one line is logged for the operator (`ws.read.too_large`,
  *  the operation, the kind and the limit; never a value). */
@@ -75,7 +75,9 @@ export const SCAN_BATCH = 500; export const SCAN_MAX = 20_000;
 export const MANY_CHUNK = 500;
 export interface FindOptions { /** default FIND_MAX */ limit?: number; /** by (created, id): oldest first (default) or newest first */ order?: "asc" | "desc" }
 export interface ScanOptions { /** records a statement, default SCAN_BATCH */ batch?: number; /** default SCAN_MAX */ max?: number; order?: "asc" | "desc";
-  /** Paging phase 1b: start after this record (its created time and id, `cursorOf`), for work that continues in a later request */ after?: ScanCursor | null }
+  /** Paging phase 1b: start after this record (its created time and id, `cursorOf`), for work that continues in a later request */ after?: ScanCursor | null;
+  /** BP-020: read only these places of each record ("portal.email"), from the database already cut to them, as `data` keyed by the place (null
+   *  when missing). Such a record is not the whole one: its version is -1, so a write with it is refused. Newest first only. */ only?: readonly string[] }
 /** Where a scan stopped: a record's created time (ms) and id. */
 export interface ScanCursor { createdMs: number; id: string }
 /** The cursor of a record a read returned (its server stamps' created time and its id). */
@@ -114,7 +116,7 @@ const READ_ONLY = "This unit of work is read-only: nothing can be written in it.
 /** A read-only unit of work: every write is refused here, before the database (which refuses it too: `read only`). */
 const readOnlyTx = (t: WsTx): WsTx => {
   const no = (): never => { throw new Error(READ_ONLY); };
-  return { ...t, insert: no, update: no, remove: no, next: no, audit: no, request: no, vote: no, setApproval: no, notify: no };
+  return { ...t, insert: no, update: no, remove: no, next: no, audit: no, request: no, vote: no, setApproval: no, forbidApprover: no, notify: no };
 };
 const clampInt = (v: unknown, lo: number, hi: number, dflt: number) => { const n = Number(v); return Number.isFinite(n) ? Math.max(lo, Math.min(hi, Math.floor(n))) : dflt; };
 
@@ -171,6 +173,8 @@ export interface WsTx {
   pendingApprovals(kinds: string[] | null, expired: boolean, limit: number): Promise<ApprovalRow[]>;
   vote(id: string, reason: string): Promise<void>;
   setApproval(id: string, status: ApprovalStatus, reason?: string): Promise<void>;
+  /** BP-027: adds a person to those who may never decide a pending request (the vote guard of 0003 reads the same list). Nobody is ever taken off it. */
+  forbidApprover(id: string, userId: string): Promise<void>;
   /** An in-app notice for one person, about this company (phase 4a: it shows in their feed while they work in it), with the internal page
    *  of its record when there is one ("/ws/work/ER-3"). Sent only once the change has committed; the same text to the same person once. */
   notify(userId: string, text: string, link?: string): Promise<void>;
@@ -218,6 +222,9 @@ const SEL = `select w.id, w.data, w.version, w.created_ms, w.created_by, w.creat
 const recOf = <R,>(x: Record<string, unknown>): Rec<R> => ({ id: String(x.id), data: x.data as R, version: Number(x.version), stamps: {
   createdAt: isoOf(x.created_ms), createdBy: x.created_by == null ? null : String(x.created_by), createdByName: x.created_name == null ? null : String(x.created_name),
   updatedAt: isoOf(x.updated_ms), updatedBy: x.updated_by == null ? null : String(x.updated_by), updatedByName: x.updated_name == null ? null : String(x.updated_name), backfilled: x.created_backfilled === true } });
+/** ScanOptions.only: the stand-in's cut, as the database's. */
+const cutTo = (only: readonly string[], data: unknown) => Object.fromEntries(only.map((p) => [p, p.split(".").reduce<unknown>((v, k) => (v && typeof v === "object" ? (v as Record<string, unknown>)[k] : undefined), data) ?? null]));
+const cutRec = <R,>(r: Rec<R>, data: unknown = r.data): Rec<R> => ({ ...r, data: data as R, version: -1 });
 const checkKind = (k: string) => { if (!KIND_RE.test(k)) throw new Error("bad kind"); };
 
 export class PgWsStore implements WsStore {
@@ -278,12 +285,18 @@ export class PgWsStore implements WsStore {
             return Number(r[0]?.n ?? 0);
           },
           async scan<R>(kind: string, where: Where, fn: ScanFn<R>, opts: ScanOptions = {}) {
-            checkKind(kind); const c = compileWhere(kind, where, 6);
+            checkKind(kind); if (opts.only && opts.order !== "desc") throw new Error("scan: only reads newest first");
+            const c = compileWhere(kind, where, opts.only ? 7 : 6);
             const batch = clampInt(opts.batch, 1, 1000, SCAN_BATCH); const max = clampInt(opts.max, 1, 1_000_000, SCAN_MAX);
             let seen = 0; let after: [string, string] | null = cursorArgs(opts.after);
             for (;;) {
-              const ask = Math.min(batch, max - seen + 1); const args = [actor.tenantId, kind, ask, after?.[0] ?? null, after?.[1] ?? null, ...c.args];
-              const r = opts.order === "desc"
+              const ask = Math.min(batch, max - seen + 1); const args = [actor.tenantId, kind, ask, after?.[0] ?? null, after?.[1] ?? null, ...(opts.only ? [opts.only] : []), ...c.args];
+              const r = opts.only
+                ? await q.query(`select r.id, (select jsonb_object_agg(p, r.data #> string_to_array(p, '.')) from unnest($6::text[]) p) as data, r.version, r.created_ms, r.created_by,
+                      r.created_backfilled, r.updated_ms, r.updated_by, r.created_name, r.updated_name from (${SEL} where w.tenant_id = $1 and w.kind = $2 and w.deleted_ms is null
+                    and ($4::bigint is null or w.created_ms < $4 or (w.created_ms = $4 and w.id collate "C" < $5::text))${c.sql} order by w.created_ms desc, w.id collate "C" desc limit $3) r
+                    order by r.created_ms desc, r.id collate "C" desc`, args)
+                : opts.order === "desc"
                 ? await q.query(`${SEL} where w.tenant_id = $1 and w.kind = $2 and w.deleted_ms is null
                     and ($4::bigint is null or w.created_ms < $4 or (w.created_ms = $4 and w.id collate "C" < $5::text))${c.sql} order by w.created_ms desc, w.id collate "C" desc limit $3`, args)
                 : await q.query(`${SEL} where w.tenant_id = $1 and w.kind = $2 and w.deleted_ms is null
@@ -292,7 +305,7 @@ export class PgWsStore implements WsStore {
               if (!r.length) return seen;
               seen += r.length; const last = r[r.length - 1]; after = [String(last.created_ms), String(last.id)];
               track.list(kind, r.map((x) => String(x.id)));
-              if ((await fn(r.map((x) => recOf<R>(x)))) === false || r.length < ask) return seen;
+              if ((await fn(r.map((x) => (opts.only ? cutRec(recOf<R>(x)) : recOf<R>(x))))) === false || r.length < ask) return seen;
             }
           },
           async page<R>(kind: string, where: Where, opts: PageOptions = {}) {
@@ -383,6 +396,7 @@ export class PgWsStore implements WsStore {
             catch (e) { if (e instanceof UpstreamError && e.code === "42501") throw new WsRefused("Segregation of duties: you cannot approve this request."); throw e; } // the database's own guard (0003)
           },
           async setApproval(id, status, reason) { await q.query("update approvals set status = $2, decided_reason = coalesce($3, decided_reason) where id = $1", [id, status, reason ?? null]); },
+          async forbidApprover(id, userId) { if (isUuid(userId)) await q.query("update approvals set forbid = array_append(forbid, $2::uuid) where id = $1 and status = 'Pending' and not ($2::uuid = any (forbid))", [id, userId]); },
           async notify(userId, text, link) { if (isUuid(userId) && !notices.some((n) => n.userId === userId && n.text === text)) notices.push({ userId, text, link: noticeLink(link) }); }, // sent only once the change has committed
           async auditPage(before, limit) {
             const r = await q.query(`select chain_n, at_ms, actor, action, target, cat, hash, prev_hash, hash_v, pii_hash, redacted_ms, on_behalf_of from audit_log where tenant_id = $1 and chain_n is not null
@@ -484,7 +498,8 @@ export class MemoryWsStore implements WsStore {
       async exists(kind, where) { checkKind(kind); const c = compileWhere(kind, where, 3); return matching(kind, c.test).length > 0; },
       async count(kind, where = {}) { checkKind(kind); const c = compileWhere(kind, where, 3); return matching(kind, c.test).length; },
       async scan<R>(kind: string, where: Where, fn: ScanFn<R>, opts: ScanOptions = {}) {
-        checkKind(kind); const c = compileWhere(kind, where, 6);
+        checkKind(kind); if (opts.only && opts.order !== "desc") throw new Error("scan: only reads newest first");
+        const c = compileWhere(kind, where, 6);
         const batch = clampInt(opts.batch, 1, 1000, SCAN_BATCH); const max = clampInt(opts.max, 1, 1_000_000, SCAN_MAX);
         const from = cursorArgs(opts.after); let seen = 0; let after: { created: number; id: string } | null = from ? { created: Number(from[0]), id: from[1] } : null; const desc = opts.order === "desc";
         for (;;) { // as the database: each batch is read anew after the last one's (created, id), so changes made by `fn` are seen as there
@@ -495,7 +510,7 @@ export class MemoryWsStore implements WsStore {
           if (seen + page.length > max) throw new WsTooLarge("scan", kind, max);
           if (!page.length) return seen;
           seen += page.length; after = page[page.length - 1];
-          const out: Rec<R>[] = []; for (const r of page) out.push(await recOfRow<R>(r));
+          const out: Rec<R>[] = []; for (const r of page) { const x = await recOfRow<R>(r); out.push(opts.only ? cutRec(x, cutTo(opts.only, x.data)) : x); }
           track.list(kind, out.map((r) => r.id));
           if ((await fn(out)) === false || page.length < ask) return seen;
         }
@@ -563,6 +578,7 @@ export class MemoryWsStore implements WsStore {
         r.votes.push({ by: actor.id, byName: await person(actor.id), at: now, reason });
       },
       async setApproval(id, status, reason) { const r = st.requests.find((x) => x.id === id)!; r.status = status; if (reason) r.decidedReason = reason; },
+      async forbidApprover(id, userId) { const r = st.requests.find((x) => x.id === id)!; if (r.status !== "Pending" || r.forbid.includes(userId)) return; r.forbid = [...r.forbid, userId]; r.forbidIds = r.forbid; },
       async notify(userId, text, link) { if (!pending2.some((n) => n.userId === userId && n.text === text)) pending2.push({ userId, text, link: noticeLink(link) }); },
       async auditPage(before, limit) { return memoryLog().filter((x) => before == null || x.chainN < before).reverse().slice(0, limit); },
       async auditPeriod(fromMs, toMs, before, limit) { return memoryLog().filter((x) => x.at >= fromMs && x.at < toMs && (before == null || x.chainN < before)).reverse().slice(0, Math.min(500, Math.max(1, limit))); },
@@ -607,6 +623,10 @@ const withoutVersion = (data: object): object => {
   if (!data || typeof data !== "object" || Array.isArray(data) || (!("_v" in data) && !("_stamps" in data))) return data;
   const { _v, _stamps, ...rest } = data as Record<string, unknown>; void _v; void _stamps; return rest;
 };
+/** BP-037: kinds written once and never changed or removed by the server (the database refuses it too, 0049). Only the retention purge, a
+ *  company's deletion and a person's erasure touch them, inside the database. */
+const APPEND_ONLY = new Set(["trust-nda-acceptance"]);
+const writable = (kind: string) => { if (APPEND_ONLY.has(kind)) throw new WsRefused("This record is kept as it was written and cannot be changed.", 403); };
 export function versioned(t: WsTx): WsTx {
   const check = (id: string, version: number) => {
     const ex = t.actor.expect; if (!ex || ex.done || ex.id !== id) return;
@@ -627,7 +647,7 @@ export function versioned(t: WsTx): WsTx {
     exists: (kind, where) => t.exists(kind, where),
     count: (kind, where) => t.count(kind, where),
     insert: (kind, id, data) => t.insert(kind, id, withoutVersion(data)),
-    update: (kind, id, data, version) => { check(id, version); return t.update(kind, id, withoutVersion(data), version); },
-    remove: (kind, id, version) => { check(id, version); return t.remove(kind, id, version); },
+    update: (kind, id, data, version) => { writable(kind); check(id, version); return t.update(kind, id, withoutVersion(data), version); },
+    remove: (kind, id, version) => { writable(kind); check(id, version); return t.remove(kind, id, version); },
   };
 }

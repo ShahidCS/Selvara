@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { COOKIE, handle, type Req, type Res } from "@/server/core";
+import { COOKIE, type Req, type Res } from "@/server/core";
+import { handle } from "./confirmedHandle";
 import { MemoryAuth, MemoryStore } from "@/server/memory";
 import { MemoryDirectory } from "@/server/directory";
 import { MemoryPlatform } from "@/server/platform";
@@ -222,6 +223,18 @@ describe("SCIM Users (/api/scim/v2)", () => {
     expect(await auth.signInWithPassword("blake@acme-sso.example", PW)).toBeNull();
     expect((await store.profileById(id))?.status).toBe("Active");
   });
+  it("BP-028: never ends a suspension: creating or reactivating the person is refused; a deactivation still offboards them", async () => {
+    const { jordan, token } = await ready(); const SUSPENDED = "This person's membership is suspended in Selvara. A company admin resumes them there first.";
+    const u = body<{ id: string }>(await scim("POST", "Users", token, newUser("avery@acme-sso.example")));
+    const riley = await member("riley@acme-sso.example", "employee", "Riley Fox");
+    for (const id of [u.id, riley.id]) expect((await call("POST", `ws/members/${id}/suspend`, { reason: "Unusual sign-ins are being checked" }, jordan.cookie)).status).toBe(200);
+    const again = await scim("POST", "Users", token, newUser("riley@acme-sso.example")); expect([again.status, detail(again)]).toEqual([409, SUSPENDED]);
+    expect((await scim("PATCH", `Users/${u.id}`, token, deactivateOkta)).status).toBe(200); expect(await memberOf(u.id)).toMatchObject({ status: "Removed" });
+    // held or removed before the suspension, then sent as active again
+    dir.memberships.find((m) => m.userId === u.id)!.status = "Suspended";
+    const on = await scim("PATCH", `Users/${u.id}`, token, { schemas: [SCIM_PATCH], Operations: [{ op: "Replace", path: "active", value: "True" }] });
+    expect([on.status, detail(on)]).toEqual([409, SUSPENDED]); expect(await memberOf(u.id)).toMatchObject({ status: "Suspended" });
+  });
   it("deactivates (Okta) as offboarding, reactivates (Entra) as Member, and deletes", async () => {
     const { jordan, token } = await ready();
     const u = body<{ id: string }>(await scim("POST", "Users", token, newUser("avery@acme-sso.example")));
@@ -247,6 +260,10 @@ describe("SCIM Users (/api/scim/v2)", () => {
     await scim("PATCH", `Users/${c.id}`, token, deactivateOkta); // sent again: still one held change
     const h = (await data(jordan.cookie)).held; expect(h).toHaveLength(1);
     expect((await call("POST", `ws/scim-held/${h[0].id}/apply`, {}, casey.cookie)).status).toBe(403); // not about yourself
+    // BP-029: applying a held removal needs a fresh confirmation (a session without a valid one is refused, and nobody is removed)
+    const unconfirmed = await call("POST", `ws/scim-held/${h[0].id}/apply`, { stepUp: "not-a-confirmation" }, riley.cookie);
+    expect(unconfirmed.status).toBe(403); expect(body<{ code: string }>(unconfirmed).code).toBe("STEP_UP_REQUIRED");
+    expect(await memberOf(casey.id)).toMatchObject({ status: "Active" }); expect((await data(jordan.cookie)).held).toHaveLength(1);
     expect((await call("POST", `ws/scim-held/${h[0].id}/apply`, {}, riley.cookie)).status).toBe(200);
     expect(await memberOf(casey.id)).toMatchObject({ status: "Removed" });
     // a burst: more than scim.bulkHold deactivations in ten minutes are held
@@ -414,6 +431,20 @@ describe("SCIM Groups and role mapping (/api/scim/v2/Groups)", () => {
     expect((await memberOf(a))?.status).not.toBe("Active");
     expect((await scim("PATCH", `Users/${a}`, token, { schemas: [SCIM_PATCH], Operations: [{ op: "Replace", path: "active", value: "True" }] })).status).toBe(200);
     expect(await roleOf(a)).toBe("analyst");
+  });
+  it("BP-028: a group left during a suspension takes its role away when the person is resumed, directly or through a second admin", async () => {
+    const { jordan, casey, token } = await ready(); const why = { reason: "Unusual sign-ins are being checked" };
+    for (const role of ["analyst", "owner"]) {
+      const a = body<{ id: string }>(await scim("POST", "Users", token, newUser(`${role}.stone@acme-sso.example`))).id;
+      const g = body<{ id: string }>(await scim("POST", "Groups", token, groupBody(`Group ${role}`, [a]))).id;
+      await mapGroup(jordan.cookie, casey.cookie, g, role); expect(await roleOf(a)).toBe(role);
+      expect((await call("POST", `ws/members/${a}/suspend`, why, jordan.cookie)).status).toBe(200);
+      await scim("PATCH", `Groups/${g}`, token, { schemas: [SCIM_PATCH], Operations: [{ op: "remove", path: "members" }] });
+      expect(await memberOf(a)).toMatchObject({ role, status: "Suspended" });
+      const r = await call("POST", `ws/members/${a}/resume`, why, jordan.cookie);
+      if (role === "owner") { expect(r.status).toBe(202); expect((await call("POST", `team/approvals/${body<{ id: string }>(r).id}/approve`, why, casey.cookie)).status).toBeLessThan(300); }
+      expect(await memberOf(a)).toMatchObject({ role: "employee", status: "Active" });
+    }
   });
   it("gives a mapping's duties: one that decides nothing at once, a deciding one through a held change and a second admin", async () => {
     const { jordan, casey, token } = await ready();

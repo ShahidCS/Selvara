@@ -1,7 +1,7 @@
 import type { TourVariant } from "../types";
 
 /* Tour variants for the `contribute` role group, by module. A module left out here shows the general tour to this group.
-   The group is the Risk Analyst (`analyst`: overview, me, work, risk, issues, controls, evidence) and the Member (`employee`: overview, me,
+   The group is the Risk Analyst (`analyst`: overview, me, work, risk, issues, controls, evidence, vendors) and the Member (`employee`: overview, me,
    work, policies, access, questionnaires). Overview and My Work speak to both; the other modules are opened by one of the two roles only.
    Steps whose element is missing for a role (the focus card, the calendar, a tab a role is not offered) are skipped by the engine. */
 export const VARIANTS: Record<string, TourVariant> = {
@@ -11,7 +11,7 @@ export const VARIANTS: Record<string, TourVariant> = {
       { target: "main#content h1", title: "Your posture at a glance", body: "This page sums up your company's frameworks, controls, risks, issues, audits and vendor reviews. For a module your role does not open you see figures only, never titles, owners or text." },
       { target: "main#content .kpi-strip", title: "Headline figures", body: "Compliance, open risks, failing controls, open issues, audits and vendor reviews due, for the whole company. A risk is above the risk appetite (watch level) when its current score is 11 or more." },
       { target: '[data-tour="overview-panels"]', title: "Risk and readiness", body: "Open risks, issues by severity and the frameworks with the lowest readiness first, each with its compliance band shown as an icon and a name. The open-risk trend is drawn once daily figures exist." },
-      { target: '[data-tour="overview-attention"]', title: "What needs attention", body: "Risk Analysts see overdue issues here; click one to open it. Where your role does not open a module, such as Third parties, Audits or, for Members, Issues, you see only a count and a note saying so." },
+      { target: '[data-tour="overview-attention"]', title: "What needs attention", body: "Risk Analysts see overdue issues and vendor reviews here; click one to open it. Where your role does not open a module, such as Audits or, for Members, Issues and Third parties, you see only a count and a note saying so." },
       { target: '[data-tour="overview-focus"]', title: "Most urgent", body: "The oldest overdue High or Critical issue, picked by fixed rules. Audits are not considered, because your role does not open Audits. Open the issue from here." },
       { target: '[data-tour="overview-brief"]', title: "Posture brief", body: "One sentence on your posture, its main causes and up to three next steps, computed from the controls, issues and risks you can open. Nothing changes until you act." },
       { target: '[data-tour="overview-calendar"]', title: "Compliance calendar", body: "Policy reviews due in the next six months. Overdue reviews sit at today and are marked overdue. Click a marker to open the policy. Audits and vendor reassessments show only for roles that open them." },
@@ -49,6 +49,16 @@ export const VARIANTS: Record<string, TourVariant> = {
       { title: "Submit for approval", body: "Submit a draft risk once at least one control is mapped. A Company Admin who did not last edit or submit it approves it or requests changes. You do not approve risks." },
       { title: "Acceptance", body: "You record an acceptance only for a residual of 10 or less, with a rationale, for up to 12 months, and never for a risk you own, last edited or submitted. 11 to 15 is for an owner or Company Admin; above 15 needs Board evidence." },
       { title: "Owners and records", body: "Members who own a treatment action update it from My Work. Scores, acceptances and snapshots are records for your risk process; qualified risk staff must review them." },
+    ],
+  },
+  vendors: {
+    version: 1,
+    steps: [
+      { target: "main#content h1", title: "Third parties to assess", body: "The vendors your company relies on, with their tier, risk score and next review. As a Risk Analyst you assess them; a Company Admin or owner takes the decisions." },
+      { target: '[data-tour="vendors-tiers"]', title: "Tiers and reviews", body: "The tier sets how often a vendor is reassessed. Click a tier to filter; each card counts overdue reviews." },
+      { target: '[data-tour="vendors-table"]', title: "Open a vendor", body: "Click a row to open the vendor. You can send its security questionnaire, flag findings and record a reassessment." },
+      { title: "What you do not decide", body: "Approving, blocking or reopening the gate, waivers, tier changes and closing findings are for Company Admins and owners. Whoever records an assessment never approves that vendor's gate." },
+      { title: "Good to know", body: "A vendor becomes Active only once its gate is approved. Risk scores and outcomes are your assessments: qualified risk staff must review them." },
     ],
   },
   issues: {
@@ -115,7 +125,7 @@ export const VARIANTS: Record<string, TourVariant> = {
       { target: '[data-tour="questionnaires-import"]', title: "Import a questionnaire", body: "Import questionnaire adds one a customer sent you. Open it and use Answer next 10 to draft answers from your library, each with its source." },
       { target: '#qBody .dt:has([aria-label="Questionnaires status"])', title: "Questionnaires in flight", body: "Submit for review opens once every question is answered or N/A with a note, and every mandatory question has a real answer. An admin or owner who did not work on it approves sending it. You can withdraw your request meanwhile." },
       { target: '[data-tour="questionnaires-add-answer"]', title: "Add an answer", body: "Add answer puts a reusable question and answer into the library." },
-      { target: '#qBody .dt:has([aria-label="Answer library status"])', title: "Answer library", body: "Click an answer to open it and Edit it. Verifying publishes it to your Trust Center, so an admin or owner who did not write or edit it verifies. Your edit unverifies a verified answer." },
+      { target: '#qBody .dt:has([aria-label="Answer library status"])', title: "Answer library", body: "Click an answer to open it and Edit it. An admin or owner who did not write or edit it verifies it; making it public is their separate request. Your edit unverifies a verified answer." },
       { target: '[data-tour="questionnaires-upload"]', title: "Upload a document", body: "Add the policies and reports you quote from to the knowledge base. In the demonstration this only shows a message; in production each file is checked before it is stored." },
       { target: '[data-tour="questionnaires-views"]', title: "Three views", body: "Switch between In flight, Answer library and Knowledge base, the documents you quote from." },
     ],

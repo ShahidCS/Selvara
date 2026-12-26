@@ -8,11 +8,12 @@
      owns with open signals is one when their role cannot open AI governance ("ai-signal", GAP-045); there and for issues and treatment
      actions in a module the role cannot open, the task carries `own` and `owned` holds what the owner path from My Work needs (production
      and, since the owner decision of 2026-12-06, the demonstration).
+     BP-025: a vendor whose reassessment is overdue is one for the company admins and for whoever requested it ("vendor-review").
    - Policies to acknowledge: a separate count.
    - Badge: open tasks + policies to acknowledge.
    My tasks lists every open task, sorted by due date, overdue first (then those with no date). */
 
-export type ActionKind = "issue" | "action" | "risk-review" | "risk-followup" | "approval" | "access-request" | "policy-approve" | "policy-publish" | "policy-review" | "evidence-request" | "evidence-review" | "ai-signal";
+export type ActionKind = "issue" | "action" | "risk-review" | "risk-followup" | "approval" | "access-request" | "policy-approve" | "policy-publish" | "policy-review" | "evidence-request" | "evidence-review" | "ai-signal" | "vendor-review";
 export interface ActionItem {
   id: string; kind: ActionKind; title: string; detail: string;
   /** the page that opens it (null: the person's role does not open that module) */ path: string | null;
@@ -42,7 +43,7 @@ export interface Actionable { tasks: ActionItem[]; acks: AckItem[]; counts: Acti
 
 export const KIND_LABEL: Record<ActionKind, string> = {
   issue: "Issue", action: "Treatment action", "risk-review": "Risk review", "risk-followup": "Risk", approval: "Approval", "access-request": "Access request",
-  "policy-approve": "Policy approval", "policy-publish": "Policy to publish", "policy-review": "Policy review", "evidence-request": "Evidence request", "evidence-review": "Evidence review", "ai-signal": "AI signals",
+  "policy-approve": "Policy approval", "policy-publish": "Policy to publish", "policy-review": "Policy review", "evidence-request": "Evidence request", "evidence-review": "Evidence review", "ai-signal": "AI signals", "vendor-review": "Vendor review",
 };
 const addDays = (day: string, n: number) => new Date(Date.parse(day + "T00:00:00Z") + n * 86_400_000).toISOString().slice(0, 10);
 export const isOverdue = (t: { due: string | null }, today: string) => !!t.due && t.due < today;

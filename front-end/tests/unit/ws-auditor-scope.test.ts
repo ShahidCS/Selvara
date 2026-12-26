@@ -9,6 +9,7 @@ import { MemoryFileStore } from "@/server/ws/files";
 import type { Deps } from "@/server/types";
 import { totpAt } from "@/lib/totp";
 import { onePagePdf } from "./pdfFixture";
+import { acceptStored } from "./evidenceFixtures";
 
 /* Security fix F1-01: an external auditor sees only what is shared with their engagements (the engagement's framework and the controls,
    evidence and policies management lists on it), only while their access is live. Everything else does not exist for them (404).
@@ -79,6 +80,7 @@ describe("auditor scope (F1-01)", () => {
     expect(body<Fw>(await call("GET", "ws/data/frameworks", {}, mo.cookie)).library).toEqual([]);
     // with live access: ISO 27001 and the shared items only
     expect((await call("POST", `ws/audits/${s.aud}/auditor-access`, { auditorId: mo.id, until: day(30) }, jordan.cookie)).status).toBe(200);
+    acceptStored(d.ws, s.ev1); // BP-013
     expect((await share(s.aud, "evidence", s.ev1, jordan.cookie)).status).toBe(200);
     expect((await share(s.aud, "policies", s.p1, jordan.cookie)).status).toBe(200);
     expect(store.notices.some((n) => n.userId === mo.id && n.text.includes(`shared ${s.ev1}`))).toBe(true); // told once access is live
@@ -103,6 +105,7 @@ describe("auditor scope (F1-01)", () => {
   it("out-of-scope details, actions and files answer 404 before anything else; in-scope ones stay read-only", async () => {
     const s = await setup(); const { jordan, mo } = s;
     await call("POST", `ws/audits/${s.aud}/auditor-access`, { auditorId: mo.id, until: day(30) }, jordan.cookie);
+    acceptStored(d.ws, s.ev1);
     await share(s.aud, "controls", "GOV-1", jordan.cookie); await share(s.aud, "evidence", s.ev1, jordan.cookie); await share(s.aud, "policies", s.p1, jordan.cookie);
     const out: [string, string, Record<string, unknown>?][] = [
       ["POST", "ws/controls/IAM-1/attestation", { note: "x" }], ["POST", "ws/controls/IAM-1/exceptions/EX-1", { decision: "withdraw" }], ["POST", `ws/tests/${s.t2}/run`],
@@ -174,10 +177,11 @@ describe("auditor scope (F1-01)", () => {
   it("an auditor gets no member list or member ids; names on shared records stay", async () => {
     const s = await setup(); const { jordan, ana, mo } = s;
     await call("POST", `ws/audits/${s.aud}/auditor-access`, { auditorId: mo.id, until: day(30) }, jordan.cookie);
-    await share(s.aud, "controls", "GOV-1", jordan.cookie); await share(s.aud, "evidence", s.ev1, jordan.cookie); await share(s.aud, "policies", s.p1, jordan.cookie);
+    await share(s.aud, "controls", "GOV-1", jordan.cookie); await share(s.aud, "policies", s.p1, jordan.cookie);
     await call("POST", "ws/controls/GOV-1/attestation", { note: "Reviewed the board minutes" }, jordan.cookie);
     const owen = await member("owen@acme.example", "owner", "Owen Hart");
-    expect((await call("POST", `ws/evidence/${s.ev1}/review`, { decision: "Accepted" }, owen.cookie)).status).toBe(200);
+    expect((await call("POST", `ws/evidence/${s.ev1}/review`, { decision: "Accepted", unscannedAck: true }, owen.cookie)).status).toBe(200);
+    expect((await share(s.aud, "evidence", s.ev1, jordan.cookie)).status).toBe(200); // BP-013: once it is accepted
     await call("POST", "ws/frameworks/iso27001/requirements/A.5.2/na", { reason: "Not relevant to this company at all" }, jordan.cookie);
     expect(body<unknown[]>(await call("GET", "ws/members", {}, mo.cookie))).toEqual([]);
     expect(body<unknown[]>(await call("GET", "ws/members", {}, ana.cookie)).length).toBe(5); // other roles keep the pickers

@@ -3,6 +3,7 @@ import { useApp, useData, useModState } from "@/lib/store";
 import { useLayer } from "@/hooks/useLayer";
 import { wsLog } from "@/lib/audit";
 import { logSafeUrl } from "@/lib/security";
+import { scheduleLabel, TEST_AGE_NOTE } from "@/lib/customTests";
 import * as svc from "@/features/api/services/api";
 import { ApprovalsPanel, attempt } from "@/components/kit/sodKit";
 import { useGo, useRoute } from "@/lib/route";
@@ -47,7 +48,7 @@ function ApiTabs() {
     return "Webhook deleted";
   } });
   const testRun = (id: string) => attempt(L, async () => { const x = await svc.runTest(id); if (!x) return fail("Test not found"); wsLog("customtest.run", x.name + ": " + x.result, "Control"); L.toast(x.name + " → " + x.result); });
-  const testDelete = (id: string) => askReason(L, { title: "Delete custom test?", label: "", intro: "The test stops running on its schedule.", confirm: "Delete test", danger: true, run: async () => {
+  const testDelete = (id: string) => askReason(L, { title: "Delete custom test?", label: "", intro: "The test and its result are removed. Events for its target are still recorded.", confirm: "Delete test", danger: true, run: async () => {
     const x = await svc.deleteTest(id);
     if (!API_ON) { if (!x) throw new Error("Test not found"); wsLog("customtest.deleted", x.name, "Control"); }
     return "Custom test deleted";
@@ -89,7 +90,7 @@ function ApiTabs() {
   const testCols: DTColumn<Test>[] = [
     { key: "name", header: "Custom test", value: (x) => x.name, locked: true, render: (x) => <span className="strong">{x.name}</span> },
     { key: "target", header: "Target", value: (x) => x.target, render: (x) => x.target },
-    { key: "sched", header: "Schedule", value: (x) => x.schedule, render: (x) => <span style={{ color: "var(--muted)" }}>{x.schedule}</span> },
+    { key: "sched", header: "Schedule", value: (x) => scheduleLabel(x.schedule), render: (x) => <span style={{ color: "var(--muted)" }}>{scheduleLabel(x.schedule)}</span> },
     { key: "last", header: "Last run", value: (x) => x.last, render: (x) => <span style={{ color: "var(--muted)" }}>{x.last}</span> },
     { key: "result", header: "Result", value: (x) => x.result, render: (x) => <StatusChip s={x.result} /> },
     { key: "act", header: "Actions", align: "end", locked: true, render: (x) => (manage ? (
@@ -134,7 +135,10 @@ function ApiTabs() {
                 tabs={["Active", "Paused", "Pending approval", "Not approved"].map((st) => ({ key: st, label: st, match: (w: Hook) => w.status === st }))} />
             ) : <Empty icon="ext" title="No webhooks">Add an endpoint to receive signed events.</Empty>
           ) : tab === "Tests" ? (
-            <DataTable<Test> id="custom-tests" label="Custom tests" rows={svc.API.tests} rowKey={(x) => x.id} columns={testCols} searchText={(x) => `${x.name} ${x.target}`} />
+            <>
+              <div style={{ padding: "10px 12px", fontSize: "var(--type-caption-size)", color: "var(--muted)" }}>{TEST_AGE_NOTE}</div>
+              <DataTable<Test> id="custom-tests" label="Custom tests" rows={svc.API.tests} rowKey={(x) => x.id} columns={testCols} searchText={(x) => `${x.name} ${x.target}`} />
+            </>
           ) : (
             <>
               <div style={{ padding: "10px 12px", fontSize: "var(--type-caption-size)", color: "var(--muted)" }}>{API_ON ? <>Events your systems pushed to Selvara (<code>POST /api/v1/events</code> with a read/write key) and deliveries to your webhooks, newest first:</> : "Push API: private resources can be pushed to Selvara over the event stream for custom tests. Recent deliveries:"}</div>

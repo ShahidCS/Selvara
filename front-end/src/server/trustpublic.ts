@@ -1,7 +1,7 @@
 /* Server-only. The anonymous public Trust Center (production programme group 8b; inventory group 4, section 4 and group 8, E12-E15), at
    /trust/<company code>. Off until a company turns it on (a second admin or owner approves, server/ws/trust.ts). What anyone sees is the same
    page members see, built from the company's own records and only the sections the company publishes (a hidden section is not sent at
-   all): its name, verified answers, approved sub-processors, control status by domain (off unless a second admin approved showing it),
+   all): its name, public answers, approved sub-processors, control status by domain (off unless a second admin approved showing it),
    recent publications and documents. Public documents are listed and open for anyone; documents under NDA are only counted, and named
    only to a verified visitor they were granted to (as a viewer of their company's account), who opens them after accepting the NDA
    themselves (security fix F1-02).
@@ -9,7 +9,7 @@
      (server/visitor.ts). Without email set up, the page is read-only and says so. A wrong code tried against the live code is recorded in the
      company's log (trust.visitor.code_failed, attempt n of 5; owner decision 2026-12-05, as the vendor portal), never the code itself.
    - Requests: for "Documents under NDA" with a reason (the approver chooses which to grant), 3 an hour per address, one pending at a time, 200 pending at most; a blocked domain may ask, but its requests cannot be
-     approved. Questions to the chatbot: 20 an hour per network address, answered only from verified answers. Paging phase 1b: the limits
+     approved. Questions to the chatbot: 20 an hour per network address, answered only from public answers. Paging phase 1b: the limits
      count the requests by address, status and time (targeted reads), never in a list cut at 5,000 (trust requests are never pruned).
    - Subscriptions: verified addresses only; each update email carries a one-click unsubscribe link (the subscription is found by its token).
      A new public document is emailed to every subscriber after its publication was approved and committed (paging phase 1b: in batches,
@@ -26,11 +26,10 @@ import { mailConfigured, maskEmail, sendMail } from "./mail";
 import type { Deps } from "./types";
 import { checkCode, endVisitor, sendCode, visitorOf, workEmailBlock, type Visitor, type WrongCode } from "./visitor";
 import { onCommitted } from "./ws/common";
-import type { Answer } from "./ws/questionnaires";
 import { WsConflict, WsRefused, cursorOf, type Actor, type Rec, type ScanCursor, type WsTx } from "./ws/store";
 import { logFailure, logSecurityEvent } from "./errors";
-import { accountFor, accountsOf, acceptNda, activity, liveAccess, ndaCurrent, ndaOk, trustStamp, blockedBy, botAnswer, labelOf, NEEDS_PERSON, pageView, settings, visitorKey, type Chat, type Resource, type Settings, type TrustRequest } from "./ws/trust";
-import { isNdaDoc, NDA_DOCS, sectionsOf } from "@/lib/trustSections";
+import { accountFor, accountsOf, acceptNda, activity, liveAccess, ndaCurrent, ndaOk, recordNda, sendNdaCopy, trustStamp, visitorSignedOut, visitorStamp, blockedBy, botAnswer, labelOf, NDA_RECORD, NEEDS_PERSON, pageView, settings, visitorKey, type Chat, type Resource, type Settings, type TrustRequest, publicAnswers } from "./ws/trust";
+import { isNdaDoc, NDA_DOCS, sectionsOf, statedIdentity } from "@/lib/trustSections";
 import { companyClosing } from "./closing";
 import { FILE_AS, type FileAs } from "@/lib/fileAccess";
 import { serveFile } from "./files/serve";
@@ -57,7 +56,7 @@ const actorFor = (tenantId: string, ip: string, v?: Visitor | null): Actor => ({
 /** Runs `work` for a company whose public page is on; null when it is not. */
 async function onPage<T>(d: Deps, r: Req, ref: unknown, work: (t: WsTx, tenantId: string, page: { name: string; ref: string }, v: Visitor | null) => Promise<T>): Promise<T | null> {
   const tenantId = await companyOf(d, ref); if (!tenantId) return null;
-  const v = await visitorOf(d, r, "trust"); const me = v && v.tenantId === tenantId ? v : null;
+  const v = await visitorOf(d, r, "trust"); const me = v && v.tenantId === tenantId && !(await visitorSignedOut(d, tenantId, v.email, v.created)) ? v : null; // BP-034: revoking a viewer ends their sessions
   return d.ws.tx(actorFor(tenantId, r.ip, me), d.now(), async (t) => {
     // read only: a visit never creates anything for a company whose page is off
     const page = (await t.get<Settings>("trust-settings", "settings"))?.data.publicPage; if (!page?.on) return null;
@@ -77,7 +76,7 @@ const view = guard(async (d, r) => {
   const out = await onPage(d, r, r.path[1], async (t, _tid, page, v) => {
     const pv = await pageView(d, t, v ? visitorKey(d, v.email) : null);
     return {
-      company: page.name, ref: page.ref, mail: mailConfigured(d), ...pv.view,
+      company: page.name, ref: page.ref, mail: mailConfigured(d), privacyUrl: pv.privacyUrl, ...pv.view,
       visitor: v ? {
         email: maskEmail(v.email), account: pv.mine ? { company: pv.mine.acct.company, nda: pv.nda.state === "accepted" ? "Accepted" : pv.nda.state === "pending" ? "Pending" : "Again", access: pv.granted } : null, ndaTerms: { version: pv.nda.version, text: pv.nda.text },
         requests: (await t.list<TrustRequest>("trust-request")).map((x) => x.data).filter((x) => x.who === v.email).map((x) => ({ resource: pv.requestLabel(x), status: x.status, at: x.at })),
@@ -116,7 +115,8 @@ async function wrongCode(d: Deps, r: Req, tenantId: string, email: string, w: Wr
 /** A verified visitor of this page, or a refusal. */
 const verified = (v: Visitor | null): Visitor => v ?? bad("Confirm your email address first.", 401);
 const NO_DOC = "Document not found.";
-/** A verified visitor asks for "Documents under NDA" with a reason (their names are not shown, so none is named); naming a public
+/** A verified visitor asks for "Documents under NDA" with their full name, company, relationship and a reason (BP-038; the documents'
+ *  names are not shown, so none is named); naming a public
  *  document says to open it; naming one under NDA not granted to them answers as if it did not exist. */
 const request = guard(async (d, r) => {
   const out = await onPage(d, r, r.path[1], async (t, _tid, _page, v0) => {
@@ -129,13 +129,14 @@ const request = guard(async (d, r) => {
     if ((await t.count("trust-request", { who: v.email, atMs: { gt: t.now - HOUR } })) >= 3) bad("Too many requests. Please wait an hour before trying again.", 429);
     if (rec) return { queued: false, why: rec.data.access === "Public" ? "This document is public: open it directly." : "You already have access to this document." };
     const reason = s(r.body.reason, 300); if (reason.length < 10) bad("Give a reason of at least 10 characters.", 400);
+    const who = statedIdentity(r.body); if ("error" in who) return bad(who.error); // BP-038: who is asking, for the approver
     if ((await t.find<TrustRequest>("trust-request", { who: v.email, status: "Pending" })).some((x) => !x.data.resourceId)) return { queued: false, why: "You already asked for documents under NDA. You get an email when it is decided." };
     const dom = v.email.split("@")[1]; let fromDomain = 0;
     await t.scan<TrustRequest>("trust-request", { status: "Pending" }, (b) => { fromDomain += b.filter((x) => String(x.data.who ?? "").endsWith(`@${dom}`)).length; return fromDomain < 10; });
     if (fromDomain >= 10) bad("Your organisation has many requests waiting. Please wait until they are decided.", 429);
     if ((await t.count("trust-request", { status: "Pending" })) >= 200) bad("Requests cannot be taken right now. Please try again later, or ask your contact at the company.", 503);
     const id = `TR-${await t.next("trust-request", 0)}`;
-    await t.insert("trust-request", id, { id, who: v.email, whoId: "", company: labelOf(v.email), resource: NDA_DOCS, resourceId: "", reason, at: new Date(t.now).toISOString().slice(0, 10), atMs: t.now, status: "Pending" } satisfies TrustRequest);
+    await t.insert("trust-request", id, { id, who: v.email, whoId: "", company: labelOf(v.email), resource: NDA_DOCS, resourceId: "", reason, at: new Date(t.now).toISOString().slice(0, 10), atMs: t.now, status: "Pending", stated: who } satisfies TrustRequest);
     await t.audit("trust.access.requested", `${id}: ${NDA_DOCS} (public page)${blockedBy(v.email, (await settings(t)).data.blocked.map((b) => b.domain)).length ? "; blocked domain" : ""}`, "Policy");
     return { queued: true };
   });
@@ -145,16 +146,19 @@ const request = guard(async (d, r) => {
 const nda = guard(async (d, r) => {
   const tid = await companyOf(d, r.path[1]); if (!tid) return err(404, NOT_PUBLIC);
   const g = await d.dir.governanceOf(tid, ""); const months = settingOf<number>(effectiveAll(g.platform, g.company), "trust.ndaMonths"); // phase 3c, read before the unit of work (connGuard.ts)
-  const out = await onPage(d, r, r.path[1], async (t, _tid, _page, v0) => {
+  const out = await onPage(d, r, r.path[1], async (t, _tid, page, v0) => {
     const v = verified(v0);
     const mine = accountFor(await accountsOf(d, t), visitorKey(d, v.email)) ?? bad("You have no access yet. Request documents first.", 409);
-    const cur = ndaCurrent((await settings(t)).data);
+    const cur = ndaCurrent((await settings(t)).data, t.now);
     const res = acceptNda(mine.person, cur, r.body.version, t.now, months, maskEmail(v.email)); if (res.refused) bad(res.refused, 409);
     await t.update("trust-account", mine.rec.id, mine.acct, mine.rec.version);
-    await t.audit("trust.nda.accepted", `${mine.acct.company} by ${maskEmail(v.email)} (public page): version ${cur.version} (sha256 ${cur.sha256.slice(0, 16)}), until ${new Date(mine.person.nda!.until!).toISOString().slice(0, 10)}`, "Policy");
-    return { ok: true };
+    const rec = await recordNda(t, mine, cur, { email: v.email, name: mine.person.stated?.name ?? "" }); // BP-037: kept whatever happens to the access
+    await t.audit("trust.nda.accepted", `${mine.acct.company} by ${maskEmail(v.email)} (public page): version ${cur.version} (sha256 ${cur.sha256.slice(0, 16)}), until ${new Date(mine.person.nda!.until!).toISOString().slice(0, 10)}`, "Policy", false, { record: { kind: NDA_RECORD, id: rec.id } });
+    return { rec, text: cur.text, company: page.name, actor: t.actor.name };
   });
-  return out ? ok(out) : err(404, NOT_PUBLIC);
+  if (!out) return err(404, NOT_PUBLIC);
+  const copied = await sendNdaCopy(d, out.company, out.rec, out.text, { tenantId: tid, actor: out.actor, ip: r.ip });
+  return ok({ ok: true, copied });
 });
 /** A document's file for the viewer or a download (as: view, download or preview): public documents for anyone, a document under NDA only
  *  for the verified visitor it was granted to, after they accepted the NDA. The same checks and limits as opening it before. */
@@ -171,8 +175,8 @@ const docFile = guard(async (d, r) => {
       const me = verified(v); const mine = accountFor(await accountsOf(d, t), visitorKey(d, me.email));
       if (!mine || !liveAccess(mine.person, t.now).includes(x.id)) bad(NO_DOC, 404); // GAP-061: granted to this visitor; phase 3a: until it ends
       if (!x.file) bad("No file has been attached to this document yet.", 404);
-      if (!ndaOk(mine!.person, ndaCurrent((await settings(t)).data).version, t.now)) bad("Accept the NDA first.", 403); // phase 3c
-      stamp = trustStamp(x, mine!.person, { name: "", email: me.email, org: mine!.acct.company }, tier); // phase 3b
+      if (!ndaOk(mine!.person, ndaCurrent((await settings(t)).data, t.now), t.now)) bad("Accept the NDA first.", 403); // phase 3c
+      stamp = trustStamp(x, mine!.person, visitorStamp(mine!, me.email), tier); // phase 3b
     }
     if (!x.file) bad("No file has been attached to this document yet.", 404);
     return serveFile(d, r, t, { surface: "trust-public", recordId: rec.id, recordVersion: rec.version, fileId: rec.id, name: x.file!.name, path: x.file!.path, sha256: x.file!.sha256, cat: "Policy",
@@ -212,8 +216,7 @@ const ask = guard(async (d, r) => {
   if (!(await under(d, "trust-ask", h(`${tid}|${r.ip}`).slice(0, 32), 20))) return err(429, "Too many questions. Please wait an hour before asking again.");
   if (!(await under(d, "trust-ask-co", h(tid).slice(0, 32), 300))) return err(429, "This Trust Center has had many questions in the last hour. Please try again later.");
   const out = await onPage(d, r, r.path[1], async (t, _tid, _page, v) => {
-    const pool = (await t.list<Answer>("answer")).map((x) => x.data).filter((x) => x.verified);
-    const ans = (await settings(t)).data.chatbot ? botAnswer(q, pool) : null;
+    const cfg = (await settings(t)).data; const ans = cfg.chatbot ? botAnswer(q, await publicAnswers(t, cfg)) : null;
     const id = `TC-${await t.next("trust-chat", 0)}`;
     await t.insert("trust-chat", id, { id, at: new Date(t.now).toISOString().slice(0, 10), atMs: t.now, who: v ? v.email.split("@")[1] : "anonymous", whoId: "", q, a: ans ?? NEEDS_PERSON, answered: !!ans } satisfies Chat);
     await t.audit("trust.question.asked", `${q.slice(0, 60)} (public page)`, "Policy");

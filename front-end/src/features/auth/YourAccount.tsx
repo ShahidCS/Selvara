@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { CardGrid, Chip, Facts, Icon, Segmented, Empty } from "@/components/ui";
 import { useLayer } from "@/hooks/useLayer";
-import { getWelcome, hasRecentAuth, PASSKEY_NEEDS_APP, REAUTH_MS, SESSION_MS } from "@/lib/accountSecurity";
+import { getWelcome, hasRecentAuth, PASSKEY_NEEDS_APP, REAUTH_MS, SESSION_MS, SSO_APP_AGAIN } from "@/lib/accountSecurity";
 import { LENGTH_COPY } from "@/lib/credentials";
 import { SESSION_RULES } from "@/lib/sessionEnd";
 import { roleOf } from "@/lib/rbac";
@@ -97,7 +97,7 @@ export function SecuritySection() {
             ) : <p style={{ margin: 0 }}>{view.passkeyRequired ? "No authenticator app added." : "Not set up yet: you add an authenticator at your next sign-in, or add one now."}</p>}
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
               <button className="btn btn-secondary sm" disabled={view.authenticators.length >= view.authenticatorsMax} title={view.authenticators.length >= view.authenticatorsMax ? `At most ${view.authenticatorsMax} authenticator apps: replace or remove one first` : undefined}
-                onClick={() => L.openModal("Add an authenticator app", (close) => <AddAppFlow close={close} email={view.email} needCode={view.authenticators.length > 0} />)}><Icon name="plus" />Add an authenticator app</button>
+                onClick={() => L.openModal("Add an authenticator app", (close) => <AddAppFlow close={close} email={view.email} needCode={view.authenticators.length > 0} sso={view.sso} />)}><Icon name="plus" />Add an authenticator app</button>
               {view.mfa ? <button className="btn btn-ghost sm" onClick={() => L.openModal("Lost your authenticator?", (close) => <AddAppFlow close={close} email={view.email} recovery />)}>Lost your phone? Use a recovery code</button> : null}
             </div>
             {view.mfa ? <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", paddingTop: 4, borderTop: "1px solid var(--line)" }}>
@@ -243,7 +243,7 @@ const PASSKEY_OPTIONAL = "Optional. At sign-in you can use a passkey instead of 
 function Passkeys({ view }: { view: auth.AccountView }) {
   const L = useLayer();
   const needsApp = !view.passkeyRequired && !view.authenticators.length;
-  const add = () => L.openModal("Add a passkey", (close) => <ConfirmThen close={close} label="Add a passkey" run={async () => { await auth.addPasskey(); bumpData(); L.toast("Passkey added"); }} />);
+  const add = () => L.openModal("Add a passkey", (close) => <ConfirmThen close={close} label="Add a passkey" sso={view.sso} run={async () => { await auth.addPasskey(); bumpData(); L.toast("Passkey added"); }} />);
   const remove = (id: string, label: string) => L.openModal("Remove passkey", (close) => <><p style={{ margin: "0 0 10px" }}>Passkey <strong>{label}</strong> no longer signs you in once it is removed.</p><ConfirmThen close={close} label="Remove passkey" danger run={async () => { await auth.removePasskey(id); bumpData(); L.toast("Passkey removed"); }} /></>);
   return (
     <section className="card" aria-labelledby="ya-pk" data-tour="account-passkeys"><div className="c-head"><h2 id="ya-pk">Passkeys</h2>{view.passkeyRequired ? <div className="r">{view.passkeys.length ? <span className="tag">Required for your role</span> : <Chip cls="warn" icon="alert">Required, none added</Chip>}</div> : null}</div>
@@ -268,12 +268,13 @@ function Passkeys({ view }: { view: auth.AccountView }) {
 
 /** Adds or replaces an authenticator app: the password, a code from an app already in use (or a recovery code when the app is lost), then the
  *  QR code or set-up key of the new app and its first code. New recovery codes appear here only when none were left. */
-function AddAppFlow({ close, email, replaces, recovery, needCode = true }: { close: () => void; email: string; replaces?: { id: string; label: string }; recovery?: boolean; needCode?: boolean }) {
+function AddAppFlow({ close, email, replaces, recovery, needCode = true, sso }: { close: () => void; email: string; replaces?: { id: string; label: string }; recovery?: boolean; needCode?: boolean; sso?: auth.AccountView["sso"] }) {
   const L = useLayer();
   const [label, setLabel] = useState(replaces?.label ?? ""); const [pw, setPw] = useState(""); const [code, setCode] = useState(""); const [err, setErr] = useState(""); const [busy, setBusy] = useState(false);
   const [setup, setSetup] = useState<auth.AppSetup | null>(null); const [first, setFirst] = useState(""); const [codes, setCodes] = useState<string[] | null>(null); const [saved, setSaved] = useState(false);
   useEffect(() => () => { setSetup(null); setCodes(null); }, []); // nothing secret stays in memory after the dialog closes
   const askCode = recovery || replaces !== undefined || needCode;
+  const noPw = !askCode && !!sso?.fresh; // BP-029: just signed in with single sign-on, and no app yet
   const start = async (e: React.FormEvent) => {
     e.preventDefault(); if (busy) return; setBusy(true); setErr("");
     try { setSetup(await auth.startAddAuthenticator({ password: pw, code: code.trim(), recovery, label, replaces: replaces?.id })); setPw(""); setCode(""); }
@@ -306,9 +307,9 @@ function AddAppFlow({ close, email, replaces, recovery, needCode = true }: { clo
   );
   return (
     <form onSubmit={start} noValidate>
-      <p style={{ margin: "0 0 10px", fontSize: "var(--type-body-sm-size)", lineHeight: "var(--type-body-sm-lh)" }}>{recovery ? "Enter your password and one of your recovery codes. Your current authenticator apps are removed, and you set up a new one." : replaces ? `Enter your password and a current code to replace ${replaces.label}. It stops working once the new app is confirmed.` : askCode ? "Enter your password and a current code from an authenticator app you already use." : "Enter your password to add an authenticator app."}</p>
+      <p style={{ margin: "0 0 10px", fontSize: "var(--type-body-sm-size)", lineHeight: "var(--type-body-sm-lh)" }}>{recovery ? "Enter your password and one of your recovery codes. Your current authenticator apps are removed, and you set up a new one." : replaces ? `Enter your password and a current code to replace ${replaces.label}. It stops working once the new app is confirmed.` : askCode ? "Enter your password and a current code from an authenticator app you already use." : noPw ? "You have just signed in with single sign-on, so no password is needed. Finish within 5 minutes of signing in." : sso ? SSO_APP_AGAIN : "Enter your password to add an authenticator app."}</p>
       {recovery ? null : <div className="field"><label htmlFor="aa-label">Name for the new app (optional)</label><input className="input" id="aa-label" maxLength={40} placeholder="For example: Work phone" value={label} onChange={(e) => setLabel(e.target.value)} /></div>}
-      <PwField id="aa-pw" label="Password" ac="current-password" value={pw} onChange={setPw} invalid={!!err} describedBy={err ? "aa-err" : undefined} />
+      {noPw ? null : <PwField id="aa-pw" label="Password" ac="current-password" value={pw} onChange={setPw} invalid={!!err} describedBy={err ? "aa-err" : undefined} />}
       {askCode ? <div className="field"><label htmlFor="aa-code">{recovery ? "Recovery code" : "Current 6-digit code"}</label>
         <input className="input num" id="aa-code" inputMode={recovery ? "text" : "numeric"} autoComplete="one-time-code" maxLength={recovery ? 12 : 6} value={code} onChange={(e) => setCode(recovery ? e.target.value.toUpperCase().slice(0, 12) : e.target.value.replace(/\D/g, "").slice(0, 6))} /></div> : null}
       <ErrP id="aa-err" msg={err} />
@@ -336,13 +337,14 @@ function RemoveAppFlow({ close, app }: { close: () => void; app: { id: string; l
 }
 
 /** Confirm the password (unless confirmed in the last 5 minutes), then run a sensitive change. */
-function ConfirmThen({ close, label, run, danger }: { close: () => void; label: string; run: () => Promise<void>; danger?: boolean }) {
-  const [ok, setOk] = useState(hasRecentAuth()); const [pw, setPw] = useState(""); const [err, setErr] = useState(""); const [busy, setBusy] = useState(false);
+function ConfirmThen({ close, label, run, danger, sso }: { close: () => void; label: string; run: () => Promise<void>; danger?: boolean; /** BP-029: a single sign-on in the last 5 minutes counts as the confirmation */ sso?: auth.AccountView["sso"] }) {
+  const [ok, setOk] = useState(hasRecentAuth() || !!sso?.fresh); const [pw, setPw] = useState(""); const [err, setErr] = useState(""); const [busy, setBusy] = useState(false);
   const confirm = async (e: React.FormEvent) => { e.preventDefault(); setErr(""); try { await auth.reauthenticate(pw); setPw(""); setOk(true); } catch (x) { setErr(msg(x, "Could not confirm your password.")); } };
-  const go = async () => { setBusy(true); setErr(""); try { await run(); close(); } catch (x) { setErr(x instanceof DOMException ? "The passkey request was cancelled or timed out." : msg(x, "Could not complete the change.")); } setBusy(false); };
+  const go = async () => { setBusy(true); setErr(""); try { await run(); close(); } catch (x) { setErr(x instanceof DOMException ? "The passkey request was cancelled or timed out." : msg(x, "Could not complete the change.")); if (sso && /^Confirm your password/.test(msg(x, ""))) setOk(false); } setBusy(false); };
   if (!ok) return (
     <form onSubmit={confirm} noValidate>
       <p style={{ margin: "0 0 10px", fontSize: "var(--type-body-sm-size)" }}>Confirm your password to continue. It stays confirmed for {REAUTH_MS / 60_000} minutes.</p>
+      {sso ? <p className="field help">Never set a Selvara password? Sign out, sign in again with single sign-on, and do this within 5 minutes.</p> : null}
       <PwField id="ct-pw" label="Password" ac="current-password" value={pw} onChange={setPw} invalid={!!err} describedBy={err ? "ct-err" : undefined} />
       <ErrP id="ct-err" msg={err} />
       <div className="btngrp" style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 12 }}><button type="button" className="btn btn-secondary" onClick={close}>Cancel</button><button type="submit" className="btn btn-primary">Confirm</button></div>

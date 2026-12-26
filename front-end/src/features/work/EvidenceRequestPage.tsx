@@ -20,7 +20,7 @@ import { useGo } from "@/lib/route";
 import { wsLog } from "@/lib/audit";
 import { demoFile } from "@/lib/demoFiles";
 import { safeFileName } from "@/lib/security";
-import { ER_NOTE_MAX, erAuditor, erCoAdminBlock, erCoRequesters } from "@/lib/evidenceRequests";
+import { ER_UNDER_REVIEW, ER_NOTE_MAX, erAuditor, erCoAdminBlock, erCoRequesters } from "@/lib/evidenceRequests";
 import { acceptFor } from "@/lib/uploadPolicy";
 import { memberFile } from "@/services/files";
 import { stampsOf } from "@/services/activity";
@@ -79,7 +79,7 @@ export function EvidenceRequestPage({ id }: { id: string }) {
     </>}>
       <RecordTabs kind="evidence-request" id={id} stamps={stampsOf("evidence-request", x, API_ON)}>
       <div className="scroll rec-scroll">
-        {x.status === "Rejected" || (x.status === "Overdue" && x.rejection) ? (
+        {(x.status === "Rejected" || x.status === "Overdue") && x.rejection ? (
           <div className="banner warn" role="status" data-testid="er-returned"><Icon name="back" /> <strong>Returned by {x.rejection?.by}</strong>: {x.rejection?.reason}. Upload what is needed, then submit again.</div>
         ) : null}
         {x.status === "Cancelled" ? <div className="banner info" role="status"><Icon name="x" /> <strong>Cancelled by {x.cancelled?.by}</strong>: {x.cancelled?.reason}</div> : null}
@@ -137,7 +137,7 @@ export function EvidenceRequestPage({ id }: { id: string }) {
                   {s.note ? <p className="field help" style={{ margin: "4px 0" }}>Note: {s.note}</p> : null}
                   <DocGrid>{s.files.map((f) => <Attachment key={f.id} file={fileRef(f)} meta={f.size} />)}</DocGrid>
                 </div>
-              )) : <Empty compact icon="evidence" title="Nothing submitted yet" />}
+              )) : auditor && x.status === "Submitted" ? <Empty compact icon="clock" title="Under the company's review">{ER_UNDER_REVIEW}</Empty> : <Empty compact icon="evidence" title={auditor ? "Nothing to see yet" : "Nothing submitted yet"} />}
             </div></div>
           </div>
 

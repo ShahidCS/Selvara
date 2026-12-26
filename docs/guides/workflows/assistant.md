@@ -214,6 +214,10 @@ Only records the admin chose are sent, read from the server's own copy without p
 
 Company Admins create agents (they start Paused, enabled by another admin or an Owner) and run them (Active, with the workspace-read MCP grant); a Company Admin or Owner other than the runner decides proposed changes (GAP-068). Raising to Acts (logged) needs a track record (company setting 3, 2 or Off) and one approver (two for a service account) other than the requester and the creator; certification lasts 90 days.
 
+**Whose names does the PII blocker know?**
+
+Members, people who left, contractors and their sponsors, vendor contacts and Trust Center viewers who were given access, including those whose access was later revoked, with the names they stated for themselves (on their account, an approved request or an NDA acceptance). A contractor who left is known by name when their kept email address spells it out, or while their offboarding is unfinished. Someone who only asked for Trust Center access adds no name. Also national identity numbers checked by their check digits (BP-020).
+
 ## In the demonstration build
 
 The public demonstration runs on synthetic data in the browser. Where it differs from production:

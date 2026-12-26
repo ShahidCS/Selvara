@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { COOKIE, handle, type Req, type Res } from "@/server/core";
+import { COOKIE, type Req, type Res } from "@/server/core";
+import { handle } from "./confirmedHandle";
 import { MemoryAuth, MemoryStore } from "@/server/memory";
 import { LEAVERS_MAX, MemoryDirectory, PgDirectory } from "@/server/directory";
 import { MemoryPlatform } from "@/server/platform";
@@ -213,7 +214,7 @@ describe("integrations on the server", () => {
     await call("POST", `ws/integrations/${e}/sync`, {}, t.jordan.cookie);
     const ce = await conn(t.jordan.cookie, e);
     expect([result(ce, "entra-mfa"), result(ce, "entra-admin-mfa"), result(ce, "entra-ca-mfa"), result(ce, "entra-leavers")]).toEqual(["Pass", "Pass", "Pass", "Needs data"]); // BP-008: nobody has left, so nothing was checked
-    expect((ce.checks.find((x) => x.id.endsWith("entra-leavers")) as { note?: string }).note).toMatch(/^Nobody has left the company in Selvara yet/);
+    expect((ce.checks.find((x) => x.id.endsWith("entra-leavers")) as { note?: string }).note).toMatch(/^Selvara holds no address of a person who left the company/);
     // Google: the token request is refused, so the connection is never created
     on(/oauth2\.googleapis\.com\/token/, (_u, i) => (String(i?.body).includes("authorization_code") ? J(200, { id_token: idTok({ email: "reader@acme.example", email_verified: true, hd: "acme.example" }) }) : J(401, {})), "POST");
     const g = body<{ id: string }>(await call("POST", "ws/integrations/google/start", {}, t.jordan.cookie)).id;
@@ -264,6 +265,23 @@ describe("unlinking a check from a control (BP-005)", () => {
   });
 });
 
+describe("a control that fails in a sync is never told to nobody (BP-014 with BP-028)", () => {
+  it.each(["sync-due", "sync"])("%s: the only company admin is told although the sync ran in their name: for a suspended owner, and for a control of their own", async (how) => {
+    const t = await team(); github(); const branch = (status: number) => { on(/repos\/acme-test\/web\/branches\/main\/protection/, J(status, {})); routes.unshift(routes.pop()!); };
+    branch(200); const id = await connect(t, "github", { installationId: "777" }); const made = async (title: string, ownerId: string) => body<{ id: string }>(await call("POST", "ws/controls", { title, domain: "Operations", ownerId }, t.jordan.cookie)).id;
+    const owens = await made("Code changes are reviewed", t.owen.id); const own = await made("Branches are protected", t.jordan.id);
+    await call("POST", `ws/integrations/${id}/sync`, {}, t.jordan.cookie); const check = (await conn(t.jordan.cookie, id)).checks.find((x) => x.id.endsWith("gh-branch"))!; expect(check.result).toBe("Pass");
+    for (const controlId of [owens, own]) expect((await call("POST", `ws/integrations/checks/${check.id}/link`, { controlId }, t.jordan.cookie)).status).toBe(200);
+    for (const u of [t.casey, t.owen]) dir.memberships.find((m) => m.userId === u.id)!.status = "Suspended";
+    const told = (u: string) => store.notices.filter((n) => n.userId === u && n.text.includes("now fails")).map((n) => n.text);
+    branch(404); clock += 25 * 3600_000; t.jordan.cookie = await signIn("jordan@acme.example");
+    expect((await call("POST", how === "sync" ? `ws/integrations/${id}/sync` : "ws/integrations/sync-due", {}, t.jordan.cookie)).status).toBe(200);
+    expect(told(t.jordan.id).sort()).toEqual([`Control ${owens} Code changes are reviewed now fails, and its owner, Owen Hart, is not an active member now. Open it to see which test failed.`,
+      `Control ${own} Branches are protected, which you own, now fails. Open it to see which test failed.`].sort());
+    expect([told(t.owen.id), told(t.casey.id)]).toEqual([[], []]);
+  });
+});
+
 describe("disconnecting takes checks off a control as unlinking does (BP-005)", () => {
   it("is refused for the owner of a control the checks cover, and for everyone while an audit holds it frozen", async () => {
     const t = await team(); github(); const id = await connect(t, "github", { installationId: "777" });
@@ -307,10 +325,21 @@ describe("the leavers check (BP-008)", () => {
     return [x.result, x.note];
   }
   it("passes only when someone left and the whole directory was read", async () => { expect(await okta(["jordan@acme.example"], ["lee@acme.example"])).toEqual(["Pass", "0 still active."]); });
+  it("BP-017: a contractor who left counts, unless they are an active contractor or a member again", async () => {
+    const left = (email: string) => (admin: string) => ws.tx({ id: admin, name: "Jordan", role: "admin", tenantId: ACME, ip: "" }, clock, (t) => t.insert("contractor-left", "PP-1", { id: "PP-1", email, leftAt: clock }));
+    expect(await okta(["grace@partner.example"], [], { before: left("grace@partner.example") })).toEqual(["Fail", "1 still active."]); reset();
+    expect(await okta(["jordan@acme.example"], [], { before: left("grace@partner.example") })).toEqual(["Pass", "0 still active."]); reset();
+    expect((await okta(["jordan@acme.example"], [], { before: left("jordan@acme.example") }))[0]).toBe("Needs data"); reset(); // joined as a member
+    expect((await okta(["grace@partner.example"], [], { before: async (admin) => { await left("grace@partner.example")(admin); await ws.tx({ id: admin, name: "Jordan", role: "admin", tenantId: ACME, ip: "" }, clock, (t) => t.insert("contractor", "PP-2", { id: "PP-2", name: "Grace Lin", email: "grace@partner.example" })); } }))[0]).toBe("Needs data");
+  });
+  it("BP-017: more departed contractors than can be compared needs data, and never fails the sync", async () => {
+    const many = (admin: string) => ws.tx({ id: admin, name: "Jordan", role: "admin", tenantId: ACME, ip: "" }, clock, async (t) => { for (let i = 0; i <= 5000; i++) await t.insert("contractor-left", `PP-${i}`, { id: `PP-${i}`, email: `c${i}@partner.example`, leftAt: clock }); });
+    expect(await okta(["jordan@acme.example"], [], { before: many })).toEqual(["Needs data", "Too many people have left to compare them all, so this cannot pass."]);
+  });
   it("needs data when the directory was read in part", async () => { expect(await okta(["jordan@acme.example"], ["lee@acme.example"], { more: true })).toEqual(["Needs data", "Not every account could be read, so this cannot pass."]); });
   it("still fails on a leaver found in a directory read in part", async () => { expect(await okta(["lee@acme.example"], ["lee@acme.example"], { more: true })).toEqual(["Fail", expect.stringMatching(/still active\. Not every account was read\.$/)]); });
   it("needs data when the directory is empty", async () => { expect((await okta([], ["lee@acme.example"]))[0]).toBe("Needs data"); });
-  it("does not count a rejected request to join as someone who left", async () => { expect(await okta(["rae@acme.example"], [], { rejected: "rae@acme.example" })).toEqual(["Needs data", expect.stringMatching(/^Nobody has left/)]); });
+  it("does not count a rejected request to join as someone who left", async () => { expect(await okta(["rae@acme.example"], [], { rejected: "rae@acme.example" })).toEqual(["Needs data", expect.stringMatching(/^Selvara holds no address of a person who left the company/)]); });
   it.each(["provisioned", "invited"])("counts someone rejected first, then %s and removed, also where the old code left the mark", async (how) => {
     for (const old of [false, true]) {
       const r = await okta(["rae@acme.example"], [], { rejected: "rae@acme.example", before: async (admin) => {

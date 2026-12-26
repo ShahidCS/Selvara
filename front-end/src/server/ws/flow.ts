@@ -5,10 +5,11 @@
    change happens only on the final approval; an MFA reset then really resets (people.ts). */
 import { approvalBlock, reasonBlock } from "@/lib/rules";
 import { ACCESS_KINDS, grantFor, sweepAccess, type AccessRequest } from "./access";
-import { approvalsView, invalid, membersOf, missing, modAllowed, namesOf, ok, refuse, stepUp, str, txt, wsRoute, type WsHelpers, baseOf } from "./common";
+import { approvalsView, invalid, membersOf, missing, modAllowed, namesOf, ok, refuse, str, txt, wsRoute, type WsHelpers, baseOf } from "./common";
+import { approvalStepUp } from "./decisionGate";
 import { actsAs } from "./delegation";
 import { approvalRecord } from "./structured";
-import { PEOPLE_KINDS, applyMfaReset, endSessions, mailMfaReset, offboardIn, sweepPeople } from "./people";
+import { PEOPLE_KINDS, applyMfaReset, dropFiles, endSessions, mailMfaReset, offboardIn, sweepPeople } from "./people";
 import { resetKeepsPasskeys } from "../mfaReset";
 import type { Actor } from "./store";
 
@@ -50,7 +51,6 @@ export function flowRoutes(h: WsHelpers) {
       refuse(approvalBlock({ key: me.id, base: baseOf(me, a) }, { status: a.status, expiresAt: a.expiresAt, approverRoles: a.approverRoles, requestedBy: a.requestedBy, forbid: a.forbid, votes: a.votes.map((v) => v.by) }, t.now));
       if (a.kind === "access-request" && a.payload.firstApproverId === me.id) refuse("Segregation of duties: a different admin or owner must give the second approval.");
       const reason = txt(r.body.reason, 300); const bad = reasonBlock(reason); if (bad) invalid(bad);
-      if (decision === "approve" && a.kind !== "access-request") await stepUp(d, c);
       const namedId = a.payload.approverId ? String(a.payload.approverId) : null;
       const meta = (await t.get<{ delegated: Record<string, string> }>("approval-meta", a.id)) ?? null;
       const as: { ok: boolean; onBehalfOf: string | null; onBehalfOfId?: string | null } = namedId ? await actsAs(t, me, namedId, { requestedBy: a.requestedBy, forbid: a.forbid }) : { ok: true, onBehalfOf: null };
@@ -59,6 +59,7 @@ export function flowRoutes(h: WsHelpers) {
       const final = a.votes.length + 1 >= a.needs;
       const namedVoted = !!namedId && (a.votes.some((v) => v.by === namedId) || Object.values(meta?.data.delegated ?? {}).includes(namedId));
       if (decision === "approve" && namedId && final && !as.ok && !namedVoted) refuse(`The named approver (${a.payload.approver}) must also approve this request.`);
+      if (decision === "approve") await approvalStepUp(d, r, c, a); // BP-029: once every rule passed
       if (as.onBehalfOf) {
         const m = meta?.data ?? { delegated: {} }; m.delegated[me.id] = namedId!;
         if (meta) await t.update("approval-meta", a.id, m, meta.version); else await t.insert("approval-meta", a.id, m);
@@ -88,8 +89,8 @@ export function flowRoutes(h: WsHelpers) {
       } else if (a.kind === "offboard") {
         const p = { id: String(a.payload.personId), name: String(a.payload.person), member: a.payload.member !== false };
         const to = { id: String(a.payload.transferToId), name: String(a.payload.transferTo) };
-        await offboardIn(t, d, p, to, `; approved by ${by}`);
-        if (p.member) after = async () => { await endSessions(d, p.id, me.tenantId, "Offboarded"); };
+        const { files } = await offboardIn(t, d, p, to, `; approved by ${by}`);
+        after = async () => { if (p.member) await endSessions(d, p.id, me.tenantId, "Offboarded"); await dropFiles(d, files); };
       }
       return ok({ status: "Approved" });
     });

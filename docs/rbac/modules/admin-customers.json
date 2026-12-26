@@ -249,6 +249,11 @@
       "event": "help.question.asked / followed_up / closed (company); platform.help.answered / closed / reopened (platform)",
       "when": "help inbox steps",
       "fields": "actor, question reference, subject"
+    },
+    {
+      "event": "approval.platform-audit-chain-clear.*",
+      "when": "the repair of a broken audit chain is asked for and decided under Platform requests (BP-032, see Platform Security)",
+      "fields": "actor, time, chain, entry, reason, ticket"
     }
   ],
   "edgeCases": [

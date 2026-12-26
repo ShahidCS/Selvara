@@ -11,6 +11,7 @@ export interface DataShape {
   kpis: any[]; frameworks: any[]; controls: any[]; evidence: any[]; policies: any[]; audits: any[]; auditStages: any[];
   issues: any[]; risks: any[]; people: any[]; access: any[]; ai: any[]; vendors: any[]; trust: any[]; questionnaires: any[];
   commitments: any[]; reports: any[]; tests: any[];
+  /** BP-015: archived controls, and the tests that cover nothing else: kept apart, so no list, count or roll-up holds them */ archivedControls: any[]; archivedTests: any[];
   /** WS4: evidence requests (none in the demonstration's seed; production: the server's, for this person) */ evidenceRequests: any[];
 }
 const clone = <T,>(x: T): T => JSON.parse(JSON.stringify(x));
@@ -18,7 +19,7 @@ const clone = <T,>(x: T): T => JSON.parse(JSON.stringify(x));
  *  (services/ws.ts) for the modules the person may open. The demonstration keeps the seed. */
 const PRODUCTION = (process.env.NEXT_PUBLIC_API_MODE || "mock") === "http";
 export const DATA: DataShape = (PRODUCTION ? Object.fromEntries(Object.keys(seed).map((k) => [k, []])) : clone(seed)) as unknown as DataShape;
-DATA.evidenceRequests ??= [];
+DATA.evidenceRequests ??= []; DATA.archivedControls ??= []; DATA.archivedTests ??= [];
 /* Risks are normalised when they load, not when the Risk module renders, so every count reads the same scores (UI review v0.4 B1, C2-36). */
 riskNormRows(DATA.risks);
 /** Requirement catalogue per framework: { g: [groupId, title][], r: [id, title, groupId, guidance][] } */

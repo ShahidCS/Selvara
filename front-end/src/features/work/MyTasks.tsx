@@ -19,7 +19,7 @@ export function useActionable(role: string): Actionable {
   useSyncExternalStore(wsMeta.subscribe, () => wsMeta.get().actionable, () => wsMeta.get().actionable);
   return actionableFor(role);
 }
-const CHIP: Partial<Record<ActionItem["kind"], string>> = { "policy-approve": "info", "policy-publish": "info", approval: "info", "access-request": "info", "risk-review": "info", "evidence-review": "info", "evidence-request": "warn", "ai-signal": "warn" };
+const CHIP: Partial<Record<ActionItem["kind"], string>> = { "policy-approve": "info", "policy-publish": "info", approval: "info", "access-request": "info", "risk-review": "info", "evidence-review": "info", "evidence-request": "warn", "ai-signal": "warn", "vendor-review": "warn" };
 const BUTTON: Partial<Record<ActionItem["kind"], string>> = { "policy-approve": "Open review", "policy-review": "Open review", "evidence-request": "Open request", "evidence-review": "Review" };
 
 /** Tasks: every open task, sorted by due date with the overdue ones first, then the policies to acknowledge. A button opens the task's

@@ -54,7 +54,7 @@ test("menus are boxes, not pills: small fixed radius, first and last options unc
     const s = await openAs(browser, ti, "admin", vp);
     await s.page.emulateMedia({ colorScheme: theme });
     await gotoModule(s.page, "/ws/team");
-    await s.page.getByRole("button", { name: /^Change role of / }).first().click();
+    await s.page.getByRole("row", { name: /Active/ }).getByRole("button", { name: /^More actions for / }).first().click(); await s.page.getByRole("menuitem", { name: /^Change role of / }).click();
     const dlg = s.page.getByRole("dialog");
     await dlg.getByRole("button", { name: /^New role: / }).click();
     await expect(dlg.getByRole("listbox", { name: "New role" })).toBeVisible();

@@ -16,16 +16,16 @@ import type { AuditRow, Store } from "./types";
 export interface Company { id: string; ref: string; name: string }
 export type MemberStatus = "Pending" | "Active" | "Suspended" | "Removed";
 export interface Membership { company: Company; role: string; status: MemberStatus }
-export interface MemberRow { userId: string; person: string; email: string; role: string; status: MemberStatus; since: number; decidedAt?: number; /** Company Owner or deputy (0034). */ designation?: Designation | null; /** Extra duties (0037). */ duties?: string[]; /** Last sign-in or session start (0038; UTC ms). */ lastActive?: number; /** Their manager's user id (0044). */ manager?: string | null }
+export interface MemberRow { userId: string; person: string; email: string; role: string; status: MemberStatus; since: number; decidedAt?: number; /** Company Owner or deputy (0034). */ designation?: Designation | null; /** Extra duties (0037). */ duties?: string[]; /** Last sign-in or session start (0038; UTC ms). */ lastActive?: number; /** BP-028: why they are suspended (Suspended only; since `decidedAt`). */ reason?: string; /** Their manager's user id (0044). */ manager?: string | null }
 /** The addresses of people who left the company (the leavers check). */
-export interface Leavers { emails: string[]; cut: boolean }
+export interface Leavers { emails: string[]; /** BP-020: their names, for the AI PII blocker */ names: string[]; cut: boolean }
 export interface Lockout { preset: string; custom?: { attempts: number; minutes: number } }
 export type PlatformRole = "super" | "support";
 export type ApprovalStatus = "Pending" | "Approved" | "Rejected" | "Withdrawn" | "Expired";
 export interface ApprovalVote { by: string; byName: string; at: number; reason: string }
 /** A four-eyes request in a company (approvals and approval_votes, migration 0003). `subject` is the member's id (team-role) or email (team-invite). */
 export interface ApprovalRow { id: string; kind: string; title: string; subject: string | null; payload: Record<string, unknown>; needs: number; approverRoles: string[]; forbid: string[]; requestedBy: string; requestedByName: string; status: ApprovalStatus; createdAt: number; expiresAt: number; decidedReason?: string; votes: ApprovalVote[] }
-export interface NewApproval { kind: "team-role" | "team-invite" | "team-owner" | "team-setting" | "team-duty" | "team-retention" | "team-hold" | "team-network"; title: string; subject: string; payload: Record<string, unknown>; needs: 1 | 2; approverRoles: string[]; forbid: string[]; ttlMs: number }
+export interface NewApproval { kind: "team-role" | "team-invite" | "team-owner" | "team-setting" | "team-duty" | "team-retention" | "team-hold" | "team-network" | "team-resume"; title: string; subject: string; payload: Record<string, unknown>; needs: 1 | 2; approverRoles: string[]; forbid: string[]; ttlMs: number }
 /** GAP-064: one of a company's trusted office networks, approved by a second company admin (migration 0029; lib/trustedNets.ts). */
 export interface TrustedNetRow { id: string; net: string; label: string; requestedBy: string; approvedBy: string; at: number }
 export type InvitationStatus = "Pending" | "Accepted" | "Revoked" | "Expired";
@@ -42,6 +42,8 @@ export interface Directory {
   platformRole(userId: string): Promise<PlatformRole | null>;
   /** The active companies the person is an active member of, by name. */
   companiesOf(userId: string): Promise<{ company: Company; role: string }[]>;
+  /** Whether the person is still a member of any company, active or suspended (BP-028): not offboarded, so not erased (erasure.ts). */
+  holdsMembership(userId: string): Promise<boolean>;
   /** The person's membership in one company (any status), or null. `actorId`: read for a member of that company who is acting (the
    *  company's memberships are theirs to read), so that from inside their workspace unit of work it joins it (Db.within; connGuard.ts). */
   membership(tenantId: string, userId: string, actorId?: string): Promise<Membership | null>;
@@ -136,8 +138,13 @@ export interface Directory {
   setManager(tenantId: string, actorId: string, userId: string, from: string | null, to: string | null, at: number, entry: AuditRow): Promise<boolean>;
   /** Offboarding (production programme group 2): the active member leaves the company. Refused when they are its last admin. */
   removeMember(tenantId: string, actorId: string, userId: string, reason: string, at: number, entry: AuditRow): Promise<"ok" | "last-admin" | "not-active">;
+  /** BP-028: an active member's access stops (status Suspended, with the reason). Refused for the last admin and the Company Owner. Called in
+   *  the workspace unit of work that ends their delegations, which it joins (Db.within). */
+  suspendMember(tenantId: string, actorId: string, userId: string, reason: string, at: number, entry: AuditRow): Promise<"ok" | "last-admin" | "owner" | "not-active">;
+  /** BP-028: a suspended member is active again with the role they had. False when they are not suspended (any more) with that role. */
+  resumeMember(tenantId: string, actorId: string, userId: string, role: string, at: number, entry: AuditRow): Promise<boolean>;
   /** SSO phase S4 (SCIM, migration 0041): the company's identity provider adds the person, or restores them after they left, as a Member
-   *  (`employee`, source `scim`), decided by the system (no person). "already": they are an active member (their role is kept). */
+   *  (`employee`, source `scim`), decided by the system (no person). "already": they are an active member (their role is kept), or a suspended one (BP-028: only an admin resumes them). */
   /** `source` "jit" (SSO phase S3): joined at the first single sign-on (the server first checks there is no removed or suspended membership). */
   provisionMember(tenantId: string, userId: string, at: number, entry: AuditRow, source?: "scim" | "jit"): Promise<"added" | "restored" | "already">;
   /** Phase 3a (0038): records that the member was active (signed in, or opened the app), at most once an hour. */
@@ -151,7 +158,7 @@ export interface Directory {
  *  taken before the vote, so the vote and the change are undone together. */
 export class ApplyConflict extends Error {}
 /** The request kinds Team & Rules decides; other modules' requests are never decided through it. */
-export const TEAM_KINDS = ["team-role", "team-invite", "team-owner", "team-setting", "team-duty", "team-retention", "team-hold", "team-network"];
+export const TEAM_KINDS = ["team-role", "team-invite", "team-owner", "team-setting", "team-duty", "team-retention", "team-hold", "team-network", "team-resume"];
 /** GAP-065: the most requests, and the most invitations, one Team sweep marks; the rest wait for the next read. */
 export const TEAM_SWEEP_MAX = 50;
 const INVITE_MS = INVITE_TTL_H * 3600_000;
@@ -175,7 +182,7 @@ export const auditArgs = (a: AuditRow) => {
   const rec = a.recordKind && a.recordId ? [a.recordKind, a.recordId] : [null, null];
   return [a.at, a.actor, a.action, a.target, a.cat, a.space, a.ip, a.tenantId ?? null, a.actorId ?? null, ...rec, a.onBehalfOf ?? null, a.changes && Object.keys(a.changes).length ? JSON.stringify(a.changes) : null];
 };
-const row = (r: Record<string, unknown>): MemberRow => ({ userId: String(r.user_id), person: String(r.person), email: String(r.email), role: String(r.role), status: r.status as MemberStatus, since: Number(r.created_ms), decidedAt: r.decided_ms == null ? undefined : Number(r.decided_ms), designation: isDesignation(r.designation) ? r.designation : null, duties: Array.isArray(r.duties) ? (r.duties as unknown[]).map(String) : [], ...(r.last_active_ms == null ? {} : { lastActive: Number(r.last_active_ms) }), manager: r.manager == null ? null : String(r.manager) });
+const row = (r: Record<string, unknown>): MemberRow => ({ ...(r.status === "Suspended" && r.reason ? { reason: String(r.reason) } : {}), userId: String(r.user_id), person: String(r.person), email: String(r.email), role: String(r.role), status: r.status as MemberStatus, since: Number(r.created_ms), decidedAt: r.decided_ms == null ? undefined : Number(r.decided_ms), designation: isDesignation(r.designation) ? r.designation : null, duties: Array.isArray(r.duties) ? (r.duties as unknown[]).map(String) : [], ...(r.last_active_ms == null ? {} : { lastActive: Number(r.last_active_ms) }), manager: r.manager == null ? null : String(r.manager) });
 
 export class PgDirectory implements Directory {
   constructor(private db: Db) {}
@@ -187,6 +194,9 @@ export class PgDirectory implements Directory {
     const r = await this.db.tx({ tenantId: null, userId }, (q) => q.query<{ id: string; ref: string; name: string; role: string }>(
       "select t.id, t.ref, t.name, m.role from memberships m join tenants t on t.id = m.tenant_id where m.user_id = $1 and m.status = 'Active' and t.status = 'Active' order by t.name, t.ref", [userId]));
     return r.map((x) => ({ company: { id: x.id, ref: x.ref, name: x.name }, role: x.role }));
+  }
+  async holdsMembership(userId: string) {
+    return (await this.db.tx({ tenantId: null, userId }, (q) => q.query("select 1 from memberships where user_id = $1 and status in ('Active', 'Suspended') limit 1", [userId]))).length > 0;
   }
   async membership(tenantId: string, userId: string, actorId?: string) {
     const r = await this.db.within({ tenantId, userId: actorId ?? userId }, (q) => q.query<{ role: string; status: MemberStatus; ref: string; name: string }>(
@@ -208,18 +218,18 @@ export class PgDirectory implements Directory {
   }
   async members(tenantId: string, actorId: string, status?: MemberStatus) {
     const r = await this.db.tx({ tenantId, userId: actorId }, (q) => q.query(
-      `select m.user_id, p.person, p.email, m.role, m.status, m.created_ms, m.decided_ms, m.designation, m.duties, m.last_active_ms, m.manager from memberships m join profiles p on p.id = m.user_id
+      `select m.user_id, p.person, p.email, m.role, m.status, m.created_ms, m.decided_ms, m.designation, m.duties, m.last_active_ms, m.manager, m.reason from memberships m join profiles p on p.id = m.user_id
        where m.tenant_id = $1 and ($2::text is null or m.status = $2) order by p.person limit ${LIMIT}`, [tenantId, status ?? null]));
     return r.map(row);
   }
   async leavers(tenantId: string, actorId: string) {
     // `rejected` alone does not say the person never was a member: before BP-008 it stayed set when they were invited or provisioned later, and
     // a former member can ask to join again and be rejected. An invitation, a provisioning source or any activity shows a membership.
-    const r = await this.db.tx({ tenantId, userId: actorId }, (q) => q.query<{ email: string }>(
-      `select p.email from memberships m join profiles p on p.id = m.user_id
+    const r = await this.db.tx({ tenantId, userId: actorId }, (q) => q.query<{ email: string; person: string }>(
+      `select p.email, p.person from memberships m join profiles p on p.id = m.user_id
        where m.tenant_id = $1 and m.status = 'Removed' and (not m.rejected or m.invited_by is not null or m.source is not null or m.last_active_ms is not null)
        order by m.decided_ms desc nulls last limit $2`, [tenantId, LEAVERS_MAX + 1]));
-    return { emails: r.slice(0, LEAVERS_MAX).map((x) => String(x.email)), cut: r.length > LEAVERS_MAX };
+    const kept = r.slice(0, LEAVERS_MAX); return { emails: kept.map((x) => String(x.email)), names: kept.map((x) => String(x.person ?? "")), cut: r.length > LEAVERS_MAX };
   }
   async decide(tenantId: string, actorId: string, userId: string, to: "Active" | "Removed", reason: string, at: number, entry: AuditRow) {
     return this.db.tx({ tenantId, userId: actorId }, async (q) => {
@@ -485,12 +495,25 @@ export class PgDirectory implements Directory {
   async removeMember(tenantId: string, actorId: string, userId: string, reason: string, at: number, entry: AuditRow) {
     return this.db.within({ tenantId, userId: actorId }, async (q) => { const r = await removeActive(q, tenantId, actorId, userId, reason, at); if (r === "ok") await q.query(auditSql, auditArgs(entry)); return r; });
   }
+  async suspendMember(tenantId: string, actorId: string, userId: string, reason: string, at: number, entry: AuditRow) {
+    return this.db.within({ tenantId, userId: actorId }, async (q) => {
+      const admins = await q.query<{ user_id: string; designation: string | null }>("select user_id, designation from memberships where tenant_id = $1 and role = 'admin' and status = 'Active' order by user_id for update", [tenantId]);
+      if (admins.some((x) => x.user_id === userId && x.designation === "owner")) return "owner" as const;
+      if (admins.length === 1 && admins[0].user_id === userId) return "last-admin" as const;
+      const r = await q.query("update memberships set status = 'Suspended', decided_by = $3::uuid, decided_ms = $4, reason = $5 where tenant_id = $1 and user_id = $2 and status = 'Active' and designation is distinct from 'owner' returning user_id", [tenantId, userId, actorId, at, reason]);
+      if (!r.length) return "not-active" as const;
+      await q.query(auditSql, auditArgs(entry)); return "ok" as const;
+    });
+  }
+  async resumeMember(tenantId: string, actorId: string, userId: string, role: string, at: number, entry: AuditRow) {
+    return this.db.tx({ tenantId, userId: actorId }, async (q) => { const done = await resumePg(q, tenantId, actorId, userId, role, at); if (done) await q.query(auditSql, auditArgs(entry)); return done; });
+  }
   async provisionMember(tenantId: string, userId: string, at: number, entry: AuditRow, source: "scim" | "jit" = "scim") {
     return this.db.tx({ tenantId, userId: "" }, async (q) => {
       const r = await q.query<{ was: string | null }>(`insert into memberships (tenant_id, user_id, role, status, reason, created_ms, decided_ms, source)
         values ($1, $2, 'employee', 'Active', $4, $3, $3, $5)
         on conflict (tenant_id, user_id) do update set role = 'employee', status = 'Active', reason = excluded.reason, decided_ms = excluded.decided_ms, decided_by = null, source = excluded.source, duties = '{}', rejected = false
-        where memberships.status <> 'Active' returning (xmax <> 0)::text as was`, [tenantId, userId, at, source === "jit" ? "Joined at the first single sign-on" : "Added by the identity provider (SCIM)", source]);
+        where memberships.status not in ('Active', 'Suspended') returning (xmax <> 0)::text as was`, [tenantId, userId, at, source === "jit" ? "Joined at the first single sign-on" : "Added by the identity provider (SCIM)", source]);
       if (!r.length) return "already" as const;
       await q.query(auditSql, auditArgs(entry));
       return r[0].was === "true" ? "restored" as const : "added" as const;
@@ -522,7 +545,7 @@ async function acceptPg(q: Tx, tenantId: string, userId: string, id: string, at:
   const m = await q.query(`insert into memberships (tenant_id, user_id, role, status, invited_by, reason, created_ms, decided_ms)
     select $1, $2, $3, 'Active', invited_by, 'Accepted an invitation', $4, $4 from invitations where id = $5
     on conflict (tenant_id, user_id) do update set role = excluded.role, status = 'Active', invited_by = excluded.invited_by, reason = excluded.reason, decided_ms = excluded.decided_ms, decided_by = null, rejected = false
-    where memberships.status <> 'Active' returning user_id`, [tenantId, userId, i[0].role, at, id]);
+    where memberships.status not in ('Active', 'Suspended') returning user_id`, [tenantId, userId, i[0].role, at, id]);
   if (!m.length) throw new ApplyConflict("already a member");
   await q.query(auditSql, auditArgs(entry));
   return true;
@@ -533,8 +556,12 @@ const inv = (r: Record<string, unknown>): InvitationRow => ({ id: String(r.id), 
 async function removeActive(q: Tx, tenantId: string, actorId: string, userId: string, reason: string, at: number): Promise<"ok" | "last-admin" | "not-active"> {
   const admins = await q.query<{ user_id: string }>("select user_id from memberships where tenant_id = $1 and role = 'admin' and status = 'Active' order by user_id for update", [tenantId]);
   if (admins.length === 1 && admins[0].user_id === userId) return "last-admin";
-  const r = await q.query("update memberships set status = 'Removed', rejected = false, decided_by = nullif($3::text, '')::uuid, decided_ms = $4, reason = $5 where tenant_id = $1 and user_id = $2 and status = 'Active' returning user_id", [tenantId, userId, actorId, at, reason]); // the system (SCIM, phase S4) has no id
+  const r = await q.query("update memberships set status = 'Removed', rejected = false, decided_by = nullif($3::text, '')::uuid, decided_ms = $4, reason = $5 where tenant_id = $1 and user_id = $2 and status in ('Active', 'Suspended') returning user_id", [tenantId, userId, actorId, at, reason]); // the system (SCIM, phase S4) has no id
   return r.length ? "ok" : "not-active";
+}
+/** BP-028: ends a suspension; the member keeps the role they had (extra duties and the deputy designation ended with it, 0034 and 0037). */
+async function resumePg(q: Tx, tenantId: string, actorId: string, userId: string, role: string, at: number): Promise<boolean> {
+  return (await q.query("update memberships set status = 'Active', decided_by = $3::uuid, decided_ms = $4, reason = 'Resumed after a suspension' where tenant_id = $1 and user_id = $2 and status = 'Suspended' and role = $5 returning user_id", [tenantId, userId, actorId, at, role])).length === 1;
 }
 async function changeRole(q: Tx, tenantId: string, userId: string, from: string, to: string): Promise<boolean> {
   const admins = await q.query("select user_id from memberships where tenant_id = $1 and role = 'admin' and status = 'Active' order by user_id for update", [tenantId]);
@@ -596,6 +623,7 @@ async function approvalRows(q: Tx, rows: Record<string, unknown>[]): Promise<App
     votes: votes.filter((v) => v.approval_id === r.id).map((v) => ({ by: String(v.by_user), byName: String(v.person), at: Number(v.at_ms), reason: String(v.reason) })),
   }));
 }
+const RESUME_CHANGED = "The member is no longer suspended with the role they had. Reject this request.";
 const dutyName = (x: unknown) => (isDuty(x) ? DUTY_LABEL[x] : String(x));
 /** The change an approved request makes, in the decision's transaction. */
 async function applyPg(q: Tx, tenantId: string, a: ApprovalRow, at: number, log: Log, approvers: string) {
@@ -603,6 +631,9 @@ async function applyPg(q: Tx, tenantId: string, a: ApprovalRow, at: number, log:
   if (a.kind === "team-role") {
     if (!(await changeRole(q, tenantId, String(p.userId), String(p.from), String(p.to)))) throw new ApplyConflict("The member's role or status changed since the request, or no admin would remain. Reject this request and ask again.");
     await q.query(auditSql, auditArgs(log("member.role.changed", `${p.name}: ${p.from} → ${p.to}; requested by ${a.requestedByName}, approved by ${approvers}`)));
+  } else if (a.kind === "team-resume") {
+    if (!(await resumePg(q, tenantId, a.requestedBy, String(p.userId), String(p.role), at))) throw new ApplyConflict(RESUME_CHANGED);
+    await q.query(auditSql, auditArgs(log("member.resumed", `${p.name}; reason: ${p.reason}; requested by ${a.requestedByName}, approved by ${approvers}`)));
   } else if (a.kind === "team-invite") {
     const id = await insertInvitation(q, tenantId, a.requestedBy, { email: String(p.email), role: String(p.role), tokenHash: null, approvalId: a.id }, at);
     if (!id) throw new ApplyConflict("An invitation for this email is already pending. Reject this request.");
@@ -704,11 +735,12 @@ export class MemoryDirectory implements Directory {
   memberships: { tenantId: string; userId: string; role: string; status: MemberStatus; since: number; decidedAt?: number; decidedBy?: string; reason?: string; designation?: Designation | null; duties?: string[]; lastActive?: number; /** 0041 */ source?: string; /** 0044 */ manager?: string | null; /** 0017 */ rejected?: boolean; /** 0003 */ invitedBy?: string }[] = [];
   staff = new Map<string, PlatformRole>();
   lockouts = new Map<string, Lockout>();
-  /** Inside a workspace unit of work every call is refused as a second connection (connGuard.ts), except ending a membership and reading
+  /** Inside a workspace unit of work every call is refused as a second connection (connGuard.ts), except ending or suspending a membership and reading
    *  one for the acting member, which join it in the database (Db.within) when they act for the same company and person. */
   constructor(private store: Store) {
     guardStandIn(this, "dir", {
       removeMember: (tenantId: string, actorId: string) => [tenantId, actorId],
+      suspendMember: (tenantId: string, actorId: string) => [tenantId, actorId],
       membership: (tenantId: string, userId: string, actorId?: string) => [tenantId, actorId ?? userId],
     }, ["addCompany", "addMember"]);
   }
@@ -741,6 +773,7 @@ export class MemoryDirectory implements Directory {
     return this.memberships.filter((m) => m.userId === userId && m.status === "Active").flatMap((m) => { const c = this.company(m.tenantId); return c ? [{ company: c, role: m.role }] : []; })
       .sort((a, b) => a.company.name.localeCompare(b.company.name));
   }
+  async holdsMembership(userId: string) { return this.memberships.some((m) => m.userId === userId && (m.status === "Active" || m.status === "Suspended")); }
   async membership(tenantId: string, userId: string) {
     const m = this.memberships.find((x) => x.tenantId === tenantId && x.userId === userId); const c = this.company(tenantId);
     return m && c ? { company: c, role: m.role, status: m.status } : null;
@@ -756,15 +789,15 @@ export class MemoryDirectory implements Directory {
   async members(tenantId: string, _actorId: string, status?: MemberStatus) {
     const out: MemberRow[] = [];
     for (const m of this.memberships.filter((x) => x.tenantId === tenantId && (!status || x.status === status))) {
-      const p = await this.store.profileById(m.userId); if (p) out.push({ userId: m.userId, person: p.person, email: p.email, role: m.role, status: m.status, since: m.since, decidedAt: m.decidedAt, designation: m.designation ?? null, duties: [...(m.duties ?? [])], ...(m.lastActive === undefined ? {} : { lastActive: m.lastActive }), manager: m.manager ?? null });
+      const p = await this.store.profileById(m.userId); if (p) out.push({ userId: m.userId, person: p.person, email: p.email, role: m.role, status: m.status, since: m.since, decidedAt: m.decidedAt, designation: m.designation ?? null, duties: [...(m.duties ?? [])], ...(m.lastActive === undefined ? {} : { lastActive: m.lastActive }), manager: m.manager ?? null, ...(m.status === "Suspended" && m.reason ? { reason: m.reason } : {}) });
     }
     return out.sort((a, b) => a.person.localeCompare(b.person));
   }
   async leavers(tenantId: string) {
-    const emails: string[] = [];
+    const emails: string[] = []; const names: string[] = [];
     const left = this.memberships.filter((x) => x.tenantId === tenantId && x.status === "Removed" && (!x.rejected || x.invitedBy || x.source || x.lastActive !== undefined));
-    for (const m of left.sort((a, b) => (b.decidedAt ?? 0) - (a.decidedAt ?? 0))) { const p = await this.store.profileById(m.userId); if (p) emails.push(p.email); }
-    return { emails: emails.slice(0, LEAVERS_MAX), cut: emails.length > LEAVERS_MAX };
+    for (const m of left.sort((a, b) => (b.decidedAt ?? 0) - (a.decidedAt ?? 0))) { const p = await this.store.profileById(m.userId); if (p) { emails.push(p.email); names.push(p.person); } }
+    return { emails: emails.slice(0, LEAVERS_MAX), names: names.slice(0, LEAVERS_MAX), cut: emails.length > LEAVERS_MAX };
   }
   async decide(tenantId: string, actorId: string, userId: string, to: "Active" | "Removed", reason: string, at: number, entry: AuditRow) {
     const m = this.memberships.find((x) => x.tenantId === tenantId && x.userId === userId && x.status === "Pending"); if (!m) return false;
@@ -879,6 +912,8 @@ export class MemoryDirectory implements Directory {
     // apply first: a change that can no longer be made leaves the request untouched, as the rolled-back transaction does
     if (a.kind === "team-role") {
       if (!this.change(tenantId, String(p.userId), String(p.from), String(p.to))) return { ok: false, code: 409, error: "The member's role or status changed since the request, or no admin would remain. Reject this request and ask again." };
+    } else if (a.kind === "team-resume") {
+      if (!this.resume(tenantId, a.requestedBy, String(p.userId), String(p.role), at)) return { ok: false, code: 409, error: RESUME_CHANGED };
     } else if (a.kind === "team-invite") {
       if (this.invites.some((x) => x.tenantId === tenantId && x.email === p.email && x.status === "Pending")) return { ok: false, code: 409, error: "An invitation for this email is already pending. Reject this request." };
     } else if (a.kind === "team-owner") {
@@ -903,6 +938,7 @@ export class MemoryDirectory implements Directory {
     a.votes.push({ by: actor.id, byName: who, at, reason }); a.status = "Approved"; a.decidedReason = reason;
     await this.store.audit(log(`approval.${a.kind}.approved`, `${a.title} (${a.id}); reason: ${reason}`));
     if (a.kind === "team-role") { await this.store.audit(log("member.role.changed", `${p.name}: ${p.from} → ${p.to}; requested by ${a.requestedByName}, approved by ${approvers}`)); await this.succession(tenantId, at, p.from === "admin" && lostOwner === String(p.userId) ? lostOwner : undefined); }
+    else if (a.kind === "team-resume") await this.store.audit(log("member.resumed", `${p.name}; reason: ${p.reason}; requested by ${a.requestedByName}, approved by ${approvers}`));
     else if (a.kind === "team-duty") await this.store.audit(log("member.duty.granted", `${p.name}: ${dutyName(p.duty)}; requested by ${a.requestedByName}, approved by ${approvers}`));
     else if (a.kind === "team-owner") await this.store.audit(log("company.owner.transferred", `${p.fromName} → ${p.toName}; requested by ${a.requestedByName}, approved by ${approvers}`));
     else if (setting) { this.governance.set(tenantId, setting.value); await this.store.audit(log("governance.setting.changed", setting.target)); }
@@ -985,14 +1021,27 @@ export class MemoryDirectory implements Directory {
     return x ? { company: this.company(x.tenantId)!.name, role: x.role, invitedBy: x.invitedBy, expiresAt: x.expiresAt } : null;
   }
   async removeMember(tenantId: string, actorId: string, userId: string, reason: string, at: number, entry: AuditRow) {
-    const m = this.memberships.find((x) => x.tenantId === tenantId && x.userId === userId && x.status === "Active"); if (!m) return "not-active" as const;
-    if (m.role === "admin" && (await this.admins(tenantId)).length <= 1) return "last-admin" as const;
+    const m = this.memberships.find((x) => x.tenantId === tenantId && x.userId === userId && (x.status === "Active" || x.status === "Suspended")); if (!m) return "not-active" as const;
+    if (m.role === "admin" && m.status === "Active" && (await this.admins(tenantId)).length <= 1) return "last-admin" as const;
     const lost = m.designation === "owner" ? userId : undefined;
     Object.assign(m, { status: "Removed", rejected: false, decidedBy: actorId, decidedAt: at, reason, duties: [] }); await this.store.audit(entry); await this.succession(tenantId, at, lost); return "ok" as const;
   }
+  async suspendMember(tenantId: string, actorId: string, userId: string, reason: string, at: number, entry: AuditRow) {
+    const m = this.memberships.find((x) => x.tenantId === tenantId && x.userId === userId && x.status === "Active"); if (!m) return "not-active" as const;
+    if (m.designation === "owner") return "owner" as const;
+    if (m.role === "admin" && (await this.admins(tenantId)).length <= 1) return "last-admin" as const;
+    Object.assign(m, { status: "Suspended", decidedBy: actorId, decidedAt: at, reason, duties: [] }); await this.store.audit(entry); await this.succession(tenantId, at); return "ok" as const;
+  }
+  private resume(tenantId: string, actorId: string, userId: string, role: string, at: number) {
+    const m = this.memberships.find((x) => x.tenantId === tenantId && x.userId === userId && x.status === "Suspended" && x.role === role); if (!m) return false;
+    Object.assign(m, { status: "Active", decidedBy: actorId, decidedAt: at, reason: "Resumed after a suspension" }); return true;
+  }
+  async resumeMember(tenantId: string, actorId: string, userId: string, role: string, at: number, entry: AuditRow) {
+    const done = this.resume(tenantId, actorId, userId, role, at); if (done) await this.store.audit(entry); return done;
+  }
   async provisionMember(tenantId: string, userId: string, at: number, entry: AuditRow, source: "scim" | "jit" = "scim") {
     const m = this.memberships.find((x) => x.tenantId === tenantId && x.userId === userId);
-    if (m?.status === "Active") return "already" as const;
+    if (m?.status === "Active" || m?.status === "Suspended") return "already" as const;
     const reason = source === "jit" ? "Joined at the first single sign-on" : "Added by the identity provider (SCIM)";
     if (m) Object.assign(m, { role: "employee", status: "Active", decidedAt: at, decidedBy: undefined, reason, duties: [], designation: null, source, rejected: false });
     else this.memberships.push({ tenantId, userId, role: "employee", status: "Active", since: at, decidedAt: at, reason, source });
@@ -1009,7 +1058,7 @@ export class MemoryDirectory implements Directory {
   async acceptInvitation(tenantId: string, userId: string, id: string, at: number, entry: AuditRow) {
     const x = this.invites.find((v) => v.tenantId === tenantId && v.id === id && v.status === "Pending" && v.expiresAt > at); if (!x) return false;
     const m = this.memberships.find((v) => v.tenantId === tenantId && v.userId === userId);
-    if (m?.status === "Active") return false;
+    if (m?.status === "Active" || m?.status === "Suspended") return false;
     x.status = "Accepted"; x.tokenHash = null;
     if (m) Object.assign(m, { role: x.role, status: "Active", decidedAt: at, decidedBy: undefined, reason: "Accepted an invitation", invitedBy: x.invitedBy, rejected: false });
     else this.memberships.push({ tenantId, userId, role: x.role, status: "Active", since: at, decidedAt: at, reason: "Accepted an invitation", invitedBy: x.invitedBy });

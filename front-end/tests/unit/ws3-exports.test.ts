@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { COOKIE, handle, type Req, type Res } from "@/server/core";
+import { COOKIE, type Req, type Res } from "@/server/core";
+import { handle } from "./confirmedHandle";
 import { MemoryAuth, MemoryStore } from "@/server/memory";
 import { MemoryDirectory } from "@/server/directory";
 import { MemoryPlatform } from "@/server/platform";
@@ -12,6 +13,7 @@ import { exportFileName, STEP_UP_NO_FACTOR, STEP_UP_REQUIRED, exportRolesOf, can
 import { applyExportFilter, EXPORT_DATASETS, filterBlock } from "@/lib/exportDatasets";
 import { csvCell } from "@/lib/format";
 import { testAuthenticator } from "./passkeyHelper";
+import { giveFile } from "./evidenceFixtures";
 
 /* WS3 (phase 3a): the server-built export, the company's export permission (narrow at once, widen with a second company admin), the step-up
    for sensitive exports, and the bulk actions on selected rows. Through `handle`, as /api runs it, against the in-memory stand-ins. Synthetic
@@ -107,13 +109,14 @@ describe("the export (server-built, audited, permission per module)", () => {
   });
 
   it("an external auditor exports only within a live engagement, and only what it shares", async () => {
-    const { jordan, mo } = await team();
+    const { jordan, casey, mo } = await team();
     await call("POST", "ws/controls/adopt", { ids: ["GOV-1", "IAM-1"] }, jordan.cookie);
     const ev1 = body<{ id: string }>(await call("POST", "ws/evidence", { name: "Board minutes Q3", type: "Report" }, jordan.cookie)).id;
     await call("POST", "ws/evidence", { name: "Payroll extract (not shared)", type: "Report" }, jordan.cookie);
     const r0 = await exp("evidence", mo); expect(r0.status).toBe(403); expect(body<{ error: string }>(r0).error).toMatch(/live engagement/);
     const { id: aud } = body<{ id: string }>(await call("POST", "ws/audits", { name: "ISO 27001 surveillance", fw: "ISO 27001" }, jordan.cookie));
     await call("POST", `ws/audits/${aud}/auditor-access`, { auditorId: mo.id, until: day(30) }, jordan.cookie);
+    giveFile(d.ws, ev1); expect((await call("POST", `ws/evidence/${ev1}/review`, { decision: "Accepted" }, casey.cookie)).status).toBe(200); // BP-013: only accepted evidence is shared
     await call("POST", `ws/audits/${aud}/shared`, { kind: "evidence", id: ev1, on: true }, jordan.cookie);
     const r = await exp("evidence", mo); expect(r.status).toBe(200);
     expect(lines(r)).toHaveLength(2); expect(csv(r)).toContain("Board minutes Q3"); expect(csv(r)).not.toContain("Payroll");
@@ -298,6 +301,7 @@ describe("bulk actions (decision D6)", () => {
     // the assigned reviewer decides with the same SoD as anyone: Owen now versions e1 (a contributor) and can no longer accept it
     await call("POST", `ws/evidence/${e1}/versions`, { note: "Added the signed page" }, owen.cookie);
     expect((await call("POST", `ws/evidence/${e1}/review`, { decision: "Accepted" }, owen.cookie)).status).toBe(403);
+    giveFile(d.ws, e1);
     expect((await call("POST", `ws/evidence/${e1}/review`, { decision: "Accepted" }, casey.cookie)).status).toBe(200);
     expect(body<{ results: { ok: boolean; error: string }[] }>(await call("POST", "ws/bulk/evidence.reviewer", { ids: [e1], reviewerId: casey.id }, jordan.cookie)).results[0].error).toBe("Already accepted.");
   });

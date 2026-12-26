@@ -9,6 +9,7 @@
    member" when the company no longer has them), the server's time as ISO 8601 UTC. Reading Activity is not itself audited: it shows
    what the record's own page shows, from a log the person may not change (docs/security/CONTROLS.md LOG-07). */
 import { activityKind, actionText, activityModAllowed, activityRoleAllowed, fieldLabel, type ActivityChange, type ActivityEntry } from "@/lib/activity";
+import { auditorEntry } from "@/lib/evidenceVersions";
 import type { Deps } from "../types";
 import type { AuditChanges } from "../types";
 import { LIB_FRAMEWORKS, LIB_REQS } from "./catalogue";
@@ -86,11 +87,11 @@ export function activityRoutes(h: WsHelpers) {
       if (!(await visible(t, c.actor, kind, id))) return null;
       const got = await t.recordAudit({ kind, id, legacy: [...k.legacy], mappedControl: kind === "control", before, limit: PAGE + 1 });
       const scope = await auditorScope(t); // an auditor: the entries, without the id of evidence that is not shared with them
-      return scope ? got.map((e) => ({ ...e, target: withoutUnsharedEvidence(scope, e.target) })) : got;
+      return scope ? got.map((e) => auditorEntry(kind, e)).map((e) => e && { ...e, target: withoutUnsharedEvidence(scope, e.target) }) : got;
     });
     if (!page) return err(404, "Not found.");
-    const name = await namesOf(d, c.actor); const entries = page.slice(0, PAGE);
-    return ok({ kind, id, entries: entries.map((e) => entryView(e, name)), next: page.length > PAGE ? entries[entries.length - 1].chainN : null });
+    const name = await namesOf(d, c.actor); const entries = page.slice(0, PAGE).filter((e): e is RecordAuditEntry => !!e);
+    return ok({ kind, id, entries: entries.map((e) => entryView(e, name)), next: page.length > PAGE ? page[PAGE - 1]!.chainN : null });
   });
   return { "GET ws/activity/:kind/:id": read, "GET ws/activity/:kind/:id/before/:n": read };
 }

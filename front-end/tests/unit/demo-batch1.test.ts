@@ -61,16 +61,16 @@ describe("demonstration: a manual Pass needs evidence accepted by someone other 
     appStore.set({ role: "owner" });
     const c = DATA.controls.find((x) => { const was = x.owner; x.owner = "Owen Hart"; const ok = !whyCannotSetStatus(x); if (!ok) x.owner = was; return ok; })!;
     expect(c).toBeTruthy();
-    expect(whyCannotSetStatusTo(c, "Pass")).toMatch(/^Pass needs at least one evidence item linked to this control/);
+    expect(whyCannotSetStatusTo(c, "Pass")).toMatch(/^Pass needs at least one evidence item with a file, linked to this control/);
     await expect(setControlStatus(c.id, "Pass", "Policy approved by the board")).rejects.toThrow(/^Pass needs at least one evidence item/);
     expect(await setControlStatus(c.id, "Fail", "Minutes for Q3 are missing")).toBe(true);
     // collected by Jordan, accepted by the owner: does not count
-    appStore.set({ role: "admin" }); const { id } = await createEvidence({ name: "Board minutes Q3", type: "PDF", note: "", controls: [c.id] });
-    appStore.set({ role: "owner" }); await reviewEvidence(id, "Accepted", "");
+    appStore.set({ role: "admin" }); const { id } = await createEvidence({ name: "Board minutes Q3", type: "PDF", note: "", controls: [c.id] }); await addAttachment(id, "minutes.pdf");
+    appStore.set({ role: "owner" }); await reviewEvidence(id, "Accepted", "", true);
     expect(whyCannotSetStatusTo(c, "Pass")).not.toBeNull();
     // the links changed: back to review; accepted by Casey: counts
     appStore.set({ role: "admin" }); await updateEvidence(id, { name: "Board minutes Q3", type: "PDF", note: "", controls: [c.id] });
-    appStore.set({ role: "admin2" }); await reviewEvidence(id, "Accepted", "");
+    appStore.set({ role: "admin2" }); await reviewEvidence(id, "Accepted", "", true);
     appStore.set({ role: "owner" });
     expect(whyCannotSetStatusTo(c, "Pass")).toBeNull();
     expect(await setControlStatus(c.id, "Pass", "Policy approved by the board")).toBe(true);
@@ -84,7 +84,7 @@ describe("demonstration: a hand-set Pass falls when its evidence is changed or d
     appStore.set({ role: "admin" }); const { id: c } = await createControl({ title: "Board minutes are kept", domain: "Governance", owner: "Owen Hart" }) as { id: string }; const ids: string[] = [];
     for (let i = 0; i < n; i++) {
       appStore.set({ role: "admin" }); const { id } = await createEvidence({ name: `Minutes ${i}`, type: "PDF", note: "", controls: [c] }); await addAttachment(id, "minutes.pdf");
-      appStore.set({ role: "admin2" }); await reviewEvidence(id, "Accepted", ""); ids.push(id);
+      appStore.set({ role: "admin2" }); await reviewEvidence(id, "Accepted", "", true); ids.push(id);
     }
     appStore.set({ role: "owner" }); await setControlStatus(c, "Pass", "Policy approved by the board"); appStore.set({ role: "admin" });
     return { c, ev: ids[0], status: () => DATA.controls.find((x) => x.id === c)!.status };

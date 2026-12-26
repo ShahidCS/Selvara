@@ -72,6 +72,8 @@ export interface Store {
   sessionByHash(h: string): Promise<SessionRow | null>;
   updateSession(h: string, patch: Partial<SessionRow>): Promise<void>;
   sessionsOf(userId: string): Promise<SessionRow[]>;
+  /** BP-030: whether the person has any earlier session, and one with this device label ("Chrome on Windows"), ended sessions included. */
+  deviceHistory(userId: string, device: string): Promise<{ any: boolean; seen: boolean }>;
   /** SSO phase S2b: ends every open session that came through this connection (it was disabled); returns how many. */
   revokeSsoSessions(connection: string, why: string, at: number): Promise<number>;
   insertNotice(n: NoticeRow): Promise<void>;
@@ -108,5 +110,6 @@ export interface Deps { auth: AuthProvider; store: Store; dir: import("./directo
   /** SSO phase S2: SAML through Supabase Auth (server/sso/saml.ts); absent: SAML connections are refused. Tests use MemorySaml. */ saml?: import("./sso/saml").SamlBroker;
   /** CSP violation reports (cspReport.ts, migration 0012); absent: reports are accepted and dropped. */ csp?: import("./cspReport").CspReports;
   /** The retention purge job's secret (purge.ts; undefined: CRON_SECRET from the environment; null: not configured). */ cronSecret?: string | null;
+  /** BP-032: whether this is the production deployment, where a day without a signed checkpoint is a failed job (undefined: VERCEL_ENV). */ production?: boolean;
   /** LOG-05: the signed audit checkpoint's keys and email (checkpoint.ts); each undefined: from the environment; null: not set. Tests use keys made at test time. */
   checkpoint?: { signingKey?: string | null; publicKeys?: string | null; email?: string | null } }

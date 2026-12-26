@@ -62,7 +62,7 @@
    "id": "T1",
    "name": "Object storage buckets are private",
    "target": "Meridian",
-   "schedule": "Every 2h",
+   "schedule": "On push",
    "last": "2h ago",
    "result": "Pass"
   },

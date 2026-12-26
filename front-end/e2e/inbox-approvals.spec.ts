@@ -1,6 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import { test, expect, type Page } from "@playwright/test";
-import { gotoModule, nextPush, openAs, switchTo } from "./helpers";
+import { confirmItsYou, gotoModule, nextPush, openAs, switchTo } from "./helpers";
 
 /* Phase 5, step 1: decide from the notifications panel. One session throughout, because approvals live in memory. */
 async function raiseWriteKey(p: Page, label: string) {
@@ -40,6 +40,7 @@ test("a second admin approves a write-scope key from the bell; the requester can
   await expect(confirm).toBeDisabled();
   await panel(p).getByLabel(/^Reason to approve/).fill("Scope confirmed with the service owner");
   await confirm.click();
+  await confirmItsYou(p); // BP-029: a write-scope key is privileged
   await expect(p.getByText("Approved, change applied")).toBeVisible();
   await expect(approve).toHaveCount(0); // it left the list
   await p.keyboard.press("Escape");

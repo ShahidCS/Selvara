@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { COOKIE, handle, type Req, type Res } from "@/server/core";
+import { COOKIE, type Req, type Res } from "@/server/core";
+import { handle } from "./confirmedHandle";
 import { MemoryAuth, MemoryStore } from "@/server/memory";
 import { MemoryDirectory } from "@/server/directory";
 import { MemoryPlatform } from "@/server/platform";
@@ -8,6 +9,7 @@ import { MemoryWsStore } from "@/server/ws/store";
 import { MemoryFileStore } from "@/server/ws/files";
 import type { Deps } from "@/server/types";
 import { totpAt } from "@/lib/totp";
+import { giveFile } from "./evidenceFixtures";
 
 /* The segregation-of-duties fixes of docs/rbac-gap-report.md (GAP-040, 089, 043, 005, 027, 016, 017, 003) through `handle`, as /api runs
    them, against the in-memory stand-ins. Each test shows the path the gap described is now closed, and that the legitimate path still works.
@@ -138,6 +140,7 @@ describe("Controls (GAP-005)", () => {
     expect(err(await call("POST", `ws/tests/${t}/result`, { result: "Pass", note: "Minutes for Q3 approved" }, jordan.cookie))).toBe("Segregation of duties: you own GOV-1, which this test covers, so someone else must record its result.");
     // phase 4c: a Pass names accepted evidence linked to the control
     const ev = body<{ id: string }>(await call("POST", "ws/evidence", { name: "Q3 board minutes", type: "Record", controls: ["GOV-1"] }, jordan.cookie)).id;
+    giveFile(d.ws, ev);
     expect((await call("POST", `ws/evidence/${ev}/review`, { decision: "Accepted" }, casey.cookie)).status).toBe(200);
     expect((await call("POST", `ws/tests/${t}/result`, { result: "Pass", note: "Minutes for Q3 approved", evidenceId: ev }, sam.cookie)).status).toBe(200);
     // removing the test would let the owner set the control's status alone

@@ -75,9 +75,10 @@ describe("the server: the send gate (item 10)", () => {
     return { jordan: await member("jordan@acme.example", "admin", "Jordan Avery"), casey: await member("casey@acme.example", "admin", "Casey Morgan"),
       owen: await member("owen@acme.example", "owner", "Owen Hart"), priya: await member("priya@acme.example", "employee", "Priya Nair") };
   }
-  /** A questionnaire of four imported questions; the library answers the first, so after drafting three have no answer. */
-  async function drafted(c: Record<string, string>, lib: Record<string, string>) {
-    await call("POST", "ws/answer-library", { q: QS[0], a: "Yes, AES-256 with managed keys." }, lib);
+  /** A questionnaire of four imported questions; the library answers the first (verified), so after drafting three have no answer. */
+  async function drafted(c: Record<string, string>, lib: Record<string, string>, verifier: Record<string, string>) {
+    const { id } = body<{ id: string }>(await call("POST", "ws/answer-library", { q: QS[0], a: "Yes, AES-256 with managed keys." }, lib));
+    expect((await call("POST", `ws/answer-library/${id}/verify`, {}, verifier)).status).toBe(200); // BP-036: only a verified library answer counts
     const { qid } = body<{ qid: string }>(await call("POST", "ws/questionnaires", { name: "Globex, CAIQ", total: 4, questions: QS }, c));
     expect((await call("POST", `ws/questionnaires/${qid}/advance`, {}, c)).status).toBe(200);
     return qid;
@@ -88,7 +89,7 @@ describe("the server: the send gate (item 10)", () => {
 
   it("refuses unanswered questions, N/A without a note and a mandatory question marked N/A, with the count; sends when complete", async () => {
     const { jordan, casey, owen, priya } = await team();
-    const qid = await drafted(priya.c, owen.c);
+    const qid = await drafted(priya.c, owen.c, jordan.c);
     // unanswered
     let r = await send(qid, priya.c);
     expect(r.status).toBe(400); expect(err(r)).toBe("3 questions still need an answer: 3 unanswered");
@@ -121,7 +122,7 @@ describe("the server: the send gate (item 10)", () => {
 
   it("has no override: an admin or an owner is refused the same way, whatever the request says", async () => {
     const { jordan, owen, priya } = await team();
-    const qid = await drafted(priya.c, owen.c);
+    const qid = await drafted(priya.c, owen.c, jordan.c);
     for (const c of [jordan.c, owen.c]) {
       for (const extra of [{}, { override: true }, { force: true, reason: "The customer agreed by phone" }]) {
         const r = await send(qid, c, extra); expect(r.status).toBe(400); expect(err(r)).toBe("3 questions still need an answer: 3 unanswered");
@@ -132,7 +133,7 @@ describe("the server: the send gate (item 10)", () => {
 
   it("the review is refused at approval when the gate fails then (deny by default)", async () => {
     const { jordan, owen, priya } = await team();
-    const qid = await drafted(priya.c, owen.c);
+    const qid = await drafted(priya.c, owen.c, jordan.c);
     await ans(qid, 2, { a: "No." }, priya.c); await ans(qid, 3, { na: true, note: "No data centres of our own." }, priya.c); await ans(qid, 4, { a: "The security lead." }, priya.c);
     expect((await send(qid, priya.c)).status).toBe(200);
     const ap = (await data(jordan.c)).approvals[0];
@@ -147,7 +148,7 @@ describe("the server: the send gate (item 10)", () => {
   it("marking and unmarking: the roles that work on questionnaires, audited with the question; refused while the review is pending and once sent", async () => {
     const { jordan, casey, owen, priya } = await team();
     const vic = await member("vic@acme.example", "viewer", "Vic Viewer"); const rhea = await member("rhea@acme.example", "analyst", "Rhea Analyst");
-    const qid = await drafted(priya.c, owen.c);
+    const qid = await drafted(priya.c, owen.c, jordan.c);
     // who: admin, owner and employee (the people who import and answer it); nobody else
     expect((await mark(qid, 1, true, priya.c)).status).toBe(200);
     expect((await mark(qid, 1, false, jordan.c)).status).toBe(200);
@@ -177,7 +178,7 @@ describe("the server: the send gate (item 10)", () => {
 
   it("a questionnaire already sent is unchanged; one in progress meets the gate at its next submission", async () => {
     const { jordan, owen, priya } = await team();
-    const sent = await drafted(priya.c, owen.c); const draft = body<{ qid: string }>(await call("POST", "ws/questionnaires", { name: "Initech, SIG Lite", total: 4 }, priya.c)).qid;
+    const sent = await drafted(priya.c, owen.c, jordan.c); const draft = body<{ qid: string }>(await call("POST", "ws/questionnaires", { name: "Initech, SIG Lite", total: 4 }, priya.c)).qid;
     const rows = (d.ws as MemoryWsStore).rows; const rec = (id: string) => rows.get([...rows.keys()].find((x) => x.includes("questionnaire\u0000" + id))!)! as { data: Record<string, unknown> };
     // as an older release left them: one sent with no answers kept, one in progress with its count only
     Object.assign(rec(sent).data, { status: "Complete", answered: 4, sentBy: "Priya Nair", reviewedBy: "Jordan Avery" }); delete rec(sent).data.answers;
@@ -195,9 +196,9 @@ const qSnapshot = JSON.stringify(DATA.questionnaires);
 afterEach(() => { DATA.questionnaires = JSON.parse(qSnapshot); approvals.set({ list: [] }); as("admin"); });
 
 describe("the demonstration build: the same send gate (item 10)", () => {
-  /** A questionnaire of 12 questions with the first ten drafted from the library (every library answer has text). */
+  /** A questionnaire of 12 questions with the first ten drafted from the library (each asks a question the library has a verified answer to). */
   async function twelve() {
-    await importQuestionnaire("Umbrella, security review", 12, "30 Nov 2026");
+    await importQuestionnaire("Umbrella, security review", 12, "30 Nov 2026", Array(12).fill("Do you encrypt data at rest?"));
     await advanceQuestionnaire(0);
     return { i: 0, q: DATA.questionnaires[0] };
   }

@@ -9,7 +9,7 @@
     "/ws/vendors/:id/reassess",
     "/ws/vendors/:id/waiver"
   ],
-  "purpose": "The company's third-party (vendor) inventory: onboarding requests, tiering, the onboarding (procurement) gate, certificates and waivers, findings, reassessments, the vendor logo and sending the security questionnaire. Only Company Admins and Owners open the module; other members can only raise a vendor request from My Work.",
+  "purpose": "The company's third-party (vendor) inventory: onboarding requests, tiering, the onboarding (procurement) gate, certificates and waivers, findings, reassessments, the vendor logo and sending the security questionnaire. Company Admins and Owners decide about vendors; a Risk Analyst assesses them (sends questionnaires, records findings and assessments) and decides nothing (BP-027). Other members can only raise a vendor request from My Work.",
   "objects": [
     {
       "name": "Vendor",
@@ -96,11 +96,11 @@
     },
     {
       "name": "In review",
-      "meaning": "A questionnaire was sent, the gate was blocked, or a reassessment escalated."
+      "meaning": "A questionnaire was sent, the gate was blocked or reopened, a reassessment escalated, or the vendor was assessed before its gate was approved (BP-026)."
     },
     {
       "name": "Active",
-      "meaning": "The gate was approved from Needs evidence, or a reassessment did not escalate."
+      "meaning": "The gate is Approved, and the latest assessment does not escalate (BP-026)."
     },
     {
       "name": "Gate Pending / Approved / Blocked",
@@ -125,10 +125,10 @@
       "by": "an Admin or Owner (not while its Critical approval is pending)"
     },
     {
-      "from": "Gate Pending or Blocked",
+      "from": "Gate Pending",
       "to": "Gate Approved (status Active if it was Needs evidence)",
       "action": "Approve gate",
-      "by": "an Admin or Owner who did not request or add the vendor; Critical tier: four-eyes with the company's number of people (default 3: the initiator and two other approvers)"
+      "by": "an Admin or Owner who did not request, add or assess the vendor; Critical tier: four-eyes with the company's number of people (default 3: the initiator and two other approvers)"
     },
     {
       "from": "Gate any",
@@ -140,13 +140,13 @@
       "from": "Needs evidence or Active",
       "to": "In review",
       "action": "Send questionnaire",
-      "by": "an Admin or Owner"
+      "by": "an Admin, Owner or Risk Analyst"
     },
     {
       "from": "any status",
       "to": "Active or In review",
       "action": "Reassess",
-      "by": "an Admin or Owner"
+      "by": "an Admin, Owner or Risk Analyst; Active only when the gate is Approved"
     },
     {
       "from": "tier X",
@@ -171,30 +171,36 @@
       "to": "the same status (contact B)",
       "action": "Change contact",
       "by": "an Admin or Owner; a member contact becomes another Vendor-role member, an emailed contact another work address"
+    },
+    {
+      "from": "Gate Blocked",
+      "to": "Gate Pending (status In review)",
+      "action": "Reopen the gate (reason of 10+ characters)",
+      "by": "an Admin or Owner; the gate still needs approval (BP-023)"
     }
   ],
   "steps": [
     "**Member, Risk Analyst, Owner or Admin** raises a vendor request from My Work (name, purpose, criticality, whether it processes customer data) → it waits in the New vendor requests card of Third Parties → an **Admin or Owner** who is not the requester adds it to the inventory, or dismisses it with a reason → the requester is told in-app.",
     "For a Critical request, the first **Admin or Owner** starts a four-eyes request (72 h) → other **Admins or Owners** (not the requester, not the first, each a different person) approve with a reason until the company's number of people is reached (default 3: the initiator and two other approvers; set by a Company Admin in Team & Rules › Vendor rules) → the vendor is added.",
     "An **Admin or Owner** may also add a vendor directly (unique name, tier, score) → it starts as Needs evidence with the gate Pending.",
-    "An **Admin or Owner** who did not request or add the vendor approves the onboarding gate (Critical: they start a four-eyes request and other Admins or Owners complete it, the same number of people) → Active. Any Admin or Owner can block the gate with a reason.",
-    "An **Admin or Owner** sends the security questionnaire of the vendor's tier (Critical and High: the full assessment of 40 questions; Medium and Low: the short one of 12) to the vendor's contact (a Vendor-role member, or by email to the vendor portal) → the contact answers and submits → the Admin or Owner reads the answers, views or downloads evidence through the server (audited when served), asks for a clarification if needed, and records a reassessment (score, outcome), which sets the next review date from the company's cadence for the tier.",
+    "An **Admin or Owner** who did not request, add or assess the vendor approves the onboarding gate (Critical: they start a four-eyes request and other Admins or Owners complete it, the same number of people) → Active. Any Admin or Owner can block the gate with a reason, and reopen a blocked one with a reason: it goes back to Pending and still needs approval (BP-023).",
+    "An **Admin, Owner or Risk Analyst** sends the security questionnaire of the vendor's tier (Critical and High: the full assessment of 40 questions; Medium and Low: the short one of 12) to the vendor's contact (a Vendor-role member, or by email to the vendor portal) → the contact answers and submits → they read the answers and view evidence through the server (audited when served; only an Admin or Owner downloads it or asks for a clarification), and record a reassessment (score, outcome), which sets the next review date from the company's cadence for the tier.",
     "Tier changes and certificate waivers: an **Admin or Owner** requests → a different **Admin or Owner** (not the vendor's requester or adder) approves with a reason within 24 h → applied."
   ],
   "sod": [
     "Vendor request: never approved by its requester (user id). Critical tier: the admin or owner who starts the approval (the initiator) is one of the company's number of people and other, different admins or owners approve until it is reached (four-eyes vendor.request.critical, 72 h). Default 3: the initiator and two other approvers; 2 to 5, set by a Company Admin, a lowering approved by a second Company Admin (Team module). The requester is never one of them, and a request keeps the number it started with.",
-    "Onboarding gate: never approved by the person who requested or added the vendor; Critical tier takes the same number of people (vendor.gate, 72 h). Blocking is one admin or owner with a reason (safe direction) and withdraws a pending gate approval.",
+    "Onboarding gate: never approved by the person who requested or added the vendor, nor by anyone who recorded an assessment of it, at any time and for every tier (BP-027), checked at every vote; Critical tier takes the same number of people (vendor.gate, 72 h), and the request is refused at once when fewer active people than it needs could approve it. Whoever started or voted on an open gate approval cannot record an assessment meanwhile. Blocking is one admin or owner with a reason (safe direction) and withdraws a pending gate approval; a blocked gate is reopened with a reason before it can be approved (BP-023).",
     "Tier change (vendor.tier) and certificate waiver (vendor.waiver): approved by an admin or owner who is not the requester and not the vendor's requester or adder, within 24 h, reason of at least 10 characters.",
     "The four-eyes engine (lib/rules.ts approvalBlock, enforced again by the database trigger approval_vote_guard): not the requester, not a forbidden person, one vote each, approver role admin or owner, not expired; only the requester withdraws.",
-    "No second person is needed to add a vendor directly, add a certificate, flag or close a finding, record a reassessment (score and outcome), change the logo, send or reopen a questionnaire, or dismiss a request. The person who added or requested a vendor may reassess it.",
+    "No second person is needed to add a vendor directly, add a certificate, flag or close a finding, record a reassessment (score and outcome), change the logo, send or reopen a questionnaire, or dismiss a request. The person who added or requested a vendor may reassess it. A Risk Analyst may send a questionnaire or a new link, flag a finding and record a reassessment; every other vendor action stays with an Admin or Owner (BP-027; draft for compliance review). A Risk Analyst approves nothing about vendors on either plan, whatever duty they hold as well (owner decision of 2026-12-26).",
     "Approval does not lock a vendor: after the gate is approved, certificates, findings, reassessments and the logo still change directly; the tier still needs four-eyes.",
-    "On the Regulated plan the four-eyes requests of this module (a Critical vendor, the onboarding gate, a tier change, a certificate waiver, a lower number of Critical approvers) may be decided by a Compliance Lead, whatever their company role, under the same people rules; an Owner still may where the request lists the role. They decide it in My Work when their role does not open this module, where they see only the request and the facts of its record. A Company Admin without the duty decides none of them (BP-003, SOD_MATRIX section 25)."
+    "On the Regulated plan the four-eyes requests of this module (a Critical vendor, the onboarding gate, a tier change, a certificate waiver, a lower number of Critical approvers) may be decided by a Compliance Lead, whatever their company role except Risk Analyst, under the same people rules; an Owner still may where the request lists the role. They decide it in My Work when their role does not open this module, where they see only the request and the facts of its record. A Company Admin without the duty decides none of them (BP-003, SOD_MATRIX section 25)."
   ],
   "deletion": [
     "Nothing in Third Parties can be deleted: there is no route to remove a vendor, a request, a certificate, a finding or a reassessment. Workspace records live in ws_records, where the application role has no DELETE grant (migration 0008).",
     "A dismissed request is kept with status Rejected; a closed finding keeps its closing note; a waiver that ended shows as Expired.",
     "Removing the logo clears the field (audited vendor.logo.removed).",
-    "No retention period removes vendor records (the retention purge, migration 0017, covers risks, issues, access reviews, evidence and policies only)."
+    "No retention period removes vendor records (the workspace records the retention purge covers are risks, issues, access reviews and the addresses of former contractors, evidence, policies and NDA acceptances: migrations 0017 and 0049)."
   ],
   "notifications": [
     {
@@ -228,9 +234,9 @@
       "channel": "in-app"
     },
     {
-      "trigger": "A vendor's review date passes",
-      "recipients": "nobody",
-      "channel": "none (shown as Overdue on screen only; Not implemented)"
+      "trigger": "A vendor's reassessment is due, then late (BP-025)",
+      "recipients": "company admins and the vendor's requester: before and on the day, weekly from 7 days late, and as an escalation to all company admins from 14 days; not for a blocked vendor",
+      "channel": "in-app (also a My Work task)"
     },
     {
       "trigger": "An open questionnaire sent to a Vendor-role member is cancelled, or given to another member",
@@ -240,6 +246,11 @@
     {
       "trigger": "An open questionnaire sent by email is given another address",
       "recipients": "the new address (a new link)",
+      "channel": "email"
+    },
+    {
+      "trigger": "The answer date of an emailed questionnaire has passed without a submission (BP-025)",
+      "recipients": "the vendor contact, once, from the day after the date and up to 30 days late; not for a blocked vendor",
       "channel": "email"
     }
   ],
@@ -308,12 +319,17 @@
       "event": "vendor.questionnaire.cancelled / vendor.questionnaire.contact_changed",
       "when": "an open questionnaire is cancelled, or given another contact (GAP-047)",
       "fields": "actor, time, vendor, questionnaire id, its status, the contact (before and after), reason (cancellation), IP <IP>"
+    },
+    {
+      "event": "vendor.gate.reopened / approval.vendor.gate.excluded / vendor.reassessment.overdue / vendor.reassessment.escalated / vendor.portal.due_reminder",
+      "when": "a blocked gate is reopened; someone who assessed the vendor is taken off its open gate request; the weekly overdue notice and its escalation; the contact's reminder (BP-023, BP-025, BP-027)",
+      "fields": "actor (System for the notices), time, vendor, reason, days overdue, IP <IP>"
     }
   ],
   "edgeCases": [
     {
       "case": "Owner leaves the company",
-      "behaviour": "Vendors have no owner. The leaver's user id stays in the vendor's requester or adder field, so they stay excluded from its approvals; others decide. Offboarding (people.ts offboardRecords) transfers controls, policies, risks, risk treatment actions, issues and AI systems, and changes nothing here. A four-eyes request the leaver raised stays decidable by others until it expires (24 h, or 72 h for Critical); nobody else can withdraw it. A Vendor-role contact who leaves cannot answer; an Admin or Owner gives the open questionnaire to another Vendor-role member, or cancels it with a reason and sends a new one (GAP-047)."
+      "behaviour": "Vendors have no owner. The leaver's user id stays in the vendor's requester or adder field, so they stay excluded from its approvals; others decide. Offboarding (people.ts offboardRecords) transfers controls, policies, risks, risk treatment actions, issues and AI systems, and among others RoPA activities, evidence requests and sponsored contractors (BP-019), and changes nothing here. A four-eyes request the leaver raised stays decidable by others until it expires (24 h, or 72 h for Critical); nobody else can withdraw it. A Vendor-role contact who leaves cannot answer; an Admin or Owner gives the open questionnaire to another Vendor-role member, or cancels it with a reason and sends a new one (GAP-047)."
     },
     {
       "case": "Role downgraded mid-workflow",
@@ -335,7 +351,7 @@
   "specific": [
     {
       "q": "Vendor onboarding: how does a vendor get into the inventory and become usable?",
-      "a": "Two ways. (1) Any member with My Work (Company Admin, Owner, Member, Risk Analyst) raises a vendor request (name, purpose, category, criticality, processes customer data); an Admin or Owner who is not the requester approves it (the vendor is added with score 70, Needs evidence, gate Pending) or dismisses it with a reason of 10+ characters. A Critical request takes the company's number of people within 72 hours (default 3: the initiator and two other approvers). (2) An Admin or Owner adds a vendor directly (unique name, tier, score). Either way the vendor is usable only after the onboarding gate is approved by an Admin or Owner who did not request or add it (Critical: the company's number of people). Any Admin or Owner can block the gate with a reason."
+      "a": "Two ways. (1) Any member with My Work (Company Admin, Owner, Member, Risk Analyst) raises a vendor request (name, purpose, category, criticality, processes customer data); an Admin or Owner who is not the requester approves it (the vendor is added with score 70, Needs evidence, gate Pending) or dismisses it with a reason of 10+ characters. A Critical request takes the company's number of people within 72 hours (default 3: the initiator and two other approvers). (2) An Admin or Owner adds a vendor directly (unique name, tier, score). Either way the vendor is usable only after the onboarding gate is approved by an Admin or Owner who did not request, add or assess it (Critical: the company's number of people). Any Admin or Owner can block the gate with a reason."
     },
     {
       "q": "Tiering and criticality: who sets it?",
@@ -343,7 +359,7 @@
     },
     {
       "q": "Questionnaire send, answer and review: who sends, is there a review before sending, who reviews the answers?",
-      "a": "Only an Admin or Owner sends, from the vendor's page: to a member with the Vendor role (free-text answers, every question required, answered in their workspace) or, when email is set up, to a work email for the vendor portal (Yes/Partially/No/Not applicable, comments and evidence, due in 3 to 60 days). The questions are the preset of the vendor's tier when it is sent (Owner decision of 2026-12-06): the full assessment (40 questions in 10 domains, 9 of them required items) for Critical and High, the short one (12 questions) for Medium and Low. The questionnaire keeps its own copy, so a later tier change only affects the next one. There is no review or second person before sending (SOD_MATRIX: none). Only one open questionnaire per vendor. The vendor contact answers and submits; submitted answers lock. An Admin or Owner reviews them on the vendor's page (portal evidence viewed or downloaded through the server, audited when served) and can reopen with a note of 10+ characters (portal: only the chosen questions, a new version). There is no formal accept step: the result is recorded as a reassessment."
+      "a": "An Admin, Owner or Risk Analyst sends, from the vendor's page: to a member with the Vendor role (free-text answers, every question required, answered in their workspace) or, when email is set up, to a work email for the vendor portal (Yes/Partially/No/Not applicable, comments and evidence, due in 3 to 60 days). The questions are the preset of the vendor's tier when it is sent (Owner decision of 2026-12-06): the full assessment (40 questions in 10 domains, 9 of them required items) for Critical and High, the short one (12 questions) for Medium and Low. The questionnaire keeps its own copy, so a later tier change only affects the next one. There is no review or second person before sending (SOD_MATRIX: none). Only one open questionnaire per vendor. The vendor contact answers and submits; submitted answers lock. An Admin or Owner reviews them on the vendor's page (portal evidence viewed or downloaded through the server, audited when served) and can reopen with a note of 10+ characters (portal: only the chosen questions, a new version). There is no formal accept step: the result is recorded as a reassessment."
     },
     {
       "q": "Vendor portal access limits: what can a vendor see and do, session and upload limits?",
@@ -351,15 +367,15 @@
     },
     {
       "q": "Assessment approval: is an assessment approved?",
-      "a": "There is no separate approval of an assessment. The onboarding gate is the approval (one Admin or Owner who did not request or add the vendor; for Critical, the company's number of people). A reassessment (score, outcome) is recorded by one Admin or Owner with no second person; an Escalate outcome sets In review, other outcomes set Active. The vendor's answers have no accept step."
+      "a": "There is no separate approval of an assessment. The onboarding gate is the approval (one Admin or Owner who did not request, add or assess the vendor; for Critical, the company's number of people). A reassessment (score, outcome) is recorded by one Admin, Owner or Risk Analyst with no second person; an Escalate outcome sets In review, other outcomes set Active only when the gate is Approved (BP-026). The vendor's answers have no accept step."
     },
     {
       "q": "Re-assessment cadence?",
-      "a": "The next review date follows the company's cadence for the tier (Owner decision of 2026-12-06): by default 6 months (Critical), 12 (High), 24 (Medium) and 36 (Low), changed by a Company Admin in Team & Rules › Vendor rules (whole months 1 to 60, a higher tier never longer than a lower one, applied at once and audited as vendor.settings.cadence.changed). It is set when the vendor is added or onboarded, after each reassessment and after an approved tier change; the dates already set stay when the cadence changes; the screen shows Overdue N days, worked out each day. Not implemented: reminders, tasks, automatic re-sending of the questionnaire, and continuous monitoring (the monitoring list is always empty in production)."
+      "a": "The next review date follows the company's cadence for the tier (Owner decision of 2026-12-06): by default 6 months (Critical), 12 (High), 24 (Medium) and 36 (Low), changed by a Company Admin in Team & Rules › Vendor rules (whole months 1 to 60, a higher tier never longer than a lower one, applied at once and audited as vendor.settings.cadence.changed). It is set when the vendor is added or onboarded, after each reassessment and after an approved tier change; the dates already set stay when the cadence changes; the screen shows Overdue N days, worked out each day. A late review is announced weekly, escalated from 14 days and shown in My Work (BP-025). Not implemented: automatic re-sending of the questionnaire, and continuous monitoring (the monitoring list is always empty in production)."
     },
     {
       "q": "Who can see vendors?",
-      "a": "Company Admins and Owners only. Other roles with the Overview see vendor counts by tier, status and due text without names (insight.ts). Platform staff see nothing (no support-session view of vendors)."
+      "a": "Company Admins and Owners, and Risk Analysts, who assess (BP-027): they see the vendors, their questionnaires and the gate, tier and waiver requests, not vendor requests or portal contacts. Other roles with the Overview see vendor counts by tier, status and due text without names (insight.ts). Platform staff see nothing (no support-session view of vendors)."
     }
   ],
   "demoDifferences": [
@@ -376,7 +392,7 @@
         "support": "N",
         "admin": "Y",
         "owner": "Y",
-        "analyst": "N",
+        "analyst": "C",
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
@@ -387,7 +403,7 @@
         "super": "Platform staff never open a company's workspace modules (wsRoute refuses a platform session); a support session reads only the company's members, sign-in setting and audit log (support.ts).",
         "support": "Platform staff never open a company's workspace modules (wsRoute refuses a platform session); a support session reads only the company's members, sign-in setting and audit log (support.ts).",
         "employee": "Third Parties is not in their ROLE_MODS; the Overview shows them vendor counts by tier and status without names.",
-        "analyst": "Third Parties is not in their ROLE_MODS; the Overview shows them vendor counts by tier and status without names."
+        "analyst": "The vendors, their questionnaires and the gate, tier and waiver requests; not the vendor requests or the portal contacts (BP-027)."
       },
       "sources": [
         {
@@ -419,7 +435,7 @@
         "support": "N",
         "admin": "Y",
         "owner": "Y",
-        "analyst": "N",
+        "analyst": "C",
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
@@ -428,7 +444,8 @@
       },
       "notes": {
         "super": "Platform staff never open a company's workspace modules (wsRoute refuses a platform session); a support session reads only the company's members, sign-in setting and audit log (support.ts).",
-        "support": "Platform staff never open a company's workspace modules (wsRoute refuses a platform session); a support session reads only the company's members, sign-in setting and audit log (support.ts)."
+        "support": "Platform staff never open a company's workspace modules (wsRoute refuses a platform session); a support session reads only the company's members, sign-in setting and audit log (support.ts).",
+        "analyst": "The vendors, their questionnaires and the gate, tier and waiver requests; not the vendor requests or the portal contacts (BP-027)."
       },
       "sources": [
         {
@@ -494,7 +511,7 @@
         "support": "N",
         "admin": "Y",
         "owner": "Y",
-        "analyst": "N",
+        "analyst": "C",
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
@@ -503,7 +520,8 @@
       },
       "notes": {
         "admin": "Only through the specific actions (certificates, findings, reassessment, logo, gate, whether it processes customer data). Name and category cannot be changed after creation; the tier only through four-eyes.",
-        "owner": "Only through the specific actions (certificates, findings, reassessment, logo, gate, whether it processes customer data). Name and category cannot be changed after creation; the tier only through four-eyes."
+        "owner": "Only through the specific actions (certificates, findings, reassessment, logo, gate, whether it processes customer data). Name and category cannot be changed after creation; the tier only through four-eyes.",
+        "analyst": "Assessing only: sends a questionnaire or a new link, flags a finding, records a reassessment (BP-027). Every other vendor action is refused."
       },
       "sources": [
         {
@@ -515,6 +533,11 @@
           "file": "front-end/src/lib/rulesWs.ts",
           "find": "export const vendorManageBlock = (role: string) => roleBlock(role, \"vendor decisions\", \"admin\", \"owner\");",
           "what": "vendor decisions need Company Admin or Owner"
+        },
+        {
+          "file": "front-end/src/lib/rulesWs.ts",
+          "find": "export const vendorAssessBlock = (role: string) => roleBlock(role, \"vendor assessments\", \"admin\", \"owner\", \"analyst\");",
+          "what": "assessing: admin, owner or risk analyst"
         }
       ]
     },
@@ -525,7 +548,7 @@
         "support": "N",
         "admin": "Y",
         "owner": "Y",
-        "analyst": "N",
+        "analyst": "C",
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
@@ -534,7 +557,8 @@
       },
       "notes": {
         "admin": "An approved gate does not lock the vendor: certificates, findings, reassessments and the logo still change directly, and the gate can be blocked. The tier still needs four-eyes.",
-        "owner": "An approved gate does not lock the vendor: certificates, findings, reassessments and the logo still change directly, and the gate can be blocked. The tier still needs four-eyes."
+        "owner": "An approved gate does not lock the vendor: certificates, findings, reassessments and the logo still change directly, and the gate can be blocked. The tier still needs four-eyes.",
+        "analyst": "Assessing only: sends a questionnaire or a new link, flags a finding, records a reassessment (BP-027). Every other vendor action is refused."
       },
       "sources": [
         {
@@ -628,8 +652,8 @@
         "billing": "N"
       },
       "notes": {
-        "admin": "Approve a vendor request (not its requester), approve the onboarding gate (not the vendor's requester or adder), or approve a four-eyes request (not its requester, not the vendor's requester or adder, reason of 10+ characters, before it expires). Critical tier takes the company's number of people (default 3: the initiator and two other approvers), each a different person.",
-        "owner": "Approve a vendor request (not its requester), approve the onboarding gate (not the vendor's requester or adder), or approve a four-eyes request (not its requester, not the vendor's requester or adder, reason of 10+ characters, before it expires). Critical tier takes the company's number of people (default 3: the initiator and two other approvers), each a different person."
+        "admin": "Approve a vendor request (not its requester), approve the onboarding gate (not the vendor's requester, adder or an assessor of it), or approve a four-eyes request (not its requester, not the vendor's requester or adder, reason of 10+ characters, before it expires). Critical tier takes the company's number of people (default 3: the initiator and two other approvers), each a different person.",
+        "owner": "Approve a vendor request (not its requester), approve the onboarding gate (not the vendor's requester, adder or an assessor of it), or approve a four-eyes request (not its requester, not the vendor's requester or adder, reason of 10+ characters, before it expires). Critical tier takes the company's number of people (default 3: the initiator and two other approvers), each a different person."
       },
       "sources": [
         {
@@ -761,7 +785,7 @@
         "support": "N",
         "admin": "Y",
         "owner": "Y",
-        "analyst": "N",
+        "analyst": "C",
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
@@ -770,7 +794,8 @@
       },
       "notes": {
         "admin": "Export in the table toolbar: the server builds the file from the list (filters applied), audited data.exported.",
-        "owner": "As Company Admin (default; a company admin may remove it at once)."
+        "owner": "As Company Admin (default; a company admin may remove it at once).",
+        "analyst": "Not by default: a company admin may add the role (a second company admin approves; Team & Rules › Export permissions)."
       },
       "sources": [
         {
@@ -1007,8 +1032,8 @@
         "billing": "N"
       },
       "notes": {
-        "admin": "Not the vendor's requester or adder; not when already approved or already awaiting approval. Critical tier: this person starts a four-eyes request (72 h) and other admins or owners complete it (the company's number of people, default 3; a request keeps the number it started with).",
-        "owner": "Not the vendor's requester or adder; not when already approved or already awaiting approval. Critical tier: this person starts a four-eyes request (72 h) and other admins or owners complete it (the company's number of people, default 3; a request keeps the number it started with)."
+        "admin": "Not the vendor's requester or adder, nor anyone who recorded an assessment of it (BP-027); not a blocked gate, which is reopened first (BP-023); not when already approved or already awaiting approval. Critical tier: this person starts a four-eyes request (72 h) and other admins or owners complete it (the company's number of people, default 3; a request keeps the number it started with).",
+        "owner": "Not the vendor's requester or adder, nor anyone who recorded an assessment of it (BP-027); not a blocked gate, which is reopened first (BP-023); not when already approved or already awaiting approval. Critical tier: this person starts a four-eyes request (72 h) and other admins or owners complete it (the company's number of people, default 3; a request keeps the number it started with)."
       },
       "sources": [
         {
@@ -1018,7 +1043,7 @@
         },
         {
           "file": "front-end/src/server/ws/vendors.ts",
-          "find": "approverRoles: [\"admin\", \"owner\"], forbid: forbidOf(v), ttlMs: VENDOR_CRITICAL_TTL_H * 3600_000",
+          "find": "approverRoles: GATE_ROLES, forbid, ttlMs: VENDOR_CRITICAL_TTL_H * 3600_000",
           "what": "Critical gate four-eyes"
         },
         {
@@ -1030,6 +1055,11 @@
           "file": "front-end/src/server/ws/foureyes.ts",
           "find": "const needs = needsOf(a);",
           "what": "a request keeps the number it started with (its payload)"
+        },
+        {
+          "file": "front-end/src/server/ws/vendors.ts",
+          "find": "if (vendorAssessedBy(v, t.actor)) refuse(`Segregation of duties: ${VENDOR_ASSESSOR_GATE}.`); // BP-027",
+          "what": "never an assessor of the vendor"
         }
       ]
     },
@@ -1196,7 +1226,7 @@
         "support": "N",
         "admin": "Y",
         "owner": "Y",
-        "analyst": "N",
+        "analyst": "C",
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
@@ -1205,7 +1235,8 @@
       },
       "notes": {
         "admin": "Closing needs a note of 10+ characters; the person who flagged it may close it.",
-        "owner": "Closing needs a note of 10+ characters; the person who flagged it may close it."
+        "owner": "Closing needs a note of 10+ characters; the person who flagged it may close it.",
+        "analyst": "Flags only; closing a finding stays with an Admin or Owner (BP-027)."
       },
       "sources": [
         {
@@ -1228,7 +1259,7 @@
         "support": "N",
         "admin": "Y",
         "owner": "Y",
-        "analyst": "N",
+        "analyst": "C",
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
@@ -1237,7 +1268,8 @@
       },
       "notes": {
         "admin": "Score 0-100 and an outcome; resets the next review date from the company's cadence for the tier; no second person.",
-        "owner": "Score 0-100 and an outcome; resets the next review date from the company's cadence for the tier; no second person."
+        "owner": "Score 0-100 and an outcome; resets the next review date from the company's cadence for the tier; no second person.",
+        "analyst": "As Company Admin (BP-027); refused for whoever started or voted on an open approval of this vendor's gate. The recorder can never approve that gate."
       },
       "sources": [
         {
@@ -1260,7 +1292,7 @@
         "support": "N",
         "admin": "C",
         "owner": "C",
-        "analyst": "N",
+        "analyst": "C",
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
@@ -1269,7 +1301,8 @@
       },
       "notes": {
         "admin": "One open questionnaire per vendor, with a copy of its tier's preset (full for Critical and High, short for Medium and Low), then the company's own questions while the custom vendor questions add-on is on. To a member with the Vendor role, or by email (email set up, a work address, due in 3 to 60 days).",
-        "owner": "One open questionnaire per vendor, with a copy of its tier's preset (full for Critical and High, short for Medium and Low), then the company's own questions while the custom vendor questions add-on is on. To a member with the Vendor role, or by email (email set up, a work address, due in 3 to 60 days)."
+        "owner": "One open questionnaire per vendor, with a copy of its tier's preset (full for Critical and High, short for Medium and Low), then the company's own questions while the custom vendor questions add-on is on. To a member with the Vendor role, or by email (email set up, a work address, due in 3 to 60 days).",
+        "analyst": "As Company Admin (BP-027)."
       },
       "sources": [
         {
@@ -1418,6 +1451,38 @@
       ]
     },
     {
+      "action": "Reopen a blocked onboarding gate",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "Y",
+        "owner": "Y",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N",
+        "billing": "N"
+      },
+      "notes": {
+        "admin": "Reason of 10+ characters; the gate goes back to Pending and still needs approval; the vendor's history is kept (BP-023).",
+        "owner": "As Company Admin."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/vendors.ts",
+          "find": "const v = rec.data; if (v.gate !== \"Blocked\") invalid(\"Only a blocked onboarding gate can be reopened.\");",
+          "what": "only a blocked gate"
+        },
+        {
+          "file": "front-end/src/server/ws/vendors.ts",
+          "find": "await t.audit(\"vendor.gate.reopened\",",
+          "what": "audited with the reason"
+        }
+      ],
+      "extra": true
+    },
+    {
       "action": "View activity",
       "extra": true,
       "cells": {
@@ -1434,7 +1499,8 @@
       },
       "notes": {
         "super": "Platform staff are refused by every workspace route (no company in the session).",
-        "support": "Platform staff are refused by every workspace route (no company in the session)."
+        "support": "Platform staff are refused by every workspace route (no company in the session).",
+        "analyst": "Refused (403): a vendor's Activity is for admins and owners."
       },
       "sources": [
         {

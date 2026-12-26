@@ -15,6 +15,7 @@ import { norm } from "@/lib/dataTable";
 import { EVIDENCE_TYPES, ISSUE_SEVERITIES, ISSUE_STATES } from "@/lib/rulesWs";
 import { rband, riskNormRows, riskOpen, sCur } from "@/lib/riskData";
 import { totpAt } from "@/lib/totp";
+import { acceptStored } from "./evidenceFixtures";
 
 /* Paging phase 2: GET /api/ws/query/<dataset> (server/ws/query.ts), through `handle` as /api runs it, against the in-memory stand-ins.
    - Scope: the same people see the same records as on the module's data route (role, External Auditor's shared evidence without member
@@ -199,6 +200,7 @@ describe("paging phase 2: GET ws/query/<dataset>", () => {
     const none = body<QueryAnswer>(await ask("evidence", {}, c.aud.cookie));
     expect(none).toEqual({ rows: [], next: null, limit: PAGE_DEFAULT, total: 0, matched: 0, tabs: { "Pending review": 0, Accepted: 0, Rejected: 0 }, kpis: { total: 0, pendingReview: 0, accepted: 0, rejected: 0 } });
     const aud = body<{ id: string }>(await call("POST", "ws/audits", { name: "ISO 27001 surveillance", fw: "ISO 27001" }, c.admin.cookie)).id;
+    acceptStored(d.ws, "EV-3", "EV-4", "EV-8", "EV-12"); // BP-013: only accepted evidence is shared
     for (const id of ["EV-3", "EV-4", "EV-8", "EV-12"]) expect((await call("POST", `ws/audits/${aud}/shared`, { kind: "evidence", id, on: true }, c.admin.cookie)).status).toBe(200);
     expect((await call("POST", `ws/audits/${aud}/auditor-access`, { auditorId: c.aud.id, until: day(30) }, c.admin.cookie)).status).toBe(200);
     const got = await walk("evidence", {}, c.aud, 3);

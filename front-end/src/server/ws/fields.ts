@@ -117,7 +117,8 @@ export const WS_FIELDS: Readonly<Record<string, Readonly<Record<string, FieldDef
     level: text("level", "(w.data ->> 'level')"),
   },
   "access-review": { status: text("status", "(w.data ->> 'status')"), accounts: json("accounts", "(w.data -> 'accounts')") },
-  contractor: { id: text("id", "(w.data ->> 'id')"), name: text("name", "(w.data ->> 'name')") },
+  contractor: { id: text("id", "(w.data ->> 'id')"), name: text("name", "(w.data ->> 'name')"),
+    /** BP-017: whose contractors they are, and one address per person */ sponsorId: text("sponsorId", "(w.data ->> 'sponsorId')"), email: text("email", "(w.data ->> 'email')") },
   delegation: {
     fromId: text("fromId", "(w.data ->> 'fromId')"),
     toId: text("toId", "(w.data ->> 'toId')"),
@@ -127,6 +128,8 @@ export const WS_FIELDS: Readonly<Record<string, Readonly<Record<string, FieldDef
   },
   control: {
     ownerId: text("ownerId", "(w.data ->> 'ownerId')"),
+    /** BP-015: archived controls are left out of every count and scheduled job */
+    archived: bool("coalesce(jsonb_typeof(w.data -> 'archived') = 'object', false)", (d) => isObj(d.archived)),
     /** an exception whose expiry is not recorded yet (the sweep reads these controls and decides with the rule) */
     exceptionOpen: bool("(case when jsonb_typeof(w.data -> 'exceptions') = 'array' then exists (select 1 from jsonb_array_elements(w.data -> 'exceptions') e where (e ->> 'expiryLogged') is distinct from 'true') else false end)",
       (d) => elements(d.exceptions).some((e) => !(isObj(e) && isTrueText(e.expiryLogged)))),
@@ -138,8 +141,11 @@ export const WS_FIELDS: Readonly<Record<string, Readonly<Record<string, FieldDef
   },
   evidence: {
     controls: json("controls", "(w.data -> 'controls')"), reviewStatus: textAt("review", "status", "(w.data -> 'review' ->> 'status')"),
+    /** BP-019: evidence waiting for one person's review */ reviewerId: textAt("reviewer", "userId", "(w.data -> 'reviewer' ->> 'userId')"),
     /* paging phase 2: the evidence register's query (ws/query.ts "evidence"); `rowId` is an external auditor's shared ids */
     rowId: rowId("w.id"), id: text("id", "(w.data ->> 'id')"), name: text("name", "(w.data ->> 'name')"), type: text("type", "(w.data ->> 'type')"), by: text("by", "(w.data ->> 'by')"),
+    /** BP-016: no file attached (the filter that finds items accepted without one) */
+    noFile: bool("(case when jsonb_typeof(w.data -> 'attachments') = 'array' then jsonb_array_length(w.data -> 'attachments') = 0 else true end)", (d) => !elements(d.attachments).length),
   },
   "evidence-request": {
     status: text("status", "(w.data ->> 'status')"),
@@ -216,6 +222,7 @@ export const WS_FIELDS: Readonly<Record<string, Readonly<Record<string, FieldDef
     atMs: num("atMs", "(case when jsonb_typeof(w.data -> 'atMs') = 'number' then (w.data ->> 'atMs')::numeric end)"),
   },
   "trust-sub": { token: text("token", "(w.data ->> 'token')"), userId: text("userId", "(w.data ->> 'userId')") }, // GAP-062: a member's subscription names them
+  "trust-nda-acceptance": { accountId: text("accountId", "(w.data ->> 'accountId')") }, // BP-037: an account's NDA records
   "trust-fanout": { done: bool("coalesce((w.data ->> 'done') = 'true', false)", (d) => isTrueText(d.done)) },
   vendor: { nameLower: lower("name", "(lower(w.data ->> 'name'))") },
   "vendor-request": { status: text("status", "(w.data ->> 'status')"), requesterId: text("requesterId", "(w.data ->> 'requesterId')"), nameLower: lower("name", "(lower(w.data ->> 'name'))") },

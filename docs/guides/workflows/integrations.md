@@ -128,7 +128,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 - Only company admins can open the module, so only they can decide; owners and other roles are refused by the module gate.
 - Syncing and linking a check to a control are single-admin by design and audited. Unlinking a check needs a reason of 10+ characters and an admin who does not own the control. Disconnecting needs a reason of 10+ characters and an admin who owns none of the controls its checks cover. Linking, unlinking and disconnecting are refused while an engagement holds a covered control frozen, until that engagement is complete. (BP-005)
 - A provider organisation or AWS role can be bound to only one Selvara company at a time.
-- Automated tests are recorded by System and cannot be overwritten by hand in Controls. A check that evaluated nothing, or whose list was refused or read only in part, shows Needs data, never Pass; a failure it found stays a Fail. The leavers check needs data while nobody has left (BP-008).
+- Automated tests are recorded by System and cannot be overwritten by hand in Controls. A check that evaluated nothing, or whose list was refused or read only in part, shows Needs data, never Pass; a failure it found stays a Fail. The leavers check needs data while nobody has left (BP-008); it includes former contractors by their work email (BP-017), until the retention period for access reviews and former contractors ends and the purge deletes the address.
 
 ## 7. Delete and retention
 

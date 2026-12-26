@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { COOKIE, handle, type Req, type Res } from "@/server/core";
+import { COOKIE, type Req, type Res } from "@/server/core";
+import { handle } from "./confirmedHandle";
 import { MemoryAuth, MemoryStore } from "@/server/memory";
 import { MemoryDirectory } from "@/server/directory";
 import { MemoryPlatform } from "@/server/platform";
@@ -32,6 +33,7 @@ import { changeMemberRole, INVITATIONS, inviteMember, USER_ROLES } from "@/servi
 import { BILLING_ONLY, billingCanManage, changePlan, savePayment, SUBSCRIPTION } from "@/services/billing";
 import { getCredentialSettings } from "@/services/auth";
 import { attempt, firstStep, forgetSecrets } from "./signinHelper";
+import "./demoConfirm";
 
 /* The Billing admin role (owner decision 2026-12-06, docs/architecture/DECISIONS.md): sees Billing & Invoices, My Work, Help and their own
    account; signs in with an authenticator app like every company role; is granted under Team only when a second, different company admin

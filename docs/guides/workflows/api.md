@@ -40,7 +40,7 @@ Company admins issue API keys for the company API (/api/v1: read the registers, 
 
 - name (required)
 - target (resource name events are pushed for)
-- schedule (Every 2h, Daily, Weekly, On push)
+- schedule (On push; one saved earlier with another schedule runs only when an admin presses Run)
 - result (Pending, Pass, Fail, No data)
 - eventId
 - lastAt
@@ -59,7 +59,7 @@ Company admins issue API keys for the company API (/api/v1: read the registers, 
 | Key: Active | Accepted by /api/v1 until it expires or is revoked, while its creator is still an active admin. |
 | Key: Revoked / Expired | Revoked by an admin (hash erased), past its expiry, or approved but not opened in time (expired unissued). |
 | Webhook: Pending approval / Active / Paused / Deleted | Delivers nothing until a second admin approves; a paused webhook delivers nothing, tests included; deletion is a soft delete. |
-| Custom test: Pending / Pass / Fail / No data | Result of the newest event pushed for its target. |
+| Custom test: Pending / Pass / Fail / No data | Result of the newest event pushed for its target; No data when that event is more than 30 days old (BP-018). |
 
 ```mermaid
 stateDiagram-v2
@@ -110,7 +110,7 @@ stateDiagram-v2
 1. **Company Admin** creates a Read key → it is generated on the server, shown once, and only its HMAC is kept → it reads the company's registers through /api/v1 until it expires.
 2. **Company Admin** asks for a Read/Write key → **another Company Admin** approves with a reason → the requester is notified and opens it once within 60 minutes (or it expires unissued) → it can also push events.
 3. **Company Admin** adds a webhook → **another Company Admin** approves → a signing secret is generated and sealed → the requester shows it once within 60 minutes → company events are delivered, signed with HMAC-SHA256, to the https endpoint.
-4. **Company Admin** defines a custom test on a target → events pushed for that target set Pass or Fail (On push at once; others when due, the next time the module is opened).
+4. **Company Admin** defines a custom test on a target → an event pushed for that target sets Pass or Fail at once, and an admin may press Run. Nothing runs a custom test on a schedule (BP-018).
 
 ## 5. Permissions
 
@@ -178,7 +178,7 @@ Every entry is written to the company's (or, in the Admin Console, the platform'
 | api.key.created / api.key.requested / api.key.approved / api.key.revealed / api.key.revoked / api.key.expired_unrevealed | each step of a key's life (never the key) | actor, label, key id, scope, expiry, approver and requester, IP &lt;IP&gt; |
 | webhook.requested / webhook.approved / webhook.secret.revealed / webhook.tested / webhook.paused / webhook.resumed / webhook.deleted / webhook.delivery_failed | each webhook action (URL logged as origin and path only) | actor, URL origin and path, events, status, IP &lt;IP&gt; |
 | approval.api.key\|api.webhook.requested\|approved\|rejected\|withdrawn\|expired, api.key.applied, api.webhook.applied | four-eyes steps | actor, title, request id, reason |
-| customtest.created / customtest.run / customtest.deleted | custom test actions (runs when due are System) | actor, test, result, event id |
+| customtest.created / customtest.run / customtest.deleted | custom test actions (a run after a pushed event is System) | actor, test, result, event id |
 | api.event.pushed | an event is pushed through /api/v1/events or the console test | event, resource, status, event id, key label |
 
 ## 10. Edge cases

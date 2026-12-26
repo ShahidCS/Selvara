@@ -71,6 +71,8 @@ async function setup() {
   return { jordan, casey, val, data, approve, page, visit, iso, soc, pen };
 }
 
+/** BP-038: what a visitor states about themselves with a request (synthetic). */
+const WHO = { name: "Bea Buyer", company: "Customer Test Ltd", relationship: "customer" };
 describe("Trust Center sections (F1-02)", () => {
   it("leaves hidden sections out of the anonymous page and the member view; live control status is off by default", async () => {
     const { jordan, val, data, page } = await setup();
@@ -116,7 +118,7 @@ describe("Documents under NDA (F1-02)", () => {
     expect((await call("POST", "trust-public/acme-eu/requests", { reason: "short" }, vc)).status).toBe(400); // a reason is required
     expect((await call("POST", "trust-public/acme-eu/requests", { resourceId: soc.id, reason: "Vendor due diligence" }, vc)).status).toBe(404); // cannot name one
     expect((await call("POST", "trust-public/acme-eu/requests", { resourceId: "TRS-99", reason: "Vendor due diligence" }, vc)).status).toBe(404); // same answer
-    expect(body<{ queued: boolean }>(await call("POST", "trust-public/acme-eu/requests", { reason: "Vendor due diligence" }, vc)).queued).toBe(true);
+    expect(body<{ queued: boolean }>(await call("POST", "trust-public/acme-eu/requests", { reason: "Vendor due diligence", ...WHO }, vc)).queued).toBe(true);
     expect((await page(vc)).visitor!.requests.map((x) => x.resource)).toEqual(["Documents under NDA"]);
     const rq = (await data()).requests[0];
     expect((await call("POST", `ws/trust/requests/${rq.id}/approve`, { resourceIds: [] }, casey.c)).body).toEqual({ error: "Select at least one document under NDA to grant." });
@@ -146,7 +148,7 @@ describe("NDA per person and stable references (F1-02)", () => {
     const { casey, data, page, visit, soc } = await setup();
     const a = await visit("ana@customer.example"); const b = await visit("ben@customer.example");
     for (const c of [a, b]) {
-      await call("POST", "trust-public/acme-eu/requests", { reason: "Vendor due diligence" }, c);
+      await call("POST", "trust-public/acme-eu/requests", { reason: "Vendor due diligence", ...WHO }, c);
       const rq = (await data()).requests[0]; expect((await call("POST", `ws/trust/requests/${rq.id}/approve`, { resourceIds: [soc.id] }, casey.c)).status).toBe(200);
     }
     const acc = (await data()).accounts; expect(acc).toHaveLength(1); // one account for the company
@@ -155,7 +157,7 @@ describe("NDA per person and stable references (F1-02)", () => {
     expect((await call("GET", `trust-public/acme-eu/files/${soc.id}/download`, {}, a)).status).toBe(200);
     expect(body<{ error: string }>(await call("GET", `trust-public/acme-eu/files/${soc.id}/download`, {}, b))).toEqual({ error: "Accept the NDA first." });
     expect((await page(b)).visitor!.account!.nda).toBe("Pending");
-    expect((await data()).accounts[0].people).toEqual([{ email: "ana@customer.example", nda: expect.stringMatching(/^Accepted /), access: ["SOC 2 report"], until: expect.stringMatching(/^\d{4}-\d\d-\d\d$/) }, { email: "ben@customer.example", nda: "Pending", access: ["SOC 2 report"], until: expect.stringMatching(/^\d{4}-\d\d-\d\d$/) }]); // each granted it (GAP-061)
+    expect((await data()).accounts[0].people).toMatchObject([{ email: "ana@customer.example", nda: expect.stringMatching(/^Accepted /), access: ["SOC 2 report"], until: expect.stringMatching(/^\d{4}-\d\d-\d\d$/) }, { email: "ben@customer.example", nda: "Pending", access: ["SOC 2 report"], until: expect.stringMatching(/^\d{4}-\d\d-\d\d$/) }]); // each granted it (GAP-061)
     expect((await call("POST", "trust-public/acme-eu/nda", { version: 0 }, b)).status).toBe(200);
     expect((await call("GET", `trust-public/acme-eu/files/${soc.id}/download`, {}, b)).status).toBe(200);
     // the address is not the stored reference: the account keeps a keyed hash for each visitor
@@ -165,7 +167,7 @@ describe("NDA per person and stable references (F1-02)", () => {
   it("a rename never changes access", async () => {
     const { casey, data, visit, soc } = await setup();
     const vc = await visit("buyer@customer.example");
-    await call("POST", "trust-public/acme-eu/requests", { reason: "Vendor due diligence" }, vc);
+    await call("POST", "trust-public/acme-eu/requests", { reason: "Vendor due diligence", ...WHO }, vc);
     await call("POST", `ws/trust/requests/${(await data()).requests[0].id}/approve`, { resourceIds: [soc.id] }, casey.c);
     await call("POST", "trust-public/acme-eu/nda", { version: 0 }, vc);
     await ws.tx({ id: "", name: "t", role: "admin", tenantId: ACME, ip: "x" }, clock, async (t) => { const r = (await t.get<{ name: string }>("trust-resource", soc.id))!; await t.update("trust-resource", r.id, { ...r.data, name: "SOC 2 Type II report 2026" }, r.version); });
@@ -189,7 +191,7 @@ describe("NDA per person and stable references (F1-02)", () => {
     expect((await call("GET", `files/trust/${soc.id}/${soc.id}/download`, {}, val.c)).body).toEqual({ error: "Accept the NDA first." });
     expect((await call("POST", "ws/trust/nda", { version: 0 }, val.c)).status).toBe(200);
     expect((await call("GET", `files/trust/${soc.id}/${soc.id}/download`, {}, val.c)).status).toBe(200);
-    expect((await data()).accounts[0].people).toEqual([{ email: "buyer@customer.example", nda: "Pending", access: ["SOC 2 report"] }, { email: "val@customer.example", nda: expect.stringMatching(/^Accepted /), access: ["SOC 2 report"] }]); // viewers from before keep what the account held (GAP-061)
+    expect((await data()).accounts[0].people).toEqual([{ key: expect.stringMatching(/^e:/), email: "buyer@customer.example", nda: "Pending", access: ["SOC 2 report"] }, { key: `u:${val.id}`, email: "val@customer.example", nda: expect.stringMatching(/^Accepted /), access: ["SOC 2 report"] }]); // viewers from before keep what the account held (GAP-061)
     expect(log("trust.account.access.dropped")).toHaveLength(1); // migrated once
   });
 });
@@ -198,7 +200,7 @@ describe("versioned NDA (phase 3c)", () => {
   const TERMS = "Test terms for the synthetic company. ".repeat(8);
   async function granted() {
     const s = await setup(); const vc = await s.visit("buyer@customer.example");
-    await call("POST", "trust-public/acme-eu/requests", { reason: "Vendor due diligence" }, vc);
+    await call("POST", "trust-public/acme-eu/requests", { reason: "Vendor due diligence", ...WHO }, vc);
     await call("POST", `ws/trust/requests/${(await s.data()).requests[0].id}/approve`, { resourceIds: [s.soc.id] }, s.casey.c);
     return { ...s, vc, dl: async () => (await call("GET", `trust-public/acme-eu/files/${s.soc.id}/download`, {}, vc)).status };
   }
@@ -213,12 +215,14 @@ describe("versioned NDA (phase 3c)", () => {
     expect(await dl()).toBe(200);
     expect(log("trust.nda.accepted").at(-1)!.target).toMatch(/: version 0 \(sha256 [0-9a-f]{16}\), until \d{4}-\d\d-\d\d$/);
   });
-  it("a new version asks everyone again; only admins and owners publish one, and earlier versions are kept", async () => {
-    const { jordan, val, vc, page, data, dl } = await granted();
+  it("a new version, once a second admin or owner approves it, asks everyone again; only admins and owners publish one, and earlier versions are kept", async () => {
+    const { jordan, val, vc, page, data, dl, approve } = await granted();
     await call("POST", "trust-public/acme-eu/nda", { version: 0 }, vc); expect(await dl()).toBe(200);
     expect((await call("POST", "ws/trust/nda-terms", { text: TERMS }, val.c)).status).toBe(403); // a viewer never publishes
     expect((await call("POST", "ws/trust/nda-terms", { text: "too short" }, jordan.c)).status).toBe(400);
     expect((await call("POST", "ws/trust/nda-terms", { text: TERMS }, jordan.c)).status).toBe(200);
+    expect(await dl()).toBe(200); expect((await page(vc)).visitor!.account!.nda).toBe("Accepted"); // BP-035: nothing changes until it is approved
+    await approve("trust.nda");
     expect((await call("POST", "ws/trust/nda-terms", { text: TERMS }, jordan.c)).status).toBe(400); // the same wording again
     expect(await dl()).toBe(403); // version 0 no longer opens documents
     expect((await page(vc)).visitor!.account!.nda).toBe("Again");
@@ -241,5 +245,34 @@ describe("versioned NDA (phase 3c)", () => {
     expect((await page(c)).visitor!.account!.nda).toBe("Again");
     expect((await call("POST", "trust-public/acme-eu/nda", { version: 0 }, c)).status).toBe(200);
     expect(await dl(c)).toBe(200);
+  });
+});
+
+describe("Library answers (BP-039)", () => {
+  it("only a public answer reaches the page, the member view and the chatbot; not a verified one, an edited one, or any while the FAQ is hidden", async () => {
+    const { jordan, casey, val, data, page, visit } = await setup(); const priya = await member("priya@acme.example", "employee", "Priya Nair");
+    await call("POST", "ws/trust/chatbot", { enabled: true }, jordan.c); const guest = await visit("buyer@customer.example"); const Q = "Where is customer data hosted?";
+    const seen = async () => {
+      const faq = [(await page()).faq, (await data(val.c)).public.faq] as ({ q: string; a: string }[] | undefined)[];
+      const bot = [await call("POST", "trust-public/acme-eu/questions", { q: Q }, guest), await call("POST", "ws/trust/questions", { q: Q }, val.c)].map((r) => { expect(r.status).toBe(200); return body<{ ans: string | null }>(r).ans; });
+      expect(faq[1]).toEqual(faq[0]); expect(bot[1]).toBe(bot[0]); return { faq: faq[0], bot: bot[0] };
+    };
+    const none = { faq: [], bot: null }; const id = body<{ id: string }>(await call("POST", "ws/answer-library", { q: Q, a: "In the EU." }, priya.c)).id;
+    await call("POST", `ws/answer-library/${id}/verify`, {}, jordan.c); expect(await seen()).toEqual(none); // verified is internal
+    const rec = ws.rows.get([...ws.rows.keys()].find((x) => x.includes(`answer\u0000${id}`))!)! as { data: Record<string, unknown> };
+    delete rec.data.visibility; expect(await seen()).toEqual(none); // verified before answers had a visibility
+    rec.data.visibility = "public"; expect(await seen()).toEqual(none); // without the approved wording: deny by default
+    delete rec.data.visibility;
+    const publish = async () => { expect((await call("POST", "ws/answer-visibility", { ids: [id], visibility: "public" }, jordan.c)).status).toBe(200); expect(await seen()).toEqual(none);
+      const a = body<{ approvals: { id: string; kind: string }[] }>(await call("GET", "ws/data/questionnaires", {}, jordan.c)).approvals.find((x) => x.kind === "q.publish")!;
+      expect((await call("POST", `ws/four-eyes/${a.id}/approve`, { reason: "Checked and agreed with the team" }, casey.c)).status).toBe(200); };
+    await publish(); expect(await seen()).toEqual({ faq: [{ q: Q, a: "In the EU." }], bot: "In the EU." });
+    expect(JSON.stringify(await page())).not.toContain("Casey Morgan"); // the question and the answer only
+    await call("POST", "ws/trust/sections", { section: "faq", on: false }, jordan.c); expect(await seen()).toEqual({ faq: undefined, bot: null });
+    await call("POST", "ws/trust/sections", { section: "faq", on: true }, jordan.c); expect((await seen()).bot).toBe("In the EU.");
+    await call("POST", `ws/answer-library/${id}`, { q: Q, a: "In the EU and the UK." }, priya.c); expect(await seen()).toEqual(none);
+    await call("POST", `ws/answer-library/${id}/verify`, {}, jordan.c); expect(await seen()).toEqual(none); // changed wording: published again first
+    await publish(); expect((await seen()).bot).toBe("In the EU and the UK.");
+    await call("POST", "ws/answer-visibility", { ids: [id], visibility: "internal" }, casey.c); expect(await seen()).toEqual(none);
   });
 });

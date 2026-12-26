@@ -732,6 +732,32 @@ describe.runIf(!!URL_)("tenant isolation in the database (row level security)", 
       expect((await admin.query("select status, reason from public.memberships where tenant_id = $1 and user_id = $2", [A, temp])).rows[0]).toEqual({ status: "Removed", reason: "Leaver" });
       expect(await dir.membership(A, temp)).toEqual(expect.objectContaining({ status: "Removed" }));
     });
+    it("BP-028: suspends an active member, never the owner or the last admin, only in the actor's company; only resuming ends it", async () => {
+      const dir = new PgDirectory(app); const e = (action: string): AuditRow => ({ at: Date.now(), actor: "Someone", actorId: alex, tenantId: A, action, target: "x", cat: "Access", space: "ws", ip: "198.51.100.7" });
+      const add = async (tenant: string, name: string, role: string) => {
+        const id = randomUUID(); await admin.query("insert into auth.users (id, email) values ($1, $2)", [id, `${id}@a.example.test`]);
+        await admin.query("insert into public.profiles (id, email, person, status, requested_ms) values ($1, $2, $3, 'Active', $4)", [id, `${id}@a.example.test`, name, now]);
+        await admin.query("insert into public.memberships (tenant_id, user_id, role, status, created_ms) values ($1, $2, $3, 'Active', $4)", [tenant, id, role, now]); return id;
+      };
+      const S = randomUUID(); await admin.query("insert into public.tenants (id, ref, name, created_ms) values ($1, 'cust-sus', 'Company Sus', $2)", [S, now]);
+      const owner = await add(S, "Owner Person", "admin"); const other = await add(S, "Other Admin", "admin"); const pat = await add(S, "Pat Member", "analyst"); // 0034: the first admin is the owner
+      const eS = (action: string): AuditRow => ({ ...e(action), tenantId: S, actorId: owner });
+      expect(await dir.suspendMember(S, other, owner, "Checking sign-ins", now, eS("member.suspended"))).toBe("owner");
+      expect(await dir.suspendMember(A, alex, pat, "Checking sign-ins", now, e("member.suspended"))).toBe("not-active"); // another company's member
+      expect(await dir.suspendMember(S, owner, pat, "Checking sign-ins", now, eS("member.suspended"))).toBe("ok");
+      expect(await dir.membership(S, pat)).toEqual(expect.objectContaining({ status: "Suspended" }));
+      expect((await dir.members(S, owner)).find((m) => m.userId === pat)).toMatchObject({ status: "Suspended", reason: "Checking sign-ins" });
+      expect(await dir.suspendMember(S, owner, pat, "Again", now, eS("member.suspended"))).toBe("not-active");
+      expect(await dir.provisionMember(S, pat, now, eS("scim.user.created"))).toBe("already"); // the identity provider does not end it
+      expect(await dir.membership(S, pat)).toEqual(expect.objectContaining({ status: "Suspended" }));
+      expect(await dir.resumeMember(S, owner, pat, "analyst", now, eS("member.resumed"))).toBe(true);
+      expect(await dir.resumeMember(S, owner, pat, "analyst", now, eS("member.resumed"))).toBe(false);
+      expect((await admin.query("select status, role from public.memberships where tenant_id = $1 and user_id = $2", [S, pat])).rows[0]).toEqual({ status: "Active", role: "analyst" });
+      expect(await dir.suspendMember(S, owner, other, "Checking sign-ins", now, eS("member.suspended"))).toBe("ok");
+      expect(await dir.suspendMember(S, other, owner, "Checking sign-ins", now, eS("member.suspended"))).toBe("owner"); // the only admin left is the owner
+      expect(await dir.suspendMember(S, owner, pat, "Checking sign-ins", now, eS("member.suspended"))).toBe("ok");
+      expect(await dir.removeMember(S, owner, pat, "Leaver", now, eS("member.removed"))).toBe("ok"); // a suspended person can still be offboarded
+    });
   });
 
   describe("platform records: billing and rates (migration 0010, src/server/platstore.ts)", () => {
@@ -998,6 +1024,8 @@ describe.runIf(!!URL_)("tenant isolation in the database (row level security)", 
       // approved and due, but the person is an active member again: refused by the erasure's own checks
       await admin.query("update public.memberships set status = 'Active' where user_id = $1", [gwen]);
       expect(await code(erase(asDrew))).toBe("55000");
+      await admin.query("update public.memberships set status = 'Suspended' where user_id = $1", [gwen]); // 0049: a suspended one too
+      expect(await code(erase(asDrew))).toBe("55000");
       await admin.query("update public.memberships set status = 'Removed' where user_id = $1", [gwen]);
       // the unchecked body cannot be reached by the application role
       expect(await code(app.tx(asDrew, (q) => q.query("select public.erase_person_unchecked($1, 'Former member · M-0e1e1e1e')", [gwen])))).toBe("42501");
@@ -1132,7 +1160,15 @@ describe.runIf(!!URL_)("tenant isolation in the database (row level security)", 
       await ws(A, "issue", "PG-ISS-OPEN", { status: "Open" }, at - 40 * M);
       await ws(A, "risk", "PG-RSK-OLD", { status: "Closed", files: [{ path: `${A}/RISK/old.pdf` }, { path: `${B}/RISK/not-theirs.pdf` }] }, at - 90 * M);
       await ws(A, "access-review", "PG-AR-OLD", { status: "Complete" }, at - 40 * M);
+      await ws(A, "contractor-left", "PG-CL-OLD", { id: "PG-CL-OLD", email: "lee@contractor.example.test" }, at - 40 * M); // 0049: as access reviews, 36 months
+      await ws(A, "contractor", "PG-CO-OLD", { id: "PG-CO-OLD", name: "Lee Contractor", email: "lee@contractor.example.test" }, at - 60 * M); // their record, removed that day
+      await ws(A, "contractor", "PG-CO-REC", { id: "PG-CO-REC", name: "Max Contractor" }, at - 60 * M); // removed lately
+      await ws(A, "contractor", "PG-CO-USE", { id: "PG-CO-USE", name: "Kai Contractor" }, at - 60 * M); // still here
+      await admin.query("update public.ws_records set deleted_ms = case id when 'PG-CO-OLD' then $1::bigint else $2::bigint end, version = version + 1 where id in ('PG-CO-OLD', 'PG-CO-REC')", [at - 40 * M, at - 2 * M]);
+      await ws(A, "contractor-left", "PG-CL-NEW", { id: "PG-CL-NEW", email: "max@contractor.example.test" }, at - 30 * M);
       await ws(A, "evidence-tombstone", "PG-EV-OLD", { id: "PG-EV-OLD" }, at - 90 * M);
+      await ws(A, "trust-nda-acceptance", "PG-NDA-OLD", { id: "PG-NDA-OLD", accountId: "TA-1" }, at - 90 * M); // 0049: past 84 months
+      await ws(A, "trust-nda-acceptance", "PG-NDA-NEW", { id: "PG-NDA-NEW", accountId: "TA-1" }, at - 70 * M);
       const day = (ms: number) => new Date(ms).toISOString().slice(0, 10);
       await ws(A, "policy", "PG-POL", { versions: [{ v: "1.0", status: "Superseded", supersededAt: day(at - 125 * M) }, { v: "2.0", status: "Superseded", supersededAt: day(at - 2 * M) }, { v: "3.0", status: "Published" }] }, at - 2 * M);
       await ws(B, "issue", "PG-ISS-HELD", { status: "Closed" }, at - 40 * M);
@@ -1151,11 +1187,12 @@ describe.runIf(!!URL_)("tenant isolation in the database (row level security)", 
       const r1 = await plat.retentionPurge(at);
       expect(r1.block).toBe("deletion is not switched on"); expect(r1.report.mode).toBe("report"); expect(r1.paths).toEqual([]);
       const a1 = r1.report.companies.find((c) => c.tenantId === A)!; const b1 = r1.report.companies.find((c) => c.tenantId === B)!;
-      expect([a1.kinds.issues.due, a1.kinds.risks.due, a1.kinds.access.due, a1.kinds.evidence.due, a1.kinds.policies.due, a1.kinds.joins.due, a1.kinds.security.due]).toEqual([1, 1, 1, 1, 1, 1, 1]);
+      expect([a1.kinds.issues.due, a1.kinds.risks.due, a1.kinds.access.due, a1.kinds.evidence.due, a1.kinds.policies.due, a1.kinds.joins.due, a1.kinds.security.due]).toEqual([1, 1, 3, 1, 1, 1, 1]);
+      expect(a1.kinds.nda.due).toBe(1);
       expect(a1.kinds.audit).toEqual(expect.objectContaining({ kept: true, deleted: 0 }));
       expect(b1.kinds.issues).toEqual(expect.objectContaining({ held: true, due: 1, deleted: 0 })); expect(b1.held).toEqual(["issues"]);
       expect(r1.report.platform.expired).toBeGreaterThanOrEqual(1);
-      expect((await admin.query("select count(*)::int as n from public.ws_records where id like 'PG-%'")).rows[0].n).toBe(8);
+      expect((await admin.query("select count(*)::int as n from public.ws_records where id like 'PG-%'")).rows[0].n).toBe(15);
       expect((await admin.query("select data->>'mode' as m from public.platform_records where kind = 'purge-run' and id = $1", [r1.report.id])).rows).toEqual([{ m: "report" }]);
       expect((await admin.query("select count(*)::int as n from public.audit_log where tenant_id is null and action = 'retention.purge.run'")).rows[0].n).toBe(1);
 
@@ -1181,7 +1218,7 @@ describe.runIf(!!URL_)("tenant isolation in the database (row level security)", 
       const r2 = await plat.retentionPurge(at);
       expect(r2.block).toBeNull(); expect(r2.report.mode).toBe("delete"); expect(r2.paths).toEqual([`${A}/RISK/old.pdf`]);
       const left = (await admin.query("select id from public.ws_records where id like 'PG-%' order by id")).rows.map((x) => x.id);
-      expect(left).toEqual(["PG-ISS-HELD", "PG-ISS-NEW", "PG-ISS-OPEN", "PG-POL"]);
+      expect(left).toEqual(["PG-CL-NEW", "PG-CO-REC", "PG-CO-USE", "PG-ISS-HELD", "PG-ISS-NEW", "PG-ISS-OPEN", "PG-NDA-NEW", "PG-POL"]);
       const pol = (await admin.query("select data, version from public.ws_records where id = 'PG-POL'")).rows[0];
       expect(pol.data.versions.map((v: { v: string }) => v.v)).toEqual(["2.0", "3.0"]); expect(pol.version).toBe(2);
       expect((await admin.query("select user_id from public.memberships where tenant_id = $1 and user_id = any($2)", [A, [ned, ola]])).rows.map((x) => x.user_id)).toEqual([ola]);
@@ -1189,7 +1226,9 @@ describe.runIf(!!URL_)("tenant isolation in the database (row level security)", 
       expect((await admin.query("select key from public.kv where ns = 'purge-test'")).rows).toEqual([{ key: "live" }]);
       const purged = (await admin.query("select target from public.audit_log where tenant_id = $1 and action = 'retention.purged' order by chain_n", [A])).rows.map((x) => x.target);
       expect(purged.find((x) => x.startsWith("issues:"))).toBe("issues: 1 deleted, older than 36 months (issue:PG-ISS-OLD)");
-      expect(purged.length).toBe(7);
+      expect(purged.find((x) => x.startsWith("nda:"))).toBe("nda: 1 deleted, older than 84 months (trust-nda-acceptance:PG-NDA-OLD)"); // BP-037
+      expect(purged.find((x) => x.startsWith("access:"))).toBe("access: 3 deleted, older than 36 months (access-review:PG-AR-OLD, contractor:PG-CO-OLD, contractor-left:PG-CL-OLD)"); // BP-017
+      expect(purged.length).toBe(8);
       expect((await admin.query("select count(*)::int as n from public.audit_log where tenant_id = $1 and action = 'retention.purged'", [B])).rows[0].n).toBe(0);
       expect(r2.report.companies.find((c) => c.tenantId === B)!.kinds.issues.deleted).toBe(0);
       expect((await app.tx(ctxA(), (q) => q.query<{ bad: string | null }>("select public.company_audit_verify() as bad")))[0].bad).toBeNull(); // the chain still verifies
@@ -1611,6 +1650,114 @@ describe.runIf(!!URL_)("tenant isolation in the database (row level security)", 
       expect((await admin.query("select count(*)::int as n from public.schema_version where version = 23")).rows[0].n).toBe(1);
       expect((await heads()).find((h) => h.scope === "platform")).toBeTruthy();
       expect((await plat().checkCheckpoint(drew, cp.filter((h) => h.scope === "platform")))[0]).toMatchObject({ scope: "platform" });
+    });
+  });
+
+  describe("the daily check of every audit chain, for the scheduled jobs only (0048, BP-032)", () => {
+    const G = randomUUID(); const gus = randomUUID(); // a company with a chain of its own and its admin
+    const job = { tenantId: null, userId: null, platform: true, system: "retention-purge" as const };
+    const plat = () => new PgPlatform(app); const step = (full: boolean, max: number) => plat().auditChainStep(G, full, max);
+    const due = async () => (await plat().auditChainDue()).find((c) => c.scope === G);
+    const writeG = (n: number) => app.tx({ tenantId: G, userId: gus }, async (q) => { for (let i = 0; i < n; i++) await q.query("insert into audit_log (at_ms, actor, action, target, cat, space, ip, tenant_id, actor_id) values ($1, 'Gus Test', 'chain.test', $2, 'Test', 'ws', '198.51.100.7', $3, $4)", [now + i, `entry ${i}`, G, gus]); });
+    const raw = async (sql: string, args: unknown[]) => { // a database owner, past the append-only trigger
+      await admin.query("alter table public.audit_log disable trigger audit_log_no_change");
+      try { await admin.query(sql, args); } finally { await admin.query("alter table public.audit_log enable trigger audit_log_no_change"); }
+    };
+    /** The approved repair: as drew, a platform super admin, with a live elevation. */
+    const clear = async (at: number, elevated = true) => {
+      await admin.query("update public.elevations set ended_ms = expires_ms where ended_ms is null");
+      if (elevated) await admin.query("insert into public.elevations (user_id, reason, ticket, started_ms, expires_ms) values ($1, 'Audit chain repair test', 'SEC-32', $2, $3)", [drew, Date.now() - 1000, Date.now() + 3500_000]);
+      try { return await app.tx({ tenantId: null, userId: drew, platform: true }, (q) => plat().auditChainClear(q, drew, G, at)); }
+      finally { await admin.query("update public.elevations set ended_ms = expires_ms where ended_ms is null"); }
+    };
+    const repaired = async () => { expect(await clear((await due())!.broken!.at)).toBe(true); };
+    const target = (n: number, text: string) => raw("update public.audit_log set target = $3 where tenant_id = $1 and chain_n = $2", [G, n, text]);
+    beforeAll(async () => {
+      await admin.query("insert into auth.users (id, email) values ($1, 'gus@g49.example.test')", [gus]);
+      await admin.query("insert into public.profiles (id, email, person, status, requested_ms) values ($1, 'gus@g49.example.test', 'Gus Test', 'Active', $2)", [gus, now]);
+      await admin.query("insert into public.tenants (id, ref, name, created_ms) values ($1, 'cust-g49', 'Company G', $2)", [G, now]);
+      await admin.query("insert into public.memberships (tenant_id, user_id, role, status, created_ms) values ($1, $2, 'admin', 'Active', $3)", [G, gus, now]);
+      await writeG(5);
+    });
+    afterAll(async () => { // no broken chain is left for the tests below
+      await admin.query("delete from public.audit_chain where scope = $1", [G]); await admin.query("update public.tenants set status = 'Closed' where id = $1", [G]);
+      await admin.query("delete from public.platform_records where kind = 'audit-chain-check'");
+    });
+
+    it("verifies in steps, keeps its place, and then reads the new entries only", async () => {
+      expect(await due()).toEqual({ scope: G, companyRef: "cust-g49", tailAt: null, fullAt: null, fullOpen: false, broken: null, acceptedAt: null });
+      expect(await step(true, 2)).toEqual({ firstBad: null, reason: null, entries: 2, done: false });
+      expect(await due()).toMatchObject({ tailAt: null, fullAt: null, fullOpen: true });
+      expect(await step(true, 2)).toMatchObject({ entries: 2, done: false });
+      expect(await step(true, 2)).toEqual({ firstBad: null, reason: null, entries: 1, done: true });
+      const d1 = (await due())!; expect(d1.fullOpen).toBe(false); expect(d1.fullAt).toBeGreaterThan(0); expect(d1.tailAt).toBe(d1.fullAt);
+      await writeG(2); expect(await step(false, 100)).toEqual({ firstBad: null, reason: null, entries: 2, done: true });
+      expect(await step(false, 100)).toEqual({ firstBad: null, reason: null, entries: 0, done: true });
+      expect((await plat().auditChainStep("platform", true, 10_000)).firstBad).toBeNull();
+    });
+    it("agrees with audit_chain_status on every other chain, structured and redacted entries included", async () => {
+      for (const c of (await plat().auditChainDue()).filter((x) => x.scope !== G)) {
+        const full = (await admin.query("select public.audit_chain_status($1) as c", [c.scope])).rows[0].c;
+        const w = (await admin.query("select public.audit_chain_walk($1, 0, repeat('0', 64), 10000) as w", [c.scope])).rows[0].w;
+        expect({ firstBad: w.firstBad, reason: w.reason }, c.scope).toEqual({ firstBad: full.firstBad, reason: full.reason });
+      }
+    });
+    it("finds a new entry that was changed, an old one at the full check only, removed entries and a rewritten head; it stays broken until its repair is recorded", async () => {
+      const was = async (n: number) => (await admin.query("select target from public.audit_log where tenant_id = $1 and chain_n = $2", [G, n])).rows[0].target as string;
+      await writeG(1); const t8 = await was(8); await target(8, "changed");
+      expect(await step(false, 100)).toMatchObject({ firstBad: 8, reason: "entry", done: false }); expect(await step(false, 100)).toMatchObject({ firstBad: 8 });
+      await target(8, t8); expect(await step(false, 100)).toEqual({ firstBad: 8, reason: "entry", entries: 0, done: false }); // it verifies again: still broken
+      expect(await step(true, 100)).toMatchObject({ firstBad: 8 }); const found = (await due())!.broken!; expect(found).toMatchObject({ n: 8, reason: "entry" });
+      expect(await code(clear(found.at, false))).toBe("42501"); expect(await clear(found.at - 1)).toBe(false); await repaired(); expect(await clear(found.at)).toBe(false);
+      expect(await due()).toMatchObject({ broken: null, tailAt: null, fullAt: null, acceptedAt: expect.any(Number) }); // so the next run verifies all of it
+      expect(await step(true, 100)).toMatchObject({ firstBad: null, entries: 8, done: true });
+      const t2 = await was(2); await target(2, "changed");
+      expect((await step(false, 100)).firstBad).toBeNull(); expect(await step(true, 100)).toMatchObject({ firstBad: 2, reason: "entry" });
+      await target(2, t2); await repaired(); expect(await step(true, 100)).toMatchObject({ firstBad: null, done: true });
+      const head = (await admin.query("select n, last_hash from public.audit_chain where scope = $1", [G])).rows[0];
+      await admin.query("update public.audit_chain set n = n + 1 where scope = $1", [G]); expect(await step(false, 100)).toMatchObject({ firstBad: 9, reason: "head-ahead" });
+      await admin.query("update public.audit_chain set n = n - 1 where scope = $1", [G]); await repaired(); expect((await step(true, 100)).firstBad).toBeNull();
+      await admin.query("update public.audit_chain set n = $2, last_hash = $3 where scope = $1", [G, head.n, "a".repeat(64)]); expect(await step(false, 100)).toMatchObject({ firstBad: 8, reason: "head-hash" });
+      await admin.query("update public.audit_chain set last_hash = $2 where scope = $1", [G, head.last_hash]); await repaired(); expect((await step(true, 100)).firstBad).toBeNull();
+    });
+    it("a chain rewritten whole, head included, is found by the tail check and by the full check, and stays broken on every later run", async () => {
+      const forge = async (text: string) => { // the entries again with their own hashes, by the triggers, as a database owner could
+        await raw("delete from public.audit_log where tenant_id = $1", [G]); await admin.query("delete from public.audit_chain where scope = $1", [G]);
+        await admin.query(`insert into public.audit_log (at_ms, actor, action, target, cat, space, ip, tenant_id, actor_id) select $3::bigint + i, 'Gus Test', 'chain.test', $4, 'Test', 'ws', '198.51.100.7', $1, $2 from generate_series(1, 8) i order by i`, [G, gus, now, text]);
+        expect((await admin.query("select public.audit_chain_status($1) as c", [G])).rows[0].c.firstBad).toBeNull(); // it verifies on its own
+      };
+      await forge("forged once"); expect(await step(true, 100)).toMatchObject({ firstBad: 8, reason: "hash-differs", done: false });
+      for (const full of [true, false, true]) expect(await step(full, 100)).toMatchObject({ firstBad: 8, reason: "hash-differs" });
+      await repaired(); expect(await step(true, 100)).toMatchObject({ firstBad: null, done: true });
+      await forge("forged twice"); expect(await step(false, 100)).toMatchObject({ firstBad: 8, reason: "hash-differs" }); expect(await step(true, 100)).toMatchObject({ firstBad: 8 });
+      await repaired(); expect(await step(true, 100)).toMatchObject({ firstBad: null, done: true });
+    });
+    it("compares with an earlier checkpoint's lines; a company closed and deleted is left out", async () => {
+      const line = async () => { const h = (await admin.query("select n, last_hash from public.audit_chain where scope = $1", [G])).rows[0]; return { scope: G, companyRef: "cust-g49", n: Number(h.n), hash: String(h.last_hash) }; };
+      const cp = await line(); expect(await plat().auditChainAnchors([cp])).toEqual([]);
+      expect(await plat().auditChainAnchors([{ ...cp, hash: "b".repeat(64) }])).toEqual([{ scope: G, companyRef: "cust-g49", n: cp.n, reason: "hash-differs" }]);
+      expect((await due())!.broken).toMatchObject({ n: cp.n, reason: "checkpoint: hash-differs" }); expect((await step(true, 100)).firstBad).toBe(cp.n); // recorded: a clean pass does not remove it
+      expect(await plat().auditChainAnchors([{ ...cp, n: cp.n + 5 }])).toMatchObject([{ scope: G, reason: "beyond-head" }]); expect((await due())!.broken!.reason).toBe("checkpoint: hash-differs"); // the first one stays
+      await repaired(); expect((await step(true, 100)).firstBad).toBeNull();
+      await raw("delete from public.audit_log where tenant_id = $1", [G]); await admin.query("delete from public.audit_chain where scope = $1", [G]);
+      expect(await due()).toBeDefined(); expect((await step(false, 100)).reason).toBe("missing"); expect(await plat().auditChainAnchors([cp])).toHaveLength(1); // gone, and the company is not closed
+      await admin.query("update public.tenants set status = 'Closed' where id = $1", [G]);
+      expect(await due()).toBeUndefined(); expect(await plat().auditChainAnchors([cp])).toEqual([]);
+    });
+    it("only the scheduled jobs may call them, the walk is internal, bad input is refused, and the file is safe to run again", async () => {
+      const calls = ["select public.audit_chain_check_due()", "select public.audit_chain_check_step('platform', true, 10)", "select public.audit_chain_check_anchors('[]'::jsonb)"];
+      for (const ctx of [{ tenantId: A, userId: alex }, { tenantId: null, userId: drew, platform: true }, { tenantId: null, userId: null, platform: true, system: "billing-webhook" as const }, { tenantId: A, userId: alex, system: "retention-purge" as const }]) {
+        for (const sql of calls) expect(await code(app.tx(ctx, (q) => q.query(sql))), sql).toBe("42501");
+      }
+      expect(await code(app.tx(job, (q) => q.query("select public.audit_chain_walk('platform', 0, repeat('0', 64), 10)")))).toBe("42501");
+      expect(await code(plat().auditChainStep("platform", true, 0))).toBe("22023"); expect(await code(plat().auditChainStep("", true, 10))).toBe("22023");
+      expect(await code(app.tx(job, (q) => q.query(`select public.audit_chain_check_anchors('[{"scope":"platform"}]'::jsonb)`)))).toBe("22023");
+      await admin.query(readFileSync(path.join(MIGRATIONS, "0048_audit_chain_daily_check.sql"), "utf8"));
+      expect((await admin.query("select count(*)::int as n from public.schema_version where version = 49")).rows[0].n).toBe(1);
+      const fns = ["audit_chain_walk(text, bigint, text, integer)", "audit_chain_check_due()", "audit_chain_check_step(text, boolean, integer)", "audit_chain_check_anchors(jsonb)", "audit_chain_check_clear(text, bigint)"];
+      for (const fn of fns) for (const role of ["anon", "authenticated", "service_role", "selvara_app"]) {
+        expect((await admin.query("select has_function_privilege($1, $2, 'execute') as ok", [role, `public.${fn}`])).rows[0].ok, `${role} ${fn}`).toBe(role === "selvara_app" && fn !== fns[0]);
+      }
     });
   });
 
@@ -2511,6 +2658,24 @@ describe.runIf(!!URL_)("tenant isolation in the database (row level security)", 
       // 0046 (CONTROLS AUTH-30): a sign-in link by email is the third method; anything else is still refused
       expect(await pgCode(admin.query("update public.sessions set auth_method = 'magic' where id_hash = 'sso-session-1'"))).toBe("ok");
       expect(await pgCode(admin.query("update public.sessions set auth_method = 'token' where id_hash = 'sso-session-1'"))).toBe("23514");
+    });
+  });
+
+  describe("NDA acceptance records (0049)", () => {
+    it("are never changed or removed, by a member's transaction or a direct update; other records still are", async () => {
+      const at = Date.now(); const ins = (id: string, kind: string) => admin.query("insert into public.ws_records (tenant_id, kind, id, data, version, created_ms, updated_ms) values ($1, $2, $3, $4, 1, $5, $5)", [A, kind, id, JSON.stringify({ id, accountId: "TA-1" }), at]);
+      await ins("NA-DB1", "trust-nda-acceptance"); await ins("TA-DB1", "trust-account");
+      for (const set of ["data = '{}'::jsonb, version = version + 1", `deleted_ms = ${at}, version = version + 1`, "version = version + 1"]) {
+        await expect(admin.query(`update public.ws_records set ${set} where tenant_id = $1 and id = 'NA-DB1'`, [A])).rejects.toThrow(/kept as it was written/);
+        expect(await code(app.tx({ tenantId: A, userId: alex }, (q) => q.query(`update public.ws_records set ${set} where tenant_id = $1 and id = 'NA-DB1'`, [A])))).toBe("42501");
+      }
+      expect((await admin.query("select data, version from public.ws_records where tenant_id = $1 and id = 'NA-DB1'", [A])).rows).toEqual([{ data: { id: "NA-DB1", accountId: "TA-1" }, version: 1 }]);
+      await admin.query("update public.ws_records set data = '{}'::jsonb, version = version + 1 where tenant_id = $1 and id = 'TA-DB1'", [A]);
+      await admin.query("delete from public.ws_records where tenant_id = $1 and id in ('NA-DB1', 'TA-DB1')", [A]);
+    });
+    it("a company may set their period and a legal hold, and an unknown kind is still refused", async () => {
+      const ok = async (v: object) => (await admin.query<{ x: boolean }>("select public.valid_retention($1) as x", [JSON.stringify(v)])).rows[0].x;
+      expect(await ok({ nda: { months: 96, hold: { by: "Casey", at: 1 } } })).toBe(true); expect(await ok({ nda: { months: 0 } })).toBe(false); expect(await ok({ ndas: { months: 84 } })).toBe(false);
     });
   });
 

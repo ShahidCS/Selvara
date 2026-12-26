@@ -12,6 +12,7 @@ import { useGo } from "@/lib/route";
 import { safeFileName } from "@/lib/security";
 import { iAm, uiMessage } from "@/lib/grcSod";
 import * as svc from "@/features/evidence/services/evidence";
+import { acceptedWithoutFile, EVIDENCE_NOT_SCANNED_ACK } from "@/lib/evidenceVersions";
 import { AttachFile, DeleteEvidence, NewVersion, ReasonModal } from "./EvidenceForms";
 import { RecordTabs } from "@/components/kit/ActivityPanel";
 import { When } from "@/components/ui";
@@ -43,7 +44,8 @@ export function EvidenceDetail({ id }: { id: string }) {
   svc.evInit(e);
   const writeWhy = svc.whyCannotWrite();
   const removeWhy = svc.whyCannotRemoveFile(e); // an evidence writer (admin, owner, risk analyst); removal deletes nothing, so neither acceptance nor a legal hold stops it; an audit freeze does (WS10)
-  const reviewWhy = svc.whyCannotReview(e);
+  const reviewWhy = svc.whyCannotReview(e); const fileWhy = svc.whyCannotAcceptFiles(e); // BP-016: accepted with a file, none of them held by the malware scan
+  const unscanned = svc.unscannedFiles(e);
   const delWhy = svc.whyCannotRequestDelete(e);
   const pend = svc.pendingDelete(e);
   const decideWhy = pend ? svc.whyCannotDecideDelete(e) : null;
@@ -57,8 +59,9 @@ export function EvidenceDetail({ id }: { id: string }) {
       run={async (r) => { const done = await svc.decideDelete(id, decision, r); if (done) go("/ws/evidence"); return done ? "Evidence deleted (second admin approved)" : "Deletion rejected"; }} />);
   const review = (d: "Accepted" | "Rejected") => L.openModal(d === "Accepted" ? "Accept evidence" : "Reject evidence", (close) =>
     <ReasonModal title={`Collected by ${e.by}. You confirm you did not collect or change this evidence.`} label={d === "Accepted" ? "Review note (optional)" : "What needs fixing"} min={d === "Accepted" ? 0 : 10} confirm={d === "Accepted" ? "Accept" : "Reject"} close={close}
-      run={async (r) => { await svc.reviewEvidence(id, d, r); return d === "Accepted" ? "Evidence accepted" : "Evidence rejected"; }} />);
-  // a reviewer for evidence nobody may review yet (phase 4c: evidence for an external auditor's request whose control owner cannot review it)
+      ack={d === "Accepted" && unscanned ? `I know that ${unscanned === 1 ? "one file" : `${unscanned} files`} of this evidence ${unscanned === 1 ? "was" : "were"} not scanned for malware.` : undefined} ackError={EVIDENCE_NOT_SCANNED_ACK}
+      run={async (r) => { await svc.reviewEvidence(id, d, r, d === "Accepted" && !!unscanned); return d === "Accepted" ? "Evidence accepted" : "Evidence rejected"; }} />);
+  // a reviewer for evidence nobody may review yet (phase 4c: evidence for an external auditor's request whose control owner cannot review it), or whose reviewer is not an active member
   const assignReviewer = () => openBulkAssign(L, { title: "Assign reviewer", noun: "evidence item", ids: [String(e.id)],
     pick: { label: "Reviewer", help: "A company admin, owner or risk analyst who did not collect, version or attach to the evidence, and is not the assignee of a request it answers. External auditors never review.", demoPeople: demoPeople() },
     run: ({ person }) => runBulk("evidence.reviewer", "Evidence: assign reviewer", [String(e.id)], { reviewerId: person!.id }, (x) => svc.assignReviewerDemo(x, person!.name)) });
@@ -66,7 +69,7 @@ export function EvidenceDetail({ id }: { id: string }) {
 
   return (
     <Page title={e.name} rid={e.id} back={back} acts={<>
-      {!writeWhy && !e.reviewer?.name && rv.status === "Pending review" ? <IconAction icon="user" label="Assign reviewer" onClick={assignReviewer} /> : null}
+      {!writeWhy && (!e.reviewer?.name || svc.reviewerInactive(e)) && rv.status === "Pending review" ? <IconAction icon="user" label="Assign reviewer" onClick={assignReviewer} /> : null}
       <IconAction icon="edit" label="Edit" disabled={!!writeWhy} title={writeWhy || undefined} onClick={() => go(`/ws/evidence/${encodeURIComponent(id)}/edit`)} />
       {btn("Request deletion", "trash", delWhy, () => L.openModal("Request deletion", (close) => <DeleteEvidence id={id} close={close} />), "btn-ghost", "")}
     </>}>
@@ -92,7 +95,8 @@ export function EvidenceDetail({ id }: { id: string }) {
               <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 12 }}>
                 <p className="field help" style={{ margin: 0, flex: "1 1 18rem", minWidth: 0 }}>{rv.status}{rv.by ? <> by {rv.by} on <When at={rv.at} /></> : ""}{rv.note ? `: ${rv.note}` : ""}. A reviewer who did not collect, version or attach to this evidence accepts or rejects it.</p>
               </div>
-              {reviewWhy ? <p className="field help" style={{ margin: "6px 0 0" }}>{reviewWhy}</p> : null}
+              {reviewWhy || fileWhy ? <p className="field help" style={{ margin: "6px 0 0" }}>{reviewWhy || fileWhy}</p> : null}
+              {acceptedWithoutFile(e) ? <p className="field help" style={{ margin: "6px 0 0" }}><Icon name="alert" /> Accepted without a file, before a file was needed. It stays accepted, but no new Pass can rest on it.</p> : null}
             </div></div>
 
             <div className="card"><div className="c-head"><h2>Attachments</h2><span className="sub">{e.attachments.length}</span>
@@ -145,7 +149,7 @@ export function EvidenceDetail({ id }: { id: string }) {
 
           <aside className="rec-side">
             <div className="card"><div className="c-head"><h2>Details</h2></div><div className="c-body">
-              <dl className="meta-grid"><dt>Type</dt><dd>{e.type}</dd><dt>Current version</dt><dd>v{e.ver}</dd><dt>Updated</dt><dd><When at={e.updated} /></dd><dt>Collected by</dt><dd>{e.by}</dd>{e.reviewer?.name ? <><dt>Reviewer</dt><dd>{e.reviewer.name}</dd></> : null}{e.validUntil ? <><dt>Valid until</dt><dd>{e.validUntil}{evidenceExpired(e, new Date().toISOString().slice(0, 10)) ? <> <Chip cls="bad" icon="clock">Expired</Chip></> : null}</dd></> : null}{(e.requestIds ?? []).length ? <><dt>Evidence request</dt><dd>{(e.requestIds as string[]).map((r, i) => <span key={r}>{i ? ", " : ""}<a href={requestPath(encodeURIComponent(r))} onClick={(ev) => { ev.preventDefault(); go(requestPath(encodeURIComponent(r))); }}>{r}</a></span>)}</dd></> : null}<dt>ID</dt><dd className="num">{e.id}</dd></dl>
+              <dl className="meta-grid"><dt>Type</dt><dd>{e.type}</dd><dt>Current version</dt><dd>v{e.ver}</dd><dt>Updated</dt><dd><When at={e.updated} /></dd><dt>Collected by</dt><dd>{e.by}</dd>{e.reviewer?.name ? <><dt>Reviewer</dt><dd>{e.reviewer.name}{svc.reviewerInactive(e) ? " (not an active member now)" : ""}</dd></> : null}{e.validUntil ? <><dt>Valid until</dt><dd>{e.validUntil}{evidenceExpired(e, new Date().toISOString().slice(0, 10)) ? <> <Chip cls="bad" icon="clock">Expired</Chip></> : null}</dd></> : null}{(e.requestIds ?? []).length ? <><dt>Evidence request</dt><dd>{(e.requestIds as string[]).map((r, i) => <span key={r}>{i ? ", " : ""}<a href={requestPath(encodeURIComponent(r))} onClick={(ev) => { ev.preventDefault(); go(requestPath(encodeURIComponent(r))); }}>{r}</a></span>)}</dd></> : null}<dt>ID</dt><dd className="num">{e.id}</dd></dl>
             </div></div>
             <div className="card"><div className="c-head"><h2>Notes</h2></div><div className="c-body"><p className="field help" style={{ margin: 0 }}>{e.note || "No notes."}</p></div></div>
           </aside>
@@ -155,7 +159,7 @@ export function EvidenceDetail({ id }: { id: string }) {
           <div className="decide-bar" role="region" aria-label="Review decision">
             <div className="decide-what"><strong>{rv.status}</strong><span>{e.id} · {e.name} · collected by {e.by}</span></div>
             <div className="btngrp">
-              {btn("Accept", "check", reviewWhy, () => review("Accepted"), "btn-primary")}
+              {btn("Accept", "check", reviewWhy || fileWhy, () => review("Accepted"), "btn-primary")}
               {btn("Reject", "x", rv.status === "Rejected" ? "Already rejected." : reviewWhy, () => review("Rejected"), "btn-secondary")}
             </div>
           </div>

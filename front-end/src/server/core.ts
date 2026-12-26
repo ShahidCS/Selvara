@@ -7,10 +7,10 @@
    request; join requests, lockout settings and the member list are per company. Handlers take a plain request and return a plain response,
    so they are tested without a network. */
 import { scalarText } from "@/server/text";
-import { sendMail } from "./mail";
+import { NOT_YOU, sendMail } from "./mail";
 import { vendorPortalRoutes } from "./vendorportal";
 import { trustPublicRoutes } from "./trustpublic";
-import { appLabel, CHALLENGE, CUSTOM_BOUNDS, LOCKOUT, MFA, PASSKEY_NEEDS_APP, REAUTH_MS, RESET, type LockoutRule } from "@/lib/accountSecurity";
+import { appLabel, CHALLENGE, CUSTOM_BOUNDS, LOCKOUT, MFA, PASSKEY_NEEDS_APP, REAUTH_MS, RESET, SSO_APP_AGAIN, type LockoutRule } from "@/lib/accountSecurity";
 import { checkPassword, POLICY } from "@/lib/credentials";
 import { IP_POLICY, LEVEL_LABEL, REPUTATION } from "@/lib/ipGuard";
 import { netCovers, trustedNetBlock, TRUSTED_NETS_MAX } from "@/lib/trustedNets";
@@ -21,6 +21,7 @@ import { flagGovernanceChange } from "./ws/audits";
 import { managerBlock } from "@/lib/managers";
 import { approvalSeatRefusal, seatRefusal } from "./seats";
 import { seatCounts } from "@/lib/seats";
+import { SUSPENDED_INVITE_MSG } from "@/lib/suspension";
 import { approvalBlock, normaliseName, INVITE_TTL_H, grantNeedsSecondAdmin, isAssignableRole, nameBlock, reasonBlock, ROLE_LABEL, ROLE_REQUEST_TTL_H, roleChangeBlock, roleChangeNeedsSecondAdmin, secondAdminBlock, deputyBlock, transferBlock, OWNER_KEEPS_ADMIN, PLATFORM_APPROVER, isAssisted, isAssistedSetting, DESIGNATION_LABEL, NEED_SECOND_ADMIN } from "@/lib/rules";
 import { isEmail } from "@/lib/security";
 import { domainAllowed, parseJoinDomains } from "@/lib/emailDomains";
@@ -42,20 +43,22 @@ import { helpRoutes } from "./helpdesk";
 import { workspaceRoutes } from "./ws/routes";
 import { v1Routes } from "./ws/apikeys";
 import { SCIM_READ_ROUTES, SCIM_WRITE_ROUTES, scimRoutes } from "./scim";
-import { scimGroupRoutes } from "./scimGroups";
+import { scimGroupRoutes, syncAfterResume } from "./scimGroups";
 import { scimError } from "@/lib/scim";
 import { admin8Routes, stripeWebhook } from "./admin8";
 import { logFailure, logSecurityEvent, logSignInRefused, PasswordRefused, passwordRefusedMessage } from "./errors";
 import { createHmac } from "node:crypto";
 import { guardBody, ResponseLeak } from "./responseGuard";
 import { CSP_PER_HOUR, rawReports, reduceReport } from "./cspReport";
-import type { Company, Lockout, Log, Outcome } from "./directory";
+import { refuse as decisionRefusal, type Company, type Lockout, type Log, type Outcome } from "./directory";
 import type { Deps, Profile, SessionRow } from "./types";
 import { cronPurge } from "./purge";
 import { breakGlassUsed, endUncoveredSessions, enforceBlock, SSO_REQUIRED, ssoRequirement } from "./sso/enforce";
 import { begin as ssoBegin, clearCookie as ssoClear, connectionOf, identityBlock, noteAdminSignIn, personOf as ssoPersonOf, recordTest, returned as ssoReturned, trustsIdpMfa } from "./sso/connection";
 import { recordRanOut, sweepTeam } from "./expiry";
 import { noticeRoutes } from "./notices";
+import { confirmGate } from "./ws/decisionGate";
+import { ACCESS_CHANGE_STEP_UP_MSG, APPROVE_STEP_UP_MSG, approvalNeedsStepUp, approvePurpose, dutyPurpose, rolePurpose } from "@/lib/privilegedRequests";
 import { cronReminders } from "./ws/evidenceRequests";
 import { cronTick, jobsReady } from "./scheduler";
 import { companyZone, userZone, zoneOf } from "./ws/timezone";
@@ -211,6 +214,20 @@ const device = (r: Req) => { const ua = r.headers["user-agent"] || ""; const b =
 const cookie = (v: string, maxAgeS: number) => `${COOKIE}=${v}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=${maxAgeS}`;
 /** I6: the audit Detail says how the person signed in (the Actor column already names them). */
 const SIGN_IN_METHOD: Record<string, string> = { totp: "an authenticator code", enroll: "a newly added authenticator app", passkey: "a passkey", idp: "the identity provider's second factor" };
+/** BP-030: whether this browser and system are new for the account: in none of its kept sessions, and not the last sign-in's. Never on a first
+ *  sign-in (there is nothing to compare with). Read before the new session is stored, so a device is told about once. */
+async function newDevice(d: Deps, userId: string, dev: string, last: { device: string } | null): Promise<boolean> {
+  try { if (last?.device === dev) return false; const h = await d.store.deviceHistory(userId, dev); return !h.seen && (h.any || !!last); }
+  catch (e) { logFailure("sign-in (new device)", e); return false; } // the alert never stops a sign-in
+}
+async function tellNewDevice(d: Deps, r: Req, p: Profile, acc: Access): Promise<void> {
+  try {
+    const when = `${new Date(d.now()).toISOString().slice(0, 16).replace("T", " ")} UTC`;
+    await notify(d, p.id, `Your account signed in from a browser or device it has not used before: ${device(r)}, ${when}. ${NOT_YOU}`);
+    await audit(d, r, actorOf(p, acc), "auth.new_device", `First sign-in from ${device(r)}; the person was told`);
+    await sendMail(d, p.email, { t: "new-device", when, device: device(r), link: `${d.site.origin}/auth/security` }, { tenantId: acc.company?.id ?? null, actor: "Selvara (sign-in alert)", ip: r.ip });
+  } catch (e) { logFailure("sign-in (new device)", e); }
+}
 async function finish(d: Deps, r: Req, ticketId: string, t: Ticket, extra: Record<string, unknown> = {}): Promise<Res> {
   // AUTH-30: a lock set since the link was opened holds (checked before a completed sign-in clears it)
   if (t.via === "magic" && (await locked(d, t.email))) { await d.store.kvDel("ticket", ticketId); if (t.access) await d.auth.signOut({ access: t.access, refresh: t.refresh }); return err(423, THROTTLED); }
@@ -228,12 +245,15 @@ async function finish(d: Deps, r: Req, ticketId: string, t: Ticket, extra: Recor
   const previous = await d.store.kvGet<{ at: number; ip: string; device: string }>("last", p.id); const failedSince = (await d.store.kvGet<number>("failedSince", p.id)) || 0;
   await d.store.kvSet("last", p.id, { at: d.now(), ip: r.ip, device: device(r) }); await d.store.kvSet("failedSince", p.id, 0);
   if (failedSince >= CHALLENGE.AFTER_FAILS) await notify(d, p.id, `Signed in after ${failedSince} failed attempts since your last sign-in. If you did not make them, change your password.`);
+  const isNew = await newDevice(d, p.id, device(r), previous);
   const sid = randomId(32); const now = d.now(); const absolute = POLICY.absoluteHours * 60 * MIN;
   await d.store.insertSession({ idHash: await sha256Hex(sid), userId: p.id, device: device(r), ip: r.ip, createdAt: now, lastSeen: now, expiresAt: now + absolute, tenantId: acc.company?.id ?? null, authMethod: t.sso ? "sso" : t.via === "magic" ? "magic" : "password", ssoConnection: t.sso ?? null });
   await d.store.kvSet("reauth", await sha256Hex(sid), now, REAUTH_MS);
+  if (t.sso && t.method === "idp") await d.store.kvSet("sso-mfa", await sha256Hex(sid), t.sso, REAUTH_MS); // BP-029: ssoFirstApp
   if (t.sso && t.tenantId && acc.role === "admin") await noteAdminSignIn(d, t.tenantId, t.sso, p, r.ip);
   if (t.breakGlass && t.tenantId) await breakGlassUsed(d, t.tenantId, p, r.ip, "signed in", (action, target) => audit(d, r, actorOf(p, acc), action, target), (u, text) => notify(d, u, text));
   await audit(d, r, actorOf(p, acc), "auth.signed_in", `Signed in ${t.sso ? "through single sign-on and " : t.via === "magic" ? "with an emailed sign-in link and " : "with "}${"recoveryLeft" in extra ? "a recovery code" : SIGN_IN_METHOD[t.method] ?? "a second step"} · ${device(r)}`);
+  if (isNew) await tellNewDevice(d, r, p, acc);
   return ok({ roleId: acc.role, who: p.person, person: p.person, company: companyView(acc.company), previous, failedSince, ...(acc.closing ? { closing: acc.closing } : {}), ...extra }, [cookie(sid, absolute / 1000)]);
 }
 /** The signed-in session, person and access, enforcing the idle limit (15 minutes for privileged roles, 30 otherwise), the absolute limit and the
@@ -253,6 +273,16 @@ export async function current(d: Deps, r: Req): Promise<Ctx | null> {
 }
 export interface Ctx { s: SessionRow; p: Profile; a: Access }
 const recentAuth = async (d: Deps, s: SessionRow) => { const at = await d.store.kvGet<number>("reauth", s.idHash); return !!at && d.now() - at < REAUTH_MS; };
+
+/** BP-029: whether this session may add the person's first authenticator app without a password: it began within REAUTH_MS, through the company's
+ *  connection, which is still on, and the identity provider reported a second factor the company trusts (trustsIdpMfa). Someone who joined
+ *  through single sign-on has a password nobody knows, so without this they could never confirm a privileged change. Any other single
+ *  sign-on already adds the app at the second step (codeStep), without a password too. */
+async function ssoFirstApp(d: Deps, me: SessionRow, userId: string, ip: string): Promise<boolean> {
+  if (me.authMethod !== "sso" || !me.ssoConnection || !me.tenantId || (await d.store.kvGet<string>("sso-mfa", me.idHash)) !== me.ssoConnection) return false;
+  if ((await d.auth.listTotp(userId)).length || (await d.store.passkeysOf(userId)).length) return false;
+  const conn = await connectionOf(d, me.tenantId, ip); return conn?.id === me.ssoConnection && conn.status === "Active";
+}
 
 /* ---------- handlers ---------- */
 type H = (d: Deps, r: Req) => Promise<Res>;
@@ -675,6 +705,7 @@ const security = signed(async (d, r, { s: me, p, a }) => {
     mfa: apps.length ? { enrolledAt: mfa?.enrolledAt ?? apps[0].createdAt, codesLeft: recovery.filter((x) => !x.usedAt).length } : null,
     authenticators: apps.map((x) => ({ id: x.id, label: x.label, addedAt: x.createdAt })), authenticatorsMax: MFA.MAX_APPS,
     passkeys: (await d.store.passkeysOf(p.id)).map((k) => ({ id: k.id, label: k.label, createdAt: k.createdAt })), passkeyRequired: isSuper(a),
+    ...(me.authMethod === "sso" ? { sso: { fresh: apps.length ? await recentAuth(d, me) : await ssoFirstApp(d, me, p.id, r.ip) } } : {}),
   });
 });
 /* Guided tours (per person, on their account): how often a module's walkthrough starts by itself, and which version of each the person
@@ -737,13 +768,17 @@ const newCodes = signed(async (d, r, { s: me, p, a }) => {
 /* Authenticator apps from Your account (owner decision 2026-11-24). Each change needs the password again and a code from an app the person
    already uses; a lost app is replaced with a recovery code instead, which removes every app first. At most MFA.MAX_APPS apps. The set-up
    key and URI are returned once (responseGuard.ts ALLOWED); the session tokens wait sealed until the first code from the new app confirms it. */
-type AppSetup = { factorId: string; access: string; refresh: string; label: string; replaces?: string; tries: number; expires: number };
+type AppSetup = { factorId: string; access: string; refresh: string; label: string; replaces?: string; tries: number; expires: number; /** BP-029 */ sso?: boolean };
 const failAuth = async (d: Deps, r: Req, p: Profile) => { logSecurityEvent({ event: "auth.reauth.failed", ip: r.ip, userId: p.id }, d.now()); await ipFail(d, r, await trustedFor(d, r.ip, p.id)); await accountFail(d, r, p.email, p); };
 const appAdd = signed(async (d, r, { s: me, p, a }) => {
   if (await blocked(d, r.ip, await trustedFor(d, r.ip, p.id))) return err(403, BLOCKED_MSG);
   const prev = await d.store.kvGet<string>("appadd", me.idHash); // a set-up left unfinished ends here
   if (prev) { const o = await unseal<AppSetup>(d.secret, prev); await d.store.kvDel("appadd", me.idHash); if (o) await d.auth.signOut(o); }
-  const res = await d.auth.signInWithPassword(p.email, s(r.body.password, 1024));
+  const sso = me.authMethod === "sso" && !r.body.password && r.body.recovery !== true && r.body.replaces === undefined;
+  const first = sso && (await ssoFirstApp(d, me, p.id, r.ip));
+  if (sso && !first && !(await d.auth.listTotp(p.id)).length) return err(409, SSO_APP_AGAIN);
+  const res = first ? await d.auth.sessionFor(p.id) : await d.auth.signInWithPassword(p.email, s(r.body.password, 1024));
+  if (!res && first) return err(409, SSO_APP_AGAIN);
   if (!res) { await failAuth(d, r, p); return err(400, "That password is not correct."); }
   const apps = await d.auth.listTotp(p.id); const code = s(r.body.code, 20).trim(); const recovery = r.body.recovery === true;
   const replaces = typeof r.body.replaces === "string" ? s(r.body.replaces, 100) : undefined;
@@ -761,8 +796,8 @@ const appAdd = signed(async (d, r, { s: me, p, a }) => {
   } else if (apps.length) {
     if (!/^\d{6}$/.test(code)) return stop(400, "Enter the 6-digit code from an authenticator app you already use.");
     en = await d.auth.enrollTotpStepUp(res, code, label); if (!en) { await failAuth(d, r, p); return stop(400, "That code is not correct."); }
-  } else en = { ...(await d.auth.enrollTotp(res, label)), access: res.access, refresh: res.refresh }; // no app yet: the password is the check
-  const setup: AppSetup = { factorId: en.factorId, access: en.access, refresh: en.refresh, label, replaces: recovery ? undefined : replaces, tries: 0, expires: d.now() + MFA.SETUP_MS };
+  } else en = { ...(await d.auth.enrollTotp(res, label)), access: res.access, refresh: res.refresh }; // no app yet: the password (or the fresh single sign-on) is the check
+  const setup: AppSetup = { factorId: en.factorId, access: en.access, refresh: en.refresh, label, replaces: recovery ? undefined : replaces, tries: 0, expires: d.now() + MFA.SETUP_MS, ...(first ? { sso: true } : {}) };
   await d.store.kvSet("appadd", me.idHash, await seal(d.secret, setup), MFA.SETUP_MS);
   return ok({ secret: en.secret, uri: en.uri, label });
 });
@@ -782,7 +817,7 @@ const appVerify = signed(async (d, r, { s: me, p, a }) => {
   let codes: string[] | undefined;
   if (!(await d.store.recoveryOf(p.id)).some((x) => !x.usedAt)) { codes = generateRecoveryCodes(MFA.RECOVERY_CODES); await storeRecovery(d, p.id, codes); }
   await notify(d, p.id, `An authenticator app ("${t.label}") was ${t.replaces ? "added in place of another one" : "added"}${codes ? " and new recovery codes were issued" : ""}. If this was not you, change your password now.`);
-  await audit(d, r, actorOf(p, a), t.replaces ? "auth.totp.replaced" : "auth.totp.added", `Authenticator app "${t.label}" ${t.replaces ? "added in place of another" : "added"}${codes ? "; recovery codes issued" : ""}`);
+  await audit(d, r, actorOf(p, a), t.replaces ? "auth.totp.replaced" : "auth.totp.added", `Authenticator app "${t.label}" ${t.replaces ? "added in place of another" : "added"}${codes ? "; recovery codes issued" : ""}${t.sso ? "; confirmed by a fresh single sign-on" : ""}`);
   return ok(codes ? { recoveryCodes: codes } : {});
 });
 const appRemove = signed(async (d, r, { p, a }) => {
@@ -848,7 +883,8 @@ const switchCompany = signed(async (d, r, { s: me, p, a }) => {
 type AdminCtx = Ctx & { company: Company };
 const admin = (h: (d: Deps, r: Req, c: AdminCtx) => Promise<Res>) => signed(async (d, r, c) => (c.a.role === "admin" && !c.a.platform && c.a.company ? h(d, r, { ...c, company: c.a.company }) : err(403, "Not permitted.")));
 const memberList = admin(async (d, _r, { p: me, company }) => ok((await d.dir.members(company.id, me.id)).filter((m) => m.status !== "Removed")
-  .map((m) => ({ id: m.userId, name: m.person, email: m.email, role: m.role, status: m.status, since: m.since, me: m.userId === me.id, designation: m.designation ?? null, manager: m.manager ?? null }))));
+  .map((m) => ({ id: m.userId, name: m.person, email: m.email, role: m.role, status: m.status, since: m.since, me: m.userId === me.id, designation: m.designation ?? null, manager: m.manager ?? null,
+    ...(m.status === "Suspended" ? { suspended: { at: m.decidedAt ?? m.since, reason: m.reason ?? "" } } : {}) }))));
 /** Pending requests to join. EDGE-20: each says when it looks like the same mailbox as a request this company rejected or a member it removed
  *  (aliasMatch.ts); the admin decides, with a reason. */
 const joinList = admin(async (d, _r, { p: me, company }) => ok(await Promise.all((await d.dir.members(company.id, me.id, "Pending")).map(async (x) => {
@@ -1055,14 +1091,15 @@ const roleChange = admin(async (d, r, c) => {
   if (why) return err(id === me.id ? 403 : isAssignableRole(to) ? 409 : 400, why);
   if (m.role === "admin" && to !== "admin" && (await d.dir.designations(company.id, me.id)).owner === id) return err(409, OWNER_KEEPS_ADMIN);
   if (!seatCounts(m.role)) { const full = await seatRefusal(d, company.id, me.id, to); if (full) return err(409, full); } // gap G4: an outside role taking a seat
-  if (!roleChangeNeedsSecondAdmin(m.role, to)) {
+  // Decision 4 (2026-12-17): with no eligible second admin, Selvara platform staff decide this people decision (platform-assisted approval)
+  // Grants only: taking admin away from the only other admin through the platform would let one admin push out the other.
+  const needsSecond = roleChangeNeedsSecondAdmin(m.role, to); const none = needsSecond ? secondAdminBlock(admins.filter((x) => x !== me.id && x !== id).length) : null;
+  if (none && !grantNeedsSecondAdmin(to)) return err(409, none);
+  const confirm = await confirmGate(d, r, c, rolePurpose(id, to), ACCESS_CHANGE_STEP_UP_MSG); if (confirm) return confirm; // BP-029
+  if (!needsSecond) {
     const done = await d.dir.setRole(company.id, me.id, id, m.role, to, d.now(), entry(d, r, actorOf(me, c.a), "member.role.changed", `${who.person}: ${m.role} → ${to}`));
     return done ? ok({ pending: false }) : err(409, "The member's role changed meanwhile, or no admin would remain. Reload and try again.");
   }
-  // Decision 4 (2026-12-17): with no eligible second admin, Selvara platform staff decide this people decision (platform-assisted approval)
-  // Grants only: taking admin away from the only other admin through the platform would let one admin push out the other.
-  const none = secondAdminBlock(admins.filter((x) => x !== me.id && x !== id).length);
-  if (none && !grantNeedsSecondAdmin(to)) return err(409, none);
   const assisted = !!none;
   const title = grantNeedsSecondAdmin(to) ? `Grant ${to} to ${who.person}` : `Change ${who.person} from ${m.role} to ${to}`;
   const ap = await d.dir.requestApproval(company.id, me.id, { kind: "team-role", title, subject: id, payload: { userId: id, name: who.person, from: m.role, to }, needs: 1, approverRoles: assisted ? [PLATFORM_APPROVER] : ["admin"], forbid: [id], ttlMs: ROLE_REQUEST_TTL_H * HOUR },
@@ -1092,10 +1129,14 @@ const approvalDecide = admin(async (d, r, c) => {
     ap = (await d.dir.approvals(c.company.id, c.p.id)).find((x) => x.id === id);
     enforcing = ap?.kind === SETTING_KIND && ap.payload.key === "sso.enforce" && ap.payload.to !== "off";
     if (enforcing) { const b = await enforceBlock(d, c.company.id, r.ip); if (b) return err(409, b); }
-    if (ap) { const full = await approvalSeatRefusal(d, c.company.id, c.p.id, ap.kind, ap.payload); if (full) return err(409, full); } // the plan's seats, again
+    if (!ap) return err(404, "Request not found."); // not among the requests Team lists: its kind is not known, so it is not approved
+    const full = await approvalSeatRefusal(d, c.company.id, c.p.id, ap.kind, ap.payload); if (full) return err(409, full); // the plan's seats, again
+    // BP-029: once this person may decide it, a privileged request needs a fresh authenticator code or passkey for exactly this request
+    if (approvalNeedsStepUp(ap.kind) && !decisionRefusal(ap, actor, d.now())) { const confirm = await confirmGate(d, r, c, approvePurpose(ap.id), APPROVE_STEP_UP_MSG); if (confirm) return confirm; }
   }
   const o = await d.dir.decideApproval(c.company.id, actor, id, decision === "approve", why, d.now(), logFor(d, r, c));
   if (o.ok && enforcing) await endUncoveredSessions(d, c.company.id, r.ip); // gap G2: password sessions of the people now covered end
+  if (o.ok && ap?.kind === "team-resume") await syncAfterResume(d, c.company.id, r.ip, String(ap.payload.userId), c.p.person);
   if (o.ok && ap?.kind === SETTING_KIND) await flagGovernanceChange(d, c.company.id, ap.title).catch(() => undefined); // gap G4: to the auditors of a covered period
   return outcome(o);
 });
@@ -1111,7 +1152,9 @@ const inviteCreate = admin(async (d, r, c) => {
   if (!isEmail(email)) return err(400, "Enter a valid email address.");
   if (!isAssignableRole(role)) return err(400, "Choose a valid role.");
   const ex = await d.store.profileByEmail(email);
-  if (ex && (await d.dir.membership(company.id, ex.id))?.status === "Active") return err(409, "That person is already a member.");
+  const had = ex ? (await d.dir.membership(company.id, ex.id))?.status : null;
+  if (had === "Active") return err(409, "That person is already a member.");
+  if (had === "Suspended") return err(409, SUSPENDED_INVITE_MSG); // BP-028: an invitation never ends a suspension
   if ((await d.dir.pendingApproval(company.id, me.id, "team-invite", email, now)) || (await d.dir.invitations(company.id, me.id)).some((i) => i.email === email && i.status === "Pending" && i.expiresAt > now))
     return err(409, "An invitation for this email is already pending.");
   const full = await seatRefusal(d, company.id, me.id, role); if (full) return err(409, full); // gap G4: the plan's seats
@@ -1275,15 +1318,19 @@ const dutyChange = admin(async (d, r, c) => {
   const block = dutyChangeBlock({ self: id === me.id, role: m.role, duty, on, stored, tier, pending: await d.dir.pendingApproval(company.id, me.id, DUTY_KIND, id, now) });
   if (block) return err(id === me.id ? 403 : isDuty(duty) ? 409 : 400, block);
   const label = DUTY_LABEL[duty as keyof typeof DUTY_LABEL];
-  if (!on || !dutyNeedsSecondAdmin(duty as never)) {
+  const needsSecond = on && dutyNeedsSecondAdmin(duty as never);
+  if (needsSecond) {
+    const short = reasonBlock(reason); if (short) return err(400, short);
+    if (!(await secondAdmin(d, company.id, me.id, [id]))) return err(409, `Adding ${label} needs a second Company Admin to approve it, and your company has none. Duties are never decided by Selvara staff.`);
+  }
+  const confirm = await confirmGate(d, r, c, dutyPurpose(id, duty, on), ACCESS_CHANGE_STEP_UP_MSG); if (confirm) return confirm; // BP-029
+  if (!needsSecond) {
     const next = on ? [...stored, duty] : stored.filter((x) => x !== duty);
     const done = await d.dir.setDuties(company.id, me.id, id, stored, next, now, entry(d, r, actorOf(me, c.a), on ? "member.duty.granted" : "member.duty.removed", `${m.person}: ${label}${reason ? `; reason: ${reason}` : ""}`));
     if (!done) return err(409, "The member's duties changed meanwhile. Reload and try again.");
     await notify(d, id, on ? `${me.person} gave you the ${label} duty in ${company.name}.` : `${me.person} took the ${label} duty away from you in ${company.name}.`);
     return ok({ pending: false });
   }
-  const short = reasonBlock(reason); if (short) return err(400, short);
-  if (!(await secondAdmin(d, company.id, me.id, [id]))) return err(409, `Adding ${label} needs a second Company Admin to approve it, and your company has none. Duties are never decided by Selvara staff.`);
   const title = `Give ${label} to ${m.person}`;
   const ap = await d.dir.requestApproval(company.id, me.id, { kind: DUTY_KIND, title, subject: id, payload: { userId: id, name: m.person, duty, reason }, needs: 1, approverRoles: ["admin"], forbid: [id], ttlMs: ROLE_REQUEST_TTL_H * HOUR },
     now, entry(d, r, actorOf(me, c.a), "approval.team-duty.requested", `${title}; reason: ${reason}`));

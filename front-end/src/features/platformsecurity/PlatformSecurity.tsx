@@ -12,7 +12,7 @@ export const PWD_RULES: Rule[] = [
   { text: "No composition rules: spaces, passphrases and any language are accepted; pasting from a password manager is allowed" },
   { text: "Checked against a common-password list" },
   // GAP-075: Supabase Auth's leaked-password protection (Pro plan) is the breached-password check; it is not on until the operator switches it on
-  { text: "Checked against breached-password data by Supabase Auth's leaked-password protection, switched on before go-live (GAP-075)", planned: true },
+  { text: "A check against breached-password data. It needs Supabase Auth's leaked-password protection, a setting outside Selvara that this page cannot confirm (GAP-075); without it only the common-password list applies", planned: true },
   { text: "Refused if it contains the person's name, email or company name, or is a repeated character or simple sequence" },
   { text: "Unicode normalised (NFKC) before checking; strength feedback is advice only" },
   { text: "No scheduled expiry and no password-history rule: a change is required only on evidence of compromise" },
@@ -27,11 +27,12 @@ export const AUTH_RULES: Rule[] = [
   { text: "Trusted office networks, approved by a second company admin, are never blocked for failures (accounts still lock, two-step verification still applies)" },
   { text: "Progressive network blocking: 10 failed sign-ins from one address in 15 minutes block it for 5 minutes, then 30 minutes, 2 hours and 24 hours (never permanent); only an elevated super admin lifts a block early" },
   { text: "Security alerts to the account owner: account locked, sign-in after several failures, blocked address, password changed or reset, authenticator added or removed, sessions ended" },
+  { text: "An email and a notice to the account owner at the first sign-in from a browser and operating system not in the account's kept sessions" },
   { text: "Sensitive changes (password, recovery codes, authenticator apps) need the password again; active sessions are listed and others can be signed out" },
   { text: "Requests to join limited to 3 per address per hour, and each approved by a company admin" },
   { text: "Reset links: single use, 15-minute expiry, generic answer, the second factor required before the new password is accepted, every session ended and the owner told" },
   { text: "Session cookies Secure, HttpOnly, SameSite=Strict; idle limit 15 minutes for privileged roles and 30 otherwise; 12-hour absolute limit" },
-  { text: "Alerts for a sign-in from a new device or a new country", planned: true },
+  { text: "Alerts for a sign-in from a new country", planned: true },
 ];
 export const PRIV_RULES: Rule[] = [
   { text: "A passkey (this device's fingerprint, face or PIN, or a security key) for every platform super admin; an authenticator app can be added as an extra step" },

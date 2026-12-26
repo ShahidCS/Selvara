@@ -130,6 +130,10 @@ export class SupabaseStore implements Store {
   async sessionByHash(h: string) { const d = check(await this.db.from("sessions").select("*").eq("id_hash", h).maybeSingle(), "sessions"); return d ? S(d) : null; }
   async updateSession(h: string, patch: Partial<SessionRow>) { check(await this.db.from("sessions").update(snake(patch as Record<string, unknown>, SMAP)).eq("id_hash", h), "sessions"); }
   async sessionsOf(u: string) { return (check(await this.db.from("sessions").select("*").eq("user_id", u).order("last_seen_ms", { ascending: false }).limit(50), "sessions") ?? []).map(S); }
+  async deviceHistory(u: string, device: string) {
+    const rows = check(await this.db.from("sessions").select("id_hash").eq("user_id", u).limit(1), "sessions") as unknown[] | null; if (!rows?.length) return { any: false, seen: false };
+    return { any: true, seen: !!(check(await this.db.from("sessions").select("id_hash").eq("user_id", u).eq("device", device).limit(1), "sessions") as unknown[] | null)?.length };
+  }
   async revokeSsoSessions(connection: string, why: string, at: number) {
     return (check(await this.db.from("sessions").update({ revoked_ms: at, revoked_why: why }).eq("sso_connection", connection).is("revoked_ms", null).select("id_hash"), "sessions") ?? []).length;
   }

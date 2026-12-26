@@ -6816,7 +6816,13 @@
    "type": "PDF",
    "updated": "24 Oct 2026",
    "by": "O. Hart",
-   "note": "Quarterly access recertification completed for 9 systems; 2 revocations actioned."
+   "note": "Quarterly access recertification completed for 9 systems; 2 revocations actioned.",
+   "review": {
+    "status": "Accepted",
+    "by": "J. Avery",
+    "at": "26 Oct 2026",
+    "note": "Complete for the quarter."
+   }
   },
   {
    "id": "EV-206",

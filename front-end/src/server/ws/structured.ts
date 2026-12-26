@@ -58,7 +58,7 @@ export const RECORD_KINDS: Record<string, Kind> = {
   "trust-resource": { actions: ["trust.resource.", "trust.visibility."], keys: ["access", "status", "name"] },
   "trust-request": { actions: ["trust.access."], keys: ["status"] },
   questionnaire: { actions: ["questionnaire."], keys: ["status", "dueDate", "answered"] },
-  answer: { actions: ["answer."], keys: ["verified"] },
+  answer: { actions: ["answer."], keys: ["verified", "visibility"] },
   "ai-system": { actions: ["ai.", "approval.ai."], keys: ["status", "tier", "ownerId", "euClass", "nextReview", "autonomy", "guardrail"] },
   grant: { actions: ["access.granted", "access.revoked", "access.recorded", "access.revoke."], keys: ["status", "level", "userId"] },
   "access-request": { actions: ["access.request", "access.requested", "approval.access-request."], keys: ["status", "stage"] },
@@ -77,12 +77,13 @@ export const RECORD_KINDS: Record<string, Kind> = {
 /** The record a four-eyes request is about: its subject, for the kinds whose subject is a record id (others name a person or a setting). */
 const APPROVAL_RECORD: Record<string, string> = {
   "ai.archive": "ai-system", "ai.guardrail": "ai-system", "api.key": "api-key", "api.webhook": "webhook", "assistant.agent.autonomy": "agent", "assistant.agent.enable": "agent",
-  "assistant.agent.recertify": "agent", "control.exception": "control", "evidence.delete": "evidence", "issue.close": "issue", "policy.approve": "policy", "policy.emergency": "policy", "q.send": "questionnaire",
+  "assistant.agent.recertify": "agent", "control.exception": "control", "control.restore": "control", "evidence.delete": "evidence", "issue.close": "issue", "policy.approve": "policy", "policy.emergency": "policy", "q.send": "questionnaire",
   "risk.board-evidence": "risk", "trust.publish": "trust-resource", "vendor.gate": "vendor", "vendor.tier": "vendor", "vendor.waiver": "vendor", "vendor.request.critical": "vendor-request",
   "integration.connect": "integration",
 };
 export function approvalRecord(a: { kind: string; subject?: string | null; payload?: Record<string, unknown> }): RecordRef | undefined {
   if (a.kind === "access-request" && typeof a.payload?.reqId === "string") return { kind: "access-request", id: a.payload.reqId };
+  if (a.kind === "q.publish") return a.subject && a.subject !== "answer-library" ? { kind: "answer", id: String(a.subject) } : undefined; // several answers in one request: no single record
   return Object.hasOwn(APPROVAL_RECORD, a.kind) && a.subject ? { kind: APPROVAL_RECORD[a.kind], id: String(a.subject) } : undefined;
 }
 const kindOf = (k: string): Kind => (Object.hasOwn(RECORD_KINDS, k) ? RECORD_KINDS[k] : { actions: [], keys: GENERIC });

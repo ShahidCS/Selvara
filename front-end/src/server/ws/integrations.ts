@@ -19,15 +19,16 @@
      overwritten by hand in Controls, and a Pass not refreshed for 3 days needs data again.
    - Everything is in the company's own audit log, never a secret or token. */
 import { randomBytes, timingSafeEqual } from "node:crypto";
-import type { ApprovalRow, Leavers, MemberRow } from "../directory";
+import { LEAVERS_MAX, type ApprovalRow, type Leavers } from "../directory";
+import { CONTRACTOR_LEFT, type Contractor, type ContractorLeft } from "./people";
 import { budget, httpsNet, newKeyPair, ProviderError } from "../integrations/net";
 import { integrationEnv, PROVIDERS, providerOf, type Account, type Check, type Config, type IntegrationEnv, type SyncOut } from "../integrations/providers";
 import type { Deps } from "../types";
-import { followTests, type Control, type Test } from "./assurance";
-import { approvalsView, invalid, missing, nameTakenIn, ok, refuse, str, sweepApprovals, txt, wsRoute, type WsHelpers } from "./common";
+import { controlsUsed, followTests, type Control, type Test } from "./assurance";
+import { approvalsView, invalid, membersOf, missing, nameTakenIn, ok, refuse, str, sweepApprovals, txt, wsRoute, type Member, type WsHelpers } from "./common";
 import { pendingOf, registerFourEyes } from "./foureyes";
 import { assertNotFrozen, frozenIn } from "./audits";
-import { disconnectOwnerBlock, textBlock, unlinkCheckBlock, UNLINK_CHECK_REASON } from "@/lib/rulesWs";
+import { archivedControlBlock, disconnectOwnerBlock, textBlock, unlinkCheckBlock, UNLINK_CHECK_REASON } from "@/lib/rulesWs";
 import { WsConflict, type Actor, type WsTx } from "./store";
 import { seal, unseal } from "./webhooks";
 
@@ -62,21 +63,27 @@ registerFourEyes(KIND, { mod: "integrations", apply: async (d, t, ap: ApprovalRo
 
 /** Providers whose sync is checked for the accounts of people who left the company. */
 const LEAVERS = ["okta", "entra", "google"];
-/** Who left the company (the leavers check) and the admins a failed sync notifies, read before the sync's unit of work (connGuard.ts). */
-interface SyncPeople { left: Leavers; admins: MemberRow[] }
+/** Who left the company (the leavers check) and the active members (the admins hear of a failed sync), read before the sync's unit of work (connGuard.ts). */
+interface SyncPeople { left: Leavers; active: Member[]; /** BP-017: the addresses of current members: a departed contractor who joined is not a leaver */ members: Set<string> }
 
 /** Writes a sync's results: automated tests (System), the account list, discovery, the run and the connection's health. */
 async function record(t: WsTx, c: Connection, out: SyncOut | null, error: ProviderError | null, system: boolean, people: SyncPeople) {
   const prov = providerOf(c.provider)!; let checks: Check[] = out?.checks ?? [];
   if (out && LEAVERS.includes(c.provider)) { // people who left the company in Selvara and are still active in the provider
     // an erased person's address is a placeholder (migration 0015): they cannot be looked for, so they are not counted as checked
-    const gone = new Set(people.left.emails.map((e) => e.toLowerCase()).filter((e) => !e.endsWith("@erased.invalid")));
+    // BP-017: contractors who left count too; someone who is a member or an active contractor (again) is not looked for
+    const former: string[] = []; const again = new Set<string>();
+    await t.scan<ContractorLeft>(CONTRACTOR_LEFT, {}, (b) => { former.push(...b.map((x) => x.data.email)); return former.length <= LEAVERS_MAX; }, { batch: 1000, order: "desc" });
+    const emails = [...new Set([...people.left.emails, ...former].map((e) => e.toLowerCase()))].filter((e) => !people.members.has(e));
+    await t.scan<Contractor>("contractor", {}, (b) => { for (const x of b) if (x.data.email) again.add(x.data.email); });
+    const cut = people.left.cut || former.length > LEAVERS_MAX;
+    const gone = new Set(emails.filter((e) => !e.endsWith("@erased.invalid") && !again.has(e)));
     const still = out.accounts.filter((a) => a.status === "Active" && a.email && gone.has(a.email));
     // BP-008: a Pass needs at least one leaver looked for in the whole directory; with none to look for, nothing was checked
-    const why = still.length ? null : !gone.size ? people.left.emails.length ? "Everyone who left has since been erased from Selvara, so there is no address to look for. This cannot pass."
-      : "Nobody has left the company in Selvara yet, so there is no account to look for. This check can pass once someone has left."
+    const why = still.length ? null : !gone.size ? emails.some((e) => e.endsWith("@erased.invalid")) ? "Everyone who left has since been erased from Selvara, so there is no address to look for. This cannot pass."
+      : "Selvara holds no address of a person who left the company, so there is no account to look for. This check can pass once someone has left."
       : !out.accounts.length ? `${prov.name} returned no accounts, so nothing could be compared.` : out.accountsPartial ? "Not every account could be read, so this cannot pass."
-      : people.left.cut ? "Too many people have left to compare them all, so this cannot pass." : null;
+      : cut ? "Too many people have left to compare them all, so this cannot pass." : null;
     checks = [...checks, { key: `${c.provider}-leavers`, name: `No ${prov.name} account of a person who left is still active`, logic: "Accounts of people removed from the company in Selvara are suspended or deleted in the provider.", result: still.length ? "Fail" : why ? "Needs data" : "Pass",
       items: still.length ? still.slice(0, 20).map((a) => ({ item: `${a.email}: left the company, account still active`, result: "Fail" })) : why ? [] : [{ item: `${gone.size} people who left checked`, result: "Pass" }], note: why ?? `${still.length} still active.${out.accountsPartial ? " Not every account was read." : ""}` }];
   }
@@ -113,8 +120,8 @@ async function record(t: WsTx, c: Connection, out: SyncOut | null, error: Provid
   c.lastSyncAt = t.now; delete c.syncingUntil; c.health = error ? (error.status === 401 || error.status === 403 ? "Credential refused" : "Failing") : needs ? "Degraded" : "Healthy";
   if (out) { c.lastOkAt = t.now; c.counts = out.counts; c.label = out.label; delete c.lastError; } else c.lastError = error?.message;
   await t.audit(error ? "integration.sync_failed" : "integration.synced", error ? `${c.label} (${c.id}): ${error.message}` : `${c.label} (${c.id}): ${pass} pass, ${fail} fail, ${needs} need data`, "System", system);
-  if (error && was !== c.health) for (const m of people.admins) await t.notify(m.userId, `Integration ${c.label.slice(0, 60)} could not sync: ${error.message.slice(0, 160)}`);
-  await followTests(t, touched);
+  if (error && was !== c.health) for (const m of people.active) if (m.role === "admin") await t.notify(m.id, `Integration ${c.label.slice(0, 60)} could not sync: ${error.message.slice(0, 160)}`);
+  await followTests(t, touched, people.active, true);
 }
 /** The company's newest RUNS_KEEP runs stay; older ones are removed, oldest first (a run's time is when it was written, so the store's order
  *  is the runs' order). Paging: counted, and read a batch at a time, never the oldest 5,000 of a list; at most RUNS_PRUNE_MAX go in one sync
@@ -182,8 +189,9 @@ export function integrationRoutes(h: WsHelpers) {
     try { out = await providerOf(c0.provider)!.sync(ctxOf(d), { ...c0.config, externalId: c0.externalId ?? "", privateKey: c0.sealedKey ?? "", kid: c0.config.kid ?? "" }); }
     catch (e) { error = e instanceof ProviderError ? e : new ProviderError("The provider's answer could not be read."); }
     const people: SyncPeople = {
-      left: out && LEAVERS.includes(c0.provider) ? await d.dir.leavers(actor.tenantId, actor.id) : { emails: [], cut: false },
-      admins: error ? (await d.dir.members(actor.tenantId, actor.id, "Active")).filter((m) => m.role === "admin") : [],
+      members: new Set(out && LEAVERS.includes(c0.provider) ? (await d.dir.members(actor.tenantId, actor.id)).filter((m) => m.status === "Active" || m.status === "Suspended").map((m) => m.email.toLowerCase()) : []),
+      left: out && LEAVERS.includes(c0.provider) ? await d.dir.leavers(actor.tenantId, actor.id) : { emails: [], names: [], cut: false },
+      active: await membersOf(d, actor),
     };
     return d.ws.tx(actor, d.now(), async (t) => {
       const rec = await load(t, id); if (rec.data.status !== "Connected") invalid("The integration was disconnected during the sync.");
@@ -293,6 +301,7 @@ export function integrationRoutes(h: WsHelpers) {
     const covered = async (t: WsTx, x: Connection) => [...new Set((await t.getMany<Test>("test", x.tests)).flatMap((y) => y.data.controls))];
     const held = await tx(d, c, async (t) => { const x = (await load(t, r.path[2])).data; for (const id of await covered(t, x)) if (await frozenIn(t, "control", id)) return { id, conn: x.id }; return null; });
     if (held) await assertNotFrozen(d, c.actor, "control", held.id, `disconnecting ${held.conn}, which removes its checks,`);
+    const ms = await membersOf(d, c.actor); // read before the unit of work (connGuard.ts)
     return tx(d, c, async (t) => {
       const rec = await load(t, r.path[2]); const x = rec.data;
       if (x.status === "Disconnected") invalid("Already disconnected.");
@@ -311,7 +320,7 @@ export function integrationRoutes(h: WsHelpers) {
       delete x.sealedKey; Object.assign(x, { status: "Disconnected", disconnectedBy: c.actor.name, disconnectReason: reason, health: "Never synced" });
       await t.update("integration", rec.id, x, rec.version);
       await t.audit("integration.disconnected", `${x.label} (${x.id}): ${reason}; account data and automated tests removed`, "System");
-      await followTests(t, touched);
+      await followTests(t, touched, ms);
       return ok({ id: x.id, provider: x.provider });
     });
   });
@@ -341,16 +350,16 @@ export function integrationRoutes(h: WsHelpers) {
   });
   /** Links an automated test to a control (or removes the link): the control then follows the test's result. BP-005: unlinking needs a reason
    *  and someone other than the control's owner; neither is possible while an engagement holds the control frozen (its tests are part of it). */
-  const link = route(async (d, r, c) => { await assertNotFrozen(d, c.actor, "control", str(r.body.controlId, 40), r.body.on !== false ? "check link" : "check unlink"); return tx(d, c, async (t) => {
+  const link = route(async (d, r, c) => { await assertNotFrozen(d, c.actor, "control", str(r.body.controlId, 40), r.body.on !== false ? "check link" : "check unlink"); const ms = await membersOf(d, c.actor); return tx(d, c, async (t) => {
     const tr = (await t.get<Test>("test", str(r.path[3], 60))) ?? missing("Test"); if (!tr!.id.startsWith("AT-")) invalid("Only an integration's test is linked here.");
-    const ctrl = str(r.body.controlId, 40); const cr = await t.get<Control>("control", ctrl); if (!cr) invalid("Choose a control from the list.");
+    const ctrl = str(r.body.controlId, 40); const cr = await t.get<Control>("control", ctrl); if (!cr) invalid("Choose a control from the list."); if (r.body.on !== false) { refuse(archivedControlBlock(cr!.data)); await controlsUsed(t, [ctrl]); }
     const on = r.body.on !== false; const has = tr!.data.controls.includes(ctrl);
     if (on === has) invalid(on ? "Already linked." : "Not linked.");
     const reason = on ? "" : txt(r.body.reason, 300);
     if (!on) { refuse(unlinkCheckBlock(cr!.data.ownerId === c.actor.id, ctrl)); const bad = textBlock(reason, 10, UNLINK_CHECK_REASON); if (bad) invalid(bad); }
     tr!.data.controls = on ? [...tr!.data.controls, ctrl] : tr!.data.controls.filter((x) => x !== ctrl); await t.update("test", tr!.id, tr!.data, tr!.version);
     await t.audit(on ? "test.control.linked" : "test.control.unlinked", `${tr!.id} ${tr!.data.name} ↔ ${ctrl}${reason ? ` by ${c.actor.name}: ${reason}` : ""}`, "Control");
-    await followTests(t, [ctrl]);
+    await followTests(t, [ctrl], ms);
     return ok({ ok: true });
   }); });
   return {

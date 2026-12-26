@@ -30,15 +30,17 @@ const REVIEWED_FIELDS = [
   "grant.status (w.data ->> 'status')", "grant.user (w.data ->> 'user')", "grant.level (w.data ->> 'level')",
   "access-request.userId (w.data ->> 'userId')", "access-request.status (w.data ->> 'status')", "access-request.approvalId (w.data ->> 'approvalId')", "access-request.level (w.data ->> 'level')",
   // paging phase 1b
-  "access-review.status (w.data ->> 'status')", "access-review.accounts (w.data -> 'accounts')", "contractor.id (w.data ->> 'id')", "contractor.name (w.data ->> 'name')",
+  "access-review.status (w.data ->> 'status')", "access-review.accounts (w.data -> 'accounts')", "contractor.id (w.data ->> 'id')", "contractor.name (w.data ->> 'name')", "contractor.sponsorId (w.data ->> 'sponsorId')", "contractor.email (w.data ->> 'email')", // BP-017
   "delegation.fromId (w.data ->> 'fromId')", "delegation.toId (w.data ->> 'toId')", "delegation.revokedAt (w.data ->> 'revokedAt')", `delegation.until ${NUM("until")}`,
   "delegation.endedLogged coalesce((w.data ->> 'endedLogged') = 'true', false)",
   "control.ownerId (w.data ->> 'ownerId')",
+  "control.archived coalesce(jsonb_typeof(w.data -> 'archived') = 'object', false)", // BP-015
   "control.exceptionOpen (case when jsonb_typeof(w.data -> 'exceptions') = 'array' then exists (select 1 from jsonb_array_elements(w.data -> 'exceptions') e where (e ->> 'expiryLogged') is distinct from 'true') else false end)",
   "test.controls (w.data -> 'controls')", "test.result (w.data ->> 'result')", `test.syncedAt ${NUM("syncedAt")}`,
-  "evidence.controls (w.data -> 'controls')", "evidence.reviewStatus (w.data -> 'review' ->> 'status')",
+  "evidence.controls (w.data -> 'controls')", "evidence.reviewStatus (w.data -> 'review' ->> 'status')", "evidence.reviewerId (w.data -> 'reviewer' ->> 'userId')", // BP-019
   // paging phase 2: the evidence register's query (the row's own id, for an external auditor's shared evidence)
   "evidence.rowId w.id", "evidence.id (w.data ->> 'id')", "evidence.name (w.data ->> 'name')", "evidence.type (w.data ->> 'type')", "evidence.by (w.data ->> 'by')",
+  "evidence.noFile (case when jsonb_typeof(w.data -> 'attachments') = 'array' then jsonb_array_length(w.data -> 'attachments') = 0 else true end)", // BP-016
   "evidence-request.status (w.data ->> 'status')", "evidence-request.assigneeId (w.data ->> 'assigneeId')", "evidence-request.controlId (w.data ->> 'controlId')", "evidence-request.fw (w.data ->> 'fw')",
   "evidence-request.ref (w.data ->> 'ref')", "evidence-request.engagementId (w.data ->> 'engagementId')", `evidence-request.dueAt ${NUM("dueAt")}`, "evidence-request.reminderSent ((w.data -> 'notified' ->> 'reminder') is not null)",
   "export-flag.status (w.data ->> 'status')", "export-flag.requesterId (w.data ->> 'requesterId')", // paging: the remaining checks
@@ -62,7 +64,7 @@ const REVIEWED_FIELDS = [
   "agent.autonomy (w.data ->> 'autonomy')", "agent-run.agentId (w.data ->> 'agentId')", "agent-run.decision (w.data ->> 'decision')", "offboard-run.status (w.data ->> 'status')",
   "scim-user.userName (w.data ->> 'userName')", "scim-user.externalId (w.data ->> 'externalId')",
   "trust-request.who (w.data ->> 'who')", "trust-request.whoId (w.data ->> 'whoId')", "trust-request.status (w.data ->> 'status')", `trust-request.atMs ${NUM("atMs")}`,
-  "trust-chat.whoId (w.data ->> 'whoId')", `trust-chat.atMs ${NUM("atMs")}`, "trust-sub.token (w.data ->> 'token')", "trust-sub.userId (w.data ->> 'userId')", "trust-fanout.done coalesce((w.data ->> 'done') = 'true', false)",
+  "trust-chat.whoId (w.data ->> 'whoId')", `trust-chat.atMs ${NUM("atMs")}`, "trust-sub.token (w.data ->> 'token')", "trust-sub.userId (w.data ->> 'userId')", "trust-nda-acceptance.accountId (w.data ->> 'accountId')", "trust-fanout.done coalesce((w.data ->> 'done') = 'true', false)",
   "vendor.nameLower (lower(w.data ->> 'name'))", "vendor-request.status (w.data ->> 'status')", "vendor-request.requesterId (w.data ->> 'requesterId')", "vendor-request.nameLower (lower(w.data ->> 'name'))",
   "vendor-questionnaire.vendorId (w.data ->> 'vendorId')", "vendor-questionnaire.status (w.data ->> 'status')", "vendor-questionnaire.portalEmail (w.data -> 'portal' ->> 'email')",
 ];

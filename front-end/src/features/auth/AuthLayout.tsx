@@ -1,8 +1,9 @@
 import { useState } from "react";
 import Link from "next/link";
 import { BrandMark, HBarList, Icon, Segmented, StatusChip } from "@/components/ui";
+import { LegalLinks } from "@/components/kit/LegalLinks";
 import { DEMO_ENABLED } from "@/lib/session";
-import { EXAMPLES, ILLUSTRATIVE, LEGAL_LINKS, NEXT_STEPS, POSTURE, TOUR, WHATS_NEW, type AuthLayoutId, type TourId } from "./authContent";
+import { EXAMPLES, ILLUSTRATIVE, NEXT_STEPS, POSTURE, TOUR, WHATS_NEW, type AuthLayoutId, type TourId } from "./authContent";
 import { InviteArt, JoinArt } from "./AuthArt";
 
 /** What the page is doing, which decides what stands beside the form: the product (sign in, reset), the invitation, or a request to join. */
@@ -78,7 +79,7 @@ export function AuthLayout({ layout, context, children }: { layout: AuthLayoutId
       </main>
       <footer className="auth-foot">
         {DEMO_ENABLED ? <p className="t-body-sm"><Icon name="info" />Demonstration build. Accounts and data are synthetic and nothing is sent to a server.</p> : layout === "tour" ? <WhatsNew /> : <span />}
-        {LEGAL_LINKS.length ? <nav aria-label="Legal">{LEGAL_LINKS.map((l) => <a key={l.href} href={l.href}>{l.label}</a>)}</nav> : null}
+        <LegalLinks />
       </footer>
     </div>
   );

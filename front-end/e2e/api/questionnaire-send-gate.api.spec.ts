@@ -30,7 +30,8 @@ test("item 10: Submit for review is disabled with the reason, What's missing lin
   const casey = await api.member("casey@northwind.example", "admin", "Casey Morgan");
   const owen = await api.member("owen@northwind.example", "owner", "Owen Hart");
   const priya = await api.member("priya@northwind.example", "employee", "Priya Nair");
-  await ok(api, "POST", "ws/answer-library", { q: "Do you encrypt data at rest?", a: "Yes, AES-256 with managed keys." }, owen.cookie);
+  const lib = (await ok(api, "POST", "ws/answer-library", { q: "Do you encrypt data at rest?", a: "Yes, AES-256 with managed keys." }, owen.cookie)).id as string;
+  await ok(api, "POST", `ws/answer-library/${lib}/verify`, {}, casey.cookie); // BP-036: only a verified library answer counts
   const qid = (await ok(api, "POST", "ws/questionnaires", { name: "Globex, CAIQ", total: 3, questions: ["Do you encrypt data at rest?", "Do you run a bug bounty?", "Where are your data centres?"] }, priya.cookie)).qid as string;
   await ok(api, "POST", `ws/questionnaires/${qid}/advance`, {}, priya.cookie); // Q1 from the library; Q2 and Q3 have no answer
   await ok(api, "POST", `ws/questionnaires/${qid}/answers/2`, { na: true }, priya.cookie); // N/A, no note yet

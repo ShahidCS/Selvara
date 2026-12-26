@@ -6,6 +6,8 @@
    - the approval checks the draft is still exactly what was submitted, keeps the version (`ropa-version`, never changed afterwards), makes it
      the version in force and sets its next review (12 months);
    - retiring an activity in force is approved the same way (`ropa.retire`); a draft that was never approved is discarded at once;
+   - an activity says whether the company is its controller, a joint controller or a processor (BP-021): needed to create one and to save or
+     submit the next version of one approved before roles were kept;
    - every change is in the company's audit log (category RoPA). */
 import {
   ROPA_APPROVAL_TTL_H, ROPA_KINDS, ROPA_MAX, ROPA_NO_SECOND, ROPA_RETIRE_KIND, ROPA_REVIEW_MONTHS, ROPA_TEMPLATE, ROPA_VERSION_KIND, ROPA_WAITING,
@@ -36,6 +38,8 @@ export interface RopaVersion { id: string; activity: string; v: number; fields: 
 const READ = "keeping the RoPA register";
 const adminOnly = (role: string) => roleBlock(role, READ, "admin");
 const versionId = (id: string, v: number) => `${id}.v${v}`;
+/** What a person gives with a reference activity: the role and, for a processor, whom it works for and what it does for them. */
+const roleOf = (x: unknown) => { const { role, controllers, processing } = ropaFieldsOf(x); return { role, controllers, processing }; };
 const label = (a: RopaActivity) => `${a.id} ${(a.draft?.fields.name ?? a.current?.name ?? "").slice(0, 120)}`;
 
 registerFourEyes(ROPA_VERSION_KIND, { mod: "auditlog", apply: async (_d, t, ap: ApprovalRow, by) => {
@@ -91,7 +95,7 @@ export function ropaRoutes(h: WsHelpers) {
     if (all.filter((a) => a.status !== "Retired").length >= ROPA_MAX) invalid(`A register holds at most ${ROPA_MAX} activities. Retire one first.`);
     const tpl = b.template == null || b.template === "" ? null : ropaTemplateOf(str(b.template, 10)) ?? invalid("Choose an activity from the reference template.");
     if (tpl) { const had = all.find((a) => a.template === tpl.id && a.status !== "Retired"); if (had) invalid(`${tpl.id} is already in your register as ${had.id}.`); }
-    const clean = ropaFieldsOf(tpl ?? b.fields); const why = ropaFieldsBlock(clean); if (why) invalid(why);
+    const clean = ropaFieldsOf(tpl ? { ...tpl, ...roleOf(b.fields) } : b.fields); const why = ropaFieldsBlock(clean); if (why) invalid(why);
     const owner = ownerOf(members, b.ownerId ?? me.id);
     const id = `RA-${await t.next(ROPA_KIND, 0)}`;
     await t.insert(ROPA_KIND, id, { id, template: tpl?.id ?? null, status: "Draft", ver: 0, current: null, ownerId: null, owner: null,

@@ -7,10 +7,12 @@
      expires unissued (audited).
    - Webhooks are real (server/ws/webhooks.ts): signed, SSRF-safe deliveries of company events with a delivery log. A webhook needs a second
      admin's approval; its signing secret is shown once to the admin who asked for it. A paused webhook delivers nothing, tests included.
-   - Custom tests evaluate the events pushed for their target: the latest event's status gives Pass or Fail ("No data" when none arrived).
-     "On push" tests are evaluated when an event for their target arrives; the others when they are due, the next time the module is opened.
+   - Custom tests evaluate the events pushed for their target: the latest event's status gives Pass or Fail ("No data" when none arrived, or
+     when it is older than EVENT_MAX_AGE_DAYS). A test runs when an event for its target arrives; no job runs them. A test saved before with
+     another schedule runs when an admin presses Run (BP-018, lib/customTests.ts).
    - Deleting a webhook or revoking a key withdraws its pending approval. Everything is in the company's audit log. */
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import { eventTooOld, ON_PUSH, SCHEDULE_REFUSED, TEST_SCHEDULES } from "@/lib/customTests";
 import { recordTitleBlock } from "@/lib/rulesWs";
 import { isSafeWebhookUrl, logSafeUrl } from "@/lib/security";
 import { policyBaseStatus } from "@/lib/policyStatus";
@@ -25,14 +27,12 @@ import { companyClosing, NOT_AVAILABLE } from "../closing";
 
 export const KEY_SCOPES = ["Read", "Read/Write"];
 export const KEY_DAYS = [30, 90, 365];
-export const TEST_SCHEDULES = ["Every 2h", "Daily", "Weekly", "On push"];
-const EVERY: Record<string, number> = { "Every 2h": 2 * 3600_000, Daily: 86_400_000, Weekly: 7 * 86_400_000 };
 export const REVEAL_MIN = 60; const EVENT_CAP = 200; export const V1_PER_HOUR = 600;
 const API_KINDS = ["api.key", "api.webhook"]; const TTL = 24 * 3600_000;
 export const V1_COLLECTIONS: Record<string, string> = { controls: "control", risks: "risk", issues: "issue", policies: "policy", vendors: "vendor", evidence: "evidence", "ai-systems": "ai-system" };
 
 export interface ApiKey { id: string; label: string; scope: string; days: number; status: "Requested" | "Active" | "Approved" | "Revoked" | "Expired"; prefix: string; hash?: string; createdAt: number; createdBy: string; createdById: string; approvedAt?: number; expiresAt?: number; lastUsedAt?: number; uses: number }
-interface CustomTest { id: string; name: string; target: string; schedule: string; lastAt?: number; result: "Pending" | "Pass" | "Fail" | "No data"; eventId?: string }
+interface CustomTest { id: string; name: string; target: string; schedule: string; lastAt?: number; result: "Pending" | "Pass" | "Fail" | "No data"; eventId?: string; /** BP-018: when the event behind the result arrived; missing on a result from before */ eventAt?: number }
 interface ApiEvent { id: string; ev: string; res: string; status: string; detail: string; at: number; source: string }
 
 const stamp = (ms: number) => new Date(ms).toISOString().slice(0, 16).replace("T", " ") + " UTC";
@@ -51,16 +51,19 @@ async function pushEvent(t: WsTx, e: Omit<ApiEvent, "id" | "at">) {
   const id = `EV-${await t.next("api-event", 0)}`; await t.insert("api-event", id, { id, at: t.now, ...e } satisfies ApiEvent);
   const all = (await t.list<ApiEvent>("api-event")).sort((a, b) => a.data.at - b.data.at || seq(a.id) - seq(b.id)); for (const x of all.slice(0, Math.max(0, all.length - EVENT_CAP))) await t.remove("api-event", x.id, x.version); // keep the newest 200
   // "On push" tests on this target are evaluated at once
-  for (const rec of await t.list<CustomTest>("custom-test")) if (rec.data.schedule === "On push" && rec.data.target === e.res) await evaluate(t, rec.id, rec.data, rec.version, true);
+  for (const rec of await t.list<CustomTest>("custom-test")) if (rec.data.schedule === ON_PUSH && rec.data.target === e.res) await evaluate(t, rec.id, rec.data, rec.version, true);
   return id;
 }
-/** A custom test's result: the status of the newest event pushed for its target. */
+/** A custom test's result: the status of the newest event pushed for its target, while that event is recent enough to count. */
 async function evaluate(t: WsTx, id: string, x: CustomTest, version: number, system: boolean) {
   const ev = (await t.list<ApiEvent>("api-event")).map((r) => r.data).filter((e) => e.res === x.target).sort((a, b) => b.at - a.at || seq(b.id) - seq(a.id))[0]; // newest; the same millisecond by sequence
-  x.result = !ev ? "No data" : /^(pass|ok|success)$/i.test(ev.status) ? "Pass" : /^(fail|error|failed)$/i.test(ev.status) ? "Fail" : "No data"; x.eventId = ev?.id; x.lastAt = t.now;
+  x.result = !ev || eventTooOld(ev.at, t.now) ? "No data" : /^(pass|ok|success)$/i.test(ev.status) ? "Pass" : /^(fail|error|failed)$/i.test(ev.status) ? "Fail" : "No data"; x.eventId = ev?.id; x.eventAt = ev?.at; x.lastAt = t.now;
   await t.update("custom-test", id, x, version); await t.audit("customtest.run", `${x.name} (${x.id}): ${x.result}${ev ? ` from ${ev.id}` : ""}`, "Control", system);
   return x;
 }
+/** The result as it reads now: a Pass or Fail whose event has become too old (or can no longer be dated) reads "No data". */
+const resultNow = (x: CustomTest, events: ApiEvent[], now: number): CustomTest["result"] =>
+  ((x.result === "Pass" || x.result === "Fail") && eventTooOld(x.eventAt ?? events.find((e) => e.id === x.eventId)?.at, now) ? "No data" : x.result);
 /* GAP-067: reads through the company API, in the company's audit log per key and hour. Every read adds to the key's record of the hour
    (written after the hourly call counter, whose row lock puts one key's calls of an hour in order, so the record never conflicts). The first
    read of an hour is audited at once, in the read's own transaction (api.records.read): an hour with reads always has an entry, or the read
@@ -125,17 +128,16 @@ export function apiRoutes(h: WsHelpers) {
 
   const data = route(async (d, _r, c) => { const names = namesOf(await membersOf(d, c.actor)); return ok(await tx(d, c, async (t) => { // members read before the unit of work (connGuard.ts)
     await sweepApprovals(t, API_KINDS); await sweepKeys(t); await flushReadHours(t, null);
-    for (const rec of await t.list<CustomTest>("custom-test")) { const x = rec.data; const every = EVERY[x.schedule]; if (every && (!x.lastAt || t.now - x.lastAt >= every)) await evaluate(t, rec.id, x, rec.version, true); }
     const pend = await pendingOf(t, API_KINDS); const p = (subject: string) => pend.find((x) => x.subject === subject)?.id;
     const deliveries =(await t.list<{ id: string; hookId: string; event: string; at: number; status: number; ms: number; error: string }>("webhook-delivery")).map((x) => x.data).sort((a, b) => b.at - a.at).slice(0, 100);
-    const hooks = (await t.list<Webhook>("webhook")).map((x) => x.data);
+    const hooks = (await t.list<Webhook>("webhook")).map((x) => x.data); const events = (await t.list<ApiEvent>("api-event")).map((x) => x.data);
     return {
       keys: (await t.list<ApiKey>("api-key")).map((x) => keyView(x.data, p(x.id), t.now, c.actor.id)).reverse(),
       hooks: hooks.map((w) => ({ id: w.id, url: w.url, events: w.events, lastDelivery: w.lastDelivery || "—", failures: w.failures ?? 0, approvalId: p(w.id),
         status: p(w.id) ? "Pending approval" : w.approved ? w.status : "Not approved", secretRevealable: w.approved && !w.secretShownAt && w.createdById === c.actor.id && !!w.approvedAt && t.now - w.approvedAt < REVEAL_MIN * 60_000 })).reverse(),
-      tests: (await t.list<CustomTest>("custom-test")).map((x) => ({ ...x.data, last: x.data.lastAt ? stamp(x.data.lastAt) : "not run" })).reverse(),
+      tests: (await t.list<CustomTest>("custom-test")).map((x) => ({ ...x.data, result: resultNow(x.data, events, t.now), last: x.data.lastAt ? stamp(x.data.lastAt) : "not run" })).reverse(),
       events: [
-        ...(await t.list<ApiEvent>("api-event")).map((x) => ({ id: x.data.id, at: x.data.at, ev: x.data.ev, res: x.data.res, http: "202", lat: "—", when: stamp(x.data.at), dir: "In", detail: `${x.data.status}${x.data.detail ? `: ${x.data.detail}` : ""} (${x.data.source})` })),
+        ...events.map((x) => ({ id: x.id, at: x.at, ev: x.ev, res: x.res, http: "202", lat: "—", when: stamp(x.at), dir: "In", detail: `${x.status}${x.detail ? `: ${x.detail}` : ""} (${x.source})` })),
         ...deliveries.map((x) => ({ id: x.id, at: x.at, ev: x.event, res: logSafeUrl(hooks.find((w) => w.id === x.hookId)?.url ?? ""), http: x.status ? String(x.status) : "failed", lat: x.ms ? `${x.ms}ms` : "—", when: stamp(x.at), dir: "Out", detail: x.error })),
       ].sort((a, b) => b.at - a.at || seq(b.id) - seq(a.id)).slice(0, 200),
       webhookEvents: WEBHOOK_EVENTS, approvals: await approvalsView(t, API_KINDS, names), revealMinutes: REVEAL_MIN,
@@ -233,7 +235,7 @@ export function apiRoutes(h: WsHelpers) {
   const createTest = route(async (d, r, c) => {
     const name = txt(r.body.name, 120); if (!name) invalid("Test name is required."); { const bad = recordTitleBlock("Test name", name); if (bad) invalid(bad); }
     const target = txt(r.body.target, 80); if (!target) invalid("Target is required: the resource name your events are pushed for.");
-    const schedule = TEST_SCHEDULES.includes(String(r.body.schedule)) ? String(r.body.schedule) : TEST_SCHEDULES[0];
+    const schedule = str(r.body.schedule, 40) || ON_PUSH; if (!TEST_SCHEDULES.includes(schedule)) invalid(SCHEDULE_REFUSED);
     return tx(d, c, async (t) => {
       const id = `CT-${await t.next("custom-test", 0)}`;
       await t.insert("custom-test", id, { id, name, target, schedule, result: "Pending" } satisfies CustomTest);
@@ -306,7 +308,7 @@ export function v1Routes() {
       if (!(await used(t, a.key))) return err(429, `At most ${V1_PER_HOUR} calls an hour per key.`);
       if (kind === "policy") await lapseEmergencies(t); // a lapsed emergency change is never served as the live version
       // a policy's status in the spec boards' words, whatever it was stored with ("Active" before is Approved; lib/policyStatus.ts)
-      const data = (await t.list<Record<string, unknown>>(kind)).map((x) => (kind === "policy" ? { ...strip(x.data), status: policyBaseStatus(x.data) } : strip(x.data)));
+      const data = (await t.list<Record<string, unknown>>(kind)).filter((x) => kind !== "control" || !x.data.archived).map((x) => (kind === "policy" ? { ...strip(x.data), status: policyBaseStatus(x.data) } : strip(x.data)));
       await recordRead(t, a.key, str(r.path[1], 30), data.length);
       return ok({ data });
     }));

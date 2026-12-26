@@ -3,7 +3,8 @@ import { gotoModule, heading, nextPush, openAs, switchTo } from "./helpers";
 
 /* Phase 4c follow-up (WS4, owner decisions A and B), in the demonstration build: an external auditor who asks the same person for the same
    evidence as an open request joins it as a co-requester, and the earlier due date wins; an auditor asks for evidence of the engagement itself
-   ("Q3 board minutes") from the engagement page, the assignee submits it, and the evidence is shared with the engagement. Follow-up 3: a
+   ("Q3 board minutes") from the engagement page, the assignee submits it, and the evidence is shared with the engagement
+   once a reviewer accepts it (BP-013). Follow-up 3: a
    company admin adds an auditor to an open request and removes them. Synthetic people, files and records only. */
 const INSTRUCTIONS = "Upload the signed Q4 user access review record for the payments platform.";
 const AUDITOR_NOTE = "Please include the reviewer sign-off page for the sampled quarter.";
@@ -78,7 +79,7 @@ test("an auditor's duplicate request joins the open one, and the earlier due dat
   await s.close();
 });
 
-test("an auditor requests evidence for the engagement itself; the assignee submits it and it is shared with the engagement", async ({ browser }, ti) => {
+test("an auditor requests evidence for the engagement itself; the assignee submits it, and it is shared with the engagement once accepted", async ({ browser }, ti) => {
   test.setTimeout(120_000);
   const s = await openAs(browser, ti, "admin"); const p = s.page;
   await grantAud01(p);
@@ -108,6 +109,24 @@ test("an auditor requests evidence for the engagement itself; the assignee submi
   await expect(status(p)).toContainText("Submitted");
   const ev = (await p.getByRole("main").getByText(/^EV-\d+ v1$/).first().innerText()).split(" ")[0];
 
+  // BP-013: until a reviewer accepts it, the auditor sees only that the request was answered: no file, no evidence
+  await switchTo(p, "Morgan Blake");
+  await nextPush(p, `/ws/evidence/${er}`);
+  await expect(status(p)).toContainText("Submitted");
+  await expect(p.getByRole("main")).toContainText("Under the company's review");
+  await expect(p.getByRole("main")).not.toContainText("board-minutes-q3.txt");
+  await expect(p.getByRole("main")).not.toContainText(ev);
+  await nextPush(p, `/ws/evidence/${ev}`);
+  await expect(heading(p)).toHaveText("Evidence not found");
+  // a reviewer accepts it, knowing the file was not scanned (BP-016)
+  await switchTo(p, "Casey Morgan");
+  await nextPush(p, `/ws/evidence/${ev}`);
+  await p.getByRole("button", { name: "Accept", exact: true }).click();
+  const ask = p.getByRole("dialog", { name: "Accept evidence" });
+  await ask.getByRole("checkbox", { name: /not scanned for malware/ }).check();
+  await ask.getByRole("button", { name: "Accept" }).click();
+  await expect(p.locator("#toast")).toContainText("Evidence accepted");
+
   // the auditor sees the evidence in the engagement (shared with it) and can open it
   await switchTo(p, "Morgan Blake");
   await nextPush(p, "/ws/audits/AUD-01");
@@ -117,9 +136,9 @@ test("an auditor requests evidence for the engagement itself; the assignee submi
   await evLink.click();
   await p.waitForURL(new RegExp(`/ws/evidence/${ev}$`));
   await expect(heading(p)).toHaveText("Q3 board minutes");
-  // and the request shows it submitted
+  // and the request shows it accepted
   await nextPush(p, `/ws/evidence/${er}`);
-  await expect(status(p)).toContainText("Submitted");
+  await expect(status(p)).toContainText("Accepted");
   expect(s.errors).toEqual([]);
   await s.close();
 });

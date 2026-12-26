@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { COOKIE, handle, type Req, type Res } from "@/server/core";
+import { COOKIE, type Req, type Res } from "@/server/core";
+import { handle } from "./confirmedHandle";
 import { MemoryAuth, MemoryStore } from "@/server/memory";
 import { MemoryDirectory, type MemberRow } from "@/server/directory";
 import { MemoryPlatform } from "@/server/platform";
@@ -13,7 +14,7 @@ import type { AiSystem } from "@/server/ws/ai";
 import type { Issue } from "@/server/ws/issues";
 import type { Deps } from "@/server/types";
 import type { Actionable } from "@/lib/actionable";
-import { DUTIES, NO_COMPLIANCE_LEAD, POLICY_APPROVER_NOT_ELIGIBLE, canHoldDuties, isProgrammeKind } from "@/lib/duties";
+import { DUTIES, NO_COMPLIANCE_LEAD, NO_VENDOR_LEAD, POLICY_APPROVER_NOT_ELIGIBLE, canHoldDuties, isProgrammeKind } from "@/lib/duties";
 import { ROPA_TEMPLATE } from "@/lib/ropaRegister";
 import { FOUR_EYES_DECIDED_IN, ISSUE_CLOSED_DELETE_BLOCK, ISSUE_WORK_DELETE_BLOCK, SERVER_KINDS, aiNeedsReview } from "@/lib/rulesWs";
 import { totpAt } from "@/lib/totp";
@@ -186,9 +187,9 @@ const ASKS: Record<string, string[]> = {
   "ai.guardrail": BOTH, "ai.archive": BOTH, "ai.enable": ADMIN, "ai.mask": ADMIN, "assistant.agent.enable": BOTH, "assistant.agent.autonomy": BOTH, "assistant.agent.recertify": BOTH, "assistant.mcp.grant": BOTH,
   "api.key": ADMIN, "api.webhook": ADMIN, "integration.connect": ADMIN, "export.permission.widen": ADMIN, "export.stepup.relax": ADMIN, "export.secret.unblock": ADMIN, "scim.token": ADMIN, "scim.mapping": ADMIN,
   "ropa.version": ADMIN, "ropa.retire": ADMIN, "policy.window.lengthen": ADMIN, "vendor.settings.critical-approvers": ADMIN,
-  "vendor.request.critical": BOTH, "vendor.gate": BOTH, "vendor.tier": BOTH, "vendor.waiver": BOTH, "vendor.portal.mfa-reset": BOTH, "trust.publish": BOTH, "trust.public-page": BOTH, "trust.section-controls": BOTH, "q.send": BOTH,
+  "vendor.request.critical": BOTH, "vendor.gate": BOTH, "vendor.tier": BOTH, "vendor.waiver": BOTH, "vendor.portal.mfa-reset": BOTH, "trust.publish": BOTH, "trust.public-page": BOTH, "trust.section-controls": BOTH, "trust.nda": BOTH, "q.send": BOTH, "q.publish": BOTH,
   "risk.board-evidence": BOTH, "risk.acceptance.committee": BOTH, "risk.acceptance.second": BOTH, "risk.owner-acceptance": ["admin", "analyst"], "risk.import": ADMIN,
-  "issue.close": ["admin", "owner", "analyst"], "report.distribution": ADMIN, "report.domain": ADMIN, "evidence.delete": ADMIN, "control.exception": BOTH, "policy.emergency": BOTH, "policy.approve": BOTH,
+  "issue.close": ["admin", "owner", "analyst"], "report.distribution": ADMIN, "report.domain": ADMIN, "evidence.delete": ADMIN, "control.exception": BOTH, "control.restore": BOTH, "policy.emergency": BOTH, "policy.approve": BOTH,
   "mfa-reset-member": BOTH, offboard: BOTH, "access-request": BOTH,
 };
 const MOD: Record<string, string> = { "report.domain": "reports", "policy.approve": "policies", "risk.acceptance.committee": "risk" };
@@ -206,7 +207,8 @@ describe("BP-003: every four-eyes kind has someone who can decide it", () => {
     expect(can.filter((x) => /^(auditor|vendor|viewer|billing)/.test(x))).toEqual([]);
     if (tier === "standard" && !["risk.board-evidence", "risk.acceptance.committee"].includes(kind)) expect(can.every((x) => ASKS[kind].includes(x.split("+")[0])), "the roles, as before").toBe(true);
     if (tier === "regulated" && isProgrammeKind(kind) && !["risk.board-evidence", "risk.acceptance.committee"].includes(kind)) {
-      expect(can).toEqual(expect.arrayContaining(["owner+compliance_lead", "analyst+compliance_lead", "employee+compliance_lead"])); // whatever their base role
+      expect(can).toEqual(expect.arrayContaining(["owner+compliance_lead", "employee+compliance_lead"])); // whatever their base role
+      expect(can.includes("analyst+compliance_lead"), "a Risk Analyst: every kind but the vendor ones (owner decision of 2026-12-26)").toBe(!kind.startsWith("vendor."));
       expect(can.filter((x) => x.startsWith("admin"))).toEqual([]); // a Workspace Admin never
     }
   });
@@ -217,7 +219,7 @@ describe("BP-003: a Compliance Lead decides on the Regulated plan", () => {
   const four = (c: string, id: string, x = "approve") => call("POST", `ws/four-eyes/${id}/${x}`, { reason: WHY }, c);
   const mine = async (c: string, kind: string) => { const a = await actionable(c); const r = a.owned?.requests?.find((x) => x.kind === kind); if (r) expect(a.tasks.find((t) => t.id === `approval:${r.id}`)).toMatchObject({ own: `request:${r.id}`, path: null, decision: true }); return r; };
   async function activity(c: string) {
-    const id = body<{ id: string }>(await call("POST", "ws/ropa", { template: ROPA_TEMPLATE[0].id }, c)).id;
+    const id = body<{ id: string }>(await call("POST", "ws/ropa", { template: ROPA_TEMPLATE[0].id, fields: { role: "controller" } }, c)).id;
     return { id, submit: () => call("POST", `ws/ropa/${id}/submit`, { note: "First version for the register" }, c) };
   }
   it("Standard: a processing activity is approved by a second admin, and the duty opens nothing", async () => {
@@ -245,13 +247,15 @@ describe("BP-003: a Compliance Lead decides on the Regulated plan", () => {
     expect((await four(priya.cookie, q.approvalId)).status).toBe(200); expect(await mine(priya.cookie, "ropa.retire")).toBeUndefined();
   });
   it.each([["ws/policy-settings", { hours: 72, reason: "Approvers travel often" }, "policy.window.lengthen"], ["ws/vendor-settings/critical-approvers", { people: 2, reason: "A small team this year" }, "vendor.settings.critical-approvers"]] as const)("Regulated: %s is relaxed by a Compliance Lead", async (path, b, kind) => {
-    const { jordan, casey, ana } = await people(); regulated();
-    expect(error(await call("POST", path, { ...b }, jordan.cookie))).toBe(NO_COMPLIANCE_LEAD);
-    duty(ana.id, "compliance_lead");
+    const { jordan, casey, ana, priya } = await people(); regulated(); const vendors = kind.startsWith("vendor.");
+    if (vendors) duty(ana.id, "compliance_lead"); // a Risk Analyst with the duty does not count for vendors
+    expect(error(await call("POST", path, { ...b }, jordan.cookie))).toBe(vendors ? NO_VENDOR_LEAD : NO_COMPLIANCE_LEAD);
+    duty(priya.id, "compliance_lead");
     const r = await call("POST", path, { ...b }, jordan.cookie); expect(r.status).toBe(202); const id = body<{ pending: string }>(r).pending;
-    expect((await mine(ana.cookie, kind))!.facts).toContainEqual({ label: "Reason", value: b.reason });
-    expect((await four(casey.cookie, id)).status).toBe(403); expect((await call("GET", path.replace(/\/critical-approvers$/, ""), {}, ana.cookie)).status).toBe(403);
-    expect((await four(ana.cookie, id)).status).toBe(200);
+    expect((await mine(priya.cookie, kind))!.facts).toContainEqual({ label: "Reason", value: b.reason });
+    if (vendors) { expect(await mine(ana.cookie, kind)).toBeUndefined(); expect((await four(ana.cookie, id)).status).toBe(403); }
+    expect((await four(casey.cookie, id)).status).toBe(403); expect((await call("GET", path.replace(/\/critical-approvers$/, ""), {}, priya.cookie)).status).toBe(403);
+    expect((await four(priya.cookie, id)).status).toBe(200);
   });
   it("Regulated: evidence deletion, an issue closure and a risk import are decided by a Member who is a Compliance Lead, through their own routes", async () => {
     const { jordan, casey, owen, ana, priya } = await people(); regulated(); duty(priya.id, "compliance_lead");

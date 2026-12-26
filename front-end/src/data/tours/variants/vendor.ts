@@ -25,7 +25,7 @@ export const VARIANTS: Record<string, TourVariant> = {
       { target: '[data-tour="trust-pub-access"]', title: "Your access", body: "The documents under NDA shared with you, your NDA status and your requests. Once documents are shared, Accept NDA lets you open them. Subscribe to get a notice in Selvara each time a document is made public." },
       { target: '[data-tour="trust-pub-controls"]', title: "Control status", body: "The current status of the security control categories the company publishes. Shown only when the company publishes it." },
       { target: '[data-tour="trust-pub-docs"]', title: "Documents", body: "Public documents open here. Documents under NDA are counted, not named. Click Request and give a reason of at least 10 characters; an admin or owner chooses which to share and you are told in Selvara." },
-      { target: '[data-tour="trust-pub-ask"]', title: "Ask a question", body: "Answers come from the published FAQ and verified answers only; anything else is sent to the security team. You can ask up to 20 questions an hour. For anything binding, request documents under NDA." },
+      { target: '[data-tour="trust-pub-ask"]', title: "Ask a question", body: "Answers come from the published FAQ only; anything else is sent to the security team. You can ask up to 20 questions an hour. For anything binding, request documents under NDA." },
       { title: "Limits", body: "You can send up to 3 document requests an hour and have one waiting at a time. In production requests use your account's email address; the demonstration asks you for an email address." },
     ],
   },

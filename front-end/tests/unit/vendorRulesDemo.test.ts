@@ -10,6 +10,7 @@ import { decideVendorRulesRequest, getVendorRules, resetVendorRules, setCritical
 import { approveRequest, changeTier, createVendor, reassess, sendQuestionnaire, setGate } from "@/features/vendors/services/vendors";
 import { VENDOR_TIERS, highTier, tierCadence, tierWindow } from "@/features/vendors/lib/vendors";
 import { INVITE, QUESTIONS } from "@/features/vendorportal/lib/vendorSubmission";
+import "./demoConfirm";
 
 /* The demonstration build follows the same vendor rules as the server (owner decisions of 2026-12-06; tests/unit/vendorTiers.test.ts):
    four tiers, the company's reassessment cadence, the number of people a Critical onboarding takes (a lowering approved by the second
@@ -71,8 +72,10 @@ describe("demonstration: how many people a Critical onboarding takes", () => {
     expect(await setCriticalPeople(4)).toEqual({ criticalPeople: 4, pending: null });
     expect(logged("vendor.settings.critical_approvers.raised").at(-1)!.target).toMatch(/3 → 4 people \(the initiator and three other approvers\) by Jordan Avery/);
     expect(await createVendor({ name: "Demo Clearing Ltd", cat: "Payments", tier: "Critical", score: "70", data: false })).toMatchObject({ ok: true });
-    as("admin2"); expect(await setGate(vByName("Demo Clearing Ltd").id, "Approved")).toMatchObject({ ok: true, pending: true, people: 4 });
-    expect(getApproval(vByName("Demo Clearing Ltd").gatePending)!.needs).toBe(3);
+    as("admin2"); expect(await setGate(vByName("Demo Clearing Ltd").id, "Approved")).toEqual({ ok: false,
+      msg: "This needs approval from 3 other people, and only 2 active people could approve it now. Resume or invite an admin or owner first, or ask for fewer approvers." }); // Jordan added it
+    request("VR-T4", "Demo Custody Ltd"); expect(await approveRequest("VR-T4")).toMatchObject({ ok: true, pending: true, people: 4 });
+    expect(getApproval(VENDOR_REQS.find((x) => x.id === "VR-T4").pendingApproval)!.needs).toBe(3);
   });
 
   it("lowering: a reason, a second company admin approves, never the requester; minimum 2; an open request keeps its count", async () => {

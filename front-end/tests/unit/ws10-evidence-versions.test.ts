@@ -92,26 +92,28 @@ describe("removing an evidence file makes a new version (WS10)", () => {
 
   it("the new version goes back to review, and the person who removed the file cannot accept it (SoD); another reviewer can", async () => {
     const { jordan, casey, owen } = await team(); const { id, a } = await seed(jordan);
-    expect((await call("POST", `ws/evidence/${id}/review`, { decision: "Accepted" }, casey.cookie)).status).toBe(200);
+    expect((await call("POST", `ws/evidence/${id}/review`, { decision: "Accepted", unscannedAck: true }, casey.cookie)).status).toBe(200);
     expect((await remove(id, a, owen.cookie, "Annex replaces the main rules file")).status).toBe(200);
     const e = (await evidence(jordan.cookie))[0];
     expect(e.review.status).toBe("Pending review"); expect(logged("evidence.review.reset").at(-1)!.target).toMatch(/Accepted → Pending review/);
     const self = await call("POST", `ws/evidence/${id}/review`, { decision: "Accepted" }, owen.cookie);
     expect(self.status).toBe(403); expect(err(self)).toMatch(/Segregation of duties/);
-    expect((await call("POST", `ws/evidence/${id}/review`, { decision: "Accepted" }, casey.cookie)).status).toBe(200);
+    expect((await call("POST", `ws/evidence/${id}/review`, { decision: "Accepted", unscannedAck: true }, casey.cookie)).status).toBe(200);
   });
 
   it("earlier files keep the evidence's permissions: a Risk Analyst as an Owner, an auditor only for shared evidence, no member ids; other companies get nothing", async () => {
-    const { jordan, ana, mo, cam } = await team(); const { id, a, b } = await seed(jordan);
+    const { jordan, casey, ana, mo, cam } = await team(); const { id, a, b } = await seed(jordan);
     await remove(id, a, jordan.cookie, "Superseded by the annex file");
     expect((await get(id, a, ana.cookie)).status).toBe(200); // GAP-013: a Risk Analyst opens Evidence and its earlier files, as an Owner does
     expect((await get(id, a, cam.cookie)).status).toBe(404); // another company's record does not exist for them
     expect((await get(id, a, mo.cookie)).status).toBe(404); // not shared with an engagement of theirs
     const { id: aud } = body<{ id: string }>(await call("POST", "ws/audits", { name: "ISO 27001 surveillance", fw: "ISO 27001" }, jordan.cookie));
     await call("POST", `ws/audits/${aud}/auditor-access`, { auditorId: mo.id, until: new Date(clock + 30 * DAY).toISOString().slice(0, 10) }, jordan.cookie);
+    expect((await call("POST", `ws/evidence/${id}/review`, { decision: "Accepted", unscannedAck: true }, casey.cookie)).status).toBe(200);
     await call("POST", `ws/audits/${aud}/shared`, { kind: "evidence", id, on: true }, jordan.cookie);
-    expect((await get(id, a, mo.cookie)).status).toBe(200);
-    const seen = (await evidence(mo.cookie))[0]; expect(seen.retained[0].removedById).toBe(""); expect(JSON.stringify(seen)).not.toContain(jordan.id);
+    // BP-013: the auditor gets the accepted version's file, never one of an earlier version
+    expect((await get(id, b, mo.cookie)).status).toBe(200); expect((await get(id, a, mo.cookie)).status).toBe(404);
+    const seen = (await evidence(mo.cookie))[0]; expect(seen.retained).toEqual([]); expect(JSON.stringify(seen)).not.toContain(jordan.id);
     expect((await remove(id, b, mo.cookie, "An auditor cannot do this")).status).toBe(403);
     expect((await get(id, "no-such-file", jordan.cookie)).status).toBe(404);
   });

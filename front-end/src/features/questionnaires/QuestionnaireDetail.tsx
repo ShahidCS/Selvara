@@ -10,7 +10,7 @@ import { MISSING_TEXT, type QuestionnaireGate } from "@/lib/questionnaireGate";
 import * as svc from "@/features/questionnaires/services/questionnaires";
 import { WhyNot, attempt } from "@/components/kit/sodKit";
 import { EditAnswer, QuestionnaireAnswers, answerAnchor } from "./QuestionnaireAnswers";
-import { AssignForm } from "./QuestionnaireForms";
+import { AddQuestionsForm, AssignForm } from "./QuestionnaireForms";
 import { RecordTabs } from "@/components/kit/ActivityPanel";
 import { stampsOf } from "@/services/activity";
 
@@ -42,7 +42,7 @@ export function WhatsMissing({ q, g, onDraft, draftWhy }: { q: any; g: Questionn
         {shown.map((m) => (
           <li key={m.n} style={{ display: "flex", gap: 8, alignItems: "baseline", flexWrap: "wrap", padding: "6px 0", borderTop: m.n === shown[0].n ? undefined : "1px solid var(--line)" }}>
             <button type="button" className="linkbtn" style={{ flex: "1 1 240px", minWidth: 0, textAlign: "start" }} onClick={() => jumpTo(m.n)}><span className="num" style={{ color: "var(--muted)", fontSize: "var(--type-caption-size)" }}>Q{m.n}</span> {text(m.n)}</button>
-            <Chip cls={m.why === "na-note" ? "warn" : "bad"} icon="alert">{MISSING_TEXT[m.why]}</Chip>
+            <Chip cls={m.why === "na-note" || m.why === "unverified" || m.why === "changed" || m.why === "unconfirmed" ? "warn" : "bad"} icon="alert">{MISSING_TEXT[m.why]}</Chip>
           </li>
         ))}
         {g.items.length > shown.length ? <li style={{ padding: "6px 0", borderTop: "1px solid var(--line)", color: "var(--muted)" }}>{`And ${g.items.length - shown.length} more drafted questions, marked in the list below.`}</li> : null}
@@ -81,12 +81,12 @@ export function QuestionnaireDetail({ id }: { id: string }) {
     wsLog("questionnaire.updated", q.name + " " + q.prog, "Vendor"); L.toast("Progress updated"); bumpData();
   });
   /** GAP-051: one answer typed or taken from the library, with its source kept; the editor can no longer review the send. Item 10: or N/A with a note. */
-  const editAnswer = (x: svc.QAnswer) => L.openModal(`Answer to question ${x.n}`, (close) => <EditAnswer x={x} close={close} onSave={async (v) => {
+  const editAnswer = (x: svc.ShownAnswer) => L.openModal(`Answer to question ${x.n}`, (close) => <EditAnswer x={x} close={close} onSave={async (v) => {
     await svc.setAnswer(i, x.n, v);
     wsLog("questionnaire.answer.changed", `${q.name} Q${x.n}${"na" in v ? " (N/A)" : ""}`, "Vendor"); L.toast("na" in v ? (v.note.trim() ? "Marked N/A with your note" : "Marked N/A; add a note before it can be sent") : "Answer saved"); bumpData();
   }} />);
   /** Item 10: mark or unmark a question as mandatory (the service audits it). */
-  const toggleMandatory = (x: svc.QAnswer) => attempt(L, async () => {
+  const toggleMandatory = (x: svc.ShownAnswer) => attempt(L, async () => {
     await svc.setMandatory(i, x.n, !x.mandatory);
     L.toast(x.mandatory ? `Question ${x.n} is no longer mandatory` : `Question ${x.n} is mandatory: it needs a real answer`); bumpData();
   });
@@ -94,7 +94,15 @@ export function QuestionnaireDetail({ id }: { id: string }) {
     await svc.requestSend(i);
     wsLog("questionnaire.send_requested", q.name + " (" + q.prog + ")", "Vendor"); L.toast("Submitted for review; a different admin or owner must approve sending it"); bumpData();
   });
+  /** BP-036: takes a suggested answer: a library one as it was read, or a colleague's earlier text, then recorded as written by this person. */
+  const accept = (x: svc.ShownAnswer) => attempt(L, async () => {
+    const o = x.suggest; if (!o) return;
+    await svc.setAnswer(i, x.n, o.kind === "library" ? { libId: o.id, version: o.version } : { text: o.a });
+    wsLog("questionnaire.answer.changed", `${q.name} Q${x.n} (suggestion accepted)`, "Vendor"); L.toast("Suggestion accepted"); bumpData();
+  });
   const editable = !sent && !waiting;
+  const needQs = sent ? null : svc.draftBlock(q); // BP-036: nothing is drafted without the customer's questions
+  const addQs = () => L.openModal("Add the customer's questions", (close) => <AddQuestionsForm i={i} close={close} L={L} />);
   // phase 4f: admins and owners give a questionnaire to members (a hint; the server decides)
   const canAssign = !sent && /^(admin|owner|super)/i.test(role);
   const assignees: string[] = q.assignees ?? [];
@@ -103,7 +111,7 @@ export function QuestionnaireDetail({ id }: { id: string }) {
     <Page title={q.name} rid={q.id} sub={sent ? "Sent to the customer" : undefined} back={back} acts={<>
       <StatusChip s={status} />
       {!sent ? (<>
-        <button className="btn btn-secondary" disabled={waiting} onClick={advance}><Icon name="edit" />Answer next 10</button>
+        <button className="btn btn-secondary" disabled={waiting || !!needQs} title={needQs ?? undefined} aria-describedby={needQs ? "qs-need" : undefined} onClick={advance}><Icon name="edit" />Answer next 10</button>
         <button className="btn btn-primary" disabled={waiting || !!sendWhy} aria-describedby={sendWhy ? "qs-why" : undefined} title={sendWhy ?? undefined} onClick={complete}><Icon name="check" />{waiting ? "Awaiting review" : "Submit for review"}</button>
       </>) : API_ON ? <span className="sub">Sent by {q.sentBy}, reviewed by {q.reviewedBy}</span> : <ExportMenu of="responses" items={[{ label: "Export responses", run: () => L.toast("Exported responses (demo)") }]} />}
     </>}>
@@ -116,7 +124,7 @@ export function QuestionnaireDetail({ id }: { id: string }) {
                 <Ring pct={pct} size={76} color="var(--accent)" />
                 <dl className="fact-cols" style={{ flex: "1 1 320px" }}>
                   <div><dt>Assigned to</dt><dd><span style={{ display: "inline-flex", gap: 8, alignItems: "center" }}>{assignees.length ? assignees.join(", ") : "Nobody yet"}{canAssign ? <IconAction sm icon="edit" label={assignees.length ? "Change" : "Assign"} name={assignees.length ? "Change who it is assigned to" : "Assign the questionnaire"} onClick={assign} /> : null}</span></dd></div>
-                  <div><dt>Progress</dt><dd>{done} of {total} count for the send</dd></div>
+                  <div><dt>Progress</dt><dd><span style={{ display: "inline-flex", gap: 8, alignItems: "center" }}>{done} of {total} count for the send{editable && !needQs ? <IconAction sm icon="plus" label="Add questions" name="Add questions or change the total" onClick={addQs} /> : null}</span></dd></div>
                   <div><dt>Due</dt><dd><DueCell q={q} /></dd></div>
                 </dl>
               </div>
@@ -125,17 +133,19 @@ export function QuestionnaireDetail({ id }: { id: string }) {
                   <KpiStrip label="Progress">
                     <KpiTile label="Answered" value={g.answered} caption="A real answer" />
                     <KpiTile label="N/A with a note" value={g.naNoted} caption="Not mandatory" />
-                    <KpiTile label="Missing" value={g.missing} delta={sent ? undefined : g.missing ? { tone: "bad", text: "Needs an answer" } : { tone: "ok", text: "None" }} caption={g.missing ? "Unanswered, N/A without a note, or mandatory and N/A" : "Every question counts"} />
+                    <KpiTile label="Missing" value={g.missing} delta={sent ? undefined : g.missing ? { tone: "bad", text: "Needs an answer" } : { tone: "ok", text: "None" }} caption={g.missing ? "Unanswered, or the answer does not count yet" : "Every question counts"} />
                   </KpiStrip>
                 </div>
               )}
-              {!sent ? <p className="field help" style={{ margin: "12px 0 0" }}>It can be sent when every question is answered or marked N/A with a note. A mandatory question needs a real answer. Sending it to the customer is then approved by an admin or owner who did not write or edit it. They approve these answers: if any changes after the review is asked for, the send is refused and it is reviewed again.</p> : null}
+              {needQs ? <div className="banner warn" id="qs-need" role="note" style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", marginTop: 12 }}><Icon name="alert" /><span style={{ flex: "1 1 240px", minWidth: 0 }}>{needQs}</span>
+                {editable ? <button type="button" className="btn btn-secondary sm" onClick={addQs}><Icon name="plus" />Add questions</button> : null}</div> : null}
+              {!sent ? <p className="field help" style={{ margin: "12px 0 0" }}>It can be sent when every question is answered or marked N/A with a note. A mandatory question needs a real answer. An answer from the library counts while that library answer is verified and unchanged, unless you save the text as your own. Sending it to the customer is then approved by an admin or owner who did not write or edit it. They approve these answers: if any changes after the review is asked for, the send is refused and it is reviewed again.</p> : null}
               {sendWhy ? <p className="t-body-sm" id="qs-why" style={{ margin: "8px 0 0", display: "grid", gridTemplateColumns: "auto minmax(0,1fr)", gap: 6, alignItems: "start", color: "var(--muted)" }}><Icon name="alert" style={{ width: 16, height: 16, marginTop: 2, color: "var(--bad-ink)" }} /><span><span className="strong">Submit for review is not available yet.</span> {sendWhy}.</span></p> : null}
               {waiting ? <WhyNot text="Awaiting review by someone other than the author. It cannot be edited meanwhile." /> : null}
             </div></div>
-            {!sent && g.missing ? <WhatsMissing q={q} g={g} onDraft={advance} draftWhy={waiting ? "Awaiting review." : null} /> : null}
+            {!sent && g.missing ? <WhatsMissing q={q} g={g} onDraft={advance} draftWhy={waiting ? "Awaiting review." : needQs} /> : null}
             <div className="card"><div className="c-head"><h2>Answers</h2><span className="sub">{sent ? "As sent to the customer" : "What the reviewer sees before approving"}</span></div><div className="c-body">
-              <QuestionnaireAnswers q={q} onEdit={editable ? editAnswer : undefined} onMandatory={!markWhy || !unmarkWhy ? { mark: !markWhy, unmark: !unmarkWhy, run: toggleMandatory } : undefined} />
+              <QuestionnaireAnswers q={q} onEdit={editable ? editAnswer : undefined} onAccept={editable ? accept : undefined} onMandatory={!markWhy || !unmarkWhy ? { mark: !markWhy, unmark: !unmarkWhy, run: toggleMandatory } : undefined} />
             </div></div>
           </div>
         </div>

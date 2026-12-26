@@ -1,5 +1,5 @@
 import { expect, test, type Browser, type ConsoleMessage } from "@playwright/test";
-import { ApiServer, settle } from "./apiServer";
+import { ApiServer, confirmItsYou, settle } from "./apiServer";
 
 /* Low findings, batch 7b, in the production screens (NEXT_PUBLIC_API_MODE=http) against the real server code over the in-memory stand-ins
    (apiServer.ts). GAP-049: adding a vendor asks whether it processes customer data, and an admin or owner changes it from the vendor's page
@@ -76,6 +76,7 @@ test("GAP-092: a Company Admin asks to verify a company domain, a different one 
   await c.page.getByRole("button", { name: `Approve: ${TITLE}` }).click({ timeout: 30_000 });
   await c.page.getByLabel(/^Reason/).fill("Our own mail domain, checked with IT");
   await c.page.getByRole("button", { name: "Confirm approve" }).click();
+  await confirmItsYou(c.page, api, "casey@northwind.example", c.errors); // BP-029
   const row = c.page.getByRole("row").filter({ hasText: "northwind.example" });
   await expect(row.getByText("Casey Morgan")).toBeVisible({ timeout: 30_000 }); // Requested by and Approved by are columns of their own
   await expect(row.getByText("Jordan Avery")).toBeVisible();

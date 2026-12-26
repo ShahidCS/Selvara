@@ -54,6 +54,7 @@ The company's own controls, adopted from the shared control library or created a
 | Fail | A linked test fails, or the owner set it manually. |
 | Exception Pending / Active / Expired / Rejected | A waiver request: pending for up to 14 days, active once approved until its expiry day ends, rejected or withdrawn otherwise. It does not change the control's status. |
 | Test deactivated | A manual test removed by an admin or owner (row kept, marked removed). |
+| Archived | Taken out of use with a reason (BP-015): it leaves counts, coverage, reports and reminders and no longer counts as mapped to a risk, and stays readable with its history under Controls, Archived. |
 
 ```mermaid
 stateDiagram-v2
@@ -63,24 +64,31 @@ stateDiagram-v2
     state "Fail" as s2
     state "Exception Pending / Active / Expired / Rejected" as s3
     state "Test deactivated" as s4
-    state "Any status" as s5
-    state "Pass / Fail / Needs evidence" as s6
-    state "Exception Pending" as s7
-    state "Exception Active" as s8
-    state "Exception Rejected" as s9
-    state "Exception Expired" as s10
-    state "Test Needs data" as s11
-    state "Test Pass / Fail" as s12
-    state "Automated test Pass" as s13
-    state "Needs data" as s14
-    s5 --> s6 : Status follows linked tests (result recorded, run, sync, in… (System)
-    s5 --> s6 : Change status (reason of at least 10 characters), only with… (the control owner holding the admin or owner role)
-    [*] --> s7 : Request exception (Company Admin or Owner)
-    s7 --> s8 : Approve (reason of at least 10 characters) (a different Company Admin or Owner, not the requester and n…)
-    s7 --> s9 : Reject (reason) or Withdraw (requester), Expired after 14 d… (approver as above / the requester / System)
-    s8 --> s10 : Expiry day ends (recorded once when the data is next read) (System)
-    s11 --> s12 : Record result (manual tests only, note of at least 10 chara… (Company Admin, Owner or Risk Analyst who does not own a con…)
-    s13 --> s14 : Not refreshed for 3 days (on the next read) (System)
+    state "Archived" as s5
+    state "Any status" as s6
+    state "Pass / Fail / Needs evidence" as s7
+    state "Exception Pending" as s8
+    state "Exception Active" as s9
+    state "Exception Rejected" as s10
+    state "Exception Expired" as s11
+    state "Test Needs data" as s12
+    state "Test Pass / Fail" as s13
+    state "Automated test Pass" as s14
+    state "Needs data" as s15
+    state "In use" as s16
+    state "In use or Archived" as s17
+    state "(removed)" as s18
+    s6 --> s7 : Status follows linked tests (result recorded, run, sync, in… (System)
+    s6 --> s7 : Change status (reason of at least 10 characters), only with… (the control owner holding the admin or owner role)
+    [*] --> s8 : Request exception (Company Admin or Owner)
+    s8 --> s9 : Approve (reason of at least 10 characters) (a different Company Admin or Owner, not the requester and n…)
+    s8 --> s10 : Reject (reason) or Withdraw (requester), Expired after 14 d… (approver as above / the requester / System)
+    s9 --> s11 : Expiry day ends (recorded once when the data is next read) (System)
+    s12 --> s13 : Record result (manual tests only, note of at least 10 chara… (Company Admin, Owner or Risk Analyst who does not own a con…)
+    s14 --> s15 : Not refreshed for 3 days (on the next read) (System)
+    s16 --> s5 : Archive (reason of at least 10 characters, after what is li… (Company Admin or Owner, refused while the control is frozen…)
+    s5 --> s16 : Restore (four-eyes control.restore, 14 days) (asked by a Company Admin or Owner, approved by a different…)
+    s17 --> s18 : Delete (reason of at least 10 characters) (Company Admin or Owner, only a custom control nothing ever…)
 ```
 
 | From | To | Action | Who can do it |
@@ -93,6 +101,9 @@ stateDiagram-v2
 | Exception Active | Exception Expired | Expiry day ends (recorded once when the data is next read) | System |
 | Test Needs data | Test Pass / Fail | Record result (manual tests only, note of at least 10 characters) | Company Admin, Owner or Risk Analyst who does not own a control the test covers |
 | Automated test Pass | Needs data | Not refreshed for 3 days (on the next read) | System |
+| In use | Archived | Archive (reason of at least 10 characters, after what is linked is shown) | Company Admin or Owner; refused while the control is frozen or a request about it is open |
+| Archived | In use | Restore (four-eyes control.restore, 14 days) | asked by a Company Admin or Owner, approved by a different one |
+| In use or Archived | (removed) | Delete (reason of at least 10 characters) | Company Admin or Owner; only a custom control nothing ever used, and not while a restore waits |
 
 ## 4. Step-by-step workflow
 
@@ -121,15 +132,15 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | Comment | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Upload attachment | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Download / export | ❌ | ❌ | ✅ | ✅ | ⚠️ | ❌ | ⚠️ | ❌ | ❌ | ❌ | Company Admin: Export in the table toolbar: the server builds the file from the list (filters applied), audited data.exported. The Control list, the cross-framework matrix and a control's workpaper (built in the browser, recorded first) use the same Controls export permission. Phase 3c-1: the Tests table and the cross-framework matrix have the toolbar Export too (the test's evidence items, employees' accounts, are never in the file). · Control, Policy & Risk Owner: As Company Admin (default; a company admin may remove it at once). · Risk Analyst: Not by default: a company admin may add the role (a second company admin approves; Team & Rules › Export permissions). · External Auditor: Only within a live engagement, and only what the list shows them (shared with that engagement). The Control list, matrix and workpaper records count or name only the controls shared with them; a workpaper for any other control answers as a missing one (GAP-008). |
-| Archive | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Restore | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Soft delete | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Tests only: deactivating a manual test (kept as removed), not by the owner of a control the test covers. Controls cannot be deleted; integration tests go when the integration is disconnected. · Control, Policy & Risk Owner: Same as admin. |
+| Archive | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Reason of at least 10 characters after what is linked is shown; refused while the control is frozen or a request about it is open (BP-015). · Control, Policy & Risk Owner: Same as admin. |
+| Restore | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Asks to restore an archived control with a reason; a different Company Admin or Owner approves within 14 days (control.restore). A removed test cannot be restored. · Control, Policy & Risk Owner: Same as admin. |
+| Soft delete | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Tests only: deactivating a manual test (kept as removed), not by the owner of a control the test covers. Controls: only a custom control nothing ever used, with a reason, and not while a restore waits (BP-015). Integration tests go when the integration is disconnected. · Control, Policy & Risk Owner: Same as admin. |
 | Hard delete | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Change owner | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: To any other active member; never to themselves (another admin or owner assigns it to them). · Control, Policy & Risk Owner: As Company Admin. |
 | Bulk import | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Adopt up to 200 controls from the shared library at once (no file import). · Control, Policy & Risk Owner: Same as admin. |
 | Bulk edit | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Assign owner to the selected controls: each through POST ws/controls/&lt;id&gt;/owner (admin or owner, never themselves, frozen populations refused), each audited control.owner.changed; outcomes per control. · Control, Policy & Risk Owner: As Company Admin. |
 | Attest control * | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Only when they are the control's named owner. · Control, Policy & Risk Owner: Only when they are the control's named owner. |
-| Change control status (manual) * | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Only the named control owner, only when no test is linked, reason of at least 10 characters. Pass also needs at least one evidence item linked to the control and accepted by someone other than its owner. · Control, Policy & Risk Owner: Same as admin. |
+| Change control status (manual) * | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Only the named control owner, only when no test is linked, reason of at least 10 characters. Pass also needs at least one evidence item with a file, linked to the control and accepted by someone other than its owner. · Control, Policy & Risk Owner: Same as admin. |
 | Request exception * | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: One pending request per control; reason, compensating control and expiry up to 12 months. · Control, Policy & Risk Owner: Same as admin. |
 | Withdraw exception request * | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Only the requester, while pending. · Control, Policy & Risk Owner: Only the requester, while pending. |
 | Map control to a framework requirement * | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | — |
@@ -147,10 +158,11 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 - Test results: any admin, owner or analyst who does not own a control the test covers (the owner never tests their own control, nor deactivates its tests).
 - Ownership: any admin or owner can reassign any control to any other active member, alone; never to themselves (another admin or owner assigns it to them). Creating or adopting controls can still name the creator as owner (GAP-091).
 - On the Regulated plan an exception that asks for a Company Admin may be decided by a Compliance Lead other than the requester and the control owner, whatever their company role; an Owner still may. They decide it in My Work when their role does not open this module, where they see only the request and the facts of its record. A Company Admin without the duty decides none of them (BP-003, SOD_MATRIX section 25).
+- Archiving a control is one admin or owner with a reason. Restoring it is four-eyes (control.restore): a different admin or owner approves within 14 days. Deleting is one admin or owner, only a custom control that nothing ever used, and is refused while a restore waits (BP-015; draft for compliance review).
 
 ## 7. Delete and retention
 
-- Controls cannot be deleted, archived or retired (no route).
+- A control is archived, not deleted (BP-015): archiving keeps the record and its history, and a second admin or owner approves a restore. Only a custom control that nothing ever used can be deleted, with a reason.
 - Tests: an admin or owner deactivates a manual test; the row is kept with deleted_ms (soft delete) and the database refuses any later change, so it cannot be restored; linked controls re-derive their status. Integration tests are removed only by disconnecting the integration.
 - Exceptions and attestations stay on the control record; nothing is deleted.
 - A control-side mapping to a free-text requirement code cannot be removed; catalogue mappings are removed from the framework side (unmap).
@@ -162,6 +174,8 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | Evidence requested on a control | the control owner | in-app |
 | Control set to Fail manually, or a manual test result recorded as Fail | the company's webhook subscribers (control.failed) | webhook (company-configured) |
 | Exception requested, approved, rejected or expired | Nobody (the request shows on the control page) | none |
+| A control starts to fail (BP-014) | the control owner, one notice for the controls that changed together; the company admins instead while the owner is not an active member. Not the person who acted (except after an integration sync, or when they are the only active admin to tell), and not again while it stays Fail | in-app |
+| A control changes owner, is archived or is restored | the old and the new owner (change of owner); the owner (archived, restored); never the person who acted | in-app |
 
 ## 9. Audit log events
 
@@ -179,6 +193,7 @@ Every entry is written to the company's (or, in the Admin Console, the platform'
 | control.evidence.requested | Evidence requested from the owner | actor, time, target '&lt;id&gt; from &lt;owner&gt; by &lt;name&gt;', IP &lt;IP&gt; |
 | test.created / test.run / test.result.recorded / test.deactivated / tests.synced | Test lifecycle | actor (System for a stale automated test), time, target (test id/name, result and note for a result), IP &lt;IP&gt;; test.run names the result and when it was recorded (GAP-006) |
 | controls.soa.exported / controls.matrix.exported / control.workpaper.exported | An export built in the browser is recorded (controls.soa.exported is the Control list; the action keeps its earlier name) | actor, time, target computed by the server (control count or control id), IP &lt;IP&gt; |
+| control.archived / control.restore.requested / control.restored / control.deleted (+ approval.control.restore.*) | Archive, restore and delete (BP-015) | actor, time, target with the control id, reason, what was linked when it was archived, requester and approver, IP &lt;IP&gt; |
 
 ## 10. Edge cases
 

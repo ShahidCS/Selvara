@@ -19,6 +19,7 @@ import { getActor, isSamePerson, SodError } from "@/lib/sod";
 import { appStore, bumpData } from "@/lib/store";
 import { ADMIN_ROLE, memberRole } from "@/lib/teamRoles";
 import { apiFetch, viaApi } from "./http";
+import { demoDecision } from "./identity";
 
 export interface PolicyWindowRequest {
   id: string; title: string; hours: number; from: number; reason: string; requestedBy: string; status: string; createdAt: number; expiresAt: number;
@@ -89,6 +90,6 @@ export function decidePolicyWindowRequest(id: string, decision: "approve" | "rej
   return viaApi<unknown>(() => {
     const a = approvals.get().list.find((x) => x.id === id && x.kind === POLICY_WINDOW_KIND); if (!a) throw new SodError("Request not found.");
     if (decision === "withdraw") return withdrawApproval(id);
-    return decideApproval(id, decision === "approve", reason);
+    return demoDecision(a, decision === "approve", whyCannotDecide(a), reason, () => decideApproval(id, decision === "approve", reason));
   }, () => apiFetch<unknown>(`/ws/four-eyes/${encodeURIComponent(id)}/${decision}`, { method: "POST", body: JSON.stringify({ reason }) }));
 }

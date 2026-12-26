@@ -10,13 +10,13 @@ import { nowStamp } from "@/lib/format";
 import { clampText, isIsoDate } from "@/lib/security";
 import {
   RISK_CATS, RISK_PARTIES, RISK_SCORE_FIELDS, RISK_SNAPSHOTS, RISK_TREATS,
-  isoInDays, rband, riskCancelPending, riskCanApprove, riskCanEdit, riskCtrl, riskFindR, riskLog, riskNorm, riskOpen, riskOpenActions,
+  isoInDays, rband, riskCancelPending, riskCanApprove, riskCanEdit, riskCtrl, riskFindR, riskLog, riskMapped, riskNorm, riskOpen, riskOpenActions,
   riskResetReview, riskRevalidateAcceptance, riskScoresOf, sCur, sInh, sRes, todayIso, type RiskScores,
 } from "@/lib/risk";
 import { API_ON } from "@/lib/rbac";
 import {
-  RISK_EXPIRED_CLOSE, RISK_EXPIRED_SUBMIT, RISK_OWNER_SELF, riskAcceptRoleBlock, riskAcceptedBy, riskCloseRoleBlock, riskClosedBlock, riskCreateTreatBlock, riskOwnerRoleBlock,
-  riskRequiredAuthority,
+  RISK_EXPIRED_CLOSE, RISK_EXPIRED_SUBMIT, RISK_ONLY_ARCHIVED, RISK_OWNER_SELF, riskAcceptRoleBlock, riskAcceptedBy, riskCloseRoleBlock, riskClosedBlock, riskCreateTreatBlock, riskOwnerRoleBlock,
+  riskRequiredAuthority, RISK_CONTENT_LABEL, RISK_DESC_MAX, riskContentBlock, riskContentChanged, riskContentError, type RiskContent,
 } from "@/lib/rulesWs";
 import { ROLE_LABEL } from "@/lib/rules";
 /** A risk submitted for approval is neither accepted nor closed until the review is decided (server/ws/risk.ts accept and close). */
@@ -72,6 +72,23 @@ export function createRisk(f: RiskInput): Promise<Res<{ id: string }>> {
     riskNorm(r); r.review = "Draft"; touch(r); DATA.risks.push(r);
     return { ok: true, id };
   }, () => post<Res<{ id: string }>>("/risks", f));
+}
+/** BP-024: change the title, description, category and treatment (server/ws/risk.ts `content`, the same rules: lib/rulesWs.ts). Audited here
+ *  with the values before and after, as the server does. */
+export function editRisk(id: string, f: RiskContent): Promise<Res<{ changed: string[]; reviewReset: boolean }>> {
+  return viaApi<Res<{ changed: string[]; reviewReset: boolean }>>(() => {
+    if (!edit()) return DENIED;
+    const r = riskFindR(id); if (!r) return NOT_FOUND; notClosed(r);
+    const why = riskContentBlock(r); if (why) return { ok: false, msg: why };
+    const next: RiskContent = { title: clampText(f.title, 200), desc: clampText(f.desc, RISK_DESC_MAX), cat: clampText(f.cat, 40), treat: clampText(f.treat, 20) };
+    const bad = riskContentError(r, next); if (bad) return { ok: false, msg: bad };
+    const changed = riskContentChanged(r, next); const names = changed.map((k) => RISK_CONTENT_LABEL[k]).join(", ");
+    const values = changed.map((k) => `${RISK_CONTENT_LABEL[k]}: ${clampText(r[k], 80) || "none"} → ${clampText(next[k], 80) || "none"}`).join("; ");
+    for (const k of changed) r[k] = next[k];
+    touch(r); riskLog(r, "Edited: " + names); const reviewReset = riskResetReview(r, names);
+    wsLog("risk.edited", `${r.id}: ${values}`, "Risk");
+    return { ok: true, changed, reviewReset };
+  }, () => post<Res<{ changed: string[]; reviewReset: boolean }>>(`/risks/${enc(id)}/edit`, f));
 }
 export type ScoresSaved = { before: RiskScores; changed: string[]; invalidated: string; pendingCancelled: boolean; reviewReset: boolean };
 /** A6 (owner decision): the scores are saved together, only with an explicit Save, and saving still makes the person the last editor (SOD_MATRIX).
@@ -145,7 +162,7 @@ export function submitRisk(id: string): Promise<Res> {
     if (!edit()) return DENIED;
     const r = riskFindR(id); if (!r) return NOT_FOUND; notClosed(r);
     if (r.status === "Expired") throw new SodError(RISK_EXPIRED_SUBMIT); // GAP-033: accept it again or reopen it
-    if (!(r.linked && r.linked.length)) return { ok: false, msg: "Map at least one control before submitting" };
+    if (!riskMapped(r).length) return { ok: false, msg: r.linked?.length ? RISK_ONLY_ARCHIVED : "Map at least one control before submitting" }; // BP-015
     r.review = "Submitted"; r.status = r.status === "Open" ? "In review" : r.status; r.submittedBy = getActor().name; touch(r); riskLog(r, "Submitted for approval");
     return { ok: true };
   }, () => post<Res>(`/risks/${enc(id)}/submit`, {}));

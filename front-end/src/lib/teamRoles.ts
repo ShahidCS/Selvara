@@ -18,7 +18,7 @@ export function memberRole(p: any): string {
  *  are still admins. The demonstration has no transfer or succession of its own; production's server and database decide those. */
 const SEED_DESIGNATION: Record<string, "owner" | "deputy"> = { "U-01": "owner", "U-05": "deputy" };
 export function demoDesignation(p: any): "owner" | "deputy" | null {
-  const d = SEED_DESIGNATION[p?.id]; return d && memberRole(p) === ADMIN_ROLE ? d : null;
+  const d = SEED_DESIGNATION[p?.id]; return d && !p.suspended && memberRole(p) === ADMIN_ROLE ? d : null;
 }
 /** admin, owner and super-style roles need a second approver to be granted (SOD_MATRIX section 3, Team). */
 export const isPrivilegedRoleName = isPrivilegedRole;
@@ -31,4 +31,6 @@ export const isPrivilegedSystem = (system: unknown): boolean => {
   return PRIV_SYSTEM.test(s) || DATA.access.some((a: any) => a.system === s && isPrivilegedLevel(a.level));
 };
 export const holdsPrivilegedAccess = (name: string): boolean => DATA.access.some((a: any) => isSamePerson(a.user, name) && isPrivilegedLevel(a.level));
-export const adminCount = (): number => DATA.people.filter((p: any) => memberRole(p) === ADMIN_ROLE).length;
+/** BP-028, demonstration: whether this person's access is suspended. */
+export const demoSuspended = (name: unknown): boolean => DATA.people.some((p: any) => p.suspended && isSamePerson(p.name, name));
+export const adminCount = (): number => DATA.people.filter((p: any) => memberRole(p) === ADMIN_ROLE && !p.suspended).length;

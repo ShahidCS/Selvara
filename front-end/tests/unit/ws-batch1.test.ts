@@ -10,6 +10,7 @@ import { MemoryFileStore } from "@/server/ws/files";
 import type { Deps } from "@/server/types";
 import { totpAt } from "@/lib/totp";
 import { testAuthenticator } from "./passkeyHelper";
+import { giveFile } from "./evidenceFixtures";
 
 /* Security batch 1 of docs/rbac-gap-report.md (GAP-032, 038, 041, 066 exports; GAP-082 platform log export; GAP-067 company API reads;
    GAP-090 evidence retention on deletion; GAP-091 a manual Pass needs independent evidence) through `handle`, as /api runs them, against the
@@ -201,15 +202,17 @@ describe("a manual Pass needs evidence accepted by someone other than the contro
     const { jordan, casey, owen } = await team();
     await call("POST", "ws/controls/adopt", { ids: ["GOV-1"], ownerId: owen.id }, jordan.cookie);
     const pass = () => call("POST", "ws/controls/GOV-1/status", { status: "Pass", reason: "Policy approved by the board" }, owen.cookie);
-    const p1 = await pass(); expect(p1.status).toBe(403); expect(err(p1)).toMatch(/^Pass needs at least one evidence item linked to this control and accepted by someone other than the control owner/);
+    const p1 = await pass(); expect(p1.status).toBe(403); expect(err(p1)).toMatch(/^Pass needs at least one evidence item with a file, linked to this control and accepted by someone other than the control owner/);
     expect((await call("POST", "ws/controls/GOV-1/status", { status: "Fail", reason: "Minutes for Q3 are missing" }, owen.cookie)).status).toBe(200);
     expect((await call("POST", "ws/controls/GOV-1/status", { status: "Needs evidence", reason: "Waiting for the Q3 minutes" }, owen.cookie)).status).toBe(200);
     // evidence accepted by the owner does not count
     const own = body<{ id: string }>(await call("POST", "ws/evidence", { name: "Board minutes Q3", type: "PDF", controls: ["GOV-1"] }, jordan.cookie)).id;
+    giveFile(d.ws, own);
     expect((await call("POST", `ws/evidence/${own}/review`, { decision: "Accepted" }, owen.cookie)).status).toBe(200);
     expect((await pass()).status).toBe(403);
     // accepted by someone else, but not linked to this control: does not count either
     const other = body<{ id: string }>(await call("POST", "ws/evidence", { name: "Board minutes Q2", type: "PDF" }, owen.cookie)).id;
+    giveFile(d.ws, other);
     expect((await call("POST", `ws/evidence/${other}/review`, { decision: "Accepted" }, casey.cookie)).status).toBe(200);
     expect((await pass()).status).toBe(403);
     // linking it changes what was accepted: it goes back to review, and counts once someone other than the owner accepts it again
@@ -217,6 +220,7 @@ describe("a manual Pass needs evidence accepted by someone other than the contro
     expect(log("evidence.review.reset")).toHaveLength(1);
     expect((await pass()).status).toBe(403);
     expect((await call("PATCH", `ws/evidence/${other}`, { name: "Board minutes Q2", controls: ["NOPE-1"] }, owen.cookie)).status).toBe(400);
+    giveFile(d.ws, other);
     expect((await call("POST", `ws/evidence/${other}/review`, { decision: "Accepted" }, casey.cookie)).status).toBe(200);
     expect((await pass()).status).toBe(200);
     expect(log("control.status.changed").at(-1)!.target).toBe(`GOV-1: Needs evidence → Pass by Owen Hart: Policy approved by the board; evidence ${other} accepted by Casey Morgan`);

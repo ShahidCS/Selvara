@@ -1,5 +1,5 @@
 import { expect, test, type ConsoleMessage, type Page } from "@playwright/test";
-import { ApiServer, settle } from "./apiServer";
+import { ApiServer, confirmItsYou, settle } from "./apiServer";
 
 /* Owner decisions A and F (2026-12-06, evening) in the production screens (NEXT_PUBLIC_API_MODE=http) against the real server code over the
    in-memory stand-ins (apiServer.ts). A: the policy approval window is a company setting in Team & Rules › Policy approvals: only a company
@@ -61,6 +61,7 @@ test("policy approval window: a longer window waits for a second company admin; 
   const dlg = page.getByRole("dialog");
   await dlg.getByLabel(/^Reason/).fill("Agreed: approvers travel often");
   await dlg.getByRole("button", { name: "Approve", exact: true }).click();
+  await confirmItsYou(page, api, "casey@northwind.example"); // BP-029
   await expect(page.locator("#toast")).toContainText("Approved", { timeout: 30_000 });
   expect((await win()).hours).toBe(168);
   const lengthened = api.store.auditLog.find((e) => e.action === "policy.settings.window.changed");
