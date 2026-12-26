@@ -152,7 +152,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 - Account erasure: four-eyes between two elevated super admins; never the requester, never the person erased, nobody asks for their own erasure; the person must have left every company (no active or suspended membership) and not be platform staff. Cancelling and completing are single elevated super admin steps; completing is refused by the database itself unless the erasure is scheduled, approved by a super admin other than the requester, and that approval is at least 14 days old (erase_person_block, migration 0018), and while the person is still an active or suspended member of a company (0015, 0049).
 - Retention deletion on: four-eyes between elevated super admins, refused in the first 30 days; the database itself checks that a second person voted (retention_deletion_block) before deleting; off is immediate by one elevated super admin.
 - The purge job is not a person: only the scheduled caller with CRON_SECRET; it skips legal holds and never deletes audit entries.
-- Recording the repair of a broken audit chain (platform-audit-chain-clear, BP-032): four-eyes between two elevated super admins, never the requester. It changes no audit entry; until it is approved the job fails on every run, even if the chain verifies again. Draft for compliance review; the two-person rule is for the owner to confirm.
+- Recording the repair of a broken audit chain (platform-audit-chain-clear, BP-032): four-eyes between two elevated super admins, never the requester. It changes no audit entry; until it is approved the job fails on every run, even if the chain verifies again. Two people by owner decision of 2026-12-26; draft for compliance review.
 
 ## 7. Delete and retention
 

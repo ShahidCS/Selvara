@@ -81,7 +81,7 @@ async function record(t: WsTx, c: Connection, out: SyncOut | null, error: Provid
     const still = out.accounts.filter((a) => a.status === "Active" && a.email && gone.has(a.email));
     // BP-008: a Pass needs at least one leaver looked for in the whole directory; with none to look for, nothing was checked
     const why = still.length ? null : !gone.size ? emails.some((e) => e.endsWith("@erased.invalid")) ? "Everyone who left has since been erased from Selvara, so there is no address to look for. This cannot pass."
-      : "Nobody has left the company in Selvara yet, so there is no account to look for. This check can pass once someone has left."
+      : "Selvara holds no address of a person who left the company, so there is no account to look for. This check can pass once someone has left."
       : !out.accounts.length ? `${prov.name} returned no accounts, so nothing could be compared.` : out.accountsPartial ? "Not every account could be read, so this cannot pass."
       : cut ? "Too many people have left to compare them all, so this cannot pass." : null;
     checks = [...checks, { key: `${c.provider}-leavers`, name: `No ${prov.name} account of a person who left is still active`, logic: "Accounts of people removed from the company in Selvara are suspended or deleted in the provider.", result: still.length ? "Fail" : why ? "Needs data" : "Pass",

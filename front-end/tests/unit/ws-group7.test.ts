@@ -214,7 +214,7 @@ describe("integrations on the server", () => {
     await call("POST", `ws/integrations/${e}/sync`, {}, t.jordan.cookie);
     const ce = await conn(t.jordan.cookie, e);
     expect([result(ce, "entra-mfa"), result(ce, "entra-admin-mfa"), result(ce, "entra-ca-mfa"), result(ce, "entra-leavers")]).toEqual(["Pass", "Pass", "Pass", "Needs data"]); // BP-008: nobody has left, so nothing was checked
-    expect((ce.checks.find((x) => x.id.endsWith("entra-leavers")) as { note?: string }).note).toMatch(/^Nobody has left the company in Selvara yet/);
+    expect((ce.checks.find((x) => x.id.endsWith("entra-leavers")) as { note?: string }).note).toMatch(/^Selvara holds no address of a person who left the company/);
     // Google: the token request is refused, so the connection is never created
     on(/oauth2\.googleapis\.com\/token/, (_u, i) => (String(i?.body).includes("authorization_code") ? J(200, { id_token: idTok({ email: "reader@acme.example", email_verified: true, hd: "acme.example" }) }) : J(401, {})), "POST");
     const g = body<{ id: string }>(await call("POST", "ws/integrations/google/start", {}, t.jordan.cookie)).id;
@@ -339,7 +339,7 @@ describe("the leavers check (BP-008)", () => {
   it("needs data when the directory was read in part", async () => { expect(await okta(["jordan@acme.example"], ["lee@acme.example"], { more: true })).toEqual(["Needs data", "Not every account could be read, so this cannot pass."]); });
   it("still fails on a leaver found in a directory read in part", async () => { expect(await okta(["lee@acme.example"], ["lee@acme.example"], { more: true })).toEqual(["Fail", expect.stringMatching(/still active\. Not every account was read\.$/)]); });
   it("needs data when the directory is empty", async () => { expect((await okta([], ["lee@acme.example"]))[0]).toBe("Needs data"); });
-  it("does not count a rejected request to join as someone who left", async () => { expect(await okta(["rae@acme.example"], [], { rejected: "rae@acme.example" })).toEqual(["Needs data", expect.stringMatching(/^Nobody has left/)]); });
+  it("does not count a rejected request to join as someone who left", async () => { expect(await okta(["rae@acme.example"], [], { rejected: "rae@acme.example" })).toEqual(["Needs data", expect.stringMatching(/^Selvara holds no address of a person who left the company/)]); });
   it.each(["provisioned", "invited"])("counts someone rejected first, then %s and removed, also where the old code left the mark", async (how) => {
     for (const old of [false, true]) {
       const r = await okta(["rae@acme.example"], [], { rejected: "rae@acme.example", before: async (admin) => {

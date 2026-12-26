@@ -15,7 +15,8 @@
 --     hold as for the other kinds, and company_held_kinds (0047) finds the hold without a change.
 --   * retention_purge (0026), with every earlier check unchanged, also covers the kind: past its period it is counted, and deleted only when
 --     deletion is on and no hold is active; each deletion is in the company's audit log (retention.purged).
---     It also deletes the address kept of a contractor who left (kind contractor-left, BP-017), as the kind "access": 36 months by default.
+--     It also deletes what is kept of a contractor who left (the address, kind contractor-left, and their removed contractor record; BP-017),
+--     as the kind "access": 36 months by default.
 --   * erase_person (0018) also refuses while the person is a suspended member of a company (BP-028; 0015 refuses an active one): the company
 --     offboards them first, which hands over their work.
 -- Running 0016, 0017, 0018 or 0026 again puts their functions back: run this file again after them.
@@ -83,7 +84,8 @@ begin
           (k = 'risks' and w.kind = 'risk' and ((w.deleted_ms is null and w.data ->> 'status' = 'Closed' and w.updated_ms < cut) or w.deleted_ms < cut))
           or (k = 'issues' and w.kind = 'issue' and ((w.deleted_ms is null and w.data ->> 'status' = 'Closed' and w.updated_ms < cut) or w.deleted_ms < cut))
           or (k = 'access' and w.kind = 'access-review' and ((w.deleted_ms is null and w.data ->> 'status' = 'Complete' and w.updated_ms < cut) or w.deleted_ms < cut))
-          or (k = 'access' and w.kind = 'contractor-left' and w.created_ms < cut) -- 0049 (BP-017): counted from the day they left
+          -- 0049 (BP-017): a contractor who left, counted from that day: the address kept for the leavers check and their removed record
+          or (k = 'access' and ((w.kind = 'contractor-left' and w.created_ms < cut) or (w.kind = 'contractor' and w.deleted_ms < cut)))
           or (k = 'evidence' and ((w.kind = 'evidence' and w.deleted_ms < cut) or (w.kind = 'evidence-tombstone' and w.created_ms < cut)))
           or (k = 'policies' and w.kind = 'policy' and w.deleted_ms < cut)
           or (k = 'nda' and w.kind = 'trust-nda-acceptance' and w.created_ms < cut)); -- 0049 (BP-037): counted from the acceptance

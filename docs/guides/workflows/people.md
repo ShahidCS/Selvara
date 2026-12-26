@@ -135,6 +135,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 ## 7. Delete and retention
 
 - No delete route. Offboarding marks the membership Removed (kept), soft-removes the contractor record and grants, and records everything in the audit log.
+- The address kept of a contractor who left, for the leavers check, follows the retention period 'Access reviews and former contractors' (36 months by default, minimum 12, counted from the day they left; a legal hold applies). The retention purge deletes it once platform deletion is switched on (BP-017, migration 0049; owner decision of 2026-12-26, draft for compliance review).
 - Account erasure (EDGE-19) is a separate platform action by two super admins after the person has left every company; a suspended member is offboarded first.
 
 ## 8. Notifications

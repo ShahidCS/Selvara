@@ -19,7 +19,7 @@ export const DUTY_LABEL: Record<Duty, string> = {
 };
 export const DUTY_HELP: Record<Duty, string> = {
   workspace_admin: "Users, sign-in, integrations, settings and API keys. Comes with the Company Admin role.",
-  compliance_lead: "Framework scope, programme approvals, the board pack and policy approval.",
+  compliance_lead: "Framework scope, programme approvals, the board pack and policy approval. A Risk Analyst who holds it does not approve vendors.",
   control_owner: "Owns controls, attests and remediates issues. Never records the test of their own control.",
   control_tester: "Records control tests with a workpaper and sample, and accepts evidence.",
   policy_owner: "Drafts and submits policies and runs attestation campaigns. Never approves their own policy.",

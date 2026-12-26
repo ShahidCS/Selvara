@@ -22,7 +22,7 @@ import { customText } from "@/lib/vendorQuestions";
 import { demoAddedQuestions } from "@/services/vendorQuestions";
 import { viaApi } from "@/services/http";
 import { vendorRules } from "@/services/vendorSettings";
-import { VENDOR_APPROVER_ASSESS, VENDOR_ASSESSOR_GATE, VENDOR_GATE_BLOCKED, VENDOR_GATE_NOBODY, fewApproversText, vendorActiveOnApproval, vendorAssessedBy, vendorStatusAfterAssessment } from "@/lib/rulesWs";
+import { VENDOR_APPROVER_ASSESS, VENDOR_ASSESSOR_GATE, VENDOR_ASK_NOBODY, VENDOR_GATE_BLOCKED, VENDOR_GATE_NOBODY, fewApproversText, vendorActiveOnApproval, vendorAssessedBy, vendorStatusAfterAssessment } from "@/lib/rulesWs";
 import { demoSuspended } from "@/lib/teamRoles";
 import { eligibleApprovers } from "@/services/mfa";
 import { wsPost } from "@/services/ws";
@@ -64,6 +64,12 @@ function onboard(r: any, approvedBy: string) {
   const v = vInit({ name: r.name, cat: r.cat, tier: crit, score: 70, status: "Needs evidence", due: windowOf(crit) });
   v.ai = !!r.data; v.requestedBy = personOnly(r.requester); v.approvedBy = approvedBy; DATA.vendors.push(v);
   return v;
+}
+
+/** As the server (ws/common.ts assertApprovers): why a request is refused when fewer active people than it needs could approve it, or null. */
+function fewApprovers(needs: number, forbid: string[], none: string): string | null {
+  const left = eligibleApprovers(APPROVERS, ...forbid).filter((x) => !demoSuspended(x)).length;
+  return left >= needs ? null : left ? fewApproversText(needs, left) : none;
 }
 
 registerApprovalHandler("vendor.request.critical", {
@@ -114,6 +120,7 @@ export function approveRequest(id: string) {
     assertNotSelf("you cannot approve a vendor request you raised", requester);
     const crit = pickOf(String(r.crit), VENDOR_TIERS, "Medium");
     if (crit === "Critical") {
+      const few = fewApprovers(approvalsNeeded(vendorRules.get().criticalPeople), [requester], VENDOR_ASK_NOBODY); if (few) return fail(few);
       const ap = criticalApproval({ kind: "vendor.request.critical", title: `Onboard Critical-tier vendor ${clampText(r.name, 80)} (${r.id})`, subject: r.id, payload: { reqId: r.id }, forbid: [requester] });
       r.pendingApproval = ap.id; return { ok: true, name: r.name as string, pending: true, people: Number(ap.payload.people) };
     }
@@ -166,8 +173,7 @@ export function setGate(id: string, decision: string, reason = "") {
     if (stillPending(v.gatePending)) return fail("The onboarding gate is already awaiting approval");
     if (v.tier === "Critical") {
       // as the server (ws/common.ts assertApprovers): refused when fewer active people than it needs could approve it
-      const needs = approvalsNeeded(vendorRules.get().criticalPeople); const left = eligibleApprovers(APPROVERS, ...gateForbid(v)).filter((x) => !demoSuspended(x)).length;
-      if (left < needs) return fail(left ? fewApproversText(needs, left) : VENDOR_GATE_NOBODY);
+      const few = fewApprovers(approvalsNeeded(vendorRules.get().criticalPeople), gateForbid(v), VENDOR_GATE_NOBODY); if (few) return fail(few);
       const ap = criticalApproval({ kind: "vendor.gate", title: `Approve onboarding gate for Critical-tier vendor ${clampText(v.name, 80)}`, subject: v.id, payload: { vendorId: v.id }, forbid: gateForbid(v) });
       v.gatePending = ap.id; return { ok: true, name: v.name as string, pending: true, people: Number(ap.payload.people) };
     }
@@ -210,6 +216,7 @@ export function requestWaiver(id: string, input: { type: string; reason: string;
     const max = new Date(); max.setMonth(max.getMonth() + SOD.RISK_MAX_ACCEPT_MONTHS);
     if (Number.isNaN(when) || when <= Date.now() || when > max.getTime()) return fail("Waiver expiry must be a future date within 12 months.");
     if (stillPending(v.waiverPending)) return fail("A waiver is already awaiting approval for this vendor");
+    const few = fewApprovers(1, ownersOf(v), VENDOR_ASK_NOBODY); if (few) return fail(few);
     const ap = requestApproval({ kind: "vendor.waiver", title: `Waive ${t} for ${clampText(v.name, 80)} until ${exp}`, subject: v.id, payload: { vendorId: v.id, type: t, reason, expires: exp }, needs: 1, approverRoles: APPROVERS, forbid: ownersOf(v) });
     v.waiverPending = ap.id; return { ok: true, type: t, name: v.name as string };
   }, () => post<Res<{ type: string; name: string }>>(`/vendors/${enc(id)}/waivers`, input));
@@ -305,7 +312,7 @@ export function changeTier(id: string, tier: string) {
     const nt = pickOf(tier, VENDOR_TIERS, ""); if (!nt) return fail("Choose a tier from the list");
     if (nt === v.tier) return { ok: true, changed: false, pending: false, name: v.name as string, from: v.tier as string, to: nt };
     if (stillPending(v.tierPending)) return fail("A tier change is already awaiting approval for this vendor");
-    const from = v.tier as string;
+    const from = v.tier as string; const few = fewApprovers(1, ownersOf(v), VENDOR_ASK_NOBODY); if (few) return fail(few);
     const ap = requestApproval({ kind: "vendor.tier", title: `Change tier of ${clampText(v.name, 80)}: ${from} → ${nt}`, subject: v.id, payload: { vendorId: v.id, from, to: nt }, needs: 1, approverRoles: APPROVERS, forbid: ownersOf(v) });
     v.tierPending = ap.id;
     return { ok: true, changed: true, pending: true, name: v.name as string, from, to: nt };

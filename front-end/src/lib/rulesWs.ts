@@ -281,6 +281,8 @@ export const controlsFailedAdminText = (list: readonly { id: string; title: stri
   list.length === 1 ? `Control ${list[0].id} ${list[0].title.slice(0, 80)} now fails, and its owner, ${owner}, is not an active member now. Open it to see which test failed.`
     : `${list.length} controls now fail, and their owner, ${owner}, is not an active member now: ${nameList(list.map((c) => c.id))}. Open each one to see which test failed.`;
 /** The refusal of a Critical vendor gate request that nobody could approve. */
+/** The same for a tier change, a certificate waiver and a Critical vendor request, which an assessor may approve. */
+export const VENDOR_ASK_NOBODY = "Nobody could approve this: it needs an active admin or owner other than you who did not request or add this vendor. Resume or invite one first.";
 export const VENDOR_GATE_NOBODY = "Nobody could approve this: it needs an active admin or owner other than you who did not request, add or assess this vendor. Resume or invite one first.";
 /** The refusal when some people could approve a request, but fewer than it needs (none at all: the kind's own words). */
 export const fewApproversText = (needs: number, left: number): string =>

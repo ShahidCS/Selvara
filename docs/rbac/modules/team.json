@@ -459,7 +459,7 @@
     },
     {
       "q": "Who changes data retention, what are the minimums, and when is a second admin needed?",
-      "a": "Company Admins only, each change with a reason of 10+ characters. A longer period applies at once; a shorter one becomes a team-retention request approved by a different Company Admin and is refused below the minimum (draft minimums: audit logs, control evidence, closed risks and retired policy versions 60 months; closed issues and access reviews 12; sign-in history 6; rejected requests to join 1; at most 240 months). The approval re-checks the period, and the purge job ignores any stored value below the minimum."
+      "a": "Company Admins only, each change with a reason of 10+ characters. A longer period applies at once; a shorter one becomes a team-retention request approved by a different Company Admin and is refused below the minimum (draft minimums: audit logs, control evidence, closed risks and retired policy versions 60 months; Trust Center NDA acceptances 60; closed issues, and access reviews and former contractors, 12; sign-in history 6; rejected requests to join 1; at most 240 months). The approval re-checks the period, and the purge job ignores any stored value below the minimum."
     },
     {
       "q": "Who places and lifts a legal hold?",

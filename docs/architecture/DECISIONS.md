@@ -144,7 +144,7 @@ What was built is in the [changelog](../../CHANGELOG.md). The SoD readings are d
 |---|---|---|
 | 3 | Once an engagement's populations are frozen, what it shares is closed to management until the engagement is complete: nothing is withdrawn and nothing added, risk register snapshots included. A control it holds is released only when the engagement completes | BP-002: `frozenShareBlock`, `frozenItems` |
 | 4 | Evidence an auditor asked for through an evidence request may still be added after the freeze, and reviewed, and submitted again once returned, until it is accepted. Then it is locked like the rest. Amended the same day by decision 7 below: the same holds for evidence shared before the freeze that was never accepted, and the auditor sees either only once it is accepted | BP-002: `erAuditorAsked`, `openAfterFreeze`; BP-013: `server/ws/audits.ts` |
-| 5 | On the Regulated plan a Compliance Lead, whatever their company role, decides the programme requests that ask for a Company Admin, so that none is left with nobody who can decide it; from My Work when their role does not open the module, seeing only the request and the facts of its record | BP-003: `decidesByDuty` in `lib/duties.ts`, `server/ws/requestFacts.ts`; SOD_MATRIX section 25 |
+| 5 | On the Regulated plan a Compliance Lead, whatever their company role, decides the programme requests that ask for a Company Admin, so that none is left with nobody who can decide it; from My Work when their role does not open the module, seeing only the request and the facts of its record. Amended by decision 16 below: never a Risk Analyst for a vendor request | BP-003: `decidesByDuty` in `lib/duties.ts`, `server/ws/requestFacts.ts`; SOD_MATRIX section 25 |
 | 6 | An integration whose checks cover a control that an audit holds frozen cannot be disconnected until that audit is complete. Accepted trade-off: to stop the reading at once, access is removed on the provider's side, and the stored key stays, encrypted, until the integration can be disconnected | BP-005: the disconnect route in `server/ws/integrations.ts` |
 
 ## Follow-up fixes BP-013 to BP-039 (2026-12-25)
@@ -156,25 +156,35 @@ What was built is in the [changelog](../../CHANGELOG.md). The SoD and retention 
 | # | Decision | Implementation |
 |---|---|---|
 | 7 | An auditor sees evidence **after an internal reviewer accepts it**, and only the accepted version. This replaces the part of decision B of the evidence requests (phase 4c follow-up) that shared evidence with the engagement when it was submitted | BP-013: `server/ws/evidence.ts`, `server/ws/evidenceRequests.ts`, `server/ws/audits.ts`; SOD_MATRIX sections 20 and 40 |
-| 8 | **Risk Analysts assess vendors and do not approve them.** They send questionnaires and record findings and assessments. Whoever assessed a vendor does not approve that vendor's onboarding gate. The change to the protected role files was approved for this | BP-027: `vendorAssessBlock` in `lib/rulesWs.ts`, `server/ws/vendors.ts`, `data/roles.json` |
+| 8 | **Risk Analysts assess vendors and do not approve them.** They send questionnaires and record findings and assessments. Whoever assessed a vendor does not approve that vendor's onboarding gate. The change to the protected role files was approved for this. Completed by decision 16 below | BP-027: `vendorAssessBlock` in `lib/rulesWs.ts`, `server/ws/vendors.ts`, `data/roles.json` |
 | 9 | Verifying a library answer does not make it public. **Answers that were already verified are internal until confirmed** by a separate request that a second person approves | BP-039: `q.publish` in `server/ws/questionnaires.ts` |
 | 10 | New fields and buttons are **built from the existing components and shown as screenshots before the pull request**, instead of mock-ups first | The screens of BP-013 to BP-039 |
+
+**Confirmed by the owner, 2026-12-26** (chosen while building as P1 to P4 and P6, confirmed as built)
+
+| # | Decision | Implementation |
+|---|---|---|
+| 11 | Ending the record of a broken audit chain needs **two elevated platform super admins**, a reason and a ticket (was P1) | BP-032: `platform-audit-chain-clear` in `server/admin8.ts`; migration 0048 |
+| 12 | Withdrawing an approved NDA version that has not started takes **one admin or owner**, with a reason: the version in force stays (was P2) | BP-035: `withdrawNda` in `server/ws/trust.ts` |
+| 13 | NDA acceptance records are kept **84 months** from the acceptance, never less than 60 (was P3). The period stays a draft until compliance confirms it | BP-037: `lib/retention.ts`, migration 0049; [DATA_RETENTION.md](../security/DATA_RETENTION.md) |
+| 14 | People who use single sign-on may add a **first authenticator app within 5 minutes** of signing in, without a Selvara password, when the company trusts the identity provider's second factor (was P4). Accepted residual risk: someone holding a fresh session could add their own app | BP-029: `ssoFirstApp` in `server/core.ts` |
+| 15 | The period of the raw audit log that a Company Admin shares with an auditor **may mention evidence that is not accepted**: removing entries would undermine the log. The evidence and its files stay hidden (was P6) | BP-013 with GAP-071: `server/ws/audits.ts` |
+
+**Decided by the owner, 2026-12-26**
+
+| # | Decision | Implementation |
+|---|---|---|
+| 16 | **A Risk Analyst approves nothing about vendors**, whatever duty they hold as well, on both plans, the vendor approval settings included. This replaces the proposal P5, under which a Risk Analyst with the Compliance Lead duty could approve vendors they did not assess, and is an exception to decision 5 | BP-027 with BP-003: `assessesOnly`, used by `deciderBase` and `decidesByDuty`, in `lib/duties.ts` |
+| 17 | The address kept of a contractor who left, and their removed record, **follow the default retention periods**. The owner decided that; the mapping to the kind "Access reviews and former contractors" was proposed by the builder: 36 months by default, never less than 12, counted from the day they left, under that kind's legal hold. The purge deletes both once deletion is switched on. The period is a draft for compliance review, like the others | BP-017: `lib/retention.ts` (kind `access`), `retention_purge` in migration 0049; [DATA_RETENTION.md](../security/DATA_RETENTION.md) |
 
 **Proposed, owner to confirm** (chosen while building; in force as described until the owner decides)
 
 | # | Choice | Where |
 |---|---|---|
-| P1 | Ending the record of a broken audit chain needs two elevated platform super admins, a reason and a ticket | BP-032: `platform-audit-chain-clear` in `server/admin8.ts`; migration 0048 |
-| P2 | Withdrawing an approved NDA version that has not started takes one admin or owner, with a reason: the version in force stays | BP-035: `withdrawNda` in `server/ws/trust.ts` |
-| P3 | NDA acceptance records are kept 84 months from the acceptance, never less than 60 | BP-037: `lib/retention.ts`, migration 0049; [DATA_RETENTION.md](../security/DATA_RETENTION.md) |
-| P4 | People who use single sign-on may set up their confirmation by adding a first authenticator app within 5 minutes of signing in, when the company trusts the identity provider's second factor | BP-029: `server/core.ts` |
-| P5 | On the Regulated plan, a Risk Analyst who also holds the Compliance Lead duty can approve vendors they did not assess | BP-027 with BP-003: `decidesByDuty` in `lib/duties.ts` |
-| P6 | The period of the raw audit log that a Company Admin shares with an auditor still shows entries about evidence that is not accepted | BP-013 with GAP-071: `server/ws/audits.ts` |
 | P7 | On an hourly schedule, after a daily run was cut short by the time limit, the monitor and Platform Security stay `failed` until the next daily run, even when a later run has caught up | BP-011: `runResult` in `lib/schedulerRun.ts`, `jobsView` in `server/scheduler.ts` |
 
 ## Still open (need an owner answer)
-- The seven choices P1 to P7 above.
-- How long the address and end date of a departed contractor are kept for the leavers check (BP-017; DATA_RETENTION.md section 2).
+- The choice P7 above.
 
 ## Backend (cannot be solved in the front-end)
 Design for the server foundation (tenants, isolation, server-side rules, approvals, audit), with the decisions it needs: [BACKEND_FOUNDATION.md](BACKEND_FOUNDATION.md) (design accepted by the owner on 2026-11-18, all six decisions as recommended; security and compliance review pending).

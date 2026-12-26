@@ -28,7 +28,7 @@
    (BP-026). */
 import { isLogoDataUrl, LOGO_MAX_BYTES } from "@/lib/logoImage";
 import { cleanLogo } from "../upload";
-import { MFA_RESET_TTL_H, VENDOR_CRITICAL_TTL_H, VENDOR_FINDING_SEVS, VENDOR_OUTCOMES, addMonthsIso, certStateOf, isoDayOf, roleBlock, vendorAnswerBlock, vendorActiveOnApproval, vendorAssessBlock, vendorAssessedBy, vendorManageBlock, vendorScore, vendorStatusAfterAssessment, VENDOR_APPROVER_ASSESS, VENDOR_ASSESSOR_GATE, VENDOR_GATE_BLOCKED, VENDOR_GATE_NOBODY, recordTitleBlock } from "@/lib/rulesWs";
+import { MFA_RESET_TTL_H, VENDOR_CRITICAL_TTL_H, VENDOR_FINDING_SEVS, VENDOR_OUTCOMES, addMonthsIso, certStateOf, isoDayOf, roleBlock, vendorAnswerBlock, vendorActiveOnApproval, vendorAssessBlock, vendorAssessedBy, vendorManageBlock, vendorScore, vendorStatusAfterAssessment, VENDOR_APPROVER_ASSESS, VENDOR_ASSESSOR_GATE, VENDOR_GATE_BLOCKED, VENDOR_ASK_NOBODY, VENDOR_GATE_NOBODY, recordTitleBlock } from "@/lib/rulesWs";
 import { PRESET_LABEL, approvalsNeeded, isVendorTier, monthsFor, presetFor, presetQuestions, type VendorPreset } from "@/lib/vendorPolicy";
 import { customText } from "@/lib/vendorQuestions";
 import { addedQuestions, vendorQuestionsOn } from "./vendorQuestions";
@@ -245,6 +245,7 @@ export function vendorRoutes(h: WsHelpers) {
   })); });
   const reqApprove = wsRoute(h, "vendors", async (d, r, c) => {
     refuse(vendorManageBlock(c.actor.role));
+    const approvers = await approversFor(d, c.actor, "vendors", { kind: "vendor.request.critical", approverRoles: GATE_ROLES }); // before the unit of work (connGuard.ts)
     return tx(d, c, async (t) => {
       await sweepApprovals(t, VENDOR_KINDS);
       const rec = (await t.get<VendorRequest>("vendor-request", str(r.path[2], 20))) ?? missing("Request"); const q = rec.data;
@@ -253,6 +254,7 @@ export function vendorRoutes(h: WsHelpers) {
       if (q.requesterId === c.actor.id) refuse("Segregation of duties: you cannot approve a vendor request you raised.");
       if (q.crit === "Critical") {
         const n = await criticalNeeds(t);
+        assertApprovers(c.actor, approvers, { kind: "vendor.request.critical", forbid: [q.requesterId], needs: n.approvals, none: VENDOR_ASK_NOBODY });
         await t.request({ kind: "vendor.request.critical", title: `Onboard Critical-tier vendor ${q.name.slice(0, 80)} (${q.id})`, subject: q.id, payload: { reqId: q.id, firstApprover: c.actor.name, people: n.people, needsTotal: n.approvals }, needs: n.needs,
           approverRoles: ["admin", "owner"], forbid: [q.requesterId], ttlMs: VENDOR_CRITICAL_TTL_H * 3600_000 });
         await t.audit("vendor.request.approval_requested", `${q.name} (Critical tier, ${n.people} people: started by ${c.actor.name}; ${n.more})`, "Vendor", false, { record: { kind: "vendor-request", id: q.id } });
@@ -351,17 +353,18 @@ export function vendorRoutes(h: WsHelpers) {
     await t.audit("vendor.cert.added", `${type} for ${v.name} (expires ${expires})`, "Vendor");
     return { type, name: v.name };
   });
-  const waiver = manage(async (_d, t, rec, b) => {
+  const waiver = manage(async (_d, t, rec, b, _p, { approvers }) => {
     const v = rec.data; const type = txt(b.type, 120); if (!type) invalid("Type is required.");
     const reason = txt(b.reason, 300); if (reason.length < 10) invalid("Give a reason of at least 10 characters.");
     const exp = txt(b.expires, 10); const today = day(t.now);
     if (!/^\d{4}-\d{2}-\d{2}$/.test(exp) || exp <= today || exp > addMonthsIso(today, 12)) invalid("Waiver expiry must be a future date within 12 months.");
     if ((await pendingOf(t, ["vendor.waiver"])).some((a) => a.payload.vendorId === v.id)) invalid("A waiver is already awaiting approval for this vendor");
+    assertApprovers(t.actor, approvers, { kind: "vendor.waiver", forbid: forbidOf(v), needs: 1, none: VENDOR_ASK_NOBODY });
     await t.request({ kind: "vendor.waiver", title: `Waive ${type} for ${v.name.slice(0, 80)} until ${exp}`, subject: v.id, payload: { vendorId: v.id, type, reason, expires: exp }, needs: 1,
       approverRoles: ["admin", "owner"], forbid: forbidOf(v), ttlMs: 24 * 3600_000 });
     await t.audit("vendor.waiver.requested", `${type} for ${v.name}`, "Vendor", false, { record: { kind: "vendor", id: v.id } });
     return { type, name: v.name };
-  });
+  }, { asks: "vendor.waiver" });
   const finding = manage(async (_d, t, rec, b) => {
     const v = rec.data; const title = txt(b.title, 300); if (!title) invalid("Finding description is required.");
     const sev = (VENDOR_FINDING_SEVS as readonly string[]).includes(String(b.sev)) ? String(b.sev) : "Medium";
@@ -406,16 +409,17 @@ export function vendorRoutes(h: WsHelpers) {
     await t.audit(next === null ? "vendor.logo.removed" : "vendor.logo.changed", v.name, "Vendor");
     return { name: v.name, logo: next };
   });
-  const tier = manage(async (_d, t, rec, b) => {
+  const tier = manage(async (_d, t, rec, b, _p, { approvers }) => {
     const v = rec.data; const to = str(b.tier, 20);
     if (!isVendorTier(to)) invalid("Choose a tier from the list");
     if (to === v.tier) return { changed: false, pending: false, name: v.name, from: v.tier, to };
     if ((await pendingOf(t, ["vendor.tier"])).some((a) => a.payload.vendorId === v.id)) invalid("A tier change is already awaiting approval for this vendor");
+    assertApprovers(t.actor, approvers, { kind: "vendor.tier", forbid: forbidOf(v), needs: 1, none: VENDOR_ASK_NOBODY });
     await t.request({ kind: "vendor.tier", title: `Change tier of ${v.name.slice(0, 80)}: ${v.tier} → ${to}`, subject: v.id, payload: { vendorId: v.id, from: v.tier, to }, needs: 1,
       approverRoles: ["admin", "owner"], forbid: forbidOf(v), ttlMs: 24 * 3600_000 });
     await t.audit("vendor.tier.change_requested", `${v.name}: ${v.tier} → ${to}`, "Vendor", false, { record: { kind: "vendor", id: v.id } });
     return { changed: true, pending: true, name: v.name, from: v.tier, to };
-  });
+  }, { asks: "vendor.tier" });
   /** Sends the company's vendor questionnaire to the vendor's contact (a member with the Vendor role). */
   const sendQ = manage(async (_d, t, rec, b, _p, { ms, company, custom }) => {
     const v = rec.data;

@@ -1,4 +1,4 @@
-import { deciderBase, decidesByDuty } from "@/lib/duties";
+import { NO_VENDOR_LEAD, deciderBase, decidesByDuty } from "@/lib/duties";
 import { beforeEach, describe, expect, it } from "vitest";
 import { COOKIE, ROUTES, handle, type Req, type Res } from "@/server/core";
 import { MemoryAuth, MemoryStore } from "@/server/memory";
@@ -86,6 +86,22 @@ describe("a Critical gate request needs enough people who could approve it", () 
     status(casey.id, "Suspended"); expect((await gate(jordan.cookie)).status).toBe(400);
     status(casey.id, "Active"); expect((await gate(jordan.cookie)).status).toBe(200);
     expect((await decide(casey.cookie, (await vdata(jordan.cookie)).approvals[0].id)).status).toBe(200); expect((await vendor(jordan.cookie)).gate).toBe("Approved");
+  });
+  it("a tier change and a waiver are refused when nobody else could approve them: no other active admin or owner, or on the Regulated plan only an analyst with the duty", async () => {
+    const { jordan, casey, owen, taylor, ana } = await team(); await add(owen.cookie, "High"); const NOBODY = "Nobody could approve this: it needs an active admin or owner other than you who did not request or add this vendor. Resume or invite one first.";
+    const asks = () => Promise.all([post(casey.cookie, "vendors/V-001/tier", { tier: "Low" }), post(casey.cookie, "vendors/V-001/waivers", { type: "SOC 2", reason: "Report due next month", expires: day(60) })]);
+    status(jordan.id, "Suspended"); status(taylor.id, "Suspended"); for (const r of await asks()) expect(r).toMatchObject({ status: 400, body: { error: NOBODY } });
+    dir.govPlatform.set(ACME, { tier: "regulated", locks: {} }); dir.memberships.find((m) => m.userId === ana.id)!.duties = ["compliance_lead"];
+    for (const r of await asks()) expect(r).toMatchObject({ status: 400, body: { error: NO_VENDOR_LEAD } });
+    expect((await vdata(casey.cookie)).approvals).toEqual([]);
+    dir.govPlatform.delete(ACME); status(jordan.id, "Active"); for (const r of await asks()) expect(r.status).toBe(200);
+  });
+  it("a Critical vendor request is refused when fewer people are left than it needs", async () => {
+    const { jordan, casey, owen, taylor } = await team(); const q = { id: "VR-90", name: "Lumen Test", crit: "Critical", cat: "Data", status: "Pending", requester: "Owen Hart", requesterId: owen.id, at: day(0) };
+    await d.ws.tx({ id: owen.id, name: "Owen Hart", role: "owner", tenantId: ACME, ip: "" }, clock, (t) => t.insert("vendor-request", "VR-90", q));
+    const ask = () => post(casey.cookie, "vendor-requests/VR-90/approve", {}); status(taylor.id, "Suspended");
+    expect(err(await ask())).toMatch(/^This needs approval from 2 other people, and only 1 active person/); expect((await vdata(jordan.cookie)).approvals).toEqual([]);
+    status(taylor.id, "Active"); expect((await ask()).status).toBe(200);
   });
   it("an assessment from before the member id was kept leaves its assessor out too, by name, as the decision does", async () => {
     const jordan = await member("jordan@acme.example.test", "admin", "Jordan Avery"); const casey = await member("casey@acme.example.test", "admin", "Casey Morgan"); const ana = await member("ana@acme.example.test", "admin", "Ana Silva");
