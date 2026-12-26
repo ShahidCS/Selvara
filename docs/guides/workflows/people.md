@@ -129,7 +129,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 ## 6. Approval and segregation of duties
 
 - MFA reset: requester is an admin, never for themselves; approver is a different admin or owner, never the subject; the named approver (or delegate) must decide; two approvers for a privileged member with the named one among them; one vote per person; reason; step-up on approval; database refuses a vote by the requester or subject.
-- Offboarding: never yourself; privileged person needs a second admin or owner who is not the requester or the subject; never the last admin.
+- Offboarding: never yourself; privileged person needs a second admin or owner who is not the requester or the subject; never the last admin; an approval is refused when the person named to receive the work is no longer an active admin or owner.
 - Delegation of the named approver slot is admin/owner only, 1-14 days, no chains or loops; a delegate cannot decide a request the delegator raised or is excluded from.
 
 ## 7. Delete and retention

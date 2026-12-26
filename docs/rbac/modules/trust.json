@@ -216,7 +216,7 @@
       "channel": "email (and in-app for members)"
     },
     {
-      "trigger": "A new NDA version that current viewers must accept takes effect; an approved version is withdrawn or replaced",
+      "trigger": "A new NDA version that current viewers must accept takes effect; an approved version is withdrawn or replaced (one whose number was taken meanwhile gets the next free number, and everyone accepts it again)",
       "recipients": "the viewers who must accept again, once; whoever asked for and approved the version",
       "channel": "email; in-app"
     }

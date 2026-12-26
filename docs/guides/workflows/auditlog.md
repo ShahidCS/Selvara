@@ -130,7 +130,7 @@ Every entry is written to the company's (or, in the Admin Console, the platform'
 | auditlog.chain.verified | Verify chain | actor, time, target "intact, N entries" or "BROKEN at entry N", category System, &lt;IP&gt;; the result names a missing newest entry or head mismatch, and whether an exported head is still in the chain |
 | auditlog.checkpoint.verified | Check a signed checkpoint | actor, time, the checkpoint's day and key id, and the refusal reason or this company's result (entry number, intact or why not); never another company's line |
 | auditlog.exported | JSON or CSV export | actor, time, number of entries and format |
-| evidence.package.generated | evidence package built | actor, time, package id, entries, SHA-256 |
+| evidence.package.generated | evidence package built (reasons of suspensions withheld) | actor, time, package id, entries, SHA-256 |
 | support.viewed | platform staff read the log in a support session | actor "&lt;name&gt; (Selvara platform)", actor id, time, target "audit", &lt;IP&gt; |
 | privacy.erasure.completed | a former member's entries were redacted | actor "Platform", pseudonym and number of records, no erased values |
 | audit.log.read | The engagement's External Auditor reads a page of the shared period (Audits) | actor, time, target "AUD-nn name: N entries of &lt;from&gt; to &lt;to&gt;[ before entry n] by &lt;auditor&gt;", category Audit, record the engagement |
@@ -150,7 +150,7 @@ Every entry is written to the company's (or, in the Admin Console, the platform'
 
 **Who can view and export the workspace audit log?**
 
-Only Company Admins: the module is admin-only in ROLE_MODS (via "*") and every route checks roleBlock(admin). Owners, Risk Analysts, Members, External Auditors, Vendor Contacts and Viewers get 403. Platform Super Admin and Support can read the newest 200 entries (time, actor, action, target; no hashes, no export, no verify) only inside a read-only support session on a live grant from a company admin; each view is logged in the company's log. Export (JSON/CSV) and evidence packages: Company Admins, 10 per hour per company, newest 5,000 entries. Since GAP-071 an engagement's External Auditor also reads part of it, through Audits: the period (calendar days, at most 3 years) a Company Admin shares with that engagement, only while their access is live, never entries that name another engagement, without export; each page read is recorded.
+Only Company Admins: the module is admin-only in ROLE_MODS (via "*") and every route checks roleBlock(admin). Owners, Risk Analysts, Members, External Auditors, Vendor Contacts and Viewers get 403. Platform Super Admin and Support can read the newest 200 entries (time, actor, action, target; no hashes, no export, no verify) only inside a read-only support session on a live grant from a company admin; each view is logged in the company's log. Export (JSON/CSV) and evidence packages: Company Admins, 10 per hour per company, newest 5,000 entries. Since GAP-071 an engagement's External Auditor also reads part of it, through Audits: the period (calendar days, at most 3 years) a Company Admin shares with that engagement, only while their access is live, never entries that name another engagement, without export; each page read is recorded. Why a member was suspended or resumed is shown to Company Admins only: the auditor's shared log, a support session and the evidence package show "reason withheld".
 
 **Can any role, including Super Admin, edit or delete entries?**
 

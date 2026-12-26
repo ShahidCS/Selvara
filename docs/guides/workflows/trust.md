@@ -204,7 +204,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | A new access request or a four-eyes request arrives | admins and owners | none (pending list, approvals panel and the bell's approvals list) |
 | A document's publication is approved and committed (GAP-062) | members who subscribed in the workspace (while the page shows documents) | in-app (opens the Trust Center) |
 | A viewer is revoked, or a document is taken back from them | the viewer, without the reason | email (and in-app for members) |
-| A new NDA version that current viewers must accept takes effect; an approved version is withdrawn or replaced | the viewers who must accept again, once; whoever asked for and approved the version | email; in-app |
+| A new NDA version that current viewers must accept takes effect; an approved version is withdrawn or replaced (one whose number was taken meanwhile gets the next free number, and everyone accepts it again) | the viewers who must accept again, once; whoever asked for and approved the version | email; in-app |
 
 ## 9. Audit log events
 
