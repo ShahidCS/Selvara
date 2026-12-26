@@ -1,3 +1,4 @@
+import { deciderBase, decidesByDuty } from "@/lib/duties";
 import { beforeEach, describe, expect, it } from "vitest";
 import { COOKIE, ROUTES, handle, type Req, type Res } from "@/server/core";
 import { MemoryAuth, MemoryStore } from "@/server/memory";
@@ -95,10 +96,11 @@ describe("a Critical gate request needs enough people who could approve it", () 
     const owen = await member("owen@acme.example.test", "owner", "Owen Hart"); expect((await gate(jordan.cookie)).status).toBe(200); const a = (await vdata(jordan.cookie)).approvals[0];
     expect((await decide(casey.cookie, a.id)).status).toBe(403); expect((await decide(owen.cookie, a.id)).status).toBe(200); expect((await vendor(jordan.cookie)).gate).toBe("Approved");
   });
-  it("on the Regulated plan a Compliance Lead counts, whatever their role; a company admin without the duty does not", async () => {
+  it("on the Regulated plan a Compliance Lead counts; a Risk Analyst with the duty and a company admin without it do not", async () => {
     const { jordan, casey, owen, taylor, ana } = await team(); const eligible = () => approversFor(d, { id: casey.id, name: "Casey Morgan", role: "admin", tenantId: ACME, ip: "", tier: "regulated" }, "vendors", { kind: "vendor.gate", approverRoles: ["admin", "owner"] });
     status(taylor.id, "Suspended"); expect((await eligible()).map((m) => m.id)).toEqual([owen.id]);
-    dir.memberships.find((m) => m.userId === ana.id)!.duties = ["compliance_lead"]; const now = await eligible(); expect(now.map((m) => m.id).sort()).toEqual([ana.id, owen.id].sort());
+    dir.memberships.find((m) => m.userId === ana.id)!.duties = ["compliance_lead"]; expect((await eligible()).map((m) => m.id)).toEqual([owen.id]);
+    dir.memberships.find((m) => m.userId === ana.id)!.role = "employee"; const now = await eligible(); expect(now.map((m) => m.id).sort()).toEqual([ana.id, owen.id].sort());
     const me = { id: casey.id, name: "Casey Morgan", role: "admin", tenantId: ACME, ip: "", tier: "regulated" as const }; const x = { kind: "vendor.gate", needs: 1, none: "none" };
     expect(() => assertApprovers(me, now, { ...x, forbid: [owen.id, jordan.id] })).not.toThrow(); expect(() => assertApprovers(me, now, { ...x, forbid: [owen.id, ana.id] })).toThrow(/^No Compliance Lead/);
   });
@@ -243,6 +245,20 @@ describe("BP-027: a risk analyst assesses vendors and decides nothing", () => {
     expect((await gate(ana.cookie)).status).toBe(403); expect((await gate(casey.cookie)).status).toBe(200);
     const a = (await vdata(casey.cookie)).approvals.find((x) => x.kind === "vendor.gate")!;
     expect((await decide(ana.cookie, a.id)).status).toBe(403); expect((await vendor(casey.cookie)).gate).toBe("Pending");
+  });
+  it("on the Regulated plan, an analyst who also holds Compliance Lead approves nothing about a vendor, assessed by them or not", async () => {
+    dir.govPlatform.set(ACME, { tier: "regulated", locks: {} });
+    const { jordan, casey, ana } = await team(); dir.memberships.find((m) => m.userId === ana.id)!.duties = ["compliance_lead"];
+    await add(jordan.cookie, "Critical"); expect((await gate(casey.cookie)).status).toBe(200);
+    const a = (await vdata(casey.cookie)).approvals.find((x) => x.kind === "vendor.gate")!;
+    expect((await decide(ana.cookie, a.id)).status).toBe(403); expect((await vendor(casey.cookie)).gate).toBe("Pending");
+    for (const k of ["vendor.gate", "vendor.tier", "vendor.waiver", "vendor.request.critical", "vendor.settings.critical-approvers"]) {
+      expect(deciderBase("analyst", ["compliance_lead"], "regulated", k, ["admin", "owner"]), k).toBe("analyst");
+      expect(decidesByDuty("analyst", ["compliance_lead"], "regulated", k, ["admin", "owner"]), k).toBe(false);
+    }
+    // the duty still decides the rest of the programme, and vendors for a colleague with another role
+    expect(deciderBase("analyst", ["compliance_lead"], "regulated", "issue.close", ["admin", "owner"])).toBe("admin");
+    expect(deciderBase("employee", ["compliance_lead"], "regulated", "vendor.gate", ["admin", "owner"])).toBe("admin");
   });
   it("an assessment recorded before the recorder's id was kept is matched by name", () => {
     expect(vendorAssessedBy({ reassessments: [{ recordedBy: "Casey Morgan" }] }, { id: "u1", name: "Casey Morgan" })).toBe(true);

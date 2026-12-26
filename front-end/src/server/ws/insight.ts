@@ -95,7 +95,7 @@ export async function actionableFor(t: WsTx, me: Actor, team: ApprovalRow[], act
     if (named && a.needs < 2 && !as.ok) continue; // only the named approver (or their delegate) decides it
     // BP-003: a Compliance Lead decides it here, on the request and the facts of its record, when their role does not open the module or the
     // module's own screen offers the decision to other roles only
-    const byDuty = decidesByDuty(me.duties ?? [], me.tier ?? "standard", a.kind, a.approverRoles) && !(can(mod) && a.approverRoles.includes(role));
+    const byDuty = decidesByDuty(role, me.duties ?? [], me.tier ?? "standard", a.kind, a.approverRoles) && !(can(mod) && a.approverRoles.includes(role));
     const own = byDuty ? `request:${a.id}` : undefined; if (own) (owned.requests ??= []).push(await requestView(t, a));
     tasks.push({ id: `approval:${a.id}`, kind: a.kind === "access-request" ? "access-request" : "approval", title: a.title, detail: `Requested by ${a.requestedByName}${as.onBehalfOf ? `; on behalf of ${as.onBehalfOf} (delegation)` : ""}`,
       path: own ? null : approvalPath(a.kind, mod, a.subject, a.payload), due: dayOfMs(a.expiresAt - 1, me.tz), decision: true, sev: "Medium", ...(own ? { own } : {}) });

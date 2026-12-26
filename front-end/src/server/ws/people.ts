@@ -28,7 +28,8 @@ import { removePasskeysOnReset } from "../mfaReset";
 
 export interface Contractor { id: string; name: string; role: string; dept: string; contractor: true; addedBy: string; addedAt: number;
   /** BP-017 (missing on a contractor added before): lib/contractors.ts. */ email?: string; company?: string; vendorId?: string; sponsorId?: string; sponsor?: string; endDate?: string }
-/** BP-017: a contractor who left, kept for the connectors' leavers check (integrations.ts): the address and when, nothing else. */
+/** BP-017: a contractor who left, kept for the connectors' leavers check (integrations.ts): the address and when, nothing else. Deleted by the
+ *  retention purge at the end of the "access" period (0049; owner decision of 2026-12-26). */
 export const CONTRACTOR_LEFT = "contractor-left";
 export interface ContractorLeft { id: string; email: string; leftAt: number }
 export interface Grant { id: string; userId: string | null; user: string; system: string; level: string; status: string; granted: string; source?: string;

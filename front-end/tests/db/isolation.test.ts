@@ -1160,6 +1160,8 @@ describe.runIf(!!URL_)("tenant isolation in the database (row level security)", 
       await ws(A, "issue", "PG-ISS-OPEN", { status: "Open" }, at - 40 * M);
       await ws(A, "risk", "PG-RSK-OLD", { status: "Closed", files: [{ path: `${A}/RISK/old.pdf` }, { path: `${B}/RISK/not-theirs.pdf` }] }, at - 90 * M);
       await ws(A, "access-review", "PG-AR-OLD", { status: "Complete" }, at - 40 * M);
+      await ws(A, "contractor-left", "PG-CL-OLD", { id: "PG-CL-OLD", email: "lee@contractor.example.test" }, at - 40 * M); // 0049: as access reviews, 36 months
+      await ws(A, "contractor-left", "PG-CL-NEW", { id: "PG-CL-NEW", email: "max@contractor.example.test" }, at - 30 * M);
       await ws(A, "evidence-tombstone", "PG-EV-OLD", { id: "PG-EV-OLD" }, at - 90 * M);
       await ws(A, "trust-nda-acceptance", "PG-NDA-OLD", { id: "PG-NDA-OLD", accountId: "TA-1" }, at - 90 * M); // 0049: past 84 months
       await ws(A, "trust-nda-acceptance", "PG-NDA-NEW", { id: "PG-NDA-NEW", accountId: "TA-1" }, at - 70 * M);
@@ -1181,12 +1183,12 @@ describe.runIf(!!URL_)("tenant isolation in the database (row level security)", 
       const r1 = await plat.retentionPurge(at);
       expect(r1.block).toBe("deletion is not switched on"); expect(r1.report.mode).toBe("report"); expect(r1.paths).toEqual([]);
       const a1 = r1.report.companies.find((c) => c.tenantId === A)!; const b1 = r1.report.companies.find((c) => c.tenantId === B)!;
-      expect([a1.kinds.issues.due, a1.kinds.risks.due, a1.kinds.access.due, a1.kinds.evidence.due, a1.kinds.policies.due, a1.kinds.joins.due, a1.kinds.security.due]).toEqual([1, 1, 1, 1, 1, 1, 1]);
+      expect([a1.kinds.issues.due, a1.kinds.risks.due, a1.kinds.access.due, a1.kinds.evidence.due, a1.kinds.policies.due, a1.kinds.joins.due, a1.kinds.security.due]).toEqual([1, 1, 2, 1, 1, 1, 1]);
       expect(a1.kinds.nda.due).toBe(1);
       expect(a1.kinds.audit).toEqual(expect.objectContaining({ kept: true, deleted: 0 }));
       expect(b1.kinds.issues).toEqual(expect.objectContaining({ held: true, due: 1, deleted: 0 })); expect(b1.held).toEqual(["issues"]);
       expect(r1.report.platform.expired).toBeGreaterThanOrEqual(1);
-      expect((await admin.query("select count(*)::int as n from public.ws_records where id like 'PG-%'")).rows[0].n).toBe(10);
+      expect((await admin.query("select count(*)::int as n from public.ws_records where id like 'PG-%'")).rows[0].n).toBe(12);
       expect((await admin.query("select data->>'mode' as m from public.platform_records where kind = 'purge-run' and id = $1", [r1.report.id])).rows).toEqual([{ m: "report" }]);
       expect((await admin.query("select count(*)::int as n from public.audit_log where tenant_id is null and action = 'retention.purge.run'")).rows[0].n).toBe(1);
 
@@ -1212,7 +1214,7 @@ describe.runIf(!!URL_)("tenant isolation in the database (row level security)", 
       const r2 = await plat.retentionPurge(at);
       expect(r2.block).toBeNull(); expect(r2.report.mode).toBe("delete"); expect(r2.paths).toEqual([`${A}/RISK/old.pdf`]);
       const left = (await admin.query("select id from public.ws_records where id like 'PG-%' order by id")).rows.map((x) => x.id);
-      expect(left).toEqual(["PG-ISS-HELD", "PG-ISS-NEW", "PG-ISS-OPEN", "PG-NDA-NEW", "PG-POL"]);
+      expect(left).toEqual(["PG-CL-NEW", "PG-ISS-HELD", "PG-ISS-NEW", "PG-ISS-OPEN", "PG-NDA-NEW", "PG-POL"]);
       const pol = (await admin.query("select data, version from public.ws_records where id = 'PG-POL'")).rows[0];
       expect(pol.data.versions.map((v: { v: string }) => v.v)).toEqual(["2.0", "3.0"]); expect(pol.version).toBe(2);
       expect((await admin.query("select user_id from public.memberships where tenant_id = $1 and user_id = any($2)", [A, [ned, ola]])).rows.map((x) => x.user_id)).toEqual([ola]);
@@ -1221,6 +1223,7 @@ describe.runIf(!!URL_)("tenant isolation in the database (row level security)", 
       const purged = (await admin.query("select target from public.audit_log where tenant_id = $1 and action = 'retention.purged' order by chain_n", [A])).rows.map((x) => x.target);
       expect(purged.find((x) => x.startsWith("issues:"))).toBe("issues: 1 deleted, older than 36 months (issue:PG-ISS-OLD)");
       expect(purged.find((x) => x.startsWith("nda:"))).toBe("nda: 1 deleted, older than 84 months (trust-nda-acceptance:PG-NDA-OLD)"); // BP-037
+      expect(purged.find((x) => x.startsWith("access:"))).toBe("access: 2 deleted, older than 36 months (access-review:PG-AR-OLD, contractor-left:PG-CL-OLD)"); // BP-017
       expect(purged.length).toBe(8);
       expect((await admin.query("select count(*)::int as n from public.audit_log where tenant_id = $1 and action = 'retention.purged'", [B])).rows[0].n).toBe(0);
       expect(r2.report.companies.find((c) => c.tenantId === B)!.kinds.issues.deleted).toBe(0);
