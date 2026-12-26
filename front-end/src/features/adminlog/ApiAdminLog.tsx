@@ -75,7 +75,7 @@ function LogView({ tabs }: { tabs: React.ReactNode }) {
   const shown = rows?.length ?? 0; const ranged = !!(days.from || days.to);
   return (
     <div className="card" data-tour="adminlog-table">
-      <div className="c-head" style={{ flexWrap: "wrap", gap: 8 }}>{tabs}<div className="r" data-tour={chain ? "adminlog-chain" : undefined}>{chain ? (chain.verified ? <Chip cls="ok" icon="check">Chain verified</Chip> : <Chip cls="bad" icon="alert">{`Chain broken at entry ${chain.firstBad}`}</Chip>) : null}
+      <div className="c-head" style={{ flexWrap: "wrap", gap: 8 }}>{tabs}<div className="r" style={{ flexWrap: "wrap" }} data-tour={chain ? "adminlog-chain" : undefined}>{chain ? (chain.verified ? <Chip cls="ok" icon="check">Chain verified</Chip> : <Chip cls="bad" icon="alert">{`Chain broken at entry ${chain.firstBad}`}</Chip>) : null}
         <button className="btn btn-secondary sm" onClick={() => L.openModal("Check against an export", (close) => <CheckHeadForm close={close} />)}><Icon name="check" />Check an export</button>
         <button className="btn btn-secondary sm" data-tour="adminlog-checkpoints" onClick={() => L.openModal("Signed checkpoints", (close) => <CheckpointList close={close} />, undefined, { wide: true })}><Icon name="shieldcheck" />Checkpoints</button>
         <button className="btn btn-secondary sm" onClick={() => L.openModal("Verify a checkpoint", (close) => <VerifyCheckpoint close={close} />, undefined, { wide: true })}><Icon name="shieldcheck" />Verify a checkpoint</button>

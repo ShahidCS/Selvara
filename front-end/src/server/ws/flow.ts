@@ -11,9 +11,10 @@ import { actsAs } from "./delegation";
 import { approvalRecord } from "./structured";
 import { PEOPLE_KINDS, applyMfaReset, dropFiles, endSessions, mailMfaReset, offboardIn, sweepPeople } from "./people";
 import { resetKeepsPasskeys } from "../mfaReset";
-import type { Actor } from "./store";
+import { WsConflict, type Actor } from "./store";
 
 const KINDS = [...PEOPLE_KINDS, ...ACCESS_KINDS];
+const recipientGone = (name: string) => `${name} was to receive the work and is no longer an active admin or owner. Reject this request and ask again with another person.`;
 const VERB: Record<string, string> = { "mfa-reset-member": "person.mfa.reset", offboard: "person.offboard" };
 
 export function flowRoutes(h: WsHelpers) {
@@ -59,6 +60,11 @@ export function flowRoutes(h: WsHelpers) {
       const final = a.votes.length + 1 >= a.needs;
       const namedVoted = !!namedId && (a.votes.some((v) => v.by === namedId) || Object.values(meta?.data.delegated ?? {}).includes(namedId));
       if (decision === "approve" && namedId && final && !as.ok && !namedVoted) refuse(`The named approver (${a.payload.approver}) must also approve this request.`);
+      // the work goes to someone who can take it: they may have been suspended, offboarded or given another role since the request
+      if (decision === "approve" && a.kind === "offboard") {
+        const m = await d.dir.membership(me.tenantId, String(a.payload.transferToId), me.id); // joins this unit of work
+        if (m?.status !== "Active" || !["admin", "owner"].includes(m.role)) throw new WsConflict(recipientGone(String(a.payload.transferTo)));
+      }
       if (decision === "approve") await approvalStepUp(d, r, c, a); // BP-029: once every rule passed
       if (as.onBehalfOf) {
         const m = meta?.data ?? { delegated: {} }; m.delegated[me.id] = namedId!;

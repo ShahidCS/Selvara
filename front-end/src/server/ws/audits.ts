@@ -57,7 +57,8 @@ import { createIssueIn } from "./issues";
 import type { RiskSnapshot } from "./risk";
 import type { Evidence } from "./evidence";
 import type { EvidenceRequest } from "./evidenceRequests";
-import { erAuditorAsked } from "@/lib/evidenceRequests";
+import { ER_WAITING, erAuditorAsked } from "@/lib/evidenceRequests";
+import { withoutSuspensionReason } from "@/lib/suspension";
 import { auditorSees, auditorVersion, evidenceShareBlock } from "@/lib/evidenceVersions";
 import { WsRefused, isoUtc, type Actor, type CompanyAuditEntry, type Rec, type WsTx } from "./store";
 import { EXPECTED_HEAD_FORMAT, anchorText, chainText, headCsvLine, parseExpectedHead } from "@/lib/auditHead";
@@ -257,11 +258,13 @@ export async function assertNotFrozen(d: Deps, actor: Actor, kind: FrozenKind, i
 }
 /** BP-002: `assertNotFrozen` for a review of evidence and for submitting it again for its request: both go ahead on evidence added after the
  *  freeze and not yet accepted, and on evidence no version of which was ever accepted (openAfterFreeze). `own`: a new version or a file added
- *  or removed outside a request, only for evidence that answers none (the others are submitted again for their request). Returns what their
+ *  or removed outside a request, only for evidence that answers no request still open or
+ *  waiting for review (those are submitted again for their request; one that is accepted or cancelled takes nothing more). Returns what their
  *  audit entries add ("" when no engagement holds the evidence). */
 export async function assertEvidenceOpen(d: Deps, actor: Actor, id: string, what: string, own = false): Promise<string> {
   const open = await d.ws.tx(actor, d.now(), async (t) => {
-    const e = (await t.get<Evidence>("evidence", id))?.data; if (own && e?.requestIds?.length) return null;
+    const e = (await t.get<Evidence>("evidence", id))?.data;
+    if (own) for (const rid of e?.requestIds ?? []) { const x = (await t.get<EvidenceRequest>("evidence-request", rid))?.data; if (x && (x.status === "Submitted" || ER_WAITING.includes(x.status))) return null; }
     return openAfterFreeze((await t.list<Audit>("audit")).map((x) => x.data), id, e);
   });
   if (open) return changedAfterFreeze(open, id);
@@ -680,7 +683,7 @@ export function auditRoutes(h: WsHelpers) {
       const read = page.slice(0, LOG_PAGE); const next = page.length > LOG_PAGE ? read[read.length - 1].chainN : null;
       const rows = read.filter((e) => !namesOtherEngagement(`${e.action} ${e.target}`, a.id));
       await t.audit("audit.log.read", `${a.id} ${a.name}: ${rows.length} entr${rows.length === 1 ? "y" : "ies"} of ${p.from} to ${p.to}${before ? ` before entry ${before}` : ""} by ${c.actor.name}`, "Audit", false, { record: { kind: "audit", id: a.id } });
-      return ok({ period: { from: p.from, to: p.to }, entries: rows.map((e) => shape(e, (id) => names.get(id) ?? "Former member")), next });
+      return ok({ period: { from: p.from, to: p.to }, entries: rows.map((e) => shape(withoutSuspensionReason(e), (id) => names.get(id) ?? "Former member")), next });
     });
   });
 
@@ -762,14 +765,14 @@ export function auditRoutes(h: WsHelpers) {
   }, true);
   const pack = logRoute(async (_d, t) => {
     await exportLimit(t);
-    const rows = (await newest(t)).map((e) => shape(e)).reverse();
+    const rows = (await newest(t)).map((e) => shape(withoutSuspensionReason(e))).reverse();
     const body = JSON.stringify(rows); const sha = createHash("sha256").update(body).digest("hex");
     const id = `WEXP-${String(await t.next("audit-package", 0)).padStart(3, "0")}`; const at = new Date(t.now).toISOString();
     const chainHead = await t.auditHead(); // GAP-069
     await t.insert("audit-package", id, { id, at: at.slice(0, 16).replace("T", " "), by: t.actor.name, entries: rows.length, sha, head: { n: chainHead.n, hash: chainHead.hash } });
     await t.audit("evidence.package.generated", `${id}, ${rows.length} entries, SHA-256 ${sha}; chain head ${chainHead.n}`, "System");
     return { fileName: `${id}.json`, chainHead, content: JSON.stringify({ package: id, generated: at, generatedBy: t.actor.name, entries: rows, manifest: { algorithm: "SHA-256", entries: rows.length, sha256: sha, firstBad: await t.auditVerify(), chainHead },
-      note: "Evidence package for an auditor. manifest.sha256 is the SHA-256 of JSON.stringify(entries) (compact, no spaces); each entry also carries the server's own hash chain. Entries with v 2 hash piiHash (a salted hash of actor, target and client address) in place of those fields; redacted entries had a person erased (EDGE-19). manifest.chainHead is the head of the company's chain when the package was made: keep it outside Selvara; a company admin can later check the log still contains it (Audit log, Chain integrity), which detects entries removed or rewritten since." }, null, 2) };
+      note: "Evidence package for an auditor. manifest.sha256 is the SHA-256 of JSON.stringify(entries) (compact, no spaces); each entry also carries the server's own hash chain. Entries with v 2 hash piiHash (a salted hash of actor, target and client address) in place of those fields; redacted entries had a person erased (EDGE-19). Why a member was suspended or resumed is withheld: company admins read it in Selvara. manifest.chainHead is the head of the company's chain when the package was made: keep it outside Selvara; a company admin can later check the log still contains it (Audit log, Chain integrity), which detects entries removed or rewritten since." }, null, 2) };
   }, true);
 
   return {

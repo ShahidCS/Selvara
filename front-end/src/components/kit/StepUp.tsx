@@ -8,7 +8,10 @@ import { reauthenticate } from "@/services/authApi";
 import { apiMessage } from "@/components/kit/serverRequests";
 import { stepUp } from "@/services/ws";
 
-const OVER = { position: "fixed", inset: 0, background: "rgba(0,0,0,.45)", display: "grid", placeItems: "center", zIndex: 1000, padding: 16 } as const;
+/** The overlay scrolls, and the box is centred by its margins, not by the grid: a box taller than a short or zoomed window then starts at the
+ *  top and its last button can be reached. */
+export const OVER = { position: "fixed", inset: 0, background: "rgba(0,0,0,.45)", display: "grid", overflow: "auto", overscrollBehavior: "contain", zIndex: 1000, padding: 16 } as const;
+export const BOX = { margin: "auto", padding: 20 } as const;
 const InlineFoot = ({ children }: { children: ReactNode }) => <div className="btngrp" style={{ display: "flex", flexWrap: "wrap", justifyContent: "flex-end", gap: 8, marginTop: 12 }}>{children}</div>;
 /** BP-029: "Confirm it's you" for a privileged approval or a role or duty change, over whatever dialog sent it, so what was written there
  *  stays. The API client (services/http.ts) opens it when the server asks; the demonstration opens it through services/identity.ts. */
@@ -41,7 +44,7 @@ export function IdentityHost() {
   const done = (token: string | null) => { ask.answer(token); setAsk(null); };
   return (
     <div style={OVER}>
-      <div ref={box} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby="ih-title" className="card" style={{ width: "min(440px, 100%)", padding: 20 }}>
+      <div ref={box} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby="ih-title" className="card" style={{ ...BOX, width: "min(440px, 100%)" }}>
         <h3 id="ih-title" style={{ margin: "0 0 8px" }}>Confirm it&apos;s you</h3>
         <StepUpForm key={ask.purpose} purpose={ask.purpose} copy={ask.purpose.startsWith("approve:") ? APPROVE_STEP_UP_COPY : ACCESS_STEP_UP_COPY} done={done} gone={() => ask.answer(null)} Foot={InlineFoot} />
       </div>
@@ -60,7 +63,7 @@ export function StepUpHost() {
   };
   return (
     <div style={OVER}>
-      <form role="dialog" aria-modal="true" aria-labelledby="su-title" onSubmit={confirm} className="card" style={{ width: "min(420px, 100%)", padding: 20 }}>
+      <form role="dialog" aria-modal="true" aria-labelledby="su-title" onSubmit={confirm} className="card" style={{ ...BOX, width: "min(420px, 100%)" }}>
         <h3 id="su-title" style={{ margin: "0 0 8px" }}>Confirm your password</h3>
         <p style={{ margin: "0 0 12px", lineHeight: "var(--type-body-md-lh)" }}>This change affects someone&apos;s access. Confirm your password to continue; it stays confirmed for a few minutes.</p>
         <div className="field"><label htmlFor="su-pw">Password</label><input className="input" id="su-pw" type="password" autoComplete="current-password" autoFocus value={pw} onChange={(e) => { setPw(e.target.value); setErr(""); }} aria-invalid={!!err} aria-describedby="su-err" /></div>

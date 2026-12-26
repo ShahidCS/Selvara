@@ -11,6 +11,7 @@
      AUDIT_CHECKPOINT_EMAIL with the signed JSON in the body, so a copy is kept outside Selvara. It holds chain heads (company codes, entry
      numbers, hashes), no record content and no personal data.
    - A second exception (BP-037): a person who accepts a Trust Center NDA gets a copy of the terms they accepted, to their own address. */
+import { logFailure } from "./errors";
 import { createHash } from "node:crypto";
 import { httpsNet, type Net } from "./integrations/net";
 import type { Deps } from "./types";
@@ -61,7 +62,7 @@ export type Template =
   | { t: "vendor-invite"; company: string; vendor: string; link: string; due: string; /** BP-025: the answer date passed (no link: its token is never stored) */ overdue?: boolean }
   | { t: "vendor-clarify"; company: string; vendor: string; link: string }
   /* BP-011: a scheduled run had a failed job, to each platform super admin. Job names and counts only: never a company or a record. */
-  | { t: "jobs-failed"; run: string; jobs: { name: string; failed: number }[]; /** companies it had no time for */ left?: number; link: string }
+  | { t: "jobs-failed"; run: string; jobs: { name: string; failed: number }[]; /** companies it had no time for */ left?: number; /** it was stopped before it finished */ stopped?: true; link: string }
   | { t: "elevation-started"; person: string; ticket: string; reason: string; until: string; link: string }
   | { t: "vendor-doc-expiry"; company: string; vendor: string; doc: string; expires: string; expired: boolean }
   | { t: "vendor-collaborator"; company: string; vendor: string; link: string; due: string }
@@ -111,6 +112,7 @@ function render(m: Template): { subject: string; lines: string[]; link: string; 
     case "vendor-invite": if (m.overdue) return { subject: `Reminder: ${clip(m.company, 80)}'s security questionnaire for ${clip(m.vendor, 80)} was due ${m.due}`, lines: [`${clip(m.company, 80)} is still waiting for its security questionnaire for ${clip(m.vendor, 80)}, which was due on ${m.due}.`, "Use the link in the email you received to finish and submit it, or ask your contact at the company for a new link."], link: "", button: "" };
       return { subject: `${clip(m.company, 80)} asks ${clip(m.vendor, 80)} to complete a security questionnaire`, lines: [`${clip(m.company, 80)} asks you to complete its security questionnaire for ${clip(m.vendor, 80)}${m.due ? `, by ${m.due}` : ""}.`, "Open the link and confirm this email address; a one-time code is sent to it."], link: m.link, button: "Open the questionnaire" };
     case "jobs-failed": { const n = m.jobs.length; const left = m.left ?? 0; const cut = `ran out of time before ${left} compan${left === 1 ? "y" : "ies"}`;
+      if (m.stopped) return { subject: "Selvara: the scheduled run was stopped", lines: [`The scheduled run of ${clip(m.run, 30)} was stopped before it finished. The run that began now goes on with what it left, and does last what was under way.`], link: m.link, button: "Open Platform Security" };
       return { subject: n ? `Selvara: ${n} scheduled job${n === 1 ? "" : "s"} failed` : "Selvara: the scheduled run did not finish",
         lines: [...(n ? [`The scheduled run of ${clip(m.run, 30)} finished with ${n} failed job${n === 1 ? "" : "s"}:`, ...m.jobs.map((j) => `${clip(j.name, 80)}: ${j.failed} failure${j.failed === 1 ? "" : "s"}`), "What failed runs again with the next scheduled run. The reason is in the server's log."] : []),
           ...(left ? [`The scheduled run of ${clip(m.run, 30)} ${cut}. The next scheduled run starts with ${left === 1 ? "it" : "them"}.`] : [])], link: m.link, button: "Open Platform Security" }; }
@@ -174,6 +176,9 @@ export async function sendMail(d: Deps, to: string, m: Template, log: { tenantId
   const key = createHash("sha256").update(addr).digest("hex").slice(0, 32); const now = d.now();
   const record = (action: string, extra = "") => d.store.audit({ at: now, actor: log.actor, actorId: null, tenantId: log.tenantId, action, target: `${m.t} to ${maskEmail(addr)}${extra}`, cat: "Email", space: log.tenantId ? "ws" : "admin", ip: log.ip });
   if ((await d.store.hit("mail-rate", key, HOUR)) > RATE) { await record("email.rate_limited"); return { sent: false, reason: "rate limited" }; }
-  try { await mailer.send(compose(addr, m)); await record("email.sent"); return { sent: true }; }
+  try { await mailer.send(compose(addr, m)); }
   catch { await record("email.failed", ` (${mailer.provider})`); return { sent: false, reason: "failed" }; }
+  // the email has gone: a log entry that fails is not a refusal, or a job would send the email again
+  await record("email.sent").catch((e) => logFailure("mail (log)", e));
+  return { sent: true };
 }

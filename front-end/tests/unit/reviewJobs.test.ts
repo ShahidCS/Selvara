@@ -9,6 +9,7 @@ import type { Deps } from "@/server/types";
 import type { MailMessage } from "@/server/mail";
 import { DAILY_HOUR_UTC, runTick } from "@/server/scheduler";
 import { periodOf, stageOf } from "@/server/reviewJobs";
+import { MAIL_TRIES, STAMP, UNIT_MAX } from "@/server/jobStamp";
 import { GOVERNANCE, tierDefault, tierLimit } from "@/lib/governance";
 
 /* Phase 3d: review cadences the scheduler keeps (ROLE_JOURNEYS_REVIEW.md section 13.4, jobs 12 to 15). Synthetic people, companies,
@@ -90,7 +91,36 @@ describe("vendor reassessment (job 12)", () => {
   });
 });
 
+describe("many vendors late at once (job 12)", () => {
+  it("each person gets one notice for them all, a requester only for their own; one vendor keeps its own text", async () => {
+    for (let i = 0; i < 6; i++) await put("vendor", `V-${i}`, vendor(`V-${i}`, { nextReview: iso(T0 - (i < 5 ? 60 : 8) * DAY), requestedById: i < 2 ? ids.member : undefined }));
+    await runTick(d, ["vendor-reassessment"]); await runTick(d, ["vendor-reassessment"]);
+    for (const id of [ids.admin, ids.admin2]) expect(told(id)).toEqual(["Escalated to all company admins: 5 vendor reassessments 14 or more days overdue: Vendor V-0, Vendor V-1, Vendor V-2 and 2 more. Record a reassessment for each in Vendors.",
+      `Vendor reassessment 8 days overdue: Vendor V-5 (High tier, due ${iso(T0 - 8 * DAY)}). Record a reassessment in Vendors.`]);
+    expect(told(ids.member)).toEqual([expect.stringContaining("2 vendor reassessments 14 or more days overdue: Vendor V-0, Vendor V-1.")]);
+    expect(actions("vendor.reassessment.escalated")).toHaveLength(5);
+  });
+  it("goes on in units of work that commit, and stops between two when the time is up, stamping only what it announced", async () => {
+    await d.ws.tx(sys(), clock, async (t) => { for (let i = 0; i < 2 * UNIT_MAX + 10; i++) await t.insert("vendor", `V-${i}`, vendor(`V-${i}`, { nextReview: iso(T0 - 60 * DAY) })); });
+    const stamps = async () => d.ws.tx(sys(), clock, (t) => t.count(STAMP));
+    let ms = 0; const tx = d.ws.tx.bind(d.ws); d.ws.tx = (async (...a: Parameters<typeof tx>) => { const r = await tx(...a); ms += 50_000; return r; }) as typeof d.ws.tx;
+    const out = await runTick(d, ["vendor-reassessment"], () => ms); d.ws.tx = tx as typeof d.ws.tx;
+    expect(out.left).toBe(1); expect(out.jobs["vendor-reassessment"].done).toBe(UNIT_MAX); expect(await stamps()).toBe(UNIT_MAX); expect(told(ids.admin)).toHaveLength(1);
+    expect((await runTick(d, ["vendor-reassessment"])).jobs["vendor-reassessment"].done).toBe(UNIT_MAX + 10); expect(told(ids.admin)).toHaveLength(3); // one a unit of work
+    expect(actions("vendor.reassessment.escalated")).toHaveLength(2 * UNIT_MAX + 10);
+  }, 30_000);
+});
+
 describe("vendor document expiry (job 13)", () => {
+  it("an email the provider refuses fails the job and is tried again, at most MAIL_TRIES times; the notices are not repeated", async () => {
+    await put("vendor", "V-1", vendor("V-1", { certs: [{ id: "C-1", type: "SOC 2 Type II", expires: iso(T0 + 60 * DAY), recordedBy: "Ada Admin" }] }));
+    await put("vendor-questionnaire", "VQ-1", { id: "VQ-1", vendorId: "V-1", vendor: "Vendor V-1", customer: "Acme Test Co", status: "Submitted", at: "2026-12-01", sentBy: "Ada Admin", sentById: ids.admin, portal: { email: "contact@vendor.example.test" } });
+    let tried = 0; const keep = d.mail!.send; d.mail!.send = async () => { tried++; throw new Error("refused"); }; const failed: number[] = [];
+    for (let i = 0; i < MAIL_TRIES + 2; i++) { at(i); failed.push((await runTick(d, ["vendor-document-expiry"])).jobs["vendor-document-expiry"].failed); }
+    d.mail!.send = keep; await runTick(d, ["vendor-document-expiry"]);
+    expect(tried).toBe(MAIL_TRIES); expect(failed).toEqual([1, 1, 1, 0, 0]); expect(sent).toEqual([]);
+    expect(told(ids.admin)).toHaveLength(1); expect(actions("vendor.document.expiring")).toHaveLength(1);
+  });
   it("announces at 60, 30 and 0 days, emails the latest questionnaire contact, and skips a waived document", async () => {
     await put("vendor", "V-1", vendor("V-1", { certs: [{ id: "C-1", type: "SOC 2 Type II", expires: iso(T0 + 60 * DAY), recordedBy: "Ada Admin" }, { id: "C-2", type: "ISO 27001", expires: iso(T0 + 60 * DAY), recordedBy: "Ada Admin", waived: true }] }));
     await put("vendor-questionnaire", "VQ-1", { id: "VQ-1", vendorId: "V-1", vendor: "Vendor V-1", customer: "Acme Test Co", status: "Submitted", at: "2026-12-01", sentBy: "Ada Admin", sentById: ids.admin, portal: { email: "contact@vendor.example.test" } });

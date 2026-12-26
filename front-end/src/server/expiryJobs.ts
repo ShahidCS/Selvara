@@ -5,6 +5,9 @@
    - A record from before this phase has no end date: the first run gives it one, never less than the warning period ahead, so nobody loses
      access without being warned first.
    - Emails and the end of a membership run after the job's unit of work committed (`JobCtx.after` and `mails`): a failed or conflicting run sends nothing.
+   - An email the provider refuses is a failure of the job. It, one over the address's limit and one without a provider are sent by a later
+     run (jobStamp.ts); a reminder is in the log as sent only once its email was. One whose result is unknown (no answer in time, or the
+     run was killed) is not sent again.
    Recommendations, for compliance review. */
 import { settingOf } from "@/lib/governance";
 import { isoDayOf, isPrivilegedLevel, isPrivilegedSystem } from "@/lib/rulesWs";
@@ -12,8 +15,9 @@ import { SUSPEND_REMIND_DAYS } from "@/lib/suspension";
 import { CONTRACTOR_NOTICE_DAYS } from "@/lib/contractors";
 import type { Deps } from "./types";
 import type { Contractor } from "./ws/people";
+import { createHash } from "node:crypto";
 import { sendMail, maskEmail, type Template } from "./mail";
-import { once } from "./jobStamp";
+import { mailBack, mailRefused, mailTurn, once, UNIT_MAX } from "./jobStamp";
 import type { Rec, WsTx } from "./ws/store";
 import type { Grant } from "./ws/people";
 import { adminSystems } from "./ws/access";
@@ -33,13 +37,29 @@ export interface ExpiryCtx {
   /** BP-028: members whose access is suspended, and since when. */ suspended?: { id: string; name: string; since: number }[];
   settings: Record<string, string | number>;
   /** Work for after the unit of work committed that is always done (ending a membership). */ after: ((d: Deps) => Promise<void>)[];
-  /** Its emails, sent then too, for a limited time (`ms`, server/runTime.ts); one not sent in it is a failure of the job. */ mails: ((d: Deps, ms: number) => Promise<unknown>)[];
+  /** Its emails, sent then too, for a limited time (`ms`, server/runTime.ts); one not sent in it, or refused by the provider, is a failure of the job. */ mails: JobMail[];
+  /** What to record about the emails that ended, in one unit of work after them. */ settle?: ((t: WsTx) => Promise<void>)[];
+  /** No email provider is set up: nothing is marked as sent. */ noMail?: boolean;
+  /** The job stopped at what one unit of work may do (UNIT_MAX) and has more: it runs again at once, while the run has time. */ more?: boolean;
 }
+/** An email of a job; `held` records that it never went because the time was up. */
+export type JobMail = ((d: Deps, ms: number) => Promise<unknown>) & { held?: () => void };
 /** The emails one job asks for in one company in one run: what is left is not stamped as sent, so the next run sends it. Nothing
  *  waits for its email to end: a Trust Center access ends at once, and `endUntold` keeps the email for a later run. */
 export const MAILS_MAX = 50;
 const day = (ms: number) => isoDayOf(ms);
-const mail = (c: ExpiryCtx, to: string, m: Template) => c.mails.push((d) => sendMail(d, to, m, { tenantId: c.tenantId, actor: "System", ip: "system" }));
+/** How an email ended: sent, refused by the provider, or not sent for now (over the address's limit, no provider). */
+export type MailEnd = "sent" | "refused" | "held";
+/** An email of a job. `ended` records how it went; it is not called while that is unknown, nor for an address no email can go to. */
+export function mail(c: ExpiryCtx, to: string, m: Template | ((origin: string) => Template), ended: (t: WsTx, how: MailEnd) => Promise<unknown>) {
+  const send: JobMail = async (d) => {
+    const r = await sendMail(d, to, typeof m === "function" ? m(d.site.origin) : m, { tenantId: c.tenantId, actor: "System", ip: "system" });
+    if (r.reason !== "invalid address") c.settle?.push(async (t) => { await ended(t, r.sent ? "sent" : r.reason === "failed" ? "refused" : "held"); });
+    if (r.reason === "failed") throw new Error("the email provider refused an email or did not answer");
+  };
+  send.held = () => { c.settle?.push(async (t) => { await ended(t, "held"); }); };
+  c.mails.push(send);
+}
 const admins = (c: ExpiryCtx) => c.members.filter((m) => m.role === "admin");
 
 /** Job 16: a privileged access grant ends after access.privilegedDays; the holder is told 7 days before, and the admins when it ends. */
@@ -49,6 +69,7 @@ export async function accessGrantExpiry(t: WsTx, c: ExpiryCtx): Promise<number> 
   const recs: Rec<Grant>[] = []; // every grant is read (paging: in batches), and the privileged ones decided here
   await t.scan<Grant>("grant", {}, (b) => { recs.push(...b.filter((r) => r.data.status === "Active" && privileged(r.data))); }, { batch: 1000 });
   for (const rec of recs) {
+    if (n >= UNIT_MAX) { c.more = true; break; }
     const g = rec.data;
     const what = `${g.user} → ${g.system} (${g.level})`;
     if (g.until === undefined) {
@@ -165,27 +186,34 @@ export async function auditorAccess(t: WsTx, c: ExpiryCtx): Promise<number> {
 export async function trustGrantExpiry(t: WsTx, c: ExpiryCtx): Promise<number> {
   const days = settingOf<number>(c.settings, "trust.grantDays"); let n = 0;
   const page = (await trustSettings(t)).data.publicPage; const link = (origin: string) => (page ? `${origin}/trust/${page.ref}` : "");
-  const tell = (key: string, email: string, stage: "warning" | "ended", until: number) => {
+  const tell = (account: string, key: string, email: string, stage: "warning" | "ended", until: number) => {
     const text = stage === "warning" ? `Your access to ${c.company}'s Trust Center documents under NDA ends on ${day(until)}. Ask again before then to keep it.` : `Your access to ${c.company}'s Trust Center documents under NDA ended on ${day(until)}.`;
     if (key.startsWith("u:")) return t.notify(key.slice(2), text, "/ws/trust");
-    c.mails.push((d) => sendMail(d, email, { t: "access-ending", what: "trust", stage, company: page?.name || c.company, until: day(until), link: link(d.site.origin) }, { tenantId: c.tenantId, actor: "System", ip: "system" }));
+    mail(c, email, (origin) => ({ t: "access-ending", what: "trust", stage, company: page?.name || c.company, until: day(until), link: link(origin) }), async (t2, how) => {
+      if (how === "sent" || (how === "refused" && !(await mailRefused(t2, `trust-mail:${createHash("sha256").update(`${account}|${key}|${stage}|${until}`).digest("hex")}`)))) return;
+      const rec = await t2.get<Account>("trust-account", account); const p = rec?.data.people?.find((x) => x.key === key); if (!rec || !p) return;
+      if (stage === "warning") { if (p.warnedFor !== until) return; delete p.warnedFor; } else { if (personAccess(p).length || p.endUntold !== undefined) return; p.endUntold = until; }
+      await t2.update("trust-account", account, rec.data, rec.version);
+    });
   };
+  const room = () => !c.noMail && c.mails.length < MAILS_MAX;
   if (ndaUnsettled((await trustSettings(t)).data, t.now)) c.mails.push((d, ms) => settleNda(d, c.tenantId, ms - 2_000, 10)); // BP-035: a new NDA version whose day has come; it stops by itself before the time is up
   const accounts: Rec<Account>[] = []; await t.scan<Account>("trust-account", {}, (b) => { accounts.push(...b); }, { batch: 1000 });
   for (const rec of accounts) {
     const a = rec.data; if (a.status !== "Active" || !Array.isArray(a.people)) continue; let changed = false;
     for (const p of a.people) {
       const again = personAccess(p).length > 0;
-      if (p.endUntold !== undefined && (again || c.mails.length < MAILS_MAX)) { if (!again) { await tell(p.key, p.email, "ended", p.endUntold); n++; } delete p.endUntold; changed = true; } // access given again since: nothing to tell
+      const old = p.endUntold !== undefined && t.now - p.endUntold > DUE_REMINDER_DAYS * DAY; // too long ago to tell now
+      if (p.endUntold !== undefined && (again || old || room())) { if (!again && !old) { await tell(rec.id, p.key, p.email, "ended", p.endUntold); n++; } delete p.endUntold; changed = true; } // access given again since: nothing to tell
       if (!again) continue;
       if (p.until === undefined) { p.until = t.now + Math.max(days, WARN_DAYS.trust) * DAY; changed = true; await t.audit("trust.access.expiry.set", `${a.company}: ${maskEmail(p.email)} keeps their documents until ${day(p.until)}`, "Policy", true); n++; }
       else if (p.until <= t.now) {
         const until = p.until; p.access = []; delete p.warnedFor; changed = true;
         await t.audit("trust.access.expired", `${a.company}: ${maskEmail(p.email)}'s documents under NDA ended on ${day(until)}`, "Policy", true);
-        if (p.key.startsWith("u:") || c.mails.length < MAILS_MAX) await tell(p.key, p.email, "ended", until); else p.endUntold = until;
+        if (p.key.startsWith("u:") || room()) await tell(rec.id, p.key, p.email, "ended", until); else p.endUntold = until;
         n++;
-      } else if (p.until - t.now <= WARN_DAYS.trust * DAY && p.warnedFor !== p.until && c.mails.length < MAILS_MAX) {
-        p.warnedFor = p.until; changed = true; await tell(p.key, p.email, "warning", p.until); n++;
+      } else if (p.until - t.now <= WARN_DAYS.trust * DAY && p.warnedFor !== p.until && (p.key.startsWith("u:") ? c.mails.length < MAILS_MAX : room())) {
+        p.warnedFor = p.until; changed = true; await tell(rec.id, p.key, p.email, "warning", p.until); n++;
       }
     }
     if (changed) { a.access = [...new Set(a.people.flatMap(personAccess))]; await t.update("trust-account", rec.id, a, rec.version); }
@@ -195,6 +223,9 @@ export async function trustGrantExpiry(t: WsTx, c: ExpiryCtx): Promise<number> {
 
 /** BP-025: an answer date longer ago than this is not reminded (the first run must not email every old questionnaire). */
 export const DUE_REMINDER_DAYS = 30;
+/** A questionnaire reminder's end: in the company's log once it was sent, put back when it was not. */
+const reminded = (key: string, id: string, action: string, text: string) => async (t: WsTx, how: MailEnd) =>
+  how === "sent" ? t.audit(action, text, "Vendor", true, { record: { kind: "vendor-questionnaire", id } }) : mailBack(t, key, how === "refused");
 /** Job 20: a vendor contact is reminded 7 and 2 days before their questionnaire link stops working, by email (no link: its token is never
  *  stored); at 2 days the person who sent it is told too. BP-025: and once when the answer date has passed without a submission, also when the
  *  link has run out by then (on Regulated both default to 14 days; the email says to ask for a new link), up to DUE_REMINDER_DAYS late and not
@@ -206,17 +237,21 @@ export async function vendorLinkReminders(t: WsTx, c: ExpiryCtx): Promise<number
     if (!p || p.dead || !OPEN_Q.includes(q.status)) continue;
     if (c.mails.length >= MAILS_MAX) break; // the next run goes on
     if (p.due && p.due < day(t.now) && p.due >= day(t.now - DUE_REMINDER_DAYS * DAY) && (q.status === "Sent" || (!!p.clarifyAt && p.clarifyAt <= p.due))
-      && (await t.get<Vendor>("vendor", q.vendorId))?.data.gate !== "Blocked" && (await once(t, `vdue:${rec.id}:${p.due}`))) {
-      mail(c, p.email, { t: "vendor-invite", company: q.customer || c.company, vendor: q.vendor, link: "", due: p.due, overdue: true });
-      await t.audit("vendor.portal.due_reminder", `${q.vendor} (${rec.id}): ${maskEmail(p.email)} reminded, the answers were due ${p.due}`, "Vendor", true);
-      n++;
+      && (await t.get<Vendor>("vendor", q.vendorId))?.data.gate !== "Blocked") {
+      const key = `vdue:${rec.id}:${p.due}`;
+      if ((await mailTurn(t, key, c.noMail))?.send) {
+        mail(c, p.email, { t: "vendor-invite", company: q.customer || c.company, vendor: q.vendor, link: "", due: p.due, overdue: true },
+          reminded(key, rec.id, "vendor.portal.due_reminder", `${q.vendor} (${rec.id}): ${maskEmail(p.email)} reminded, the answers were due ${p.due}`));
+        n++;
+      }
     }
     if (p.expiresAt <= t.now) continue;
     const left = p.expiresAt - t.now; const stage = WARN_DAYS.vendorLink.filter((s) => left <= s * DAY).pop(); // the most urgent stage reached
-    if (stage === undefined || !(await once(t, `vlink:${rec.id}:${p.expiresAt}:${stage}`))) continue;
-    mail(c, p.email, { t: "access-ending", what: "vendor-link", stage: "warning", company: c.company, until: day(p.expiresAt), link: "" });
-    await t.audit("vendor.portal.link_reminder", `${q.vendor} (${rec.id}): ${maskEmail(p.email)} reminded, the link stops working ${day(p.expiresAt)}`, "Vendor", true);
-    if (stage === 2 && q.sentById) await t.notify(q.sentById, `The questionnaire link for ${q.vendor} stops working on ${day(p.expiresAt)} and it is not submitted yet. Send a new link if needed.`, "/ws/vendors");
+    if (stage === undefined) continue;
+    const key = `vlink:${rec.id}:${p.expiresAt}:${stage}`; const turn = await mailTurn(t, key, c.noMail); if (!turn) continue;
+    if (turn.send) mail(c, p.email, { t: "access-ending", what: "vendor-link", stage: "warning", company: c.company, until: day(p.expiresAt), link: "" },
+      reminded(key, rec.id, "vendor.portal.link_reminder", `${q.vendor} (${rec.id}): ${maskEmail(p.email)} reminded, the link stops working ${day(p.expiresAt)}`));
+    if (turn.first && stage === 2 && q.sentById) await t.notify(q.sentById, `The questionnaire link for ${q.vendor} stops working on ${day(p.expiresAt)} and it is not submitted yet. Send a new link if needed.`, "/ws/vendors");
     n++;
   }
   return n;

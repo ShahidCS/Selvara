@@ -76,7 +76,7 @@ Google's issuer, `https://accounts.google.com`, signs in every Google account in
 
 ## 6. Requiring single sign-on, break-glass admins and joining at the first sign-in
 
-- **Break-glass admins** (Team & Rules › Single sign-on): name one or two company admins who keep their password and second step for an outage of your identity provider. Give them passkeys. Every use is audited and every admin is told.
+- **Break-glass admins** (Team & Rules › Single sign-on): name one or two company admins who keep their password and second step for an outage of your identity provider. Give them passkeys. Every use is audited and every admin is told. Suspending the last active one goes ahead; the admin who does it sees a warning and the other Company Admins get a notice: name another one at once.
 - **Require single sign-on** (Governance, Identity): for people in your verified domains, or for everyone. Every change needs a second admin; a company with one admin asks Selvara support, whose platform staff decide it. Outside auditors and vendor contacts are not affected by "people in your verified domains". When it comes into force, the people it covers who are signed in with their password are signed out at once (break-glass admins and single sign-on sessions stay); tell them before it is approved.
 - **Join at the first single sign-on** (Governance, Identity; off by default): someone in your verified domains with no membership joins as Member. Someone an admin removed or suspended never rejoins this way. With provisioning (SCIM) on, leave it off: provisioning adds people.
 

@@ -11,23 +11,25 @@ export const mailMs = (left: number) => Math.min(10_000, Math.max(5_000, left));
 export class Turns {
   /** The companies not finished, in turn (set when the loop ends, also by `break`: the company it was at is not finished). */ left: string[] = [];
   /** The company finished last, where the next run goes on. One that uses up a whole run alone counts as passed, so the others get their turn. */ place: string;
-  /** `time`: the milliseconds left (none given: no limit). */
-  constructor(readonly time: () => number = () => Infinity, after = "") { this.place = after; }
+  /** `time`: the milliseconds left (none given: no limit). `started`: told of each company before it starts. */
+  constructor(readonly time: () => number = () => Infinity, after = "", private started?: (id: string) => void) { this.place = after; }
   *of(ids: readonly string[]): Generator<string> {
     const all = [...ids].sort(); const from = Math.max(0, all.findIndex((x) => x > this.place)); const turn = [...all.slice(from), ...all.slice(0, from)];
     let k = 0; let open = false;
-    try { for (; k < turn.length && this.time() > 0; k++) { open = true; yield turn[k]; open = false; this.place = turn[k]; } }
+    try { for (; k < turn.length && this.time() > 0; k++) { open = true; this.started?.(turn[k]); yield turn[k]; open = false; this.place = turn[k]; } }
     finally { this.left = turn.slice(k); if (open && k === 0) this.place = turn[0]; }
   }
 }
 
-/** Runs the tasks (emails), a few at once, for at most `ms`. Returns how many failed or were not finished by then. */
-export async function sendWithin(tasks: readonly (() => Promise<unknown>)[], ms: number, onError: (e: unknown) => void): Promise<number> {
+/** Runs the tasks (emails), a few at once, for at most `ms`. Returns how many failed or were not finished by then; `unstarted` is called with
+ *  each task that never began, so its email certainly did not go. */
+export async function sendWithin(tasks: readonly (() => Promise<unknown>)[], ms: number, onError: (e: unknown) => void, unstarted?: (i: number) => void): Promise<number> {
   if (!tasks.length) return 0;
   let next = 0, done = 0, threw = 0, over = false; let timer: ReturnType<typeof setTimeout> | undefined;
   const worker = async () => { while (!over && next < tasks.length) { try { await tasks[next++](); done++; } catch (e) { threw++; if (!over) onError(e); } } };
   await Promise.race([Promise.all(Array.from({ length: AT_ONCE }, worker)), new Promise<void>((r) => { timer = setTimeout(r, ms); })]);
   over = true; clearTimeout(timer); const cut = tasks.length - done - threw;
   if (cut) onError(new Error(`${cut} of ${tasks.length} not finished within the time`));
+  for (let i = next; i < tasks.length; i++) unstarted?.(i);
   return threw + cut;
 }

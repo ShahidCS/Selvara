@@ -4,16 +4,131 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-26
+
+For production, this release moves from **v0.6.0** to v0.7.0: 3 merged changes (#325, #326, #327), the fixes made while preparing it, and three database migrations. It adds:
+- **Tests and evidence:** a Pass stands only while its test and its evidence support it, accepted evidence has a file, and controls are archived instead of deleted (#325, #327);
+- **Audits:** an external auditor sees evidence once the company accepted it, a frozen engagement's shared list stays as it was, and the ISO 27001 Statement of Applicability covers every requirement (#325, #327);
+- **People:** members can be suspended, contractors have a sponsor and an end date, offboarding hands over more, and whoever approves a privileged request confirms who they are (#327);
+- **Vendors, risks and the answer library:** Risk Analysts assess vendors and do not approve them, and a library answer becomes public only with a second approval (#327);
+- **Trust Center:** a lasting record of each NDA acceptance, access taken back per person or document, and NDA versions with a second approval (#327);
+- **Platform:** a legal hold stops a company closure, failed scheduled runs are reported, and every audit chain is checked daily (#325, #327);
+- **Documentation:** the owner's decisions of 2026-12-25 and 2026-12-26 (#326, #327).
+
+**Three new migrations: the server needs schema 49** (it was 46). Run these on `selvara-staging`, then on `selvara-production`, in this order, **before** approving this release. The server refuses an older database (`SCHEMA_VERSION` in `front-end/src/server/db.ts`), so running only the first is not enough:
+1. `supabase/migrations/0047_closure_hold_scheduler_run.sql`
+2. `supabase/migrations/0048_audit_chain_daily_check.sql`
+3. `supabase/migrations/0049_nda_acceptance_records.sql`
+
+They change no table's columns and can run while v0.6.0 is live. 0049 replaces a trigger on the workspace records and needs a short lock on that table. Run it in a quiet period, not during the purge job (03:17 UTC), with `set lock_timeout = '5s';` as the first line of the same run. If it stops at that limit, run it again: every file can be run twice.
+
+This read-only check returns `49`, `true`, `true`. The number alone is not enough, because 0049 changed after its first version and kept its number. If one of the two is `false`, run 0049 again:
+
+```sql
+select (select max(version) from public.schema_version) as schema, position('w.kind = ''contractor''' in pg_get_functiondef('public.retention_purge(boolean)'::regprocedure)) > 0 as purge_ok, position('still a suspended member' in pg_get_functiondef('public.erase_person(uuid,text)'::regprocedure)) > 0 as erase_ok;
+```
+
+**Settings to check before the deploy.** No variable is new, but from this release production needs the first four for the daily jobs to report `ok`. Without one of the first three a job fails every day: `GET /api/system/jobs` answers 503, and every platform super admin gets a notice and an email after each daily run.
+
+| Setting (Production) | Without it |
+|---|---|
+| `AUDIT_CHECKPOINT_SIGNING_KEY` | No signed checkpoint is made: the job "Signed audit checkpoint" fails every day |
+| `AUDIT_CHECKPOINT_PUBLIC_KEYS`, with the public key of that signing key in the list | The job "Audit chain check" fails as soon as there is a checkpoint of an earlier day to verify |
+| `EVIDENCE_BUCKET` | Files cannot be stored and no checkpoint is made. There is no default |
+| `CRON_SECRET` (at least 32 characters) | No scheduled job runs and nobody is told: the monitor answers `never run`, or `late` once the daily jobs have run before |
+| `MAIL_PROVIDER`, `MAIL_API_KEY`, `MAIL_FROM` | In-app notices still go; no email does, and no job fails because of it, so nothing reports it |
+| Vercel, Project Settings, Environment Variables: system environment variables exposed | The server does not see `VERCEL_ENV`, takes production for a preview, and does not report a day without a signed checkpoint |
+
+Admin Console, **Audit Logs**, **Checkpoints** shows on v0.6.0 already whether the signing key is set and listed among the verification keys, and the checkpoints made so far. Set-up: [SUPABASE.md](docs/guides/SUPABASE.md) 4b, 4d, 4h and 4j. A variable applies to deployments made after it was set.
+
+Merge this version bump before pushing the signed tag `v0.7.0` on its merge commit: the release workflow refuses a tag whose commit is not versioned 0.7.0, and nobody can move or delete a release tag (EX-01), so a mistaken tag uses up its version number.
+
+**Before approving the production release:**
+1. **Migrations.** The check above returns `49`, `true`, `true` on production.
+2. **Settings.** Each setting in the table is confirmed for Production.
+3. **Staging first.** Move `staging` to this commit and check the live preview before tagging.
+4. **People.** Tell company admins about the points under "What people will notice after the upgrade" in the detailed notes. In particular, people who approve privileged requests and sign in with single sign-on need an authenticator app or a passkey in Selvara first.
+5. **The upload.** Watch the deploy step (`docs/security/OPEN-ACTIONS.md`, action 1).
+6. **After the deploy:**
+   - `/api/system/ready` answers ready. `/api/system/jobs` answers 503 `never run` until the first daily run; that is expected.
+   - Sign in with a password, and once through single sign-on if a company uses it.
+   - Approve one privileged request, for example a role change: the confirmation is asked for, and its buttons can be reached on a phone.
+   - As an External Auditor with live access (a test engagement): only accepted evidence shows.
+   - Publish the library answers for the public FAQ. One admin or owner asks, and another who did not write or edit any of those answers approves.
+   - After the first daily run (04:07 UTC): `/api/system/jobs` answers 200 `ok`, and the newest `system.job.run` entry in the platform audit log contains `audit-checkpoint 1`. `audit-checkpoint 0` means that the server does not know it is production (last row of the table). Then point the outside monitor at the address.
+7. **Review:** under the organisation's rules, this code needs technical, security and management review before it is deployed. The segregation-of-duties, retention and control wording of this release is a draft for compliance review, and AUTH-32 and AUTH-33 are drafts for security review.
+8. **Rollback to v0.6.0:** see below. Keep it at hand before approving.
+
+**Rollback to v0.6.0.** It runs against schema 49, because the server refuses only an older database. The v0.6.0 database tests were run on schema 49: 168 passed and 2 failed, and the 2 check exactly what the migrations change (the schema number and the retention kinds). A rollback of the deployed app has not been tested. v0.6.0 does not know the rules of this release, so do these steps **before** promoting the older deployment. Each company's admins do the steps in their own workspace. The operator finds the companies with the query below.
+
+1. **Library answers.** v0.6.0 shows every verified answer, internal ones included. In every company with internal answers, hide the FAQ section **and** turn off the chatbot. Turning off only the public page is not enough: members with the Viewer or Vendor role still read the answers in the workspace. On v0.6.0, verifying an answer shows it wherever the FAQ or the chatbot is on.
+2. **External auditors.** v0.6.0 shows them shared evidence that is not accepted, the newer version of accepted evidence that waits for review, and every submission for their requests, also returned ones. End the auditor's access to the engagement until the next version is back, and give it again then. Or accept what is waiting, or stop sharing it; a frozen engagement's list cannot be shortened, and submissions already made stay visible to their requester.
+3. **Suspended members.** v0.6.0 keeps them out but cannot resume or offboard them, and an accepted invitation or the identity provider (creating the person again, or deactivating and reactivating them) gives them access again without the decision this release asks for. Resume or offboard each one first. Otherwise do not invite them, and hold identity provider changes about them. The same holds for people who left while suspended.
+4. **Waiting requests** to publish answers, restore a control, publish an NDA version, resume a member, or record an audit chain's repair: v0.6.0 cannot show or decide them, although it may still remind approvers. Decide or withdraw them first. Otherwise they expire and nothing is applied.
+5. **Archived controls** come back in lists, counts, coverage and the published control status, and tests move them again. Nothing is lost. Hide the live control status on the Trust Center if the figures would mislead.
+6. **Scheduled NDA versions** do not start on v0.6.0. Withdraw them first. If a new version is published there meanwhile, the scheduled one gets the next free number after the upgrade and everyone is asked to accept it. Where a version kept earlier acceptances valid, v0.6.0 asks those viewers to accept again.
+7. **A legal hold on NDA acceptance records** cannot be seen or released on v0.6.0, and the database still refuses to close that company. If a closure is under way, decide the hold first. Nothing is deleted meanwhile.
+8. **Frozen engagements:** do not complete one while on v0.6.0. The controls it holds as Pass would not be decided again at completion, nor after the next upgrade.
+9. **NDA acceptances** made on v0.6.0 leave no lasting record, also after the next upgrade. Pause approvals of documents under NDA, or keep your own note of who accepted.
+10. **The monitor:** `/api/system/jobs` does not exist on v0.6.0, so pause the outside monitor. Failed runs are only in the platform log, the daily audit chain check stops, and privileged approvals ask for no confirmation. After the next upgrade it first answers from the last daily run made on v0.7.0 (503 `late` once that is 26 hours old), so wait for a new daily run before relying on it.
+
+This read-only query lists what the steps concern, with company codes and record ids only (tested on synthetic data on schema 49). Step 3 names a person by their user id. No rows means nothing to do for steps 1 to 8:
+
+```sql
+with r as (select t.ref as company, w.kind, w.id, w.data from public.ws_records w join public.tenants t on t.id = w.tenant_id where w.deleted_ms is null),
+live as (select company, id, data from r where kind = 'audit' and data->>'stage' <> 'Complete')
+select '1 internal answers would show' as step, a.company, count(*) || ' answer(s)' as item from r a
+  left join r s on s.kind = 'trust-settings' and s.company = a.company
+  where a.kind = 'answer' and (a.data->>'verified')::boolean and not (coalesce(a.data->>'visibility', '') = 'public'
+    and a.data->'published'->>'q' is not distinct from a.data->>'q' and a.data->'published'->>'a' is not distinct from a.data->>'a')
+    and (coalesce(s.data->'sections'->>'faq', 'true') = 'true' or coalesce(s.data->>'chatbot', 'true') = 'true') group by a.company
+union all select '2 unaccepted evidence an auditor would see', l.company, l.id || ': ' || e.id || ' (' || coalesce(e.data->'review'->>'status', 'no review') || ')' from live l
+  cross join lateral jsonb_array_elements_text(coalesce(l.data->'shared'->'evidence', '[]'::jsonb)) x(id)
+  join r e on e.kind = 'evidence' and e.company = l.company and e.id = x.id
+  where l.data->'access'->>'status' = 'granted' and e.data->'review'->>'status' is distinct from 'Accepted'
+union all select '2 submissions of an auditor''s request', company, id || ' (' || (data->>'status') || ')' from r where kind = 'evidence-request'
+  and jsonb_array_length(coalesce(data->'submissions', '[]'::jsonb)) > case when data->>'status' = 'Accepted' then 1 else 0 end
+  and (data->>'byAuditor' = 'true' or jsonb_array_length(coalesce(data->'coRequesters', '[]'::jsonb)) > 0)
+union all select '3 suspended member', t.ref, m.user_id::text || ' (' || m.role || ')' from public.memberships m join public.tenants t on t.id = m.tenant_id where m.status = 'Suspended'
+union all select '3 left while suspended', company, id from r where kind = 'left-suspended' and data->>'stands' = 'true'
+  and not exists (select 1 from public.memberships m join public.tenants t on t.id = m.tenant_id where t.ref = r.company and m.user_id::text = r.id and m.status = 'Active')
+union all select '4 waiting request 0.6.0 cannot decide', coalesce(t.ref, 'platform'), a.kind || ' ' || a.id::text from public.approvals a left join public.tenants t on t.id = a.tenant_id
+  where a.status = 'Pending' and a.kind in ('q.publish', 'control.restore', 'trust.nda', 'team-resume', 'platform-audit-chain-clear')
+union all select '5 archived controls would return', company, count(*) || ' control(s)' from r where kind = 'control' and data ? 'archived' group by company
+union all select '6 scheduled NDA version', company, 'version ' || (data->'ndaNext'->>'version') from r where kind = 'trust-settings' and data ? 'ndaNext'
+union all select '7 legal hold on NDA records', t.ref, 'placed' from public.tenant_settings s join public.tenants t on t.id = s.tenant_id where s.retention->'nda' ? 'hold'
+union all select '8 frozen engagement not complete', company, id from live where (data->>'populationsFrozen')::boolean
+order by 1, 2, 3;
+```
+
+This summary was prepared from the merged changes and the documents named above. The release approver should confirm it against the pull requests before the tag is signed.
+
+The detailed notes for this release follow.
+
+- **Release review fixes.** An independent review of this release's changes before the tag found the following, fixed here:
+  - **Why a member was suspended or resumed is shown to Company Admins only.** The entry keeps the reason. The audit log shared with an external auditor, the log a platform support session shows, and the evidence package say "reason withheld" in its place and leave out what follows it in that entry.
+  - **The identity provider never ends a suspension.** Someone who left the company while suspended, whether offboarded in Selvara or removed by the identity provider, is not made a member again by SCIM until a Company Admin lets them back in: they accept an invitation, or their request to join is approved. SCIM answers 409 and says so.
+  - **Offboarding.** A request to offboard someone cannot be approved when the person who was to receive the work is no longer an active admin or owner. The approver is told to reject it and ask again with another person.
+  - **Break-glass admins.** Suspending the last active one while single sign-on is required still goes ahead. The admin sees a warning, and the other active Company Admins get a notice to name another one.
+  - **SCIM in large companies.** Deactivating or removing someone finds them whatever the size of the company.
+  - **An authenticator code confirms one change only,** also when two requests arrive at the same moment.
+  - **Scheduled run.** Notices are written together, and work is done in units of up to 250 that are kept one by one, so a run that reaches its limit keeps what it did. A run that is stopped before it finishes is reported as failed, and the next run goes on after the company or job it was at. The run that finds it counts as failed too, so on a daily schedule the monitor answers `failed` until the daily run after that one.
+  - **Fewer notices.** One person gets one notice of a kind for several late vendors (up to 250), and a control owner one notice for all their overdue tests. At most 250 control test and 250 vendor document announcements go out per company and run; the next run sends the rest.
+  - **Emails from scheduled jobs.** An email the provider refuses makes the job fail and is tried again by later runs, 3 times in all. One over the hourly limit of its address waits for a later run and is not a failure. An email whose result is unknown is not sent again. The log says that a vendor contact was reminded only after the email was sent.
+  - **Frozen evidence.** Evidence from an evidence request that is accepted, cancelled or gone can get a file or a new version directly while an audit holds it frozen, if no version of it was ever kept as accepted. While a request is open or waits for review, evidence is still submitted through it.
+  - **NDA versions.** An acceptance counts only for the wording it was given for. A scheduled version whose number was taken meanwhile gets the next free number, and everyone accepts it again.
+  - **Broken audit chain.** The screen and the guide no longer offer to accept a loss. Recording the repair is for a repaired chain. If the entry cannot be restored, the job stays failed until the platform's owner decides how to treat it; that decision is not made yet.
+  - **Short and narrow screens.** The confirmation, the password prompt and the guided tour scroll, so their buttons can be reached in a short or zoomed window. The buttons of the platform audit log wrap, and a figure's caption that is cut shows its full text as a tooltip.
+  - **Documentation.** This summary with one list of migrations, settings and rollback steps, and corrections in the README, the Supabase and testing guides, the controls and the open actions.
+
 - **Assurance and governance fixes (BP-001 to BP-011).** A Pass now stands only while its test and evidence support it, a frozen audit's shared list stays as it was, closed issues are kept, a legal hold stops a company closure, and failed scheduled jobs are reported.
 
-  **One new migration: the server needs schema 47** (it was 46). Run `supabase/migrations/0047_closure_hold_scheduler_run.sql` on `selvara-staging`, then on `selvara-production`, **before** deploying this code: the server refuses an older database. It changes no table and can run while the previous release is live. No new environment variable or setting.
-
   **What people will notice after the upgrade:**
-  - Some tests and controls move away from Pass without anyone touching them. At the first daily run, a manual test more than 14 days past its due day shows **Needs data**, and its controls show **Needs evidence**. At each integration's first sync, a check that had nothing to evaluate, or could not read its whole list, does the same. A control that an audit holds frozen keeps its status until that audit is complete. The control owners are told when an overdue test stops counting. To restore a Pass, record a new test result or fix the connection's access. A company with more than 300 overdue Passes sees them move over several daily runs.
+  - Some tests and controls move away from Pass without anyone touching them. At the first daily run, a manual test more than 14 days past its due day shows **Needs data**, and its controls show **Needs evidence**. At each integration's first sync, a check that had nothing to evaluate, or could not read its whole list, does the same. A control that an audit holds frozen keeps its status until that audit is complete. Each control owner gets one notice for all their overdue tests that stopped counting in a run. To restore a Pass, record a new test result or fix the connection's access. A company with more than 300 overdue Passes sees them move over several daily runs.
   - An integration whose checks cover a control that an audit holds frozen cannot be disconnected until that audit is complete. To stop the reading at once, remove Selvara's access on the provider's side.
   - Reasons (at least 10 characters) are now required to reopen or delete an issue and to unlink a check.
   - Some approved high-risk AI systems are marked **Needs review**. Their status does not change.
-  - After the deploy `GET /api/system/jobs` answers 503 `never run` until the first daily run (04:07 UTC) has completed. Point an outside monitor at it after that.
+  - After the deploy `GET /api/system/jobs` answers 503 `never run` until the first daily run (04:07 UTC) has completed. Point an outside monitor at it after that. It answers `ok` only when the settings named above are in place.
 
   **Controls, tests and evidence**
   - **An overdue Pass stops counting (BP-004).** A manual Pass counts for a grace period of 14 days after its next-due day (the owner's decision of 2026-12-25). Then the test needs data and its controls follow. A Fail stays a Fail, and integration tests are not affected. The overdue notice says when the Pass stops counting. Audited as `test.result.lapsed`.
@@ -34,35 +149,26 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 
   **Platform**
   - **Legal holds stop a company closure (BP-010).** Closing a company is refused while any kind of its records is under a legal hold: when it is asked for, when it is approved, and in the database on the day of deletion. In the 30-day export window the company's admins can place a hold, not release one. A closure held past its window can still be cancelled (four eyes) so that they can release it. Platform staff see the kinds of record held, never the reason.
-  - **Failed and missed scheduled runs are reported (BP-011).** Every active platform super admin gets one email and one notice when a run has a failed job (job names and counts only). Platform Security shows the last run, and `GET /api/system/jobs` answers an outside monitor: 200 `ok`, or 503 `late`, `failed` or `never run`.
+  - **Failed and missed scheduled runs are reported (BP-011).** Every active platform super admin gets one email and one notice when a run has a failed job (job names and counts only). A run that was stopped before it finished counts as failed too. Platform Security shows the last run, and `GET /api/system/jobs` answers an outside monitor: 200 `ok`, or 503 `late`, `failed` or `never run`.
   - Two people changing the same records at the same moment are asked to reload and try again, instead of seeing a general error.
 
   The choices made while building, confirmed by the owner on 2026-12-25, are in [`docs/architecture/DECISIONS.md`](docs/architecture/DECISIONS.md). The segregation-of-duties and control wording is a draft for compliance review, and this code needs technical, security and management review before it is deployed.
 
 - **Follow-up fixes (BP-013 to BP-039).** Auditors see evidence once it is accepted, contractors and suspended members are managed in the product, Risk Analysts assess vendors, library answers become public only with a second approval, privileged approvals ask who is approving, and every audit chain is checked daily.
 
-  **Two new migrations: the server needs schema 49** (it was 47 after the entry above). Run `supabase/migrations/0048_audit_chain_daily_check.sql`, then `supabase/migrations/0049_nda_acceptance_records.sql`, on `selvara-staging`, then both on `selvara-production`, **before** deploying this code: the server refuses an older database. They change no table and can run while the previous release is live. **A project that ran an earlier copy of 0049 must run it again.** The file changed after its first version: it now also refuses to erase a suspended member (BP-028) and deletes the records and addresses of former contractors at the end of their period (BP-017). The version number stays 49, so the server cannot tell and starts on the earlier copy. This read-only check returns `true`, `true` on the current copy; if either is `false`, run 0049 again:
-
-  ```sql
-  select position('w.kind = ''contractor''' in pg_get_functiondef('public.retention_purge(boolean)'::regprocedure)) > 0 as purge_ok, position('still a suspended member' in pg_get_functiondef('public.erase_person(uuid,text)'::regprocedure)) > 0 as erase_ok;
-  ```
-
-  No new environment variable.
-
   **What people will notice after the upgrade:**
-  - **The public FAQ and the chatbot have no library answers until someone publishes them.** Answers verified earlier count as internal. Plan the first request for the day of the deploy: an admin or owner asks (up to 50 answers in one request) and a second one approves within 24 hours. Questionnaires shows how many verified answers wait for a decision.
+  - **The public FAQ and the chatbot have no library answers until someone publishes them.** Answers verified earlier count as internal. Plan the first request for the day of the deploy: an admin or owner asks (up to 50 verified answers in one request) and a second one approves within 24 hours. **The approver must not have written or edited any answer in the request.** Where every admin and owner has, the request is refused: group the answers by author, or give a third person the Company Admin or Owner role. Questionnaires shows how many verified answers wait for a decision.
   - **Auditors see evidence only once it is accepted.** Evidence shared earlier that nobody accepted stays shared but is hidden until a reviewer accepts it, so review those items first.
   - **Evidence needs a file to be accepted.** Items accepted earlier without a file stay accepted but support no new Pass; an admin or owner finds them with the filter **Accepted without a file**.
-  - **A scheduled run that has no time for every company counts as failed.** The next run goes on where it stopped, but after a daily run was cut short `GET /api/system/jobs` answers `failed` until the next daily run.
+  - **A scheduled run that has no time for every company counts as failed.** The next run goes on where it stopped, but after a daily run was cut short `GET /api/system/jobs` answers `failed` until the next daily run. The same holds after a run that was stopped before it finished.
   - **Approvers of privileged changes confirm who they are:** a passkey, or the password and an unused authenticator code, for each such approval and each role or duty change. Applying a change held from the identity provider (SCIM) asks for it too, removals included. People who use single sign-on and have neither an authenticator app nor a passkey must add one first (see Approvals below).
   - **Contractors added before the upgrade show "Details missing"** until an admin or owner adds a work email, a company, a sponsor and an end date.
   - **Processing activities approved earlier show "Role not set"** until their next version, which must say whether the company is controller, joint controller or processor.
   - **Custom tests run only when an event for their target is pushed, or when an admin presses Run.** One saved with another schedule says so. A result whose newest event is more than 30 days old reads "No data".
+  - **Vendors marked Active earlier with a gate that is not approved stay Active** until their next assessment. Filter Third Parties by status Active and check the gate.
   - Risk Analysts see Third Parties in the menu. Whoever recorded an assessment of a vendor cannot approve that vendor's onboarding gate. A company with only two admins or owners can be left with nobody to approve: let a Risk Analyst record the assessment, or give a third person the Company Admin or Owner role. A request to approve a Critical vendor or its gate, to change a vendor's tier, to waive a certificate, or to publish a new NDA version, is now refused at once when too few active people could approve it, instead of expiring undecided.
-  - The first daily run sends one notice for each vendor whose reassessment is a week or more late, and one email to each vendor contact whose answers were due in the last 30 days and are not submitted.
+  - The first daily run tells the people responsible about every vendor reassessment that is a week or more late (one notice of a kind for several vendors, not one for each), and sends one email to each vendor contact whose answers were due in the last 30 days and are not submitted. A company with many of them gets the emails over several runs.
   - Questionnaires in progress that were imported without the customer's questions keep their drafts, but the drafts do not count until the questions are added. Questions longer than 300 characters imported before this release were cut and stay cut: compare them with the customer's document before sending.
-
-  **Before rolling back to 0.6.0, turn off the public page, or its FAQ section and the chatbot.** Version 0.6.0 does not know that an answer is internal and would show every verified answer again. It can run on schema 49: the server refuses only an older database.
 
   **Evidence, controls and audits**
   - **An auditor sees evidence once an internal reviewer accepts it (BP-013).** What answers an engagement-level request is shared at that moment, not when it is submitted. Until then the auditor sees that the request was answered and is under the company's review. While a newer version waits, the auditor keeps the last accepted one. Evidence that is not accepted cannot be shared. Shared evidence that was never accepted can still be reviewed, returned and submitted again while the engagement is frozen, and the audit log says so.
@@ -73,7 +179,7 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
   **People and access**
   - **Contractors have details and an end (BP-017):** a work email, a company, an internal sponsor and an end date. The sponsor is told 14 days before and on the day; the sponsor and the admins are told when the date has passed. The admins get every one of these notices while the sponsor is suspended. Nobody is removed automatically. The leavers check of connected directories includes former contractors. The address kept for it, and the contractor's removed record, follow the retention period **Access reviews and former contractors** (36 months by default, never less than 12, counted from the day they left); a legal hold on that kind keeps them, and the purge deletes them once deletion is switched on.
   - **Offboarding hands over more (BP-019):** processing activities (as a draft that still needs approval), open evidence requests, open audit request items, evidence waiting for the person's review, and the contractors they sponsor. The dialog shows the counts first.
-  - **Suspend a member (BP-028).** One Company Admin suspends at once, with a reason. Every way into the company is refused and no work moves, but the person's extra duties, deputy role and live delegations end. Resuming someone with privileged access needs a second admin. Only Company Admins see the reason, and they are reminded once after 14 days.
+  - **Suspend a member (BP-028).** One Company Admin suspends at once, with a reason. Every way into the company is refused and no work moves, but the person's extra duties, deputy role and live delegations end. Resuming someone with privileged access needs a second admin. Only Company Admins see the reason, and they are reminded once after 14 days. The identity provider does not end a suspension, also not by removing the person and adding them again.
   - **Suspended people are not relied on (BP-028).** When a control starts to fail and its owner is suspended, the company admins are told instead. Evidence submitted for a request whose reviewer is suspended, or may no longer review it, goes to the requester or the control's owner where the rules allow it, and otherwise to the company admins to assign someone. A suspended member's account cannot be erased until their company has offboarded them; the database refuses it as well (migration 0049).
 
   **Approvals**
@@ -84,7 +190,7 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
   - **A blocked gate can be reopened (BP-023)** by an admin or owner with a reason. It goes back to Pending and still needs approval.
   - **A risk's title, description, category and treatment can be edited (BP-024)**, with the values before and after in the audit log. An approved risk goes back to Draft.
   - **Late vendors are followed up (BP-025):** a weekly notice to the Company Admins and the requester, an escalation to all Company Admins from 14 days, a task in My Work, and one reminder to a contact whose answer date has passed.
-  - **Active means approved (BP-026).** A vendor is Active only once its gate is approved; until then it is In review.
+  - **Active means approved (BP-026).** From this release an assessment makes a vendor Active only when its gate is approved; until then it is In review. The status of vendors assessed earlier changes with their next assessment.
   - **Risk Analysts assess vendors (BP-027).** They send questionnaires and record findings and assessments. They do not approve, block or reopen a gate, waive, change a tier or close a finding. They approve nothing about vendors on either plan, whatever duty they hold as well: on the Regulated plan a Risk Analyst who is also a Compliance Lead does not decide vendor requests or the vendor approval settings, and does not count as an approver for them. Whoever assessed the vendor is not counted among the people who could approve a Critical gate, including assessments recorded before this release.
 
   **Questionnaires and the answer library**
@@ -92,7 +198,7 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
   - **Verifying an answer no longer makes it public (BP-039).** Making answers public is a separate request that a second admin or owner approves. Making one internal is immediate. Hiding the FAQ section also stops the chatbot from using them.
 
   **Trust Center**
-  - **Privacy notice link (BP-022, partly open).** A Company Admin can link the company's own privacy notice beside the request form. Selvara's own legal text is still to be supplied, and its links stay hidden until then.
+  - **Privacy notice link (BP-022, partly open).** A Company Admin can link the company's own privacy notice beside the request form. Selvara's own legal text is still to be supplied (action 12), and its links stay hidden until then.
   - **Revoke one viewer, or take back one document (BP-034)**, with a reason and at once. Colleagues keep their access.
   - **A new NDA version needs a second person (BP-035).** The request says whether current viewers must accept again and may set a start date. An approved version that has not started can be withdrawn with a reason.
   - **Every NDA acceptance is kept as its own record (BP-037, migration 0049)** that nobody can change. Admins and owners read and export the records, and the signer is emailed a copy of the terms.
@@ -101,11 +207,11 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
   **Platform**
   - **Custom tests (BP-018)** and the **role on each processing activity (BP-021)** work as described above. A processor's record names the controllers served and the categories of processing. The register is filtered and exported by role.
   - **The AI personal data blocker recognises more (BP-020):** people who left, contractors and their sponsors, vendor contacts and Trust Center viewers, the names those viewers stated (accounts, approved requests, NDA acceptances), contractors who left where their kept address spells the name out, and national identity numbers of more countries.
-  - **Sign-in from a new device (BP-030, partly open).** A person gets a notice and an email the first time their account signs in from a browser and system it has not used before. The setting for breached passwords at the sign-in provider is a separate action.
-  - **Daily audit chain check (BP-032, migration 0048).** Every audit chain is verified daily from the entry verified last, in full about once a week, and compared with the previous signed checkpoint. A chain found broken stays a failed job until one platform super admin records its repair and a second one approves it. In production a day without a signed checkpoint is a failed job. A check that had no time, or did not finish, is done first by the next run, in any hour.
+  - **Sign-in from a new device (BP-030, partly open).** A person gets a notice and an email the first time their account signs in from a browser and system it has not used before. The breached-password check at the sign-in provider is a planned setting (`docs/security/OPEN-ACTIONS.md`, action 13).
+  - **Daily audit chain check (BP-032, migration 0048).** Every audit chain is verified daily from the entry verified last, in full about once a week, and compared with the previous signed checkpoint. A chain found broken stays a failed job until one platform super admin records its repair and a second one approves it. That is for a repaired chain: one that still has the altered or missing entry is recorded as broken again by the next daily run. In production a day without a signed checkpoint is a failed job. A check that had no time, or did not finish, is done first by the next run, in any hour.
   - **One time limit for the scheduled run (BP-011).** A run stops starting work after 45 seconds. The companies it had no time for are counted and told to the platform super admins, and the next run, in any hour, starts with them and runs the daily jobs they still miss. Evidence request reminders, the domain re-check and the SAML certificate check each have their share of the time.
   - **Emails from scheduled jobs.** The limit of 10 emails an hour to one address also holds when several are sent at once; the hour starts with the first. When many Trust Center accesses end on one day, every access ends at once and visitors are emailed over several runs, about 50 per company and run.
-  - BP-031 and BP-033 are actions in the settings of the services Selvara uses, not code.
+  - Two items are planned actions in the settings of the services Selvara uses, not code: separate deployment access for production and staging, reviewed at a set interval (BP-031), and the hosting plan for commercial use (BP-033). They are actions 14 and 15 in `docs/security/OPEN-ACTIONS.md`.
 
   The owner's decisions of 2026-12-25 and 2026-12-26, and the one choice that still waits for the owner, are in [`docs/architecture/DECISIONS.md`](docs/architecture/DECISIONS.md). The segregation-of-duties, retention and control wording is a draft for compliance review, and this code needs technical, security and management review before it is deployed.
 

@@ -3,7 +3,7 @@
    - Job 12, vendor reassessment: a vendor's next review date (set from its tier's cadence, Vendors settings) is announced 30 days ahead and
      on the day, to the company admins and the person who asked for the vendor. Sending the questionnaire stays a person's step (it needs a
      contact, and its own approvals). BP-025: while the date has passed and no assessment moved it, once a week to the same people, as an
-     escalation to every company admin from 14 days late.
+     escalation to every company admin from 14 days late. A person told about several vendors at once gets one notice for them all.
    - Job 13, vendor document expiry: a vendor's certificate or report (Vendors, certificates) is announced 60 and 30 days before it expires
      and on the day, to the admins and the requester, and emailed to the vendor's latest questionnaire contact when there is one. A waived
      certificate is not announced.
@@ -16,9 +16,8 @@
    review. */
 import { settingOf } from "@/lib/governance";
 import { addMonthsIso, isoDayOf, isPrivilegedLevel, isPrivilegedSystem } from "@/lib/rulesWs";
-import { sendMail } from "./mail";
-import { once } from "./jobStamp";
-import { MAILS_MAX, type ExpiryCtx } from "./expiryJobs";
+import { mailBack, mailTurn, once, stamp, UNIT_MAX, unstamped } from "./jobStamp";
+import { mail, MAILS_MAX, type ExpiryCtx } from "./expiryJobs";
 import type { WsTx } from "./ws/store";
 import type { Vendor } from "./ws/vendors";
 import type { AiSystem } from "./ws/ai";
@@ -47,28 +46,43 @@ const when = (stage: number, iso: string) => (stage === 0 ? `is due (${iso})` : 
 
 /** BP-025: days late from which the weekly notice is an escalation. */
 export const VENDOR_ESCALATE_DAYS = 14;
-/** Job 12: a vendor's reassessment date, 30 days ahead and on the day, then once a week while it is late. A blocked vendor is not announced. */
+type VendorDue = { v: Vendor; stage: number; late: number; key: string };
+/** The kinds of notice of job 12: the text about one vendor, and the one about several at once. */
+const VENDOR_NOTICES: { is: (x: VendorDue) => boolean; one: (x: VendorDue) => string; many: (n: number, names: string) => string }[] = [
+  { is: (x) => x.late >= VENDOR_ESCALATE_DAYS, one: (x) => `Escalated to all company admins: vendor ${lateText(x)}`, many: (n, names) => `Escalated to all company admins: ${n} vendor reassessments ${VENDOR_ESCALATE_DAYS} or more days overdue: ${names}. Record a reassessment for each in Vendors.` },
+  { is: (x) => x.late >= 7 && x.late < VENDOR_ESCALATE_DAYS, one: (x) => `Vendor ${lateText(x)}`, many: (n, names) => `${n} vendor reassessments 7 or more days overdue: ${names}. Record a reassessment for each in Vendors.` },
+  { is: (x) => x.late < 7, one: ({ v, stage }) => `Vendor reassessment ${when(stage, v.nextReview)}: ${v.name} (${v.tier} tier). Send the questionnaire from Vendors.`, many: (n, names) => `${n} vendor reassessments are due now or within ${ANNOUNCE.vendorReview[0]} days: ${names}. Send the questionnaires from Vendors.` },
+];
+const lateText = ({ v, late }: VendorDue) => `reassessment ${late} days overdue: ${v.name} (${v.tier} tier, due ${v.nextReview}). Record a reassessment in Vendors.`;
+/** The first three names, and how many more. */
+const someOf = (names: readonly string[]) => `${names.slice(0, 3).map((x) => x.slice(0, 40)).join(", ")}${names.length > 3 ? ` and ${names.length - 3} more` : ""}`;
+/** Job 12: a vendor's reassessment date, 30 days ahead and on the day, then once a week while it is late. A blocked vendor is not announced.
+ *  Only the vendors announced are stamped: at most UNIT_MAX in one unit of work, with one notice of a kind for each person. */
 export async function vendorReassessment(t: WsTx, c: ExpiryCtx): Promise<number> {
-  let n = 0;
-  await t.scan<Vendor>("vendor", {}, async (b) => {
+  const due: VendorDue[] = [];
+  await t.scan<Vendor>("vendor", {}, (b) => {
     for (const { data: v } of b) {
-      if (v.gate === "Blocked") continue;
-      const stage = stageOf(v.nextReview, t.now, ANNOUNCE.vendorReview); if (stage === null) continue;
-      const late = -daysTo(v.nextReview, t.now);
-      if (late >= 7) { // BP-025: this week's notice only (weeks missed by a stopped scheduler are not sent afterwards)
-        if (!(await once(t, `vendor-reassess.${v.id}.${v.nextReview}.w${Math.floor(late / 7)}`))) continue;
-        n++; const escalated = late >= VENDOR_ESCALATE_DAYS;
-        await t.audit(escalated ? "vendor.reassessment.escalated" : "vendor.reassessment.overdue", `${v.id} ${v.name} (${v.tier}): reassessment ${late} days overdue (due ${v.nextReview})`, "Vendor", true);
-        await tell(t, c, [...admins(c).map((m) => m.id), v.requestedById], `${escalated ? "Escalated to all company admins: vendor" : "Vendor"} reassessment ${late} days overdue: ${v.name} (${v.tier} tier, due ${v.nextReview}). Record a reassessment in Vendors.`, `/ws/vendors/${encodeURIComponent(v.id)}`);
-        continue;
-      }
-      if (!(await once(t, `vendor-reassess.${v.id}.${v.nextReview}.${stage}`))) continue;
-      n++;
-      await t.audit("vendor.reassessment.due", `${v.id} ${v.name} (${v.tier}): reassessment ${when(stage, v.nextReview)}`, "Vendor", true);
-      await tell(t, c, [...admins(c).map((m) => m.id), v.requestedById], `Vendor reassessment ${when(stage, v.nextReview)}: ${v.name} (${v.tier} tier). Send the questionnaire from Vendors.`, `/ws/vendors`);
+      const stage = v.gate === "Blocked" ? null : stageOf(v.nextReview, t.now, ANNOUNCE.vendorReview); if (stage === null) continue;
+      const late = -daysTo(v.nextReview, t.now); // BP-025: this week's notice only (weeks missed by a stopped scheduler are not sent afterwards)
+      due.push({ v, stage, late, key: `vendor-reassess.${v.id}.${v.nextReview}.${late >= 7 ? `w${Math.floor(late / 7)}` : stage}` });
     }
   }, { batch: 500 });
-  return n;
+  const all = await unstamped(t, due, (x) => x.key); const now = all.slice(0, UNIT_MAX); if (all.length > now.length) c.more = true;
+  for (const { v, stage, late, key } of now) {
+    await stamp(t, key); const text = `${v.id} ${v.name} (${v.tier}): reassessment`;
+    if (late >= 7) await t.audit(late >= VENDOR_ESCALATE_DAYS ? "vendor.reassessment.escalated" : "vendor.reassessment.overdue", `${text} ${late} days overdue (due ${v.nextReview})`, "Vendor", true);
+    else await t.audit("vendor.reassessment.due", `${text} ${when(stage, v.nextReview)}`, "Vendor", true);
+  }
+  const boss = new Set(admins(c).map((m) => m.id));
+  for (const kind of VENDOR_NOTICES) {
+    const xs = now.filter(kind.is); if (!xs.length) continue;
+    for (const id of new Set([...boss, ...xs.map((x) => x.v.requestedById)])) {
+      const mine = boss.has(id ?? "") ? xs : xs.filter((x) => x.v.requestedById === id);
+      if (mine.length > 1) await tell(t, c, [id], kind.many(mine.length, someOf(mine.map((x) => x.v.name))), `/ws/vendors`);
+      else await tell(t, c, [id], kind.one(mine[0]), mine[0].late >= 7 ? `/ws/vendors/${encodeURIComponent(mine[0].v.id)}` : `/ws/vendors`);
+    }
+  }
+  return now.length;
 }
 
 /** Job 13: a vendor's certificate or report expiring, 60 and 30 days before and on the day; the vendor's latest contact is emailed too. */
@@ -80,16 +94,17 @@ export async function vendorDocExpiry(t: WsTx, c: ExpiryCtx): Promise<number> {
       for (const cert of Array.isArray(v.certs) ? v.certs : []) {
         if (cert.waived) continue;
         const stage = stageOf(cert.expires, t.now, ANNOUNCE.vendorDoc); if (stage === null) continue;
-        if (c.mails.length >= MAILS_MAX) return false; // the next run goes on
-        if (!(await once(t, `vendor-doc.${v.id}.${cert.id}.${cert.expires}.${stage}`))) continue;
+        if (c.mails.length >= MAILS_MAX || n >= UNIT_MAX) return false; // the next run goes on
+        const key = `vendor-doc.${v.id}.${cert.id}.${cert.expires}.${stage}`; const turn = await mailTurn(t, key, c.noMail); if (!turn) continue;
         n++;
         const what = stage === 0 ? `expired on ${cert.expires}` : `expires in ${stage} days (${cert.expires})`;
-        await t.audit("vendor.document.expiring", `${v.id} ${v.name}: ${cert.type} ${what}`, "Vendor", true);
-        await tell(t, c, [...admins(c).map((m) => m.id), v.requestedById], `${v.name}: ${cert.type} ${what}. Ask the vendor for the renewed document.`, `/ws/vendors`);
+        if (turn.first) await t.audit("vendor.document.expiring", `${v.id} ${v.name}: ${cert.type} ${what}`, "Vendor", true);
+        if (turn.first) await tell(t, c, [...admins(c).map((m) => m.id), v.requestedById], `${v.name}: ${cert.type} ${what}. Ask the vendor for the renewed document.`, `/ws/vendors`);
+        if (!turn.send) continue;
         // the vendor's latest questionnaire contact (an address the company already sent to), by its indexed vendor id
         const qs = (await t.find<PortalQuestionnaire>("vendor-questionnaire", { vendorId: v.id })).map((x) => x.data).filter((q) => q.portal?.email);
         const to = qs.sort((a, b2) => String(b2.at).localeCompare(String(a.at)))[0]?.portal?.email;
-        if (to) c.mails.push((d) => sendMail(d, to, { t: "vendor-doc-expiry", company: c.company, vendor: v.name, doc: cert.type, expires: cert.expires, expired: stage === 0 }, { tenantId: c.tenantId, actor: "System", ip: "system" }).then(() => undefined));
+        if (to) mail(c, to, { t: "vendor-doc-expiry", company: c.company, vendor: v.name, doc: cert.type, expires: cert.expires, expired: stage === 0 }, async (t2, how) => { if (how !== "sent") await mailBack(t2, key, how === "refused"); });
       }
     }
   }, { batch: 500 });
@@ -100,12 +115,14 @@ export async function vendorDocExpiry(t: WsTx, c: ExpiryCtx): Promise<number> {
 export async function aiSystemReview(t: WsTx, c: ExpiryCtx): Promise<number> {
   let n = 0;
   await t.scan<AiSystem>("ai-system", {}, async (b) => {
-    for (const { data: a } of b) {
-      if (a.status !== "Approved") continue;
+    const due = b.flatMap(({ data: a }) => {
+      if (a.status !== "Approved") return [];
       const next = ISO.test(a.nextReview) ? a.nextReview : ISO.test(a.lastReview) ? addMonthsIso(a.lastReview, 12) : "";
-      const stage = stageOf(next, t.now, ANNOUNCE.aiReview); if (stage === null) continue;
-      if (!(await once(t, `ai-review.${a.id}.${next}.${stage}`))) continue;
-      n++;
+      const stage = stageOf(next, t.now, ANNOUNCE.aiReview); return stage === null ? [] : [{ a, next, stage, key: `ai-review.${a.id}.${next}.${stage}` }];
+    });
+    for (const { a, next, stage, key } of await unstamped(t, due, (x) => x.key)) {
+      if (n >= UNIT_MAX) { c.more = true; return false; }
+      n++; await stamp(t, key);
       await t.audit("ai.review.due", `${a.id} ${a.name}: review ${when(stage, next)}`, "AI", true);
       await tell(t, c, [a.ownerId, ...(stage === 0 ? admins(c).map((m) => m.id) : [])], `AI system review ${when(stage, next)}: ${a.name}. Start its review in AI Governance.`, `/ws/ai`);
     }

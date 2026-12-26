@@ -6,8 +6,10 @@
    - The chains are then compared with the newest signed checkpoint of an earlier day (checkpoint.ts), whose signature is checked first: a
      database owner who rewrites a chain and its head together cannot make it agree with that.
    - A broken chain is a failed job on every run (every super admin is told: scheduler.ts tellFailed), until two elevated super admins record
-     that it was repaired or its loss accepted (CHAIN_CLEAR_KIND, admin8.ts): a chain that verifies again proves nothing, because whoever
-     rewrote it can make it verify. The next run then verifies it whole. The platform log names the chain and the entry. The company's admins are told once a month at most, without the entry or the reason: neither helps them,
+     that it was repaired (CHAIN_CLEAR_KIND, admin8.ts): a chain that verifies again proves nothing, because whoever
+     rewrote it can make it verify. The next run then verifies it whole, so the clear is for a repaired chain only: one that still has the
+     altered or missing entry is recorded as broken again. When the entry cannot be restored the job stays failed until the platform's owner
+     decides how to treat it. The platform log names the chain and the entry. The company's admins are told once a month at most, without the entry or the reason: neither helps them,
      and both would help whoever changed the log.
    - In production a day without a signed checkpoint is a failed job too: job 27 makes the day's checkpoint when the purge job did not. */
 import type { JobCount } from "@/lib/schedulerRun";

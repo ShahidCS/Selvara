@@ -118,9 +118,16 @@ export const STANDARD_NDA = [
 export const NDA_TEXT_MIN = 200, NDA_TEXT_MAX = 20_000, NDA_VERSIONS_MAX = 100;
 const sha = (v: string) => createHash("sha256").update(v).digest("hex");
 const STANDARD: NdaVersion = { version: 0, text: STANDARD_NDA, sha256: sha(STANDARD_NDA), at: "", atMs: 0, by: "Selvara", byId: "" };
+/** The approved version that waits, or whose start is not recorded yet. A server from before BP-035 (after a rollback) publishes without
+ *  looking at it, so its number can be taken by then: it gets the next free one, and everyone accepts it again, because its approver never
+ *  saw the wording published in between. */
+function ndaNextOf(s: Pick<Settings, "nda" | "ndaNext">): NdaNext | undefined {
+  const n = s.ndaNext; const top = Math.max(0, ...(Array.isArray(s.nda) ? s.nda : []).map((v) => v.version));
+  return !n || n.version > top ? n : { ...n, version: top + 1, keep: undefined };
+}
 /** The company's versions that have taken effect by `now`, oldest first: an approved version whose start date has come counts from that
  *  moment, even before settleNda has moved it. */
-const ndaVersions = (s: Pick<Settings, "nda" | "ndaNext">, now: number): NdaVersion[] => [...(Array.isArray(s.nda) ? s.nda : []), ...(s.ndaNext && s.ndaNext.startsMs <= now ? [s.ndaNext] : [])];
+const ndaVersions = (s: Pick<Settings, "nda" | "ndaNext">, now: number): NdaVersion[] => { const next = ndaNextOf(s); return [...(Array.isArray(s.nda) ? s.nda : []), ...(next && next.startsMs <= now ? [next] : [])]; };
 /** The NDA in force: the company's latest version that has started, else the standard wording. */
 export function ndaCurrent(s: Pick<Settings, "nda" | "ndaNext">, now: number): NdaInForce {
   const all = ndaVersions(s, now); if (!all.length) return { ...STANDARD, since: 0 };
@@ -129,12 +136,13 @@ export function ndaCurrent(s: Pick<Settings, "nda" | "ndaNext">, now: number): N
 }
 export type NdaState = "accepted" | "pending" | "expired" | "new-version";
 const LEGACY_NDA_MS = 365 * DAY_MS;
-type InForce = Pick<NdaInForce, "version" | "since">;
+type InForce = Pick<NdaInForce, "version" | "since" | "sha256">;
 /** Whether this person's acceptance opens documents now: of the version in force (or an earlier one it keeps valid) and not lapsed. Deny by
  *  default. */
 export function ndaState(p: Person | undefined | null, cur: InForce, now: number): NdaState {
   const n = p?.nda; if (!n) return "pending";
   const v = n.version ?? 0; if (!(v >= cur.since && v <= cur.version)) return "new-version";
+  if (v === cur.version && n.sha256 && n.sha256 !== cur.sha256) return "new-version"; // the same number, but other wording
   const until = n.until ?? (Date.parse(n.at) + LEGACY_NDA_MS || 0);
   return until > now ? "accepted" : "expired";
 }
@@ -338,11 +346,11 @@ const tellNdaDropped = async (t: WsTx, n: NdaNext, how: string) => {
 };
 /** Moves an approved version whose start date has come into the list of versions, once. The caller's `rec` follows. */
 async function startNda(t: WsTx, rec: Rec<Settings>) {
-  const s = rec.data; const next = s.ndaNext; if (!next || next.startsMs > t.now) return;
-  const { startsMs, ...v } = next; const prev = (s.nda ?? []).at(-1)?.version ?? 0;
+  const s = rec.data; const next = ndaNextOf(s); if (!next || next.startsMs > t.now) return;
+  const { startsMs, ...v } = next; const was = s.ndaNext!.version; const prev = (s.nda ?? []).at(-1)?.version ?? 0;
   s.nda = [...(s.nda ?? []), { ...v, at: isoDayOf(startsMs), atMs: startsMs }]; delete s.ndaNext; if (!v.keep) s.ndaTell = true;
   await t.update("trust-settings", rec.id, s, rec.version); rec.version += 1;
-  await t.audit("trust.nda.version.published", `version ${v.version} (sha256 ${v.sha256.slice(0, 16)}) started on ${isoDayOf(startsMs)}, approved by ${v.approvedBy}; ${ndaEffect(v, prev)}`, "Policy", true);
+  await t.audit("trust.nda.version.published", `version ${v.version} (sha256 ${v.sha256.slice(0, 16)}) started on ${isoDayOf(startsMs)}, approved by ${v.approvedBy}${was === v.version ? "" : `; approved as version ${was}, a number another version has taken since`}; ${ndaEffect(v, prev)}`, "Policy", true);
   await history(t, `NDA version ${v.version} published`);
 }
 const ndaEffect = (v: Pick<NdaVersion, "keep">, prev: number) => (v.keep ? `acceptances of version ${prev} stay valid until they lapse` : `acceptances of version ${prev} no longer open documents`);
@@ -450,7 +458,7 @@ export function trustRoutes(h: WsHelpers) {
     const pub = await publicView(d, t, c.actor, company);
     // a member outside administration gets only the documents the page shows them (none when the company does not publish documents)
     if (trustManageBlock(c.actor.role)) { const seen = new Set((pub.documents ?? []).map((x) => x.id)); return { resources: resources.filter((x) => seen.has(x.id)).map((x) => ({ id: x.id, name: x.name, access: x.access, status: x.status, file: x.file ? { name: x.file.name } : undefined })), public: pub, filesConfigured: false }; }
-    const s = (await settings(t)).data; const cur = ndaCurrent(s, t.now); const ndaAsk = pending.find((a) => a.kind === NDA_KIND);
+    const s = (await settings(t)).data; const cur = ndaCurrent(s, t.now); const next = ndaNextOf(s); const ndaAsk = pending.find((a) => a.kind === NDA_KIND);
     const reqs = (await t.list<TrustRequest>("trust-request")).map((x) => x.data);
     const nameOf = (id: string) => resources.find((x) => x.id === id)?.name ?? "";
     const grantText = (q: TrustRequest) => (q.granted?.length ? `${q.resource}: ${q.granted.map(nameOf).filter(Boolean).join(", ")}` : q.resource);
@@ -465,7 +473,7 @@ export function trustRoutes(h: WsHelpers) {
       decisions: reqs.filter((x) => x.status !== "Pending").reverse().map((x) => ({ at: x.decidedAt ?? x.at, who: x.who, resource: grantText(x), decision: x.status, by: x.by ?? "", note: x.note ?? "" })),
       blocked: s.blocked.map((b) => b.domain), chatbot: s.chatbot,
       nda: { version: cur.version, text: cur.text, sha256: cur.sha256, at: cur.at, by: cur.by, approvedBy: cur.approvedBy ?? "",
-        next: s.ndaNext && s.ndaNext.startsMs > t.now ? { version: s.ndaNext.version, starts: isoDayOf(s.ndaNext.startsMs), again: !s.ndaNext.keep, approvedBy: s.ndaNext.approvedBy ?? "", sha256: s.ndaNext.sha256 } : null, pending: ndaAsk?.id ?? null,
+        next: next && next.startsMs > t.now ? { version: next.version, starts: isoDayOf(next.startsMs), again: !next.keep, approvedBy: next.approvedBy ?? "", sha256: next.sha256 } : null, pending: ndaAsk?.id ?? null,
         versions: ndaVersions(s, t.now).map((x) => ({ version: x.version, at: x.at, by: x.by, sha256: x.sha256 })).reverse() },
       publicPage: { on: !!s.publicPage?.on, ref: s.publicPage?.ref ?? "", since: s.publicPage?.since ?? "", by: s.publicPage?.by ?? "", pending: pending.find((a) => a.kind === "trust.public-page")?.id ?? null, mail: mailConfigured(d) },
       privacyUrl: privacyHref(s.privacyUrl),
@@ -784,7 +792,7 @@ export function trustRoutes(h: WsHelpers) {
   /** BP-035: an approved version that has not started is withdrawn at once, with a reason: the wording in force simply stays. `sha256` names
    *  the version the person saw. Once it has started, only a new version changes the wording. */
   const withdrawNda = admin(async (_d, t, b) => {
-    const rec = await settings(t); const s = rec.data; const n = s.ndaNext;
+    const rec = await settings(t); const s = rec.data; const n = ndaNextOf(s);
     if (!n || n.startsMs <= t.now) return invalid("No approved version is waiting to start.");
     if (str(b.sha256, 64) !== n.sha256) throw new WsRefused("The version waiting to start changed since you opened the page. Check it, then try again.", 409);
     const reason = txt(b.reason, 300); if (reason.length < 10) invalid("Give a reason of at least 10 characters.");

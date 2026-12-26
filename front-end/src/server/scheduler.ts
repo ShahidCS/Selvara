@@ -21,6 +21,12 @@
      run first, in a third of the time, each with its share of it. The audit chain check runs last, in what remains (CHECK_MS is kept for
      it); one that did not finish, or had no time, is owed: the next run, in any hour, does it before the companies. A job's emails have a
      time limit of their own.
+   - A run saves where the next one goes on before each job with its own list and each company it starts (lib/schedulerRun.ts RunStarted), so
+     one that is killed (the function stops at 60 seconds) moves past what it was at: the next run, in any hour, does the rest first and that
+     last, and in a company its jobs one by one, so that the job that stopped it keeps back neither another company nor another job. The
+     killed run is failed for GET system/jobs, is told to the super admins when the next run starts, and makes that run failed too.
+   - A job stops at UNIT_MAX things in one unit of work (jobStamp.ts); one that says it has `more` runs again at once, each unit of work
+     committed on its own, while the run has time.
    - Jobs that need data Selvara does not hold yet (KRIs) are listed with `ready: false` and run nothing. Jobs 1 and 3
      (control test due, evidence validity) run since phase 4c (server/controlJobs.ts). */
 import { auditChainCheck, auditCheckpointJob, BUDGET_MS } from "./auditChainJob";
@@ -33,8 +39,8 @@ import { POLICY_REVIEW_DUE_DAYS, reviewDayMs } from "@/lib/policyStatus";
 import type { Deps } from "./types";
 import { cronAuthorized, cronSecretOf } from "./purge";
 import { logFailure } from "./errors";
-import { sendMail } from "./mail";
-import { COMPANIES, failedJobs, placeOf, runResult, type JobCount, type RunPlace } from "@/lib/schedulerRun";
+import { mailConfigured, sendMail, type Template } from "./mail";
+import { COMPANIES, failedJobs, placeOf, runResult, stoppedRun, type JobCount, type RunPlace, type RunStarted, type SchedulerRun } from "@/lib/schedulerRun";
 import { mailMs, RUN_MS, sendWithin, Turns } from "./runTime";
 import { randomUUID } from "node:crypto";
 import { WsConflict, type Actor, type WsTx } from "./ws/store";
@@ -47,7 +53,7 @@ import { ISSUE_KINDS, type Issue } from "./ws/issues";
 import { runReminders } from "./ws/evidenceRequests";
 import { bandOf, curScore } from "./ws/fields";
 import { ACK_KIND } from "./ws/policyReading";
-import { once } from "./jobStamp";
+import { once, stamp, UNIT_MAX, unstamped } from "./jobStamp";
 import { managerOf } from "@/lib/managers";
 import { accessRecertification, aiSystemReview, vendorDocExpiry, vendorReassessment } from "./reviewJobs";
 import { controlTestDue, evidenceValidity } from "./controlJobs";
@@ -70,7 +76,7 @@ export type JobCtx = ExpiryCtx & { settings: Record<string, SettingValue>; /** T
 export interface Job {
   n: number; id: string; name: string; cadence: Cadence; ready: boolean;
   /** Why the job runs nothing yet, or what it leaves to later work. */ note?: string;
-  /** One company, in one unit of work; returns how many things it recorded or sent. */ company?: (t: WsTx, c: JobCtx) => Promise<number>;
+  /** One company, in one unit of work; returns how many things it recorded or sent (`c.more`: it has more to do, in another one). */ company?: (t: WsTx, c: JobCtx) => Promise<number>;
   /** Every company at once (a job that keeps its own list of companies): one company's error never stops the rest, so it is counted here. `turns`: the run's time and its place. */ all?: (d: Deps, turns: Turns) => Promise<JobCount>;
   /** Runs after the companies, with the time that remains; before them when the last run did not finish it. */ last?: true;
   /** An `all` job that goes through no companies: it takes no share of the time of those that do. */ noShare?: true;
@@ -85,11 +91,14 @@ async function riskReviews(t: WsTx, c: JobCtx): Promise<number> {
   const months: Record<string, number> = { Extreme: settingOf<number>(c.settings, "risk.reviewMonthsHigh"), High: settingOf<number>(c.settings, "risk.reviewMonthsHigh"),
     Medium: settingOf<number>(c.settings, "risk.reviewMonthsMedium"), Low: settingOf<number>(c.settings, "risk.reviewMonthsLow") };
   await t.scan<Risk>("risk", { status: { in: ["Open", "In review"] } }, async (batch) => {
-    for (const rec of batch) {
-      const r = rec.data; if (!/^\d{4}-\d{2}-\d{2}$/.test(String(r.reviewed ?? ""))) continue;
+    const late = batch.flatMap(({ data: r }) => {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(String(r.reviewed ?? ""))) return [];
       const band = bandOf(curScore(r as unknown as Record<string, unknown>)); const due = addMonthsIso(r.reviewed, months[band] ?? 12);
-      if (due > today || !(await once(t, `risk-review.${r.id}.${due}`))) continue;
-      n++;
+      return due > today ? [] : [{ r, band, due, key: `risk-review.${r.id}.${due}` }];
+    });
+    for (const { r, band, due, key } of await unstamped(t, late, (x) => x.key)) {
+      if (n >= UNIT_MAX) { c.more = true; return false; }
+      n++; await stamp(t, key);
       await t.audit("risk.review.due", `${r.id}: ${band}, last reviewed ${r.reviewed}, review due ${due}`, "Risk", true);
       if (r.ownerId && c.members.some((m) => m.id === r.ownerId)) await t.notify(r.ownerId, `Review due: risk ${r.id} (${band}) was last reviewed on ${r.reviewed}. Review it and record the result.`);
     }
@@ -101,12 +110,14 @@ async function riskReviews(t: WsTx, c: JobCtx): Promise<number> {
 async function policyReviews(t: WsTx, c: JobCtx): Promise<number> {
   let n = 0;
   await t.scan<Policy>("policy", {}, async (batch) => {
-    for (const rec of batch) {
-      const p = rec.data; if (!(p.versions ?? []).some((v) => v.status === "Published")) continue;
-      const due = reviewDayMs(p.review); if (due === null) continue;
+    const now = batch.flatMap(({ data: p }) => {
+      const due = (p.versions ?? []).some((v) => v.status === "Published") ? reviewDayMs(p.review) : null; if (due === null) return [];
       const stage = t.now >= due + DAY ? "overdue" : t.now >= due - POLICY_REVIEW_DUE_DAYS * DAY ? "due" : null;
-      if (!stage || !(await once(t, `policy-review.${p.id}.${isoDayOf(due)}.${stage}`))) continue;
-      n++;
+      return stage ? [{ p, due, stage, key: `policy-review.${p.id}.${isoDayOf(due)}.${stage}` }] : [];
+    });
+    for (const { p, due, stage, key } of await unstamped(t, now, (x) => x.key)) {
+      if (n >= UNIT_MAX) { c.more = true; return false; }
+      n++; await stamp(t, key);
       await t.audit(stage === "due" ? "policy.review.reminder" : "policy.review.overdue", `${p.id}: review date ${isoDayOf(due)}`, "Policy", true);
       if (p.ownerId && c.members.some((m) => m.id === p.ownerId)) await t.notify(p.ownerId, stage === "due" ? `Review due: policy ${p.id} ${p.name.slice(0, 80)} is due for review on ${isoDayOf(due)}.` : `Overdue: the review of policy ${p.id} ${p.name.slice(0, 80)} was due on ${isoDayOf(due)}.`);
     }
@@ -114,31 +125,32 @@ async function policyReviews(t: WsTx, c: JobCtx): Promise<number> {
   return n;
 }
 
-/** Job 10: a member who has not acknowledged a version published at least ACK_REMIND_DAYS ago is reminded, once for that version. */
+/** Job 10: a member who has not acknowledged a version published at least ACK_REMIND_DAYS ago is reminded, once for that version; at
+ *  most UNIT_MAX in one unit of work. */
 async function ackReminders(t: WsTx, c: JobCtx): Promise<number> {
   const ackers = c.members.filter((m) => acknowledgesPolicies(m.role)); if (!ackers.length) return 0;
-  let n = 0;
+  const facts = c.members.map((x) => ({ userId: x.id, role: x.role, status: "Active", manager: x.manager ?? null }));
+  let n = 0; const take = <T,>(xs: T[]): T[] => { const now = xs.slice(0, UNIT_MAX - n); if (now.length < xs.length) c.more = true; n += now.length; return now; };
   await t.scan<Policy>("policy", {}, async (batch) => {
     for (const rec of batch) {
+      if (c.more) return false;
       const p = rec.data; const v = (p.versions ?? []).find((x) => x.status === "Published"); if (!v?.publishedAt) continue;
       const at = Date.parse(v.publishedAt.length === 10 ? v.publishedAt + "T00:00:00Z" : v.publishedAt);
       if (!Number.isFinite(at) || t.now - at < ACK_REMIND_DAYS * DAY) continue;
       const done = new Set((await t.find<{ userId: string }>(ACK_KIND, { policyId: p.id, ver: v.ver }, { limit: 10_000 })).map((x) => x.data.userId));
-      let told = 0;
-      for (const m of ackers) {
-        if (done.has(m.id) || !(await once(t, `ack.${p.id}.${v.ver}.${m.id}`))) continue;
-        told++; await t.notify(m.id, `Reminder: read and acknowledge policy ${p.id} ${p.name.slice(0, 80)} (version ${v.ver}).`);
+      const late = ackers.filter((m) => !done.has(m.id)); const from = n;
+      for (const m of take(await unstamped(t, late, (x) => `ack.${p.id}.${v.ver}.${x.id}`))) {
+        await stamp(t, `ack.${p.id}.${v.ver}.${m.id}`); await t.notify(m.id, `Reminder: read and acknowledge policy ${p.id} ${p.name.slice(0, 80)} (version ${v.ver}).`);
       }
       // gap G4 (0044): twice as long after publication, still not acknowledged: the member's manager is told, once (no manager: nobody more)
       if (t.now - at >= 2 * ACK_REMIND_DAYS * DAY) {
-        const facts = c.members.map((x) => ({ userId: x.id, role: x.role, status: "Active", manager: x.manager ?? null }));
-        for (const m of ackers) {
-          const boss = managerOf(facts, m.id); if (!boss || done.has(m.id) || !(await once(t, `ack-escalated.${p.id}.${v.ver}.${m.id}`))) continue;
-          told++; await t.notify(boss, `${m.name} has not acknowledged policy ${p.id} ${p.name.slice(0, 80)} (version ${v.ver}), published ${2 * ACK_REMIND_DAYS} or more days ago. You are their manager in Selvara.`);
+        const managed = late.flatMap((m) => { const boss = managerOf(facts, m.id); return boss ? [{ m, boss }] : []; });
+        for (const { m, boss } of take(await unstamped(t, managed, (x) => `ack-escalated.${p.id}.${v.ver}.${x.m.id}`))) {
+          await stamp(t, `ack-escalated.${p.id}.${v.ver}.${m.id}`); await t.notify(boss, `${m.name} has not acknowledged policy ${p.id} ${p.name.slice(0, 80)} (version ${v.ver}), published ${2 * ACK_REMIND_DAYS} or more days ago. You are their manager in Selvara.`);
           await t.audit("policy.acknowledgement.escalated", `${p.id} v${v.ver}: ${m.name}'s manager told`, "Policy", true);
         }
       }
-      if (told) { n += told; await t.audit("policy.acknowledgement.reminder", `${p.id} v${v.ver}: ${told} member${told === 1 ? "" : "s"} reminded`, "Policy", true); }
+      const told = n - from; if (told) await t.audit("policy.acknowledgement.reminder", `${p.id} v${v.ver}: ${told} member${told === 1 ? "" : "s"} reminded`, "Policy", true);
     }
   });
   return n;
@@ -149,14 +161,17 @@ async function issueSla(t: WsTx, c: JobCtx): Promise<number> {
   const today = isoDayOf(t.now); let n = 0; const active = new Set(c.members.map((m) => m.id));
   const admins = c.members.filter((m) => m.role === "admin").map((m) => m.id);
   await t.scan<Issue>("issue", { dueIsDay: true, dueDate: { lt: today } }, async (batch) => {
-    for (const rec of batch) {
-      const x = rec.data; if (x.status === "Closed" || !(x.dueDate < today)) continue;
-      if (await once(t, `issue-overdue.${x.id}.${x.dueDate}`)) {
-        n++; await t.audit("issue.overdue", `${x.id}: ${x.sev}, due ${x.dueDate}; owner told`, "Issue", true);
+    const open = batch.map((r) => r.data).filter((x) => x.status !== "Closed" && x.dueDate < today);
+    const overdue = (x: Issue) => `issue-overdue.${x.id}.${x.dueDate}`; const escalated = (x: Issue) => `issue-escalated.${x.id}.${x.dueDate}`;
+    const tell = new Set(await unstamped(t, open, overdue)); const escalate = new Set(await unstamped(t, open, (x) => (addDays(x.dueDate, ISSUE_ESCALATE_DAYS) <= today ? escalated(x) : null)));
+    for (const x of open) {
+      if (n >= UNIT_MAX && (tell.has(x) || escalate.has(x))) { c.more = true; return false; }
+      if (tell.has(x)) {
+        n++; await stamp(t, overdue(x)); await t.audit("issue.overdue", `${x.id}: ${x.sev}, due ${x.dueDate}; owner told`, "Issue", true);
         if (active.has(x.ownerId)) await t.notify(x.ownerId, `Overdue: issue ${x.id} (${x.sev}) was due on ${x.dueDate}.`);
       }
-      if (addDays(x.dueDate, ISSUE_ESCALATE_DAYS) <= today && (await once(t, `issue-escalated.${x.id}.${x.dueDate}`))) {
-        n++; await t.audit("issue.escalated", `${x.id}: ${x.sev}, ${ISSUE_ESCALATE_DAYS} days past due ${x.dueDate}; raiser and admins told`, "Issue", true);
+      if (escalate.has(x)) {
+        n++; await stamp(t, escalated(x)); await t.audit("issue.escalated", `${x.id}: ${x.sev}, ${ISSUE_ESCALATE_DAYS} days past due ${x.dueDate}; raiser and admins told`, "Issue", true);
         for (const id of new Set([x.createdById, ...admins])) if (id && id !== x.ownerId && active.has(id)) await t.notify(id, `Escalated: issue ${x.id} (${x.sev}) is ${ISSUE_ESCALATE_DAYS} days past its due date ${x.dueDate}. Owner: ${x.owner}.`);
       }
     }
@@ -232,43 +247,66 @@ export const CHECK_MS = 5_000;
 export async function runTick(d: Deps, only?: string[], clock: () => number = Date.now): Promise<TickResult> {
   const start = clock(); const time = () => start + RUN_MS - clock();
   const at = d.now(); const isDue = (j: Job) => (only ? only.includes(j.id) && j.ready : dueAt(j, at));
-  let place: RunPlace = { after: {}, daily: [] }; let lost = false; // a place that cannot be read: every job for every company (each is idempotent)
-  try { place = placeOf((await d.plat.lastRuns()).last); } catch (e) { lost = true; logFailure("cron/tick (place)", e); }
-  const owed = new Set(place.daily);
+  let last: SchedulerRun | null = null; let lost = false; // a place that cannot be read: every job for every company (each is idempotent)
+  try { last = (await d.plat.lastRuns()).last; } catch (e) { lost = true; logFailure("cron/tick (place)", e); }
+  const place = placeOf(last); const owed = new Set(place.daily); const stopped = stoppedRun(last, at);
   const due = JOBS.filter((j) => isDue(j) || (!only && j.ready && (lost || (j.all ? j.id in place.after : owed.size > 0))));
   const out: TickResult = { at, companies: 0, jobs: Object.fromEntries(due.map((j) => [j.id, { done: 0, failed: 0 }])) };
-  const next: RunPlace = { after: {}, daily: [] }; const left = new Set<string>();
-  const every = async (j: Job, turns: Turns) => {
+  const perCompany = due.filter((x) => x.company); const daily = due.some((j) => j.cadence === "daily" && isDue(j)) || !!stopped?.daily;
+  const owesDaily = (id: string) => lost || owed.has(id) || perCompany.some((j) => j.cadence === "daily" && isDue(j));
+  let tenants: string[] | null = null;
+  if (perCompany.length) {
+    try { tenants = await d.plat.schedulerTenants(); } // without the list no company's job can run: each one failed, and the run is still recorded and told
+    catch (e) { for (const j of perCompany) out.jobs[j.id].failed++; logFailure("cron/tick (companies)", e); }
+  }
+  // where the next run goes on: everything still to do at first, less with each job and company that finishes
+  const next: Required<RunPlace> = { after: { ...place.after, ...Object.fromEntries(due.filter((j) => j.all).map((j) => [j.id, place.after[j.id] ?? ""])) }, daily: tenants ? tenants.filter(owesDaily) : place.daily, stuck: { ...place.stuck } };
+  if (stopped?.company) next.stuck[stopped.company] = stopped.job ?? "";
+  // the last completed run stays as it is while this one is under way (without `daily`, which would write over the last daily one)
+  const { started: _before, daily: _was, ...prior } = last ?? { at: 0, finishedAt: 0, companies: 0, jobs: {} } as SchedulerRun; void _before; void _was;
+  let asked = 0, saved = 0; let saving = Promise.resolve(); let under: Pick<RunStarted, "company" | "job"> = {};
+  /** Saves that this run is under way, and at what; one write at a time, and one for all that were asked for meanwhile. Never fails the run. */
+  const save = (now: Pick<RunStarted, "company" | "job"> = {}): Promise<void> => {
+    const mine = ++asked; under = now;
+    return (saving = saving.then(async () => {
+      if (saved >= mine) return; saved = asked;
+      try { await d.plat.recordRun({ ...prior, started: { at, ...(daily ? { daily } : {}), place: next, ...under } }); } catch (e) { logFailure("cron/tick (place)", e); }
+    }));
+  };
+  await save();
+  if (stopped) await tellStopped(d, stopped, at).catch((e) => logFailure("cron/tick (alert)", e));
+  const left = new Set<string>();
+  const every = async (j: Job, ms: () => number) => {
+    const turns = new Turns(ms, place.after[j.id], (id) => { next.after[j.id] = id; void save({ job: j.id }); });
+    await save({ job: j.id });
     try {
-      out.jobs[j.id] = await j.all!(d, turns);
+      out.jobs[j.id] = await j.all!(d, turns); delete next.after[j.id];
       if (turns.left.length) { out.jobs[j.id].left = turns.left.length; next.after[j.id] = turns.place; for (const id of turns.left) left.add(id); }
       else if (j.last && out.jobs[j.id].left) next.after[j.id] = ""; // owed; it keeps its own place
-    } catch (e) { out.jobs[j.id].failed++; if (j.id in place.after) next.after[j.id] = place.after[j.id]; logFailure(`cron/tick (${j.id})`, e); }
+    } catch (e) { out.jobs[j.id].failed++; if (j.id in place.after) next.after[j.id] = place.after[j.id]; else delete next.after[j.id]; logFailure(`cron/tick (${j.id})`, e); }
   };
+  const isLast = (j: Job) => j.id === stopped?.job; // it was under way when a run was stopped: after everything else, so it holds nothing up
   // each gets an equal share of what is left of the third, so one that always uses its share up never starves the next
-  const own = due.filter((x) => x.all && !x.last);
+  const own = due.filter((x) => x.all && !x.last && !isLast(x));
   for (const [i, j] of own.entries()) {
     const now = time(); const share = Math.max(0, now - (RUN_MS * 2) / 3) / Math.max(1, own.slice(i).filter((x) => !x.noShare).length);
-    await every(j, new Turns(() => time() - now + share, place.after[j.id]));
+    await every(j, () => time() - now + share);
   }
-  const checks = due.filter((x) => x.last); const isOwed = (j: Job) => j.id in place.after;
-  for (const j of checks.filter(isOwed)) await every(j, new Turns(time));
+  const checks = due.filter((x) => x.last); const isOwed = (j: Job) => j.id in place.after && !isLast(j);
+  for (const j of checks.filter(isOwed)) await every(j, time);
   const kept = checks.every(isOwed) ? 0 : CHECK_MS;
-  const perCompany = due.filter((x) => x.company);
-  if (perCompany.length) {
-    let tenants: string[] | null = null;
-    try { tenants = await d.plat.schedulerTenants(); } // without the list no company's job can run: each one failed, and the run is still recorded and told
-    catch (e) { for (const j of perCompany) out.jobs[j.id].failed++; Object.assign(next, { after: { ...place.after, ...next.after }, daily: place.daily }); logFailure("cron/tick (companies)", e); }
-    const turns = new Turns(() => time() - kept, place.after[COMPANIES]);
-    if (tenants) {
-      out.companies = tenants.length; await companiesJobs(d, out, perCompany, turns, tenants, (j, id) => isDue(j) || lost || owed.has(id));
-      if (turns.left.length) {
-        next.after[COMPANIES] = turns.place; for (const id of turns.left) left.add(id);
-        next.daily = turns.left.filter((id) => lost || owed.has(id) || perCompany.some((j) => j.cadence === "daily" && isDue(j)));
-      }
-    }
+  if (tenants) {
+    const turns = new Turns(() => time() - kept, place.after[COMPANIES]); let before = "";
+    const started = async (id: string, job?: string) => { // the next run starts after this company, and comes back to it: it still owes what it did
+      if (before && before !== id) { next.daily = next.daily.filter((x) => x !== before); delete next.stuck[before]; }
+      before = id; next.after[COMPANIES] = id; await save({ company: id, ...(job ? { job } : {}) });
+    };
+    out.companies = tenants.length; await companiesJobs(d, out, perCompany, turns, tenants, (j, id) => isDue(j) || lost || owed.has(id), started, { ...next.stuck });
+    next.daily = turns.left.filter(owesDaily); next.stuck = Object.fromEntries(Object.entries(next.stuck).filter(([id]) => turns.left.includes(id)));
+    if (turns.left.length) { next.after[COMPANIES] = turns.place; for (const id of turns.left) left.add(id); } else delete next.after[COMPANIES];
   }
-  for (const j of checks.filter((x) => !isOwed(x))) await every(j, new Turns(time));
+  for (const j of checks.filter((x) => !isOwed(x))) await every(j, time);
+  for (const j of due.filter((x) => x.all && !x.last && isLast(x))) { if (time() > 0) await every(j, time); else out.jobs[j.id].left = 1; } // no time: still owed (`next`)
   if (left.size) out.left = left.size;
   const cut = out.left ? `; no time for ${out.left} compan${out.left === 1 ? "y" : "ies"}, the next run starts there` : "";
   const summary = Object.entries(out.jobs).map(([k, v]) => `${k} ${v.done}${v.failed ? ` (${v.failed} failed)` : ""}${v.left ? ` (${v.left} left to the next run)` : ""}`).join("; ");
@@ -277,34 +315,51 @@ export async function runTick(d: Deps, only?: string[], clock: () => number = Da
     for (const [k, v] of Object.entries(out.jobs)) if (v.failed) await d.plat.jobLog("system.job.failed", `${isoHour(at)}: ${k}: ${v.failed} failure${v.failed === 1 ? "" : "s"}`, at);
     if (out.left) await d.plat.jobLog("system.job.failed", `${isoHour(at)}: ran out of time${cut}`, at);
   } catch (e) { logFailure("cron/tick (log)", e); }
-  try { await d.plat.recordRun({ ...out, finishedAt: d.now(), daily: due.some((j) => j.cadence === "daily" && isDue(j)), ...(Object.keys(next.after).length ? { place: next } : {}) }); } catch (e) { logFailure("cron/tick (record)", e); }
+  await saving; const { stuck, ...rest } = next;
+  try { await d.plat.recordRun({ ...out, finishedAt: d.now(), daily, ...(stopped ? { stopped: stopped.at } : {}), ...(Object.keys(next.after).length ? { place: { ...rest, ...(Object.keys(stuck).length ? { stuck } : {}) } } : {}) }); } catch (e) { logFailure("cron/tick (record)", e); }
   await tellFailed(d, out).catch((e) => logFailure("cron/tick (alert)", e)); // never fails the run
   return out;
 }
 /** The companies' jobs, one company at a time. Out of time between two jobs, the company is not finished: its jobs run again (each is
- *  idempotent) when the next run starts with it. `runs`: whether a job runs for this company now. */
-async function companiesJobs(d: Deps, out: TickResult, perCompany: Job[], turns: Turns, tenants: string[], runs: (j: Job, tenantId: string) => boolean): Promise<void> {
+ *  idempotent) when the next run starts with it. `runs`: whether a job runs for this company now. `started`: saves that this company
+ *  starts. `stuck`: the companies a stopped run was at: each of their jobs is saved too, and the one known to have been under way runs last. */
+async function companiesJobs(d: Deps, out: TickResult, perCompany: Job[], turns: Turns, tenants: string[], runs: (j: Job, tenantId: string) => boolean,
+  started: (tenantId: string, job?: string) => Promise<void>, stuck: Record<string, string>): Promise<void> {
+  const noMail = !mailConfigured(d);
   for (const tenantId of turns.of(tenants)) {
-    const jobs = perCompany.filter((j) => runs(j, tenantId)); if (!jobs.length) continue;
+    let jobs = perCompany.filter((j) => runs(j, tenantId)); if (!jobs.length) continue;
+    const was = tenantId in stuck; const k = was ? jobs.findIndex((j) => j.id === stuck[tenantId]) : -1; if (k >= 0) jobs = [...jobs.slice(k + 1), ...jobs.slice(0, k + 1)];
+    await started(tenantId);
     const sys: Actor = { id: "", name: "System", role: "system", tenantId, ip: "system" };
     let c: JobCtx;
     try { // read before any unit of work (connGuard.ts)
       const g = await d.dir.governanceOf(tenantId, ""); const company = (await d.dir.joinPolicy(tenantId)).company;
       const rows = await d.dir.members(tenantId, "", "Active"); const tier = g.platform.tier;
       const off = jobs.some((j) => j.id === "suspended-members") ? await d.dir.members(tenantId, "", "Suspended") : [];
-      c = { tenantId, company, after: [], mails: [], suspended: off.map((m) => ({ id: m.userId, name: m.person, since: m.decidedAt ?? m.since })), settings: effectiveAll(g.platform, g.company), tier,
+      c = { tenantId, company, after: [], mails: [], noMail, suspended: off.map((m) => ({ id: m.userId, name: m.person, since: m.decidedAt ?? m.since })), settings: effectiveAll(g.platform, g.company), tier,
         duties: new Map(rows.map((m) => [m.userId, dutiesOf(m.role, m.duties ?? [], tier).effective])),
         members: rows.map((m) => ({ id: m.userId, name: m.person, role: m.role, email: m.email, since: m.since, decidedAt: m.decidedAt, lastActive: m.lastActive, manager: m.manager ?? null })) };
     } catch (e) { for (const j of jobs) out.jobs[j.id].failed++; logFailure("cron/tick (company)", e); continue; }
     for (const [i, j] of jobs.entries()) {
       if (i && turns.time() <= 0) return;
-      const jc: JobCtx = { ...c, after: [], mails: [] };
-      try { out.jobs[j.id].done += await d.ws.tx(sys, d.now(), (t) => { jc.after.length = 0; jc.mails.length = 0; return j.company!(t, jc); }); }
-      catch (e) { if (e instanceof WsConflict) continue; out.jobs[j.id].failed++; logFailure(`cron/tick (${j.id})`, e); continue; } // a conflict waits for the next tick
-      for (const f of jc.after) { try { await f(d); } catch (e) { out.jobs[j.id].failed++; logFailure(`cron/tick (${j.id}, after)`, e); } } // committed: ending a membership
-      const ms = mailMs(turns.time()); out.jobs[j.id].failed += await sendWithin(jc.mails.map((f) => () => f(d, ms)), ms, (e) => logFailure(`cron/tick (${j.id}, emails)`, e));
+      if (was) await started(tenantId, j.id);
+      for (let more = true; more;) {
+        const jc: JobCtx = { ...c, after: [], mails: [], settle: [] };
+        try { out.jobs[j.id].done += await d.ws.tx(sys, d.now(), (t) => { jc.after.length = 0; jc.mails.length = 0; jc.more = false; return j.company!(t, jc); }); }
+        catch (e) { if (e instanceof WsConflict) break; out.jobs[j.id].failed++; logFailure(`cron/tick (${j.id})`, e); break; } // a conflict waits for the next tick
+        for (const f of jc.after) { try { await f(d); } catch (e) { out.jobs[j.id].failed++; logFailure(`cron/tick (${j.id}, after)`, e); } } // committed: ending a membership
+        const ms = mailMs(turns.time()); out.jobs[j.id].failed += await sendWithin(jc.mails.map((f) => () => f(d, ms)), ms, (e) => logFailure(`cron/tick (${j.id}, emails)`, e), (i) => jc.mails[i].held?.());
+        await settleMails(d, sys, [...jc.settle!]).catch((e) => { out.jobs[j.id].failed++; logFailure(`cron/tick (${j.id}, emails sent)`, e); });
+        more = !!jc.more; if (more && turns.time() <= 0) return; // the rest: when the next run comes to this company
+      }
     }
   }
+}
+/** Records how a job's emails ended (expiryJobs.ts mail), in one unit of work; a record changed meanwhile: once more. */
+async function settleMails(d: Deps, sys: Actor, settle: ((t: WsTx) => Promise<void>)[], again = true): Promise<void> {
+  if (!settle.length) return;
+  try { await d.ws.tx(sys, d.now(), async (t) => { for (const f of settle) await f(t); }); }
+  catch (e) { if (again && e instanceof WsConflict) return settleMails(d, sys, settle, false); throw e; }
 }
 const jobName = (id: string) => JOBS.find((j) => j.id === id)?.name ?? id;
 const failedOf = (jobs: Record<string, JobCount>) => failedJobs(jobs).map(([id, v]) => ({ name: jobName(id), failed: v.failed }));
@@ -316,13 +371,22 @@ const TELL_MS = 8_000;
  *  person's failure never stops the rest. */
 async function tellFailed(d: Deps, run: TickResult): Promise<void> {
   const jobs = failedOf(run.jobs); const left = run.left ?? 0; if (!jobs.length && !left) return;
-  const when = `${new Date(run.at).toISOString().slice(0, 16).replace("T", " ")} UTC`;
   const what = [...(left ? [`ran out of time before ${left} compan${left === 1 ? "y" : "ies"} (the next run starts there)`] : []),
     ...(jobs.length ? [`had ${jobs.length} failed job${jobs.length === 1 ? "" : "s"}: ${jobs.slice(0, NOTICE_JOBS).map((j) => `${j.name} (${j.failed})`).join(", ")}${jobs.length > NOTICE_JOBS ? ` and ${jobs.length - NOTICE_JOBS} more` : ""}`] : [])].join(" and ");
+  await tellSupers(d, `The scheduled run of ${minute(run.at)} ${what}.`, { t: "jobs-failed", run: minute(run.at), jobs, ...(left ? { left } : {}), link: `${d.site.origin}/admin/security` });
+}
+const minute = (at: number) => `${new Date(at).toISOString().slice(0, 16).replace("T", " ")} UTC`;
+/** A run that was killed is in the platform's log and told when the next one starts, so also when that one is killed too. */
+async function tellStopped(d: Deps, was: RunStarted, at: number): Promise<void> {
+  const during = was.job ? ` during ${jobName(was.job)}` : "";
+  await d.plat.jobLog("system.job.failed", `${isoHour(at)}: the run of ${minute(was.at)} was stopped before it finished${during}`, at).catch((e) => logFailure("cron/tick (log)", e));
+  await tellSupers(d, `The scheduled run of ${minute(was.at)} was stopped before it finished${during}. The next run goes on with what it left.`, { t: "jobs-failed", run: minute(was.at), jobs: [], stopped: true, link: `${d.site.origin}/admin/security` });
+}
+async function tellSupers(d: Deps, text: string, m: Template): Promise<void> {
   await sendWithin((await d.plat.superAdmins("")).map((id) => async () => {
     const p = await d.store.profileById(id); if (p?.status !== "Active") return;
-    await d.store.insertNotice({ id: randomUUID().replace(/-/g, "").slice(0, 12), userId: id, at: d.now(), link: "/admin/security", text: `The scheduled run of ${when} ${what}.`.slice(0, 300) }).catch((e) => logFailure("cron/tick (alert notice)", e));
-    await sendMail(d, p.email, { t: "jobs-failed", run: when, jobs, ...(left ? { left } : {}), link: `${d.site.origin}/admin/security` }, { tenantId: null, actor: "System", ip: "system" });
+    await d.store.insertNotice({ id: randomUUID().replace(/-/g, "").slice(0, 12), userId: id, at: d.now(), link: "/admin/security", text: text.slice(0, 300) }).catch((e) => logFailure("cron/tick (alert notice)", e));
+    await sendMail(d, p.email, m, { tenantId: null, actor: "System", ip: "system" });
   }), TELL_MS, (e) => logFailure("cron/tick (alert)", e));
 }
 
@@ -336,9 +400,10 @@ export async function jobsReady(d: Deps) {
  *  failed jobs of both (a job in both: as in the last run), and what a run or a job left when its time was up (BP-032). */
 export async function jobsView(d: Deps) {
   const runs = await d.plat.lastRuns(); const { last, daily } = runs; const companies = last?.left || daily?.left;
-  return { status: runResult(runs, d.now()), finishedAt: last?.finishedAt ?? null, dailyAt: daily?.finishedAt ?? null, companies: last?.companies ?? 0, ran: Object.keys(last?.jobs ?? {}).length,
+  const stopped = stoppedRun(last, d.now()) !== null || [daily, last].some((r) => r?.stopped !== undefined);
+  return { status: runResult(runs, d.now()), finishedAt: last?.finishedAt || null, dailyAt: daily?.finishedAt ?? null, companies: last?.companies ?? 0, ran: Object.keys(last?.jobs ?? {}).length,
     left: [...(companies ? [{ name: "Companies", left: companies }] : []), ...Object.entries(daily?.jobs ?? {}).flatMap(([id, v]) => (v.left ? [{ name: jobName(id), left: v.left }] : []))],
-    failed: failedOf({ ...Object.fromEntries(failedJobs(daily?.jobs ?? {})), ...Object.fromEntries(failedJobs(last?.jobs ?? {})) }) };
+    failed: [...(stopped ? [{ name: "A run was stopped before it finished", failed: 1 }] : []), ...failedOf({ ...Object.fromEntries(failedJobs(daily?.jobs ?? {})), ...Object.fromEntries(failedJobs(last?.jobs ?? {})) })] };
 }
 const isoHour = (at: number) => new Date(at).toISOString().slice(0, 13) + ":00Z";
 

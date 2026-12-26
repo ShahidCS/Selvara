@@ -180,7 +180,7 @@ export function changeMemberRole(personId: string, role: string) {
 
 /* ---------- BP-028: suspending a member and giving their access back (lib/suspension.ts, as the server) ---------- */
 export function suspendMember(id: string, reason: string) {
-  return viaApi<{ status: string }>(() => {
+  return viaApi<{ status: string; warning?: string }>(() => {
     settle(); assertRole("suspend a member", "admin");
     const p = DATA.people.find((x) => x.id === id && !x.contractor); if (!p) throw new SodError("Person not found.");
     const why = suspendBlock({ self: isSamePerson(getActor().name, p.name), status: p.suspended ? "Suspended" : "Active", owner: demoDesignation(p) === "owner", lastAdmin: memberRole(p) === ADMIN_ROLE && adminCount() <= 1, reason });
@@ -188,7 +188,7 @@ export function suspendMember(id: string, reason: string) {
     p.suspended = { at: Date.now(), reason: clampText(reason, 300) }; endDelegationsOf(p.name);
     wsLog("member.suspended", `${p.name}; reason: ${p.suspended.reason}`, "Access"); bumpData();
     return { status: "Suspended" };
-  }, () => post<{ status: string }>(`/ws/members/${encodeURIComponent(id)}/suspend`, { reason }));
+  }, () => post<{ status: string; warning?: string }>(`/ws/members/${encodeURIComponent(id)}/suspend`, { reason }));
 }
 export function resumeMember(id: string, reason: string) {
   return viaApi<{ pending: boolean }>(() => {

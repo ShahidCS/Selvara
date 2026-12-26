@@ -219,6 +219,16 @@ describe("an overdue Pass stops counting after 14 days (BP-004)", () => {
     await runTick(d, ["control-test-due"]); expect(await left()).toEqual(["TST-1000"]);
     await runTick(d, ["control-test-due"]); expect(await left()).toEqual([]);
   });
+  it("tells the owner of several such tests once, for them all", async () => {
+    const { casey } = await team(); const sys = { id: "", name: "System", role: "system" as const, tenantId: ACME, ip: "system" };
+    await d.ws.tx(sys, clock, async (t) => {
+      await t.insert("control", "SYN-1", { id: "SYN-1", title: "Synthetic control", status: "Pass", ownerId: casey.id, owner: "Casey" });
+      for (let i = 0; i < 7; i++) await t.insert("test", `TST-${1000 + i}`, { id: `TST-${1000 + i}`, name: "Old check", controls: ["SYN-1"], cadence: "Monthly", result: "Pass", nextDue: "2026-12-01" });
+    });
+    await runTick(d, ["control-test-due"]); await runTick(d, ["control-test-due"]);
+    expect(told(casey.id).filter((x) => x.includes("no longer count"))).toEqual(["The Pass on 7 of your tests no longer counts: TST-1000, TST-1001, TST-1002, TST-1003, TST-1004 and 2 more. They were due more than 14 days ago. Have someone other than you record their results."]);
+    expect(log("test.result.lapsed")).toHaveLength(7);
+  });
   it("the overdue notice says when; the Pass falls on day 15, the control follows, and a new result restores it", async () => {
     const { jordan, casey, ana, test, ev, all } = await monthly("Pass");
     await later(38, all); await runTick(d, ["control-test-due"]); // 7 days late

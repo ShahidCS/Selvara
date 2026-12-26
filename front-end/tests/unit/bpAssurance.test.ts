@@ -114,6 +114,17 @@ describe("BP-013: an auditor sees accepted evidence only", () => {
     await ok(accept(casey, ev, { unscannedAck: true })); expect((await get<{ evidence: Ev[] }>(mo, "data/evidence")).evidence.map((x) => [x.name, x.ver]).sort()).toEqual([["Access review", 1], ["Board minutes", 3]]);
     await refused(upload(jordan, ev, "late.pdf").then(() => ({ status: 200, body: {} }), () => post(jordan, `evidence/${ev}/versions`, { note: "Again" })), 409, lock);
   });
+  it("evidence of a request that is closed, left without a file while frozen and never kept as accepted, can get its file again; one still open cannot", async () => {
+    const { jordan, casey, mo } = await team(); const aud = await engagement(jordan, mo); const ev = await evidence(jordan, "Board minutes"); shareAsBefore(ws, aud, ev);
+    const sys = { id: "", name: "System", role: "system", tenantId: ACME, ip: "" };
+    const request = (status: string) => d.ws.tx(sys, clock, async (t) => {
+      const e = (await t.get<Record<string, unknown>>("evidence", ev))!; await t.update("evidence", ev, { ...e.data, requestIds: ["ER-90"] }, e.version);
+      const x = await t.get<Record<string, unknown>>("evidence-request", "ER-90"); const next = { id: "ER-90", status, evidenceIds: [ev] }; if (x) await t.update("evidence-request", "ER-90", next, x.version); else await t.insert("evidence-request", "ER-90", next);
+    });
+    await ok(post(jordan, `audits/${aud}/populations/freeze`)); const add = () => post(jordan, `evidence/${ev}/versions`, { note: "Signed copy" });
+    for (const s of ["Open", "Overdue", "Rejected", "Submitted"]) { await request(s); await refused(add(), 409, /is locked: populations are frozen/); }
+    await request("Accepted"); await ok(add()); await upload(jordan, ev, "minutes.pdf"); await ok(accept(casey, ev, { unscannedAck: true }));
+  });
   it("nothing tells the auditor that a newer version waits: not the record's stamps, a test's note or the history", async () => {
     const { jordan, casey, owen, mo } = await team(); const aud = await engagement(jordan, mo); const ev = await evidence(jordan, "Access review", ["GOV-1", "GOV-2"]); giveFile(ws, ev);
     await ok(post(jordan, `evidence/${ev}/reviewer`, { reviewerId: casey.id })); await ok(accept(casey, ev));

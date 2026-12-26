@@ -152,7 +152,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 - Account erasure: four-eyes between two elevated super admins; never the requester, never the person erased, nobody asks for their own erasure; the person must have left every company (no active or suspended membership) and not be platform staff. Cancelling and completing are single elevated super admin steps; completing is refused by the database itself unless the erasure is scheduled, approved by a super admin other than the requester, and that approval is at least 14 days old (erase_person_block, migration 0018), and while the person is still an active or suspended member of a company (0015, 0049).
 - Retention deletion on: four-eyes between elevated super admins, refused in the first 30 days; the database itself checks that a second person voted (retention_deletion_block) before deleting; off is immediate by one elevated super admin.
 - The purge job is not a person: only the scheduled caller with CRON_SECRET; it skips legal holds and never deletes audit entries.
-- Recording the repair of a broken audit chain (platform-audit-chain-clear, BP-032): four-eyes between two elevated super admins, never the requester. It changes no audit entry; until it is approved the job fails on every run, even if the chain verifies again. Two people by owner decision of 2026-12-26; draft for compliance review.
+- Recording the repair of a broken audit chain (platform-audit-chain-clear, BP-032): four-eyes between two elevated super admins, never the requester. It changes no audit entry; until it is approved the job fails on every run, even if the chain verifies again. For a repaired chain only: one that still has the altered or missing entry is recorded as broken again by the next daily run. Two people by owner decision of 2026-12-26; draft for compliance review.
 
 ## 7. Delete and retention
 
@@ -164,7 +164,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 
 | Trigger | Who receives it | Channel |
 |---|---|---|
-| A scheduled run had a failed job, or no time for every company | every active Platform Super Admin: job names and counts only, never a company or a record (BP-011) | email and in-app |
+| A scheduled run had a failed job, no time for every company, or was stopped before it finished (told when the next run starts) | every active Platform Super Admin: job names and counts only, never a company or a record (BP-011) | email and in-app |
 | Address blocked or lifted | nobody is notified by the server; staff see the list and the platform log (auth.ip.blocked / auth.ip.unblocked) | none |
 | Erasure approved / completed | the person is not notified by the server; affected companies get privacy.erasure.completed in their log | in-app (audit log) |
 | Purge deletion switch-on requested | none (listed under Requests) | none |

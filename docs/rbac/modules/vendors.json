@@ -235,7 +235,7 @@
     },
     {
       "trigger": "A vendor's reassessment is due, then late (BP-025)",
-      "recipients": "company admins and the vendor's requester: before and on the day, weekly from 7 days late, and as an escalation to all company admins from 14 days; not for a blocked vendor",
+      "recipients": "company admins and the vendor's requester: before and on the day, weekly from 7 days late, and as an escalation to all company admins from 14 days; not for a blocked vendor; one notice of a kind for several vendors",
       "channel": "in-app (also a My Work task)"
     },
     {

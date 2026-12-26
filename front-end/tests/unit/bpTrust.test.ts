@@ -248,6 +248,21 @@ describe("BP-035: a new NDA version needs a second person", () => {
     const s = await raw(async (t) => (await t.get<Settings>("trust-settings", "settings"))!.data); expect(s.ndaNext).toBeUndefined(); expect(s.nda!.map((x) => x.version)).toEqual([1]); expect(s.ndaTell).toBeUndefined();
     expect(mails("ana@customer.example", /new version/)).toHaveLength(1); expect(log("trust.nda.version.published").at(-1)!.target).toContain(`started on ${starts}`);
   });
+  it("a scheduled version whose number was taken meanwhile gets the next one, and an acceptance of the other text does not count for it", async () => {
+    const { newNda, admin, visit, dl, accept, approve } = await customers(); const starts = iso(clock + 3 * DAY); await newNda({ starts, again: false }); await approve("trust.nda");
+    // after a rollback, a server from before BP-035 publishes other wording under the same number and leaves the scheduled one in place
+    await raw(async (t) => { const r = (await t.get<Settings>("trust-settings", "settings"))!; r.data.nda = [{ version: 1, text: TERMS2, sha256: "b".repeat(64), at: iso(clock), atMs: clock, by: "Jordan Avery", byId: "x" }]; await t.update("trust-settings", r.id, r.data, r.version); });
+    const ana = await visit("ana@customer.example"); expect(await accept(ana, 1)).toBe(200); expect(await dl(ana)).toBe(200); expect((await admin()).nda).toMatchObject({ version: 1, next: { version: 2, again: true } });
+    clock = Date.parse(`${starts}T00:00:00Z`) + 1000; const c = await visit("ana@customer.example"); expect(await dl(c)).toBe(403); // by the time alone, before the job records it
+    await runTick(d, ["trust-grant-expiry"]); const s = await raw(async (t) => (await t.get<Settings>("trust-settings", "settings"))!.data); expect(s.ndaNext).toBeUndefined(); expect(s.nda!.map((x) => [x.version, x.text])).toEqual([[1, TERMS2], [2, TERMS]]);
+    expect(log("trust.nda.version.published").at(-1)!.target).toContain("approved as version 1, a number another version has taken since"); expect(mails("ana@customer.example", /new version/)).toHaveLength(1);
+    expect(await dl(c)).toBe(403); expect(await accept(c, 1)).toBe(409); expect(await accept(c, 2)).toBe(200); expect(await dl(c)).toBe(200);
+  });
+  it("two texts already stored under one number: only an acceptance of the wording in force counts", () => {
+    const v = { version: 4, text: "x", at: "", atMs: 0, by: "", byId: "" }; const cur = ndaCurrent({ nda: [{ ...v, sha256: "a" }, { ...v, sha256: "b" }] }, clock);
+    const p = (sha256?: string) => ({ key: "k", email: "e", nda: { at: iso(clock), by: "e", version: 4, until: clock + DAY, ...(sha256 ? { sha256 } : {}) } });
+    expect(ndaState(p("a"), cur, clock)).toBe("new-version"); expect(ndaState(p("b"), cur, clock)).toBe("accepted");
+  });
   it("an approved version that has not started is withdrawn with a reason: the wording and every acceptance stay", async () => {
     const { newNda, admin, approve, jordan, casey, val, visit, dl } = await customers(); const starts = iso(clock + 3 * DAY);
     const drop = (b: object, c = jordan.c) => call("POST", "ws/trust/nda-terms/scheduled/withdraw", { reason: "Legal keeps the current wording", ...b }, c);

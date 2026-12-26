@@ -109,6 +109,7 @@ const SMAP = { idHash: "id_hash", userId: "user_id", device: "device", ip: "ip",
 /** Unwraps a database result; a failure carries the table and Supabase's code and status (see errors.ts). */
 const check = <X,>(r: { data: X; error: unknown; status?: number }, table = "?"): X => { if (r.error) throw upstream(`db.${table}`, r.error, r.status); return r.data; };
 
+const noticeRow = (n: NoticeRow) => ({ id: n.id, user_id: n.userId, at_ms: n.at, text: n.text, ...(n.tenantId ? { tenant_id: n.tenantId } : {}), ...(n.link ? { link: n.link } : {}) });
 export class SupabaseStore implements Store {
   private db: SupabaseClient;
   constructor(env: SupabaseEnv, private now: () => number = Date.now) { this.db = createClient(env.url, env.serviceKey, OPTS); }
@@ -137,7 +138,8 @@ export class SupabaseStore implements Store {
   async revokeSsoSessions(connection: string, why: string, at: number) {
     return (check(await this.db.from("sessions").update({ revoked_ms: at, revoked_why: why }).eq("sso_connection", connection).is("revoked_ms", null).select("id_hash"), "sessions") ?? []).length;
   }
-  async insertNotice(n: NoticeRow) { check(await this.db.from("notices").insert({ id: n.id, user_id: n.userId, at_ms: n.at, text: n.text, ...(n.tenantId ? { tenant_id: n.tenantId } : {}), ...(n.link ? { link: n.link } : {}) }), "notices"); }
+  async insertNotice(n: NoticeRow) { check(await this.db.from("notices").insert(noticeRow(n)), "notices"); }
+  async insertNotices(ns: readonly NoticeRow[]) { if (ns.length) check(await this.db.from("notices").insert(ns.map((n) => ({ tenant_id: null, link: null, ...noticeRow(n) }))), "notices"); } // the same columns in every row
   /* Phase 4a (0027): the feed. The company comes from the session (a uuid, checked again before it is put in a filter); a notice id from the
      request only ever matches the person's own rows. */
   private scopeFilter(tenantId: string | null): string | null {

@@ -211,7 +211,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | A questionnaire is sent to a Vendor-role member, or reopened for clarification | that member | in-app |
 | A questionnaire is sent by email, a new link is sent, or a clarification is asked (portal) | the vendor contact's work email | email |
 | The vendor submits a questionnaire or a clarification | the admin or owner who sent it | in-app |
-| A vendor's reassessment is due, then late (BP-025) | company admins and the vendor's requester: before and on the day, weekly from 7 days late, and as an escalation to all company admins from 14 days; not for a blocked vendor | in-app (also a My Work task) |
+| A vendor's reassessment is due, then late (BP-025) | company admins and the vendor's requester: before and on the day, weekly from 7 days late, and as an escalation to all company admins from 14 days; not for a blocked vendor; one notice of a kind for several vendors | in-app (also a My Work task) |
 | An open questionnaire sent to a Vendor-role member is cancelled, or given to another member | the member contact (cancelled); the new contact and the earlier one (another contact) | in-app |
 | An open questionnaire sent by email is given another address | the new address (a new link) | email |
 | The answer date of an emailed questionnaire has passed without a submission (BP-025) | the vendor contact, once, from the day after the date and up to 30 days late; not for a blocked vendor | email |

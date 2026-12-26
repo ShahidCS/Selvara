@@ -27,6 +27,7 @@ import { billingAccountOf, ssoEntitled } from "../entitlement";
 import { logFailure } from "../errors";
 import { sendMail } from "../mail";
 import { governanceIn, invalid, missing, ok, refuse, str, wsRoute, type WsHelpers } from "../ws/common";
+import { LEFT_SUSPENDED, type LeftSuspended } from "../ws/people";
 import { WsConflict, type Actor, type WsTx } from "../ws/store";
 import { seal, unseal } from "../ws/webhooks";
 import { BREAK_GLASS_MAX, endUncoveredSessions, enforceOf } from "./enforce";
@@ -187,7 +188,8 @@ async function joinAtFirstSignIn(d: Deps, r: Req, tenantId: string, conn: SsoCon
   const full = await seatRefusalAsCompany(d, tenantId, "member"); if (full) return { error: `${company} has no free seat for you. Ask a company admin.` }; // gap G4
   if (p) {
     const was = await d.dir.membership(tenantId, p.id);
-    if (was && was.status !== "Active") return { error: `A company admin of ${company} removed or suspended your membership. Ask them to add you again.` };
+    const left = was ? null : await d.ws.tx({ id: "", name: "Single sign-on", role: "system", tenantId, ip: r.ip }, d.now(), (t) => t.get<LeftSuspended>(LEFT_SUSPENDED, p!.id)); // the membership itself may be gone
+    if ((was && was.status !== "Active") || left?.data.stands) return { error: `A company admin of ${company} removed or suspended your membership. Ask them to add you again.` };
     if (p.status !== "Active") { await d.auth.setPassword(p.id, unknowable()); await d.auth.confirmUser(p.id); await d.store.updateProfile(p.id, { status: "Active", decidedBy: "Single sign-on", reason: "Joined at the first single sign-on" }); }
   } else {
     try { const uid = await d.auth.createUser(id.email, unknowable(), name); await d.auth.confirmUser(uid); await d.store.insertProfile({ id: uid, email: id.email, person: name, status: "Active", requestedAt: d.now(), decidedBy: "Single sign-on", reason: "Joined at the first single sign-on" }); }

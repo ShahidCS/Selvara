@@ -4,12 +4,14 @@ import { MemoryAuth, MemoryStore } from "@/server/memory";
 import { MemoryDirectory } from "@/server/directory";
 import { MemoryPlatform } from "@/server/platform";
 import { MemorySupport } from "@/server/support";
-import { MemoryWsStore, type Actor } from "@/server/ws/store";
+import { MemoryWsStore, type Actor, type WsTx } from "@/server/ws/store";
 import { MemoryFileStore } from "@/server/ws/files";
 import type { Deps } from "@/server/types";
 import { DAILY_HOUR_UTC, dueAt, ISSUE_ESCALATE_DAYS, JOBS, jobsView, runTick } from "@/server/scheduler";
 import { withSetting } from "@/lib/governance";
 import { RUN_MS, sendWithin, Turns } from "@/server/runTime";
+import { STAMP, UNIT_MAX } from "@/server/jobStamp";
+import { STOPPED_MS } from "@/lib/schedulerRun";
 import fs from "node:fs";
 import path from "node:path";
 
@@ -353,4 +355,66 @@ describe("approval reminders (job 21)", () => {
     clock += 5 * 3600_000; await runTick(d, ["approval-reminders"]);
     expect(told(lead)).toEqual([expect.stringContaining("Close ISS-9")]); expect(told(ids.admin2)).toHaveLength(0); expect(told(ids.member)).toHaveLength(0);
   });
+});
+
+describe("a run that was killed", () => {
+  const HOUR = 3600_000; const DANA = "55555555-5555-4555-8555-555555555555"; let all: string[] = []; let sent: { subject: string; text: string }[] = [];
+  const last = async () => (await d.plat.lastRuns()).last!; const health = async () => (await handle(d, { method: "GET", path: ["system", "jobs"], body: {}, ip: "203.0.113.9", cookies: {}, headers: {} })).body;
+  /** Runs until the run hangs (`hung`), as one the function's limit ended: nothing after that happens. */
+  const kill = async (hung: () => boolean) => { void runTick(d); await vi.waitFor(() => { if (!hung()) throw new Error("not yet"); }); };
+  /** This job hangs for this company; what ran is kept in `ran`. */
+  const hang = (id: string, tenant: string) => {
+    const x = { on: true, hung: 0, ran: [] as string[] };
+    for (const j of JOBS.filter((y) => y.company && y.ready)) { const real = j.company!; vi.spyOn(j, "company").mockImplementation(async (t, c) => { if (x.on && j.id === id && c.tenantId === tenant) { x.hung++; return new Promise(() => {}); } x.ran.push(`${c.tenantId} ${j.id}`); return real(t, c); }); }
+    return x;
+  };
+  beforeEach(async () => {
+    sent = []; d.mail = { provider: "resend", from: "no-reply@mail.example.test", async send(m) { sent.push(m); } };
+    await store.insertProfile({ id: DANA, email: "dana@platform.example.test", person: "Dana", status: "Active", requestedAt: clock }); dir.staff.set(DANA, "super");
+    for (const n of ["two", "three"]) dir.addCompany(`${n}-eu`, `Company ${n}`);
+    all = await d.plat.schedulerTenants(); all.sort(); vi.spyOn(console, "error").mockImplementation(() => {});
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  it("is failed for the monitor, told when the next run starts, and that run does the other companies first and comes back to the one it was at", async () => {
+    await tick(`Bearer ${CRON}`); expect(await health()).toEqual({ status: "ok" }); clock += DAY;
+    const x = hang("issue-sla", all[0]); await kill(() => x.hung === 1);
+    expect(await last()).toMatchObject({ finishedAt: T0, started: { at: T0 + DAY, daily: true, company: all[0], place: { after: { companies: all[0] }, daily: all } } });
+    expect(await health()).toEqual({ status: "ok" }); clock += STOPPED_MS; expect(await health()).toEqual({ status: "failed" }); // under way until it cannot be
+    expect((await jobsView(d)).failed).toContainEqual({ name: "A run was stopped before it finished", failed: 1 });
+    x.on = false; x.ran.length = 0; clock = T0 + DAY + HOUR; await runTick(d); // an hourly run: the daily jobs the killed one left
+    const order = x.ran.filter((r) => r.endsWith("issue-sla")).map((r) => r.split(" ")[0]); expect(order).toEqual([all[1], all[2], all[0]]);
+    expect(told(DANA)).toEqual(["The scheduled run of 2027-01-16 04:07 UTC was stopped before it finished. The next run goes on with what it left."]); expect(sent.map((m) => m.subject)).toEqual(["Selvara: the scheduled run was stopped"]);
+    expect(actions("system.job.failed").at(-1)!.target).toBe("2027-01-16T05:00Z: the run of 2027-01-16 04:07 UTC was stopped before it finished");
+    expect(await health()).toEqual({ status: "failed" }); expect(await last()).not.toHaveProperty("place"); expect(await last()).not.toHaveProperty("started");
+    clock = T0 + 2 * DAY; await runTick(d); expect(await health()).toEqual({ status: "ok" }); expect(told(DANA)).toHaveLength(1);
+    for (const id of all) expect(JSON.stringify([await jobsView(d), sent, told(DANA), actions("system.job.failed")])).not.toContain(id);
+  });
+  it("a job that stops every run keeps back neither the other companies, nor the audit chain check, nor its company's other jobs", async () => {
+    const x = hang("control-test-due", all[0]); let checks = 0; const due = d.plat.auditChainDue.bind(d.plat); d.plat.auditChainDue = async () => { checks++; return due(); };
+    for (let i = 1; i <= 3; i++) { await kill(() => x.hung === i); clock += DAY; }
+    for (const id of all) expect(x.ran).toContain(`${id} issue-sla`); // the job after it
+    expect(checks).toBeGreaterThan(0); expect((await last()).started).toMatchObject({ company: all[0], job: "control-test-due" });
+    x.on = false; await runTick(d); expect((await last()).place).toBeUndefined(); expect(told(DANA)).toHaveLength(3);
+  });
+  it("a job with its own list of companies that stops the run waits until the companies are done, and starts after the company it was at", async () => {
+    let hung = 0; let on = true; const seen: string[] = []; const domains = dir.domains.bind(dir); d.dir.domains = async (t, a) => { if (on) { hung++; return new Promise(() => {}); } seen.push(t); return domains(t, a); };
+    await kill(() => hung === 1); await vi.waitFor(async () => expect((await last()).started).toMatchObject({ job: "domain-recheck", place: { after: { "domain-recheck": all[0] }, daily: all } }));
+    clock += DAY; const x = hang("", ""); on = false; const at: number[] = []; const real = d.dir.domains; d.dir.domains = async (t, a) => { at.push(x.ran.length); return real(t, a); };
+    await runTick(d); expect(seen).toEqual([all[1], all[2], all[0]]); expect(at[0]).toBeGreaterThan(all.length); expect((await last()).place).toBeUndefined();
+  });
+});
+
+describe("policy acknowledgement reminders in parts (job 10)", () => {
+  it("commits UNIT_MAX at a time, stops between two when the time is up, reads the stamps together, and reminds nobody twice", async () => {
+    const team = Array.from({ length: UNIT_MAX }, (_, i) => `99999999-9999-4999-8999-${String(i).padStart(12, "0")}`);
+    for (const [i, id] of team.entries()) { await store.insertProfile({ id, email: `p${i}@acme.example.test`, person: `Person ${i}`, status: "Active", requestedAt: clock }); dir.addMember(ACME, id, "employee"); }
+    for (const id of ["POL-1", "POL-2"]) await put("policy", id, { id, name: "Synthetic policy", ownerId: ids.owner, review: "2028-01-01", versions: [{ ver: "1.0", status: "Published", publishedAt: iso(T0 - 10 * DAY) }] });
+    const JOB = "policy-acknowledgement"; const stamps = () => d.ws.tx(sys(), clock, (t) => t.count(STAMP)); let ms = 0; let gets = 0;
+    const tx = d.ws.tx.bind(d.ws); d.ws.tx = (async (a: Actor, now: number, work: (t: WsTx) => Promise<unknown>, o?: Parameters<typeof tx>[3]) => { const r = await tx(a, now, (t) => work({ ...t, get: async (k: string, id: string) => { if (k === STAMP) gets++; return t.get(k, id); } } as typeof t), o); ms += 50_000; return r; }) as typeof d.ws.tx;
+    expect((await runTick(d, [JOB], () => ms)).jobs[JOB].done).toBe(UNIT_MAX); expect(await stamps()).toBe(UNIT_MAX);
+    for (let i = 0; i < 3; i++) { ms = 0; await runTick(d, [JOB], () => ms); }
+    const each = team.map((id) => told(id).length); expect(new Set(each)).toEqual(new Set([2])); expect(gets).toBe(0);
+    expect(store.notices.length).toBe(await stamps());
+  }, 30_000);
 });

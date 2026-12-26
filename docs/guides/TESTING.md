@@ -1,11 +1,13 @@
 # Testing
 
-Two layers, both run in CI on every push and pull request.
+Three layers, all run in CI on every push and pull request. Exact tool versions: [STACK.md](../architecture/STACK.md).
 
 | Layer | Tool | Location | Needs a browser |
 | --- | --- | --- | --- |
-| Unit (pure logic and services, Node environment) | Vitest 5.1.0 | `tests/unit/*.test.ts` | No |
-| End to end (built app, real Chromium) | Playwright Test 1.65.1 | `e2e/*.spec.ts` | Yes |
+| Unit (pure logic and services, Node environment) | Vitest | `tests/unit/*.test.ts` | No |
+| Database (every migration on a real Postgres: company isolation, approvals, audit chain, retention) | Vitest | `tests/db/*.test.ts` | No |
+| End to end, demonstration (built app, real Chromium) | Playwright Test | `e2e/*.spec.ts` | Yes |
+| End to end, production screens (the real server code over in-memory stand-ins) | Playwright Test | `e2e/api/*.api.spec.ts` | Yes |
 
 All commands run from `front-end/`.
 
@@ -13,7 +15,9 @@ All commands run from `front-end/`.
 
 ```bash
 npm install
-npm test                 # unit tests (vitest run), about 2 seconds
+npm test                 # unit tests (vitest run)
+# database tests: a THROWAWAY database only, its schemas are dropped
+TEST_DATABASE_URL=postgres://postgres:<password>@localhost:5432/selvara_test npm run test:db
 npm run test:watch       # watch mode
 npm run typecheck        # tsc --noEmit
 npm run ci               # typecheck + unit tests + production build
@@ -43,7 +47,7 @@ Unit tests import the real modules through the `@/` alias (see `vitest.config.ts
 | File | Covers |
 | --- | --- |
 | `security.test.ts` | `safeHref`, `safeFileName`, `validateUpload`, `clampText`, `isEmail`, `isIsoDate`, `logSafeUrl`, and `isSafeWebhookUrl` (http, `javascript:`, localhost, 127/8, 169.254.169.254, 10/8, 172.16/12 edges, 192.168/16, CGNAT, IPv6 literals, decimal/hex/octal hosts, credentials in the URL, internal names, control characters, length) |
-| `credentials.test.ts` | `checkPassword`: 12 minimum and 128 maximum, code point counting, Unicode and spaces, no composition rules, common and breached list (including look-alike spellings), name/email/company, repeats and sequences, NFKC |
+| `credentials.test.ts` | `checkPassword`: 12 minimum and 72 maximum, at most 72 bytes, code point counting, Unicode and spaces, no composition rules, common and breached list (including look-alike spellings), name/email/company, repeats and sequences, NFKC |
 | `sod.test.ts` | `personKey`, `isSamePerson`, `baseRole`, `hasRole`, `getActor`, `assertNotSelf`, `sodReason`, `assertRole`, and the SoD constants |
 | `approvals.test.ts` | Four-eyes engine: requester cannot approve, role gate, forbid list, `needs=2` with two different approvers, withdraw only by the requester, rejection, expiry with a fake clock |
 | `riskBoard.test.ts` | Board evidence validators (reference format, date not in the future, at most 90 days old, approving body, minutes file gate), acceptance expiry (at most 12 months), and `acceptRisk` at the threshold: residual 15 accepted through the authority ladder, residual 16 needs Board evidence and a second verifier |
@@ -77,8 +81,9 @@ The workflow has `permissions: contents: read`, no secrets, third-party actions 
 
 ## Not covered
 
-- The end-to-end suite runs the demonstration build. The server is covered by unit tests of its routes (`tests/unit/server.test.ts`, `ws-group*.test.ts`, `admin-group8.test.ts`, run against an in-memory store) and by the database suite (`tests/db`, real Postgres in CI: company isolation and row level security). There is no end-to-end run against a live Supabase project.
-- Real authentication: sign-in, MFA, passkeys and sessions are simulated. The vendor code `123456` and the "key touch" are demo stand-ins.
+- A live Supabase project, Vercel and real providers. `e2e/*.spec.ts` runs the demonstration build. `e2e/api/*.api.spec.ts` runs the production screens against the real server code (`e2e/api/apiServer.ts`), but over in-memory stand-ins for the database, Supabase Auth, storage and email. The server's routes also have unit tests over an in-memory store (`tests/unit`), and its SQL is tested on a real Postgres (`tests/db`). No test joins all of these.
+- Real sign-in providers: in the demonstration suite sign-in, MFA, passkeys and sessions are simulated, and the vendor code `123456` and the "key touch" are stand-ins; the production-screen suite uses the server's own sign-in code over a stand-in for Supabase Auth. No automated test runs single sign-on or SCIM against a real identity provider.
+- A run that the hosting platform stops at its time limit, and a rollback of the deployed app: neither has been tested on the hosting platform.
 - Visual regression: no screenshot comparison, and no responsive checks. Dark and light themes are covered for accessibility only (axe, below).
 - Cross-browser: Chromium only (Firefox and WebKit are not run).
 - Load and performance testing. Accessibility is partly covered: `e2e/a11y.spec.ts` runs axe (WCAG 2.2 A and AA) on every route in light and dark and fails on serious or critical findings, but automated rules find only a part of the problems, so keyboard walk-throughs and screen-reader checks remain manual.
