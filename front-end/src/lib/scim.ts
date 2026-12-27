@@ -35,6 +35,9 @@ export interface ScimUser {
   createdAt: number; updatedAt: number; /** The token that created it. */ tokenId: string; /** Selvara created the identity for it (E-56). */ createdIdentity: boolean;
   /** Phase S5: a mapped group set this person's role (they are in at least one group mapped to Member, Risk Analyst or Process Owner). */ groupRole?: boolean;
   /** Duties a mapped group gave this person (only these are taken away when they leave the group; one an admin gave stays). */ groupDuties?: string[];
+  /** The user was deleted: the link is over (server/scim.ts linkOf). Its record stays, without a name or an address, because the id of a removed
+   *  record can never be used again and the identity provider may create the person again. */
+  removedAt?: number;
 }
 
 export interface ScimError { schemas: string[]; status: string; scimType?: string; detail: string }

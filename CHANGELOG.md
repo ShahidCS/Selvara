@@ -4,6 +4,10 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 
 ## [Unreleased]
 
+### Fixed
+- **SCIM, users:** a person the identity provider deleted can be created again. They get the same user id, join as Member, and the identity provider can manage and delete them as before. The record kept after a deletion holds no name, address or external id.
+- **SCIM, groups:** a group whose mapping was removed can be mapped again.
+
 ## [0.7.0] - 2026-12-26
 
 For production, this release moves from **v0.6.0** to v0.7.0: 3 merged changes (#325, #326, #327), the fixes made while preparing it, and three database migrations. It adds:

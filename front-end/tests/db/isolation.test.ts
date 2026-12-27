@@ -2621,6 +2621,18 @@ describe.runIf(!!URL_)("tenant isolation in the database (row level security)", 
       expect(await dir.provisionMember(S, sol, now, entry("member.provisioned"))).toBe("restored");
       expect((await admin.query("select count(*)::int as n from public.audit_log where tenant_id = $1 and action = 'member.provisioned'", [S])).rows[0].n).toBe(2);
     });
+    it("keeps a deleted person's link record, out of every read, and uses it again", async () => {
+      const ws = new PgWsStore(app, new MemoryStore(() => now)); const idp = { id: "", name: "SCIM (token Okta)", role: "system", tenantId: S, ip: "203.0.113.9" };
+      const on = { id: sol, userName: "sol@scim-s.example.test", externalId: "00u7", active: true }; const over = { id: sol, userName: "", externalId: null, active: false, removedAt: now };
+      const seen = () => ws.tx(idp, now, async (t) => [await t.count("scim-user", { gone: false }), (await t.find("scim-user", { userName: on.userName, gone: false }, { limit: 1 })).length]);
+      await ws.tx(idp, now, (t) => t.insert("scim-user", sol, on)); expect(await seen()).toEqual([1, 1]);
+      await ws.tx(idp, now, async (t) => t.update("scim-user", sol, over, (await t.get("scim-user", sol))!.version)); expect(await seen()).toEqual([0, 0]);
+      expect(await ws.tx(idp, now, (t) => t.count("scim-user", { gone: true }))).toBe(1);
+      await ws.tx(idp, now, async (t) => t.update("scim-user", sol, on, (await t.get("scim-user", sol))!.version)); expect(await seen()).toEqual([1, 1]);
+      // why it is kept: the id of a removed record can never be used again
+      await ws.tx(idp, now, async (t) => t.remove("scim-user", sol, (await t.get("scim-user", sol))!.version));
+      await expect(ws.tx(idp, now, (t) => t.insert("scim-user", sol, on))).rejects.toThrow(/already taken/);
+    });
     it("refuses an unknown source", async () => {
       expect(await pgCode(admin.query("update public.memberships set source = 'csv' where tenant_id = $1", [S]))).toBe("23514");
     });
