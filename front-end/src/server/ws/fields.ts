@@ -210,7 +210,9 @@ export const WS_FIELDS: Readonly<Record<string, Readonly<Record<string, FieldDef
   "agent-run": { agentId: text("agentId", "(w.data ->> 'agentId')"), decision: text("decision", "(w.data ->> 'decision')") },
   "offboard-run": { status: text("status", "(w.data ->> 'status')") },
   /* SSO phase S4: the identity provider finds a user by userName or externalId before creating one (server/scim.ts) */
-  "scim-user": { userName: text("userName", "(w.data ->> 'userName')"), externalId: text("externalId", "(w.data ->> 'externalId')") },
+  "scim-user": { userName: text("userName", "(w.data ->> 'userName')"), externalId: text("externalId", "(w.data ->> 'externalId')"),
+    /** deleted by the identity provider (lib/scim.ts removedAt) */
+    gone: bool("coalesce(jsonb_typeof(w.data -> 'removedAt') = 'number', false)", (d) => typeof d.removedAt === "number") },
   "trust-request": {
     who: text("who", "(w.data ->> 'who')"),
     whoId: text("whoId", "(w.data ->> 'whoId')"),

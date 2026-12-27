@@ -108,6 +108,9 @@ export interface Directory {
   /** Records a vote or a rejection under a row lock; the last vote applies the change in the same transaction (or nothing happens). */
   decideApproval(tenantId: string, actor: { id: string; role: string }, id: string, approve: boolean, reason: string, at: number, log: Log): Promise<Outcome>;
   withdrawApproval(tenantId: string, actor: { id: string; role: string }, id: string, at: number, log: Log): Promise<Outcome>;
+  /** The person left through the identity provider: the system withdraws every open request to give them a role or a duty, each with its entry,
+   *  so none is approved for them should they be created again. Returns how many. */
+  withdrawAccessRequests(tenantId: string, subject: string, log: Log): Promise<number>;
   invitations(tenantId: string, actorId: string): Promise<InvitationRow[]>;
   /** GAP-065: marks the company's pending Team requests and invitations past their expiry Expired, oldest first and at most 50 of each, each
    *  with its entry (approval.<kind>.expired, member.invitation.expired), in one transaction. Rows another request holds are skipped. */
@@ -158,6 +161,8 @@ export interface Directory {
  *  taken before the vote, so the vote and the change are undone together. */
 export class ApplyConflict extends Error {}
 /** The request kinds Team & Rules decides; other modules' requests are never decided through it. */
+/** The requests that give one person more access. */
+const ACCESS_KINDS = ["team-role", "team-duty"];
 export const TEAM_KINDS = ["team-role", "team-invite", "team-owner", "team-setting", "team-duty", "team-retention", "team-hold", "team-network", "team-resume"];
 /** GAP-065: the most requests, and the most invitations, one Team sweep marks; the rest wait for the next read. */
 export const TEAM_SWEEP_MAX = 50;
@@ -400,6 +405,13 @@ export class PgDirectory implements Directory {
     await q.query(auditSql, auditArgs(log(`approval.${a.kind}.approved`, `${a.title} (${a.id}); reason: ${reason}`)));
     await applyPg(q, tenantId, a, at, log, names(a, (await q.query<{ person: string }>("select person from profiles where id = $1", [actor.id]))[0]?.person));
     return { ok: true, status: "Approved" };
+  }
+  async withdrawAccessRequests(tenantId: string, subject: string, log: Log): Promise<number> {
+    return this.db.tx({ tenantId, userId: "" }, async (q) => {
+      const r = await q.query<{ id: string; kind: string; title: string }>("update approvals set status = 'Withdrawn' where tenant_id = $1 and subject_ref = $2 and kind = any($3) and status = 'Pending' returning id, kind, title", [tenantId, subject, ACCESS_KINDS]);
+      for (const a of r) await q.query(auditSql, auditArgs(log(`approval.${a.kind}.withdrawn`, `${a.title} (${a.id})`)));
+      return r.length;
+    });
   }
   async withdrawApproval(tenantId: string, actor: { id: string; role: string }, id: string, at: number, log: Log): Promise<Outcome> {
     return this.db.tx({ tenantId, userId: actor.id }, async (q) => {
@@ -979,6 +991,11 @@ export class MemoryDirectory implements Directory {
       } catch (e) { if (e instanceof ApplyConflict) return null; throw e; }
     }
     return null;
+  }
+  async withdrawAccessRequests(tenantId: string, subject: string, log: Log): Promise<number> {
+    const open = this.requests.filter((x) => x.tenantId === tenantId && x.subject === subject && ACCESS_KINDS.includes(x.kind) && x.status === "Pending");
+    for (const a of open) { a.status = "Withdrawn"; await this.store.audit(log(`approval.${a.kind}.withdrawn`, `${a.title} (${a.id})`)); }
+    return open.length;
   }
   async withdrawApproval(tenantId: string, actor: { id: string; role: string }, id: string, _at: number, log: Log): Promise<Outcome> {
     const a = this.requests.find((x) => x.tenantId === tenantId && x.id === id); if (!a) return { ok: false, code: 404, error: "Request not found." };

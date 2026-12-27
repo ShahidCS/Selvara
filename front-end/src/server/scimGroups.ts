@@ -29,7 +29,7 @@ import { SSO_PLAN_REFUSED } from "@/lib/ssoDomains";
 import type { Res } from "./core";
 import type { Deps } from "./types";
 import { billingAccountOf, ssoEntitled } from "./entitlement";
-import { audited, SCIM_MAPPING_KIND, scimBase, scimRes, scimRoute, type ScimCtx, type ScimHeld } from "./scim";
+import { audited, linkOf, SCIM_MAPPING_KIND, scimBase, scimRes, scimRoute, type ScimCtx, type ScimHeld } from "./scim";
 import { invalid, missing, ok, refuse, str, sweepApprovals, wsRoute, type WsHelpers } from "./ws/common";
 import { pendingOf, registerFourEyes } from "./ws/foureyes";
 import type { Actor, WsTx } from "./ws/store";
@@ -43,9 +43,12 @@ const label = (r: string) => ROLE_LABEL[r] ?? r;
 /** A mapping in words: its role and duties ("Risk Analyst + Risk Committee member"; "no role change" when it gives duties only). */
 const mapText = (role: string, duties: readonly string[] = []) => [role ? label(role) : duties.length ? "no role change" : "nothing", ...duties.map(dutyLabel)].join(" + ");
 const groupsOf = async (t: WsTx) => (await t.find<ScimGroup>("scim-group", {}, { limit: SCIM_GROUPS_MAX + 1 })).map((x) => x.data);
-const mapsOf = async (t: WsTx) => new Map((await t.find<ScimMap>("scim-map", {}, { limit: SCIM_GROUPS_MAX + 1 })).map((x) => [x.id, x.data]));
+/** A mapping that was taken away keeps its record, mapped to nothing: the id of a removed record can never be used again, and the group may be mapped again. */
+const isMapped = (m: ScimMap) => !!m.role || !!m.duties?.length;
+const mapOf = async (t: WsTx, groupId: string) => { const x = await t.get<ScimMap>("scim-map", groupId); return x && isMapped(x.data) ? x : null; };
+const mapsOf = async (t: WsTx) => new Map((await t.find<ScimMap>("scim-map", {}, { limit: SCIM_GROUPS_MAX + 1 })).filter((x) => isMapped(x.data)).map((x) => [x.id, x.data]));
 /** The ids among `ids` that are provisioned users of this company, with their display names. */
-async function linkedOf(t: WsTx, ids: readonly string[]) { return new Map((await t.getMany<ScimUser>("scim-user", [...new Set(ids)])).map((x) => [x.id, x.data])); }
+async function linkedOf(t: WsTx, ids: readonly string[]) { return new Map((await t.getMany<ScimUser>("scim-user", [...new Set(ids)])).filter((x) => !x.data.removedAt).map((x) => [x.id, x.data])); }
 
 function groupResource(g: ScimGroup, base: string, names: Map<string, ScimUser> | null) {
   return {
@@ -67,7 +70,7 @@ export async function syncRoles(d: Deps, a: Actor, userIds: readonly string[], m
   const dutyAsked = new Set((await d.dir.approvals(a.tenantId, "")).filter((x) => x.kind === "team-duty" && x.status === "Pending" && x.expiresAt > now).map((x) => x.subject));
   const apply = await d.ws.tx(a, d.now(), async (t) => {
     const groups = await groupsOf(t); const maps = await mapsOf(t);
-    const recs = new Map((await t.getMany<ScimUser>("scim-user", [...new Set(userIds.filter((u) => byId.has(u)))])).map((x) => [x.id, x]));
+    const recs = new Map((await t.getMany<ScimUser>("scim-user", [...new Set(userIds.filter((u) => byId.has(u)))])).filter((x) => !x.data.removedAt).map((x) => [x.id, x]));
     const links = new Map([...recs].map(([k, v]) => [k, v.data]));
     const held = await t.find<ScimHeld>("scim-held", {}, { limit: 1000 });
     const out: { userId: string; person: string; from: string; to: string }[] = []; let heldN = 0;
@@ -150,7 +153,7 @@ export async function syncRoles(d: Deps, a: Actor, userIds: readonly string[], m
     }
   }
   if (done.length) await d.ws.tx(a, d.now(), async (t) => {
-    for (const x of done) { const rec = await t.get<ScimUser>("scim-user", x.userId); if (rec) await t.update("scim-user", x.userId, { ...rec.data, groupDuties: x.managed }, rec.version); }
+    for (const x of done) { const rec = await linkOf(t, x.userId); if (rec) await t.update("scim-user", x.userId, { ...rec.data, groupDuties: x.managed }, rec.version); }
   });
   return { changed, held: apply.heldN };
 }
@@ -158,18 +161,17 @@ export async function syncRoles(d: Deps, a: Actor, userIds: readonly string[], m
  *  identity provider took away meanwhile does not come back. Nothing to do for someone the identity provider does not manage. */
 export async function syncAfterResume(d: Deps, tenantId: string, ip: string, userId: string, by: string): Promise<void> {
   const a: Actor = { id: "", name: "SCIM group mapping (after a suspension)", role: "system", tenantId, ip };
-  if (await d.ws.tx(a, d.now(), (t) => t.get("scim-user", userId))) await syncRoles(d, a, [userId], "mapping", 0, `resumed by ${by}`);
+  if (await d.ws.tx(a, d.now(), (t) => linkOf(t, userId))) await syncRoles(d, a, [userId], "mapping", 0, `resumed by ${by}`);
 }
 const dutyLabel = (x: unknown) => (isDuty(x) ? DUTY_LABEL[x] : String(x ?? ""));
 
 /* ---------------- mappings (Team & Rules › Provisioning) ---------------- */
 registerFourEyes(SCIM_MAPPING_KIND, { mod: "team", apply: async (d, t, ap, by) => {
   const groupId = String(ap.payload.groupId); const role = String(ap.payload.role ?? ""); const duties = Array.isArray(ap.payload.duties) ? ap.payload.duties.map(String) : [];
-  const g = (await t.get<ScimGroup>("scim-group", groupId)) ?? missing("Group"); const cur = await t.get<ScimMap>("scim-map", groupId);
-  if (role || duties.length) {
-    const m: ScimMap = { groupId, group: g!.data.displayName, role, duties, requestedBy: ap.requestedByName, approvedBy: by, at: t.now };
-    if (cur) await t.update("scim-map", groupId, m, cur.version); else await t.insert("scim-map", groupId, m);
-  } else if (cur) await t.remove("scim-map", groupId, cur.version);
+  const g = (await t.get<ScimGroup>("scim-group", groupId)) ?? missing("Group"); const cur = await mapOf(t, groupId);
+  const rec = await t.get<ScimMap>("scim-map", groupId); // read with one taken away: its record is used again
+  const m: ScimMap = { groupId, group: g!.data.displayName, role, duties, requestedBy: ap.requestedByName, approvedBy: by, at: t.now };
+  if (rec) await t.update("scim-map", groupId, m, rec.version); else if (isMapped(m)) await t.insert("scim-map", groupId, m);
   await t.audit("scim.mapping.changed", `Group "${g!.data.displayName}": ${cur ? mapText(cur.data.role, cur.data.duties) : "not mapped"} → ${role || duties.length ? mapText(role, duties) : "not mapped"} (approved by ${by}; requested by ${ap.requestedByName}; ${g!.data.members.length} member(s))`, "Access");
   const sys: Actor = { id: "", name: `SCIM group mapping (approved by ${by})`, role: "system", tenantId: t.actor.tenantId, ip: t.actor.ip };
   const members = [...g!.data.members];
@@ -209,7 +211,7 @@ export function scimGroupAdminRoutes(h: WsHelpers) {
     const tier = (await d.dir.governanceOf(c.actor.tenantId, c.actor.id)).platform.tier;
     const badDuty = mappingDutiesBlock(role, duties, tier); if (badDuty) invalid(badDuty);
     return d.ws.tx(c.actor, d.now(), async (t) => {
-      const g = (await t.get<ScimGroup>("scim-group", str(r.path[2], 60))) ?? missing("Group"); const cur = await t.get<ScimMap>("scim-map", g!.id);
+      const g = (await t.get<ScimGroup>("scim-group", str(r.path[2], 60))) ?? missing("Group"); const cur = await mapOf(t, g!.id);
       const same = (cur?.data.role ?? "") === role && [...(cur?.data.duties ?? [])].sort().join() === [...duties].sort().join();
       if (same) invalid(role || duties.length ? `This group already maps to ${mapText(role, duties)}.` : "This group is not mapped.");
       if ((await pendingOf(t, [SCIM_MAPPING_KIND])).some((x) => x.subject === g!.id)) invalid("A change to this group's mapping is already waiting for approval.");
@@ -277,7 +279,7 @@ export function scimGroupRoutes() {
       const clean = await cleanMembers(t, next);
       const g: ScimGroup = { ...cur, ...clean, updatedAt: t.now };
       await t.update("scim-group", id, g, rec.version);
-      const map = await t.get<ScimMap>("scim-map", id);
+      const map = await mapOf(t, id);
       if (map && map.data.group !== g.displayName) await t.update("scim-map", id, { ...map.data, group: g.displayName }, map.version);
       const added = g.members.filter((x) => !cur.members.includes(x)).length; const removed = cur.members.filter((x) => !g.members.includes(x)).length;
       await t.audit("scim.group.updated", `"${g.displayName}"${cur.displayName !== g.displayName ? ` (was "${cur.displayName}")` : ""}: ${added} added, ${removed} removed, ${g.members.length} member(s)${map ? `; mapped to ${mapText(map.data.role, map.data.duties)}` : ""}`, "Access");
@@ -293,7 +295,7 @@ export function scimGroupRoutes() {
     const res = await d.ws.tx(c.actor, d.now(), async (t): Promise<Res | { g: ScimGroup; mapped: boolean }> => {
       const rec = await t.get<ScimGroup>("scim-group", str(r.path[3], 60)); if (!rec) return scimRes(404, "Group not found.");
       await t.remove("scim-group", rec.id, rec.version);
-      const map = await t.get<ScimMap>("scim-map", rec.id); if (map) await t.remove("scim-map", rec.id, map.version);
+      const old = await t.get<ScimMap>("scim-map", rec.id); if (old) await t.remove("scim-map", rec.id, old.version); const map = old && isMapped(old.data) ? old : null;
       for (const p of (await pendingOf(t, [SCIM_MAPPING_KIND])).filter((x) => x.subject === rec.id)) { await t.setApproval(p.id, "Withdrawn"); await t.audit(`approval.${SCIM_MAPPING_KIND}.withdrawn`, `${p.title} (${p.id}); the identity provider deleted the group`, "Approval"); }
       await t.audit("scim.group.deleted", `"${rec.data.displayName}" (${rec.data.members.length} member(s))${map ? `; its mapping to ${mapText(map.data.role, map.data.duties)} removed with it` : ""}`, "Access");
       return { g: rec.data, mapped: !!map };

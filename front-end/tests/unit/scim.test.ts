@@ -292,6 +292,67 @@ describe("SCIM Users (/api/scim/v2)", () => {
     expect(await memberOf(u.id)).toMatchObject({ status: "Removed" });
     expect(jordan.id).toBeTruthy();
   });
+  it("creates a deleted person again, and can still manage and delete them", async () => {
+    const { jordan, casey, token } = await ready(); const find = async (q: string) => body<{ totalResults: number }>(await scim("GET", `Users${q}`, token)).totalResults;
+    const u = body<{ id: string }>(await scim("POST", "Users", token, newUser("avery@acme-sso.example", { externalId: "00u1" })));
+    const g = body<{ id: string }>(await scim("POST", "Groups", token, groupBody("Risk team", [u.id]))).id; await mapGroup(jordan.cookie, casey.cookie, g, "analyst"); expect(await roleOf(u.id)).toBe("analyst");
+    const linked = async () => body<{ linked: number }>(await call("GET", "ws/data/scim", {}, jordan.cookie)).linked;
+    for (let round = 0; round < 2; round++) { // more than once: every deletion can be followed by a new start
+      expect((await scim("DELETE", `Users/${u.id}`, token, {}, { type: null })).status).toBe(204);
+      // for the identity provider the person is gone, by every read and every write
+      expect([await find(""), await find('?filter=userName eq "avery@acme-sso.example"'), await find('?filter=externalId eq "00u1"'), await linked()]).toEqual([0, 0, 0, 0]);
+      for (const [m, b] of [["GET", {}], ["DELETE", {}], ["PATCH", deactivateOkta], ["PUT", newUser("avery@acme-sso.example")]] as const) expect((await scim(m, `Users/${u.id}`, token, b)).status).toBe(404);
+      expect(body<{ members: unknown[] }>(await scim("PATCH", `Groups/${g}`, token, addMembers([u.id]))).members).toEqual([]); // not a provisioned user now
+      // the record that stays names nobody
+      const kept = await d.ws.tx({ id: "", name: "test", role: "system", tenantId: ACME, ip: "" }, clock, async (t) => JSON.stringify((await t.get("scim-user", u.id))!.data)); expect(kept).not.toMatch(/avery|stone|00u1/i);
+      const again = await scim("POST", "Users", token, newUser("avery@acme-sso.example", { externalId: "00u1" }));
+      expect(again.status).toBe(201); expect(body<{ id: string; active: boolean }>(again)).toMatchObject({ id: u.id, active: true });
+      expect(await memberOf(u.id)).toMatchObject({ status: "Active", role: "employee" }); // the group's role does not come back by itself
+      expect([await find(""), await linked()]).toEqual([1, 1]);
+      expect((await scim("POST", "Users", token, newUser("avery@acme-sso.example"))).status).toBe(409); // once
+    }
+    expect((await scim("PATCH", `Users/${u.id}`, token, deactivateOkta)).status).toBe(200); expect(await memberOf(u.id)).toMatchObject({ status: "Removed" });
+  });
+  it("closes what was held or asked before a deletion, so it is not applied to the person created again", async () => {
+    const { jordan, casey, token } = await ready(); const post = async (n: string) => body<{ id: string }>(await scim("POST", "Users", token, newUser(`${n}@acme-sso.example`))).id;
+    const u = await post("avery"); const adm = body<{ id: string }>(await scim("POST", "Groups", token, groupBody("Admins", []))).id; await mapGroup(jordan.cookie, casey.cookie, adm, "admin");
+    const heldOf = async () => (await data(jordan.cookie)).held.filter((x) => x.userId === u);
+    const asked = () => dir.pendingApproval(ACME, "", "team-role", u, clock);
+    // a grant a group asked for, sent on by an admin as a team request
+    await scim("PATCH", `Groups/${adm}`, token, addMembers([u])); expect(await heldOf()).toHaveLength(1);
+    expect((await call("POST", `ws/scim-held/${(await heldOf())[0].id}/apply`, {}, jordan.cookie)).status).toBe(202); expect(await asked()).toBe(true);
+    // and a deletion held for a burst, which goes through later
+    await setting("scim.bulkHold", 5); const others: string[] = []; for (let i = 0; i < 5; i++) others.push(await post(`person${i}`));
+    for (const id of others) await scim("DELETE", `Users/${id}`, token, {}, { type: null });
+    expect((await scim("DELETE", `Users/${u}`, token, {}, { type: null })).status).toBe(409); expect(await heldOf()).toHaveLength(1); const old = (await heldOf())[0].id;
+    clock += 11 * 60_000; expect((await scim("DELETE", `Users/${u}`, token, {}, { type: null })).status).toBe(204);
+    expect(await heldOf()).toEqual([]); expect(await asked()).toBe(false);
+    expect(log("scim.held.superseded")[0].target).toContain("the user was deleted"); expect(log("approval.team-role.withdrawn")[0].target).toContain("the identity provider deleted the person");
+    expect(await post("avery")).toBe(u); expect((await call("POST", `ws/scim-held/${old}/apply`, {}, jordan.cookie)).status).toBe(404);
+    expect(await memberOf(u)).toMatchObject({ status: "Active", role: "employee" });
+  });
+  it("keeps the account's name up to date after the person was created again", async () => {
+    const { token } = await ready(); const u = body<{ id: string }>(await scim("POST", "Users", token, newUser("avery@acme-sso.example"))).id;
+    await scim("DELETE", `Users/${u}`, token, {}, { type: null }); await scim("POST", "Users", token, newUser("avery@acme-sso.example"));
+    await scim("PUT", `Users/${u}`, token, newUser("avery@acme-sso.example", { name: { givenName: "Avery", familyName: "Reed" } })); expect((await store.profileById(u))!.person).toBe("Avery Reed");
+  });
+  it("never answers inactive while the person is a member: active false ends the access whatever the link says", async () => {
+    const { jordan, token } = await ready();
+    const riley = await member("riley@acme-sso.example", "analyst", "Riley Park");
+    const made = await scim("POST", "Users", token, newUser("riley@acme-sso.example", { active: false })); expect(made.status).toBe(201);
+    expect(body<{ active: boolean }>(made).active).toBe(true); expect(await memberOf(riley.id)).toMatchObject({ status: "Active", role: "analyst" });
+    expect(body<{ active: boolean }>(await scim("PATCH", `Users/${riley.id}`, token, deactivateOkta)).active).toBe(false); expect(await memberOf(riley.id)).toMatchObject({ status: "Removed" });
+    // an admin let them back in; the identity provider says inactive again
+    const inv = body<{ id: string }>(await call("POST", "team/invitations", { email: "riley@acme-sso.example", role: "employee" }, jordan.cookie)).id;
+    expect(await dir.acceptInvitation(ACME, riley.id, inv, clock, audited({ id: riley.id, name: "Riley Park", role: "", tenantId: ACME, ip: "" }, "member.joined", "Riley Park", clock))).toBe(true); expect(await memberOf(riley.id)).toMatchObject({ status: "Active" });
+    // a change that does not say inactive ends nothing: a name, and an attribute Selvara does not keep
+    const before = log("scim.user.deactivated").length;
+    for (const op of [{ op: "Replace", path: "displayName", value: "Riley J. Park" }, { op: "Add", path: "title", value: "Analyst" }]) expect((await scim("PATCH", `Users/${riley.id}`, token, { schemas: [SCIM_PATCH], Operations: [op] })).status).toBe(200);
+    expect(await memberOf(riley.id)).toMatchObject({ status: "Active" }); expect(log("scim.user.deactivated")).toHaveLength(before); expect(body<{ displayName: string }>(await scim("GET", `Users/${riley.id}`, token)).displayName).toBe("Riley J. Park");
+    // "inactive" said outright does, by PATCH as by PUT
+    expect((await scim("PUT", `Users/${riley.id}`, token, newUser("riley@acme-sso.example", { active: false }))).status).toBe(200); expect(await memberOf(riley.id)).toMatchObject({ status: "Removed" });
+    const none = log("scim.user.deactivated").length; await scim("PATCH", `Users/${riley.id}`, token, deactivateOkta); expect(log("scim.user.deactivated")).toHaveLength(none); // nothing left to end
+  });
   it("refuses one of the last two admins, holds a privileged person for another admin, and holds a burst", async () => {
     const { jordan, casey, token } = await ready();
     const c = body<{ id: string }>(await scim("POST", "Users", token, newUser("casey@acme-sso.example")));
@@ -537,6 +598,19 @@ describe("SCIM Groups and role mapping (/api/scim/v2/Groups)", () => {
     expect((await held()).map((x) => x.to)).toEqual(["internal_auditor"]);
     await scim("PATCH", `Groups/${testers}`, token, { schemas: [SCIM_PATCH], Operations: [{ op: "remove", path: "members" }] });
     expect(await held()).toEqual([]); expect(log("scim.held.superseded").length).toBeGreaterThan(0);
+  });
+  it("maps a group again after its mapping was taken away", async () => {
+    const { jordan, casey, token } = await ready();
+    const a = body<{ id: string }>(await scim("POST", "Users", token, newUser("avery@acme-sso.example"))).id;
+    const g = body<{ id: string }>(await scim("POST", "Groups", token, groupBody("Risk team", [a]))).id;
+    const shown = async () => body<{ groups: { id: string; role?: string }[] }>(await call("GET", "ws/data/scim-groups", {}, jordan.cookie)).groups.find((x) => x.id === g)!.role ?? "";
+    await mapGroup(jordan.cookie, casey.cookie, g, "analyst"); expect(await roleOf(a)).toBe("analyst");
+    await mapGroup(jordan.cookie, casey.cookie, g, ""); expect(await roleOf(a)).toBe("employee"); expect(await shown()).toBe("");
+    expect(error(await call("POST", `ws/scim-groups/${g}/mapping`, { role: "" }, jordan.cookie))).toBe("This group is not mapped.");
+    await mapGroup(jordan.cookie, casey.cookie, g, "owner"); expect(await roleOf(a)).toBe("owner"); expect(await shown()).toBe("owner");
+    expect(log("scim.mapping.changed").map((x) => x.target.split(" (")[0])).toEqual(['Group "Risk team": not mapped → Risk Analyst', 'Group "Risk team": Risk Analyst → not mapped', 'Group "Risk team": not mapped → Process Owner']);
+    await mapGroup(jordan.cookie, casey.cookie, g, ""); expect((await scim("DELETE", `Groups/${g}`, token, {}, { type: null })).status).toBe(204);
+    expect(log("scim.group.deleted")[0].target).not.toContain("mapping");
   });
   it("removes a deleted user from their groups", async () => {
     const { token } = await ready();

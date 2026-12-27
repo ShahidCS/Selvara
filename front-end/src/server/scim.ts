@@ -108,7 +108,7 @@ export function scimAdminRoutes(h: WsHelpers) {
         entitled, canEdit, enabled: settingOf<string>(gov, "scim.enabled") === "on", bulkHold: settingOf<number>(gov, "scim.bulkHold"), baseUrl: scimBase(d),
         tokens: (await t.find<ScimToken>("scim-token", {}, { limit: 200 })).map((x) => tokenView(x.data, p(x.id), t.now, c.actor.id)).reverse(),
         held: (await t.find<ScimHeld>("scim-held", {}, { limit: 500 })).map((x) => heldView(x.data)).reverse(),
-        me: c.actor.id, linked: await t.count("scim-user"), approvals: await approvalsView(t, [SCIM_KIND, SCIM_MAPPING_KIND], names), revealMinutes: SCIM_REVEAL_MIN, days: SCIM_TOKEN_DAYS,
+        me: c.actor.id, linked: await t.count("scim-user", { gone: false }), approvals: await approvalsView(t, [SCIM_KIND, SCIM_MAPPING_KIND], names), revealMinutes: SCIM_REVEAL_MIN, days: SCIM_TOKEN_DAYS,
       };
     }));
   });
@@ -194,7 +194,7 @@ export function scimAdminRoutes(h: WsHelpers) {
       await d.dir.requestApproval(me.tenantId, me.id, { kind: "team-duty", title, subject: h.userId, payload: { userId: h.userId, name: h.person, duty, reason }, needs: 1, approverRoles: ["admin"], forbid: [h.userId], ttlMs: ROLE_REQUEST_TTL_H * 3600_000 },
         d.now(), audited(me, "approval.team-duty.requested", `${title}; reason: ${reason}`, d.now()));
       // groups manage the duty from now on: it is taken away when the person leaves every group that gives it
-      await tx(d, me, async (t) => { const rec = await t.get<ScimUser>("scim-user", h.userId); if (rec && !(rec.data.groupDuties ?? []).includes(duty)) await t.update("scim-user", h.userId, { ...rec.data, groupDuties: [...(rec.data.groupDuties ?? []), duty] }, rec.version); });
+      await tx(d, me, async (t) => { const rec = await linkOf(t, h.userId); if (rec && !(rec.data.groupDuties ?? []).includes(duty)) await t.update("scim-user", h.userId, { ...rec.data, groupDuties: [...(rec.data.groupDuties ?? []), duty] }, rec.version); });
       await close("scim.held.applied", `${what} (${h.id}): ${me.name} asked a second admin to approve it`); return { status: 202, body: { id: h.id, status: "Requested" } };
     }
     let ended: string | null = null; let files: string[] = [];
@@ -207,6 +207,7 @@ export function scimAdminRoutes(h: WsHelpers) {
       return ok({ id: h.id, status: "Applied" });
     });
     if (ended) await endSessions(d, ended, me.tenantId, "Deprovisioned by the identity provider");
+    if (h.action === "delete") await dropRequests(d, me, h.userId, "the identity provider deleted the person");
     await dropFiles(d, files);
     return out;
   });
@@ -220,18 +221,26 @@ async function pickTarget(d: Deps, tenantId: string, not: string): Promise<{ id:
   const id = [des.owner, des.deputy, ...admins].find((x) => x && x !== not && admins.includes(x)); const p = id ? await d.store.profileById(id) : null;
   return id && p ? { id, name: p.person } : null;
 }
-/** Ends the membership with the person's records moved (as People's offboarding), and marks the link inactive or removes it. */
+/** Closes every held change about this person: what was asked before they left, or before they came back, is not applied afterwards. */
+async function closeHeld(t: WsTx, userId: string, why: string) {
+  for (const x of (await t.find<ScimHeld>("scim-held", {}, { limit: 500 })).filter((h) => h.data.userId === userId)) { await t.remove("scim-held", x.id, x.version); await t.audit("scim.held.superseded", `${x.data.person} <${x.data.userName}> (${x.id}): ${why}`, "Access"); }
+}
+/** The same for requests to give them a role or a duty (Team & Rules, Requests), which the directory keeps. */
+const dropRequests = (d: Deps, a: Actor, userId: string, why: string) => d.dir.withdrawAccessRequests(a.tenantId, userId, (action, target) => audited(a, action, `${target}; ${why}`, d.now()));
+/** Ends the membership with the person's records moved (as People's offboarding), and marks the link inactive or over. */
 async function deactivateIn(d: Deps, t: WsTx, p: { id: string; person: string; member: boolean }, action: "deactivate" | "delete", to: { id: string; name: string }, note: string) {
   const { id: userId, person, member } = p;
   const files = member ? (await offboardIn(t, d, { id: userId, name: person, member: true }, to, note)).files : [];
-  const link = await t.get<ScimUser>("scim-user", userId);
+  const link = await linkOf(t, userId);
   if (link) {
     if (action === "delete") {
-      await t.remove("scim-user", userId, link.version);
+      const over: ScimUser = { id: userId, userName: "", externalId: null, givenName: "", familyName: "", displayName: "", active: false, createdAt: link.data.createdAt, updatedAt: t.now, tokenId: link.data.tokenId, createdIdentity: link.data.createdIdentity, removedAt: t.now };
+      await t.update("scim-user", userId, over, link.version);
       for (const g of await t.find<{ members: string[] }>("scim-group", {}, { limit: 1000 })) if (g.data.members.includes(userId)) await t.update("scim-group", g.id, { ...g.data, members: g.data.members.filter((x) => x !== userId), updatedAt: t.now }, g.version);
     }
     else await t.update("scim-user", userId, { ...link.data, active: false, updatedAt: t.now }, link.version);
   }
+  if (action === "delete") await closeHeld(t, userId, "the user was deleted");
   await t.audit(action === "delete" ? "scim.user.deleted" : "scim.user.deactivated", `${person} <${link?.data.userName ?? userId}>${member ? "" : " (was not an active member)"}${note}`, "Access");
   return files;
 }
@@ -253,6 +262,7 @@ async function scimActor(d: Deps, r: Req): Promise<ScimCtx | Res> {
   if (settingOf<string>(gov, "scim.enabled") !== "on") return scimRes(403, "Provisioning is turned off for this company. A company admin turns it on in Team & Rules, Governance.");
   return { actor: { id: "", name: `SCIM (token ${k.label})`, role: "system", tenantId, ip: r.ip }, token: k, bulkHold: settingOf<number>(gov, "scim.bulkHold") };
 }
+const isMember = (status: string | undefined) => status === "Active" || status === "Suspended";
 /** BP-028: the identity provider never ends a suspension; a company admin resumes the person in Selvara. */
 const SCIM_SUSPENDED = "This person's membership is suspended in Selvara. A company admin resumes them there first.";
 const SCIM_LEFT_SUSPENDED = "This person was suspended when they left the company in Selvara. A company admin invites them again there first.";
@@ -284,7 +294,9 @@ export function scimRoute(fn: (d: Deps, r: Req, c: ScimCtx) => Promise<Res>) {
 }
 
 const inputOf = (u: ScimUser): UserInput => ({ userName: u.userName, externalId: u.externalId, givenName: u.givenName, familyName: u.familyName, displayName: u.displayName, active: u.active });
-async function linkByUserName(t: WsTx, userName: string) { return (await t.find<ScimUser>("scim-user", { userName }, { limit: 1 }))[0] ?? null; }
+async function linkByUserName(t: WsTx, userName: string) { return (await t.find<ScimUser>("scim-user", { userName, gone: false }, { limit: 1 }))[0] ?? null; }
+/** The person's link, or null: there is none, or the identity provider deleted it (its record stays, lib/scim.ts removedAt). */
+export async function linkOf(t: WsTx, userId: string) { const x = await t.get<ScimUser>("scim-user", userId); return x && !x.data.removedAt ? x : null; }
 
 export function scimRoutes() {
   const config = scimRoute(async (d) => ok({
@@ -311,7 +323,7 @@ export function scimRoutes() {
     const f = parseFilter(r.query?.filter?.[0]); if (f === "invalid") return scimRes(400, "Selvara answers filters of the form userName eq \"...\" or externalId eq \"...\".", "invalidFilter");
     const start = Math.max(1, Math.floor(Number(r.query?.startIndex?.[0] ?? 1)) || 1); const count = Math.min(SCIM_PAGE_MAX, Math.max(0, Math.floor(Number(r.query?.count?.[0] ?? SCIM_PAGE_MAX)) || 0));
     return d.ws.tx(c.actor, d.now(), async (t) => {
-      const where = f ? (f.attr === "userName" ? { userName: f.value.toLowerCase() } : { externalId: f.value }) : {};
+      const where = f ? (f.attr === "userName" ? { userName: f.value.toLowerCase(), gone: false } : { externalId: f.value, gone: false }) : { gone: false };
       const total = await t.count("scim-user", where); const out: ScimUser[] = []; let seen = 0;
       if (count > 0 && start <= total) await t.scan<ScimUser>("scim-user", where, (batch) => {
         for (const x of batch) { seen += 1; if (seen >= start && out.length < count) out.push(x.data); }
@@ -321,7 +333,7 @@ export function scimRoutes() {
     });
   });
   const getOne = scimRoute(async (d, r, c) => {
-    const u = await d.ws.tx(c.actor, d.now(), async (t) => (await t.get<ScimUser>("scim-user", str(r.path[3], 60)))?.data ?? null);
+    const u = await d.ws.tx(c.actor, d.now(), async (t) => (await linkOf(t, str(r.path[3], 60)))?.data ?? null);
     return u ? ok(userResource(u, scimBase(d))) : scimRes(404, "User not found.");
   });
 
@@ -350,13 +362,18 @@ export function scimRoutes() {
     // no name sent for an existing account: the account's own name, not the address's local part
     if (!createdIdentity && !inp.givenName && !inp.familyName && !txt(r.body.displayName, 200)) inp.displayName = prof.person;
     const stands = inp.active ? await suspensionStands(d, a, userId) : null; if (stands) return scimRes(409, stands);
+    const status = (await d.dir.membership(a.tenantId, userId))?.status; const member = isMember(status);
+    if (!member) await dropRequests(d, a, userId, "from before the identity provider created the person"); // someone new here has no open request of their own
     let joined: "added" | "restored" | "already" | "inactive" = "inactive";
     if (inp.active) joined = await d.dir.provisionMember(a.tenantId, userId, d.now(), audited(a, "member.provisioned", `${inp.displayName} <${inp.userName}> as Member (SCIM)`, d.now()));
-    const u: ScimUser = { id: userId, ...inp, createdAt: d.now(), updatedAt: d.now(), tokenId: c.token.id, createdIdentity };
+    // asked for as inactive while they are a member: the answer says active, because their access stands until the identity provider ends it
+    const u: ScimUser = { id: userId, ...inp, active: inp.active || member, createdAt: d.now(), updatedAt: d.now(), tokenId: c.token.id, createdIdentity };
     const made = await d.ws.tx(a, d.now(), async (t) => {
-      if (await t.get("scim-user", userId)) return false;
-      await t.insert("scim-user", userId, u);
-      await t.audit("scim.user.created", `${inp.displayName} <${inp.userName}>${createdIdentity ? "; new account" : "; existing account linked"}${joined === "already" ? "; already a member, role kept" : joined === "inactive" ? "; inactive, no membership" : `; membership ${joined} as Member`}`, "Access");
+      const was = await t.get<ScimUser>("scim-user", userId); if (was && !was.data.removedAt) return false;
+      u.createdIdentity = createdIdentity || !!was?.data.createdIdentity;
+      if (was) await t.update("scim-user", userId, u, was.version); else await t.insert("scim-user", userId, u); // again after a deletion
+      await closeHeld(t, userId, "the identity provider created the user again");
+      await t.audit("scim.user.created", `${inp.displayName} <${inp.userName}>${createdIdentity ? "; new account" : "; existing account linked"}${joined === "already" ? "; already a member, role kept" : joined === "inactive" ? (status === "Suspended" ? "; asked for as inactive, already a member, suspended in Selvara: membership kept" : member ? "; asked for as inactive, already a member: access kept until the identity provider deactivates them" : "; inactive, no membership") : `; membership ${joined} as Member`}`, "Access");
       return true;
     });
     if (!made) return scimRes(409, "A user with this userName already exists.", "uniqueness");
@@ -370,13 +387,16 @@ export function scimRoutes() {
   /** PUT and PATCH: names and externalId change the link; `active` deactivates (with the holds) or restores the membership. */
   const change = (patch: boolean) => scimRoute(async (d, r, c) => {
     const a = c.actor; const id = str(r.path[3], 60);
-    const cur = await d.ws.tx(a, d.now(), async (t) => (await t.get<ScimUser>("scim-user", id))?.data ?? null); if (!cur) return scimRes(404, "User not found.");
+    const cur = await d.ws.tx(a, d.now(), async (t) => (await linkOf(t, id))?.data ?? null); if (!cur) return scimRes(404, "User not found.");
     const next = patch ? applyPatch(inputOf(cur), r.body) : userInput(r.body);
     if (next === "mutability" || (typeof next !== "string" && next.userName !== cur.userName)) return scimRes(400, "userName cannot change. An address change is made by Selvara support.", "mutability");
     if (typeof next === "string") return scimRes(400, next, patch ? "invalidSyntax" : "invalidValue");
-    if (cur.active && !next.active) {
+    // the membership decides too, not only the link: an admin may have let the person back in, and "inactive" must not be answered while they have
+    // access. Only when this call itself says inactive: a change of name for a link that is already inactive ends nothing.
+    const asked = patch ? applyPatch({ ...inputOf(cur), active: true }, r.body) : next; const saysInactive = typeof asked !== "string" && !asked.active;
+    if (saysInactive && (cur.active || isMember((await d.dir.membership(a.tenantId, id))?.status))) {
       const held = await deprovision(d, c, cur, "deactivate"); if (held) return held;
-      const after = await d.ws.tx(a, d.now(), async (t) => (await t.get<ScimUser>("scim-user", id))?.data ?? null);
+      const after = await d.ws.tx(a, d.now(), async (t) => (await linkOf(t, id))?.data ?? null);
       if (!after) return scimRes(404, "User not found.");
       return ok(userResource(await rename(d, a, after, next), scimBase(d)));
     }
@@ -385,19 +405,19 @@ export function scimRoutes() {
       const full = await seatRefusalAsCompany(d, a.tenantId, "member"); if (full) return scimRes(409, full); // gap G4: the plan's seats
       const joined = await d.dir.provisionMember(a.tenantId, id, d.now(), audited(a, "member.provisioned", `${cur.displayName} <${cur.userName}> restored as Member (SCIM)`, d.now()));
       await d.ws.tx(a, d.now(), async (t) => {
-        for (const x of (await t.find<ScimHeld>("scim-held", {}, { limit: 500 })).filter((h) => h.data.userId === id)) { await t.remove("scim-held", x.id, x.version); await t.audit("scim.held.superseded", `${x.data.person} <${x.data.userName}> (${x.id}): the identity provider reactivated the user`, "Access"); }
-        const rec = await t.get<ScimUser>("scim-user", id); if (rec) await t.update("scim-user", id, { ...rec.data, active: true, updatedAt: t.now }, rec.version);
+        await closeHeld(t, id, "the identity provider reactivated the user");
+        const rec = await linkOf(t, id); if (rec) await t.update("scim-user", id, { ...rec.data, active: true, updatedAt: t.now }, rec.version);
         await t.audit("scim.user.reactivated", `${cur.displayName} <${cur.userName}>; membership ${joined}`, "Access");
       });
       // phase S6: a person restored as Member gets their mapped groups' role back (loaded when used: scimGroups imports this module)
       const { syncRoles } = await import("./scimGroups");
       await syncRoles(d, a, [id], "idp", c.bulkHold, `reactivated by ${c.token.label}`);
     }
-    const fresh = await d.ws.tx(a, d.now(), async (t) => (await t.get<ScimUser>("scim-user", id))?.data ?? null); if (!fresh) return scimRes(404, "User not found.");
+    const fresh = await d.ws.tx(a, d.now(), async (t) => (await linkOf(t, id))?.data ?? null); if (!fresh) return scimRes(404, "User not found.");
     return ok(userResource(await rename(d, a, fresh, next), scimBase(d)));
   });
   const remove = scimRoute(async (d, r, c) => {
-    const cur = await d.ws.tx(c.actor, d.now(), async (t) => (await t.get<ScimUser>("scim-user", str(r.path[3], 60)))?.data ?? null); if (!cur) return scimRes(404, "User not found.");
+    const cur = await d.ws.tx(c.actor, d.now(), async (t) => (await linkOf(t, str(r.path[3], 60)))?.data ?? null); if (!cur) return scimRes(404, "User not found.");
     const held = await deprovision(d, c, cur, "delete"); if (held) return held;
     return { status: 204 };
   });
@@ -416,7 +436,7 @@ async function rename(d: Deps, a: Actor, cur: ScimUser, next: UserInput): Promis
   const same = cur.givenName === next.givenName && cur.familyName === next.familyName && cur.displayName === next.displayName && cur.externalId === next.externalId;
   if (same) return cur;
   const out = await d.ws.tx(a, d.now(), async (t) => {
-    const rec = await t.get<ScimUser>("scim-user", cur.id); if (!rec) return cur;
+    const rec = await linkOf(t, cur.id); if (!rec) return cur;
     const u: ScimUser = { ...rec.data, givenName: next.givenName, familyName: next.familyName, displayName: next.displayName, externalId: next.externalId, updatedAt: t.now };
     await t.update("scim-user", cur.id, u, rec.version);
     await t.audit("scim.user.updated", `${u.displayName} <${u.userName}>${cur.displayName !== u.displayName ? ` (was ${cur.displayName})` : ""}`, "Access");
@@ -457,6 +477,7 @@ async function deprovision(d: Deps, c: ScimCtx, cur: ScimUser, action: "deactiva
     ended = !!m; return null;
   });
   if (ended) await endSessions(d, cur.id, a.tenantId, "Deprovisioned by the identity provider");
+  if (!res && action === "delete") await dropRequests(d, a, cur.id, "the identity provider deleted the person");
   await dropFiles(d, files);
   return res;
 }
