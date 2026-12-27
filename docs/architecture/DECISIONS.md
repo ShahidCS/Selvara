@@ -126,6 +126,7 @@ Answers to section 9 of [SSO_SCIM_PLAN.md](SSO_SCIM_PLAN.md). The security rules
 | 3 | SCIM **Users and Groups with role mapping** | Groups map to non-privileged roles directly; Admin and Company Owner through approval; never External Auditor or Vendor contact |
 | 4 | **Selvara's second factor after SSO by default**; a company may trust its IdP's MFA only when the IdP proves it sends an MFA indication; admins on the Regulated tier always use Selvara's factor | Setting `sso.mfa` |
 | 5 | **`openid-client` approved** as the OIDC relying-party library (owner, 2026-12-18) | Added in phase S2b, not before; licence and advisory check when added; Dependabot manages its version |
+| 6 | **The identity provider's `active: false` wins** (owner, 2026-12-27): when it says so for someone a Company Admin let back in, their access ends. The person is reinstated at the identity provider too | `server/scim.ts`, v0.7.1. Only an explicit `active: false` counts; the last two admins stay, and privileged people and bulk changes are held (SOD_MATRIX section 36) |
 
 ## Assurance fixes BP-001 to BP-011 (2026-12-25)
 

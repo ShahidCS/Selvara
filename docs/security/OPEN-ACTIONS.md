@@ -10,7 +10,7 @@ Status values: Open, In progress, Blocked, Done.
 
 | # | Action | Who | Due | Status |
 |---|---|---|---|---|
-| 1 | **Watch the first production release on the REST upload.** If it fails: set `VERCEL_UPLOAD_CLI=true` and re-run, or use Vercel instant rollback; record a break-glass use under EX-04. **To close it:** the REST upload has been the default since pull request #302, which v0.5.0 and v0.6.0 contain. The owner confirms from the deploy log of one of those release runs, or of v0.7.0, that the REST upload was used and the deploy succeeded, then records the date and the link to the run here. | Owner | Next release tag (v0.7.0), or earlier with the evidence | Open: waits for the owner's confirmation |
+| 1 | **Watch the first production release on the REST upload.** If it fails: set `VERCEL_UPLOAD_CLI=true` and re-run, or use Vercel instant rollback; record a break-glass use under EX-04. **To close it:** the REST upload has been the default since pull request #302, which v0.5.0 and v0.6.0 contain. The owner confirms from the deploy log of one of those release runs, or of v0.7.0, that the REST upload was used and the deploy succeeded, then records the date and the link to the run here. **Evidence for v0.7.0 (2026-12-27):** the deploy step of [run 52062153208](https://github.com/ShahidCS/Selvara/actions/runs/52062153208) uploaded over REST and succeeded. | Owner | Now: the evidence is there | Open: waits for the owner's confirmation |
 | 2 | **Delete the repository variable `VERCEL_REST_UPLOAD`**; nothing reads it now. | Owner | Any time | Open |
 | 3 | **Token review: run the dashboard checks in section 5** of `EX-04-TOKEN-REVIEW-2026-12.md` (a draft in pull request #307). Is `VERCEL_PROJECT_ID` the same for staging and production? What are each token's scope and expiry? Are production secrets marked Sensitive? Is 2FA enforced? Then finalise the ratings. | Owner, then Claude | Before 2027-02-09 | Open |
 | 4 | **Send the 14 due-diligence questions to Vercel** (section 6 of the token review). Questions without an answer stay open as supplier risk. | Owner | Send by mid-January 2027; answers by 2027-02-09 | Open |
@@ -32,7 +32,7 @@ Status values: Open, In progress, Blocked, Done.
 
 | Date | Action |
 |---|---|
-| Next release tag (v0.7.0) | 1 |
+| Now | 1 (confirm the evidence) |
 | Mid-January 2027 | 4 (send the questions) |
 | 2027-01-15 | 9 (first review), then monthly |
 | 2027-01-21 | 7 |
