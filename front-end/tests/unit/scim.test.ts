@@ -313,6 +313,41 @@ describe("SCIM Users (/api/scim/v2)", () => {
     }
     expect((await scim("PATCH", `Users/${u.id}`, token, deactivateOkta)).status).toBe(200); expect(await memberOf(u.id)).toMatchObject({ status: "Removed" });
   });
+  it("closes what was held or asked before a deletion, so it is not applied to the person created again", async () => {
+    const { jordan, casey, token } = await ready(); const post = async (n: string) => body<{ id: string }>(await scim("POST", "Users", token, newUser(`${n}@acme-sso.example`))).id;
+    const u = await post("avery"); const adm = body<{ id: string }>(await scim("POST", "Groups", token, groupBody("Admins", []))).id; await mapGroup(jordan.cookie, casey.cookie, adm, "admin");
+    const heldOf = async () => (await data(jordan.cookie)).held.filter((x) => x.userId === u);
+    const asked = () => dir.pendingApproval(ACME, "", "team-role", u, clock);
+    // a grant a group asked for, sent on by an admin as a team request
+    await scim("PATCH", `Groups/${adm}`, token, addMembers([u])); expect(await heldOf()).toHaveLength(1);
+    expect((await call("POST", `ws/scim-held/${(await heldOf())[0].id}/apply`, {}, jordan.cookie)).status).toBe(202); expect(await asked()).toBe(true);
+    // and a deletion held for a burst, which goes through later
+    await setting("scim.bulkHold", 5); const others: string[] = []; for (let i = 0; i < 5; i++) others.push(await post(`person${i}`));
+    for (const id of others) await scim("DELETE", `Users/${id}`, token, {}, { type: null });
+    expect((await scim("DELETE", `Users/${u}`, token, {}, { type: null })).status).toBe(409); expect(await heldOf()).toHaveLength(1); const old = (await heldOf())[0].id;
+    clock += 11 * 60_000; expect((await scim("DELETE", `Users/${u}`, token, {}, { type: null })).status).toBe(204);
+    expect(await heldOf()).toEqual([]); expect(await asked()).toBe(false);
+    expect(log("scim.held.superseded")[0].target).toContain("the user was deleted"); expect(log("approval.team-role.withdrawn")[0].target).toContain("the identity provider deleted the person");
+    expect(await post("avery")).toBe(u); expect((await call("POST", `ws/scim-held/${old}/apply`, {}, jordan.cookie)).status).toBe(404);
+    expect(await memberOf(u)).toMatchObject({ status: "Active", role: "employee" });
+  });
+  it("keeps the account's name up to date after the person was created again", async () => {
+    const { token } = await ready(); const u = body<{ id: string }>(await scim("POST", "Users", token, newUser("avery@acme-sso.example"))).id;
+    await scim("DELETE", `Users/${u}`, token, {}, { type: null }); await scim("POST", "Users", token, newUser("avery@acme-sso.example"));
+    await scim("PUT", `Users/${u}`, token, newUser("avery@acme-sso.example", { name: { givenName: "Avery", familyName: "Reed" } })); expect((await store.profileById(u))!.person).toBe("Avery Reed");
+  });
+  it("never answers inactive while the person is a member: active false ends the access whatever the link says", async () => {
+    const { jordan, token } = await ready();
+    const riley = await member("riley@acme-sso.example", "analyst", "Riley Park");
+    const made = await scim("POST", "Users", token, newUser("riley@acme-sso.example", { active: false })); expect(made.status).toBe(201);
+    expect(body<{ active: boolean }>(made).active).toBe(true); expect(await memberOf(riley.id)).toMatchObject({ status: "Active", role: "analyst" });
+    expect(body<{ active: boolean }>(await scim("PATCH", `Users/${riley.id}`, token, deactivateOkta)).active).toBe(false); expect(await memberOf(riley.id)).toMatchObject({ status: "Removed" });
+    // an admin let them back in; the identity provider says inactive again
+    const inv = body<{ id: string }>(await call("POST", "team/invitations", { email: "riley@acme-sso.example", role: "employee" }, jordan.cookie)).id;
+    expect(await dir.acceptInvitation(ACME, riley.id, inv, clock, audited({ id: riley.id, name: "Riley Park", role: "", tenantId: ACME, ip: "" }, "member.joined", "Riley Park", clock))).toBe(true); expect(await memberOf(riley.id)).toMatchObject({ status: "Active" });
+    expect((await scim("PATCH", `Users/${riley.id}`, token, deactivateOkta)).status).toBe(200); expect(await memberOf(riley.id)).toMatchObject({ status: "Removed" });
+    const none = log("scim.user.deactivated").length; await scim("PATCH", `Users/${riley.id}`, token, deactivateOkta); expect(log("scim.user.deactivated")).toHaveLength(none); // nothing left to end
+  });
   it("refuses one of the last two admins, holds a privileged person for another admin, and holds a burst", async () => {
     const { jordan, casey, token } = await ready();
     const c = body<{ id: string }>(await scim("POST", "Users", token, newUser("casey@acme-sso.example")));

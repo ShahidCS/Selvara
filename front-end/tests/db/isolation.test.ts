@@ -2621,6 +2621,14 @@ describe.runIf(!!URL_)("tenant isolation in the database (row level security)", 
       expect(await dir.provisionMember(S, sol, now, entry("member.provisioned"))).toBe("restored");
       expect((await admin.query("select count(*)::int as n from public.audit_log where tenant_id = $1 and action = 'member.provisioned'", [S])).rows[0].n).toBe(2);
     });
+    it("withdraws every open role or duty request about one person, as the system, in that company only", async () => {
+      const ask = (kind: "team-role" | "team-duty" | "team-setting", subject: string) => dir.requestApproval(S, sam, { kind, title: `${kind} for ${subject.slice(0, 4)}`, subject, payload: {}, needs: 1, approverRoles: ["admin"], forbid: [], ttlMs: 3600_000 }, now, entry(`approval.${kind}.requested`));
+      const [role, duty, setting, other] = [await ask("team-role", sol), await ask("team-duty", sol), await ask("team-setting", sol), await ask("team-role", sky)];
+      expect(await dir.withdrawAccessRequests(randomUUID(), sol, (action, target) => ({ ...entry(action), target }))).toBe(0);
+      expect(await dir.withdrawAccessRequests(S, sol, (action, target) => ({ ...entry(action), target }))).toBe(2);
+      const st = new Map((await admin.query("select id, status from public.approvals where tenant_id = $1", [S])).rows.map((x) => [x.id, x.status])); expect([role, duty, setting, other].map((x) => st.get(x))).toEqual(["Withdrawn", "Withdrawn", "Pending", "Pending"]);
+      expect((await admin.query("select count(*)::int as n from public.audit_log where tenant_id = $1 and action in ('approval.team-role.withdrawn', 'approval.team-duty.withdrawn')", [S])).rows[0].n).toBe(2);
+    });
     it("keeps a deleted person's link record, out of every read, and uses it again", async () => {
       const ws = new PgWsStore(app, new MemoryStore(() => now)); const idp = { id: "", name: "SCIM (token Okta)", role: "system", tenantId: S, ip: "203.0.113.9" };
       const on = { id: sol, userName: "sol@scim-s.example.test", externalId: "00u7", active: true }; const over = { id: sol, userName: "", externalId: null, active: false, removedAt: now };
