@@ -313,6 +313,13 @@ registerFourEyes("trust.publish", { mod: "trust", apply: async (_d, t, a, by) =>
 /** GAP-062: members who subscribed to updates in the workspace (Viewer and Vendor roles, who see the page there) get an in-app notice when a
  *  document becomes public, while the page shows documents (visitors on the public page are emailed instead: server/trustpublic.ts). The
  *  members' subscriptions are read a batch at a time; the number told is audited (never who). */
+/** A member's subscription: `m-<id>`, or (made on v0.7.0 or earlier) the id alone. One that ended keeps its record without the member's id,
+ *  because the id of a removed record can never be used again and the member may subscribe again. */
+const memberSubId = (userId: string) => `m-${userId}`;
+async function memberSub(t: WsTx, userId: string) {
+  for (const id of [memberSubId(userId), userId]) { const x = await t.get<{ userId?: string; at?: string }>("trust-sub", id); if (x?.data.userId) return x; }
+  return null;
+}
 async function tellMembers(t: WsTx, name: string) {
   if (!sectionsOf((await settings(t)).data.sections).documents) return;
   let n = 0;
@@ -439,7 +446,7 @@ export function trustRoutes(h: WsHelpers) {
       account: pv.mine ? { company: pv.mine.acct.company, nda: pv.nda.label, access: pv.granted } : null,
       ndaTerms: { version: pv.nda.version, text: pv.nda.text }, privacyUrl: pv.privacyUrl,
       myRequests: preview ? [] : (await t.list<TrustRequest>("trust-request")).map((x) => x.data).filter((x) => x.whoId === a.id).map((x) => ({ resource: pv.requestLabel(x), status: x.status, at: x.at })),
-      subscribed: !!(await t.get("trust-sub", a.id)),
+      subscribed: !!(await memberSub(t, a.id)),
     };
   }
   const data = wsRoute(h, "trust", async (d, _r, c) => {
@@ -479,7 +486,7 @@ export function trustRoutes(h: WsHelpers) {
       privacyUrl: privacyHref(s.privacyUrl),
       sections: sectionsOf(s.sections), sectionsPending: pending.find((a) => a.kind === "trust.section-controls")?.id ?? null,
       chats: (await t.list<Chat>("trust-chat")).map((x) => x.data).reverse().slice(0, 200).map((x) => ({ at: x.at, who: x.who, q: x.q, a: x.a })),
-      subscribers: (await t.list("trust-sub")).length,
+      subscribers: (await t.count("trust-sub", { token: { gt: "" } })) + (await t.count("trust-sub", { userId: { gt: "" } })), // visitors by email and members; not those who ended it
       activity: (await t.list<{ at: string; who: string; what: string }>("trust-activity")).map((x) => x.data).reverse().slice(0, 50),
       modeHist: (await t.list<{ at: string; who: string; change: string }>("trust-history")).map((x) => x.data).reverse().slice(0, 50),
       // the wording of a decided NDA request is not sent again (up to 20,000 characters each); a pending one is, for the person deciding
@@ -802,15 +809,16 @@ export function trustRoutes(h: WsHelpers) {
     return { version: n.version };
   });
   const subscribe = visitor(async (d, t, _b, _p, me) => {
-    if (await t.get("trust-sub", me.id)) invalid("You are already subscribed.");
-    await t.insert("trust-sub", me.id, { userId: me.id, at: isoDayOf(t.now) });
+    if (await memberSub(t, me.id)) invalid("You are already subscribed.");
+    const id = memberSubId(me.id); const was = await t.get("trust-sub", id); const sub = { userId: me.id, at: isoDayOf(t.now) };
+    if (was) await t.update("trust-sub", id, sub, was.version); else await t.insert("trust-sub", id, sub); // again after unsubscribing
     await t.audit("trust.subscribed", me.name, "Policy");
     return { ok: true };
   });
   /** GAP-062: a member stops their own subscription to updates. */
   const unsubscribe = visitor(async (_d, t, _b, _p, me) => {
-    const rec = await t.get("trust-sub", me.id); if (!rec) invalid("You are not subscribed.");
-    await t.remove("trust-sub", rec!.id, rec!.version);
+    const rec = await memberSub(t, me.id); if (!rec) invalid("You are not subscribed.");
+    await t.update("trust-sub", rec!.id, { ended: isoDayOf(t.now) }, rec!.version);
     await t.audit("trust.unsubscribed", me.name, "Policy");
     return { ok: true };
   });
