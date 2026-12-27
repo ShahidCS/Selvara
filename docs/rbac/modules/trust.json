@@ -177,7 +177,7 @@
     "No delete route for documents, requests, accounts, chats or history; records stay in ws_records (no DELETE grant, migration 0008).",
     "Attaching a new file to a document permanently removes the previous file from storage; the record keeps only the new file (no file history).",
     "Revoking an account keeps the account but clears its people and document access; it cannot be restored except by approving a new request, which starts from no access.",
-    "Unblocking removes the domain from the blocklist (the unblocker is kept). A public subscriber who unsubscribes leaves a record without the address."
+    "Unblocking removes the domain from the blocklist (the unblocker is kept). A public subscriber who unsubscribes leaves a record without the address; a member who does can subscribe again."
   ],
   "notifications": [
     {

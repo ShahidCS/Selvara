@@ -59,7 +59,6 @@ const TO_MIGRATE: Readonly<Record<string, Readonly<Record<string, number>>>> = {
     answer: 1, vendor: 1, control: 1, "trust-activity": 1, "trust-history": 1, // display: the page, its chatbot and the admin view
     "trust-request": 2, // display: requests, a member's own requests
     "trust-chat": 1, // display: questions
-    "trust-sub": 1, // display: the number of subscribers
   },
   "src/server/ws/vendors.ts": {
     "vendor-questionnaire": 2, // display: the questionnaires and the portal contacts

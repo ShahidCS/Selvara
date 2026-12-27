@@ -464,7 +464,7 @@ async function deprovision(d: Deps, c: ScimCtx, cur: ScimUser, action: "deactiva
     const n = await t.next(`scim-chg-${Math.floor(t.now / SCIM_WINDOW_MS)}`, 0);
     const why: ScimHeld["why"] | null = privileged ? "privileged" : n > c.bulkHold ? "bulk" : null;
     if (why) {
-      const open = (await t.find<ScimHeld>("scim-held", {}, { limit: 500 })).find((x) => x.data.userId === cur.id);
+      const open = (await t.find<ScimHeld>("scim-held", {}, { limit: 500 })).find((x) => x.data.userId === cur.id && (x.data.action === "deactivate" || x.data.action === "delete")); // a held role or duty is another question
       if (!open) {
         const id = `H${await t.next("scim-held", 0)}`;
         await t.insert("scim-held", id, { id, userId: cur.id, userName: cur.userName, person: cur.displayName, action, why, at: t.now, tokenId: c.token.id, tokenLabel: c.token.label } satisfies ScimHeld);

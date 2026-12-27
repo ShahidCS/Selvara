@@ -4,7 +4,7 @@ import { MemoryAuth, MemoryStore } from "@/server/memory";
 import { MemoryDirectory } from "@/server/directory";
 import { MemoryPlatform } from "@/server/platform";
 import { MemorySupport } from "@/server/support";
-import { MemoryWsStore } from "@/server/ws/store";
+import { MemoryWsStore, type WsTx } from "@/server/ws/store";
 import { MemoryFileStore } from "@/server/ws/files";
 import type { Deps } from "@/server/types";
 import { totpAt } from "@/lib/totp";
@@ -93,6 +93,22 @@ describe("GAP-062: members who subscribe are told in the app when a document is 
     const again = await call("POST", "ws/trust/subscriptions/cancel", {}, val.cookie); expect(again.status).toBe(400); expect(err(again)).toBe("You are not subscribed.");
     await publish(t, "Penetration test summary");
     expect(told(val)).toHaveLength(1); expect(log("trust.updates.members_told")).toHaveLength(1);
+  });
+  it("a member who unsubscribed subscribes again, also when either was done on an earlier version; the count is of those subscribed now", async () => {
+    const t = await team(); const val = await member("val@customer.example", "viewer", "Val Viewer"); const vic = await member("vic@customer.example", "viewer", "Vic Viewer"); const wes = await member("wes@customer.example", "viewer", "Wes Viewer");
+    const sub = async (w: Who, end = false) => (await call("POST", `ws/trust/subscriptions${end ? "/cancel" : ""}`, {}, w.cookie)).status;
+    const on = async (w: Who) => (await tdata(w.cookie)).public?.subscribed; const count = async () => body<{ subscribers: number }>(await call("GET", "ws/data/trust", {}, t.jordan.cookie)).subscribers;
+    const old = (f: (x: WsTx) => Promise<void>) => d.ws.tx({ id: "", name: "earlier version", role: "admin", tenantId: ACME, ip: "x" }, clock, f);
+    for (let i = 0; i < 2; i++) { expect(await sub(val)).toBe(200); expect(await sub(val)).toBe(400); expect(await on(val)).toBe(true); expect(await count()).toBe(1); expect(await sub(val, true)).toBe(200); expect(await on(val)).toBe(false); expect(await count()).toBe(0); }
+    // v0.7.0 kept the subscription under the member's id, and removed that record when they unsubscribed
+    await old((x) => x.insert("trust-sub", vic.id, { userId: vic.id, at: "2026-12-01" })); expect(await on(vic)).toBe(true); expect(await sub(vic)).toBe(400);
+    expect(await sub(vic, true)).toBe(200); expect(await on(vic)).toBe(false); expect(await sub(vic)).toBe(200);
+    await old((x) => x.insert("trust-sub", wes.id, { userId: wes.id, at: "2026-12-01" })); await old(async (x) => x.remove("trust-sub", wes.id, (await x.get("trust-sub", wes.id))!.version));
+    expect(await sub(wes)).toBe(200); expect(await on(wes)).toBe(true); expect(await count()).toBe(2);
+    await publish(t, "SOC 2 report"); expect([told(val).length, told(vic).length, told(wes).length]).toEqual([0, 1, 1]); // once each
+    // both records (subscribed on v0.7.1, and again on v0.7.0 after a rollback): one unsubscribe ends both
+    await old((x) => x.insert("trust-sub", val.id, { userId: val.id, at: "2026-12-01" })); await old(async (x) => x.update("trust-sub", `m-${val.id}`, { userId: val.id, at: "2026-12-01" }, (await x.get("trust-sub", `m-${val.id}`))!.version));
+    expect(await sub(val, true)).toBe(200); expect(await on(val)).toBe(false);
   });
 
   it("nothing is announced while the page hides its documents", async () => {

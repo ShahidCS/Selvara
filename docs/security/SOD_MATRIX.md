@@ -580,7 +580,7 @@ No second admin is needed: the DNS record is the independent proof, and verifyin
 | Revoke a token | Yes, at once | Yes, at once | No | No |
 | Turn provisioning on (`scim.enabled`) | Yes, with a second admin's approval (loosening) | No | No | No |
 | Create a person in a verified domain | No | No | Yes, as Member only; an existing member keeps their role | No |
-| Deactivate or remove a person who is not privileged | No | No | Yes, up to `scim.bulkHold` in 10 minutes; their items move to the Company Owner | No |
+| Deactivate or remove a person who is not privileged | No | No | Yes, up to `scim.bulkHold` in 10 minutes, also someone a company admin let back in (owner decision, 2026-12-27); their items move to the Company Owner | No |
 | Deactivate or remove an admin or the Company Owner | No | No | Held for a company admin; refused while the company has two or fewer active admins | No |
 | Apply or discard a held change (applying any of them, a removal included, needs a fresh confirmation: BP-029, section 40) | Yes, never one about themselves | Yes, never one about themselves | No | No |
 | Change a person's role or duties | Team & Rules, as section 3 | Team & Rules, as section 3 | Only through mapped groups (section 37) | No |

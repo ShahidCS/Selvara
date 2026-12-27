@@ -7,10 +7,10 @@
 [![Security](https://github.com/ShahidCS/Selvara/actions/workflows/security.yml/badge.svg?branch=main)](https://github.com/ShahidCS/Selvara/actions/workflows/security.yml)
 [![Deploy staging](https://github.com/ShahidCS/Selvara/actions/workflows/deploy-staging.yml/badge.svg?branch=staging)](https://github.com/ShahidCS/Selvara/actions/workflows/deploy-staging.yml)
 ![Licence: proprietary](https://img.shields.io/badge/licence-proprietary%20(all%20rights%20reserved)-lightgrey)
-![Node 20.9+](https://img.shields.io/badge/node-%E2%89%A520.9-339933) <!-- generated:release-badge -->![Release: v0.7.0](https://img.shields.io/badge/release-v0.7.0-5b36e0)<!-- /generated:release-badge -->
+![Node 20.9+](https://img.shields.io/badge/node-%E2%89%A520.9-339933) <!-- generated:release-badge -->![Release: v0.7.1](https://img.shields.io/badge/release-v0.7.1-5b36e0)<!-- /generated:release-badge -->
 ![Status: server built, in review](https://img.shields.io/badge/status-server%20built%2C%20in%20review-blue)
 
-> **Status:** latest release <!-- generated:release -->v0.7.0 (26 Dec 2026)<!-- /generated:release -->, in production once its signed tag is approved; **owner setup and review pending.** Every module runs on the server (Next.js API routes on Supabase Postgres with row level security per company, Supabase Auth with MFA). The same app also builds as a demonstration on synthetic in-browser data. See [Project status](#project-status).
+> **Status:** latest release <!-- generated:release -->v0.7.1 (27 Dec 2026)<!-- /generated:release -->, in production once its signed tag is approved; **owner setup and review pending.** Every module runs on the server (Next.js API routes on Supabase Postgres with row level security per company, Supabase Auth with MFA). The same app also builds as a demonstration on synthetic in-browser data. See [Project status](#project-status).
 
 ![Overview dashboard](docs/screenshots/01-overview.png)
 
@@ -153,7 +153,7 @@ All screenshots use synthetic data and were taken on 8 Dec 2026, except the two 
 | Server (API, database, authentication, sessions, tenant isolation) | **Built**: every module ([production programme](docs/architecture/PRODUCTION_PROGRAMME.md)) |
 | Segregation of duties | Enforced on the server and in the database; mirrored in the UI. Findings and fixes: [gap report](docs/rbac-gap-report.md) |
 | Automated tests and CI/CD | Unit, database-isolation and end-to-end suites; security gates; staging previews; signed-tag releases |
-| Production | Latest release <!-- generated:release -->v0.7.0 (26 Dec 2026)<!-- /generated:release -->, deployed by the signed-tag release once approved; what each release changes and needs is in the [CHANGELOG](CHANGELOG.md). Owner setup and review pending |
+| Production | Latest release <!-- generated:release -->v0.7.1 (27 Dec 2026)<!-- /generated:release -->, deployed by the signed-tag release once approved; what each release changes and needs is in the [CHANGELOG](CHANGELOG.md). Owner setup and review pending |
 | Back-end v2 (redesign) | Design approved through an independent audit; readiness gate **No-Go** until budget, vendor facts, open decisions and legal assumptions are settled ([backend-v2](docs/architecture/backend-v2/README.md)) |
 
 What production still needs: the owner setup in section 3 (production reviewer, platform super admins, the first company, an email provider, a separate staging database), the technical, security and management review, and the items listed as **Not implemented** in this guide and in the [gap report](docs/rbac-gap-report.md).
@@ -505,6 +505,7 @@ This section states what the product supports. It does not claim compliance with
 
 | Date | Version | Change |
 |---|---|---|
+| 2026-12-27 | v0.7.1 | SCIM: a deleted person can be created again, an explicit `active: false` ends a member's access, and a group can be mapped again (#329); Trust Center: a member can subscribe again after unsubscribing. No migration |
 | 2026-12-26 | v0.7.0 | Assurance and governance fixes BP-001 to BP-011 (#325); evidence, people, vendor, questionnaire, Trust Center and platform follow-ups BP-013 to BP-039, among them suspending a member, the confirmation for privileged approvals and the daily audit chain check (#327); the owner's decisions recorded (#326); the fixes of the release review. Three migrations (0047 to 0049): the server needs schema 49. |
 | 2026-12-25 | v0.6.0 | Sign-in page redesign, email-first sign-in, sign-in links by email (off by default) and invitation details (#317, #319); a wide-screen crash of the Audit log fixed before release; tables share spare room by need (#314); phone layout and accessibility fixes (#318, #322); a signed-in person no longer left on the sign-in form (#310); typography standard SEL-TYP-001 2.1.0 to 2.3.0 (#312, #315, #316); the admin bypass narrowed under EX-01 (#320, #321); `next` 16.5.1 and development dependencies (#288); documentation (#311, #313, #323). One migration: the server needs schema 46. |
 | 2026-12-23 | v0.5.0 | Company Owner and deputy, governance settings, duties and the role journeys rules (#285, #286, #289); single sign-on (OpenID Connect, SAML) and SCIM provisioning (#285, #286); the scheduler (#285, #292); typography standard SEL-TYP-001 2.0.1 (#290 to #303); the owner's interface review (#304, #306); pipeline hardening under EX-04 (#297 to #302). Twelve migrations: the server needs schema 45. |

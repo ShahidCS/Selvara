@@ -331,6 +331,17 @@ describe("SCIM Users (/api/scim/v2)", () => {
     expect(await post("avery")).toBe(u); expect((await call("POST", `ws/scim-held/${old}/apply`, {}, jordan.cookie)).status).toBe(404);
     expect(await memberOf(u)).toMatchObject({ status: "Active", role: "employee" });
   });
+  it("holds a removal, and tells the admins, also while a held role waits for the same person", async () => {
+    const { jordan, casey, token } = await ready(); const u = body<{ id: string }>(await scim("POST", "Users", token, newUser("avery@acme-sso.example"))).id;
+    const own = body<{ id: string }>(await scim("POST", "Groups", token, groupBody("Owners", []))).id; await mapGroup(jordan.cookie, casey.cookie, own, "owner");
+    const adm = body<{ id: string }>(await scim("POST", "Groups", token, groupBody("Admins", []))).id; await mapGroup(jordan.cookie, casey.cookie, adm, "admin");
+    for (const g of [own, adm]) await scim("PATCH", `Groups/${g}`, token, addMembers([u])); expect(await roleOf(u)).toBe("owner");
+    const held = async () => (await data(jordan.cookie)).held.filter((x) => x.userId === u).map((x) => (x as unknown as { action: string }).action).sort(); expect(await held()).toEqual(["grant"]);
+    const first = await scim("PATCH", `Users/${u}`, token, deactivateOkta); expect([first.status, detail(first).slice(0, 5)]).toEqual([409, "Held:"]);
+    expect(await held()).toEqual(["deactivate", "grant"]); expect(log("scim.user.held")).toHaveLength(1);
+    expect(store.notices.filter((n) => n.userId === casey.id && n.text.includes("asked to deactivate Avery Stone"))).toHaveLength(1);
+    await scim("PATCH", `Users/${u}`, token, deactivateOkta); expect(await held()).toEqual(["deactivate", "grant"]); // sent again: once
+  });
   it("keeps the account's name up to date after the person was created again", async () => {
     const { token } = await ready(); const u = body<{ id: string }>(await scim("POST", "Users", token, newUser("avery@acme-sso.example"))).id;
     await scim("DELETE", `Users/${u}`, token, {}, { type: null }); await scim("POST", "Users", token, newUser("avery@acme-sso.example"));
