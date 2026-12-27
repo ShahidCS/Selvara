@@ -362,7 +362,7 @@ export function scimRoutes() {
     // no name sent for an existing account: the account's own name, not the address's local part
     if (!createdIdentity && !inp.givenName && !inp.familyName && !txt(r.body.displayName, 200)) inp.displayName = prof.person;
     const stands = inp.active ? await suspensionStands(d, a, userId) : null; if (stands) return scimRes(409, stands);
-    const member = isMember((await d.dir.membership(a.tenantId, userId))?.status);
+    const status = (await d.dir.membership(a.tenantId, userId))?.status; const member = isMember(status);
     if (!member) await dropRequests(d, a, userId, "from before the identity provider created the person"); // someone new here has no open request of their own
     let joined: "added" | "restored" | "already" | "inactive" = "inactive";
     if (inp.active) joined = await d.dir.provisionMember(a.tenantId, userId, d.now(), audited(a, "member.provisioned", `${inp.displayName} <${inp.userName}> as Member (SCIM)`, d.now()));
@@ -373,7 +373,7 @@ export function scimRoutes() {
       u.createdIdentity = createdIdentity || !!was?.data.createdIdentity;
       if (was) await t.update("scim-user", userId, u, was.version); else await t.insert("scim-user", userId, u); // again after a deletion
       await closeHeld(t, userId, "the identity provider created the user again");
-      await t.audit("scim.user.created", `${inp.displayName} <${inp.userName}>${createdIdentity ? "; new account" : "; existing account linked"}${joined === "already" ? "; already a member, role kept" : joined === "inactive" ? (member ? "; asked for as inactive, already a member: access kept until the identity provider deactivates them" : "; inactive, no membership") : `; membership ${joined} as Member`}`, "Access");
+      await t.audit("scim.user.created", `${inp.displayName} <${inp.userName}>${createdIdentity ? "; new account" : "; existing account linked"}${joined === "already" ? "; already a member, role kept" : joined === "inactive" ? (status === "Suspended" ? "; asked for as inactive, already a member, suspended in Selvara: membership kept" : member ? "; asked for as inactive, already a member: access kept until the identity provider deactivates them" : "; inactive, no membership") : `; membership ${joined} as Member`}`, "Access");
       return true;
     });
     if (!made) return scimRes(409, "A user with this userName already exists.", "uniqueness");
@@ -391,8 +391,10 @@ export function scimRoutes() {
     const next = patch ? applyPatch(inputOf(cur), r.body) : userInput(r.body);
     if (next === "mutability" || (typeof next !== "string" && next.userName !== cur.userName)) return scimRes(400, "userName cannot change. An address change is made by Selvara support.", "mutability");
     if (typeof next === "string") return scimRes(400, next, patch ? "invalidSyntax" : "invalidValue");
-    // the membership decides too, not only the link: an admin may have let the person back in, and "inactive" must not be answered while they have access
-    if (!next.active && (cur.active || isMember((await d.dir.membership(a.tenantId, id))?.status))) {
+    // the membership decides too, not only the link: an admin may have let the person back in, and "inactive" must not be answered while they have
+    // access. Only when this call itself says inactive: a change of name for a link that is already inactive ends nothing.
+    const asked = patch ? applyPatch({ ...inputOf(cur), active: true }, r.body) : next; const saysInactive = typeof asked !== "string" && !asked.active;
+    if (saysInactive && (cur.active || isMember((await d.dir.membership(a.tenantId, id))?.status))) {
       const held = await deprovision(d, c, cur, "deactivate"); if (held) return held;
       const after = await d.ws.tx(a, d.now(), async (t) => (await linkOf(t, id))?.data ?? null);
       if (!after) return scimRes(404, "User not found.");

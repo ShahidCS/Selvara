@@ -5,9 +5,9 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 ## [Unreleased]
 
 ### Fixed
-- **SCIM, users:** a person the identity provider deleted can be created again. They get the same user id, join as Member, and the identity provider can manage and delete them as before. Held changes and open role or duty requests from before the deletion are closed. The link record kept after a deletion holds no name, address or external id.
-- **SCIM, deactivation:** `active: false` now ends the access of anyone who is a member, also when the link was already inactive, and a user is never reported inactive in answer to a create while they are a member.
-- **SCIM, groups:** a group whose mapping was removed can be mapped again.
+- **SCIM, users:** a person the identity provider deletes from this release on can be created again. They get the same user id, join as Member, and the identity provider can manage and delete them as before. Held changes and open role or duty requests from before the deletion are closed. The link record kept after a deletion holds no name, address or external id.
+- **SCIM, deactivation:** an explicit `active: false` now ends the access of anyone who is a member, also when the link was already inactive, and a user is never reported inactive in answer to a create while they are a member.
+- **SCIM, groups:** a group whose mapping is removed from this release on can be mapped again.
 
 ## [0.7.0] - 2026-12-26
 

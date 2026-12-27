@@ -345,7 +345,12 @@ describe("SCIM Users (/api/scim/v2)", () => {
     // an admin let them back in; the identity provider says inactive again
     const inv = body<{ id: string }>(await call("POST", "team/invitations", { email: "riley@acme-sso.example", role: "employee" }, jordan.cookie)).id;
     expect(await dir.acceptInvitation(ACME, riley.id, inv, clock, audited({ id: riley.id, name: "Riley Park", role: "", tenantId: ACME, ip: "" }, "member.joined", "Riley Park", clock))).toBe(true); expect(await memberOf(riley.id)).toMatchObject({ status: "Active" });
-    expect((await scim("PATCH", `Users/${riley.id}`, token, deactivateOkta)).status).toBe(200); expect(await memberOf(riley.id)).toMatchObject({ status: "Removed" });
+    // a change that does not say inactive ends nothing: a name, and an attribute Selvara does not keep
+    const before = log("scim.user.deactivated").length;
+    for (const op of [{ op: "Replace", path: "displayName", value: "Riley J. Park" }, { op: "Add", path: "title", value: "Analyst" }]) expect((await scim("PATCH", `Users/${riley.id}`, token, { schemas: [SCIM_PATCH], Operations: [op] })).status).toBe(200);
+    expect(await memberOf(riley.id)).toMatchObject({ status: "Active" }); expect(log("scim.user.deactivated")).toHaveLength(before); expect(body<{ displayName: string }>(await scim("GET", `Users/${riley.id}`, token)).displayName).toBe("Riley J. Park");
+    // "inactive" said outright does, by PATCH as by PUT
+    expect((await scim("PUT", `Users/${riley.id}`, token, newUser("riley@acme-sso.example", { active: false }))).status).toBe(200); expect(await memberOf(riley.id)).toMatchObject({ status: "Removed" });
     const none = log("scim.user.deactivated").length; await scim("PATCH", `Users/${riley.id}`, token, deactivateOkta); expect(log("scim.user.deactivated")).toHaveLength(none); // nothing left to end
   });
   it("refuses one of the last two admins, holds a privileged person for another admin, and holds a burst", async () => {
