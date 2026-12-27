@@ -10,7 +10,8 @@ A patch release: fixes to SCIM provisioning (#329) and to Trust Center subscript
 
 ### Fixed
 - **SCIM, users:** a person the identity provider deletes from this release on can be created again. They get the same user id, join as Member (someone a Company Admin already let back in keeps their role), and the identity provider can manage and delete them as before. Held changes and open role or duty requests from before the deletion are closed. The link record kept after a deletion holds no name, address or external id (#329).
-- **SCIM, deactivation:** an explicit `active: false` now ends the access of anyone who is a member, also when the link was already inactive or a Company Admin had let them back in (owner decision, 2026-12-27). A user is never reported inactive in answer to a create while they are a member (#329).
+- **SCIM, deactivation:** an explicit `active: false` now ends the access of anyone who is a member, also when the link was already inactive or a Company Admin had let them back in (owner decision, 2026-12-27). The safeguards are unchanged: privileged people and more than `scim.bulkHold` changes in 10 minutes are held for a Company Admin, and the last two admins are refused. A user is never reported inactive in answer to a create while they are a member (#329).
+- **SCIM, held removals:** a held deactivation or removal is recorded, and the admins are told, also while a role or duty for the same person waits for a decision.
 - **SCIM, groups:** a group whose mapping is removed from this release on can be mapped again (#329).
 - **Trust Center:** a member who unsubscribed from updates can subscribe again, also when they unsubscribed on an earlier version. The number of subscribers counts only those subscribed now.
 
@@ -21,7 +22,10 @@ A patch release: fixes to SCIM provisioning (#329) and to Trust Center subscript
 4. **Review:** technical, security and management review under the organisation's rules. The change decides who keeps access.
 5. **After the deploy:** `/api/system/ready` answers ready; sign in once.
 
-**Rollback to v0.7.0:** promote the previous deployment; the database stays as it is. This has not been tested. If a company uses SCIM by then, turn it off first: v0.7.0 does not know the record kept after a deletion and shows it as an unnamed user. Members who subscribed to Trust Center updates on v0.7.1 still get their notices, but v0.7.0 shows them as not subscribed.
+**Rollback to v0.7.0:** promote the previous deployment; the database stays as it is. This has not been tested. If a company uses SCIM by then, turn it off first: v0.7.0 does not know the record kept after a deletion and shows it as an unnamed user. For members' subscriptions to Trust Center updates, v0.7.0 then differs until v0.7.1 is back:
+- someone who subscribed on v0.7.1 still gets the notices, is shown as not subscribed and cannot unsubscribe;
+- someone who unsubscribed on v0.7.1 from a subscription made earlier gets no notices, but is shown as subscribed and cannot subscribe;
+- the number of subscribers includes those who unsubscribed.
 
 ## [0.7.0] - 2026-12-26
 

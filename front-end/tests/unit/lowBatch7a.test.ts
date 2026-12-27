@@ -106,6 +106,9 @@ describe("GAP-062: members who subscribe are told in the app when a document is 
     await old((x) => x.insert("trust-sub", wes.id, { userId: wes.id, at: "2026-12-01" })); await old(async (x) => x.remove("trust-sub", wes.id, (await x.get("trust-sub", wes.id))!.version));
     expect(await sub(wes)).toBe(200); expect(await on(wes)).toBe(true); expect(await count()).toBe(2);
     await publish(t, "SOC 2 report"); expect([told(val).length, told(vic).length, told(wes).length]).toEqual([0, 1, 1]); // once each
+    // both records (subscribed on v0.7.1, and again on v0.7.0 after a rollback): one unsubscribe ends both
+    await old((x) => x.insert("trust-sub", val.id, { userId: val.id, at: "2026-12-01" })); await old(async (x) => x.update("trust-sub", `m-${val.id}`, { userId: val.id, at: "2026-12-01" }, (await x.get("trust-sub", `m-${val.id}`))!.version));
+    expect(await sub(val, true)).toBe(200); expect(await on(val)).toBe(false);
   });
 
   it("nothing is announced while the page hides its documents", async () => {

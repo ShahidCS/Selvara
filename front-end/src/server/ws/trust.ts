@@ -316,10 +316,7 @@ registerFourEyes("trust.publish", { mod: "trust", apply: async (_d, t, a, by) =>
 /** A member's subscription: `m-<id>`, or (made on v0.7.0 or earlier) the id alone. One that ended keeps its record without the member's id,
  *  because the id of a removed record can never be used again and the member may subscribe again. */
 const memberSubId = (userId: string) => `m-${userId}`;
-async function memberSub(t: WsTx, userId: string) {
-  for (const id of [memberSubId(userId), userId]) { const x = await t.get<{ userId?: string; at?: string }>("trust-sub", id); if (x?.data.userId) return x; }
-  return null;
-}
+async function memberSubs(t: WsTx, userId: string) { return (await t.getMany<{ userId?: string }>("trust-sub", [memberSubId(userId), userId])).filter((x) => x.data.userId); }
 async function tellMembers(t: WsTx, name: string) {
   if (!sectionsOf((await settings(t)).data.sections).documents) return;
   let n = 0;
@@ -446,7 +443,7 @@ export function trustRoutes(h: WsHelpers) {
       account: pv.mine ? { company: pv.mine.acct.company, nda: pv.nda.label, access: pv.granted } : null,
       ndaTerms: { version: pv.nda.version, text: pv.nda.text }, privacyUrl: pv.privacyUrl,
       myRequests: preview ? [] : (await t.list<TrustRequest>("trust-request")).map((x) => x.data).filter((x) => x.whoId === a.id).map((x) => ({ resource: pv.requestLabel(x), status: x.status, at: x.at })),
-      subscribed: !!(await memberSub(t, a.id)),
+      subscribed: (await memberSubs(t, a.id)).length > 0,
     };
   }
   const data = wsRoute(h, "trust", async (d, _r, c) => {
@@ -809,7 +806,7 @@ export function trustRoutes(h: WsHelpers) {
     return { version: n.version };
   });
   const subscribe = visitor(async (d, t, _b, _p, me) => {
-    if (await memberSub(t, me.id)) invalid("You are already subscribed.");
+    if ((await memberSubs(t, me.id)).length) invalid("You are already subscribed.");
     const id = memberSubId(me.id); const was = await t.get("trust-sub", id); const sub = { userId: me.id, at: isoDayOf(t.now) };
     if (was) await t.update("trust-sub", id, sub, was.version); else await t.insert("trust-sub", id, sub); // again after unsubscribing
     await t.audit("trust.subscribed", me.name, "Policy");
@@ -817,8 +814,8 @@ export function trustRoutes(h: WsHelpers) {
   });
   /** GAP-062: a member stops their own subscription to updates. */
   const unsubscribe = visitor(async (_d, t, _b, _p, me) => {
-    const rec = await memberSub(t, me.id); if (!rec) invalid("You are not subscribed.");
-    await t.update("trust-sub", rec!.id, { ended: isoDayOf(t.now) }, rec!.version);
+    const recs = await memberSubs(t, me.id); if (!recs.length) invalid("You are not subscribed.");
+    for (const x of recs) await t.update("trust-sub", x.id, { ended: isoDayOf(t.now) }, x.version);
     await t.audit("trust.unsubscribed", me.name, "Policy");
     return { ok: true };
   });
