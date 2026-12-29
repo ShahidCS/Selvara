@@ -113,6 +113,7 @@ describe("closing a company: four eyes, suspended at once, 30 days of read and e
     await p.eli.elevate();
     expect((await decide(p.eli.cookie, id, "approve")).body).toEqual({ status: "Approved" });
     expect(dir.companies.get(ACME)!.status).toBe("Suspended");
+    const listed = body<{ id: string; closing: boolean }[]>(await call("GET", "admin/companies", {}, p.dana.cookie)); expect(listed.filter((x) => x.closing).map((x) => x.id)).toEqual([ACME]); // its row leads to the closure
     const c = (await closures(p.dana.cookie)).find((x) => x.tenantId === ACME)!;
     expect(c).toMatchObject({ status: "Window", previousStatus: "Active" }); expect(c.exportUntil - c.msLeft).toBe(clock);
     expect(log("platform.company.closing")).toHaveLength(1); expect(log("tenant.closing")[0].tenantId).toBe(ACME);

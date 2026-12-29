@@ -22,6 +22,7 @@ import { brandAttr } from "@/lib/brand";
 import { TEAM_SETTINGS } from "@/services/team";
 import { ROLES, TITLE, allowedSpaces, landingPath, modAllowed } from "@/lib/rbac";
 import { parseRoute, useGo } from "@/lib/route";
+import { useRecordName } from "@/lib/recordName";
 import { Sidebar } from "./Sidebar";
 import { Topbar } from "./Topbar";
 import { TabBar } from "./TabBar";
@@ -60,7 +61,7 @@ function Frame({ children }: { children: ReactNode }) {
   const loadError = useSyncExternalStore(wsMeta.subscribe, () => wsMeta.get().error, () => "");
   const wsLoading = useSyncExternalStore(wsMeta.subscribe, () => !!wsMeta.get().loading, () => false);
   const wsReady = useSyncExternalStore(wsMeta.subscribe, () => !!wsMeta.get().ready, () => false);
-  const route = parseRoute(router.asPath);
+  const route = parseRoute(router.asPath); const recordName = useRecordName(route.param);
   // production: only the first load of a company and role replaces the page with its skeleton. A refresh after a change keeps the page as it is
   // (an answer, what is typed, the tab and the scroll position stay), but nothing in it can be used until the records are the new ones. A page
   // opened while a refresh runs waits for it, so it never starts from the old records.
@@ -233,7 +234,7 @@ function Frame({ children }: { children: ReactNode }) {
   const homeLabel = (TITLE[home.split("/")[2] ?? ""] || ["your start page"])[0];
   // C2 (A2-6): every page has its own browser title, so tabs can be told apart and a screen reader announces the change
   const pageName = !known ? "Page not found" : route.mod === "auth" ? "Your account" : route.mod === "help" ? "Help centre" : (TITLE[route.mod] || [route.mod])[0];
-  const paramName = route.mod === "auth" ? accountLabel(route.param) : route.param; // WS1: Your account's section by its name
+  const paramName = route.mod === "auth" ? accountLabel(route.param) : recordName; // WS1: Your account's section by its name
   const docTitle = `${paramName && known ? `${paramName} – ` : ""}${pageName} – Selvara`;
   return (
     <div id="app" className={`${s.collapsed ? "collapsed" : ""}${s.mobOpen ? " mobonly-open" : ""}`}>

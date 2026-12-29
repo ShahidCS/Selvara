@@ -26,6 +26,9 @@ export interface GrantRow { id: string; reason: string; grantedBy: string; creat
 /** A live grant as platform staff see it. */
 export interface LiveGrant { id: string; companyId: string; ref: string; name: string; reason: string; grantedBy: string; createdAt: number; expiresAt: number }
 export interface SupportSession { id: string; company: Company; ticket: string; reason: string; startedAt: number; expiresAt: number }
+/** The person's latest support session, once it is over: the company ended it (its grant revoked, or the company is not active any more), its
+ *  time ran out, or they ended it themselves. */
+export interface EndedSession { id: string; company: { ref: string; name: string }; why: "company" | "time" | "self" }
 export interface LogLine { at: number; actor: string; action: string; target: string }
 export type SupportWhat = "members" | "settings" | "audit";
 export type SupportView =
@@ -47,6 +50,8 @@ export interface Support {
   /** Live grants of active companies (the database uses its own clock for `at`). */
   liveGrants(userId: string, at: number): Promise<LiveGrant[]>;
   session(userId: string, at: number): Promise<SupportSession | null>;
+  /** The person's latest support session when it is over, and why. Null when it is still open or there was none. */
+  ended(userId: string, at: number): Promise<EndedSession | null>;
   open(userId: string, companyId: string, e: { reason: string; ticket: string; minutes: number }, ip: string, at: number, entry: AuditRow): Promise<OpenResult>;
   /** Ends the person's live session, if any. False when none was live. */
   close(userId: string, note: string, ip: string, at: number, entry: AuditRow): Promise<boolean>;
@@ -62,6 +67,12 @@ const n = (v: unknown) => Number(v);
 const grantRow = (r: Record<string, unknown>): GrantRow => ({ id: String(r.id), reason: String(r.reason), grantedBy: String(r.by_name), createdAt: n(r.created_ms), expiresAt: n(r.expires_ms),
   revokedAt: r.revoked_ms == null ? null : n(r.revoked_ms), revokedBy: r.revoked_name == null ? null : String(r.revoked_name) });
 const line = (r: Record<string, unknown>): LogLine => ({ at: n(r.at_ms), actor: String(r.actor), action: String(r.action), target: String(r.target) });
+
+const endedAs = (x: { id: string; ref: string; name: string; active: boolean; endedAt: number | null; expiresAt: number; revoked: boolean }, at: number): EndedSession | null => {
+  const time = x.endedAt === null ? x.expiresAt <= at : x.endedAt >= x.expiresAt; const byCompany = x.revoked || !x.active;
+  if (x.endedAt === null && !time && !byCompany) return null;
+  return { id: x.id, company: { ref: x.ref, name: x.name }, why: time ? "time" : byCompany ? "company" : "self" };
+};
 
 export class PgSupport implements Support {
   constructor(private db: Db) {}
@@ -102,6 +113,13 @@ export class PgSupport implements Support {
       where e.user_id = $1 and e.tenant_id is not null and e.ended_ms is null and e.expires_ms > $2 and t.status = 'Active' order by e.started_ms desc limit 1`, [userId, at]));
     const x = r[0]; if (!x) return null;
     return { id: String(x.id), company: { id: String(x.tenant_id), ref: String(x.ref), name: String(x.name) }, ticket: String(x.ticket), reason: String(x.reason), startedAt: n(x.started_ms), expiresAt: n(x.expires_ms) };
+  }
+  async ended(userId: string, at: number) {
+    const x = (await this.plat(userId, null, (q) => q.query(`select e.id, e.tenant_id, e.grant_id, e.ended_ms, e.expires_ms, t.ref, t.name, t.status from elevations e join tenants t on t.id = e.tenant_id
+      where e.user_id = $1 and e.tenant_id is not null order by e.started_ms desc limit 1`, [userId])))[0];
+    if (!x) return null;
+    const g = (await this.plat(userId, String(x.tenant_id), (q) => q.query("select revoked_ms from support_grants where id = $1", [x.grant_id])))[0];
+    return endedAs({ id: String(x.id), ref: String(x.ref), name: String(x.name), active: x.status === "Active", endedAt: x.ended_ms == null ? null : n(x.ended_ms), expiresAt: n(x.expires_ms), revoked: g?.revoked_ms != null }, at);
   }
   async open(userId: string, companyId: string, e: { reason: string; ticket: string; minutes: number }, ip: string, at: number, entry: AuditRow): Promise<OpenResult> {
     try {
@@ -185,6 +203,10 @@ export class MemorySupport implements Support {
     if (!g || g.revokedAt !== null || g.expiresAt <= at || !c || c.status !== "Active") return null;
     return { id: e.id, company: { id: c.id, ref: c.ref, name: c.name }, ticket: e.ticket, reason: e.reason, startedAt: e.startedAt, expiresAt: e.expiresAt };
   }
+  async ended(userId: string, at: number) {
+    const e = this.plat.elevations.filter((x) => x.userId === userId && x.tenantId).sort((a, b) => b.startedAt - a.startedAt)[0]; const c = e && this.dir.companies.get(e.tenantId!); if (!e || !c) return null;
+    return endedAs({ id: e.id, ref: c.ref, name: c.name, active: c.status === "Active", endedAt: e.endedAt ?? null, expiresAt: e.expiresAt, revoked: this.grantsList.some((g) => g.id === e.grantId && g.revokedAt !== null) }, at);
+  }
   async open(userId: string, companyId: string, e: { reason: string; ticket: string; minutes: number }, ip: string, at: number, entry: AuditRow): Promise<OpenResult> {
     if (!this.dir.staff.get(userId)) return "no-grant";
     const g = this.liveGrant(companyId, at); if (!g) return "no-grant";
@@ -263,7 +285,10 @@ export function supportRoutes(h: SupportHelpers): Record<string, H> {
   });
 
   /* ---------- the platform's side ---------- */
-  const platformGet = staff(async (d, _r, c) => ok({ grants: await d.sup.liveGrants(c.p.id, d.now()), session: await d.sup.session(c.p.id, d.now()) }));
+  const platformGet = staff(async (d, _r, c) => {
+    const session = await d.sup.session(c.p.id, d.now());
+    return ok({ grants: await d.sup.liveGrants(c.p.id, d.now()), session, ended: session ? null : await d.sup.ended(c.p.id, d.now()) }); // the page that still shows the session says why it is over
+  });
   const open = staff(async (d, r, c) => {
     const ref = s(r.body.ref, 40).trim().toLowerCase(); const e = { reason: s(r.body.reason).trim(), ticket: s(r.body.ticket, 20).trim(), minutes: Number(r.body.minutes) };
     const why = elevationBlock(e); if (why) return err(400, why);

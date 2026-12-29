@@ -2,9 +2,11 @@ import { useEffect, useState } from "react";
 import { DataTable, Empty, Icon, Segmented, StatusChip, type DTColumn, Skeleton } from "@/components/ui";
 import { useLayer } from "@/hooks/useLayer";
 import { apiMessage, utcMin } from "@/components/kit/serverRequests";
+import { expiryReloadIn, type ElevationState } from "@/components/kit/admin/ServerElevation";
 import { LOCKOUT } from "@/lib/accountSecurity";
 import { ELEVATION_REASON_MIN, ROLE_LABEL } from "@/lib/rules";
 import { bumpData, useData, useModState } from "@/lib/store";
+import { ApiError } from "@/services/http";
 import * as svc from "@/services/support";
 
 /* Support access, the platform's side (slice 3b). Platform staff, super admins and support alike, see which companies have given a live support
@@ -14,24 +16,36 @@ import * as svc from "@/services/support";
 const DURATIONS = ["15", "30", "60"] as const;
 const PARTS: [svc.SupportWhat, string][] = [["members", "Members"], ["settings", "Sign-in setting"], ["audit", "Audit log"]];
 
-export function ApiSupportSessions() {
+export function ApiSupportSessions({ s }: { s: ElevationState }) {
   const v = useData(); const L = useLayer();
   const [data, setData] = useState<Awaited<ReturnType<typeof svc.getPlatformSupport>> | null>(null); const [err, setErr] = useState("");
   useEffect(() => { let on = true; svc.getPlatformSupport().then((x) => { if (on) { setData(x); setErr(""); } }, (e) => { if (on) setErr(apiMessage(e, "Could not load support access")); }); return () => { on = false; }; }, [v]);
-  const end = async (ref: string) => { try { await svc.closeSession(ref); bumpData(); L.toast("Support session ended"); } catch (x) { L.toast(apiMessage(x, "Could not end the session"), false); } };
+  const [shown, setShown] = useState<{ id: string; mine: boolean } | null>(null); // the session this page showed: once it is over, the page says why
+  const live = data?.session ?? null; if (live && shown?.id !== live.id) setShown({ id: live.id, mine: false });
+  // asked again a second after its end time, so the page never shows a session that ran out
+  useEffect(() => { const wait = live ? expiryReloadIn(live.expiresAt, Date.now()) : null; if (wait === null) return; const t = setTimeout(bumpData, wait); return () => clearTimeout(t); }, [live]);
+  const end = async (x: svc.SupportSession) => {
+    try { await svc.closeSession(x.company.ref); setShown({ id: x.id, mine: true }); L.toast("Support session ended"); }
+    catch (e) { L.toast(apiMessage(e, "Could not end the session"), false); }
+    bumpData(); // refused or not, the page shows what is true now
+  };
   if (err) return <p className="errmsg errmsg-inherit" role="alert"><Icon name="alert" /><span>{err}</span></p>;
   if (!data) return <Skeleton />;
-  if (data.session) return <Session s={data.session} end={() => void end(data.session!.company.ref)} />;
+  if (data.session) return <Session s={data.session} end={() => void end(data.session!)} />;
+  const over = data.ended && shown?.id === data.ended.id && !shown.mine ? data.ended : null;
+  const busy = s.el || s.elsewhere ? "End your elevation first, under Elevated Access: one session at a time" : undefined;
   const cols: DTColumn<svc.LiveGrant>[] = [
     { key: "name", header: "Company", value: (g) => g.name, locked: true, render: (g) => <span className="strong">{g.name}</span> },
     { key: "ref", header: "Code", value: (g) => g.ref, render: (g) => <span className="num">{g.ref}</span> },
     { key: "reason", header: "Their reason", value: (g) => g.reason, render: (g) => g.reason },
     { key: "by", header: "Given by", value: (g) => g.grantedBy, render: (g) => g.grantedBy },
     { key: "exp", header: "Grant ends", value: (g) => g.expiresAt, render: (g) => <span className="num">{utcMin(g.expiresAt)}</span> },
-    { key: "act", header: "Actions", render: (g) => <button className="btn btn-ghost sm" aria-label={`Open a support session: ${g.name}`} onClick={() => L.openModal("Open a support session", (close) => <><p style={{ margin: "0 0 10px" }}>For <strong>{g.name}</strong>.</p><OpenForm g={g} close={close} /></>)}><Icon name="access" />Open session</button> },
+    { key: "act", header: "Actions", render: (g) => <button className="btn btn-ghost sm" aria-label={`Open a support session: ${g.name}`} disabled={!!busy} title={busy} onClick={() => L.openModal("Open a support session", (close) => <><p style={{ margin: "0 0 10px" }}>For <strong>{g.name}</strong>.</p><OpenForm g={g} close={close} /></>)}><Icon name="access" />Open session</button> },
   ];
   return (
     <>
+      {over ? <div className="banner info" role="status" style={{ marginBottom: 12, display: "flex", alignItems: "center", gap: 10 }}><Icon name="access" /><span>{svc.endedText(over)}</span></div> : null}
+      {busy ? <p className="field help" style={{ marginTop: 0 }}>{busy}.</p> : null}
       <p className="field help" style={{ marginTop: 0 }}>A company&apos;s workspace is closed to platform staff until one of its admins gives support access. A support session is read-only, needs a reason and a ticket, lasts 60 minutes at most and ends with the grant. The company sees the session and everything you look at in its own audit log.</p>
       {data.grants.length ? <DataTable<svc.LiveGrant> id="platform-support-grants" label="Live support grants" rows={data.grants} rowKey={(g) => g.id} columns={cols} searchText={(g) => `${g.name} ${g.ref} ${g.reason}`} />
         : <Empty compact icon="access" title="No support access given">When a company&apos;s admin gives support access, it appears here.</Empty>}
@@ -67,7 +81,7 @@ function Session({ s, end }: { s: svc.SupportSession; end: () => void }) {
   const what = (PARTS.some((x) => x[0] === part) ? part : "members") as svc.SupportWhat;
   const [got, setGot] = useState<svc.SupportView | null>(null); const [err, setErr] = useState("");
   const ref = s.company.ref;
-  useEffect(() => { let on = true; svc.viewCompany(ref, what).then((x) => { if (on) { setGot(x); setErr(""); } }, (e) => { if (on) setErr(apiMessage(e, "Could not load this part")); }); return () => { on = false; }; }, [ref, what]);
+  useEffect(() => { let on = true; svc.viewCompany(ref, what).then((x) => { if (on) { setGot(x); setErr(""); } }, (e) => { if (!on) return; setErr(apiMessage(e, "Could not load this part")); if (e instanceof ApiError && (e.status === 403 || e.status === 409)) bumpData(); }); return () => { on = false; }; }, [ref, what]);
   const view = got?.what === what ? got : null; // the part just chosen, not the one before it
   return (
     <>

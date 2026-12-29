@@ -1,5 +1,6 @@
 import { Empty, Icon, Page, ExportMenu, IconAction } from "@/components/ui";
 import { useLayer } from "@/hooks/useLayer";
+import { useNameRecord } from "@/lib/recordName";
 import { useGo } from "@/lib/route";
 import { setModState, useApp, useData } from "@/lib/store";
 import * as svc from "@/features/billing/services/billing-admin";
@@ -17,6 +18,7 @@ export default function BillingModule({ param }: { param?: string | null }) { re
 function DemoBilling({ param }: { param?: string | null }) {
   useData(); const L = useLayer(); const go = useGo(); const gate = useGate();
   const allowed = svc.billingCanManage(useApp((s) => s.role));
+  useNameRecord(param, param ? findCustomer(param)?.name : undefined);
   if (!allowed) return <Page mod="billing"><Empty icon="alert" title="Access restricted">Your role cannot manage billing.</Empty></Page>;
   const panel = <PendingApprovals prefix="billing." title="Pending approvals" run={svc.decideFinance} withdraw={svc.withdrawFinance} />;
   if (param) {

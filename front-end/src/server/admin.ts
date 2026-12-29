@@ -16,7 +16,7 @@ import type { AuditRow, Deps, Profile } from "./types";
 import { RESET_REVIEW_KINDS, resetReview } from "@/lib/resetReview";
 import { ASSIST_REFUSED, elevationSession, GOVERNANCE_KIND, REINVITE_KIND, type PlatformAuditRow, type PlatformKind, type ReinviteOpenInvite } from "./platform";
 import { applyGroup8, group8Check, TICKET } from "./admin8";
-import { CLOSE_KIND, openClosure, pstoreOf as closurePstore } from "./closure";
+import { CLOSE_KIND, listClosures, openClosure, pstoreOf as closurePstore } from "./closure";
 import { ERASE_KIND, erasureReasonBlock } from "./erasure";
 import { heldLabels } from "@/lib/retention";
 import { decisionReasonBlock } from "@/lib/soleAdmin";
@@ -144,9 +144,11 @@ export function adminRoutes(h: AdminHelpers): Record<string, H> {
   });
 
   /* ---------- companies ---------- */
-  const companyList = staff(async (d, _r, c) => {
+  const companyList = staff(async (d, r, c) => {
     const held = await d.plat.companyHolds(c.p.id); // BP-010: shown before a closure is asked for
-    return ok((await d.plat.companies(c.p.id, d.now())).map((x) => ({ ...x, holds: heldLabels(held.get(x.id) ?? []) })));
+    // a company in its closure's export window: it is reactivated or closed only by cancelling that closure
+    const closing = new Set((await closurePstore(d).tx({ id: c.p.id, name: c.p.person, ip: r.ip }, d.now(), (t) => listClosures(t), { read: true })).filter((x) => x.status === "Window").map((x) => x.tenantId));
+    return ok((await d.plat.companies(c.p.id, d.now())).map((x) => ({ ...x, holds: heldLabels(held.get(x.id) ?? []), closing: closing.has(x.id) })));
   });
   /** Asks to create a company with its first admin (by invitation). Another super admin approves; the company exists only then. */
   const companyCreate = elevated(async (d, r, c) => {

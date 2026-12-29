@@ -57,7 +57,7 @@ export const TOURS: Tours = {
       { target: ELEV, title: "Elevation for super admins", body: "Super admins elevate before they raise or decide a reset. Support can raise a request but never approve one." },
       { target: '[data-tour="mfa-admins"]', title: "Request a reset", body: "Find the admin and request a reset from their row. Confirm all three identity checks, pick a reason, add a ticket and name the second approver." },
       { title: "The named approver decides", body: "Only the named platform super admin approves or rejects a reset, never the requester or the person being reset. The requester can withdraw it. A request expires after 24 hours." },
-      { title: "What a reset does", body: "Nothing changes until approval. Then the person's authenticators and recovery codes are removed, their sessions end and they enrol again at their next sign-in. They are told." },
+      { title: "What a reset does", body: "Nothing changes until approval. Then the person's authenticators, recovery codes and passkeys are removed, their sessions end and they enrol again at their next sign-in. They are told." },
       { target: '[data-tour="mfa-views"], [data-tour="mfa-history"]', title: "Requests and history", body: "Open requests wait for the named approver. Decided, withdrawn and expired resets stay in the history." },
       { target: '[data-tour="mfa-log"]', title: "Check the audit trail", body: "Every request and decision is recorded. Open Audit Logs to review them." },
     ],

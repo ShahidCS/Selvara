@@ -1,15 +1,16 @@
 import { useEffect, useState } from "react";
 import { Chip, Icon, Table, Empty, Skeleton } from "@/components/ui";
-import { ELEVATE_TEXT, type ElevationState } from "@/components/kit/admin/ServerElevation";
+import { elevationLock, type ElevationState } from "@/components/kit/admin/ServerElevation";
 import { askReason } from "@/components/kit/ReasonDialog";
 import { apiMessage, utcMin } from "@/components/kit/serverRequests";
+import { REQUESTED_TEXT, RequestsLink } from "@/components/kit/admin/PlatformRequests";
 import { LayerFoot } from "@/components/shell/LayerProvider";
 import { useLayer } from "@/hooks/useLayer";
 import { bumpData, useData } from "@/lib/store";
 import { apiFetch } from "@/services/http";
 
 /* Account erasure (EDGE-19, server erasure.ts). Platform super admins only, each elevated: one asks (reason, ticket), a second approves in
-   Platform requests; the account is blocked at once, and a super admin erases it once 14 days have passed, unless cancelled. The person must have left every company
+   Customers & Usage, Requests; the account is blocked at once, and a super admin erases it once 14 days have passed, unless cancelled. The person must have left every company
    first (their company offboards them). Platform staff see the list; only an elevated super admin acts. An erasure being completed
    (Completing) can no longer be cancelled; if its completion stopped part way, completing it again finishes it. */
 interface Erasure { userId: string; person: string; pseudonym: string; email: string; status: "Scheduled" | "Completing" | "Cancelled" | "Completed"; ticket: string; requestedBy: string; approvedBy: string;
@@ -20,7 +21,7 @@ export function ApiErasures({ s }: { s: ElevationState }) {
   const v = useData(); const L = useLayer();
   const [rows, setRows] = useState<Erasure[] | null>(null); const [err, setErr] = useState("");
   useEffect(() => { let on = true; apiFetch<Erasure[]>("/admin/erasures").then((x) => { if (on) { setRows(x); setErr(""); } }, (e) => { if (on) setErr(apiMessage(e, "Could not load the erasures")); }); return () => { on = false; }; }, [v]);
-  const lock = s.locked ? ELEVATE_TEXT : undefined;
+  const lock = elevationLock(s);
   /** Erasure cannot be undone: it is confirmed first, naming the person and what is removed. Cancel has the first focus. */
   const confirmErase = (x: Erasure) => askReason(L, { title: `Erase ${x.person}'s account?`, label: "", danger: true, focusCancel: true, confirm: "Erase account", intro: <EraseSummary x={x} />,
     run: async () => { await apiFetch(`/admin/erasures/${encodeURIComponent(x.userId)}/complete`, { method: "POST", body: "{}" }); return `${x.pseudonym}: erased`; } });
@@ -33,7 +34,7 @@ export function ApiErasures({ s }: { s: ElevationState }) {
       <div className="c-head"><h2 id="era-h">Account erasure</h2>
         <div className="r">{s.canElevate ? <button className="btn btn-secondary sm" disabled={!!lock} title={lock} onClick={() => L.openModal("Ask to erase an account", (close) => <Ask close={close} />)}><Icon name="plus" />Ask to erase</button> : null}</div></div>
       <div className="c-body" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-        <p className="field help" style={{ margin: 0 }}>Erasure on request (GDPR Art. 17). A second super admin approves in Platform requests; the account is then blocked at once. After 14 days a super admin completes the erasure here, unless it is cancelled: Selvara never does it by itself, and reminds every super admin on that day and weekly until it is done. Erasing removes the sign-in account&apos;s data, credentials and sessions, replaces the person&apos;s name with a pseudonym in audit entries and workspace records, and removes their email and client addresses. Audit entries written before migration 0014 are kept, restricted, until their retention ends.</p>
+        <p className="field help" style={{ margin: 0 }}>Erasure on request (GDPR Art. 17). A second super admin approves in <RequestsLink />; the account is then blocked at once. After 14 days a super admin completes the erasure here, unless it is cancelled: Selvara never does it by itself, and reminds every super admin on that day and weekly until it is done. Erasing removes the sign-in account&apos;s data, credentials and sessions, replaces the person&apos;s name with a pseudonym in audit entries and workspace records, and removes their email and client addresses. Audit entries written before migration 0014 are kept, restricted, until their retention ends.</p>
         {err ? <p className="errmsg errmsg-inherit" role="alert" style={{ margin: 0 }}><Icon name="alert" /><span>{err}</span></p> : !rows ? <Skeleton /> : !rows.length ? <Empty compact icon="shieldcheck" title="No erasures" /> : (
           <div style={{ margin: "0 -16px" }}>
             <Table cols={[{ t: "Person" }, { t: "Email" }, { t: "Status" }, { t: "Erased after" }, { t: "Ticket" }, { t: "" }]}>
@@ -70,7 +71,7 @@ function Ask({ close }: { close: () => void }) {
   const go = async () => {
     if (busy) return; if (reason.trim().length < MIN) { setErr(`Give a reason of at least ${MIN} characters.`); return; }
     setBusy(true);
-    try { await apiFetch("/admin/erasures", { method: "POST", body: JSON.stringify({ email, reason, ticket }) }); bumpData(); close(); L.toast("Requested. A second platform super admin approves it in Platform requests"); }
+    try { await apiFetch("/admin/erasures", { method: "POST", body: JSON.stringify({ email, reason, ticket }) }); bumpData(); close(); L.toast(REQUESTED_TEXT); }
     catch (x) { setErr(apiMessage(x, "Could not ask for the erasure")); setBusy(false); }
   };
   return (

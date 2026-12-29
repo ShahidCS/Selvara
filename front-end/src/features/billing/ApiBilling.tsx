@@ -2,10 +2,11 @@ import { Fragment, useCallback, useEffect, useState } from "react";
 import { Chip, DataTable, Empty, Icon, KpiStrip, KpiTile, Page, StatusChip, type DTColumn, type DTRowAction, SelectList, Skeleton, IconAction } from "@/components/ui";
 import { LayerFoot } from "@/components/shell/LayerProvider";
 import { ReasonTicket, reasonTicketOk } from "@/components/kit/admin/ReasonTicket";
-import { ELEVATE_TEXT, ServerElevationBanner, useServerElevation } from "@/components/kit/admin/ServerElevation";
+import { elevationLock, ServerElevationBanner, useServerElevation } from "@/components/kit/admin/ServerElevation";
 import { BillingContactLeft } from "@/components/kit/billingContact";
 import { apiMessage, RequestsTable, utcMin } from "@/components/kit/serverRequests";
 import { BILLING_CONTACT_HELP_ADMIN } from "@/lib/billingContact";
+import { useNameRecord } from "@/lib/recordName";
 import { useLayer } from "@/hooks/useLayer";
 import { invoiceText, minorMoney } from "@/lib/billingText";
 import { downloadText } from "@/lib/format";
@@ -35,7 +36,8 @@ export function ApiBilling({ param }: { param?: string | null }) {
   const [view, setView] = useModState<string>("billing.api.view", "accounts"); const tab = VIEWS.some((x) => x[0] === param) ? param! : null; // /admin/billing/plans: a tab's own address
   useEffect(() => { if (tab) setView(tab); }, [tab, setView]);
   useEffect(() => { let on = true; api.billing().then((x) => { if (on) { setB(x); setErr(""); } }, (e) => { if (on) setErr(apiMessage(e, "Could not load billing")); }); return () => { on = false; }; }, [v]);
-  const lock = s.locked ? (s.canElevate ? ELEVATE_TEXT : "Support accounts read only") : undefined;
+  useNameRecord(tab ? null : param, b?.accounts.find((a) => a.tenantId === param)?.company);
+  const lock = elevationLock(s);
   const acts = b ? <>
     <IconAction icon="plus" label="Set up account" disabled={!!lock} title={lock} onClick={() => L.openModal("Set up a billing account", (close) => <AccountForm b={b} close={close} />)} />
     <button className="btn btn-primary" data-tour="billing-issue" disabled={!!lock} title={lock} onClick={() => L.openModal("Issue invoices", (close) => <IssueForm b={b} close={close} />)}><Icon name="billing" />Issue invoices</button>
@@ -94,7 +96,7 @@ function Accounts({ b, lock }: { b: api.Billing; lock?: string }) {
     { key: "method", header: "Method", value: (a) => a.method, defaultHidden: true, render: (a) => a.method },
   ];
   if (!b.accounts.length) return <Empty icon="billing" title="No billing accounts yet">Set up a billing account for a company: its plan, cycle, currency, tax country and billing contact. Invoices are then issued from it.</Empty>;
-  return <DataTable<api.Account> id="billing-accounts-api" label="Billing accounts" rows={b.accounts} rowKey={(a) => a.tenantId} columns={cols} searchText={(a) => `${a.company} ${a.ref} ${a.plan}`}
+  return <DataTable<api.Account> id="billing-accounts-api" label="Billing accounts" rows={b.accounts} rowKey={(a) => a.tenantId} rowLabel={(a) => a.company} columns={cols} searchText={(a) => `${a.company} ${a.ref} ${a.plan}`}
     onOpen={(a) => go(`/admin/billing/${encodeURIComponent(a.tenantId)}`)}
     rowActions={(a) => [{ label: "Open", run: () => go(`/admin/billing/${encodeURIComponent(a.tenantId)}`) }, { label: "Change account", whyNot: lock ?? null, run: () => L.openModal("Change billing account", (close) => <><p style={{ margin: "0 0 10px" }}>For <strong>{a.company}</strong>.</p><AccountForm b={b} acc={a} close={close} /></>) }]}
     filters={[{ key: "status", label: "Status", options: ["Active", "Trial", "Past due"], get: (a) => (a.pastDue ? "Past due" : a.status) }, { key: "plan", label: "Plan", options: Object.keys(b.prices.plans), get: (a) => a.plan }]} />;
@@ -193,7 +195,7 @@ function PlanRequests({ b, lock }: { b: api.Billing; lock?: string }) {
         const acc = b.accounts.find((a) => a.tenantId === r.tenantId);
         return (
           <div key={r.id} className="listrow" style={{ display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap" }}>
-            <div style={{ flex: "1 1 280px" }}><span className="strong">{acc?.company ?? r.company ?? "Company"}</span>: {acc?.plan ?? "?"} → <b>{r.plan}</b><div style={{ fontSize: "var(--type-caption-size)", color: "var(--muted)" }}>Asked by {r.byName ?? "a company admin"}, {utcMin(r.at)}</div></div>
+            <div style={{ flex: "1 1 280px" }}><span className="strong">{acc?.company ?? r.company ?? "Company"}</span>: {acc?.plan === r.plan ? <>keep <b>{r.plan}</b>{acc.pendingPlan ? ` (cancels the change to ${acc.pendingPlan.plan})` : ""}</> : <>{acc?.plan ?? "?"} → <b>{r.plan}</b></>}<div style={{ fontSize: "var(--type-caption-size)", color: "var(--muted)" }}>Asked by {r.byName ?? "a company admin"}, {utcMin(r.at)}</div></div>
             <div className="btngrp">
               <button className="btn btn-ghost sm" disabled={!!lock} title={lock} aria-label={`Accept plan change to ${r.plan} for ${acc?.company ?? ""}`} onClick={() => L.openModal(`Accept ${r.plan} for ${acc?.company ?? ""}`, (close) => <PlanDecide id={r.id} accept close={close} />)}><Icon name="check" />Accept</button>
               <button className="btn btn-ghost sm" disabled={!!lock} title={lock} aria-label={`Decline plan change to ${r.plan} for ${acc?.company ?? ""}`} onClick={() => L.openModal(`Decline ${r.plan} for ${acc?.company ?? ""}`, (close) => <PlanDecide id={r.id} accept={false} close={close} />)}><Icon name="x" />Decline</button>

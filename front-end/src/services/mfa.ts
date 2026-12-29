@@ -30,7 +30,7 @@ export const MFA_CHECKS: { key: "callback" | "sponsor" | "idCheck"; label: strin
 ];
 export const MFA_EFFECTS = [
   "All active sessions are revoked immediately.",
-  "All enrolled factors are removed.",
+  "All enrolled factors are removed: authenticators and passkeys.",
   "The person is notified at all contact points on file.",
   "Re-enrolment is forced at the next sign-in.",
   "Recovery codes are invalidated.",

@@ -20,7 +20,7 @@ export const startElevation = (reason: string, ticket: string, minutes: number, 
 export const endElevation = () => post<void>("/admin/elevation/end", {});
 
 /** `pendingInvites`: open invitations of any role; `pendingAdminInvites`: open admin invitations (only these stop Invite first admin, GAP-078). */
-export interface PlatformCompany { id: string; ref: string; name: string; status: "Active" | "Suspended" | "Closed"; createdAt: number; members: number; admins: number; pendingInvites: number; pendingAdminInvites: number; /** BP-010: the kinds of its records under a legal hold; while there is one it cannot be closed. */ holds?: string[] }
+export interface PlatformCompany { id: string; ref: string; name: string; status: "Active" | "Suspended" | "Closed"; createdAt: number; members: number; admins: number; pendingInvites: number; pendingAdminInvites: number; /** BP-010: the kinds of its records under a legal hold; while there is one it cannot be closed. */ holds?: string[]; /** Its closure is in the export window: only cancelling that closure changes it. */ closing?: boolean }
 export const listCompanies = () => apiFetch<PlatformCompany[]>("/admin/companies");
 /** A request another platform super admin approves; the company and its first admin's invitation exist only then. */
 export const requestCompany = (ref: string, name: string, adminEmail: string) => post<{ pending: true; id: string }>("/admin/companies", { ref, name, adminEmail });
@@ -49,7 +49,8 @@ export interface AssistedRequest { id: string; ref: string; company: string; kin
 export const listAssisted = () => apiFetch<AssistedRequest[]>("/admin/assisted-requests");
 export const decideAssisted = (id: string, decision: "approve" | "reject", reason: string) => post<{ status: string }>(`/admin/assisted-requests/${encodeURIComponent(id)}/${decision}`, { reason });
 /** Requests whose requester withdraws them without an elevation, as they asked for them (Platform Support too): each has a staff route of its own. */
-const WITHDRAW: Record<string, string> = { "mfa-reset-admin": "/admin/mfa/requests", "password-recovery-admin": "/admin/mfa/requests", "platform-audit-export": "/admin/audit/export-requests" };
+/** The kinds a person withdraws without an elevation. */
+export const WITHDRAW: Record<string, string> = { "mfa-reset-admin": "/admin/mfa/requests", "password-recovery-admin": "/admin/mfa/requests", "platform-audit-export": "/admin/audit/export-requests" };
 export const decidePlatformRequest = (id: string, decision: "approve" | "reject" | "withdraw", reason = "", kind = "") => {
   const own = decision === "withdraw" ? WITHDRAW[kind] : undefined;
   return own ? post<{ status: string }>(`${own}/${encodeURIComponent(id)}/withdraw`, {}) : post<{ status: string }>(`/admin/approvals/${encodeURIComponent(id)}/${decision}`, { reason });

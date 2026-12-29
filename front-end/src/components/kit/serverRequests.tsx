@@ -31,7 +31,7 @@ export const decidedBy = (a: Pick<ApprovalItem, "status" | "votes" | "rejectedBy
 
 /** Four-eyes requests: approve or reject with a reason, withdraw your own; a request you may not decide shows why. `exportAs`: the table's
  *  Export (phase 3c-1, Team & Rules: useTableExport("approvals")), when the page offers one. */
-export function RequestsTable({ id, load, decide, note, exportAs }: { id: string; load: () => Promise<ApprovalItem[]>; decide: Decide; note: string; exportAs?: DTExport<ApprovalItem> | null }) {
+export function RequestsTable({ id, load, decide, note, exportAs, withdrawLock }: { id: string; load: () => Promise<ApprovalItem[]>; decide: Decide; note: string; /** Why the person cannot withdraw this request now. */ withdrawLock?: (a: ApprovalItem) => string | undefined; exportAs?: DTExport<ApprovalItem> | null }) {
   const v = useData(); const L = useLayer();
   const [rows, setRows] = useState<ApprovalItem[] | null>(null); const [err, setErr] = useState("");
   useEffect(() => { let on = true; load().then((x) => { if (on) { setRows(x); setErr(""); } }, (e) => { if (on) setErr(apiMessage(e, "Could not load the requests")); }); return () => { on = false; }; }, [v, load]);
@@ -46,7 +46,7 @@ export function RequestsTable({ id, load, decide, note, exportAs }: { id: string
     { key: "dec", header: "Decided by", value: (a) => decidedBy(a), render: (a) => (a.votes.length && a.status !== "Rejected" ? <ApproverReasons votes={a.votes} label="" /> : decidedBy(a)) || <span style={{ color: "var(--muted)" }}>—</span> },
     { key: "reason", header: "Rejection reason", value: (a) => (a.status === "Approved" ? "" : a.reason ?? ""), emptyWhen: (a) => a.status === "Approved" || !a.reason, render: (a) => (a.status !== "Approved" && a.reason) || <span style={{ color: "var(--muted)" }}>—</span> },
     { key: "act", header: "Actions", render: (a) => (a.status !== "Pending" ? null : a.mine ? (
-      <button className="btn btn-ghost sm" aria-label={`Withdraw: ${a.title}`} onClick={() => withdraw(a)}><Icon name="x" />Withdraw</button>
+      <button className="btn btn-ghost sm" aria-label={`Withdraw: ${a.title}`} disabled={!!withdrawLock?.(a)} title={withdrawLock?.(a)} onClick={() => withdraw(a)}><Icon name="x" />Withdraw</button>
     ) : a.block ? <span className="field help" style={{ margin: 0 }}>{a.block}</span> : (
       <RowActions of={a.title} actions={[
         { label: "Approve", icon: "check", name: `Approve: ${a.title}`, run: () => open(a, "approve") },

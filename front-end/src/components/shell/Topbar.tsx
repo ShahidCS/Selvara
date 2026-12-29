@@ -13,6 +13,7 @@ import { useRouter } from "next/router";
 import { notificationsFor, unreadCount } from "@/lib/notifications";
 import { CUSTOMERS } from "@/lib/platform";
 import { useGo, useRoute } from "@/lib/route";
+import { useRecordName } from "@/lib/recordName";
 import { ACCOUNT_HOME, accountLabel } from "@/lib/accountSections";
 import { useLayer } from "./LayerProvider";
 import Link from "next/link";
@@ -31,7 +32,7 @@ const THEME_NAME: Record<string, string> = { auto: "Auto (follows your device)",
 const APPR_ICON = { width: 28, height: 28, display: "inline-grid", placeItems: "center", flex: "0 0 auto" } as const;
 
 export function Topbar() {
-  const route = useRoute(); const go = useGo(); const L = useLayer(); const router = useRouter();
+  const route = useRoute(); const go = useGo(); const L = useLayer(); const router = useRouter(); const recordName = useRecordName(route.param);
   useData(); useModVersion(); // the unread badge follows data and read state
   const theme = useApp((s) => s.theme); const density = useApp((s) => s.density); const roleId = useApp((s) => s.role);
   const collapsed = useApp((s) => s.collapsed); const mobOpen = useApp((s) => s.mobOpen);
@@ -130,8 +131,8 @@ export function Topbar() {
             <>
               <span className="sep"><Icon name="chevron" /></span><Link href={route.mod === "auth" ? ACCOUNT_HOME : route.space === "auth" ? `/${route.mod}` : `/${route.space}/${route.mod}`}>{title}</Link>
               <span className="sep"><Icon name="chevron" /></span>
-              {route.sub ? <><Link href={route.param === "test" ? `/${route.space}/${route.mod}` : `/${route.space}/${route.mod}/${encodeURIComponent(route.param)}`}>{route.param === "test" ? "Tests" : route.param}</Link><span className="sep"><Icon name="chevron" /></span><span className="cur" aria-current="page">{SUB_LABEL[route.sub] ?? route.sub}</span></>
-                : <span className="cur" aria-current="page">{route.mod === "help" ? helpCrumb(route.param) : route.mod === "auth" ? accountLabel(route.param) ?? route.param : route.param === "new" || route.param === "import" || route.param === "answer" ? SUB_LABEL[route.param] : route.param}</span>}
+              {route.sub && route.mod !== "help" ? <><Link href={route.param === "test" ? `/${route.space}/${route.mod}` : `/${route.space}/${route.mod}/${encodeURIComponent(route.param)}`}>{route.param === "test" ? "Tests" : route.param}</Link><span className="sep"><Icon name="chevron" /></span><span className="cur" aria-current="page">{SUB_LABEL[route.sub] ?? route.sub}</span></>
+                : <span className="cur" aria-current="page">{route.mod === "help" ? helpCrumb(route.param) : route.mod === "auth" ? accountLabel(route.param) ?? route.param : route.param === "new" || route.param === "import" || route.param === "answer" ? SUB_LABEL[route.param] : recordName ?? "Details"}</span>}
             </>
           ) : <><span className="sep"><Icon name="chevron" /></span><span className="cur" aria-current="page">{title}</span></>
         )}

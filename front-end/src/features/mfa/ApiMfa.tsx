@@ -14,8 +14,8 @@ import { RECOVERY_ADMIN, RECOVERY_EFFECTS, RECOVERY_HAS_APP } from "@/lib/passwo
 
 /* MFA Resets in production (programme group 8a; SOD_MATRIX section 4): a company admin or owner who lost their authenticator. Support (or an
    elevated super admin) asks after three identity checks, with a reason, details and a ticket, naming a second platform super admin; only
-   that person decides, never the requester or the person being reset. On approval the server removes the person's authenticators and
-   recovery codes and ends every session; the person, and the log and admins of every company they are privileged in, are told. The other
+   that person decides, never the requester or the person being reset. On approval the server removes the person's authenticators, recovery
+   codes and passkeys (kept for a platform super admin) and ends every session; the person, and the log and admins of every company they are privileged in, are told. The other
    members of a company are reset by its own admins, except someone who is a member of more than one company: only platform staff reset them,
    since the authenticator protects every company they work in. Someone who forgot their password before adding an authenticator is restored the
    same way with a password recovery (server/passwordRecovery.ts): on approval a link goes to their own address. */
@@ -29,7 +29,7 @@ const CHECK_TEXT: Record<string, string> = {
   contact: "A contact on record confirmed the request, because the company has no other active admin or owner (details below).",
   id: "Checked a government ID or the company's own identity process, without keeping a copy.",
 };
-const EFFECTS = ["Their authenticators and recovery codes are removed.", "Every session they have ends, in every company.", "They enrol a new authenticator at their next sign-in.", "They are told, and so are the log and the admins of this company and of every other company they are an admin or owner of."];
+const EFFECTS = ["Their authenticators, recovery codes and passkeys are removed. Someone who is also a platform super admin keeps their passkeys.", "Every session they have ends, in every company.", "They enrol a new authenticator at their next sign-in.", "They are told, and so are the log and the admins of this company and of every other company they are an admin or owner of."];
 
 export function ApiMfa() {
   const v = useData(); const s = useServerElevation(); const L = useLayer();
@@ -48,7 +48,7 @@ export function ApiMfa() {
   const history = d?.requests.filter((r) => r.status !== "Pending") ?? [];
   return (
     <Page mod="mfa" sub="Multi-factor resets for company admins and owners, and for people in more than one company: three identity checks and a named second approver.">
-      <ServerElevationBanner s={s} />
+      <ServerElevationBanner s={s} support="You can ask for an MFA reset or a password recovery here. The platform super admin you name decides it." />
       <div className="card" data-tour="mfa-admins">
         <div className="c-head"><div className="seg" role="tablist" aria-label="MFA reset views" data-tour="mfa-views">{[["admins", "People"], ["requests", "Requests"], ["history", "History"]].map((x) => <button key={x[0]} role="tab" aria-selected={view === x[0]} onClick={() => setView(x[0])}>{x[1]}</button>)}</div></div>
         <div className="c-body scroll">
@@ -56,7 +56,7 @@ export function ApiMfa() {
             : view === "requests" ? <MfaRequests />
             : view === "history" ? (history.length ? <History rows={history} /> : <Empty icon="check" title="No resets yet">Decided, withdrawn and expired requests are listed here.</Empty>)
             : d.admins.length ? (
-              <DataTable<Admin> id="mfa-admins-api" label="People platform staff can reset" rows={d.admins} rowKey={(a) => `${a.tenantId}:${a.userId}`} columns={cols} searchText={(a) => `${a.person} ${a.email} ${a.company} ${a.ref}`}
+              <DataTable<Admin> id="mfa-admins-api" label="People platform staff can reset" rows={d.admins} rowKey={(a) => `${a.tenantId}:${a.userId}`} rowLabel={(a) => `${a.person}, ${a.company}`} columns={cols} searchText={(a) => `${a.person} ${a.email} ${a.company} ${a.ref}`}
                 rowActions={(a) => [{ label: "Request an MFA reset", whyNot: lock ?? (a.pending ? "A reset is already pending" : !d.supers.some((x) => x.id !== a.userId) ? "No other platform super admin can approve it" : null), run: () => L.openModal("Request an MFA reset", (close) => <><p style={{ margin: "0 0 10px" }}>For <strong>{a.person}</strong>.</p><RequestForm d={d} a={a} close={close} /></>) },
                   { label: "Request a password recovery", whyNot: lock ?? (a.mfa === "Enrolled" ? RECOVERY_HAS_APP : !d.supers.some((x) => x.id !== a.userId) ? "No other platform super admin can approve it" : null), run: () => L.openModal("Request a password recovery", (close) => <RequestForm d={d} a={a} close={close} recovery />) }]}
                 filters={[{ key: "mfa", label: "MFA", options: ["Enrolled", "Not enrolled", "Not checked", "Reset pending"], get: (a) => (a.pending ? "Reset pending" : a.mfa) }]} />

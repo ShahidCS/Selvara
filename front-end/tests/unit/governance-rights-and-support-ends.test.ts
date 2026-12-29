@@ -81,6 +81,15 @@ describe("the end of a support session", () => {
     c.clock = ends + MIN; await c.ok("GET", "admin/support", {}, sam); recorded(`ran out at ${iso()} UTC`);
     const r = await c.call("POST", "admin/support/close", {}, sam); expect(r.status).toBe(409); expect(errorOf(r)).toBe("No support session is open."); recorded(`ran out at ${iso()} UTC`);
   });
+  it("says on the support page why the session is over", async () => {
+    const page = () => c.ok<{ session: unknown; ended: unknown }>("GET", "admin/support", {}, sam); const company = { ref: "northwind", name: expect.any(String) };
+    expect(await page()).toMatchObject({ session: { ticket: "SUP-1" }, ended: null });
+    await c.ok("POST", `team/support/grants/${grant}/revoke`, {}, jordan); expect(await page()).toMatchObject({ session: null, ended: { company, why: "company" } });
+    grant = (await c.ok<{ id: string }>("POST", "team/support/grants", { reason: "Help with an import question", hours: 8 }, jordan)).id; c.clock += 1_000; await open("SUP-2");
+    c.clock += 8 * MIN; await page(); c.clock = ends + MIN; expect(await page()).toMatchObject({ session: null, ended: { company, why: "time" } });
+    await open("SUP-3"); c.clock += MIN; await c.ok("POST", "admin/support/close", {}, sam); expect(await page()).toMatchObject({ session: null, ended: { company, why: "self" } });
+    c.clock += MIN; await open("SUP-4"); c.dir.companies.get(c.id)!.status = "Suspended"; expect(await page()).toMatchObject({ session: null, ended: { company, why: "company" } });
+  });
   it("keeps the entry of the person who ended it, and adds none", async () => {
     await c.ok("POST", "admin/support/close", {}, sam); c.clock = ends + HOUR; expect(await purge()).toBe(0);
     expect(both().map((x) => x.map((e) => e.actor.startsWith(sam.person)))).toEqual([[true], [true]]);

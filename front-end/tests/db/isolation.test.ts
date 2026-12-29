@@ -587,7 +587,7 @@ describe.runIf(!!URL_)("tenant isolation in the database (row level security)", 
     it("a support session shows that company only, read-only, and writes each view to the company's log", async () => {
       const s = await sup.open(sam, A, plain, "198.51.100.7", at(), entry(sam, null, "platform.support.started"));
       expect(typeof s === "object" && s.company.ref).toBe("cust-a");
-      expect(await sup.open(sam, A, plain, "198.51.100.7", at(), entry(sam, null, "x"))).toBe("busy");
+      expect(await sup.open(sam, A, plain, "198.51.100.7", at(), entry(sam, null, "x"))).toBe("busy"); expect(await sup.ended(sam, at())).toBeNull(); expect(await sup.ended(kim, at())).toBeNull();
       expect(await plat.elevation(sam, at(), SESS)).toBeNull(); // not a platform elevation
       const m = await sup.view(sam, A, "members", "198.51.100.9");
       const names = m && m.what === "members" ? m.members.map((x) => x.name) : [];
@@ -627,7 +627,7 @@ describe.runIf(!!URL_)("tenant isolation in the database (row level security)", 
       expect(await sup.view(kim, A, "settings", "198.51.100.7")).toEqual(expect.objectContaining({ what: "settings" }));
       expect(await sup.revoke(A, alex, grant, at(), entry(alex, A, "support.grant.revoked"))).toBe(true);
       expect(await sup.view(kim, A, "settings", "198.51.100.7")).toBeNull();
-      expect(await sup.session(kim, at())).toBeNull();
+      expect(await sup.session(kim, at())).toBeNull(); expect(await sup.ended(kim, at())).toMatchObject({ why: "company" }); // the page says that the company ended it
       expect((await admin.query("select count(*)::int as n from public.elevations where grant_id = $1 and ended_ms is null", [grant])).rows[0].n).toBe(0);
       expect(await sup.liveGrants(sam)).toEqual([]);
       expect(Number((await admin.query("select public.audit_verify($1) as bad", [A])).rows[0].bad)).toBe(2); // the tampering test above; nothing new breaks
