@@ -7,6 +7,7 @@ import { FOUR_EYES_DECIDED_IN, SERVER_KINDS } from "@/lib/rulesWs";
 import { hasApprovalHandler } from "@/lib/approvalKit";
 import { inlineHome } from "@/lib/inboxApprovals";
 import "@/features/reports/services/reports";
+import { world } from "./identityHarness";
 
 /* A request a company member decides is always listed in My Work for the people who may decide it: server/ws/insight.ts reads the registered
    four-eyes kinds and FOUR_EYES_DECIDED_IN, and lists the kinds below from their own records. */
@@ -39,6 +40,16 @@ describe("every request a company member decides has an entry in My Work", () =>
   it("and so does every kind the browser leaves to the server, and every report request", () => {
     for (const k of [...SERVER_KINDS, ...REPORT_KINDS]) expect(listedKinds.has(k), k).toBe(true);
     for (const k of fourEyesKinds()) expect(fourEyesMod(k), k).toBeTruthy();
+  });
+  it("a request about members, settings, retention or networks is listed for the other company admins, whatever its kind", async () => {
+    const kinds = new Set<string>();
+    for (const [f, s] of SRC) if (f.startsWith("src/server/")) for (const m of s.matchAll(/\bd\.dir\.requestApproval\([^{\n]*\{ kind: ("?)([\w.-]+)\1/g)) kinds.add((m[1] ? m[2] : s.match(new RegExp(`const ${m[2]} = "([a-z.-]+)"`))?.[1]) ?? m[2]);
+    expect([...kinds].sort()).toEqual(["team-duty", "team-hold", "team-invite", "team-network", "team-owner", "team-resume", "team-retention", "team-role", "team-setting"]);
+    const x = world(); const jordan = await x.member("jordan@north.example", "Jordan Reyes", [x.NORTH, "admin"]); const casey = await x.member("casey@north.example", "Casey Moss", [x.NORTH, "admin"]);
+    const at = { at: x.w.clock, actor: "test", action: "test", target: "test", cat: "Access", space: "ws" as const, ip: "test", tenantId: x.NORTH };
+    for (const kind of kinds) await x.dir.requestApproval(x.NORTH, jordan.id, { kind: kind as "team-role", title: `Decide ${kind}`, subject: kind, payload: {}, needs: 1, approverRoles: ["admin"], forbid: [], ttlMs: 3600_000 }, x.w.clock, at);
+    const titles = async (cookie: string) => JSON.stringify((await x.call("GET", "ws/data/actionable", {}, cookie)).body);
+    const theirs = await titles(casey.cookie), own = await titles(jordan.cookie); for (const kind of kinds) { expect(theirs, kind).toContain(`Decide ${kind}`); expect(own, kind).not.toContain(`Decide ${kind}`); }
   });
   it("the demonstration lists a company email domain once, as a decision", () => { expect(hasApprovalHandler("report.domain")).toBe(true); expect(inlineHome("report.domain")).toBe("reports"); });
 });

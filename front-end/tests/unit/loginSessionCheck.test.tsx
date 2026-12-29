@@ -158,7 +158,7 @@ describe("production /login: a page loaded straight onto it asks the server once
     for (const t of ["Robin Vale invited you to Contoso Test", "signed in as <b>Alex Kim</b>", "Sign out and accept", "Stay signed in"]) expect(panel).toContain(t);
   });
 
-  it.each([["an invitation", `#invite=${"A".repeat(43)}`], ["a password recovery", `#recover=${"A".repeat(43)}`], ["a reset", "#access_token=a&refresh_token=b&type=recovery"]])("opened from %s link, the page stays even when this browser remembers a sign-in", async (_what, hash) => {
+  it.each([["an invitation", `#invite=${"A".repeat(43)}`], ["a password recovery", `#recover=${"A".repeat(43)}`], ["a sign-in", `#magic=${"A".repeat(43)}`], ["a reset", "#access_token=a&refresh_token=b&type=recovery"]])("opened from %s link, the page stays even when this browser remembers a sign-in", async (_what, hash) => {
     store.appStore.set({ hydrated: true, signedIn: true, role: "admin", who: "Alex Kim" }); h.replace.mockClear(); win.location.hash = hash;
     mount(); expect(h.replace).not.toHaveBeenCalled(); await settle();
   });

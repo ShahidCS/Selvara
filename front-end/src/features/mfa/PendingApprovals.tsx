@@ -46,7 +46,7 @@ export function PendingApprovals({ kinds, title = "Pending approval", subjectLab
         try {
           if (API_ON && SERVER_KINDS.includes(a.kind)) { // production: the server decides and applies it
             const r = await wsPost<{ status: string; votes?: number; needs?: number; /** What to do next (no break-glass admin is left). */ warning?: string }>(`/ws/approvals/${encodeURIComponent(a.id)}/${ok ? "approve" : "reject"}`, { reason }); close();
-            L.toast(ok ? (r.status === "Approved" ? `Approved, change applied${r.warning ? `. ${r.warning}` : ""}` : `Approval recorded (${r.votes}/${r.needs})`) : "Request rejected"); return;
+            L.toast(ok ? (r.status === "Approved" ? r.warning ? `Approved. ${r.warning}` : "Approved, change applied" : `Approval recorded (${r.votes}/${r.needs})`) : "Request rejected"); return;
           }
           const r = await demoDecision(a.domain === "ws" ? a : undefined, ok, whyCannotDecide(a), reason, () => decideApproval(a.id, ok, reason)); close(); // BP-029; the Admin Console asks for its elevation instead
           L.toast(ok ? (r.status === "Approved" ? "Approved, change applied" : `Approval recorded (${r.approvals.length}/${r.needs})`) : "Request rejected");

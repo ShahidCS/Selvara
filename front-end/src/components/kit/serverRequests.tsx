@@ -71,7 +71,7 @@ function DecideRequest({ a, decision, decide, close }: { a: ApprovalItem; decisi
     if (busy) return;
     if (reason.trim().length < REASON_MIN) { setErr(`Give a reason of at least ${REASON_MIN} characters.`); return; }
     setBusy(true);
-    try { const r = (await decide(a.id, decision, reason)) as { warning?: string } | undefined; close(); bumpData(); L.toast(decision === "approve" ? `Approved and applied${r?.warning ? `. ${r.warning}` : ""}` : "Request rejected"); }
+    try { const r = (await decide(a.id, decision, reason)) as { warning?: string } | undefined; close(); bumpData(); L.toast(decision === "approve" ? r?.warning ? `Approved. ${r.warning}` : "Approved and applied" : "Request rejected"); }
     catch (e) { setErr(apiMessage(e, "Could not record the decision")); setBusy(false); }
   };
   return (

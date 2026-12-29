@@ -14,7 +14,7 @@ export const RECOVERY_BAD = "This recovery link is not valid or has expired. Lin
 export const NO_FACTOR_RESET = "This account has no authenticator yet, so a link alone cannot reset it. Ask your company admin for a password recovery: they check who you are and a second person approves.";
 export const RECOVERY_HAS_APP = "This person has an authenticator. They choose Forgot password on the sign-in page, or ask for an MFA reset if they lost it.";
 export const SUPPORT_RECOVERS = "Selvara support restores this person's sign-in. Contact Selvara support, who check the person's identity first.";
-export const RECOVERY_NOT_SENT = "The link could not be emailed, so nothing has changed. Ask again later";
+export const RECOVERY_NOT_SENT = "The link could not be emailed, so nothing has changed for this person. Make a new request later";
 export const RECOVERY_EFFECTS = [
   `A link goes to the person's own email address. It works once, for ${RECOVERY.LINK_MIN} minutes.`,
   "With it they choose a new password. Every session they have ends.",

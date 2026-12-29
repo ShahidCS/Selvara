@@ -76,8 +76,8 @@ export async function group8Check(d: Deps, a: ApprovalRow, deciderId: string): P
   if (a.kind === RECOVERY_ADMIN) {
     const userId = String(p.userId); const tenantId = String(p.tenantId);
     const still = (await d.plat.mfaResetPeople(deciderId)).some((x) => x.userId === userId && x.tenantId === tenantId);
-    const bad = !still ? `${p.person} is no longer an admin or owner of ${p.company}, or a member of it and of another company.` : recoveryMailBlock(d) ?? (await recoveryRefusal(d, userId, tenantId, true, "platform"));
-    return { id: a.id, block: bad ? `${bad} Reject this request.` : null, told: bad ? [] : await companiesToldOfReset(d, userId, { tenantId, company: String(p.company) }) };
+    const bad = !still ? `${p.person} is no longer an admin or owner of ${p.company}, or a member of it and of another company.` : await recoveryRefusal(d, userId, tenantId, true, "platform");
+    return { id: a.id, block: bad ? `${bad} Reject this request.` : recoveryMailBlock(d), told: bad ? [] : await companiesToldOfReset(d, userId, { tenantId, company: String(p.company) }) };
   }
   // owner decision 2026-12-05: an export goes only to platform staff; one who left since asking gets nothing
   if (a.kind === EXPORT_KIND) return { id: a.id, block: (await d.dir.platformRole(a.requestedBy)) ? null : `${a.requestedByName || "The requester"} is no longer platform staff. Reject this request.` };

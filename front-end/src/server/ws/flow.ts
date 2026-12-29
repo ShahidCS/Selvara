@@ -33,7 +33,7 @@ export function flowRoutes(h: WsHelpers) {
     // of work (connGuard.ts): the request is read first in a short read-only one (its payload never changes)
     const pre = decision === "approve" ? await d.ws.tx(me, d.now(), (t) => t.approval(id, ["mfa-reset-member", RECOVERY_MEMBER])) : null;
     const keep = pre ? { personId: String(pre.payload.personId), passkeys: await resetKeepsPasskeys(d, String(pre.payload.personId)), support: await supportResets(d, String(pre.payload.personId)),
-      recovery: pre.kind === RECOVERY_MEMBER ? recoveryMailBlock(d) ?? (await recoveryRefusal(d, String(pre.payload.personId), me.tenantId, false, r.ip)) : null } : null;
+      recovery: pre.kind === RECOVERY_MEMBER ? (await recoveryRefusal(d, String(pre.payload.personId), me.tenantId, false, r.ip)) ?? recoveryMailBlock(d) : null } : null;
     const res = await d.ws.tx(me, d.now(), async (t) => {
       await sweepPeople(t); await sweepAccess(t);
       const a = (await t.approval(id, KINDS)) ?? missing("Request");
@@ -78,7 +78,7 @@ export function flowRoutes(h: WsHelpers) {
       }
       if (decision === "approve" && a.kind === RECOVERY_MEMBER && (keep?.personId !== String(a.payload.personId) || keep.recovery)) {
         await t.audit("person.password.recovery.refused", `${a.payload.person}: ${keep?.recovery ?? "not checked"}; request ${a.id}`, "Access", false, behalf);
-        return { status: 409, body: { error: `${keep?.recovery ?? "This request cannot be approved now."} Reject this request.` } };
+        return { status: 409, body: { error: keep?.recovery === recoveryMailBlock(d) ? keep.recovery : `${keep?.recovery ?? "This request cannot be approved now."} Reject this request.` } };
       }
       if (decision === "approve") await approvalStepUp(d, r, c, a); // BP-029: once every rule passed
       if (as.onBehalfOf) {

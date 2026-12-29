@@ -80,6 +80,8 @@ describe("a company restores a member who never added an authenticator", () => {
     const x = await ready(); const mail = x.d.mail; x.d.mail = null; expect(error(await x.ask())).toMatch(/[Ee]mail is not set up/);
     x.d.mail = mail; const id = body<{ id: string }>(await x.ask()).id; x.d.mail = { ...mail!, send: async () => { throw new Error("down"); } };
     const r = await x.decide(id, "approve", x.casey); expect(body<{ warning?: string }>(r).warning).toMatch(/could not be emailed/); expect(body<Row[]>(await x.call("GET", "ws/data/people-approvals", {}, x.jordan.cookie))[0].linkUntil).toBeUndefined();
+    x.d.mail = mail; const again = body<{ id: string }>(await x.ask()).id; x.d.mail = null; const later = await x.decide(again, "approve", x.casey); // it waits: nobody is told to reject it
+    expect(later.status).toBe(409); expect(error(later)).toMatch(/[Ee]mail is not set up/); expect(error(later)).not.toMatch(/Reject/); x.d.mail = mail; expect((await x.decide(again, "approve", x.casey)).status).toBe(200);
   });
 });
 

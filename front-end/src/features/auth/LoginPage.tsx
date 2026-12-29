@@ -44,7 +44,7 @@ export function LoginPage({ sso = false }: { sso?: boolean } = {}) {
   const [magicStep, setMagicStep] = useState<SignInStep | null>(null); // AUTH-30: the second step a sign-in link gave
   const [hold, setHold] = useState(false); // keep the page while new recovery codes are on screen
   const [invite, setInvite] = useState("");
-  const linkOpen = useRef(false); // the page was opened from an invitation, reset or recovery link: it stays, whoever this browser remembers
+  const linkOpen = useRef(false); // the page was opened from an invitation, sign-in, reset or recovery link: it stays, whoever this browser remembers
   // A8: why the last session ended, and whether a form is waiting to be filled back in (this tab only)
   const [ended] = useState<Resume | null>(() => (typeof window === "undefined" ? null : peekResume()));
   useEffect(() => {
@@ -74,7 +74,7 @@ export function LoginPage({ sso = false }: { sso?: boolean } = {}) {
     // AUTH-30: a sign-in link is /login#magic=<token>; like the others it is taken out of the address at once. Nothing is sent until the
     // person presses Continue.
     const mg = h.get("magic");
-    if (!DEMO_ENABLED && mg && MAGIC_TOKEN_RE.test(mg)) { window.history.replaceState(null, "", window.location.pathname); setToken(mg); setMode("magic"); link = true; }
+    if (!DEMO_ENABLED && mg && MAGIC_TOKEN_RE.test(mg)) { window.history.replaceState(null, "", window.location.pathname); setToken(mg); setMode("magic"); link = true; linkOpen.current = true; }
     // an approved password recovery is /login#recover=<token>, for someone who never added an authenticator; taken out of the address at once
     const rc = h.get("recover");
     if (!DEMO_ENABLED && rc && RECOVERY_TOKEN_RE.test(rc)) { window.history.replaceState(null, "", window.location.pathname); setToken(rc); setMode("recover"); link = true; linkOpen.current = true; }
@@ -116,7 +116,7 @@ export function LoginPage({ sso = false }: { sso?: boolean } = {}) {
       {back === "waiting" ? <p className="field help" role="status" aria-busy="true">Finishing single sign-on…</p>
         : back?.kind === "test" ? <SsoTestResult test={back.test} />
         : mode === "signin" ? <SignInForm key={magicStep ? "magic" : back ? "sso" : "pw"} initialStep={first} initialErr={back?.kind === "error" ? back.error : ""} onJoin={() => setMode("join")} onForgot={() => setMode("forgot")} onHold={setHold} onMagic={(t) => { setToken(t); setMode("magic"); }} />
-        : mode === "magic" ? <MagicOpen token={token} onBack={toSignIn} onStep={(st) => { setMagicStep(st); setMode("signin"); }} />
+        : mode === "magic" ? <MagicOpen token={token} onBack={toSignIn} onStep={(st) => { linkOpen.current = false; setMagicStep(st); setMode("signin"); }} />
         : mode === "join" && inviteCtx === "loading" ? <p className="field help" role="status" aria-busy="true">Checking the invitation…</p>
         : mode === "join" && inviteCtx === "invalid" ? <InviteInvalid onBack={toSignIn} />
         : mode === "join" && refused ? <InviteInvalid why={refused} onBack={toSignIn} />
