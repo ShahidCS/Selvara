@@ -12,28 +12,33 @@ import { logFailure } from "./errors";
 import { sendMail } from "./mail";
 import { systemEntry } from "./expiry";
 import { tellOnce, tellPeople } from "./platformNotices";
+import { sendWithin } from "./runTime";
 import type { Deps } from "./types";
 
 const DAY = 86_400_000;
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
 export type ClosingStage = "approved" | "reminder" | "cancelled";
-export async function tellClosing(d: Deps, x: Pick<ClosureRecord, "tenantId" | "ref" | "name" | "exportUntil">, stage: ClosingStage): Promise<void> {
-  const people = (await d.dir.members(x.tenantId, "", "Active")).filter((m) => m.role === "admin" || m.role === "owner");
-  const until = `${new Date(x.exportUntil).toISOString().slice(0, 16).replace("T", " ")} UTC`; let sent = 0; const failed: Record<string, number> = {};
-  for (const m of people) {
-    const r = await sendMail(d, m.email, { t: "company-closing", stage, company: x.name, until, link: `${d.site.origin}/login` }, { tenantId: null, actor: "System", ip: "system" });
-    if (r.sent) sent++; else failed[r.reason ?? "failed"] = (failed[r.reason ?? "failed"] ?? 0) + 1;
-  }
+const MAIL_MS = 10_000;
+/** The notice in the app first, then the emails, a few at once and for a limited time, then what was sent. False: `key` was told before. */
+export async function tellClosing(d: Deps, key: string, x: Pick<ClosureRecord, "tenantId" | "ref" | "name" | "exportUntil">, stage: ClosingStage): Promise<boolean> {
+  const people = (await d.dir.members(x.tenantId, "", "Active")).filter((m) => m.role === "admin" || m.role === "owner"); // read first: a failed read is told by the next run
+  if (!(await tellOnce(d, key))) return false;
+  const until = `${new Date(x.exportUntil).toISOString().slice(0, 16).replace("T", " ")} UTC`; const how = new Map<string, string>(people.map((m) => [m.userId, "no answer in time"]));
   await tellPeople(d, people.map((m) => m.userId), { tenantId: x.tenantId, link: "/ws/overview", text: stage === "cancelled" ? `The closure of ${x.name} was cancelled. Nothing was deleted, and the workspace has the access it had before.`
     : `${stage === "reminder" ? "Reminder: " : ""}${x.name} is closing. Its data is deleted for good after ${until}. Export what you need before then.` });
-  const not = Object.entries(failed).map(([why, n]) => `${n} not sent (${why})`).join(", ");
+  await sendWithin(people.map((m) => async () => {
+    const r = await sendMail(d, m.email, { t: "company-closing", stage, company: x.name, until, link: `${d.site.origin}/login` }, { tenantId: null, actor: "System", ip: "system" });
+    how.set(m.userId, r.sent ? "" : r.reason ?? "failed");
+  }), MAIL_MS, (e) => logFailure("closure notices (emails)", e));
+  const all = [...how.values()]; const sent = all.filter((w) => !w).length; const not = [...new Set(all.filter(Boolean))].map((why) => `${all.filter((w) => w === why).length} not sent (${why})`).join(", ");
   await d.store.audit(systemEntry(d.now(), "platform.company.closure_notice", `${x.ref} (${x.name}): ${stage === "reminder" ? `reminder before the deletion after ${until}` : `closure ${stage}`}; ${plural(people.length, "company admin")}, ${plural(sent, "email")} sent${not ? `, ${not}` : ""}`, "Email"));
+  return true;
 }
 /** After the approval of a closure or its cancellation has committed. A failure to tell never fails the decision. */
 export async function tellClosure(d: Deps, tenantId: string, stage: "approved" | "cancelled"): Promise<void> {
   try {
     const rec = (await pstoreOf(d).tx(CLOSE_SYSTEM, d.now(), (t) => t.get<ClosureRecord>(CLOSURE_REC, tenantId), { read: true }))?.data; if (!rec) return;
-    if (await tellOnce(d, `${stage === "approved" ? rec.approvalId : rec.cancelApprovalId ?? rec.approvalId}:closing-${stage}`)) await tellClosing(d, rec, stage);
+    await tellClosing(d, `${stage === "approved" ? rec.approvalId : rec.cancelApprovalId ?? rec.approvalId}:closing-${stage}`, rec, stage);
   } catch (e) { logFailure("closure notices", e); }
 }
 /** The days before the deletion a reminder goes for; whole days left, so it comes at least that long before. */
@@ -43,16 +48,17 @@ export async function remindClosing(d: Deps): Promise<{ done: number; failed: nu
   const open = (await pstoreOf(d).tx(CLOSE_SYSTEM, now, (t) => t.list<ClosureRecord>(CLOSURE_REC), { read: true })).map((x) => x.data).filter((x) => x.status === "Window" && x.exportUntil > now);
   for (const x of open) try {
     const stage = CLOSING_REMINDERS.find((n) => Math.floor((x.exportUntil - now) / DAY) <= n); if (stage === undefined) continue;
-    if (await tellOnce(d, `${x.approvalId}:closing-${stage}`)) { await tellClosing(d, x, "reminder"); done++; }
+    if (await tellClosing(d, `${x.approvalId}:closing-${stage}`, x, "reminder")) done++;
   } catch (e) { failed++; logFailure("cron/tick (closing reminders)", e); }
   return { done, failed };
 }
 
 export async function remindErasures(d: Deps): Promise<{ done: number; failed: number }> {
   const now = d.now(); const due = (await pstoreOf(d).tx(CLOSE_SYSTEM, now, (t) => erasureRecords(t), { read: true })).filter((x) => x.status === "Scheduled" && now >= x.dueAt);
+  if (!due.length) return { done: 0, failed: 0 }; const supers = await d.plat.superAdmins(""); // read first: a failed read is told by the next run
   const told = []; for (const x of due) if (await tellOnce(d, `${x.approvalId}:due-${Math.floor((now - x.dueAt) / (7 * DAY))}`)) told.push(x);
   if (!told.length) return { done: 0, failed: 0 };
-  const supers = await d.plat.superAdmins(""); const oldest = new Date(Math.min(...told.map((x) => x.dueAt))).toISOString().slice(0, 10);
+  const oldest = new Date(Math.min(...told.map((x) => x.dueAt))).toISOString().slice(0, 10);
   const what = told.length === 1 ? `An approved account erasure (${told[0].pseudonym}) can be completed since ${oldest}` : `${told.length} approved account erasures can be completed, the oldest since ${oldest}`;
   await tellPeople(d, supers, { link: "/admin/security", text: `${what}. Selvara does not do it by itself: erase now, or cancel with a reason, in Platform Security.`, mail: { t: "erasure-due", count: told.length, since: oldest, link: `${d.site.origin}/admin/security` } });
   for (const x of told) await d.store.audit(systemEntry(now, "privacy.erasure.reminded", `${x.pseudonym} (${x.email}): due since ${new Date(x.dueAt).toISOString().slice(0, 10)}, not completed; ${plural(supers.length, "platform super admin")} reminded; ticket ${x.ticket}`, "Access"));

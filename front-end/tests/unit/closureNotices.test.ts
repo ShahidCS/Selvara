@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { remindClosing, remindErasures } from "@/server/closureNotices";
 import { error, body, world, type Who, type World } from "./identityHarness";
 
@@ -37,6 +37,16 @@ describe("a company that closes", () => {
   it("tells them when the closure is cancelled, and reminds nobody after", async () => {
     await close(); x.outbox.length = 0; await approve(`admin/closures/${x.NORTH}/cancel`, REASON); expect(closing().map((m) => m.subject)).toEqual(Array(2).fill("Northwind Test is no longer closing"));
     x.outbox.length = 0; x.w.clock += 25 * DAY; await remindClosing(x.d); expect(x.outbox).toEqual([]);
+  });
+  it("tells everyone in the app and records what was sent, also when the email service does not answer", async () => {
+    vi.useFakeTimers(); try {
+      x.d.mail = { provider: "resend", from: "Selvara <no-reply@mail.example.test>", send: () => new Promise(() => undefined) }; let ended = false; const done = close().finally(() => { ended = true; }); for (let i = 0; i < 5000 && !ended; i++) await vi.advanceTimersByTimeAsync(100); await done;
+    } finally { vi.useRealTimers(); }
+    for (const who of [casey, jordan]) expect(x.told(who.id, /is closing/)).toHaveLength(1); expect(x.log("platform.company.closure_notice")[0].target).toContain("0 emails sent, 2 not sent (no answer in time)");
+  });
+  it("sends the reminder with the next run when the people could not be read", async () => {
+    await close(); x.outbox.length = 0; x.w.clock += 23 * DAY; const members = x.dir.members.bind(x.dir); x.dir.members = async () => { throw new Error("no answer"); };
+    expect(await remindClosing(x.d)).toEqual({ done: 0, failed: 1 }); x.dir.members = members; await remindClosing(x.d); expect(closing()).toHaveLength(2);
   });
   it("records an email that could not go, and the closure stands", async () => {
     x.d.mail = null; await close(); expect(x.log("platform.company.closure_notice")[0].target).toContain("0 emails sent, 2 not sent (not configured)"); expect(x.told(casey.id, /is closing/)).toHaveLength(1);
