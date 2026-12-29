@@ -9,6 +9,7 @@ import { LegalLinks } from "@/components/kit/LegalLinks";
 import { sessionEnded } from "@/components/kit/Attachment";
 import { TrustDocActions, type TrustDoc } from "@/components/kit/TrustDocActions";
 import { publicTrustFile } from "@/services/files";
+import { NOT_OPEN_TEXT, whyNotOpen, type NotOpen } from "@/lib/outsiderPage";
 
 /* The public Trust Center for visitors without an account (production programme group 8b; server/trustpublic.ts). Anyone sees what the
    company publishes and opens public documents; to request the others, accept the NDA or subscribe, a visitor confirms a work email with a
@@ -21,22 +22,24 @@ interface View {
 }
 const post = <T,>(path: string, body: unknown) => apiFetch<T>(path, { method: "POST", body: JSON.stringify(body) });
 const msg = (e: unknown, f = "Something went wrong. Please try again.") => (e instanceof ApiError && e.status > 0 && e.status < 500 ? e.message : f);
+const notOpen = (e: unknown): NotOpen => whyNotOpen(e instanceof ApiError ? e.status : 0);
 
 export default function PublicTrustPage({ code }: { code: string }) {
-  const [v, setV] = useState<View | null>(null); const [state, setState] = useState<"loading" | "ok" | "missing">("loading");
+  const [v, setV] = useState<View | null>(null); const [state, setState] = useState<"loading" | "ok" | NotOpen>("loading");
   const [note, setNote] = useState<{ text: string; ok: boolean } | null>(null);
   const [draft, setDraft] = useState<Draft>(NO_DRAFT); // a request being written: this tab's memory only, gone when the visitor signs out
   const base = `/trust-public/${encodeURIComponent(code)}`;
-  const reload = useCallback(() => apiFetch<View>(base).then((x) => { setV(x); setState("ok"); }, () => setState("missing")), [base]);
+  // a page already open stays when only the connection failed
+  const reload = useCallback(() => apiFetch<View>(base).then((x) => { setV(x); setState("ok"); }, (e: unknown) => { const why = notOpen(e); setState((s) => (s === "ok" && why === "retry" ? s : why)); }), [base]);
   useEffect(() => {
     if (API_MODE !== "http") return;
     let on = true;
-    apiFetch<View>(base).then((x) => { if (on) { setV(x); setState("ok"); } }, () => { if (on) setState("missing"); });
+    apiFetch<View>(base).then((x) => { if (on) { setV(x); setState("ok"); } }, (e: unknown) => { if (on) setState(notOpen(e)); });
     // one-click unsubscribe from an update email (the token is in the address fragment, never sent to a server log)
     const tok = /(?:^|[#&])unsubscribe=([A-Za-z0-9_-]{20,64})/.exec(window.location.hash)?.[1];
-    if (tok) { window.history.replaceState(null, "", window.location.pathname); post(`${base}/unsubscribe`, { token: tok }).then(() => { if (on) setNote({ text: "You are unsubscribed from Trust Center updates.", ok: true }); }, (e) => { if (on) setNote({ text: msg(e), ok: false }); }); }
+    if (tok) { window.history.replaceState(null, "", window.location.pathname); post(`${base}/unsubscribe`, { token: tok }).then(() => { if (!on) return; setNote({ text: "You are unsubscribed from Trust Center updates.", ok: true }); void reload(); }, (e) => { if (on) setNote({ text: msg(e), ok: false }); }); }
     return () => { on = false; };
-  }, [base]);
+  }, [base, reload]);
   const say = (text: string, ok = true) => setNote({ text, ok });
   // the visitor's session ended (15 minutes without a request): the page says so and asks for the address again; what is typed stays
   const ended = () => { say("Your session ended. Confirm your email address again.", false); void reload(); };
@@ -44,13 +47,15 @@ export default function PublicTrustPage({ code }: { code: string }) {
   const act = async (fn: () => Promise<unknown>, done: string) => { try { await fn(); say(done); await reload(); } catch (e) { failed(e); } };
   if (API_MODE !== "http") return <Shell title="Trust Center"><Card title="Public Trust Center"><p style={{ margin: 0 }}>This page is part of the production build. In this demonstration, preview the public page from Trust Center in the workspace.</p><p style={{ margin: 0, display: "flex", gap: 8, flexWrap: "wrap" }}><Link className="btn btn-primary sm" href="/ws/trust">Open Trust Center in the workspace</Link><Link className="btn btn-secondary sm" href="/login">Sign in</Link></p></Card></Shell>;
   if (state === "loading") return <Shell title="Trust Center"><Skeleton /></Shell>;
-  if (state === "missing" || !v) return <Shell title="Trust Center"><Card title="This Trust Center is not public">Check the address, or ask your contact at the company for their Trust Center link.</Card></Shell>;
+  const banner = note ? <div className={`banner ${note.ok ? "info" : "warn"}`} role="status" style={{ display: "flex", gap: 8, alignItems: "center" }}><Icon name={note.ok ? "check" : "alert"} /><span style={{ flex: 1 }}>{note.text}</span><button className="btn btn-ghost sm" aria-label="Dismiss" onClick={() => setNote(null)}><Icon name="x" /></button></div> : null;
+  if (state === "notnow" || state === "retry") return <Shell title="Trust Center">{banner}<Card title={NOT_OPEN_TEXT[state].title}><p style={{ margin: 0 }}>{NOT_OPEN_TEXT[state].text}</p><div><button className="btn btn-primary sm" onClick={() => { setState("loading"); void reload(); }}><Icon name="refresh" />Try again</button></div></Card></Shell>;
+  if (state !== "ok" || !v) return <Shell title="Trust Center">{banner}<Card title="This Trust Center is not public">Check the address, or ask your contact at the company for their Trust Center link.</Card></Shell>;
   const asked = ndaAsked(v.visitor?.requests ?? []); const holds = !!v.documents && !!v.visitor?.account?.access.length;
   const sendRequest = async (reason: string, who: IdentityDraft) => { try { const r = await post<{ queued: boolean; why?: string }>(`${base}/requests`, { reason, ...who }); say(r.queued ? "Request sent. You get an email when it is decided." : r.why ?? "Your request was not queued.", r.queued); await reload(); return true; } catch (e) { failed(e); return false; } };
   const acceptNda = async () => { try { const r = await post<{ copied?: boolean }>(`${base}/nda`, { version: v.visitor?.ndaTerms?.version }); say(r.copied ? "NDA accepted. A copy of the terms was emailed to you." : "NDA accepted."); await reload(); } catch (e) { failed(e); } };
   return (
     <Shell title={`${v.company} Trust Center`} right={v.visitor ? <span style={{ fontSize: "var(--type-body-sm-size)", color: "var(--muted)" }}>Verified as {v.visitor.email} <button className="btn btn-ghost sm" onClick={() => { setDraft(NO_DRAFT); void act(() => post(`${base}/sign-out`, {}), "Signed out."); }}>Sign out</button></span> : null}>
-      {note ? <div className={`banner ${note.ok ? "info" : "warn"}`} role="status" style={{ display: "flex", gap: 8, alignItems: "center" }}><Icon name={note.ok ? "check" : "alert"} /><span style={{ flex: 1 }}>{note.text}</span><button className="btn btn-ghost sm" aria-label="Dismiss" onClick={() => setNote(null)}><Icon name="x" /></button></div> : null}
+      {banner}
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(340px, 100%), 1fr))", gap: 16, alignItems: "start" }}>
         <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
           {v.documents ? <Card title="Documents">

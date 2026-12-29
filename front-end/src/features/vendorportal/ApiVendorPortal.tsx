@@ -21,6 +21,7 @@ import { clarificationMissing, evidenceMissing, NO_FILES } from "@/lib/vendorEvi
 import { clearAnswers, keepAnswers, pageMark, setPageMark, takeAnswers } from "./lib/keptAnswers";
 import { answerTabs, closeOtherTabs, saveOtherTabs } from "./lib/portalTabs";
 import { sessionSeen, watchIdle } from "./lib/idle";
+import { NOT_OPEN_TEXT, whyNotOpen, type NotOpen } from "@/lib/outsiderPage";
 
 /* The standalone vendor assessment portal in production (programme group 8b): the vendor contact opens the link from their email, confirms
    the invited address, enters the code emailed to it, gives the code of their authenticator app (added at the first sign-in, GAP-055), and
@@ -43,7 +44,7 @@ interface Item { answer: Answer; comment: string; /** raised by every change of 
 type Leave = { save: () => Promise<string[]>; /** what is still not saved waits in this tab for the next sign-in; names those questions */ keep: () => string[] };
 interface Portal { id: string; /** names this contact on this questionnaire to the server (lib/vendorPage.ts) */ page?: string; customer: string; vendor: string; due: string; status: "Sent" | "Submitted" | "Reopened"; version: number; clarify: string[]; clarifyNote: string; questions: Question[]; /** the preset it was sent with (owner decision of 2026-12-06) */ preset?: VendorPreset; items: Record<string, Item>; readiness: { unanswered: number; noEvidence: number; clar: number; ready: boolean }; /** WS5: the company's upload limit (bytes), sent with the questionnaire */ uploadMax?: number; /** the company can accept files now */ files?: boolean; /** when the link stops working */ expiresAt?: number;
   /** phase 3c: the invited contact (submits, adds colleagues) or a colleague helping; the colleagues helping now (lead only) */ lead?: boolean; collaborators?: { email: string; addedAt: number }[] }
-type Step = "loading" | "switch" | "closed" | "verify" | "otp" | "mfa" | "codes" | "portal" | "done" | "dead" | "nomail";
+type Step = "loading" | "switch" | "closed" | "verify" | "otp" | "mfa" | "codes" | "portal" | "done" | "dead" | "nomail" | "notnow" | "retry";
 const ANSWERS: [Answer, string][] = [["Y", "Yes"], ["P", "Partially"], ["N", "No"], ["NA", "Not applicable"]];
 const STAGES = [{ key: "verify", label: "Confirm email" }, { key: "otp", label: "Enter code" }, { key: "mfa", label: "Authenticator app" }, { key: "portal", label: "Questionnaire" }, { key: "done", label: "Submitted" }];
 const AT: Partial<Record<Step, number>> = { verify: 0, otp: 1, mfa: 2, codes: 2, portal: 3, done: STAGES.length }; // submitted: every stage reads Done
@@ -73,6 +74,9 @@ const lastDay = (at: number) => formatInstantDay(at, browserZone());
 const isOver = (e: unknown) => e instanceof ApiError && (e.status === 401 || e.code === OTHER_QUESTIONNAIRE);
 /** The server refused what the page allowed: the page may be out of date. */
 const refusedNow = (e: unknown) => e instanceof ApiError && (e.status === 400 || e.status === 409 || e.status === 422);
+/** The page for a questionnaire that did not open: only a link or session that ended asks for a new link. */
+const STEP_FOR: Record<NotOpen, Step> = { gone: "dead", notnow: "notnow", retry: "retry" };
+const stepFor = (e: unknown): Step => STEP_FOR[whyNotOpen(e instanceof ApiError ? e.status : 0)];
 const answersTo = (ids: string[]) => `${ids.length === 1 ? "answer" : "answers"} to ${someIds(ids)}`;
 /** The questionnaire as the server has it now, from a save that met newer answers (409 with `conflicts`); null for any other refusal. */
 const conflictOf = (e: unknown): (Portal & { conflicts: string[]; error: string }) | null => {
@@ -116,12 +120,13 @@ export default function ApiVendorPortal() {
       leave.current?.keep(); setPageMark(""); setKept({}); setP(null); setInfo(null); setStep("loading"); // the session had ended: what is not saved waits in this tab
     } else if (l?.session === "other" && l.works) { setOther({ token: t, mail: l.mail, left: [] }); setStep("switch"); return; }
     else if (!t || (l && l.session !== "none")) {
-      const back = await loadPortal().catch(() => null); if (gone()) return;
+      const failed: { at?: Step } = {}; const back = await loadPortal().catch((e: unknown) => { failed.at = stepFor(e); return null; }); if (gone()) return;
+      if (!back && !t) { setStep(failed.at ?? "dead"); return; }
       if (back) { if (l?.session === "other") { setToken(""); setToast(LINK_ENDED, "bad"); } return; }
     }
     setToken(t);
-    try { const o = await (t ? post<{ customer: string; vendor: string; due: string; expiresAt: number; mail: boolean }>("/vendor-portal/open", { token: t }) : Promise.reject(new Error("no link"))); if (!gone()) { setInfo(o); setStep(o.mail ? "verify" : "nomail"); } }
-    catch { if (!gone()) setStep("dead"); }
+    try { const o = await post<{ customer: string; vendor: string; due: string; expiresAt: number; mail: boolean }>("/vendor-portal/open", { token: t }); if (!gone()) { setInfo(o); setStep(o.mail ? "verify" : "nomail"); } }
+    catch (e) { if (!gone()) setStep(stepFor(e)); }
   }, [loadPortal, setStep, setToast]);
   useEffect(() => {
     const now = on.current; const clean = () => window.history.replaceState(null, "", window.location.pathname);
@@ -184,7 +189,7 @@ export default function ApiVendorPortal() {
     closeOtherTabs(); close(mail ? "verify" : "nomail"); setToken(next); setInfo(null); setEmail(""); setMasked("");
     setToast(anyway ? "You left the other questionnaire. Confirm your email to open this one." : "Your answers in the other questionnaire were saved. Confirm your email to open this one.", "info");
   };
-  const stay = () => { setOther(null); if (step === "switch") { setToken(""); void loadPortal().catch(() => setStep("dead")); } };
+  const stay = () => { setOther(null); if (step === "switch") { setToken(""); void loadPortal().catch((e: unknown) => setStep(stepFor(e))); } };
   const authed = step === "portal" || step === "done"; useEffect(() => { on.current.authed = authed; on.current.codes = step === "codes"; }, [authed, step]);
   useEffect(() => {
     if (!authed) return;
@@ -226,10 +231,11 @@ export default function ApiVendorPortal() {
             {step === "loading" ? <p style={{ color: "var(--muted)" }}>Opening…</p> : null}
             {step === "verify" ? <VerifyEmail customer={info?.customer ?? "Your customer"} until={info?.expiresAt ? lastDay(info.expiresAt) : undefined} first={email} onVerify={onEmail} /> : null}
             {step === "otp" ? <OtpStep masked={masked} onVerify={onCode} onResend={() => onEmail(email)} onBack={() => setStep("verify")} /> : null}
-            {step === "mfa" ? <MfaStep mode={mfa.mode} setup={mfa.setup} account={email} submit={second} onDone={(r) => { void afterSecond(r); }} onEnded={(why) => { setStep(token ? "verify" : "dead"); setToast(why, "bad"); }} onRestart={async () => setMfa({ mode: "enroll", setup: await svc.mfaEnroll() })} /> : null}
-            {step === "codes" ? <RecoveryCodesStep codes={codes} onContinue={() => { setCodes([]); loadPortal().then((back) => setToast(back.length ? `Authenticator app added. Your unsaved ${answersTo(back)} ${back.length === 1 ? "is" : "are"} back.` : "Authenticator app added. Your answers are saved as you go.", "ok"), () => setStep("dead")); }} /> : null}
+            {step === "mfa" ? <MfaStep mode={mfa.mode} setup={mfa.setup} account={email} submit={second} onDone={(r) => { void afterSecond(r).catch((e: unknown) => setStep(stepFor(e))); }} onEnded={(why) => { setStep(token ? "verify" : "dead"); setToast(why, "bad"); }} onRestart={async () => setMfa({ mode: "enroll", setup: await svc.mfaEnroll() })} /> : null}
+            {step === "codes" ? <RecoveryCodesStep codes={codes} onContinue={() => { setCodes([]); loadPortal().then((back) => setToast(back.length ? `Authenticator app added. Your unsaved ${answersTo(back)} ${back.length === 1 ? "is" : "are"} back.` : "Authenticator app added. Your answers are saved as you go.", "ok"), (e: unknown) => setStep(stepFor(e))); }} /> : null}
             {step === "nomail" ? <Notice title="This portal is not open yet">Your customer has not set up email yet, so the portal cannot send you a code. Ask your contact there to send the questionnaire again later.</Notice> : null}
             {step === "closed" ? <Notice title="This questionnaire is closed in this tab">You opened another questionnaire in this browser, and it has one open at a time. To go on with this one later, open its link from your email again.</Notice> : null}
+            {step === "notnow" || step === "retry" ? <Notice title={NOT_OPEN_TEXT[step].title} action={<button type="button" className="btn btn-primary sm" onClick={() => { setStep("loading"); void start(token); }}><Icon name="refresh" />Try again</button>}>{NOT_OPEN_TEXT[step].text} The answers you saved stay as they are.</Notice> : null}
             {step === "dead" ? token ? <Notice title="This link does not work">Open the link in your latest email again. If it still does not work, it may have expired, been replaced by a newer one, or been used with another address too often: ask your contact at the company to send a new link.</Notice>
               : <Notice title="Open the link in your email again">This page opens from the link in your email. Open it again to go on; the answers you saved are still there. If the link does not work, ask your contact at the company to send a new one.</Notice> : null}
             {step === "portal" && p && p.lead !== false ? <Collaborators p={p} setP={take} onToast={setToast} onOver={over} leave={leave} /> : null}
@@ -250,8 +256,8 @@ export default function ApiVendorPortal() {
   );
 }
 
-function Notice({ title, children }: { title: string; children: React.ReactNode }) {
-  return <section className="card" style={{ padding: "20px 22px", gap: 8 }}><h2 style={{ fontSize: "var(--type-title-lg-size)", margin: 0 }}>{title}</h2><p style={{ margin: 0, color: "var(--ink-2)", lineHeight: "var(--type-body-md-lh)" }}>{children}</p></section>;
+function Notice({ title, action, children }: { title: string; action?: React.ReactNode; children: React.ReactNode }) {
+  return <section className="card" style={{ padding: "20px 22px", gap: 8 }}><h2 style={{ fontSize: "var(--type-title-lg-size)", margin: 0 }}>{title}</h2><p style={{ margin: 0, color: "var(--ink-2)", lineHeight: "var(--type-body-md-lh)" }}>{children}</p>{action ? <div>{action}</div> : null}</section>;
 }
 
 /** Asked before a sign-out that would lose answers (waiting for a choice, or not saved because the save failed). The focus moves here. */
@@ -371,10 +377,10 @@ function Answers({ p, take, onSubmit, busy, onToast, leave, kept, onOver, refres
     <>
       <section className="card" style={{ padding: "18px 20px", gap: 6 }}>
         <h2 style={{ fontSize: "var(--type-title-lg-size)", margin: 0 }}>{p.status === "Reopened" ? "Clarification requested" : "Security questionnaire"}</h2>
-        <p style={{ margin: 0, color: "var(--ink-2)" }}>{p.customer} asks {p.vendor} to answer the {PRESET_LABEL[p.preset ?? "short"].toLowerCase()}{p.due ? ` by ${p.due}` : ""}. Required items are marked; a &ldquo;Yes&rdquo; on them needs {files ? "evidence" : "a comment that describes the evidence"}. Answers are saved as you go{saving === "saving" ? " (saving…)" : saving === "saved" ? " (saved)" : saving === "failed" ? " (your last change is not saved)" : ""}.</p>
+        <p style={{ margin: 0, color: "var(--ink-2)" }}>{p.customer} asks {p.vendor} to answer the {PRESET_LABEL[p.preset ?? "short"].toLowerCase()}{p.due ? ` by ${p.due}` : ""}. Required items are marked; a &ldquo;Yes&rdquo; on them needs {files ? "evidence" : "a comment that describes the evidence"}. {p.expiresAt ? `The link works until ${lastDay(p.expiresAt)}. ` : ""}Answers are saved as you go{saving === "saving" ? " (saving…)" : saving === "saved" ? " (saved)" : saving === "failed" ? " (your last change is not saved)" : ""}.</p>
         {files ? <UploadHint surface="vendor-portal" maxBytes={limit} id="vp-upload-hint" note="Evidence files are checked before they are stored." />
           : <div className="banner info" role="note" id="vp-upload-hint" style={{ marginTop: 6, display: "flex", gap: 8 }}><Icon name="info" /><span>{NO_FILES}</span></div>}
-        {p.status === "Reopened" ? <div className="banner warn" role="status" style={{ marginTop: 6 }}><b>Note from {p.customer}:</b> {p.clarifyNote} Only the {p.clarify.length} questions marked below can change.</div> : null}
+        {p.status === "Reopened" ? <div className="banner warn" role="status" style={{ marginTop: 6 }}><b>Note from {p.customer}:</b> {p.clarifyNote} {p.clarify.length === 1 ? "Only the question marked below can change." : `Only the ${p.clarify.length} questions marked below can change.`} You can still read the others and open their files.</div> : null}
       </section>
       {domains.map((dom) => (
         <section key={dom} className="card" style={{ padding: "16px 20px", gap: 12 }} aria-labelledby={`dom-${dom}`}>
@@ -382,18 +388,18 @@ function Answers({ p, take, onSubmit, busy, onToast, leave, kept, onOver, refres
           {p.questions.filter((q) => q.domain === dom).map((q) => {
             const on = p.items[q.id]; const e = edits[q.id]; const it = { ...on, ...shownValue<Value>(e, { answer: on.answer, comment: on.comment }, revOf(on)) }; const can = editable.includes(q.id);
             return (
-              <fieldset key={q.id} disabled={!can || busy} style={{ border: "1px solid var(--line)", borderRadius: 10, padding: "12px 14px", margin: 0, opacity: can ? 1 : 0.7 }}>
-                <legend style={{ fontWeight: 600, fontSize: "var(--type-label-md-size)", padding: "0 4px" }}>{q.id}. {q.text}{q.critical ? " (required)" : ""}{p.status === "Reopened" && can ? " · reopened" : ""}</legend>
+              <fieldset key={q.id} style={{ border: "1px solid var(--line)", borderRadius: 10, padding: "12px 14px", margin: 0 }}>
+                <legend style={{ fontWeight: 600, fontSize: "var(--type-label-md-size)", padding: "0 4px" }}>{q.id}. {q.text}{q.critical ? " (required)" : ""}{p.status === "Reopened" ? can ? " · reopened" : " · read-only" : ""}</legend>
                 {e?.conflict ? <AnswerConflict name={q.id} saved={answerText(on)} mine={answerText(e.value)} onSaved={() => choose(q.id, false)} onMine={() => choose(q.id, true)} /> : <>
-                <div role="radiogroup" aria-label={`Answer to ${q.id}`} style={{ display: "flex", gap: 14, flexWrap: "wrap", margin: "6px 0 8px" }}>
-                  {ANSWERS.map(([v, l]) => <label key={v} style={{ display: "flex", gap: 6, alignItems: "center", fontSize: "var(--type-body-sm-size)" }}><input type="radio" name={`a-${q.id}`} checked={it.answer === v} onChange={() => change(q.id, { answer: v, comment: it.comment })} />{l}</label>)}
+                <div role="radiogroup" aria-label={`Answer to ${q.id}`} style={{ display: "flex", gap: 14, flexWrap: "wrap", margin: "6px 0 8px", opacity: can ? 1 : 0.7 }}>
+                  {ANSWERS.map(([v, l]) => <label key={v} style={{ display: "flex", gap: 6, alignItems: "center", fontSize: "var(--type-body-sm-size)" }}><input type="radio" name={`a-${q.id}`} disabled={!can || busy} checked={it.answer === v} onChange={() => change(q.id, { answer: v, comment: it.comment })} />{l}</label>)}
                 </div>
                 <label className="vh" htmlFor={`c-${q.id}`}>Comment on {q.id}</label>
-                <textarea className="input" id={`c-${q.id}`} rows={2} maxLength={2000} placeholder={!files && q.critical && it.answer === "Y" ? "Describe the evidence" : "Comment (optional)"} value={it.comment} onChange={(ev) => change(q.id, { answer: it.answer, comment: ev.target.value })} /></>}
+                <textarea className="input" id={`c-${q.id}`} rows={2} maxLength={2000} disabled={!can || busy} placeholder={!files && q.critical && it.answer === "Y" ? "Describe the evidence" : "Comment (optional)"} value={it.comment} onChange={(ev) => change(q.id, { answer: it.answer, comment: ev.target.value })} /></>}
                 <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", marginTop: 8, fontSize: "var(--type-body-sm-size)" }}>
                   <span style={{ color: "var(--muted)" }}>Evidence: {q.evidence}</span>
                   {it.file ? <><span className="chip ok"><Icon name="check" />{it.file.name}</span><AttachmentActions compact file={{ name: it.file.name, base: vendorPortalFile(q.id), onEnded: () => onOver(new ApiError(401, ""), keep()) }} /></> : q.critical && it.answer === "Y" ? (files ? <span className="chip warn"><Icon name="alert" />Evidence needed</span> : it.comment.trim() ? <span className="chip"><Icon name="info" />Described in the comment, no file</span> : <span className="chip warn"><Icon name="alert" />Describe the evidence in the comment</span>) : null}
-                  {can && files ? <label className="btn btn-ghost sm" style={{ cursor: "pointer" }}><Icon name="plus" />{it.file ? "Replace file" : "Add file"}<input type="file" className="vh" {...uploadAccept("vendor-portal")} aria-label={`Evidence for ${q.id}`} aria-describedby="vp-upload-hint" onChange={(e) => { upload(q.id, e.target.files?.[0]); e.target.value = ""; }} /></label> : null}
+                  {can && files ? <label className="btn btn-ghost sm" style={{ cursor: "pointer" }}><Icon name="plus" />{it.file ? "Replace file" : "Add file"}<input type="file" className="vh" disabled={busy} {...uploadAccept("vendor-portal")} aria-label={`Evidence for ${q.id}`} aria-describedby="vp-upload-hint" onChange={(e) => { upload(q.id, e.target.files?.[0]); e.target.value = ""; }} /></label> : null}
                 </div>
               </fieldset>
             );
