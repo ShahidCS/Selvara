@@ -233,7 +233,7 @@ export async function policyWorkOf(t: WsTx, me: Actor) {
   const unapproved: { id: string; name: string; ver: string; detail: string }[] = []; const submit: { id: string; name: string; ver: string; detail: string }[] = []; const settles = !policyUnapprovedBlock(me.role) && modAllowed(me.role, "policies");
   // WS6: the person's acknowledgements, read by person (every one); one counts for the live version when it names that version's content
   const today = isoDayOf(t.now); const mine = await acksOfUser(t, me.id);
-  const recs = await t.list<Policy>("policy");
+  const recs: Rec<Policy>[] = []; await t.scan<Policy>("policy", {}, (b) => { recs.push(...b); }, { batch: 500 }); // every policy: a list stops at its limit
   // the open requests of the versions in review, read by their ids (paging phase 1c: never searched for among the newest 200)
   const ids = recs.map((x) => work(x.data)).filter((w): w is Version => w?.status === "In review" && !!w.requestId).map((w) => w.requestId!);
   const reqs = new Map((ids.length && modAllowed(me.role, "policies") ? await t.approvalsById(ids, APPROVE) : []).map((a) => [a.id, a]));

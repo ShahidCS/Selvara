@@ -89,6 +89,10 @@ describe("vendors in the demonstration", () => {
     await reassessAs("analyst", v.id); expect(v.status).toBe("Active");
     as("owner"); await decideApproval(ap, "reject", "No recent assurance report"); expect(v).toMatchObject({ gate: "Blocked", status: "In review", gateReason: "The new approval as a Critical vendor was rejected: No recent assurance report" }); expect(v.gateRenewal).toBeUndefined();
   });
+  it("reopening a gate removes an earlier renewal", async () => {
+    const v = await add("Test Reopen"); as("admin2"); await setGate(v.id, "Blocked", "Failed the screening"); v.gateRenewal = { at: "2026-01-05", from: "High", requestedBy: "Casey Morgan", approvedBy: "Owen Hart" };
+    expect(await reopenGate(v.id, "The screening hit was a false match")).toMatchObject({ ok: true }); expect(v).toMatchObject({ gate: "Pending", status: "In review" }); expect(v.gateRenewal).toBeUndefined();
+  });
   it("a vendor in review that is raised to Critical keeps its status, and the notice does not say that it is in use", async () => {
     const v = await add("Test Review"); as("admin2"); await setGate(v.id, "Approved"); as("analyst"); await reassess(v.id, { ...A, outcome: "Escalate, remediation required" }); expect(v).toMatchObject({ gate: "Approved", status: "In review" });
     as("admin2"); await changeTier(v.id, "Critical"); as("owner"); await decideApproval(v.tierPending, "approve", "Checked the documents"); expect(v).toMatchObject({ gate: "Pending", status: "In review", gateRenewal: { from: "High" } });

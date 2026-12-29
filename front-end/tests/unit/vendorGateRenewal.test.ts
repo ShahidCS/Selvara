@@ -124,10 +124,25 @@ describe("a vendor in use is raised to Critical", () => {
     expect(told(owen.id).map((n) => n.text)).toEqual(["Ledgerly was raised to the Critical tier. Its status stays In review, and its onboarding gate must be approved again by 3 people. Request approval on the vendor's page."]);
     await gate(casey.cookie); expect((await open(casey.cookie, "vendor.gate"))[0]).toMatchObject({ title: "Approve the onboarding gate again for Ledgerly, raised to Critical (in review; a rejection blocks the gate)" });
   });
+  it("reopening a gate removes an earlier renewal: the vendor needs a first approval again", async () => {
+    const { casey, owen, ana } = await raised(); await gate(casey.cookie); await post(owen.cookie, `four-eyes/${(await open(casey.cookie, "vendor.gate"))[0].id}/reject`, { reason: "No recent assurance report" });
+    const rec = (d.ws as MemoryWsStore).rows.get(`${ACME}\u0000vendor\u0000V-001`)!; (rec.data as Vendor).gateRenewal = { at: "2026-01-05", from: "Low", requestedBy: "Casey Morgan", approvedBy: "Owen Hart" };
+    expect((await reopen(casey.cookie)).status).toBe(200); expect((await vendor(casey.cookie)).gateRenewal).toBeUndefined(); expect(await sub(casey.cookie)).toEqual([]);
+    expect((await assess(ana.cookie)).status).toBe(200); expect(await vendor(casey.cookie)).toMatchObject({ gate: "Pending", status: "In review" });
+  });
+  it("a renewal from before the gate was reopened counts for nothing; one after it does", async () => {
+    const { casey, ana } = await raised(); const data = (d.ws as MemoryWsStore).rows.get(`${ACME}\u0000vendor\u0000V-001`)!.data as Vendor;
+    Object.assign(data, { status: "In review", gateRenewal: { ...data.gateRenewal!, at: "2026-01-05" }, gateReopened: { by: "Casey Morgan", byId: casey.id, at: "2026-02-10", reason: "The screening hit was a false match" } });
+    expect(await sub(casey.cookie)).toEqual([]); expect((await assess(ana.cookie)).status).toBe(200); expect((await vendor(casey.cookie)).status).toBe("In review");
+    data.gateRenewal!.at = "2026-03-01"; const now = (d.ws as MemoryWsStore).rows.get(`${ACME}\u0000vendor\u0000V-001`)!.data as Vendor; now.gateRenewal!.at = "2026-03-01"; expect(await sub(casey.cookie)).toEqual(["Ledgerly"]);
+  });
   it("the rules", () => {
     expect(vendorGateRenewalNeeded("Approved", "High", "Critical")).toBe(true);
     for (const [g, f, t] of [["Pending", "High", "Critical"], ["Blocked", "High", "Critical"], [undefined, "High", "Critical"], ["Approved", "Critical", "Critical"], ["Approved", "Low", "High"]] as const) expect(vendorGateRenewalNeeded(g, f, t)).toBe(false);
-    expect([{ gate: "Approved" }, { gate: "Pending", gateRenewal: {} }, { gate: "Pending" }, { gate: "Blocked", gateRenewal: {} }, {}].map(vendorGateStands)).toEqual([true, true, false, false, false]);
-    expect(vendorStatusAfterAssessment("Pending", "Approved, continue")).toBe("In review"); expect(vendorStatusAfterAssessment("Pending", "Approved, continue", {})).toBe("Active");
+    expect([{ gate: "Approved" }, { gate: "Pending", gateRenewal: { at: "2026-03-01" } }, { gate: "Pending" }, { gate: "Blocked", gateRenewal: { at: "2026-03-01" } }, {}].map(vendorGateStands)).toEqual([true, true, false, false, false]);
+    const at = (renewal: string, reopened: string) => ({ gate: "Pending", gateRenewal: { at: renewal }, gateReopened: { at: reopened } });
+    expect([at("2026-01-05", "2026-02-10"), at("2026-02-10", "2026-02-10"), at("2026-03-01", "2026-02-10")].map(vendorGateStands)).toEqual([false, true, true]);
+    expect(vendorStatusAfterAssessment({ gate: "Pending" }, "Approved, continue")).toBe("In review"); expect(vendorStatusAfterAssessment({ gate: "Pending", gateRenewal: { at: "2026-03-01" } }, "Approved, continue")).toBe("Active");
+    expect(vendorStatusAfterAssessment(at("2026-01-05", "2026-02-10"), "Approved, continue")).toBe("In review");
   });
 });

@@ -1668,7 +1668,7 @@
         "billing": "N"
       },
       "notes": {
-        "admin": "Phase 3c-1c (owner decision 1): an export holding a secret-looking value is refused and flagged (export-flag record, export.secret.flagged, a notice and a My Work decision for every other company admin; never the value). A company admin other than the person who asked decides, never their own flag: allow once (the same dataset and filters, once within 24 hours, values included; export.secret.allowed, export.secret.used), refuse, block this person or block for the whole company (their or everyone's flagged exports then refused at once)."
+        "admin": "Phase 3c-1c (owner decision 1): an export holding a secret-looking value is refused and flagged (export-flag record, export.secret.flagged, a notice and a My Work decision for every other company admin; never the value). A company admin other than the person who asked decides, never their own flag: allow once (the same dataset and filters, once within 24 hours, values included; export.secret.allowed, export.secret.used), refuse, block this person or block for the whole company (their or everyone's flagged exports then refused at once). While the company is closing, only allow once and refuse are open."
       },
       "sources": [
         {

@@ -13,8 +13,8 @@ import type { MailMessage } from "@/server/mail";
 import { totpAt } from "@/lib/totp";
 import { testAuthenticator } from "./passkeyHelper";
 
-/* An MFA reset is account-wide, so for an active member of more than one company it is made by Selvara platform staff only (SOD_MATRIX
-   sections 3 and 4; CONTROLS AUTH-07). Server through `handle` against the in-memory stand-ins. Synthetic people and companies only. */
+/* An MFA reset is account-wide, so for a member of more than one company it is made by Selvara platform staff only (SOD_MATRIX sections 3
+   and 4; CONTROLS AUTH-07). A membership that can come back counts (suspended, or in a suspended company); one that ended does not. Server through `handle` against the in-memory stand-ins. Synthetic people and companies only. */
 const ORIGIN = "https://app.example.test"; const RP = "app.example.test"; const PW = "Lantern-orbit-Quince-71";
 let clock = 1_800_000_000_000; let d: Deps; let auth: MemoryAuth; let store: MemoryStore; let dir: MemoryDirectory; let NORTH = ""; let CONTOSO = "";
 const used = new Map<string, number>(); const outbox: MailMessage[] = [];
@@ -104,6 +104,32 @@ describe("a person in more than one company", () => {
     const told = (u: string) => store.notices.some((n) => n.userId === u && /Selvara support reset the two-step verification of Dana Whitlock/.test(n.text));
     expect([jordan, casey, robin].map((x) => told(x.id))).toEqual([true, true, true]); expect(told(dana.id)).toBe(false);
     expect(outbox.at(-1)!.to).toBe("dana@northwind.example"); expect(outbox.at(-1)!.text).toMatch(/Selvara support/);
+  });
+  it.each(["the membership", "the company"])("a membership that can come back counts: %s is suspended", async (what) => {
+    const { jordan, casey, dana } = await two(); const drew = await superAdmin("drew@platform.example", "Drew Hale"); const ravi = await superAdmin("ravi@platform.example", "Ravi Shah");
+    const m = dir.memberships.find((x) => x.userId === dana.id && x.tenantId === CONTOSO)!; const co = dir.companies.get(CONTOSO)!;
+    const suspend = (on: boolean) => { if (what === "the company") co.status = on ? "Suspended" : "Active"; else m.status = on ? "Suspended" : "Active"; };
+    // asked for while it was over, approved once it could come back
+    m.status = "Removed"; const a = body<{ id: string }>(await call("POST", `ws/people/${dana.id}/mfa-reset`, { ...FORM, approverId: casey.id }, jordan.cookie)); expect(a.id).toBeTruthy();
+    m.status = "Active"; suspend(true);
+    const late = await call("POST", `ws/approvals/${a.id}/approve`, { reason: "Identity confirmed by call-back" }, casey.cookie); expect(late.status).toBe(409);
+    expect((await call("POST", `ws/approvals/${a.id}/reject`, { reason: "Selvara support does this one" }, casey.cookie)).status).toBe(200);
+    const no = await call("POST", `ws/people/${dana.id}/mfa-reset`, { ...FORM, approverId: casey.id }, jordan.cookie); expect(no.status).toBe(409);
+    for (const r of [late, no]) { expect(error(r)).toMatch(/Contact Selvara support/); expect(error(r)).not.toMatch(/Contoso|compan|suspend/i); }
+    expect(await auth.mfaEnrolled(dana.id)).toBe(true);
+    // platform staff serve them, for the company where they are active
+    const row = body<{ admins: Row[] }>(await call("GET", "admin/mfa", {}, drew.cookie)).admins.filter((x) => x.userId === dana.id); expect(row).toContainEqual(expect.objectContaining({ tenantId: NORTH, role: "employee" }));
+    const id = body<{ id: string }>(await call("POST", "admin/mfa/requests", { ...PLATFORM_FORM, userId: dana.id, tenantId: NORTH, named: ravi.id }, drew.cookie)).id;
+    expect((await call("POST", `admin/approvals/${id}/approve`, { reason: "Checked the three identity checks" }, ravi.cookie)).status).toBe(200); expect(await auth.mfaEnrolled(dana.id)).toBe(false);
+  });
+  it("a membership that ended, one not accepted yet and one in a closed company do not count", async () => {
+    const { jordan, casey, dana } = await two(); const m = dir.memberships.find((x) => x.userId === dana.id && x.tenantId === CONTOSO)!;
+    const drew = await superAdmin("drew@platform.example", "Drew Hale"); const listed = async () => body<{ admins: Row[] }>(await call("GET", "admin/mfa", {}, drew.cookie)).admins.some((x) => x.userId === dana.id);
+    for (const over of [() => { m.status = "Removed"; }, () => { m.status = "Pending"; }, () => { m.status = "Suspended"; dir.companies.get(CONTOSO)!.status = "Closed"; }]) {
+      over(); expect(await listed()).toBe(false);
+      const a = await call("POST", `ws/people/${dana.id}/mfa-reset`, { ...FORM, approverId: casey.id }, jordan.cookie); expect(a.status).toBe(200);
+      expect((await call("POST", `ws/approvals/${body<{ id: string }>(a).id}/reject`, { reason: "Asked for again below" }, casey.cookie)).status).toBe(200);
+    }
   });
   it("an approval is refused when the person is no longer in several companies: their own admins reset them", async () => {
     const { dana } = await two(); const drew = await superAdmin("drew@platform.example", "Drew Hale"); const ravi = await superAdmin("ravi@platform.example", "Ravi Shah");

@@ -27,7 +27,7 @@ export const DUTY_HELP: Record<Duty, string> = {
   risk_manager: "Method, appetite and KRIs; challenges and approves risk reviews.",
   risk_committee: "Accepts risks above the owner's authority and verifies Board acceptances.",
   access_approver: "Approves access to the systems they own and recertifies it.",
-  internal_auditor: "Third line: reads the whole workspace, the audit log and change history, and changes nothing.",
+  internal_auditor: "Third line: reads the whole workspace, the audit log and change history, and changes nothing. Decides no Risk Committee acceptance, whatever else they hold.",
   privacy_officer: "The register of processing, data subject requests and impact assessments.",
 };
 
@@ -105,12 +105,19 @@ export const isProgrammeKind = (kind: string) => !WORKSPACE_KIND.test(kind);
 /** Board acceptances, and (phase 4d) the second approval of a High acceptance: decided by a Risk Committee member (any tier, whatever their
  *  role), and only by one on the Regulated tier. */
 export const COMMITTEE_KINDS = ["risk.board-evidence", "risk.acceptance.committee"];
+/** Whether the Internal Auditor duty in force keeps this person out of a request: the third line decides none of the committee's acceptances,
+ *  on either plan, whatever their role or other duties (SOD_MATRIX section 25). */
+export const auditorKeptOut = (effective: readonly Duty[], kind: string): boolean => COMMITTEE_KINDS.includes(kind) && effective.includes("internal_auditor");
+/** A Risk Committee member who decides the committee's acceptances: the duty in force, without the Internal Auditor's. */
+export const sitsOnCommittee = (effective: readonly Duty[]): boolean => effective.includes("risk_committee") && !effective.includes("internal_auditor");
 /** Owner decision of 2026-12-26 (BP-027): a Risk Analyst assesses vendors and approves nothing about them, whatever duty they hold as well. */
 export const assessesOnly = (role: string, kind: string): boolean => role === "analyst" && kind.startsWith("vendor.");
 /** What a person counts as when they decide a request of this kind: their role, or (by duty) the role the request asks for, or a role no
- *  request lists ("not-eligible", or "not-on-committee" for a Risk Committee request) when the tier takes the right away. The shared approval
+ *  request lists ("not-eligible", or "not-on-committee" for a Risk Committee request) when the tier takes the right away, or
+ *  ("internal-auditor") when their audit duty does. The shared approval
  *  rule (lib/rules.ts approvalBlock) then applies as before: never the requester, never a forbidden person, one vote each. */
 export function deciderBase(role: string, effective: readonly Duty[], tier: Tier, kind: string, approverRoles: readonly string[]): string {
+  if (auditorKeptOut(effective, kind)) return KEPT_OUT;
   if (COMMITTEE_KINDS.includes(kind)) {
     if (effective.includes("risk_committee")) return approverRoles.includes(role) ? role : approverRoles[0] ?? role;
     return tier === "regulated" ? NOT_ON_COMMITTEE : role;
@@ -121,7 +128,9 @@ export function deciderBase(role: string, effective: readonly Duty[], tier: Tier
   if (role === "admin") return NOT_ELIGIBLE; // a Workspace Admin without Compliance Lead decides no programme request
   return role;
 }
-export const NOT_ELIGIBLE = "not-eligible", NOT_ON_COMMITTEE = "not-on-committee";
+export const NOT_ELIGIBLE = "not-eligible", NOT_ON_COMMITTEE = "not-on-committee", KEPT_OUT = "internal-auditor";
+/** The bases that stand for a right taken away (approvalBlock says which), not for a role. */
+export const isNoRole = (base: string): boolean => [NOT_ELIGIBLE, NOT_ON_COMMITTEE, KEPT_OUT].includes(base);
 /** BP-003: a Compliance Lead on the Regulated plan, whose duty decides the programme's requests there. */
 export const leadsProgramme = (effective: readonly Duty[], tier: Tier): boolean => tier === "regulated" && effective.includes("compliance_lead");
 /** Whether this person decides the request by their duty alone, so also when their role does not open the request's module: a Compliance Lead
@@ -129,7 +138,7 @@ export const leadsProgramme = (effective: readonly Duty[], tier: Tier): boolean 
  *  2026-12-29: a Member who holds the duty decides from My Work). They then see the request and the record it concerns in My Work, never the
  *  module (server/ws/requestFacts.ts). */
 export const decidesByDuty = (role: string, effective: readonly Duty[], tier: Tier, kind: string, approverRoles: readonly string[]): boolean =>
-  COMMITTEE_KINDS.includes(kind) ? effective.includes("risk_committee")
+  COMMITTEE_KINDS.includes(kind) ? sitsOnCommittee(effective)
     : !assessesOnly(role, kind) && leadsProgramme(effective, tier) && isProgrammeKind(kind) && approverRoles.includes("admin");
 /** The refusal when a programme request has no Compliance Lead to decide it on the Regulated plan. */
 export const NO_COMPLIANCE_LEAD = "No Compliance Lead who could approve this: on the Regulated plan it needs one other than you and anyone who edited it. Give a colleague the duty in Team & Rules › Duties first.";

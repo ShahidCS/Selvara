@@ -8,13 +8,13 @@
 
 ## 1. Purpose
 
-Resets multi-factor authentication for a company admin or owner, or for any active member of more than one company, who lost their authenticator. Platform Support or an elevated super admin asks after three identity checks with a ticket, naming a second platform super admin who alone decides. On approval the person's authenticators, recovery codes and sessions are removed and they enrol again.
+Resets multi-factor authentication for a company admin or owner, or for any active member who belongs to more than one company, who lost their authenticator. Platform Support or an elevated super admin asks after three identity checks with a ticket, naming a second platform super admin who alone decides. On approval the person's authenticators, recovery codes and sessions are removed and they enrol again.
 
 ## 2. Key objects and fields
 
 **Admin MFA reset request** (owned by the requester (requested_by); decided only by the named approver)
 
-- person (an active admin or owner of a company, or an active member of more than one company)
+- person (an active admin or owner of a company, or an active member who belongs to more than one company)
 - company
 - identity checks: call-back, sponsor, ID (all required)
 - reason (fixed list)
@@ -134,7 +134,7 @@ Every entry is written to the company's (or, in the Admin Console, the platform'
 
 **Who requests an admin-level MFA reset?**
 
-Platform Support (no elevation needed, since it only asks) or a Platform Super Admin with a live elevation, for an active admin or owner of a company that is not closed, or an active member of more than one active company (whatever their roles). Never for oneself.
+Platform Support (no elevation needed, since it only asks) or a Platform Super Admin with a live elevation, for an active admin or owner of a company that is not closed, or an active member who belongs to more than one company (whatever their roles; a membership that can come back counts: active or suspended, in a company that is not closed), for a company they are active in. Never for oneself.
 
 **What identity checks are required?**
 

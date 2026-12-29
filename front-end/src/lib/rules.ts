@@ -36,9 +36,11 @@ const same = (a: string | null | undefined, b: string | null | undefined) => !!a
 
 export interface Decider { key: string; base: string }
 export interface ApprovalFacts { status: string; expiresAt: number; approverRoles: string[]; requestedBy: string; forbid: string[]; votes: string[] }
-/** The refusal when the Regulated plan took the right to decide away (lib/duties.ts deciderBase), by the duty that decides instead. */
+/** The refusal when the Regulated plan took the right to decide away (lib/duties.ts deciderBase), by the duty that decides instead; the last one,
+ *  on either plan, when the person's Internal Auditor duty did. */
 export const NOT_ELIGIBLE_WHY = "On the Regulated plan this request is decided by a Compliance Lead. See Team & Rules › Duties.";
 export const NOT_ON_COMMITTEE_WHY = "On the Regulated plan this request is decided by a Risk Committee member. See Team & Rules › Duties.";
+export const AUDITOR_NOT_DECIDER_WHY = "You hold the Internal Auditor duty, so you do not decide the Risk Committee's acceptances: an auditor stays independent of what they audit.";
 /** Why this person cannot approve or reject this request, or null when they may. The requester, the people the request forbids (the subject,
  *  the owner) and anyone who already voted never can. */
 export function approvalBlock(d: Decider, a: ApprovalFacts, now: number): string | null {
@@ -46,6 +48,7 @@ export function approvalBlock(d: Decider, a: ApprovalFacts, now: number): string
   if (a.expiresAt <= now) return "Request has expired.";
   if (d.base === "not-eligible") return NOT_ELIGIBLE_WHY;
   if (d.base === "not-on-committee") return NOT_ON_COMMITTEE_WHY;
+  if (d.base === "internal-auditor") return AUDITOR_NOT_DECIDER_WHY;
   if (!a.approverRoles.includes(d.base)) return a.approverRoles.includes("platform") ? "Selvara platform staff decide this request: your company has no second admin who could." : `Only ${a.approverRoles.join(" / ")} can approve.`;
   if (same(d.key, a.requestedBy)) return "Segregation of duties: you cannot approve your own request.";
   if (a.forbid.some((f) => same(d.key, f))) return "Segregation of duties: you are the subject or owner of this request.";

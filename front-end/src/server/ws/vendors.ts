@@ -33,7 +33,7 @@
    A member's answers carry revisions, as the portal's do (lib/answerRevisions.ts). */
 import { isLogoDataUrl, LOGO_MAX_BYTES } from "@/lib/logoImage";
 import { cleanLogo } from "../upload";
-import { MFA_RESET_TTL_H, VENDOR_CRITICAL_TTL_H, VENDOR_FINDING_SEVS, VENDOR_OUTCOMES, addMonthsIso, certStateOf, isoDayOf, roleBlock, vendorAnswerBlock, vendorActiveOnApproval, vendorAssessBlock, vendorAssessedBy, vendorGateRenewalNeeded, vendorGateStands, vendorManageBlock, vendorRenewalNotice, vendorRenewalStatus, vendorRenewalTitle, vendorScore, vendorStatusAfterAssessment, VENDOR_APPROVER_ASSESS, VENDOR_ASSESSOR_GATE, VENDOR_GATE_BLOCKED, VENDOR_ASK_NOBODY, VENDOR_GATE_NOBODY, recordTitleBlock, type VendorGateRenewal } from "@/lib/rulesWs";
+import { MFA_RESET_TTL_H, VENDOR_CRITICAL_TTL_H, VENDOR_FINDING_SEVS, VENDOR_OUTCOMES, addMonthsIso, certStateOf, isoDayOf, roleBlock, vendorAnswerBlock, vendorActiveOnApproval, vendorAssessBlock, vendorAssessedBy, vendorGateRenewalNeeded, vendorGateRenewing, vendorGateStands, vendorManageBlock, vendorRenewalNotice, vendorRenewalStatus, vendorRenewalTitle, vendorScore, vendorStatusAfterAssessment, VENDOR_APPROVER_ASSESS, VENDOR_ASSESSOR_GATE, VENDOR_GATE_BLOCKED, VENDOR_ASK_NOBODY, VENDOR_GATE_NOBODY, recordTitleBlock, type VendorGateRenewal } from "@/lib/rulesWs";
 import { PRESET_LABEL, approvalsNeeded, isVendorTier, monthsFor, presetFor, presetQuestions, type VendorPreset } from "@/lib/vendorPolicy";
 import { customText } from "@/lib/vendorQuestions";
 import { addedQuestions, vendorQuestionsOn } from "./vendorQuestions";
@@ -195,7 +195,7 @@ registerFourEyes("vendor.gate", { mod: "vendors", block: async (t, a) => {
 }, closed: async (t, a, how, reason) => {
   // the new approval of a vendor in use was refused: it is blocked, as by the Block action (a first approval refused leaves the gate Pending)
   if (how !== "rejected") return;
-  const rec = await t.get<Vendor>("vendor", String(a.payload.vendorId)); if (!rec?.data.gateRenewal || rec.data.gate !== "Pending") return;
+  const rec = await t.get<Vendor>("vendor", String(a.payload.vendorId)); if (!rec || !vendorGateRenewing(rec.data)) return;
   await blockGate(t, rec, `The new approval as a Critical vendor was rejected: ${reason}`.slice(0, 300));
 } });
 registerFourEyes("vendor.tier", { mod: "vendors", apply: async (_d, t, a, by, ms) => {
@@ -352,7 +352,7 @@ export function vendorRoutes(h: WsHelpers) {
     if (v.tier === "Critical") {
       const n = await criticalNeeds(t); const forbid = gateForbidOf(v, pre.approvers);
       assertApprovers(t.actor, pre.approvers, { kind: "vendor.gate", forbid, needs: n.approvals, none: VENDOR_GATE_NOBODY });
-      await t.request({ kind: "vendor.gate", title: v.gateRenewal ? vendorRenewalTitle(v.name.slice(0, 80), v.status) : `Approve onboarding gate for Critical-tier vendor ${v.name.slice(0, 80)}`, subject: v.id, payload: { vendorId: v.id, firstApprover: t.actor.name, people: n.people, needsTotal: n.approvals }, needs: n.needs,
+      await t.request({ kind: "vendor.gate", title: vendorGateRenewing(v) ? vendorRenewalTitle(v.name.slice(0, 80), v.status) : `Approve onboarding gate for Critical-tier vendor ${v.name.slice(0, 80)}`, subject: v.id, payload: { vendorId: v.id, firstApprover: t.actor.name, people: n.people, needsTotal: n.approvals }, needs: n.needs,
         approverRoles: GATE_ROLES, forbid, ttlMs: VENDOR_CRITICAL_TTL_H * 3600_000 });
       await t.audit("vendor.gate.approval_requested", `${v.name} (Critical tier, ${n.people} people: started by ${t.actor.name}; ${n.more})`, "Vendor", false, { record: { kind: "vendor", id: v.id } });
       return { name: v.name, pending: true, people: n.people };
@@ -366,7 +366,7 @@ export function vendorRoutes(h: WsHelpers) {
   const gateReopen = manage(async (_d, t, rec, b) => {
     const v = rec.data; if (v.gate !== "Blocked") invalid("Only a blocked onboarding gate can be reopened.");
     const reason = txt(b.reason, 300); if (reason.length < 10) invalid("Give a reason of at least 10 characters for reopening.");
-    const blocked = v.gateReason; v.gate = "Pending"; v.status = "In review"; delete v.gateReason;
+    const blocked = v.gateReason; v.gate = "Pending"; v.status = "In review"; delete v.gateReason; delete v.gateRenewal;
     v.gateReopened = { by: t.actor.name, byId: t.actor.id, at: day(t.now), reason, ...(blocked ? { blocked } : {}) }; await save(t, rec);
     await t.audit("vendor.gate.reopened", `${v.name}; reason: ${reason}${blocked ? `; it was blocked because: ${blocked}` : ""}`, "Vendor");
     return { name: v.name };
@@ -412,7 +412,7 @@ export function vendorRoutes(h: WsHelpers) {
     const open: ApprovalRow[] = []; // read again with a lock, so a vote being recorded now is seen
     for (const x of await pendingOf(t, ["vendor.gate"])) if (x.payload.vendorId === v.id) { const a = await t.approval(x.id, ["vendor.gate"]); if (a?.status === "Pending") open.push(a); }
     if (open.some((a) => gateParties(a).some((x) => x.id === t.actor.id))) refuse(`Segregation of duties: ${VENDOR_APPROVER_ASSESS}.`);
-    v.score = sc!; v.status = vendorStatusAfterAssessment(v.gate, out, v.gateRenewal); v.nextReview = await nextReviewOf(t, v.tier);
+    v.score = sc!; v.status = vendorStatusAfterAssessment(v, out); v.nextReview = await nextReviewOf(t, v.tier);
     v.reassessments.push({ at: day(t.now), by: txt(b.by, 80) || t.actor.name, recordedBy: t.actor.name, recordedById: t.actor.id, score: sc!, outcome: out }); await save(t, rec);
     await t.audit("vendor.reassessed", `${v.name}, score ${sc}, ${out}`, "Vendor");
     // and from now on they may not decide the open approval: it leaves their My Work, its buttons are off and no vote of theirs is taken

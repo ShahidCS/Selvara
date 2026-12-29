@@ -4,12 +4,12 @@ import { MemoryAuth, MemoryStore } from "@/server/memory";
 import { MemoryDirectory } from "@/server/directory";
 import { MemoryPlatform } from "@/server/platform";
 import { MemorySupport } from "@/server/support";
-import { MemoryWsStore } from "@/server/ws/store";
+import { MemoryWsStore, WS_LIST_LIMIT } from "@/server/ws/store";
 import { MemoryFileStore } from "@/server/ws/files";
 import type { Deps } from "@/server/types";
 import { totpAt } from "@/lib/totp";
 import { COMMITTEE_KINDS } from "@/lib/duties";
-import { NOT_ELIGIBLE_WHY, NOT_ON_COMMITTEE_WHY } from "@/lib/rules";
+import { AUDITOR_NOT_DECIDER_WHY, NOT_ELIGIBLE_WHY, NOT_ON_COMMITTEE_WHY } from "@/lib/rules";
 import { FOUR_EYES_DECIDED_IN, RISK_DECIDE_NOT_APPROVED, RISK_EDIT_ACCEPT_PENDING, riskNoDeciderText } from "@/lib/rulesWs";
 import { IMPORT_WAITING_NOTE, type ImportDiff } from "@/lib/riskImportDiff";
 import { NOTHING_TO_DECIDE } from "@/server/ws/risk";
@@ -142,6 +142,32 @@ describe("a Risk Committee member decides the committee's acceptances from My Wo
     expect(err(await decide(p.priya, own))).toMatch(/^Segregation of duties/);
     expect((await work(p.priya)).owned.requests!.map((x) => x.subject)).toEqual([id]);
     expect((await decide(sam, own)).status).toBe(200);
+  });
+  it.each(["standard", "regulated"])("never while the Internal Auditor duty is in force, with the committee's duty or a deciding role; the reason, My Work and the notices agree (%s plan)", async (tier) => {
+    const p = await team(); if (tier === "regulated") regulated();
+    const sam = await member("sam@acme.example", "employee", "Sam Cole"); duties(sam, "risk_committee");
+    duties(p.priya, "risk_committee", "internal_auditor"); duties(p.taylor, "risk_committee", "internal_auditor");
+    const id = await approvedRisk(p, 3, 4), high = await approvedRisk(p, 4, 5);
+    expect((await accept(p.jordan, id)).status).toBe(200); expect((await accept(p.jordan, high, { board: board() })).status).toBe(200);
+    for (const x of [p.priya, p.taylor]) {
+      expect(told(x, /recorded an acceptance of risk/)).toEqual([]); const w = await work(x); expect(w.owned.requests ?? []).toEqual([]); expect(w.tasks.filter((t) => t.id.startsWith("approval:"))).toEqual([]);
+      for (const r of [id, high]) expect((await riskOf(x, r)).pendingAcceptance!.decide).toEqual({ approve: AUDITOR_NOT_DECIDER_WHY, reject: AUDITOR_NOT_DECIDER_WHY });
+    }
+    expect(await decide(p.priya, id)).toMatchObject({ status: 403, body: { error: "Internal Auditors read this module and change nothing in it." } });
+    for (const d of ["approve", "reject"]) { expect(await decide(p.taylor, id, "second-approval", d)).toMatchObject({ status: 403, body: { error: AUDITOR_NOT_DECIDER_WHY } }); expect(await decide(p.taylor, high, "board-evidence", d)).toMatchObject({ status: 403, body: { error: AUDITOR_NOT_DECIDER_WHY } }); }
+    // without the auditor's duty, the committee's decides again
+    duties(p.priya, "risk_committee"); expect((await decide(p.priya, id)).status).toBe(200); expect((await decide(sam, high, "board-evidence")).status).toBe(200);
+  });
+  it("an acceptance only Internal Auditors could decide is refused when it is recorded, and the answer says why", async () => {
+    const p = await team(); regulated(); duties(p.priya, "risk_committee", "internal_auditor"); const id = await approvedRisk(p, 3, 4);
+    expect(await accept(p.jordan, id)).toMatchObject({ status: 400, body: { error: riskNoDeciderText("a Risk Committee member who is not an Internal Auditor") } });
+  });
+  it("is listed in My Work however many risks the company has", async () => {
+    const p = await team(); duties(p.priya, "risk_committee"); const id = await approvedRisk(p, 3, 4); expect((await accept(p.jordan, id)).status).toBe(200);
+    for (let i = 1; i <= WS_LIST_LIMIT; i++) ws.rows.set(`${ACME}\u0000risk\u0000OLD-${i}`, { tenantId: ACME, kind: "risk", id: `OLD-${i}`, version: 1, created: T0 - 1e9 + i,
+      data: { id: `OLD-${i}`, title: `Older risk ${i}`, status: "Open", review: "Draft", owner: "Owen Hart", ownerId: p.owen.id, l: 2, i: 2, cl: 2, ci: 2, rl: 1, ri: 1, history: [], actions: [], linked: [] } });
+    for (const x of [p.priya, p.casey, p.taylor]) expect((await work(x)).tasks.filter((t) => t.title.includes(`acceptance of risk ${id}`)), x.name).toHaveLength(1);
+    const q = (await work(p.priya)).owned.requests!; expect(q.map((x) => x.subject)).toEqual([id]); expect(q[0].facts.length).toBeGreaterThan(5);
   });
   it("a request that ran out answers the duty holder as every risk with nothing to decide; without the duty nothing is said", async () => {
     const p = await team(); duties(p.priya, "risk_committee"); const id = await approvedRisk(p, 3, 4); expect((await accept(p.jordan, id)).status).toBe(200);

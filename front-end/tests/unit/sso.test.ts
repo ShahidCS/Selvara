@@ -394,11 +394,15 @@ describe("entering another company from a session opened by single sign-on (SOD_
     // from now on it is a session of the person's own password: it no longer counts as Acme's single sign-on
     expect(await sessionOf(c)).toMatchObject({ tenantId: OTHER, authMethod: "password", ssoConnection: null });
     expect((await enter(c, token, "acme-eu")).status).toBe(200); // Acme does not require single sign-on
-    // the other company's log has the attempts and how the person confirmed; Acme's log names no other company
+    // the other company's log has the attempts and how the person confirmed; Acme's log names no other company, also when the person returns
     expect(log("auth.company.switched").find((x) => x.tenantId === OTHER)!.target).toMatch(/single sign-on.*password.*second step/);
     expect(log("auth.step_up.refused").map((x) => x.tenantId)).toEqual([OTHER, OTHER]);
     expect(log("auth.step_up.confirmed").map((x) => x.tenantId)).toEqual([OTHER]);
-    expect(store.auditLog.filter((x) => x.tenantId === ACME && x.at > 0 && /other-co|Other Test Co/.test(x.target) && x.action !== "auth.company.switched")).toEqual([]);
+    expect(log("auth.company.switched").filter((x) => x.tenantId === ACME).map((x) => x.target)).toEqual(["acme-eu: returned from another company"]);
+    expect(store.auditLog.filter((x) => x.tenantId === ACME && x.at > 0 && /other-co|Other Test Co/.test(x.target))).toEqual([]);
+    expect(store.auditLog.filter((x) => x.tenantId === OTHER && x.at > 0 && /acme-eu|Acme/.test(x.target))).toEqual([]);
+    // from there on, entering another company names only that one
+    expect((await enter(c)).status).toBe(200); expect(log("auth.company.switched").at(-1)).toMatchObject({ tenantId: OTHER, target: "other-co: entered from another company" });
     expect(store.notices.some((n) => n.userId === av.id && /entered Other Test Co/.test(n.text))).toBe(true);
   });
   it("a passkey alone is not enough: the password is asked with it", async () => {
@@ -472,7 +476,11 @@ describe("entering another company from a session opened by single sign-on (SOD_
     expect((await plainCall("POST", "me/recovery-codes", {}, c)).status).toBe(200);
     await store.updateSession((await sessionOf(c)).idHash, { authMethod: null });
     expect((await plainCall("POST", "me/recovery-codes", {}, c)).body).toMatchObject({ code: STEP_UP_REQUIRED });
-    dir.memberships.find((m) => m.userId === av.id && m.tenantId === OTHER)!.status = "Removed"; const one = await viaProvider();
+    // a membership that can come back counts here too: what is added now would open that company again later
+    const other = dir.memberships.find((m) => m.userId === av.id && m.tenantId === OTHER)!; other.status = "Suspended"; const back = await viaProvider();
+    expect(body<{ sso: unknown }>(await call("GET", "me/security", {}, back)).sso).toEqual({ fresh: false, ownPassword: true });
+    const asked = await plainCall("POST", "me/recovery-codes", {}, back); expect(asked.body).toMatchObject({ code: STEP_UP_REQUIRED }); expect(error(asked)).not.toMatch(/compan|suspend/i);
+    other.status = "Removed"; const one = await viaProvider();
     expect(body<{ sso: unknown }>(await call("GET", "me/security", {}, one)).sso).toEqual({ fresh: true });
     expect((await plainCall("POST", "me/recovery-codes", {}, one)).status).toBe(200);
   });

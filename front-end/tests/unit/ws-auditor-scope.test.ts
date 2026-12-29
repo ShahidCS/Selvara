@@ -72,6 +72,18 @@ const ids = async (path: string, key: string, cookie: string) => body<Record<str
 type Fw = { library: { id: string }[]; state: Record<string, unknown>; custom: { id: string }[] };
 
 describe("auditor scope (F1-01)", () => {
+  it("the cross-framework matrix has only the frameworks of the auditor's engagements, by default and when asked for by id", async () => {
+    const s = await setup(); const { jordan, mo } = s;
+    const own = body<{ id: string }>(await call("POST", "ws/frameworks", { short: "Internal baseline", name: "Internal baseline", lines: ["Backups are tested"] }, jordan.cookie)).id;
+    expect((await share(s.aud, "controls", "GOV-1", jordan.cookie)).status).toBe(200); expect((await call("POST", `ws/audits/${s.aud}/auditor-access`, { auditorId: mo.id, until: day(30) }, jordan.cookie)).status).toBe(200);
+    const matrix = (cookie: string, fws?: unknown) => call("POST", "ws/exports", { action: "controls.matrix.exported", ...(fws === undefined ? {} : { fws }) }, cookie);
+    const head = (r: Res) => (r.bytes ? (JSON.parse(new TextDecoder().decode(r.bytes)) as { content: string }) : body<{ content: string }>(r)).content.split("\n")[0].split(",").slice(4).map((x) => x.replace(/"/g, ""));
+    const all = await matrix(jordan.cookie); expect(head(all)).toContain(own); expect(head(all).length).toBeGreaterThan(2);
+    const mine = await matrix(mo.cookie); expect(mine.status).toBe(200); expect(head(mine)).toHaveLength(1); expect(head(await matrix(mo.cookie, ["iso27001"]))).toEqual(head(mine));
+    const none = await matrix(mo.cookie, ["no-such-framework"]); expect(none.status).toBe(400);
+    for (const fws of [[own], ["soc2"], ["iso27001", own]]) { const r = await matrix(mo.cookie, fws); expect([r.status, r.body]).toEqual([none.status, none.body]); }
+    expect((await matrix(jordan.cookie, [own])).status).toBe(200);
+  });
   it("an auditor sees only the engagement's framework and what management shared, while access is live", async () => {
     const s = await setup(); const { jordan, mo } = s;
     // before access: nothing at all, even with items shared

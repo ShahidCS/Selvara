@@ -19,12 +19,13 @@ export async function removePasskeysOnReset(d: Deps, userId: string, keep: boole
   return keys.length;
 }
 
-/* An authenticator belongs to the account, not to one company, so a reset reaches every company the person works in. For an active member of
-   more than one company it is therefore made only by Selvara platform staff (owner decision; SOD_MATRIX sections 3 and 4): their company's
-   admins are refused, when they ask and again when the request is approved, with an answer that says nothing about other companies. */
+/* An authenticator belongs to the account, not to one company, so a reset reaches every company the person belongs to. For a member of more
+   than one company it is therefore made only by Selvara platform staff (owner decision; SOD_MATRIX sections 3 and 4): their company's admins
+   are refused, when they ask and again when the request is approved, with an answer that says nothing about other companies. A membership
+   that can come back counts (directory.ts inSeveralCompanies): the reset would still hold when it does. */
 export const SUPPORT_RESETS = "Selvara support resets this person's two-step verification. Contact Selvara support, who check the person's identity first.";
 /** Whether only platform staff may reset this person. A directory read: call it before the unit of work. */
-export const supportResets = async (d: Deps, userId: string): Promise<boolean> => (await d.dir.companiesOf(userId)).length > 1;
+export const supportResets = (d: Deps, userId: string): Promise<boolean> => d.dir.inSeveralCompanies(userId);
 
 /** The companies told about a platform reset: the one it was asked for, and every other where the person is an active member with a privileged
  *  role, by id (the order in which their logs are written). `admins`: their active admins, the person excepted. Directory reads: call it

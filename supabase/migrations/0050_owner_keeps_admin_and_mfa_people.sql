@@ -6,9 +6,10 @@
 --   * platform_assist_decide refuses a role change that would take the admin role from the current Company Owner, whenever it was asked for,
 --     and closes the request (Withdrawn, audited); it answers 'conflict'. When it applies a transfer of the Company Owner role it closes the
 --     open role and offboarding requests about the new owner. The company's own decisions do the same (server/directory.ts).
---   * platform_mfa_reset_people() lists who platform staff may reset: the active admins and owners, as before, and every active member of
---     more than one active company, once for each of their companies. An authenticator belongs to the account, so for these people no single
---     company's admins reset it. Names, emails and roles only, for platform staff only.
+--   * platform_mfa_reset_people() lists who platform staff may reset: the active admins and owners, as before, and every active member who
+--     belongs to more than one company, once for each company they are active in. An authenticator belongs to the account, so for these people
+--     no single company's admins reset it. A membership that can come back counts: active or suspended, in a company that is not closed
+--     (a suspended company may be opened again). Names, emails and roles only, for platform staff only.
 
 insert into public.schema_version (version, name, applied_ms) values (50, '0050_owner_keeps_admin_and_mfa_people', (extract(epoch from now()) * 1000)::bigint)
 on conflict (version) do nothing;
@@ -116,7 +117,7 @@ begin
   if public.app_platform_role() is null then raise exception 'platform staff only' using errcode = '42501'; end if;
   return query
     with several as (select m.user_id as uid from public.memberships m join public.tenants t on t.id = m.tenant_id
-      where m.status = 'Active' and t.status = 'Active' group by m.user_id having count(*) > 1)
+      where m.status in ('Active', 'Suspended') and t.status <> 'Closed' group by m.user_id having count(*) > 1)
     select t.id, t.ref, t.name, p.id, p.person, p.email, m.role from public.memberships m
     join public.tenants t on t.id = m.tenant_id join public.profiles p on p.id = m.user_id
     where m.status = 'Active' and t.status <> 'Closed' and (m.role in ('admin', 'owner') or m.user_id in (select s.uid from several s)) order by t.name, p.person, p.id;

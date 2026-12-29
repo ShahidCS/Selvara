@@ -24,7 +24,7 @@ import { customText } from "@/lib/vendorQuestions";
 import { demoAddedQuestions } from "@/services/vendorQuestions";
 import { viaApi } from "@/services/http";
 import { vendorRules } from "@/services/vendorSettings";
-import { VENDOR_APPROVER_ASSESS, VENDOR_ASSESSOR_GATE, VENDOR_ASK_NOBODY, VENDOR_GATE_BLOCKED, VENDOR_GATE_NOBODY, fewApproversText, vendorActiveOnApproval, vendorAssessedBy, vendorGateRenewalNeeded, vendorGateStands, vendorRenewalNotice, vendorRenewalStatus, vendorRenewalTitle, vendorStatusAfterAssessment } from "@/lib/rulesWs";
+import { VENDOR_APPROVER_ASSESS, VENDOR_ASSESSOR_GATE, VENDOR_ASK_NOBODY, VENDOR_GATE_BLOCKED, VENDOR_GATE_NOBODY, fewApproversText, vendorActiveOnApproval, vendorAssessedBy, vendorGateRenewalNeeded, vendorGateRenewing, vendorGateStands, vendorRenewalNotice, vendorRenewalStatus, vendorRenewalTitle, vendorStatusAfterAssessment } from "@/lib/rulesWs";
 import { notifyDemo } from "@/lib/demoNotices";
 import { ROLES } from "@/lib/rbac";
 import { demoSuspended } from "@/lib/teamRoles";
@@ -97,7 +97,7 @@ registerApprovalHandler("vendor.gate", {
   closed: (a, how) => {
     const v = vFind(payloadStr(a, "vendorId")); if (!v) return; delete v.gatePending;
     // as the server: the new approval of a vendor in use was refused, so it is blocked
-    if (how !== "rejected" || v.gate !== "Pending" || !v.gateRenewal) return;
+    if (how !== "rejected" || !vendorGateRenewing(v)) return;
     const why = clampText(`The new approval as a Critical vendor was rejected: ${a.decidedReason ?? ""}`, 300); blockGate(v, why); wsLog("vendor.gate.blocked", `${v.name}; reason: ${why}`, "Vendor");
   },
 });
@@ -190,7 +190,7 @@ export function setGate(id: string, decision: string, reason = "") {
     if (v.tier === "Critical") {
       // as the server (ws/common.ts assertApprovers): refused when fewer active people than it needs could approve it
       const few = fewApprovers(approvalsNeeded(vendorRules.get().criticalPeople), gateForbid(v), VENDOR_GATE_NOBODY); if (few) return fail(few);
-      const ap = criticalApproval({ kind: "vendor.gate", title: v.gateRenewal ? vendorRenewalTitle(clampText(v.name, 80), v.status) : `Approve onboarding gate for Critical-tier vendor ${clampText(v.name, 80)}`, subject: v.id, payload: { vendorId: v.id }, forbid: gateForbid(v) });
+      const ap = criticalApproval({ kind: "vendor.gate", title: vendorGateRenewing(v) ? vendorRenewalTitle(clampText(v.name, 80), v.status) : `Approve onboarding gate for Critical-tier vendor ${clampText(v.name, 80)}`, subject: v.id, payload: { vendorId: v.id }, forbid: gateForbid(v) });
       v.gatePending = ap.id; return { ok: true, name: v.name as string, pending: true, people: Number(ap.payload.people) };
     }
     approveGate(v);
@@ -205,7 +205,7 @@ export function reopenGate(id: string, reason: string) {
     const v = vFind(id); if (!v) return NOT_FOUND;
     if (v.gate !== "Blocked") return fail("Only a blocked onboarding gate can be reopened.");
     const why = clampText(reason, 300); if (why.length < 10) return fail("Give a reason of at least 10 characters for reopening.");
-    const blocked = v.gateReason as string | undefined; v.gate = "Pending"; v.status = "In review"; delete v.gateReason;
+    const blocked = v.gateReason as string | undefined; v.gate = "Pending"; v.status = "In review"; delete v.gateReason; delete v.gateRenewal;
     v.gateReopened = { by: getActor().name, at: nowStamp().slice(0, 10), reason: why, ...(blocked ? { blocked } : {}) };
     wsLog("vendor.gate.reopened", `${v.name}; reason: ${why}${blocked ? `; it was blocked because: ${blocked}` : ""}`, "Vendor");
     return { ok: true, name: v.name as string };
@@ -284,7 +284,7 @@ export function reassess(id: string, input: { score: string; outcome: string; by
     const out = pickOf(input.outcome, REASSESS_OUTCOMES, REASSESS_OUTCOMES[0]);
     const ap = v.gatePending ? getApproval(v.gatePending) : undefined; // BP-027, as the server
     if (ap?.status === "Pending") assertNotSelf(VENDOR_APPROVER_ASSESS, ap.requestedBy, ...ap.approvals.map((x) => x.by));
-    v.score = sc; v.status = vendorStatusAfterAssessment(v.gate, out, v.gateRenewal); v.due = windowOf(v.tier);
+    v.score = sc; v.status = vendorStatusAfterAssessment(v, out); v.due = windowOf(v.tier);
     v.reassessments.push({ at: nowStamp().slice(0, 10), by: clampText(input.by, 80) || getMe().name, recordedBy: getActor().name, score: sc, outcome: out });
     // as the server: from now on they may not decide the open approval of this vendor's gate
     if (ap?.status === "Pending" && !ap.forbid.includes(getActor().name)) {

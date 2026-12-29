@@ -2313,16 +2313,21 @@ describe.runIf(!!URL_)("tenant isolation in the database (row level security)", 
       await admin.query(readFileSync(path.join(MIGRATIONS, "0050_owner_keeps_admin_and_mfa_people.sql"), "utf8"));
     });
 
-    it("0050: platform staff see whose MFA they may reset: admins and owners, and every member of more than one active company", async () => {
+    it("0050: platform staff see whose MFA they may reset: admins and owners, and every active member who belongs to more than one company, counting what can come back", async () => {
       const P = randomUUID(); const people = () => app.tx({ tenantId: null, userId: vic, platform: true }, (q) => q.query("select * from platform_mfa_reset_people()"));
       const rows = async (id: string) => (await plat.mfaResetPeople(vic)).filter((x) => x.userId === id).map((x) => [x.tenantId, x.role]).sort();
       expect(await rows(mel)).toEqual([]); expect(await rows(ola)).toEqual([[O, "admin"]]);
       await admin.query("insert into public.tenants (id, ref, name, created_ms) values ($1, 'cust-second', 'Company P', $2)", [P, now]);
       await admin.query("insert into public.memberships (tenant_id, user_id, role, status, created_ms) values ($1, $2, 'viewer', 'Active', $3)", [P, mel, now]);
       expect(await rows(mel)).toEqual([[O, "employee"], [P, "viewer"]].sort()); expect((await people()).length).toBeGreaterThan(2);
-      await admin.query("update public.memberships set status = 'Suspended' where tenant_id = $1 and user_id = $2", [P, mel]); expect(await rows(mel)).toEqual([]);
-      await admin.query("update public.memberships set status = 'Active' where tenant_id = $1 and user_id = $2", [P, mel]);
-      await admin.query("update public.tenants set status = 'Suspended' where id = $1", [P]); expect(await rows(mel)).toEqual([]); // not a company they can work in
+      // the person's own company rule and this list count the same memberships (server/directory.ts inSeveralCompanies)
+      const mStatus = (x: string) => admin.query("update public.memberships set status = $3 where tenant_id = $1 and user_id = $2", [P, mel, x]); const tStatus = (x: string) => admin.query("update public.tenants set status = $2 where id = $1", [P, x]);
+      const several = () => dir.inSeveralCompanies(mel); expect(await several()).toBe(true); expect(await dir.inSeveralCompanies(ola)).toBe(false);
+      await mStatus("Suspended"); expect(await rows(mel)).toEqual([[O, "employee"]]); expect(await several()).toBe(true); // served from the company they are active in
+      await tStatus("Suspended"); expect(await rows(mel)).toEqual([[O, "employee"]]); expect(await several()).toBe(true);
+      await mStatus("Active"); expect(await rows(mel)).toEqual([[O, "employee"], [P, "viewer"]].sort()); expect(await several()).toBe(true);
+      await tStatus("Active"); for (const over of ["Removed", "Pending"]) { await mStatus(over); expect(await rows(mel), over).toEqual([]); expect(await several(), over).toBe(false); }
+      await mStatus("Active"); await tStatus("Closed"); expect(await rows(mel)).toEqual([]); expect(await several()).toBe(false);
       expect(await code(plat.mfaResetPeople(ola))).toBe("42501"); expect(await code(app.tx({ tenantId: O, userId: ola }, (q) => q.query("select * from platform_mfa_reset_people()")))).toBe("42501");
       for (const fn of ["platform_mfa_reset_people()", "platform_assist_decide(uuid, boolean, text)"]) for (const role of ["anon", "authenticated", "service_role", "selvara_app"])
         expect((await admin.query("select has_function_privilege($1, $2, 'execute') as ok", [role, `public.${fn}`])).rows[0].ok, `${role} ${fn}`).toBe(role === "selvara_app");

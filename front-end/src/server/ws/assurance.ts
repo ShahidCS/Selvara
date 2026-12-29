@@ -268,9 +268,11 @@ export async function documentControls(t: WsTx): Promise<Control[]> {
   else await t.scan<Control>("control", { archived: false }, (b) => { out.push(...b.map((x) => x.data)); });
   return out;
 }
-/** The frameworks a matrix may show as columns: the library's and the company's own, by id. */
+/** The frameworks a matrix may show as columns, by id: the library's and the company's own; for an auditor those of their engagements only, and
+ *  any other id is refused as an unknown one. */
 export async function matrixFrameworks(t: WsTx, want: unknown): Promise<string[]> {
-  const all = [...LIB_FRAMEWORKS.map((f) => f.id), ...(await t.list("fw-custom")).map((x) => x.id)]; if (want === undefined) return all;
+  const scope = await auditorScope(t);
+  const all = [...LIB_FRAMEWORKS.map((f) => f.id), ...(await t.list("fw-custom")).map((x) => x.id)].filter((id) => !scope || scope.frameworks.has(id)); if (want === undefined) return all;
   const ids = Array.isArray(want) ? [...new Set(want)] : []; if (!ids.length || ids.some((x) => !all.includes(x as string))) invalid("Choose the frameworks the matrix shows.");
   return ids as string[];
 }

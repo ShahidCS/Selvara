@@ -657,7 +657,7 @@
         "admin": "Export in the table toolbar: the server builds the file from the list (filters applied), audited data.exported. The Control list, the cross-framework matrix and a control's workpaper are built by the server after the same checks as an export of Controls: the permission, the company's confirmation, secret-looking values; the entry has the rows and the data. Phase 3c-1: the Tests table and the cross-framework matrix have the toolbar Export too (the test's evidence items, employees' accounts, are never in the file).",
         "owner": "As Company Admin (default; a company admin may remove it at once).",
         "analyst": "Not by default: a company admin may add the role (a second company admin approves; Team & Rules › Export permissions).",
-        "auditor": "Only within a live engagement, and only what the list shows them (shared with that engagement). The Control list, matrix and workpaper hold only the controls shared with them; a workpaper for any other control answers as a missing one (GAP-008)."
+        "auditor": "Only within a live engagement, and only what the list shows them (shared with that engagement). The Control list, matrix and workpaper hold only the controls shared with them, and the matrix only the frameworks of their engagements (any other id is refused as an unknown one); a workpaper for any other control answers as a missing one (GAP-008)."
       },
       "sources": [
         {

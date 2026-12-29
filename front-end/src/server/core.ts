@@ -716,7 +716,7 @@ const resetDo: H = async (d, r) => {
  *  routes alike. Left out: /auth/* (signing in, switching company, the session itself) and the two support session routes, which compare the
  *  company that session is open for (support.ts). Routes that do not use the session cookie (API keys, SCIM, webhooks, the vendor portal, the
  *  Trust Center, scheduled jobs) never come through here. GAP-077: in a closing company's export window a session may read (GET), use the export routes and place a
- *  legal hold (closure.ts closingMay), nothing else. */
+ *  legal hold or decide a flagged export (closure.ts closingMay), nothing else. */
 const signed = (h: (d: Deps, r: Req, c: Ctx) => Promise<Res>): H => async (d, r) => {
   const c = await current(d, r); if (!c) return err(401, "Sign in first.");
   const other = r.path[0] === "auth" || SUPPORT_SESSION_ROUTES.has(r.route ?? "") ? null : otherCompany(r, c.a.company?.ref ?? null);
@@ -900,7 +900,7 @@ const passkeyDelete = signed(async (d, r, { s: me, p, a }) => {
 });
 
 /** Switches the session to another company the person is an active member of (D1: one company per session). Platform staff reach a company
- *  only through an elevated session, never this way. Audited in the company switched to. */
+ *  only through an elevated session, never this way. Audited in the company switched to, whose log names no other company. */
 const switchCompany = signed(async (d, r, { s: me, p, a }) => {
   if (a.platform) return err(403, "Platform staff open a company workspace only through an elevated session.");
   const code = s(r.body.company, 40).trim().toLowerCase();
@@ -918,9 +918,10 @@ const switchCompany = signed(async (d, r, { s: me, p, a }) => {
   if (me.authMethod === "magic" && !(await magicAllowedIn(d, to.company.id, p, r.ip))) return err(409, `${to.company.name} does not allow sign-in links. Sign out, then sign in with your password.`);
   // the identity provider vouches for the person in its own company only: from then on the session stands on their own password
   await d.store.updateSession(me.idHash, { tenantId: to.company.id, ...(confirmed ? { authMethod: "password", ssoConnection: null } : {}) }); await d.store.kvSet("lastCompany", p.id, to.company.id);
-  if (confirmed) await passwordConfirmed(d, me);
+  if (confirmed) { await passwordConfirmed(d, me); await d.store.kvSet("sso-home", me.idHash, me.tenantId, Math.max(1, me.expiresAt - d.now())); }
+  const how = to.company.id === me.tenantId ? "already in this company" : (await d.store.kvGet<string>("sso-home", me.idHash)) === to.company.id ? "returned from another company" : "entered from another company";
   const next: Access = { role: to.role, platform: false, company: to.company };
-  await audit(d, r, actorOf(p, next), "auth.company.switched", `${confirmed ? `${to.company.ref}: from a session opened by another company's single sign-on, confirmed with the Selvara password and the person's own second step` : `${a.company?.ref ?? "none"} → ${to.company.ref}`}`);
+  await audit(d, r, actorOf(p, next), "auth.company.switched", `${to.company.ref}: ${confirmed ? "from a session opened by another company's single sign-on, confirmed with the Selvara password and the person's own second step" : how}`);
   if (confirmed) await notify(d, p.id, `Your session opened by single sign-on entered ${to.company.name}, confirmed with your password and second step. ${NOT_YOU}`);
   return ok({ roleId: next.role, company: companyView(next.company) });
 });

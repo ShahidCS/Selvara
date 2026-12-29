@@ -37,9 +37,12 @@ export const EXPORT_WINDOW_MS = 30 * 86_400_000;
 export const CLOSE_SYSTEM: PActor = { id: null, name: "Company closure job", ip: "system", system: "retention-purge" };
 /** Routes a session in a closing company's export window may use besides reads (GET): the exports, recorded in the company's log. */
 export const CLOSING_WRITES = new Set(["POST ws/exports", "POST ws/exports/:dataset", "POST me/step-up/options", "POST me/step-up", "POST ws/auditlog/exports", "POST ws/auditlog/packages", "POST ws/auditlog/verify", "POST ws/auditlog/checkpoint", "POST auth/sign-out", "POST me/reauth"]);
-/** Whether a session in the export window may make this change: the routes above, and placing a legal hold (never releasing one). */
-export const closingMay = (route: string, path: string[]) => CLOSING_WRITES.has(route) || (route === "POST team/retention/:id/:action" && path[3] === "hold");
-export const closingOnly = (until: number) => `This company is closing. Until ${new Date(until).toISOString().slice(0, 16).replace("T", " ")} UTC its admins and owners can only read and export its data; its admins can also place a legal hold.`;
+/** Whether a session in the export window may make this change: the routes above, placing a legal hold (never releasing one), and deciding one
+ *  flagged export, allow once or refuse, so that it can leave (its own rule stays: a company admin other than the person who asked). Blocking
+ *  exports, and lifting a block, stay closed. */
+export const closingMay = (route: string, path: string[]) => CLOSING_WRITES.has(route) || (route === "POST team/retention/:id/:action" && path[3] === "hold")
+  || (route === "POST ws/export-flags/:id/:decision" && (path[3] === "allow" || path[3] === "refuse"));
+export const closingOnly = (until: number) => `This company is closing. Until ${new Date(until).toISOString().slice(0, 16).replace("T", " ")} UTC its admins and owners can only read and export its data; its admins can also decide a flagged export and place a legal hold.`;
 
 export interface ClosureRecord {
   tenantId: string; ref: string; name: string; status: "Window" | "Cancelled" | "Deleted";

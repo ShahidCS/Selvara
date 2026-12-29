@@ -4,7 +4,7 @@ import { recordIdIn } from "@/lib/recordPath";
 import { scalarText } from "@/server/text";
 import { fewApproversText, validTimeZone } from "@/lib/rulesWs";
 import { approvalBlock } from "@/lib/rules";
-import { AUDITOR_READ_MODS, NO_COMPLIANCE_LEAD, NO_VENDOR_LEAD, NOT_ELIGIBLE, NOT_ON_COMMITTEE, deciderBase, decidesByDuty, dutiesOf, isProgrammeKind, leadsProgramme } from "@/lib/duties";
+import { AUDITOR_READ_MODS, NO_COMPLIANCE_LEAD, NO_VENDOR_LEAD, deciderBase, decidesByDuty, dutiesOf, isNoRole, isProgrammeKind, leadsProgramme, sitsOnCommittee } from "@/lib/duties";
 import { effectiveAll, type SettingValue, type Tier } from "@/lib/governance";
 import roles from "@/data/roles.json";
 import { REAUTH_MS } from "@/lib/accountSecurity";
@@ -34,9 +34,9 @@ export const readsModule = (a: Pick<Actor, "role" | "duties">, mod: string): boo
 type Asked = { kind: string; approverRoles: string[] };
 /** Whether this person may open the request to decide it: their role opens its module, or their duty decides it (lib/duties.ts decidesByDuty). */
 export const opensRequest = (a: Actor, mod: string, x: Asked): boolean => modAllowed(a.role, mod) || decidesByDuty(a.role, a.duties ?? [], a.tier ?? "standard", x.kind, x.approverRoles);
-/** The role a kind's own checks read when this person decides it: what baseOf makes them, or their stored role when the tier took the right
+/** The role a kind's own checks read when this person decides it: what baseOf makes them, or their stored role when the tier or their audit duty took the right
  *  away (approvalBlock then says so). */
-export const decidingRole = (a: Actor, x: Asked): string => { const b = baseOf(a, x); return b === NOT_ELIGIBLE || b === NOT_ON_COMMITTEE ? a.role : b; };
+export const decidingRole = (a: Actor, x: Asked): string => { const b = baseOf(a, x); return isNoRole(b) ? a.role : b; };
 /** The active members, other than the person asking, who could decide such a request now. `rows`: read before the unit of work (connGuard.ts). */
 export const approversAmong = (rows: readonly MemberRow[], me: Actor, mod: string, x: Asked): Member[] => rows.filter((m) => {
   const a = { ...me, role: m.role, duties: dutiesOf(m.role, m.duties ?? [], me.tier ?? "standard").effective };
@@ -77,7 +77,7 @@ export function wsRoute(h: WsHelpers, mod: string | null, fn: WsHandler, opts: {
     const f = await d.dir.dutyFacts(c.a.company.id, c.p.id); const tier: Tier = f?.tier === "regulated" ? "regulated" : "standard";
     const duties = f ? dutiesOf(c.a.role, f.duties, tier).effective : [];
     // an Internal Auditor reads the programme modules their role does not open, and changes nothing there (SOD_MATRIX section 25)
-    const leads = (!!opts.decides && leadsProgramme(duties, tier)) || (!!opts.committee && duties.includes("risk_committee")); // the route still applies the request's own rules (approvalBlock)
+    const leads = (!!opts.decides && leadsProgramme(duties, tier)) || (!!opts.committee && sitsOnCommittee(duties)); // the route still applies the request's own rules (approvalBlock)
     const readOnly = !leads && !!mod && readsByDuty({ role: c.a.role, duties }, mod);
     if (mod && !modAllowed(c.a.role, mod) && !readOnly && !leads) return err(403, "Not permitted.");
     if (readOnly && r.method !== "GET") return err(403, "Internal Auditors read this module and change nothing in it.");

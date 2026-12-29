@@ -15,7 +15,7 @@ import { PRESET_LABEL, awaitingText, othersText, peopleText, presetText } from "
 import { CUSTOM_DOMAIN, customText } from "@/lib/vendorQuestions";
 import { vendorRules } from "@/services/vendorSettings";
 import * as svc from "@/features/vendors/services/vendors";
-import { VENDOR_ASSESSOR_GATE, vendorGateStands } from "@/lib/rulesWs";
+import { VENDOR_ASSESSOR_GATE, vendorGateRenewing, vendorGateStands } from "@/lib/rulesWs";
 import { AwaitingGate } from "./AwaitingGate";
 import { WhyNot, attempt } from "@/components/kit/sodKit";
 import { openAddCert, openAddFinding, openChangeData, openChangeTier } from "./VendorModals";
@@ -113,11 +113,11 @@ export function VendorDetail({ id }: { id: string }) {
                   </span></dd></dl>
               {v.gate === "Approved" || v.gate === "Blocked" ? null : <WhyNot id="vg-why" text={gateWhy} />}
               {pendingOf(v.tierPending) ? <p className="field help">A tier change is awaiting approval (see Vendor approvals).</p> : null}
-              {v.gate === "Pending" && v.gateRenewal ? <p className="field help">Raised from {v.gateRenewal.from} to Critical on {dayText(v.gateRenewal.at)} (requested by {v.gateRenewal.requestedBy}, approved by {v.gateRenewal.approvedBy}), so the gate must be approved again{v.tier === "Critical" && !gatePend ? ` by ${vendorRules.get().criticalPeople} people` : ""}. {v.status === "Active" ? "The vendor stays in use meanwhile. " : ""}{v.status === "Active" ? "Blocking the gate or rejecting the approval ends its use." : "Rejecting the approval blocks the gate."}</p> : null}
+              {vendorGateRenewing(v) ? <p className="field help">Raised from {v.gateRenewal.from} to Critical on {dayText(v.gateRenewal.at)} (requested by {v.gateRenewal.requestedBy}, approved by {v.gateRenewal.approvedBy}), so the gate must be approved again{v.tier === "Critical" && !gatePend ? ` by ${vendorRules.get().criticalPeople} people` : ""}. {v.status === "Active" ? "The vendor stays in use meanwhile. " : ""}{v.status === "Active" ? "Blocking the gate or rejecting the approval ends its use." : "Rejecting the approval blocks the gate."}</p> : null}
               {v.gate === "Blocked" && v.gateReason ? <p className="field help">Blocked: {v.gateReason}</p> : null}
               {v.gate === "Blocked" ? <p className="field help">{can ? "Reopen the gate with a reason before it can be approved." : "Read-only: only admin or owner can reopen the procurement gate."}</p> : null}
               {/* a reopening from before an approval is settled: it is not why the gate waits now */}
-              {v.gate === "Pending" && v.gateReopened && !v.gateRenewal ? <p className="field help">Reopened by {v.gateReopened.by}, {dayText(v.gateReopened.at)}: {v.gateReopened.reason}{v.gateReopened.blocked ? `. It had been blocked: ${v.gateReopened.blocked}` : ""}</p> : null}
+              {v.gate === "Pending" && v.gateReopened && !vendorGateRenewing(v) ? <p className="field help">Reopened by {v.gateReopened.by}, {dayText(v.gateReopened.at)}: {v.gateReopened.reason}{v.gateReopened.blocked ? `. It had been blocked: ${v.gateReopened.blocked}` : ""}</p> : null}
             </div></div>
 
             <div className="card">{head("Certificates & attestations", <span style={{ marginLeft: "auto", display: "flex", gap: 6, flexWrap: "wrap" }}>

@@ -78,7 +78,8 @@ When a company's contract ends: export offered for 30 days (data portability), t
 are deleted, except what the law requires Selvara to keep (billing). Deletion is confirmed to the customer in writing.
 
 Built (GAP-077, migration 0022, control ACC-15): two platform super admins close the company (four eyes); it is suspended at once and its
-admins and owners may read and export for 30 days (a cancellation in that time, also four eyes, restores it); then the daily purge job has
+admins and owners may read and export for 30 days (a cancellation in that time, also four eyes, restores it); a company admin
+also decides a flagged export another person asked for, allow once or refuse, so that the data can leave; then the daily purge job has
 the database delete the workspace records, files named in them, settings, memberships, invitations, requests and the company's audit chain,
 after a platform audit entry, keeping the company's code and name and its billing records. The written confirmation to the customer is
 still sent by a person. During the 30 days nothing outside the workspace serves the company's data any more: its vendor portal, public

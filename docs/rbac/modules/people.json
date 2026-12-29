@@ -128,7 +128,7 @@
     "**Company Admin or Owner** offboards a person, after reading what the person holds now, and chooses an admin or owner to receive it → immediate for a non-privileged person; otherwise a second admin or owner approves within 72 h"
   ],
   "sod": [
-    "MFA reset: requester is an admin, never for themselves; approver is a different admin or owner, never the subject; the named approver (or delegate) must decide; two approvers for a privileged member with the named one among them; an active member of more than one company is reset by Selvara platform staff only (refused when asked and again when approved); one vote per person; reason; step-up on approval; database refuses a vote by the requester or subject.",
+    "MFA reset: requester is an admin, never for themselves; approver is a different admin or owner, never the subject; the named approver (or delegate) must decide; two approvers for a privileged member with the named one among them; a member of more than one company (a membership that can come back counts, a suspended one included) is reset by Selvara platform staff only (refused when asked and again when approved); one vote per person; reason; step-up on approval; database refuses a vote by the requester or subject.",
     "Offboarding: never yourself; privileged person needs a second admin or owner who is not the requester or the subject; never the last admin; an approval is refused when the person named to receive the work is no longer an active admin or owner.",
     "Delegation of the named approver slot is admin/owner only, 1-14 days, no chains or loops; a delegate cannot decide a request the delegator raised or is excluded from."
   ],
@@ -812,7 +812,7 @@
         "billing": "N"
       },
       "notes": {
-        "admin": "Not for themselves; member must have MFA; three identity checks, reason from the list, details, ticket such as SEC-1234, named approver among other admins/owners; 24 h; two approvers for a privileged member. Refused for a member who is active in more than one company: Selvara platform staff reset them."
+        "admin": "Not for themselves; member must have MFA; three identity checks, reason from the list, details, ticket such as SEC-1234, named approver among other admins/owners; 24 h; two approvers for a privileged member. Refused for a member of more than one company (a membership that can come back counts): Selvara platform staff reset them."
       },
       "sources": [
         {
@@ -827,7 +827,7 @@
         },
         {
           "file": "front-end/src/server/mfaReset.ts",
-          "find": "export const supportResets = async (d: Deps, userId: string): Promise<boolean> =>",
+          "find": "export const supportResets = (d: Deps, userId: string): Promise<boolean> =>",
           "what": "a member of more than one company: platform staff only"
         }
       ],

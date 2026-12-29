@@ -837,8 +837,8 @@ export class MemoryPlatform implements Platform {
   /** As platform_mfa_reset_people (0050). */
   async mfaResetPeople() {
     const out = []; const active = this.dir.memberships.filter((x) => x.status === "Active");
-    const several = (userId: string) => active.filter((x) => x.userId === userId && this.dir.companies.get(x.tenantId)?.status === "Active").length > 1;
-    for (const m of active.filter((x) => x.role === "admin" || x.role === "owner" || several(x.userId))) {
+    for (const m of active) {
+      if (m.role !== "admin" && m.role !== "owner" && !(await this.dir.inSeveralCompanies(m.userId))) continue;
       const c = this.dir.companies.get(m.tenantId); const p = await this.store.profileById(m.userId); if (!c || !p || c.status === "Closed") continue;
       out.push({ tenantId: c.id, ref: c.ref, company: c.name, userId: p.id, person: p.person, email: p.email, role: m.role });
     }

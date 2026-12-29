@@ -12,7 +12,7 @@
 import { createHash } from "node:crypto";
 import { ROLE_LABEL, approvalBlock, reasonBlock } from "@/lib/rules";
 import { acceptDays, validateAcceptExpiry, validateBoardEvidence } from "@/lib/riskBoard";
-import { DUTY_LABEL, NOT_ELIGIBLE, NOT_ON_COMMITTEE, dutiesOf, isDuty } from "@/lib/duties";
+import { DUTY_LABEL, auditorKeptOut, dutiesOf, isDuty, isNoRole } from "@/lib/duties";
 import { appetiteOf, settingOf, type OwnerAccept, type SettingValue } from "@/lib/governance";
 import {
   RISK_BOARD_TTL_H, RISK_CATEGORIES, RISK_CAT_TEAM, RISK_IMPORT_MAX_ROWS, RISK_IMPORT_TTL_H, RISK_SCORES, RISK_TREATMENTS, isoDayOf,
@@ -226,7 +226,7 @@ export function acceptanceDecision(me: Actor, r: Risk, a: ApprovalRow | null | u
   const p = r.pendingAcceptance; if (!p || !a) { const none = "No acceptance is waiting for a decision."; return { approve: none, reject: none }; }
   const w = waitingFor(p); const base = baseOf(me, a);
   const never = [p.recordedById, r.ownerId, r.lastEditedById, r.submittedById].includes(me.id) ? DECIDE_SOD[w]
-    : base !== NOT_ELIGIBLE && base !== NOT_ON_COMMITTEE && !a.approverRoles.includes(base) ? `This acceptance is decided by ${decidersInWords(w, me.tier === "regulated", p.authority)}.`
+    : !isNoRole(base) && !a.approverRoles.includes(base) ? `This acceptance is decided by ${decidersInWords(w, me.tier === "regulated", p.authority)}.`
     : approvalBlock({ key: me.id, base }, { status: a.status, expiresAt: a.expiresAt, approverRoles: a.approverRoles, requestedBy: a.requestedBy, forbid: a.forbid, votes: a.votes.map((v) => v.by) }, now);
   const approve = never ?? (isDuty(p.authority) && !(me.duties ?? []).includes(p.authority) ? `This acceptance is approved by a ${DUTY_LABEL[p.authority]} (Team & Rules › Governance, Risk; Team & Rules › Duties).`
     : settingOf<string>(gov, "risk.acceptNeedsApproved") === "required" && r.review !== "Approved" ? RISK_DECIDE_NOT_APPROVED : null);
@@ -237,7 +237,8 @@ export function acceptanceDecision(me: Actor, r: Risk, a: ApprovalRow | null | u
 function decidersOf(me: Actor, rows: readonly MemberRow[], w: Waiting, forbid: readonly string[], authority?: string): Member[] {
   const tier = me.tier ?? "standard"; const duties = new Map(rows.map((m) => [m.userId, dutiesOf(m.role, m.duties ?? [], tier).effective]));
   const who = approversAmong(rows, me, "risk", ASKS[w]).filter((m) => !forbid.includes(m.id) && (!isDuty(authority) || (duties.get(m.id) ?? []).includes(authority)));
-  if (!who.length) invalid(riskNoDeciderText(decidersInWords(w, tier === "regulated", authority)));
+  const auditor = rows.some((m) => m.userId !== me.id && m.status === "Active" && auditorKeptOut(duties.get(m.userId) ?? [], ASKS[w].kind)); // one is left out of the decision: said, so the answer is not taken for wrong
+  if (!who.length) invalid(riskNoDeciderText(`${decidersInWords(w, tier === "regulated", authority)}${auditor ? " who is not an Internal Auditor" : ""}`));
   return who;
 }
 /** Tells the people who may decide it that an acceptance waits, with a link to where they decide: the register, or My Work when their role does

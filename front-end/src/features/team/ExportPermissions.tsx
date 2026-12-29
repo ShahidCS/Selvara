@@ -6,7 +6,7 @@ import { EXPORT_ROLE_LABEL, exportChange, rolesText } from "@/lib/exportPolicy";
 import { FLAG_DECISIONS, FLAG_STATUS_TEXT, OWN_FLAG, locationsText, type FlagDecision, type FlagStatus } from "@/lib/exportFlags";
 import { stepUpChange, stepUpLabels } from "@/lib/exportDatasets";
 import { REASON_MIN } from "@/lib/rules";
-import { useData } from "@/lib/store";
+import { useApp, useData } from "@/lib/store";
 import * as svc from "@/services/exports";
 
 /* WS3 (owner decision D8): who may export each module's tables, in Team & Rules. A company admin always may. Removing a role applies at once
@@ -78,11 +78,13 @@ const FLAG_CHIP: Record<FlagStatus, [string, string]> = {
 };
 const FlagChip = ({ s }: { s: FlagStatus }) => <Chip cls={FLAG_CHIP[s][0]} icon={FLAG_CHIP[s][1]}>{FLAG_STATUS_TEXT[s]}</Chip>;
 const DECISIONS: FlagDecision[] = ["allow", "refuse", "block-person", "block-company"];
+/** While the company is closing one export is allowed or refused, and no block is set or lifted (the server's rule, server/closure.ts closingMay). */
+const CLOSING_DECISIONS: FlagDecision[] = ["allow", "refuse"];
 const DASH = <span style={{ color: "var(--muted)" }}>—</span>;
 const valuesText = (n: number) => `${n} value${n === 1 ? "" : "s"}`;
 
 function FlaggedExports({ cur, manage }: { cur: svc.ExportSettingsView; manage: boolean }) {
-  const L = useLayer();
+  const L = useLayer(); const closing = !!useApp((s) => s.closing); const decisions = closing ? CLOSING_DECISIONS : DECISIONS;
   const b = cur.blocks;
   const lift = (scope: "person" | "company", p?: svc.BlockedPerson) => L.openModal(scope === "company" ? "Lift the company-wide block" : `Lift the block on ${p!.name}`, (close) => <LiftBlock scope={scope} p={p} close={close} />);
   return (
@@ -107,14 +109,14 @@ function FlaggedExports({ cur, manage }: { cur: svc.ExportSettingsView; manage: 
           { key: "allowedUntil", header: "Allowed until", nowrap: true, defaultHidden: true, value: (f) => (f.status === "Allowed" && f.allowedUntil ? f.allowedUntil : 0), emptyWhen: (f) => !(f.status === "Allowed" && f.allowedUntil), render: (f) => (f.status === "Allowed" && f.allowedUntil ? <span className="num">{utcMin(f.allowedUntil)}</span> : DASH) },
           { key: "note", header: "Note", defaultHidden: true, value: (f) => (f.decidedBy ? f.note ?? "" : ""), emptyWhen: (f) => !(f.decidedBy && f.note), render: (f) => (f.decidedBy && f.note) || DASH },
           ...(manage ? [{ key: "act", header: "Actions", render: (f: svc.FlagRow) => (f.status !== "Pending" ? null : f.mine ? <span className="field help" style={{ margin: 0 }}>{OWN_FLAG}</span>
-            : <RowActions of={f.id} actions={DECISIONS.map((k) => ({ label: FLAG_DECISIONS[k].label, name: `${FLAG_DECISIONS[k].label}: ${f.id}`, icon: k === "allow" ? "check" : "x", run: () => L.openModal(`${FLAG_DECISIONS[k].label}: ${f.id}`, (close) => <DecideFlag f={f} decision={k} close={close} />) }))} />) }] : []),
+            : <RowActions of={f.id} actions={decisions.map((k) => ({ label: FLAG_DECISIONS[k].label, name: `${FLAG_DECISIONS[k].label}: ${f.id}`, icon: k === "allow" ? "check" : "x", run: () => L.openModal(`${FLAG_DECISIONS[k].label}: ${f.id}`, (close) => <DecideFlag f={f} decision={k} close={close} />) }))} />) }] : []),
         ]} />
       <div className="sectitle" style={{ marginTop: 16 }}>Blocks on exports with secret-looking values</div>
       <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", margin: "0 0 10px" }} data-testid="export-company-block">
         <span>Whole company:</span>
         {b.company ? <Chip cls="bad" icon="x">Blocked</Chip> : <Chip cls="ok" icon="check">Not blocked</Chip>}
         {b.company ? <span className="field help" style={{ margin: 0 }}>by {b.company.by}, {utcMin(b.company.at)}{b.company.note ? `; ${b.company.note}` : ""}</span> : null}
-        {b.company && manage ? (b.company.liftPending ? <Chip cls="warn" icon="clock">Lifting waits for approval</Chip>
+        {b.company && manage && (b.company.liftPending || !closing) ? (b.company.liftPending ? <Chip cls="warn" icon="clock">Lifting waits for approval</Chip>
           : <button type="button" className="btn btn-secondary sm" onClick={() => lift("company")}><Icon name="unlock" />Lift block</button>) : null}
       </div>
       <DataTable<svc.BlockedPerson> id="export-flag-blocks" label="People blocked from exports with secret-looking values" rows={b.people} rowKey={(p) => p.id} sizes={[10, 25]}
@@ -125,7 +127,7 @@ function FlaggedExports({ cur, manage }: { cur: svc.ExportSettingsView; manage: 
           { key: "by", header: "Blocked by", value: (p) => p.by, render: (p) => p.by },
           { key: "blockedOn", header: "Blocked on", nowrap: true, value: (p) => p.at, render: (p) => <span className="num">{utcMin(p.at)}</span> },
           { key: "note", header: "Note", value: (p) => p.note ?? "", render: (p) => p.note || DASH },
-          ...(manage ? [{ key: "act", header: "Actions", render: (p: svc.BlockedPerson) => (p.liftPending ? null : p.self ? <span className="field help" style={{ margin: 0 }}>This block is on your own exports: another company admin asks.</span>
+          ...(manage ? [{ key: "act", header: "Actions", render: (p: svc.BlockedPerson) => (p.liftPending || closing ? null : p.self ? <span className="field help" style={{ margin: 0 }}>This block is on your own exports: another company admin asks.</span>
             : <button type="button" className="btn btn-ghost sm" aria-label={`Lift block on ${p.name}`} onClick={() => lift("person", p)}><Icon name="unlock" />Lift block</button>) }] : []),
         ]} />
     </>
