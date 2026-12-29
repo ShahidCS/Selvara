@@ -288,13 +288,13 @@ export const disableSso = (reason: string) => post<SsoConnectionView>("/ws/sso/c
 /* SSO phase S4: SCIM provisioning (server/scim.ts). Tokens are approved through the workspace four-eyes engine (/ws/four-eyes). */
 export interface ScimTokenView { id: string; label: string; days: number; ips: string[]; prefix: string; created: string; expires: string; lastUsed: string; uses: number; requestedBy: string; approvalId?: string; status: string; revealable: boolean }
 export interface ScimHeldView { id: string; userId: string; userName: string; person: string; action: "deactivate" | "delete" | "role" | "grant" | "duty"; why: "privileged" | "bulk" | "mapping"; when: string; tokenLabel: string; from?: string; to?: string }
-interface WsApproval { id: string; kind: string; title: string; requestedBy: string; requestedById: string; status: ApprovalItem["status"]; createdAt: number; expiresAt: number; decidedReason?: string | null; approvals: { by: string; at: string; reason: string }[] }
+interface WsApproval { id: string; kind: string; title: string; requestedBy: string; requestedById: string; status: ApprovalItem["status"]; createdAt: number; expiresAt: number; decidedReason?: string | null; rejectedBy?: string; approvals: { by: string; at: string; reason: string }[] }
 export interface ScimView { entitled: boolean; canEdit: boolean; enabled: boolean; bulkHold: number; baseUrl: string; me: string; tokens: ScimTokenView[]; held: ScimHeldView[]; linked: number; approvals: WsApproval[]; revealMinutes: number; days: number[] }
 export const getScim = () => apiFetch<ScimView>("/ws/data/scim");
 /** The token requests in the shape of the shared requests table; the server decides who may approve (never the requester). */
 export const scimRequests = async (): Promise<ApprovalItem[]> => {
   const v = await getScim();
-  return v.approvals.map((a) => ({ id: a.id, kind: a.kind, title: a.title, requestedBy: a.requestedBy, status: a.status, createdAt: a.createdAt, expiresAt: a.expiresAt, reason: a.decidedReason ?? null,
+  return v.approvals.map((a) => ({ id: a.id, kind: a.kind, title: a.title, requestedBy: a.requestedBy, status: a.status, createdAt: a.createdAt, expiresAt: a.expiresAt, reason: a.decidedReason ?? null, rejectedBy: a.rejectedBy,
     votes: a.approvals.map((x) => ({ by: x.by, at: Date.parse(x.at), reason: x.reason })), mine: a.requestedById === v.me, block: a.requestedById === v.me ? "Another company admin approves your own request." : null }));
 };
 export const decideScimRequest = (id: string, decision: "approve" | "reject" | "withdraw", reason = "") => post<{ status: string }>(`/ws/four-eyes/${encodeURIComponent(id)}/${decision}`, { reason });
@@ -367,7 +367,7 @@ export const transferOwner = (userId: string, reason: string) => post<{ pending:
 /** Gap G4: sets or clears a member's manager (any company admin; applies at once, audited). */
 export const setManager = (memberId: string, managerId: string | null) => post<{ manager: string | null }>(`/team/members/${encodeURIComponent(memberId)}/manager`, { managerId });
 export const changeRole = (memberId: string, role: string) => post<{ pending: boolean; id?: string; assisted?: boolean; warning?: string }>(`/team/members/${encodeURIComponent(memberId)}/role`, { role });
-export interface ApprovalItem { id: string; kind: string; title: string; requestedBy: string; status: "Pending" | "Approved" | "Rejected" | "Withdrawn" | "Expired"; createdAt: number; expiresAt: number; reason: string | null; /** Why the requester asked. */ asked?: string; votes: { by: string; at: number; reason: string }[]; mine: boolean; /** Why you cannot decide it (null: you may). */ block: string | null;
+export interface ApprovalItem { id: string; kind: string; title: string; requestedBy: string; status: "Pending" | "Approved" | "Rejected" | "Withdrawn" | "Expired"; createdAt: number; expiresAt: number; reason: string | null; /** Who rejected it; not known for an older one. */ rejectedBy?: string; /** Why the requester asked. */ asked?: string; votes: { by: string; at: number; reason: string }[]; mine: boolean; /** Why you cannot decide it (null: you may). */ block: string | null;
   /** Selvara platform staff decide it: the company had no second admin who could (migration 0034). */ assisted?: boolean; /** BP-010: a request to close a company: its active legal holds, which refuse the approval. */ holds?: string[]; /** A company's tier and locks: what the request changes. */ governance?: GovernanceDiff; /** An MFA reset: what the approver reads first. */ review?: ResetReview }
 export const listApprovals = () => apiFetch<ApprovalItem[]>("/team/approvals");
 export const decideRequest = (id: string, decision: "approve" | "reject" | "withdraw", reason = "") => post<{ status: string; warning?: string }>(`/team/approvals/${encodeURIComponent(id)}/${decision}`, { reason });

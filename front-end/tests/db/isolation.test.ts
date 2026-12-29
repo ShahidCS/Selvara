@@ -285,6 +285,9 @@ describe.runIf(!!URL_)("tenant isolation in the database (row level security)", 
       expect(await dir.decideApproval(A, { id: hal, role: "admin" }, id, true, "Gus is no longer employee", now, log(A, hal))).toEqual(expect.objectContaining({ ok: false, code: 409 }));
       expect((await admin.query("select count(*)::int as n from public.approval_votes where approval_id = $1", [id])).rows[0].n).toBe(0);
       expect((await dir.approvals(A, alex)).find((x) => x.id === id)!.status).toBe("Pending");
+      const refused = await dir.requestApproval(A, alex, { kind: "team-invite", title: "Invite new@a.example.test as admin", subject: "new@a.example.test", payload: { email: "new@a.example.test", role: "admin" }, needs: 1, approverRoles: ["admin"], forbid: [], ttlMs: 3600_000 }, now, log(A, alex)("approval.team-invite.requested", "x"));
+      expect(await dir.decideApproval(A, { id: hal, role: "admin" }, refused, false, "Not needed any more", now, log(A, hal))).toEqual({ ok: true, status: "Rejected" });
+      expect((await dir.approvals(A, alex)).find((x) => x.id === refused)).toMatchObject({ status: "Rejected", rejectedBy: "Hal Moss", payload: { email: "new@a.example.test", role: "admin" }, votes: [] });
       expect(await dir.withdrawApproval(A, { id: hal, role: "admin" }, id, now, log(A, hal))).toEqual(expect.objectContaining({ ok: false, code: 403 }));
       expect(await dir.withdrawApproval(A, { id: alex, role: "admin" }, id, now, log(A, alex))).toEqual({ ok: true, status: "Withdrawn" });
       // two admins left (alex, hal): demoting both at once must leave one
@@ -438,6 +441,8 @@ describe.runIf(!!URL_)("tenant isolation in the database (row level security)", 
       expect(await plat.decideApproval({ id: erin, role: "super" }, early, true, "Approving too early here", at(), log(erin))).toEqual({ ok: false, code: 409, error: REINVITE_REFUSED["admin-invite"] });
       expect(await votes(early)).toBe(0);
       expect(await plat.decideApproval({ id: erin, role: "super" }, early, false, "Rejected: the first invitation is still live", at(), log(erin))).toEqual({ ok: true, status: "Rejected" });
+      const no = (await plat.approvals(drew)).find((x) => x.id === early)!; // who rejected, by the name in their profile, and nothing of it in what was asked for
+      expect(no.rejectedBy).toBe((await admin.query("select person from public.profiles where id = $1", [erin])).rows[0].person); expect(no.payload).toMatchObject({ adminEmail: "new@c.example.test" }); expect(no.payload).not.toHaveProperty("rejectedBy");
       // a company with an active admin: refused the same way
       const withAdmin = await ask("other@a.example.test", A);
       expect(await plat.decideApproval({ id: erin, role: "super" }, withAdmin, true, "Approving for a company with an admin", at(), log(erin))).toEqual({ ok: false, code: 409, error: expect.stringMatching(/has an active admin/) });

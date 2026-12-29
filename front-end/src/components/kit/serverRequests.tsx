@@ -26,6 +26,9 @@ export function notSentText(email: string, mail?: string) {
     : `The invitation to ${email} was not sent: email is not set up for this platform yet. Ask the platform team to set it up, then send it again.`;
 }
 
+/** Who approved, or who rejected; an older rejection does not say, so it points to the log. */
+export const decidedBy = (a: Pick<ApprovalItem, "status" | "votes" | "rejectedBy">) => (a.status === "Rejected" ? a.rejectedBy || "See the audit log" : a.votes.map((x) => x.by).join(", "));
+
 /** Four-eyes requests: approve or reject with a reason, withdraw your own; a request you may not decide shows why. `exportAs`: the table's
  *  Export (phase 3c-1, Team & Rules: useTableExport("approvals")), when the page offers one. */
 export function RequestsTable({ id, load, decide, note, exportAs }: { id: string; load: () => Promise<ApprovalItem[]>; decide: Decide; note: string; exportAs?: DTExport<ApprovalItem> | null }) {
@@ -40,8 +43,8 @@ export function RequestsTable({ id, load, decide, note, exportAs }: { id: string
     { key: "by", header: "Requested by", value: (a) => a.requestedBy, render: (a) => a.requestedBy },
     { key: "status", header: "Status", value: (a) => a.status, render: (a) => chip(a.status) },
     { key: "when", header: "Requested", nowrap: true, value: (a) => a.createdAt, render: (a) => <span className="num">{utcMin(a.createdAt)}</span> },
-    { key: "dec", header: "Decided by", value: (a) => a.votes.map((x) => x.by).join(", "), render: (a) => (a.votes.length ? <ApproverReasons votes={a.votes} label="" /> : null) || <span style={{ color: "var(--muted)" }}>—</span> },
-    { key: "reason", header: "Rejection reason", value: (a) => (a.votes.length ? "" : a.reason ?? ""), emptyWhen: (a) => a.votes.length > 0 || !a.reason, render: (a) => (!a.votes.length && a.reason) || <span style={{ color: "var(--muted)" }}>—</span> },
+    { key: "dec", header: "Decided by", value: (a) => decidedBy(a), render: (a) => (a.votes.length && a.status !== "Rejected" ? <ApproverReasons votes={a.votes} label="" /> : decidedBy(a)) || <span style={{ color: "var(--muted)" }}>—</span> },
+    { key: "reason", header: "Rejection reason", value: (a) => (a.status === "Approved" ? "" : a.reason ?? ""), emptyWhen: (a) => a.status === "Approved" || !a.reason, render: (a) => (a.status !== "Approved" && a.reason) || <span style={{ color: "var(--muted)" }}>—</span> },
     { key: "act", header: "Actions", render: (a) => (a.status !== "Pending" ? null : a.mine ? (
       <button className="btn btn-ghost sm" aria-label={`Withdraw: ${a.title}`} onClick={() => withdraw(a)}><Icon name="x" />Withdraw</button>
     ) : a.block ? <span className="field help" style={{ margin: 0 }}>{a.block}</span> : (

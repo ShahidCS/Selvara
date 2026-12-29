@@ -112,7 +112,7 @@ export function scimAdminRoutes(h: WsHelpers) {
         entitled, canEdit, enabled: settingOf<string>(gov, "scim.enabled") === "on", bulkHold: settingOf<number>(gov, "scim.bulkHold"), baseUrl: scimBase(d),
         tokens: (await t.find<ScimToken>("scim-token", {}, { limit: 200 })).map((x) => tokenView(x.data, p(x.id), t.now, c.actor.id)).reverse(),
         held: (await t.find<ScimHeld>("scim-held", {}, { limit: 500 })).map((x) => heldView(x.data)).reverse(),
-        me: c.actor.id, linked: await t.count("scim-user", { gone: false }), approvals: await approvalsView(t, [SCIM_KIND, SCIM_MAPPING_KIND], names), revealMinutes: SCIM_REVEAL_MIN, days: SCIM_TOKEN_DAYS,
+        me: c.actor.id, linked: await t.count("scim-user", { gone: false }), approvals: await approvalsView(t, [SCIM_KIND, SCIM_MAPPING_KIND], names, true), revealMinutes: SCIM_REVEAL_MIN, days: SCIM_TOKEN_DAYS,
       };
     }));
   });

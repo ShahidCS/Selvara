@@ -26,7 +26,7 @@ export type PlatformRole = "super" | "support";
 export type ApprovalStatus = "Pending" | "Approved" | "Rejected" | "Withdrawn" | "Expired";
 export interface ApprovalVote { by: string; byName: string; at: number; reason: string }
 /** A four-eyes request in a company (approvals and approval_votes, migration 0003). `subject` is the member's id (team-role) or email (team-invite). */
-export interface ApprovalRow { id: string; kind: string; title: string; subject: string | null; payload: Record<string, unknown>; needs: number; approverRoles: string[]; forbid: string[]; requestedBy: string; requestedByName: string; status: ApprovalStatus; createdAt: number; expiresAt: number; decidedReason?: string; votes: ApprovalVote[] }
+export interface ApprovalRow { id: string; kind: string; title: string; subject: string | null; payload: Record<string, unknown>; needs: number; approverRoles: string[]; forbid: string[]; requestedBy: string; requestedByName: string; status: ApprovalStatus; createdAt: number; expiresAt: number; decidedReason?: string; /** Who rejected it (their name now); unknown for an older one. */ rejectedBy?: string; votes: ApprovalVote[] }
 export interface NewApproval { kind: "team-role" | "team-invite" | "team-owner" | "team-setting" | "team-duty" | "team-retention" | "team-hold" | "team-network" | "team-resume"; title: string; subject: string; payload: Record<string, unknown>; needs: 1 | 2; approverRoles: string[]; forbid: string[]; ttlMs: number }
 /** GAP-064: one of a company's trusted office networks, approved by a second company admin (migration 0029; lib/trustedNets.ts). */
 export interface TrustedNetRow { id: string; net: string; label: string; requestedBy: string; approvedBy: string; at: number }
@@ -453,7 +453,7 @@ export class PgDirectory implements Directory {
   private async vote(q: Tx, tenantId: string, a: ApprovalRow, actor: { id: string; role: string }, approve: boolean, reason: string, at: number, log: Log): Promise<Outcome> {
     const id = a.id;
     if (!approve) {
-      await q.query("update approvals set status = 'Rejected', decided_reason = $2 where id = $1", [id, reason]);
+      await q.query(REJECT_SQL, [id, reason, actor.id]);
       await q.query(auditSql, auditArgs(log(`approval.${a.kind}.rejected`, `${a.title} (${a.id}); reason: ${reason}`)));
       return { ok: true, status: "Rejected" };
     }
@@ -690,15 +690,22 @@ export async function loadWsPendingApprovals(q: Tx, tenantId: string, kinds: str
     order by a.created_ms, a.id limit $5${expired ? " for update of a skip locked" : ""}`, [tenantId, kinds, expired, now, Math.max(1, Math.min(10_000, Math.floor(limit)))]);
   return approvalRows(q, rows);
 }
+/** Rejects a request. Votes hold approvals only, so who rejected goes with the request, by id: `approvalRows` reads their name from the profile, as
+ *  a vote's, and takes the id out of the payload again. */
+export const REJECT_SQL = "update approvals set status = 'Rejected', decided_reason = $2, payload = payload || jsonb_build_object('rejectedBy', $3::text) where id = $1";
 /** The requests' rows with their votes, as the server uses them. */
 async function approvalRows(q: Tx, rows: Record<string, unknown>[]): Promise<ApprovalRow[]> {
   if (!rows.length) return [];
   const votes = await q.query(`select v.approval_id, v.by_user, coalesce(p.person, '') as person, v.at_ms, v.reason from approval_votes v left join profiles p on p.id = v.by_user
     where v.approval_id = any($1::uuid[]) order by v.at_ms`, [rows.map((r) => r.id)]);
+  const rejecter = (r: Record<string, unknown>) => { const by = r.status === "Rejected" ? (r.payload as Record<string, unknown> | null)?.rejectedBy : null; return typeof by === "string" && UUID_SHAPE.test(by) ? by : ""; };
+  const ids = [...new Set(rows.map(rejecter).filter(Boolean))];
+  const names = new Map(ids.length ? (await q.query<{ id: string; person: string }>("select id, person from profiles where id = any($1::uuid[])", [ids])).map((p) => [p.id, p.person]) : []);
+  const plain = (payload: unknown) => { const { rejectedBy: _by, ...rest } = (payload ?? {}) as Record<string, unknown>; return void _by, rest; };
   return rows.map((r) => ({
-    id: String(r.id), kind: String(r.kind), title: String(r.title), subject: (r.subject_ref as string | null) ?? null, payload: (r.payload ?? {}) as Record<string, unknown>,
+    id: String(r.id), kind: String(r.kind), title: String(r.title), subject: (r.subject_ref as string | null) ?? null, payload: plain(r.payload),
     needs: Number(r.needs), approverRoles: r.approver_roles as string[], forbid: (r.forbid as string[]) ?? [], requestedBy: String(r.requested_by), requestedByName: String(r.requester),
-    status: r.status as ApprovalStatus, createdAt: Number(r.created_ms), expiresAt: Number(r.expires_ms), decidedReason: (r.decided_reason as string | null) ?? undefined,
+    status: r.status as ApprovalStatus, createdAt: Number(r.created_ms), expiresAt: Number(r.expires_ms), decidedReason: (r.decided_reason as string | null) ?? undefined, ...(names.get(rejecter(r)) ? { rejectedBy: names.get(rejecter(r)) } : {}),
     votes: votes.filter((v) => v.approval_id === r.id).map((v) => ({ by: String(v.by_user), byName: String(v.person), at: Number(v.at_ms), reason: String(v.reason) })),
   }));
 }
@@ -1023,7 +1030,7 @@ export class MemoryDirectory implements Directory {
     const a = this.requests.find((x) => x.tenantId === tenantId && x.id === id);
     if (a && a.status === "Pending" && a.expiresAt <= at) { a.status = "Expired"; await this.store.audit(log(`approval.${a.kind}.expired`, `${a.title} (${a.id})`)); }
     const no = refuse(a, actor, at); if (no || !a) return no!;
-    if (!approve) { a.status = "Rejected"; a.decidedReason = reason; await this.store.audit(log(`approval.${a.kind}.rejected`, `${a.title} (${a.id}); reason: ${reason}`)); return { ok: true, status: "Rejected" }; }
+    if (!approve) { a.status = "Rejected"; a.decidedReason = reason; a.rejectedBy = await this.person(actor.id); await this.store.audit(log(`approval.${a.kind}.rejected`, `${a.title} (${a.id}); reason: ${reason}`)); return { ok: true, status: "Rejected" }; }
     const who = await this.person(actor.id);
     if (a.votes.length + 1 < a.needs) { a.votes.push({ by: actor.id, byName: who, at, reason }); await this.store.audit(log(`approval.${a.kind}.approval.recorded`, approvalRecordedText(a, reason))); return { ok: true, status: "Pending" }; }
     const p = a.payload; const approvers = names(a, who);

@@ -5,7 +5,7 @@
 import { STALE_COPY } from "@/lib/rulesWs";
 import { randomUUID } from "node:crypto";
 import type { Db, Tx } from "../db";
-import { auditArgs, auditSql, loadApprovals, loadWsApprovalsById, loadWsPendingApprovals, type ApprovalRow, type ApprovalStatus } from "../directory";
+import { auditArgs, auditSql, loadApprovals, loadWsApprovalsById, loadWsPendingApprovals, REJECT_SQL, type ApprovalRow, type ApprovalStatus } from "../directory";
 import { PassThrough, UpstreamError, logWarning } from "../errors";
 import type { AuditRow, NoticeRow, Store } from "../types";
 import type { MemoryStore } from "../memory";
@@ -415,7 +415,7 @@ export class PgWsStore implements WsStore {
             try { await q.query("insert into approval_votes (approval_id, by_user, at_ms, reason) values ($1, $2, $3, $4)", [id, actor.id, now, reason]); }
             catch (e) { if (e instanceof UpstreamError && e.code === "42501") throw new WsRefused("Segregation of duties: you cannot approve this request."); throw e; } // the database's own guard (0003)
           },
-          async setApproval(id, status, reason) { await q.query("update approvals set status = $2, decided_reason = coalesce($3, decided_reason) where id = $1", [id, status, reason ?? null]); },
+          async setApproval(id, status, reason) { if (status === "Rejected" && isUuid(actor.id)) await q.query(REJECT_SQL, [id, reason ?? null, actor.id]); else await q.query("update approvals set status = $2, decided_reason = coalesce($3, decided_reason) where id = $1", [id, status, reason ?? null]); },
           async forbidApprover(id, userId) { if (isUuid(userId)) await q.query("update approvals set forbid = array_append(forbid, $2::uuid) where id = $1 and status = 'Pending' and not ($2::uuid = any (forbid))", [id, userId]); },
           async activeRoles(ids) {
             const ask = [...new Set(ids)].filter(isUuid); if (!ask.length) return new Map();
@@ -603,7 +603,7 @@ export class MemoryWsStore implements WsStore {
         if (r.requestedBy === actor.id || r.forbidIds.includes(actor.id)) throw new WsRefused("Segregation of duties: you cannot approve this request."); // the database trigger's rule
         r.votes.push({ by: actor.id, byName: await person(actor.id), at: now, reason });
       },
-      async setApproval(id, status, reason) { const r = [...st.requests, ...team()].find((x) => x.id === id)!; r.status = status; if (reason) r.decidedReason = reason; },
+      async setApproval(id, status, reason) { const r = [...st.requests, ...team()].find((x) => x.id === id)!; r.status = status; if (reason) r.decidedReason = reason; if (status === "Rejected" && actor.id) r.rejectedBy = await person(actor.id); },
       async forbidApprover(id, userId) { const r = st.requests.find((x) => x.id === id)!; if (r.status !== "Pending" || r.forbid.includes(userId)) return; r.forbid = [...r.forbid, userId]; r.forbidIds = r.forbid; },
       async activeRoles(ids) { return new Map(((store as MemoryStore).memberRoles?.(actor.tenantId) ?? []).filter((m) => ids.includes(m.userId)).map((m) => [m.userId, m.role])); },
       async notify(userId, text, link, max) { addNotice(pending2, userId, text, link, max); },

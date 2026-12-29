@@ -8,7 +8,7 @@ import { createHash } from "node:crypto";
 import { isAssistRequest, isAssisted, withdrawBlock } from "@/lib/rules";
 import { DEFAULT_PLATFORM, platformGovernanceOf } from "@/lib/governance";
 import type { Db, Tx } from "./db";
-import { ApplyConflict, auditArgs, auditSql, loadApprovals, names, refuse, type ApprovalRow, type Log, type MemoryDirectory, type Outcome } from "./directory";
+import { ApplyConflict, auditArgs, auditSql, loadApprovals, names, refuse, REJECT_SQL, type ApprovalRow, type Log, type MemoryDirectory, type Outcome } from "./directory";
 import { UpstreamError } from "./errors";
 import { guardStandIn, holding } from "./connGuard";
 import type { AuditRow, Store } from "./types";
@@ -291,7 +291,7 @@ export class PgPlatform implements Platform {
       if (a && a.status === "Pending" && a.expiresAt <= at) { await q.query("update approvals set status = 'Expired' where id = $1", [id]); await q.query(auditSql, auditArgs(log(`approval.${a.kind}.expired`, `${a.title} (${a.id})`))); }
       const no = refuse(a, actor, at); if (no) return no;
       if (!approve) {
-        await q.query("update approvals set status = 'Rejected', decided_reason = $2 where id = $1", [id, reason]);
+        await q.query(REJECT_SQL, [id, reason, actor.id]);
         await q.query(auditSql, auditArgs(log(`approval.${a.kind}.rejected`, `${a.title} (${a.id}); reason: ${reason}`)));
         return { ok: true, status: "Rejected" } as Outcome;
       }
@@ -595,7 +595,7 @@ export class MemoryPlatform implements Platform {
     const a = this.requests.find((x) => x.id === id);
     if (a && a.status === "Pending" && a.expiresAt <= at) { a.status = "Expired"; await this.store.audit(log(`approval.${a.kind}.expired`, `${a.title} (${a.id})`)); }
     const no = refuse(a, actor, at); if (no || !a) return no!;
-    if (!approve) { a.status = "Rejected"; a.decidedReason = reason; await this.store.audit(log(`approval.${a.kind}.rejected`, `${a.title} (${a.id}); reason: ${reason}`)); return { ok: true, status: "Rejected" }; }
+    if (!approve) { a.status = "Rejected"; a.decidedReason = reason; a.rejectedBy = await this.person(actor.id); await this.store.audit(log(`approval.${a.kind}.rejected`, `${a.title} (${a.id}); reason: ${reason}`)); return { ok: true, status: "Rejected" }; }
     if (!this.elevatedSuper(actor.id, at)) return { ok: false, code: 409, error: CONFLICT["42501"] };
     const p = a.payload; const who = await this.person(actor.id); const by = `requested by ${a.requestedByName}, approved by ${names(a, who)}`;
     let after: () => Promise<void>;
