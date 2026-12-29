@@ -109,7 +109,7 @@ export async function enforceBlock(d: Deps, tenantId: string, ip: string, to: un
 export async function breakGlassUsed(d: Deps, tenantId: string, p: { id: string; person: string }, ip: string, how: string, audit: (action: string, target: string) => Promise<void>, notify: (userId: string, text: string) => Promise<void>) {
   await audit("sso.breakglass.used", `${p.person} ${how} with their password while single sign-on is required (break-glass)`);
   logSecurityEvent({ event: "auth.sso.break-glass", ip, userId: p.id }, d.now());
-  for (const m of await d.dir.members(tenantId, "", "Active")) if (m.role === "admin" && m.userId !== p.id) await notify(m.userId, `${p.person} ${how} with their password, as a break-glass admin, while single sign-on is required. If this was not expected, check with them and review the audit log.`);
+  for (const id of await d.dir.admins(tenantId, "")) if (id !== p.id) await notify(id, `${p.person} ${how} with their password, as a break-glass admin, while single sign-on is required. If this was not expected, check with them and review the audit log.`);
 }
 
 /** Ends, in this company, the open sessions of the people single sign-on now covers that did not come through its connection (break-glass
@@ -119,8 +119,8 @@ export async function breakGlassUsed(d: Deps, tenantId: string, p: { id: string;
 export async function endUncoveredSessions(d: Deps, tenantId: string, ip: string): Promise<number> {
   const now = d.now(); let n = 0;
   if ((await enforceOf(d, tenantId)) === "off") return 0;
-  for (const m of await d.dir.members(tenantId, "", "Active")) {
-    const p = await d.store.profileById(m.userId); if (!p) continue;
+  for (const m of await d.dir.membersOutside(tenantId, [])) { // every active member: outside no domain at all, and never cut short as `members` is
+    const p = await d.store.profileByEmail(m.email); if (!p) continue;
     const req = await ssoRequirement(d, tenantId, { id: p.id, email: p.email }, ip); if (!req || req.breakGlass) continue;
     for (const s of await d.store.sessionsOf(p.id)) {
       if (s.revokedAt || s.expiresAt <= now || s.tenantId !== tenantId || s.ssoConnection === req.conn.id) continue;

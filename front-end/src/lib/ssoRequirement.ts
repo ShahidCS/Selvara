@@ -25,7 +25,7 @@ const PLACE = " (Team & Rules › Single sign-on)";
 export const pausedNotice = (to: Enforce) => `The single sign-on requirement is paused${PLACE}. ${pausedText(to)}`;
 export const heldNotice = (block: string) => `The single sign-on requirement stays paused${PLACE}. ${heldText(block)}`;
 export const returnedNotice = (to: Enforce, connectionOn: boolean) => (connectionOn
-  ? `Your plan includes single sign-on again, and it is required again (${WHO[to]}). People it covers sign in through your identity provider; their other sessions ended.`
+  ? `Your plan includes single sign-on again, and it is required again (${WHO[to]}). People it covers sign in through your identity provider; their other sessions are ended.`
   : "Your plan includes single sign-on again. It is required again once the connection is turned on, after the same checks.");
 /** For the company's audit log: how many people, never who. */
 export const pausedEntry = (to: Enforce) => `Single sign-on required (${WHO[to]}) is paused: the plan does not include single sign-on; the setting is kept`;

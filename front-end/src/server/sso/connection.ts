@@ -52,6 +52,8 @@ export interface SsoConnection {
   adminSignIn?: { at: number; by: string; byId: string };
   /** The requirement is paused for the plan, or waits after its return (planPause.ts). */
   pause?: PlanPause;
+  /** The pause ended, and the open sessions of the people it covers are still to be ended (planPause.ts). */
+  ending?: true;
 }
 /** The link of a provider subject to a person (keyed by a hash of the connection and the subject). */
 export interface SsoLink { id: string; connectionId: string; userId: string; email: string; linkedAt: number; how: "email" | "jit" }

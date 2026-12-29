@@ -67,6 +67,26 @@ describe("when the plan includes single sign-on again", () => {
     expect((await byPassword("casey@north.example")).status).toBe(409); expect((await x.call("GET", "auth/session", {}, open)).status).toBe(401);
     expect((await byPassword("jordan@north.example")).status).toBe(200); expect((await view()).requirement).toBeNull();
   });
+  it("the open password sessions end with the next daily job when that was interrupted; the return is recorded and told once", async () => {
+    await x.setting(x.NORTH, "sso.enforce", "all"); await plan("Starter"); const open = await x.signIn("casey@north.example"); const read = vi.spyOn(x.store, "sessionsOf").mockRejectedValueOnce(new Error("interrupted"));
+    await plan("Enterprise"); expect(count()).toEqual([1, 0, 1]); expect(read).toHaveBeenCalled(); expect((await byPassword("casey@north.example")).status).toBe(409); expect(x.told(casey.id, BACK)[0].text).toMatch(/their other sessions are ended/);
+    await runTick(x.d, ["sso-requirement"]); expect((await x.call("GET", "auth/session", {}, open)).status).toBe(401); expect(x.log("sso.sessions.ended")).toHaveLength(1);
+    read.mockClear(); await runTick(x.d, ["sso-requirement"]); expect(read).not.toHaveBeenCalled(); expect(count()).toEqual([1, 0, 1]); expect(x.told(casey.id, BACK)).toHaveLength(1); // finished: nothing is read again
+  });
+  it("covers every active member and tells every admin, also those the member list leaves out for its length", async () => {
+    await x.setting(x.NORTH, "sso.enforce", "all"); await plan("Starter"); const open = await x.signIn("casey@north.example"); 
+    const all = x.dir.members.bind(x.dir);
+    vi.spyOn(x.dir, "membersOutside").mockImplementation(async (t, domains) => (await all(t, "", "Active")).filter((m) => !domains.includes(m.email.split("@")[1])).map((m) => ({ name: m.person, email: m.email })));
+    vi.spyOn(x.dir, "members").mockImplementation(async (...a) => (await all(...a)).filter((m) => m.userId !== casey.id)); // as the database cuts a long list
+    await plan("Enterprise"); expect((await x.call("GET", "auth/session", {}, open)).status).toBe(401);
+    await x.signIn("jordan@north.example"); expect(x.told(casey.id, /as a break-glass admin/)).toHaveLength(1);
+  });
+  it("stays paused once the one break-glass admin is suspended meanwhile, until another is named", async () => {
+    await x.setting(x.NORTH, "sso.enforce", "all"); expect((await x.call("POST", "ws/sso/break-glass", { userIds: [casey.id] }, jordan.cookie)).status).toBe(200); await plan("Starter");
+    expect((await x.call("POST", `ws/members/${casey.id}/suspend`, { reason: "Unusual sign-ins are being checked" }, jordan.cookie)).status).toBe(200);
+    await plan("Enterprise"); expect(count()).toEqual([1, 1, 0]); expect((await view()).requirement!.state).toBe("held");
+    expect((await x.call("POST", "ws/sso/break-glass", { userIds: [jordan.id] }, jordan.cookie)).status).toBe(200); expect(count()).toEqual([1, 1, 1]);
+  });
   it("stays paused while an active member is outside the verified domains: nobody is locked out, and the admins get the list once", async () => {
     await x.setting(x.NORTH, "sso.enforce", "all"); await plan("Starter"); const sam = await outsider(); await plan("Enterprise"); await plan("Professional"); await runTick(x.d, ["sso-requirement"]);
     expect(count()).toEqual([1, 1, 0]); expect((await byPassword("casey@north.example")).status).toBe(200); expect((await byPassword("sam@auditfirm.example")).status).toBe(200);
