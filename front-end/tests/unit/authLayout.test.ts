@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { forgetLayout, initialsOf, pickLayout } from "@/features/auth/authLogic";
+import { INVITE } from "@/features/auth/authCopy";
 import { standaloneTheme } from "@/components/shell/AppShell";
 import { AUTH_LAYOUTS, EXAMPLES, LAYOUT_KEY, LEGAL_LINKS, POSTURE, WHATS_NEW } from "@/features/auth/authContent";
 
@@ -42,4 +43,7 @@ describe("the theme of the pages outside the app shell", () => {
     expect(standaloneTheme("/vendor-portal", "dark")).toBe("dark"); expect(standaloneTheme("/trust/northwind", "light")).toBe("light");
     expect(standaloneTheme("/login-help", "dark")).toBe("dark"); // only the sign-in routes themselves
   });
+});
+describe("the page after an invitation is accepted", () => {
+  it("says to sign in, and never that something was sent", () => { expect(INVITE.sentH).toBe("Now sign in"); expect(INVITE.sentH + INVITE.sentSub).not.toMatch(/\bsent\b/i); });
 });
