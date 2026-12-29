@@ -24,7 +24,7 @@ export const DUTY_HELP: Record<Duty, string> = {
   control_tester: "Records control tests with a workpaper and sample, and accepts evidence.",
   policy_owner: "Drafts and submits policies and runs attestation campaigns. Never approves their own policy.",
   risk_owner: "Owns risks and proposes treatment and acceptance within their authority.",
-  risk_manager: "Method, appetite and KRIs; challenges and approves risk reviews.",
+  risk_manager: "Method, appetite and KRIs; challenges and approves risk reviews. The second approval of a Low or Medium acceptance also needs the Company Admin or Process Owner role.",
   risk_committee: "Accepts risks above the owner's authority and verifies Board acceptances.",
   access_approver: "Approves access to the systems they own and recertifies it.",
   internal_auditor: "Third line: reads the whole workspace, the audit log and change history, and changes nothing. Decides no Risk Committee acceptance, whatever else they hold.",
