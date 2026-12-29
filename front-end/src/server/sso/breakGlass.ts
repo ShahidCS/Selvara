@@ -5,6 +5,7 @@
    checked the same way once it has committed (breakGlassAfterSave): an admin may have stopped being one while it was being saved. */
 import type { Deps } from "../types";
 import { logFailure } from "../errors";
+import { once } from "../jobStamp";
 import { WsConflict } from "../ws/store";
 import { connectionOf, getConn, system } from "./connection";
 import { requirementOf } from "./enforce";
@@ -21,7 +22,7 @@ const NO_BREAK_GLASS_PAUSED = "No active break-glass admin is left. The single s
 export async function breakGlassLeft(d: Deps, actor: { tenantId: string; id: string; ip: string }, m: { id?: string; name: string } | null, how = ""): Promise<string | null> {
   const warning = await left(d, actor, m, how); await settleRequirement(d, actor.tenantId, actor.ip); return warning;
 }
-async function left(d: Deps, actor: { tenantId: string; id: string; ip: string }, m: { id?: string; name: string } | null, how: string, tries = 3): Promise<string | null> {
+async function left(d: Deps, actor: { tenantId: string; id: string; ip: string }, m: { id?: string; name: string } | null, how: string, daily = false, tries = 3): Promise<string | null> {
   try {
     const { tenantId, ip } = actor;
     const conn = await connectionOf(d, tenantId, ip); if (!conn || (m && !conn.breakGlass?.length)) return null;
@@ -35,13 +36,14 @@ async function left(d: Deps, actor: { tenantId: string; id: string; ip: string }
       if (gone.length) await t.update("sso-connection", rec.id, { ...rec.data, breakGlass: keep }, rec.version);
       if (gone.length) await t.audit("sso.breakglass.changed", `${names(gone)} came off the break-glass list: no longer an active company admin; left on it: ${names(keep)}`, "Access");
       if (keep.length || state === "off" || rec.data.status !== "Active") return null;
+      if (daily && !gone.length && (state !== "on" || !(await once(t, "break-glass-empty")))) return null; // paused or held: that notice says what is missing
       const named = m && gone.some((b) => (m.id ? b.userId === m.id : b.name === m.name));
       const why = named ? `${m.name} ${how}. ` : !gone.length ? "" : `${names(gone)} ${gone.length === 1 ? "is no longer an active company admin" : "are no longer active company admins"}. `;
       for (const id of admins) if (id !== actor.id) await t.notify(id, `${why}${warn}`, "/ws/team");
       return warn;
     });
   } catch (e) {
-    if (e instanceof WsConflict && tries > 1) return left(d, actor, m, how, tries - 1);
+    if (e instanceof WsConflict && tries > 1) return left(d, actor, m, how, daily, tries - 1);
     logFailure("break-glass list", e); return null;
   }
 }
@@ -49,3 +51,6 @@ async function left(d: Deps, actor: { tenantId: string; id: string; ip: string }
 export const breakGlassWarning = async (...a: Parameters<typeof breakGlassLeft>): Promise<{ warning?: string }> => { const warning = await breakGlassLeft(...a); return warning ? { warning } : {}; };
 /** After the list, the connection or the setting was saved: the same check, for whoever stopped being an active admin in the meantime. */
 export const breakGlassAfterSave = (d: Deps, actor: { tenantId: string; id: string; ip: string }) => breakGlassWarning(d, actor, null);
+/** Every day (scheduler.ts job 29), for what no change of the list settled: whoever is no longer an active company admin comes off it, and a
+ *  company with nobody on it while the requirement applies is told once. */
+export const breakGlassDaily = async (d: Deps, tenantId: string, ip: string): Promise<void> => { await left(d, { tenantId, id: "", ip }, null, "", true); };

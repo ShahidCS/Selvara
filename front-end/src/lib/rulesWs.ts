@@ -177,7 +177,7 @@ export function engagementResultBlock(x: { result: unknown; note: string }): str
 }
 /** What the reason for drawing a stored sample again is called in its refusal (at least 10 characters). */
 export const REDRAW_REASON = "A reason for drawing the sample again";
-export const DRAW_FIRST = "Draw the sample first, then record the result for the items it picked.";
+export const DRAW_FIRST = "Draw the sample first, then record the result for the items it picked. If this page does not offer that, reload it.";
 export const TEST_RESULT_RECORDED = "The result of this test is recorded, so its sample stays as it is. Draw a sample for a new test instead.";
 export const SAMPLE_CHANGED = "The sample was drawn again since you opened it. Open the test again and record the result for the items it lists now.";
 export const testWorkBlock = (by: string) => `Only ${by || "the auditor who drew the sample"} or the engagement's lead auditor can do this.`;

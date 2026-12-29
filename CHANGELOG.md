@@ -10,7 +10,7 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 
 ### Changed
 - **Single sign-on** can be required for everyone only when every active member is in a verified domain. The people outside are listed to the admin who asks and the admin who approves. While it is required, nobody outside is invited, joins or is resumed, and a verified domain stays while active members are in no other one.
-- **Break-glass list:** it holds active company admins only. When a change leaves nobody on it while single sign-on is required, the other company admins are told. While single sign-on is required, turning the connection on needs a named break-glass admin.
+- **Break-glass list:** it holds active company admins only. When a change leaves nobody on it while single sign-on is required, the other company admins are told. A company where nobody is on it already is told once by the daily job. While single sign-on is required, turning the connection on needs a named break-glass admin.
 - **MFA resets and password recoveries:** the approver sees the ticket, reason, identity checks and notes. The reason is in the audit log. The notes are not, and only the admins and owners who decide such requests read them.
 - **Invitations:** a signed-in person who opens one sees it and chooses whether to sign out and accept. An existing account is told by email when the password did not match, and after joining, which company it joined and how to switch.
 - **Emergency policy changes:** after one was rejected or lapsed, the policy needs a version approved and published the normal way before another emergency change.

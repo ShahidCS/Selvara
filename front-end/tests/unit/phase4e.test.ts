@@ -128,7 +128,7 @@ describe("engagement test records (M2, M3; two steps, owner decision 2026-12-29)
     const { jordan, mo, aud, post, draw } = await setupTests();
     expect((await draw({ controlId: "IAM-1" })).status).toBe(404); // not shared
     expect(err(await draw({ sample: 60 }))).toMatch(/sample is a whole number/);
-    expect(err(await draw({ result: "Pass" }))).toBe("Draw the sample first, then record the result for the items it picked.");
+    expect(err(await draw({ result: "Pass" }))).toBe("Draw the sample first, then record the result for the items it picked. If this page does not offer that, reload it.");
     expect((await audit(jordan, aud)).tests).toEqual([]);
     const r = body<Drawn>(await draw());
     expect(r.picked).toHaveLength(10); expect(r.picked).toEqual(pickSample(r.seed, 52, 10));

@@ -235,7 +235,7 @@ export const JOBS: Job[] = [
   { n: 27, id: "audit-checkpoint", name: "Signed audit checkpoint", cadence: "daily", ready: true, note: "Production only: fails on a day without a signed checkpoint.", noShare: true, all: (d) => auditCheckpointJob(d) },
   { n: 28, id: "billing-contact", name: "Billing contact who left", cadence: "daily", ready: true, note: "Tells the admins and Billing admins once; they are told at once when a membership ends.", company: billingContactLeft },
   /* owner decision 2026-12-29: "Single sign-on required" while the plan does not include it (server/sso/planPause.ts) */
-  { n: 29, id: "sso-requirement", name: "Single sign-on requirement and the plan", cadence: "daily", ready: true, note: "Pauses it without the plan, and lets it apply again once nobody would be locked out; the admins are told once each time. Most changes settle it at once.", company: ssoRequirementPause },
+  { n: 29, id: "sso-requirement", name: "Single sign-on requirement and the plan", cadence: "daily", ready: true, note: "Tells the admins once when nobody is on the break-glass list. Pauses it without the plan, and lets it apply again once nobody would be locked out; the admins are told once each time. Most changes settle it at once.", company: ssoRequirementPause },
 ];
 
 /** Whether the job runs in the tick at `at`: hourly ones every tick, daily ones in the tick of DAILY_HOUR_UTC. */

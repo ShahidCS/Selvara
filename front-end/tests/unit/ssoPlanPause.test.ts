@@ -21,6 +21,8 @@ const outsider = (name = "Sam Auditor", email = "sam@auditfirm.example") => x.pe
 const status = (id: string, to: "Active" | "Suspended") => { x.dir.memberships.find((m) => m.userId === id)!.status = to; };
 const invite = (email: string) => x.call("POST", "team/invitations", { email, role: "auditor" }, jordan.cookie);
 const count = () => ["paused", "held", "returned"].map((k) => x.log(`sso.requirement.${k}`).length);
+/** Nobody is on the break-glass list, as stored. */
+const nobodyListed = () => x.d.ws.tx(x.system(x.NORTH), x.w.clock, async (t) => { const r = (await t.get<Record<string, unknown>>("sso-connection", "main"))!; await t.update("sso-connection", "main", { ...r.data, breakGlass: [] }, r.version); });
 const PAUSED = /requirement is paused/; const HELD = /requirement stays paused/; const BACK = /required again/;
 
 it("one rule decides the state", () => {
@@ -120,6 +122,20 @@ describe("when the plan includes single sign-on again", () => {
     await x.setting(x.NORTH, "sso.enforce", "all"); await account((a) => { a.plan = "Starter"; }); await runTick(x.d, ["sso-requirement"]); await runTick(x.d, ["sso-requirement"]); expect(count()).toEqual([1, 0, 0]);
     await account((a) => { a.plan = "Enterprise"; }); expect((await byPassword("casey@north.example")).status).toBe(200); // not before the check
     await runTick(x.d, ["sso-requirement"]); await runTick(x.d, ["sso-requirement"]); expect(count()).toEqual([1, 0, 1]);
+  });
+  it("the scheduled job tells the company admins once that nobody is on the break-glass list", async () => {
+    const NOBODY = /No active break-glass admin is left/; const told = () => [jordan, casey].map((a) => x.told(a.id, NOBODY).length); const job = () => runTick(x.d, ["sso-requirement"]);
+    await x.setting(x.NORTH, "sso.enforce", "all"); await job(); expect(told()).toEqual([0, 0]); // somebody is on it
+    await nobodyListed(); await job(); await job(); expect(told()).toEqual([1, 1]); expect(count()).toEqual([0, 0, 0]);
+  });
+  it("the scheduled job takes off the list who is no longer an active company admin", async () => {
+    await x.setting(x.NORTH, "sso.enforce", "all"); status(jordan.id, "Suspended"); await runTick(x.d, ["sso-requirement"]); await runTick(x.d, ["sso-requirement"]);
+    expect(await x.breakGlass(x.NORTH)).toEqual([]); expect(x.told(casey.id, /Jordan Reyes is no longer an active company admin.*No active break-glass admin is left/)).toHaveLength(1); expect(x.told(jordan.id, /break-glass/)).toHaveLength(0);
+  });
+  it("the scheduled job leaves an empty list alone while the requirement is off, paused or held", async () => {
+    await nobodyListed(); const nobody = () => x.told(casey.id, /No active break-glass admin is left/).length; const job = () => runTick(x.d, ["sso-requirement"]);
+    await job(); await x.setting(x.NORTH, "sso.enforce", "all"); await plan("Starter"); await job(); expect(nobody()).toBe(0);
+    await plan("Enterprise"); await job(); expect(count()).toEqual([1, 1, 0]); expect(nobody()).toBe(0); // the notice about what it waits for says it
   });
   it("applies with the connection when that is off: turning it on makes the same check", async () => {
     await x.setting(x.NORTH, "sso.enforce", "all"); await plan("Starter"); await x.call("POST", "ws/sso/connection/disable", { reason: "Identity provider outage drill" }, jordan.cookie); await outsider(); await plan("Enterprise");
