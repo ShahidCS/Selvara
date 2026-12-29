@@ -42,7 +42,7 @@ test("ask selvara support: suggestions while typing, checks before sending, then
   await expect(p.locator("#hq-topic-err")).toContainText("Choose a topic.");
   await p.getByLabel(/^Topic/).selectOption({ label: "Risk" });
   await p.getByRole("button", { name: "Send question" }).click();
-  await expect(p).toHaveURL(/\/help\/questions\?q=/);
+  await expect(p).toHaveURL(/\/help\/questions\/[^/?]+$/);
   const card = p.locator("details.help-q").first();
   await expect(card).toContainText("How do I accept a risk above appetite?"); await expect(card).toContainText("Open");
   await expect(card.getByRole("list", { name: /Messages on HQ-/ })).toContainText("Our board approved it last week.");
