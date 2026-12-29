@@ -13,7 +13,7 @@
      day; the owner of a control that leaves Pass is told as well. After it the evidence no longer supports a Pass: a manual test Pass that named it falls to Needs data (its controls follow), and a
      control set to Pass by hand that has no other unexpired independent evidence moves to Needs evidence.
    Every announcement goes once per day and stage (a `job-stamp`), and is in the company's audit log. Recommendations, for compliance review. */
-import { isIntegrationTest, isoDayOf, passWaitsNote, TEST_PASS_GRACE_DAYS, testPassLapsed, testPassUntil, testSignoffNobodyText, testSignoffWaitsText } from "@/lib/rulesWs";
+import { isIntegrationTest, isoDayOf, passWaitsNote, runTestsBlock, TEST_PASS_GRACE_DAYS, testPassLapsed, testPassUntil, testSignoffNobodyText, testSignoffWaitsText } from "@/lib/rulesWs";
 import { stamp, UNIT_MAX, unstamped } from "./jobStamp";
 import { managerOf } from "@/lib/managers";
 import { admins, stageOf, tell as tellAll } from "./reviewJobs";
@@ -89,7 +89,12 @@ export async function controlTestDue(t: WsTx, c: JobCtx): Promise<number> {
       await t.audit("test.overdue", `${x.id} ${x.name} (${x.cadence}): due ${day}, ${x.pending ? `not signed off since${waitsText(x)}` : "not recorded since"}`, "Control", true);
       if (x.pending) continue;
       const owners = await ownersOf(t, x.controls);
-      await tell(t, c, "controls", [...owners, ...escalateTo(c, owners)], `Test ${x.id} ${x.name.slice(0, 80)} is overdue: it was due ${day} (${x.cadence}). Have someone who does not own the control record its result.${x.result === "Pass" && !lapsed ? ` Its Pass stops counting after ${testPassUntil(x)}.` : ""}`, testLink(x.id));
+      // each is told what they can do: an owner never records it, and somebody it is escalated to does only when their role records results
+      const over = (step: string) => `Test ${x.id} ${x.name.slice(0, 80)} is overdue: it was due ${day} (${x.cadence}). ${step}${x.result === "Pass" && !lapsed ? ` Its Pass stops counting after ${testPassUntil(x)}.` : ""}`;
+      const up = escalateTo(c, owners).filter((id) => !owners.includes(id)); const records = (id: string) => c.members.some((m) => m.id === id && !runTestsBlock(m.role));
+      await tell(t, c, "controls", owners, over("Have someone other than you record its result."), testLink(x.id));
+      await tell(t, c, "controls", up.filter(records), over("Record its result, or ask someone who does not own the control."), testLink(x.id));
+      await tell(t, c, "controls", up.filter((id) => !records(id)), over("Have someone who does not own the control record its result."), testLink(x.id));
       continue;
     }
     const when = left < 0 ? `was due (${day})` : left === 0 ? `is due (${day})` : `is due in ${left} day${left === 1 ? "" : "s"} (${day})`;

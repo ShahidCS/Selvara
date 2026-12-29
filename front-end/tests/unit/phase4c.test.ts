@@ -200,8 +200,8 @@ describe("a manual test Pass (item 6)", () => {
     await back(); await run(); expect(mine(casey)).toEqual([`Test ${test} Board minutes check is due in 4 days (2027-02-15). Have someone other than you record its result.`]);
     await pass("Minutes for Q3 approved again"); await run(); expect(told(jordan.id).filter((x) => /waits for sign-off/.test(x))).toHaveLength(1); // no second one for the same stage
     await later(12, all); await run(); expect(mine(casey)).toHaveLength(1); expect(log("test.overdue")).toHaveLength(1);
-    await back(); await run(); const over = `Test ${test} Board minutes check is overdue: it was due 2027-02-15 (Monthly). Have someone who does not own the control record its result.`;
-    expect(mine(casey).slice(1)).toEqual([over]); expect(mine(jordan)).toEqual([over]); expect(log("test.overdue").at(-1)!.target).toBe(`${test} Board minutes check (Monthly): due 2027-02-15, not recorded since`);
+    await back(); await run(); const over = `Test ${test} Board minutes check is overdue: it was due 2027-02-15 (Monthly).`;
+    expect(mine(casey).slice(1)).toEqual([`${over} Have someone other than you record its result.`]); expect(mine(jordan)).toEqual([`${over} Record its result, or ask someone who does not own the control.`]); expect(log("test.overdue").at(-1)!.target).toBe(`${test} Board minutes check (Monthly): due 2027-02-15, not recorded since`);
   });
   it("the note of a lapsed Pass follows the newer one: it waits, then it was returned", async () => {
     const { jordan, casey, ana, lee, test } = await team(); const all = [jordan, casey, ana, lee]; const ev = await evidence(jordan, lee); const pass = (note: string) => call("POST", `ws/tests/${test}/result`, { result: "Pass", note, evidenceId: ev }, ana.cookie);
@@ -284,7 +284,7 @@ describe("an overdue Pass stops counting after 14 days (BP-004)", () => {
   it("the overdue notice says when; the Pass falls on day 15, the control follows, and a new result restores it", async () => {
     const { jordan, casey, ana, test, ev, all } = await monthly("Pass");
     await later(38, all); await runTick(d, ["control-test-due"]); // 7 days late
-    expect(told(casey.id).at(-1)).toBe(`Test ${test} Board minutes check is overdue: it was due 2027-02-15 (Monthly). Have someone who does not own the control record its result. Its Pass stops counting after 2027-03-01.`);
+    expect(told(casey.id).at(-1)).toBe(`Test ${test} Board minutes check is overdue: it was due 2027-02-15 (Monthly). Have someone other than you record its result. Its Pass stops counting after 2027-03-01.`);
     await later(7, all); await runTick(d, ["control-test-due"]); // the 14th day: it still counts
     expect((await testOf(jordan, test)).result).toBe("Pass"); expect((await controlOf(jordan, "GOV-1")).status).toBe("Pass");
     await later(1, all); await runTick(d, ["control-test-due"]);

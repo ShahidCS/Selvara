@@ -50,7 +50,7 @@ describe("the daily jobs", () => {
     expect(said(priya, /stops counting after/)).toEqual([[expect.stringMatching(new RegExp(`^${mine} .*Ask a Company Admin or Process Owner whether they need a new version\\.$`)), null]]);
     expect(said(casey, /stops counting after/)).toEqual([[expect.stringMatching(/Add a new version and have it reviewed\.$/), "/ws/evidence"]]);
     await co.later(14, jordan); await runTick(co.d, ["control-test-due", "evidence-validity"]); expect(said(priya, /expired \(valid until/)).toEqual([[expect.stringContaining(mine), null]]);
-    expect(said(priya, /is overdue/)).toEqual([[expect.stringContaining("Have someone who does not own the control record its result."), null]]); expect(said(jordan, /is overdue/)[0]?.[1]).toBe(`/ws/controls/test/${test}`); void owen;
+    expect(said(priya, /is overdue/)).toEqual([[expect.stringContaining("Have someone other than you record its result."), null]]); expect(said(jordan, /is overdue/)[0]?.[1]).toBe(`/ws/controls/test/${test}`); void owen;
   });
 });
 describe("the person who recorded a Pass", () => {
