@@ -116,7 +116,7 @@ const approvedAfter = (versions: (EmergencyVersion & { approvedAt?: string })[],
 /** Why the policy cannot have another emergency publication now (null: it can). */
 export function emergencyRepeatBlock(versions: EmergencyVersion[] | undefined, exceptions: EmergencyException[] | undefined): string | null {
   const x = [...(exceptions ?? [])].reverse().find((e) => (e.status === "Rejected" || e.status === "Expired") && !e.normallyApproved && !approvedAfter(versions ?? [], e));
-  return x ? `Emergency change ${x.id ? `${x.id} (v${x.ver})` : `v${x.ver}`} of this policy was ${x.status === "Rejected" ? "rejected" : "not approved in time"}. Submit the draft for the normal approval. Another emergency change is possible once a version has been approved and published that way.` : null;
+  return x ? `Emergency change ${x.id ? `${x.id} (v${x.ver})` : `v${x.ver}`} of this policy was ${x.status === "Rejected" ? "rejected" : "not approved in time"}. This version needs the normal approval. Another emergency change is possible once a version has been approved and published that way.` : null;
 }
 
 /* ---------- an emergency version in force without an approval: a Company Admin decides ---------- */

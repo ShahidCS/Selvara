@@ -62,7 +62,7 @@ export interface Directory {
   /** BP-008: who left the company, newest first (an integration's leavers check). A rejected request to join is not a leaver, unless the
    *  row shows the person was a member at some time. `cut`: more than LEAVERS_MAX left, so the list is not all of them. */
   leavers(tenantId: string, actorId: string): Promise<Leavers>;
-  /** The person with this address whose membership ended, and when (`at` null: they asked to join again), or null: a member, active or
+  /** The person with this address whose membership ended, and when (`at` null: they asked to join again, which waits or was declined), or null: a member, active or
    *  suspended, someone who never was one, or nobody. A declined request to join is no membership (as `leavers`). */
   leftMember(tenantId: string, actorId: string, email: string): Promise<{ id: string; at: number | null } | null>;
   /** Decides a pending membership. False when it is no longer pending. */
@@ -265,10 +265,10 @@ export class PgDirectory implements Directory {
     const kept = r.slice(0, LEAVERS_MAX); return { emails: kept.map((x) => String(x.email)), names: kept.map((x) => String(x.person ?? "")), cut: r.length > LEAVERS_MAX };
   }
   async leftMember(tenantId: string, actorId: string, email: string) {
-    const r = await this.db.tx({ tenantId, userId: actorId }, (q) => q.query<{ user_id: string; status: string; decided_ms: string | null }>(
-      `select m.user_id, m.status, m.decided_ms from memberships m join profiles p on p.id = m.user_id where m.tenant_id = $1 and lower(p.email) = lower($2)
+    const r = await this.db.tx({ tenantId, userId: actorId }, (q) => q.query<{ user_id: string; status: string; rejected: boolean; decided_ms: string | null }>(
+      `select m.user_id, m.status, m.rejected, m.decided_ms from memberships m join profiles p on p.id = m.user_id where m.tenant_id = $1 and lower(p.email) = lower($2)
        and ((m.status = 'Removed' and not m.rejected) or (m.status in ('Removed', 'Pending') and (m.invited_by is not null or m.source is not null or m.last_active_ms is not null))) limit 1`, [tenantId, email.trim()]));
-    return r[0] ? { id: String(r[0].user_id), at: r[0].status === "Removed" ? Number(r[0].decided_ms ?? 1) : null } : null;
+    return r[0] ? { id: String(r[0].user_id), at: r[0].status === "Removed" && !r[0].rejected ? Number(r[0].decided_ms ?? 1) : null } : null;
   }
   async decide(tenantId: string, actorId: string, userId: string, to: "Active" | "Removed", reason: string, at: number, entry: AuditRow) {
     return this.db.tx({ tenantId, userId: actorId }, async (q) => {
@@ -886,7 +886,7 @@ export class MemoryDirectory implements Directory {
   async leftMember(tenantId: string, _actorId: string, email: string) {
     const p = await this.store.profileByEmail(email.trim().toLowerCase()); const m = p && this.memberships.find((x) => x.tenantId === tenantId && x.userId === p.id);
     if (!m || !((m.status === "Removed" && !m.rejected) || ((m.status === "Removed" || m.status === "Pending") && (m.invitedBy || m.source || m.lastActive !== undefined)))) return null;
-    return { id: m.userId, at: m.status === "Removed" ? m.decidedAt ?? 1 : null };
+    return { id: m.userId, at: m.status === "Removed" && !m.rejected ? m.decidedAt ?? 1 : null };
   }
   async leavers(tenantId: string) {
     const emails: string[] = []; const names: string[] = [];

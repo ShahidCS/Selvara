@@ -8,7 +8,7 @@ import { MemoryWsStore } from "@/server/ws/store";
 import { MemoryFileStore } from "@/server/ws/files";
 import type { Deps } from "@/server/types";
 import type { PolicyReading } from "@/lib/policyReading";
-import { NO_TEXT_APPROVE, NO_TEXT_EMERGENCY, NO_TEXT_PUBLISH, NO_TEXT_SUBMIT } from "@/lib/policyText";
+import { hasPolicyText, NO_TEXT_APPROVE, NO_TEXT_APPROVER, NO_TEXT_EMERGENCY, NO_TEXT_EXCEPTION, NO_TEXT_PUBLISH, NO_TEXT_SUBMIT } from "@/lib/policyText";
 import type { Policy } from "@/server/ws/policies";
 import { totpAt } from "@/lib/totp";
 
@@ -86,7 +86,7 @@ describe("another emergency change after one was rejected or not approved in tim
     const t = await team(); const id = await published(t);
     await emergency(t, id, "First emergency text."); ok(await decide(t.casey, id, "PX-1", "reject"));
     ok(await write(t.jordan, id, "First emergency text."));
-    for (const w of [t.jordan, t.casey]) { const r = await again(w, id); expect(r.status).toBe(403); expect(err(r)).toBe("Emergency change PX-1 (v1.1) of this policy was rejected. Submit the draft for the normal approval. Another emergency change is possible once a version has been approved and published that way."); }
+    for (const w of [t.jordan, t.casey]) { const r = await again(w, id); expect(r.status).toBe(403); expect(err(r)).toBe("Emergency change PX-1 (v1.1) of this policy was rejected. This version needs the normal approval. Another emergency change is possible once a version has been approved and published that way."); }
     expect(logged("policy.emergency.published")).toHaveLength(1); expect(states(await pol(t.casey, id))).toEqual(["1.0:Published", "1.1:Superseded:rejected", "1.2:Draft"]);
     ok(await call("POST", `ws/policies/${id}/submit`, { approverId: t.owen.id }, t.jordan.cookie)); expect((await again(t.casey, id)).status).toBe(403); // submitting it is not an approval
     const { hash } = await read(t.owen, id); ok(await call("POST", `ws/policies/${id}/approve`, { reason: "Reviewed with the security team", hash }, t.owen.cookie));
@@ -125,7 +125,7 @@ describe("another emergency change after one was rejected or not approved in tim
 describe("a policy without written text", () => {
   const create = async (t: Team, text: string) => body<{ id: string }>(ok(await call("POST", "ws/policies", { name: NAME, body: text, cycle: 12 }, t.jordan.cookie))).id;
   const submit = (t: Team, id: string) => call("POST", `ws/policies/${id}/submit`, { approverId: t.owen.id }, t.jordan.cookie);
-  it.each([["nothing", ""], ["blank lines", " \n\u200b\n "], ["a link alone", "https://files.example.test/policy.pdf"], ["punctuation", "---"]])("is saved as a draft and not submitted or published as an emergency change (%s)", async (_what, text) => {
+  it.each([["nothing", ""], ["blank lines", " \n\u200b\n "], ["a link alone", "https://files.example.test/policy.pdf"], ["a link to a file share alone", "file://share.example.test/policies/access.docx"], ["punctuation", "---"]])("is saved as a draft and not submitted or published as an emergency change (%s)", async (_what, text) => {
     const t = await team(); const id = await create(t, text);
     const r = await submit(t, id); expect(r.status).toBe(400); expect(err(r)).toBe(NO_TEXT_SUBMIT);
     const e = await again(t.casey, id); expect(e.status).toBe(400); expect(err(e)).toBe(NO_TEXT_EMERGENCY);
@@ -134,11 +134,15 @@ describe("a policy without written text", () => {
   it("any written text is enough", async () => {
     const t = await team(); for (const text of ["Lock your screen.", "\u0642\u0641\u0644", "See https://files.example.test/policy.pdf"]) ok(await submit(t, await create(t, text)));
   });
+  it("an address of any kind is a link, whatever opens it; the words beside it are the text", () => {
+    for (const x of ["ftp://files.example.test/policy.pdf", "ms-word:ofe|u|https://files.example.test/policy.docx", "www.example.test/policy", "HTTPS://FILES.EXAMPLE.TEST/P"]) { expect(hasPolicyText(x), x).toBe(false); expect(hasPolicyText(`Lock your screen. ${x}`), x).toBe(true); }
+    expect(hasPolicyText("a".repeat(200_000))).toBe(true);
+  });
   it("already in review: it cannot be approved, and the approver sends it back to its owner", async () => {
     const t = await team(); const id = await create(t, "Lock your screen."); ok(await submit(t, id)); stored(id).versions[0].body = "";
     const { hash } = await read(t.owen, id); const r = await call("POST", `ws/policies/${id}/approve`, { reason: "Reviewed with the security team", hash }, t.owen.cookie);
     expect(r.status).toBe(400); expect(err(r)).toBe(NO_TEXT_APPROVE); expect((await pol(t.owen, id)).versions[0].status).toBe("In review");
-    expect(err(await call("POST", `ws/policies/${id}/approver`, { approverId: t.casey.id }, t.jordan.cookie))).toBe(NO_TEXT_SUBMIT);
+    expect(err(await call("POST", `ws/policies/${id}/approver`, { approverId: t.casey.id }, t.jordan.cookie))).toBe(NO_TEXT_APPROVER);
     ok(await call("POST", `ws/policies/${id}/return`, { reason: "Write the policy text first", hash }, t.owen.cookie)); expect((await pol(t.owen, id)).versions[0].status).toBe("Draft");
   });
   it("already approved: publishing returns it to draft for its owner, who is told", async () => {
@@ -152,6 +156,6 @@ describe("a policy without written text", () => {
   });
   it("published as an emergency change: its retrospective approval is refused, its rejection is not", async () => {
     const t = await team(); const id = await published(t); await emergency(t, id, "First emergency text."); stored(id).versions[1].body = "";
-    expect(err(await decide(t.casey, id, "PX-1", "approve"))).toBe(NO_TEXT_APPROVE); ok(await decide(t.casey, id, "PX-1", "reject"));
+    expect(err(await decide(t.casey, id, "PX-1", "approve"))).toBe(NO_TEXT_EXCEPTION); ok(await decide(t.casey, id, "PX-1", "reject"));
   });
 });

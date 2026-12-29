@@ -55,6 +55,21 @@ describe("the billing contact leaves the company", () => {
     four(); await runTick(c.d); expect([jordan, casey, bo].map(told)).toEqual([1, 1, 1]);
     c.clock += 60_000; four(); await runTick(c.d); expect(c.logged("billing.contact.left")).toHaveLength(1);
   });
+  it("keeps the warning after the person's account is erased, until the contact is changed or the address is a member's again", async () => {
+    await offboard(sam); c.store.profiles.get(sam.id)!.email = "erased-1@erased.invalid"; expect(await left()).toEqual([true, true]);
+    await setContact("Finance team", "finance@northwind.example"); expect(await left()).toEqual([false, false]);
+    await setContact(sam.person, sam.email); expect(await left()).toEqual([true, true]);
+    const id = "00000000-0000-4000-8000-0000000000aa"; await c.store.insertProfile({ id, email: sam.email, person: sam.person, status: "Active", requestedAt: c.clock }); expect(await left()).toEqual([true, true]);
+    c.dir.addMember(c.id, id, "employee"); expect(await left()).toEqual([false, false]);
+  });
+  it("is told once for one departure, also when a later request to join is declined", async () => {
+    await offboard(sam); const m = c.dir.memberships.find((x) => x.userId === sam.id)!;
+    const at = { at: c.clock, actor: "Test", action: "test", target: "", cat: "Access", space: "ws" as const, ip: "system", tenantId: c.id };
+    m.lastActive = c.clock; await c.dir.requestToJoin(c.id, sam.id, c.clock, at); expect(await left()).toEqual([true, true]);
+    c.clock += 60_000; await c.dir.decide(c.id, casey.id, sam.id, "Removed", "Not needed any more", c.clock, at);
+    const { tellContactLeft } = await import("@/server/billingContact"); await tellContactLeft(c.d, { id: "", name: "System", role: "system", tenantId: c.id, ip: "system" });
+    expect(await left()).toEqual([true, true]); expect(c.logged("billing.contact.left")).toHaveLength(1); expect([jordan, casey, bo].map(told)).toEqual([1, 1, 1]);
+  });
   it("is shown to platform staff only, and the Admin Console answer holds nothing else about the company", async () => {
     await offboard(sam); expect((await c.call("GET", `admin/billing/accounts/${c.id}/contact`, {}, jordan)).status).toBe(403);
     expect(await c.ok("GET", `admin/billing/accounts/${c.id}/contact`, {}, kim)).toEqual({ left: true });

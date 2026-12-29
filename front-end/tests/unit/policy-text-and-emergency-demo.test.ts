@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { appStore } from "@/lib/store";
 import { WS_AUDIT } from "@/lib/audit";
-import { NO_TEXT_APPROVE, NO_TEXT_EMERGENCY, NO_TEXT_PUBLISH, NO_TEXT_SUBMIT } from "@/lib/policyText";
+import { approvals } from "@/lib/approvals";
+import { NO_TEXT_APPROVE, NO_TEXT_APPROVER, NO_TEXT_EMERGENCY, NO_TEXT_PUBLISH, NO_TEXT_SUBMIT } from "@/lib/policyText";
 import {
   approveVersion, createPolicy, decideException, emergencyPublish, findPolicy, openException, openForReview, publishVersion, returnToDraft, savePolicy, setApprover, submitForReview, whyCannotEmergency, whyCannotSubmit,
 } from "@/features/policies/services/policies";
@@ -23,9 +24,17 @@ describe("demonstration: another emergency change after a rejected one", () => {
     const name = "Rule policy A"; const id = await create(name, "Approved text."); await normal(id);
     const save = (body: string) => savePolicy(id, { name, body, cycle: 12, note: "Urgent wording" });
     await save("First emergency text."); await emergencyPublish(id, REASON); await reject(id, "PX-1"); await save("First emergency text.");
-    expect(whyCannotEmergency(findPolicy(id))).toMatch(/^Emergency change PX-1 \(v1\.1\) of this policy was rejected\. Submit the draft for the normal approval\./);
+    expect(whyCannotEmergency(findPolicy(id))).toMatch(/^Emergency change PX-1 \(v1\.1\) of this policy was rejected\. This version needs the normal approval\./);
     for (const r of ["admin", "admin2"]) { as(r); await expect(emergencyPublish(id, REASON)).rejects.toThrow(/PX-1 .* was rejected/); }
     await normal(id); await save("Later emergency text."); await emergencyPublish(id, REASON); expect(findPolicy(id).exceptions).toHaveLength(2);
+  });
+});
+describe("demonstration: another emergency change after one that ran out", () => {
+  it("is refused although nobody opened the policy since the deadline", async () => {
+    const name = "Rule policy D"; const id = await create(name, "Approved text."); await normal(id); const save = (body: string) => savePolicy(id, { name, body, cycle: 12, note: "Urgent wording" });
+    await save("First emergency text."); await emergencyPublish(id, REASON); await save("Second emergency text.");
+    const x = findPolicy(id).exceptions[0]; approvals.get().list.find((a) => a.id === x.approvalId)!.expiresAt = Date.now() - 1; x.dueBy = "2026-01-05";
+    await expect(emergencyPublish(id, REASON)).rejects.toThrow(/PX-1 .* was not approved in time/); expect(findPolicy(id).exceptions).toHaveLength(1);
   });
 });
 describe("demonstration: a policy without written text", () => {
@@ -38,7 +47,7 @@ describe("demonstration: a policy without written text", () => {
   });
   it("already in review it is sent back, and already approved it returns to draft when it is published", async () => {
     const id = await create("Rule policy C", "Lock your screen."); await submitForReview(id, "Owen Hart"); findPolicy(id).versions[0].body = "";
-    await expect(setApprover(id, "Casey Morgan")).rejects.toThrow(NO_TEXT_SUBMIT);
+    await expect(setApprover(id, "Casey Morgan")).rejects.toThrow(NO_TEXT_APPROVER);
     as("owner"); let { hash } = await openForReview(id); await expect(approveVersion(id, { reason: OK, hash })).rejects.toThrow(NO_TEXT_APPROVE);
     await returnToDraft(id, "Write the policy text first", hash); as("admin"); await savePolicy(id, { name: "Rule policy C", body: "Lock your screen.", cycle: 12, note: "" });
     await submitForReview(id, "Owen Hart"); as("owner"); ({ hash } = await openForReview(id)); await approveVersion(id, { reason: OK, hash });

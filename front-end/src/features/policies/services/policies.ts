@@ -33,7 +33,7 @@ import { assertNotFrozen, inAuditorScope } from "@/services/audits";
 import {
   emergencyRepeatBlock, emergencyVersionOf, normalApprovalBlock, noteNormalApproval, previousVersion, restoreApproved, restoreBlock, unapprovedInForce, unapprovedText, unwindEmergency, unwoundText, type UnapprovedInForce,
 } from "@/lib/policyEmergency";
-import { APPROVAL_FIELDS, NO_TEXT_APPROVE, NO_TEXT_EMERGENCY, NO_TEXT_PUBLISH, NO_TEXT_SUBMIT, policyTextBlock } from "@/lib/policyText";
+import { APPROVAL_FIELDS, NO_TEXT_APPROVE, NO_TEXT_APPROVER, NO_TEXT_EMERGENCY, NO_TEXT_EXCEPTION, NO_TEXT_PUBLISH, NO_TEXT_SUBMIT, policyTextBlock } from "@/lib/policyText";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 /** Production: the same change on the server (under /api/ws), then the workspace reloads. */
@@ -277,7 +277,7 @@ export function setApprover(id: string, approverName: string) {
   return viaApi(() => {
     const p = need(id); assertNotFrozen("policy", id, "policy change"); lapsedNow(id); const w = workVersion(p);
     if (!w || w.status !== "In review") throw new SodError("Only a version in review has an approver.");
-    guard(roleReason("naming an approver", "admin", "owner"), isPolicyOwner(p) ? null : `Only the policy owner (${p.owner}) can name the approver.`, policyTextBlock(w, NO_TEXT_SUBMIT));
+    guard(roleReason("naming an approver", "admin", "owner"), isPolicyOwner(p) ? null : `Only the policy owner (${p.owner}) can name the approver.`, policyTextBlock(w, NO_TEXT_APPROVER));
     const person = personByName(approverName, "admin", "owner"); if (!person) throw new SodError("Choose an approver with the admin or owner role.");
     if (editorsOf(w).some((e) => samePerson(e, person.name))) throw new SodError("Segregation of duties: the approver cannot be the author or a last editor.");
     guard(policyPublisherBlock(isPublisher(w, person.name)));
@@ -461,7 +461,8 @@ export async function publishVersion(id: string, hash?: string) {
 /** Emergency change: admin publishes immediately; an exception record needs retrospective approval within 5 business days by a different person. */
 export function emergencyPublish(id: string, reason: string) {
   return viaApi(() => {
-    const p = need(id); guard(whyCannotEmergency(p)); assertNotFrozen("policy", id, "policy emergency"); const w = workVersion(p) as PolicyVersion;
+    lapseEmergencies(); const p = need(id); guard(whyCannotEmergency(p)); assertNotFrozen("policy", id, "policy emergency"); // one that ran out counts, as on the server
+    const w = workVersion(p) as PolicyVersion;
     const r = reasonText(reason, 20, "An emergency justification");
     const me = getActor();
     const due = addBusinessDays(new Date(), EMERGENCY_DAYS);
@@ -514,7 +515,7 @@ export async function decideException(id: string, exId: string, decision: "appro
     const p = need(id); const x = (p.exceptions as PolicyException[]).find((e) => e.id === exId); if (!x) throw new SodError("Exception not found.");
     guard(whyCannotDecideException(p, x)); if (decision === "approve") assertNotFrozen("policy", id, "exception approval");
     const v = emergencyOf(p, x); if (!v) throw new SodError("Emergency version not found."); // deny by default: nothing to have read
-    if (decision === "reject") reasonText(reason, 10, "A reason"); else guard(policyTextBlock(v, NO_TEXT_APPROVE), reasonBlock(String(reason ?? "")));
+    if (decision === "reject") reasonText(reason, 10, "A reason"); else guard(policyTextBlock(v, NO_TEXT_EXCEPTION), reasonBlock(String(reason ?? "")));
     assertReadDemo(p.id, v.ver, now, hash);
     const me = getActor().name;
     if (decision === "approve") engineApprove(x.approvalId, reason); else engineReject(x.approvalId, reason);

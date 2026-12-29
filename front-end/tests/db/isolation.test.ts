@@ -2832,7 +2832,7 @@ describe.runIf(!!URL_)("tenant isolation in the database (row level security)", 
       await member(ode, `${REMOVED}, rejected = false`); expect(await left("ODE@rights.example.test")).toEqual({ id: ode, at: 1700000000000 }); expect(await left("ode@rights.example.test", H2)).toBeNull(); // an admin there
       await member(ode, "status = 'Suspended'"); expect(await left("ode@rights.example.test")).toBeNull();
       await member(ode, `${REMOVED}, rejected = true, invited_by = null, source = null, last_active_ms = null`); expect(await left("ode@rights.example.test")).toBeNull(); // a declined request to join
-      await member(ode, "last_active_ms = 1699999999999"); expect(await left("ode@rights.example.test")).toMatchObject({ id: ode });
+      await member(ode, "last_active_ms = 1699999999999"); expect(await left("ode@rights.example.test")).toEqual({ id: ode, at: null }); // a member once, whose later request to join was declined
       await member(ode, "status = 'Pending'"); expect(await left("ode@rights.example.test")).toEqual({ id: ode, at: null }); await member(ode, `${REMOVED}, rejected = false`);
       expect(await left("finance@rights.example.test")).toBeNull();
     });

@@ -46,7 +46,7 @@ import {
   emergencyRepeatBlock, emergencyVersionOf, normalApprovalBlock, noteNormalApproval, previousVersion, restoreApproved, restoreBlock, startedText, unapprovedInForce, unapprovedText, unwindEmergency, unwoundText, waitsForOwner,
   type EmergencyPublisher,
 } from "@/lib/policyEmergency";
-import { APPROVAL_FIELDS, NO_TEXT_APPROVE, NO_TEXT_EMERGENCY, NO_TEXT_PUBLISH, NO_TEXT_SUBMIT, policyTextBlock } from "@/lib/policyText";
+import { APPROVAL_FIELDS, NO_TEXT_APPROVE, NO_TEXT_APPROVER, NO_TEXT_EMERGENCY, NO_TEXT_EXCEPTION, NO_TEXT_PUBLISH, NO_TEXT_SUBMIT, policyTextBlock } from "@/lib/policyText";
 import type { Deps } from "../types";
 import { approversFor, approvalsView, decidingRole, invalid, membersOf, modAllowed, missing, namesOf, ok, refuse, str, sweepApprovals, txt, wsRoute, type WsHelpers, baseOf } from "./common";
 import { POLICY_APPROVER_NOT_ELIGIBLE, leadsProgramme } from "@/lib/duties";
@@ -397,7 +397,7 @@ export function policyRoutes(h: WsHelpers) {
       if (what === "submit" || what === "approver") {
         if (what === "submit") refuse(policySubmitBlock(me.role, p.ownerId === me.id, p.owner, w?.status ?? null));
         else { if (!w || w.status !== "In review") invalid("Only a version in review has an approver."); refuse(roleBlock(me.role, "naming an approver", "admin", "owner"), p.ownerId === me.id ? null : `Only the policy owner (${p.owner}) can name the approver.`); }
-        { const no = policyTextBlock(w, NO_TEXT_SUBMIT); if (no) invalid(no); }
+        { const no = policyTextBlock(w, what === "submit" ? NO_TEXT_SUBMIT : NO_TEXT_APPROVER); if (no) invalid(no); }
         const bad = policyApproverBlock(editorIds(w!).has(named!.id), named!.id === p.ownerId || named!.id === me.id); if (bad) refuse(bad);
         refuse(policyPublisherBlock(named!.id === w!.emergencyPublisher?.byId));
         if (!eligible.some((m) => m.id === named!.id)) invalid(POLICY_APPROVER_NOT_ELIGIBLE);
@@ -671,7 +671,7 @@ export function policyRoutes(h: WsHelpers) {
       const a = (await t.approval(x.approvalId, EMG)) ?? missing("Request");
       refuse(exceptionBlock(t, me, x, v, a));
       if (!v) missing("Emergency version"); // deny by default: nothing to have read
-      if (decision === "approve") { const no = policyTextBlock(v, NO_TEXT_APPROVE); if (no) invalid(no); }
+      if (decision === "approve") { const no = policyTextBlock(v, NO_TEXT_EXCEPTION); if (no) invalid(no); }
       const reason = txt(r.body.reason, EXCEPTION_REASON_MAX); const bad = reasonBlock(reason); if (bad) invalid(bad);
       const hash = await assertRead(t, p.id, v!, r.body.hash); // WS6: only on the emergency version served to the person deciding, before anything is written
       if (decision === "approve") { await t.vote(a.id, reason); await t.setApproval(a.id, "Approved", reason); }
