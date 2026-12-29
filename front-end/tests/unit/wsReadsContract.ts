@@ -231,6 +231,15 @@ export function wsReadsContract(store: string, harness: () => ReadsHarness) {
       expect(ids(await tx((t) => t.find("incident", { closedAt: { gte: 0 } })))).toEqual(["I1", "I5"]);
     });
 
+    it("a sequence is read without taking a number, and a person's own access requests are found", async () => {
+      expect(await h.ws.tx(h.X, h.t0 + 9, async (t) => {
+        const seen = [await t.counted("counted-check"), await t.next("counted-check", 0), await t.next("counted-check", 0), await t.counted("counted-check"), await t.counted("counted-check")];
+        for (const [id, requesterId] of [["AR-901", "u1"], ["AR-902", "u2"], ["AR-903", "u1"]] as const) await t.insert("access-request", id, { id, requesterId });
+        return seen;
+      })).toEqual([0, 1, 2, 2, 2]);
+      expect(ids(await tx((t) => t.find("access-request", { requesterId: "u1" })))).toEqual(["AR-901", "AR-903"]);
+    });
+
     it("phase 1b: a scan resumes after a record's cursor, either way, and refuses a cursor that is not one", async () => {
       const from = await tx(async (t) => cursorOf((await t.getMany("grant", ["G-9"]))[0]));
       expect(from).toEqual({ createdMs: h.t0 + 1, id: "G-9" });
