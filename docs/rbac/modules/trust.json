@@ -211,7 +211,7 @@
       "channel": "in-app (opens the Trust Center)"
     },
     {
-      "trigger": "An account or a viewer is revoked, or a document is taken back from them (whoever still held documents, never the person who did it)",
+      "trigger": "An account or a viewer is revoked, or a document is taken back from them (whoever still held documents: a visitor, or an active member whose role opens the Trust Center; never the person who did it)",
       "recipients": "the viewer, without the reason",
       "channel": "email (and in-app for members)"
     },

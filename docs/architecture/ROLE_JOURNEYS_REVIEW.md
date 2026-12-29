@@ -634,7 +634,7 @@ Abuse controls:
 
 ### 7.4 QA use cases
 1. Given vendor A has a session for VQ-1 at tenant X, when they POST `vendor-portal/draft` with `qid=VQ-9` or a tenant Y id in the body, then only VQ-1 at X changes.
-2. Given an OTP issued for VQ-1 at X, when it is used against a tenant Y questionnaire, then "That code has expired" is returned and no session is created.
+2. Given an OTP issued for VQ-1 at X, when it is used against a tenant Y questionnaire, then the code is refused with the one answer every code that does not work gets, and no session is created.
 3. Given a valid link, when 3 wrong addresses are entered, then the link returns 404 and each attempt is audited. The correct address then fails too.
 4. Given a wrong address is entered, then the reply is identical to the reply for the right address, and no code is sent.
 5. Given a submitted questionnaire, when the vendor posts a draft or submits again, then 409 is returned and v1 is unchanged. Opening the original link again is refused.

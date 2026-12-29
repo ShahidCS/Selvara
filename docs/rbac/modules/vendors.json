@@ -223,7 +223,7 @@
     },
     {
       "trigger": "A vendor request is approved or dismissed",
-      "recipients": "the requester",
+      "recipients": "the requester (not when they dismiss their own)",
       "channel": "in-app (opens My Work, where the state stays listed)"
     },
     {

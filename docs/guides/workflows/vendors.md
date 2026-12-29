@@ -215,7 +215,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | Trigger | Who receives it | Channel |
 |---|---|---|
 | A new vendor is requested | every active admin and owner except the requester | in-app (also a My Work task) |
-| A vendor request is approved or dismissed | the requester | in-app (opens My Work, where the state stays listed) |
+| A vendor request is approved or dismissed | the requester (not when they dismiss their own) | in-app (opens My Work, where the state stays listed) |
 | A four-eyes request (Critical onboarding, gate, tier, waiver) is approved or rejected | its requester | in-app |
 | A vendor whose gate was approved is raised to Critical, so the gate needs approval again | every active Company Admin and Owner | in-app (opens the vendor's page) |
 | A four-eyes request is raised | admins and owners who may decide it | none (it appears in the Vendor approvals panel and the bell's approvals list; no message is sent) |
