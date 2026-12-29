@@ -215,7 +215,7 @@ describe("access", () => {
     expect((await call("POST", `ws/access/reviews/${id}/accounts/0/decision`, { decision: "Revoke", accountId: acc }, owen.cookie)).status).toBe(403);
     await call("POST", `ws/access/reviews/${id}/accounts/0/decision`, { decision: "Revoke", accountId: acc }, casey.cookie);
     expect((await call("POST", `ws/access/reviews/${id}/complete`, {}, jordan.cookie)).status).toBe(403);
-    expect((await call("POST", `ws/access/reviews/${id}/complete`, {}, casey.cookie)).status).toBe(200);
+    expect((await call("POST", `ws/access/reviews/${id}/complete`, {}, casey.cookie)).body).toEqual({ name: "Q4 privileged review", revocations: 1, revoked: 1, manual: 0 });
     expect(body<{ grants: { user: string }[] }>(await call("GET", "ws/data/access", {}, jordan.cookie)).grants.map((g) => g.user)).toEqual(["Priya Nair"]);
   });
 });

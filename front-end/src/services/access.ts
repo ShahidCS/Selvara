@@ -212,10 +212,16 @@ export function decideReviewAccount(reviewId: string, index: number, d: ReviewDe
   }, () => post<{ user: string } | null>(`/access/reviews/${encodeURIComponent(reviewId)}/accounts/${index}/decision`, { decision: d }));
 }
 
+export interface ReviewDone { /** accounts decided "Revoke" */ revocations: number; /** those whose access was removed here */ revoked: number; /** those with no matching access here */ manual: number }
+export function reviewDoneText(r: ReviewDone): string {
+  if (!r.revocations) return "Review completed. No access was revoked.";
+  const left = r.manual === 1 ? " 1 has no matching access here: remove it by hand in its system." : r.manual ? ` ${r.manual} have no matching access here: remove them by hand in their systems.` : "";
+  return `Review completed. ${r.revoked} of ${r.revocations} revocation${r.revocations === 1 ? "" : "s"} applied.${left}`;
+}
 /** Prototype: accCompleteReview. Open review, every account decided; a review with privileged accounts is completed by someone other than its creator.
  *  Revoke decisions are applied now: the grant is set to Revoked and removed from DATA.access. */
 export function completeReview(reviewId: string) {
-  return viaApi<{ name: string; revocations: number; revoked: number } | null>(() => {
+  return viaApi<({ name: string } & ReviewDone) | null>(() => {
     assertRole("complete an access review", "admin", "owner");
     const rv = ACCESS_REVIEWS.find((x) => x.id === reviewId);
     if (!rv || rv.status !== "Open" || !rv.accounts.every((a: any) => a.decision)) return null;
@@ -232,6 +238,6 @@ export function completeReview(reviewId: string) {
     });
     wsLog("access.review.completed", `${rv.name}; ${rv.accounts.filter((a: any) => a.decision === "Revoke").length} revocation(s), ${revoked} applied${manual ? ", " + manual + " need manual follow-up" : ""}; completed by ${rv.completedBy}`, "Access");
     bumpData();
-    return { name: rv.name as string, revocations: rv.accounts.filter((a: any) => a.decision === "Revoke").length, revoked };
-  }, () => post<{ name: string; revocations: number; revoked: number } | null>(`/access/reviews/${encodeURIComponent(reviewId)}/complete`, {}));
+    return { name: rv.name as string, revocations: rv.accounts.filter((a: any) => a.decision === "Revoke").length, revoked, manual };
+  }, () => post<({ name: string } & ReviewDone) | null>(`/access/reviews/${encodeURIComponent(reviewId)}/complete`, {}));
 }

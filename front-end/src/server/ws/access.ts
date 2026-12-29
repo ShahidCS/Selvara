@@ -248,7 +248,7 @@ export function accessRoutes(h: WsHelpers) {
       }
       v.status = "Complete"; v.completedBy = c.actor.name; await t.update("access-review", v.id, v, rec.version);
       await t.audit("access.review.completed", `${v.name}; ${k} revocation(s), ${m} applied${u ? `, ${u} need manual follow-up` : ""}; completed by ${c.actor.name}`, "Access");
-      return ok(v);
+      return ok({ name: v.name, revocations: k, revoked: m, manual: u });
     });
   });
   return {
