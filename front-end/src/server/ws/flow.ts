@@ -10,7 +10,7 @@ import { approvalStepUp } from "./decisionGate";
 import { actsAs } from "./delegation";
 import { approvalRecord } from "./structured";
 import { PEOPLE_KINDS, applyMfaReset, dropFiles, endSessions, mailMfaReset, offboardIn, sweepPeople } from "./people";
-import { resetKeepsPasskeys } from "../mfaReset";
+import { resetKeepsPasskeys, SUPPORT_RESETS, supportResets } from "../mfaReset";
 import { WsConflict, type Actor } from "./store";
 
 const KINDS = [...PEOPLE_KINDS, ...ACCESS_KINDS];
@@ -29,7 +29,7 @@ export function flowRoutes(h: WsHelpers) {
     // GAP-076: whether an approved MFA reset keeps the person's passkeys (a platform super admin's) is a directory read, made before the unit
     // of work (connGuard.ts): the request is read first in a short read-only one (its payload never changes)
     const pre = decision === "approve" ? await d.ws.tx(me, d.now(), (t) => t.approval(id, ["mfa-reset-member"])) : null;
-    const keep = pre ? { personId: String(pre.payload.personId), passkeys: await resetKeepsPasskeys(d, String(pre.payload.personId)) } : null;
+    const keep = pre ? { personId: String(pre.payload.personId), passkeys: await resetKeepsPasskeys(d, String(pre.payload.personId)), support: await supportResets(d, String(pre.payload.personId)) } : null;
     const res = await d.ws.tx(me, d.now(), async (t) => {
       await sweepPeople(t); await sweepAccess(t);
       const a = (await t.approval(id, KINDS)) ?? missing("Request");
@@ -65,6 +65,11 @@ export function flowRoutes(h: WsHelpers) {
         const m = await d.dir.membership(me.tenantId, String(a.payload.transferToId), me.id); // joins this unit of work
         if (m?.status !== "Active" || !["admin", "owner"].includes(m.role)) throw new WsConflict(recipientGone(String(a.payload.transferTo)));
       }
+      // the person joined another company since the request: Selvara support resets them now (mfaReset.ts). Nothing changed so far.
+      if (decision === "approve" && a.kind === "mfa-reset-member" && (keep?.personId !== String(a.payload.personId) || keep.support)) {
+        await t.audit("person.mfa.reset.refused", `${a.payload.person}: Selvara support makes this reset; request ${a.id}`, "Access", false, behalf);
+        return { status: 409, body: { error: `${SUPPORT_RESETS} Reject this request.` } };
+      }
       if (decision === "approve") await approvalStepUp(d, r, c, a); // BP-029: once every rule passed
       if (as.onBehalfOf) {
         const m = meta?.data ?? { delegated: {} }; m.delegated[me.id] = namedId!;
@@ -88,9 +93,9 @@ export function flowRoutes(h: WsHelpers) {
       } else if (a.kind === "mfa-reset-member") {
         // applied before this unit of work commits: if it fails, the decision is undone too and can be made again (the reset is idempotent);
         // the email goes once the decision has committed (its log entry is written on another connection: connGuard.ts)
-        const personId = String(a.payload.personId);
-        await applyMfaReset(d, personId, keep?.personId === personId && keep.passkeys);
-        after = () => mailMfaReset(d, me.tenantId, personId).catch(() => undefined); // never fails the committed decision (sendMail logs its own failures)
+        const personId = String(a.payload.personId); const company = c.a.company?.name ?? "your company";
+        await applyMfaReset(d, personId, keep?.personId === personId && keep.passkeys, company);
+        after = () => mailMfaReset(d, me.tenantId, personId, company).catch(() => undefined); // never fails the committed decision (sendMail logs its own failures)
         await t.audit("person.mfa.reset", `${a.payload.person}; approved by ${by}${as.onBehalfOf ? ` (${me.name} on behalf of ${as.onBehalfOf}, by delegation)` : ""}; ticket ${a.payload.ticket}; effects applied: sessions revoked, factors removed, user notified, re-enrolment forced, recovery codes invalidated`, "Access", false, behalf);
       } else if (a.kind === "offboard") {
         const p = { id: String(a.payload.personId), name: String(a.payload.person), member: a.payload.member !== false };

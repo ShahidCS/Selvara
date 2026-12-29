@@ -464,7 +464,7 @@ export class MemoryWsStore implements WsStore {
     requests: [] as (ApprovalRow & { tenantId: string; forbidIds: string[] })[],
   };
   get rows() { return this.st.rows; }
-  constructor(private store: Store) {}
+  constructor(private store: Store) { (store as MemoryStore).workspaceRequests = () => this.st.requests; }
   private key = (t: string, k: string, i: string) => `${t}\u0000${k}\u0000${i}`;
   async tx<T>(actor: Actor, now: number, work: (t: WsTx) => Promise<T>, opts: WsTxOptions = {}): Promise<T> {
     const st = this.st; const key = this.key;

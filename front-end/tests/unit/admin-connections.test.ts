@@ -271,7 +271,7 @@ describe("an approved admin-level MFA reset is checked before the decision's tra
     const a = (await approvals(t.ravi.cookie)).find((x) => x.kind === "mfa-reset-admin")!;
     dir.memberships.find((m) => m.userId === t.jordan.id)!.role = "employee"; // no longer an admin
     const before = store.auditLog.length;
-    expect(await decide(t.ravi.cookie, a.id)).toEqual({ status: 409, body: { error: "Jordan Avery is no longer an admin or owner of Acme Test Co. Reject this request." } });
+    expect(await decide(t.ravi.cookie, a.id)).toEqual({ status: 409, body: { error: "Jordan Avery is no longer an admin or owner of Acme Test Co, or a member of it and of another company. Reject this request." } });
     expect(store.auditLog.length).toBe(before); expect(plat.requests.find((x) => x.id === a.id)!.status).toBe("Pending");
     expect(await auth.mfaEnrolled(t.jordan.id)).toBe(true); expect((await call("GET", "auth/session", {}, t.jordan.cookie)).status).toBe(200);
     dir.memberships.find((m) => m.userId === t.jordan.id)!.role = "admin";

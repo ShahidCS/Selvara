@@ -71,12 +71,12 @@ export class SupabaseAuth implements AuthProvider {
       .map((f) => ({ id: f.id, label: labelOf(f.friendly_name), createdAt: Date.parse(f.created_at) || 0 })).sort((a, b) => a.createdAt - b.createdAt);
   }
   async removeTotp(userId: string, factorId: string) { const r = await this.service().auth.admin.mfa.deleteFactor({ id: factorId, userId }); if (r.error) throw upstream("auth.mfa-delete", r.error); }
-  private async tryCode(c: SupabaseClient, code: string) {
+  private async tryCode(c: SupabaseClient, code: string, only?: string[]) {
     const { data } = await c.auth.mfa.listFactors();
-    for (const f of data?.totp ?? []) if (f.status === "verified") { const { error } = await c.auth.mfa.challengeAndVerify({ factorId: f.id, code }); if (!error) return f.id; }
+    for (const f of data?.totp ?? []) if (f.status === "verified" && (!only || only.includes(f.id))) { const { error } = await c.auth.mfa.challengeAndVerify({ factorId: f.id, code }); if (!error) return f.id; }
     return null;
   }
-  async verifyAnyTotp(t: T, code: string) { return this.tryCode(await this.as(t), code); }
+  async verifyAnyTotp(t: T, code: string, only?: string[]) { return this.tryCode(await this.as(t), code, only); }
   async enrollTotpStepUp(t: T, code: string, label: string) {
     const c = await this.as(t); if (!(await this.tryCode(c, code))) return null; // the session is now at the two-step level
     const { data: list } = await c.auth.mfa.listFactors();

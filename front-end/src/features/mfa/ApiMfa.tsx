@@ -3,6 +3,7 @@ import { Chip, DataTable, Empty, Icon, Page, StatusChip, type DTColumn, SelectLi
 import { LayerFoot } from "@/components/shell/LayerProvider";
 import { ServerElevationBanner, useServerElevation, ELEVATE_TEXT } from "@/components/kit/admin/ServerElevation";
 import { apiMessage, RequestsTable, utcMin } from "@/components/kit/serverRequests";
+import { ROLE_LABEL } from "@/lib/rules";
 import { useLayer } from "@/hooks/useLayer";
 import { bumpData, useData, useModState } from "@/lib/store";
 import { apiFetch } from "@/services/http";
@@ -11,46 +12,49 @@ import * as platform from "@/services/platform";
 /* MFA Resets in production (programme group 8a; SOD_MATRIX section 4): a company admin or owner who lost their authenticator. Support (or an
    elevated super admin) asks after three identity checks, with a reason, details and a ticket, naming a second platform super admin; only
    that person decides, never the requester or the person being reset. On approval the server removes the person's authenticators and
-   recovery codes and ends every session; the person and the company's log are told. Members of a company are reset by their own admins. */
+   recovery codes and ends every session; the person, and the log and admins of every company they are privileged in, are told. The other
+   members of a company are reset by its own admins, except someone who is a member of more than one company: only platform staff reset them,
+   since the authenticator protects every company they work in. */
 interface Admin { tenantId: string; ref: string; company: string; userId: string; person: string; email: string; role: string; mfa: string; pending: boolean }
 interface Req { id: string; status: string; title: string; requestedBy: string; mine: boolean; named: string; ticket: string; reason: string; person: string; company: string; at: number; expiresAt: number; decided: string | null }
 interface Data { admins: Admin[]; supers: { id: string; name: string }[]; checks: string[]; reasons: string[]; requests: Req[] }
+const roleName = (role: string) => ROLE_LABEL[role] ?? role;
 const CHECK_TEXT: Record<string, string> = {
   "call-back": "Called the person back on the phone number the company already has on record (not one they gave in this request).",
-  sponsor: "Another admin or owner of the same company confirmed the request.",
+  sponsor: "An admin or owner of the same company, other than the person, confirmed the request.",
   id: "Checked a government ID or the company's own identity process, without keeping a copy.",
 };
-const EFFECTS = ["Their authenticators and recovery codes are removed.", "Every session they have ends, in every company.", "They enrol a new authenticator at their next sign-in.", "They and their company's audit log are told."];
+const EFFECTS = ["Their authenticators and recovery codes are removed.", "Every session they have ends, in every company.", "They enrol a new authenticator at their next sign-in.", "They are told, and so are the log and the admins of this company and of every other company they are an admin or owner of."];
 
 export function ApiMfa() {
   const v = useData(); const s = useServerElevation(); const L = useLayer();
   const [d, setD] = useState<Data | null>(null); const [err, setErr] = useState("");
   const [view, setView] = useModState<string>("mfa.api.view", "admins");
-  useEffect(() => { let on = true; apiFetch<Data>("/admin/mfa").then((x) => { if (on) { setD(x); setErr(""); } }, (e) => { if (on) setErr(apiMessage(e, "Could not load the company admins")); }); return () => { on = false; }; }, [v]);
+  useEffect(() => { let on = true; apiFetch<Data>("/admin/mfa").then((x) => { if (on) { setD(x); setErr(""); } }, (e) => { if (on) setErr(apiMessage(e, "Could not load the people")); }); return () => { on = false; }; }, [v]);
   const lock = s.canElevate && s.locked ? ELEVATE_TEXT : undefined; // support asks without an elevation; a super admin elevates first
   const cols: DTColumn<Admin>[] = [
-    { key: "person", header: "Admin", value: (a) => a.person, locked: true, render: (a) => <span className="strong">{a.person}</span> },
+    { key: "person", header: "Person", value: (a) => a.person, locked: true, render: (a) => <span className="strong">{a.person}</span> },
     { key: "email", header: "Email", value: (a) => a.email, render: (a) => a.email },
     { key: "company", header: "Company", value: (a) => a.company, render: (a) => a.company },
     { key: "ref", header: "Code", nowrap: true, value: (a) => a.ref, render: (a) => <span className="num">{a.ref}</span> },
-    { key: "role", header: "Role", value: (a) => a.role, render: (a) => (a.role === "owner" ? "Owner" : "Admin") },
+    { key: "role", header: "Role", value: (a) => roleName(a.role), render: (a) => roleName(a.role) },
     { key: "mfa", header: "MFA", value: (a) => (a.pending ? "Reset pending" : a.mfa), render: (a) => (a.pending ? <Chip cls="warn" icon="clock">Reset pending</Chip> : <StatusChip s={a.mfa} />) },
   ];
   const history = d?.requests.filter((r) => r.status !== "Pending") ?? [];
   return (
-    <Page mod="mfa" sub="Multi-factor resets for company admins and owners: three identity checks and a named second approver.">
+    <Page mod="mfa" sub="Multi-factor resets for company admins and owners, and for people in more than one company: three identity checks and a named second approver.">
       <ServerElevationBanner s={s} />
       <div className="card" data-tour="mfa-admins">
-        <div className="c-head"><div className="seg" role="tablist" aria-label="MFA reset views" data-tour="mfa-views">{[["admins", "Company admins"], ["requests", "Requests"], ["history", "History"]].map((x) => <button key={x[0]} role="tab" aria-selected={view === x[0]} onClick={() => setView(x[0])}>{x[1]}</button>)}</div></div>
+        <div className="c-head"><div className="seg" role="tablist" aria-label="MFA reset views" data-tour="mfa-views">{[["admins", "People"], ["requests", "Requests"], ["history", "History"]].map((x) => <button key={x[0]} role="tab" aria-selected={view === x[0]} onClick={() => setView(x[0])}>{x[1]}</button>)}</div></div>
         <div className="c-body scroll">
           {err ? <p className="errmsg errmsg-inherit" role="alert"><Icon name="alert" /><span>{err}</span></p> : !d ? <Skeleton />
             : view === "requests" ? <MfaRequests />
             : view === "history" ? (history.length ? <History rows={history} /> : <Empty icon="check" title="No resets yet">Decided, withdrawn and expired requests are listed here.</Empty>)
             : d.admins.length ? (
-              <DataTable<Admin> id="mfa-admins-api" label="Company admins and owners" rows={d.admins} rowKey={(a) => `${a.tenantId}:${a.userId}`} columns={cols} searchText={(a) => `${a.person} ${a.email} ${a.company} ${a.ref}`}
+              <DataTable<Admin> id="mfa-admins-api" label="People platform staff can reset" rows={d.admins} rowKey={(a) => `${a.tenantId}:${a.userId}`} columns={cols} searchText={(a) => `${a.person} ${a.email} ${a.company} ${a.ref}`}
                 rowActions={(a) => [{ label: "Request an MFA reset", whyNot: lock ?? (a.pending ? "A reset is already pending" : !d.supers.some((x) => x.id !== a.userId) ? "No other platform super admin can approve it" : null), run: () => L.openModal("Request an MFA reset", (close) => <><p style={{ margin: "0 0 10px" }}>For <strong>{a.person}</strong>.</p><RequestForm d={d} a={a} close={close} /></>) }]}
-                filters={[{ key: "mfa", label: "MFA", options: ["Enrolled", "Not enrolled", "Reset pending"], get: (a) => (a.pending ? "Reset pending" : a.mfa) }]} />
-            ) : <Empty icon="people" title="No company admins yet">Admins and owners of active companies appear here.</Empty>}
+                filters={[{ key: "mfa", label: "MFA", options: ["Enrolled", "Not enrolled", "Not checked", "Reset pending"], get: (a) => (a.pending ? "Reset pending" : a.mfa) }]} />
+            ) : <Empty icon="people" title="Nobody yet">Admins and owners of active companies, and members of more than one company, appear here.</Empty>}
         </div>
       </div>
     </Page>
@@ -60,7 +64,7 @@ export function ApiMfa() {
 function History({ rows }: { rows: Req[] }) {
   const cols: DTColumn<Req>[] = [
     { key: "at", header: "Requested", value: (r) => r.at, render: (r) => <span className="num">{utcMin(r.at)}</span> },
-    { key: "person", header: "Admin", value: (r) => r.person, locked: true, render: (r) => <span className="strong">{r.person}</span> },
+    { key: "person", header: "Person", value: (r) => r.person, locked: true, render: (r) => <span className="strong">{r.person}</span> },
     { key: "company", header: "Company", value: (r) => r.company, render: (r) => r.company },
     { key: "reason", header: "Reason", value: (r) => r.reason, render: (r) => <span style={{ fontSize: "var(--type-body-sm-size)" }}>{r.reason}</span> },
     { key: "ticket", header: "Ticket", value: (r) => r.ticket, render: (r) => <span className="num">{r.ticket}</span> },
@@ -85,7 +89,7 @@ function RequestForm({ d, a, close }: { d: Data; a: Admin; close: () => void }) 
   };
   return (
     <>
-      <p style={{ marginTop: 0, lineHeight: "var(--type-body-md-lh)" }}>This asks to reset multi-factor authentication for <b>{a.person}</b> ({a.email}), {a.role} of {a.company}. Nothing changes until the named platform super admin approves.</p>
+      <p style={{ marginTop: 0, lineHeight: "var(--type-body-md-lh)" }}>This asks to reset multi-factor authentication for <b>{a.person}</b> ({a.email}), {roleName(a.role)} of {a.company}. Nothing changes until the named platform super admin approves.</p>
       <div className="sectitle" style={{ marginTop: 0 }}>Effects when approved</div>
       <ul style={{ margin: "0 0 12px", paddingLeft: 18, fontSize: "var(--type-body-sm-size)", lineHeight: "var(--type-body-sm-lh)" }}>{EFFECTS.map((x) => <li key={x}>{x}</li>)}</ul>
       <fieldset style={{ border: 0, padding: 0, margin: 0 }}><legend className="sectitle">Identity checks (all three required)</legend>

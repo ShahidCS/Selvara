@@ -29,7 +29,7 @@ import { recordRanOut, sweepPlatform } from "./expiry";
 import { closeHoldBlock, heldLabels } from "@/lib/retention";
 import { jobsView } from "./scheduler";
 import { brokenChains, CHAIN_CLEAR_KIND } from "./auditChainJob";
-import { removePasskeysOnReset, resetKeepsPasskeys } from "./mfaReset";
+import { companiesToldOfReset, removePasskeysOnReset, resetKeepsPasskeys, type ResetTold } from "./mfaReset";
 import { EXPORT_GRANT, EXPORT_KIND, type ExportGrant } from "./adminlog";
 import { addOnName, addOnOn, isAddOn } from "@/lib/vendorQuestions";
 import { elevationSession } from "./platform";
@@ -43,6 +43,7 @@ const TICKET = /^[A-Z]{2,6}-\d{1,6}$/; const HOUR = 3600_000; const MIN_REASON =
 const ELEVATE = "Elevate to make changes.";
 const addOnText = (a: PriceList["addOns"]) => (a && Object.keys(a).length ? `; add-ons: ${Object.entries(a).map(([k, v]) => `${addOnName(k)} ${money(v.monthly, "USD")}/month`).join(", ")}` : "");
 const FINANCE_TITLE: Record<FinanceKind, string> = { credit: "Credit", refund: "Refund", markpaid: "Mark paid", writeoff: "Write off", void: "Void" };
+const MFA_LOOKUPS = 300;
 export const MFA_CHECKS = ["call-back", "sponsor", "id"]; export const MFA_REASONS = ["Lost or replaced phone", "Authenticator app removed", "Security key lost", "Locked out after device reset"];
 const pstoreOf = (d: Deps): PlatStore => closurePstore(d);
 const actorOf = (c: Ctx, r: Req): PActor => ({ id: c.p.id, name: c.p.person, ip: r.ip });
@@ -56,16 +57,19 @@ const invoiceView = (i: Invoice, now: number) => ({ ...i, status: shown(i, now),
 /* ---------------- what an approved group 8 request does (in the decision's transaction) ---------------- */
 /** What an approved request checks in the directory and the platform (pool connections of their own), read before the decision's
  *  transaction (connGuard.ts) for one request. The decision refuses with `block` before anything changes. */
-/** `keepPasskeys` (GAP-076): an admin MFA reset keeps the person's passkeys only when they are a platform super admin (read here, before). */
-export interface Group8Check { id: string; block: string | null; keepPasskeys?: boolean }
+/** `keepPasskeys` (GAP-076): an MFA reset keeps the person's passkeys only when they are a platform super admin (read here, before).
+ *  `told`: the companies whose log and admins are told of an MFA reset. */
+export interface Group8Check { id: string; block: string | null; keepPasskeys?: boolean; told?: ResetTold[] }
 export async function group8Check(d: Deps, a: ApprovalRow, deciderId: string): Promise<Group8Check> {
   const p = a.payload as Record<string, unknown>;
   // the person may still be erased: left every company, not platform staff, not erased already (the database checks again at completion)
   if (a.kind === ERASE_KIND) { const bad = await eraseBlock(d, String(p.userId)); return { id: a.id, block: bad ? `${bad} Reject this request.` : null }; }
-  // still an active admin or owner of that company when it is applied (a person who left or changed role is not reset this way)
+  // still an active admin or owner of that company, or a member of it and of another, when it is applied (a person who left or changed role is not reset this way)
   if (a.kind === "mfa-reset-admin") {
-    const still = (await d.plat.companyAdmins(deciderId)).some((x) => x.userId === String(p.userId) && x.tenantId === String(p.tenantId));
-    return { id: a.id, block: still ? null : `${p.person} is no longer an admin or owner of ${p.company}. Reject this request.`, keepPasskeys: await resetKeepsPasskeys(d, String(p.userId)) };
+    const userId = String(p.userId); const tenantId = String(p.tenantId);
+    const still = (await d.plat.mfaResetPeople(deciderId)).some((x) => x.userId === userId && x.tenantId === tenantId);
+    return { id: a.id, block: still ? null : `${p.person} is no longer an admin or owner of ${p.company}, or a member of it and of another company. Reject this request.`,
+      keepPasskeys: await resetKeepsPasskeys(d, userId), told: still ? await companiesToldOfReset(d, userId, { tenantId, company: String(p.company) }) : [] };
   }
   // owner decision 2026-12-05: an export goes only to platform staff; one who left since asking gets nothing
   if (a.kind === EXPORT_KIND) return { id: a.id, block: (await d.dir.platformRole(a.requestedBy)) ? null : `${a.requestedByName || "The requester"} is no longer platform staff. Reject this request.` };
@@ -134,15 +138,24 @@ export async function applyGroup8(d: Deps, q: Tx | null, a: ApprovalRow, approve
       await t.audit(a.kind === "rates.release" ? "rate.held.released" : "rate.override.applied", `${next.country} ${next.currency}: ${cur.rate} → ${next.rate}; ${next.taxType} ${next.taxRate} % from ${next.taxEffective}; reason: ${p.reason}; ticket ${p.ticket}; ${by}`);
     });
   } else if (a.kind === "mfa-reset-admin") {
-    const uid = String(p.userId); // still an admin or owner of that company: checked before the decision (group8Check)
+    const uid = String(p.userId); const told = checked.told ?? []; // still someone platform staff may reset: checked before the decision (group8Check)
     // the record first (it fails before anything changes), then the effects, each safe to repeat if the decision is retried:
     // the person's authenticators go (Supabase), then their passkeys (GAP-076), their recovery codes and every session, in every company, and the notice
-    await within(d, q, decider, (t) => t.audit("mfa.reset.approved", `${p.person} (${p.company}); ticket ${p.ticket}; identity checks: call-back, sponsor, ID; ${by}; effects: authenticators, passkeys and recovery codes removed, sessions ended, person told`, "Authentication", String(p.tenantId)));
+    // each company's own log names that company only: what else the person belongs to is not theirs to know
+    const what = (company: string) => `${p.person} (${company}); ticket ${p.ticket}; identity checks: call-back, sponsor, ID; ${by}; effects: authenticators, passkeys and recovery codes removed, sessions ended, person told`;
+    await within(d, q, decider, async (t) => {
+      await t.audit("mfa.reset.approved", what(String(p.company)), "Authentication");
+      for (const x of told) await t.companyAudit(x.tenantId, "mfa.reset.approved", what(x.company), "Authentication");
+    });
     await d.auth.resetMfa(uid); await removePasskeysOnReset(d, uid, checked.keepPasskeys === true); await d.store.replaceRecovery(uid, []);
     for (const ss of await d.store.sessionsOf(uid)) if (!ss.revokedAt) await d.store.updateSession(ss.idHash, { revokedAt: d.now(), revokedWhy: "MFA reset by the platform" });
     await d.store.insertNotice({ id: `n${d.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, userId: uid, at: d.now(), text: "Selvara's support team reset your multi-factor authentication. Sign in again and enrol a new authenticator. If you did not ask for this, contact your company admin at once." });
     // the email goes once the decision has committed (its entry in the company's log: another connection), as a company's own reset (ws/flow.ts)
-    return async () => { const person = await d.store.profileById(uid); if (person) await sendMail(d, person.email, { t: "mfa-reset", link: `${d.site.origin}/login` }, { tenantId: String(p.tenantId), actor: "Platform", ip: "platform" }); };
+    return async () => {
+      const text = `Selvara support reset the two-step verification of ${p.person}. Their sessions ended, and they set up a new authenticator at their next sign-in. If you did not expect this, contact Selvara support.`;
+      for (const x of told) for (const userId of x.admins) await d.store.insertNotice({ id: `n${d.now().toString(36)}${crypto.randomUUID().slice(0, 8)}`, userId, at: d.now(), text, tenantId: x.tenantId }).catch(() => undefined);
+      const person = await d.store.profileById(uid); if (person) await sendMail(d, person.email, { t: "mfa-reset", by: "Selvara support", link: `${d.site.origin}/login` }, { tenantId: String(p.tenantId), actor: "Platform", ip: "platform" });
+    };
   } else throw new WsRefused("This request cannot be applied here.", 409);
   return undefined;
 }
@@ -421,12 +434,14 @@ export function admin8Routes(h: Admin8Helpers): Record<string, H> {
 
   /* ---------- admin-level MFA resets ---------- */
   const mfaData = staff(async (d, _r, c) => {
-    const admins = await d.plat.companyAdmins(c.p.id);
-    const enrolled = await Promise.all(admins.slice(0, 300).map((a) => d.auth.mfaEnrolled(a.userId).catch(() => false)));
+    const admins = await d.plat.mfaResetPeople(c.p.id);
+    // everyone who can be reset is listed; whether they have an authenticator is asked for the first MFA_LOOKUPS people only
+    const people = [...new Set(admins.map((a) => a.userId))].slice(0, MFA_LOOKUPS);
+    const enrolled = new Map(await Promise.all(people.map(async (id) => [id, await d.auth.mfaEnrolled(id).catch(() => false)] as const)));
     const supers = await Promise.all((await d.plat.superAdmins(c.p.id)).map(async (id) => ({ id, name: (await d.store.profileById(id))?.person ?? "" })));
     const reqs = (await d.plat.approvals(c.p.id)).filter((a) => a.kind === "mfa-reset-admin");
     return ok({
-      admins: admins.slice(0, 300).map((a, i) => ({ ...a, mfa: enrolled[i] ? "Enrolled" : "Not enrolled", pending: reqs.some((x) => x.status === "Pending" && x.expiresAt > d.now() && x.subject === a.userId) })),
+      admins: admins.map((a) => ({ ...a, mfa: enrolled.has(a.userId) ? (enrolled.get(a.userId) ? "Enrolled" : "Not enrolled") : "Not checked", pending: reqs.some((x) => x.status === "Pending" && x.expiresAt > d.now() && x.subject === a.userId) })),
       supers: supers.filter((x) => x.id !== c.p.id), checks: MFA_CHECKS, reasons: MFA_REASONS,
       requests: reqs.map((x) => ({ id: x.id, status: x.status === "Pending" && x.expiresAt <= d.now() ? "Expired" : x.status, title: x.title, requestedBy: x.requestedByName, mine: x.requestedBy === c.p.id, named: x.payload.namedName, namedId: x.payload.named, ticket: x.payload.ticket, reason: x.payload.reason, person: x.payload.person, company: x.payload.company, at: x.createdAt, expiresAt: x.expiresAt, decided: x.decidedReason ?? null })),
     });
@@ -440,11 +455,11 @@ export function admin8Routes(h: Admin8Helpers): Record<string, H> {
     const details = s(r.body.details); if (details.length < 10) return err(400, "Describe what you verified (at least 10 characters).");
     const ticket = s(r.body.ticket, 20).toUpperCase(); if (!TICKET.test(ticket)) return err(400, "Enter a ticket reference like SEC-1234.");
     const userId = s(r.body.userId, 40); const tenantId = s(r.body.tenantId, 40); const named = s(r.body.named, 40);
-    const who = (await d.plat.companyAdmins(c.p.id)).find((x) => x.userId === userId && x.tenantId === tenantId); if (!who) return err(404, "Admin not found.");
+    const who = (await d.plat.mfaResetPeople(c.p.id)).find((x) => x.userId === userId && x.tenantId === tenantId); if (!who) return err(404, "Person not found: platform staff reset company admins and owners, and members of more than one company.");
     if (userId === c.p.id) return err(403, "You cannot reset your own MFA.");
     const supers = await d.plat.superAdmins(c.p.id);
     if (!supers.includes(named) || named === c.p.id || named === userId) return err(400, "Choose a named approver from the eligible people.");
-    if (await d.plat.pendingApproval(c.p.id, "mfa-reset-admin", userId, d.now())) return err(409, "A reset is already pending for this admin.");
+    if (await d.plat.pendingApproval(c.p.id, "mfa-reset-admin", userId, d.now())) return err(409, "A reset is already pending for this person.");
     const namedName = (await d.store.profileById(named))?.person ?? "";
     const title = `Reset MFA of ${who.person} (${who.role}, ${who.company})`;
     const id = await d.plat.requestApproval(c.p.id, { kind: "mfa-reset-admin", title, subject: userId, ttlMs: 24 * HOUR, forbid: [userId],

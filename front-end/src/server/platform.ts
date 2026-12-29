@@ -172,7 +172,9 @@ export interface Platform {
   /** Migration 0035: the plan tier and locked settings Selvara set for a company (defaults when none). Platform staff. */
   companyGovernance(userId: string, companyId: string): Promise<import("@/lib/governance").PlatformGovernance>;
   /** Every company's admins and owners (for admin-level MFA resets, 0010): no other member. */
-  companyAdmins(userId: string): Promise<{ tenantId: string; ref: string; company: string; userId: string; person: string; email: string; role: string }[]>;
+  /** Who platform staff may reset the MFA of (0050): company admins and owners, and every active member of more than one company, once for
+   *  each of their companies. */
+  mfaResetPeople(userId: string): Promise<{ tenantId: string; ref: string; company: string; userId: string; person: string; email: string; role: string }[]>;
 }
 
 const CONFLICT: Record<string, string> = {
@@ -433,8 +435,8 @@ export class PgPlatform implements Platform {
       return { ...r[0].r, paths: r[0].r.paths ?? [] };
     });
   }
-  async companyAdmins(userId: string) {
-    const r = await this.tx(userId, (q) => q.query("select * from platform_company_admins()"));
+  async mfaResetPeople(userId: string) {
+    const r = await this.tx(userId, (q) => q.query("select * from platform_mfa_reset_people()"));
     return r.map((x) => ({ tenantId: String(x.tenant_id), ref: String(x.ref), company: String(x.company), userId: String(x.user_id), person: String(x.person), email: String(x.email), role: String(x.role) }));
   }
 }
@@ -560,7 +562,7 @@ export class MemoryPlatform implements Platform {
       a.status = "Rejected"; a.decidedReason = why;
       await this.store.audit(sys(`approval.${a.kind}.rejected`, `${a.title} (${a.id}); platform-assisted; reason: ${why}`, P)); await this.store.audit(entry); return "ok";
     }
-    const applied = await this.dir.applyAssisted(a, at);
+    const applied = await this.dir.applyAssisted(a, at, (action, target) => sys(action, target, P));
     if (!applied) return "conflict";
     a.votes.push({ by: userId, byName: await this.person(userId), at, reason: why }); a.status = "Approved"; a.decidedReason = why;
     await this.store.audit(sys(`approval.${a.kind}.approved`, `${a.title} (${a.id}); platform-assisted; reason: ${why}`, P));
@@ -832,9 +834,11 @@ export class MemoryPlatform implements Platform {
       return { report, block, paths };
     });
   }
-  async companyAdmins() {
-    const out = [];
-    for (const m of this.dir.memberships.filter((x) => x.status === "Active" && (x.role === "admin" || x.role === "owner"))) {
+  /** As platform_mfa_reset_people (0050). */
+  async mfaResetPeople() {
+    const out = []; const active = this.dir.memberships.filter((x) => x.status === "Active");
+    const several = (userId: string) => active.filter((x) => x.userId === userId && this.dir.companies.get(x.tenantId)?.status === "Active").length > 1;
+    for (const m of active.filter((x) => x.role === "admin" || x.role === "owner" || several(x.userId))) {
       const c = this.dir.companies.get(m.tenantId); const p = await this.store.profileById(m.userId); if (!c || !p || c.status === "Closed") continue;
       out.push({ tenantId: c.id, ref: c.ref, company: c.name, userId: p.id, person: p.person, email: p.email, role: m.role });
     }

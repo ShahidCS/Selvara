@@ -7,6 +7,7 @@ import { anchorCheck, headCheck, type ChainCheck, type ExpectedHead } from "@/li
 import { randomId, sha256Hex } from "./crypto";
 import { chainFree } from "./connGuard";
 import { PasswordRefused } from "./errors";
+import type { ApprovalRow } from "./directory";
 import type { AuthProvider, NoticeRow, PasskeyRow, Profile, RecoveryRow, SessionRow, Store, AuditRow } from "./types";
 import { identityOfUser, SamlError, spOf, type SamlBroker } from "./sso/saml";
 
@@ -52,9 +53,9 @@ export class MemoryAuth implements AuthProvider {
     const step = await verifyTotp(f.secret, code, f.lastStep, this.now()); if (step === null) return false;
     f.lastStep = step; f.verified = true; const x = this.tokens.get(t.access); if (x) x.aal2 = true; return true;
   }
-  async verifyAnyTotp(t: { access: string }, code: string) {
+  async verifyAnyTotp(t: { access: string }, code: string, only?: string[]) {
     const u = this.user(t); if (!u) return null;
-    for (const f of u.factors.filter((x) => x.verified)) if (await this.verifyTotp(t, f.id, code)) return f.id;
+    for (const f of u.factors.filter((x) => x.verified && (!only || only.includes(x.id)))) if (await this.verifyTotp(t, f.id, code)) return f.id;
     return null;
   }
   async enrollTotpStepUp(t: { access: string; refresh: string }, code: string, label: string) {
@@ -82,6 +83,8 @@ export class MemoryAuth implements AuthProvider {
 export class MemoryStore implements Store {
   profiles = new Map<string, Profile>(); kv = new Map<string, { v: unknown; exp: number }>(); sessions = new Map<string, SessionRow>();
   notices: NoticeRow[] = []; auditLog: AuditRow[] = []; passkeys: PasskeyRow[] = []; recovery: RecoveryRow[] = [];
+  /** The workspace stand-in's requests (ws/store.ts MemoryWsStore sets it): in the database they share one table with Team & Rules' requests. */
+  workspaceRequests?: () => (ApprovalRow & { tenantId: string })[];
   constructor(private now: () => number = Date.now) {}
   async profileByEmail(e: string) { return [...this.profiles.values()].find((p) => p.email === e) || null; }
   async profileById(id: string) { return this.profiles.get(id) || null; }

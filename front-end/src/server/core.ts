@@ -37,7 +37,7 @@ import { findMatch, recordMatch } from "./aliasMatch";
 import { checkRegistration, verifyAssertion } from "@/lib/webauthn";
 import { randomId, same, seal, sha256Hex, unseal } from "./crypto";
 import { adminRoutes } from "./admin";
-import { stepUpRoutes } from "./stepup";
+import { notByPassword, ssoNotEnough, stepUpRoutes } from "./stepup";
 import { supportRoutes } from "./support";
 import { helpRoutes } from "./helpdesk";
 import { workspaceRoutes } from "./ws/routes";
@@ -58,7 +58,7 @@ import { begin as ssoBegin, clearCookie as ssoClear, connectionOf, identityBlock
 import { recordRanOut, sweepTeam } from "./expiry";
 import { noticeRoutes } from "./notices";
 import { confirmGate } from "./ws/decisionGate";
-import { ACCESS_CHANGE_STEP_UP_MSG, APPROVE_STEP_UP_MSG, approvalNeedsStepUp, approvePurpose, dutyPurpose, rolePurpose } from "@/lib/privilegedRequests";
+import { ACCESS_CHANGE_STEP_UP_MSG, ACCOUNT_PURPOSE, ACCOUNT_STEP_UP_MSG, APPROVE_STEP_UP_MSG, approvalNeedsStepUp, approvePurpose, enterCompanyMsg, enterCompanyPurpose, dutyPurpose, rolePurpose } from "@/lib/privilegedRequests";
 import { cronReminders } from "./ws/evidenceRequests";
 import { cronTick, jobsReady } from "./scheduler";
 import { companyZone, userZone, zoneOf } from "./ws/timezone";
@@ -231,7 +231,9 @@ async function tellNewDevice(d: Deps, r: Req, p: Profile, acc: Access): Promise<
 async function finish(d: Deps, r: Req, ticketId: string, t: Ticket, extra: Record<string, unknown> = {}): Promise<Res> {
   // AUTH-30: a lock set since the link was opened holds (checked before a completed sign-in clears it)
   if (t.via === "magic" && (await locked(d, t.email))) { await d.store.kvDel("ticket", ticketId); if (t.access) await d.auth.signOut({ access: t.access, refresh: t.refresh }); return err(423, THROTTLED); }
-  await d.store.kvDel("ticket", ticketId); await d.store.kvDel("lock", t.email);
+  await d.store.kvDel("ticket", ticketId);
+  // wrong passwords stop counting once the person has used something of their own; the provider's word alone (or an app added just now) does not end the count
+  if (!t.sso || t.method === "totp" || t.method === "passkey") await d.store.kvDel("lock", t.email);
   const rec = await ipRec(d, r.ip); rec.fails = []; await d.store.kvSet("ip", r.ip, rec, IP_POLICY.RESET_MS);
   if (t.access) await d.auth.signOut({ access: t.access, refresh: t.refresh }); // the Supabase session was only for the MFA step
   const p = await d.store.profileById(t.userId) as Profile;
@@ -256,6 +258,16 @@ async function finish(d: Deps, r: Req, ticketId: string, t: Ticket, extra: Recor
   if (isNew) await tellNewDevice(d, r, p, acc);
   return ok({ roleId: acc.role, who: p.person, person: p.person, company: companyView(acc.company), previous, failedSince, ...(acc.closing ? { closing: acc.closing } : {}), ...extra }, [cookie(sid, absolute / 1000)]);
 }
+/** Whether a single sign-on session is in the company of the connection that opened it. The connection is read once per session and company
+ *  on each server instance: both are fixed for as long as they match (turning a connection off or replacing it ends its sessions). */
+const homes = new Set<string>();
+async function atHome(d: Deps, row: SessionRow, ip: string): Promise<boolean> {
+  if (!row.ssoConnection || !row.tenantId) return false;
+  const key = `${row.idHash}:${row.tenantId}:${row.ssoConnection}`; if (homes.has(key)) return true;
+  if ((await connectionOf(d, row.tenantId, ip))?.id !== row.ssoConnection) return false;
+  if (homes.size >= 5_000) homes.clear();
+  homes.add(key); return true;
+}
 /** The signed-in session, person and access, enforcing the idle limit (15 minutes for privileged roles, 30 otherwise), the absolute limit and the
  *  membership: a session whose person is no longer an active member of its company (or no longer platform staff) ends. */
 export async function current(d: Deps, r: Req): Promise<Ctx | null> {
@@ -266,13 +278,23 @@ export async function current(d: Deps, r: Req): Promise<Ctx | null> {
   if (!a) { await d.store.updateSession(h, { revokedAt: d.now(), revokedWhy: "Access removed" }); return null; }
   // AUTH-30: a person made a Company Admin while signed in with an emailed link signs in again, with their password or single sign-on
   if (row.authMethod === "magic" && a.role === "admin") { await d.store.updateSession(h, { revokedAt: d.now(), revokedWhy: "Role changed" }); return null; }
+  // a single sign-on session works only in the company whose connection opened it (switchCompany makes it a password session elsewhere)
+  if (row.authMethod === "sso" && !(await atHome(d, row, r.ip))) { await d.store.updateSession(h, { revokedAt: d.now(), revokedWhy: "Sign in again for this company" }); return null; }
   const idle = (PRIVILEGED.has(a.role) ? POLICY.idleMinutesPrivileged : POLICY.idleMinutes) * MIN;
   if (row.expiresAt <= d.now() || d.now() - row.lastSeen > idle) { await d.store.updateSession(h, { revokedAt: d.now(), revokedWhy: "Expired" }); return null; }
   await d.store.updateSession(h, { lastSeen: d.now() }); row.lastSeen = d.now();
   return { s: row, p, a };
 }
 export interface Ctx { s: SessionRow; p: Profile; a: Access }
+/** The password confirmed in the last few minutes. Signing in counts, single sign-on too, so someone without a Selvara password can add a
+ *  passkey (BP-029); not for a person in several companies (accountGate). */
 const recentAuth = async (d: Deps, s: SessionRow) => { const at = await d.store.kvGet<number>("reauth", s.idHash); return !!at && d.now() - at < REAUTH_MS; };
+/** Before a change to the ways a person proves who they are (recovery codes, passkeys): the password confirmed in the last few minutes, or,
+ *  where single sign-on does not stand in for it (stepup.ts ssoNotEnough), the password with a second step the account already has. */
+const accountGate = async (d: Deps, r: Req, c: Pick<Ctx, "s" | "p">, purpose: string): Promise<Res | null> =>
+  (await ssoNotEnough(d, c.s)) ? confirmGate(d, r, c, purpose, ACCOUNT_STEP_UP_MSG) : (await recentAuth(d, c.s)) ? null : err(403, "Confirm your password first.");
+/** The person entered their password again in this session. */
+const passwordConfirmed = (d: Deps, s: SessionRow) => d.store.kvSet("reauth", s.idHash, d.now(), REAUTH_MS);
 
 /** BP-029: whether this session may add the person's first authenticator app without a password: it began within REAUTH_MS, through the company's
  *  connection, which is still on, and the identity provider reported a second factor the company trusts (trustsIdpMfa). Someone who joined
@@ -697,7 +719,7 @@ const signed = (h: (d: Deps, r: Req, c: Ctx) => Promise<Res>): H => async (d, r)
 };
 const security = signed(async (d, r, { s: me, p, a }) => {
   const sessions = (await d.store.sessionsOf(p.id)).filter((x) => !x.revokedAt && x.expiresAt > d.now());
-  const recovery = await d.store.recoveryOf(p.id); const mfa = await d.store.kvGet<{ enrolledAt: number }>("mfa", p.id); const apps = await d.auth.listTotp(p.id);
+  const recovery = await d.store.recoveryOf(p.id); const mfa = await d.store.kvGet<{ enrolledAt: number }>("mfa", p.id); const apps = await d.auth.listTotp(p.id); const own = await ssoNotEnough(d, me);
   return ok({
     email: p.email, person: p.person, demo: false, thisSignIn: await d.store.kvGet("last", p.id),
     sessions: sessions.map((x) => ({ id: x.idHash.slice(0, 16), device: x.device, ip: x.ip, startedAt: x.createdAt, current: x.idHash === me.idHash, expiresAt: x.expiresAt })),
@@ -705,7 +727,7 @@ const security = signed(async (d, r, { s: me, p, a }) => {
     mfa: apps.length ? { enrolledAt: mfa?.enrolledAt ?? apps[0].createdAt, codesLeft: recovery.filter((x) => !x.usedAt).length } : null,
     authenticators: apps.map((x) => ({ id: x.id, label: x.label, addedAt: x.createdAt })), authenticatorsMax: MFA.MAX_APPS,
     passkeys: (await d.store.passkeysOf(p.id)).map((k) => ({ id: k.id, label: k.label, createdAt: k.createdAt })), passkeyRequired: isSuper(a),
-    ...(me.authMethod === "sso" ? { sso: { fresh: apps.length ? await recentAuth(d, me) : await ssoFirstApp(d, me, p.id, r.ip) } } : {}),
+    ...(me.authMethod === "sso" ? { sso: { fresh: apps.length ? !own && (await recentAuth(d, me)) : await ssoFirstApp(d, me, p.id, r.ip), ...(own ? { ownPassword: true } : {}) } } : {}),
   });
 });
 /* Guided tours (per person, on their account): how often a module's walkthrough starts by itself, and which version of each the person
@@ -741,11 +763,14 @@ const putTours = signed(async (d, r, { p }) => {
 });
 const reauth = signed(async (d, r, { s: me, p }) => {
   const trust = await trustedFor(d, r.ip, p.id); if (await blocked(d, r.ip, trust)) return err(403, BLOCKED_MSG);
+  if (await locked(d, p.email)) return err(423, THROTTLED);
   const res = await d.auth.signInWithPassword(p.email, s(r.body.password, 1024));
   if (!res) { logSecurityEvent({ event: "auth.reauth.failed", ip: r.ip, userId: p.id }, d.now()); await ipFail(d, r, trust); await accountFail(d, r, p.email, p); return err(400, "That password is not correct."); }
-  await d.auth.signOut(res); await d.store.kvSet("reauth", me.idHash, d.now(), REAUTH_MS); return ok();
+  await d.auth.signOut(res); await passwordConfirmed(d, me); return ok();
 });
 const changePassword = signed(async (d, r, { s: me, p, a }) => {
+  if (await blocked(d, r.ip, await trustedFor(d, r.ip, p.id))) return err(403, BLOCKED_MSG);
+  if (await locked(d, p.email)) return err(423, THROTTLED);
   const res = await d.auth.signInWithPassword(p.email, s(r.body.current, 1024));
   if (!res) { logSecurityEvent({ event: "auth.reauth.failed", ip: r.ip, userId: p.id }, d.now()); await ipFail(d, r, await trustedFor(d, r.ip, p.id)); await accountFail(d, r, p.email, p); return err(400, "That password is not correct."); }
   await d.auth.signOut(res);
@@ -753,13 +778,13 @@ const changePassword = signed(async (d, r, { s: me, p, a }) => {
   if (next === s(r.body.current, 1024)) return err(400, "Choose a password you are not using now.");
   try { await d.auth.setPassword(p.id, next); }
   catch (e) { if (e instanceof PasswordRefused) return passwordRefusedAnswer(d, r, e, "POST me/password", p.id); throw e; } // nothing changed
-  await d.store.kvSet("reauth", me.idHash, d.now(), REAUTH_MS); await d.store.kvDel("resetReq", p.id); // SEC-17: outstanding reset links die
+  await passwordConfirmed(d, me); await d.store.kvDel("resetReq", p.id); // SEC-17: outstanding reset links die
   let ended = 0; for (const x of await d.store.sessionsOf(p.id)) if (!x.revokedAt && x.idHash !== me.idHash) { ended++; await d.store.updateSession(x.idHash, { revokedAt: d.now(), revokedWhy: "Password changed" }); }
   await notify(d, p.id, `Your password was changed${ended ? ` and ${ended} other session${ended === 1 ? " was" : "s were"} signed out` : ""}. If this was not you, reset it now.`);
   await audit(d, r, actorOf(p, a), "auth.password.changed", "Password changed after re-entering the current one"); return ok();
 });
 const newCodes = signed(async (d, r, { s: me, p, a }) => {
-  if (!(await recentAuth(d, me))) return err(403, "Confirm your password first.");
+  const no = await accountGate(d, r, { s: me, p }, ACCOUNT_PURPOSE.codes); if (no) return no;
   if (!(await d.store.kvGet("mfa", p.id))) return err(400, "Add an authenticator app first.");
   const codes = generateRecoveryCodes(MFA.RECOVERY_CODES); await storeRecovery(d, p.id, codes);
   await notify(d, p.id, "New recovery codes were issued. The old ones no longer work."); await audit(d, r, actorOf(p, a), "recovery.codes.regenerated", "New recovery codes issued; earlier codes no longer work");
@@ -777,6 +802,7 @@ const appAdd = signed(async (d, r, { s: me, p, a }) => {
   const sso = me.authMethod === "sso" && !r.body.password && r.body.recovery !== true && r.body.replaces === undefined;
   const first = sso && (await ssoFirstApp(d, me, p.id, r.ip));
   if (sso && !first && !(await d.auth.listTotp(p.id)).length) return err(409, SSO_APP_AGAIN);
+  if (!first && (await locked(d, p.email))) return err(423, THROTTLED);
   const res = first ? await d.auth.sessionFor(p.id) : await d.auth.signInWithPassword(p.email, s(r.body.password, 1024));
   if (!res && first) return err(409, SSO_APP_AGAIN);
   if (!res) { await failAuth(d, r, p); return err(400, "That password is not correct."); }
@@ -822,6 +848,7 @@ const appVerify = signed(async (d, r, { s: me, p, a }) => {
 });
 const appRemove = signed(async (d, r, { p, a }) => {
   if (await blocked(d, r.ip, await trustedFor(d, r.ip, p.id))) return err(403, BLOCKED_MSG);
+  if (await locked(d, p.email)) return err(423, THROTTLED);
   const id = s(r.path[2], 100); const apps = await d.auth.listTotp(p.id);
   if (!apps.some((x) => x.id === id)) return err(404, "Authenticator app not found.");
   if (apps.length <= 1 && !isSuper(a)) return err(400, "Your account needs an authenticator app. Add another one first, or use Replace.");
@@ -839,7 +866,7 @@ const revokeOthers = signed(async (d, r, { s: me, p, a }) => {
   await audit(d, r, actorOf(p, a), "session.others.revoked", `${n} other session${n === 1 ? "" : "s"} signed out · from ${device(r)}`); return ok(n);
 });
 const passkeyOptions = signed(async (d, r, { s: me, p, a }) => {
-  if (!(await recentAuth(d, me))) return err(403, "Confirm your password first.");
+  const no = await accountGate(d, r, { s: me, p }, ACCOUNT_PURPOSE.addPasskey); if (no) return no;
   // GAP-076: for everyone but a platform super admin a passkey is an alternative to the authenticator app, never a replacement for it
   if (!isSuper(a) && !(await d.auth.listTotp(p.id)).length) return err(409, PASSKEY_NEEDS_APP);
   const challenge = randomId(32); await d.store.kvSet("pkadd", me.idHash, challenge, 5 * MIN);
@@ -853,7 +880,7 @@ const passkeyAdd = signed(async (d, r, { s: me, p, a }) => {
   await notify(d, p.id, `A passkey was added to your account (${device(r)}).`); await audit(d, r, actorOf(p, a), "auth.passkey.added", `Passkey added · ${device(r)}`); return ok();
 });
 const passkeyDelete = signed(async (d, r, { s: me, p, a }) => {
-  if (!(await recentAuth(d, me))) return err(403, "Confirm your password first.");
+  const no = await accountGate(d, r, { s: me, p }, ACCOUNT_PURPOSE.removePasskey); if (no) return no;
   const keys = await d.store.passkeysOf(p.id); const id = s(r.path[2], 512);
   if (!keys.some((k) => k.id === id)) return err(404, "Passkey not found.");
   if (isSuper(a) && keys.length <= 1) return err(400, "Platform super admins must keep at least one passkey.");
@@ -869,13 +896,20 @@ const switchCompany = signed(async (d, r, { s: me, p, a }) => {
   // SSO phase S3 (V-006-6): a company that requires single sign-on is entered only from a session that came through its connection
   const req = await ssoRequirement(d, to.company.id, p, r.ip);
   if (req && !req.breakGlass && me.ssoConnection !== req.conn.id) return { status: 409, body: { error: `${to.company.name} signs in with single sign-on. Sign out, then choose Use single sign-on with your work email.`, sso: true } };
+  // SOD_MATRIX section 38, CONTROLS AUTH-24: a session opened by one company's single sign-on (or by a method not recorded) enters another
+  // company only once the person confirms with their Selvara password and their own second step, for that company; never on the provider's word
+  const confirmed = to.company.id !== me.tenantId && notByPassword(me);
+  if (confirmed) { const no = await confirmGate(d, r, { s: me, p }, enterCompanyPurpose(to.company.ref), enterCompanyMsg(to.company.name)); if (no) return no; }
   if (req?.breakGlass && me.ssoConnection !== req.conn.id) await breakGlassUsed(d, to.company.id, p, r.ip, "switched into the company", (action, target) => audit(d, r, actorOf(p, { role: to.role, platform: false, company: to.company }), action, target), (u, text) => notify(d, u, text));
   // AUTH-30: a session that began with a sign-in link enters only a company that allows sign-in links (the link never widens to a company
   // that has the setting off)
   if (me.authMethod === "magic" && !(await magicAllowedIn(d, to.company.id, p, r.ip))) return err(409, `${to.company.name} does not allow sign-in links. Sign out, then sign in with your password.`);
-  await d.store.updateSession(me.idHash, { tenantId: to.company.id }); await d.store.kvSet("lastCompany", p.id, to.company.id);
+  // the identity provider vouches for the person in its own company only: from then on the session stands on their own password
+  await d.store.updateSession(me.idHash, { tenantId: to.company.id, ...(confirmed ? { authMethod: "password", ssoConnection: null } : {}) }); await d.store.kvSet("lastCompany", p.id, to.company.id);
+  if (confirmed) await passwordConfirmed(d, me);
   const next: Access = { role: to.role, platform: false, company: to.company };
-  await audit(d, r, actorOf(p, next), "auth.company.switched", `${a.company?.ref ?? "none"} → ${to.company.ref}`);
+  await audit(d, r, actorOf(p, next), "auth.company.switched", `${confirmed ? `${to.company.ref}: from a session opened by another company's single sign-on, confirmed with the Selvara password and the person's own second step` : `${a.company?.ref ?? "none"} → ${to.company.ref}`}`);
+  if (confirmed) await notify(d, p.id, `Your session opened by single sign-on entered ${to.company.name}, confirmed with your password and second step. ${NOT_YOU}`);
   return ok({ roleId: next.role, company: companyView(next.company) });
 });
 
@@ -1387,7 +1421,7 @@ const helperEntry = (d: Deps, r: Req, p: Profile, a: Access, action: string, tar
 Object.assign(ROUTES, adminRoutes({ signed, entry: helperEntry, randomId, sha256Hex }), supportRoutes({ signed, companyAdmin: admin, entry: helperEntry }));
 Object.assign(ROUTES, helpRoutes({ signed, entry: helperEntry, notify: async (d, u, t) => { await notify(d, u, t); } }));
 Object.assign(ROUTES, workspaceRoutes({ signed, route: (m, p) => match(m, p) }), vendorPortalRoutes(), trustPublicRoutes());
-Object.assign(ROUTES, stepUpRoutes({ signed, entry: helperEntry, randomId, sha256Hex, blocked, fail: failAuth }));
+Object.assign(ROUTES, stepUpRoutes({ signed, entry: helperEntry, randomId, sha256Hex, blocked, locked, fail: failAuth }));
 Object.assign(ROUTES, v1Routes(), scimRoutes(), scimGroupRoutes(), noticeRoutes({ signed }));
 Object.assign(ROUTES, admin8Routes({ signed, entry: helperEntry }), { "POST billing/stripe/webhook": stripeWebhook, "GET cron/purge": (d: Deps, r: Req) => cronPurge(d, r),
   /* the hourly scheduler (ROLE_JOURNEYS_REVIEW.md section 13.4; CRON_SECRET; vercel.json) */ "GET cron/tick": (d: Deps, r: Req) => cronTick(d, r),

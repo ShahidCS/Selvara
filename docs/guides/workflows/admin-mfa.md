@@ -8,13 +8,13 @@
 
 ## 1. Purpose
 
-Resets multi-factor authentication for a company admin or owner who lost their authenticator. Platform Support or an elevated super admin asks after three identity checks with a ticket, naming a second platform super admin who alone decides. On approval the person's authenticators, recovery codes and sessions are removed and they enrol again.
+Resets multi-factor authentication for a company admin or owner, or for any active member of more than one company, who lost their authenticator. Platform Support or an elevated super admin asks after three identity checks with a ticket, naming a second platform super admin who alone decides. On approval the person's authenticators, recovery codes and sessions are removed and they enrol again.
 
 ## 2. Key objects and fields
 
 **Admin MFA reset request** (owned by the requester (requested_by); decided only by the named approver)
 
-- person (an active admin or owner of a company)
+- person (an active admin or owner of a company, or an active member of more than one company)
 - company
 - identity checks: call-back, sponsor, ID (all required)
 - reason (fixed list)
@@ -59,8 +59,8 @@ stateDiagram-v2
 
 ## 4. Step-by-step workflow
 
-1. **Platform Support** (or an elevated **Platform Super Admin**) confirms the three identity checks (call-back to a number on record, a sponsor admin or owner of the same company, ID), picks a reason, describes what was verified, gives a ticket and names a second super admin → the server checks the subject is still an admin/owner, the named approver is a super admin other than the requester and the subject, and no reset is pending → request recorded; the named approver gets an in-app notice
-2. **The named Platform Super Admin**, elevated, approves with a reason → the server re-checks the person is still an admin or owner of that company → the reset is recorded in the platform and company logs, their authenticators, passkeys and recovery codes are removed and every session ends → the person gets an in-app notice and an email and enrols again at next sign-in
+1. **Platform Support** (or an elevated **Platform Super Admin**) confirms the three identity checks (call-back to a number on record, a sponsor admin or owner of the same company, ID), picks a reason, describes what was verified, gives a ticket and names a second super admin → the server checks the subject is an admin/owner, or a member of more than one company, the named approver is a super admin other than the requester and the subject, and no reset is pending → request recorded; the named approver gets an in-app notice
+2. **The named Platform Super Admin**, elevated, approves with a reason → the server re-checks the person is still an admin or owner of that company, or a member of it and of another → the reset is recorded in the platform and company logs, their authenticators, passkeys and recovery codes are removed and every session ends → the person gets an in-app notice and an email and enrols again at next sign-in
 
 ## 5. Permissions
 
@@ -68,7 +68,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 
 | Action | Super Admin | Support | Company Admin | Owner | Risk Analyst | Member | Auditor | Vendor | Visitor | Billing admin | Notes / conditions |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| View (list) | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Names and emails of every company's admins and owners (no other members) with MFA status, requests and history. · Platform Support: Same. |
+| View (list) | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Names and emails of every company's admins and owners, and of members of more than one company (no other members), with MFA status, requests and history. · Platform Support: Same. |
 | View (detail) | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | — |
 | Create | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Live elevation; three identity checks, reason from the list, details &gt;= 10, ticket, a named super admin who is neither the requester nor the subject; one pending per person; never their own. · Platform Support: No elevation needed (it only asks); same checks; the named super admin decides. |
 | Edit | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
@@ -107,7 +107,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 |---|---|---|
 | Reset requested | the named approver | in-app |
 | Reset approved | the person reset | in-app and email |
-| Reset approved | the company (its audit log) | in-app (audit log) |
+| Reset approved | the company it was asked for and every company where the person has a privileged role (audit log and admins) | in-app (audit log and notice) |
 
 ## 9. Audit log events
 
@@ -124,8 +124,8 @@ Every entry is written to the company's (or, in the Admin Console, the platform'
 
 | Case | What happens |
 |---|---|
-| Owner leaves the company | If the person is no longer an admin or owner of that company when the approver decides, the apply step refuses and the request must be rejected. |
-| Role downgraded mid-workflow | A subject demoted below admin/owner is refused at apply; a named approver who stops being an active super admin cannot decide, and the request expires after 24 h (no reassignment). |
+| Owner leaves the company | If the person is no longer an admin or owner of that company, nor a member of it and of another, when the approver decides, the apply step refuses and the request must be rejected. |
+| Role downgraded mid-workflow | A subject demoted below admin/owner is refused at apply, unless they are a member of more than one company; a named approver who stops being an active super admin cannot decide, and the request expires after 24 h (no reassignment). |
 | Record reassigned | The named approver cannot be changed; withdraw and ask again. Platform approvals are never delegated. |
 | Plan limit reached | One pending reset per person; a request needs another active super admin to name; no plan limit. |
 | File upload rejected | No uploads in this module (identity evidence is attested in text, not uploaded). |
@@ -134,7 +134,7 @@ Every entry is written to the company's (or, in the Admin Console, the platform'
 
 **Who requests an admin-level MFA reset?**
 
-Platform Support (no elevation needed, since it only asks) or a Platform Super Admin with a live elevation, for an active admin or owner of a company that is not closed. Never for oneself.
+Platform Support (no elevation needed, since it only asks) or a Platform Super Admin with a live elevation, for an active admin or owner of a company that is not closed, or an active member of more than one active company (whatever their roles). Never for oneself.
 
 **What identity checks are required?**
 
@@ -146,11 +146,11 @@ Only the named second approver: an active platform super admin chosen at request
 
 **What happens to the account?**
 
-On approval: the person's authenticators (Supabase), passkeys and recovery codes are removed and every session in every company ends; they get an in-app notice and an email and must enrol a new authenticator at their next sign-in. The platform log and the company's own log record mfa.reset.approved. Password and memberships are unchanged.
+On approval: the person's authenticators (Supabase), passkeys and recovery codes are removed and every session in every company ends; they get an in-app notice and an email and must enrol a new authenticator at their next sign-in. The platform log and the logs of the company it was asked for and of every company where the person has a privileged role record mfa.reset.approved, each naming only that company, and those companies' admins are told. Password and memberships are unchanged.
 
 **Can company admins reset MFA?**
 
-Not in this module. Members are reset by their own company in the People module (company admin requests, three checks, a named admin or owner approves, two approvers for a privileged member). Company roles cannot open the Admin Console: every admin/mfa route refuses a company session.
+Not in this module. Members of one company are reset by it in the People module (company admin requests, three checks, a named admin or owner approves, two approvers for a privileged member). Company roles cannot open the Admin Console: every admin/mfa route refuses a company session.
 
 ## In the demonstration build
 

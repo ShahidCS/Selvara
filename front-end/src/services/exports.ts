@@ -77,14 +77,14 @@ export async function loadExportAccess(force = false): Promise<ExportAccess> {
 }
 
 /* ---------- the step-up ---------- */
-export interface StepUpOptions { totp: boolean; passkey: boolean; /** signed in with single sign-on: they may have no Selvara password */ sso?: boolean; challenge?: string; rpId?: string; allow?: string[]; /** demonstration only: the code to type */ demoCode?: string }
+export interface StepUpOptions { totp: boolean; passkey: boolean; /** signed in with single sign-on: they may have no Selvara password */ sso?: boolean; /** and single sign-on does not stand in for it: only the password itself counts */ ownPassword?: boolean; /** the password is needed with a passkey too */ both?: boolean; challenge?: string; rpId?: string; allow?: string[]; /** demonstration only: the code to type */ demoCode?: string }
 export function stepUpOptions(purpose: string): Promise<StepUpOptions> {
   return viaApi<StepUpOptions>(() => {
     const code = String(100000 + Math.floor(Math.random() * 900000)); demoCode = { code, purpose, exp: Date.now() + 2 * 60_000 };
     return { totp: true, passkey: false, demoCode: code };
   }, () => apiFetch<StepUpOptions>("/me/step-up/options", { method: "POST", body: JSON.stringify({ purpose }) }));
 }
-export type StepUpProof = { method: "totp"; password: string; code: string } | { method: "passkey"; assertion: { id: string; authenticatorData: string; clientDataJSON: string; signature: string } };
+export type StepUpProof = { method: "totp"; password: string; code: string } | { method: "passkey"; password?: string; assertion: { id: string; authenticatorData: string; clientDataJSON: string; signature: string } };
 /** Confirms it is the person; returns a token for this one action. */
 export function confirmStepUp(purpose: string, proof: StepUpProof): Promise<string> {
   return viaApi<string>(() => {

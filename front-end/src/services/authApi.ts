@@ -173,8 +173,10 @@ export interface AccountView {
   /** Authenticator apps (at most `authenticatorsMax`). The set-up key is never part of this view. */
   authenticators: { id: string; label: string; addedAt: number }[];
   authenticatorsMax: number;
-  /** BP-029: signed in with single sign-on. `fresh`: within 5 minutes of it, so the first authenticator app, or a passkey, needs no password. */
-  sso?: { fresh: boolean };
+  /** BP-029: signed in with single sign-on. `fresh`: within 5 minutes of it, so the first authenticator app, or a passkey, needs no password.
+   *  `ownPassword`: single sign-on does not stand in for the password here, so recovery codes and passkeys ask for it with a second step
+   *  (server/core.ts accountGate; the "Confirm it's you" prompt opens when the server asks). */
+  sso?: { fresh: boolean; ownPassword?: boolean };
 }
 export function accountView(): Promise<AccountView | null> {
   return mode<AccountView | null>(() => {

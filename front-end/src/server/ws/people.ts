@@ -24,7 +24,7 @@ import type { Issue } from "./issues";
 import { policyOwnerChanged, type Policy } from "./policies";
 import { riskOwnerChanged, type Risk } from "./risk";
 import { WsConflict, type Actor, type Rec, type WsTx } from "./store";
-import { removePasskeysOnReset } from "../mfaReset";
+import { removePasskeysOnReset, SUPPORT_RESETS, supportResets } from "../mfaReset";
 
 export interface Contractor { id: string; name: string; role: string; dept: string; contractor: true; addedBy: string; addedAt: number;
   /** BP-017 (missing on a contractor added before): lib/contractors.ts. */ email?: string; company?: string; vendorId?: string; sponsorId?: string; sponsor?: string; endDate?: string }
@@ -182,20 +182,19 @@ export const dropFiles = async (d: Deps, files: readonly string[]) => { if (file
 export async function endSessions(d: Deps, userId: string, tenantId: string | null, why: string) {
   for (const s of await d.store.sessionsOf(userId)) if (!s.revokedAt && (tenantId === null || (s.tenantId ?? null) === tenantId)) await d.store.updateSession(s.idHash, { revokedAt: d.now(), revokedWhy: why });
 }
-/** The member's MFA reset, once approved: authenticators, passkeys (GAP-076, mfaReset.ts) and recovery codes removed, sessions here ended, the member told (in the app here;
- *  by email with mailMfaReset once the decision has committed). */
-/** The authenticator belongs to the account, not to one company: the reset is account-wide, so every session ends (in every company), as a
- *  password reset does, and the account shows no authenticator until the person enrols again. */
-export async function applyMfaReset(d: Deps, userId: string, keepPasskeys: boolean) {
+/** The member's MFA reset, once approved: authenticators, passkeys (GAP-076, mfaReset.ts) and recovery codes removed, every session ended, the member told (in the app here;
+ *  by email with mailMfaReset once the decision has committed). The authenticator belongs to the account, not to one company, so the caller
+ *  (ws/flow.ts) refuses it for a person in more than one company (mfaReset.ts supportResets). `company`: whose admins did it. */
+export async function applyMfaReset(d: Deps, userId: string, keepPasskeys: boolean, company: string) {
   await d.auth.resetMfa(userId); await removePasskeysOnReset(d, userId, keepPasskeys); await d.store.replaceRecovery(userId, []); await d.store.kvDel("mfa", userId);
   await endSessions(d, userId, null, "MFA reset");
-  await d.store.insertNotice({ id: crypto.randomUUID().slice(0, 12), userId, at: d.now(), text: "Your two-step verification was reset by your company admins. Set up your authenticator again at your next sign-in." });
+  await d.store.insertNotice({ id: crypto.randomUUID().slice(0, 12), userId, at: d.now(), text: `Your two-step verification was reset by the company admins of ${company}. Set up your authenticator again at your next sign-in.` });
 }
 /** The person cannot read the notice before enrolling again, so they are also told by email when email is set up. Sent after the decision's
  *  unit of work has committed: the email's entry in the company's log is written on another connection, which would wait for that unit of
  *  work's audit chain lock (connGuard.ts). */
-export async function mailMfaReset(d: Deps, tenantId: string, userId: string) {
-  const p = await d.store.profileById(userId); if (p) await sendMail(d, p.email, { t: "mfa-reset", link: `${d.site.origin}/login` }, { tenantId, actor: "System", ip: "system" });
+export async function mailMfaReset(d: Deps, tenantId: string, userId: string, company: string) {
+  const p = await d.store.profileById(userId); if (p) await sendMail(d, p.email, { t: "mfa-reset", by: `the company admins of ${company}`, link: `${d.site.origin}/login` }, { tenantId, actor: "System", ip: "system" });
 }
 
 export const PEOPLE_KINDS = ["mfa-reset-member", "offboard"];
@@ -263,8 +262,10 @@ export function peopleRoutes(h: WsHelpers) {
     const f = { checks: (Array.isArray(r.body.checks) ? r.body.checks : []).map(Boolean).slice(0, 3), reason: str(r.body.reason, 60), details: txt(r.body.reasonText, 300), ticket: txt(r.body.ticket, 20).toUpperCase() };
     const bad = mfaResetFieldsBlock(f); if (bad) invalid(bad);
     const rows = await activeMembers(d, me); const members = rows.map(asMember); // read before the unit of work (connGuard.ts)
+    const support = rows.some((m) => m.userId === pid) && pid !== me.id && (await supportResets(d, pid)); // only about a member of this company
     return tx(d, c, async (t) => {
       const p = await personOf(d, t, pid, rows);
+      if (support) { await t.audit("person.mfa.reset.refused", `${p.name}: Selvara support makes this reset`, "Access"); return { status: 409, body: { error: SUPPORT_RESETS } }; }
       if (!p.member) invalid("Contractors do not sign in to Selvara, so they have no MFA to reset.");
       if (p.id === me.id) refuse("Segregation of duties: self-service MFA reset is not allowed through this flow.");
       if (!p.mfa) invalid("This person has no MFA enrolled.");

@@ -120,7 +120,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | Change owner | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | Company Admin: Not applicable to people; offboarding transfers the leaver's controls, policies, risks, risk treatment actions, issues and AI systems (see extra action). |
 | Bulk import | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Bulk edit | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Request member MFA reset * | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Not for themselves; member must have MFA; three identity checks, reason from the list, details, ticket such as SEC-1234, named approver among other admins/owners; 24 h; two approvers for a privileged member. |
+| Request member MFA reset * | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Not for themselves; member must have MFA; three identity checks, reason from the list, details, ticket such as SEC-1234, named approver among other admins/owners; 24 h; two approvers for a privileged member. Refused for a member who is active in more than one company: Selvara platform staff reset them. |
 | Offboard * | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Immediate for a non-privileged person; a privileged person (admin/owner role or Admin-level grant) needs a second admin or owner within 72 h. The leaver's pending access requests are denied and any second approval still waiting on them is closed, so it cannot grant access later. What they own or were asked to do moves to the chosen admin or owner in the same unit of work, counted in person.offboarded (GAP-037, BP-019). A suspended member can be offboarded. · Control, Policy & Risk Owner: As Company Admin. |
 | Withdraw own MFA reset or offboarding request * | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Only the requester, while pending. · Control, Policy & Risk Owner: Only the requester (offboarding requests), while pending. |
 | See what a person holds before offboarding * | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Counts per kind, shown in the Offboard dialog (BP-019). · Control, Policy & Risk Owner: As Company Admin. |
@@ -128,7 +128,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 
 ## 6. Approval and segregation of duties
 
-- MFA reset: requester is an admin, never for themselves; approver is a different admin or owner, never the subject; the named approver (or delegate) must decide; two approvers for a privileged member with the named one among them; one vote per person; reason; step-up on approval; database refuses a vote by the requester or subject.
+- MFA reset: requester is an admin, never for themselves; approver is a different admin or owner, never the subject; the named approver (or delegate) must decide; two approvers for a privileged member with the named one among them; an active member of more than one company is reset by Selvara platform staff only (refused when asked and again when approved); one vote per person; reason; step-up on approval; database refuses a vote by the requester or subject.
 - Offboarding: never yourself; privileged person needs a second admin or owner who is not the requester or the subject; never the last admin; an approval is refused when the person named to receive the work is no longer an active admin or owner.
 - Delegation of the named approver slot is admin/owner only, 1-14 days, no chains or loops; a delegate cannot decide a request the delegator raised or is excluded from.
 
@@ -156,7 +156,7 @@ Every entry is written to the company's (or, in the Admin Console, the platform'
 | Event | When | Fields captured |
 |---|---|---|
 | contractor.added | contractor added | actor, time, name, IP &lt;IP&gt; |
-| person.mfa.reset.requested, approval.mfa-reset-member.requested / approval.recorded / approved / rejected / withdrawn / on_behalf, person.mfa.reset (applied), person.mfa.reset.expired | MFA reset flow | actor, time, person, ticket, named approver, approvers, reason, request id |
+| person.mfa.reset.requested, approval.mfa-reset-member.requested / approval.recorded / approved / rejected / withdrawn / on_behalf, person.mfa.reset (applied), person.mfa.reset.refused (Selvara support makes it), person.mfa.reset.expired | MFA reset flow | actor, time, person, ticket, named approver, approvers, reason, request id |
 | person.offboard.requested, person.offboarded, member.removed, access.revoked, access.request.denied, delegation.revoked | offboarding | actor, time, person, transfer-to, counts of grants, requests, controls, policies, risks, risk treatment actions, issues and AI systems |
 | contractor.updated, contractor.end.reminder, contractor.end.passed | details completed or changed; end-date notices (BP-017) | actor (System for the notices), time, name, the details or the end date and sponsor, IP &lt;IP&gt; |
 

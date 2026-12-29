@@ -78,8 +78,9 @@ The later migrations are named in the deploy notes of the release that needs the
   ```sql
   select position('w.kind = ''contractor''' in pg_get_functiondef('public.retention_purge(boolean)'::regprocedure)) > 0 as purge_ok, position('still a suspended member' in pg_get_functiondef('public.erase_person(uuid,text)'::regprocedure)) > 0 as erase_ok;
   ```
+- [`supabase/migrations/0050_owner_keeps_admin_and_mfa_people.sql`](../../supabase/migrations/0050_owner_keeps_admin_and_mfa_people.sql) (the Company Owner keeps admin in platform-assisted decisions, and who platform staff may reset the MFA of: SOD_MATRIX sections 4 and 23, CONTROLS ACC-06 and ACC-39; schema version 50): replaces `platform_assist_decide` and adds `platform_mfa_reset_people`, for platform staff only. No data changes. Run it before deploying the release that needs it.
 
-All are safe to run again. **Run them in the project whose reference matches `SUPABASE_URL` in Vercel** (the reference is in the dashboard address, `supabase.com/dashboard/project/<ref>`): running them in the other project is the most common setup mistake. To check, `select max(version) from public.schema_version;` returns the number of the newest migration above (49 for v0.7.0).
+All are safe to run again. **Run them in the project whose reference matches `SUPABASE_URL` in Vercel** (the reference is in the dashboard address, `supabase.com/dashboard/project/<ref>`): running them in the other project is the most common setup mistake. To check, `select max(version) from public.schema_version;` returns the number of the newest migration above (50 for the release after v0.7.0).
 
 Supabase may warn that a script contains destructive operations: the `drop ... if exists` lines only remove the script's own triggers and policies to recreate them. No data is deleted.
 

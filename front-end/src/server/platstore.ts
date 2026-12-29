@@ -26,6 +26,8 @@ export interface PTx {
   next(kind: string, start: number): Promise<number>;
   /** An entry in the platform's own log (and, when `tenantId` is given, the same entry in that company's log, attributed to "Platform"). */
   audit(action: string, target: string, cat?: string, tenantId?: string | null): Promise<void>;
+  /** An entry in one company's own log only, as "Platform" (`audit` with a company writes the platform's log too). */
+  companyAudit(tenantId: string, action: string, target: string, cat: string): Promise<void>;
 }
 /** A company's view: its own rows of the platform's records, and its admins' billing requests (0010 company_billing_request). */
 export interface CompanyView {
@@ -82,8 +84,9 @@ export class PgPlatStore implements PlatStore {
       async audit(action, target, cat = "Billing", tenantId = null) {
         await db.query(auditSql, auditArgs(entry(actor, now, action, target, cat, null)));
         // a company's own log gets its entry through the platform function that already writes there for company changes (0006)
-        if (tenantId) await db.query("select platform_company_audit($1, $2, $3, $4)", [tenantId, action, target.slice(0, 1000), cat]);
+        if (tenantId) await this.companyAudit(tenantId, action, target, cat);
       },
+      async companyAudit(tenantId, action, target, cat) { await db.query("select platform_company_audit($1, $2, $3, $4)", [tenantId, action, target.slice(0, 1000), cat]); },
     };
   }
   async company<T>(tenantId: string, userId: string, now: number, work: (v: CompanyView) => Promise<T>): Promise<T> {
@@ -135,8 +138,9 @@ export class MemoryPlatStore implements PlatStore {
       async next(kind, start) { const n = Math.max(self.counters.get(kind) ?? 0, start) + 1; self.counters.set(kind, n); return n; },
       async audit(action, target, cat = "Billing", tenantId = null) {
         await self.store.audit(entry(actor, now, action, target, cat, null));
-        if (tenantId) await ownChain(tenantId, () => self.store.audit(entry(actor, now, action, target, cat, tenantId))); // as platform_company_audit: holds its chain lock
+        if (tenantId) await this.companyAudit(tenantId, action, target, cat);
       },
+      async companyAudit(tenantId, action, target, cat) { await ownChain(tenantId, () => self.store.audit(entry(actor, now, action, target, cat, tenantId))); }, // as platform_company_audit: holds its chain lock
     };
   }
   async company<T>(tenantId: string, userId: string, now: number, work: (v: CompanyView) => Promise<T>): Promise<T> {
