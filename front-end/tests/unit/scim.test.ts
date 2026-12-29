@@ -574,6 +574,8 @@ describe("SCIM Groups and role mapping (/api/scim/v2/Groups)", () => {
     expect((await call("POST", `ws/four-eyes/${ap.approvalId}/approve`, { reason: "Approved: committee members per the charter" }, casey.cookie)).status).toBe(200);
     expect(await roleOf(a)).toBe("employee"); // duties only: the role is not the group's
     expect((await memberOf(a))?.duties).toEqual(["policy_owner", "privacy_officer"]);
+    const told = () => store.notices.filter((n) => n.userId === a && /duty/.test(n.text)).map((n) => n.text); // the member, once for each change, without a name
+    expect(told()).toEqual([expect.stringMatching(/^You were given the Privacy Officer duty in /)]);
     // Risk Committee member decides risks: held for an admin, who asks a second admin
     const held = body<{ held: { id: string; action: string; to?: string }[] }>(await call("GET", "ws/data/scim", {}, jordan.cookie)).held.filter((x) => x.action === "duty");
     expect(held.map((x) => x.to)).toEqual(["risk_committee"]); expect(log("scim.duty.held")).toHaveLength(1);
@@ -582,12 +584,15 @@ describe("SCIM Groups and role mapping (/api/scim/v2/Groups)", () => {
     expect((await call("POST", `team/approvals/${req.id}/approve`, { reason: "Approved: joins the risk committee" }, riley.cookie)).status).toBe(403); // the requester never approves
     expect((await call("POST", `team/approvals/${req.id}/approve`, { reason: "Approved: joins the risk committee" }, jordan.cookie)).status).toBe(200);
     expect((await memberOf(a))?.duties).toEqual(["policy_owner", "privacy_officer", "risk_committee"]);
+    expect(told()).toHaveLength(2); expect(told()[1]).toMatch(/^You were given the Risk Committee member duty in /);
+    expect(store.notices.filter((n) => n.userId === casey.id && /Riley Park asked to give Risk Committee member to Avery Stone/.test(n.text)).map((n) => n.link)).toEqual(["/ws/team/requests"]);
     // a later group change asks for nothing again
     await scim("PATCH", `Groups/${g}`, token, { schemas: [SCIM_PATCH], Operations: [{ op: "replace", value: { displayName: "Risk Committee" } }] });
     expect(log("scim.duty.held")).toHaveLength(1);
     // leaving the group takes away what groups gave, and only that
     await scim("PATCH", `Groups/${g}`, token, { schemas: [SCIM_PATCH], Operations: [{ op: "remove", path: `members[value eq "${a}"]` }] });
     expect((await memberOf(a))?.duties).toEqual(["policy_owner"]);
+    expect(told().slice(2).sort()).toEqual([expect.stringMatching(/^The Privacy Officer duty was taken away from you in /), expect.stringMatching(/^The Risk Committee member duty was taken away from you in /)]);
   });
   it("never gives a toxic combination on the Regulated plan, and withdraws a held duty no group asks for", async () => {
     const { jordan, casey, token } = await ready();

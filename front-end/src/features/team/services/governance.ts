@@ -4,7 +4,8 @@
 import { RETENTION_DEFS, type RetentionDef } from "@/lib/retention";
 import { DATA } from "@/lib/data";
 import { endedBy, registerKind } from "@/lib/approvalFlow";
-import { getApproval, requestApproval } from "@/lib/approvals";
+import { getApproval } from "@/lib/approvals";
+import { requestTeamApproval } from "@/services/team";
 import { WS_AUDIT, wsLog } from "@/lib/audit";
 import { clampText, secureHex } from "@/lib/security";
 import { assertRole, getActor, SodError } from "@/lib/sod";
@@ -63,7 +64,7 @@ export function requestEnable(id: string, reason: string) {
   if (r.status === "Active") throw new SodError("The rule is already on.");
   if (pending(r.approvalId)) throw new SodError("Turning it on is already awaiting approval.");
   const n = previewRule(id).matches.length;
-  const ap = requestApproval({ kind: "team-rule", title: `Turn on rule ${r.name} (${triggerLabel(r.trigger)} → ${actionLabel(r.action)}; ${n} record${n === 1 ? "" : "s"} now)`, subject: r.id, needs: 1, approverRoles: ["admin"], forbid: [r.createdBy], ttlHours: 72, domain: "ws", payload: { id: r.id, reason: why } });
+  const ap = requestTeamApproval({ kind: "team-rule", title: `Turn on rule ${r.name} (${triggerLabel(r.trigger)} → ${actionLabel(r.action)}; ${n} record${n === 1 ? "" : "s"} now)`, subject: r.id, needs: 1, approverRoles: ["admin"], forbid: [r.createdBy], ttlHours: 72, domain: "ws", payload: { id: r.id, reason: why } });
   r.approvalId = ap.id; r.status = "Pending approval";
   wsLog("team.rule.enable_requested", `${r.id} ${r.name}; reason: ${why}`, "System"); bumpData();
   return ap;
@@ -122,7 +123,7 @@ export function setRetention(id: string, monthsIn: number, reason: string) {
     wsLog("team.retention.changed", `${t.label}: ${before} → ${months} months; reason: ${why}`, "System"); bumpData(); return { pending: false };
   }
   if (t.pendingShorter && pending(t.pendingShorter.approvalId)) throw new SodError("A shorter period is already awaiting approval.");
-  const ap = requestApproval({ kind: "team-retention", title: `Keep ${t.label.toLowerCase()} for ${months} months instead of ${t.months}`, subject: t.label, needs: 1, approverRoles: ["admin"], ttlHours: 72, domain: "ws", payload: { id, months, reason: why } });
+  const ap = requestTeamApproval({ kind: "team-retention", title: `Keep ${t.label.toLowerCase()} for ${months} months instead of ${t.months}`, subject: t.label, needs: 1, approverRoles: ["admin"], ttlHours: 72, domain: "ws", payload: { id, months, reason: why } });
   t.pendingShorter = { months, approvalId: ap.id };
   wsLog("team.retention.shorten_requested", `${t.label}: ${t.months} → ${months} months; reason: ${why}`, "System"); bumpData();
   return { pending: true };
@@ -143,7 +144,7 @@ export function requestRelease(id: string, reason: string) {
   gate("release a legal hold"); const t = findType(id); const why = reasonOf(reason);
   if (!t.hold) throw new SodError("There is no legal hold.");
   if (pending(t.hold.releaseApproval)) throw new SodError("Releasing it is already awaiting approval.");
-  const ap = requestApproval({ kind: "team-hold", title: `Release the legal hold on ${t.label.toLowerCase()}`, subject: t.label, needs: 1, approverRoles: ["admin"], forbid: [t.hold.by], ttlHours: 72, domain: "ws", payload: { id, reason: why } });
+  const ap = requestTeamApproval({ kind: "team-hold", title: `Release the legal hold on ${t.label.toLowerCase()}`, subject: t.label, needs: 1, approverRoles: ["admin"], forbid: [t.hold.by], ttlHours: 72, domain: "ws", payload: { id, reason: why } });
   t.hold.releaseApproval = ap.id;
   wsLog("team.retention.release_requested", `${t.label}; reason: ${why}`, "System"); bumpData();
 }

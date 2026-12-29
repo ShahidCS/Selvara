@@ -12,6 +12,7 @@ import { endedBy, registerKind, settle } from "@/lib/approvalFlow";
 import { notifyDemo } from "@/lib/demoNotices";
 import { resumedText, roleChangedText } from "@/lib/memberNotices";
 import { approvals, requestApproval } from "@/lib/approvals";
+import { teamAskedText } from "@/lib/requestPath";
 import { wsLog } from "@/lib/audit";
 import { clampText, isEmail, secureHex } from "@/lib/security";
 import { grantNeedsSecondAdmin, NEED_SECOND_ADMIN, roleChangeBlock, roleChangeNeedsSecondAdmin, secondAdminBlock } from "@/lib/rules";
@@ -98,6 +99,13 @@ export function removeApprover(i: number) {
   }, () => apiFetch<string | null>(`/team/approvers/${i}`, { method: "DELETE" }));
 }
 
+/** Demonstration: a Team request for another company admin, and the notice to those who may decide it (server/teamOutcome.ts teamAsked). */
+export function requestTeamApproval(input: Parameters<typeof requestApproval>[0]) {
+  const ap = requestApproval(input);
+  for (const name of eligibleApprovers(["admin"], ...(input.forbid ?? []))) notifyDemo(name, teamAskedText(ap.requestedBy, ap.title), "/ws/team/members");
+  return ap;
+}
+
 /* ---------- invitations (72 h) ---------- */
 export interface Invitation { id: string; email: string; role: string; invitedBy: string; createdAt: number; expiresAt: number; status: "Pending" | "Expired" | "Revoked" }
 export const INVITATIONS: Invitation[] = [];
@@ -141,7 +149,7 @@ export function inviteMember(input: { email: string; role: string }) {
     if (INVITATIONS.some((v) => v.status === "Pending" && v.email === email) || approvals.get().list.some((a) => a.status === "Pending" && a.kind === "team-invite" && a.payload.email === email)) throw new SodError("An invitation for this email is already pending.");
     if (grantNeedsSecondAdmin(input.role)) {
       if (!eligibleApprovers(["admin"]).length) throw new SodError(NEED_SECOND_ADMIN);
-      requestApproval({ kind: "team-invite", title: `Invite ${email} as ${input.role}`, subject: email, needs: 1, approverRoles: ["admin"], ttlHours: SOD.INVITE_TTL_H, domain: "ws", payload: { email, role: input.role } });
+      requestTeamApproval({ kind: "team-invite", title: `Invite ${email} as ${input.role}`, subject: email, needs: 1, approverRoles: ["admin"], ttlHours: SOD.INVITE_TTL_H, domain: "ws", payload: { email, role: input.role } });
       wsLog("member.invite.requested", `${email} (${input.role}); second admin approval required`, "Access");
       return { email, role: input.role, pending: true, expiresAt: 0 };
     }
@@ -173,7 +181,7 @@ export function changeMemberRole(personId: string, role: string) {
     if (needsSecond) { const none = secondAdminBlock(eligibleApprovers(["admin"], p.name).length, demoDesignation(p) !== "owner" && !p.suspended); if (none) throw new SodError(none); }
     return demoConfirmed(rolePurpose(personId, role), () => { // BP-029, as the server
     if (needsSecond) {
-      const ap = requestApproval({ kind: "team-role", title: grantNeedsSecondAdmin(role) ? `Grant ${role} to ${p.name}` : `Change ${p.name} from ${from} to ${role}`, subject: p.name, needs: 1, approverRoles: ["admin"], forbid: [p.name], ttlHours: 72, domain: "ws", payload: { personId: p.id, role, from } });
+      const ap = requestTeamApproval({ kind: "team-role", title: grantNeedsSecondAdmin(role) ? `Grant ${role} to ${p.name}` : `Change ${p.name} from ${from} to ${role}`, subject: p.name, needs: 1, approverRoles: ["admin"], forbid: [p.name], ttlHours: 72, domain: "ws", payload: { personId: p.id, role, from } });
       wsLog("member.role.requested", `${p.name}: ${from} → ${role}; second admin approval required (${ap.id})`, "Access");
       return { name: p.name as string, pending: true };
     }
@@ -205,7 +213,7 @@ export function resumeMember(id: string, reason: string) {
     const text = clampText(reason, 300);
     if (grantNeedsSecondAdmin(memberRole(p)) || holdsPrivilegedAccess(p.name)) {
       const none = secondAdminBlock(eligibleApprovers(["admin"], p.name).length); if (none) throw new SodError(none);
-      const ap = requestApproval({ kind: "team-resume", title: `Resume ${p.name} (privileged access)`, subject: p.name, needs: 1, approverRoles: ["admin"], forbid: [p.name], ttlHours: RESUME_TTL_H, domain: "ws", payload: { personId: id, reason: text } });
+      const ap = requestTeamApproval({ kind: "team-resume", title: `Resume ${p.name} (privileged access)`, subject: p.name, needs: 1, approverRoles: ["admin"], forbid: [p.name], ttlHours: RESUME_TTL_H, domain: "ws", payload: { personId: id, reason: text } });
       wsLog("member.resume.requested", `${p.name}; reason: ${text}; second admin approval required (${ap.id})`, "Access"); bumpData();
       return { pending: true };
     }
@@ -328,7 +336,7 @@ export function requestTrustedNet(netIn: string, labelIn: string) {
     const why = trustedNetBlock(net, label, trustedNets().filter((n) => n.status !== "Removed").map((n) => n.net)); if (why) throw new SodError(why);
     const me = getActor().name;
     const n: TrustedNet = { id: "TN-" + secureHex(3).toUpperCase(), net, label, requestedBy: me, status: "Pending" };
-    const ap = requestApproval({ kind: "team-network", title: `Trust office network ${net} (${label})`, subject: net, needs: 1, approverRoles: ["admin"], ttlHours: 72, domain: "ws", payload: { id: n.id, net, label } });
+    const ap = requestTeamApproval({ kind: "team-network", title: `Trust office network ${net} (${label})`, subject: net, needs: 1, approverRoles: ["admin"], ttlHours: 72, domain: "ws", payload: { id: n.id, net, label } });
     n.approvalId = ap.id; trustedNets().push(n); saveTrustedNets();
     wsLog("team.network.requested", `${net} (${label})`, "Access");
     return n;

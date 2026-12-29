@@ -6,7 +6,10 @@ import { WS_AUDIT } from "@/lib/audit";
 import { approvals } from "@/lib/approvals";
 import { CONTRACTOR_EMAIL_TAKEN } from "@/lib/contractors";
 import { addContractor, findPerson, isPrivilegedPerson, offboardPerson, offboardPreview, offboardReceivers, saveContractorDetails } from "@/services/people";
-import { changeMemberRole, resumeMember, suspendMember } from "@/services/team";
+import { changeMemberRole, inviteMember, requestTrustedNet, resumeMember, suspendMember } from "@/services/team";
+import { placeHold, requestRelease, RETENTION, setRetention } from "@/features/team/services/governance";
+import { eligibleApprovers } from "@/services/mfa";
+import { teamAskedText } from "@/lib/requestPath";
 import { demoNoticesFor } from "@/lib/demoNotices";
 import { resumedText, roleChangedText } from "@/lib/memberNotices";
 import { memberRole } from "@/lib/teamRoles";
@@ -59,6 +62,17 @@ describe("demonstration: the person a change of access is about", () => {
     const n = mine().length; await resumeMember(p.id, "The sign-ins were their own"); expect(mine()[0]).toBe(resumedText("this company")); expect(mine().length).toBeLessThanOrEqual(n + 1);
     const to = from === "Risk Analyst" ? "Member" : "Risk Analyst"; await changeMemberRole(p.id, to); expect(mine()[0]).toBe(roleChangedText("this company", from, to));
     if (was) p.wsRole = was; else delete p.wsRole;
+  });
+});
+
+describe("demonstration: a Team request that waits for another admin", () => {
+  it("is told to the other admins, never to the person who asked or the one it is about", async () => {
+    appStore.set({ role: "admin" }); const p = owen(); const asked = (name: string) => demoNoticesFor(name).filter((n) => /asked to/.test(n.text)).map((n) => [n.text, n.path]); const others = eligibleApprovers(["admin"]); expect(others.length).toBeGreaterThan(0);
+    await inviteMember({ email: "new.owner@company.example", role: "Process Owner" }); await suspendMember(p.id, "Lost laptop, checking the account"); await resumeMember(p.id, "The laptop was found, all clear");
+    await requestTrustedNet("203.0.113.0/24", "Head office"); const r = RETENTION[0]; setRetention(r.id, r.months + 12, "Longer for a review"); setRetention(r.id, r.months - 12, "The review is over");
+    placeHold(r.id, "Regulator asked to keep it"); requestRelease(r.id, "The matter is closed");
+    const list = approvals.get().list.filter((a) => a.kind.startsWith("team-")).map((a) => [teamAskedText("Jordan Avery", a.title), "/ws/team/members"]); expect(list).toHaveLength(5);
+    for (const n of others) expect(asked(n).sort()).toEqual([...list].sort()); for (const n of ["Jordan Avery", p.name]) expect(asked(n)).toEqual([]);
   });
 });
 

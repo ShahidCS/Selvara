@@ -25,6 +25,8 @@ export function requestPath(kind: string, mod: string, subject: string | null | 
 }
 /** Kinds whose own sweep tells the people concerned in its own words: policy reviews and emergency changes (server/ws/policies.ts), risk acceptances (risk.ts) and access (access.ts). */
 export const OWN_EXPIRY = /^(policy\.(approve|emergency)|risk\.(board-evidence|owner-acceptance|acceptance\..*)|access-request)$/;
+/** The company admins who may decide a Team request, when it is made. */
+export const teamAskedText = (by: string, title: string): string => `${by} asked to ${title.charAt(0).toLowerCase()}${title.slice(1, 200)}. Another company admin decides it in Team & Rules.`;
 /** The person who asked, when nobody decided in time. */
 export const requestExpiredText = (title: string): string => `Nobody decided "${title.slice(0, 160)}" in time, so it expired. Ask again if it is still needed.`;
 /** The person who asked, when it was decided (a rejection with its reason). */

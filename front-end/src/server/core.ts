@@ -17,7 +17,7 @@ import { IP_POLICY, LEVEL_LABEL, REPUTATION } from "@/lib/ipGuard";
 import { netCovers, trustedNetBlock, TRUSTED_NETS_MAX } from "@/lib/trustedNets";
 import { generateRecoveryCodes } from "@/lib/me";
 import { DUTIES, DUTY_HELP, DUTY_LABEL, dutiesOf, dutyChangeBlock, dutyNeedsSecondAdmin, EXTRA_DUTIES, isDuty, PRIVILEGED_DUTIES, TOXIC, type Duty } from "@/lib/duties";
-import { dutyDoes, RECORDED_ONLY_NOTICE, recordedOnly } from "@/lib/dutyEffect";
+import { recordedOnly } from "@/lib/dutyEffect";
 import { changeOf, effective, effectiveAll, GOVERNANCE, needsSecondAdmin, labelOf, SETTINGS_WHO, settingChangeBlock, settingDef, settingsEditor, tierDefault, tierLimit, withSetting, type SettingValue } from "@/lib/governance";
 import { flagGovernanceChange } from "./ws/audits";
 import { managerBlock } from "@/lib/managers";
@@ -63,12 +63,12 @@ import { cronPurge } from "./purge";
 import { breakGlassAfterSave } from "./sso/breakGlass";
 import { afterLoss, leadsHeld } from "./ws/afterLoss";
 import { breakGlassUsed, endUncoveredSessions, domainNeeded, enforceBlock, outsideRefusal, requirementNotice, SSO_REQUIRED, ssoRequirement } from "./sso/enforce";
-import { tellResumed, tellRoleChanged } from "./memberNotices";
+import { tellDuties, tellResumed, tellRoleChanged } from "./memberNotices";
 import { settleRequirement } from "./sso/planPause";
 import { begin as ssoBegin, clearCookie as ssoClear, connectionOf, identityBlock, noteAdminSignIn, personOf as ssoPersonOf, recordTest, suspendedText, returned as ssoReturned, trustsIdpMfa } from "./sso/connection";
 import { endLostElevation, recordRanOut, sweepTeam } from "./expiry";
 import { tellAssistWaiting, tellOnce, tellPeople } from "./platformNotices";
-import { teamDecided } from "./teamOutcome";
+import { teamAsked, teamDecided } from "./teamOutcome";
 import { adminsChanged } from "./adminsLeft";
 import { noticeRoutes } from "./notices";
 import { confirmGate } from "./ws/decisionGate";
@@ -1093,6 +1093,7 @@ const retentionSet = admin(async (d, r, { p: me, a, company }) => {
   const title = `Keep ${row.label.toLowerCase()} for ${ch.months} months instead of ${row.months}`;
   const ap = await d.dir.requestApproval(company.id, me.id, { kind: "team-retention", title, subject: id, payload: { id, months: ch.months, reason: why }, needs: 1, approverRoles: ["admin"], forbid: [], ttlMs: 72 * HOUR },
     d.now(), entry(d, r, actorOf(me, a), "approval.team-retention.requested", `${title}; reason: ${why}`));
+  await teamAsked(d, { tenantId: company.id, by: { id: me.id, name: me.person }, title });
   return { status: 202, body: { pending: true, id: ap } };
 });
 /** A legal hold applies at once; releasing it waits for a company admin other than the one who placed it (and other than the requester). */
@@ -1112,6 +1113,7 @@ const retentionHold = admin(async (d, r, { p: me, a, company }) => {
   const title = `Release the legal hold on ${row.label.toLowerCase()}`;
   const ap = await d.dir.requestApproval(company.id, me.id, { kind: "team-hold", title, subject: id, payload: { id, reason: why }, needs: 1, approverRoles: ["admin"], forbid: [row.hold.byId], ttlMs: 72 * HOUR },
     d.now(), entry(d, r, actorOf(me, a), "approval.team-hold.requested", `${title}; reason: ${why}`));
+  await teamAsked(d, { tenantId: company.id, by: { id: me.id, name: me.person }, title, forbid: [row.hold.byId] });
   return { status: 202, body: { pending: true, id: ap } };
 });
 
@@ -1135,6 +1137,7 @@ const netRequest = admin(async (d, r, { p: me, a, company }) => {
   const id = "TN-" + randomId(6); const title = `Trust office network ${net} (${label})`;
   const ap = await d.dir.requestApproval(company.id, me.id, { kind: NET_KIND, title, subject: net, payload: { id, net, label }, needs: 1, approverRoles: ["admin"], forbid: [], ttlMs: 72 * HOUR },
     d.now(), entry(d, r, actorOf(me, a), "approval.team-network.requested", title));
+  await teamAsked(d, { tenantId: company.id, by: { id: me.id, name: me.person }, title });
   return { status: 202, body: { id, net, label, requestedBy: me.person, status: "Pending", approvalId: ap } };
 });
 /** Removing one tightens the control, so it applies at once (audited). */
@@ -1243,6 +1246,7 @@ const roleChange = admin(async (d, r, c) => {
   const ap = await d.dir.requestApproval(company.id, me.id, { kind: "team-role", title, subject: id, payload: { userId: id, name: who.person, from: m.role, to }, needs: 1, approverRoles: assisted ? [PLATFORM_APPROVER] : ["admin"], forbid: [id], ttlMs: ROLE_REQUEST_TTL_H * HOUR },
     d.now(), entry(d, r, actorOf(me, c.a), "approval.team-role.requested", assisted ? `${title}; platform-assisted` : title));
   if (assisted) await askSelvara(d, r, c, ap, "team-role", ROLE_REQUEST_TTL_H);
+  else await teamAsked(d, { tenantId: company.id, by: { id: me.id, name: me.person }, title, forbid: [id] });
   return { status: 202, body: { pending: true, id: ap, assisted } };
 });
 /** What an admin (`me`) reads about a request sent to Selvara once the company has an admin who could decide it (SOD_MATRIX section 23), or null. */
@@ -1288,6 +1292,7 @@ const approvalDecide = admin(async (d, r, c) => {
   else if (o.ok && o.status === "Approved" && ap?.kind === SETTING_KIND && ap.payload.key === "sso.enforce") await settleRequirement(d, c.company.id, r.ip);
   if (o.ok && o.status === "Approved" && ap?.kind === "team-resume") { await tellResumed(d, c.company.id, String(ap.payload.userId)); await syncAfterResume(d, c.company.id, r.ip, String(ap.payload.userId), c.p.person); }
   if (o.ok && o.status === "Approved" && ap?.kind === "team-role") await tellRoleChanged(d, c.company.id, { userId: whose, from: String(ap.payload.from), to: String(ap.payload.to) });
+  if (o.ok && o.status === "Approved" && ap?.kind === DUTY_KIND) await tellDuties(d, c.company.id, { userId: whose, added: [ap.payload.duty as Duty] });
   const lost = o.ok && o.status === "Approved" && whose ? await afterLoss(d, wsActor(c, r), { id: whose, name: String(ap!.payload.name), admin: ap!.kind === "team-role" }, ap!.kind !== "team-role" ? "has other duties now" : ap!.payload.from === "admin" ? "is no longer a company admin" : "has another role now", had) : null;
   if (o.ok && ap) await teamDecided(d, { tenantId: c.company.id, company: c.company.name, a: ap, approved: o.status === "Approved", by: c.p.person, reason: why, ip: r.ip }); // once the decision has taken effect
   if (o.ok && lost) return ok({ status: o.status, ...lost });
@@ -1319,6 +1324,7 @@ const inviteCreate = admin(async (d, r, c) => {
     const id = await d.dir.requestApproval(company.id, me.id, { kind: "team-invite", title, subject: email, payload: { email, role }, needs: 1, approverRoles: assisted ? [PLATFORM_APPROVER] : ["admin"], forbid: [], ttlMs: INVITE_TTL_H * HOUR },
       now, entry(d, r, actorOf(me, c.a), "approval.team-invite.requested", assisted ? `${title}; platform-assisted` : title));
     if (assisted) await askSelvara(d, r, c, id, "team-invite", INVITE_TTL_H);
+    else await teamAsked(d, { tenantId: company.id, by: { id: me.id, name: me.person }, title });
     return { status: 202, body: { pending: true, id, assisted } };
   }
   const token = randomId(32);
@@ -1489,8 +1495,7 @@ const dutyChange = admin(async (d, r, c) => {
     const had = await leadsHeld(d, company.id, id);
     const done = await d.dir.setDuties(company.id, me.id, id, stored, next, now, entry(d, r, actorOf(me, c.a), on ? "member.duty.granted" : "member.duty.removed", `${m.person}: ${label}${reason ? `; reason: ${reason}` : ""}`));
     if (!done) return err(409, "The member's duties changed meanwhile. Reload and try again.");
-    const nothing = on && !dutyDoes({ role: m.role, tier, effective: dutiesOf(m.role, stored, tier).effective, settings: effectiveAll(g.platform, g.company), opens: (x) => modAllowed(m.role, x) }, duty as Duty);
-    await notify(d, id, on ? `${me.person} gave you the ${label} duty in ${company.name}.${nothing ? RECORDED_ONLY_NOTICE : ""}` : `${me.person} took the ${label} duty away from you in ${company.name}.`);
+    await tellDuties(d, company.id, { userId: id, [on ? "added" : "removed"]: [duty as Duty], by: me.person });
     return ok({ pending: false, ...(await afterLoss(d, wsActor(c, r), { id, name: m.person, admin: false }, on ? "has other duties now" : `no longer holds the ${label} duty`, had)) });
   }
   const title = `Give ${label} to ${m.person}`;

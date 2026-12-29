@@ -11,6 +11,7 @@ import { seatRefusal } from "../seats";
 import { afterLoss, leadsHeld } from "./afterLoss";
 import { invalid, missing, ok, refuse, str, txt, wsRoute, type WsHelpers } from "./common";
 import { tellResumed } from "../memberNotices";
+import { teamAsked } from "../teamOutcome";
 import { syncAfterResume } from "../scimGroups";
 import { outsideRefusal } from "../sso/enforce";
 import { endDelegations, endSessions, personOf, privileged } from "./people";
@@ -60,6 +61,7 @@ export function suspensionRoutes(h: WsHelpers) {
     const title = `Resume ${m.name} (privileged access)`;
     const id = await d.dir.requestApproval(me.tenantId, me.id, { kind: "team-resume", title, subject: m.id, payload: { userId: m.id, name: m.name, role: m.role, reason }, needs: 1, approverRoles: ["admin"], forbid: [m.id], ttlMs: RESUME_TTL_H * 3600_000 },
       now, entry(me, now, "approval.team-resume.requested", `${title}; reason: ${reason}`));
+    await teamAsked(d, { tenantId: me.tenantId, by: me, title, forbid: [m.id] });
     return { status: 202, body: { pending: true, id } };
   });
   return { "POST ws/members/:id/suspend": suspend, "POST ws/members/:id/resume": resume };

@@ -30,7 +30,7 @@ import {
 import { SSO_PLAN_REFUSED } from "@/lib/ssoDomains";
 import type { Res } from "./core";
 import type { Deps } from "./types";
-import { tellRoleChanged } from "./memberNotices";
+import { tellDuties, tellRoleChanged } from "./memberNotices";
 import { billingAccountOf, ssoEntitled } from "./entitlement";
 import { audited, linkOf, SCIM_MAPPING_KIND, scimBase, scimRes, scimRoute, type ScimCtx, type ScimHeld } from "./scim";
 import { invalid, missing, modAllowed, ok, refuse, str, sweepApprovals, wsRoute, type WsHelpers } from "./ws/common";
@@ -154,7 +154,8 @@ export async function syncRoles(d: Deps, a: Actor, userIds: readonly string[], m
   for (const x of apply.duties) {
     const text = [...x.added.map((y) => `+${DUTY_LABEL[y]}`), ...x.removed.map((y) => `-${DUTY_LABEL[y]}`)].join(", "); const had = await leadsHeld(d, a.tenantId, x.userId);
     if (await d.dir.setDuties(a.tenantId, "", x.userId, x.from, x.to, d.now(), audited(a, x.added.length ? "member.duty.granted" : "member.duty.removed", `${x.person}: ${text} (SCIM groups; ${why})`, d.now()))) {
-      done.push({ userId: x.userId, managed: x.managed }); changed += 1; await afterLoss(d, a, { id: x.userId, name: x.person, admin: false }, "has other duties now", had);
+      done.push({ userId: x.userId, managed: x.managed }); changed += 1; await tellDuties(d, a.tenantId, x);
+      await afterLoss(d, a, { id: x.userId, name: x.person, admin: false }, "has other duties now", had);
     }
   }
   if (done.length) await d.ws.tx(a, d.now(), async (t) => {

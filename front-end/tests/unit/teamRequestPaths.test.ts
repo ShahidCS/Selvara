@@ -33,6 +33,29 @@ describe("a request that needs a decision opens where it is decided", () => {
   });
 });
 
+describe("a Team request that waits for another admin", () => {
+  it("is told to every admin who may decide it, in the app: a role, an invitation, a resumption, retention, a hold and a network", async () => {
+    const sam = await x.member("sam@northwind.example", "Sam Reed", [x.NORTH, "admin"]); const riley = await x.member("riley@northwind.example", "Riley Quinn", [x.NORTH, "analyst"]); const robin = await x.member("robin@northwind.example", "Robin Vale", [x.NORTH, "owner"]);
+    const asked = (who: Who) => x.told(who.id, /^Casey Morgan asked to /).map((n) => [n.text.replace(/^Casey Morgan asked to /, ""), n.link, n.tenantId]); const END = ". Another company admin decides it in Team & Rules.";
+    const ask = async (path: string, b: Record<string, unknown>) => expect((await post(casey, path, { ...REASON, ...b })).status).toBe(202); const row = (text: string) => [`${text}${END}`, "/ws/team/requests", x.NORTH];
+    await ask(`team/members/${riley.id}/role`, { role: "admin" }); await ask("team/invitations", { email: "new@northwind.example", role: "admin" });
+    expect((await post(casey, `ws/members/${robin.id}/suspend`, REASON)).status).toBe(200); await ask(`ws/members/${robin.id}/resume`, {});
+    await ask("team/trusted-networks", { net: "203.0.113.0/24", label: "Head office" });
+    expect((await post(casey, "team/retention/audit", { ...REASON, months: 120 })).status).toBe(200); await ask("team/retention/audit", { months: 96 });
+    const all = [row("grant Company Admin to Riley Quinn"), row("invite new@northwind.example as Company Admin"), row("resume Robin Vale (privileged access)"), row("trust office network 203.0.113.0/24 (Head office)"), row("keep audit logs for 96 months instead of 120")];
+    expect(asked(alex)).toEqual(all); expect(asked(sam)).toEqual(all);
+    expect((await post(alex, "team/retention/evidence/hold", REASON)).status).toBe(200); await ask("team/retention/evidence/release", {});
+    expect(asked(sam)).toHaveLength(6); expect(asked(alex)).toEqual(all); // not the admin who placed the hold, who cannot decide it
+    for (const who of [casey, riley, robin]) expect(asked(who)).toEqual([]);
+  });
+  it("not to the member it is about, and not while Selvara decides it", async () => {
+    const sam = await x.member("sam@northwind.example", "Sam Reed", [x.NORTH, "admin"]); const of = (who: Who) => x.told(who.id, /asked to change Alex Chen from Company Admin to Member/);
+    expect((await post(casey, `team/members/${alex.id}/role`, { role: "employee" })).status).toBe(202); expect(of(sam)).toHaveLength(1); expect(of(alex)).toEqual([]);
+    x = world(); casey = await x.member("casey@northwind.example", "Casey Morgan", [x.NORTH, "admin"]);
+    const r = await post(casey, "team/invitations", { email: "new@northwind.example", role: "admin" }); expect(body(r)).toMatchObject({ assisted: true }); expect(x.store.notices.filter((n) => /asked to invite/.test(n.text))).toEqual([]);
+  });
+});
+
 describe("a request sent to Selvara that the company can now decide", () => {
   it("says to withdraw it and ask again, and tells the person who asked once when Selvara staff meet it", async () => {
     const zed = await x.staff("zed@platform.example", "Zed Moss", "super");

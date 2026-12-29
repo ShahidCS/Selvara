@@ -40,6 +40,7 @@ import { dropFiles, endSessions, LEFT_SUSPENDED, offboardIn, type LeftSuspended 
 import { WsConflict, type Actor, type WsTx } from "./ws/store";
 import { seatRefusalAsCompany, seatRefused } from "./seats";
 import { tellRoleChanged } from "./memberNotices";
+import { teamAsked } from "./teamOutcome";
 import { outsideRefusal } from "./sso/enforce";
 
 export const SCIM_KIND = "scim.token";
@@ -188,6 +189,7 @@ export function scimAdminRoutes(h: WsHelpers) {
       const title = `Grant ${roleName(h.to!)} to ${h.person}`;
       await d.dir.requestApproval(me.tenantId, me.id, { kind: "team-role", title, subject: h.userId, payload: { userId: h.userId, name: h.person, from: m!.role, to: h.to }, needs: 1, approverRoles: ["admin"], forbid: [h.userId], ttlMs: ROLE_REQUEST_TTL_H * 3600_000 },
         d.now(), audited(me, "approval.team-role.requested", `${title}; asked by a SCIM group mapping (held change ${h.id})`, d.now()));
+      await teamAsked(d, { tenantId: me.tenantId, by: me, title, forbid: [h.userId] });
       await close("scim.held.applied", `${what} (${h.id}): ${me.name} asked a second admin to approve it`); return { status: 202, body: { id: h.id, status: "Requested" } };
     }
     if (h.action === "duty") { // a deciding duty: becomes a team request by this admin, which another admin approves (Team & Rules, Requests)
@@ -201,6 +203,7 @@ export function scimAdminRoutes(h: WsHelpers) {
       const title = `Give ${name} to ${h.person}`; const reason = `Asked by a SCIM group mapping (held change ${h.id})`;
       await d.dir.requestApproval(me.tenantId, me.id, { kind: "team-duty", title, subject: h.userId, payload: { userId: h.userId, name: h.person, duty, reason }, needs: 1, approverRoles: ["admin"], forbid: [h.userId], ttlMs: ROLE_REQUEST_TTL_H * 3600_000 },
         d.now(), audited(me, "approval.team-duty.requested", `${title}; reason: ${reason}`, d.now()));
+      await teamAsked(d, { tenantId: me.tenantId, by: me, title, forbid: [h.userId] });
       // groups manage the duty from now on: it is taken away when the person leaves every group that gives it
       await tx(d, me, async (t) => { const rec = await linkOf(t, h.userId); if (rec && !(rec.data.groupDuties ?? []).includes(duty)) await t.update("scim-user", h.userId, { ...rec.data, groupDuties: [...(rec.data.groupDuties ?? []), duty] }, rec.version); });
       await close("scim.held.applied", `${what} (${h.id}): ${me.name} asked a second admin to approve it`); return { status: 202, body: { id: h.id, status: "Requested" } };
