@@ -79,12 +79,13 @@ test("deactivating a control's last test asks first and says what happens to a P
   const api = new ApiServer(baseURL!); const jordan = await api.member("jordan@northwind.example", "admin", "Jordan Avery"); const owen = await api.member("owen@northwind.example", "owner", "Owen Hart");
   await ok(api, "POST", "ws/controls/adopt", { ids: ["GOV-1"], ownerId: owen.id }, jordan.cookie);
   const id = String((await ok(api, "POST", "ws/tests", { name: "Minutes check", control: "GOV-1" }, jordan.cookie)).id);
-  await ok(api, "POST", `ws/tests/${id}/result`, { result: "Pass", note: "Minutes of all meetings were approved" }, jordan.cookie);
-  const s = await as(browser, api, jordan.cookie, `/ws/controls/test/${id}`); const off = s.page.getByRole("button", { name: "Deactivate" });
-  await off.click({ timeout: 30_000 }); const dlg = s.page.getByRole("dialog", { name: `Deactivate ${id}?` });
+  await api.d.ws.tx({ id: jordan.id, name: "Jordan Avery", role: "admin", tenantId: api.company, ip: "198.51.100.7" }, Date.now(), async (t) => { // both pass, as a recorded result leaves them
+    const c = (await t.get<{ status: string }>("control", "GOV-1"))!; await t.update("control", "GOV-1", { ...c.data, status: "Pass" }, c.version); const y = (await t.get<{ result: string }>("test", id))!; await t.update("test", id, { ...y.data, result: "Pass" }, y.version); });
+  const s = await as(browser, api, jordan.cookie, `/ws/controls/test/${id}`); const off = async () => { await s.page.getByRole("button", { name: "More actions for Minutes check" }).click({ timeout: 30_000 }); await s.page.getByRole("menuitem", { name: "Deactivate" }).click(); };
+  await off(); const dlg = s.page.getByRole("dialog", { name: `Deactivate ${id}?` });
   await expect(dlg.getByText(/falls to Needs evidence, unless accepted evidence .* Its owner is told\./)).toBeVisible();
   await dlg.getByRole("button", { name: "Cancel" }).click(); await expect(dlg).toBeHidden(); expect(log(api, "test.deactivated")).toEqual([]);
-  await off.click(); await dlg.getByRole("button", { name: "Deactivate" }).click(); await expect(dlg).toBeHidden({ timeout: 30_000 });
+  await off(); await dlg.getByRole("button", { name: "Deactivate" }).click(); await expect(dlg).toBeHidden({ timeout: 30_000 });
   expect(log(api, "test.deactivated")).toEqual([`Jordan Avery: ${id}`]); expect(log(api, "control.status.changed").at(-1)).toMatch(/^System: GOV-1: Pass → Needs evidence/);
   expect(s.errors).toEqual([]); await s.close();
 });
