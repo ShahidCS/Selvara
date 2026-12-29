@@ -7,7 +7,7 @@
    Vendors module (group 4) with length limits. Overview: every role with the Overview sees the company's posture figures, but only the detail
    of modules it may open. The posture of a module the person cannot open comes as figures only (scores and statuses without titles, owners
    or text), so a person never sees a risk, issue or control they could not open. */
-import { aiWork, answerToVerify, answersWork, commitmentWork, questionnaireWork, rejectedEvidenceWork, serverPerson, vendorAskedText, vendorRequestWork } from "@/lib/workItems";
+import { aiWork, answerToVerify, answersWork, commitmentWork, questionnaireWork, rejectedEvidenceWork, serverPerson } from "@/lib/workItems";
 import type { Where } from "./fields";
 import type { Commitment } from "./commitments";
 import type { Answer, Questionnaire } from "./questionnaires";
@@ -15,7 +15,7 @@ import { decidesByDuty, isDuty } from "@/lib/duties";
 import type { SettingValue } from "@/lib/governance";
 import { approvalBlock } from "@/lib/rules";
 import { VENDOR_TIER_LIST, tierWeight } from "@/lib/vendorPolicy";
-import { FOUR_EYES_DECIDED_IN, accessDecideBlock, evidenceReviewBlock, RISK_APPETITE_SCORE, auditItemTask, manageAuditBlock, isoDayOf, issueDueText, localDayOf, riskDecideBlock, riskStatusNow, roleBlock, testSignoffBlock, vendorManageBlock } from "@/lib/rulesWs";
+import { FOUR_EYES_DECIDED_IN, accessDecideBlock, evidenceReviewBlock, RISK_APPETITE_SCORE, auditItemTask, manageAuditBlock, isoDayOf, issueDueText, localDayOf, riskDecideBlock, riskStatusNow, roleBlock, testSignoffBlock } from "@/lib/rulesWs";
 import { requestPath } from "@/lib/requestPath";
 import { riskReviewDue, riskReviewIsDue } from "@/lib/riskReview";
 import { bandOf, curScore } from "./fields";
@@ -28,6 +28,7 @@ import { LIB_FRAMEWORKS } from "./catalogue";
 import { appetiteOf } from "@/lib/governance";
 import { BOARD_PACK, BOARD_PACK_ITEMS, boardLeft, boardRows, listedIssues, type BoardPackItems } from "@/lib/reportPacks";
 import { packCheck, packDone } from "./packs";
+import { decidesVendorRequest, ownVendorRequests, VENDOR_REQUESTS_PATH, vendorRequestNotice, vendorRequestTask } from "@/lib/vendorRequests";
 import { governanceIn, invalid, membersOf, modAllowed, nameTakenIn, ok, opensRequest, readsModule, refuse, txt, wsRoute, type WsHelpers, baseOf } from "./common";
 import { pendingClosureOf, type Issue, type ProgressNote } from "./issues";
 import { acceptanceDecision, isAcceptanceKind, type Risk } from "./risk";
@@ -134,6 +135,12 @@ export async function actionableFor(t: WsTx, me: Actor, team: ApprovalRow[], act
     tasks.push({ id: `approval:${a.id}`, kind: a.kind === "access-request" ? "access-request" : "approval", title: a.title, detail: `Requested by ${a.requestedByName}${as.onBehalfOf ? `; on behalf of ${as.onBehalfOf} (delegation)` : ""}`,
       path: own ? null : requestPath(a.kind, mod, a.subject, a.payload), due: dayOfMs(a.expiresAt - 1, me.tz), decision: true, sev: "Medium", ...(own ? { own } : {}) });
   }
+  // requests for a new vendor, for the people who may decide them (never the person who asked). A Critical one whose approval was started is
+  // listed above as that request
+  if (decidesVendorRequest(role, false)) {
+    const started = new Set(waiting.filter((a) => a.kind === "vendor.request.critical" && a.expiresAt > t.now).map((a) => a.payload.reqId));
+    for (const { data: q } of await t.find<VendorRequest>("vendor-request", { status: "Pending" })) if (decidesVendorRequest(role, q.requesterId === me.id) && !started.has(q.id)) tasks.push(vendorRequestTask(q));
+  }
   // access requests waiting for their first decision, each on its own
   if (can("access")) for (const { data: q } of await t.list<AccessRequest>("access-request")) {
     if (q.status !== "Pending" || q.stage !== "" || accessDecideBlock({ role, isRequester: q.requesterId === me.id, isBeneficiary: q.userId === me.id, isFirstApprover: false })) continue;
@@ -199,7 +206,8 @@ export async function actionableFor(t: WsTx, me: Actor, team: ApprovalRow[], act
     if (open.length) tasks.push({ id: `ai-signal:${a.id}`, kind: "ai-signal", title: `Triage ${open.length} ${open.length === 1 ? "signal" : "signals"}: ${a.id} ${a.name}`, detail: "AI system you own",
       path: null, due: null, decision: false, sev: open.some((x) => x.sev === "Alert") ? "High" : "Medium", own: `ai:${a.id}` });
   }
-  return { ...actionable(tasks, acks, today), owned };
+  const vendorRequests = ownVendorRequests((await t.find<VendorRequest>("vendor-request", { requesterId: me.id })).map((x) => x.data));
+  return { ...actionable(tasks, acks, today), owned, vendorRequests };
 }
 
 /** What else was given to the person or waits for their decision, each by the rule of its action (lib/workItems.ts). Read in batches, and only
@@ -208,7 +216,6 @@ async function moreWork(t: WsTx, me: Actor, can: (mod: string) => boolean): Prom
   const p = serverPerson(me, can); const out: ActionItem[] = []; const each = async <T>(kind: string, where: Where, f: (x: T) => ActionItem[]) => t.scan<T>(kind, where, (b) => { for (const x of b) out.push(...f(x.data)); }, { batch: 500 });
   const under = async (kind: string, key: string) => new Set((await pendingOf(t, [kind])).map((a) => String(a.payload[key]))); const decider = me.role === "admin" || me.role === "owner";
   if (decider) {
-    const asked = await under("vendor.request.critical", "reqId"); await each<VendorRequest>("vendor-request", { status: "Pending" }, (q) => vendorRequestWork(p, q, asked.has(q.id)));
     await each<AiSystem>("ai-system", { status: { not: "Archived" } }, (a) => aiWork(p, a)); await each<Commitment>("commitment", {}, (c) => commitmentWork(p, c));
     let n = 0; await each<Answer>("answer", {}, (a) => { if (answerToVerify(p, a)) n++; return []; }); out.push(...answersWork(n));
   }
@@ -250,10 +257,10 @@ export function insightRoutes(h: WsHelpers) {
   // an external auditor sees their engagements (Audits), never company-wide figures
   const overviewData = wsRoute(h, "overview", async (d, _r, c) => ok(c.actor.role === "auditor" ? {} : await tx(d, c, (t) => overview(t, c.actor))));
   const vendorRequest = wsRoute(h, "work", async (d, r, c) => {
-    const deciders = (await membersOf(d, c.actor)).filter((m) => !vendorManageBlock(m.role) && m.id !== c.actor.id); // before the unit of work (connGuard.ts)
     const name = txt(r.body.name, 120); const reason = txt(r.body.reason, 500);
     if (!name || !reason) invalid("Vendor name and purpose are required.");
     const crit = CRITS.includes(String(r.body.crit)) ? String(r.body.crit) : "Medium";
+    const deciders = (await membersOf(d, c.actor)).filter((m) => decidesVendorRequest(m.role, m.id === c.actor.id)); // before the unit of work (connGuard.ts)
     return tx(d, c, async (t) => {
       // paging phase 1b: among every pending request (never the oldest 5,000 of a list): one per vendor name, 20 per requester
       if (await nameTakenIn(t, "vendor-request", { status: "Pending" }, name)) invalid("A request for this vendor is already waiting.");
@@ -261,7 +268,7 @@ export function insightRoutes(h: WsHelpers) {
       const id = `VR-${String(await t.next("vendor-request", 0)).padStart(2, "0")}`;
       await t.insert("vendor-request", id, { id, name, cat: txt(r.body.cat, 60) || "General", reason, requester: c.actor.name, requesterId: c.actor.id, data: r.body.data === true, crit, at: isoDayOf(t.now), status: "Pending" } satisfies VendorRequest);
       await t.audit("vendor.requested", `${name} (${crit} tier)`, "Vendor");
-      for (const m of deciders) await t.notify(m.id, vendorAskedText(c.actor.name, { id, name, crit }), "/ws/vendors");
+      for (const m of deciders) await t.notify(m.id, vendorRequestNotice({ name, crit, requester: c.actor.name }), VENDOR_REQUESTS_PATH);
       return ok({ id });
     });
   });

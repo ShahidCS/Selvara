@@ -11,9 +11,11 @@
      For a company admin, a policy whose emergency change is in force although it was rejected or not approved in time is one
      ("policy-unapproved"), until one of them decided what happens to it: again when the normal approval they started went back to draft or
      no longer has that text. The policy's owner has the draft of that approval until they submit it ("policy-submit").
-     What else was given to the person or waits for their decision (lib/workItems.ts): vendor requests, AI governance steps, questionnaires,
+     What else was given to the person or waits for their decision (lib/workItems.ts): AI governance steps, questionnaires,
      commitments and library answers to check, their policy that was sent back and their evidence that was rejected.
-     BP-025: a vendor whose reassessment is overdue is one for the company admins and for whoever requested it ("vendor-review").
+     BP-025: a vendor whose reassessment is overdue is one for the company admins and for whoever requested it, when their role opens Vendors ("vendor-review").
+     A request for a new vendor is one for each admin and owner who may decide it ("vendor-request", lib/vendorRequests.ts); the person who
+     asked sees their own requests and their state below the list (`vendorRequests`, not counted).
      For a company admin, each request to join the company is one ("join-request"), until one of them decided it.
      A Pass that waits for sign-off is a decision for everyone who may sign it off ("test-signoff"; production only: the demonstration has no
      sign-off). An open item of an audit's request list is a task for the person it is asked from, until it is received ("audit-item").
@@ -22,6 +24,7 @@
    My tasks lists every open task, sorted by due date, overdue first (then those with no date). */
 
 import type { ClosureRejection } from "./rulesWs";
+import type { OwnVendorRequest } from "./vendorRequests";
 
 export type ActionKind = "issue" | "action" | "risk-review" | "risk-followup" | "risk-due" | "approval" | "access-request" | "policy-approve" | "policy-publish" | "policy-unapproved" | "policy-submit" | "policy-review" | "evidence-request" | "evidence-review" | "ai-signal" | "vendor-review"
   | "vendor-request" | "ai-review" | "questionnaire" | "commitment" | "answer" | "evidence-update" | "join-request" | "test-signoff" | "audit-item";
@@ -61,7 +64,7 @@ export interface OwnedReview { id: string; title: string; band: string; reviewed
 export interface Owned { issues: OwnedIssue[]; actions: OwnedAction[]; ai: OwnedAi[]; reviews?: OwnedReview[]; requests?: OwnedRequest[] }
 export interface AckItem { id: string; policyId: string; title: string; ver: string }
 export interface ActionCounts { open: number; policies: number; badge: number; overdue: number; dueWeek: number; decisions: number }
-export interface Actionable { tasks: ActionItem[]; acks: AckItem[]; counts: ActionCounts; /** the person's day the counts were made for */ today: string; /** GAP-028/GAP-045 */ owned?: Owned }
+export interface Actionable { tasks: ActionItem[]; acks: AckItem[]; counts: ActionCounts; /** the person's day the counts were made for */ today: string; /** GAP-028/GAP-045 */ owned?: Owned; /** the person's own requests for a new vendor */ vendorRequests?: OwnVendorRequest[] }
 
 export const KIND_LABEL: Record<ActionKind, string> = {
   issue: "Issue", action: "Treatment action", "risk-review": "Risk review", "risk-followup": "Risk", "risk-due": "Risk review", approval: "Approval", "access-request": "Access request", "join-request": "Request to join",
@@ -97,10 +100,15 @@ export function workSummary(c: Pick<ActionCounts, "open" | "policies">): string 
   if (!c.open) return `You have ${p}`;
   return `You have ${t} and ${p}`;
 }
+/** An ISO day as people read it: "20 Jan 2027"; any other text as it is. */
+export function dayText(iso: string): string {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(iso)) return iso;
+  const d = new Date(iso + "T00:00:00Z"); return `${d.getUTCDate()} ${["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][d.getUTCMonth()]} ${d.getUTCFullYear()}`;
+}
 /** A day as people read it in a task ("Due 20 Jan 2027", "Overdue since 3 Jan 2027"). */
 export function dueText(t: { due: string | null }, today: string): string {
   if (!t.due) return "No due date";
-  const d = new Date(t.due + "T00:00:00Z"); const day = `${d.getUTCDate()} ${["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][d.getUTCMonth()]} ${d.getUTCFullYear()}`;
+  const day = dayText(t.due);
   return t.due < today ? `Overdue since ${day}` : t.due === today ? "Due today" : `Due ${day}`;
 }
 

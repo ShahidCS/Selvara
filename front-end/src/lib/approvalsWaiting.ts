@@ -19,9 +19,10 @@ import { approvals, getApproval, whyCannotApprove } from "./approvals";
 import { FOUR_EYES_DECIDED_IN, accessDecideBlock, auditItemTask, fourEyesPath, policySubmitBlock, policyUnapprovedBlock, riskDecideBlock } from "./rulesWs";
 import { demoSuspended } from "./teamRoles";
 import { joinRequests } from "./session";
-import { ACCESS_REQUESTS, VENDOR_REQS } from "./requests";
+import { ACCESS_REQUESTS, VENDOR_REQS, VENDOR_REQS_DECIDED } from "./requests";
+import { decidesVendorRequest, ownVendorRequests, requesterOf, vendorRequestTask, type VendorRequestFacts } from "./vendorRequests";
 import { ANSWER_LIB } from "./trustData";
-import { aiWork, answerToVerify, answersWork, questionnaireWork, rejectedEvidenceWork, returnedPolicyWork, vendorRequestWork, type WorkPerson } from "./workItems";
+import { aiWork, answerToVerify, answersWork, questionnaireWork, rejectedEvidenceWork, returnedPolicyWork, type WorkPerson } from "./workItems";
 import { aiSignalsOf, demoSignalId } from "./aiSignals";
 import { erStatusNow, type ErStatus } from "./evidenceRequests";
 import { tierWeight } from "./vendorPolicy";
@@ -86,8 +87,8 @@ const demoPerson = (role: string, me: string, can: (mod: string) => boolean): Wo
 /** What else was given to the person or waits for their decision, as the server lists it (lib/workItems.ts). The demonstration has no review of
  *  a commitment, so none is listed. */
 function moreWork(role: string, me: string, can: (mod: string) => boolean): ActionItem[] {
-  const p = demoPerson(role, me, can); const open = (kind: string, key: string, id: unknown) => approvals.get().list.some((a) => a.kind === kind && a.status === "Pending" && a.payload[key] === id);
-  return [...VENDOR_REQS.flatMap((q) => vendorRequestWork(p, q, open("vendor.request.critical", "reqId", q.id))), ...DATA.ai.flatMap((a) => aiWork(p, a)), ...answersWork(ANSWER_LIB.filter((x) => answerToVerify(p, x)).length),
+  const p = demoPerson(role, me, can);
+  return [...DATA.ai.flatMap((a) => aiWork(p, a)), ...answersWork(ANSWER_LIB.filter((x) => answerToVerify(p, x)).length),
     ...DATA.questionnaires.flatMap((q) => questionnaireWork(p, q, demoDue(q.due), !!q.pendingSend)),
     ...DATA.evidence.flatMap((e) => rejectedEvidenceWork(p, e, ((DATA as any).evidenceRequests ?? []).some((q: any) => (e.requestIds ?? []).includes(q.id) && q.status === "Rejected" && isSamePerson(q.assignee, me))))];
 }
@@ -136,6 +137,9 @@ export function actionableFor(role: string): Actionable {
   // as the server: open items of an engagement's request list asked from the person, until they are received
   for (const a of DATA.audits as any[]) if (a.stage !== "Complete") for (const p of (a.pbc ?? []) as any[]) if (p.status !== "Received" && isSamePerson(p.owner, me))
     tasks.push({ id: `audit-item:${a.id}:${p.id}`, kind: "audit-item", ...auditItemTask(p, a, !!p.by && isSamePerson(p.by, me)), path: opens("audits") ? `/ws/audits/${encodeURIComponent(a.id)}` : null, due: null, decision: false });
+  // as the server: requests for a new vendor, for the people who may decide them; one whose approval was started is listed as that request
+  const asks = VENDOR_REQS as (VendorRequestFacts & { pendingApproval?: string })[]; const running = (id?: string) => !!id && getApproval(id)?.status === "Pending";
+  for (const q of asks) if ((q.status ?? "Pending") === "Pending" && decidesVendorRequest(base, isSamePerson(requesterOf(q.requester), me)) && !running(q.pendingApproval)) tasks.push(vendorRequestTask(q));
   // access requests waiting for their first decision, each on its own (accessDecideBlock: an admin or owner, not the requester, not the beneficiary)
   if (opens("access")) for (const q of ACCESS_REQUESTS) {
     if (q.status !== "Pending" || (q.stage ?? "") !== "" || accessDecideBlock({ role: base, isRequester: isSamePerson(String(q.requester || q.user), me), isBeneficiary: isSamePerson(q.user, me), isFirstApprover: false })) continue;
@@ -200,7 +204,8 @@ export function actionableFor(role: string): Actionable {
       tasks.push({ id: `assign-reviewer:${e.id}`, kind: "evidence-review", title: `Assign a reviewer: evidence ${e.id} ${e.name}`, detail: `v${e.ver}, for an external auditor's evidence request; collected by ${e.by}`, path: `/ws/evidence/${encodeURIComponent(e.id)}`, due: null, decision: false, sev: "Medium" });
     }
   }
-  return { ...actionable(tasks, acks, today), owned };
+  const vendorRequests = ownVendorRequests([...VENDOR_REQS_DECIDED, ...asks.slice().reverse()].filter((q) => isSamePerson(requesterOf(q.requester), me)));
+  return { ...actionable(tasks, acks, today), owned, vendorRequests };
 }
 /** How many decisions are waiting for this person (the header pill and My Work's "Decisions waiting"). */
 export function approvalsWaiting(role: string): number { return actionableFor(role).counts.decisions; }

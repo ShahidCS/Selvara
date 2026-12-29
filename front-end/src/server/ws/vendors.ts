@@ -46,6 +46,7 @@ import { approvalsView, approversFor, assertApprovers, invalid, membersOf, missi
 import { settingOf } from "@/lib/governance";
 import { pendingOf, registerFourEyes } from "./foureyes";
 import { vendorSettingsOf } from "./vendorSettings";
+import { vendorRequestDecided } from "@/lib/vendorRequests";
 import type { VendorRequest } from "./insight";
 import type { Actor, Rec, WsTx } from "./store";
 import { approvalRecord } from "./structured";
@@ -172,7 +173,7 @@ async function onboard(t: WsTx, r: VendorRequest, approvedBy: string): Promise<V
 }
 const closeRequest = async (t: WsTx, rec: Rec<VendorRequest>, status: "Approved" | "Rejected", note: string) => {
   rec.data.status = status; await t.update("vendor-request", rec.id, rec.data, rec.version);
-  await t.notify(rec.data.requesterId, `Your request for the vendor ${rec.data.name} was ${status === "Approved" ? "approved" : "declined"}${note ? `: ${note.slice(0, 120)}` : ""}.`, "/ws/work");
+  await t.notify(rec.data.requesterId, vendorRequestDecided(rec.data.name, status === "Approved", note), "/ws/work");
 };
 
 registerFourEyes("vendor.request.critical", { mod: "vendors", apply: async (_d, t, a, by) => {

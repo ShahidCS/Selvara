@@ -4,8 +4,6 @@ import { DATA } from "@/lib/data";
 import { approvals } from "@/lib/approvals";
 import { actionableFor } from "@/lib/approvalsWaiting";
 import { demoNoticesFor } from "@/lib/demoNotices";
-import { tellVendorAsked } from "@/lib/demoTell";
-import { VENDOR_REQS } from "@/lib/requests";
 import { ANSWER_LIB } from "@/lib/trustData";
 import { assignQuestionnaire } from "@/features/questionnaires/services/questionnaires";
 import { saveEuDraft, submitFria } from "@/features/ai/services/ai";
@@ -13,19 +11,14 @@ import { saveEuDraft, submitFria } from "@/features/ai/services/ai";
 /* The demonstration's My Work lists what the server's does (tests/unit/myWorkItems.test.ts, lib/workItems.ts). Synthetic personas: Jordan Avery
    and Casey Morgan (Company Admins), Owen Hart (Control Owner), Sam Lee (Risk Analyst), Priya Nair (Member). */
 /* eslint-disable @typescript-eslint/no-explicit-any */
-const clone = <T,>(x: T): T => JSON.parse(JSON.stringify(x)); const KEYS = ["ai", "questionnaires", "audits", "evidence", "policies"] as const; const START = clone(KEYS.map((k) => (DATA as any)[k])); const REQS = clone(VENDOR_REQS);
+const clone = <T,>(x: T): T => JSON.parse(JSON.stringify(x)); const KEYS = ["ai", "questionnaires", "audits", "evidence", "policies"] as const; const START = clone(KEYS.map((k) => (DATA as any)[k]));
 const as = (role: string) => appStore.set({ role });
-const reset = () => { const s = clone(START); KEYS.forEach((k, i) => { (DATA as any)[k] = s[i]; }); VENDOR_REQS.splice(0, VENDOR_REQS.length, ...clone(REQS)); approvals.set({ list: [] }); as("admin"); };
+const reset = () => { const s = clone(START); KEYS.forEach((k, i) => { (DATA as any)[k] = s[i]; }); approvals.set({ list: [] }); as("admin"); };
 beforeEach(reset); afterEach(reset);
 const has = (role: string, id: string) => { as(role); return actionableFor(role).tasks.find((t) => t.id.startsWith(id)); };
 const told = (who: string, re: RegExp) => demoNoticesFor(who).filter((x) => re.test(x.text));
 
 describe("the demonstration's My Work", () => {
-  it("a vendor request waits for the admins and the owner, who are told", () => {
-    const q = VENDOR_REQS[0]; for (const r of ["admin", "admin2", "owner"]) expect(has(r, `vendor-request:${q.id}`)).toMatchObject({ kind: "vendor-request", path: "/ws/vendors", decision: true }); for (const r of ["employee", "analyst"]) expect(has(r, "vendor-request")).toBeUndefined();
-    as("admin"); VENDOR_REQS.unshift({ ...q, id: "VR-90", name: "Example Mail Ltd", crit: "Low", requester: "Jordan Avery" }); tellVendorAsked(VENDOR_REQS[0]); expect(has("admin", "vendor-request:VR-90")).toBeUndefined(); expect(has("owner", "vendor-request:VR-90")).toBeDefined();
-    expect(told("Owen Hart", /new vendor: Example Mail/)).toHaveLength(1); expect(told("Jordan Avery", /new vendor/)).toHaveLength(0); expect(told("Priya Nair", /new vendor/)).toHaveLength(0);
-  });
   it("AI governance steps for someone who had no part in them", async () => {
     const a: any = DATA.ai.find((x: any) => x.id === "AI-02"); as("admin"); await saveEuDraft(a.id, { prohibited: false, high: false, transparency: true, area: "", role: "Deployer" } as any);
     expect(has("admin2", `ai-class:${a.id}`)).toMatchObject({ kind: "ai-review", decision: true, path: `/ws/ai/${a.id}` }); expect(has("admin", "ai-class")).toBeUndefined(); expect(has("employee", "ai-class")).toBeUndefined();

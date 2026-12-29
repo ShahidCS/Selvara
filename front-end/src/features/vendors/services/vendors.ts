@@ -17,7 +17,8 @@ import { payloadStr, registerApprovalHandler } from "@/lib/approvalKit";
 import { assertNotSelf, assertRole, getActor, SOD, SodError } from "@/lib/sod";
 import { nowStamp } from "@/lib/format";
 import { clampText, isIsoDate } from "@/lib/security";
-import { VENDOR_REQS } from "@/lib/requests";
+import { VENDOR_REQS, VENDOR_REQS_DECIDED } from "@/lib/requests";
+import { requesterOf, vendorRequestDecided } from "@/lib/vendorRequests";
 import { FINDING_SEVS, REASSESS_OUTCOMES, VENDOR_TIERS, parseScore, personOnly, tierWindow, vFind, vInit } from "@/features/vendors/lib/vendors";
 import { PRESET_LABEL, approvalsNeeded, presetFor, presetQuestions, type VendorPreset, type VendorQuestion } from "@/lib/vendorPolicy";
 import { customText } from "@/lib/vendorQuestions";
@@ -65,9 +66,14 @@ function criticalApproval(o: { kind: string; title: string; subject: string; pay
 /** "Due in 6 months": the company's cadence for the tier. */
 const windowOf = (tier: string) => tierWindow(tier);
 
+/** The request leaves the queue; the person who asked is told and still sees it, with its state, in My Work. */
+function closeRequest(r: any, status: "Approved" | "Rejected", note = "") {
+  const ix = VENDOR_REQS.findIndex((x) => x.id === r.id); if (ix < 0) return; VENDOR_REQS.splice(ix, 1); VENDOR_REQS_DECIDED.push({ ...r, status });
+  notifyDemo(requesterOf(r.requester), vendorRequestDecided(r.name, status === "Approved", note), "/ws/work");
+}
 /** Moves an approved request into the inventory (status "Needs evidence", gate Pending: the onboarding gate is a separate step). */
 function onboard(r: any, approvedBy: string) {
-  const ix = VENDOR_REQS.findIndex((x) => x.id === r.id); if (ix >= 0) VENDOR_REQS.splice(ix, 1);
+  closeRequest(r, "Approved");
   const crit = pickOf(String(r.crit), VENDOR_TIERS, "Medium"); // source copied r.crit as-is
   const v = vInit({ name: r.name, cat: r.cat, tier: crit, score: 70, status: "Needs evidence", due: windowOf(crit) });
   v.ai = !!r.data; v.requestedBy = personOnly(r.requester); v.approvedBy = approvedBy; DATA.vendors.push(v);
@@ -152,7 +158,7 @@ export function dismissRequest(id: string, reason = "") {
     gate();
     const ix = VENDOR_REQS.findIndex((x) => x.id === id); if (ix < 0) return fail("Request not found");
     if (stillPending(VENDOR_REQS[ix].pendingApproval)) return fail("This request is awaiting approval; withdraw the approval first");
-    const r = VENDOR_REQS[ix]; VENDOR_REQS.splice(ix, 1); return { ok: true, name: r.name as string };
+    const r = VENDOR_REQS[ix]; closeRequest(r, "Rejected", reason.trim()); return { ok: true, name: r.name as string };
   }, () => post<Res<{ name: string }>>(`/vendor-requests/${enc(id)}/dismiss`, { reason }));
 }
 

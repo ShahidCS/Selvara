@@ -6,9 +6,10 @@ import { useApp, useData } from "@/lib/store";
 import { useGo } from "@/lib/route";
 import { publishedPolicies } from "@/lib/me";
 import { actionableFor } from "@/lib/approvalsWaiting";
-import { dueText, isOverdue, KIND_LABEL, type ActionItem, type AckItem, type Actionable } from "@/lib/actionable";
+import { dayText, dueText, isOverdue, KIND_LABEL, type ActionItem, type AckItem, type Actionable } from "@/lib/actionable";
 import { openPolicyReader } from "@/components/kit/PolicyViewer";
 import { wsMeta } from "@/services/ws";
+import { VENDOR_REQUEST_STATE } from "@/lib/vendorRequests";
 import { DELEGATION_PAGE, canDelegate } from "@/lib/accountSections";
 import { openOwned } from "./OwnedDialogs";
 
@@ -19,13 +20,13 @@ export function useActionable(role: string): Actionable {
   useSyncExternalStore(wsMeta.subscribe, () => wsMeta.get().actionable, () => wsMeta.get().actionable);
   return actionableFor(role);
 }
-const CHIP: Partial<Record<ActionItem["kind"], string>> = { "policy-approve": "info", "policy-publish": "info", "policy-unapproved": "warn", "policy-submit": "warn", approval: "info", "join-request": "info", "access-request": "info", "risk-review": "info", "evidence-review": "info", "evidence-request": "warn", "ai-signal": "warn", "vendor-review": "warn", "test-signoff": "info", "audit-item": "warn" };
+const CHIP: Partial<Record<ActionItem["kind"], string>> = { "policy-approve": "info", "policy-publish": "info", "policy-unapproved": "warn", "policy-submit": "warn", approval: "info", "join-request": "info", "access-request": "info", "risk-review": "info", "evidence-review": "info", "evidence-request": "warn", "ai-signal": "warn", "vendor-review": "warn", "test-signoff": "info", "audit-item": "warn", "vendor-request": "info" };
 const BUTTON: Partial<Record<ActionItem["kind"], string>> = { "policy-approve": "Open review", "policy-review": "Open review", "evidence-request": "Open request", "evidence-review": "Review", "test-signoff": "Open test" };
 
 /** Tasks: every open task, sorted by due date with the overdue ones first, then the policies to acknowledge. A button opens the task's
  *  page; nothing is completed from here (A6), except an acknowledgement, recorded under the policy's text (B3), and (GAP-028/GAP-045, in
  *  production and the demonstration) the owner's updates to an issue, treatment action or AI system in a module their role cannot open
- *  (Update, OwnedDialogs). */
+ *  (Update, OwnedDialogs). Below them, the person's own requests for a new vendor with their state (not counted: nothing to do). */
 export default function MyTasks({ role }: { role: string }) {
   const L = useLayer(); const go = useGo();
   const a = useActionable(role); const today = a.today;
@@ -81,6 +82,20 @@ export default function MyTasks({ role }: { role: string }) {
             ) : null}
           </>
         )}
+        {a.vendorRequests?.length ? (
+          <>
+            <h3 style={{ fontSize: "var(--type-body-sm-size)", margin: "12px 16px 0", color: "var(--muted)" }}>Your vendor requests</h3>
+            <ul style={{ listStyle: "none", margin: 0, padding: "0 16px" }} aria-label="Your vendor requests">
+              {a.vendorRequests.map((q) => (
+                <li key={q.id} className="task-row">
+                  <div style={{ minWidth: 0, fontWeight: 600, overflowWrap: "anywhere" }}>{q.name}</div>
+                  <span className="task-due">{q.tier} tier, asked on {dayText(q.at)}</span>
+                  <div className="task-act"><Chip cls={VENDOR_REQUEST_STATE[q.status].cls} icon={VENDOR_REQUEST_STATE[q.status].icon}>{VENDOR_REQUEST_STATE[q.status].label}</Chip></div>
+                </li>
+              ))}
+            </ul>
+          </>
+        ) : null}
       </div>
     </div>
   );

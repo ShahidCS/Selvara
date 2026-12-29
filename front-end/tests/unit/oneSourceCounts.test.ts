@@ -100,7 +100,7 @@ describe("waiting for you: one figure for the pill, the bell, the sidebar, the t
   it("has no demo fallback: the badge is open tasks plus policies to acknowledge", () => {
     as("admin");
     const a = actionableFor("admin");
-    // first-stage access requests and risk reviews are listed from their records, as the server does (not through decisionsFor)
+    // first-stage access requests, vendor requests and risk reviews are listed from their records, as the server does (not through decisionsFor)
     const fromRecords = (x: typeof a) => x.tasks.filter((t) => /^((access|risk-review|risk-update|risk-accept|vendor-review|vendor-request|ai-\w+|questionnaire|audit-item|evidence-again|policy-submit):|answers)/.test(t.id)).length;
     expect(fromRecords(a)).toBeGreaterThan(0); // the seed's pending access requests reach a Company Admin
     expect(countFor("work", "admin")).toBe(assignedIssues("admin").length + decisionsFor("admin").length + a.acks.length + a.tasks.filter((t) => t.kind === "policy-review").length + fromRecords(a));

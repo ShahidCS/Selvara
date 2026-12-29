@@ -1,9 +1,9 @@
-/* More of what waits for a person in My Work (docs/guides/workflows/work.md): vendor requests, AI governance steps, questionnaires given to
+/* More of what waits for a person in My Work (docs/guides/workflows/work.md): AI governance steps, questionnaires given to
    them, contract commitments and library answers to check, and their own work that came back. One definition for the
    server (server/ws/insight.ts) and the demonstration (lib/approvalsWaiting.ts). Each item follows the rule that decides the action, so
    nobody is shown a decision they would be refused. A display aid only: the action checks its rule again. */
 import type { ActionItem } from "./actionable";
-import { COMMITMENT_SELF_REVIEW_BLOCK, aiReviewEvidenceBlock, answerVerifyBlock, policySubmitBlock, questionnaireWorkBlock, roleBlock, vendorManageBlock } from "./rulesWs";
+import { COMMITMENT_SELF_REVIEW_BLOCK, aiReviewEvidenceBlock, answerVerifyBlock, policySubmitBlock, questionnaireWorkBlock, roleBlock } from "./rulesWs";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 /** The person, as the records name them: by member id on the server ("owner" is `ownerId`), by name in the demonstration. */
@@ -24,9 +24,6 @@ export const aiReviewBlock = (p: WorkPerson, a: any): string | null => decides(p
     : p.among(a, "formerOwner") ? "Segregation of duties: you owned this AI system during this review, so a different admin or owner must complete it." : null);
 
 const item = (x: Omit<ActionItem, "due" | "decision"> & Partial<Pick<ActionItem, "due" | "decision">>): ActionItem => ({ due: null, decision: true, sev: "Medium", ...x });
-/** A colleague's request for a vendor that nobody decided yet (`asked`: its approval is under way, a task of its own). */
-export const vendorRequestWork = (p: WorkPerson, q: any, asked: boolean): ActionItem[] => (!p.can("vendors") || (q.status ?? "Pending") !== "Pending" || asked || vendorManageBlock(p.role) || p.is(q, "requester") ? []
-  : [item({ id: `vendor-request:${q.id}`, kind: "vendor-request", title: `Decide vendor request ${q.id} ${q.name}`, detail: `${q.crit} tier, requested by ${q.requester}`, path: "/ws/vendors", sev: q.crit === "Critical" || q.crit === "High" ? "High" : "Medium" })]);
 /** The step an AI system waits for: its draft class to confirm, its submitted assessment to decide, or its review to complete once nothing is missing. */
 export function aiWork(p: WorkPerson, a: any): ActionItem[] {
   if (!p.can("ai") || a.status === "Archived") return [];
@@ -58,6 +55,5 @@ export function returnedPolicyWork(p: WorkPerson, x: any, w: { ver: string; name
 export const rejectedEvidenceWork = (p: WorkPerson, e: any, asked: boolean): ActionItem[] => (!p.can("evidence") || e.review?.status !== "Rejected" || !p.is(e, "by") || asked ? []
   : [item({ id: `evidence-again:${e.id}`, kind: "evidence-update", title: `Replace rejected evidence ${e.id} ${e.name}`, detail: `Rejected: ${String(e.review.note ?? "").slice(0, 160)}`, path: `/ws/evidence/${encodeURIComponent(e.id)}`, decision: false })]);
 
-/** Told to a member who was given a questionnaire, and to those who decide vendor requests. */
+/** Told to a member who was given a questionnaire. */
 export const questionnaireGivenText = (by: string, name: string, due: string): string => `${by} gave you the customer questionnaire ${name.slice(0, 100)}${due ? `, due ${due}` : ""}. Answer it in Questionnaires.`;
-export const vendorAskedText = (by: string, q: { id: string; name: string; crit: string }): string => `${by} asked for a new vendor: ${q.name.slice(0, 100)} (${q.crit} tier, ${q.id}). It waits for a decision you may make.`;

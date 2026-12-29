@@ -18,6 +18,7 @@ import { settingOf } from "@/lib/governance";
 import { addMonthsIso, isoDayOf, isPrivilegedLevel, isPrivilegedSystem } from "@/lib/rulesWs";
 import { mailBack, mailTurn, once, stamp, UNIT_MAX, unstamped } from "./jobStamp";
 import { mail, MAILS_MAX, type ExpiryCtx } from "./expiryJobs";
+import { modAllowed } from "./ws/common";
 import type { WsTx } from "./ws/store";
 import type { Vendor } from "./ws/vendors";
 import type { AiSystem } from "./ws/ai";
@@ -39,6 +40,8 @@ export function stageOf(iso: string, now: number, stages: readonly number[]): nu
 }
 export const admins = (c: ExpiryCtx) => c.members.filter((m) => m.role === "admin");
 const member = (c: ExpiryCtx, id: string | undefined) => (id ? c.members.find((m) => m.id === id) : undefined);
+/** Who asked for the vendor, when they may be told about its reviews: their role opens Vendors, where the work is done. */
+const asker = (c: ExpiryCtx, v: Vendor) => { const m = member(c, v.requestedById); return m && modAllowed(m.role, "vendors") ? m.id : undefined; };
 export async function tell(t: WsTx, c: ExpiryCtx, ids: (string | undefined)[], text: string, link?: string) {
   for (const id of new Set(ids.filter((x): x is string => !!x && !!member(c, x)))) await t.notify(id, text, link);
 }
@@ -76,8 +79,8 @@ export async function vendorReassessment(t: WsTx, c: ExpiryCtx): Promise<number>
   const boss = new Set(admins(c).map((m) => m.id));
   for (const kind of VENDOR_NOTICES) {
     const xs = now.filter(kind.is); if (!xs.length) continue;
-    for (const id of new Set([...boss, ...xs.map((x) => x.v.requestedById)])) {
-      const mine = boss.has(id ?? "") ? xs : xs.filter((x) => x.v.requestedById === id);
+    for (const id of new Set([...boss, ...xs.map((x) => asker(c, x.v))])) {
+      const mine = boss.has(id ?? "") ? xs : xs.filter((x) => asker(c, x.v) === id);
       if (mine.length > 1) await tell(t, c, [id], kind.many(mine.length, someOf(mine.map((x) => x.v.name))), `/ws/vendors`);
       else await tell(t, c, [id], kind.one(mine[0]), mine[0].late >= 7 ? `/ws/vendors/${encodeURIComponent(mine[0].v.id)}` : `/ws/vendors`);
     }
@@ -99,7 +102,7 @@ export async function vendorDocExpiry(t: WsTx, c: ExpiryCtx): Promise<number> {
         n++;
         const what = stage === 0 ? `expired on ${cert.expires}` : `expires in ${stage} days (${cert.expires})`;
         if (turn.first) await t.audit("vendor.document.expiring", `${v.id} ${v.name}: ${cert.type} ${what}`, "Vendor", true);
-        if (turn.first) await tell(t, c, [...admins(c).map((m) => m.id), v.requestedById], `${v.name}: ${cert.type} ${what}. Ask the vendor for the renewed document.`, `/ws/vendors`);
+        if (turn.first) await tell(t, c, [...admins(c).map((m) => m.id), asker(c, v)], `${v.name}: ${cert.type} ${what}. Ask the vendor for the renewed document.`, `/ws/vendors`);
         if (!turn.send) continue;
         // the vendor's latest questionnaire contact (an address the company already sent to), by its indexed vendor id
         const qs = (await t.find<PortalQuestionnaire>("vendor-questionnaire", { vendorId: v.id })).map((x) => x.data).filter((q) => q.portal?.email);

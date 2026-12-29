@@ -6,9 +6,7 @@ import { DATA } from "./data";
 import { notifyDemo } from "./demoNotices";
 import { API_ON, ROLES, modAllowed } from "./rbac";
 import { OWN_EXPIRY, approverGoneText, requestDecidedText, requestExpiredText, requestHome, requestPath, reviewerGoneText } from "./requestPath";
-import { vendorManageBlock } from "./rulesWs";
-import { baseRole, getActor, isSamePerson } from "./sod";
-import { vendorAskedText } from "./workItems";
+import { getActor, isSamePerson } from "./sod";
 
 const personaRole = (name: string) => ROLES.find((r) => r.tenant && isSamePerson(r.person, name))?.id ?? "";
 /** The page for a persona by name: `path` when their role opens the module. */
@@ -34,8 +32,6 @@ export function tellApproverLeft(name: string): void {
     tellDemo([owner, a.requestedBy], mod, requestPath(a.kind, mod ?? "work", a.subject, a.payload), policy ? reviewerGoneText(name, a.title) : approverGoneText(name, a.title));
   }
 }
-/** Whoever may decide a new vendor request. */
-export const tellVendorAsked = (q: { id: string; name: string; crit: string }): void => tellDemo(ROLES.filter((r) => r.tenant && !vendorManageBlock(baseRole(r.id))).map((r) => r.person), "vendors", "/ws/vendors", vendorAskedText(getActor().name, q));
 /** The person who asked, when nobody decided in time (the kinds with a sweep of their own say it there). A request that was already over when
  *  the page opened is not announced. */
 if (!API_ON) {
