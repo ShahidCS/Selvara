@@ -70,7 +70,7 @@ export function LegalHoldNote({ holds }: { holds: string[] }) {
 export function GovernanceFacts({ g }: { g: GovernanceDiff }) {
   return (
     <div style={{ margin: "0 0 10px" }}>
-      <p style={{ margin: "0 0 6px" }}>Plan rules: {g.from === g.to ? <><strong>{TIER_LABEL[g.to]}</strong> (no change)</> : <>{TIER_LABEL[g.from]} → <strong>{TIER_LABEL[g.to]}</strong></>}</p>
+      <p style={{ margin: "0 0 6px" }}>Plan tier: {g.from === g.to ? <><strong>{TIER_LABEL[g.to]}</strong> (no change)</> : <>{TIER_LABEL[g.from]} → <strong>{TIER_LABEL[g.to]}</strong></>}</p>
       {g.locks.length ? <><p style={{ margin: "0 0 4px" }}>Locked settings ({g.locks.length}). The company keeps each at its value in force and cannot change it:</p>
         <ul style={{ margin: "0 0 6px", paddingInlineStart: 18 }}>{g.locks.map((x) => <li key={x.label}><strong>{x.label}</strong> <Chip cls={x.isNew ? "warn" : "neutral"} icon="lock">{x.isNew ? "New lock" : "Locked already"}</Chip><br /><span className="field help">{x.area}. Reason the company reads: {x.reason}</span></li>)}</ul></>
         : <p style={{ margin: "0 0 4px" }}>No setting is locked.</p>}
