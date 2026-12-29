@@ -8,6 +8,8 @@ import { useLayer } from "@/hooks/useLayer";
 import { bumpData, useData, useModState } from "@/lib/store";
 import { apiFetch } from "@/services/http";
 import * as platform from "@/services/platform";
+import { CONTACT_CHECKS } from "@/lib/soleAdmin";
+import { SoleAdminContact, useConfirmation, type BillingOffer } from "./SoleAdminContact";
 import { RECOVERY_ADMIN, RECOVERY_EFFECTS, RECOVERY_HAS_APP } from "@/lib/passwordRecovery";
 
 /* MFA Resets in production (programme group 8a; SOD_MATRIX section 4): a company admin or owner who lost their authenticator. Support (or an
@@ -17,13 +19,14 @@ import { RECOVERY_ADMIN, RECOVERY_EFFECTS, RECOVERY_HAS_APP } from "@/lib/passwo
    members of a company are reset by its own admins, except someone who is a member of more than one company: only platform staff reset them,
    since the authenticator protects every company they work in. Someone who forgot their password before adding an authenticator is restored the
    same way with a password recovery (server/passwordRecovery.ts): on approval a link goes to their own address. */
-interface Admin { tenantId: string; ref: string; company: string; userId: string; person: string; email: string; role: string; mfa: string; pending: boolean }
+interface Admin { /** Another active admin or owner of the company can confirm a request. */ sponsor: boolean; tenantId: string; ref: string; company: string; userId: string; person: string; email: string; role: string; mfa: string; pending: boolean }
 interface Req { id: string; recovery: boolean; /** When an approved recovery's unused link ends. */ linkUntil?: number; status: string; title: string; requestedBy: string; mine: boolean; named: string; ticket: string; reason: string; person: string; company: string; at: number; expiresAt: number; decided: string | null }
 interface Data { admins: Admin[]; supers: { id: string; name: string }[]; checks: string[]; reasons: string[]; recoveryReasons: string[]; requests: Req[] }
 const roleName = (role: string) => ROLE_LABEL[role] ?? role;
 const CHECK_TEXT: Record<string, string> = {
   "call-back": "Called the person back on the phone number the company already has on record (not one they gave in this request).",
   sponsor: "An admin or owner of the same company, other than the person, confirmed the request.",
+  contact: "A contact on record confirmed the request, because the company has no other active admin or owner (details below).",
   id: "Checked a government ID or the company's own identity process, without keeping a copy.",
 };
 const EFFECTS = ["Their authenticators and recovery codes are removed.", "Every session they have ends, in every company.", "They enrol a new authenticator at their next sign-in.", "They are told, and so are the log and the admins of this company and of every other company they are an admin or owner of."];
@@ -87,11 +90,17 @@ function RequestForm({ d, a, close, recovery = false }: { d: Data; a: Admin; clo
   const reasons = recovery ? d.recoveryReasons : d.reasons; const approvers = d.supers.filter((x) => x.id !== a.userId);
   const [checks, setChecks] = useState<string[]>([]); const [reason, setReason] = useState(reasons[0] ?? ""); const [details, setDetails] = useState(""); const [ticket, setTicket] = useState("");
   const [named, setNamed] = useState(approvers[0]?.id ?? ""); const [err, setErr] = useState(""); const [busy, setBusy] = useState(false);
+  const sole = !a.sponsor; const list = sole ? CONTACT_CHECKS : d.checks; const [contact, setContact] = useConfirmation(); const [offer, setOffer] = useState<BillingOffer | null>(null);
+  useEffect(() => {
+    if (!sole) return; let on = true;
+    apiFetch<BillingOffer>(`/admin/mfa/contact/${encodeURIComponent(a.tenantId)}/${encodeURIComponent(a.userId)}`).then((x) => { if (on) setOffer(x); }, (e) => { if (on) setOffer({ billing: null, why: apiMessage(e, "Could not read the billing contact.") }); });
+    return () => { on = false; };
+  }, [sole, a.tenantId, a.userId]);
   const go = async () => {
     if (busy) return; setErr("");
-    if (!d.checks.every((c) => checks.includes(c))) { setErr("Confirm all three identity checks first."); return; }
+    if (!list.every((c) => checks.includes(c))) { setErr("Confirm all three identity checks first."); return; }
     setBusy(true);
-    try { await apiFetch("/admin/mfa/requests", { method: "POST", body: JSON.stringify({ ...(recovery ? { recovery: true } : {}), userId: a.userId, tenantId: a.tenantId, checks, reason, details, ticket: ticket.trim().toUpperCase(), named }) }); bumpData(); close(); L.toast(`${recovery ? "Password recovery" : "Reset"} requested for ${a.person}, waiting for ${approvers.find((x) => x.id === named)?.name ?? "the named approver"}`); }
+    try { await apiFetch("/admin/mfa/requests", { method: "POST", body: JSON.stringify({ ...(recovery ? { recovery: true } : {}), userId: a.userId, tenantId: a.tenantId, checks, ...(sole ? { confirmation: contact } : {}), reason, details, ticket: ticket.trim().toUpperCase(), named }) }); bumpData(); close(); L.toast(`${recovery ? "Password recovery" : "Reset"} requested for ${a.person}, waiting for ${approvers.find((x) => x.id === named)?.name ?? "the named approver"}`); }
     catch (x) { setErr(apiMessage(x, "Could not raise the request")); setBusy(false); }
   };
   return (
@@ -100,13 +109,14 @@ function RequestForm({ d, a, close, recovery = false }: { d: Data; a: Admin; clo
       <div className="sectitle" style={{ marginTop: 0 }}>Effects when approved</div>
       <ul style={{ margin: "0 0 12px", paddingLeft: 18, fontSize: "var(--type-body-sm-size)", lineHeight: "var(--type-body-sm-lh)" }}>{(recovery ? RECOVERY_EFFECTS : EFFECTS).map((x) => <li key={x}>{x}</li>)}</ul>
       <fieldset style={{ border: 0, padding: 0, margin: 0 }}><legend className="sectitle">Identity checks (all three required)</legend>
-        {d.checks.map((c, i) => (
+        {list.map((c, i) => (
           <label key={c} className="listrow" style={{ display: "flex", gap: 8, alignItems: "flex-start", cursor: "pointer", marginBottom: 6 }}>
             <input type="checkbox" data-focus={i === 0 ? true : undefined} style={{ marginTop: 3 }} checked={checks.includes(c)} onChange={(e) => setChecks(e.target.checked ? [...checks, c] : checks.filter((x) => x !== c))} />
             <span style={{ fontSize: "var(--type-body-sm-size)" }}>{CHECK_TEXT[c] ?? c}</span>
           </label>
         ))}
       </fieldset>
+      {sole ? <SoleAdminContact v={contact} set={setContact} offer={offer} /> : null}
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10, marginTop: 8 }}>
         <div className="field"><label htmlFor="mr-reason">Reason</label><SelectList className="select" id="mr-reason" value={reason} onChange={(e) => setReason(e.target.value)}>{reasons.map((x) => <option key={x}>{x}</option>)}</SelectList></div>
         <div className="field"><label htmlFor="mr-ticket">Ticket reference</label><input className="input" id="mr-ticket" maxLength={20} placeholder="SEC-1234" autoComplete="off" spellCheck={false} value={ticket} onChange={(e) => setTicket(e.target.value)} /></div>

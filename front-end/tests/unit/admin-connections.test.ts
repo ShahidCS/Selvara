@@ -1,3 +1,4 @@
+import { BY_CONTACT } from "./contactOnRecord";
 import { beforeEach, describe, expect, it } from "vitest";
 import { MemoryPlatStore } from "@/server/platstore";
 import type { Payments } from "@/server/billing";
@@ -264,7 +265,7 @@ describe("account erasure takes one connection; a completion is never cancelled 
 });
 
 describe("an approved admin-level MFA reset is checked before the decision's transaction", () => {
-  const ask = (cookie: string, userId: string, named: string) => call("POST", "admin/mfa/requests", { userId, tenantId: ACME, checks: ["call-back", "sponsor", "id"], reason: "Lost or replaced phone", details: "Called back on the number on file", ticket: "SEC-77", named }, cookie);
+  const ask = (cookie: string, userId: string, named: string) => call("POST", "admin/mfa/requests", { userId, tenantId: ACME, ...BY_CONTACT, reason: "Lost or replaced phone", details: "Called back on the number on file", ticket: "SEC-77", named }, cookie);
   it("refused before anything changes when the person is no longer an admin or owner; applied as before when they are", async () => {
     const t = await team();
     expect((await ask(t.sam.cookie, t.jordan.id, t.ravi.id)).status).toBe(202);
@@ -284,8 +285,8 @@ describe("an approved admin-level MFA reset is checked before the decision's tra
     expect((await ask(t.sam.cookie, t.jordan.id, t.ravi.id)).status).toBe(202);
     const a = (await approvals(t.ravi.cookie)).find((x) => x.kind === "mfa-reset-admin")!;
     expect(await decide(t.ravi.cookie, a.id)).toEqual({ status: 200, body: { status: "Approved" } });
-    expect(sent.map((m) => m.to)).toEqual(["jordan@acme.example"]);
-    const at = (action: string, tenantId: string | null) => store.auditLog.findIndex((x) => x.action === action && x.tenantId === tenantId);
+    expect(sent.map((m) => m.to)).toEqual(["jordan@acme.example", "jordan@acme.example"]); // when it was asked for (they are the only admin), and when it was done
+    const at = (action: string, tenantId: string | null) => store.auditLog.findLastIndex((x) => x.action === action && x.tenantId === tenantId);
     expect(at("email.sent", ACME)).toBeGreaterThan(at("mfa.reset.approved", ACME)); // in the company's log, after the platform's entry there
     expect(at("email.sent", ACME)).toBeGreaterThan(at("approval.mfa-reset-admin.approved", null)); // and after the decision's own entry
   });

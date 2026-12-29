@@ -1,0 +1,77 @@
+/* Resetting a company's only admin (owner decision 2026-12-29; SOD_MATRIX section 4). An admin or owner of the same company confirms an MFA reset
+   or a password recovery that Selvara staff ask for. When the company has no other active one, one of three contacts confirms it instead, called
+   on a phone number already on record: the signatory of the contract, a contact the company officially nominated, or its billing contact. A named
+   second person at Selvara decides, as for every reset. Shared by the server and the demonstration, which decide whether an admin or owner exists.
+   A phone number is never kept here: only that the one on record was called. */
+import { isSamePerson } from "./sod";
+import { sameMailbox } from "./billingContact";
+
+export const CONTACT_KINDS = ["signatory", "nominated", "billing"] as const;
+export type ContactKind = (typeof CONTACT_KINDS)[number];
+export const CONTACT_LABEL: Record<ContactKind, string> = { signatory: "Signatory of the contract", nominated: "Contact the company officially nominated", billing: "Billing contact" };
+/** A billing contact changed more recently than this cannot confirm. */
+export const BILLING_CONTACT_DAYS = 30;
+const DAY = 86_400_000;
+/** The checks in place of `MFA_CHECKS` (server) when a contact confirms. */
+export const CONTACT_CHECKS = ["call-back", "contact", "id"];
+export const NEEDS_CONTACT = "This company has no other active admin or owner to confirm the request. Choose the contact on record who confirmed it.";
+export const HAS_SPONSOR = "This company has another active admin or owner. They confirm the request, not a contact on record.";
+export const SPONSOR_SINCE = "The company has another active admin or owner now, who confirms a reset.";
+export const CONFIRM_CALLED = "I called this contact on the phone number already in Selvara's records, not one given in this request.";
+export const CONFIRM_OTHER = "This contact is not the person who is locked out.";
+
+/** What the request keeps. `reference` and `recordDate`: the agreement or company record that names the contact. */
+export interface Confirmation { kind: ContactKind; name: string; reference: string; recordDate: string }
+export interface ConfirmationInput extends Partial<Confirmation> { calledOnRecord?: boolean; notThePerson?: boolean }
+/** The billing contact on record. `since`: when it was last changed, or the latest time it can have been. */
+export interface BillingOnRecord { name: string; email: string; since: number; left: boolean; reference: string }
+export interface ConfirmationFacts { person: { name: string; email: string }; /** the two people at Selvara */ staff: string[]; billing: BillingOnRecord | null; now: number }
+
+const dayOf = (at: number) => new Date(at).toISOString().slice(0, 10);
+/** Also when a name is written family name first. */
+const same = (a: string, b: string) => { const words = (x: string) => x.toLowerCase().split(/[\s.,]+/).filter(Boolean).sort().join(" "); return isSamePerson(a, b) || (!!words(a) && words(a) === words(b)); };
+const isDay = (x: string) => /^\d{4}-\d{2}-\d{2}$/.test(x) && !Number.isNaN(Date.parse(x)) && dayOf(Date.parse(x)) === x;
+/** Whether a text looks as if it holds a phone number. Dates and references such as MSA-2026-0142 do not count. */
+export function holdsPhone(text: string): boolean {
+  const digits = (x: string) => x.replace(/\D/g, "").length; const runs = (x: string, re: RegExp) => (x.match(re) ?? []).some((m) => digits(m) >= 7);
+  if (runs(text, /\+[\d\s().\-/]+/g)) return true;
+  return runs(text.replace(/\b\d{4}-\d{2}-\d{2}\b/g, " ").replace(/[A-Za-z][A-Za-z0-9]*(?:[-/][A-Za-z0-9]+)+/g, " "), /\d[\d\s().\-/]+/g);
+}
+export const NO_PHONE = "Do not write a phone number here. Say only which record has it.";
+/** Why the billing contact cannot confirm, or null. */
+export function billingBlock(b: BillingOnRecord | null, person: { name: string; email: string }, now: number): string | null {
+  if (!b || !b.name.trim()) return "This company has no billing contact on record.";
+  if (same(b.name, person.name) || sameMailbox(b.email, person.email)) return "The billing contact is the person who is locked out.";
+  if (b.left) return "The billing contact is no longer a member of the company.";
+  return now - b.since < BILLING_CONTACT_DAYS * DAY ? `The billing contact was changed, or may have been, in the last ${BILLING_CONTACT_DAYS} days.` : null;
+}
+/** What the request keeps, or why it is refused. The billing contact's name and record are read from the billing account, never typed. */
+export function confirmationOf(i: ConfirmationInput | null | undefined, f: ConfirmationFacts): Confirmation | { error: string } {
+  const no = (error: string) => ({ error });
+  const kind = CONTACT_KINDS.find((k) => k === i?.kind); if (!i || !kind) return no(NEEDS_CONTACT);
+  let c: Confirmation;
+  if (kind === "billing") {
+    const why = billingBlock(f.billing, f.person, f.now); if (why) return no(`${why} Choose another contact on record.`);
+    c = { kind, name: f.billing!.name, reference: f.billing!.reference, recordDate: dayOf(f.billing!.since) };
+  } else {
+    c = { kind, name: String(i.name ?? "").trim().slice(0, 80), reference: String(i.reference ?? "").trim().slice(0, 120), recordDate: String(i.recordDate ?? "") };
+    if (c.name.length < 2) return no("Enter the contact's name.");
+    if (c.reference.length < 3) return no("Enter the reference of the agreement or company record that names this contact.");
+    if (holdsPhone(c.name) || holdsPhone(c.reference)) return no(NO_PHONE);
+    if (!isDay(c.recordDate)) return no("Enter the date of that record.");
+    if (c.recordDate >= dayOf(f.now)) return no("The record must be dated before this request.");
+  }
+  if (same(c.name, f.person.name)) return no("The contact cannot be the person who is locked out. Choose another contact on record.");
+  if (f.staff.some((x) => same(x, c.name))) return no("The contact cannot be one of the two people at Selvara who handle this request.");
+  if (i.calledOnRecord !== true) return no("Confirm that you called the contact on the phone number on record.");
+  if (i.notThePerson !== true) return no("Confirm that the contact is not the person who is locked out.");
+  return c;
+}
+/** As kept in a request's payload; null in a request that an admin or owner confirmed, and in every older one. */
+export function keptConfirmation(p: Record<string, unknown>): Confirmation | null {
+  const c = p.confirmation as Partial<Confirmation> | undefined; const kind = CONTACT_KINDS.find((k) => k === c?.kind);
+  return c && kind ? { kind, name: String(c.name ?? ""), reference: String(c.reference ?? ""), recordDate: String(c.recordDate ?? "") } : null;
+}
+/** The identity checks as the logs name them: the record is in Selvara's own log only, and the contact's name in neither. */
+export const checksText = (c: Confirmation | null, company = false) => !c ? "identity checks: call-back, sponsor, ID"
+  : `identity checks: call-back, ID, and with no other admin the ${CONTACT_LABEL[c.kind].toLowerCase()}, called on the number on record${company ? "" : ` (record ${c.reference}, ${c.recordDate})`}`;

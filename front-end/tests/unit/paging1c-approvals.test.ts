@@ -1,3 +1,4 @@
+import { BY_CONTACT } from "./contactOnRecord";
 import { riskRulesBefore4d } from "./riskRulesBefore4d";
 import { beforeEach, describe, expect, it } from "vitest";
 import { COOKIE, handle, type Req, type Res } from "@/server/core";
@@ -200,7 +201,7 @@ describe("paging phase 1c: platform requests by their id", () => {
     const casey = await superAdmin("casey@platform.example", "Casey Morgan");
     const jordan = await member("jordan@acme.example", "admin", "Jordan Avery");
     for (const w of [dana, ravi, casey]) expect((await elevate(w.cookie)).body).toEqual(expect.objectContaining({ elevation: expect.anything() }));
-    expect((await call("POST", "admin/mfa/requests", { userId: jordan.id, tenantId: ACME, checks: ["call-back", "sponsor", "id"], reason: "Lost or replaced phone", details: "Called back on the number on file", ticket: "SEC-77", named: ravi.id }, dana.cookie)).status).toBe(202);
+    expect((await call("POST", "admin/mfa/requests", { userId: jordan.id, tenantId: ACME, ...BY_CONTACT, reason: "Lost or replaced phone", details: "Called back on the number on file", ticket: "SEC-77", named: ravi.id }, dana.cookie)).status).toBe(202);
     const id = plat.requests.find((a) => a.kind === "mfa-reset-admin")!.id;
     for (let i = 0; i < 200; i++) { clock += 1; await plat.requestApproval(casey.id, { kind: "platform-company-suspend", title: `Filler ${i}`, subject: `filler-${i}`, payload: {}, ttlMs: 86400_000 }, clock, { at: clock, actor: "Casey Morgan", actorId: casey.id, tenantId: null, action: "approval.platform-company-suspend.requested", target: `Filler ${i}`, cat: "Approval", space: "admin", ip: "198.51.100.7" }); }
     expect((await plat.approvals()).some((a) => a.id === id)).toBe(false); // outside the newest 200

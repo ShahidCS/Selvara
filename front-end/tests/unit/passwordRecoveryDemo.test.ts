@@ -1,3 +1,4 @@
+import { BY_CONTACT } from "./contactOnRecord";
 import { beforeEach, describe, expect, it } from "vitest";
 import { decideApproval } from "@/lib/approvalFlow";
 import { approvals } from "@/lib/approvals";
@@ -46,7 +47,7 @@ describe("password recovery in the demonstration", () => {
     as("support"); const [on, off] = [TENANT_ADMINS.find((a) => a.mfa === "Enrolled")!, TENANT_ADMINS.find((a) => a.mfa !== "Enrolled") ?? TENANT_ADMINS[0]]; const was = off.mfa; off.mfa = "Not enrolled";
     try {
       await expect(requestAdminRecovery({ ...f("Dana Whitfield"), adminId: on.id })).rejects.toThrow(/has an authenticator/);
-      await requestAdminRecovery({ ...f("Dana Whitfield"), adminId: off.id }); expect(last()).toMatchObject({ kind: RECOVERY_ADMIN, subject: off.name, domain: "admin", status: "Pending" });
+      await requestAdminRecovery({ ...f("Dana Whitfield"), confirmation: BY_CONTACT.confirmation as never, adminId: off.id }); expect(last()).toMatchObject({ kind: RECOVERY_ADMIN, subject: off.name, domain: "admin", status: "Pending" });
     } finally { off.mfa = was; }
   });
 });

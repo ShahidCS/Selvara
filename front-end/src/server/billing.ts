@@ -100,7 +100,11 @@ export interface Account {
   tenantId: string; ref: string; company: string; plan: string; cycle: string; currency: string; country: string; contact: { name: string; email: string }; address: string; method: string;
   status: "Active" | "Trial"; trialEnds?: string; nextPeriod: string; pendingPlan?: { plan: string; requestedBy: string; at: number; source: string }; createdBy: string; at: number;
   /** The add-ons turned on for the company (ids from lib/vendorQuestions.ts ADDONS), billed on its invoices issued from then on. */ addOns?: string[];
+  /** When the billing contact was last changed. An account without it: `contactSince`. */ contactAt?: number;
 }
+/** When the contact was last changed, or the latest time it can have been: the account's last update, for one that does not say. Every update
+ *  that keeps the contact writes this down, so it stays true afterwards. */
+export const contactSince = (rec: PRec<Account>, now: number): number => rec.data.contactAt ?? (Date.parse(rec.stamps?.updatedAt ?? "") || now);
 export interface Invoice {
   id: string; tenantId: string; ref: string; company: string; from: string; to: string; issuedAt: number; dueAt: number; currency: string;
   lines: { text: string; qty: number; unit: number; amount: number }[]; subtotal: number; taxType: string; taxRate: number; tax: number; total: number;
@@ -159,7 +163,7 @@ export async function issueFor(t: PTx, acc: PRec<Account>, upTo: string, by: str
     rate: { perUsd: rate, source: a.currency === "USD" ? "Base currency" : "Applied rate", lockedAt: t.now }, status: "Open", paid: 0, credited: 0, refunded: 0, writtenOff: 0, providerPaid: 0,
   };
   await t.insert("billing-invoice", id, a.tenantId, inv);
-  a.nextPeriod = addMonths(from, months); if (a.pendingPlan) { a.plan = plan; delete a.pendingPlan; } if (a.status === "Trial") { a.status = "Active"; delete a.trialEnds; }
+  a.contactAt = contactSince(acc, t.now); a.nextPeriod = addMonths(from, months); if (a.pendingPlan) { a.plan = plan; delete a.pendingPlan; } if (a.status === "Trial") { a.status = "Active"; delete a.trialEnds; }
   await t.update("billing-account", acc.id, a, acc.version);
   await t.audit("invoice.issued", `${id} ${a.ref}: ${money(inv.total, inv.currency)} (${a.cycle}, ${from} to ${to}; rate ${rate}; ${tax.taxType} ${tax.taxRate} %) by ${by}`, "Billing", a.tenantId);
   return { invoice: inv };

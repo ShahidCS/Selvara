@@ -1,3 +1,4 @@
+import { BY_CONTACT } from "./contactOnRecord";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
@@ -12,7 +13,7 @@ describe("what the approver of an MFA reset reads", () => {
   it("platform staff: on the request, with the reason in the platform log and in each company's, and the notes in none", async () => {
     const x = world(); const robin = await x.member("robin@north.example", "Robin Vale", [x.NORTH, "admin"]);
     const drew = await x.staff("drew@platform.example", "Drew Hale", "support"); const ravi = await x.staff("ravi@platform.example", "Ravi Shah", "super");
-    const id = body<{ id: string }>(await x.call("POST", "admin/mfa/requests", { userId: robin.id, tenantId: x.NORTH, named: ravi.id, checks: ["call-back", "sponsor", "id"], reason: "Lost or replaced phone", details: NOTES, ticket: "SEC-77" }, drew.cookie)).id;
+    const id = body<{ id: string }>(await x.call("POST", "admin/mfa/requests", { userId: robin.id, tenantId: x.NORTH, named: ravi.id, ...BY_CONTACT, reason: "Lost or replaced phone", details: NOTES, ticket: "SEC-77" }, drew.cookie)).id;
     const row = body<{ id: string; review: ResetReview }[]>(await x.call("GET", "admin/approvals", {}, ravi.cookie)).find((a) => a.id === id)!;
     expect(row.review).toMatchObject({ reason: "Lost or replaced phone", ticket: "SEC-77", notes: NOTES }); expect(row.review.checks).toHaveLength(3);
     expect(x.log("approval.mfa-reset-admin.requested").at(-1)!.target).toMatch(/reason: Lost or replaced phone/);
