@@ -283,8 +283,8 @@ export function loadWorkspace(): Promise<void> {
 }
 
 /** After a change: a load already under way may have read the data before the change was made (the reload after a previous change, two
- *  quick clicks), so wait for it and load once more; changes made while that load runs share the next one. */
-async function reloadAfterChange(): Promise<void> {
+ *  quick clicks), so wait for it and load once more; the same before a notice opens its record. Changes made while that load runs share the next one. */
+export async function loadFresh(): Promise<void> {
   if (inflight) await inflight.catch(() => undefined);
   await loadWorkspace();
 }
@@ -317,7 +317,7 @@ const sendOnce = async <T,>(path: string, init0: RequestInit): Promise<T> => {
     if (!(e instanceof ApiError && e.status === 403 && e.message === STEP_UP) || !(await askPassword())) throw e;
     out = await apiFetch<T>(path, init);
   }
-  await reloadAfterChange(); return out;
+  await loadFresh(); return out;
 };
 /** A change on the server, then a reload of the workspace data so every screen shows the result. */
 export const wsPost = <T,>(path: string, body: unknown = {}) => send<T>(path, { method: "POST", body: JSON.stringify(body) });
@@ -331,5 +331,5 @@ async function uploadOnce<T>(path: string, file: File): Promise<T> {
     method: "POST", credentials: "include", headers: { "Content-Type": "application/octet-stream", Accept: "application/json", ...(v === null ? {} : { "X-Record-Version": String(v) }) }, body: file,
   }, UPLOAD_TIMEOUT_MS);
   if (!res.ok) { let m = `${res.status} ${res.statusText}`; let code: string | undefined; try { const j = await res.json(); if (j && typeof j.error === "string") m = j.error; if (j && typeof j.code === "string") code = j.code; } catch { /* no JSON */ } throw new ApiError(res.status, m, code); }
-  const out = (res.status === 204 ? undefined : await res.json()) as T; await reloadAfterChange(); return out;
+  const out = (res.status === 204 ? undefined : await res.json()) as T; await loadFresh(); return out;
 }

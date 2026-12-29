@@ -199,7 +199,7 @@ async function request(t: WsTx, a: Actor, id: string) {
   if (!rec || !sees(a, rec.data, await auditorScope(t))) missing("Evidence request");
   return rec!;
 }
-/** Emails after the change committed: only the title, the due date and the link. A failure never undoes the change (mail.ts). */
+/** Emails after the change committed: only the title, the due date, the company and the link. A failure never undoes the change (mail.ts). */
 async function sendAll(d: Deps, tenantId: string, mails: Mail[], actor: string, ip: string) {
   for (const m of mails) await sendMail(d, m.to, { t: "evidence-request", stage: m.stage, title: m.title, due: m.due, link: `${d.site.origin}${m.path}` }, { tenantId, actor, ip }).catch(() => undefined);
 }

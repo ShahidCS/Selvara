@@ -8,6 +8,7 @@ import { setNotifPref } from "@/services/notifPrefs";
 import { sodMessage } from "@/lib/approvalFlow";
 import type { LayerApi } from "./LayerProvider";
 import { API_ON } from "@/lib/rbac";
+import { loadFresh } from "@/services/ws";
 import { markAllNoticesRead, markNoticeRead, moreNotices, refreshNotices, safeNoticePath, useNoticeFeed, type Notice } from "@/services/notices";
 
 type Tab = "all" | "approval" | "alert";
@@ -88,7 +89,7 @@ function NoticeFeed({ space, go, close, L }: { space: "ws" | "admin"; go: (p: st
   useEffect(() => { void refreshNotices(); }, []);
   const open = async (n: Notice) => {
     try { await markNoticeRead(n.id); } catch { /* the page still opens; the dot stays until the next refresh */ }
-    const p = safeNoticePath(n.path); if (p) { close(); go(p); }
+    const p = safeNoticePath(n.path); if (p) { void loadFresh(); close(); go(p); } // the page it opens waits for the records of now (AppShell)
   };
   const markAll = async () => {
     if (busy) return; setBusy(true);

@@ -259,7 +259,7 @@ describe("WS1: the delegate and every other admin or owner are told, in the app 
     await createOk(jordan, casey);
     const m = mail.find((x) => x.to === "casey@northwind.example")!;
     expect(m.subject).toBe("Approvals delegated: Jordan Avery to Casey Morgan");
-    expect(m.text).toMatch(/^Jordan Avery delegated their approvals to Casey Morgan until \d{4}-\d\d-\d\d \d\d:\d\d UTC\.\n\nOpen delegation: https:\/\/app\.example\.test\/auth\/delegation\n\nSelvara$/);
+    expect(m.text).toMatch(/^Jordan Avery delegated their approvals to Casey Morgan until \d{4}-\d\d-\d\d \d\d:\d\d UTC\.\n\nOpen delegation: https:\/\/app\.example\.test\/auth\/delegation\?company=northwind\n\nSelvara$/);
     expect(m.text + m.html).not.toMatch(/Annual leave/);
     for (const event of ["created", "extended", "ended", "expired"] as const) {
       const c = compose("someone@northwind.example", { t: "delegation", event, from: "Jordan Avery", to: "Casey Morgan", until: "2027-01-07 10:00 UTC", link: `${ORIGIN}/auth/delegation` });

@@ -13,6 +13,7 @@
    - A second exception (BP-037): a person who accepts a Trust Center NDA gets a copy of the terms they accepted, to their own address. */
 import { logFailure } from "./errors";
 import { createHash } from "node:crypto";
+import { isCompanyPage, linkFor } from "@/lib/companyLink";
 import { httpsNet, type Net } from "./integrations/net";
 import type { Deps } from "./types";
 
@@ -98,9 +99,9 @@ export type Template =
   | { t: "help-answered"; ref: string; subject: string; link: string }
   | { t: "audit-checkpoint"; date: string; scopes: number; kid: string; json: string }
   /* WS4: an evidence request assigned, a reminder before its due date, its due date passed, and (phase 4c follow-up) an earlier due date.
-     Only the title, the due date and the link:
+     Only the title, the due date, the company and the link:
      never the instructions, the files or anyone's note (owner's rule). */
-  | { t: "evidence-request"; stage: "assigned" | "reminder" | "overdue" | "due-changed" | "co-requester-added"; title: string; due: string; link: string }
+  | { t: "evidence-request"; stage: "assigned" | "reminder" | "overdue" | "due-changed" | "co-requester-added"; title: string; due: string; link: string; /** set by sendMail for an active member */ company?: string }
   /* WS1: a delegation of approvals started, extended, ended or ran out. Only the two names, the end time and the link: never the reason. */
   | { t: "delegation"; event: DelegationEvent; from: string; to: string; until: string; link: string }
   /* Phase 3a: outside access about to end, or ended (the scheduler, jobs 19 and 20). Only what it is, the company and the date: never a
@@ -162,14 +163,14 @@ function render(m: Template): { subject: string; lines: string[]; link: string; 
     case "help-answered": return { subject: `Selvara support answered your question ${m.ref}`, lines: [`Selvara support answered your question "${clip(m.subject, 160)}".`, "Read the answer in Selvara, under Help, My questions."], link: m.link, button: "Read the answer" };
     case "audit-checkpoint": return { subject: `Selvara audit checkpoint ${m.date}`, lines: [`The signed audit checkpoint of ${m.date}: the heads of ${m.scopes} audit chain${m.scopes === 1 ? "" : "s"}, signed with key ${m.kid}.`, "Keep this message unchanged, outside Selvara. To check the audit logs against it, paste the JSON below into the Admin Console (Audit Logs, Verify a checkpoint)."], link: "", button: "", pre: m.json };
     case "evidence-request": {
-      const title = clip(m.title, 160);
-      if (m.stage === "assigned") return { subject: `Evidence requested: ${title}`, lines: [`You are asked for evidence: ${title}.`, `Due ${m.due}.`], link: m.link, button: "Open the request" };
-      if (m.stage === "reminder") return { subject: `Reminder: evidence due ${m.due}`, lines: [`Reminder: ${title}.`, `Due ${m.due}.`], link: m.link, button: "Open the request" };
+      const title = clip(m.title, 160); const co = m.company ? [`Company: ${clip(m.company, 80)}.`] : [];
+      if (m.stage === "assigned") return { subject: `Evidence requested: ${title}`, lines: [`You are asked for evidence: ${title}.`, `Due ${m.due}.`, ...co], link: m.link, button: "Open the request" };
+      if (m.stage === "reminder") return { subject: `Reminder: evidence due ${m.due}`, lines: [`Reminder: ${title}.`, `Due ${m.due}.`, ...co], link: m.link, button: "Open the request" };
       // phase 4c follow-up: an earlier due date asked for by a co-requester (the request itself is unchanged otherwise)
-      if (m.stage === "due-changed") return { subject: `New due date: evidence due ${m.due}`, lines: [`The due date of ${title} is now earlier.`, `Due ${m.due}.`], link: m.link, button: "Open the request" };
+      if (m.stage === "due-changed") return { subject: `New due date: evidence due ${m.due}`, lines: [`The due date of ${title} is now earlier.`, `Due ${m.due}.`, ...co], link: m.link, button: "Open the request" };
       // phase 4c follow-up 3: a company admin added an external auditor to a request as a co-requester (never the admin's note)
-      if (m.stage === "co-requester-added") return { subject: `Added to an evidence request: ${title}`, lines: [`You were added as a co-requester of: ${title}.`, `Due ${m.due}.`], link: m.link, button: "Open the request" };
-      return { subject: `Overdue: evidence was due ${m.due}`, lines: [`Overdue: ${title}.`, `It was due ${m.due}.`], link: m.link, button: "Open the request" };
+      if (m.stage === "co-requester-added") return { subject: `Added to an evidence request: ${title}`, lines: [`You were added as a co-requester of: ${title}.`, `Due ${m.due}.`, ...co], link: m.link, button: "Open the request" };
+      return { subject: `Overdue: evidence was due ${m.due}`, lines: [`Overdue: ${title}.`, `It was due ${m.due}.`, ...co], link: m.link, button: "Open the request" };
     }
     case "delegation": {
       const from = clip(m.from, 80); const to = clip(m.to, 80); const until = clip(m.until, 40);
@@ -200,6 +201,14 @@ export function compose(to: string, m: Template): MailMessage {
 export const maskEmail = (e: string) => { const [u, dom] = e.split("@"); return dom ? `${u.slice(0, 1)}•••@${dom}` : "•••"; };
 const RATE = 10; const HOUR = 3600_000;
 export interface MailResult { sent: boolean; reason?: "not configured" | "invalid address" | "rate limited" | "failed" }
+/** The company of a link to one of its pages, for a reader who is an active member there: the page can then say which company it belongs to
+ *  (lib/companyLink.ts). Anyone else gets the link as it is. */
+async function forMember(d: Deps, addr: string, m: Template, tenantId: string | null): Promise<Template> {
+  if (!tenantId || !("link" in m) || !m.link.startsWith(d.site.origin)) return m;
+  const path = m.link.slice(d.site.origin.length); if (!isCompanyPage(path)) return m;
+  const p = await d.store.profileByEmail(addr); const at = p ? await d.dir.membership(tenantId, p.id, p.id) : null; if (at?.status !== "Active") return m;
+  const link = `${d.site.origin}${linkFor(path, at.company.ref)}`; return m.t === "evidence-request" ? { ...m, link, company: at.company.name } : { ...m, link };
+}
 /** Sends one message if email is configured. Never throws: the caller falls back to showing the link. `tenantId` puts the record in that
  *  company's log (null: the platform's). */
 export async function sendMail(d: Deps, to: string, m: Template, log: { tenantId: string | null; actor: string; ip: string }): Promise<MailResult> {
@@ -208,7 +217,7 @@ export async function sendMail(d: Deps, to: string, m: Template, log: { tenantId
   const key = createHash("sha256").update(addr).digest("hex").slice(0, 32); const now = d.now();
   const record = (action: string, extra = "") => d.store.audit({ at: now, actor: log.actor, actorId: null, tenantId: log.tenantId, action, target: `${m.t} to ${maskEmail(addr)}${extra}`, cat: "Email", space: log.tenantId ? "ws" : "admin", ip: log.ip });
   if ((await d.store.hit("mail-rate", key, HOUR)) > RATE) { await record("email.rate_limited"); return { sent: false, reason: "rate limited" }; }
-  try { await mailer.send(compose(addr, m)); }
+  try { await mailer.send(compose(addr, await forMember(d, addr, m, log.tenantId).catch(() => m))); }
   catch { await record("email.failed", ` (${mailer.provider})`); return { sent: false, reason: "failed" }; }
   // the email has gone: a log entry that fails is not a refusal, or a job would send the email again
   await record("email.sent").catch((e) => logFailure("mail (log)", e));
