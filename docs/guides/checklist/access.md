@@ -29,6 +29,7 @@
 **Must be enforced by the real API:**
 - Authorization per action (approve/deny, create/decide/complete review) from the authenticated session, not from the client role.
 - Segregation of duties: the requester must not approve their own request; a reviewer must not certify their own access; high-privilege (Admin) requests need a second approver.
+- Reasons (SOD_MATRIX section 1): the dialogs show the reason of the requester and, to the second approver, of the first one; the table shows who decided a request and why.
 - Approving a request must provision access server-side and revoking in a review must actually remove it (the demo does neither); the frozen review scope must be stored server-side and be immutable.
 - Review completion must be idempotent and irreversible server-side; every decision attributed to the authenticated actor with timestamp, in a tamper-evident audit store (client `wsLog` is a demo).
 - Server-side validation of lengths/enums and rate limits; request/review ids generated server-side (`Math.random` ids here are demo-only).

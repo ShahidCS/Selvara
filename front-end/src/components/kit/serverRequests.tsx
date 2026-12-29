@@ -79,9 +79,9 @@ function DecideRequest({ a, decision, decide, close }: { a: ApprovalItem; decisi
     <>
       <p style={{ margin: "0 0 6px" }}><strong>{a.title}</strong></p>
       <p className="field help" style={{ marginTop: 0 }}>Requested by {a.requestedBy} on {utcMin(a.createdAt)}.</p>
-      {a.asked || a.votes.length ? <div style={{ margin: "0 0 10px" }}><ReasonGiven by={a.requestedBy} reason={a.asked ?? ""} /><ApproverReasons votes={a.votes} /></div> : null}
-      {a.holds?.length ? <LegalHoldNote holds={a.holds} /> : null}
       {a.review ? <ResetFacts r={a.review} /> : null}
+      {(a.asked && !a.review) || a.votes.length ? <div style={{ margin: "0 0 10px" }}><ReasonGiven by={a.requestedBy} reason={a.review ? "" : a.asked ?? ""} /><ApproverReasons votes={a.votes} /></div> : null}
+      {a.holds?.length ? <LegalHoldNote holds={a.holds} /> : null}
       <div className="field"><label htmlFor="dr-reason">Reason (at least {REASON_MIN} characters)</label><textarea className="input" id="dr-reason" data-focus rows={3} maxLength={300} style={{ resize: "vertical" }} value={reason} onChange={(e) => { setReason(e.target.value); setErr(""); }} aria-invalid={!!err} aria-describedby={err ? "dr-err" : undefined} /></div>
       <p className="field help errmsg" id="dr-err" role="alert" style={{ display: err ? "flex" : "none" }}><Icon name="alert" /><span>{err}</span></p>
       <div className="btngrp" style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 12 }}>

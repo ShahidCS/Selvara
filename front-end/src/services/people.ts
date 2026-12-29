@@ -107,7 +107,7 @@ export function requestPasswordRecovery(input: ResetFields & { personId: string 
 }
 recoveryStale[RECOVERY_MEMBER] = (a) => recoveryPersonWhy(findPerson(String(a.payload.personId)));
 registerKind(KIND_MEMBER, {
-  describe: (a) => `${a.payload.reason} · ticket ${a.ticket}`,
+  describe: (a) => `Ticket ${a.ticket}`,
   apply: (a) => {
     const u = findPerson(String(a.payload.personId)); if (!u) return;
     u.mfa = false; u.sessionsRevoked = true; u.mustReenrol = true; u.recoveryCodesValid = false;

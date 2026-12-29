@@ -1,8 +1,11 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup as html } from "react-dom/server";
+import { PendingApprovals as AdminPending } from "@/components/kit/admin/PendingApprovals";
 import { ApproverReasons, ReasonGiven } from "@/components/kit/requestReasons";
+import { LayerProvider } from "@/components/shell/LayerProvider";
+import { PendingApprovals as WsPending } from "@/features/mfa";
 import { approvals, requestApproval } from "@/lib/approvals";
 import { decideApproval, registerApprovalHandler } from "@/lib/approvalKit";
 import { WS_AUDIT } from "@/lib/audit";
@@ -10,9 +13,11 @@ import { requestReason } from "@/lib/requestReason";
 import { appStore } from "@/lib/store";
 import { decideClosure, proposeClosure } from "@/features/issues/services/issues";
 import { approveVersion, createPolicy, openForReview, rejectVersion, submitForReview } from "@/features/policies/services/policies";
+import { decisionsOf } from "@/services/access";
 import type { ApprovalItem } from "@/services/team";
 import { Company, type Who } from "./companyFixture";
 
+vi.mock("next/router", () => ({ useRouter: () => ({ events: { on: () => undefined, off: () => undefined }, asPath: "/ws/team", pathname: "/", push: async () => true }) }));
 /* SOD_MATRIX section 1, principle 2: the approver reads why the requester asked, and every approver's reason is in the audit log and shown with
    their name. Synthetic people only. */
 const FIRST = "Read the contract and the report"; const SECOND = "Checked the data processing terms"; const ASKED = "Report is due next month";
@@ -76,6 +81,26 @@ describe("on the screen", () => {
     expect(html(<ReasonGiven by="Casey Test" reason="" />)).toBe("");
     const m = html(<ApproverReasons votes={[{ by: "Owen Test", reason: FIRST }, { by: "Taylor Test" }]} />);
     expect(m).toMatch(/Approved by Owen Test:.*Read the contract/); expect(m).toMatch(/Approved by Taylor Test<\/span><\/p>/);
+  });
+  it("shows both the chosen reason and the words written with it", () => {
+    expect(requestReason({ reason: "Lost authenticator device", reasonText: "Left it on a train" })).toBe("Lost authenticator device: Left it on a train");
+    expect(requestReason({ reason: ASKED, reasonText: ASKED })).toBe(ASKED); expect(requestReason({ reasonText: ASKED })).toBe(ASKED);
+  });
+  it("lists the requester's reason beside a request that People, Team or the Admin Console decides", () => {
+    appStore.set({ role: "admin" }); requestApproval({ kind: "team-hold", title: "Release the legal hold on evidence", needs: 1, approverRoles: ["admin"], payload: { reason: ASKED } });
+    expect(html(<LayerProvider><WsPending kinds={["team-hold"]} /></LayerProvider>)).toMatch(/Reason given by Jordan Avery:.*Report is due next month/);
+    appStore.set({ role: "super" }); requestApproval({ kind: "billing.test", title: "Credit on INV-1", needs: 1, approverRoles: ["super"], domain: "admin", payload: { reason: ASKED } });
+    expect(html(<LayerProvider><AdminPending prefix="billing.test" title="Pending approvals" run={async () => undefined} withdraw={async () => undefined} /></LayerProvider>)).toMatch(/Reason given by Dana Whitfield:.*Report is due next month/);
+    appStore.set({ role: "admin" });
+  });
+  it("the second approver of an access request reads the first one's reason, and a decided request shows who decided it and why", () => {
+    const a = requestApproval({ kind: "access-request", title: "Second approval", needs: 1, approverRoles: ["admin", "owner"], payload: { firstApprover: "Owen Hart", firstReason: FIRST } });
+    const r = { id: "AR-9", user: "Priya Nair", system: "Vault", level: "Admin", reason: ASKED, status: "Pending", stage: "second", firstApprover: "Owen Hart", approvalId: a.id };
+    expect(decisionsOf(r)).toEqual([{ by: "Owen Hart", reason: FIRST }]);
+    expect(decisionsOf({ ...r, status: "Denied", decidedBy: "Casey Morgan", decisionReason: SECOND })).toEqual([{ by: "Owen Hart", reason: FIRST }, { by: "Casey Morgan", reason: SECOND, denied: true }]);
+    expect(decisionsOf({ ...r, status: "Approved", decidedBy: "Casey Morgan, Owen Hart", decisionReason: SECOND })).toEqual([{ by: "Owen Hart", reason: FIRST }, { by: "Casey Morgan", reason: SECOND }]);
+    expect(decisionsOf({ ...r, status: "Approved", stage: "", firstApprover: undefined, approvalId: undefined, decidedBy: "Casey Morgan", decisionReason: SECOND })).toEqual([{ by: "Casey Morgan", reason: SECOND }]);
+    expect(decisionsOf({ id: "AR-1", status: "Pending" })).toEqual([]);
   });
   it("reads a stored reason only when it is text", () => { for (const p of [null, undefined, {}, { reason: 3 }, "x"]) expect(requestReason(p)).toBe(""); });
 });

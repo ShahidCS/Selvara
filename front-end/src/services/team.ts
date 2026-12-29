@@ -210,7 +210,7 @@ export function resumeMember(id: string, reason: string) {
   }, () => post<{ pending: boolean }>(`/ws/members/${encodeURIComponent(id)}/resume`, { reason }));
 }
 registerKind("team-resume", {
-  describe: (a) => `Reason: ${a.payload.reason}`,
+  describe: (a) => a.title,
   apply: (a) => {
     const p = DATA.people.find((x) => x.id === a.payload.personId); if (!p?.suspended) return;
     delete p.suspended; wsLog("member.resumed", `${p.name}; reason: ${a.payload.reason}; requested by ${a.requestedBy}, approved by ${a.approvals.map((x) => x.by).join(", ")}`, "Access"); bumpData();

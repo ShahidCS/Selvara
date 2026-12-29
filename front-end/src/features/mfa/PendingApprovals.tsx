@@ -7,9 +7,10 @@ import type { Approval } from "@/lib/approvals";
 import { RESET_REVIEW_KINDS, resetReview } from "@/lib/resetReview";
 import { useElevation } from "@/lib/elevation";
 import { ResetFacts } from "@/components/kit/ResetFacts";
-import { ApproverReasons } from "@/components/kit/requestReasons";
+import { ApproverReasons, ReasonGiven } from "@/components/kit/requestReasons";
 import { READ_ONLY_TEXT } from "@/components/kit/admin/ElevateGate";
 import { API_ON } from "@/lib/rbac";
+import { requestReason } from "@/lib/requestReason";
 import { SERVER_KINDS } from "@/lib/rulesWs";
 import { demoDecision } from "@/services/identity";
 import { linkUntil, withdrawRecoveryLink } from "@/services/mfa";
@@ -17,15 +18,15 @@ import { wsPost } from "@/services/ws";
 import { useApp, useData } from "@/lib/store";
 
 /** Reason prompt for Approve / Reject (>= 10 characters, enforced again by the service). `record` names what is decided, on the first line
- *  (the dialog title is only the action, "Approve request"). */
-export function DecisionForm({ title, verb, onSubmit, close, record, facts }: { title: string; verb: string; onSubmit: (reason: string) => void; close: () => void; record?: string; /** What to read before deciding. */ facts?: ReactNode }) {
+ *  (the dialog title is only the action, "Approve request"); `given`: what to read before deciding. */
+export function DecisionForm({ title, verb, onSubmit, close, record, given }: { title: string; verb: string; onSubmit: (reason: string) => void; close: () => void; record?: string; given?: ReactNode }) {
   const [reason, setReason] = useState(""); const [err, setErr] = useState(false);
   const go = () => { if (reason.trim().length < 10) { setErr(true); return; } onSubmit(reason.trim()); };
   return (
     <>
       {record ? <p style={{ margin: "0 0 8px", fontWeight: 600 }}>{record}</p> : null}
-      {facts}
       <p style={{ margin: "0 0 8px" }}>{title}</p>
+      {given ? <div style={{ margin: "0 0 8px" }}>{given}</div> : null}
       <div className="field"><label htmlFor="dec-reason">Reason (at least 10 characters)</label><textarea className="input" id="dec-reason" data-focus rows={3} maxLength={300} value={reason} onChange={(e) => setReason(e.target.value)} aria-invalid={err} aria-describedby={err ? "dec-err" : undefined} /></div>
       <p className="field help errmsg" id="dec-err" role="alert" style={{ display: err ? "flex" : "none" }}><Icon name="alert" /><span>Give a reason of at least 10 characters.</span></p>
       <LayerFoot><button className="btn btn-secondary" onClick={close}>Cancel</button><button className={`btn ${verb === "Reject" || verb === "Deny" ? "btn-danger" : "btn-primary"}`} onClick={go}>{verb}</button></LayerFoot>
@@ -42,7 +43,7 @@ export function PendingApprovals({ kinds, title = "Pending approval", subjectLab
   const pending = all.filter((a) => a.status === "Pending");
   const recent = all.filter((a) => a.status !== "Pending").filter((a, i) => i < 5 || linkUntil(a)); // an unused recovery link stays listed: it can be withdrawn
   const decide = (a: Approval, ok: boolean) => L.openModal(ok ? "Approve request" : "Reject request", (close) => (
-    <DecisionForm record={a.title} facts={RESET_REVIEW_KINDS.includes(a.kind) ? <ResetFacts r={resetReview(a.payload, a.ticket)} /> : null} title={ok ? "Your approval is recorded in the audit log with this reason." : "The request ends as rejected."} verb={ok ? "Approve" : "Reject"} close={close}
+    <DecisionForm record={a.title} title={ok ? "Your approval is recorded in the audit log with this reason." : "The request ends as rejected."} verb={ok ? "Approve" : "Reject"} close={close} given={<>{RESET_REVIEW_KINDS.includes(a.kind) ? <ResetFacts r={resetReview(a.payload, a.ticket)} /> : <ReasonGiven by={a.requestedBy} reason={requestReason(a.payload)} />}<ApproverReasons votes={a.approvals} /></>}
       onSubmit={async (reason) => {
         try {
           if (API_ON && SERVER_KINDS.includes(a.kind)) { // production: the server decides and applies it
@@ -72,7 +73,7 @@ export function PendingApprovals({ kinds, title = "Pending approval", subjectLab
             return (
               <tr key={a.id}>
                 <td className="strong num" style={{ whiteSpace: "nowrap" }}>{a.id}</td><td>{a.subject || "—"}</td>
-                <td style={{ fontSize: "var(--type-caption-size)" }}>{handlerFor(a.kind)?.describe(a) || a.title}</td>
+                <td style={{ fontSize: "var(--type-caption-size)" }}>{handlerFor(a.kind)?.describe(a) || a.title}<ReasonGiven by={a.requestedBy} reason={requestReason(a.payload)} /></td>
                 <td style={{ fontSize: "var(--type-caption-size)" }}>{a.requestedBy}</td>
                 <td className="num" style={{ fontSize: "var(--type-caption-size)", whiteSpace: "nowrap" }}>{new Date(a.createdAt).toISOString().slice(0, 16).replace("T", " ")} UTC</td>
                 <td style={{ fontSize: "var(--type-caption-size)" }}>{a.approvals.length}/{a.needs}<ApproverReasons votes={a.approvals} label="" /></td>

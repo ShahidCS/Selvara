@@ -65,6 +65,14 @@ export function createRequest(input: { system: string; level: string; user: stri
   }, () => post<{ id: string; system: string }>("/access/requests", input));
 }
 
+/** Who approved or denied the request so far, and why, in order: a privileged request's first approver, then the person who settled it. */
+export function decisionsOf(r: any): { by: string; reason?: string; denied?: boolean }[] {
+  const a = r.approvalId ? approvals.get().list.find((x) => x.id === r.approvalId) : undefined; const first = String(r.firstApprover ?? "");
+  const out: { by: string; reason?: string; denied?: boolean }[] = first ? [{ by: first, reason: typeof a?.payload.firstReason === "string" ? a.payload.firstReason : undefined }] : [];
+  if ((r.status !== "Approved" && r.status !== "Denied") || !r.decidedBy) return out;
+  const last = String(r.decidedBy).split(", ").filter((n) => n && n !== first).join(", ");
+  return last ? [...out, { by: last, reason: r.decisionReason || a?.approvals.at(-1)?.reason, ...(r.status === "Denied" ? { denied: true } : {}) }] : out;
+}
 /** Reason the signed-in person cannot decide this request (null = may). For disabling buttons. */
 export function whyCannotDecideRequest(r: any): string | null {
   if (!canActOnAccess(getActor().roleId)) return "Only admins and owners decide access requests.";
@@ -90,7 +98,7 @@ registerKind(KIND_ACCESS, {
   },
   closed: (a) => {
     const r = ACCESS_REQUESTS.find((x) => x.id === a.payload.reqId); if (!r) return;
-    r.status = a.status === "Expired" ? "Expired" : "Denied"; r.stage = ""; r.decisionReason = a.decidedReason || a.status;
+    r.status = a.status === "Expired" ? "Expired" : "Denied"; r.stage = ""; r.decisionReason = a.decidedReason || a.status; if (a.status === "Rejected") r.decidedBy = getActor().name;
     wsLog("access.request." + (a.status === "Expired" ? "expired" : "denied"), `${r.user} → ${r.system}${a.decidedReason ? "; reason: " + a.decidedReason : ""}`, "Access");
   },
 });
