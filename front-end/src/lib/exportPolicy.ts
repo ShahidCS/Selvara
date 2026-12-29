@@ -87,7 +87,7 @@ export function canExportModule(s: ExportSettings | null | undefined, role: stri
   return EXPORT_MODULE_IDS.includes(mod) && roleOpens(r, mod) && exportRolesOf(s, mod, tier).includes(r);
 }
 /** Whether an engagement's lead external auditor may generate its report. Owner decision 2026-12-06: the report stays with the lead.
- *  Proposed, for the owner to confirm (DECISIONS.md, P10): they keep it until the company takes External Auditor off the Audits list: on the Standard plan the role is on the list unless it was taken off, on the
+ *  Owner decision 2026-12-29 (DECISIONS.md, 26): they keep it until the company takes External Auditor off the Audits list: on the Standard plan the role is on the list unless it was taken off, on the
  *  Regulated plan it is not on it by default, so only a recorded removal (`off`) ends it. Removing another role never does. */
 export function leadMayReport(s: ExportSettings | null | undefined, off: boolean, tier?: "standard" | "regulated"): boolean {
   return exportRolesOf(s, "audits", tier).includes("auditor") || (tier === "regulated" && !off);

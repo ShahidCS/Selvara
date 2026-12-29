@@ -197,22 +197,22 @@ Six decisions taken before the fixes were built (numbering continues from the se
 | 22 | A report pack **follows the export permission of the data inside it** | `lib/reportPacks.ts`, `server/ws/packs.ts` |
 | 23 | A member with the Risk Committee duty **decides risk acceptances from My Work**, whatever their company role | `lib/duties.ts`, `acceptanceDecision` in `server/ws/risk.ts` |
 
-**Proposed, owner to confirm** (chosen while building; in force as described until the owner decides)
+**Confirmed by the owner, 2026-12-29** (chosen while building as P8 to P16, confirmed as built)
 
-| # | Choice | Where |
+| # | Decision | Implementation |
 |---|---|---|
-| P8 | For decision 18, the second step must be one the account had **before the session began**; one added during the session counts from the next sign-in | `server/core.ts` |
-| P9 | The board pack is not refused when a permission is missing: that area shows **totals with the reason**. With the default permissions this applies to a Risk Analyst | `boardRows` in `lib/reportPacks.ts` |
-| P10 | The lead auditor of an engagement keeps its report until the company takes **External Auditor** off the Audits export list | `server/ws/audits.ts` |
-| P11 | Ticking a treatment action done stays possible while an acceptance waits, and whoever ticks it may still decide | `toggleAct` in `server/ws/risk.ts` |
-| P12 | **One** company admin puts the last approved policy version back in force, with a reason, also the person who published the emergency change: a second person approved that version before | `server/ws/policies.ts` |
-| P13 | From a session opened by single sign-on, a person in several companies needs the Selvara password and an existing second step for **new recovery codes and passkey changes** too. For this and for decision 19, a suspended membership counts, because it can come back | `accountGate` in `server/core.ts`, `ssoNotEnough` in `server/stepup.ts`, `inSeveralCompanies` in `server/directory.ts` |
-| P14 | A person whose **Internal Auditor** duty is in force decides no Risk Committee request, on either plan, also when they hold the Risk Committee duty (draft for compliance review) | `deciderBase` in `lib/duties.ts`; SOD_MATRIX section 25 |
-| P15 | During a closing company's export window a company admin **may allow once or refuse** a flagged export another person asked for; no block is set or lifted | `closingMay` in `server/closure.ts` |
-| P16 | The board pack, the engagement report and the documents of Controls and Frameworks **pass the same export checks** as a report pack | `lib/reportPacks.ts`, `server/ws/packs.ts` |
+| 24 | For decision 18, the second step must be one the account had **before the session began**; one added during the session counts from the next sign-in (was P8) | `server/core.ts` |
+| 25 | The board pack is not refused when a permission is missing: that area shows **totals with the reason**. With the default permissions this applies to a Risk Analyst (was P9) | `boardRows` in `lib/reportPacks.ts` |
+| 26 | The lead auditor of an engagement keeps its report until the company takes **External Auditor** off the Audits export list (was P10) | `server/ws/audits.ts` |
+| 27 | Ticking a treatment action done stays possible while an acceptance waits, and whoever ticks it may still decide (was P11) | `toggleAct` in `server/ws/risk.ts` |
+| 28 | **One** company admin puts the last approved policy version back in force, with a reason, also the person who published the emergency change: a second person approved that version before (was P12) | `server/ws/policies.ts` |
+| 29 | From a session opened by single sign-on, a person in several companies needs the Selvara password and an existing second step for **new recovery codes and passkey changes** too. For this and for decision 19, a suspended membership counts, because it can come back (was P13) | `accountGate` in `server/core.ts`, `ssoNotEnough` in `server/stepup.ts`, `inSeveralCompanies` in `server/directory.ts` |
+| 30 | A person whose **Internal Auditor** duty is in force decides no Risk Committee request, on either plan, also when they hold the Risk Committee duty (draft for compliance review) (was P14) | `deciderBase` in `lib/duties.ts`; SOD_MATRIX section 25 |
+| 31 | During a closing company's export window a company admin **may allow once or refuse** a flagged export another person asked for; no block is set or lifted (was P15) | `closingMay` in `server/closure.ts` |
+| 32 | The board pack, the engagement report and the documents of Controls and Frameworks **pass the same export checks** as a report pack (was P16) | `lib/reportPacks.ts`, `server/ws/packs.ts` |
 
 ## Still open (need an owner answer)
-- The choices P7 to P16 above.
+- The choice P7 above.
 
 ## Backend (cannot be solved in the front-end)
 Design for the server foundation (tenants, isolation, server-side rules, approvals, audit), with the decisions it needs: [BACKEND_FOUNDATION.md](BACKEND_FOUNDATION.md) (design accepted by the owner on 2026-11-18, all six decisions as recommended; security and compliance review pending).

@@ -615,7 +615,7 @@ export function auditRoutes(h: WsHelpers) {
   /** The engagement report (draft), for management and the engagement's lead auditor while access is live (owner decision 2026-12-06: the
    *  report stays with the lead; another assigned auditor is refused and told so; anyone else gets "not found"). It passes the checks of an
    *  export of Audits (packs.ts). The lead has that permission for it on both plans, until the company takes External Auditor off who may export
-   *  Audits (proposed, DECISIONS.md P10; lib/exportPolicy.ts leadMayReport). */
+   *  Audits (DECISIONS.md, 26; lib/exportPolicy.ts leadMayReport). */
   const report = wsRoute(h, "audits", async (d, r, c) => {
     const lead = c.actor.role === "auditor";
     const open = async (t: WsTx) => {

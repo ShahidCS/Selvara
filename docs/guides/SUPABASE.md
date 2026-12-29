@@ -84,7 +84,7 @@ The later migrations are named in the deploy notes of the release that needs the
   select (select max(version) from public.schema_version) as version, position('the person is now the Company Owner' in pg_get_functiondef(to_regprocedure('public.platform_assist_decide(uuid,boolean,text)'))) > 0 as decide_ok, position('having count(*) > 1' in pg_get_functiondef(to_regprocedure('public.platform_mfa_reset_people()'))) > 0 as people_ok;
   ```
 
-All are safe to run again. **Run them in the project whose reference matches `SUPABASE_URL` in Vercel** (the reference is in the dashboard address, `supabase.com/dashboard/project/<ref>`): running them in the other project is the most common setup mistake. To check, `select max(version) from public.schema_version;` returns the number of the newest migration above (50 for the release after v0.7.1).
+All are safe to run again. **Run them in the project whose reference matches `SUPABASE_URL` in Vercel** (the reference is in the dashboard address, `supabase.com/dashboard/project/<ref>`): running them in the other project is the most common setup mistake. To check, `select max(version) from public.schema_version;` returns the number of the newest migration above (50 for v0.7.2).
 
 Supabase may warn that a script contains destructive operations: the `drop ... if exists` lines only remove the script's own triggers and policies to recreate them. No data is deleted.
 

@@ -4,7 +4,11 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 
 ## [Unreleased]
 
-**One new migration: the server needs schema 50** (it was 49). Run `supabase/migrations/0050_owner_keeps_admin_and_mfa_people.sql` on `selvara-staging`, then on `selvara-production`, **before** deploying this code. It changes no table, can run while the previous release is live, and can be run twice. The six owner decisions of 2026-12-29 are in [DECISIONS.md](docs/architecture/DECISIONS.md).
+## [0.7.2] - 2026-12-29
+
+The first fixes from end-to-end testing of every role, and the dependency update of #332. The owner's decisions of 2026-12-29 are in [DECISIONS.md](docs/architecture/DECISIONS.md) (18 to 32).
+
+**One new migration: the server needs schema 50** (it was 49). Run `supabase/migrations/0050_owner_keeps_admin_and_mfa_people.sql` on `selvara-staging`, then on `selvara-production`, **before** deploying this release. It changes no table, can run while the previous release is live, and can be run twice. No new setting.
 
 ### Changed
 - **Single sign-on** counts only in the company it belongs to. Entering another of your companies from a single sign-on session asks for your Selvara password and your own second step (authenticator app or passkey), one you had before you signed in.
@@ -40,6 +44,16 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 - **AI systems in My Work:** the owner sends only the fields they changed. When somebody else changed the same field, both texts are shown and the owner chooses.
 - **Risk page and export** name what a waiting acceptance waits for: Board evidence, the Risk Committee, a second approval or a concurrence.
 - **My Work** lists every risk acceptance and policy waiting for the person, however many records the company has.
+
+### Dependencies
+- `next` and `eslint-config-next` 16.5.3, `@supabase/supabase-js` 2.120.1, `@playwright/test` 1.66.1 and `@types/react` 19.3.4 (#332).
+
+### Before approving the production release
+1. **v0.7.1 first:** its production release is approved and live, or skipped on purpose. This release contains it.
+2. **Migration 0050** ran on `selvara-production`: `select max(version) from public.schema_version;` returns 50.
+3. **Staging first.** Move `staging` to this commit and check it, with synthetic people: sign in through single sign-on and enter a second company; switch company in one tab and save in the other; assign a questionnaire; ask the AI Assistant a question; open Audits and Audit Logs with the Internal Auditor duty; decide a High risk acceptance from My Work as a member of the Risk Committee; raise an approved vendor to Critical.
+4. **Review:** technical, security and management review under the organisation's rules. The release changes who may decide, reset, export and enter.
+5. **After the deploy:** `/api/system/ready` answers ready; sign in once.
 
 ### Good to know when deploying
 - A page opened before the update is asked to reload the first time it saves; nothing is saved until then. Monitoring shows these as `session.page.outdated`.
