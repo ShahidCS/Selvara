@@ -182,8 +182,8 @@ function render(m: Template): { subject: string; lines: string[]; link: string; 
     case "access-ending": {
       const company = clip(m.company, 80); const until = clip(m.until, 40);
       if (m.what === "trust") return m.stage === "warning"
-        ? { subject: `Your ${company} Trust Center access ends ${until}`, lines: [`Your access to ${company}'s documents under NDA ends on ${until}.`, "To keep it, ask for the documents again on the Trust Center before then."], link: m.link, button: "Open the Trust Center" }
-        : { subject: `Your ${company} Trust Center access ended`, lines: [`Your access to ${company}'s documents under NDA ended on ${until}.`, "You can ask for the documents again on the Trust Center."], link: m.link, button: "Open the Trust Center" };
+        ? { subject: `Your ${company} Trust Center access ends ${until}`, lines: [`Your access to ${company}'s documents under NDA ends on ${until}.`, m.link ? "To keep it, ask for the documents again on the Trust Center before then." : "To keep it, ask your contact at the company before then."], link: m.link, button: "Open the Trust Center" }
+        : { subject: `Your ${company} Trust Center access ended`, lines: [`Your access to ${company}'s documents under NDA ended on ${until}.`, m.link ? "You can ask for the documents again on the Trust Center." : "If you still need the documents, ask your contact at the company."], link: m.link, button: "Open the Trust Center" };
       return { subject: `Your ${company} questionnaire link stops working ${until}`, lines: [`The link to ${company}'s security questionnaire stops working on ${until}.`, "Use the link in the email you received to finish and submit it before then, or ask your contact at the company for a new link."], link: "", button: "" };
     }
     case "invoice": return { subject: `Selvara invoice ${m.id}${m.resent ? " (copy)" : ""}`, lines: [`Invoice ${m.id} for ${m.amount} is due on ${m.due}.`, "Your company admins can see it and pay it in Selvara, under Billing & Invoices."], link: m.link, button: "Open Billing & Invoices" };

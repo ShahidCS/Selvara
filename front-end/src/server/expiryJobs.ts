@@ -222,7 +222,7 @@ export async function ssoRequirementPause(_t: WsTx, c: ExpiryCtx): Promise<numbe
  *  when it ends (a member in the app, a visitor by email). */
 export async function trustGrantExpiry(t: WsTx, c: ExpiryCtx): Promise<number> {
   const days = settingOf<number>(c.settings, "trust.grantDays"); let n = 0;
-  const page = (await trustSettings(t)).data.publicPage; const link = (origin: string) => (page ? `${origin}/trust/${page.ref}` : "");
+  const page = (await trustSettings(t)).data.publicPage; const link = (origin: string) => (page?.on ? `${origin}/trust/${page.ref}` : "");
   const tell = (account: string, key: string, email: string, stage: "warning" | "ended", until: number) => {
     const text = stage === "warning" ? `Your access to ${c.company}'s Trust Center documents under NDA ends on ${day(until)}. Ask again before then to keep it.` : `Your access to ${c.company}'s Trust Center documents under NDA ended on ${day(until)}.`;
     if (key.startsWith("u:")) return t.notify(key.slice(2), text, "/ws/trust");

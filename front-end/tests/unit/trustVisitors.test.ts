@@ -3,6 +3,8 @@
    type of its file. */
 import { beforeEach, describe, expect, it } from "vitest";
 import { drainOutbox, runTrustUpdates } from "@/server/trustpublic";
+import { runTick } from "@/server/scheduler";
+import { settleNda, type Account } from "@/server/ws/trust";
 import { WsConflict } from "@/server/ws/store";
 import { body, errorOf } from "./companyFixture";
 import { REASON, TrustCompany } from "./trustFixture";
@@ -128,6 +130,25 @@ describe("who is told that access ended", () => {
     await c.pageOn(); const soc = await c.doc("SOC 2 report"); await c.granted("ana@customer.example", [soc]); const a = (await c.data()).accounts[0]; const viewer = a.people[0].key; const n = () => c.mails("ana@customer.example", /access changed/i).length;
     await c.ok("POST", `ws/trust/accounts/${a.id}/viewers/documents/remove`, { viewer, resourceId: soc, reason: REASON }, c.jordan); expect(n()).toBe(1);
     await c.ok("POST", `ws/trust/accounts/${a.id}/viewers/revoke`, { viewer, reason: REASON }, c.jordan); expect(n()).toBe(1); expect(c.logged("trust.viewer.revoked")).toHaveLength(1);
+  });
+});
+
+describe("messages the daily job and a new NDA send", () => {
+  const DAY = 86_400_000;
+  it("while the public page is off, a visitor whose access ends is sent to their contact, with no link", async () => {
+    await c.pageOn(); const soc = await c.doc("SOC 2 report"); await c.granted("ana@customer.example", [soc]); await c.ok("POST", "ws/trust/public-page", { enabled: false }, c.jordan);
+    const [acc] = await raw((t) => t.list<Account>("trust-account")); const until = acc.data.people![0].until!; const mails = () => c.mails("ana@customer.example", /Trust Center access end/);
+    c.clock = until - 10 * DAY; await runTick(c.d, ["trust-grant-expiry"], () => c.clock); c.clock = until + DAY; await runTick(c.d, ["trust-grant-expiry"], () => c.clock);
+    expect(mails()).toHaveLength(2); for (const m of mails()) { expect(m.text).toContain("your contact at the company"); expect(m.text).not.toMatch(/on the Trust Center|\/trust\//); }
+  });
+  it("a new NDA version is sent to the active members and visitors who must accept it, not to a suspended member", async () => {
+    await c.pageOn(); const soc = await c.doc("SOC 2 report"); const [val, vic] = [await c.member("Val", "viewer"), await c.member("Vic", "viewer")];
+    for (const p of [val, vic]) { await c.ok("POST", "ws/trust/access-requests", { reason: "Vendor due diligence" }, p); await c.grantNewest([soc]); await c.ok("POST", "ws/trust/nda", { version: 0 }, p); }
+    expect(await c.dir.suspendMember(c.id, c.jordan.id, vic.id, "On leave for a while", c.clock, { action: "x", target: "x", cat: "Access" } as never)).toBe("ok");
+    await setting((s) => { s.nda = [{ version: 1, text: "x".repeat(300), sha256: "a".repeat(64), at: "2026-01-01", atMs: c.clock, by: "J", byId: "x" }]; s.ndaTell = true; });
+    await settleNda(c.d, c.id); const n = (p: { email: string }) => c.mails(p.email, /NDA/).length; const before = [n(val), n(vic)]; await settleNda(c.d, c.id);
+    expect([n(val), n(vic)]).toEqual(before); expect(c.told(val).filter((x) => /new version \(1\)/.test(x))).toHaveLength(1); expect(c.told(vic).filter((x) => /new version/.test(x))).toEqual([]);
+    expect(c.sent.filter((m) => m.to === vic.email && /new version|version 1/.test(m.text))).toEqual([]);
   });
 });
 

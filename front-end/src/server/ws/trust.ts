@@ -385,14 +385,23 @@ registerFourEyes(NDA_KIND, { mod: "trust", apply: async (_d, t, a, by) => {
   await history(t, later ? `NDA version ${v.version} approved, starts on ${p.starts}` : `NDA version ${v.version} published`);
   return later ? undefined : () => settleNda(_d, t.actor.tenantId);
 } });
+/** Which viewers can be told something: a visitor, or an active member whose role opens the Trust Center, never the person who acts (`me`).
+ *  Read before the unit of work (connGuard.ts). */
+async function reachable(d: Deps, tenantId: string, me = "") {
+  const here = new Set((await d.dir.members(tenantId, me, "Active")).filter((m) => modAllowed(m.role, "trust")).map((m) => memberKey(m.userId)));
+  return (p: Person) => p.key !== memberKey(me) && (!p.key.startsWith("u:") || here.has(p.key));
+}
 /** Viewers told in one unit of work, and how long one call goes on (the next admin visit or the daily job continues; the job passes less). */
 const NDA_TELL_BATCH = 50, NDA_TELL_MS = 10_000;
 export const ndaUnsettled = (s: Pick<Settings, "ndaNext" | "ndaTell">, now: number) => !!s.ndaTell || (!!s.ndaNext && s.ndaNext.startsMs <= now);
 /** Starts an approved version whose day has come, and emails the viewers who must accept it again: those with documents now whose acceptance
- *  it ended, each once per version. Each viewer is marked in the unit of work before their email leaves, so nobody is told twice. */
+ *  it ended (a member only while they are active and their role opens the Trust Center), each once per version. Each viewer is marked in the unit of work before their email leaves, so nobody is told twice. */
 export async function settleNda(d: Deps, tenantId: string, ms = NDA_TELL_MS, batch = NDA_TELL_BATCH) {
   const start = Date.now(); const sys: Actor = { id: "", name: "System", role: "viewer", tenantId, ip: "system" };
+  let reach: ((p: Person) => boolean) | null = null;
   for (;;) {
+    if (!(await d.ws.tx({ ...sys }, d.now(), async (t) => { const rec = await t.get<Settings>("trust-settings", "settings"); return !!rec && ndaUnsettled(rec.data, t.now); }))) return;
+    const may = (reach ??= await reachable(d, tenantId)); // read only when there is something to tell, before the unit of work (connGuard.ts)
     const out = await d.ws.tx({ ...sys }, d.now(), async (t) => {
       const rec = await t.get<Settings>("trust-settings", "settings"); if (!rec || !ndaUnsettled(rec.data, t.now)) return null;
       await startNda(t, rec); if (!rec.data.ndaTell) return null;
@@ -400,7 +409,7 @@ export async function settleNda(d: Deps, tenantId: string, ms = NDA_TELL_MS, bat
       const accs: Rec<Account>[] = []; await t.scan<Account>("trust-account", {}, (b) => { accs.push(...b.filter((x) => x.data.status === "Active" && Array.isArray(x.data.people))); }, { batch: 1000 });
       for (const acc of accs) {
         if (to.length >= batch) break; let changed = false;
-        for (const p of acc.data.people!) if (liveAccess(p, t.now).length && p.ndaTold !== cur.version && ndaState(p, cur, t.now) === "new-version") { p.ndaTold = cur.version; changed = true; to.push({ email: p.email, key: p.key }); }
+        for (const p of acc.data.people!) if (may(p) && liveAccess(p, t.now).length && p.ndaTold !== cur.version && ndaState(p, cur, t.now) === "new-version") { p.ndaTold = cur.version; changed = true; to.push({ email: p.email, key: p.key }); }
         if (changed) await t.update("trust-account", acc.id, acc.data, acc.version);
       }
       if (to.length < batch) { delete rec.data.ndaTell; await t.update("trust-settings", rec.id, rec.data, rec.version); }
@@ -566,18 +575,12 @@ export function trustRoutes(h: WsHelpers) {
     await t.notify(q.whoId, `Your request for ${q.resource} was declined${note ? `: ${note}` : "."}`);
     return { mailTo: q.whoId ? "" : q.who, page: (await settings(t)).data.publicPage, resource: q.resource, note };
   }
-  /** Who is told that access ended: a visitor, or an active member whose role opens the Trust Center, never the person who acts. Read before the
-   *  unit of work (connGuard.ts). */
-  const reachable = async (d: Deps, me: Actor) => {
-    const here = new Set((await membersOf(d, me)).filter((m) => modAllowed(m.role, "trust")).map((m) => memberKey(m.id)));
-    return (p: Person) => p.key !== memberKey(me.id) && (!p.key.startsWith("u:") || here.has(p.key));
-  };
   /** Whether this viewer still held documents, or was still to be told that theirs ended. */
   const heldDocs = (p: Person) => personAccess(p).length > 0 || p.endUntold !== undefined;
   /** Revokes a whole account at once. Its visitors are signed out, and everyone who held documents, or was still to be told that theirs ended,
    *  is told once that their access ended, as when one viewer is revoked (never the reason, and never the person who did it). */
   const revoke = wsRoute(h, "trust", async (d, r, c) => {
-    refuse(trustManageBlock(c.actor.role)); const reach = await reachable(d, c.actor);
+    refuse(trustManageBlock(c.actor.role)); const reach = await reachable(d, c.actor.tenantId, c.actor.id);
     const out = await tx(d, c, async (t) => {
       await accountsOf(d, t); // records from before get their people first
       const rec = (await t.get<Account>("trust-account", str(r.path[3], 20))) ?? missing("Account"); const a = rec.data;
@@ -609,7 +612,7 @@ export function trustRoutes(h: WsHelpers) {
   /** BP-034: revokes one viewer at once: their documents, their place on the account and their visitor sessions. Colleagues keep theirs, and
    *  the record of their NDA acceptance stays. */
   const revokeViewer = wsRoute(h, "trust", async (d, r, c) => {
-    refuse(trustManageBlock(c.actor.role)); const reach = await reachable(d, c.actor);
+    refuse(trustManageBlock(c.actor.role)); const reach = await reachable(d, c.actor.tenantId, c.actor.id);
     const out = await tx(d, c, async (t) => {
       await accountsOf(d, t); // records from before get their people first
       const { rec, a, person, reason } = await viewerIn(t, r.body, r.path);
@@ -624,7 +627,7 @@ export function trustRoutes(h: WsHelpers) {
   });
   /** BP-034: takes one document back from one viewer at once; they keep the others. */
   const removeDocument = wsRoute(h, "trust", async (d, r, c) => {
-    refuse(trustManageBlock(c.actor.role)); const reach = await reachable(d, c.actor);
+    refuse(trustManageBlock(c.actor.role)); const reach = await reachable(d, c.actor.tenantId, c.actor.id);
     const out = await tx(d, c, async (t) => {
       await accountsOf(d, t);
       const { rec, a, person, reason } = await viewerIn(t, r.body, r.path); const id = str(r.body.resourceId, 20);
