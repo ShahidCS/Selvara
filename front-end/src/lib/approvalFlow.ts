@@ -12,6 +12,7 @@ import { getActor, isSamePerson, SodError } from "./sod";
 import { actsAs, onBehalfOf } from "./delegation";
 import { approve, reject } from "./approverReason";
 import { wsLog } from "./audit";
+import { notifyDemo } from "./demoNotices";
 import { bumpData } from "./store";
 
 export interface KindHandler {
@@ -35,6 +36,15 @@ export const registerKind = (kind: string, h: KindHandler) => { handlers.set(kin
 export const handlerFor = (kind: string) => handlers.get(kind);
 export const knownKind = (kind: string) => handlers.has(kind);
 
+/** The demonstration, as the server does (server/teamOutcome.ts, platformNotices.ts): the person who asked for a Team or a platform request
+ *  is told how it ended, never for one they withdrew. */
+function tellRequester(a: Approval): void {
+  if (!(a.kind.startsWith("team-") || a.domain === "admin") || a.status === "Withdrawn") return;
+  const page = a.domain !== "admin" ? "/ws/team" : a.kind.startsWith("billing") ? "/admin/billing" : a.kind.startsWith("rate") ? "/admin/rates" : /mfa|recovery/.test(a.kind) ? "/admin/mfa" : "/admin/customers";
+  const by = a.approvals.at(-1); const title = a.title.slice(0, 140);
+  notifyDemo(a.requestedBy, a.status === "Expired" ? `Your request ran out before anybody decided it: ${title}. Ask again if it is still needed.`
+    : a.status === "Approved" ? `${by?.by ?? "A second person"} approved your request: ${title}. Reason: ${by?.reason ?? ""}` : `Your request was rejected: ${title}. Reason: ${a.decidedReason ?? ""}`, page);
+}
 /** Applies/cleans up every request that reached a final state since the last call (also sweeps expiry). Idempotent. */
 const PRODUCTION = (process.env.NEXT_PUBLIC_API_MODE || "mock") === "http";
 export function settle(): void {
@@ -46,6 +56,7 @@ export function settle(): void {
     const h = handlers.get(a.kind); if (!h) return;
     settled.add(a.id); ran = true;
     try { if (a.status === "Approved") h.apply(a); else h.closed?.(a); } catch { /* never let one handler block the others */ }
+    if (!PRODUCTION) tellRequester(a);
   });
   if (ran) bumpData();
 }
