@@ -153,7 +153,7 @@
   "steps": [
     "**Company Admin or Owner** adopts controls from the library (up to 200 at once, one owner) or creates a custom control → status Needs evidence → audited",
     "**Company Admin or Owner** maps the control to framework requirements → readiness counts it",
-    "**Company Admin or Owner** builds a manual test linked to a control; **Risk Analyst, Admin or Owner** who does not own a control the test covers records its result with a note → the control's status follows its tests → `control.failed` webhook on Fail",
+    "**Company Admin or Owner** builds a manual test linked to a control; **Risk Analyst, Admin or Owner** who does not own a control the test covers records its result with a note → the control's status follows its tests → `control.failed` webhook on Fail; no issue is opened by itself: the page of a failing control lists the open issues linked to it, or says that there is none, and offers a new one",
     "For a control without tests, **its owner** (admin or owner role) changes the status with a reason and records an attestation statement",
     "**Company Admin or Owner** requests an exception (reason, compensating control, expiry up to 12 months) → **a different admin or owner**, neither the requester nor the control owner, approves or rejects with a reason within 14 days",
     "**Risk Analyst, Admin or Owner** asks the owner for evidence → in-app notice to the owner (nothing else is tracked)"

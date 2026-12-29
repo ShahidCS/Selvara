@@ -66,7 +66,7 @@ export function ControlFormPage() {
 export function TestFormPage() {
   useData(); useApp((s) => s.role);
   const L = useLayer(); const go = useGo();
-  const ctrlOpts = DATA.controls.slice(0, 40).map((c) => c.id as string);
+  const controls = [...DATA.controls].sort((a, b) => String(a.id).localeCompare(String(b.id), undefined, { numeric: true })); const ctrlOpts = controls.map((c) => c.id as string); // archived ones are kept apart (DATA.archivedControls)
   const [name, setName] = useState(""); const [logic, setLogic] = useState(""); const [src, setSrc] = useState("Custom"); const [ctrl, setCtrl] = useState(ctrlOpts[0] ?? "");
   const [err, setErr] = useState(""); const [busy, setBusy] = useState(false);
   const dirty = !busy && (name !== "" || logic !== "" || src !== "Custom" || ctrl !== (ctrlOpts[0] ?? ""));
@@ -97,7 +97,7 @@ export function TestFormPage() {
         <FormSection n={2} title="Source and control" note="Where the data comes from and which control the result supports.">
           <div className="grid2" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
             <div className="field"><label htmlFor="tc-src">Source</label><input className="input" id="tc-src" maxLength={80} value={src} onChange={(e) => setSrc(e.target.value)} /></div>
-            <div className="field"><label htmlFor="tc-ctrl">Supports control</label><Select id="tc-ctrl" value={ctrl} onChange={(e) => setCtrl(e.target.value)}>{ctrlOpts.map((c) => <option key={c}>{c}</option>)}</Select></div>
+            <div className="field"><label htmlFor="tc-ctrl">Supports control</label><Select id="tc-ctrl" value={ctrl} onChange={(e) => setCtrl(e.target.value)}>{controls.map((c) => <option key={c.id} value={c.id}>{c.id} {c.title}</option>)}</Select></div>
           </div>
         </FormSection>
         <FormActions><button type="button" className="btn btn-secondary" onClick={() => go(LIST)}>Cancel</button><button type="submit" className="btn btn-primary" disabled={busy}>Create test</button></FormActions>

@@ -61,14 +61,14 @@ export const whyCannotEditContent = (i: any): string | null => whyCannotWrite() 
 export const whyCannotReopen = (): string | null => roleReason("reopening an issue", "admin", "owner");
 
 /** `ownerId` (a member) and a due date (YYYY-MM-DD) in production; the demonstration keeps a typed owner and due text. */
-export interface IssueInput { title: string; sev: string; owner: string; due: string; ownerId?: string }
+export interface IssueInput { title: string; sev: string; owner: string; due: string; ownerId?: string; /** On creation: the control the issue is about, linked at once. */ control?: string }
 export function createIssue(input: IssueInput) {
   return viaApi(() => {
     guard(whyCannotWrite());
-    const me = getActor();
+    const me = getActor(); const about = input.control ? DATA.controls.find((c) => c.id === input.control) : undefined; if (input.control && !about) throw new SodError("That control was not found, or it is archived. Open the issue without it.");
     const id = nextId("R-", 60, DATA.issues);
-    DATA.issues.unshift({ id, title: input.title, sev: ISSUE_SEVS.includes(input.sev) ? input.sev : "High", status: "Open", owner: input.owner || me.name, due: input.due || "Due 14d", createdBy: me.name });
-    wsLog("issue.created", `${id} (${input.sev}) by ${me.name}`, "Control");
+    DATA.issues.unshift({ id, title: input.title, sev: ISSUE_SEVS.includes(input.sev) ? input.sev : "High", status: "Open", owner: input.owner || me.name, due: input.due || "Due 14d", createdBy: me.name, ...(about ? { linkedControls: [about.id] } : {}) });
+    wsLog("issue.created", `${id} (${input.sev}) by ${me.name}`, "Control"); if (about) wsLog("issue.linked", `${id} → ${about.id}`, "Control");
     return { id };
   }, () => post<{ id: string }>("/issues", input));
 }

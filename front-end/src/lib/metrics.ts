@@ -11,6 +11,8 @@ export { riskOpen, sInh, sCur, sRes, aboveAppetite, RISK_APPETITE } from "./risk
 export const risksAboveAppetite = () => DATA.risks.filter(aboveAppetite).sort((a, b) => sCur(b) - sCur(a));
 /** Issues not closed. */
 export const openIssues = () => DATA.issues.filter((i) => i.status !== "Closed");
+/** The open issues somebody linked to this control: nothing opens one by itself when a control fails. */
+export const openIssuesOf = (controlId: string) => openIssues().filter((i) => (i.linkedControls ?? []).includes(controlId));
 /** The open issues by severity, most severe first, with the tone each severity's bar or segment has (Critical in ink, so no two neighbours look alike). */
 const SEV_TONE = { Critical: "ink", High: "bad", Medium: "warn", Low: "muted" } as const;
 export const openIssuesBySeverity = () => ISSUE_SEVERITIES.map((s) => ({ label: s as string, value: openIssues().filter((i) => i.sev === s).length, tone: SEV_TONE[s] }));

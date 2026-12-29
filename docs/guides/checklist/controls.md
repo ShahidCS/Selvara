@@ -22,7 +22,7 @@ Source: `Assurance-GRC-Portal.html` lines 1599-1702. React: `src/features/contro
 | Tests view: table, count tag `n tests` | 1630-1631 | ControlsModule | done | |
 | Result chip mapping (Pass/Fail/else Needs evidence) | 1631 | `testChip` | done | |
 | Sync all tests | 1641 | `svc.syncAllTests` | done | wsLog tests.synced + toast |
-| Build custom test modal + validation "Test name is required." | 1642-1648 | `createModals.openCreateTest`, `svc.createTest` | done | first 40 controls as options; TESTSEQ starts at 6 (module counter in service); defaults "Custom"/"Custom condition"/"Needs data"/"On demand"/"Not yet run" |
+| Build custom test modal + validation "Test name is required." | 1642-1648 | `createModals.openCreateTest`, `svc.createTest` | done | every control that is not archived is offered, as ID and title; TESTSEQ starts at 6 (module counter in service); defaults "Custom"/"Custom condition"/"Needs data"/"On demand"/"Not yet run" |
 | Matrix view table (5 frameworks, "—" for none) | 1651-1652 | ControlsModule | done | |
 | Export matrix CSV | 1653-1656 | `svc.exportMatrix` | done | filename kept; cells via `csvCell` |
 | Export Control list CSV | 1618-1620 | `svc.exportControlList` | done | `control-list.csv` (was "Export SoA", BP-006: the Statement of Applicability is a report); cells via `csvCell` |
@@ -97,3 +97,5 @@ Prototype let anyone attest and had no status control or exceptions; replaced by
 **The last check of a control (owner decision of 2026-12-29)**: when a control's last check is unlinked, disconnected with its integration or deactivated, a Pass falls to Needs evidence, unless other accepted, unexpired evidence from someone other than its owner supports it. A control an engagement holds frozen keeps its status until that engagement completes. The owner is told; the Unlink and Deactivate dialogs say it beforehand. A control restored from the archive whose Pass nothing supports any more falls in the same way, and the restore notice says so. A Fail stays a Fail.
 
 **Exceptions that end by time** are recorded as System in the audit log, whoever opens the page.
+
+**A failing control**: the Status card says why the control fails (a failing test, or marked by hand), lists the open issues linked to it, or says that there is none. Whoever may write issues opens one from there; it takes the name of the control and is linked to it.

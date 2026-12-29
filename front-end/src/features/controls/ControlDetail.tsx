@@ -4,8 +4,10 @@ import { ArchivedNotice, openArchive, openDelete, openRestore } from "./ControlL
 import { RequirementsSatisfied } from "./MappingViews";
 import { bumpData, setModState, useApp, useData } from "@/lib/store";
 import { iAm, uiMessage } from "@/lib/grcSod";
-import { API_ON } from "@/lib/rbac";
-import { hasRole } from "@/lib/sod";
+import { API_ON, modAllowed } from "@/lib/rbac";
+import { getActor, hasRole } from "@/lib/sod";
+import { openIssuesOf } from "@/lib/metrics";
+import Link from "next/link";
 import { useState, type ReactNode } from "react";
 import { MemberSelect } from "@/components/kit/MemberSelect";
 import { useGo } from "@/lib/route";
@@ -18,7 +20,7 @@ import { RecordTabs } from "@/components/kit/ActivityPanel";
 import { stampsOf } from "@/services/activity";
 import { openRequestEvidence } from "@/components/kit/EvidenceRequestForm";
 import { requestPath, whyCannotRequest } from "@/services/evidenceRequests";
-import { archivedControlBlock, PASS_MANUAL_NOTE } from "@/lib/rulesWs";
+import { archivedControlBlock, issueWriteBlock, PASS_MANUAL_NOTE } from "@/lib/rulesWs";
 
 /** A control as a page (`/ws/controls/:id`): attestation, status, exceptions, mappings and linked tests. Same service calls as the old drawer; the short dialogs
  *  (attestation, mapping, status change, exception decision) stay dialogs, and requesting an exception is a form page. */
@@ -103,7 +105,8 @@ export function ControlDetail({ id }: { id: string }) {
           <aside className="rec-side">
             {/* the status leads the side column, above the details */}
             <div className="card"><div className="c-head"><h2>Status</h2><StatusChip s={c.status} /></div><div className="c-body">
-              <p className="field help" style={{ marginTop: 0 }}>{c.status === "Pass" ? (tests.length ? "Every mapped test passes." : PASS_MANUAL_NOTE) : c.status === "Needs evidence" ? "The control is implemented but current evidence has not been attached for this period." : "A mapped test is failing. Remediation is tracked as an open issue in the register."}</p>
+              <p className="field help" style={{ marginTop: 0 }}>{c.status === "Pass" ? (tests.length ? "Every mapped test passes." : PASS_MANUAL_NOTE) : c.status === "Needs evidence" ? "The control is implemented but current evidence has not been attached for this period." : tests.some((t) => t.result === "Fail") ? "A mapped test is failing." : "The control is marked as failing."}</p>
+              {c.status === "Fail" && modAllowed(role, "ws", "issues") ? <FailingIssues c={c} /> : null}
               {c.backingLost && !hasRole(role, "auditor") ? <p className="field help"><Icon name="clock" /> Held during an audit: {c.backingLost}. This Pass stays while the engagement holds the control frozen. When it is released, the control moves to Needs evidence unless other accepted evidence supports it.</p> : null}
               {tests.length ? <p className="field help">Status follows {tests.length} automated test{tests.length > 1 ? "s" : ""} and cannot be overridden manually. To accept a known gap, request an exception with a compensating control (approved by a different person).</p>
                 : <div className="btngrp"><button className="btn btn-ghost sm" {...dis(statusWhy)} onClick={() => openStatusModal(L, id, refresh)}><Icon name="edit" />Change status (owner)</button></div>}
@@ -129,6 +132,19 @@ export function ControlDetail({ id }: { id: string }) {
       </div>
       </RecordTabs>
     </Page>
+  );
+}
+
+/** Who is working on a failing control: the open issues linked to it, or that there is none, with a new issue one step away for who may write them. */
+function FailingIssues({ c }: { c: { id: string; archived?: unknown } }) {
+  const go = useGo(); const open = openIssuesOf(c.id); const may = !c.archived && !issueWriteBlock(getActor().base);
+  return (
+    <div style={{ marginBottom: 8 }}>
+      {open.length ? <><p className="field help" style={{ margin: "0 0 6px" }}>Open {open.length === 1 ? "issue" : "issues"} linked to this control:</p>
+        <ul style={{ margin: 0, paddingLeft: 18, fontSize: "var(--type-body-sm-size)" }}>{open.map((i) => <li key={i.id}><Link href={`/ws/issues/${encodeURIComponent(i.id)}`}>{i.id} {i.title}</Link></li>)}</ul></>
+        : <p className="field help" style={{ margin: 0 }}>No open issue is linked to this control.</p>}
+      {may ? <button className="btn btn-ghost sm" style={{ marginTop: 6 }} onClick={() => go(`/ws/issues/new?control=${encodeURIComponent(c.id)}`)}><Icon name="plus" />Open issue</button> : null}
+    </div>
   );
 }
 

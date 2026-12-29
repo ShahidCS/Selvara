@@ -57,14 +57,15 @@ async function pendingOf(t: WsTx, x: Issue) {
   return a && a.status === "Pending" && a.expiresAt > t.now ? a : null;
 }
 /** Creates an issue (also used by other modules: an audit finding, an AI signal, an automation rule). */
-export async function createIssueIn(t: WsTx, f: { title: string; sev: string; owner: { id: string; name: string }; dueDate: string; source?: string }) {
+export async function createIssueIn(t: WsTx, f: { title: string; sev: string; owner: { id: string; name: string }; dueDate: string; source?: string; control?: string }) {
   const id = `R-${await t.next("issue", 60)}`;
   const x: Issue = {
     id, title: f.title, sev: f.sev, status: "Open", owner: f.owner.name, ownerId: f.owner.id, dueDate: f.dueDate, createdBy: t.actor.name, createdById: t.actor.id,
-    tasks: [], rootCause: "", corrective: "", linkedControls: [], linkedRisks: [], ...(f.source ? { source: f.source } : {}),
+    tasks: [], rootCause: "", corrective: "", linkedControls: f.control ? [f.control] : [], linkedRisks: [], ...(f.source ? { source: f.source } : {}),
   };
   await t.insert("issue", id, x);
   await t.audit("issue.created", `${id} (${f.sev}) by ${t.actor.name}`, "Control");
+  if (f.control) await t.audit("issue.linked", `${id} → ${f.control}`, "Control");
   if (f.owner.id !== t.actor.id) await t.notify(f.owner.id, `${t.actor.name} assigned you issue ${id} ${f.title.slice(0, 80)} (due ${f.dueDate}).`);
   return x;
 }
@@ -153,7 +154,11 @@ export function issueRoutes(h: WsHelpers) {
     const sev = (ISSUE_SEVERITIES as readonly string[]).includes(String(r.body.sev)) ? String(r.body.sev) : "High";
     const owner = await workOwner(d, c.actor, { id: r.body.ownerId, name: r.body.owner }, "issues");
     const dueDate = dueOf(r.body.due, d.now());
-    return tx(d, c, async (t) => ok({ id: (await createIssueIn(t, { title, sev, owner, dueDate })).id }));
+    const about = str(r.body.control, 40); // opened from a failing control: linked to it at once, by the rule of the link below
+    return tx(d, c, async (t) => {
+      if (about) refuse(archivedControlBlock(((await t.get<{ id: string; archived?: unknown }>("control", about)) ?? missing("Control"))!.data));
+      const x = await createIssueIn(t, { title, sev, owner, dueDate, control: about || undefined }); return ok({ id: x.id });
+    });
   });
   const update = wsRoute(h, "issues", async (d, r, c) => {
     refuse(issueWriteBlock(c.actor.role));

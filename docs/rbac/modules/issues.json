@@ -100,7 +100,7 @@
     }
   ],
   "steps": [
-    "**Risk Analyst** raises an issue with severity, owner and due date → the owner is told in-app and sees it in My Work",
+    "**Risk Analyst** raises an issue with severity, owner and due date (from a failing control's page, it is named after the control and linked to it) → the owner is told in-app and sees it in My Work",
     "**Owner of the issue** (if their role opens Issues) records tasks, root cause and links",
     "Medium/Low: any writer moves it to Closed (creator-closer is logged)",
     "High/Critical: a writer proposes closure with a fix description → a **Company Admin, Owner or Risk Analyst** who is neither the owner nor the proposer verifies (or rejects) with a note → the proposer is told"
