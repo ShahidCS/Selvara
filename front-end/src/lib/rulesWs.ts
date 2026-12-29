@@ -350,9 +350,10 @@ export const controlsLostAdminText = (list: readonly { id: string; title: string
 /** The same for a tier change, a certificate waiver and a Critical vendor request, which an assessor may approve. */
 export const VENDOR_ASK_NOBODY = "Nobody could approve this: it needs an active admin or owner other than you who did not request or add this vendor. Resume or invite one first.";
 export const VENDOR_GATE_NOBODY = "Nobody could approve this: it needs an active admin or owner other than you who did not request, add or assess this vendor. Resume or invite one first.";
-/** The refusal when some people could approve a request, but fewer than it needs (none at all: the kind's own words). */
-export const fewApproversText = (needs: number, left: number): string =>
-  `This needs approval from ${needs} other people, and only ${left} active ${left === 1 ? "person" : "people"} could approve it now. Resume or invite an admin or owner first, or ask for fewer approvers.`;
+/** The refusal when some people could approve a request, but fewer than it needs (none at all: the kind's own words). `leads`: a programme request on
+ *  the Regulated plan, which a Company Admin decides only with the Compliance Lead duty (lib/duties.ts deciderBase). */
+export const fewApproversText = (needs: number, left: number, leads = false): string =>
+  `This needs approval from ${needs} other people, and only ${left} active ${left === 1 ? "person" : "people"} could approve it now. ${leads ? "Invite or resume a Process Owner, or give a colleague who is not a Risk Analyst the Compliance Lead duty in Team & Rules › Duties, or" : "Resume or invite an admin or owner first, or"} ask for fewer approvers.`;
 export const controlsInheritedText = (from: string, n: number) => `You are now the owner of ${n} control${n === 1 ? "" : "s"} that ${from} owned.`;
 export const controlOwnerGainedText = (by: string, c: { id: string; title: string }) => `${by} made you the owner of control ${c.id} ${c.title.slice(0, 80)}.`;
 export const controlOwnerLostText = (by: string, c: { id: string; title: string }, to: string) => `${by} made ${to} the owner of control ${c.id} ${c.title.slice(0, 80)}. You no longer own it.`;

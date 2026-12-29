@@ -51,7 +51,7 @@ export const noApproverText = (me: Actor, kind: string, standard: string): strin
  *  person asking) are left without the request's `forbid` list than the approvals it needs. */
 export function assertApprovers(me: Actor, eligible: readonly Member[], x: { kind: string; forbid: readonly string[]; needs: number; none: string }): void {
   const left = eligible.filter((m) => !x.forbid.includes(m.id)).length; if (left >= x.needs) return;
-  invalid(left ? fewApproversText(x.needs, left) : noApproverText(me, x.kind, x.none));
+  invalid(left ? fewApproversText(x.needs, left, me.tier === "regulated" && isProgrammeKind(x.kind)) : noApproverText(me, x.kind, x.none));
 }
 
 export const ok = (body?: unknown): Res => ({ status: body === undefined ? 204 : 200, body });
