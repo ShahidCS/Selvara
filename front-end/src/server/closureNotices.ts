@@ -16,14 +16,22 @@ import { sendWithin } from "./runTime";
 import type { Deps } from "./types";
 
 const DAY = 86_400_000;
+const minuteOf = (at: number) => `${new Date(at).toISOString().slice(0, 16).replace("T", " ")} UTC`;
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
 export type ClosingStage = "approved" | "reminder" | "cancelled";
 const MAIL_MS = 10_000;
-/** The notice in the app first, then the emails, a few at once and for a limited time, then what was sent. False: `key` was told before. */
+/** The notice in the app first, then the emails, a few at once and for a limited time, then what was sent. False: `key` was told before, or the
+ *  company has nobody to tell now: the platform's log says so once, and the stage stays open, so a reminder goes out with the first run that
+ *  finds somebody. */
 export async function tellClosing(d: Deps, key: string, x: Pick<ClosureRecord, "tenantId" | "ref" | "name" | "exportUntil">, stage: ClosingStage): Promise<boolean> {
-  const people = (await d.dir.members(x.tenantId, "", "Active")).filter((m) => m.role === "admin" || m.role === "owner"); // read first: a failed read is told by the next run
+  const people = (await d.dir.members(x.tenantId, "", "Active")).filter((m) => m.role === "admin" || m.designation === "owner"); // every one, read first: a failed read is told by the next run
+  const what = `${x.ref} (${x.name}): ${stage === "reminder" ? `reminder before the deletion after ${minuteOf(x.exportUntil)}` : `closure ${stage}`}`;
+  if (!people.length) {
+    if (await tellOnce(d, `${key}:nobody`)) await d.store.audit(systemEntry(d.now(), "platform.company.closure_notice", `${what}; nobody told: the company has no active Company Admin`, "Email"));
+    return false;
+  }
   if (!(await tellOnce(d, key))) return false;
-  const until = `${new Date(x.exportUntil).toISOString().slice(0, 16).replace("T", " ")} UTC`; const how = new Map<string, string>(people.map((m) => [m.userId, "no answer in time"]));
+  const until = minuteOf(x.exportUntil); const how = new Map<string, string>(people.map((m) => [m.userId, "no answer in time"]));
   await tellPeople(d, people.map((m) => m.userId), { tenantId: x.tenantId, link: "/ws/overview", text: stage === "cancelled" ? `The closure of ${x.name} was cancelled. Nothing was deleted, and the workspace has the access it had before.`
     : `${stage === "reminder" ? "Reminder: " : ""}${x.name} is closing. Its data is deleted for good after ${until}. Export what you need before then.` });
   await sendWithin(people.map((m) => async () => {
@@ -31,7 +39,7 @@ export async function tellClosing(d: Deps, key: string, x: Pick<ClosureRecord, "
     how.set(m.userId, r.sent ? "" : r.reason ?? "failed");
   }), MAIL_MS, (e) => logFailure("closure notices (emails)", e));
   const all = [...how.values()]; const sent = all.filter((w) => !w).length; const not = [...new Set(all.filter(Boolean))].map((why) => `${all.filter((w) => w === why).length} not sent (${why})`).join(", ");
-  await d.store.audit(systemEntry(d.now(), "platform.company.closure_notice", `${x.ref} (${x.name}): ${stage === "reminder" ? `reminder before the deletion after ${until}` : `closure ${stage}`}; ${plural(people.length, "company admin")}, ${plural(sent, "email")} sent${not ? `, ${not}` : ""}`, "Email"));
+  await d.store.audit(systemEntry(d.now(), "platform.company.closure_notice", `${what}; ${plural(people.length, "company admin")}, ${plural(sent, "email")} sent${not ? `, ${not}` : ""}`, "Email"));
   return true;
 }
 /** After the approval of a closure or its cancellation has committed. A failure to tell never fails the decision. */

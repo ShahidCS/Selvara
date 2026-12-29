@@ -13,7 +13,7 @@ import { elevationBlock, supportGrantBlock, SUPPORT_GRANT_MAX_H } from "@/lib/ru
 import { withoutSuspensionReason } from "@/lib/suspension";
 import type { Ctx, Req, Res } from "./core";
 import type { Db, Tx } from "./db";
-import { auditArgs, auditSql, type Company, type Lockout, type MemoryDirectory } from "./directory";
+import { auditArgs, auditSql, MEMBER_LIST_MAX, type Company, type Lockout, type MemoryDirectory } from "./directory";
 import { UpstreamError } from "./errors";
 import { guardStandIn } from "./connGuard";
 import { recordRanOut } from "./expiry";
@@ -135,7 +135,7 @@ export class PgSupport implements Support {
         await q.query("select support_viewed($1, $2)", [what, ip]); // refuses (42501) unless the session and grant are live
         if (what === "members") {
           const r = await q.query(`select p.person, p.email, m.role, m.status, m.created_ms from memberships m join profiles p on p.id = m.user_id
-            where m.tenant_id = $1 and m.status <> 'Removed' order by p.person limit 500`, [companyId]);
+            where m.tenant_id = $1 and m.status <> 'Removed' order by p.person limit $2`, [companyId, MEMBER_LIST_MAX]);
           return { what, members: r.map((x) => ({ name: String(x.person), email: String(x.email), role: String(x.role), status: String(x.status), since: n(x.created_ms) })) };
         }
         if (what === "settings") {
@@ -212,7 +212,7 @@ export class MemorySupport implements Support {
   async view(userId: string, companyId: string, what: SupportWhat, ip: string, at: number): Promise<SupportView | null> {
     const s = await this.session(userId, at); if (!s || s.company.id !== companyId) return null;
     await this.store.audit({ at, actor: `${await this.person(userId)} (Selvara platform)`, actorId: userId, tenantId: companyId, action: "support.viewed", target: what, cat: "Access", space: "ws", ip });
-    if (what === "members") return { what, members: (await this.dir.members(companyId, userId)).filter((m) => m.status !== "Removed").map((m) => ({ name: m.person, email: m.email, role: m.role, status: m.status, since: m.since })) };
+    if (what === "members") return { what, members: (await this.dir.members(companyId, userId)).filter((m) => m.status !== "Removed").slice(0, MEMBER_LIST_MAX).map((m) => ({ name: m.person, email: m.email, role: m.role, status: m.status, since: m.since })) };
     if (what === "settings") return { what, lockout: await this.dir.lockoutOf(companyId) };
     return { what, entries: this.log().filter((x) => x.tenantId === companyId).reverse().slice(0, LOG_LIMIT).map((x) => ({ at: x.at, actor: x.actor, action: x.action, target: x.target })).map(withoutSuspensionReason) };
   }

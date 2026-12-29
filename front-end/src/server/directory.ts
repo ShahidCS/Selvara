@@ -58,6 +58,8 @@ export interface Directory {
   companyByCode(code: string): Promise<string | null>;
   /** Adds a pending membership (or reopens a removed one). False when the person already has one. */
   requestToJoin(tenantId: string, userId: string, at: number, entry: AuditRow): Promise<boolean>;
+  /** Every member of the company (with this status, when given), by name: rules, jobs and notices read them, so none is ever left out. A page
+   *  that lists people shows the first MEMBER_LIST_MAX of them. */
   members(tenantId: string, actorId: string, status?: MemberStatus): Promise<MemberRow[]>;
   /** Active members whose address is in none of these domains, by name (server/sso/enforce.ts). */
   membersOutside(tenantId: string, domains: readonly string[]): Promise<{ name: string; email: string }[]>;
@@ -199,7 +201,10 @@ export function refuse(a: ApprovalRow | undefined, actor: { id: string; role: st
 }
 export const names = (a: ApprovalRow, extra?: string) => [...a.votes.map((v) => v.byName), ...(extra ? [extra] : [])].join(", ");
 
-const LIMIT = 500;
+/** The most people one page lists (Members, People, the requests to join). A limit of the page only: no rule reads a list cut at it. */
+export const MEMBER_LIST_MAX = 500;
+/** The most invitations the Invitations list reads, newest first. */
+const INVITATION_LIST_MAX = 500;
 /** BP-008: the most people who left that one leavers check compares; with more, the check cannot pass. */
 export const LEAVERS_MAX = 5000;
 export const auditSql = "insert into audit_log (at_ms, actor, action, target, cat, space, ip, tenant_id, actor_id, record_kind, record_id, on_behalf_of, changes) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)";
@@ -253,7 +258,7 @@ export class PgDirectory implements Directory {
   async members(tenantId: string, actorId: string, status?: MemberStatus) {
     const r = await this.db.tx({ tenantId, userId: actorId }, (q) => q.query(
       `select m.user_id, p.person, p.email, m.role, m.status, m.created_ms, m.decided_ms, m.designation, m.duties, m.last_active_ms, m.manager, m.reason from memberships m join profiles p on p.id = m.user_id
-       where m.tenant_id = $1 and ($2::text is null or m.status = $2) order by p.person limit ${LIMIT}`, [tenantId, status ?? null]));
+       where m.tenant_id = $1 and ($2::text is null or m.status = $2) order by p.person, m.user_id`, [tenantId, status ?? null]));
     return r.map(row);
   }
   async membersOutside(tenantId: string, domains: readonly string[]) {
@@ -477,7 +482,7 @@ export class PgDirectory implements Directory {
   }
   async invitations(tenantId: string, actorId: string) {
     const r = await this.db.tx({ tenantId, userId: actorId }, (q) => q.query(`select i.id, i.email, i.role, i.status, coalesce(p.person, '') as person, i.created_ms, i.expires_ms, i.link_ms, i.approval_id
-      from invitations i left join profiles p on p.id = i.invited_by where i.tenant_id = $1 order by i.created_ms desc limit ${LIMIT}`, [tenantId]));
+      from invitations i left join profiles p on p.id = i.invited_by where i.tenant_id = $1 order by i.created_ms desc limit $2`, [tenantId, INVITATION_LIST_MAX]));
     return r.map(inv);
   }
   async sweepInvitations(tenantId: string, actorId: string, at: number, log: Log) {

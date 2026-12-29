@@ -56,7 +56,7 @@ import { logFailure, logSecurityEvent, logSignInRefused, PasswordRefused, passwo
 import { createHmac } from "node:crypto";
 import { guardBody, ResponseLeak } from "./responseGuard";
 import { CSP_PER_HOUR, rawReports, reduceReport } from "./cspReport";
-import { refuse as decisionRefusal, type Company, type Lockout, type Log, type Outcome } from "./directory";
+import { MEMBER_LIST_MAX, refuse as decisionRefusal, type Company, type Lockout, type Log, type Outcome } from "./directory";
 import type { Deps, Profile, SessionRow } from "./types";
 import { cronPurge } from "./purge";
 import { breakGlassAfterSave } from "./sso/breakGlass";
@@ -1001,12 +1001,12 @@ const switchCompany = signed(async (d, r, { s: me, p, a }) => {
 /* ---------- company admin endpoints (the session's company only) ---------- */
 type AdminCtx = Ctx & { company: Company };
 const admin = (h: (d: Deps, r: Req, c: AdminCtx) => Promise<Res>) => signed(async (d, r, c) => (c.a.role === "admin" && !c.a.platform && c.a.company ? h(d, r, { ...c, company: c.a.company }) : err(403, "Not permitted.")));
-const memberList = admin(async (d, _r, { p: me, company }) => ok((await d.dir.members(company.id, me.id)).filter((m) => m.status !== "Removed")
+const memberList = admin(async (d, _r, { p: me, company }) => ok((await d.dir.members(company.id, me.id)).filter((m) => m.status !== "Removed").slice(0, MEMBER_LIST_MAX)
   .map((m) => ({ id: m.userId, name: m.person, email: m.email, role: m.role, status: m.status, since: m.since, me: m.userId === me.id, designation: m.designation ?? null, manager: m.manager ?? null,
     ...(m.status === "Suspended" ? { suspended: { at: m.decidedAt ?? m.since, reason: m.reason ?? "" } } : {}) }))));
 /** Pending requests to join. EDGE-20: each says when it looks like the same mailbox as a request this company rejected or a member it removed
  *  (aliasMatch.ts); the admin decides, with a reason. */
-const joinList = admin(async (d, _r, { p: me, company }) => ok(await Promise.all((await d.dir.members(company.id, me.id, "Pending")).map(async (x) => {
+const joinList = admin(async (d, _r, { p: me, company }) => ok(await Promise.all((await d.dir.members(company.id, me.id, "Pending")).slice(0, MEMBER_LIST_MAX).map(async (x) => {
   const match = await findMatch(d, company.id, x.email);
   return { id: x.userId, name: x.person, email: x.email, requestedAt: x.since, ...(match ? { match } : {}) };
 }))));

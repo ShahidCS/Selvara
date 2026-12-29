@@ -28,6 +28,7 @@ import { endDelegation, type Delegation } from "./delegation";
 import type { Issue } from "./issues";
 import { policyOwnerChanged, type Policy } from "./policies";
 import { riskOwnerChanged, type Risk } from "./risk";
+import { MEMBER_LIST_MAX } from "../directory";
 import { WsConflict, type Actor, type Rec, type WsTx } from "./store";
 import { removePasskeysOnReset, SUPPORT_RESETS, supportResets } from "../mfaReset";
 
@@ -219,7 +220,8 @@ export async function sweepPeople(t: WsTx) {
 export function peopleRoutes(h: WsHelpers) {
   const tx = <T,>(d: Deps, c: { actor: Actor }, w: (t: WsTx) => Promise<T>) => d.ws.tx(c.actor, d.now(), w);
   const data = wsRoute(h, "people", async (d, _r, c) => {
-    const rows = await currentMembers(d, c.actor); const members = await memberPeople(d, rows); // before the unit of work (connGuard.ts)
+    const rows = await currentMembers(d, c.actor); const listed = (off: boolean) => rows.filter((m) => (m.status === "Suspended") === off).slice(0, MEMBER_LIST_MAX);
+    const members = (await memberPeople(d, [...listed(false), ...listed(true)])).sort((x, y) => x.name.localeCompare(y.name)); // before the unit of work (connGuard.ts)
     const x = await tx(d, c, async (t) => {
       await sweepPeople(t);
       // why someone is suspended is for the people who suspend and resume: company admins

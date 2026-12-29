@@ -166,7 +166,7 @@ export function scimAdminRoutes(h: WsHelpers) {
       await t.remove("scim-held", rec!.id, rec!.version); await t.audit(action, text, "Access");
     });
     if (how === "discard") { await close("scim.held.discarded", `${what} (${h.id}) discarded by ${me.name}; the identity provider may send it again`); return ok({ id: h.id, status: "Discarded" }); }
-    const x0 = await d.dir.membership(me.tenantId, h.userId); // looked up directly: a list of members is cut at 500
+    const x0 = await d.dir.membership(me.tenantId, h.userId); // this person only
     const m = x0?.status === "Active" || (x0?.status === "Suspended" && (h.action === "deactivate" || h.action === "delete")) ? x0 : undefined; // BP-028
     // BP-029: applying any held change asks who is at the keyboard, as a role or duty change on Team & Rules and an offboarding on People do
     const confirm = await confirmGate(d, r, c, `scim-held:h-${h.id.toLowerCase()}`, h.action === "deactivate" || h.action === "delete" ? HELD_REMOVAL_STEP_UP_MSG : ACCESS_CHANGE_STEP_UP_MSG); if (confirm) return confirm;
@@ -459,7 +459,7 @@ async function rename(d: Deps, a: Actor, cur: ScimUser, next: UserInput): Promis
 /** Deactivates or removes a user, unless the change is refused (409: the company would keep too few admins) or held for a company admin
  *  (409, with the reason). Null: done. */
 async function deprovision(d: Deps, c: ScimCtx, cur: ScimUser, action: "deactivate" | "delete"): Promise<Res | null> {
-  const a = c.actor; const x0 = await d.dir.membership(a.tenantId, cur.id); // looked up directly: a list of members is cut at 500
+  const a = c.actor; const x0 = await d.dir.membership(a.tenantId, cur.id); // this person only
   const m = x0?.status === "Active" || x0?.status === "Suspended" ? x0 : undefined; // BP-028: a suspended person who left leaves too
   const admins = await d.dir.admins(a.tenantId, "");
   if (m && m.role === "admin" && m.status === "Active" && admins.length <= 2) {

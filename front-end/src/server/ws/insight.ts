@@ -22,7 +22,7 @@ import { bandOf, curScore } from "./fields";
 import { actionable, joinTask, type AckItem, type ActionItem, type Actionable, type Owned, type OwnedNote } from "@/lib/actionable";
 import { erStatusNow } from "@/lib/evidenceRequests";
 import type { Deps } from "../types";
-import type { ApprovalRow } from "../directory";
+import { MEMBER_LIST_MAX, type ApprovalRow } from "../directory";
 import { withoutArchived, type Control, type FwCustom, type FwState, type Test } from "./assurance";
 import { LIB_FRAMEWORKS } from "./catalogue";
 import { appetiteOf } from "@/lib/governance";
@@ -251,7 +251,7 @@ export function insightRoutes(h: WsHelpers) {
     const team = c.actor.role === "admin" && modAllowed(c.actor.role, "team") ? await d.dir.approvals(c.actor.tenantId, c.actor.id) : []; // before the unit of work
     const members = await membersOf(d, c.actor); const active = new Set(c.actor.role === "admin" ? members.map((m) => m.id) : []); const managers = new Set(members.filter((m) => !manageAuditBlock(m.role)).map((m) => m.id));
     const gov = await governanceIn(d, c.actor); // risk acceptances are decided by it, and it sets how often a risk is reviewed
-    const joins = c.actor.role === "admin" ? (await d.dir.members(c.actor.tenantId, c.actor.id, "Pending")).map((m) => ({ id: m.userId, name: m.person, requestedAt: m.since })) : [];
+    const joins = c.actor.role === "admin" ? (await d.dir.members(c.actor.tenantId, c.actor.id, "Pending")).slice(0, MEMBER_LIST_MAX).map((m) => ({ id: m.userId, name: m.person, requestedAt: m.since })) : [];
     return ok(await tx(d, c, (t) => actionableFor(t, c.actor, team, active, gov, managers, joins)));
   });
   // an external auditor sees their engagements (Audits), never company-wide figures

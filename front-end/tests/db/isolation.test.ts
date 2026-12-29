@@ -12,7 +12,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { Client } from "pg";
 import { Db, SCHEMA_VERSION, dbFromEnv } from "@/server/db";
 import { UpstreamError } from "@/server/errors";
-import { PgDirectory, auditArgs, auditSql } from "@/server/directory";
+import { MEMBER_LIST_MAX, PgDirectory, auditArgs, auditSql } from "@/server/directory";
 import { PgPlatform, REINVITE_REFUSED } from "@/server/platform";
 import { PgSupport } from "@/server/support";
 import { PgHelpDesk } from "@/server/helpdesk";
@@ -184,6 +184,17 @@ describe.runIf(!!URL_)("tenant isolation in the database (row level security)", 
       await admin.query("update public.tenants set status = 'Active' where id = $1", [B]);
     });
 
+    it("the members of a company are read in full, however many there are, in one order", async () => {
+      const L = randomUUID(); const ids = Array.from({ length: MEMBER_LIST_MAX + 3 }, () => randomUUID()); const last = ids[ids.length - 1]; const names = ids.map((_, i) => `Large ${String(i).padStart(4, "0")}`); const mails = ids.map((_, i) => `large${i}@l.example.test`);
+      await admin.query("insert into public.tenants (id, ref, name, status, created_ms) values ($1, 'cust-l', 'Company L', 'Active', $2)", [L, now]);
+      await admin.query("insert into auth.users (id, email) select * from unnest($1::uuid[], $2::text[])", [ids, mails]);
+      await admin.query("insert into public.profiles (id, email, person, status, requested_ms) select i, m, p, 'Active', $4 from unnest($1::uuid[], $2::text[], $3::text[]) as x(i, m, p)", [ids, mails, names, now]);
+      await admin.query("insert into public.memberships (tenant_id, user_id, role, status, created_ms) select $1, i, case when i = $3 then 'admin' else 'employee' end, 'Active', $4 from unnest($2::uuid[]) as x(i)", [L, ids, last, now]);
+      try {
+        const all = await dir.members(L, last, "Active"); expect(all.map((m) => m.person)).toEqual(names); expect(all.at(-1)).toMatchObject({ userId: last, role: "admin" });
+        expect(await dir.members(L, "", "Active")).toHaveLength(ids.length); expect(await dir.members(L, last)).toHaveLength(ids.length);
+      } finally { await admin.query("delete from public.memberships where tenant_id = $1", [L]); await admin.query("delete from public.tenants where id = $1", [L]); await admin.query("delete from public.profiles where id = any($1::uuid[])", [ids]); await admin.query("delete from auth.users where id = any($1::uuid[])", [ids]); }
+    });
     it("joining, deciding and settings changes stay in their company and write their audit entry in the same transaction", async () => {
       const fay = randomUUID();
       await admin.query("insert into auth.users (id, email) values ($1, 'fay@a.example.test')", [fay]);
