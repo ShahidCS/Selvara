@@ -101,6 +101,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 |---|---|---|
 | Vendor request; acknowledgement | — | none |
 | A vendor's reassessment is overdue (BP-025) | the company admins and the member who requested the vendor | a My Work task (and a weekly notice, see Third Parties) |
+| An emergency policy change is in force although it was rejected or not approved in time (an older record) | the company admins, until one of them decides (again when the normal approval they started goes back to draft or no longer has the text in force); the policy owner, while the draft of that approval waits to be submitted | a My Work task that opens the policy |
 
 ## 9. Audit log events
 

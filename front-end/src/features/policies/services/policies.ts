@@ -15,8 +15,8 @@ import { getActor, SodError } from "@/lib/sod";
 import { actsAs, onBehalfOf } from "@/lib/delegation";
 import { approvals, approve as engineApprove, reject as engineReject, requestApproval, getApproval, sweepExpired } from "@/lib/approvals";
 import { decisionWhy } from "@/lib/decisionWhy";
-import { approveReason, editorsOf, ownerReason, queueReason, reviewRequestOf } from "@/lib/policyApprovals";
-import { POLICY_APPROVE_KIND, policyApproveTitle, policyReviewExpired, policyReviewExpiredText, requestWindowH } from "@/lib/rulesWs";
+import { approveReason, ownerReason, editorsOf, excludedFrom, isPublisher, queueReason, reviewRequestOf } from "@/lib/policyApprovals";
+import { POLICY_APPROVE_KIND, cleanVer, nextMinor, policyApproveTitle, policyPublisherBlock, policyReviewExpired, policyReviewExpiredText, policyUnapprovedBlock, requestWindowH } from "@/lib/rulesWs";
 import { isPolicyInForce, policyBaseStatus, policyStatusOf, readPolicyStatus, type PolicyStatus } from "@/lib/policyStatus";
 import { demoPolicyWindowH } from "@/services/policyWindow";
 import { bumpData } from "@/lib/store";
@@ -29,7 +29,9 @@ import { BINDING_BROKEN, CHANGES_MIN, NOTE_MAX, REJECT_MIN, policyRejectBlock, t
 import { reasonBlock } from "@/lib/rules";
 import { loadWorkspace, wsPatch, wsPost } from "@/services/ws";
 import { assertNotFrozen, inAuditorScope } from "@/services/audits";
-import { unwindEmergency, unwoundText } from "@/lib/policyEmergency";
+import {
+  emergencyVersionOf, normalApprovalBlock, previousVersion, restoreApproved, restoreBlock, unapprovedInForce, unapprovedText, unwindEmergency, unwoundText, type UnapprovedInForce,
+} from "@/lib/policyEmergency";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 /** Production: the same change on the server (under /api/ws), then the workspace reloads. */
@@ -47,6 +49,10 @@ export interface PolicyVersion {
   emergency?: boolean; exceptionId?: string;
   /** An emergency version taken out of force: its retrospective approval was rejected, or not given in time. */
   withdrawn?: "rejected" | "lapsed";
+  /** An emergency version in force without an approval: the draft a Company Admin started to approve its text normally. */
+  normalApproval?: { ver: string; by: string; at: string };
+  /** On that draft: who published its text as an emergency change (never its approver). */
+  emergencyPublisher?: { by: string };
   /** Owner decision 2026-12-06 (item 7): the approvals-queue request of this version's review (open while it is in review; on an approved
    *  version, the request it was approved through). None: submitted before policy approvals used the queue. */
   requestId?: string;
@@ -62,8 +68,6 @@ const WORKING: VersionStatus[] = ["Draft", "In review", "Approved"];
 export const findPolicy = (id: string) => DATA.policies.find((p) => p.id === id && inAuditorScope("policies", p.id));
 export const liveVersion = (p: any): PolicyVersion | undefined => (p.versions || []).find((v: PolicyVersion) => v.status === "Published");
 export const workVersion = (p: any): PolicyVersion | undefined => (p.versions || []).find((v: PolicyVersion) => WORKING.includes(v.status));
-const cleanVer = (v: unknown) => { const m = /^(\d+)\.(\d+)/.exec(String(v ?? "")); return m ? `${m[1]}.${m[2]}` : "0.1"; };
-export const bumpMinor = (v: string) => { const m = /^(\d+)\.(\d+)$/.exec(cleanVer(v)) as RegExpExecArray; return `${m[1]}.${Number(m[2]) + 1}`; };
 const today = () => isoDay();
 
 /** Keep the legacy top-level fields (status, ver, name) other modules read: they describe the LIVE version, else the working one. The status
@@ -105,10 +109,14 @@ export function exceptionState(x: PolicyException): "Pending" | "Approved" | "Re
 export const openExceptions = (p: any): PolicyException[] => (p.exceptions || []).filter((x: PolicyException) => x.status === "Pending");
 export const eligibleApprovers = () => eligiblePeople("admin", "owner");
 
+/** The policy's text and next review follow the version made live again (none: the policy has no version in force). */
+function inForce(p: any, l: PolicyVersion | null) {
+  p.body = l ? l.body : ""; p.review = l ? fmtDay(addMonths(parseIso(l.effective || l.publishedAt || today()), l.cycle)) : "Not started"; syncTop(p);
+}
 /** As on the server: a rejected or lapsed emergency change stops being the live policy (src/lib/policyEmergency.ts). */
 function unwind(p: any, x: PolicyException, outcome: "rejected" | "lapsed"): string {
   const u = unwindEmergency(p.versions as PolicyVersion[], x, p.exceptions as PolicyException[], today(), outcome);
-  if (u.changed) { const l = u.restored; p.body = l ? l.body : ""; p.review = l ? fmtDay(addMonths(parseIso(l.effective || l.publishedAt || today()), l.cycle)) : "Not started"; syncTop(p); }
+  if (u.changed) inForce(p, u.restored);
   return unwoundText(x, u, outcome);
 }
 /** Emergency changes past their deadline without a decision lapse (idempotent: called when policies are shown and before a decision). */
@@ -129,7 +137,7 @@ export function lapseEmergencies(): void {
 function openReview(p: any, w: PolicyVersion) {
   const hours = demoPolicyWindowH();
   const ap = requestApproval({ kind: POLICY_APPROVE_KIND, title: policyApproveTitle(w.name, w.ver), subject: p.id, payload: { policyId: p.id, ver: w.ver, approver: w.approver, windowH: hours }, needs: 1,
-    approverRoles: ["admin", "owner"], forbid: [p.owner, ...editorsOf(w)], ttlHours: hours });
+    approverRoles: ["admin", "owner"], forbid: [p.owner, ...excludedFrom(w)], ttlHours: hours });
   w.requestId = ap.id; return ap;
 }
 /** Closes the version's open request with a recorded reason (superseded, withdrawn): once; a request already decided or expired stays as it is. */
@@ -190,14 +198,14 @@ export function whyCannotEmergency(p: any): string | null {
   return roleReason("an emergency change", "admin");
 }
 export const whyCannotReassign = (p: any): string | null => roleReason("reassigning ownership", "admin") || (p ? null : "Policy not found.");
-/** The version an emergency change published (its label and the emergency flag); none once a rejection or lapse returned it to draft. */
-const emergencyOf = (p: any, x: PolicyException): PolicyVersion | undefined => ((p?.versions || []) as PolicyVersion[]).find((y) => y.ver === x.ver && y.emergency);
+/** The version an emergency change published (the one that names the exception); none once a rejection or lapse returned it to draft. */
+const emergencyOf = (p: any, x: PolicyException): PolicyVersion | undefined => emergencyVersionOf((p?.versions || []) as PolicyVersion[], x, (p?.exceptions || []) as PolicyException[]);
 export function whyCannotDecideException(p: any, x: PolicyException): string | null {
   if (x.status !== "Pending") return `The exception is already ${x.status.toLowerCase()}.`;
   const v = emergencyOf(p, x);
   const a = getApproval(x.approvalId);
   return roleReason("retrospective approval", "admin", "owner")
-    || selfReason("the person who published the emergency change or its authors cannot approve it", x.by, ...(v ? editorsOf(v) : []))
+    || selfReason("the person who published the emergency change or its authors cannot approve it", x.by, ...(v ? excludedFrom(v) : []))
     || (a ? decisionWhy(a) : "Approval record not found.");
 }
 
@@ -232,7 +240,7 @@ export function savePolicy(id: string, input: { name: string; body: string; cycl
     const note = fresh ? reasonText(input.note, 10, "A change reason") : clean(input.note, 300) || "Draft edited";
     if (!w) {
       if (!live) throw new SodError("There is nothing to edit.");
-      w = { ver: bumpMinor(live.ver), name: live.name, status: "Draft", body: live.body, note, cycle: live.cycle, author: me.name, editors: [me.name], lastEditor: me.name, createdAt: today() };
+      w = { ver: nextMinor(p.versions.map((v: PolicyVersion) => v.ver)), name: live.name, status: "Draft", body: live.body, note, cycle: live.cycle, author: me.name, editors: [me.name], lastEditor: me.name, createdAt: today() };
       p.versions.push(w);
     }
     w.name = name; w.body = clean(input.body, 8000); w.cycle = REVIEW_CYCLES.includes(input.cycle) ? input.cycle : w.cycle; w.note = note;
@@ -248,6 +256,7 @@ export function submitForReview(id: string, approverName: string) {
     const p = need(id); guard(whyCannotSubmit(p)); assertNotFrozen("policy", id, "policy submit"); const w = workVersion(p) as PolicyVersion;
     const person = personByName(approverName, "admin", "owner"); if (!person) throw new SodError("Choose an approver with the admin or owner role.");
     if (editorsOf(w).some((e) => samePerson(e, person.name))) throw new SodError("Segregation of duties: the approver cannot be the author or a last editor.");
+    guard(policyPublisherBlock(isPublisher(w, person.name)));
     w.status = "In review"; w.approver = person.name; w.approverRole = person.roleName; w.submittedAt = today();
     closeReview(w, "Withdrawn", "Superseded: submitted again"); openReview(p, w); // one open request per version
     syncTop(p); log(p, w.ver, "Submitted for review", "Approver: " + person.name);
@@ -264,6 +273,7 @@ export function setApprover(id: string, approverName: string) {
     guard(roleReason("naming an approver", "admin", "owner"), isPolicyOwner(p) ? null : `Only the policy owner (${p.owner}) can name the approver.`);
     const person = personByName(approverName, "admin", "owner"); if (!person) throw new SodError("Choose an approver with the admin or owner role.");
     if (editorsOf(w).some((e) => samePerson(e, person.name))) throw new SodError("Segregation of duties: the approver cannot be the author or a last editor.");
+    guard(policyPublisherBlock(isPublisher(w, person.name)));
     const was = w.approver; w.approver = person.name; w.approverRole = person.roleName;
     // renaming the approver moves the request: the earlier one is closed with the reason (a version without one gets its first one here)
     closeReview(w, "Withdrawn", `Superseded: the approver is now ${person.name}${was && !samePerson(was, person.name) ? ` (was ${was})` : ""}`); openReview(p, w); syncTop(p);
@@ -288,6 +298,7 @@ export function changeApprover(id: string, approverName: string, reason: string)
     guard(selfReason("you cannot name yourself as the approver", person.name));
     if (w.approver && samePerson(w.approver, person.name)) throw new SodError(`${person.name} is already the approver.`);
     if (editorsOf(w).some((e) => samePerson(e, person.name))) throw new SodError("Segregation of duties: the approver cannot be the author or a last editor.");
+    guard(policyPublisherBlock(isPublisher(w, person.name)));
     if (samePerson(person.name, p.owner)) throw new SodError("Segregation of duties: the approver cannot be the policy owner or the person who submitted it.");
     const was = w.approver || "nobody"; w.approver = person.name; w.approverRole = person.roleName; syncTop(p);
     log(p, w.ver, "Approver changed", `${was} → ${person.name}: ${r}`);
@@ -305,11 +316,9 @@ const DRAFTS = new Map<string, { remarks: string; at: string; hash: string }>();
 const draftKey = (id: string, ver: string) => `${id}:${ver}:${getActor().name.toLowerCase()}`;
 /** The current content hash of the working version (the demonstration only: the server computes its own). */
 const demoHash = async (id: string): Promise<string> => { if (apiLive()) return ""; const w = workVersion(findPolicy(id)); return w ? contentHashOf(w) : ""; };
-/** The version before the working one, for the changes: the latest published or superseded version before it. */
-export function previousOf(p: any, w: PolicyVersion): PolicyVersion | null {
-  const all = (p.versions || []) as PolicyVersion[]; const i = all.indexOf(w);
-  return all.slice(0, i < 0 ? all.length : i).reverse().find((v) => v.status === "Published" || v.status === "Superseded") ?? null;
-}
+/** The version before the working one, for the changes (lib/policyEmergency.ts): the latest one before it that was in force, leaving out
+ *  rejected and lapsed emergency changes. */
+export const previousOf = (p: any, w: PolicyVersion): PolicyVersion | null => previousVersion((p.versions || []) as PolicyVersion[], w, (p.exceptions || []) as PolicyException[]);
 
 /** Opens the working version (in review, or approved and waiting to be published) for a decision; records that it was served. Decides nothing. */
 export async function openForReview(id: string): Promise<PolicyReading> {
@@ -336,7 +345,7 @@ export async function returnToDraft(id: string, reason: string, hash?: string) {
     if (!w || w.status !== "In review") throw new SodError("Only a version in review can be returned to draft.");
     const isApprover = !!w.approver && actsAs(w.approver, reviewRequestOf(w));
     if (!isApprover) guard(roleReason("returning a policy to draft", "admin", "owner"), isPolicyOwner(p) ? null : "Only the named approver or the policy owner can return it to draft.");
-    else guard(selfReason("the author or a last editor cannot act as approver", ...editorsOf(w)), queueReason(w, true));
+    else guard(selfReason("the author or a last editor cannot act as approver", ...excludedFrom(w)), queueReason(w, true));
     const r = reasonText(reason, CHANGES_MIN, "A reason");
     if (isApprover) assertReadDemo(p.id, w.ver, now, hash);
     const proxy = isApprover && w.approver ? onBehalfOf(w.approver) : null;
@@ -447,7 +456,7 @@ export function emergencyPublish(id: string, reason: string) {
     // the request expires at the end of the due day: a change not approved by then is taken out of force (lapseEmergencies)
     const ap = requestApproval({
       kind: "policy.emergency", title: `Retrospective approval: ${p.name} v${w.ver}`, subject: p.id, payload: { policyId: p.id, ver: w.ver }, needs: 1,
-      approverRoles: ["admin", "owner"], forbid: [me.name, ...editorsOf(w)], ttlHours: Math.max(1, (parseIso(isoDay(due)).getTime() + 86_400_000 - Date.now()) / 3_600_000),
+      approverRoles: ["admin", "owner"], forbid: [me.name, ...excludedFrom(w)], ttlHours: Math.max(1, (parseIso(isoDay(due)).getTime() + 86_400_000 - Date.now()) / 3_600_000),
     });
     const prev = liveVersion(p); if (prev) { prev.status = "Superseded"; prev.supersededAt = today(); }
     const exId = "PX-" + (p.exceptions.length + 1);
@@ -503,6 +512,37 @@ export async function decideException(id: string, exId: string, decision: "appro
     wsLog("policy.exception." + (decision === "approve" ? "approved" : "rejected"), `${p.id} v${x.ver} ${x.id} by ${me}${what ? `; ${what}` : ""}`, "Policy");
     return x;
   }, () => send<any>("POST", `/policies/${enc(id)}/exceptions/${enc(exId)}`, { decision, reason, ...(hash ? { hash } : {}) }));
+}
+
+/* ---------- an emergency change in force without an approval (an older record): a Company Admin decides, as on the server ---------- */
+/** The policy's emergency version in force although its retrospective approval was rejected or ran out (null: there is none). */
+export const unapprovedOf = (p: any): UnapprovedInForce<PolicyVersion> | null => unapprovedInForce(p?.versions as PolicyVersion[] | undefined, p?.exceptions as PolicyException[] | undefined);
+export const whyCannotRestore = (p: any): string | null => policyUnapprovedBlock(getActor().base) || restoreBlock(unapprovedOf(p));
+export const whyCannotStartApproval = (p: any): string | null => policyUnapprovedBlock(getActor().base) || normalApprovalBlock(unapprovedOf(p));
+const nameOf = (v: PolicyVersion) => `v${v.ver}${v.exceptionId ? ` (${v.exceptionId})` : ""}`;
+/** Any Company Admin puts the last approved version back in force, with a reason: its text was already approved by a second person. */
+export function restoreApprovedVersion(id: string, reason: string) {
+  return viaApi(() => {
+    const p = need(id); guard(whyCannotRestore(p)); assertNotFrozen("policy", id, "policy restore");
+    const r = reasonText(reason, 10, "A reason"); const s = unapprovedOf(p)!; const state = unapprovedText(s); const me = getActor().name;
+    const l = restoreApproved(s, today()); inForce(p, l);
+    log(p, l.ver, "Last approved version put back in force", `In place of emergency change ${nameOf(s.version)}: ${r}`);
+    wsLog("policy.approved.restored", `${p.id} v${l.ver} by ${me}, in place of emergency change ${nameOf(s.version)}. ${state}; reason: ${r}`, "Policy");
+    return { ver: l.ver };
+  }, () => send<{ ver: string }>("POST", `/policies/${enc(id)}/restore`, { reason }));
+}
+/** Any Company Admin starts a normal approval of the text in force, with a reason: a draft with that text, its authors, its editors and
+ *  the person who published it (none of them can approve it), which the policy's owner submits to a named approver as any other draft. */
+export function startNormalApproval(id: string, reason: string) {
+  return viaApi(() => {
+    const p = need(id); guard(whyCannotStartApproval(p)); assertNotFrozen("policy", id, "policy start-approval");
+    const r = reasonText(reason, 10, "A reason"); const s = unapprovedOf(p)!; const v = s.version; const me = getActor().name;
+    const n: PolicyVersion = { ver: nextMinor(p.versions.map((y: PolicyVersion) => y.ver)), name: v.name, status: "Draft", body: v.body, note: r, cycle: v.cycle, author: v.author, editors: [...v.editors], lastEditor: v.lastEditor, createdAt: today(), ...(v.publishedBy ? { emergencyPublisher: { by: v.publishedBy } } : {}) };
+    p.versions.push(n); v.normalApproval = { ver: n.ver, by: me, at: today() }; syncTop(p);
+    log(p, n.ver, "Normal approval started", `Text of emergency change ${nameOf(v)}: ${r}`);
+    wsLog("policy.approval.started", `${p.id} v${n.ver} by ${me}, with the text of emergency change ${nameOf(v)}. ${unapprovedText(s)}; reason: ${r}`, "Policy");
+    return { ver: n.ver };
+  }, () => send<{ ver: string }>("POST", `/policies/${enc(id)}/start-approval`, { reason }));
 }
 
 /** Admin reassigns ownership to a role successor with a reason. The previous owner loses edit rights immediately. */

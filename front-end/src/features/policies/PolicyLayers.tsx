@@ -8,6 +8,7 @@ import { bumpData, useData } from "@/lib/store";
 import { getActor } from "@/lib/sod";
 import { clampText } from "@/lib/security";
 import { samePerson, uiMessage } from "@/lib/grcSod";
+import { excludedFrom } from "@/lib/policyApprovals";
 import * as svc from "@/features/policies/services/policies";
 
 export const Req = () => <span style={{ color: "var(--bad-ink)" }}>*</span>;
@@ -50,7 +51,7 @@ export const reasonModal = (L: LayerApi, title: string, props: Omit<Parameters<t
 export function SubmitForm({ id, L }: { id: string; L: LayerApi }) {
   useData();
   const p = svc.findPolicy(id); const w = p ? svc.workVersion(p) : undefined;
-  const opts = svc.eligibleApprovers().filter((x) => w && ![w.author, w.lastEditor, ...w.editors].some((e) => samePerson(e, x.name)));
+  const opts = svc.eligibleApprovers().filter((x) => w && !excludedFrom(w).some((e) => samePerson(e, x.name)));
   const [name, setName] = useState(opts[0]?.name || "");
   const submit = async () => {
     try { await svc.submitForReview(id, name); L.closeLayer(); L.toast("Submitted for review"); bumpData(); } catch (e) { L.toast(uiMessage(e), false); }
@@ -58,10 +59,10 @@ export function SubmitForm({ id, L }: { id: string; L: LayerApi }) {
   return (
     <>
       <div>
-        <p style={{ margin: "0 0 8px" }}>Name the person who will approve and publish this version. Eligible: admin or owner role, and not the author or a last editor.</p>
+        <p style={{ margin: "0 0 8px" }}>Name the person who will approve and publish this version. Eligible: admin or owner role, and not the author or a last editor{w?.emergencyPublisher ? `, nor ${w.emergencyPublisher.by}, who published this text as an emergency change` : ""}.</p>
         {opts.length ? (
           <div className="field"><label htmlFor="pol-appr">Named approver <Req /></label><SelectList className="select" id="pol-appr" data-focus value={name} onChange={(e) => setName(e.target.value)}>{opts.map((o) => <option key={o.name} value={o.name}>{o.name} ({o.roleName})</option>)}</SelectList></div>
-        ) : <p className="errmsg" role="alert"><Icon name="alert" /><span>No eligible approver: every admin or owner is the author or a last editor.</span></p>}
+        ) : <p className="errmsg" role="alert"><Icon name="alert" /><span>No eligible approver: every admin or owner is the author or a last editor{w?.emergencyPublisher ? ", or published this text as an emergency change" : ""}.</span></p>}
       </div>
       <LayerFoot><button className="btn btn-secondary" onClick={L.closeLayer}>Cancel</button><button className="btn btn-primary" disabled={!opts.length} onClick={submit}>Submit for review</button></LayerFoot>
     </>
@@ -72,7 +73,7 @@ export function SubmitForm({ id, L }: { id: string; L: LayerApi }) {
 export function ChangeApproverForm({ id, L }: { id: string; L: LayerApi }) {
   useData();
   const p = svc.findPolicy(id); const w = p ? svc.workVersion(p) : undefined;
-  const opts = svc.eligibleApprovers().filter((x) => p && w && ![w.author, w.lastEditor, ...w.editors, p.owner, w.approver, getActor().name].some((e) => e && samePerson(e, x.name)));
+  const opts = svc.eligibleApprovers().filter((x) => p && w && ![...excludedFrom(w), p.owner, w.approver, getActor().name].some((e) => e && samePerson(e, x.name)));
   const [name, setName] = useState(opts[0]?.name || ""); const [reason, setReason] = useState(""); const [err, setErr] = useState("");
   const submit = async () => {
     if (clampText(reason, 500).length < 10) { setErr("Give a reason of at least 10 characters."); document.getElementById("pol-ca-r")?.focus(); return; }

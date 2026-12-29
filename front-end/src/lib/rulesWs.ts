@@ -476,6 +476,11 @@ export function policyEmergencyBlock(role: string, workStatus: string | null): s
   if (workStatus !== "Draft" && workStatus !== "In review") return "An emergency change needs a draft or in-review version.";
   return roleBlock(role, "an emergency change", "admin");
 }
+/** Who decides on an emergency change in force although its retrospective approval was rejected or ran out (lib/policyEmergency.ts). */
+export const policyUnapprovedBlock = (role: string): string | null => roleBlock(role, "deciding on an emergency change in force without an approval", "admin");
+/** A normal approval of an emergency change's text: the person who published that change is never its approver (as in its retrospective approval). */
+export const policyPublisherBlock = (isPublisher: boolean): string | null =>
+  isPublisher ? "Segregation of duties: the person who published this text as an emergency change cannot approve or publish it." : null;
 export function policyDecideExceptionBlock(status: string, role: string, isPublisherOrAuthor: boolean): string | null {
   if (status !== "Pending") return `The exception is already ${status.toLowerCase()}.`;
   return roleBlock(role, "retrospective approval", "admin", "owner") || (isPublisherOrAuthor ? "Segregation of duties: the person who published the emergency change or its authors cannot approve it." : null);
@@ -487,7 +492,12 @@ export function policyEffectiveBlock(eff: string, nowMs: number, tz?: string): s
   return null;
 }
 export const cleanVer = (v: unknown) => { const m = /^(\d+)\.(\d+)/.exec(String(v ?? "")); return m ? `${m[1]}.${m[2]}` : "0.1"; };
-export const bumpMinor = (v: string) => { const m = /^(\d+)\.(\d+)$/.exec(cleanVer(v)) as RegExpExecArray; return `${m[1]}.${Number(m[2]) + 1}`; };
+/** The number of a policy's next draft: a minor step after the highest number any of its versions has, so a number is never used twice (after a
+ *  withdrawn emergency change the version in force is not the highest one). */
+export function nextMinor(used: readonly unknown[]): string {
+  const [a, b] = used.map((v) => cleanVer(v).split(".").map(Number)).reduce((m, x) => (x[0] > m[0] || (x[0] === m[0] && x[1] > m[1]) ? x : m), [0, 0]);
+  return `${a}.${b + 1}`;
+}
 /** `days` business days after `from` (weekends skipped), as YYYY-MM-DD. */
 export function addBusinessDaysIso(fromMs: number, days: number): string {
   const d = new Date(fromMs); let n = 0;

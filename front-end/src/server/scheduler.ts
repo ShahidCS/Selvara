@@ -52,7 +52,7 @@ import { sweepApprovals } from "./ws/common";
 import { ISSUE_KINDS, type Issue } from "./ws/issues";
 import { runReminders } from "./ws/evidenceRequests";
 import { bandOf, curScore } from "./ws/fields";
-import { ACK_KIND } from "./ws/policyReading";
+import { ackersOf, contentHash } from "./ws/policyReading";
 import { once, stamp, UNIT_MAX, unstamped } from "./jobStamp";
 import { managerOf } from "@/lib/managers";
 import { accessRecertification, aiSystemReview, vendorDocExpiry, vendorReassessment } from "./reviewJobs";
@@ -137,7 +137,7 @@ async function ackReminders(t: WsTx, c: JobCtx): Promise<number> {
       const p = rec.data; const v = (p.versions ?? []).find((x) => x.status === "Published"); if (!v?.publishedAt) continue;
       const at = Date.parse(v.publishedAt.length === 10 ? v.publishedAt + "T00:00:00Z" : v.publishedAt);
       if (!Number.isFinite(at) || t.now - at < ACK_REMIND_DAYS * DAY) continue;
-      const done = new Set((await t.find<{ userId: string }>(ACK_KIND, { policyId: p.id, ver: v.ver }, { limit: 10_000 })).map((x) => x.data.userId));
+      const done = await ackersOf(t, p.id, v.ver, await contentHash(v)); // of this content, as every other count
       const late = ackers.filter((m) => !done.has(m.id)); const from = n;
       for (const m of take(await unstamped(t, late, (x) => `ack.${p.id}.${v.ver}.${x.id}`))) {
         await stamp(t, `ack.${p.id}.${v.ver}.${m.id}`); await t.notify(m.id, `Reminder: read and acknowledge policy ${p.id} ${p.name.slice(0, 80)} (version ${v.ver}).`);

@@ -16,7 +16,7 @@ import { demoFlagTasks } from "@/services/exports";
 import { WORK_REVIEWS } from "@/data/workReviews";
 import { actionable, EMPTY_ACTIONABLE, type AckItem, type ActionItem, type Actionable, type Owned, type OwnedIssue, type OwnedNote } from "./actionable";
 import { approvals, getApproval, whyCannotApprove } from "./approvals";
-import { FOUR_EYES_DECIDED_IN, accessDecideBlock, fourEyesPath, riskDecideBlock } from "./rulesWs";
+import { FOUR_EYES_DECIDED_IN, accessDecideBlock, fourEyesPath, policySubmitBlock, policyUnapprovedBlock, riskDecideBlock } from "./rulesWs";
 import { demoSuspended } from "./teamRoles";
 import { ACCESS_REQUESTS } from "./requests";
 import { aiSignalsOf, demoSignalId } from "./aiSignals";
@@ -24,6 +24,7 @@ import { erStatusNow, type ErStatus } from "./evidenceRequests";
 import { tierWeight } from "./vendorPolicy";
 import { tasksFor, ackOf } from "./me";
 import { policyApprovalsFor } from "./policyApprovals";
+import { startedText, unapprovedInForce, unapprovedText, waitsForOwner } from "./policyEmergency";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export interface Decision {
@@ -136,6 +137,15 @@ export function actionableFor(role: string): Actionable {
       path: fourEyesPath(a.kind, mod, a.subject, a.payload), due: new Date(a.expiresAt - 1).toISOString().slice(0, 10), decision: true, sev: "Medium" });
   }
   for (const d of decisionsFor(role)) tasks.push({ id: `approval:${d.id}`, kind: d.kind ?? (d.mod === "access" ? "access-request" : "approval"), title: d.title, detail: d.detail, path: d.path, due: d.due ?? (d.overdue ? dayPlus(-1) : d.week ? dayPlus(3) : null), decision: true, sev: d.sev === "High" ? "High" : d.sev === "Low" ? "Low" : "Medium" });
+  // as the server: an emergency change in force although it was rejected or ran out, for every company admin until one of them decides, and the
+  // draft of its normal approval, for the policy's owner until they submit it
+  if (opens("policies")) for (const p of DATA.policies as any[]) {
+    const u = unapprovedInForce<any>(p.versions, p.exceptions); if (!u) continue;
+    if (waitsForOwner(u) && !policySubmitBlock(base, isSamePerson(p.owner, me), p.owner, u.working.status)) tasks.push({ id: `policy-submit:${p.id}`, kind: "policy-submit", title: `Submit ${u.working.name} v${u.working.ver} for review`, detail: `${unapprovedText(u)}.`,
+      path: `/ws/policies/${encodeURIComponent(p.id)}`, due: null, decision: false, sev: "High" });
+    if (!u.underWay && !policyUnapprovedBlock(base)) tasks.push({ id: `policy-unapproved:${p.id}`, kind: "policy-unapproved", title: `Decide on ${u.version.name} v${u.version.ver}: in force without an approval`, detail: `${unapprovedText(u)}. ${startedText(u)}`.trim(),
+      path: `/ws/policies/${encodeURIComponent(p.id)}`, due: null, decision: true, sev: "High" });
+  }
   const acks: AckItem[] = []; const acknowledges = opens("me"); // GAP-018, as the server: a Billing admin opens My Work without My Account
   for (const t of tasksFor(role, me)) {
     if (t.kind === "Acknowledge") { if (acknowledges && t.ack && !ackOf(me, t.ack)) acks.push({ id: t.id, policyId: t.ack, title: t.title, ver: "" }); continue; }

@@ -14,17 +14,22 @@ import { baseRole, getActor, personKey } from "./sod";
 import { approvalBlock } from "./rules";
 import { modAllowed } from "./rbac";
 import { iAm, roleReason, samePerson, selfReason } from "./grcSod";
-import { POLICY_APPROVE_KIND, policyReviewExpired, requestWindowH } from "./rulesWs";
+import { POLICY_APPROVE_KIND, policyPublisherBlock, policyReviewExpired, requestWindowH } from "./rulesWs";
+import type { EmergencyPublisher } from "./policyEmergency";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 /** A working version as far as its review goes. */
-export interface ReviewVersion { status: string; ver: string; name: string; approver?: string; author: string; lastEditor: string; editors: string[]; requestId?: string }
+export interface ReviewVersion { status: string; ver: string; name: string; approver?: string; author: string; lastEditor: string; editors: string[]; requestId?: string; emergencyPublisher?: EmergencyPublisher }
 const WORKING = ["Draft", "In review", "Approved"];
 const workOf = (p: any): ReviewVersion | undefined => ((p?.versions || []) as ReviewVersion[]).find((v) => WORKING.includes(v.status));
 export const editorsOf = (w: ReviewVersion) => [w.author, w.lastEditor, ...w.editors];
-/** As on the server: the owner never approves or publishes their own policy, however they became the owner. */
+/** Everyone who never decides on the version: its author and editors and, on a normal approval of an emergency change's text, its publisher. */
+export const excludedFrom = (w: ReviewVersion) => [...editorsOf(w), ...(w.emergencyPublisher ? [w.emergencyPublisher.by] : [])];
+export const isPublisher = (w: ReviewVersion, name: string | undefined) => !!name && !!w.emergencyPublisher && samePerson(w.emergencyPublisher.by, name);
+/** As on the server: the owner never approves or publishes their own policy, however they became the owner; nor does the person who published
+ *  the version's text as an emergency change, on the normal approval of that text. */
 export const ownerReason = (p: any, w: ReviewVersion, what: string): string | null => (iAm(p.owner) || (w.approver && samePerson(w.approver, p.owner))
-  ? `Segregation of duties: the policy owner cannot ${what} their own policy. Return it to draft and name a different approver.` : null);
+  ? `Segregation of duties: the policy owner cannot ${what} their own policy. Return it to draft and name a different approver.` : policyPublisherBlock(isPublisher(w, getActor().name) || isPublisher(w, w.approver)));
 /** The approval request of a version in review (undefined: it has none). */
 export const reviewRequestOf = (w: ReviewVersion | undefined): Approval | undefined => (w?.status === "In review" && w.requestId ? getApproval(w.requestId) : undefined);
 const expired = (a: Approval, now: number) => a.status === "Expired" || (a.status === "Pending" && a.expiresAt <= now);

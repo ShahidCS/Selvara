@@ -135,6 +135,11 @@ export async function actionableFor(t: WsTx, me: Actor, team: ApprovalRow[], act
   for (const x of pol.decide) tasks.push({ id: x.requestId ? `approval:${x.requestId}` : `policy-${x.kind}:${x.id}`, kind: x.kind === "approve" ? "policy-approve" : "policy-publish", title: `${x.kind === "approve" ? "Approve" : "Publish"} ${x.name} v${x.ver}`,
     detail: x.kind === "approve" ? `You are the named approver${x.onBehalfOf ? ` (on behalf of ${x.onBehalfOf}, by delegation)` : ""}.${x.expiresAt ? " Open it, read it and decide before the request expires." : ""}` : "Approved and ready to publish.",
     path: `/ws/policies/${x.id}`, due: x.expiresAt ? dayOfMs(x.expiresAt - 1, me.tz) : null, decision: true, sev: "Medium" });
+  // an emergency change in force although it was rejected or ran out: every company admin sees it until one of them decides,
+  // and the policy's owner the draft of its normal approval until they submit it
+  for (const x of pol.unapproved) tasks.push({ id: `policy-unapproved:${x.id}`, kind: "policy-unapproved", title: `Decide on ${x.name} v${x.ver}: in force without an approval`,
+    detail: x.detail, path: `/ws/policies/${x.id}`, due: null, decision: true, sev: "High" });
+  for (const x of pol.submit) tasks.push({ id: `policy-submit:${x.id}`, kind: "policy-submit", title: `Submit ${x.name} v${x.ver} for review`, detail: x.detail, path: `/ws/policies/${x.id}`, due: null, decision: false, sev: "High" });
   const acks: AckItem[] = acknowledgesPolicies(role) ? pol.acks.map((p) => ({ id: `ack-${p.id}`, policyId: p.id, title: `${p.name} v${p.ver}`, ver: p.ver })) : [];
 
   // WS4: evidence requests assigned to the person, waiting for them
