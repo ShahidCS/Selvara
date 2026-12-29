@@ -138,7 +138,7 @@ export async function offboardRecords(t: WsTx, p: { id: string; name: string }, 
     }
   });
   await t.scan<Grant>("grant", { userId: p.id }, async (batch) => {
-    for (const g of batch) { if (!take()) return false; await t.remove("grant", g.id, g.version); revoked++; await t.audit("access.revoked", `${g.data.user} → ${g.data.system} (${g.data.level}); offboarding`, "Access"); }
+    for (const g of batch) { if (!take()) return false; await t.remove("grant", g.id, g.version); revoked++; await t.audit("access.revoked", `${g.data.user} → ${g.data.system} (${g.data.level}); offboarding`, "Access", false, { record: { kind: "grant", id: g.id } }); }
   });
   await t.scan<{ ownerId?: string; owner?: string }>("control", { ownerId: p.id }, async (batch) => {
     for (const c of batch) { if (!take()) return false; c.data.ownerId = to.id; c.data.owner = to.name; await t.update("control", c.id, c.data, c.version); controls++; }

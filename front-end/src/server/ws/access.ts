@@ -162,7 +162,7 @@ export function accessRoutes(h: WsHelpers) {
       const g = (await t.get<Grant>("grant", str(r.path[3], 20))) ?? missing("Grant");
       if (g.data.userId === c.actor.id) refuse("Segregation of duties: you cannot decide on your own access.");
       await t.remove("grant", g.id, g.version);
-      await t.audit("access.revoked", `${g.data.user} → ${g.data.system} (${g.data.level}); by ${c.actor.name}: ${reason}; follow-up: confirm removal in the source system`, "Access");
+      await t.audit("access.revoked", `${g.data.user} → ${g.data.system} (${g.data.level}); by ${c.actor.name}: ${reason}; follow-up: confirm removal in the source system`, "Access", false, { record: { kind: "grant", id: g.id } });
       return ok();
     });
   });
@@ -243,7 +243,7 @@ export function accessRoutes(h: WsHelpers) {
       let k = 0, m = 0, u = 0;
       for (const a of v.accounts.filter((x) => x.decision === "Revoke")) {
         k++; const g = await t.get<Grant>("grant", a.grantId);
-        if (g) { await t.remove("grant", g.id, g.version); a.revoked = true; m++; await t.audit("access.revoked", `${a.user} → ${a.system} (${a.level}); access review ${v.id}; follow-up: confirm removal in the source system`, "Access"); }
+        if (g) { await t.remove("grant", g.id, g.version); a.revoked = true; m++; await t.audit("access.revoked", `${a.user} → ${a.system} (${a.level}); access review ${v.id}; follow-up: confirm removal in the source system`, "Access", false, { record: { kind: "grant", id: g.id } }); }
         else { u++; await t.audit("access.revoke.unmatched", `${a.user} → ${a.system} (${a.level}); no matching grant in the inventory, manual revocation task; review ${v.id}`, "Access"); }
       }
       v.status = "Complete"; v.completedBy = c.actor.name; await t.update("access-review", v.id, v, rec.version);

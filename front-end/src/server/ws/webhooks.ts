@@ -13,16 +13,15 @@ import { isSafeWebhookUrl } from "@/lib/security";
 import type { Deps } from "../types";
 import { onCommitted } from "./common";
 import { companyClosing } from "../closing";
-import type { Actor, WsTx } from "./store";
+import type { Actor, Committed, WsTx } from "./store";
 
 /** Events a webhook can subscribe to, and the audit entries that raise them. */
 export const WEBHOOK_EVENTS = ["control.failed", "audit.completed", "risk.updated", "evidence.updated", "policy.published", "access.revoked", "issue.created"];
 export function eventOf(action: string, target: string): string | null {
-  // the new status, not words in a free-text reason ("… → Failing by …", "… : Fail by …", "… → Complete by …")
+  // the new status, not words in a free-text reason ("… → Failing by …", "… → Complete by …"); a failed test says so itself (`hook`)
   if (action === "control.status.changed" && /→ Fail\w* by /.test(target)) return "control.failed";
-  if (action === "test.result.recorded" && /^\S+ [^:]*: Fail\w* by /.test(target)) return "control.failed";
-  if (action === "audit.stage.advanced" && /→ Complete( by |$)/.test(target)) return "audit.completed";
-  if (/^risk\.(created|scored|approved|accepted|closed|reopened)$/.test(action)) return "risk.updated";
+  if ((action === "audit.stage.advanced" || action === "audit.auditor.access.ended") && /→ Complete( by |$)/.test(target)) return "audit.completed";
+  if (/^risk\.(created|edited|scored|approved|accepted|closed|reopened|owner\.changed)$/.test(action)) return "risk.updated";
   if (/^evidence\.(created|updated|version\.created)$/.test(action)) return "evidence.updated";
   if (action === "policy.published" || action === "policy.emergency.published") return "policy.published";
   if (action === "access.revoked") return "access.revoked";
@@ -117,8 +116,21 @@ async function record(t: WsTx, p: Prepared, out: HookResult) {
   await t.update("webhook", rec.id, w, rec.version);
   if (!delivered(out)) { const u = new URL(w.url); await t.audit("webhook.delivery_failed", `${u.origin}${u.pathname} ${p.event} (${p.id}): ${out.error ?? `HTTP ${out.status}`}`, "System", true); }
 }
-/** The record ids an audit text names (RK-3, AI-01, R-61, AUD-02, ...), at most 10. */
-export const refsOf = (target: string) => [...new Set(target.match(/\b[A-Z]{1,5}-\d{1,6}\b/g) ?? [])].slice(0, 10);
+/** The record ids an audit text names (RK-3, AI-01, R-61, AUD-02, an integration's check AT-1-okta-mfa, ...), at most 10. */
+export const refsOf = (target: string) => [...new Set(target.match(/\bAT-\d{1,6}-[a-z0-9]+(?:-[a-z0-9]+)*|\b[A-Z]{1,5}-\d{1,6}\b/g) ?? [])].slice(0, 10);
+/** What to deliver for a change: each event with the ids of the records it is about, the entry's own record first. One event per record: a
+ *  change written as several entries is one delivery, and a control that fails with a test already named with it is not sent again. */
+export function eventsOf(done: readonly Committed[]): { ev: string; action: string; records: string[] }[] {
+  const out: { ev: string; action: string; records: string[] }[] = []; const follow: typeof out = [];
+  for (const x of done) {
+    const ev = x.hook?.event ?? eventOf(x.action, x.target); if (!ev) continue;
+    const e = { ev, action: x.action, records: x.hook ? x.hook.records.slice(0, 10) : [...new Set([...(x.recordId ? [x.recordId] : []), ...refsOf(x.target)])].slice(0, 10) };
+    if (x.action === "control.status.followed-tests") { follow.push(e); continue; }
+    if (!e.records.length || !out.some((y) => y.ev === ev && y.records[0] === e.records[0])) out.push(e);
+  }
+  const named = new Set(out.filter((x) => x.ev === "control.failed").flatMap((x) => x.records));
+  return [...out, ...follow.filter((x) => !named.has(x.records[0]))];
+}
 const quiet = (a: Actor): Actor => ({ ...a, committed: undefined });
 /** One delivery to one endpoint: prepared, sent and recorded. */
 export async function deliverOne(d: Deps, actor: Actor, hookId: string, event: string, data: Record<string, unknown>): Promise<HookResult> {
@@ -131,14 +143,14 @@ export async function deliverOne(d: Deps, actor: Actor, hookId: string, event: s
 }
 /** After a change committed: each event it raised goes to every active, approved endpoint that subscribed to it (at most 5 events and 5 endpoints). */
 async function emit(d: Deps, actor: Actor) {
-  const events = (actor.committed ?? []).map((x) => ({ ev: eventOf(x.action, x.target), ...x })).filter((x) => x.ev).slice(0, 50); actor.committed = [];
+  const events = eventsOf(actor.committed ?? []).slice(0, 50); actor.committed = [];
   if (!events.length) return;
   if (await companyClosing(d, actor.tenantId)) return; // a closing company sends nothing out (GAP-077 follow-up); nothing is queued either
   const preps = await d.ws.tx(quiet(actor), d.now(), async (t) => {
     const hooks = (await t.list<Webhook>("webhook")).filter((x) => x.data.approved && x.data.status === "Active");
     const out: Prepared[] = [];
     // what is sent: the event, the action and the record ids it names; never the audit text (it can hold names and free-text reasons)
-    for (const e of events) for (const h of hooks.filter((x) => x.data.events.includes(e.ev!))) { const p = await prepare(d, t, h.id, e.ev!, { action: e.action, records: refsOf(e.target) }); if (p) out.push(p); }
+    for (const e of events) for (const h of hooks.filter((x) => x.data.events.includes(e.ev))) { const p = await prepare(d, t, h.id, e.ev, { action: e.action, records: e.records }); if (p) out.push(p); }
     return out.slice(0, 25);
   });
   if (!preps.length) return;

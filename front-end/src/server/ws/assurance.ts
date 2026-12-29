@@ -95,7 +95,7 @@ export async function followTests(t: WsTx, ids: string[], ms: readonly Member[],
     if (next && next !== c.data.status) {
       if (await frozenIn(t, "control", id)) continue; // GAP-025: held as frozen; the tests move it when the engagement completes (controlsReleased)
       const from = c.data.status; c.data.status = next; await t.update("control", id, c.data, c.version);
-      await t.audit("control.status.followed-tests", `${id}: ${from} → ${next} (automated tests)`);
+      await t.audit("control.status.followed-tests", `${id}: ${from} → ${next} (automated tests)`, "Control", false, next === "Fail" ? { hook: { event: "control.failed", records: [id] } } : undefined);
       if (next === "Fail" && c.data.ownerId && (synced || c.data.ownerId !== t.actor.id)) failed.set(c.data.ownerId, [...(failed.get(c.data.ownerId) ?? []), c.data]);
     }
   }
@@ -124,6 +124,8 @@ async function tellUnbacked(t: WsTx, ms: readonly Member[], fell: readonly Contr
     if (owner && owner !== t.actor.id) await tellOwner(t, ms, owner, list, controlsUnbackedText(list, why), controlsUnbackedAdminText(list, list[0].owner, why));
   }
 }
+/** What a webhook says of a failed test: the test, then the controls it covers. */
+export const failedHook = (x: Test) => (x.result === "Fail" ? { hook: { event: "control.failed", records: [x.id, ...x.controls] } } : undefined);
 const controlPath = (id: string) => `/ws/controls/${encodeURIComponent(id)}`;
 /** BP-015: evidence, a test or an audit now names these controls: kept on each, so none of them is ever deleted. */
 export async function controlsUsed(t: WsTx, ids: readonly string[]) {
@@ -658,7 +660,7 @@ export function assuranceRoutes(h: WsHelpers) {
         // phase 4c: a Fail or Needs data is recorded at once (it can only take a control's status down)
         if (result !== "Pass") {
           await applyResult(t, rec, { result, note, by: me });
-          await t.audit("test.result.recorded", `${id} ${rec.data.name}: ${result} by ${c.actor.name}: ${note}`);
+          await t.audit("test.result.recorded", `${id} ${rec.data.name}: ${result} by ${c.actor.name}: ${note}`, "Control", false, failedHook(rec.data));
           await followTests(t, rec.data.controls, members); return ok({ pending: false });
         }
         // phase 4c (review items 6 and O2): a Pass names its evidence and the population and sample, as the company's settings require

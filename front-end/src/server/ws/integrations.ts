@@ -24,7 +24,7 @@ import { CONTRACTOR_LEFT, type Contractor, type ContractorLeft } from "./people"
 import { budget, httpsNet, newKeyPair, ProviderError } from "../integrations/net";
 import { integrationEnv, PROVIDERS, providerOf, type Account, type Check, type Config, type IntegrationEnv, type SyncOut } from "../integrations/providers";
 import type { Deps } from "../types";
-import { checksRemoved, controlsUsed, followTests, type Control, type Test } from "./assurance";
+import { checksRemoved, controlsUsed, failedHook, followTests, type Control, type Test } from "./assurance";
 import { approvalsView, invalid, membersOf, missing, nameTakenIn, ok, refuse, str, sweepApprovals, txt, wsRoute, type Member, type WsHelpers } from "./common";
 import { pendingOf, registerFourEyes } from "./foureyes";
 import { assertNotFrozen, frozenIn } from "./audits";
@@ -92,7 +92,7 @@ async function record(t: WsTx, c: Connection, out: SyncOut | null, error: Provid
     const rec = await t.get<Test>("test", id); const before = rec?.data.result;
     const x: Test = rec?.data ?? fresh!; f(x);
     if (rec) await t.update("test", id, x, rec.version); else await t.insert("test", id, x);
-    if (x.result !== before) await t.audit("test.result.recorded", `${id} ${x.name}: ${x.result} by System: ${(x.note ?? "").slice(0, 300)}`, "Control", true);
+    if (x.result !== before) await t.audit("test.result.recorded", `${id} ${x.name}: ${x.result} by System: ${(x.note ?? "").slice(0, 300)}`, "Control", true, failedHook(x));
     touched.push(...x.controls); ids.add(id);
   };
   for (const ch of checks) {

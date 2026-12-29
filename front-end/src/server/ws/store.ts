@@ -10,7 +10,7 @@ import { PassThrough, UpstreamError, logWarning } from "../errors";
 import type { AuditRow, NoticeRow, Store } from "../types";
 import type { MemoryStore } from "../memory";
 import type { ChainCheck, ChainHead, ExpectedHead } from "@/lib/auditHead";
-import { Tracker, approvalRecord, type AuditExtra } from "./structured";
+import { Tracker, approvalRecord, type AuditExtra, type HookFact } from "./structured";
 import { cmpC, compileWhere, groupField, groupValue, type Where } from "./fields";
 import { connectionFree, holding } from "../connGuard";
 import type { Duty } from "@/lib/duties";
@@ -43,8 +43,8 @@ export function logCapped(actor: Actor, kind: string): void {
 /** Who acts: always from the session, never from the request. `role` is the base company role (admin, owner, analyst, ...). */
 export interface Actor { id: string; name: string; role: string; tenantId: string; ip: string; /** Duties in force (0037; lib/duties.ts) and the plan tier, read once per request. */ duties?: Duty[]; tier?: Tier; /** An Internal Auditor reading a module their role does not open: GET only. */ readOnly?: boolean; /** Phase 3c-1c: the kinds whose list had more than WS_LIST_LIMIT records in this request (the export route passes it to the list routes it runs, server/ws/exports.ts); the list returned the first WS_LIST_LIMIT. */ capped?: Set<string>; /** EDGE-18: the version of the record named in the path that the person loaded (X-Record-Version); checked once per request. */ expect?: { id: string; version: number; done?: boolean }; /** EDGE-16: the viewer's IANA time zone (validated), for "today"; undefined means UTC. */ tz?: string; /** Filled after a commit with what was audited (webhook events, server/ws/webhooks.ts) and the record each entry names, if any (the delegation expiries to tell, server/ws/delegation.ts). */ committed?: Committed[] }
 /** One audit entry a unit of work committed: its action, its target and the record it names (recordKind and recordId, as stored). */
-export interface Committed { action: string; target: string; recordKind?: string; recordId?: string }
-const committedOf = (e: AuditRow): Committed => ({ action: e.action, target: e.target, ...(e.recordKind && e.recordId ? { recordKind: e.recordKind, recordId: e.recordId } : {}) });
+export interface Committed { action: string; target: string; recordKind?: string; recordId?: string; hook?: HookFact }
+const committedOf = (e: AuditRow, hook?: HookFact): Committed => ({ ...(hook ? { hook } : {}), action: e.action, target: e.target, ...(e.recordKind && e.recordId ? { recordKind: e.recordKind, recordId: e.recordId } : {}) });
 export interface Rec<T = Record<string, unknown>> { id: string; data: T; version: number; /** WS7: when and by whom the record was created and last changed, from the row (server-set; migration 0025) */ stamps?: RecStamps }
 /** A record's server stamps: ISO 8601 UTC instants; people by user id and display name (null: someone without an account, or "System"). */
 export interface RecStamps { createdAt: string; createdBy: string | null; createdByName: string | null; updatedAt: string; updatedBy: string | null; updatedByName: string | null; /** created before 0025: the creator was derived from the audit log, or is unknown */ backfilled: boolean }
@@ -394,7 +394,7 @@ export class PgWsStore implements WsStore {
           async audit(action, target, cat, system, extra) {
             const e = entry(actor, now, action, target, cat, system, { ...track.claim(action, target, extra), onBehalfOf: extra?.onBehalfOf });
             await q.query(auditSql, auditArgs(e));
-            done.push({ ...committedOf(e), target });
+            done.push({ ...committedOf(e, extra?.hook), target });
           },
           async request(a) {
             const r = await q.query<{ id: string }>(`insert into approvals (tenant_id, kind, title, subject_ref, payload, needs, approver_roles, forbid, requested_by, created_ms, expires_ms, domain)
@@ -479,7 +479,7 @@ export class MemoryWsStore implements WsStore {
     const snap = { rows: structuredClone([...st.rows]), counters: new Map(st.counters), requests: structuredClone(st.requests), team: team().map((r) => ({ r, status: r.status })), log: (this.store as unknown as { auditLog: AuditRow[] }).auditLog.length };
     const store = this.store;
     const person = async (id: string) => (await store.profileById(id))?.person ?? "";
-    const pending: AuditRow[] = []; const pending2: { userId: string; text: string; link: string | null }[] = [];
+    const pending: AuditRow[] = []; const hooks = new Map<AuditRow, HookFact>(); const pending2: { userId: string; text: string; link: string | null }[] = [];
     const track = new Tracker(); const by = isUuid(actor.id) ? actor.id : null; // as the database's stamp trigger (0025): the session's person
     const nameOf = async (id: string | null | undefined) => (id ? (await store.profileById(id))?.person ?? null : null);
     /** The company's audit log in the stand-in (MemoryStore), oldest first: numbered in order, with its own hashes. */
@@ -576,7 +576,7 @@ export class MemoryWsStore implements WsStore {
         r.deleted = now; r.version += 1; r.updated = Math.max(now, r.updated ?? r.created); r.updatedBy = by; track.write(kind, id, r.data, null);
       },
       async next(kind, start) { const k = `${actor.tenantId}\u0000${kind}`; const n = Math.max(st.counters.get(k) ?? 0, start) + 1; st.counters.set(k, n); return n; },
-      async audit(action, target, cat, system, extra) { pending.push(entry(actor, now, action, target, cat, system, { ...track.claim(action, target, extra), onBehalfOf: extra?.onBehalfOf })); },
+      async audit(action, target, cat, system, extra) { const e = entry(actor, now, action, target, cat, system, { ...track.claim(action, target, extra), onBehalfOf: extra?.onBehalfOf }); if (extra?.hook) hooks.set(e, extra.hook); pending.push(e); },
       async request(a) {
         const id = randomUUID();
         const row = { tenantId: actor.tenantId, forbidIds: a.forbid, id, kind: a.kind, title: a.title, subject: a.subject, payload: a.payload, needs: a.needs, approverRoles: a.approverRoles, forbid: a.forbid,
@@ -624,7 +624,7 @@ export class MemoryWsStore implements WsStore {
       const out = await holding({ owner: null, what: "a workspace unit of work (d.ws.tx)", tenantId: actor.tenantId, userId: actor.id }, () => work(versioned(opts.readOnly === true ? readOnlyTx(t) : t)));
       for (const e of pending) await store.audit(e);
       await store.insertNotices(noticeRows(pending2, now, actor.tenantId));
-      actor.committed?.push(...pending.map(committedOf));
+      actor.committed?.push(...pending.map((e) => committedOf(e, hooks.get(e))));
       return out;
     } catch (e) {
       st.rows = new Map(snap.rows); st.counters = snap.counters; st.requests = snap.requests; for (const x of snap.team) x.r.status = x.status;

@@ -183,7 +183,7 @@
     {
       "trigger": "A company event occurs (control failed, audit completed, risk updated, evidence updated, policy published, access revoked, issue created)",
       "recipients": "approved, active webhook endpoints subscribed to it",
-      "channel": "webhook (HTTPS POST signed with HMAC-SHA256; event, action and record ids only)"
+      "channel": "webhook (HTTPS POST signed with HMAC-SHA256; event, action and record ids only, never a name). One delivery per event and record. The first id is the record the event is about: the test or the control that failed (a failed test is followed by the controls it covers; an integration's check has its whole id, for example AT-1-okta-mfa), the engagement, the risk, the evidence, the policy, the access grant or the issue"
     },
     {
       "trigger": "A webhook delivery fails",

@@ -12,7 +12,9 @@ import type { AuditChanges } from "../types";
 
 export interface RecordRef { kind: string; id: string }
 /** The optional structured part of an audit entry. `record: null` says the entry is about no record (nothing is inferred). */
-export interface AuditExtra { record?: RecordRef | null; /** the delegator's user id, when the actor acted by delegation */ onBehalfOf?: string | null; changes?: AuditChanges }
+export interface AuditExtra { record?: RecordRef | null; /** the delegator's user id, when the actor acted by delegation */ onBehalfOf?: string | null; changes?: AuditChanges; /** What an outgoing webhook says of this change (server/ws/webhooks.ts), when the entry's text cannot; handed to the listeners after the commit, never stored */ hook?: HookFact }
+/** A webhook event and the ids of the records it is about (never a name). */
+export interface HookFact { event: string; records: string[] }
 
 interface Kind {
   /** The actions about this kind of record (longest matching prefix wins when two kinds match). */
