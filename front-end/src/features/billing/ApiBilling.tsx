@@ -154,9 +154,9 @@ function Invoices({ b, rows, lock }: { b: api.Billing; rows: api.Invoice[]; lock
   const cols: DTColumn<api.Invoice>[] = [
     { key: "id", header: "Invoice", nowrap: true, value: (i) => i.id, locked: true, render: (i) => <span className="strong num">{i.id}</span> },
     { key: "company", header: "Company", value: (i) => i.company, render: (i) => i.company },
-    { key: "period", header: "Period", value: (i) => i.from, render: (i) => <span className="num" style={{ color: "var(--muted)" }}>{i.from} to {i.to}</span> },
+    { key: "period", header: "Period", defaultHidden: true, value: (i) => i.from, render: (i) => <span className="num" style={{ color: "var(--muted)" }}>{i.from} to {i.to}</span> },
     { key: "issued", header: "Issued", value: (i) => i.issued, defaultHidden: true, render: (i) => <span className="num">{i.issued}</span> },
-    { key: "due", header: "Due", value: (i) => i.due, render: (i) => <span className="num">{i.due}</span> },
+    { key: "due", header: "Due", nowrap: true, value: (i) => i.due, render: (i) => <span className="num">{i.due}</span> },
     { key: "total", header: "Total", align: "end", value: (i) => i.total, render: (i) => <span className="num">{minorMoney(i.total, i.currency)}</span> },
     { key: "tax", header: "Tax", align: "end", value: (i) => i.tax, defaultHidden: true, render: (i) => <span className="num">{`${i.taxType} ${i.taxRate} %: ${minorMoney(i.tax, i.currency)}`}</span> },
     { key: "out", header: "Still due", align: "end", value: (i) => i.outstanding, render: (i) => <span className="num">{minorMoney(i.outstanding, i.currency)}</span> },
