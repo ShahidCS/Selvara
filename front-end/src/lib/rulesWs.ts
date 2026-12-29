@@ -280,6 +280,17 @@ export const controlsFailedText = (list: readonly { id: string; title: string }[
 export const controlsFailedAdminText = (list: readonly { id: string; title: string }[], owner: string): string =>
   list.length === 1 ? `Control ${list[0].id} ${list[0].title.slice(0, 80)} now fails, and its owner, ${owner}, is not an active member now. Open it to see which test failed.`
     : `${list.length} controls now fail, and their owner, ${owner}, is not an active member now: ${nameList(list.map((c) => c.id))}. Open each one to see which test failed.`;
+/* ---------- a control's last check goes (owner decision 2026-12-29) ---------- */
+/** Why a Pass lost its last check: how it went. The audit entry and the owner's notice say it. */
+export const LAST_CHECK = { unlinked: "its last check was unlinked", disconnected: "its last check was removed when its integration was disconnected", deactivated: "its last test was deactivated" } as const;
+/** What the dialogs that take a check off a control say beforehand. */
+export const LAST_CHECK_RULE = "A control that passes and is left with no other test falls to Needs evidence, unless accepted evidence that is still valid and that someone other than its owner accepted supports it. Its owner is told.";
+/** What an owner is told when a Pass of theirs falls to Needs evidence for that reason (one notice for all that fell together). */
+export const controlsUnbackedText = (list: readonly { id: string; title: string }[], why: string): string =>
+  `${list.length === 1 ? `Control ${list[0].id} ${list[0].title.slice(0, 80)}, which you own, moved from Pass to Needs evidence: ${why}` : `${list.length} controls you own moved from Pass to Needs evidence: ${nameList(list.map((c) => c.id))}. For each, ${why}`}. Link another check, or add evidence and have someone other than you accept it.`;
+/** What the company admins are told instead when that owner is not an active member. */
+export const controlsUnbackedAdminText = (list: readonly { id: string; title: string }[], owner: string, why: string): string =>
+  `${list.length === 1 ? `Control ${list[0].id} ${list[0].title.slice(0, 80)} moved from Pass to Needs evidence: ${why}. Its` : `${list.length} controls moved from Pass to Needs evidence: ${nameList(list.map((c) => c.id))}. For each, ${why}. Their`} owner, ${owner}, is not an active member now. Link another check, or have evidence added and accepted by someone other than its owner.`;
 /** The refusal of a Critical vendor gate request that nobody could approve. */
 /** The same for a tier change, a certificate waiver and a Critical vendor request, which an assessor may approve. */
 export const VENDOR_ASK_NOBODY = "Nobody could approve this: it needs an active admin or owner other than you who did not request or add this vendor. Resume or invite one first.";

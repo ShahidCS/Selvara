@@ -12,7 +12,7 @@ import { ER_ANSWERED_TEXT, ER_UNDER_REVIEW } from "@/lib/evidenceRequests";
 import { scoped, setShared, sharedSeen } from "@/services/audits";
 import { submitRequest, viewOf, type EvRequest } from "@/services/evidenceRequests";
 import { addAttachment, createEvidence, createVersion, findEvidence, reviewEvidence, updateEvidence } from "@/features/evidence/services/evidence";
-import { archiveControl, assignControlOwnerDemo, controlImpact, createControl, createTest, decideRestore, deleteControl, pendingRestore, requestRestore, runTest, setControlStatus } from "@/features/controls/services/controls";
+import { archiveControl, assignControlOwnerDemo, controlImpact, createControl, createTest, deactivateTest, decideRestore, deleteControl, pendingRestore, requestRestore, runTest, setControlStatus } from "@/features/controls/services/controls";
 import { ControlDetail } from "@/features/controls/ControlDetail";
 import { EvidenceDetail } from "@/features/evidence/EvidenceDetail";
 import { EvidenceRequestPage } from "@/features/work";
@@ -51,6 +51,21 @@ describe("demonstration: an auditor sees accepted evidence only (BP-013)", () =>
     as("admin2"); await reviewEvidence(ev, "Accepted", "", true); expect(a.shared.evidence).toContain(ev);
     expect(logged("audit.shared.added").at(-1)!.target).toBe(`AUD-06 ${a.name}: evidence ${ev} shared with the engagement when Casey Morgan accepted it for evidence request ER-950`);
     as("auditor"); expect(viewOf(x).submissions[0].files[0].name).toBe("signed.pdf"); DATA.evidenceRequests.shift();
+  });
+});
+
+describe("demonstration: a control's last test goes (owner decision 2026-12-29)", () => {
+  it("a Pass falls to Needs evidence and its owner is told, unless other independent evidence supports it", async () => {
+    for (const backed of [false, true]) {
+      as("admin"); const { id } = await createControl({ title: `Restores are tested ${backed}`, domain: "Operations", owner: "Owen Hart" }) as { id: string }; const c = DATA.controls.find((x) => x.id === id)!;
+      const { id: test } = await createTest({ name: "Restore test", control: id } as Parameters<typeof createTest>[0]) as { id: string }; DATA.tests.find((x) => x.id === test)!.result = "Pass"; c.status = "Pass";
+      if (backed) { const ev = await item([id]); as("admin2"); await reviewEvidence(ev, "Accepted", "", true); as("admin"); }
+      await deactivateTest(test); expect(c.status).toBe(backed ? "Pass" : "Needs evidence");
+      const told = demoNoticesFor("Owen Hart").filter((n) => n.text.includes(`Restores are tested ${backed}`) && n.text.includes("Needs evidence")).map((n) => n.text);
+      expect(told).toEqual(backed ? [] : [`Control ${id} Restores are tested false, which you own, moved from Pass to Needs evidence: its last test was deactivated. Link another check, or add evidence and have someone other than you accept it.`]);
+      DATA.controls.splice(DATA.controls.indexOf(c), 1);
+    }
+    expect(logged("control.status.changed").at(-1)!.actor).toBe("System");
   });
 });
 

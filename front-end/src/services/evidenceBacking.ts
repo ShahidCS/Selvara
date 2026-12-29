@@ -8,12 +8,14 @@ import { independentEvidence } from "@/lib/rulesWs";
 import { frozenReason } from "./audits";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
-export function backingLost(id: string, why: string) {
-  const c: any = DATA.controls.find((x) => x.id === id); if (!c || c.status !== "Pass" || testsForControl(id).length) return;
-  if (independentEvidence((DATA.evidence || []) as any[], id, (e) => !!e.review?.by && e.review.by === c.owner).length) return;
-  if (frozenReason("control", id)) { c.backingLost = why; wsLog("control.status.held", `${id}: Pass kept while its populations are frozen: ${why} and no other independent evidence supports it`, "Control"); return; }
+/** Returns whether the Pass fell. */
+export function backingLost(id: string, why: string): boolean {
+  const c: any = DATA.controls.find((x) => x.id === id); if (!c || c.status !== "Pass" || testsForControl(id).length) return false;
+  if (independentEvidence((DATA.evidence || []) as any[], id, (e) => !!e.review?.by && e.review.by === c.owner).length) return false;
+  if (frozenReason("control", id)) { c.backingLost = why; wsLog("control.status.held", `${id}: Pass kept while its populations are frozen: ${why} and no other independent evidence supports it`, "Control"); return false; }
   c.status = "Needs evidence";
-  wsLog("control.status.changed", `${id}: Pass → Needs evidence by System: ${why} and no other independent evidence supports it`, "Control");
+  wsLog("control.status.changed", `${id}: Pass → Needs evidence by System: ${why} and no other independent evidence supports it`, "Control", "System");
+  return true;
 }
 /** Called after the change. `controls`: the item's links before it; `counted`: whether it was accepted before it. */
 export function evidenceStoppedDemo(e: { id: string; controls?: string[] }, x: { why: string; counted: boolean; controls?: string[] }) {

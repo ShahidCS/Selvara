@@ -9,6 +9,7 @@ import { MemoryWsStore } from "@/server/ws/store";
 import { MemoryFileStore } from "@/server/ws/files";
 import type { Deps } from "@/server/types";
 import { totpAt } from "@/lib/totp";
+import { giveFile } from "./evidenceFixtures";
 
 /* Production programme, group 7 (Integrations: GitHub, AWS, Okta, Microsoft Entra ID, Google Workspace) through `handle`, against the in-memory
    stand-ins and a stand-in network that answers as each provider would (nothing leaves the test). Checked against the inventory in
@@ -299,6 +300,58 @@ describe("disconnecting takes checks off a control as unlinking does (BP-005)", 
     const c = await conn(t.jordan.cookie, id); expect([c.status, result(c, "gh-branch")]).toEqual(["Connected", "Fail"]); // nothing was removed
     for (let i = 0; i < 3; i++) await call("POST", `ws/audits/${a}/advance`, {}, t.jordan.cookie);
     expect((await cut(t.jordan.cookie)).status).toBe(200);
+  });
+});
+
+describe("a Pass that rested on its checks when the last one goes (owner decision 2026-12-29)", () => {
+  /** Two controls of Owen's on the 2FA check, which passes, and one of Casey's on it and on a manual test. */
+  async function set() {
+    const t = await team(); github(); const id = await connect(t, "github", { installationId: "777" });
+    const made = async (title: string, ownerId: string) => body<{ id: string }>(await call("POST", "ws/controls", { title, domain: "Operations", ownerId }, t.jordan.cookie)).id;
+    const one = await made("Accounts use two factors", t.owen.id), two = await made("Sign-in is protected", t.owen.id);
+    await call("POST", `ws/integrations/${id}/sync`, {}, t.jordan.cookie); const check = (await conn(t.jordan.cookie, id)).checks.find((x) => x.id.endsWith("gh-2fa"))!; expect(check.result).toBe("Pass");
+    const link = (controlId: string, on: boolean, cookie = t.jordan.cookie) => call("POST", `ws/integrations/checks/${check.id}/link`, { controlId, on, reason: "The check moved to another control" }, cookie);
+    for (const c of [one, two]) expect((await link(c, true)).status).toBe(200);
+    const status = async (c: string) => body<{ controls: { id: string; status: string }[] }>(await call("GET", "ws/data/controls", {}, t.jordan.cookie)).controls.find((x) => x.id === c)!.status;
+    const told = (u: string) => store.notices.filter((n) => n.userId === u && n.text.includes("Needs evidence")).map((n) => n.text);
+    const cut = () => call("POST", `ws/integrations/${id}/disconnect`, { reason: "We moved to another code host" }, t.jordan.cookie);
+    expect([await status(one), await status(two)]).toEqual(["Pass", "Pass"]); return { t, id, one, two, link, status, told, cut, made };
+  }
+  const evidenceFor = async (cookie: string, by: string, control: string) => { const ev = body<{ id: string }>(await call("POST", "ws/evidence", { name: "Sign-in settings export", type: "PDF", controls: [control] }, cookie)).id; giveFile(ws, ev); expect((await call("POST", `ws/evidence/${ev}/review`, { decision: "Accepted" }, by)).status).toBe(200); return ev; };
+  it("unlinking the last check: the Pass falls to Needs evidence and its owner is told; a check that stays keeps it", async () => {
+    const x = await set(); expect((await x.link(x.one, false)).status).toBe(200);
+    expect([await x.status(x.one), await x.status(x.two)]).toEqual(["Needs evidence", "Pass"]);
+    expect(x.told(x.t.owen.id)).toEqual([`Control ${x.one} Accounts use two factors, which you own, moved from Pass to Needs evidence: its last check was unlinked. Link another check, or add evidence and have someone other than you accept it.`]);
+    expect(log("control.status.changed").map((e) => [e.actor, e.target])).toEqual([["System", `${x.one}: Pass → Needs evidence by System: its last check was unlinked and no other unexpired independent evidence supports it`]]);
+  });
+  it("disconnecting: every Pass left without a check falls, in one notice to the owner", async () => {
+    const x = await set(); expect((await x.cut()).status).toBe(200);
+    expect([await x.status(x.one), await x.status(x.two)]).toEqual(["Needs evidence", "Needs evidence"]);
+    expect(x.told(x.t.owen.id)).toEqual([`2 controls you own moved from Pass to Needs evidence: ${x.one}, ${x.two}. For each, its last check was removed when its integration was disconnected. Link another check, or add evidence and have someone other than you accept it.`]);
+  });
+  it("other accepted independent evidence keeps the Pass, and nobody is told of a change", async () => {
+    const x = await set(); await evidenceFor(x.t.jordan.cookie, x.t.casey.cookie, x.one); expect((await x.cut()).status).toBe(200);
+    expect([await x.status(x.one), await x.status(x.two)]).toEqual(["Pass", "Needs evidence"]);
+    expect(x.told(x.t.owen.id)).toEqual([expect.stringContaining(`Control ${x.two} `)]);
+  });
+  it("evidence that the control's owner accepted does not keep it", async () => {
+    const x = await set(); await evidenceFor(x.t.jordan.cookie, x.t.owen.cookie, x.one); expect((await x.link(x.one, false)).status).toBe(200);
+    expect(await x.status(x.one)).toBe("Needs evidence");
+  });
+  it("a suspended owner reads nothing here, so the company admins are told instead", async () => {
+    const x = await set(); dir.memberships.find((m) => m.userId === x.t.owen.id)!.status = "Suspended"; expect((await x.link(x.one, false)).status).toBe(200);
+    expect(x.told(x.t.owen.id)).toEqual([]); expect(x.told(x.t.casey.id)).toEqual([`Control ${x.one} Accounts use two factors moved from Pass to Needs evidence: its last check was unlinked. Its owner, Owen Hart, is not an active member now. Link another check, or have evidence added and accepted by someone other than its owner.`]);
+  });
+  it("a control that fails keeps Fail; deactivating the last manual test follows the same rule", async () => {
+    const x = await set(); const c = await x.made("Backups are restored", x.t.owen.id);
+    const manual = body<{ id: string }>(await call("POST", "ws/tests", { name: "Restore test", control: c }, x.t.jordan.cookie)).id; const file = await evidenceFor(x.t.jordan.cookie, x.t.casey.cookie, x.two);
+    const rec = [...ws.rows.values()].find((r) => r.kind === "test" && r.id === manual)!; const ctl = [...ws.rows.values()].find((r) => r.kind === "control" && r.id === c)!; void file;
+    (rec.data as { result: string }).result = "Pass"; (ctl.data as { status: string }).status = "Pass";
+    expect((await call("POST", `ws/tests/${manual}/deactivate`, {}, x.t.jordan.cookie)).status).toBe(200);
+    expect(await x.status(c)).toBe("Needs evidence"); expect(x.told(x.t.owen.id)).toEqual([expect.stringContaining("its last test was deactivated")]);
+    const bad = await x.made("Repositories are protected", x.t.owen.id); const branch = (await conn(x.t.jordan.cookie, x.id)).checks.find((y) => y.id.endsWith("gh-branch"))!;
+    for (const on of [true, false]) await call("POST", `ws/integrations/checks/${branch.id}/link`, { controlId: bad, on, reason: "The repository left the scope" }, x.t.jordan.cookie);
+    expect(await x.status(bad)).toBe("Fail");
   });
 });
 

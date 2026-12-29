@@ -10,7 +10,7 @@ import {
   endOfLocalDay, CONTROL_STATUSES, EXCEPTION_TTL_H, FW_KINDS, FW_MAX_LINES, TEST_RESULTS, attestBlock, decideExceptionBlock, exceptionInputBlock, exceptionStateOf, fwAddBlock,
   fwAdminBlock, fwIdFor, fwNaBlock, independentEvidence, INTEGRATION_DEACTIVATE_BLOCK, INTEGRATION_RESULT_BLOCK, isIntegrationTest, isoDayOf, isTestFrequency, manageControlsBlock, nextDueOf, passEvidenceBlock, sampleBlock, TEST_ARCHIVED_BLOCK, TEST_EVIDENCE_BLOCK, TEST_SIGNOFF_SELF, evidenceExpired, requestExceptionBlock, runTestsBlock, setStatusBlock, statusFromTests, textBlock,
   controlTitleBlock,
-  CONTROL_ARCHIVE_REASON, CONTROL_DELETE_REASON, CONTROL_RESTORE, CONTROL_RESTORE_REASON, CONTROL_RESTORE_TTL_H, archiveControlBlock, archivedControlBlock, controlOwnerGainedText, controlOwnerLostText, controlUseText, controlsFailedAdminText, controlsFailedText,
+  CONTROL_ARCHIVE_REASON, CONTROL_DELETE_REASON, CONTROL_RESTORE, CONTROL_RESTORE_REASON, CONTROL_RESTORE_TTL_H, archiveControlBlock, archivedControlBlock, controlOwnerGainedText, controlOwnerLostText, controlUseText, controlsFailedAdminText, controlsFailedText, controlsUnbackedAdminText, controlsUnbackedText, LAST_CHECK,
   deleteControlBlock, frozenBlock, withFile, type ControlArchived, type ControlUse,
   recordTitleBlock,
 } from "@/lib/rulesWs";
@@ -99,12 +99,28 @@ export async function followTests(t: WsTx, ids: string[], ms: readonly Member[],
     }
   }
   // one notice an owner for everything that failed in this sync or result; a control that already failed is not told again
-  for (const [owner, list] of failed) {
-    const link = list.length === 1 ? controlPath(list[0].id) : "/ws/controls";
-    if (ms.some((m) => m.id === owner)) { await t.notify(owner, controlsFailedText(list), link); continue; }
-    // BP-028: a suspended owner reads nothing here, so the admins are told; the one acting too when there is no other
-    const admins = ms.filter((m) => m.role === "admin"); const others = admins.filter((m) => synced || m.id !== t.actor.id);
-    for (const m of others.length ? others : admins) await t.notify(m.id, controlsFailedAdminText(list, list[0].owner), link);
+  for (const [owner, list] of failed) await tellOwner(t, ms, owner, list, controlsFailedText(list), controlsFailedAdminText(list, list[0].owner), synced);
+}
+/** One notice to the owner of these controls. BP-028: a suspended owner reads nothing here, so the admins are told; the one acting too when
+ *  there is no other. */
+async function tellOwner(t: WsTx, ms: readonly Member[], owner: string, list: readonly Control[], text: string, adminText: string, synced = false) {
+  const link = list.length === 1 ? controlPath(list[0].id) : "/ws/controls";
+  if (ms.some((m) => m.id === owner)) return t.notify(owner, text, link);
+  const admins = ms.filter((m) => m.role === "admin"); const others = admins.filter((m) => synced || m.id !== t.actor.id);
+  for (const m of others.length ? others : admins) await t.notify(m.id, adminText, link);
+}
+/** Checks were taken off these controls (unlinked, their integration disconnected, or the test deactivated): each follows the tests it still
+ *  has. Owner decision 2026-12-29: a Pass with no test left falls to Needs evidence, unless other independent evidence supports it; its owner
+ *  is told, in one notice for all that fell. A control an engagement holds frozen is decided when that engagement completes. */
+export async function checksRemoved(t: WsTx, ids: readonly string[], ms: readonly Member[], how: keyof typeof LAST_CHECK) {
+  await followTests(t, [...ids], ms); const fell: Control[] = [];
+  for (const id of new Set(ids)) if (!(await testsOf(t, id)).length) { const c = await backingLost(t, id, LAST_CHECK[how]); if (c) fell.push(c); }
+  await tellUnbacked(t, ms, fell, LAST_CHECK[how]);
+}
+async function tellUnbacked(t: WsTx, ms: readonly Member[], fell: readonly Control[], why: string) {
+  for (const owner of new Set(fell.map((c) => c.ownerId))) {
+    const list = fell.filter((c) => c.ownerId === owner);
+    if (owner && owner !== t.actor.id) await tellOwner(t, ms, owner, list, controlsUnbackedText(list, why), controlsUnbackedAdminText(list, list[0].owner, why));
   }
 }
 const controlPath = (id: string) => `/ws/controls/${encodeURIComponent(id)}`;
@@ -133,19 +149,21 @@ export async function evidenceStopped(t: WsTx, e: Evidence, ms: readonly Member[
   }
   if (follow.size) await followTests(t, [...follow], ms);
 }
-/** A control without tests lost evidence: its Pass falls to Needs evidence unless other independent evidence supports it. */
-async function backingLost(t: WsTx, cid: string, why: string) {
-  const rec = await t.get<Control>("control", cid); if (!rec || rec.data.archived || rec.data.status !== "Pass") return;
+/** A control without tests lost evidence, or its last test: its Pass falls to Needs evidence unless other independent evidence supports it.
+ *  Returns the control when it fell. */
+async function backingLost(t: WsTx, cid: string, why: string): Promise<Control | null> {
+  const rec = await t.get<Control>("control", cid); if (!rec || rec.data.archived || rec.data.status !== "Pass") return null;
   const linked: Evidence[] = [];
   await t.scan<Evidence>("evidence", { controls: { contains: [cid] }, reviewStatus: "Accepted" }, (b) => { linked.push(...b.map((y) => y.data)); });
-  if (independentEvidence(linked, cid, (y) => y.review.byId === rec.data.ownerId, isoDayOf(t.now)).length) return;
+  if (independentEvidence(linked, cid, (y) => y.review.byId === rec.data.ownerId, isoDayOf(t.now)).length) return null;
   if (await frozenIn(t, "control", cid)) { // GAP-025: held as frozen, and decided when the engagement completes
     rec.data.backingLost = why; await t.update("control", cid, rec.data, rec.version);
     await t.audit("control.status.held", `${cid}: Pass kept while its populations are frozen: ${why} and no other unexpired independent evidence supports it`, "Control", true);
-    return;
+    return null;
   }
   const to: (typeof CONTROL_STATUSES)[number] = "Needs evidence"; rec.data.status = to; await t.update("control", cid, rec.data, rec.version);
   await t.audit("control.status.changed", `${cid}: Pass → ${to} by System: ${why} and no other unexpired independent evidence supports it`, "Control", true);
+  return rec.data;
 }
 /** BP-004, BP-007: an engagement completed, so the controls it held frozen take the status their tests and evidence give them now. */
 export async function controlsReleased(t: WsTx, ids: readonly string[], ms: readonly Member[]) {
@@ -153,7 +171,7 @@ export async function controlsReleased(t: WsTx, ids: readonly string[], ms: read
   for (const id of ids) {
     const c = await t.get<Control>("control", id); const why = c?.data.backingLost; if (!c || !why) continue;
     delete c.data.backingLost; await t.update("control", id, c.data, c.version);
-    if (!(await testsOf(t, id)).length) await backingLost(t, id, why);
+    if (!(await testsOf(t, id)).length) { const fell = await backingLost(t, id, why); if (fell) await tellUnbacked(t, ms, [fell], why); }
   }
 }
 /** Adds or removes a control on a requirement, on both sides: the framework's requirement map (readiness) and the control's mappings. */
@@ -694,7 +712,7 @@ export function assuranceRoutes(h: WsHelpers) {
         const owned = await ownedBy(); // without its tests, the owner would set the control's status alone
         if (owned.length) refuse(`Segregation of duties: you own ${owned.join(", ")}, which this test covers, so someone else must deactivate it.`);
         await t.remove("test", id, rec.version); await t.audit("test.deactivated", id);
-        await followTests(t, rec.data.controls, members); return ok(true);
+        await checksRemoved(t, rec.data.controls, members, "deactivated"); return ok(true);
       }
       return missing("Action");
     });

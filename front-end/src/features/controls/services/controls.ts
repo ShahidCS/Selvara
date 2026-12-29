@@ -18,7 +18,7 @@ import { backingLost } from "@/services/evidenceBacking";
 import { notifyDemo } from "@/lib/demoNotices";
 import { demoSuspended } from "@/lib/teamRoles";
 import { reqCtrl } from "@/lib/frameworks";
-import { archiveControlBlock, archivedControlBlock, CONTROL_ARCHIVE_REASON, CONTROL_DELETE_REASON, CONTROL_RESTORE, CONTROL_RESTORE_REASON, CONTROL_RESTORE_TTL_H, controlOwnerGainedText, controlOwnerLostText, controlsFailedAdminText, controlsFailedText, controlUseText, deleteControlBlock, withFile, type ControlUse, attestBlock, INTEGRATION_DEACTIVATE_BLOCK, isIntegrationTest, decideExceptionBlock, exceptionStateOf, independentEvidence, manageControlsBlock, passEvidenceBlock, requestExceptionBlock, runTestsBlock, setStatusBlock, statusFromTests, TEST_ARCHIVED_BLOCK, ticketBlock } from "@/lib/rulesWs";
+import { archiveControlBlock, archivedControlBlock, CONTROL_ARCHIVE_REASON, CONTROL_DELETE_REASON, CONTROL_RESTORE, CONTROL_RESTORE_REASON, CONTROL_RESTORE_TTL_H, controlOwnerGainedText, controlOwnerLostText, controlsFailedAdminText, controlsFailedText, controlsUnbackedAdminText, controlsUnbackedText, LAST_CHECK, controlUseText, deleteControlBlock, withFile, type ControlUse, attestBlock, INTEGRATION_DEACTIVATE_BLOCK, isIntegrationTest, decideExceptionBlock, exceptionStateOf, independentEvidence, manageControlsBlock, passEvidenceBlock, requestExceptionBlock, runTestsBlock, setStatusBlock, statusFromTests, TEST_ARCHIVED_BLOCK, ticketBlock } from "@/lib/rulesWs";
 import { API_ON } from "@/lib/rbac";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -66,12 +66,16 @@ export function sweepExceptions(): void {
 function followAll(list: any[]): void {
   const was = new Map(list.map((c) => [c, c.status])); list.forEach(followTests);
   const failed = list.filter((c) => c.status === "Fail" && was.get(c) !== "Fail" && c.owner && !iAm(c.owner));
-  for (const owner of new Set(failed.map((c) => String(c.owner)))) {
-    const mine = failed.filter((c) => c.owner === owner); const link = mine.length === 1 ? `/ws/controls/${encodeURIComponent(mine[0].id)}` : "/ws/controls";
-    if (!demoSuspended(owner)) { notifyDemo(owner, controlsFailedText(mine), link); continue; }
+  tellOwners(failed, controlsFailedText, controlsFailedAdminText);
+}
+/** One notice an owner for all of these controls of theirs. */
+function tellOwners(list: any[], text: (mine: any[]) => string, adminText: (mine: any[], owner: string) => string): void {
+  for (const owner of new Set(list.map((c) => String(c.owner)))) {
+    const mine = list.filter((c) => c.owner === owner); const link = mine.length === 1 ? `/ws/controls/${encodeURIComponent(mine[0].id)}` : "/ws/controls";
+    if (!demoSuspended(owner)) { notifyDemo(owner, text(mine), link); continue; }
     // BP-028, as the server: the admins are told while the owner is suspended; the one acting too when there is no other
     const admins = eligiblePeople("admin").map((p) => p.name).filter((p) => !demoSuspended(p)); const others = admins.filter((p) => !iAm(p));
-    for (const p of others.length ? others : admins) notifyDemo(p, controlsFailedAdminText(mine, owner), link);
+    for (const p of others.length ? others : admins) notifyDemo(p, adminText(mine, owner), link);
   }
 }
 function followTests(c: any): void {
@@ -170,7 +174,14 @@ export function runTest(id: string) {
   }, () => post<any>(`/tests/${encodeURIComponent(id)}/run`, {}));
 }
 export function deactivateTest(id: string) {
-  return viaApi(() => { guard(whyCannotManage(), isIntegrationTest(id) ? INTEGRATION_DEACTIVATE_BLOCK : null); DATA.tests = DATA.tests.filter((x) => x.id !== id); DATA.archivedTests = DATA.archivedTests.filter((x) => x.id !== id); return true; }, () => post<boolean>(`/tests/${encodeURIComponent(id)}/deactivate`, {}));
+  return viaApi(() => { guard(whyCannotManage(), isIntegrationTest(id) ? INTEGRATION_DEACTIVATE_BLOCK : null);
+    const covered = DATA.controls.filter((c) => testsForControl(c.id).some((x) => x.id === id));
+    DATA.tests = DATA.tests.filter((x) => x.id !== id); DATA.archivedTests = DATA.archivedTests.filter((x) => x.id !== id);
+    followAll(covered); // the tests that stay; with none left, a Pass needs other independent evidence (owner decision 2026-12-29, as the server's checksRemoved)
+    const fell = covered.filter((c) => backingLost(c.id, LAST_CHECK.deactivated) && c.owner && !iAm(c.owner));
+    tellOwners(fell, (mine) => controlsUnbackedText(mine, LAST_CHECK.deactivated), (mine, owner) => controlsUnbackedAdminText(mine, owner, LAST_CHECK.deactivated));
+    return true;
+  }, () => post<boolean>(`/tests/${encodeURIComponent(id)}/deactivate`, {}));
 }
 export function syncAllTests() {
   return viaApi(() => {

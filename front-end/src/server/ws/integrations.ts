@@ -24,7 +24,7 @@ import { CONTRACTOR_LEFT, type Contractor, type ContractorLeft } from "./people"
 import { budget, httpsNet, newKeyPair, ProviderError } from "../integrations/net";
 import { integrationEnv, PROVIDERS, providerOf, type Account, type Check, type Config, type IntegrationEnv, type SyncOut } from "../integrations/providers";
 import type { Deps } from "../types";
-import { controlsUsed, followTests, type Control, type Test } from "./assurance";
+import { checksRemoved, controlsUsed, followTests, type Control, type Test } from "./assurance";
 import { approvalsView, invalid, membersOf, missing, nameTakenIn, ok, refuse, str, sweepApprovals, txt, wsRoute, type Member, type WsHelpers } from "./common";
 import { pendingOf, registerFourEyes } from "./foureyes";
 import { assertNotFrozen, frozenIn } from "./audits";
@@ -320,7 +320,7 @@ export function integrationRoutes(h: WsHelpers) {
       delete x.sealedKey; Object.assign(x, { status: "Disconnected", disconnectedBy: c.actor.name, disconnectReason: reason, health: "Never synced" });
       await t.update("integration", rec.id, x, rec.version);
       await t.audit("integration.disconnected", `${x.label} (${x.id}): ${reason}; account data and automated tests removed`, "System");
-      await followTests(t, touched, ms);
+      await checksRemoved(t, touched, ms, "disconnected");
       return ok({ id: x.id, provider: x.provider });
     });
   });
@@ -359,7 +359,7 @@ export function integrationRoutes(h: WsHelpers) {
     if (!on) { refuse(unlinkCheckBlock(cr!.data.ownerId === c.actor.id, ctrl)); const bad = textBlock(reason, 10, UNLINK_CHECK_REASON); if (bad) invalid(bad); }
     tr!.data.controls = on ? [...tr!.data.controls, ctrl] : tr!.data.controls.filter((x) => x !== ctrl); await t.update("test", tr!.id, tr!.data, tr!.version);
     await t.audit(on ? "test.control.linked" : "test.control.unlinked", `${tr!.id} ${tr!.data.name} ↔ ${ctrl}${reason ? ` by ${c.actor.name}: ${reason}` : ""}`, "Control");
-    await followTests(t, [ctrl], ms);
+    if (on) await followTests(t, [ctrl], ms); else await checksRemoved(t, [ctrl], ms, "unlinked");
     return ok({ ok: true });
   }); });
   return {
