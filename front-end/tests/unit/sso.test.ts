@@ -347,7 +347,7 @@ describe("requiring single sign-on (SSO phase S3)", () => {
     expect(await live(sam)).toBe(true); // outside the verified domains
     expect(log("sso.sessions.ended").at(-1)!.target).toBe("2 session(s) not through single sign-on ended: single sign-on is now required");
     // the people whose session ended read why, once each; never the admin who decided it, and nobody whose session goes on
-    const why = outbox.filter((m) => /from now on/.test(m.subject)); expect(why.map((m) => m.to)).toEqual(["avery@acme-sso.example"]); expect(why[0].subject).toBe("Sign in to Acme Test Co with single sign-on from now on"); expect(why[0].text).not.toMatch(/Casey|Jordan/);
+    const why = outbox.filter((m) => /from now on/.test(m.subject)); expect(why.map((m) => m.to)).toEqual(["avery@acme-sso.example"]); expect(why[0].subject).toBe("Sign in to Acme Test Co with single sign-on from now on"); expect(why[0].text).not.toMatch(/Casey|Jordan|password/); // a session may have begun with a sign-in link
     // turned off, a password works again; turned on again, that session ends
     await call("POST", "ws/sso/connection/disable", { reason: "Identity provider outage drill" }, jordan.cookie);
     const again = await passwordSignIn("avery@acme-sso.example");
