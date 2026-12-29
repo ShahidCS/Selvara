@@ -201,7 +201,7 @@ Every entry is written to the company's (or, in the Admin Console, the platform'
 
 | Case | What happens |
 |---|---|
-| Owner leaves the company | When a person is removed from a company, their session there ends at the next request ('Access removed'); with no other active company, sign-in answers that they are not a member of any company. The account, password and factors remain until the platform erases it. |
+| Owner leaves the company | When a person is removed from a company, their session there ends at the next request ('Access removed'); with no other active company, sign-in answers that they are not a member of any company. When their company is suspended or closing, a correct password is answered with "Access to this company's workspace is paused. Contact Selvara support.", never why; a wrong password gets the same answer as ever. The account, password and factors remain until the platform erases it. |
 | Role downgraded mid-workflow | The role is read from the membership on every request, and the idle limit follows it (15 minutes for admins and platform staff, 30 for other roles). |
 | Record reassigned | Not applicable. |
 | Plan limit reached | Not tied to a plan: at most 2 authenticator apps, 10 recovery codes, 3 reset requests per hour per address and per account, 5 wrong codes per attempt, lockout by the strictest preset of the person's companies (Strict for platform staff). |

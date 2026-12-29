@@ -16,7 +16,7 @@ import { ApproverReasons, ReasonGiven } from "./requestReasons";
 export const apiMessage = (e: unknown, fallback: string) => ((e instanceof ApiError && e.status > 0 && e.status < 500) || e instanceof SodError ? (e as Error).message : fallback);
 export const utcMin = (ms: number) => new Date(ms).toISOString().slice(0, 16).replace("T", " ") + " UTC";
 
-type Decide = (id: string, decision: "approve" | "reject" | "withdraw", reason?: string) => Promise<unknown>;
+type Decide = (id: string, decision: "approve" | "reject" | "withdraw", reason?: string, kind?: string) => Promise<unknown>;
 
 /** Invitation links go only by email (never to the inviter's browser). Says why one was not sent, so the admin can try again later. */
 export function notSentText(email: string, mail?: string) {
@@ -31,7 +31,7 @@ export function RequestsTable({ id, load, decide, note, exportAs }: { id: string
   const v = useData(); const L = useLayer();
   const [rows, setRows] = useState<ApprovalItem[] | null>(null); const [err, setErr] = useState("");
   useEffect(() => { let on = true; load().then((x) => { if (on) { setRows(x); setErr(""); } }, (e) => { if (on) setErr(apiMessage(e, "Could not load the requests")); }); return () => { on = false; }; }, [v, load]);
-  const withdraw = async (a: ApprovalItem) => { try { await decide(a.id, "withdraw"); bumpData(); L.toast("Request withdrawn"); } catch (x) { L.toast(apiMessage(x, "Could not withdraw the request"), false); } };
+  const withdraw = async (a: ApprovalItem) => { try { await decide(a.id, "withdraw", "", a.kind); bumpData(); L.toast("Request withdrawn"); } catch (x) { L.toast(apiMessage(x, "Could not withdraw the request"), false); } };
   const chip = (s: ApprovalItem["status"]) => (s === "Pending" ? <Chip cls="warn" icon="clock">Pending</Chip> : <StatusChip s={s} />);
   const open = (a: ApprovalItem, d: "approve" | "reject") => L.openModal(d === "approve" ? "Approve request" : "Reject request", (close) => <DecideRequest a={a} decision={d} decide={decide} close={close} />);
   const cols: DTColumn<ApprovalItem>[] = [

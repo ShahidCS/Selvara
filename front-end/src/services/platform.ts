@@ -43,7 +43,12 @@ export interface AssistedRequest { id: string; ref: string; company: string; kin
   detail: { email?: string; role?: string; name?: string; from?: string; to?: string; toName?: string; key?: string }; block: string | null }
 export const listAssisted = () => apiFetch<AssistedRequest[]>("/admin/assisted-requests");
 export const decideAssisted = (id: string, decision: "approve" | "reject", reason: string) => post<{ status: string }>(`/admin/assisted-requests/${encodeURIComponent(id)}/${decision}`, { reason });
-export const decidePlatformRequest = (id: string, decision: "approve" | "reject" | "withdraw", reason = "") => post<{ status: string }>(`/admin/approvals/${encodeURIComponent(id)}/${decision}`, { reason });
+/** Requests whose requester withdraws them without an elevation, as they asked for them (Platform Support too): each has a staff route of its own. */
+const WITHDRAW: Record<string, string> = { "mfa-reset-admin": "/admin/mfa/requests", "password-recovery-admin": "/admin/mfa/requests", "platform-audit-export": "/admin/audit/export-requests" };
+export const decidePlatformRequest = (id: string, decision: "approve" | "reject" | "withdraw", reason = "", kind = "") => {
+  const own = decision === "withdraw" ? WITHDRAW[kind] : undefined;
+  return own ? post<{ status: string }>(`${own}/${encodeURIComponent(id)}/withdraw`, {}) : post<{ status: string }>(`/admin/approvals/${encodeURIComponent(id)}/${decision}`, { reason });
+};
 /** GAP-080: an MFA reset's requester withdraws it through the staff route, which needs no elevation (Platform Support may withdraw its own);
  *  approving and rejecting stay on the elevated decision route. */
 export const decideMfaRequest = (id: string, decision: "approve" | "reject" | "withdraw", reason = "") =>

@@ -1177,7 +1177,7 @@
           "what": "MFA reset and password recovery: the requester, no elevation"
         },
         {
-          "file": "front-end/src/server/adminlog.ts",
+          "file": "front-end/src/server/admin.ts",
           "find": "const exportWithdraw = staff(async (d, r, c) => {",
           "what": "log export: the requester, no elevation"
         },

@@ -33,7 +33,7 @@ export function ApiCustomers({ param }: { param?: string | null }) {
         <div className="c-body scroll">
           {view === "companies" ? <Companies s={s} /> : view === "assisted" ? <Assisted s={s} /> : view === "closures" ? <Closures s={s} /> : view === "support" ? <ApiSupportSessions /> : view === "questions" ? <SupportQuestions /> : (
             <RequestsTable id="platform-requests-api" load={svc.listPlatformRequests} decide={svc.decidePlatformRequest}
-              note="Creating, suspending, reactivating or closing a company, cancelling a closure, and inviting a new first admin need a second platform super admin, each in an elevated session. Nobody approves their own request. A request expires after 24 hours." />
+              note="Creating, suspending, reactivating or closing a company, cancelling a closure, and inviting a new first admin need a second platform super admin, each in an elevated session. Nobody approves their own request. You may withdraw your own; an MFA reset, a password recovery or a log export needs no elevation for that. A request expires after 24 hours." />
           )}
         </div>
       </div>
