@@ -59,7 +59,8 @@ export const STANDARD_TERMS: { term: string; val: string }[] = demo(seed.STANDAR
 /** "On demand" was missing from the source list although the form branch and the seeded "Audit evidence pack" use it (made reachable). */
 export const REPORT_FREQ: string[] = [...clone(seed.REPORT_FREQ), ...(seed.REPORT_FREQ.includes("On demand") ? [] : ["On demand"])];
 /** `held` (GAP-092): recipients no longer inside the company's verified domains; a held schedule is never sent. */
-export interface SchedPack { id?: string; name: string; freq: string; detail: string; recip: string; next: string; external?: boolean; approvedBy?: string; approvalId?: string; held?: string[] }
+export interface SchedPack { id?: string; name: string; freq: string; detail: string; recip: string; next: string; external?: boolean; approvedBy?: string; approvalId?: string; held?: string[];
+  /** who set it up: it delivers with their rights as they are at the time (lib/reportPacks.ts scheduleHold; `byRole`: the demonstration) */ by?: string; byRole?: string; /** production: why it is held now, from the server */ heldFor?: string }
 export const SCHED_PACKS: SchedPack[] = (process.env.NEXT_PUBLIC_API_MODE || "mock") === "http" ? [] : clone(seed.SCHED_PACKS); // production: from the server
 /** GAP-092: the company's verified email domains (a Company Admin asked, a different one approved). The demonstration starts with its own. */
 export interface CompanyDomain { domain: string; requestedBy: string; approvedBy: string; approvalId?: string; at?: number }

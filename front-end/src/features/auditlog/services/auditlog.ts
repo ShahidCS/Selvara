@@ -10,6 +10,7 @@ import { demoExportGate } from "@/services/exports";
 import { STEP_UP_AUDITLOG } from "@/lib/exportDatasets";
 import { appStore, bumpData } from "@/lib/store";
 import { API_ON, modAllowed } from "@/lib/rbac";
+import { baseRole } from "@/lib/sod";
 import { g4Meta, wsPost } from "@/services/ws";
 import { safeFileName } from "@/lib/security";
 import { ApiError, viaApi } from "@/services/http";
@@ -22,7 +23,10 @@ export const AUDIT_CATS = ["All", "RoPA", "Control", "Access", "Policy", "Vendor
 export const DEMO_HASH_NOTE = "Demo seal: 32-bit FNV-1a chaining, which shows tamper evidence but is NOT a cryptographic guarantee. A real system needs server-side append-only storage with HMAC or signatures.";
 /** UI gate = module access (deny by default). Re-checked in every mutation below; the server must enforce it too. */
 export const canAuditLog = (roleId: string) => modAllowed(roleId, "ws", "auditlog");
-const guard = () => { if (!canAuditLog(appStore.get().role)) throw new ApiError(403, "Forbidden"); };
+/** Verifying, exporting, packaging and the RoPA register: a Company Admin's. Anyone else who opens the log (the Internal Auditor duty) reads it. */
+export const canManageAuditLog = (roleId: string) => canAuditLog(roleId) && baseRole(roleId) === "admin";
+export const AUDIT_READ_ONLY = "You read the audit log as an Internal Auditor. A Company Admin verifies the chain, exports the log and keeps the RoPA register. The reasons for suspensions are withheld.";
+const guard = () => { if (!canManageAuditLog(appStore.get().role)) throw new ApiError(403, "Forbidden"); };
 /** Production: a file the server built (and recorded in the company's log), saved in the browser. */
 const fetchFile = async (path: string, body: unknown) => { const f = await wsPost<{ fileName: string; type?: string; content: string }>(path, body); downloadText(safeFileName(f.fileName), f.content, f.type); return f; };
 

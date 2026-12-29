@@ -366,7 +366,7 @@ describe("reports", () => {
     expect(row("A.7.4")).toMatch(/,No,No offices: the company is fully remote \(marked not applicable by Jordan Avery on \d{4}-\d\d-\d\d.*\),,Not applicable,,$/);
     expect(row("A.6.1")).toMatch(new RegExp(`,Yes,No exclusion recorded,${c} \\([^)]+\\),[^,]+,Owen Hart,$`));
     expect(row("A.8.1")).toMatch(/,Yes,No exclusion recorded,,Not assessed,,No control and no exclusion recorded$/);
-    expect(store.auditLog.filter((x) => x.action === "report.generated").at(-1)).toMatchObject({ target: SOA.name, actor: "Owen Hart" });
+    expect(store.auditLog.filter((x) => x.action === "report.generated").at(-1)).toMatchObject({ target: `${SOA.name}: 123 rows; data: Frameworks and Controls`, actor: "Owen Hart" });
   });
   it("generates real packs, schedules internal recipients at once and external ones after a different admin", async () => {
     const { jordan, casey, owen, ana } = await team();
@@ -431,7 +431,9 @@ describe("my work and overview", () => {
     expect((await call("POST", "ws/vendor-requests", { name: "Northstar Analytics", reason: "Marketing attribution", crit: "Critical" }, priya.cookie)).body).toEqual({ id: "VR-01" });
     expect((await call("POST", "ws/vendor-requests", { name: "northstar analytics", reason: "Again" }, ana.cookie)).status).toBe(400);
     expect((await call("POST", "ws/overview/board-pack", {}, aud.cookie)).status).toBe(403); // GAP-001: an auditor's Overview offers no pack
-    expect((await call("POST", "ws/overview/board-pack", {}, priya.cookie)).status).toBe(204);
+    // a Member may export none of the pack's areas: totals only, each with its reason
+    const bp = await call("POST", "ws/overview/board-pack", {}, priya.cookie);
+    expect([bp.status, bp.body]).toEqual([200, { risks: null, issues: null, audits: null, left: ["risk", "issues", "audits"].map((mod) => ({ mod, why: "Your role does not open this module" })) }]);
     expect(log("overview.boardpack.exported")[0].cat).toBe("System");
     // the employee's figures carry no N/A reasons, names or custom requirement text
     await call("POST", "ws/frameworks/iso27001/scope", { on: true }, jordan.cookie);

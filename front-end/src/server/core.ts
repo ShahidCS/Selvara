@@ -75,7 +75,8 @@ export const RESPONSE_HEADERS = new Set(["clear-site-data", "retry-after"]);
  *  phase 2b: an export is never cut short any more, so phase 3c-1c's x-export-truncated and x-export-row-limit are gone.) */
 export const FILE_RESPONSE_HEADERS = new Set(["content-type", "content-length", "content-disposition", "content-security-policy", "x-content-type-options", "cache-control", "cross-origin-resource-policy", "x-selvara-download-ref"]); // phase 3b: a protected download's reference
 /** The only routes that answer with a file's bytes (server/files/serve.ts); any other route returning bytes is an error. */
-export const BYTES_ROUTES = new Set(["GET files/:surface/:record/:file/:as", "GET trust-public/:ref/files/:id/:as", "GET vendor-portal/files/:q/:as", /* WS3: a server-built export (ws/exports.ts) */ "POST ws/exports/:dataset"]);
+export const BYTES_ROUTES = new Set(["GET files/:surface/:record/:file/:as", "GET trust-public/:ref/files/:id/:as", "GET vendor-portal/files/:q/:as", /* WS3: a server-built export (ws/exports.ts) */ "POST ws/exports/:dataset",
+  /* reports and documents whose export a company admin allowed once (ws/packs.ts packDone); every other answer of theirs is a guarded JSON body */ "POST ws/reports/generate", "POST ws/overview/board-pack", "POST ws/audits/:id/report", "POST ws/exports"]);
 /** Paging phase 2: the query string's parameters (each name with its values, in order), from the URL itself: never the catch-all path. All
  *  of them (none is dropped: the URL's own size limit bounds them); the dataset query route (server/ws/query.ts) refuses too many, unknown
  *  names and repeated ones. */

@@ -241,7 +241,7 @@
     },
     {
       "event": "controls.soa.exported / controls.matrix.exported / control.workpaper.exported",
-      "when": "An export built in the browser is recorded (controls.soa.exported is the Control list; the action keeps its earlier name)",
+      "when": "A document is generated, with its rows and data areas (controls.soa.exported is the Control list; the action keeps its earlier name)",
       "fields": "actor, time, target computed by the server (control count or control id), IP <IP>"
     },
     {
@@ -654,10 +654,10 @@
         "billing": "N"
       },
       "notes": {
-        "admin": "Export in the table toolbar: the server builds the file from the list (filters applied), audited data.exported. The Control list, the cross-framework matrix and a control's workpaper (built in the browser, recorded first) use the same Controls export permission. Phase 3c-1: the Tests table and the cross-framework matrix have the toolbar Export too (the test's evidence items, employees' accounts, are never in the file).",
+        "admin": "Export in the table toolbar: the server builds the file from the list (filters applied), audited data.exported. The Control list, the cross-framework matrix and a control's workpaper are built by the server after the same checks as an export of Controls: the permission, the company's confirmation, secret-looking values; the entry has the rows and the data. Phase 3c-1: the Tests table and the cross-framework matrix have the toolbar Export too (the test's evidence items, employees' accounts, are never in the file).",
         "owner": "As Company Admin (default; a company admin may remove it at once).",
         "analyst": "Not by default: a company admin may add the role (a second company admin approves; Team & Rules › Export permissions).",
-        "auditor": "Only within a live engagement, and only what the list shows them (shared with that engagement). The Control list, matrix and workpaper records count or name only the controls shared with them; a workpaper for any other control answers as a missing one (GAP-008)."
+        "auditor": "Only within a live engagement, and only what the list shows them (shared with that engagement). The Control list, matrix and workpaper hold only the controls shared with them; a workpaper for any other control answers as a missing one (GAP-008)."
       },
       "sources": [
         {
@@ -712,13 +712,13 @@
         },
         {
           "file": "front-end/src/server/ws/routes.ts",
-          "find": "\"controls.soa.exported\": \"controls\", \"controls.matrix.exported\": \"controls\", \"control.workpaper.exported\": \"controls\"",
-          "what": "export kinds recorded for any role that may open Controls"
+          "find": "const document = wsRoute(h, null, async (d, r, c) => {",
+          "what": "the Control list, matrix and workpaper, built from the server's records within the person's scope"
         },
         {
           "file": "front-end/src/server/ws/routes.ts",
-          "find": "{ const gate = await exportGate(d, r, c, mod, null); if (gate) return gate; }",
-          "what": "the controls documents pass the Controls export permission"
+          "find": "const pass = await packCheck(d, r, c, pack); if (\"refused\" in pass) return pass.refused;",
+          "what": "the documents pass the Controls export permission and the company's confirmation"
         },
         {
           "file": "front-end/src/lib/exportDatasets.ts",
@@ -1494,7 +1494,7 @@
         },
         {
           "file": "front-end/src/server/ws/assurance.ts",
-          "find": "export async function controlCountFor(t: WsTx)",
+          "find": "export async function documentControls(t: WsTx)",
           "what": "the documents count the shared controls for an auditor"
         }
       ],

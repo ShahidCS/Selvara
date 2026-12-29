@@ -15,7 +15,8 @@ import {
   type ExportFlag, type FlagBlocks, type FlagLocation,
 } from "@/lib/exportFlags";
 import { EXPORT_UNBLOCK_KIND, EXPORT_WIDEN_TTL_H } from "@/lib/exportPolicy";
-import { exportDataset, filterText, type ExportDataset, type ExportFilter } from "@/lib/exportDatasets";
+import { exportDataset, filterText, type ExportFilter } from "@/lib/exportDatasets";
+import { packPage } from "@/lib/reportPacks";
 import { secretKindOf } from "@/lib/secretPatterns";
 import { reasonBlock } from "@/lib/rules";
 import type { Res } from "../core";
@@ -56,9 +57,9 @@ export async function flagAdmins(d: Deps, me: Actor) {
   return (await membersOf(d, me)).filter((m) => m.role === "admin" && m.id !== me.id);
 }
 
-/** An export that holds secret-looking values: refused at once by a block (a Blocked record), run under a live "Allow once" (the flag
+/** An export (a table's, or a report's: packs.ts) that holds secret-looking values: refused at once by a block (a Blocked record), run under a live "Allow once" (the flag
  *  becomes Used), or refused and sent for review (a Pending record). Admins are told in the first and last case. Never stores a value. */
-export async function flagCheck(t: WsTx, me: Actor, ds: ExportDataset, filter: ExportFilter, filterKey: string, found: { count: number; locations: FlagLocation[] }, admins: { id: string; name: string }[]): Promise<{ refused: Res } | { used: ExportFlag }> {
+export async function flagCheck(t: WsTx, me: Actor, ds: { id: string; label: string }, filter: ExportFilter, filterKey: string, found: { count: number; locations: FlagLocation[] }, admins: { id: string; name: string }[]): Promise<{ refused: Res } | { used: ExportFlag }> {
   await sweepFlags(t);
   const blocked = blockedFor(await flagBlocksOf(t), me.id);
   if (!blocked) { // a block always wins over an allowance (deny by default)
@@ -154,7 +155,7 @@ export function exportFlagRoutes(h: WsHelpers) {
         : decision === "refuse" ? `${me.name} refused your ${f.datasetLabel} export (${f.id}): it held secret-looking values. Remove them from the records, then export again.`
         : decision === "block-person" ? `${me.name} refused your ${f.datasetLabel} export (${f.id}) and blocked your exports that hold secret-looking values: such exports are now refused at once. Your other exports still work.`
         : `${me.name} refused your ${f.datasetLabel} export (${f.id}) and blocked exports with secret-looking values for the whole company: such exports are now refused at once.`;
-      await t.notify(f.requesterId, tell, exportPage(exportDataset(f.dataset)?.module ?? "work"));
+      await t.notify(f.requesterId, tell, packPage(f.dataset) ?? exportPage(exportDataset(f.dataset)?.module ?? "work"));
       return ok({ id: f.id, status: next.status, ...(next.allowedUntil ? { allowedUntil: next.allowedUntil } : {}) });
     });
   });

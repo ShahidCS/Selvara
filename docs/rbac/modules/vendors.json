@@ -423,7 +423,7 @@
         },
         {
           "file": "front-end/src/server/ws/insight.ts",
-          "find": "if (!modAllowed(role, \"vendors\")) out.vendors",
+          "find": "if (!readsModule(me, \"vendors\")) out.vendors",
           "what": "other roles get figures without names on the Overview"
         }
       ]

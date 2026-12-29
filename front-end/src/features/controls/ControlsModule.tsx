@@ -2,7 +2,6 @@ import { DATA, FW_ID, FW_SHORT, mappedFws } from "@/lib/data";
 import { bumpData, useApp, useData, useModState } from "@/lib/store";
 import { uiMessage } from "@/lib/grcSod";
 import { wsLog } from "@/lib/audit";
-import { downloadText } from "@/lib/format";
 import { useGo, useRoute } from "@/lib/route";
 import { Chip, DataTable, Icon, IconAction, Page, RelTime, StatusChip, type DTColumn, Person } from "@/components/ui";
 import { useLayer } from "@/components/shell/LayerProvider";
@@ -15,7 +14,7 @@ import { MappingMatrix, matrixCols } from "./MappingViews";
 import { TestDetail } from "./TestDetail";
 import { ControlFormPage, ExceptionFormPage, TestFormPage } from "./ControlForms";
 import { scoped, scopedTests } from "@/services/audits";
-import { useTableExport } from "@/components/kit/TableExport";
+import { saveDocument, useTableExport } from "@/components/kit/TableExport";
 import { demoPeople, openBulkAssign } from "@/components/kit/BulkAssign";
 import { runBulk } from "@/services/bulk";
 import { openRequestEvidenceBulk } from "@/components/kit/EvidenceRequestForm";
@@ -74,20 +73,8 @@ function ControlsList() {
     </div>
   );
 
-  const controlList = async () => {
-    try {
-      downloadText("control-list.csv", await svc.exportControlList());
-      wsLog("controls.soa.exported", controls.length + " controls", "Control");
-      L.toast("Control list exported");
-    } catch (e) { L.toast(uiMessage(e), false); }
-  };
-  const matrixExport = async () => {
-    try {
-      downloadText("cross-framework-matrix.csv", await svc.exportMatrix(matrixCols(controls, mxSel)));
-      wsLog("controls.matrix.exported", controls.length + " controls", "Control");
-      L.toast("Matrix exported");
-    } catch (e) { L.toast(uiMessage(e), false); }
-  };
+  const controlList = () => saveDocument(L, "controls.soa.exported", (token) => svc.exportControlList(token), "Control list exported");
+  const matrixExport = () => saveDocument(L, "controls.matrix.exported", (token) => svc.exportMatrix(matrixCols(controls, mxSel), token), "Matrix exported");
   const syncAll = async () => {
     try {
       await svc.syncAllTests();

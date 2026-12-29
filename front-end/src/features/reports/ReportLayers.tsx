@@ -3,7 +3,6 @@ import { useRef, useState } from "react";
 import { LayerFoot } from "@/hooks/useLayer";
 import type { LayerApi } from "@/components/shell/LayerProvider";
 import { DATA } from "@/lib/data";
-import { wsLog } from "@/lib/audit";
 import { bumpData } from "@/lib/store";
 import { clampText } from "@/lib/security";
 import { REPORT_FREQ, SCHED_PACKS } from "@/lib/trustData";
@@ -11,31 +10,38 @@ import { API_ON } from "@/lib/rbac";
 import { companyDomainBlock, normalDomain, recipientsBlock } from "@/lib/rulesWs";
 import * as svc from "@/features/reports/services/reports";
 import { attempt } from "@/components/kit/sodKit";
+import { runPack } from "@/components/kit/TableExport";
+import { packOf } from "@/lib/reportPacks";
 
 
 /* ---- schedule a report (source reportSchedule / reportDoSchedule) ---- */
-export function ScheduleForm({ L, initial }: { L: LayerApi; /** Preselects this stored report. */ initial?: string }) {
+interface ScheduleDraft { freq: string; day: string; custom: string; recip: string; reason: string }
+export function ScheduleForm({ L, initial, draft }: { L: LayerApi; /** Preselects this stored report. */ initial?: string; /** What was typed before the confirmation took the form's place. */ draft?: ScheduleDraft }) {
   const [name, setName] = useState(initial && DATA.reports.some((r) => r.name === initial) ? initial : DATA.reports[0]?.name ?? "");
-  const [freq, setFreq] = useState("Monthly");
-  const [day, setDay] = useState(""); const [custom, setCustom] = useState(""); const [recip, setRecip] = useState(""); const [reason, setReason] = useState("");
+  const [freq, setFreq] = useState(draft?.freq ?? "Monthly");
+  const [day, setDay] = useState(draft?.day ?? ""); const [custom, setCustom] = useState(draft?.custom ?? ""); const [recip, setRecip] = useState(draft?.recip ?? ""); const [reason, setReason] = useState(draft?.reason ?? "");
   const [recipErr, setRecipErr] = useState(""); const recipRef = useRef<HTMLInputElement>(null);
   const ext = svc.externalRecipients(recip);
   const replacesExternal = API_ON && !!SCHED_PACKS.find((p) => p.name === name)?.external && !ext.length;
+  const block = svc.reportBlock(name);
   const submit = () => attempt(L, async () => {
     // enum checks: pack must be a stored report, frequency one of REPORT_FREQ
-    if (!DATA.reports.some((r) => r.name === name) || !REPORT_FREQ.includes(freq)) return;
+    const pack = packOf(name); if (!pack || !DATA.reports.some((r) => r.name === name) || !REPORT_FREQ.includes(freq)) return;
     const noRecip = recipientsBlock(recip); if (noRecip) { setRecipErr(noRecip); recipRef.current?.focus(); return; } // the service checks it again
     const detail = freq === "Custom" ? clampText(custom, 120) : freq === "On demand" ? "" : clampText(day, 120);
     const rec = { name, freq, detail, recip: clampText(recip, 300), next: freq === "On demand" ? "—" : "Scheduled" };
-    const out = await svc.saveSchedule(rec, reason);
-    if (out.pending) { wsLog("report.schedule_requested", name + " · " + freq + " (external: " + svc.externalRecipients(rec.recip).join(", ") + ")", "System"); L.closeLayer(); L.toast("External distribution needs approval from a different admin"); bumpData(); return; }
-    wsLog("report.scheduled", name + " · " + freq + (detail ? " (" + detail + ")" : ""), "System");
+    // the confirmation takes the form's place: cancelled, or refused after it, the form comes back as it was
+    const again = () => L.openModal("Schedule a report", <ScheduleForm L={L} initial={name} draft={{ freq, day, custom, recip, reason }} />); let confirmed = false;
+    const out = await runPack(L, pack, (token) => { confirmed = !!token; return svc.saveSchedule(rec, reason, token); }).catch((e) => { if (confirmed) again(); throw e; });
+    if (!out) { again(); return; }
+    if (out.pending) { L.closeLayer(); L.toast("External distribution needs approval from a different admin"); bumpData(); return; }
     L.closeLayer(); L.toast("Report schedule saved"); bumpData();
   });
   return (
     <>
       <div>
-        <div className="field"><label htmlFor="rs-name">Report pack</label><SelectList className="select" id="rs-name" value={name} onChange={(e) => setName(e.target.value)}>{DATA.reports.map((r) => <option key={r.name}>{r.name}</option>)}</SelectList></div>
+        <div className="field"><label htmlFor="rs-name">Report pack</label><SelectList className="select" id="rs-name" aria-describedby={block ? "rs-name-err" : undefined} value={name} onChange={(e) => setName(e.target.value)}>{DATA.reports.map((r) => <option key={r.name}>{r.name}</option>)}</SelectList></div>
+        {block ? <FormMessage id="rs-name-err">{block}</FormMessage> : null}
         <div className="grid2" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
           <div className="field"><label htmlFor="rs-freq">Frequency</label><SelectList className="select" id="rs-freq" value={freq} onChange={(e) => setFreq(e.target.value)}>{REPORT_FREQ.map((f) => <option key={f}>{f}</option>)}</SelectList></div>
           {/* one field for when it is sent: "Send on" for a fixed frequency, "Custom schedule" for Custom, none for On demand */}
@@ -50,7 +56,7 @@ export function ScheduleForm({ L, initial }: { L: LayerApi; /** Preselects this 
         {replacesExternal ? <div className="field"><label htmlFor="rs-reason">Reason for replacing the external distribution (at least 10 characters)</label><input className="input" id="rs-reason" maxLength={300} value={reason} onChange={(e) => setReason(e.target.value)} /></div> : null}
         {API_ON ? <p className="field help">Email delivery starts once your administrator sets up email; until then generate packs here and share them yourself.</p> : null}
       </div>
-      <LayerFoot><button className="btn btn-secondary" onClick={() => L.closeLayer()}>Cancel</button><button className="btn btn-primary" onClick={submit}>Save schedule</button></LayerFoot>
+      <LayerFoot><button className="btn btn-secondary" onClick={() => L.closeLayer()}>Cancel</button><button className="btn btn-primary" disabled={!!block} title={block ?? undefined} onClick={submit}>Save schedule</button></LayerFoot>
     </>
   );
 }

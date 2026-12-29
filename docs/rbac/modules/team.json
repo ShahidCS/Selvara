@@ -1576,7 +1576,7 @@
         "billing": "N"
       },
       "notes": {
-        "admin": "Removing a role applies at once (export.permission.narrowed); adding one is a request a different company admin approves (export.permission.widened); the requester never approves; company admins always keep it."
+        "admin": "Removing a role applies at once (export.permission.narrowed); adding one is a request a different company admin approves (export.permission.widened); the requester never approves; company admins always keep it. The permission also decides reports: the packs and their schedules, the board pack, the engagement report and the documents of Controls and Frameworks. Removing a role holds the report schedules set up by people who may no longer export the data; the answer and the audit entry name them."
       },
       "sources": [
         {

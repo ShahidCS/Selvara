@@ -10,7 +10,8 @@ import { bumpData } from "@/lib/store";
 import { FW_MAX_LINES, fwAddBlock, fwAdminBlock, fwIdFor, fwNaBlock } from "@/lib/rulesWs";
 import { getActor } from "@/lib/sod";
 import { viaApi } from "@/services/http";
-import { demoExportGate } from "@/services/exports";
+import { exportDocument } from "@/services/exports";
+import { gapFile } from "@/lib/reportDocs";
 import { wsPost } from "@/services/ws";
 import { FW_DOM } from "../lib/fwTemplates";
 
@@ -67,9 +68,7 @@ export function makeApplicable(fwId: string, reqId: string) {
   return viaApi(() => { need(); if (clearReqNA(fwId, reqId)) { wsLog("framework.req.applicable", fwId + " " + reqId, "Control"); touchFw(); } },
     () => wsPost<void>(`/ws/frameworks/${enc(fwId)}/requirements/${enc(reqId)}/na`, { on: false }));
 }
-/** Checks the company's export permission for Frameworks, then records a gap-assessment export in the audit log, before the file is made (the
- *  file is built in the browser from data the person can already see). A refusal rejects, and the caller makes no file. Production sends
- *  only the framework's id: the server records the name and gap count from its own records, within the person's scope (GAP-004). */
-export function logGapExport(fwId: string, name: string, gaps: number) {
-  return viaApi(() => { demoExportGate("frameworks", null); wsLog("framework.gap.exported", name + ", " + gaps + " gaps", "Control"); }, () => wsPost<void>("/ws/exports", { action: "framework.gap.exported", fw: fwId }));
-}
+/** The gap assessment: the framework's requirements not Met. The server checks it, builds it from its own records within the person's scope and
+ *  records it (GAP-004); the demonstration builds it from `rows`, the framework's requirements as its page computes them. */
+export const exportGapAssessment = (fwId: string, name: string, rows: readonly Record<string, unknown>[], stepUp?: string) => exportDocument("framework.gap.exported", { fw: fwId },
+  () => { const file = gapFile(fwId, rows); return { file, target: `${name}, ${file.rows.length} gaps`, filter: { filters: { fw: fwId } } }; }, stepUp);

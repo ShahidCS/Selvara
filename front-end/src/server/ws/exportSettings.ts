@@ -16,7 +16,7 @@ import { logSecurityEvent } from "../errors";
 import type { Actor, WsTx } from "./store";
 
 export const EXPORT_SETTINGS = { kind: "export-settings", id: "settings" } as const;
-interface SettingsRec { modules: ExportSettings; stepUp?: StepUpSettings; /** phase 3c-1c: the blocks on exports with secret-looking values */ flagBlocks?: unknown }
+interface SettingsRec { modules: ExportSettings; stepUp?: StepUpSettings; /** phase 3c-1c: the blocks on exports with secret-looking values */ flagBlocks?: unknown; /** the company took External Auditor off the Audits list (lib/exportPolicy.ts leadMayReport) */ leadReportOff?: true }
 async function rec(t: WsTx) { return t.get<SettingsRec>(EXPORT_SETTINGS.kind, EXPORT_SETTINGS.id); }
 /** The company's export permissions (module → roles); absent modules have the default. */
 export async function exportSettingsOf(t: WsTx): Promise<ExportSettings> { return (await rec(t))?.data.modules ?? {}; }
@@ -28,9 +28,11 @@ async function write(t: WsTx, change: (cur: SettingsRec) => SettingsRec) {
   const r = await rec(t); const next = change({ modules: {}, ...(r?.data ?? {}) });
   if (r) await t.update(EXPORT_SETTINGS.kind, EXPORT_SETTINGS.id, next, r.version); else await t.insert(EXPORT_SETTINGS.kind, EXPORT_SETTINGS.id, next);
 }
-export async function writeExportSettings(t: WsTx, mod: string, roles: string[]) {
-  await write(t, (cur) => ({ ...cur, modules: { ...(cur.modules ?? {}), [mod]: roles } }));
+/** `removed`: the roles a narrowing took off. External Auditor taken off Audits is kept, so the lead auditor's report ends with it. */
+export async function writeExportSettings(t: WsTx, mod: string, roles: string[], removed: readonly string[] = []) {
+  await write(t, (cur) => ({ ...cur, modules: { ...(cur.modules ?? {}), [mod]: roles }, ...(mod === "audits" && removed.includes("auditor") ? { leadReportOff: true as const } : {}) }));
 }
+export async function leadReportOff(t: WsTx): Promise<boolean> { return (await rec(t))?.data.leadReportOff === true; }
 /** Phase 3c-1c: the company's blocks on exports with secret-looking values (lib/exportFlags.ts); missing or malformed: no block. */
 export async function flagBlocksOf(t: WsTx): Promise<FlagBlocks> { return flagBlocksOf_((await rec(t))?.data.flagBlocks); }
 export async function writeFlagBlocks(t: WsTx, b: FlagBlocks) { await write(t, (cur) => ({ ...cur, flagBlocks: b })); }

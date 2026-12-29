@@ -3,27 +3,45 @@
  * only when a DIFFERENT admin approves (approvals engine). Internal-only schedules save at once. A recipient is internal only if it is a known internal group or an
  * address on one of the company's VERIFIED email domains (GAP-092: a Company Admin asks, a different Company Admin approves); anything else is external
  * (deny by default). Violations throw SodError.
+ * Export rules (lib/reportPacks.ts): a pack needs the export permission of every area whose data it holds, the company's confirmation where one
+ * applies, and passes the check for secret-looking values; a schedule carries the rights of the person who set it up, as they are now.
  * A real API must generate reports server-side with the caller's permissions, own scheduling/recipients (validate addresses, restrict external recipients) and distribution. */
 import { wsLog } from "@/lib/audit";
 import { getApproval, requestApproval } from "@/lib/approvals";
 import { payloadStr, registerApprovalHandler } from "@/lib/approvalKit";
-import { assertRole, hasRole, SodError } from "@/lib/sod";
+import { assertRole, getActor, hasRole, SodError } from "@/lib/sod";
+import { DATA } from "@/lib/data";
+import { packOf, type PackRow } from "@/lib/reportPacks";
 import { appStore } from "@/lib/store";
 import { reasonBlock } from "@/lib/rules";
 import { clampText } from "@/lib/security";
 import { nowStamp } from "@/lib/format";
 import { COMPANY_DOMAINS, SCHED_PACKS, SchedPack } from "@/lib/trustData";
 import { COMPANY_DOMAIN_MAX, companyDomainBlock, externalRecipientsOf, heldRecipientsOf, normalDomain, recipientsBlock } from "@/lib/rulesWs";
+import { API_ON } from "@/lib/rbac";
 import { apiFetch, viaApi } from "@/services/http";
 import { wsPost } from "@/services/ws";
+import { demoPackBlock, demoPackCheck, demoPackDone, demoScheduleHold } from "@/services/exports";
 
 export interface GeneratedReport { fileName: string; type: string; content: string }
+/** Why this person may not have the pack, or null: it holds data they may not export (production: the server's answer; it decides again). */
+export const reportBlock = (name: string): string | null => { const pack = packOf(name); return API_ON ? (DATA.reports.find((r) => r.name === name) as { block?: string | null } | undefined)?.block ?? null : pack ? demoPackBlock(pack) : null; };
+/** Why a schedule is held for the rights of the person who set it up, or null. */
+export const scheduleHeldFor = (p: SchedPack): string | null => (API_ON ? p.heldFor ?? null : p.by && p.byRole ? demoScheduleHold(p.name, { name: p.by, role: p.byRole }) : null);
+/** Demonstration: the records a pack stands for, for the row count and the value check (production: the server's own rows). */
+/* eslint-disable @typescript-eslint/no-explicit-any */
+const DEMO_ROWS: Record<string, () => any[]> = { risk: () => DATA.risks, issues: () => DATA.issues.filter((i) => i.status !== "Closed"), frameworks: () => DATA.frameworks, controls: () => DATA.controls, access: () => DATA.access, vendors: () => DATA.vendors };
+const demoRows = (mods: readonly string[]): PackRow[] => mods.flatMap((m) => (DEMO_ROWS[m]?.() ?? []).map((x) => ({ ref: String(x.id ?? x.name ?? ""), cells: Object.fromEntries(Object.entries(x).filter(([, v]) => typeof v === "string")) })));
+/* eslint-enable @typescript-eslint/no-explicit-any */
 /** The demonstration writes a plain-text placeholder; production builds the pack on the server from the company's records (draft). */
-export function generateReport(name: string) {
+export function generateReport(name: string, stepUp?: string) {
   return viaApi<GeneratedReport>(() => {
     assertRole("generating a report", "admin", "owner");
+    const pack = packOf(name); if (!pack) throw new SodError("Choose one of the listed reports.");
+    const pass = demoPackCheck(pack, stepUp); const done = demoPackDone(pack, pass, demoRows(pack.areas.map((a) => a.mod)));
+    wsLog("report.generated", `${name}: ${done.about}`, done.security ? "Security" : "System");
     return { fileName: name.replace(/[^a-z0-9]+/gi, "-").toLowerCase() + ".txt", type: "text/plain", content: "REPORT (DRAFT) — " + name + "\nGenerated " + nowStamp() + "\n\nSynthetic demo content. Requires review before distribution." };
-  }, () => apiFetch<GeneratedReport>("/ws/reports/generate", { method: "POST", body: JSON.stringify({ name }) }));
+  }, () => apiFetch<GeneratedReport>("/ws/reports/generate", { method: "POST", body: JSON.stringify({ name, ...(stepUp ? { stepUp } : {}) }) }));
 }
 /** The company's verified email domains as this screen has them (production: from the server, which decides again). */
 export const verifiedDomains = () => new Set(COMPANY_DOMAINS.map((d) => d.domain));
@@ -40,6 +58,7 @@ const pendingFor = (name: string) => { const id = requestIds.get(name); return !
 registerApprovalHandler("report.distribution", {
   apply: (ap) => {
     const rec = ap.payload.rec as SchedPack | undefined; if (!rec || typeof rec.name !== "string") throw new SodError("Schedule request is invalid.");
+    const hold = scheduleHeldFor(rec); if (hold) throw new SodError(`This schedule would be held: ${hold} Reject the request, or ask for the permission first.`);
     const by = ap.approvals.map((x) => x.by).join(", ");
     upsert({ ...rec, external: true, approvedBy: by, approvalId: ap.id }); requestIds.delete(rec.name);
     wsLog("report.scheduled", `${rec.name} · ${rec.freq}${rec.detail ? " (" + rec.detail + ")" : ""} (external distribution approved by ${by}; requested by ${ap.requestedBy})`, "System");
@@ -89,16 +108,18 @@ export function removeDomain(domain: string, reason: string) {
 }
 
 /** Saves an internal-only schedule at once; an external one becomes a pending approval (nothing is distributed until a different admin approves). */
-export function saveSchedule(rec: SchedPack, reason = "") {
+export function saveSchedule(input: SchedPack, reason = "", stepUp?: string) {
   return viaApi<{ rec: SchedPack; pending: boolean }>(() => {
     assertRole("scheduling a report", "admin", "owner");
+    const rec: SchedPack = { ...input, by: getActor().name, byRole: appStore.get().role };
     const noRecip = recipientsBlock(rec.recip); if (noRecip) throw new SodError(noRecip); // a pack scheduled to nobody is refused (same rule as the server)
-    const ext = externalRecipients(rec.recip);
-    if (!ext.length) { upsert({ ...rec, external: false, held: undefined }); markHeld(); return { rec, pending: false }; }
+    const ext = externalRecipients(rec.recip); const pack = packOf(rec.name); if (!pack) throw new SodError("Choose one of the listed reports.");
+    const pass = demoPackCheck(pack, stepUp); const confirmed = pass.stepUp ? "; step-up confirmed" : "";
+    if (!ext.length) { upsert({ ...rec, external: false, held: undefined }); markHeld(); wsLog("report.scheduled", `${rec.name} · ${rec.freq}${rec.detail ? ` (${rec.detail})` : ""}${confirmed}`, "System"); return { rec, pending: false }; }
     if (pendingFor(rec.name)) throw new SodError("A schedule for this pack is already awaiting approval.");
     const ap = requestApproval({ kind: "report.distribution", title: `Schedule external distribution of "${clampText(rec.name, 80)}" (${rec.freq}) to ${clampText(ext.join(", "), 120)}`, subject: rec.name, payload: { name: rec.name, rec }, needs: 1, approverRoles: ["admin"] });
-    requestIds.set(rec.name, ap.id); return { rec, pending: true };
-  }, () => wsPost<{ rec: SchedPack; pending: boolean }>("/ws/reports/schedules", { ...rec, reason }));
+    requestIds.set(rec.name, ap.id); wsLog("report.schedule_requested", `${rec.name} · ${rec.freq} (external: ${ext.join(", ")})${confirmed}`, "System"); return { rec, pending: true };
+  }, () => wsPost<{ rec: SchedPack; pending: boolean }>("/ws/reports/schedules", { ...input, reason, ...(stepUp ? { stepUp } : {}) }));
 }
 export function removeSchedule(i: number, reason = "") {
   return viaApi(() => { assertRole("removing a schedule", "admin", "owner"); const r = SCHED_PACKS[i]; if (r) SCHED_PACKS.splice(i, 1); return r || null; },

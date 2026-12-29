@@ -2,7 +2,7 @@ import { Chip, DataTable, Icon, Page, When, activate, type DTColumn, ExportMenu 
 import { WS_AUDIT, entryInstant, onBehalfOfEntry, verifyWsChain } from "@/lib/audit";
 import { ropaById, ropaFor } from "@/lib/ropa";
 import { useApp, useData, useModState } from "@/lib/store";
-import { SUBNAV } from "@/lib/subnav";
+import { subNavFor } from "@/lib/subnav";
 import { useLayer } from "@/hooks/useLayer";
 import { API_ON } from "@/lib/rbac";
 import { uiMessage } from "@/lib/grcSod";
@@ -20,15 +20,15 @@ import { ApiError } from "@/services/http";
 import { STEP_UP_REQUIRED, exportPurpose } from "@/lib/exportPolicy";
 import { ROPA } from "@/lib/platform";
 
-const VIEWS = SUBNAV.auditlog.items;
 const RISKY = "Could not complete that action";
 type Entry = (typeof WS_AUDIT)[number];
 
 export default function AuditLogModule() {
   useData();
   const L = useLayer();
-  const can = svc.canAuditLog(useApp((s) => s.role));
-  const [v, setV] = useModState<string>("auditlog.view", "log");
+  const role = useApp((s) => s.role); const can = svc.canManageAuditLog(role); // false: an Internal Auditor, who reads the entries and the chain
+  const nav = subNavFor("auditlog", role)!; const VIEWS = nav.items; // the sidebar sub-nav shares this state key
+  const [v, setV] = useModState<string>(nav.stateKey, nav.initial);
   const view = VIEWS.some((x) => x[0] === v) ? v : "log";
   const chainOk = API_ON ? svc.serverFirstBad() == null : verifyWsChain();
   const run = async (fn: () => Promise<unknown>, done: (r: unknown) => void) => {
@@ -42,14 +42,14 @@ export default function AuditLogModule() {
   };
   const doExport = (fmt: "json" | "csv") => run(() => stepped((t) => svc.exportLog(fmt, t)), (ok) => { if (ok !== null) L.toast("Audit log exported (" + fmt.toUpperCase() + ")"); });
   // BP-021: the export follows the register's role filter
-  const [dt] = useModState<{ filters?: Record<string, string> } | null>("dt.ropa-register", null); const role = API_ON && dt?.filters?.role && dt.filters.role !== "All" ? dt.filters.role : "";
-  const doRopa = (fmt: "json" | "csv") => run(() => exportTable("ropa", role ? { filters: { role } } : {}, ROPA, (p) => askStepUp(L, p), undefined, fmt), (r) => { if (r) L.toast("RoPA register exported (" + fmt.toUpperCase() + ")"); });
+  const [dt] = useModState<{ filters?: Record<string, string> } | null>("dt.ropa-register", null); const ropaRole = API_ON && dt?.filters?.role && dt.filters.role !== "All" ? dt.filters.role : "";
+  const doRopa = (fmt: "json" | "csv") => run(() => exportTable("ropa", ropaRole ? { filters: { role: ropaRole } } : {}, ROPA, (p) => askStepUp(L, p), undefined, fmt), (r) => { if (r) L.toast("RoPA register exported (" + fmt.toUpperCase() + ")"); });
   const doPackage = () => run(() => stepped((t) => svc.generatePackage(t)), (id) => { if (id !== null) L.toast("Evidence package " + String(id) + " generated"); });
-  const ropaNote = (what: string) => (view === "ropa" && role ? `${what}; filtered: ${role}` : what);
+  const ropaNote = (what: string) => (view === "ropa" && ropaRole ? `${what}; filtered: ${ropaRole}` : what);
   const expBtns = (fn: (f: "json" | "csv") => void) => (
     <ExportMenu of={view === "ropa" ? "RoPA register" : "audit log"} tour="auditlog-export" items={[{ label: view === "ropa" ? "RoPA register" : "Audit log", note: ropaNote("For another system to read"), format: "JSON", whyNot: can ? null : "Not permitted", run: () => fn("json") }, { label: view === "ropa" ? "RoPA register" : "Audit log", note: ropaNote("For a spreadsheet"), format: "CSV", whyNot: can ? null : "Not permitted", run: () => fn("csv") }]} />
   );
-  const acts = view === "ropa" ? expBtns(doRopa) : view === "exp" ? undefined : view === "log" ? expBtns(doExport) : undefined;
+  const acts = !can ? undefined : view === "ropa" ? expBtns(doRopa) : view === "exp" ? undefined : view === "log" ? expBtns(doExport) : undefined;
   const rows = WS_AUDIT.slice().reverse();
   const adopted = new Map((g4Meta.get().auditlog.ropa ?? []).filter((a) => a.status !== "Retired" && a.template).map((a) => [a.template!, a.id]));
   const ropaOf = (l: Entry) => { const ref = ropaById(ropaFor(l))?.id ?? ""; return API_ON ? (ref && adopted.get(ref)) || "" : ref; };
@@ -65,22 +65,23 @@ export default function AuditLogModule() {
     { key: "target", header: "Target", value: (l) => l.target, render: (l) => <span style={{ display: "block", minWidth: 160, maxWidth: 320 }}>{l.target}</span> },
     // GAP-072: production suggests the company's own activity adopted from the reference activity the event's kind points to (lib/ropa.ts
     // ropaFor, a heuristic); the demonstration build shows the reference activity itself
-    { key: "ropa", header: API_ON ? "RoPA activity (suggested)" : "RoPA activity", value: (l) => ropaOf(l), render: (l) => {
+    ...(can ? [{ key: "ropa", header: API_ON ? "RoPA activity (suggested)" : "RoPA activity", value: (l) => ropaOf(l), render: (l) => {
       const id = ropaOf(l);
       return id ? <span className="tag num" style={{ cursor: "pointer" }} aria-label={`Open RoPA register, ${id}`} title={API_ON ? "Suggested from the kind of event; your DPO confirms it" : undefined} {...activate(() => setV("ropa"))}>{id}</span> : <span style={{ color: "var(--faint)" }}>—</span>;
-    } },
+    } } satisfies DTColumn<Entry>] : []),
     { key: "hash", header: "Hash", value: (l) => l.hash, render: (l) => <span className="num" title={l.hash} style={{ fontSize: "var(--type-caption-size)", color: "var(--muted)" }}>{API_ON && l.hash ? l.hash.slice(0, 12) + "…" : l.hash}</span> },
   ];
   return (
     <Page mod="auditlog" acts={acts}>
       {/* GAP-072: on the RoPA view, and on any view while a RoPA request waits (an approver arrives here from My Work) */}
-      {API_ON && (view === "ropa" || approvals.get().list.some((a) => a.kind.startsWith("ropa.") && a.status === "Pending")) ? <ApprovalsPanel prefix="ropa." title="RoPA approvals" review={(a) => <RopaReview a={a} />} /> : null}
+      {can && API_ON && (view === "ropa" || approvals.get().list.some((a) => a.kind.startsWith("ropa.") && a.status === "Pending")) ? <ApprovalsPanel prefix="ropa." title="RoPA approvals" review={(a) => <RopaReview a={a} />} /> : null}
+      {can ? null : <p className="field help" role="note" style={{ margin: 0, maxWidth: "none", display: "flex", gap: 6 }}><Icon name="lock" />{svc.AUDIT_READ_ONLY}</p>}
       <div className="card" style={{ flex: "0 1 auto", minHeight: 0 }}>
         <div className="c-head" style={{ flexWrap: "wrap", gap: 8 }}>
           <div className="tabs" role="tablist" aria-label="Audit log views" data-tour="auditlog-views">{VIEWS.map((x) => <button key={x[0]} className="tab" role="tab" data-tour={x[0] === "ropa" ? "auditlog-ropa" : undefined} aria-selected={view === x[0]} onClick={() => setV(x[0])}>{x[1]}</button>)}</div>
           <span className="r" style={{ marginLeft: "auto", fontSize: "var(--type-body-sm-size)" }} role="status" data-tour="auditlog-status">
-            {API_ON && !svc.lastVerified() ? <span style={{ color: "var(--muted)" }}><Icon name="clock" /> Not verified yet: use Chain integrity</span>
-              : chainOk ? <span style={{ color: "var(--ok-ink)" }}><Icon name="check" /> {API_ON ? `Verified ${svc.lastVerified()}, ` : ""}Chain intact, {WS_AUDIT.length}{API_ON && WS_AUDIT.length >= 500 ? "+ (newest 500 shown; export for all)" : ""} entries</span> : <span style={{ color: "var(--bad-ink)" }}><Icon name="alert" /> Chain broken</span>}
+            {API_ON && !svc.lastVerified() ? <span style={{ color: "var(--muted)" }}><Icon name="clock" /> Not verified yet{can ? ": use Chain integrity" : ""}</span>
+              : chainOk ? <span style={{ color: "var(--ok-ink)" }}><Icon name="check" /> {API_ON ? `Verified ${svc.lastVerified()}, ` : ""}Chain intact, {WS_AUDIT.length}{API_ON && WS_AUDIT.length >= 500 ? `+ (newest 500 shown${can ? "; export for all" : ""})` : ""} entries</span> : <span style={{ color: "var(--bad-ink)" }}><Icon name="alert" /> Chain broken</span>}
           </span>
         </div>
         <div className={`c-body ${view === "log" ? "flush" : ""} scroll`} style={view === "log" ? { padding: 0 } : undefined} id="audBodyL" data-tour="auditlog-body" tabIndex={0} role="region" aria-label="Audit log entries">

@@ -160,6 +160,23 @@ describe("production workspace loading", () => {
     expect(asked.indexOf("/ws/data/vendors")).toBeGreaterThan(asked.indexOf("/ws/data/risk"));
     expect(ws.wsMeta.get().error).toMatch(/Could not load .*Risk Register/);
   });
+  it("an Internal Auditor's registers keep the records the server sent, never the Overview's figures; a duty that has ended is not a loading error", async () => {
+    const ws = await import("@/services/ws"); const { DATA } = await import("@/lib/data"); const { setDutyMods } = await import("@/lib/rbac"); const { AUDITOR_READ_MODS } = await import("@/lib/duties");
+    const masked = { risks: [{ id: "#1", title: "", owner: "", status: "Open", l: 3, i: 3, rl: 2, ri: 2 }], issues: [{ id: "#1", title: "", owner: "" }], vendors: [{ id: "#1", name: "" }], audits: [{ id: "#1", name: "", stage: "Fieldwork", progress: 10 }], controls: [{ id: "GOV-1", title: "", owner: "" }] };
+    const full: Record<string, unknown> = { risk: { risks: [{ id: "RK-01", title: "Ransomware", owner: "Owen Hart", status: "Open", l: 3, i: 3, rl: 2, ri: 2 }], parties: [], snapshots: [], approvals: [] }, issues: { issues: [{ id: "R-61", title: "Stale accounts", owner: "Owen Hart" }], approvals: [] },
+      vendors: { vendors: [{ id: "V-001", name: "Example Vendor" }], requests: [], approvals: [] }, audits: { audits: [{ id: "AUD-01", name: "Surveillance", findings: [] }], auditors: [] }, controls: { controls: [{ id: "GOV-1", title: "Policy set", owner: "Owen Hart" }], tests: [], approvals: [] } };
+    const answer = (ended: boolean) => (url: string) => { const m = url.split("/ws/data/")[1]; if (m === "overview") return { status: 200, json: masked }; if (ended && AUDITOR_READ_MODS.includes(m) && m !== "policies" && m !== "access" && m !== "questionnaires") return { status: 403, json: { error: "Not permitted." } }; return { status: 200, json: full[m] ?? {} }; };
+    store.appStore.set({ role: "employee", signedIn: true, company: { ref: "acme-eu", name: "Acme" } });
+    try {
+      setDutyMods(AUDITOR_READ_MODS); reply = answer(false); await ws.loadWorkspace().catch(() => undefined);
+      expect(DATA.risks[0]).toMatchObject({ id: "RK-01", title: "Ransomware" }); expect(DATA.issues[0]).toMatchObject({ id: "R-61", title: "Stale accounts" }); expect(DATA.vendors[0]).toMatchObject({ name: "Example Vendor" });
+      expect(DATA.audits[0]).toMatchObject({ id: "AUD-01", name: "Surveillance" }); expect(DATA.controls[0]).toMatchObject({ title: "Policy set" });
+      reply = answer(true); await ws.loadWorkspace();
+      expect(ws.wsMeta.get().error).not.toMatch(/Could not load (Controls|Audit Logs|Risk)/); expect(ws.wsMeta.get().error).not.toMatch(/Audit Logs/);
+      setDutyMods([]); store.appStore.set({ role: "employee", signedIn: true, company: { ref: "acme-us", name: "Acme US" } }); reply = answer(false); await ws.loadWorkspace(); // no duty: the figures, and audits hold an empty findings list
+      expect(DATA.risks[0]).toMatchObject({ id: "#1", title: "" }); expect(DATA.audits[0]).toMatchObject({ id: "#1", findings: [] });
+    } finally { setDutyMods([]); }
+  });
 });
 
 describe("a change's reload never reuses a load that began before the change (Low batch 4b)", () => {

@@ -24,6 +24,11 @@ const MODS = (roles as unknown as { ROLE_MODS: Record<string, { ws?: string[] | 
 /** Who a person counts as when deciding this request (lib/duties.ts deciderBase): their role, or what their duties make them on this tier. */
 export const baseOf = (a: Actor, x: { kind: string; approverRoles: string[] }) => deciderBase(a.role, a.duties ?? [], a.tier ?? "standard", x.kind, x.approverRoles);
 export const modAllowed = (role: string, mod: string): boolean => { const m = MODS[role]?.ws; return m === "*" || (Array.isArray(m) && m.includes(mod)); };
+/** A module this person reads only by the Internal Auditor duty in force (`a.duties` holds effective duties only): their role does not open it,
+ *  and they change nothing there (SOD_MATRIX section 25). */
+export const readsByDuty = (a: Pick<Actor, "role" | "duties">, mod: string): boolean => !modAllowed(a.role, mod) && !!a.duties?.includes("internal_auditor") && AUDITOR_READ_MODS.includes(mod);
+/** Whether this person reads the module's records at all, by their role or by that duty: the one test for what a read may show them. */
+export const readsModule = (a: Pick<Actor, "role" | "duties">, mod: string): boolean => modAllowed(a.role, mod) || readsByDuty(a, mod);
 
 /* BP-003: one rule for who may decide a four-eyes request, for the decision and for the check made when it is submitted. */
 type Asked = { kind: string; approverRoles: string[] };
@@ -73,7 +78,7 @@ export function wsRoute(h: WsHelpers, mod: string | null, fn: WsHandler, opts: {
     const duties = f ? dutiesOf(c.a.role, f.duties, tier).effective : [];
     // an Internal Auditor reads the programme modules their role does not open, and changes nothing there (SOD_MATRIX section 25)
     const leads = (!!opts.decides && leadsProgramme(duties, tier)) || (!!opts.committee && duties.includes("risk_committee")); // the route still applies the request's own rules (approvalBlock)
-    const readOnly = !leads && !!mod && !modAllowed(c.a.role, mod) && duties.includes("internal_auditor") && AUDITOR_READ_MODS.includes(mod);
+    const readOnly = !leads && !!mod && readsByDuty({ role: c.a.role, duties }, mod);
     if (mod && !modAllowed(c.a.role, mod) && !readOnly && !leads) return err(403, "Not permitted.");
     if (readOnly && r.method !== "GET") return err(403, "Internal Auditors read this module and change nothing in it.");
     const actor: Actor = { id: c.p.id, name: c.p.person, role: c.a.role, tenantId: c.a.company.id, ip: r.ip, duties, tier, ...(readOnly ? { readOnly } : {}), tz: validTimeZone(r.headers["x-time-zone"]), expect: expectedVersion(r), committed: [], ...(r.capped ? { capped: r.capped } : {}) };

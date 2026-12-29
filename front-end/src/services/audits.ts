@@ -18,6 +18,8 @@ import { WS_AUDIT } from "@/lib/audit";
 import { withoutSuspensionReason } from "@/lib/suspension";
 import { g4Meta, wsPost } from "./ws";
 import { controlsReleasedDemo } from "./evidenceBacking";
+import { demoPackCheck, demoPackDone } from "./exports";
+import { ENGAGEMENT_REPORT, packText } from "@/lib/reportPacks";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export const AUDIT_FWS = ["ISO 27001", "SOC 2", "GDPR", "PCI DSS", "NIST CSF", "-"];
@@ -312,11 +314,16 @@ export function closeInformationRequest(id: string, rid: string) {
  *  roles as before (production: management; the server decides). */
 export const whyCannotReport = (a: any): string | null => (isAuditor() ? whyCannotLeadAct(a, "report") : null);
 /** Plain-text draft report (downloaded as text/plain; never rendered as HTML). */
-export function exportReport(id: string) {
+export function exportReport(id: string, stepUp?: string) {
   return viaApi(() => {
     const a = needSeen(id); guard(whyCannotReport(a));
-    return `AUDIT REPORT (DRAFT) — ${a.name}\nFramework: ${a.fw}\nAuditor: ${a.auditor}\nStage: ${a.stage}\nScope: ${a.scope}\n\nRequests: ${a.pbc.map((p: any) => p.id + " " + p.item + " [" + p.status + "]").join("; ")}\nTests: ${a.tests.map((t: any) => t.id + " " + t.ctrl + " " + t.result).join("; ")}\nFindings:\n${a.findings.filter((f: any) => f.status !== "Draft").map((f: any) => " - [" + f.sev + "] " + f.title + " (" + f.status + ")" + (f.issue ? " -> " + f.issue : "")).join("\n")}\n\nDraft only. Requires human review before use.`;
-  }, async () => (await apiFetch<{ content: string }>(`/ws/audits/${enc(id)}/report`, { method: "POST", body: "{}" })).content);
+    // the same checks as an export of Audits (lib/reportPacks.ts ENGAGEMENT_REPORT)
+    const pass = demoPackCheck(ENGAGEMENT_REPORT, stepUp); const { cell, ...p } = packText();
+    const file = p.file(`${a.id}-report.txt`, `AUDIT REPORT (DRAFT) — ${cell(a.id, "Name", a.name)}\nFramework: ${cell(a.id, "Framework", a.fw)}\nAuditor: ${cell(a.id, "Auditor", a.auditor)}\nStage: ${a.stage}\nScope: ${cell(a.id, "Scope", a.scope)}\n\nRequests: ${a.pbc.map((x: any) => x.id + " " + cell(x.id, "Request", x.item) + " [" + x.status + "]").join("; ")}`
+      + `\nTests: ${a.tests.map((t: any) => t.id + " " + t.ctrl + " " + t.result).join("; ")}\nFindings:\n${a.findings.filter((f: any) => f.status !== "Draft").map((f: any) => " - [" + f.sev + "] " + cell(f.id, "Finding", f.title) + " (" + f.status + ")" + (f.issue ? " -> " + f.issue : "")).join("\n")}\n\nDraft only. Requires human review before use.`);
+    const done = demoPackDone(ENGAGEMENT_REPORT, pass, file.rows, { q: a.id }, file.rest); wsLog("audit.report.generated", `${a.id} ${a.name}; ${done.about}`, done.security ? "Security" : "Audit");
+    return file.content;
+  }, async () => (await apiFetch<{ content: string }>(`/ws/audits/${enc(id)}/report`, { method: "POST", body: JSON.stringify(stepUp ? { stepUp } : {}) })).content);
 }
 
 /* ---------- What management shares with an engagement's auditor ---------- */

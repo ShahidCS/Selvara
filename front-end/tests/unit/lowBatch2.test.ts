@@ -69,7 +69,7 @@ describe("GAP-001: the board pack is not recorded for an External Auditor", () =
     const r = await call("POST", "ws/overview/board-pack", {}, mo.cookie);
     expect([r.status, body<{ error: string }>(r).error]).toEqual([403, "Not permitted: exporting the board pack requires admin or owner or analyst or employee."]);
     expect(log("overview.boardpack.exported")).toHaveLength(0);
-    expect((await call("POST", "ws/overview/board-pack", {}, ana.cookie)).status).toBe(204);
+    expect((await call("POST", "ws/overview/board-pack", {}, ana.cookie)).status).toBe(200);
     expect(log("overview.boardpack.exported")).toHaveLength(1);
   });
 });
@@ -114,9 +114,9 @@ describe("GAP-004 and GAP-008: export entries come from the server's records, wi
   }
   it("GAP-004: the gap count and name are the server's, whatever the browser sends; an unknown framework is refused", async () => {
     const { jordan, name } = await mapped();
-    expect((await call("POST", "ws/exports", { action: "framework.gap.exported", fw: "iso27001", target: "Anything, 0 gaps" }, jordan.cookie)).status).toBe(204);
+    expect((await call("POST", "ws/exports", { action: "framework.gap.exported", fw: "iso27001", target: "Anything, 0 gaps" }, jordan.cookie)).status).toBe(200);
     const gaps = await notMet(jordan.cookie); expect(gaps).toBeLessThanOrEqual(reqs.length - 2); // at least the two mapped above are Met
-    expect(log("framework.gap.exported").map((x) => x.target)).toEqual([`${name}, ${gaps} gaps`]);
+    expect(log("framework.gap.exported").map((x) => x.target)).toEqual([`${name}, ${gaps} gaps; ${gaps} rows; data: Frameworks`]);
     const bad = await call("POST", "ws/exports", { action: "framework.gap.exported", fw: "no-such-framework" }, jordan.cookie);
     expect([bad.status, body<{ error: string }>(bad).error]).toEqual([404, "Framework not found."]);
     expect((await call("POST", "ws/exports", { action: "framework.gap.exported", target: `${name}, 3 gaps` }, jordan.cookie)).status).toBe(404); // text alone is not accepted
@@ -126,15 +126,15 @@ describe("GAP-004 and GAP-008: export entries come from the server's records, wi
     const { jordan, owen } = await mapped();
     expect((await call("POST", "ws/export-settings", { module: "frameworks", roles: ["admin", "auditor"] }, jordan.cookie)).status).toBe(200); // the owner loses it
     const r = await call("POST", "ws/exports", { action: "framework.gap.exported", fw: "iso27001" }, owen.cookie);
-    expect(r.status).toBe(403); expect(body<{ error: string }>(r).error).toContain("permission to export Frameworks");
+    expect(r.status).toBe(403); expect(body<{ error: string }>(r).error).toBe("This report holds data from Frameworks, which you don't have permission to export. A company admin decides who may export (Team & Rules › Export permissions).");
     expect(log("framework.gap.exported")).toHaveLength(0);
-    expect((await call("POST", "ws/exports", { action: "framework.gap.exported", fw: "iso27001" }, jordan.cookie)).status).toBe(204); // the company admin keeps it
+    expect((await call("POST", "ws/exports", { action: "framework.gap.exported", fw: "iso27001" }, jordan.cookie)).status).toBe(200); // the company admin keeps it
   });
   it("GAP-004: an External Auditor's gap count uses only the controls shared with them; a framework outside their scope answers as a missing one", async () => {
     const { jordan, mo, name } = await mapped();
-    expect((await call("POST", "ws/exports", { action: "framework.gap.exported", fw: "iso27001" }, mo.cookie)).status).toBe(204);
+    expect((await call("POST", "ws/exports", { action: "framework.gap.exported", fw: "iso27001" }, mo.cookie)).status).toBe(200);
     const gaps = await notMet(mo.cookie); expect(gaps).toBeGreaterThan(await notMet(jordan.cookie)); // IAM-1 is not shared with them
-    expect(log("framework.gap.exported").map((x) => x.target)).toEqual([`${name}, ${gaps} gaps`]);
+    expect(log("framework.gap.exported").map((x) => x.target)).toEqual([`${name}, ${gaps} gaps; ${gaps} rows; data: Frameworks`]);
     const out = await call("POST", "ws/exports", { action: "framework.gap.exported", fw: "soc2" }, mo.cookie);
     const none = await call("POST", "ws/exports", { action: "framework.gap.exported", fw: "no-such-framework" }, mo.cookie);
     expect([out.status, out.body]).toEqual([none.status, none.body]); expect(out.status).toBe(404);
@@ -144,14 +144,14 @@ describe("GAP-004 and GAP-008: export entries come from the server's records, wi
     await call("POST", "ws/exports", { action: "controls.soa.exported" }, mo.cookie);
     await call("POST", "ws/exports", { action: "controls.matrix.exported" }, mo.cookie);
     await call("POST", "ws/exports", { action: "controls.soa.exported" }, jordan.cookie);
-    expect(log("controls.soa.exported").map((x) => x.target)).toEqual(["1 controls", "2 controls"]);
-    expect(log("controls.matrix.exported").map((x) => x.target)).toEqual(["1 controls"]);
+    expect(log("controls.soa.exported").map((x) => x.target)).toEqual(["1 controls; 1 row; data: Controls", "2 controls; 2 rows; data: Controls"]);
+    expect(log("controls.matrix.exported").map((x) => x.target)).toEqual(["1 controls; 1 row; data: Controls"]);
     const hidden = await call("POST", "ws/exports", { action: "control.workpaper.exported", target: "IAM-1" }, mo.cookie);
     const none = await call("POST", "ws/exports", { action: "control.workpaper.exported", target: "NOPE-1" }, mo.cookie);
     expect([hidden.status, hidden.body]).toEqual([none.status, none.body]); expect([hidden.status, body<{ error: string }>(hidden).error]).toEqual([404, "Control not found."]);
-    expect((await call("POST", "ws/exports", { action: "control.workpaper.exported", target: "GOV-1" }, mo.cookie)).status).toBe(204);
-    expect((await call("POST", "ws/exports", { action: "control.workpaper.exported", target: "IAM-1" }, jordan.cookie)).status).toBe(204);
-    expect(log("control.workpaper.exported").map((x) => x.target)).toEqual(["GOV-1", "IAM-1"]);
+    expect((await call("POST", "ws/exports", { action: "control.workpaper.exported", target: "GOV-1" }, mo.cookie)).status).toBe(200);
+    expect((await call("POST", "ws/exports", { action: "control.workpaper.exported", target: "IAM-1" }, jordan.cookie)).status).toBe(200);
+    expect(log("control.workpaper.exported").map((x) => x.target)).toEqual(["GOV-1; 1 row; data: Controls", "IAM-1; 1 row; data: Controls"]);
   });
 });
 

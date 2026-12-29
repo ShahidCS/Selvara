@@ -5,7 +5,7 @@
   "routes": [
     "/ws/auditlog"
   ],
-  "purpose": "Shows the company's own hash-chained audit log (newest 500 entries on screen), lets a Company Admin verify the chain in the database, export the newest 5,000 entries as JSON or CSV, and build an evidence package with a SHA-256 manifest for auditors. It also hosts the RoPA tab (see the RoPA module). Verifying also compares the newest entry with the chain's head; every export, evidence package and engagement report carries the head it was taken from, and Chain integrity checks such a head against the log later (GAP-069).",
+  "purpose": "Shows the company's own hash-chained audit log (newest 500 entries on screen), lets an Internal Auditor read its entries, and lets a Company Admin verify the chain in the database, export the newest 5,000 entries as JSON or CSV, and build an evidence package with a SHA-256 manifest for auditors. It also hosts the RoPA tab (see the RoPA module). Verifying also compares the newest entry with the chain's head; every export, evidence package and engagement report carries the head it was taken from, and Chain integrity checks such a head against the log later (GAP-069).",
   "objects": [
     {
       "name": "Audit entry (audit_log row)",
@@ -68,7 +68,7 @@
   ],
   "steps": [
     "**Any member** makes a change in any module → the server writes the entry in the same transaction → the database trigger numbers it, links it to the previous hash and seals it with SHA-256 (per company).",
-    "**Company Admin** opens Audit Logs → the server returns the newest 500 entries, the last verification and the package register → the browser filters by category and searches.",
+    "**Company Admin** opens Audit Logs → the server returns the newest 500 entries, the last verification and the package register → the browser filters by category and searches. **A member whose Internal Auditor duty is in force** opens the same page read only: the entries and the last verification, with the reasons of suspensions withheld, and no verify, export, package, checkpoint or RoPA action.",
     "**Company Admin** presses Verify chain → the database (company_audit_check, admins only) recomputes the whole company chain and compares the newest entry with the chain's head (migration 0020), and, when an exported head (entry number and hash) is entered under Chain integrity, whether the log still contains it → the first bad entry or none, and the reason, is stored and `auditlog.chain.verified` written.",
     "**Company Admin** gives a signed audit checkpoint from Selvara under Chain integrity (Check a signed checkpoint) → the server checks its signature (refused: nothing else read), then only this company's line with company_audit_check → intact, missing, differs, beyond head or broken; the answer never names other companies' lines; `auditlog.checkpoint.verified` written (LOG-05).",
     "**Company Admin** exports JSON/CSV or generates an evidence package → at most 10 per company per hour → the server builds the newest 5,000 entries (package: SHA-256 manifest plus the database verification) → `auditlog.exported` / `evidence.package.generated` written.",
@@ -159,7 +159,7 @@
   "specific": [
     {
       "q": "Who can view and export the workspace audit log?",
-      "a": "Only Company Admins: the module is admin-only in ROLE_MODS (via \"*\") and every route checks roleBlock(admin). Owners, Risk Analysts, Members, External Auditors, Vendor Contacts and Viewers get 403. Platform Super Admin and Support can read the newest 200 entries (time, actor, action, target; no hashes, no export, no verify) only inside a read-only support session on a live grant from a company admin; each view is logged in the company's log. Export (JSON/CSV) and evidence packages: Company Admins, 10 per hour per company, newest 5,000 entries. Since GAP-071 an engagement's External Auditor also reads part of it, through Audits: the period (calendar days, at most 3 years) a Company Admin shares with that engagement, only while their access is live, never entries that name another engagement, without export; each page read is recorded. Why a member was suspended or resumed is shown to Company Admins only: the auditor's shared log, a support session and the evidence package show \"reason withheld\"."
+      "a": "Company Admins view and export; a member whose Internal Auditor duty is in force reads the entries only (GET ws/data/auditlog). The module is admin-only in ROLE_MODS (via \"*\") and every other route checks roleBlock(admin). Owners, Risk Analysts, Members, External Auditors, Vendor Contacts and Viewers without the duty get 403. Platform Super Admin and Support can read the newest 200 entries (time, actor, action, target; no hashes, no export, no verify) only inside a read-only support session on a live grant from a company admin; each view is logged in the company's log. Export (JSON/CSV) and evidence packages: Company Admins, 10 per hour per company, newest 5,000 entries. Since GAP-071 an engagement's External Auditor also reads part of it, through Audits: the period (calendar days, at most 3 years) a Company Admin shares with that engagement, only while their access is live, never entries that name another engagement, without export; each page read is recorded. Why a member was suspended or resumed is shown to Company Admins only: the Internal Auditor's view, the auditor's shared log, a support session and the evidence package show \"reason withheld\"."
     },
     {
       "q": "Can any role, including Super Admin, edit or delete entries?",
@@ -203,7 +203,8 @@
         "super": "Only in a read-only support session the company allowed (live support grant ≤ 8 h; session names the company, ≤ 60 min, reason and ticket), from the Admin Console: newest 200 entries, time/actor/action/target only; each view is logged in the company's log.",
         "support": "As super.",
         "owner": "Audit Logs is not in ROLE_MODS for owner; the route also requires admin.",
-        "auditor": "Through Audits, not this module (not in ROLE_MODS): the entries made in the period a Company Admin shares with their engagement, only while their access is live, newest first, 200 a page; never an entry that names another engagement; names, never member ids. Each page read is recorded (audit.log.read). GAP-071."
+        "auditor": "Through Audits, not this module (not in ROLE_MODS): the entries made in the period a Company Admin shares with their engagement, only while their access is live, newest first, 200 a page; never an entry that names another engagement; names, never member ids. Each page read is recorded (audit.log.read). GAP-071.",
+        "admin": "Every entry field, the packages and the RoPA register. A member of any internal role whose Internal Auditor duty is in force reads the entries too, with suspension reasons withheld and nothing else (SOD_MATRIX section 25)."
       },
       "sources": [
         {

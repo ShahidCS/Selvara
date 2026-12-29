@@ -3,7 +3,7 @@ import { SNAPSHOT_READ } from "@/lib/rulesWs";
 import { ApiServer, settle } from "./apiServer";
 
 /* Low findings, batch 2, in the production screens (NEXT_PUBLIC_API_MODE=http) against the real server code over the in-memory stand-ins
-   (apiServer.ts). GAP-004: the gap report's audit entry carries the server's count, and it equals the rows of the file the browser built.
+   (apiServer.ts). GAP-004: the gap report's audit entry carries the server's count, and it equals the rows of the downloaded file.
    GAP-022: on an engagement, a shared risk snapshot's Download is for a Company Admin only (as in Risk), with the reason for an Owner.
    GAP-001 and GAP-008 have no screen of their own (no button is offered); tests/unit/lowBatch2.test.ts covers them. Synthetic data only. */
 const push = (page: Page, to: string) => page.evaluate((p) => (window as unknown as { next: { router: { push: (u: string) => Promise<boolean> } } }).next.router.push(p), to);
@@ -44,7 +44,7 @@ test("GAP-004: the gap report's audit entry is the server's count, the same as t
   const [download] = await Promise.all([s.page.waitForEvent("download"), s.page.getByRole("menuitem", { name: "Gap assessment" }).click()]);
   const file = await (await import("node:fs/promises")).readFile((await download.path())!, "utf8");
   const rows = file.split("\r\n").length - 1; // less the header
-  await expect.poll(() => api.store.auditLog.filter((x) => x.action === "framework.gap.exported").map((x) => x.target)).toEqual([expect.stringMatching(new RegExp(`, ${rows} gaps$`))]);
+  await expect.poll(() => api.store.auditLog.filter((x) => x.action === "framework.gap.exported").map((x) => x.target)).toEqual([expect.stringMatching(new RegExp(`, ${rows} gaps; ${rows} rows; data: Frameworks$`))]);
   expect(rows).toBeGreaterThan(0);
   expect(s.errors).toEqual([]); await s.close();
 });

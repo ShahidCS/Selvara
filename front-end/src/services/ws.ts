@@ -17,6 +17,7 @@ import { riskNormRows, setAppetite } from "@/lib/riskData";
 import { sectionsOf } from "@/lib/trustSections";
 import { ANSWER_LIB, COMPANY_DOMAINS, INCIDENT, KB_DOCS, SCHED_PACKS, STANDARD_TERMS, TRUST, TRUST_FAQ, TRUST_SUBPROC, TRUST_UPDATES } from "@/lib/trustData";
 import { API_ON, TITLE, allowedSpaces, modAllowed } from "@/lib/rbac";
+import { roleOpens } from "@/lib/exportPolicy";
 import { SERVER_KINDS } from "@/lib/rulesWs";
 import type { VendorPreset, VendorQuestion } from "@/lib/vendorPolicy";
 import { ROPA_KINDS } from "@/lib/ropaRegister";
@@ -64,7 +65,7 @@ const fill = (arr: any[], items: any[]) => { arr.length = 0; arr.push(...items);
 const setDelegations = (list: any[]) => delegations.set({ list: list.map((x) => ({ ...x, fromRoleId: "", toRoleId: "" })) });
 
 /** The modules whose data lives on the server, in the order they are loaded. Each group of the programme adds its own. */
-const LOADERS: Record<string, (b: any) => void> = {
+const LOADERS: Record<string, (b: any, loaded?: Readonly<Record<string, boolean>>) => void> = {
   frameworks(b) {
     const state: Record<string, any> = b.state || {};
     const custom: any[] = b.custom || [];
@@ -153,15 +154,15 @@ const LOADERS: Record<string, (b: any) => void> = {
   },
   /** Integrations: the connectors the platform offers, the company's connections (checks, matched accounts) and the sync history. */
   integrations(b) { g7.set({ providers: b.providers, connections: b.connections, runs: b.runs }); setApprovals(["integration.connect"], b.approvals); },
-  /** Posture figures of the modules the person cannot open (scores and statuses only, no titles or owners). Loaded last: it never replaces
-   *  what a module the person can open has loaded. */
-  overview(b) {
-    if (b.frameworks) LOADERS.frameworks(b.frameworks);
-    if (b.controls) DATA.controls = b.controls;
-    if (b.risks) DATA.risks = riskNormRows(b.risks);
-    if (b.issues) DATA.issues = b.issues;
-    if (b.vendors) DATA.vendors = b.vendors;
-    if (b.audits) DATA.audits = b.audits;
+  /** Posture figures of the modules the person cannot open (scores and statuses only, no titles or owners). Loaded last: a module whose full
+   *  records loaded (`loaded`: by role, or by the Internal Auditor duty) keeps them. */
+  overview(b, loaded = {}) {
+    if (b.frameworks && !loaded.frameworks) LOADERS.frameworks(b.frameworks);
+    if (b.controls && !loaded.controls) DATA.controls = b.controls;
+    if (b.risks && !loaded.risk) DATA.risks = riskNormRows(b.risks);
+    if (b.issues && !loaded.issues) DATA.issues = b.issues;
+    if (b.vendors && !loaded.vendors) DATA.vendors = b.vendors;
+    if (b.audits && !loaded.audits) DATA.audits = b.audits.map((a: any) => ({ ...a, findings: a.findings ?? [] })); // the figures hold no findings: an empty list
   },
 
 };
@@ -171,6 +172,8 @@ function setApprovals(kinds: string[], list: Approval[]) {
   approvals.set((s) => ({ list: [...list, ...s.list.filter((a) => !kinds.includes(a.kind))] }));
 }
 
+/** Shown when the server refuses a module this page still lists by a duty: the page knows the person's duties from when it loaded. */
+export const DUTIES_CHANGED = "Your duties have changed. Reload the page to see what you can open now.";
 let inflight: Promise<void> | null = null;
 let loadedFor = "";
 /** Empties every server-backed collection (another company or role: nothing of the previous one may remain on screen). */
@@ -203,12 +206,16 @@ export function loadWorkspace(): Promise<void> {
     const stop = (e: unknown) => { if (isCompanyMoved(e)) { moved = true; throw e; } };
     try {
       const members = await apiFetch<WsMember[]>("/ws/members").catch((e: unknown) => { stop(e); return [] as WsMember[]; });
-      const loaded: Record<string, boolean> = {}; const failed: string[] = []; let why = "";
+      const loaded: Record<string, boolean> = {}; const failed: string[] = []; let why = ""; let duties = false;
       // each module on its own: one that fails (a server error, a missing setting) must not leave every other module empty
       for (const mod of Object.keys(LOADERS)) {
         if (!modAllowed(role, "ws", mod)) continue;
-        try { LOADERS[mod](await apiFetch<any>(`/ws/data/${PATHS[mod] ?? mod}`)); loaded[mod] = true; }
-        catch (e) { stop(e); failed.push(TITLE[mod]?.[0] ?? mod); if (!why && e instanceof ApiError && e.status > 0 && e.status < 500) why = e.message; }
+        try { LOADERS[mod](await apiFetch<any>(`/ws/data/${PATHS[mod] ?? mod}`), loaded); loaded[mod] = true; }
+        catch (e) {
+          stop(e);
+          if (e instanceof ApiError && e.status === 403 && !roleOpens(role, mod)) { duties = true; continue; } // opened by a duty that has since ended: nothing failed
+          failed.push(TITLE[mod]?.[0] ?? mod); if (!why && e instanceof ApiError && e.status > 0 && e.status < 500) why = e.message;
+        }
       }
       // WS4: evidence requests (not a module of their own: the request pages are under My Work, an external auditor's under Evidence; the
       // server sends only what the person may see, an auditor the people they may ask by name and reference, and a company admin the
@@ -218,7 +225,7 @@ export function loadWorkspace(): Promise<void> {
         catch (e) { stop(e); failed.push("Evidence requests"); if (!why && e instanceof ApiError && e.status > 0 && e.status < 500) why = e.message; }
       }
       refreshFrameworkCounts();
-      wsMeta.set({ members, loaded, error: failed.length ? `Could not load ${failed.join(", ")}${why ? ` (${why})` : ""}. Reload the page to try again.` : "" });
+      wsMeta.set({ members, loaded, error: failed.length ? `Could not load ${failed.join(", ")}${why ? ` (${why})` : ""}. Reload the page to try again.` : duties ? DUTIES_CHANGED : "" });
     } catch (e) {
       if (!moved) wsMeta.set({ error: e instanceof ApiError && e.status > 0 && e.status < 500 ? e.message : "Could not load your workspace. Reload the page to try again." });
     } finally {

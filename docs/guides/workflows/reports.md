@@ -47,7 +47,7 @@ Generates draft report packs from the company's records on demand (executive pos
 | Internal schedule | Saved at once; no external recipient. |
 | Pending external request | A schedule with an external recipient waits for a different admin; nothing is saved until approved; expires after 24 h. |
 | Approved external schedule | Created or replaced when approved; shows who approved. |
-| Held | An internal schedule whose recipients are no longer all on a verified domain (a domain was removed); shown on Reports and never sent until scheduled again (GAP-092). |
+| Held | An internal schedule whose recipients are no longer all on a verified domain (a domain was removed); shown on Reports and never sent until scheduled again (GAP-092). Also any schedule whose person may no longer export the pack's data, may no longer generate reports, or has left: worked out each time the schedules are read, and shown with the reason. |
 | Removed | Row kept with deleted_ms (no restore route). |
 | Company domain: pending / verified / removed | Asked by a Company Admin; verified when a different Company Admin approves (24 h); removed at once by a Company Admin with a reason (GAP-092). |
 
@@ -91,9 +91,9 @@ stateDiagram-v2
 
 ## 4. Step-by-step workflow
 
-1. **Company Admin or Owner** generates a pack → the server builds it from the company's records (draft) → `report.generated`.
-2. **Company Admin or Owner** saves a schedule → the server checks the pack, frequency and recipients → internal recipients: saved and `report.scheduled`; any external recipient: a four-eyes request (24 h) and `report.schedule_requested`.
-3. **A different Company Admin** approves with a reason → the schedule is created or replaced, the requester is notified → `approval.report.distribution.approved`, `report.scheduled`, `report.distribution.applied`.
+1. **Company Admin or Owner** generates a pack → the server checks the export permission of every area whose data the pack holds, asks for a fresh confirmation when the company's step-up list says so, builds the pack from the company's records (draft) and checks it for secret-looking values → `report.generated`.
+2. **Company Admin or Owner** saves a schedule → the server checks the pack, frequency and recipients, and the same export permission and confirmation as for generating it → internal recipients: saved and `report.scheduled`; any external recipient: a four-eyes request (24 h) and `report.schedule_requested`.
+3. **A different Company Admin** approves with a reason → the server checks again that the person who asked may export the pack's data → the schedule is created or replaced, the requester is notified → `approval.report.distribution.approved`, `report.scheduled`, `report.distribution.applied`.
 4. **Company Admin or Owner** removes a schedule (reason if external) → row marked removed → `report.unscheduled`.
 
 ## 5. Permissions
@@ -113,7 +113,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | Reject / return | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Same checks as Approve; reason of 10+ characters; the requester is not notified. · Control, Policy & Risk Owner: Approver role is admin only. |
 | Comment | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Upload attachment | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Download / export | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Generate a catalogue pack (CSV or text, draft). |
+| Download / export | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Generate a catalogue pack (CSV or text, draft). Needs the export permission of every area whose data the pack holds, and a fresh confirmation when the company's step-up list holds one of those exports (Access by default). · Control, Policy & Risk Owner: As Company Admin, where the company lets Owners export the pack's data (the default). |
 | Archive | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Restore | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Soft delete | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Remove a schedule (row kept with deleted_ms, no restore); a schedule that sends outside the company needs a reason of 10+ characters. · Control, Policy & Risk Owner: As admin. |
@@ -133,6 +133,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 - Internal-only schedules, generation and removal are single-person actions by an Admin or Owner (removing or replacing an external schedule needs a reason).
 - "Internal" means a known internal group or an address on one of the company's verified email domains (GAP-092): a Company Admin asks to verify a domain and a different Company Admin approves it (never a public mail provider). A member's address, whatever their role, never makes a domain internal. With none verified, every address is external.
 - On the Regulated plan external distribution is decided by a Compliance Lead other than the requester, whatever their company role. Verifying an email domain is workspace configuration and stays with a second Company Admin. They decide it in My Work when their role does not open this module, where they see only the request and the facts of its record. A Company Admin without the duty decides none of them (BP-003, SOD_MATRIX section 25).
+- A pack follows the export permission of the data it holds (owner decision of 2026-12-29): Risk register export, the Risk register; Statement of Applicability, Frameworks and Controls; Access recertification pack, Access; Vendor risk summary, Vendors; Executive security posture, the Risk register and Issues (its control figures are totals only). A person needs every area of the pack.
 
 ## 7. Delete and retention
 
@@ -153,9 +154,9 @@ Every entry is written to the company's (or, in the Admin Console, the platform'
 
 | Event | When | Fields captured |
 |---|---|---|
-| report.generated | pack generated | actor, time, pack name, category System, &lt;IP&gt; |
-| report.scheduled | schedule saved or applied after approval | actor, time, pack, frequency, replacement reason, approver and requester |
-| report.schedule_requested / approval.report.distribution.requested | external schedule requested | actor, time, pack, frequency, external recipients |
+| report.generated | pack generated (a refused one is not recorded as generated; a flagged one is recorded as an export flag) | actor, time, pack name with the number of rows, its data areas and whether a step-up was confirmed or a flagged value was allowed once, category System (Security after a step-up or an allowance), &lt;IP&gt; |
+| report.scheduled | schedule saved or applied after approval | actor, time, pack, frequency, replacement reason, approver and requester, whether a step-up was confirmed |
+| report.schedule_requested / approval.report.distribution.requested | external schedule requested | actor, time, pack, frequency, external recipients, whether a step-up was confirmed |
 | approval.report.distribution.approved / .rejected / .withdrawn / .expired (approval.report.domain.* for domains) | decision on the request | actor (or System), time, request id, reason |
 | report.distribution.applied | approved schedule applied | actor, time, request |
 | report.unscheduled | schedule removed | actor, time, pack, reason |
@@ -165,8 +166,8 @@ Every entry is written to the company's (or, in the Admin Console, the platform'
 
 | Case | What happens |
 |---|---|
-| Owner leaves the company | Schedules keep the saver's name; any Admin or Owner can replace or remove them. A pending external request stays until a different admin decides it or it expires after 24 h (only the requester can withdraw). |
-| Role downgraded mid-workflow | An Admin or Owner downgraded loses the module at the next request; their pending request can still be decided by another admin. |
+| Owner leaves the company | Schedules keep the saver's name and are held: a schedule carries the rights of the person who set it up. Any Admin or Owner who may export the data can schedule the pack again, or remove it. A pending external request stays until a different admin decides it (approving is refused once the requester has left) or it expires after 24 h (only the requester can withdraw). |
+| Role downgraded mid-workflow | An Admin or Owner downgraded loses the module at the next request; their pending request can still be decided by another admin. Their schedules are held. |
 | Record reassigned | Not applicable (schedules have no owner field to reassign). |
 | Plan limit reached | No plan limit. One schedule per pack; one pending external request per pack. |
 | File upload rejected | No uploads in this module. |
@@ -175,7 +176,7 @@ Every entry is written to the company's (or, in the Admin Console, the platform'
 
 **Who can generate and schedule reports?**
 
-Company Admins and Owners only (reportRoleBlock); other roles cannot open Reports. Packs are generated on the server from the company's records and marked draft.
+Company Admins and Owners only (reportRoleBlock); other roles cannot open Reports. Each pack also needs the export permission of every area whose records or named items it holds (Team & Rules › Export permissions); one the person may not have is disabled with the reason, and refused on the server. Packs are generated on the server from the company's records and marked draft.
 
 **Who approves external distribution?**
 
@@ -183,13 +184,13 @@ A different Company Admin (not the requester), with a reason of 10+ characters, 
 
 **Is anything actually sent?**
 
-No: email delivery is not implemented; schedules show "Not sent until email is set up". A schedule held because its recipients are no longer on a verified domain must not be sent when delivery is built (GAP-092).
+No: email delivery is not implemented; schedules show "Not sent until email is set up". A held schedule (its recipients are no longer on a verified domain, GAP-092, or the person who set it up may no longer export its data) must not be sent when delivery is built, and each delivery must run the value check of a generated pack.
 
 ## In the demonstration build
 
 The public demonstration runs on synthetic data in the browser. Where it differs from production:
 
-- Demo generation writes a placeholder text file; production builds the real pack.
+- Demo generation writes a placeholder text file; production builds the real pack. The export permission, the confirmation (with a demonstration code) and the value check apply in both.
 - Demo approvals run in the browser engine.
 - The demonstration starts with its own company domain (northwind.example) already verified, by Jordan Avery and approved by Casey Morgan; production starts with none.
 

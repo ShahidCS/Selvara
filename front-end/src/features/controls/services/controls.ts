@@ -1,7 +1,7 @@
 /* Controls API stubs. In mock mode (default) each function performs the in-memory DATA mutation the prototype did and
  * returns the result; the caller then does wsLog / toast / bumpData. In http mode it would call the (not yet existing) API. */
-import { DATA, FW_SHORT, mappedFws, refreshFrameworkCounts, testsForControl } from "@/lib/data";
-import { nowStamp, csvCell } from "@/lib/format";
+import { DATA, FW_ID, FW_SHORT, refreshFrameworkCounts, testsForControl } from "@/lib/data";
+import { nowStamp } from "@/lib/format";
 import { wsLog } from "@/lib/audit";
 import { getActor, SodError } from "@/lib/sod";
 import { controlTitleBlock } from "@/lib/rulesWs";
@@ -9,7 +9,8 @@ import { approve as engineApprove, getApproval, pendingFor, reject as engineReje
 import { decisionWhy } from "@/lib/decisionWhy";
 import { eligiblePeople, guard, iAm, isoDay, parseIso, reasonText, selfReason } from "@/lib/grcSod";
 import { apiFetch, viaApi } from "@/services/http";
-import { demoExportGate } from "@/services/exports";
+import { exportDocument } from "@/services/exports";
+import { controlListFile, matrixFile, workpaperFile } from "@/lib/reportDocs";
 import { wsPost } from "@/services/ws";
 import { assertNotFrozen, frozenReason, scoped } from "@/services/audits";
 import { backingLost } from "@/services/evidenceBacking";
@@ -25,12 +26,6 @@ let TESTSEQ = 6; // source: let TESTSEQ=6
 
 /** Production: the same change on the server (path under /api/ws), then the workspace reloads. */
 const post = <T,>(path: string, body: unknown) => wsPost<T>(`/ws${path}`, body);
-/** Production: an export is built from the loaded data, as here, and recorded in the company's audit log by the server. */
-const logged = <T,>(make: () => T, action: string, target: string) => async () => { const out = make(); await wsPost("/ws/exports", { action, target }); return out; };
-/** WS3: the demonstration build applies the Controls export permission to these documents too, as the server does (POST ws/exports). */
-const gated = <T,>(make: () => T) => () => { demoExportGate("controls", null); return make(); };
-const csv = (head: string[], rows: unknown[][]) =>
-  [head.join(",")].concat(rows.map((r) => r.map(csvCell).join(","))).join("\n");
 
 export const CONTROL_STATUSES = ["Pass", "Needs evidence", "Fail"];
 export interface ControlException { id: string; requestedBy: string; at: string; reason: string; compensating: string; expires: string; approvalId: string; expiryLogged?: boolean }
@@ -184,30 +179,17 @@ export function syncAllTests() {
   }, () => post<number>("/tests/sync", {}));
 }
 
-/* exports: return file text (mock builds it from DATA) */
+/* exports: the file to save. The server builds and records it (POST ws/exports); the demonstration builds it here (lib/reportDocs.ts) */
+const library = () => Object.keys(FW_ID); const shown = () => scoped("controls", DATA.controls);
 /** BP-006: the list of controls. The Statement of Applicability is a report (Reports), built from the requirements. The audit action keeps its
  *  earlier name, so past entries read the same. */
-export function exportControlList() {
-  return viaApi(gated(() => csv(["Doc", "Control", "Title", "Domain", "Owner", "Status", "Frameworks"],
-    scoped("controls", DATA.controls).map((c) => ["Control list", c.id, c.title, c.domain, c.owner, c.status, mappedFws(c).map((k) => FW_SHORT[k] || k).join("|")]))),
-  logged(() => csv(["Doc", "Control", "Title", "Domain", "Owner", "Status", "Frameworks"],
-    scoped("controls", DATA.controls).map((c) => ["Control list", c.id, c.title, c.domain, c.owner, c.status, mappedFws(c).map((k) => FW_SHORT[k] || k).join("|")])), "controls.soa.exported", `${DATA.controls.length} controls`));
-}
+export const exportControlList = (stepUp?: string) => exportDocument("controls.soa.exported", {}, () => ({ file: controlListFile(shown(), library()), target: `${shown().length} controls` }), stepUp);
 /** The cross-framework matrix as shown: one row per control mapped to a chosen catalogue, the requirement codes per catalogue. */
-export function exportMatrix(fws: string[]) {
-  const build = () => csv(["Control", "Title", "Domain", "Status", ...fws.map((f) => FW_SHORT[f] || f)],
-    scoped("controls", DATA.controls).filter((c) => fws.some((f) => ((c.map || {})[f] || []).length))
-      .map((c) => [c.id, c.title, c.domain, c.status, ...fws.map((f) => ((c.map || {})[f] || []).join("|"))]));
-  return viaApi(gated(build), logged(build, "controls.matrix.exported", `${fws.length} catalogues`));
-}
-function workpaper(id: string) {
-    const c = [...DATA.controls, ...DATA.archivedControls].find((x) => x.id === id)!;
-    const tests = testsForControl(c.id);
-    return `LOCKED WORKPAPER — ${c.id} ${c.title}\nDomain: ${c.domain}\nOwner: ${c.owner}\nStatus: ${c.status}${c.archived ? ` (archived ${c.archived.at.slice(0, 10)} by ${c.archived.by}: ${c.archived.reason})` : ""}\nMappings: ${mappedFws(c).map((k) => (FW_SHORT[k] || k) + " " + c.map[k].join("/")).join("; ")}\nAttestation: ${c.attestation ? c.attestation.by + " on " + c.attestation.at : "none"}\nTests:\n${tests.map((t) => " - " + t.id + " " + t.name + " [" + t.result + "]").join("\n") || " none"}\n\nDraft workpaper for audit support. Requires reviewer sign-off.`;
-}
-export function exportWorkpaper(id: string) {
-  return viaApi(gated(() => workpaper(id)), logged(() => workpaper(id), "control.workpaper.exported", id));
-}
+export const exportMatrix = (fws: string[], stepUp?: string) => exportDocument("controls.matrix.exported", { fws }, () => ({ file: matrixFile(shown(), fws), target: `${shown().length} controls`, filter: { filters: { fws: fws.join(",") } } }), stepUp);
+export const exportWorkpaper = (id: string, stepUp?: string) => exportDocument("control.workpaper.exported", { target: id }, () => {
+  const c = shown().concat(scoped("controls", DATA.archivedControls)).find((x) => x.id === id); if (!c) throw new SodError("Control not found.");
+  return { file: workpaperFile(c, allTestsFor(id), library()), target: id, filter: { q: id } };
+}, stepUp);
 
 /* ---------- production only (the server keeps these records; the demonstration has no equivalent or simulates it) ---------- */
 export const withdrawException = (id: string, exId: string) => post<boolean>(`/controls/${encodeURIComponent(id)}/exceptions/${encodeURIComponent(exId)}`, { decision: "withdraw" });

@@ -235,7 +235,7 @@
     "**Company Admin or Owner** shares controls, evidence items and policies with the engagement → its assigned auditors can open only those records (plus the engagement's framework) in Controls, Evidence, Policies and Frameworks; anything else answers 404.",
     "**External Auditor** (the lead or another assigned auditor) raises an information request → the engagement's creator is notified → **Company Admin or Owner** responds → the lead auditor (or management, once answered) closes it; another assigned auditor is refused with the lead's name.",
     "**External Auditor** (the lead or another assigned auditor) drafts a finding (title, severity, recommendation) → the creator is notified → **Company Admin or Owner** accepts it (a real issue is created, owned by the accepting manager, due in 14 days, linked to the finding) or declines it with a reason → the auditor is notified.",
-    "**Lead auditor** or **Company Admin or Owner** generates the draft engagement report → `audit.report.generated`; another assigned auditor is refused with the lead's name.",
+    "**Lead auditor** or **Company Admin or Owner** generates the draft engagement report → the checks of an export of Audits (permission, the company's confirmation, secret-looking values) → `audit.report.generated`; another assigned auditor is refused with the lead's name.",
     "**Company Admin or Owner** completes the engagement (\"Complete & end auditor access\" while access is live) → refused while drafts await a decision or IRs are open; a reason is required if findings or PBC items are still open → access ends for the lead and every assigned auditor, answered IRs close, the engagement is locked.",
     "Phase 4c follow-up: **External Auditor** assigned to the engagement (live access) or **Company Admin or Owner** chooses Request evidence on the engagement page (or Request evidence beside a shared control that needs evidence) → an evidence request (Evidence section 20) → the assignee submits → an internal reviewer accepts it → the evidence is shared with the engagement (BP-013)"
   ],
@@ -860,9 +860,9 @@
         "billing": "N"
       },
       "notes": {
-        "admin": "Export in the table toolbar (phase 3c-1): the server builds the file from the module's list (filters applied), audited data.exported; no step-up by default (a company admin may add one at once). Draft engagement report (text) and the risk register snapshots management shared with the engagement (GAP-021).",
+        "admin": "Export in the table toolbar (phase 3c-1): the server builds the file from the module's list (filters applied), audited data.exported; no step-up by default (a company admin may add one at once). Draft engagement report (text), which passes the checks of an export of Audits, and the risk register snapshots management shared with the engagement (GAP-021).",
         "owner": "As admin, except a risk register snapshot shared with an engagement: a Company Admin only, as in Risk (GAP-022); the screen disables Download with the reason.",
-        "auditor": "Only engagements they are assigned to while access is live: the Audits table export (the list's own scope) and the risk snapshots management shared with that engagement (member ids removed). The draft report only for the lead auditor: another assigned auditor is refused with the lead's name (owner decision 2026-12-06, item 8). Otherwise 404."
+        "auditor": "Only engagements they are assigned to while access is live: the Audits table export (the list's own scope) and the risk snapshots management shared with that engagement (member ids removed). The draft report only for the lead auditor: another assigned auditor is refused with the lead's name (owner decision 2026-12-06, item 8). It passes the checks of an export of Audits; the lead has it on both plans until the company takes External Auditor off the Audits list; removing another role does not change it, and Export permissions says so when the list does not name the role. Otherwise 404."
       },
       "sources": [
         {
@@ -922,7 +922,7 @@
         },
         {
           "file": "front-end/src/server/ws/audits.ts",
-          "find": "if (c.actor.role === \"auditor\" && a.access.auditorId !== c.actor.id) refuse(leadOnlyBlock(\"report\", a.access.auditor ?? \"\"));",
+          "find": "if (lead && a.access.auditorId !== c.actor.id) refuse(leadOnlyBlock(\"report\", a.access.auditor ?? \"\"));",
           "what": "the report stays with the lead auditor"
         },
         {
@@ -954,6 +954,21 @@
           "file": "front-end/src/features/audits/AuditDetail.tsx",
           "find": "{...dis(svc.whyCannotReadSnapshot())}",
           "what": "Download disabled with the reason for anyone else"
+        },
+        {
+          "file": "front-end/src/server/ws/packs.ts",
+          "find": "const bad = opts.partial ? null : packBlock(pack, settings, me.role, tier);",
+          "what": "the export permission of every area whose data the report holds (deny by default; 403)"
+        },
+        {
+          "file": "front-end/src/server/ws/packs.ts",
+          "find": "if (need && !(await consumeStepUp(d, c, exportPurpose(pack.id), r.body.stepUp, sha256Hex)))",
+          "what": "a fresh confirmation when the company's step-up list holds one of those exports (STEP_UP_REQUIRED)"
+        },
+        {
+          "file": "front-end/src/server/ws/packs.ts",
+          "find": "const found = packSecrets(rows, { label: pack.label, rest });",
+          "what": "a secret-looking value refuses the report for a company admin's review, never shown"
         }
       ]
     },

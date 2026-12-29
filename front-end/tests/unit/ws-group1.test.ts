@@ -289,7 +289,7 @@ describe("cross-check fixes", () => {
     const grace = await member("grace@acme.example", "vendor", "Grace Lin");
     expect(body<{ id: string }>(await call("POST", "ws/controls", { title: "Restore drills", domain: "Business Continuity" }, jordan.cookie)).id).toBe("BC-4"); // BC-1 to BC-3 are library controls
     await call("POST", "ws/exports", { action: "controls.soa.exported", target: "999999 controls" }, jordan.cookie);
-    expect(log("controls.soa.exported")[0].target).toBe("1 controls");
+    expect(log("controls.soa.exported")[0].target).toBe("1 controls; 1 row; data: Controls");
     expect((await call("POST", "ws/exports", { action: "framework.gap.exported", target: "<script>" }, jordan.cookie)).status).toBe(404); // GAP-004: by framework id only
     expect((await call("POST", "ws/exports", { action: "control.workpaper.exported", target: "NOPE-1" }, jordan.cookie)).status).toBe(404);
     expect((await call("GET", "ws/members", {}, grace.cookie)).body).toEqual([]);

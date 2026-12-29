@@ -12,7 +12,10 @@ import { appStore, useData } from "@/lib/store";
 import { fwAssessed, readinessRows } from "@/lib/frameworks";
 import { ComplianceBandLegend } from "@/components/kit/ComplianceBand";
 import { metrics, openAudits, overdueIssues as listOverdueIssues, overdueVendors as listOverdueVendors } from "@/lib/metrics";
-import { getMe, wsLog } from "@/lib/audit";
+import { getMe } from "@/lib/audit";
+import { BOARD_PACK } from "@/lib/reportPacks";
+import { attempt } from "@/components/kit/sodKit";
+import { runPack } from "@/components/kit/TableExport";
 import { useGo } from "@/lib/route";
 import { useLayer } from "@/hooks/useLayer";
 import { COV_CATS, COV_FW, covCell, applyBoardPack, boardPackHTML, exportedBoardPack } from "@/features/overview/lib/boardPack";
@@ -87,13 +90,12 @@ function PostureOverview() {
     !can("vendors") && overdueVendors.length ? `${overdueVendors.length} overdue vendor review${overdueVendors.length === 1 ? "" : "s"}. Your role does not open Third parties.` : ""].filter(Boolean);
   const audits = openAudits();
 
-  const exportBoardPack = async () => {
-    wsLog("overview.boardpack.exported", "Board & executive pack", "System");
-    if (!(await exportedBoardPack())) { L.toast("Something went wrong. Please try again.", false); return; }
+  const exportBoardPack = () => attempt(L, async () => {
+    const items = await runPack(L, BOARD_PACK, exportedBoardPack); if (!items) return;
     let w: Window | null = null;
     try {
       // The tab inherits the site's CSP (blob: address): its markup has no inline style or script; the app styles it once loaded.
-      const url = URL.createObjectURL(new Blob([boardPackHTML("tab")], { type: "text/html;charset=utf-8" }));
+      const url = URL.createObjectURL(new Blob([boardPackHTML("tab", items)], { type: "text/html;charset=utf-8" }));
       w = window.open(url, "_blank");
       if (w) {
         w.opener = null; // detach (the "noopener" feature would make window.open return null)
@@ -104,9 +106,9 @@ function PostureOverview() {
       setTimeout(() => URL.revokeObjectURL(url), 60000);
     } catch { /* fall through to download */ }
     if (w) { L.toast("Board pack ready — use Print / Save as PDF"); return; }
-    if (!downloadText("Selvara-Board-Pack.html", boardPackHTML("file"), "text/html;charset=utf-8")) { L.toast("Download not available in this view", false); return; }
+    if (!downloadText("Selvara-Board-Pack.html", boardPackHTML("file", items), "text/html;charset=utf-8")) { L.toast("Download not available in this view", false); return; }
     L.toast("Board pack downloaded — open it, then Print / Save as PDF");
-  };
+  });
 
   // R6: a personal greeting, with the date (in the person's time zone) and what the page shows above it
   const now = new Date(); const hr = now.getHours();

@@ -10,6 +10,8 @@ import { hasRole } from "@/lib/sod";
 import { COMPANY_DOMAINS, SCHED_PACKS } from "@/lib/trustData";
 import * as svc from "@/features/reports/services/reports";
 import { ApprovalsPanel, attempt } from "@/components/kit/sodKit";
+import { runPack } from "@/components/kit/TableExport";
+import { packOf } from "@/lib/reportPacks";
 import { AskPanel } from "@/components/kit/AskPanel";
 import { fwAssessed, fwBandLabel, fwReadiness, NOT_ASSESSED, readinessRows } from "@/lib/frameworks";
 import { ComplianceBandLegend } from "@/components/kit/ComplianceBand";
@@ -67,10 +69,10 @@ export default function ReportsModule() {
   const schedule = (initial?: string) => L.openModal("Schedule a report", <ScheduleForm L={L} initial={initial} />);
 
   const generate = (name: string) => attempt(L, async () => {
-    const out = await svc.generateReport(name);
+    const pack = packOf(name); if (!pack) return;
+    const out = await runPack(L, pack, (token) => svc.generateReport(name, token)); if (!out) return;
     // a draft as plain text or CSV (no HTML), file name sanitised
     const ok = downloadText(safeFileName(out.fileName, "report.txt"), out.content, out.type);
-    wsLog("report.generated", name, "System");
     L.toast(ok ? "Generated " + name + (API_ON ? " (draft: review before you share it)" : " (demo)") : "Download not available in this view", ok);
   });
   const anyExternal = SCHED_PACKS.some((p) => p.external);
@@ -120,7 +122,8 @@ export default function ReportsModule() {
                 {SCHED_PACKS.map((r, i) => (
                   <tr key={r.id ?? i}>
                     <td><div className="strong">{r.name}</div>
-                      {r.held?.length ? <div className="field help" style={{ margin: "4px 0 0", display: "flex", gap: 4, alignItems: "flex-start", color: "var(--bad-ink)" }}><Icon name="alert" /><span>Held: {r.held.join(", ")} {r.held.length === 1 ? "is" : "are"} not on a verified company domain. Not sent until it is scheduled again.</span></div> : null}</td>
+                      {r.held?.length ? <div className="field help" style={{ margin: "4px 0 0", display: "flex", gap: 4, alignItems: "flex-start", color: "var(--bad-ink)" }}><Icon name="alert" /><span>Held: {r.held.join(", ")} {r.held.length === 1 ? "is" : "are"} not on a verified company domain. Not sent until it is scheduled again.</span></div> : null}
+                      {svc.scheduleHeldFor(r) ? <div className="field help" style={{ margin: "4px 0 0", display: "flex", gap: 4, alignItems: "flex-start", color: "var(--bad-ink)" }}><Icon name="alert" /><span>Held: {svc.scheduleHeldFor(r)} Not sent until someone who may export its data schedules it again.</span></div> : null}</td>
                     <td style={{ whiteSpace: "normal" }}>{r.recip || <span style={{ color: "var(--muted)" }}>—</span>}</td>
                     {anyExternal ? <><td>{r.external ? "External" : <span style={{ color: "var(--muted)" }}>—</span>}</td><td>{r.external && r.approvedBy ? r.approvedBy : <span style={{ color: "var(--muted)" }}>—</span>}</td></> : null}
                     <td>{r.freq}</td><td>{r.detail || <span style={{ color: "var(--muted)" }}>—</span>}</td>
@@ -145,13 +148,14 @@ export default function ReportsModule() {
         <div className="card" data-tour="reports-stored"><div className="c-head"><h2>Stored reports</h2></div>
           <div className="c-body flush scroll" style={{ padding: 0 }}>
             <Table cols={[{ t: "Report" }, { t: "Category" }, { t: "Cadence" }, { t: "" }]}>
-              {DATA.reports.map((r) => (
-                <tr key={r.name}><td className="strong">{r.name}</td><td>{r.cat}</td><td>{r.updated}</td>
+              {DATA.reports.map((r) => { const block = can ? svc.reportBlock(r.name) : null; const off = !can || !!block; const whyNot = why ?? block ?? undefined; return (
+                <tr key={r.name}><td style={{ whiteSpace: "normal" }}><div className="strong">{r.name}</div>
+                  {block ? <div className="field help" style={{ margin: "4px 0 0", display: "flex", gap: 4, alignItems: "flex-start" }}><Icon name="lock" /><span>{block}</span></div> : null}</td><td>{r.cat}</td><td>{r.updated}</td>
                   <td className="r" style={{ whiteSpace: "nowrap" }}>
-                    <button className="btn btn-ghost sm" disabled={!can} title={why ?? `Schedule ${r.name}`} aria-label={`Schedule ${r.name}`} onClick={() => schedule(r.name)}><Icon name="calendar" /></button>
-                    <button className="btn btn-ghost sm" disabled={!can} title={why} aria-label={`Generate now: ${r.name}`} onClick={() => generate(r.name)}><Icon name="reports" /><span className="max-[600px]:hidden">Generate now</span></button>
+                    <button className="btn btn-ghost sm" disabled={off} title={whyNot ?? `Schedule ${r.name}`} aria-label={`Schedule ${r.name}`} onClick={() => schedule(r.name)}><Icon name="calendar" /></button>
+                    <button className="btn btn-ghost sm" disabled={off} title={whyNot} aria-label={`Generate now: ${r.name}`} onClick={() => generate(r.name)}><Icon name="reports" /><span className="max-[600px]:hidden">Generate now</span></button>
                   </td></tr>
-              ))}
+              ); })}
             </Table>
           </div></div>
       </div>
