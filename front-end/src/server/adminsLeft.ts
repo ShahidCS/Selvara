@@ -18,7 +18,9 @@ const system = (tenantId: string, ip = "system"): Actor => ({ id: "", name: "Sys
 /** A change saved at the same moment: read again, twice. */
 async function again<T>(f: () => Promise<T>, tries = 3): Promise<T> { try { return await f(); } catch (e) { if (e instanceof WsConflict && tries > 1) return again(f, tries - 1); throw e; } }
 
-/** `was`: who held it before, when the caller knows (an approved transfer): told also when the company has no record yet. */
+/** Who is Company Owner now: read before a change that may end their membership, and given to `adminsChanged` as `was`. */
+export const ownerNow = async (d: Deps, tenantId: string) => (await d.dir.designations(tenantId, "")).owner ?? undefined;
+/** `was`: who held it before the change, when the caller knows: told also when the company has no record yet. */
 async function tellOwner(d: Deps, a: { tenantId: string; id: string }, was?: string): Promise<void> {
   const now = (await d.dir.designations(a.tenantId, "")).owner ?? "";
   const before = await d.ws.tx(system(a.tenantId), d.now(), async (t) => {

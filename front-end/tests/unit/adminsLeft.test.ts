@@ -5,6 +5,7 @@ import { adminsLeftCheck } from "@/server/expiryJobs";
 import type { ExpiryCtx } from "@/server/expiryJobs";
 import { STAMP } from "@/server/jobStamp";
 import { CREATOR_LEFT } from "@/lib/apiKeys";
+import type { ScimHeld } from "@/server/scim";
 import { body, error, ORIGIN, world, type Who, type World } from "./identityHarness";
 
 /* What follows when a company's admins change (owner decisions of 2026-12-29): the keys of a former admin end for good, and a new Company
@@ -66,5 +67,17 @@ describe("a new Company Owner", () => {
   it("who succeeded because the owner left is told by the same change", async () => {
     await daily(); member(casey).designation = "deputy"; expect(await x.dir.removeMember(x.NORTH, "", jordan.id, "test", x.w.clock, x.store.auditLog[0])).toBe("ok");
     await adminsChanged(x.d, { tenantId: x.NORTH, id: "" }); expect(x.told(casey.id, /^You are now Company Owner/)).toHaveLength(1); expect(x.told(robin.id, /^Casey Morgan is now Company Owner/)).toHaveLength(1);
+  });
+  it("who succeeded because the owner was offboarded is told also when the company has no record yet", async () => {
+    const ask = body<{ id: string }>(await x.call("POST", `ws/people/${jordan.id}/offboard`, { transferToId: casey.id }, casey.cookie)); x.outbox.length = 0;
+    expect((await x.call("POST", `ws/approvals/${ask.id}/approve`, WHY, robin.cookie)).status).toBe(200); expect((await x.dir.designations(x.NORTH)).owner).toBe(casey.id);
+    expect(x.told(casey.id, /^You are now Company Owner of Northwind Test, in place of Jordan Avery\./)).toHaveLength(1); expect(x.outbox.map((m) => [m.to, m.subject])).toContainEqual([casey.email, "You are now Company Owner of Northwind Test"]);
+    expect(x.told(jordan.id, /Company Owner/)).toEqual([]); await daily(); expect(x.told(casey.id, /^You are now Company Owner/)).toHaveLength(1);
+  });
+  it("who succeeded because the identity provider removed the owner is told also when the company has no record yet", async () => {
+    const h: ScimHeld = { id: "H1", userId: jordan.id, userName: jordan.email, person: "Jordan Avery", action: "deactivate", why: "privileged", at: x.w.clock, tokenId: "", tokenLabel: "test" };
+    await x.d.ws.tx(x.system(x.NORTH), x.w.clock, (t) => t.insert("scim-held", "H1", h)); expect((await x.call("POST", "ws/scim-held/H1/apply", {}, robin.cookie)).status).toBe(200);
+    expect((await x.dir.designations(x.NORTH)).owner).toBe(casey.id); expect(x.told(casey.id, /^You are now Company Owner of Northwind Test, in place of Jordan Avery\./)).toHaveLength(1);
+    expect(x.told(robin.id, /is now Company Owner/)).toEqual([]); // never the person who acted
   });
 });

@@ -11,7 +11,7 @@ import { approvalsView, invalid, membersOf, missing, modAllowed, namesOf, ok, re
 import { approvalStepUp } from "./decisionGate";
 import { actsAs } from "./delegation";
 import { approvalRecord } from "./structured";
-import { adminsChanged, warnings } from "../adminsLeft";
+import { adminsChanged, ownerNow, warnings } from "../adminsLeft";
 import { breakGlassWarning } from "../sso/breakGlass";
 import { PEOPLE_KINDS, VERB, applyMfaReset, dropFiles, endSessions, mailMfaReset, offboardIn, sweepPeople, withLinks } from "./people";
 import { afterLeaving } from "../billingContact";
@@ -37,6 +37,7 @@ export function flowRoutes(h: WsHelpers) {
     const pre = decision === "approve" ? await d.ws.tx(me, d.now(), (t) => t.approval(id, ["mfa-reset-member", RECOVERY_MEMBER])) : null;
     const keep = pre ? { personId: String(pre.payload.personId), passkeys: await resetKeepsPasskeys(d, String(pre.payload.personId)), support: await supportResets(d, String(pre.payload.personId)),
       recovery: pre.kind === RECOVERY_MEMBER ? (await recoveryRefusal(d, String(pre.payload.personId), me.tenantId, false, r.ip)) ?? recoveryMailBlock(d) : null } : null;
+    const owner = decision === "approve" ? await ownerNow(d, me.tenantId) : undefined; // who held it before an offboarding
     const res = await d.ws.tx(me, d.now(), async (t) => {
       await sweepPeople(t); await sweepAccess(t);
       const a = (await t.approval(id, KINDS)) ?? missing("Request");
@@ -121,7 +122,7 @@ export function flowRoutes(h: WsHelpers) {
         const { files } = await offboardIn(t, d, p, to, `; approved by ${by}`);
         after = async () => {
           if (p.member) {
-            await endSessions(d, p.id, me.tenantId, "Offboarded"); Object.assign(answer, warnings(await breakGlassWarning(d, me, p, "was offboarded"), await adminsChanged(d, me)));
+            await endSessions(d, p.id, me.tenantId, "Offboarded"); Object.assign(answer, warnings(await breakGlassWarning(d, me, p, "was offboarded"), await adminsChanged(d, me, owner)));
             await afterLeaving(d, me);
           }
           await dropFiles(d, files);
