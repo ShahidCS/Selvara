@@ -228,7 +228,7 @@
     },
     {
       "case": "Plan limit reached",
-      "behaviour": "Seats are on the price list but no server code enforces them. A company may have one waiting plan-change request. Finance amounts above USD 1,000 need a second approver."
+      "behaviour": "The plan's seats on the price list are the company's seat limit, which the server enforces (SOD_MATRIX section 39): with every seat taken, an invitation, a request to join, a role change into an internal role and provisioning are refused. A company may have one waiting plan-change request. Finance amounts above USD 1,000 need a second approver."
     },
     {
       "case": "File upload rejected",

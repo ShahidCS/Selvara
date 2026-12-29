@@ -301,7 +301,7 @@ Every entry is written to the company's (or, in the Admin Console, the platform'
 | Owner leaves the company | There is no company owner (the 'owner' role is the Control, Policy and Risk Owner). If the admin who made a Team request leaves, the request stays open and another admin can still approve it; their invitations stay valid until revoked or expired; a support grant they gave stays live until it ends (at most 8 hours) unless revoked. The last admin can never be offboarded. |
 | Role downgraded mid-workflow | Access is read from the membership on every request, so once a demotion is approved the person loses Team & Rules at once. Their pending requests stay decidable by other admins (the requester's current role is not checked again). If the member a pending role request is about changes role or leaves, applying it fails ('changed since the request') and the vote is rolled back. |
 | Record reassigned | Not applicable: Team records have no owner to reassign; an invitation keeps its inviter and a request its requester. |
-| Plan limit reached | No plan or seat limit is checked when inviting, approving a request to join or changing roles (the plan's seat count is only shown in Billing). At most 20 email domains; one pending invitation per email; one open request per member or record kind. |
+| Plan limit reached | With every seat of the plan taken, an invitation, a request to join, a role change into an internal role and provisioning are refused until a seat is free or the plan changes (SOD_MATRIX section 39; no limit without a billing account). At most 20 email domains; one pending invitation per email; one open request per member or record kind. |
 | File upload rejected | No uploads in this module. |
 
 ## Questions this module must answer

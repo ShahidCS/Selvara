@@ -79,7 +79,7 @@ stateDiagram-v2
 ## 4. Step-by-step workflow
 
 1. **Company Admin** or **Billing admin** opens Billing & Invoices → sees the plan, seats used against the plan, invoices, payments and earlier plan requests.
-2. **Company Admin** or **Billing admin** asks for another plan → the request waits for the Selvara team → **Platform Super Admin** (elevated, Admin Console) accepts or declines with a reason → an accepted plan applies from the next invoice.
+2. **Company Admin** or **Billing admin** asks for another plan → the request waits for the Selvara team → **Platform Super Admin** (elevated, Admin Console) accepts or declines with a reason → an accepted plan applies from the next invoice. While a change is pending they may ask to keep the current plan the same way; accepted, it cancels the change.
 3. **Company Admin** or **Billing admin** selects Pay on an open invoice (when card payment is configured) → is sent to the provider's hosted page (no card data reaches Selvara) → the invoice shows as paid only when the provider's signed webhook confirms the payment. Otherwise the invoice is paid by bank transfer.
 
 ## 5. Permissions

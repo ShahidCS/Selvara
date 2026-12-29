@@ -162,7 +162,8 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 - The database applies the change only inside the approving transaction and re-checks that the approver is an elevated super admin (platform_create_company, platform_set_company_status, platform_admin_invite_link). Row level security also refuses the application role any direct write to companies without a live elevation of an active platform super admin, and any write to platform staff (migration 0021, GAP-079).
 - Emailing the first admin's invitation link is a single elevated super admin action; the link goes only by email.
 - A request is refused when no second active super admin exists. Platform staff can never be a company admin (checked on request and in the database).
-- Support sessions are not elevations for changes: read-only, customer-granted, logged in the customer's own log; one live elevation or session per person.
+- A company in its closure's export window is reactivated or closed only through its closure: its row leads to Closures, and the server refuses both actions.
+- Support sessions are not elevations for changes: read-only, customer-granted, logged in the customer's own log; one live elevation or session per person. The page says why a session it showed is over: the company ended the access, or the time ran out.
 - Help inbox answers and status changes need no elevation and no second person (read-mostly support work).
 - Staff answer, close or reopen a help question only after reading the asker's last message: the request carries when the question last changed on their screen, and the server refuses it (409) when the asker has written since. The inbox always holds every open question, the longest waiting first; older answered and closed ones are loaded with Show older.
 
@@ -201,7 +202,7 @@ Every entry is written to the company's (or, in the Admin Console, the platform'
 | approval.platform-company-admin-invite.requested / .approved / .rejected / .withdrawn / .expired; platform.company.admin_invited (platform) + tenant.admin_invited (company, actor Platform) | a new first admin is asked for, decided, and invited when approved (GAP-078) | company code, the new admin's address, reason, requester and approver (the company's entry: code and address only) |
 | platform.support.started / ended (platform); support.access.started / ended, support.viewed (company) | support session lifecycle and each view | staff name and id, company, ticket, reason, what was viewed, IP &lt;IP&gt; |
 | help.question.asked / followed_up / closed (company); platform.help.answered / closed / reopened (platform) | help inbox steps | actor, question reference, subject |
-| approval.platform-audit-chain-clear.* | the repair of a broken audit chain is asked for and decided under Platform requests (BP-032, see Platform Security) | actor, time, chain, entry, reason, ticket |
+| approval.platform-audit-chain-clear.* | the repair of a broken audit chain is asked for (Platform Security) and decided here, under Requests (BP-032, see Platform Security) | actor, time, chain, entry, reason, ticket |
 | platform.company.closure_notice | a closure notice or reminder was sent, or there was nobody to tell (once) | actor System, company code and name, stage, how many admins, emails sent and not sent |
 
 ## 10. Edge cases

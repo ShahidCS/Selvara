@@ -434,7 +434,7 @@
     },
     {
       "case": "Plan limit reached",
-      "behaviour": "No plan or seat limit is checked when inviting, approving a request to join or changing roles (the plan's seat count is only shown in Billing). At most 20 email domains; one pending invitation per email; one open request per member or record kind."
+      "behaviour": "With every seat of the plan taken, an invitation, a request to join, a role change into an internal role and provisioning are refused until a seat is free or the plan changes (SOD_MATRIX section 39; no limit without a billing account). At most 20 email domains; one pending invitation per email; one open request per member or record kind."
     },
     {
       "case": "File upload rejected",
