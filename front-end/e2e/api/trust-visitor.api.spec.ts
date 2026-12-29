@@ -44,7 +44,7 @@ test("the public page: a request typed before the session ended is still there, 
   await c.ok(`ws/trust/requests/${(await c.data()).requests[0].id}/approve`, { resourceIds: [id] }, c.casey.cookie); await page.reload(); await page.getByRole("button", { name: /^I accept the NDA/ }).click();
   await expect(page.getByRole("button", { name: "Ask again to keep access" })).toBeVisible(); await expect(page.locator("body")).not.toContainText("internal-draft");
   await page.getByRole("button", { name: "View Penetration test summary" }).click(); const dlg = page.getByRole("dialog"); await expect(dlg.locator("canvas, iframe").first()).toBeVisible({ timeout: 30_000 }); await expect(dlg).not.toContainText("cannot be shown"); await page.keyboard.press("Escape");
-  await page.getByLabel("Your question").fill("Where is the moon?"); await page.getByRole("button", { name: "Ask", exact: true }).click(); await expect(page.getByText("No published answer")).toBeVisible(); await expect(page.getByText("nobody replies to questions here")).toBeVisible();
+  await page.getByLabel("Your question").fill("Where is the moon?"); await page.getByRole("button", { name: "Ask", exact: true }).click(); await expect(page.getByText("No published answer", { exact: true })).toBeVisible(); await expect(page.getByText("nobody replies to questions here")).toBeVisible();
 });
 
 test("a Viewer's question keeps its answer on screen, and a document without a file is marked for the company", async ({ page, browser, baseURL }) => {
