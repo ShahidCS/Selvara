@@ -181,8 +181,13 @@
   "notifications": [
     {
       "trigger": "Create / suspend / reactivate requested",
-      "recipients": "none (listed under Requests for the other super admins)",
-      "channel": "none"
+      "recipients": "every other active Platform Super Admin (kind, requester and company; reminded at half and 90 percent of its 24 hours, job 29); the requester when it is decided or ran out",
+      "channel": "in-app and email (the outcome in-app only)"
+    },
+    {
+      "trigger": "A company with one admin asks Selvara for a people decision",
+      "recipients": "every active Platform Super Admin: the company and the kind of decision, never the person or address; reminded at half and 90 percent of its time; the requester reads the outcome",
+      "channel": "in-app and email (the outcome in-app only)"
     },
     {
       "trigger": "Email first admin pressed",
@@ -193,6 +198,11 @@
       "trigger": "Company suspended or reactivated",
       "recipients": "nobody directly; the company's own audit log records tenant.suspended / tenant.reactivated",
       "channel": "none"
+    },
+    {
+      "trigger": "A company closure approved or cancelled, and at least 7 days and 1 day before the deletion (job 31)",
+      "recipients": "the Company Owner and every active Company Admin (the date, never why)",
+      "channel": "email and in-app"
     },
     {
       "trigger": "Support session started, viewed, ended",
@@ -260,6 +270,11 @@
       "event": "approval.platform-audit-chain-clear.*",
       "when": "the repair of a broken audit chain is asked for and decided under Platform requests (BP-032, see Platform Security)",
       "fields": "actor, time, chain, entry, reason, ticket"
+    },
+    {
+      "event": "platform.company.closure_notice",
+      "when": "a closure notice or reminder was sent",
+      "fields": "actor System, company code and name, stage, how many admins, emails sent and not sent"
     }
   ],
   "edgeCases": [
@@ -1116,7 +1131,7 @@
         },
         {
           "file": "front-end/src/server/admin.ts",
-          "find": "const id = await d.plat.requestApproval(c.p.id, { kind: REINVITE_KIND, title, subject: co.id,",
+          "find": "const id = await requestDecision(d, c.p, { kind: REINVITE_KIND, title, subject: co.id,",
           "what": "a platform request another elevated super admin approves (24 h)"
         },
         {
@@ -1299,6 +1314,37 @@
           "file": "front-end/src/server/helpdesk.ts",
           "find": "\"GET help/questions\": mine, \"POST help/questions\": ask,",
           "what": "company-side routes"
+        }
+      ],
+      "extra": true
+    },
+    {
+      "action": "Set a company's plan tier or setting locks (four-eyes)",
+      "cells": {
+        "super": "C",
+        "support": "N",
+        "admin": "N",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N",
+        "billing": "N"
+      },
+      "notes": {
+        "super": "Elevated; the tier, a reason for each lock, a reason and a ticket; not for a closed company; one request at a time; applied when a different elevated super admin approves, who reads each locked setting and its reason."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/admin.ts",
+          "find": "const governanceRequest = elevated(async (d, r, c) => {",
+          "what": "elevated platform super admins only"
+        },
+        {
+          "file": "front-end/src/server/admin.ts",
+          "find": "gov.set(x.id, governanceDiff(",
+          "what": "the approver reads what the request changes, setting by setting"
         }
       ],
       "extra": true

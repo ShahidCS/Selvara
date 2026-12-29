@@ -116,9 +116,9 @@
       "channel": "in-app"
     },
     {
-      "trigger": "Plan change requested, accepted or declined",
-      "recipients": "nobody",
-      "channel": "none (shown on the page)"
+      "trigger": "Plan change accepted or declined",
+      "recipients": "the active Company Admins and Billing admins (the reason in-app only)",
+      "channel": "in-app and email"
     },
     {
       "trigger": "Payment confirmed by the provider",

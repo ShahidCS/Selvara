@@ -255,8 +255,11 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | Invitation created, or its link sent again | the invited email address | email (when email is set up; otherwise the admin is told it was not sent) |
 | Request to join approved or rejected | the applicant | email (when email is set up; the admin's reason is not sent) |
 | Request to join from an address outside the company's email domains | the person who asked | email |
+| New request to join | the active Company Admins, once per person in a week | in-app, and a My Work task until it is decided |
+| Team request approved or rejected (by an admin, or by Selvara) | the person who asked: who decided and the reason; an approved invitation is emailed at once, and they read what to do when it could not go | in-app |
+| A new Company Owner (a transfer or a succession) | the new owner; every other active Company Admin | email and in-app for the new owner, in-app for the others |
 | Account locked under the company's lockout preset | the locked person | in-app |
-| New request to join; Team request created, approved or rejected; support grant given; support session opened | nobody | none (admins see them when they open Team & Rules; support sessions are listed in Support access from the company's audit log) |
+| Support grant given; support session opened | nobody | none (support sessions are listed in Support access from the company's audit log) |
 | A member has been suspended for 14 days (daily job 24) | the company admins, once | in-app |
 
 ## 9. Audit log events

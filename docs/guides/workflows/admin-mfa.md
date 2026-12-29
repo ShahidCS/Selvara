@@ -107,7 +107,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 
 | Trigger | Who receives it | Channel |
 |---|---|---|
-| Reset requested | the named approver | in-app |
+| Reset requested | the named approver only, reminded at half and 90 percent of its time; the requester when it is decided or ran out | in-app and email (never who is reset; the outcome in-app only) |
 | Reset or password recovery requested for a company's only active admin or owner | the person, at their own address | email |
 | Reset approved | the person reset | in-app and email |
 | Reset approved | the company it was asked for and every company where the person has a privileged role (audit log and admins) | in-app (audit log and notice) |

@@ -106,7 +106,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 
 | Trigger | Who receives it | Channel |
 |---|---|---|
-| Release or override requested | none (listed under Requests) | none |
+| Release or override requested | every other active Platform Super Admin (reminded at half and 90 percent of its time); the requester when it is decided or ran out | in-app and email (the outcome in-app only) |
 
 ## 9. Audit log events
 

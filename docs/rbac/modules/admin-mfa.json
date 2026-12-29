@@ -94,8 +94,8 @@
   "notifications": [
     {
       "trigger": "Reset requested",
-      "recipients": "the named approver",
-      "channel": "in-app"
+      "recipients": "the named approver only, reminded at half and 90 percent of its time; the requester when it is decided or ran out",
+      "channel": "in-app and email (never who is reset; the outcome in-app only)"
     },
     {
       "trigger": "Reset or password recovery requested for a company's only active admin or owner",
@@ -870,7 +870,7 @@
       "sources": [
         {
           "file": "front-end/src/server/admin8.ts",
-          "find": "const id = await d.plat.requestApproval(c.p.id, { kind: RECOVERY_ADMIN, title, subject: userId, ttlMs: 24 * HOUR, forbid: [userId],",
+          "find": "const id = await requestDecision(d, c.p, { kind: RECOVERY_ADMIN, title, subject: userId, ttlMs: 24 * HOUR, forbid: [userId],",
           "what": "24 h request, subject forbidden from deciding"
         },
         {

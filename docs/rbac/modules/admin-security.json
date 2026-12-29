@@ -170,9 +170,14 @@
       "channel": "in-app (audit log)"
     },
     {
+      "trigger": "An approved erasure can be completed (its 14 days have passed)",
+      "recipients": "every active Platform Super Admin, on the day and weekly until it is completed or cancelled (job 30): a count and a date",
+      "channel": "in-app and email"
+    },
+    {
       "trigger": "Purge deletion switch-on requested",
-      "recipients": "none (listed under Requests)",
-      "channel": "none"
+      "recipients": "every other active Platform Super Admin (reminded at half and 90 percent of its time); the requester when it is decided or ran out",
+      "channel": "in-app and email (the outcome in-app only)"
     }
   ],
   "auditEvents": [
@@ -195,6 +200,11 @@
       "event": "platform.audit.chain.checked / .broken / .cleared; approval.platform-audit-chain-clear.*",
       "when": "the daily check finishes a full pass or finds a break; its repair is asked for, decided and recorded",
       "fields": "chain, entry, reason, ticket, requester and approver"
+    },
+    {
+      "event": "privacy.erasure.reminded",
+      "when": "the super admins were reminded of an erasure that can be completed",
+      "fields": "actor System, pseudonym, masked address, date it was due, ticket"
     }
   ],
   "edgeCases": [

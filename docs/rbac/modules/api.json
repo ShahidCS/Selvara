@@ -176,6 +176,11 @@
       "channel": "in-app"
     },
     {
+      "trigger": "The admin who created a key stops being an active Company Admin",
+      "recipients": "the remaining Company Admins (which keys were revoked)",
+      "channel": "in-app"
+    },
+    {
       "trigger": "A company event occurs (control failed, audit completed, risk updated, evidence updated, policy published, access revoked, issue created)",
       "recipients": "approved, active webhook endpoints subscribed to it",
       "channel": "webhook (HTTPS POST signed with HMAC-SHA256; event, action and record ids only)"

@@ -166,6 +166,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 |---|---|---|
 | Key or webhook approved | the requesting admin | in-app (open it within 60 minutes) |
 | Key or webhook request rejected | the requesting admin | in-app |
+| The admin who created a key stops being an active Company Admin | the remaining Company Admins (which keys were revoked) | in-app |
 | A company event occurs (control failed, audit completed, risk updated, evidence updated, policy published, access revoked, issue created) | approved, active webhook endpoints subscribed to it | webhook (HTTPS POST signed with HMAC-SHA256; event, action and record ids only) |
 | A webhook delivery fails | nobody | none (audited as webhook.delivery_failed, shown in the event stream) |
 

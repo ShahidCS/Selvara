@@ -129,7 +129,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 |---|---|---|
 | Invoice issued or sent again | the billing account's contact | email (from the Admin Console, when email is set up) |
 | The billing contact's membership ended (they stay the contact, with a warning beside them, until it is changed; never for a contact who was no member) | the active Company Admins and Billing admins | in-app |
-| Plan change requested, accepted or declined | nobody | none (shown on the page) |
+| Plan change accepted or declined | the active Company Admins and Billing admins (the reason in-app only) | in-app and email |
 | Payment confirmed by the provider | nobody | none (the invoice shows as paid) |
 
 ## 9. Audit log events

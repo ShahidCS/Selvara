@@ -162,8 +162,13 @@
     },
     {
       "trigger": "Price-list or finance request needing approval",
-      "recipients": "none (listed under Requests)",
-      "channel": "none"
+      "recipients": "every other active Platform Super Admin (reminded at half and 90 percent of its time); the requester when it is decided or ran out",
+      "channel": "in-app and email (the outcome in-app only)"
+    },
+    {
+      "trigger": "A company asks for another plan",
+      "recipients": "every active Platform Super Admin",
+      "channel": "in-app and email"
     },
     {
       "trigger": "Billing change to a company",

@@ -262,14 +262,29 @@
       "channel": "email"
     },
     {
+      "trigger": "New request to join",
+      "recipients": "the active Company Admins, once per person in a week",
+      "channel": "in-app, and a My Work task until it is decided"
+    },
+    {
+      "trigger": "Team request approved or rejected (by an admin, or by Selvara)",
+      "recipients": "the person who asked: who decided and the reason; an approved invitation is emailed at once, and they read what to do when it could not go",
+      "channel": "in-app"
+    },
+    {
+      "trigger": "A new Company Owner (a transfer or a succession)",
+      "recipients": "the new owner; every other active Company Admin",
+      "channel": "email and in-app for the new owner, in-app for the others"
+    },
+    {
       "trigger": "Account locked under the company's lockout preset",
       "recipients": "the locked person",
       "channel": "in-app"
     },
     {
-      "trigger": "New request to join; Team request created, approved or rejected; support grant given; support session opened",
+      "trigger": "Support grant given; support session opened",
       "recipients": "nobody",
-      "channel": "none (admins see them when they open Team & Rules; support sessions are listed in Support access from the company's audit log)"
+      "channel": "none (support sessions are listed in Support access from the company's audit log)"
     },
     {
       "trigger": "A member has been suspended for 14 days (daily job 24)",
