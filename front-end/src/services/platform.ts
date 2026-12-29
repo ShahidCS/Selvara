@@ -3,6 +3,7 @@
    the choice. */
 import { apiFetch } from "./http";
 import type { ApprovalItem } from "./team";
+import type { Tier } from "@/lib/governance";
 import type { ChainCheck, ChainHead, ExpectedHead } from "@/lib/auditHead";
 import type { CheckpointLineResult, CheckpointRefusal } from "@/lib/auditCheckpoint";
 
@@ -29,6 +30,10 @@ export const requestStatus = (ref: string, action: "suspend" | "reactivate", rea
  *  for 30 days, and the daily purge job deletes it. A cancellation during those 30 days is a request too. */
 export interface CompanyClosure { tenantId: string; ref: string; name: string; status: "Window" | "Cancelled" | "Deleted"; reason: string; ticket: string; requestedBy: string; approvedBy: string; approvedAt: number; exportUntil: number; msLeft: number; due: boolean; /** BP-010: legal holds that stop its deletion. */ holds?: string[]; cancelledAt?: number; cancelledBy?: string; cancelReason?: string; deletedAt?: number; result?: Record<string, number> }
 export const listClosures = () => apiFetch<CompanyClosure[]>("/admin/closures");
+/** The company's tier and locks in force, and the settings a lock can be set on (SOD_MATRIX section 24). */
+export interface CompanyGovernanceInfo { ref: string; company: string; tier: Tier; locks: Record<string, string>; pending: boolean; settings: { key: string; area: string; label: string; default: string | number; limit: string | number; locked: string | null }[] }
+export const companyGovernance = (ref: string) => apiFetch<CompanyGovernanceInfo>(`/admin/companies/${encodeURIComponent(ref)}/governance`);
+export const requestCompanyGovernance = (ref: string, tier: Tier, locks: Record<string, string>, reason: string, ticket: string) => post<{ pending: true; id: string }>(`/admin/companies/${encodeURIComponent(ref)}/governance`, { tier, locks, reason, ticket });
 export const requestClose = (ref: string, reason: string, ticket: string) => post<{ pending: true; id: string }>("/admin/closures", { ref, reason, ticket });
 export const requestCancelClose = (tenantId: string, reason: string, ticket: string) => post<{ pending: true; id: string }>(`/admin/closures/${encodeURIComponent(tenantId)}/cancel`, { reason, ticket });
 /** GAP-078: asks to invite a new first admin to an active company with no active admin, no open admin invitation and no open invitation for

@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { Chip, DataTable, Empty, Icon, RowActions, StatusChip, type DTColumn, type DTExport } from "@/components/ui";
 import { ResetFacts } from "@/components/kit/ResetFacts";
 import { useLayer } from "@/hooks/useLayer";
+import { TIER_LABEL, type GovernanceDiff } from "@/lib/governance";
 import { REASON_MIN } from "@/lib/rules";
 import { SodError } from "@/lib/sod";
 import { bumpData, useData } from "@/lib/store";
@@ -65,6 +66,18 @@ export function LegalHoldNote({ holds }: { holds: string[] }) {
   return <p className="field help" style={{ marginTop: 0 }}><Chip cls="warn" icon="alert">Legal hold</Chip> {holds.join(", ")}. The company cannot be closed until its admins release the hold.</p>;
 }
 
+/** What a request changes in a company's tier and setting locks: what the approver reads before deciding. */
+export function GovernanceFacts({ g }: { g: GovernanceDiff }) {
+  return (
+    <div style={{ margin: "0 0 10px" }}>
+      <p style={{ margin: "0 0 6px" }}>Plan rules: {g.from === g.to ? <><strong>{TIER_LABEL[g.to]}</strong> (no change)</> : <>{TIER_LABEL[g.from]} → <strong>{TIER_LABEL[g.to]}</strong></>}</p>
+      {g.locks.length ? <><p style={{ margin: "0 0 4px" }}>Locked settings ({g.locks.length}). The company keeps each at its value in force and cannot change it:</p>
+        <ul style={{ margin: "0 0 6px", paddingInlineStart: 18 }}>{g.locks.map((x) => <li key={x.label}><strong>{x.label}</strong> <Chip cls={x.isNew ? "warn" : "neutral"} icon="lock">{x.isNew ? "New lock" : "Locked already"}</Chip><br /><span className="field help">{x.area}. Reason the company reads: {x.reason}</span></li>)}</ul></>
+        : <p style={{ margin: "0 0 4px" }}>No setting is locked.</p>}
+      {g.released.length ? <p style={{ margin: 0 }}>Lock removed: {g.released.join(", ")}.</p> : null}
+    </div>
+  );
+}
 function DecideRequest({ a, decision, decide, close }: { a: ApprovalItem; decision: "approve" | "reject"; decide: Decide; close: () => void }) {
   const L = useLayer();
   const [reason, setReason] = useState(""); const [err, setErr] = useState(""); const [busy, setBusy] = useState(false);
@@ -81,6 +94,7 @@ function DecideRequest({ a, decision, decide, close }: { a: ApprovalItem; decisi
       <p className="field help" style={{ marginTop: 0 }}>Requested by {a.requestedBy} on {utcMin(a.createdAt)}.</p>
       {a.review ? <ResetFacts r={a.review} /> : null}
       {(a.asked && !a.review) || a.votes.length ? <div style={{ margin: "0 0 10px" }}><ReasonGiven by={a.requestedBy} reason={a.review ? "" : a.asked ?? ""} /><ApproverReasons votes={a.votes} /></div> : null}
+      {a.governance ? <GovernanceFacts g={a.governance} /> : null}
       {a.holds?.length ? <LegalHoldNote holds={a.holds} /> : null}
       <div className="field"><label htmlFor="dr-reason">Reason (at least {REASON_MIN} characters)</label><textarea className="input" id="dr-reason" data-focus rows={3} maxLength={300} style={{ resize: "vertical" }} value={reason} onChange={(e) => { setReason(e.target.value); setErr(""); }} aria-invalid={!!err} aria-describedby={err ? "dr-err" : undefined} /></div>
       <p className="field help errmsg" id="dr-err" role="alert" style={{ display: err ? "flex" : "none" }}><Icon name="alert" /><span>{err}</span></p>

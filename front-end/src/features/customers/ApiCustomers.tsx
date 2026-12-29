@@ -10,6 +10,7 @@ import { bumpData, useData, useModState } from "@/lib/store";
 import * as svc from "@/services/platform";
 import { ApiSupportSessions } from "./ApiSupportSessions";
 import { SupportQuestions } from "./SupportQuestions";
+import { GovernanceForm } from "./GovernanceForm";
 
 /* Customers & Usage in production (slice 3a): the companies on the platform, with member counts only (no member names). An elevated platform
    super admin asks to create, suspend or reactivate a company; another super admin approves under Requests, and only then does it happen. A
@@ -128,6 +129,7 @@ function Companies({ s }: { s: ElevationState }) {
         c.admins === 0 && c.status === "Active" && { label: "Invite first admin", icon: "user", name: `Invite a new first admin: ${c.name}`, whyNot: c.pendingAdminInvites > 0 ? ADMIN_INVITE_OPEN : s.locked ? gate || "Not available" : null, run: () => L.openModal(`Invite a new first admin to ${c.name}`, (close) => <ReinviteForm c={c} close={close} />) },
         c.status === "Active" && { label: "Suspend", icon: "x", name: `Suspend: ${c.name}`, whyNot: s.locked ? gate || "Not available" : null, run: () => L.openModal(`Suspend ${c.name}`, (close) => <StatusForm c={c} action="suspend" close={close} />) },
         c.status === "Suspended" && { label: "Reactivate", icon: "check", name: `Reactivate: ${c.name}`, whyNot: s.locked ? gate || "Not available" : null, run: () => L.openModal(`Reactivate ${c.name}`, (close) => <StatusForm c={c} action="reactivate" close={close} />) },
+        c.status !== "Closed" && { label: "Plan rules and locks", icon: "lock", name: `Plan rules and setting locks: ${c.name}`, whyNot: s.locked ? gate || "Not available" : null, run: () => L.openModal(`Plan rules and setting locks of ${c.name}`, (close) => <GovernanceForm c={c} close={close} />, undefined, { wide: true }) },
         c.status !== "Closed" && { label: "Close company", icon: "trash", name: `Close: ${c.name}`, whyNot: s.locked ? gate || "Not available" : null, run: () => L.openModal(`Close ${c.name}`, (close) => <CloseForm c={c} close={close} />) },
       ]} />) },
   ];

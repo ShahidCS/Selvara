@@ -25,6 +25,7 @@ import { demoConfirmed } from "./identity";
 import { rolePurpose } from "@/lib/privilegedRequests";
 import type { ResetReview } from "@/lib/resetReview";
 import type { RequirementNotice } from "@/lib/ssoRequirement";
+import type { GovernanceDiff } from "@/lib/governance";
 import { wsMeta } from "./ws";
 import { UPLOAD_MAX_MB, UPLOAD_MIN_MB, uploadLimitBytes } from "@/lib/uploadPolicy";
 
@@ -367,10 +368,13 @@ export const transferOwner = (userId: string, reason: string) => post<{ pending:
 export const setManager = (memberId: string, managerId: string | null) => post<{ manager: string | null }>(`/team/members/${encodeURIComponent(memberId)}/manager`, { managerId });
 export const changeRole = (memberId: string, role: string) => post<{ pending: boolean; id?: string; assisted?: boolean }>(`/team/members/${encodeURIComponent(memberId)}/role`, { role });
 export interface ApprovalItem { id: string; kind: string; title: string; requestedBy: string; status: "Pending" | "Approved" | "Rejected" | "Withdrawn" | "Expired"; createdAt: number; expiresAt: number; reason: string | null; /** Why the requester asked. */ asked?: string; votes: { by: string; at: number; reason: string }[]; mine: boolean; /** Why you cannot decide it (null: you may). */ block: string | null;
-  /** Selvara platform staff decide it: the company had no second admin who could (migration 0034). */ assisted?: boolean; /** BP-010: a request to close a company: its active legal holds, which refuse the approval. */ holds?: string[]; /** An MFA reset: what the approver reads first. */ review?: ResetReview }
+  /** Selvara platform staff decide it: the company had no second admin who could (migration 0034). */ assisted?: boolean; /** BP-010: a request to close a company: its active legal holds, which refuse the approval. */ holds?: string[]; /** A company's tier and locks: what the request changes. */ governance?: GovernanceDiff; /** An MFA reset: what the approver reads first. */ review?: ResetReview }
 export const listApprovals = () => apiFetch<ApprovalItem[]>("/team/approvals");
 export const decideRequest = (id: string, decision: "approve" | "reject" | "withdraw", reason = "") => post<{ status: string; warning?: string }>(`/team/approvals/${encodeURIComponent(id)}/${decision}`, { reason });
 export interface InvitationItem { id: string; email: string; role: string; status: "Pending" | "Accepted" | "Revoked" | "Expired"; invitedBy: string; createdAt: number; expiresAt: number; linkAt?: number; approvalId?: string }
+/** What the list calls it: an approved invitation without a link has not been sent (nothing reached the person). */
+export const LINK_NOT_SENT = "Approved, link not sent";
+export const invitationLabel = (i: Pick<InvitationItem, "status" | "approvalId" | "linkAt">): string => (i.status === "Pending" && i.approvalId && !i.linkAt ? LINK_NOT_SENT : i.status);
 export const listInvitations = () => apiFetch<InvitationItem[]>("/team/invitations");
 /** The link comes back once (only its hash is stored). Admin and owner invitations come back `pending` until a second admin approves them. */
 /** The server emails the invitation link (`emailed`); the link never comes back to the browser. `mail` says why it was not sent. */

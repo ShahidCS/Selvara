@@ -218,6 +218,14 @@ export function locksBlock(locks: unknown): string | null {
   }
   return null;
 }
+/** What a request about a company's tier and locks changes, in words, for the person who approves it and the form that asks (SOD_MATRIX
+ *  section 24): each lock with its setting, where it is and its reason. */
+export interface GovernanceDiff { from: Tier; to: Tier; locks: { label: string; area: string; reason: string; isNew: boolean }[]; released: string[] }
+export function governanceDiff(now: PlatformGovernance, next: PlatformGovernance): GovernanceDiff {
+  const name = (k: string) => settingDef(k)?.label ?? k;
+  return { from: now.tier, to: next.tier, locks: Object.entries(next.locks).map(([k, reason]) => ({ label: name(k), area: settingDef(k)?.area ?? "", reason, isNew: now.locks[k] === undefined })),
+    released: Object.keys(now.locks).filter((k) => next.locks[k] === undefined).map(name) };
+}
 /** The company's settings with `key` set to `v`, as a new version (who, when, why). */
 export function withSetting(c: CompanyGovernance, key: string, v: SettingValue, who: { by: string; byId: string }, at: number, reason?: string): CompanyGovernance {
   const version = (c.values[key]?.version ?? 0) + 1;
