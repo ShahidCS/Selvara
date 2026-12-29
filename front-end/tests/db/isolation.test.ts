@@ -2867,6 +2867,15 @@ describe.runIf(!!URL_)("tenant isolation in the database (row level security)", 
         expect(await sup.revoke(H, nia, g, Date.now(), log(nia)("support.grant.revoked"))).toBe(true);
         expect(await ends("SUP-513")).toHaveLength(2); expect(await ends("SUP-514")).toHaveLength(2);
       });
+      it("the end of a session on a company deleted since is recorded in the platform's log only: nothing is written for the company again", async () => {
+        const Z = randomUUID(); const t = Date.now() - 10 * minute; const past = t - 40 * minute;
+        await admin.query("insert into public.tenants (id, ref, name, created_ms, status) values ($1, 'cust-gone', 'Company Gone', $2, 'Closed')", [Z, now]);
+        const grantId = (await admin.query("insert into public.support_grants (tenant_id, reason, granted_by, created_ms, expires_ms) values ($1, 'Help with an import question', $2, $3, $4) returning id", [Z, nia, past, t])).rows[0].id;
+        await admin.query("insert into public.elevations (user_id, reason, ticket, started_ms, expires_ms, tenant_id, grant_id) values ($1, 'Customer asked for help', 'SUP-519', $2, $3, $4, $5)", [ivy, past, t, Z, grantId]);
+        expect(await sup.closeRanOut(null, Date.now())).toBe(1); expect(Number((await admin.query("select ended_ms from public.elevations where ticket = 'SUP-519'")).rows[0].ended_ms)).toBe(t);
+        expect(await ends("SUP-519")).toEqual([{ action: "platform.support.ended", actor: "System", tenant_id: null, space: "admin", target: `cust-gone; ticket SUP-519; Ivy Stone (Selvara platform): ${ranOut(t)}` }]);
+        for (const [table, col] of [["audit_log", "tenant_id"], ["audit_chain", "scope"]]) expect((await admin.query(`select count(*)::int as n from public.${table} where ${col}::text = $1`, [Z])).rows[0].n, table).toBe(0);
+      });
       it("the holder's next request, or their next session or elevation, records it too, once", async () => {
         g = await grant(); await open(ivy, "SUP-515"); const a = await lapse("SUP-515", 5);
         expect(await sup.closeRanOut(joy, Date.now())).toBe(0); expect(await ends("SUP-515")).toEqual([]); // another person's own

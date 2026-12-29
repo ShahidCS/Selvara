@@ -504,12 +504,13 @@ export class MemoryPlatform implements Platform {
     const row = { id: `e${this.elevations.length + 1}`, userId, reason: e.reason, ticket: e.ticket, startedAt: at, expiresAt: at + e.minutes * 60_000, session };
     this.elevations.push(row); await this.store.audit(entry); return this.elevation(userId, at, session);
   }
-  /** As 0051's trigger: a support session that ran out, or whose grant the company revoked, is closed and recorded in both logs. */
+  /** As 0051's trigger: a support session that ran out, or whose grant the company revoked, is closed and recorded in both logs (a deleted
+   *  company has none any more). */
   async supportEnded(e: (typeof this.elevations)[number], at: number, endedAt: number) {
     if (e.endedAt || !e.tenantId) return; e.endedAt = Math.min(endedAt, e.expiresAt);
     const cause = e.endedAt >= e.expiresAt ? `ran out at ${new Date(e.expiresAt).toISOString().slice(0, 16).replace("T", " ")} UTC` : "the company revoked the support grant";
     const what = `${e.ticket}; ${(await this.person(e.userId)) || "Platform staff"} (Selvara platform): ${cause}`; const row = { at, actor: "System", cat: "Access", ip: "database" };
-    await this.store.audit({ ...row, action: "support.access.ended", target: `Ticket ${what}`, space: "ws", tenantId: e.tenantId });
+    if (this.dir.companies.get(e.tenantId)?.status !== "Closed") await this.store.audit({ ...row, action: "support.access.ended", target: `Ticket ${what}`, space: "ws", tenantId: e.tenantId });
     await this.store.audit({ ...row, action: "platform.support.ended", target: `${this.dir.companies.get(e.tenantId)?.ref ?? "company"}; ticket ${what}`, space: "admin", tenantId: null });
   }
   async endElevation(userId: string, at: number, entry: AuditRow) { const e = this.live(userId, at); if (!e) return false; e.endedAt = at; await this.store.audit(entry); return true; }

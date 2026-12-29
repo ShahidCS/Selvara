@@ -72,6 +72,10 @@ describe("the end of a support session", () => {
     c.clock = ends + 6 * HOUR; expect(await purge()).toBe(1); recorded(`ran out at ${iso()} UTC`);
     expect(await purge()).toBe(0); recorded(`ran out at ${iso()} UTC`);
   });
+  it("is recorded in the platform's log only once the company is deleted", async () => {
+    c.dir.companies.get(c.id)!.status = "Closed"; c.clock = ends + HOUR; expect(await purge()).toBe(1);
+    expect(both().map((x) => x.length)).toEqual([0, 1]); expect(both()[1][0]).toMatchObject({ actor: "System", tenantId: null, target: `northwind; ticket SUP-1; ${sam.person} (Selvara platform): ran out at ${iso()} UTC` });
+  });
   it("is recorded when its holder comes back after the time ran out", async () => {
     c.clock += 8 * MIN; await c.ok("GET", "admin/support", {}, sam); // still there, so the sign-in stays alive
     c.clock = ends + MIN; await c.ok("GET", "admin/support", {}, sam); recorded(`ran out at ${iso()} UTC`);

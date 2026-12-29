@@ -9,7 +9,8 @@
 --     the membership: the Company Owner gives it again. A stored list never keeps anyone else, whatever writes it. The rights left over from
 --     before are taken off once, each recorded.
 --   * Support sessions: a session that ends because its time ran out or because the company revoked the grant is recorded once, with its cause,
---     in the company's log (support.access.ended) and in the platform's (platform.support.ended), by "System", whatever closes it. One a person
+--     in the company's log (support.access.ended) and in the platform's (platform.support.ended), by "System", whatever closes it. Once the
+--     company is deleted, in the platform's only: nothing is written for a deleted company again. One a person
 --     ends is recorded by platform_close_workspace (0007) and the server, as before.
 --   * close_ran_out_support_session(): the scheduled jobs only (as close_ran_out_elevations, 0030). It closes the oldest support session whose
 --     time has passed by the database's own clock, one in a transaction (each locks its company's log), so a session whose holder never came
@@ -65,7 +66,7 @@ drop trigger if exists settings_delegates_active on public.tenant_settings;
 create trigger settings_delegates_active before insert or update of governance on public.tenant_settings for each row execute function public.settings_delegates_active();
 
 -- ---------------------------------------------------------------------------------------------------------------------------------------
--- Support sessions: the end nobody asked for is recorded, once, in both logs.
+-- Support sessions: the end nobody asked for is recorded, once, in both logs (a deleted company has none any more).
 create or replace function public.support_session_ended() returns trigger
 language plpgsql security definer set search_path = public, pg_temp as $$
 declare ms bigint := public.app_now_ms(); cause text; what text;
@@ -76,7 +77,9 @@ begin
     cause := 'the company revoked the support grant';
   else return null; end if; -- ended by the person: platform_close_workspace and the server record it
   what := new.ticket || '; ' || coalesce((select p.person from public.profiles p where p.id = new.user_id), 'Platform staff') || ' (Selvara platform): ' || cause;
-  insert into public.audit_log (at_ms, actor, action, target, cat, space, ip, tenant_id) values (ms, 'System', 'support.access.ended', 'Ticket ' || what, 'Access', 'ws', 'database', new.tenant_id);
+  -- the company's log ends with the company (0022 close_company_delete): the row is locked, so a deletion at this moment is waited for
+  insert into public.audit_log (at_ms, actor, action, target, cat, space, ip, tenant_id)
+  select ms, 'System', 'support.access.ended', 'Ticket ' || what, 'Access', 'ws', 'database', c.id from public.tenants c where c.id = new.tenant_id and c.status <> 'Closed' for key share;
   insert into public.audit_log (at_ms, actor, action, target, cat, space, ip, tenant_id)
   values (ms, 'System', 'platform.support.ended', coalesce((select c.ref from public.tenants c where c.id = new.tenant_id), 'company') || '; ticket ' || what, 'Access', 'admin', 'database', null);
   return null;
