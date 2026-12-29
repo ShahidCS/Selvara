@@ -77,7 +77,7 @@ describe("risk register", () => {
     expect(r.body).toEqual({ ok: true, id: "RK-01" });
     expect(store.notices.some((n) => n.userId === owen.id && /owner of risk RK-01/.test(n.text))).toBe(true);
     const x = await riskOf(ana.cookie, "RK-01");
-    expect(x).toMatchObject({ status: "Open", review: "Draft", owner: "Owen Hart", cl: 3, ci: 4, team: "Engineering" });
+    expect(x).toMatchObject({ status: "Open", review: "Draft", owner: "Owen Hart", cl: 3, ci: 4 });
     // submit needs a mapped control
     expect((await call("POST", "ws/risks/RK-01/submit", {}, ana.cookie)).body).toEqual({ error: "Map at least one control before submitting" });
     const cid = await control(jordan.cookie);

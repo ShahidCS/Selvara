@@ -123,7 +123,7 @@ export const QUERY_DATASETS: Readonly<Record<string, QueryDataset>> = {
     scope: async () => ({ where: {}, auditor: false, view: plain }),
     filters: {
       rating: { options: BANDS, where: (v) => ({ curBand: v }) },
-      status: eq("status"), cat: eq("cat"), team: eq("team"), jur: eq("jur"),
+      status: eq("status"), cat: eq("cat"),
       cell: { where: (v) => { // a heat-map cell: "inh|res|cur:<likelihood>:<impact>", open risks only (lib/exportDatasets.ts)
         const m = /^(inh|res|cur):([1-5]):([1-5])$/.exec(v); if (!m) invalid("Unknown heat-map cell.");
         const [l, i] = m![1] === "inh" ? ["l", "i"] : m![1] === "res" ? ["rl", "ri"] : ["curL", "curI"];
@@ -131,7 +131,7 @@ export const QUERY_DATASETS: Readonly<Record<string, QueryDataset>> = {
       } },
       mine: { options: ["yes"], where: (_v, c) => ({ ownerId: c.actor.id }) }, // "Only mine": the person's own risks, by member id
     },
-    search: ["id", "title", "cat", "team", "desc"],
+    search: ["id", "title", "cat", "desc"],
     // open risks (not Accepted or Closed), and how many of them are in each current rating band
     kpis: () => ({ open: OPEN_RISK, ...Object.fromEntries(BANDS.map((b) => [b.toLowerCase(), { $and: [OPEN_RISK, { curBand: b }] }])) }),
   },

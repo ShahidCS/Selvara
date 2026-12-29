@@ -14,9 +14,10 @@ import {
   isoInDays, rband, riskCancelPending, riskCanApprove, riskCanEdit, riskCtrl, riskFindR, riskLog, riskMapped, riskNorm, riskOpen, riskOpenActions,
   riskResetReview, riskRevalidateAcceptance, riskScoresOf, sCur, sInh, sRes, todayIso, type RiskScores,
 } from "@/lib/risk";
+import { acceptRules } from "@/lib/riskData";
 import { API_ON } from "@/lib/rbac";
 import {
-  RISK_EXPIRED_CLOSE, RISK_EXPIRED_SUBMIT, RISK_ONLY_ARCHIVED, RISK_OWNER_SELF, riskAcceptRoleBlock, riskAcceptedBy, riskCloseRoleBlock, riskClosedBlock, riskCreateTreatBlock, riskOwnerRoleBlock,
+  RISK_ACCEPT_NOT_APPROVED, RISK_ANALYST_ACCEPT_BLOCK, type RiskAwaits, RISK_EXPIRED_CLOSE, RISK_EXPIRED_SUBMIT, RISK_ONLY_ARCHIVED, RISK_OWNER_SELF, riskAcceptRoleBlock, riskAcceptedBy, riskCloseRoleBlock, riskClosedBlock, riskCreateTreatBlock, riskOwnerRoleBlock,
   riskRequiredAuthority, RISK_CONTENT_LABEL, RISK_DESC_MAX, riskAcceptPendingBlock, riskNoDeciderText, riskContentBlock, riskContentChanged, riskContentError, type RiskContent,
 } from "@/lib/rulesWs";
 import { ROLE_LABEL } from "@/lib/rules";
@@ -25,7 +26,12 @@ const RISK_AWAITING_REVIEW = "The risk is awaiting approval. Decide the review f
 /** The role and state rules for recording an acceptance (shown on the disabled form): the role's limit (an analyst up to Medium, an owner or
  *  admin up to High; GAP-034 keeps it in the demonstration too) and no acceptance while the review is awaiting a decision. */
 export const acceptRoleBlock = (r: { review?: string; l: number; i: number; rl: number; ri: number }): string | null =>
-  (r.review === "Submitted" ? RISK_AWAITING_REVIEW : null) || riskAcceptRoleBlock(appStore.get().role.replace(/2$/, ""), sRes(r));
+  (r.review === "Submitted" ? RISK_AWAITING_REVIEW : null) || riskAcceptSettingsBlock(appStore.get().role.replace(/2$/, ""), r.review) || riskAcceptRoleBlock(appStore.get().role.replace(/2$/, ""), sRes(r));
+/** What the company's settings refuse, in the server's words and before anyone writes a rationale (production sends them with the risks). */
+const riskAcceptSettingsBlock = (role: string, review?: string): string | null => {
+  const c = acceptRules(); if (!c) return null;
+  return role === "analyst" && !c.analystMay ? RISK_ANALYST_ACCEPT_BLOCK : c.needsApproved && review !== "Approved" ? RISK_ACCEPT_NOT_APPROVED : null;
+};
 import roles from "@/data/roles.json";
 import { notifyDemo } from "@/lib/demoNotices";
 import { tellDemo } from "@/lib/demoTell";
@@ -216,8 +222,8 @@ export interface AcceptInput { why: string; until: string; comp: string; board?:
 /** Accept a risk (also an Expired one, GAP-033). Residual <= 15: named as the recorder and their role, within their role's limit, effective at once.
  *  Residual > 15: Board approval evidence is mandatory; it is recorded here and becomes effective only after a SECOND person verifies it
  *  (approvals engine, kind "risk.board-evidence"). Throws SodError for segregation-of-duties / role failures. */
-export function acceptRisk(id: string, f: AcceptInput): Promise<Res<{ pending: boolean; approvalId: string }>> {
-  return viaApi<Res<{ pending: boolean; approvalId: string }>>(() => {
+export function acceptRisk(id: string, f: AcceptInput): Promise<Res<{ pending: boolean; approvalId: string; awaiting: RiskAwaits }>> {
+  return viaApi<Res<{ pending: boolean; approvalId: string; awaiting: RiskAwaits }>>(() => {
     if (!edit()) return DENIED;
     const r = riskFindR(id); if (!r) return NOT_FOUND;
     if (!riskOpen(r)) return { ok: false, msg: "This risk is already accepted or closed." };
@@ -245,7 +251,7 @@ export function acceptRisk(id: string, f: AcceptInput): Promise<Res<{ pending: b
       riskLog(r, "Board evidence " + e.ref + " recorded for acceptance; awaiting verification (" + ap.id + ")");
       deciders.forEach((x) => notifyDemo(x, `${me} recorded Board evidence for risk ${r.id} ${String(r.title).slice(0, 80)} that waits for your decision.`, "/ws/risk"));
       wsLog("risk.board-evidence.recorded", r.id + " — Board ref " + e.ref + " (" + e.date + ", " + e.body + "), approval " + ap.id, "Risk");
-      return { ok: true, pending: true, approvalId: ap.id };
+      return { ok: true, pending: true, approvalId: ap.id, awaiting: "board" };
     }
     const required = riskRequiredAuthority(sc);
     const roleBad = riskAcceptRoleBlock(getActor().base, sc); if (roleBad) throw new SodError(roleBad); // GAP-034: the role's limit, as the server
@@ -256,7 +262,7 @@ export function acceptRisk(id: string, f: AcceptInput): Promise<Res<{ pending: b
     riskLog(r, "Risk accepted by " + rec.by + " (the " + rband(sc).name + " residual requires " + required + ")");
     wsLog("risk.accepted", r.id + " — " + rec.by + " (residual " + sc + ", band requires " + required + ")", "Risk");
     return { ok: true, pending: false };
-  }, () => post<Res<{ pending: boolean; approvalId: string }>>(`/risks/${enc(id)}/accept`, f));
+  }, () => post<Res<{ pending: boolean; approvalId: string; awaiting: RiskAwaits }>>(`/risks/${enc(id)}/accept`, f));
 }
 /** Make a verified Board acceptance effective (called when its approval is Approved). Idempotent. */
 function finalizeBoardAcceptance(r: any): void {

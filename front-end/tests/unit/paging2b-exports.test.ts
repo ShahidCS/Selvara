@@ -153,7 +153,7 @@ describe("paging phase 2b: an export reads every row of its view", () => {
     const views: Record<string, ExportFilter[]> = {
       issues: [{}, { tab: "Open" }, { tab: "All" }, { filters: { sev: "High" } }, { filters: { owner: "Former Member", due: "Overdue" } }, { filters: { due: "Due this week" } }, { filters: { due: "Later", sev: "All" } }],
       evidence: [{}, { tab: "Pending review" }, { tab: "Accepted", q: "access" }, { filters: { type: EVIDENCE_TYPES[0] } }, { q: "ev-1" }, { q: "BACKUP export", filters: { by: "Ana Silva" } }],
-      risks: [{}, { filters: { rating: "High" } }, { filters: { status: "Open", cat: "Cyber" } }, { filters: { mine: "yes" } }, { filters: { cell: "cur:2:2" } }, { filters: { cell: "inh:3:4" } }, { q: "firewall risk" }, { filters: { jur: "EU", team: "Legal" }, q: "rk-1" }],
+      risks: [{}, { filters: { rating: "High" } }, { filters: { status: "Open", cat: "Cyber" } }, { filters: { mine: "yes" } }, { filters: { cell: "cur:2:2" } }, { filters: { cell: "inh:3:4" } }, { q: "firewall risk" }, { filters: { cat: "Cyber" }, q: "rk-1" }],
       access: [{}, { filters: { system: "VPN" } }, { filters: { status: "Revoked" }, q: "build" }, { q: "hr system admin" }],
     };
     let rows = 0;

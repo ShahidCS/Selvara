@@ -16,7 +16,7 @@
    - Questions and answers are not stored; the audit log records who asked, which records were sent, the model and the token counts. */
 import { NOTE_NOTICE_MAX, WsRefused, WsTooLarge } from "./store";
 import { NAMES_MAX, NamesMatcher, TooManyNames, findPii, maskPii, nameFromAddress, piiExplain, type PiiFinding, type PiiPart } from "@/lib/pii";
-import { ASSISTANT_DECIDER_ROLES, assistantDecideBlock, assistantUseBlock, isoDayOf } from "@/lib/rulesWs";
+import { ASSISTANT_DECIDER_ROLES, assistantDecideBlock, assistantUseBlock, isoDayOf, riskUnrecorded } from "@/lib/rulesWs";
 import { PREFILL_FORMS, checkValues } from "@/lib/prefill";
 import { AiUnavailable, type AiClient } from "../claude";
 import type { ApprovalRow } from "../directory";
@@ -82,7 +82,7 @@ const PEOPLE_KEY = /(owner|lead|auditor|signer|assigned|recordedBy|By$|^by$|Id$|
 export function project(data: Record<string, unknown>): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(data)) {
-    if (k === "id" || PEOPLE_KEY.test(k)) continue;
+    if (k === "id" || PEOPLE_KEY.test(k) || riskUnrecorded(data, k)) continue;
     const max = k === "body" || k === "desc" || k === "summary" ? 4000 : 600;
     if (typeof v === "string") { if (v) out[k] = v.slice(0, max); }
     else if (typeof v === "number" || typeof v === "boolean") out[k] = v;

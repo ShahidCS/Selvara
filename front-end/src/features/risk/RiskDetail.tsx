@@ -29,6 +29,7 @@ import { safeFileName } from "@/lib/security";
 import { useOpenControl } from "@/features/controls";
 import { attemptR } from "./util";
 import * as svc from "@/features/risk/services/risks";
+import { riskAcceptRecordedText } from "@/lib/riskData";
 import { riskOpenActions } from "@/lib/risk";
 import { BandPill, Req, RiskStatusChip } from "./RiskBits";
 import { AddActionForm, CancelActionForm, ChangeOwnerForm, EditRiskForm, REVIEW_RESET_TOAST } from "./RiskForms";
@@ -49,7 +50,7 @@ function AcceptForm({ id, needAuth, scRes, block, onDone }: { id: string; needAu
     const res = await svc.acceptRisk(id, { why, until, comp, board: board ? { ref, date, body, minutes, file } : undefined });
     if (!res.ok) { setErr(res.msg || ""); return; }
     setErr("");
-    L.toast(res.pending ? (board ? "Board evidence recorded. Awaiting evidence verification by a second person (" : "Acceptance recorded. Awaiting a second person's decision (") + res.approvalId + ")." : "Risk " + id + " accepted"); onDone();
+    L.toast(res.pending ? riskAcceptRecordedText(res.awaiting) : "Risk " + id + " accepted"); onDone();
   });
   const off = !!block;
   return (
@@ -363,7 +364,7 @@ export default function RiskDetail({ id }: { id: string }) {
           </div>
         </div>
         <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
-          <div style={{ fontSize: "var(--type-body-sm-size)", color: "var(--ink-2)", maxWidth: 280, textAlign: "right" }}>Accountable <strong>{r.owner}</strong> ({r.team}, {r.jur})</div>
+          <div style={{ fontSize: "var(--type-body-sm-size)", color: "var(--ink-2)", maxWidth: 280, textAlign: "right" }}>Accountable <strong>{r.owner}</strong></div>
           {canEdit ? <IconAction icon="edit" label="Edit risk" sm disabled={!!contentBlock} title={contentBlock ?? undefined} onClick={editContent} /> : null}
           {!ownerBlock ? <IconAction icon="people" label="Change owner" sm disabled={!!waits} title={waits ?? undefined} onClick={changeOwner} /> : null}
           {reviewBlock !== undefined && !closed ? <IconAction icon="check" label="Record review" sm disabled={!!reviewBlock} title={reviewBlock ?? undefined} onClick={recordReview} /> : null}

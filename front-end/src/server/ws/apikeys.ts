@@ -13,7 +13,7 @@
    - Deleting a webhook or revoking a key withdraws its pending approval. Everything is in the company's audit log. */
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { eventResult, eventTooOld, ON_PUSH, SCHEDULE_REFUSED, TEST_SCHEDULES } from "@/lib/customTests";
-import { recordTitleBlock } from "@/lib/rulesWs";
+import { recordTitleBlock, riskUnrecorded } from "@/lib/rulesWs";
 import { isSafeWebhookUrl, logSafeUrl } from "@/lib/security";
 import { policyBaseStatus } from "@/lib/policyStatus";
 import type { Req, Res } from "../core";
@@ -327,7 +327,7 @@ async function used(t: WsTx, k: ApiKey) {
 }
 /** Parallel calls that still collide answer 409 (try again), never a server error. */
 const retryable = async (f: () => Promise<Res>): Promise<Res> => { try { return await f(); } catch (e) { if (e instanceof WsConflict) return err(409, "Busy: try the call again."); throw e; } };
-const strip = (x: Record<string, unknown>) => { const o = { ...x }; if (Array.isArray(o.attachments)) o.attachments = (o.attachments as unknown[]).length; return o; };
+const strip = (x: Record<string, unknown>) => { const o = Object.fromEntries(Object.entries(x).filter(([k]) => !riskUnrecorded(x, k))); if (Array.isArray(o.attachments)) o.attachments = (o.attachments as unknown[]).length; return o; };
 export function v1Routes() {
   const read = async (d: Deps, r: Req): Promise<Res> => {
     const kind = V1_COLLECTIONS[str(r.path[1], 30)]; if (!kind) return err(404, "Not found.");

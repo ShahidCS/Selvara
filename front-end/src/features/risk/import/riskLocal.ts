@@ -13,8 +13,6 @@ export const RBANDS = [
 ];
 export const rband = (score: number) => RBANDS.find((b) => score >= b.lo && score <= b.hi) || RBANDS[0];
 
-const CAT_TEAM: Record<string, string> = { Technology: "Engineering", People: "Security", "Third party": "Vendor risk", AI: "Data science", Operational: "Operations", Compliance: "Compliance", AML: "Financial crime" };
-const RISK_JUR: Record<string, string> = { "RK-03": "UAE", "RK-07": "EU", "RK-10": "UAE", "RK-12": "Pakistan", "RK-08": "Global" };
 const ACCEPT_AUTH: Record<string, string> = { Low: "Risk owner", Medium: "Department head", High: "CISO", Extreme: "Board / CEO" };
 const RISK_ENT = [
   { id: "ENT-1", title: "Data protection & privacy failure", kids: ["RK-03", "RK-10", "RK-12"] },
@@ -28,8 +26,6 @@ export function riskNorm(r: any): void {
   if (r._n) return;
   if (r.cl == null) r.cl = Math.max(r.rl, r.l - 1);
   if (r.ci == null) r.ci = Math.max(r.ri, r.i - 1);
-  if (!r.team) r.team = CAT_TEAM[r.cat] || "Operations";
-  if (!r.jur) r.jur = RISK_JUR[r.id] || "Global";
   if (!r.register) r.register = "Information Security";
   if (!r.review) r.review = r.status === "In review" ? "Submitted" : "Approved";
   const ent = RISK_ENT.find((e) => e.kids.includes(r.id)); if (ent && !r.parent) r.parent = { id: ent.id, title: ent.title };

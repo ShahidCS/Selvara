@@ -674,8 +674,9 @@ export const RISK_SCORES = ["l", "i", "cl", "ci", "rl", "ri"] as const;
 export const RISK_BOARD_TTL_H = 72;
 export const RISK_IMPORT_TTL_H = 72;
 export const RISK_IMPORT_MAX_ROWS = 5000;
-/** Category -> owning team, and the lowest authority that may accept each residual band (ISO/IEC 27005 ladder). */
-export const RISK_CAT_TEAM: Record<string, string> = { Technology: "Engineering", People: "Security", "Third party": "Vendor risk", AI: "Data science", Operational: "Operations", Compliance: "Compliance", AML: "Financial crime" };
+/** A team and a region an older risk record carries: worked out from its category, recorded by nobody, so never shown, exported or sent on. */
+export const riskUnrecorded = (x: Record<string, unknown>, key: string): boolean => "jur" in x && (key === "jur" || key === "team");
+/** The lowest authority that may accept each residual band (ISO/IEC 27005 ladder). */
 export const RISK_ACCEPT_AUTH: Record<string, string> = { Low: "Risk owner", Medium: "Department head", High: "CISO", Extreme: "Board / CEO" };
 export const RISK_ACCEPT_RANK: Record<string, number> = { "Risk owner": 0, "Department head": 1, CISO: 2, "Board / CEO": 3 };
 /** Rating band of a 5x5 score: Low 1-5, Medium 6-10, High 11-19, Extreme 20-25. */
@@ -722,6 +723,11 @@ export function riskAcceptRoleBlock(role: string, residual: number): string | nu
 /** Phase 4d (review item 8): the refusals of the acceptance settings (lib/governance.ts). */
 export const RISK_ACCEPT_NOT_APPROVED = "Acceptance needs an Approved review: submit the risk's assessment and have it approved first.";
 export const RISK_ANALYST_ACCEPT_BLOCK = "Not permitted: a Risk Analyst (second line) challenges and concurs, and does not record acceptances (Team & Rules › Governance).";
+/** The two acceptance settings a company chooses (risk.acceptNeedsApproved, risk.analystMayAccept), sent with the risk data for the form. */
+export type RiskAcceptRules = { needsApproved: boolean; analystMay: boolean };
+/** Which decision a recorded acceptance waits for, from the pending acceptance itself. */
+export type RiskAwaits = "board" | "committee" | "second" | "concurrence";
+export const riskAwaits = (p: { second?: string; ownerAccepted?: string }): RiskAwaits => (p.second ? (p.second === "committee" ? "committee" : "second") : p.ownerAccepted === "concurrence" ? "concurrence" : "board");
 export const riskCloseRoleBlock = (role: string) => roleBlock(role, "closing a risk", "admin", "owner");
 /** GAP-030 (owner decision): a closed risk is final. Its scores, mapped controls, treatment actions, owner and review no longer change. */
 export const RISK_CLOSED_BLOCK = "This risk is closed, so it can no longer be changed.";

@@ -13,7 +13,7 @@ import { setAcks, setFeedback } from "@/lib/me";
 import type { Actionable } from "@/lib/actionable";
 import { ACCESS_REQUESTS, ACCESS_REVIEWS, VENDOR_REQS } from "@/lib/requests";
 import { RISK_ENT, RISK_LIVE_AUDITS, RISK_PARTIES, RISK_SNAPSHOTS } from "@/lib/risk";
-import { riskNormRows, setAppetite } from "@/lib/riskData";
+import { riskNormRows, setAcceptRules, setAppetite } from "@/lib/riskData";
 import { sectionsOf } from "@/lib/trustSections";
 import { ANSWER_LIB, COMPANY_DOMAINS, INCIDENT, KB_DOCS, SCHED_PACKS, STANDARD_TERMS, TRUST, TRUST_FAQ, TRUST_SUBPROC, TRUST_UPDATES } from "@/lib/trustData";
 import { API_ON, TITLE, allowedSpaces, modAllowed, setDutyMods } from "@/lib/rbac";
@@ -106,7 +106,7 @@ const LOADERS: Record<string, (b: any, loaded?: Readonly<Record<string, boolean>
   },
   /** The risk register, its interested parties and snapshots; enterprise roll-ups are not kept in production yet. */
   risk(b) {
-    setAppetite(b.appetite); DATA.risks = riskNormRows(b.risks); fill(RISK_PARTIES, b.parties); fill(RISK_SNAPSHOTS, b.snapshots); fill(RISK_ENT, []); fill(RISK_LIVE_AUDITS, b.liveAudits ?? []);
+    setAppetite(b.appetite); setAcceptRules(b.acceptRules); DATA.risks = riskNormRows(b.risks); fill(RISK_PARTIES, b.parties); fill(RISK_SNAPSHOTS, b.snapshots); fill(RISK_ENT, []); fill(RISK_LIVE_AUDITS, b.liveAudits ?? []);
     setApprovals("risk", b.approvals);
   },
   issues(b) { DATA.issues = b.issues; setApprovals("issues", b.approvals); },

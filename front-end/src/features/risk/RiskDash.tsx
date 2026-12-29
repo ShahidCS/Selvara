@@ -44,16 +44,16 @@ function BandLegend({ fill }: { fill?: boolean }) {
   ))}</span>;
 }
 
-function Breakdown({ open, k, title }: { open: any[]; k: "cat" | "team" | "jur"; title: string }) {
+function Breakdown({ open }: { open: any[] }) {
   const groups: Record<string, any[]> = {};
-  open.forEach((r) => { const key = r[k] || "—"; (groups[key] = groups[key] || []).push(r); });
+  open.forEach((r) => { const key = r.cat || "—"; (groups[key] = groups[key] || []).push(r); });
   return (
     <section className="card"><div className="c-body" style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-      <h3 style={{ margin: "0 0 4px" }}>{title}</h3>
+      <h3 style={{ margin: "0 0 4px" }}>By category</h3>
       {Object.keys(groups).sort((a, b) => groups[b].length - groups[a].length).map((g) => {
         const list = groups[g];
         return (
-          <button key={g} className="rbd" aria-label={`${g}: ${list.length} open, ${mixText(list)}. Show in the register`} title={`${g}: ${mixText(list)}`} onClick={() => riskGoReg({ [k]: g, rating: "all", status: "all", cell: null })}>
+          <button key={g} className="rbd" aria-label={`${g}: ${list.length} open, ${mixText(list)}. Show in the register`} title={`${g}: ${mixText(list)}`} onClick={() => riskGoReg({ cat: g, rating: "all", status: "all", cell: null })}>
             <span style={{ display: "flex", justifyContent: "space-between", gap: 8, fontSize: "var(--type-body-sm-size)" }}><span>{g}</span><span className="strong">{list.length}</span></span>
             <span className="rbdbar" aria-hidden="true">{RBANDS.map((b) => {
               const n = list.filter((r) => rband(sCur(r)).name === b.name).length;
@@ -139,7 +139,7 @@ export default function RiskDash() {
           <DonutChart title="Current rating of open risks" segments={mix} center={String(open.length)} centerSub="open risks" />
         </div></section>
       </div>
-      <div className="rgrid3"><Breakdown open={open} k="cat" title="By category" /><Breakdown open={open} k="team" title="By team" /><Breakdown open={open} k="jur" title="By jurisdiction" /></div>
+      <Breakdown open={open} />
       <section className="card" data-tour="risk-treatment"><div className="c-body">
         <h3 style={{ margin: "0 0 2px" }}>Treatment plan</h3>
         <p className="sub" style={{ margin: "0 0 10px" }}>Open treatments by earliest action due date. Overdue means the date has passed with the action still open.</p>

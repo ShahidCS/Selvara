@@ -89,7 +89,7 @@ stateDiagram-v2
     s8 --> s1 : Submit for review (Company Admin, Owner or Risk Analyst (at least one mapped c…)
     s1 --> s2 : Approve (Company Admin who is not the last editor or submitter)
     s1 --> s3 : Request changes (note) (Company Admin)
-    s9 --> s5 : Accept risk (residual 15 or less) (Owner or Company Admin up to High, Risk Analyst up to Mediu…)
+    s9 --> s5 : Accept risk (residual 15 or less) (Owner or Company Admin up to High, a Risk Analyst only wher…)
     s9 --> s4 : Record Board-approved acceptance (residual above 15) (Company Admin who is not the owner, last editor or submitter)
     s4 --> s5 : Verify Board evidence (Standard plan, a Company Admin or Process Owner other than…)
     s4 --> s10 : Reject, withdraw, expiry after 72 h, residual change or clo… (verifier, recorder, system)
@@ -105,7 +105,7 @@ stateDiagram-v2
 | Open / Draft or Changes requested | In review / Submitted | Submit for review | Company Admin, Owner or Risk Analyst (at least one mapped control in use) |
 | In review / Submitted | Open / Approved | Approve | Company Admin who is not the last editor or submitter |
 | In review / Submitted | Open / Changes requested | Request changes (note) | Company Admin |
-| Open or Expired | Accepted | Accept risk (residual 15 or less) | Owner or Company Admin up to High; Risk Analyst up to Medium; never the owner, last editor or submitter. The acceptance names the recorder and their app role (GAP-034) |
+| Open or Expired | Accepted | Accept risk (residual 15 or less) | Owner or Company Admin up to High; a Risk Analyst only where a Standard company allows it, up to Medium, never on Regulated; never the owner, last editor or submitter. The acceptance names the recorder and their app role (GAP-034) |
 | Open or Expired | Awaiting evidence verification | Record Board-approved acceptance (residual above 15) | Company Admin who is not the owner, last editor or submitter |
 | Awaiting evidence verification | Accepted | Verify Board evidence | Standard plan: a Company Admin or Process Owner other than the recorder, owner, last editor and submitter, or a Risk Committee member. Regulated plan: a Risk Committee member only |
 | Awaiting evidence verification | Open (no acceptance) | Reject, withdraw, expiry after 72 h, residual change or closing | verifier, recorder, system |
@@ -118,7 +118,7 @@ stateDiagram-v2
 1. **Risk Analyst** adds a risk with scores and a treatment → the system stores it as Open / Draft, writes risk.created and tells the chosen owner
 2. **Risk Analyst** maps at least one control and adds treatment actions → each change makes them the last editor and is logged
 3. **Risk Analyst** submits → a **Company Admin** who did not last edit or submit it approves (or requests changes with a note, which goes back to the submitter)
-4. For residual 15 or less, an **Owner** or **Company Admin** (an analyst up to Medium) who is not the owner, last editor or submitter records the acceptance with a rationale and an expiry of at most 12 months → effective at once, named as them and their role (GAP-034)
+4. For residual 15 or less, an **Owner** or **Company Admin** (an analyst only where a Standard company allows it, up to Medium) who is not the owner, last editor or submitter records the acceptance of an approved assessment with a rationale and an expiry of at most 12 months → effective at once below the band that needs a second person (High by default, Medium on Regulated), otherwise once that person approves, named as them and their role (GAP-034)
 5. For residual above 15, a **Company Admin** records Board evidence → a second person verifies it within 72 hours: on the Standard plan another **Company Admin or Process Owner**, or a **Risk Committee member**; on the Regulated plan a **Risk Committee member** only → the risk is Accepted
 6. When an acceptance passes its date, the system makes the risk **Expired** and tells its owner → an **Owner** or **Company Admin** accepts it again or reopens it (GAP-033)
 7. When treatment actions are done or cancelled, an **Owner** or **Company Admin** who is not the last editor (nor the owner, when actions exist) closes the risk
@@ -169,7 +169,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 ## 6. Approval and segregation of duties
 
 - Approving a review: Company Admin only, never the last editor or the submitter (server check by user id).
-- Accepting (residual 15 or less): one person, the recorder, whose role must rank for the residual band (analyst up to Medium, owner/admin up to High), never the risk owner, last editor or submitter. The 'accepting authority' chosen from the ladder is a label; only the recorder's role is checked.
+- Accepting (residual 15 or less): the recorder's role must rank for the residual band (owner/admin up to High; an analyst is refused by default, may be allowed up to Medium by a Standard company and is always refused on Regulated), never the risk owner, last editor or submitter; from High (Medium on Regulated) a second person approves it, for High on Regulated a Risk Committee member (section 32 of the SoD matrix). The 'accepting authority' chosen from the ladder is a label; only the recorder's role is checked.
 - Accepting above 15: two people. A Company Admin records Board evidence; a different person (not the recorder, owner, last editor or submitter) verifies it: on the Standard plan a Company Admin or Process Owner, or a Risk Committee member; on the Regulated plan a Risk Committee member only (SOD_MATRIX section 25). The database also refuses a vote by the requester or a forbidden person.
 - Closing: Company Admin or Owner, never the last editor, never the owner when the risk has treatment actions, never with open actions.
 - Import updates: staged until a Company Admin other than the importer approves (one approver, reason, 72 h). New-only files apply without approval.
@@ -250,7 +250,7 @@ The code uses Mitigate (modify), Accept (retain), Avoid (avoid) and Transfer (sh
 
 **Who approves risk acceptance and at what risk level?**
 
-Residual 15 or less: the person recording it accepts (single person), within their role's limit: Risk Analyst up to Medium (10 or less), Owner and Company Admin up to High (15). The acceptance names them and their app role ("Jane Doe, Company Admin", GAP-034); the ladder title (Low = Risk owner, Medium = Department head, High = CISO) is shown only as what the band requires. "Risk owner" is an authority level, shown as "Risk owner level (anyone with risk-owner authority except this risk's owner)": the risk's own owner never accepts it (owner decision 2026-12-06). Never the risk owner, last editor or submitter; not while Submitted; rationale required; expiry optional, at most 12 months, default 12 months. Residual above 15: only a Company Admin records it with Board evidence (BRD-YYYY-NN, decision date not in the future and at most 90 days old, Board of Directors or Board Risk Committee, minutes reference), reason of 20+ characters and an expiry of at most 12 months; it becomes effective only when a different Company Admin or Owner, or a Risk Committee member whatever their role (on the Regulated plan only a Risk Committee member; never the recorder, owner, last editor or submitter), verifies it within 72 hours. Expiry (GAP-033): the sweep makes the risk Expired once (risk.acceptance.expired), tells the owner and adds a My Work item; it is then accepted again or reopened.
+Residual 15 or less: an Owner or Company Admin records it, up to High (15), once its review is Approved. A Risk Analyst is refused by default; a Standard company may allow it up to Medium (10 or less), and it is always refused on Regulated. A High residual needs a second person's approval (on Regulated from Medium, and for High a Risk Committee member); below that the acceptance takes effect at once (section 32 of the SoD matrix). The acceptance names them and their app role ("Jane Doe, Company Admin", GAP-034); the ladder title (Low = Risk owner, Medium = Department head, High = CISO) is shown only as what the band requires. "Risk owner" is an authority level, shown as "Risk owner level (anyone with risk-owner authority except this risk's owner)": the risk's own owner never accepts it (owner decision 2026-12-06). Never the risk owner, last editor or submitter; not while Submitted; rationale required; expiry optional, at most 12 months, default 12 months. Residual above 15: only a Company Admin records it with Board evidence (BRD-YYYY-NN, decision date not in the future and at most 90 days old, Board of Directors or Board Risk Committee, minutes reference), reason of 20+ characters and an expiry of at most 12 months; it becomes effective only when a different Company Admin or Owner, or a Risk Committee member whatever their role (on the Regulated plan only a Risk Committee member; never the recorder, owner, last editor or submitter), verifies it within 72 hours. Expiry (GAP-033): the sweep makes the risk Expired once (risk.acceptance.expired), tells the owner and adds a My Work item; it is then accepted again or reopened.
 
 **What are the risk appetite and the Board threshold?**
 
@@ -290,7 +290,7 @@ The public demonstration runs on synthetic data in the browser. Where it differs
 
 - Demo compares people by name (personKey), production by user id.
 - Demo approve has no state or role-rank checks beyond riskCanApprove (super and admin); request changes keeps the status; reopen works from any state without a reason.
-- The demo close applies production's role rule (riskCloseRoleBlock: admin or owner; a Risk Analyst sees Close risk disabled with the reason) but does not refuse while a review is Submitted. Acceptance applies the same role limits as production (an analyst up to Medium; GAP-034).
+- The demo close applies production's role rule (riskCloseRoleBlock: admin or owner; a Risk Analyst sees Close risk disabled with the reason) but does not refuse while a review is Submitted. In the demonstration an analyst records an acceptance up to Medium and no second person approves one (GAP-034; section 32 of the SoD matrix is production's rule).
 - Demo snapshots use an FNV content hash in memory; production seals with SHA-256 and stores the frozen content.
 - Demo import applies new rows in the browser and forbids the importer by name; production re-validates rows on the server.
 - Demo staged-import changes are computed in the browser by the same rules (importDiffBlock, importChanges); 'changed since staging' compares a fingerprint of each risk taken at staging, where production compares the record version.

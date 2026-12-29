@@ -15,8 +15,8 @@ import { acceptDays, validateAcceptExpiry, validateBoardEvidence } from "@/lib/r
 import { DUTY_LABEL, auditorKeptOut, dutiesOf, isDuty, isNoRole } from "@/lib/duties";
 import { appetiteOf, settingOf, type OwnerAccept, type SettingValue } from "@/lib/governance";
 import {
-  RISK_BOARD_TTL_H, RISK_CATEGORIES, RISK_CAT_TEAM, RISK_IMPORT_MAX_ROWS, RISK_IMPORT_TTL_H, RISK_SCORES, RISK_TREATMENTS, isoDayOf,
-  RISK_ACCEPT_NOT_APPROVED, RISK_ANALYST_ACCEPT_BLOCK, riskAcceptRoleBlock, riskAcceptSodBlock, riskBand, riskCloseBlock, riskCloseRoleBlock, riskClosedBlock, riskDecideBlock, riskEditBlock, riskOwnerRoleBlock, riskReviewResetNote, riskReviewResets, RISK_CONTENT_LABEL, RISK_DESC_MAX, riskContentBlock, riskContentChanged, riskContentError, type RiskContent, RISK_OWNER_SELF,
+  RISK_BOARD_TTL_H, RISK_CATEGORIES, RISK_IMPORT_MAX_ROWS, RISK_IMPORT_TTL_H, RISK_SCORES, RISK_TREATMENTS, isoDayOf,
+  riskAwaits, type RiskAcceptRules, RISK_ACCEPT_NOT_APPROVED, RISK_ANALYST_ACCEPT_BLOCK, riskAcceptRoleBlock, riskAcceptSodBlock, riskBand, riskCloseBlock, riskCloseRoleBlock, riskClosedBlock, riskDecideBlock, riskEditBlock, riskOwnerRoleBlock, riskReviewResetNote, riskReviewResets, RISK_CONTENT_LABEL, RISK_DESC_MAX, riskContentBlock, riskContentChanged, riskContentError, type RiskContent, RISK_OWNER_SELF,
   RISK_EXPIRED_CLOSE, RISK_EXPIRED_SUBMIT, riskAcceptedBy, riskCreateTreatBlock, riskRequiredAuthority, riskScore, riskSubmitBlock, roleBlock, SNAPSHOT_READ,
   recordTitleBlock,
   ACCEPTANCE_AUTHORITY, archivedControlBlock, RISK_DECIDE_NOT_APPROVED, riskAcceptPendingBlock, riskNoDeciderText,
@@ -59,7 +59,7 @@ export interface Acceptance {
   second?: "second" | "committee"; secondBy?: string; secondById?: string; secondAt?: string; concurredBy?: string; concurredById?: string; concurredAt?: string;
 }
 export interface Risk {
-  id: string; title: string; desc: string; cat: string; team: string; jur: string; register: string; owner: string; ownerId: string;
+  id: string; title: string; desc: string; cat: string; register: string; owner: string; ownerId: string;
   l: number; i: number; cl: number; ci: number; rl: number; ri: number; status: "Open" | "In review" | "Accepted" | "Expired" | "Closed"; treat: string;
   review: "Draft" | "Submitted" | "Approved" | "Changes requested"; linked: string[]; identified: string; reviewed: string;
   history: { ts: string; by: string; a: string }[]; actions: RiskAction[]; planned?: string;
@@ -355,7 +355,7 @@ export async function riskData(t: WsTx, names: Map<string, string>, gov: Record<
 function newRisk(t: WsTx, id: string, f: { title: string; desc: string; cat: string; owner: { id: string; name: string }; l: number; i: number; rl: number; ri: number; treat: string }): Risk {
   const today = isoDayOf(t.now);
   return {
-    id, title: f.title, desc: f.desc, cat: f.cat, team: RISK_CAT_TEAM[f.cat] ?? "Operations", jur: "Global", register: "Information Security", owner: f.owner.name, ownerId: f.owner.id,
+    id, title: f.title, desc: f.desc, cat: f.cat, register: "Information Security", owner: f.owner.name, ownerId: f.owner.id,
     l: f.l, i: f.i, rl: f.rl, ri: f.ri, cl: Math.max(f.rl, f.l - 1), ci: Math.max(f.ri, f.i - 1), status: "Open", treat: f.treat, review: "Draft", linked: [],
     identified: today, reviewed: today, history: [], actions: [], lastEditedBy: t.actor.name, lastEditedById: t.actor.id,
   };
@@ -508,12 +508,14 @@ export function riskRoutes(h: WsHelpers) {
     });
   });
 
+  const acceptRulesOf = (gov: Parameters<typeof appetiteOf>[0]): RiskAcceptRules => ({ needsApproved: settingOf<string>(gov, "risk.acceptNeedsApproved") === "required", analystMay: settingOf<string>(gov, "risk.analystMayAccept") === "yes" });
   /* reading also records expiries; when two people load at the same moment one of them retries once instead of seeing a conflict */
   const data = wsRoute(h, "risk", async (d, _r, c) => {
     const names = namesOf(await membersOf(d, c.actor)); // read before the unit of work (connGuard.ts)
     const gov = await govOf(d, c.actor); const appetite = appetiteOf(gov); // phase 4d: appetite per category, as the company sets it
-    try { return ok({ ...(await tx(d, c, (t) => riskData(t, names, gov))), appetite }); }
-    catch (e) { if (!(e instanceof WsConflict)) throw e; return ok({ ...(await tx(d, c, (t) => riskData(t, names, gov))), appetite }); }
+    const acceptRules = acceptRulesOf(gov); // the form is off with the reason the accept route gives
+    try { return ok({ ...(await tx(d, c, (t) => riskData(t, names, gov))), appetite, acceptRules }); }
+    catch (e) { if (!(e instanceof WsConflict)) throw e; return ok({ ...(await tx(d, c, (t) => riskData(t, names, gov))), appetite, acceptRules }); }
   });
   const create = wsRoute(h, "risk", async (d, r, c) => {
     refuse(riskEditBlock(c.actor.role));
@@ -655,8 +657,9 @@ export function riskRoutes(h: WsHelpers) {
     if (r.pendingAcceptance) invalid(r.pendingAcceptance.second ? "An acceptance is already awaiting a second approval." : r.pendingAcceptance.ownerAccepted === "concurrence" ? "An acceptance is already awaiting concurrence." : "An acceptance is already awaiting evidence verification.");
     if (r.review === "Submitted") invalid("The risk is awaiting approval. Decide the review first.");
     // phase 4d (review item 8): the assessment is approved before it is accepted; the second line does not accept (governance settings)
-    if (settingOf<string>(gov, "risk.acceptNeedsApproved") === "required" && r.review !== "Approved") invalid(RISK_ACCEPT_NOT_APPROVED);
-    if (me.role === "analyst" && settingOf<string>(gov, "risk.analystMayAccept") !== "yes") refuse(RISK_ANALYST_ACCEPT_BLOCK);
+    const rules = acceptRulesOf(gov);
+    if (rules.needsApproved && r.review !== "Approved") invalid(RISK_ACCEPT_NOT_APPROVED);
+    if (me.role === "analyst" && !rules.analystMay) refuse(RISK_ANALYST_ACCEPT_BLOCK);
     refuse(riskAcceptRoleBlock(me.role, sRes(r)));
     const months = settingOf<number>(gov, "risk.maxAcceptanceMonths"); const mode = settingOf<OwnerAccept>(gov, "risk.ownerMayAccept");
     const isOwner = r.ownerId === me.id; const contributed = [r.lastEditedById, r.submittedById].includes(me.id); const sc0 = sRes(r);
@@ -681,7 +684,7 @@ export function riskRoutes(h: WsHelpers) {
       log(t, r, `Board evidence ${e.ref} recorded for acceptance; awaiting verification (${ap.id})`); await save(t, rec);
       await t.audit("risk.board-evidence.recorded", `${r.id} — Board ref ${e.ref} (${e.date}, ${e.body}), approval ${ap.id}`, "Risk");
       await tellDeciders(t, r, who, ap);
-      return { pending: true, approvalId: ap.id };
+      return { pending: true, approvalId: ap.id, awaiting: riskAwaits(r.pendingAcceptance) };
     }
     /* GAP-034: the acceptance names the person recording it and their app role; the ladder title is only what the band requires */
     const role = roleLabel(me.role); const by = riskAcceptedBy(me.name, role); const required = riskRequiredAuthority(sc);
@@ -695,7 +698,7 @@ export function riskRoutes(h: WsHelpers) {
       log(t, r, `Acceptance recorded by its owner ${me.name}; awaiting second-line concurrence (${ap.id})`); await save(t, rec);
       await t.audit("risk.acceptance.concurrence_requested", `${r.id} — ${by} (residual ${sc}), approval ${ap.id}`, "Risk");
       await tellDeciders(t, r, who, ap);
-      return { pending: true, approvalId: ap.id };
+      return { pending: true, approvalId: ap.id, awaiting: riskAwaits(r.pendingAcceptance) };
     }
     if (needsSecond(sc, settingOf<string>(gov, "risk.fourEyesFrom"))) { // phase 4d: four-eyes; High goes to the Risk Committee
       const w = riskBand(sc) === "High" ? "committee" : "second"; const kind = ASKS[w].kind;
@@ -706,7 +709,7 @@ export function riskRoutes(h: WsHelpers) {
       log(t, r, `Acceptance recorded by ${me.name}; awaiting ${kind === COMMITTEE_KIND ? "the Risk Committee" : "a second approval"}${who} (${ap.id})`); await save(t, rec);
       await t.audit("risk.acceptance.second_requested", `${r.id} — ${by} (residual ${sc}, band requires ${required}), approval ${ap.id}${kind === COMMITTEE_KIND ? ", Risk Committee" : ""}${who ? `; to be approved${who}` : ""}`, "Risk");
       await tellDeciders(t, r, deciders, ap);
-      return { pending: true, approvalId: ap.id };
+      return { pending: true, approvalId: ap.id, awaiting: riskAwaits(r.pendingAcceptance) };
     }
     retireExpired(t, r, "accepted again");
     r.status = "Accepted"; r.treat = "Accept";
