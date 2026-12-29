@@ -94,6 +94,7 @@
     "**Company Admin or Owner** brings a framework into scope or snoozes it → audited",
     "**Company Admin or Owner** maps a control to a requirement → the framework's requirement map and the control's own mappings are updated together → audited `framework.req.map`",
     "**Company Admin or Owner** marks a requirement not applicable with a reason of at least 15 characters → audited `framework.req.na`; readiness excludes it",
+    "An open gap is a requirement not met, partly met or not assessed; one marked not applicable never counts. The page, the gap assessment and its audit entry give the same number (`lib/reqGaps.ts`)",
     "**External Auditor** with live engagement access sees only that engagement's framework and the controls shared with them, and can export the gap assessment CSV (recorded `framework.gap.exported`)"
   ],
   "sod": [
@@ -143,7 +144,7 @@
     {
       "event": "framework.gap.exported",
       "when": "A gap assessment CSV is generated, with its rows and data areas",
-      "fields": "actor, time, target '<name>, <n> gaps' as sent by the browser, IP <IP>"
+      "fields": "actor, time, target '<name>, <n> gaps' as the server counts them, its rows and data areas, IP <IP>"
     }
   ],
   "edgeCases": [

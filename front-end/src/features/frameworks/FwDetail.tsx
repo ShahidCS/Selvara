@@ -3,8 +3,9 @@ import { Chip, DonutChart, Empty, ExportMenu, Icon, KpiStrip, KpiTile, Page, Req
 import { ANNEXA, DATA, FRAMEWORK_REQS, annexCovered, controlsForFw } from "@/lib/data";
 import { useModState, setModState } from "@/lib/store";
 import {
-  REQ_PAGE, REQ_ST, NOT_ASSESSED, fwAssessed, fwBand, fwBandLabel, fwBandOf, fwCanAdmin, fwEdits, fwGroupMap, fwGroupStat, fwReqControls, fwScore, fwSnoozed, reqStatus,
+  REQ_PAGE, REQ_ST, NOT_ASSESSED, fwAssessed, fwBand, fwBandLabel, fwBandOf, fwCanAdmin, fwEdits, fwGroupMap, fwGroupStat, fwReqControls, fwGaps, fwScore, fwSnoozed, reqStatus,
 } from "@/lib/frameworks";
+import { gapsText } from "@/lib/reqGaps";
 import { codeWidth } from "@/lib/format";
 import { uiMessage } from "@/lib/grcSod";
 import * as fw from "./services/frameworks";
@@ -37,7 +38,7 @@ export function FwDetail({ fwId }: { fwId: string }) {
   // phase 3c-1: this framework's requirements, as the pane shows them (status tab, search, group), built by the server from the lists the person sees
   const exportReqs = useTableExport("framework-requirements");
   if (!f) return <Page title="Framework not found" back={back}><Empty icon="frameworks" title="No such framework">There is no framework with the ID &ldquo;{fwId}&rdquo; in the library.</Empty></Page>;
-  const cat = FRAMEWORK_REQS[f.id]; const sc = cat ? fwScore(f.id) : null; const p = sc ? sc.pct : f.pct; const ok = fwAssessed(f.id);
+  const cat = FRAMEWORK_REQS[f.id]; const sc = cat ? fwScore(f.id) : null; const gaps = fwGaps(f.id); const p = sc ? sc.pct : f.pct; const ok = fwAssessed(f.id);
   const ctrls = controlsForFw(f.id).filter((c) => inAuditorScope("controls", c.id));
   const passing = ctrls.filter((c) => c.status === "Pass").length, needs = ctrls.filter((c) => c.status !== "Pass").length;
   const gm = fwGroupMap(f.id);
@@ -56,7 +57,7 @@ export function FwDetail({ fwId }: { fwId: string }) {
     <Page title={f.name} rid={f.id} back={back} acts={<>
       <Chip cls={fwSnoozed(f.id) ? "neutral" : "ok"}>{fwSnoozed(f.id) ? "Snoozed" : "Active"}</Chip>
       {/* both documents need the company's export permission for Frameworks: without it neither is offered, and the server refuses */}
-      {cat && exportReqs ? <ExportMenu of={f.name} items={[{ label: "Gap assessment", note: "Requirements not yet met, with their mapped controls", format: "CSV", run: gapExport }, { label: "Requirements", note: "Every requirement shown, with its status", format: "CSV", run: exportRequirements }]} /> : null}
+      {cat && exportReqs ? <ExportMenu of={f.name} items={[{ label: "Gap assessment", note: "Requirements not met, partly met or not assessed, with their mapped controls", format: "CSV", run: gapExport }, { label: "Requirements", note: "Every requirement shown, with its status", format: "CSV", run: exportRequirements }]} /> : null}
       <button className="btn btn-secondary" onClick={viewInControls}>View in controls</button>
     </>}>
       <RecordTabs kind="fw" id={f.id} stamps={stampsOf("fw", f as { id: string; _stamps?: unknown }, API_ON)}>
@@ -64,7 +65,7 @@ export function FwDetail({ fwId }: { fwId: string }) {
       <KpiStrip label="Framework summary">
         <KpiTile label="Readiness" value={ok ? p + "%" : "—"} delta={ok ? { tone: fwBandOf(p).kpi, text: fwBandLabel(p), icon: fwBandOf(p).icon } : undefined} caption={!ok ? `Not assessed: none of ${sc ? sc.total : 0} requirements assessed yet` : sc ? `${sc.impl} of ${sc.total} applicable requirements met` : undefined} />
         <KpiTile label="Mapped controls" value={ctrls.length} caption={`${passing} passing, ${needs} need evidence`} />
-        <KpiTile label="Open gaps" value={sc ? sc.cnt["Not met"] + sc.cnt["Not assessed"] : f.gaps} delta={(sc ? sc.cnt["Not met"] + sc.cnt["Not assessed"] : f.gaps) ? { tone: "watch", text: "To close" } : { tone: "good", text: "None" }} caption={sc ? `${sc.cnt["Not met"]} not met, ${sc.cnt["Not assessed"]} not assessed` : "Requirements to close"} />
+        <KpiTile label="Open gaps" value={gaps ? gaps.n : f.gaps} delta={(gaps ? gaps.n : f.gaps) ? { tone: "watch", text: "To close" } : { tone: "good", text: "None" }} caption={gaps ? gapsText(gaps) : "Requirements to close"} />
         <KpiTile label="Next audit" value={auditDate(f.audit) ?? "Not set"} caption={f.audit || "No audit milestone recorded"} />
       </KpiStrip>
       {/* Source and requirement status side by side; one above the other when the page is narrow */}

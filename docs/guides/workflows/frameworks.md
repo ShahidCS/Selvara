@@ -77,7 +77,8 @@ stateDiagram-v2
 2. **Company Admin or Owner** brings a framework into scope or snoozes it → audited
 3. **Company Admin or Owner** maps a control to a requirement → the framework's requirement map and the control's own mappings are updated together → audited `framework.req.map`
 4. **Company Admin or Owner** marks a requirement not applicable with a reason of at least 15 characters → audited `framework.req.na`; readiness excludes it
-5. **External Auditor** with live engagement access sees only that engagement's framework and the controls shared with them, and can export the gap assessment CSV (recorded `framework.gap.exported`)
+5. An open gap is a requirement not met, partly met or not assessed; one marked not applicable never counts. The page, the gap assessment and its audit entry give the same number (`lib/reqGaps.ts`)
+6. **External Auditor** with live engagement access sees only that engagement's framework and the controls shared with them, and can export the gap assessment CSV (recorded `framework.gap.exported`)
 
 ## 5. Permissions
 
@@ -141,7 +142,7 @@ Every entry is written to the company's (or, in the Admin Console, the platform'
 | framework.snoozed / framework.resumed | Snooze changed | actor, time, target (framework id), IP &lt;IP&gt; |
 | framework.req.map / framework.req.unmap | A control is mapped or unmapped on a requirement | actor, time, target '&lt;framework&gt; &lt;requirement&gt; ← / ✕ &lt;control&gt;', IP &lt;IP&gt; |
 | framework.req.na / framework.req.applicable | Applicability changed | actor, time, target '&lt;framework&gt; &lt;requirement&gt;' (the reason is stored on the record, not in the entry), IP &lt;IP&gt; |
-| framework.gap.exported | A gap assessment CSV is generated, with its rows and data areas | actor, time, target '&lt;name&gt;, &lt;n&gt; gaps' as sent by the browser, IP &lt;IP&gt; |
+| framework.gap.exported | A gap assessment CSV is generated, with its rows and data areas | actor, time, target '&lt;name&gt;, &lt;n&gt; gaps' as the server counts them, its rows and data areas, IP &lt;IP&gt; |
 
 ## 10. Edge cases
 

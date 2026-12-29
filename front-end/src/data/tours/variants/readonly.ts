@@ -71,7 +71,7 @@ export const VARIANTS: Record<string, TourVariant> = {
     title: "Your engagements' frameworks",
     steps: [
       { target: "main#content h1", title: "Your engagements' frameworks", body: "You see only the framework each of your live engagements names. On a framework's page, requirement mappings list only the controls shared with you." },
-      { target: "main#content .kpi-strip", title: "Library summary", body: "For the frameworks you see: how many there are and how many are in scope, their average readiness, open gaps (requirements not met or not assessed) and snoozed frameworks." },
+      { target: "main#content .kpi-strip", title: "Library summary", body: "For the frameworks you see: how many there are and how many are in scope, their average readiness, open gaps (requirements not met, partly met or not assessed) and snoozed frameworks." },
       { target: '[data-tour="frameworks-table"]', title: "Open a framework", body: "Click a row to see its requirements: each is met when every control mapped to it passes, and partly met when some do. Export downloads only what you see." },
       { target: '[data-tour="frameworks-table"]', title: "Compliance bands", body: "Readiness shows a band with an icon and its name: Compliant (85% and above), Largely compliant (75 to 84%), Partially compliant (65 to 74%), Non-compliant (50 to 64%) or Critically non-compliant." },
       { title: "Request evidence", body: "On a requirement, Request evidence asks a company member for evidence for it, or for a mapped control that is shared with you and needs evidence. Someone at the company reviews what is submitted." },

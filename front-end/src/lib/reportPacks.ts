@@ -36,7 +36,7 @@ export const DOCUMENT_PACKS = {
   "controls.soa.exported": { id: "document-control-list", label: "Control list", areas: [{ mod: "controls", exports: ["controls"], holds: "every control with its owner, status and frameworks" }] },
   "controls.matrix.exported": { id: "document-framework-matrix", label: "Cross-framework matrix", areas: [{ mod: "controls", exports: ["controls-matrix"], holds: "the controls mapped to the chosen frameworks, with the requirements" }] },
   "control.workpaper.exported": { id: "document-workpaper", label: "Control workpaper", areas: [{ mod: "controls", exports: ["controls", "control-tests"], holds: "one control with its owner, attestation and tests" }] },
-  "framework.gap.exported": { id: "document-gap-assessment", label: "Gap assessment", areas: [{ mod: "frameworks", exports: ["framework-requirements"], holds: "the requirements not met, with their mapped controls and the reasons for not applicable" }] },
+  "framework.gap.exported": { id: "document-gap-assessment", label: "Gap assessment", areas: [{ mod: "frameworks", exports: ["framework-requirements"], holds: "the requirements not met, partly met or not assessed, with their mapped controls" }] },
 } as const satisfies Record<string, ReportPack>;
 export type DocumentAction = keyof typeof DOCUMENT_PACKS;
 export const packOf = (name: string): ReportPack | null => (Object.hasOwn(REPORT_PACKS, name) ? REPORT_PACKS[name] : null);
