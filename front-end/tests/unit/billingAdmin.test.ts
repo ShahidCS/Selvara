@@ -159,7 +159,7 @@ describe("Billing admin on the server: granting it needs a second, different com
     // alone, the grant goes to Selvara platform staff (platform-assisted, migration 0034): withdrawn here, a second admin decides it below
     const solo = await call("POST", `team/members/${alex.id}/role`, { role: "billing" }, jordan.cookie);
     expect([solo.status, (solo.body as { assisted: boolean }).assisted]).toEqual([202, true]);
-    expect(log("approval.team-role.requested").at(-1)!.target).toBe(`Grant billing to Alex Kim; platform-assisted (${(solo.body as { id: string }).id})`);
+    expect(log("approval.team-role.requested").at(-1)!.target).toBe(`Grant Billing admin to Alex Kim; platform-assisted (${(solo.body as { id: string }).id})`);
     expect((await call("POST", `team/approvals/${(solo.body as { id: string }).id}/withdraw`, {}, jordan.cookie)).body).toEqual({ status: "Withdrawn" });
     const casey = await account("casey@company.example", "admin", "Casey Morgan");
     const olive = await account("olive@company.example", "owner", "Olive Grant");
@@ -167,9 +167,9 @@ describe("Billing admin on the server: granting it needs a second, different com
     const req = await call("POST", `team/members/${alex.id}/role`, { role: "billing" }, jordan.cookie);
     expect(req.status).toBe(202); const id = (req.body as { id: string }).id;
     expect(roleOf(alex.id)).toBe("employee"); // nothing changes on request
-    expect(log("approval.team-role.requested").at(-1)!.target).toBe(`Grant billing to Alex Kim (${id})`);
+    expect(log("approval.team-role.requested").at(-1)!.target).toBe(`Grant Billing admin to Alex Kim (${id})`);
     const mine = (await teamList(jordan.cookie)).find((x) => x.id === id)!;
-    expect([mine.title, mine.block]).toEqual(["Grant billing to Alex Kim", "Segregation of duties: you cannot approve your own request."]);
+    expect([mine.title, mine.block]).toEqual(["Grant Billing admin to Alex Kim", "Segregation of duties: you cannot approve your own request."]);
     const reason = { reason: "Alex takes over the invoices" };
     expect((await call("POST", `team/approvals/${id}/approve`, reason, jordan.cookie)).status).toBe(403);
     for (const p of [olive, ana, alex]) expect((await call("POST", `team/approvals/${id}/approve`, reason, p.cookie)).status).toBe(403); // not company admins

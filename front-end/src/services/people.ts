@@ -12,11 +12,11 @@ import { iAm, roleReason } from "@/lib/grcSod";
 import { notifyDemo } from "@/lib/demoNotices";
 import { tellDemo, tellApproverLeft } from "@/lib/demoTell";
 import { controlsInheritedText } from "@/lib/rulesWs";
-import { ROLE_LABEL } from "@/lib/rules";
+import { noSecondApprover, ROLE_LABEL } from "@/lib/rules";
 import { clampText } from "@/lib/security";
 import { assertNotSelf, assertRole, isSamePerson, SodError, SOD } from "@/lib/sod";
 import { appStore, bumpData } from "@/lib/store";
-import { ADMIN_ROLE, adminCount, holdsPrivilegedAccess, isPrivilegedRoleName, memberRole } from "@/lib/teamRoles";
+import { ADMIN_ROLE, adminCount, demoDesignation, holdsPrivilegedAccess, isPrivilegedRoleName, memberRole } from "@/lib/teamRoles";
 import { apiFetch, viaApi } from "./http";
 import { endDelegationsOf } from "./delegation";
 import { reassignRequestsOf, requestsWith } from "./evidenceRequests";
@@ -217,7 +217,7 @@ export function offboardPerson(id: string, transferTo: string): Promise<{ name: 
     if (memberRole(p) === ADMIN_ROLE && adminCount() <= 1) throw new SodError("The last remaining admin cannot be offboarded.");
     if (isPrivilegedPerson(p)) {
       if (pendingFor("offboard", p.name)) throw new SodError("An offboarding request is already pending for this person.");
-      if (!eligibleApprovers(["admin", "owner"], p.name).length) throw new SodError("No eligible second approver (not you, not the person being offboarded).");
+      if (!eligibleApprovers(["admin", "owner"], p.name).length) throw new SodError(noSecondApprover(!p.contractor && !p.suspended && demoDesignation(p) !== "owner"));
       const ap = requestApproval({ kind: "offboard", title: `Offboard ${p.name} (privileged access)`, subject: p.name, needs: 1, approverRoles: ["admin", "owner"], forbid: [p.name], ttlHours: 72, domain: "ws", payload: { personId: p.id, transferTo: t.name } });
       wsLog("person.offboard.requested", `${p.name}, items → ${t.name}; privileged access, second approver required; request ${ap.id}`, "Access");
       return { name: p.name as string, pending: true, revoked: 0 };

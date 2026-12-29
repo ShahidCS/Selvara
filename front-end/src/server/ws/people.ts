@@ -17,7 +17,7 @@ import { endRecoveryLink, recoveryLinkOf, recoveryMailBlock, recoveryRefusal } f
 import { RECOVERY_MEMBER, RECOVERY_REASONS, SUPPORT_RECOVERS } from "@/lib/passwordRecovery";
 import { withoutNotes } from "@/lib/resetReview";
 import { controlsInheritedText, MFA_RESET_TTL_H, OFFBOARD_TTL_H, isPrivilegedLevel, mfaResetFieldsBlock, roleBlock, isoDayOf } from "@/lib/rulesWs";
-import { ROLE_LABEL, isPrivilegedRole as privRole } from "@/lib/rules";
+import { noSecondApprover, ROLE_LABEL, isPrivilegedRole as privRole } from "@/lib/rules";
 import { canSponsor, CONTRACTOR_EMAIL_TAKEN, CONTRACTOR_IS_MEMBER, CONTRACTOR_NOTICE_DAYS, contractorBlock, SPONSOR_MSG } from "@/lib/contractors";
 import type { Deps } from "../types";
 import { approvalsView, asMember, invalid, membersOf, missing, namesOf, ok, pickOne, refuse, stepUp, str, sweepApprovals, txt, wsRoute, type WsHelpers } from "./common";
@@ -341,9 +341,10 @@ export function peopleRoutes(h: WsHelpers) {
     const p = await tx(d, c, (t) => personOf(d, t, pid, rows));
     if (p.member && p.memberRole === "admin" && !p.suspended && members.filter((m) => m.role === "admin").length <= 1) invalid("The last remaining admin cannot be offboarded.");
     if (privileged(p)) {
+      const { owner } = await d.dir.designations(me.tenantId, me.id);
       return tx(d, c, async (t) => {
         if ((await pendingOf(t, ["offboard"])).some((a) => a.payload.personId === p.id)) invalid("An offboarding request is already pending for this person.");
-        if (!members.some((m) => ["admin", "owner"].includes(m.role) && m.id !== me.id && m.id !== p.id)) invalid("No eligible second approver (not you, not the person being offboarded).");
+        if (!members.some((m) => ["admin", "owner"].includes(m.role) && m.id !== me.id && m.id !== p.id)) invalid(noSecondApprover(p.member && !p.suspended && owner !== p.id));
         const a = await t.request({ kind: "offboard", title: `Offboard ${p.name} (privileged access)`, subject: p.name, needs: 1, approverRoles: ["admin", "owner"], forbid: [p.id], ttlMs: OFFBOARD_TTL_H * 3600_000,
           payload: { personId: p.id, person: p.name, member: p.member, transferToId: to!.id, transferTo: to!.name } });
         await t.audit("person.offboard.requested", `${p.name}, items → ${to!.name}; privileged access, second approver required; request ${a.id}`, "Access");

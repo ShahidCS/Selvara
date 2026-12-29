@@ -489,7 +489,7 @@ describe("SCIM Groups and role mapping (/api/scim/v2/Groups)", () => {
     expect(held.map((x) => x.userId)).toEqual([a]);
     const ask = await call("POST", `ws/scim-held/${held[0].id}/apply`, {}, riley.cookie);
     expect(ask.status).toBe(202);
-    const req = body<{ id: string; title: string; status: string }[]>(await call("GET", "team/approvals", {}, jordan.cookie)).find((x) => x.title === "Grant admin to Avery Stone")!;
+    const req = body<{ id: string; title: string; status: string }[]>(await call("GET", "team/approvals", {}, jordan.cookie)).find((x) => x.title === "Grant Company Admin to Avery Stone")!;
     expect(req.status).toBe("Pending");
     expect((await call("POST", `team/approvals/${req.id}/approve`, { reason: "Approved: joins the admin group" }, riley.cookie)).status).toBe(403); // the requester never approves
     // a group of admins does not take admin away

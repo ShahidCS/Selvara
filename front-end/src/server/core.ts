@@ -25,7 +25,7 @@ import { approvalSeatRefusal, seatRefusal } from "./seats";
 import { seatCounts } from "@/lib/seats";
 import { accessSuspended, SUSPENDED_INVITE_MSG } from "@/lib/suspension";
 import { TEAM_REQUESTS } from "@/lib/requestPath";
-import { approvalBlock, ASSIST_NOW_YOURS, normaliseName, INVITE_TTL_H, grantNeedsSecondAdmin, isAssignableRole, nameBlock, reasonBlock, ROLE_LABEL, ROLE_REQUEST_TTL_H, roleChangeBlock, roleChangeNeedsSecondAdmin, secondAdminBlock, deputyBlock, transferBlock, OWNER_KEEPS_ADMIN, PLATFORM_APPROVER, isAssisted, isAssistedSetting, DESIGNATION_LABEL, NEED_SECOND_ADMIN } from "@/lib/rules";
+import { approvalBlock, ASSIST_NOW_YOURS, normaliseName, INVITE_TTL_H, grantNeedsSecondAdmin, isAssignableRole, nameBlock, reasonBlock, roleName, ROLE_LABEL, ROLE_REQUEST_TTL_H, roleChangeBlock, roleChangeNeedsSecondAdmin, secondAdminBlock, deputyBlock, transferBlock, OWNER_KEEPS_ADMIN, PLATFORM_APPROVER, isAssisted, isAssistedSetting, DESIGNATION_LABEL, NEED_SECOND_ADMIN_SETTING } from "@/lib/rules";
 import { requestReason } from "@/lib/requestReason";
 import { isEmail } from "@/lib/security";
 import { domainAllowed, parseJoinDomains } from "@/lib/emailDomains";
@@ -1088,7 +1088,7 @@ const retentionSet = admin(async (d, r, { p: me, a, company }) => {
     return ok({ pending: false });
   }
   if (await d.dir.pendingApproval(company.id, me.id, "team-retention", id, d.now())) return err(409, "A shorter period for these records is already awaiting approval.");
-  if (!(await secondAdmin(d, company.id, me.id))) return err(409, "No other company admin can approve this. Add a second admin first.");
+  if (!(await secondAdmin(d, company.id, me.id))) return err(409, NEED_SECOND_ADMIN_SETTING);
   const title = `Keep ${row.label.toLowerCase()} for ${ch.months} months instead of ${row.months}`;
   const ap = await d.dir.requestApproval(company.id, me.id, { kind: "team-retention", title, subject: id, payload: { id, months: ch.months, reason: why }, needs: 1, approverRoles: ["admin"], forbid: [], ttlMs: 72 * HOUR },
     d.now(), entry(d, r, actorOf(me, a), "approval.team-retention.requested", `${title}; reason: ${why}`));
@@ -1130,7 +1130,7 @@ const netRequest = admin(async (d, r, { p: me, a, company }) => {
   const net = s(r.body.net, 40).trim(); const label = s(r.body.label, 200).trim();
   const listed = [...(await d.dir.trustedNets(company.id, me.id)).map((n) => n.net), ...(await pendingNets(d, company.id, me.id)).map((x) => String(x.payload.net))];
   const why = trustedNetBlock(net, label, listed); if (why) return err(listed.includes(net) || listed.length >= TRUSTED_NETS_MAX ? 409 : 400, why);
-  if (!(await secondAdmin(d, company.id, me.id))) return err(409, "No other company admin can approve this. Add a second admin first.");
+  if (!(await secondAdmin(d, company.id, me.id))) return err(409, NEED_SECOND_ADMIN_SETTING);
   const id = "TN-" + randomId(6); const title = `Trust office network ${net} (${label})`;
   const ap = await d.dir.requestApproval(company.id, me.id, { kind: NET_KIND, title, subject: net, payload: { id, net, label }, needs: 1, approverRoles: ["admin"], forbid: [], ttlMs: 72 * HOUR },
     d.now(), entry(d, r, actorOf(me, a), "approval.team-network.requested", title));
@@ -1227,7 +1227,7 @@ const roleChange = admin(async (d, r, c) => {
   if (!seatCounts(m.role)) { const full = await seatRefusal(d, company.id, me.id, to); if (full) return err(409, full); } // gap G4: an outside role taking a seat
   // Decision 4 (2026-12-17): with no eligible second admin, Selvara platform staff decide this people decision (platform-assisted approval)
   // Grants only: taking admin away from the only other admin through the platform would let one admin push out the other.
-  const needsSecond = roleChangeNeedsSecondAdmin(m.role, to); const none = needsSecond ? secondAdminBlock(admins.filter((x) => x !== me.id && x !== id).length) : null;
+  const needsSecond = roleChangeNeedsSecondAdmin(m.role, to); const none = needsSecond ? secondAdminBlock(admins.filter((x) => x !== me.id && x !== id).length, true) : null;
   if (none && !grantNeedsSecondAdmin(to)) return err(409, none);
   const confirm = await confirmGate(d, r, c, rolePurpose(id, to), ACCESS_CHANGE_STEP_UP_MSG); if (confirm) return confirm; // BP-029
   if (!needsSecond) {
@@ -1238,7 +1238,7 @@ const roleChange = admin(async (d, r, c) => {
     return ok({ pending: false, ...(await afterLoss(d, wsActor(c, r), { id, name: who.person, admin: m.role === "admin" }, "has another role now", had)) });
   }
   const assisted = !!none;
-  const title = grantNeedsSecondAdmin(to) ? `Grant ${to} to ${who.person}` : `Change ${who.person} from ${m.role} to ${to}`;
+  const title = grantNeedsSecondAdmin(to) ? `Grant ${roleName(to)} to ${who.person}` : `Change ${who.person} from ${roleName(m.role)} to ${roleName(to)}`;
   const ap = await d.dir.requestApproval(company.id, me.id, { kind: "team-role", title, subject: id, payload: { userId: id, name: who.person, from: m.role, to }, needs: 1, approverRoles: assisted ? [PLATFORM_APPROVER] : ["admin"], forbid: [id], ttlMs: ROLE_REQUEST_TTL_H * HOUR },
     d.now(), entry(d, r, actorOf(me, c.a), "approval.team-role.requested", assisted ? `${title}; platform-assisted` : title));
   if (assisted) await askSelvara(d, r, c, ap, "team-role", ROLE_REQUEST_TTL_H);
@@ -1314,7 +1314,7 @@ const inviteCreate = admin(async (d, r, c) => {
   const out = await outsideRefusal(d, company.id, email); if (out) return err(409, out);
   if (grantNeedsSecondAdmin(role)) {
     const assisted = !!secondAdminBlock((await d.dir.admins(company.id, me.id)).filter((x) => x !== me.id).length); // decision 4: platform-assisted
-    const title = `Invite ${email} as ${role}`;
+    const title = `Invite ${email} as ${roleName(role)}`;
     const id = await d.dir.requestApproval(company.id, me.id, { kind: "team-invite", title, subject: email, payload: { email, role }, needs: 1, approverRoles: assisted ? [PLATFORM_APPROVER] : ["admin"], forbid: [], ttlMs: INVITE_TTL_H * HOUR },
       now, entry(d, r, actorOf(me, c.a), "approval.team-invite.requested", assisted ? `${title}; platform-assisted` : title));
     if (assisted) await askSelvara(d, r, c, id, "team-invite", INVITE_TTL_H);
@@ -1429,7 +1429,7 @@ const governanceSet = admin(async (d, r, c) => {
   // Migration 0043 (SSO plan D8): a company with one admin could never change "Single sign-on required", so that one setting is decided by
   // Selvara platform staff while the company has no second admin. Every other setting still waits for a second company admin.
   const assisted = !(await secondAdmin(d, company.id, me.id));
-  if (assisted && !isAssistedSetting(def!.key)) return err(409, NEED_SECOND_ADMIN.replace(" while you have none, Selvara platform staff approve the invitation.", " Settings are never decided by Selvara staff, except single sign-on required."));
+  if (assisted && !isAssistedSetting(def!.key)) return err(409, NEED_SECOND_ADMIN_SETTING);
   const title = `${changeOf(def!, from!, value) === "loosen" ? "Loosen" : "Change"} ${def!.label.toLowerCase()}: ${labelOf(def!, from!)} → ${labelOf(def!, value)}`;
   const id = await d.dir.requestApproval(company.id, me.id, { kind: SETTING_KIND, title, subject: def!.key, payload: { key: def!.key, from, to: value, reason }, needs: 1, approverRoles: assisted ? [PLATFORM_APPROVER] : ["admin"], forbid: [], ttlMs: 72 * HOUR },
     now, entry(d, r, actorOf(me, c.a), "approval.team-setting.requested", `${title}; reason: ${reason}${assisted ? "; platform-assisted" : ""}`));

@@ -10,7 +10,7 @@ import { MemoryFileStore } from "@/server/ws/files";
 import type { Deps } from "@/server/types";
 import type { MailMessage } from "@/server/mail";
 import { totpAt } from "@/lib/totp";
-import { deputyBlock, OWNER_KEEPS_ADMIN, successorOf, transferBlock } from "@/lib/rules";
+import { deputyBlock, OWNER_KEEPS_ADMIN, secondAdminBlock, successorOf, transferBlock } from "@/lib/rules";
 import { testAuthenticator } from "./passkeyHelper";
 
 /* Company Owner, deputy and platform-assisted approval (DECISIONS.md "Role journeys review" 3 to 5; migration 0034; SOD_MATRIX section 23).
@@ -233,7 +233,7 @@ describe("platform-assisted approval: people decisions of a company with one adm
     expect(dir.invites.filter((i) => i.tenantId === ACME && i.email === "casey@company.example" && i.status === "Pending")).toHaveLength(1);
     expect(log("member.invited").at(-1)).toEqual(expect.objectContaining({ tenantId: ACME, actor: "Platform", target: "casey@company.example (admin); requested by the company, approved by Selvara platform staff (platform-assisted)" }));
     expect(log("platform.assist.approved").at(-1)).toEqual(expect.objectContaining({ tenantId: null, actorId: dana.id }));
-    expect(noticesOf(jordan.id).at(-1)).toMatch(/^Selvara platform staff approved your request: Invite casey@company\.example as admin\. /);
+    expect(noticesOf(jordan.id).at(-1)).toMatch(/^Selvara platform staff approved your request: Invite casey@company\.example as Company Admin\. /);
     expect((await call("POST", `admin/assisted-requests/${id}/approve`, { reason: "Verified with the customer on a call" }, dana.cookie)).status).toBe(404); // decided
   });
 
@@ -257,7 +257,7 @@ describe("platform-assisted approval: people decisions of a company with one adm
   it("taking admin away is never platform-assisted: one admin cannot push out the only other through the platform", async () => {
     const jordan = await member("jordan@company.example", "admin", "Jordan Avery");
     const casey = await member("casey@company.example", "admin", "Casey Morgan");
-    expect(error(await call("POST", `team/members/${casey.id}/role`, { role: "employee" }, jordan.cookie))).toBe("No eligible second admin (not you, not the member) to approve this.");
+    expect(error(await call("POST", `team/members/${casey.id}/role`, { role: "employee" }, jordan.cookie))).toBe(secondAdminBlock(0, true));
   });
 
   it("a transfer with no third admin goes to platform staff, who move the role", async () => {

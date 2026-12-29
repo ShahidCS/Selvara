@@ -258,7 +258,7 @@ describe("GAP-065: a company's Team requests and invitations that ran out are re
     const list = body<{ id: string; status: string }[]>(await call("GET", "team/approvals", {}, c));
     expect(list.find((x) => x.id === reqId)?.status).toBe("Expired");
     expect(dir.requests.find((x) => x.id === reqId)?.status).toBe("Expired"); // stored, not only shown
-    expect(log("approval.team-invite.expired")).toMatchObject([{ ...SYSTEM, tenantId: ACME, space: "ws", cat: "Access", target: `Invite alex@acme.example as admin (${reqId})` }]);
+    expect(log("approval.team-invite.expired")).toMatchObject([{ ...SYSTEM, tenantId: ACME, space: "ws", cat: "Access", target: `Invite alex@acme.example as Company Admin (${reqId})` }]);
     expect(dir.invites.find((x) => x.id === inv.id)?.status).toBe("Expired"); // the same sweep: both lists
     expect(log("member.invitation.expired")).toMatchObject([{ ...SYSTEM, tenantId: ACME, target: `pat@acme.example (employee); ${inv.id}` }]);
 

@@ -11,6 +11,8 @@
    second company admin (never the requester). Deny by default: an unknown or invalid stored value reads as the strictest value. Phase 1 holds
    the risk settings; later phases add the rest of the catalogue (review section 13.2). Draft for compliance review. */
 
+import { isAssistedSetting, NEED_SECOND_ADMIN_SETTING } from "./rules";
+
 export type Tier = "standard" | "regulated";
 export const TIERS: Tier[] = ["standard", "regulated"];
 export const TIER_LABEL: Record<Tier, string> = { standard: "Standard", regulated: "Regulated" };
@@ -159,6 +161,13 @@ export const withinLimit = (def: SettingDef, tier: Tier, v: SettingValue): boole
 export type Change = "tighten" | "loosen" | "same";
 /** Whether a change waits for a second admin: every loosening, and any change of a `fourEyes` setting. */
 export const needsSecondAdmin = (def: SettingDef, from: SettingValue, to: SettingValue): boolean => changeOf(def, from, to) === "loosen" || (def.kind === "enum" && !!def.fourEyes);
+/** What the form says before a change is sent: whether a second person decides it, and what happens next. `alone`: the company has no second admin. */
+export function changeHelp(def: SettingDef, from: SettingValue, to: SettingValue, alone: boolean): { second: boolean; text: string } {
+  const change = changeOf(def, from, to); if (change === "same") return { second: false, text: "Choose a different value." };
+  if (!needsSecondAdmin(def, from, to)) return { second: false, text: "Stricter: applies at once." };
+  if (isAssistedSetting(def.key)) return { second: true, text: `${change === "loosen" ? "Looser" : "Stricter"}: a second admin approves it (never you). Selvara platform staff decide it while you have no second admin.` };
+  return { second: true, text: alone ? NEED_SECOND_ADMIN_SETTING : "Looser: a second admin approves it (never you). Selvara staff never decide it." };
+}
 export function changeOf(def: SettingDef, from: SettingValue, to: SettingValue): Change {
   const a = strictRank(def, from), b = strictRank(def, to);
   return a === b ? "same" : b < a ? "tighten" : "loosen";

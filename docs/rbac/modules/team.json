@@ -227,10 +227,10 @@
   ],
   "sod": [
     "Nobody changes their own role, decides their own request to join, or approves or rejects their own Team request (rules.ts approvalBlock, roleChangeBlock); the database trigger approval_vote_guard also refuses a vote by the requester or a forbidden person.",
-    "Granting or inviting admin, owner or Billing admin needs one approval by another Company Admin who is neither the requester nor the member; with no eligible second admin the request is refused. The platform owner's SQL function add_company_admin is the documented out-of-band way to add a second admin (audited as 'Platform owner').",
+    "Granting or inviting admin, owner or Billing admin needs one approval by another Company Admin who is neither the requester nor the member; with no eligible second admin, Selvara platform staff decide it (SOD_MATRIX section 23). The platform owner's SQL function add_company_admin is the documented out-of-band way to add a second admin (audited as 'Platform owner').",
     "Shortening a retention period needs a different admin; releasing a legal hold needs an admin other than the requester and the admin who placed it.",
     "One approval completes a request; a rejection ends it (ask again); requests expire after 72 hours. The approved change is re-checked when applied: a role or setting that changed meanwhile rolls the vote back (409). The Company Owner keeps the admin role: a request that would take it, whenever it was made, is refused and closed when it is approved, and an applied transfer closes the open role and offboarding requests about the new owner (SOD_MATRIX section 23).",
-    "Any change that gives or takes away admin or owner needs a second admin (not the requester, not the member), since v0.4.6. Before, a demotion applied at once, and the demoted person could then be offboarded by one admin (GAP-063, fixed).",
+    "Any change that gives or takes away admin or owner needs a second admin (not the requester, not the member), since v0.4.6. Before, a demotion applied at once, and the demoted person could then be offboarded by one admin (GAP-063, fixed). When nobody could approve taking it away, or offboarding the person, it is refused: the admin suspends them, which ends their access at once, and invites a second admin to finish.",
     "Only the requester withdraws a pending request.",
     "Policy approval window (owner decision 2026-12-06, evening): only a Company Admin changes it; a shorter window applies at once; a longer one is a four-eyes request (policy.window.lengthen) a different Company Admin approves with a reason, never the requester, one at a time, refused when no other Company Admin exists.",
     "Lowering the number of people a Critical vendor's onboarding takes (vendor.settings.critical-approvers, owner decision of 2026-12-06): a different Company Admin approves, never the requester; a reason of 10+ characters; 72 hours; one pending at a time; refused when no other Company Admin exists. A Critical request already open keeps the number it started with. Raising it and changing the reassessment cadence apply at once and are audited.",
@@ -2605,7 +2605,7 @@
         },
         {
           "file": "front-end/src/server/core.ts",
-          "find": "const title = grantNeedsSecondAdmin(to) ? `Grant ${to} to ${who.person}` : `Change ${who.person} from ${m.role} to ${to}`;",
+          "find": "const title = grantNeedsSecondAdmin(to) ? `Grant ${roleName(to)} to ${who.person}` : `Change ${who.person} from ${roleName(m.role)} to ${roleName(to)}`;",
           "what": "a demotion becomes a team-role request for a second admin"
         },
         {

@@ -16,7 +16,7 @@
    - Erasure stays with platform staff: SCIM removes the membership and the link, never the account. */
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { settingOf, settingsEditor, SETTINGS_WHO } from "@/lib/governance";
-import { isPrivilegedRole, ROLE_LABEL, ROLE_REQUEST_TTL_H } from "@/lib/rules";
+import { isPrivilegedRole, NEED_SECOND_ADMIN, ROLE_LABEL, roleName, ROLE_REQUEST_TTL_H } from "@/lib/rules";
 import { inVerifiedDomain, SSO_PLAN_REFUSED } from "@/lib/ssoDomains";
 import { TEAM_SCIM } from "@/lib/requestPath";
 import { DUTY_LABEL, dutyChangeBlock, isDuty } from "@/lib/duties";
@@ -184,8 +184,8 @@ export function scimAdminRoutes(h: WsHelpers) {
       if (!m) invalid("This person is no longer an active member. Discard this change.");
       if (m!.role === h.to) { await close("scim.held.applied", `${what} (${h.id}): already ${ROLE_LABEL[h.to!] ?? h.to}`); return ok({ id: h.id, status: "Applied" }); }
       if (await d.dir.pendingApproval(me.tenantId, me.id, "team-role", h.userId, d.now())) invalid("A role request for this person is already waiting in Requests.");
-      if (!(await d.dir.admins(me.tenantId, me.id)).some((y) => y !== me.id && y !== h.userId)) invalid("No other company admin can approve this. Add a second admin first.");
-      const title = `Grant ${h.to} to ${h.person}`;
+      if (!(await d.dir.admins(me.tenantId, me.id)).some((y) => y !== me.id && y !== h.userId)) invalid(NEED_SECOND_ADMIN);
+      const title = `Grant ${roleName(h.to!)} to ${h.person}`;
       await d.dir.requestApproval(me.tenantId, me.id, { kind: "team-role", title, subject: h.userId, payload: { userId: h.userId, name: h.person, from: m!.role, to: h.to }, needs: 1, approverRoles: ["admin"], forbid: [h.userId], ttlMs: ROLE_REQUEST_TTL_H * 3600_000 },
         d.now(), audited(me, "approval.team-role.requested", `${title}; asked by a SCIM group mapping (held change ${h.id})`, d.now()));
       await close("scim.held.applied", `${what} (${h.id}): ${me.name} asked a second admin to approve it`); return { status: 202, body: { id: h.id, status: "Requested" } };
@@ -197,7 +197,7 @@ export function scimAdminRoutes(h: WsHelpers) {
       const tier = (await d.dir.governanceOf(me.tenantId, "")).platform.tier;
       const block = dutyChangeBlock({ self: false, role: m!.role, duty, on: true, stored, tier, pending: await d.dir.pendingApproval(me.tenantId, me.id, "team-duty", h.userId, d.now()) });
       if (block) invalid(`${block} Discard this change.`);
-      if (!(await d.dir.admins(me.tenantId, me.id)).some((y) => y !== me.id && y !== h.userId)) invalid("No other company admin can approve this. Add a second admin first.");
+      if (!(await d.dir.admins(me.tenantId, me.id)).some((y) => y !== me.id && y !== h.userId)) invalid(NEED_SECOND_ADMIN);
       const title = `Give ${name} to ${h.person}`; const reason = `Asked by a SCIM group mapping (held change ${h.id})`;
       await d.dir.requestApproval(me.tenantId, me.id, { kind: "team-duty", title, subject: h.userId, payload: { userId: h.userId, name: h.person, duty, reason }, needs: 1, approverRoles: ["admin"], forbid: [h.userId], ttlMs: ROLE_REQUEST_TTL_H * 3600_000 },
         d.now(), audited(me, "approval.team-duty.requested", `${title}; reason: ${reason}`, d.now()));

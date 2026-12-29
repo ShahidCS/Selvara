@@ -80,7 +80,7 @@ test("granting the Billing admin role from Team & Rules is a request a second, d
   await expect(j.page.getByText(/Request sent: a second admin approves the change to Billing admin for Alex Kim/)).toBeVisible({ timeout: 30_000 });
   const role = () => api.dir.memberships.find((m) => m.userId === alex.id)?.role;
   expect(role()).toBe("employee"); // nothing changes on request
-  const req = ((await api.call("GET", "team/approvals", {}, jordan.cookie)).body as { id: string; title: string; status: string }[]).find((x) => x.title === "Grant billing to Alex Kim")!;
+  const req = ((await api.call("GET", "team/approvals", {}, jordan.cookie)).body as { id: string; title: string; status: string }[]).find((x) => x.title === "Grant Billing admin to Alex Kim")!;
   expect(req.status).toBe("Pending");
   expect((await api.call("POST", `team/approvals/${req.id}/approve`, { reason: "Alex takes over the invoices" }, jordan.cookie)).status).toBe(403); // never their own
   expect((await api.approve("team/approvals", req.id, "Alex takes over the invoices", "casey@northwind.example", casey.cookie)).body).toEqual({ status: "Approved" });

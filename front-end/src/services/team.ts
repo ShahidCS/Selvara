@@ -14,7 +14,7 @@ import { resumedText, roleChangedText } from "@/lib/memberNotices";
 import { approvals, requestApproval } from "@/lib/approvals";
 import { wsLog } from "@/lib/audit";
 import { clampText, isEmail, secureHex } from "@/lib/security";
-import { grantNeedsSecondAdmin, roleChangeBlock, roleChangeNeedsSecondAdmin, secondAdminBlock } from "@/lib/rules";
+import { grantNeedsSecondAdmin, NEED_SECOND_ADMIN, roleChangeBlock, roleChangeNeedsSecondAdmin, secondAdminBlock } from "@/lib/rules";
 import { assertRole, getActor, hasRole, isSamePerson, SodError, SOD } from "@/lib/sod";
 import { bumpData } from "@/lib/store";
 import { ADMIN_ROLE, adminCount, demoDesignation, holdsPrivilegedAccess, isPrivilegedRoleName, memberRole } from "@/lib/teamRoles";
@@ -140,7 +140,7 @@ export function inviteMember(input: { email: string; role: string }) {
     if (!USER_ROLES.includes(input.role)) throw new SodError("Choose a valid role.");
     if (INVITATIONS.some((v) => v.status === "Pending" && v.email === email) || approvals.get().list.some((a) => a.status === "Pending" && a.kind === "team-invite" && a.payload.email === email)) throw new SodError("An invitation for this email is already pending.");
     if (grantNeedsSecondAdmin(input.role)) {
-      if (!eligibleApprovers(["admin"]).length) throw new SodError("No eligible second admin to approve a privileged invitation.");
+      if (!eligibleApprovers(["admin"]).length) throw new SodError(NEED_SECOND_ADMIN);
       requestApproval({ kind: "team-invite", title: `Invite ${email} as ${input.role}`, subject: email, needs: 1, approverRoles: ["admin"], ttlHours: SOD.INVITE_TTL_H, domain: "ws", payload: { email, role: input.role } });
       wsLog("member.invite.requested", `${email} (${input.role}); second admin approval required`, "Access");
       return { email, role: input.role, pending: true, expiresAt: 0 };
@@ -170,7 +170,7 @@ export function changeMemberRole(personId: string, role: string) {
       pending: approvals.get().list.some((a) => a.status === "Pending" && a.kind === "team-role" && isSamePerson(a.subject, p.name)) });
     if (why) throw new SodError(why);
     const needsSecond = roleChangeNeedsSecondAdmin(from, role);
-    if (needsSecond) { const none = secondAdminBlock(eligibleApprovers(["admin"], p.name).length); if (none) throw new SodError(none); }
+    if (needsSecond) { const none = secondAdminBlock(eligibleApprovers(["admin"], p.name).length, demoDesignation(p) !== "owner" && !p.suspended); if (none) throw new SodError(none); }
     return demoConfirmed(rolePurpose(personId, role), () => { // BP-029, as the server
     if (needsSecond) {
       const ap = requestApproval({ kind: "team-role", title: grantNeedsSecondAdmin(role) ? `Grant ${role} to ${p.name}` : `Change ${p.name} from ${from} to ${role}`, subject: p.name, needs: 1, approverRoles: ["admin"], forbid: [p.name], ttlHours: 72, domain: "ws", payload: { personId: p.id, role, from } });

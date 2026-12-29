@@ -17,7 +17,7 @@ describe("an approved invitation", () => {
     const id = await ask(); const r = await decide(id, "approve"); expect(r.status, JSON.stringify(r.body)).toBe(200); expect(JSON.stringify(r.body)).not.toContain("invite=");
     const sent = x.outbox.filter((m) => m.to === NEW); expect(sent).toHaveLength(1); const token = sent[0].text.match(/invite=([\w-]+)/)![1];
     expect((await x.call("POST", "auth/invitation", { token })).status).toBeLessThan(500);
-    expect(x.told(casey.id, /^Jordan Avery approved your request: Invite robin@northwind\.example as admin\. The invitation was emailed\. Reason: They run/)).toEqual([expect.objectContaining({ tenantId: x.NORTH, link: "/ws/team/invitations" })]);
+    expect(x.told(casey.id, /^Jordan Avery approved your request: Invite robin@northwind\.example as Company Admin\. The invitation was emailed\. Reason: They run/)).toEqual([expect.objectContaining({ tenantId: x.NORTH, link: "/ws/team/invitations" })]);
     expect(x.told(jordan.id, /your request/)).toEqual([]);
     expect(x.log("member.invitation.link_created")).toEqual([expect.objectContaining({ actor: "System", tenantId: x.NORTH })]);
     expect((await decide(id, "approve")).status).toBe(409); expect(x.outbox.filter((m) => m.to === NEW)).toHaveLength(1); expect(invitationLabel(await row())).toBe("Pending");
@@ -54,7 +54,7 @@ describe("the outcome of a Team request", () => {
   });
   it("is told when it ran out, once, when Team & Rules is read or by the hourly job", async () => {
     await ask(); x.w.clock += 73 * HOUR; await runTick(x.d, ["approval-reminders"]); await runTick(x.d, ["approval-reminders"]);
-    expect(x.told(casey.id, /^Nobody decided "Invite robin@northwind\.example as admin" in time, so it expired\. Ask again if it is still needed\.$/)).toEqual([expect.objectContaining({ tenantId: x.NORTH, link: "/ws/team/requests" })]);
+    expect(x.told(casey.id, /^Nobody decided "Invite robin@northwind\.example as Company Admin" in time, so it expired\. Ask again if it is still needed\.$/)).toEqual([expect.objectContaining({ tenantId: x.NORTH, link: "/ws/team/requests" })]);
     expect(x.log("approval.team-invite.expired")).toHaveLength(1); casey.cookie = await x.signIn(casey.email); await x.call("GET", "team/approvals", {}, casey.cookie); expect(x.told(casey.id, /so it expired/)).toHaveLength(1);
   });
   it("is not told of a request that ran out long ago", async () => {
