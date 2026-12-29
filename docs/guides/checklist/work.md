@@ -31,4 +31,4 @@
 
 **Vendor requests**: "Request a new vendor" tells every other active admin and owner (`/ws/vendors`) and gives each a decision in My tasks until it is decided; a Critical one whose approval was started is listed as that approval. The person who asked sees their own requests below My tasks with their state (`src/lib/vendorRequests.ts`, both builds).
 
-**My requests**: below the tasks, every role with My Work sees the requests for access and for a new vendor that they made: waiting, approved, declined with the reason, or not decided in time. Every waiting one is shown, and the 5 newest decided ones of each kind. They are not counted as tasks.
+**My requests**: below the tasks, every role with My Work sees the requests for access and for a new vendor that they made: waiting, approved, declined with the reason, or closed without a decision. Every waiting one is shown, and the 5 newest decided ones of each kind. They are not counted as tasks.

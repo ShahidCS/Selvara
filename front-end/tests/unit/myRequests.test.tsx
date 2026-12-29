@@ -4,6 +4,8 @@ import MyTasks from "@/features/work/MyTasks";
 import { LayerProvider } from "@/components/shell/LayerProvider";
 import type { Actionable } from "@/lib/actionable";
 import { actionableFor } from "@/lib/approvalsWaiting";
+import { withdrawApproval } from "@/lib/approvalFlow";
+import { ACCESS_REQUEST_STATE } from "@/lib/accessRequests";
 import { ACCESS_REQUESTS } from "@/lib/requests";
 import { getActor } from "@/lib/sod";
 import { appStore } from "@/lib/store";
@@ -33,6 +35,12 @@ describe("the requests a person made, in My Work", () => {
     const { c, casey, eve } = await start(); await c.ok("POST", "ws/access/requests", { system: "Ticket desk", level: "Read", reason: "New in the team", userId: eve.id }, casey);
     expect((await work(c, casey)).accessRequests).toEqual([expect.objectContaining({ system: "Ticket desk", person: eve.person })]); expect((await work(c, eve)).accessRequests).toEqual([]);
   });
+  it("one closed because its second approval was withdrawn reads as closed without a decision, never as denied or too late", async () => {
+    const { c, jordan, casey, bill } = await start(); const { id } = await c.ok<{ id: string }>("POST", "ws/access/requests", { system: "Ledger", level: "Admin", reason: "Month-end corrections" }, bill);
+    const { approvalId } = await c.ok<{ approvalId: string }>("POST", `ws/access/requests/${id}/decision`, { decision: "Approved", reason: "Needed for the role" }, jordan); expect((await work(c, bill)).accessRequests?.[0].status).toBe("Pending");
+    await c.ok("POST", `ws/approvals/${approvalId}/withdraw`, {}, jordan); const [mine] = (await work(c, bill)).accessRequests!;
+    expect(mine).toEqual({ id, system: "Ledger", level: "Admin", at: day, status: "Expired" }); expect(ACCESS_REQUEST_STATE[mine.status].label).toBe("Closed without a decision"); expect((await work(c, casey)).counts.decisions).toBe(0);
+  });
   it("says why a vendor request was declined", async () => {
     const { c, casey, bill } = await start(); const { id } = await c.ok<{ id: string }>("POST", "ws/vendor-requests", { name: "Example Analytics", cat: "Cloud", crit: "Medium", reason: "Synthetic purpose" }, bill);
     await c.ok("POST", `ws/vendor-requests/${id}/dismiss`, { reason: "A similar vendor is in use" }, casey);
@@ -49,5 +57,10 @@ describe("the demonstration", () => {
     expect(actionableFor("billing").accessRequests).toEqual([{ id, system: "Invoice archive", level: "Read", at: day, status: "Denied", reason: deny }]);
     const html = renderToStaticMarkup(<LayerProvider><MyTasks role="billing" /></LayerProvider>);
     expect(html).toContain("My requests"); expect(html).toContain("Access to Invoice archive (Read)"); expect(html).toContain("Denied"); expect(html).toContain(`Reason: ${deny}`);
+  });
+  it("a withdrawn second approval closes the request without a decision, as on the server", async () => {
+    const me = as("billing"); await createRequest({ user: me, system: "Ledger", level: "Admin", reason: "Month-end corrections" }); as("admin");
+    await decideRequest(String(ACCESS_REQUESTS[0].id), "Approved", "Needed for the role"); withdrawApproval(String(ACCESS_REQUESTS[0].approvalId)); as("billing");
+    const [mine] = actionableFor("billing").accessRequests!; expect(mine.status).toBe("Expired"); expect(mine).not.toHaveProperty("reason");
   });
 });
