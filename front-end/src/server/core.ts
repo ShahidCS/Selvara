@@ -640,7 +640,13 @@ async function joinByInvite(d: Deps, r: Req, i: { name: string; email: string; p
   let userId: string; let who = i.name;
   try {
     if (existing?.status === "Active") {
-      const t = await d.auth.signInWithPassword(i.email, i.password); if (!t || t.userId !== existing.id) return;
+      // as everywhere the current password is asked for: refused while the account is locked, and a wrong one counts towards the lock. Not
+      // counted against the network, whose block would show in the answer.
+      const t = (await locked(d, i.email)) ? null : await d.auth.signInWithPassword(i.email, i.password);
+      if (!t || t.userId !== existing.id) {
+        if (!(await locked(d, i.email))) { logSecurityEvent({ event: "auth.reauth.failed", ip: r.ip, userId: existing.id }, d.now()); await accountFail(d, r, i.email, existing); }
+        return;
+      }
       await d.auth.signOut(t); userId = existing.id; who = existing.person;
     } else if (existing) { userId = existing.id; await d.auth.setPassword(userId, i.password); await d.store.updateProfile(userId, { person: i.name }); }
     else { userId = await d.auth.createUser(i.email, i.password, i.name); await d.store.insertProfile({ id: userId, email: i.email, person: i.name, status: "Pending", requestedAt: d.now() }); }
@@ -1436,7 +1442,7 @@ const helperEntry = (d: Deps, r: Req, p: Profile, a: Access, action: string, tar
 Object.assign(ROUTES, adminRoutes({ signed, entry: helperEntry, randomId, sha256Hex }), supportRoutes({ signed, companyAdmin: admin, entry: helperEntry }));
 Object.assign(ROUTES, helpRoutes({ signed, entry: helperEntry, notify: async (d, u, t) => { await notify(d, u, t); } }));
 Object.assign(ROUTES, workspaceRoutes({ signed, route: (m, p) => match(m, p) }), vendorPortalRoutes(), trustPublicRoutes());
-Object.assign(ROUTES, stepUpRoutes({ signed, entry: helperEntry, randomId, sha256Hex, blocked, locked, fail: failAuth }));
+Object.assign(ROUTES, stepUpRoutes({ signed, entry: helperEntry, randomId, sha256Hex, blocked: async (d, ip, userId) => blocked(d, ip, await trustedFor(d, ip, userId)), locked, fail: failAuth }));
 Object.assign(ROUTES, v1Routes(), scimRoutes(), scimGroupRoutes(), noticeRoutes({ signed }));
 Object.assign(ROUTES, admin8Routes({ signed, entry: helperEntry }), { "POST billing/stripe/webhook": stripeWebhook, "GET cron/purge": (d: Deps, r: Req) => cronPurge(d, r),
   /* the hourly scheduler (ROLE_JOURNEYS_REVIEW.md section 13.4; CRON_SECRET; vercel.json) */ "GET cron/tick": (d: Deps, r: Req) => cronTick(d, r),

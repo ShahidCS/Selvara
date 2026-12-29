@@ -322,15 +322,22 @@ export function restoreSession() {
 }
 
 /* ---------- sensitive changes (re-authentication) ---------- */
+/** The signed-in person's password, asked again (the server's rule, core.ts reauth): refused from a blocked network and while the account is
+ *  locked, and a wrong one counts against both. */
+async function passwordAgain(email: string, password: string): Promise<void> {
+  const ip = clientIp(); const blocked = ipBlockMessage(ip); if (blocked) throw new Error(blocked);
+  const f = fails.get(email) || { n: 0, until: 0 }; if (f.until > Date.now()) throw new Error(THROTTLED_MSG);
+  if (await verifyPassword(email, password)) return;
+  recordIpFailure(ip);
+  const pol = lockoutFor(accountOf(email)?.roleId || JOIN_ROLE); f.n += 1;
+  if (f.n >= pol.attempts) { f.until = Date.now() + pol.lockMs; f.n = 0; notify(email, `Your account was locked for ${pol.lockMs / 60_000} minutes after ${pol.attempts} failed sign-in attempts.`); }
+  fails.set(email, f);
+  throw new Error("That password is not correct.");
+}
 /** Confirms the signed-in person's password; valid for 5 minutes. A wrong password counts as a failed attempt. */
 export async function reauthenticate(password: string): Promise<void> {
   const me = currentAccount(); if (!me) throw new Error("Sign in first.");
-  const ip = clientIp(); const blocked = ipBlockMessage(ip); if (blocked) throw new Error(blocked);
-  if (!(await verifyPassword(me.email, password))) {
-    recordIpFailure(ip);
-    const f = fails.get(me.email) || { n: 0, until: 0 }; f.n += 1; fails.set(me.email, f);
-    throw new Error("That password is not correct.");
-  }
+  await passwordAgain(me.email, password);
   markRecentAuth();
 }
 /** Change the password: needs the current one; ends every other session; alerts the owner; audited. */
@@ -466,7 +473,7 @@ function meForApps() {
 /** Step one: returns the set-up key and otpauth URI of the new app, once. */
 export async function startAddAuthenticator(o: { password: string; code: string; recovery?: boolean; label?: string; replaces?: string }): Promise<{ secret: string; uri: string; label: string }> {
   const me = meForApps(); pendingApp = null;
-  if (!(await verifyPassword(me.email, o.password))) { recordIpFailure(clientIp()); throw new Error("That password is not correct."); }
+  await passwordAgain(me.email, o.password);
   const f = acct().mfa[me.email]; const apps = appsOf(f);
   if (o.replaces !== undefined && !apps.some((a) => a.id === o.replaces)) throw new Error("Authenticator app not found.");
   if (!o.recovery && o.replaces === undefined && apps.length >= MFA.MAX_APPS) throw new SodError(`You already have ${MFA.MAX_APPS} authenticator apps. Replace or remove one first.`);
@@ -501,7 +508,7 @@ export async function removeAuthenticator(id: string, password: string, code: st
   const me = meForApps(); const f = acct().mfa[me.email]; const apps = appsOf(f);
   if (!apps.some((a) => a.id === id)) throw new Error("Authenticator app not found.");
   if (apps.length <= 1 && !needsPasskey(appStore.get().role)) throw new SodError("Your account needs an authenticator app. Add another one first, or use Replace.");
-  if (!(await verifyPassword(me.email, password))) { recordIpFailure(clientIp()); throw new Error("That password is not correct."); }
+  await passwordAgain(me.email, password);
   if (!(await verifyAnyApp(f, code))) { recordIpFailure(clientIp()); throw new Error("That code is not correct."); }
   f!.apps = apps.filter((a) => a.id !== id); syncPrimary(f!); saveAcct();
   notify(me.email, "An authenticator app was removed from your account. If this was not you, change your password now."); logAuth("auth.totp.removed");

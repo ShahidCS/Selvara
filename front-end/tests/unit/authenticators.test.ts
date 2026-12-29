@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { acct, resetAcct } from "@/lib/accountSecurity";
 import { resetIpGuard } from "@/lib/ipGuard";
-import { appsOf, confirmAddAuthenticator, removeAuthenticator, resetMembers, resetSignInState, signOut, startAddAuthenticator } from "@/lib/session";
+import { appsOf, changePassword, confirmAddAuthenticator, reauthenticate, removeAuthenticator, resetMembers, resetSignInState, signOut, startAddAuthenticator } from "@/lib/session";
 import { attempt, codeFor, forgetSecrets, realAccount, SECRETS } from "./signinHelper";
 
 /* Authenticator apps from Your account in the demonstration build (lib/session.ts), with the same rules as the server (server.test.ts):
@@ -43,5 +43,14 @@ describe("authenticator apps (demo build)", () => {
   it("demo accounts have no authenticator app", async () => {
     await attempt("jordan.avery@demo.selvara.test", ["selvara", "demo"].join("-"));
     await expect(startAddAuthenticator({ password: "x", code: "000000" })).rejects.toThrow(/Demo accounts/);
+  });
+  it("wrong passwords here lock the account like failed sign-ins, and the right one is refused while it is locked (as on the server)", async () => {
+    await realAccount("Alex Kim", EMAIL, PW); await attempt(EMAIL, PW); const id = appsOf(acct().mfa[EMAIL])[0].id; const places = [
+      (pw: string) => reauthenticate(pw), (pw: string) => changePassword(pw, "Copper-willow-Anchor-58"), async (pw: string) => startAddAuthenticator({ password: pw, code: "000000", replaces: id }),
+    ];
+    for (const place of places) {
+      resetSignInState(); for (let i = 0; i < 5; i++) { resetIpGuard(false); await expect(place("Wrong-password-123")).rejects.toThrow(/password is not correct/); }
+      resetIpGuard(false); await expect(place(PW)).rejects.toThrow(/Too many/);
+    }
   });
 });
