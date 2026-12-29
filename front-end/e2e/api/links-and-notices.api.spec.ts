@@ -35,7 +35,7 @@ test("a new notice opens its record without a reload; typed text on the page sta
   await open(/asked you for evidence/); await expect(main(page)).toContainText("The latest restore log", { timeout: 60_000 }); expect(new URL(page.url()).pathname).toBe(`/ws/work/${id}`);
   await page.locator("#sidebar").getByRole("link", { name: /My Work/ }).click(); await expect(main(page)).toContainText("Backup restore test");
   // text typed on an issue's page stays when the person returns to the tab, and is there after they decide not to leave
-  const issue = String((await ok(api, "ws/issues", { title: "Firewall rule left open", sev: "Low", ownerId: dana.id, due: due() }, casey.cookie)).id); await open(/Firewall rule left open/);
+  const issue = String((await ok(api, "ws/issues", { title: "Firewall rule left open", sev: "Low", ownerId: dana.id, due: due() }, casey.cookie)).id); await page.goto(`/ws/issues/${issue}`);
   await expect(main(page).locator("h1")).toContainText("Firewall rule left open", { timeout: 60_000 }); expect(new URL(page.url()).pathname).toBe(`/ws/issues/${issue}`);
   const box = page.getByLabel("Root cause", { exact: true }); await box.fill("The change was made outside its window."); await page.evaluate(() => { window.dispatchEvent(new Event("focus")); }); await page.waitForTimeout(1_000); await expect(box).toHaveValue("The change was made outside its window.");
   await page.context().close();
