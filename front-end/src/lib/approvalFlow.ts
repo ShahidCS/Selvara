@@ -36,11 +36,11 @@ export const registerKind = (kind: string, h: KindHandler) => { handlers.set(kin
 export const handlerFor = (kind: string) => handlers.get(kind);
 export const knownKind = (kind: string) => handlers.has(kind);
 
-/** The demonstration, as the server does (server/teamOutcome.ts, platformNotices.ts): the person who asked for a Team or a platform request
- *  is told how it ended, never for one they withdrew. */
+/** The demonstration, as the server does (server/platformNotices.ts): the person who asked for a platform request is told how it ended, never
+ *  for one they withdrew. A workspace request is told in one place too (lib/demoTell.ts). */
 function tellRequester(a: Approval): void {
-  if (!(a.kind.startsWith("team-") || a.domain === "admin") || a.status === "Withdrawn") return;
-  const page = a.domain !== "admin" ? "/ws/team" : a.kind.startsWith("billing") ? "/admin/billing" : a.kind.startsWith("rate") ? "/admin/rates" : /mfa|recovery/.test(a.kind) ? "/admin/mfa" : "/admin/customers";
+  if (a.domain !== "admin" || a.status === "Withdrawn") return;
+  const page = a.kind.startsWith("billing") ? "/admin/billing" : a.kind.startsWith("rate") ? "/admin/rates" : /mfa|recovery/.test(a.kind) ? "/admin/mfa" : "/admin/customers";
   const by = a.approvals.at(-1); const title = a.title.slice(0, 140);
   notifyDemo(a.requestedBy, a.status === "Expired" ? `Your request ran out before anybody decided it: ${title}. Ask again if it is still needed.`
     : a.status === "Approved" ? `${by?.by ?? "A second person"} approved your request: ${title}. Reason: ${by?.reason ?? ""}` : `Your request was rejected: ${title}. Reason: ${a.decidedReason ?? ""}`, page);

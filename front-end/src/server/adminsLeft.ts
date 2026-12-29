@@ -45,5 +45,3 @@ export async function keysOfLeavers(d: Deps, a: { tenantId: string; id: string; 
   const admins = await d.dir.admins(a.tenantId, ""); // read before the unit of work
   return again(() => d.ws.tx(system(a.tenantId, a.ip), d.now(), (t) => revokeKeysOf(t, admins, a.id)));
 }
-/** Two answers' warnings as one. */
-export const warnings = (...w: { warning?: string }[]): { warning?: string } => { const all = w.flatMap((x) => (x.warning ? [x.warning] : [])); return all.length ? { warning: all.join(" ") } : {}; };

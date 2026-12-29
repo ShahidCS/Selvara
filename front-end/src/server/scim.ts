@@ -25,11 +25,10 @@ import {
 } from "@/lib/scim";
 import { ACCESS_CHANGE_STEP_UP_MSG, HELD_REMOVAL_STEP_UP_MSG } from "@/lib/privilegedRequests";
 import { confirmGate } from "./ws/decisionGate";
-import { endLostDelegations } from "./ws/delegation";
 import type { Req, Res } from "./core";
 import type { AuditRow, Deps } from "./types";
 import { companyClosing, NOT_AVAILABLE } from "./closing";
-import { adminsChanged, ownerNow, warnings } from "./adminsLeft";
+import { ownerNow } from "./adminsLeft";
 import { afterLeaving } from "./billingContact";
 import { billingAccountOf, ssoEntitled } from "./entitlement";
 import { sendMail } from "./mail";

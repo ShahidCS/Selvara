@@ -77,9 +77,9 @@ describe("a request nobody decided in time", () => {
     await sweepTeam(d, ACME, ben); expect(dir.requests[0].status).toBe("Pending"); expect(actions("approval.team-role.expired")).toHaveLength(0);
     store.insertNotices = write; await jobs(); await jobs(); expect(dir.requests[0].status).toBe("Expired"); expect(texts(ada)).toHaveLength(1); expect(actions("approval.team-role.expired")).toHaveLength(1);
   });
-  it("tells an asker who is a company admin no longer with a page they open", async () => {
+  it("a request of Team & Rules: tells an asker whose role still opens it, and nobody else", async () => {
     await dir.requestApproval(ACME, ira, { kind: "team-role", title: "Grant owner to Eve Member", subject: eve, payload: {}, needs: 1, approverRoles: ["admin"], forbid: [eve], ttlMs: 5 * HOUR }, clock, { at: clock, actor: "Ira Admin", actorId: ira, tenantId: ACME, action: "approval.team-role.requested", target: "Grant owner", cat: "Access", space: "ws", ip: "test" });
-    dir.memberships.find((m) => m.userId === ira)!.role = "employee"; clock += 6 * HOUR; await jobs(); expect(told(ira).map((n) => n.link)).toEqual(["/ws/work"]);
+    dir.memberships.find((m) => m.userId === ira)!.role = "employee"; clock += 6 * HOUR; await jobs(); expect(told(ira)).toEqual([]);
   });
 });
 

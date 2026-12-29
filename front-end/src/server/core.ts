@@ -26,7 +26,6 @@ import { seatCounts } from "@/lib/seats";
 import { SUSPENDED_INVITE_MSG } from "@/lib/suspension";
 import { approvalBlock, normaliseName, INVITE_TTL_H, grantNeedsSecondAdmin, isAssignableRole, nameBlock, reasonBlock, ROLE_LABEL, ROLE_REQUEST_TTL_H, roleChangeBlock, roleChangeNeedsSecondAdmin, secondAdminBlock, deputyBlock, transferBlock, OWNER_KEEPS_ADMIN, PLATFORM_APPROVER, isAssisted, isAssistedSetting, DESIGNATION_LABEL, NEED_SECOND_ADMIN } from "@/lib/rules";
 import { requestReason } from "@/lib/requestReason";
-import { requestDecidedText } from "@/lib/requestPath";
 import { isEmail } from "@/lib/security";
 import { domainAllowed, parseJoinDomains } from "@/lib/emailDomains";
 import { MAGIC_BAD, MAGIC_LINK, MAGIC_TOKEN_RE } from "@/lib/magicLink";
@@ -1246,15 +1245,6 @@ const approvalList = admin(async (d, _r, { p: me, a, company }) => {
       votes: x.votes.map((v) => ({ by: v.byName, at: v.at, reason: v.reason })), mine: x.requestedBy === me.id, block };
   }));
 });
-/** Whoever asked for a Team & Rules change is told its decision while they are an active member (never the person who decided it). Best effort,
- *  as sweepTeam: the decision stands without its notice. */
-async function tellTeamDecision(d: Deps, tenantId: string, by: Profile, id: string, how: "Approved" | "Rejected", why: string) {
-  try {
-    const a = (await d.dir.approvals(tenantId, by.id)).find((x) => x.id === id); if (!a || a.requestedBy === by.id) return;
-    const m = await d.dir.membership(tenantId, a.requestedBy, by.id); if (m?.status !== "Active") return;
-    await d.store.insertNotice({ id: randomId(9), userId: a.requestedBy, at: d.now(), tenantId, text: requestDecidedText(by.person, a.title, how === "Approved" ? "approved" : "rejected", why).slice(0, 300), link: m.role === "admin" ? "/ws/team/requests" : null });
-  } catch (e) { logFailure("notice (team decision)", e); }
-}
 const approvalDecide = admin(async (d, r, c) => {
   const id = s(r.path[2], 100); const decision = r.path[3];
   if (!["approve", "reject", "withdraw"].includes(decision)) return err(404, "Not found.");

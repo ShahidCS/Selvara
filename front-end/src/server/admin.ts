@@ -24,7 +24,6 @@ import { afterLoss } from "./ws/afterLoss";
 import { endUncoveredSessions, enforceBlock, outsideRefusal } from "./sso/enforce";
 import { settleRequirement } from "./sso/planPause";
 import { flagGovernanceChange } from "./ws/audits";
-import { endLostDelegations } from "./ws/delegation";
 import { verifyAssertion } from "@/lib/webauthn";
 import { EXPECTED_HEAD_FORMAT, anchorText, chainText, parseExpectedHead } from "@/lib/auditHead";
 import { ISO_DAY, REFUSAL_TEXT, checkpointLineText } from "@/lib/auditCheckpoint";

@@ -75,7 +75,7 @@ describe("the outcome reaches whoever asked", () => {
   });
   it("a Team & Rules request: whoever asked, not the person who decided or withdrew it", async () => {
     const id = await x.dir.requestApproval(x.NORTH, jordan.id, { kind: "team-role", title: "Change Priya Nair from employee to owner", subject: "Priya Nair", payload: { userId: priya.id, name: "Priya Nair", from: "employee", to: "owner" }, needs: 1, approverRoles: ["admin"], forbid: [priya.id], ttlMs: 72 * 3600_000 }, x.w.clock, { at: x.w.clock, actor: "Jordan Avery", action: "approval.team-role.requested", target: "x", cat: "Access", space: "ws", ip: "127.0.0.1", tenantId: x.NORTH }); ok(await x.call("POST", `team/approvals/${id}/reject`, { reason: "They have not had the training" }, casey.cookie));
-    expect(said(jordan, /They have not had the training/)).toEqual([[expect.stringMatching(/^Casey Morgan rejected "/), "/ws/team/requests"]]); expect(said(casey, /training/)).toEqual([]);
+    expect(said(jordan, /They have not had the training/)).toEqual([["Casey Morgan rejected your request: Change Priya Nair from employee to owner. Reason: They have not had the training", "/ws/team/requests"]]); expect(said(casey, /training/)).toEqual([]);
   });
 });
 
@@ -96,9 +96,10 @@ describe("a request that nobody could decide is refused when it is made", () => 
     const issue = body<{ id: string }>(ok(await post(jordan, "issues", { title: "Backups are not tested", sev: "High", owner: "Priya Nair", ownerId: priya.id, due: day(20) }))).id;
     const q = body<{ qid: string }>(ok(await post(jordan, "questionnaires", { name: "Example customer, CAIQ", total: 1, questions: ["Do you test your backups?"] }))).qid;
     ok(await post(jordan, `questionnaires/${q}/advance`)); ok(await post(jordan, `questionnaires/${q}/answers/1`, { a: "Every quarter." }));
+    await x.d.ws!.tx({ id: jordan.id, name: "Jordan Avery", role: "admin", tenantId: x.NORTH, ip: "test" }, x.w.clock, (t) => t.insert("trust-resource", "TRS-T1", { id: "TRS-T1", name: "Security overview", access: "On request, NDA", status: "Active", editedBy: "Jordan Avery", editedById: jordan.id, at: day(0), file: { name: "overview.pdf" } }));
     const asks: [Who, string, Record<string, unknown>, string][] = [[jordan, `issues/${issue}/closure`, { note: "The restore test ran and passed" }, NO_CLOSURE_VERIFIER],
       [jordan, `questionnaires/${q}/send-for-review`, {}, NO_SEND_REVIEWER], [jordan, "trust/public-page", { enabled: true }, NO_PUBLISH_APPROVER], [jordan, "trust/sections", { section: "controls", on: true }, NO_PUBLISH_APPROVER],
-      [jordan, "trust/resources", { name: "Security overview", type: "Policy", access: "Public" }, NO_PUBLISH_APPROVER]];
+      [jordan, "trust/resources/TRS-T1/visibility", {}, NO_PUBLISH_APPROVER]];
     await alone(false); for (const [w, path, b, why] of asks) { const r = await post(w, path, b); expect(error(r), `${path} ${r.status}`).toBe(why); }
     x.dir.memberships.find((m) => m.userId === jordan.id)!.status = "Suspended"; const own = () => post(priya, `work/owned/issues/${issue}/closure`, { note: "The restore test ran and passed" });
     expect(error(await own())).toBe(NO_CLOSURE_VERIFIER); await alone(true); ok(await own());

@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { appStore } from "@/lib/store";
 import { decideApproval, settle, withdrawApproval } from "@/lib/approvalFlow";
 import { getActor } from "@/lib/sod";
@@ -14,8 +14,10 @@ describe("the outcome of a Team request in the demonstration", () => {
     const ask = async (email: string) => inviteMember({ email, role: "Company Admin" });
     const { approvals } = await import("@/lib/approvals"); const last = () => approvals.get().list.find((a) => a.kind === "team-invite" && a.status === "Pending")!.id;
     await ask("robin@visitor.example"); const one = last(); as("admin2"); decideApproval(one, true, "They run the compliance team"); settle(); settle();
-    expect(told(/approved your request: .*robin@visitor\.example/)).toHaveLength(1);
-    as("admin"); await ask("sky@visitor.example"); const two = last(); as("admin2"); decideApproval(two, false, "Not a colleague of ours"); settle(); expect(told(/was rejected: .*sky@visitor\.example.* Reason: Not a colleague/)).toHaveLength(1);
+    expect(told(/robin@visitor\.example/).map((n) => n.path)).toEqual(["/ws/team/requests"]); expect(told(/approved ".*robin@visitor\.example/)).toHaveLength(1);
+    as("admin"); await ask("sky@visitor.example"); const two = last(); as("admin2"); decideApproval(two, false, "Not a colleague of ours"); settle(); expect(told(/rejected ".*sky@visitor\.example.*": Not a colleague/)).toHaveLength(1); expect(told(/sky@visitor\.example/)).toHaveLength(1);
     as("admin"); await ask("lee@visitor.example"); withdrawApproval(last()); settle(); expect(told(/lee@visitor\.example/)).toEqual([]);
+    as("admin"); await ask("kim@visitor.example"); const now = Date.now(); vi.useFakeTimers({ now: now + 80 * 3600_000 }); settle(); settle(); vi.useRealTimers();
+    expect(told(/kim@visitor\.example/).map((n) => n.text)).toEqual([expect.stringMatching(/^Nobody decided ".*kim@visitor\.example.*" in time, so it expired\. Ask again if it is still needed\.$/)]);
   });
 });

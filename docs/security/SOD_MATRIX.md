@@ -213,7 +213,7 @@ Decision (2026-11, designed from the existing bell, draft for review). A person 
 Enforced in `src/lib/notifPrefs.ts` (rules and defaults), `src/services/notifPrefs.ts` (change, audit) and `src/lib/notifications.ts` (bell filter).
 
 ### Who is told that something waits, and of its outcome (owner decisions of 2026-12-29; draft for compliance review)
-Each is sent once, never to the person who acted, and only to people who may open the linked page. Selvara staff read them outside any company; an email says what kind of decision waits, who asked, until when, and a link. Nobody is told of the outcome of a request once they no longer hold the role they asked in.
+Each is sent once, never to the person who acted, and only to people who may open the linked page. Selvara staff read them outside any company; an email says what kind of decision waits, who asked, until when, and a link. Nobody is told of the outcome of a platform or Team request once they no longer hold the role they asked in.
 
 The requests of one source (a company, or one colleague) cost each Platform Super Admin at most three emails an hour, reminders included, and those of one company at most ten notices; every request stays in its list in the Admin Console.
 
@@ -223,7 +223,7 @@ The requests of one source (a company, or one colleague) cost each Platform Supe
 | Its outcome: approved, rejected or ran out | The person who asked, with who decided and why | In the app | |
 | A company's people decision that Selvara makes (section 23) | Every active Platform Super Admin | In the app and by email: the company and the kind of decision, never the person or address it is about | As above |
 | A Team request, or one Selvara decided, approved or rejected | The person who asked, with who decided and the reason. An approved invitation is emailed at once; when the email cannot go, they read what to do | In the app | |
-| A Team request that ran out (job 21, or when Team & Rules is read) | The person who asked, when it ran out in the last two days | In the app | |
+| A Team request that ran out (job 21, or when Team & Rules is read) | The person who asked, when it ran out in the last 7 days | In the app | |
 | A company's plan change | Asked: every active Platform Super Admin. Answered: the company's active Company Admins and Billing admins; the reason is read in the app | In the app and by email | |
 | A request to join a company | The company's active Company Admins, once per person in a week; it is a task in their My Work until one of them decided it. The person who asks always gets the same answer | In the app | |
 | A new Company Owner, also by succession | The new owner; every other active Company Admin | The new owner in the app and by email, the others in the app | |
@@ -231,7 +231,7 @@ The requests of one source (a company, or one colleague) cost each Platform Supe
 | An approved account erasure whose 14 days have passed | Every active Platform Super Admin: a count and a date | In the app and by email | On the day and weekly until it is completed or cancelled (job 30, `privacy.erasure.reminded`) |
 | A reply on a Help centre question | The support inbox, and the staff member who answered last: of three replies an hour on one question at most, never the text | Inbox by email, staff member in the app | |
 
-Enforced in `src/server/platformNotices.ts`, `teamOutcome.ts`, `adminsLeft.ts`, `closureNotices.ts` and `helpdesk.ts`.
+Enforced in `src/server/platformNotices.ts`, `teamOutcome.ts`, `expiry.ts`, `adminsLeft.ts`, `closureNotices.ts` and `helpdesk.ts`; what follows a role, duty or membership change runs in one place, `src/server/ws/afterLoss.ts`.
 
 ## 11. Autonomy ladder for custom agents (draft for compliance review)
 Decision (2026-11, designed from the existing agent behaviour, draft for review). An agent's autonomy is earned one rung at a time and given up at once.

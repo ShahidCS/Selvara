@@ -21,7 +21,8 @@ export function tellDemo(names: readonly (string | null | undefined)[], mod: str
     const link = demoLink(n, mod, path); if (link || !personaRole(n)) notifyDemo(n, text, link);
   }
 }
-const tellAsker = (a: Approval, text: string, ranOut: boolean) => { const mod = requestHome(a.kind); tellDemo([a.requestedBy], mod, a.kind === "evidence.delete" && a.status === "Approved" ? "/ws/evidence" : requestPath(a.kind, mod ?? "work", a.subject, a.payload), text, ranOut); };
+/** Whoever asked; for a request of Team & Rules only while their role still opens it (server/ws/common.ts tellAbout). */
+const tellAsker = (a: Approval, text: string, ranOut: boolean) => { const mod = requestHome(a.kind); if (mod === "team" && !modAllowed(personaRole(a.requestedBy), "ws", mod)) return; tellDemo([a.requestedBy], mod, a.kind === "evidence.delete" && a.status === "Approved" ? "/ws/evidence" : requestPath(a.kind, mod ?? "work", a.subject, a.payload), text, ranOut); };
 /** The person who asked, when their request was decided. A policy review tells its people in the policy's own words. */
 export const tellDecided = (a: Approval, reason: string): void => { if (a.domain === "ws" && a.kind !== "policy.approve" && a.kind !== "risk.board-evidence" && (a.status === "Approved" || a.status === "Rejected")) tellAsker(a, requestDecidedText(getActor().name, a.title, a.status === "Approved" ? "approved" : "rejected", reason), false); };
 /** Whoever has to name another approver, when the one a waiting request names has left (server/ws/namedApprover.ts tellApproverGone). */

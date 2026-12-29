@@ -8,7 +8,7 @@ import { requestException } from "@/features/controls/services/controls";
 import { proposeClosure } from "@/features/issues/services/issues";
 import { answersOf, requestSend } from "@/features/questionnaires/services/questionnaires";
 import { commitRiskImport } from "@/features/risk/services/riskImport";
-import { publishResource, setSection } from "@/features/trust/services/trust";
+import { setSection, toggleVisibility } from "@/features/trust/services/trust";
 import { proposeIssueClosureDemo } from "@/features/work/services/ownedDemo";
 
 /* A request that nobody could decide is refused when it is made, in the demonstration by the server's rule (tests/unit/decisionNotices.test.ts).
@@ -27,10 +27,10 @@ describe("a request that nobody could decide, in the demonstration", () => {
     DATA.issues.unshift(issue("I-T1", "Priya Nair"), issue("I-T2", "Priya Nair")); const c: any = DATA.controls[0]; TRUST.sections = { ...TRUST.sections, controls: false };
     const q: any = DATA.questionnaires[0]; Object.assign(q, { status: "In review", prog: "1 / 1", author: "Jordan Avery", editors: [], questions: ["Do you test your backups?"], pendingSend: undefined });
     q.answers = [{ n: 1, q: "Do you test your backups?", a: "Every quarter.", source: { kind: "written", by: "Jordan Avery" } }]; expect(answersOf(q)).toHaveLength(1);
-    const r: any = DATA.risks[0]; const row: any = { result: "Update", _apply: { mode: "Update", id: r.id, title: r.title, l: 2, i: 2 } };
+    DATA.trust.unshift({ name: "Security overview", access: "On request, NDA", editedBy: "Jordan Avery" } as any); const r: any = DATA.risks[0]; const row: any = { result: "Update", _apply: { mode: "Update", id: r.id, title: r.title, l: 2, i: 2 } };
     const asks: [string, () => Promise<unknown>][] = [[NO_CLOSURE_VERIFIER, () => Promise.resolve(proposeClosure("I-T1", NOTE))],
       [NO_EXCEPTION_DECIDER, () => Promise.resolve(requestException(c.id, { reason: "Vendor patch not yet released", compensating: "A firewall rule blocks the path for now", expires: day }))],
-      [NO_SEND_REVIEWER, () => Promise.resolve(requestSend(0))], [NO_PUBLISH_APPROVER, () => Promise.resolve(publishResource("Security overview", "Public"))], [NO_PUBLISH_APPROVER, () => Promise.resolve(setSection("controls", true))],
+      [NO_SEND_REVIEWER, () => Promise.resolve(requestSend(0))], [NO_PUBLISH_APPROVER, () => Promise.resolve(toggleVisibility(DATA.trust.findIndex((d: any) => d.name === "Security overview")))], [NO_PUBLISH_APPROVER, () => Promise.resolve(setSection("controls", true))],
       [RISK_NO_REGISTER_ADMIN, () => commitRiskImport([row], "risks.csv", "1-5")]];
     alone(false); for (const [why, ask] of asks) await expect(ask(), why).rejects.toThrow(why);
     expect(approvals.get().list).toHaveLength(0); expect(q.editors).toEqual([]);
