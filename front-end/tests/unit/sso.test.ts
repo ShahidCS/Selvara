@@ -311,7 +311,7 @@ describe("requiring single sign-on (SSO phase S3)", () => {
     expect(await passwordSignIn("sam@auditfirm.example")).not.toBe(""); // outside the verified domains
     expect(await passwordSignIn("jordan@acme-sso.example")).not.toBe(""); // break-glass
     expect(log("sso.breakglass.used")).toHaveLength(1);
-    expect(store.notices.some((n) => n.userId === casey.id && /break-glass/.test(n.text))).toBe(true);
+    expect(store.notices.filter((n) => n.userId === casey.id && /as a break-glass admin/.test(n.text)).map((n) => [n.link, n.tenantId])).toEqual([["/ws/auditlog", ACME]]); // it opens that company's log
     // "everyone" covers the auditor too
     await setting("sso.enforce", "all");
     expect((await pwStep("sam@auditfirm.example")).status).toBe(409);

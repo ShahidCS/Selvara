@@ -110,10 +110,10 @@ export async function enforceBlock(d: Deps, tenantId: string, ip: string, to: un
 }
 
 /** A break-glass admin signed in (or switched in) with their password while single sign-on is required. */
-export async function breakGlassUsed(d: Deps, tenantId: string, p: { id: string; person: string }, ip: string, how: string, audit: (action: string, target: string) => Promise<void>, notify: (userId: string, text: string) => Promise<void>) {
+export async function breakGlassUsed(d: Deps, tenantId: string, p: { id: string; person: string }, ip: string, how: string, audit: (action: string, target: string) => Promise<void>, notify: (userId: string, text: string, link: string, tenantId: string) => Promise<void>) {
   await audit("sso.breakglass.used", `${p.person} ${how} with their password while single sign-on is required (break-glass)`);
   logSecurityEvent({ event: "auth.sso.break-glass", ip, userId: p.id }, d.now());
-  for (const id of await d.dir.admins(tenantId, "")) if (id !== p.id) await notify(id, `${p.person} ${how} with their password, as a break-glass admin, while single sign-on is required. If this was not expected, check with them and review the audit log.`);
+  for (const id of await d.dir.admins(tenantId, "")) if (id !== p.id) await notify(id, `${p.person} ${how} with their password, as a break-glass admin, while single sign-on is required. If this was not expected, check with them and review the audit log.`, "/ws/auditlog", tenantId);
 }
 
 /** Ends, in this company, the open sessions of the people single sign-on now covers that did not come through its connection (break-glass

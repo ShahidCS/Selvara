@@ -121,6 +121,7 @@ describe("governance settings on the server", () => {
     expect((await call("POST", "team/governance/delegates", { userId: casey.id, delegated: true }, casey.cookie)).status).toBe(403); // only the owner
     expect(error(await call("POST", "team/governance/delegates", { userId: owen.id, delegated: true }, jordan.cookie))).toMatch(/active Company Admin/);
     expect(body(await call("POST", "team/governance/delegates", { userId: casey.id, delegated: true }, jordan.cookie))).toEqual({ delegates: [casey.id] });
+    expect(store.notices.filter((n) => n.userId === casey.id && /asked you to manage the governance settings/.test(n.text)).map((n) => n.link)).toEqual(["/ws/team/governance"]); // it opens the settings it names
     expect(log("governance.delegate.added").at(-1)!.target).toBe("Casey Morgan");
     expect(body(await call("POST", `team/governance/${MONTHS}`, { value: 6 }, casey.cookie))).toEqual({ pending: false, value: 6 });
     const s = (await gov(jordan.cookie)).settings.find((x) => x.key === MONTHS)!;

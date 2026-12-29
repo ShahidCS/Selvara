@@ -276,7 +276,7 @@ async function finish(d: Deps, r: Req, ticketId: string, t: Ticket, extra: Recor
   await d.store.kvSet("reauth", await sha256Hex(sid), now, REAUTH_MS);
   if (t.sso && t.method === "idp") await d.store.kvSet("sso-mfa", await sha256Hex(sid), t.sso, REAUTH_MS); // BP-029: ssoFirstApp
   if (t.sso && t.tenantId && acc.role === "admin") await noteAdminSignIn(d, t.tenantId, t.sso, p, r.ip);
-  if (t.breakGlass && t.tenantId) await breakGlassUsed(d, t.tenantId, p, r.ip, "signed in", (action, target) => audit(d, r, actorOf(p, acc), action, target), (u, text) => notify(d, u, text));
+  if (t.breakGlass && t.tenantId) await breakGlassUsed(d, t.tenantId, p, r.ip, "signed in", (action, target) => audit(d, r, actorOf(p, acc), action, target), (u, text, to, at) => notify(d, u, text, to, at));
   await audit(d, r, actorOf(p, acc), "auth.signed_in", `Signed in ${t.sso ? "through single sign-on and " : t.via === "magic" ? "with an emailed sign-in link and " : "with "}${"recoveryLeft" in extra ? "a recovery code" : SIGN_IN_METHOD[t.method] ?? "a second step"} · ${device(r)}`);
   if (isNew) await tellNewDevice(d, r, p, acc);
   return ok({ roleId: acc.role, who: p.person, person: p.person, me: await personMark(p.id), company: companyView(acc.company), previous, failedSince, ...(acc.closing ? { closing: acc.closing } : {}), ...extra }, [cookie(sid, absolute / 1000)]);
@@ -991,7 +991,7 @@ const switchCompany = signed(async (d, r, { s: me, p, a }) => {
   // company only once the person confirms with their Selvara password and their own second step, for that company; never on the provider's word
   const confirmed = to.company.id !== me.tenantId && notByPassword(me);
   if (confirmed) { const no = await confirmGate(d, r, { s: me, p }, enterCompanyPurpose(to.company.ref), enterCompanyMsg(to.company.name)); if (no) return no; }
-  if (req?.breakGlass && me.ssoConnection !== req.conn.id) await breakGlassUsed(d, to.company.id, p, r.ip, "switched into the company", (action, target) => audit(d, r, actorOf(p, { role: to.role, platform: false, company: to.company }), action, target), (u, text) => notify(d, u, text));
+  if (req?.breakGlass && me.ssoConnection !== req.conn.id) await breakGlassUsed(d, to.company.id, p, r.ip, "switched into the company", (action, target) => audit(d, r, actorOf(p, { role: to.role, platform: false, company: to.company }), action, target), (u, text, to, at) => notify(d, u, text, to, at));
   // AUTH-30: a session that began with a sign-in link enters only a company that allows sign-in links (the link never widens to a company
   // that has the setting off)
   if (me.authMethod === "magic" && !(await magicAllowedIn(d, to.company.id, p, r.ip))) return err(409, `${to.company.name} does not allow sign-in links. Sign out, then sign in with your password.`);
@@ -1511,7 +1511,7 @@ const governanceDelegate = admin(async (d, r, c) => {
   const name = (await d.store.profileById(id))?.person ?? "";
   const next = { ...gov, delegates: on ? [...gov.delegates, id] : gov.delegates.filter((x) => x !== id) };
   await d.dir.setGovernance(company.id, me.id, next, d.now(), entry(d, r, actorOf(me, c.a), on ? "governance.delegate.added" : "governance.delegate.removed", name));
-  await notify(d, id, on ? `${me.person} asked you to manage the governance settings of ${company.name}.` : `${me.person} took back managing the governance settings of ${company.name}.`);
+  await notify(d, id, on ? `${me.person} asked you to manage the governance settings of ${company.name}.` : `${me.person} took back managing the governance settings of ${company.name}.`, "/ws/team/governance", company.id);
   return ok({ delegates: next.delegates });
 });
 
