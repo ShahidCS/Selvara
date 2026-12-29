@@ -158,7 +158,7 @@ const values = (n: number) => `${n} secret-looking value${n === 1 ? "" : "s"}`;
 const utcMin = (ms: number) => `${new Date(ms).toISOString().slice(0, 16).replace("T", " ")} UTC`;
 const exportPageOf = (dataset: string) => { const pack = packPage(dataset); if (pack) return pack; const m = exportDataset(dataset)?.module ?? "work"; return `/ws/${m === "approvals" ? "team" : m}`; };
 function sweepDemoFlags() {
-  for (const f of demoFlags) if (f.status === "Allowed" && !(Number(f.allowedUntil) > Date.now())) { f.status = "Expired"; wsLog("export.secret.expired", `${f.id}: ${f.datasetLabel} for ${f.requesterName}, not used within 24 hours`, "Security"); }
+  for (const f of demoFlags) if (f.status === "Allowed" && !(Number(f.allowedUntil) > Date.now())) { f.status = "Expired"; wsLog("export.secret.expired", `${f.id}: ${f.datasetLabel} for ${f.requesterName}, not used within 24 hours`, "Security", "System"); }
 }
 /** As the server's flagCheck: refused at once by a block, run under a live "Allow once" (returned, now Used), or refused for review. Throws the
  *  refusal (code EXPORT_FLAGGED). Never keeps a value. */

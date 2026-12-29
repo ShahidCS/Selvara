@@ -191,7 +191,7 @@ export async function sweepExceptions(t: WsTx): Promise<number> {
       let changed = false;
       for (const x of c.data.exceptions ?? []) {
         const a = aps.get(x.approvalId);
-        if (!x.expiryLogged && a?.status === "Approved" && exceptionStateOf(a.status, x.expires, today, { now: t.now, expiresAt: x.expiresAt }) === "Expired") { x.expiryLogged = true; changed = true; n++; await t.audit("control.exception.expired", `${c.id} ${x.id} expired ${x.expires}`); }
+        if (!x.expiryLogged && a?.status === "Approved" && exceptionStateOf(a.status, x.expires, today, { now: t.now, expiresAt: x.expiresAt }) === "Expired") { x.expiryLogged = true; changed = true; n++; await t.audit("control.exception.expired", `${c.id} ${x.id} expired ${x.expires}`, "Control", true); }
       }
       if (changed) await t.update("control", c.id, c.data, c.version);
     }

@@ -58,7 +58,7 @@ export function whyCannotDecideException(c: any, x: ControlException): string | 
 /** Audit the expiry of waivers once (call from event handlers, never from render). */
 export function sweepExceptions(): void {
   DATA.controls.forEach((c) => exceptionsOf(c).forEach((x) => {
-    if (!x.expiryLogged && exceptionState(x) === "Expired" && getApproval(x.approvalId)?.status === "Approved") { x.expiryLogged = true; wsLog("control.exception.expired", `${c.id} ${x.id} expired ${x.expires}`, "Control"); }
+    if (!x.expiryLogged && exceptionState(x) === "Expired" && getApproval(x.approvalId)?.status === "Approved") { x.expiryLogged = true; wsLog("control.exception.expired", `${c.id} ${x.id} expired ${x.expires}`, "Control", "System"); }
   }));
 }
 /** Status derived from automated tests: any failure => Fail; all passing => Pass; otherwise Needs evidence. BP-014: one notice an owner for every

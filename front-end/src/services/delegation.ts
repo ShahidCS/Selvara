@@ -40,7 +40,7 @@ export function eligibleDelegates(): string[] {
 export function sweepDelegations(): void {
   let changed = false;
   delegations.get().list.forEach((d) => {
-    if (!d.endedLogged && !d.revokedAt && d.until <= Date.now()) { d.endedLogged = true; wsLog("delegation.expired", `${d.id}: ${d.from} → ${d.to}, ran out at ${fmt(d.until)}`, "Approval"); changed = true; }
+    if (!d.endedLogged && !d.revokedAt && d.until <= Date.now()) { d.endedLogged = true; wsLog("delegation.expired", `${d.id}: ${d.from} → ${d.to}, ran out at ${fmt(d.until)}`, "Approval", "System"); changed = true; }
   });
   if (changed) { delegations.set((s) => ({ list: [...s.list] })); bumpData(); }
 }

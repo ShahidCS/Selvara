@@ -99,7 +99,7 @@ registerKind(KIND_ACCESS, {
   closed: (a) => {
     const r = ACCESS_REQUESTS.find((x) => x.id === a.payload.reqId); if (!r) return;
     r.status = a.status === "Expired" ? "Expired" : "Denied"; r.stage = ""; r.decisionReason = a.decidedReason || a.status; if (a.status === "Rejected") r.decidedBy = getActor().name;
-    wsLog("access.request." + (a.status === "Expired" ? "expired" : "denied"), `${r.user} → ${r.system}${a.decidedReason ? "; reason: " + a.decidedReason : ""}`, "Access");
+    wsLog("access.request." + (a.status === "Expired" ? "expired" : "denied"), `${r.user} → ${r.system}${a.decidedReason ? "; reason: " + a.decidedReason : ""}`, "Access", a.status === "Expired" ? "System" : undefined);
   },
 });
 

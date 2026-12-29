@@ -153,7 +153,7 @@ describe("controls and tests", () => {
     // it runs out: recorded once
     clock += 31 * 86400_000; const s = await member("sam@acme.example", "analyst", "Sam Lee");
     await call("GET", "ws/data/controls", {}, s.cookie); await call("GET", "ws/data/controls", {}, s.cookie);
-    expect(log("control.exception.expired").length).toBe(1);
+    expect(log("control.exception.expired").map((x) => [x.actor, x.actorId, x.cat])).toEqual([["System", null, "Control"]]); // time ended it, not the reader who opened the page
   });
   it("adoption is idempotent; custom controls get fresh ids; asking for evidence notifies the owner", async () => {
     const jordan = await member("jordan@acme.example", "admin", "Jordan Avery");

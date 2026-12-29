@@ -100,7 +100,7 @@ export const INVITATIONS: Invitation[] = [];
 /** Marks elapsed invitations Expired (audited once each). Call from the UI on a timer and before any invitation action. */
 export function sweepInvites(): void {
   const now = Date.now(); let ch = false;
-  INVITATIONS.forEach((v) => { if (v.status === "Pending" && v.expiresAt <= now) { v.status = "Expired"; wsLog("member.invitation.expired", `${v.email} (${v.role}); ${v.id}`, "Access"); ch = true; } });
+  INVITATIONS.forEach((v) => { if (v.status === "Pending" && v.expiresAt <= now) { v.status = "Expired"; wsLog("member.invitation.expired", `${v.email} (${v.role}); ${v.id}`, "Access", "System"); ch = true; } });
   if (ch) bumpData();
 }
 const issue = (email: string, role: string, by: string): Invitation => {
