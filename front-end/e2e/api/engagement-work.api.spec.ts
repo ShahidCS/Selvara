@@ -70,5 +70,6 @@ test("a new lead gets earlier work only when it is handed over; a control test i
   expect(log(api, "audit.test.sample.redrawn")[0]).toContain("reason: Two meetings were left out of the population");
   await p.getByRole("button", { name: "Generate report" }).click(); const rep = p.getByRole("dialog", { name: "View audit report" });
   await expect(rep.getByRole("region", { name: "Control tests" })).toContainText("Sample 4 of 14"); await expect(rep.getByText("Draft findings left out of this report: 0")).toBeVisible();
-  expect(k.errors).toEqual([]); await k.close();
+  // the one refused step above: drawing again without a reason
+  expect(k.errors).toEqual(["Failed to load resource: the server responded with a status of 400 (Bad Request)"]); await k.close();
 });
