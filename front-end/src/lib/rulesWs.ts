@@ -255,6 +255,9 @@ export const TEST_SIGNOFF_SELF = "Segregation of duties: you recorded this resul
  *  covers that they own. The decision, My Work and the reminders read this one rule. */
 export const testSignoffBlock = (role: string, isTester: boolean, owned: readonly string[]): string | null => runTestsBlock(role) ?? (isTester ? TEST_SIGNOFF_SELF
   : owned.length ? `Segregation of duties: you own ${owned.join(", ")}, which this test covers, so someone else signs its result off.` : null);
+/** The end of a lapsed Pass's note while a newer Pass waits for sign-off (server/controlJobs.ts); when that one is returned, the note asks for a test. */
+export const passWaitsNote = (day: string): string => `A Pass recorded on ${day} waits for sign-off.`;
+export const passReturnedNote = (note: string): string => note.replace(/A Pass recorded on \S+ waits for sign-off\.$/, "Test again.");
 /** What the people who may sign it off are told when a Pass is recorded, and again while it waits (one notice for all that wait for them). */
 export const testSignoffAskText = (by: string, id: string, name: string): string => `${by} recorded a Pass on test ${id} ${name.slice(0, 80)}; it needs someone else's sign-off. Confirm or return it.`;
 export const testSignoffWaitsText = (list: readonly { id: string; name: string; by: string; on: string; due?: string }[]): string =>

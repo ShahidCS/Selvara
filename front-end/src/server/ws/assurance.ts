@@ -9,7 +9,7 @@
 import { NO_EXCEPTION_DECIDER, requestDecidedText } from "@/lib/requestPath";
 import {
   endOfLocalDay, CONTROL_STATUSES, EXCEPTION_TTL_H, FW_KINDS, FW_MAX_LINES, TEST_RESULTS, attestBlock, decideExceptionBlock, exceptionInputBlock, exceptionStateOf, fwAddBlock,
-  fwAdminBlock, fwIdFor, fwNaBlock, independentEvidence, INTEGRATION_DEACTIVATE_BLOCK, INTEGRATION_RESULT_BLOCK, isIntegrationTest, isoDayOf, isTestFrequency, manageControlsBlock, nextDueOf, passEvidenceBlock, sampleBlock, TEST_ARCHIVED_BLOCK, TEST_EVIDENCE_BLOCK, testSignedOffText, testSignoffAskText, testSignoffBlock, evidenceExpired, requestExceptionBlock, runTestsBlock, setStatusBlock, statusFromTests, textBlock,
+  fwAdminBlock, fwIdFor, fwNaBlock, independentEvidence, INTEGRATION_DEACTIVATE_BLOCK, INTEGRATION_RESULT_BLOCK, passReturnedNote, isIntegrationTest, isoDayOf, isTestFrequency, manageControlsBlock, nextDueOf, passEvidenceBlock, sampleBlock, TEST_ARCHIVED_BLOCK, TEST_EVIDENCE_BLOCK, testSignedOffText, testSignoffAskText, testSignoffBlock, evidenceExpired, requestExceptionBlock, runTestsBlock, setStatusBlock, statusFromTests, textBlock,
   controlTitleBlock,
   CONTROL_ARCHIVE_REASON, CONTROL_DELETE_REASON, CONTROL_RESTORE, CONTROL_RESTORE_REASON, CONTROL_RESTORE_TTL_H, archiveControlBlock, archivedControlBlock, controlOwnerGainedText, controlOwnerLostText, controlUseText, controlsFailedAdminText, controlsFailedText, controlsLostAdminText, controlsLostText, controlsUnbackedAdminText, controlsUnbackedText, controlRestoredText, LAST_CHECK,
   deleteControlBlock, frozenBlock, withFile, type ControlArchived, type ControlUse,
@@ -710,7 +710,8 @@ export function assuranceRoutes(h: WsHelpers) {
         const note = txt(r.body.note, 500); const bad = textBlock(note, 10, "A sign-off note"); if (bad) invalid(bad);
         refuse(testSignoffBlock(c.actor.role, p.byId === c.actor.id, await ownedBy()));
         if (decision === "return") {
-          delete rec.data.pending; await t.update("test", id, rec.data, rec.version);
+          delete rec.data.pending; if (rec.data.note) rec.data.note = passReturnedNote(rec.data.note);
+          await t.update("test", id, rec.data, rec.version);
           await t.audit("test.result.returned", `${id} ${rec.data.name}: Pass by ${p.by} returned by ${c.actor.name}: ${note}`);
           await t.notify(p.byId, `${c.actor.name} returned your Pass on test ${id}: ${note.slice(0, 200)}`, linkFor(members, p.byId, `/ws/controls/test/${encodeURIComponent(id)}`));
           return ok(true);

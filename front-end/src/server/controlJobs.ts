@@ -7,12 +7,13 @@
      stays a Fail. The owner of several such tests gets one notice for them all.
      A test with a Pass that waits for sign-off is announced to the people who may sign it off instead, saying so, and they are reminded once
      a week while it waits (owner decision of 2026-12-29: it never lapses): one notice a run for each person, for all that wait for them.
+     When that Pass is returned, the owners (and the managers, when it is overdue) hear with the next run of the stage the test is in.
    - Job 3, evidence validity: accepted evidence is dated when it is accepted (the company's validity for its type, Team & Rules ›
      Governance); older accepted items are dated here from their acceptance. Its collector and reviewer are told 30 and 7 days before the
      day; the owner of a control that leaves Pass is told as well. After it the evidence no longer supports a Pass: a manual test Pass that named it falls to Needs data (its controls follow), and a
      control set to Pass by hand that has no other unexpired independent evidence moves to Needs evidence.
    Every announcement goes once per day and stage (a `job-stamp`), and is in the company's audit log. Recommendations, for compliance review. */
-import { isIntegrationTest, isoDayOf, TEST_PASS_GRACE_DAYS, testPassLapsed, testPassUntil, testSignoffNobodyText, testSignoffWaitsText } from "@/lib/rulesWs";
+import { isIntegrationTest, isoDayOf, passWaitsNote, TEST_PASS_GRACE_DAYS, testPassLapsed, testPassUntil, testSignoffNobodyText, testSignoffWaitsText } from "@/lib/rulesWs";
 import { stamp, UNIT_MAX, unstamped } from "./jobStamp";
 import { managerOf } from "@/lib/managers";
 import { admins, stageOf, tell as tellAll } from "./reviewJobs";
@@ -64,22 +65,25 @@ export async function controlTestDue(t: WsTx, c: JobCtx): Promise<number> {
   due.sort((a, b) => a.nextDue!.localeCompare(b.nextDue!));
   let n = 0; let lapses = 0; const follow: string[] = []; const today = isoDayOf(t.now); const ask = new Set<Test>(); const lapsedOf = new Map<string, Test[]>(); // by owner, the tests whose Pass was taken away
   const keyOf = (x: Test) => { const day = x.nextDue!; if (daysTo(day, t.now) <= -TEST_DUE.overdueAfter) return `test-overdue.${x.id}.${day}`; const s = stageOf(day, t.now, TEST_DUE.before); return s === null ? null : `test-due.${x.id}.${day}.${s}`; };
-  const fresh = new Set(await unstamped(t, due, keyOf));
+  const fresh = new Set(await unstamped(t, due, keyOf)); // announced to the owners, or not yet
+  // a stage reached while a Pass waits is stamped apart: when that Pass is returned, the test is unrecorded and the owners hear of the stage it is in
+  const waitKeyOf = (x: Test) => { const k = x.pending ? keyOf(x) : null; return k && `${k}.waits`; };
+  const freshWait = new Set(await unstamped(t, due.filter((x) => x.pending && fresh.has(x)), waitKeyOf));
   for (const x of due) {
     const day = x.nextDue!; const left = daysTo(day, t.now);
     const lapsed = testPassLapsed(x, today);
     if (lapsed && lapses < LAPSES_PER_RUN) { // whatever was announced before: read again, so a result recorded meanwhile is never overwritten
       const rec = await t.get<Test>("test", x.id);
       if (rec && testPassLapsed(rec.data, today)) {
-        rec.data.result = "Needs data"; rec.data.note = `This Pass was due again on ${day} and no new result ${x.pending ? "was signed off" : "was recorded"} within ${TEST_PASS_GRACE_DAYS} days. ${x.pending ? `A Pass recorded on ${passDay(x)} waits for sign-off.` : "Test again."}`;
+        rec.data.result = "Needs data"; rec.data.note = `This Pass was due again on ${day} and no new result ${x.pending ? "was signed off" : "was recorded"} within ${TEST_PASS_GRACE_DAYS} days. ${x.pending ? passWaitsNote(passDay(x)) : "Test again."}`;
         await t.update("test", x.id, rec.data, rec.version); n++; lapses++;
         await t.audit("test.result.lapsed", `${x.id} ${x.name} (${x.cadence}): Pass → Needs data by System: due ${day}, no new result ${x.pending ? "signed off " : ""}within ${TEST_PASS_GRACE_DAYS} days${waitsText(x)}`, "Control", true);
         for (const o of new Set(await ownersOf(t, x.controls))) lapsedOf.set(o, [...(lapsedOf.get(o) ?? []), x]);
         follow.push(...x.controls);
       }
     }
-    if (!fresh.has(x) || n - lapses >= UNIT_MAX) continue; // over the limit: the next run announces it
-    await stamp(t, keyOf(x)!); n++;
+    if (!(x.pending ? freshWait : fresh).has(x) || n - lapses >= UNIT_MAX) continue; // over the limit: the next run announces it
+    await stamp(t, x.pending ? waitKeyOf(x)! : keyOf(x)!); n++;
     if (x.pending) ask.add(x); // recorded in time or late, it is not theirs to record: the people who may sign it off are told below
     if (left <= -TEST_DUE.overdueAfter) {
       await t.audit("test.overdue", `${x.id} ${x.name} (${x.cadence}): due ${day}, ${x.pending ? `not signed off since${waitsText(x)}` : "not recorded since"}`, "Control", true);
@@ -88,8 +92,7 @@ export async function controlTestDue(t: WsTx, c: JobCtx): Promise<number> {
       await tell(t, c, "controls", [...owners, ...escalateTo(c, owners)], `Test ${x.id} ${x.name.slice(0, 80)} is overdue: it was due ${day} (${x.cadence}). Have someone who does not own the control record its result.${x.result === "Pass" && !lapsed ? ` Its Pass stops counting after ${testPassUntil(x)}.` : ""}`, testLink(x.id));
       continue;
     }
-    const stage = stageOf(day, t.now, TEST_DUE.before);
-    const when = stage === 0 ? `is due (${day})` : `is due in ${stage} days (${day})`;
+    const when = left < 0 ? `was due (${day})` : left === 0 ? `is due (${day})` : `is due in ${left} day${left === 1 ? "" : "s"} (${day})`;
     await t.audit("test.due", `${x.id} ${x.name} (${x.cadence}) ${when}${waitsText(x)}`, "Control", true);
     if (x.pending) continue;
     await tell(t, c, "controls", await ownersOf(t, x.controls), `Test ${x.id} ${x.name.slice(0, 80)} ${when}. Have someone other than you record its result.`, testLink(x.id));

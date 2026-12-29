@@ -190,6 +190,26 @@ describe("a manual test Pass (item 6)", () => {
     expect([...told(casey.id), ...told(ana.id)].filter((x) => /[Rr]ecord its result/.test(x))).toEqual([]); expect((await testOf(jordan, test)).pending).toMatchObject({ byId: ana.id });
     await later(40, all); expect((await call("POST", `ws/tests/${test}/signoff`, { decision: "return", note: "Sample does not cover December" }, lee.cookie)).status).toBe(200); await run(); expect(mine(jordan)).toHaveLength(3);
   });
+  it("a Pass returned after a due stage: the owners hear of the stage the test is in, and the managers when it is overdue", async () => {
+    const { jordan, casey, ana, lee, test } = await team(); const all = [jordan, casey, ana, lee]; await setting(jordan, "controls.testSignoff", "all"); const ev = await evidence(jordan, lee);
+    dir.memberships.find((m) => m.userId === casey.id)!.manager = jordan.id; const run = async () => { await runTick(d, ["control-test-due"]); await runTick(d, ["control-test-due"]); };
+    const mine = (who: Who) => told(who.id).filter((x) => /ecord its result/.test(x)); const pass = (note: string) => call("POST", `ws/tests/${test}/result`, { result: "Pass", note, evidenceId: ev }, ana.cookie);
+    const back = async () => expect((await call("POST", `ws/tests/${test}/signoff`, { decision: "return", note: "Sample does not cover December" }, lee.cookie)).status).toBe(200);
+    await call("POST", `ws/tests/${test}/frequency`, { frequency: "Monthly" }, jordan.cookie); await later(25, all); await pass("Minutes for Q3 approved");
+    await run(); await later(2, all); await run(); expect(mine(casey)).toEqual([]); // announced 7 days before, while it waited
+    await back(); await run(); expect(mine(casey)).toEqual([`Test ${test} Board minutes check is due in 4 days (2027-02-15). Have someone other than you record its result.`]);
+    await pass("Minutes for Q3 approved again"); await run(); expect(told(jordan.id).filter((x) => /waits for sign-off/.test(x))).toHaveLength(1); // no second one for the same stage
+    await later(12, all); await run(); expect(mine(casey)).toHaveLength(1); expect(log("test.overdue")).toHaveLength(1);
+    await back(); await run(); const over = `Test ${test} Board minutes check is overdue: it was due 2027-02-15 (Monthly). Have someone who does not own the control record its result.`;
+    expect(mine(casey).slice(1)).toEqual([over]); expect(mine(jordan)).toEqual([over]); expect(log("test.overdue").at(-1)!.target).toBe(`${test} Board minutes check (Monthly): due 2027-02-15, not recorded since`);
+  });
+  it("the note of a lapsed Pass follows the newer one: it waits, then it was returned", async () => {
+    const { jordan, casey, ana, lee, test } = await team(); const all = [jordan, casey, ana, lee]; const ev = await evidence(jordan, lee); const pass = (note: string) => call("POST", `ws/tests/${test}/result`, { result: "Pass", note, evidenceId: ev }, ana.cookie);
+    await call("POST", `ws/tests/${test}/frequency`, { frequency: "Monthly" }, jordan.cookie); expect((await pass("Minutes for Q3 approved")).body).toEqual({ pending: false }); await setting(jordan, "controls.testSignoff", "all");
+    await later(40, all); await pass("Minutes for Q4 approved"); await later(10, all); await runTick(d, ["control-test-due"]);
+    const note = async () => (await testOf(jordan, test) as unknown as { note: string }).note; expect(await note()).toMatch(/within 14 days\. A Pass recorded on 2027-02-24 waits for sign-off\.$/);
+    expect((await call("POST", `ws/tests/${test}/signoff`, { decision: "return", note: "Sample does not cover December" }, lee.cookie)).status).toBe(200); expect(await note()).toMatch(/within 14 days\. Test again\.$/);
+  });
   it("a long wait from before is one reminder for all of them; with nobody who may sign off the admins are told", async () => {
     const { jordan, casey, ana, lee, test } = await team(); await setting(jordan, "controls.testSignoff", "all"); const ev = await evidence(jordan, lee);
     const two = body<{ id: string }>(await call("POST", "ws/tests", { name: "Charter check", control: "GOV-1", source: "Manual" }, jordan.cookie)).id;
