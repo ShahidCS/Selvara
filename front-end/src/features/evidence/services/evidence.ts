@@ -152,9 +152,9 @@ export function reviewEvidence(id: string, decision: "Accepted" | "Rejected", no
     e.review = { status: decision, by: getActor().name, at: today(), note: n }; if (decision === "Accepted") delete e.accepted;
     const open = decision === "Accepted" ? unscannedFiles(e) : 0;
     wsLog("evidence." + (decision === "Accepted" ? "accepted" : "rejected"), `${e.id} v${e.ver} by ${e.review.by} (collector ${e.by})${late}${open ? `; ${open} file${open === 1 ? "" : "s"} not scanned for malware, confirmed by the reviewer` : ""}`, "Control");
-    const returned = onEvidenceReviewedDemo(e, decision, n); // WS4: closes or returns the request it answers
+    const { returned, toShare } = onEvidenceReviewedDemo(e, decision, n); // WS4: closes or returns the request it answers
     if (decision === "Rejected" && !returned.some((x) => isSamePerson(x, e.by))) tellDemo([e.by], "evidence", `/ws/evidence/${enc(id)}`, evidenceRejectedText(getActor().name, e, n)); // the assignee of a request is told there
-    return e;
+    return toShare.length ? { ...e, toShare } : e;
   }, () => send<any>("POST", `/evidence/${enc(id)}/review`, { decision, note, ...(unscannedAck ? { unscannedAck } : {}), seen: findEvidence(id)?._v }));
 }
 /** Step 1 of deletion: an admin requests it with a reason. Nothing is deleted until a DIFFERENT admin approves. */

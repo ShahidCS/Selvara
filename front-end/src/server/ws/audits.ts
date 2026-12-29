@@ -163,7 +163,7 @@ const endTeam = (a: Audit, by: string, at: string): string[] => {
 };
 /** The end of an entry about the engagement's access ending, naming the assigned auditors whose access ended with it (none: nothing). */
 const alsoEnded = (names: string[]) => (names.length ? `; assigned auditors' access ended too: ${names.join(", ")}` : "");
-const sharedOf = (a: Audit): Shared => ({ controls: a.shared?.controls ?? [], evidence: a.shared?.evidence ?? [], policies: a.shared?.policies ?? [] });
+export const sharedOf = (a: Audit): Shared => ({ controls: a.shared?.controls ?? [], evidence: a.shared?.evidence ?? [], policies: a.shared?.policies ?? [] });
 /** GAP-021: the snapshots shared with this engagement, by explicit choice only. */
 export const sharedSnapshotsOf = (a: Audit): string[] => (Array.isArray(a.sharedSnapshots) ? a.sharedSnapshots : []);
 /** GAP-021: engagements whose auditor's access is live now (the Risk screen warns before a snapshot is taken while there is one). */
@@ -191,7 +191,7 @@ const whyCannotComplete = (a: Audit) => {
   return drafts ? `${drafts} auditor-drafted finding${drafts === 1 ? "" : "s"} await${drafts === 1 ? "s" : ""} a management decision.` : open ? `${open} information request${open === 1 ? " is" : "s are"} still open.` : null;
 };
 /** The framework an engagement names ("ISO 27001", a display name) as the id the frameworks data uses, or null when none matches. */
-async function fwIdOf(t: WsTx, fw: string): Promise<string | null> {
+export async function fwIdOf(t: WsTx, fw: string): Promise<string | null> {
   const lib = Object.entries(fwShort as Record<string, string>).find(([, v]) => v === fw)?.[0];
   if (lib && LIB_FRAMEWORKS.some((f) => f.id === lib)) return lib;
   return (await t.list<{ name: string; short: string }>("fw-custom")).find((x) => x.data.short === fw || x.data.name === fw)?.id ?? null;

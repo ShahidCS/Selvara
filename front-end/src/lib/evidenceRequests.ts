@@ -96,6 +96,20 @@ export function erAuditorAsked<C extends { name: string; userId?: string; withdr
   const who = [...(x.byAuditor ? [{ id: x.requesterId, name: x.requester }] : []), ...erCoRequesters(x).filter((c) => !c.added).map((c) => ({ id: c.userId, name: c.name }))];
   return x.engagementId ? x.engagementId === engagementId && who.length > 0 : who.some(assigned);
 }
+/* Evidence accepted for an auditor's request on a control or requirement is shared with the engagement by the company, not by itself (owner
+   decision 2026-12-29): the company admins and whoever created the engagement are asked to, and the auditor learns only that it is still to come. */
+export const ER_STILL_TO_SHARE = " The company still has to share it with the engagement before you can record a verdict.";
+export const erShareText = (e: { id: string }, x: { title: string }, who: string, engagement: string): string =>
+  `Evidence ${e.id} for ${x.title}, which the auditor ${who} asked for, was accepted. Share it with ${engagement} so that they can record a verdict.`;
+/** What the person who accepted it reads at once: they get no notice of their own decision. */
+export const erShareNext = (engagements: readonly string[]): string => (engagements.length ? `. An auditor asked for it: share it with ${engagements.join(" and ")} on the engagement's page` : "");
+/** The auditors who asked for it (made the request, joined it or were added to it) and are in this engagement, while the engagement may still
+ *  take it: once its populations are frozen, only when one of them asked themselves. */
+export function erWaitingAuditors<C extends { name: string; userId?: string; withdrawn?: unknown; removed?: unknown; added?: unknown }>(
+  x: { status: ErStatus; byAuditor?: boolean; requester: string; requesterId?: string; engagementId?: string | null; coRequesters?: C[] | null }, a: { id: string; frozen: boolean }, assigned: (who: { id?: string; name: string }) => boolean): { id?: string; name: string }[] {
+  if (x.engagementId || (a.frozen && !erAuditorAsked(x, a.id, assigned))) return [];
+  return [...(x.byAuditor ? [{ id: x.requesterId, name: x.requester }] : []), ...erCoRequesters(x).map((c) => ({ id: c.userId, name: c.name }))].filter(assigned);
+}
 /** An auditor's duplicate when the open request names something outside their scope: refused without naming it (deny by default). */
 export const ER_JOIN_HIDDEN = "This person already has an open request for this evidence. Ask a company admin to add you to it.";
 /** An auditor's duplicate of a request they already made or joined: it is theirs to see, so it is named and linked. */

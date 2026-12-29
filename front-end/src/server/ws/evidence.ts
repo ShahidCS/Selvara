@@ -172,7 +172,7 @@ export function evidenceRoutes(h: WsHelpers) {
     // BP-002, BP-013: evidence added after the freeze, or never accepted, is still reviewed; and gets the version or file it lacks
     const late = what === "review" ? await assertEvidenceOpen(d, me, id, "review") : what === "versions" ? await assertEvidenceOpen(d, me, id, "new version", true) : "";
     const ret = what === "delete-requests" ? await evidenceRetention(d, me.tenantId, me.id) : null; const held = !!ret?.held;
-    const ms = what === "reviewer" || what === "versions" ? await membersOf(d, me) : []; // read before the unit of work (connGuard.ts)
+    const ms = what === "reviewer" || what === "versions" || what === "review" ? await membersOf(d, me) : []; // read before the unit of work (connGuard.ts)
     const admins = what === "delete-requests" ? await approversFor(d, me, "evidence", { kind: "evidence.delete", approverRoles: ["admin"] }) : [];
     const g = what === "review" ? await governanceIn(d, me) : null; // phase 4c: evidence validity, read before the unit of work
     return tx(d, c, async (t) => {
@@ -197,9 +197,9 @@ export function evidenceRoutes(h: WsHelpers) {
         if (decision === "Accepted") delete e.accepted; // BP-013: the item itself is what auditors see again
         await t.update("evidence", id, e, rec.version);
         await t.audit(decision === "Accepted" ? "evidence.accepted" : "evidence.rejected", `${id} v${e.ver} by ${me.name} (collector ${e.by})${until ? `; valid until ${until}` : ""}${blind ? `; ${blind} file${blind === 1 ? "" : "s"} not scanned for malware, confirmed by the reviewer` : ""}${late}`);
-        const returned = await onEvidenceReviewed(t, e, decision as "Accepted" | "Rejected", note); // WS4: closes or returns the request it answers
+        const { returned, toShare } = await onEvidenceReviewed(t, e, decision as "Accepted" | "Rejected", note, ms); // WS4: closes or returns the request it answers
         if (decision === "Rejected" && !returned.includes(e.byId)) await tellAboutRecord(t, [e.byId], "evidence", `/ws/evidence/${id}`, evidenceRejectedText(me.name, e, note)); // the assignee of a request it answers is told there
-        return ok(e);
+        return ok(toShare.length ? { ...e, toShare } : e);
       }
       if (what === "versions") {
         refuse(evidenceWriteBlock(me.role));

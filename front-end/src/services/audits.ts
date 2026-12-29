@@ -413,7 +413,7 @@ const isAuditor = () => baseRole(getActor().roleId) === "auditor";
 /** The signed-in auditor's engagements whose access is live (production: the server sends an auditor only those). Empty for other roles. */
 export const myEngagements = (): any[] => (isAuditor() ? DATA.audits.filter((a) => !whyCannotAuditorAct(auditInit(a))).map(auditSeen) : []);
 /** The framework an engagement names ("ISO 27001") as the id the frameworks data uses, or null. */
-const fwIdOf = (fw: string): string | null =>
+export const fwIdOf = (fw: string): string | null =>
   Object.entries(FW_SHORT).find(([k, v]) => v === fw && DATA.frameworks.some((f) => f.id === k))?.[0] ?? DATA.frameworks.find((f) => f.name === fw)?.id ?? null;
 export interface AuditorScope { frameworks: Set<string>; controls: Set<string>; evidence: Set<string>; policies: Set<string>; /** the live engagements themselves (engagement-level evidence requests) */ engagements: Set<string> }
 /** What an external auditor may see in Frameworks, Controls, Evidence and Policies: their live engagements' frameworks and what management
