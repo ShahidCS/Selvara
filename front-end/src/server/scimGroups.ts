@@ -29,6 +29,7 @@ import {
 import { SSO_PLAN_REFUSED } from "@/lib/ssoDomains";
 import type { Res } from "./core";
 import type { Deps } from "./types";
+import { tellRoleChanged } from "./memberNotices";
 import { billingAccountOf, ssoEntitled } from "./entitlement";
 import { audited, linkOf, SCIM_MAPPING_KIND, scimBase, scimRes, scimRoute, type ScimCtx, type ScimHeld } from "./scim";
 import { invalid, missing, modAllowed, ok, refuse, str, sweepApprovals, wsRoute, type WsHelpers } from "./ws/common";
@@ -145,7 +146,7 @@ export async function syncRoles(d: Deps, a: Actor, userIds: readonly string[], m
   let changed = 0;
   for (const x of apply.out) {
     const had = await leadsHeld(d, a.tenantId, x.userId);
-    if (await d.dir.setRole(a.tenantId, "", x.userId, x.from, x.to, d.now(), audited(a, "member.role.changed", `${x.person}: ${x.from} → ${x.to} (SCIM groups; ${why})`, d.now()))) { changed += 1; await afterLoss(d, a, { id: x.userId, name: x.person, admin: x.from === "admin" }, "has another role now", had); }
+    if (await d.dir.setRole(a.tenantId, "", x.userId, x.from, x.to, d.now(), audited(a, "member.role.changed", `${x.person}: ${x.from} → ${x.to} (SCIM groups; ${why})`, d.now()))) { changed += 1; await tellRoleChanged(d, a.tenantId, x); await afterLoss(d, a, { id: x.userId, name: x.person, admin: x.from === "admin" }, "has another role now", had); }
   }
   // duties: written outside the unit of work; what groups manage is recorded only once the write held (a lost race retries at the next sync)
   const done: { userId: string; managed: string[] }[] = [...apply.dropped];

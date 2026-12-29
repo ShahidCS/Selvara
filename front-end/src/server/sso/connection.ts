@@ -23,6 +23,7 @@ import { Turns } from "../runTime";
 import { inVerifiedDomain, SSO_PLAN_REFUSED } from "@/lib/ssoDomains";
 import type { Req, Res } from "../core";
 import type { Deps, Profile } from "../types";
+import { accessSuspended } from "@/lib/suspension";
 import { randomId } from "../crypto";
 import { billingAccountOf, ssoEntitled } from "../entitlement";
 import { logFailure } from "../errors";
@@ -151,17 +152,22 @@ export async function identityBlock(d: Deps, tenantId: string, id: OidcIdentity)
   return null;
 }
 
+/** What a suspended member reads once the company's identity provider has said who they are, or null. */
+export async function suspendedText(d: Deps, tenantId: string | undefined, userId: string): Promise<string | null> {
+  const m = tenantId ? await d.dir.membership(tenantId, userId) : null; return m?.status === "Suspended" ? accessSuspended([m.company.name]) : null;
+}
 /** The person this identity signs in as: the linked one, or (first time) the active member with this email, who is then linked and emailed. */
 export async function personOf(d: Deps, r: Req, conn: SsoConnection, tenantId: string, id: OidcIdentity): Promise<{ userId: string } | { error: string }> {
   const ms = await d.dir.members(tenantId, "", "Active"); const company = (await d.dir.joinPolicy(tenantId)).company;
   const key = linkId(conn.id, id.subject);
   const link = await d.ws.tx(system(tenantId, r.ip), d.now(), async (t) => (await t.get<SsoLink>("sso-link", key))?.data ?? null);
-  if (link) return ms.some((m) => m.userId === link.userId) ? { userId: link.userId } : { error: `You are not an active member of ${company} now. Ask a company admin.` };
+  if (link) return ms.some((m) => m.userId === link.userId) ? { userId: link.userId } : { error: (await suspendedText(d, tenantId, link.userId)) ?? `You are not an active member of ${company} now. Ask a company admin.` };
   let p = await d.store.profileByEmail(id.email);
   if (p && (await d.dir.platformRole(p.id))) return { error: "Selvara staff accounts do not sign in through a company's single sign-on." };
   const m = p && p.status === "Active" ? ms.find((x) => x.userId === p!.id) : undefined;
   let how: SsoLink["how"] = "email";
   if (!p || !m) {
+    const suspended = p && (await suspendedText(d, tenantId, p.id)); if (suspended) return { error: suspended };
     // SSO phase S3: joining at the first single sign-on (sso.jit, a loosening a second admin approved), as Member only
     const gov = await governanceIn(d, { tenantId, id: "" });
     if (settingOf<string>(gov, "sso.jit") !== "on") return { error: `There is no Selvara account for ${id.email} in ${company}. Ask a company admin to add you.` };

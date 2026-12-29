@@ -23,7 +23,7 @@ import { flagGovernanceChange } from "./ws/audits";
 import { managerBlock } from "@/lib/managers";
 import { approvalSeatRefusal, seatRefusal } from "./seats";
 import { seatCounts } from "@/lib/seats";
-import { SUSPENDED_INVITE_MSG } from "@/lib/suspension";
+import { accessSuspended, SUSPENDED_INVITE_MSG } from "@/lib/suspension";
 import { approvalBlock, normaliseName, INVITE_TTL_H, grantNeedsSecondAdmin, isAssignableRole, nameBlock, reasonBlock, ROLE_LABEL, ROLE_REQUEST_TTL_H, roleChangeBlock, roleChangeNeedsSecondAdmin, secondAdminBlock, deputyBlock, transferBlock, OWNER_KEEPS_ADMIN, PLATFORM_APPROVER, isAssisted, isAssistedSetting, DESIGNATION_LABEL, NEED_SECOND_ADMIN } from "@/lib/rules";
 import { requestReason } from "@/lib/requestReason";
 import { isEmail } from "@/lib/security";
@@ -62,8 +62,9 @@ import { cronPurge } from "./purge";
 import { breakGlassAfterSave } from "./sso/breakGlass";
 import { afterLoss, leadsHeld } from "./ws/afterLoss";
 import { breakGlassUsed, endUncoveredSessions, domainNeeded, enforceBlock, outsideRefusal, requirementNotice, SSO_REQUIRED, ssoRequirement } from "./sso/enforce";
+import { tellResumed, tellRoleChanged } from "./memberNotices";
 import { settleRequirement } from "./sso/planPause";
-import { begin as ssoBegin, clearCookie as ssoClear, connectionOf, identityBlock, noteAdminSignIn, personOf as ssoPersonOf, recordTest, returned as ssoReturned, trustsIdpMfa } from "./sso/connection";
+import { begin as ssoBegin, clearCookie as ssoClear, connectionOf, identityBlock, noteAdminSignIn, personOf as ssoPersonOf, recordTest, suspendedText, returned as ssoReturned, trustsIdpMfa } from "./sso/connection";
 import { endLostElevation, recordRanOut, sweepTeam } from "./expiry";
 import { tellAssistWaiting, tellOnce, tellPeople } from "./platformNotices";
 import { teamDecided } from "./teamOutcome";
@@ -104,7 +105,11 @@ export const SIGNIN_FAILED = "Email or password is incorrect.";
 export const NO_COMPANY = "Your account is not an active member of any company yet. Ask a company admin to approve your request to join.";
 /** Owner decision 2026-12-29: said only after a correct password, and never why the company's workspace is paused. */
 export const COMPANY_PAUSED = "Access to this company's workspace is paused. Contact Selvara support.";
-const noCompany = async (d: Deps, userId: string) => err(409, (await d.dir.inPausedCompany(userId)) ? COMPANY_PAUSED : NO_COMPANY);
+/** Said only after a correct password too: a suspended person reads that, and never why (lib/suspension.ts). */
+const noCompany = async (d: Deps, userId: string) => {
+  if (await d.dir.inPausedCompany(userId)) return err(409, COMPANY_PAUSED);
+  const at = await d.dir.suspendedIn(userId); return err(409, at.length ? accessSuspended(at) : NO_COMPANY);
+};
 const THROTTLED = "Too many attempts. Wait a few minutes, then try again.";
 export const COOKIE = "__Host-sv";
 const MIN = 60_000;
@@ -259,7 +264,7 @@ async function finish(d: Deps, r: Req, ticketId: string, t: Ticket, extra: Recor
   // AUTH-30: the company may have turned sign-in links off, or the person may have left it, since the link was opened
   if (t.via === "magic" && !(t.tenantId && (await magicAllowedIn(d, t.tenantId, p, r.ip)))) return err(400, MAGIC_BAD);
   // SSO: the session works in the company whose single sign-on was used, and only while the person is an active member of it
-  const acc = t.tenantId ? await accessOf(d, p.id, t.tenantId) : await accessAtSignIn(d, p.id); if (!acc || (t.tenantId && acc.closing)) return t.sso || t.via === "magic" ? err(409, NO_COMPANY) : noCompany(d, p.id);
+  const acc = t.tenantId ? await accessOf(d, p.id, t.tenantId) : await accessAtSignIn(d, p.id); if (!acc || (t.tenantId && acc.closing)) return t.sso ? err(409, (await suspendedText(d, t.tenantId, p.id)) ?? NO_COMPANY) : t.via === "magic" ? err(409, NO_COMPANY) : noCompany(d, p.id);
   if (t.tenantId) await d.store.kvSet("lastCompany", p.id, t.tenantId);
   const previous = await d.store.kvGet<{ at: number; ip: string; device: string }>("last", p.id); const failedSince = (await d.store.kvGet<number>("failedSince", p.id)) || 0;
   await d.store.kvSet("last", p.id, { at: d.now(), ip: r.ip, device: device(r) }); await d.store.kvSet("failedSince", p.id, 0);
@@ -403,7 +408,7 @@ const ssoCallback: H = async (d, r) => {
   const who = await ssoPersonOf(d, r, conn, pending.tenantId, id); if ("error" in who) return refuse(403, who.error);
   const p = await d.store.profileById(who.userId); if (!p || p.status !== "Active") return refuse(403, "This account is not active. Ask a company admin.");
   if (await locked(d, p.email)) return refuse(423, THROTTLED, p.id);
-  const m = await d.dir.membership(pending.tenantId, p.id); if (!m || m.status !== "Active") return refuse(403, "You are not an active member of this company. Ask a company admin.", p.id);
+  const m = await d.dir.membership(pending.tenantId, p.id); if (!m || m.status !== "Active") return refuse(403, (await suspendedText(d, pending.tenantId, p.id)) ?? "You are not an active member of this company. Ask a company admin.", p.id);
   const tid = randomId(24); const t: Ticket = { userId: p.id, email: p.email, access: "", refresh: "", method: "idp", tenantId: pending.tenantId, sso: conn.id, tries: 0, expires: d.now() + MFA.TICKET_MS };
   if (await trustsIdpMfa(d, pending.tenantId, conn, id, m.role)) { const out = await finish(d, r, tid, t); return { ...out, cookies: [...(out.cookies ?? []), ssoClear] }; }
   const res = await d.auth.sessionFor(p.id); if (!res) return refuse(409, "Selvara could not start the second step. Try again, or sign in with your password.", p.id);
@@ -655,6 +660,8 @@ const join: H = async (d, r) => {
   const who = existing && existing.status === "Active" ? existing.person : name;
   const added = await d.dir.requestToJoin(tenantId, userId as string, d.now(), entry(d, r, { name: `${who} (not signed in)`, id: userId, tenantId }, "team.join.requested", `${who} <${email}>`));
   if (added) await tellJoinRequest(d, tenantId, policy.company, userId as string, who);
+  // a request to join never ends a suspension: the answer stays the same, and the person is told by email what does, never why
+  else if ((await d.dir.membership(tenantId, userId as string))?.status === "Suspended") await sendMail(d, email, { t: "join-suspended", company: policy.company || "the company" }, { tenantId, actor: "Selvara (request to join)", ip: r.ip });
   return { status: 202 };
 };
 /** Joining with an invitation link (slice 2c): the token's hash names one pending invitation, and the email must be the invited one. The answer
@@ -1225,7 +1232,9 @@ const roleChange = admin(async (d, r, c) => {
   if (!needsSecond) {
     const had = await leadsHeld(d, company.id, id);
     const done = await d.dir.setRole(company.id, me.id, id, m.role, to, d.now(), entry(d, r, actorOf(me, c.a), "member.role.changed", `${who.person}: ${m.role} → ${to}`));
-    return done ? ok({ pending: false, ...(await afterLoss(d, wsActor(c, r), { id, name: who.person, admin: m.role === "admin" }, "has another role now", had)) }) : err(409, "The member's role changed meanwhile, or no admin would remain. Reload and try again.");
+    if (!done) return err(409, "The member's role changed meanwhile, or no admin would remain. Reload and try again.");
+    await tellRoleChanged(d, company.id, { userId: id, from: m.role, to });
+    return ok({ pending: false, ...(await afterLoss(d, wsActor(c, r), { id, name: who.person, admin: m.role === "admin" }, "has another role now", had)) });
   }
   const assisted = !!none;
   const title = grantNeedsSecondAdmin(to) ? `Grant ${to} to ${who.person}` : `Change ${who.person} from ${m.role} to ${to}`;
@@ -1272,7 +1281,8 @@ const approvalDecide = admin(async (d, r, c) => {
   const warn = o.ok && o.status === "Approved" && enforcing ? await breakGlassAfterSave(d, { tenantId: c.company.id, id: c.p.id, ip: r.ip }) : {};
   if (o.ok && o.status === "Approved" && enforcing) await endUncoveredSessions(d, c.company.id, r.ip);
   else if (o.ok && o.status === "Approved" && ap?.kind === SETTING_KIND && ap.payload.key === "sso.enforce") await settleRequirement(d, c.company.id, r.ip);
-  if (o.ok && o.status === "Approved" && ap?.kind === "team-resume") await syncAfterResume(d, c.company.id, r.ip, String(ap.payload.userId), c.p.person);
+  if (o.ok && o.status === "Approved" && ap?.kind === "team-resume") { await tellResumed(d, c.company.id, String(ap.payload.userId)); await syncAfterResume(d, c.company.id, r.ip, String(ap.payload.userId), c.p.person); }
+  if (o.ok && o.status === "Approved" && ap?.kind === "team-role") await tellRoleChanged(d, c.company.id, { userId: whose, from: String(ap.payload.from), to: String(ap.payload.to) });
   const lost = o.ok && o.status === "Approved" && whose ? await afterLoss(d, wsActor(c, r), { id: whose, name: String(ap!.payload.name), admin: ap!.kind === "team-role" }, ap!.kind !== "team-role" ? "has other duties now" : ap!.payload.from === "admin" ? "is no longer a company admin" : "has another role now", had) : null;
   if (o.ok && ap) await teamDecided(d, { tenantId: c.company.id, company: c.company.name, a: ap, approved: o.status === "Approved", by: c.p.person, reason: why, ip: r.ip }); // once the decision has taken effect
   if (o.ok && lost) return ok({ status: o.status, ...lost });

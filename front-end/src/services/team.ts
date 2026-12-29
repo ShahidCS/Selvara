@@ -9,6 +9,8 @@ import { CUSTOM_BOUNDS, acct, isPreset, ruleFor, saveAcct, validCustom } from "@
 import { saveTrustedNets, trustedNets, type TrustedNet } from "@/lib/ipGuard";
 import { TRUSTED_LABEL_MAX, trustedNetBlock } from "@/lib/trustedNets";
 import { endedBy, registerKind, settle } from "@/lib/approvalFlow";
+import { notifyDemo } from "@/lib/demoNotices";
+import { resumedText, roleChangedText } from "@/lib/memberNotices";
 import { approvals, requestApproval } from "@/lib/approvals";
 import { wsLog } from "@/lib/audit";
 import { clampText, isEmail, secureHex } from "@/lib/security";
@@ -121,7 +123,7 @@ registerKind("team-role", {
   describe: (a) => `${a.payload.from} → ${a.payload.role}`,
   apply: (a) => {
     const p = DATA.people.find((x) => x.id === a.payload.personId); if (!p) return;
-    p.wsRole = String(a.payload.role); endDelegationsOf(p.name, "role");
+    p.wsRole = String(a.payload.role); endDelegationsOf(p.name, "role"); notifyDemo(p.name, roleChangedText("this company", String(a.payload.from), p.wsRole), null);
     wsLog("member.role.changed", `${p.name}: ${a.payload.from} → ${a.payload.role}; requested by ${a.requestedBy}, approved by ${a.approvals.map((x) => x.by).join(", ")}`, "Access"); bumpData();
   },
   closed: (a) => { wsLog("member.role." + a.status.toLowerCase(), `${a.subject} → ${a.payload.role}${a.decidedReason ? "; reason: " + a.decidedReason : ""}`, "Access", endedBy(a)); },
@@ -175,7 +177,7 @@ export function changeMemberRole(personId: string, role: string) {
       wsLog("member.role.requested", `${p.name}: ${from} → ${role}; second admin approval required (${ap.id})`, "Access");
       return { name: p.name as string, pending: true };
     }
-    p.wsRole = role; endDelegationsOf(p.name, "role");
+    p.wsRole = role; endDelegationsOf(p.name, "role"); notifyDemo(p.name, roleChangedText("this company", from, role), null);
     wsLog("member.role.changed", `${p.name}: ${from} → ${role}`, "Access"); bumpData();
     return { name: p.name as string, pending: false };
     });
@@ -207,7 +209,7 @@ export function resumeMember(id: string, reason: string) {
       wsLog("member.resume.requested", `${p.name}; reason: ${text}; second admin approval required (${ap.id})`, "Access"); bumpData();
       return { pending: true };
     }
-    delete p.suspended; wsLog("member.resumed", `${p.name}; reason: ${text}`, "Access"); bumpData();
+    delete p.suspended; wsLog("member.resumed", `${p.name}; reason: ${text}`, "Access"); notifyDemo(p.name, resumedText("this company"), null); bumpData();
     return { pending: false };
   }, () => post<{ pending: boolean }>(`/ws/members/${encodeURIComponent(id)}/resume`, { reason }));
 }
@@ -215,7 +217,7 @@ registerKind("team-resume", {
   describe: (a) => a.title,
   apply: (a) => {
     const p = DATA.people.find((x) => x.id === a.payload.personId); if (!p?.suspended) return;
-    delete p.suspended; wsLog("member.resumed", `${p.name}; reason: ${a.payload.reason}; requested by ${a.requestedBy}, approved by ${a.approvals.map((x) => x.by).join(", ")}`, "Access"); bumpData();
+    delete p.suspended; wsLog("member.resumed", `${p.name}; reason: ${a.payload.reason}; requested by ${a.requestedBy}, approved by ${a.approvals.map((x) => x.by).join(", ")}`, "Access"); notifyDemo(p.name, resumedText("this company"), null); bumpData();
   },
   closed: (a) => { wsLog("member.resume." + a.status.toLowerCase(), `${a.subject}${a.decidedReason ? "; reason: " + a.decidedReason : ""}`, "Access", endedBy(a)); },
 });

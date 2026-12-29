@@ -9,6 +9,10 @@ export const SUSPEND_REMIND_DAYS = 14;
 export const RESUME_TTL_H = 72;
 export const SUSPENDED_INVITE_MSG = "That person's membership is suspended. Resume it under Members instead of inviting them again.";
 
+/** What a suspended person reads once they have proved who they are (their password, or the company's own identity provider), and never before:
+ *  where their access is suspended and who can give it back, never why. */
+export const accessSuspended = (companies: readonly string[]) => `Your access to ${companies.length > 1 ? `${companies.slice(0, -1).join(", ")} and ${companies.at(-1)}` : companies[0]} is suspended. Ask a company admin to resume it.`;
+
 /** Only Company Admins read why someone was suspended or resumed. The entry keeps the reason (accountability); every view of the log for
  *  anyone else shows this in its place (withoutSuspensionReason). */
 export const REASON_WITHHELD = "reason withheld";

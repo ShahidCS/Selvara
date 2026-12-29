@@ -23,6 +23,7 @@ import { decisionReasonBlock } from "@/lib/soleAdmin";
 import { logSecurityEvent } from "./errors";
 import { breakGlassAfterSave } from "./sso/breakGlass";
 import { afterLoss, leadsInForce } from "./ws/afterLoss";
+import { tellAssistedRole } from "./memberNotices";
 import { endUncoveredSessions, enforceBlock, outsideRefusal } from "./sso/enforce";
 import { settleRequirement } from "./sso/planPause";
 import { flagGovernanceChange } from "./ws/audits";
@@ -325,6 +326,7 @@ export function adminRoutes(h: AdminHelpers): Record<string, H> {
       if (row.detail.to === "off") await settleRequirement(d, row.tenantId, r.ip); else { await breakGlassAfterSave(d, { tenantId: row.tenantId, id: "", ip: r.ip }); await endUncoveredSessions(d, row.tenantId, r.ip); }
     }
     if (approve && row.kind === "team-role") {
+      await tellAssistedRole(d, row.tenantId, row.id, row.requestedBy);
       await afterLoss(d, { id: "", name: "System", role: "system", tenantId: row.tenantId, ip: r.ip }, { name: String(row.detail.name ?? "A company admin") }, row.detail.from === "admin" ? "is no longer a company admin" : "has another role now", had);
     }
     if (approve && row.kind === "team-setting") await flagGovernanceChange(d, row.tenantId, `${row.title} (decided by Selvara platform staff)`).catch(() => undefined); // gap G4

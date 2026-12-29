@@ -48,6 +48,8 @@ export interface Directory {
   holdsMembership(userId: string): Promise<boolean>;
   /** Whether the person is an active member of a company whose workspace is paused: suspended, or closing (which suspends it). */
   inPausedCompany(userId: string): Promise<boolean>;
+  /** The names of the companies in which the person's membership is suspended, for the person themselves once they have proved who they are. */
+  suspendedIn(userId: string): Promise<string[]>;
   /** Whether the person belongs to more than one company, counting every membership that can come back: active or suspended, in a company
    *  that is not closed (a suspended or closing company may be opened again). One that ended, or was never accepted, does not count. */
   inSeveralCompanies(userId: string): Promise<boolean>;
@@ -231,6 +233,12 @@ export class PgDirectory implements Directory {
   }
   async inPausedCompany(userId: string) {
     return (await this.db.tx({ tenantId: null, userId }, (q) => q.query("select 1 from memberships m join tenants t on t.id = m.tenant_id where m.user_id = $1 and m.status = 'Active' and t.status = 'Suspended' limit 1", [userId]))).length > 0;
+  }
+  async suspendedIn(userId: string) {
+    // the membership is the person's to read, the company is not (0004): its name comes from the company's own context
+    const ids = await this.db.tx({ tenantId: null, userId }, (q) => q.query<{ tenant_id: string }>("select tenant_id from memberships where user_id = $1 and status = 'Suspended'", [userId]));
+    const names: string[] = []; for (const x of ids) { const { company } = await this.joinPolicy(String(x.tenant_id)); if (company) names.push(company); }
+    return names.sort((a, b) => a.localeCompare(b));
   }
   async inSeveralCompanies(userId: string) {
     // the person's own memberships; a company they are suspended in is not theirs to read (0004), so it counts by the membership alone (closing
@@ -877,6 +885,7 @@ export class MemoryDirectory implements Directory {
       .sort((a, b) => a.company.name.localeCompare(b.company.name));
   }
   async inPausedCompany(userId: string) { return this.memberships.some((m) => m.userId === userId && m.status === "Active" && this.companies.get(m.tenantId)?.status === "Suspended"); }
+  async suspendedIn(userId: string) { return this.memberships.filter((m) => m.userId === userId && m.status === "Suspended").flatMap((m) => this.companies.get(m.tenantId)?.name ?? []).sort((a, b) => a.localeCompare(b)); }
   async inSeveralCompanies(userId: string) { return this.memberships.filter((m) => m.userId === userId && (m.status === "Active" || m.status === "Suspended") && this.companies.get(m.tenantId)?.status !== "Closed").length > 1; }
   async holdsMembership(userId: string) { return this.memberships.some((m) => m.userId === userId && (m.status === "Active" || m.status === "Suspended")); }
   async membership(tenantId: string, userId: string) {

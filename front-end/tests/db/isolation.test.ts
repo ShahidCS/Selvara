@@ -2475,7 +2475,9 @@ describe.runIf(!!URL_)("tenant isolation in the database (row level security)", 
       expect((await dir.invitations(O, "")).find((x) => x.id === id)).toMatchObject({ status: "Pending" });
       expect(await dir.setInvitationLink(A, "", id, "d".repeat(64), Date.now(), { ...system, tenantId: A })).toBeNull(); // never another company's
       expect(await dir.setInvitationLink(O, "", id, "d".repeat(64), Date.now(), system)).toMatchObject({ id, email: "rae@o.example.test" }); expect((await entries("member.invitation.link_created")).at(-1)).toEqual({ actor: "System", target: "rae" });
-      expect(await dir.inPausedCompany(pat)).toBe(false);
+      expect(await dir.inPausedCompany(pat)).toBe(false); expect(await dir.suspendedIn(pat)).toEqual([]);
+      await admin.query("update public.memberships set status = 'Suspended' where tenant_id = $1 and user_id = $2", [O, quin]); // the person themselves only, by the company's name
+      try { expect(await dir.suspendedIn(quin)).toEqual(["Company O"]); expect(await dir.suspendedIn(pat)).toEqual([]); } finally { await admin.query("update public.memberships set status = 'Active' where tenant_id = $1 and user_id = $2", [O, quin]); }
       await admin.query("update public.tenants set status = 'Suspended' where id = $1", [O]);
       try {
         expect(await dir.inPausedCompany(pat)).toBe(true); expect(await dir.inPausedCompany(zed)).toBe(false);

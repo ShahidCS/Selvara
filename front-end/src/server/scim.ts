@@ -38,6 +38,7 @@ import { afterLoss, leadsHeld } from "./ws/afterLoss";
 import { dropFiles, endSessions, LEFT_SUSPENDED, offboardIn, type LeftSuspended } from "./ws/people";
 import { WsConflict, type Actor, type WsTx } from "./ws/store";
 import { seatRefusalAsCompany } from "./seats";
+import { tellRoleChanged } from "./memberNotices";
 import { outsideRefusal } from "./sso/enforce";
 
 export const SCIM_KIND = "scim.token";
@@ -175,6 +176,7 @@ export function scimAdminRoutes(h: WsHelpers) {
       const had = await leadsHeld(d, me.tenantId, h.userId);
       const done = await d.dir.setRole(me.tenantId, me.id, h.userId, h.from!, h.to!, d.now(), audited(me, "member.role.changed", `${h.person}: ${h.from} → ${h.to} (SCIM group, held change ${h.id})`, d.now()));
       if (!done) invalid("The person's role changed meanwhile. Reload and try again.");
+      await tellRoleChanged(d, me.tenantId, { userId: h.userId, from: h.from!, to: h.to! });
       await close("scim.held.applied", `${what} (${h.id}) applied by ${me.name}`); return ok({ id: h.id, status: "Applied", ...(await afterLoss(d, me, { id: h.userId, name: h.person, admin: h.from === "admin" }, "has another role now", had)) });
     }
     if (h.action === "grant") { // a reviewed role: becomes a team request by this admin, which another admin approves (Team & Rules, Requests)

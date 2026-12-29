@@ -300,6 +300,26 @@
       "trigger": "On the Regulated plan, a role or duty change, a suspension, an offboarding or the identity provider leaves nobody active with Compliance Lead or Risk Committee member",
       "recipients": "the person who made the change (in its answer) and the other active company admins",
       "channel": "in-app"
+    },
+    {
+      "trigger": "A member's role changed (by an admin, two admins, Selvara or the identity provider)",
+      "recipients": "the member: the role before and after, never who changed it or why",
+      "channel": "in-app"
+    },
+    {
+      "trigger": "A suspended member's access is resumed",
+      "recipients": "the member",
+      "channel": "in-app"
+    },
+    {
+      "trigger": "A member is suspended or removed",
+      "recipients": "nobody: the company's HR process tells them. A suspended person reads it when they sign in with the right password, never why",
+      "channel": "none"
+    },
+    {
+      "trigger": "A suspended member asks to join again",
+      "recipients": "the member: a Company Admin resumes their access, never why",
+      "channel": "email"
     }
   ],
   "auditEvents": [

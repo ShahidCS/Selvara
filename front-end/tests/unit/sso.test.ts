@@ -218,7 +218,7 @@ describe("signing in through the identity provider", () => {
     await ready(); const av = await member("avery@acme-sso.example", "analyst", "Avery Stone");
     expect((await sso("avery@acme-sso.example", avery)).status).toBe(200);
     dir.memberships.find((m) => m.userId === av.id)!.status = "Suspended";
-    const r = await sso("avery@acme-sso.example", avery); expect(r.status).toBe(403); expect(error(r)).toMatch(/not an active member/);
+    const r = await sso("avery@acme-sso.example", avery); expect(r.status).toBe(403); expect(error(r)).toBe("Your access to Acme Test Co is suspended. Ask a company admin to resume it.");
     expect(dir.memberships.find((m) => m.userId === av.id)!.status).toBe("Suspended");
   });
   it("refuses a forged, replayed or foreign answer", async () => {

@@ -10,6 +10,7 @@ import type { AuditRow, Deps } from "../types";
 import { seatRefusal } from "../seats";
 import { afterLoss, leadsHeld } from "./afterLoss";
 import { invalid, missing, ok, refuse, str, txt, wsRoute, type WsHelpers } from "./common";
+import { tellResumed } from "../memberNotices";
 import { syncAfterResume } from "../scimGroups";
 import { outsideRefusal } from "../sso/enforce";
 import { endDelegations, endSessions, personOf, privileged } from "./people";
@@ -51,6 +52,7 @@ export function suspensionRoutes(h: WsHelpers) {
     const special = grantNeedsSecondAdmin(m.role) || (await d.ws.tx(me, now, async (t) => privileged(await personOf(d, t, m.id, rows))));
     if (!special) {
       if (!(await d.dir.resumeMember(me.tenantId, me.id, m.id, m.role, now, entry(me, now, "member.resumed", `${m.name}; reason: ${reason}`)))) throw new WsConflict("The member changed meanwhile. Reload and try again.");
+      await tellResumed(d, me.tenantId, m.id);
       await syncAfterResume(d, me.tenantId, me.ip, m.id, me.name);
       return ok({ pending: false });
     }

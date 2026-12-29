@@ -263,6 +263,10 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | A member has been suspended for 14 days (daily job 24) | the company admins, once | in-app |
 | A request decided on its own tab of Team & Rules (exports, provisioning, policy approvals) is approved, rejected or runs out | the admin who asked for it, once | in-app |
 | On the Regulated plan, a role or duty change, a suspension, an offboarding or the identity provider leaves nobody active with Compliance Lead or Risk Committee member | the person who made the change (in its answer) and the other active company admins | in-app |
+| A member's role changed (by an admin, two admins, Selvara or the identity provider) | the member: the role before and after, never who changed it or why | in-app |
+| A suspended member's access is resumed | the member | in-app |
+| A member is suspended or removed | nobody: the company's HR process tells them. A suspended person reads it when they sign in with the right password, never why | none |
+| A suspended member asks to join again | the member: a Company Admin resumes their access, never why | email |
 
 ## 9. Audit log events
 

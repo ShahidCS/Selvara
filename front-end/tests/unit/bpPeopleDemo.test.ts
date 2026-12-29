@@ -1,3 +1,4 @@
+import "./demoConfirm";
 import { afterEach, describe, expect, it } from "vitest";
 import { appStore } from "@/lib/store";
 import { DATA } from "@/lib/data";
@@ -5,7 +6,10 @@ import { WS_AUDIT } from "@/lib/audit";
 import { approvals } from "@/lib/approvals";
 import { CONTRACTOR_EMAIL_TAKEN } from "@/lib/contractors";
 import { addContractor, findPerson, isPrivilegedPerson, offboardPreview, saveContractorDetails } from "@/services/people";
-import { resumeMember, suspendMember } from "@/services/team";
+import { changeMemberRole, resumeMember, suspendMember } from "@/services/team";
+import { demoNoticesFor } from "@/lib/demoNotices";
+import { resumedText, roleChangedText } from "@/lib/memberNotices";
+import { memberRole } from "@/lib/teamRoles";
 
 /* BP-017, BP-019 and BP-028 in the demonstration build: the same rules as the server (bpPeople.test.ts). Synthetic data only. */
 afterEach(() => { approvals.set({ list: [] }); for (const p of DATA.people) delete p.suspended; appStore.set({ role: "admin" }); });
@@ -45,5 +49,15 @@ describe("demonstration: contractors and offboarding (BP-017, BP-019)", () => {
     await saveContractorDetails(id, { ...ok, company: "Another Firm" }); expect(findPerson(id)!.details.company).toBe("Another Firm");
     expect((await offboardPreview(sponsor.id)).contractors).toBeGreaterThanOrEqual(1); // counted before the sponsor is offboarded
     DATA.people.splice(DATA.people.findIndex((p) => p.id === id), 1);
+  });
+});
+
+describe("demonstration: the person a change of access is about", () => {
+  it("reads in the app that their role changed or their access was resumed, never that they were suspended", async () => {
+    appStore.set({ role: "admin" }); const p = plain(); const was = p.wsRole; const from = memberRole(p); const mine = () => demoNoticesFor(p.name).map((n) => n.text);
+    await suspendMember(p.id, "Unusual sign-ins are being checked"); expect(mine().filter((t) => /suspended/.test(t))).toEqual([]);
+    const n = mine().length; await resumeMember(p.id, "The sign-ins were their own"); expect(mine()[0]).toBe(resumedText("this company")); expect(mine().length).toBeLessThanOrEqual(n + 1);
+    const to = from === "Risk Analyst" ? "Member" : "Risk Analyst"; await changeMemberRole(p.id, to); expect(mine()[0]).toBe(roleChangedText("this company", from, to));
+    if (was) p.wsRole = was; else delete p.wsRole;
   });
 });

@@ -22,6 +22,7 @@ import { ADMIN_ROLE, memberRole } from "./teamRoles";
 import { SodError, baseRole, isSamePerson } from "./sod";
 import { clampText, isEmail, secureHex } from "./security";
 import { MAGIC_BAD, MAGIC_LINK } from "./magicLink";
+import { accessSuspended } from "./suspension";
 import { checkPassword, THROTTLED_MSG } from "./credentials";
 import { appStore, bumpData, persist } from "./store";
 import { wsLog } from "./audit";
@@ -177,7 +178,7 @@ export async function signIn(emailIn: string, password: string, challenge?: { se
   if (!acc || !(await verifyPassword(email, password))) fail(email, ip);
   if (acc.status === "Pending") throw new Error("Your request to join is waiting for a company admin to approve it.");
   if (acc.status === "Rejected") throw new Error("Your request to join was not approved. Ask a company admin.");
-  if (DATA.people.some((p) => p.suspended && isSamePerson(p.name, acc.person))) throw new Error("Your access to this company is suspended. Ask a company admin."); // BP-028
+  if (DATA.people.some((p) => p.suspended && isSamePerson(p.name, acc.person))) throw new Error(accessSuspended(["this company"])); // BP-028
   if (needsPasskey(acc.roleId)) {
     const keys = acct().passkeys[email] || []; const challenge = newChallenge();
     const demoCode = acc.status === "Demo" ? String(100000 + Math.floor(Math.random() * 900000)) : undefined;

@@ -49,6 +49,8 @@ export type Template =
   | { t: "first-admin"; company: string; link: string; expires: string }
   | { t: "join-decided"; company: string; approved: boolean; link: string }
   | { t: "join-domain"; company: string }
+  /* A suspended member asked to join again. Only that an admin resumes the access: never the reason. */
+  | { t: "join-suspended"; company: string }
   /* SSO phase S4: the company's identity provider added the person (SCIM). Only the company and the sign-in link: never who asked or why. */
   | { t: "scim-added"; company: string; link: string; newAccount: boolean }
   /* SSO phase S2b: the person's identity provider account was linked to their Selvara account at their first single sign-on. */
@@ -121,6 +123,8 @@ function render(m: Template): { subject: string; lines: string[]; link: string; 
     case "scim-added": return { subject: `You were added to ${clip(m.company, 80)} on Selvara`, lines: [`${clip(m.company, 80)} added you to its Selvara workspace through its identity provider.`, m.newAccount ? "To sign in the first time, choose \"Forgot password\" on the sign-in page and set a password with this email address (or use single sign-on, if your company has turned it on)." : "Sign in with your existing Selvara account."], link: m.link, button: "Open Selvara" };
     case "sso-linked": return { subject: `Single sign-on was linked to your Selvara account`, lines: [`You signed in to ${clip(m.company, 80)} on Selvara through your company's single sign-on for the first time (${clip(m.when, 40)}, ${clip(m.device, 80)}). It is now linked to your Selvara account.`, "If this was not you, tell your company admin at once and change your Selvara password."], link: m.link, button: "Open Selvara" };
     case "join-domain": return { subject: `Your request to join ${clip(m.company, 80)}`, lines: [`${clip(m.company, 80)} accepts requests to join only from its own email addresses, so your request was not sent to its admins.`, "Ask a company admin to invite you, or ask again with your work email address. If you did not ask to join, ignore this message."], link: "", button: "" };
+    case "join-suspended": { const company = clip(m.company, 80);
+      return { subject: `Your access to ${company} is suspended`, lines: [`Your access to ${company} on Selvara is suspended, so your request to join was not sent to its admins.`, "Ask a company admin to resume your access. If you did not ask to join, ignore this message."], link: "", button: "" }; }
     case "password-refused": {
       const company = clip(m.company, 80);
       const why = m.breached ? "The password you chose has appeared in a data breach, so it can't be used." : "The sign-in service didn't accept the password you chose.";
