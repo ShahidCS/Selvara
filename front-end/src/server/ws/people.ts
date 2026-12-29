@@ -28,6 +28,7 @@ import type { Issue } from "./issues";
 import { policyOwnerChanged, type Policy } from "./policies";
 import { riskOwnerChanged, type Risk } from "./risk";
 import { WsConflict, type Actor, type Rec, type WsTx } from "./store";
+import { settleRequirement } from "../sso/planPause";
 import { removePasskeysOnReset, SUPPORT_RESETS, supportResets } from "../mfaReset";
 
 export interface Contractor { id: string; name: string; role: string; dept: string; contractor: true; addedBy: string; addedAt: number;
@@ -348,7 +349,7 @@ export function peopleRoutes(h: WsHelpers) {
       });
     }
     const n = await tx(d, c, (t) => offboardIn(t, d, p, to, ""));
-    if (p.member) { await endSessions(d, p.id, me.tenantId, "Offboarded"); await afterLeaving(d, me); }
+    if (p.member) { await endSessions(d, p.id, me.tenantId, "Offboarded"); await afterLeaving(d, me); await settleRequirement(d, me.tenantId, me.ip); }
     await dropFiles(d, n.files);
     return ok({ pending: false, revoked: n.revoked, ...(n.run ? { remaining: n.run.left, runId: n.run.id } : {}) });
   });

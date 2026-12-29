@@ -39,6 +39,7 @@ import { dropFiles, endSessions, LEFT_SUSPENDED, offboardIn, type LeftSuspended 
 import { WsConflict, type Actor, type WsTx } from "./ws/store";
 import { seatRefusalAsCompany } from "./seats";
 import { outsideRefusal } from "./sso/enforce";
+import { settleRequirement } from "./sso/planPause";
 
 export const SCIM_KIND = "scim.token";
 const TTL = 24 * 3600_000;
@@ -485,7 +486,7 @@ async function deprovision(d: Deps, c: ScimCtx, cur: ScimUser, action: "deactiva
     files = await deactivateIn(d, t, { id: cur.id, person: cur.displayName, member: !!m }, action, to ?? { id: "", name: "System" }, "");
     ended = !!m; return null;
   });
-  if (ended) { await endSessions(d, cur.id, a.tenantId, "Deprovisioned by the identity provider"); await afterLeaving(d, a); }
+  if (ended) { await endSessions(d, cur.id, a.tenantId, "Deprovisioned by the identity provider"); await afterLeaving(d, a); await settleRequirement(d, a.tenantId, a.ip); }
   if (!res && action === "delete") await dropRequests(d, a, cur.id, "the identity provider deleted the person");
   await dropFiles(d, files);
   return res;

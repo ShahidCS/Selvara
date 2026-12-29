@@ -58,7 +58,8 @@ import { refuse as decisionRefusal, type Company, type Lockout, type Log, type O
 import type { Deps, Profile, SessionRow } from "./types";
 import { cronPurge } from "./purge";
 import { breakGlassAfterSave, breakGlassWarning } from "./sso/breakGlass";
-import { breakGlassUsed, endUncoveredSessions, domainNeeded, enforceBlock, outsideRefusal, SSO_REQUIRED, ssoRequirement } from "./sso/enforce";
+import { breakGlassUsed, endUncoveredSessions, domainNeeded, enforceBlock, outsideRefusal, requirementNotice, SSO_REQUIRED, ssoRequirement } from "./sso/enforce";
+import { settleRequirement } from "./sso/planPause";
 import { begin as ssoBegin, clearCookie as ssoClear, connectionOf, identityBlock, noteAdminSignIn, personOf as ssoPersonOf, recordTest, returned as ssoReturned, trustsIdpMfa } from "./sso/connection";
 import { recordRanOut, sweepTeam } from "./expiry";
 import { noticeRoutes } from "./notices";
@@ -1152,6 +1153,7 @@ const domainVerify = admin(async (d, r, { p: me, a, company }) => {
     return err(409, `${x.domain} is verified by another company. If it is yours, contact Selvara support with proof of ownership.`);
   }
   if (done === "changed") return err(409, "This domain changed meanwhile. Reload and try again.");
+  await settleRequirement(d, company.id, r.ip); // people at this domain are inside now
   return ok(domainView({ ...x, ...next }, now));
 });
 /** Removing one is immediate (it narrows what single sign-on accepts) and audited. */
@@ -1239,6 +1241,7 @@ const approvalDecide = admin(async (d, r, c) => {
     if (approvalNeedsStepUp(ap.kind) && !decisionRefusal(ap, actor, d.now())) { const confirm = await confirmGate(d, r, c, approvePurpose(ap.id), APPROVE_STEP_UP_MSG); if (confirm) return confirm; }
   }
   const o = await d.dir.decideApproval(c.company.id, actor, id, decision === "approve", why, d.now(), logFor(d, r, c));
+  if (o.ok && ap?.kind === SETTING_KIND && ap.payload.key === "sso.enforce") await settleRequirement(d, c.company.id, r.ip); // a pause for the plan ends with what made it wait
   if (o.ok && enforcing) await endUncoveredSessions(d, c.company.id, r.ip); // gap G2: password sessions of the people now covered end
   if (o.ok && ap?.kind === "team-role") await endLostDelegations(d, wsActor(c, r), String(ap.payload.userId)); // SOD_MATRIX section 9
   if (o.ok && ap?.kind === "team-resume") await syncAfterResume(d, c.company.id, r.ip, String(ap.payload.userId), c.p.person);
@@ -1344,16 +1347,17 @@ const ownerTransfer = admin(async (d, r, c) => {
 /* ---------- governance settings registry (migration 0035; lib/governance.ts; DECISIONS.md "Role journeys review" 6 to 8; SOD_MATRIX section 24) ---------- */
 const SETTING_KIND = "team-setting";
 /** The settings, each with its value in force, default, the tier's limit, any lock, its version and a pending change; who may change them. */
-const governanceGet = admin(async (d, _r, { p: me, company }) => {
+const governanceGet = admin(async (d, r, { p: me, company }) => {
   const { company: c, platform: pl } = await d.dir.governanceOf(company.id, me.id); const now = d.now();
   const owner = (await d.dir.designations(company.id, me.id)).owner;
   const pend = (await d.dir.approvals(company.id, me.id)).filter((x) => x.kind === SETTING_KIND && x.status === "Pending" && x.expiresAt > now);
+  const paused = (await requirementNotice(d, company.id, r.ip))?.text; // "Single sign-on required" is kept while the plan does not include it
   return ok({
     tier: pl.tier, canEdit: settingsEditor({ isAdmin: true, isOwner: owner === me.id, delegated: c.delegates.includes(me.id) }), isOwner: owner === me.id, delegates: c.delegates,
     settings: GOVERNANCE.map((def) => {
       const st = c.values[def.key]; const p = pend.find((x) => x.subject === def.key);
       return { ...def, value: effective(def, pl, c), default: tierDefault(def, pl.tier), limit: tierLimit(def, pl.tier), locked: pl.locks[def.key] ?? null,
-        version: st?.version ?? 0, setBy: st?.by ?? null, setAt: st?.at ?? null, reason: st?.reason ?? null,
+        version: st?.version ?? 0, setBy: st?.by ?? null, setAt: st?.at ?? null, reason: st?.reason ?? null, ...(paused && def.key === "sso.enforce" ? { paused } : {}),
         pending: p ? { id: p.id, to: p.payload.to, requestedBy: p.requestedByName, expiresAt: p.expiresAt, assisted: isAssisted(p.approverRoles) } : null };
     }),
   });

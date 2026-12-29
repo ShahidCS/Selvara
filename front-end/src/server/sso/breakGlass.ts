@@ -5,23 +5,28 @@
    checked the same way once it has committed (breakGlassAfterSave): an admin may have stopped being one while it was being saved. */
 import type { Deps } from "../types";
 import { logFailure } from "../errors";
-import { billingAccountOf, ssoEntitled } from "../entitlement";
 import { WsConflict } from "../ws/store";
 import { connectionOf, getConn, system } from "./connection";
-import { enforceOf } from "./enforce";
+import { requirementOf } from "./enforce";
+import { settleRequirement } from "./planPause";
 
 const NO_BREAK_GLASS = "No active break-glass admin is left while single sign-on is required, so an outage of the identity provider would lock the company out. Name another one in Team & Rules › Single sign-on.";
+/** The same while the requirement is paused for the plan (lib/ssoRequirement.ts). */
+const NO_BREAK_GLASS_PAUSED = "No active break-glass admin is left. The single sign-on requirement is paused now, and it applies again only once one is named. Name one in Team & Rules › Single sign-on.";
 /** Takes everybody off the list who is not an active company admin now. `actor`: who made the change (`id` empty: nobody in the company, so
  *  every admin is told); `m`: whose access changed, and `how` ("was suspended"), said only when it took them off the list; `m` null: the list,
  *  the connection or the setting changed, so a list that is empty already is warned about too. Returns the warning for the person who made
  *  the change, or null. When the connection is saved at the same moment, the admins and the list are read again. The change has committed, so
- *  a failure here is logged and never reported as the change's. */
-export async function breakGlassLeft(d: Deps, actor: { tenantId: string; id: string; ip: string }, m: { id?: string; name: string } | null, how = "", tries = 3): Promise<string | null> {
+ *  a failure here is logged and never reported as the change's. A requirement that waited for this change then applies again (planPause.ts). */
+export async function breakGlassLeft(d: Deps, actor: { tenantId: string; id: string; ip: string }, m: { id?: string; name: string } | null, how = ""): Promise<string | null> {
+  const warning = await left(d, actor, m, how); await settleRequirement(d, actor.tenantId, actor.ip); return warning;
+}
+async function left(d: Deps, actor: { tenantId: string; id: string; ip: string }, m: { id?: string; name: string } | null, how: string, tries = 3): Promise<string | null> {
   try {
     const { tenantId, ip } = actor;
     const conn = await connectionOf(d, tenantId, ip); if (!conn || (m && !conn.breakGlass?.length)) return null;
     const admins = await d.dir.admins(tenantId, ""); // read before the unit of work (ws/connGuard.ts)
-    const required = (await enforceOf(d, tenantId)) !== "off" && ssoEntitled(await billingAccountOf(d, { tenantId, id: "" }));
+    const { state } = await requirementOf(d, tenantId, ip); const warn = state === "paused" || state === "held" ? NO_BREAK_GLASS_PAUSED : NO_BREAK_GLASS;
     return await d.ws.tx(system(tenantId, ip), d.now(), async (t) => {
       const rec = await getConn(t); const list = rec?.data.breakGlass ?? []; const keep = list.filter((b) => admins.includes(b.userId));
       if (!rec || (m && keep.length === list.length)) return null;
@@ -29,14 +34,14 @@ export async function breakGlassLeft(d: Deps, actor: { tenantId: string; id: str
       const gone = list.filter((b) => !keep.includes(b));
       if (gone.length) await t.update("sso-connection", rec.id, { ...rec.data, breakGlass: keep }, rec.version);
       if (gone.length) await t.audit("sso.breakglass.changed", `${names(gone)} came off the break-glass list: no longer an active company admin; left on it: ${names(keep)}`, "Access");
-      if (keep.length || !required || rec.data.status !== "Active") return null;
+      if (keep.length || state === "off" || rec.data.status !== "Active") return null;
       const named = m && gone.some((b) => (m.id ? b.userId === m.id : b.name === m.name));
       const why = named ? `${m.name} ${how}. ` : !gone.length ? "" : `${names(gone)} ${gone.length === 1 ? "is no longer an active company admin" : "are no longer active company admins"}. `;
-      for (const id of admins) if (id !== actor.id) await t.notify(id, `${why}${NO_BREAK_GLASS}`, "/ws/team");
-      return NO_BREAK_GLASS;
+      for (const id of admins) if (id !== actor.id) await t.notify(id, `${why}${warn}`, "/ws/team");
+      return warn;
     });
   } catch (e) {
-    if (e instanceof WsConflict && tries > 1) return breakGlassLeft(d, actor, m, how, tries - 1);
+    if (e instanceof WsConflict && tries > 1) return left(d, actor, m, how, tries - 1);
     logFailure("break-glass list", e); return null;
   }
 }

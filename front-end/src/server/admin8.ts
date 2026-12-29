@@ -36,6 +36,7 @@ import { RECOVERY, RECOVERY_ADMIN, RECOVERY_NOT_SENT, RECOVERY_REASONS } from "@
 import { EXPORT_GRANT, EXPORT_KIND, type ExportGrant } from "./adminlog";
 import { addOnName, addOnOn, isAddOn } from "@/lib/vendorQuestions";
 import { elevationSession } from "./platform";
+import { settleRequirement } from "./sso/planPause";
 
 type H = (d: Deps, r: Req) => Promise<Res>;
 export interface Admin8Helpers { signed: (h: (d: Deps, r: Req, c: Ctx) => Promise<Res>) => H; entry: (d: Deps, r: Req, p: Ctx["p"], a: Ctx["a"], action: string, target: string) => AuditRow }
@@ -252,7 +253,8 @@ export function admin8Routes(h: Admin8Helpers): Record<string, H> {
     const tenantId = s(r.body.tenantId, 40); const co = (await d.plat.companies(c.p.id, d.now())).find((x) => x.id === tenantId); if (!co) return err(404, "Company not found.");
     const plan = s(r.body.plan, 40); const cycle = s(r.body.cycle, 20); const currency = s(r.body.currency, 3).toUpperCase(); const country = s(r.body.country, 2).toUpperCase(); const method = s(r.body.method, 40);
     const contact = { name: s(r.body.contactName, 80), email: s(r.body.contactEmail, 254).toLowerCase() }; const address = s(r.body.address, 300);
-    return pstoreOf(d).tx(actorOf(c, r), d.now(), async (t) => {
+    await settleRequirement(d, tenantId, r.ip); // a plan without single sign-on, not recorded yet, is recorded before another one is saved
+    const saved: Res = await pstoreOf(d).tx(actorOf(c, r), d.now(), async (t) => {
       const prices = (await priceList(t)).data;
       if (!prices.plans[plan]) return err(400, "Choose a plan from the price list.");
       if (!CYCLES[cycle]) return err(400, "Choose Monthly, Quarterly or Annual.");
@@ -269,6 +271,8 @@ export function admin8Routes(h: Admin8Helpers): Record<string, H> {
       await t.audit(rec ? "billing.account.updated" : "billing.account.created", `${co.ref}: ${plan}, ${cycle}, ${currency}, tax country ${country}, ${method}${trialDays && !rec ? `, trial ${trialDays} days` : ""}; reason: ${m.reason}; ticket ${m.ticket}`, "Billing", tenantId);
       return ok(next);
     });
+    if (saved.status === 200) await settleRequirement(d, tenantId, r.ip); // the plan may include single sign-on now, or no longer
+    return saved;
   });
   const pricing = elevated(async (d, r, c) => {
     const m = meta(r); if (m.bad) return err(400, m.bad);
@@ -301,15 +305,17 @@ export function admin8Routes(h: Admin8Helpers): Record<string, H> {
     // refused too); each refusal is in the platform's log
     const statusOf = await companyStatuses(d, c);
     const res = await pstoreOf(d).tx(actorOf(c, r), d.now(), async (t) => {
-      const issued: string[] = []; const skipped: string[] = []; const mails: { to: string; inv: Invoice }[] = [];
+      const issued: string[] = []; const skipped: string[] = []; const planned = new Set<string>(); const mails: { to: string; inv: Invoice }[] = [];
       for (const acc of await t.list<Account>("billing-account")) {
+        if (acc.data.pendingPlan) planned.add(acc.data.tenantId);
         for (let n = 0; n < 12; n++) { const out = await issueFor(t, acc as never, upTo, c.p.person, statusOf.get(acc.data.tenantId) ?? null);
           if (out.stopped) { skipped.push(`${acc.data.ref}: ${out.skipped}`); await t.audit("invoice.refused", `${acc.data.ref}: no invoice issued up to ${upTo}, ${out.skipped}; requested by ${c.p.person}`); break; }
           if (out.invoice) { issued.push(out.invoice.id); mails.push({ to: acc.data.contact.email, inv: out.invoice }); const fresh = await t.get<Account>("billing-account", acc.id); if (fresh) Object.assign(acc, fresh); } else { if (n === 0 && out.skipped !== "not due yet") skipped.push(`${acc.data.ref}: ${out.skipped}`); break; } }
       }
       await t.audit("invoices.issued", `${issued.length} invoices up to ${upTo}${skipped.length ? `; skipped: ${skipped.join("; ")}` : ""}`);
-      return { issued, skipped, mails };
+      return { issued, skipped, mails, planned };
     });
+    for (const id of res.planned) await settleRequirement(d, id, r.ip); // another plan came into force with its invoice
     // after the invoices are saved: each billing contact is emailed when email is set up (a failure never undoes an invoice)
     let emailed = 0; for (const m of res.mails) if ((await mailInvoice(d, r, c, m.to, m.inv, false)).sent) emailed++;
     return ok({ issued: res.issued, skipped: res.skipped, emailed, mail: mailConfigured(d) });

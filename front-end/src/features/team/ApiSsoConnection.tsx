@@ -24,8 +24,9 @@ export function ApiSsoConnection() {
   useEffect(() => { void load(); }, []);
   if (loadErr) return <p role="alert" style={{ color: "var(--bad-ink)" }}><Icon name="alert" /> {loadErr}</p>;
   if (!data) return <p className="field help" aria-busy="true">Loading single sign-on…</p>;
-  if (!data.entitled) return null; // the domains section above already says the plan does not include it
   const c = data.connection;
+  // the domains section above already says the plan does not include it; a requirement that is kept meanwhile is shown, with its break-glass admins
+  if (!data.entitled) return data.requirement ? c ? <Enforcement data={data} c={c} done={load} /> : <Paused r={data.requirement} /> : null;
   const noEdit = data.canEdit ? null : "Only the Company Owner, or an admin they asked to manage settings, sets up single sign-on.";
   const test = async () => {
     setBusy("test");
@@ -170,6 +171,10 @@ function Disable({ close, done, remove }: { close: () => void; done: () => Promi
   );
 }
 
+/** The requirement is set but does not apply now (lib/ssoRequirement.ts): since when, why, and what ends it. */
+function Paused({ r }: { r: NonNullable<svc.SsoView["requirement"]> }) {
+  return <p style={{ margin: "0 0 12px" }}><Chip cls="warn" icon="clock">{r.state === "held" ? "Still paused" : "Paused"}</Chip> {r.since ? <>Since <span className="num">{utcMin(r.since)}</span>. </> : null}{r.text}</p>;
+}
 const ENFORCE: Record<svc.SsoView["enforce"], string> = { off: "Not required", domain: "Required for people in the verified domains", all: "Required for everyone" };
 /** SSO phase S3: what requiring single sign-on needs, and the break-glass admins. Requiring it, and joining at the first sign-in, are the
  *  governance settings "Single sign-on required" and "Join at the first single sign-on" (Team & Rules › Governance; a second admin approves). */
@@ -192,6 +197,7 @@ function Enforcement({ data, c, done }: { data: svc.SsoView; c: svc.SsoConnectio
       <p className="field help" style={{ margin: "0 0 8px" }}>
         Now: <span className="strong">{ENFORCE[data.enforce]}</span>; joining at the first single sign-on is <span className="strong">{data.jit === "on" ? "on (as Member)" : "off"}</span>. Change them in Team &amp; Rules › Governance (Identity); a second admin approves every change to the requirement. Requiring it needs:
       </p>
+      {data.requirement ? <Paused r={data.requirement} /> : null}
       <ul style={{ listStyle: "none", padding: 0, margin: "0 0 12px", display: "grid", gap: 4 }}>
         {ready.map((x) => <li key={x.text} style={{ color: x.ok ? "var(--ok-ink)" : "var(--muted)" }}><Icon name={x.ok ? "check" : "clock"} /> {x.ok ? "" : "Still needed: "}{x.text}</li>)}
       </ul>
@@ -202,13 +208,13 @@ function Enforcement({ data, c, done }: { data: svc.SsoView; c: svc.SsoConnectio
           const on = picked.includes(a.id); const full = !on && picked.length >= data.breakGlassMax;
           return (
             <label key={a.id} style={{ display: "flex", gap: 8, alignItems: "center", margin: "2px 0" }}>
-              <input type="checkbox" checked={on} disabled={!data.canEdit || full} onChange={() => setPicked((p) => (on ? p.filter((x) => x !== a.id) : [...p, a.id]))} />{a.name}
+              <input type="checkbox" checked={on} disabled={!data.canBreakGlass || full} onChange={() => setPicked((p) => (on ? p.filter((x) => x !== a.id) : [...p, a.id]))} />{a.name}
             </label>
           );
         })}
       </fieldset>
       {err ? <p role="alert" style={{ color: "var(--bad-ink)" }}><Icon name="alert" /> {err}</p> : null}
-      {data.canEdit ? <button type="button" className="btn btn-secondary" style={{ marginTop: 8 }} disabled={busy || !changed} onClick={() => void save()}>Save break-glass admins</button> : null}
+      {data.canBreakGlass ? <button type="button" className="btn btn-secondary" style={{ marginTop: 8 }} disabled={busy || !changed} onClick={() => void save()}>Save break-glass admins</button> : null}
     </section>
   );
 }

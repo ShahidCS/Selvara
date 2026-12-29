@@ -6,7 +6,7 @@ import { Turns } from "./runTime";
 import { challengeHost, recheckDue, txtProves, UNVERIFY_AFTER, type CompanyDomain } from "@/lib/ssoDomains";
 import { randomId } from "./crypto";
 import { logFailure } from "./errors";
-import { everyoneOutside } from "./sso/enforce";
+import { everyoneOutside, isPaused } from "./sso/enforce";
 import type { AuditRow, Deps } from "./types";
 
 /** "missing": the name has no TXT records (or does not exist); "error": the lookup itself failed (time-out, server failure), which proves
@@ -52,9 +52,9 @@ export async function domainRecheck(d: Deps, turns = new Turns()): Promise<JobCo
           { status: lost ? "Unverified" : "Verified", failures: lost ? 0 : failures, verifiedAt: lost ? null : x.verifiedAt, lastCheckAt: now }, now, entry);
         if (done !== "ok") continue;
         n++;
-        const out = lost ? await everyoneOutside(d, tenantId) : 0;
+        const out = lost ? await everyoneOutside(d, tenantId) : 0; const paused = out > 0 && (await isPaused(d, tenantId));
         if (lost) for (const id of await d.dir.admins(tenantId, "")) await d.store.insertNotice({ id: randomId(9), userId: id, at: now,
-          tenantId, text: `The domain ${x.domain} is no longer verified: its ownership record (TXT ${challengeHost(x.domain)}) was missing for ${UNVERIFY_AFTER} weekly checks. Publish it again and verify the domain in Settings › Single sign-on.${out ? ` Single sign-on is required for everyone, and ${out} active member${out === 1 ? "" : "s"} outside your verified domains cannot sign in until then.` : ""}` });
+          tenantId, text: `The domain ${x.domain} is no longer verified: its ownership record (TXT ${challengeHost(x.domain)}) was missing for ${UNVERIFY_AFTER} weekly checks. Publish it again and verify the domain in Settings › Single sign-on.${out ? ` Single sign-on is required for everyone${paused ? " (paused now)" : ""}, and ${out} active member${out === 1 ? "" : "s"} outside your verified domains ${paused ? "could not sign in once it applies again" : "cannot sign in until then"}.` : ""}` });
       }
     } catch (e) { failed++; logFailure("cron/tick (domain-recheck)", e); }
   }

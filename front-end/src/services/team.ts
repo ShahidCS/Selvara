@@ -24,6 +24,7 @@ import { apiFetch, viaApi } from "./http";
 import { demoConfirmed } from "./identity";
 import { rolePurpose } from "@/lib/privilegedRequests";
 import type { ResetReview } from "@/lib/resetReview";
+import type { RequirementNotice } from "@/lib/ssoRequirement";
 import { wsMeta } from "./ws";
 import { UPLOAD_MAX_MB, UPLOAD_MIN_MB, uploadLimitBytes } from "@/lib/uploadPolicy";
 
@@ -274,7 +275,7 @@ export const removeDomain = (id: string) => apiFetch<{ id: string; domain: strin
 export interface SsoTestView { at: number; by: string; ok: boolean; email: string; name: string; mfa: boolean; detail: string; fresh: boolean }
 export interface SsoSamlView { acsUrl: string; spEntityId: string; metadataUrl: string | null; certNotAfter: number | null; /** Whole days until the expiry, by the server's clock (negative: expired). */ certDaysLeft: number | null; certSubject: string }
 export interface SsoConnectionView { id: string; protocol: "oidc" | "saml"; /** SSO phase S2: SAML only (issuer is then the identity provider's entity id). */ saml: SsoSamlView | null; status: "Draft" | "Tested" | "Active" | "Disabled"; issuer: string; clientId: string; secretHint: string; updatedBy: string; updatedAt: number; test: SsoTestView | null; activatedBy: string | null; activatedAt: number | null; disabledBy: string | null; disabledAt: number | null; breakGlass: { userId: string; name: string }[]; adminSignIn: { at: number; by: string } | null }
-export interface SsoView { entitled: boolean; canEdit: boolean; redirectUri: string; samlAvailable: boolean; verifiedDomains: number; mfa: "selvara" | "idp"; enforce: "off" | "domain" | "all"; jit: "off" | "on"; testDays: number; breakGlassMax: number; admins: { id: string; name: string }[]; connection: SsoConnectionView | null }
+export interface SsoView { entitled: boolean; canEdit: boolean; /** Also while the requirement is paused for the plan. */ canBreakGlass: boolean; /** The requirement is set but paused, and why (lib/ssoRequirement.ts). */ requirement: RequirementNotice | null; redirectUri: string; samlAvailable: boolean; verifiedDomains: number; mfa: "selvara" | "idp"; enforce: "off" | "domain" | "all"; jit: "off" | "on"; testDays: number; breakGlassMax: number; admins: { id: string; name: string }[]; connection: SsoConnectionView | null }
 export const getSso = () => apiFetch<SsoView>("/ws/data/sso");
 export const saveSso = (input: { protocol: "oidc"; issuer: string; clientId: string; clientSecret: string } | { protocol: "saml"; metadataUrl?: string; metadataXml?: string }) => post<SsoConnectionView>("/ws/sso/connection", input);
 export const testSso = () => post<{ url: string }>("/ws/sso/connection/test", {});
@@ -385,7 +386,7 @@ export interface GovernanceSetting {
   key: string; area: string; label: string; help: string; kind: "enum" | "int";
   options?: { value: string; label: string }[]; min?: number; max?: number; unit?: string; stricter?: "lower" | "higher";
   value: string | number; default: string | number; limit: string | number; locked: string | null; version: number;
-  setBy: string | null; setAt: number | null; reason: string | null;
+  setBy: string | null; setAt: number | null; reason: string | null; /** Kept but not in force now, and why ("Single sign-on required" only). */ paused?: string;
   pending: { id: string; to: string | number; requestedBy: string; expiresAt: number; assisted?: boolean } | null;
 }
 export interface GovernanceInfo { tier: "standard" | "regulated"; canEdit: boolean; isOwner: boolean; delegates: string[]; settings: GovernanceSetting[] }

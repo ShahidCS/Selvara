@@ -17,6 +17,7 @@
    - The company's connection, its tests and the links are workspace records (no tokens, no assertion; only a hash of the subject). */
 import { createHash, randomBytes } from "node:crypto";
 import { settingOf, settingsEditor, SETTINGS_WHO } from "@/lib/governance";
+import type { PlanPause } from "@/lib/ssoRequirement";
 import type { JobCount } from "@/lib/schedulerRun";
 import { Turns } from "../runTime";
 import { inVerifiedDomain, SSO_PLAN_REFUSED } from "@/lib/ssoDomains";
@@ -31,7 +32,8 @@ import { LEFT_SUSPENDED, type LeftSuspended } from "../ws/people";
 import { WsConflict, type Actor, type WsTx } from "../ws/store";
 import { seal, unseal } from "../ws/webhooks";
 import { breakGlassAfterSave } from "./breakGlass";
-import { BREAK_GLASS_MAX, endUncoveredSessions, enforceOf, requiredBlock } from "./enforce";
+import { BREAK_GLASS_MAX, endUncoveredSessions, enforceOf, isPaused, requiredBlock, requirementNotice } from "./enforce";
+import { settleRequirement } from "./planPause";
 import { configOf, finishOf, forgetConfig, GOOGLE_ISSUER, issuerBlock, OidcError, pinnedFetch, startOf, type OidcIdentity } from "./oidc";
 import { certificatesOf, metadataBlock, metadataUrlBlock, pkce, SAML_XML_MAX, SamlError, type SamlInput, type SamlProvider } from "./saml";
 import { seatRefusalAsCompany } from "../seats";
@@ -48,6 +50,8 @@ export interface SsoConnection {
   breakGlass?: { userId: string; name: string }[];
   /** SSO phase S3: the first company admin who signed in to Selvara through this connection (required before enforcement). */
   adminSignIn?: { at: number; by: string; byId: string };
+  /** The requirement is paused for the plan, or waits after its return (planPause.ts). */
+  pause?: PlanPause;
 }
 /** The link of a provider subject to a person (keyed by a hash of the connection and the subject). */
 export interface SsoLink { id: string; connectionId: string; userId: string; email: string; linkedAt: number; how: "email" | "jit" }
@@ -253,13 +257,14 @@ export function ssoAdminRoutes(h: WsHelpers) {
   };
   const gate = async (d: Deps, a: Actor) => { if (!ssoEntitled(await billingAccountOf(d, { tenantId: a.tenantId, id: a.id }))) refuse(SSO_PLAN_REFUSED); if (!(await editor(d, a))) refuse(SETTINGS_WHO); };
 
-  const data = route(async (d, _r, c) => {
-    const entitled = ssoEntitled(await billingAccountOf(d, { tenantId: c.actor.tenantId, id: c.actor.id })); const canEdit = entitled && (await editor(d, c.actor));
+  const data = route(async (d, r, c) => {
+    const entitled = ssoEntitled(await billingAccountOf(d, { tenantId: c.actor.tenantId, id: c.actor.id })); const edits = await editor(d, c.actor); const canEdit = entitled && edits;
+    const requirement = await requirementNotice(d, c.actor.tenantId, r.ip);
     const gov = await governanceIn(d, { tenantId: c.actor.tenantId, id: "" });
     const verified = (await d.dir.domains(c.actor.tenantId, c.actor.id)).filter((x) => x.status === "Verified").length;
     const conn = await d.ws.tx(c.actor, d.now(), async (t) => (await getConn(t))?.data ?? null);
     const admins = (await d.dir.members(c.actor.tenantId, c.actor.id, "Active")).filter((m) => m.role === "admin").map((m) => ({ id: m.userId, name: m.person }));
-    return ok({ entitled, canEdit, redirectUri: redirectUri(d), verifiedDomains: verified, mfa: settingOf<string>(gov, "sso.mfa"), enforce: settingOf<string>(gov, "sso.enforce"), jit: settingOf<string>(gov, "sso.jit"),
+    return ok({ entitled, canEdit, canBreakGlass: edits && (entitled || !!requirement), requirement, redirectUri: redirectUri(d), verifiedDomains: verified, mfa: settingOf<string>(gov, "sso.mfa"), enforce: settingOf<string>(gov, "sso.enforce"), jit: settingOf<string>(gov, "sso.jit"),
       samlAvailable: !!d.saml, testDays: SSO_TEST_DAYS, breakGlassMax: BREAK_GLASS_MAX, admins, connection: view(conn, d.now(), admins.map((m) => m.id)) });
   });
   /** Creates or changes the connection (not while it is on). The provider's discovery document is read first, so a wrong issuer fails here. */
@@ -352,6 +357,7 @@ export function ssoAdminRoutes(h: WsHelpers) {
       for (const x of admins) await t.notify(x, `${c.actor.name} turned on single sign-on for your company. People in its verified domains can now sign in through the identity provider.`);
       return next;
     });
+    await settleRequirement(d, c.actor.tenantId, r.ip); // a plan that returned while the connection was off
     await endUncoveredSessions(d, c.actor.tenantId, r.ip); // gap G2: when single sign-on is already required, it is in force again from now
     const warn = await breakGlassAfterSave(d, c.actor);
     return ok({ ...view(out, d.now(), await d.dir.admins(c.actor.tenantId, c.actor.id)), ...warn });
@@ -377,7 +383,7 @@ export function ssoAdminRoutes(h: WsHelpers) {
   /** SSO phase S3: names the break-glass admins (at most two active company admins). While single sign-on is required, at least one stays. Someone who
    *  stopped being an active admin while the list was being saved comes off it again (breakGlass.ts). */
   const breakGlass = route(async (d, r, c) => {
-    await gate(d, c.actor);
+    if (await isPaused(d, c.actor.tenantId)) { if (!(await editor(d, c.actor))) refuse(SETTINGS_WHO); } else await gate(d, c.actor); // the list is kept up to date while the plan does not include it
     const ids = Array.isArray(r.body.userIds) ? [...new Set(r.body.userIds.filter((x): x is string => typeof x === "string").map((x) => x.slice(0, 100)))] : null;
     if (!ids) invalid("Choose the break-glass admins.");
     if (ids!.length > BREAK_GLASS_MAX) invalid(`Name at most ${BREAK_GLASS_MAX} break-glass admins.`);
