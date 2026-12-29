@@ -35,6 +35,8 @@ MFA reset is an account-takeover vector. UI enforcement is not enough; a real AP
 | Effects not shown | Effects text listed in the request form | `MFA_EFFECTS` |
 | Elevation not required | Request, approve, reject, withdraw all call `assertElevated()`; buttons disabled with "Elevate to make changes" | `MfaModule.tsx`, `PendingApprovals` |
 | Member MFA reset (People drawer/table, and Team via the person drawer) was one click, no audit | Same form and rules at workspace level: requester `admin`, approvers `admin`/`owner` (not requester, not subject), 2 approvers when the member is privileged, self-service reset refused | `services/people.ts` `requestMemberMfaReset`, `MemberResetForm` |
+**A company's only admin (owner decision 2026-12-29; SOD_MATRIX section 4; draft for compliance review)**: with no other admin or owner, the form asks for the contact on record who confirmed the request (signatory of the contract, officially nominated contact or billing contact), the record that names them and its date, and two confirmations, in place of the sponsor check (`mfa/SoleAdminContact.tsx`, `lib/soleAdmin.ts`).
+
 History table now shows Withdrawn / Expired and the ticket reference.
 
 **Security notes (additions)**

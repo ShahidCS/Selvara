@@ -12,7 +12,7 @@
       "fields": [
         "person (an active admin or owner of a company, or an active member who belongs to more than one company)",
         "company",
-        "identity checks: call-back, sponsor, ID (all required)",
+        "identity checks: call-back, sponsor, ID (all required); for a company's only active admin or owner a contact on record in place of the sponsor (kind, name, reference and date of the record that names them; never a phone number)",
         "reason (fixed list)",
         "what was verified (>= 10 characters)",
         "ticket (e.g. SEC-1234)",
@@ -79,7 +79,7 @@
   ],
   "steps": [
     "**First contact**: the person writes or calls through the address on the two-step page (`SUPPORT_CONTACT_EMAIL`, when the operator set one) or the contact in the company's agreement. **Platform Support** opens a ticket and asks for the person's name, company and work address only, never a password, a code or a recovery code → says neither whether an account exists nor what role it has → a member of one company who is not its admin or owner is sent to a company admin; for the others, support ends the first contact and calls back on the phone number the company already has on record",
-    "**Platform Support** (or an elevated **Platform Super Admin**) confirms the three identity checks (call-back to a number on record, a sponsor admin or owner of the same company, ID), picks a reason, describes what was verified, gives a ticket and names a second super admin → the server checks the subject is an admin/owner, or a member of more than one company, the named approver is a super admin other than the requester and the subject, and no reset is pending → request recorded; the named approver gets an in-app notice",
+    "**Platform Support** (or an elevated **Platform Super Admin**) confirms the three identity checks (call-back to a number on record, a sponsor admin or owner of the same company, ID; when the company has no other active admin or owner, a contact on record in place of the sponsor, see the specific questions), picks a reason, describes what was verified, gives a ticket and names a second super admin → the server checks the subject is an admin/owner, or a member of more than one company, the named approver is a super admin other than the requester and the subject, and no reset is pending, and whether the company has a sponsor → request recorded; the named approver gets an in-app notice, and a company's only admin an email at their own address",
     "**The named Platform Super Admin**, elevated, approves with a reason → the server re-checks the person is still an admin or owner of that company, or a member of it and of another → the reset is recorded in the platform and company logs, their authenticators, passkeys and recovery codes are removed and every session ends → the person gets an in-app notice and an email and enrols again at next sign-in"
   ],
   "sod": [
@@ -96,6 +96,11 @@
       "trigger": "Reset requested",
       "recipients": "the named approver",
       "channel": "in-app"
+    },
+    {
+      "trigger": "Reset or password recovery requested for a company's only active admin or owner",
+      "recipients": "the person, at their own address",
+      "channel": "email"
     },
     {
       "trigger": "Reset approved",
@@ -117,7 +122,7 @@
     {
       "event": "approval.mfa-reset-admin.requested",
       "when": "request",
-      "fields": "requester, subject, company, reason, ticket, named approver, identity checks, IP <IP>; never the free-text notes"
+      "fields": "requester, subject, company, reason, ticket, named approver, identity checks (for a contact on record: the kind, the record and that the number on record was called), IP <IP>; never the contact's name or the free-text notes"
     },
     {
       "event": "approval.mfa-reset-admin.approved / rejected / withdrawn / expired",
@@ -127,7 +132,7 @@
     {
       "event": "mfa.reset.approved",
       "when": "applied (platform and company logs)",
-      "fields": "person, company, reason, ticket, identity checks, requester and approver, effects; never the free-text notes"
+      "fields": "person, company, reason, ticket, identity checks (for a contact on record the company's log has the kind only), requester and approver, effects; never the contact's name or the free-text notes"
     },
     {
       "event": "approval.<kind>.expired (every platform request kind)",
@@ -150,6 +155,10 @@
       "behaviour": "A subject demoted below admin/owner is refused at apply, unless they are a member of more than one company; a named approver who stops being an active super admin cannot decide, and the request expires after 24 h (no reassignment)."
     },
     {
+      "case": "The company gets another active admin or owner before the decision",
+      "behaviour": "A request that a contact on record confirmed is refused at the approval and must be rejected; the new admin or owner confirms the next one. The billing contact is checked again too."
+    },
+    {
       "case": "Record reassigned",
       "behaviour": "The named approver cannot be changed; withdraw and ask again. Platform approvals are never delegated."
     },
@@ -170,6 +179,10 @@
     {
       "q": "What identity checks are required?",
       "a": "All three must be confirmed: a call-back to the phone number the company already has on record, confirmation by another admin or owner of the same company (sponsor), and a government ID or the company's own identity process; plus a reason from a fixed list, a description of what was verified (>= 10 characters) and a ticket. They are attestations by the requester; no evidence file is stored. The approver reads all of it in the approval dialog; the reason goes to the audit logs, the description to none."
+    },
+    {
+      "q": "Who confirms a reset of a company's only admin? (draft for compliance review)",
+      "a": "When no other active Company Admin or Company Owner exists (a suspended one does not count), one of three contacts on record: 1. the signatory of the contract, 2. a contact the company officially nominated, 3. its billing contact. Find the contact and the phone number in the agreement or the company's record, never in the request or in a new message. Call that number. In the form choose the contact, give their name, the reference and the date of the record (before today), and confirm that you called the number on record and that the contact is not the locked-out person. Never write a phone number in the form. The billing contact comes from the billing account and is not offered when it is the locked-out person, left the company or was changed in the last 30 days. If none of the three can be reached, do not file the request. The named approver reads all of it and rejects what they cannot find in the record. The same holds for a password recovery."
     },
     {
       "q": "Who approves?",
@@ -294,7 +307,7 @@
         },
         {
           "file": "front-end/src/server/admin8.ts",
-          "find": "if (!MFA_CHECKS.every((x) => checks.includes(x))) return err(400, \"Confirm all three identity checks before submitting.\");",
+          "find": "if (!(confirmation ? CONTACT_CHECKS : MFA_CHECKS).every((x) => checks.includes(x))) return err(400, \"Confirm all three identity checks before submitting.\");",
           "what": "three checks"
         },
         {
