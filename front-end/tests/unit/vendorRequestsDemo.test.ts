@@ -26,6 +26,10 @@ describe("a request for a new vendor in the demonstration", () => {
     expect(mine("employee")).toEqual([["Example Analytics", "Approved"]]); expect(tasks("owner")).toEqual([]);
     expect(heard("employee")).toContain("Your request for the vendor Example Analytics was approved.");
   });
+  it("the person who declines their own request is not told what they did", async () => {
+    const { id } = await ask("admin", "Example Ledger"); as("admin"); expect(await dismissRequest(id, "Not needed any more")).toMatchObject({ ok: true });
+    expect(mine("admin")).toContainEqual(["Example Ledger", "Rejected"]); expect(heard("admin").filter((x) => x.includes("Example Ledger"))).toEqual([]);
+  });
   it("never waits for the person who asked; a declined one keeps its state", async () => {
     const { id } = await ask("admin", "Example Hosting"); expect(tasks("admin")).toEqual([]); expect(tasks("admin2")).toHaveLength(1);
     as("admin2"); expect(await dismissRequest(id, "A similar vendor is in use")).toMatchObject({ ok: true });

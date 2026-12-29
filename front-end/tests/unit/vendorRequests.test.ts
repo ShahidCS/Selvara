@@ -42,6 +42,11 @@ describe("a request for a new vendor", () => {
     expect(c.store.notices.filter((n) => n.userId === eve.id).map((n) => [n.text, n.link])).toEqual(expect.arrayContaining([["Your request for the vendor Example Two was approved.", "/ws/work"], ["Your request for the vendor Example One was declined: A similar vendor is in use.", "/ws/work"]]));
     expect((await work(c, eve)).counts.open).toBe(0);
   });
+  it("the person who declines their own request is not told what they did, and still sees its state", async () => {
+    const { c, jordan, ask } = await start(); const { id } = await ask(jordan, "Example Hosting");
+    await c.ok("POST", `ws/vendor-requests/${id}/dismiss`, { reason: "Not needed any more" }, jordan); expect(c.told(jordan)).toEqual([]);
+    expect((await work(c, jordan)).vendorRequests).toEqual([expect.objectContaining({ id, status: "Rejected" })]);
+  });
   it("a refused request tells nobody", async () => {
     const { c, casey, eve, ask } = await start(); await ask(eve, "Example One");
     const r = await c.call("POST", "ws/vendor-requests", { name: "example one", reason: "Again" }, eve); expect(r.status, JSON.stringify(body(r))).toBe(400);

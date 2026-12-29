@@ -173,7 +173,7 @@ async function onboard(t: WsTx, r: VendorRequest, approvedBy: string): Promise<V
 }
 const closeRequest = async (t: WsTx, rec: Rec<VendorRequest>, status: "Approved" | "Rejected", note: string) => {
   rec.data.status = status; await t.update("vendor-request", rec.id, rec.data, rec.version);
-  await t.notify(rec.data.requesterId, vendorRequestDecided(rec.data.name, status === "Approved", note), "/ws/work");
+  if (rec.data.requesterId !== t.actor.id) await t.notify(rec.data.requesterId, vendorRequestDecided(rec.data.name, status === "Approved", note), "/ws/work");
 };
 
 registerFourEyes("vendor.request.critical", { mod: "vendors", apply: async (_d, t, a, by) => {
