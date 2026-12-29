@@ -35,7 +35,7 @@ export function AddPbcForm({ L, id, onAdded }: { L: LayerApi; id: string; onAdde
       <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
         {au ? <p style={{ margin: 0 }}>For <strong>{au.name}</strong>.</p> : null}
         <div className="field"><label htmlFor="pbc-item">Request <Req /></label><input className="input" id="pbc-item" data-focus placeholder="e.g. Access review export" maxLength={300} value={item} onChange={(e) => setItem(e.target.value)} aria-invalid={err} aria-describedby={err ? "pbc-err" : undefined} /></div>
-        {API_ON ? <MemberSelect id="pbc-owner" value={ownerId || myMemberId(members)} onChange={setOwnerId} help="The owner is told and provides it." />
+        {API_ON ? <MemberSelect id="pbc-owner" value={ownerId || myMemberId(members)} onChange={setOwnerId} noAuditors help="The owner is told and provides it." />
           : <div className="field"><label htmlFor="pbc-owner">Owner</label><input className="input" id="pbc-owner" placeholder="e.g. O. Hart" maxLength={80} value={owner} onChange={(e) => setOwner(e.target.value)} /></div>}
         <p className="field help" id="pbc-err" role={err ? "alert" : undefined} style={errStyle(err)}>Request description is required.</p>
       </div>

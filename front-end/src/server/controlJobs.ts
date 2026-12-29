@@ -140,13 +140,13 @@ export async function evidenceValidity(t: WsTx, c: JobCtx): Promise<number> {
     await stamp(t, key); n++;
     if (left < 0) {
       await t.audit("evidence.expired", `${e.id} v${e.ver} ${e.name}: valid until ${day}; it no longer supports a Pass`, "Control", true);
-      await tell(t, c, "evidence", who, `Evidence ${e.id} ${e.name.slice(0, 80)} expired (valid until ${day}). Add a new version and have it reviewed.`, "/ws/evidence", `Evidence ${e.id} ${e.name.slice(0, 80)}, which you provided, expired (valid until ${day}). Ask a Company Admin or Process Owner whether they need a new version.`);
+      await tell(t, c, "evidence", who, `Evidence ${e.id} ${e.name.slice(0, 80)} expired (valid until ${day}). Add a new version and have it reviewed.`, "/ws/evidence", `Evidence ${e.id} ${e.name.slice(0, 80)}, which you added or reviewed, expired (valid until ${day}). Ask a Company Admin or Process Owner whether they need a new version.`);
       await evidenceStopped(t, e, c.members, { why: `expired on ${day}`, action: "test.result.expired", into: fell });
       continue;
     }
     const stage = stageOf(day, t.now, EVIDENCE_NOTICE);
     await t.audit("evidence.validity.due", `${e.id} v${e.ver} ${e.name}: valid until ${day} (${stage} days)`, "Control", true);
-    await tell(t, c, "evidence", who, `Evidence ${e.id} ${e.name.slice(0, 80)} stops counting after ${day} (in ${stage} days or fewer). Add a new version and have it reviewed.`, "/ws/evidence", `Evidence ${e.id} ${e.name.slice(0, 80)}, which you provided, stops counting after ${day} (in ${stage} days or fewer). Ask a Company Admin or Process Owner whether they need a new version.`);
+    await tell(t, c, "evidence", who, `Evidence ${e.id} ${e.name.slice(0, 80)} stops counting after ${day} (in ${stage} days or fewer). Add a new version and have it reviewed.`, "/ws/evidence", `Evidence ${e.id} ${e.name.slice(0, 80)}, which you added or reviewed, stops counting after ${day} (in ${stage} days or fewer). Ask a Company Admin or Process Owner whether they need a new version.`);
   }
   await tellLost(t, c.members, fell);
   return n;

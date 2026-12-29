@@ -1,9 +1,13 @@
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
+import { MemberSelect } from "@/components/kit/MemberSelect";
 import { DATA } from "@/lib/data";
 import { demoNoticesFor } from "@/lib/demoNotices";
 import { evidenceStoppedDemo, controlsReleasedDemo } from "@/services/evidenceBacking";
 import { pickFocus } from "@/features/overview/FocusCard";
 import { appStore } from "@/lib/store";
+import { wsMeta } from "@/services/ws";
 import { runTick } from "@/server/scheduler";
 import { onePagePdf } from "./pdfFixture";
 import { engagement, type Company, type Who } from "./engagementFixture";
@@ -42,7 +46,7 @@ describe("the daily jobs", () => {
     await co.post(casey, `evidence/${ev}/review`, { decision: "Accepted", unscannedAck: true, validUntil: co.day(6) });
     await co.later(1, jordan); await runTick(co.d, ["control-test-due", "evidence-validity"]);
     expect(notices(co, priya, /Restore test is due/)).toEqual([[expect.stringMatching(/Have someone other than you record its result\.$/), null]]);
-    const said = (u: Who, m: RegExp) => notices(co, u, m); const mine = `Evidence ${ev} Restore report, which you provided,`;
+    const said = (u: Who, m: RegExp) => notices(co, u, m); const mine = `Evidence ${ev} Restore report, which you added or reviewed,`;
     expect(said(priya, /stops counting after/)).toEqual([[expect.stringMatching(new RegExp(`^${mine} .*Ask a Company Admin or Process Owner whether they need a new version\\.$`)), null]]);
     expect(said(casey, /stops counting after/)).toEqual([[expect.stringMatching(/Add a new version and have it reviewed\.$/), "/ws/evidence"]]);
     await co.later(14, jordan); await runTick(co.d, ["control-test-due", "evidence-validity"]); expect(said(priya, /expired \(valid until/)).toEqual([[expect.stringContaining(mine), null]]);
@@ -71,6 +75,10 @@ describe("an item of an audit's request list", () => {
     const { co, jordan, morgan, aud } = await engagement();
     expect(await co.try(jordan, `audits/${aud}/pbc`, { item: "Signed access review", ownerId: morgan.id })).toEqual([400, "Choose someone in the company: an External Auditor does not provide what the audit asks for."]);
     expect(notices(co, morgan, /audit evidence/)).toEqual([]);
+  });
+  it("the form that adds one offers the company's own people", () => {
+    wsMeta.set({ ...wsMeta.get(), members: [{ id: "u2", name: "Morgan Blake", role: "auditor" }] as never });
+    const form = (noAuditors: boolean) => renderToStaticMarkup(createElement(MemberSelect, { id: "o", value: noAuditors ? "" : "u2", onChange: () => undefined, noAuditors })); expect(form(true)).toContain("No other active members"); expect(form(true)).not.toContain("Morgan Blake"); expect(form(false)).toContain("Morgan Blake"); wsMeta.set({ ...wsMeta.get(), members: [] });
   });
   it("counts as answered on the Overview once it is received", () => {
     appStore.set({ role: "admin" }); const kept = DATA.audits; const day = new Date(Date.now() + 5 * 86_400_000).toISOString().slice(0, 10);
