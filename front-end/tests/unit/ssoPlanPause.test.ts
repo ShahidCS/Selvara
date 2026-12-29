@@ -111,6 +111,11 @@ describe("when the plan includes single sign-on again", () => {
     await x.setting(x.NORTH, "sso.enforce", "all"); await account((a) => { a.plan = "Starter"; }); await outsider(); expect((await byPassword("casey@north.example")).status).toBe(200);
     await plan("Enterprise"); expect(count()).toEqual([1, 1, 0]); expect((await byPassword("sam@auditfirm.example")).status).toBe(200);
   });
+  it("the same when an invoice puts the plan in force", async () => {
+    await x.setting(x.NORTH, "sso.enforce", "all"); await account((a) => { a.plan = "Starter"; a.nextPeriod = "2027-01-01"; a.pendingPlan = { plan: "Professional", requestedBy: "Jordan Reyes", at: x.w.clock, source: "PR-1" }; }); await outsider();
+    expect((await x.call("POST", "admin/billing/issue", { upTo: "2027-01-02" }, sky.cookie)).status).toBe(200);
+    expect(count()).toEqual([1, 1, 0]); expect((await byPassword("sam@auditfirm.example")).status).toBe(200);
+  });
   it("the scheduled job records what was missed, once", async () => {
     await x.setting(x.NORTH, "sso.enforce", "all"); await account((a) => { a.plan = "Starter"; }); await runTick(x.d, ["sso-requirement"]); await runTick(x.d, ["sso-requirement"]); expect(count()).toEqual([1, 0, 0]);
     await account((a) => { a.plan = "Enterprise"; }); expect((await byPassword("casey@north.example")).status).toBe(200); // not before the check

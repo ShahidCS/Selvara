@@ -327,6 +327,8 @@ export function admin8Routes(h: Admin8Helpers): Record<string, H> {
     // a suspended, closing or closed company gets no new invoice (issueFor refuses it; a company the platform does not list as Active is
     // refused too); each refusal is in the platform's log
     const statusOf = await companyStatuses(d, c);
+    // as when staff change the plan: one without single sign-on, not recorded yet, is recorded before the asked-for one comes into force
+    for (const a of await pstoreOf(d).tx(actorOf(c, r), d.now(), (t) => t.list<Account>("billing-account"), { read: true })) if (a.data.pendingPlan) await settleRequirement(d, a.data.tenantId, r.ip);
     const res = await pstoreOf(d).tx(actorOf(c, r), d.now(), async (t) => {
       const issued: string[] = []; const skipped: string[] = []; const planned = new Set<string>(); const mails: { to: string; inv: Invoice }[] = [];
       for (const acc of await t.list<Account>("billing-account")) {
