@@ -111,7 +111,7 @@ export function LoginPage({ sso = false }: { sso?: boolean } = {}) {
   return (
     <AuthLayout layout={layout} context={context}>
       {mode === "signin" && ended ? (
-        <div className="banner info" role="status" style={{ marginBottom: 16 }}>{whyText(ended.why)}{ended.fields ? " The changes you had not saved are kept, and come back when you return to the page." : ""}</div>
+        <div className="banner info" role="status" style={{ marginBottom: 16 }}>{whyText(ended.why)}{ended.fields || ended.dialog ? " The changes you had not saved are kept, and come back when you return to the page." : ""}</div>
       ) : null}
       {back === "waiting" ? <p className="field help" role="status" aria-busy="true">Finishing single sign-on…</p>
         : back?.kind === "test" ? <SsoTestResult test={back.test} />

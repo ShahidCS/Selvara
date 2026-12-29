@@ -1,6 +1,6 @@
 import { Children, Fragment, useEffect, useRef, useState, type ButtonHTMLAttributes, type KeyboardEvent, type ReactNode } from "react";
 import { flushSync } from "react-dom";
-import { RESTORE_EVENT } from "@/lib/restoreEvent";
+import { CHOICE_EVENT, RESTORE_EVENT } from "@/lib/restoreEvent";
 
 /** Toggle switch (`role="switch"`). The label is always visible text; the state is also written (On or Off) so it never rests on position or colour alone. */
 export function Switch({ checked, onChange, label, id, disabled, hint }: { checked: boolean; onChange: (v: boolean) => void; label: string; id?: string; disabled?: boolean; hint?: string }) {
@@ -65,7 +65,7 @@ export function Listbox({ id, label, value, options, onChange, describedBy, inva
   });
   const show = () => { setAct(cur); setOpen(true); };
   const close = (refocus = true) => { setOpen(false); if (refocus) btn.current?.focus(); };
-  const pick = (i: number) => { const o = options[i]; if (!o || o.disabled) return; onChange(o.value); close(); };
+  const pick = (i: number) => { const o = options[i]; if (!o || o.disabled) return; btn.current?.dispatchEvent(new CustomEvent(CHOICE_EVENT, { bubbles: true })); onChange(o.value); close(); };
   const step = (from: number, d: 1 | -1) => { let i = from; for (let n = 0; n < options.length; n++) { i = (i + d + options.length) % options.length; if (!options[i].disabled) return i; } return from; };
   const onBtnKey = (e: KeyboardEvent) => { if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); show(); } };
   const onListKey = (e: KeyboardEvent) => {

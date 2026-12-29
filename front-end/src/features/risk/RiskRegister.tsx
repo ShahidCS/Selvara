@@ -116,7 +116,7 @@ export default function RiskRegister() {
             emptyText={hasFilter ? "No risks match this view. Clear the filters to see every risk." : "No risks yet."} />
         </div>
       </div></section>
-      <div id="riskDetail">{sel ? <RiskDetail id={sel} /> : null}</div>
+      <div id="riskDetail" data-draft-of={sel || undefined}>{sel ? <RiskDetail id={sel} /> : null}</div>
     </>
   );
 }

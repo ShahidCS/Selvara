@@ -89,8 +89,8 @@ function useDialog(active: boolean) {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Tab" || !ref.current) return;
       const own = Array.from(ref.current.querySelectorAll<HTMLElement>(FOCUSABLE)).filter((x) => x.offsetParent !== null);
-      // a message shown above the dialog (the company changed in another tab) has its button in the same round, after the dialog's own
-      const items = [...own, ...document.querySelectorAll<HTMLElement>("[data-over-layer] button")];
+      // a message shown above the dialog (the company changed in another tab) has its button in the same round, after the dialog's own; so has a toast with an action
+      const items = [...own, ...document.querySelectorAll<HTMLElement>("[data-over-layer] button, #toast[data-action] button")];
       if (!items.length) { e.preventDefault(); return; }
       const at = items.indexOf(document.activeElement as HTMLElement); if (at < 0) return;
       const edge = e.shiftKey ? at === 0 || at === own.length : at === own.length - 1 || at === items.length - 1;

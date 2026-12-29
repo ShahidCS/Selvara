@@ -2,11 +2,13 @@
 import { useCallback, useEffect, useRef } from "react";
 import { Icon, Page, IconAction } from "@/components/ui";
 import { useLayer } from "@/hooks/useLayer";
+import { DATA } from "@/lib/data";
 import { riskCanEdit } from "@/lib/risk";
 import { useGo } from "@/lib/route";
-import { bumpData, setModState, useApp, useData, useModState } from "@/lib/store";
+import { bumpData, getModState, setModState, useApp, useData, useModState } from "@/lib/store";
 import * as svc from "@/features/risk/services/risks";
 import { openImportWizard } from "./import/openImportWizard";
+import { keptRecord } from "@/lib/sessionEnd";
 import { K_SEL, K_TAB, riskOpenDetail, riskSetTab } from "./nav";
 import { AddRiskForm } from "./RiskForms";
 import RiskCrit from "./RiskCrit";
@@ -37,6 +39,12 @@ export default function RiskModule() {
   /* the prototype cleared the selection whenever the tab changed (riskTab / sidebar sub-nav); a selection only exists on the Register tab */
   const prev = useRef(tab);
   useEffect(() => { if (prev.current !== tab) { prev.current = tab; if (tab !== "reg") setModState<string | null>(K_SEL, null); } }, [tab]);
+
+  /* text kept when the session ended belongs to one risk: that risk opens again, and the shell puts the text back (lib/sessionEnd.ts) */
+  useEffect(() => {
+    const id = keptRecord(window.location.pathname + window.location.search);
+    if (id && getModState<string | null>(K_SEL, null) !== id && DATA.risks.some((r) => r.id === id)) riskOpenDetail(id);
+  }, []);
 
   /* reconcile Board-evidence acceptances with their approval requests (approved/rejected/expired elsewhere) */
   useEffect(() => { svc.syncBoardEvidence(); }, [dv]);

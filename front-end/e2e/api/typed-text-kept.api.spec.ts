@@ -126,3 +126,41 @@ test("text typed on a record's page and in a dialog is kept too, and what was sa
   expect(await kept(page)).toBeNull(); await add.getByRole("button", { name: "Add as draft" }).click(); await expect.poll(() => api.store.auditLog.filter((x) => x.action === "risk.created").length, { timeout: 30_000 }).toBe(1);
   expect(t.errors).toEqual([]); await t.close();
 });
+
+test("only what the person changed is put back, on the record it was typed on, and a change made meanwhile is said", async ({ browser, baseURL }) => {
+  test.setTimeout(300_000);
+  const api = new ApiServer(baseURL!); const jordan = await api.member("jordan@northwind.example", "admin", "Jordan Avery"); const kay = await api.member("kay@northwind.example", "admin", "Kay Lindqvist");
+  const issue = await id(api, "ws/issues", { title: "Restore test overdue", sev: "Low", ownerId: jordan.id, due: day(60) }, jordan.cookie);
+  const risk = (title: string) => id(api, "ws/risks", { title, desc: "", ownerId: jordan.id, treat: "Mitigate", l: 3, i: 3, rl: 2, ri: 3 }, kay.cookie);
+  const one = await risk("Storage array out of support"); await risk("Backups are not encrypted");
+  const t = await tab(browser, api, jordan.cookie); const { page, s } = t; page.setDefaultTimeout(30_000);
+  const lost = async (button: ReturnType<Page["getByRole"]>) => { s.ended = true; await button.click(); await expect(page).toHaveURL(/\/login/, { timeout: 30_000 }); };
+  // an edit page: a colleague changes the severity and the due date meanwhile; both stay, and the title typed here comes back
+  await push(page, `/ws/issues/${issue}/edit`); await page.locator("#is-title").fill("Restore test overdue since June"); await lost(page.locator("#content button[type=submit]").filter({ visible: true }).last());
+  expect((await api.call("POST", `ws/issues/${issue}`, { title: "Restore test overdue", sev: "High", ownerId: jordan.id, due: day(20) }, kay.cookie)).status).toBeLessThan(300);
+  await t.back(); await at(page, `/ws/issues/${issue}/edit`); await expect(page.locator("#toast")).toContainText("Your unsaved changes are back. The record was changed since: check each field before you save.", { timeout: 40_000 });
+  await expect(page.locator("#is-title")).toHaveValue("Restore test overdue since June"); await expect(page.locator("#is-sev")).toHaveValue("High"); await expect(page.locator("#is-due")).toHaveValue(day(20));
+  await page.evaluate(() => { window.addEventListener("beforeunload", (e) => e.stopImmediatePropagation(), true); }); await page.goto("/ws/risk"); await settle(page);
+  // text on a risk's own panel: that risk opens again with the text
+  const open = async (title: string) => { const tabs = page.getByRole("tab", { name: "Register", exact: true }); if ((await tabs.getAttribute("aria-selected")) !== "true") await tabs.click(); await page.getByRole("cell", { name: title, exact: true }).click(); await expect(page.locator("#riskDetail").getByText(title).first()).toBeVisible(); };
+  await open("Storage array out of support"); await page.locator("#rk-close-why").fill("The array was replaced last week"); await lost(page.getByRole("button", { name: "Close risk", exact: true }));
+  await t.back(); await at(page, "/ws/risk"); await expect(page.locator(`#riskDetail[data-draft-of="${one}"]`)).toBeVisible({ timeout: 40_000 }); await expect(page.locator("#rk-close-why")).toHaveValue("The array was replaced last week", { timeout: 40_000 });
+  // a dialog: the same name on another risk shows something else, so the text is offered there and stays with the first risk
+  await page.locator("#rk-close-why").fill(""); await page.locator("#riskDetail").getByRole("button", { name: "Edit risk" }).click(); const dlg = page.getByRole("dialog", { name: "Edit risk" });
+  await dlg.locator("#rke-desc").fill("The vendor ended support in March"); await lost(dlg.getByRole("button", { name: /^Save/ }));
+  await t.back(); await at(page, "/ws/risk"); await expect(page.locator("#toast")).toContainText("What you typed in “Edit risk” is kept.", { timeout: 40_000 });
+  await open("Backups are not encrypted"); await page.locator("#riskDetail").getByRole("button", { name: "Edit risk" }).click(); await expect(dlg.locator("#rke-title")).toHaveValue("Backups are not encrypted");
+  await expect(page.locator("#toast")).toContainText("this dialog shows something else now.", { timeout: 10_000 }); await expect(page.getByRole("button", { name: "Fill it in here" })).toBeVisible(); await expect(dlg.locator("#rke-desc")).toHaveValue("");
+  await dlg.getByRole("button", { name: "Cancel" }).click(); await open("Storage array out of support"); await page.locator("#riskDetail").getByRole("button", { name: "Edit risk" }).click();
+  await expect(dlg.locator("#rke-desc")).toHaveValue("The vendor ended support in March", { timeout: 10_000 }); await expect(dlg.locator("#rke-title")).toHaveValue("Storage array out of support"); expect(await kept(page)).toBeNull();
+  expect(t.errors).toEqual([]); await t.close();
+});
+
+test("a password is never kept, also not one shown as text", async ({ browser, baseURL }) => {
+  test.setTimeout(180_000);
+  const api = new ApiServer(baseURL!); const jordan = await api.member("jordan@northwind.example", "admin", "Jordan Avery"); const t = await tab(browser, api, jordan.cookie); const { page, s } = t;
+  await push(page, "/auth/security"); await page.locator("#ya-cur").fill(PW); await page.locator("#ya-new").fill("Harbour-Violin-Copper-28"); for (let n = 0; n < 2; n++) await page.getByRole("button", { name: "Show password" }).first().click();
+  await expect(page.locator("#ya-new")).toHaveAttribute("type", "text"); s.ended = true; await page.getByRole("button", { name: "Change password", exact: true }).click(); await expect(page).toHaveURL(/\/login/, { timeout: 30_000 });
+  const rec = (await kept(page))!; expect(rec).toContain("/auth/security"); expect(rec).not.toContain(PW); expect(rec).not.toContain("Harbour"); expect(await page.evaluate(() => JSON.stringify({ ...sessionStorage, ...localStorage }))).not.toContain("Harbour");
+  expect(t.errors).toEqual([]); await t.close();
+});
