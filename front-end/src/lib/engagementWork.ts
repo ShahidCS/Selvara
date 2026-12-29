@@ -18,7 +18,7 @@ interface Item { id: string; status?: string; by?: string; byId?: string; drafte
 interface AccessLike { auditorId?: string; auditor?: string; fromAt?: string; team?: { auditorId?: string; auditor?: string }[]; earlier?: Earlier }
 interface LogShareLike { at?: string }
 interface Engagement<I, F, T, V> { irs?: I[]; findings?: F[]; tests?: T[]; verdicts?: Record<string, V>; access?: AccessLike }
-type Any = Engagement<Item, Item, Item, { by?: string; byId?: string }>;
+type Any = Engagement<Item, Item, Item, { by?: string; byId?: string; before?: { by?: string; byId?: string }[] }>;
 
 /** Nothing held back. */
 export const noEarlier = (): Earlier => ({ irs: [], findings: [], tests: [], verdicts: [], at: 0 });
@@ -33,7 +33,9 @@ const workIds = (a: Any, keep: (author: string) => boolean = () => true): WorkId
 function earlierOf(a: Any): Earlier {
   const x = a.access; if (!x) return noEarlier(); if (x.earlier) return x.earlier;
   const theirs = [x.auditorId, x.auditor, ...list(x.team).flatMap((m) => [m.auditorId, m.auditor])].filter(Boolean);
-  return { ...workIds(a, (author) => !theirs.includes(author)), at: Date.parse(`${(x.fromAt ?? "").replace(" ", "T")}:00Z`) || 0 };
+  const earlier = (v: { by?: string; byId?: string }) => !theirs.includes(authorOf(v));
+  const redone = Object.entries(a.verdicts ?? {}).filter(([, v]) => !earlier(v) && list(v.before).some(earlier)).map(([id]) => id);
+  return { ...workIds(a, (author) => !theirs.includes(author)), ...(redone.length ? { redone } : {}), at: Date.parse(`${(x.fromAt ?? "").replace(" ", "T")}:00Z`) || 0 };
 }
 /** What a new grant stores: nothing held back when the earlier work is handed over; what it was before for the same lead; else all of it. */
 export const earlierFor = (a: Any, sameLead: boolean, handOver: boolean, now: number): Earlier => (handOver ? noEarlier() : sameLead ? earlierOf(a) : { ...workIds(a), at: now });

@@ -94,6 +94,14 @@ describe("a new lead auditor and the work of an earlier one", () => {
     const x = await worked(); await x.revoke(); await x.grant(x.morgan); expect(ids(await seen(x, x.morgan))).toEqual([...x.earlier, x.accepted].sort());
     await x.revoke(); await x.grant(x.kim); await x.revoke(); await x.grant(x.kim); expect(ids(await seen(x, x.kim))).toEqual([x.accepted]);
   });
+  it("access granted before the rule: the report still says that a verdict was held back once the new lead has judged the same evidence", async () => {
+    const x = await engagement(); const ev = (await x.co.post<{ id: string }>(x.owen, "evidence", { name: "Q3 board minutes", type: "Record", controls: ["GOV-1"] })).id; acceptStored(x.co.d.ws, ev); const line = "Left out of this report";
+    await x.co.post(x.jordan, `audits/${x.aud}/shared`, { kind: "evidence", id: ev, on: true }); await x.grant(x.morgan); const give = (who: Who, verdict = "Sufficient") => x.co.post(who, `audits/${x.aud}/evidence/${ev}/verdict`, { verdict, comment: "The approval page is missing" });
+    await give(x.morgan, "Insufficient"); await x.revoke(); await x.grant(x.kim);
+    await x.co.d.ws.tx({ id: "", name: "System", role: "system", tenantId: x.co.id, ip: "" }, x.co.clock, async (t) => { const r = (await t.get<{ access: { earlier?: object } }>("audit", x.aud))!; delete r.data.access.earlier; await t.update("audit", x.aud, r.data, r.version); });
+    expect((await seen(x, x.kim)).earlierHeld).toBe(true); await give(x.kim); await give(x.kim); const own = async () => { const a = await seen(x, x.kim); expect(a.earlierHeld).toBe(true); expect(a.verdicts[ev].by).toBe("Kim Park"); expect(await report(x, x.kim)).toContain(line); };
+    await own(); await x.revoke(); await x.grant(x.kim); await own();
+  });
   it("access granted before the rule: the work of anybody but its lead and assigned auditors is left out", async () => {
     const x = await worked(); await x.revoke(); await x.grant(x.kim, { handOver: true });
     await x.co.d.ws.tx({ id: "", name: "System", role: "system", tenantId: x.co.id, ip: "" }, x.co.clock, async (t) => { const r = (await t.get<{ access: { earlier?: object } }>("audit", x.aud))!; delete r.data.access.earlier; await t.update("audit", x.aud, r.data, r.version); });
