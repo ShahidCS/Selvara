@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { appStore } from "@/lib/store";
 import { DATA } from "@/lib/data";
+import { ROLES } from "@/lib/rbac";
 import { approvals } from "@/lib/approvals";
 import { actionableFor } from "@/lib/approvalsWaiting";
 import { demoNoticesFor } from "@/lib/demoNotices";
@@ -35,5 +36,8 @@ describe("the demonstration's My Work", () => {
     const p: any = DATA.policies.find((x: any) => x.owner === "O. Hart" || x.owner === "Owen Hart"); p.versions = [{ ver: "1.1", name: p.name, status: "Draft", body: "x", editors: [], author: p.owner }]; p.changeLog = [{ ver: "1.1", action: "Submitted for review" }, { ver: "1.1", action: "Changes requested", reason: "Say who reviews it" }];
     expect(has("owner", `policy-submit:${p.id}`)).toMatchObject({ detail: "Changes requested: Say who reviews it" }); p.changeLog.push({ ver: "1.1", action: "Submitted for review" }); expect(has("owner", "policy-submit")).toBeUndefined();
     const e: any = DATA.evidence.find((x: any) => x.id === "EV-205"); e.review = { status: "Rejected", by: "Jordan Avery", note: "It does not show the period" }; expect(has("owner", "evidence-again:EV-205")).toBeDefined(); expect(has("admin", "evidence-again")).toBeUndefined();
+  });
+  it("lists nothing twice, whoever looks", () => {
+    for (const { id: role } of ROLES.filter((r) => r.tenant)) { as(role); const a = actionableFor(role); const ids = a.tasks.map((t) => t.id); expect(ids.filter((x, n) => ids.indexOf(x) !== n), role).toEqual([]); expect(a.counts.open, role).toBe(ids.length); }
   });
 });
