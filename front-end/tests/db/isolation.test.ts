@@ -2433,6 +2433,21 @@ describe.runIf(!!URL_)("tenant isolation in the database (row level security)", 
       expect(await decide(zed, jit, true)).toBe("not-found");
       await admin.query("update public.memberships set role = 'admin' where tenant_id = $1 and user_id in ($2, $3)", [O, pat, quin]);
     });
+    it("what the notices are sent by reads without a person: admins, owner, company name, super admins, a pending member, and the link of an approved invitation (System); a suspended company too", async () => {
+      expect(await dir.admins(O, "")).toEqual(expect.arrayContaining([pat, quin])); expect((await dir.designations(O, "")).owner).toBe((await dir.designations(O, pat)).owner);
+      expect((await dir.joinPolicy(O)).company).toBe("Company O"); expect(await plat.superAdmins("")).toEqual(expect.arrayContaining([zed, vic]));
+      const system: AuditRow = { at: now, actor: "System", actorId: null, tenantId: O, action: "member.invitation.link_created", target: "rae", cat: "Access", space: "ws", ip: "system" };
+      const id = (await dir.createInvitation(O, pat, { email: "rae@o.example.test", role: "admin", tokenHash: null }, Date.now(), log(pat)("member.invited", "rae")))!;
+      expect((await dir.invitations(O, "")).find((x) => x.id === id)).toMatchObject({ status: "Pending" });
+      expect(await dir.setInvitationLink(A, "", id, "d".repeat(64), Date.now(), { ...system, tenantId: A })).toBeNull(); // never another company's
+      expect(await dir.setInvitationLink(O, "", id, "d".repeat(64), Date.now(), system)).toMatchObject({ id, email: "rae@o.example.test" }); expect((await entries("member.invitation.link_created")).at(-1)).toEqual({ actor: "System", target: "rae" });
+      expect(await dir.inPausedCompany(pat)).toBe(false);
+      await admin.query("update public.tenants set status = 'Suspended' where id = $1", [O]);
+      try {
+        expect(await dir.inPausedCompany(pat)).toBe(true); expect(await dir.inPausedCompany(zed)).toBe(false);
+        expect((await dir.members(O, "", "Active")).filter((m) => m.role === "admin").map((m) => m.userId)).toEqual(expect.arrayContaining([pat, quin])); // the admins of a closing company
+      } finally { await admin.query("update public.tenants set status = 'Active' where id = $1", [O]); }
+    });
   });
 
   describe("governance settings registry (0035)", () => {
