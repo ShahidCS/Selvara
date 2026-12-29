@@ -14,6 +14,9 @@ import { UPLOAD_MAX_BYTES } from "@/lib/uploadPolicy";
 import { PRESET_LABEL, type VendorPreset } from "@/lib/vendorPolicy";
 import { AnswerConflict } from "@/components/kit/AnswerConflict";
 import { afterSave, chooseAnswer, conflictIds, newerItems, revOf, shownValue, someIds, unsaved, withEdit, type Edits } from "@/lib/answerRevisions";
+import { OTHER_QUESTIONNAIRE, VENDOR_PAGE_HEADER } from "@/lib/vendorPage";
+import { clearAnswers, keepAnswers, pageMark, setPageMark, takeAnswers } from "./lib/keptAnswers";
+import { answerTabs, closeOtherTabs, saveOtherTabs } from "./lib/portalTabs";
 
 /* The standalone vendor assessment portal in production (programme group 8b): the vendor contact opens the link from their email, confirms
    the invited address, enters the code emailed to it, gives the code of their authenticator app (added at the first sign-in, GAP-055), and
@@ -22,15 +25,18 @@ import { afterSave, chooseAnswer, conflictIds, newerItems, revOf, shownValue, so
    and removed from the address bar at once.
    The contact and their colleagues may answer at the same time: a save sends only the answers changed here, each with the revision it was
    based on; the others take the server's newest. An answer someone else changed meanwhile is shown next to the person's own, to choose; a file
-   someone else attached meanwhile stays until the person, seeing it, replaces it. Signing out saves first, and names what could not be saved. */
+   someone else attached meanwhile stays until the person, seeing it, replaces it. Signing out saves first, and names what could not be saved.
+   A link to another questionnaire, opened while this one is, is asked about: the answers here are saved, in every tab, then this session ends
+   and the sign-in for the link starts. When a save finds that the session has ended, the answers wait in this tab for the same contact on the
+   same questionnaire (lib/keptAnswers.ts). */
 type Answer = "" | "Y" | "P" | "N" | "NA";
 interface Question { domain: string; id: string; text: string; critical: boolean; evidence: string }
 interface Item { answer: Answer; comment: string; /** raised by every change of the answer or comment */ rev?: number; file: { name: string; /** names this file to the server, when it is replaced */ id?: string } | null }
 /** What the open questionnaire can say before its page closes: saves what can be saved, and names the questions that are still not saved. */
-type Leave = { save: () => Promise<string[]> };
-interface Portal { id: string; customer: string; vendor: string; due: string; status: "Sent" | "Submitted" | "Reopened"; version: number; clarify: string[]; clarifyNote: string; questions: Question[]; /** the preset it was sent with (owner decision of 2026-12-06) */ preset?: VendorPreset; items: Record<string, Item>; readiness: { unanswered: number; noEvidence: number; clar: number; ready: boolean }; /** WS5: the company's upload limit (bytes), sent with the questionnaire */ uploadMax?: number;
+type Leave = { save: () => Promise<string[]>; /** what is still not saved waits in this tab for the next sign-in */ keep: () => void };
+interface Portal { id: string; /** names this contact on this questionnaire to the server (lib/vendorPage.ts) */ page?: string; customer: string; vendor: string; due: string; status: "Sent" | "Submitted" | "Reopened"; version: number; clarify: string[]; clarifyNote: string; questions: Question[]; /** the preset it was sent with (owner decision of 2026-12-06) */ preset?: VendorPreset; items: Record<string, Item>; readiness: { unanswered: number; noEvidence: number; clar: number; ready: boolean }; /** WS5: the company's upload limit (bytes), sent with the questionnaire */ uploadMax?: number;
   /** phase 3c: the invited contact (submits, adds colleagues) or a colleague helping; the colleagues helping now (lead only) */ lead?: boolean; collaborators?: { email: string; addedAt: number }[] }
-type Step = "loading" | "verify" | "otp" | "mfa" | "codes" | "portal" | "done" | "dead" | "nomail";
+type Step = "loading" | "switch" | "closed" | "verify" | "otp" | "mfa" | "codes" | "portal" | "done" | "dead" | "nomail";
 const ANSWERS: [Answer, string][] = [["Y", "Yes"], ["P", "Partially"], ["N", "No"], ["NA", "Not applicable"]];
 const STAGES = [{ key: "verify", label: "Confirm email" }, { key: "otp", label: "Enter code" }, { key: "mfa", label: "Authenticator app" }, { key: "portal", label: "Questionnaire" }, { key: "done", label: "Submitted" }];
 const AT: Partial<Record<Step, number>> = { verify: 0, otp: 1, mfa: 2, codes: 2, portal: 3, done: STAGES.length }; // submitted: every stage reads Done
@@ -47,7 +53,14 @@ const CONTROLS = [
   "Colleagues you add (same email domain, at most 5) sign in the same way, never submit, and lose access when you submit or your customer changes the contact",
   "Sign-in, uploads and submissions are recorded in your customer's audit log",
 ];
-const post = <T,>(path: string, body: unknown) => apiFetch<T>(path, { method: "POST", body: JSON.stringify(body) });
+const post = <T,>(path: string, body: unknown) => apiFetch<T>(path, { method: "POST", body: JSON.stringify(body), headers: { [VENDOR_PAGE_HEADER]: pageMark() } });
+/** The link's token, from the address fragment ("" for none). */
+const tokenHere = () => (typeof window === "undefined" ? "" : /(?:^|[#&])t=([A-Za-z0-9_-]{20,100})/.exec(window.location.hash)?.[1] ?? "");
+const editableOf = (p: Portal) => (p.status === "Submitted" ? [] : p.status === "Reopened" ? p.clarify : p.questions.map((q) => q.id));
+const LINK_ENDED = "The link you opened no longer works. This page shows the questionnaire you are signed in to. Ask your contact at the company for a new link.";
+/** A refusal that means this page's session is over: it ended, or the browser is signed in to another questionnaire. */
+const isOver = (e: unknown) => e instanceof ApiError && (e.status === 401 || e.code === OTHER_QUESTIONNAIRE);
+const answersTo = (ids: string[]) => `${ids.length === 1 ? "answer" : "answers"} to ${someIds(ids)}`;
 /** The questionnaire as the server has it now, from a save that met newer answers (409 with `conflicts`); null for any other refusal. */
 const conflictOf = (e: unknown): (Portal & { conflicts: string[]; error: string }) | null => {
   const b = e instanceof ApiError && e.status === 409 ? (e.body as (Portal & { conflicts?: unknown; error: string }) | undefined) : undefined;
@@ -60,24 +73,51 @@ export default function ApiVendorPortal() {
   const setToast = useCallback((m: string, tone: VpTone = "info") => setToastS(m ? { msg: m, tone } : null), []);
   /** A new step starts clean: the message from the step before is dropped unless this move brings its own (set after the move). */
   const setStep = useCallback((s: Step) => { setStepS(s); setToastS(null); }, []);
-  // the link's token, from the address fragment (read once; removed from the address bar below)
-  const [token] = useState(() => (typeof window === "undefined" ? "" : /(?:^|[#&])t=([A-Za-z0-9_-]{20,100})/.exec(window.location.hash)?.[1] ?? "")); const [email, setEmail] = useState(""); const [masked, setMasked] = useState("");
+  // the link's token, from the address fragment (removed from the address bar below)
+  const [token, setToken] = useState(tokenHere); const [email, setEmail] = useState(""); const [masked, setMasked] = useState("");
   const [info, setInfo] = useState<{ customer: string; vendor: string; due: string } | null>(null);
   const [p, setP] = useState<Portal | null>(null);
   /** The server's answer to a change; answers that crossed on the way keep the newer revision. */
   const take = useCallback((x: Portal) => setP((cur) => (cur ? { ...x, uploadMax: x.uploadMax ?? cur.uploadMax, items: newerItems(cur.items, x.items, (older, newer) => ({ ...older, answer: newer.answer, comment: newer.comment, rev: newer.rev })) } : x)), []);
   const [busy, setBusy] = useState(false);
   const [mfa, setMfa] = useState<{ mode: svc.SecondStep; setup: { secret: string; uri: string } | null }>({ mode: "challenge", setup: null }); const [codes, setCodes] = useState<string[]>([]);
-  const loadPortal = useCallback(async () => { const x = await apiFetch<Portal>("/vendor-portal/questionnaire"); setP(x); setInfo({ customer: x.customer, vendor: x.vendor, due: x.due }); setStep(x.status === "Submitted" ? "done" : "portal"); }, [setStep]);
+  /** The other questionnaire's link, while the person decides whether to leave the open one; `left`: answers that could not be saved. */
+  const [other, setOther] = useState<{ token: string; mail: boolean; left: string[] } | null>(null);
+  /** Answers typed before the session ended, back on the page to be saved. */
+  const [kept, setKept] = useState<Edits<Value>>({});
+  /** Opens the session's questionnaire; gives the questions whose unsaved answers came back. */
+  const loadPortal = useCallback(async () => {
+    const x = await apiFetch<Portal>("/vendor-portal/questionnaire"); setPageMark(x.page ?? ""); const back = takeAnswers<Value>(x.page ?? "", editableOf(x));
+    setKept(back); setP(x); setInfo({ customer: x.customer, vendor: x.vendor, due: x.due }); setStep(x.status === "Submitted" ? "done" : "portal"); return Object.keys(back);
+  }, [setStep]);
+  /** A link was opened. A session for the same questionnaire opens it; one for another questionnaire stays until the person chooses, and
+   *  nothing about the link's questionnaire is shown before its own sign-in. */
+  const on = useRef({ run: 0, authed: false }); const leave = useRef<Leave | null>(null);
+  const start = useCallback(async (t: string) => {
+    const run = ++on.current.run; const gone = () => run !== on.current.run; // the page closed, or a newer link was opened
+    const l = t ? await post<{ session: "none" | "same" | "other"; works: boolean; mail: boolean }>("/vendor-portal/link", { token: t }).catch(() => null) : null; if (gone()) return;
+    if (on.current.authed) {
+      if (!l) { setToast("The link could not be checked. Check your connection, then open it again.", "bad"); return; }
+      if (l.session === "same") { setToken(t); return; }
+      if (l.session === "other") { if (l.works) setOther({ token: t, mail: l.mail, left: [] }); else setToast(LINK_ENDED, "bad"); return; }
+      leave.current?.keep(); setPageMark(""); setKept({}); setP(null); setInfo(null); setStep("loading"); // the session had ended: what is not saved waits in this tab
+    } else if (l?.session === "other" && l.works) { setOther({ token: t, mail: l.mail, left: [] }); setStep("switch"); return; }
+    else if (!t || (l && l.session !== "none")) {
+      const back = await loadPortal().catch(() => null); if (gone()) return;
+      if (back) { if (l?.session === "other") { setToken(""); setToast(LINK_ENDED, "bad"); } return; }
+    }
+    setToken(t);
+    try { const o = await (t ? post<{ customer: string; vendor: string; due: string; mail: boolean }>("/vendor-portal/open", { token: t }) : Promise.reject(new Error("no link"))); if (!gone()) { setInfo(o); setStep(o.mail ? "verify" : "nomail"); } }
+    catch { if (!gone()) setStep("dead"); }
+  }, [loadPortal, setStep, setToast]);
   useEffect(() => {
-    if (token) window.history.replaceState(null, "", window.location.pathname);
-    // a session from earlier (a reload) opens the questionnaire; otherwise the link starts the sign-in
-    let on = true;
-    apiFetch<Portal>("/vendor-portal/questionnaire").then((x) => { if (on) { setP(x); setInfo({ customer: x.customer, vendor: x.vendor, due: x.due }); setStep(x.status === "Submitted" ? "done" : "portal"); } },
-      () => (token ? post<{ customer: string; vendor: string; due: string; mail: boolean }>("/vendor-portal/open", { token }) : Promise.reject(new Error("no link")))
-        .then((o) => { if (on) { setInfo(o); setStep(o.mail ? "verify" : "nomail"); } }, () => { if (on) setStep("dead"); }));
-    return () => { on = false; };
-  }, [token, setStep]);
+    const now = on.current; const clean = () => window.history.replaceState(null, "", window.location.pathname);
+    if (token) clean();
+    const first = window.setTimeout(() => void start(token), 0); // a session from earlier (a reload) opens the questionnaire; otherwise the link starts the sign-in
+    // a link pasted over the open page changes only the address's fragment
+    const again = () => { const t = tokenHere(); if (t) { clean(); void start(t); } };
+    window.addEventListener("hashchange", again); return () => { now.run += 1; window.clearTimeout(first); window.removeEventListener("hashchange", again); };
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps -- once, on arrival
   const onEmail = async (e: string): Promise<StepOutcome> => {
     try { const r = await post<{ to: string }>("/vendor-portal/verify-email", { token, email: e }); setEmail(e.trim().toLowerCase()); setMasked(r.to); setStep("otp"); return { kind: "ok" }; }
     catch (x) { if (x instanceof ApiError && x.status === 404) { setStep("dead"); return { kind: "dead" }; } return { kind: "error", message: msg(x, "Something went wrong. Try again.") }; }
@@ -97,18 +137,46 @@ export default function ApiVendorPortal() {
   };
   const afterSecond = async (r: { recoveryCodes?: string[]; recoveryLeft?: number }) => {
     if (r.recoveryCodes?.length) { setCodes(r.recoveryCodes); setStep("codes"); return; }
-    await loadPortal(); setToast(r.recoveryLeft !== undefined ? `Signed in with a recovery code. ${r.recoveryLeft} left.` : "Signed in. Your answers are saved as you go.", "ok");
+    const back = await loadPortal(); setToast(`${r.recoveryLeft !== undefined ? `Signed in with a recovery code. ${r.recoveryLeft} left.` : "Signed in."} ${back.length ? `Your unsaved ${answersTo(back)} ${back.length === 1 ? "is" : "are"} back.` : r.recoveryLeft !== undefined ? "" : "Your answers are saved as you go."}`.trim(), "ok");
   };
-  const leave = useRef<Leave | null>(null); const [leaving, setLeaving] = useState(false); /** asked before a sign-out that would lose these answers */ const [lost, setLost] = useState<string[] | null>(null);
-  /** Saves what can be saved, then signs out. `ask`: the person is asked first when something is still not saved. */
-  const signOut = useCallback(async (why: string, ask = false) => {
-    setLeaving(true); const left = (await leave.current?.save()) ?? [];
+  const [leaving, setLeaving] = useState(false); /** asked before a sign-out that would lose these answers */ const [lost, setLost] = useState<string[] | null>(null);
+  /** Nothing of this questionnaire stays on the page. */
+  const close = useCallback((next: Step) => { setPageMark(""); on.current.authed = false; setLeaving(false); setLost(null); setOther(null); setKept({}); setP(null); setStep(next); }, [setStep]);
+  /** What happens to answers that could not be saved when the session ends. */
+  const waits = useCallback((left: string[]) => (left.length ? ` Your ${answersTo(left)} ${left.length === 1 ? "is" : "are"} not saved. ${left.length === 1 ? "It comes" : "They come"} back when you sign in again in this tab${token ? "" : ": paste the link from your email into its address bar"}.` : ""), [token]);
+  /** The server no longer takes this page's changes: what is not saved waits in this tab (the caller keeps it), and the sign-in starts again. */
+  const over = useCallback((e: unknown, left: string[]) => {
+    const another = e instanceof ApiError && e.code === OTHER_QUESTIONNAIRE; close(another ? "closed" : token ? "verify" : "dead");
+    setToast(`${another ? "This browser is now signed in to another questionnaire." : "Your session ended."}${waits(left)}`, "bad");
+  }, [token, close, waits, setToast]);
+  /** Saves what can be saved, then signs out. `ask`: the person is asked first when something is still not saved; without it (nobody is there)
+   *  that waits in this tab. */
+  const signOut = useCallback(async (why: string, ask = false, sure = false) => {
+    setLeaving(true); const left = (await leave.current?.save()) ?? []; if (!on.current.authed) return; // the save found the session ended
     if (left.length && ask) { setLeaving(false); setLost(left); return; }
+    if (left.length && !sure) leave.current?.keep(); else clearAnswers();
     try { await post("/vendor-portal/sign-out", {}); } catch { /* the session ends by itself */ }
-    setLeaving(false); setLost(null); setP(null); setStep(token ? "verify" : "dead");
-    setToast(left.length ? `${why} Your answer${left.length === 1 ? "" : "s"} to ${someIds(left)} ${left.length === 1 ? "was" : "were"} not saved.` : `${why} Your answers were saved.`, left.length ? "bad" : "info");
-  }, [token, setStep, setToast]);
-  const authed = step === "portal" || step === "done";
+    close(token ? "verify" : "dead");
+    setToast(!left.length ? `${why} Your answers were saved.` : sure ? `${why} Your ${answersTo(left)} ${left.length === 1 ? "was" : "were"} not saved.` : `${why}${waits(left)}`, left.length ? "bad" : "info");
+  }, [token, close, waits, setToast]);
+  /** Leaves the open questionnaire for the one the link is for: the answers are saved first, here and in the browser's other tabs. */
+  const switchTo = async (anyway: boolean) => {
+    if (!other) return; const { token: next, mail } = other;
+    if (!anyway) {
+      setLeaving(true); const here = (await leave.current?.save()) ?? []; if (step === "portal" && !on.current.authed) return; // the save found the session ended
+      const tabs = await saveOtherTabs(); const left = [...new Set([...here, ...tabs.left])];
+      if (left.length || !tabs.sure) { setLeaving(false); setOther((o) => o && { ...o, left: left.length ? left : ["another tab"] }); return; }
+    }
+    setLeaving(true); clearAnswers(); try { await post("/vendor-portal/sign-out", {}); } catch { /* the next sign-in replaces it */ }
+    closeOtherTabs(); close(mail ? "verify" : "nomail"); setToken(next); setInfo(null); setEmail(""); setMasked("");
+    setToast(anyway ? "You left the other questionnaire. Confirm your email to open this one." : "Your answers in the other questionnaire were saved. Confirm your email to open this one.", "info");
+  };
+  const stay = () => { setOther(null); if (step === "switch") { setToken(""); void loadPortal().catch(() => setStep("dead")); } };
+  const authed = step === "portal" || step === "done"; useEffect(() => { on.current.authed = authed; }, [authed]);
+  useEffect(() => {
+    if (!authed) return;
+    return answerTabs({ save: async () => (await leave.current?.save()) ?? [], closed: () => close("closed") });
+  }, [authed, close]);
   useEffect(() => {
     if (!authed) return;
     let t = 0; const arm = () => { window.clearTimeout(t); t = window.setTimeout(() => signOut("Session ended after 15 minutes idle."), 15 * 60_000); };
@@ -118,7 +186,7 @@ export default function ApiVendorPortal() {
   const submit = async () => {
     if (busy) return; setBusy(true);
     try { const x = await post<Portal>("/vendor-portal/submit", {}); setP(x); setStep("done"); setToast(x.version > 1 ? `Clarification sent as version ${x.version}.` : "Thank you. Your answers were submitted.", "ok"); }
-    catch (e) { setToast(msg(e, "Could not submit. Try again."), "bad"); }
+    catch (e) { if (isOver(e)) over(e, []); else setToast(msg(e, "Could not submit. Try again."), "bad"); }
     setBusy(false);
   };
   return (
@@ -140,16 +208,18 @@ export default function ApiVendorPortal() {
           <main style={{ flex: "999 1 640px", minWidth: 0, display: "flex", flexDirection: "column", gap: 16 }}>
             {step in AT ? <Stepper label="Progress through the assessment" steps={STAGES} current={AT[step] ?? 0} futureLabel="Next" /> : null}
             {toast ? <Toast msg={toast.msg} tone={toast.tone} onClose={() => setToastS(null)} /> : null}
-            {step === "portal" && lost ? <LeavePrompt ids={lost} busy={leaving} onStay={() => setLost(null)} onLeave={() => signOut("Signed out.")} /> : null}
+            {step === "portal" && lost ? <LeavePrompt ids={lost} busy={leaving} onStay={() => setLost(null)} onLeave={() => signOut("Signed out.", false, true)} /> : null}
+            {other ? <SwitchPrompt left={other.left} busy={leaving} onStay={stay} onSwitch={() => void switchTo(other.left.length > 0)} /> : null}
             {step === "loading" ? <p style={{ color: "var(--muted)" }}>Opening…</p> : null}
             {step === "verify" ? <VerifyEmail onVerify={onEmail} /> : null}
             {step === "otp" ? <OtpStep masked={masked} onVerify={onCode} /> : null}
             {step === "mfa" ? <MfaStep mode={mfa.mode} setup={mfa.setup} account={email} submit={second} onDone={(r) => { void afterSecond(r); }} onEnded={(why) => { setStep(token ? "verify" : "dead"); setToast(why, "bad"); }} /> : null}
-            {step === "codes" ? <RecoveryCodesStep codes={codes} onContinue={() => { setCodes([]); loadPortal().then(() => setToast("Authenticator app added. Your answers are saved as you go.", "ok"), () => setStep("dead")); }} /> : null}
+            {step === "codes" ? <RecoveryCodesStep codes={codes} onContinue={() => { setCodes([]); loadPortal().then((back) => setToast(back.length ? `Authenticator app added. Your unsaved ${answersTo(back)} ${back.length === 1 ? "is" : "are"} back.` : "Authenticator app added. Your answers are saved as you go.", "ok"), () => setStep("dead")); }} /> : null}
             {step === "nomail" ? <Notice title="This portal is not open yet">Your customer has not set up email yet, so the portal cannot send you a code. Ask your contact there to send the questionnaire again later.</Notice> : null}
+            {step === "closed" ? <Notice title="This questionnaire is closed in this tab">You opened another questionnaire in this browser, and it has one open at a time. To go on with this one later, open its link from your email again.</Notice> : null}
             {step === "dead" ? <Notice title="This link does not work">It may have expired, been replaced by a newer one, or been used with another address too often. Ask your contact at the company to send a new link. If you were signed in, open the link from your latest email again.</Notice> : null}
             {step === "portal" && p && p.lead !== false ? <Collaborators p={p} setP={take} onToast={setToast} /> : null}
-            {step === "portal" && p ? <Answers p={p} take={take} onSubmit={submit} busy={busy} onToast={setToast} leave={leave} /> : null}
+            {step === "portal" && p ? <Answers p={p} take={take} onSubmit={submit} busy={busy} onToast={setToast} leave={leave} kept={kept} onOver={over} /> : null}
             {step === "done" && p ? <Notice title={p.version > 1 ? `Clarification received (version ${p.version})` : "Thank you, your answers were submitted"}>Reference {p.id}. {p.customer} reviews them and may ask for a clarification on some answers, by email. Your answers can no longer be changed unless they do.</Notice> : null}
           </main>
           <aside aria-label="Access and security" style={{ flex: "1 1 300px", minWidth: 0, display: "flex", flexDirection: "column", gap: 14 }}>
@@ -185,6 +255,24 @@ function LeavePrompt({ ids, busy, onStay, onLeave }: { ids: string[]; busy: bool
   );
 }
 
+/** Asked when a link to another questionnaire was opened while this one is: nothing about the other one is shown before its own sign-in. */
+function SwitchPrompt({ left, busy, onStay, onSwitch }: { left: string[]; busy: boolean; onStay: () => void; onSwitch: () => void }) {
+  const first = useRef<HTMLButtonElement>(null); useEffect(() => { first.current?.focus(); }, [left.length]);
+  return (
+    <section className="card" style={{ padding: "16px 20px", gap: 10 }} aria-labelledby="vp-switch-t">
+      <h2 id="vp-switch-t" style={{ fontSize: "var(--type-title-lg-size)", margin: 0, display: "flex", gap: 8, alignItems: "center" }}><Icon name={left.length ? "alert" : "info"} />{left.length ? "Leave without saving?" : "You are signed in to another questionnaire"}</h2>
+      <p id="vp-switch-d" role={left.length ? "alert" : undefined} style={{ margin: 0, color: "var(--ink-2)" }}>{left.length ? (left[0] === "another tab" ? "Another tab with this questionnaire has not finished saving. Look at that tab first, or leave without the answers it has not saved." : `Your ${answersTo(left)} could not be saved. Stay and save again, or leave without ${left.length === 1 ? "it" : "them"}.`)
+        : "The link you opened is for a different questionnaire. To open it, you sign out of this one and sign in for the link. Your answers here are saved first."}</p>
+      <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+        {left.length ? <button type="button" className="btn btn-primary sm" ref={first} aria-describedby="vp-switch-d" onClick={onStay}>Stay with this questionnaire</button>
+          : <button type="button" className="btn btn-primary sm" ref={first} disabled={busy} aria-describedby="vp-switch-d" onClick={onSwitch}>{busy ? "Saving…" : "Save and open the other one"}</button>}
+        {left.length ? <button type="button" className="btn btn-secondary sm" disabled={busy} onClick={onSwitch}>Leave without saving</button>
+          : <button type="button" className="btn btn-secondary sm" disabled={busy} onClick={onStay}>Stay with this questionnaire</button>}
+      </div>
+    </section>
+  );
+}
+
 /** Phase 3c: the invited contact adds colleagues at the same email domain to help answer (at most 5); each gets their own link by email. */
 function Collaborators({ p, setP, onToast }: { p: Portal; setP: (x: Portal) => void; onToast: (m: string, tone?: VpTone) => void }) {
   const [email, setEmail] = useState(""); const [busy, setBusy] = useState(false); const list = p.collaborators ?? [];
@@ -212,12 +300,13 @@ function Collaborators({ p, setP, onToast }: { p: Portal; setP: (x: Portal) => v
 
 const answerText = (a: Value) => (a.answer || a.comment ? `${ANSWERS.find(([v]) => v === a.answer)?.[1] ?? "No answer chosen"}${a.comment ? `. ${a.comment}` : ""}` : "No answer");
 type Value = Pick<Item, "answer" | "comment">;
-function Answers({ p, take, onSubmit, busy, onToast, leave }: { p: Portal; take: (x: Portal) => void; onSubmit: () => void; busy: boolean; onToast: (m: string, tone?: VpTone) => void; leave: { current: Leave | null } }) {
-  const editable = p.status === "Reopened" ? p.clarify : p.questions.map((q) => q.id);
+function Answers({ p, take, onSubmit, busy, onToast, leave, kept, onOver }: { p: Portal; take: (x: Portal) => void; onSubmit: () => void; busy: boolean; onToast: (m: string, tone?: VpTone) => void; leave: { current: Leave | null }; kept: Edits<Value>; onOver: (e: unknown, left: string[]) => void }) {
+  const editable = editableOf(p);
   const [limit] = useState(() => p.uploadMax || UPLOAD_MAX_BYTES);
   const timer = useRef(0); const [saving, setSaving] = useState<"" | "saving" | "saved" | "failed">("");
   /** What was changed on this page, on top of what the server holds (lib/answerRevisions.ts). */
-  const [edits, setEditsS] = useState<Edits<Value>>({}); const latest = useRef<Edits<Value>>({}); const flying = useRef<Promise<void> | null>(null);
+  const [edits, setEditsS] = useState<Edits<Value>>(kept); const latest = useRef<Edits<Value>>(kept); const flying = useRef<Promise<void> | null>(null);
+  const notSaved = () => Object.entries(latest.current).filter(([, e]) => e.dirty).map(([id]) => id);
   const setEdits = (e: Edits<Value>) => { latest.current = e; setEditsS(e); };
   /** Saves what is unsaved, one request at a time: what is typed meanwhile goes in the next one, on the revision this one made. */
   const save = (): Promise<void> => {
@@ -234,10 +323,12 @@ function Answers({ p, take, onSubmit, busy, onToast, leave }: { p: Portal; take:
         const kept = "conflicts" in x ? x.conflicts : []; take(x); setEdits(afterSave(latest.current, sent, (id) => revOf(x.items[id]), kept));
         if ("conflicts" in x) onToast(x.error, "bad");
         if (!unsaved(latest.current).length) { setSaving(kept.length ? "" : "saved"); return; }
-      } catch (e) { setSaving("failed"); onToast(msg(e, "Your last change was not saved. Check your connection."), "bad"); return; }
+      } catch (e) {
+        if (isOver(e)) { keepAnswers(p.page ?? "", latest.current); onOver(e, notSaved()); return; }
+        setSaving("failed"); onToast(msg(e, "Your last change was not saved. Check your connection."), "bad"); return; }
     }
   };
-  useEffect(() => { leave.current = { save: async () => { await save(); return Object.entries(latest.current).filter(([, e]) => e.dirty).map(([id]) => id); } }; return () => { leave.current = null; }; });
+  useEffect(() => { leave.current = { save: async () => { await save(); return notSaved(); }, keep: () => keepAnswers(p.page ?? "", latest.current) }; return () => { leave.current = null; }; });
   const change = (id: string, value: Value) => { setEdits(withEdit(latest.current, id, value, revOf(p.items[id]))); setSaving("saving"); window.clearTimeout(timer.current); timer.current = window.setTimeout(() => void save(), 700); };
   /** The person's choice between the saved answer and their own. */
   const choose = (id: string, mine: boolean) => {
@@ -245,12 +336,12 @@ function Answers({ p, take, onSubmit, busy, onToast, leave }: { p: Portal; take:
     window.setTimeout(() => document.getElementById(`c-${id}`)?.focus(), 0); // the choice is gone from the page: on with the same question
   };
   const conflicts = conflictIds(edits); const pending = Object.values(edits).some((e) => e.dirty);
-  useEffect(() => () => window.clearTimeout(timer.current), []);
+  useEffect(() => { if (unsaved(latest.current).length) void save(); return () => window.clearTimeout(timer.current); }, []); // eslint-disable-line react-hooks/exhaustive-deps -- answers kept from before are saved once, on arrival
   const upload = async (id: string, f: File | undefined) => {
     if (!f) return;
     const bad = uploadProblem(f, "vendor-portal", limit); if (bad) { onToast(`${f.name}: ${bad}`, "bad"); return; }
     try {
-      const res = await fetch(`${API_BASE}/vendor-portal/files/${encodeURIComponent(id)}?name=${encodeURIComponent(f.name)}&had=${encodeURIComponent(p.items[id]?.file?.id ?? "")}`, { method: "POST", credentials: "same-origin", headers: { "content-type": "application/octet-stream" }, body: f });
+      const res = await fetch(`${API_BASE}/vendor-portal/files/${encodeURIComponent(id)}?name=${encodeURIComponent(f.name)}&had=${encodeURIComponent(p.items[id]?.file?.id ?? "")}`, { method: "POST", credentials: "same-origin", headers: { "content-type": "application/octet-stream", [VENDOR_PAGE_HEADER]: pageMark() }, body: f });
       const j = await res.json().catch(() => ({}));
       if (res.status === 409 && j.items) take(j as Portal); // another file was attached meanwhile: it is shown now, to replace or to keep
       if (!res.ok) { onToast(j.error || "The file could not be added.", "bad"); return; }

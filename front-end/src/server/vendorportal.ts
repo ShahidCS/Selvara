@@ -64,6 +64,7 @@ import { companyStopped, NOT_AVAILABLE } from "./closing";
 import { FILE_AS, type FileAs } from "@/lib/fileAccess";
 import { serveFile } from "./files/serve";
 import { answerSave, conflictText, nextMark, revOf, type AnswerMark } from "@/lib/answerRevisions";
+import { OTHER_QUESTIONNAIRE, OTHER_QUESTIONNAIRE_MSG, PORTAL_PAGE_OUTDATED, PORTAL_PAGE_OUTDATED_MSG, VENDOR_PAGE_HEADER } from "@/lib/vendorPage";
 
 export type PortalQuestion = VendorQuestion;
 /** The questions of a questionnaire sent before the question set presets: the short set. */
@@ -337,11 +338,28 @@ const signedIn = (fn: (d: Deps, r: Req, v: V) => Promise<Res>) => guard(async (d
   const shut = await stoppedRes(d, v.tenantId); if (shut) return shut;
   if (!v.mfa) return err(403, "Enter the code from your authenticator app first.");
   if (!(await sameAuthenticator(d, r, v))) return err(401, ENDED); // the authenticator was reset (or replaced) since this session signed in
+  // a page acts only on the questionnaire it was loaded for (lib/vendorPage.ts); "" is a request that does not say (pages/api/[...path].ts)
+  const page = r.headers[VENDOR_PAGE_HEADER.toLowerCase()];
+  if (page === "" && r.method !== "GET") return { status: 409, body: { error: PORTAL_PAGE_OUTDATED_MSG, code: PORTAL_PAGE_OUTDATED } };
+  if (page && page !== pageMark(v)) return { status: 409, body: { error: OTHER_QUESTIONNAIRE_MSG, code: OTHER_QUESTIONNAIRE } };
   return fn(d, r, v);
 });
-const view = (rec: Rec<PortalQuestionnaire>, p: Portal, me = p.email) => ({
-  /** phase 3c: the invited contact submits and manages collaborators; a collaborator only answers */ lead: me === p.email,
-  collaborators: me === p.email ? activeCollabs(p).map((c) => ({ email: c.email, addedAt: c.addedAt })) : [],
+/** An opaque mark of one contact on one company's questionnaire: what the page names, and what the browser ties unsaved answers to. */
+const pageMark = (v: Pick<V, "tenantId" | "subject" | "email">) => h(`vendor-page|${v.tenantId}|${v.subject}|${v.email}`).slice(0, 24);
+/** A link was opened: whether this browser's session, if any, is for the link's own questionnaire and address, and whether the link still starts
+ *  a sign-in. Nothing else about the link's questionnaire is said, so the page can ask before it leaves the open one. */
+const link = guard(async (d, r) => {
+  const token = s(r.body.token, 100); const k = await byToken(d, token);
+  const to = k && !(await stoppedRes(d, k.tenantId)) ? await withQ(d, k.tenantId, k.qid, visitorActor(k.tenantId, "", r.ip), async (_t, _rec, p) => { const x = linkFor(p, token); return x && { email: x.email, works: live(p, d.now()) && !p.linkUsed }; }) : null;
+  const v = await visitorOf(d, r, "vendor-portal");
+  const open = !!v?.mfa && !(await stoppedRes(d, v.tenantId)) && (await sameAuthenticator(d, r, v)) && (await stillTheirs(d, r, v));
+  const same = open && !!k && k.tenantId === v.tenantId && k.qid === v.subject && (!to || to.email === v.email);
+  return ok({ session: !open ? "none" : same ? "same" : "other", works: !!to?.works, mail: mailConfigured(d) });
+});
+const view = (rec: Rec<PortalQuestionnaire>, p: Portal, v: V) => ({
+  page: pageMark(v),
+  /** phase 3c: the invited contact submits and manages collaborators; a collaborator only answers */ lead: v.email === p.email,
+  collaborators: v.email === p.email ? activeCollabs(p).map((c) => ({ email: c.email, addedAt: c.addedAt })) : [],
   id: rec.id, customer: rec.data.customer, vendor: rec.data.vendor, due: p.due, status: rec.data.status, version: p.version, clarify: p.clarify, clarifyNote: rec.data.status === "Reopened" ? p.clarifyNote ?? rec.data.note ?? "" : "",
   questions: questionsOf(p), preset: p.preset ?? "short", items: Object.fromEntries(Object.entries(p.items).map(([k, i]) => [k, { answer: i.answer, comment: i.comment, rev: revOf(i), file: i.file ? { name: i.file.name, id: fileTag(i.file) } : null }])), readiness: portalReadiness(p),
 });
@@ -351,7 +369,7 @@ const get = signedIn(async (d, r, v) => {
   const out = await withQ(d, v.tenantId, v.subject, visitorActor(v.tenantId, v.email, r.ip), async (t, rec, p) => {
     if (!live(p, d.now()) || !isContact(p, v.email)) return null;
     await t.audit("vendor.portal.viewed", `${rec.data.vendor} (${rec.id}) version ${p.version}, ${rec.data.status}`, "Vendor"); // GAP-056
-    return { ...view(rec, p, v.email), uploadMax: uploadLimitBytes(await uploadLimitMb(t)) };
+    return { ...view(rec, p, v), uploadMax: uploadLimitBytes(await uploadLimitMb(t)) };
   });
   return out ? ok(out) : gone(d, r);
 });
@@ -383,7 +401,7 @@ const draft = signedIn(async (d, r, v) => {
       await t.audit("vendor.portal.draft_saved", `${rec.data.vendor} (${rec.id}) version ${p.version}: ${idList(changed)}`, "Vendor");
     }
     if (conflicts.length) await t.audit("vendor.portal.draft_conflict", `${rec.data.vendor} (${rec.id}) version ${p.version}: ${idList(conflicts)} changed since the page was opened; the saved answers were kept`, "Vendor");
-    return { view: view(rec, p, v.email), conflicts, paged };
+    return { view: view(rec, p, v), conflicts, paged };
   });
   if (!out) return gone(d, r);
   return out.conflicts.length ? { status: 409, body: { ...out.view, error: conflictText(out.conflicts, out.paged), conflicts: out.conflicts } } : ok(out.view);
@@ -403,7 +421,7 @@ const upload = signedIn(async (d, r, v) => {
     const there = p.items[qid]?.file;
     if (there && s(had, 40) !== fileTag(there)) {
       await t.audit("vendor.portal.file_conflict", `${rec.data.vendor} (${rec.id}) ${qid}: ${there.name} was attached since the page was opened and stays; ${f.name} was not added`, "Vendor");
-      return { conflict: { ...view(rec, p, v.email), error: had === undefined ? `This page is out of date, so your file was not added. ${qid} already has a file (${there.name}). Reload the page, then replace it if needed.`
+      return { conflict: { ...view(rec, p, v), error: had === undefined ? `This page is out of date, so your file was not added. ${qid} already has a file (${there.name}). Reload the page, then replace it if needed.`
         : `${there.name} was attached to ${qid} after you opened this page, so your file was not added. To use yours instead, choose Replace file.` } };
     }
     await d.files.put(path, bytes, f.type); stored = true;
@@ -411,7 +429,7 @@ const upload = signedIn(async (d, r, v) => {
     p.items[qid] = { ...p.items[qid], file: { name: f.name, path, at: t.now, size: f.size, sha256: f.sha256, scan: f.scan } };
     await t.update("vendor-questionnaire", rec.id, rec.data, rec.version);
     await t.audit("vendor.portal.file_added", `${rec.data.vendor} (${rec.id}) ${qid}: ${f.name}${there ? `, in place of ${there.name}` : ""}`, "Vendor");
-    return { view: view(rec, p, v.email) };
+    return { view: view(rec, p, v) };
   }).catch(async (e) => { if (stored) await d.files.remove([path]).catch(() => undefined); throw e; }); // nothing is left behind when the change fails
   if (!out) return gone(d, r);
   if ("conflict" in out) return { status: 409, body: out.conflict };
@@ -449,7 +467,7 @@ const submit = signedIn(async (d, r, v) => {
     await t.audit(clarified ? "vendor.questionnaire.clarified" : "vendor.questionnaire.submitted", `${rec.data.vendor} (${rec.id}) version ${p.version}, through the vendor portal`, "Vendor");
     if (ended.length) await t.audit("vendor.portal.collaborators_ended", `${rec.data.vendor} (${rec.id}): ${ended.join(", ")}, at submission`, "Vendor");
     await t.notify(rec.data.sentById, `${rec.data.vendor} ${clarified ? "sent a clarification on" : "submitted"} the security questionnaire (version ${p.version}).`);
-    return view(rec, p, v.email);
+    return view(rec, p, v);
   });
   return out ? ok(out) : gone(d, r);
 });
@@ -474,7 +492,7 @@ const addCollaborator = signedIn(async (d, r, v) => {
     await t.update("vendor-questionnaire", rec.id, rec.data, rec.version);
     await t.audit("vendor.portal.collaborator_added", `${rec.data.vendor} (${rec.id}): ${maskEmail(email)} added by ${maskEmail(v.email)}`, "Vendor");
     await t.notify(rec.data.sentById, `${rec.data.vendor}: the contact added a colleague (${maskEmail(email)}) to help answer the security questionnaire.`);
-    return { q: rec.data, view: view(rec, p, v.email) };
+    return { q: rec.data, view: view(rec, p, v) };
   });
   if (!out) return gone(d, r);
   await indexToken(d, token, v.tenantId, v.subject);
@@ -490,7 +508,7 @@ const removeCollaborator = signedIn(async (d, r, v) => {
     const c = activeCollab(p, email); if (!c) throw new WsRefused("This person is not helping on this questionnaire.", 404);
     c.endedAt = t.now; c.endedWhy = "removed"; await t.update("vendor-questionnaire", rec.id, rec.data, rec.version);
     await t.audit("vendor.portal.collaborator_removed", `${rec.data.vendor} (${rec.id}): ${maskEmail(email)} removed by ${maskEmail(v.email)}`, "Vendor");
-    return view(rec, p, v.email);
+    return view(rec, p, v);
   });
   return out ? ok(out) : gone(d, r);
 });
@@ -504,7 +522,7 @@ export async function mailPortal(d: Deps, r: Req, actor: Actor, q: PortalQuestio
 
 export function vendorPortalRoutes(): Record<string, (d: Deps, r: Req) => Promise<Res>> {
   return {
-    "POST vendor-portal/open": open, "POST vendor-portal/verify-email": verifyEmail, "POST vendor-portal/verify-code": verifyCode,
+    "POST vendor-portal/open": open, "POST vendor-portal/verify-email": verifyEmail, "POST vendor-portal/verify-code": verifyCode, "POST vendor-portal/link": link,
     "POST vendor-portal/mfa/enroll": mfaEnroll, "POST vendor-portal/mfa/confirm": mfaConfirm, "POST vendor-portal/mfa/verify": mfaVerify,
     "GET vendor-portal/questionnaire": get, "POST vendor-portal/collaborators": addCollaborator, "POST vendor-portal/collaborators/remove": removeCollaborator, "POST vendor-portal/draft": draft, "POST vendor-portal/files/:q": upload, "GET vendor-portal/files/:q/:as": ownFile, "POST vendor-portal/submit": submit,
     "POST vendor-portal/sign-out": (d, r) => endVisitor(d, r),

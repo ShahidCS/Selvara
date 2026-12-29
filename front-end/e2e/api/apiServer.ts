@@ -73,10 +73,10 @@ export class ApiServer {
     const c = await this.call("POST", "me/step-up", { purpose: approvePurpose(id), method: "totp", password: PW, code: await this.code(email) }, cookie);
     return this.call("POST", `${path}/${id}/approve`, { reason, stepUp: (c.body as { token?: string }).token }, cookie);
   }
-  /** A member of the company with this role, signed in: returns the session cookie's value. */
-  async member(email: string, role: string, person: string): Promise<{ id: string; cookie: string }> {
+  /** A member of the company (or of another one) with this role, signed in: returns the session cookie's value. */
+  async member(email: string, role: string, person: string, company = this.company): Promise<{ id: string; cookie: string }> {
     const id = await this.auth.createUser(email, PW, person); await this.auth.confirmUser(id);
-    await this.store.insertProfile({ id, email, person, status: "Active", requestedAt: Date.now() }); this.dir.addMember(this.company, id, role);
+    await this.store.insertProfile({ id, email, person, status: "Active", requestedAt: Date.now() }); this.dir.addMember(company, id, role);
     const st = await this.call("POST", "auth/sign-in", { email, password: PW });
     const v = await this.call("POST", "auth/sign-in/verify", { ticket: (st.body as { ticket: string }).ticket, code: await this.code(email) });
     const cookie = v.cookies?.[0]?.match(new RegExp(`${COOKIE}=([^;]*)`))?.[1];

@@ -51,6 +51,7 @@ const PUBLIC: Record<string, string> = {
   "POST trust-public/:ref/unsubscribe": "Trust Center unsubscribe link",
   "GET trust-public/:ref/files/:id/:as": "Trust Center document file: public documents for anyone, the others with the visitor session, grant and NDA (WS2)",
   "POST vendor-portal/open": "vendor portal: invitation token",
+  "POST vendor-portal/link": "vendor portal: invitation token, and whether the visitor session is for it",
   "POST vendor-portal/verify-email": "vendor portal: email check",
   "POST vendor-portal/verify-code": "vendor portal: email code",
   "POST vendor-portal/mfa/enroll": "vendor portal: emailed-code session, second step pending (GAP-055)",
