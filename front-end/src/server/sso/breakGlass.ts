@@ -1,0 +1,34 @@
+/* Server-only. The break-glass list holds active company admins only (docs/security/SOD_MATRIX.md section 38; CONTROLS AUTH-25). Called once a change
+   that may end somebody's admin role or membership has committed: a suspension, a role change, an offboarding, a removal by the identity
+   provider. Such a change is never held up by the list (owner decision, 2026-12-29): the person comes off it, and when that leaves nobody on it
+   while single sign-on is required, the other company admins are told at once. */
+import type { Deps } from "../types";
+import { logFailure } from "../errors";
+import { billingAccountOf, ssoEntitled } from "../entitlement";
+import { connectionOf, getConn, system } from "./connection";
+import { enforceOf } from "./enforce";
+
+const NO_BREAK_GLASS = "No active break-glass admin is left while single sign-on is required, so an outage of the identity provider would lock the company out. Name another one in Team & Rules › Single sign-on.";
+/** Takes everybody off the list who is not an active company admin now. `actor`: who made the change (`id` empty: nobody in the company, so
+ *  every admin is told); `m`: whose access changed, and `how` ("was suspended"). Returns the warning for the person who made the change, or null.
+ *  The change has committed, so a failure here is logged and never reported as the change's. */
+export async function breakGlassLeft(d: Deps, actor: { tenantId: string; id: string; ip: string }, m: { name: string }, how: string): Promise<string | null> {
+  try {
+    const { tenantId, ip } = actor;
+    if (!(await connectionOf(d, tenantId, ip))?.breakGlass?.length) return null;
+    const admins = await d.dir.admins(tenantId, ""); // read before the unit of work (ws/connGuard.ts)
+    const required = (await enforceOf(d, tenantId)) !== "off" && ssoEntitled(await billingAccountOf(d, { tenantId, id: "" }));
+    return await d.ws.tx(system(tenantId, ip), d.now(), async (t) => {
+      const rec = await getConn(t); const list = rec?.data.breakGlass ?? []; const keep = list.filter((b) => admins.includes(b.userId));
+      if (!rec || keep.length === list.length) return null;
+      await t.update("sso-connection", rec.id, { ...rec.data, breakGlass: keep }, rec.version);
+      const names = (x: typeof list) => x.map((b) => b.name).join(" and ") || "nobody";
+      await t.audit("sso.breakglass.changed", `${names(list.filter((b) => !keep.includes(b)))} came off the break-glass list: no longer an active company admin; left on it: ${names(keep)}`, "Access");
+      if (keep.length || !required || rec.data.status !== "Active") return null;
+      for (const id of admins) if (id !== actor.id) await t.notify(id, `${m.name} ${how}. ${NO_BREAK_GLASS}`, "/ws/team");
+      return NO_BREAK_GLASS;
+    });
+  } catch (e) { logFailure("break-glass list", e); return null; }
+}
+/** The same, as a field of the answer to that change. */
+export const breakGlassWarning = async (...a: Parameters<typeof breakGlassLeft>): Promise<{ warning?: string }> => { const warning = await breakGlassLeft(...a); return warning ? { warning } : {}; };

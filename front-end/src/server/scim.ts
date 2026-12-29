@@ -32,6 +32,7 @@ import { billingAccountOf, ssoEntitled } from "./entitlement";
 import { sendMail } from "./mail";
 import { approvalsView, governanceIn, invalid, membersOf, missing, namesOf, ok, refuse, str, sweepApprovals, txt, wsRoute, type WsHelpers } from "./ws/common";
 import { pendingOf, registerFourEyes } from "./ws/foureyes";
+import { breakGlassWarning } from "./sso/breakGlass";
 import { dropFiles, endSessions, LEFT_SUSPENDED, offboardIn, type LeftSuspended } from "./ws/people";
 import { WsConflict, type Actor, type WsTx } from "./ws/store";
 import { seatRefusalAsCompany } from "./seats";
@@ -206,7 +207,7 @@ export function scimAdminRoutes(h: WsHelpers) {
       if (m) ended = h.userId;
       return ok({ id: h.id, status: "Applied" });
     });
-    if (ended) await endSessions(d, ended, me.tenantId, "Deprovisioned by the identity provider");
+    if (ended) { await endSessions(d, ended, me.tenantId, "Deprovisioned by the identity provider"); Object.assign(out.body as object, await breakGlassWarning(d, me, { name: h.person }, "was removed by the identity provider")); }
     if (h.action === "delete") await dropRequests(d, me, h.userId, "the identity provider deleted the person");
     await dropFiles(d, files);
     return out;

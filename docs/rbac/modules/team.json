@@ -2379,7 +2379,7 @@
       "notes": {
         "super": "Platform staff are refused by every workspace route (no company in the session).",
         "support": "Platform staff are refused by every workspace route (no company in the session).",
-        "admin": "Only the Company Owner or a delegated admin; at most two active company admins; at least one while single sign-on is required; the other admins are told; audited (sso.breakglass.changed). Each password sign-in by a break-glass admin while it is required is audited (sso.breakglass.used) and every other admin is told."
+        "admin": "Only the Company Owner or a delegated admin; at most two active company admins; at least one while single sign-on is required; the other admins are told; audited (sso.breakglass.changed). An admin who is suspended, given another role, offboarded or removed by the identity provider comes off the list; the change always goes through, and when nobody is left on it while single sign-on is required the other admins are told. Each password sign-in by a break-glass admin while it is required is audited (sso.breakglass.used) and every other admin is told."
       },
       "sources": [
         {

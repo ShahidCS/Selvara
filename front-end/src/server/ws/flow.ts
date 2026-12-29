@@ -9,6 +9,7 @@ import { approvalsView, invalid, membersOf, missing, modAllowed, namesOf, ok, re
 import { approvalStepUp } from "./decisionGate";
 import { actsAs } from "./delegation";
 import { approvalRecord } from "./structured";
+import { breakGlassWarning } from "../sso/breakGlass";
 import { PEOPLE_KINDS, applyMfaReset, dropFiles, endSessions, mailMfaReset, offboardIn, sweepPeople } from "./people";
 import { resetKeepsPasskeys, SUPPORT_RESETS, supportResets } from "../mfaReset";
 import { WsConflict, type Actor } from "./store";
@@ -25,7 +26,7 @@ export function flowRoutes(h: WsHelpers) {
   const decide = wsRoute(h, null, async (d, r, c) => {
     const me: Actor = c.actor; const id = str(r.path[2], 60); const decision = r.path[3];
     if (!["approve", "reject", "withdraw"].includes(decision)) return missing("Action");
-    let after: (() => Promise<void>) | null = null;
+    let after: (() => Promise<void>) | null = null; const answer: { status: string; warning?: string } = { status: "Approved" };
     // GAP-076: whether an approved MFA reset keeps the person's passkeys (a platform super admin's) is a directory read, made before the unit
     // of work (connGuard.ts): the request is read first in a short read-only one (its payload never changes)
     const pre = decision === "approve" ? await d.ws.tx(me, d.now(), (t) => t.approval(id, ["mfa-reset-member"])) : null;
@@ -101,9 +102,12 @@ export function flowRoutes(h: WsHelpers) {
         const p = { id: String(a.payload.personId), name: String(a.payload.person), member: a.payload.member !== false };
         const to = { id: String(a.payload.transferToId), name: String(a.payload.transferTo) };
         const { files } = await offboardIn(t, d, p, to, `; approved by ${by}`);
-        after = async () => { if (p.member) await endSessions(d, p.id, me.tenantId, "Offboarded"); await dropFiles(d, files); };
+        after = async () => {
+          if (p.member) { await endSessions(d, p.id, me.tenantId, "Offboarded"); Object.assign(answer, await breakGlassWarning(d, me, p, "was offboarded")); }
+          await dropFiles(d, files);
+        };
       }
-      return ok({ status: "Approved" });
+      return ok(answer);
     });
     if (after) await after();
     return res;

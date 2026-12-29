@@ -64,9 +64,9 @@ const net = (d: Deps) => d.ssoFetch ?? pinnedFetch;
 export const idpOf = (c: SsoConnection) => { try { return new URL(c.issuer).host; } catch { return c.issuer.slice(0, 80); } };
 const PROTOCOL = { oidc: "OpenID Connect", saml: "SAML" } as const;
 const clientOf = (d: Deps, c: SsoConnection) => ({ issuer: c.issuer, clientId: c.clientId, clientSecret: unseal(d.secret, c.secret) });
-const system = (tenantId: string, ip: string): Actor => ({ id: "", name: "Single sign-on", role: "system", tenantId, ip });
+export const system = (tenantId: string, ip: string): Actor => ({ id: "", name: "Single sign-on", role: "system", tenantId, ip });
 /** The connection record; a removed connection (phase S6) is kept as `{ removed }` (the record stays for the audit trail) and reads as none. */
-const getConn = async (t: WsTx) => { const r = await t.get<SsoConnection & { removed?: number }>("sso-connection", KEY); return r && !r.data.removed ? r : null; };
+export const getConn = async (t: WsTx) => { const r = await t.get<SsoConnection & { removed?: number }>("sso-connection", KEY); return r && !r.data.removed ? r : null; };
 /** Writes the connection in its one record, over a removed one too. */
 const putConn = async (t: WsTx, next: SsoConnection) => { const raw = await t.get("sso-connection", KEY); if (raw) await t.update("sso-connection", KEY, next, raw.version); else await t.insert("sso-connection", KEY, next); };
 export async function connectionOf(d: Deps, tenantId: string, ip: string): Promise<SsoConnection | null> {

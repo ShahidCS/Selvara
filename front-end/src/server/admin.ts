@@ -17,6 +17,7 @@ import { applyGroup8, group8Check } from "./admin8";
 import { CLOSE_KIND, openClosure, pstoreOf as closurePstore } from "./closure";
 import { heldLabels } from "@/lib/retention";
 import { logSecurityEvent } from "./errors";
+import { breakGlassLeft } from "./sso/breakGlass";
 import { endUncoveredSessions, enforceBlock } from "./sso/enforce";
 import { flagGovernanceChange } from "./ws/audits";
 import { verifyAssertion } from "@/lib/webauthn";
@@ -293,6 +294,7 @@ export function adminRoutes(h: AdminHelpers): Record<string, H> {
       return err(409, `${OWNER_KEEPS_ADMIN} This request was closed.`);
     if (out !== "ok") return err(ASSIST_REFUSED[out].code, ASSIST_REFUSED[out].error);
     if (approve && row.kind === "team-setting" && row.detail.key === "sso.enforce" && row.detail.to !== "off") await endUncoveredSessions(d, row.tenantId, r.ip); // gap G2
+    if (approve && row.kind === "team-role") await breakGlassLeft(d, { tenantId: row.tenantId, id: "", ip: r.ip }, { name: String(row.detail.name ?? "A company admin") }, "is no longer a company admin");
     if (approve && row.kind === "team-setting") await flagGovernanceChange(d, row.tenantId, `${row.title} (decided by Selvara platform staff)`).catch(() => undefined); // gap G4
     await d.store.insertNotice({ id: h.randomId(9), userId: row.requestedBy, at: d.now(), text: `Selvara platform staff ${approve ? "approved" : "rejected"} your request: ${row.title}.` }).catch(() => undefined);
     return ok({ status: approve ? "Approved" : "Rejected" });

@@ -296,7 +296,7 @@ export const decideScimRequest = (id: string, decision: "approve" | "reject" | "
 export const requestScimToken = (label: string, days: number, ips: string[]) => post<{ id: string; pending: boolean }>("/ws/scim-tokens", { label, days, ips });
 export const revealScimToken = (id: string) => post<{ full?: string; label?: string; baseUrl?: string; expired?: boolean; message?: string }>(`/ws/scim-tokens/${encodeURIComponent(id)}/reveal`, {});
 export const revokeScimToken = (id: string) => post<ScimTokenView>(`/ws/scim-tokens/${encodeURIComponent(id)}/revoke`, {});
-export const decideScimHeld = (id: string, how: "apply" | "discard") => post<{ id: string; status: string }>(`/ws/scim-held/${encodeURIComponent(id)}/${how}`, {});
+export const decideScimHeld = (id: string, how: "apply" | "discard") => post<{ id: string; status: string; warning?: string }>(`/ws/scim-held/${encodeURIComponent(id)}/${how}`, {});
 /* SSO phase S5: groups and their role mapping (server/scimGroups.ts) */
 export interface ScimGroupView { id: string; displayName: string; members: number; role: string | null; duties: string[]; approvedBy: string | null; approvalId?: string; pendingRole?: string; pendingDuties?: string[] }
 export interface ScimGroupsView { entitled: boolean; canEdit: boolean; tier: string; roles: { id: string; label: string; reviewed: boolean }[]; duties: { id: string; label: string; help: string; reviewed: boolean }[]; groups: ScimGroupView[] }
@@ -365,7 +365,7 @@ export const changeRole = (memberId: string, role: string) => post<{ pending: bo
 export interface ApprovalItem { id: string; kind: string; title: string; requestedBy: string; status: "Pending" | "Approved" | "Rejected" | "Withdrawn" | "Expired"; createdAt: number; expiresAt: number; reason: string | null; votes: { by: string; at: number; reason: string }[]; mine: boolean; /** Why you cannot decide it (null: you may). */ block: string | null;
   /** Selvara platform staff decide it: the company had no second admin who could (migration 0034). */ assisted?: boolean; /** BP-010: a request to close a company: its active legal holds, which refuse the approval. */ holds?: string[] }
 export const listApprovals = () => apiFetch<ApprovalItem[]>("/team/approvals");
-export const decideRequest = (id: string, decision: "approve" | "reject" | "withdraw", reason = "") => post<{ status: string }>(`/team/approvals/${encodeURIComponent(id)}/${decision}`, { reason });
+export const decideRequest = (id: string, decision: "approve" | "reject" | "withdraw", reason = "") => post<{ status: string; warning?: string }>(`/team/approvals/${encodeURIComponent(id)}/${decision}`, { reason });
 export interface InvitationItem { id: string; email: string; role: string; status: "Pending" | "Accepted" | "Revoked" | "Expired"; invitedBy: string; createdAt: number; expiresAt: number; linkAt?: number; approvalId?: string }
 export const listInvitations = () => apiFetch<InvitationItem[]>("/team/invitations");
 /** The link comes back once (only its hash is stored). Admin and owner invitations come back `pending` until a second admin approves them. */
