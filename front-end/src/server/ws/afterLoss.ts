@@ -48,7 +48,7 @@ export async function afterLoss(d: Deps, a: Actor, m: { id?: string; name: strin
         for (const [id, p] of who.people) if (p.role === "admin" && id !== a.id) await t.notify(id, `${m.name} ${how}. ${text}`, "/ws/team/duties");
       }
       const mine = await approversGone(t, who, m.id ?? null);
-      if (mine.length) said.push(`You asked them to decide ${mine.map((x) => `"${x.slice(0, 80)}"`).join(", ")}. Name someone else: withdraw the request and ask again, or change the approver on the policy's page.`);
+      if (mine.length) said.push(`They were asked to decide ${mine.slice(0, 5).map((x) => `"${x.slice(0, 80)}"`).join(", ")}${mine.length > 5 ? ` and ${mine.length - 5} more` : ""}. Name someone else: withdraw the request and ask again, or change the approver on the policy's page.`);
       return said;
     }));
   } catch (e) { logFailure("requests after a change of access", e); }

@@ -40,7 +40,14 @@ describe("a request that names an approver who can no longer decide it", () => {
     expect(x.told(sam.id, /^Reminder/)).toHaveLength(0);
   });
   it("the person who made the change asked for it themselves: the answer says so, and no notice repeats it", async () => {
-    await reset(sam); expect((await suspend(casey)).warning).toContain('You asked them to decide "Reset MFA for Priya Nair"'); expect(x.told(sam.id, GONE)).toHaveLength(0);
+    await reset(sam); expect((await suspend(casey)).warning).toContain('They were asked to decide "Reset MFA for Priya Nair"'); expect(x.told(sam.id, GONE)).toHaveLength(0);
+  });
+  it("the person who made the change owns the policy that waits: the answer tells them, and whoever submitted it gets the notice", async () => {
+    const p = body<{ id: string }>(ok(await x.call("POST", "ws/policies", { name: "Synthetic access policy", body: "Access is given to people who need it, and it is reviewed every quarter by its owner.", cycle: 12 }, owen.cookie)));
+    ok(await x.call("POST", `ws/policies/${p.id}/submit`, { approverId: casey.id }, owen.cookie));
+    await x.d.ws.tx(x.system(x.NORTH), x.w.clock, async (t) => { const r = (await t.get<{ owner: string; ownerId: string }>("policy", p.id))!; await t.update("policy", p.id, { ...r.data, owner: "Sam Lee", ownerId: sam.id }, r.version); }); // the policy passed to them since
+    expect((await suspend(casey)).warning).toMatch(/They were asked to decide "Approve policy: Synthetic access policy .*change the approver on the policy's page/);
+    expect(x.told(sam.id, GONE)).toHaveLength(0); expect(x.told(owen.id, GONE)).toHaveLength(1);
   });
   it("another person's suspension tells nobody", async () => { await reset(jordan); expect((await suspend(owen)).warning).toBeUndefined(); expect(x.told(jordan.id, GONE)).toHaveLength(0); });
   it("a policy in review: its owner is told to name another approver, with the policy's page", async () => {

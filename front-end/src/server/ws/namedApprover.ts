@@ -53,22 +53,22 @@ export async function remindersFor(t: WsTx, who: Deciders, a: ApprovalRow): Prom
 }
 const KINDS = ["mfa-reset-member", RECOVERY_MEMBER, POLICY_APPROVE_KIND];
 /** Tells whoever has to name another approver, once per request and approver: the person who asked and, for a policy, its owner. Returns
- *  whether it was told now. */
+ *  whether the person acting is one of them now: they get no notice, so the answer to their change tells them. */
 export async function tellApproverGone(t: WsTx, a: ApprovalRow): Promise<boolean> {
   const named = namedIn(a); if (!(await once(t, `gone.${a.id}.${named}`))) return false;
   const name = String(a.payload.approver ?? "") || "The named approver"; const policy = a.kind === POLICY_APPROVE_KIND;
   const owner = policy ? (await t.get<{ ownerId?: string }>("policy", String(a.payload.policyId ?? a.subject ?? "")))?.data.ownerId : null;
   for (const id of new Set([owner, a.requestedBy])) if (id && id !== named) await tellAbout(t, id, a, policy ? reviewerGoneText(name, a.title) : approverGoneText(name, a.title));
-  return true;
+  return !!t.actor.id && [owner, a.requestedBy].includes(t.actor.id);
 }
 /** After somebody (`only`; null: the change does not say who) may have lost what let them decide: every open request that names them and that
  *  nobody can decide for them is told.
- *  Returns the titles of the ones the person acting asked for themselves (they are not told; the answer to their change says so). */
+ *  Returns the titles of the ones the person acting has to name another approver for (tellApproverGone). */
 export async function approversGone(t: WsTx, who: Deciders, only: string | null): Promise<string[]> {
   const mine: string[] = [];
   for (const a of await t.pendingApprovals(KINDS, false, 2000)) {
     if (!namedIn(a) || (only && namedIn(a) !== only) || !(await remindersFor(t, who, a)).gone) continue;
-    if ((await tellApproverGone(t, a)) && a.requestedBy === t.actor.id) mine.push(a.title);
+    if (await tellApproverGone(t, a)) mine.push(a.title);
   }
   return mine;
 }
