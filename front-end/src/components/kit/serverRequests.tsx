@@ -13,6 +13,7 @@ import { bumpData, useData } from "@/lib/store";
 import { ApiError } from "@/services/http";
 import type { ApprovalItem } from "@/services/team";
 import { ApproverReasons, ReasonGiven } from "./requestReasons";
+import { WhileClosing } from "@/components/kit/ClosingBanner";
 
 /** The server's own words for a refusal (it never sends internal details); anything else gets the fallback. */
 export const apiMessage = (e: unknown, fallback: string) => ((e instanceof ApiError && e.status > 0 && e.status < 500) || e instanceof SodError ? (e as Error).message : fallback);
@@ -46,13 +47,13 @@ export function RequestsTable({ id, load, decide, note, exportAs, withdrawLock }
     { key: "when", header: "Requested", nowrap: true, value: (a) => a.createdAt, render: (a) => <span className="num">{utcMin(a.createdAt)}</span> },
     { key: "dec", header: "Decided by", value: (a) => decidedBy(a), render: (a) => (a.votes.length && a.status !== "Rejected" ? <ApproverReasons votes={a.votes} label="" /> : decidedBy(a)) || <span style={{ color: "var(--muted)" }}>—</span> },
     { key: "reason", header: "Rejection reason", value: (a) => (a.status === "Approved" ? "" : a.reason ?? ""), emptyWhen: (a) => a.status === "Approved" || !a.reason, render: (a) => (a.status !== "Approved" && a.reason) || <span style={{ color: "var(--muted)" }}>—</span> },
-    { key: "act", header: "Actions", render: (a) => (a.status !== "Pending" ? null : a.mine ? (
+    { key: "act", header: "Actions", render: (a) => (a.status !== "Pending" ? null : <WhileClosing>{a.mine ? (
       <button className="btn btn-ghost sm" aria-label={`Withdraw: ${a.title}`} disabled={!!withdrawLock?.(a)} title={withdrawLock?.(a)} onClick={() => withdraw(a)}><Icon name="x" />Withdraw</button>
     ) : a.block ? <span className="field help" style={{ margin: 0 }}>{a.block}</span> : (
       <RowActions of={a.title} actions={[
         { label: "Approve", icon: "check", name: `Approve: ${a.title}`, run: () => open(a, "approve") },
         { label: "Reject", icon: "x", name: `Reject: ${a.title}`, run: () => open(a, "reject") },
-      ]} />)) },
+      ]} />)}</WhileClosing>) },
   ];
   if (err) return <p className="errmsg errmsg-inherit" role="alert"><Icon name="alert" /><span>{err}</span></p>;
   if (!rows) return <p style={{ color: "var(--muted)" }}>Loading requests…</p>;

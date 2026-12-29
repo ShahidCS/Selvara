@@ -313,6 +313,7 @@ Every entry is written to the company's (or, in the Admin Console, the platform'
 | Record reassigned | Not applicable: Team records have no owner to reassign; an invitation keeps its inviter and a request its requester. |
 | Plan limit reached | With every seat of the plan taken, an invitation, a request to join, a role change into an internal role and provisioning are refused until a seat is free or the plan changes (SOD_MATRIX section 39; no limit without a billing account). At most 20 email domains; one pending invitation per email; one open request per member or record kind. |
 | File upload rejected | No uploads in this module. |
+| The company is closing (its 30-day export window) | Team & Rules can be read and exported. Every button the server would refuse is off, with the banner's reason; placing a legal hold (Retention) and deciding a flagged export (Export permissions) stay available. |
 
 ## Questions this module must answer
 

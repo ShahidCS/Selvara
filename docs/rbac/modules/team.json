@@ -489,6 +489,10 @@
     {
       "case": "File upload rejected",
       "behaviour": "No uploads in this module."
+    },
+    {
+      "case": "The company is closing (its 30-day export window)",
+      "behaviour": "Team & Rules can be read and exported. Every button the server would refuse is off, with the banner's reason; placing a legal hold (Retention) and deciding a flagged export (Export permissions) stay available."
     }
   ],
   "specific": [

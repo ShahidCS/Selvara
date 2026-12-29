@@ -3,6 +3,7 @@
    change. This banner tells them so, with the end of the window the server's session carries. Display only: the server is the control. Status is never colour alone: an icon and the word "Closing". */
 import { Chip } from "@/components/ui";
 import { utcWhen } from "@/lib/format";
+import { useApp } from "@/lib/store";
 
 /** The roles a closing company's session can have (closing_company_access, migration 0022). */
 export const CLOSING_ROLES = ["admin", "owner"];
@@ -18,4 +19,12 @@ export function ClosingBanner({ exportUntil, role }: { exportUntil: number; role
       <span>{closingText(exportUntil)}{role === "admin" ? ` ${CLOSING_HOLD_TEXT}` : ""}</span>
     </div>
   );
+}
+
+/** Why a change is off now: the company is closing (the banner's own words), or null. */
+export const useClosingWhy = (): string | null => { const until = useApp((s) => s.closing?.exportUntil); return until ? closingText(until) : null; };
+/** Buttons and forms the server refuses while the company is closing (server/closure.ts closingMay): shown, off, with the reason. */
+export function WhileClosing({ children }: { children: React.ReactNode }) {
+  const why = useClosingWhy();
+  return why ? <fieldset disabled aria-label={why} title={why} style={{ display: "contents" }}>{children}</fieldset> : <>{children}</>;
 }

@@ -5,6 +5,7 @@ import { apiMessage, utcMin } from "@/components/kit/serverRequests";
 import { REASON_MIN, SUPPORT_GRANT_HOURS } from "@/lib/rules";
 import { bumpData, useData } from "@/lib/store";
 import * as svc from "@/services/support";
+import { WhileClosing } from "@/components/kit/ClosingBanner";
 
 /* Support access, the company's side (slice 3b). Platform staff cannot see this company's workspace unless an admin here gives a support grant:
    read-only, a few hours at most, revocable at any time. Every support session, and everything it looked at, is listed here from the company's
@@ -35,7 +36,7 @@ export function ApiSupportAccess() {
     { key: "when", header: "Given", value: (g) => g.createdAt, render: (g) => <span className="num">{utcMin(g.createdAt)}</span> },
     { key: "exp", header: "Ends", value: (g) => g.revokedAt ?? g.expiresAt, render: (g) => <span className="num">{utcMin(g.revokedAt ?? g.expiresAt)}</span> },
     { key: "status", header: "Status", value: (g) => g.status, render: (g) => chip(g.status) },
-    { key: "act", header: "Actions", render: (g) => (g.status === "Live" ? <button className="btn btn-ghost sm" aria-label={`Revoke support access: ${g.reason}`} onClick={() => revoke(g)}><Icon name="x" />Revoke now</button> : null) },
+    { key: "act", header: "Actions", render: (g) => (g.status === "Live" ? <WhileClosing><button className="btn btn-ghost sm" aria-label={`Revoke support access: ${g.reason}`} onClick={() => revoke(g)}><Icon name="x" />Revoke now</button></WhileClosing> : null) },
   ];
   const logCols: DTColumn<svc.SupportLogLine>[] = [
     { key: "at", header: "When", value: (x) => x.at, locked: true, render: (x) => <span className="num">{utcMin(x.at)}</span> },
@@ -51,16 +52,16 @@ export function ApiSupportAccess() {
       {live ? (
         <div className="banner warn" role="status" style={{ marginBottom: 12, display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
           <Icon name="access" /><span style={{ flex: "1 1 260px" }}><b>Support access is on</b> until {utcMin(live.expiresAt)}, given by {live.grantedBy}.</span>
-          <button className="btn btn-secondary sm" onClick={() => revoke(live)}>Revoke now</button>
+          <WhileClosing><button className="btn btn-secondary sm" onClick={() => revoke(live)}>Revoke now</button></WhileClosing>
         </div>
       ) : (
-        <form onSubmit={give} noValidate className="fields-cap" style={{ marginBottom: 12 }}>
+        <WhileClosing><form onSubmit={give} noValidate className="fields-cap" style={{ marginBottom: 12 }}>
           <div className="field"><label htmlFor="sg-reason">Why Selvara support needs access (at least {REASON_MIN} characters)</label>
             <textarea className="input" id="sg-reason" rows={2} maxLength={300} style={{ resize: "vertical" }} value={reason} onChange={(e) => { setReason(e.target.value); setFerr(""); }} aria-invalid={!!ferr} aria-describedby="sg-err" /></div>
           <div className="field"><Segmented<string> label="For" value={hours} onChange={setHours} options={SUPPORT_GRANT_HOURS.map((h) => ({ value: String(h), label: `${h} hour${h === 1 ? "" : "s"}` }))} /></div>
           <p className="field help errmsg" id="sg-err" role="alert" style={{ display: ferr ? "flex" : "none" }}><Icon name="alert" /><span>{ferr}</span></p>
           <button type="submit" className="btn btn-primary" disabled={busy}>Give support access</button>
-        </form>
+        </form></WhileClosing>
       )}
       <div className="sectitle">Grants</div>
       {data.grants.length ? <DataTable<svc.SupportGrant> id="team-support-grants" label="Support grants" rows={data.grants} rowKey={(g) => g.id} columns={cols} searchText={(g) => `${g.reason} ${g.grantedBy} ${g.status}`} />

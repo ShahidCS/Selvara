@@ -25,6 +25,7 @@ import { JoinRequests } from "./JoinRequests";
 import { Governance } from "./Governance";
 import { openResume, openSuspend } from "./suspend";
 import { Duties } from "./Duties";
+import { WhileClosing } from "@/components/kit/ClosingBanner";
 
 /* Team & Rules in production (NEXT_PUBLIC_API_MODE=http): only what the server holds for the session's company. Members and requests to join
    come from the server, which scopes them to the company and decides who may see them; the account lockout is the company's own setting. Role
@@ -53,7 +54,7 @@ export function ApiTeam() {
       <div className="card">
         <div className="c-head" style={{ padding: "0 8px" }}><div className="tabs" role="tablist" aria-label="Team and rules" data-tour="team-views">{VIEWS.map((x) => <button key={x[0]} className="tab" role="tab" data-tour={x[0] === "requests" ? "team-approvals" : TAB_TOUR[x[0]]} aria-selected={view === x[0]} onClick={() => setV(x[0])}>{x[1]}</button>)}</div></div>
         <div className={`c-body ${view === "members" ? "flush" : ""} scroll`} style={view === "members" ? { padding: 0 } : undefined} data-tour="team-body">
-          {view === "members" ? <Members /> : view === "invitations" ? <Invitations /> : view === "requests" ? <RequestsTable id="team-requests-api" load={svc.listApprovals} decide={svc.decideRequest} exportAs={exportReq} note="Granting or inviting an admin, owner or Billing admin, adding Compliance Lead, Risk Committee member or Internal Auditor, transferring the Company Owner role, and resuming a suspended person with privileged access, need a second admin. Nobody approves their own request or a request about themselves. With no second admin, Selvara platform staff decide people requests (they see the request only), except resuming someone: appoint another admin first. A request expires after 72 hours." /> : view === "signin" ? <SignIn /> : view === "sso" ? <><ApiSsoDomains /><ApiSsoConnection /></> : view === "scim" ? <ApiScimProvisioning /> : view === "retention" ? <ApiRetention /> : view === "uploads" ? <UploadLimit manage /> : view === "exports" ? <ExportPermissions manage /> : view === "vendors" ? <VendorRules manage /> : view === "policies" ? <PolicyWindow manage /> : view === "duties" ? <Duties /> : view === "governance" ? <GovernanceView /> : view === "timezone" ? <TimeZoneSetting manage /> : <ApiSupportAccess />}
+          {view === "members" ? <Members /> : view === "invitations" ? <Invitations /> : view === "requests" ? <RequestsTable id="team-requests-api" load={svc.listApprovals} decide={svc.decideRequest} exportAs={exportReq} note="Granting or inviting an admin, owner or Billing admin, adding Compliance Lead, Risk Committee member or Internal Auditor, transferring the Company Owner role, and resuming a suspended person with privileged access, need a second admin. Nobody approves their own request or a request about themselves. With no second admin, Selvara platform staff decide people requests (they see the request only), except resuming someone: appoint another admin first. A request expires after 72 hours." /> : view === "signin" ? <SignIn /> : view === "sso" ? <><ApiSsoDomains /><ApiSsoConnection /></> : view === "scim" ? <ApiScimProvisioning /> : view === "retention" ? <ApiRetention /> : view === "uploads" ? <WhileClosing><UploadLimit manage /></WhileClosing> : view === "exports" ? <ExportPermissions manage /> : view === "vendors" ? <WhileClosing><VendorRules manage /></WhileClosing> : view === "policies" ? <WhileClosing><PolicyWindow manage /></WhileClosing> : view === "duties" ? <WhileClosing><Duties /></WhileClosing> : view === "governance" ? <WhileClosing><GovernanceView /></WhileClosing> : view === "timezone" ? <WhileClosing><TimeZoneSetting manage /></WhileClosing> : <ApiSupportAccess />}
         </div>
       </div>
     </Page>
@@ -82,12 +83,12 @@ function Members() {
     { key: "status", header: "Status", value: (m) => m.status, render: (m) => (m.status === "Pending" ? <Chip cls="warn" icon="clock">Pending</Chip> : m.suspended ? <span title={`Since ${utc(m.suspended.at)}: ${m.suspended.reason}`}><StatusChip s="Suspended" /></span> : <StatusChip s={m.status} />) },
     { key: "since", header: "Since", value: (m) => m.since, render: (m) => <span className="num">{utc(m.since)}</span> },
     { key: "manager", header: "Manager", value: (m) => nameOf(m.manager), render: (m) => (m.manager ? nameOf(m.manager) : <span style={{ color: "var(--muted)" }}>None</span>) },
-    { key: "act", header: "Actions", render: (m) => (m.status === "Suspended" ? <RowActions of={m.name} actions={[{ label: "Resume", icon: "play", name: `Resume: ${m.name}`, run: () => openResume(L, { ...m, reason: m.suspended?.reason }) }]} /> : m.status !== "Active" ? null : (
+    { key: "act", header: "Actions", render: (m) => <WhileClosing>{m.status === "Suspended" ? <RowActions of={m.name} actions={[{ label: "Resume", icon: "play", name: `Resume: ${m.name}`, run: () => openResume(L, { ...m, reason: m.suspended?.reason }) }]} /> : m.status !== "Active" ? null : (
       <RowActions of={m.name} actions={[
         ...(!m.me ? [{ label: "Change role", icon: "edit" as const, name: `Change role: ${m.name}`, run: () => L.openModal("Change role", (close) => <RoleForm m={m} close={close} />) }] : []),
         ...(managerBlock(facts, m.id, null) ? [] : [{ label: "Set manager", icon: "users" as const, name: `Set manager: ${m.name}`, run: () => L.openModal("Set manager", (close) => <ManagerForm m={m} members={rows ?? []} close={close} />) }]),
         ...(!m.me ? [{ label: "Suspend", icon: "pause" as const, name: `Suspend: ${m.name}`, whyNot: m.designation === "owner" ? "The Company Owner cannot be suspended. Transfer the role first." : null, run: () => openSuspend(L, { ...m, lastOther: grantNeedsSecondAdmin(m.role) && !(rows ?? []).some((x) => x.role === "admin" && x.status === "Active" && !x.me && x.id !== m.id) }) }] : []),
-      ]} />)) },
+      ]} />)}</WhileClosing> },
   ];
   return (
     <>
@@ -118,10 +119,10 @@ function OwnerPanel({ members }: { members: svc.MemberRow[] }) {
       <p className="field help" style={{ margin: "0 0 8px" }}>The Company Owner is a Company Admin who appoints the deputy and hands the role over. If the owner leaves, the deputy takes over, otherwise the longest-serving admin.</p>
       {o.pending ? <p style={{ margin: "0 0 8px" }}><Chip cls="warn" icon="clock">Pending</Chip> Transfer to {o.pending.toName}, {o.pending.assisted ? "decided by Selvara platform staff" : "approved by another admin"} (Requests).</p> : null}
       {o.you === "owner" ? (
-        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+        <WhileClosing><div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
           <button className="btn btn-secondary sm" onClick={() => L.openModal("Deputy Company Owner", (close) => <DeputyForm o={o} admins={admins} close={close} />)}><Icon name="edit" />{o.deputy ? "Change deputy" : "Appoint deputy"}</button>
           <button className="btn btn-secondary sm" disabled={!!o.pending || admins.length < 2} title={admins.length < 2 ? "Make another member an admin first." : undefined} onClick={() => L.openModal("Transfer the Company Owner role", (close) => <TransferForm admins={admins.filter((m) => m.id !== o.owner)} close={close} />)}><Icon name="swap" />Transfer role</button>
-        </div>
+        </div></WhileClosing>
       ) : null}
     </section>
   );
@@ -264,19 +265,19 @@ function Invitations() {
     { key: "status", header: "Status", value: (i) => svc.invitationLabel(i), render: (i) => chip(svc.invitationLabel(i)) },
     { key: "by", header: "Invited by", value: (i) => i.invitedBy, render: (i) => i.invitedBy },
     { key: "exp", header: "Expires", value: (i) => i.expiresAt, render: (i) => <span className="num">{utcMin(i.expiresAt)}</span> },
-    { key: "act", header: "Actions", render: (i) => (i.status === "Pending" ? (
+    { key: "act", header: "Actions", render: (i) => (i.status === "Pending" ? (<WhileClosing>
       <RowActions of={i.email} actions={[
         { label: i.linkAt ? "Send again" : "Send invitation", icon: "refresh", name: `${i.linkAt ? "Send again" : "Send invitation"}: ${i.email}`, run: () => newLink(i) },
         { label: "Revoke", icon: "x", name: `Revoke: ${i.email}`, run: () => revoke(i) },
-      ]} />) : null) },
+      ]} /></WhileClosing>) : null) },
   ];
   return (
     <>
-      <form onSubmit={send} noValidate data-tour="team-invite" style={{ display: "grid", gridTemplateColumns: "minmax(0, 2fr) minmax(0, 1fr) auto", gap: 8, alignItems: "end", maxWidth: 720 }}>
+      <WhileClosing><form onSubmit={send} noValidate data-tour="team-invite" style={{ display: "grid", gridTemplateColumns: "minmax(0, 2fr) minmax(0, 1fr) auto", gap: 8, alignItems: "end", maxWidth: 720 }}>
         <div className="field" style={{ margin: 0 }}><label htmlFor="iv-email">Work email</label><input className="input" id="iv-email" type="email" autoComplete="off" maxLength={254} value={email} onChange={(e) => { setEmail(e.target.value); setFerr(""); }} aria-invalid={!!ferr} aria-describedby="iv-help iv-err" /></div>
         <div className="field" style={{ margin: 0 }}><label htmlFor="iv-role">Role</label><Select id="iv-role" value={role} onChange={(e) => setRole(e.target.value)}>{ASSIGNABLE_ROLES.map((r) => <option key={r} value={r}>{roleName(r)}</option>)}</Select></div>
         <button type="submit" className="btn btn-primary" disabled={busy}>Invite</button>
-      </form>
+      </form></WhileClosing>
       <p className="field help" id="iv-help">Selvara emails the person an invitation link. It works once, only for that email address, for 72 hours. {grantNeedsSecondAdmin(role) ? "Admin, owner and Billing admin invitations need a second admin's approval first; the invitation is emailed when they approve it." : ""}</p>
       <p className="field help errmsg" id="iv-err" role="alert" style={{ display: ferr ? "flex" : "none" }}><Icon name="alert" /><span>{ferr}</span></p>
       {err ? <p className="errmsg errmsg-inherit" role="alert"><Icon name="alert" /><span>{err}</span></p> : null}
@@ -308,14 +309,14 @@ function SignIn() {
     <>
       <div className="sectitle" style={{ marginTop: 0 }}>Account lockout</div>
       <p className="field help" style={{ margin: "0 0 8px" }}>How many failed sign-ins lock an account in this company, and for how long. Now: {ruleNote(cur)}. Choose PCI DSS v4 if you handle card data, or Custom to match your regulator or internal policy ({CUSTOM_BOUNDS.attempts[0]} to {CUSTOM_BOUNDS.attempts[1]} attempts, {CUSTOM_BOUNDS.minutes[0]} to {CUSTOM_BOUNDS.minutes[1]} minutes). A person who belongs to several companies gets the strictest of their companies&apos; settings; platform accounts always use Strict. Every change is audited.</p>
-      <Segmented<LockoutPreset> label="Account lockout" value={shown} onChange={pick} options={[...(Object.keys(LOCKOUT) as LockoutPreset[]).map((k) => ({ value: k, label: LOCKOUT[k as keyof typeof LOCKOUT].label })), { value: "custom" as LockoutPreset, label: "Custom" }]} />
+      <WhileClosing><Segmented<LockoutPreset> label="Account lockout" value={shown} onChange={pick} options={[...(Object.keys(LOCKOUT) as LockoutPreset[]).map((k) => ({ value: k, label: LOCKOUT[k as keyof typeof LOCKOUT].label })), { value: "custom" as LockoutPreset, label: "Custom" }]} />
       {shown === "custom" ? (
         <form onSubmit={saveCustom} noValidate style={{ display: "grid", gridTemplateColumns: "1fr 1fr auto", gap: 8, alignItems: "end", marginTop: 8, maxWidth: 520 }}>
           <div className="field" style={{ margin: 0 }}><label htmlFor="alk-att">Failed attempts</label><input className="input num" id="alk-att" type="number" min={CUSTOM_BOUNDS.attempts[0]} max={CUSTOM_BOUNDS.attempts[1]} value={att} onChange={(e) => setAtt(e.target.value)} aria-invalid={!!cerr} aria-describedby={cerr ? "alk-err" : undefined} /></div>
           <div className="field" style={{ margin: 0 }}><label htmlFor="alk-min">Lock for (minutes)</label><input className="input num" id="alk-min" type="number" min={CUSTOM_BOUNDS.minutes[0]} max={CUSTOM_BOUNDS.minutes[1]} value={mins} onChange={(e) => setMins(e.target.value)} aria-invalid={!!cerr} aria-describedby={cerr ? "alk-err" : undefined} /></div>
           <button type="submit" className="btn btn-secondary">Save</button>
         </form>
-      ) : null}
+      ) : null}</WhileClosing>
       <p className="field help errmsg" id="alk-err" role="alert" style={{ display: cerr ? "flex" : "none", marginTop: 6 }}><Icon name="alert" /><span>{cerr}</span></p>
       <ApiTrustedNetworks />
       <JoinDomains />
@@ -343,13 +344,13 @@ function JoinDomains() {
         {cur.length ? <>Only addresses at <strong>{cur.join(", ")}</strong> (and their subdomains) can ask to join. </> : <>Anyone with your company code can ask to join, from any email domain. </>}
         List your company&apos;s own email domains to accept requests only from them; invite anyone else (auditors, vendors, contractors) by email. A person at another domain is told by email to ask for an invitation, and your admins see nothing. Temporary (disposable) email addresses are always refused. Every change is audited.
       </p>
-      <form onSubmit={save} noValidate style={{ display: "grid", gap: 8, maxWidth: 520 }}>
+      <WhileClosing><form onSubmit={save} noValidate style={{ display: "grid", gap: 8, maxWidth: 520 }}>
         <div className="field" style={{ margin: 0 }}>
           <label htmlFor="jd-list">Email domains (one per line, empty for any)</label>
           <textarea className="input" id="jd-list" rows={3} maxLength={1200} placeholder="acme.example" value={text} onChange={(e) => setText(e.target.value)} aria-invalid={!!err} aria-describedby={err ? "jd-err" : undefined} />
         </div>
         <div><button type="submit" className="btn btn-secondary">Save domains</button></div>
-      </form>
+      </form></WhileClosing>
       <p className="field help errmsg" id="jd-err" role="alert" style={{ display: err ? "flex" : "none", marginTop: 6 }}><Icon name="alert" /><span>{err}</span></p>
     </>
   );

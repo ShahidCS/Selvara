@@ -8,6 +8,7 @@ import { stepUpChange, stepUpLabels } from "@/lib/exportDatasets";
 import { REASON_MIN } from "@/lib/rules";
 import { useApp, useData } from "@/lib/store";
 import * as svc from "@/services/exports";
+import { WhileClosing } from "@/components/kit/ClosingBanner";
 
 /* WS3 (owner decision D8): who may export each module's tables, in Team & Rules. A company admin always may. Removing a role applies at once
    (and is recorded); adding one waits for a second company admin's approval, never the requester's. Phase 3c-1 (owner decision D1 of phase 3):
@@ -29,7 +30,7 @@ export function ExportPermissions({ manage }: { manage: boolean }) {
       <DataTable<svc.ExportModuleRow> id="export-permissions" label="Export permissions" rows={cur.modules} rowKey={(m) => m.id} sizes={[25]} columns={[
         { key: "name", header: "Module", locked: true, grow: false, width: 240, value: (m) => m.label, render: (m) => <span className="strong">{m.label}</span> },
         { key: "roles", header: "May export", grow: true, value: (m) => rolesText(m.roles), sub: (m) => m.note ?? "", render: (m) => <>{rolesText(m.roles)}{pending.some((r) => r.module === m.id) ? <> <Chip cls="warn" icon="clock">Widening waits for approval</Chip></> : null}</> },
-        ...(manage ? [{ key: "act", header: "Actions", render: (m: svc.ExportModuleRow) => <IconAction icon="edit" label="Change" sm name={`Change who may export ${m.label}`} onClick={() => L.openModal(`Who may export ${m.label}`, (close) => <EditRoles m={m} close={close} />)} /> }] : []),
+        ...(manage ? [{ key: "act", header: "Actions", render: (m: svc.ExportModuleRow) => <WhileClosing><IconAction icon="edit" label="Change" sm name={`Change who may export ${m.label}`} onClick={() => L.openModal(`Who may export ${m.label}`, (close) => <EditRoles m={m} close={close} />)} /></WhileClosing> }] : []),
       ]} />
       <div className="sectitle" style={{ marginTop: 20 }}>Step-up before export</div>
       <p className="field help" style={{ margin: "0 0 12px" }}>These exports ask for a fresh code from the person&apos;s authenticator app or a passkey, every time. A report or document that holds the same data asks for it too. By default: personal data and the workspace&apos;s own configuration. Adding an export applies at once; taking one off needs a second company admin&apos;s approval.</p>
@@ -43,7 +44,7 @@ export function ExportPermissions({ manage }: { manage: boolean }) {
         ]} />
       {manage ? (
         <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", marginTop: 8 }}>
-          <button type="button" className="btn btn-secondary sm" onClick={() => L.openModal("Exports that need a step-up", (close) => <EditStepUp rows={cur.stepUp} close={close} />)}><Icon name="edit" />Change step-up list</button>
+          <WhileClosing><button type="button" className="btn btn-secondary sm" onClick={() => L.openModal("Exports that need a step-up", (close) => <EditStepUp rows={cur.stepUp} close={close} />)}><Icon name="edit" />Change step-up list</button></WhileClosing>
           {relaxWaiting ? <Chip cls="warn" icon="clock">Taking exports off waits for approval</Chip> : null}
         </div>
       ) : null}
@@ -55,13 +56,13 @@ export function ExportPermissions({ manage }: { manage: boolean }) {
             <li key={r.id} className="card" style={{ boxShadow: "none", padding: 10, display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
               <span style={{ flex: "1 1 260px" }}><strong>{r.title}</strong><span className="field help" style={{ display: "block", margin: 0 }}>Requested by {r.requestedBy} on {utcMin(r.createdAt)}</span></span>
               {r.status === "Pending" ? <Chip cls="warn" icon="clock">Pending</Chip> : <StatusChip s={r.status} />}
-              {r.status === "Pending" && manage ? (r.mine
+              {r.status === "Pending" && manage ? <WhileClosing>{r.mine
                 ? <button type="button" className="btn btn-ghost sm" aria-label={`Withdraw: ${r.title}`} onClick={async () => { try { await svc.decideExportRequest(r.id, "withdraw"); L.toast("Request withdrawn"); } catch (e) { L.toast(apiMessage(e, "Could not withdraw the request"), false); } }}><Icon name="x" />Withdraw</button>
                 : r.block ? <span className="field help" style={{ margin: 0 }}>{r.block}</span>
                 : <span className="btngrp">
                     <button type="button" className="btn btn-secondary sm" aria-label={`Approve: ${r.title}`} onClick={() => L.openModal("Approve request", (close) => <Decide r={r} decision="approve" close={close} />)}><Icon name="check" />Approve</button>
                     <button type="button" className="btn btn-ghost sm" aria-label={`Reject: ${r.title}`} onClick={() => L.openModal("Reject request", (close) => <Decide r={r} decision="reject" close={close} />)}><Icon name="x" />Reject</button>
-                  </span>) : null}
+                  </span>}</WhileClosing> : null}
             </li>
           ))}
         </ul>
