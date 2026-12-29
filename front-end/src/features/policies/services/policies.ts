@@ -129,7 +129,7 @@ export function lapseEmergencies(): void {
     x.status = "Expired"; x.decidedAt = today();
     const what = unwind(p, x, "lapsed");
     p.changeLog.push({ at: today(), ver: x.ver, by: "Deadline passed", action: `Emergency exception ${x.id} expired`, reason: what });
-    wsLog("policy.exception.expired", `${p.id} v${x.ver} ${x.id}: ${what}`, "Policy");
+    wsLog("policy.exception.expired", `${p.id} v${x.ver} ${x.id}: ${what}`, "Policy", "System");
   }
 }
 
@@ -162,7 +162,7 @@ export function lapseReviews(): Map<string, number> {
     const hours = requestWindowH(a); const what = policyReviewExpiredText(w.approver ?? "", hours);
     w.status = "Draft"; w.approver = undefined; w.approverRole = undefined; delete w.requestId; syncTop(p);
     p.changeLog.push({ at: today(), ver: w.ver, by: "Deadline passed", action: "Review request expired", reason: what });
-    wsLog("policy.review.expired", `${p.id} v${w.ver} (${a.id}): ${what}`, "Policy");
+    wsLog("policy.review.expired", `${p.id} v${w.ver} (${a.id}): ${what}`, "Policy", "System");
     changed.set(p.id, hours);
   }
   return changed;

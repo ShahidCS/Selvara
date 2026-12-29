@@ -98,7 +98,7 @@ export function revealKey(id: string) {
     const k = API.keys.find((x) => x.id === id); const v = VAULT.get(id); if (!k || !v) throw new SodError("This key was already shown or is not available. Create a new key if it was lost.");
     if (!isSamePerson(v.by, getActor().name)) throw new SodError("Only the admin who requested this key can see it.");
     VAULT.delete(id);
-    if (v.until <= Date.now()) { k.status = "Revoked"; wsLog("api.key.expired_unrevealed", k.label, "System"); throw new SodError("The reveal window has expired and the key was revoked. Create a new key."); }
+    if (v.until <= Date.now()) { k.status = "Revoked"; wsLog("api.key.expired_unrevealed", k.label, "System", "System"); throw new SodError("The reveal window has expired and the key was revoked. Create a new key."); }
     wsLog("api.key.revealed", `${k.label} (shown once to ${v.by})`, "System");
     return { full: v.full, label: k.label, scope: k.scope };
   }, () => post<{ full: string; label: string; scope: string; expired?: boolean; message?: string }>(`/api-keys/${enc(id)}/reveal`, {}));

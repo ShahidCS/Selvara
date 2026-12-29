@@ -50,6 +50,7 @@ describe("demonstration: a second emergency change after a rejected one", () => 
   });
   it("lapses on its own", async () => {
     const id = await second("Repeat policy C"); findPolicy(id).exceptions[1].dueBy = "2000-01-03"; lapseEmergencies();
+    expect(WS_AUDIT.filter((e) => e.action === "policy.exception.expired").at(-1)!.actor).toBe("System");
     expect(states(id)).toEqual(["1.0:Published", "1.1:Superseded:rejected", "1.2:Superseded:lapsed"]);
   });
 });
