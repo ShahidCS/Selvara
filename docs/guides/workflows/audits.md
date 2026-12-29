@@ -356,7 +356,7 @@ Partly. Management answers information requests (stored response, answeredBy). F
 
 **How is remediation tracked?**
 
-Through the linked issue in Issues (owner, due date, tasks, root cause; closing a High/Critical issue needs a different verifier). The finding keeps the issue id but is never moved to Closed when the issue closes (no route sets Closed), so it keeps counting as an open finding (see gap).
+Through the linked issue in Issues (owner, due date, tasks, root cause; closing a High/Critical issue needs a different verifier). The finding keeps the issue id but is never moved to Closed when the issue closes (no route sets Closed), so it keeps counting as an open finding (see gap). An External Auditor reads the issue number as text, without a link, its status or its due date.
 
 **How is an engagement closed?**
 

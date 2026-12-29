@@ -526,7 +526,7 @@
     },
     {
       "q": "How is remediation tracked?",
-      "a": "Through the linked issue in Issues (owner, due date, tasks, root cause; closing a High/Critical issue needs a different verifier). The finding keeps the issue id but is never moved to Closed when the issue closes (no route sets Closed), so it keeps counting as an open finding (see gap)."
+      "a": "Through the linked issue in Issues (owner, due date, tasks, root cause; closing a High/Critical issue needs a different verifier). The finding keeps the issue id but is never moved to Closed when the issue closes (no route sets Closed), so it keeps counting as an open finding (see gap). An External Auditor reads the issue number as text, without a link, its status or its due date."
     },
     {
       "q": "How is an engagement closed?",
@@ -1015,8 +1015,8 @@
           "what": "a shared snapshot: Company Admin only among management (GAP-022)"
         },
         {
-          "file": "front-end/src/features/audits/AuditDetail.tsx",
-          "find": "{...dis(svc.whyCannotReadSnapshot())}",
+          "file": "front-end/src/features/audits/SnapshotDownload.tsx",
+          "find": "const why = svc.whyCannotReadSnapshot();",
           "what": "Download disabled with the reason for anyone else"
         },
         {

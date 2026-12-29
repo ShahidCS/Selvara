@@ -14,7 +14,7 @@ Source: `Assurance-GRC-Portal.html` lines 2286-2368 (`REND.audits`, `auditDetail
 | Detail header (Back, name, sub, stage chip) | 2316 | AuditDetail | done | |
 | Unknown id -> not found | 2312 | `AuditNotFound` | done | same copy as source `renderNotFound` ("Page not found") |
 | Tabs Overview / Requests (PBC) / Control testing / Findings (+count tag); tab persisted (`AUDT`) | 2317-2319 | AuditDetail, `useModState("audits.tab")` | done | |
-| Page actions: Generate report; "Move to <next stage>", or "Complete engagement" at the last stage (hidden when Complete) | 2321 | AuditDetail | done | the button names the next stage (A6, UI review v0.4) |
+| Page actions: Generate report; "Move to <next stage>", or "Complete engagement" at the last stage, which reads "Complete & end auditor access" and opens that dialog while auditor access is live (hidden when Complete) | 2321 | AuditDetail | done | the button names the next stage (A6, UI review v0.4) |
 | Overview KPIs, meta grid | 2324-2331 | AuditDetail | done | |
 | Auditor access & populations panel + chips | 2332-2337 | AuditDetail | done | |
 | Manage buttons gated by `auditCanManage` (not auditor AND super/admin/owner/analyst); read-only note otherwise | 2290, 2335-2337 | `auditCanManage`, AuditDetail | done | handlers re-check the gate (extra defence, same visible behaviour) |

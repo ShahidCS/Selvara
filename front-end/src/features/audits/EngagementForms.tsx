@@ -108,6 +108,22 @@ function DrawForm({ L, a, close }: { L: LayerApi; a: any; close: () => void }) {
 }
 export const openDrawSample = (L: LayerApi, a: any) => L.openModal("Draw a sample for a control test", (close) => <DrawForm L={L} a={a} close={close} />);
 
+/** What is kept with a control test: its sampled items in full, the seed that picked them, who drew it and who recorded its result. */
+export function TestFacts({ t }: { t: any }) {
+  const who = (by?: string, at?: string) => [by, at].filter(Boolean).join(", ");
+  return (
+    <dl className="meta-grid lstart">
+      <dt>Control</dt><dd>{t.ctrl}</dd><dt>Sample</dt><dd>{t.sample} of {t.population}</dd>
+      <dt>Items</dt><dd className="num" style={{ overflowWrap: "anywhere" }}>{(t.picked ?? []).join(", ")}</dd>
+      <dt>Seed</dt><dd className="num" style={{ overflowWrap: "anywhere" }}>{t.seed}</dd>
+      {who(t.by, t.at) ? <><dt>Sample drawn by</dt><dd>{who(t.by, t.at)}</dd></> : null}
+      <dt>Result</dt><dd><TestResultChip result={t.result} /></dd>
+      {t.result && who(t.resultBy, t.resultAt) ? <><dt>Result recorded by</dt><dd>{who(t.resultBy, t.resultAt)}</dd></> : null}
+    </dl>
+  );
+}
+export const openTestFacts = (L: LayerApi, t: any) => L.openModal(`Details of ${t.id}`, <TestFacts t={t} />);
+
 function ResultForm({ L, a, t, close }: { L: LayerApi; a: any; t: any; close: () => void }) {
   const [result, setResult] = useState<string>("Pass"); const [note, setNote] = useState(""); const [err, setErr] = useState(""); const [busy, setBusy] = useState(false);
   const save = async () => {
