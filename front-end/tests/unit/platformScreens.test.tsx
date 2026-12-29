@@ -65,7 +65,7 @@ describe("why a company under a legal hold cannot be closed", () => {
 describe("a help article's button", () => {
   const opens = (role: string) => HELP_ARTICLES.filter((a) => a.open && opensFor(role, a.open.href)).map((a) => a.open!.href);
   it("leads only to pages the role opens; the person's account and the Help centre are everybody's", () => {
-    expect([...new Set(opens("billing"))].sort()).toEqual(["/auth/delegation", "/auth/security", "/help/ask", "/ws/billingws", "/ws/work?tab=tasks"]);
+    expect([...new Set(opens("billing"))].sort()).toEqual(["/auth/delegation", "/auth/security", "/help/ask", "/ws/billingws", "/ws/work?tab=policies", "/ws/work?tab=tasks"]);
     expect(opens("admin")).toContain("/ws/overview"); for (const staff of ["super", "support"]) expect(opens(staff).filter((h) => h.startsWith("/ws/"))).toEqual([]);
   });
   it("the billing article and the invoice email name both roles that see invoices", () => {
