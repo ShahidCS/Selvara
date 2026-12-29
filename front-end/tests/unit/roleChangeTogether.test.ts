@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { runTick } from "@/server/scheduler";
 import type { Actionable } from "@/lib/actionable";
 import type { WsTx } from "@/server/ws/store";
-import { body, error, world, type Who, type World } from "./identityHarness";
+import { PW, body, error, world, type Who, type World } from "./identityHarness";
 
 /* One role change ends what the person held as a Company Admin, on one path (server/ws/afterLoss.ts): their API keys, the delegations from and
    to them, their place as a named approver and what they are told about Team & Rules. Everybody concerned is told each thing once, also when the
@@ -40,5 +40,17 @@ describe("an approved change from Company Admin to another role", () => {
     expect((await tasks(jordan)).filter((t) => /sky@northwind\.example/.test(t.title))).toHaveLength(1);
     x.w.clock += 74 * HOUR; await runTick(x.d); expect(x.log("approval.team-invite.expired")).toHaveLength(1); expect(x.told(casey.id, /so it expired/)).toEqual([]);
     expect((await tasks(jordan)).filter((t) => /sky@northwind\.example/.test(t.title))).toEqual([]);
+  });
+});
+
+describe("a role change that Selvara decides for a company with one admin, on the Regulated plan", () => {
+  it("tells that admin when nobody active holds a duty that alone decides any more", async () => {
+    for (const w of [casey, robin]) x.dir.memberships.find((m) => m.userId === w.id)!.status = "Suspended";
+    x.dir.govPlatform.set(x.NORTH, { tier: "regulated", locks: {} }); x.dir.memberships.find((m) => m.userId === ana.id)!.duties = ["compliance_lead"];
+    const ask = await x.call("POST", `team/members/${ana.id}/role`, { role: "admin" }, jordan.cookie); expect(body<{ assisted: boolean }>(ask).assisted, error(ask)).toBe(true); // an admin holds no Compliance Lead duty there
+    const sky = await x.staff("sky@selvara.example", "Sky Nolan", "super"); await x.call("POST", "admin/elevation", { reason: "Synthetic: decide a company request", ticket: "HD-1024", minutes: 30, password: PW }, sky.cookie);
+    const r = await x.call("POST", `admin/assisted-requests/${body<{ id: string }>(ask).id}/approve`, { reason: "Checked with the company" }, sky.cookie); expect(r.status, error(r)).toBe(200); expect(r.body).toEqual({ status: "Approved" });
+    expect(x.told(jordan.id, /Nobody active holds the Compliance Lead duty now/).map((n) => [n.text.slice(0, 34), n.link])).toEqual([["Ana Silva has another role now. No", "/ws/team/duties"]]);
+    expect(x.log("member.duty.none_left").map((e) => e.target)).toEqual(["Compliance Lead: Ana Silva has another role now; nobody active holds it"]);
   });
 });

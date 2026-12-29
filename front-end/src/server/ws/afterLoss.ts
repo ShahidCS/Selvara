@@ -29,6 +29,11 @@ export async function leadsHeld(d: Deps, tenantId: string, userId: string): Prom
   const f = await d.dir.dutyFacts(tenantId, userId); if (f?.tier !== "regulated") return [];
   const duties = dutiesOf(f.role, f.duties, "regulated").effective; return LEADS.filter((x) => holds(duties, x));
 }
+/** The same for the whole company: read before a change that does not say whose id it is about (a request platform staff decide). */
+export async function leadsInForce(d: Deps, tenantId: string): Promise<LeadDuty[]> {
+  if ((await d.dir.governanceOf(tenantId, "")).platform.tier !== "regulated") return [];
+  const people = [...decidersFrom(await d.dir.members(tenantId, "", "Active"), "regulated").people.values()]; return LEADS.filter((x) => people.some((p) => holds(p.duties, x)));
+}
 /** `m`: whose access changed (without an id: the change does not say; `admin` false: they were not a Company Admin); `how` ("was suspended")
  *  completes the sentence for the admins; `had`: leadsHeld before the change; `owner`: the Company Owner before it (adminsLeft.ts ownerNow).
  *  Returns the warning for the person who made the change, as a field of its answer. Each check stands alone: one that fails is logged. */

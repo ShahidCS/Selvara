@@ -20,7 +20,7 @@ import { CLOSE_KIND, openClosure, pstoreOf as closurePstore } from "./closure";
 import { heldLabels } from "@/lib/retention";
 import { logSecurityEvent } from "./errors";
 import { breakGlassAfterSave } from "./sso/breakGlass";
-import { afterLoss } from "./ws/afterLoss";
+import { afterLoss, leadsInForce } from "./ws/afterLoss";
 import { endUncoveredSessions, enforceBlock, outsideRefusal } from "./sso/enforce";
 import { settleRequirement } from "./sso/planPause";
 import { flagGovernanceChange } from "./ws/audits";
@@ -305,6 +305,7 @@ export function adminRoutes(h: AdminHelpers): Record<string, H> {
     if (approve && row.kind === "team-setting" && row.detail.key === "sso.enforce" && row.detail.to !== "off") { const b = await enforceBlock(d, row.tenantId, r.ip, row.detail.to, false); if (b) return err(409, b); }
     if (approve && row.kind === "team-invite") { const out = await outsideRefusal(d, row.tenantId, String(row.detail.email ?? "")); if (out) return err(409, out); }
     if (approve) { const full = await approvalSeatRefusal(d, row.tenantId, "", row.kind, row.detail); if (full) return err(409, full); } // the plan's seats, again
+    const had = approve && row.kind === "team-role" ? await leadsInForce(d, row.tenantId) : [];
     const out = await d.plat.assistDecide(c.p.id, id, approve, why, d.now(),
       h.entry(d, r, c.p, c.a, approve ? "platform.assist.approved" : "platform.assist.rejected", `${row.ref}: ${row.title} (${id}); reason: ${why}`));
     if (out === "conflict" && row.kind === "team-role" && !(await d.plat.assistRequests(c.p.id, d.now())).some((x) => x.id === id)) // 0050: closed with the refusal
@@ -313,7 +314,7 @@ export function adminRoutes(h: AdminHelpers): Record<string, H> {
     if (approve && row.kind === "team-setting" && row.detail.key === "sso.enforce") await settleRequirement(d, row.tenantId, r.ip); // a pause for the plan ends with what made it wait
     if (approve && row.kind === "team-setting" && row.detail.key === "sso.enforce" && row.detail.to !== "off") { await endUncoveredSessions(d, row.tenantId, r.ip); await breakGlassAfterSave(d, { tenantId: row.tenantId, id: "", ip: r.ip }); } // gap G2
     if (approve && row.kind === "team-role") {
-      await afterLoss(d, { id: "", name: "System", role: "system", tenantId: row.tenantId, ip: r.ip }, { name: String(row.detail.name ?? "A company admin") }, "is no longer a company admin");
+      await afterLoss(d, { id: "", name: "System", role: "system", tenantId: row.tenantId, ip: r.ip }, { name: String(row.detail.name ?? "A company admin") }, row.detail.from === "admin" ? "is no longer a company admin" : "has another role now", had);
     }
     if (approve && row.kind === "team-setting") await flagGovernanceChange(d, row.tenantId, `${row.title} (decided by Selvara platform staff)`).catch(() => undefined); // gap G4
     if (approve && row.kind === "team-owner") await adminsChanged(d, { tenantId: row.tenantId, id: "", ip: r.ip }, row.requestedBy);
