@@ -33,6 +33,9 @@ describe("keeping the current plan while a change is pending", () => {
     await decide(body<{ id: string }>(await ask("Professional")).id, "decline"); expect((await acc()).pendingPlan).toMatchObject({ plan: "Starter" });
     expect(x.told(blair.id, /^Selvara declined keeping the Professional plan\. The change to Starter still applies from the next billing period\./)).toHaveLength(1);
   });
+  it("declining another plan says that the pending change still applies", async () => {
+    await decide(body<{ id: string }>(await ask("Enterprise")).id, "decline"); expect(x.told(blair.id, /^Selvara declined the change to the Enterprise plan\. The change to Starter still applies from the next billing period\./)).toHaveLength(1);
+  });
   it("refuses the plan that is already coming", async () => {
     const r = await ask("Starter"); expect(r.status).toBe(400); expect(body<{ error: string }>(r).error).toBe("You change to that plan from your next period already.");
   });

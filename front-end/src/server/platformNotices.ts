@@ -28,7 +28,8 @@ export async function tellOnce(d: Deps, key: string): Promise<boolean> {
   if ((await d.store.hit(`${TOLD}-now`, key, 3600_000)) !== 1) return false;
   await d.store.kvSet(TOLD, key, 1, TOLD_MS); return true;
 }
-const quiet = async (what: string, f: () => Promise<void>) => { try { await f(); } catch (e) { logFailure(`platform notices (${what})`, e); } };
+/** What follows a change that has committed: a failure is logged and never fails the change. */
+export const quiet = async (what: string, f: () => Promise<void>) => { try { await f(); } catch (e) { logFailure(`platform notices (${what})`, e); } };
 
 /** A notice in the app and, with `mail`, an email to each of these people who still has an active account. */
 export async function tellPeople(d: Deps, ids: readonly string[], n: { text: string; link: string; tenantId?: string | null; mail?: Template; actor?: string; ip?: string }): Promise<void> {
@@ -109,7 +110,7 @@ export const tellPlanAnswer = (d: Deps, x: { id: string; tenantId: string; plan:
   if (!(await tellOnce(d, `${x.id}:answer`))) return;
   const people = (await d.dir.members(x.tenantId, "", "Active")).filter((m) => m.role === "admin" || m.role === "billing").map((m) => m.userId);
   const company = (await d.dir.joinPolicy(x.tenantId)).company; const plan = x.plan.slice(0, 40); const coming = x.coming?.slice(0, 40);
-  const answer = !x.keep ? (x.accepted ? `Selvara accepted the change to the ${plan} plan. It applies from the next billing period` : `Selvara declined the change to the ${plan} plan. Your plan stays as it is`)
+  const answer = !x.keep ? (x.accepted ? `Selvara accepted the change to the ${plan} plan. It applies from the next billing period` : `Selvara declined the change to the ${plan} plan. ${coming ? `The change to ${coming} still applies from the next billing period` : "Your plan stays as it is"}`)
     : x.accepted ? `Selvara accepted that you keep the ${plan} plan${coming ? `. The change to ${coming} is cancelled` : ""}` : `Selvara declined keeping the ${plan} plan${coming ? `. The change to ${coming} still applies from the next billing period` : ""}`;
   await tellPeople(d, people, { tenantId: x.tenantId, link: "/ws/billingws", actor: "Platform", ip,
     text: `${answer}${x.accepted && !x.keep ? ` (${x.from})` : ""}. Reason: ${x.reason.slice(0, 200)}`,

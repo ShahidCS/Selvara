@@ -8,7 +8,7 @@ import { apiMessage, RequestsTable, utcMin } from "@/components/kit/serverReques
 import { BILLING_CONTACT_HELP_ADMIN } from "@/lib/billingContact";
 import { useNameRecord } from "@/lib/recordName";
 import { useLayer } from "@/hooks/useLayer";
-import { invoiceText, minorMoney } from "@/lib/billingText";
+import { invoiceText, minorMoney, planDecisionText } from "@/lib/billingText";
 import { downloadText } from "@/lib/format";
 import { useGo } from "@/lib/route";
 import { safeFileName } from "@/lib/security";
@@ -61,7 +61,7 @@ export function ApiBilling({ param }: { param?: string | null }) {
         <KpiStrip label="Billing summary">
           <KpiTile label="Billing accounts" value={b.accounts.length} caption={`${b.companies.filter((c) => !c.hasAccount && c.status !== "Closed").length} companies without one`} />
           <KpiTile label="Open invoices" value={open.length} delta={pastDue ? { tone: "bad", text: `${pastDue} past due` } : { tone: "good", text: "None past due" }} caption="Still to be paid" />
-          <KpiTile label="Plan requests" value={b.planRequests.length} delta={b.planRequests.length ? { tone: "watch", text: "Waiting for you" } : { tone: "flat", text: "None" }} caption="From company admins" />
+          <KpiTile label="Plan requests" value={b.planRequests.length} delta={b.planRequests.length ? { tone: "watch", text: "Waiting for you" } : { tone: "flat", text: "None" }} caption="From Company Admins and Billing admins" />
           <KpiTile label="Card payments" value={b.payments ? (b.payments.mode === "live" ? "Live" : "Test mode") : "Off"} caption={b.payments ? "Through the payment provider" : "Bank transfer only"} />
         </KpiStrip>
       ) : null}
@@ -188,17 +188,18 @@ function Ledger({ b, rows }: { b: api.Billing; rows: api.Entry[] }) {
 
 function PlanRequests({ b, lock }: { b: api.Billing; lock?: string }) {
   const L = useLayer();
-  if (!b.planRequests.length) return <Empty icon="check" title="No plan requests">When a company admin asks for another plan, it appears here. Accepted changes apply from the company&apos;s next invoice.</Empty>;
+  if (!b.planRequests.length) return <Empty icon="check" title="No plan requests">When a Company Admin or Billing admin asks for another plan, or to keep the current one, it appears here. Accepted changes apply from the company&apos;s next invoice.</Empty>;
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
       {b.planRequests.map((r) => {
-        const acc = b.accounts.find((a) => a.tenantId === r.tenantId);
+        const acc = b.accounts.find((a) => a.tenantId === r.tenantId); const co = acc?.company ?? r.company ?? "the company"; const what = acc?.plan === r.plan ? `keeping ${r.plan}` : `plan change to ${r.plan}`;
+        const decide = (accept: boolean) => L.openModal(`${accept ? "Accept" : "Decline"} ${what}`, (close) => <><p style={{ margin: "0 0 10px" }}>For <strong>{co}</strong>.</p><PlanDecide id={r.id} accept={accept} text={planDecisionText(accept, r.plan, acc?.plan ?? "", acc?.pendingPlan?.plan ?? null)} close={close} /></>);
         return (
           <div key={r.id} className="listrow" style={{ display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap" }}>
             <div style={{ flex: "1 1 280px" }}><span className="strong">{acc?.company ?? r.company ?? "Company"}</span>: {acc?.plan === r.plan ? <>keep <b>{r.plan}</b>{acc.pendingPlan ? ` (cancels the change to ${acc.pendingPlan.plan})` : ""}</> : <>{acc?.plan ?? "?"} → <b>{r.plan}</b></>}<div style={{ fontSize: "var(--type-caption-size)", color: "var(--muted)" }}>Asked by {r.byName ?? "a company admin"}, {utcMin(r.at)}</div></div>
             <div className="btngrp">
-              <button className="btn btn-ghost sm" disabled={!!lock} title={lock} aria-label={`Accept plan change to ${r.plan} for ${acc?.company ?? ""}`} onClick={() => L.openModal(`Accept ${r.plan} for ${acc?.company ?? ""}`, (close) => <PlanDecide id={r.id} accept close={close} />)}><Icon name="check" />Accept</button>
-              <button className="btn btn-ghost sm" disabled={!!lock} title={lock} aria-label={`Decline plan change to ${r.plan} for ${acc?.company ?? ""}`} onClick={() => L.openModal(`Decline ${r.plan} for ${acc?.company ?? ""}`, (close) => <PlanDecide id={r.id} accept={false} close={close} />)}><Icon name="x" />Decline</button>
+              <button className="btn btn-ghost sm" disabled={!!lock} title={lock} aria-label={`Accept ${what} for ${co}`} onClick={() => decide(true)}><Icon name="check" />Accept</button>
+              <button className="btn btn-ghost sm" disabled={!!lock} title={lock} aria-label={`Decline ${what} for ${co}`} onClick={() => decide(false)}><Icon name="x" />Decline</button>
             </div>
           </div>
         );
@@ -250,15 +251,15 @@ function AddOnForm({ acc, id, name, on, price, close }: { acc: api.Account; id: 
   );
 }
 
-function PlanDecide({ id, accept, close }: { id: string; accept: boolean; close: () => void }) {
+function PlanDecide({ id, accept, text, close }: { id: string; accept: boolean; /** What the decision does (lib/billingText.ts). */ text: { intro: string; done: string }; close: () => void }) {
   const L = useLayer(); const [reason, setReason] = useState(""); const [err, setErr] = useState(""); const [busy, setBusy] = useState(false);
   const go = async () => {
     if (busy) return; setBusy(true);
-    try { await api.decidePlan(id, accept, reason); bumpData(); close(); L.toast(accept ? "Accepted: it applies from the next invoice" : "Declined"); } catch (x) { setErr(apiMessage(x, "Could not record the decision")); setBusy(false); }
+    try { await api.decidePlan(id, accept, reason); bumpData(); close(); L.toast(text.done); } catch (x) { setErr(apiMessage(x, "Could not record the decision")); setBusy(false); }
   };
   return (
     <>
-      <p style={{ marginTop: 0 }}>{accept ? "The new plan applies from the company's next billing period; nothing is charged pro rata." : "The company keeps its plan. Its admins see your reason."}</p>
+      <p style={{ marginTop: 0 }}>{text.intro}</p>
       <div className="field"><label htmlFor="pd-reason">Reason (at least 10 characters)</label><textarea className="input" id="pd-reason" data-focus rows={3} maxLength={300} value={reason} onChange={(e) => { setReason(e.target.value); setErr(""); }} aria-describedby="pd-err" /></div>
       <p className="field help errmsg" id="pd-err" role="alert" style={{ display: err ? "flex" : "none" }}><Icon name="alert" /><span>{err}</span></p>
       <LayerFoot><button className="btn btn-secondary" onClick={close}>Cancel</button><button className="btn btn-primary" disabled={busy} onClick={go}>{accept ? "Accept" : "Decline"}</button></LayerFoot>

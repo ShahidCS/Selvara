@@ -6,7 +6,7 @@ import { apiMessage } from "@/components/kit/serverRequests";
 import { BILLING_CONTACT_HELP } from "@/lib/billingContact";
 import { SEATS_CAPTION } from "@/lib/seats";
 import { useLayer } from "@/hooks/useLayer";
-import { invoiceText, minorMoney, planChoice, type InvoiceLike } from "@/lib/billingText";
+import { firstPlan, invoiceText, minorMoney, planChoice, type InvoiceLike } from "@/lib/billingText";
 import { downloadText } from "@/lib/format";
 import { safeFileName } from "@/lib/security";
 import { bumpData, useApp, useData } from "@/lib/store";
@@ -108,7 +108,7 @@ export function ApiBillingWs() {
 
 function PlanForm({ d, close }: { d: Data; close: () => void }) {
   const L = useLayer(); const cur = d.account!.plan; const coming = d.account!.pendingPlan; const choice = (name: string) => planChoice(name, cur, coming);
-  const [plan, setPlan] = useState(coming ? cur : d.plans.find((p) => !choice(p.name).why)?.name ?? cur); const [err, setErr] = useState(""); const [busy, setBusy] = useState(false);
+  const [plan, setPlan] = useState(() => firstPlan(d.plans.map((p) => p.name), cur, coming)); const [err, setErr] = useState(""); const [busy, setBusy] = useState(false);
   const go = async () => {
     if (busy) return; setBusy(true);
     try { await apiFetch("/ws/billing/plan-request", { method: "POST", body: JSON.stringify({ plan }) }); bumpData(); close(); L.toast(plan === cur ? `Sent to the Selvara team: you keep ${cur} once they accept it` : "Sent to the Selvara team: it applies from your next period once accepted"); }
@@ -116,7 +116,7 @@ function PlanForm({ d, close }: { d: Data; close: () => void }) {
   };
   return (
     <>
-      <p style={{ marginTop: 0 }}>A plan change applies from your next billing period, once the Selvara team accepts it. Nothing is charged pro rata.{coming ? <> You change to <strong>{coming}</strong> from your next period. To stay on {cur}, choose it: once accepted, that change is cancelled.</> : null}</p>
+      <p style={{ marginTop: 0 }}>A plan change applies from your next billing period, once the Selvara team accepts it. Nothing is charged pro rata.{coming ? <> You change to <strong>{coming}</strong> from your next period. {d.plans.some((p) => p.name === cur) ? `To stay on ${cur}, choose it: once accepted, that change is cancelled.` : `${cur} is not offered any more: contact the Selvara team to stay on it.`}</> : null}</p>
       <fieldset style={{ border: 0, padding: 0, margin: 0 }}><legend className="sectitle" style={{ marginTop: 0 }}>Plans</legend>
         {d.plans.map((p) => (
           <label key={p.name} className="listrow" style={{ display: "flex", gap: 10, alignItems: "center", cursor: "pointer", marginBottom: 6 }}>
@@ -128,7 +128,7 @@ function PlanForm({ d, close }: { d: Data; close: () => void }) {
       </fieldset>
       <p className="field help">Prices in US dollars before tax; your invoices are in your account&apos;s currency at the rate on their issue day.</p>
       <p className="field help errmsg" role="alert" style={{ display: err ? "flex" : "none" }}><Icon name="alert" /><span>{err}</span></p>
-      <LayerFoot><button className="btn btn-secondary" onClick={close}>Cancel</button><button className="btn btn-primary" disabled={busy || !!choice(plan).why} title={choice(plan).why} onClick={go}>{plan === cur && coming ? `Request to keep ${cur}` : "Request the change"}</button></LayerFoot>
+      <LayerFoot><button className="btn btn-secondary" onClick={close}>Cancel</button><button className="btn btn-primary" disabled={busy || !plan || !!choice(plan).why} title={choice(plan).why} onClick={go}>{plan === cur && coming ? `Request to keep ${cur}` : "Request the change"}</button></LayerFoot>
     </>
   );
 }
