@@ -238,6 +238,17 @@ describe("while an acceptance waits, what it rests on does not change", () => {
     expect(log("risk.acceptance.withdrawn")).toHaveLength(1); expect(log("approval.risk.acceptance.committee.withdrawn")).toHaveLength(1);
     expect((await call("POST", `ws/risks/${id}/scores`, { scores: { ri: 5 } }, p.ana.cookie)).status).toBe(200);
   });
+  it("only the person who recorded it withdraws it, whichever decision it waits for; the history and the log say so", async () => {
+    const p = await team(); const set = [await approvedRisk(p, 2, 4), await approvedRisk(p, 2, 3), await approvedRisk(p, 3, 4)] as const; await setting(p.jordan, "risk.fourEyesFrom", "medium");
+    for (const [id, by, kind] of [[set[0], p.jordan, "second"], [set[1], p.owen, "owner"], [set[2], p.jordan, "committee"]] as const) {
+      expect(body(await accept(by, id))).toMatchObject({ pending: true });
+      for (const other of [p.casey, p.taylor, p.ana]) expect((await call("POST", `ws/risks/${id}/board-evidence/withdraw`, {}, other.cookie)).status, kind).toBe(403);
+      expect((await call("POST", `ws/risks/${id}/board-evidence/withdraw`, {}, by.cookie)).status, kind).toBe(200);
+      const r = await riskOf(by, id); expect(r.pendingAcceptance).toBeUndefined(); expect(r.status).toBe("Open"); expect(JSON.stringify(r.history)).toContain("Acceptance withdrawn by recorder");
+      expect((await call("POST", `ws/risks/${id}/board-evidence/withdraw`, {}, by.cookie)).status, kind).toBe(400);
+    }
+    expect(log("risk.acceptance.withdrawn")).toHaveLength(3); for (const k of ["risk.acceptance.second", "risk.owner-acceptance", "risk.acceptance.committee"]) expect(log(`approval.${k}.withdrawn`), k).toHaveLength(1);
+  });
   it("ticking an action done does not make the person the last editor: the only person who may decide still may", async () => {
     const p = await team(); regulated(); duties(p.taylor, "risk_committee"); const id = await approvedRisk(p, 3, 4); expect((await accept(p.jordan, id)).status).toBe(200);
     const editor = (await riskOf(p.casey, id)).lastEditedBy;

@@ -4,6 +4,7 @@
 
    Run: TEST_DATABASE_URL=postgres://postgres:<password>@localhost:5432/selvara_test npm run test:db
    The URL must name a THROWAWAY database and a superuser: the tests drop and recreate its schemas. Never point it at Supabase. */
+import { sweepTeam } from "@/server/expiry";
 import { randomBytes, randomUUID } from "node:crypto";
 import { readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
@@ -2091,6 +2092,15 @@ describe.runIf(!!URL_)("tenant isolation in the database (row level security)", 
       expect(await pdir.sweepTeam(K, "", Date.now(), sys(K))).toMatchObject({ requests: 1, invitations: 0, ranOut: [{ id: late, requestedBy: mo }] }); expect(await st("approvals", late)).toBe("Expired");
       // a member of another company sweeping company K's rows changes nothing
       expect(await pdir.sweepTeam(K, alex, Date.now(), sys(K)).catch(() => ({ requests: 0, invitations: 0, ranOut: [] }))).toEqual({ requests: 0, invitations: 0, ranOut: [] });
+    });
+
+    it("the hourly job marks a company's Team requests without a person, and whoever asked is told once", async () => {
+      const t0 = Date.now() - 80 * 3600_000; const told: { userId: string; text: string; tenantId?: string | null }[] = [];
+      const id = await pdir.requestApproval(K, mo, { kind: "team-invite", title: "Invite uma@k.example.test as admin", subject: "uma@k.example.test", payload: { email: "uma@k.example.test", role: "admin" }, needs: 1, approverRoles: ["admin"], forbid: [], ttlMs: 72 * 3600_000 }, t0, sys(K)("approval.team-invite.requested", "uma"));
+      const d = { dir: pdir, now: () => Date.now(), store: { insertNotice: async (n: (typeof told)[number]) => { told.push(n); } } } as unknown as Parameters<typeof sweepTeam>[0];
+      expect(await sweepTeam(d, K, "")).toMatchObject({ requests: 1 }); await sweepTeam(d, K, "");
+      expect((await admin.query("select status from public.approvals where id = $1", [id])).rows[0].status).toBe("Expired");
+      expect(told).toEqual([expect.objectContaining({ userId: mo, tenantId: K, text: expect.stringContaining("Invite uma@k.example.test as admin") })]);
     });
 
     it("GAP-086 follow-up (0030): the daily job closes ran-out elevations of holders who never came back, by the database's clock, each with one entry", async () => {
