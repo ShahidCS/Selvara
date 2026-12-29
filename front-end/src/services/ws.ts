@@ -53,7 +53,7 @@ export interface WsAuditLog { firstBad: number | null; verifiedAt: string | null
   /** GAP-072: the company's RoPA activities by the reference activity each was adopted from (the log's suggested "RoPA activity" column) */ ropa?: { id: string; template: string | null; status: string }[] }
 /** A vendor portal contact as admins and owners see them: the vendors they answer for, whether an authenticator app is set up, a pending reset. */
 export interface WsPortalContact { email: string; vendors: string[]; mfa: boolean; resetPending: string | null }
-export const g4Meta = createStore<{ contacts: { id: string; name: string }[]; vendorQs: WsVendorQ[]; /** email is set up (the vendor portal can be used) */ mail?: boolean;
+export const g4Meta = createStore<{ contacts: { id: string; name: string }[]; vendorQs: WsVendorQ[]; /** email is set up (the vendor portal can be used) */ mail?: boolean; /** how many days a questionnaire link works (the company's setting) */ linkDays?: number;
   /** Vendor portal contacts (admins and owners). */ portalContacts?: WsPortalContact[];
   /** The anonymous public Trust Center page (group 8b), for admins and owners. */ trustPage?: { on: boolean; ref: string; since: string; by: string; pending: string | null; mail: boolean } | null;
   /** Phase 3c: the company's NDA in force and its versions, for admins and owners. */ trustNda?: { version: number; text: string; sha256: string; at: string; by: string; approvedBy?: string; /** BP-035: an approved version that starts later */ next?: { version: number; starts: string; again: boolean; approvedBy: string; sha256: string } | null; /** BP-035: the request waiting for a decision */ pending?: string | null; versions: { version: number; at: string; by: string; sha256: string }[] } | null;
@@ -113,7 +113,7 @@ const LOADERS: Record<string, (b: any, loaded?: Readonly<Record<string, boolean>
   reports(b) { DATA.reports = b.reports.map((x: any) => ({ ...x })); fill(SCHED_PACKS, b.schedules); fill(COMPANY_DOMAINS, b.domains ?? []); setApprovals("reports", b.approvals); },
   /** WS9: GET ws/data/actionable (see PATHS). */
   work(b) { wsMeta.set({ actionable: b }); },
-  vendors(b) { DATA.vendors = b.vendors; fill(VENDOR_REQS, b.requests); setApprovals("vendors", b.approvals); g4Meta.set({ contacts: b.contacts, vendorQs: b.questionnaires, mail: !!b.mail, portalContacts: b.portalContacts ?? [] }); setVendorRulesFromServer(b.settings); },
+  vendors(b) { DATA.vendors = b.vendors; fill(VENDOR_REQS, b.requests); setApprovals("vendors", b.approvals); g4Meta.set({ contacts: b.contacts, vendorQs: b.questionnaires, mail: !!b.mail, linkDays: b.linkDays, portalContacts: b.portalContacts ?? [] }); setVendorRulesFromServer(b.settings); },
   questionnaires(b) {
     DATA.questionnaires = b.questionnaires; fill(ANSWER_LIB, b.answers); fill(KB_DOCS, b.docs); setApprovals("questionnaires", b.approvals);
     g4Meta.set({ assigned: b.assigned }); if (b.filesConfigured) wsMeta.set({ filesConfigured: true, ...(b.uploadMax ? { uploadMax: b.uploadMax } : {}) });

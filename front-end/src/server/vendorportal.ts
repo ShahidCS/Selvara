@@ -50,6 +50,7 @@ import { scalarText } from "@/server/text";
 import { createHash, randomBytes } from "node:crypto";
 import { FULL_QUESTIONS, SHORT_QUESTIONS, type VendorPreset, type VendorQuestion } from "@/lib/vendorPolicy";
 import { QUESTION_ID } from "@/lib/vendorQuestions";
+import { isoDayOf } from "@/lib/rulesWs";
 import type { Req, Res } from "./core";
 import { mailConfigured, maskEmail, sendMail } from "./mail";
 import type { Deps } from "./types";
@@ -521,7 +522,7 @@ const addCollaborator = signedIn(async (d, r, v) => {
   });
   if (!out) return gone(d, r);
   await indexToken(d, token, v.tenantId, v.subject);
-  const sent = await sendMail(d, email, { t: "vendor-collaborator", company: out.q.customer, vendor: out.q.vendor, link: portalLink(d, token), due: out.q.portal!.due }, { tenantId: v.tenantId, actor: `Vendor contact ${maskEmail(v.email)}`, ip: r.ip });
+  const sent = await sendMail(d, email, { t: "vendor-collaborator", company: out.q.customer, vendor: out.q.vendor, link: portalLink(d, token), due: out.q.portal!.due, until: isoDayOf(out.q.portal!.expiresAt) }, { tenantId: v.tenantId, actor: `Vendor contact ${maskEmail(v.email)}`, ip: r.ip });
   return ok({ ...out.view, sent: sent.sent });
 });
 /** Phase 3c: the invited contact removes a colleague; their link and any open session stop at once. */
@@ -542,7 +543,11 @@ const removeCollaborator = signedIn(async (d, r, v) => {
 /** Sends (or sends again) the portal link by email. Returns whether it went out. */
 export async function mailPortal(d: Deps, r: Req, actor: Actor, q: PortalQuestionnaire, token: string, clarify = false) {
   await indexToken(d, token, actor.tenantId, q.id);
-  return sendMail(d, q.portal!.email, clarify ? { t: "vendor-clarify", company: q.customer, vendor: q.vendor, link: portalLink(d, token) } : { t: "vendor-invite", company: q.customer, vendor: q.vendor, link: portalLink(d, token), due: q.portal!.due }, { tenantId: actor.tenantId, actor: actor.name, ip: r.ip });
+  return sendMail(d, q.portal!.email, clarify ? { t: "vendor-clarify", company: q.customer, vendor: q.vendor, link: portalLink(d, token), until: isoDayOf(q.portal!.expiresAt) } : { t: "vendor-invite", company: q.customer, vendor: q.vendor, link: portalLink(d, token), due: q.portal!.due, until: isoDayOf(q.portal!.expiresAt) }, { tenantId: actor.tenantId, actor: actor.name, ip: r.ip });
+}
+/** Tells whoever could answer until now that the questionnaire is no longer theirs (cancelled, or given to another contact). */
+export async function mailClosed(d: Deps, r: Req, actor: Actor, q: PortalQuestionnaire, to: string[], how: "cancelled" | "contact") {
+  for (const email of to) await sendMail(d, email, { t: "vendor-closed", company: q.customer, vendor: q.vendor, how }, { tenantId: actor.tenantId, actor: actor.name, ip: r.ip });
 }
 
 export function vendorPortalRoutes(): Record<string, (d: Deps, r: Req) => Promise<Res>> {

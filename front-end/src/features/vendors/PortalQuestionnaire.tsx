@@ -3,7 +3,7 @@ import { Chip, Icon, StatusChip, Empty, SelectList } from "@/components/ui";
 import { LayerFoot } from "@/components/shell/LayerProvider";
 import { apiMessage } from "@/components/kit/serverRequests";
 import { useLayer } from "@/hooks/useLayer";
-import { PRESET_LABEL, SHORT_QUESTIONS, presetFor, presetText } from "@/lib/vendorPolicy";
+import { MAIL_FIRST, NO_OTHER_MEMBER, PRESET_LABEL, SHORT_QUESTIONS, answerDayChoices, answerDaysInput, presetFor, presetText } from "@/lib/vendorPolicy";
 import type { WsVendorQ } from "@/services/ws";
 import * as svc from "@/features/vendors/services/vendors";
 import { vFind } from "@/features/vendors/lib/vendors";
@@ -18,11 +18,12 @@ import { memberFile } from "@/services/files";
 const questionsOf = (q: WsVendorQ) => (q.portal?.questions?.length ? q.portal.questions : SHORT_QUESTIONS);
 const LABEL: Record<string, string> = { Y: "Yes", P: "Partially", N: "No", NA: "Not applicable" };
 
-/** "Send questionnaire": by email to the vendor portal (when email is set up), or to a member with the Vendor role. */
-export function SendQuestionnaire({ vendorId, mail, contacts, close }: { vendorId: string; mail: boolean; contacts: { id: string; name: string }[]; close: () => void }) {
+/** "Send questionnaire": by email to the vendor portal (when email is set up), or, where one still has the Vendor role, to a member. The answer
+ *  dates offered end with the link (`linkDays`, the company's setting), as the server's rule. */
+export function SendQuestionnaire({ vendorId, mail, linkDays, contacts, close }: { vendorId: string; mail: boolean; linkDays: number; contacts: { id: string; name: string }[]; close: () => void }) {
   const L = useLayer(); const [how, setHow] = useState<"email" | "member">(mail ? "email" : "member");
   const tier = String(vFind(vendorId)?.tier ?? ""); const preset = PRESET_LABEL[presetFor(tier)].toLowerCase();
-  const [email, setEmail] = useState(""); const [due, setDue] = useState("14"); const [contact, setContact] = useState(contacts[0]?.id ?? "");
+  const [email, setEmail] = useState(""); const usual = answerDaysInput("", linkDays); const [due, setDue] = useState(String("days" in usual ? usual.days : linkDays)); const [contact, setContact] = useState(contacts[0]?.id ?? "");
   const [err, setErr] = useState(""); const [busy, setBusy] = useState(false);
   const go = async () => {
     if (busy) return; setBusy(true); setErr("");
@@ -34,20 +35,21 @@ export function SendQuestionnaire({ vendorId, mail, contacts, close }: { vendorI
   return (
     <>
       <p className="field help" style={{ margin: "0 0 10px" }}>{tier ? `${tier} tier: ${presetText(tier)}.` : presetText(tier)} The questionnaire keeps these questions even if the tier changes later.</p>
-      <fieldset style={{ border: 0, padding: 0, margin: "0 0 10px" }}><legend className="sectitle" style={{ marginTop: 0 }}>Send to</legend>
+      {contacts.length ? <fieldset style={{ border: 0, padding: 0, margin: "0 0 10px" }}><legend className="sectitle" style={{ marginTop: 0 }}>Send to</legend>
         <label style={{ display: "flex", gap: 8, alignItems: "flex-start", marginBottom: 6 }}><input type="radio" name="sq-how" checked={how === "email"} disabled={!mail} onChange={() => setHow("email")} />
           <span>The vendor&apos;s contact by email<span className="field help" style={{ display: "block", margin: 0 }}>{mail ? `They answer the ${preset}, with evidence, in the vendor portal after confirming their address with a code.` : "Not available: email is not set up for this platform yet."}</span></span></label>
         <label style={{ display: "flex", gap: 8, alignItems: "flex-start" }}><input type="radio" name="sq-how" checked={how === "member"} onChange={() => setHow("member")} />
           <span>A member with the Vendor role<span className="field help" style={{ display: "block", margin: 0 }}>They answer the {preset} in their own Selvara workspace.</span></span></label>
-      </fieldset>
+      </fieldset> : mail ? <p className="field help" style={{ margin: "0 0 10px" }}>The vendor&apos;s contact gets a link by email. They answer in the vendor portal, with evidence, after confirming their address with a code.</p> : null}
       {how === "email" ? (
         <div style={{ display: "grid", gridTemplateColumns: "2fr 1fr", gap: 10 }}>
           <div className="field"><label htmlFor="sq-email">Contact&apos;s work email</label><input className="input" id="sq-email" data-focus type="email" maxLength={254} autoComplete="off" value={email} onChange={(e) => { setEmail(e.target.value); setErr(""); }} /></div>
-          <div className="field"><label htmlFor="sq-due">Due in</label><SelectList className="select" id="sq-due" value={due} onChange={(e) => setDue(e.target.value)}>{["7", "14", "21", "30", "45"].map((x) => <option key={x} value={x}>{x} days</option>)}</SelectList></div>
+          <div className="field"><label htmlFor="sq-due">Due in</label><SelectList className="select" id="sq-due" value={due} onChange={(e) => setDue(e.target.value)}>{answerDayChoices(linkDays).map((x) => <option key={x} value={String(x)}>{x} days</option>)}</SelectList>
+            <span className="field help">The link works for {linkDays} days.</span></div>
         </div>
       ) : contacts.length ? (
         <div className="field"><label htmlFor="sq-contact">Vendor contact</label><SelectList className="select" id="sq-contact" value={contact} onChange={(e) => setContact(e.target.value)}>{contacts.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</SelectList></div>
-      ) : <Empty compact icon="team" title="No member has the Vendor role">{mail ? "Send it to the contact's work email instead." : "Email is not set up for this platform yet. Ask the platform team to set it up, then send it by email."}</Empty>}
+      ) : <Empty compact icon="alert" title="Email is not set up yet">{MAIL_FIRST}</Empty>}
       <p className="field help errmsg" role="alert" style={{ display: err ? "flex" : "none" }}><Icon name="alert" /><span>{err}</span></p>
       <LayerFoot><button className="btn btn-secondary" onClick={close}>Cancel</button><button className="btn btn-primary" disabled={busy || (how === "member" && !contacts.length)} onClick={go}>Send</button></LayerFoot>
     </>
@@ -57,7 +59,7 @@ export function SendQuestionnaire({ vendorId, mail, contacts, close }: { vendorI
 /** GAP-047: another contact for a questionnaire still waiting for answers. By email: a new work address gets a new link and the earlier link
  *  stops working, and so does the access of the colleagues the earlier contact added; to a member: another member with the Vendor role. The way
  *  it was sent stays. */
-export function ChangeContact({ q, contacts, close }: { q: WsVendorQ; contacts: { id: string; name: string }[]; close: () => void }) {
+export function ChangeContact({ q, mail, contacts, close }: { q: WsVendorQ; mail: boolean; contacts: { id: string; name: string }[]; close: () => void }) {
   const L = useLayer(); const others = contacts.filter((c) => c.id !== q.contactId);
   const [email, setEmail] = useState(""); const [contact, setContact] = useState(others[0]?.id ?? ""); const [err, setErr] = useState(""); const [busy, setBusy] = useState(false);
   const go = async () => {
@@ -72,12 +74,12 @@ export function ChangeContact({ q, contacts, close }: { q: WsVendorQ; contacts: 
       <p style={{ margin: "0 0 10px" }}><strong>{q.id}</strong> for {q.vendor} is waiting for answers from {q.contact}.</p>
       {q.portal ? (
         <div className="field"><label htmlFor="cc-email">New contact&apos;s work email</label><input className="input" id="cc-email" data-focus type="email" maxLength={254} autoComplete="off" value={email} onChange={(e) => { setEmail(e.target.value); setErr(""); }} />
-          <span className="field help">They get a new link and confirm their address with a code. The earlier link stops working; the answers saved so far stay.</span>
+          <span className="field help">They get a new link and confirm their address with a code. The earlier link stops working, and the earlier contact is told by email, without the new contact&apos;s address. The answers saved so far stay.</span>
           <span className="field help">{q.portal.colleagues ? `${q.portal.colleagues === 1 ? "The colleague" : `The ${q.portal.colleagues} colleagues`} the earlier contact added ${q.portal.colleagues === 1 ? "loses" : "lose"} access too.` : "Any colleague the earlier contact added loses access too."} The new contact can add colleagues again.</span></div>
       ) : others.length ? (
         <div className="field"><label htmlFor="cc-contact">New contact</label><SelectList className="select" id="cc-contact" value={contact} onChange={(e) => setContact(e.target.value)}>{others.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</SelectList>
           <span className="field help">The earlier contact no longer sees the questionnaire.</span></div>
-      ) : <Empty compact icon="team" title="No other member has the Vendor role">Cancel this questionnaire, then send a new one to the new contact&apos;s work email.</Empty>}
+      ) : <Empty compact icon="team" title="No other member to choose">{NO_OTHER_MEMBER(mail)}</Empty>}
       <p className="field help errmsg" role="alert" style={{ display: err ? "flex" : "none" }}><Icon name="alert" /><span>{err}</span></p>
       <LayerFoot><button className="btn btn-secondary" onClick={close}>Cancel</button><button className="btn btn-primary" disabled={busy || (!q.portal && !others.length)} onClick={go}>Change contact</button></LayerFoot>
     </>

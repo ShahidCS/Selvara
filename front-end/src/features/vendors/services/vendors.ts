@@ -19,6 +19,7 @@ import { nowStamp } from "@/lib/format";
 import { clampText, isIsoDate } from "@/lib/security";
 import { VENDOR_REQS, VENDOR_REQS_DECIDED } from "@/lib/requests";
 import { requesterOf, vendorRequestDecided } from "@/lib/vendorRequests";
+import { findingNotice, reassessedNotice, tellsFinding, vendorManagersTold, vendorPath } from "@/lib/vendorNotices";
 import { FINDING_SEVS, REASSESS_OUTCOMES, VENDOR_TIERS, parseScore, personOnly, tierWindow, vFind, vInit } from "@/features/vendors/lib/vendors";
 import { PRESET_LABEL, approvalsNeeded, presetFor, presetQuestions, type VendorPreset, type VendorQuestion } from "@/lib/vendorPolicy";
 import { customText } from "@/lib/vendorQuestions";
@@ -49,6 +50,8 @@ const stillPending = (id?: string) => !!id && getApproval(id)?.status === "Pendi
 const approversOf = (a: Approval) => a.approvals.map((x) => x.by).join(", ");
 /** Who may never approve a decision about this vendor: the person who requested it or added it. */
 const ownersOf = (v: any) => [v.requestedBy, v.addedBy].filter(Boolean);
+/** Tells whoever manages the vendor (lib/vendorNotices.ts), as the server. */
+const tellManagers = (v: any, text: string) => tellDemo(vendorManagersTold(v.addedBy, [...eligibleApprovers(APPROVERS), getActor().name], getActor().name, isSamePerson), "vendors", vendorPath(String(v.id)), text);
 /** BP-027: nor the gate by whoever recorded an assessment of the vendor. */
 const gateForbid = (v: any): string[] => [...new Set<string>([...ownersOf(v), ...(v.reassessments ?? []).map((x: any) => x.recordedBy).filter(Boolean)])];
 /** Marks the gate Approved, and the vendor Active when nothing holds it in review (BP-026). The demonstration's questionnaires get no answers. */
@@ -252,7 +255,8 @@ export function addFinding(id: string, input: { title: string; sev: string }) {
     const v = vFind(id); if (!v) return NOT_FOUND;
     const t = clampText(input.title, 300); if (!t) return fail("Finding description is required.");
     let fid = ""; do { fid = "VF-" + Math.floor(100 + Math.random() * 900); } while (v.findings.some((f: any) => f.id === fid));
-    v.findings.push({ id: fid, title: t, sev: pickOf(input.sev, FINDING_SEVS, "Medium"), status: "Open" });
+    const sev = pickOf(input.sev, FINDING_SEVS, "Medium"); v.findings.push({ id: fid, title: t, sev, status: "Open" });
+    if (tellsFinding(sev)) tellManagers(v, findingNotice(getActor().name, String(v.name), sev, t));
     return { ok: true, title: t, name: v.name as string };
   }, () => post<Res<{ title: string; name: string }>>(`/vendors/${enc(id)}/findings`, input));
 }
@@ -294,6 +298,7 @@ export function reassess(id: string, input: { score: string; outcome: string; by
     if (ap?.status === "Pending") assertNotSelf(VENDOR_APPROVER_ASSESS, ap.requestedBy, ...ap.approvals.map((x) => x.by));
     v.score = sc; v.status = vendorStatusAfterAssessment(v, out); v.due = windowOf(v.tier);
     v.reassessments.push({ at: nowStamp().slice(0, 10), by: clampText(input.by, 80) || getMe().name, recordedBy: getActor().name, score: sc, outcome: out });
+    tellManagers(v, reassessedNotice(getActor().name, String(v.name), sc, out));
     // as the server: from now on they may not decide the open approval of this vendor's gate
     if (ap?.status === "Pending" && !ap.forbid.includes(getActor().name)) {
       ap.forbid.push(getActor().name); approvals.set((s) => ({ list: [...s.list] }));
