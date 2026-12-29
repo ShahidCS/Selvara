@@ -201,7 +201,7 @@ Where the inventory (`inventory/group6-ai-assistant-api.md`, sections 4 and 7) f
   - Delivery is https on port 443 only. Every resolved address must be public, and the connection is pinned to the checked address. Redirects are never followed, the timeout is 3 seconds, and network errors and 5xx responses get one retry. Every delivery is logged and failures are audited.
   - Events are raised from the company's audit entries after the change commits: `control.failed`, `audit.completed`, `risk.updated`, `evidence.updated`, `policy.published`, `access.revoked`, `issue.created`. A delivery carries the event, the action and the record ids, never the audit text.
   - A paused webhook delivers nothing, tests included. Deleting a pending webhook withdraws its approval.
-- **Custom tests.** A test reads the events pushed for its target: the newest event's status gives Pass, Fail or No data. "On push" tests run as events arrive; the others when due, the next time the page is opened.
+- **Custom tests.** A test reads the events pushed for its target: the newest pass or fail gives the result, which stays until a newer one arrives or it is 30 days old. "On push" tests run as events arrive; the others when due, the next time the page is opened.
 - **Open decisions for the owner.**
   - Owners cannot open the Assistant (`roles.json`). A service-account agent's raise or recertification needs two approvers besides the requester and creator, so a company needs at least three or four admins for it.
   - Agent schedules need a Vercel cron (`vercel.json`).

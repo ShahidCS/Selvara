@@ -292,6 +292,22 @@ describe("API keys, the company API and webhooks on the server", () => {
     expect(body<{ result: string }>(await call("POST", `ws/custom-tests/${id}/run`, {}, t.jordan.cookie)).result).toBe("No data"); // running it again does not make an old event count
     expect([scheduleLabel("On push"), scheduleLabel("Daily")]).toEqual(["On push", "Runs when an admin presses Run"]);
   });
+  it("keeps a custom test's recorded result until a newer pass or fail, or 30 days", async () => {
+    const t = await team(); const actor = { id: t.jordan.id, name: "Jordan Avery", role: "admin", tenantId: ACME, ip: "" };
+    const id = body<{ id: string }>(await call("POST", "ws/custom-tests", { name: "Database encrypted", target: "db-1", schedule: "On push" }, t.jordan.cookie)).id;
+    const put = (n: number, res: string, status: string) => d.ws.tx(actor, clock, (w) => w.insert("api-event", `EV-${n}`, { id: `EV-${n}`, ev: "resource.checked", res, status, detail: "", at: clock + n, source: "key Scanner" }));
+    const drop = (n: number) => d.ws.tx(actor, clock, async (w) => { const e = await w.get("api-event", `EV-${n}`); await w.remove("api-event", `EV-${n}`, e!.version); });
+    const run = async () => body<{ result: string; eventId?: string }>(await call("POST", `ws/custom-tests/${id}/run`, {}, t.jordan.cookie));
+    const shown = async () => (await apidata(t.jordan.cookie)).tests[0].result;
+    await put(901, "db-1", "fail"); expect(await run()).toMatchObject({ result: "Fail", eventId: "EV-901" });
+    await put(902, "db-1", "info"); expect(await run()).toMatchObject({ result: "Fail", eventId: "EV-901" }); // an information event gives no result
+    await drop(901); await drop(902); // both are among the older events, which are no longer kept
+    expect(await run()).toMatchObject({ result: "Fail", eventId: "EV-901" }); expect(await shown()).toBe("Fail");
+    expect(log("customtest.run").at(-1)?.target).toBe(`Database encrypted (${id}): Fail from EV-901`);
+    clock += 30 * 86400_000 + 3600_000; t.jordan.cookie = await signIn("jordan@acme.example");
+    expect(await shown()).toBe("No data"); expect((await run()).result).toBe("No data");
+    await put(903, "db-1", "ok"); expect(await run()).toMatchObject({ result: "Pass", eventId: "EV-903" });
+  });
   it("delivers signed events to approved webhooks only, with the secret shown once", async () => {
     const t = await team();
     expect((await call("POST", "ws/webhooks", { url: "http://hooks.example.com/x", events: ["issue.created"] }, t.jordan.cookie)).status).toBe(400);

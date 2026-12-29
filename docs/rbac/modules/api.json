@@ -83,7 +83,7 @@
     },
     {
       "name": "Custom test: Pending / Pass / Fail / No data",
-      "meaning": "Result of the newest event pushed for its target; No data when that event is more than 30 days old (BP-018)."
+      "meaning": "Result of the newest pass or fail pushed for its target. It stays until a newer pass or fail arrives; an information event changes nothing. No data when none arrived or when it is more than 30 days old (BP-018)."
     }
   ],
   "transitions": [

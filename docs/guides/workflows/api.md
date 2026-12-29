@@ -59,7 +59,7 @@ Company admins issue API keys for the company API (/api/v1: read the registers, 
 | Key: Active | Accepted by /api/v1 until it expires or is revoked, while its creator is still an active admin. |
 | Key: Revoked / Expired | Revoked by an admin (hash erased), past its expiry, or approved but not opened in time (expired unissued). |
 | Webhook: Pending approval / Active / Paused / Deleted | Delivers nothing until a second admin approves; a paused webhook delivers nothing, tests included; deletion is a soft delete. |
-| Custom test: Pending / Pass / Fail / No data | Result of the newest event pushed for its target; No data when that event is more than 30 days old (BP-018). |
+| Custom test: Pending / Pass / Fail / No data | Result of the newest pass or fail pushed for its target. It stays until a newer pass or fail arrives; an information event changes nothing. No data when none arrived or when it is more than 30 days old (BP-018). |
 
 ```mermaid
 stateDiagram-v2

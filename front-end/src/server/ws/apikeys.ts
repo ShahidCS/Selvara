@@ -7,12 +7,12 @@
      expires unissued (audited).
    - Webhooks are real (server/ws/webhooks.ts): signed, SSRF-safe deliveries of company events with a delivery log. A webhook needs a second
      admin's approval; its signing secret is shown once to the admin who asked for it. A paused webhook delivers nothing, tests included.
-   - Custom tests evaluate the events pushed for their target: the latest event's status gives Pass or Fail ("No data" when none arrived, or
-     when it is older than EVENT_MAX_AGE_DAYS). A test runs when an event for its target arrives; no job runs them. A test saved before with
+   - Custom tests evaluate the events pushed for their target: the latest pass or fail gives the result, which stays until a newer one arrives
+     ("No data" when none arrived, or when it is older than EVENT_MAX_AGE_DAYS); an event that only informs changes nothing. A test runs when an event for its target arrives; no job runs them. A test saved before with
      another schedule runs when an admin presses Run (BP-018, lib/customTests.ts).
    - Deleting a webhook or revoking a key withdraws its pending approval. Everything is in the company's audit log. */
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
-import { eventTooOld, ON_PUSH, SCHEDULE_REFUSED, TEST_SCHEDULES } from "@/lib/customTests";
+import { eventResult, eventTooOld, ON_PUSH, SCHEDULE_REFUSED, TEST_SCHEDULES } from "@/lib/customTests";
 import { recordTitleBlock } from "@/lib/rulesWs";
 import { isSafeWebhookUrl, logSafeUrl } from "@/lib/security";
 import { policyBaseStatus } from "@/lib/policyStatus";
@@ -57,11 +57,14 @@ async function pushEvent(t: WsTx, e: Omit<ApiEvent, "id" | "at">) {
   for (const rec of await t.list<CustomTest>("custom-test")) if (rec.data.schedule === ON_PUSH && rec.data.target === e.res) await evaluate(t, rec.id, rec.data, rec.version, true);
   return id;
 }
-/** A custom test's result: the status of the newest event pushed for its target, while that event is recent enough to count. */
+/** A custom test's result: the newest pass or fail pushed for its target, while that event is recent enough to count. The event may be among the
+ *  older ones, which are not kept (EVENT_CAP): then the recorded result stands, with the event and the time it came from. */
 async function evaluate(t: WsTx, id: string, x: CustomTest, version: number, system: boolean) {
-  const ev = (await t.list<ApiEvent>("api-event")).map((r) => r.data).filter((e) => e.res === x.target).sort((a, b) => b.at - a.at || seq(b.id) - seq(a.id))[0]; // newest; the same millisecond by sequence
-  x.result = !ev || eventTooOld(ev.at, t.now) ? "No data" : /^(pass|ok|success)$/i.test(ev.status) ? "Pass" : /^(fail|error|failed)$/i.test(ev.status) ? "Fail" : "No data"; x.eventId = ev?.id; x.eventAt = ev?.at; x.lastAt = t.now;
-  await t.update("custom-test", id, x, version); await t.audit("customtest.run", `${x.name} (${x.id}): ${x.result}${ev ? ` from ${ev.id}` : ""}`, "Control", system);
+  const ev = (await t.list<ApiEvent>("api-event")).map((r) => r.data).filter((e) => e.res === x.target && eventResult(e.status)).sort((a, b) => b.at - a.at || seq(b.id) - seq(a.id))[0]; // newest; the same millisecond by sequence
+  if (ev) { x.result = eventResult(ev.status)!; x.eventId = ev.id; x.eventAt = ev.at; }
+  if (x.result === "Pending" || eventTooOld(x.eventAt, t.now)) x.result = "No data";
+  x.lastAt = t.now;
+  await t.update("custom-test", id, x, version); await t.audit("customtest.run", `${x.name} (${x.id}): ${x.result}${x.eventId ? ` from ${x.eventId}` : ""}`, "Control", system);
   return x;
 }
 /** The result as it reads now: a Pass or Fail whose event has become too old (or can no longer be dated) reads "No data". */
