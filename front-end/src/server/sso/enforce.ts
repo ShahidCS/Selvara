@@ -124,7 +124,7 @@ export async function breakGlassUsed(d: Deps, tenantId: string, p: { id: string;
 export async function endUncoveredSessions(d: Deps, tenantId: string, ip: string, by = ""): Promise<number> {
   const now = d.now(); let n = 0; const people = new Map<string, string>();
   if ((await enforceOf(d, tenantId)) === "off") return 0;
-  for (const m of await d.dir.membersOutside(tenantId, [])) { // every active member: outside no domain at all, and never cut short as `members` is
+  for (const m of await d.dir.membersOutside(tenantId, [])) { // every active member: outside no domain at all
     const p = await d.store.profileByEmail(m.email); if (!p) continue;
     const req = await ssoRequirement(d, tenantId, { id: p.id, email: p.email }, ip); if (!req || req.breakGlass) continue;
     for (const s of await d.store.sessionsOf(p.id)) {
