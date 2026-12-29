@@ -114,7 +114,7 @@
     },
     {
       "event": "evidence.package.generated",
-      "when": "evidence package built (reasons of suspensions withheld)",
+      "when": "evidence package built (reasons of suspensions, and of ending an auditor's access, withheld)",
       "fields": "actor, time, package id, entries, SHA-256"
     },
     {

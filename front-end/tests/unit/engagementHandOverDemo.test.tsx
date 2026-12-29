@@ -32,6 +32,14 @@ describe("demonstration: a new lead auditor and earlier work", () => {
     await svc.revokeAuditorAccess("AUD-05", "The scope changed for this year"); await svc.grantAuditorAccess("AUD-05", "Morgan Blake", "", true);
     as("auditor"); expect(mine().irs).toHaveLength(1); expect(await svc.exportReport("AUD-05")).toContain("Rules of engagement");
   });
+  it("auditors read that somebody's access ended, never why; management reads the reason", async () => {
+    const texts = async () => [JSON.stringify((await activityOf("audit", "AUD-05")).entries), ...(appStore.get().role === "auditor" ? [JSON.stringify((await svc.readSharedLog("AUD-05")).entries)] : [])];
+    as("admin"); await svc.grantAuditorAccess("AUD-05"); await svc.assignAuditor("AUD-05", "Morgan Blake"); await svc.removeAssignedAuditor("AUD-05", "Morgan Blake", "The assignment was given to a colleague");
+    await svc.revokeAuditorAccess("AUD-05", "The testing firm changed its people"); await svc.grantAuditorAccess("AUD-05", "Morgan Blake"); const day = WS_AUDIT.at(-1)!.at.slice(0, 10); await svc.setLogShare("AUD-05", { from: day, to: day });
+    as("auditor"); const seen = await texts(); expect(seen).toHaveLength(2);
+    for (const t of seen) { expect(t).not.toMatch(/given to a colleague|changed its people/); expect(t).toMatch(/Morgan Blake removed by [^"]*; reason withheld"/); expect(t).toMatch(/the engagement stays at [^"]*; reason withheld"/); }
+    as("admin"); const [all] = await texts(); expect(all).toContain("given to a colleague"); expect(all).toContain("changed its people");
+  });
   it("the audit log is shared for one access only, and its end is recorded", async () => {
     as("admin"); await svc.grantAuditorAccess("AUD-01"); await svc.setLogShare("AUD-01", { from: "2026-10-01", to: "2026-10-31" }); await svc.revokeAuditorAccess("AUD-01", "The audit firm changed its people");
     // the dialog leaves out a period that was shared for an access that has ended, as the server's grant does

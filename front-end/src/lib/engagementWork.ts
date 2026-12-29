@@ -5,7 +5,10 @@
      management accepted is the company's record: every auditor of the engagement sees it. Management keeps seeing everything.
    - The grant stores which work was there and not handed over (`access.earlier`). Whoever did a piece of work still sees it. The same lead given
      access again sees what they saw before.
-   - Access granted before this rule stores nothing: the work of anybody but its lead and the auditors assigned with them is not handed over. */
+   - Access granted before this rule stores nothing: the work of anybody but its lead and the auditors assigned with them is not handed over.
+   Why management ended an auditor's access is for the company too: auditors read that it ended (withoutAccessReason). */
+
+import { withoutReason, withoutSuspensionReason } from "./suspension";
 
 export interface WorkIds { irs: string[]; findings: string[]; tests: string[]; /** the evidence the verdicts are about */ verdicts: string[] }
 /** `at`: when the access was granted (ms), so that the entries of verdicts given before it are left out too; 0 when nothing is held back.
@@ -61,6 +64,11 @@ export function auditorWork<I extends Item, F extends Item, T extends Item, V ex
       (x.target.match(/\b(?:IR|F|ET|T)-[A-Za-z0-9]+/g) ?? []).some((id) => hidden.has(id)) || (x.action === "audit.evidence.verdict" && (x.at ?? 0) < e.at && x.actor !== me),
   };
 }
+const ACCESS_ENDED = /^audit\.auditor\.(removed|access\.revoked)$/;
+/** An auditor is told that somebody's access to an engagement ended, not why: the reason management gave is for the company. */
+export const withoutAccessReason = <T extends { action: string; target: string }>(e: T): T => (ACCESS_ENDED.test(e.action) ? withoutReason(e) : e);
+/** An entry of the company's audit log as an external auditor reads it, in the shared log and in the evidence package made for one. */
+export const logEntryForAuditor = <T extends { action: string; target: string }>(e: T): T => withoutAccessReason(withoutSuspensionReason(e));
 export type HeldCounts = ReturnType<typeof auditorWork>["held"];
 /** "2 information requests with their answers, 1 finding drafted or declined": how the grant dialog and the grant's entry name the work. */
 export function workText(n: HeldCounts): string {

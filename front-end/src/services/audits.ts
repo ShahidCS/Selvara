@@ -15,13 +15,12 @@ import {
 import { erAuditorAsked } from "@/lib/evidenceRequests";
 import { auditorSees, auditorVersion, evidenceShareBlock } from "@/lib/evidenceVersions";
 import { WS_AUDIT } from "@/lib/audit";
-import { withoutSuspensionReason } from "@/lib/suspension";
 import { g4Meta, wsPost } from "./ws";
 import { controlsReleasedDemo } from "./evidenceBacking";
 import { demoPackCheck, demoPackDone } from "./exports";
 import { ENGAGEMENT_REPORT, packText } from "@/lib/reportPacks";
 import { engagementReport, reportLines } from "@/lib/engagementReport";
-import { auditorWork, earlierFor, logShareEndedWith, noEarlier, workText } from "@/lib/engagementWork";
+import { auditorWork, earlierFor, logEntryForAuditor, logShareEndedWith, noEarlier, workText } from "@/lib/engagementWork";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export const AUDIT_FWS = ["ISO 27001", "SOC 2", "GDPR", "PCI DSS", "NIST CSF", "-"];
@@ -557,7 +556,7 @@ export function readSharedLog(id: string, before: number | null = null): Promise
     const a = needSeen(id); guard(whyCannotReadSharedLog(a)); const p = logShareOf(a)!;
     const inPeriod = WS_AUDIT.filter((e) => { const day = e.at.slice(0, 10); return day >= p.from && day <= p.to && (before == null || e.seq < before); }).reverse();
     const read = inPeriod.slice(0, LOG_PAGE); const next = inPeriod.length > LOG_PAGE ? read[read.length - 1].seq : null;
-    const entries = read.filter((e) => !namesOtherEngagement(`${e.action} ${e.target}`, a.id) && !hiddenFromMe(a.id, e)).map(withoutSuspensionReason).map(({ seq, at, actor, action, target, cat, hash, prev }) => ({ seq, at, actor, action, target, cat, hash, prev }));
+    const entries = read.filter((e) => !namesOtherEngagement(`${e.action} ${e.target}`, a.id) && !hiddenFromMe(a.id, e)).map(logEntryForAuditor).map(({ seq, at, actor, action, target, cat, hash, prev }) => ({ seq, at, actor, action, target, cat, hash, prev }));
     wsLog("audit.log.read", `${a.id} ${a.name}: ${entries.length} entr${entries.length === 1 ? "y" : "ies"} of ${p.from} to ${p.to}${before ? ` before entry ${before}` : ""} by ${getActor().name}`, "Audit");
     return { period: { from: p.from, to: p.to }, entries, next };
   }, () => apiFetch<SharedLogPage>(`/ws/audits/${enc(id)}/log${before ? `/before/${before}` : ""}`));

@@ -394,7 +394,7 @@
     {
       "event": "audit.auditor.access.revoked",
       "when": "access revoked without completing the engagement (GAP-024)",
-      "fields": "actor, time, target with auditor, granted-until date, the stage it stays at, the assigned auditors whose access ended too and the reason, <IP>"
+      "fields": "actor, time, target with auditor, granted-until date, the stage it stays at, the assigned auditors whose access ended too and the reason (auditors read \"reason withheld\"), <IP>"
     },
     {
       "event": "audit.auditor.assigned",
@@ -404,7 +404,7 @@
     {
       "event": "audit.auditor.removed",
       "when": "management removes one assigned auditor",
-      "fields": "actor, time, target \"AUD-nn name: <auditor> removed by <manager>; the lead and the other assigned auditors keep their access; reason: <reason>\", category Audit, <IP>"
+      "fields": "actor, time, target \"AUD-nn name: <auditor> removed by <manager>; the lead and the other assigned auditors keep their access; reason: <reason>\" (auditors read \"reason withheld\"), category Audit, <IP>"
     },
     {
       "event": "audit.shared.added / audit.shared.removed",

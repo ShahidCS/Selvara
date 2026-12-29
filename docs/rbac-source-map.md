@@ -786,7 +786,7 @@ Workspace › Settings · `/ws/team`
 | Name the single sign-on break-glass admins * | [src/server/sso/connection.ts:395](../front-end/src/server/sso/connection.ts#L395) owner or delegate, at most two admins<br>[src/server/sso/enforce.ts:89](../front-end/src/server/sso/enforce.ts#L89) alert on use |
 | Remove the single sign-on connection * | [src/server/sso/connection.ts:414](../front-end/src/server/sso/connection.ts#L414) owner or delegate, only when off |
 | Set or clear a member's manager * | [src/server/core.ts:1393](../front-end/src/server/core.ts#L1393) company admins only (admin wrapper)<br>[src/lib/managers.ts:11](../front-end/src/lib/managers.ts#L11) oneself, inactive, outside roles and loops refused |
-| Suspend a member * | [src/server/ws/suspension.ts:30](../front-end/src/server/ws/suspension.ts#L30) company admins<br>[src/lib/suspension.ts:30](../front-end/src/lib/suspension.ts#L30) never the last admin |
+| Suspend a member * | [src/server/ws/suspension.ts:30](../front-end/src/server/ws/suspension.ts#L30) company admins<br>[src/lib/suspension.ts:32](../front-end/src/lib/suspension.ts#L32) never the last admin |
 | Resume a suspended member * | [src/server/ws/suspension.ts:43](../front-end/src/server/ws/suspension.ts#L43) company admins<br>[src/server/ws/suspension.ts:56](../front-end/src/server/ws/suspension.ts#L56) a second admin for a privileged person |
 
 ## Integrations

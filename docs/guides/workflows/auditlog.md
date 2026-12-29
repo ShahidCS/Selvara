@@ -132,7 +132,7 @@ Every entry is written to the company's (or, in the Admin Console, the platform'
 | auditlog.chain.verified | Verify chain | actor, time, target "intact, N entries" or "BROKEN at entry N", category System, &lt;IP&gt;; the result names a missing newest entry or head mismatch, and whether an exported head is still in the chain |
 | auditlog.checkpoint.verified | Check a signed checkpoint | actor, time, the checkpoint's day and key id, and the refusal reason or this company's result (entry number, intact or why not); never another company's line |
 | auditlog.exported | JSON or CSV export | actor, time, number of entries and format |
-| evidence.package.generated | evidence package built (reasons of suspensions withheld) | actor, time, package id, entries, SHA-256 |
+| evidence.package.generated | evidence package built (reasons of suspensions, and of ending an auditor's access, withheld) | actor, time, package id, entries, SHA-256 |
 | support.viewed | platform staff read the log in a support session | actor "&lt;name&gt; (Selvara platform)", actor id, time, target "audit", &lt;IP&gt; |
 | privacy.erasure.completed | a former member's entries were redacted | actor "Platform", pseudonym and number of records, no erased values |
 | audit.log.read | The engagement's External Auditor reads a page of the shared period (Audits) | actor, time, target "AUD-nn name: N entries of &lt;from&gt; to &lt;to&gt;[ before entry n] by &lt;auditor&gt;", category Audit, record the engagement |

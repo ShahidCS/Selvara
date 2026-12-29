@@ -54,7 +54,7 @@ import { ENGAGEMENT_TEST_RESULTS, EVIDENCE_VERDICTS, auditPeriodBlock, auditPeri
 import fwShort from "@/data/fwShort.json";
 import { ENGAGEMENT_REPORT, packText } from "@/lib/reportPacks";
 import { engagementReport, reportLines } from "@/lib/engagementReport";
-import { auditorWork, earlierFor, logShareEndedWith, workText, type Earlier } from "@/lib/engagementWork";
+import { auditorWork, earlierFor, logEntryForAuditor, logShareEndedWith, workText, type Earlier } from "@/lib/engagementWork";
 import type { Deps } from "../types";
 import { LIB_FRAMEWORKS } from "./catalogue";
 import { approvalsView, err, invalid, membersOf, missing, ok, refuse, str, txt, wsRoute, type Member, type WsHelpers } from "./common";
@@ -756,7 +756,7 @@ export function auditRoutes(h: WsHelpers) {
       const read = page.slice(0, LOG_PAGE); const next = page.length > LOG_PAGE ? read[read.length - 1].chainN : null;
       const work = workFor(a, c.actor.id); const rows = read.filter((e) => !namesOtherEngagement(`${e.action} ${e.target}`, a.id) && !work.hides(e, c.actor.name)); // nor another auditor's work that was not handed over
       await t.audit("audit.log.read", `${a.id} ${a.name}: ${rows.length} entr${rows.length === 1 ? "y" : "ies"} of ${p.from} to ${p.to}${before ? ` before entry ${before}` : ""} by ${c.actor.name}`, "Audit", false, { record: { kind: "audit", id: a.id } });
-      return ok({ period: { from: p.from, to: p.to }, entries: rows.map((e) => shape(withoutSuspensionReason(e), (id) => names.get(id) ?? "Former member")), next });
+      return ok({ period: { from: p.from, to: p.to }, entries: rows.map((e) => shape(logEntryForAuditor(e), (id) => names.get(id) ?? "Former member")), next });
     });
   });
 
@@ -842,7 +842,7 @@ export function auditRoutes(h: WsHelpers) {
   }, true);
   const pack = logRoute(async (_d, t) => {
     await exportLimit(t);
-    const rows = (await newest(t)).map((e) => shape(withoutSuspensionReason(e))).reverse();
+    const rows = (await newest(t)).map((e) => shape(logEntryForAuditor(e))).reverse(); // made to be handed to an auditor
     const body = JSON.stringify(rows); const sha = createHash("sha256").update(body).digest("hex");
     const id = `WEXP-${String(await t.next("audit-package", 0)).padStart(3, "0")}`; const at = new Date(t.now).toISOString();
     const chainHead = await t.auditHead(); // GAP-069

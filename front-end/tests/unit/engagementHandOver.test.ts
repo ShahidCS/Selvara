@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { engagement, type Who } from "./engagementFixture";
 import { acceptStored } from "./evidenceFixtures";
+import { mintStepUp } from "./confirmedHandle";
+import { STEP_UP_AUDITLOG } from "@/lib/exportDatasets";
 import { COOKIE, handle } from "@/server/core";
 import { logShareEndedWith } from "@/lib/engagementWork";
 
@@ -136,6 +138,24 @@ describe("the shared audit log", () => {
     const x = await worked(); await x.revoke(); await x.grant(x.kim); await share(x);
     const log = JSON.stringify((await x.co.get(x.kim, `audits/${x.aud}/log`)).entries); expect(log).toContain("audit.auditor.access.granted"); expect(log).toContain(x.accepted);
     for (const id of [x.ir, x.declined, x.drafted, x.test]) expect(log, id).not.toContain(`${id} `); expect(log).not.toContain("audit.evidence.verdict");
+  });
+});
+
+describe("why an auditor's access ended", () => {
+  const LEFT = "Asked for by the audit firm; reason: a note kept here"; const GONE = "The assignment was given to a colleague";
+  it("is the company's to read: auditors read that it ended, in Activity, in the shared log and in the evidence package", async () => {
+    const x = await engagement(); const { co, jordan, morgan, kim, lee, aud } = x; await x.grant(morgan);
+    for (const who of [kim, lee]) await co.post(jordan, `audits/${aud}/auditors`, { auditorId: who.id });
+    await co.post(jordan, `audits/${aud}/auditors/${lee.id}/remove`, { reason: GONE }); expect(await activity(x, kim)).toContain("keep their access; reason withheld");
+    await co.post(jordan, `audits/${aud}/auditor-access/revoke`, { reason: LEFT }); co.clock += 120_000; await x.grant(kim); await co.post(jordan, `audits/${aud}/auditors`, { auditorId: lee.id });
+    await co.post(jordan, `audits/${aud}/log-share`, { from: co.day(-1), to: co.day(0) });
+    const seenBy = async (who: Who) => [await activity(x, who), JSON.stringify((await co.get(who, `audits/${aud}/log`)).entries)];
+    for (const who of [kim, lee]) for (const text of await seenBy(who)) {
+      expect(text, who.name).not.toMatch(/Asked for by|a note kept|given to a colleague/); expect(text).toMatch(/Lee Ward removed by Jordan Avery; [^"]*; reason withheld"/); expect(text).toMatch(/the engagement stays at Fieldwork; assigned auditors' access ended too: Kim Park; reason withheld"/);
+    }
+    for (const who of [jordan, x.owen]) { const all = await activity(x, who); expect(all, who.name).toContain(LEFT); expect(all).toContain(GONE); }
+    expect(JSON.stringify(await co.get(jordan, "data/auditlog"))).toContain(LEFT); expect(co.log("audit.auditor.access.revoked")[0].target).toContain(LEFT);
+    const file = await co.post<{ content: string }>(jordan, "auditlog/packages", { stepUp: await mintStepUp(co.d, jordan.cookie, `export:${STEP_UP_AUDITLOG}`) }); expect(file.content).toContain("reason withheld"); expect(file.content).not.toMatch(/a note kept|given to a colleague/);
   });
 });
 
