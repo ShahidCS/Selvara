@@ -114,7 +114,7 @@ The company's policy register with a versioned lifecycle: the policy owner draft
 | Approved | Immutable, with an effective date (today to 90 days ahead); becomes 1.0 if it was 0.x; waits for publication. |
 | Published (policy shown as Approved) | The live version members acknowledge; next review = effective date + cycle. The policy is shown as Approved, Review due (the next review date within 30 days) or Overdue (past it); "Active" before owner decision F, read as Approved. |
 | Superseded | A previously published version, kept in the history. |
-| Emergency exception Pending / Approved / Rejected / Expired | Retrospective approval of an emergency publication, due within 5 business days (the request expires at the end of the due day). Rejected or Expired: the emergency version is withdrawn and never made live again; the latest earlier version that was properly approved is live again or, with none, the change returns to draft. An emergency version in force without an approval is settled by a Company Admin, and nothing is put back by itself (put the last approved version back in force, or start a normal approval of the text). |
+| Emergency exception Pending / Approved / Rejected / Expired | Retrospective approval of an emergency publication, due within 5 business days (the request expires at the end of the due day). Rejected or Expired: the emergency version is withdrawn and never made live again; the latest earlier version that was properly approved is live again or, with none, the change returns to draft. An emergency version in force without an approval is settled by a Company Admin, and nothing is put back by itself (put the last approved version back in force, or start a normal approval of the text). Once one is Rejected or Expired, another emergency publication of the policy waits until a version was approved the normal way and published (owner decision 2026-12-29). |
 
 ```mermaid
 stateDiagram-v2
@@ -142,7 +142,7 @@ stateDiagram-v2
     state "Published, with a new Draft of its text" as s20
     [*] --> s0 : Create (Company Admin or Owner (becomes the policy owner))
     s6 --> s7 : Edit (change reason of at least 10 characters) (the policy owner (admin or owner role))
-    s0 --> s1 : Submit for review, naming an approver, opens the version's… (the policy owner)
+    s0 --> s1 : Submit for review (written text needed, a link alone is not… (the policy owner)
     s8 --> s9 : Name the approver again, A's open request is closed as With… (the policy owner)
     s1 --> s0 : Request changes (approver or delegate) or withdraw (policy… (the named approver, a live delegate, or the policy owner)
     s1 --> s0 : Reject (WS6), reason of at least 15 characters, on the vers… (the named approver or a live delegate, not an author or edi…)
@@ -151,7 +151,8 @@ stateDiagram-v2
     s2 --> s6 : Publish (on or after the effective date), on the version se… (the named approver or a live delegate)
     s10 --> s11 : Change approver (reason of 10+ characters), the approval st… (a Company Admin who is not B, B is an admin or owner, not a…)
     s2 --> s1 : Approval invalidated (WS6), the text no longer matches the… (System (when publication is attempted))
-    s12 --> s6 : Emergency publish (justification of at least 20 characters)… (Company Admin)
+    s2 --> s0 : Approval withdrawn, the version has no written text, publis… (System (when publication is attempted))
+    s12 --> s6 : Emergency publish (justification of at least 20 characters,… (Company Admin)
     s13 --> s14 : Retrospective decision with a reason (a different Company Admin or Owner, not the publisher or an…)
     s13 --> s15 : No decision by the end of the 5th business day (System (checked whenever policies are read or changed))
     s16 --> s17 : Retrospective approval rejected or not given in time, the l… (the admin or owner who rejects it, or System)
@@ -163,7 +164,7 @@ stateDiagram-v2
 |---|---|---|---|
 | None | Draft | Create | Company Admin or Owner (becomes the policy owner) |
 | Published | Draft (new version) | Edit (change reason of at least 10 characters) | the policy owner (admin or owner role) |
-| Draft | In review | Submit for review, naming an approver; opens the version's one approval request (policy.approve) in the approvals queue, addressed to that approver, open for the company's policy approval window (24 hours by default; a Company Admin setting in Team & Rules › Policy approvals) | the policy owner |
+| Draft | In review | Submit for review (written text needed; a link alone is not enough), naming an approver; opens the version's one approval request (policy.approve) in the approvals queue, addressed to that approver, open for the company's policy approval window (24 hours by default; a Company Admin setting in Team & Rules › Policy approvals) | the policy owner |
 | In review (approver A) | In review (approver B) | Name the approver again: A's open request is closed as Withdrawn (superseded, with the reason) and a new one opens for B (owner decision 2026-12-06); naming the same person renews it | the policy owner |
 | In review | Draft | Request changes (approver or delegate) or withdraw (policy owner), reason of at least 10 characters; the open request is closed: Rejected ('Changes requested: &lt;reason&gt;') or Withdrawn with the owner's reason | the named approver, a live delegate, or the policy owner |
 | In review | Draft | Reject (WS6), reason of at least 15 characters, on the version served to them; the request is Rejected with the reason | the named approver or a live delegate, not an author or editor, never the owner |
@@ -172,7 +173,8 @@ stateDiagram-v2
 | Approved | Published | Publish (on or after the effective date), on the version served to them; the previous version becomes Superseded | the named approver or a live delegate |
 | Approved (approver A) | Approved (approver B) | Change approver (reason of 10+ characters); the approval stays as given | a Company Admin who is not B; B is an admin or owner, not an author or last editor, the owner or the submitter (GAP-020) |
 | Approved | In review | Approval invalidated (WS6): the text no longer matches the hash approved; publishing is refused and the approver is told; back in review it names no request and is decided on its record (the request it was approved through stays approved) | System (when publication is attempted) |
-| Draft / In review | Published | Emergency publish (justification of at least 20 characters); creates a pending exception; a version in review has its open approval request closed as Withdrawn (superseded by the emergency change) | Company Admin |
+| Approved | Draft | Approval withdrawn: the version has no written text; publishing is refused and the policy owner is told | System (when publication is attempted) |
+| Draft / In review | Published | Emergency publish (justification of at least 20 characters, written text; refused after a rejected or lapsed emergency change until a version was approved the normal way and published); creates a pending exception; a version in review has its open approval request closed as Withdrawn (superseded by the emergency change) | Company Admin |
 | Exception Pending | Exception Approved / Rejected | Retrospective decision with a reason | a different Company Admin or Owner, not the publisher or an author/editor |
 | Exception Pending | Exception Expired | No decision by the end of the 5th business day | System (checked whenever policies are read or changed) |
 | Published (emergency version) | Superseded (withdrawn), or Draft when it replaced nothing | Retrospective approval rejected or not given in time; the latest earlier approved version is Published again | the admin or owner who rejects it, or System |
@@ -234,6 +236,8 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 - Approved versions are locked; a published policy changes only through a new draft version that is reviewed again.
 - Ownership reassignment: company admin only, reason of at least 10 characters, never to themselves, never to the named approver of the version in review; an approved version that names the successor as its approver returns to draft. Offboarding moves the leaver's policies to the admin or owner chosen as successor, with the same return to draft.
 - Emergency change: one admin publishes immediately; retrospective approval by one different admin or owner (not the publisher, not an author or editor), also enforced by the database vote guard, within 5 business days, on the emergency version the server served to them (WS6). A rejection, or no decision by the deadline (the request expires then), takes the emergency version out of force. The exception and its version are tied by the exception's id, never by the version number; a version whose exception is unknown counts as not approved. An emergency version in force without an approval is settled by a Company Admin with a reason: putting the last approved version back needs no second person (its text was approved by one); a normal approval of the text follows every approver rule above, and its authors, its editors and the person who published the emergency change stay excluded, by delegation too.
+- Another emergency change (owner decision 2026-12-29): after one was rejected or ran out, the next is refused for every company admin until a version published after it was approved by its named approver and published. Putting the last approved version back, or the retrospective approval of another emergency change, does not lift this.
+- Written text (owner decision 2026-12-29): a version without written text is not submitted, approved or published, as an emergency change too; an attached or linked document alone is not enough. Drafts are saved without it.
 - Return to draft needs a reason and notifies the owner when the approver asked for changes.
 - WS6 read before deciding: an acknowledgement, a remark, a concern, and every decision (approve, reject, request changes, publish, save and decide later, and the retrospective approval or rejection of an emergency change, on its emergency version) name the content hash shown; the server refuses it unless it served that exact version (label and hash) to that person (deny by default). Staff never reject a published policy; they raise a concern. Who may decide is unchanged (owner decision D14): one named approver, a second person only on the emergency path.
 - Owner decision 2026-12-06 (item 7): the approval is a request in the approvals queue (kind policy.approve): requested by the person submitting the version or renaming its approver, forbidden to the policy owner, the submitter and every author or editor, one approval by an admin or owner, expiring after the company's policy approval window (24 hours by default; a Company Admin setting in Team & Rules › Policy approvals); a longer window only through a second, different Company Admin. Every decision on it runs the queue's checks (the shared approvalBlock rule; the database's vote guard on the approval) on top of every policy rule above and WS6, through the policy routes only (the generic approval routes do not decide it); one request is open per version. A named approver who lost the admin or owner role may still request changes (the queue's role check aside), never approve.
@@ -255,6 +259,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | Ownership reassigned | the new owner | in-app |
 | Version rejected (WS6) | the policy owner | in-app |
 | Approval invalidated because the text changed after it (WS6) | the named approver | in-app |
+| An approved version without written text returned to draft | the policy owner | in-app |
 | Remark added or concern raised, or the writer replied (WS6) | the policy owner | in-app |
 | The policy owner responded to a remark or concern (WS6) | its writer | in-app |
 | Remind outstanding (at most once per 24 hours per policy) | every active member who has not acknowledged the live version (all roles) | in-app |
@@ -276,7 +281,7 @@ Every entry is written to the company's (or, in the Admin Console, the platform'
 | policy.approved.restored / policy.approval.started | A Company Admin put the last approved version back in force, or started a normal approval, for an emergency change in force without an approval | actor, time, target with version, the emergency version and its exception, why it had no approval, the reason, the versions' statuses as changes, IP &lt;IP&gt; |
 | policy.owner.reassigned | Ownership reassigned | actor, time, target '&lt;id&gt;: &lt;from&gt; → &lt;to&gt;: &lt;reason&gt;', IP &lt;IP&gt; |
 | policy.control.mapped / policy.acceptance.reminded / policy.acknowledged | Control mapped, reminder sent, acknowledgement | actor, time, target with policy, version and count or person, IP &lt;IP&gt;; policy.acknowledged also the version and content hash as changes |
-| policy.viewed / policy.rejected / policy.decision.deferred / policy.approval.invalidated (WS6) | A version served for reading or for a decision (first time), a rejection, Save and decide later, an approval that no longer matches the text | actor, on-behalf-of delegator, time (server), record (the policy), version and content hash as changes; never the private draft remarks |
+| policy.viewed / policy.rejected / policy.decision.deferred / policy.approval.invalidated (WS6) | A version served for reading or for a decision (first time), a rejection, Save and decide later, an approval that no longer matches the text or whose version has no written text | actor, on-behalf-of delegator, time (server), record (the policy), version and content hash as changes; never the private draft remarks |
 | policy.remark.added / policy.concern.raised / policy.feedback.responded / policy.feedback.replied (WS6) | A remark or concern on a version, the owner's response, the writer's reply | actor, time (server), record (the policy), id and status as changes; the text is kept out of the audit log (shown only to the writer and the owner) |
 | policy.approver.changed | a Company Admin names another approver for an approved version (GAP-020) | actor, time, target '&lt;id&gt; v&lt;n&gt;, approved by &lt;name&gt;: &lt;earlier approver&gt; → &lt;new approver&gt;; reason: &lt;reason&gt;', IP &lt;IP&gt; |
 | approval.policy.approve.requested / approved / rejected / withdrawn / expired, policy.review.expired (owner decision 2026-12-06) | A version's approval request opened (submit, approver named again), approved, rejected (also changes requested), withdrawn or superseded (the owner's withdrawal, another approver, an emergency change, offboarding), expired; the version returned to draft when it expired | actor (System for an expiry), on-behalf-of delegator for a decision, time, target '&lt;request title&gt; (&lt;request id&gt;)' with the reason, record (the policy), IP &lt;IP&gt;; policy.review.expired: '&lt;id&gt; v&lt;n&gt; (&lt;request id&gt;): &lt;what happened&gt;' |
@@ -300,7 +305,7 @@ Authoring: an admin or owner creates the policy and becomes its owner; only the 
 
 **Who can edit a published policy (new version only?)**
 
-Only the policy owner holding the admin or owner role, and only by starting a new draft version (minor bump, change reason of at least 10 characters) that must be submitted, approved and published again; the live version is untouched until then. An Approved, not yet published version is locked for everyone. A company admin can emergency-publish a draft or in-review version.
+Only the policy owner holding the admin or owner role, and only by starting a new draft version (minor bump, change reason of at least 10 characters) that must be submitted, approved and published again; the live version is untouched until then. An Approved, not yet published version is locked for everyone. A company admin can emergency-publish a draft or in-review version that has written text, unless an earlier emergency change was rejected or ran out and no version was approved the normal way since.
 
 **Version history?**
 

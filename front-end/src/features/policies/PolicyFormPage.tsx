@@ -58,7 +58,8 @@ export function PolicyFormPage({ id }: { id?: string }) {
           <FormSection n={1} title="Policy" note="What the policy is called and what it says.">
             <div className="field"><label htmlFor="pl-name">Policy name <Req /></label><input ref={nameRef} className="input" id="pl-name" maxLength={RECORD_TITLE_MAX} value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Remote Working Policy" aria-invalid={!!err && errAt === "name"} aria-describedby={err && errAt === "name" ? "pl-err" : undefined} />
               {errAt === "name" ? <FieldErr id="pl-err" t={err} /> : null}</div>
-            <div className="field"><label htmlFor="pl-body">Policy text</label><textarea className="input" id="pl-body" rows={10} maxLength={8000} style={{ resize: "vertical" }} value={body} onChange={(e) => setBody(e.target.value)} /></div>
+            <div className="field"><label htmlFor="pl-body">Policy text</label><textarea className="input" id="pl-body" rows={10} maxLength={8000} style={{ resize: "vertical" }} value={body} onChange={(e) => setBody(e.target.value)} aria-describedby="pl-body-help" />
+              <p className="help" id="pl-body-help" style={{ margin: "4px 0 0" }}>Needed before you submit the policy for review. You can save a draft without it. A link to a document alone is not enough.</p></div>
           </FormSection>
           <FormSection n={2} title="Review" note="How often it is reviewed, and why it changes.">
             <div className="grid2" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>

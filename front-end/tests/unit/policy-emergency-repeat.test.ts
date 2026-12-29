@@ -68,10 +68,13 @@ async function normal(t: Team, id: string) {
   ok(await call("POST", `ws/policies/${id}/approve`, { reason: "Reviewed with the security team", hash }, t.owen.cookie));
   ok(await call("POST", `ws/policies/${id}/publish`, { hash }, t.owen.cookie));
 }
-/** Jordan writes a new text and publishes it as an emergency change. */
+/** Jordan writes a new text and publishes it as an emergency change. The records of these tests hold several of them, as older records do: that the
+ *  next one waits for a normal approval (policy-text-and-emergency.test.ts) is set aside while they are made. */
 async function emergency(t: Team, id: string, text: string) {
   const ver = body<{ ver: string }>(ok(await call("PATCH", `ws/policies/${id}`, { name: NAME, body: text, note: "Urgent wording" }, t.jordan.cookie))).ver;
-  const r = body<{ exId: string; dueBy: string }>(ok(await call("POST", `ws/policies/${id}/emergency`, { reason: REASON }, t.jordan.cookie))); return { ver, ...r };
+  const older = stored(id).exceptions; for (const x of older) x.normallyApproved = "1.0";
+  const r = body<{ exId: string; dueBy: string }>(ok(await call("POST", `ws/policies/${id}/emergency`, { reason: REASON }, t.jordan.cookie)));
+  for (const x of stored(id).exceptions) delete x.normallyApproved; return { ver, ...r };
 }
 const pol = async (w: Who, id: string) => body<{ policies: Policy[] }>(ok(await call("GET", "ws/data/policies", {}, w.cookie))).policies.find((p) => p.id === id)!;
 const states = (p: Policy) => p.versions.map((v) => `${v.ver}:${v.status}${v.withdrawn ? `:${v.withdrawn}` : ""}`);

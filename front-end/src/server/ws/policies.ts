@@ -14,6 +14,8 @@
    version (its label and content hash) to that person; the approval is bound to the hash it approved, and a change of content after it sends
    the version back to review. Rejecting needs a reason of at least 15 characters; staff never reject. The self-approval, named-approver,
    delegation and emergency rules are unchanged (owner decision D14: one named approver; a second approver only on the emergency path).
+   Owner decision 2026-12-29: a version needs written text to be submitted, approved or published (src/lib/policyText.ts), and after a
+   rejected or lapsed emergency change the next one waits for a normal approval (emergencyRepeatBlock).
    GAP-020: a Company Admin may name another approver for an Approved version waiting to be published, with a reason (never themselves, an
    author or last editor, the owner or the submitter); the approval itself stays as given.
    Owner decision 2026-12-06 (item 7): policy approvals go through the approvals queue. Submitting a version opens one `policy.approve`
@@ -41,9 +43,10 @@ import { policyBaseStatus } from "@/lib/policyStatus";
 import { policyWindowIn } from "./policyWindow";
 import { approvalBlock, reasonBlock } from "@/lib/rules";
 import {
-  emergencyVersionOf, normalApprovalBlock, previousVersion, restoreApproved, restoreBlock, startedText, unapprovedInForce, unapprovedText, unwindEmergency, unwoundText, waitsForOwner,
+  emergencyRepeatBlock, emergencyVersionOf, normalApprovalBlock, noteNormalApproval, previousVersion, restoreApproved, restoreBlock, startedText, unapprovedInForce, unapprovedText, unwindEmergency, unwoundText, waitsForOwner,
   type EmergencyPublisher,
 } from "@/lib/policyEmergency";
+import { APPROVAL_FIELDS, NO_TEXT_APPROVE, NO_TEXT_EMERGENCY, NO_TEXT_PUBLISH, NO_TEXT_SUBMIT, policyTextBlock } from "@/lib/policyText";
 import type { Deps } from "../types";
 import { approversFor, approvalsView, decidingRole, invalid, membersOf, modAllowed, missing, namesOf, ok, refuse, str, sweepApprovals, txt, wsRoute, type WsHelpers, baseOf } from "./common";
 import { POLICY_APPROVER_NOT_ELIGIBLE, leadsProgramme } from "@/lib/duties";
@@ -77,6 +80,7 @@ export interface Version {
 }
 export interface PolicyException {
   id: string; ver: string; by: string; byId: string; at: string; reason: string; dueBy: string; approvalId: string; status: "Pending" | "Approved" | "Rejected" | "Expired"; decidedBy?: string; decidedAt?: string;
+  /** The first version published through the normal approval after this emergency change. */ normallyApproved?: string;
 }
 export interface Policy {
   id: string; name: string; status: string; ver: string; owner: string; ownerId: string; creator: string; creatorId: string; review: string; body: string;
@@ -393,6 +397,7 @@ export function policyRoutes(h: WsHelpers) {
       if (what === "submit" || what === "approver") {
         if (what === "submit") refuse(policySubmitBlock(me.role, p.ownerId === me.id, p.owner, w?.status ?? null));
         else { if (!w || w.status !== "In review") invalid("Only a version in review has an approver."); refuse(roleBlock(me.role, "naming an approver", "admin", "owner"), p.ownerId === me.id ? null : `Only the policy owner (${p.owner}) can name the approver.`); }
+        { const no = policyTextBlock(w, NO_TEXT_SUBMIT); if (no) invalid(no); }
         const bad = policyApproverBlock(editorIds(w!).has(named!.id), named!.id === p.ownerId || named!.id === me.id); if (bad) refuse(bad);
         refuse(policyPublisherBlock(named!.id === w!.emergencyPublisher?.byId));
         if (!eligible.some((m) => m.id === named!.id)) invalid(POLICY_APPROVER_NOT_ELIGIBLE);
@@ -501,6 +506,7 @@ export function policyRoutes(h: WsHelpers) {
         const as = await viaDelegate(t, me, p, w); const a = await reviewOf(t, w);
         refuse(policyApproveBlock({ role: me.role, workStatus: w?.status ?? null, approver: w?.approver ?? null, isEditor: !!w && editorIds(w).has(me.id), actsAsApprover: as.ok }), ownerBlock(p, w, me, "approve"),
           queueBlock(t, me, w, a)); // owner decision 2026-12-06 (item 7): and the queue's checks on its request
+        { const no = policyTextBlock(w, NO_TEXT_APPROVE); if (no) invalid(no); }
         const reason = txt(r.body.reason, 500); const bad = textBlock(reason, 10, "An approval reason"); if (bad) invalid(bad);
         const eff = str(r.body.effective, 10) || isoDayOf(t.now); const effBad = policyEffectiveBlock(eff, t.now, t.actor.tz); if (effBad) invalid(effBad);
         const hash = await assertRead(t, p.id, w!, r.body.hash); // WS6: only the version served to the approver, bound to its content
@@ -516,6 +522,15 @@ export function policyRoutes(h: WsHelpers) {
       if (what === "publish") {
         const as = await viaDelegate(t, me, p, w); const today = isoDayOf(t.now);
         refuse(policyPublishBlock({ role: me.role, workStatus: w?.status ?? null, approver: w?.approver ?? null, isEditor: !!w && editorIds(w).has(me.id), actsAsApprover: as.ok, effective: w?.effective, today }), ownerBlock(p, w, me, "publish"));
+        // a version approved without written text: the approval does not count, and its owner writes the text (committed, as below)
+        if (policyTextBlock(w, NO_TEXT_PUBLISH)) {
+          w!.status = "Draft"; for (const k of APPROVAL_FIELDS) delete w![k];
+          log(t, p, w!.ver, "Approval withdrawn, returned to draft", "The version has no written text");
+          await save(t, rec);
+          await t.audit("policy.approval.invalidated", `${p.id} v${w!.ver}: no written text; back in draft`, "Policy", false, { onBehalfOf: as.onBehalfOfId ?? null });
+          await t.notify(p.ownerId, `Policy ${p.id} ${w!.name.slice(0, 80)} v${w!.ver} has no written text, so it was not published. Write the text and submit it again.`, `/ws/policies/${p.id}`);
+          return { status: 409, body: { error: NO_TEXT_PUBLISH } };
+        }
         // WS6: the approval is bound to the content it approved. If the content changed since, the approval no longer counts: the version goes
         // back to review (committed), the approver is told, and the publication is refused (409). An approval from before WS6 names no hash.
         const hash = await contentHash(w!);
@@ -533,6 +548,7 @@ export function policyRoutes(h: WsHelpers) {
         await assertRead(t, p.id, w!, r.body.hash); // WS6: only the version served to the person publishing it
         const prev = live(p); if (prev) { prev.status = "Superseded"; prev.supersededAt = today; }
         Object.assign(w!, { status: "Published", publishedBy: me.name, publishedById: me.id, publishedAt: isoUtc(t.now), publishedHash: hash });
+        noteNormalApproval(p.exceptions, w!.ver); // approved by its named approver and published: the policy may have an emergency change again
         p.body = w!.body; p.review = DAY_FMT(addMonthsIso(w!.effective || today, w!.cycle));
         log(t, p, w!.ver, "Published", "Effective " + (w!.effective || today) + (prev ? "; v" + prev.ver + " superseded (kept in history)" : ""));
         await save(t, rec); await dropDraft(t, p.id, w!.ver);
@@ -540,7 +556,8 @@ export function policyRoutes(h: WsHelpers) {
         return ok({ ver: w!.ver });
       }
       if (what === "emergency") {
-        refuse(policyEmergencyBlock(me.role, w?.status ?? null));
+        refuse(policyEmergencyBlock(me.role, w?.status ?? null), emergencyRepeatBlock(p.versions, p.exceptions));
+        { const no = policyTextBlock(w, NO_TEXT_EMERGENCY); if (no) invalid(no); }
         const reason = txt(r.body.reason, 500); const bad = textBlock(reason, 20, "An emergency justification"); if (bad) invalid(bad);
         const today = isoDayOf(t.now); const due = addBusinessDaysIso(t.now, POLICY_EMERGENCY_DAYS);
         if (w!.ver.startsWith("0.")) w!.ver = "1.0"; // the exception records the version that is published
@@ -654,6 +671,7 @@ export function policyRoutes(h: WsHelpers) {
       const a = (await t.approval(x.approvalId, EMG)) ?? missing("Request");
       refuse(exceptionBlock(t, me, x, v, a));
       if (!v) missing("Emergency version"); // deny by default: nothing to have read
+      if (decision === "approve") { const no = policyTextBlock(v, NO_TEXT_APPROVE); if (no) invalid(no); }
       const reason = txt(r.body.reason, EXCEPTION_REASON_MAX); const bad = reasonBlock(reason); if (bad) invalid(bad);
       const hash = await assertRead(t, p.id, v!, r.body.hash); // WS6: only on the emergency version served to the person deciding, before anything is written
       if (decision === "approve") { await t.vote(a.id, reason); await t.setApproval(a.id, "Approved", reason); }
