@@ -14,7 +14,7 @@ import { useGo } from "@/lib/route";
 import { Chip, Empty, ExportMenu, Icon, Page, RowActions, StatusChip, When } from "@/components/ui";
 import { useLayer } from "@/hooks/useLayer";
 import * as svc from "@/features/controls/services/controls";
-import { ctrlJira, ctrlWorkpaper, openAttestModal, openMappingModal, testChip } from "./controlDialogs";
+import { ctrlJira, ctrlWorkpaper, openAttestModal, openMappingModal, openUnmap, testChip } from "./controlDialogs";
 import { openReasonModal, openStatusModal } from "./exceptionModals";
 import { RecordTabs } from "@/components/kit/ActivityPanel";
 import { stampsOf } from "@/services/activity";
@@ -65,7 +65,7 @@ export function ControlDetail({ id }: { id: string }) {
         <div className="rec-grid">
           <div className="rec-main">
             <div className="card" data-tour="control-mappings"><div className="c-head"><h2>Requirements satisfied</h2><span className="sub">{reqN}</span></div><div className="c-body">
-              {keys.length ? <RequirementsSatisfied c={c} /> : <Empty compact icon="controls" title="No mappings">Map this control to a framework requirement to count it there.</Empty>}
+              {keys.length ? <RequirementsSatisfied c={c} onRemove={mapWhy ? undefined : (fw, req) => openUnmap(L, id, fw, req)} /> : <Empty compact icon="controls" title="No mappings">Map this control to a framework requirement to count it there.</Empty>}
               <div style={{ marginTop: 10 }}><button className="btn btn-ghost sm" {...dis(mapWhy)} onClick={() => openMappingModal(L, id)}><Icon name="plus" />Add mapping</button></div>
             </div></div>
 

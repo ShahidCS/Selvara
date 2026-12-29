@@ -643,6 +643,7 @@ table.tbl{width:100%;border-collapse:separate;border-spacing:0;font-size:var(--t
 /* every row shares one code column: --code-w is set from the longest code in the list, so titles line up */
 .req-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:4px;font-size:var(--type-body-sm-size)}
 .req-list li{display:grid;grid-template-columns:var(--code-w,9ch) minmax(0,1fr);gap:12px;align-items:baseline}
+.req-list.edit li{grid-template-columns:var(--code-w,9ch) minmax(0,1fr) auto}
 .req-list.ctrls li{grid-template-columns:var(--code-w,9ch) minmax(0,1fr) auto auto;align-items:center}
 .req-group>.btn,.stack>.req-list+.btn{align-self:flex-start}
 .req-code{font:inherit;font-size:var(--type-label-sm-size);font-weight:600;color:var(--accent-ink);background:none;border:0;padding:2px 0;cursor:pointer;text-align:left;white-space:nowrap}

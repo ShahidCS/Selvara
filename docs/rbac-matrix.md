@@ -103,7 +103,7 @@ Roles: **Super Admin** = Platform Super Admin (`super`) · **Support** = Platfor
 | Controls & Tests | View (list) | ❌ | ❌ | ✅ | ✅ | ✅ | ❌ | ⚠️ | ❌ | ❌ | ❌ | External Auditor: Only controls shared with an engagement assigned to them while access is live, and tests linked to them (linked ids filtered); no member list or member ids. |
 | Controls & Tests | View (detail) | ❌ | ❌ | ✅ | ✅ | ✅ | ❌ | ⚠️ | ❌ | ❌ | ❌ | External Auditor: Only controls shared with an engagement assigned to them while access is live, and tests linked to them (linked ids filtered); no member list or member ids. |
 | Controls & Tests | Create | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Custom control (owner: any active member) or manual test. · Control, Policy & Risk Owner: Same as admin. |
-| Controls & Tests | Edit | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Only mappings can be added; title and domain cannot be changed after creation (no route). Status, attestation and owner are separate actions. · Control, Policy & Risk Owner: Same as admin. |
+| Controls & Tests | Edit | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Only mappings can be added or removed; title and domain cannot be changed after creation (no route). Status, attestation and owner are separate actions. · Control, Policy & Risk Owner: Same as admin. |
 | Controls & Tests | Edit after approval | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Controls & Tests | Assign / reassign | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Same route as Change owner. · Control, Policy & Risk Owner: Same route as Change owner. |
 | Controls & Tests | Submit for review | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |

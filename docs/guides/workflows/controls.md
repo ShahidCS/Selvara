@@ -125,7 +125,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | View (list) | ❌ | ❌ | ✅ | ✅ | ✅ | ❌ | ⚠️ | ❌ | ❌ | ❌ | External Auditor: Only controls shared with an engagement assigned to them while access is live, and tests linked to them (linked ids filtered); no member list or member ids. |
 | View (detail) | ❌ | ❌ | ✅ | ✅ | ✅ | ❌ | ⚠️ | ❌ | ❌ | ❌ | External Auditor: Only controls shared with an engagement assigned to them while access is live, and tests linked to them (linked ids filtered); no member list or member ids. |
 | Create | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Custom control (owner: any active member) or manual test. · Control, Policy & Risk Owner: Same as admin. |
-| Edit | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Only mappings can be added; title and domain cannot be changed after creation (no route). Status, attestation and owner are separate actions. · Control, Policy & Risk Owner: Same as admin. |
+| Edit | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Only mappings can be added or removed; title and domain cannot be changed after creation (no route). Status, attestation and owner are separate actions. · Control, Policy & Risk Owner: Same as admin. |
 | Edit after approval | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Assign / reassign | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Same route as Change owner. · Control, Policy & Risk Owner: Same route as Change owner. |
 | Submit for review | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
@@ -167,7 +167,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 - A control is archived, not deleted (BP-015): archiving keeps the record and its history, and a second admin or owner approves a restore. Only a custom control that nothing ever used can be deleted, with a reason.
 - Tests: an admin or owner deactivates a manual test; the row is kept with deleted_ms (soft delete) and the database refuses any later change, so it cannot be restored; linked controls re-derive their status. Integration tests are removed only by disconnecting the integration. When a control's last check goes (unlinked, its integration disconnected, or its last manual test deactivated), a Pass falls to Needs evidence, unless accepted, unexpired evidence that someone other than its owner accepted supports it, or an audit engagement holds the control frozen; its owner is told (owner decision 2026-12-29).
 - Exceptions and attestations stay on the control record; nothing is deleted.
-- A control-side mapping to a free-text requirement code cannot be removed; catalogue mappings are removed from the framework side (unmap).
+- A mapped requirement code is removed on the control's page (Remove beside the code), by whoever may add one; a catalogue code can also be removed on the framework's page (unmap). The dialog suggests the framework's codes and warns about one it does not know: it is kept as Unresolved and never counts towards readiness.
 
 ## 8. Notifications
 
@@ -196,6 +196,7 @@ Every entry is written to the company's (or, in the Admin Console, the platform'
 | control.status.followed-tests | Status re-derived from tests | actor of the triggering request, time, target '&lt;id&gt;: &lt;from&gt; → &lt;to&gt;', IP &lt;IP&gt; |
 | control.exception.requested / approved / rejected / withdrawn / expired (+ approval.control.exception.*) | Exception lifecycle | actor (System for expiry), time, target with control, exception and request ids, expiry, reason, IP &lt;IP&gt; |
 | control.mapping.added | Mapping added from the control | actor, time, target '&lt;id&gt; → &lt;framework&gt; &lt;ref&gt;', IP &lt;IP&gt; |
+| control.mapping.removed | A mapped code removed on the control | actor, time, target '&lt;id&gt; ✕ &lt;framework&gt; &lt;ref&gt;', IP &lt;IP&gt; |
 | control.owner.changed | Owner changed | actor, time, target '&lt;id&gt;: &lt;from&gt; → &lt;to&gt;', IP &lt;IP&gt; |
 | control.evidence.requested | Evidence requested from the owner | actor, time, target '&lt;id&gt; from &lt;owner&gt; by &lt;name&gt;', IP &lt;IP&gt; |
 | test.created / test.run / test.result.recorded / test.deactivated / tests.synced | Test lifecycle | actor (System for a stale automated test), time, target (test id/name, result and note for a result), IP &lt;IP&gt;; test.run names the result and when it was recorded (GAP-006) |
@@ -217,7 +218,7 @@ Every entry is written to the company's (or, in the Admin Console, the platform'
 
 **Who maps controls to frameworks?**
 
-A Company Admin or Owner (role), from either side: on the control (POST ws/controls/:id/mappings: any framework and a free-text requirement code; a catalogue requirement also counts towards readiness) or on the framework requirement (map/unmap). Adopting from the library brings the library's mappings. Not limited to the control's owner, and no review.
+A Company Admin or Owner (role), from either side: on the control (POST ws/controls/:id/mappings: any framework and a free-text requirement code; a catalogue requirement also counts towards readiness; the same route with on: false removes a code) or on the framework requirement (map/unmap). Adopting from the library brings the library's mappings. Not limited to the control's owner, and no review.
 
 **Who changes implementation status?**
 
@@ -243,7 +244,7 @@ The public demonstration runs on synthetic data in the browser. Where it differs
 - Demonstration 'Run now' simulates a run; production only re-evaluates, and adds 'Record result' for manual tests.
 - Demonstration 'Create Tasklane ticket' makes a simulated ticket; production disables it (no ticketing integration).
 - The demonstration compares the control owner and the exception requester by name; production by user id.
-- The demonstration lets requirement and control mappings drift; production keeps both sides in step.
+- In the demonstration a mapping changed on the framework's page does not change the control's own list; one changed on the control's page changes both, as in production.
 
 ## Known gaps
 

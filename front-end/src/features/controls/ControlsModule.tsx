@@ -8,7 +8,7 @@ import { useLayer } from "@/components/shell/LayerProvider";
 import * as svc from "@/features/controls/services/controls";
 import { testChip } from "./controlDialogs";
 import { AdoptForm } from "./AdoptForm";
-import { API_ON } from "@/lib/rbac";
+import { API_ON, modAllowed } from "@/lib/rbac";
 import { ControlDetail } from "./ControlDetail";
 import { MappingMatrix, matrixCols } from "./MappingViews";
 import { TestDetail } from "./TestDetail";
@@ -85,7 +85,7 @@ function ControlsList() {
 
   const acts = view === "controls" ? (
     <>
-      <IconAction icon="frameworks" label="Frameworks" onClick={() => go("/ws/frameworks")} />
+      {modAllowed(role, "ws", "frameworks") ? <IconAction icon="frameworks" label="Frameworks" onClick={() => go("/ws/frameworks")} /> : null}
       {API_ON && !manageWhy ? <button className="btn btn-secondary" data-tour="controls-adopt" onClick={() => L.openModal("Adopt controls from the library", (close) => <AdoptForm close={close} />)}><Icon name="controls" />Adopt from library</button> : null}
       {!manageWhy ? <button className="btn btn-primary" data-tour="controls-add" onClick={() => go("/ws/controls/new")}><Icon name="plus" />Add custom control</button> : null}
     </>

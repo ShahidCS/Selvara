@@ -1,6 +1,6 @@
 /* Controls API stubs. In mock mode (default) each function performs the in-memory DATA mutation the prototype did and
  * returns the result; the caller then does wsLog / toast / bumpData. In http mode it would call the (not yet existing) API. */
-import { DATA, FW_ID, FW_SHORT, refreshFrameworkCounts, testsForControl } from "@/lib/data";
+import { DATA, FW_ID, FW_SHORT, refreshFrameworkCounts, reqTitle, testsForControl } from "@/lib/data";
 import { nowStamp } from "@/lib/format";
 import { wsLog } from "@/lib/audit";
 import { getActor, SodError } from "@/lib/sod";
@@ -19,8 +19,8 @@ import { wsPost } from "@/services/ws";
 import { assertNotFrozen, frozenReason, scoped } from "@/services/audits";
 import { backingLost, tellOwners } from "@/services/evidenceBacking";
 import { notifyDemo } from "@/lib/demoNotices";
-import { reqCtrl } from "@/lib/frameworks";
-import { archiveControlBlock, archivedControlBlock, CONTROL_ARCHIVE_REASON, CONTROL_DELETE_REASON, CONTROL_RESTORE, CONTROL_RESTORE_REASON, CONTROL_RESTORE_TTL_H, controlOwnerGainedText, controlOwnerLostText, controlsFailedAdminText, controlsFailedText, controlsUnbackedAdminText, controlsUnbackedText, controlRestoredText, LAST_CHECK, controlUseText, deleteControlBlock, withFile, type ControlUse, attestBlock, INTEGRATION_DEACTIVATE_BLOCK, isIntegrationTest, decideExceptionBlock, exceptionStateOf, independentEvidence, manageControlsBlock, passEvidenceBlock, requestExceptionBlock, runTestsBlock, setStatusBlock, statusFromTests, TEST_ARCHIVED_BLOCK, ticketBlock } from "@/lib/rulesWs";
+import { reqCtrl, toggleReqControl, touchFw } from "@/lib/frameworks";
+import { archiveControlBlock, archivedControlBlock, CONTROL_ARCHIVE_REASON, CONTROL_DELETE_REASON, CONTROL_RESTORE, CONTROL_RESTORE_REASON, CONTROL_RESTORE_TTL_H, controlOwnerGainedText, controlOwnerLostText, controlsFailedAdminText, controlsFailedText, controlsUnbackedAdminText, controlsUnbackedText, controlRestoredText, LAST_CHECK, controlUseText, deleteControlBlock, withFile, type ControlUse, attestBlock, INTEGRATION_DEACTIVATE_BLOCK, isIntegrationTest, decideExceptionBlock, exceptionStateOf, independentEvidence, manageControlsBlock, passEvidenceBlock, requestExceptionBlock, runTestsBlock, setStatusBlock, statusFromTests, TEST_ARCHIVED_BLOCK, testSignoffBlock, ticketBlock } from "@/lib/rulesWs";
 import { API_ON } from "@/lib/rbac";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -37,6 +37,8 @@ const today = () => isoDay();
 
 /* ---------- reasons (null = allowed); services guard() the same functions the UI uses to disable buttons ---------- */
 export const whyCannotManage = (): string | null => manageControlsBlock(getActor().base);
+/** Why this person may neither sign off nor return the Pass waiting on a test (the server's own rule, testSignoffBlock), or null. */
+export const whyCannotSignOff = (t: any): string | null => testSignoffBlock(getActor().base, iAm(t.pending?.by), DATA.controls.filter((c) => t.controls.includes(c.id) && iAm(c.owner)).map((c) => c.id));
 export const whyCannotRunTests = (): string | null => runTestsBlock(getActor().base);
 export const whyCannotAttest = (c: any): string | null => attestBlock(getActor().base, iAm(c.owner), c.owner);
 /** Controls with linked automated tests take their status from the tests; a manual override is blocked (use an exception/waiver). */
@@ -139,9 +141,25 @@ export function addMapping(id: string, fw: string, ref: string) {
   return viaApi(() => {
     const c = need(id); guard(whyCannotManage()); assertNotFrozen("control", id, "control mappings");
     c.map = c.map || {};
-    c.map[fw] = (c.map[fw] || []).concat(ref);
+    if ((c.map[fw] || []).includes(ref)) return c.map;
+    c.map[fw] = (c.map[fw] || []).concat(ref); followRequirement(id, fw, ref, true);
+    wsLog("control.mapping.added", `${id} → ${fw} ${ref}`, "Control");
     return c.map;
   }, () => post<Record<string, string[]>>(`/controls/${encodeURIComponent(id)}/mappings`, { fw, ref }));
+}
+/** The demonstration keeps a catalogue requirement's own map in step with the control's, as the server does. */
+function followRequirement(id: string, fw: string, ref: string, on: boolean) {
+  if (reqTitle(fw, ref) && (reqCtrl()[fw]?.[ref] ?? []).includes(id) !== on) { toggleReqControl(fw, ref, id, getActor().name, nowStamp().slice(0, 10)); touchFw(); }
+}
+/** Takes a mapped code off the control: whoever may add one. */
+export function removeMapping(id: string, fw: string, ref: string) {
+  return viaApi(() => {
+    const c = need(id); guard(whyCannotManage()); assertNotFrozen("control", id, "control mappings");
+    if (!(c.map?.[fw] || []).includes(ref)) return c.map;
+    c.map[fw] = c.map[fw].filter((x: string) => x !== ref); if (!c.map[fw].length) delete c.map[fw];
+    followRequirement(id, fw, ref, false); wsLog("control.mapping.removed", `${id} ✕ ${fw} ${ref}`, "Control");
+    return c.map;
+  }, () => post<Record<string, string[]>>(`/controls/${encodeURIComponent(id)}/mappings`, { fw, ref, on: false }));
 }
 /** Tickets need a ticketing integration; production has none connected yet (the demonstration simulates one). */
 export const whyCannotTicket = (): string | null => (API_ON ? "No ticketing integration is connected yet." : ticketBlock(getActor().base));
