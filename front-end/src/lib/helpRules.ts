@@ -1,5 +1,6 @@
 /* The support inbox's rules (Admin Console, Support questions), shared by the server (server/helpdesk.ts) and the demonstration
    (services/help.ts): which questions one read holds, and that staff act on a question only after they have read its last reply. */
+import { sentence } from "./format";
 
 /** The answered and closed questions one page holds. Open questions are never cut: they always come first, in full. */
 export const INBOX_PAGE = 200;
@@ -20,7 +21,7 @@ export const SEEN_MISSING = "Reload the page, then try again.";
 export const unseenReply = (messages: readonly { at: number; staff: boolean }[], seen: number) => messages.some((m) => !m.staff && m.at > seen);
 /** What support did to a question that its asker is told of, once each, in the company they asked in. */
 export type AskerEvent = "answered" | "closed" | "reopened";
-export const askerText = (e: AskerEvent, ref: string, subject: string): string => { const s = subject.slice(0, 80); const end = /[.?!]$/.test(s) ? s : `${s}.`;
+export const askerText = (e: AskerEvent, ref: string, subject: string): string => { const s = subject.slice(0, 80); const end = sentence(s);
   return e === "answered" ? `Selvara support answered your question ${ref}: ${s}` : e === "closed" ? `Selvara support closed your question ${ref}: ${end} Ask a new question if you need more help.` : `Selvara support opened your question ${ref} again: ${end} You can reply to it.`; };
 /** The asker's page, open at the question. */
 export const questionPath = (id: string) => `/help/questions/${id}`;

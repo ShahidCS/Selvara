@@ -1,6 +1,7 @@
 /* BP-028: the Suspend and Resume dialogs, the same in production and in the demonstration. The server decides (server/ws/suspension.ts). */
 import { askReason } from "@/components/kit/ReasonDialog";
 import type { LayerApi } from "@/components/shell/LayerProvider";
+import { sentence } from "@/lib/format";
 import { REASON_MIN } from "@/lib/rules";
 import { resumeMember, suspendMember } from "@/services/team";
 
@@ -12,6 +13,6 @@ export function openSuspend(L: LayerApi, m: { id: string; name: string; lastOthe
 }
 export function openResume(L: LayerApi, m: { id: string; name: string; reason?: string }) {
   askReason(L, { title: `Resume ${m.name}`, label: "Reason", confirm: "Resume member", min: REASON_MIN,
-    intro: <>{m.reason ? <>Suspended for: {m.reason}. </> : null}They can sign in again with the role they had. If they hold privileged access, a second admin approves first (Requests).</>,
+    intro: <>{m.reason ? <>Suspended for: {sentence(m.reason)} </> : null}They can sign in again with the role they had. If they hold privileged access, a second admin approves first (Requests).</>,
     run: async (reason) => { const r = await resumeMember(m.id, reason); return r.pending ? `Request sent: a second admin approves resuming ${m.name}` : `${m.name} is active again`; } });
 }

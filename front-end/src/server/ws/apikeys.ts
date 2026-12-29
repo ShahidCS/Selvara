@@ -13,7 +13,7 @@
    - Deleting a webhook or revoking a key withdraws its pending approval. Everything is in the company's audit log. */
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { eventResult, eventTooOld, ON_PUSH, SCHEDULE_REFUSED, TEST_SCHEDULES } from "@/lib/customTests";
-import { recordTitleBlock, riskUnrecorded } from "@/lib/rulesWs";
+import { recordTitleBlock, riskRecorded } from "@/lib/rulesWs";
 import { logSafeUrl } from "@/lib/security";
 import { webhookApprovalBlock, webhookUrlBlock } from "@/lib/webhookUrl";
 import { policyBaseStatus } from "@/lib/policyStatus";
@@ -331,7 +331,7 @@ const retryable = async (f: () => Promise<Res>): Promise<Res> => { try { return 
 /** A record as the API gives it: its files, and those kept from earlier versions, are numbers, never where they are stored or who removed them;
  *  a risk's team and region, which nobody records, are left out. */
 const FILE_LISTS = ["attachments", "retained"];
-const strip = (x: Record<string, unknown>) => { const o = Object.fromEntries(Object.entries(x).filter(([k]) => !riskUnrecorded(x, k))); for (const k of FILE_LISTS) if (k in o) o[k] = Array.isArray(o[k]) ? (o[k] as unknown[]).length : 0; return o; };
+const strip = (x: Record<string, unknown>) => { const o = { ...riskRecorded(x) }; for (const k of FILE_LISTS) if (k in o) o[k] = Array.isArray(o[k]) ? o[k].length : 0; return o; };
 export function v1Routes() {
   const read = async (d: Deps, r: Req): Promise<Res> => {
     const kind = V1_COLLECTIONS[str(r.path[1], 30)]; if (!kind) return err(404, "Not found.");
