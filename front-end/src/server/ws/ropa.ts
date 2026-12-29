@@ -53,7 +53,7 @@ registerFourEyes(ROPA_VERSION_KIND, { mod: "auditlog", apply: async (_d, t, ap: 
   Object.assign(a, { ver: v, current: a.draft.fields, ownerId: a.draft.ownerId, owner: a.draft.owner, status: "Approved", approvedAt: t.now, approvedBy: by, reviewDue: addMonthsIso(isoDayOf(t.now), ROPA_REVIEW_MONTHS), draft: null });
   await t.update(ROPA_KIND, rec.id, a, rec.version);
   await t.audit("ropa.version.approved", `${a.id} v${v} ${a.current!.name} (requested by ${ap.requestedByName}, approved by ${by}; ${changed.length ? `changed: ${changed.join(", ")}` : "reviewed, no change"})`, "RoPA");
-  if (a.ownerId !== ap.requestedBy) await tellAboutRecord(t, [a.ownerId], "auditlog", "/ws/auditlog", `RoPA activity ${a.id} ${a.current!.name.slice(0, 80)}: version ${v}, which names you as its owner, is now in force`);
+  if (a.ownerId !== ap.requestedBy) await tellAboutRecord(t, [a.ownerId], "auditlog", "/ws/auditlog", `RoPA activity ${a.id} ${a.current!.name.slice(0, 80)}: version ${v}, which names you as its owner, is now in force`, true); // an owner who approved it is told as well
 } });
 registerFourEyes(ROPA_RETIRE_KIND, { mod: "auditlog", apply: async (_d, t, ap: ApprovalRow, by) => {
   const rec = (await t.get<RopaActivity>(ROPA_KIND, String(ap.payload.id))) ?? missing("Activity"); const a = rec.data;
