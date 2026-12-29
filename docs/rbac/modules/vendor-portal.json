@@ -1214,7 +1214,7 @@
       "evidence": [
         {
           "file": "front-end/src/server/vendorportal.ts",
-          "find": "if (!v.mfa) return err(403, \"Enter the code from your authenticator app first.\");",
+          "find": "if (!v.mfa) return { status: 403, body: { error: \"Enter the code from your authenticator app first.\", code: SECOND_STEP_FIRST } };",
           "what": "no questionnaire data or change before the authenticator step"
         },
         {

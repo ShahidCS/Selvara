@@ -61,7 +61,7 @@ import { WsConflict, WsRefused, type Actor, type Rec, type WsTx } from "./ws/sto
 import { tellAboutRecord } from "./ws/common";
 import { checkCode, codeAsked, dropVisitor, endVisitor, sendCode, upgradeVisitor, visitorOf, workEmailBlock, type WrongCode } from "./visitor";
 import { seal, sha256Hex, unseal, same, randomId } from "./crypto";
-import { logSecurityEvent } from "./errors";
+import { logFailure, logSecurityEvent } from "./errors";
 import { newSecret, otpauthUri, verifyTotp } from "@/lib/totp";
 import { MFA } from "@/lib/accountSecurity";
 import { generateRecoveryCodes } from "@/lib/me";
@@ -70,7 +70,7 @@ import { FILE_AS, type FileAs } from "@/lib/fileAccess";
 import { serveFile } from "./files/serve";
 import { clarificationMissing, evidenceGap, evidenceMissing, hasEvidence } from "@/lib/vendorEvidence";
 import { answerSave, conflictText, nextMark, revOf, type AnswerMark } from "@/lib/answerRevisions";
-import { MFA_SETUP_EXPIRED, OTHER_QUESTIONNAIRE, OTHER_QUESTIONNAIRE_MSG, PORTAL_PAGE_OUTDATED, PORTAL_PAGE_OUTDATED_MSG, VENDOR_PAGE_HEADER } from "@/lib/vendorPage";
+import { MFA_SETUP_EXPIRED, OTHER_QUESTIONNAIRE, OTHER_QUESTIONNAIRE_MSG, PORTAL_PAGE_OUTDATED, PORTAL_PAGE_OUTDATED_MSG, SECOND_STEP_FIRST, VENDOR_PAGE_HEADER } from "@/lib/vendorPage";
 
 export type PortalQuestion = VendorQuestion;
 /** The questions of a questionnaire sent before the question set presets: the short set. */
@@ -355,7 +355,7 @@ type S = V & { files: boolean };
 const signedIn = (fn: (d: Deps, r: Req, v: S) => Promise<Res>) => guard(async (d, r) => {
   const v = await visitorOf(d, r, "vendor-portal"); if (!v) return err(401, ENDED);
   const shut = await stoppedRes(d, v.tenantId); if (shut) return shut;
-  if (!v.mfa) return err(403, "Enter the code from your authenticator app first.");
+  if (!v.mfa) return { status: 403, body: { error: "Enter the code from your authenticator app first.", code: SECOND_STEP_FIRST } };
   if (!(await sameAuthenticator(d, r, v))) return err(401, ENDED); // the authenticator was reset (or replaced) since this session signed in
   // a page acts only on the questionnaire it was loaded for (lib/vendorPage.ts); "" is a request that does not say (pages/api/[...path].ts)
   const page = r.headers[VENDOR_PAGE_HEADER.toLowerCase()];
@@ -545,9 +545,10 @@ export async function mailPortal(d: Deps, r: Req, actor: Actor, q: PortalQuestio
   await indexToken(d, token, actor.tenantId, q.id);
   return sendMail(d, q.portal!.email, clarify ? { t: "vendor-clarify", company: q.customer, vendor: q.vendor, link: portalLink(d, token), until: isoDayOf(q.portal!.expiresAt) } : { t: "vendor-invite", company: q.customer, vendor: q.vendor, link: portalLink(d, token), due: q.portal!.due, until: isoDayOf(q.portal!.expiresAt) }, { tenantId: actor.tenantId, actor: actor.name, ip: r.ip });
 }
-/** Tells whoever could answer until now that the questionnaire is no longer theirs (cancelled, or given to another contact). */
+/** Tells whoever could answer until now that the questionnaire is no longer theirs (cancelled, or given to another contact). The change is
+ *  already saved: an email that cannot go out never makes it look refused. */
 export async function mailClosed(d: Deps, r: Req, actor: Actor, q: PortalQuestionnaire, to: string[], how: "cancelled" | "contact") {
-  for (const email of to) await sendMail(d, email, { t: "vendor-closed", company: q.customer, vendor: q.vendor, how }, { tenantId: actor.tenantId, actor: actor.name, ip: r.ip });
+  for (const email of to) await sendMail(d, email, { t: "vendor-closed", company: q.customer, vendor: q.vendor, how }, { tenantId: actor.tenantId, actor: actor.name, ip: r.ip }).catch((e) => logFailure("vendor contact email", e));
 }
 
 export function vendorPortalRoutes(): Record<string, (d: Deps, r: Req) => Promise<Res>> {

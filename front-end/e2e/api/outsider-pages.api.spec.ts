@@ -27,11 +27,12 @@ async function setup(page: Page, origin: string) {
   const send = async () => { const v = await company("ws/vendors", { name: "Example Vendor Ltd", cat: "Cloud", tier: "Low", data: false }); return (await company(`ws/vendors/${v.id}/questionnaire/email`, { email: LEAD })).id; };
   const post = async (path: string, body: Record<string, unknown> = {}) => { const r = await go("POST", `vendor-portal/${path}`, body); expect(r.status, `${path} ${JSON.stringify(r.body)}`).toBe(200); return r.body as Record<string, string>; };
   let secret = "";
+  const halfWay = async () => { const token = last(/#t=([A-Za-z0-9_-]+)/); await post("verify-email", { token, email: LEAD }); await post("verify-code", { token, email: LEAD, code: last(/code for .* is (\d{6})/) }); };
   const signIn = async () => {
-    const token = last(/#t=([A-Za-z0-9_-]+)/); await post("verify-email", { token, email: LEAD }); await post("verify-code", { token, email: LEAD, code: last(/code for .* is (\d{6})/) }); off += 31_000;
+    await halfWay(); off += 31_000;
     if (secret) await post("mfa/verify", { code: await totpAt(secret, api.d.now()) }); else { secret = (await post("mfa/enroll")).secret; await post("mfa/confirm", { code: await totpAt(secret, api.d.now()) }); }
   };
-  return { api, net, jar, go, post, company, send, signIn, token: () => last(/#t=([A-Za-z0-9_-]+)/) };
+  return { api, net, jar, go, post, company, send, halfWay, signIn, token: () => last(/#t=([A-Za-z0-9_-]+)/) };
 }
 
 test("a questionnaire link that does not open: not available for now, a connection that failed, and a link that ended are told apart", async ({ page, baseURL }) => {
@@ -41,6 +42,8 @@ test("a questionnaire link that does not open: not available for now, a connecti
   await expect(page.locator("main")).not.toContainText(/suspend|Northwind|new link|expired/i);
   s.net.down = true; await page.getByRole("button", { name: "Try again" }).click(); await expect(page.getByRole("heading", { name: "This page could not be loaded" })).toBeVisible({ timeout: 30_000 });
   co.status = "Active"; s.net.down = false; await page.getByRole("button", { name: "Try again" }).click(); await expect(page.getByLabel("Confirm the work email this request was sent to")).toBeVisible({ timeout: 30_000 });
+  // a reload before the second step: the link in the email opens it, nothing says that the page is not available
+  await s.halfWay(); await page.goto("/vendor-portal?half"); await expect(page.getByRole("heading", { name: "Open the link in your email again" })).toBeVisible({ timeout: 60_000 });
   // a reload while signed in, with the connection down, asks to try again too and opens the questionnaire afterwards
   await s.signIn(); s.net.down = true; await page.goto("/vendor-portal?again"); await expect(page.getByRole("heading", { name: "This page could not be loaded" })).toBeVisible({ timeout: 60_000 });
   s.net.down = false; await page.getByRole("button", { name: "Try again" }).click(); await expect(page.getByRole("heading", { name: "Security questionnaire" })).toBeVisible({ timeout: 30_000 }); await expect(page.locator("main")).toContainText(/The link works until \d/);

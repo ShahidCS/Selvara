@@ -76,7 +76,7 @@ const isOver = (e: unknown) => e instanceof ApiError && (e.status === 401 || e.c
 const refusedNow = (e: unknown) => e instanceof ApiError && (e.status === 400 || e.status === 409 || e.status === 422);
 /** The page for a questionnaire that did not open: only a link or session that ended asks for a new link. */
 const STEP_FOR: Record<NotOpen, Step> = { gone: "dead", notnow: "notnow", retry: "retry" };
-const stepFor = (e: unknown): Step => STEP_FOR[whyNotOpen(e instanceof ApiError ? e.status : 0)];
+const stepFor = (e: unknown): Step => STEP_FOR[e instanceof ApiError ? whyNotOpen(e.status, e.code) : "retry"];
 const answersTo = (ids: string[]) => `${ids.length === 1 ? "answer" : "answers"} to ${someIds(ids)}`;
 /** The questionnaire as the server has it now, from a save that met newer answers (409 with `conflicts`); null for any other refusal. */
 const conflictOf = (e: unknown): (Portal & { conflicts: string[]; error: string }) | null => {
@@ -390,7 +390,7 @@ function Answers({ p, take, onSubmit, busy, onToast, leave, kept, onOver, refres
             return (
               <fieldset key={q.id} style={{ border: "1px solid var(--line)", borderRadius: 10, padding: "12px 14px", margin: 0 }}>
                 <legend style={{ fontWeight: 600, fontSize: "var(--type-label-md-size)", padding: "0 4px" }}>{q.id}. {q.text}{q.critical ? " (required)" : ""}{p.status === "Reopened" ? can ? " · reopened" : " · read-only" : ""}</legend>
-                {e?.conflict ? <AnswerConflict name={q.id} saved={answerText(on)} mine={answerText(e.value)} onSaved={() => choose(q.id, false)} onMine={() => choose(q.id, true)} /> : <>
+                {e?.conflict ? <fieldset disabled={!can || busy} style={{ border: 0, padding: 0, margin: 0 }}><AnswerConflict name={q.id} saved={answerText(on)} mine={answerText(e.value)} onSaved={() => choose(q.id, false)} onMine={() => choose(q.id, true)} /></fieldset> : <>
                 <div role="radiogroup" aria-label={`Answer to ${q.id}`} style={{ display: "flex", gap: 14, flexWrap: "wrap", margin: "6px 0 8px", opacity: can ? 1 : 0.7 }}>
                   {ANSWERS.map(([v, l]) => <label key={v} style={{ display: "flex", gap: 6, alignItems: "center", fontSize: "var(--type-body-sm-size)" }}><input type="radio" name={`a-${q.id}`} disabled={!can || busy} checked={it.answer === v} onChange={() => change(q.id, { answer: v, comment: it.comment })} />{l}</label>)}
                 </div>
