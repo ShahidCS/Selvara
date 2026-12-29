@@ -182,11 +182,11 @@ describe("requests to join and reset", () => {
 });
 
 describe("SEC-17: reset links expire and die when the password changes", () => {
-  it("a link works only within 60 minutes of the request", async () => {
+  it("a link works only within 15 minutes of the request", async () => {
     await account("alex.kim@company.example");
     await call("POST", "auth/password/reset-request", { email: "alex.kim@company.example" });
     const token = auth.outbox.at(-1)!.token;
-    clock += 59 * 60_000; expect((await call("GET", `auth/password/reset/${token}`)).body).toEqual({ valid: true });
+    clock += 14 * 60_000; expect((await call("GET", `auth/password/reset/${token}`)).body).toEqual({ valid: true });
     clock += 2 * 60_000; expect((await call("GET", `auth/password/reset/${token}`)).body).toEqual({ valid: false });
   });
   it("an unused link stops working once the password is changed another way", async () => {

@@ -15,6 +15,7 @@ import { nameBlock } from "@/lib/rules";
 import { Icon, When } from "@/components/ui";
 import { allowedSpaces, landingPath, modAllowed, ROLES } from "@/lib/rbac";
 import { parseRoute } from "@/lib/route";
+import { RESET } from "@/lib/accountSecurity";
 import { peekResume, resumePathFor, whyText, type Resume } from "@/lib/sessionEnd";
 import { ChallengeRequired, DEMO_DOMAIN, DEMO_ENABLED, DEMO_RESET_NOTE, RESET_SENT, restoreSession, type SignInStep } from "@/lib/session";
 import { appStore, loadPersisted, useApp } from "@/lib/store";
@@ -501,7 +502,7 @@ function ResetForm({ token, onBack, recovery = false }: { token: string; onBack:
   if (!valid) return (
     <>
       <h1 className="auth-h">Link not valid</h1>
-      <p className="sub" style={{ margin: "0 0 16px" }}>{recovery ? RECOVERY_BAD : "This link is not valid or has expired. Links work once, for 15 minutes. Ask for a new one."}</p>
+      <p className="sub" style={{ margin: "0 0 16px" }}>{recovery ? RECOVERY_BAD : `This link is not valid or has expired. Links work once, for ${RESET.LINK_MIN} minutes. Ask for a new one.`}</p>
       <button type="button" className="btn btn-secondary" style={full} onClick={onBack}>Back to sign in</button>
     </>
   );

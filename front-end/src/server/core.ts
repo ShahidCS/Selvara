@@ -740,7 +740,7 @@ const resetDo: H = async (d, r) => {
   const code = s(r.body.code, 20).trim(); const factor = await d.auth.verifiedTotpFactor(rec.t);
   if (!factor) return err(400, NO_FACTOR_RESET);
   const second = (/^\d{6}$/.test(code) && (await d.auth.verifyTotp(rec.t, factor, code))) || (await redeemRecovery(d, rec.userId, code)) >= 0;
-  if (!second) { await d.store.kvSet("resetTries", rec.used, tries + 1, RESET.TTL_MS * 4); return err(400, tries + 1 >= RESET.CODE_TRIES ? "Too many wrong codes. Ask for a new link." : "That code is not correct."); }
+  if (!second) { await d.store.kvSet("resetTries", rec.used, tries + 1, 60 * MIN); return err(400, tries + 1 >= RESET.CODE_TRIES ? "Too many wrong codes. Ask for a new link." : "That code is not correct."); }
   const pw = checkPassword(s(r.body.password, 1024), { email: p.email, name: p.person }); if (!pw.ok) return err(400, pw.errors[0] || "Choose a stronger password.");
   try { await d.auth.setPassword(p.id, s(r.body.password, 1024)); }
   catch (e) { if (e instanceof PasswordRefused) return passwordRefusedAnswer(d, r, e, "POST auth/password/reset", p.id); throw e; } // the link stays usable

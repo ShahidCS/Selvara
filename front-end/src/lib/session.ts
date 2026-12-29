@@ -369,7 +369,7 @@ export function signOutOtherSessions(): number {
 }
 
 /* ---------- password reset ---------- */
-export const RESET_SENT = "If an account uses that email, we have sent a link to reset its password. The link works once, for 15 minutes.";
+export const RESET_SENT = `If an account uses that email, we have sent a link to reset its password. The link works once, for ${RESET.LINK_MIN} minutes.`;
 /** Ask for a reset link. The answer is always the same; the demo returns what the email would contain (a link token and the code the person's
  *  authenticator would show) whether or not the account exists, so the page reveals nothing. Rate limited per address and per account; never locks. */
 export const DEMO_RESET_NOTE = "Demo accounts are shared: their password cannot be reset. Use a real account (Request to join) to try a reset.";

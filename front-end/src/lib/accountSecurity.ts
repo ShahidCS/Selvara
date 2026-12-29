@@ -134,12 +134,12 @@ export async function verifyChallenge(c: { seed: string; nonce: number } | undef
 }
 
 /* ---------- password reset links ---------- */
-/** LINK_MS (SEC-17): a reset link works only within 60 minutes of the request, and not after the password changes in any other way. */
-export const RESET = { TTL_MS: 15 * MIN, MAX_PER_HOUR: 3, CODE_TRIES: 5, LINK_MS: 60 * MIN };
+/** LINK_MS (SEC-17): a reset link works only within 15 minutes of the request, and not after the password changes in any other way. */
+export const RESET = { LINK_MIN: 15, LINK_MS: 15 * MIN, MAX_PER_HOUR: 3, CODE_TRIES: 5 };
 export function createReset(email: string): ResetLink {
   const s = acct();
   s.resets.forEach((r) => { if (r.email === email) r.used = true; }); // a new link replaces older ones
-  const link: ResetLink = { token: secureHex(16), email, expires: Date.now() + RESET.TTL_MS, codeFails: 0 };
+  const link: ResetLink = { token: secureHex(16), email, expires: Date.now() + RESET.LINK_MS, codeFails: 0 };
   s.resets.push(link); saveAcct(); return link;
 }
 export const findReset = (token: string) => acct().resets.find((r) => r.token === token && !r.used && r.expires > Date.now()) || null;
