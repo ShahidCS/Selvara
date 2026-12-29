@@ -18,7 +18,7 @@ const SIGNED = { kind: "signatory", name: "Morgan Ellis", reference: "MSA-2026-0
 
 describe("who may confirm in place of an admin or owner", () => {
   const billing: BillingOnRecord = { name: "Taylor Quinn", email: "accounts@north.example", since: NOW - 90 * DAY, left: false, reference: "Billing account NW-1" };
-  const facts = (over: Partial<ConfirmationFacts> = {}): ConfirmationFacts => ({ person: { name: "Robin Vale", email: "robin@north.example" }, staff: ["Drew Hale", "Ravi Shah"], billing, now: NOW, ...over });
+  const facts = (over: Partial<ConfirmationFacts> = {}): ConfirmationFacts => ({ person: { name: "Robin Vale", email: "robin@north.example" }, staff: ["Drew Hale", "Ravi Shah"], ended: [], billing, now: NOW, ...over });
   const why = (i: Record<string, unknown>, over: Partial<ConfirmationFacts> = {}) => { const c = confirmationOf({ ...SIGNED, ...i } as never, facts(over)); return "error" in c ? c.error : null; };
   it("needs one of the three, a name, a record dated before the request, and both confirmations", () => {
     expect(confirmationOf(SIGNED as never, facts())).toEqual({ kind: "signatory", name: "Morgan Ellis", reference: "MSA-2026-0142", recordDate: "2026-03-02" });
@@ -44,8 +44,8 @@ describe("who may confirm in place of an admin or owner", () => {
   });
   it("names the record in Selvara's log only, and the contact in none", () => {
     const c = { kind: "signatory", name: "Morgan Ellis", reference: "MSA-2026-0142", recordDate: "2026-03-02" } as const;
-    expect(checksText(c)).toMatch(/signatory of the contract, called on the number on record \(record MSA-2026-0142, 2026-03-02\)/); expect(checksText(c, true)).toMatch(/signatory of the contract, called on the number on record$/);
-    for (const x of [checksText(c), checksText(c, true)]) expect(x).not.toMatch(/Morgan/); expect(checksText(null)).toBe("identity checks: call-back, sponsor, ID");
+    expect(checksText(c)).toMatch(/signatory of the contract, called on the number on record \(record MSA-2026-0142, 2026-03-02\)/); expect(checksText(c, "company")).toMatch(/signatory of the contract, called on the number on record$/);
+    for (const x of [checksText(c), checksText(c, "company"), checksText(c, "other")]) expect(x).not.toMatch(/Morgan/); expect(checksText(null)).toBe("identity checks: call-back, sponsor, ID");
   });
 });
 
@@ -87,6 +87,32 @@ describe("on the server", () => {
     expect(error(await x.ask({ ...over, checks: ["call-back", "sponsor", "id"], confirmation: undefined }))).toMatch(/no other active admin or owner/);
     const r = await x.ask({ ...over, confirmation: { ...SIGNED, kind: "nominated" } }); expect(r.status).toBe(202); expect(x.mails("sam@north.example")).toEqual([expect.stringMatching(/asked to restore/i)]);
     expect((await x.say(body<{ id: string }>(r).id)).status).toBe(200); expect(x.log("password.recovery.approved").find((e) => e.tenantId === x.CONTOSO)!.target).toMatch(/contact the company officially nominated/); expect(x.mails("sam@north.example")).toHaveLength(2);
+  });
+  it("is refused for somebody whose access to the company is suspended or ended, when asked for and at the decision", async () => {
+    const x = await setup(); const morgan = await x.person("morgan@north.example", "Morgan Ellis", [x.NORTH, "employee"]); const m = x.dir.memberships.find((y) => y.userId === morgan)!;
+    const id = body<{ id: string }>(await x.ask()).id; m.status = "Suspended";
+    const late = await x.say(id); expect(late.status).toBe(409); expect(error(late)).toMatch(/access to the company is suspended or ended.*Reject this request/); expect((await x.say(id, "reject")).status).toBe(200);
+    expect(error(await x.ask())).toMatch(/access to the company is suspended or ended/); expect(error(await x.ask({ confirmation: { ...SIGNED, kind: "nominated", name: "ELLIS, Morgan" } }))).toMatch(/suspended or ended/);
+    m.status = "Removed"; m.decidedAt = x.w.clock; expect(error(await x.ask())).toMatch(/suspended or ended/);
+    m.status = "Active"; expect((await x.ask()).status).toBe(202);
+  });
+  it("is refused for a suspended billing contact, whatever name the billing account has", async () => {
+    const x = await setup(); await x.account({ contactAt: x.w.clock - 90 * DAY }); const taylor = await x.person("accounts@north.example", "T. Q. Accounts", [x.NORTH, "billing"]); const m = x.dir.memberships.find((y) => y.userId === taylor)!;
+    const billing = { confirmation: { kind: "billing", calledOnRecord: true, notThePerson: true } }; const id = body<{ id: string }>(await x.ask(billing)).id; m.status = "Suspended";
+    expect(error(await x.say(id))).toMatch(/billing contact.*suspended.*Reject this request/); expect((await x.say(id, "reject")).status).toBe(200); expect(error(await x.ask(billing))).toMatch(/billing contact.*suspended/);
+    expect(body<{ why: string | null }>(await x.call("GET", `admin/mfa/contact/${x.NORTH}/${x.robin.id}`, {}, x.drew.cookie)).why).toMatch(/suspended/);
+  });
+  it("a change of the billing contact is in both logs, without the name", async () => {
+    const x = await setup(); await x.account(); const root = await x.staff("sky@platform.example", "Sky Nolan", "super");
+    const save = (over: Record<string, unknown>) => x.call("POST", "admin/billing/accounts", { tenantId: x.NORTH, plan: "Professional", cycle: "Monthly", currency: "USD", country: "US", contactName: "Taylor Quinn", contactEmail: "accounts@north.example", address: "1 Test Street", method: "Invoice and bank transfer", reason: "The company asked for it", ticket: "FIN-1201", ...over }, root.cookie);
+    expect((await save({})).status).toBe(200); expect(x.log("billing.account.updated").some((e) => /billing contact changed/.test(e.target))).toBe(false);
+    expect((await save({ contactName: "Alex Winter" })).status).toBe(200); const rows = x.log("billing.account.updated").filter((e) => /billing contact changed/.test(e.target));
+    expect(new Set(rows.map((e) => e.tenantId))).toEqual(new Set([null, x.NORTH])); expect(JSON.stringify(rows)).not.toMatch(/Winter/);
+  });
+  it("another company the person works in reads nothing about this one's admins or contact", async () => {
+    const x = await setup(); x.dir.addMember(x.CONTOSO, x.robin.id, "admin"); const id = body<{ id: string }>(await x.ask()).id; expect((await x.say(id)).status).toBe(200);
+    const done = x.log("mfa.reset.approved"); expect(done.find((e) => e.tenantId === x.NORTH)!.target).toMatch(/with no other admin the signatory/);
+    const other = done.find((e) => e.tenantId === x.CONTOSO)!.target; expect(other).toMatch(/identity checks: call-back, ID, a contact on record/); expect(other).not.toMatch(/signatory|no other admin|Northwind/);
   });
   it("offers the billing contact on record only when it was not changed lately, and checks it again at the decision", async () => {
     const x = await setup(); const ways = async () => body<{ billing: { name: string } | null; why: string | null }>(await x.call("GET", `admin/mfa/contact/${x.NORTH}/${x.robin.id}`, {}, x.drew.cookie));

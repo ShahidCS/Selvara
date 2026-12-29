@@ -35,7 +35,7 @@ import { brokenChains, CHAIN_CLEAR_KIND } from "./auditChainJob";
 import { companiesToldOfReset, removePasskeysOnReset, resetKeepsPasskeys, type ResetTold } from "./mfaReset";
 import { endRecoveryLink, recoveryEnds, recoveryLinkOf, recoveryMailBlock, recoveryRefusal, sendRecoveryLink } from "./passwordRecovery";
 import { RECOVERY, RECOVERY_ADMIN, RECOVERY_NOT_SENT, RECOVERY_REASONS } from "@/lib/passwordRecovery";
-import { billingBlock, checksText, confirmationOf, CONTACT_CHECKS, HAS_SPONSOR, holdsPhone, keptConfirmation, NEEDS_CONTACT, NO_PHONE, SPONSOR_SINCE, type BillingOnRecord, type Confirmation, type ConfirmationInput } from "@/lib/soleAdmin";
+import { billingBlock, checksText, confirmationOf, CONTACT_CHECKS, CONTACT_ENDED, contactEnded, HAS_SPONSOR, holdsPhone, keptConfirmation, NEEDS_CONTACT, NO_PHONE, SPONSOR_SINCE, type BillingOnRecord, type Confirmation, type ConfirmationInput } from "@/lib/soleAdmin";
 import { sameMailbox } from "@/lib/billingContact";
 import { EXPORT_GRANT, EXPORT_KIND, type ExportGrant } from "./adminlog";
 import { addOnName, addOnOn, isAddOn } from "@/lib/vendorQuestions";
@@ -66,15 +66,22 @@ const invoiceView = (i: Invoice, now: number) => ({ ...i, status: shown(i, now),
 type Resettable = Awaited<ReturnType<Deps["plat"]["mfaResetPeople"]>>;
 /** Whether the company has another active admin or owner, who confirms the request. */
 const hasSponsor = (people: Resettable, tenantId: string, userId: string) => people.some((x) => x.tenantId === tenantId && x.userId !== userId && (x.role === "admin" || x.role === "owner"));
-/** The billing contact on record, and whether they left. Read outside any open unit of work (connGuard.ts). */
+/** The names of the company's people whose access is suspended or ended, but for one who has it under another account. */
+async function endedNames(d: Deps, tenantId: string): Promise<string[]> {
+  const active = (await d.dir.members(tenantId, "", "Active")).map((m) => m.person); const names = [...(await d.dir.members(tenantId, "", "Suspended")).map((m) => m.person), ...(await d.dir.leavers(tenantId, "")).names];
+  return names.filter((x) => !contactEnded(x, active));
+}
+/** The billing contact on record, and whether they left or are suspended. Read outside any open unit of work (connGuard.ts). */
 async function billingOnRecord(d: Deps, by: PActor, tenantId: string): Promise<BillingOnRecord | null> {
   const rec = await pstoreOf(d).tx(by, d.now(), (t) => t.get<Account>("billing-account", tenantId), { read: true }); if (!rec) return null;
-  return { ...rec.data.contact, since: contactSince(rec, d.now()), left: !!(await contactLeft(d, { tenantId, id: "" }, rec.data)), reference: `Billing account ${rec.data.ref}` };
+  return { ...rec.data.contact, since: contactSince(rec, d.now()), left: !!(await contactLeft(d, { tenantId, id: "" }, rec.data)),
+    suspended: (await d.dir.members(tenantId, "", "Suspended")).some((m) => sameMailbox(m.email, rec.data.contact.email)), reference: `Billing account ${rec.data.ref}` };
 }
 /** Why a request that a contact on record confirmed can no longer be approved, or null (also for any other request). */
 async function contactStale(d: Deps, p: Record<string, unknown>, people: Resettable, deciderId: string): Promise<string | null> {
   const c = keptConfirmation(p); if (!c) return null;
   const tenantId = String(p.tenantId); const userId = String(p.userId); if (hasSponsor(people, tenantId, userId)) return SPONSOR_SINCE;
+  if (contactEnded(c.name, await endedNames(d, tenantId))) return CONTACT_ENDED;
   if (c.kind !== "billing") return null;
   const person = people.find((x) => x.userId === userId && x.tenantId === tenantId); const b = await billingOnRecord(d, { id: deciderId, name: "", ip: "" }, tenantId);
   return b && b.name !== c.name ? "The billing contact was changed since this was requested." : billingBlock(b, { name: person?.person ?? "", email: person?.email ?? "" }, d.now());
@@ -175,10 +182,10 @@ export async function applyGroup8(d: Deps, q: Tx | null, a: ApprovalRow, approve
     // the record first (it fails before anything changes), then the effects, each safe to repeat if the decision is retried:
     // the person's authenticators go (Supabase), then their passkeys (GAP-076), their recovery codes and every session, in every company, and the notice
     // each company's own log names that company only: what else the person belongs to is not theirs to know
-    const checks = keptConfirmation(p); const what = (company: string, theirs = false) => `${p.person} (${company}); reason: ${p.reason}; ticket ${p.ticket}; ${checksText(checks, theirs)}; ${by}; effects: authenticators, passkeys and recovery codes removed, sessions ended, person told`;
+    const checks = keptConfirmation(p); const what = (company: string, log: "selvara" | "company" | "other" = "selvara") => `${p.person} (${company}); reason: ${p.reason}; ticket ${p.ticket}; ${checksText(checks, log)}; ${by}; effects: authenticators, passkeys and recovery codes removed, sessions ended, person told`;
     await within(d, q, decider, async (t) => {
       await t.audit("mfa.reset.approved", what(String(p.company)), "Authentication");
-      for (const x of told) await t.companyAudit(x.tenantId, "mfa.reset.approved", what(x.company, true), "Authentication");
+      for (const x of told) await t.companyAudit(x.tenantId, "mfa.reset.approved", what(x.company, x.tenantId === String(p.tenantId) ? "company" : "other"), "Authentication");
     });
     await d.auth.resetMfa(uid); await removePasskeysOnReset(d, uid, checked.keepPasskeys === true); await d.store.replaceRecovery(uid, []);
     for (const ss of await d.store.sessionsOf(uid)) if (!ss.revokedAt) await d.store.updateSession(ss.idHash, { revokedAt: d.now(), revokedWhy: "MFA reset by the platform" });
@@ -192,10 +199,10 @@ export async function applyGroup8(d: Deps, q: Tx | null, a: ApprovalRow, approve
   } else if (a.kind === RECOVERY_ADMIN) {
     const uid = String(p.userId); const told = checked.told ?? []; const ends = await recoveryEnds(d, uid, String(p.tenantId));
     // each company's own log names that company only; the link itself is in no log and on no screen
-    const checks = keptConfirmation(p); const what = (company: string, theirs = false) => `${p.person} (${company}); reason: ${p.reason}; ticket ${p.ticket}; ${checksText(checks, theirs)}; ${by}; effects: a single-use link to choose a new password goes to the person's own email address`;
+    const checks = keptConfirmation(p); const what = (company: string, log: "selvara" | "company" | "other" = "selvara") => `${p.person} (${company}); reason: ${p.reason}; ticket ${p.ticket}; ${checksText(checks, log)}; ${by}; effects: a single-use link to choose a new password goes to the person's own email address`;
     await within(d, q, decider, async (t) => {
       await t.audit("password.recovery.approved", what(String(p.company)), "Authentication");
-      for (const x of told) await t.companyAudit(x.tenantId, "password.recovery.approved", what(x.company, true), "Authentication");
+      for (const x of told) await t.companyAudit(x.tenantId, "password.recovery.approved", what(x.company, x.tenantId === String(p.tenantId) ? "company" : "other"), "Authentication");
     });
     return async () => {
       if (!(await sendRecoveryLink(d, { userId: uid, tenantId: String(p.tenantId), requestId: a.id, platform: true, ends }, "Selvara support").catch(() => false))) return RECOVERY_NOT_SENT;
@@ -288,10 +295,11 @@ export function admin8Routes(h: Admin8Helpers): Record<string, H> {
       if (!contact.name || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(contact.email)) return err(400, "Enter the billing contact's name and email.");
       const rec = await t.get<Account>("billing-account", tenantId); const today = new Date(t.now).toISOString().slice(0, 10);
       const trialDays = Math.max(0, Math.min(90, Number(r.body.trialDays) || 0));
-      const next: Account = rec ? { ...rec.data, plan, cycle, currency, country, contact, address, method, contactAt: contact.name === rec.data.contact.name && sameMailbox(contact.email, rec.data.contact.email) ? contactSince(rec, t.now) : t.now }
+      const moved = !!rec && !(contact.name === rec.data.contact.name && sameMailbox(contact.email, rec.data.contact.email));
+      const next: Account = rec ? { ...rec.data, plan, cycle, currency, country, contact, address, method, contactAt: moved ? t.now : contactSince(rec, t.now) }
         : { tenantId, ref: co.ref, company: co.name, plan, cycle, currency, country, contact, address, method, status: trialDays ? "Trial" : "Active", trialEnds: trialDays ? new Date(t.now + trialDays * DAY).toISOString().slice(0, 10) : undefined, nextPeriod: trialDays ? new Date(t.now + trialDays * DAY).toISOString().slice(0, 10) : today, createdBy: c.p.person, at: t.now, contactAt: t.now };
       if (rec) await t.update("billing-account", tenantId, next, rec.version); else await t.insert("billing-account", tenantId, tenantId, next);
-      await t.audit(rec ? "billing.account.updated" : "billing.account.created", `${co.ref}: ${plan}, ${cycle}, ${currency}, tax country ${country}, ${method}${trialDays && !rec ? `, trial ${trialDays} days` : ""}; reason: ${m.reason}; ticket ${m.ticket}`, "Billing", tenantId);
+      await t.audit(rec ? "billing.account.updated" : "billing.account.created", `${co.ref}: ${plan}, ${cycle}, ${currency}, tax country ${country}, ${method}${moved ? ", billing contact changed" : ""}${trialDays && !rec ? `, trial ${trialDays} days` : ""}; reason: ${m.reason}; ticket ${m.ticket}`, "Billing", tenantId);
       return ok(next);
     });
     if (saved.status === 200) await settleRequirement(d, tenantId, r.ip); // the plan may include single sign-on now, or no longer
@@ -536,7 +544,7 @@ export function admin8Routes(h: Admin8Helpers): Record<string, H> {
     const sponsor = hasSponsor(people, tenantId, userId); if (sponsor === !!confirmation) return err(409, sponsor ? HAS_SPONSOR : NEEDS_CONTACT);
     if (confirmation && holdsPhone(details)) return err(400, NO_PHONE);
     const given = confirmation && confirmationOf({ kind: s(confirmation.kind, 20), name: s(confirmation.name, 80), reference: s(confirmation.reference, 120), recordDate: s(confirmation.recordDate, 10), calledOnRecord: confirmation.calledOnRecord === true, notThePerson: confirmation.notThePerson === true } as ConfirmationInput,
-      { person: { name: who.person, email: who.email }, staff: [c.p.person, namedName], billing: confirmation.kind === "billing" ? await billingOnRecord(d, actorOf(c, r), tenantId) : null, now: d.now() });
+      { person: { name: who.person, email: who.email }, staff: [c.p.person, namedName], ended: await endedNames(d, tenantId), billing: confirmation.kind === "billing" ? await billingOnRecord(d, actorOf(c, r), tenantId) : null, now: d.now() });
     if (given && "error" in given) return err(400, given.error); const kept = given as Confirmation | null;
     const asked = kept ? { checks: CONTACT_CHECKS, confirmation: kept } : { checks: MFA_CHECKS };
     // nobody else in the company would be told: the person is, at their own address (a mail that does not go does not stop the request)

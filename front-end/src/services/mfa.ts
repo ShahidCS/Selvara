@@ -64,14 +64,14 @@ export function validateResetFields(i: ResetFields, eligible: string[], reasons:
 /** Whether the company has another admin or owner, who confirms the request (platform staff only; the server: admin8.ts). */
 type TenantAdmin = { id: string; name: string; email: string; custId: string };
 export const hasSponsor = (a: TenantAdmin) => TENANT_ADMINS.some((x) => x.custId === a.custId && x.id !== a.id);
-const billingOf = (a: TenantAdmin) => { const c = CUSTOMERS[a.custId]; return c ? { name: String(c.contact.name), email: String(c.contact.email), since: 0, left: !!c.contact.left, reference: `Billing account ${c.id}` } : null; }; // the demonstration never changes a contact
+const billingOf = (a: TenantAdmin) => { const c = CUSTOMERS[a.custId]; return c ? { name: String(c.contact.name), email: String(c.contact.email), since: Date.UTC(2026, 0, 5), left: !!c.contact.left, reference: `Billing account ${c.id}` } : null; }; // the demonstration never changes a contact
 /** The billing contact as the form offers it, or why they cannot confirm. */
 export const billingContactFor = (a: TenantAdmin) => { const b = billingOf(a); return { billing: b ? { name: b.name } : null, why: billingBlock(b, a, Date.now()) }; };
 /** The confirmation an admin-level request keeps: null when an admin or owner confirms it. Throws SodError. */
 function confirmed(i: ResetFields, a: TenantAdmin, approver: string): Confirmation | null {
   const sponsor = hasSponsor(a); if (sponsor === !!i.confirmation) throw new SodError(sponsor ? HAS_SPONSOR : NEEDS_CONTACT);
   if (sponsor) return null; if (holdsPhone(i.reasonText)) throw new SodError(NO_PHONE);
-  const c = confirmationOf(i.confirmation, { person: a, staff: [getActor().name, approver], billing: billingOf(a), now: Date.now() }); if ("error" in c) throw new SodError(c.error); return c;
+  const c = confirmationOf(i.confirmation, { person: a, staff: [getActor().name, approver], ended: [], billing: billingOf(a), now: Date.now() }); if ("error" in c) throw new SodError(c.error); return c;
 }
 /** Why a request that a contact on record confirmed can no longer be approved, or null (also for any other request). */
 const contactStale = (p: Record<string, unknown>): string | null => {
