@@ -123,7 +123,7 @@ registerApprovalHandler("vendor.tier", {
     const people = vendorRules.get().criticalPeople;
     v.gate = "Pending"; v.gateRenewal = { at: nowStamp().slice(0, 10), from, requestedBy: a.requestedBy, approvedBy: approversOf(a) };
     wsLog("vendor.gate.renewal_required", `${v.name}: raised from ${from} to Critical, so its approved gate is pending again (${people} people); ${vendorRenewalStatus(v.status)}`, "Vendor");
-    for (const r of ROLES) if (r.tenant && /^(admin|owner)/.test(r.id) && !demoSuspended(r.person)) notifyDemo(r.person, vendorRenewalNotice(String(v.name), people, v.status), `/ws/vendors/${encodeURIComponent(v.id)}`);
+    for (const r of ROLES) if (r.tenant && /^(admin|owner)/.test(r.id) && !demoSuspended(r.person)) notifyDemo(r.person, vendorRenewalNotice(String(v.name), people, v.status), vendorPath(v.id));
   },
   closed: (a) => { const v = vFind(payloadStr(a, "vendorId")); if (v) delete v.tierPending; },
 });
@@ -189,7 +189,7 @@ export function setGate(id: string, decision: string, reason = "") {
       const why = clampText(reason, 300); if (why.length < 10) return fail("Give a reason of at least 10 characters for blocking.");
       // blocking wins, as on the server: a pending Critical gate approval is withdrawn so it can never override the block
       const ap = v.gatePending ? getApproval(v.gatePending) : undefined;
-      if (ap?.status === "Pending") { ap.status = "Withdrawn"; ap.decidedReason = `gate blocked by ${getActor().name}`; wsLog("approval.vendor.gate.withdrawn", `${ap.title} (${ap.id}); gate blocked`, "Approval"); approvals.set((s) => ({ list: [...s.list] })); tellDemo([ap.requestedBy], "vendors", `/ws/vendors/${encodeURIComponent(v.id)}`, vendorBlockedText(getActor().name, v.name, why)); }
+      if (ap?.status === "Pending") { ap.status = "Withdrawn"; ap.decidedReason = `gate blocked by ${getActor().name}`; wsLog("approval.vendor.gate.withdrawn", `${ap.title} (${ap.id}); gate blocked`, "Approval"); approvals.set((s) => ({ list: [...s.list] })); tellDemo([ap.requestedBy], "vendors", vendorPath(v.id), vendorBlockedText(getActor().name, v.name, why)); }
       delete v.gatePending; blockGate(v, why);
       return { ok: true, name: v.name as string, pending: false };
     }

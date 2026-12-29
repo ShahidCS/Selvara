@@ -96,7 +96,7 @@ describe("sending to the vendor's contact while no member has the Vendor role", 
     const c = await VendorCompany.start(); const v = (await c.ok<{ id: string }>("POST", "ws/vendors", { name: "Second Vendor Ltd", cat: "Cloud", tier: "Low", data: false }, c.jordan)).id;
     const member = () => c.call("POST", `ws/vendors/${v}/questionnaire`, { contactId: "" }, c.jordan);
     expect(body<{ error: string }>(await member()).error).toBe("Send the questionnaire by email to the vendor's contact."); c.d.mail = null;
-    const first = "Email is not set up yet, so the questionnaire cannot go to the vendor's contact. Ask a Company Admin to have email set up first.";
+    const first = "Email is not set up for this platform yet, so the questionnaire cannot go to the vendor's contact. Ask the platform team to set it up first.";
     expect(body<{ error: string }>(await member()).error).toBe(first); expect(body<{ error: string }>(await c.call("POST", `ws/vendors/${v}/questionnaire/email`, { email: LEAD }, c.jordan)).error).toBe(first);
   });
 });
@@ -115,11 +115,11 @@ describe("what the company's screens offer", () => {
   const html = (x: React.ReactElement) => renderToStaticMarkup(<LayerProvider>{x}</LayerProvider>); const none = { vendorId: "V-1", close: () => undefined };
   it("without a member who has the Vendor role: only email, with answer dates the link lasts for; without email, what to do first", () => {
     const mail = html(<SendQuestionnaire {...none} mail linkDays={14} contacts={[]} />); expect(mail).toContain("Contact&#x27;s work email"); expect(mail).not.toMatch(/Vendor role|21 days|30 days/); expect(mail).toContain("The link works for 14 days.");
-    const off = html(<SendQuestionnaire {...none} mail={false} linkDays={14} contacts={[]} />); expect(off).toContain("Email is not set up yet"); expect(off).toContain("Ask a Company Admin to have email set up first."); expect(off).not.toContain("Vendor role");
+    const off = html(<SendQuestionnaire {...none} mail={false} linkDays={14} contacts={[]} />); expect(off).toContain("Email is not set up yet"); expect(off).toContain("Ask the platform team to set it up first."); expect(off).not.toContain("Vendor role");
     expect(html(<SendQuestionnaire {...none} mail linkDays={30} contacts={[{ id: "u1", name: "Robin Vale" }]} />)).toContain("A member with the Vendor role");
   });
   it("changing a member contact when there is no other: cancel it and send it by email", () => {
     const q = { id: "VQ-1", vendor: "Example Vendor Ltd", contact: "Robin Vale", contactId: "u1" } as never;
-    expect(html(<ChangeContact q={q} mail contacts={[]} close={() => undefined} />)).toContain("then send it by email to the vendor&#x27;s new contact"); expect(html(<ChangeContact q={q} mail={false} contacts={[]} close={() => undefined} />)).toContain("have email set up");
+    expect(html(<ChangeContact q={q} mail contacts={[]} close={() => undefined} />)).toContain("then send it by email to the vendor&#x27;s new contact"); expect(html(<ChangeContact q={q} mail={false} contacts={[]} close={() => undefined} />)).toContain("Ask the platform team to set it up");
   });
 });

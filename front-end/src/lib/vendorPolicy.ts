@@ -100,5 +100,5 @@ export function answerDaysInput(raw: unknown, linkDays: number): { days: number 
 export const answerDayChoices = (linkDays: number): number[] => [...new Set([7, 14, 21, 30].filter((x) => x <= linkDays).concat(linkDays))];
 /** Whom a questionnaire goes to when no member has the Vendor role: that role is not given to new members. */
 export const SEND_BY_EMAIL = "Send the questionnaire by email to the vendor's contact.";
-export const MAIL_FIRST = "Email is not set up yet, so the questionnaire cannot go to the vendor's contact. Ask a Company Admin to have email set up first.";
-export const NO_OTHER_MEMBER = (mail: boolean) => (mail ? "No other member has the Vendor role. Cancel this questionnaire, then send it by email to the vendor's new contact." : "No other member has the Vendor role, and email is not set up yet. Ask a Company Admin to have email set up, then cancel this questionnaire and send it to the vendor's new contact by email.");
+export const MAIL_FIRST = "Email is not set up for this platform yet, so the questionnaire cannot go to the vendor's contact. Ask the platform team to set it up first.";
+export const NO_OTHER_MEMBER = (mail: boolean) => (mail ? "No other member has the Vendor role. Cancel this questionnaire, then send it by email to the vendor's new contact." : "No other member has the Vendor role, and email is not set up for this platform yet. Ask the platform team to set it up, then cancel this questionnaire and send it to the vendor's new contact by email.");

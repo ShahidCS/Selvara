@@ -1,6 +1,7 @@
 /* Where a workspace four-eyes request opens (WS9): its record's page when it has one, else its module's screen. One table for My Work, for the
    notices about a request (server/ws/common.ts tellRequester) and for the demonstration. */
 import { FOUR_EYES_DECIDED_IN, POLICY_WINDOW_KIND, fourEyesPath } from "./rulesWs";
+import { vendorPath } from "./vendorNotices";
 import { CRITICAL_APPROVERS_KIND } from "./vendorPolicy";
 
 /** The module of the kinds FOUR_EYES_DECIDED_IN does not list, by how they start; the first that fits. */
@@ -19,7 +20,7 @@ export function requestPath(kind: string, mod: string, subject: string | null | 
   if (kind.startsWith("scim.")) return TEAM_SCIM; // decided on Team & Rules › Provisioning
   if (kind.startsWith("export.")) return "/ws/team/exports"; // decided on Team & Rules › Export permissions (phase 3c-1c)
   if (kind === "policy.approve" && subject) return `/ws/policies/${subject}`;
-  if (mod === "vendors" && typeof payload?.vendorId === "string") return `/ws/vendors/${encodeURIComponent(payload.vendorId)}`;
+  if (mod === "vendors" && typeof payload?.vendorId === "string") return vendorPath(payload.vendorId);
   return fourEyesPath(kind, mod, subject, payload);
 }
 /** Kinds whose own sweep tells the people concerned in its own words: policy reviews and emergency changes (server/ws/policies.ts), risk acceptances (risk.ts) and access (access.ts). */

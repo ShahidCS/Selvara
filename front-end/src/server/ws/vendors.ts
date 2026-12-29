@@ -227,7 +227,7 @@ registerFourEyes("vendor.tier", { mod: "vendors", apply: async (_d, t, a, by, ms
   if (!renew) return;
   const { people } = await criticalNeeds(t);
   await t.audit("vendor.gate.renewal_required", `${v.name}: raised from ${from} to Critical, so its approved gate is pending again (${people} people); ${vendorRenewalStatus(v.status)}`, "Vendor");
-  for (const m of ms) if (GATE_ROLES.includes(m.role)) await t.notify(m.id, vendorRenewalNotice(v.name, people, v.status), `/ws/vendors/${encodeURIComponent(v.id)}`);
+  for (const m of ms) if (GATE_ROLES.includes(m.role)) await t.notify(m.id, vendorRenewalNotice(v.name, people, v.status), vendorPath(v.id));
 } });
 registerFourEyes("vendor.waiver", { mod: "vendors", apply: async (_d, t, a, by) => {
   const rec = await load(t, String(a.payload.vendorId)); const v = rec.data;
@@ -509,7 +509,7 @@ export function vendorRoutes(h: WsHelpers) {
   /** A new portal link for a questionnaire sent by email (the old one stops working; three wrong addresses are forgiven), emailed again. */
   const portalRelink = wsRoute(h, "vendors", async (d, r, c) => {
     refuse(vendorAssessBlock(c.actor.role));
-    if (!mailConfigured(d)) invalid("Email is not set up yet.");
+    if (!mailConfigured(d)) invalid(MAIL_FIRST);
     const linkDays = settingOf<number>(await governanceIn(d, c.actor), "vendor.linkDays"); // phase 3a, read before the unit of work (connGuard.ts)
     const out = await tx(d, c, async (t) => {
       const rec = (await t.get<PortalQuestionnaire>("vendor-questionnaire", str(r.path[2], 20))) ?? missing("Questionnaire"); const p = rec.data.portal;
@@ -583,7 +583,7 @@ export function vendorRoutes(h: WsHelpers) {
       if (!OPEN_Q.includes(q.status)) invalid(q.status === "Cancelled" ? "This questionnaire was cancelled." : "This questionnaire was submitted. Its contact can no longer change.");
       const was = q.contact; const p = q.portal;
       if (p) {
-        if (!mailConfigured(d)) invalid("Email is not set up yet.");
+        if (!mailConfigured(d)) invalid(MAIL_FIRST);
         if (!isEmail(email)) invalid("This questionnaire was sent by email. Enter the new contact's work email.");
         const block = workEmailBlock(email); if (block) invalid(block);
         if (email === p.email) invalid("That is already the contact's address. Use Send a new link instead.");
@@ -666,7 +666,7 @@ export function vendorRoutes(h: WsHelpers) {
         q.status = "Submitted"; q.submittedAt = day(t.now);
       }
       if (send || changed.length) await t.update("vendor-questionnaire", rec.id, q, rec.version);
-      if (send) { await t.audit("vendor.questionnaire.submitted", `${q.vendor} (${q.id}) by ${c.actor.name}`, "Vendor"); await tellAboutRecord(t, [q.sentById], "vendors", `/ws/vendors/${encodeURIComponent(q.vendorId)}`, `${c.actor.name} submitted the security questionnaire for ${q.vendor}.`); }
+      if (send) { await t.audit("vendor.questionnaire.submitted", `${q.vendor} (${q.id}) by ${c.actor.name}`, "Vendor"); await tellAboutRecord(t, [q.sentById], "vendors", vendorPath(q.vendorId), `${c.actor.name} submitted the security questionnaire for ${q.vendor}.`); }
       // GAP-056 (owner's decision): a draft save that changed answers is recorded with the question numbers only, never the answers
       else if (changed.length) await t.audit("vendor.questionnaire.draft_saved", `${q.vendor} (${q.id}) by ${c.actor.name}: ${idList(changed)}`, "Vendor");
       if (conflicts.length) await t.audit("vendor.questionnaire.draft_conflict", `${q.vendor} (${q.id}) by ${c.actor.name}: ${idList(conflicts.map((i) => `Q${i + 1}`))} changed since the page was opened; the saved answers were kept`, "Vendor");
