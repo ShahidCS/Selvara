@@ -19,8 +19,11 @@ describe("what the confirmation says", () => {
     for (const p of Object.values(ACCOUNT_PURPOSE)) expect(copyFor(p)).toBe(ACCOUNT_STEP_UP_COPY);
   });
   it("offers a passkey just after single sign-on only to someone whose single sign-on stands in for the password", () => {
-    expect(noPasswordHelp({})).toBe(""); expect(noPasswordHelp({ sso: true })).toMatch(/Forgot password.*add a passkey.*within 5 minutes/);
-    for (const o of [{ sso: true, ownPassword: true }, { sso: true, both: true }]) { expect(noPasswordHelp(o)).toMatch(/Forgot password/); expect(noPasswordHelp(o)).not.toMatch(/passkey|5 minutes/); }
+    expect(noPasswordHelp({ totp: true })).toBe(""); expect(noPasswordHelp({ sso: true, totp: true })).toMatch(/Forgot password.*add a passkey.*within 5 minutes/);
+    for (const o of [{ sso: true, totp: true, ownPassword: true }, { sso: true, totp: true, both: true }]) { expect(noPasswordHelp(o)).toMatch(/Forgot password/); expect(noPasswordHelp(o)).not.toMatch(/passkey|5 minutes/); }
+  });
+  it("sends someone with no authenticator app to confirm with to Selvara support, since Forgot password asks for a code from one", () => {
+    for (const o of [{ sso: true, totp: false, ownPassword: true }, { sso: true, totp: false, both: true }]) expect(noPasswordHelp(o)).toMatch(/Forgot password needs an authenticator app.*Selvara support/);
   });
 });
 describe("the confirmation before it can be given", () => {

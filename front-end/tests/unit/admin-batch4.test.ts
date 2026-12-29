@@ -144,16 +144,31 @@ describe("closing a company: four eyes, suspended at once, 30 days of read and e
     const decideFlag = (cookie: string, id: string, decision: string) => call("POST", `ws/export-flags/${id}/${decision}`, { note: "A test key, already revoked" }, cookie);
     const flagged = (r: Res) => { expect([r.status, body<{ code?: string }>(r).code], JSON.stringify(r.body)).toEqual([403, "EXPORT_FLAGGED"]); return body<{ flags: { id: string }[] }>; };
     const newest = async () => body<{ flags: { id: string; status: string }[] }>(await call("GET", "ws/export-settings", {}, casey.cookie)).flags.find((f) => f.status === "Pending")!.id;
+    const told = (userId: string) => store.notices.filter((n) => n.userId === userId && /EXF-/.test(n.text)).at(-1)!.text;
     for (const run of [() => call("POST", "ws/exports", { action: "controls.soa.exported" }, p.jordan.cookie), () => call("POST", "ws/exports/commitments", { format: "csv" }, p.jordan.cookie)]) {
       flagged(await run()); const id = await newest();
+      expect(told(casey.id)).toMatch(new RegExp(`^Review ${id}: .* Allow it once or refuse it\\.$`)); // what the window allows, and no more
       const own = await decideFlag(p.jordan.cookie, id, "allow"); expect(own.status).toBe(403); expect(err(own)).toMatch(/your own|another company admin/i);
       expect((await decideFlag(owen.cookie, id, "allow")).status).toBe(403); // not a company admin
       for (const other of ["block-person", "block-company"]) { const no = await decideFlag(casey.cookie, id, other); expect(no.status).toBe(403); expect(err(no)).toMatch(/^This company is closing/); }
       expect((await decideFlag(casey.cookie, id, "allow")).status).toBe(200); expect((await run()).status).toBe(200);
       flagged(await run()); expect((await decideFlag(casey.cookie, await newest(), "refuse")).status).toBe(200); // allowed once
+      expect(told(p.jordan.id)).toMatch(/refused your .* export .*While the company is closing its records cannot be changed\. Contact Casey Morgan if you still need the export\.$/);
     }
     expect(err(await call("POST", "ws/export-flags/unblock", { scope: "company", reason: "The records were cleaned" }, casey.cookie))).toMatch(/^This company is closing/);
     expect(err(await call("POST", "ws/controls", { title: "Another", domain: "Governance" }, casey.cookie))).toMatch(/^This company is closing/);
+  });
+  it("a block in force when the closure starts stays in force: a flagged export is refused at once, for everyone", async () => {
+    const p = await setup(); const casey = await member("casey@acme.example", "admin", "Casey Morgan");
+    const key = ["sk", "live", "Q1w2E3r4T5y6U7i8"].join("_"); // synthetic, built at run time
+    expect((await call("POST", "ws/commitments", { name: "Backup report", detail: `Sent with ${key}`, type: "Contractual", due: "2027-06-30" }, p.jordan.cookie)).status).toBe(200);
+    const run = (cookie: string) => call("POST", "ws/exports/commitments", { format: "csv" }, cookie); const status = (r: Res) => body<{ flag: { id: string; status: string } }>(r).flag;
+    const first = status(await run(p.jordan.cookie)); expect(first.status).toBe("Pending");
+    expect((await call("POST", `ws/export-flags/${first.id}/block-company`, {}, casey.cookie)).status).toBe(200);
+    await close(p);
+    for (const cookie of [p.jordan.cookie, casey.cookie]) expect(status(await run(cookie)).status).toBe("Blocked-company");
+    expect((await call("POST", `ws/export-flags/${status(await run(p.jordan.cookie)).id}/allow`, {}, casey.cookie)).status).toBe(400); // decided already
+    expect((await call("POST", "ws/export-flags/unblock", { scope: "company", reason: "The records were cleaned" }, casey.cookie)).status).toBe(403);
   });
   it("BP-010: a legal hold refuses the closure when it is asked for and when it is approved, and both screens show it", async () => {
     const p = await setup(); await p.dana.elevate(); await p.eli.elevate();

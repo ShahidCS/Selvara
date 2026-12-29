@@ -63,9 +63,11 @@ export const ACCOUNT_STEP_UP_COPY: StepUpCopy = {
 };
 /** The help under the password when only the Selvara password counts, and not a single sign-on. */
 export const OWN_NO_PASSWORD = "Never set a Selvara password? Sign out and choose Forgot password on the sign-in page: it asks for a code from your app.";
+/** The same for someone with no authenticator app to confirm with, only a passkey: Forgot password asks for a code from an app. */
+export const OWN_NO_PASSWORD_NO_APP = "Never set a Selvara password? Forgot password needs an authenticator app. If your account has none, contact Selvara support.";
 
 /** That help for this person: none unless they signed in with single sign-on. */
-export const noPasswordHelp = (o: Pick<StepUpOptions, "sso" | "both" | "ownPassword">): string => (!o.sso ? "" : o.both || o.ownPassword ? OWN_NO_PASSWORD : SSO_NO_PASSWORD);
+export const noPasswordHelp = (o: Pick<StepUpOptions, "sso" | "totp" | "both" | "ownPassword">): string => (!o.sso ? "" : !(o.both || o.ownPassword) ? SSO_NO_PASSWORD : o.totp ? OWN_NO_PASSWORD : OWN_NO_PASSWORD_NO_APP);
 /** What the prompt over an open dialog says, by the change the confirmation is for. */
 export const copyFor = (purpose: string): StepUpCopy => purpose.startsWith("approve:") ? APPROVE_STEP_UP_COPY : companyOfPurpose(purpose) !== null ? ENTER_STEP_UP_COPY : purpose.startsWith("account:") ? ACCOUNT_STEP_UP_COPY : ACCESS_STEP_UP_COPY;
 

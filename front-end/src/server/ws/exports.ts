@@ -200,7 +200,7 @@ export function exportRoutes(h: WsHelpers) {
     const admins = found.count ? await flagAdmins(d, me) : [];
     const done = await tx(d, c, async (t) => {
       let used: ExportFlag | null = null;
-      if (found.count) { const f = await flagCheck(t, me, ds, filter, exportFilterKey(filter), found, admins); if ("refused" in f) return f; used = f.used; }
+      if (found.count) { const f = await flagCheck(t, me, ds, filter, exportFilterKey(filter), found, admins, !!c.a.closing); if ("refused" in f) return f; used = f.used; }
       await t.audit("data.exported", `${ds.label}: ${out.length} of ${total} rows, ${format.toUpperCase()}; filters: ${filterText(filter)}; file ${name}${sensitive ? "; step-up confirmed" : ""}`
         + `${used ? `; ${found.count} secret-looking value${found.count === 1 ? "" : "s"} included as allowed once (${used.id})` : ""}`,
         sensitive || used ? "Security" : "Data", false, { record: null });

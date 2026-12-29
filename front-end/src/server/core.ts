@@ -918,8 +918,10 @@ const switchCompany = signed(async (d, r, { s: me, p, a }) => {
   if (me.authMethod === "magic" && !(await magicAllowedIn(d, to.company.id, p, r.ip))) return err(409, `${to.company.name} does not allow sign-in links. Sign out, then sign in with your password.`);
   // the identity provider vouches for the person in its own company only: from then on the session stands on their own password
   await d.store.updateSession(me.idHash, { tenantId: to.company.id, ...(confirmed ? { authMethod: "password", ssoConnection: null } : {}) }); await d.store.kvSet("lastCompany", p.id, to.company.id);
-  if (confirmed) { await passwordConfirmed(d, me); await d.store.kvSet("sso-home", me.idHash, me.tenantId, Math.max(1, me.expiresAt - d.now())); }
-  const how = to.company.id === me.tenantId ? "already in this company" : (await d.store.kvGet<string>("sso-home", me.idHash)) === to.company.id ? "returned from another company" : "entered from another company";
+  if (confirmed) await passwordConfirmed(d, me);
+  const here = to.company.id === me.tenantId; const first = here ? null : await d.store.kvGet<string>("session-home", me.idHash); // the company the session began in, kept from its first switch
+  if (!here && !first) await d.store.kvSet("session-home", me.idHash, me.tenantId, Math.max(1, me.expiresAt - d.now()));
+  const how = here ? "already in this company" : first === to.company.id ? "returned from another company" : "entered from another company";
   const next: Access = { role: to.role, platform: false, company: to.company };
   await audit(d, r, actorOf(p, next), "auth.company.switched", `${to.company.ref}: ${confirmed ? "from a session opened by another company's single sign-on, confirmed with the Selvara password and the person's own second step" : how}`);
   if (confirmed) await notify(d, p.id, `Your session opened by single sign-on entered ${to.company.name}, confirmed with your password and second step. ${NOT_YOU}`);

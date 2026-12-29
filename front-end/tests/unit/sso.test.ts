@@ -532,7 +532,9 @@ describe("entering another company from a session opened by single sign-on (SOD_
   it("the help for someone who never set a Selvara password names a way that works for them", async () => {
     await setup(); let c = await viaProvider(); const opts = async (purpose: string) => plainCall("POST", "me/step-up/options", { purpose }, c);
     expect((await opts("export:access")).body).toMatchObject({ sso: true, ownPassword: true });
-    await auth.resetMfa(av.id); c = await viaProvider();
+    await givePasskey(); await auth.resetMfa(av.id); c = await viaProvider(); // a passkey and no app: the password is asked with it, and the form is told there is no app
+    expect((await opts("account:passkey-add")).body).toMatchObject({ totp: false, passkey: true, sso: true, both: true });
+    for (const k of await store.passkeysOf(av.id)) await store.deletePasskey(k.id); c = await viaProvider();
     for (const purpose of [ENTER, "export:access", "approve:r-1"]) { const no = await opts(purpose); expect(no.status).toBe(409); expect(error(no)).toMatch(/Never set a Selvara password\?.*Within 5 minutes.*Forgot password/); expect(error(no)).not.toMatch(/other-co|Other Test Co/); }
     expect((await call("POST", "me/authenticators", { password: "", code: "" }, c)).status).toBe(200); // the first of those steps
   });

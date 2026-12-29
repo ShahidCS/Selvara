@@ -3,9 +3,10 @@
    1. One asks to close a company, with a reason and a ticket (a platform request, kind platform-company-close).
    2. A different one approves it (four eyes; never the requester). In that decision the database suspends the company
       (platform_close_company: members lose access) and the closure is recorded (platform record company-closure, status Window).
-   3. For 30 days the company's active admins and owners can still sign in, to read and export its data and nothing else
-      (closing_company_access; core.ts lets such a session use reads and the export routes only). BP-010: a company admin may also place
-      a legal hold, which only stops the deletion.
+   3. For 30 days the company's active admins and owners can still sign in, to read and export its data, and little else
+      (closing_company_access; core.ts lets such a session use reads and the routes of CLOSING_WRITES). BP-010: a company admin may also place
+      a legal hold, which only stops the deletion, and allow once or refuse a flagged export another person asked for (closingMay). A block
+      on exports with secret-looking values that was in force before stays in force.
    4. During those 30 days two super admins can cancel the closure (a request one asks and another approves): the company gets back the
       status it had and its people their access.
    5. After them, the daily purge job (cron/purge, purge.ts) deletes the company through the database (close_company_delete), which

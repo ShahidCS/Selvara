@@ -322,7 +322,7 @@
     },
     {
       "q": "Documents while the company is closing?",
-      "a": "Members outside administration (Trust Center Visitor, Vendor Contact and others who see the page) cannot open documents, request documents, accept the NDA, subscribe or ask during the closure's export window (\"not available\"). Admins and Owners keep reading (and previewing) as the window allows: read and export only (an admin may also place a legal hold on the company's records)."
+      "a": "Members outside administration (Trust Center Visitor, Vendor Contact and others who see the page) cannot open documents, request documents, accept the NDA, subscribe or ask during the closure's export window (\"not available\"). Admins and Owners keep reading (and previewing) as the window allows: read and export only (an admin may also place a legal hold on the company's records, and allow once or refuse a colleague's flagged export)."
     }
   ],
   "demoDifferences": [
@@ -1357,7 +1357,7 @@
         {
           "file": "front-end/src/server/core.ts",
           "find": "if (c.a.closing && r.method !== \"GET\" && !closingMay(r.route ?? \"\", r.path)) return err(403, closingOnly(c.a.closing.exportUntil));",
-          "what": "admins and owners read and export; an admin may also place a legal hold"
+          "what": "admins and owners read and export; an admin may also place a legal hold, and allow once or refuse a colleague's flagged export"
         }
       ]
     },

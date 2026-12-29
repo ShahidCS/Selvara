@@ -261,7 +261,7 @@ Created automatically when the first request from an email domain is approved: o
 
 **Documents while the company is closing?**
 
-Members outside administration (Trust Center Visitor, Vendor Contact and others who see the page) cannot open documents, request documents, accept the NDA, subscribe or ask during the closure's export window ("not available"). Admins and Owners keep reading (and previewing) as the window allows: read and export only (an admin may also place a legal hold on the company's records).
+Members outside administration (Trust Center Visitor, Vendor Contact and others who see the page) cannot open documents, request documents, accept the NDA, subscribe or ask during the closure's export window ("not available"). Admins and Owners keep reading (and previewing) as the window allows: read and export only (an admin may also place a legal hold on the company's records, and allow once or refuse a colleague's flagged export).
 
 ## In the demonstration build
 

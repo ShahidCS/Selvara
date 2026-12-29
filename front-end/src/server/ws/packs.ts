@@ -46,7 +46,7 @@ export async function packDone(d: Deps, r: Req, c: C, pack: ReportPack, pass: Pa
   const admins = found.count ? await flagAdmins(d, c.actor) : []; // before the unit of work (connGuard.ts)
   const out = await d.ws.tx(c.actor, d.now(), async (t): Promise<{ refused: Res } | { used: ExportFlag | null }> => {
     let used: ExportFlag | null = null;
-    if (found.count) { const f = await flagCheck(t, c.actor, pack, filter, exportFilterKey(filter), found, admins); if ("refused" in f) return { refused: f.refused }; used = f.used; }
+    if (found.count) { const f = await flagCheck(t, c.actor, pack, filter, exportFilterKey(filter), found, admins, !!c.a.closing); if ("refused" in f) return { refused: f.refused }; used = f.used; }
     await record(t, packAbout(rows.length, pass, used ? { count: found.count, id: used.id } : null), pass.stepUp || used ? "Security" : null); return { used };
   });
   if ("refused" in out) {

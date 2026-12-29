@@ -371,6 +371,10 @@ describe("companies: sessions belong to one company, roles come from memberships
     expect((await call("GET", "team/members", {}, { cookie: a.cookie })).status).toBe(403); // an employee in Globex, though an admin in Acme
     expect((await call("GET", "team/settings", {}, { cookie: a.cookie })).status).toBe(403);
     expect(store.auditLog.find((x) => x.action === "auth.company.switched")!.tenantId).toBe(GLOBEX);
+    // each company's log says whether the person entered from, or returned from, another company, and never which
+    const switched = async (company: string) => { expect((await call("POST", "auth/company", { company }, { cookie: a.cookie })).status).toBe(200); return store.auditLog.filter((x) => x.action === "auth.company.switched").at(-1)!; };
+    const home = await switched("acme-eu"); expect(home.tenantId).not.toBe(GLOBEX); expect(home.target).toBe("acme-eu: returned from another company");
+    expect(await switched("globex-uk")).toMatchObject({ tenantId: GLOBEX, target: "globex-uk: entered from another company" });
     expect((await signIn("alex.kim@company.example", NEW)).status).toBe(401); // the join request did not change the password
     const again = await signIn("alex.kim@company.example");
     expect((again.body as { company: { ref: string } }).company.ref).toBe("globex-uk"); // the company used last

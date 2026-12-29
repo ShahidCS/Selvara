@@ -11,7 +11,7 @@
    - Entering another company from a session opened by single sign-on (lib/privilegedRequests.ts enterCompanyPurpose) needs the Selvara password
      with either second step, refuses while the account is locked, and is audited in the log of the company to be entered: the company whose
      single sign-on opened the session is not told which other companies the person belongs to. Nor is any company when the person switches:
-     its log says that they entered from, or returned from, another company (core.ts switchCompany).
+     its log says that they entered from another company, or returned from one to the company the session began in (core.ts switchCompany).
    - The same password and second step protect recovery codes and passkeys for a person in several companies (core.ts accountGate). For both,
      only an authenticator app or passkey the account had before the session began counts: one added during it waits for the next sign-in.
    WS1 (delegation) reuses consumeStepUp with its own purposes: delegation:create, delegation:extend and delegation:end (lib/rulesWs.ts). */
@@ -43,8 +43,9 @@ const bySso = (c: Pick<Ctx, "s">) => c.s.authMethod === "sso";
 export const notByPassword = (s: SessionRow): boolean => !!s.ssoConnection || (s.authMethod !== "password" && s.authMethod !== "magic");
 /** Whether this session's sign-in does not stand in for the Selvara password: opened by single sign-on (or by a method not recorded), and
  *  the person belongs to several companies, so one company's identity provider would speak for the others. A membership that can come back
- *  counts (directory.ts inSeveralCompanies): a passkey or recovery codes added now would still open that company then. It only asks for more;
- *  "Forgot password" gives the password to someone who never set one. */
+ *  counts (directory.ts inSeveralCompanies): a passkey or recovery codes added now would still open that company then. It only asks for more.
+ *  "Forgot password" gives the password to someone who never set one and has an authenticator app; someone with a passkey only goes to Selvara
+ *  support, who reset the second step, passkeys included, so that an app can be added at the next sign-in. */
 export const ssoNotEnough = async (d: Deps, s: SessionRow): Promise<boolean> =>
   notByPassword(s) && (await d.dir.inSeveralCompanies(s.userId));
 /** The person's authenticator apps and passkeys that may confirm `purpose`: all of them, or, with the password (purposeNeedsPassword), those

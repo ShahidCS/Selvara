@@ -58,8 +58,9 @@ export async function flagAdmins(d: Deps, me: Actor) {
 }
 
 /** An export (a table's, or a report's: packs.ts) that holds secret-looking values: refused at once by a block (a Blocked record), run under a live "Allow once" (the flag
- *  becomes Used), or refused and sent for review (a Pending record). Admins are told in the first and last case. Never stores a value. */
-export async function flagCheck(t: WsTx, me: Actor, ds: { id: string; label: string }, filter: ExportFilter, filterKey: string, found: { count: number; locations: FlagLocation[] }, admins: { id: string; name: string }[]): Promise<{ refused: Res } | { used: ExportFlag }> {
+ *  becomes Used), or refused and sent for review (a Pending record). Admins are told in the first and last case. Never stores a value.
+ *  `closing`: the company is in its closure's export window, where one export is allowed or refused and no block is set (closure.ts closingMay). */
+export async function flagCheck(t: WsTx, me: Actor, ds: { id: string; label: string }, filter: ExportFilter, filterKey: string, found: { count: number; locations: FlagLocation[] }, admins: { id: string; name: string }[], closing: boolean): Promise<{ refused: Res } | { used: ExportFlag }> {
   await sweepFlags(t);
   const blocked = blockedFor(await flagBlocksOf(t), me.id);
   if (!blocked) { // a block always wins over an allowance (deny by default)
@@ -85,7 +86,7 @@ export async function flagCheck(t: WsTx, me: Actor, ds: { id: string; label: str
     "Security", false, { record: flagRecord(id) });
   const text = blocked
     ? `${me.name}'s ${ds.label} export was refused at once (${id}): ${values(found.count)} in ${where}. Exports with secret-looking values are blocked ${blocked === "company" ? "for the whole company" : "for this person"}; no decision is needed.`
-    : `Review ${id}: ${me.name}'s ${ds.label} export was refused, ${values(found.count)} in ${where}. Allow it once, refuse it or block.`;
+    : `Review ${id}: ${me.name}'s ${ds.label} export was refused, ${values(found.count)} in ${where}. ${closing ? "Allow it once or refuse it." : "Allow it once, refuse it or block."}`;
   for (const a of admins) await t.notify(a.id, text, FLAGS_PAGE);
   return { refused: { status: 403, body: { error: flagRefusal(found.count, found.locations, blocked), code: EXPORT_FLAGGED, flag: { id, status, count: found.count, locations: found.locations.slice(0, 20) } } } };
 }
@@ -152,7 +153,7 @@ export function exportFlagRoutes(h: WsHelpers) {
         : decision === "block-person" ? `refused; ${f.requesterName}'s exports with secret-looking values are blocked` : "refused; exports with secret-looking values are blocked for the whole company";
       await t.audit(D.action, `${f.id}: ${f.datasetLabel} by ${f.requesterName}, ${what}; decided by ${me.name}${note ? `; note: ${note}` : ""}`, "Security", false, { record: flagRecord(f.id), ...(changes ? { changes } : {}) });
       const tell = decision === "allow" ? `${me.name} allowed your ${f.datasetLabel} export once (${f.id}). Run the same export with the same filters before ${utcMin(t.now + FLAG_ALLOW_MS)}; it will include the values as they are.`
-        : decision === "refuse" ? `${me.name} refused your ${f.datasetLabel} export (${f.id}): it held secret-looking values. Remove them from the records, then export again.`
+        : decision === "refuse" ? `${me.name} refused your ${f.datasetLabel} export (${f.id}): it held secret-looking values. ${c.a.closing ? `While the company is closing its records cannot be changed. Contact ${me.name} if you still need the export.` : "Remove them from the records, then export again."}`
         : decision === "block-person" ? `${me.name} refused your ${f.datasetLabel} export (${f.id}) and blocked your exports that hold secret-looking values: such exports are now refused at once. Your other exports still work.`
         : `${me.name} refused your ${f.datasetLabel} export (${f.id}) and blocked exports with secret-looking values for the whole company: such exports are now refused at once.`;
       await t.notify(f.requesterId, tell, packPage(f.dataset) ?? exportPage(exportDataset(f.dataset)?.module ?? "work"));
