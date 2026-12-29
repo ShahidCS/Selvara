@@ -94,7 +94,7 @@
   "notifications": [
     {
       "trigger": "Reset requested",
-      "recipients": "the named approver only, reminded at half and 90 percent of its time; the requester when it is decided or ran out",
+      "recipients": "the named approver only, reminded at the first scheduled run after half and after 90 percent of its time; the requester when it is decided or ran out",
       "channel": "in-app and email (never who is reset; the outcome in-app only)"
     },
     {

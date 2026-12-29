@@ -168,7 +168,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | Address blocked or lifted | nobody is notified by the server; staff see the list and the platform log (auth.ip.blocked / auth.ip.unblocked) | none |
 | Erasure approved / completed | the person is not notified by the server; affected companies get privacy.erasure.completed in their log | in-app (audit log) |
 | An approved erasure can be completed (its 14 days have passed) | every active Platform Super Admin, on the day and weekly until it is completed or cancelled (job 30): a count and a date | in-app and email |
-| Purge deletion switch-on requested | every other active Platform Super Admin (reminded at half and 90 percent of its time); the requester when it is decided or ran out | in-app and email (the outcome in-app only) |
+| Purge deletion switch-on requested | every other active Platform Super Admin (reminded at the first scheduled run after half and after 90 percent of its time); the requester when it is decided or ran out | in-app and email (the outcome in-app only) |
 
 ## 9. Audit log events
 

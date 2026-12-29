@@ -191,7 +191,7 @@
       "channel": "in-app"
     },
     {
-      "trigger": "A waiting request passes half and nine tenths of its time",
+      "trigger": "A waiting request has passed half, and nine tenths, of its time (at the next scheduled run)",
       "recipients": "the people who may decide it: a named approver and their active delegate only",
       "channel": "in-app"
     }

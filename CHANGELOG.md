@@ -10,13 +10,13 @@ Work that waits for somebody reaches them: requests, decisions, dates and questi
 
 ### Added
 - **Customers & Usage:** a super admin can ask for a company's plan tier and setting locks, with a ticket and a reason for each lock. The approver reads the tier, each locked setting and its reason, and the company's admins are told in the app and by email when it changes.
-- **Platform decisions:** super admins are told in the app and by email when a decision waits, and again at half and 90 percent of its time. The person who asked is told the outcome. One company or one colleague costs each super admin at most three emails an hour; every request stays in its list.
+- **Platform decisions:** super admins are told in the app and by email when a decision waits, and reminded after half and after 90 percent of its time, when the scheduler runs. It runs once a day for now, so a decision with a short time may get one reminder or none. The person who asked is told the outcome. One company or one colleague costs each super admin at most three emails an hour; every request stays in its list.
 - **Plan requests:** super admins are told when a company asks for another plan, and its Company Admins and Billing admins are told the answer. While a change is pending, the company can ask to keep its current plan; accepting that cancels the change.
 - **Closing a company:** the Company Owner and all Company Admins get an email and a notice when a closure is approved or cancelled, and 7 days and 1 day before the deletion.
 - **Account erasure:** super admins are reminded on the day an approved erasure can be completed, and weekly after that. A person still completes it.
 - **Requests to join:** active Company Admins are told, and the request is a task in My Work until it is decided.
 - **Company Owner:** a new Company Owner is told in the app and by email, also after a succession. The other admins are told in the app.
-- **Team:** members are told in the app when their role changes or their access is resumed. Company Admins and Billing admins are told, at most once a day, when somebody cannot join because every seat is taken.
+- **Team:** members are told in the app when their role changes, their access is resumed, or a duty is given to them or taken away, also when a second admin approved it or the identity provider's groups gave it. The other company admins who may decide a Team request are told when it is made. Company Admins and Billing admins are told, at most once a day, when somebody cannot join because every seat is taken.
 - **Single sign-on:** people whose session ended because single sign-on became required get one email that says how to sign in.
 - **Duties:** a duty that opens and decides nothing for a member is labelled "Recorded only".
 - **My Work** also lists AI steps, library answers to verify, questionnaires given to you, commitments to review, policies returned to you, your rejected evidence and risk reviews that are due. You see only what you may decide or were given.
@@ -59,12 +59,13 @@ Work that waits for somebody reaches them: requests, decisions, dates and questi
 - **Team & Rules:** an approved invitation is emailed at once; if it cannot go, the list shows "Approved, link not sent". Changes that are not possible while a company is closing are turned off, with the reason.
 - **Team:** the form for a company setting says who decides, and a company with one admin reads what to do next. Once the company can decide a request that was sent to Selvara, it says to withdraw it and ask again. Roles are named as on the screens.
 - **People:** offboarding offers only people who may receive the work, and chooses nobody in advance. A person's page shows their name in the breadcrumb and the browser tab.
-- **Large companies:** approvals, reminders, duties and notices take every member into account. Pages that list members show the first 500 by name; People shows up to 500 active and 500 suspended.
+- **Links to a tab** of Team & Rules, Access, Customers & Usage and Billing show the tab's name in the breadcrumb and the browser tab, also after another tab is chosen.
+- **Large companies:** approvals, reminders, duties and notices take every member into account. My Work opens whatever number of records the company keeps, and reads only what can still be a task. Pages that list members show the first 500 by name; People shows up to 500 active and 500 suspended.
 - **Regulated plan:** when a change takes away the last Compliance Lead or Risk Committee member, the person who made it is warned and the other company admins are told. The message about too few approvers names who can approve.
 - **Reminders** for a request with a named approver go to that approver and their active delegate only. If they can no longer decide, whoever asked is told to name someone else.
 - **Overdue work:** when a risk, policy or issue is due and its owner cannot act on it, the company admins are told, with the reason. Reminders about tests and AI systems ask each person for a step they may take.
 - **Notifications and tasks** open the record they name as it is now, or My Work for a role that does not open it. An open page refreshes when a newer notice arrives or you come back to it after some minutes, never while text is unsaved or a dialog is open.
-- **Control exceptions:** the control page shows who decided an exception and why. External auditors read only the outcome, also for the restore of an archived control.
+- **Control exceptions:** the control page shows who decided an exception and why. On the control page and in its Activity, external auditors read only the outcome, also for the restore of an archived control.
 - **Controls:** a requirement code that is not in your frameworks is named with a warning and suggestions before you save. A failing control shows the open issues linked to it, and a new issue can be opened from its page.
 - **Compliance figure:** the Overview, Reports and the board pack show one figure over the frameworks in scope, snoozed ones included. A framework that nobody has assessed yet is left out and shown as Not assessed.
 - **Frameworks:** requirements that are not met, partly met or not assessed count as gaps on the page, in the gap file and in the log. The gap file no longer has the "Not applicable reason" column.
@@ -72,7 +73,7 @@ Work that waits for somebody reaches them: requests, decisions, dates and questi
 - **Risks:** team and region are removed from the register, the dashboard, filters and exports. The acceptance form follows the company's own settings: who may accept, whether the review must be approved and how long an acceptance may last.
 - **Audits:** an item of the request list is asked from the company's own people, not from an External Auditor. The main button reads "Complete & end auditor access" while an auditor has access, and External Auditors read the issue number of a finding as text.
 - **Evidence:** the reviewer list offers only people whose role reviews evidence.
-- **Audit log exports:** the hourly limit is said before the identity check, with the time exports are possible again. A refused export is in the audit log.
+- **Audit log exports:** the hourly limit is said before the identity check, with the time exports are possible again, also when several exports run at the same time. A refused export is in the audit log.
 - **Questionnaires and vendors:** the person given a questionnaire is told, and its answer date is limited to the lifetime of the vendor's link. Notices about a vendor go to the person who requested it only when their role opens Third Parties.
 - **Vendors:** when no member has the Vendor role, the screens say to send the questionnaire by email, and what to do when email is not set up.
 - **Vendor portal and public Trust Center:** a sign-in code that does not work gets one answer, with what to do next, and the hourly limits on codes count for both pages together. A page that is not available, a connection problem and an ended link each have their own message.
@@ -130,8 +131,8 @@ Work that waits for somebody reaches them: requests, decisions, dates and questi
 
 ### Good to know when deploying
 - The deployment itself signs nobody out.
-- **The first hourly run** tells people about requests and delegations that ran out in the last 7 days. Older ones stay silent.
-- **The first daily jobs** (from 03:17 UTC) catch up once. They revoke the API keys whose creator is not an active Company Admin, remind super admins of erasures that can be completed, and tell the admins of companies close to their deletion. They also tell company admins about agents whose certification ends within 14 days, and lower agents whose certification has ended.
+- **The first scheduled run** (04:07 UTC) tells people about requests and delegations that ran out in the last 7 days. Older ones stay silent.
+- **The first daily jobs** (04:07 UTC) catch up once. They revoke the API keys whose creator is not an active Company Admin, remind super admins of erasures that can be completed, and tell the admins of companies close to their deletion. They also tell company admins about agents whose certification ends within 14 days, and lower agents whose certification has ended.
 - **API keys** of such creators end earlier if they are used before that run. A key that ended does not come back: create a new one.
 - **API fields:** in the company API a risk no longer has `team` and `jur`, and `retained` on evidence is a number, as `attachments` already is. A webhook's `records` holds full ids and may name more records, and more events are delivered. The gap file has one column less.
 - **Webhooks** approved earlier with a port other than 443 are not delivered. Delete them and add them again.
@@ -154,7 +155,7 @@ Settle these before going back:
 
 What stays after going back:
 - **API keys** that were revoked stay revoked, and agents that were lowered stay lowered.
-- **Risks** added meanwhile have no team and region, and v0.8.0 shows them empty. Those of older risks are still stored.
+- **Risks** added meanwhile have no team and region stored. v0.8.0 shows and exports a team worked out from the category, and the region Global; nobody recorded those values. Those of older risks are still stored.
 - **Password reset:** leave the Supabase setting at 900 seconds. The page of v0.8.0 says 15 minutes too.
 
 While v0.8.0 is live, its own rules apply again. It sends no reminders of closures, erasures, platform decisions and agent certifications: follow the dates by hand in the Admin Console and in AI Governance. Ask people to reload pages that were open.

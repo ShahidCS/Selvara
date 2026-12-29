@@ -165,7 +165,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 |---|---|---|
 | Invoice issued | the account's billing contact | email (when email is set up) |
 | Invoice emailed again | the billing contact | email |
-| Price-list or finance request needing approval | every other active Platform Super Admin (reminded at half and 90 percent of its time); the requester when it is decided or ran out | in-app and email (the outcome in-app only) |
+| Price-list or finance request needing approval | every other active Platform Super Admin (reminded at the first scheduled run after half and after 90 percent of its time); the requester when it is decided or ran out | in-app and email (the outcome in-app only) |
 | A company asks for another plan | every active Platform Super Admin | in-app and email |
 | Billing change to a company | the company's own audit log (actor 'Platform') | in-app (audit log) |
 

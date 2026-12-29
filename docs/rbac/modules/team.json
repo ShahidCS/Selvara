@@ -222,7 +222,7 @@
     "**Company Admin** invites an email as analyst, employee or auditor → the invitation (72 hours, single use, only its hash stored) is emailed; the link is never shown in the browser.",
     "**Company Admin** invites as admin, owner or Billing admin, or changes a member's role to one of them → a Team request appears under Requests → **another Company Admin** (not the requester, not the member) approves with a reason → the role changes, or the invitation is created and an admin sends it, in the same transaction.",
     "**Company Admin** changes a member between analyst, employee and auditor, or from Billing admin to one of them → applied at once (never their own role) and audited. A change that gives admin, owner or Billing admin, or takes away admin or owner → a team-role request → **a different Company Admin** (not the member) approves within 72 hours → applied and audited.",
-    "**Company Admin** opens Team & Rules › Duties, chooses a member and adds a duty the role does not bring (never for themselves) → Control Tester, Policy Owner, Risk Owner, Risk Manager, Control Owner, Access Approver or Privacy Officer applies at once and the member is told; Compliance Lead, Risk Committee member or Internal Auditor needs a reason and becomes a request → **another Company Admin** (not the member) approves it under Requests within 72 hours. On the Regulated plan a combination that breaks segregation of duties is refused.",
+    "**Company Admin** opens Team & Rules › Duties, chooses a member and adds a duty the role does not bring (never for themselves) → Control Tester, Policy Owner, Risk Owner, Risk Manager, Control Owner, Access Approver or Privacy Officer applies at once and the member is told; Compliance Lead, Risk Committee member or Internal Auditor needs a reason and becomes a request → **another Company Admin** (not the member) approves it under Requests within 72 hours, and then the member is told. On the Regulated plan a combination that breaks segregation of duties is refused.",
     "**Company Admin** takes an added duty away in Team & Rules › Duties (never their own) → applied at once, and the member is told. When nobody is left on the Regulated plan with Compliance Lead or Risk Committee member, the person who made the change is warned and the other admins are told.",
     "**Company Admin** sets the lockout preset, the email domains, a longer retention period or a legal hold → applied at once and audited; a shorter period or a hold release becomes a request for another admin.",
     "**Company Admin** gives Selvara support a read-only grant (reason, 1 to 8 hours) → **Platform Super Admin or Support** opens a support session in the Admin Console (reason, ticket, at most 60 minutes) and reads members, the lockout preset and the audit log → every start, view and end is in the company's audit log → any Company Admin can revoke the grant, which ends the session at once.",
@@ -312,6 +312,11 @@
       "channel": "in-app"
     },
     {
+      "trigger": "A duty was given to a member or taken away (by an admin, two admins or the identity provider)",
+      "recipients": "the member: the duty and the company, never why; a change by one admin names that admin",
+      "channel": "in-app"
+    },
+    {
       "trigger": "A suspended member's access is resumed",
       "recipients": "the member",
       "channel": "in-app"
@@ -327,8 +332,8 @@
       "channel": "email"
     },
     {
-      "trigger": "A request about a new Company Owner, a governance setting or a duty is made",
-      "recipients": "the other active Company Admins (for a duty, not the member), with a link to Requests",
+      "trigger": "A request that another company admin decides is made (an invitation, a role, a duty, a resumption, a new Company Owner, a governance setting, a shorter retention period, the release of a legal hold, a trusted network)",
+      "recipients": "the other active Company Admins who may decide it, with a link to Requests; never the member it is about, nor whoever placed the hold",
       "channel": "in-app"
     },
     {

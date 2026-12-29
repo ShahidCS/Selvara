@@ -176,7 +176,7 @@
     },
     {
       "trigger": "Purge deletion switch-on requested",
-      "recipients": "every other active Platform Super Admin (reminded at half and 90 percent of its time); the requester when it is decided or ran out",
+      "recipients": "every other active Platform Super Admin (reminded at the first scheduled run after half and after 90 percent of its time); the requester when it is decided or ran out",
       "channel": "in-app and email (the outcome in-app only)"
     }
   ],
