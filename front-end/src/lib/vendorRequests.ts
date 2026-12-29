@@ -3,9 +3,9 @@
 import type { ActionItem } from "./actionable";
 import { vendorManageBlock } from "./rulesWs";
 
-export interface VendorRequestFacts { id: string; name: string; crit: string; requester: string; at: string; status: string }
-/** One of the person's own requests: its name, tier, day and state, nothing about who decides it. */
-export interface OwnVendorRequest { id: string; name: string; tier: string; at: string; status: "Pending" | "Approved" | "Rejected" }
+export interface VendorRequestFacts { id: string; name: string; crit: string; requester: string; at: string; status: string; decisionReason?: string }
+/** One of the person's own requests: its name, tier, day, state and why it was declined, nothing about who decides it. */
+export interface OwnVendorRequest { id: string; name: string; tier: string; at: string; status: "Pending" | "Approved" | "Rejected"; reason?: string }
 export const VENDOR_REQUEST_STATE: Record<OwnVendorRequest["status"], { label: string; cls: string; icon: string }> = {
   Pending: { label: "Waiting for a decision", cls: "warn", icon: "clock" }, Approved: { label: "Approved", cls: "ok", icon: "check" }, Rejected: { label: "Declined", cls: "bad", icon: "x" },
 };
@@ -23,6 +23,7 @@ export const vendorRequestTask = (q: VendorRequestFacts): ActionItem => ({ id: `
 export const requesterOf = (requester: unknown) => String(requester ?? "").split(",")[0].trim();
 /** The person's own requests, oldest first as they are kept: the waiting ones, then the newest decided ones. */
 export function ownVendorRequests(mine: readonly VendorRequestFacts[]): OwnVendorRequest[] {
-  const all = mine.map((q): OwnVendorRequest => ({ id: q.id, name: q.name, tier: q.crit, at: q.at, status: q.status === "Approved" || q.status === "Rejected" ? q.status : "Pending" })).reverse();
+  const all = mine.map((q): OwnVendorRequest => ({ id: q.id, name: q.name, tier: q.crit, at: q.at, status: q.status === "Approved" || q.status === "Rejected" ? q.status : "Pending",
+    ...(q.status === "Rejected" && q.decisionReason ? { reason: q.decisionReason } : {}) })).reverse();
   return [...all.filter((q) => q.status === "Pending"), ...all.filter((q) => q.status !== "Pending").slice(0, DECIDED_SHOWN)];
 }

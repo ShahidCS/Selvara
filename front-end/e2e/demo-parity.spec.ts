@@ -32,7 +32,7 @@ test("a Risk Analyst requests access for themselves only, from My Work", async (
   await expect(dlg.getByText("You can request access for yourself only.")).toBeVisible();
   await dlg.getByLabel(/^System/).fill("Analytics warehouse");
   await dlg.getByRole("button", { name: "Submit request" }).click();
-  await expect(p.locator("#toast")).toContainText("Access request submitted");
+  await expect(p.locator("#toast")).toContainText("Access request sent");
   expect(s.errors).toEqual([]);
   await s.close();
 });

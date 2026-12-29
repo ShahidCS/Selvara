@@ -186,7 +186,7 @@ async function onboard(t: WsTx, r: VendorRequest, approvedBy: string): Promise<V
   return v;
 }
 const closeRequest = async (t: WsTx, rec: Rec<VendorRequest>, status: "Approved" | "Rejected", note: string) => {
-  rec.data.status = status; await t.update("vendor-request", rec.id, rec.data, rec.version);
+  rec.data.status = status; if (status === "Rejected") rec.data.decisionReason = note; await t.update("vendor-request", rec.id, rec.data, rec.version);
   if (rec.data.requesterId !== t.actor.id) await t.notify(rec.data.requesterId, vendorRequestDecided(rec.data.name, status === "Approved", note), "/ws/work");
 };
 

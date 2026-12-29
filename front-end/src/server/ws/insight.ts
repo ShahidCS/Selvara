@@ -28,6 +28,7 @@ import { LIB_FRAMEWORKS } from "./catalogue";
 import { appetiteOf } from "@/lib/governance";
 import { BOARD_PACK, BOARD_PACK_ITEMS, boardLeft, boardRows, listedIssues, type BoardPackItems } from "@/lib/reportPacks";
 import { packCheck, packDone } from "./packs";
+import { ownAccessRequests } from "@/lib/accessRequests";
 import { decidesVendorRequest, ownVendorRequests, VENDOR_REQUESTS_PATH, vendorRequestNotice, vendorRequestTask } from "@/lib/vendorRequests";
 import { governanceIn, invalid, membersOf, modAllowed, nameTakenIn, ok, opensRequest, readsModule, refuse, txt, wsRoute, type WsHelpers, baseOf } from "./common";
 import { pendingClosureOf, type Issue, type ProgressNote } from "./issues";
@@ -46,7 +47,7 @@ import { acknowledgesPolicies, policyWorkOf } from "./policies";
 import { EXPORT_FLAG_KIND, type ExportFlag } from "@/lib/exportFlags";
 import { FLAGS_PAGE } from "./exportFlags";
 
-export interface VendorRequest { id: string; name: string; cat: string; reason: string; requester: string; requesterId: string; data: boolean; crit: string; at: string; status: "Pending" | "Approved" | "Rejected" }
+export interface VendorRequest { id: string; name: string; cat: string; reason: string; requester: string; requesterId: string; data: boolean; crit: string; at: string; status: "Pending" | "Approved" | "Rejected"; /** why it was declined */ decisionReason?: string }
 const CRITS: readonly string[] = VENDOR_TIER_LIST; // owner decision of 2026-12-06: four tiers
 /** The four-eyes kinds of the workspace's own approval tables (lib/rulesWs, shared with the demonstration) and where each opens. */
 const DECIDED_IN = FOUR_EYES_DECIDED_IN;
@@ -207,7 +208,8 @@ export async function actionableFor(t: WsTx, me: Actor, team: ApprovalRow[], act
       path: null, due: null, decision: false, sev: open.some((x) => x.sev === "Alert") ? "High" : "Medium", own: `ai:${a.id}` });
   }
   const vendorRequests = ownVendorRequests((await t.find<VendorRequest>("vendor-request", { requesterId: me.id })).map((x) => x.data));
-  return { ...actionable(tasks, acks, today), owned, vendorRequests };
+  const accessRequests = ownAccessRequests((await t.find<AccessRequest>("access-request", { requesterId: me.id })).map((x) => ({ ...x.data, own: x.data.userId === me.id })));
+  return { ...actionable(tasks, acks, today), owned, vendorRequests, accessRequests };
 }
 
 /** What else was given to the person or waits for their decision, each by the rule of its action (lib/workItems.ts). Read in batches, and only

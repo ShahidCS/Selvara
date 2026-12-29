@@ -37,7 +37,7 @@ describe("a request for a new vendor", () => {
     const row = (id: string, name: string, status: string) => ({ id, name, tier: "Medium", at: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/), status });
     expect(await mine(eve)).toEqual([row(b.id, "Example Two", "Pending"), row(a.id, "Example One", "Pending")]);
     await c.ok("POST", `ws/vendor-requests/${b.id}/approve`, {}, casey); await c.ok("POST", `ws/vendor-requests/${a.id}/dismiss`, { reason: "A similar vendor is in use" }, casey);
-    expect(await mine(eve)).toEqual([row(b.id, "Example Two", "Approved"), row(a.id, "Example One", "Rejected")]);
+    expect(await mine(eve)).toEqual([row(b.id, "Example Two", "Approved"), { ...row(a.id, "Example One", "Rejected"), reason: "A similar vendor is in use" }]);
     expect(await mine(ana)).toEqual([]); expect(await mine(casey)).toEqual([]); expect(await tasks(c, casey)).toEqual([]);
     expect(c.store.notices.filter((n) => n.userId === eve.id).map((n) => [n.text, n.link])).toEqual(expect.arrayContaining([["Your request for the vendor Example Two was approved.", "/ws/work"], ["Your request for the vendor Example One was declined: A similar vendor is in use.", "/ws/work"]]));
     expect((await work(c, eve)).counts.open).toBe(0);

@@ -30,7 +30,7 @@ export function AccessRequestForm({ close }: { close: () => void }) {
     if (!s) { setErr(true); document.getElementById("arq-sys")?.focus(); return; }
     try {
       await accessSvc.createRequest({ system: s, level: lvl, user, reason });
-      close(); L.toast("Access request submitted");
+      close(); L.toast("Access request sent. Follow it under My requests in My Work.");
       setModState("access.view", "requests"); bumpData();
       if (route.mod !== "access" && modAllowed(appStore.get().role, "ws", "access")) go("/ws/access"); // analysts request from My Work and stay there
     } catch (e) { L.toast(sodMessage(e, "Could not submit the request"), false); }
@@ -60,7 +60,7 @@ export function VendorRequestForm({ close }: { close: () => void }) {
   const submit = async () => {
     const n = name.trim().slice(0, 120), r = reason.trim().slice(0, 500);
     if (!n || !r) { setErr({ name: !n, reason: !r }); document.getElementById(!n ? "vr-name" : "vr-reason")?.focus(); return; }
-    try { await requestVendor({ name: n, cat: cat.trim(), crit, reason: r, data }); close(); L.toast("Vendor request sent. Follow it under Your vendor requests in My Work."); }
+    try { await requestVendor({ name: n, cat: cat.trim(), crit, reason: r, data }); close(); L.toast("Vendor request sent. Follow it under My requests in My Work."); }
     catch (e) { L.toast(uiMessage(e), false); }
   };
   return (

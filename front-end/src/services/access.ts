@@ -62,7 +62,7 @@ export function createRequest(input: { system: string; level: string; user: stri
     if (bad) throw new SodError(bad);
     if (isPrivilegedLevel(input.level) && reason.length < 10) throw new SodError("Admin-level access needs a reason of at least 10 characters.");
     const id = "AR-" + String(ACCESS_REQUESTS.length + 3).padStart(2, "0");
-    ACCESS_REQUESTS.unshift({ id, user, requester: me.name, system, level: input.level, reason: reason || "—", status: "Pending" });
+    ACCESS_REQUESTS.unshift({ id, user, requester: me.name, system, level: input.level, reason: reason || "—", status: "Pending", at: Date.now() });
     wsLog("access.requested", `${system} (${input.level}) for ${user}`, "Access"); bumpData();
     return { id, system };
   }, () => post<{ id: string; system: string }>("/access/requests", input));

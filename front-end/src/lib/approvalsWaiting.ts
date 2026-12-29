@@ -20,6 +20,7 @@ import { FOUR_EYES_DECIDED_IN, accessDecideBlock, auditItemTask, fourEyesPath, p
 import { demoSuspended } from "./teamRoles";
 import { joinRequests } from "./session";
 import { ACCESS_REQUESTS, VENDOR_REQS, VENDOR_REQS_DECIDED } from "./requests";
+import { ownAccessRequests, type AccessRequestFacts } from "./accessRequests";
 import { decidesVendorRequest, ownVendorRequests, requesterOf, vendorRequestTask, type VendorRequestFacts } from "./vendorRequests";
 import { ANSWER_LIB } from "./trustData";
 import { aiWork, answerToVerify, answersWork, questionnaireWork, rejectedEvidenceWork, returnedPolicyWork, type WorkPerson } from "./workItems";
@@ -205,7 +206,9 @@ export function actionableFor(role: string): Actionable {
     }
   }
   const vendorRequests = ownVendorRequests([...VENDOR_REQS_DECIDED, ...asks.slice().reverse()].filter((q) => isSamePerson(requesterOf(q.requester), me)));
-  return { ...actionable(tasks, acks, today), owned, vendorRequests };
+  const asked = (ACCESS_REQUESTS as (AccessRequestFacts & { requester?: string })[]).filter((q) => isSamePerson(String(q.requester || q.user), me));
+  const accessRequests = ownAccessRequests(asked.slice().reverse().map((q) => ({ ...q, own: isSamePerson(q.user, me) })));
+  return { ...actionable(tasks, acks, today), owned, vendorRequests, accessRequests };
 }
 /** How many decisions are waiting for this person (the header pill and My Work's "Decisions waiting"). */
 export function approvalsWaiting(role: string): number { return actionableFor(role).counts.decisions; }

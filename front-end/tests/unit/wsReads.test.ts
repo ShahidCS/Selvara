@@ -28,7 +28,7 @@ const REVIEWED_FIELDS = [
   "grant.userId (w.data ->> 'userId')", "grant.system (w.data ->> 'system')", "grant.adminLike ((w.data ->> 'level') ~* '^(super.*admin|admin)')",
   // paging phase 2: the account inventory's query
   "grant.status (w.data ->> 'status')", "grant.user (w.data ->> 'user')", "grant.level (w.data ->> 'level')",
-  "access-request.userId (w.data ->> 'userId')", "access-request.status (w.data ->> 'status')", "access-request.approvalId (w.data ->> 'approvalId')", "access-request.level (w.data ->> 'level')",
+  "access-request.userId (w.data ->> 'userId')", "access-request.requesterId (w.data ->> 'requesterId')", "access-request.status (w.data ->> 'status')", "access-request.approvalId (w.data ->> 'approvalId')", "access-request.level (w.data ->> 'level')",
   // paging phase 1b
   "access-review.status (w.data ->> 'status')", "access-review.accounts (w.data -> 'accounts')", "contractor.id (w.data ->> 'id')", "contractor.name (w.data ->> 'name')", "contractor.sponsorId (w.data ->> 'sponsorId')", "contractor.email (w.data ->> 'email')", // BP-017
   "delegation.fromId (w.data ->> 'fromId')", "delegation.toId (w.data ->> 'toId')", "delegation.revokedAt (w.data ->> 'revokedAt')", `delegation.until ${NUM("until")}`,

@@ -24,6 +24,7 @@
    My tasks lists every open task, sorted by due date, overdue first (then those with no date). */
 
 import type { ClosureRejection } from "./rulesWs";
+import type { OwnAccessRequest } from "./accessRequests";
 import type { OwnVendorRequest } from "./vendorRequests";
 
 export type ActionKind = "issue" | "action" | "risk-review" | "risk-followup" | "risk-due" | "approval" | "access-request" | "policy-approve" | "policy-publish" | "policy-unapproved" | "policy-submit" | "policy-review" | "evidence-request" | "evidence-review" | "ai-signal" | "vendor-review"
@@ -64,7 +65,7 @@ export interface OwnedReview { id: string; title: string; band: string; reviewed
 export interface Owned { issues: OwnedIssue[]; actions: OwnedAction[]; ai: OwnedAi[]; reviews?: OwnedReview[]; requests?: OwnedRequest[] }
 export interface AckItem { id: string; policyId: string; title: string; ver: string }
 export interface ActionCounts { open: number; policies: number; badge: number; overdue: number; dueWeek: number; decisions: number }
-export interface Actionable { tasks: ActionItem[]; acks: AckItem[]; counts: ActionCounts; /** the person's day the counts were made for */ today: string; /** GAP-028/GAP-045 */ owned?: Owned; /** the person's own requests for a new vendor */ vendorRequests?: OwnVendorRequest[] }
+export interface Actionable { tasks: ActionItem[]; acks: AckItem[]; counts: ActionCounts; /** the person's day the counts were made for */ today: string; /** GAP-028/GAP-045 */ owned?: Owned; /** the person's own requests for a new vendor */ vendorRequests?: OwnVendorRequest[]; /** and for access */ accessRequests?: OwnAccessRequest[] }
 
 export const KIND_LABEL: Record<ActionKind, string> = {
   issue: "Issue", action: "Treatment action", "risk-review": "Risk review", "risk-followup": "Risk", "risk-due": "Risk review", approval: "Approval", "access-request": "Access request", "join-request": "Request to join",

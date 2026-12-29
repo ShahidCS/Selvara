@@ -111,7 +111,7 @@ export const WS_FIELDS: Readonly<Record<string, Readonly<Record<string, FieldDef
     status: text("status", "(w.data ->> 'status')"), user: text("user", "(w.data ->> 'user')"), level: text("level", "(w.data ->> 'level')"),
   },
   "access-request": {
-    userId: text("userId", "(w.data ->> 'userId')"),
+    userId: text("userId", "(w.data ->> 'userId')"), requesterId: text("requesterId", "(w.data ->> 'requesterId')"),
     status: text("status", "(w.data ->> 'status')"),
     approvalId: text("approvalId", "(w.data ->> 'approvalId')"),
     level: text("level", "(w.data ->> 'level')"),

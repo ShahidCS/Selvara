@@ -71,7 +71,7 @@ const windowOf = (tier: string) => tierWindow(tier);
 
 /** The request leaves the queue; the person who asked is told and still sees it, with its state, in My Work. */
 function closeRequest(r: any, status: "Approved" | "Rejected", note = "") {
-  const ix = VENDOR_REQS.findIndex((x) => x.id === r.id); if (ix < 0) return; VENDOR_REQS.splice(ix, 1); VENDOR_REQS_DECIDED.push({ ...r, status });
+  const ix = VENDOR_REQS.findIndex((x) => x.id === r.id); if (ix < 0) return; VENDOR_REQS.splice(ix, 1); VENDOR_REQS_DECIDED.push({ ...r, status, ...(status === "Rejected" ? { decisionReason: note } : {}) });
   if (!isSamePerson(requesterOf(r.requester), getActor().name)) notifyDemo(requesterOf(r.requester), vendorRequestDecided(r.name, status === "Approved", note), "/ws/work");
 }
 /** Moves an approved request into the inventory (status "Needs evidence", gate Pending: the onboarding gate is a separate step). */
