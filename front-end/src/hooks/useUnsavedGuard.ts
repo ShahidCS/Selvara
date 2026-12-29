@@ -7,15 +7,24 @@ import { draftOpened } from "@/lib/sessionEnd";
  *  sidebar, the browser Back button) opens an in-app "Discard unsaved changes?" dialog with Stay and Discard. Call `allowLeave()` just before navigating
  *  after a successful save so the guard does not ask.
  *
+ *  The draft (what lib/sessionEnd.ts keeps when the session ends) is separate from that question: it opens with the first change and stays open
+ *  while a save runs, until `allowLeave()` or until the page is left. `stays`: the page stays open after its save, so the draft also ends when
+ *  nothing is unsaved any more.
+ *
  *  Navigation is intercepted by wrapping the router's `push` and `replace` for as long as the form is dirty (both `Link` and `useGo` call them), so
  *  nothing is thrown and nothing is logged; Back and Forward go through `beforePopState`. Everything is restored when the form is clean or unmounts. */
-export function useUnsavedGuard(dirty: boolean, L: LayerApi) {
+export function useUnsavedGuard(dirty: boolean, L: LayerApi, { stays = false }: { stays?: boolean } = {}) {
   const allow = useRef(false);
-  const allowLeave = useCallback(() => { allow.current = true; }, []);
+  const draft = useRef<(() => void) | null>(null);
+  const endDraft = useCallback(() => { draft.current?.(); draft.current = null; }, []);
+  const allowLeave = useCallback(() => { allow.current = true; endDraft(); }, [endDraft]);
+  useEffect(() => {
+    if (dirty && !allow.current) draft.current ??= draftOpened(); else if (stays) endDraft();
+  }, [dirty, stays, endDraft]);
+  useEffect(() => endDraft, [endDraft]);
 
   useEffect(() => {
     if (!dirty) return;
-    const releaseDraft = draftOpened(); // A8: if the session ends now, this form's fields are kept for after sign-in
     const ask = (target: string) => {
       L.openModal("Discard unsaved changes?", (close) => createElement("div", null,
         createElement("p", { style: { margin: "0 0 8px" } }, "You have changes that are not saved. If you leave this page they are lost."),
@@ -48,7 +57,7 @@ export function useUnsavedGuard(dirty: boolean, L: LayerApi) {
     window.addEventListener("beforeunload", onUnload);
     return () => {
       inst.push = push; inst.replace = replace; Router.beforePopState(() => true);
-      window.removeEventListener("beforeunload", onUnload); releaseDraft();
+      window.removeEventListener("beforeunload", onUnload);
     };
   }, [dirty, L]);
 

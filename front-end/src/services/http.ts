@@ -72,13 +72,16 @@ export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise
   if (method === "GET" || method === "HEAD" || (init.body !== undefined && init.body !== null && typeof init.body !== "string")) return fetchJson<T>(path, init);
   const key = `${method} ${path} ${init.body ?? ""}`;
   const same = inFlight.get(key); if (same) return same as Promise<T>;
-  const p = guardedWrite(() => sendConfirmed<T>(path, init)).finally(() => inFlight.delete(key));
+  const p = guardedWrite(() => sendConfirmed<T>(path, init)).then((x) => { if (changeSaved && init.body) changeSaved(JSON.parse(String(init.body))); return x; }).finally(() => inFlight.delete(key));
   inFlight.set(key, p); return p;
 }
 /** A8: what the shell does when the server no longer accepts the member session (keeps the page and the open form, then goes to sign-in).
  *  Not for the sign-in calls themselves (a wrong password is also a 401) or the vendor portal's own visitor session. */
 let sessionEnded: (() => void) | null = null;
 export const onSessionEnded = (fn: (() => void) | null) => { sessionEnded = fn; };
+/** What the shell does when a change was saved: the text it carried is no longer unsaved (lib/sessionEnd.ts noteSaved). */
+let changeSaved: ((body: unknown) => void) | null = null;
+export const onChangeSaved = (fn: ((body: unknown) => void) | null) => { changeSaved = fn; };
 const MEMBER_401 = (path: string) => !/^\/(auth|vendor-portal|trust)(\/|$)/.test(path);
 async function fetchJson<T>(path: string, init: RequestInit): Promise<T> {
   const res = await netFetch(`${API_BASE}${path}`, {

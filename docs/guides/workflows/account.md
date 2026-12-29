@@ -206,6 +206,7 @@ Every entry is written to the company's (or, in the Admin Console, the platform'
 | Record reassigned | Not applicable. |
 | Plan limit reached | Not tied to a plan: at most 2 authenticator apps, 10 recovery codes, 3 reset requests per hour per address and per account, 5 wrong codes per attempt, lockout by the strictest preset of the person's companies (Strict for platform staff). |
 | File upload rejected | No uploads in this module. |
+| Session ends while typing | The next sign-in in the same tab within 2 hours opens the page again with the typed text, for the same person in the same company only; they check it and save it themselves. Passwords, codes, secrets, tokens, webhook addresses and files are never kept. Signing out, a save, or a sign-in by somebody else or into another company removes the text. |
 
 ## Questions this module must answer
 

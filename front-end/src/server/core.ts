@@ -264,7 +264,7 @@ async function finish(d: Deps, r: Req, ticketId: string, t: Ticket, extra: Recor
   if (t.breakGlass && t.tenantId) await breakGlassUsed(d, t.tenantId, p, r.ip, "signed in", (action, target) => audit(d, r, actorOf(p, acc), action, target), (u, text) => notify(d, u, text));
   await audit(d, r, actorOf(p, acc), "auth.signed_in", `Signed in ${t.sso ? "through single sign-on and " : t.via === "magic" ? "with an emailed sign-in link and " : "with "}${"recoveryLeft" in extra ? "a recovery code" : SIGN_IN_METHOD[t.method] ?? "a second step"} · ${device(r)}`);
   if (isNew) await tellNewDevice(d, r, p, acc);
-  return ok({ roleId: acc.role, who: p.person, person: p.person, company: companyView(acc.company), previous, failedSince, ...(acc.closing ? { closing: acc.closing } : {}), ...extra }, [cookie(sid, absolute / 1000)]);
+  return ok({ roleId: acc.role, who: p.person, person: p.person, me: await personMark(p.id), company: companyView(acc.company), previous, failedSince, ...(acc.closing ? { closing: acc.closing } : {}), ...extra }, [cookie(sid, absolute / 1000)]);
 }
 /** Whether a single sign-on session is in the company of the connection that opened it. The connection is read once per session and company
  *  on each server instance: both are fixed for as long as they match (turning a connection off or replacing it ends its sessions). */
@@ -561,6 +561,8 @@ const ready: H = async (d, r) => {
   try { await d.db.ensureSchema(); return ok({ ready: true, scanner: d.scannerState ?? (d.scanner ? "configured" : "not configured") }); }
   catch (e) { logFailure("GET system/ready", e, r.headers["x-vercel-id"]); return err(503, "The database is not ready."); }
 };
+/** An opaque mark of the person, the same at every sign-in: the browser ties unsaved text to it (lib/sessionEnd.ts). It opens nothing. */
+const personMark = async (id: string) => (await sha256Hex(`person-mark|${id}`)).slice(0, 24);
 /** The session's person, role and company, and the other companies they may switch to. */
 const sessionInfo: H = async (d, r) => {
   const c = await current(d, r); if (!c) return err(401, "Signed out.");
@@ -574,7 +576,7 @@ const sessionInfo: H = async (d, r) => {
   }
   const f = c.a.company && !c.a.platform ? await d.dir.dutyFacts(c.a.company.id, c.p.id) : null;
   const duties = f ? dutiesOf(c.a.role, f.duties, f.tier === "regulated" ? "regulated" : "standard").effective : [];
-  return ok({ roleId: c.a.role, who: c.p.person, company: companyView(c.a.company), companies, timeZone, duties, ...(c.a.closing ? { closing: c.a.closing } : {}) }); // GAP-077: the export window
+  return ok({ roleId: c.a.role, who: c.p.person, me: await personMark(c.p.id), company: companyView(c.a.company), companies, timeZone, duties, ...(c.a.closing ? { closing: c.a.closing } : {}) }); // GAP-077: the export window
 };
 const signOut: H = async (d, r) => {
   const c = await current(d, r);

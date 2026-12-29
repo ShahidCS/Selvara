@@ -83,8 +83,8 @@ export const signIn = (email: string, password: string, challenge?: { seed: stri
   mode(() => local.signIn(email, password, challenge), () => afterSignOut().then(() => call(() => post<SignInStep>("/auth/sign-in", { email, password, challenge }))));
 export async function completeSignIn(ticket: string, code: string, opts: { recovery?: boolean } = {}): Promise<SignInResult> {
   return mode(() => local.completeSignIn(ticket, code, opts), async () => {
-    const r = await call(() => post<SignInResult & { who: string | null; company?: Company | null; closing?: { exportUntil: number } }>("/auth/sign-in/verify", { ticket, code, recovery: !!opts.recovery }));
-    signIns += 1; local.applyServerSession(r.roleId, r.who, r.company ?? null, undefined, r.closing ?? null); tellTabs(r.company, r.roleId); return r; // the shell then confirms the session, which also lists the companies
+    const r = await call(() => post<SignInResult & { who: string | null; company?: Company | null; closing?: { exportUntil: number }; me?: string }>("/auth/sign-in/verify", { ticket, code, recovery: !!opts.recovery }));
+    signIns += 1; local.applyServerSession(r.roleId, r.who, r.company ?? null, undefined, r.closing ?? null, r.me ?? null); tellTabs(r.company, r.roleId); return r; // the shell then confirms the session, which also lists the companies
   });
 }
 /** Passkey step (super admins), or a passkey used instead of the code (everyone else, GAP-076). Production: POST /auth/sign-in/passkey; the
@@ -93,9 +93,9 @@ export async function completeSignIn(ticket: string, code: string, opts: { recov
 export type PasskeyOutcome = SignInResult | Extract<SignInStep, { step: "mfa" }>;
 export async function completePasskey(ticket: string, p: Parameters<typeof local.completePasskey>[1]): Promise<PasskeyOutcome> {
   return mode(() => local.completePasskey(ticket, p), async () => {
-    const r = await call(() => post<PasskeyOutcome & { who?: string | null; company?: Company | null; closing?: { exportUntil: number } }>("/auth/sign-in/passkey", { ticket, ...p }));
+    const r = await call(() => post<PasskeyOutcome & { who?: string | null; company?: Company | null; closing?: { exportUntil: number }; me?: string }>("/auth/sign-in/passkey", { ticket, ...p }));
     if ("step" in r) return r;
-    signIns += 1; local.applyServerSession(r.roleId, r.who ?? null, r.company ?? null, undefined, r.closing ?? null); tellTabs(r.company, r.roleId); return r; // a member may be in a closing company (GAP-077)
+    signIns += 1; local.applyServerSession(r.roleId, r.who ?? null, r.company ?? null, undefined, r.closing ?? null, r.me ?? null); tellTabs(r.company, r.roleId); return r; // a member may be in a closing company (GAP-077)
   });
 }
 /** SSO phase S2b: single sign-on is a production service (the server talks to the company's identity provider); the demonstration has none. */
@@ -111,11 +111,11 @@ export async function ssoStart(email: string): Promise<string> {
  *  (the session is applied here), or, for an admin's connection test, its result. */
 export type SsoOutcome = { kind: "step"; step: SignInStep } | { kind: "signedIn" } | { kind: "test"; test: { ok: boolean; detail: string; email: string; name: string; mfa: boolean } };
 export async function ssoCallback(query: string): Promise<SsoOutcome> {
-  let r: (SignInStep | (SignInResult & { who: string | null; company?: Company | null; closing?: { exportUntil: number } }) | { test: Extract<SsoOutcome, { kind: "test" }>["test"] });
+  let r: (SignInStep | (SignInResult & { who: string | null; company?: Company | null; closing?: { exportUntil: number }; me?: string }) | { test: Extract<SsoOutcome, { kind: "test" }>["test"] });
   try { r = await post<typeof r>("/auth/sso/callback", { query }); } catch (e) { return ssoMessage(e, "Could not finish single sign-on."); }
   if ("test" in r) return { kind: "test", test: r.test };
   if ("step" in r) return { kind: "step", step: r };
-  signIns += 1; local.applyServerSession(r.roleId, r.who, r.company ?? null, undefined, r.closing ?? null); tellTabs(r.company, r.roleId); return { kind: "signedIn" };
+  signIns += 1; local.applyServerSession(r.roleId, r.who, r.company ?? null, undefined, r.closing ?? null, r.me ?? null); tellTabs(r.company, r.roleId); return { kind: "signedIn" };
 }
 /* ---------- email-first sign-in, sign-in links and the invitation page's context (CONTROLS AUTH-30, AUTH-31) ---------- */
 /** Which first step the page shows for this address: the company's single sign-on or the password. The server decides by the address's
@@ -166,10 +166,10 @@ export async function signOut(): Promise<void> {
   confirmedHere = false; local.signOut();
 }
 /** The server's answer about this session (GET auth/session). */
-interface SessionInfo { roleId: string; who: string | null; company?: Company | null; companies?: (Company & { role: string })[]; closing?: { exportUntil: number }; timeZone?: { user: string | null; company: string | null }; duties?: string[] }
+interface SessionInfo { roleId: string; who: string | null; /** an opaque mark of the person (lib/pageCompany.ts) */ me?: string; company?: Company | null; companies?: (Company & { role: string })[]; closing?: { exportUntil: number }; timeZone?: { user: string | null; company: string | null }; duties?: string[] }
 function applySession(r: SessionInfo) {
   setDutyMods((r.duties ?? []).includes("internal_auditor") ? AUDITOR_READ_MODS : []); // the Internal Auditor's read-only modules (0037)
-  local.applyServerSession(r.roleId, r.who, r.company ?? null, r.companies ?? [], r.closing ?? null);
+  local.applyServerSession(r.roleId, r.who, r.company ?? null, r.companies ?? [], r.closing ?? null, r.me ?? null);
   setZones({ user: r.timeZone?.user ?? null, company: r.timeZone?.company ?? null }); // WS7: the zone times are shown in
 }
 /** Production: the server refused a module this page's role opens. When the person's role in this company has changed, the page takes the new

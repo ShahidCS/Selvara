@@ -7,8 +7,9 @@
      one-hour session, the second step shows its own code on screen, and the shared password cannot be changed or reset.
    Passwords are compared as salted SHA-256 hashes here; the server uses a slow KDF (Argon2id). Rules: docs/security/SOD_MATRIX.md section 12. */
 import { NO_FACTOR_RESET } from "./passwordRecovery";
+import { clearResume } from "./sessionEnd";
 import { clearSessionWidths } from "./columnWidths";
-import { clearPageCompany, setPageCompany } from "./pageCompany";
+import { clearPageCompany, setPageCompany, setPagePerson } from "./pageCompany";
 import { nameBlock, normaliseName } from "./rules";
 import { ROLES, roleOf, setDutyMods, setSessionPerson } from "./rbac";
 import { newSecret, otpauthUri, verifyTotp } from "./totp";
@@ -301,7 +302,7 @@ export function finishAddPasskey(r: { id: string; publicKey: string; clientDataJ
 export type { Ticket };
 export function signOut(audit = true) {
   if (elevationActive()) endElevation("ended", "on sign-out"); // privileged access never outlives the session
-  if (audit && appStore.get().signedIn) logAuth("auth.signed_out");
+  if (audit) { if (appStore.get().signedIn) logAuth("auth.signed_out"); clearResume(); } // the person signed out: nothing they typed is kept
   endCurrentSession(); clearRecentAuth(); setWelcome(null); clearPageCompany();
   setSessionPerson(null); setDutyMods([]); clearSessionWidths(); // I3: resized table columns last for one session only
   appStore.set({ signedIn: false, who: null, groupsOpen: {} }); persist();
@@ -530,7 +531,8 @@ export async function regenerateRecoveryCodes(): Promise<string[]> {
 /** Production: after the server signs someone in, mirror who they are in the client (display and UI gating only; the server decides). */
 /** Production: the role, person and company come from the server (the company's membership decides the role). */
 /** `closing` (GAP-077): the company is closing and this session may only read and export until then (the server says so on each session). */
-export function applyServerSession(roleId: string, person: string | null, company?: { ref: string; name: string } | null, companies?: { ref: string; name: string; role: string }[], closing?: { exportUntil: number } | null) {
+export function applyServerSession(roleId: string, person: string | null, company?: { ref: string; name: string } | null, companies?: { ref: string; name: string; role: string }[], closing?: { exportUntil: number } | null, mark?: string | null) {
+  if (mark !== undefined) setPagePerson(mark);
   setSessionPerson(person ? { roleId, person } : null);
   if (company !== undefined) setPageCompany(company?.ref ?? null); // the company every request of this page names (ACC-13)
   const until = closing && Number.isFinite(Number(closing.exportUntil)) ? { exportUntil: Number(closing.exportUntil) } : null;

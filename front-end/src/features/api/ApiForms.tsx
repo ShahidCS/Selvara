@@ -90,7 +90,7 @@ export function NewWebhookPage() {
     <Page title="Add webhook" sub="A new webhook does not deliver anything until a second admin approves it." back={back}>
       <div className="scroll rec-scroll"><form className="rec-form" onSubmit={submit} noValidate>
         <FormSection n={1} title="Endpoint" note="Where signed events are sent. https only.">
-          <div className="field"><label htmlFor="wh-url">Endpoint URL <Req /></label><input ref={ref} className="input" id="wh-url" maxLength={2048} inputMode="url" autoComplete="off" spellCheck={false} placeholder="https://hooks.example.com/grc" value={url} onChange={(e) => setUrl(e.target.value)} aria-invalid={!!err && errOn === "url"} aria-describedby={err && errOn === "url" ? "wh-err" : undefined} /></div>
+          <div className="field"><label htmlFor="wh-url">Endpoint URL <Req /></label><input ref={ref} className="input" id="wh-url" data-no-draft maxLength={2048} inputMode="url" autoComplete="off" spellCheck={false} placeholder="https://hooks.example.com/grc" value={url} onChange={(e) => setUrl(e.target.value)} aria-invalid={!!err && errOn === "url"} aria-describedby={err && errOn === "url" ? "wh-err" : undefined} /></div>
           <p className="field help">A signing secret (HMAC-SHA256) is generated automatically{API_ON ? " when a second admin approves the webhook, and shown once to you" : ""}. Verify the signature on every delivery{API_ON ? ": the x-selvara-signature header is v1= followed by the HMAC of \"<x-selvara-timestamp>.<body>\"" : ""}.</p>
         </FormSection>
         <FormSection n={2} title="Events" note="Which events this endpoint receives.">
@@ -99,7 +99,7 @@ export function NewWebhookPage() {
             <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
               {svc.WH_EVENTS.map((x) => (
                 <label key={x} style={{ display: "flex", alignItems: "center", gap: 8, fontWeight: 400, fontSize: "var(--type-body-sm-size)" }}>
-                  <input type="checkbox" className="wh-ev" style={{ accentColor: "var(--accent)" }} value={x} checked={sel.includes(x)} onChange={(ev) => setSel((p) => (ev.target.checked ? [...p, x] : p.filter((y) => y !== x)))} /> {x}
+                  <input type="checkbox" className="wh-ev" id={`wh-ev-${x}`} style={{ accentColor: "var(--accent)" }} value={x} checked={sel.includes(x)} onChange={(ev) => setSel((p) => (ev.target.checked ? [...p, x] : p.filter((y) => y !== x)))} /> {x}
                 </label>
               ))}
             </div>

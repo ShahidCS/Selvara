@@ -5,9 +5,13 @@ import { companyTag } from "./companyHeader";
 import { createStore } from "./store";
 
 let tag: string | null = null;
+/** Who the server says is signed in: an opaque mark of the person, the same at every sign-in (lib/sessionEnd.ts). */
+let person: string | null = null;
+export const setPagePerson = (mark: string | null) => { person = mark; };
+export const pagePerson = (): string | null => person;
 /** The server confirmed who is signed in and where (lib/session.ts applyServerSession). `ref` null: the platform. */
 export const setPageCompany = (ref: string | null) => { tag = companyTag(ref); companyChange.set({ now: null }); };
-export const clearPageCompany = () => { tag = null; companyChange.set({ now: null }); };
+export const clearPageCompany = () => { tag = null; person = null; companyChange.set({ now: null }); };
 /** The header's value; null until the server has confirmed the session (nothing is sent then). */
 export const pageCompany = (): string | null => tag;
 
