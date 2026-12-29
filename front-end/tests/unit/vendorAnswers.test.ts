@@ -40,7 +40,7 @@ const call = (method: string, path: string, body: Record<string, unknown> = {}, 
 /** The same request through src/pages/api/[...path].ts, which reads the body and holds its size limits. */
 async function api(method: string, path: string, body: unknown, cookies: Jar): Promise<{ status: number; body: Record<string, unknown>; bytes: number }> {
   const run = (await import("@/pages/api/[...path]")).default as unknown as (q: unknown, r: unknown) => Promise<void>; const buf = Buffer.from(JSON.stringify(body));
-  const req = Object.assign(Readable.from([buf]), { method, url: `/api/${path}`, query: { path: path.split("/") }, headers: { ...HEAD, cookie: Object.entries(cookies).map(([k, v]) => `${k}=${v}`).join("; ") }, socket: { remoteAddress: IP } });
+  const req = Object.assign(Readable.from([buf]), { method, url: `/api/${path}`, query: { path: path.split("/") }, headers: { ...HEAD, "x-selvara-company": "acme-eu", cookie: Object.entries(cookies).map(([k, v]) => `${k}=${v}`).join("; ") }, socket: { remoteAddress: IP } });
   const out = { status: 0, body: {} as Record<string, unknown>, bytes: buf.length }; const res: Record<string, unknown> = {};
   Object.assign(res, { setHeader: () => res, status: (s: number) => { out.status = s; return res; }, json: (b: Record<string, unknown>) => { out.body = b; }, end: () => undefined });
   await run(req, res); return out;
