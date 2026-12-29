@@ -89,7 +89,7 @@ export async function accessGrantExpiry(t: WsTx, c: ExpiryCtx): Promise<number> 
       n++;
     } else if (g.until - t.now <= WARN_DAYS.grant * DAY && g.warnedFor !== g.until) {
       g.warnedFor = g.until; await t.update("grant", rec.id, g, rec.version);
-      if (g.userId) await t.notify(g.userId, `Your privileged access to ${g.system} (${g.level}) ends on ${day(g.until)}. Ask for it again if you still need it.`, "/ws/access");
+      await tellAboutRecord(t, [g.userId], "access", "/ws/access", `Your privileged access to ${g.system} (${g.level}) ends on ${day(g.until)}. Ask for it again if you still need it.`, true);
       n++;
     }
   }

@@ -140,7 +140,15 @@ describe("vendor document expiry (job 13)", () => {
 });
 
 describe("AI system review (job 14)", () => {
+  it("an owner whose role does not open AI Governance is told to ask an admin, from My Work, and the admins hear of it at the same stage", async () => {
+    const due = iso(T0 + 30 * DAY); await put("ai-system", "AI-01", { id: "AI-01", name: "Support triage model", status: "Approved", ownerId: ids.member, lastReview: iso(T0 - 335 * DAY), nextReview: due }); await runTick(d, ["ai-system-review"]);
+    const to = (id: string) => store.notices.filter((n) => n.userId === id).map((n) => [n.text, n.link]);
+    expect(to(ids.member)).toEqual([[`AI system review is due in 30 days (${due}): Support triage model. Ask a company admin to start its review.`, "/ws/work"]]);
+    for (const id of [ids.admin, ids.admin2]) expect(to(id)).toEqual([[`AI system review is due in 30 days (${due}): Support triage model. Start its review in AI Governance.`, "/ws/ai/AI-01"]]);
+    await runTick(d, ["ai-system-review"]); expect(to(ids.admin)).toHaveLength(1);
+  });
   it("announces an approved system's review to its owner 30 days ahead, and to the admins on the day; others are not announced", async () => {
+    dir.memberships.find((m) => m.userId === ids.member)!.role = "owner"; // a role that opens AI Governance
     await put("ai-system", "AI-01", { id: "AI-01", name: "Support triage model", status: "Approved", ownerId: ids.member, lastReview: iso(T0 - 335 * DAY), nextReview: iso(T0 + 30 * DAY) });
     await put("ai-system", "AI-02", { id: "AI-02", name: "Draft model", status: "In review", ownerId: ids.member, lastReview: "", nextReview: "" });
     await runTick(d, ["ai-system-review"]);

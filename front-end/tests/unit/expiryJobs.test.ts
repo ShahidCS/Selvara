@@ -53,6 +53,12 @@ describe("the settings (review section 13.5)", () => {
 });
 
 describe("privileged access grants (job 16)", () => {
+  it("tells the holder where to ask again: Access, or My Work for a role that does not open it", async () => {
+    const ana = "u-ana"; await store.insertProfile({ id: ana, email: "ana@acme.example.test", person: "Ana Analyst", status: "Active", requestedAt: clock }); dir.addMember(ACME, ana, "analyst");
+    for (const [k, id] of [["G-8", ids.member], ["G-9", ana]]) await put("grant", k, { id: k, userId: id, user: "Synthetic holder", system: "Billing", level: "Admin", status: "Active", granted: new Date(T0).toISOString().slice(0, 10), until: T0 + 5 * DAY });
+    await runTick(d, ["access-grant-expiry"]); const link = (id: string) => store.notices.filter((n) => n.userId === id && /ends on/.test(n.text)).map((n) => n.link);
+    expect(link(ids.member)).toEqual(["/ws/access"]); expect(link(ana)).toEqual(["/ws/work"]);
+  });
   it("gives an old grant an end at least 7 days ahead, warns the holder once, then ends it and tells the admins", async () => {
     await put("grant", "G-1", { id: "G-1", userId: ids.member, user: "Eve Member", system: "Billing", level: "Admin", status: "Active", granted: new Date(T0 - 200 * DAY).toISOString() });
     await put("grant", "G-2", { id: "G-2", userId: ids.member, user: "Eve Member", system: "Wiki", level: "Read", status: "Active", granted: new Date(T0 - 200 * DAY).toISOString() });

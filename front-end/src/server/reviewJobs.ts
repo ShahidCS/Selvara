@@ -131,7 +131,10 @@ export async function aiSystemReview(t: WsTx, c: ExpiryCtx): Promise<number> {
       if (n >= UNIT_MAX) { c.more = true; return false; }
       n++; await stamp(t, key);
       await t.audit("ai.review.due", `${a.id} ${a.name}: review ${when(stage, next)}`, "AI", true);
-      await tell(t, c, [a.ownerId, ...(stage === 0 ? admins(c).map((m) => m.id) : [])], `AI system review ${when(stage, next)}: ${a.name}. Start its review in AI Governance.`, `/ws/ai`);
+      // an owner whose role does not open AI Governance cannot start the review: they are told whom to ask, and the admins hear of it at every stage
+      const said = `AI system review ${when(stage, next)}: ${a.name}.`; const owner = member(c, a.ownerId); const opens = !!owner && modAllowed(owner.role, "ai"); const admin = admins(c).map((m) => m.id);
+      if (owner && !opens) await tell(t, c, [owner.id], `${said} Ask a company admin to start its review.`, "/ws/work");
+      await tell(t, c, [...(opens ? [owner.id] : []), ...(stage === 0 || !opens ? admin : [])], `${said} Start its review in AI Governance.`, `/ws/ai/${encodeURIComponent(a.id)}`);
     }
   }, { batch: 500 });
   return n;
