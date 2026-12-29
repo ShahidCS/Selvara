@@ -77,6 +77,51 @@ describe("an admin on the break-glass list who stops being an active admin", () 
   });
 });
 
+describe("an access change at the same moment as a change of single sign-on", () => {
+  /** Suspends Casey the first time `name` runs, before or after it. */
+  function meanwhile(name: "members" | "decideApproval" | "domains", when: "before" | "after") {
+    const real = (x.dir[name] as (...a: unknown[]) => Promise<unknown>).bind(x.dir); let first = true; const seen: { warning?: string }[] = [];
+    (x.dir as unknown as Record<string, unknown>)[name] = async (...a: unknown[]) => {
+      if (!first) return real(...a);
+      first = false; const early = when === "after" ? await real(...a) : null; seen.push(await suspend(casey)); return when === "after" ? early : real(...a);
+    };
+    return seen;
+  }
+  it("a list saved with an admin who is suspended meanwhile is put right, and everybody is told when nobody is left", async () => {
+    await x.sso(x.NORTH, ["northwind.example"], [names.robin]); await x.setting(x.NORTH, "sso.enforce", "domain"); const seen = meanwhile("members", "after");
+    const r = await x.call("POST", "ws/sso/break-glass", { userIds: [casey.id] }, jordan.cookie); expect(r.status).toBe(200); expect(seen).toHaveLength(1); expect(seen[0].warning).toBeUndefined();
+    expect(body<{ breakGlass: unknown[]; warning?: string }>(r)).toMatchObject({ breakGlass: [], warning: expect.stringMatching(WARN) }); expect(await x.breakGlass(x.NORTH)).toEqual([]);
+    for (const w of [robin, sam]) expect(x.told(w.id, WARN).map((n) => n.text), w.email).toEqual([expect.stringMatching(/^Casey Morgan is no longer an active company admin\. /)]);
+    expect(x.log("sso.breakglass.changed").map((e) => e.target)).toEqual(["Break-glass admins: Casey Morgan", expect.stringMatching(/^Casey Morgan came off the break-glass list/)]);
+  });
+  it("a list that still names somebody active is saved without a warning, once", async () => {
+    await x.sso(x.NORTH, ["northwind.example"], [names.robin]); await x.setting(x.NORTH, "sso.enforce", "domain"); meanwhile("members", "after");
+    const r = await x.call("POST", "ws/sso/break-glass", { userIds: [casey.id, robin.id] }, jordan.cookie); expect(body<{ breakGlass: unknown[]; warning?: string }>(r)).toMatchObject({ breakGlass: [{ userId: robin.id }] }); expect(body<{ warning?: string }>(r).warning).toBeUndefined();
+    expect(x.store.notices.filter((n) => WARN.test(n.text))).toHaveLength(0);
+  });
+  it("requiring single sign-on warns when the last one was suspended meanwhile", async () => {
+    await x.sso(x.NORTH, ["northwind.example"], [names.casey]); const ask = () => x.call("POST", "team/governance/sso.enforce", { value: "domain", reason: "Everybody signs in one way" }, jordan.cookie);
+    const id = body<{ id: string }>(await ask()).id; const seen = meanwhile("decideApproval", "before");
+    const r = await x.call("POST", `team/approvals/${id}/approve`, { reason: "Checked with the IT team" }, sam.cookie); expect(r.status, JSON.stringify(r.body)).toBe(200); expect(seen[0].warning).toBeUndefined();
+    expect(body<{ status: string; warning?: string }>(r)).toEqual({ status: "Approved", warning: expect.stringMatching(WARN) });
+    for (const w of [jordan, robin]) expect(x.told(w.id, WARN), w.email).toHaveLength(1); expect(x.told(sam.id, WARN)).toHaveLength(0);
+  });
+  it("platform staff requiring single sign-on for a company follow the same rule", async () => {
+    for (const w of [casey, robin, sam]) x.dir.memberships.find((m) => m.userId === w.id)!.role = "employee"; const role = (w: Who, to: string) => { x.dir.memberships.find((m) => m.userId === w.id)!.role = to; };
+    await x.sso(x.NORTH, ["northwind.example"], [{ id: jordan.id, name: "Jordan Avery" }]); const ask = await x.call("POST", "team/governance/sso.enforce", { value: "domain", reason: "Everybody signs in one way" }, jordan.cookie); expect(body<{ assisted: boolean }>(ask).assisted).toBe(true);
+    role(casey, "admin"); await x.d.ws.tx(x.system(x.NORTH), x.w.clock, async (t) => { const c = (await t.get<object>("sso-connection", "main"))!; await t.update("sso-connection", "main", { ...c.data, breakGlass: [{ userId: casey.id, name: "Casey Morgan" }] }, c.version); });
+    const sky = await x.staff("sky@selvara.example", "Sky Nolan", "super"); const real = x.plat.assistDecide.bind(x.plat); x.plat.assistDecide = async (...a) => { role(casey, "employee"); return real(...a); };
+    expect((await x.call("POST", `admin/assisted-requests/${body<{ id: string }>(ask).id}/approve`, { reason: "Checked with the company" }, sky.cookie)).status).toBe(200);
+    expect(await x.breakGlass(x.NORTH)).toEqual([]); expect(x.told(jordan.id, WARN)).toHaveLength(1);
+  });
+  it("turning the connection on warns when the last one was suspended meanwhile", async () => {
+    await x.sso(x.NORTH, ["northwind.example"], [names.casey]); await x.setting(x.NORTH, "sso.enforce", "domain");
+    await x.d.ws.tx(x.system(x.NORTH), x.w.clock, async (t) => { const c = (await t.get<object>("sso-connection", "main"))!; await t.update("sso-connection", "main", { ...c.data, status: "Tested", test: { ok: true, at: x.w.clock, by: "Jordan Avery" } }, c.version); });
+    const seen = meanwhile("members", "after"); const r = await x.call("POST", "ws/sso/connection/activate", {}, jordan.cookie); expect(r.status, JSON.stringify(r.body)).toBe(200); expect(seen).toHaveLength(1);
+    expect(body<{ warning?: string }>(r).warning).toMatch(WARN); for (const w of [robin, sam]) expect(x.told(w.id, WARN), w.email).toHaveLength(1);
+  });
+});
+
 describe("the Single sign-on page and an earlier list", () => {
   it("shows, and counts towards the two, only active company admins", async () => {
     await x.sso(x.NORTH, ["northwind.example"], [names.casey, names.robin]); x.dir.memberships.find((m) => m.userId === casey.id)!.status = "Removed";

@@ -278,8 +278,9 @@ export interface SsoView { entitled: boolean; canEdit: boolean; redirectUri: str
 export const getSso = () => apiFetch<SsoView>("/ws/data/sso");
 export const saveSso = (input: { protocol: "oidc"; issuer: string; clientId: string; clientSecret: string } | { protocol: "saml"; metadataUrl?: string; metadataXml?: string }) => post<SsoConnectionView>("/ws/sso/connection", input);
 export const testSso = () => post<{ url: string }>("/ws/sso/connection/test", {});
-export const activateSso = () => post<SsoConnectionView>("/ws/sso/connection/activate", {});
-export const setBreakGlass = (userIds: string[]) => post<SsoConnectionView>("/ws/sso/break-glass", { userIds });
+/** `warning`: what to do next (no break-glass admin is left). */
+export const activateSso = () => post<SsoConnectionView & { warning?: string }>("/ws/sso/connection/activate", {});
+export const setBreakGlass = (userIds: string[]) => post<SsoConnectionView & { warning?: string }>("/ws/sso/break-glass", { userIds });
 export const removeSso = (reason: string) => post<{ removed: true }>("/ws/sso/connection/remove", { reason });
 export const disableSso = (reason: string) => post<SsoConnectionView>("/ws/sso/connection/disable", { reason });
 /* SSO phase S4: SCIM provisioning (server/scim.ts). Tokens are approved through the workspace four-eyes engine (/ws/four-eyes). */

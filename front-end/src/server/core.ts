@@ -57,7 +57,7 @@ import { CSP_PER_HOUR, rawReports, reduceReport } from "./cspReport";
 import { refuse as decisionRefusal, type Company, type Lockout, type Log, type Outcome } from "./directory";
 import type { Deps, Profile, SessionRow } from "./types";
 import { cronPurge } from "./purge";
-import { breakGlassWarning } from "./sso/breakGlass";
+import { breakGlassAfterSave, breakGlassWarning } from "./sso/breakGlass";
 import { breakGlassUsed, endUncoveredSessions, domainNeeded, enforceBlock, outsideRefusal, SSO_REQUIRED, ssoRequirement } from "./sso/enforce";
 import { begin as ssoBegin, clearCookie as ssoClear, connectionOf, identityBlock, noteAdminSignIn, personOf as ssoPersonOf, recordTest, returned as ssoReturned, trustsIdpMfa } from "./sso/connection";
 import { recordRanOut, sweepTeam } from "./expiry";
@@ -1243,8 +1243,9 @@ const approvalDecide = admin(async (d, r, c) => {
   if (o.ok && ap?.kind === "team-role") await endLostDelegations(d, wsActor(c, r), String(ap.payload.userId)); // SOD_MATRIX section 9
   if (o.ok && ap?.kind === "team-resume") await syncAfterResume(d, c.company.id, r.ip, String(ap.payload.userId), c.p.person);
   if (o.ok && o.status === "Approved" && ap?.kind === "team-role") return ok({ status: o.status, ...(await breakGlassWarning(d, { tenantId: c.company.id, id: c.p.id, ip: r.ip }, { id: ap.subject, name: String(ap.payload.name) }, "is no longer a company admin")) });
+  const warn = o.ok && o.status === "Approved" && enforcing ? await breakGlassAfterSave(d, { tenantId: c.company.id, id: c.p.id, ip: r.ip }) : {};
   if (o.ok && ap?.kind === SETTING_KIND) await flagGovernanceChange(d, c.company.id, ap.title).catch(() => undefined); // gap G4: to the auditors of a covered period
-  return outcome(o);
+  return o.ok ? ok({ status: o.status, ...warn }) : outcome(o);
 });
 const inviteList = admin(async (d, _r, { p: me, company }) => {
   await sweepTeam(d, company.id, me.id); // GAP-065

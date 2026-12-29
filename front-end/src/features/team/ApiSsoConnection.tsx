@@ -33,7 +33,7 @@ export function ApiSsoConnection() {
   };
   const activate = async () => {
     setBusy("on");
-    try { await svc.activateSso(); L.toast("Single sign-on is on"); } catch (x) { L.toast(apiMessage(x, "Could not turn single sign-on on"), "bad"); }
+    try { const r = await svc.activateSso(); L.toast(r.warning ? `Single sign-on is on. ${r.warning}` : "Single sign-on is on", r.warning ? "bad" : undefined); } catch (x) { L.toast(apiMessage(x, "Could not turn single sign-on on"), "bad"); }
     finally { setBusy(null); await load(); }
   };
   const disable = () => L.openModal("Turn off single sign-on", (close) => <Disable close={close} done={load} />);
@@ -179,7 +179,7 @@ function Enforcement({ data, c, done }: { data: svc.SsoView; c: svc.SsoConnectio
   const changed = picked.slice().sort().join() !== c.breakGlass.map((b) => b.userId).sort().join();
   const save = async () => {
     setBusy(true); setErr("");
-    try { await svc.setBreakGlass(picked); L.toast("Break-glass admins saved"); await done(); } catch (x) { setErr(apiMessage(x, "Could not save the break-glass admins")); } finally { setBusy(false); }
+    try { const r = await svc.setBreakGlass(picked); setPicked(r.breakGlass.map((b) => b.userId)); L.toast(r.warning ? `Saved. ${r.warning}` : "Break-glass admins saved", r.warning ? "bad" : undefined); await done(); } catch (x) { setErr(apiMessage(x, "Could not save the break-glass admins")); } finally { setBusy(false); }
   };
   const ready = [
     { ok: c.status === "Active", text: "Single sign-on is on" },

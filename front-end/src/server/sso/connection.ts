@@ -30,6 +30,7 @@ import { governanceIn, invalid, missing, ok, refuse, str, wsRoute, type WsHelper
 import { LEFT_SUSPENDED, type LeftSuspended } from "../ws/people";
 import { WsConflict, type Actor, type WsTx } from "../ws/store";
 import { seal, unseal } from "../ws/webhooks";
+import { breakGlassAfterSave } from "./breakGlass";
 import { BREAK_GLASS_MAX, endUncoveredSessions, enforceOf, requiredBlock } from "./enforce";
 import { configOf, finishOf, forgetConfig, GOOGLE_ISSUER, issuerBlock, OidcError, pinnedFetch, startOf, type OidcIdentity } from "./oidc";
 import { certificatesOf, metadataBlock, metadataUrlBlock, pkce, SAML_XML_MAX, SamlError, type SamlInput, type SamlProvider } from "./saml";
@@ -352,7 +353,8 @@ export function ssoAdminRoutes(h: WsHelpers) {
       return next;
     });
     await endUncoveredSessions(d, c.actor.tenantId, r.ip); // gap G2: when single sign-on is already required, it is in force again from now
-    return ok(view(out, d.now(), await d.dir.admins(c.actor.tenantId, c.actor.id)));
+    const warn = await breakGlassAfterSave(d, c.actor);
+    return ok({ ...view(out, d.now(), await d.dir.admins(c.actor.tenantId, c.actor.id)), ...warn });
   });
   /** Turns it off at once (any company admin: an emergency); every session that came through it ends. */
   const disable = route(async (d, r, c) => {
@@ -372,7 +374,8 @@ export function ssoAdminRoutes(h: WsHelpers) {
     await d.ws.tx(c.actor, d.now(), (t) => t.audit("sso.sessions.ended", `${ended} session(s) that came through single sign-on ended`, "Access"));
     return ok(view(out, d.now(), await d.dir.admins(c.actor.tenantId, c.actor.id)));
   });
-  /** SSO phase S3: names the break-glass admins (at most two active company admins). While single sign-on is required, at least one stays. */
+  /** SSO phase S3: names the break-glass admins (at most two active company admins). While single sign-on is required, at least one stays. Someone who
+   *  stopped being an active admin while the list was being saved comes off it again (breakGlass.ts). */
   const breakGlass = route(async (d, r, c) => {
     await gate(d, c.actor);
     const ids = Array.isArray(r.body.userIds) ? [...new Set(r.body.userIds.filter((x): x is string => typeof x === "string").map((x) => x.slice(0, 100)))] : null;
@@ -384,15 +387,17 @@ export function ssoAdminRoutes(h: WsHelpers) {
     if (!chosen.length && (await enforceOf(d, c.actor.tenantId)) !== "off") invalid("Single sign-on is required: keep at least one break-glass admin, or stop requiring it first.");
     const list = chosen.map((m) => ({ userId: m!.userId, name: m!.person }));
     const others = all.filter((m) => m.role === "admin" && m.userId !== c.actor.id).map((m) => m.userId);
-    return d.ws.tx(c.actor, d.now(), async (t) => {
+    const out = await d.ws.tx(c.actor, d.now(), async (t) => {
       const rec = (await getConn(t)) ?? missing("Connection");
       const next: SsoConnection = { ...rec!.data, breakGlass: list, updatedBy: c.actor.name, updatedAt: t.now };
       await t.update("sso-connection", KEY, next, rec!.version);
       const names = list.map((x) => x.name).join(" and ") || "nobody";
       await t.audit("sso.breakglass.changed", `Break-glass admins: ${names}`, "Access");
       for (const x of others) await t.notify(x, `${c.actor.name} named the break-glass admins for single sign-on: ${names}. They keep their password while single sign-on is required.`);
-      return ok(view(next, t.now, ids!));
+      return next;
     });
+    const warn = await breakGlassAfterSave(d, c.actor);
+    return ok({ ...view(out, d.now(), await d.dir.admins(c.actor.tenantId, c.actor.id)), ...warn });
   });
   /** SSO phase S6: removes a connection that is off (not on): the connection, its links and its break-glass list go, and a SAML provider is
    *  removed from Supabase Auth (its entity id is free again). Requiring single sign-on needs a connection, so it has nothing to require after. */
