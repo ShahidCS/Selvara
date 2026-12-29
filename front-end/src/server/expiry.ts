@@ -5,6 +5,8 @@
      when the elevation's time is up, so an open tab records it then. An elevation whose holder never comes back is closed and recorded by the
      daily job (cron/purge, recordAllRanOut), through the database function only that job may call (0030; owner's answer of 2026-12-05).
      It stops working at its end time either way.
+   - A support session whose time ran out is closed and recorded the same way, by the database (0051): on its holder's next request, at
+     sign-out, or by the daily job.
    - GAP-081: pending platform requests past their 24 hours are marked Expired with approval.<kind>.expired: by any platform staff request
      (at most once a minute on each server instance, at most 50 per sweep) and by the daily job (cron/purge).
    - GAP-065: a company's Team requests and invitations past their expiry are marked Expired, with approval.team-*.expired and
@@ -26,9 +28,21 @@ export const systemLog = (at: number, cat: string, tenantId: string | null = nul
 /** GAP-086: what the expired entry says (the person, when it ran out, when it started and its ticket; the reason is in the started entry). */
 export const ranOutText = (person: string, e: ElevationRow) => `${person}: elevation ran out at ${isoUtc(e.expiresAt)} (started ${isoUtc(e.startedAt)}; ticket ${e.ticket})`;
 
+/** A support session whose time ran out is closed, and its end recorded in the company's log and the platform's by the database (0051): the
+ *  person's own on their next Admin Console request or at sign-out. Best effort, as below (it opens nothing once its time is up). */
+async function endOwnSupport(d: Deps, userId: string): Promise<void> {
+  try { await d.sup.closeRanOut(userId, d.now()); } catch (e) { logFailure("expiry (support session)", e); }
+}
+/** The daily job: everybody's, one in a transaction, at most 500; the rest wait for the next run or their holder. */
+export async function endAllSupport(d: Deps): Promise<number> {
+  let n = 0;
+  try { while (n < 500 && (await d.sup.closeRanOut(null, d.now()))) n += 1; } catch (e) { logFailure("expiry (support sessions, daily job)", e); }
+  return n;
+}
 /** GAP-086: closes and records the person's own elevations that ran out. Platform super admins only (support never elevates). Best effort:
  *  a failure is logged and the request goes on (an elevation past its end time is refused either way). */
 export async function recordRanOut(d: Deps, p: { id: string; person: string }, role: string): Promise<number> {
+  await endOwnSupport(d, p.id);
   if (role !== "super") return 0;
   const at = d.now();
   try { return await d.plat.closeRanOut(p.id, at, (e) => systemEntry(at, "platform.elevation.expired", ranOutText(p.person, e), "Access")); }

@@ -161,7 +161,7 @@ describe("GAP-086 follow-up: the daily job records elevations whose holder never
     expect(log("platform.elevation.expired")).toHaveLength(1);
   });
 
-  it("works through them all, 50 a round, oldest first; a live elevation and a support session are not touched", async () => {
+  it("works through them all, 50 a round, oldest first; a live elevation is not touched, and a support session is recorded as one", async () => {
     // one open elevation per person, as the database allows (0006 elevations_one_live): 57 holders who never came back, put in place directly
     const holders: string[] = [];
     for (let i = 0; i < SWEEP_MAX + 7; i++) {
@@ -179,7 +179,7 @@ describe("GAP-086 follow-up: the daily job records elevations whose holder never
     expect(out.every((x) => x.actor === "System" && x.actorId === null && x.tenantId === null)).toBe(true);
     expect(plat.elevations.filter((x) => x.id.startsWith("h")).every((x) => x.endedAt === x.expiresAt)).toBe(true);
     expect(plat.elevations.find((x) => x.id === live.id)!.endedAt).toBeUndefined();
-    expect(plat.elevations.find((x) => x.id === "s1")!.endedAt).toBeUndefined(); // a support session ends with its grant (0007)
+    expect(plat.elevations.find((x) => x.id === "s1")!.endedAt).toBe(clock - 10 * MIN); // closed with the support sessions (0051)
     expect(body<{ elevationsExpired: number }>(await call("GET", "cron/purge", {}, {}, PURGE)).elevationsExpired).toBe(0);
   });
 });

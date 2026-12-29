@@ -62,6 +62,9 @@ export interface Directory {
   /** BP-008: who left the company, newest first (an integration's leavers check). A rejected request to join is not a leaver, unless the
    *  row shows the person was a member at some time. `cut`: more than LEAVERS_MAX left, so the list is not all of them. */
   leavers(tenantId: string, actorId: string): Promise<Leavers>;
+  /** The person with this address whose membership ended, and when (`at` null: they asked to join again), or null: a member, active or
+   *  suspended, someone who never was one, or nobody. A declined request to join is no membership (as `leavers`). */
+  leftMember(tenantId: string, actorId: string, email: string): Promise<{ id: string; at: number | null } | null>;
   /** Decides a pending membership. False when it is no longer pending. */
   decide(tenantId: string, actorId: string, userId: string, to: "Active" | "Removed", reason: string, at: number, entry: AuditRow): Promise<boolean>;
   /** The company's own lockout setting (standard when none is stored). */
@@ -261,6 +264,12 @@ export class PgDirectory implements Directory {
        order by m.decided_ms desc nulls last limit $2`, [tenantId, LEAVERS_MAX + 1]));
     const kept = r.slice(0, LEAVERS_MAX); return { emails: kept.map((x) => String(x.email)), names: kept.map((x) => String(x.person ?? "")), cut: r.length > LEAVERS_MAX };
   }
+  async leftMember(tenantId: string, actorId: string, email: string) {
+    const r = await this.db.tx({ tenantId, userId: actorId }, (q) => q.query<{ user_id: string; status: string; decided_ms: string | null }>(
+      `select m.user_id, m.status, m.decided_ms from memberships m join profiles p on p.id = m.user_id where m.tenant_id = $1 and lower(p.email) = lower($2)
+       and ((m.status = 'Removed' and not m.rejected) or (m.status in ('Removed', 'Pending') and (m.invited_by is not null or m.source is not null or m.last_active_ms is not null))) limit 1`, [tenantId, email.trim()]));
+    return r[0] ? { id: String(r[0].user_id), at: r[0].status === "Removed" ? Number(r[0].decided_ms ?? 1) : null } : null;
+  }
   async decide(tenantId: string, actorId: string, userId: string, to: "Active" | "Removed", reason: string, at: number, entry: AuditRow) {
     return this.db.tx({ tenantId, userId: actorId }, async (q) => {
       const r = await q.query("update memberships set status = $3, decided_by = $4, reason = $5, decided_ms = $6, rejected = ($3 = 'Removed') where tenant_id = $1 and user_id = $2 and status = 'Pending' returning user_id",
@@ -300,7 +309,12 @@ export class PgDirectory implements Directory {
     return this.db.tx({ tenantId, userId: actorId }, async (q) => {
       const c = await q.query<{ governance: unknown }>("select governance from tenant_settings where tenant_id = $1", [tenantId]);
       const p = await q.query<{ tier: string; locks: unknown }>("select tier, locks from governance_platform where tenant_id = $1", [tenantId]);
-      return { company: companyGovernanceOf(c[0]?.governance), platform: platformGovernanceOf(p[0] ?? null) };
+      const company = companyGovernanceOf(c[0]?.governance);
+      if (company.delegates.length) { // only active company admins count, as the database keeps it (0051)
+        const a = await q.query<{ user_id: string }>("select user_id from memberships where tenant_id = $1 and role = 'admin' and status = 'Active' and user_id::text = any($2::text[])", [tenantId, company.delegates]);
+        company.delegates = company.delegates.filter((x) => a.some((m) => m.user_id === x));
+      }
+      return { company, platform: platformGovernanceOf(p[0] ?? null) };
     });
   }
   async setGovernance(tenantId: string, actorId: string, next: CompanyGovernance, at: number, entry: AuditRow) {
@@ -815,6 +829,7 @@ export class MemoryDirectory implements Directory {
   /** As 0034's triggers: a member who is no longer an active admin loses their designation; a company with an active admin and no owner gets
    *  one (deputy first, then the longest-serving admin), written to its log. `lost`: the member who held the owner role, if that is why. */
   private async succession(tenantId: string, at: number, lost?: string) {
+    await this.endSettingsRights(tenantId, at);
     for (const m of this.memberships) if (m.tenantId === tenantId && m.designation && (m.role !== "admin" || m.status !== "Active")) m.designation = null;
     if (this.memberships.some((m) => m.tenantId === tenantId && m.designation === "owner")) return;
     const admins = this.memberships.filter((m) => m.tenantId === tenantId && m.role === "admin" && m.status === "Active");
@@ -825,6 +840,17 @@ export class MemoryDirectory implements Directory {
     await this.store.audit({ at, actor: "System", action: "company.owner.succeeded",
       target: `${who} became Company Owner (${prev} left the role; ${wasDeputy ? "the deputy succeeded)" : "no deputy: the longest-serving admin succeeded)"}`,
       cat: "Access", space: "ws", ip: "database", tenantId });
+  }
+  /** As 0051's trigger on the settings: only active company admins are delegates. */
+  private async activeOnly(tenantId: string, gov: CompanyGovernance): Promise<CompanyGovernance> {
+    const admins = await this.admins(tenantId); const g = structuredClone(gov); return { ...g, delegates: g.delegates.filter((x) => admins.includes(x)) };
+  }
+  /** As 0051's trigger on the memberships: a member who is no longer an active admin no longer manages governance settings. */
+  private async endSettingsRights(tenantId: string, at: number) {
+    const gov = this.governance.get(tenantId); if (!gov?.delegates.length) return;
+    const admins = await this.admins(tenantId); const gone = gov.delegates.filter((x) => !admins.includes(x)); if (!gone.length) return;
+    this.governance.set(tenantId, await this.activeOnly(tenantId, gov));
+    for (const id of gone) await this.store.audit({ at, actor: "System", action: "governance.delegate.removed", target: `${(await this.person(id)) || "A member"}; no longer an active Company Admin`, cat: "Access", space: "ws", ip: "database", tenantId });
   }
   private ownerOf = (tenantId: string) => this.memberships.find((m) => m.tenantId === tenantId && m.designation === "owner")?.userId;
   private company(id: string) { const c = this.companies.get(id); return c && c.status === "Active" ? { id: c.id, ref: c.ref, name: c.name } : null; }
@@ -857,6 +883,11 @@ export class MemoryDirectory implements Directory {
   async membersOutside(tenantId: string, domains: readonly string[]) {
     return (await this.members(tenantId, "", "Active")).filter((m) => !domains.includes(m.email.toLowerCase().split("@").pop()!)).map((m) => ({ name: m.person, email: m.email }));
   }
+  async leftMember(tenantId: string, _actorId: string, email: string) {
+    const p = await this.store.profileByEmail(email.trim().toLowerCase()); const m = p && this.memberships.find((x) => x.tenantId === tenantId && x.userId === p.id);
+    if (!m || !((m.status === "Removed" && !m.rejected) || ((m.status === "Removed" || m.status === "Pending") && (m.invitedBy || m.source || m.lastActive !== undefined)))) return null;
+    return { id: m.userId, at: m.status === "Removed" ? m.decidedAt ?? 1 : null };
+  }
   async leavers(tenantId: string) {
     const emails: string[] = []; const names: string[] = [];
     const left = this.memberships.filter((x) => x.tenantId === tenantId && x.status === "Removed" && (!x.rejected || x.invitedBy || x.source || x.lastActive !== undefined));
@@ -877,10 +908,10 @@ export class MemoryDirectory implements Directory {
   /** What the platform set per company (governance_platform, 0035): written by MemoryPlatform when a platform-governance request is approved. */
   govPlatform = new Map<string, PlatformGovernance>();
   async governanceOf(tenantId: string) {
-    return { company: structuredClone(this.governance.get(tenantId) ?? NO_GOVERNANCE), platform: structuredClone(this.govPlatform.get(tenantId) ?? DEFAULT_PLATFORM) };
+    return { company: await this.activeOnly(tenantId, this.governance.get(tenantId) ?? NO_GOVERNANCE), platform: structuredClone(this.govPlatform.get(tenantId) ?? DEFAULT_PLATFORM) };
   }
   async setGovernance(tenantId: string, _actorId: string, next: CompanyGovernance, _at: number, entry: AuditRow) {
-    this.governance.set(tenantId, structuredClone(next)); await this.store.audit(entry);
+    this.governance.set(tenantId, await this.activeOnly(tenantId, next)); await this.store.audit(entry);
   }
   async retentionOf(tenantId: string) { return structuredClone(this.retention.get(tenantId) ?? {}); }
   async setRetentionEntry(tenantId: string, _actorId: string, kind: string, value: RetentionSettings[string] | null, _at: number, entry: AuditRow) {
@@ -1019,7 +1050,7 @@ export class MemoryDirectory implements Directory {
     else if (a.kind === "team-resume") await this.store.audit(log("member.resumed", `${p.name}; reason: ${p.reason}; requested by ${a.requestedByName}, approved by ${approvers}`));
     else if (a.kind === "team-duty") await this.store.audit(log("member.duty.granted", `${p.name}: ${dutyName(p.duty)}; requested by ${a.requestedByName}, approved by ${approvers}`));
     else if (a.kind === "team-owner") await this.store.audit(log("company.owner.transferred", `${p.fromName} → ${p.toName}; requested by ${a.requestedByName}, approved by ${approvers}`));
-    else if (setting) { this.governance.set(tenantId, setting.value); await this.store.audit(log("governance.setting.changed", setting.target)); }
+    else if (setting) { this.governance.set(tenantId, await this.activeOnly(tenantId, setting.value)); await this.store.audit(log("governance.setting.changed", setting.target)); }
     else if (network) { this.nets.set(tenantId, network.value); await this.store.audit(log(network.action, network.target)); }
     else if (retention) { const cur = this.retention.get(tenantId) ?? {}; if (retention.value) cur[String(p.id)] = retention.value; else delete cur[String(p.id)]; this.retention.set(tenantId, cur); await this.store.audit(log(retention.action, retention.target)); }
     else { const iid = await this.addInvite(tenantId, a.requestedBy, { email: String(p.email), role: String(p.role), tokenHash: null, approvalId: a.id }, at); await this.store.audit(log("member.invited", `${p.email} (${p.role}); ${iid}; requested by ${a.requestedByName}, approved by ${approvers}`)); }
@@ -1053,7 +1084,7 @@ export class MemoryDirectory implements Directory {
     if (a.kind === "team-setting" && isAssistedSetting(String(p.key ?? ""))) { // as 0043: the setting is checked again, then written
       try {
         const def = settingDef(String(p.key))!; const r = applySettingApproval(a, this.governance.get(t) ?? NO_GOVERNANCE, this.govPlatform.get(t) ?? DEFAULT_PLATFORM, "", at);
-        this.governance.set(t, r.value);
+        this.governance.set(t, await this.activeOnly(t, r.value));
         return { action: "governance.setting.changed", target: `${def.label}: ${labelOf(def, p.from as SettingValue)} → ${labelOf(def, p.to as SettingValue)}; reason: ${String(p.reason ?? "")}` };
       } catch (e) { if (e instanceof ApplyConflict) return null; throw e; }
     }

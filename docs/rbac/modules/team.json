@@ -97,7 +97,7 @@
     },
     {
       "name": "Membership: Suspended",
-      "meaning": "A Company Admin stopped the person's access to this company (BP-028): every way in is refused, nothing they own moves, they hold no seat, and their extra duties and live delegations end. A Company Admin resumes them."
+      "meaning": "A Company Admin stopped the person's access to this company (BP-028): every way in is refused, nothing they own moves, they hold no seat, and their extra duties, a delegated right to manage governance settings and live delegations end. A Company Admin resumes them; what ended is given again, never restored."
     },
     {
       "name": "Invitation: Pending / Accepted / Revoked / Expired",

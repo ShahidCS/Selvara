@@ -75,7 +75,7 @@ Company admins manage who belongs to the company and how they sign in: members a
 | Membership: Pending | A request to join waiting for a company admin; the person cannot work in this company. |
 | Membership: Active | A member; the role in the membership is read again on every request. |
 | Membership: Removed | A rejected request to join or an offboarded member (People module); the row is kept and the person loses access at their next request. |
-| Membership: Suspended | A Company Admin stopped the person's access to this company (BP-028): every way in is refused, nothing they own moves, they hold no seat, and their extra duties and live delegations end. A Company Admin resumes them. |
+| Membership: Suspended | A Company Admin stopped the person's access to this company (BP-028): every way in is refused, nothing they own moves, they hold no seat, and their extra duties, a delegated right to manage governance settings and live delegations end. A Company Admin resumes them; what ended is given again, never restored. |
 | Invitation: Pending / Accepted / Revoked / Expired | An emailed single-use link for 72 hours; expiry is derived from the date (the row stays Pending in the database). |
 | Team request: Pending / Approved / Rejected / Withdrawn / Expired | Four-eyes request; the change is applied in the same transaction as the approving vote. |
 | Support grant: Live / Revoked / Expired | Read-only access for Selvara support; one live grant at a time. |

@@ -2770,6 +2770,117 @@ describe.runIf(!!URL_)("tenant isolation in the database (row level security)", 
     });
   });
 
+  describe("governance rights and the end of support sessions (0051)", () => {
+    // two companies of their own; Ivy and Joy are platform support staff
+    const H = randomUUID(); const H2 = randomUUID(); const [nia, ode, pia, ivy, joy] = [randomUUID(), randomUUID(), randomUUID(), randomUUID(), randomUUID()];
+    const MIG = readFileSync(path.join(MIGRATIONS, "0051_governance_rights_and_support_ends.sql"), "utf8"); const minute = 60_000;
+    let dir: PgDirectory; let sup: PgSupport; let plat: PgPlatform;
+    const log = (actorId: string, tenantId: string | null = H) => (action: string, target = "test"): AuditRow => ({ at: Date.now(), actor: "Someone", actorId, tenantId, action, target, cat: "Access", space: tenantId ? "ws" : "admin", ip: "198.51.100.7" });
+    const delegates = async (t = H) => (await admin.query("select governance -> 'delegates' as d from public.tenant_settings where tenant_id = $1", [t])).rows[0].d;
+    const removed = async (t = H) => (await admin.query("select actor, actor_id, space, target from public.audit_log where tenant_id = $1 and action = 'governance.delegate.removed' order by seq", [t])).rows;
+    const delegate = (...ids: string[]) => dir.setGovernance(H, nia, { values: {}, delegates: ids }, Date.now(), log(nia)("governance.delegate.added"));
+    const member = (id: string, set: string, t = H) => admin.query(`update public.memberships set ${set} where tenant_id = $1 and user_id = $2`, [t, id]);
+    beforeAll(async () => {
+      dir = new PgDirectory(app); sup = new PgSupport(app); plat = new PgPlatform(app);
+      for (const [id, email, person] of [[nia, "nia@h.example.test", "Nia Cole"], [ode, "ode@h.example.test", "Ode Lind"], [pia, "pia@h.example.test", "Pia Rask"], [ivy, "ivy@platform.example.test", "Ivy Stone"], [joy, "joy@platform.example.test", "Joy Amara"]]) {
+        await admin.query("insert into auth.users (id, email) values ($1, $2)", [id, email]);
+        await admin.query("insert into public.profiles (id, email, person, status, requested_ms) values ($1, $2, $3, 'Active', $4)", [id, email, person, now]);
+      }
+      await admin.query("insert into public.platform_staff (user_id, role, created_ms) values ($1, 'support', $3), ($2, 'support', $3)", [ivy, joy, now]);
+      await admin.query("insert into public.tenants (id, ref, name, created_ms) values ($1, 'cust-rights', 'Company H', $3), ($2, 'cust-other', 'Company H2', $3)", [H, H2, now]);
+      await admin.query("insert into public.memberships (tenant_id, user_id, role, status, created_ms) values ($1, $2, 'admin', 'Active', $6), ($1, $3, 'admin', 'Active', $7), ($1, $4, 'admin', 'Active', $7), ($5, $3, 'admin', 'Active', $6)", [H, nia, ode, pia, H2, now, now + 1]);
+    });
+
+    it("a delegated right ends with the active admin role, in the same transaction, once, and only in that company", async () => {
+      await dir.setGovernance(H2, ode, { values: {}, delegates: [ode] }, Date.now(), log(ode, H2)("governance.delegate.added"));
+      const system = (who: string) => ({ actor: "System", actor_id: null, space: "ws", target: `${who}; no longer an active Company Admin` });
+      await delegate(ode, pia); expect((await dir.governanceOf(H, nia)).company.delegates).toEqual([ode, pia]);
+      await dir.setRole(H, nia, ode, "admin", "employee", Date.now(), log(nia)("member.role.changed")); // the server's own path
+      expect(await delegates()).toEqual([pia]); expect(await removed()).toEqual([system("Ode Lind")]);
+      await member(ode, "role = 'admin'"); expect(await delegates()).toEqual([pia]); // the role alone does not bring it back
+      expect(await dir.suspendMember(H, nia, pia, "Under review by the people team", Date.now(), log(nia)("member.suspended"))).toBe("ok");
+      expect(await delegates()).toEqual([]); expect(await removed()).toEqual([system("Ode Lind"), system("Pia Rask")]);
+      await member(pia, "status = 'Active'"); expect((await dir.governanceOf(H, nia)).company.delegates).toEqual([]);
+      await delegate(ode); expect(await dir.removeMember(H, nia, ode, "Left the company", Date.now(), log(nia)("member.removed"))).toBe("ok");
+      expect(await delegates()).toEqual([]); expect(await removed()).toHaveLength(3);
+      expect(await delegates(H2)).toEqual([ode]); expect(await removed(H2)).toEqual([]); // the other company's own list
+      expect(Number((await admin.query("select public.audit_verify($1) as bad", [H])).rows[0].bad)).toBe(0);
+    });
+
+    it("a stored list keeps only active admins, whatever writes it, and leaves the settings as they are", async () => {
+      await dir.setGovernance(H, nia, { values: { "risk.maxAcceptanceMonths": { v: 6, version: 1, by: "Nia Cole", byId: nia, at: now } }, delegates: [ode, pia, randomUUID()] }, Date.now(), log(nia)("governance.setting.changed"));
+      expect(await delegates()).toEqual([pia]); expect((await dir.governanceOf(H, nia)).company.values["risk.maxAcceptanceMonths"].v).toBe(6);
+    });
+
+    it("the migration takes off the rights left over from before, once, each recorded; running it again changes nothing", async () => {
+      await admin.query("alter table public.tenant_settings disable trigger settings_delegates_active");
+      await admin.query("update public.tenant_settings set governance = jsonb_set(governance, '{delegates}', $2::jsonb) where tenant_id = $1", [H, JSON.stringify([ode, pia])]);
+      await admin.query("alter table public.tenant_settings enable trigger settings_delegates_active");
+      expect((await dir.governanceOf(H, nia)).company.delegates).toEqual([pia]); // the server counts active admins only
+      const before = (await removed()).length;
+      await admin.query(MIG); await admin.query(MIG);
+      expect(await delegates()).toEqual([pia]); expect((await removed()).slice(before).map((x) => x.target)).toEqual(["Ode Lind; no longer an active Company Admin"]);
+      expect(await delegates(H2)).toEqual([ode]);
+      const open = (await admin.query(`select r.rolname, p.proname from pg_proc p cross join (values ('anon'), ('authenticated'), ('service_role'), ('selvara_app')) r(rolname)
+        where p.proname in ('settings_delegates_active', 'membership_settings_right_end', 'support_session_ended', 'close_ran_out_support_session') and p.pronamespace = 'public'::regnamespace and has_function_privilege(r.rolname, p.oid, 'execute')`)).rows;
+      expect(open).toEqual([{ rolname: "selvara_app", proname: "close_ran_out_support_session" }]);
+    });
+
+    it("the billing contact who left: a member whose membership ended, by address, in that company only", async () => {
+      const left = (email: string, t = H) => dir.leftMember(t, "", email); const REMOVED = "status = 'Removed', decided_ms = 1700000000000";
+      await member(ode, `${REMOVED}, rejected = false`); expect(await left("ODE@h.example.test")).toEqual({ id: ode, at: 1700000000000 }); expect(await left("ode@h.example.test", H2)).toBeNull(); // an admin there
+      await member(ode, "status = 'Suspended'"); expect(await left("ode@h.example.test")).toBeNull();
+      await member(ode, `${REMOVED}, rejected = true, invited_by = null, source = null, last_active_ms = null`); expect(await left("ode@h.example.test")).toBeNull(); // a declined request to join
+      await member(ode, "last_active_ms = 1699999999999"); expect(await left("ode@h.example.test")).toMatchObject({ id: ode });
+      await member(ode, "status = 'Pending'"); expect(await left("ode@h.example.test")).toEqual({ id: ode, at: null }); await member(ode, `${REMOVED}, rejected = false`);
+      expect(await left("finance@h.example.test")).toBeNull();
+    });
+
+    describe("support sessions", () => {
+      const ends = async (ticket: string) => (await admin.query("select action, actor, tenant_id, space, target from public.audit_log where action in ('support.access.ended', 'platform.support.ended') and target ilike '%ticket ' || $1 || '%' order by seq", [ticket])).rows;
+      const pair = (ticket: string, who: string, cause: string) => [
+        { action: "support.access.ended", actor: "System", tenant_id: H, space: "ws", target: `Ticket ${ticket}; ${who} (Selvara platform): ${cause}` },
+        { action: "platform.support.ended", actor: "System", tenant_id: null, space: "admin", target: `cust-rights; ticket ${ticket}; ${who} (Selvara platform): ${cause}` }];
+      const REVOKED = "the company revoked the support grant"; const ranOut = (t: number) => `ran out at ${new Date(t).toISOString().slice(0, 16).replace("T", " ")} UTC`;
+      const grant = async () => (await sup.grant(H, nia, { reason: "Help with an import question", hours: 1 }, Date.now(), log(nia)("support.grant.created")))!;
+      const open = async (who: string, ticket: string) => expect(typeof (await sup.open(who, H, { reason: "Customer asked for help", ticket, minutes: 30 }, "198.51.100.7", Date.now(), log(who, null)("platform.support.started")))).toBe("object");
+      /** Moves a session into the past: it ran out some minutes ago and nobody came back. */
+      const lapse = async (ticket: string, ago: number) => { const t = Date.now() - ago * minute; await admin.query("update public.elevations set started_ms = $2::bigint - 60000, expires_ms = $2::bigint where ticket = $1", [ticket, t]); return t; };
+      let g = "";
+
+      it("a revoke ends every session on the grant and records each, once, in both logs", async () => {
+        g = await grant(); await open(ivy, "SUP-511"); await open(joy, "SUP-512");
+        expect(await sup.revoke(H, nia, g, Date.now(), log(nia)("support.grant.revoked"))).toBe(true);
+        expect(await ends("SUP-511")).toEqual(pair("SUP-511", "Ivy Stone", REVOKED)); expect(await ends("SUP-512")).toEqual(pair("SUP-512", "Joy Amara", REVOKED));
+      });
+      it("the scheduled jobs record a session that ran out, the oldest first; a live one is left alone, and nobody else may call it", async () => {
+        g = await grant(); await open(ivy, "SUP-513"); await open(joy, "SUP-514"); const t = await lapse("SUP-513", 20);
+        for (const ctx of [{ tenantId: null, userId: ivy, platform: true }, { tenantId: H, userId: nia }, { tenantId: null, userId: null, system: "retention-purge" as const }])
+          expect(await code(app.tx(ctx, (q) => q.query("select public.close_ran_out_support_session()")))).toBe("42501");
+        expect(await sup.closeRanOut(null, Date.now())).toBe(1); expect(await sup.closeRanOut(null, Date.now())).toBe(0);
+        expect(await ends("SUP-513")).toEqual(pair("SUP-513", "Ivy Stone", ranOut(t))); expect(await ends("SUP-514")).toEqual([]);
+        expect(Number((await admin.query("select ended_ms from public.elevations where ticket = 'SUP-513'")).rows[0].ended_ms)).toBe(t);
+        // a revoke after that adds no second end
+        expect(await sup.close(joy, "ended by platform staff", "198.51.100.7", Date.now(), log(joy, null)("platform.support.ended", "cust-rights; ticket SUP-514"))).toBe(true);
+        expect((await ends("SUP-514")).map((x) => [x.action, x.actor])).toEqual([["support.access.ended", "Joy Amara (Selvara platform)"], ["platform.support.ended", "Someone"]]);
+        expect(await sup.revoke(H, nia, g, Date.now(), log(nia)("support.grant.revoked"))).toBe(true);
+        expect(await ends("SUP-513")).toHaveLength(2); expect(await ends("SUP-514")).toHaveLength(2);
+      });
+      it("the holder's next request, or their next session or elevation, records it too, once", async () => {
+        g = await grant(); await open(ivy, "SUP-515"); const a = await lapse("SUP-515", 5);
+        expect(await sup.closeRanOut(joy, Date.now())).toBe(0); expect(await ends("SUP-515")).toEqual([]); // another person's own
+        expect(await sup.closeRanOut(ivy, Date.now())).toBe(1); expect(await ends("SUP-515")).toEqual(pair("SUP-515", "Ivy Stone", ranOut(a)));
+        await open(ivy, "SUP-516"); const b = await lapse("SUP-516", 4); await open(ivy, "SUP-517");
+        expect(await ends("SUP-516")).toEqual(pair("SUP-516", "Ivy Stone", ranOut(b)));
+        const c = await lapse("SUP-517", 3); await admin.query("update public.platform_staff set role = 'super' where user_id = $1", [ivy]);
+        expect(await plat.startElevation(ivy, { reason: "Setting a customer tier", ticket: "OPS-518", minutes: 15 }, Date.now(), log(ivy, null)("platform.elevation.started"), SESS)).not.toBeNull();
+        expect(await ends("SUP-517")).toEqual(pair("SUP-517", "Ivy Stone", ranOut(c)));
+        await plat.endElevation(ivy, Date.now(), log(ivy, null)("platform.elevation.ended")); expect(await ends("OPS-518")).toEqual([]); // an elevation is not a support session
+        expect(Number((await admin.query("select public.audit_verify($1) as bad", [H])).rows[0].bad)).toBe(0);
+      });
+    });
+  });
+
   describe("schema check and request context", () => {
     it("works at the current schema and fails closed when the database is older than the code", async () => {
       expect(await app.schemaVersion()).toBe(SCHEMA_VERSION);
