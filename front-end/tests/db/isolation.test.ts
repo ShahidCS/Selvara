@@ -397,6 +397,13 @@ describe.runIf(!!URL_)("tenant isolation in the database (row level security)", 
       expect((await admin.query("select count(*)::int as n from public.approval_votes where approval_id = $1", [dup])).rows[0].n).toBe(0);
       expect((await admin.query("select action from public.audit_log where tenant_id = $1", [c.id])).rows.map((r) => r.action)).toEqual(["tenant.created"]);
     });
+    it("an approved request is withdrawn only by its requester, and only when what it gave has been ended", async () => {
+      const id = await plat.requestApproval(sid, { kind: "password-recovery-admin", title: "Password recovery for Alex", subject: alex, payload: { userId: alex, tenantId: A }, ttlMs: 3600_000 }, at(), log(sid)("approval.password-recovery-admin.requested", "x"));
+      expect(await plat.decideApproval({ id: drew, role: "super" }, id, true, "Read the request and the checks", at(), log(drew), async () => undefined)).toEqual({ ok: true, status: "Approved" });
+      const end = (id_: string, role: string, ended: boolean) => plat.withdrawApproval({ id: id_, role }, id, at(), log(id_), ended);
+      expect(await end(sid, "support", false)).toEqual(expect.objectContaining({ ok: false, code: 409 })); expect(await end(drew, "super", true)).toEqual(expect.objectContaining({ ok: false }));
+      expect(await end(sid, "support", true)).toEqual({ ok: true, status: "Withdrawn" }); expect((await plat.approval(sid, id))?.status).toBe("Withdrawn");
+    });
 
     it("suspension through a platform approval stops the company resolving and its members' access, and is written to both logs", async () => {
       const id = await plat.requestApproval(drew, { kind: "platform-company-suspend", title: "Suspend cust-b", subject: B, payload: { companyId: B, ref: "cust-b", reason: "Unpaid invoices for months" }, ttlMs: 3600_000 }, at(), log(drew)("x", "y"));
