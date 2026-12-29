@@ -4,9 +4,11 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 
 ## [Unreleased]
 
-**One new migration: the server needs schema 51** (it was 50). Run `supabase/migrations/0051_governance_rights_and_support_ends.sql` on `selvara-staging`, then on `selvara-production`, **before** deploying this release. It changes no table, can run while the previous release is live, and can be run twice. Once, it takes the right to manage governance settings off people who are not active Company Admins, and records each. The check query is in docs/guides/SUPABASE.md.
+## [0.8.0] - 2026-12-29
 
-**Good to know:** pages open during the deployment (audits, risk import, vendor portal) need a reload. In a live engagement whose lead auditor changed before this release, the current lead no longer sees the earlier auditor's work; revoke the access and grant it again with 'Hand over the earlier work' if they should.
+Security and control fixes from end-to-end testing of every role: signing in and getting back in, single sign-on, audit engagements, policies, delegations and support access. The owner's decisions of 2026-12-29 are in [DECISIONS.md](docs/architecture/DECISIONS.md) (33 to 45).
+
+**One new migration: the server needs schema 51** (it was 50). Run `supabase/migrations/0051_governance_rights_and_support_ends.sql` on `selvara-staging`, then on `selvara-production`, **before** deploying this release. It changes no table, can run while the previous release is live, and can be run twice. Once, it takes the right to manage governance settings off people who are not active Company Admins, and records each. The check query is in docs/guides/SUPABASE.md.
 
 ### Changed
 - **Single sign-on** can be required for everyone only when every active member is in a verified domain. The people outside are listed to the admin who asks and the admin who approves. While it is required, nobody outside is invited, joins or is resumed, and a verified domain stays while active members are in no other one.
@@ -58,6 +60,59 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 
 ### Fixed
 - A page opened from an invitation, sign-in, reset or recovery link stays on screen when the browser remembers a sign-in.
+
+### Before approving the production release
+1. **v0.7.2 first:** its production release is approved and live, or skipped on purpose. This release contains it.
+2. **Migration 0051** ran on `selvara-staging`, then on `selvara-production`. The check query in [SUPABASE.md](docs/guides/SUPABASE.md) returns `51`, `3`, `true` and `0`.
+3. **Settings:** password recovery needs email to be set up. `SUPPORT_CONTACT_EMAIL` is optional: enter a mailbox that support staff read before the deploy, because a later change needs a new deployment. Without it, the two-step page points to the contact in the company's agreement.
+4. **Staging first.** Move `staging` to this commit and check it, with synthetic people:
+   - **Password recovery:** ask for one for a member without an authenticator, approve it as a second person, choose a new password with the link and add an authenticator. Withdraw another one before its link is used.
+   - **A company's only admin:** ask for an MFA reset as Selvara support, confirmed by a contact on record. A second person at Selvara looks up the record and approves it.
+   - **Single sign-on required for everyone:** it is refused while a member is outside the verified domains, and applies once nobody is. Move the company to a plan without single sign-on: Governance shows "Paused" and a password sign-in works. Move it back with one member outside: it stays paused until that is solved.
+   - **Audits:** give a second lead auditor access without the earlier work, then with it, and compare what they see. Draw a sample, draw it again with a reason, and record its result.
+   - **Policies:** publish an emergency change; a second one is refused while the first waits. Reject the first; the next one is refused until a version was approved and published the normal way.
+   - **Roles:** take the admin role from a person who holds a delegation and the right to manage governance settings. Both end, and the audit log records both.
+   - **Support access:** open a support session and revoke the grant. The company's log and Selvara's each record the end once.
+   - **Risk import:** import a file with scores from 1 to 10 and compare the converted scores before confirming.
+   - **Open pages:** keep a vendor portal page open while staging moves to this commit. Its next save asks for a reload. Then let a session end with typed text on the page, and sign in again in the same tab.
+5. **Review:** technical, security, compliance and management review under the organisation's rules. The release changes who may restore a sign-in, who must use single sign-on, what an auditor sees and when a policy can be published.
+6. **Not tested:** nothing ran on a hosted environment, with a real identity provider or as a rollback.
+7. **After the deploy:** `/api/system/ready` answers ready; sign in once. The next day, check that the daily jobs finished.
+
+### Good to know when deploying
+- **The migration acts before the deploy.** People who are not active Company Admins lose the right to manage governance settings at once, and each removal is recorded (`governance.delegate.removed`). The Company Owner gives it again where it is still needed. From then on the database also records support sessions that run out or whose grant is revoked.
+- The deployment itself signs nobody out.
+- **Vendor portal pages** opened before the update ask for a reload at the first save. Nothing is saved until then.
+- **Audit pages** opened before the update cannot record a control test and ask for a reload. Access granted from such a page hands no earlier work over.
+- **Risk import pages** opened before the update ask for the scale of the scores. Reload the page to choose it.
+- **Typed text** on a page opened before the update is not put back if the session ends. The person returns to the page without it.
+- **Live engagements** whose lead auditor changed before this release: the current lead no longer sees the earlier auditor's work. To hand it over, revoke the access and grant it again with "Hand over the earlier work".
+- **The first daily jobs** (from 03:17 UTC) catch up once. They close support sessions that ran out, end delegations of people who are no longer a Company Admin or Process Owner, and tell companies whose billing contact has left, whose single sign-on requirement is paused for their plan, or where nobody is on the break-glass list.
+- **Invitations** already sent to an address outside the verified domains can no longer be accepted where single sign-on is required for everyone. Requests that wait for such a person are refused at approval.
+- **Policies** without written text that wait for approval or publication need the text first. An emergency change without text can only be rejected. A change rejected or lapsed before this release counts for the new rule too.
+- **Billing contact:** for an account last saved before this release, the date of its last update counts as the date of the contact. The contact can confirm a reset 30 days after that date.
+
+### Rollback
+Prefer a forward fix. Going back to v0.7.2 means promoting the previous deployment. The database stays at schema 51, which v0.7.2 accepts, and the rules of migration 0051 stay in force. The whole step has not been tested.
+
+Settle these before going back:
+1. **Single sign-on that stays paused after the plan returned** (`sso.requirement.held` in the company's audit log): v0.7.2 does not know the pause and requires single sign-on at once. Name a break-glass admin and bring every active member into a verified domain, or turn the requirement off with a second admin.
+2. **Engagements where earlier work was not handed over** (`audit.auditor.access.granted` says so): v0.7.2 does not know this choice. Revoke the auditor's access, and grant it again after moving forward.
+3. **MFA resets confirmed by a contact on record:** approve, reject or withdraw them first.
+4. **Password recoveries:** approve or withdraw them, and let people use their links (60 minutes). v0.7.2 has no password recovery.
+5. **Control test samples without a result:** record the result. v0.7.2 shows the sample with an empty result and cannot complete it.
+6. **Risk imports waiting for approval:** decide them. v0.7.2 applies the converted scores but does not show the approver the scale.
+
+Also ask people to save their work first: text kept from an ended session may not come back on v0.7.2.
+
+While v0.7.2 is live, its own rules apply again, except those of migration 0051:
+- **Company plans:** do not move a company with a paused requirement to a plan with single sign-on.
+- **Role changes:** end the person's delegations by hand.
+- **Auditor access:** when it ends, stop sharing the audit log by hand.
+- **Billing contacts:** do not change them. If one had to be changed, use another contact on record to confirm a reset for the next 30 days.
+- **Evidence verdicts:** a new verdict on the same evidence replaces the earlier ones on the engagement. The audit log keeps them.
+
+After moving forward again, check the auditor access granted meanwhile: hand the earlier work over again where it is meant to be seen. The daily jobs settle the paused single sign-on, the lost delegations and the billing contacts that left.
 
 ## [0.7.2] - 2026-12-29
 

@@ -89,7 +89,7 @@ The later migrations are named in the deploy notes of the release that needs the
   select (select max(version) from public.schema_version) as version, (select count(*) from pg_trigger where tgname in ('membership_settings_right_end', 'settings_delegates_active', 'support_session_ended') and tgenabled = 'O') as triggers_on, to_regprocedure('public.close_ran_out_support_session()') is not null as job_ok, (select count(*) from public.tenant_settings s cross join lateral jsonb_array_elements_text(coalesce(s.governance -> 'delegates', '[]'::jsonb)) as d(id) where not exists (select 1 from public.memberships m where m.tenant_id = s.tenant_id and m.user_id::text = d.id and m.role = 'admin' and m.status = 'Active')) as left_over;
   ```
 
-All are safe to run again. **Run them in the project whose reference matches `SUPABASE_URL` in Vercel** (the reference is in the dashboard address, `supabase.com/dashboard/project/<ref>`): running them in the other project is the most common setup mistake. To check, `select max(version) from public.schema_version;` returns the number of the newest migration above (50 for v0.7.2).
+All are safe to run again. **Run them in the project whose reference matches `SUPABASE_URL` in Vercel** (the reference is in the dashboard address, `supabase.com/dashboard/project/<ref>`): running them in the other project is the most common setup mistake. To check, `select max(version) from public.schema_version;` returns the number of the newest migration above (51 for v0.8.0).
 
 Supabase may warn that a script contains destructive operations: the `drop ... if exists` lines only remove the script's own triggers and policies to recreate them. No data is deleted.
 
