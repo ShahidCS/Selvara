@@ -23,7 +23,7 @@ import type { Grant } from "./ws/people";
 import { adminSystems } from "./ws/access";
 import { ndaUnsettled, settleNda, settings as trustSettings, personAccess, type Account } from "./ws/trust";
 import { assignedIds, live as auditLive, sweepAudits, type Audit } from "./ws/audits";
-import { modAllowed, tellAboutRecord } from "./ws/common";
+import { modAllowed, recordPath } from "./ws/common";
 import { OPEN_Q, type Vendor } from "./ws/vendors";
 import type { PortalQuestionnaire } from "./vendorportal";
 import { adminsChanged } from "./adminsLeft";
@@ -67,6 +67,11 @@ export function mail(c: ExpiryCtx, to: string, m: Template | ((origin: string) =
 }
 const admins = (c: ExpiryCtx) => c.members.filter((m) => m.role === "admin");
 
+/** The holder of a grant hears about their own access while they are an active member, with the page they ask on (Access, else My Work); one
+ *  whose role opens neither (an External Auditor) is told without a link. */
+async function tellHolder(t: WsTx, id: string | undefined, text: string): Promise<void> {
+  const role = id ? (await t.activeRoles([id])).get(id) : undefined; if (id && role) await t.notify(id, text, recordPath(role, "access", "/ws/access"));
+}
 /** Job 16: a privileged access grant ends after access.privilegedDays; the holder is told 7 days before, and the admins when it ends. */
 export async function accessGrantExpiry(t: WsTx, c: ExpiryCtx): Promise<number> {
   const days = settingOf<number>(c.settings, "access.privilegedDays"); const admin = await adminSystems(t); let n = 0;
@@ -84,12 +89,12 @@ export async function accessGrantExpiry(t: WsTx, c: ExpiryCtx): Promise<number> 
     } else if (g.until <= t.now) {
       await t.remove("grant", rec.id, rec.version);
       await t.audit("access.grant.expired", `${what}: privileged access ran out on ${day(g.until)}; follow-up: confirm removal in the source system`, "Access", true);
-      await tellAboutRecord(t, [g.userId], "access", "/ws/access", `Your privileged access to ${g.system} (${g.level}) ended on ${day(g.until)}. Ask for it again if you still need it.`, true);
+      await tellHolder(t, g.userId, `Your privileged access to ${g.system} (${g.level}) ended on ${day(g.until)}. Ask for it again if you still need it.`);
       for (const m of admins(c)) await t.notify(m.id, `Privileged access ran out: ${what}. Confirm it is removed in ${g.system}.`, "/ws/access");
       n++;
     } else if (g.until - t.now <= WARN_DAYS.grant * DAY && g.warnedFor !== g.until) {
       g.warnedFor = g.until; await t.update("grant", rec.id, g, rec.version);
-      await tellAboutRecord(t, [g.userId], "access", "/ws/access", `Your privileged access to ${g.system} (${g.level}) ends on ${day(g.until)}. Ask for it again if you still need it.`, true);
+      await tellHolder(t, g.userId, `Your privileged access to ${g.system} (${g.level}) ends on ${day(g.until)}. Ask for it again if you still need it.`);
       n++;
     }
   }

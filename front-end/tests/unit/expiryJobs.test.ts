@@ -59,6 +59,13 @@ describe("privileged access grants (job 16)", () => {
     await runTick(d, ["access-grant-expiry"]); const link = (id: string) => store.notices.filter((n) => n.userId === id && /ends on/.test(n.text)).map((n) => n.link);
     expect(link(ids.member)).toEqual(["/ws/access"]); expect(link(ana)).toEqual(["/ws/work"]);
   });
+  it("tells a holder whose role opens neither page, without a link, and nobody whose membership ended", async () => {
+    const gone = "u-gone"; await store.insertProfile({ id: gone, email: "gone@acme.example.test", person: "Gil Gone", status: "Active", requestedAt: clock }); dir.addMember(ACME, gone, "employee"); dir.memberships.find((m) => m.userId === gone)!.status = "Suspended";
+    for (const [k, id] of [["G-8", ids.auditor], ["G-9", gone]]) await put("grant", k, { id: k, userId: id, user: "Synthetic holder", system: "Billing", level: "Admin", status: "Active", granted: new Date(T0).toISOString().slice(0, 10), until: T0 + 5 * DAY });
+    await runTick(d, ["access-grant-expiry"]); at(5); await runTick(d, ["access-grant-expiry"]);
+    const of = (id: string) => store.notices.filter((n) => n.userId === id && /privileged access/.test(n.text)).map((n) => [/(ends|ended) on/.exec(n.text)?.[1], n.link ?? null]);
+    expect(of(ids.auditor)).toEqual([["ends", null], ["ended", null]]); expect(of(gone)).toEqual([]);
+  });
   it("gives an old grant an end at least 7 days ahead, warns the holder once, then ends it and tells the admins", async () => {
     await put("grant", "G-1", { id: "G-1", userId: ids.member, user: "Eve Member", system: "Billing", level: "Admin", status: "Active", granted: new Date(T0 - 200 * DAY).toISOString() });
     await put("grant", "G-2", { id: "G-2", userId: ids.member, user: "Eve Member", system: "Wiki", level: "Read", status: "Active", granted: new Date(T0 - 200 * DAY).toISOString() });
