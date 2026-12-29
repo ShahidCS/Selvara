@@ -45,6 +45,13 @@ export function holdsPhone(text: string): boolean {
   return runs(text.replace(/\b\d{4}-\d{2}-\d{2}\b/g, " ").replace(WRITTEN_DAY, " ").replace(/[A-Za-z][A-Za-z0-9]*(?:[-/][A-Za-z0-9]+)+/g, " "), /\d[\d\s().\-/]+/g);
 }
 export const NO_PHONE = "Do not write a phone number here. Say only which record has it. A reference made only of digits needs its prefix, such as PO-4500012345.";
+export const NO_CONTACT_NAME = "Leave the contact's name out here: this text is kept in the log, and the request already names them.";
+/** Whether a text has the contact's name in full, also family name first. */
+const namesThem = (text: string, name: string) => { const w = (x: string) => ` ${(x.toLowerCase().match(/[\p{L}\p{N}'-]+/gu) ?? []).join(" ")} `; const n = w(name).trim(); if (!n) return false; const p = n.split(" "); return [n, [p.at(-1), ...p.slice(0, -1)].join(" ")].some((x) => w(text).includes(` ${x} `)); };
+/** Why the reason for a decision cannot be kept, or null: it goes to the logs and to whoever asked, which name neither the contact nor their number. */
+export function decisionReasonBlock(p: Record<string, unknown>, why: string): string | null {
+  const c = keptConfirmation(p); return !c ? null : namesThem(why, c.name) ? NO_CONTACT_NAME : holdsPhone(why) ? NO_PHONE : null;
+}
 /** Why the billing contact cannot confirm, or null. */
 export function billingBlock(b: BillingOnRecord | null, person: { name: string; email: string }, now: number): string | null {
   if (!b || !b.name.trim()) return "This company has no billing contact on record.";
@@ -66,6 +73,7 @@ export function confirmationOf(i: ConfirmationInput | null | undefined, f: Confi
     if (c.name.length < 2) return no("Enter the contact's name.");
     if (c.reference.length < 3) return no("Enter the reference of the agreement or company record that names this contact.");
     if (holdsPhone(c.name) || holdsPhone(c.reference)) return no(NO_PHONE);
+    if (namesThem(c.reference, c.name)) return no(NO_CONTACT_NAME);
     if (!isDay(c.recordDate)) return no("Enter the date of that record.");
     if (c.recordDate >= dayOf(f.now)) return no("The record must be dated before this request.");
   }

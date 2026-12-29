@@ -18,6 +18,7 @@ import { ASSIST_REFUSED, elevationSession, GOVERNANCE_KIND, REINVITE_KIND, type 
 import { applyGroup8, group8Check, TICKET } from "./admin8";
 import { CLOSE_KIND, openClosure, pstoreOf as closurePstore } from "./closure";
 import { heldLabels } from "@/lib/retention";
+import { decisionReasonBlock } from "@/lib/soleAdmin";
 import { logSecurityEvent } from "./errors";
 import { breakGlassAfterSave } from "./sso/breakGlass";
 import { afterLoss, leadsInForce } from "./ws/afterLoss";
@@ -262,6 +263,7 @@ export function adminRoutes(h: AdminHelpers): Record<string, H> {
     const why = s(r.body.reason).trim(); const short = reasonBlock(why); if (short) return err(400, short);
     const row = await d.plat.approval(c.p.id, id); // paging phase 1c: by its id, never searched in the newest 200
     if (row?.payload.named && row.payload.named !== c.p.id) return err(403, `Only the named approver (${String(row.payload.namedName)}) can decide this request.`);
+    const kept = row ? decisionReasonBlock(row.payload, why) : null; if (kept) return err(400, kept); // the contact who confirmed a reset is in no log and no notice
     // what the change checks in the directory and the platform is read before the decision's transaction (connGuard.ts)
     const checked = decision === "approve" && row ? await group8Check(d, row, c.p.id) : { id: "", block: null };
     let after: (() => Promise<string | void>) | undefined; let warning: string | void; // set again if the decision is retried; run only once it has committed

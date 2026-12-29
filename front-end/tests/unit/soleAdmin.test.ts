@@ -3,12 +3,14 @@ import { decideApproval } from "@/lib/approvalFlow";
 import { approvals } from "@/lib/approvals";
 import { endElevation, startElevation } from "@/lib/elevation";
 import { ADMIN_AUDIT } from "@/lib/adminAudit";
-import { BILLING_CONTACT_DAYS, checksText, confirmationOf, holdsPhone, type BillingOnRecord, type ConfirmationFacts } from "@/lib/soleAdmin";
+import { BILLING_CONTACT_DAYS, checksText, confirmationOf, decisionReasonBlock, holdsPhone, type BillingOnRecord, type ConfirmationFacts } from "@/lib/soleAdmin";
 import { CUSTOMERS, TENANT_ADMINS } from "@/lib/platform";
 import { RECOVERY_REASONS } from "@/lib/passwordRecovery";
 import { resetReview, type ResetReview } from "@/lib/resetReview";
 import { appStore } from "@/lib/store";
 import { requestAdminRecovery, requestReset } from "@/services/mfa";
+import { runTick } from "@/server/scheduler";
+import { sweepPlatformAll } from "@/server/expiry";
 import { body, error, world, type Who } from "./identityHarness";
 
 /* A reset or a password recovery of a company's only admin (owner decision 2026-12-29; SOD_MATRIX section 4): with no other active admin or
@@ -44,6 +46,12 @@ describe("who may confirm in place of an admin or owner", () => {
     expect(why({ reference: "4500012345" })).toMatch(/only of digits needs its prefix, such as PO-4500012345/);
     expect(why({ reference: "Agreement, 0300 555 0100" })).toMatch(/Do not write a phone number/); expect(why({ name: "Morgan +44 20 7946 0000" })).toMatch(/Do not write a phone number/);
   });
+  it("the reference and the reason for the decision, which the logs keep, leave the contact's name out", () => {
+    expect(why({ reference: "Agreement signed by Morgan Ellis" })).toMatch(/Leave the contact's name out/); expect(why({ reference: "ELLIS, Morgan, clause 14" })).toMatch(/Leave the contact's name out/);
+    const p = { confirmation: { kind: "signatory", name: "Morgan Ellis", reference: "MSA-2026-0142", recordDate: "2026-03-02" } };
+    expect(decisionReasonBlock(p, "Morgan Ellis did not answer")).toMatch(/Leave the contact's name out/); expect(decisionReasonBlock(p, "Reached on 0300 555 0100")).toMatch(/Do not write a phone number/);
+    for (const x of ["The contact did not answer", "Robin Ellis asked again", "Morganellis"]) expect(decisionReasonBlock(p, x), x).toBeNull(); expect(decisionReasonBlock({}, "Morgan Ellis did not answer")).toBeNull(); // a colleague confirmed it: there is no contact
+  });
   it("names the record in Selvara's log only, and the contact in none", () => {
     const c = { kind: "signatory", name: "Morgan Ellis", reference: "MSA-2026-0142", recordDate: "2026-03-02" } as const;
     expect(checksText(c)).toMatch(/signatory of the contract, called on the number on record \(record MSA-2026-0142, 2026-03-02\)/); expect(checksText(c, "company")).toMatch(/signatory of the contract, called on the number on record$/);
@@ -74,6 +82,15 @@ describe("on the server", () => {
     const done = x.log("mfa.reset.approved"); expect(done.find((e) => e.tenantId === null)!.target).toMatch(/record MSA-2026-0142/);
     const theirs = done.find((e) => e.tenantId === x.NORTH)!.target; expect(theirs).toMatch(/signatory of the contract/); expect(theirs).not.toMatch(/MSA-2026/);
     expect(x.store.auditLog.some((e) => e.target.includes("Morgan"))).toBe(false); expect(x.mails(x.robin.email)).toHaveLength(2);
+  });
+  it("the approver, the reminders and whoever asked read notices and emails without the contact's name, also when it is rejected or runs out", async () => {
+    const x = await setup(); const id = body<{ id: string }>(await x.ask()).id; const all = (who: Who) => x.told(who.id, /Robin Vale/).map((n) => n.text);
+    const no = (reason: string) => x.call("POST", `admin/approvals/${id}/reject`, { reason }, x.ravi.cookie);
+    const refused = await no("Morgan Ellis did not answer"); expect(refused.status).toBe(400); expect(error(refused)).toMatch(/Leave the contact's name out/); expect((await no("The contact did not answer")).status).toBe(200);
+    expect(all(x.ravi)).toHaveLength(1); expect(all(x.drew)).toEqual([expect.stringMatching(/^Ravi Shah rejected your request: .*The contact did not answer$/)]);
+    expect((await x.ask()).status).toBe(202); x.w.clock += 13 * 3_600_000; await runTick(x.d, ["platform-decision-reminders"]); expect(all(x.ravi)).toHaveLength(3); // asked, and at half its time
+    x.w.clock += 12 * 3_600_000; await sweepPlatformAll(x.d); expect(all(x.drew)).toEqual([expect.anything(), expect.stringMatching(/ran out before anybody decided it/)]);
+    expect(JSON.stringify([x.store.notices, x.outbox, x.store.auditLog.map((e) => e.target)])).not.toMatch(/Morgan|Ellis/);
   });
   it("is refused while the company has another active admin or owner; a suspended one does not count", async () => {
     const x = await setup(); const casey = await x.person("casey@north.example", "Casey Moss", [x.NORTH, "owner"]);
@@ -151,7 +168,7 @@ describe("in the demonstration", () => {
     await requestReset({ ...f, reason, adminId: only().id }); const review = resetReview(last().payload, last().ticket); expect(review.checks).toHaveLength(3); expect(review.contact?.who).toMatch(/^Morgan Ellis/);
     const rows = JSON.stringify(ADMIN_AUDIT.filter((x) => x.action === "mfa.reset.requested")); expect(rows).toMatch(/signatory of the contract/); expect(rows).not.toMatch(/Morgan/);
     TENANT_ADMINS.push({ ...only(), id: "TA-99", name: "Casey Moss", email: "casey@liffey.example" }); // a colleague became an admin meanwhile
-    try { appStore.set({ role: "super" }); expect(startElevation("super", "Reset asked for by a customer", 15, "OPS-77")).toMatchObject({ ok: true }); expect(() => decideApproval(last().id, true, "Read the request and the checks")).toThrow(/another active admin or owner now/); } finally { TENANT_ADMINS.pop(); endElevation("ended"); }
+    try { appStore.set({ role: "super" }); expect(startElevation("super", "Reset asked for by a customer", 15, "OPS-77")).toMatchObject({ ok: true }); expect(() => decideApproval(last().id, false, "Morgan Ellis did not answer")).toThrow(/Leave the contact's name out/); expect(() => decideApproval(last().id, true, "Read the request and the checks")).toThrow(/another active admin or owner now/); } finally { TENANT_ADMINS.pop(); endElevation("ended"); }
   });
   it("a colleague's word no longer counts once the company has no other admin", async () => {
     const a = TENANT_ADMINS.find((y) => y.id === "TA-04")!; TENANT_ADMINS.push({ ...a, id: "TA-99", name: "Casey Moss", email: "casey@liffey.example" }); let there = true; const leave = () => { if (there) TENANT_ADMINS.pop(); there = false; };

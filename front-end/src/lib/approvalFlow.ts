@@ -13,6 +13,7 @@ import { actsAs, onBehalfOf } from "./delegation";
 import { approve, reject } from "./approverReason";
 import { wsLog } from "./audit";
 import { notifyDemo } from "./demoNotices";
+import { decisionReasonBlock } from "./soleAdmin";
 import { bumpData } from "./store";
 
 export interface KindHandler {
@@ -89,6 +90,7 @@ export function decideApproval(id: string, ok: boolean, reason: string): Approva
   if (a.domain === "admin") assertElevated();
   const why = whyCannotDecide(a); if (why) throw new SodError(why);
   const r = String(reason || "").trim(); if (r.length < 10) throw new SodError("Give a reason of at least 10 characters.");
+  const kept = decisionReasonBlock(a.payload, r); if (kept) throw new SodError(kept);
   const stale = ok ? handlers.get(a.kind)?.stale?.(a) : null; if (stale) throw new SodError(`${stale} Reject this request.`);
   const named = namedApprover(a);
   // final approval must include the named approver, or the person they delegated to

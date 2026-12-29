@@ -29,7 +29,7 @@ describe("a platform request that waits", () => {
     x.w.clock += 3 * HOUR; await remindWaiting(x.d); expect(x.outbox).toHaveLength(2); // it ran out: nothing more
   });
   it("with a named approver goes to that person only", async () => {
-    const kit = await x.staff("kit@platform.example", "Kit Moss", "super"); const casey = await x.member("casey@northwind.example", "Casey Morgan", [x.NORTH, "admin"]); x.outbox.length = 0;
+    const kit = await x.staff("kit@platform.example", "Kit Moss", "super"); const casey = await x.member("casey@northwind.example", "Casey Morgan", [x.NORTH, "admin"]); await x.person("robin@northwind.example", "Robin Vale", [x.NORTH, "admin"]); x.outbox.length = 0; // a colleague confirms it
     expect((await x.call("POST", "admin/mfa/requests", { userId: casey.id, tenantId: x.NORTH, checks: [...MFA_CHECKS], reason: "Lost or replaced phone", details: "Called back on the number on file", ticket: "SEC-78", named: kit.id }, ravi.cookie)).status).toBe(202);
     expect(x.told(kit.id, /Reset MFA of Casey Morgan/)).toEqual([expect.objectContaining({ link: "/admin/mfa" })]); expect(mails(kit.email)).toHaveLength(1); expect(mails(kit.email)[0].text).not.toContain("Casey");
     expect(x.told(erin.id, /./).filter((n) => /MFA|decision/.test(n.text))).toEqual([]); expect(mails(erin.email)).toEqual([]);
