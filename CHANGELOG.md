@@ -4,6 +4,163 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 
 ## [Unreleased]
 
+Work that waits for somebody reaches them: requests, decisions, dates and questions are told to the people concerned and listed in My Work, and pages, guides and messages state the rules in force. The owner's decisions of 2026-12-29 are in [DECISIONS.md](docs/architecture/DECISIONS.md) (46 to 70).
+
+**No new migration: the server stays at schema 51.** One setting changes in Supabase, on staging and on production: **Email OTP expiration**, the lifetime of the link that resets a password (step 3 below).
+
+### Added
+- **Customers & Usage:** a super admin can ask for a company's plan tier and setting locks, with a ticket and a reason for each lock. The approver reads the tier, each locked setting and its reason, and the company's admins are told in the app and by email when it changes.
+- **Platform decisions:** super admins are told in the app and by email when a decision waits, and again at half and 90 percent of its time. The person who asked is told the outcome. One company or one colleague costs each super admin at most three emails an hour; every request stays in its list.
+- **Plan requests:** super admins are told when a company asks for another plan, and its Company Admins and Billing admins are told the answer. While a change is pending, the company can ask to keep its current plan; accepting that cancels the change.
+- **Closing a company:** the Company Owner and all Company Admins get an email and a notice when a closure is approved or cancelled, and 7 days and 1 day before the deletion.
+- **Account erasure:** super admins are reminded on the day an approved erasure can be completed, and weekly after that. A person still completes it.
+- **Requests to join:** active Company Admins are told, and the request is a task in My Work until it is decided.
+- **Company Owner:** a new Company Owner is told in the app and by email, also after a succession. The other admins are told in the app.
+- **Team:** members are told in the app when their role changes or their access is resumed. Company Admins and Billing admins are told, at most once a day, when somebody cannot join because every seat is taken.
+- **Single sign-on:** people whose session ended because single sign-on became required get one email that says how to sign in.
+- **Duties:** a duty that opens and decides nothing for a member is labelled "Recorded only".
+- **My Work** also lists AI steps, library answers to verify, questionnaires given to you, commitments to review, policies returned to you, your rejected evidence and risk reviews that are due. You see only what you may decide or were given.
+- **My requests** in My Work: your own access and vendor requests, their state, and the reason when one is declined.
+- **Emails:** a link opens with its company. If you are signed in to another of your companies, the page offers to switch. The evidence request email names the company.
+- **Risk Register:** a risk's owner can record a review that changes nothing, with a note, from the register or My Work. The review date moves; the scores and the approval stay.
+- **Vendor requests:** when somebody asks for a new vendor, every other active admin and owner gets a notice and a decision in My Work.
+- **Vendors:** a High finding or a recorded reassessment is told to whoever added the vendor, or else to the active admins and owners. The contact of an emailed questionnaire is told by email when it is cancelled or given to somebody else.
+- **Audits:** an item of an audit's request list is a task in My Work for the person it is asked from. Each control test with a drawn sample has a Details button, and a shared risk register snapshot can be downloaded from "Shared with the auditor".
+- **Auditor access:** auditors and the person who gave them access are told a week before access to an engagement ends, and the person who gave it is told when it has ended.
+- **Evidence for auditors:** Company Admins and the person who created the engagement are asked to share accepted evidence that an auditor asked for.
+- **Evidence files:** Internal Auditors can view them in the viewer, stamped with their name and recorded; they cannot download them.
+- **Tests:** a Pass that waits for sign-off is a decision in My Work for everyone who may give it, with a weekly reminder. The tester is told when it is confirmed.
+- **Controls:** a control's owner is told when evidence that expired, changed or was deleted takes the control out of Pass. A mapped requirement code can be removed after a confirmation, and the audit log records it.
+- **Issues:** a rejected closure stays on the issue with who rejected it, when and why, until closure is proposed again. An issue raised from an audit finding shows that finding.
+- **AI agents:** company admins are told 14 days before the certification of an agent that acts on its own ends, and again when it has ended and the agent only suggests changes.
+- **Vendor portal and public Trust Center:** a new code can be asked for on the page. Vendor contacts can also correct the address they typed and start an expired authenticator set-up again.
+- **Vendor portal:** while files cannot be accepted, a vendor can answer Yes with a comment that describes the evidence. The company sees the answer marked "Evidence not attached".
+- **Trust Center:** people whose access ends when a customer account is revoked are told once, without the reason. The approval email and the visitor's page name the day access ends.
+- **Passkeys** can have a name. The confirmation, the notice and the audit log say which passkey was removed.
+- **Help:** five guides, on acknowledging a policy, requesting access, answering an evidence request, answering a questionnaire and updating an issue.
+
+### Changed
+- **Password reset** links work for 15 minutes.
+- **Requests:** whoever asks is told once, in the app, when a request is approved, rejected (with the reason) or runs out. "Decided by" also names who rejected it.
+- **Requests nobody could decide** are refused when they are made, and the message says who is missing. This covers evidence deletion, external report distribution, report domains, control exceptions, issue closures, questionnaires to send and what the Trust Center shows without an access request.
+- **Emergency policy changes:** the person who published one and the policy owner are told when it is approved, rejected or runs out.
+- **Resets for a company's only admin:** the reason for a decision may not contain the name or phone number of the contact on record.
+- **API keys:** a key is revoked for good when the admin who created it stops being an active Company Admin, and the remaining admins are told which keys. Create a new key to replace one.
+- **Company API:** a risk has no team and region any more, and the files kept from earlier versions of evidence are given as a number, as its current files are.
+- **Webhooks:** deliveries carry the full ids of their records, including integration checks, controls and access grants, and never names. An address must use port 443.
+- **Sign-in:** after the right password, a person whose access is suspended reads that it is, and people of a paused company read that access to the workspace is paused and to contact Selvara support. A suspended person who asks to join is told by email that an admin must resume their access.
+- **Elevated access:** an elevation ends with the session that started it. You can end your own elevation of another session.
+- **Support sessions:** when a session is over, the page says whether the company ended it, the company is suspended or closed, the time ran out or the person ended it.
+- **Support questions:** the person who asked is told when support answers, closes or reopens a question, and the notice opens it. Support is told of replies, for at most three an hour on one question, and reads the latest reply before answering or closing.
+- **Platform audit log:** platform requests and billing actions record their reason, and the ticket where there is one. A reason for an erasure may not name the person.
+- **Admin Console:** a closing company links to its closure, support accounts see only what they can do, and a credit request shows the amount asked for and separately what one person already applied.
+- **MFA resets:** the form and the guided tours say that passkeys are removed too.
+- **Invoices:** the lists show the full invoice number and due date. The Period column can be switched on under Columns.
+- **Team & Rules:** an approved invitation is emailed at once; if it cannot go, the list shows "Approved, link not sent". Changes that are not possible while a company is closing are turned off, with the reason.
+- **Team:** the form for a company setting says who decides, and a company with one admin reads what to do next. Once the company can decide a request that was sent to Selvara, it says to withdraw it and ask again. Roles are named as on the screens.
+- **People:** offboarding offers only people who may receive the work, and chooses nobody in advance. A person's page shows their name in the breadcrumb and the browser tab.
+- **Large companies:** approvals, reminders, duties and notices take every member into account. Pages that list members show the first 500 by name; People shows up to 500 active and 500 suspended.
+- **Regulated plan:** when a change takes away the last Compliance Lead or Risk Committee member, the person who made it is warned and the other company admins are told. The message about too few approvers names who can approve.
+- **Reminders** for a request with a named approver go to that approver and their active delegate only. If they can no longer decide, whoever asked is told to name someone else.
+- **Overdue work:** when a risk, policy or issue is due and its owner cannot act on it, the company admins are told, with the reason. Reminders about tests and AI systems ask each person for a step they may take.
+- **Notifications and tasks** open the record they name as it is now, or My Work for a role that does not open it. An open page refreshes when a newer notice arrives or you come back to it after some minutes, never while text is unsaved or a dialog is open.
+- **Control exceptions:** the control page shows who decided an exception and why. External auditors read only the outcome, also for the restore of an archived control.
+- **Controls:** a requirement code that is not in your frameworks is named with a warning and suggestions before you save. A failing control shows the open issues linked to it, and a new issue can be opened from its page.
+- **Compliance figure:** the Overview, Reports and the board pack show one figure over the frameworks in scope, snoozed ones included. A framework that nobody has assessed yet is left out and shown as Not assessed.
+- **Frameworks:** requirements that are not met, partly met or not assessed count as gaps on the page, in the gap file and in the log. The gap file no longer has the "Not applicable reason" column.
+- **Board pack and security posture report:** issues are listed by severity, then due date, every open critical issue is included, and a list says how many of the total it shows. Warning words appear only when the number calls for one.
+- **Risks:** team and region are removed from the register, the dashboard, filters and exports. The acceptance form follows the company's own settings: who may accept, whether the review must be approved and how long an acceptance may last.
+- **Audits:** an item of the request list is asked from the company's own people, not from an External Auditor. The main button reads "Complete & end auditor access" while an auditor has access, and External Auditors read the issue number of a finding as text.
+- **Evidence:** the reviewer list offers only people whose role reviews evidence.
+- **Audit log exports:** the hourly limit is said before the identity check, with the time exports are possible again. A refused export is in the audit log.
+- **Questionnaires and vendors:** the person given a questionnaire is told, and its answer date is limited to the lifetime of the vendor's link. Notices about a vendor go to the person who requested it only when their role opens Third Parties.
+- **Vendors:** when no member has the Vendor role, the screens say to send the questionnaire by email, and what to do when email is not set up.
+- **Vendor portal and public Trust Center:** a sign-in code that does not work gets one answer, with what to do next, and the hourly limits on codes count for both pages together. A page that is not available, a connection problem and an ended link each have their own message.
+- **Vendor portal:** the page counts its 15 minutes from the last saved change. When the session has ended, typed answers are kept and the page leads back to sign-in.
+- **Vendor portal:** the first page of a questionnaire link names the company that sent it. That page, the questionnaire and its emails name the last day the link works.
+- **Trust Center:** a document needs its file before it can be made public. A public document without a file stays listed, is marked "Needs a file" for the company and is not emailed to subscribers.
+- **Trust Center:** update emails and the Updates list name documents only while the Documents section is shown, with the day a document was published or added. A document announced again is emailed once.
+- **Trust Center:** a question without a published answer says so and names a next step that is available on the page. No reply is promised.
+- **Trust Center:** notices about ended access and a new NDA version go to visitors and to active members whose role opens the Trust Center. While the public page is off, emails carry no link to it.
+- **Custom tests** say that they do not change the status of a control, and link to where a control's test is built.
+- **Help centre:** an article's button shows only when your role can open the page.
+
+### Fixed
+- **Support questions:** the inbox lists every open question, and the link in the email opens it.
+- **Billing & Invoices:** the seats figure is the count the plan limit uses.
+- **Customers & Usage, Requests:** support can withdraw its own requests.
+- **Risk Register:** a link to a risk opens that risk.
+- **Access:** a request whose second approval ran out can be made again at once. Whoever asked and the first approver are told.
+- **Access reviews:** completing one says how many revocations were applied and how many are left to do by hand.
+- **Delegations:** both people get the notice and the email when a delegation runs out. An email that could not be sent is tried again.
+- **Risk acceptances and vendors:** the risk's owner and whoever recorded an acceptance are told when a change ends it. Whoever asked to approve a vendor is told when a block withdraws the request.
+- **Issues:** open issues are counted the same way on every page, and closed issues are not part of Open issues by severity.
+- **Webhooks** are delivered once for every event the guide names, including a completed audit, an edited or reassigned risk, and a control that fails through a linked check.
+- **Integrations:** a GitHub, Entra ID or Google connection whose request was rejected, expired or withdrawn can be confirmed and asked for again without starting over.
+- **AI agents:** an approved note reaches the owners whole, word for word as the approver read it.
+- **Controls:** a manual test can support any control that is not archived, shown by ID and title.
+- **Tests:** Sign off and Return follow one rule on a test's page and give the reason when they are not available. When a Pass is returned, the control owners are told at the next daily run what is due. The export of tests follows the "Awaiting sign-off" tab.
+- **Exports:** an External Auditor with a live engagement can export what they may read, also when the engagement has no framework.
+- **Overview:** the audit requests that were received are counted.
+- **Developers:** an approved API key that nobody opened can be revoked. A custom test keeps its result until a newer pass or fail arrives, for at most 30 days.
+- **Vendor portal:** files can be viewed and downloaded on the questions that are read-only during a clarification.
+- **Trust Center:** visitors who already hold every document under NDA can ask again to keep their access. When a session ends, the page asks for the email address again and keeps the request being written.
+- **Trust Center:** View and Download follow the type of the file and are offered only when it can be opened. Unsubscribing is confirmed whether the page is on or off, and the answer to a question stays on screen for signed-in Viewers.
+- **Accessibility:** row actions in MFA Resets, Billing and Rates are named after the person or company, and a company's billing page has its name in the browser title.
+- **Guides and wording:** Team & Rules, risk acceptance, Board evidence, Access rules, questionnaires, billing, audits, evidence, policies and exports state the rules in force.
+
+### Before approving the production release
+1. **v0.8.0 first:** its production release is approved and live, or skipped on purpose. This release contains it. If it is skipped, carry out its own steps first, with migration 0051 and, if v0.7.2 was skipped too, migration 0050.
+2. **No migration.** The check query in [SUPABASE.md](docs/guides/SUPABASE.md) returns `51` as the version on `selvara-staging` and on `selvara-production`.
+3. **Supabase setting:** set **Email OTP expiration** to **900 seconds** (Authentication, Sign In / Providers, Email) on `selvara-staging`, then on `selvara-production`. Selvara applies the 15 minutes itself too; with the setting, the link in the email ends at the same time. The link of an approved password recovery is Selvara's own and keeps its 60 minutes.
+4. **API keys:** tell the companies that a key ends when the person who created it is no longer an active Company Admin. The company's audit log says who created or asked for each key (`api.key.created`, `api.key.requested`). An integration that uses such a key needs a new one, created by an active admin, before the deploy.
+5. **Readers of the company API, webhooks and the gap file:** tell them what changed (see "API fields" below).
+6. **Staging first.** Move `staging` to this commit and check it, with synthetic people:
+   - **Password reset:** ask for a link and use it; a link older than 15 minutes is refused.
+   - **Platform decisions:** as one super admin, ask for a company's plan tier with one lock and a ticket. A second one is told, reads the tier and the lock, and approves it. The company's admins are told.
+   - **API keys:** give the admin who created a key another role. The key is refused, and the other admins are told which key it was.
+   - **Single sign-on:** require it while a member is signed in with a password. Their session ends, and they get one email.
+   - **My Work:** ask for a vendor, for access and to join as different people. Each request is a task for whoever decides it, and the person who asked reads the outcome.
+   - **Vendor portal:** cancel an emailed questionnaire; the contact is told by email. Without a malware scanner, answer Yes with a comment: the company sees "Evidence not attached".
+   - **Support questions:** reply to a question while support has it open. Support is asked to read the reply first.
+   - **Daily jobs:** let them run once and read the notices of a company with a former admin's key and an agent whose certification ends soon.
+7. **Review:** technical, security, compliance and management review under the organisation's rules. The texts on suspension, closure, erasure, risk acceptance and vendor emails are drafts for compliance, privacy and legal review.
+8. **Not tested:** nothing ran on a hosted environment, with a real GitHub, Microsoft or Google sign-in, or as a rollback.
+9. **After the deploy:** `/api/system/ready` answers ready; sign in once. The next day, check that the daily jobs finished.
+
+### Good to know when deploying
+- The deployment itself signs nobody out.
+- **The first hourly run** tells people about requests and delegations that ran out in the last 7 days. Older ones stay silent.
+- **The first daily jobs** (from 03:17 UTC) catch up once. They revoke the API keys whose creator is not an active Company Admin, remind super admins of erasures that can be completed, and tell the admins of companies close to their deletion. They also tell company admins about agents whose certification ends within 14 days, and lower agents whose certification has ended.
+- **API keys** of such creators end earlier if they are used before that run. A key that ended does not come back: create a new one.
+- **API fields:** in the company API a risk no longer has `team` and `jur`, and `retained` on evidence is a number, as `attachments` already is. A webhook's `records` holds full ids and may name more records, and more events are delivered. The gap file has one column less.
+- **Webhooks** approved earlier with a port other than 443 are not delivered. Delete them and add them again.
+- **Custom tests** read the newest pass or fail. An event that only informs no longer changes the result.
+- **Pages left open:** a Support questions page opened before the update asks for a reload before support can answer or close a question. A form whose rule changed gives the reason when it is refused; reload the page.
+- **Password reset links** asked for more than 15 minutes before the deploy stop working. Ask for a new one.
+- **Companies with one admin or owner** get a refusal, with the reason, for requests that nobody else could decide. Requests that already wait stay as they are.
+- **The compliance figure** of a company can change on the first day, because snoozed frameworks count and those not assessed are left out.
+- **Trust Center** documents that are public without a file stay listed and are marked "Needs a file".
+- **More notices and emails** are sent. They depend on the mail set-up and on the limit of 10 emails an hour for each address.
+
+### Rollback
+Prefer a forward fix. Going back to v0.8.0 means promoting the previous deployment. The database stays at schema 51, which v0.8.0 needs. If v0.8.0 was skipped, the previous deployment is v0.7.2, which accepts schema 51 too: settle the points under Rollback in 0.8.0 as well. The whole step has not been tested.
+
+Settle these before going back:
+1. **Questionnaires with an answer marked "Evidence not attached":** decide them. v0.8.0 shows the comment without the mark, and a clarification on such a questionnaire cannot be sent without the files.
+2. **Requests for a plan tier and setting locks:** decide them. v0.8.0 shows the approver the tier and the number of locks, not each lock and its reason.
+3. **Requests to keep the current plan:** decide them. v0.8.0 shows them as a change to the plan the company already has.
+4. **Notes of AI agents that wait for approval:** decide them. v0.8.0 sends the owners the first 200 characters.
+
+What stays after going back:
+- **API keys** that were revoked stay revoked, and agents that were lowered stay lowered.
+- **Risks** added meanwhile have no team and region, and v0.8.0 shows them empty. Those of older risks are still stored.
+- **Password reset:** leave the Supabase setting at 900 seconds. The page of v0.8.0 says 15 minutes too.
+
+While v0.8.0 is live, its own rules apply again. It sends no reminders of closures, erasures, platform decisions and agent certifications: follow the dates by hand in the Admin Console and in AI Governance. Ask people to reload pages that were open.
+
+After moving forward again, the daily jobs catch up: they revoke the keys of people who are not active Company Admins then, tell the admins of a new Company Owner, and send the reminders that are due.
+
 ## [0.8.0] - 2026-12-29
 
 Security and control fixes from end-to-end testing of every role: signing in and getting back in, single sign-on, audit engagements, policies, delegations and support access. The owner's decisions of 2026-12-29 are in [DECISIONS.md](docs/architecture/DECISIONS.md) (33 to 45).
