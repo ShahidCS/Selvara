@@ -13,7 +13,7 @@ import { useLayer } from "@/components/shell/LayerProvider";
 import { DATA } from "@/lib/data";
 import { wsLog } from "@/lib/audit";
 import {
-  ACCEPT_AUTH, Ib, Lb, RISK_PARTIES, RISK_SCORE_FIELDS, expiresSoon, isoInDays, rband, riskAcceptState, riskCanApprove, riskCanEdit, riskCtrl, riskCtrlArchived, riskFindR, riskMapped, riskOpen, riskPriority,
+  ACCEPT_AUTH, Ib, Lb, RISK_PARTIES, RISK_SCORE_FIELDS, expiresSoon, isoInDays, rband, riskAcceptState, riskAcceptWaits, riskCanApprove, riskCanEdit, riskCtrl, riskCtrlArchived, riskFindR, riskMapped, riskOpen, riskPriority,
   riskScoreEffect, riskScoresOf, sCur, sInh, sRes, type RiskScores,
 } from "@/lib/risk";
 import { askReason } from "@/components/kit/ReasonDialog";
@@ -116,7 +116,7 @@ function ConcurBox({ r }: { r: any }) {
   const decide = async (d: "approve" | "reject", reason: string) => ({ ...(await svc.decideConcurrence(r.id, d, reason)), done: d === "approve" ? "You concurred. Risk " + r.id + " accepted." : "You did not concur. The acceptance did not take effect." });
   return (
     <div style={{ background: "var(--warn-bg)", borderRadius: 12, padding: 12, fontSize: "var(--type-body-sm-size)", display: "flex", flexDirection: "column", gap: 6 }}>
-      <div><Chip cls="warn" icon="clock">Awaiting second-line concurrence</Chip></div>
+      <div><Chip cls="warn" icon="clock">{riskAcceptWaits(p)}</Chip></div>
       <div className="strong">Accepted by its owner, {p.by}</div>
       <div>Rationale: {p.note}</div>
       <div style={{ fontSize: "var(--type-body-sm-size)", color: "var(--muted)" }}>Valid until {p.until} · request {p.approvalId}. Your company lets the risk owner record its acceptance when a second-line person who did not own, edit or submit it concurs. It is not effective until then.</div>
@@ -125,8 +125,10 @@ function ConcurBox({ r }: { r: any }) {
   );
 }
 
+/** The decision on a waiting acceptance. A reason typed for one request belongs to it: the box starts again for another risk or request. */
 function VerifyBox({ r }: { r: any }) {
-  return r.pendingAcceptance?.second ? <SecondBox r={r} /> : r.pendingAcceptance?.ownerAccepted === "concurrence" ? <ConcurBox r={r} /> : <BoardVerifyBox r={r} />;
+  const p = r.pendingAcceptance; const Box = p.second ? SecondBox : p.ownerAccepted === "concurrence" ? ConcurBox : BoardVerifyBox;
+  return <Box key={`${r.id}:${p.approvalId}`} r={r} />;
 }
 
 /** Phase 4d: an acceptance waiting for a second person (a Risk Committee member for a High residual). */
@@ -135,7 +137,7 @@ function SecondBox({ r }: { r: any }) {
   const decide = async (d: "approve" | "reject", reason: string) => ({ ...(await svc.decideSecondApproval(r.id, d, reason)), done: d === "approve" ? "Approved. Risk " + r.id + " accepted." : "Not approved. The acceptance did not take effect." });
   return (
     <div style={{ background: "var(--warn-bg)", borderRadius: 12, padding: 12, fontSize: "var(--type-body-sm-size)", display: "flex", flexDirection: "column", gap: 6 }}>
-      <div><Chip cls="warn" icon="clock">{committee ? "Awaiting the Risk Committee" : "Awaiting a second approval"}</Chip></div>
+      <div><Chip cls="warn" icon="clock">{riskAcceptWaits(p)}</Chip></div>
       <div className="strong">Accepted by {p.by}</div>
       <div>Rationale: {p.note}</div>
       <div style={{ fontSize: "var(--type-body-sm-size)", color: "var(--muted)" }}>Valid until {p.until} · request {p.approvalId}. Your company asks a second person who did not own, edit, submit or record the risk to approve acceptances from this residual band{committee ? "; a High residual goes to the Risk Committee (on the Regulated plan, only its members decide)" : ""}. It is not effective until then.</div>
@@ -149,7 +151,7 @@ function BoardVerifyBox({ r }: { r: any }) {
   const decide = async (d: "approve" | "reject", reason: string) => ({ ...(await svc.decideBoardEvidence(r.id, d, reason)), done: d === "approve" ? "Evidence verified. Risk " + r.id + " accepted." : "Evidence rejected. The acceptance did not take effect." });
   return (
     <div style={{ background: "var(--warn-bg)", borderRadius: 12, padding: 12, fontSize: "var(--type-body-sm-size)", display: "flex", flexDirection: "column", gap: 6 }}>
-      <div><Chip cls="warn" icon="clock">Awaiting evidence verification</Chip></div>
+      <div><Chip cls="warn" icon="clock">{riskAcceptWaits(p)}</Chip></div>
       <div className="strong">{ev.body} decision {ev.ref} · {ev.date}</div>
       <div>Minutes: {ev.minutes}</div>
       <div>Reason: {p.note}</div>
@@ -351,7 +353,7 @@ export default function RiskDetail({ id }: { id: string }) {
           <div style={{ fontSize: "var(--type-body-sm-size)", color: "var(--muted)" }}>{r.id} · {r.cat} · {r.register}{r.parent ? " · " + r.parent.id + " " + r.parent.title : ""}</div>
           <h2 style={{ margin: "2px 0 8px", fontSize: "var(--type-headline-md-size)", fontWeight: 400 }}>{r.title}</h2>
           <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-            <Chip cls={reviewTone}>{r.review}</Chip><RiskStatusChip s={r.status} />{acState === "Effective" && r.acceptance?.board ? <Chip cls="ok" icon="check">Board approved · {r.acceptance.board.ref} · {r.acceptance.board.date}</Chip> : null}{acState === "Awaiting evidence verification" ? <Chip cls="warn" icon="clock">Awaiting evidence verification</Chip> : null}<BandPill score={scInh} label="Inherent" /><BandPill score={scCur} label="Current" /><BandPill score={scRes} label="Residual" /><span className="tag">Priority {riskPriority(r)}</span>
+            <Chip cls={reviewTone}>{r.review}</Chip><RiskStatusChip s={r.status} />{acState === "Effective" && r.acceptance?.board ? <Chip cls="ok" icon="check">Board approved · {r.acceptance.board.ref} · {r.acceptance.board.date}</Chip> : null}{r.pendingAcceptance ? <Chip cls="warn" icon="clock">{acState}</Chip> : null}<BandPill score={scInh} label="Inherent" /><BandPill score={scCur} label="Current" /><BandPill score={scRes} label="Residual" /><span className="tag">Priority {riskPriority(r)}</span>
           </div>
         </div>
         <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>

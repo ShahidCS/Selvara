@@ -10,7 +10,7 @@ import { SOD } from "./sod";
 import { riskNeedsBoard } from "./riskBoard";
 import { riskReviewResetNote, riskReviewResets } from "./rulesWs";
 /* The scores, bands, appetite and the normaliser live in the data layer (lib/riskData.ts), which runs it when risks load. */
-export { riskOpen, sInh, sCur, sRes, RISK_APPETITE, RBANDS, rband, CAT_TEAM, RISK_JUR, ACCEPT_AUTH, RISK_ENT, todayIso, riskNorm, aboveAppetite } from "./riskData";
+export { riskOpen, sInh, sCur, sRes, RISK_APPETITE, RBANDS, rband, CAT_TEAM, RISK_JUR, ACCEPT_AUTH, RISK_ENT, todayIso, riskNorm, aboveAppetite, riskAcceptWaits, riskAcceptState } from "./riskData";
 export type { BandName, RBand, RiskEnt } from "./riskData";
 import { ACCEPT_AUTH, RBANDS, RISK_APPETITE, rband, sCur, todayIso, riskNorm, type BandName, type RBand } from "./riskData";
 
@@ -125,7 +125,7 @@ export function riskRevalidateAcceptance(r: any): string | null {
   wsLog("risk.acceptance.invalidated", r.id + ": " + why + (acc.board ? " (Board ref " + acc.board.ref + ")" : ""), "Risk");
   return why;
 }
-/** Drop an acceptance that is waiting for evidence verification (risk closed or reopened) and withdraw its approval request. */
+/** Drop an acceptance that is waiting for a decision (risk closed or reopened) and withdraw its approval request. */
 export function riskCancelPending(r: any, why: string): boolean {
   const p = r.pendingAcceptance; if (!p) return false;
   const ap = approvals.get().list.find((a) => a.id === p.approvalId);
@@ -134,8 +134,6 @@ export function riskCancelPending(r: any, why: string): boolean {
   wsLog("risk.acceptance.pending_cancelled", r.id + ": " + why + " (" + (p.board?.ref || "") + ", " + (p.approvalId || "") + ")", "Risk");
   return true;
 }
-/** "Effective" | "Awaiting evidence verification" | "" for display. */
-export const riskAcceptState = (r: any): string => (r.pendingAcceptance ? "Awaiting evidence verification" : r.acceptance ? "Effective" : "");
 /** Open treatment actions (not done, not cancelled) block closing. */
 export const riskOpenActions = (r: any): any[] => (r.actions || []).filter((a: any) => !a.done && !a.cancelled);
 

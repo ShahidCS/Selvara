@@ -118,13 +118,21 @@ test("after a save the page stays: typed text is kept, a field nobody typed in s
 test("a questionnaire is assigned, and its questions and total are changed, with the buttons in the dialog", async ({ browser, baseURL }) => {
   test.setTimeout(240_000);
   const api = new ApiServer(baseURL!);
-  const casey = await api.member("casey@northwind.example", "admin", "Casey Morgan"); await api.member("priya@northwind.example", "employee", "Priya Nair");
+  const casey = await api.member("casey@northwind.example", "admin", "Casey Morgan"); const priya = await api.member("priya@northwind.example", "employee", "Priya Nair"), owen = await api.member("owen@northwind.example", "owner", "Owen Hart");
   const qid = String((await ok(api, "POST", "ws/questionnaires", { name: "Globex, CAIQ", total: 4, questions: ["Do you encrypt data at rest?"] }, casey.cookie)).qid);
-  const stored = async () => ((await api.call("GET", "ws/data/questionnaires", {}, casey.cookie)).body as { questionnaires: { qid: string; total: number; questionsKnown?: number; assignees?: { name: string }[] }[] }).questionnaires.find((q) => q.qid === qid)!;
+  const stored = async () => ((await api.call("GET", "ws/data/questionnaires", {}, casey.cookie)).body as { questionnaires: { qid: string; total: number; questionsKnown?: number; assignees?: { id: string; name: string }[] }[] }).questionnaires.find((q) => q.qid === qid)!;
   const ctx = await browser.newContext(); const { page, errors } = await open(ctx, api, casey.cookie, `/ws/questionnaires/${qid}`);
   const dlg = page.getByRole("dialog");
   await page.getByRole("button", { name: /^Assign/ }).first().click(); await dlg.getByLabel("Priya Nair").check(); await dlg.getByRole("button", { name: "Save", exact: true }).click();
   await expect(dlg).toHaveCount(0); await expect(page.locator("#toast")).toContainText("Assigned to Priya Nair"); expect((await stored()).assignees?.map((x) => x.name)).toEqual(["Priya Nair"]);
+  // the page names who works on it; changing starts from them, so adding one person keeps the others, also after a reload
+  const who = page.locator("dl div").filter({ has: page.locator("dt", { hasText: "Assigned to" }) }).locator("dd"); await expect(who).toContainText("Priya Nair");
+  await page.getByRole("button", { name: /^Change who/ }).click(); await expect(dlg.getByLabel("Priya Nair")).toBeChecked(); await expect(dlg.getByLabel("Owen Hart")).not.toBeChecked();
+  await dlg.getByLabel("Owen Hart").check(); await dlg.getByRole("button", { name: "Save", exact: true }).click(); await expect(dlg).toHaveCount(0);
+  const ids = async () => (await stored()).assignees?.map((x) => x.id).sort(); expect(await ids()).toEqual([owen.id, priya.id].sort());
+  await push(page, "/ws/work"); await page.reload(); await settle(page); await push(page, `/ws/questionnaires/${qid}`); await expect(who).toContainText("Priya Nair"); await expect(who).toContainText("Owen Hart");
+  await page.getByRole("button", { name: /^Change who/ }).click(); for (const n of ["Priya Nair", "Owen Hart"]) await expect(dlg.getByLabel(n)).toBeChecked();
+  await dlg.getByLabel("Owen Hart").uncheck(); await dlg.getByRole("button", { name: "Save", exact: true }).click(); await expect(dlg).toHaveCount(0); expect(await ids()).toEqual([priya.id]);
   const edit = page.getByRole("button", { name: "Add questions or change the total" });
   await edit.click(); await dlg.getByRole("textbox").first().fill("Do you test restores?"); await dlg.getByRole("button", { name: "Add questions", exact: true }).click();
   await expect(dlg).toHaveCount(0); expect((await stored()).questionsKnown).toBe(2);
@@ -164,6 +172,36 @@ test("the AI system form shows the record as it is now, keeps what is typed and 
   expect(errors).toEqual([]); await ctx.close();
 });
 
+test("the AI system dialog in My Work sends only what the owner changed, and shows a colleague's newer text to choose from", async ({ browser, baseURL }) => {
+  test.setTimeout(240_000);
+  const api = new ApiServer(baseURL!); const jo = await api.member("jordan@northwind.example", "admin", "Jordan Avery"), priya = await api.member("priya@northwind.example", "employee", "Priya Nair");
+  await ok(api, "POST", "ws/ai/systems", { name: "Ticket triage model", purpose: "Routes support tickets", ownerId: priya.id }, jo.cookie);
+  const stored = async () => { const a = ((await api.call("GET", "ws/data/ai", {}, jo.cookie)).body as { systems: { name: string; purpose: string; basis: string }[] }).systems[0]; return [a.name, a.purpose, a.basis]; };
+  const jordan = (b: Record<string, string>) => ok(api, "POST", "ws/ai/systems/AI-01", { name: "Ticket triage model", purpose: "Routes support tickets", basis: "Pending assessment", ...b }, jo.cookie);
+  const ctx = await browser.newContext(); const { page, errors } = await open(ctx, api, priya.cookie, "/ws/work"); const dlg = page.getByRole("dialog", { name: "Update your AI system" });
+  await page.getByTestId("your-ai-systems").getByRole("button", { name: /^Update AI-01/ }).click(); const save = dlg.getByRole("button", { name: "Save description" });
+  const purpose = dlg.getByLabel("Purpose", { exact: true }), basis = dlg.getByLabel("Basis", { exact: true });
+  // another field changed meanwhile: it stays as the colleague wrote it, and appears here
+  await jordan({ purpose: "Routes and tags support tickets" }); await basis.fill("Contract"); await save.click(); await expect.poll(stored).toEqual(["Ticket triage model", "Routes and tags support tickets", "Contract"]); await expect(purpose).toHaveValue("Routes and tags support tickets");
+  // the same field: refused, both texts are on screen, and the owner chooses
+  await purpose.fill("Routes tickets"); await jordan({ purpose: "Routes tickets by product", basis: "Contract" }); await save.click(); await expect(page.locator("#toast")).toContainText("This record changed since you opened it");
+  expect((await stored())[1]).toBe("Routes tickets by product"); await expect(purpose).toHaveValue("Routes tickets"); await expect(dlg.getByText("It now says:")).toContainText("Routes tickets by product");
+  await dlg.getByRole("button", { name: "Purpose: keep my text" }).click(); await save.click(); await expect.poll(stored).toEqual(["Ticket triage model", "Routes tickets", "Contract"]); await expect(dlg.getByText("It now says:")).toHaveCount(0);
+  expect(errors).toEqual([]); await ctx.close();
+});
+
+test("a note and a file chosen for one evidence request are not on the next one", async ({ browser, baseURL }) => {
+  test.setTimeout(240_000);
+  const api = new ApiServer(baseURL!); const jo = await api.member("jordan@northwind.example", "admin", "Jordan Avery"), priya = await api.member("priya@northwind.example", "employee", "Priya Nair");
+  await ok(api, "POST", "ws/controls/adopt", { ids: ["GOV-1", "GOV-2"], ownerId: jo.id }, jo.cookie); const ids: string[] = [];
+  for (const [controlId, instructions] of [["GOV-1", "Upload the signed access review record."], ["GOV-2", "Upload the signed supplier list."]]) ids.push(String((await ok(api, "POST", "ws/evidence-requests", { controlId, assigneeId: priya.id, due: "2027-03-01", instructions }, jo.cookie)).id));
+  const ctx = await browser.newContext(); const { page, errors } = await open(ctx, api, priya.cookie, `/ws/work/${ids[0]}`); const main = page.locator("main#content"); await expect(main).toContainText("signed access review");
+  await page.locator("#er-note").fill("Signed by the head of IT"); await page.locator("#er-file").setInputFiles({ name: "review.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4") });
+  await push(page, `/ws/work/${ids[1]}`); await expect(main).toContainText("signed supplier list");
+  await expect(page.locator("#er-note")).toHaveValue(""); expect(await page.locator("#er-file").evaluate((el) => (el as HTMLInputElement).files!.length)).toBe(0);
+  expect(errors).toEqual([]); await ctx.close();
+});
+
 test("a draft written for one record is not shown on the next one, nor a note typed for it", async ({ browser, baseURL }) => {
   test.setTimeout(240_000);
   const text = "Core outage needs a second data centre."; const api = new ApiServer(baseURL!); const { jo } = await withAi(api, text);
@@ -179,5 +217,54 @@ test("a draft written for one record is not shown on the next one, nor a note ty
   const note = page.getByLabel("Reason for closing"); await note.fill("Moved to the second site");
   await page.getByRole("row", { name: /Paper records lost/ }).click(); await expect(page.locator("#riskDetail")).toContainText("Paper records lost");
   await expect(why.getByRole("button", { name: "Write it with AI" })).toBeVisible(); await expect(why.getByText(text)).toHaveCount(0); await expect(note).toHaveValue("");
+  expect(errors).toEqual([]); await ctx.close();
+});
+
+test("a reason typed for one risk's acceptance is not the reason for the next one's", async ({ browser, baseURL }) => {
+  test.setTimeout(240_000);
+  const api = new ApiServer(baseURL!); const dir = api.dir as unknown as { govPlatform: Map<string, unknown> };
+  const jo = await api.member("jordan@northwind.example", "admin", "Jordan Avery"), casey = await api.member("casey@northwind.example", "admin", "Casey Morgan"), sam = await api.member("sam@northwind.example", "admin", "Sam Lee");
+  const lee = await api.member("lee@northwind.example", "analyst", "Lee Park"), owen = await api.member("owen@northwind.example", "owner", "Owen Hart");
+  dir.govPlatform.set(api.company, { tier: "regulated", locks: {} }); (api.dir.memberships.find((m) => m.userId === casey.id) as { duties?: string[] }).duties = ["risk_committee"];
+  await ok(api, "POST", "ws/controls/adopt", { ids: ["GOV-1"], ownerId: owen.id }, jo.cookie);
+  for (const [n, title] of [[1, "Legacy VPN"], [2, "Shared mailbox"]] as const) {
+    await ok(api, "POST", "ws/risks", { title, desc: "Waits for replacement", ownerId: owen.id, treat: "Mitigate", l: 5, i: 5, rl: 3, ri: 4 }, lee.cookie);
+    await ok(api, "POST", `ws/risks/RK-0${n}/controls`, { controlId: "GOV-1" }, lee.cookie);
+    await ok(api, "POST", `ws/risks/RK-0${n}/submit`, {}, lee.cookie); await ok(api, "POST", `ws/risks/RK-0${n}/approve`, {}, sam.cookie);
+    await ok(api, "POST", `ws/risks/RK-0${n}/accept`, { why: "Residual exposure is within the agreed appetite", until: new Date(Date.now() + 60 * 86_400_000).toISOString().slice(0, 10) }, jo.cookie);
+  }
+  const ctx = await browser.newContext(); const { page, errors } = await open(ctx, api, casey.cookie, "/ws/risk"); const panel = page.locator("#riskDetail");
+  await page.getByRole("tab", { name: "Register" }).click(); await page.getByRole("row", { name: /Legacy VPN/ }).click(); await expect(panel).toContainText("Legacy VPN");
+  await expect(panel.getByText("Awaiting the Risk Committee", { exact: true })).toHaveCount(2); // the header says it, and so does the box that decides it
+  const reason = page.locator("#rk-sa-reason"); await reason.fill("The gateway is retired next month");
+  await page.getByRole("row", { name: /Shared mailbox/ }).click(); await expect(panel).toContainText("Shared mailbox"); await expect(reason).toHaveValue("");
+  expect(errors).toEqual([]); await ctx.close();
+});
+
+test("Export permissions shows each change at once, and a text typed in an open dialog stays", async ({ browser, baseURL }) => {
+  test.setTimeout(240_000);
+  const api = new ApiServer(baseURL!); const jo = await api.member("jordan@northwind.example", "admin", "Jordan Avery"), casey = await api.member("casey@northwind.example", "admin", "Casey Morgan");
+  await ok(api, "POST", "ws/export-settings", { module: "vendors", roles: ["admin"], reason: "" }, casey.cookie);
+  const ctx = await browser.newContext(); const { page, errors } = await open(ctx, api, jo.cookie, "/ws/team/exports"); const main = page.getByTestId("export-permissions"), dlg = page.getByRole("dialog");
+  const row = main.getByRole("row", { name: /^Vendors/ }).first(); await expect(row).toBeVisible({ timeout: 60_000 });
+  // widening: the row and the list of requests say it waits
+  const change = row.getByRole("button", { name: /^Change who may export/ });
+  await change.click(); await dlg.getByLabel("Risk Analyst").check(); await dlg.locator("#xp-reason").fill("Analysts prepare the vendor review");
+  await dlg.getByRole("button", { name: "Ask for approval" }).click(); await expect(dlg).toHaveCount(0);
+  await expect(row).toContainText("Widening waits for approval"); const withdraw = main.getByRole("button", { name: /^Withdraw/ }); await expect(withdraw).toBeVisible();
+  // the answer to one change arrives while the next dialog is open: the page behind it is up to date, and the text typed in it stays
+  await page.route(/\/four-eyes\/.*\/withdraw$/, async (route) => { await new Promise((r) => setTimeout(r, 2500)); await route.fallback(); });
+  await withdraw.click(); const read = page.waitForResponse((r) => /\/ws\/export-settings$/.test(r.url()) && r.request().method() === "GET");
+  const other = main.getByRole("row", { name: /^Issues/ }).first(); await other.getByRole("button", { name: /^Change who may export/ }).click();
+  const role = dlg.getByRole("checkbox", { checked: false }).first(); await role.check(); await dlg.locator("#xp-reason").fill("The audit firm works from the list"); await watch(page, "#xp-reason");
+  await read; await expect(main.locator("text=Widening waits for approval")).toHaveCount(0); await expect(dlg.locator("#xp-reason")).toHaveValue("The audit firm works from the list"); expect(await left(page)).toBe(0);
+  await dlg.getByRole("button", { name: "Cancel" }).click(); await expect(withdraw).toHaveCount(0);
+  // the step-up list: an addition shows at once, and the reopened dialog starts from it
+  const steps = main.getByRole("button", { name: "Change step-up list" }); await steps.click();
+  const first = dlg.locator("input[type=checkbox]:not(:checked)").first(); const name = (await first.locator("xpath=..").innerText()).trim(); await first.check();
+  await dlg.getByRole("button", { name: "Save", exact: true }).click(); await expect(dlg).toHaveCount(0); await steps.click(); await expect(dlg.getByLabel(name, { exact: true })).toBeChecked();
+  // taking one off waits for the second admin, and the page says so at once
+  await dlg.getByLabel(name, { exact: true }).uncheck(); await dlg.locator("#su-reason").fill("Nobody needs a code for this one");
+  await dlg.getByRole("button", { name: "Ask for approval" }).click(); await expect(dlg).toHaveCount(0); await expect(main.getByText("Taking exports off waits for approval")).toBeVisible();
   expect(errors).toEqual([]); await ctx.close();
 });

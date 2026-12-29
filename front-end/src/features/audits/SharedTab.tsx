@@ -91,7 +91,7 @@ function SnapshotShare({ L, a, editable, canManage }: { L: LayerApi; a: any; edi
  *  control's status shows; one that needs evidence has a "Request evidence" shortcut for whoever may request it (phase 4c follow-up). */
 export function SharedTab({ L, a, canManage, canRequest = false }: { L: LayerApi; a: any; canManage: boolean; canRequest?: boolean }) {
   const go = useGo(); const isAuditor = hasRole(useApp((s) => s.role), "auditor");
-  const sh = svc.sharedSeen(a); const editable = canManage && a.stage !== "Complete";
+  const sh = svc.sharedSeen(a); const editable = canManage && a.stage !== "Complete"; const log = svc.logShareOf(a); // the entries read belong to one engagement and period
   const open = editable && !a.populationsFrozen; // BP-002: frozen populations close what is shared; the server refuses the same
   const remove = (kind: svc.ShareKind, x: string) => attempt(L, async () => { await svc.setShared(a.id, kind, x, false); L.toast(`${x} is no longer shared`); bumpData(); });
   return (
@@ -128,7 +128,7 @@ export function SharedTab({ L, a, canManage, canRequest = false }: { L: LayerApi
         );
       })}
       <SnapshotShare L={L} a={a} editable={open} canManage={canManage && !a.populationsFrozen} />
-      {isAuditor ? <AuditorLogSection L={L} a={a} /> : <LogShareSection L={L} a={a} editable={editable} />}
+      {isAuditor ? <AuditorLogSection key={`${a.id}:${log?.from}:${log?.to}`} L={L} a={a} /> : <LogShareSection L={L} a={a} editable={editable} />}
     </>
   );
 }

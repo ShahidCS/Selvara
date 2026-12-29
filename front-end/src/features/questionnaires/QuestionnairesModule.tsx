@@ -37,7 +37,7 @@ export default function QuestionnairesModule() {
   if (role === "vendor") return <VendorPortal L={L} />;
   if (param === "import") return <ImportFormPage />;
   if (param === "answer") return <AddAnswerPage />;
-  if (param) return <QuestionnaireDetail id={param} />;
+  if (param) return <QuestionnaireDetail key={param} id={param} />;
   return <QuestionnairesList />;
 }
 

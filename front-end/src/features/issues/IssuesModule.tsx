@@ -25,8 +25,8 @@ export default function IssuesModule() {
   const route = useRoute();
   const param = route.param;
   if (param === "new") return <IssueFormPage />;
-  if (param && route.sub === "edit") return <IssueFormPage id={param} />;
-  if (param) return <IssueDetail id={param} />;
+  if (param && route.sub === "edit") return <IssueFormPage key={param} id={param} />;
+  if (param) return <IssueDetail key={param} id={param} />;
   return <IssuesList />;
 }
 

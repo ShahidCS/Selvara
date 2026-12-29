@@ -49,7 +49,7 @@ test("a Member on the Risk Committee decides a High acceptance from My Work; an 
   const a = await as(browser, api, casey.cookie, "/ws/risk");
   await a.page.getByRole("tab", { name: "Register" }).click();
   await a.page.getByRole("row", { name: /RK-01 Legacy VPN/ }).getByRole("cell", { name: "RK-01", exact: true }).click();
-  await expect(a.page.getByText("Awaiting the Risk Committee", { exact: true })).toBeVisible({ timeout: 30_000 });
+  for (const n of [0, 1]) await expect(a.page.getByText("Awaiting the Risk Committee", { exact: true }).nth(n)).toBeVisible({ timeout: 30_000 }); // the header and the box
   await expect(a.page.getByRole("button", { name: "Approve", exact: true })).toBeDisabled(); await expect(a.page.getByRole("button", { name: "Do not approve" })).toBeDisabled();
   await expect(a.page.getByText(NOT_ON_COMMITTEE_WHY)).toBeVisible();
   await expect(a.page.getByRole("note").filter({ hasText: RISK_EDIT_ACCEPT_PENDING })).toBeVisible();

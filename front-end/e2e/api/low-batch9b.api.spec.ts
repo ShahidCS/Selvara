@@ -47,6 +47,9 @@ test("GAP-071: a Company Admin shares a period of the audit log; an Owner cannot
     .toEqual([`Jordan Avery: ${id} ISO 27001 surveillance: audit log ${from} to ${to} by Jordan Avery`]);
   expect(a.errors).toEqual([]); await a.close();
 
+  const other = String((await ok(api, "POST", "ws/audits", { name: "SOC 2 readiness", fw: "SOC 2" }, jordan.cookie)).id);
+  await ok(api, "POST", `ws/audits/${other}/auditor-access`, { auditorId: mo.id, until: day(30) }, jordan.cookie); await ok(api, "POST", `ws/audits/${other}/log-share`, { from: day(-3), to }, jordan.cookie);
+
   // an Owner sees the period but has no way to share or stop it
   const o = await as(browser, api, owen.cookie, `/ws/audits/${id}`);
   await sharedTab(o.page).click();
@@ -65,5 +68,8 @@ test("GAP-071: a Company Admin shares a period of the audit log; an Owner cannot
   const table = m.page.getByRole("table", { name: `Audit log, ${from} to ${to}` });
   await expect(table.getByText("audit.auditor.access.granted")).toBeVisible({ timeout: 30_000 });
   await expect.poll(() => api.store.auditLog.filter((x) => x.action === "audit.log.read").map((x) => x.actor)).toEqual(["Morgan Blake"]);
+  // the entries belong to one engagement and one period: the next engagement starts without them, and reads its own on request
+  await push(m.page, `/ws/audits/${other}`); await sharedTab(m.page).click(); await expect(m.page.getByRole("heading", { level: 1 })).toContainText("SOC 2 readiness");
+  await expect(show).toBeEnabled({ timeout: 30_000 }); await expect(m.page.getByText("audit.auditor.access.granted")).toHaveCount(0);
   expect(m.errors).toEqual([]); await m.close();
 });

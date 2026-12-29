@@ -34,9 +34,9 @@ const TIER_CHIP: Record<string, [string, string]> = { Critical: ["bad", "alert"]
 export default function VendorsModule() {
   const { param, sub } = useRoute();
   if (param === "new") return <VendorFormPage />;
-  if (param && sub === "reassess") return <ReassessFormPage id={param} />;
-  if (param && sub === "waiver") return <WaiverFormPage id={param} />;
-  if (param) return <VendorDetail id={param} />;
+  if (param && sub === "reassess") return <ReassessFormPage key={param} id={param} />;
+  if (param && sub === "waiver") return <WaiverFormPage key={param} id={param} />;
+  if (param) return <VendorDetail key={param} id={param} />;
   return <VendorsList />;
 }
 

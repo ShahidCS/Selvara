@@ -43,9 +43,9 @@ export default function ControlsModule() {
   const route = useRoute();
   const { param, sub } = route;
   if (param === "new") return <ControlFormPage />;
-  if (param === "test") return sub === "new" ? <TestFormPage /> : sub ? <TestDetail id={sub} /> : <ControlsList />;
-  if (param && sub === "exception") return <ExceptionFormPage id={param} />;
-  if (param) return <ControlDetail id={param} />;
+  if (param === "test") return sub === "new" ? <TestFormPage /> : sub ? <TestDetail key={sub} id={sub} /> : <ControlsList />;
+  if (param && sub === "exception") return <ExceptionFormPage key={param} id={param} />;
+  if (param) return <ControlDetail key={param} id={param} />;
   return <ControlsList />;
 }
 

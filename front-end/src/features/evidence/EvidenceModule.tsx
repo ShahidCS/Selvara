@@ -32,9 +32,9 @@ type Ev = any;
 export default function EvidenceModule() {
   const { param, sub } = useRoute();
   if (param === "new") return <EvidenceFormPage />;
-  if (param && ER_ID.test(param)) return <EvidenceRequestPage id={param} />;
-  if (param && sub === "edit") return <EvidenceFormPage id={param} />;
-  if (param) return <EvidenceDetail id={param} />;
+  if (param && ER_ID.test(param)) return <EvidenceRequestPage key={param} id={param} />;
+  if (param && sub === "edit") return <EvidenceFormPage key={param} id={param} />;
+  if (param) return <EvidenceDetail key={param} id={param} />;
   return <EvidenceList />;
 }
 

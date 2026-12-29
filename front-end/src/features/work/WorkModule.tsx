@@ -39,7 +39,7 @@ export default function WorkModule() {
   const moved = !router.isReady ? null : accountPathForWorkTab(param) ?? accountPathForWorkTab(queryTab(router.asPath)) ?? accountPathForWorkTab(hash);
   useEffect(() => { if (moved) void router.replace(moved); }, [moved, router]);
   if (moved) return null;
-  if (param && ER_ID.test(param)) return <EvidenceRequestPage id={param} />; // WS4: a request's page, /ws/work/ER-n
+  if (param && ER_ID.test(param)) return <EvidenceRequestPage key={param} id={param} />; // WS4: a request's page, /ws/work/ER-n
   return <WorkHome />;
 }
 function WorkHome() {

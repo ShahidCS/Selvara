@@ -23,7 +23,7 @@ export const HealthOf = ({ c }: { c: Conn }) => (c.status !== "Connected" ? (c.s
   : c.health === "Healthy" ? <Chip cls="ok" icon="check">Healthy</Chip> : c.health === "Degraded" ? <Chip cls="warn" icon="alert">Some checks need data</Chip> : c.health === "Never synced" ? <Chip cls="neutral" icon="clock">Not synced yet</Chip> : <Chip cls="bad" icon="x">{c.health}</Chip>);
 const ResultChip = ({ r }: { r: string }) => (r === "Pass" ? <Chip cls="ok" icon="check">Pass</Chip> : r === "Fail" ? <Chip cls="bad" icon="x">Fail</Chip> : <Chip cls="neutral" icon="dot">Needs data</Chip>);
 
-export function ProdIntegrations({ id }: { id: string | null }) { return id === "callback" ? <CallbackPage /> : id ? <ConnectionPage id={id} /> : <ConnectionList />; }
+export function ProdIntegrations({ id }: { id: string | null }) { return id === "callback" ? <CallbackPage /> : id ? <ConnectionPage key={id} id={id} /> : <ConnectionList />; }
 
 /** Where GitHub, Microsoft and Google send the admin back after the sign-in that binds their organisation. */
 function CallbackPage() {
