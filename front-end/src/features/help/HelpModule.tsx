@@ -11,6 +11,7 @@ import { roleOf } from "@/lib/rbac";
 import { useGo, useRoute } from "@/lib/route";
 import { useApp } from "@/lib/store";
 import { questionPath } from "@/lib/helpRules";
+import { opensFor } from "./opensFor";
 import * as svc from "@/services/help";
 
 const HOME = { href: "/help", label: "Help centre" };
@@ -77,7 +78,7 @@ function HelpHome() {
 }
 
 function ArticlePage({ a }: { a: HelpArticle }) {
-  const go = useGo(); const staff = useStaff();
+  const go = useGo(); const staff = useStaff(); const role = useApp((s) => s.role);
   const related = HELP_ARTICLES.filter((x) => x.topic === a.topic && x.id !== a.id).slice(0, 3);
   return (
     <Page title={a.title} sub={a.summary} back={HOME} eyebrow={svc.topicName(a.topic)}>
@@ -85,7 +86,7 @@ function ArticlePage({ a }: { a: HelpArticle }) {
         <div className="help-article-grid">
           <article className="card help-article"><div className="c-body">
             {a.body.map((b, i) => (Array.isArray(b) ? <ul key={i}>{b.map((li) => <li key={li}>{li}</li>)}</ul> : <p key={i}>{b}</p>))}
-            {a.open && !(staff && a.open.href.startsWith("/ws/")) ? <p><button className="btn btn-secondary" onClick={() => go(a.open!.href)}>{a.open.label}<Icon name="chevron" /></button></p> : null}
+            {a.open && opensFor(role, a.open.href) ? <p><button className="btn btn-secondary" onClick={() => go(a.open!.href)}>{a.open.label}<Icon name="chevron" /></button></p> : null}
           </div></article>
           <aside className="rec-side">
             {related.length ? <div className="card"><div className="c-head"><h2>Related guides</h2></div><div className="c-body"><ArticleList list={related} /></div></div> : null}
