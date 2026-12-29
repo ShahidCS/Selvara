@@ -44,6 +44,7 @@ export function LoginPage({ sso = false }: { sso?: boolean } = {}) {
   const [magicStep, setMagicStep] = useState<SignInStep | null>(null); // AUTH-30: the second step a sign-in link gave
   const [hold, setHold] = useState(false); // keep the page while new recovery codes are on screen
   const [invite, setInvite] = useState("");
+  const linkOpen = useRef(false); // the page was opened from an invitation, reset or recovery link: it stays, whoever this browser remembers
   // A8: why the last session ended, and whether a form is waiting to be filled back in (this tab only)
   const [ended] = useState<Resume | null>(() => (typeof window === "undefined" ? null : peekResume()));
   useEffect(() => {
@@ -59,13 +60,13 @@ export function LoginPage({ sso = false }: { sso?: boolean } = {}) {
     if (h.get("type") === "recovery" && h.get("access_token") && h.get("refresh_token")) {
       const t = btoa(JSON.stringify({ access: h.get("access_token"), refresh: h.get("refresh_token") })).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
       window.history.replaceState(null, "", window.location.pathname);
-      setToken(t); setMode("reset"); link = true; // one-time read of the address on arrival
+      setToken(t); setMode("reset"); link = true; linkOpen.current = true; // one-time read of the address on arrival
     }
     // production: an invitation link is /login#invite=<token>; the token stays out of server logs (a fragment is never sent) and out of the address
     const inv = h.get("invite");
     if (!DEMO_ENABLED && inv && /^[A-Za-z0-9_-]{43}$/.test(inv)) {
       window.history.replaceState(null, "", window.location.pathname);
-      setInvite(inv); setMode("join"); link = true;
+      setInvite(inv); setMode("join"); link = true; linkOpen.current = true;
       // AUTH-31: who invited the person, to which company and as what; an invalid or expired link is said at once
       // someone who is signed in is shown the invitation too, and signs out to accept it: the browser's own cookie is asked about once
       setInviteCtx("loading"); void Promise.all([auth.inviteContext(inv), auth.sessionConfirmed() ? true : auth.confirmSession()]).then(([c]) => setInviteCtx(c));
@@ -76,7 +77,7 @@ export function LoginPage({ sso = false }: { sso?: boolean } = {}) {
     if (!DEMO_ENABLED && mg && MAGIC_TOKEN_RE.test(mg)) { window.history.replaceState(null, "", window.location.pathname); setToken(mg); setMode("magic"); link = true; }
     // an approved password recovery is /login#recover=<token>, for someone who never added an authenticator; taken out of the address at once
     const rc = h.get("recover");
-    if (!DEMO_ENABLED && rc && RECOVERY_TOKEN_RE.test(rc)) { window.history.replaceState(null, "", window.location.pathname); setToken(rc); setMode("recover"); link = true; }
+    if (!DEMO_ENABLED && rc && RECOVERY_TOKEN_RE.test(rc)) { window.history.replaceState(null, "", window.location.pathname); setToken(rc); setMode("recover"); link = true; linkOpen.current = true; }
     // production: the session cookie is HttpOnly, so only the server knows whether this browser is still signed in. The page is outside the app
     // shell, whose check never runs here. Arriving from the shell, its check has been made (it applies its own answer, even one still on its
     // way); a page loaded straight onto /login (a bookmark, a reload) asks once, and a session the server confirms goes on below as after a
@@ -95,14 +96,16 @@ export function LoginPage({ sso = false }: { sso?: boolean } = {}) {
   }, [sso, router]);
   // after signing in: back to the page the session ended on (the same person only, and a page their role opens), else their start page
   useEffect(() => {
-    if (invite || mode === "reset" || mode === "recover") return; // the page is for that link; "Stay signed in" (toSignIn) goes on from an invitation
+    // the page is for that link; "Stay signed in" (toSignIn) goes on from an invitation. A ref, not state: on a full load this runs in the same
+    // commit as the reading of the address above, with the sign-in this browser remembered from an earlier load
+    if (linkOpen.current) return;
     if (!hydrated || !signedIn || hold || back === "waiting" || (back && back.kind === "test")) return; // an admin's test result stays on screen
     const opens = (p: string) => { const r = parseRoute(p); return r.space === "auth" || (allowedSpaces(role).includes(r.space) && modAllowed(role, r.space, r.mod)); };
     forgetLayout(); // the next visit to the sign-in page picks its layout again
     router.replace(resumePathFor(opens) ?? landingPath(role, "ws"));
-  }, [hydrated, signedIn, hold, role, router, back, invite, mode]);
+  }, [hydrated, signedIn, hold, role, router, back, invite]); // invite: "Stay signed in" goes on
   const first = magicStep ?? (back && back !== "waiting" && back.kind === "step" ? back.step : null);
-  const toSignIn = () => { setInvite(""); setInviteCtx(null); setMagicStep(null); setBack(null); setMode("signin"); }; // a spent sign-in link or single sign-on step never comes back
+  const toSignIn = () => { linkOpen.current = false; setInvite(""); setInviteCtx(null); setMagicStep(null); setBack(null); setMode("signin"); }; // a spent sign-in link or single sign-on step never comes back
   const refused = inviteCtx && typeof inviteCtx === "object" && "refused" in inviteCtx ? inviteCtx.refused : ""; const ctx = inviteCtx && typeof inviteCtx === "object" && !("refused" in inviteCtx) ? inviteCtx : null;
   const context: AuthContext = mode === "join" ? (invite ? "invite" : "join") : "signin";
   return (
