@@ -3,6 +3,7 @@ import { DataTable, Empty, Page, StatusChip, type DTColumn, RowActions, Icon, Ch
 import { useLayer } from "@/hooks/useLayer";
 import { ELEVATE_TEXT, elevationLock, ServerElevationBanner, useServerElevation, type ElevationState } from "@/components/kit/admin/ServerElevation";
 import { apiMessage, LegalHoldNote, notSentText, RequestsTable, utcMin } from "@/components/kit/serverRequests";
+import { closeHoldWhy } from "@/lib/retention";
 import { REASON_MIN, reasonBlock } from "@/lib/rules";
 import { isEmail } from "@/lib/security";
 import { labelOf, settingDef } from "@/lib/governance";
@@ -230,7 +231,7 @@ function ReasonTicket({ intro, button, danger, blocked, send, close }: { intro: 
   );
 }
 function CloseForm({ c, close }: { c: svc.PlatformCompany; close: () => void }) {
-  return <>{c.holds?.length ? <LegalHoldNote holds={c.holds} /> : null}<ReasonTicket close={close} danger blocked={c.holds?.length ? "The company cannot be closed until its admins release the legal hold" : undefined} button="Request closure" send={(r, t) => svc.requestClose(c.ref, r, t)}
+  return <>{c.holds?.length ? <LegalHoldNote holds={c.holds} suspended={c.status === "Suspended"} /> : null}<ReasonTicket close={close} danger blocked={c.holds?.length ? closeHoldWhy(c.status === "Suspended") : undefined} button="Request closure" send={(r, t) => svc.requestClose(c.ref, r, t)}
     intro={`When another platform super admin approves, ${c.name} is suspended at once: its people lose access. For 30 days its admins and owners can still sign in to read and export its data; the closure can be cancelled in that time. After that its workspace, files, settings, memberships and audit log are deleted. Billing records are kept.`} /></>;
 }
 function CancelCloseForm({ c, close }: { c: svc.CompanyClosure; close: () => void }) {

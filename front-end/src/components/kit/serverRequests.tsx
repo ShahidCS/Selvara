@@ -6,6 +6,7 @@ import { Chip, DataTable, Empty, Icon, RowActions, StatusChip, type DTColumn, ty
 import { ResetFacts } from "@/components/kit/ResetFacts";
 import { useLayer } from "@/hooks/useLayer";
 import { TIER_LABEL, type GovernanceDiff } from "@/lib/governance";
+import { closeHoldWhy } from "@/lib/retention";
 import { REASON_MIN } from "@/lib/rules";
 import { SodError } from "@/lib/sod";
 import { bumpData, useData } from "@/lib/store";
@@ -65,8 +66,8 @@ export function RequestsTable({ id, load, decide, note, exportAs, withdrawLock }
 }
 
 /** BP-010: the company's active legal holds, on the requests and screens that close it. The server refuses; this only says why. */
-export function LegalHoldNote({ holds }: { holds: string[] }) {
-  return <p className="field help" style={{ marginTop: 0 }}><Chip cls="warn" icon="alert">Legal hold</Chip> {holds.join(", ")}. The company cannot be closed until its admins release the hold.</p>;
+export function LegalHoldNote({ holds, suspended = false }: { holds: string[]; suspended?: boolean }) {
+  return <p className="field help" style={{ marginTop: 0 }}><Chip cls="warn" icon="alert">Legal hold</Chip> {holds.join(", ")}. {closeHoldWhy(suspended)}.</p>;
 }
 
 /** What a request changes in a company's tier and setting locks: what the approver reads before deciding. */

@@ -44,6 +44,8 @@ export const heldLabels = (kinds: readonly string[]): string[] => kinds.map((k) 
  *  when the deletion runs (company_close_block, migration 0047). `suspended`: its admins cannot sign in to release it, so say what helps. */
 export const closeHoldBlock = (company: string, kinds: readonly string[], suspended = false): string | null =>
   kinds.length ? `${company} is under a legal hold (${heldLabels(kinds).join(", ")}). It cannot be closed until its admins release the hold.${suspended ? " The company is suspended: reactivate it first, so its admins can sign in." : ""}` : null;
+/** The same on the button that asks for a closure, with the step that comes first: the admins of a suspended company cannot sign in. */
+export const closeHoldWhy = (suspended: boolean): string => (suspended ? "Reactivate the company first: its admins sign in and release the legal hold" : "The company cannot be closed until its admins release the legal hold");
 
 /** Why a new period cannot be set, or null. `shorter` tells the caller a second admin must approve it. */
 export function retentionChange(id: string, months: unknown, current: number): { error: string } | { months: number; shorter: boolean } {

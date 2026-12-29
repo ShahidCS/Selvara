@@ -11,6 +11,8 @@ import { recordNameOf } from "@/lib/recordName";
 import { MFA_EFFECTS } from "@/services/mfa";
 import { endedText } from "@/services/support";
 import { compose } from "@/server/mail";
+import { firstPlan, planDecisionText } from "@/lib/billingText";
+import { closeHoldWhy } from "@/lib/retention";
 
 /* What the Admin Console and the Help centre say to each role. Synthetic names only. */
 const state = (over: object) => ({ el: null, canElevate: true, loaded: true, locked: true, reload: () => undefined, ...over });
@@ -32,10 +34,31 @@ describe("words for the role that reads them", () => {
   });
   it("a support session that is over says who or what ended it", () => {
     const e = { id: "s1", company: { ref: "northwind", name: "Northwind Test" } }; expect(endedText({ ...e, why: "company" })).toMatch(/^Northwind Test ended this access\./); expect(endedText({ ...e, why: "time" })).toMatch(/ran out\./);
+    expect(endedText({ ...e, why: "inactive" })).toBe("Support access to Northwind Test ended because the company is suspended or closed.");
   });
   it("a record is named by its name, never by a technical id", () => {
     const id = "f0000000-0000-4000-8000-000000000001"; expect(recordNameOf(id, { param: id, name: "Northwind Test" })).toBe("Northwind Test");
     expect(recordNameOf(id, null)).toBeNull(); expect(recordNameOf(id, { param: "other", name: "Contoso Test" })).toBeNull(); expect(recordNameOf("plans", null)).toBe("plans"); expect(recordNameOf(null, null)).toBeNull();
+  });
+});
+
+describe("a request to keep the plan, for the super admin who decides it", () => {
+  it("says what accepting and declining do to the change that is pending", () => {
+    expect(planDecisionText(true, "Professional", "Professional", "Starter")).toEqual({ intro: "The company keeps Professional. Its pending change to Starter is cancelled.", done: "Accepted: the company keeps Professional" });
+    expect(planDecisionText(false, "Professional", "Professional", "Starter").intro).toBe("The change to Starter still applies from the company's next billing period. Its Company Admins and Billing admins see your reason.");
+    expect(planDecisionText(true, "Starter", "Professional", null)).toEqual({ intro: "Starter applies from the company's next billing period; nothing is charged pro rata.", done: "Accepted: it applies from the next invoice" });
+    expect(planDecisionText(false, "Starter", "Professional", null).intro).toBe("The company keeps its plan. Its Company Admins and Billing admins see your reason."); // no change waits
+    expect(planDecisionText(false, "Enterprise", "Professional", "Starter").intro).toMatch(/^The change to Starter still applies/); // another plan was asked for while one waits
+  });
+  it("a plan that is not on the price list any more is not offered", () => {
+    expect(firstPlan(["Professional", "Starter"], "Professional", "Starter")).toBe("Professional"); expect(firstPlan(["Professional", "Starter"], "Professional", null)).toBe("Starter");
+    expect(firstPlan(["Starter", "Enterprise"], "Professional", "Starter")).toBe("Enterprise"); expect(firstPlan(["Starter"], "Professional", "Starter")).toBe("");
+  });
+});
+
+describe("why a company under a legal hold cannot be closed", () => {
+  it("names the step that comes first for a suspended company, whose admins cannot sign in", () => {
+    expect(closeHoldWhy(false)).toBe("The company cannot be closed until its admins release the legal hold"); expect(closeHoldWhy(true)).toBe("Reactivate the company first: its admins sign in and release the legal hold");
   });
 });
 
