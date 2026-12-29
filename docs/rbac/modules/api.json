@@ -155,7 +155,7 @@
     "**Company Admin** defines a custom test on a target (it stays in Developers and never changes the status of a control; a control's own test is built in Controls & Tests, Build custom test) → an event pushed for that target sets Pass or Fail at once, and an admin may press Run. Nothing runs a custom test on a schedule (BP-018)."
   ],
   "sod": [
-    "Read/Write keys and every webhook are four-eyes (api.key, api.webhook): one approval by a Company Admin other than the requester, with a reason, within 24 hours; the approver never sees the secret.",
+    "Read/Write keys and every webhook are four-eyes (api.key, api.webhook): one approval by a Company Admin other than the requester, with a reason, within 24 hours; the approver never sees the secret. A webhook whose address is not https on port 443 is not approved: the request is rejected and the webhook added again.",
     "Only the requester can reveal the approved key or the webhook signing secret, once, within 60 minutes of approval.",
     "Read keys, revocation, pausing, deleting, custom tests and test events are single-admin and audited.",
     "A key acts as its creator: it stops working as soon as the creator is no longer an active Company Admin."

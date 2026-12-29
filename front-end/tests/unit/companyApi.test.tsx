@@ -39,6 +39,17 @@ describe("a webhook's address", () => {
   });
 });
 
+describe("approving a webhook", () => {
+  it("is refused while its address cannot be delivered to; the request can still be rejected", async () => {
+    const { c, jordan } = await start(); const casey = await c.member("Casey", "admin", "Morgan"); const me = { id: jordan.id, name: jordan.person, role: "admin", tenantId: c.id, ip: "" };
+    const { id } = await c.ok<{ id: string }>("POST", "ws/webhooks", { url: "https://hooks.example.com/grc", events: ["control.failed"] }, jordan);
+    await c.d.ws.tx(me, c.clock, async (t) => { const x = (await t.get<{ url: string }>("webhook", id))!; x.data.url = "https://hooks.example.com:8443/grc"; await t.update("webhook", id, x.data, x.version); });
+    const { hooks } = await c.ok<{ hooks: { id: string; approvalId: string }[] }>("GET", "ws/data/api", {}, casey); const path = `ws/four-eyes/${hooks[0].approvalId}`;
+    const r = await c.call("POST", `${path}/approve`, { reason: "Checked with the team" }, casey); expect([r.status, body<{ error: string }>(r).error]).toEqual([400, `${WEBHOOK_PORT} Reject this request, then add the webhook again.`]);
+    await c.ok("POST", `${path}/reject`, { reason: "Wrong port in the address" }, casey); expect(c.logged("webhook.approved")).toHaveLength(0);
+  });
+});
+
 describe("revoking a key", () => {
   it("is offered for an active key and for an approved one nobody opened yet, and says what happens", () => {
     expect(["Active", "Approved, not yet issued", "Pending approval", "Not approved", "Expired", "Revoked"].map((status) => keyRevocable({ status }))).toEqual([true, true, false, false, false, false]);

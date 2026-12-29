@@ -8,3 +8,5 @@ export function webhookUrlBlock(raw: unknown): string | null {
   if (!isSafeWebhookUrl(raw)) return "A valid https URL is required.";
   return new URL(String(raw).trim()).port ? WEBHOOK_PORT : null; // the parser drops the port of https itself, 443
 }
+/** A request whose address cannot be a webhook's is not approved: it could never deliver. */
+export const webhookApprovalBlock = (url: unknown): string | null => { const bad = webhookUrlBlock(url); return bad && `${bad} Reject this request, then add the webhook again.`; };

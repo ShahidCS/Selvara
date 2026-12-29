@@ -15,7 +15,7 @@ import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { eventResult, eventTooOld, ON_PUSH, SCHEDULE_REFUSED, TEST_SCHEDULES } from "@/lib/customTests";
 import { recordTitleBlock, riskUnrecorded } from "@/lib/rulesWs";
 import { logSafeUrl } from "@/lib/security";
-import { webhookUrlBlock } from "@/lib/webhookUrl";
+import { webhookApprovalBlock, webhookUrlBlock } from "@/lib/webhookUrl";
 import { policyBaseStatus } from "@/lib/policyStatus";
 import type { Req, Res } from "../core";
 import type { Deps } from "../types";
@@ -139,7 +139,7 @@ registerFourEyes("api.key", { mod: "api", apply: async (_d, t, ap, by) => {
 } });
 registerFourEyes("api.webhook", { mod: "api", apply: async (d, t, ap, by) => {
   const rec = (await t.get<Webhook>("webhook", String(ap.payload.id))) ?? missing("Webhook request"); const w = rec!.data;
-  if (w.approved) invalid("Already approved.");
+  if (w.approved) invalid("Already approved."); { const bad = webhookApprovalBlock(w.url); if (bad) invalid(bad); }
   w.approved = true; w.approvedAt = t.now; w.secret = seal(d.secret, `whsec_${randomBytes(32).toString("base64url")}`);
   await t.update("webhook", rec!.id, w, rec!.version);
   await t.audit("webhook.approved", `${logSafeUrl(w.url)} (approved by ${by}; requested by ${ap.requestedByName})`, "System");

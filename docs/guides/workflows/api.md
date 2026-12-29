@@ -150,7 +150,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 
 ## 6. Approval and segregation of duties
 
-- Read/Write keys and every webhook are four-eyes (api.key, api.webhook): one approval by a Company Admin other than the requester, with a reason, within 24 hours; the approver never sees the secret.
+- Read/Write keys and every webhook are four-eyes (api.key, api.webhook): one approval by a Company Admin other than the requester, with a reason, within 24 hours; the approver never sees the secret. A webhook whose address is not https on port 443 is not approved: the request is rejected and the webhook added again.
 - Only the requester can reveal the approved key or the webhook signing secret, once, within 60 minutes of approval.
 - Read keys, revocation, pausing, deleting, custom tests and test events are single-admin and audited.
 - A key acts as its creator: it stops working as soon as the creator is no longer an active Company Admin.
