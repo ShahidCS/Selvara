@@ -117,7 +117,7 @@ stateDiagram-v2
 
 1. **Company Admin** asks to turn AI on → **another Company Admin** approves → AI is on and the AI Assistant is registered in the AI register.
 2. **Company Admin** asks a question and chooses records → the server reads its own copy of each record without people fields → the PII blocker checks the question, history and every field → blocked and explained (audited without the value) or sent (masked if the company chose so) → Claude drafts an answer → the audit log records who asked, which records, the model and token counts.
-3. **Company Admin** creates an agent → it waits Paused for **another Company Admin or an Owner** to enable it → an admin runs it (needs the workspace-read MCP grant) → at Suggests only, **a Company Admin or Owner other than the runner** approves or rejects the drafted note → approved notes are sent as in-app notices to the records' owners (needs the notices MCP grant).
+3. **Company Admin** creates an agent → it waits Paused for **another Company Admin or an Owner** to enable it → an admin runs it (needs the workspace-read MCP grant) → at Suggests only, **a Company Admin or Owner other than the runner** approves or rejects the drafted note → approved notes are sent whole (up to 1,200 characters), word for word as the approver read them, as in-app notices to the records' owners (needs the notices MCP grant).
 4. **Company Admin** asks to raise an agent to Acts (logged) after its track record → one other Company Admin or Owner (two for a service account), not the requester or the creator, reads the reason given and approves → it acts on its own for 90 days unless lowered, rejected or not recertified.
 
 ## 5. Permissions

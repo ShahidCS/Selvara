@@ -104,6 +104,8 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | An emergency policy change is in force without an approval (rejected, or not approved in time) | the company admins, until one of them decides (again when the normal approval they started goes back to draft or no longer has the text in force); the policy owner, while the draft of that approval waits to be submitted | a My Work task that opens the policy |
 | A person asks to join the company | the active Company Admins, until one of them decides | a My Work task (and a notice) |
 | A request the person made is decided, or ran out | the person who asked, once, in the module that holds the request | in-app |
+| A test Pass waits for sign-off | listed as a decision for everyone who may sign it off | My Work task |
+| An open item of an engagement's request list (PBC) names the person | listed as a task until it is received | My Work task |
 
 ## 9. Audit log events
 

@@ -64,8 +64,11 @@ stateDiagram-v2
     state "Connected" as s2
     state "Disconnected" as s3
     state "Setting up (verified)" as s4
+    state "Pending approval with no open request (shown as Not approved)" as s5
+    state "the same, verified again" as s6
     [*] --> s0 : Start a connection (a Company Admin (provider configured by the platform, limit…)
-    s0 --> s4 : Provider sign-in that binds the organisation (GitHub, Entra… (a Company Admin, with the connection's one-time state)
+    s0 --> s4 : Provider sign-in that binds the organisation (GitHub, Entra… (a Company Admin, with the connection's one-time state, it c…)
+    s5 --> s6 : Provider sign-in again, after the request was rejected, exp… (a Company Admin, never while a request is open)
     s0 --> s1 : Test and request approval (a Company Admin (the test must pass))
     s1 --> s1 : Test and request approval (a Company Admin (the test must pass))
     s1 --> s2 : Approve (integration.connect) (a Company Admin other than the requester)
@@ -77,7 +80,8 @@ stateDiagram-v2
 | From | To | Action | Who can do it |
 |---|---|---|---|
 | (none) | Setting up | Start a connection | a Company Admin (provider configured by the platform; limits apply) |
-| Setting up | Setting up (verified) | Provider sign-in that binds the organisation (GitHub, Entra ID, Google) | a Company Admin, with the connection's one-time state |
+| Setting up | Setting up (verified) | Provider sign-in that binds the organisation (GitHub, Entra ID, Google) | a Company Admin, with the connection's one-time state; it counts for an hour |
+| Pending approval with no open request (shown as Not approved) | the same, verified again | Provider sign-in again, after the request was rejected, expired or withdrawn | a Company Admin; never while a request is open |
 | Setting up or Pending approval | Pending approval | Test and request approval | a Company Admin (the test must pass) |
 | Pending approval | Connected | Approve (integration.connect) | a Company Admin other than the requester |
 | Setting up, Pending approval or Connected | Disconnected | Disconnect (reason of 10+ characters) | any Company Admin |
@@ -104,7 +108,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | Assign / reassign | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Submit for review | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Created automatically when the connection test passes; one open request per connection; the provider organisation must not be bound to another company. |
 | Approve | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Not the requester; one vote; reason of 10+ characters; within 24 hours; the binding is checked again when applied. |
-| Reject / return | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Same people rules as approving; reason of 10+ characters; the connection then shows Not approved and can be tested and requested again. |
+| Reject / return | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Same people rules as approving; reason of 10+ characters; the connection then shows Not approved and can be tested and requested again (GitHub, Entra ID, Google: after signing in at the provider again when the earlier sign-in is more than an hour old). |
 | Comment | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Upload attachment | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Download / export | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Export in the table toolbar (phase 3c-1): built by the server from the module's list, a fresh code from an authenticator app or a passkey first (the company's step-up setting; on by default), audited data.exported. Connections: id, connector, type, connection, status, health, connected, last sync, requested by and approved by (names). Never the configuration, the public key, the external id or the matched accounts. |

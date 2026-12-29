@@ -111,7 +111,7 @@ stateDiagram-v2
 
 1. **Company Admin or Owner** adopts controls from the library (up to 200 at once, one owner) or creates a custom control → status Needs evidence → audited
 2. **Company Admin or Owner** maps the control to framework requirements → readiness counts it
-3. **Company Admin or Owner** builds a manual test linked to a control; **Risk Analyst, Admin or Owner** who does not own a control the test covers records its result with a note → the control's status follows its tests → `control.failed` webhook on Fail
+3. **Company Admin or Owner** builds a manual test linked to a control; **Risk Analyst, Admin or Owner** who does not own a control the test covers records its result with a note → the control's status follows its tests → `control.failed` webhook on Fail; no issue is opened by itself: the page of a failing control lists the open issues linked to it, or says that there is none, and offers a new one
 4. For a control without tests, **its owner** (admin or owner role) changes the status with a reason and records an attestation statement
 5. **Company Admin or Owner** requests an exception (reason, compensating control, expiry up to 12 months) → **a different admin or owner**, neither the requester nor the control owner, approves or rejects with a reason within 14 days
 6. **Risk Analyst, Admin or Owner** asks the owner for evidence → in-app notice to the owner (nothing else is tracked)
@@ -174,11 +174,15 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | Trigger | Who receives it | Channel |
 |---|---|---|
 | Evidence requested on a control | the control owner | in-app |
-| Control set to Fail manually, or a manual test result recorded as Fail | the company's webhook subscribers (control.failed) | webhook (company-configured) |
+| Control set to Fail manually, a test result recorded as Fail (by a person or a sync), or a control moved to Fail by a check already failing when it was linked | the company's webhook subscribers (control.failed), once for each failure | webhook (company-configured) |
 | Exception approved, rejected or expired undecided | the person who asked for it, with the reason of a rejection (also shown on the control page, never to an external auditor); a request that nobody could decide is refused when it is made | in-app |
 | A control starts to fail (BP-014) | the control owner, one notice for the controls that changed together; the company admins instead while the owner is not an active member. Not the person who acted (except after an integration sync, or when they are the only active admin to tell), and not again while it stays Fail | in-app |
 | A control changes owner, is archived or is restored | the old and the new owner (change of owner); the owner (archived, restored); never the person who acted | in-app |
 | A Pass fell to Needs evidence because its last check went | the control's owner (one notice for all their controls; the company admins when the owner is suspended or gone), unless they made the change | in-app |
+| A control leaves Pass because accepted evidence stopped counting (it expired, was changed or was deleted) | the control's owner, in one notice that names every control of theirs that left Pass together (the company admins when the owner is not an active member), unless they made the change. The evidence's collector and reviewer are told of the expiry as well | in-app |
+| A test Pass is recorded that needs sign-off | everyone who may sign it off: active Company Admins, Process Owners and Risk Analysts who did not record it and own no control it covers; it is also a decision in their My Work | in-app |
+| A Pass waits for sign-off (on the test's due and overdue days, and once a week) | the same people, in one notice for all that wait for them; the company admins when nobody who may sign it off is active. It never lapses | in-app, scheduler job 1 |
+| A waiting Pass is confirmed or returned | the person who recorded it | in-app |
 
 ## 9. Audit log events
 
@@ -197,6 +201,7 @@ Every entry is written to the company's (or, in the Admin Console, the platform'
 | test.created / test.run / test.result.recorded / test.deactivated / tests.synced | Test lifecycle | actor (System for a stale automated test), time, target (test id/name, result and note for a result), IP &lt;IP&gt;; test.run names the result and when it was recorded (GAP-006) |
 | controls.soa.exported / controls.matrix.exported / control.workpaper.exported | A document is generated, with its rows and data areas (controls.soa.exported is the Control list; the action keeps its earlier name) | actor, time, target computed by the server (control count or control id), IP &lt;IP&gt; |
 | control.archived / control.restore.requested / control.restored / control.deleted (+ approval.control.restore.*) | Archive, restore and delete (BP-015) | actor, time, target with the control id, reason, what was linked when it was archived, requester and approver, IP &lt;IP&gt; |
+| test.signoff.reminded | a Pass still waits for sign-off (once a week) | System, the test, when the Pass was recorded and by whom |
 
 ## 10. Edge cases
 

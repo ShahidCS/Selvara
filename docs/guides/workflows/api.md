@@ -167,7 +167,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | Key or webhook approved | the requesting admin | in-app (open it within 60 minutes) |
 | Key or webhook request rejected | the requesting admin | in-app |
 | The admin who created a key stops being an active Company Admin | the remaining Company Admins (which keys were revoked) | in-app |
-| A company event occurs (control failed, audit completed, risk updated, evidence updated, policy published, access revoked, issue created) | approved, active webhook endpoints subscribed to it | webhook (HTTPS POST signed with HMAC-SHA256; event, action and record ids only) |
+| A company event occurs (control failed, audit completed, risk updated, evidence updated, policy published, access revoked, issue created) | approved, active webhook endpoints subscribed to it | webhook (HTTPS POST signed with HMAC-SHA256; event, action and record ids only, never a name). One delivery per event and record. The first id is the record the event is about: the test or the control that failed (a failed test is followed by the controls it covers; an integration's check has its whole id, for example AT-1-okta-mfa), the engagement, the risk, the evidence, the policy, the access grant or the issue |
 | A webhook delivery fails | nobody | none (audited as webhook.delivery_failed, shown in the event stream) |
 
 ## 9. Audit log events

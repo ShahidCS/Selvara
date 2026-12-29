@@ -279,16 +279,17 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | Auditor access granted | the named auditor | in-app |
 | Auditor assigned to the engagement (owner decision 2026-12-06, item 8) | that auditor (with the lead's name and the end date) | in-app |
 | Assigned auditor removed | that auditor (that it ended, not why) | in-app |
-| Auditor access expired (System) | the lead and every assigned auditor | in-app |
+| Auditor access expired (System) | the lead and every assigned auditor; the person who gave access (the company admins when that person may not open Audits any more), from the daily job | in-app |
 | Engagement completed while access was live | the lead and every assigned auditor | in-app |
 | Auditor access revoked | the lead and every assigned auditor (that it ended, not why) | in-app |
 | Record shared or unshared while access is live | the lead and every assigned auditor | in-app |
-| PBC request added with a member as owner (not the actor) | that member | in-app |
+| PBC request added with a member as owner (not the actor) | that member: what to send, and to whom (the person who asked records it as received). It stays a task in their My Work until it is received | in-app |
 | Information request raised; finding drafted | the engagement's creator only (createdById) | in-app |
 | Information request answered | the auditor who raised it, while their access to the engagement is live | in-app |
 | Finding accepted into an issue, or declined | the drafting auditor, while their access to the engagement is live | in-app |
 | Audit log period shared, replaced or no longer shared | the engagement's lead and assigned auditors, while their access is live | in-app |
 | Exception recorded on a control test | the engagement's creator | in-app |
+| Auditor access ends within 7 days (once per end date) | the lead, every assigned auditor and the person who gave access (or the company admins) | in-app, scheduler job 18 |
 
 ## 9. Audit log events
 
@@ -343,7 +344,7 @@ Confirmed: no for engagement data and shared records. An engagement they are not
 
 **How is evidence requested?**
 
-Two channels. (1) PBC requests: management (Admin/Owner) adds text requests with an owner and cycles their status Requested → Outstanding → Received; the owner gets an in-app notice. (2) Information requests: any External Auditor assigned to the engagement (the lead or another) raises them while access is live; management responds (5+ characters); the lead auditor closes any request, management can close only answered ones. Neither carries files: the auditor sees evidence only when management shares the Evidence item. (3) Evidence requests (WS4): an assigned auditor, or management, may ask a named person for evidence of a shared control, a requirement of the engagement's framework or (phase 4c follow-up) the engagement itself ("Q3 board minutes"); what is submitted for an engagement-level request is shared with the engagement once an internal reviewer accepts it (BP-013). An auditor's request that repeats an open one joins it as a co-requester.
+Two channels. (1) PBC requests: management (Admin/Owner) adds text requests with an owner and cycles their status Requested → Outstanding → Received; the owner gets an in-app notice that says what to send and to whom, and a task in My Work until the item is Received (owner decision of 2026-12-29). (2) Information requests: any External Auditor assigned to the engagement (the lead or another) raises them while access is live; management responds (5+ characters); the lead auditor closes any request, management can close only answered ones. Neither carries files: the auditor sees evidence only when management shares the Evidence item. (3) Evidence requests (WS4): an assigned auditor, or management, may ask a named person for evidence of a shared control, a requirement of the engagement's framework or (phase 4c follow-up) the engagement itself ("Q3 board minutes"); what is submitted for an engagement-level request is shared with the engagement once an internal reviewer accepts it (BP-013). An auditor's request that repeats an open one joins it as a co-requester.
 
 **Who drafts findings and who confirms them?**
 

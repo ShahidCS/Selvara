@@ -1301,13 +1301,13 @@
           "what": "sign off or return"
         },
         {
-          "file": "front-end/src/server/ws/assurance.ts",
-          "find": "if (p.byId === c.actor.id) refuse(TEST_SIGNOFF_SELF);",
+          "file": "front-end/src/lib/rulesWs.ts",
+          "find": "runTestsBlock(role) ?? (isTester ? TEST_SIGNOFF_SELF",
           "what": "not the tester"
         },
         {
-          "file": "front-end/src/server/ws/assurance.ts",
-          "find": "if (owned.length) refuse(`Segregation of duties: you own ${owned.join(\", \")}, which this test covers, so someone else signs its result off.`);",
+          "file": "front-end/src/lib/rulesWs.ts",
+          "find": ": owned.length ? `Segregation of duties: you own ${owned.join(\", \")}, which this test covers, so someone else signs its result off.` : null);",
           "what": "not the owner of a covered control"
         }
       ],

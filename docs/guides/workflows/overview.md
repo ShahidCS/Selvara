@@ -100,7 +100,7 @@ Company Admin and Owner: full posture (all six source modules are theirs). Risk 
 
 **Who can export the board pack?**
 
-Company Admin, Owner, Risk Analyst and Member, from the page. The server refuses anyone else, including an External Auditor, whose Overview holds no company figures and offers no pack (GAP-001). Risks above appetite, open issues and audits in progress are named only where the person's role opens the module and the company lets it export that module (Team & Rules › Export permissions); otherwise the pack gives the total and says why. With the default permission a Risk Analyst's and a Member's pack holds totals only.
+Company Admin, Owner, Risk Analyst and Member, from the page. The server refuses anyone else, including an External Auditor, whose Overview holds no company figures and offers no pack (GAP-001). Risks above appetite, open issues and audits in progress are named only where the person's role opens the module and the company lets it export that module (Team & Rules › Export permissions); otherwise the pack gives the total and says why. With the default permission a Risk Analyst's and a Member's pack holds totals only. Compliance, on the page, in Reports and in the pack, is one figure (lib/metrics.ts weightedCompliance): the readiness of the frameworks in scope, snoozed ones included, weighted by their number of requirements; one that nobody has assessed yet is left out and shown as Not assessed (owner decision of 2026-12-29). Open issues are counted once for every place (openIssues), by severity too, and the pack lists every open Critical issue and says how many of the total a list shows.
 
 ## In the demonstration build
 
