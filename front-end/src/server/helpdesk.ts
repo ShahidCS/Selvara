@@ -4,6 +4,7 @@
    entry (the company's log for the asker's steps, the platform's log for staff steps); the asker is told in the app, and by email when email
    is set up. The database enforces who may read and write (0011); MemoryHelpDesk is the stand-in for the server tests. */
 import { randomUUID } from "node:crypto";
+import { INBOX_PAGE, inboxOrder, inboxPages, REPLY_UNSEEN, SEEN_MISSING, unseenReply } from "@/lib/helpRules";
 import type { Ctx, Req, Res } from "./core";
 import type { Db, Tx } from "./db";
 import { auditArgs, auditSql } from "./directory";
@@ -12,7 +13,7 @@ import { guardStandIn } from "./connGuard";
 import type { AuditRow, Deps, Profile, Store } from "./types";
 
 export type QStatus = "Open" | "Answered" | "Closed";
-export interface HelpMsg { at: number; by: string; staff: boolean; text: string }
+export interface HelpMsg { at: number; by: string; /** Who wrote it: for the server only (`view`). */ byId?: string; staff: boolean; text: string }
 export interface HelpQ { id: string; ref: string; tenantId: string; company: string; askerId: string; asker: string; topic: string; subject: string; status: QStatus; createdAt: number; updatedAt: number; messages: HelpMsg[] }
 export const HELP_TOPICS = ["getting-started", "controls-evidence", "risk", "vendors", "audits", "ai", "account-security", "billing", "other"] as const;
 export const SUBJECT_MIN = 5, SUBJECT_MAX = 160, BODY_MAX = 4000, OPEN_MAX = 10;
@@ -27,25 +28,27 @@ export interface HelpDesk {
   /** The asker closes their own question. Null when it is not theirs or is already closed. */
   closeMine(tenantId: string, userId: string, id: string, at: number, entry: (ref: string) => AuditRow): Promise<HelpQ | null>;
   /* platform staff */
-  inbox(userId: string): Promise<HelpQ[]>;
-  /** Staff answer (the question becomes Answered). Null when not found. */
-  answer(userId: string, staffName: string, id: string, text: string, at: number, entry: (ref: string) => AuditRow): Promise<HelpQ | null>;
-  /** Staff close or reopen a question. Null when not found or already in that status. */
-  setStatus(userId: string, id: string, status: "Open" | "Closed", at: number, entry: (ref: string) => AuditRow): Promise<HelpQ | null>;
+  /** Every open question, the longest waiting first, then `pages` pages of the others, newest first (lib/helpRules.ts). `more`: older ones exist. */
+  inbox(userId: string, pages: number): Promise<{ questions: HelpQ[]; more: boolean }>;
+  /** Staff answer (the question becomes Answered). Null when not found; "unseen" when the asker wrote after `seen`. */
+  answer(userId: string, staffName: string, id: string, text: string, seen: number, at: number, entry: (ref: string) => AuditRow): Promise<HelpQ | "unseen" | null>;
+  /** Staff close or reopen a question. Null when not found or already in that status; "unseen" when they close it and the asker wrote after `seen`. */
+  setStatus(userId: string, id: string, status: "Open" | "Closed", seen: number, at: number, entry: (ref: string) => AuditRow): Promise<HelpQ | "unseen" | null>;
 }
 
 const n = (v: unknown) => Number(v);
 const qRow = (r: Record<string, unknown>, msgs: HelpMsg[]): HelpQ => ({ id: String(r.id), ref: refOf(String(r.id)), tenantId: String(r.tenant_id), company: String(r.company_name), askerId: String(r.asker_id),
   asker: String(r.asker_name), topic: String(r.topic), subject: String(r.subject), status: r.status as QStatus, createdAt: n(r.created_ms), updatedAt: n(r.updated_ms), messages: msgs });
-const mRow = (r: Record<string, unknown>): HelpMsg => ({ at: n(r.at_ms), by: String(r.author_name), staff: !!r.staff, text: String(r.body) });
+const mRow = (r: Record<string, unknown>): HelpMsg => ({ at: n(r.at_ms), by: String(r.author_name), byId: String(r.author_id ?? ""), staff: !!r.staff, text: String(r.body) });
 
 export class PgHelpDesk implements HelpDesk {
   constructor(private db: Db) {}
   private co<T>(tenantId: string, userId: string, work: (q: Tx) => Promise<T>) { return this.db.tx<T>({ tenantId, userId }, work); }
   private plat<T>(userId: string, work: (q: Tx) => Promise<T>) { return this.db.tx<T>({ tenantId: null, userId, platform: true }, work); }
   /** Questions with their messages; row level security decides which questions are visible. */
-  private async load(q: Tx, where: string, args: unknown[]): Promise<HelpQ[]> {
-    const qs = await q.query(`select * from support_questions ${where} order by updated_ms desc limit 200`, args);
+  private async load(q: Tx, where: string, args: unknown[], limit = INBOX_PAGE): Promise<HelpQ[]> {
+    // the open ones never give way to closed ones: the person's list counts them (OPEN_MAX)
+    const qs = await q.query(`select * from (select * from support_questions ${where} order by (status = 'Closed'), updated_ms desc limit ${limit}) x order by updated_ms desc`, args);
     if (!qs.length) return [];
     const ms = await q.query("select * from support_messages where question_id = any($1::uuid[]) order by at_ms, id", [qs.map((x) => x.id)]);
     return qs.map((x) => qRow(x, ms.filter((m) => m.question_id === x.id).map(mRow)));
@@ -78,9 +81,20 @@ export class PgHelpDesk implements HelpDesk {
       return (await this.load(q, "where id = $1", [id]))[0];
     });
   }
-  async inbox(userId: string) { return this.plat(userId, (q) => this.load(q, "", [])); }
-  async answer(userId: string, staffName: string, id: string, text: string, at: number, entry: (ref: string) => AuditRow) {
+  async inbox(userId: string, pages: number) {
     return this.plat(userId, async (q) => {
+      const open = await this.load(q, "where status = 'Open'", [], 100_000);
+      return inboxOrder([...open, ...await this.load(q, "where status <> 'Open'", [], INBOX_PAGE * pages + 1)], pages);
+    });
+  }
+  /** Whether the asker wrote after `seen`. The question's row is locked first: a follow-up locks it too, so none slips in before the change. */
+  private async unseen(q: Tx, id: string, seen: number) {
+    await q.query("select 1 from support_questions where id = $1 for update", [id]);
+    return (await q.query("select 1 from support_messages where question_id = $1 and not staff and at_ms > $2 limit 1", [id, seen])).length > 0;
+  }
+  async answer(userId: string, staffName: string, id: string, text: string, seen: number, at: number, entry: (ref: string) => AuditRow) {
+    return this.plat(userId, async (q) => {
+      if (await this.unseen(q, id, seen)) return "unseen" as const;
       const u = await q.query("update support_questions set status = 'Answered', updated_ms = greatest(updated_ms, $2) where id = $1 returning id", [id, at]);
       if (!u.length) return null;
       await q.query("insert into support_messages (question_id, author_id, author_name, staff, body, at_ms) values ($1, $2, $3, true, $4, $5)", [id, userId, staffName, text, at]);
@@ -88,8 +102,9 @@ export class PgHelpDesk implements HelpDesk {
       return (await this.load(q, "where id = $1", [id]))[0];
     });
   }
-  async setStatus(userId: string, id: string, status: "Open" | "Closed", at: number, entry: (ref: string) => AuditRow) {
+  async setStatus(userId: string, id: string, status: "Open" | "Closed", seen: number, at: number, entry: (ref: string) => AuditRow) {
     return this.plat(userId, async (q) => {
+      if (status === "Closed" && await this.unseen(q, id, seen) && (await q.query("select 1 from support_questions where id = $1 and status <> 'Closed'", [id])).length) return "unseen" as const;
       const u = await q.query("update support_questions set status = $2, updated_ms = greatest(updated_ms, $3) where id = $1 and status <> $2 returning id", [id, status, at]);
       if (!u.length) return null;
       await q.query(auditSql, auditArgs(entry(refOf(id))));
@@ -105,27 +120,29 @@ export class MemoryHelpDesk implements HelpDesk {
   private copy = (x: HelpQ): HelpQ => ({ ...x, messages: x.messages.map((m) => ({ ...m })) });
   async ask(tenantId: string, userId: string, a: { company: string; asker: string; topic: string; subject: string; body: string }, at: number, entry: (ref: string) => AuditRow) {
     const id = randomUUID();
-    const x: HelpQ = { id, ref: refOf(id), tenantId, company: a.company, askerId: userId, asker: a.asker, topic: a.topic, subject: a.subject, status: "Open", createdAt: at, updatedAt: at, messages: [{ at, by: a.asker, staff: false, text: a.body }] };
+    const x: HelpQ = { id, ref: refOf(id), tenantId, company: a.company, askerId: userId, asker: a.asker, topic: a.topic, subject: a.subject, status: "Open", createdAt: at, updatedAt: at, messages: [{ at, by: a.asker, byId: userId, staff: false, text: a.body }] };
     this.list.unshift(x); await this.store.audit(entry(x.ref)); return this.copy(x);
   }
   async mine(tenantId: string, userId: string) { return this.list.filter((x) => x.tenantId === tenantId && x.askerId === userId).map(this.copy); }
   async followUp(tenantId: string, userId: string, asker: string, id: string, text: string, at: number, entry: (ref: string) => AuditRow) {
     const x = this.list.find((q) => q.id === id && q.tenantId === tenantId && q.askerId === userId && q.status !== "Closed"); if (!x) return null;
-    x.status = "Open"; x.updatedAt = Math.max(x.updatedAt, at); x.messages.push({ at, by: asker, staff: false, text });
+    x.status = "Open"; x.updatedAt = Math.max(x.updatedAt, at); x.messages.push({ at, by: asker, byId: userId, staff: false, text });
     await this.store.audit(entry(x.ref)); return this.copy(x);
   }
   async closeMine(tenantId: string, userId: string, id: string, at: number, entry: (ref: string) => AuditRow) {
     const x = this.list.find((q) => q.id === id && q.tenantId === tenantId && q.askerId === userId && q.status !== "Closed"); if (!x) return null;
     x.status = "Closed"; x.updatedAt = Math.max(x.updatedAt, at); await this.store.audit(entry(x.ref)); return this.copy(x);
   }
-  async inbox() { return [...this.list].sort((a, b) => b.updatedAt - a.updatedAt).map(this.copy); }
-  async answer(_userId: string, staffName: string, id: string, text: string, at: number, entry: (ref: string) => AuditRow) {
+  async inbox(_userId: string, pages: number) { const { questions, more } = inboxOrder(this.list, pages); return { questions: questions.map(this.copy), more }; }
+  async answer(userId: string, staffName: string, id: string, text: string, seen: number, at: number, entry: (ref: string) => AuditRow) {
     const x = this.list.find((q) => q.id === id); if (!x) return null;
-    x.status = "Answered"; x.updatedAt = Math.max(x.updatedAt, at); x.messages.push({ at, by: staffName, staff: true, text });
+    if (unseenReply(x.messages, seen)) return "unseen" as const;
+    x.status = "Answered"; x.updatedAt = Math.max(x.updatedAt, at); x.messages.push({ at, by: staffName, byId: userId, staff: true, text });
     await this.store.audit(entry(x.ref)); return this.copy(x);
   }
-  async setStatus(_userId: string, id: string, status: "Open" | "Closed", at: number, entry: (ref: string) => AuditRow) {
+  async setStatus(_userId: string, id: string, status: "Open" | "Closed", seen: number, at: number, entry: (ref: string) => AuditRow) {
     const x = this.list.find((q) => q.id === id && q.status !== status); if (!x) return null;
+    if (status === "Closed" && unseenReply(x.messages, seen)) return "unseen" as const;
     x.status = status; x.updatedAt = Math.max(x.updatedAt, at); await this.store.audit(entry(x.ref)); return this.copy(x);
   }
 }
@@ -136,7 +153,7 @@ type Handler = (d: Deps, r: Req, c: Ctx) => Promise<Res>;
 export interface HelpHelpers {
   signed: (h: Handler) => H;
   entry: (d: Deps, r: Req, p: Profile, a: Ctx["a"], action: string, target: string) => AuditRow;
-  notify: (d: Deps, userId: string, text: string) => Promise<void>;
+  notify: (d: Deps, userId: string, text: string, link?: string) => Promise<void>;
 }
 const ok = (body?: unknown): Res => ({ status: body === undefined ? 204 : 200, body });
 const err = (status: number, error: string): Res => ({ status, body: { error } });
@@ -144,8 +161,10 @@ const clean = (v: unknown, max: number) => String(v ?? "").replace(/\u0000/g, ""
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** Where staff are told about a new question by email, when set (optional). */
 const inboxAddress = () => String(process.env.SUPPORT_INBOX_EMAIL ?? "").trim();
-/** The asker's view: their own questions; the staff view: every question, with the company. */
-const view = (x: HelpQ, staff: boolean) => (staff ? x : { ...x, tenantId: undefined, askerId: undefined });
+/** The asker's view: their own questions; the staff view: every question, with the company. Neither carries the id of who wrote a message. */
+const view = (x: HelpQ, staff: boolean) => ({ ...x, messages: x.messages.map(({ byId: _id, ...m }) => (void _id, m)), ...(staff ? {} : { tenantId: undefined, askerId: undefined }) });
+/** The support inbox in the Admin Console (features/customers/ApiCustomers.tsx). */
+const INBOX = "/admin/customers/questions";
 
 export function helpRoutes(h: HelpHelpers): Record<string, H> {
   const off = err(503, "The Help centre's questions are not set up on this deployment.");
@@ -166,14 +185,20 @@ export function helpRoutes(h: HelpHelpers): Record<string, H> {
     const x = await d.help!.ask(c.a.company!.id, c.p.id, { company: c.a.company!.name, asker: c.p.person, topic, subject, body }, at,
       (ref) => h.entry(d, r, c.p, c.a, "help.question.asked", `${ref}: ${subject}`));
     const to = inboxAddress();
-    if (to) await sendMail(d, to, { t: "help-question", ref: x.ref, company: c.a.company!.name, subject, link: link(d, "/admin/customers?view=questions") }, { tenantId: null, actor: "Selvara", ip: r.ip });
+    if (to) await sendMail(d, to, { t: "help-question", ref: x.ref, company: c.a.company!.name, subject, link: link(d, INBOX) }, { tenantId: null, actor: "Selvara", ip: r.ip });
     return ok({ question: view(x, false) });
   });
   const follow = member(async (d, r, c) => {
     const id = String(r.path[2] ?? ""); if (!UUID_RE.test(id)) return err(404, "Question not found.");
     const text = clean(r.body.text, BODY_MAX + 1); if (!text) return err(400, "Write your message."); if (text.length > BODY_MAX) return err(400, `Keep it under ${BODY_MAX} characters.`);
     const x = await d.help!.followUp(c.a.company!.id, c.p.id, c.p.person, id, text, d.now(), (ref) => h.entry(d, r, c.p, c.a, "help.question.followed_up", ref));
-    return x ? ok({ question: view(x, false) }) : err(409, "This question is closed or is not yours. Ask a new one.");
+    if (!x) return err(409, "This question is closed or is not yours. Ask a new one.");
+    // the support inbox hears of a reply as of a new question, and so does the staff member who answered last, while they are platform staff
+    const last = [...x.messages].reverse().find((m) => m.staff)?.byId;
+    if (last && await d.dir.platformRole(last)) await h.notify(d, last, `${c.a.company!.name} replied on support question ${x.ref}. Read the reply and answer it.`, INBOX);
+    const to = inboxAddress();
+    if (to) await sendMail(d, to, { t: "help-reply", ref: x.ref, company: c.a.company!.name, subject: x.subject, link: link(d, INBOX) }, { tenantId: null, actor: "Selvara", ip: r.ip });
+    return ok({ question: view(x, false) });
   });
   const closeMine = member(async (d, r, c) => {
     const id = String(r.path[2] ?? ""); if (!UUID_RE.test(id)) return err(404, "Question not found.");
@@ -181,23 +206,28 @@ export function helpRoutes(h: HelpHelpers): Record<string, H> {
     return x ? ok({ question: view(x, false) }) : err(409, "This question is already closed or is not yours.");
   });
 
-  const inbox = staff(async (d, _r, c) => ok({ questions: await d.help!.inbox(c.p.id), mail: !!inboxAddress() }));
+  const inbox = staff(async (d, r, c) => { const x = await d.help!.inbox(c.p.id, inboxPages(r.query?.pages?.[0])); return ok({ questions: x.questions.map((q) => view(q, true)), more: x.more, mail: !!inboxAddress() }); });
+  /** When the question last changed on the staff member's screen (`updatedAt`): they answer and close only what they have read. */
+  const seenOf = (r: Req) => (typeof r.body.seen === "number" && Number.isFinite(r.body.seen) ? r.body.seen : null);
   const answer = staff(async (d, r, c) => {
     const id = String(r.path[2] ?? ""); if (!UUID_RE.test(id)) return err(404, "Question not found.");
     const text = clean(r.body.text, BODY_MAX + 1); if (!text) return err(400, "Write the answer."); if (text.length > BODY_MAX) return err(400, `Keep it under ${BODY_MAX} characters.`);
-    const x = await d.help!.answer(c.p.id, c.p.person, id, text, d.now(), (ref) => h.entry(d, r, c.p, c.a, "platform.help.answered", ref));
-    if (!x) return err(404, "Question not found.");
+    const seen = seenOf(r); if (seen === null) return err(400, SEEN_MISSING);
+    const x = await d.help!.answer(c.p.id, c.p.person, id, text, seen, d.now(), (ref) => h.entry(d, r, c.p, c.a, "platform.help.answered", ref));
+    if (!x) return err(404, "Question not found."); if (x === "unseen") return err(409, REPLY_UNSEEN);
     // the asker is told in the app, and by email when email is set up (the answer itself stays in Selvara)
     await h.notify(d, x.askerId, `Selvara support answered your question ${x.ref}: ${x.subject.slice(0, 80)}`);
     const p = await d.store.profileById(x.askerId);
     if (p?.email) await sendMail(d, p.email, { t: "help-answered", ref: x.ref, subject: x.subject, link: link(d, `/help/questions?q=${x.id}`) }, { tenantId: x.tenantId, actor: "Selvara support", ip: r.ip });
-    return ok({ question: x });
+    return ok({ question: view(x, true) });
   });
   const setStatus = staff(async (d, r, c) => {
     const id = String(r.path[2] ?? ""); if (!UUID_RE.test(id)) return err(404, "Question not found.");
     const to = r.path[3] === "close" ? "Closed" : "Open";
-    const x = await d.help!.setStatus(c.p.id, id, to, d.now(), (ref) => h.entry(d, r, c.p, c.a, to === "Closed" ? "platform.help.closed" : "platform.help.reopened", ref));
-    return x ? ok({ question: x }) : err(409, `This question is already ${to.toLowerCase()}.`);
+    const seen = to === "Open" ? 0 : seenOf(r); if (seen === null) return err(400, SEEN_MISSING);
+    const x = await d.help!.setStatus(c.p.id, id, to, seen, d.now(), (ref) => h.entry(d, r, c.p, c.a, to === "Closed" ? "platform.help.closed" : "platform.help.reopened", ref));
+    if (x === "unseen") return err(409, REPLY_UNSEEN);
+    return x ? ok({ question: view(x, true) }) : err(409, `This question is already ${to.toLowerCase()}.`);
   });
 
   return {

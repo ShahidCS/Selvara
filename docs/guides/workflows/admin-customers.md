@@ -163,6 +163,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 - A request is refused when no second active super admin exists. Platform staff can never be a company admin (checked on request and in the database).
 - Support sessions are not elevations for changes: read-only, customer-granted, logged in the customer's own log; one live elevation or session per person.
 - Help inbox answers and status changes need no elevation and no second person (read-mostly support work).
+- Staff answer or close a help question only after reading the asker's last message: the request carries when the question last changed on their screen, and the server refuses it (409) when the asker has written since. The inbox always holds every open question, the longest waiting first; older answered and closed ones are loaded with Show older.
 
 ## 7. Delete and retention
 
@@ -179,6 +180,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | Company suspended or reactivated | nobody directly; the company's own audit log records tenant.suspended / tenant.reactivated | none |
 | Support session started, viewed, ended | the company (entries in its own audit log, listed in Team & Rules, Support access; an end by a revoke or by its time is recorded with that cause, by System) | in-app (audit log) |
 | Help question asked | the support inbox address, when SUPPORT_INBOX_EMAIL is set (reference, subject, link only) | email |
+| The asker of a help question replies | the support inbox address, when SUPPORT_INBOX_EMAIL is set (reference, subject, link only), and the staff member who answered last, while they are platform staff | email and in-app |
 | Help question answered | the asker | in-app and email |
 
 ## 9. Audit log events

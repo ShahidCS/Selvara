@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from "react";
+import { useCallback, useRef, useSyncExternalStore } from "react";
 
 type Listener = () => void;
 export function createStore<T extends object>(initial: T) {
@@ -81,17 +81,21 @@ export function getModState<T>(key: string, init: T): T {
   const m = modStore.get().m;
   return key in m ? (m[key] as T) : init;
 }
+/** Stores a value; one that is already stored changes nothing, so nobody re-renders. */
 export function setModState<T>(key: string, val: T) {
+  const m = modStore.get().m; if (key in m && Object.is(m[key], val)) return;
   modStore.set((s) => ({ m: { ...s.m, [key]: val } }));
 }
-/** useState-like hook backed by a module-level store, so filters/tabs persist when you leave and return. */
+/** useState-like hook backed by a module-level store, so filters/tabs persist when you leave and return. As with useState, the setter stays the
+ *  same between renders, so an effect may depend on it. */
 export function useModState<T>(key: string, init: T): [T, (v: T | ((p: T) => T)) => void] {
   const m = useSyncExternalStore(modStore.subscribe, () => modStore.get().m, () => modStore.get().m);
   const val = (key in m ? m[key] : init) as T;
-  const set = (v: T | ((p: T) => T)) => {
-    const cur = getModState<T>(key, init);
+  const first = useRef(init);
+  const set = useCallback((v: T | ((p: T) => T)) => {
+    const cur = getModState<T>(key, first.current);
     setModState(key, typeof v === "function" ? (v as (p: T) => T)(cur) : v);
-  };
+  }, [key]);
   return [val, set];
 }
 

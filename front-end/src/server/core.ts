@@ -69,11 +69,11 @@ import { ACCESS_CHANGE_STEP_UP_MSG, ACCOUNT_PURPOSE, ACCOUNT_STEP_UP_MSG, APPROV
 import { cronReminders } from "./ws/evidenceRequests";
 import { cronTick, jobsReady } from "./scheduler";
 import { companyZone, userZone, zoneOf } from "./ws/timezone";
-import { WsRefused, type Actor as WsActor } from "./ws/store";
+import { noticeLink, WsRefused, type Actor as WsActor } from "./ws/store";
 import { closingMay, closingOnly, type ClosingAccess } from "./closure";
 import { otherCompany } from "./pageCompany";
 
-export interface Req { method: string; path: string[]; body: Record<string, unknown>; headers: Record<string, string | undefined>; cookies: Record<string, string>; ip: string; /** Paging phase 2: the query string's parameters, each with its values in order (the dataset query route, ws/query.ts, reads them; no other route does). */ query?: Record<string, string[]>; /** The company the page was loaded for, as its header says (lib/companyHeader.ts); null when an HTTP request did not say. The API route sets it on every request; undefined only for calls made inside the server, which have no page. Compared with the session (`otherCompany`), never used to decide access. */ company?: string | null; /** Raw bytes, only for the upload routes (RAW_ROUTES). */ raw?: Uint8Array; /** The matched route pattern ("POST ws/exports"), set by handle(). */ route?: string; /** Phase 3c-1c: set only by the export route on the list routes it runs (never from the request): the kinds whose list reached the store's limit are added (server/ws/store.ts WS_LIST_LIMIT). */ capped?: Set<string> }
+export interface Req { method: string; path: string[]; body: Record<string, unknown>; headers: Record<string, string | undefined>; cookies: Record<string, string>; ip: string; /** Paging phase 2: the query string's parameters, each with its values in order (read by the dataset query route, ws/query.ts, and the support inbox's `pages`, helpdesk.ts). */ query?: Record<string, string[]>; /** The company the page was loaded for, as its header says (lib/companyHeader.ts); null when an HTTP request did not say. The API route sets it on every request; undefined only for calls made inside the server, which have no page. Compared with the session (`otherCompany`), never used to decide access. */ company?: string | null; /** Raw bytes, only for the upload routes (RAW_ROUTES). */ raw?: Uint8Array; /** The matched route pattern ("POST ws/exports"), set by handle(). */ route?: string; /** Phase 3c-1c: set only by the export route on the list routes it runs (never from the request): the kinds whose list reached the store's limit are added (server/ws/store.ts WS_LIST_LIMIT). */ capped?: Set<string> }
 /** headers: response headers a handler may add; the API route passes on only those named in RESPONSE_HEADERS (and, with `bytes`, those in
  *  FILE_RESPONSE_HEADERS). bytes: a file's bytes instead of a JSON body, only from the file routes (BYTES_ROUTES, server/files/serve.ts). */
 export interface Res { status: number; body?: unknown; cookies?: string[]; headers?: Record<string, string>; bytes?: Uint8Array }
@@ -137,7 +137,7 @@ const actorOf = (p: Profile, a: Access | null): Actor => ({ name: p.person, id: 
 const entry = (d: Deps, r: Req, a: Actor, action: string, target: string, cat = "Access") =>
   ({ at: d.now(), actor: a.name, actorId: a.id ?? null, tenantId: a.tenantId ?? null, action, target, cat, space: a.platform ? "admin" as const : "ws" as const, ip: r.ip });
 async function audit(d: Deps, r: Req, a: Actor, action: string, target: string) { await d.store.audit(entry(d, r, a, action, target)); }
-const notify = (d: Deps, userId: string, text: string) => d.store.insertNotice({ id: randomId(9), userId, at: d.now(), text });
+const notify = (d: Deps, userId: string, text: string, link?: string) => d.store.insertNotice({ id: randomId(9), userId, at: d.now(), text, ...(link ? { link: noticeLink(link) } : {}) });
 
 /* ---------- network guard ---------- */
 interface IpRec { fails: number[]; level: number; until: number; lastBlockAt: number; blocks: number; acts: Record<string, number[]> }
@@ -1498,7 +1498,7 @@ export const ROUTES: Record<string, H> = {
 };
 const helperEntry = (d: Deps, r: Req, p: Profile, a: Access, action: string, target: string) => entry(d, r, actorOf(p, a), action, target);
 Object.assign(ROUTES, adminRoutes({ signed, entry: helperEntry, randomId, sha256Hex }), supportRoutes({ signed, companyAdmin: admin, entry: helperEntry }));
-Object.assign(ROUTES, helpRoutes({ signed, entry: helperEntry, notify: async (d, u, t) => { await notify(d, u, t); } }));
+Object.assign(ROUTES, helpRoutes({ signed, entry: helperEntry, notify: async (d, u, t, l) => { await notify(d, u, t, l); } }));
 Object.assign(ROUTES, workspaceRoutes({ signed, route: (m, p) => match(m, p) }), vendorPortalRoutes(), trustPublicRoutes());
 Object.assign(ROUTES, stepUpRoutes({ signed, entry: helperEntry, randomId, sha256Hex, blocked: async (d, ip, userId) => blocked(d, ip, await trustedFor(d, ip, userId)), locked, fail: failAuth }));
 Object.assign(ROUTES, v1Routes(), scimRoutes(), scimGroupRoutes(), noticeRoutes({ signed }));

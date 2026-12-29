@@ -19,11 +19,11 @@ const VIEWS: [string, string][] = [["companies", "Companies"], ["requests", "Req
 /** GAP-078: why Invite first admin is unavailable while the company has an open admin invitation. */
 const ADMIN_INVITE_OPEN = "An admin invitation is open: send it with Email first admin. A new first admin can be invited once it runs out, 72 hours after it was created.";
 
-export function ApiCustomers() {
+export function ApiCustomers({ param }: { param?: string | null }) {
   const s = useServerElevation();
   const [v, setV] = useModState<string>("customers.api.view", "companies");
-  // the support inbox email links to ?view=questions
-  useEffect(() => { const q = new URLSearchParams(window.location.search).get("view"); if (q && VIEWS.some((x) => x[0] === q)) setV(q); }, [setV]);
+  // a link to one tab: /admin/customers/requests (notices and emails), or the support inbox email's older ?view=questions
+  useEffect(() => { const q = param || new URLSearchParams(window.location.search).get("view"); if (q && VIEWS.some((x) => x[0] === q)) setV(q); }, [param, setV]);
   const view = VIEWS.some((x) => x[0] === v) ? v : "companies";
   return (
     <Page mod="customers" sub="Companies on the platform. Changes need an elevated session and a second platform super admin's approval.">

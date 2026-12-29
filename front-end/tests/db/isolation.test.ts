@@ -833,10 +833,11 @@ describe.runIf(!!URL_)("tenant isolation in the database (row level security)", 
       expect(await code(app.tx(ctxA(), (q2) => q2.query("update support_questions set status = 'Answered' where id = $1", [q.id])))).toBe("42501");
       expect(await code(app.tx(ctxA(), (q2) => q2.query("insert into support_messages (question_id, author_id, author_name, staff, body, at_ms) values ($1, $2, 'Alex Kim', true, 'Official answer', $3)", [q.id, alex, at])))).toBe("42501");
       // platform staff see it (with the flag only) and answer it
-      expect((await desk.inbox(drew)).map((x) => x.id)).toContain(q.id);
+      expect((await desk.inbox(drew, 1)).questions.map((x) => x.id)).toContain(q.id);
       expect(await app.tx({ tenantId: null, userId: drew }, (q2) => q2.query("select id from support_questions"))).toEqual([]);
-      const a = await desk.answer(drew, "Drew Platt", q.id, "Yes, 1 to 5.", at + 1, e(drew, null));
-      expect(a?.status).toBe("Answered"); expect(a?.messages.map((m) => m.staff)).toEqual([false, true]);
+      expect(await desk.answer(drew, "Drew Platt", q.id, "Yes, 1 to 5.", at - 1, at + 1, e(drew, null))).toBe("unseen"); // the question came after what they read
+      expect(await desk.setStatus(drew, q.id, "Closed", at - 1, at + 1, e(drew, null))).toBe("unseen");
+      expect(await desk.answer(drew, "Drew Platt", q.id, "Yes, 1 to 5.", at, at + 1, e(drew, null))).toMatchObject({ status: "Answered", messages: [{ staff: false }, { staff: true, byId: drew }] });
       // the subject and who asked never change; messages are never changed or deleted; questions are never deleted
       expect(await code(app.tx({ tenantId: null, userId: drew, platform: true }, (q2) => q2.query("update support_questions set subject = 'Changed by staff' where id = $1", [q.id])))).toBe("42501");
       expect(await code(app.tx({ tenantId: null, userId: drew, platform: true }, (q2) => q2.query("update support_messages set body = 'rewritten' where question_id = $1", [q.id])))).toBe("42501");
@@ -846,6 +847,8 @@ describe.runIf(!!URL_)("tenant isolation in the database (row level security)", 
       expect((await desk.closeMine(A, alex, q.id, at + 3, e(alex, A)))?.status).toBe("Closed");
       expect(await code(app.tx(ctxA(), (q2) => q2.query("insert into support_messages (question_id, author_id, author_name, staff, body, at_ms) values ($1, $2, 'Alex Kim', false, 'After closing', $3)", [q.id, alex, at + 4])))).toBe("42501");
       expect((await desk.mine(A, alex))[0].messages.length).toBe(3);
+      expect(await desk.setStatus(drew, q.id, "Closed", at, at + 5, e(drew, null))).toBeNull(); // closed already, whatever was read
+      const rest = (await desk.inbox(drew, 1)).questions; expect(rest.map((x) => x.id)).toContain(q.id);
     });
   });
 

@@ -57,4 +57,4 @@ function DemoCustomers({ views }: { views: React.ReactNode }) {
 }
 
 /** Production (API mode) shows the server's data (slice 3a, decision D4); the demonstration keeps its own screen. */
-export default function CustomersModule() { return API_ON ? <ApiCustomers /> : <DemoCustomersModule />; }
+export default function CustomersModule({ param }: { param?: string | null }) { return API_ON ? <ApiCustomers param={param} /> : <DemoCustomersModule />; }

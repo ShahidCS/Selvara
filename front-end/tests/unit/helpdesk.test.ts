@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { COOKIE, handle, type Req, type Res } from "@/server/core";
+import { COOKIE, handle, queryOf, type Req, type Res } from "@/server/core";
+import { INBOX_PAGE } from "@/lib/helpRules";
 import { MemoryAuth, MemoryStore } from "@/server/memory";
 import { MemoryDirectory } from "@/server/directory";
 import { MemoryPlatform } from "@/server/platform";
@@ -72,20 +73,55 @@ describe("Help centre questions (server)", () => {
     const inbox = body<Many & { mail: boolean }>(await call("GET", "admin/help", {}, sam.cookie));
     expect(inbox.mail).toBe(true); expect(inbox.questions.map((x) => x.id)).toEqual([q.id]); expect(inbox.questions[0].tenantId).toBe(ACME);
     clock += 60_000;
-    const a = body<One>(await call("POST", `admin/help/${q.id}/answer`, { text: "Yes: map it once, it counts in both frameworks." }, sam.cookie)).question;
+    const a = body<One>(await call("POST", `admin/help/${q.id}/answer`, { text: "Yes: map it once, it counts in both frameworks.", seen: q.updatedAt }, sam.cookie)).question;
     expect(a.status).toBe("Answered"); expect(a.messages.map((m) => [m.by, m.staff])).toEqual([["Priya Nair", false], ["Sam Hayes", true]]);
     expect(log("platform.help.answered").at(-1)).toMatchObject({ tenantId: null, target: q.ref });
     expect((await store.noticesOf(priya.id, 10))[0].text).toContain(`answered your question ${q.ref}`);
     const mail = sent.find((m) => m.to === "priya@acme.example")!;
-    expect(mail.subject).toBe(`Selvara support answered your question ${q.ref}`); expect(mail.text).toContain(`/help/questions?q=${q.id}`); expect(mail.text).not.toContain("map it once");
+    expect(mail.subject).toBe(`Selvara support answered your question ${q.ref}`); expect(mail.text).toContain(`/help/questions?q=${q.id}`); expect(mail.text).not.toContain("map it once"); expect(JSON.stringify(a)).not.toContain("byId");
     // a follow-up opens it again; the asker closes it; then nothing more can be added, and staff can reopen
     expect(body<One>(await call("POST", `help/questions/${q.id}/follow-up`, { text: "Thanks, and for NIS2?" }, priya.cookie)).question.status).toBe("Open");
     expect(body<One>(await call("POST", `help/questions/${q.id}/close`, {}, priya.cookie)).question.status).toBe("Closed");
     expect((await call("POST", `help/questions/${q.id}/follow-up`, { text: "One more" }, priya.cookie)).status).toBe(409);
-    expect((await call("POST", `admin/help/${q.id}/close`, {}, sam.cookie)).status).toBe(409);
+    expect((await call("POST", `admin/help/${q.id}/close`, { seen: clock }, sam.cookie)).status).toBe(409);
     expect(body<One>(await call("POST", `admin/help/${q.id}/reopen`, {}, sam.cookie)).question.status).toBe("Open");
     expect(log("platform.help.reopened").length).toBe(1);
     expect((await call("POST", "admin/help/not-a-uuid/answer", { text: "x" }, sam.cookie)).status).toBe(404);
+  });
+  it("tells the support inbox and the staff member who answered last about a reply, and they answer or close only what they have read", async () => {
+    const priya = await account("priya@acme.example", "employee", "Priya Nair"); const sam = await account("sam@platform.example", "support", "Sam Hayes"); const kit = await account("kit@platform.example", "support", "Kit Moss");
+    const q = body<One>(await call("POST", "help/questions", { subject: "Where are my recovery codes?", body: "I cannot find them.", topic: "account-security" }, priya.cookie)).question;
+    clock += 60_000;
+    const a = body<One>(await call("POST", `admin/help/${q.id}/answer`, { text: "Your account, Security.", seen: q.updatedAt }, sam.cookie)).question;
+    clock += 60_000; sent.length = 0;
+    expect((await call("POST", `help/questions/${q.id}/follow-up`, { text: "I have no codes left." }, priya.cookie)).status).toBe(200);
+    const inbox = sent.filter((m) => m.to === "support-inbox@platform.example.test"); expect(inbox).toHaveLength(1);
+    expect(inbox[0].subject).toBe(`Reply on support question ${q.ref} from Acme Test Co`); expect(inbox[0].text).toContain(`${ORIGIN}/admin/customers/questions`); expect(inbox[0].text).not.toContain("no codes left");
+    const replies = async (id: string) => (await store.noticesOf(id, 20)).filter((n) => n.text.includes("replied on support question"));
+    const told = await replies(sam.id); expect(told).toHaveLength(1);
+    expect(told[0]).toMatchObject({ text: `Acme Test Co replied on support question ${q.ref}. Read the reply and answer it.`, link: "/admin/customers/questions" });
+    expect(await replies(kit.id)).toEqual([]);
+    // the thread they still see is the one before the reply
+    for (const [step, extra] of [["close", {}], ["answer", { text: "Closing this." }]] as const) {
+      const r = await call("POST", `admin/help/${q.id}/${step}`, { ...extra, seen: a.updatedAt }, sam.cookie);
+      expect(r.status).toBe(409); expect(body<{ error: string }>(r).error).toMatch(/has replied since you opened this question/);
+      expect((await call("POST", `admin/help/${q.id}/${step}`, extra, sam.cookie)).status).toBe(400);
+    }
+    const now = body<Many>(await call("GET", "admin/help", {}, sam.cookie)).questions[0]; expect(now.status).toBe("Open"); expect(now.messages).toHaveLength(3);
+    expect(body<One>(await call("POST", `admin/help/${q.id}/close`, { seen: now.updatedAt }, sam.cookie)).question.status).toBe("Closed");
+    // someone who left the platform staff is no longer told
+    await call("POST", `admin/help/${q.id}/reopen`, {}, sam.cookie); dir.staff.delete(sam.id);
+    await call("POST", `help/questions/${q.id}/follow-up`, { text: "Still there?" }, priya.cookie); expect(await replies(sam.id)).toHaveLength(1);
+  });
+  it("shows every open question, the longest waiting first, and says when older answered and closed ones are left out", async () => {
+    const sam = await account("sam@platform.example", "support", "Sam Hayes"); const e = (ref: string) => ({ at: clock, actor: "x", actorId: null, tenantId: ACME, action: "help.test", target: ref, cat: "Access", space: "ws" as const, ip: "198.51.100.7" });
+    const put = (n: number, at: number) => help.ask(ACME, `p-${n}`, { company: "Acme Test Co", asker: "Pat Lee", topic: "other", subject: `Question ${n}`, body: "x" }, at, e);
+    const waiting = await put(0, clock - 9_000_000); const second = await put(1, clock - 8_000_000);
+    for (let i = 2; i < INBOX_PAGE + 5; i++) { const x = await put(i, clock - 5_000_000 + i); await help.setStatus(sam.id, x.id, "Closed", x.updatedAt, x.updatedAt, e); }
+    const page = async (path: string) => body<Many & { more: boolean }>(await handle(d, { method: "GET", path: ["admin", "help"], body: {}, query: queryOf(path), ip: "198.51.100.7", cookies: { [COOKIE]: sam.cookie }, headers: { origin: ORIGIN, "user-agent": "Mozilla/5.0 Chrome/140" } } as Req));
+    const first = await page("admin/help"); expect(first.questions.slice(0, 2).map((x) => x.id)).toEqual([waiting.id, second.id]);
+    expect(first.questions).toHaveLength(2 + INBOX_PAGE); expect(first.more).toBe(true);
+    const all = await page("admin/help?pages=2"); expect(all.questions).toHaveLength(INBOX_PAGE + 5); expect(all.more).toBe(false);
   });
   it("limits open questions per person, refuses cross-site requests, and is off when not set up", async () => {
     const priya = await account("priya@acme.example", "employee", "Priya Nair");

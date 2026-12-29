@@ -96,7 +96,8 @@
     "**Platform Super Admin or Support** answers in the Admin Console → the asker is notified in the app and by email → the asker reads the answer under My questions and may follow up or close it."
   ],
   "sod": [
-    "No approvals. Only the asker sees their questions (not even their company admins); platform staff see every question but nothing else of the company. The database enforces asker-only access for members, staff-only answers, and that who asked, the company, subject and topic never change."
+    "No approvals. Only the asker sees their questions (not even their company admins); platform staff see every question but nothing else of the company. The database enforces asker-only access for members, staff-only answers, and that who asked, the company, subject and topic never change.",
+    "Platform staff answer or close a question only when they have read the asker's last message: otherwise the server refuses and asks them to read it first."
   ],
   "deletion": [
     "Nothing is deleted: questions and messages are kept (foreign keys refuse deletion) and are not in the company retention schedule."
@@ -106,6 +107,11 @@
       "trigger": "A question is asked",
       "recipients": "the support inbox address, when configured",
       "channel": "email (reference, company, subject and a link)"
+    },
+    {
+      "trigger": "The asker follows up",
+      "recipients": "the support inbox address, when configured, and the staff member who answered last, while they are platform staff",
+      "channel": "email (reference, company, subject and a link; never the reply) and in-app"
     },
     {
       "trigger": "Support answers a question",
