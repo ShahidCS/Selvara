@@ -140,7 +140,7 @@
       "from": "Awaiting evidence verification",
       "to": "Accepted",
       "action": "Verify Board evidence",
-      "by": "Company Admin or Owner other than the recorder, owner, last editor and submitter"
+      "by": "Standard plan: a Company Admin or Process Owner other than the recorder, owner, last editor and submitter, or a Risk Committee member. Regulated plan: a Risk Committee member only"
     },
     {
       "from": "Awaiting evidence verification",
@@ -172,14 +172,14 @@
     "**Risk Analyst** maps at least one control and adds treatment actions → each change makes them the last editor and is logged",
     "**Risk Analyst** submits → a **Company Admin** who did not last edit or submit it approves (or requests changes with a note, which goes back to the submitter)",
     "For residual 15 or less, an **Owner** or **Company Admin** (an analyst up to Medium) who is not the owner, last editor or submitter records the acceptance with a rationale and an expiry of at most 12 months → effective at once, named as them and their role (GAP-034)",
-    "For residual above 15, a **Company Admin** records Board evidence → a second **Company Admin or Owner** verifies it within 72 hours → the risk is Accepted",
+    "For residual above 15, a **Company Admin** records Board evidence → a second person verifies it within 72 hours: on the Standard plan another **Company Admin or Process Owner**, or a **Risk Committee member**; on the Regulated plan a **Risk Committee member** only → the risk is Accepted",
     "When an acceptance passes its date, the system makes the risk **Expired** and tells its owner → an **Owner** or **Company Admin** accepts it again or reopens it (GAP-033)",
     "When treatment actions are done or cancelled, an **Owner** or **Company Admin** who is not the last editor (nor the owner, when actions exist) closes the risk"
   ],
   "sod": [
     "Approving a review: Company Admin only, never the last editor or the submitter (server check by user id).",
     "Accepting (residual 15 or less): one person, the recorder, whose role must rank for the residual band (analyst up to Medium, owner/admin up to High), never the risk owner, last editor or submitter. The 'accepting authority' chosen from the ladder is a label; only the recorder's role is checked.",
-    "Accepting above 15: two people. A Company Admin records Board evidence; a different Company Admin or Owner (not the recorder, owner, last editor or submitter) verifies it. The database also refuses a vote by the requester or a forbidden person.",
+    "Accepting above 15: two people. A Company Admin records Board evidence; a different person (not the recorder, owner, last editor or submitter) verifies it: on the Standard plan a Company Admin or Process Owner, or a Risk Committee member; on the Regulated plan a Risk Committee member only (SOD_MATRIX section 25). The database also refuses a vote by the requester or a forbidden person.",
     "Closing: Company Admin or Owner, never the last editor, never the owner when the risk has treatment actions, never with open actions.",
     "Import updates: staged until a Company Admin other than the importer approves (one approver, reason, 72 h). New-only files apply without approval.",
     "The scale of an import: the importer says which scale the file's scores use (1 to 3 or 1 to 5; 1 to 10 when the file has such a score). One scale applies to the whole file, a score above it stops the check with its row, and every converted score is marked and counted before the import is confirmed. The server refuses scores sent without a scale and a converted score that does not match it, and records the scale and the count in the audit entry, each converted score in the risk's history and in the approver's changes (owner decision 2026-12-29).",
@@ -1201,8 +1201,9 @@
       },
       "notes": {
         "admin": "Not the recorder, the risk owner, the last editor or the submitter; reason of 10+ characters; within 72 hours. The risk's scores do not change while it waits. On the Regulated plan only a Risk Committee member.",
-        "owner": "As Company Admin.",
-        "employee": "Only with the Risk Committee duty, in My Work (owner decision of 2026-12-29)."
+        "owner": "As Company Admin. On the Regulated plan only a Risk Committee member.",
+        "employee": "Only with the Risk Committee duty, in My Work (owner decision of 2026-12-29).",
+        "analyst": "Only with the Risk Committee member duty, on the Standard plan: on the Regulated plan a Risk Analyst cannot hold it."
       },
       "sources": [
         {
