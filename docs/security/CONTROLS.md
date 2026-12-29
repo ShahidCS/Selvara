@@ -225,6 +225,7 @@ The server must implement these and enforce every rule in section 1 and 2 itself
 | `GET /auth/password/reset/{token}` | Check a link | `{ valid }` |
 | `POST /auth/password/reset` | Token, second-factor or recovery code, new password | 204 |
 | `POST /auth/sign-in/passkey` | Passkey step: ticket plus `register` (new key) or `assertion` (signature); on a code ticket that offered `passkey`, an `assertion` instead of the code (GAP-076) | as `/auth/sign-in/verify`; or `{ step: "mfa", ticket, method: "totp" }` when the super admin also added an authenticator app |
+| `GET /auth/support-contact` | The support address the operator published for people who cannot sign in (`SUPPORT_CONTACT_EMAIL`) | `{ email: string \| null }`, the same for everybody |
 | `POST /auth/sign-in/method` | Email first: which first step to show for an address (AUTH-31) | `{ method: "sso" \| "password" }`, by the address's domain alone |
 | `POST /auth/magic-link/request` | Email a single-use sign-in link (AUTH-30) | 202, same for every email and every company setting |
 | `POST /auth/magic-link/verify` | Open a sign-in link: `token` | `{ step: "mfa", ticket, method: "totp", passkey? }`, never a session; 400 for an unknown, used or expired link |

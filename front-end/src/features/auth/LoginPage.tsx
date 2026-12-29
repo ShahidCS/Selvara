@@ -5,6 +5,7 @@ import { forgetLayout, initialsOf, pickLayout } from "./authLogic";
 import type { AuthLayoutId } from "./authContent";
 import { MAGIC_BAD, MAGIC_SENT, MAGIC_TOKEN_RE } from "@/lib/magicLink";
 import { DemoCodeNotice } from "@/components/kit/DemoCodeNotice";
+import { LostSecondStep } from "./LostSecondStep";
 import { useRouter } from "next/router";
 import Link from "next/link";
 import { EmailField, ErrP, PwField, emailValid } from "./AuthFields";
@@ -382,6 +383,7 @@ function CodeStep({ step, onHold, onCodes, onRestart }: { step: Exclude<SignInSt
         <ErrP id="mf-pkerr" msg={pkErr} />
       </> : null}
       {step.step === "mfa" && step.method === "totp" ? <div className="auth-links"><button type="button" className="linkbtn inline" onClick={() => { setRecovery((r) => !r); setCode(""); setErr(""); }}>{recovery ? "Use your authenticator app" : "Use a recovery code instead"}</button></div> : null}
+      {step.step === "mfa" ? <LostSecondStep /> : null}
       <div className="auth-links"><button type="button" className="linkbtn inline" onClick={onRestart}>Start again</button></div>
     </>
   );
@@ -477,6 +479,7 @@ function ResetForm({ token, onBack }: { token: string; onBack: () => void }) {
         <ErrP id="rs-err" msg={err} />
         <button type="submit" className="btn btn-primary" style={{ ...full, marginTop: 10 }} disabled={busy}>Reset password</button>
       </form>
+      <LostSecondStep />
     </>
   );
 }

@@ -14,3 +14,10 @@ export const ENROLL = {
   h: "Set up your authenticator",
   sub: "Your account needs a second step at every sign-in. Add Selvara to an authenticator app by scanning the QR code or entering the key, then type the 6-digit code it shows.",
 } as const;
+/** The way back for someone without their authenticator and recovery codes. The same words for everybody: they say nothing about an account or a
+ *  role. `email`: the support address the operator published (SUPPORT_CONTACT_EMAIL), or null. */
+export const LOST = { ask: "Lost your authenticator and recovery codes?", h: "Getting back in",
+  member: "Ask a company admin of your company. They ask for a reset of your two-step verification, and a second person approves it.",
+  admin: "If you are the admin, or nobody else can ask for you, contact Selvara support",
+  at: "at", agreement: "through the contact in your company's agreement with Selvara",
+  next: "Support calls you back on the phone number your company already has on record. Never send a password, a code or a recovery code to anybody." } as const;

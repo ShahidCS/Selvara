@@ -8,6 +8,7 @@
    so they are tested without a network. */
 import { scalarText } from "@/server/text";
 import { NOT_YOU, sendMail } from "./mail";
+import { supportContact } from "./supportContact";
 import { vendorPortalRoutes } from "./vendorportal";
 import { trustPublicRoutes } from "./trustpublic";
 import { appLabel, CHALLENGE, CUSTOM_BOUNDS, LOCKOUT, MFA, PASSKEY_NEEDS_APP, REAUTH_MS, RESET, SSO_APP_AGAIN, type LockoutRule } from "@/lib/accountSecurity";
@@ -478,6 +479,8 @@ const inviteContext: H = async (d, r) => {
   if (inv && (await outsideRefusal(d, inv.tenantId, inv.email))) return err(409, outsideInvited(c.company)); // single sign-on required for everyone, since it was sent
   return ok({ company: c.company, role: ROLE_LABEL[c.role] ?? "Member", invitedBy: c.invitedBy, expiresAt: c.expiresAt });
 };
+/** The support address for someone who cannot sign in: the same answer for everybody, signed in or not (supportContact.ts). */
+const supportContactGet: H = async () => ok({ email: supportContact() });
 async function wrongSecond(d: Deps, r: Req, tid: string, t: Ticket): Promise<Res> {
   t.tries += 1; logSecurityEvent({ event: "auth.second-step.failed", ip: r.ip, userId: t.userId }, d.now());
   const trust = await trustedFor(d, r.ip, t.userId);
@@ -1435,7 +1438,7 @@ const cspList = signed(async (d, r, c) => (c.a.platform ? ok({ reports: d.csp ? 
 /** Method + path -> handler. Paths are relative to /api. */
 export const ROUTES: Record<string, H> = {
   "POST auth/challenge": challenge, "POST auth/sign-in": signIn, "POST auth/sso/start": ssoStart, "POST auth/sso/callback": ssoCallback, "POST auth/sign-in/verify": verify, "POST auth/sign-in/passkey": passkeyStep,
-  "POST auth/sign-in/method": signInMethod, "POST auth/magic-link/request": magicRequest, "POST auth/magic-link/verify": magicVerify, "POST auth/invitations/context": inviteContext,
+  "POST auth/sign-in/method": signInMethod, "POST auth/magic-link/request": magicRequest, "POST auth/magic-link/verify": magicVerify, "POST auth/invitations/context": inviteContext, "GET auth/support-contact": supportContactGet,
   "GET system/ready": ready, /* BP-011: for an outside monitor; counted by the general rate limit */ "GET system/jobs": (d: Deps) => jobsReady(d), "GET auth/session": sessionInfo, "POST auth/sign-out": signOut, "POST auth/join-requests": join,
   "POST auth/password/reset-request": resetRequest, "GET auth/password/reset/:token": resetCheck, "POST auth/password/reset": resetDo,
   "GET me/security": security, "GET me/tours": getTours, "PUT me/tours": putTours, "GET me/time-zone": getZone, "PUT me/time-zone": putZone, "POST auth/company": switchCompany, "GET team/members": memberList, "POST me/reauth": reauth, "POST me/password": changePassword, "POST me/recovery-codes": newCodes,

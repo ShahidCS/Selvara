@@ -133,6 +133,8 @@ export interface InviteContext { company: string; role: string; invitedBy: strin
  *  expired; null when it could not be asked (the network, a limit), in which case the page shows the form without the details. */
 export const inviteContext = (token: string): Promise<InviteContext | "invalid" | null> =>
   mode<InviteContext | "invalid" | null>(() => null, () => post<InviteContext>("/auth/invitations/context", { token }).then((r) => r, (e: unknown) => (e instanceof ApiError && e.status === 404 ? "invalid" : null)));
+/** The support address the operator published for people who cannot sign in, or null (none, or it could not be asked). */
+export const supportContact = (): Promise<string | null> => mode<string | null>(() => null, () => apiFetch<{ email: string | null }>("/auth/support-contact").then((r) => r.email, () => null));
 export const requestToJoin = (input: local.JoinInput) => mode(() => local.requestToJoin(input), () => call(() => post<void>("/auth/join-requests", input)));
 export const requestReset = (email: string) => mode(() => local.requestReset(email), () => call(() => post<void>("/auth/password/reset-request", { email })).then(() => ({ token: null })));
 export const resetLinkValid = (token: string) => mode(() => local.resetLinkValid(token), () => call(() => apiFetch<{ valid: boolean }>(`/auth/password/reset/${encodeURIComponent(token)}`)).then((r) => r.valid));

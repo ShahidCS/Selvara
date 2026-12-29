@@ -78,6 +78,7 @@
     }
   ],
   "steps": [
+    "**First contact**: the person writes or calls through the address on the two-step page (`SUPPORT_CONTACT_EMAIL`, when the operator set one) or the contact in the company's agreement. **Platform Support** opens a ticket and asks for the person's name, company and work address only, never a password, a code or a recovery code → says neither whether an account exists nor what role it has → a member of one company who is not its admin or owner is sent to a company admin; for the others, support ends the first contact and calls back on the phone number the company already has on record",
     "**Platform Support** (or an elevated **Platform Super Admin**) confirms the three identity checks (call-back to a number on record, a sponsor admin or owner of the same company, ID), picks a reason, describes what was verified, gives a ticket and names a second super admin → the server checks the subject is an admin/owner, or a member of more than one company, the named approver is a super admin other than the requester and the subject, and no reset is pending → request recorded; the named approver gets an in-app notice",
     "**The named Platform Super Admin**, elevated, approves with a reason → the server re-checks the person is still an admin or owner of that company, or a member of it and of another → the reset is recorded in the platform and company logs, their authenticators, passkeys and recovery codes are removed and every session ends → the person gets an in-app notice and an email and enrols again at next sign-in"
   ],
