@@ -23,6 +23,15 @@ describe("a change of a company's plan tier or locks", () => {
     for (const t of [mail[0].text, told(casey)[0].text]) expect(t).not.toMatch(/Ravi|Erin|regulator|account team/);
     expect((await x.call("POST", `admin/approvals/${id}/approve`, { reason: "Checked with the account team" }, ravi.cookie)).status).not.toBe(200); expect(told(casey)).toHaveLength(1);
   });
+  it("a company that cannot be read once the change has applied never turns the decision into an error", async () => {
+    const id = await ask("regulated"); const was = x.d.plat.companies.bind(x.d.plat); const apply = x.d.plat.decideApproval.bind(x.d.plat);
+    x.d.plat.decideApproval = async (...a) => { const out = await apply(...a); x.d.plat.companies = async () => { throw new Error("the database is busy"); }; return out; };
+    await decide(id, "approve"); x.d.plat.companies = was; expect((await x.d.plat.companyGovernance("", x.NORTH)).tier).toBe("regulated");
+  });
+  it("is kept as a notice while the company is suspended, and no email goes", async () => {
+    const id = await ask("regulated"); x.dir.companies.get(x.NORTH)!.status = "Suspended"; await decide(id, "approve");
+    expect(told(casey)).toHaveLength(1); expect(x.outbox.filter((m) => m.to === casey.email)).toEqual([]);
+  });
   it("is told when only the locks change, and never when it is rejected", async () => {
     await decide(await ask("regulated"), "reject"); expect(told(casey)).toEqual([]); expect(x.outbox.filter((m) => m.to === casey.email)).toEqual([]);
     await decide(await ask("standard", { "risk.maxAcceptanceMonths": "Required by the regulator" }), "approve");

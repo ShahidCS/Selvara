@@ -31,7 +31,7 @@ import { EXPECTED_HEAD_FORMAT, anchorText, chainText, parseExpectedHead } from "
 import { ISO_DAY, REFUSAL_TEXT, checkpointLineText } from "@/lib/auditCheckpoint";
 import { checkpointSetup, listCheckpoints, readCheckpoint, verifyHere } from "./checkpoint";
 import { endLostElevation, recordRanOut, sweepPlatform } from "./expiry";
-import { requestDecision, tellGovernance, tellOutcome } from "./platformNotices";
+import { quiet, requestDecision, tellGovernance, tellOutcome } from "./platformNotices";
 import { teamDecided } from "./teamOutcome";
 import { adminsChanged } from "./adminsLeft";
 import { randomBytes } from "node:crypto";
@@ -279,7 +279,7 @@ export function adminRoutes(h: AdminHelpers): Record<string, H> {
     // gap G4: a tier or lock change during an engagement's covered period is flagged to its auditors
     if (out.ok && gov && row) {
       await flagGovernanceChange(d, gov.tenantId, `Selvara changed the plan tier or locks: ${row.title}`).catch(() => undefined);
-      const co = (await d.plat.companies(c.p.id, d.now())).find((x) => x.id === gov.tenantId); if (co) await tellGovernance(d, { id: row.id, ...gov, company: co.name, active: co.status === "Active", to: platformGovernanceOf(row.payload) }, r.ip);
+      await quiet("governance", async () => { const co = (await d.plat.companies(c.p.id, d.now())).find((x) => x.id === gov.tenantId); if (co) await tellGovernance(d, { id: row.id, ...gov, company: co.name, active: co.status === "Active", to: platformGovernanceOf(row.payload) }, r.ip); });
     }
     return out.ok && warning ? ok({ status: out.status, warning: `${warning}.` }) : outcome(out);
   });

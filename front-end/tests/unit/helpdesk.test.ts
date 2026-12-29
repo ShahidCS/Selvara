@@ -130,6 +130,15 @@ describe("Help centre questions (server)", () => {
     dir.memberships.find((m) => m.tenantId === ACME && m.userId === priya.id)!.status = "Removed"; sent.length = 0; await step("reopen");
     expect(store.notices.filter((n) => n.text.includes(q.ref))).toHaveLength(3); expect(sent).toEqual([]);
   });
+  it("keeps the notice for an asker whose company is suspended, without an email; a notice that cannot be sent never undoes the answer", async () => {
+    const priya = await account("priya@acme.example", "employee", "Priya Nair"); const sam = await account("sam@platform.example", "support", "Sam Hayes");
+    const q = body<One>(await call("POST", "help/questions", { subject: "Where are my recovery codes?", body: "I cannot find them.", topic: "account-security" }, priya.cookie)).question; sent.length = 0;
+    const told = () => store.notices.filter((n) => n.userId === priya.id && n.text.includes(q.ref)); clock += 1000;
+    dir.companies.get(ACME)!.status = "Suspended"; expect((await call("POST", `admin/help/${q.id}/close`, { seen: clock }, sam.cookie)).status).toBe(200);
+    expect(told()).toEqual([expect.objectContaining({ tenantId: ACME, link: `/help/questions/${q.id}` })]); expect(sent).toEqual([]);
+    dir.companies.get(ACME)!.status = "Active"; const was = dir.members.bind(dir); dir.members = async () => { throw new Error("the database is busy"); }; clock += 1000;
+    expect((await call("POST", `admin/help/${q.id}/answer`, { text: "Your account, Security.", seen: clock }, sam.cookie)).status).toBe(200); dir.members = was;
+  });
   it("refuses to close or reopen a question with a message support has not seen", async () => {
     const priya = await account("priya@acme.example", "employee", "Priya Nair"); const sam = await account("sam@platform.example", "support", "Sam Hayes");
     const q = body<One>(await call("POST", "help/questions", { subject: "Where are my recovery codes?", body: "I cannot find them.", topic: "account-security" }, priya.cookie)).question; const old = q.updatedAt;

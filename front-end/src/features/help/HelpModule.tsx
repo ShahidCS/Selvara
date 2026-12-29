@@ -13,6 +13,7 @@ import { useApp } from "@/lib/store";
 import { questionPath } from "@/lib/helpRules";
 import { opensFor } from "./opensFor";
 import * as svc from "@/services/help";
+import { useNoticeFeed } from "@/services/notices";
 
 const HOME = { href: "/help", label: "Help centre" };
 const when = (ms: number) => new Date(ms).toLocaleString("en-GB", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
@@ -151,8 +152,9 @@ function AskPage() {
 function MyQuestions({ asked }: { asked: string | null }) {
   const go = useGo(); const L = useLayer(); const staff = useStaff();
   const [list, setList] = useState<svc.HelpQ[] | null>(null); const [err, setErr] = useState(""); const [n, setN] = useState(0);
+  const newest = useNoticeFeed().items[0]?.id;
   const focus = asked ?? (typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get("q"));
-  useEffect(() => { let on = true; if (staff) return; svc.myQuestions().then((x) => { if (on) { setList(x); setErr(""); } }, (e) => { if (on) setErr(message(e, "Could not load your questions")); }); return () => { on = false; }; }, [n, staff]);
+  useEffect(() => { let on = true; if (staff) return; svc.myQuestions().then((x) => { if (on) { setList(x); setErr(""); } }, (e) => { if (on) setErr(message(e, "Could not load your questions")); }); return () => { on = false; }; }, [n, staff, asked, newest]); // read again for another question's address, and when a notice arrives: an answer may have come
   if (staff) return <Page title="My questions" back={HOME}><Empty icon="message" title="Questions come from company workspaces">Platform staff answer them in the Admin Console, under Customers, Support questions.</Empty></Page>;
   const refresh = () => setN((x) => x + 1);
   return (

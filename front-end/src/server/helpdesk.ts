@@ -9,7 +9,7 @@ import type { Ctx, Req, Res } from "./core";
 import type { Db, Tx } from "./db";
 import { auditArgs, auditSql } from "./directory";
 import { sendMail } from "./mail";
-import { tellPeople } from "./platformNotices";
+import { quiet, tellPeople } from "./platformNotices";
 import { guardStandIn } from "./connGuard";
 import type { AuditRow, Deps, Profile, Store } from "./types";
 
@@ -216,11 +216,12 @@ export function helpRoutes(h: HelpHelpers): Record<string, H> {
   /** When the question last changed on the staff member's screen (`updatedAt`): they answer, close and reopen only what they have read. */
   const seenOf = (r: Req) => (typeof r.body.seen === "number" && Number.isFinite(r.body.seen) ? r.body.seen : null);
   /** The asker is told in the app, in the company they asked in, and by email when email is set up (the answer itself stays in Selvara), while
-   *  they are an active member there: the page is that company's. */
-  const tellAsker = async (d: Deps, x: HelpQ, event: AskerEvent, ip: string) => {
-    if ((await d.dir.membership(x.tenantId, x.askerId, x.askerId))?.status !== "Active") return;
-    await tellPeople(d, [x.askerId], { text: askerText(event, x.ref, x.subject), link: questionPath(x.id), tenantId: x.tenantId, actor: "Selvara support", ip, mail: { t: "help-answered", event, ref: x.ref, subject: x.subject, link: link(d, questionPath(x.id)) } });
-  };
+   *  they are an active member there: the page is that company's. While the company is suspended the notice waits for them and no email goes. */
+  const tellAsker = (d: Deps, x: HelpQ, event: AskerEvent, ip: string) => quiet("support question", async () => {
+    if (!(await d.dir.members(x.tenantId, "", "Active")).some((m) => m.userId === x.askerId)) return;
+    const open = await d.dir.membership(x.tenantId, x.askerId, x.askerId); // null while the company is not active
+    await tellPeople(d, [x.askerId], { text: askerText(event, x.ref, x.subject), link: questionPath(x.id), tenantId: x.tenantId, actor: "Selvara support", ip, ...(open ? { mail: { t: "help-answered", event, ref: x.ref, subject: x.subject, link: link(d, questionPath(x.id)) } as const } : {}) });
+  });
   const answer = staff(async (d, r, c) => {
     const id = String(r.path[2] ?? ""); if (!UUID_RE.test(id)) return err(404, "Question not found.");
     const text = clean(r.body.text, BODY_MAX + 1); if (!text) return err(400, "Write the answer."); if (text.length > BODY_MAX) return err(400, `Keep it under ${BODY_MAX} characters.`);
