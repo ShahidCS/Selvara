@@ -8,10 +8,12 @@
    - Access granted before this rule stores nothing: the work of anybody but its lead and the auditors assigned with them is not handed over. */
 
 export interface WorkIds { irs: string[]; findings: string[]; tests: string[]; /** the evidence the verdicts are about */ verdicts: string[] }
-/** `at`: when the access was granted (ms), so that the entries of verdicts given before it are left out too; 0 when nothing is held back. */
-export interface Earlier extends WorkIds { at: number }
+/** `at`: when the access was granted (ms), so that the entries of verdicts given before it are left out too; 0 when nothing is held back.
+ *  `redone`: the evidence among it that an auditor of this access has judged since; that verdict is theirs to see. */
+export interface Earlier extends WorkIds { at: number; redone?: string[] }
 interface Item { id: string; status?: string; by?: string; byId?: string; draftedBy?: string; draftedById?: string }
 interface AccessLike { auditorId?: string; auditor?: string; fromAt?: string; team?: { auditorId?: string; auditor?: string }[]; earlier?: Earlier }
+interface LogShareLike { at?: string }
 interface Engagement<I, F, T, V> { irs?: I[]; findings?: F[]; tests?: T[]; verdicts?: Record<string, V>; access?: AccessLike }
 type Any = Engagement<Item, Item, Item, { by?: string; byId?: string }>;
 
@@ -33,18 +35,27 @@ function earlierOf(a: Any): Earlier {
 /** What a new grant stores: nothing held back when the earlier work is handed over; what it was before for the same lead; else all of it. */
 export const earlierFor = (a: Any, sameLead: boolean, handOver: boolean, now: number): Earlier => (handOver ? noEarlier() : sameLead ? earlierOf(a) : { ...workIds(a), at: now });
 
+/** Whether the period of the audit log on the engagement was shared for an access that has ended: it is not the next auditor's. One shared since
+ *  that access ended is meant for the next one and stays. Times in UTC, to the minute, as they are stored. */
+export function logShareEndedWith(x: { status?: string; endedBy?: string; endedAt?: string; endedAtStamp?: string; untilAt?: number } | undefined, p: LogShareLike | null | undefined): boolean {
+  if (!p?.at || x?.status !== "ended") return false;
+  const end = x.endedBy === "System" && x.untilAt ? new Date(x.untilAt).toISOString().slice(0, 16).replace("T", " ") : x.endedAtStamp ?? `${x.endedAt} 23:59`;
+  return p.at < end;
+}
 /** The engagement's work as one of its auditors sees it (`mine`: whether a piece of work is theirs, by its author). */
-export function auditorWork<I extends Item, F extends Item, T extends Item, V extends { by?: string; byId?: string }>(a: Engagement<I, F, T, V>, mine: (author: string) => boolean) {
+export function auditorWork<I extends Item, F extends Item, T extends Item, V extends { by?: string; byId?: string; before?: unknown[] }>(a: Engagement<I, F, T, V>, mine: (author: string) => boolean) {
   const e = earlierOf(a as Any); const held = (ids: string[], x: Item) => ids.includes(x.id) && !mine(authorOf(x));
   const heldFinding = (x: F) => (x.status === "Draft" || x.status === "Rejected") && held(e.findings, x);
-  const verdicts = Object.entries(a.verdicts ?? {}); const heldVerdict = ([id, v]: [string, V]) => e.verdicts.includes(id) && !mine(authorOf(v));
+  const verdicts = Object.entries(a.verdicts ?? {}); const heldVerdict = ([id, v]: [string, V]) => e.verdicts.includes(id) && !e.redone?.includes(id) && !mine(authorOf(v));
+  /* the verdict that counts, or the reader's own earlier one when that is held back; the others (`before`) are for management */
+  const shown = ([id, v]: [string, V]): [string, V][] => { const own = heldVerdict([id, v]) ? (v.before as V[] | undefined)?.filter((y) => mine(authorOf(y))).at(-1) : v; if (!own) return []; const { before: _b, ...one } = own; void _b; return [[id, one as V]]; };
   const left = { irs: list(a.irs).filter((x) => held(e.irs, x)), findings: list(a.findings).filter(heldFinding), tests: list(a.tests).filter((x) => held(e.tests, x)), verdicts: verdicts.filter(heldVerdict).map(([id]) => id) };
   const hidden = new Set([...left.irs, ...left.findings, ...left.tests].map((x) => x.id));
   return {
     irs: list(a.irs).filter((x) => !hidden.has(x.id)), findings: list(a.findings).filter((x) => !hidden.has(x.id)), tests: list(a.tests).filter((x) => !hidden.has(x.id)),
-    verdicts: Object.fromEntries(verdicts.filter((v) => !heldVerdict(v))) as Record<string, V>,
+    verdicts: Object.fromEntries(verdicts.flatMap(shown)) as Record<string, V>,
     /** how much was not handed over, by kind */ held: { irs: left.irs.length, findings: left.findings.length, tests: left.tests.length, verdicts: left.verdicts.length },
-    any: hidden.size > 0 || left.verdicts.length > 0,
+    any: hidden.size > 0 || left.verdicts.length > 0 || !!e.redone?.length,
     /** Whether a log entry tells of that work (`at`: ms; `me`: the reader's name): their Activity and the shared audit log leave it out. */
     hides: (x: { action: string; target: string; actor: string; at?: number }, me: string): boolean =>
       (x.target.match(/\b(?:IR|F|ET|T)-[A-Za-z0-9]+/g) ?? []).some((id) => hidden.has(id)) || (x.action === "audit.evidence.verdict" && (x.at ?? 0) < e.at && x.actor !== me),

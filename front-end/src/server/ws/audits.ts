@@ -54,7 +54,7 @@ import { ENGAGEMENT_TEST_RESULTS, EVIDENCE_VERDICTS, auditPeriodBlock, auditPeri
 import fwShort from "@/data/fwShort.json";
 import { ENGAGEMENT_REPORT, packText } from "@/lib/reportPacks";
 import { engagementReport, reportLines } from "@/lib/engagementReport";
-import { auditorWork, earlierFor, workText, type Earlier } from "@/lib/engagementWork";
+import { auditorWork, earlierFor, logShareEndedWith, workText, type Earlier } from "@/lib/engagementWork";
 import type { Deps } from "../types";
 import { LIB_FRAMEWORKS } from "./catalogue";
 import { approvalsView, err, invalid, membersOf, missing, ok, refuse, str, txt, wsRoute, type Member, type WsHelpers } from "./common";
@@ -101,8 +101,10 @@ interface Access { status: "none" | "granted" | "ended"; /** the lead */ auditor
   /** the auditors assigned besides the lead (missing on older records: none) */ team?: Assigned[];
   /** Owner decision 2026-12-29: the work done before this access that was not handed over to its auditors (missing on older records:
    *  lib/engagementWork.ts works it out) */ earlier?: Earlier }
-/** Phase 4e: an auditor's verdict on evidence shared with the engagement, for the version they looked at. */
-export interface Verdict { verdict: (typeof EVIDENCE_VERDICTS)[number]; comment: string; by: string; byId: string; at: string; ver: number }
+/** Phase 4e: an auditor's verdict on evidence shared with the engagement, for the version they looked at. `before`: the verdicts other auditors
+ *  gave on the same evidence earlier, oldest first; management keeps seeing them, an auditor sees the one that counts. */
+export interface Verdict { verdict: (typeof EVIDENCE_VERDICTS)[number]; comment: string; by: string; byId: string; at: string; ver: number; before?: Omit<Verdict, "before">[] }
+const VERDICTS_KEPT = 20;
 /** Phase 4e: a control test the engagement's auditor performed: the procedure, the population and the sample the stored seed picked (anyone
  *  can pick it again with lib/rulesWs.ts pickSample), then the result for those items (missing until it is recorded). `redraws`: the samples
  *  drawn before the one that counts, each with why it was replaced. */
@@ -397,7 +399,7 @@ export function auditRoutes(h: WsHelpers) {
     // owner decision 2026-12-29: another auditor's earlier work stays with the company unless it is handed over with this access
     const before = a.access; const same = before.auditorId === m!.id; const handOver = b.handOver === true; const theirs = auditorWork({ ...a, access: { ...before, earlier: earlierFor(a, same, false, t.now) } }, (author) => author === m!.id); // what the box decides about
     // the audit log shared with the auditors of an access that has ended is not theirs (one shared since is meant for the new one)
-    const log = before.status === "ended" && a.logShare && a.logShare.at < (before.endedAtStamp ?? `${before.endedAt} 23:59`) ? dropLogShare(a) : undefined;
+    const log = logShareEndedWith(before, a.logShare) ? dropLogShare(a) : undefined;
     const earlier = earlierFor(a, same, handOver, t.now);
     a.access = { status: "granted", earlier, auditorId: m!.id, auditor: m!.name, from: today, fromAt: stamp(t.now), until, untilAt: endOfLocalDay(until, t.actor.tz), grantedBy: t.actor.name }; a.lead = `External, ${m!.name}`;
     const held = workFor(a, m!.id); const workSaid = held.any ? `; earlier work not handed over: ${workText(held.held)}` : handOver && theirs.any ? `; earlier work handed over: ${workText(theirs.held)}` : "";
@@ -580,7 +582,7 @@ export function auditRoutes(h: WsHelpers) {
     if (x.status === "Closed") invalid("The request is already closed.");
     if (me.role !== "auditor") {
       refuse(manageBlock(me.role));
-      if (x.status !== "Answered") refuse("Only the auditor can close a request that has not been answered.");
+      if (x.status !== "Answered") refuse("This request has no answer yet. Respond to it first, then close it.");
     }
     x.status = "Closed"; x.closedBy = me.name; await save(t, rec);
     await t.audit("audit.ir.closed", `${a.id} ${x.id} by ${me.name}`, "Audit");
@@ -612,8 +614,9 @@ export function auditRoutes(h: WsHelpers) {
     const got = await t.get<Evidence>("evidence", eid); const ev = got ? auditorVersion(got.data) : null; if (!ev) missing("Evidence"); // BP-013: the version they see
     const v = str(b.verdict, 20); if (!(EVIDENCE_VERDICTS as readonly string[]).includes(v)) invalid("Choose Sufficient or Insufficient.");
     const comment = txt(b.comment, 1000); if (v === "Insufficient" && comment.length < 10) invalid("Say what is missing (at least 10 characters).");
-    a.verdicts = { ...(a.verdicts ?? {}), [eid]: { verdict: v as Verdict["verdict"], comment, by: t.actor.name, byId: t.actor.id, at: isoDayOf(t.now), ver: ev!.ver } };
-    if (a.access.earlier) a.access.earlier.verdicts = a.access.earlier.verdicts.filter((x) => x !== eid); // this one is theirs
+    const { before = [], ...was } = a.verdicts?.[eid] ?? {}; const kept = "byId" in was && was.byId !== t.actor.id ? [...before, was as Verdict].slice(-VERDICTS_KEPT) : before;
+    a.verdicts = { ...(a.verdicts ?? {}), [eid]: { verdict: v as Verdict["verdict"], comment, by: t.actor.name, byId: t.actor.id, at: isoDayOf(t.now), ver: ev!.ver, ...(kept.length ? { before: kept } : {}) } };
+    const held = a.access.earlier; if (held?.verdicts.includes(eid)) held.redone = [...new Set([...(held.redone ?? []), eid])]; // the engagement's auditors see this one
     await save(t, rec);
     await t.audit("audit.evidence.verdict", `${a.id} ${eid} v${ev!.ver}: ${v} by ${t.actor.name}${comment ? `: ${comment.slice(0, 200)}` : ""}`, "Audit");
     for (const id of new Set([a.createdById, ev!.byId].filter(Boolean))) await t.notify(id, `${t.actor.name} found evidence ${eid} ${v.toLowerCase()} for ${a.name}${v === "Insufficient" ? `: ${comment.slice(0, 120)}` : "."}`);
@@ -626,7 +629,7 @@ export function auditRoutes(h: WsHelpers) {
     const a = rec.data; testing(a); if (b.result !== undefined) invalid(DRAW_FIRST);
     const ctrl = str(b.controlId, 40); if (!sharedOf(a).controls.includes(ctrl)) missing("Control");
     const procedure = txt(b.procedure, 1000); const bad = engagementSampleBlock({ procedure, population: b.population, sample: b.sample }); if (bad) invalid(bad);
-    const drawn = workFor(a, t.actor.id).tests.find((x) => !x.result && x.ctrl === ctrl && sameProcedure(x.procedure ?? "", procedure)); if (drawn) invalid(sampleDrawnBlock(drawn.id));
+    const drawn = workFor(a, t.actor.id).tests.find((x) => !x.result && x.ctrl === ctrl && sameProcedure(x.procedure ?? "", procedure)); if (drawn) invalid(sampleDrawnBlock(drawn.id, drawn.byId === t.actor.id || a.access.auditorId === t.actor.id ? "" : drawn.by));
     const seed = randomBytes(8).toString("hex"); const population = Number(b.population), sample = Number(b.sample); const id = `ET-${await t.next("audit-test", 0)}`;
     const test: EngagementTest = { id, ctrl, procedure, population, sample, seed, picked: pickSample(seed, population, sample), note: "", by: t.actor.name, byId: t.actor.id, at: isoDayOf(t.now) };
     a.tests = [...(Array.isArray(a.tests) ? a.tests : []), test]; await save(t, rec);
@@ -685,7 +688,7 @@ export function auditRoutes(h: WsHelpers) {
     const pass = await packCheck(d, r, c, ENGAGEMENT_REPORT, { lead }); if ("refused" in pass) return pass.refused;
     const { a, head, file } = await tx(d, c, async (t) => {
       const all = await open(t); const { cell, ...p } = packText();
-      const a = lead ? { ...all, ...workFor(all, c.actor.id) } : all; // the lead's report holds what they see
+      const work = lead ? workFor(all, c.actor.id) : null; const a = work ? { ...all, irs: work.irs, findings: work.findings, tests: work.tests, verdicts: work.verdicts, earlierHeld: work.any } : all; // the lead's report holds what they see
       const lines = [`${cell(a.id, "Name", a.name)} (DRAFT REPORT)`, "", ...reportLines(engagementReport(a, cell)),
         `Generated ${new Date(t.now).toISOString().slice(0, 16).replace("T", " ")} UTC by ${c.actor.name}. Draft only: requires review by qualified personnel before use.`];
       const head = await t.auditHead(); // GAP-069: the company log's head when the report was made, to check the log against later

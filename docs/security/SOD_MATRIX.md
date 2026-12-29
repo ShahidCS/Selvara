@@ -581,7 +581,7 @@ Before phase 4d an analyst could accept up to Medium and a risk could be accepte
 | Action | Company Admin, Process Owner | External Auditor (assigned, access live) | Everyone else |
 |---|---|---|---|
 | Set the engagement type and period | Yes, until the populations are frozen | No | No |
-| Verdict on evidence shared with the engagement | No (management does not mark its own evidence) | Yes: Sufficient or Insufficient with what is missing | No |
+| Verdict on evidence shared with the engagement | No (management does not mark its own evidence). Management keeps seeing the verdicts of earlier auditors beside the one that counts | Yes: Sufficient or Insufficient with what is missing; an auditor sees the verdict that counts | No |
 | Draw a control test's sample on a shared control | No | Yes, during fieldwork or reporting; the sample comes from a stored seed | No |
 | Record the test's result (owner decision of 2026-12-29) | No | Yes, once, and only for the stored sample: the auditor who drew it, or the lead | No |
 | Draw a stored sample again (owner decision of 2026-12-29) | No | Yes, before a result is recorded, with a reason of 10+ characters: the auditor who drew it, or the lead. The audit log keeps the reason and both seeds (`audit.test.sample.redrawn`) | No |
@@ -590,7 +590,7 @@ Before phase 4d an analyst could accept up to Medium and a risk could be accepte
 
 The rule on earlier work holds on every path an auditor reads: the engagement and its lists, the report, Activity and the shared audit log (`lib/engagementWork.ts`). The dialog that grants access says what the new lead will see and what not. External Auditors are told about an engagement only while their access to it is live.
 
-The engagement report holds, on the screen and in the file alike, the engagement with its type and period, the requests, the information requests, the control tests with their samples, the verdicts, the findings and the number of draft findings left out (`lib/engagementReport.ts`).
+The engagement report holds, on the screen and in the file alike, the engagement with its type and period, the requests, the information requests, the control tests with their samples, the verdicts, the findings and the number of draft findings left out (`lib/engagementReport.ts`). Management's report also lists the verdicts of earlier auditors; a lead's report says when an earlier auditor's work was not handed over and is left out.
 
 The sample seed lets the company's reviewers and a second auditor re-perform the selection. Verdicts and tests show to the auditor by name, never by member id.
 

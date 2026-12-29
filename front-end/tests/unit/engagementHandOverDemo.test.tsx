@@ -34,6 +34,9 @@ describe("demonstration: a new lead auditor and earlier work", () => {
   });
   it("the audit log is shared for one access only, and its end is recorded", async () => {
     as("admin"); await svc.grantAuditorAccess("AUD-01"); await svc.setLogShare("AUD-01", { from: "2026-10-01", to: "2026-10-31" }); await svc.revokeAuditorAccess("AUD-01", "The audit firm changed its people");
+    // the dialog leaves out a period that was shared for an access that has ended, as the server's grant does
+    expect(svc.grantShows({ ...audit("AUD-01"), access: { status: "ended", endedAt: "2026-11-05", endedAtStamp: "2026-11-05 10:00" }, logShare: { from: "2026-10-01", to: "2026-10-31", at: "2026-11-01 09:00" } })).toContain("None of the audit log");
+    expect(svc.grantShows({ ...audit("AUD-01"), access: { status: "ended", endedAt: "2026-11-05", endedAtStamp: "2026-11-05 10:00" }, logShare: { from: "2026-10-01", to: "2026-10-31", at: "2026-11-06 09:00" } })).toContain("The audit log from 2026-10-01 to 2026-10-31");
     expect(svc.logShareOf(audit("AUD-01"))).toBeNull(); expect(last("audit.log.unshared")).toBe("AUD-01 ISO 27001 surveillance: audit log 2026-10-01 to 2026-10-31; auditor access ended");
   });
 });

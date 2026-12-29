@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { engagement, type Who } from "./engagementFixture";
 import { acceptStored } from "./evidenceFixtures";
+import { COOKIE, handle } from "@/server/core";
+import { logShareEndedWith } from "@/lib/engagementWork";
 
 /* Owner decision 2026-12-29: an earlier auditor's work on an engagement stays with the company unless it is handed over with the new access,
    the audit log is shared only for as long as the access it was shared for, and the engagement report says what it holds. */
@@ -52,6 +54,33 @@ describe("a new lead auditor and the work of an earlier one", () => {
     expect(ids(await seen(x, x.morgan))).toEqual([x.ir, x.declined, x.drafted, x.accepted, x.test, x.ev, id].sort()); expect(ids(await seen(x, x.kim))).not.toContain(x.ir);
     await x.co.post(x.jordan, `audits/${x.aud}/findings/${x.drafted}/issue`); expect(ids(await seen(x, x.kim))).toContain(x.drafted); // accepted now
   });
+  it("management keeps the earlier auditor's verdict beside the new one, on the engagement and in its report; the new lead sees the one that counts", async () => {
+    const x = await worked(); await x.revoke(); await x.grant(x.kim); const verdict = (v: string, comment = "") => x.at(`evidence/${x.ev}/verdict`, { verdict: v, comment }, x.kim);
+    await verdict("Insufficient", "The approval page is missing"); await verdict("Sufficient");
+    type V = { by: string; verdict: string; before?: { by: string; comment: string }[] }; const of = async (who: Who) => (await seen(x, who)).verdicts[x.ev] as V;
+    expect(await of(x.jordan)).toMatchObject({ by: "Kim Park", verdict: "Sufficient", before: [{ by: "Morgan Blake", comment: "The minutes are not signed yet" }] }); expect((await of(x.jordan)).before).toHaveLength(1);
+    expect((await of(x.kim)).before).toBeUndefined();
+    expect(await report(x, x.owen)).toMatch(new RegExp(`${x.ev} \\(version 1\\): Sufficient\\. By Kim Park, \\S+\\n  Earlier: ${x.ev} \\(version 1\\): Insufficient\\. Comment: The minutes are not signed yet\\. By Morgan Blake, `));
+    expect(await report(x, x.kim)).not.toContain("Morgan Blake, "); expect(await report(x, x.kim)).not.toContain("not signed yet");
+  });
+  it("the lead and the assigned auditors see each other's new verdict on evidence an earlier auditor judged; an auditor who returns sees their own", async () => {
+    const x = await worked(); await x.revoke(); await x.grant(x.kim); await x.co.post(x.jordan, `audits/${x.aud}/auditors`, { auditorId: x.lee.id });
+    const by = async (who: Who) => (await seen(x, who)).verdicts[x.ev]?.by; expect([await by(x.kim), await by(x.lee)]).toEqual([undefined, undefined]);
+    await x.at(`evidence/${x.ev}/verdict`, { verdict: "Sufficient", comment: "" }, x.lee); expect([await by(x.kim), await by(x.lee)]).toEqual(["Lee Ward", "Lee Ward"]);
+    expect(await report(x, x.kim)).toContain("Sufficient. By Lee Ward"); expect((await seen(x, x.kim)).earlierHeld).toBe(true);
+    await x.revoke(); await x.grant(x.morgan); expect((await seen(x, x.morgan)).verdicts[x.ev]).toMatchObject({ by: "Morgan Blake", comment: "The minutes are not signed yet" });
+    await x.revoke(); await x.grant(x.kim); expect(await by(x.kim)).toBeUndefined();
+  });
+  it("where the one thing held back is a verdict, the report still says so once the new lead has given their own", async () => {
+    const x = await engagement(); const ev = (await x.co.post<{ id: string }>(x.owen, "evidence", { name: "Q3 board minutes", type: "Record", controls: ["GOV-1"] })).id; acceptStored(x.co.d.ws, ev);
+    await x.co.post(x.jordan, `audits/${x.aud}/shared`, { kind: "evidence", id: ev, on: true }); await x.grant(x.morgan); const give = (who: Who) => x.co.post(who, `audits/${x.aud}/evidence/${ev}/verdict`, { verdict: "Sufficient", comment: "" });
+    await give(x.morgan); await x.revoke(); await x.grant(x.kim); await give(x.kim); expect(await report(x, x.kim)).toContain("Left out of this report"); expect((await seen(x, x.kim)).verdicts[ev].by).toBe("Kim Park");
+  });
+  it("the report says when earlier work is left out of it, and does not when it was handed over or management reads it", async () => {
+    const x = await worked(); const line = "Left out of this report: an earlier auditor's work that the company did not hand over"; expect(await report(x, x.morgan)).not.toContain(line);
+    await x.revoke(); await x.grant(x.kim); expect(await report(x, x.kim)).toContain(line); expect(await report(x, x.owen)).not.toContain(line);
+    await x.revoke(); await x.grant(x.kim, { handOver: true }); expect(await report(x, x.kim)).not.toContain(line);
+  });
   it("management hands it over by ticking the box, which the audit log says; only true counts", async () => {
     const x = await worked(); await x.revoke(); await x.grant(x.kim, { handOver: "yes" }); expect(ids(await seen(x, x.kim))).toEqual([x.accepted]);
     await x.revoke(); await x.grant(x.kim, { handOver: true });
@@ -92,6 +121,16 @@ describe("the shared audit log", () => {
     const x = await engagement(); await x.grant(x.morgan); await share(x); const kept = (await seen(x, x.jordan)).logShare; x.co.clock += 120_000; await x.revoke();
     await x.co.d.ws.tx({ id: "", name: "System", role: "system", tenantId: x.co.id, ip: "" }, x.co.clock, async (t) => { const r = (await t.get<{ logShare?: object }>("audit", x.aud))!; r.data.logShare = kept; await t.update("audit", x.aud, r.data, r.version); });
     await x.grant(x.kim); expect((await seen(x, x.jordan)).logShare).toBeUndefined(); expect(lastShare(x).target).toMatch(/auditor access was granted anew$/);
+  });
+  it("one shared on the last day, after that day ended where the granter is, is for the next auditor", async () => {
+    const x = await engagement(); const day = x.co.day(0); const post = (p: string, b: Record<string, unknown>) => handle(x.co.d, { method: "POST", path: `ws/audits/${x.aud}/${p}`.split("/"), body: b, ip: "198.51.100.7", cookies: { [COOKIE]: x.jordan.cookie },
+      headers: { origin: "https://app.example.test", "content-type": "application/json", "user-agent": "Mozilla/5.0 Chrome/140", "x-time-zone": "Asia/Karachi" } });
+    expect((await post("auditor-access", { auditorId: x.morgan.id, until: day })).status).toBe(200); await post("log-share", { from: x.co.day(-1), to: day }); const first = (await seen(x, x.jordan)).logShare;
+    x.co.clock = Date.parse(`${day}T20:30:00Z`); x.jordan.cookie = await x.co.signIn(x.jordan); await post("log-share", { from: x.co.day(-2), to: day }); expect(x.co.log("audit.auditor.access.expired")).toHaveLength(1);
+    expect((await post("auditor-access", { auditorId: x.kim.id, until: x.co.day(20) })).status).toBe(200); expect((await seen(x, x.jordan)).logShare).toMatchObject({ from: x.co.day(-2) });
+    // the rule itself: what was shared while that access was live is not the next auditor's
+    const ended = { status: "ended", endedBy: "System", endedAt: day, endedAtStamp: `${day} 23:59`, untilAt: Date.parse(`${day}T19:00:00Z`) };
+    expect(logShareEndedWith(ended, first as { at: string })).toBe(true); expect(logShareEndedWith(ended, { at: `${day} 20:30` })).toBe(false); expect(logShareEndedWith({ status: "granted" }, first as { at: string })).toBe(false);
   });
   it("leaves out an earlier auditor's work that was not handed over", async () => {
     const x = await worked(); await x.revoke(); await x.grant(x.kim); await share(x);

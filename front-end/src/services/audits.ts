@@ -21,7 +21,7 @@ import { controlsReleasedDemo } from "./evidenceBacking";
 import { demoPackCheck, demoPackDone } from "./exports";
 import { ENGAGEMENT_REPORT, packText } from "@/lib/reportPacks";
 import { engagementReport, reportLines } from "@/lib/engagementReport";
-import { auditorWork, earlierFor, noEarlier, workText } from "@/lib/engagementWork";
+import { auditorWork, earlierFor, logShareEndedWith, noEarlier, workText } from "@/lib/engagementWork";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export const AUDIT_FWS = ["ISO 27001", "SOC 2", "GDPR", "PCI DSS", "NIST CSF", "-"];
@@ -137,7 +137,7 @@ export function earlierWorkFor(a: any, who: string): string {
 }
 /** What the engagement shares with its auditors now, in words, for the person who grants the access. */
 export function grantShows(a: any): string[] {
-  const sh = sharedOf(a); const n = (k: number, one: string, many: string) => (k ? [`${k} ${k === 1 ? one : many}`] : []); const log = logShareOf(a); const accepted = (a.findings ?? []).filter((f: any) => f.status !== "Draft" && f.status !== "Rejected").length;
+  const sh = sharedOf(a); const n = (k: number, one: string, many: string) => (k ? [`${k} ${k === 1 ? one : many}`] : []); const share = logShareOf(a); const log = logShareEndedWith(a.access, share) ? null : share; const accepted = (a.findings ?? []).filter((f: any) => f.status !== "Draft" && f.status !== "Rejected").length;
   const items = [...n(sh.controls.length, "control", "controls"), ...n(sh.evidence.length, "evidence item", "evidence items"), ...n(sh.policies.length, "policy", "policies"), ...n(sharedSnapshotsOf(a).length, "risk register snapshot", "risk register snapshots")];
   return [`The engagement, its framework (${a.fw}) and its requests to the company (${(a.pbc ?? []).length})`, items.length ? `Shared records: ${items.join(", ")}` : "No shared records yet", ...(accepted ? [`Findings the company accepted (${accepted})`] : []),
     log ? `The audit log from ${log.from} to ${log.to}` : "None of the audit log"];

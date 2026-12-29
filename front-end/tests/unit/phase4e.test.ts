@@ -165,7 +165,9 @@ describe("engagement test records (M2, M3; two steps, owner decision 2026-12-29)
     expect((await post(`/${r.id}/redraw`, why, kim)).status).toBe(404); expect((await post(`/${r.id}/redraw`, why, jordan)).status).toBe(403);
     expect((await call("POST", `ws/audits/${aud}/auditors`, { auditorId: kim.id }, jordan.cookie)).status).toBe(200);
     for (const step of ["redraw", "result"]) expect(err(await post(`/${r.id}/${step}`, { ...why, result: "Pass", note: "", seed: r.seed }, kim))).toBe("Only Morgan Blake or the engagement's lead auditor can do this.");
+    expect(err(await draw({}, kim))).toBe(`${r.id} already has a sample for this control and procedure. Morgan Blake or the engagement's lead auditor records its result or draws it again.`);
     const k = body<Drawn>(await draw({ procedure: "Compared the approvers with the board's list" }, kim));
+    expect(err(await draw({ procedure: "Compared the approvers with the board's list" }, mo))).toMatch(/Record its result, or draw it again with a reason\.$/); // the lead takes either step
     expect((await post(`/${k.id}/result`, { result: "Pass", note: "", seed: k.seed }, mo)).status).toBe(200); // the lead
     expect((await post(`/ET-99/result`, { result: "Pass", note: "", seed: k.seed })).status).toBe(404);
     expect((await call("POST", `ws/audits/${aud}/auditor-access/revoke`, { reason: "The audit firm changed its people" }, jordan.cookie)).status).toBe(200);

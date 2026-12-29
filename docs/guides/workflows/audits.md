@@ -77,6 +77,12 @@ Runs internal and external audit engagements: management (Company Admin or Owner
 - by / byId / at (who drew the sample, when)
 - redraws[] (each earlier sample with who, when and why it was replaced)
 
+**Evidence verdict (engagement.verdicts, by evidence id)** (owned by the auditor who gave it)
+
+- verdict Sufficient | Insufficient, comment (what is missing), ver (the version seen)
+- by / byId / at
+- before[] (verdicts other auditors gave earlier, at most 20; management only)
+
 **Finding** (owned by drafted by an assigned auditor (the lead or another); decided by management)
 
 - id F-n
@@ -196,7 +202,7 @@ stateDiagram-v2
 5. **External Auditor** (the lead or another assigned auditor) raises an information request → the engagement's creator is notified → **Company Admin or Owner** responds → the lead auditor (or management, once answered) closes it; another assigned auditor is refused with the lead's name.
 6. **External Auditor** (the lead or another assigned auditor) tests a shared control in two steps (owner decision 2026-12-29): draws the sample (procedure, population, size), which is stored with its seed (`audit.test.sample.drawn`) → looks at those items → records Pass or Exception for them, once (`audit.test.recorded`). Drawing it again needs a reason of 10+ characters, kept in the audit log with both seeds (`audit.test.sample.redrawn`), and is refused once a result is recorded.
 7. **External Auditor** (the lead or another assigned auditor) drafts a finding (title, severity, recommendation) → the creator is notified → **Company Admin or Owner** accepts it (a real issue is created, owned by the accepting manager, due in 14 days, linked to the finding) or declines it with a reason → the auditor is notified.
-8. **Lead auditor** or **Company Admin or Owner** generates the draft engagement report → the checks of an export of Audits (permission, the company's confirmation, secret-looking values) → `audit.report.generated`; another assigned auditor is refused with the lead's name. It holds, on the screen and in the file alike: the engagement with its type and period, the requests (PBC), the information requests with their answers, the control tests (procedure, sample, items, seed, result, note, who and when), the verdicts on evidence, the findings, and the number of draft findings left out. A lead's report holds what they see.
+8. **Lead auditor** or **Company Admin or Owner** generates the draft engagement report → the checks of an export of Audits (permission, the company's confirmation, secret-looking values) → `audit.report.generated`; another assigned auditor is refused with the lead's name. It holds, on the screen and in the file alike: the engagement with its type and period, the requests (PBC), the information requests with their answers, the control tests (procedure, sample, items, seed, result, note, who and when), the verdicts on evidence, the findings, and the number of draft findings left out. A lead's report holds what they see and says when an earlier auditor's work was not handed over; management's also lists earlier auditors' verdicts on the same evidence.
 9. **Company Admin or Owner** completes the engagement ("Complete & end auditor access" while access is live) → refused while drafts await a decision or IRs are open; a reason is required if findings or PBC items are still open → access ends for the lead and every assigned auditor, answered IRs close, the engagement is locked.
 10. Phase 4c follow-up: **External Auditor** assigned to the engagement (live access) or **Company Admin or Owner** chooses Request evidence on the engagement page (or Request evidence beside a shared control that needs evidence) → an evidence request (Evidence section 20) → the assignee submits → an internal reviewer accepts it → the evidence is shared with the engagement (BP-013)
 
