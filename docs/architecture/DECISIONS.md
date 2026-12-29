@@ -184,8 +184,31 @@ What was built is in the [changelog](../../CHANGELOG.md). The SoD and retention 
 |---|---|---|
 | P7 | On an hourly schedule, after a daily run was cut short by the time limit, the monitor and Platform Security stay `failed` until the next daily run, even when a later run has caught up | BP-011: `runResult` in `lib/schedulerRun.ts`, `jobsView` in `server/scheduler.ts` |
 
+## Role testing fixes (owner decisions, 2026-12-29)
+
+Six decisions taken before the fixes were built (numbering continues from the section above). Contract in [SOD_MATRIX.md](../security/SOD_MATRIX.md).
+
+| # | Decision | Implementation |
+|---|---|---|
+| 18 | A session opened by one company's single sign-on enters another of the person's companies only after **the Selvara password and the person's own second step** | `switchCompany` in `server/core.ts`, `server/stepup.ts` |
+| 19 | For a person who is active in several companies, two-step verification is **reset by Selvara platform staff only** | `server/mfaReset.ts`, `server/admin8.ts`; migration 0050 |
+| 20 | A vendor in use that is raised to Critical **stays in use, clearly marked**, while the new gate approval is collected | `server/ws/vendors.ts`; `vendorGateStands` in `lib/rulesWs.ts` |
+| 21 | When an emergency policy change is in force without an approval, **the company admins are told and decide**; nothing is put back automatically | `lib/policyEmergency.ts`, `server/ws/policies.ts` |
+| 22 | A report pack **follows the export permission of the data inside it** | `lib/reportPacks.ts`, `server/ws/packs.ts` |
+| 23 | A member with the Risk Committee duty **decides risk acceptances from My Work**, whatever their company role | `lib/duties.ts`, `acceptanceDecision` in `server/ws/risk.ts` |
+
+**Proposed, owner to confirm** (chosen while building; in force as described until the owner decides)
+
+| # | Choice | Where |
+|---|---|---|
+| P8 | For decision 18, the second step must be one the account had **before the session began**; one added during the session counts from the next sign-in | `server/core.ts` |
+| P9 | The board pack is not refused when a permission is missing: that area shows **totals with the reason**. With the default permissions this applies to a Risk Analyst | `boardRows` in `lib/reportPacks.ts` |
+| P10 | The lead auditor of an engagement keeps its report until the company takes **External Auditor** off the Audits export list | `server/ws/audits.ts` |
+| P11 | Ticking a treatment action done stays possible while an acceptance waits, and whoever ticks it may still decide | `toggleAct` in `server/ws/risk.ts` |
+| P12 | **One** company admin puts the last approved policy version back in force, with a reason, also the person who published the emergency change: a second person approved that version before | `server/ws/policies.ts` |
+
 ## Still open (need an owner answer)
-- The choice P7 above.
+- The choices P7 to P12 above.
 
 ## Backend (cannot be solved in the front-end)
 Design for the server foundation (tenants, isolation, server-side rules, approvals, audit), with the decisions it needs: [BACKEND_FOUNDATION.md](BACKEND_FOUNDATION.md) (design accepted by the owner on 2026-11-18, all six decisions as recommended; security and compliance review pending).
