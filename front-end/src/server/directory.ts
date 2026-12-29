@@ -39,6 +39,10 @@ export interface DomainCheck { status: DomainStatus; failures: number; verifiedA
 /** Builds an audit entry for the acting person (core.ts knows the name, address and company). */
 export type Log = (action: string, target: string) => AuditRow;
 
+/** A Team request a sweep marked Expired. */
+export type RanOutTeam = Pick<ApprovalRow, "id" | "title" | "requestedBy" | "expiresAt">;
+/** What a sweep of a company's Team requests and invitations marked Expired; `ranOut`: the requests, so that each requester is told (teamOutcome.ts). */
+export interface TeamSwept { requests: number; invitations: number; ranOut: RanOutTeam[] }
 export interface Directory {
   /** The person's platform role, if they are active platform staff. */
   platformRole(userId: string): Promise<PlatformRole | null>;
@@ -126,7 +130,7 @@ export interface Directory {
   invitations(tenantId: string, actorId: string): Promise<InvitationRow[]>;
   /** GAP-065: marks the company's pending Team requests and invitations past their expiry Expired, oldest first and at most 50 of each, each
    *  with its entry (approval.<kind>.expired, member.invitation.expired), in one transaction. Rows another request holds are skipped. */
-  sweepTeam(tenantId: string, actorId: string, at: number, log: Log): Promise<{ requests: number; invitations: number }>;
+  sweepTeam(tenantId: string, actorId: string, at: number, log: Log): Promise<TeamSwept>;
   /** A new pending invitation (72 hours). Null when one is already pending for the email. */
   createInvitation(tenantId: string, actorId: string, inv: { email: string; role: string; tokenHash: string | null; approvalId?: string }, at: number, entry: AuditRow): Promise<string | null>;
   /** Replaces the invitation's link (the old one stops working). Null when it is not pending or has expired. */
@@ -487,7 +491,7 @@ export class PgDirectory implements Directory {
           select id from invitations where tenant_id = $1 and status = 'Pending' and expires_ms <= $2 order by created_ms, id limit $3 for update skip locked
         ) x where i.id = x.id returning i.id, i.email, i.role, i.created_ms`, [tenantId, at, TEAM_SWEEP_MAX]);
       for (const x of inv.sort((a, b) => Number(a.created_ms) - Number(b.created_ms) || a.id.localeCompare(b.id))) await q.query(auditSql, auditArgs(log("member.invitation.expired", `${x.email} (${x.role}); ${x.id}`)));
-      return { requests: reqs.length, invitations: inv.length };
+      return { requests: reqs.length, invitations: inv.length, ranOut: reqs.map(({ id, title, requestedBy, expiresAt }) => ({ id, title, requestedBy, expiresAt })) };
     });
   }
   async createInvitation(tenantId: string, actorId: string, i: { email: string; role: string; tokenHash: string | null; approvalId?: string }, at: number, entry: AuditRow) {
@@ -1120,7 +1124,7 @@ export class MemoryDirectory implements Directory {
     for (const a of reqs) { a.status = "Expired"; await this.store.audit(log(`approval.${a.kind}.expired`, `${a.title} (${a.id})`)); }
     const inv = this.invites.filter((x) => x.tenantId === tenantId && x.status === "Pending" && x.expiresAt <= at).sort(oldest).slice(0, TEAM_SWEEP_MAX);
     for (const x of inv) { x.status = "Expired"; await this.store.audit(log("member.invitation.expired", `${x.email} (${x.role}); ${x.id}`)); }
-    return { requests: reqs.length, invitations: inv.length };
+    return { requests: reqs.length, invitations: inv.length, ranOut: reqs.map(({ id, title, requestedBy, expiresAt }) => ({ id, title, requestedBy, expiresAt })) };
   }
   async createInvitation(tenantId: string, actorId: string, i: { email: string; role: string; tokenHash: string | null; approvalId?: string }, at: number, entry: AuditRow) {
     const id = await this.addInvite(tenantId, actorId, i, at); if (id) await this.store.audit({ ...entry, target: `${entry.target}; ${id}` }); return id;

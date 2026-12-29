@@ -48,6 +48,7 @@ import { sweepRisk, type Risk } from "./ws/risk";
 import { decayStale, sweepExceptions } from "./ws/assurance";
 import { acknowledgesPolicies, sweepPolicies, type Policy } from "./ws/policies";
 import { sweepPeople } from "./ws/people";
+import { sweepTeam } from "./expiry";
 import { sweepApprovals } from "./ws/common";
 import { ISSUE_KINDS, type Issue } from "./ws/issues";
 import { runReminders } from "./ws/evidenceRequests";
@@ -187,6 +188,7 @@ const addDays = (iso: string, days: number) => isoDayOf(Date.parse(iso + "T00:00
  *  to platform staff (their list shows the expiry). */
 async function approvalReminders(t: WsTx, c: JobCtx): Promise<number> {
   await sweepRisk(t); await sweepExceptions(t); await sweepPolicies(t); await sweepPeople(t); await sweepApprovals(t, ISSUE_KINDS);
+  c.after.push(async (d) => { await sweepTeam(d, c.tenantId, ""); }); // Team requests and invitations: their own store, once this is committed
   let n = 0;
   for (const a of await t.pendingApprovals(null, false, 2000)) {
     const span = a.expiresAt - a.createdAt; if (span <= 0 || a.approverRoles.includes("platform")) continue;

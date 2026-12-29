@@ -95,5 +95,5 @@ export function dueText(t: { due: string | null }, today: string): string {
 }
 
 /** A request to join, as the task of a company admin (server/ws/insight.ts and the demonstration). */
-export const joinTask = (x: { id: string; name: string; requestedAt: number }): ActionItem => ({ id: `join:${x.id}`, kind: "join-request", title: `Decide ${x.name}'s request to join`, detail: `Asked on ${new Date(x.requestedAt).toISOString().slice(0, 10)}`, path: "/ws/team", due: null, decision: true, sev: "Medium" });
+export const joinTask = (x: { id: string; name: string; requestedAt: number }): ActionItem => ({ id: `join:${x.id}`, kind: "join-request", title: `Decide ${x.name}'s request to join`, detail: `Asked on ${new Date(x.requestedAt).toISOString().slice(0, 10)}`, path: "/ws/team/members", due: null, decision: true, sev: "Medium" });
 export const joinNotice = (name: string, company: string): string => `${name} asks to join ${company}. Approve or reject the request in Team & Rules, Members.`;

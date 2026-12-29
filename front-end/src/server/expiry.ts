@@ -19,6 +19,7 @@ import type { AuditRow, Deps } from "./types";
 import { isoUtc } from "./ws/store";
 import { logFailure } from "./errors";
 import { tellOutcome } from "./platformNotices";
+import { teamRanOut } from "./teamOutcome";
 
 /** GAP-081: the most platform requests one sweep marks; the rest wait for the next one. */
 export const SWEEP_MAX = 50;
@@ -105,6 +106,9 @@ export async function sweepPlatformAll(d: Deps): Promise<number> {
 /** GAP-065: the company's Team requests and invitations that ran out. Best effort, as above (neither can be used once it has run out). */
 export async function sweepTeam(d: Deps, tenantId: string, actorId: string) {
   const at = d.now();
-  try { return await d.dir.sweepTeam(tenantId, actorId, at, systemLog(at, "Access", tenantId)); }
-  catch (e) { logFailure("expiry (team)", e); return { requests: 0, invitations: 0 }; }
+  try {
+    const out = await d.dir.sweepTeam(tenantId, actorId, at, systemLog(at, "Access", tenantId));
+    for (const a of out.ranOut) await teamRanOut(d, tenantId, a);
+    return out;
+  } catch (e) { logFailure("expiry (team)", e); return { requests: 0, invitations: 0, ranOut: [] }; }
 }

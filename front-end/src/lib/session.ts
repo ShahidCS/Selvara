@@ -88,7 +88,7 @@ export async function requestToJoin(input: JoinInput): Promise<void> {
   members().push({ id: "JR-" + secureHex(4).toUpperCase(), name, email, salt, hash: await sha256(salt + ":" + String(input.password)), status: "Pending", requestedAt: Date.now() });
   saveJoinRequests();
   wsLog("team.join.requested", `${name} <${email}>`, "Access", `${name} (not signed in)`);
-  for (const p of DATA.people) if (memberRole(p) === ADMIN_ROLE && !p.suspended) notifyDemo(p.name, joinNotice(name, "your company"), "/ws/team"); // as the server (core.ts tellJoinRequest)
+  for (const p of DATA.people) if (memberRole(p) === ADMIN_ROLE && !p.suspended) notifyDemo(p.name, joinNotice(name, "your company"), "/ws/team/members"); // as the server (core.ts tellJoinRequest)
 }
 
 /* ---------- passwords ---------- */

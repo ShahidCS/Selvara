@@ -23,13 +23,13 @@ describe("a request to join", () => {
   it("is told to every active admin once per person, and to nobody else; the answer is the same", async () => {
     const first = await join("robin@northwind.example"); expect(first).toEqual({ status: 202 });
     expect(await join("robin@northwind.example")).toEqual(first); expect(await join("robin@northwind.example", "Robin Vale", "no-such-company")).toEqual(first);
-    for (const a of [casey, jordan]) expect(x.told(a.id, /Robin Vale asks to join Northwind Test/)).toEqual([expect.objectContaining({ link: "/ws/team", tenantId: x.NORTH })]);
+    for (const a of [casey, jordan]) expect(x.told(a.id, /Robin Vale asks to join Northwind Test/)).toEqual([expect.objectContaining({ link: "/ws/team/members", tenantId: x.NORTH })]);
     expect(x.told(lee.id, /asks to join/)).toEqual([]);
     x.w.ip = "198.51.100.8"; await join("sky@northwind.example", "Sky Tan"); expect(x.told(casey.id, /asks to join/)).toHaveLength(2);
   });
   it("is a decision in the admins' My Work until one of them decided it", async () => {
     await join("robin@northwind.example"); const mine = await tasks(casey);
-    expect(mine).toEqual([expect.objectContaining({ title: "Decide Robin Vale's request to join", path: "/ws/team", decision: true })]); expect(await tasks(jordan)).toHaveLength(1); expect(await tasks(lee)).toEqual([]);
+    expect(mine).toEqual([expect.objectContaining({ title: "Decide Robin Vale's request to join", path: "/ws/team/members", decision: true })]); expect(await tasks(jordan)).toHaveLength(1); expect(await tasks(lee)).toEqual([]);
     const id = mine[0].id.slice("join:".length); expect((await x.call("POST", `team/join-requests/${id}/approve`, { reason: "Joins the compliance team" }, jordan.cookie)).status).toBe(200); expect(await tasks(casey)).toEqual([]);
   });
 });

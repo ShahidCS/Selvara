@@ -2079,13 +2079,16 @@ describe.runIf(!!URL_)("tenant isolation in the database (row level security)", 
       const live = (await pdir.createInvitation(K, mo, { email: "pia@k.example.test", role: "employee", tokenHash: hash(8) }, Date.now(), sys(K)("member.invited", "pia")))!;
       const other = (await pdir.createInvitation(A, alex, { email: "quin@a.example.test", role: "employee", tokenHash: hash(9) }, t0, sys(A)("member.invited", "quin")))!;
       const out = await pdir.sweepTeam(K, mo, Date.now(), sys(K));
-      expect(out).toEqual({ requests: 1, invitations: 1 });
+      expect(out).toEqual({ requests: 1, invitations: 1, ranOut: [{ id: req, title: "Invite ned@k.example.test as admin", requestedBy: mo, expiresAt: t0 + 72 * 3600_000 }] });
       const st = async (table: string, id: string) => (await admin.query(`select status from public.${table} where id = $1`, [id])).rows[0].status;
       expect([await st("approvals", req), await st("invitations", inv), await st("invitations", live), await st("invitations", other)]).toEqual(["Expired", "Expired", "Pending", "Pending"]);
       expect(Number((await admin.query("select decided_ms from public.invitations where id = $1", [inv])).rows[0].decided_ms)).toBe(t0 + 72 * 3600_000);
-      expect(await pdir.sweepTeam(K, mo, Date.now(), sys(K))).toEqual({ requests: 0, invitations: 0 }); // once
+      expect(await pdir.sweepTeam(K, mo, Date.now(), sys(K))).toEqual({ requests: 0, invitations: 0, ranOut: [] }); // once
       expect(await entries("approval.team-invite.expired")).toEqual([{ actor: "System", actor_id: null, tenant_id: K, target: `Invite ned@k.example.test as admin (${req})` }]);
       expect(await entries("member.invitation.expired")).toEqual([{ actor: "System", actor_id: null, tenant_id: K, target: `ola@k.example.test (employee); ${inv}` }]);
+      // the hourly job sweeps as the company, with no person
+      const late = await pdir.requestApproval(K, mo, { kind: "team-invite", title: "Invite rae@k.example.test as admin", subject: "rae@k.example.test", payload: { email: "rae@k.example.test", role: "admin" }, needs: 1, approverRoles: ["admin"], forbid: [], ttlMs: 72 * 3600_000 }, t0, sys(K)("approval.team-invite.requested", "rae"));
+      expect(await pdir.sweepTeam(K, "", Date.now(), sys(K))).toMatchObject({ requests: 1, invitations: 0, ranOut: [{ id: late, requestedBy: mo }] }); expect(await st("approvals", late)).toBe("Expired");
       // a member of another company sweeping company K's rows changes nothing
       expect(await pdir.sweepTeam(K, alex, Date.now(), sys(K)).catch(() => ({ requests: 0, invitations: 0 }))).toEqual({ requests: 0, invitations: 0 });
     });

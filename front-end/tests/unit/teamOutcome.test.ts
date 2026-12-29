@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
+import { runTick } from "@/server/scheduler";
 import { invitationLabel, LINK_NOT_SENT, type InvitationItem } from "@/services/team";
 import { body, world, type Who, type World } from "./identityHarness";
 
@@ -43,5 +44,20 @@ describe("a request Selvara decides", () => {
     expect((await x.call("POST", `admin/assisted-requests/${id}/approve`, { reason: "Called the company back" }, ravi.cookie)).status).toBe(200);
     expect(x.outbox.filter((m) => m.to === "lee@contoso.example")).toHaveLength(1);
     expect(x.told(sky.id, /^Selvara platform staff approved your request: Invite .* The invitation was emailed\./)).toEqual([expect.objectContaining({ tenantId: x.CONTOSO })]);
+  });
+});
+describe("the outcome of a Team request", () => {
+  const HOUR = 3600_000; const member = (who: Who) => x.dir.memberships.find((m) => m.userId === who.id)!;
+  it("is not told to a requester who is no longer an active Company Admin; the invitation still goes", async () => {
+    const id = await ask(); await x.member("sam@northwind.example", "Sam Hayes", [x.NORTH, "admin"]); member(casey).role = "employee"; x.outbox.length = 0;
+    expect((await decide(id, "approve")).status).toBe(200); expect(x.told(casey.id, /your request/i)).toEqual([]); expect(x.outbox.filter((m) => m.to === NEW)).toHaveLength(1);
+  });
+  it("is told when it ran out, once, when Team & Rules is read or by the hourly job", async () => {
+    await ask(); x.w.clock += 73 * HOUR; await runTick(x.d, ["approval-reminders"]); await runTick(x.d, ["approval-reminders"]);
+    expect(x.told(casey.id, /^Your request ran out before anybody decided it: Invite robin@northwind\.example as admin\. Ask again if it is still needed\.$/)).toEqual([expect.objectContaining({ tenantId: x.NORTH, link: "/ws/team/requests" })]);
+    expect(x.log("approval.team-invite.expired")).toHaveLength(1); casey.cookie = await x.signIn(casey.email); await x.call("GET", "team/approvals", {}, casey.cookie); expect(x.told(casey.id, /ran out/)).toHaveLength(1);
+  });
+  it("is not told of a request that ran out long ago", async () => {
+    await ask(); x.w.clock += 30 * 24 * HOUR; await runTick(x.d, ["approval-reminders"]); expect(x.log("approval.team-invite.expired")).toHaveLength(1); expect(x.told(casey.id, /ran out/)).toEqual([]);
   });
 });

@@ -603,7 +603,7 @@ const signOut: H = async (d, r) => {
 /** The company's active admins are told of a new request to join, once per person in a week; it is a task in their My Work until one of them
  *  decided it. The person who asked gets the same answer, whatever happens here. */
 const tellJoinRequest = async (d: Deps, tenantId: string, company: string, userId: string, who: string) => {
-  try { if (await tellOnce(d, `${tenantId}:join-${userId}`)) await tellPeople(d, (await d.dir.admins(tenantId, "")).filter((x) => x !== userId), { tenantId, link: "/ws/team", text: joinNotice(who, company || "your company") }); }
+  try { if (await tellOnce(d, `${tenantId}:join-${userId}`)) await tellPeople(d, (await d.dir.admins(tenantId, "")).filter((x) => x !== userId), { tenantId, link: "/ws/team/members", text: joinNotice(who, company || "your company") }); }
   catch (e) { logFailure("join request notice", e); }
 };
 /** A request to join names the company by its code. The answer is the same whether or not the email or the code is known, so neither can be
@@ -1263,12 +1263,12 @@ const approvalDecide = admin(async (d, r, c) => {
     if (approvalNeedsStepUp(ap.kind) && !decisionRefusal(ap, actor, d.now())) { const confirm = await confirmGate(d, r, c, approvePurpose(ap.id), APPROVE_STEP_UP_MSG); if (confirm) return confirm; }
   }
   const o = await d.dir.decideApproval(c.company.id, actor, id, decision === "approve", why, d.now(), logFor(d, r, c));
-  if (o.ok && ap) await teamDecided(d, { tenantId: c.company.id, company: c.company.name, a: ap, approved: o.status === "Approved", by: c.p.person, reason: why, ip: r.ip });
   if (o.ok && o.status === "Approved" && ap?.kind === OWNER_KIND) await adminsChanged(d, { tenantId: c.company.id, id: c.p.id, ip: r.ip }, ap.requestedBy);
   if (o.ok && ap?.kind === SETTING_KIND && ap.payload.key === "sso.enforce") await settleRequirement(d, c.company.id, r.ip); // a pause for the plan ends with what made it wait
   if (o.ok && o.status === "Approved" && enforcing) await endUncoveredSessions(d, c.company.id, r.ip); // gap G2: password sessions of the people now covered end
   if (o.ok && o.status === "Approved" && ap?.kind === "team-role") await endLostDelegations(d, wsActor(c, r), String(ap.payload.userId)); // SOD_MATRIX section 9
   if (o.ok && o.status === "Approved" && ap?.kind === "team-resume") await syncAfterResume(d, c.company.id, r.ip, String(ap.payload.userId), c.p.person);
+  if (o.ok && ap) await teamDecided(d, { tenantId: c.company.id, company: c.company.name, a: ap, approved: o.status === "Approved", by: c.p.person, reason: why, ip: r.ip }); // once the decision has taken effect
   if (o.ok && o.status === "Approved" && ap?.kind === "team-role") {
     const me = { tenantId: c.company.id, id: c.p.id, ip: r.ip };
     return ok({ status: o.status, ...warnings(await breakGlassWarning(d, me, { id: ap.subject, name: String(ap.payload.name) }, "is no longer a company admin"), await adminsChanged(d, me)) });
