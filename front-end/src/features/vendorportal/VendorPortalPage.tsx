@@ -4,7 +4,8 @@ import { Icon, Stepper } from "@/components/ui";
 import { API_MODE } from "@/services/http";
 import * as svc from "@/features/vendorportal/services/vendorPortal";
 import invite from "@/features/vendorportal/data/vendorInviteSeed.json";
-import { CLARIFICATIONS, CONTROLS, IDLE_MS, INVITE, MSG, QUESTIONS, type ClarBase } from "@/features/vendorportal/lib/vendorSubmission";
+import { CLARIFICATIONS, CONTROLS, INVITE, MSG, QUESTIONS, type ClarBase } from "@/features/vendorportal/lib/vendorSubmission";
+import { sessionSeen, watchIdle } from "./lib/idle";
 import { useAnswers } from "./useAnswers";
 import VerifyEmail, { type StepOutcome } from "./VerifyEmail";
 import OtpStep from "./OtpStep";
@@ -27,7 +28,7 @@ const STAGE_AT: Partial<Record<Step, number>> = { verify: 0, otp: 1, mfa: 2, cod
 /** Production (group 8b): the portal on the server, opened from the link in the vendor contact's email (ApiVendorPortal). */
 export default function VendorPortalPage() { return API_MODE === "http" ? <ApiVendorPortal /> : <VendorPortalDemo />; }
 function VendorPortalDemo() {
-  const [masked, setMasked] = useState("");
+  const [masked, setMasked] = useState(""); const [typed, setTyped] = useState("");
   const [toast, setToastS] = useState<VpToast | null>(null);
   const say = useCallback((msg: string, tone: VpTone = "info") => setToastS(msg ? { msg, tone } : null), []);
   /** A new step starts clean: the message from the step before is dropped unless this move brings its own (A-28). */
@@ -42,17 +43,12 @@ function VendorPortalDemo() {
   const a = useAnswers();
   const authed = AUTHED.includes(step);
 
-  const signOut = useCallback((msg: string) => { svc.resetVendorDemo(); setStep("verify", msg, "info"); setMasked(""); setCodes([]); }, [setStep]);
+  const signOut = useCallback((msg: string) => { svc.resetVendorDemo(); setStep("verify", msg, "info"); setMasked(""); setTyped(""); setCodes([]); }, [setStep]);
 
-  // 15-minute idle timeout: re-armed on activity, cleared on unmount / sign-out.
+  // The session ends 15 minutes after the last saved change (lib/idle.ts), as in production.
   useEffect(() => {
     if (!authed) return;
-    let t = 0;
-    const arm = () => { window.clearTimeout(t); t = window.setTimeout(() => signOut("Session ended after 15 minutes idle. Your answers were saved."), IDLE_MS); };
-    const evs = ["keydown", "pointerdown", "touchstart", "scroll"];
-    arm();
-    evs.forEach((e) => window.addEventListener(e, arm, { passive: true, capture: true }));
-    return () => { window.clearTimeout(t); evs.forEach((e) => window.removeEventListener(e, arm, { capture: true })); };
+    sessionSeen(); return watchIdle(() => signOut("Session ended after 15 minutes without a saved change. Your answers were saved."));
   }, [authed, signOut]);
 
   // Reference-id/step-name only; no email, code or answers.
@@ -77,7 +73,7 @@ function VendorPortalDemo() {
   const onVerifyEmail = async (email: string): Promise<StepOutcome> => {
     const r = await svc.verifyEmail(email);
     switch (r.status) {
-      case "ok": setMasked(r.masked || "•••"); setStep("otp"); return { kind: "ok" };
+      case "ok": setMasked(r.masked || "•••"); setTyped(email); setStep("otp"); return { kind: "ok" };
       case "dead": setStep("dead"); return { kind: "dead" };
       case "invalid": return { kind: "error", message: MSG.emailInvalid };
       case "personal": return { kind: "error", message: MSG.emailPersonal };
@@ -136,7 +132,7 @@ function VendorPortalDemo() {
         </div>
         {authed ? (
           <div style={{ display: "flex", gap: 10, alignItems: "center", fontSize: "var(--type-body-sm-size)", flexWrap: "wrap" }}>
-            <span style={{ color: "var(--muted)" }}>Signed in as {masked} · session ends after 15 min idle</span>
+            <span style={{ color: "var(--muted)" }}>Signed in as {masked} · ends 15 minutes after your last saved change</span>
             <button type="button" className="btn btn-secondary sm" style={{ borderRadius: 999 }} onClick={() => signOut("Signed out. Your answers were saved.")}>Sign out</button>
           </div>
         ) : null}
@@ -146,10 +142,10 @@ function VendorPortalDemo() {
           <main style={{ flex: "999 1 640px", minWidth: 0, display: "flex", flexDirection: "column", gap: 16 }}>
             {step in STAGE_AT ? <Stepper label="Progress through the assessment" steps={STAGES} current={STAGE_AT[step] ?? 0} futureLabel="Next" /> : null}
             {toast ? <Toast msg={toast.msg} tone={toast.tone} onClose={() => setToastS(null)} /> : null}
-            {step === "verify" && <VerifyEmail onVerify={onVerifyEmail} demoHint={DEMO ? invite.invitedEmail : undefined} />}
-            {step === "otp" && <OtpStep masked={masked} onVerify={onVerifyCode} demoHint={DEMO} />}
+            {step === "verify" && <VerifyEmail customer={INVITE.customerName} until={INVITE.expiresAt} first={typed} onVerify={onVerifyEmail} demoHint={DEMO ? invite.invitedEmail : undefined} />}
+            {step === "otp" && <OtpStep masked={masked} onVerify={onVerifyCode} onResend={() => onVerifyEmail(typed)} onBack={() => setStep("verify")} demoHint={DEMO} />}
             {step === "mfa" && <MfaStep mode={mfa.mode} setup={mfa.setup} account={masked} submit={(c, rec) => (mfa.mode === "enroll" ? svc.mfaConfirm(c) : svc.mfaVerify(c, rec))}
-              onDone={onSecond} onEnded={(why) => setStep("verify", why, "bad")} demoCode={svc.demoCurrentCode} />}
+              onDone={onSecond} onEnded={(why) => setStep("verify", why, "bad")} onRestart={async () => setMfa({ mode: "enroll", setup: await svc.mfaEnroll() })} demoCode={svc.demoCurrentCode} />}
             {step === "codes" && <RecoveryCodesStep codes={codes} onContinue={() => { setCodes([]); setStep("portal", "Authenticator app added. You can now complete the questionnaire.", "ok"); }} />}
             {step === "dead" && <DeadState onRestart={restart} />}
             {step === "portal" && <Questionnaire a={a} onSubmit={onSubmit} onToast={say} busy={busy} />}

@@ -25,9 +25,12 @@ async function under(d: Deps, bucket: string, key: string, max: number): Promise
   if (list.length >= max) return false;
   await d.store.kvSet(bucket, key, [...list, now], HOUR); return true;
 }
+/** One more code asked for from this network address (30 an hour), also when none is sent, so that the answer stays the same. */
+export const codeAskedFrom = (d: Deps, r: Req) => under(d, "vcode-ip", h(r.ip).slice(0, 32), 30);
+export const CODES_PER_HOUR = 5;
 /** Sends a code to `email` for this purpose and subject. Returns false only when the limits refused it (the caller says "wait"). */
 export async function sendCode(d: Deps, r: Req, v: Omit<Visitor, "created" | "last">, purposeText: string): Promise<boolean> {
-  if (!(await under(d, "vcode-ip", h(r.ip).slice(0, 32), 30)) || !(await under(d, "vcode-to", h(v.email).slice(0, 32), 5))) return false;
+  if (!(await codeAskedFrom(d, r)) || !(await under(d, "vcode-to", h(v.email).slice(0, 32), CODES_PER_HOUR))) return false;
   const code = String(randomInt(0, 1_000_000)).padStart(6, "0");
   await d.store.kvSet("vcode", codeKey(v), { hash: h(code), exp: d.now() + CODE_MS }, CODE_MS);
   await sendMail(d, v.email, { t: "code", code, purpose: purposeText }, { tenantId: v.tenantId, actor: "Visitor", ip: r.ip });

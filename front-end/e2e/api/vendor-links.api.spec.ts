@@ -122,9 +122,9 @@ test("signed out for inactivity: the last change is saved first; one that cannot
   test.setTimeout(240_000);
   const s = await setup(browser, baseURL!); const page = await s.ctx.newPage(); await page.clock.install(); await page.goto(`/vendor-portal#t=${s.link1}`); await s.signIn(page, FIRST);
   await comment(page).fill("Typed, then away"); await page.clock.fastForward(15 * 60_000 + 1_000);
-  await expect(page.getByText("Session ended after 15 minutes idle. Your answers were saved.")).toBeVisible({ timeout: 30_000 }); expect((await s.first()).portal.items.G1.comment).toBe("Typed, then away"); expect(s.jar.session).toBe("");
+  await expect(page.getByText("Session ended after 15 minutes without a saved change. Your answers were saved.")).toBeVisible({ timeout: 30_000 }); expect((await s.first()).portal.items.G1.comment).toBe("Typed, then away"); expect(s.jar.session).toBe("");
   await s.signIn(page, FIRST); s.net.drafts = "off"; await comment(page).fill("Typed without a connection"); await page.clock.fastForward(15 * 60_000 + 1_000);
-  await expect(page.getByRole("alert").filter({ hasText: "Session ended after 15 minutes idle. Your answer to G1 is not saved. It comes back when you sign in again in this tab." })).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByRole("alert").filter({ hasText: "Session ended after 15 minutes without a saved change. Your answer to G1 is not saved. It comes back when you sign in again in this tab." })).toBeVisible({ timeout: 30_000 });
   await expect(page.locator("body")).not.toContainText("Typed without a connection"); s.net.drafts = "on"; await s.signIn(page, FIRST);
   await expect(comment(page)).toHaveValue("Typed without a connection"); await expect(page.getByText("Your unsaved answer to G1 is back.")).toBeVisible(); await expect.poll(async () => (await s.first()).portal.items.G1.comment, { timeout: 30_000 }).toBe("Typed without a connection");
   // the server ended the session: the save that finds out keeps the text for the next sign-in, not for another questionnaire

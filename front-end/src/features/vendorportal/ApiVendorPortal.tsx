@@ -14,9 +14,13 @@ import { UPLOAD_MAX_BYTES } from "@/lib/uploadPolicy";
 import { PRESET_LABEL, type VendorPreset } from "@/lib/vendorPolicy";
 import { AnswerConflict } from "@/components/kit/AnswerConflict";
 import { afterSave, chooseAnswer, conflictIds, newerItems, revOf, shownValue, someIds, unsaved, withEdit, type Edits } from "@/lib/answerRevisions";
-import { OTHER_QUESTIONNAIRE, VENDOR_PAGE_HEADER } from "@/lib/vendorPage";
+import { formatInstantDay } from "@/lib/format";
+import { browserZone } from "@/lib/timeZone";
+import { MFA_SETUP_EXPIRED, OTHER_QUESTIONNAIRE, VENDOR_PAGE_HEADER } from "@/lib/vendorPage";
+import { clarificationMissing, evidenceMissing, NO_FILES } from "@/lib/vendorEvidence";
 import { clearAnswers, keepAnswers, pageMark, setPageMark, takeAnswers } from "./lib/keptAnswers";
 import { answerTabs, closeOtherTabs, saveOtherTabs } from "./lib/portalTabs";
+import { sessionSeen, watchIdle } from "./lib/idle";
 
 /* The standalone vendor assessment portal in production (programme group 8b): the vendor contact opens the link from their email, confirms
    the invited address, enters the code emailed to it, gives the code of their authenticator app (added at the first sign-in, GAP-055), and
@@ -28,36 +32,43 @@ import { answerTabs, closeOtherTabs, saveOtherTabs } from "./lib/portalTabs";
    someone else attached meanwhile stays until the person, seeing it, replaces it. Signing out saves first, and names what could not be saved.
    A link to another questionnaire, opened while this one is, is asked about: the answers here are saved, in every tab, then this session ends
    and the sign-in for the link starts. When a save finds that the session has ended, the answers wait in this tab for the same contact on the
-   same questionnaire (lib/keptAnswers.ts). */
+   same questionnaire (lib/keptAnswers.ts). The page signs out when the session does: 15 minutes after the last request the server answered,
+   so reading or typing without a save does not renew it (lib/idle.ts).
+   While the company cannot accept files (`files`), no file is asked for: a comment describes the evidence, and the company sees that no file is
+   attached (lib/vendorEvidence.ts). */
 type Answer = "" | "Y" | "P" | "N" | "NA";
 interface Question { domain: string; id: string; text: string; critical: boolean; evidence: string }
 interface Item { answer: Answer; comment: string; /** raised by every change of the answer or comment */ rev?: number; file: { name: string; /** names this file to the server, when it is replaced */ id?: string } | null }
 /** What the open questionnaire can say before its page closes: saves what can be saved, and names the questions that are still not saved. */
-type Leave = { save: () => Promise<string[]>; /** what is still not saved waits in this tab for the next sign-in */ keep: () => void };
-interface Portal { id: string; /** names this contact on this questionnaire to the server (lib/vendorPage.ts) */ page?: string; customer: string; vendor: string; due: string; status: "Sent" | "Submitted" | "Reopened"; version: number; clarify: string[]; clarifyNote: string; questions: Question[]; /** the preset it was sent with (owner decision of 2026-12-06) */ preset?: VendorPreset; items: Record<string, Item>; readiness: { unanswered: number; noEvidence: number; clar: number; ready: boolean }; /** WS5: the company's upload limit (bytes), sent with the questionnaire */ uploadMax?: number;
+type Leave = { save: () => Promise<string[]>; /** what is still not saved waits in this tab for the next sign-in; names those questions */ keep: () => string[] };
+interface Portal { id: string; /** names this contact on this questionnaire to the server (lib/vendorPage.ts) */ page?: string; customer: string; vendor: string; due: string; status: "Sent" | "Submitted" | "Reopened"; version: number; clarify: string[]; clarifyNote: string; questions: Question[]; /** the preset it was sent with (owner decision of 2026-12-06) */ preset?: VendorPreset; items: Record<string, Item>; readiness: { unanswered: number; noEvidence: number; clar: number; ready: boolean }; /** WS5: the company's upload limit (bytes), sent with the questionnaire */ uploadMax?: number; /** the company can accept files now */ files?: boolean; /** when the link stops working */ expiresAt?: number;
   /** phase 3c: the invited contact (submits, adds colleagues) or a colleague helping; the colleagues helping now (lead only) */ lead?: boolean; collaborators?: { email: string; addedAt: number }[] }
 type Step = "loading" | "switch" | "closed" | "verify" | "otp" | "mfa" | "codes" | "portal" | "done" | "dead" | "nomail";
 const ANSWERS: [Answer, string][] = [["Y", "Yes"], ["P", "Partially"], ["N", "No"], ["NA", "Not applicable"]];
 const STAGES = [{ key: "verify", label: "Confirm email" }, { key: "otp", label: "Enter code" }, { key: "mfa", label: "Authenticator app" }, { key: "portal", label: "Questionnaire" }, { key: "done", label: "Submitted" }];
 const AT: Partial<Record<Step, number>> = { verify: 0, otp: 1, mfa: 2, codes: 2, portal: 3, done: STAGES.length }; // submitted: every stage reads Done
 const CONTROLS = [
-  "A random link token, valid 30 days; a new link from your contact replaces it",
+  "A random link token, valid until its last day (at most 30 days) or until the answers are submitted; a new link from your contact replaces it",
   "The email must match the invited contact; three other addresses end the link",
   "Personal and temporary email domains are refused",
   "A 6-digit code by email: once, for 10 minutes, 5 tries",
   "Then an authenticator app (added at your first sign-in) or a single-use recovery code; 5 wrong codes end the session",
   "You see only this questionnaire; every request is checked on the server",
-  "Files: documents, spreadsheets, presentations and emails (no pictures), within your customer's size limit (at most 4 MB); type and content checked, scanned for malware when your customer has a scanner set up, stored privately",
+  "Files: documents, spreadsheets, presentations and emails (no pictures), within your customer's size limit (at most 4 MB); checked before they are stored privately",
   "Comments are plain text, up to 2,000 characters",
-  "Session cookie HttpOnly, Secure, SameSite=Strict; 15 minutes idle, 8 hours at most",
+  "Session cookie HttpOnly, Secure, SameSite=Strict; ends 15 minutes after your last saved change, 8 hours at most",
   "Colleagues you add (same email domain, at most 5) sign in the same way, never submit, and lose access when you submit or your customer changes the contact",
   "Sign-in, uploads and submissions are recorded in your customer's audit log",
 ];
-const post = <T,>(path: string, body: unknown) => apiFetch<T>(path, { method: "POST", body: JSON.stringify(body), headers: { [VENDOR_PAGE_HEADER]: pageMark() } });
+/** A request the server answered (also with a refusal, but not with "your session ended") renews the session's 15 minutes. */
+const answered = <T,>(p: Promise<T>): Promise<T> => p.then((x) => { sessionSeen(); return x; }, (e: unknown) => { if (e instanceof ApiError && e.status > 0 && e.status !== 401) sessionSeen(); throw e; });
+const post = <T,>(path: string, body: unknown) => answered(apiFetch<T>(path, { method: "POST", body: JSON.stringify(body), headers: { [VENDOR_PAGE_HEADER]: pageMark() } }));
 /** The link's token, from the address fragment ("" for none). */
 const tokenHere = () => (typeof window === "undefined" ? "" : /(?:^|[#&])t=([A-Za-z0-9_-]{20,100})/.exec(window.location.hash)?.[1] ?? "");
 const editableOf = (p: Portal) => (p.status === "Submitted" ? [] : p.status === "Reopened" ? p.clarify : p.questions.map((q) => q.id));
 const LINK_ENDED = "The link you opened no longer works. This page shows the questionnaire you are signed in to. Ask your contact at the company for a new link.";
+/** The last day of a link, for people. */
+const lastDay = (at: number) => formatInstantDay(at, browserZone());
 /** A refusal that means this page's session is over: it ended, or the browser is signed in to another questionnaire. */
 const isOver = (e: unknown) => e instanceof ApiError && (e.status === 401 || e.code === OTHER_QUESTIONNAIRE);
 const answersTo = (ids: string[]) => `${ids.length === 1 ? "answer" : "answers"} to ${someIds(ids)}`;
@@ -75,7 +86,7 @@ export default function ApiVendorPortal() {
   const setStep = useCallback((s: Step) => { setStepS(s); setToastS(null); }, []);
   // the link's token, from the address fragment (removed from the address bar below)
   const [token, setToken] = useState(tokenHere); const [email, setEmail] = useState(""); const [masked, setMasked] = useState("");
-  const [info, setInfo] = useState<{ customer: string; vendor: string; due: string } | null>(null);
+  const [info, setInfo] = useState<{ customer: string; vendor: string; due: string; expiresAt?: number } | null>(null);
   const [p, setP] = useState<Portal | null>(null);
   /** The server's answer to a change; answers that crossed on the way keep the newer revision. */
   const take = useCallback((x: Portal) => setP((cur) => (cur ? { ...x, uploadMax: x.uploadMax ?? cur.uploadMax, items: newerItems(cur.items, x.items, (older, newer) => ({ ...older, answer: newer.answer, comment: newer.comment, rev: newer.rev })) } : x)), []);
@@ -87,8 +98,8 @@ export default function ApiVendorPortal() {
   const [kept, setKept] = useState<Edits<Value>>({});
   /** Opens the session's questionnaire; gives the questions whose unsaved answers came back. */
   const loadPortal = useCallback(async () => {
-    const x = await apiFetch<Portal>("/vendor-portal/questionnaire"); setPageMark(x.page ?? ""); const back = takeAnswers<Value>(x.page ?? "", editableOf(x));
-    setKept(back); setP(x); setInfo({ customer: x.customer, vendor: x.vendor, due: x.due }); setStep(x.status === "Submitted" ? "done" : "portal"); return Object.keys(back);
+    const x = await answered(apiFetch<Portal>("/vendor-portal/questionnaire")); setPageMark(x.page ?? ""); const back = takeAnswers<Value>(x.page ?? "", editableOf(x));
+    setKept(back); setP(x); setInfo({ customer: x.customer, vendor: x.vendor, due: x.due, expiresAt: x.expiresAt }); setStep(x.status === "Submitted" ? "done" : "portal"); return Object.keys(back);
   }, [setStep]);
   /** A link was opened. A session for the same questionnaire opens it; one for another questionnaire stays until the person chooses, and
    *  nothing about the link's questionnaire is shown before its own sign-in. */
@@ -107,7 +118,7 @@ export default function ApiVendorPortal() {
       if (back) { if (l?.session === "other") { setToken(""); setToast(LINK_ENDED, "bad"); } return; }
     }
     setToken(t);
-    try { const o = await (t ? post<{ customer: string; vendor: string; due: string; mail: boolean }>("/vendor-portal/open", { token: t }) : Promise.reject(new Error("no link"))); if (!gone()) { setInfo(o); setStep(o.mail ? "verify" : "nomail"); } }
+    try { const o = await (t ? post<{ customer: string; vendor: string; due: string; expiresAt: number; mail: boolean }>("/vendor-portal/open", { token: t }) : Promise.reject(new Error("no link"))); if (!gone()) { setInfo(o); setStep(o.mail ? "verify" : "nomail"); } }
     catch { if (!gone()) setStep("dead"); }
   }, [loadPortal, setStep, setToast]);
   useEffect(() => {
@@ -133,7 +144,7 @@ export default function ApiVendorPortal() {
   /** The second step on the server: a refusal comes back as a message; 401 means the session ended (five wrong codes). */
   const second = async (c: string, recovery: boolean): Promise<svc.MfaResult> => {
     try { return await (mfa.mode === "enroll" ? svc.mfaConfirm(c) : svc.mfaVerify(c, recovery)); }
-    catch (x) { return { ok: false, error: msg(x, "That code did not work."), ended: x instanceof ApiError && x.status === 401 }; }
+    catch (x) { return { ok: false, error: msg(x, "That code did not work."), ended: x instanceof ApiError && x.status === 401, expired: x instanceof ApiError && x.code === MFA_SETUP_EXPIRED }; }
   };
   const afterSecond = async (r: { recoveryCodes?: string[]; recoveryLeft?: number }) => {
     if (r.recoveryCodes?.length) { setCodes(r.recoveryCodes); setStep("codes"); return; }
@@ -179,14 +190,12 @@ export default function ApiVendorPortal() {
   }, [authed, close]);
   useEffect(() => {
     if (!authed) return;
-    let t = 0; const arm = () => { window.clearTimeout(t); t = window.setTimeout(() => signOut("Session ended after 15 minutes idle."), 15 * 60_000); };
-    const evs = ["keydown", "pointerdown", "touchstart", "scroll"]; arm(); evs.forEach((e) => window.addEventListener(e, arm, { passive: true, capture: true }));
-    return () => { window.clearTimeout(t); evs.forEach((e) => window.removeEventListener(e, arm, { capture: true })); };
+    return watchIdle(() => void signOut("Session ended after 15 minutes without a saved change."));
   }, [authed, signOut]);
   const submit = async () => {
     if (busy) return; setBusy(true);
     try { const x = await post<Portal>("/vendor-portal/submit", {}); setP(x); setStep("done"); setToast(x.version > 1 ? `Clarification sent as version ${x.version}.` : "Thank you. Your answers were submitted.", "ok"); }
-    catch (e) { if (isOver(e)) over(e, []); else setToast(msg(e, "Could not submit. Try again."), "bad"); }
+    catch (e) { if (isOver(e)) over(e, leave.current?.keep() ?? []); else setToast(msg(e, "Could not submit. Try again."), "bad"); }
     setBusy(false);
   };
   return (
@@ -198,7 +207,7 @@ export default function ApiVendorPortal() {
         </div>
         {authed ? (
           <div style={{ display: "flex", gap: 10, alignItems: "center", fontSize: "var(--type-body-sm-size)", flexWrap: "wrap" }}>
-            <span style={{ color: "var(--muted)" }}>Signed in{masked ? ` as ${masked}` : ""} · ends after 15 minutes idle</span>
+            <span style={{ color: "var(--muted)" }}>Signed in{masked ? ` as ${masked}` : ""} · ends 15 minutes after your last saved change</span>
             <button type="button" className="btn btn-secondary sm" disabled={leaving} onClick={() => signOut("Signed out.", true)}>Sign out</button>
           </div>
         ) : null}
@@ -211,14 +220,15 @@ export default function ApiVendorPortal() {
             {step === "portal" && lost ? <LeavePrompt ids={lost} busy={leaving} onStay={() => setLost(null)} onLeave={() => signOut("Signed out.", false, true)} /> : null}
             {other ? <SwitchPrompt left={other.left} codes={step === "codes"} busy={leaving} onStay={stay} onSwitch={() => void switchTo(other.left.length > 0)} /> : null}
             {step === "loading" ? <p style={{ color: "var(--muted)" }}>Opening…</p> : null}
-            {step === "verify" ? <VerifyEmail onVerify={onEmail} /> : null}
-            {step === "otp" ? <OtpStep masked={masked} onVerify={onCode} /> : null}
-            {step === "mfa" ? <MfaStep mode={mfa.mode} setup={mfa.setup} account={email} submit={second} onDone={(r) => { void afterSecond(r); }} onEnded={(why) => { setStep(token ? "verify" : "dead"); setToast(why, "bad"); }} /> : null}
+            {step === "verify" ? <VerifyEmail customer={info?.customer ?? "Your customer"} until={info?.expiresAt ? lastDay(info.expiresAt) : undefined} first={email} onVerify={onEmail} /> : null}
+            {step === "otp" ? <OtpStep masked={masked} onVerify={onCode} onResend={() => onEmail(email)} onBack={() => setStep("verify")} /> : null}
+            {step === "mfa" ? <MfaStep mode={mfa.mode} setup={mfa.setup} account={email} submit={second} onDone={(r) => { void afterSecond(r); }} onEnded={(why) => { setStep(token ? "verify" : "dead"); setToast(why, "bad"); }} onRestart={async () => setMfa({ mode: "enroll", setup: await svc.mfaEnroll() })} /> : null}
             {step === "codes" ? <RecoveryCodesStep codes={codes} onContinue={() => { setCodes([]); loadPortal().then((back) => setToast(back.length ? `Authenticator app added. Your unsaved ${answersTo(back)} ${back.length === 1 ? "is" : "are"} back.` : "Authenticator app added. Your answers are saved as you go.", "ok"), () => setStep("dead")); }} /> : null}
             {step === "nomail" ? <Notice title="This portal is not open yet">Your customer has not set up email yet, so the portal cannot send you a code. Ask your contact there to send the questionnaire again later.</Notice> : null}
             {step === "closed" ? <Notice title="This questionnaire is closed in this tab">You opened another questionnaire in this browser, and it has one open at a time. To go on with this one later, open its link from your email again.</Notice> : null}
-            {step === "dead" ? <Notice title="This link does not work">It may have expired, been replaced by a newer one, or been used with another address too often. Ask your contact at the company to send a new link. If you were signed in, open the link from your latest email again.</Notice> : null}
-            {step === "portal" && p && p.lead !== false ? <Collaborators p={p} setP={take} onToast={setToast} /> : null}
+            {step === "dead" ? token ? <Notice title="This link does not work">Open the link in your latest email again. If it still does not work, it may have expired, been replaced by a newer one, or been used with another address too often: ask your contact at the company to send a new link.</Notice>
+              : <Notice title="Open the link in your email again">This page opens from the link in your email. Open it again to go on; the answers you saved are still there. If the link does not work, ask your contact at the company to send a new one.</Notice> : null}
+            {step === "portal" && p && p.lead !== false ? <Collaborators p={p} setP={take} onToast={setToast} onOver={over} leave={leave} /> : null}
             {step === "portal" && p ? <Answers p={p} take={take} onSubmit={submit} busy={busy} onToast={setToast} leave={leave} kept={kept} onOver={over} /> : null}
             {step === "done" && p ? <Notice title={p.version > 1 ? `Clarification received (version ${p.version})` : "Thank you, your answers were submitted"}>Reference {p.id}. {p.customer} reviews them and may ask for a clarification on some answers, by email. Your answers can no longer be changed unless they do.</Notice> : null}
           </main>
@@ -274,15 +284,15 @@ function SwitchPrompt({ left, codes, busy, onStay, onSwitch }: { left: string[];
 }
 
 /** Phase 3c: the invited contact adds colleagues at the same email domain to help answer (at most 5); each gets their own link by email. */
-function Collaborators({ p, setP, onToast }: { p: Portal; setP: (x: Portal) => void; onToast: (m: string, tone?: VpTone) => void }) {
+function Collaborators({ p, setP, onToast, onOver, leave }: { p: Portal; setP: (x: Portal) => void; onToast: (m: string, tone?: VpTone) => void; onOver: (e: unknown, left: string[]) => void; leave: { current: Leave | null } }) {
   const [email, setEmail] = useState(""); const [busy, setBusy] = useState(false); const list = p.collaborators ?? [];
   const add = async (e: React.FormEvent) => {
     e.preventDefault(); if (busy || !email.trim()) return; setBusy(true);
     try { const x = await post<Portal & { sent: boolean }>("/vendor-portal/collaborators", { email }); setP(x); setEmail(""); onToast(x.sent ? "Colleague added. They get a link by email." : "Colleague added, but the email did not go out. Try removing and adding them again.", x.sent ? "ok" : "bad"); }
-    catch (x) { onToast(msg(x, "Could not add this colleague."), "bad"); }
+    catch (x) { if (isOver(x)) { onOver(x, leave.current?.keep() ?? []); return; } onToast(msg(x, "Could not add this colleague."), "bad"); }
     setBusy(false);
   };
-  const remove = async (em: string) => { try { setP(await post<Portal>("/vendor-portal/collaborators/remove", { email: em })); onToast("Colleague removed. Their link no longer works.", "ok"); } catch (x) { onToast(msg(x, "Could not remove this colleague."), "bad"); } };
+  const remove = async (em: string) => { try { setP(await post<Portal>("/vendor-portal/collaborators/remove", { email: em })); onToast("Colleague removed. Their link no longer works.", "ok"); } catch (x) { if (isOver(x)) onOver(x, leave.current?.keep() ?? []); else onToast(msg(x, "Could not remove this colleague."), "bad"); } };
   return (
     <section className="card" style={{ padding: "16px 20px", gap: 10 }} aria-labelledby="vp-collab">
       <h2 id="vp-collab" style={{ fontSize: "var(--type-title-lg-size)", margin: 0 }}>Colleagues helping</h2>
@@ -313,6 +323,8 @@ function Answers({ p, take, onSubmit, busy, onToast, leave, kept, onOver }: { p:
     window.clearTimeout(timer.current); if (flying.current) return flying.current; // the request under way goes on with what was typed since
     const job = saveAll().finally(() => { flying.current = null; }); flying.current = job; return job;
   };
+  /** What is not saved waits in this tab; names those questions. */
+  const keep = () => { keepAnswers(p.page ?? "", latest.current); return notSaved(); };
   const saveAll = async () => {
     for (;;) {
       const sent = unsaved(latest.current); if (!sent.length) { setSaving((x) => (x === "saving" ? "" : x)); return; }
@@ -324,11 +336,11 @@ function Answers({ p, take, onSubmit, busy, onToast, leave, kept, onOver }: { p:
         if ("conflicts" in x) onToast(x.error, "bad");
         if (!unsaved(latest.current).length) { setSaving(kept.length ? "" : "saved"); return; }
       } catch (e) {
-        if (isOver(e)) { keepAnswers(p.page ?? "", latest.current); onOver(e, notSaved()); return; }
+        if (isOver(e)) { onOver(e, keep()); return; }
         setSaving("failed"); onToast(msg(e, "Your last change was not saved. Check your connection."), "bad"); return; }
     }
   };
-  useEffect(() => { leave.current = { save: async () => { await save(); return notSaved(); }, keep: () => keepAnswers(p.page ?? "", latest.current) }; return () => { leave.current = null; }; });
+  useEffect(() => { leave.current = { save: async () => { await save(); return notSaved(); }, keep }; return () => { leave.current = null; }; });
   const change = (id: string, value: Value) => { setEdits(withEdit(latest.current, id, value, revOf(p.items[id]))); setSaving("saving"); window.clearTimeout(timer.current); timer.current = window.setTimeout(() => void save(), 700); };
   /** The person's choice between the saved answer and their own. */
   const choose = (id: string, mine: boolean) => {
@@ -342,20 +354,22 @@ function Answers({ p, take, onSubmit, busy, onToast, leave, kept, onOver }: { p:
     const bad = uploadProblem(f, "vendor-portal", limit); if (bad) { onToast(`${f.name}: ${bad}`, "bad"); return; }
     try {
       const res = await fetch(`${API_BASE}/vendor-portal/files/${encodeURIComponent(id)}?name=${encodeURIComponent(f.name)}&had=${encodeURIComponent(p.items[id]?.file?.id ?? "")}`, { method: "POST", credentials: "same-origin", headers: { "content-type": "application/octet-stream", [VENDOR_PAGE_HEADER]: pageMark() }, body: f });
-      const j = await res.json().catch(() => ({}));
+      const j = await res.json().catch(() => ({})); const refused = new ApiError(res.status, String(j.error ?? ""), j.code);
+      if (!res.ok && isOver(refused)) { onOver(refused, keep()); return; } sessionSeen();
       if (res.status === 409 && j.items) take(j as Portal); // another file was attached meanwhile: it is shown now, to replace or to keep
       if (!res.ok) { onToast(j.error || "The file could not be added.", "bad"); return; }
       take(j as Portal); onToast(`${f.name} added.`, "ok");
     } catch { onToast("The file could not be added. Check your connection.", "bad"); }
   };
-  const r = p.readiness; const domains = [...new Set(p.questions.map((q) => q.domain))];
-  const note = conflicts.length ? `Choose which answer to keep for ${conflicts.join(", ")}.` : saving === "failed" ? "Your last change is not saved." : r.unanswered ? `${r.unanswered} question${r.unanswered === 1 ? " still needs" : "s still need"} an answer.` : r.noEvidence ? (r.noEvidence === 1 ? '1 "Yes" answer on a required item still needs evidence.' : `${r.noEvidence} "Yes" answers on required items still need evidence.`) : r.clar ? 'Add a new clarification for each reopened answer, and new evidence for any "Yes".' : "Ready to submit. You cannot change your answers afterwards.";
+  const files = p.files !== false; const r = p.readiness; const domains = [...new Set(p.questions.map((q) => q.domain))];
+  const note = conflicts.length ? `Choose which answer to keep for ${conflicts.join(", ")}.` : saving === "failed" ? "Your last change is not saved." : r.unanswered ? `${r.unanswered} question${r.unanswered === 1 ? " still needs" : "s still need"} an answer.` : r.noEvidence ? evidenceMissing(r.noEvidence, files) : r.clar ? clarificationMissing(files) : "Ready to submit. You cannot change your answers afterwards.";
   return (
     <>
       <section className="card" style={{ padding: "18px 20px", gap: 6 }}>
         <h2 style={{ fontSize: "var(--type-title-lg-size)", margin: 0 }}>{p.status === "Reopened" ? "Clarification requested" : "Security questionnaire"}</h2>
-        <p style={{ margin: 0, color: "var(--ink-2)" }}>{p.customer} asks {p.vendor} to answer the {PRESET_LABEL[p.preset ?? "short"].toLowerCase()}{p.due ? ` by ${p.due}` : ""}. Required items are marked; a &ldquo;Yes&rdquo; on them needs evidence. Answers are saved as you go{saving === "saving" ? " (saving…)" : saving === "saved" ? " (saved)" : saving === "failed" ? " (your last change is not saved)" : ""}.</p>
-        <UploadHint surface="vendor-portal" maxBytes={limit} id="vp-upload-hint" note="Evidence files are checked before they are stored." />
+        <p style={{ margin: 0, color: "var(--ink-2)" }}>{p.customer} asks {p.vendor} to answer the {PRESET_LABEL[p.preset ?? "short"].toLowerCase()}{p.due ? ` by ${p.due}` : ""}. Required items are marked; a &ldquo;Yes&rdquo; on them needs {files ? "evidence" : "a comment that describes the evidence"}. Answers are saved as you go{saving === "saving" ? " (saving…)" : saving === "saved" ? " (saved)" : saving === "failed" ? " (your last change is not saved)" : ""}.</p>
+        {files ? <UploadHint surface="vendor-portal" maxBytes={limit} id="vp-upload-hint" note="Evidence files are checked before they are stored." />
+          : <div className="banner info" role="note" id="vp-upload-hint" style={{ marginTop: 6, display: "flex", gap: 8 }}><Icon name="info" /><span>{NO_FILES}</span></div>}
         {p.status === "Reopened" ? <div className="banner warn" role="status" style={{ marginTop: 6 }}><b>Note from {p.customer}:</b> {p.clarifyNote} Only the {p.clarify.length} questions marked below can change.</div> : null}
       </section>
       {domains.map((dom) => (
@@ -371,11 +385,11 @@ function Answers({ p, take, onSubmit, busy, onToast, leave, kept, onOver }: { p:
                   {ANSWERS.map(([v, l]) => <label key={v} style={{ display: "flex", gap: 6, alignItems: "center", fontSize: "var(--type-body-sm-size)" }}><input type="radio" name={`a-${q.id}`} checked={it.answer === v} onChange={() => change(q.id, { answer: v, comment: it.comment })} />{l}</label>)}
                 </div>
                 <label className="vh" htmlFor={`c-${q.id}`}>Comment on {q.id}</label>
-                <textarea className="input" id={`c-${q.id}`} rows={2} maxLength={2000} placeholder="Comment (optional)" value={it.comment} onChange={(ev) => change(q.id, { answer: it.answer, comment: ev.target.value })} /></>}
+                <textarea className="input" id={`c-${q.id}`} rows={2} maxLength={2000} placeholder={!files && q.critical && it.answer === "Y" ? "Describe the evidence" : "Comment (optional)"} value={it.comment} onChange={(ev) => change(q.id, { answer: it.answer, comment: ev.target.value })} /></>}
                 <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", marginTop: 8, fontSize: "var(--type-body-sm-size)" }}>
                   <span style={{ color: "var(--muted)" }}>Evidence: {q.evidence}</span>
-                  {it.file ? <><span className="chip ok"><Icon name="check" />{it.file.name}</span><AttachmentActions compact file={{ name: it.file.name, base: vendorPortalFile(q.id) }} /></> : q.critical && it.answer === "Y" ? <span className="chip warn"><Icon name="alert" />Evidence needed</span> : null}
-                  {can ? <label className="btn btn-ghost sm" style={{ cursor: "pointer" }}><Icon name="plus" />{it.file ? "Replace file" : "Add file"}<input type="file" className="vh" {...uploadAccept("vendor-portal")} aria-label={`Evidence for ${q.id}`} aria-describedby="vp-upload-hint" onChange={(e) => { upload(q.id, e.target.files?.[0]); e.target.value = ""; }} /></label> : null}
+                  {it.file ? <><span className="chip ok"><Icon name="check" />{it.file.name}</span><AttachmentActions compact file={{ name: it.file.name, base: vendorPortalFile(q.id), onEnded: () => onOver(new ApiError(401, ""), keep()) }} /></> : q.critical && it.answer === "Y" ? (files ? <span className="chip warn"><Icon name="alert" />Evidence needed</span> : it.comment.trim() ? <span className="chip"><Icon name="info" />Described in the comment, no file</span> : <span className="chip warn"><Icon name="alert" />Describe the evidence in the comment</span>) : null}
+                  {can && files ? <label className="btn btn-ghost sm" style={{ cursor: "pointer" }}><Icon name="plus" />{it.file ? "Replace file" : "Add file"}<input type="file" className="vh" {...uploadAccept("vendor-portal")} aria-label={`Evidence for ${q.id}`} aria-describedby="vp-upload-hint" onChange={(e) => { upload(q.id, e.target.files?.[0]); e.target.value = ""; }} /></label> : null}
                 </div>
               </fieldset>
             );

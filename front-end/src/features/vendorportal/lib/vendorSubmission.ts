@@ -44,7 +44,7 @@ export const MSG = {
 };
 
 export const CONTROLS = [
-  "Single-use link with a random token; expires in 14 days and after submission",
+  "Link with a random token; works until the date it names, or until the answers are submitted",
   "Email must match the invited contact; mismatches get the same message as an invalid link",
   "Personal and temporary email domains rejected",
   "Email code plus an authenticator app (added at the first sign-in; recovery codes as backup) before any data is shown",
@@ -52,7 +52,7 @@ export const CONTROLS = [
   "Vendor sees only their own questionnaire; access checked on the server for every request",
   "Uploads: allow-listed types, 4 MB limit, type and content checked, stored privately (demonstration: not scanned for malware)",
   "Comments are plain text, length-limited and encoded on display",
-  "Session cookie HttpOnly, Secure, SameSite=Strict; 15-minute idle timeout",
+  "Session cookie HttpOnly, Secure, SameSite=Strict; ends 15 minutes after the last saved change",
   "Every view, answer, upload and submission written to the audit log",
   "Portal included in the annual penetration test scope",
 ];

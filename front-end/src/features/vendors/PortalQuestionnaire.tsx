@@ -7,6 +7,7 @@ import { PRESET_LABEL, SHORT_QUESTIONS, presetFor, presetText } from "@/lib/vend
 import type { WsVendorQ } from "@/services/ws";
 import * as svc from "@/features/vendors/services/vendors";
 import { vFind } from "@/features/vendors/lib/vendors";
+import { evidenceGap } from "@/lib/vendorEvidence";
 import { AttachmentActions } from "@/components/kit/Attachment";
 import { memberFile } from "@/services/files";
 
@@ -85,7 +86,7 @@ export function ChangeContact({ q, contacts, close }: { q: WsVendorQ; contacts: 
 
 /** A portal questionnaire's answers, evidence and actions on the vendor's page. */
 export function PortalAnswers({ q, can, canAssess }: { q: WsVendorQ; can: boolean; canAssess: boolean }) {
-  const L = useLayer(); const p = q.portal!; const QS = questionsOf(q);
+  const L = useLayer(); const p = q.portal!; const QS = questionsOf(q); const bare = QS.filter((x) => p.items[x.id]?.noFile).length;
   const relink = async () => { try { await svc.portalRelink(q.id); L.toast(`A new link was emailed to ${p.email}`); } catch (x) { L.toast(apiMessage(x, "Could not send a new link"), false); } };
   return (
     <div style={{ marginTop: 8, display: "flex", flexDirection: "column", gap: 8 }}>
@@ -97,14 +98,15 @@ export function PortalAnswers({ q, can, canAssess }: { q: WsVendorQ; can: boolea
         {q.status === "Submitted" && can ? <button className="btn btn-ghost sm" onClick={() => L.openModal("Ask for clarification", (close) => <Clarify q={q} close={close} />)}><Icon name="refresh" />Ask for clarification</button> : null}
       </div>
       {(q.status === "Sent" || q.status === "Cancelled") && !p.version ? <p className="field help" style={{ margin: 0 }}>{q.status === "Cancelled" ? "Cancelled before the vendor submitted any answers." : `Waiting for the answers: ${QS.length - p.readiness.unanswered} of ${QS.length} answered so far.`}</p> : (
+        <>{bare ? <p className="field help" style={{ margin: 0 }}>{bare} answer{bare === 1 ? " says" : "s say"} Yes without the evidence attached, because files could not be accepted when it was sent. Ask for a clarification to get the file once files are accepted.</p> : null}
         <div className="tbl-wrap"><table className="tbl"><thead><tr><th scope="col">Question</th><th scope="col">Answer</th><th scope="col">Evidence</th></tr></thead><tbody>
           {QS.map((x) => { const it = p.items[x.id]; return (
             <tr key={x.id}>
               <td style={{ fontSize: "var(--type-body-sm-size)" }}><span className="strong">{x.id}</span> {x.text}{x.critical ? " (required)" : ""}{p.clarify.includes(x.id) ? <> <Chip cls="warn" icon="clock">Reopened</Chip></> : null}</td>
               <td style={{ fontSize: "var(--type-body-sm-size)" }}>{it?.answer ? <><StatusChip s={it.answer === "Y" ? "Pass" : it.answer === "N" ? "Fail" : it.answer === "P" ? "Partially met" : "Not applicable"} /> <span className="vh">{LABEL[it.answer]}</span>{it.comment ? <div style={{ marginTop: 4 }}>{it.comment}</div> : null}</> : "—"}</td>
-              <td>{it?.file ? <><span className="strong" style={{ overflowWrap: "anywhere" }}>{it.file.name}</span><br /><AttachmentActions file={{ name: it.file.name, base: memberFile("vendor-q", q.id, x.id), can: it.file.can }} /></> : x.critical && it?.answer === "Y" ? <Chip cls="warn" icon="alert">Missing</Chip> : "—"}</td>
+              <td>{it?.file ? <><span className="strong" style={{ overflowWrap: "anywhere" }}>{it.file.name}</span><br /><AttachmentActions file={{ name: it.file.name, base: memberFile("vendor-q", q.id, x.id), can: it.file.can }} /></> : x.critical && it?.answer === "Y" && !it.noFile ? <Chip cls="warn" icon="alert">Missing</Chip> : it?.noFile ? null : "—"}{it?.noFile ? <> <Chip cls="warn" icon="alert">{evidenceGap(!!it.file)}</Chip></> : null}</td>
             </tr>); })}
-        </tbody></table></div>
+        </tbody></table></div></>
       )}
     </div>
   );
@@ -125,7 +127,7 @@ function Clarify({ q, close }: { q: WsVendorQ; close: () => void }) {
         {QS.map((x) => <label key={x.id} style={{ display: "flex", gap: 8, alignItems: "flex-start", fontSize: "var(--type-body-sm-size)", marginBottom: 4 }}><input type="checkbox" checked={ids.includes(x.id)} onChange={(e) => { setIds(e.target.checked ? [...ids, x.id] : ids.filter((y) => y !== x.id)); setErr(""); }} /><span><b>{x.id}</b> {x.text}</span></label>)}
       </fieldset>
       <div className="field"><label htmlFor="cl-note">What needs clarifying (at least 10 characters)</label><textarea className="input" id="cl-note" rows={3} maxLength={500} value={note} onChange={(e) => { setNote(e.target.value); setErr(""); }} /></div>
-      <p className="field help">The vendor can change only these answers; each needs a new comment, and a &quot;Yes&quot; new evidence. Their answers become a new version.</p>
+      <p className="field help">The vendor can change only these answers; each needs a new comment, and a &quot;Yes&quot; new evidence (a comment stands in while your company cannot accept files). Their answers become a new version.</p>
       <p className="field help errmsg" role="alert" style={{ display: err ? "flex" : "none" }}><Icon name="alert" /><span>{err}</span></p>
       <LayerFoot><button className="btn btn-secondary" onClick={close}>Cancel</button><button className="btn btn-primary" disabled={busy} onClick={go}>Reopen and email</button></LayerFoot>
     </>

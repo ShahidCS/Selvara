@@ -18,9 +18,12 @@
      every step and every questionnaire route answers "not available", open sessions included (server/closing.ts companyStopped);
      reactivating the company, or cancelling its closure, gives the portal back.
    - The link works until the questionnaire's expiry (30 days); a new link replaces the old one. Three addresses other than the invited one
-     end the link (the company sends a new one).
+     end the link (the company sends a new one). A new code for an address already tried in the last hour is not another address; it has the
+     same hourly limits and the same answer as a code for the invited one.
    - Answers: Yes, Partially, No, Not applicable, a comment (2,000 characters), and evidence files checked like evidence (type, size,
-     content). Critical questions answered Yes need evidence. Submitting locks the answers; the company may ask for clarification on chosen
+     content). Critical questions answered Yes need evidence. While the company cannot accept files (no malware scanner, and unscanned files
+     are not accepted; or no file storage), a comment stands in for the file (lib/vendorEvidence.ts): the answer is marked when it is
+     submitted, the submission's audit entry names it, and the company sees "Evidence not attached". Submitting locks the answers; the company may ask for clarification on chosen
      questions, which reopens only those (each needs a new comment, and a "Yes" new evidence) and makes a new version.
    - Files go through the platform's upload check (server/upload, WS5): name, the vendor portal's allowlist (documents, spreadsheets,
      presentations and email; no pictures), the company's size limit, content and active content, and the malware scanner when one is
@@ -50,11 +53,11 @@ import { QUESTION_ID } from "@/lib/vendorQuestions";
 import type { Req, Res } from "./core";
 import { mailConfigured, maskEmail, sendMail } from "./mail";
 import type { Deps } from "./types";
-import { acceptUpload, uploadLimitMb, type ScanRecord } from "./upload";
+import { acceptUpload, outsideFilesAccepted, uploadLimitMb, type ScanRecord } from "./upload";
 import { uploadLimitBytes } from "@/lib/uploadPolicy";
 import type { VendorQuestionnaire } from "./ws/vendors";
 import { WsConflict, WsRefused, type Actor, type Rec, type WsTx } from "./ws/store";
-import { checkCode, dropVisitor, endVisitor, sendCode, upgradeVisitor, visitorOf, workEmailBlock, type WrongCode } from "./visitor";
+import { CODES_PER_HOUR, checkCode, codeAskedFrom, dropVisitor, endVisitor, sendCode, upgradeVisitor, visitorOf, workEmailBlock, type WrongCode } from "./visitor";
 import { seal, sha256Hex, unseal, same, randomId } from "./crypto";
 import { logSecurityEvent } from "./errors";
 import { newSecret, otpauthUri, verifyTotp } from "@/lib/totp";
@@ -63,8 +66,9 @@ import { generateRecoveryCodes } from "@/lib/me";
 import { companyStopped, NOT_AVAILABLE } from "./closing";
 import { FILE_AS, type FileAs } from "@/lib/fileAccess";
 import { serveFile } from "./files/serve";
+import { clarificationMissing, evidenceGap, evidenceMissing, hasEvidence } from "@/lib/vendorEvidence";
 import { answerSave, conflictText, nextMark, revOf, type AnswerMark } from "@/lib/answerRevisions";
-import { OTHER_QUESTIONNAIRE, OTHER_QUESTIONNAIRE_MSG, PORTAL_PAGE_OUTDATED, PORTAL_PAGE_OUTDATED_MSG, VENDOR_PAGE_HEADER } from "@/lib/vendorPage";
+import { MFA_SETUP_EXPIRED, OTHER_QUESTIONNAIRE, OTHER_QUESTIONNAIRE_MSG, PORTAL_PAGE_OUTDATED, PORTAL_PAGE_OUTDATED_MSG, VENDOR_PAGE_HEADER } from "@/lib/vendorPage";
 
 export type PortalQuestion = VendorQuestion;
 /** The questions of a questionnaire sent before the question set presets: the short set. */
@@ -75,7 +79,8 @@ const ANY_QID = new Set([...FULL_QUESTIONS, ...SHORT_QUESTIONS].map((q) => q.id)
  *  questions this questionnaire really has is checked against its own copy (editable). */
 const knownQid = (id: string) => ANY_QID.has(id) || QUESTION_ID.test(id);
 export type PortalAnswer = "" | "Y" | "P" | "N" | "NA";
-export interface PortalItem extends AnswerMark { answer: PortalAnswer; comment: string; file?: { name: string; path: string; at: number; /** WS5 */ size?: number; sha256?: string; scan?: ScanRecord } }
+export interface PortalItem extends AnswerMark { answer: PortalAnswer; comment: string; file?: { name: string; path: string; at: number; /** WS5 */ size?: number; sha256?: string; scan?: ScanRecord };
+  /** Set when it was submitted: a "Yes" that needed a (new) file was sent with a comment, because files could not be accepted then. */ noFile?: true }
 export interface Portal {
   email: string; tokenHash: string; expiresAt: number; due: string; fails: number; dead: boolean; /** the link cannot start a new sign-in after a submission */ linkUsed?: boolean;
   items: Record<string, PortalItem>; version: number; clarify: string[]; clarifyNote?: string; /** BP-025: the day it was last reopened for a clarification (missing before 2026-12-25) */ clarifyAt?: string; base?: Record<string, PortalItem>; history: { version: number; at: number }[];
@@ -127,12 +132,16 @@ export function newPortal(email: string, due: string, now: number, qs: readonly 
     questions: qs.map((q) => ({ ...q })), ...(preset ? { preset } : {}) } };
 }
 /** The answers as text, for the company's existing questionnaire views. */
-export const portalAnswers = (p: Portal) => questionsOf(p).map((q) => { const i = p.items[q.id]; return i?.answer ? `${LABEL[i.answer]}${i.comment ? `: ${i.comment}` : ""}${i.file ? ` [evidence: ${i.file.name}]` : ""}` : ""; });
-export const portalReadiness = (p: Portal) => {
+export const portalAnswers = (p: Portal) => questionsOf(p).map((q) => { const i = p.items[q.id]; return i?.answer ? `${LABEL[i.answer]}${i.comment ? `: ${i.comment}` : ""}${i.file ? ` [evidence: ${i.file.name}]` : ""}${i.noFile ? ` [${evidenceGap(!!i.file).toLowerCase()}]` : ""}` : ""; });
+/** The reopened question has a file the version before it did not have. */
+const newFile = (p: Portal, id: string) => !!p.items[id]?.file && p.items[id].file!.path !== p.base?.[id]?.file?.path;
+/** What the submission still needs. `files`: the company can accept files now; while it cannot, a comment stands in for the file. */
+export const portalReadiness = (p: Portal, files = true) => {
   const qs = questionsOf(p);
   const unanswered = qs.filter((q) => !p.items[q.id]?.answer).length;
-  const noEvidence = qs.filter((q) => q.critical && p.items[q.id]?.answer === "Y" && !p.items[q.id]?.file).length;
-  const clar = p.clarify.filter((id) => { const now = p.items[id]; const was = p.base?.[id]; return !now?.comment || now.comment === was?.comment || (now.answer === "Y" && (!now.file || now.file.path === was?.file?.path)); }).length;
+  const open = (id: string) => !p.clarify.length || p.clarify.includes(id); // only a reopened answer can still change
+  const noEvidence = qs.filter((q) => q.critical && open(q.id) && p.items[q.id]?.answer === "Y" && !hasEvidence(p.items[q.id], files)).length;
+  const clar = p.clarify.filter((id) => { const now = p.items[id]; const was = p.base?.[id]; return !now?.comment || now.comment === was?.comment || (now.answer === "Y" && !hasEvidence(now, files, newFile(p, id))); }).length;
   return { unanswered, noEvidence, clar, ready: !unanswered && !noEvidence && !clar };
 };
 
@@ -174,11 +183,14 @@ const verifyEmail = guard(async (d, r) => {
   const shut = await stoppedRes(d, k.tenantId); if (shut) return shut;
   const email = s(r.body.email, 254).toLowerCase(); if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return err(400, "Enter a valid email address.");
   const block = workEmailBlock(email); if (block) return err(400, block);
+  // addresses this link was tried with in the last hour (hashed): asking again for one of them is a new code, not another address
+  const miss = h(`${h(s(r.body.token, 100))}|${email}`).slice(0, 40); const missed = ((await d.store.kvGet<number[]>("vp-miss", miss)) ?? []).filter((x) => d.now() - x < 3600_000);
   const out = await withQ(d, k.tenantId, k.qid, visitorActor(k.tenantId, email, r.ip), async (t, rec, p) => {
     const to = linkFor(p, s(r.body.token, 100));
     if (!to || !live(p, t.now) || p.linkUsed) return "dead" as const;
     if (email !== to.email) {
       // phase 3c: a collaborator's link ends on its own (the invited contact's link is not touched)
+      if (missed.length) return "mismatch" as const; // a new code for the same address: not another address
       const k = to.collab ?? p; k.fails++; if (k.fails >= 3) k.dead = true; await t.update("vendor-questionnaire", rec.id, rec.data, rec.version);
       await t.audit(k.dead ? "vendor.portal.link_ended" : "vendor.portal.email_mismatch", `${rec.data.vendor} (${rec.id})${to.collab ? ", a collaborator's link" : ""}: attempt ${k.fails} of 3`, "Vendor");
       return k.dead ? ("dead" as const) : ("mismatch" as const);
@@ -187,8 +199,9 @@ const verifyEmail = guard(async (d, r) => {
   });
   if (out === null || out === "dead") return err(404, DEAD);
   // a wrong address gets the same answer as the right one (no code is sent), so the reply never reveals the invited address
-  if (out === "mismatch") return ok({ sent: true, to: maskEmail(email) });
-  if (!(await sendCode(d, r, { tenantId: k.tenantId, purpose: "vendor-portal", subject: k.qid, email }, "the security questionnaire"))) return err(429, "Too many codes asked for. Wait an hour, then try again.");
+  const wait = err(429, "Too many codes asked for. Wait an hour, then try again."); // the same limits for both
+  if (out === "mismatch") return (await codeAskedFrom(d, r)) && (await under(d, "vp-miss", miss, CODES_PER_HOUR)) ? ok({ sent: true, to: maskEmail(email) }) : wait;
+  if (!(await sendCode(d, r, { tenantId: k.tenantId, purpose: "vendor-portal", subject: k.qid, email }, "the security questionnaire"))) return wait;
   return ok({ sent: true, to: maskEmail(email) });
 });
 const verifyCode = guard(async (d, r) => {
@@ -284,7 +297,7 @@ const mfaEnroll = pending(async (d, r, v) => {
 /** Confirms the new app with a code from it: the contact's authenticator is stored, recovery codes are issued once, the session opens. */
 const mfaConfirm = pending(async (d, r, v) => {
   const raw = await d.store.kvGet<string>("vmfa-setup", setupKey(v));
-  const setup = raw ? await unseal<{ secret: string }>(d.secret, raw) : null; if (!setup) return err(400, "The set-up has expired. Start again.");
+  const setup = raw ? await unseal<{ secret: string }>(d.secret, raw) : null; if (!setup) return { status: 400, body: { error: "The set-up has expired. Start again.", code: MFA_SETUP_EXPIRED } };
   const code = s(r.body.code, 12).replace(/\s/g, ""); if (!code) return err(400, "Enter the 6-digit code.");
   const step = await verifyTotp(setup.secret, code, -1, d.now()); if (step === null) return wrongSecond(d, r, v, "authenticator set-up code");
   const codes = generateRecoveryCodes(MFA.RECOVERY_CODES);
@@ -332,8 +345,10 @@ const mfaVerify = pending(async (d, r, v) => {
 });
 
 /* ---------------- signed in: one questionnaire ---------------- */
+/** The signed-in contact; `files`: whether the company can accept their files now. */
+type S = V & { files: boolean };
 /** GAP-055: deny by default: nothing of the questionnaire is returned or changed until the second step was given in this session. */
-const signedIn = (fn: (d: Deps, r: Req, v: V) => Promise<Res>) => guard(async (d, r) => {
+const signedIn = (fn: (d: Deps, r: Req, v: S) => Promise<Res>) => guard(async (d, r) => {
   const v = await visitorOf(d, r, "vendor-portal"); if (!v) return err(401, ENDED);
   const shut = await stoppedRes(d, v.tenantId); if (shut) return shut;
   if (!v.mfa) return err(403, "Enter the code from your authenticator app first.");
@@ -342,7 +357,7 @@ const signedIn = (fn: (d: Deps, r: Req, v: V) => Promise<Res>) => guard(async (d
   const page = r.headers[VENDOR_PAGE_HEADER.toLowerCase()];
   if (page === "" && r.method !== "GET") return { status: 409, body: { error: PORTAL_PAGE_OUTDATED_MSG, code: PORTAL_PAGE_OUTDATED } };
   if (page && page !== pageMark(v)) return { status: 409, body: { error: OTHER_QUESTIONNAIRE_MSG, code: OTHER_QUESTIONNAIRE } };
-  return fn(d, r, v);
+  return fn(d, r, { ...v, files: d.files.configured && (await outsideFilesAccepted(d, v.tenantId)) });
 });
 /** An opaque mark of one contact on one company's questionnaire: what the page names, and what the browser ties unsaved answers to. */
 const pageMark = (v: Pick<V, "tenantId" | "subject" | "email">) => h(`vendor-page|${v.tenantId}|${v.subject}|${v.email}`).slice(0, 24);
@@ -361,12 +376,12 @@ const signOut = guard(async (d, r) => {
   const page = r.headers[VENDOR_PAGE_HEADER.toLowerCase()]; const v = page ? await visitorOf(d, r, "vendor-portal") : null;
   return v && page !== pageMark(v) ? { status: 409, body: { error: OTHER_QUESTIONNAIRE_MSG, code: OTHER_QUESTIONNAIRE } } : endVisitor(d, r);
 });
-const view = (rec: Rec<PortalQuestionnaire>, p: Portal, v: V) => ({
+const view = (rec: Rec<PortalQuestionnaire>, p: Portal, v: S) => ({
   page: pageMark(v),
   /** phase 3c: the invited contact submits and manages collaborators; a collaborator only answers */ lead: v.email === p.email,
   collaborators: v.email === p.email ? activeCollabs(p).map((c) => ({ email: c.email, addedAt: c.addedAt })) : [],
   id: rec.id, customer: rec.data.customer, vendor: rec.data.vendor, due: p.due, status: rec.data.status, version: p.version, clarify: p.clarify, clarifyNote: rec.data.status === "Reopened" ? p.clarifyNote ?? rec.data.note ?? "" : "",
-  questions: questionsOf(p), preset: p.preset ?? "short", items: Object.fromEntries(Object.entries(p.items).map(([k, i]) => [k, { answer: i.answer, comment: i.comment, rev: revOf(i), file: i.file ? { name: i.file.name, id: fileTag(i.file) } : null }])), readiness: portalReadiness(p),
+  questions: questionsOf(p), preset: p.preset ?? "short", items: Object.fromEntries(Object.entries(p.items).map(([k, i]) => [k, { answer: i.answer, comment: i.comment, rev: revOf(i), file: i.file ? { name: i.file.name, id: fileTag(i.file) } : null }])), readiness: portalReadiness(p, v.files), files: v.files, expiresAt: p.expiresAt,
 });
 /** GAP-056: a list of question ids for an audit entry (never the answers or comments), at most 20 named. */
 export const idList = (ids: string[]) => (ids.length > 20 ? `${ids.slice(0, 20).join(", ")} and ${ids.length - 20} more` : ids.join(", "));
@@ -431,7 +446,7 @@ const upload = signedIn(async (d, r, v) => {
     }
     await d.files.put(path, bytes, f.type); stored = true;
     const old = there?.path; replaced = old && old !== p.base?.[qid]?.file?.path ? old : ""; // a submitted version's file stays
-    p.items[qid] = { ...p.items[qid], file: { name: f.name, path, at: t.now, size: f.size, sha256: f.sha256, scan: f.scan } };
+    p.items[qid] = { ...p.items[qid], file: { name: f.name, path, at: t.now, size: f.size, sha256: f.sha256, scan: f.scan } }; delete p.items[qid].noFile;
     await t.update("vendor-questionnaire", rec.id, rec.data, rec.version);
     await t.audit("vendor.portal.file_added", `${rec.data.vendor} (${rec.id}) ${qid}: ${f.name}${there ? `, in place of ${there.name}` : ""}`, "Vendor");
     return { view: view(rec, p, v) };
@@ -460,18 +475,20 @@ const submit = signedIn(async (d, r, v) => {
     if (!live(p, t.now) || !isContact(p, v.email)) return null;
     if (!editable(rec, p).length) throw new WsRefused("These answers were already submitted.", 409);
     if (v.email !== p.email) throw new WsRefused("Only the person the questionnaire was sent to submits it. Your answers are saved for them.", 403); // phase 3c
-    const rd = portalReadiness(p);
+    const rd = portalReadiness(p, v.files);
     if (rd.unanswered) throw new WsRefused(`${rd.unanswered} question${rd.unanswered === 1 ? "" : "s"} still need${rd.unanswered === 1 ? "s" : ""} an answer.`, 400);
-    if (rd.noEvidence) throw new WsRefused(`${rd.noEvidence} "Yes" answer${rd.noEvidence === 1 ? "" : "s"} on required items still need${rd.noEvidence === 1 ? "s" : ""} evidence attached.`, 400);
-    if (rd.clar) throw new WsRefused('Add a new clarification for each reopened answer, and new evidence for any "Yes".', 400);
+    if (rd.noEvidence) throw new WsRefused(evidenceMissing(rd.noEvidence, v.files), 400);
+    if (rd.clar) throw new WsRefused(clarificationMissing(v.files), 400);
     const clarified = rec.data.status === "Reopened";
+    const bare = questionsOf(p).filter((q) => p.items[q.id]?.answer === "Y" && (clarified ? p.clarify.includes(q.id) && !newFile(p, q.id) : q.critical && !p.items[q.id].file)).map((q) => q.id);
+    for (const id of editable(rec, p)) { if (bare.includes(id)) p.items[id].noFile = true; else delete p.items[id]?.noFile; }
     p.version++; p.history.push({ version: p.version, at: t.now }); p.clarify = []; delete p.base; delete p.clarifyNote; p.linkUsed = true; // a clarification sends a new link
     const ended = endCollaborators(p, t.now, "submitted"); // phase 3c
     rec.data.status = "Submitted"; rec.data.submittedAt = new Date(t.now).toISOString().slice(0, 10); rec.data.answers = portalAnswers(p);
     await t.update("vendor-questionnaire", rec.id, rec.data, rec.version);
-    await t.audit(clarified ? "vendor.questionnaire.clarified" : "vendor.questionnaire.submitted", `${rec.data.vendor} (${rec.id}) version ${p.version}, through the vendor portal`, "Vendor");
+    await t.audit(clarified ? "vendor.questionnaire.clarified" : "vendor.questionnaire.submitted", `${rec.data.vendor} (${rec.id}) version ${p.version}, through the vendor portal${bare.length ? `; evidence not attached for ${idList(bare)} (files could not be accepted)` : ""}`, "Vendor");
     if (ended.length) await t.audit("vendor.portal.collaborators_ended", `${rec.data.vendor} (${rec.id}): ${ended.join(", ")}, at submission`, "Vendor");
-    await t.notify(rec.data.sentById, `${rec.data.vendor} ${clarified ? "sent a clarification on" : "submitted"} the security questionnaire (version ${p.version}).`);
+    await t.notify(rec.data.sentById, `${rec.data.vendor} ${clarified ? "sent a clarification on" : "submitted"} the security questionnaire (version ${p.version}).${bare.length ? ` ${bare.length} answer${bare.length === 1 ? " says" : "s say"} Yes without the evidence attached, because files could not be accepted.` : ""}`);
     return view(rec, p, v);
   });
   return out ? ok(out) : gone(d, r);

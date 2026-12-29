@@ -141,10 +141,10 @@ function RequestButton({ draft, setDraft, place, onSend, privacyUrl }: { /** kep
   );
 }
 function Verify({ base, mail, documents, onDone, onError }: { base: string; mail: boolean; /** the page shows its documents, so they can be asked for */ documents: boolean; onDone: () => Promise<void>; onError: (t: string) => void }) {
-  const [email, setEmail] = useState(""); const [code, setCode] = useState(""); const [to, setTo] = useState(""); const [busy, setBusy] = useState(false);
+  const [email, setEmail] = useState(""); const [code, setCode] = useState(""); const [to, setTo] = useState(""); const [busy, setBusy] = useState(false); const [again, setAgain] = useState(false);
   const title = documents ? "Request access" : "Confirm your email";
   if (!mail) return documents ? <Card title={title}>This Trust Center cannot verify email addresses yet, so documents on request cannot be asked for here. Ask your contact at the company.</Card> : null;
-  const send = async (e: React.FormEvent) => { e.preventDefault(); if (busy) return; setBusy(true); try { const r = await post<{ to: string }>(`${base}/code`, { email }); setTo(r.to); } catch (x) { onError(msg(x)); } setBusy(false); };
+  const send = async (e?: React.FormEvent) => { e?.preventDefault(); if (busy) return; setBusy(true); setAgain(false); try { const r = await post<{ to: string }>(`${base}/code`, { email }); setTo(r.to); if (!e) { setCode(""); setAgain(true); } } catch (x) { onError(msg(x)); } setBusy(false); };
   const check = async (e: React.FormEvent) => { e.preventDefault(); if (busy) return; setBusy(true); try { await post(`${base}/verify`, { email, code }); await onDone(); } catch (x) { onError(msg(x)); setCode(""); } setBusy(false); };
   return (
     <Card title={title}>
@@ -156,9 +156,10 @@ function Verify({ base, mail, documents, onDone, onError }: { base: string; mail
         </form>
       ) : (
         <form onSubmit={check} style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-          <p style={{ margin: 0, color: "var(--ink-2)" }}>We sent a 6-digit code to {to}. It works once, for 10 minutes.</p>
+          <p style={{ margin: 0, color: "var(--ink-2)" }}>We sent a 6-digit code to {to}. It works once, for 10 minutes. If no code arrives, check your junk folder and the address you typed.</p>
+          <p role="status" style={{ margin: 0 }}>{again ? "We sent a new code. Earlier codes no longer work." : ""}</p>
           <div className="field" style={{ margin: 0 }}><label htmlFor="tp-code">Code</label><input className="input num" id="tp-code" inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))} /></div>
-          <div style={{ display: "flex", gap: 8 }}><button type="submit" className="btn btn-primary sm" disabled={busy || code.length !== 6}>Confirm</button><button type="button" className="btn btn-ghost sm" onClick={() => { setTo(""); setCode(""); }}>Use another address</button></div>
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}><button type="submit" className="btn btn-primary sm" disabled={busy || code.length !== 6}>Confirm</button><button type="button" className="btn btn-secondary sm" disabled={busy} onClick={() => void send()}>Send a new code</button><button type="button" className="btn btn-ghost sm" onClick={() => { setTo(""); setCode(""); setAgain(false); }}>Use another address</button></div>
         </form>
       )}
     </Card>

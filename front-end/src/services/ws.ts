@@ -42,7 +42,7 @@ export interface WsVendorQ { id: string; vendorId: string; vendor: string; conta
   /** The preset of the vendor's tier when it was sent, and that tier (owner decision of 2026-12-06; missing on one sent before). */ preset?: VendorPreset; tier?: string;
   /** Sent by email and answered in the standalone vendor portal (group 8b). `questions`: its own copy of the questions it was sent with. */
   portal?: { email: string; /** how many colleagues of the contact are helping now */ colleagues?: number; due: string; expiresAt: number; linkLive: boolean; version: number; clarify: string[]; history: { version: number; at: number }[]; questions?: VendorQuestion[]; preset?: VendorPreset;
-    readiness: { unanswered: number; noEvidence: number; clar: number; ready: boolean }; items: Record<string, { answer: string; comment: string; file: { name: string; /** WS2 */ can?: import("@/lib/fileAccess").FileCan } | null }> } }
+    readiness: { unanswered: number; noEvidence: number; clar: number; ready: boolean }; items: Record<string, { answer: string; comment: string; file: { name: string; /** WS2 */ can?: import("@/lib/fileAccess").FileCan } | null; /** a "Yes" sent without the file it needs, because files could not be accepted */ noFile?: boolean }> } }
 /** The Trust Center as a member outside administration sees it (an admin's copy is the preview). A section the company does not publish is
  *  absent (security fix F1-02); documents under NDA are only counted until granted. */
 export interface WsTrustPublic { company: string; chatbot: boolean; faq?: { q: string; a: string }[]; subprocessors?: { name: string; purpose: string; region: string }[]; updates?: { at: string; title: string }[];

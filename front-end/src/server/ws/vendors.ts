@@ -63,7 +63,7 @@ const portalView = (q: PortalQuestionnaire, now: number, role: string) => {
   const p = q.portal; const can = fileCan("vendor-q", role);
   return { ...q, portal: { email: p.email, due: p.due, expiresAt: p.expiresAt, linkLive: !p.dead && p.expiresAt > now, version: p.version, clarify: p.clarify, history: p.history, readiness: portalReadiness(p), colleagues: activeCollabs(p).length,
     questions: questionsOf(p), preset: p.preset ?? "short",
-    items: Object.fromEntries(Object.entries(p.items).map(([k, i]) => [k, { answer: i.answer, comment: i.comment, file: i.file ? { name: i.file.name, can } : null }])) } };
+    items: Object.fromEntries(Object.entries(p.items).map(([k, i]) => [k, { answer: i.answer, comment: i.comment, file: i.file ? { name: i.file.name, can } : null, ...(i.noFile ? { noFile: true } : {}) }])) } };
 };
 
 export interface Cert { id: string; type: string; expires: string; recordedBy: string; waived?: boolean; waiver?: { approvalId: string; approvedBy: string; requestedBy: string; reason: string } }
