@@ -1,6 +1,6 @@
-/* The demonstration's notices about a record or a request, by the server's rule (server/ws/common.ts tellAboutRecord, tellAbout): each persona
-   once, with the page when their role opens its module, else My Work, else none; never the person acting (`ranOut`: nobody acted) and nobody
-   whose access is suspended. */
+/* The demonstration's notices about a record or a request, by the server's rule (server/ws/common.ts tellAboutRecord, tellAbout): each person
+   once, with the page when their role opens its module, else My Work, and not at all when it opens neither; never the person acting
+   (`ranOut`: nobody acted) and nobody whose access is suspended. */
 import { approvals, type Approval } from "./approvals";
 import { DATA } from "./data";
 import { notifyDemo } from "./demoNotices";
@@ -10,16 +10,17 @@ import { vendorManageBlock } from "./rulesWs";
 import { baseRole, getActor, isSamePerson } from "./sod";
 import { vendorAskedText } from "./workItems";
 
+const personaRole = (name: string) => ROLES.find((r) => r.tenant && isSamePerson(r.person, name))?.id ?? "";
 /** The page for a persona by name: `path` when their role opens the module. */
 export function demoLink(name: string, mod: string | undefined, path: string): string | null {
-  const role = ROLES.find((r) => r.tenant && isSamePerson(r.person, name))?.id ?? "";
+  const role = personaRole(name);
   return mod && modAllowed(role, "ws", mod) ? path : modAllowed(role, "ws", "work") ? "/ws/work" : null;
 }
 export function tellDemo(names: readonly (string | null | undefined)[], mod: string | undefined, path: string, text: string, ranOut = false): void {
   const who: string[] = []; for (const n of names) if (n && !who.some((x) => isSamePerson(x, n))) who.push(n);
   for (const n of who) {
     if ((!ranOut && isSamePerson(n, getActor().name)) || DATA.people.some((p: { name: string; suspended?: boolean }) => p.suspended && isSamePerson(p.name, n))) continue;
-    notifyDemo(n, text, demoLink(n, mod, path));
+    const link = demoLink(n, mod, path); if (link || !personaRole(n)) notifyDemo(n, text, link);
   }
 }
 const tellAsker = (a: Approval, text: string, ranOut: boolean) => { const mod = requestHome(a.kind); tellDemo([a.requestedBy], mod, a.kind === "evidence.delete" && a.status === "Approved" ? "/ws/evidence" : requestPath(a.kind, mod ?? "work", a.subject, a.payload), text, ranOut); };

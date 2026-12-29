@@ -11,6 +11,7 @@ const HOME: readonly (readonly [string, string])[] = [
 export const requestHome = (kind: string): string | undefined => (Object.hasOwn(FOUR_EYES_DECIDED_IN, kind) ? FOUR_EYES_DECIDED_IN[kind] : HOME.find(([p]) => kind.startsWith(p))?.[1]);
 export function requestPath(kind: string, mod: string, subject: string | null | undefined, payload: Record<string, unknown> | undefined): string {
   if (kind === POLICY_WINDOW_KIND) return "/ws/team/policies"; // a longer policy approval window: Team & Rules › Policy approvals
+  if (kind.startsWith("team-")) return "/ws/team/requests";
   if (kind.startsWith("export.")) return "/ws/team/exports"; // decided on Team & Rules › Export permissions (phase 3c-1c)
   if (kind === "policy.approve" && subject) return `/ws/policies/${subject}`;
   if (mod === "vendors" && typeof payload?.vendorId === "string") return `/ws/vendors/${encodeURIComponent(payload.vendorId)}`;
@@ -41,6 +42,12 @@ export const accessDecidedText = (q: { id: string; system: string; level: string
   `Your access request ${q.id} (${q.system}, ${q.level}) ${denied === undefined ? "was approved. The system's administrators complete it." : `was denied: ${denied}`}`;
 /** An exception nobody but its requester and the control's owner could decide. */
 export const NO_EXCEPTION_DECIDER = "Nobody else could decide this exception: it needs an admin or owner other than you and the control's owner. Resume or invite one in Team & Rules first.";
+/** A risk import that changes risks. */
+export const RISK_NO_REGISTER_ADMIN = "This file changes risks, and nobody else in your company can approve that. Ask an admin to invite a second admin in Team & Rules.";
+/** The same for the closure of an issue, a questionnaire to a customer and what the Trust Center shows without an access request. */
+export const NO_CLOSURE_VERIFIER = "Nobody else could verify this closure: it needs an admin, owner or risk analyst other than you and the issue's owner. Resume or invite one in Team & Rules first.";
+export const NO_SEND_REVIEWER = "Nobody could review this questionnaire: it needs an admin or owner who did not write or edit it. Resume or invite one in Team & Rules first.";
+export const NO_PUBLISH_APPROVER = "Nobody could approve this: it needs an active admin or owner other than you and whoever edited it. Resume or invite one in Team & Rules first.";
 /** Whoever submitted a policy version, and the policy's owner. */
 export const policyApprovedText = (by: string, id: string, v: { name: string; ver: string }): string => `${by} approved policy ${id} ${v.name.slice(0, 80)} v${v.ver}. It is not in force until it is published.`;
 export const policyPublishedText = (by: string, id: string, v: { name: string; ver: string }): string => `${by} published policy ${id} ${v.name.slice(0, 80)} v${v.ver}.`;

@@ -48,7 +48,7 @@ import { sweepRisk, type Risk } from "./ws/risk";
 import { decayStale, sweepExceptions } from "./ws/assurance";
 import { acknowledgesPolicies, sweepPolicies, type Policy } from "./ws/policies";
 import { PEOPLE_KINDS, sweepPeople } from "./ws/people";
-import { modAllowed, requestLink, sweepApprovals } from "./ws/common";
+import { EXPIRED_TOLD_MS, recordPath, requestLink, sweepApprovals } from "./ws/common";
 import { sweepAccess } from "./ws/access";
 import { delegationMail, sweepDelegations, type Delegation } from "./ws/delegation";
 import { remindersFor, tellApproverGone, type Deciders } from "./ws/namedApprover";
@@ -59,7 +59,7 @@ import { OWN_EXPIRY } from "@/lib/requestPath";
 import { riskReviewDue, riskReviewIsDue } from "@/lib/riskReview";
 import { bandOf, curScore } from "./ws/fields";
 import { ackersOf, contentHash } from "./ws/policyReading";
-import { once, stamp, UNIT_MAX, unstamped } from "./jobStamp";
+import { mailRefused, once, stamp, UNIT_MAX, unstamped } from "./jobStamp";
 import { managerOf } from "@/lib/managers";
 import { accessRecertification, aiSystemReview, vendorDocExpiry, vendorReassessment } from "./reviewJobs";
 import { remindWaiting } from "./platformNotices";
@@ -91,44 +91,52 @@ export interface Job {
 }
 
 
-/** A record that is due and whose owner is not an active member (`owner`: their name as the record has it): the company admins, who can give
- *  it a new owner, get one notice for all of a kind that the job finds, never one each. */
-interface Ownerless { id: string; owner: string }
+/** Why the owner of a record that is due is not told: they are not an active member, or their role opens neither the module nor My Work.
+ *  Undefined: they are told. */
+const ownerAway = (c: JobCtx, id: string | null | undefined, mod: string): string | undefined => {
+  const m = c.members.find((x) => x.id === id); if (m) return recordPath(m.role, mod, "") === undefined ? "their role does not open it" : undefined;
+  return !id ? "no owner" : (c.suspended ?? []).some((x) => x.id === id) ? "suspended" : "no longer a member";
+};
+/** A record that is due and whose owner is not told (`owner`: their name as the record has it; `why`: ownerAway): the company admins, who can
+ *  give it a new owner, get one notice for all of a kind that the job finds, never one each. */
+interface Ownerless { id: string; owner: string; why: string }
 async function tellOwnerless(t: WsTx, c: JobCtx, what: "Review due" | "Overdue", one: string, page: string, xs: readonly Ownerless[]) {
   if (!xs.length) return;
-  const names = xs.slice(0, 3).map((x) => `${x.id} (${(x.owner || "no owner").slice(0, 40)})`).join(", "); const more = xs.length > 3 ? ` and ${xs.length - 3} more` : "";
-  const text = xs.length === 1 ? `${what}: ${one} ${xs[0].id}, whose owner is not an active member (${(xs[0].owner || "no owner").slice(0, 40)}). Give it a new owner.`
-    : `${what}: ${xs.length} ${one === "policy" ? "policies" : `${one}s`} whose owner is not an active member: ${names}${more}. Give each one a new owner.`;
+  const who = (x: Ownerless) => `(${x.owner && x.why !== "no owner" ? `${x.owner.slice(0, 25)}, ` : ""}${x.why})`;
+  const names = xs.slice(0, 3).map((x) => `${x.id} ${who(x)}`).join(", "); const more = xs.length > 3 ? ` and ${xs.length - 3} more` : "";
+  const text = xs.length === 1 ? `${what}: ${one} ${xs[0].id}, whose owner cannot act on it ${who(xs[0])}. Give it a new owner.`
+    : `${what}: ${xs.length} ${one === "policy" ? "policies" : `${one}s`} whose owner cannot act on them: ${names}${more}. Give each one a new owner.`;
   for (const m of c.members) if (m.role === "admin") await t.notify(m.id, text, xs.length === 1 ? `${page}/${encodeURIComponent(xs[0].id)}` : page);
 }
 /** A record's page, for a reader whose role opens its module; else My Work, where its owner acts on it. */
-const recordLink = (c: JobCtx, userId: string, mod: string, id: string) => { const role = c.members.find((m) => m.id === userId)?.role ?? ""; return modAllowed(role, mod) ? `/ws/${mod}/${encodeURIComponent(id)}` : "/ws/work"; };
-const NO_ACTIVE_OWNER = "the owner is not an active member, company admins told";
+const recordLink = (c: JobCtx, userId: string, mod: string, id: string) => recordPath(c.members.find((m) => m.id === userId)?.role, mod, `/ws/${mod}/${encodeURIComponent(id)}`);
+/** What the entry says about who was told. */
+const adminsTold = (why: string) => `the owner cannot act on it (${why}), company admins told`;
 
 /* ---------- the jobs (ROLE_JOURNEYS_REVIEW.md section 13.4, numbers as there) ---------- */
 
 /** Job 5: an open risk not reviewed within its band's cadence (risk.reviewMonths*): its owner is asked to review it, once per due date (the company
- *  admins, when the owner is not an active member). */
+ *  admins, when the owner cannot act on it). One whose acceptance waits for a decision takes no review: asked for once that is decided. */
 async function riskReviews(t: WsTx, c: JobCtx): Promise<number> {
   const today = isoDayOf(t.now); let n = 0; const ownerless: Ownerless[] = [];
   await t.scan<Risk>("risk", { status: { in: ["Open", "In review"] } }, async (batch) => {
     const late = batch.flatMap(({ data: r }) => {
       const band = bandOf(curScore(r as unknown as Record<string, unknown>)); const due = riskReviewDue(r.reviewed, band, c.settings);
-      return !riskReviewIsDue(r, due, today) ? [] : [{ r, band, due, key: `risk-review.${r.id}.${due}` }];
+      return r.pendingAcceptance || !riskReviewIsDue(r, due, today) ? [] : [{ r, band, due, key: `risk-review.${r.id}.${due}` }];
     });
     for (const { r, band, due, key } of await unstamped(t, late, (x) => x.key)) {
       if (n >= UNIT_MAX) { c.more = true; return false; }
       n++; await stamp(t, key);
-      const owned = !!r.ownerId && c.members.some((m) => m.id === r.ownerId);
-      await t.audit("risk.review.due", `${r.id}: ${band}, last reviewed ${r.reviewed}, review due ${due}${owned ? "" : `; ${NO_ACTIVE_OWNER}`}`, "Risk", true);
-      if (owned) await t.notify(r.ownerId!, `Review due: risk ${r.id} (${band}) was last reviewed on ${r.reviewed}. Review it, then change it or record that nothing changed.`, recordLink(c, r.ownerId!, "risk", r.id)); else ownerless.push({ id: r.id, owner: r.owner });
+      const away = ownerAway(c, r.ownerId, "risk");
+      await t.audit("risk.review.due", `${r.id}: ${band}, last reviewed ${r.reviewed}, review due ${due}${away ? `; ${adminsTold(away)}` : ""}`, "Risk", true);
+      if (!away) await t.notify(r.ownerId!, `Review due: risk ${r.id} (${band}) was last reviewed on ${r.reviewed}. Review it, then change it or record that nothing changed.`, recordLink(c, r.ownerId!, "risk", r.id)); else ownerless.push({ id: r.id, owner: r.owner, why: away });
     }
   });
   await tellOwnerless(t, c, "Review due", "risk", "/ws/risk", ownerless); return n;
 }
 
 /** Job 9: a policy in force whose review date is within 30 days, then past: its owner is told, once for each (the company admins, when the
- *  owner is not an active member). */
+ *  owner cannot act on it). */
 async function policyReviews(t: WsTx, c: JobCtx): Promise<number> {
   let n = 0; const ownerless: Record<"due" | "overdue", Ownerless[]> = { due: [], overdue: [] };
   await t.scan<Policy>("policy", {}, async (batch) => {
@@ -139,9 +147,9 @@ async function policyReviews(t: WsTx, c: JobCtx): Promise<number> {
     });
     for (const { p, due, stage, key } of await unstamped(t, now, (x) => x.key)) {
       if (n >= UNIT_MAX) { c.more = true; return false; }
-      n++; await stamp(t, key); const owned = !!p.ownerId && c.members.some((m) => m.id === p.ownerId);
-      await t.audit(stage === "due" ? "policy.review.reminder" : "policy.review.overdue", `${p.id}: review date ${isoDayOf(due)}${owned ? "" : `; ${NO_ACTIVE_OWNER}`}`, "Policy", true);
-      if (!owned) ownerless[stage as "due" | "overdue"].push({ id: p.id, owner: p.owner });
+      n++; await stamp(t, key); const away = ownerAway(c, p.ownerId, "policies");
+      await t.audit(stage === "due" ? "policy.review.reminder" : "policy.review.overdue", `${p.id}: review date ${isoDayOf(due)}${away ? `; ${adminsTold(away)}` : ""}`, "Policy", true);
+      if (away) ownerless[stage as "due" | "overdue"].push({ id: p.id, owner: p.owner, why: away });
       else await t.notify(p.ownerId, stage === "due" ? `Review due: policy ${p.id} ${p.name.slice(0, 80)} is due for review on ${isoDayOf(due)}.` : `Overdue: the review of policy ${p.id} ${p.name.slice(0, 80)} was due on ${isoDayOf(due)}.`, recordLink(c, p.ownerId, "policies", p.id));
     }
   });
@@ -179,9 +187,9 @@ async function ackReminders(t: WsTx, c: JobCtx): Promise<number> {
   return n;
 }
 
-/** Job 11: an open issue past its due day: its owner is told (the company admins, when the owner is not an active member); ISSUE_ESCALATE_DAYS later, whoever raised it and the company admins too. */
+/** Job 11: an open issue past its due day: its owner is told (the company admins, when the owner cannot act on it); ISSUE_ESCALATE_DAYS later, whoever raised it and the company admins too. */
 async function issueSla(t: WsTx, c: JobCtx): Promise<number> {
-  const today = isoDayOf(t.now); let n = 0; const ownerless: Ownerless[] = []; const active = new Set(c.members.map((m) => m.id));
+  const today = isoDayOf(t.now); let n = 0; const ownerless: Ownerless[] = [];
   const admins = c.members.filter((m) => m.role === "admin").map((m) => m.id);
   await t.scan<Issue>("issue", { dueIsDay: true, dueDate: { lt: today } }, async (batch) => {
     const open = batch.map((r) => r.data).filter((x) => x.status !== "Closed" && x.dueDate < today);
@@ -190,12 +198,14 @@ async function issueSla(t: WsTx, c: JobCtx): Promise<number> {
     for (const x of open) {
       if (n >= UNIT_MAX && (tell.has(x) || escalate.has(x))) { c.more = true; return false; }
       if (tell.has(x)) {
-        n++; await stamp(t, overdue(x)); await t.audit("issue.overdue", `${x.id}: ${x.sev}, due ${x.dueDate}; ${active.has(x.ownerId) ? "owner told" : NO_ACTIVE_OWNER}`, "Issue", true);
-        if (active.has(x.ownerId)) await t.notify(x.ownerId, `Overdue: issue ${x.id} (${x.sev}) was due on ${x.dueDate}.`, recordLink(c, x.ownerId, "issues", x.id)); else ownerless.push({ id: x.id, owner: x.owner });
+        const away = ownerAway(c, x.ownerId, "issues"); n++; await stamp(t, overdue(x)); await t.audit("issue.overdue", `${x.id}: ${x.sev}, due ${x.dueDate}; ${away ? adminsTold(away) : "owner told"}`, "Issue", true);
+        if (!away) await t.notify(x.ownerId, `Overdue: issue ${x.id} (${x.sev}) was due on ${x.dueDate}.`, recordLink(c, x.ownerId, "issues", x.id)); else ownerless.push({ id: x.id, owner: x.owner, why: away });
       }
       if (escalate.has(x)) {
         n++; await stamp(t, escalated(x)); await t.audit("issue.escalated", `${x.id}: ${x.sev}, ${ISSUE_ESCALATE_DAYS} days past due ${x.dueDate}; raiser and admins told`, "Issue", true);
-        for (const id of new Set([x.createdById, ...admins])) if (id && id !== x.ownerId && active.has(id)) await t.notify(id, `Escalated: issue ${x.id} (${x.sev}) is ${ISSUE_ESCALATE_DAYS} days past its due date ${x.dueDate}. Owner: ${x.owner}.`, recordLink(c, id, "issues", x.id));
+        for (const id of new Set([x.createdById, ...admins])) {
+          const link = id && id !== x.ownerId ? recordLink(c, id, "issues", x.id) : undefined; if (link) await t.notify(id!, `Escalated: issue ${x.id} (${x.sev}) is ${ISSUE_ESCALATE_DAYS} days past its due date ${x.dueDate}. Owner: ${x.owner}.`, link);
+        }
       }
     }
   });
@@ -203,6 +213,23 @@ async function issueSla(t: WsTx, c: JobCtx): Promise<number> {
 }
 const addDays = (iso: string, days: number) => isoDayOf(Date.parse(iso + "T00:00:00Z") + days * DAY);
 
+/** The emails about delegations this job recorded as run out: `mailTo` on the delegation names who still gets one. A person is taken off it
+ *  before their email is sent, so a run that is cut short never sends it twice, and put back when it certainly did not go; what one run has no
+ *  room for goes with the next, while the notice about it would still be sent (EXPIRED_TOLD_MS). */
+async function delegationMails(t: WsTx, c: JobCtx): Promise<void> {
+  if (c.noMail) return;
+  for (const r of await t.find<Delegation>("delegation", { revokedAt: null, endedLogged: true, until: { gt: t.now - EXPIRED_TOLD_MS } })) {
+    const x = r.data; const to = (x.mailTo ?? []).slice(0, MAILS_MAX - c.mails.length); if (!to.length) continue;
+    x.mailTo = x.mailTo!.slice(to.length); await t.update("delegation", r.id, x, r.version); const people = delegationRecipients(c.members, x, null);
+    for (const id of to) {
+      const email = people.find((p) => p.id === id)?.email; if (!email) continue;
+      mail(c, email, (origin) => delegationMail(origin, "expired", x), async (t2, how) => {
+        if (how === "sent" || (how === "refused" && !(await mailRefused(t2, `delegation-mail:${r.id}:${id}`)))) return;
+        const rec = await t2.get<Delegation>("delegation", r.id); if (rec) await t2.update("delegation", r.id, { ...rec.data, mailTo: [...(rec.data.mailTo ?? []), id] }, rec.version);
+      });
+    }
+  }
+}
 /** Every other kind of request: closed by the job as by its module, and whoever asked is told once (ws/common.ts sweepApprovals). */
 const OTHER_KINDS = [...new Set([...SERVER_KINDS, ...Object.keys(FOUR_EYES_DECIDED_IN)])].filter((k) => !OWN_EXPIRY.test(k) && k !== "control.exception" && !PEOPLE_KINDS.includes(k));
 /** Job 21: the requests that ran out are closed by their modules' sweeps (each records what its own expiry means, and tells whoever asked), and
@@ -211,12 +238,11 @@ const OTHER_KINDS = [...new Set([...SERVER_KINDS, ...Object.keys(FOUR_EYES_DECID
  *  named approver who cannot decide any more is told to whoever has to name another one. Platform-assisted requests are left to platform
  *  staff (their list shows the expiry). */
 async function approvalReminders(t: WsTx, c: JobCtx): Promise<number> {
-  const ran: Delegation[] = []; const swept = await sweepDelegations(t, { people: c.members, ran });
-  for (const x of ran) for (const p of delegationRecipients(c.members, x, null)) if (p.email && c.mails.length < MAILS_MAX) mail(c, p.email, (origin) => delegationMail(origin, "expired", x), async () => undefined);
+  const swept = await sweepDelegations(t, { people: c.members }); await delegationMails(t, c);
   if (swept.more) c.more = true; // before the policies' sweep, which records them for a request to tell
   else await sweepPolicies(t);
   await sweepRisk(t); await sweepExceptions(t); await sweepPeople(t); await sweepAccess(t); await sweepApprovals(t, OTHER_KINDS);
-  c.after.push(async (d) => { await sweepTeam(d, c.tenantId, ""); }); // the directory keeps the requests of Team & Rules: outside this unit of work (connGuard.ts)
+  c.after.push(async (d) => { await sweepTeam(d, c.tenantId, ""); }); // the requests and invitations of Team & Rules: units of work of their own (connGuard.ts)
   const who: Deciders = { tier: c.tier, people: new Map(c.members.map((m) => [m.id, { role: m.role, duties: c.duties.get(m.id) ?? [] }])) };
   let n = 0;
   for (const a of await t.pendingApprovals(null, false, 2000)) {
@@ -360,6 +386,8 @@ export async function runTick(d: Deps, only?: string[], clock: () => number = Da
   await tellFailed(d, out).catch((e) => logFailure("cron/tick (alert)", e)); // never fails the run
   return out;
 }
+/** The jobs that name the members whose access is suspended. */
+const NEEDS_SUSPENDED = ["suspended-members", "risk-review", "policy-review", "issue-sla"];
 /** The companies' jobs, one company at a time. Out of time between two jobs, the company is not finished: its jobs run again (each is
  *  idempotent) when the next run starts with it. `runs`: whether a job runs for this company now. `started`: saves that this company
  *  starts. `stuck`: the companies a stopped run was at: each of their jobs is saved too, and the one known to have been under way runs last. */
@@ -375,7 +403,7 @@ async function companiesJobs(d: Deps, out: TickResult, perCompany: Job[], turns:
     try { // read before any unit of work (connGuard.ts)
       const g = await d.dir.governanceOf(tenantId, ""); const company = (await d.dir.joinPolicy(tenantId)).company;
       const rows = await d.dir.members(tenantId, "", "Active"); const tier = g.platform.tier;
-      const off = jobs.some((j) => j.id === "suspended-members") ? await d.dir.members(tenantId, "", "Suspended") : [];
+      const off = jobs.some((j) => NEEDS_SUSPENDED.includes(j.id)) ? await d.dir.members(tenantId, "", "Suspended") : [];
       c = { tenantId, company, after: [], mails: [], noMail, suspended: off.map((m) => ({ id: m.userId, name: m.person, since: m.decidedAt ?? m.since })), settings: effectiveAll(g.platform, g.company), tier,
         duties: new Map(rows.map((m) => [m.userId, dutiesOf(m.role, m.duties ?? [], tier).effective])),
         members: rows.map((m) => ({ id: m.userId, name: m.person, role: m.role, email: m.email, since: m.since, decidedAt: m.decidedAt, lastActive: m.lastActive, manager: m.manager ?? null })) };

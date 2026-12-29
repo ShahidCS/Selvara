@@ -32,6 +32,7 @@ export interface Delegation {
   /** WS1: who ended it (user id) */ revokedById?: string;
   /** WS1: each extension, oldest first: when, by how many days, why, and the end before and after */ extensions?: { at: number; days: number; reason: string; from: number; to: number }[];
   /** WS1: the expiry was told to the delegate and the company's admins and owners */ expiryNotified?: boolean;
+  /** the ids whose email about the expiry the hourly job still has to send (scheduler.ts delegationMails) */ mailTo?: string[];
 }
 const DAY = 86400_000;
 const live = (x: Delegation, now: number) => !x.revokedAt && x.until > now;
@@ -96,16 +97,16 @@ export async function endLostDelegations(d: Deps, a: Actor, userId: string | nul
 /** Records, once each, delegations that ran out. Paging phase 1b: only those due (not revoked, not recorded, run out) are read, oldest first;
  *  one request records at most SWEEP_MAX of them and the next continues (a delegation that ran out is never live, recorded or not). Each
  *  expiry is audited with the delegation as its record: WS1 tells exactly those delegations after this unit of work commits (tellExpiries).
- *  `job`: the hourly job records them, and nobody's request follows it: the people are told here, in the same unit of work, and `ran` gets
- *  the delegations whose emails the job sends once it has committed. One that ran out long before is only recorded. */
-export async function sweepDelegations(t: WsTx, job?: { people: Person[]; ran: Delegation[] }) {
+ *  `job`: the hourly job records them, and nobody's request follows it: the people are told here, in the same unit of work, and `mailTo`
+ *  names those the job emails. One that ran out long before is only recorded. */
+export async function sweepDelegations(t: WsTx, job?: { people: Person[] }) {
   await endLost(t, await t.find<Delegation>("delegation", LIVE(t.now)), true);
   return sweepDue<Delegation>(t, "delegation", { revokedAt: null, endedLogged: false, until: { lte: t.now } }, async (r) => {
     const x = r.data;
     if (x.revokedAt || x.endedLogged || !(x.until <= t.now)) return false;
     x.endedLogged = true; const tells = !!job && t.now - x.until <= EXPIRED_TOLD_MS; if (job) x.expiryNotified = true;
-    await t.update("delegation", r.id, x, r.version);
-    if (tells) { await notifyAll(t, "expired", x, job.people, null, "System"); job.ran.push(x); }
+    if (tells) x.mailTo = delegationRecipients(job.people, x, null).map((p) => p.id);
+    await t.update("delegation", r.id, x, r.version); if (tells) await notifyAll(t, "expired", x, job.people, null, "System");
     await t.audit("delegation.expired", `${r.id}: ${x.from} → ${x.to}, ran out at ${utc(x.until)}`, "Approval", true, record(r.id));
     return true;
   });
@@ -151,7 +152,7 @@ export async function actsAs(t: WsTx, actor: Actor, namedId: string | null | und
 export async function delegationsOf(t: WsTx, userId: string) {
   const all = new Map<string, { created: string; x: Delegation }>();
   for (const where of [{ fromId: userId }, { toId: userId }]) await t.scan<Delegation>("delegation", where, (b) => { for (const r of b) all.set(r.id, { created: r.stamps?.createdAt ?? "", x: r.data }); });
-  return [...all.entries()].sort(([a, x], [b, y]) => (x.created < y.created ? -1 : x.created > y.created ? 1 : cmpC(a, b))).map(([, { x }]) => ({ ...x, live: live(x, t.now) }));
+  return [...all.entries()].sort(([a, x], [b, y]) => (x.created < y.created ? -1 : x.created > y.created ? 1 : cmpC(a, b))).map(([, { x }]) => ({ ...x, mailTo: undefined, live: live(x, t.now) }));
 }
 
 /** WS1: null when the request carries a step-up token for exactly this action, issued to this session and person (it is used up either way);

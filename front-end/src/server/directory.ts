@@ -39,10 +39,6 @@ export interface DomainCheck { status: DomainStatus; failures: number; verifiedA
 /** Builds an audit entry for the acting person (core.ts knows the name, address and company). */
 export type Log = (action: string, target: string) => AuditRow;
 
-/** A Team request a sweep marked Expired. */
-export type RanOutTeam = Pick<ApprovalRow, "id" | "title" | "requestedBy" | "expiresAt">;
-/** What a sweep of a company's Team requests and invitations marked Expired; `ranOut`: the requests, so that each requester is told (teamOutcome.ts). */
-export interface TeamSwept { requests: number; invitations: number; ranOut: RanOutTeam[] }
 export interface Directory {
   /** The person's platform role, if they are active platform staff. */
   platformRole(userId: string): Promise<PlatformRole | null>;
@@ -128,9 +124,10 @@ export interface Directory {
    *  so none is approved for them should they be created again. Returns how many. */
   withdrawAccessRequests(tenantId: string, subject: string, log: Log): Promise<number>;
   invitations(tenantId: string, actorId: string): Promise<InvitationRow[]>;
-  /** GAP-065: marks the company's pending Team requests and invitations past their expiry Expired, oldest first and at most 50 of each, each
-   *  with its entry (approval.<kind>.expired, member.invitation.expired), in one transaction. Rows another request holds are skipped. */
-  sweepTeam(tenantId: string, actorId: string, at: number, log: Log): Promise<TeamSwept>;
+  /** GAP-065: marks the company's pending invitations past their expiry Expired, oldest first and at most 50, each with its entry
+   *  (member.invitation.expired), in one transaction. Rows another request holds are skipped. Returns how many. Its Team requests are marked
+   *  by expiry.ts sweepTeam, which tells whoever asked. */
+  sweepInvitations(tenantId: string, actorId: string, at: number, log: Log): Promise<number>;
   /** A new pending invitation (72 hours). Null when one is already pending for the email. */
   createInvitation(tenantId: string, actorId: string, inv: { email: string; role: string; tokenHash: string | null; approvalId?: string }, at: number, entry: AuditRow): Promise<string | null>;
   /** Replaces the invitation's link (the old one stops working). Null when it is not pending or has expired. */
@@ -188,7 +185,7 @@ const ROLE_CHANGED = "The member's role or status changed since the request, or 
 /** The requests that give one person more access. */
 const ACCESS_KINDS = ["team-role", "team-duty"];
 export const TEAM_KINDS = ["team-role", "team-invite", "team-owner", "team-setting", "team-duty", "team-retention", "team-hold", "team-network", "team-resume"];
-/** GAP-065: the most requests, and the most invitations, one Team sweep marks; the rest wait for the next read. */
+/** GAP-065: the most invitations one sweep marks; the rest wait for the next read. */
 export const TEAM_SWEEP_MAX = 50;
 const INVITE_MS = INVITE_TTL_H * 3600_000;
 const facts = (a: ApprovalRow) => ({ status: a.status, expiresAt: a.expiresAt, approverRoles: a.approverRoles, requestedBy: a.requestedBy, forbid: a.forbid, votes: a.votes.map((v) => v.by) });
@@ -483,15 +480,13 @@ export class PgDirectory implements Directory {
       from invitations i left join profiles p on p.id = i.invited_by where i.tenant_id = $1 order by i.created_ms desc limit ${LIMIT}`, [tenantId]));
     return r.map(inv);
   }
-  async sweepTeam(tenantId: string, actorId: string, at: number, log: Log) {
+  async sweepInvitations(tenantId: string, actorId: string, at: number, log: Log) {
     return this.db.tx({ tenantId, userId: actorId }, async (q) => {
-      const reqs = await loadWsPendingApprovals(q, tenantId, TEAM_KINDS, true, at, TEAM_SWEEP_MAX);
-      for (const a of reqs) { await q.query("update approvals set status = 'Expired' where id = $1", [a.id]); await q.query(auditSql, auditArgs(log(`approval.${a.kind}.expired`, `${a.title} (${a.id})`))); }
       const inv = await q.query<{ id: string; email: string; role: string; created_ms: string }>(`update invitations i set status = 'Expired', decided_ms = i.expires_ms from (
           select id from invitations where tenant_id = $1 and status = 'Pending' and expires_ms <= $2 order by created_ms, id limit $3 for update skip locked
         ) x where i.id = x.id returning i.id, i.email, i.role, i.created_ms`, [tenantId, at, TEAM_SWEEP_MAX]);
       for (const x of inv.sort((a, b) => Number(a.created_ms) - Number(b.created_ms) || a.id.localeCompare(b.id))) await q.query(auditSql, auditArgs(log("member.invitation.expired", `${x.email} (${x.role}); ${x.id}`)));
-      return { requests: reqs.length, invitations: inv.length, ranOut: reqs.map(({ id, title, requestedBy, expiresAt }) => ({ id, title, requestedBy, expiresAt })) };
+      return inv.length;
     });
   }
   async createInvitation(tenantId: string, actorId: string, i: { email: string; role: string; tokenHash: string | null; approvalId?: string }, at: number, entry: AuditRow) {
@@ -820,6 +815,7 @@ export class MemoryDirectory implements Directory {
   /** Inside a workspace unit of work every call is refused as a second connection (connGuard.ts), except ending or suspending a membership and reading
    *  one for the acting member, which join it in the database (Db.within) when they act for the same company and person. */
   constructor(private store: Store) {
+    (store as MemoryStore).teamRequests = () => this.requests;
     (store as MemoryStore).memberRoles = (tenantId) => this.memberships.filter((m) => m.tenantId === tenantId && m.status === "Active").map((m) => ({ userId: m.userId, role: m.role }));
     guardStandIn(this, "dir", {
       removeMember: (tenantId: string, actorId: string) => [tenantId, actorId],
@@ -1118,13 +1114,11 @@ export class MemoryDirectory implements Directory {
   }
   private view(x: (typeof this.invites)[number]): InvitationRow { const { tenantId: _t, tokenHash: _h, invitedById: _i, ...v } = x; void _t; void _h; void _i; return { ...v }; }
   async invitations(tenantId: string) { return this.invites.filter((x) => x.tenantId === tenantId).map((x) => this.view(x)); }
-  async sweepTeam(tenantId: string, _actorId: string, at: number, log: Log) {
+  async sweepInvitations(tenantId: string, _actorId: string, at: number, log: Log) {
     const oldest = <T extends { createdAt: number; id: string }>(a: T, b: T) => a.createdAt - b.createdAt || a.id.localeCompare(b.id);
-    const reqs = this.requests.filter((a) => a.tenantId === tenantId && a.status === "Pending" && a.expiresAt <= at && TEAM_KINDS.includes(a.kind)).sort(oldest).slice(0, TEAM_SWEEP_MAX);
-    for (const a of reqs) { a.status = "Expired"; await this.store.audit(log(`approval.${a.kind}.expired`, `${a.title} (${a.id})`)); }
     const inv = this.invites.filter((x) => x.tenantId === tenantId && x.status === "Pending" && x.expiresAt <= at).sort(oldest).slice(0, TEAM_SWEEP_MAX);
     for (const x of inv) { x.status = "Expired"; await this.store.audit(log("member.invitation.expired", `${x.email} (${x.role}); ${x.id}`)); }
-    return { requests: reqs.length, invitations: inv.length, ranOut: reqs.map(({ id, title, requestedBy, expiresAt }) => ({ id, title, requestedBy, expiresAt })) };
+    return inv.length;
   }
   async createInvitation(tenantId: string, actorId: string, i: { email: string; role: string; tokenHash: string | null; approvalId?: string }, at: number, entry: AuditRow) {
     const id = await this.addInvite(tenantId, actorId, i, at); if (id) await this.store.audit({ ...entry, target: `${entry.target}; ${id}` }); return id;

@@ -1,8 +1,9 @@
-/* Server-only. After a company's Team request is decided (by another Company Admin, or by Selvara where the company has none) or ran out: the
+/* Server-only. After a company's Team request is decided (by another Company Admin, or by Selvara where the company has none): the
    person who asked, while they are an active Company Admin, is told the outcome, who decided and the reason (docs/security/SOD_MATRIX.md
    section 10; owner decision 2026-12-29), and an approved invitation is emailed at once. The decision is final once, so each happens once;
    the link goes only by email, never to a browser. When the email cannot go, the requester reads what to do, and without a link the invitation shows "Approved, link not sent". Called once the decision
-   has committed, outside any unit of work (ws/connGuard.ts); a failure is logged and never fails the decision. */
+   has committed, outside any unit of work (ws/connGuard.ts); a failure is logged and never fails the decision. One that ran
+   out is told by the sweep that records it (expiry.ts sweepTeam). */
 import { randomBytes } from "node:crypto";
 import { ROLE_LABEL } from "@/lib/rules";
 import { sha256Hex } from "./crypto";
@@ -10,7 +11,6 @@ import { logFailure } from "./errors";
 import { systemEntry } from "./expiry";
 import { mailConfigured, sendMail } from "./mail";
 import { tellOnce, tellPeople } from "./platformNotices";
-import type { RanOutTeam } from "./directory";
 import type { Deps } from "./types";
 
 export interface TeamDecision { tenantId: string; company: string; a: { id: string; kind: string; title: string; requestedBy: string }; approved: boolean; /** who decided */ by: string; reason: string; ip: string }
@@ -33,12 +33,5 @@ export async function teamDecided(d: Deps, x: TeamDecision): Promise<void> {
     if (x.approved && x.a.kind === "team-owner") return; // every admin, the requester too, is told who the Company Owner is now (adminsLeft.ts)
     await tellPeople(d, await asker(d, x.tenantId, x.a.requestedBy), { tenantId: x.tenantId, link: invite ? "/ws/team/invitations" : "/ws/team/requests",
       text: `${x.by} ${x.approved ? "approved" : "rejected"} your request: ${x.a.title.slice(0, 160)}. ${invite ? `${todo ?? "The invitation was emailed."} ` : ""}Reason: ${x.reason.slice(0, 160)}` });
-  } catch (e) { logFailure("team request outcome", e); }
-}
-/** One that ran out within the last two days (a sweep may find one from long ago: it is recorded, and nobody is told). */
-export async function teamRanOut(d: Deps, tenantId: string, a: RanOutTeam): Promise<void> {
-  try {
-    if (d.now() - a.expiresAt > 2 * 86_400_000 || !(await tellOnce(d, `${a.id}:expired`))) return;
-    await tellPeople(d, await asker(d, tenantId, a.requestedBy), { tenantId, link: "/ws/team/requests", text: `Your request ran out before anybody decided it: ${a.title.slice(0, 200)}. Ask again if it is still needed.` });
   } catch (e) { logFailure("team request outcome", e); }
 }

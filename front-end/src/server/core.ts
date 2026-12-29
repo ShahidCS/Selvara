@@ -1259,6 +1259,7 @@ const approvalDecide = admin(async (d, r, c) => {
   if (!["approve", "reject", "withdraw"].includes(decision)) return err(404, "Not found.");
   if (!UUID_RE.test(id)) return err(404, "Request not found.");
   const actor = { id: c.p.id, role: c.a.role };
+  await sweepTeam(d, c.company.id, c.p.id); // one that ran out meanwhile is recorded, and whoever asked told, before it is refused
   if (decision === "withdraw") { const o = await d.dir.withdrawApproval(c.company.id, actor, id, d.now(), logFor(d, r, c)); return outcome(o); }
   const why = s(r.body.reason).trim(); const short = reasonBlock(why); if (short) return err(400, short);
   let enforcing = false; const ap = (await d.dir.approvals(c.company.id, c.p.id)).find((x) => x.id === id);

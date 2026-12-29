@@ -54,6 +54,10 @@ describe("a request nobody decided in time", () => {
     for (let i = 0; i < 3; i++) await jobs();
     for (const k of kinds) { expect(actions(`approval.${k}.expired`), k).toHaveLength(1); expect(texts(ada).filter((x) => x.includes(`"Synthetic ${k}"`)), k).toHaveLength(1); expect(requestHome(k), k).toBeTruthy(); }
   });
+  it("tells nobody whose role now opens neither its page nor My Work", async () => {
+    await ask(as(ben), "vendor.gate", "Approve gate: Synthetic Cloud"); dir.memberships.find((m) => m.userId === ben)!.role = "auditor"; clock += 11 * HOUR; await jobs();
+    expect(actions("approval.vendor.gate.expired")).toHaveLength(1); expect(texts(ben)).toEqual([]);
+  });
   it("tells nobody about one found long after it ran out, nor somebody who is no longer an active member", async () => {
     await ask(as(ada), "vendor.gate", "An old one"); await ask(as(ben), "vendor.tier", "Another one", { ttlMs: EXPIRED_TOLD_MS + 5 * HOUR });
     leave(ben); clock += EXPIRED_TOLD_MS + 11 * HOUR; await jobs();
@@ -66,6 +70,16 @@ describe("a request nobody decided in time", () => {
     await dir.requestApproval(ACME, ada, q, clock, { at: clock, actor: "Ada Admin", actorId: ada, tenantId: ACME, action: "approval.team-role.requested", target: q.title, cat: "Access", space: "ws", ip: "test" });
     clock += 6 * HOUR; await jobs(); await jobs(); await sweepTeam(d, ACME, ben);
     expect(told(ada).map((n) => [n.text, n.link, n.tenantId])).toEqual([['Nobody decided "Grant owner to Eve Member" in time, so it expired. Ask again if it is still needed.', "/ws/team/requests", ACME]]);
+  });
+  it("a request is marked only together with its notice: when that cannot be written, the next run does both", async () => {
+    await dir.requestApproval(ACME, ada, { kind: "team-role", title: "Grant owner to Eve Member", subject: eve, payload: {}, needs: 1, approverRoles: ["admin"], forbid: [eve], ttlMs: 5 * HOUR }, clock, { at: clock, actor: "Ada Admin", actorId: ada, tenantId: ACME, action: "approval.team-role.requested", target: "Grant owner", cat: "Access", space: "ws", ip: "test" });
+    clock += 6 * HOUR; const write = store.insertNotices.bind(store); store.insertNotices = async () => { throw new Error("no connection"); };
+    await sweepTeam(d, ACME, ben); expect(dir.requests[0].status).toBe("Pending"); expect(actions("approval.team-role.expired")).toHaveLength(0);
+    store.insertNotices = write; await jobs(); await jobs(); expect(dir.requests[0].status).toBe("Expired"); expect(texts(ada)).toHaveLength(1); expect(actions("approval.team-role.expired")).toHaveLength(1);
+  });
+  it("tells an asker who is a company admin no longer with a page they open", async () => {
+    await dir.requestApproval(ACME, ira, { kind: "team-role", title: "Grant owner to Eve Member", subject: eve, payload: {}, needs: 1, approverRoles: ["admin"], forbid: [eve], ttlMs: 5 * HOUR }, clock, { at: clock, actor: "Ira Admin", actorId: ira, tenantId: ACME, action: "approval.team-role.requested", target: "Grant owner", cat: "Access", space: "ws", ip: "test" });
+    dir.memberships.find((m) => m.userId === ira)!.role = "employee"; clock += 6 * HOUR; await jobs(); expect(told(ira).map((n) => n.link)).toEqual(["/ws/work"]);
   });
 });
 
@@ -89,6 +103,18 @@ describe("a delegation that ran out", () => {
     expect(actions("delegation.expired")).toHaveLength(1);
     for (const who of [ada, ben, ira, rosa]) expect(texts(who).filter((x) => x.includes("ran out")), NAMES[who]).toHaveLength(1);
     expect(texts(eve)).toHaveLength(0); expect(mails.map((m) => m.to).sort()).toEqual(["ada", "ben", "ira", "rosa"].map((x) => `${x}@acme.example.test`));
+  });
+  it("an email the provider refused goes with the next run, three times at most, and the notice is not repeated", async () => {
+    const send = d.mail!.send; let refuse = true; let tried = 0; d.mail!.send = async (m) => { if (m.to.startsWith("rosa")) { tried++; if (refuse) throw new Error("refused"); } return send(m); };
+    await put("delegation", "DG-1", row()); clock += 2 * HOUR; await jobs(); refuse = false; clock += HOUR; await jobs(); await jobs();
+    expect(mails.map((m) => m.to).sort()).toEqual(["ada", "ben", "ira", "rosa"].map((x) => `${x}@acme.example.test`)); expect(tried).toBe(2);
+    expect(texts(rosa).filter((x) => x.includes("ran out"))).toHaveLength(1);
+    mails = []; refuse = true; tried = 0; await put("delegation", "DG-2", row({ id: "DG-2", until: clock + HOUR })); clock += 2 * HOUR; for (let i = 0; i < 5; i++) { await jobs(); clock += HOUR; } expect(tried).toBe(3);
+  });
+  it("more people than one run emails: the next run sends the rest, each once", async () => {
+    for (let i = 0; i < 60; i++) { const who = `9${String(i).padStart(7, "0")}-9999-4999-8999-999999999999`; await store.insertProfile({ id: who, email: `p${i}@acme.example.test`, person: `Person ${i}`, status: "Active", requestedAt: clock }); dir.addMember(ACME, who, "owner"); }
+    await put("delegation", "DG-1", row()); clock += 2 * HOUR; for (let i = 0; i < 4; i++) { await jobs(); clock += HOUR; }
+    expect(mails).toHaveLength(64); expect(new Set(mails.map((m) => m.to)).size).toBe(64);
   });
   it("one recorded earlier is not told by the job", async () => {
     await put("delegation", "DG-1", row({ endedLogged: true })); clock += 2 * HOUR; await jobs();
@@ -127,27 +153,36 @@ describe("reminders of a request addressed to one approver", () => {
   });
 });
 
-describe("a record that is due and whose owner is not an active member", () => {
+describe("a record that is due and whose owner cannot act on it", () => {
   const iso = (ms: number) => new Date(ms).toISOString().slice(0, 10);
   const risk = (key: string) => put("risk", key, { id: key, title: `Synthetic risk ${key}`, status: "Open", ownerId: eve, owner: "Eve Member", l: 4, i: 4, cl: 4, ci: 4, rl: 1, ri: 1, reviewed: iso(T0 - 100 * DAY), history: [], actions: [], linked: [] });
   it("risk reviews: the company admins get one notice for them all, naming the owner; nobody else", async () => {
     await risk("R-1"); await risk("R-2"); leave(eve); await jobs("risk-review"); await jobs("risk-review");
-    for (const who of [ada, ben, ira]) { expect(texts(who), NAMES[who]).toEqual(["Review due: 2 risks whose owner is not an active member: R-1 (Eve Member), R-2 (Eve Member). Give each one a new owner."]); expect(told(who)[0].link).toBe("/ws/risk"); }
+    for (const who of [ada, ben, ira]) { expect(texts(who), NAMES[who]).toEqual(["Review due: 2 risks whose owner cannot act on them: R-1 (Eve Member, suspended), R-2 (Eve Member, suspended). Give each one a new owner."]); expect(told(who)[0].link).toBe("/ws/risk"); }
     expect(texts(eve)).toHaveLength(0); expect(texts(rosa)).toHaveLength(0); expect(actions("risk.review.due").every((x) => x.target.includes("company admins told"))).toBe(true);
   });
   it("one risk: the notice opens it", async () => {
     await risk("R-1"); leave(eve); await jobs("risk-review");
-    expect(told(ada)[0]).toMatchObject({ text: "Review due: risk R-1, whose owner is not an active member (Eve Member). Give it a new owner.", link: "/ws/risk/R-1" });
+    expect(told(ada)[0]).toMatchObject({ text: "Review due: risk R-1, whose owner cannot act on it (Eve Member, suspended). Give it a new owner.", link: "/ws/risk/R-1" });
   });
   it("policy reviews", async () => {
     await put("policy", "POL-1", { id: "POL-1", name: "Synthetic access policy", ownerId: eve, owner: "Eve Member", review: iso(T0 + 10 * DAY), versions: [{ ver: "1.0", status: "Published", publishedAt: iso(T0 - 300 * DAY) }] });
     leave(eve, "Removed"); await jobs("policy-review"); await jobs("policy-review");
-    expect(texts(ada)).toEqual(["Review due: policy POL-1, whose owner is not an active member (Eve Member). Give it a new owner."]); expect(told(ada)[0].link).toBe("/ws/policies/POL-1");
+    expect(texts(ada)).toEqual(["Review due: policy POL-1, whose owner cannot act on it (Eve Member, no longer a member). Give it a new owner."]); expect(told(ada)[0].link).toBe("/ws/policies/POL-1");
   });
   it("overdue issues: at once, and the entry says who was told", async () => {
     await put("issue", "ISS-1", { id: "ISS-1", title: "Synthetic issue", sev: "High", status: "Open", owner: "Eve Member", ownerId: eve, createdBy: "Ada Admin", createdById: ada, dueDate: iso(T0 - DAY), tasks: [], rootCause: "", corrective: "", linkedControls: [], linkedRisks: [] });
     leave(eve); await jobs("issue-sla"); await jobs("issue-sla");
-    expect(texts(ben)).toEqual(["Overdue: issue ISS-1, whose owner is not an active member (Eve Member). Give it a new owner."]); expect(told(ben)[0].link).toBe("/ws/issues/ISS-1");
-    expect(actions("issue.overdue").map((x) => x.target)).toEqual([`ISS-1: High, due ${iso(T0 - DAY)}; the owner is not an active member, company admins told`]);
+    expect(texts(ben)).toEqual(["Overdue: issue ISS-1, whose owner cannot act on it (Eve Member, suspended). Give it a new owner."]); expect(told(ben)[0].link).toBe("/ws/issues/ISS-1");
+    expect(actions("issue.overdue").map((x) => x.target)).toEqual([`ISS-1: High, due ${iso(T0 - DAY)}; the owner cannot act on it (suspended), company admins told`]);
+  });
+  it("an active owner whose role opens neither the register nor My Work: the company admins are told, not the owner", async () => {
+    await risk("R-1"); dir.memberships.find((m) => m.userId === eve)!.role = "auditor"; await jobs("risk-review");
+    expect(texts(eve)).toEqual([]); expect(texts(ada)).toEqual(["Review due: risk R-1, whose owner cannot act on it (Eve Member, their role does not open it). Give it a new owner."]);
+  });
+  it("a risk whose acceptance waits for a decision is asked for once that is decided", async () => {
+    const waiting = (on: boolean) => d.ws.tx(sys(), clock, async (t) => { const r = (await t.get<Record<string, unknown>>("risk", "R-1"))!; if (on) r.data.pendingAcceptance = { approvalId: "x" }; else delete r.data.pendingAcceptance; await t.update("risk", "R-1", r.data, r.version); });
+    await risk("R-1"); await waiting(true); await jobs("risk-review"); expect(texts(eve)).toEqual([]);
+    await waiting(false); await jobs("risk-review"); await jobs("risk-review"); expect(texts(eve)).toHaveLength(1); expect(told(eve)[0]).toMatchObject({ text: expect.stringMatching(/^Review due: risk R-1/), link: "/ws/work" });
   });
 });

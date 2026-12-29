@@ -475,8 +475,8 @@ export class MemoryWsStore implements WsStore {
   constructor(private store: Store) { (store as MemoryStore).workspaceRequests = () => this.st.requests; }
   private key = (t: string, k: string, i: string) => `${t}\u0000${k}\u0000${i}`;
   async tx<T>(actor: Actor, now: number, work: (t: WsTx) => Promise<T>, opts: WsTxOptions = {}): Promise<T> {
-    const st = this.st; const key = this.key;
-    const snap = { rows: structuredClone([...st.rows]), counters: new Map(st.counters), requests: structuredClone(st.requests), log: (this.store as unknown as { auditLog: AuditRow[] }).auditLog.length };
+    const st = this.st; const key = this.key; const team = () => (this.store as MemoryStore).teamRequests?.() ?? []; // one table in the database
+    const snap = { rows: structuredClone([...st.rows]), counters: new Map(st.counters), requests: structuredClone(st.requests), team: team().map((r) => ({ r, status: r.status })), log: (this.store as unknown as { auditLog: AuditRow[] }).auditLog.length };
     const store = this.store;
     const person = async (id: string) => (await store.profileById(id))?.person ?? "";
     const pending: AuditRow[] = []; const pending2: { userId: string; text: string; link: string | null }[] = [];
@@ -591,7 +591,7 @@ export class MemoryWsStore implements WsStore {
         return structuredClone(st.requests.filter((r) => r.tenantId === actor.tenantId && kinds.includes(r.kind) && want.has(r.id.toLowerCase())).sort(byCreated));
       },
       async pendingApprovals(kinds, expired, limit) {
-        return structuredClone(st.requests.filter((r) => r.tenantId === actor.tenantId && (kinds === null || kinds.includes(r.kind)) && r.status === "Pending" && (expired ? r.expiresAt <= now : r.expiresAt > now))
+        return structuredClone([...st.requests, ...team()].filter((r) => r.tenantId === actor.tenantId && (kinds === null || kinds.includes(r.kind)) && r.status === "Pending" && (expired ? r.expiresAt <= now : r.expiresAt > now))
           .sort(byCreated).slice(0, Math.max(1, Math.min(10_000, Math.floor(limit)))));
       },
       async vote(id, reason) {
@@ -599,7 +599,7 @@ export class MemoryWsStore implements WsStore {
         if (r.requestedBy === actor.id || r.forbidIds.includes(actor.id)) throw new WsRefused("Segregation of duties: you cannot approve this request."); // the database trigger's rule
         r.votes.push({ by: actor.id, byName: await person(actor.id), at: now, reason });
       },
-      async setApproval(id, status, reason) { const r = st.requests.find((x) => x.id === id)!; r.status = status; if (reason) r.decidedReason = reason; },
+      async setApproval(id, status, reason) { const r = [...st.requests, ...team()].find((x) => x.id === id)!; r.status = status; if (reason) r.decidedReason = reason; },
       async forbidApprover(id, userId) { const r = st.requests.find((x) => x.id === id)!; if (r.status !== "Pending" || r.forbid.includes(userId)) return; r.forbid = [...r.forbid, userId]; r.forbidIds = r.forbid; },
       async activeRoles(ids) { return new Map(((store as MemoryStore).memberRoles?.(actor.tenantId) ?? []).filter((m) => ids.includes(m.userId)).map((m) => [m.userId, m.role])); },
       async notify(userId, text, link) { if (!pending2.some((n) => n.userId === userId && n.text === text)) pending2.push({ userId, text, link: noticeLink(link) }); },
@@ -627,7 +627,7 @@ export class MemoryWsStore implements WsStore {
       actor.committed?.push(...pending.map(committedOf));
       return out;
     } catch (e) {
-      st.rows = new Map(snap.rows); st.counters = snap.counters; st.requests = snap.requests;
+      st.rows = new Map(snap.rows); st.counters = snap.counters; st.requests = snap.requests; for (const x of snap.team) x.r.status = x.status;
       rewindAudit(store, snap.log);
       throw e;
     }

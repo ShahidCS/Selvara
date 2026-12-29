@@ -19,7 +19,8 @@ import type { AuditRow, Deps } from "./types";
 import { isoUtc } from "./ws/store";
 import { logFailure } from "./errors";
 import { tellOutcome } from "./platformNotices";
-import { teamRanOut } from "./teamOutcome";
+import { TEAM_KINDS } from "./directory";
+import { sweepApprovals } from "./ws/common";
 
 /** GAP-081: the most platform requests one sweep marks; the rest wait for the next one. */
 export const SWEEP_MAX = 50;
@@ -103,14 +104,14 @@ export async function sweepPlatformAll(d: Deps): Promise<number> {
   return n;
 }
 
-/** GAP-065: the company's Team requests and invitations that ran out, when Team & Rules reads them and by the hourly job. Whoever asked is told
- *  once that nobody decided in time (as ws/common.ts sweepApprovals tells it for the workspace's requests), while they are an active member.
- *  Best effort, as above (neither can be used once it has run out). */
+/** GAP-065: the company's Team requests and invitations that ran out, when Team & Rules reads them and by the hourly job. A
+ *  request is marked, and whoever asked is told that nobody decided in time, in one unit of work (ws/common.ts sweepApprovals, as every other
+ *  request of the workspace); the invitations follow. Best effort, as above (neither can be used once it has run out). */
 export async function sweepTeam(d: Deps, tenantId: string, actorId: string) {
   const at = d.now();
   try {
-    const out = await d.dir.sweepTeam(tenantId, actorId, at, systemLog(at, "Access", tenantId));
-    for (const a of out.ranOut) await teamRanOut(d, tenantId, a);
-    return out;
-  } catch (e) { logFailure("expiry (team)", e); return { requests: 0, invitations: 0, ranOut: [] }; }
+    const { length } = await d.ws.tx({ id: "", name: "System", role: "system", tenantId, ip: "system" }, at, (t) => sweepApprovals(t, TEAM_KINDS));
+    return { requests: length, invitations: await d.dir.sweepInvitations(tenantId, actorId, at, systemLog(at, "Access", tenantId)) };
+  }
+  catch (e) { logFailure("expiry (team)", e); return { requests: 0, invitations: 0 }; }
 }
