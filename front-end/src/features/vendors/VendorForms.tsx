@@ -43,9 +43,10 @@ export function VendorFormPage() {
   const [data, setData] = useState<"" | "yes" | "no">("");
   const [err, setErr] = useState(""); const [busy, setBusy] = useState(false);
   const pf = usePrefilled();
-  const fill = (v: Record<string, string>) => {
+  const fill = (all: Record<string, string>, rest?: boolean) => {
+    const v = pf.take(all, rest);
     if (v.name !== undefined) setName(v.name); if (v.cat !== undefined) setCat(v.cat); if (v.tier !== undefined) setTier(v.tier); if (v.score !== undefined) setScore(v.score);
-    pf.mark(Object.keys(v));
+    return Object.keys(v).length;
   };
   const dirty = !busy && (name !== "" || cat !== "" || tier !== "Medium" || score !== "75" || data !== "");
   const { allowLeave } = useUnsavedGuard(dirty, L);
