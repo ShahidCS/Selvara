@@ -306,7 +306,7 @@ export const EXPORT_DATASETS: Record<string, ExportDataset> = {
     columns: [{ header: "Test", value: (t) => t.id }, { header: "Name", value: (t) => t.name }, { header: "Source", value: (t) => t.source }, { header: "Supports controls", value: (t) => (t.controls ?? []).join(" ") },
       { header: "Cadence", value: (t) => t.cadence }, { header: "Result recorded", value: (t) => t.last }, { header: "Last evaluated", value: (t) => t.evaluated ?? "" }, { header: "Result", value: (t) => t.result }],
     search: (t) => `${t.id} ${t.name} ${t.source} ${(t.controls ?? []).join(" ")}`,
-    tab: (t, k) => testLabel(t.result) === k,
+    tab: (t, k) => (k === "signoff" ? !!t.pending : testLabel(t.result) === k), // "signoff": a Pass waiting for a second person
     filters: { source: eq((t) => t.source) },
   },
   "controls-matrix": {
