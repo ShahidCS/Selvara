@@ -159,16 +159,31 @@ export function pickSample(seed: string, population: number, n: number): number[
   while (out.size < want) out.add(1 + Math.floor(next() * population));
   return [...out].sort((a, b) => a - b);
 }
-/** Why an engagement test cannot be recorded, or null. */
-export function engagementTestBlock(x: { procedure: string; population: unknown; sample: unknown; result: unknown; note: string }): string | null {
+/* A control test has two steps (owner decision 2026-12-29): the auditor draws the sample, which is stored, then records the result for those
+   items. A stored sample is drawn again only with a written reason, which the audit log keeps with both seeds, and never once a result is recorded. */
+/** Why a sample cannot be drawn, or null. */
+export function engagementSampleBlock(x: { procedure: string; population: unknown; sample: unknown }): string | null {
   if (x.procedure.trim().length < 10) return "Describe the test procedure (at least 10 characters).";
   const p = Number(x.population), n = Number(x.sample);
   if (!Number.isInteger(p) || p < 1 || p > ENGAGEMENT_POPULATION_MAX) return `The population is a whole number from 1 to ${ENGAGEMENT_POPULATION_MAX.toLocaleString("en")}.`;
   if (!Number.isInteger(n) || n < 1 || n > Math.min(p, ENGAGEMENT_SAMPLE_MAX)) return `The sample is a whole number from 1 to the population (at most ${ENGAGEMENT_SAMPLE_MAX}).`;
+  return null;
+}
+/** Why a result cannot be recorded, or null. */
+export function engagementResultBlock(x: { result: unknown; note: string }): string | null {
   if (!(ENGAGEMENT_TEST_RESULTS as readonly unknown[]).includes(x.result)) return "Choose Pass or Exception.";
   if (x.result === "Exception" && x.note.trim().length < 10) return "Describe the exception (at least 10 characters).";
   return null;
 }
+/** What the reason for drawing a stored sample again is called in its refusal (at least 10 characters). */
+export const REDRAW_REASON = "A reason for drawing the sample again";
+export const DRAW_FIRST = "Draw the sample first, then record the result for the items it picked.";
+export const TEST_RESULT_RECORDED = "The result of this test is recorded, so its sample stays as it is. Draw a sample for a new test instead.";
+export const SAMPLE_CHANGED = "The sample was drawn again since you opened it. Open the test again and record the result for the items it lists now.";
+export const testWorkBlock = (by: string) => `Only ${by || "the auditor who drew the sample"} or the engagement's lead auditor can do this.`;
+export const sampleDrawnBlock = (id: string) => `${id} already has a sample for this control and procedure. Record its result, or draw it again with a reason.`;
+/** Whether two procedures are the same but for case and spacing. */
+export const sameProcedure = (a: string, b: string): boolean => a.trim().toLowerCase().replace(/\s+/g, " ") === b.trim().toLowerCase().replace(/\s+/g, " ");
 /** Why removing someone who is not assigned (any more) is refused. */
 export const AUDIT_REMOVE_NOT_ASSIGNED = "This auditor is not assigned to this engagement.";
 /** What the reason for removing an assigned auditor is called in its refusal (at least 10 characters). */

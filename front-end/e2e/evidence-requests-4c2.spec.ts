@@ -28,6 +28,7 @@ async function fillRequest(p: Page, person: string, opts: { instructions?: strin
 async function grantAud01(p: Page, control?: string) {
   await gotoModule(p, "/ws/audits/AUD-01");
   await p.getByRole("button", { name: "Send to auditor" }).click();
+  await p.getByRole("dialog", { name: "Send to auditor" }).getByRole("button", { name: "Grant access" }).click();
   await expect(p.getByText("Auditor access granted", { exact: true }).first()).toBeVisible();
   if (!control) return;
   await p.getByRole("tab", { name: "Shared with the auditor" }).click();

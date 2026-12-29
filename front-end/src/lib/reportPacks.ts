@@ -29,7 +29,7 @@ export const REPORT_PACKS: Readonly<Record<string, ReportPack>> = {
 export const BOARD_PACK: ReportPack = { id: "report-board-pack", label: "Board & executive pack", totals: "readiness, coverage and the counts of the person's Overview",
   areas: [RISK("up to 8 risks above appetite, with title, owner and treatment"), ISSUES("up to 8 open issues, with title and owner"), { mod: "audits", exports: ["audits"], holds: "the audits in progress, with their auditor" }] };
 /** The report of one audit engagement (Audits). */
-export const ENGAGEMENT_REPORT: ReportPack = { id: "report-engagement", label: "Engagement report", areas: [{ mod: "audits", exports: ["audits"], holds: "the engagement's requests, information requests and findings" }] };
+export const ENGAGEMENT_REPORT: ReportPack = { id: "report-engagement", label: "Engagement report", areas: [{ mod: "audits", exports: ["audits"], holds: "the engagement with its type and period, requests, information requests, control tests, evidence verdicts and findings" }] };
 /** The documents of Controls and Frameworks (lib/reportDocs.ts), by the audit action that records each. Each repeats what a table's Export gives,
  *  so it needs the permission of that table's module and is confirmed when the step-up list holds that table's export. */
 export const DOCUMENT_PACKS = {

@@ -15,7 +15,7 @@ import { auditorEntry } from "@/lib/evidenceVersions";
 import type { Deps } from "../types";
 import type { AuditChanges } from "../types";
 import { LIB_FRAMEWORKS, LIB_REQS } from "./catalogue";
-import { auditorScope, liveFor, withoutUnsharedEvidence, type Audit } from "./audits";
+import { auditorScope, liveFor, withoutUnsharedEvidence, workFor, type Audit } from "./audits";
 import { err, modAllowed, ok, str, wsRoute, type WsHelpers } from "./common";
 import { isoDayOf } from "@/lib/rulesWs";
 import { questionnaireVisible, type Questionnaire } from "./questionnaires";
@@ -97,7 +97,9 @@ export function activityRoutes(h: WsHelpers) {
       if (!(await visible(t, c.actor, kind, id))) return null;
       const got = await t.recordAudit({ kind, id, legacy: [...k.legacy], mappedControl: kind === "control", before, limit: PAGE + 1 });
       const scope = await auditorScope(t); // an auditor: the entries, without the id of evidence that is not shared with them
-      if (scope) return got.map((e) => auditorEntry(kind, e)).map((e) => e && { ...e, target: withoutUnsharedEvidence(scope, e.target) });
+      // nor, on an engagement, what an earlier auditor did that was not handed over to them (lib/engagementWork.ts)
+      const au = scope && kind === "audit" ? (await t.get<Audit>("audit", id))?.data : null; const work = au ? workFor(au, c.actor.id) : null;
+      if (scope) return got.map((e) => (work?.hides(e, c.actor.name) ? null : auditorEntry(kind, e))).map((e) => e && { ...e, target: withoutUnsharedEvidence(scope, e.target) });
       return c.actor.role === "admin" ? got : got.map(withoutSuspensionReason); // as the company audit log withholds it (audits.ts)
     });
     if (!page) return err(404, "Not found.");

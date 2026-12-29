@@ -12,6 +12,7 @@ test("an auditor sees only what management shared with their engagement", async 
   await nextPush(p, "/ws/audits/AUD-01"); // client-side: a full load would reset the demonstration's data
   await expect(ctlBadge(p)).toHaveCount(1); // management sees the company's figure
   await p.getByRole("button", { name: "Send to auditor" }).click();
+  await p.getByRole("dialog", { name: "Send to auditor" }).getByRole("button", { name: "Grant access" }).click();
   await expect(p.getByText("Auditor access granted", { exact: true }).first()).toBeVisible();
   await p.getByRole("tab", { name: "Shared with the auditor" }).click();
   await expect(p.getByText("The auditor sees only this engagement's framework and the items shared here")).toBeVisible();
@@ -68,6 +69,7 @@ test("an engagement and what it shares leave the lead auditor's view when their 
   await revokeSeededEngagement(p);
   await nextPush(p, "/ws/audits/AUD-01"); // client-side: a full load would reset the demonstration's data
   await p.getByRole("button", { name: "Send to auditor" }).click();
+  await p.getByRole("dialog", { name: "Send to auditor" }).getByRole("button", { name: "Grant access" }).click();
   await expect(p.getByText("Auditor access granted", { exact: true }).first()).toBeVisible();
   await p.getByRole("tab", { name: "Shared with the auditor" }).click();
   await p.getByLabel("Controls to share").selectOption("GOV-1");

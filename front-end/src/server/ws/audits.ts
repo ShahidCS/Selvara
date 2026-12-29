@@ -45,9 +45,11 @@
      review the auditor keeps the last accepted one (lib/evidenceVersions.ts), and an item shared before this rule that was never accepted
      is not in their scope until it is. */
 import { createHash, randomBytes } from "node:crypto";
-import { ENGAGEMENT_TEST_RESULTS, EVIDENCE_VERDICTS, auditPeriodBlock, auditPeriodText, engagementTestBlock, pickSample, type AuditType, AUDITOR_ACTS_ONLY, AUDIT_REMOVE_LEAD, AUDIT_REMOVE_NOT_ASSIGNED, AUDIT_REMOVE_REASON, LOG_READ_AUDITOR_ONLY, LOG_SHARE, SNAPSHOT_READ, assignAuditorBlock, endOfLocalDay, ADDED_AFTER_FREEZE, archivedControlBlock, changedAfterFreeze, frozenBlock, frozenBy, frozenShareBlock, openAfterFreeze, isoDayOf, leadOnlyBlock, localDayOf, logPeriodBlock, namesOtherEngagement, roleBlock, textBlock, type FrozenItems, type FrozenKind, recordTitleBlock } from "@/lib/rulesWs";
+import { ENGAGEMENT_TEST_RESULTS, EVIDENCE_VERDICTS, auditPeriodBlock, auditPeriodText, engagementResultBlock, engagementSampleBlock, pickSample, DRAW_FIRST, REDRAW_REASON, SAMPLE_CHANGED, TEST_RESULT_RECORDED, sameProcedure, sampleDrawnBlock, testWorkBlock, type AuditType, AUDITOR_ACTS_ONLY, AUDIT_REMOVE_LEAD, AUDIT_REMOVE_NOT_ASSIGNED, AUDIT_REMOVE_REASON, LOG_READ_AUDITOR_ONLY, LOG_SHARE, SNAPSHOT_READ, assignAuditorBlock, endOfLocalDay, ADDED_AFTER_FREEZE, archivedControlBlock, changedAfterFreeze, frozenBlock, frozenBy, frozenShareBlock, openAfterFreeze, isoDayOf, leadOnlyBlock, localDayOf, logPeriodBlock, namesOtherEngagement, roleBlock, textBlock, type FrozenItems, type FrozenKind, recordTitleBlock } from "@/lib/rulesWs";
 import fwShort from "@/data/fwShort.json";
 import { ENGAGEMENT_REPORT, packText } from "@/lib/reportPacks";
+import { engagementReport, reportLines } from "@/lib/engagementReport";
+import { auditorWork, earlierFor, workText, type Earlier } from "@/lib/engagementWork";
 import type { Deps } from "../types";
 import { LIB_FRAMEWORKS } from "./catalogue";
 import { approvalsView, err, invalid, membersOf, missing, ok, refuse, str, txt, wsRoute, type Member, type WsHelpers } from "./common";
@@ -91,12 +93,16 @@ interface LogShare { from: string; to: string; fromAt: number; toAt: number; by:
  *  window. Kept on the record once ended: removed on their own (`ended: "removed"`, with the reason) or with the engagement's access. */
 export interface Assigned { auditorId: string; auditor: string; at: string; by: string; endedAt?: string; endedBy?: string; ended?: "removed" | "access"; reason?: string }
 interface Access { status: "none" | "granted" | "ended"; /** the lead */ auditorId?: string; auditor?: string; from?: string; fromAt?: string; until?: string; /** EDGE-16: the UTC instant the last day ends where it was chosen */ untilAt?: number; grantedBy?: string; endedBy?: string; endedAt?: string; endedAtStamp?: string; /** GAP-024: access was revoked before the engagement was complete, and why */ revokeReason?: string;
-  /** the auditors assigned besides the lead (missing on older records: none) */ team?: Assigned[] }
+  /** the auditors assigned besides the lead (missing on older records: none) */ team?: Assigned[];
+  /** Owner decision 2026-12-29: the work done before this access that was not handed over to its auditors (missing on older records:
+   *  lib/engagementWork.ts works it out) */ earlier?: Earlier }
 /** Phase 4e: an auditor's verdict on evidence shared with the engagement, for the version they looked at. */
 export interface Verdict { verdict: (typeof EVIDENCE_VERDICTS)[number]; comment: string; by: string; byId: string; at: string; ver: number }
 /** Phase 4e: a control test the engagement's auditor performed: the procedure, the population and the sample the stored seed picked (anyone
- *  can pick it again with lib/rulesWs.ts pickSample), and the result. */
-export interface EngagementTest { id: string; ctrl: string; procedure: string; population: number; sample: number; seed: string; picked: number[]; result: (typeof ENGAGEMENT_TEST_RESULTS)[number]; note: string; by: string; byId: string; at: string }
+ *  can pick it again with lib/rulesWs.ts pickSample), then the result for those items (missing until it is recorded). `redraws`: the samples
+ *  drawn before the one that counts, each with why it was replaced. */
+export interface EngagementTest { id: string; ctrl: string; procedure: string; population: number; sample: number; seed: string; picked: number[]; result?: (typeof ENGAGEMENT_TEST_RESULTS)[number]; note: string; by: string; byId: string; at: string; resultBy?: string; resultAt?: string;
+  redraws?: { at: string; by: string; reason: string; population: number; sample: number; seed: string }[] }
 export interface Audit {
   id: string; name: string; fw: string; auditor: string; lead: string; stage: string; scope: string; period: string; progress: number; opened: string;
   /** Phase 4e: the engagement type and the period it covers (Type I: one day; lib/rulesWs.ts auditPeriodText says it in words). `period` stays
@@ -155,19 +161,21 @@ const sharedOf = (a: Audit): Shared => ({ controls: a.shared?.controls ?? [], ev
 export const sharedSnapshotsOf = (a: Audit): string[] => (Array.isArray(a.sharedSnapshots) ? a.sharedSnapshots : []);
 /** GAP-021: engagements whose auditor's access is live now (the Risk screen warns before a snapshot is taken while there is one). */
 export const liveEngagements = (all: Audit[], now: number) => all.filter((a) => live(a, isoDayOf(now), now)).map((a) => ({ id: a.id, name: a.name, auditor: a.access.auditor ?? "" }));
+/** The engagement's work as this auditor may see it: an earlier auditor's only when the company handed it over (owner decision 2026-12-29). */
+export const workFor = (a: Audit, me: string) => auditorWork<Ir, Finding, EngagementTest, Verdict>(a, (author) => author === me);
 /** The audit as the screens read it (the demonstration's `auditorAccess` flag is derived). */
 export const auditView = (a: Audit) => ({ ...a, auditorAccess: a.access.status, shared: sharedOf(a) });
 /** What an external auditor receives: names, never the company's internal user ids. `myRole`: whether they lead the engagement or are assigned
  *  to it besides the lead (the screen offers the lead-only actions by it; the routes decide). The other assigned auditors by name only. */
 const forAuditor = (a: Audit, me: string, scope: AuditorScope | null) => {
-  const { createdById: _c, lastAdvance: _l, ...rest } = a; void _c; void _l; const sh = sharedOf(a);
+  const { createdById: _c, lastAdvance: _l, ...rest } = a; void _c; void _l; const sh = sharedOf(a); const work = workFor(a, me);
   const seen = (ids: string[] | undefined) => (ids ?? []).filter((id) => !!scope?.evidence.has(id)); // BP-013: never the id of evidence that waits for its first acceptance
   return { ...rest, ...(a.frozenItems ? { frozenItems: { ...a.frozenItems, evidence: seen(a.frozenItems.evidence) } } : {}), auditorAccess: a.access.status, shared: { ...sh, evidence: seen(sh.evidence) }, myRole: a.access.auditorId === me ? "lead" : "assigned",
     access: { status: a.access.status, auditor: a.access.auditor, from: a.access.from, until: a.access.until, endedAt: a.access.endedAt, endedBy: a.access.endedBy, team: teamOf(a).map((m) => ({ auditor: m.auditor, at: m.at })) },
-    pbc: a.pbc.map(({ ownerId: _o, ...p }) => (void _o, p)), irs: a.irs.map(({ byId: _b, ...r }) => (void _b, r)), findings: a.findings.map(({ draftedById: _d, ...f }) => (void _d, f)),
+    pbc: a.pbc.map(({ ownerId: _o, ...p }) => (void _o, p)), irs: work.irs.map(({ byId: _b, ...r }) => (void _b, r)), findings: work.findings.map(({ draftedById: _d, ...f }) => (void _d, f)),
     /* phase 4e: the auditors' own records, by name (never member ids) */
-    tests: (Array.isArray(a.tests) ? a.tests : []).map(({ byId: _b, ...x }) => (void _b, x)),
-    verdicts: Object.fromEntries(Object.entries(a.verdicts ?? {}).map(([k, { byId: _b, ...v }]) => (void _b, [k, v]))) };
+    tests: work.tests.map(({ byId: _b, ...x }) => (void _b, x)),
+    verdicts: Object.fromEntries(Object.entries(work.verdicts).map(([k, { byId: _b, ...v }]) => (void _b, [k, v]))), /** some of an earlier auditor's work was not handed over */ earlierHeld: work.any };
 };
 async function load(t: WsTx, id: string): Promise<Rec<Audit>> { return (await t.get<Audit>("audit", str(id, 20))) ?? missing("Audit"); }
 const save = (t: WsTx, rec: Rec<Audit>) => t.update("audit", rec.id, rec.data, rec.version);
@@ -276,6 +284,10 @@ export async function assertEvidenceOpen(d: Deps, actor: Actor, id: string, what
 }
 const needsReason = (a: Audit) => a.findings.some(isOpenFinding) || a.pbc.some((p) => p.status !== "Received");
 
+/** Owner decision 2026-12-29: what is shared of the audit log is shared with the auditors who have access now. When their access ends it ends
+ *  with it (call before the save), and that is recorded (after it). */
+const dropLogShare = (a: Audit): LogShare | undefined => { const p = a.logShare; delete a.logShare; return p; };
+const logShareEnded = async (t: WsTx, a: Audit, p: LogShare | undefined, why: string, system = false) => { if (p) await t.audit("audit.log.unshared", `${a.id} ${a.name}: audit log ${p.from} to ${p.to}; ${why}`, "Audit", system); };
 /** Access that ran out ends by itself, once, recorded by the system, for the lead and every assigned auditor; each of them is told. */
 export async function sweepAudits(t: WsTx) {
   const today = isoDayOf(t.now);
@@ -284,8 +296,9 @@ export async function sweepAudits(t: WsTx) {
     if (a.access.status === "granted" && a.access.until && (a.access.untilAt ? t.now >= a.access.untilAt : a.access.until < today)) {
       const told = assignedIds(a);
       a.access.status = "ended"; a.access.endedBy = "System"; a.access.endedAt = today; a.access.endedAtStamp = `${a.access.until} 23:59`;
-      const team = endTeam(a, "System", a.access.endedAtStamp); await save(t, rec);
+      const team = endTeam(a, "System", a.access.endedAtStamp); const log = dropLogShare(a); await save(t, rec);
       await t.audit("audit.auditor.access.expired", `${a.id} ${a.name}: ${a.access.auditor} (until ${a.access.until})${alsoEnded(team)}`, "Audit", true);
+      await logShareEnded(t, a, log, "auditor access ended", true);
       for (const id of told) await t.notify(id, `Your auditor access to ${a.name} ended on ${a.access.until}.`);
     }
   }
@@ -297,8 +310,9 @@ async function complete(t: WsTx, rec: Rec<Audit>, reason: string, how: string, m
   for (const r of a.irs) if (r.status === "Answered") { r.status = "Closed"; r.closedBy = `${t.actor.name} (with the engagement)`; }
   const wasLive = a.access.status === "granted"; const told = wasLive ? assignedIds(a) : []; let team: string[] = [];
   if (wasLive) { a.access.status = "ended"; a.access.endedBy = t.actor.name; a.access.endedAt = isoDayOf(t.now); a.access.endedAtStamp = stamp(t.now); team = endTeam(a, t.actor.name, a.access.endedAtStamp); }
-  a.stage = "Complete"; a.progress = 100; a.closeReason = reason || undefined; await save(t, rec);
+  a.stage = "Complete"; a.progress = 100; a.closeReason = reason || undefined; const log = dropLogShare(a); await save(t, rec);
   await t.audit(wasLive ? "audit.auditor.access.ended" : "audit.stage.advanced", `${a.id} ${a.name} → Complete by ${t.actor.name}${reason ? `: ${reason}` : ""} (${how})${alsoEnded(team)}`, "Audit");
+  await logShareEnded(t, a, log, "the engagement was completed");
   if (a.populationsFrozen) await controlsReleased(t, sharedOf(a).controls, ms); // what was held while frozen follows its tests and evidence again
   for (const id of told) await t.notify(id, `${a.name} was completed and your auditor access ended.`);
 }
@@ -375,10 +389,17 @@ export function auditRoutes(h: WsHelpers) {
     const ms = Date.parse(until + "T00:00:00Z"); // a real calendar day only ("2026-13-45" or "9999-99-99" never pass)
     if (!/^\d{4}-\d{2}-\d{2}$/.test(until) || Number.isNaN(ms) || isoDayOf(ms) !== until || until < today || ms > t.now + ACCESS_MAX_DAYS * 86400_000) invalid(`Choose an end date within ${ACCESS_MAX_DAYS} days.`);
     // the member named leads the engagement; a new grant starts with no assigned auditors (an earlier grant's team is not carried over)
-    a.access = { status: "granted", auditorId: m!.id, auditor: m!.name, from: today, fromAt: stamp(t.now), until, untilAt: endOfLocalDay(until, t.actor.tz), grantedBy: t.actor.name }; a.lead = `External, ${m!.name}`;
+    // owner decision 2026-12-29: another auditor's earlier work stays with the company unless it is handed over with this access
+    const before = a.access; const same = before.auditorId === m!.id; const handOver = b.handOver === true; const theirs = auditorWork({ ...a, access: { ...before, earlier: earlierFor(a, same, false, t.now) } }, (author) => author === m!.id); // what the box decides about
+    // the audit log shared with the auditors of an access that has ended is not theirs (one shared since is meant for the new one)
+    const log = before.status === "ended" && a.logShare && a.logShare.at < (before.endedAtStamp ?? `${before.endedAt} 23:59`) ? dropLogShare(a) : undefined;
+    const earlier = earlierFor(a, same, handOver, t.now);
+    a.access = { status: "granted", earlier, auditorId: m!.id, auditor: m!.name, from: today, fromAt: stamp(t.now), until, untilAt: endOfLocalDay(until, t.actor.tz), grantedBy: t.actor.name }; a.lead = `External, ${m!.name}`;
+    const held = workFor(a, m!.id); const workSaid = held.any ? `; earlier work not handed over: ${workText(held.held)}` : handOver && theirs.any ? `; earlier work handed over: ${workText(theirs.held)}` : "";
     if (a.stage === "Planned") { a.stage = "Fieldwork"; a.progress = PROGRESS[1]; }
     a.period = `Access ${today} to ${until}`; await save(t, rec);
-    await t.audit("audit.auditor.access.granted", `${a.id} ${a.name} → ${m!.name} until ${until}`, "Audit");
+    await t.audit("audit.auditor.access.granted", `${a.id} ${a.name} → ${m!.name} until ${until}${workSaid}`, "Audit");
+    await logShareEnded(t, a, log, "auditor access was granted anew");
     await t.notify(m!.id, `${t.actor.name} gave you auditor access to ${a.name} until ${until}.`);
     return { auditor: m!.name, until };
   }, { members: true });
@@ -464,9 +485,10 @@ export function auditRoutes(h: WsHelpers) {
     const reason = txt(b.reason, 500); if (reason.length < 10) invalid("A reason for revoking auditor access of at least 10 characters is required.");
     const day = isoDayOf(t.now); const told = assignedIds(a);
     Object.assign(a.access, { status: "ended", endedBy: t.actor.name, endedAt: day, endedAtStamp: stamp(t.now), revokeReason: reason });
-    const team = endTeam(a, t.actor.name, a.access.endedAtStamp!);
+    const team = endTeam(a, t.actor.name, a.access.endedAtStamp!); const log = dropLogShare(a);
     a.period = `Access ${a.access.from} to ${day}, revoked`; await save(t, rec);
     await t.audit("audit.auditor.access.revoked", `${a.id} ${a.name}: ${a.access.auditor} (granted until ${a.access.until}) by ${t.actor.name}; the engagement stays at ${a.stage}${alsoEnded(team)}; reason: ${reason}`, "Audit");
+    await logShareEnded(t, a, log, "auditor access ended");
     for (const id of told) await t.notify(id, `${t.actor.name} ended your auditor access to ${a.name}.`);
     return { stage: a.stage };
   });
@@ -549,7 +571,7 @@ export function auditRoutes(h: WsHelpers) {
     if (me.role === "auditor" && !liveFor(a, me.id, isoDayOf(t.now), t.now)) missing("Audit"); // nothing about another engagement is revealed
     if (a.stage === "Complete") invalid("This engagement is complete and locked.");
     if (me.role === "auditor" && a.access.auditorId !== me.id) refuse(leadOnlyBlock("closeIr", a.access.auditor ?? ""));
-    const x = a.irs.find((y) => y.id === str(r.path[4], 20)) ?? missing("Request");
+    const x = (me.role === "auditor" ? workFor(a, me.id).irs : a.irs).find((y) => y.id === str(r.path[4], 20)) ?? missing("Request"); // one not handed over does not exist for them
     if (x.status === "Closed") invalid("The request is already closed.");
     if (me.role !== "auditor") {
       refuse(manageBlock(me.role));
@@ -585,25 +607,53 @@ export function auditRoutes(h: WsHelpers) {
     const got = await t.get<Evidence>("evidence", eid); const ev = got ? auditorVersion(got.data) : null; if (!ev) missing("Evidence"); // BP-013: the version they see
     const v = str(b.verdict, 20); if (!(EVIDENCE_VERDICTS as readonly string[]).includes(v)) invalid("Choose Sufficient or Insufficient.");
     const comment = txt(b.comment, 1000); if (v === "Insufficient" && comment.length < 10) invalid("Say what is missing (at least 10 characters).");
-    a.verdicts = { ...(a.verdicts ?? {}), [eid]: { verdict: v as Verdict["verdict"], comment, by: t.actor.name, byId: t.actor.id, at: isoDayOf(t.now), ver: ev!.ver } }; await save(t, rec);
+    a.verdicts = { ...(a.verdicts ?? {}), [eid]: { verdict: v as Verdict["verdict"], comment, by: t.actor.name, byId: t.actor.id, at: isoDayOf(t.now), ver: ev!.ver } };
+    if (a.access.earlier) a.access.earlier.verdicts = a.access.earlier.verdicts.filter((x) => x !== eid); // this one is theirs
+    await save(t, rec);
     await t.audit("audit.evidence.verdict", `${a.id} ${eid} v${ev!.ver}: ${v} by ${t.actor.name}${comment ? `: ${comment.slice(0, 200)}` : ""}`, "Audit");
     for (const id of new Set([a.createdById, ev!.byId].filter(Boolean))) await t.notify(id, `${t.actor.name} found evidence ${eid} ${v.toLowerCase()} for ${a.name}${v === "Insufficient" ? `: ${comment.slice(0, 120)}` : "."}`);
     return { verdict: v };
   });
-  /** Phase 4e (gaps M2, M3): an assigned auditor records a control test on a control shared with the engagement, during fieldwork or
-   *  reporting: the procedure, the population, and the sample a stored seed picks. An exception is described and management is told. */
-  const recordTest = auditor(async (t, rec, b) => {
-    const a = rec.data; if (a.stage !== "Fieldwork" && a.stage !== "Reporting") invalid("Control testing takes place during fieldwork or reporting.");
+  /** Phase 4e (gaps M2, M3), owner decision 2026-12-29: a control test on a control shared with the engagement, during fieldwork or reporting,
+   *  in two steps. First the procedure, the population and the sample a stored seed picks; the result comes later, for those items. */
+  const testing = (a: Audit) => { if (a.stage !== "Fieldwork" && a.stage !== "Reporting") invalid("Control testing takes place during fieldwork or reporting."); };
+  const drawTest = auditor(async (t, rec, b) => {
+    const a = rec.data; testing(a); if (b.result !== undefined) invalid(DRAW_FIRST);
     const ctrl = str(b.controlId, 40); if (!sharedOf(a).controls.includes(ctrl)) missing("Control");
-    const x = { procedure: txt(b.procedure, 1000), population: b.population, sample: b.sample, result: b.result, note: txt(b.note, 1000) };
-    const bad = engagementTestBlock(x); if (bad) invalid(bad);
-    const seed = randomBytes(8).toString("hex"); const population = Number(x.population), sample = Number(x.sample);
-    const id = `ET-${await t.next("audit-test", 0)}`;
-    const test: EngagementTest = { id, ctrl, procedure: x.procedure, population, sample, seed, picked: pickSample(seed, population, sample), result: x.result as EngagementTest["result"], note: x.note, by: t.actor.name, byId: t.actor.id, at: isoDayOf(t.now) };
+    const procedure = txt(b.procedure, 1000); const bad = engagementSampleBlock({ procedure, population: b.population, sample: b.sample }); if (bad) invalid(bad);
+    const drawn = workFor(a, t.actor.id).tests.find((x) => !x.result && x.ctrl === ctrl && sameProcedure(x.procedure ?? "", procedure)); if (drawn) invalid(sampleDrawnBlock(drawn.id));
+    const seed = randomBytes(8).toString("hex"); const population = Number(b.population), sample = Number(b.sample); const id = `ET-${await t.next("audit-test", 0)}`;
+    const test: EngagementTest = { id, ctrl, procedure, population, sample, seed, picked: pickSample(seed, population, sample), note: "", by: t.actor.name, byId: t.actor.id, at: isoDayOf(t.now) };
     a.tests = [...(Array.isArray(a.tests) ? a.tests : []), test]; await save(t, rec);
-    await t.audit("audit.test.recorded", `${a.id} ${id} ${ctrl}: ${test.result}, sample ${sample} of ${population} (seed ${seed}) by ${t.actor.name}`, "Audit");
-    if (test.result === "Exception" && a.createdById) await t.notify(a.createdById, `${t.actor.name} noted an exception testing ${ctrl} for ${a.name}: ${x.note.slice(0, 120)}`);
+    await t.audit("audit.test.sample.drawn", `${a.id} ${id} ${ctrl}: sample ${sample} of ${population} (seed ${seed}) by ${t.actor.name}`, "Audit");
     return { id, picked: test.picked, seed };
+  });
+  /** The test a step is for: one the auditor sees, drawn by them or on an engagement they lead, whose result is not recorded yet. */
+  const openTest = (t: WsTx, a: Audit, id: unknown): EngagementTest => {
+    testing(a); const x = workFor(a, t.actor.id).tests.find((y) => y.id === str(id, 20)) ?? missing("Test");
+    if (x.byId !== t.actor.id && a.access.auditorId !== t.actor.id) refuse(testWorkBlock(x.by));
+    if (x.result) invalid(TEST_RESULT_RECORDED); return x;
+  };
+  /** The second step: the result for the stored sample (`seed` says which one the auditor looked at), once. An exception is described and
+   *  management is told. */
+  const recordTest = auditor(async (t, rec, b, p) => {
+    const a = rec.data; const x = openTest(t, a, p[4]); const note = txt(b.note, 1000);
+    const bad = engagementResultBlock({ result: b.result, note }); if (bad) invalid(bad);
+    if (str(b.seed, 40) !== x.seed) throw new WsRefused(SAMPLE_CHANGED, 409);
+    Object.assign(x, { result: b.result, note, resultBy: t.actor.name, resultAt: isoDayOf(t.now) }); await save(t, rec);
+    await t.audit("audit.test.recorded", `${a.id} ${x.id} ${x.ctrl}: ${x.result}, sample ${x.sample} of ${x.population} (seed ${x.seed}) by ${t.actor.name}`, "Audit");
+    if (x.result === "Exception" && a.createdById) await t.notify(a.createdById, `${t.actor.name} noted an exception testing ${x.ctrl} for ${a.name}: ${note.slice(0, 120)}`);
+    return { id: x.id, result: x.result };
+  });
+  /** A stored sample is drawn again only with a reason (the population or the size may be corrected with it). The audit log keeps the reason
+   *  and both seeds; the test keeps the samples drawn before. */
+  const redrawTest = auditor(async (t, rec, b, p) => {
+    const a = rec.data; const x = openTest(t, a, p[4]); const reason = txt(b.reason, 500); const why = textBlock(reason, 10, REDRAW_REASON); if (why) invalid(why);
+    const next = { procedure: x.procedure, population: b.population ?? x.population, sample: b.sample ?? x.sample }; const bad = engagementSampleBlock(next); if (bad) invalid(bad);
+    const was = { population: x.population, sample: x.sample, seed: x.seed }; const seed = randomBytes(8).toString("hex"); const population = Number(next.population), sample = Number(next.sample);
+    Object.assign(x, { population, sample, seed, picked: pickSample(seed, population, sample), redraws: [...(x.redraws ?? []), { ...was, at: isoDayOf(t.now), by: t.actor.name, reason }] }); await save(t, rec);
+    await t.audit("audit.test.sample.redrawn", `${a.id} ${x.id} ${x.ctrl}: sample ${was.sample} of ${was.population} (seed ${was.seed}) → ${sample} of ${population} (seed ${seed}) by ${t.actor.name}; reason: ${reason}`, "Audit");
+    return { id: x.id, picked: x.picked, seed };
   });
   const draft = auditor(async (t, rec, b) => {
     const a = rec.data; const title = txt(b.title, 500); if (title.length < 10) invalid("Finding must be at least 10 characters.");
@@ -629,12 +679,10 @@ export function auditRoutes(h: WsHelpers) {
     const { id } = await tx(d, c, open); // whether it is theirs at all, before what they may export
     const pass = await packCheck(d, r, c, ENGAGEMENT_REPORT, { lead }); if ("refused" in pass) return pass.refused;
     const { a, head, file } = await tx(d, c, async (t) => {
-      const a = await open(t); const { cell, ...p } = packText();
-      const lines = [`${cell(a.id, "Name", a.name)} (DRAFT REPORT)`, `Framework: ${cell(a.id, "Framework", a.fw)}. Auditor: ${cell(a.id, "Auditor", a.auditor)}${a.access.auditor ? ` (${cell(a.id, "Lead auditor", a.access.auditor)})` : ""}. Stage: ${a.stage}.`, `Scope: ${cell(a.id, "Scope", a.scope)}`, "",
-        "Requests (PBC)", ...a.pbc.map((x) => `  ${x.id} ${cell(x.id, "Request", x.item)} — ${cell(x.id, "Owner", x.owner)}, ${x.status}`), "",
-        "Information requests", ...a.irs.map((x) => `  ${x.id} ${cell(x.id, "Information request", x.item)} — ${x.status}${x.response ? `: ${cell(x.id, "Response", x.response)}` : ""}`),
-        "", "Findings", ...a.findings.filter((f) => f.status !== "Draft").map((f) => `  ${f.id} [${f.sev}] ${cell(f.id, "Finding", f.title)} — ${f.status}${f.issue ? `, issue ${f.issue}` : ""}${f.rec ? `. Recommendation: ${cell(f.id, "Recommendation", f.rec)}` : ""}`),
-        "", `Generated ${new Date(t.now).toISOString().slice(0, 16).replace("T", " ")} UTC by ${c.actor.name}. Draft only: requires review by qualified personnel before use.`];
+      const all = await open(t); const { cell, ...p } = packText();
+      const a = lead ? { ...all, ...workFor(all, c.actor.id) } : all; // the lead's report holds what they see
+      const lines = [`${cell(a.id, "Name", a.name)} (DRAFT REPORT)`, "", ...reportLines(engagementReport(a, cell)),
+        `Generated ${new Date(t.now).toISOString().slice(0, 16).replace("T", " ")} UTC by ${c.actor.name}. Draft only: requires review by qualified personnel before use.`];
       const head = await t.auditHead(); // GAP-069: the company log's head when the report was made, to check the log against later
       lines.push(`Company audit log chain head: entry ${head.n}, SHA-256 ${head.hash}, recorded ${head.at}. Keep it: an admin can check the log still contains it (Audit log, Chain integrity).`);
       return { a, head, file: p.file(`${a.id}-report.txt`, lines.join("\n") + "\n") };
@@ -698,7 +746,7 @@ export function auditRoutes(h: WsHelpers) {
       const p = a.logShare ?? missing("Shared audit log");
       const page = await t.auditPeriod(p.fromAt, p.toAt, before, LOG_PAGE + 1);
       const read = page.slice(0, LOG_PAGE); const next = page.length > LOG_PAGE ? read[read.length - 1].chainN : null;
-      const rows = read.filter((e) => !namesOtherEngagement(`${e.action} ${e.target}`, a.id));
+      const work = workFor(a, c.actor.id); const rows = read.filter((e) => !namesOtherEngagement(`${e.action} ${e.target}`, a.id) && !work.hides(e, c.actor.name)); // nor another auditor's work that was not handed over
       await t.audit("audit.log.read", `${a.id} ${a.name}: ${rows.length} entr${rows.length === 1 ? "y" : "ies"} of ${p.from} to ${p.to}${before ? ` before entry ${before}` : ""} by ${c.actor.name}`, "Audit", false, { record: { kind: "audit", id: a.id } });
       return ok({ period: { from: p.from, to: p.to }, entries: rows.map((e) => shape(withoutSuspensionReason(e), (id) => names.get(id) ?? "Former member")), next });
     });
@@ -800,7 +848,7 @@ export function auditRoutes(h: WsHelpers) {
     "GET ws/data/audits": data, "POST ws/audits": create,
     "POST ws/audits/:id/auditor-access": grant, "POST ws/audits/:id/auditors": assign, "POST ws/audits/:id/auditors/:uid/remove": unassign, "POST ws/audits/:id/shared": share, "POST ws/audits/:id/snapshots": shareSnapshot, "POST ws/audits/:id/auditor-access/end": end, "POST ws/audits/:id/auditor-access/revoke": revoke, "POST ws/audits/:id/populations/freeze": freeze,
     "POST ws/audits/:id/advance": advance, "POST ws/audits/:id/stage/undo": undoAdvance, "POST ws/audits/:id/pbc": addPbc, "POST ws/audits/:id/pbc/:pid/advance": advancePbc,
-    "POST ws/audits/:id/period": setPeriod, "POST ws/audits/:id/evidence/:eid/verdict": verdict, "POST ws/audits/:id/tests": recordTest,
+    "POST ws/audits/:id/period": setPeriod, "POST ws/audits/:id/evidence/:eid/verdict": verdict, "POST ws/audits/:id/tests": drawTest, "POST ws/audits/:id/tests/:tid/result": recordTest, "POST ws/audits/:id/tests/:tid/redraw": redrawTest,
     "POST ws/audits/:id/findings": draft, "POST ws/audits/:id/findings/:fid/issue": promote, "POST ws/audits/:id/findings/:fid/reject": reject,
     "POST ws/audits/:id/information-requests": raiseIr, "POST ws/audits/:id/information-requests/:rid/respond": respond, "POST ws/audits/:id/information-requests/:rid/close": closeIr,
     "POST ws/audits/:id/report": report, "GET ws/audits/:id/snapshots/:sid": snapshot,

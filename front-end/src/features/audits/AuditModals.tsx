@@ -10,6 +10,7 @@ import { clampText } from "@/lib/security";
 import { getActor } from "@/lib/sod";
 import * as svc from "@/services/audits";
 import { attempt } from "./util";
+import { engagementReport } from "@/lib/engagementReport";
 import { askReason } from "@/components/kit/ReasonDialog";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -45,19 +46,23 @@ export function AddPbcForm({ L, id, onAdded }: { L: LayerApi; id: string; onAdde
 
 /** "Audit report" summary modal body (source auditReport). Snapshot taken when opened, as in the source. */
 export function AuditReportBody({ id }: { id: string }) {
-  const a = svc.findAudit(id);
-  if (!a) return null;
-  const open = a.findings.filter(svc.isOpenFinding).length;
+  const rec = svc.findAudit(id);
+  if (!rec) return null;
+  const a = svc.auditSeen(rec); const open = a.findings.filter(svc.isOpenFinding).length;
   return (
     <div style={{ fontSize: "var(--type-body-sm-size)", lineHeight: "var(--type-body-sm-lh)" }}>
       <p style={{ margin: "0 0 10px" }}>For <strong>{a.name}</strong>.</p>
       <div className="sectitle" style={{ marginTop: 0 }}>Summary</div>
       <dl className="meta-grid">
-        <dt>Framework</dt><dd>{a.fw}</dd><dt>Auditor</dt><dd>{a.auditor}</dd><dt>Stage</dt><dd>{a.stage}</dd><dt>Scope</dt><dd>{a.scope}</dd>
         <dt>Requests received</dt><dd>{a.pbc.filter((p: any) => p.status === "Received").length} of {a.pbc.length}</dd>
-        <dt>Tests run</dt><dd>{a.tests.length} ({a.tests.filter((t: any) => t.result === "Pass").length} pass, {a.tests.filter((t: any) => t.result === "Exception").length} exception)</dd>
+        <dt>Tests run</dt><dd>{a.tests.filter((t: any) => t.result).length} ({a.tests.filter((t: any) => t.result === "Pass").length} pass, {a.tests.filter((t: any) => t.result === "Exception").length} exception)</dd>
         <dt>Open findings</dt><dd>{open}</dd>
       </dl>
+      {/* the same sections as the file (lib/engagementReport.ts) */}
+      {engagementReport(a, (_ref, _header, v) => String(v ?? "")).map((s) => (
+        <section key={s.title} aria-label={s.title}><div className="sectitle">{s.title}</div>
+          <ul style={{ margin: 0, paddingLeft: 18 }}>{s.lines.map((l, i) => <li key={i} style={{ overflowWrap: "anywhere" }}>{l}</li>)}</ul></section>
+      ))}
       <p className="field help" style={{ marginTop: 10 }}>Draft only. Compliance outputs require review by qualified compliance, legal or risk personnel before use.</p>
     </div>
   );

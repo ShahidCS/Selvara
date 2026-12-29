@@ -1,0 +1,61 @@
+/* What an engagement's auditors see of the work done on it before their access (owner decision 2026-12-29). Shared by the server, which decides,
+   the screens and the demonstration.
+   - A new lead auditor, and the auditors assigned with them, do not see an earlier auditor's information requests and answers, drafted and
+     declined findings, control tests and verdicts, unless management ticked "Hand over the earlier work" when it granted the access. A finding
+     management accepted is the company's record: every auditor of the engagement sees it. Management keeps seeing everything.
+   - The grant stores which work was there and not handed over (`access.earlier`). Whoever did a piece of work still sees it. The same lead given
+     access again sees what they saw before.
+   - Access granted before this rule stores nothing: the work of anybody but its lead and the auditors assigned with them is not handed over. */
+
+export interface WorkIds { irs: string[]; findings: string[]; tests: string[]; /** the evidence the verdicts are about */ verdicts: string[] }
+/** `at`: when the access was granted (ms), so that the entries of verdicts given before it are left out too; 0 when nothing is held back. */
+export interface Earlier extends WorkIds { at: number }
+interface Item { id: string; status?: string; by?: string; byId?: string; draftedBy?: string; draftedById?: string }
+interface AccessLike { auditorId?: string; auditor?: string; fromAt?: string; team?: { auditorId?: string; auditor?: string }[]; earlier?: Earlier }
+interface Engagement<I, F, T, V> { irs?: I[]; findings?: F[]; tests?: T[]; verdicts?: Record<string, V>; access?: AccessLike }
+type Any = Engagement<Item, Item, Item, { by?: string; byId?: string }>;
+
+/** Nothing held back. */
+export const noEarlier = (): Earlier => ({ irs: [], findings: [], tests: [], verdicts: [], at: 0 });
+const list = <X,>(x: X[] | undefined): X[] => (Array.isArray(x) ? x : []);
+/** Who did it: by user id on the server, by name in the demonstration. */
+const authorOf = (x: { by?: string; byId?: string; draftedBy?: string; draftedById?: string }): string => x.byId ?? x.draftedById ?? x.by ?? x.draftedBy ?? "";
+const workIds = (a: Any, keep: (author: string) => boolean = () => true): WorkIds => {
+  const ids = (xs: Item[] | undefined) => list(xs).filter((x) => keep(authorOf(x))).map((x) => x.id);
+  return { irs: ids(a.irs), findings: ids(a.findings), tests: ids(a.tests), verdicts: Object.entries(a.verdicts ?? {}).filter(([, v]) => keep(authorOf(v))).map(([id]) => id) };
+};
+/** The earlier work the engagement's auditors were not given. */
+function earlierOf(a: Any): Earlier {
+  const x = a.access; if (!x) return noEarlier(); if (x.earlier) return x.earlier;
+  const theirs = [x.auditorId, x.auditor, ...list(x.team).flatMap((m) => [m.auditorId, m.auditor])].filter(Boolean);
+  return { ...workIds(a, (author) => !theirs.includes(author)), at: Date.parse(`${(x.fromAt ?? "").replace(" ", "T")}:00Z`) || 0 };
+}
+/** What a new grant stores: nothing held back when the earlier work is handed over; what it was before for the same lead; else all of it. */
+export const earlierFor = (a: Any, sameLead: boolean, handOver: boolean, now: number): Earlier => (handOver ? noEarlier() : sameLead ? earlierOf(a) : { ...workIds(a), at: now });
+
+/** The engagement's work as one of its auditors sees it (`mine`: whether a piece of work is theirs, by its author). */
+export function auditorWork<I extends Item, F extends Item, T extends Item, V extends { by?: string; byId?: string }>(a: Engagement<I, F, T, V>, mine: (author: string) => boolean) {
+  const e = earlierOf(a as Any); const held = (ids: string[], x: Item) => ids.includes(x.id) && !mine(authorOf(x));
+  const heldFinding = (x: F) => (x.status === "Draft" || x.status === "Rejected") && held(e.findings, x);
+  const verdicts = Object.entries(a.verdicts ?? {}); const heldVerdict = ([id, v]: [string, V]) => e.verdicts.includes(id) && !mine(authorOf(v));
+  const left = { irs: list(a.irs).filter((x) => held(e.irs, x)), findings: list(a.findings).filter(heldFinding), tests: list(a.tests).filter((x) => held(e.tests, x)), verdicts: verdicts.filter(heldVerdict).map(([id]) => id) };
+  const hidden = new Set([...left.irs, ...left.findings, ...left.tests].map((x) => x.id));
+  return {
+    irs: list(a.irs).filter((x) => !hidden.has(x.id)), findings: list(a.findings).filter((x) => !hidden.has(x.id)), tests: list(a.tests).filter((x) => !hidden.has(x.id)),
+    verdicts: Object.fromEntries(verdicts.filter((v) => !heldVerdict(v))) as Record<string, V>,
+    /** how much was not handed over, by kind */ held: { irs: left.irs.length, findings: left.findings.length, tests: left.tests.length, verdicts: left.verdicts.length },
+    any: hidden.size > 0 || left.verdicts.length > 0,
+    /** Whether a log entry tells of that work (`at`: ms; `me`: the reader's name): their Activity and the shared audit log leave it out. */
+    hides: (x: { action: string; target: string; actor: string; at?: number }, me: string): boolean =>
+      (x.target.match(/\b(?:IR|F|ET|T)-[A-Za-z0-9]+/g) ?? []).some((id) => hidden.has(id)) || (x.action === "audit.evidence.verdict" && (x.at ?? 0) < e.at && x.actor !== me),
+  };
+}
+export type HeldCounts = ReturnType<typeof auditorWork>["held"];
+/** "2 information requests with their answers, 1 finding drafted or declined": how the grant dialog and the grant's entry name the work. */
+export function workText(n: HeldCounts): string {
+  const p = (k: number, one: string, many = `${one}s`) => (k ? [`${k} ${k === 1 ? one : many}`] : []);
+  return [...p(n.irs, "information request"), ...p(n.findings, "drafted or declined finding"), ...p(n.tests, "control test"), ...p(n.verdicts, "evidence verdict")].join(", ");
+}
+export const HAND_OVER_LABEL = "Hand over the earlier work";
+/** What an auditor reads when work was not handed over to them. */
+export const NOT_HANDED_OVER = "The company keeps an earlier auditor's work on this engagement that it did not hand over to you. Ask management if you need it.";
