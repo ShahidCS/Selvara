@@ -4,6 +4,7 @@ import { useLayer } from "@/components/shell/LayerProvider";
 import { DATA } from "@/lib/data";
 import { wsLog } from "@/lib/audit";
 import { RISK_APPETITE, RISK_ENT, RISK_SNAPSHOTS, expiresSoon, liveAudits, riskCanApprove, riskFindR, riskOpen, sCur, sRes, snapshotSharedWith, todayIso } from "@/lib/risk";
+import { acceptMonths } from "@/lib/riskData";
 import { RISK_APPETITE_LABEL, RISK_BOARD_LABEL, riskAuthorityText } from "@/lib/rulesWs";
 import { askReason } from "@/components/kit/ReasonDialog";
 import { bumpData, useApp } from "@/lib/store";
@@ -74,7 +75,7 @@ export default function RiskGov() {
           )) : <Empty compact icon="risk" title="No snapshots taken yet" />}
         </div></section>
         <section className="card"><div className="c-body"><h3 style={{ margin: "0 0 2px" }}>Risk acceptances</h3>
-          <div style={{ fontSize: "var(--type-body-sm-size)", color: "var(--muted)", marginBottom: 6 }}>Acceptance lasts at most 12 months and names the person who recorded it and their role; the residual rating sets the authority it requires. Those ending within 60 days are highlighted; an acceptance that ran out makes the risk Expired.</div>
+          <div style={{ fontSize: "var(--type-body-sm-size)", color: "var(--muted)", marginBottom: 6 }}>Acceptance lasts at most {acceptMonths()} months and names the person who recorded it and their role; the residual rating sets the authority it requires. Those ending within 60 days are highlighted; an acceptance that ran out makes the risk Expired.</div>
           {accs.length ? accs.map((r) => (
             <button key={r.id} className="linkbtn" onClick={() => riskOpenDetail(r.id)} style={row}>
               <span style={{ display: "flex", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}><span className="strong">{r.id} {r.title}</span>{r.status === "Expired" ? <RiskStatusChip s="Expired" /> : expiresSoon(r.acceptance.until) ? <Chip cls="warn" icon="clock">Expires &lt;60d</Chip> : <Chip cls="ok" icon="check">Valid</Chip>}</span>

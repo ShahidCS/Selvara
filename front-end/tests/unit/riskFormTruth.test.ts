@@ -2,11 +2,12 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { body, error, world, type Who, type World } from "./identityHarness";
 import { EXPORT_DATASETS } from "@/lib/exportDatasets";
 import { riskAcceptRecordedText, setAcceptRules } from "@/lib/riskData";
-import { RISK_ACCEPT_NOT_APPROVED, RISK_ANALYST_ACCEPT_BLOCK } from "@/lib/rulesWs";
+import { RISK_ACCEPT_NOT_APPROVED, RISK_ANALYST_ACCEPT_BLOCK, riskAcceptSodBlock, riskWhoAcceptsText } from "@/lib/rulesWs";
+import { getActor } from "@/lib/sod";
 import { appStore } from "@/lib/store";
 import { handle } from "@/server/core";
 import { project } from "@/server/ws/assistant";
-import { acceptRoleBlock } from "@/features/risk/services/risks";
+import { acceptPeopleBlock, acceptRoleBlock } from "@/features/risk/services/risks";
 
 /* A risk shows only what a person recorded, its acceptance form is off with the server's reason when the company's settings refuse it, and the
    answer to a recorded acceptance names the decision it waits for. Synthetic people and companies only. */
@@ -20,7 +21,7 @@ afterEach(() => { setAcceptRules(undefined); appStore.set({ role: "admin" }); })
 const ok = (r: { status: number; body?: unknown }) => { expect(r.status, JSON.stringify(r.body)).toBe(200); return r; };
 const post = (who: Who, path: string, b: Record<string, unknown> = {}) => x.call("POST", `ws/${path}`, b, who.cookie);
 type Row = Record<string, unknown> & { id: string; review: string; l: number; i: number; rl: number; ri: number };
-type Data = { risks: Row[]; acceptRules: { needsApproved: boolean; analystMay: boolean } };
+type Data = { risks: Row[]; acceptRules: { needsApproved: boolean; analystMay: boolean; ownerMay: "never" | "concurrence" | "alone"; months: number } };
 const data = async (who: Who) => body<Data>(ok(await x.call("GET", "ws/data/risk", {}, who.cookie)));
 async function risk(rl: number, ri: number, approve = true) {
   const id = body<{ id: string }>(ok(await post(sam, "risks", { title: "Legacy VPN", desc: "Remote access", cat: "Technology", ownerId: owen.id, l: 5, i: 5, rl, ri }))).id;
@@ -45,16 +46,44 @@ describe("a risk shows only what a person recorded", () => {
 
 describe("the acceptance form knows the company's settings", () => {
   it("an analyst, and a review that is not approved, are refused by the form with the server's own words", async () => {
-    const id = await risk(1, 3); const draft = await risk(1, 3, false); const d = await data(ana); expect(d.acceptRules).toEqual({ needsApproved: true, analystMay: false }); setAcceptRules(d.acceptRules);
+    const id = await risk(1, 3); const draft = await risk(1, 3, false); const d = await data(ana); expect(d.acceptRules).toEqual({ needsApproved: true, analystMay: false, ownerMay: "concurrence", months: 12 }); setAcceptRules(d.acceptRules);
     const of = (k: string) => d.risks.find((y) => y.id === k)!;
     appStore.set({ role: "analyst" }); expect(acceptRoleBlock(of(id))).toBe(RISK_ANALYST_ACCEPT_BLOCK); expect(error(await accept(ana, id))).toBe(RISK_ANALYST_ACCEPT_BLOCK);
     appStore.set({ role: "admin" }); expect(acceptRoleBlock(of(draft))).toBe(RISK_ACCEPT_NOT_APPROVED); expect(error(await accept(jordan, draft))).toBe(RISK_ACCEPT_NOT_APPROVED); expect(acceptRoleBlock(of(id))).toBeNull();
   });
   it("a company that allows both offers both", async () => {
     for (const [k, v] of [["risk.analystMayAccept", "yes"], ["risk.acceptNeedsApproved", "optional"]]) await x.setting(x.NORTH, k, v);
-    const id = await risk(1, 3, false); const d = await data(ana); expect(d.acceptRules).toEqual({ needsApproved: false, analystMay: true }); setAcceptRules(d.acceptRules);
+    const id = await risk(1, 3, false); const d = await data(ana); expect(d.acceptRules).toMatchObject({ needsApproved: false, analystMay: true }); setAcceptRules(d.acceptRules);
     appStore.set({ role: "analyst" }); expect(acceptRoleBlock(d.risks.find((y) => y.id === id)!)).toBeNull(); ok(await accept(ana, id));
   });
+});
+
+describe("who the acceptance form is open to", () => {
+  const as = (who: Who, name: string) => { appStore.set({ role: who === owen ? "owner" : "admin" }); expect(getActor().name).toBe(name); };
+  it("its owner, its editors and everyone else get the same answer from the form and from the server, under every setting", async () => {
+    for (const mode of ["never", "concurrence", "alone"] as const) {
+      await x.setting(x.NORTH, "risk.ownerMayAccept", mode);
+      const own = async (edited: boolean) => { const id = await risk(1, 3); if (edited) { ok(await post(owen, `risks/${id}/scores`, { scores: { l: 4 } })); ok(await post(owen, `risks/${id}/submit`)); ok(await post(casey, `risks/${id}/approve`)); } return id; };
+      for (const edited of [false, true]) {
+        const id = await own(edited); const d = await data(jordan); expect(d.acceptRules.ownerMay).toBe(mode); setAcceptRules(d.acceptRules); const r = d.risks.find((y) => y.id === id)!;
+        expect(r.review).toBe("Approved"); expect(r.lastEditedBy).toBe(edited ? "Owen Hart" : "Sam Lee");
+        const allowed = mode === "concurrence" || (mode === "alone" && !edited); const why = `${mode}, edited: ${edited}`;
+        as(owen, "Owen Hart"); expect(acceptPeopleBlock(r), why).toBe(allowed ? null : riskAcceptSodBlock(true));
+        const said = await accept(owen, id); expect(said.status, why).toBe(allowed ? 200 : 403); if (!allowed) expect(error(said)).toBe(riskAcceptSodBlock(true));
+        as(jordan, "Jordan Avery"); expect(acceptPeopleBlock(r)).toBeNull();
+      }
+    }
+  });
+  it("above 15 the owner never records it, and the demonstration keeps its own rule", async () => {
+    const id = await risk(4, 5); const d = await data(jordan); setAcceptRules(d.acceptRules); const r = d.risks.find((y) => y.id === id)!;
+    as(owen, "Owen Hart"); expect(acceptPeopleBlock(r)).toBe(riskAcceptSodBlock(true)); setAcceptRules(undefined); expect(acceptPeopleBlock({ ...r, rl: 1, ri: 2 })).toBe(riskAcceptSodBlock(true));
+  });
+  it("the page says who may accept, in the company's own rule", () => {
+    expect(riskWhoAcceptsText("never")).toBe("Whoever owns, last edited or submitted a risk cannot accept it.");
+    expect(riskWhoAcceptsText("concurrence")).toBe("Whoever last edited or submitted a risk cannot accept it. Its owner can, and a Company Admin or Risk Analyst who did not work on it must then concur.");
+    expect(riskWhoAcceptsText("alone")).toBe("Whoever last edited or submitted a risk cannot accept it. Its owner can, if they did neither.");
+  });
+  it("the company's longest acceptance reaches the form", async () => { await x.setting(x.NORTH, "risk.maxAcceptanceMonths", 3); expect((await data(ana)).acceptRules.months).toBe(3); });
 });
 
 describe("the answer to a recorded acceptance", () => {

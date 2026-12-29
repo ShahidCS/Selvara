@@ -83,7 +83,7 @@ export const TOURS: Tours = {
       { target: '[data-tour="risk-table"]', title: "Open a risk", body: "Click a row to open the risk's detail below: its scores, mapped controls, treatment actions and approval." },
       { target: '[data-tour="risk-add"]', title: "Add a risk", body: "Add a risk with its scores, owner and treatment. It starts as a draft. Accept is not a treatment you pick here: acceptance has its own workflow." },
       { target: '[data-tour="risk-import"]', title: "Import your register", body: "Import risks from an Excel (.xlsx) or CSV file. New risks are added at once; a file that changes existing risks waits until a different company admin approves it, after reviewing each changed field." },
-      { title: "Approval and acceptance", body: "A company admin who did not last edit or submit a risk approves it. Residual 15 or less is accepted by someone else for up to 12 months; above 15 needs Board evidence a second approver verifies. An acceptance past its date shows Expired." },
+      { title: "Approval and acceptance", body: "A company admin who did not last edit or submit a risk approves it. Residual 15 or less is accepted by someone else, or by its owner as your company allows; above 15 needs Board evidence a second approver verifies. An acceptance past its date shows Expired." },
       { title: "Owners and records", body: "Owners whose role does not open Risk update their treatment actions from My Work. Scores, acceptances and snapshots are records for your risk process; qualified risk staff must review them." },
     ],
   },

@@ -16,7 +16,7 @@ import { DUTY_LABEL, auditorKeptOut, dutiesOf, isDuty, isNoRole } from "@/lib/du
 import { appetiteOf, settingOf, type OwnerAccept, type SettingValue } from "@/lib/governance";
 import {
   RISK_BOARD_TTL_H, RISK_CATEGORIES, RISK_IMPORT_MAX_ROWS, RISK_IMPORT_TTL_H, RISK_SCORES, RISK_TREATMENTS, isoDayOf,
-  riskAwaits, type RiskAcceptRules, RISK_ACCEPT_NOT_APPROVED, RISK_ANALYST_ACCEPT_BLOCK, riskAcceptRoleBlock, riskAcceptSodBlock, riskBand, riskCloseBlock, riskCloseRoleBlock, riskClosedBlock, riskDecideBlock, riskEditBlock, riskOwnerRoleBlock, riskReviewResetNote, riskReviewResets, RISK_CONTENT_LABEL, RISK_DESC_MAX, riskContentBlock, riskContentChanged, riskContentError, type RiskContent, RISK_OWNER_SELF,
+  riskAwaits, type RiskAcceptRules, RISK_ACCEPT_NOT_APPROVED, RISK_ANALYST_ACCEPT_BLOCK, riskAcceptRoleBlock, riskAcceptSodBlock, riskOwnerPath, riskBand, riskCloseBlock, riskCloseRoleBlock, riskClosedBlock, riskDecideBlock, riskEditBlock, riskOwnerRoleBlock, riskReviewResetNote, riskReviewResets, RISK_CONTENT_LABEL, RISK_DESC_MAX, riskContentBlock, riskContentChanged, riskContentError, type RiskContent, RISK_OWNER_SELF,
   RISK_EXPIRED_CLOSE, RISK_EXPIRED_SUBMIT, riskAcceptedBy, riskCreateTreatBlock, riskRequiredAuthority, riskScore, riskSubmitBlock, roleBlock, SNAPSHOT_READ,
   recordTitleBlock,
   ACCEPTANCE_AUTHORITY, archivedControlBlock, RISK_DECIDE_NOT_APPROVED, riskAcceptPendingBlock, riskNoDeciderText,
@@ -509,7 +509,8 @@ export function riskRoutes(h: WsHelpers) {
     });
   });
 
-  const acceptRulesOf = (gov: Parameters<typeof appetiteOf>[0]): RiskAcceptRules => ({ needsApproved: settingOf<string>(gov, "risk.acceptNeedsApproved") === "required", analystMay: settingOf<string>(gov, "risk.analystMayAccept") === "yes" });
+  const acceptRulesOf = (gov: Parameters<typeof appetiteOf>[0]): RiskAcceptRules => ({ needsApproved: settingOf<string>(gov, "risk.acceptNeedsApproved") === "required", analystMay: settingOf<string>(gov, "risk.analystMayAccept") === "yes",
+    ownerMay: settingOf<OwnerAccept>(gov, "risk.ownerMayAccept"), months: settingOf<number>(gov, "risk.maxAcceptanceMonths") });
   /* reading also records expiries; when two people load at the same moment one of them retries once instead of seeing a conflict */
   const data = wsRoute(h, "risk", async (d, _r, c) => {
     const names = namesOf(await membersOf(d, c.actor)); // read before the unit of work (connGuard.ts)
@@ -662,11 +663,8 @@ export function riskRoutes(h: WsHelpers) {
     if (rules.needsApproved && r.review !== "Approved") invalid(RISK_ACCEPT_NOT_APPROVED);
     if (me.role === "analyst" && !rules.analystMay) refuse(RISK_ANALYST_ACCEPT_BLOCK);
     refuse(riskAcceptRoleBlock(me.role, sRes(r)));
-    const months = settingOf<number>(gov, "risk.maxAcceptanceMonths"); const mode = settingOf<OwnerAccept>(gov, "risk.ownerMayAccept");
-    const isOwner = r.ownerId === me.id; const contributed = [r.lastEditedById, r.submittedById].includes(me.id); const sc0 = sRes(r);
-    // governance (0035): the owner may record it alone (never as its editor or submitter: reviewer ≠ contributor) or with a second-line
-    // concurrence (the concurring person is the independent one); never above 15, which is the Board's
-    const ownerPath = isOwner && sc0 <= 15 && (mode === "concurrence" || (mode === "alone" && !contributed)) ? mode as "alone" | "concurrence" : null;
+    const { months } = rules; const isOwner = r.ownerId === me.id; const contributed = [r.lastEditedById, r.submittedById].includes(me.id);
+    const ownerPath = riskOwnerPath(rules.ownerMay, { isOwner, contributed, residual: sRes(r) });
     if (!ownerPath) refuse(riskAcceptSodBlock(isOwner || contributed));
     const why = txt(b.why, 1000), comp = txt(b.comp, 500), until = txt(b.until, 10); const sc = sRes(r); const now = new Date(t.now);
     const forbid = [r.ownerId, r.lastEditedById, r.submittedById, me.id].filter((x): x is string => !!x); // none of them decides it

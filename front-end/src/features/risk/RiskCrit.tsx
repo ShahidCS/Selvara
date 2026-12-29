@@ -1,7 +1,8 @@
 /* Scoring criteria tab (source renderRiskCrit, lines 2712-2726). Static reference content. */
 import { Table } from "@/components/ui";
 import { ACCEPT_AUTH, Ib, Lb, RBANDS, RISK_APPETITE, heatEdge, heatFill, heatInk, rband } from "@/lib/risk";
-import { RISK_APPETITE_LABEL, RISK_BOARD_LABEL, RISK_BOARD_THRESHOLD, riskAuthorityText } from "@/lib/rulesWs";
+import { ownerMayAccept } from "@/lib/riskData";
+import { RISK_APPETITE_LABEL, RISK_BOARD_LABEL, RISK_BOARD_THRESHOLD, riskAuthorityText, riskWhoAcceptsText } from "@/lib/rulesWs";
 import { RatingPill } from "./RiskBits";
 
 const Ldesc = ["Rare — not expected (once in 5+ years)", "Unlikely — could happen (once in 2–5 years)", "Possible — might happen (yearly)", "Likely — expected (several times a year)", "Almost certain — recurring (monthly or more)"];
@@ -41,7 +42,7 @@ export default function RiskCrit() {
                 <div style={{ fontSize: "var(--type-caption-size)", color: "var(--muted)", marginTop: 4 }}>Lowest authority that can accept: <strong>{riskAuthorityText(ACCEPT_AUTH[b.name])}</strong></div></div>
             </div>
           ))}
-          <div style={{ fontSize: "var(--type-body-sm-size)", color: "var(--muted)", marginTop: 8 }}>The authorities are levels, not people: the person who owns a risk (or last edited or submitted it) never accepts it, whatever their authority.</div>
+          <div style={{ fontSize: "var(--type-body-sm-size)", color: "var(--muted)", marginTop: 8 }}>The authorities are levels, not people. {riskWhoAcceptsText(ownerMayAccept())} Above {RISK_BOARD_THRESHOLD}, its owner never does.</div>
           <div style={{ fontSize: "var(--type-body-sm-size)", color: "var(--muted)", marginTop: 8 }}><strong>{RISK_BOARD_LABEL}:</strong> a residual score of {RISK_BOARD_THRESHOLD} or below can be accepted by the authority above, without Board approval. Above {RISK_BOARD_THRESHOLD} the acceptance needs Board approval evidence (decision reference, date, approving body, minutes), verified by a second person. This is the most that can be accepted without the Board, not the risk appetite below.</div>
           <div style={{ fontSize: "var(--type-body-sm-size)", color: "var(--muted)", marginTop: 8 }}><strong>{RISK_APPETITE_LABEL}: {RISK_APPETITE}.</strong> An open risk whose current score is {RISK_APPETITE} or more is flagged above appetite and needs treatment. The organisation targets residual exposure at Medium or below; High and Extreme residual risks require a dated treatment plan and, if accepted, time-bound sign-off.</div>
         </div></section>

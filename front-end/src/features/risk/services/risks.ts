@@ -14,10 +14,10 @@ import {
   isoInDays, rband, riskCancelPending, riskCanApprove, riskCanEdit, riskCtrl, riskFindR, riskLog, riskMapped, riskNorm, riskOpen, riskOpenActions,
   riskResetReview, riskRevalidateAcceptance, riskScoresOf, sCur, sInh, sRes, todayIso, type RiskScores,
 } from "@/lib/risk";
-import { acceptRules } from "@/lib/riskData";
+import { acceptRules, ownerMayAccept } from "@/lib/riskData";
 import { API_ON } from "@/lib/rbac";
 import {
-  RISK_ACCEPT_NOT_APPROVED, RISK_ANALYST_ACCEPT_BLOCK, type RiskAwaits, RISK_EXPIRED_CLOSE, RISK_EXPIRED_SUBMIT, RISK_ONLY_ARCHIVED, RISK_OWNER_SELF, riskAcceptRoleBlock, riskAcceptedBy, riskCloseRoleBlock, riskClosedBlock, riskCreateTreatBlock, riskOwnerRoleBlock,
+  RISK_ACCEPT_NOT_APPROVED, RISK_ANALYST_ACCEPT_BLOCK, type RiskAwaits, RISK_EXPIRED_CLOSE, RISK_EXPIRED_SUBMIT, RISK_ONLY_ARCHIVED, RISK_OWNER_SELF, riskAcceptRoleBlock, riskAcceptSodBlock, riskAcceptedBy, riskOwnerPath, riskCloseRoleBlock, riskClosedBlock, riskCreateTreatBlock, riskOwnerRoleBlock,
   riskRequiredAuthority, RISK_CONTENT_LABEL, RISK_DESC_MAX, riskAcceptPendingBlock, riskNoDeciderText, riskContentBlock, riskContentChanged, riskContentError, type RiskContent,
 } from "@/lib/rulesWs";
 import { ROLE_LABEL } from "@/lib/rules";
@@ -27,6 +27,11 @@ const RISK_AWAITING_REVIEW = "The risk is awaiting approval. Decide the review f
  *  admin up to High; GAP-034 keeps it in the demonstration too) and no acceptance while the review is awaiting a decision. */
 export const acceptRoleBlock = (r: { review?: string; l: number; i: number; rl: number; ri: number }): string | null =>
   (r.review === "Submitted" ? RISK_AWAITING_REVIEW : null) || riskAcceptSettingsBlock(appStore.get().role.replace(/2$/, ""), r.review) || riskAcceptRoleBlock(appStore.get().role.replace(/2$/, ""), sRes(r));
+/** Who may record it, for the person signed in: never its last editor or submitter; its owner only as the company's setting allows. */
+export const acceptPeopleBlock = (r: { owner?: unknown; lastEditedBy?: unknown; submittedBy?: unknown; l: number; i: number; rl: number; ri: number }): string | null => {
+  const isOwner = isMe(r.owner); const contributed = isMe(r.lastEditedBy) || isMe(r.submittedBy);
+  return riskOwnerPath(ownerMayAccept(), { isOwner, contributed, residual: sRes(r) }) ? null : riskAcceptSodBlock(isOwner || contributed);
+};
 /** What the company's settings refuse, in the server's words and before anyone writes a rationale (production sends them with the risks). */
 const riskAcceptSettingsBlock = (role: string, review?: string): string | null => {
   const c = acceptRules(); if (!c) return null;

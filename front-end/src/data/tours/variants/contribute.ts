@@ -47,7 +47,7 @@ export const VARIANTS: Record<string, TourVariant> = {
       { target: '[data-tour="risk-add"]', title: "Add a risk", body: "Add a risk with its scores, owner and treatment. It starts as a draft. Accept is not a treatment you pick here: acceptance has its own workflow." },
       { target: '[data-tour="risk-import"]', title: "Import your register", body: "Import risks from an Excel (.xlsx) or CSV file. New risks are added at once; a file that changes existing risks waits until a different Company Admin approves it. You can see its changes and withdraw it meanwhile." },
       { title: "Submit for approval", body: "Submit a draft risk once at least one control is mapped. A Company Admin who did not last edit or submit it approves it or requests changes. You do not approve risks." },
-      { title: "Acceptance", body: "You record an acceptance only for a residual of 10 or less, with a rationale, for up to 12 months, and never for a risk you own, last edited or submitted. 11 to 15 is for an owner or Company Admin; above 15 needs Board evidence." },
+      { title: "Acceptance", body: "Where your company allows it, you record an acceptance for a residual of 10 or less, with a rationale and an end date, never for a risk you last edited or submitted. 11 to 15 is for an owner or Company Admin; above 15 needs Board evidence." },
       { title: "Owners and records", body: "Members who own a treatment action update it from My Work. Scores, acceptances and snapshots are records for your risk process; qualified risk staff must review them." },
     ],
   },

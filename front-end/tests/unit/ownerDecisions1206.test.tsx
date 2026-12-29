@@ -48,15 +48,15 @@ describe("1. risk appetite (watch level) and the Board threshold are named apart
   });
 });
 
-describe("2. the ladder's lowest rung is an authority level, never the risk's own owner", () => {
+describe("2. the ladder's lowest rung is an authority level, not the risk's own owner", () => {
   it("shows Risk owner as a level and leaves the stored ladder titles alone", () => {
-    expect(riskAuthorityText("Risk owner")).toBe("Risk owner level (anyone with risk-owner authority except this risk's owner)");
+    expect(riskAuthorityText("Risk owner")).toBe("Risk owner level (an authority level, not this risk's own owner)");
     expect(riskAuthorityText("Department head")).toBe("Department head");
     expect(riskAuthorityText("Board / CEO")).toBe("Board / CEO");
     expect(RISK_ACCEPT_AUTH.Low).toBe("Risk owner"); expect(ACCEPT_AUTH.Low).toBe("Risk owner"); expect(riskRequiredAuthority(3)).toBe("Risk owner");
     expect(html(<RiskCrit />)).toContain(RISK_OWNER_LEVEL.replace("'", "&#x27;"));
   });
-  it("the rule already refuses the risk's owner (and its last editor or submitter), at every level", () => {
+  it("the rule refuses the risk's owner (and its last editor or submitter), at every level", () => {
     expect(riskAcceptSodBlock(true)).toBe("Segregation of duties: you own, edited or submitted this risk, so a different person must record its acceptance.");
     expect(riskAcceptSodBlock(false)).toBeNull();
     // owner decision 2026-12-18: whether the owner may record it is a governance setting (risk.ownerMayAccept, migration 0035); every other

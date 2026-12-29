@@ -27,10 +27,13 @@ export function setAppetite(m: Record<string, unknown> | null | undefined) {
   for (const [k, v] of Object.entries(m ?? {})) if (typeof v === "number" && Number.isInteger(v) && v >= 1 && v <= 25) APPETITE_BY_CAT[k] = v;
 }
 export const appetiteFor = (cat?: string) => (cat && APPETITE_BY_CAT[cat]) || RISK_APPETITE;
-/** The company's two acceptance settings, as GET ws/data/risk sends them in production; null in the demonstration, which keeps its own rules. */
+/** The company's acceptance settings, as GET ws/data/risk sends them in production; null in the demonstration, which keeps its own rules. */
 let ACCEPT_RULES: RiskAcceptRules | null = null;
 export const setAcceptRules = (m: RiskAcceptRules | null | undefined) => { ACCEPT_RULES = m ?? null; };
 export const acceptRules = () => ACCEPT_RULES;
+/** Whether a risk's own owner may accept it, and for how long an acceptance lasts at most: the company's settings, or the demonstration's rule. */
+export const ownerMayAccept = (): RiskAcceptRules["ownerMay"] => ACCEPT_RULES?.ownerMay ?? "never";
+export const acceptMonths = () => ACCEPT_RULES?.months ?? 12;
 /** What the person who recorded an acceptance is told: whose decision it waits for. */
 export const riskAcceptRecordedText = (k: RiskAwaits | undefined): string => (k === "board" ? "Board evidence recorded. Someone else now verifies it."
   : `Acceptance recorded. It waits for ${k === "committee" ? "the Risk Committee" : k === "concurrence" ? "the second line to concur" : "a second person's approval"}.`);

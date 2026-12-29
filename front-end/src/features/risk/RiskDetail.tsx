@@ -23,13 +23,13 @@ import { useUnsavedGuard } from "@/hooks/useUnsavedGuard";
 import { bumpData, setModState, useApp, useData } from "@/lib/store";
 import { SOD, getActor, hasRole, isMe, sodReason } from "@/lib/sod";
 import { ROLE_LABEL } from "@/lib/rules";
-import { RISK_BOARD_LABEL, RISK_EXPIRED_SUBMIT, riskAuthorityText, riskContentBlock } from "@/lib/rulesWs";
-import { BOARD_BODIES, riskNeedsBoard } from "@/lib/riskBoard";
+import { RISK_BOARD_LABEL, RISK_EXPIRED_SUBMIT, riskAuthorityText, riskContentBlock, riskWhoAcceptsText } from "@/lib/rulesWs";
+import { BOARD_BODIES, acceptDays, riskNeedsBoard } from "@/lib/riskBoard";
 import { safeFileName } from "@/lib/security";
 import { useOpenControl } from "@/features/controls";
 import { attemptR } from "./util";
 import * as svc from "@/features/risk/services/risks";
-import { riskAcceptRecordedText } from "@/lib/riskData";
+import { acceptMonths, ownerMayAccept, riskAcceptRecordedText } from "@/lib/riskData";
 import { riskOpenActions } from "@/lib/risk";
 import { BandPill, Req, RiskStatusChip } from "./RiskBits";
 import { AddActionForm, CancelActionForm, ChangeOwnerForm, EditRiskForm, REVIEW_RESET_TOAST } from "./RiskForms";
@@ -44,7 +44,7 @@ const errStyle: React.CSSProperties = { color: "var(--bad-ink)", fontSize: "var(
 function AcceptForm({ id, needAuth, scRes, block, onDone }: { id: string; needAuth: string; scRes: number; block: string | null; onDone: () => void }) {
   const L = useLayer();
   const board = riskNeedsBoard(scRes);
-  const [until, setUntil] = useState(() => isoInDays(180)); const [why, setWhy] = useState(""); const [comp, setComp] = useState(""); const [err, setErr] = useState("");
+  const [until, setUntil] = useState(() => isoInDays(Math.min(180, acceptDays(acceptMonths())))); const [why, setWhy] = useState(""); const [comp, setComp] = useState(""); const [err, setErr] = useState("");
   const [ref, setRef] = useState(""); const [date, setDate] = useState(""); const [body, setBody] = useState<string>(BOARD_BODIES[0]); const [minutes, setMinutes] = useState(""); const [file, setFile] = useState<{ name: string; size: number } | null>(null);
   const submit = () => attemptR(L, async () => {
     const res = await svc.acceptRisk(id, { why, until, comp, board: board ? { ref, date, body, minutes, file } : undefined });
@@ -299,7 +299,7 @@ export default function RiskDetail({ id }: { id: string }) {
   const mapOpts = DATA.controls.filter((c) => !(r.linked || []).includes(c.id));
   const reviewTone = r.review === "Approved" ? "ok" : r.review === "Submitted" ? "warn" : r.review === "Changes requested" ? "bad" : "neutral";
 
-  const accBlock = sodReason("you own, edited or submitted this risk, so a different person must record its acceptance", r.owner, r.lastEditedBy, r.submittedBy)
+  const accBlock = svc.acceptPeopleBlock(r)
     || (riskNeedsBoard(scRes) && !hasRole(role, "admin") ? "Only a company admin can record Board-approved acceptance." : null) || svc.acceptRoleBlock(r);
   let acceptBlock: React.ReactNode = null;
   if (r.acceptance) {
@@ -328,7 +328,7 @@ export default function RiskDetail({ id }: { id: string }) {
       <>
         <div style={{ fontSize: "var(--type-body-sm-size)", color: "var(--muted)" }}>Residual is <strong>{resBand} ({scRes})</strong>. {riskNeedsBoard(scRes)
           ? <>{RISK_BOARD_LABEL}: <strong>Board approval evidence is required</strong> and a second person must verify it.</>
-          : <>Lowest authority that can accept: <strong>{riskAuthorityText(needAuth)}</strong>. {RISK_BOARD_LABEL}; this residual is within it.</>} Whoever owns, last edited or submitted this risk cannot accept it. Acceptance lasts at most 12 months.</div>
+          : <>Lowest authority that can accept: <strong>{riskAuthorityText(needAuth)}</strong>. {RISK_BOARD_LABEL}; this residual is within it.</>} {riskWhoAcceptsText(riskNeedsBoard(scRes) ? "never" : ownerMayAccept())} Acceptance lasts at most {acceptMonths()} months.</div>
         {r.invalidatedAcceptance ? <div style={{ fontSize: "var(--type-body-sm-size)", color: "var(--warn-ink)" }}>Previous acceptance was withdrawn on {r.invalidatedAcceptance.invalidatedAt}: {r.invalidatedAcceptance.invalidatedReason}.</div> : null}
         <AcceptForm key={id + ":" + needAuth + ":" + riskNeedsBoard(scRes)} id={r.id} needAuth={needAuth} scRes={scRes} block={accBlock} onDone={bumpData} />
       </>

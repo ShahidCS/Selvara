@@ -2,6 +2,7 @@
  * state: the server calls them to enforce, the demonstration's services call them to explain (disabled buttons) and to refuse. One rule, two
  * callers, no drift. The caller decides who the person is: the server by user id, the demonstration by name. Messages are the ones people see.
  * Contract: docs/security/SOD_MATRIX.md; inventory: docs/architecture/inventory/. */
+import type { OwnerAccept } from "./governance";
 
 /** "Not permitted: <what> requires admin or owner." when `role` (a base role) is not one of `bases`. */
 export const roleBlock = (role: string, what: string, ...bases: string[]): string | null =>
@@ -664,9 +665,9 @@ export const RISK_APPETITE_SCORE = 11;
  *  residual score that can be accepted without Board approval. */
 export const RISK_APPETITE_LABEL = "Risk appetite (watch level)";
 export const RISK_BOARD_LABEL = `Board approval needed above ${RISK_BOARD_THRESHOLD}`;
-/** The acceptance ladder's lowest rung, "Risk owner", is an authority LEVEL, not the risk's own owner, who never accepts their own risk
- *  (riskAcceptSodBlock; owner decision 2026-12-06). Display text for a ladder title; the stored title is unchanged. */
-export const RISK_OWNER_LEVEL = "Risk owner level (anyone with risk-owner authority except this risk's owner)";
+/** The acceptance ladder's lowest rung, "Risk owner", is an authority LEVEL, not the risk's own owner (owner decision 2026-12-06); whether that
+ *  person may accept is the company's setting (riskOwnerPath). Display text for a ladder title; the stored title is unchanged. */
+export const RISK_OWNER_LEVEL = "Risk owner level (an authority level, not this risk's own owner)";
 export const riskAuthorityText = (title: string): string => (title === "Risk owner" ? RISK_OWNER_LEVEL : title);
 export const RISK_CATEGORIES = ["Technology", "People", "Third party", "AI", "Operational", "Compliance", "AML"] as const;
 export const RISK_TREATMENTS = ["Mitigate", "Transfer", "Accept", "Avoid"] as const;
@@ -723,8 +724,16 @@ export function riskAcceptRoleBlock(role: string, residual: number): string | nu
 /** Phase 4d (review item 8): the refusals of the acceptance settings (lib/governance.ts). */
 export const RISK_ACCEPT_NOT_APPROVED = "Acceptance needs an Approved review: submit the risk's assessment and have it approved first.";
 export const RISK_ANALYST_ACCEPT_BLOCK = "Not permitted: a Risk Analyst (second line) challenges and concurs, and does not record acceptances (Team & Rules › Governance).";
-/** The two acceptance settings a company chooses (risk.acceptNeedsApproved, risk.analystMayAccept), sent with the risk data for the form. */
-export type RiskAcceptRules = { needsApproved: boolean; analystMay: boolean };
+/** The acceptance settings a company chooses (risk.acceptNeedsApproved, risk.analystMayAccept, risk.ownerMayAccept and, in months,
+ *  risk.maxAcceptanceMonths), sent with the risk data for the form. */
+export type RiskAcceptRules = { needsApproved: boolean; analystMay: boolean; ownerMay: OwnerAccept; months: number };
+/** Governance (0035): how a risk's own owner may record its acceptance, or null: alone (never as its editor or submitter: reviewer is not the
+ *  contributor) or with a second-line concurrence (the concurring person is the independent one); never above 15, which is the Board's. */
+export const riskOwnerPath = (mode: OwnerAccept, p: { isOwner: boolean; contributed: boolean; residual: number }): "alone" | "concurrence" | null =>
+  p.isOwner && p.residual <= RISK_BOARD_THRESHOLD && (mode === "concurrence" || (mode === "alone" && !p.contributed)) ? mode : null;
+/** Who may accept a risk (residual 15 or less) under the company's setting, for the pages that state it. */
+export const riskWhoAcceptsText = (mode: OwnerAccept): string => (mode === "never" ? "Whoever owns, last edited or submitted a risk cannot accept it."
+  : `Whoever last edited or submitted a risk cannot accept it. Its owner can, ${mode === "alone" ? "if they did neither" : "and a Company Admin or Risk Analyst who did not work on it must then concur"}.`);
 /** Which decision a recorded acceptance waits for, from the pending acceptance itself. */
 export type RiskAwaits = "board" | "committee" | "second" | "concurrence";
 export const riskAwaits = (p: { second?: string; ownerAccepted?: string }): RiskAwaits => (p.second ? (p.second === "committee" ? "committee" : "second") : p.ownerAccepted === "concurrence" ? "concurrence" : "board");
