@@ -125,6 +125,8 @@ describe("a Risk Committee member decides the committee's acceptances from My Wo
     expect(body(await accept(p.jordan, id, { board: board() }))).toMatchObject({ pending: true });
     expect((await decide(p.priya, id, "board-evidence")).status).toBe(200);
     expect(await riskOf(p.casey, id)).toMatchObject({ status: "Accepted" });
+    const done = `Priya Nair verified the Board evidence BRD-2027-01 for risk ${id}. The risk is accepted.`; // the person who recorded it hears the outcome, once; the decider does not
+    expect([p.jordan, p.priya].map((u) => store.notices.filter((n) => n.userId === u.id && n.text === done).map((n) => n.link))).toEqual([[`/ws/risk/${id}`], []]);
   });
   it("never without the duty in force: no duty, a duty the plan does not allow with another, a suspended member; never the owner", async () => {
     const p = await team(); regulated();
