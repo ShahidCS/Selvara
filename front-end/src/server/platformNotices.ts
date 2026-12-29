@@ -3,7 +3,8 @@
      has no second admin): every active super admin except its requester, in the app and by email, and again when half and 90 percent of its
      time has passed (scheduler.ts job 33). A request with a named approver goes to that person only;
    - its outcome (approved, rejected or ran out): the platform person who asked, in the app, never for a request they withdrew;
-   - a company's request for another plan: the super admins; its answer: the company's Company Admins and Billing admins.
+   - a company's request for another plan: the super admins; its answer: the company's Company Admins and Billing admins;
+   - an approved change of a company's plan tier or locks: its Company Admins.
    A company is named by its code and name only: never its records, and never the person or the address a company's request is about. One
    company's or one colleague's requests cost a super admin at most three emails an hour, and one company's at most ten notices: each address
    has one allowance of emails (mail.ts), and every request stays in its list. Each is sent once (`tellOnce`: marked before it is sent, so two requests or two runs at once, or a run that was cut short, never send it twice).
@@ -16,6 +17,7 @@ import { type AssistRequest, type NewPlatformApproval } from "./platform";
 import { sendWithin, Turns } from "./runTime";
 import type { AuditRow, Deps } from "./types";
 import { noticeLink } from "./ws/store";
+import { governanceDiff, TIER_LABEL, type PlatformGovernance } from "@/lib/governance";
 import { RECOVERY_ADMIN } from "@/lib/passwordRecovery";
 import { EXPORT_KIND } from "./adminlog";
 
@@ -110,4 +112,17 @@ export const tellPlanAnswer = (d: Deps, x: { id: string; tenantId: string; plan:
   await tellPeople(d, people, { tenantId: x.tenantId, link: "/ws/billingws", actor: "Platform", ip,
     text: `${x.accepted ? `Selvara accepted the change to the ${plan} plan. It applies from the next billing period (${x.from}).` : `Selvara declined the change to the ${plan} plan. Your plan stays as it is.`} Reason: ${x.reason.slice(0, 200)}`,
     mail: { t: "plan-answered", company, plan, accepted: x.accepted, link: `${d.site.origin}/ws/billingws` } });
+});
+
+/* ---------- a company's plan tier and locks ---------- */
+/** Its active Company Admins, once the change has applied: the old and the new tier and how many settings are locked, never who asked or why. A
+ *  suspended company's admins read the notice when it is active again; no email goes to them. */
+export const tellGovernance = (d: Deps, x: { id: string; tenantId: string; company: string; active: boolean; from: PlatformGovernance; to: PlatformGovernance }, ip: string) => quiet("governance", async () => {
+  const g = governanceDiff(x.from, x.to); const tier = g.from !== g.to; if (!tier && !g.released.length && !g.locks.some((l) => l.isNew)) return;
+  if (!(await tellOnce(d, `${x.id}:governance`))) return;
+  const n = g.locks.length; const company = x.company.slice(0, 80);
+  const what = tier ? `Selvara changed the plan tier of ${company} from ${TIER_LABEL[g.from]} to ${TIER_LABEL[g.to]}${n ? `, and locks ${n} setting${n === 1 ? "" : "s"}` : ""}.` : `Selvara changed which settings it locks for ${company}: ${n || "none"} locked now.`;
+  const admins = (await d.dir.members(x.tenantId, "", "Active")).filter((m) => m.role === "admin").map((m) => m.userId);
+  await tellPeople(d, admins, { tenantId: x.tenantId, link: "/ws/team/governance", actor: "Platform", ip, text: `${what} Read what applies now in Team & Rules, Governance.`,
+    ...(x.active ? { mail: { t: "governance-changed", company, tier, what, link: `${d.site.origin}/ws/team/governance` } as const } : {}) });
 });

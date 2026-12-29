@@ -227,11 +227,13 @@ The requests of one source (a company, or one colleague) cost each Platform Supe
 | A Team request, or one Selvara decided, approved or rejected | The person who asked, with who decided and the reason. An approved invitation is emailed at once; when the email cannot go, they read what to do | In the app | |
 | A Team request that ran out (job 21, or when Team & Rules is read) | The person who asked, when it ran out in the last 7 days | In the app | |
 | A company's plan change | Asked: every active Platform Super Admin. Answered: the company's active Company Admins and Billing admins; the reason is read in the app | In the app and by email | |
+| Selvara changes a company's plan tier or locks a setting (section 24), approved | The company's active Company Admins: the old and the new tier, how many settings are locked, never why or who | In the app and by email | |
 | A request to join a company | The company's active Company Admins, once per person in a week; it is a task in their My Work until one of them decided it. The person who asks always gets the same answer | In the app | |
 | A new Company Owner, also by succession | The new owner; every other active Company Admin | The new owner in the app and by email, the others in the app | |
 | A company closure approved or cancelled | The Company Owner and every active Company Admin: the date, never why. Each sending is in the platform log (`platform.company.closure_notice`), with the emails that could not go. While there is nobody to tell the log says so once, the notice does not count as sent, and it goes out as soon as there is somebody | By email and in the app | At least 7 days and at least 1 day before the deletion (job 31) |
 | An approved account erasure whose 14 days have passed | Every active Platform Super Admin: a count and a date | In the app and by email | On the day and weekly until it is completed or cancelled (job 30, `privacy.erasure.reminded`) |
 | A reply on a Help centre question | The support inbox, and the staff member who answered last: of three replies an hour on one question at most, never the text | Inbox by email, staff member in the app | |
+| Support answers, closes or reopens a Help centre question | The person who asked, while an active member of the company they asked in. The notice shows in that company only and opens the question; it never holds the answer | In the app and by email | |
 
 Enforced in `src/server/platformNotices.ts`, `teamOutcome.ts`, `expiry.ts`, `adminsLeft.ts`, `closureNotices.ts` and `helpdesk.ts`; what follows a role, duty or membership change runs in one place, `src/server/ws/afterLoss.ts`.
 

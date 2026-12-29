@@ -164,7 +164,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 - A request is refused when no second active super admin exists. Platform staff can never be a company admin (checked on request and in the database).
 - Support sessions are not elevations for changes: read-only, customer-granted, logged in the customer's own log; one live elevation or session per person.
 - Help inbox answers and status changes need no elevation and no second person (read-mostly support work).
-- Staff answer or close a help question only after reading the asker's last message: the request carries when the question last changed on their screen, and the server refuses it (409) when the asker has written since. The inbox always holds every open question, the longest waiting first; older answered and closed ones are loaded with Show older.
+- Staff answer, close or reopen a help question only after reading the asker's last message: the request carries when the question last changed on their screen, and the server refuses it (409) when the asker has written since. The inbox always holds every open question, the longest waiting first; older answered and closed ones are loaded with Show older.
 
 ## 7. Delete and retention
 
@@ -180,11 +180,12 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | A company with one admin asks Selvara for a people decision | every active Platform Super Admin: the company and the kind of decision, never the person or address; reminded at half and 90 percent of its time; one company costs each at most three emails and ten notices an hour, and every request stays in the list; the requester reads the outcome | in-app and email (the outcome in-app only) |
 | Email first admin pressed | the invited first admin (one-time link) | email |
 | Company suspended or reactivated | nobody directly; the company's own audit log records tenant.suspended / tenant.reactivated | none |
+| A change of a company's plan tier or locked settings approved | the company's active Company Admins, in that company: the old and the new tier and how many settings are locked, never who asked or why | in-app and email (no email while the company is suspended) |
 | A company closure approved or cancelled, and at least 7 days and 1 day before the deletion (job 31) | the Company Owner and every active Company Admin (the date, never why). While the company has neither, nobody is told, the platform log says so, and the notice goes out as soon as there is one | email and in-app |
 | Support session started, viewed, ended | the company (entries in its own audit log, listed in Team & Rules, Support access; an end by a revoke or by its time is recorded with that cause, by System) | in-app (audit log) |
 | Help question asked | the support inbox address, when SUPPORT_INBOX_EMAIL is set (reference, subject, link only) | email |
 | The asker of a help question replies | the support inbox address, when SUPPORT_INBOX_EMAIL is set (reference, subject, link only), and the staff member who answered last, while they are platform staff; of three replies an hour on one question at most | email and in-app |
-| Help question answered | the asker | in-app and email |
+| Help question answered, closed or reopened | the asker, while an active member of the company they asked in; the notice shows in that company only and opens the question | in-app and email |
 
 ## 9. Audit log events
 

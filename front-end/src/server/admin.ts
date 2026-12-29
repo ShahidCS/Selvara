@@ -31,7 +31,7 @@ import { EXPECTED_HEAD_FORMAT, anchorText, chainText, parseExpectedHead } from "
 import { ISO_DAY, REFUSAL_TEXT, checkpointLineText } from "@/lib/auditCheckpoint";
 import { checkpointSetup, listCheckpoints, readCheckpoint, verifyHere } from "./checkpoint";
 import { endLostElevation, recordRanOut, sweepPlatform } from "./expiry";
-import { requestDecision, tellOutcome } from "./platformNotices";
+import { requestDecision, tellGovernance, tellOutcome } from "./platformNotices";
 import { teamDecided } from "./teamOutcome";
 import { adminsChanged } from "./adminsLeft";
 import { randomBytes } from "node:crypto";
@@ -267,13 +267,18 @@ export function adminRoutes(h: AdminHelpers): Record<string, H> {
     const kept = row ? decisionReasonBlock(row.payload, why) ?? (row.kind === ERASE_KIND ? await erasureReasonBlock(d, String(row.payload.userId), why) : null) : null; if (kept) return err(400, kept); // the contact who confirmed a reset is in no log and no notice
     // what the change checks in the directory and the platform is read before the decision's transaction (connGuard.ts)
     const checked = decision === "approve" && row ? await group8Check(d, row, c.p.id) : { id: "", block: null };
+    // what a tier or lock change replaces, read before it applies: the company's admins are told the old and the new
+    const gov = decision === "approve" && row?.kind === GOVERNANCE_KIND && typeof row.payload.companyId === "string" ? { tenantId: row.payload.companyId, from: await d.plat.companyGovernance(c.p.id, row.payload.companyId) } : null;
     let after: (() => Promise<string | void>) | undefined; let warning: string | void; // set again if the decision is retried; run only once it has committed
     const out = await d.plat.decideApproval(actor, id, decision === "approve", why, d.now(), log(d, r, c), async (q, a, by) => { after = await applyGroup8(d, q, a, by, { id: c.p.id, name: c.p.person, ip: r.ip }, checked); });
     if (row && out.ok) await tellOutcome(d, row, decision === "approve" ? "approved" : "rejected", { by: c.p.person, reason: why });
     else if (row?.status === "Pending" && row.expiresAt <= d.now()) await tellOutcome(d, row, "expired"); // it ran out before this decision
     if (out.ok && after) warning = await after().catch(() => undefined); // never fails the committed decision (sendMail logs its own failures)
     // gap G4: a tier or lock change during an engagement's covered period is flagged to its auditors
-    if (out.ok && decision === "approve" && row?.kind === GOVERNANCE_KIND && typeof row.payload.companyId === "string") await flagGovernanceChange(d, row.payload.companyId, `Selvara changed the plan tier or locks: ${row.title}`).catch(() => undefined);
+    if (out.ok && gov && row) {
+      await flagGovernanceChange(d, gov.tenantId, `Selvara changed the plan tier or locks: ${row.title}`).catch(() => undefined);
+      const co = (await d.plat.companies(c.p.id, d.now())).find((x) => x.id === gov.tenantId); if (co) await tellGovernance(d, { id: row.id, ...gov, company: co.name, active: co.status === "Active", to: platformGovernanceOf(row.payload) }, r.ip);
+    }
     return out.ok && warning ? ok({ status: out.status, warning: `${warning}.` }) : outcome(out);
   });
 
