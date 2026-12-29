@@ -20,3 +20,10 @@ export function invoiceText(i: InvoiceLike, company: string) {
     "Pay by bank transfer with the invoice number as the reference, or by card where your account offers it.",
   ].join("\n");
 }
+/** Why the plan that already comes with the next period cannot be asked for again. */
+export const PLAN_COMING = "You change to that plan from your next period already";
+/** A plan in the Change plan form: how it is marked, and why it cannot be asked for. The current plan can be kept while a change is pending. */
+export function planChoice(name: string, current: string, pending: string | null): { mark: string; why: string | undefined } {
+  if (name === pending) return { mark: "from your next period", why: PLAN_COMING };
+  return name !== current ? { mark: "", why: undefined } : pending ? { mark: "current; choose it to keep it", why: undefined } : { mark: "current", why: "That is already your plan" };
+}

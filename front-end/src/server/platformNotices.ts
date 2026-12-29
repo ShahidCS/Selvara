@@ -100,18 +100,20 @@ export async function remindWaiting(d: Deps, turns: Turns = new Turns()): Promis
 }
 
 /* ---------- plan requests ---------- */
-export const tellPlanRequested = (d: Deps, x: { id: string; company: string; plan: string }, by: { name: string; ip: string }) => quiet("plan request", async () => {
-  if (!(await tellOnce(d, `${x.id}:new`))) return; const what = `${x.company.slice(0, 80)} asks for the ${x.plan.slice(0, 40)} plan from its next billing period`;
+export const tellPlanRequested = (d: Deps, x: { id: string; company: string; plan: string; keep: boolean }, by: { name: string; ip: string }) => quiet("plan request", async () => {
+  if (!(await tellOnce(d, `${x.id}:new`))) return; const what = `${x.company.slice(0, 80)} ${x.keep ? `asks to keep the ${x.plan.slice(0, 40)} plan` : `asks for the ${x.plan.slice(0, 40)} plan from its next billing period`}`;
   await tellPeople(d, await d.plat.superAdmins(""), { text: `${what}. Accept or decline it in Billing, Plan requests.`, link: "/admin/billing/plans", actor: by.name, ip: by.ip,
     mail: { t: "platform-waiting", what, reminder: false, expires: "", link: `${d.site.origin}/admin/billing/plans` } });
 });
-export const tellPlanAnswer = (d: Deps, x: { id: string; tenantId: string; plan: string; accepted: boolean; reason: string; from: string }, ip: string) => quiet("plan answer", async () => {
+export const tellPlanAnswer = (d: Deps, x: { id: string; tenantId: string; plan: string; accepted: boolean; reason: string; from: string; keep: boolean; coming: string | null }, ip: string) => quiet("plan answer", async () => {
   if (!(await tellOnce(d, `${x.id}:answer`))) return;
   const people = (await d.dir.members(x.tenantId, "", "Active")).filter((m) => m.role === "admin" || m.role === "billing").map((m) => m.userId);
-  const company = (await d.dir.joinPolicy(x.tenantId)).company; const plan = x.plan.slice(0, 40);
+  const company = (await d.dir.joinPolicy(x.tenantId)).company; const plan = x.plan.slice(0, 40); const coming = x.coming?.slice(0, 40);
+  const answer = !x.keep ? (x.accepted ? `Selvara accepted the change to the ${plan} plan. It applies from the next billing period` : `Selvara declined the change to the ${plan} plan. Your plan stays as it is`)
+    : x.accepted ? `Selvara accepted that you keep the ${plan} plan${coming ? `. The change to ${coming} is cancelled` : ""}` : `Selvara declined keeping the ${plan} plan${coming ? `. The change to ${coming} still applies from the next billing period` : ""}`;
   await tellPeople(d, people, { tenantId: x.tenantId, link: "/ws/billingws", actor: "Platform", ip,
-    text: `${x.accepted ? `Selvara accepted the change to the ${plan} plan. It applies from the next billing period (${x.from}).` : `Selvara declined the change to the ${plan} plan. Your plan stays as it is.`} Reason: ${x.reason.slice(0, 200)}`,
-    mail: { t: "plan-answered", company, plan, accepted: x.accepted, link: `${d.site.origin}/ws/billingws` } });
+    text: `${answer}${x.accepted && !x.keep ? ` (${x.from})` : ""}. Reason: ${x.reason.slice(0, 200)}`,
+    mail: { t: "plan-answered", company, answer: `${answer}.`, accepted: x.accepted, link: `${d.site.origin}/ws/billingws` } });
 });
 
 /* ---------- a company's plan tier and locks ---------- */

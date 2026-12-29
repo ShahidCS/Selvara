@@ -76,7 +76,7 @@ export type Template =
      nor the person or the address the request is about. */
   | { t: "platform-waiting"; what: string; reminder: boolean; expires: string; link: string }
   /* A company's request for another plan was answered. Never the reason (it is on the page). */
-  | { t: "plan-answered"; company: string; plan: string; accepted: boolean; link: string }
+  | { t: "plan-answered"; company: string; answer: string; accepted: boolean; link: string }
   /* Selvara changed a company's plan tier or the settings it locks, to its admins. Never who asked or why. */
   | { t: "governance-changed"; company: string; tier: boolean; what: string; link: string }
   /* The Company Owner role passed to this person. */
@@ -146,7 +146,7 @@ function render(m: Template): { subject: string; lines: string[]; link: string; 
           ...(left ? [`The scheduled run of ${clip(m.run, 30)} ${cut}. The next scheduled run starts with ${left === 1 ? "it" : "them"}.`] : [])], link: m.link, button: "Open Platform Security" }; }
     case "elevation-started": return { subject: `Selvara: ${clip(m.person, 80)} elevated (ticket ${clip(m.ticket, 20)})`, lines: [`${clip(m.person, 80)} started a platform elevation until ${clip(m.until, 30)}, for ticket ${clip(m.ticket, 20)}.`, `Reason: ${clip(m.reason, 300)}`, "If you did not expect this, check the platform audit log and end it with the person, or raise a security incident."], link: m.link, button: "Open the platform audit log" };
     case "platform-waiting": return { subject: `Selvara: ${m.reminder ? "reminder, " : ""}a decision is waiting for a platform super admin`, lines: [`${clip(m.what, 240)}.`, m.expires ? `It expires ${clip(m.expires, 30)}. Elevate in the Admin Console to decide it.` : "Elevate in the Admin Console to decide it."], link: m.link, button: "Open the request" };
-    case "plan-answered": return { subject: `${clip(m.company, 80)}: your plan request was ${m.accepted ? "accepted" : "declined"}`, lines: [m.accepted ? `Selvara accepted the change to the ${clip(m.plan, 40)} plan. It applies from the next billing period.` : `Selvara declined the change to the ${clip(m.plan, 40)} plan. Your plan stays as it is.`, "The reason is under Billing & Invoices."], link: m.link, button: "Open Billing & Invoices" };
+    case "plan-answered": return { subject: `${clip(m.company, 80)}: your plan request was ${m.accepted ? "accepted" : "declined"}`, lines: [clip(m.answer, 300), "The reason is under Billing & Invoices."], link: m.link, button: "Open Billing & Invoices" };
     case "governance-changed": return { subject: `${clip(m.company, 80)}: Selvara changed your ${m.tier ? "plan tier" : "locked settings"}`, lines: [clip(m.what, 300), "Stricter rules can apply at once. Read what applies now in Team & Rules, Governance. If you did not expect this, contact Selvara support."], link: m.link, button: "Open Governance" };
     case "company-owner": return { subject: `You are now Company Owner of ${clip(m.company, 80)}`, lines: [`The Company Owner role of ${clip(m.company, 80)} on Selvara passed to you. You keep your admin role.`, "Open Team & Rules to see what the role adds and to appoint a deputy. If you did not expect this, ask another company admin."], link: m.link, button: "Open Team & Rules" };
     case "company-closing": return m.stage === "cancelled"
@@ -192,7 +192,7 @@ function render(m: Template): { subject: string; lines: string[]; link: string; 
         : { subject: `Your ${company} Trust Center access ended`, lines: [`Your access to ${company}'s documents under NDA ended on ${until}.`, m.link ? "You can ask for the documents again on the Trust Center." : "If you still need the documents, ask your contact at the company."], link: m.link, button: "Open the Trust Center" };
       return { subject: `Your ${company} questionnaire link stops working ${until}`, lines: [`The link to ${company}'s security questionnaire stops working on ${until}.`, "Use the link in the email you received to finish and submit it before then, or ask your contact at the company for a new link."], link: "", button: "" };
     }
-    case "invoice": return { subject: `Selvara invoice ${m.id}${m.resent ? " (copy)" : ""}`, lines: [`Invoice ${m.id} for ${m.amount} is due on ${m.due}.`, "Your company admins can see it and pay it in Selvara, under Billing & Invoices."], link: m.link, button: "Open Billing & Invoices" };
+    case "invoice": return { subject: `Selvara invoice ${m.id}${m.resent ? " (copy)" : ""}`, lines: [`Invoice ${m.id} for ${m.amount} is due on ${m.due}.`, "Your Company Admins and Billing admins can see it and pay it in Selvara, under Billing & Invoices."], link: m.link, button: "Open Billing & Invoices" };
   }
 }
 export function compose(to: string, m: Template): MailMessage {

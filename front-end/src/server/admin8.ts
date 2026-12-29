@@ -443,11 +443,12 @@ export function admin8Routes(h: Admin8Helpers): Record<string, H> {
       const rq = await t.get<{ plan: string; at: number; status?: string; byName?: string }>("billing-plan-request", s(r.path[3], 60)); if (!rq) return err(404, "Request not found.");
       if (await t.get("billing-plan-answer", rq.id)) return err(409, "This request has already been decided.");
       const acc = rq.tenantId ? await t.get<Account>("billing-account", rq.tenantId) : null; if (!acc) return err(409, "This company has no billing account yet.");
-      if (accept) { if (!(await priceList(t)).data.plans[rq.data.plan]) return err(400, "That plan is no longer on the price list."); acc.data.pendingPlan = { plan: rq.data.plan, requestedBy: rq.data.byName ?? "company admin", at: rq.data.at, source: rq.id }; acc.data.contactAt = contactSince(acc, t.now); await t.update("billing-account", acc.id, acc.data, acc.version); }
+      const keep = rq.data.plan === acc.data.plan; const coming = acc.data.pendingPlan?.plan ?? null; // keeping the plan in force cancels the change that is pending
+      if (accept) { if (!(await priceList(t)).data.plans[rq.data.plan]) return err(400, "That plan is no longer on the price list."); if (keep) delete acc.data.pendingPlan; else acc.data.pendingPlan = { plan: rq.data.plan, requestedBy: rq.data.byName ?? "company admin", at: rq.data.at, source: rq.id }; acc.data.contactAt = contactSince(acc, t.now); await t.update("billing-account", acc.id, acc.data, acc.version); }
       // the request row is the company's; the platform's answer is kept beside it
       await t.insert("billing-plan-answer", rq.id, rq.tenantId, { accepted: accept, by: c.p.person, at: t.now, reason: why });
-      await t.audit(accept ? "billing.plan_change.accepted" : "billing.plan_change.declined", `${acc.data.ref}: ${rq.data.plan} from the next period; ${why}`, "Billing", rq.tenantId);
-      told = { id: rq.id, tenantId: rq.tenantId!, plan: rq.data.plan, accepted: accept, reason: why, from: acc.data.nextPeriod };
+      await t.audit(accept ? "billing.plan_change.accepted" : "billing.plan_change.declined", `${acc.data.ref}: ${keep ? `keeps ${rq.data.plan}${coming ? `, the change to ${coming} ${accept ? "is cancelled" : "stays"}` : ""}` : `${rq.data.plan} from the next period`}; ${why}`, "Billing", rq.tenantId);
+      told = { id: rq.id, tenantId: rq.tenantId!, plan: rq.data.plan, accepted: accept, reason: why, from: acc.data.nextPeriod, keep, coming };
       return ok({ accepted: accept });
     });
     if (told) await tellPlanAnswer(d, told, r.ip);
