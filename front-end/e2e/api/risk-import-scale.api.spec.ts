@@ -15,7 +15,7 @@ test("the importer chooses one scale for the file and sees every converted score
   await choose(`${head}RK-70,Phishing of staff,4,5,2,3\n`);
   const check = page.getByRole("button", { name: "Check rows" }); const group = page.getByRole("group", { name: /Which scale do the scores in this file use/ });
   await expect(group).toBeVisible(); await expect(check).toBeDisabled(); // nothing is chosen for the person
-  await group.getByLabel("1 to 3", { exact: true }).check(); await expect(page.getByRole("alert").filter({ hasText: "3 scores are above the 1 to 3 scale" })).toContainText("4 in row 2"); await expect(check).toBeDisabled();
+  await group.getByLabel("1 to 3", { exact: true }).check(); await expect(page.getByRole("alert").filter({ hasText: "2 scores are above the 1 to 3 scale" })).toContainText("4 in row 2"); await expect(check).toBeDisabled();
   await group.getByLabel("1 to 5", { exact: true }).check(); await check.click();
   await expect(page.getByText("No score was converted (scale of the file: 1 to 5).")).toBeVisible();
   await expect(page.getByRole("row", { name: /RK-70/ })).toContainText("6 Medium"); // 2 x 3 as written
