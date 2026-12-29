@@ -6,6 +6,7 @@ import { CADENCE_DEFAULTS, CADENCE_MAX, CADENCE_MIN, CRITICAL_PEOPLE, VENDOR_TIE
 import { REASON_MIN } from "@/lib/rules";
 import { useData } from "@/lib/store";
 import * as svc from "@/services/vendorSettings";
+import { WhileClosing } from "@/components/kit/ClosingBanner";
 import { CompanyQuestions } from "./CompanyQuestions";
 
 /* Owner decisions of 2026-12-06, in Team & Rules (company admins): the reassessment cadence by vendor tier, and how many people a Critical
@@ -30,7 +31,7 @@ export function VendorRules({ manage }: { manage: boolean }) {
         { key: "def", header: "Default", width: 116, grow: false, value: (r) => r.def, render: (r) => `${r.def} months` },
         { key: "q", header: "Questionnaire", grow: true, value: (r) => presetText(r.tier), render: (r) => presetText(r.tier) },
       ]} />
-      {manage ? <div style={{ marginTop: 8 }}><IconAction icon="edit" label="Change cadence" sm onClick={() => L.openModal("Reassessment cadence", (close) => <EditCadence cur={cur.cadence} close={close} />)} /></div> : null}
+      {manage ? <WhileClosing><div style={{ marginTop: 8 }}><IconAction icon="edit" label="Change cadence" sm onClick={() => L.openModal("Reassessment cadence", (close) => <EditCadence cur={cur.cadence} close={close} />)} /></div></WhileClosing> : null}
 
       <div className="sectitle" style={{ marginTop: 20 }}>Critical vendor onboarding</div>
       <p className="field help" style={{ margin: "0 0 12px" }}>How many people a Critical vendor&apos;s onboarding takes: the admin or owner who starts the approval, then other admins or owners, each a different person and never the person who requested or added the vendor. From {CRITICAL_PEOPLE.min} to {CRITICAL_PEOPLE.max}; the default is {CRITICAL_PEOPLE.default}. Raising it applies at once. Lowering it needs a second company admin&apos;s approval. A request already open keeps the number it started with.</p>
@@ -38,7 +39,7 @@ export function VendorRules({ manage }: { manage: boolean }) {
         <span className="strong">{cur.criticalPeople} people</span><span className="field help" style={{ margin: 0 }}>({peopleText(cur.criticalPeople)})</span>
         {cur.criticalPeople < CRITICAL_PEOPLE.default ? <Chip cls="warn" icon="alert">Below the default</Chip> : <Chip cls="ok" icon="check">Default or stricter</Chip>}
         {lowering ? <Chip cls="warn" icon="clock">Lowering waits for approval</Chip> : null}
-        {manage ? <button type="button" className="btn btn-secondary sm" onClick={() => L.openModal("Critical vendor onboarding", (close) => <EditPeople cur={cur.criticalPeople} close={close} />)}><Icon name="edit" />Change</button> : null}
+        {manage ? <WhileClosing><button type="button" className="btn btn-secondary sm" onClick={() => L.openModal("Critical vendor onboarding", (close) => <EditPeople cur={cur.criticalPeople} close={close} />)}><Icon name="edit" />Change</button></WhileClosing> : null}
       </div>
 
       <div className="sectitle" style={{ marginTop: 20 }}>Requests for a second company admin</div>
@@ -48,13 +49,13 @@ export function VendorRules({ manage }: { manage: boolean }) {
             <li key={r.id} className="card" style={{ boxShadow: "none", padding: 10, display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
               <span style={{ flex: "1 1 260px" }}><strong>{r.title}</strong><span className="field help" style={{ display: "block", margin: 0 }}>Requested by {r.requestedBy} on {utcMin(r.createdAt)}</span></span>
               {r.status === "Pending" ? <Chip cls="warn" icon="clock">Pending</Chip> : <StatusChip s={r.status} />}
-              {r.status === "Pending" && manage ? (r.mine
+              {r.status === "Pending" && manage ? <WhileClosing>{r.mine
                 ? <button type="button" className="btn btn-ghost sm" aria-label={`Withdraw: ${r.title}`} onClick={async () => { try { await svc.decideVendorRulesRequest(r.id, "withdraw"); L.toast("Request withdrawn"); } catch (e) { L.toast(apiMessage(e, "Could not withdraw the request"), false); } }}><Icon name="x" />Withdraw</button>
                 : r.block ? <span className="field help" style={{ margin: 0 }}>{r.block}</span>
                 : <span className="btngrp">
                     <button type="button" className="btn btn-secondary sm" aria-label={`Approve: ${r.title}`} onClick={() => L.openModal("Approve request", (close) => <Decide r={r} decision="approve" close={close} />)}><Icon name="check" />Approve</button>
                     <button type="button" className="btn btn-ghost sm" aria-label={`Reject: ${r.title}`} onClick={() => L.openModal("Reject request", (close) => <Decide r={r} decision="reject" close={close} />)}><Icon name="x" />Reject</button>
-                  </span>) : null}
+                  </span>}</WhileClosing> : null}
             </li>
           ))}
         </ul>

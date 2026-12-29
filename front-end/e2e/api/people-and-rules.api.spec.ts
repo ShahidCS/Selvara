@@ -50,6 +50,7 @@ test("while the company is closing, Team & Rules offers reading, exporting and a
   test.setTimeout(240_000);
   const api = new ApiServer(baseURL!); const jordan = await api.member("jordan@northwind.example", "admin", "Jordan Avery"); await api.member("casey@northwind.example", "admin", "Casey Morgan");
   await api.call("POST", "team/invitations", { email: "new@northwind.example", role: "employee" }, jordan.cookie);
+  await api.d.ws!.tx({ id: "", name: "System", role: "system", tenantId: api.company, ip: "system" }, Date.now(), async (t) => { for (let i = 1; i <= 12; i++) await t.insert("vendor-question", `CQ-${i}`, { id: `CQ-${i}`, text: `Synthetic question number ${i}?`, evidence: "", status: "Active", addedBy: "Jordan Avery", addedAt: Date.now() }); });
   const until = Date.now() + 20 * 86_400_000; api.d.plat!.closingAccess = async () => [{ tenantId: api.company, ref: "northwind", name: "Northwind Payments", role: "admin", exportUntil: until }]; api.dir.companies.get(api.company)!.status = "Suspended";
   const s = await as(browser, api, jordan.cookie, "/ws/team/members"); const p = s.page;
   const transfer = p.getByRole("button", { name: "Transfer role" }); await expect(transfer).toBeDisabled({ timeout: 30_000 }); await expect(p.locator("fieldset[disabled]", { has: transfer })).toHaveAttribute("title", closingText(until));
@@ -57,7 +58,18 @@ test("while the company is closing, Team & Rules offers reading, exporting and a
   for (const [tab, name] of [["Invitations", "Invite"], ["Sign-in protection", "Save domains"], ["Governance", "Change: Longest acceptance"], ["Duties", "Add a duty: Casey Morgan"], ["Support access", "Give support access"]] as const) {
     await p.getByRole("tab", { name: tab, exact: true }).click(); await expect(p.getByRole("button", { name, exact: tab === "Invitations" }).first(), tab).toBeDisabled({ timeout: 30_000 });
   }
+  // Vendor rules: its tables are read as before (every page of the questions), and only the changes are off
+  await p.getByRole("tab", { name: "Vendor rules" }).click(); const cadence = p.getByRole("button", { name: "Change cadence" }); await expect(cadence).toBeDisabled({ timeout: 30_000 }); await expect(p.getByTestId("critical-people").getByRole("button", { name: "Change" })).toBeDisabled();
+  await expect(p.getByRole("button", { name: "Add question" })).toBeDisabled(); const questions = p.getByTestId("company-questions"); await questions.getByRole("button", { name: "Next page" }).click(); await expect(questions.getByText("CQ-12", { exact: true })).toBeVisible();
   await p.getByRole("tab", { name: "Retention" }).click(); await p.getByRole("button", { name: /More actions for/ }).first().click({ timeout: 30_000 });
   await p.getByRole("menuitem", { name: /Place legal hold/ }).click(); await expect(p.getByRole("dialog", { name: "Place legal hold" })).toBeVisible();
   expect(s.errors).toEqual([]); await s.close();
+});
+
+test("a request sent to Selvara that the company can now decide says so to the person who asked, beside Withdraw", async ({ browser, baseURL }) => {
+  test.setTimeout(240_000);
+  const api = new ApiServer(baseURL!); const jordan = await api.member("jordan@northwind.example", "admin", "Jordan Avery"); const casey = await api.member("casey@northwind.example", "admin", "Casey Morgan");
+  expect((await api.call("POST", "team/owner-transfer", { userId: casey.id, reason: "Handing over before a long leave" }, jordan.cookie)).status).toBe(202); const sam = await api.member("sam@northwind.example", "admin", "Sam Reed");
+  const s = await as(browser, api, jordan.cookie, "/ws/team/requests"); await expect(s.page.getByText("Withdraw this request and ask again: your company can now decide it.")).toBeVisible({ timeout: 30_000 }); await expect(s.page.getByRole("button", { name: /^Withdraw: / })).toBeEnabled(); await accessible(s.page); expect(s.errors).toEqual([]); await s.close();
+  const o = await as(browser, api, sam.cookie, "/ws/team/requests"); await expect(o.page.getByText("Your company can now decide this. Ask Jordan Avery to withdraw it and ask again.")).toBeVisible({ timeout: 30_000 }); expect(o.errors).toEqual([]); await o.close();
 });

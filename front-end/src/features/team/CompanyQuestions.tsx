@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Chip, DataTable, Icon, Skeleton, IconAction } from "@/components/ui";
 import { LayerFoot, useLayer } from "@/hooks/useLayer";
 import { apiMessage, utcMin } from "@/components/kit/serverRequests";
+import { useClosingWhy } from "@/components/kit/ClosingBanner";
 import { questionInput, type CustomQuestion } from "@/lib/vendorQuestions";
 import { useData } from "@/lib/store";
 import * as svc from "@/services/vendorQuestions";
@@ -11,7 +12,7 @@ import * as svc from "@/services/vendorQuestions";
    sent keep the questions they were sent with. Without the add-on the list is kept and nothing can change (the Selvara team turns it on).
    The server decides every change (server/ws/vendorQuestions.ts); the demonstration applies the same rules (services/vendorQuestions.ts). */
 export function CompanyQuestions() {
-  const v = useData(); const L = useLayer();
+  const v = useData(); const L = useLayer(); const closing = useClosingWhy();
   const [cur, setCur] = useState<svc.VendorQuestionsView | null>(null); const [err, setErr] = useState("");
   useEffect(() => { let on = true; svc.getVendorQuestions().then((x) => { if (on) { setCur(x); setErr(""); } }, (e) => { if (on) setErr(apiMessage(e, "Could not load the company's questions")); }); return () => { on = false; }; }, [v]);
   if (err) return <p className="errmsg errmsg-inherit" role="alert"><Icon name="alert" /><span>{err}</span></p>;
@@ -41,11 +42,11 @@ export function CompanyQuestions() {
           { key: "changedOn", header: "Changed on", nowrap: true, value: (q) => q.retiredAt ?? q.changedAt ?? q.addedAt, render: (q) => <span className="num">{utcMin(q.retiredAt ?? q.changedAt ?? q.addedAt)}</span> },
         ]}
         rowActions={(q) => [
-          { label: "Edit", run: () => L.openModal("Edit question", (close) => <QuestionForm q={q} limits={cur.limits} close={close} />), whyNot: off ?? (q.status !== "Active" ? "A retired question cannot be edited." : null) },
-          { label: "Retire", run: retire, whyNot: off ?? (q.status !== "Active" ? "Already retired." : null) },
+          { label: "Edit", run: () => L.openModal("Edit question", (close) => <QuestionForm q={q} limits={cur.limits} close={close} />), whyNot: closing ?? off ?? (q.status !== "Active" ? "A retired question cannot be edited." : null) },
+          { label: "Retire", run: retire, whyNot: closing ?? off ?? (q.status !== "Active" ? "Already retired." : null) },
         ]} />
       <div style={{ marginTop: 8, display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
-        <IconAction icon="plus" label="Add question" sm disabled={!!off || full} title={off ?? (full ? `At most ${cur.limits.active} active questions. Retire one first.` : undefined)} onClick={() => L.openModal("Add question", (close) => <QuestionForm limits={cur.limits} close={close} />)} />
+        <IconAction icon="plus" label="Add question" sm disabled={!!closing || !!off || full} title={closing ?? off ?? (full ? `At most ${cur.limits.active} active questions. Retire one first.` : undefined)} onClick={() => L.openModal("Add question", (close) => <QuestionForm limits={cur.limits} close={close} />)} />
         <span className="field help" style={{ margin: 0 }}>{active} of {cur.limits.active} active</span>
       </div>
     </div>
