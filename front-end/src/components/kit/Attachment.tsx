@@ -16,16 +16,24 @@ import { AttachmentViewer, DEMO_NO_BYTES } from "./AttachmentViewer";
 export interface AttachmentRef {
   /** The file's own name (shown, and used for the download). */
   name: string;
+  /** The file's type as an extension ("pdf"), when `name` is a title that does not carry it. */
+  type?: string;
   /** The server path of the file without the answer kind (services/files.ts memberFile, publicTrustFile, vendorPortalFile); absent in the
    *  demonstration. */
   base?: string;
   /** What the server says this person may do with the file (a hint; the server decides). Absent: both, as far as the browser knows. */
   can?: FileCan;
+  /** The session that opens the file has ended (the public Trust Center): called instead of showing the refusal. */
+  onEnded?: () => void;
   /** Demonstration only: the bytes of a file chosen in this browser tab (never uploaded anywhere). */
   local?: Blob | null;
   /** Demonstration only: records a view or download of `local` bytes in the demonstration's audit log (the server audits its own). */
   onLocal?: (as: "view" | "download") => void;
 }
+/** The name a file is opened and saved under: its own, or its title with the type it has. */
+export const fileName = (f: Pick<AttachmentRef, "name" | "type">) => (f.type && extOfName(f.name) !== f.type ? `${f.name}.${f.type}` : f.name);
+/** The server answered that the person's session has ended. */
+export const sessionEnded = (e: unknown) => e instanceof ApiError && e.status === 401;
 const failText = (e: unknown) => (e instanceof ApiError && e.status > 0 && e.status < 500 ? e.message : "The file could not be downloaded. Check your connection and try again.");
 
 /** View and Download for one file, wired to the viewer and the download; `label` names the file in the buttons' accessible names. */
@@ -34,12 +42,15 @@ export function useAttachment(file: AttachmentRef) {
   const canView = file.can?.view !== false; const canDownload = file.can?.download !== false && !!(file.base || file.local);
   const download = async () => {
     try {
-      if (file.local) { saveBlob(file.local, file.name); file.onLocal?.("download"); }
-      else if (file.base) { await downloadFile(file.base, file.name); L.toast(`${file.name} downloaded`, "ok"); }
+      if (file.local) { saveBlob(file.local, fileName(file)); file.onLocal?.("download"); }
+      else if (file.base) { await downloadFile(file.base, fileName(file)); L.toast(`${file.name} downloaded`, "ok"); }
       else L.toast(DEMO_NO_BYTES, "info");
-    } catch (e) { L.toast(failText(e), "bad"); }
+    } catch (e) { if (file.onEnded && sessionEnded(e)) file.onEnded(); else L.toast(failText(e), "bad"); }
   };
-  const view = () => L.openModal(file.name, () => <AttachmentViewer file={file} download={canDownload ? download : undefined} />, undefined, { wide: true });
+  const view = () => {
+    const shown = file.onEnded ? { ...file, onEnded: () => { L.closeLayer(); file.onEnded!(); } } : file;
+    L.openModal(file.name, () => <AttachmentViewer file={shown} download={canDownload ? download : undefined} />, undefined, { wide: true });
+  };
   return { canView, canDownload, view, download };
 }
 

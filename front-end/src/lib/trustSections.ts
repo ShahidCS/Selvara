@@ -23,12 +23,25 @@ export const sectionLabel = (k: TrustSection) => TRUST_SECTIONS.find((x) => x.ke
 /** What a request that names no document asks for, and how documents under NDA are shown before they are granted. */
 export const NDA_DOCS = "Documents under NDA";
 export const isNdaDoc = (access: string) => access !== "Public";
+/** Whether a person's request for documents under NDA waits for a decision (one at a time; a holder may ask again to keep their access). */
+export const ndaAsked = (requests: { resource: string; status: string }[]) => requests.some((r) => r.resource === NDA_DOCS && r.status === "Pending");
 export const ndaCountText = (n: number) => `${n} document${n === 1 ? "" : "s"} under NDA`;
 /** The documents a person may see by name: public ones, and those under NDA granted to them (`granted` holds their references). */
 export function visibleDocs<T extends { access: string }>(docs: T[], granted: (d: T) => boolean): { listed: T[]; ndaHidden: number } {
   const listed = docs.filter((d) => !isNdaDoc(d.access) || granted(d));
   return { listed, ndaHidden: docs.length - listed.length };
 }
+
+/* ---------- making a document public ---------- */
+/** Shown when a document without a file is asked to be made public (or its publication is approved): the file comes first. */
+export const NEEDS_FILE = "Attach the document's file first, then ask to make it public.";
+export const publishBlock = (hasFile: boolean): string | null => (hasFile ? null : NEEDS_FILE);
+
+/* ---------- a question without a published answer ---------- */
+/** What the person who asked is told: nobody replies here, and what to do instead (`documents`: the page shows its Documents section;
+ *  `known`: they are signed in or confirmed their email address, so they may request documents). */
+export const noAnswerText = (o: { documents: boolean; known: boolean }) => `There is no published answer to this question, and nobody replies to questions here. ${
+  o.documents ? `${o.known ? "Request" : "Confirm your email address, then request"} the documents you need, or ask your contact at the company.` : "Ask your contact at the company."}`;
 
 /* ---------- who asks for documents under NDA (BP-038) ---------- */
 /** How the person asking stands to the company. */

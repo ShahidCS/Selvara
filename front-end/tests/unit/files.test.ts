@@ -232,7 +232,8 @@ describe("WS2: Trust Center documents for members", () => {
     const priya = await member("priya@acme.example", "employee", "Priya Nair");
     const data = async (c: C) => body<{ resources: { id: string; file?: { can?: unknown } }[]; requests: { id: string }[]; approvals: { id: string; kind: string; status: string }[] }>(await call("GET", "ws/data/trust", {}, c));
     const pdfDoc = onePagePdf();
-    const pub = body<{ id: string }>(await call("POST", "ws/trust/resources", { name: "ISO certificate", access: "Public" }, jordan.c)).id;
+    const pub = body<{ id: string }>(await call("POST", "ws/trust/resources", { name: "ISO certificate" }, jordan.c)).id;
+    expect((await call("POST", `ws/trust/resources/${pub}/file`, { name: "iso-draft.pdf" }, jordan.c, pdfDoc)).status).toBe(200); await call("POST", `ws/trust/resources/${pub}/visibility`, {}, jordan.c);
     const ap = (await data(jordan.c)).approvals.find((x) => x.kind === "trust.publish" && x.status === "Pending")!;
     expect((await call("POST", `ws/four-eyes/${ap.id}/approve`, { reason: "Checked and agreed with the team" }, casey.c)).status).toBe(200);
     const nda = body<{ id: string }>(await call("POST", "ws/trust/resources", { name: "Pen test summary" }, jordan.c)).id;

@@ -61,6 +61,10 @@ export class ApiServer {
       headers: { origin: this.origin, "content-type": "application/json", "user-agent": "Mozilla/5.0 Chrome/140", ...headers } };
     return handle(this.d, r);
   }
+  /** Sends a file's bytes to an upload route, as the browser does. */
+  async upload(path: string, name: string, bytes: Uint8Array, cookie: string) {
+    return handle(this.d, { method: "POST", path: path.split("/").filter(Boolean), body: { name }, raw: bytes, ip: "198.51.100.7", cookies: { [COOKIE]: cookie }, headers: { origin: this.origin, "content-type": "application/octet-stream", "user-agent": "Mozilla/5.0 Chrome/140" } });
+  }
   /** The authenticator code now (codes are single use: a second sign-in in the same 30 seconds waits for the next one). */
   /** WS1: public, for a step-up in the tests (password and this code). */
   async code(email: string) {

@@ -12,7 +12,7 @@ import { assertNotSelf, assertRole, getActor, SodError } from "@/lib/sod";
 import { nowStamp } from "@/lib/format";
 import { clampText, isEmail } from "@/lib/security";
 import { ANSWER_LIB, TRUST, TRUST_FAQ, viewersOf, type TrustViewer } from "@/lib/trustData";
-import { isNdaDoc, NDA_DOCS, sectionLabel, statedIdentity, type TrustSection } from "@/lib/trustSections";
+import { isNdaDoc, NDA_DOCS, NEEDS_FILE, noAnswerText, publishBlock, sectionLabel, statedIdentity, type TrustSection } from "@/lib/trustSections";
 import { NO_PUBLISH_APPROVER } from "@/lib/requestPath";
 import { apiFetch, viaApi } from "@/services/http";
 import { assertDeciders } from "@/services/deciders";
@@ -49,14 +49,10 @@ const APPROVERS = ["admin", "owner"];
 registerApprovalHandler("trust.publish", {
   apply: (ap) => {
     const name = payloadStr(ap, "name"); const by = ap.approvals.map((x) => x.by).join(", ");
-    if (payloadStr(ap, "mode") === "new") {
-      DATA.trust.push({ name, access: "Public", status: "Active", editedBy: ap.requestedBy, approvedBy: by });
-      wsLog("trust.resource.published", `${name} (public; approved by ${by}; requested by ${ap.requestedBy})`, "Policy");
-    } else {
-      const t = DATA.trust.find((x) => x.name === name); if (!t) throw new SodError("Resource not found.");
-      t.access = "Public"; t.approvedBy = by; delete t.publishPending;
-      wsLog("trust.visibility.changed", `${name} → Public (approved by ${by}; requested by ${ap.requestedBy})`, "Policy");
-    }
+    const t = DATA.trust.find((x) => x.name === name); if (!t) throw new SodError("Resource not found.");
+    if (t.needsFile) throw new SodError(NEEDS_FILE);
+    t.access = "Public"; t.approvedBy = by; delete t.publishPending;
+    wsLog("trust.visibility.changed", `${name} → Public (approved by ${by}; requested by ${ap.requestedBy})`, "Policy");
     tellSubscribers(name);
   },
   closed: (ap) => { const t = DATA.trust.find((x) => x.name === payloadStr(ap, "name")); if (t) delete t.publishPending; },
@@ -144,7 +140,9 @@ export function revokeAccount(i: number, reason = "") {
     gate("revoking Trust Center access");
     const a = TRUST.accounts[i];
     if (!a) return null;
-    a.status = "Revoked"; a.viewers = [];
+    if (a.status === "Revoked") throw new SodError("Access is already revoked.");
+    if (clampText(reason, 300).length < 10) throw new SodError("Give a reason of at least 10 characters.");
+    a.status = "Revoked"; a.viewers = []; a.people = []; a.access = [];
     return a;
   }, () => wsPost<(typeof TRUST.accounts)[number] | null>(`/ws/trust/accounts/${enc(TRUST.accounts[i]?.id ?? "")}/revoke`, { reason }));
 }
@@ -189,32 +187,28 @@ export function toggleVisibility(i: number) {
     const t = DATA.trust[i]; if (!t) throw new SodError("Resource not found.");
     if (t.access === "Public") { t.access = "On request, NDA"; t.editedBy = getActor().name; return { name: t.name, access: t.access, pending: false }; }
     if (stillPending(t.publishPending)) throw new SodError("Publishing is already awaiting approval.");
+    { const bad = publishBlock(!t.needsFile); if (bad) throw new SodError(bad); }
     assertDeciders(APPROVERS, [t.editedBy], NO_PUBLISH_APPROVER);
-    const ap = requestApproval({ kind: "trust.publish", title: `Make "${clampText(t.name, 100)}" public`, subject: t.name, payload: { name: t.name, mode: "toggle" }, needs: 1, approverRoles: APPROVERS, forbid: [t.editedBy].filter(Boolean) });
+    const ap = requestApproval({ kind: "trust.publish", title: `Make "${clampText(t.name, 100)}" public`, subject: t.name, payload: { name: t.name }, needs: 1, approverRoles: APPROVERS, forbid: [t.editedBy].filter(Boolean) });
     t.publishPending = ap.id; return { name: t.name, access: t.access, pending: true };
   }, () => wsPost<{ name: string; access: string; pending: boolean }>(`/ws/trust/resources/${enc(DATA.trust[i]?.id ?? "")}/visibility`, {}));
 }
 /** Phase 3b (production): marks a document highly sensitive (view-only for outside people on the Regulated plan) or not. */
 export const setSensitivity = (id: string, sensitive: boolean) => wsPost<{ name: string; sensitive: boolean }>(`/ws/trust/resources/${enc(id)}/sensitivity`, { sensitive });
-/** Publishing as "On request, NDA" is immediate; publishing as Public is a four-eyes approval and the resource is not listed until approved. */
-export function publishResource(name: string, access: string) {
-  return viaApi<{ name: string; pending: boolean }>(() => {
+/** A new document is listed as "On request, NDA" at once. It is made public once it has a file (toggleVisibility). */
+export function publishResource(name: string, access = "On request, NDA") {
+  return viaApi<{ name: string }>(() => {
     gate("publishing a Trust Center resource");
-    if (access === "Public") {
-      if (approvalsPendingFor(name)) throw new SodError("Publishing is already awaiting approval.");
-      assertDeciders(APPROVERS, [], NO_PUBLISH_APPROVER);
-      requestApproval({ kind: "trust.publish", title: `Publish "${clampText(name, 100)}" publicly`, subject: name, payload: { name, mode: "new" }, needs: 1, approverRoles: APPROVERS });
-      return { name, pending: true };
-    }
-    DATA.trust.push({ name, access: "On request, NDA", status: "Active", editedBy: getActor().name }); return { name, pending: false };
-  }, () => wsPost<{ name: string; pending: boolean }>("/ws/trust/resources", { name, access }));
+    if (access === "Public") throw new SodError(NEEDS_FILE);
+    if (DATA.trust.some((t) => String(t.name).toLowerCase() === name.toLowerCase())) throw new SodError("A document with this name is already listed.");
+    DATA.trust.push({ name, access: "On request, NDA", status: "Active", editedBy: getActor().name, needsFile: true }); return { name };
+  }, () => wsPost<{ name: string }>("/ws/trust/resources", { name, access }));
 }
-const approvalsPendingFor = (name: string) => DATA.trust.some((t) => t.name === name && stillPending(t.publishPending));
 /** Public-side actions (a real API must authenticate/rate-limit these; they are anonymous in the prototype). */
 export function askQuestion(q: string, domain: string) {
   return viaApi(() => {
     const ans = TRUST.chatbot ? botAnswer(q) : null;
-    const reply = ans || "Thanks — this one needs a person. Your question has been sent to the security team, who will reply by email.";
+    const reply = ans || noAnswerText({ documents: TRUST.sections.documents, known: true });
     TRUST.chats.unshift({ at: today(), who: domain, q, a: reply });
     return { ans, reply };
   }, () => wsPost<{ ans: string | null; reply: string }>("/ws/trust/questions", { q }));
@@ -268,8 +262,21 @@ export function requestAccess(email: string, reason: string, who: { name?: strin
   }, () => wsPost<{ queued: boolean }>("/ws/trust/access-requests", { reason }));
 }
 
-/* ---- production only: document files, links and the NDA (server/ws/trust.ts) ---- */
-export const uploadResourceFile = (i: number, file: File) => wsUpload<{ name: string }>(`/ws/trust/resources/${enc(DATA.trust[i]?.id ?? "")}/file`, file);
+/** The document's file. A new file sends a public document back to on request until its publication is approved again. The demonstration
+ *  keeps the file in this browser tab only. */
+export function uploadResourceFile(i: number, file: File) {
+  return viaApi<{ name: string }>(() => {
+    gate("attaching a Trust Center document");
+    const t = DATA.trust[i]; if (!t) throw new SodError("Resource not found.");
+    if (stillPending(t.publishPending)) throw new SodError("Publishing is awaiting approval. Withdraw it before changing the file.");
+    const wasPublic = t.access === "Public"; if (wasPublic) { t.access = "On request, NDA"; delete t.approvedBy; }
+    t.file = { name: file.name }; t.local = file; t.editedBy = getActor().name; delete t.needsFile;
+    wsLog("trust.resource.file", `${t.name}: ${file.name}${wasPublic ? "; back to on request until its publication is approved again" : ""}`, "Policy");
+    return { name: file.name };
+  }, () => wsUpload<{ name: string }>(`/ws/trust/resources/${enc(DATA.trust[i]?.id ?? "")}/file`, file));
+}
+
+/* ---- production only: the NDA, its records and the privacy link (server/ws/trust.ts) ---- */
 /** Phase 3c: accepts the NDA version the person read (a newer one in force is refused, 409). */
 export const acceptNda = (version: number) => wsPost<{ ok: boolean; /** BP-037: a copy of the terms was emailed to them */ copied?: boolean }>("/ws/trust/nda", { version });
 /** BP-035: asks for a new version of the company's NDA (admins and owners); a different admin or owner approves it. */

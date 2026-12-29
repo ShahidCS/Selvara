@@ -18,7 +18,7 @@ import { useTableExport } from "@/components/kit/TableExport";
 import * as svc from "@/features/trust/services/trust";
 import { ApprovalsPanel, WhyNot, attempt } from "@/components/kit/sodKit";
 import { ApproveForm, BlockDomainForm, DenyForm, NdaPublishForm, NdaRecords, NdaReview, PrivacyLinkForm, PublishForm } from "./TrustModals";
-import { NOT_GIVEN, relationshipLabel, statedText, TRUST_SECTIONS, type TrustSection } from "@/lib/trustSections";
+import { NEEDS_FILE, NOT_GIVEN, relationshipLabel, statedText, TRUST_SECTIONS, type TrustSection } from "@/lib/trustSections";
 import { approvals, type Approval } from "@/lib/approvals";
 import { useSyncExternalStore } from "react";
 import { g4Meta } from "@/services/ws";
@@ -29,6 +29,8 @@ import { stampsOf } from "@/services/activity";
 import { UploadHint, uploadAccept, uploadProblem, useUploadLimit } from "@/components/kit/UploadHint";
 
 const TABS: [string, string][] = [["resources", "Resources"], ["access", "Access & requests"], ["rules", "Access rules"], ["activity", "Activity & history"], ["chat", "Chatbot"]];
+/** A demonstration record's file exists by name only; a new one there needs a file first. */
+const hasFile = (t: { file?: unknown; needsFile?: boolean }) => (API_ON ? !!t.file : !t.needsFile);
 const SEC = { margin: "0 0 8px" } as const;
 /** Decision rows made in the session use ISO dates and full names; show them like the seeded rows ("22 Oct 2026", "J. Avery"). */
 const dayText = (s: string) => { const d = parseDay(s); return d ? fmtDay(d) : s; };
@@ -46,7 +48,7 @@ export default function TrustAdmin({ L, setPublic }: { L: LayerApi; setPublic: (
   const approve = (id: string) => { if (TRUST.requests.some((x) => x.id === id)) L.openModal("Approve access request", <ApproveForm id={id} L={L} />); };
   const deny = (id: string) => { if (TRUST.requests.some((x) => x.id === id)) L.openModal("Deny access request", <DenyForm id={id} L={L} />); };
   /* Revoking and unblocking ask for a reason first, in both modes (production records it on the server; the demonstration logs it here). */
-  const revoke = (i: number) => askReason(L, { title: `Revoke ${TRUST.accounts[i]?.company ?? "this account"}'s access?`, label: "Reason", confirm: "Revoke access", danger: true, intro: `${TRUST.accounts[i]?.company}'s viewers lose access to private documents at once.`,
+  const revoke = (i: number) => askReason(L, { title: `Revoke ${TRUST.accounts[i]?.company ?? "this account"}'s access?`, label: "Reason", confirm: "Revoke access", danger: true, intro: `${TRUST.accounts[i]?.company}'s viewers lose their documents under NDA at once, are signed out and are told that their access ended, not why.`,
     run: async (why) => {
       const a = await svc.revokeAccount(i, why); if (!a) throw new SodError("This account no longer exists.");
       if (!API_ON) wsLog("trust.account.revoked", `${a.company}; reason: ${why}`, "Policy");
@@ -78,24 +80,26 @@ export default function TrustAdmin({ L, setPublic }: { L: LayerApi; setPublic: (
       <>
       <ApprovalsPanel prefix="trust." title="Publishing approvals (four-eyes)" review={reviewNda} />
       <SectionsCard canAct={canAct} noRole={noRole} preview={setPublic} />
-      {API_ON && canAct ? <UploadHint surface="trust" id="trust-upload-hint" note="Document files are checked before they are stored." /> : null}
+      {canAct ? <UploadHint surface="trust" id="trust-upload-hint" note={API_ON ? "Document files are checked before they are stored." : "In this demonstration a file stays in this browser tab."} /> : null}
       <div className="panels" data-tour="trust-resources" style={{ gridTemplateColumns: "repeat(auto-fit,minmax(260px,1fr))", gridAutoRows: "min-content", alignContent: "start" }}>
         {DATA.trust.map((t, i) => (
           <div className="card" key={i}><div className="c-body">
             <div style={{ display: "flex", justifyContent: "space-between", gap: 10, alignItems: "start" }}><div style={{ fontWeight: 600 }}>{t.name}</div><StatusChip s={t.status} /></div>
             <div style={{ fontSize: "var(--type-body-sm-size)", color: "var(--muted)", marginTop: 8 }}><Icon name={t.access === "Public" ? "check" : "access"} /> {t.access}{API_ON && t.file ? ` · ${t.file.name}` : ""}</div>
+            {t.access === "Public" && !hasFile(t) ? <div style={{ marginTop: 8 }}><Chip cls="warn" icon="alert">Needs a file</Chip>
+              <p className="field help" style={{ margin: "6px 0 0" }}>Visitors see its name but cannot open it. Attach its file, then ask to make it public again.</p></div> : null}
             {API_ON && t.access !== "Public" ? <div style={{ marginTop: 8 }}>{t.sensitive ? <Chip cls="warn" icon="alert">Highly sensitive</Chip> : null}
               <p className="field help" style={{ margin: "6px 0 0" }}>Copies opened by people outside your company are stamped with their name, email and a reference{t.sensitive ? "; on the Regulated plan they can view it but not download it" : ""}.</p></div> : null}
             {API_ON ? <RecordStamps stamps={stampsOf("trust-resource", t as { id?: unknown; _stamps?: unknown }, true)} /> : null}
             <div className="btngrp" style={{ marginTop: 12, alignItems: "center" }}>
               {API_ON ? (t.file ? <AttachmentActions expand file={{ name: t.file.name, base: memberFile("trust", String(t.id), String(t.id)), can: t.file.can }} /> : <span className="field help" style={{ margin: 0 }}>No file attached yet</span>)
-                : <AttachmentActions expand file={{ name: t.name }} />}
+                : t.needsFile ? <span className="field help" style={{ margin: 0 }}>No file attached yet</span> : <AttachmentActions expand file={{ name: t.file?.name ?? t.name, local: t.local }} />}
               {t.access === "Public"
                 ? <IconAction sm icon="access" label="Make private" name={`Make private: ${t.name}`} disabled={!canAct} title={noRole || undefined} onClick={() => toggleVis(i)} />
-                : <button className="btn btn-secondary sm" aria-label={t.publishPending ? `Awaiting approval: ${t.name}` : `Make public: ${t.name} (needs approval)`} disabled={!canAct || !!t.publishPending} title={noRole || undefined} onClick={() => toggleVis(i)}><Icon name={t.publishPending ? "clock" : "eye"} />{t.publishPending ? "Awaiting approval" : "Make public"}</button>}
-              {API_ON && canAct ? <input id={`trust-file-${i}`} type="file" style={{ display: "none" }} tabIndex={-1} aria-label={"Attach file to " + t.name} aria-describedby="trust-upload-hint" {...uploadAccept("trust")} onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (!f) return; const bad = uploadProblem(f, "trust", uploadMax); if (bad) { L.toast(bad, false); return; } attempt(L, async () => { await svc.uploadResourceFile(i, f); L.toast("File attached to " + t.name); bumpData(); }); }} /> : null}
+                : <button className="btn btn-secondary sm" aria-label={t.publishPending ? `Awaiting approval: ${t.name}` : `Make public: ${t.name} (needs approval)`} disabled={!canAct || !!t.publishPending || !hasFile(t)} title={noRole || (hasFile(t) ? undefined : NEEDS_FILE)} onClick={() => toggleVis(i)}><Icon name={t.publishPending ? "clock" : "eye"} />{t.publishPending ? "Awaiting approval" : "Make public"}</button>}
+              {canAct ? <input id={`trust-file-${i}`} type="file" style={{ display: "none" }} tabIndex={-1} aria-label={"Attach file to " + t.name} aria-describedby="trust-upload-hint" {...uploadAccept("trust")} onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (!f) return; const bad = uploadProblem(f, "trust", uploadMax); if (bad) { L.toast(bad, false); return; } attempt(L, async () => { await svc.uploadResourceFile(i, f); L.toast("File attached to " + t.name); bumpData(); }); }} /> : null}
               <span style={{ marginInlineStart: "auto" }}><RowActions of={t.name} actions={[
-                API_ON && canAct ? { label: t.file ? "Replace file" : "Attach file", icon: "plus", run: () => document.getElementById(`trust-file-${i}`)?.click() } : null,
+                canAct ? { label: hasFile(t) ? "Replace file" : "Attach file", icon: "plus", run: () => document.getElementById(`trust-file-${i}`)?.click() } : null,
                 history && t.id ? { label: "Activity", icon: "log", name: `Activity of ${t.name}`, run: () => openActivity(L, "trust-resource", String(t.id), t.name) } : null,
                 API_ON && t.id && t.access !== "Public" ? { label: t.sensitive ? "Unmark highly sensitive" : "Mark highly sensitive", icon: "alert", whyNot: canAct ? null : noRole || "Not permitted", run: () => attempt(L, async () => { const r = await svc.setSensitivity(String(t.id), !t.sensitive); L.toast(r.sensitive ? `${r.name} is marked highly sensitive` : `${r.name} is no longer marked highly sensitive`); bumpData(); }) } : null,
               ]} /></span>

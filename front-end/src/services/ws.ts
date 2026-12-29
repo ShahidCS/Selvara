@@ -46,7 +46,7 @@ export interface WsVendorQ { id: string; vendorId: string; vendor: string; conta
 /** The Trust Center as a member outside administration sees it (an admin's copy is the preview). A section the company does not publish is
  *  absent (security fix F1-02); documents under NDA are only counted until granted. */
 export interface WsTrustPublic { company: string; chatbot: boolean; faq?: { q: string; a: string }[]; subprocessors?: { name: string; purpose: string; region: string }[]; updates?: { at: string; title: string }[];
-  controls?: [string, string][]; documents?: { id: string; name: string; access: string; file: boolean; open: boolean }[]; ndaCount?: number;
+  controls?: [string, string][]; documents?: { id: string; name: string; access: string; file: boolean; open: boolean; type?: string; can?: import("@/lib/fileAccess").FileCan }[]; ndaCount?: number;
   account: { company: string; nda: string; access: string[] } | null; /** phase 3c: the NDA wording in force and its version */ ndaTerms?: { version: number; text: string }; /** BP-022: the company's own privacy notice ("" for none) */ privacyUrl?: string; myRequests: { resource: string; status: string; at: string }[]; subscribed: boolean }
 /** Group 5: auditors who can be given access, and the company audit log's verification and evidence packages. */
 export interface WsAuditLog { firstBad: number | null; verifiedAt: string | null; verifiedBy?: string; /** the entries the last verification read (missing: not known) */ checked?: number; packages: { id: string; at: string; by: string; entries: number; sha: string }[];

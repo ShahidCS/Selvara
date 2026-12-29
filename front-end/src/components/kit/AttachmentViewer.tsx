@@ -15,7 +15,7 @@ import { parseCsvPreview } from "@/lib/csvPreview";
 import { ApiError } from "@/services/http";
 import { fetchFile, fetchPreview } from "@/services/files";
 import { PdfView } from "./PdfView";
-import type { AttachmentRef } from "./Attachment";
+import { fileName, sessionEnded, type AttachmentRef } from "./Attachment";
 
 export const DEMO_NO_BYTES = "This is demonstration data: the file exists here by name only, so there is nothing to show. Viewing and downloading files needs the production server.";
 const message = (e: unknown) => (e instanceof ApiError && e.status > 0 && e.status < 500 ? e.message : "The file could not be opened. Check your connection and try again.");
@@ -30,7 +30,7 @@ function Notice({ icon, tone, children, role = "status" }: { icon: string; tone:
 
 /** The body of the viewer modal for one file. `download` saves it (shown in the footer when the person may download). */
 export function AttachmentViewer({ file, download }: { file: AttachmentRef; download?: () => void }) {
-  const kind = previewKind(file.name);
+  const kind = previewKind(fileName(file));
   const [state, setState] = useState<{ loading: boolean; error: string; got: Loaded | null }>({ loading: true, error: "", got: null });
   const [attempt, setAttempt] = useState(0);
   const fail = useCallback((error: string) => setState({ loading: false, error, got: null }), []);
@@ -55,7 +55,7 @@ export function AttachmentViewer({ file, download }: { file: AttachmentRef; down
         return;
       }
       done({ kind: "preview", p: await fetchPreview(file.base!) });
-    })().catch((e) => { if (live) fail(message(e)); });
+    })().catch((e) => { if (!live) return; if (file.onEnded && sessionEnded(e)) file.onEnded(); else fail(message(e)); });
     return () => { live = false; };
   }, [file, kind, source, attempt, fail]);
 

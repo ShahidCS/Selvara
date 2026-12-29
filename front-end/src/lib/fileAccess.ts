@@ -75,6 +75,12 @@ export const previewKind = (name: string): PreviewKind => KIND[extOfName(name)] 
 /** The kinds whose bytes are served inline (as=view); the others are previewed as JSON built on the server (as=preview). */
 export const BYTES_KINDS: ReadonlySet<PreviewKind> = new Set(["pdf", "image"]);
 export const JSON_KINDS: ReadonlySet<PreviewKind> = new Set(["email", "csv", "text"]);
+/** How a file whose name is not shown is offered: the type of what is served, as an extension, and whether View and Download work.
+ *  `stamped`: the copy is stamped for the person (a picture is then served as a PDF, and nothing is previewed as text). */
+export function servedAs(name: string, o: { stamped?: boolean; viewOnly?: boolean } = {}): { type: string; can: FileCan } {
+  const kind = previewKind(name);
+  return { type: o.stamped && kind === "image" ? "pdf" : extOfName(name), can: { view: o.stamped ? BYTES_KINDS.has(kind) : kind !== "none", download: !o.viewOnly } };
+}
 export const PREVIEW_UNAVAILABLE = "Preview isn't available for this file type. Download it to open it.";
 /** The file could not be read or drawn, for somebody who may only view it. */
 export const UNREADABLE_VIEW_ONLY = "This file could not be shown, and you cannot download it. Ask the person who uploaded it to add it again, as a PDF if they can.";
