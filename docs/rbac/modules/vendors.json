@@ -1350,7 +1350,7 @@
         },
         {
           "file": "front-end/src/server/ws/vendors.ts",
-          "find": "invalid(\"Choose the vendor's contact. Invite them in Team & Rules with the Vendor role first.\")",
+          "find": "invalid(\"Choose the vendor's contact, or send the questionnaire to their work email.\")",
           "what": "contact must hold the Vendor role"
         },
         {

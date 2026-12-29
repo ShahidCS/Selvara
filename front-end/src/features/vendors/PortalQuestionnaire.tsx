@@ -47,7 +47,7 @@ export function SendQuestionnaire({ vendorId, mail, contacts, close }: { vendorI
         </div>
       ) : contacts.length ? (
         <div className="field"><label htmlFor="sq-contact">Vendor contact</label><SelectList className="select" id="sq-contact" value={contact} onChange={(e) => setContact(e.target.value)}>{contacts.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</SelectList></div>
-      ) : <Empty compact icon="team" title="No member has the Vendor role yet">Invite the vendor&apos;s contact in Team &amp; Rules with the Vendor role first.</Empty>}
+      ) : <Empty compact icon="team" title="No member has the Vendor role">{mail ? "Send it to the contact's work email instead." : "Email is not set up for this platform yet. Ask the platform team to set it up, then send it by email."}</Empty>}
       <p className="field help errmsg" role="alert" style={{ display: err ? "flex" : "none" }}><Icon name="alert" /><span>{err}</span></p>
       <LayerFoot><button className="btn btn-secondary" onClick={close}>Cancel</button><button className="btn btn-primary" disabled={busy || (how === "member" && !contacts.length)} onClick={go}>Send</button></LayerFoot>
     </>
@@ -77,7 +77,7 @@ export function ChangeContact({ q, contacts, close }: { q: WsVendorQ; contacts: 
       ) : others.length ? (
         <div className="field"><label htmlFor="cc-contact">New contact</label><SelectList className="select" id="cc-contact" value={contact} onChange={(e) => setContact(e.target.value)}>{others.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</SelectList>
           <span className="field help">The earlier contact no longer sees the questionnaire.</span></div>
-      ) : <Empty compact icon="team" title="No other member has the Vendor role">Invite the vendor&apos;s new contact in Team &amp; Rules with the Vendor role first.</Empty>}
+      ) : <Empty compact icon="team" title="No other member has the Vendor role">Cancel this questionnaire, then send a new one to the new contact&apos;s work email.</Empty>}
       <p className="field help errmsg" role="alert" style={{ display: err ? "flex" : "none" }}><Icon name="alert" /><span>{err}</span></p>
       <LayerFoot><button className="btn btn-secondary" onClick={close}>Cancel</button><button className="btn btn-primary" disabled={busy || (!q.portal && !others.length)} onClick={go}>Change contact</button></LayerFoot>
     </>

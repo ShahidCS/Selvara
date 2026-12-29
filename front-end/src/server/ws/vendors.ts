@@ -452,7 +452,7 @@ export function vendorRoutes(h: WsHelpers) {
   const sendQ = manage(async (_d, t, rec, b, _p, { ms, company, custom }) => {
     const v = rec.data;
     const contact = ms.find((m) => m.id === str(b.contactId, 100) && m.role === "vendor");
-    if (!contact) invalid("Choose the vendor's contact. Invite them in Team & Rules with the Vendor role first.");
+    if (!contact) invalid("Choose the vendor's contact, or send the questionnaire to their work email.");
     if (await waitingFor(t, v.id)) invalid("A questionnaire is already waiting for this vendor's answers.");
     const id = `VQ-${await t.next("vendor-questionnaire", 0)}`; const preset = presetFor(v.tier);
     // the tier's preset and then the company's own questions (add-on), copied: every question needs an answer (as in the vendor portal), and a
@@ -468,7 +468,7 @@ export function vendorRoutes(h: WsHelpers) {
   /** Sends the vendor assessment to a contact's work email: they answer in the standalone vendor portal (server/vendorportal.ts). Needs email. */
   const sendQByEmail = wsRoute(h, "vendors", async (d, r, c) => {
     refuse(vendorAssessBlock(c.actor.role));
-    if (!mailConfigured(d)) invalid("Email is not set up yet. Invite the vendor's contact with the Vendor role and send it to them instead.");
+    if (!mailConfigured(d)) invalid("Email is not set up for this platform yet. Ask the platform team to set it up, then send it again.");
     const email = str(r.body.email, 254).toLowerCase(); if (!isEmail(email)) invalid("Enter the contact's work email.");
     const block = workEmailBlock(email); if (block) invalid(block);
     const dueIn = Math.round(Number(r.body.dueDays ?? 14)); if (!(dueIn >= 3 && dueIn <= 60)) invalid("Choose a due date 3 to 60 days ahead.");
@@ -580,7 +580,7 @@ export function vendorRoutes(h: WsHelpers) {
         return { q, token: fresh.token };
       }
       const next = ms.find((m) => m.id === contactId && m.role === "vendor");
-      if (!next) invalid("This questionnaire was sent to a member. Choose another member with the Vendor role.");
+      if (!next) invalid("This questionnaire was sent to a member. Choose another member with the Vendor role, or cancel it and send a new one to the contact's work email.");
       if (next!.id === q.contactId) invalid("That member is already the contact.");
       const before = q.contactId; q.contact = next!.name; q.contactId = next!.id;
       await t.update("vendor-questionnaire", rec.id, q, rec.version);
