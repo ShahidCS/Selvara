@@ -134,7 +134,8 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | Closure rejected | the proposer | in-app |
 | Closure verified | the proposer (when not the verifier) | in-app |
 | Closure proposed | eligible verifiers see it in My Work; no notice is sent | none |
-| A proposed closure runs out before it is verified | the proposer, once | in-app |
+| An issue is past its due day | the owner, once per due day; the company admins instead, with the reason, while the owner cannot act on it (no owner, suspended, no longer a member, or a role that opens neither Issues nor My Work); later whoever raised it and the company admins | in-app |
+| A proposed closure runs out before it is verified | the proposer, once (a proposal that nobody could verify is refused when it is made) | in-app |
 
 ## 9. Audit log events
 

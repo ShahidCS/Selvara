@@ -183,7 +183,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | A Vendor-role contact submits an outbound questionnaire | the admin or owner who sent it | in-app |
 | A library answer is verified or edited | nobody | none |
 | A questionnaire is given to a member | each newly added assignee (also a My Work task until it is answered) | in-app |
-| A send review runs out before it is decided | its requester, once | in-app |
+| A send review runs out before it is decided | its requester, once (a send review that nobody could decide is refused when it is made) | in-app |
 
 ## 9. Audit log events
 

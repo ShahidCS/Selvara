@@ -196,8 +196,8 @@
       "channel": "email (outbox, each with an unsubscribe link)"
     },
     {
-      "trigger": "A four-eyes request (publish, public page, control status) is approved or rejected",
-      "recipients": "its requester",
+      "trigger": "A four-eyes request (publish, public page, control status) is approved, rejected or runs out",
+      "recipients": "its requester; a request that nobody could decide is refused when it is made",
       "channel": "in-app"
     },
     {

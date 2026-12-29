@@ -140,8 +140,13 @@
       "channel": "none"
     },
     {
+      "trigger": "An issue is past its due day",
+      "recipients": "the owner, once per due day; the company admins instead, with the reason, while the owner cannot act on it (no owner, suspended, no longer a member, or a role that opens neither Issues nor My Work); later whoever raised it and the company admins",
+      "channel": "in-app"
+    },
+    {
       "trigger": "A proposed closure runs out before it is verified",
-      "recipients": "the proposer, once",
+      "recipients": "the proposer, once (a proposal that nobody could verify is refused when it is made)",
       "channel": "in-app"
     }
   ],

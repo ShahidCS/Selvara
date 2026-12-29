@@ -141,8 +141,8 @@
     },
     {
       "trigger": "A request ran out before it was decided",
-      "recipients": "the requester, once",
-      "channel": "none"
+      "recipients": "the requester, once; the person who approved the first stage too, when the second stage ran out",
+      "channel": "in-app"
     },
     {
       "trigger": "Pending requests",

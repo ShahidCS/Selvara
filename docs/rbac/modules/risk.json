@@ -249,7 +249,7 @@
     },
     {
       "trigger": "A risk's periodic review is due",
-      "recipients": "the risk owner (and a My Work item until the review is recorded)",
+      "recipients": "the risk owner (and a My Work item until the review is recorded); the company admins instead, with the reason, while the owner cannot act on it (no owner, suspended, no longer a member, or a role that opens neither Risk nor My Work); nobody while an acceptance of the risk waits for a decision",
       "channel": "in-app"
     }
   ],

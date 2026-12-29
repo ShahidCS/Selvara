@@ -202,7 +202,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | An acceptance, a review or an import is decided | the person who asked, with the reason of a rejection; for a review the risk owner too | in-app |
 | A request runs out before it is decided | the person who asked, once | in-app |
 | An acceptance in force is withdrawn (a score change, a reopening, an import) or a waiting one is cancelled | the risk owner and the person who recorded it, never the person who acted; one notice for all the risks of one import | in-app |
-| A risk's periodic review is due | the risk owner (and a My Work item until the review is recorded) | in-app |
+| A risk's periodic review is due | the risk owner (and a My Work item until the review is recorded); the company admins instead, with the reason, while the owner cannot act on it (no owner, suspended, no longer a member, or a role that opens neither Risk nor My Work); nobody while an acceptance of the risk waits for a decision | in-app |
 
 ## 9. Audit log events
 

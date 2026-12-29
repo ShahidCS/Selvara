@@ -304,6 +304,11 @@
       "channel": "in-app"
     },
     {
+      "trigger": "A policy's review is due",
+      "recipients": "the policy owner; the company admins instead, with the reason, while the owner cannot act on it (no owner, suspended, no longer a member, or a role that opens neither Policies nor My Work)",
+      "channel": "in-app"
+    },
+    {
       "trigger": "Ownership reassigned",
       "recipients": "the new owner",
       "channel": "in-app"

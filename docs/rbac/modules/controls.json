@@ -185,7 +185,7 @@
     },
     {
       "trigger": "Exception approved, rejected or expired undecided",
-      "recipients": "the person who asked for it, with the reason of a rejection (also shown on the control page); a request that nobody could decide is refused when it is made",
+      "recipients": "the person who asked for it, with the reason of a rejection (also shown on the control page, never to an external auditor); a request that nobody could decide is refused when it is made",
       "channel": "in-app"
     },
     {

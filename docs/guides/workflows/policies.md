@@ -257,6 +257,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | Submitted for review or approver renamed | the named approver (the version's approval request is their item in My Work) | in-app |
 | The review's approval request expired (after the company's policy approval window) and the version returned to draft (owner decision 2026-12-06) | the policy owner | in-app |
 | Changes requested by the approver | the policy owner | in-app |
+| A policy's review is due | the policy owner; the company admins instead, with the reason, while the owner cannot act on it (no owner, suspended, no longer a member, or a role that opens neither Policies nor My Work) | in-app |
 | Ownership reassigned | the new owner | in-app |
 | Version approved, rejected or published (WS6) | the policy owner and the person who submitted it, never the person who decided | in-app |
 | Approval invalidated because the text changed after it (WS6) | the named approver | in-app |

@@ -200,7 +200,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | An access request from a member is approved or denied | the requesting member | in-app |
 | An access request from a public visitor is approved or denied | the visitor's address | email |
 | A document's publication is approved and committed | verified subscribers of the public page (while the page is on) | email (outbox, each with an unsubscribe link) |
-| A four-eyes request (publish, public page, control status) is approved or rejected | its requester | in-app |
+| A four-eyes request (publish, public page, control status) is approved, rejected or runs out | its requester; a request that nobody could decide is refused when it is made | in-app |
 | A new access request or a four-eyes request arrives | admins and owners | none (pending list, approvals panel and the bell's approvals list) |
 | A document's publication is approved and committed (GAP-062) | members who subscribed in the workspace (while the page shows documents) | in-app (opens the Trust Center) |
 | A viewer is revoked, or a document is taken back from them | the viewer, without the reason | email (and in-app for members) |

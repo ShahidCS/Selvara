@@ -143,7 +143,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | Trigger | Who receives it | Channel |
 |---|---|---|
 | A request is approved or denied, at the first or the second stage | the requester (with the reason of a denial); the person who approved the first stage is told of the second decision | in-app (opens Access, or My Work for a role that does not open Access) |
-| A request ran out before it was decided | the requester, once | none |
+| A request ran out before it was decided | the requester, once; the person who approved the first stage too, when the second stage ran out | in-app |
 | Pending requests | admins and owners (count in My Work) | none |
 
 ## 9. Audit log events
