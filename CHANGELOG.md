@@ -4,6 +4,56 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 
 ## [Unreleased]
 
+**One new migration: the server needs schema 51** (it was 50). Run `supabase/migrations/0051_governance_rights_and_support_ends.sql` on `selvara-staging`, then on `selvara-production`, **before** deploying this release. It changes no table, can run while the previous release is live, and can be run twice. Once, it takes the right to manage governance settings off people who are not active Company Admins, and records each. The check query is in docs/guides/SUPABASE.md.
+
+**Good to know:** pages open during the deployment (audits, risk import, vendor portal) need a reload. In a live engagement whose lead auditor changed before this release, the current lead no longer sees the earlier auditor's work; revoke the access and grant it again with 'Hand over the earlier work' if they should.
+
+### Changed
+- **Single sign-on** can be required for everyone only when every active member is in a verified domain. The people outside are listed to the admin who asks and the admin who approves. While it is required, nobody outside is invited, joins or is resumed, and a verified domain stays while active members are in no other one.
+- **Break-glass list:** it holds active company admins only. When a change leaves nobody on it while single sign-on is required, the other company admins are told. While single sign-on is required, turning the connection on needs a named break-glass admin.
+- **MFA resets and password recoveries:** the approver sees the ticket, reason, identity checks and notes. The reason is in the audit log. The notes are not, and only the admins and owners who decide such requests read them.
+- **Invitations:** a signed-in person who opens one sees it and chooses whether to sign out and accept. An existing account is told by email when the password did not match, and after joining, which company it joined and how to switch.
+- **Emergency policy changes:** after one was rejected or lapsed, the policy needs a version approved and published the normal way before another emergency change.
+- **Policies** need written text before they are submitted, approved or published. A link or an attached document alone is not enough. Drafts can still be saved empty.
+- **Delegations** end when either person stops being a Company Admin or Process Owner, however the role changes. The other person is told, and it is recorded. A new delegation can start at once.
+- **Governance settings:** a delegated right to manage them ends when the person stops being an active Company Admin, and is recorded. It does not come back with the role: the Company Owner gives it again.
+- **Audits:** a control test has two steps. An auditor draws and stores the sample, then records the result for it. Drawing the sample again needs a written reason, kept in the audit log.
+- **Audits:** when you give a new lead auditor access, the dialog lists what they will see, and you choose whether to hand over the earlier auditor's work. Your company always sees everything.
+- **Audits:** when another auditor gives a verdict on the same evidence, your company keeps seeing the earlier verdict beside the new one, on the engagement and in its report.
+- **Audits:** sharing a period of the audit log ends with the auditor access it was shared for, and the audit log records it.
+- **Audits:** the engagement report includes the engagement type and period, control tests with their samples, evidence verdicts and the number of draft findings left out. The screen and the file list the same sections. A lead auditor's report says when earlier work was not handed over.
+- **Audits:** External Auditors get an engagement's notices, and the list of people to ask for evidence, only while their access is live.
+- **Controls and Integrations:** when a control's last check is unlinked, disconnected or deactivated, a Pass falls to Needs evidence unless other accepted, independent evidence supports it or an audit has frozen the control. The owner is told, and the dialogs say so beforehand.
+- **Controls:** deactivating a test asks for confirmation first. When a control is restored and nothing supports its Pass any more, the restore notice tells its owner.
+- **Activity:** the reason for a suspension is shown to Company Admins only.
+- **Audit log:** the chain panel says 'Not verified yet' until a check has run, then how many entries were checked and how many were added since.
+- **Audit log:** an exception, delegation, request or access that ends by time is recorded as System.
+- **Risk acceptances:** the second-approval setting explains who a Risk Manager is: a Company Admin or Process Owner who also holds the Risk Manager duty.
+- **Risk import:** you choose the scale of the file's scores (1 to 3 or 1 to 5; 1 to 10 when the file has a score above 5). One scale applies to the whole file, a score above it is named with its row, and every converted score is marked and counted before you confirm. The approver sees the scale and the converted scores too.
+- **Typed text after a session ends:** sign in again in the same tab within 2 hours and the page opens with what you typed, on form pages, record pages and in dialogs. It comes back only to the same person in the same company, and only to the record it was typed on. Fields you did not change keep the record's current value, and a message says when the record was changed meanwhile. Passwords, codes, secrets and files are never kept, and signing out in that tab removes the text.
+- **Vendor portal:** a link to another questionnaire asks before it leaves the open one, saves the open answers in every tab, then starts its own sign-in.
+- **Vendor portal:** each change, and signing out, applies only to the questionnaire its page shows. A portal page opened before this release asks for a reload before it saves.
+- **Vendor portal:** an answer that could not be saved when the session ended comes back at the next sign-in to the same questionnaire in the same tab. Answers cannot be changed while they are being submitted.
+- **Fill the rest with AI** fills only the fields that are still open. What you typed or the document filled stays.
+- **Single sign-on:** the break-glass list is checked again once it is saved, when the connection is turned on and when requiring single sign-on is approved. Someone who is no longer an active Company Admin comes off the list, and the admins are warned when nobody is left on it while single sign-on is required.
+- **Password recovery:** a newer request, or the end of the membership, ends an earlier recovery link even while that link is being used.
+- **Audits:** external auditors read "reason withheld" in place of the reason when an auditor's access is revoked or an auditor is removed, in the engagement's Activity, the shared audit log and the evidence package. Management still reads the reason.
+- **Support access:** once a company is deleted, the end of a support session is recorded in the platform's log only.
+
+### Added
+- **Password recovery** for someone who forgot their password before adding an authenticator. A company admin asks from People with the identity checks of an MFA reset, a second person approves, and a single-use link, valid 60 minutes, goes to the person's own address. Selvara support does this for members of more than one company, and can also do it for a company's admins and owners.
+- **Getting back in.** The two-step page says what to do when an authenticator and its recovery codes are lost. The optional server setting `SUPPORT_CONTACT_EMAIL` adds a contact address; without it the page points to the contact in the company's agreement.
+- **My Work** lists a company email domain that waits for a second admin, and the people who may decide it are notified.
+- **Help** articles on a forgotten password and on a lost authenticator.
+- **Approvals:** approvers see the requester's reason, also on waivers, agent requests, authenticator resets and access requests. Each approver's reason is in the audit log and shown with their name.
+- **Access requests:** the second approver reads the first approver's reason, and a decided request shows who decided it and why.
+- **Support sessions:** when a session ends because the company revoked the grant or its time ran out, the company's log and Selvara's record it once, with the cause.
+- **Billing contact:** when the contact's membership ends, Company Admins and Billing admins are told, and a warning stands beside the contact until it is changed. A contact who was never a member has no warning.
+- **Activity:** an Internal Auditor can read the Activity of the records their duty opens, read only.
+
+### Fixed
+- A page opened from an invitation, sign-in, reset or recovery link stays on screen when the browser remembers a sign-in.
+
 ## [0.7.2] - 2026-12-29
 
 The first fixes from end-to-end testing of every role, and the dependency update of #332. The owner's decisions of 2026-12-29 are in [DECISIONS.md](docs/architecture/DECISIONS.md) (18 to 32).
