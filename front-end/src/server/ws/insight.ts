@@ -7,11 +7,18 @@
    Vendors module (group 4) with length limits. Overview: every role with the Overview sees the company's posture figures, but only the detail
    of modules it may open. The posture of a module the person cannot open comes as figures only (scores and statuses without titles, owners
    or text), so a person never sees a risk, issue or control they could not open. */
+import { aiWork, answerToVerify, answersWork, auditEvidenceWork, commitmentWork, questionnaireWork, rejectedEvidenceWork, serverPerson, vendorAskedText, vendorRequestWork } from "@/lib/workItems";
+import type { Where } from "./fields";
+import type { Commitment } from "./commitments";
+import type { Answer, Questionnaire } from "./questionnaires";
 import { decidesByDuty, isDuty } from "@/lib/duties";
 import type { SettingValue } from "@/lib/governance";
 import { approvalBlock } from "@/lib/rules";
 import { VENDOR_TIER_LIST, tierWeight } from "@/lib/vendorPolicy";
-import { FOUR_EYES_DECIDED_IN, POLICY_WINDOW_KIND, accessDecideBlock, fourEyesPath, evidenceReviewBlock, RISK_APPETITE_SCORE, isoDayOf, issueDueText, localDayOf, riskDecideBlock, riskStatusNow, roleBlock } from "@/lib/rulesWs";
+import { FOUR_EYES_DECIDED_IN, accessDecideBlock, evidenceReviewBlock, RISK_APPETITE_SCORE, isoDayOf, issueDueText, localDayOf, riskDecideBlock, riskStatusNow, roleBlock, vendorManageBlock } from "@/lib/rulesWs";
+import { requestPath } from "@/lib/requestPath";
+import { riskReviewDue, riskReviewIsDue } from "@/lib/riskReview";
+import { bandOf, curScore } from "./fields";
 import { actionable, joinTask, type AckItem, type ActionItem, type Actionable, type Owned, type OwnedNote } from "@/lib/actionable";
 import { erStatusNow } from "@/lib/evidenceRequests";
 import type { Deps } from "../types";
@@ -42,11 +49,6 @@ export interface VendorRequest { id: string; name: string; cat: string; reason: 
 const CRITS: readonly string[] = VENDOR_TIER_LIST; // owner decision of 2026-12-06: four tiers
 /** The four-eyes kinds of the workspace's own approval tables (lib/rulesWs, shared with the demonstration) and where each opens. */
 const DECIDED_IN = FOUR_EYES_DECIDED_IN;
-const approvalPath = (kind: string, mod: string, subject: string | null | undefined, payload: Record<string, unknown>) => {
-  if (kind === POLICY_WINDOW_KIND) return "/ws/team/policies"; // a longer policy approval window: Team & Rules › Policy approvals
-  if (kind.startsWith("export.")) return FLAGS_PAGE; // the export requests are decided on Team & Rules › Export permissions (phase 3c-1c)
-  return fourEyesPath(kind, mod, subject, payload);
-};
 const dayOfMs = (ms: number, tz?: string) => localDayOf(ms, tz);
 /** Progress notes as My Work shows them (no member ids). */
 const notesOf = (ns: ProgressNote[] | undefined): OwnedNote[] => (ns ?? []).map((x) => ({ at: x.at, by: x.by, text: x.text }));
@@ -77,6 +79,11 @@ export async function actionableFor(t: WsTx, me: Actor, team: ApprovalRow[], act
       tasks.push({ id: `action:${r.id}:${n}`, kind: "action", title: a.text, detail: `Treatment action${can("risk") ? `, ${r.id} ${r.title}` : `, ${r.id}`}`, path: can("risk") ? "/ws/risk" : null, due: a.due || null, decision: false, ...(own ? { own } : {}) });
       if (own) owned.actions.push({ riskId: r.id, n, text: a.text, due: a.due, notes: notesOf(a.notes) });
     } });
+    const due = r.ownerId === me.id && !r.pendingAcceptance ? riskReviewDue(r.reviewed, bandOf(curScore(r as unknown as Record<string, unknown>)), gov) : null;
+    if (riskReviewIsDue(r, due, today)) {
+      const own = can("risk") ? undefined : `review:${r.id}`; if (own) (owned.reviews ??= []).push({ id: r.id, title: r.title, band: bandOf(curScore(r as unknown as Record<string, unknown>)), reviewed: r.reviewed });
+      tasks.push({ id: `risk-due:${r.id}`, kind: "risk-due", title: `Review risk ${r.id} ${r.title}`, detail: `Last reviewed ${r.reviewed}`, path: own ? null : "/ws/risk", due, decision: false, sev: "Medium", ...(own ? { own } : {}) });
+    }
     if (!can("risk")) continue;
     if (r.review === "Submitted" && r.status !== "Closed" && !riskDecideBlock({ role, review: r.review, isEditorOrSubmitter: r.lastEditedById === me.id || r.submittedById === me.id, approve: true }))
       tasks.push({ id: `risk-review:${r.id}`, kind: "risk-review", title: `Approve risk ${r.id} ${r.title}`, detail: `Risk review, submitted by ${r.submittedBy ?? "a colleague"}`, path: "/ws/risk", due: null, decision: true, sev: "Medium" });
@@ -111,7 +118,7 @@ export async function actionableFor(t: WsTx, me: Actor, team: ApprovalRow[], act
     const byDuty = decidesByDuty(role, me.duties ?? [], me.tier ?? "standard", a.kind, a.approverRoles) && !(can(mod) && a.approverRoles.includes(role));
     const own = byDuty ? `request:${a.id}` : undefined; if (own) (owned.requests ??= []).push(await requestView(t, a, approveBlock));
     tasks.push({ id: `approval:${a.id}`, kind: a.kind === "access-request" ? "access-request" : "approval", title: a.title, detail: `Requested by ${a.requestedByName}${as.onBehalfOf ? `; on behalf of ${as.onBehalfOf} (delegation)` : ""}`,
-      path: own ? null : approvalPath(a.kind, mod, a.subject, a.payload), due: dayOfMs(a.expiresAt - 1, me.tz), decision: true, sev: "Medium", ...(own ? { own } : {}) });
+      path: own ? null : requestPath(a.kind, mod, a.subject, a.payload), due: dayOfMs(a.expiresAt - 1, me.tz), decision: true, sev: "Medium", ...(own ? { own } : {}) });
   }
   // access requests waiting for their first decision, each on its own
   if (can("access")) for (const { data: q } of await t.list<AccessRequest>("access-request")) {
@@ -142,6 +149,7 @@ export async function actionableFor(t: WsTx, me: Actor, team: ApprovalRow[], act
   // and the policy's owner the draft of its normal approval until they submit it
   for (const x of pol.unapproved) tasks.push({ id: `policy-unapproved:${x.id}`, kind: "policy-unapproved", title: `Decide on ${x.name} v${x.ver}: in force without an approval`,
     detail: x.detail, path: `/ws/policies/${x.id}`, due: null, decision: true, sev: "High" });
+  tasks.push(...pol.returned.filter((x) => !pol.submit.some((y) => x.id === `policy-submit:${y.id}`)));
   for (const x of pol.submit) tasks.push({ id: `policy-submit:${x.id}`, kind: "policy-submit", title: `Submit ${x.name} v${x.ver} for review`, detail: x.detail, path: `/ws/policies/${x.id}`, due: null, decision: false, sev: "High" });
   const acks: AckItem[] = acknowledgesPolicies(role) ? pol.acks.map((p) => ({ id: `ack-${p.id}`, policyId: p.id, title: `${p.name} v${p.ver}`, ver: p.ver })) : [];
 
@@ -169,6 +177,7 @@ export async function actionableFor(t: WsTx, me: Actor, team: ApprovalRow[], act
       tasks.push({ id: `assign-reviewer:${e.id}`, kind: "evidence-review", title: `Assign a reviewer: evidence ${e.id} ${e.name}`, detail: `v${e.ver}, for an external auditor's evidence request; collected by ${e.by}`, path: `/ws/evidence/${e.id}`, due: null, decision: false, sev: "Medium" });
     }
   }
+  tasks.push(...await moreWork(t, me, can));
   // GAP-045: the AI systems the person owns when their role cannot open AI governance; open signals are a task to triage
   if (!can("ai")) for (const { data: a } of await t.find<AiSystem>("ai-system", { ownerId: me.id, status: { not: "Archived" } })) {
     const open = a.signals.filter((x) => x.status === "Open");
@@ -177,6 +186,22 @@ export async function actionableFor(t: WsTx, me: Actor, team: ApprovalRow[], act
       path: null, due: null, decision: false, sev: open.some((x) => x.sev === "Alert") ? "High" : "Medium", own: `ai:${a.id}` });
   }
   return { ...actionable(tasks, acks, today), owned };
+}
+
+/** What else was given to the person or waits for their decision, each by the rule of its action (lib/workItems.ts). Read in batches, and only
+ *  what their role and the record's state could make a task. */
+async function moreWork(t: WsTx, me: Actor, can: (mod: string) => boolean): Promise<ActionItem[]> {
+  const p = serverPerson(me, can); const out: ActionItem[] = []; const each = async <T>(kind: string, where: Where, f: (x: T) => ActionItem[]) => t.scan<T>(kind, where, (b) => { for (const x of b) out.push(...f(x.data)); }, { batch: 500 });
+  const under = async (kind: string, key: string) => new Set((await pendingOf(t, [kind])).map((a) => String(a.payload[key]))); const decider = me.role === "admin" || me.role === "owner";
+  if (decider) {
+    const asked = await under("vendor.request.critical", "reqId"); await each<VendorRequest>("vendor-request", { status: "Pending" }, (q) => vendorRequestWork(p, q, asked.has(q.id)));
+    await each<AiSystem>("ai-system", { status: { not: "Archived" } }, (a) => aiWork(p, a)); await each<Commitment>("commitment", {}, (c) => commitmentWork(p, c));
+    let n = 0; await each<Answer>("answer", {}, (a) => { if (answerToVerify(p, a)) n++; return []; }); out.push(...answersWork(n));
+  }
+  if (can("questionnaires") && me.role !== "vendor") { const sending = await under("q.send", "qid"); await each<Questionnaire>("questionnaire", {}, (q) => questionnaireWork(p, q, /^\d{4}-\d{2}-\d{2}$/.test(q.dueDate) ? q.dueDate : null, sending.has(q.qid))); }
+  await each<Audit>("audit", {}, (a) => auditEvidenceWork(p, a));
+  if (can("evidence")) for (const { data: e } of await t.find<Evidence>("evidence", { reviewStatus: "Rejected" })) if (e.byId === me.id) out.push(...rejectedEvidenceWork(p, e, (await requestsOfEvidence(t, e)).some((q) => q.assigneeId === me.id && q.status === "Rejected")));
+  return out;
 }
 
 /** Posture for the Overview: full detail of the modules the role may open is loaded by those modules; the others come as figures only. */
@@ -205,13 +230,14 @@ export function insightRoutes(h: WsHelpers) {
   const actionableData = wsRoute(h, "work", async (d, _r, c) => {
     const team = c.actor.role === "admin" && modAllowed(c.actor.role, "team") ? await d.dir.approvals(c.actor.tenantId, c.actor.id) : []; // before the unit of work
     const active = new Set(c.actor.role === "admin" ? (await membersOf(d, c.actor)).map((m) => m.id) : []);
-    const gov = modAllowed(c.actor.role, "risk") || c.actor.duties?.length ? await governanceIn(d, c.actor) : {};
+    const gov = await governanceIn(d, c.actor); // risk acceptances are decided by it, and it sets how often a risk is reviewed
     const joins = c.actor.role === "admin" ? (await d.dir.members(c.actor.tenantId, c.actor.id, "Pending")).map((m) => ({ id: m.userId, name: m.person, requestedAt: m.since })) : [];
     return ok(await tx(d, c, (t) => actionableFor(t, c.actor, team, active, gov, joins)));
   });
   // an external auditor sees their engagements (Audits), never company-wide figures
   const overviewData = wsRoute(h, "overview", async (d, _r, c) => ok(c.actor.role === "auditor" ? {} : await tx(d, c, (t) => overview(t, c.actor))));
   const vendorRequest = wsRoute(h, "work", async (d, r, c) => {
+    const deciders = (await membersOf(d, c.actor)).filter((m) => !vendorManageBlock(m.role) && m.id !== c.actor.id); // before the unit of work (connGuard.ts)
     const name = txt(r.body.name, 120); const reason = txt(r.body.reason, 500);
     if (!name || !reason) invalid("Vendor name and purpose are required.");
     const crit = CRITS.includes(String(r.body.crit)) ? String(r.body.crit) : "Medium";
@@ -222,6 +248,7 @@ export function insightRoutes(h: WsHelpers) {
       const id = `VR-${String(await t.next("vendor-request", 0)).padStart(2, "0")}`;
       await t.insert("vendor-request", id, { id, name, cat: txt(r.body.cat, 60) || "General", reason, requester: c.actor.name, requesterId: c.actor.id, data: r.body.data === true, crit, at: isoDayOf(t.now), status: "Pending" } satisfies VendorRequest);
       await t.audit("vendor.requested", `${name} (${crit} tier)`, "Vendor");
+      for (const m of deciders) await t.notify(m.id, vendorAskedText(c.actor.name, { id, name, crit }), "/ws/vendors");
       return ok({ id });
     });
   });

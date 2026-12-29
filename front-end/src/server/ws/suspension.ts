@@ -8,8 +8,7 @@ import { roleBlock } from "@/lib/rulesWs";
 import { RESUME_TTL_H, resumeBlock, suspendBlock } from "@/lib/suspension";
 import type { AuditRow, Deps } from "../types";
 import { seatRefusal } from "../seats";
-import { adminsChanged, warnings } from "../adminsLeft";
-import { breakGlassWarning } from "../sso/breakGlass";
+import { afterLoss, leadsHeld } from "./afterLoss";
 import { invalid, missing, ok, refuse, str, txt, wsRoute, type WsHelpers } from "./common";
 import { syncAfterResume } from "../scimGroups";
 import { outsideRefusal } from "../sso/enforce";
@@ -32,13 +31,14 @@ export function suspensionRoutes(h: WsHelpers) {
     const m = await target(d, me, r.path[2]); const reason = txt(r.body.reason, 300);
     const owner = (await d.dir.designations(me.tenantId, me.id)).owner === m.id; const admins = await d.dir.admins(me.tenantId, me.id);
     stop(suspendBlock({ self: m.id === me.id, status: m.status, owner, lastAdmin: admins.length === 1 && admins[0] === m.id, reason }));
+    const had = await leadsHeld(d, me.tenantId, m.id); // before the change, and before the unit of work (connGuard.ts)
     await d.ws.tx(me, d.now(), async (t) => {
       await endDelegations(t, m.id, "suspended");
       const done = await d.dir.suspendMember(me.tenantId, me.id, m.id, reason, t.now, entry(me, t.now, "member.suspended", `${m.name}; reason: ${reason}`)); // joins this unit of work
       if (done !== "ok") throw new WsConflict(suspendBlock({ self: false, status: done === "not-active" ? "changed" : "Active", owner: done === "owner", lastAdmin: done === "last-admin", reason })!);
     });
     await endSessions(d, m.id, me.tenantId, "Membership suspended");
-    return ok({ status: "Suspended", ...warnings(await breakGlassWarning(d, me, m, "was suspended"), await adminsChanged(d, me)) });
+    return ok({ status: "Suspended", ...(await afterLoss(d, me, m, "was suspended", had)) });
   });
   const resume = wsRoute(h, "team", async (d, r, c) => {
     const me = c.actor; refuse(roleBlock(me.role, "resuming a member", "admin"));

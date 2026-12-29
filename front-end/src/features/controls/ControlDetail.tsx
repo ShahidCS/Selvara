@@ -75,6 +75,7 @@ export function ControlDetail({ id }: { id: string }) {
                     <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}><span className="tag num">{x.id}</span><StatusChip s={st === "Active" ? "Approved" : st === "Expired" ? "Overdue" : st} /><span style={{ fontSize: "var(--type-caption-size)", color: "var(--muted)" }}>until {x.expires}, requested by {x.requestedBy}</span></div>
                     <div style={{ fontSize: "var(--type-body-sm-size)", marginTop: 4 }}>{x.reason}</div>
                     <div style={{ fontSize: "var(--type-body-sm-size)", color: "var(--muted)" }}>Compensating control: {x.compensating}</div>
+                    {st === "Rejected" && x.decidedBy ? <div style={{ fontSize: "var(--type-body-sm-size)", marginTop: 4 }}>Rejected by {x.decidedBy}: {x.decidedReason}</div> : null}
                     {st === "Pending" ? (
                       <div className="btngrp" style={{ marginTop: 6 }}>
                         <button className="btn btn-primary btn-decide sm" {...dis(dw)} onClick={() => openReasonModal(L, "Approve exception", "Approval reason", "Approve", async (r) => { await svc.decideException(id, x.id, "approve", r); return "Exception approved"; }, refresh, <>Exception <strong>{x.id}</strong>, requested by {x.requestedBy}.</>)}><Icon name="check" />Approve</button>

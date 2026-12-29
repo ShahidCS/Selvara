@@ -13,6 +13,7 @@ import type { Deps } from "../types";
 import type { ApprovalRow, MemberRow } from "../directory";
 import { WsConflict, WsRefused, type Actor, type Rec, type WsTx } from "./store";
 import type { Where } from "./fields";
+import { OWN_EXPIRY, requestExpiredText, requestHome, requestPath } from "@/lib/requestPath";
 import { approvalRecord } from "./structured";
 
 type H = (d: Deps, r: Req) => Promise<Res>;
@@ -193,7 +194,30 @@ export async function sweepDue<T>(t: WsTx, kind: string, where: Where, fn: (rec:
   }, { batch: opts.batch ?? SWEEP_BATCH });
   return { changed, more };
 }
-/** Marks pending requests of these kinds that ran out as Expired, once, with their audit entry, and returns them. Every pending request is
+/** How long after it ran out a request is still told to the person who made it: one recorded later than that (an old one, found late) is only recorded. */
+export const EXPIRED_TOLD_MS = 7 * 86_400_000;
+/** The page a request opens on for someone with this role: its own page when they open its module, else My Work, else none. */
+export function requestLink(role: string | undefined, a: Pick<ApprovalRow, "kind" | "subject" | "payload">): string | undefined {
+  const mod = requestHome(a.kind); if (!role) return undefined;
+  return mod && modAllowed(role, mod) ? requestPath(a.kind, mod, a.subject, a.payload) : modAllowed(role, "work") ? "/ws/work" : undefined;
+}
+/** Tells one person about a request, with its page: an active member only, and never the person acting (`ranOut`: nobody acted, the time ran
+ *  out, so it is news also to the one whose visit records it). */
+export async function tellAbout(t: WsTx, userId: string | null | undefined, a: Pick<ApprovalRow, "kind" | "subject" | "payload">, text: string, ranOut = false): Promise<boolean> {
+  if (!userId || (!ranOut && userId === t.actor.id)) return false;
+  const role = (await t.activeRoles([userId])).get(userId); if (!role) return false;
+  await t.notify(userId, text, requestLink(role, a)); return true;
+}
+/** Tells people about a record, each once, with `path` when their role opens its module, else My Work, else no page: active members only, and never
+ *  the person acting. */
+export async function tellAboutRecord(t: WsTx, ids: Iterable<string | null | undefined>, mod: string, path: string, text: string): Promise<void> {
+  const who = [...new Set([...ids].filter((x): x is string => !!x && x !== t.actor.id))]; if (!who.length) return;
+  for (const [id, role] of await t.activeRoles(who)) await t.notify(id, text, modAllowed(role, mod) ? path : modAllowed(role, "work") ? "/ws/work" : undefined);
+}
+/** Whether the person who asked is told here that nobody decided their request in time. */
+export const tellsExpiry = (a: Pick<ApprovalRow, "kind" | "expiresAt">, now: number): boolean => !OWN_EXPIRY.test(a.kind) && now - a.expiresAt <= EXPIRED_TOLD_MS;
+/** Marks pending requests of these kinds that ran out as Expired, once, with their audit entry, tells the person who asked (kinds with a
+ *  sweep of their own tell it there), and returns them. Every pending request is
  *  found (by status and expiry, oldest first, in batches), not only those among the newest 200 (paging phase 1c). `clock` (milliseconds,
  *  monotonic) is for tests. */
 export async function sweepApprovals(t: WsTx, kinds: string[], clock: () => number = monotonic): Promise<ApprovalRow[]> {
@@ -204,6 +228,7 @@ export async function sweepApprovals(t: WsTx, kinds: string[], clock: () => numb
       if (clock() > until) return out; // the rest wait for the next request
       seen.add(a.id); await t.setApproval(a.id, "Expired"); out.push(a);
       await t.audit(`approval.${a.kind}.expired`, `${a.title} (${a.id})`, "Approval", true, { record: approvalRecord(a) });
+      if (tellsExpiry(a, t.now)) await tellAbout(t, a.requestedBy, a, requestExpiredText(a.title), true);
     }
     if (batch.length < SWEEP_BATCH) break;
   }

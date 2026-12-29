@@ -5,6 +5,8 @@ import { hashStr } from "@/lib/audit";
 import { nowStamp, } from "@/lib/format";
 import { clampText } from "@/lib/security";
 import { personKey } from "@/lib/sod";
+import { tellDemo } from "@/lib/demoTell";
+import { acceptanceEndedText, acceptancesEndedText } from "@/lib/riskReview";
 import { riskAcceptPendingBlock, riskReviewResets } from "@/lib/rulesWs";
 import { IMPORT_WAITING_NOTE, importChanges, type ImportDiffRow, type ImportDiffSince, type ImportDiffValues } from "@/lib/riskImportDiff";
 import { SCORE_KEYS, convertedCount, convertedText, isConverted, scaleLogText, toFive, type ImportScale, type ScoreKey, type WrittenScores } from "@/lib/riskImportScale";
@@ -117,6 +119,7 @@ function importedRisk(a: Apply, editor: string | undefined, fn: string, today: s
 }
 export function applyImport(parsed: Parsed[], fileName: string, wsLog: (a: string, t: string, c?: string) => unknown, editor?: string, scale?: ImportScale): { nNew: number; nUpd: number; nWaiting?: number } {
   let nNew = 0, nUpd = 0, nClosed = 0, nWaiting = 0; const fn = clampText(fileName, 120);
+  const ended: { id: string; title: string; why: string; who: string[] }[] = []; // acceptances this import ends: each person is told once
   const today = () => nowStamp().slice(0, 10);
   parsed.filter((p) => p.result !== "Skip").forEach((p) => {
     const a = p._apply as Apply;
@@ -128,12 +131,13 @@ export function applyImport(parsed: Parsed[], fileName: string, wsLog: (a: strin
       importInto(r, a, editor, today());
       riskLog(r, "Updated by import (" + fn + ")"); nUpd++;
       riskResetReview(r, "content (import " + fn + ")");
-      riskRevalidateAcceptance(r);
+      const by = r.acceptance?.recordedBy; const why = riskRevalidateAcceptance(r, false); if (why) ended.push({ id: r.id, title: r.title, why, who: [r.owner, by] });
     } else {
       if (found) return; // never overwrite or duplicate an id that appeared after the preview was computed
       DATA.risks.push(importedRisk(a, editor, fn, today())); nNew++;
     }
   });
+  for (const n of new Set(ended.flatMap((x) => x.who).filter(Boolean))) { const theirs = ended.filter((x) => x.who.includes(n)); tellDemo([n], "risk", "/ws/risk", theirs.length === 1 ? acceptanceEndedText(theirs[0], theirs[0].why) : acceptancesEndedText(theirs.map((x) => x.id))); }
   wsLog("risk.register.imported", nNew + " new, " + nUpd + " updated (" + fn + ")" + (nClosed ? "; " + nClosed + " closed risk" + (nClosed === 1 ? "" : "s") + " left unchanged" : "") + (nWaiting ? "; " + nWaiting + " risk" + (nWaiting === 1 ? "" : "s") + " with an acceptance awaiting a decision left unchanged" : "") + scaleLogText(scale, convertedCount(parsed.flatMap((p) => (p.result !== "Skip" && p._apply ? [p._apply] : [])))), "Risk");
   return { nNew, nUpd, ...(nWaiting ? { nWaiting } : {}) };
 }

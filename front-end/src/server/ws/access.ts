@@ -3,9 +3,10 @@
    request names a real member or contractor, and the same pending request cannot be raised twice; a review's scope is applied (all accounts,
    or privileged accounts only); an admin or owner can record existing access found elsewhere and revoke a grant, each with a reason. Approving
    a request records the grant here: provisioning in the source system stays with its administrators until the integrations (group 7). */
+import { accessDecidedText, accessExpiredText } from "@/lib/requestPath";
 import { ACCESS_LEVELS, ACCESS_SECOND_TTL_H, accessDecideBlock, accessRequestBlock, isPrivilegedLevel, isPrivilegedSystem, roleBlock, textBlock, recordTitleBlock } from "@/lib/rulesWs";
 import type { Deps } from "../types";
-import { approvalsView, invalid, membersOf, missing, modAllowed, namesOf, ok, refuse, str, sweepApprovals, txt, wsRoute, type Member, type WsHelpers } from "./common";
+import { EXPIRED_TOLD_MS, approvalsView, invalid, membersOf, missing, modAllowed, namesOf, ok, refuse, str, sweepApprovals, tellAbout, txt, wsRoute, type Member, type WsHelpers, tellAboutRecord } from "./common";
 import type { Contractor, Grant } from "./people";
 import type { Actor, WsTx } from "./store";
 
@@ -83,6 +84,7 @@ export function accessRoutes(h: WsHelpers) {
     const forOther = !!(r.body.userId || (r.body.user && txt(r.body.user, 100) !== me.name)) && str(r.body.userId, 100) !== me.id;
     const members = forOther ? await membersOf(d, me) : [];
     return tx(d, c, async (t) => {
+      await sweepAccess(t); // one that ran out no longer stands in the way of the same request
       const who = forOther ? await personRef(t, members, { id: r.body.userId, name: r.body.user }) : { id: me.id, name: me.name };
       const q = { system: txt(r.body.system, 100), level: str(r.body.level, 20), reason: txt(r.body.reason, 300) };
       const bad = accessRequestBlock({ ...q, forOther: who.id !== me.id, employee: !["admin", "owner"].includes(me.role) }); if (bad) invalid(bad);
@@ -106,7 +108,7 @@ export function accessRoutes(h: WsHelpers) {
       if (decision === "Denied") {
         q.status = "Denied"; q.decidedBy = me.name; q.decisionReason = reason; await t.update("access-request", q.id, q, rec.version);
         await t.audit("access.request.denied", `${q.user} → ${q.system}; by ${me.name}; reason: ${reason}`, "Access");
-        await t.notify(q.requesterId, `Your access request ${q.id} (${q.system}, ${q.level}) was denied: ${reason}`);
+        await tellAboutRecord(t, [q.requesterId], "access", "/ws/access", accessDecidedText(q, reason));
         return ok(q);
       }
       if (await privilegedAccess(t, q)) {
@@ -121,7 +123,7 @@ export function accessRoutes(h: WsHelpers) {
       q.status = "Approved"; q.decidedBy = me.name; q.decisionReason = reason; await t.update("access-request", q.id, q, rec.version);
       await t.audit("access.request.approved", `${q.user} → ${q.system}; by ${me.name}; reason: ${reason}`, "Access");
       await grantFor(t, q, `request ${q.id}`);
-      await t.notify(q.requesterId, `Your access request ${q.id} (${q.system}, ${q.level}) was approved. The system's administrators complete it.`);
+      await tellAboutRecord(t, [q.requesterId], "access", "/ws/access", accessDecidedText(q));
       return ok(q);
     });
   });
@@ -135,6 +137,7 @@ export function accessRoutes(h: WsHelpers) {
     const system = txt(r.body.system, 100); if (!system) invalid("System is required.");
     const me = c.actor; const members = await membersOf(d, me); // read before the unit of work (connGuard.ts)
     return tx(d, c, async (t) => {
+      await sweepAccess(t);
       const who = await personRef(t, members, { id: r.body.userId, name: r.body.user });
       if (who.id === me.id) refuse("Segregation of duties: you cannot record access for yourself.");
       if (!(await privilegedAccess(t, { system, level }))) {
@@ -254,12 +257,14 @@ export function accessRoutes(h: WsHelpers) {
     "POST ws/access/reviews": reviewCreate, "POST ws/access/recertifications": recertify, "POST ws/access/reviews/:id/accounts/:index/decision": reviewDecide, "POST ws/access/reviews/:id/complete": reviewComplete,
   };
 }
-/** Second approvals that ran out: the request expires too (recorded once, as the system). Each expired approval names its request
+/** Second approvals that ran out: the request expires too (recorded once, as the system), and whoever asked and whoever gave the first
+ *  approval are told that it can be made again. Each expired approval names its request
  *  (`payload.reqId`), which is read by its id (paging phase 1c: never searched for in a capped list). */
 export async function sweepAccess(t: WsTx) {
   for (const a of await sweepApprovals(t, ACCESS_KINDS)) {
     const r = typeof a.payload.reqId === "string" ? await t.get<AccessRequest>("access-request", a.payload.reqId) : null;
     if (!r || r.data.approvalId !== a.id || r.data.status !== "Pending") continue;
     r.data.status = "Expired"; await t.update("access-request", r.id, r.data, r.version); await t.audit("access.request.expired", `${r.data.user} → ${r.data.system}`, "Access", true);
+    if (t.now - a.expiresAt <= EXPIRED_TOLD_MS) for (const id of new Set([r.data.requesterId, r.data.firstApproverId])) await tellAbout(t, id, a, accessExpiredText(r.data), true);
   }
 }

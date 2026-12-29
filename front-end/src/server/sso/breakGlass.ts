@@ -18,11 +18,9 @@ const NO_BREAK_GLASS_PAUSED = "No active break-glass admin is left. The single s
  *  every admin is told); `m`: whose access changed, and `how` ("was suspended"), said only when it took them off the list; `m` null: the list,
  *  the connection or the setting changed, so a list that is empty already is warned about too. Returns the warning for the person who made
  *  the change, or null. When the connection is saved at the same moment, the admins and the list are read again. The change has committed, so
- *  a failure here is logged and never reported as the change's. A requirement that waited for this change then applies again (planPause.ts). */
-export async function breakGlassLeft(d: Deps, actor: { tenantId: string; id: string; ip: string }, m: { id?: string; name: string } | null, how = ""): Promise<string | null> {
-  const warning = await left(d, actor, m, how); await settleRequirement(d, actor.tenantId, actor.ip); return warning;
-}
-async function left(d: Deps, actor: { tenantId: string; id: string; ip: string }, m: { id?: string; name: string } | null, how: string, daily = false, tries = 3): Promise<string | null> {
+ *  a failure here is logged and never reported as the change's. The caller settles the requirement afterwards, on the list this leaves
+ *  (planPause.ts): afterLoss for a change of access, breakGlassAfterSave for the rest. */
+export async function breakGlassLeft(d: Deps, actor: { tenantId: string; id: string; ip: string }, m: { id?: string; name: string } | null, how = "", daily = false, tries = 3): Promise<string | null> {
   try {
     const { tenantId, ip } = actor;
     const conn = await connectionOf(d, tenantId, ip); if (!conn || (m && !conn.breakGlass?.length)) return null;
@@ -43,14 +41,15 @@ async function left(d: Deps, actor: { tenantId: string; id: string; ip: string }
       return warn;
     });
   } catch (e) {
-    if (e instanceof WsConflict && tries > 1) return left(d, actor, m, how, daily, tries - 1);
+    if (e instanceof WsConflict && tries > 1) return breakGlassLeft(d, actor, m, how, daily, tries - 1);
     logFailure("break-glass list", e); return null;
   }
 }
-/** The same, as a field of the answer to that change. */
-export const breakGlassWarning = async (...a: Parameters<typeof breakGlassLeft>): Promise<{ warning?: string }> => { const warning = await breakGlassLeft(...a); return warning ? { warning } : {}; };
-/** After the list, the connection or the setting was saved: the same check, for whoever stopped being an active admin in the meantime. */
-export const breakGlassAfterSave = (d: Deps, actor: { tenantId: string; id: string; ip: string }) => breakGlassWarning(d, actor, null);
+/** After the list, the connection or the setting was saved: the same check, for whoever stopped being an active admin in the meantime, and then
+ *  a requirement that waited for the save applies again. As a field of the answer to that change. */
+export async function breakGlassAfterSave(d: Deps, actor: { tenantId: string; id: string; ip: string }): Promise<{ warning?: string }> {
+  const warning = await breakGlassLeft(d, actor, null); await settleRequirement(d, actor.tenantId, actor.ip); return warning ? { warning } : {};
+}
 /** Every day (scheduler.ts job 29), for what no change of the list settled: whoever is no longer an active company admin comes off it, and a
- *  company with nobody on it while the requirement applies is told once. */
-export const breakGlassDaily = async (d: Deps, tenantId: string, ip: string): Promise<void> => { await left(d, { tenantId, id: "", ip }, null, "", true); };
+ *  company with nobody on it while the requirement applies is told once. The job settles the requirement next. */
+export const breakGlassDaily = async (d: Deps, tenantId: string, ip: string): Promise<void> => { await breakGlassLeft(d, { tenantId, id: "", ip }, null, "", true); };

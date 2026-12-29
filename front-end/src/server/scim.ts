@@ -35,12 +35,11 @@ import { billingAccountOf, ssoEntitled } from "./entitlement";
 import { sendMail } from "./mail";
 import { approvalsView, governanceIn, invalid, membersOf, missing, namesOf, ok, refuse, str, sweepApprovals, txt, wsRoute, type WsHelpers } from "./ws/common";
 import { pendingOf, registerFourEyes } from "./ws/foureyes";
-import { breakGlassWarning } from "./sso/breakGlass";
+import { afterLoss, leadsHeld } from "./ws/afterLoss";
 import { dropFiles, endSessions, LEFT_SUSPENDED, offboardIn, type LeftSuspended } from "./ws/people";
 import { WsConflict, type Actor, type WsTx } from "./ws/store";
 import { seatRefusalAsCompany } from "./seats";
 import { outsideRefusal } from "./sso/enforce";
-import { settleRequirement } from "./sso/planPause";
 
 export const SCIM_KIND = "scim.token";
 const TTL = 24 * 3600_000;
@@ -174,11 +173,10 @@ export function scimAdminRoutes(h: WsHelpers) {
     const confirm = await confirmGate(d, r, c, `scim-held:h-${h.id.toLowerCase()}`, h.action === "deactivate" || h.action === "delete" ? HELD_REMOVAL_STEP_UP_MSG : ACCESS_CHANGE_STEP_UP_MSG); if (confirm) return confirm;
     if (h.action === "role") { // a role change held for a burst: applied as it was asked, if the person still has the role it started from
       if (!m || m.role !== h.from) invalid("The person's role changed since. Discard this change; the identity provider sends the groups again.");
+      const had = await leadsHeld(d, me.tenantId, h.userId);
       const done = await d.dir.setRole(me.tenantId, me.id, h.userId, h.from!, h.to!, d.now(), audited(me, "member.role.changed", `${h.person}: ${h.from} → ${h.to} (SCIM group, held change ${h.id})`, d.now()));
       if (!done) invalid("The person's role changed meanwhile. Reload and try again.");
-      await endLostDelegations(d, me, h.userId); // SOD_MATRIX section 9
-      if (h.from === "admin") await adminsChanged(d, me);
-      await close("scim.held.applied", `${what} (${h.id}) applied by ${me.name}`); return ok({ id: h.id, status: "Applied" });
+      await close("scim.held.applied", `${what} (${h.id}) applied by ${me.name}`); return ok({ id: h.id, status: "Applied", ...(await afterLoss(d, me, { id: h.userId, name: h.person, admin: h.from === "admin" }, "has another role now", had)) });
     }
     if (h.action === "grant") { // a reviewed role: becomes a team request by this admin, which another admin approves (Team & Rules, Requests)
       if (!m) invalid("This person is no longer an active member. Discard this change.");
@@ -205,7 +203,7 @@ export function scimAdminRoutes(h: WsHelpers) {
       await tx(d, me, async (t) => { const rec = await linkOf(t, h.userId); if (rec && !(rec.data.groupDuties ?? []).includes(duty)) await t.update("scim-user", h.userId, { ...rec.data, groupDuties: [...(rec.data.groupDuties ?? []), duty] }, rec.version); });
       await close("scim.held.applied", `${what} (${h.id}): ${me.name} asked a second admin to approve it`); return { status: 202, body: { id: h.id, status: "Requested" } };
     }
-    let ended: string | null = null; let files: string[] = [];
+    let ended: string | null = null; let files: string[] = []; const had = await leadsHeld(d, me.tenantId, h.userId);
     const to = (await pickTarget(d, me.tenantId, h.userId)) ?? { id: me.id, name: me.name };
     const owner = await ownerNow(d, me.tenantId);
     const out = await tx(d, me, async (t) => {
@@ -216,7 +214,7 @@ export function scimAdminRoutes(h: WsHelpers) {
       return ok({ id: h.id, status: "Applied" });
     });
     if (ended) {
-      await endSessions(d, ended, me.tenantId, "Deprovisioned by the identity provider"); Object.assign(out.body as object, warnings(await breakGlassWarning(d, me, { id: h.userId, name: h.person }, "was removed by the identity provider"), await adminsChanged(d, me, owner)));
+      await endSessions(d, ended, me.tenantId, "Deprovisioned by the identity provider"); Object.assign(out.body as object, await afterLoss(d, me, { id: h.userId, name: h.person }, "was removed by the identity provider", had, owner));
       await afterLeaving(d, me);
     }
     if (h.action === "delete") await dropRequests(d, me, h.userId, "the identity provider deleted the person");
@@ -472,7 +470,7 @@ async function deprovision(d: Deps, c: ScimCtx, cur: ScimUser, action: "deactiva
   const privileged = !!m && isPrivilegedRole(m.role); // the Company Owner and the deputy are admins
   const to = m ? await pickTarget(d, a.tenantId, cur.id) : null;
   if (m && !to) return scimRes(409, "Refused: no other admin can receive this person's items.");
-  let ended = false; let files: string[] = []; const owner = await ownerNow(d, a.tenantId);
+  let ended = false; let files: string[] = []; const had = m ? await leadsHeld(d, a.tenantId, cur.id) : []; const owner = await ownerNow(d, a.tenantId);
   const res = await d.ws.tx(a, d.now(), async (t): Promise<Res | null> => {
     const n = await t.next(`scim-chg-${Math.floor(t.now / SCIM_WINDOW_MS)}`, 0);
     const why: ScimHeld["why"] | null = privileged ? "privileged" : n > c.bulkHold ? "bulk" : null;
@@ -489,7 +487,7 @@ async function deprovision(d: Deps, c: ScimCtx, cur: ScimUser, action: "deactiva
     files = await deactivateIn(d, t, { id: cur.id, person: cur.displayName, member: !!m }, action, to ?? { id: "", name: "System" }, "");
     ended = !!m; return null;
   });
-  if (ended) { await endSessions(d, cur.id, a.tenantId, "Deprovisioned by the identity provider"); await afterLeaving(d, a); await adminsChanged(d, a, owner); await settleRequirement(d, a.tenantId, a.ip); }
+  if (ended) { await endSessions(d, cur.id, a.tenantId, "Deprovisioned by the identity provider"); await afterLoss(d, a, { id: cur.id, name: cur.displayName }, "was removed by the identity provider", had, owner); await afterLeaving(d, a); }
   if (!res && action === "delete") await dropRequests(d, a, cur.id, "the identity provider deleted the person");
   await dropFiles(d, files);
   return res;

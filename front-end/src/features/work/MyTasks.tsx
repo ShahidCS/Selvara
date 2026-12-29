@@ -56,7 +56,7 @@ export default function MyTasks({ role }: { role: string }) {
                       <span className={`task-due${late ? " late" : ""}`}>{late ? <Icon name="alert" /> : null}{dueText(t, today)}</span>
                       <div className="task-act">
                         {t.path ? <button className="btn btn-primary sm" onClick={() => go(t.path!)}>{BUTTON[t.kind] ?? "Open"}</button>
-                          : t.own ? <button className="btn btn-primary sm" onClick={() => openOwned(L, t.own!)} aria-label={`${t.decision ? "Decide" : "Update"}: ${t.title}`}>{t.decision ? "Decide" : "Update"}</button> : null}
+                          : t.own ? <button className="btn btn-primary sm" onClick={() => openOwned(L, t.own!)} aria-label={`${t.decision ? "Decide" : t.kind === "risk-due" ? "Record review" : "Update"}: ${t.title}`}>{t.decision ? "Decide" : t.kind === "risk-due" ? "Record review" : "Update"}</button> : null}
                       </div>
                     </li>
                   );

@@ -424,9 +424,10 @@ export async function requestsOfEvidence(t: WsTx, e: Evidence): Promise<Evidence
   for (const id of e.requestIds ?? []) { const r = await t.get<EvidenceRequest>(ER_KIND, id); if (r) out.push(r.data); }
   return out;
 }
-/** A decision on evidence a request produced closes the request (Accepted) or returns it to its assignee (Rejected), and tells them. */
-export async function onEvidenceReviewed(t: WsTx, e: Evidence, decision: "Accepted" | "Rejected", note: string) {
-  const me = t.actor; const at = isoUtc(t.now);
+/** A decision on evidence a request produced closes the request (Accepted) or returns it to its assignee (Rejected), and tells them.
+ *  Answers with the assignees it was returned to. */
+export async function onEvidenceReviewed(t: WsTx, e: Evidence, decision: "Accepted" | "Rejected", note: string): Promise<string[]> {
+  const me = t.actor; const at = isoUtc(t.now); const returned: string[] = [];
   for (const id of e.requestIds ?? []) {
     const rec = await t.get<EvidenceRequest>(ER_KIND, id); if (!rec) continue; const x = rec.data;
     if (x.status !== "Submitted" || x.submissions.at(-1)?.evidenceId !== e.id) continue;
@@ -454,7 +455,7 @@ export async function onEvidenceReviewed(t: WsTx, e: Evidence, decision: "Accept
       if (x.requesterId !== me.id) await tellRequester(t, x, `${me.name} accepted the evidence for ${x.title}. The request is closed.${notShared}`, requesterPath(x));
       await tellCo(t, x, `${me.name} accepted the evidence for ${x.title}. The request is closed.`);
     } else {
-      x.status = "Rejected"; x.rejection = { reason: note, by: me.name, byId: me.id, at, evidenceId: e.id }; x.events.push({ status: "Rejected", at, by: me.name, note });
+      x.status = "Rejected"; returned.push(x.assigneeId); x.rejection = { reason: note, by: me.name, byId: me.id, at, evidenceId: e.id }; x.events.push({ status: "Rejected", at, by: me.name, note });
       await t.update(ER_KIND, id, x, rec.version);
       await t.audit("evidence.request.returned", `${id}: ${e.id} v${e.ver} returned to ${x.assignee} by ${me.name}: ${note}`, CAT, false, { record: { kind: ER_KIND, id } });
       await t.notify(x.assigneeId, `Returned: ${x.title} needs changes. Read the reviewer's reason, then submit again.`, erPath(id));
@@ -462,6 +463,7 @@ export async function onEvidenceReviewed(t: WsTx, e: Evidence, decision: "Accept
       await tellCo(t, x, `${me.name} returned the evidence for ${x.title} to ${x.assignee}.`);
     }
   }
+  return returned;
 }
 /** Evidence a submitted request produced was deleted (the two-admin deletion): the request waits for its assignee again. */
 export async function onEvidenceDeleted(t: WsTx, e: Evidence) {

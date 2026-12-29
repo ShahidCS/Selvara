@@ -6,6 +6,7 @@
    scope, only one exception request may be pending per control and its requester may withdraw it, custom control ids never take a library id.
    BP-015: a control is archived with a reason, never while an engagement holds it frozen or a request about it is open; restoring it needs a
    second admin or owner; only a custom control that nothing ever named is deleted. */
+import { NO_EXCEPTION_DECIDER, requestDecidedText } from "@/lib/requestPath";
 import {
   endOfLocalDay, CONTROL_STATUSES, EXCEPTION_TTL_H, FW_KINDS, FW_MAX_LINES, TEST_RESULTS, attestBlock, decideExceptionBlock, exceptionInputBlock, exceptionStateOf, fwAddBlock,
   fwAdminBlock, fwIdFor, fwNaBlock, independentEvidence, INTEGRATION_DEACTIVATE_BLOCK, INTEGRATION_RESULT_BLOCK, isIntegrationTest, isoDayOf, isTestFrequency, manageControlsBlock, nextDueOf, passEvidenceBlock, sampleBlock, TEST_ARCHIVED_BLOCK, TEST_EVIDENCE_BLOCK, TEST_SIGNOFF_SELF, evidenceExpired, requestExceptionBlock, runTestsBlock, setStatusBlock, statusFromTests, textBlock,
@@ -23,12 +24,12 @@ import { LIB_CONTROLS, LIB_FRAMEWORKS, LIB_REQS } from "./catalogue";
 import { assertNotFrozen, auditorScope, frozenIn, scopeGuard, withoutMemberIds, withoutUnsharedEvidence, type Audit, type AuditorScope } from "./audits";
 import { pendingOf, registerFourEyes } from "./foureyes";
 import type { Where } from "./fields";
-import { approvalsView, approversFor, noApproverText, governanceIn, invalid, memberIn, memberRef, membersOf, missing, namesOf, ok, refuse, str, sweepApprovals, sweepDue, txt, wsRoute, type Member, type WsHelpers, baseOf, decidingRole } from "./common";
+import { approvalsView, approversFor, noApproverText, governanceIn, invalid, memberIn, memberRef, membersOf, missing, namesOf, ok, refuse, str, sweepApprovals, sweepDue, txt, wsRoute, type Member, type WsHelpers, baseOf, decidingRole, tellAbout, assertApprovers } from "./common";
 import { WsConflict, WsRefused, isoUtc, type Actor, type Rec, type RecordAuditEntry, type WsTx } from "./store";
 import type { Evidence } from "./evidence";
 import { createRequest, type EvidenceRequest } from "./evidenceRequests";
 
-export interface Exception { id: string; requestedBy: string; requestedById: string; at: string; reason: string; compensating: string; expires: string; /** EDGE-16: the UTC instant the expiry day ends where it was chosen */ expiresAt?: number; approvalId: string; expiryLogged?: boolean }
+export interface Exception { id: string; requestedBy: string; requestedById: string; at: string; reason: string; compensating: string; expires: string; /** EDGE-16: the UTC instant the expiry day ends where it was chosen */ expiresAt?: number; approvalId: string; expiryLogged?: boolean; /** who decided it and, for a rejection, why (absent on one decided before it was kept) */ decidedBy?: string; decidedReason?: string }
 export interface Control { id: string; title: string; domain: string; owner: string; ownerId: string; status: string; map: Record<string, string[]>; custom?: boolean; library?: boolean; attestation?: { by: string; byId: string; at: string; note: string }; exceptions?: Exception[]; /** BP-007: a hand-set Pass that lost its evidence while an engagement held the control frozen (why); decided when the engagement completes */ backingLost?: string;
   /** BP-015: archived (by whom, when and why): it leaves every list, count, coverage and reminder until a second person restores it. */ archived?: ControlArchived;
   /** BP-015: evidence, a test or an audit named it at some time, so it is archived, never deleted (absent on older controls: their entries say). */ used?: true }
@@ -478,6 +479,7 @@ export function assuranceRoutes(h: WsHelpers) {
     if (action === "evidence-request") return createRequest(d, me, { ...r.body, controlId: id, fw: undefined, ref: undefined, engagementId: undefined, title: undefined });
     await assertNotFrozen(d, me, "control", id, `control ${action}`); // GAP-025
     if (action === "archive" || action === "restore" || action === "delete") return lifecycle(d, c, id, action, r.body);
+    const able = action === "exceptions" ? await approversFor(d, me, "controls", { kind: "control.exception", approverRoles: ["admin", "owner"] }) : [];
     const members = action === "owner" ? await membersOf(d, me) : []; // read before the unit of work (connGuard.ts)
     return tx(d, c, async (t) => {
       const rec = await control(t, id); const x = rec.data; const isOwner = x.ownerId === me.id; refuse(archivedControlBlock(x));
@@ -511,6 +513,7 @@ export function assuranceRoutes(h: WsHelpers) {
         const bad = exceptionInputBlock(input, t.now, t.actor.tz); if (bad) invalid(bad);
         const aps = new Map((await t.approvalsById((x.exceptions ?? []).map((e) => e.approvalId), EXC)).map((a) => [a.id, a])); // by id (paging phase 1c)
         if ((x.exceptions ?? []).some((e) => exceptionStateOf(aps.get(e.approvalId)?.status, e.expires, isoDayOf(t.now), { now: t.now, expiresAt: e.expiresAt }) === "Pending")) invalid("An exception request for this control is already pending.");
+        assertApprovers(me, able, { kind: "control.exception", forbid: [x.ownerId], needs: 1, none: NO_EXCEPTION_DECIDER });
         const a = await t.request({ kind: "control.exception", title: `Exception for ${id} ${x.title}`, subject: id, payload: { controlId: id, expires: input.expires }, needs: 1, approverRoles: ["admin", "owner"], forbid: [x.ownerId], ttlMs: EXCEPTION_TTL_H * 3600_000 });
         (x.exceptions ??= []).push({ id: `EX-${await t.next("exception", 0)}`, requestedBy: me.name, requestedById: me.id, at: isoUtc(t.now), ...input, expiresAt: endOfLocalDay(input.expires, t.actor.tz), approvalId: a.id });
         await t.update("control", id, x, rec.version); await t.audit("control.exception.requested", `${id} ${a.id} until ${input.expires} by ${me.name}`);
@@ -603,6 +606,8 @@ export function assuranceRoutes(h: WsHelpers) {
       if (decision === "approve") { await t.vote(a.id, reason); await t.setApproval(a.id, "Approved", reason); await t.audit("approval.control.exception.approved", `${a.title} (${a.id}); reason: ${reason}`, "Approval"); }
       else { await t.setApproval(a.id, "Rejected", reason); await t.audit("approval.control.exception.rejected", `${a.title} (${a.id}); reason: ${reason}`, "Approval"); }
       await t.audit(`control.exception.${decision === "approve" ? "approved" : "rejected"}`, `${id} ${x.id} by ${me.name} (requester ${x.requestedBy}), expires ${x.expires}`);
+      x.decidedBy = me.name; x.decidedReason = reason; await t.update("control", id, rec.data, rec.version);
+      await tellAbout(t, a.requestedBy, a, requestDecidedText(me.name, a.title, decision === "approve" ? "approved" : "rejected", reason));
       return ok(true);
     });
   }, { decides: true });

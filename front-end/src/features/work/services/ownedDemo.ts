@@ -20,6 +20,7 @@ import { aiDescribeStale, type AiDescription } from "@/lib/actionable";
 import { ISSUE_CLOSE_TTL_H, STALE_COPY, ownerPathBlock, riskClosedBlock } from "@/lib/rulesWs";
 import { riskLog, riskNorm, todayIso } from "@/lib/risk";
 import { aiSignalsOf, demoSignalId } from "@/lib/aiSignals";
+import { recordReviewDemo } from "@/lib/riskReviewDemo";
 import { nextId } from "@/services/audits";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -120,6 +121,13 @@ export function markActionDoneDemo(riskId: string, n: number): true {
   a.done = true; history(r, `Action done: ${a.text} (${OWNER_VIA})`);
   if (r.actions.every((x: any) => x.done || x.cancelled)) { r.actions.forEach((x: any) => { x.at ??= todayIso(); }); history(r, "All treatment actions complete; exposure at residual"); }
   wsLog("risk.action.done", `${r.id}: ${a.text}; ${OWNER_VIA}`, "Risk");
+  return true;
+}
+
+/** The owner's review of a risk that changed nothing (server/ws/owned.ts riskReviewed). */
+export function recordRiskReviewDemo(id: string, note: string): true {
+  const me = ownerFor("risk"); const r = DATA.risks.find((x) => x.id === str(id, 40)); if (!r || !isSamePerson(r.owner, me.name)) notFound("Risk");
+  const out = recordReviewDemo(r, note, OWNER_VIA); if (!out.ok) refuse(out.msg!);
   return true;
 }
 

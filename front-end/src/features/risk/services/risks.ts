@@ -28,6 +28,9 @@ export const acceptRoleBlock = (r: { review?: string; l: number; i: number; rl: 
   (r.review === "Submitted" ? RISK_AWAITING_REVIEW : null) || riskAcceptRoleBlock(appStore.get().role.replace(/2$/, ""), sRes(r));
 import roles from "@/data/roles.json";
 import { notifyDemo } from "@/lib/demoNotices";
+import { tellDemo } from "@/lib/demoTell";
+import { acceptanceEndedText, riskReviewBlock } from "@/lib/riskReview";
+import { recordReviewDemo } from "@/lib/riskReviewDemo";
 import { selfReason } from "@/lib/grcSod";
 import { apiFetch, viaApi } from "@/services/http";
 import { wsPost } from "@/services/ws";
@@ -121,6 +124,12 @@ export function saveScores(id: string, scores: Partial<RiskScores>, o: { expect?
     return { ok: true, before, changed, invalidated: invalidated || "", reviewReset };
   }, () => post<Res<ScoresSaved>>(`/risks/${enc(id)}/scores`, { scores, ...(o.expect ? { expect: o.expect } : {}), ...(o.undo ? { undo: true } : {}) }));
 }
+/** Owner decision 2026-12-29: the risk's owner records a review that changed nothing (lib/riskReview.ts, the server's rule). */
+export function recordReview(id: string, noteIn: string): Promise<Res<{ reviewed: string }>> {
+  return viaApi<Res<{ reviewed: string }>>(() => recordReviewDemo(riskFindR(id), noteIn), () => post<Res<{ reviewed: string }>>(`/risks/${enc(id)}/reviewed`, { note: noteIn }));
+}
+/** Why the signed-in person cannot record a review of this risk (null: they may; undefined: they do not own it). */
+export const reviewBlock = (r: any): string | null | undefined => (isMe(r.owner) ? riskReviewBlock(r) : undefined);
 export function mapControl(id: string, cid: string): Promise<Res<{ reviewReset: boolean }>> {
   return viaApi<Res<{ reviewReset: boolean }>>(() => {
     if (!edit()) return DENIED;
@@ -188,6 +197,7 @@ export function approveRisk(id: string): Promise<Res> {
     const r = riskFindR(id); if (!r) return NOT_FOUND;
     assertNotSelf("you edited or submitted this risk, so a different person must approve it", r.lastEditedBy, r.submittedBy);
     r.review = "Approved"; r.approvedBy = getActor().name; r.approvedAt = todayIso(); if (r.status === "In review") r.status = "Open"; riskLog(r, "Approved");
+    tellDemo([r.submittedBy, r.owner], "risk", "/ws/risk", `${getActor().name} approved risk ${r.id} ${String(r.title).slice(0, 80)}.`);
     return { ok: true };
   }, () => post<Res>(`/risks/${enc(id)}/approve`, {}));
 }
@@ -197,6 +207,7 @@ export function requestChanges(id: string, noteIn: string): Promise<Res> {
     const note = clampText(noteIn, 500); if (!note) return { ok: false, msg: "A note is required to request changes" };
     const r = riskFindR(id); if (!r) return NOT_FOUND;
     r.review = "Changes requested"; riskLog(r, "Changes requested: " + note);
+    tellDemo([r.submittedBy, r.owner], "risk", "/ws/risk", `${getActor().name} asked for changes to risk ${r.id}: ${note.slice(0, 120)}`);
     return { ok: true };
   }, () => post<Res>(`/risks/${enc(id)}/request-changes`, { note: noteIn }));
 }
@@ -277,10 +288,11 @@ export function decideBoardEvidence(id: string, decision: "approve" | "reject", 
     if (decision === "approve") {
       const ap = approveReq(p.approvalId, reason);           // engine: second person, approver role, not the requester or a forbidden person
       wsLog("risk.board-evidence.verified", r.id + " — Board ref " + p.board.ref + ", approval " + p.approvalId, "Risk");
-      if (ap.status === "Approved") finalizeBoardAcceptance(r);
+      if (ap.status === "Approved") { finalizeBoardAcceptance(r); if (r.status === "Accepted") tellDemo([p.recordedBy], "risk", "/ws/risk", `${getActor().name} verified the Board evidence ${p.board.ref} for risk ${r.id}. The risk is accepted.`); }
     } else {
       rejectReq(p.approvalId, reason);
       delete r.pendingAcceptance; riskLog(r, "Board evidence " + p.board.ref + " rejected: " + reason);
+      tellDemo([p.recordedBy], "risk", "/ws/risk", `${getActor().name} rejected the Board evidence ${p.board.ref} for risk ${r.id}: ${reason.slice(0, 120)}`);
       wsLog("risk.board-evidence.rejected", r.id + " — Board ref " + p.board.ref + ", approval " + p.approvalId, "Risk");
     }
     return { ok: true };
@@ -329,8 +341,10 @@ export function reopenRisk(id: string, reason = ""): Promise<Res> {
   return viaApi<Res>(() => {
     if (!edit()) return DENIED;
     const r = riskFindR(id); if (!r) return NOT_FOUND; notClosed(r);
-    if (r.status === "Expired") { retireExpired(r, "reopened by " + getActor().name); if (r.pendingAcceptance) riskCancelPending(r, "risk reopened"); } // GAP-033
+    const acc = r.acceptance; const then = reason.trim() ? "reopened: " + clampText(reason, 300) : "reopened by " + getActor().name;
+    if (r.status === "Expired") { retireExpired(r, then); if (r.pendingAcceptance) riskCancelPending(r, "risk reopened"); } // GAP-033
     r.status = "Open"; r.treat = "Mitigate"; delete r.acceptance; touch(r); riskLog(r, "Risk reopened");
+    if (acc) tellDemo([r.owner, acc.recordedBy], "risk", "/ws/risk", acceptanceEndedText(r, then));
     return { ok: true };
   }, () => post<Res>(`/risks/${enc(id)}/reopen`, { reason }));
 }

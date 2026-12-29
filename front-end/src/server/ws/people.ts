@@ -10,6 +10,7 @@
    Device posture has no source until the device integrations (group 7): it is shown as "Not connected", never invented. */
 import { recordMatch } from "../aliasMatch";
 import { afterLeaving } from "../billingContact";
+import { afterLoss, leadsHeld } from "./afterLoss";
 import { NOTHING_LEFT, OFFBOARD_RUN_MAX, offboardLeftText, offboardLeftTotal, type OffboardLeft, type OffboardingRun } from "@/lib/offboard";
 import { sendMail } from "../mail";
 import { endRecoveryLink, recoveryLinkOf, recoveryMailBlock, recoveryRefusal } from "../passwordRecovery";
@@ -28,7 +29,6 @@ import type { Issue } from "./issues";
 import { policyOwnerChanged, type Policy } from "./policies";
 import { riskOwnerChanged, type Risk } from "./risk";
 import { WsConflict, type Actor, type Rec, type WsTx } from "./store";
-import { settleRequirement } from "../sso/planPause";
 import { removePasskeysOnReset, SUPPORT_RESETS, supportResets } from "../mfaReset";
 
 export interface Contractor { id: string; name: string; role: string; dept: string; contractor: true; addedBy: string; addedAt: number;
@@ -348,10 +348,11 @@ export function peopleRoutes(h: WsHelpers) {
         return { status: 202, body: { pending: true, id: a.id } };
       });
     }
-    const n = await tx(d, c, (t) => offboardIn(t, d, p, to, ""));
-    if (p.member) { await endSessions(d, p.id, me.tenantId, "Offboarded"); await afterLeaving(d, me); await settleRequirement(d, me.tenantId, me.ip); }
+    const had = p.member ? await leadsHeld(d, me.tenantId, p.id) : [];
+    const n = await tx(d, c, (t) => offboardIn(t, d, p, to, "")); let warn: { warning?: string } = {};
+    if (p.member) { await endSessions(d, p.id, me.tenantId, "Offboarded"); warn = await afterLoss(d, me, p, "was offboarded", had); await afterLeaving(d, me); }
     await dropFiles(d, n.files);
-    return ok({ pending: false, revoked: n.revoked, ...(n.run ? { remaining: n.run.left, runId: n.run.id } : {}) });
+    return ok({ pending: false, ...warn, revoked: n.revoked, ...(n.run ? { remaining: n.run.left, runId: n.run.id } : {}) });
   });
   /** Paging phase 1a (owner decision 7): the next run of an offboarding one run did not finish: at most OFFBOARD_RUN_MAX more items, as an
    *  admin or owner with a recently confirmed password. Items go to the run's recipient, or to another admin or owner named now (the first

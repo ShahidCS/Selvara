@@ -30,6 +30,7 @@
    (four-eyes `q.publish`, never the person who asked, wrote or edited it; one request may name several answers). The approval binds to the
    wording: a changed one is internal until published again, and an unverified one is not shown. Making it internal is immediate, by one admin
    or owner. Answers verified before this rule have no visibility and count as internal until someone decides. */
+import { questionnaireGivenText } from "@/lib/workItems";
 import { createHash } from "node:crypto";
 import { answerShown, answerBlock, draftFor, isPublicAnswer, LIBRARY_CHANGED, librarySource, needQuestions, PUBLISH_CHANGED, PUBLISH_MAX, PUBLISH_PENDING, publishBlock, questionsBlock, questionsOf, questionsPlan, withQuestions,
   type AnswerVisibility, type LibraryRef, type LibrarySource, type StoredSuggestion, type Suggestion } from "@/lib/answerLibrary";
@@ -363,12 +364,14 @@ export function questionnaireRoutes(h: WsHelpers) {
       const rec = await load(t, str(r.path[2], 20)); const q = rec.data;
       if (q.status === "Complete") invalid("This questionnaire has already been sent.");
       if (assigneesStale(q.assignees, r.body.was)) throw new WsConflict(STALE_COPY);
+      const had = new Set((q.assignees ?? []).map((x) => x.id));
       q.assignees = ids.map((id) => {
         const m = members.find((x) => x.id === id); if (m && !questionnaireWorkBlock(m.role)) return { id: m.id, name: m.name };
         return q.assignees?.find((x) => x.id === id) ?? invalid(m ? "Only admins, owners and members work on questionnaires." : "Choose active members of this company.");
       });
       await t.update("questionnaire", rec.id, q, rec.version);
       await t.audit("questionnaire.assigned", `${q.name} (${q.qid}) to ${q.assignees.length ? q.assignees.map((x) => x.name).join(", ") : "nobody"}`, "Vendor");
+      for (const x of q.assignees) if (!had.has(x.id) && x.id !== c.actor.id) await t.notify(x.id, questionnaireGivenText(c.actor.name, q.name, q.dueDate), `/ws/questionnaires/${encodeURIComponent(q.qid)}`);
       return ok({ qid: q.qid, assignees: q.assignees.map((x) => x.name) });
     });
   });

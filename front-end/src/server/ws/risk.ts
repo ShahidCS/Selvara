@@ -21,12 +21,14 @@ import {
   recordTitleBlock,
   archivedControlBlock, RISK_DECIDE_NOT_APPROVED, riskAcceptPendingBlock, riskNoDeciderText,
 } from "@/lib/rulesWs";
+import { RISK_REVIEW_NOTE_MAX, RISK_REVIEW_OWNER_ONLY, riskReviewBlock, riskReviewNoteBlock, riskReviewedLine, acceptanceEndedText, acceptancesEndedText } from "@/lib/riskReview";
+import { requestDecidedText } from "@/lib/requestPath";
 import type { Deps } from "../types";
 import type { ApprovalRow, MemberRow } from "../directory";
 import { liveEngagements, sharedSnapshotsOf, type Audit } from "./audits";
 import { IMPORT_DIFF_GONE, IMPORT_DIFF_PAGE, IMPORT_WAITING_NOTE, importChanges, importDiffBlock, importDiffCounts, type ImportDiff, type ImportDiffRow, type ImportDiffSince, type ImportDiffValues } from "@/lib/riskImportDiff";
 import { checkedWritten, convertedCount, convertedText, importScaleBlock, isImportScale, scaleLogText, type ImportScale, type WrittenScores } from "@/lib/riskImportScale";
-import { approvalsView, approversAmong, asMember, decidingRole, opensRequest, invalid, memberIn, membersOf, missing, modAllowed, namesOf, ok, refuse, str, sweepApprovals, sweepDue, txt, wsRoute, type Member, type WsHelpers, baseOf, governanceIn } from "./common";
+import { approvalsView, approversAmong, asMember, assertApprovers, tellAbout, tellAboutRecord, decidingRole, opensRequest, invalid, memberIn, membersOf, missing, modAllowed, namesOf, ok, refuse, str, sweepApprovals, sweepDue, txt, wsRoute, type Member, type WsHelpers, baseOf, governanceIn } from "./common";
 import { WsConflict, type Actor, type Rec, type WsTx } from "./store";
 import type { ProgressNote } from "./issues";
 
@@ -161,6 +163,18 @@ export async function riskOwnerChanged(t: WsTx, r: Risk, to: { id: string; name:
   if (r.pendingAcceptance) await cancelPending(t, r, `the owner changed (${why.slice(0, 200)})`, fromId);
   return reviewReset(t, r, "owner");
 }
+/** Tells the owner of an acceptance's risk and whoever recorded it that it ended, with the risk's page. */
+const tellEnded = (t: WsTx, r: Risk, acc: Acceptance, why: string) => tellAboutRecord(t, [r.ownerId, acc.recordedById], "risk", "/ws/risk", acceptanceEndedText(r, why));
+/** Owner decision 2026-12-29: the risk's owner records a review that changed nothing. It does not make them the last editor, and the scores and
+ *  the approval stay (lib/riskReview.ts). `via`: from My Work, for an owner whose role does not open the register. */
+export async function reviewedIn(t: WsTx, rec: Rec<Risk>, noteIn: unknown, via = "") {
+  const r = rec.data; if (r.ownerId !== t.actor.id) refuse(RISK_REVIEW_OWNER_ONLY);
+  const why = riskReviewBlock(r); if (why) invalid(why);
+  const note = txt(noteIn, RISK_REVIEW_NOTE_MAX); const bad = riskReviewNoteBlock(note); if (bad) invalid(bad);
+  r.reviewed = isoDayOf(t.now); log(t, r, riskReviewedLine(note)); await save(t, rec);
+  await t.audit("risk.reviewed", `${r.id}: ${note}${via ? `; ${via}` : ""}`, "Risk");
+  return { reviewed: r.reviewed };
+}
 /** The highest band index an acceptance covers: the band it was accepted at. */
 const capIdx = (acc: Acceptance) => BANDS.indexOf(riskBand(acc.score));
 /** Why the risk's acceptance no longer holds at its residual (above the accepted band, or above 15 without Board evidence), or "" when it
@@ -172,15 +186,22 @@ function acceptanceBreach(r: Risk): string {
   if (sc > 15 && !acc.board) return `residual ${sc} is above 15 and has no Board approval evidence`;
   return "";
 }
-/** After a score change: an acceptance that no longer holds goes away (kept as `invalidatedAcceptance`) and the risk is Open again. */
-async function revalidate(t: WsTx, r: Risk): Promise<string | null> {
+/** After a score change: an acceptance that no longer holds goes away (kept as `invalidatedAcceptance`) and the risk is Open again; its owner and
+ *  whoever recorded it are told (`ended`: collected instead, for an import that tells each person once). */
+async function revalidate(t: WsTx, r: Risk, ended?: Ended[]): Promise<string | null> {
   const why = acceptanceBreach(r); if (!why) return null;
   const acc = r.acceptance!;
   r.invalidatedAcceptance = { ...acc, invalidatedAt: isoDayOf(t.now), invalidatedReason: why };
   delete r.acceptance; r.status = "Open"; r.treat = "Mitigate";
   log(t, r, "Acceptance invalidated: " + why);
   await t.audit("risk.acceptance.invalidated", `${r.id}: ${why}${acc.board ? ` (Board ref ${acc.board.ref})` : ""}`, "Risk");
+  if (ended) ended.push({ id: r.id, title: r.title, why, who: [r.ownerId, acc.recordedById] }); else await tellEnded(t, r, acc, why);
   return why;
+}
+interface Ended { id: string; title: string; why: string; who: (string | undefined)[] }
+/** One notice for each person whose acceptances an import ended. */
+async function tellAllEnded(t: WsTx, ended: readonly Ended[]) {
+  for (const id of new Set(ended.flatMap((x) => x.who))) { const theirs = ended.filter((x) => x.who.includes(id)); await tellAboutRecord(t, [id], "risk", "/ws/risk", theirs.length === 1 ? acceptanceEndedText(theirs[0], theirs[0].why) : acceptancesEndedText(theirs.map((x) => x.id))); }
 }
 const govOf = governanceIn;
 /** Drops an acceptance waiting for a decision, withdraws its request and tells the person who recorded it and the risk's owner (never the
@@ -191,8 +212,7 @@ async function cancelPending(t: WsTx, r: Risk, why: string, gone?: string) {
   if (a && a.status === "Pending") await t.setApproval(a.id, "Withdrawn", why.slice(0, 300));
   delete r.pendingAcceptance; log(t, r, "Pending acceptance cancelled: " + why);
   await t.audit("risk.acceptance.pending_cancelled", `${r.id}: ${why} (${p.board?.ref ?? ""}, ${p.approvalId ?? ""})`, "Risk");
-  for (const id of new Set([p.recordedById, r.ownerId])) if (id && id !== t.actor.id && id !== gone)
-    await t.notify(id, `The acceptance of risk ${r.id} ${r.title.slice(0, 80)} that was waiting for a decision was cancelled: ${why}.`, id === p.recordedById ? "/ws/risk" : undefined);
+  await tellAboutRecord(t, [p.recordedById, r.ownerId].filter((id) => id !== gone), "risk", "/ws/risk", `The acceptance of risk ${r.id} ${r.title.slice(0, 80)} that was waiting for a decision was cancelled: ${why}.`);
 }
 /** What an acceptance waits for: its Board evidence to be verified, a second-line concurrence with its owner's acceptance, a second person's
  *  approval, or (a High residual) the Risk Committee's; with the request each one makes. */
@@ -297,7 +317,7 @@ export async function sweepRisk(t: WsTx) {
       acc.expiredLogged = true;
       log(t, r, `Acceptance expired on ${acc.until}; the risk is Expired: accept it again or reopen it`, true);
       await t.audit("risk.acceptance.expired", `${r.id}: accepted by ${acc.by} until ${acc.until}; status Expired`, "Risk", true);
-      if (r.ownerId) await t.notify(r.ownerId, `The acceptance of risk ${r.id} ${r.title.slice(0, 80)} expired on ${acc.until}. Accept it again or reopen it.`);
+      if (r.ownerId) await t.notify(r.ownerId, `The acceptance of risk ${r.id} ${r.title.slice(0, 80)} expired on ${acc.until}. Accept it again or reopen it.`, modAllowed((await t.activeRoles([r.ownerId])).get(r.ownerId) ?? "", "risk") ? "/ws/risk" : undefined);
     } else {
       log(t, r, `Status set to Expired: the acceptance expired on ${acc.until}`, true);
       await t.audit("risk.acceptance.expired", `${r.id}: status Expired (the expiry on ${acc.until} was recorded earlier)`, "Risk", true);
@@ -385,7 +405,7 @@ function importedRisk(t: WsTx, id: string, a: ImportRow, o: { id: string; name: 
  *  `updates` false (an import applied at once, without the `risk.import` approval): a row whose risk exists by now refuses the whole import,
  *  so an update is never applied without its second admin (paging phase 1a; deny by default). */
 async function applyRows(t: WsTx, rows: ImportRow[], fileName: string, editor: { id: string; name: string }, members: readonly Member[], updates: boolean, scale: ImportScale | undefined) {
-  let nNew = 0, nUpd = 0, nClosed = 0, nWaiting = 0, nNoOwner = 0; const today = isoDayOf(t.now); const added = new Set<string>(); // risks this import created (a later row may repeat one)
+  let nNew = 0, nUpd = 0, nClosed = 0, nWaiting = 0, nNoOwner = 0; const today = isoDayOf(t.now); const added = new Set<string>(); const ended: Ended[] = []; // risks this import created (a later row may repeat one), and the acceptances it ended
   const ownerOf = (name: string) => { const o = importOwner(members, name); if (o === false) nNoOwner++; return o || null; };
   for (const a of rows) {
     const rec = a.id ? await t.get<Risk>("risk", a.id) : null;
@@ -398,7 +418,7 @@ async function applyRows(t: WsTx, rows: ImportRow[], fileName: string, editor: {
       r.lastEditedBy = editor.name; r.lastEditedById = editor.id;
       log(t, r, `Updated by import (${fileName})`);
       await reviewReset(t, r, `content (import ${fileName})`);
-      await revalidate(t, r);
+      await revalidate(t, r, ended);
       await save(t, rec); nUpd++;
     } else {
       const id = a.id && ID_RE.test(a.id) ? a.id : await nextRiskId(t);
@@ -408,6 +428,7 @@ async function applyRows(t: WsTx, rows: ImportRow[], fileName: string, editor: {
       await t.insert("risk", id, r); added.add(id); nNew++;
     }
   }
+  await tellAllEnded(t, ended);
   await t.audit("risk.register.imported", `${nNew} new, ${nUpd} updated (${fileName})${nClosed ? `; ${nClosed} closed risk${nClosed === 1 ? "" : "s"} left unchanged` : ""}${nWaiting ? `; ${nWaiting} risk${nWaiting === 1 ? "" : "s"} with an acceptance awaiting a decision left unchanged` : ""}${nNoOwner ? `; ${nNoOwner} owner${nNoOwner === 1 ? "" : "s"} not set (${NO_OWNER_WHY})` : ""}${scaleLogText(scale, convertedCount(rows))}`, "Risk");
   return { nNew, nUpd, ...(nClosed ? { nClosed } : {}), ...(nWaiting ? { nWaiting } : {}), ...(nNoOwner ? { nNoOwner } : {}) };
 }
@@ -465,6 +486,9 @@ function cleanRow(x: Record<string, unknown>, scale: ImportScale | undefined): I
     ...(was && Object.keys(was).length ? { was } : {}),
   };
 }
+
+/** An import that changes risks, with nobody but the person importing who could decide it. */
+export const RISK_NO_REGISTER_ADMIN = "This file changes risks, and nobody else in your company can approve that. Ask an admin to invite a second admin in Team & Rules.";
 
 export function riskRoutes(h: WsHelpers) {
   const tx = <T,>(d: Deps, c: { actor: Actor }, w: (t: WsTx) => Promise<T>) => d.ws.tx(c.actor, d.now(), w);
@@ -615,12 +639,13 @@ export function riskRoutes(h: WsHelpers) {
     if (approve) {
       x.review = "Approved"; x.approvedBy = c.actor.name; x.approvedById = c.actor.id; x.approvedAt = isoDayOf(t.now);
       if (x.status === "In review") x.status = "Open"; log(t, x, "Approved"); await save(t, rec); await t.audit("risk.approved", x.id, "Risk");
+      await tellAboutRecord(t, [x.submittedById, x.ownerId], "risk", "/ws/risk", `${c.actor.name} approved risk ${x.id} ${x.title.slice(0, 80)}.`);
     }
     else {
       const note = txt(r.body.note, 500); if (!note) invalid("A note is required to request changes");
       x.review = "Changes requested"; if (x.status === "In review") x.status = "Open"; log(t, x, "Changes requested: " + note); await save(t, rec);
       await t.audit("risk.changes_requested", `${x.id}: ${note.slice(0, 200)}`, "Risk");
-      if (x.submittedById && x.submittedById !== c.actor.id) await t.notify(x.submittedById, `${c.actor.name} asked for changes to risk ${x.id}: ${note.slice(0, 120)}`);
+      await tellAboutRecord(t, [x.submittedById, x.ownerId], "risk", "/ws/risk", `${c.actor.name} asked for changes to risk ${x.id}: ${note.slice(0, 120)}`);
     }
     return ok({ ok: true });
   }));
@@ -715,7 +740,7 @@ export function riskRoutes(h: WsHelpers) {
         await t.setApproval(a.id, "Rejected", reason); await t.audit(`approval.${CONCUR_KIND}.rejected`, `${a.title} (${a.id}); reason: ${reason}`, "Approval");
         delete x.pendingAcceptance; log(t, x, `Concurrence declined by ${me.name}: ${reason}`); await save(t, rec);
         await t.audit("risk.acceptance.concurrence_declined", `${x.id}, approval ${a.id}`, "Risk");
-        if (p.recordedById) await t.notify(p.recordedById, `${me.name} did not concur with your acceptance of risk ${x.id}: ${reason.slice(0, 120)}`);
+        if (p.recordedById) await t.notify(p.recordedById, `${me.name} did not concur with your acceptance of risk ${x.id}: ${reason.slice(0, 120)}`, "/ws/risk");
         return ok({ ok: true });
       }
       await t.vote(a.id, reason); await t.setApproval(a.id, "Approved", reason);
@@ -726,7 +751,7 @@ export function riskRoutes(h: WsHelpers) {
         x.status = "Accepted"; x.treat = "Accept"; x.acceptance = { ...p, concurredBy: me.name, concurredById: me.id, concurredAt: isoDayOf(t.now) }; delete x.pendingAcceptance;
         log(t, x, `${me.name} concurred; risk accepted by its owner ${p.recordedBy}`);
         await t.audit("risk.accepted", `${x.id} — ${p.by} (residual ${p.score}, band requires ${p.required}); owner's acceptance, concurred by ${me.name} (approval ${a.id})`, "Risk");
-        if (p.recordedById) await t.notify(p.recordedById, `${me.name} concurred with your acceptance of risk ${x.id}.`);
+        if (p.recordedById) await t.notify(p.recordedById, `${me.name} concurred with your acceptance of risk ${x.id}.`, "/ws/risk");
       }
       await save(t, rec);
       return ok({ ok: true });
@@ -746,7 +771,7 @@ export function riskRoutes(h: WsHelpers) {
         await t.setApproval(a.id, "Rejected", reason); await t.audit(`approval.${a.kind}.rejected`, `${a.title} (${a.id}); reason: ${reason}`, "Approval");
         delete x.pendingAcceptance; log(t, x, `Acceptance not approved by ${me.name}: ${reason}`); await save(t, rec);
         await t.audit("risk.acceptance.second_rejected", `${x.id}, approval ${a.id}`, "Risk");
-        if (p.recordedById) await t.notify(p.recordedById, `${me.name} did not approve your acceptance of risk ${x.id}: ${reason.slice(0, 120)}`);
+        if (p.recordedById) await t.notify(p.recordedById, `${me.name} did not approve your acceptance of risk ${x.id}: ${reason.slice(0, 120)}`, "/ws/risk");
         return ok({ ok: true });
       }
       await t.vote(a.id, reason); await t.setApproval(a.id, "Approved", reason);
@@ -758,7 +783,7 @@ export function riskRoutes(h: WsHelpers) {
         x.status = "Accepted"; x.treat = "Accept"; x.acceptance = { ...acc, second: p.second, secondBy: me.name, secondById: me.id, secondAt: isoDayOf(t.now) }; delete x.pendingAcceptance;
         log(t, x, `${me.name} approved; risk accepted by ${p.recordedBy}`);
         await t.audit("risk.accepted", `${x.id} — ${p.by} (residual ${p.score}, band requires ${p.required}); approved by ${me.name}${p.second === "committee" ? " for the Risk Committee" : ""} (approval ${a.id})`, "Risk");
-        if (p.recordedById) await t.notify(p.recordedById, `${me.name} approved your acceptance of risk ${x.id}.`);
+        if (p.recordedById) await t.notify(p.recordedById, `${me.name} approved your acceptance of risk ${x.id}.`, "/ws/risk");
       }
       await save(t, rec);
       return ok({ ok: true });
@@ -776,14 +801,14 @@ export function riskRoutes(h: WsHelpers) {
         await t.setApproval(a.id, "Rejected", reason); await t.audit("approval.risk.board-evidence.rejected", `${a.title} (${a.id}); reason: ${reason}`, "Approval");
         delete x.pendingAcceptance; log(t, x, `Board evidence ${p.board!.ref} rejected: ${reason}`); await save(t, rec);
         await t.audit("risk.board-evidence.rejected", `${x.id} — Board ref ${p.board!.ref}, approval ${a.id}`, "Risk");
-        if (p.recordedById) await t.notify(p.recordedById, `${me.name} rejected the Board evidence ${p.board!.ref} for risk ${x.id}: ${reason.slice(0, 120)}`);
+        if (p.recordedById) await t.notify(p.recordedById, `${me.name} rejected the Board evidence ${p.board!.ref} for risk ${x.id}: ${reason.slice(0, 120)}`, "/ws/risk");
         return ok({ ok: true });
       }
       await t.vote(a.id, reason); await t.setApproval(a.id, "Approved", reason);
       await t.audit("approval.risk.board-evidence.approved", `${a.title} (${a.id}); reason: ${reason}`, "Approval");
       await t.audit("risk.board-evidence.verified", `${x.id} — Board ref ${p.board!.ref}, approval ${a.id}`, "Risk");
       if (sRes(x) !== p.score) await cancelPending(t, x, "residual score changed before the evidence was verified");
-      else { finalize(t, x, me); await t.audit("risk.accepted", `${x.id} — ${BOARD} (Board ref ${p.board!.ref}, approval ${a.id}, recorded by ${p.recordedBy})`, "Risk"); }
+      else { finalize(t, x, me); await t.audit("risk.accepted", `${x.id} — ${BOARD} (Board ref ${p.board!.ref}, approval ${a.id}, recorded by ${p.recordedBy})`, "Risk"); await tellAboutRecord(t, [p.recordedById], "risk", "/ws/risk", `${me.name} verified the Board evidence ${p.board!.ref} for risk ${x.id}. The risk is accepted.`); }
       await save(t, rec);
       return ok({ ok: true });
     });
@@ -812,17 +837,18 @@ export function riskRoutes(h: WsHelpers) {
     const from = r.owner; touch(t, r);
     const reset = await riskOwnerChanged(t, r, to, why); await save(t, rec);
     await t.audit("risk.owner.changed", `${r.id}: ${from} → ${to.name} by ${me.name}: ${why}`, "Risk");
-    await t.notify(to.id, `${me.name} made you the owner of risk ${r.id} ${r.title.slice(0, 80)}.`);
+    await tellAboutRecord(t, [to.id], "risk", "/ws/risk", `${me.name} made you the owner of risk ${r.id} ${r.title.slice(0, 80)}.`);
     return { owner: to.name, reviewReset: reset };
   }, { members: true, material: true });
   const reopen = edit(async (_d, t, rec, b) => {
-    const r = rec.data; if ((r.status !== "Accepted" && r.status !== "Expired") || !r.acceptance) invalid("Only an accepted or expired risk can be reopened.");
+    const r = rec.data; if ((r.status !== "Accepted" && r.status !== "Expired") || !r.acceptance) invalid("Only an accepted or expired risk can be reopened."); const acc = r.acceptance!;
     const why = txt(b.reason, 300); const then = why ? `reopened: ${why}` : `reopened by ${t.actor.name}`;
     if (r.status === "Expired") { retireExpired(t, r, then); if (r.pendingAcceptance) await cancelPending(t, r, "risk reopened"); }
     else r.invalidatedAcceptance = { ...r.acceptance!, invalidatedAt: isoDayOf(t.now), invalidatedReason: then };
     r.status = "Open"; r.treat = "Mitigate"; delete r.acceptance; touch(t, r); log(t, r, "Risk reopened" + (why ? ": " + why : "")); await save(t, rec);
-    await t.audit("risk.reopened", r.id + (why ? ` — ${why.slice(0, 80)}` : ""), "Risk");
+    await t.audit("risk.reopened", r.id + (why ? ` — ${why.slice(0, 80)}` : ""), "Risk"); await tellEnded(t, r, acc, then);
   });
+  const reviewed = wsRoute(h, "risk", async (d, r, c) => tx(d, c, async (t) => { await sweepRisk(t); return ok({ ok: true, ...(await reviewedIn(t, await load(t, r.path[2]), r.body.note)) }); }));
   const close = edit(async (_d, t, rec, b) => {
     const r = rec.data; const me = t.actor;
     if (!isOpen(r)) invalid(r.status === "Closed" ? "This risk is already closed." : "Reopen the accepted risk before closing it.");
@@ -910,7 +936,8 @@ export function riskRoutes(h: WsHelpers) {
     { const bad = importScaleBlock(given, r.body.scale); if (bad) invalid(bad); } // the person's choice for the whole file (owner decision 2026-12-29)
     const scale = isImportScale(r.body.scale) ? r.body.scale : undefined;
     const rows = given.map((x) => cleanRow(x, scale)).filter((x): x is ImportRow => !!x);
-    const ms = await membersOf(d, c.actor); // with their roles (GAP-035), read before the unit of work (connGuard.ts)
+    const all = await d.dir.members(c.actor.tenantId, c.actor.id, "Active"); const ms = all.map(asMember); // with their roles (GAP-035) and duties, read before the unit of work (connGuard.ts)
+    const asked = { kind: "risk.import", approverRoles: ["admin"] };
     return tx(d, c, async (t) => {
       // paging phase 1a: the rows' own ids are looked up (every risk of the company, not the first 5,000 of a list), so an update to any
       // existing risk is counted and waits for the second admin
@@ -918,9 +945,10 @@ export function riskRoutes(h: WsHelpers) {
       const existing = new Set(found.map((x) => x.id));
       const nUpd = rows.filter((x) => x.id && existing.has(x.id)).length; const nNew = rows.length - nUpd;
       if (!nUpd) return ok(await applyRows(t, rows, fileName, c.actor, ms, false, scale));
+      assertApprovers(c.actor, approversAmong(all, c.actor, "risk", asked), { ...asked, forbid: [], needs: 1, none: RISK_NO_REGISTER_ADMIN });
       const id = `IM-${await t.next("risk-import", 0)}`;
       const ap = await t.request({
-        kind: "risk.import", title: `Risk import ${fileName}: ${nNew} new, ${nUpd} update${nUpd !== 1 ? "s" : ""}`, subject: fileName, needs: 1, approverRoles: ["admin"],
+        ...asked, title: `Risk import ${fileName}: ${nNew} new, ${nUpd} update${nUpd !== 1 ? "s" : ""}`, subject: fileName, needs: 1,
         forbid: [], ttlMs: RISK_IMPORT_TTL_H * 3600_000, payload: { importId: id, fileName, nNew, nUpd, ids: rows.filter((x) => x.id && existing.has(x.id)).slice(0, 50).map((x) => x.id) },
       });
       // the version of each risk the file updates, so its approver is told when one changed after staging (owner decision 2026-12-06, item 5)
@@ -952,7 +980,7 @@ export function riskRoutes(h: WsHelpers) {
       if (decision === "reject") {
         await t.setApproval(a.id, "Rejected", reason); await t.audit("approval.risk.import.rejected", `${a.title} (${a.id}); reason: ${reason}`, "Approval");
         if (rec) await t.remove("risk-import", rec.id, rec.version);
-        await t.audit("risk.import.rejected", `${a.id}: ${a.payload.fileName} not applied`, "Risk");
+        await t.audit("risk.import.rejected", `${a.id}: ${a.payload.fileName} not applied`, "Risk"); await tellAbout(t, a.requestedBy, a, requestDecidedText(me.name, a.title, "rejected", reason));
         return ok({ nNew: 0, nUpd: 0 });
       }
       if (!rec || rec.data.applied) invalid("The staged import is no longer available.");
@@ -960,7 +988,7 @@ export function riskRoutes(h: WsHelpers) {
       await t.audit("approval.risk.import.approved", `${a.title} (${a.id}); reason: ${reason}`, "Approval");
       const res = await applyRows(t, rec!.data.rows, rec!.data.fileName, { id: rec!.data.importerId, name: rec!.data.importer }, ms, true, rec!.data.scale);
       await t.remove("risk-import", rec!.id, rec!.version); // applied once: the staged rows go
-      await t.audit("risk.import.approved", `${a.id}: applied ${res.nNew} new, ${res.nUpd} updated (${rec!.data.fileName})`, "Risk");
+      await t.audit("risk.import.approved", `${a.id}: applied ${res.nNew} new, ${res.nUpd} updated (${rec!.data.fileName})`, "Risk"); await tellAbout(t, a.requestedBy, a, requestDecidedText(me.name, a.title, "approved"));
       return ok(res);
     });
   }, { decides: true });
@@ -986,7 +1014,7 @@ export function riskRoutes(h: WsHelpers) {
   return {
     "GET ws/data/risk": data, "POST ws/risks": create, "POST ws/risks/snapshots": snapshot, "GET ws/risks/snapshots/:id": snapshotGet,
     "POST ws/risks/import": imp, "POST ws/risk-imports/:id/:decision": impDecide, "GET ws/risk-imports/:id": impDiff, "GET ws/risk-imports/:id/from/:n": impDiff,
-    "POST ws/risks/:id/edit": content, "POST ws/risks/:id/score": scoreR, "POST ws/risks/:id/scores": scoresR, "POST ws/risks/:id/controls": mapC, "POST ws/risks/:id/controls/:cid/delete": unmapC,
+    "POST ws/risks/:id/edit": content, "POST ws/risks/:id/score": scoreR, "POST ws/risks/:id/scores": scoresR, "POST ws/risks/:id/reviewed": reviewed, "POST ws/risks/:id/controls": mapC, "POST ws/risks/:id/controls/:cid/delete": unmapC,
     "POST ws/risks/:id/actions": addAct, "POST ws/risks/:id/actions/:n/toggle": toggleAct, "POST ws/risks/:id/actions/:n/cancel": cancelAct,
     "POST ws/risks/:id/submit": submit, "POST ws/risks/:id/approve": decideReview(true), "POST ws/risks/:id/request-changes": decideReview(false),
     "POST ws/risks/:id/accept": accept, "POST ws/risks/:id/concurrence/decision": concurDecide, "POST ws/risks/:id/second-approval/decision": secondDecide, "POST ws/risks/:id/board-evidence/decision": boardDecide, "POST ws/risks/:id/board-evidence/withdraw": boardWithdraw,

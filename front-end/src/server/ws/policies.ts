@@ -33,6 +33,9 @@
    expiry's messages name the window the request was opened with. Status names follow the spec boards (lib/policyStatus.ts): the stored
    top-level status says Approved for a policy in force ("Active" before, read as Approved) and Awaiting approval while the working version's
    request is open in the approvals queue; Review due and Overdue are derived from the review date, never stored. */
+import type { ActionItem } from "@/lib/actionable";
+import { returnedPolicyWork, serverPerson } from "@/lib/workItems";
+import { policyApprovedText, policyPublishedText } from "@/lib/requestPath";
 import {
   POLICY_APPROVE_KIND, POLICY_CYCLES, POLICY_EMERGENCY_DAYS, addBusinessDaysIso, addMonthsIso, endOfLocalDay, isoDayOf, nextMinor,
   policyApproveBlock, policyApproveTitle, policyApproverBlock, policyDecideExceptionBlock, policyEditBlock, policyEffectiveBlock, policyEmergencyBlock, policyPublishBlock, policyPublisherBlock,
@@ -49,7 +52,7 @@ import {
 } from "@/lib/policyEmergency";
 import { APPROVAL_FIELDS, NO_TEXT_APPROVE, NO_TEXT_APPROVER, NO_TEXT_EMERGENCY, NO_TEXT_EXCEPTION, NO_TEXT_PUBLISH, NO_TEXT_SUBMIT, policyTextBlock } from "@/lib/policyText";
 import type { Deps } from "../types";
-import { approversFor, approvalsView, decidingRole, invalid, membersOf, modAllowed, missing, namesOf, ok, refuse, str, sweepApprovals, txt, wsRoute, type WsHelpers, baseOf } from "./common";
+import { approversFor, approvalsView, decidingRole, invalid, membersOf, modAllowed, missing, namesOf, ok, refuse, str, sweepApprovals, txt, wsRoute, type WsHelpers, baseOf, tellAboutRecord } from "./common";
 import { POLICY_APPROVER_NOT_ELIGIBLE, leadsProgramme } from "@/lib/duties";
 import { assertNotFrozen, auditorScope, scopeGuard, withoutMemberIds } from "./audits";
 import { actsAs, delegationsOf, sweepDelegations } from "./delegation";
@@ -235,7 +238,7 @@ export async function lapseReviews(t: WsTx): Promise<Map<string, number>> {
  *  policy's owner: the draft of such a normal approval, while it waits to be submitted. */
 export async function policyWorkOf(t: WsTx, me: Actor) {
   const decide: { id: string; name: string; ver: string; kind: "approve" | "publish"; onBehalfOf: string | null; requestId?: string; expiresAt?: number }[] = []; const acks: { id: string; name: string; ver: string }[] = [];
-  const unapproved: { id: string; name: string; ver: string; detail: string }[] = []; const submit: { id: string; name: string; ver: string; detail: string }[] = []; const settles = !policyUnapprovedBlock(me.role) && modAllowed(me.role, "policies");
+  const unapproved: { id: string; name: string; ver: string; detail: string }[] = []; const submit: { id: string; name: string; ver: string; detail: string }[] = []; const returned: ActionItem[] = []; const person = serverPerson(me, (mod) => modAllowed(me.role, mod)); const settles = !policyUnapprovedBlock(me.role) && modAllowed(me.role, "policies");
   // WS6: the person's acknowledgements, read by person (every one); one counts for the live version when it names that version's content
   const today = isoDayOf(t.now); const mine = await acksOfUser(t, me.id);
   const recs: Rec<Policy>[] = []; await t.scan<Policy>("policy", {}, (b) => { recs.push(...b); }, { batch: 500 }); // every policy: a list stops at its limit
@@ -247,6 +250,7 @@ export async function policyWorkOf(t: WsTx, me: Actor) {
     const w = work(p); const u = unapprovedInForce(p.versions, p.exceptions);
     if (u && settles && !u.underWay) unapproved.push({ id: p.id, name: u.version.name, ver: u.version.ver, detail: `${unapprovedText(u)}. ${startedText(u)}`.trim() });
     if (u && w && waitsForOwner(u) && modAllowed(me.role, "policies") && !policySubmitBlock(me.role, p.ownerId === me.id, p.owner, w.status)) submit.push({ id: p.id, name: w.name, ver: w.ver, detail: `${unapprovedText(u)}.` });
+    if (p.ownerId === me.id) returned.push(...returnedPolicyWork(person, p, w));
     if (!w || !modAllowed(me.role, "policies") || (w.status !== "In review" && w.status !== "Approved")) continue;
     const as = await viaDelegate(t, me, p, w);
     const base = { role: me.role, workStatus: w.status, approver: w.approver ?? null, isEditor: editorIds(w).has(me.id), actsAsApprover: as.ok };
@@ -256,7 +260,7 @@ export async function policyWorkOf(t: WsTx, me: Actor) {
     }
     if (w.status === "Approved" && !policyPublishBlock({ ...base, effective: w.effective, today }) && !ownerBlock(p, w, me, "publish")) decide.push({ id: p.id, name: w.name, ver: w.ver, kind: "publish", onBehalfOf: as.onBehalfOf });
   }
-  return { decide, acks, unapproved, submit };
+  return { decide, acks, unapproved, submit, returned };
 }
 /** The policy's text and next review follow the version made live again (none: the policy has no version in force). */
 function inForce(p: Policy, l: Version | null, today: string) {
@@ -518,6 +522,7 @@ export function policyRoutes(h: WsHelpers) {
         log(t, p, w!.ver, "Approved (immutable)", as.onBehalfOf ? `${reason} (on behalf of ${as.onBehalfOf}, by delegation)` : reason);
         await save(t, rec); await dropDraft(t, p.id, read);
         await t.audit("policy.approved", `${p.id} v${w!.ver} by ${me.name}${as.onBehalfOf ? ` on behalf of ${as.onBehalfOf} (delegation)` : ""}, effective ${eff}`, "Policy", false, { onBehalfOf: as.onBehalfOfId ?? null, changes: { approvedHash: { from: null, to: hash } } });
+        await tellAboutRecord(t, [a?.requestedBy, p.ownerId], "policies", `/ws/policies/${p.id}`, policyApprovedText(me.name, p.id, w!));
         return ok({ ver: w!.ver });
       }
       if (what === "publish") {
@@ -554,6 +559,7 @@ export function policyRoutes(h: WsHelpers) {
         log(t, p, w!.ver, "Published", "Effective " + (w!.effective || today) + (prev ? "; v" + prev.ver + " superseded (kept in history)" : ""));
         await save(t, rec); await dropDraft(t, p.id, w!.ver);
         await t.audit("policy.published", `${p.id} v${w!.ver} by ${me.name}${as.onBehalfOf ? ` on behalf of ${as.onBehalfOf} (delegation)` : ""}` + (prev ? `, supersedes v${prev.ver}` : ""), "Policy", false, { onBehalfOf: as.onBehalfOfId ?? null, changes: { publishedHash: { from: null, to: hash } } });
+        await tellAboutRecord(t, [w!.submittedById, p.ownerId], "policies", `/ws/policies/${p.id}`, policyPublishedText(me.name, p.id, w!));
         return ok({ ver: w!.ver });
       }
       if (what === "emergency") {

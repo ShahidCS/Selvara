@@ -16,6 +16,7 @@
    - Signals become real risks and issues through the Risk and Issues modules (their own audit entries), with a real owner and due date;
      dismissing one needs a reason. In production signals come from the AI Assistant's PII blocker; other sources arrive with integrations.
    - Discovered (shadow) AI starts empty: no discovery source is connected yet. */
+import { aiAssessmentDecideBlock, aiConfirmBlock, aiReviewBlock, serverPerson } from "@/lib/workItems";
 import { aiAssessmentBlock, aiAssessmentObligation, aiBiasObligation, aiObligationsRaised, aiReviewAgain, aiReviewEvidenceBlock, isoDayOf, roleBlock, recordTitleBlock } from "@/lib/rulesWs";
 import { aiDescribeStale } from "@/lib/actionable";
 import type { ApprovalRow } from "../directory";
@@ -89,6 +90,7 @@ async function view(t: WsTx, a: AiSystem) {
   };
 }
 const manageBlock = (me: Actor, a: AiSystem) => (["admin", "owner"].includes(me.role) || a.ownerId === me.id ? null : "Not permitted: only the AI system owner, an admin or an owner can change this.");
+const personOf = (me: Actor) => serverPerson(me, () => true); // who may take each decision: lib/workItems.ts, as My Work lists it
 const decideBlock = (me: Actor, what: string) => roleBlock(me.role, what, "admin", "owner");
 const forbidOf = (a: AiSystem, ...ids: string[]) => [...new Set([a.ownerId, ...ids].filter(Boolean))];
 const withId = (ids: string[] | undefined, id: string) => [...new Set([...(ids ?? []), id].filter(Boolean))];
@@ -257,9 +259,7 @@ export function aiRoutes(h: WsHelpers) {
   const review = edit(async (_d, t, rec, b, _p, me) => {
     const a = rec.data;
     if (a.status === "In review") {
-      refuse(decideBlock(me, "completing the review (approval)"));
-      if (me.id === a.registeredById || me.id === a.ownerId) refuse("Segregation of duties: you registered or own this AI system, so a different admin or owner must complete its review.");
-      if (a.formerOwnerIds?.includes(me.id)) refuse("Segregation of duties: you owned this AI system during this review, so a different admin or owner must complete it.");
+      refuse(aiReviewBlock(personOf(me), a));
       if (a.euState.state !== "Confirmed") invalid("Confirm the EU AI Act classification first.");
       if (a.euClass === "Prohibited") invalid("A prohibited system cannot be approved for use.");
       const gap = aiReviewEvidenceBlock(a); if (gap) invalid(gap); // BP-009
@@ -298,8 +298,7 @@ export function aiRoutes(h: WsHelpers) {
     const a = rec.data; refuse(decideBlock(me, "confirming a classification"));
     if (a.euState.state !== "Draft" || !a.euDraft) invalid("There is no draft classification to confirm.");
     if (b.cls !== undefined && String(b.cls) !== a.euDraft!.cls) invalid("The draft changed since you opened it. Reload and check it before confirming.");
-    if (me.id === a.euState.draftById || me.id === a.ownerId) refuse("Segregation of duties: a different person than the drafter or the system owner must confirm this classification.");
-    if (a.euState.formerOwnerIds?.includes(me.id)) refuse("Segregation of duties: you owned this AI system while this classification was a draft, so a different person must confirm it.");
+    refuse(aiConfirmBlock(personOf(me), a));
     const r = a.euDraft!; const tighter = GUARDRAILS.indexOf(r.guardrail) > GUARDRAILS.indexOf(a.guardrail);
     // GAP-044: a class that asks more of an Approved system sends it back to In review, so its review checks the new obligations
     const fromConfirmed = a.euClass === "Not classified" ? "" : a.euClass; // the class in force (a draft sits beside it, in euDraft)
@@ -339,8 +338,7 @@ export function aiRoutes(h: WsHelpers) {
   const friaDecide = (approve: boolean) => edit(async (_d, t, rec, b, _p, me) => {
     const a = rec.data; const f = a.fria; refuse(decideBlock(me, "reviewing an impact assessment"));
     if (f.review !== "Submitted") invalid(approve ? "Nothing is awaiting approval." : "Nothing is awaiting review.");
-    if ([f.submittedById, f.byId, a.ownerId].includes(me.id)) refuse(`Segregation of duties: a different person than the submitter, the author or the system owner must ${approve ? "approve" : "review"} this impact assessment.`);
-    if (f.formerOwnerIds?.includes(me.id)) refuse(`Segregation of duties: you owned this AI system while this impact assessment was open, so a different person must ${approve ? "approve" : "review"} it.`);
+    refuse(aiAssessmentDecideBlock(personOf(me), a, approve ? "approve" : "review"));
     if (approve) {
       const gap = aiAssessmentBlock(a); if (gap) invalid(`${gap} Return it with changes.`); // BP-009: submitted before this rule, or the class was raised meanwhile
       f.review = "Approved"; f.approvedBy = me.name; f.approvedById = me.id; f.date = f.date || isoDayOf(t.now);

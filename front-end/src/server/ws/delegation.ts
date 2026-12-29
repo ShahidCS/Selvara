@@ -23,8 +23,8 @@ import type { Deps } from "../types";
 import { consumeStepUp } from "../stepup";
 import { sha256Hex } from "../crypto";
 import { logFailure, logSecurityEvent } from "../errors";
-import { sendMail, type DelegationEvent } from "../mail";
-import { invalid, missing, ok, onCommitted, pickOne, refuse, str, sweepDue, txt, wsRoute, type WsHelpers } from "./common";
+import { sendMail, type DelegationEvent, type Template } from "../mail";
+import { EXPIRED_TOLD_MS, invalid, missing, ok, onCommitted, pickOne, refuse, str, sweepDue, txt, wsRoute, type WsHelpers } from "./common";
 import { cmpC, WsConflict, type Actor, type Rec, type WsTx } from "./store";
 
 export interface Delegation {
@@ -57,11 +57,13 @@ const endOf = (ev: DelegationEvent, x: Delegation) => (ev === "ended" ? x.revoke
 async function notifyAll(t: WsTx, ev: DelegationEvent, x: Delegation, people: Person[], actorId: string | null, by: string) {
   for (const p of delegationRecipients(people, x, actorId)) await t.notify(p.id, noticeText(ev, x, p, by), DELEGATION_PATH);
 }
+/** The email about an event of a delegation: the two names, the end time and the link. */
+export const delegationMail = (origin: string, ev: DelegationEvent, x: Delegation): Template => ({ t: "delegation", event: ev, from: x.from, to: x.to, until: utc(endOf(ev, x)), link: `${origin}${DELEGATION_PATH}` });
 /** The same people by email, after the change committed: the two names, the end time and the link. A failure never undoes the change. */
 async function mailAll(d: Deps, a: Actor, ev: DelegationEvent, x: Delegation, people: Person[], actorId: string | null) {
   for (const p of delegationRecipients(people, x, actorId)) {
     if (!p.email) continue;
-    await sendMail(d, p.email, { t: "delegation", event: ev, from: x.from, to: x.to, until: utc(endOf(ev, x)), link: `${d.site.origin}${DELEGATION_PATH}` }, { tenantId: a.tenantId, actor: actorId ? a.name : "System", ip: actorId ? a.ip : "system" }).catch(() => undefined);
+    await sendMail(d, p.email, delegationMail(d.site.origin, ev, x), { tenantId: a.tenantId, actor: actorId ? a.name : "System", ip: actorId ? a.ip : "system" }).catch(() => undefined);
   }
 }
 
@@ -93,13 +95,17 @@ export async function endLostDelegations(d: Deps, a: Actor, userId: string | nul
 }
 /** Records, once each, delegations that ran out. Paging phase 1b: only those due (not revoked, not recorded, run out) are read, oldest first;
  *  one request records at most SWEEP_MAX of them and the next continues (a delegation that ran out is never live, recorded or not). Each
- *  expiry is audited with the delegation as its record: WS1 tells exactly those delegations after this unit of work commits (tellExpiries). */
-export async function sweepDelegations(t: WsTx) {
+ *  expiry is audited with the delegation as its record: WS1 tells exactly those delegations after this unit of work commits (tellExpiries).
+ *  `job`: the hourly job records them, and nobody's request follows it: the people are told here, in the same unit of work, and `ran` gets
+ *  the delegations whose emails the job sends once it has committed. One that ran out long before is only recorded. */
+export async function sweepDelegations(t: WsTx, job?: { people: Person[]; ran: Delegation[] }) {
   await endLost(t, await t.find<Delegation>("delegation", LIVE(t.now)), true);
   return sweepDue<Delegation>(t, "delegation", { revokedAt: null, endedLogged: false, until: { lte: t.now } }, async (r) => {
     const x = r.data;
     if (x.revokedAt || x.endedLogged || !(x.until <= t.now)) return false;
-    x.endedLogged = true; await t.update("delegation", r.id, x, r.version);
+    x.endedLogged = true; const tells = !!job && t.now - x.until <= EXPIRED_TOLD_MS; if (job) x.expiryNotified = true;
+    await t.update("delegation", r.id, x, r.version);
+    if (tells) { await notifyAll(t, "expired", x, job.people, null, "System"); job.ran.push(x); }
     await t.audit("delegation.expired", `${r.id}: ${x.from} → ${x.to}, ran out at ${utc(x.until)}`, "Approval", true, record(r.id));
     return true;
   });

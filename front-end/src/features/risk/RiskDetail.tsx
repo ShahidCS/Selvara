@@ -17,6 +17,8 @@ import {
   riskScoreEffect, riskScoresOf, sCur, sInh, sRes, type RiskScores,
 } from "@/lib/risk";
 import { askReason } from "@/components/kit/ReasonDialog";
+import { RISK_REVIEW_ASK } from "@/lib/riskReview";
+import { formatDay } from "@/lib/format";
 import { useUnsavedGuard } from "@/hooks/useUnsavedGuard";
 import { bumpData, setModState, useApp, useData } from "@/lib/store";
 import { SOD, getActor, hasRole, isMe, sodReason } from "@/lib/sod";
@@ -286,6 +288,10 @@ export default function RiskDetail({ id }: { id: string }) {
   const contentBlock = riskContentBlock(r);
   /* while an acceptance waits for a decision, nothing it is decided on changes (the service refuses it; the buttons say why) */
   const waits = svc.acceptPendingBlock(r); const canChange = canEdit && !waits;
+  /* the owner alone records a review that changed nothing: the scores, the approval and the last editor stay */
+  const reviewBlock = svc.reviewBlock(r);
+  const recordReview = () => askReason(L, { ...RISK_REVIEW_ASK, intro: <>Last reviewed on {formatDay(r.reviewed)}. Record that you reviewed <strong>{r.id} {r.title}</strong> and nothing changed. The scores and the approval stay as they are.</>,
+    run: async (note) => { const res = await svc.recordReview(r.id, note); if (!res.ok) throw refusal(res.msg); return "Review recorded for " + r.id; } });
   const editContent = () => L.openModal("Edit risk", (close) => <EditRiskForm risk={r} close={close} />);
   const changeOwner = () => L.openModal("Change risk owner", (close) => <ChangeOwnerForm id={r.id} owner={String(r.owner)} approved={r.review === "Approved"} close={close} />);
 
@@ -360,6 +366,7 @@ export default function RiskDetail({ id }: { id: string }) {
           <div style={{ fontSize: "var(--type-body-sm-size)", color: "var(--ink-2)", maxWidth: 280, textAlign: "right" }}>Accountable <strong>{r.owner}</strong> ({r.team}, {r.jur})</div>
           {canEdit ? <IconAction icon="edit" label="Edit risk" sm disabled={!!contentBlock} title={contentBlock ?? undefined} onClick={editContent} /> : null}
           {!ownerBlock ? <IconAction icon="people" label="Change owner" sm disabled={!!waits} title={waits ?? undefined} onClick={changeOwner} /> : null}
+          {reviewBlock !== undefined && !closed ? <IconAction icon="check" label="Record review" sm disabled={!!reviewBlock} title={reviewBlock ?? undefined} onClick={recordReview} /> : null}
           {history ? <IconAction icon="log" label="Activity" sm onClick={() => openActivity(L, "risk", r.id, `${r.id} ${r.title}`)} /> : null}
           <button className="btn btn-ghost sm" onClick={closePanel}><Icon name="x" />Close</button>
         </div>

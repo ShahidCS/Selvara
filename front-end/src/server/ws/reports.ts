@@ -13,6 +13,7 @@
    entry names its data and its rows. A schedule needs the same permission and confirmation when it is saved, and again when an outside
    distribution is approved. It carries the rights of the person who set it up, as they are now: every read works out whether it is held
    (`heldFor`, lib/reportPacks.ts scheduleHold). A delivery job, when there is one, must refuse a held schedule and run the same value check. */
+import { NO_OTHER_ADMIN, requestDecidedText } from "@/lib/requestPath";
 import { approvalBlock, reasonBlock } from "@/lib/rules";
 import { COMPANY_DOMAIN_MAX, REPORT_CATALOGUE, REPORT_DIST_TTL_H, REPORT_FREQS, companyDomainBlock, externalRecipientsOf, heldRecipientsOf, isoDayOf, issueDueText, normalDomain, recipientsBlock, reportDomainAsked, reportDomainBlock, reportRoleBlock, RISK_APPETITE_SCORE, RISK_BOARD_LABEL, riskStatusNow } from "@/lib/rulesWs";
 import { appetiteOf } from "@/lib/governance";
@@ -24,7 +25,7 @@ import type { Issue } from "./issues";
 import type { AccessReview } from "./access";
 import type { Grant } from "./people";
 import type { Risk } from "./risk";
-import { approvalsView, approversFor, invalid, membersOf, missing, namesOf, ok, opensRequest, refuse, str, sweepApprovals, txt, wsRoute, type WsHelpers, baseOf, governanceIn } from "./common";
+import { approvalsView, approversFor, invalid, membersOf, missing, namesOf, ok, opensRequest, refuse, str, sweepApprovals, txt, wsRoute, type WsHelpers, baseOf, governanceIn, tellAbout, assertApprovers } from "./common";
 import { approvalStepUp } from "./decisionGate";
 import { pendingOf } from "./foureyes";
 import { exportSettingsOf } from "./exportSettings";
@@ -141,6 +142,7 @@ export function reportRoutes(h: WsHelpers) {
     const recip = txt(r.body.recip, 300); const noRecip = recipientsBlock(recip); if (noRecip) invalid(noRecip); const why = txt(r.body.reason, 300);
     // what is refused as a file is refused as a schedule: the same permission and confirmation (the values are checked each time it runs)
     const pass = await packCheck(d, r, c, packOf(name)!); if ("refused" in pass) return pass.refused; const confirmed = pass.stepUp ? "; step-up confirmed" : "";
+    const admins = await approversFor(d, c.actor, "reports", { kind: "report.distribution", approverRoles: ["admin"] }); // read before the unit of work (connGuard.ts)
     return tx(d, c, async (t) => {
       await sweepApprovals(t, REPORT_KINDS);
       const ext = externalRecipientsOf(recip, await verifiedDomains(t)); // GAP-092: read in the same unit of work as the save
@@ -153,6 +155,7 @@ export function reportRoutes(h: WsHelpers) {
         return ok({ rec, pending: false });
       }
       if ((await pendingOf(t, ["report.distribution"])).some((a) => a.payload.name === name)) invalid("A schedule for this pack is already awaiting approval.");
+      assertApprovers(c.actor, admins, { kind: "report.distribution", forbid: [], needs: 1, none: NO_OTHER_ADMIN });
       const rec = { name, freq, detail, recip };
       await t.request({ kind: "report.distribution", title: `Schedule external distribution of "${name.slice(0, 80)}" (${freq}) to ${ext.join(", ").slice(0, 120)}`, subject: name,
         payload: { name, rec, external: ext }, needs: 1, approverRoles: ["admin"], forbid: [], ttlMs: REPORT_DIST_TTL_H * 3600_000 });
@@ -182,6 +185,7 @@ export function reportRoutes(h: WsHelpers) {
       if (list.some((x) => x.domain === domain)) invalid(`${domain} is already a verified company domain.`);
       if (list.length >= COMPANY_DOMAIN_MAX) invalid(`A company has at most ${COMPANY_DOMAIN_MAX} verified domains. Remove one first.`);
       if ((await pendingOf(t, ["report.domain"])).some((a) => a.payload.domain === domain)) invalid(`${domain} is already awaiting verification.`);
+      assertApprovers(c.actor, deciders, { kind: "report.domain", forbid: [], needs: 1, none: NO_OTHER_ADMIN });
       await t.request({ kind: "report.domain", title: `Verify ${domain} as a company email domain`, subject: domain, payload: { domain }, needs: 1,
         approverRoles: ["admin"], forbid: [], ttlMs: REPORT_DIST_TTL_H * 3600_000 });
       await t.audit("report.domain.requested", `${domain} (a different Company Admin must approve it)`, "System");
@@ -221,7 +225,7 @@ export function reportRoutes(h: WsHelpers) {
       }
       refuse(approvalBlock({ key: me.id, base: baseOf(me, a) }, { status: a.status, expiresAt: a.expiresAt, approverRoles: a.approverRoles, requestedBy: a.requestedBy, forbid: a.forbid, votes: a.votes.map((v) => v.by) }, t.now));
       const reason = txt(r.body.reason, 300); const bad = reasonBlock(reason); if (bad) invalid(bad);
-      if (decision === "reject") { await t.setApproval(a.id, "Rejected", reason); await t.audit(`approval.${a.kind}.rejected`, `${a.title} (${a.id}); reason: ${reason}`, "Approval"); return ok({ status: "Rejected" }); }
+      if (decision === "reject") { await t.setApproval(a.id, "Rejected", reason); await t.audit(`approval.${a.kind}.rejected`, `${a.title} (${a.id}); reason: ${reason}`, "Approval"); await tellAbout(t, a.requestedBy, a, requestDecidedText(me.name, a.title, "rejected", reason)); return ok({ status: "Rejected" }); }
       await approvalStepUp(d, r, c, a); // BP-029: a company domain
       if (a.kind === "report.domain") { // GAP-092: a different Company Admin verifies the domain; checked again as things are now
         const domain = normalDomain(a.payload.domain); const no = companyDomainBlock(domain); if (no) invalid("Domain request is invalid.");
@@ -248,7 +252,7 @@ export function reportRoutes(h: WsHelpers) {
       if (existing) await t.update("report-schedule", existing.id, rec, existing.version); else await t.insert("report-schedule", rec.id, rec);
       await t.audit("report.scheduled", `${rec.name} · ${rec.freq}${rec.detail ? ` (${rec.detail})` : ""} (external distribution approved by ${me.name}; requested by ${a.requestedByName})`, "System");
       await t.audit("report.distribution.applied", `${a.title} (${a.id})`, "Approval");
-      await t.notify(a.requestedBy, `${me.name} approved the external distribution of ${rec.name}.`);
+      await tellAbout(t, a.requestedBy, a, `${me.name} approved the external distribution of ${rec.name}.`);
       return ok({ status: "Approved" });
     });
   }, { decides: true });

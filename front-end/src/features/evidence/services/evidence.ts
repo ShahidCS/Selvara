@@ -7,7 +7,7 @@ import { API_ON, ROLES } from "@/lib/rbac";
 import { nowStamp } from "@/lib/format";
 import { sizeText } from "@/lib/uploadPolicy";
 import { wsLog } from "@/lib/audit";
-import { getActor, SodError } from "@/lib/sod";
+import { getActor, isSamePerson, SodError } from "@/lib/sod";
 import { getApproval, requestApproval, sweepExpired, withdraw as engineWithdraw } from "@/lib/approvals";
 import { approve as engineApprove, reject as engineReject } from "@/lib/approverReason";
 import { decisionWhy } from "@/lib/decisionWhy";
@@ -20,6 +20,9 @@ import { archivedControlBlock, EVIDENCE_DELETE_REASONS, EVIDENCE_ERROR_DAYS, EVI
 import { demoSuspended } from "@/lib/teamRoles";
 import { legalHoldOn, retentionMonthsOf } from "@/lib/legalHold";
 import { onEvidenceReviewedDemo, requestReviewBlock } from "@/services/evidenceRequests";
+import { eligibleApprovers } from "@/services/mfa";
+import { tellDemo } from "@/lib/demoTell";
+import { NO_OTHER_ADMIN, evidenceRejectedText } from "@/lib/requestPath";
 import { evidenceStoppedDemo } from "@/services/evidenceBacking";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -149,7 +152,8 @@ export function reviewEvidence(id: string, decision: "Accepted" | "Rejected", no
     e.review = { status: decision, by: getActor().name, at: today(), note: n }; if (decision === "Accepted") delete e.accepted;
     const open = decision === "Accepted" ? unscannedFiles(e) : 0;
     wsLog("evidence." + (decision === "Accepted" ? "accepted" : "rejected"), `${e.id} v${e.ver} by ${e.review.by} (collector ${e.by})${late}${open ? `; ${open} file${open === 1 ? "" : "s"} not scanned for malware, confirmed by the reviewer` : ""}`, "Control");
-    onEvidenceReviewedDemo(e, decision, n); // WS4: closes or returns the request it answers
+    const returned = onEvidenceReviewedDemo(e, decision, n); // WS4: closes or returns the request it answers
+    if (decision === "Rejected" && !returned.some((x) => isSamePerson(x, e.by))) tellDemo([e.by], "evidence", `/ws/evidence/${enc(id)}`, evidenceRejectedText(getActor().name, e, n)); // the assignee of a request is told there
     return e;
   }, () => send<any>("POST", `/evidence/${enc(id)}/review`, { decision, note, ...(unscannedAck ? { unscannedAck } : {}), seen: findEvidence(id)?._v }));
 }
@@ -157,6 +161,7 @@ export function reviewEvidence(id: string, decision: "Accepted" | "Rejected", no
 export function requestDelete(id: string, reason: string, category = "retention") {
   return viaApi(() => {
     const e = need(id); guard(whyCannotRequestDelete(e)); assertNotFrozen("evidence", id, "deletion request");
+    if (!eligibleApprovers(["admin"]).some((x) => !demoSuspended(x))) throw new SodError(NO_OTHER_ADMIN);
     const r = reasonText(reason, 15, "A deletion reason");
     const cat = evidenceDeleteReason(category); const rule = deleteRetention(e, cat); guard(rule.block);
     const a = requestApproval({ kind: "evidence.delete", title: `Delete evidence ${e.id} ${e.name}`, subject: e.id, payload: { evidenceId: e.id, reason: r, category: cat }, needs: 1, approverRoles: ["admin"], ttlHours: 72 });

@@ -6,6 +6,8 @@ import { DATA } from "@/lib/data";
 import { endedBy, decideApproval, registerKind, settle, whyCannotDecide } from "@/lib/approvalFlow";
 import { approvals, requestApproval } from "@/lib/approvals";
 import { wsLog } from "@/lib/audit";
+import { tellDemo } from "@/lib/demoTell";
+import { accessDecidedText, accessExpiredText } from "@/lib/requestPath";
 import { ACCESS_REQUESTS, ACCESS_REVIEWS } from "@/lib/requests";
 import { clampText } from "@/lib/security";
 import { assertNotSelf, assertRole, getActor, hasRole, isMe, isSamePerson, SodError } from "@/lib/sod";
@@ -50,6 +52,7 @@ export const visibleReviews = (roleId: string): any[] => (seesAllAccess(roleId) 
 export function createRequest(input: { system: string; level: string; user: string; reason: string }) {
   return viaApi<{ id: string; system: string }>(() => {
     const me = getActor();
+    settle(); // one that ran out no longer stands in the way of the same request
     const system = clampText(input.system, 100); if (!system) throw new SodError("System is required.");
     if (!LEVELS.includes(input.level)) throw new SodError("Choose a valid access level.");
     const user = clampText(input.user, 100) || me.name;
@@ -84,6 +87,8 @@ const sodReasonLocal = (r: any): string | null =>
   isMe(requesterOf(r)) ? "Segregation of duties: you cannot decide a request you raised."
   : isMe(r.user) ? "Segregation of duties: you cannot decide a request for your own access." : null;
 
+/** Whoever asked, by the server's rule (server/ws/access.ts): never the person deciding. */
+const tellAsker = (r: any, text: string) => tellDemo([requesterOf(r)], "access", "/ws/access", text);
 const grantFor = (r: any) => {
   if (DATA.access.some((g) => isSamePerson(g.user, r.user) && g.system === r.system && g.level === r.level)) return;
   DATA.access.unshift({ user: r.user, system: r.system, level: r.level, status: "Active", granted: todayStamp() });
@@ -93,13 +98,14 @@ registerKind(KIND_ACCESS, {
   describe: (a) => `${a.payload.system} (${a.payload.level})`,
   apply: (a) => {
     const r = ACCESS_REQUESTS.find((x) => x.id === a.payload.reqId); if (!r) return;
-    r.status = "Approved"; r.stage = ""; r.decidedBy = a.approvals.map((x) => x.by).concat([String(a.payload.firstApprover)]).join(", "); grantFor(r);
+    r.status = "Approved"; r.stage = ""; r.decidedBy = a.approvals.map((x) => x.by).concat([String(a.payload.firstApprover)]).join(", "); grantFor(r); tellAsker(r, accessDecidedText(r));
     wsLog("access.request.approved", `${r.user} → ${r.system}; two approvers: ${r.decidedBy}`, "Access");
   },
   closed: (a) => {
     const r = ACCESS_REQUESTS.find((x) => x.id === a.payload.reqId); if (!r) return;
     r.status = a.status === "Expired" ? "Expired" : "Denied"; r.stage = ""; r.decisionReason = a.decidedReason || a.status; if (a.status === "Rejected") r.decidedBy = getActor().name;
     wsLog("access.request." + (a.status === "Expired" ? "expired" : "denied"), `${r.user} → ${r.system}${a.decidedReason ? "; reason: " + a.decidedReason : ""}`, "Access", endedBy(a));
+    if (a.status === "Rejected") tellAsker(r, accessDecidedText(r, a.decidedReason ?? "")); else if (a.status === "Expired") tellDemo([requesterOf(r), r.firstApprover], "access", "/ws/access", accessExpiredText(r), true);
   },
 });
 
@@ -123,12 +129,12 @@ export function decideRequest(id: string, d: AccessDecision, reason: string) {
     }
     if (d === "Denied") {
       r.status = "Denied"; r.decidedBy = me; r.decisionReason = why;
-      wsLog("access.request.denied", `${r.user} → ${r.system}; by ${me}; reason: ${why}`, "Access"); bumpData();
+      wsLog("access.request.denied", `${r.user} → ${r.system}; by ${me}; reason: ${why}`, "Access"); tellAsker(r, accessDecidedText(r, why)); bumpData();
       return { user: r.user as string, system: r.system as string, pending: false };
     }
     if (!isPrivilegedRequest(r)) {
       r.status = "Approved"; r.decidedBy = me; r.decisionReason = why; grantFor(r);
-      wsLog("access.request.approved", `${r.user} → ${r.system}; by ${me}; reason: ${why}`, "Access"); bumpData();
+      wsLog("access.request.approved", `${r.user} → ${r.system}; by ${me}; reason: ${why}`, "Access"); tellAsker(r, accessDecidedText(r)); bumpData();
       return { user: r.user as string, system: r.system as string, pending: false };
     }
     // privileged: this is approver 1; a different admin/owner must approve as approver 2

@@ -4,15 +4,16 @@
    least 10 characters, the named approver (or their live delegate) must decide, and with two approvers the named one must be among them. The
    change happens only on the final approval; an MFA reset then really resets (people.ts), and a password recovery sends the person their link
    (passwordRecovery.ts), which the requester may still withdraw while it is unused. */
+import { accessDecidedText, requestDecidedText } from "@/lib/requestPath";
 import { approvalBlock, reasonBlock } from "@/lib/rules";
 import { approvalRecordedText } from "@/lib/requestReason";
 import { ACCESS_KINDS, grantFor, sweepAccess, type AccessRequest } from "./access";
-import { approvalsView, invalid, membersOf, missing, modAllowed, namesOf, ok, refuse, str, txt, wsRoute, type WsHelpers, baseOf } from "./common";
+import { approvalsView, invalid, membersOf, missing, modAllowed, namesOf, ok, refuse, str, txt, wsRoute, type WsHelpers, baseOf, tellAbout, tellAboutRecord } from "./common";
 import { approvalStepUp } from "./decisionGate";
 import { actsAs } from "./delegation";
 import { approvalRecord } from "./structured";
-import { adminsChanged, ownerNow, warnings } from "../adminsLeft";
-import { breakGlassWarning } from "../sso/breakGlass";
+import { ownerNow } from "../adminsLeft";
+import { afterLoss, leadsHeld } from "./afterLoss";
 import { PEOPLE_KINDS, VERB, applyMfaReset, dropFiles, endSessions, mailMfaReset, offboardIn, sweepPeople, withLinks } from "./people";
 import { afterLeaving } from "../billingContact";
 import { resetKeepsPasskeys, SUPPORT_RESETS, supportResets } from "../mfaReset";
@@ -34,8 +35,9 @@ export function flowRoutes(h: WsHelpers) {
     let after: (() => Promise<void>) | null = null; const answer: { status: string; warning?: string } = { status: "Approved" };
     // GAP-076: whether an approved MFA reset keeps the person's passkeys (a platform super admin's) is a directory read, made before the unit
     // of work (connGuard.ts): the request is read first in a short read-only one (its payload never changes)
-    const pre = decision === "approve" ? await d.ws.tx(me, d.now(), (t) => t.approval(id, ["mfa-reset-member", RECOVERY_MEMBER])) : null;
-    const keep = pre ? { personId: String(pre.payload.personId), passkeys: await resetKeepsPasskeys(d, String(pre.payload.personId)), support: await supportResets(d, String(pre.payload.personId)),
+    const pre = decision === "approve" ? await d.ws.tx(me, d.now(), (t) => t.approval(id, ["mfa-reset-member", RECOVERY_MEMBER, "offboard"])) : null;
+    const had = pre?.kind === "offboard" ? await leadsHeld(d, me.tenantId, String(pre.payload.personId)) : [];
+    const keep = pre && pre.kind !== "offboard" ? { personId: String(pre.payload.personId), passkeys: await resetKeepsPasskeys(d, String(pre.payload.personId)), support: await supportResets(d, String(pre.payload.personId)),
       recovery: pre.kind === RECOVERY_MEMBER ? (await recoveryRefusal(d, String(pre.payload.personId), me.tenantId, false, r.ip)) ?? recoveryMailBlock(d) : null } : null;
     const owner = decision === "approve" ? await ownerNow(d, me.tenantId) : undefined; // who held it before an offboarding
     const res = await d.ws.tx(me, d.now(), async (t) => {
@@ -92,6 +94,9 @@ export function flowRoutes(h: WsHelpers) {
       }
       if (decision === "reject") {
         await t.setApproval(a.id, "Rejected", reason); await t.audit(`approval.${a.kind}.rejected`, `${a.title} (${a.id}); reason: ${reason}`, "Approval", false, behalf); await closed("rejected", reason, behalf);
+        const q = a.kind === "access-request" ? (await t.get<AccessRequest>("access-request", String(a.payload.reqId)))?.data : undefined;
+        if (q) await tellAboutRecord(t, [q.requesterId], "access", "/ws/access", accessDecidedText(q, reason));
+        if (a.requestedBy !== q?.requesterId) await tellAbout(t, a.requestedBy, a, requestDecidedText(me.name, a.title, "rejected", reason));
         return ok({ status: "Rejected" });
       }
       await t.vote(a.id, reason);
@@ -104,6 +109,8 @@ export function flowRoutes(h: WsHelpers) {
         rq.data.status = "Approved"; rq.data.decidedBy = `${me.name}, ${a.payload.firstApprover}`; rq.data.decisionReason = reason; await t.update("access-request", rq.id, rq.data, rq.version);
         await grantFor(t, rq.data, `request ${rq.id}`);
         await t.audit("access.request.approved", `${rq.data.user} → ${rq.data.system}; two approvers: ${me.name}, ${a.payload.firstApprover}`, "Access");
+        await tellAboutRecord(t, [rq.data.requesterId], "access", "/ws/access", accessDecidedText(rq.data));
+        if (a.requestedBy !== rq.data.requesterId) await tellAbout(t, a.requestedBy, a, requestDecidedText(me.name, a.title, "approved"));
       } else if (a.kind === "mfa-reset-member") {
         // applied before this unit of work commits: if it fails, the decision is undone too and can be made again (the reset is idempotent);
         // the email goes once the decision has committed (its log entry is written on another connection: connGuard.ts)
@@ -122,12 +129,13 @@ export function flowRoutes(h: WsHelpers) {
         const { files } = await offboardIn(t, d, p, to, `; approved by ${by}`);
         after = async () => {
           if (p.member) {
-            await endSessions(d, p.id, me.tenantId, "Offboarded"); Object.assign(answer, warnings(await breakGlassWarning(d, me, p, "was offboarded"), await adminsChanged(d, me, owner)));
+            await endSessions(d, p.id, me.tenantId, "Offboarded"); Object.assign(answer, await afterLoss(d, me, p, "was offboarded", had, owner));
             await afterLeaving(d, me);
           }
           await dropFiles(d, files);
         };
       }
+      if (a.kind !== "access-request") await tellAbout(t, a.requestedBy, a, requestDecidedText(me.name, a.title, "approved"));
       return ok(answer);
     });
     if (after) await after();

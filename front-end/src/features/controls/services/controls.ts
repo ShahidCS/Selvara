@@ -29,7 +29,7 @@ let TESTSEQ = 6; // source: let TESTSEQ=6
 const post = <T,>(path: string, body: unknown) => wsPost<T>(`/ws${path}`, body);
 
 export const CONTROL_STATUSES = ["Pass", "Needs evidence", "Fail"];
-export interface ControlException { id: string; requestedBy: string; at: string; reason: string; compensating: string; expires: string; approvalId: string; expiryLogged?: boolean }
+export interface ControlException { id: string; requestedBy: string; at: string; reason: string; compensating: string; expires: string; approvalId: string; expiryLogged?: boolean; /** absent on one decided before it was kept */ decidedBy?: string; decidedReason?: string }
 const need = (id: string) => { const c = DATA.controls.find((x) => x.id === id); if (!c && DATA.archivedControls.some((x) => x.id === id)) guard(archivedControlBlock({ id, archived: true })); if (!c) throw new SodError("Control not found."); return c; };
 const today = () => isoDay();
 
@@ -137,6 +137,7 @@ export function decideException(id: string, exId: string, decision: "approve" | 
     guard(whyCannotDecideException(c, x));
     if (decision === "approve") assertNotFrozen("control", id, "exception approval");
     if (decision === "approve") engineApprove(x.approvalId, reason); else { reasonText(reason, 10, "A reason"); engineReject(x.approvalId, reason); }
+    x.decidedBy = getActor().name; x.decidedReason = reason.trim();
     wsLog("control.exception." + (decision === "approve" ? "approved" : "rejected"), `${c.id} ${x.id} by ${getActor().name} (requester ${x.requestedBy}), expires ${x.expires}`, "Control");
     return true;
   }, () => post<boolean>(`/controls/${encodeURIComponent(id)}/exceptions/${encodeURIComponent(exId)}`, { decision, reason }));

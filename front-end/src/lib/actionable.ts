@@ -4,20 +4,23 @@
    - Open tasks: issues assigned to the person; their open risk treatment actions; the reviews and approvals they can decide now (also by
      delegation): four-eyes requests, risk reviews, policy versions to approve or publish, each access request on its own; evidence requests
      assigned to them (WS4); evidence reviews assigned to them (WS3); for a company admin, each flagged export someone else asked for (phase 3c-1c). Risk follow-ups the person owns (changes requested, an acceptance that
-     ran out) are tasks too; in the demonstration, a policy review the person was invited to is one ("policy-review"). An AI system the person
+     ran out, a review that is due) are tasks too; in the demonstration, a policy review the person was invited to is one ("policy-review"). An AI system the person
      owns with open signals is one when their role cannot open AI governance ("ai-signal", GAP-045); there and for issues and treatment
      actions in a module the role cannot open, the task carries `own` and `owned` holds what the owner path from My Work needs (production
      and, since the owner decision of 2026-12-06, the demonstration).
      For a company admin, a policy whose emergency change is in force although it was rejected or not approved in time is one
      ("policy-unapproved"), until one of them decided what happens to it: again when the normal approval they started went back to draft or
      no longer has that text. The policy's owner has the draft of that approval until they submit it ("policy-submit").
+     What else was given to the person or waits for their decision (lib/workItems.ts): vendor requests, AI governance steps, questionnaires,
+     commitments and library answers to check, audit evidence they own, their policy that was sent back and their evidence that was rejected.
      BP-025: a vendor whose reassessment is overdue is one for the company admins and for whoever requested it ("vendor-review").
      For a company admin, each request to join the company is one ("join-request"), until one of them decided it.
    - Policies to acknowledge: a separate count.
    - Badge: open tasks + policies to acknowledge.
    My tasks lists every open task, sorted by due date, overdue first (then those with no date). */
 
-export type ActionKind = "issue" | "action" | "risk-review" | "risk-followup" | "approval" | "access-request" | "policy-approve" | "policy-publish" | "policy-unapproved" | "policy-submit" | "policy-review" | "evidence-request" | "evidence-review" | "ai-signal" | "vendor-review" | "join-request";
+export type ActionKind = "issue" | "action" | "risk-review" | "risk-followup" | "risk-due" | "approval" | "access-request" | "policy-approve" | "policy-publish" | "policy-unapproved" | "policy-submit" | "policy-review" | "evidence-request" | "evidence-review" | "ai-signal" | "vendor-review"
+  | "vendor-request" | "ai-review" | "questionnaire" | "commitment" | "answer" | "audit-evidence" | "evidence-update" | "join-request";
 export interface ActionItem {
   id: string; kind: ActionKind; title: string; detail: string;
   /** the page that opens it (null: the person's role does not open that module) */ path: string | null;
@@ -25,7 +28,7 @@ export interface ActionItem {
   /** a review or approval the person decides (counted in "Decisions waiting" and the header pill) */ decision: boolean;
   sev?: "High" | "Medium" | "Low";
   /** GAP-028/GAP-045: the person owns it but their role cannot open its module, so they update it from My Work ("issue:R-12",
-   *  "action:RK-1:0", "ai:AI-03"), or decide it there by duty ("request:<id>", BP-003) */ own?: string;
+   *  "action:RK-1:0", "review:RK-1", "ai:AI-03"), or decide it there by duty ("request:<id>", BP-003) */ own?: string;
 }
 /** A progress note as My Work shows it (GAP-028). */
 export interface OwnedNote { at: number; by: string; text: string }
@@ -49,14 +52,17 @@ export interface OwnedAi { id: string; name: string; purpose: string; basis: str
  *  `approveBlock`: why it can only be rejected now (a risk acceptance whose review is not Approved). Production only: the demonstration has no duties. */
 export interface RequestFact { label: string; value: string; was?: string }
 export interface OwnedRequest { id: string; kind: string; title: string; subject: string; ref?: string; seen?: number; approveBlock?: string; requestedBy: string; expiresAt: number; facts: RequestFact[] }
-export interface Owned { issues: OwnedIssue[]; actions: OwnedAction[]; ai: OwnedAi[]; requests?: OwnedRequest[] }
+/** A risk the person owns whose review is due, to record that nothing changed. */
+export interface OwnedReview { id: string; title: string; band: string; reviewed: string }
+export interface Owned { issues: OwnedIssue[]; actions: OwnedAction[]; ai: OwnedAi[]; reviews?: OwnedReview[]; requests?: OwnedRequest[] }
 export interface AckItem { id: string; policyId: string; title: string; ver: string }
 export interface ActionCounts { open: number; policies: number; badge: number; overdue: number; dueWeek: number; decisions: number }
 export interface Actionable { tasks: ActionItem[]; acks: AckItem[]; counts: ActionCounts; /** the person's day the counts were made for */ today: string; /** GAP-028/GAP-045 */ owned?: Owned }
 
 export const KIND_LABEL: Record<ActionKind, string> = {
-  issue: "Issue", "join-request": "Request to join", action: "Treatment action", "risk-review": "Risk review", "risk-followup": "Risk", approval: "Approval", "access-request": "Access request",
+  issue: "Issue", action: "Treatment action", "risk-review": "Risk review", "risk-followup": "Risk", "risk-due": "Risk review", approval: "Approval", "access-request": "Access request", "join-request": "Request to join",
   "policy-approve": "Policy approval", "policy-publish": "Policy to publish", "policy-unapproved": "Policy decision", "policy-submit": "Policy to submit", "policy-review": "Policy review", "evidence-request": "Evidence request", "evidence-review": "Evidence review", "ai-signal": "AI signals", "vendor-review": "Vendor review",
+  "vendor-request": "Vendor request", "ai-review": "AI governance", questionnaire: "Questionnaire", commitment: "Commitment", answer: "Library answers", "audit-evidence": "Audit evidence", "evidence-update": "Evidence",
 };
 const addDays = (day: string, n: number) => new Date(Date.parse(day + "T00:00:00Z") + n * 86_400_000).toISOString().slice(0, 10);
 export const isOverdue = (t: { due: string | null }, today: string) => !!t.due && t.due < today;

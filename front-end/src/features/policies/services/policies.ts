@@ -21,6 +21,8 @@ import { POLICY_APPROVE_KIND, cleanVer, nextMinor, policyApproveTitle, policyEme
 import { isPolicyInForce, policyBaseStatus, policyStatusOf, readPolicyStatus, type PolicyStatus } from "@/lib/policyStatus";
 import { demoPolicyWindowH } from "@/services/policyWindow";
 import { bumpData } from "@/lib/store";
+import { tellDemo } from "@/lib/demoTell";
+import { policyApprovedText, policyPublishedText } from "@/lib/requestPath";
 import {
   addBusinessDays, addMonths, eligiblePeople, fmtDay, guard, iAm, isoDay, parseIso, personByName, reasonText, roleReason, samePerson, selfReason,
 } from "@/lib/grcSod";
@@ -417,6 +419,7 @@ export async function approveVersion(id: string, input: { reason: string; effect
     if (eff < today()) throw new SodError("The effective date cannot be in the past.");
     if (parseIso(eff).getTime() > Date.now() + 90 * 86400_000) throw new SodError("The effective date can be at most 90 days ahead.");
     const hash = assertReadDemo(p.id, w.ver, now, input.hash);
+    const asker = getApproval(w.requestId ?? "")?.requestedBy;
     if (reviewRequestOf(w)) engineApprove(w.requestId!, reason); // the request's approval (the engine's checks again); the version keeps the outcome
     const read = w.ver; if (w.ver.startsWith("0.")) w.ver = "1.0";
     if (w.ver !== read) carryDemoView(p.id, read, w.ver, hash); // the same content, under its new number
@@ -424,6 +427,7 @@ export async function approveVersion(id: string, input: { reason: string; effect
     w.status = "Approved"; w.approvedBy = getActor().name; w.approvedOnBehalfOf = proxy || undefined; w.approvedAt = today(); w.approvalReason = reason; w.effective = eff; w.approvedHash = hash;
     syncTop(p); log(p, w.ver, "Approved (immutable)", proxy ? `${reason} (on behalf of ${proxy}, by delegation)` : reason); DRAFTS.delete(draftKey(p.id, read));
     wsLog("policy.approved", `${p.id} v${w.ver} by ${w.approvedBy}${proxy ? ` on behalf of ${proxy} (delegation)` : ""}, effective ${eff}`, "Policy");
+    tellDemo([asker, p.owner], "policies", `/ws/policies/${p.id}`, policyApprovedText(getActor().name, p.id, w));
     return { ver: w.ver };
   }, () => send<any>("POST", `/policies/${enc(id)}/approve`, input));
 }
@@ -455,6 +459,7 @@ export async function publishVersion(id: string, hash?: string) {
     p.acceptance = { required: 42, done: 0 };
     log(p, w.ver, "Published", "Effective " + (w.effective || today()) + (prev ? "; v" + prev.ver + " superseded (kept in history)" : ""));
     wsLog("policy.published", `${p.id} v${w.ver} by ${w.publishedBy}${proxy ? ` on behalf of ${proxy} (delegation)` : ""}` + (prev ? `, supersedes v${prev.ver}` : ""), "Policy");
+    tellDemo([getApproval(w.requestId ?? "")?.requestedBy, p.owner], "policies", `/ws/policies/${p.id}`, policyPublishedText(getActor().name, p.id, w));
     return { ver: w.ver };
   }, () => send<any>("POST", `/policies/${enc(id)}/publish`, hash ? { hash } : {}).catch(async (e) => { if ((e as { status?: number })?.status === 409) await loadWorkspace(); throw e; })); // 409: back in review on the server
 }

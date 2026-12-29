@@ -19,7 +19,8 @@ import { applyGroup8, group8Check, TICKET } from "./admin8";
 import { CLOSE_KIND, openClosure, pstoreOf as closurePstore } from "./closure";
 import { heldLabels } from "@/lib/retention";
 import { logSecurityEvent } from "./errors";
-import { breakGlassAfterSave, breakGlassLeft } from "./sso/breakGlass";
+import { breakGlassAfterSave } from "./sso/breakGlass";
+import { afterLoss } from "./ws/afterLoss";
 import { endUncoveredSessions, enforceBlock, outsideRefusal } from "./sso/enforce";
 import { settleRequirement } from "./sso/planPause";
 import { flagGovernanceChange } from "./ws/audits";
@@ -312,10 +313,11 @@ export function adminRoutes(h: AdminHelpers): Record<string, H> {
     if (out !== "ok") return err(ASSIST_REFUSED[out].code, ASSIST_REFUSED[out].error);
     if (approve && row.kind === "team-setting" && row.detail.key === "sso.enforce") await settleRequirement(d, row.tenantId, r.ip); // a pause for the plan ends with what made it wait
     if (approve && row.kind === "team-setting" && row.detail.key === "sso.enforce" && row.detail.to !== "off") { await endUncoveredSessions(d, row.tenantId, r.ip); await breakGlassAfterSave(d, { tenantId: row.tenantId, id: "", ip: r.ip }); } // gap G2
-    if (approve && row.kind === "team-role") await breakGlassLeft(d, { tenantId: row.tenantId, id: "", ip: r.ip }, { name: String(row.detail.name ?? "A company admin") }, "is no longer a company admin");
-    if (approve && row.kind === "team-role") await endLostDelegations(d, { id: "", name: "System", role: "system", tenantId: row.tenantId, ip: "system" }, null); // SOD_MATRIX section 9
+    if (approve && row.kind === "team-role") {
+      await afterLoss(d, { id: "", name: "System", role: "system", tenantId: row.tenantId, ip: r.ip }, { name: String(row.detail.name ?? "A company admin") }, "is no longer a company admin");
+    }
     if (approve && row.kind === "team-setting") await flagGovernanceChange(d, row.tenantId, `${row.title} (decided by Selvara platform staff)`).catch(() => undefined); // gap G4
-    if (approve && (row.kind === "team-role" || row.kind === "team-owner")) await adminsChanged(d, { tenantId: row.tenantId, id: "", ip: r.ip }, row.kind === "team-owner" ? row.requestedBy : undefined);
+    if (approve && row.kind === "team-owner") await adminsChanged(d, { tenantId: row.tenantId, id: "", ip: r.ip }, row.requestedBy);
     await teamDecided(d, { tenantId: row.tenantId, company: row.company, a: row, approved: approve, by: "Selvara platform staff", reason: why, ip: r.ip });
     return ok({ status: approve ? "Approved" : "Rejected" });
   });

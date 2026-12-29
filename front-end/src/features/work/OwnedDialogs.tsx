@@ -14,12 +14,13 @@ import { uiMessage } from "@/lib/grcSod";
 import { formatDay } from "@/lib/format";
 import { AI_DESCRIPTION, type AiDescription, type Owned, type OwnedAiSignal, type OwnedNote } from "@/lib/actionable";
 import { actionableFor } from "@/lib/approvalsWaiting";
-import { useApp, useData } from "@/lib/store";
+import { appStore, useApp, useData } from "@/lib/store";
 import { wsMeta } from "@/services/ws";
-import { addActionNote, addIssueNote, describeAiSystem, markActionDone, proposeIssueClosure, triageAiSignal, withdrawIssueClosure, decideRequest } from "./services/owned";
+import { addActionNote, addIssueNote, describeAiSystem, markActionDone, proposeIssueClosure, recordRiskReview, triageAiSignal, withdrawIssueClosure, decideRequest } from "./services/owned";
 import { ImportDiffView } from "@/features/risk";
 import { openEmergencyReview } from "@/features/policies";
 import { askReason } from "@/components/kit/ReasonDialog";
+import { RISK_REVIEW_ASK } from "@/lib/riskReview";
 
 const NONE: Owned = { issues: [], actions: [], ai: [] };
 /** What the person owns for the owner path (the server's copy in production, the demo data's in the demonstration), re-read whenever My
@@ -276,7 +277,15 @@ function RequestDialog({ id, close }: { id: string; close: () => void }) {
   );
 }
 
-/** Opens the dialog for a task's `own` reference ("issue:R-12", "action:RK-1:0", "ai:AI-03", "request:<id>"). */
+/** A risk the person owns whose review is due: they record that nothing changed, with a note. A change is made by the roles that open Risk. */
+function askReview(L: LayerApi, id: string) {
+  const r = actionableFor(appStore.get().role).owned?.reviews?.find((x) => x.id === id);
+  if (!r) { L.toast("This review was recorded, or the risk is no longer yours.", "info"); return; }
+  askReason(L, { ...RISK_REVIEW_ASK, intro: <>You own risk <strong>{r.id} {r.title}</strong> ({r.band}), last reviewed on {formatDay(r.reviewed)}. Record that you reviewed it and nothing changed. If something did change, ask a colleague who can open Risk to update it instead.</>,
+    run: async (note) => { await recordRiskReview(r.id, note); return "Review recorded"; } });
+}
+
+/** Opens the dialog for a task's `own` reference ("issue:R-12", "action:RK-1:0", "review:RK-1", "ai:AI-03", "request:<id>"). */
 export function openOwned(L: LayerApi, own: string) {
   const [kind, a, b] = own.split(":");
   if (kind === "issue" && a) L.openModal("Update your issue", (close) => <OwnedIssueDialog id={a} close={close} />, undefined, { wide: true });
@@ -286,6 +295,7 @@ export function openOwned(L: LayerApi, own: string) {
     if (r?.kind === "policy.emergency" && r.ref) openEmergencyReview(L, r.subject, r.ref, r.title); // decided on the version read (WS6)
     else L.openModal("Decide request", (close) => <RequestDialog id={a} close={close} />, undefined, { wide: true });
   }
+  else if (kind === "review" && a) askReview(L, a);
   else if (kind === "ai" && a) L.openModal("Update your AI system", (close) => <OwnedAiDialog id={a} close={close} />, undefined, { wide: true });
 }
 

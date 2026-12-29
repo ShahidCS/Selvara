@@ -26,6 +26,8 @@ import { viaApi } from "@/services/http";
 import { vendorRules } from "@/services/vendorSettings";
 import { VENDOR_APPROVER_ASSESS, VENDOR_ASSESSOR_GATE, VENDOR_ASK_NOBODY, VENDOR_GATE_BLOCKED, VENDOR_GATE_NOBODY, fewApproversText, vendorActiveOnApproval, vendorAssessedBy, vendorGateRenewalNeeded, vendorGateRenewing, vendorGateStands, vendorRenewalNotice, vendorRenewalStatus, vendorRenewalTitle, vendorStatusAfterAssessment } from "@/lib/rulesWs";
 import { notifyDemo } from "@/lib/demoNotices";
+import { tellDemo } from "@/lib/demoTell";
+import { vendorBlockedText } from "@/lib/requestPath";
 import { ROLES } from "@/lib/rbac";
 import { demoSuspended } from "@/lib/teamRoles";
 import { eligibleApprovers } from "@/services/mfa";
@@ -178,7 +180,7 @@ export function setGate(id: string, decision: string, reason = "") {
       const why = clampText(reason, 300); if (why.length < 10) return fail("Give a reason of at least 10 characters for blocking.");
       // blocking wins, as on the server: a pending Critical gate approval is withdrawn so it can never override the block
       const ap = v.gatePending ? getApproval(v.gatePending) : undefined;
-      if (ap?.status === "Pending") { ap.status = "Withdrawn"; ap.decidedReason = `gate blocked by ${getActor().name}`; wsLog("approval.vendor.gate.withdrawn", `${ap.title} (${ap.id}); gate blocked`, "Approval"); approvals.set((s) => ({ list: [...s.list] })); }
+      if (ap?.status === "Pending") { ap.status = "Withdrawn"; ap.decidedReason = `gate blocked by ${getActor().name}`; wsLog("approval.vendor.gate.withdrawn", `${ap.title} (${ap.id}); gate blocked`, "Approval"); approvals.set((s) => ({ list: [...s.list] })); tellDemo([ap.requestedBy], "vendors", `/ws/vendors/${encodeURIComponent(v.id)}`, vendorBlockedText(getActor().name, v.name, why)); }
       delete v.gatePending; blockGate(v, why);
       return { ok: true, name: v.name as string, pending: false };
     }

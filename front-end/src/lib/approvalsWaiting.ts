@@ -24,6 +24,8 @@ import { aiSignalsOf, demoSignalId } from "./aiSignals";
 import { erStatusNow, type ErStatus } from "./evidenceRequests";
 import { tierWeight } from "./vendorPolicy";
 import { tasksFor, ackOf } from "./me";
+import { rband, sCur } from "./riskData";
+import { riskReviewDue, riskReviewIsDue } from "./riskReview";
 import { policyApprovalsFor } from "./policyApprovals";
 import { startedText, unapprovedInForce, unapprovedText, waitsForOwner } from "./policyEmergency";
 
@@ -96,6 +98,13 @@ export function actionableFor(role: string): Actionable {
     tasks.push({ id: `action:${r.id}:${n}`, kind: "action", title: String(a.text), detail: `Treatment action, ${r.id}`, path: own ? null : "/ws/risk", due: a.due || null, decision: false, ...(own ? { own } : {}) });
     if (own) owned.actions.push({ riskId: r.id, n, text: String(a.text), due: String(a.due ?? ""), notes: notesOf(a.notes) });
   });
+  // the reviews that are due on the risks the person owns, by the rating's cadence (lib/riskReview.ts); recorded from here when their role does not open Risk
+  for (const r of DATA.risks as any[]) {
+    if (!isSamePerson(r.owner, me) || r.pendingAcceptance) continue;
+    const band = rband(sCur(r)).name; const due = riskReviewDue(r.reviewed, band, {}); if (!riskReviewIsDue(r, due, today)) continue;
+    const own = opens("risk") ? undefined : `review:${r.id}`; if (own) (owned.reviews ??= []).push({ id: r.id, title: String(r.title), band, reviewed: String(r.reviewed) });
+    tasks.push({ id: `risk-due:${r.id}`, kind: "risk-due", title: `Review risk ${r.id} ${r.title}`, detail: `Last reviewed ${r.reviewed}`, path: own ? null : "/ws/risk", due, decision: false, sev: "Medium", ...(own ? { own } : {}) });
+  }
   // as the server lists them (server/ws/insight.ts), with the same rule functions: a risk submitted for approval that this person may approve
   // (riskDecideBlock: a role that approves risks, not its last editor or submitter), and the owner's follow-ups (changes requested, an
   // acceptance that ran out)

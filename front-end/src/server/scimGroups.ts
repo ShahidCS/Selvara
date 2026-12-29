@@ -30,9 +30,8 @@ import type { Res } from "./core";
 import type { Deps } from "./types";
 import { billingAccountOf, ssoEntitled } from "./entitlement";
 import { audited, linkOf, SCIM_MAPPING_KIND, scimBase, scimRes, scimRoute, type ScimCtx, type ScimHeld } from "./scim";
-import { adminsChanged } from "./adminsLeft";
 import { invalid, missing, ok, refuse, str, sweepApprovals, wsRoute, type WsHelpers } from "./ws/common";
-import { endLostDelegations } from "./ws/delegation";
+import { afterLoss, leadsHeld } from "./ws/afterLoss";
 import { pendingOf, registerFourEyes } from "./ws/foureyes";
 import type { Actor, WsTx } from "./ws/store";
 
@@ -144,14 +143,15 @@ export async function syncRoles(d: Deps, a: Actor, userIds: readonly string[], m
   });
   let changed = 0;
   for (const x of apply.out) {
-    if (await d.dir.setRole(a.tenantId, "", x.userId, x.from, x.to, d.now(), audited(a, "member.role.changed", `${x.person}: ${x.from} → ${x.to} (SCIM groups; ${why})`, d.now()))) { changed += 1; await endLostDelegations(d, a, x.userId); if (x.from === "admin") await adminsChanged(d, a); } // SOD_MATRIX section 9
+    const had = await leadsHeld(d, a.tenantId, x.userId);
+    if (await d.dir.setRole(a.tenantId, "", x.userId, x.from, x.to, d.now(), audited(a, "member.role.changed", `${x.person}: ${x.from} → ${x.to} (SCIM groups; ${why})`, d.now()))) { changed += 1; await afterLoss(d, a, { id: x.userId, name: x.person, admin: x.from === "admin" }, "has another role now", had); }
   }
   // duties: written outside the unit of work; what groups manage is recorded only once the write held (a lost race retries at the next sync)
   const done: { userId: string; managed: string[] }[] = [...apply.dropped];
   for (const x of apply.duties) {
-    const text = [...x.added.map((y) => `+${DUTY_LABEL[y]}`), ...x.removed.map((y) => `-${DUTY_LABEL[y]}`)].join(", ");
+    const text = [...x.added.map((y) => `+${DUTY_LABEL[y]}`), ...x.removed.map((y) => `-${DUTY_LABEL[y]}`)].join(", "); const had = await leadsHeld(d, a.tenantId, x.userId);
     if (await d.dir.setDuties(a.tenantId, "", x.userId, x.from, x.to, d.now(), audited(a, x.added.length ? "member.duty.granted" : "member.duty.removed", `${x.person}: ${text} (SCIM groups; ${why})`, d.now()))) {
-      done.push({ userId: x.userId, managed: x.managed }); changed += 1;
+      done.push({ userId: x.userId, managed: x.managed }); changed += 1; await afterLoss(d, a, { id: x.userId, name: x.person, admin: false }, "has other duties now", had);
     }
   }
   if (done.length) await d.ws.tx(a, d.now(), async (t) => {

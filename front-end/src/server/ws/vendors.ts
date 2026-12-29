@@ -31,6 +31,7 @@
    and owners are told; blocking the gate or rejecting that approval blocks the vendor.
    Changing a questionnaire's contact also ends the access of every colleague the earlier contact added (vendorportal.ts endCollaborators).
    A member's answers carry revisions, as the portal's do (lib/answerRevisions.ts). */
+import { vendorBlockedText } from "@/lib/requestPath";
 import { isLogoDataUrl, LOGO_MAX_BYTES } from "@/lib/logoImage";
 import { cleanLogo } from "../upload";
 import { MFA_RESET_TTL_H, VENDOR_CRITICAL_TTL_H, VENDOR_FINDING_SEVS, VENDOR_OUTCOMES, addMonthsIso, certStateOf, isoDayOf, roleBlock, vendorAnswerBlock, vendorActiveOnApproval, vendorAssessBlock, vendorAssessedBy, vendorGateRenewalNeeded, vendorGateRenewing, vendorGateStands, vendorManageBlock, vendorRenewalNotice, vendorRenewalStatus, vendorRenewalTitle, vendorScore, vendorStatusAfterAssessment, VENDOR_APPROVER_ASSESS, VENDOR_ASSESSOR_GATE, VENDOR_GATE_BLOCKED, VENDOR_ASK_NOBODY, VENDOR_GATE_NOBODY, recordTitleBlock, type VendorGateRenewal } from "@/lib/rulesWs";
@@ -41,7 +42,7 @@ import { reasonBlock } from "@/lib/rules";
 import { answerSave, conflictText, nextMark, revOf, type AnswerMark } from "@/lib/answerRevisions";
 import type { ApprovalRow } from "../directory";
 import type { Deps } from "../types";
-import { approvalsView, approversFor, assertApprovers, invalid, membersOf, missing, nameTakenIn, namesOf, needsOf, ok, refuse, stepUp, str, sweepApprovals, txt, wsRoute, governanceIn, type Member, type WsHelpers } from "./common";
+import { approvalsView, approversFor, assertApprovers, invalid, membersOf, missing, nameTakenIn, namesOf, needsOf, ok, refuse, stepUp, str, sweepApprovals, txt, wsRoute, governanceIn, type Member, type WsHelpers, tellAbout } from "./common";
 import { settingOf } from "@/lib/governance";
 import { pendingOf, registerFourEyes } from "./foureyes";
 import { vendorSettingsOf } from "./vendorSettings";
@@ -171,7 +172,7 @@ async function onboard(t: WsTx, r: VendorRequest, approvedBy: string): Promise<V
 }
 const closeRequest = async (t: WsTx, rec: Rec<VendorRequest>, status: "Approved" | "Rejected", note: string) => {
   rec.data.status = status; await t.update("vendor-request", rec.id, rec.data, rec.version);
-  await t.notify(rec.data.requesterId, `Your request for the vendor ${rec.data.name} was ${status === "Approved" ? "approved" : "declined"}${note ? `: ${note.slice(0, 120)}` : ""}.`);
+  await t.notify(rec.data.requesterId, `Your request for the vendor ${rec.data.name} was ${status === "Approved" ? "approved" : "declined"}${note ? `: ${note.slice(0, 120)}` : ""}.`, "/ws/work");
 };
 
 registerFourEyes("vendor.request.critical", { mod: "vendors", apply: async (_d, t, a, by) => {
@@ -340,6 +341,7 @@ export function vendorRoutes(h: WsHelpers) {
       // blocking wins: a pending Critical gate approval is withdrawn so it can never override the block
       for (const a of (await pendingOf(t, ["vendor.gate"])).filter((x) => x.payload.vendorId === v.id)) {
         await t.setApproval(a.id, "Withdrawn", `gate blocked by ${t.actor.name}`); await t.audit("approval.vendor.gate.withdrawn", `${a.title} (${a.id}); gate blocked`, "Approval");
+        await tellAbout(t, a.requestedBy, a, vendorBlockedText(t.actor.name, v.name, reason));
       }
       await blockGate(t, rec, reason);
       return { name: v.name, pending: false };

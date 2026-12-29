@@ -230,7 +230,7 @@ export function issueRoutes(h: WsHelpers) {
     if (decision === "reject") {
       await t.setApproval(a!.id, "Rejected", note); await t.audit("approval.issue.close.rejected", `${a!.title} (${a!.id}); reason: ${note}`, "Approval");
       await t.audit("issue.closure.rejected", `${x.id} ${a!.id} by ${me.name}: ${note}`, "Control");
-      await t.notify(x.closure!.byId, `${me.name} rejected the closure of issue ${x.id}: ${note.slice(0, 120)}`);
+      await t.notify(x.closure!.byId, `${me.name} rejected the closure of issue ${x.id}: ${note.slice(0, 120)}`, `/ws/issues/${x.id}`);
       return false;
     }
     await t.vote(a!.id, note); await t.setApproval(a!.id, "Approved", note);
@@ -239,7 +239,7 @@ export function issueRoutes(h: WsHelpers) {
     await t.update("issue", rec.id, x, rec.version);
     await t.audit("issue.closed.verified", `${x.id} (${x.sev}): ${from} → Closed; proposed by ${x.closure!.by}, verified by ${me.name} (${a!.id})`, "Control");
     await followFinding(t, x, true, "closed after the fix was verified");
-    if (x.closure!.byId !== me.id) await t.notify(x.closure!.byId, `${me.name} verified the fix and closed issue ${x.id}.`);
+    if (x.closure!.byId !== me.id) await t.notify(x.closure!.byId, `${me.name} verified the fix and closed issue ${x.id}.`, `/ws/issues/${x.id}`);
     return true;
   }, { decides: true });
   const withdraw = wsRoute(h, "issues", async (d, r, c) => tx(d, c, async (t) => { await withdrawClosureIn(t, await load(t, r.path[2])); return ok(true); }));

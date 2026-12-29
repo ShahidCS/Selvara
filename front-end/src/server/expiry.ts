@@ -103,7 +103,9 @@ export async function sweepPlatformAll(d: Deps): Promise<number> {
   return n;
 }
 
-/** GAP-065: the company's Team requests and invitations that ran out. Best effort, as above (neither can be used once it has run out). */
+/** GAP-065: the company's Team requests and invitations that ran out, when Team & Rules reads them and by the hourly job. Whoever asked is told
+ *  once that nobody decided in time (as ws/common.ts sweepApprovals tells it for the workspace's requests), while they are an active member.
+ *  Best effort, as above (neither can be used once it has run out). */
 export async function sweepTeam(d: Deps, tenantId: string, actorId: string) {
   const at = d.now();
   try {

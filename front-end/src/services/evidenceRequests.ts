@@ -457,8 +457,10 @@ export function requestReviewBlock(e: { requestIds?: string[] }, name: string = 
   const x = (((DATA as any).evidenceRequests ?? []) as EvRequest[]).find((r) => (e.requestIds ?? []).includes(r.id) && isSamePerson(r.assignee, name));
   return x ? erReviewerBlock(x.id) : null;
 }
-/** A decision on that evidence closes (Accepted) or returns (Rejected) the request it answers, and tells the people concerned. */
-export function onEvidenceReviewedDemo(e: { id: string; ver: number; requestIds?: string[] }, decision: "Accepted" | "Rejected", note: string) {
+/** A decision on that evidence closes (Accepted) or returns (Rejected) the request it answers, and tells the people concerned.
+ *  Answers with the assignees it was returned to. */
+export function onEvidenceReviewedDemo(e: { id: string; ver: number; requestIds?: string[] }, decision: "Accepted" | "Rejected", note: string): string[] {
+  const returned: string[] = [];
   for (const x of ((DATA as any).evidenceRequests ?? []) as EvRequest[]) {
     if (!(e.requestIds ?? []).includes(x.id) || x.status !== "Submitted" || x.submissions[x.submissions.length - 1]?.evidenceId !== e.id) continue;
     const by = me().name; const at = isoNow();
@@ -482,13 +484,14 @@ export function onEvidenceReviewedDemo(e: { id: string; ver: number; requestIds?
       if (!isSamePerson(x.requester, by)) tellRequester(x, `${by} accepted the evidence for ${x.title}. The request is closed.${notShared}`, reqPath(x));
       tellCo(x, `${by} accepted the evidence for ${x.title}. The request is closed.`);
     } else {
-      x.status = "Rejected"; x.rejection = { reason: note, by, at, evidenceId: e.id }; x.events.push({ status: "Rejected", at, by, note });
+      x.status = "Rejected"; returned.push(x.assignee); x.rejection = { reason: note, by, at, evidenceId: e.id }; x.events.push({ status: "Rejected", at, by, note });
       wsLog("evidence.request.returned", `${x.id}: ${e.id} v${e.ver} returned to ${x.assignee} by ${by}: ${note}`, "Control");
       notifyDemo(x.assignee, `Returned: ${x.title} needs changes. Read the reviewer's reason, then submit again.`, erPath(x.id));
       if (!isSamePerson(x.requester, by)) tellRequester(x, `${by} returned the evidence for ${x.title} to ${x.assignee}.`, reqPath(x));
       tellCo(x, `${by} returned the evidence for ${x.title} to ${x.assignee}.`);
     }
   }
+  return returned;
 }
 /** A day as the date input expects it (the viewer's own day), `days` ahead. */
 export const dayAhead = (days: number) => localDayOf(Date.now() + days * 86_400_000, tz());

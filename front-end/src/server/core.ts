@@ -25,6 +25,7 @@ import { seatCounts } from "@/lib/seats";
 import { SUSPENDED_INVITE_MSG } from "@/lib/suspension";
 import { approvalBlock, normaliseName, INVITE_TTL_H, grantNeedsSecondAdmin, isAssignableRole, nameBlock, reasonBlock, ROLE_LABEL, ROLE_REQUEST_TTL_H, roleChangeBlock, roleChangeNeedsSecondAdmin, secondAdminBlock, deputyBlock, transferBlock, OWNER_KEEPS_ADMIN, PLATFORM_APPROVER, isAssisted, isAssistedSetting, DESIGNATION_LABEL, NEED_SECOND_ADMIN } from "@/lib/rules";
 import { requestReason } from "@/lib/requestReason";
+import { requestDecidedText } from "@/lib/requestPath";
 import { isEmail } from "@/lib/security";
 import { domainAllowed, parseJoinDomains } from "@/lib/emailDomains";
 import { MAGIC_BAD, MAGIC_LINK, MAGIC_TOKEN_RE } from "@/lib/magicLink";
@@ -58,17 +59,17 @@ import { CSP_PER_HOUR, rawReports, reduceReport } from "./cspReport";
 import { refuse as decisionRefusal, type Company, type Lockout, type Log, type Outcome } from "./directory";
 import type { Deps, Profile, SessionRow } from "./types";
 import { cronPurge } from "./purge";
-import { breakGlassAfterSave, breakGlassWarning } from "./sso/breakGlass";
+import { breakGlassAfterSave } from "./sso/breakGlass";
+import { afterLoss, leadsHeld } from "./ws/afterLoss";
 import { breakGlassUsed, endUncoveredSessions, domainNeeded, enforceBlock, outsideRefusal, requirementNotice, SSO_REQUIRED, ssoRequirement } from "./sso/enforce";
 import { settleRequirement } from "./sso/planPause";
 import { begin as ssoBegin, clearCookie as ssoClear, connectionOf, identityBlock, noteAdminSignIn, personOf as ssoPersonOf, recordTest, returned as ssoReturned, trustsIdpMfa } from "./sso/connection";
 import { endLostElevation, recordRanOut, sweepTeam } from "./expiry";
 import { tellAssistWaiting, tellOnce, tellPeople } from "./platformNotices";
 import { teamDecided } from "./teamOutcome";
-import { adminsChanged, warnings } from "./adminsLeft";
+import { adminsChanged } from "./adminsLeft";
 import { noticeRoutes } from "./notices";
 import { confirmGate } from "./ws/decisionGate";
-import { endLostDelegations } from "./ws/delegation";
 import { ACCESS_CHANGE_STEP_UP_MSG, ACCOUNT_PURPOSE, ACCOUNT_STEP_UP_MSG, APPROVE_STEP_UP_MSG, approvalNeedsStepUp, approvePurpose, enterCompanyMsg, enterCompanyPurpose, dutyPurpose, rolePurpose } from "@/lib/privilegedRequests";
 import { cronReminders } from "./ws/evidenceRequests";
 import { cronTick, jobsReady } from "./scheduler";
@@ -1222,9 +1223,9 @@ const roleChange = admin(async (d, r, c) => {
   if (none && !grantNeedsSecondAdmin(to)) return err(409, none);
   const confirm = await confirmGate(d, r, c, rolePurpose(id, to), ACCESS_CHANGE_STEP_UP_MSG); if (confirm) return confirm; // BP-029
   if (!needsSecond) {
+    const had = await leadsHeld(d, company.id, id);
     const done = await d.dir.setRole(company.id, me.id, id, m.role, to, d.now(), entry(d, r, actorOf(me, c.a), "member.role.changed", `${who.person}: ${m.role} → ${to}`));
-    if (done) await endLostDelegations(d, wsActor(c, r), id); // SOD_MATRIX section 9
-    return done ? ok({ pending: false }) : err(409, "The member's role changed meanwhile, or no admin would remain. Reload and try again.");
+    return done ? ok({ pending: false, ...(await afterLoss(d, wsActor(c, r), { id, name: who.person, admin: m.role === "admin" }, "has another role now", had)) }) : err(409, "The member's role changed meanwhile, or no admin would remain. Reload and try again.");
   }
   const assisted = !!none;
   const title = grantNeedsSecondAdmin(to) ? `Grant ${to} to ${who.person}` : `Change ${who.person} from ${m.role} to ${to}`;
@@ -1244,6 +1245,15 @@ const approvalList = admin(async (d, _r, { p: me, a, company }) => {
       votes: x.votes.map((v) => ({ by: v.byName, at: v.at, reason: v.reason })), mine: x.requestedBy === me.id, block };
   }));
 });
+/** Whoever asked for a Team & Rules change is told its decision while they are an active member (never the person who decided it). Best effort,
+ *  as sweepTeam: the decision stands without its notice. */
+async function tellTeamDecision(d: Deps, tenantId: string, by: Profile, id: string, how: "Approved" | "Rejected", why: string) {
+  try {
+    const a = (await d.dir.approvals(tenantId, by.id)).find((x) => x.id === id); if (!a || a.requestedBy === by.id) return;
+    const m = await d.dir.membership(tenantId, a.requestedBy, by.id); if (m?.status !== "Active") return;
+    await d.store.insertNotice({ id: randomId(9), userId: a.requestedBy, at: d.now(), tenantId, text: requestDecidedText(by.person, a.title, how === "Approved" ? "approved" : "rejected", why).slice(0, 300), link: m.role === "admin" ? "/ws/team/requests" : null });
+  } catch (e) { logFailure("notice (team decision)", e); }
+}
 const approvalDecide = admin(async (d, r, c) => {
   const id = s(r.path[2], 100); const decision = r.path[3];
   if (!["approve", "reject", "withdraw"].includes(decision)) return err(404, "Not found.");
@@ -1262,17 +1272,15 @@ const approvalDecide = admin(async (d, r, c) => {
     // BP-029: once this person may decide it, a privileged request needs a fresh authenticator code or passkey for exactly this request
     if (approvalNeedsStepUp(ap.kind) && !decisionRefusal(ap, actor, d.now())) { const confirm = await confirmGate(d, r, c, approvePurpose(ap.id), APPROVE_STEP_UP_MSG); if (confirm) return confirm; }
   }
+  const whose = ap && (ap.kind === "team-role" || ap.kind === DUTY_KIND) ? String(ap.payload.userId) : ""; const had = whose ? await leadsHeld(d, c.company.id, whose) : [];
   const o = await d.dir.decideApproval(c.company.id, actor, id, decision === "approve", why, d.now(), logFor(d, r, c));
   if (o.ok && o.status === "Approved" && ap?.kind === OWNER_KIND) await adminsChanged(d, { tenantId: c.company.id, id: c.p.id, ip: r.ip }, ap.requestedBy);
   if (o.ok && ap?.kind === SETTING_KIND && ap.payload.key === "sso.enforce") await settleRequirement(d, c.company.id, r.ip); // a pause for the plan ends with what made it wait
   if (o.ok && o.status === "Approved" && enforcing) await endUncoveredSessions(d, c.company.id, r.ip); // gap G2: password sessions of the people now covered end
-  if (o.ok && o.status === "Approved" && ap?.kind === "team-role") await endLostDelegations(d, wsActor(c, r), String(ap.payload.userId)); // SOD_MATRIX section 9
   if (o.ok && o.status === "Approved" && ap?.kind === "team-resume") await syncAfterResume(d, c.company.id, r.ip, String(ap.payload.userId), c.p.person);
+  const lost = o.ok && o.status === "Approved" && whose ? await afterLoss(d, wsActor(c, r), { id: whose, name: String(ap!.payload.name), admin: ap!.kind === "team-role" }, ap!.kind !== "team-role" ? "has other duties now" : ap!.payload.from === "admin" ? "is no longer a company admin" : "has another role now", had) : null;
   if (o.ok && ap) await teamDecided(d, { tenantId: c.company.id, company: c.company.name, a: ap, approved: o.status === "Approved", by: c.p.person, reason: why, ip: r.ip }); // once the decision has taken effect
-  if (o.ok && o.status === "Approved" && ap?.kind === "team-role") {
-    const me = { tenantId: c.company.id, id: c.p.id, ip: r.ip };
-    return ok({ status: o.status, ...warnings(await breakGlassWarning(d, me, { id: ap.subject, name: String(ap.payload.name) }, "is no longer a company admin"), await adminsChanged(d, me)) });
-  }
+  if (o.ok && lost) return ok({ status: o.status, ...lost });
   const warn = o.ok && o.status === "Approved" && enforcing ? await breakGlassAfterSave(d, { tenantId: c.company.id, id: c.p.id, ip: r.ip }) : {};
   if (o.ok && o.status === "Approved" && ap?.kind === SETTING_KIND) await flagGovernanceChange(d, c.company.id, ap.title).catch(() => undefined); // gap G4: to the auditors of a covered period
   return o.ok ? ok({ status: o.status, ...warn }) : outcome(o);
@@ -1469,10 +1477,11 @@ const dutyChange = admin(async (d, r, c) => {
   const confirm = await confirmGate(d, r, c, dutyPurpose(id, duty, on), ACCESS_CHANGE_STEP_UP_MSG); if (confirm) return confirm; // BP-029
   if (!needsSecond) {
     const next = on ? [...stored, duty] : stored.filter((x) => x !== duty);
+    const had = await leadsHeld(d, company.id, id);
     const done = await d.dir.setDuties(company.id, me.id, id, stored, next, now, entry(d, r, actorOf(me, c.a), on ? "member.duty.granted" : "member.duty.removed", `${m.person}: ${label}${reason ? `; reason: ${reason}` : ""}`));
     if (!done) return err(409, "The member's duties changed meanwhile. Reload and try again.");
     await notify(d, id, on ? `${me.person} gave you the ${label} duty in ${company.name}.` : `${me.person} took the ${label} duty away from you in ${company.name}.`);
-    return ok({ pending: false });
+    return ok({ pending: false, ...(await afterLoss(d, wsActor(c, r), { id, name: m.person, admin: false }, on ? "has other duties now" : `no longer holds the ${label} duty`, had)) });
   }
   const title = `Give ${label} to ${m.person}`;
   const ap = await d.dir.requestApproval(company.id, me.id, { kind: DUTY_KIND, title, subject: id, payload: { userId: id, name: m.person, duty, reason }, needs: 1, approverRoles: ["admin"], forbid: [id], ttlMs: ROLE_REQUEST_TTL_H * HOUR },
