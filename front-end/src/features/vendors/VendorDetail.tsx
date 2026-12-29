@@ -11,7 +11,7 @@ import { useGo } from "@/lib/route";
 import { getApproval } from "@/lib/approvals";
 import { sodReason } from "@/lib/sod";
 import { MONITORING_ON, personOnly, tierCadence, vFind, vInit, vInitAll, vendorCanAssess, vendorCanManage } from "@/features/vendors/lib/vendors";
-import { PRESET_LABEL, awaitingText, othersText, peopleText, presetText } from "@/lib/vendorPolicy";
+import { cancelledEffect, PRESET_LABEL, awaitingText, othersText, peopleText, presetText } from "@/lib/vendorPolicy";
 import { CUSTOM_DOMAIN, customText } from "@/lib/vendorQuestions";
 import { vendorRules } from "@/services/vendorSettings";
 import * as svc from "@/features/vendors/services/vendors";
@@ -147,7 +147,7 @@ export function VendorDetail({ id }: { id: string }) {
                       {(q.status === "Sent" || q.status === "Reopened") && can ? <span style={{ marginLeft: "auto", display: "flex", gap: 6, flexWrap: "wrap" }}>
                         <button className="btn btn-ghost sm" aria-label={`Change the contact of ${q.id}`} onClick={() => L.openModal("Change contact", (close) => <ChangeContact q={q} mail={!!g4.mail} contacts={g4.contacts} close={close} />)}><Icon name="user" />Change contact</button>
                         <button className="btn btn-ghost sm" aria-label={`Cancel ${q.id}`} onClick={() => askReason(L, { title: "Cancel questionnaire", label: "Why cancel it?", max: 300, confirm: "Cancel questionnaire", danger: true,
-                          intro: <>{q.id} stays on record, marked Cancelled with your reason. {q.portal ? "Its link stops working at once, and the contact is told by email without the reason." : "The contact no longer sees it."} You can then send another.</>,
+                          intro: <>{q.id} stays on record, marked Cancelled with your reason. {cancelledEffect(!!q.portal, !!g4.mail)} You can then send another.</>,
                           run: async (why) => { await svc.cancelVendorQuestionnaire(q.id, why); return `${q.id} cancelled. You can send another questionnaire.`; } })}><Icon name="x" />Cancel questionnaire</button>
                       </span> : null}
                     </div>

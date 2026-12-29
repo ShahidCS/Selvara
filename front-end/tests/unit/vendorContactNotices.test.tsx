@@ -1,3 +1,4 @@
+import { cancelledEffect } from "@/lib/vendorPolicy";
 import { describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { ChangeContact, SendQuestionnaire } from "@/features/vendors/PortalQuestionnaire";
@@ -117,6 +118,11 @@ describe("what the company's screens offer", () => {
     const mail = html(<SendQuestionnaire {...none} mail linkDays={14} contacts={[]} />); expect(mail).toContain("Contact&#x27;s work email"); expect(mail).not.toMatch(/Vendor role|21 days|30 days/); expect(mail).toContain("The link works for 14 days.");
     const off = html(<SendQuestionnaire {...none} mail={false} linkDays={14} contacts={[]} />); expect(off).toContain("Email is not set up yet"); expect(off).toContain("Ask the platform team to set it up first."); expect(off).not.toContain("Vendor role");
     expect(html(<SendQuestionnaire {...none} mail linkDays={30} contacts={[{ id: "u1", name: "Robin Vale" }]} />)).toContain("A member with the Vendor role");
+  });
+  it("cancelling says that the contact is told by email only while email is set up", () => {
+    expect(cancelledEffect(true, true)).toBe("Its link stops working at once, and the contact is told by email without the reason.");
+    expect(cancelledEffect(true, false)).toBe("Its link stops working at once. Email is not set up, so tell the contact yourself.");
+    expect(cancelledEffect(false, true)).toBe("The contact no longer sees it.");
   });
   it("changing a member contact when there is no other: cancel it and send it by email", () => {
     const q = { id: "VQ-1", vendor: "Example Vendor Ltd", contact: "Robin Vale", contactId: "u1" } as never;
