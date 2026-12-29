@@ -2061,7 +2061,7 @@
       "notes": {
         "super": "Platform staff are refused by every workspace route (no company in the session).",
         "support": "Platform staff are refused by every workspace route (no company in the session).",
-        "admin": "Same people as adding. Immediate (it narrows what single sign-on will accept); audited with the status it had (team.domain.removed)."
+        "admin": "Same people as adding. Immediate (it narrows what single sign-on will accept), except a verified domain that active members use while single sign-on is required for everyone: refused, naming them; audited with the status it had (team.domain.removed)."
       },
       "sources": [
         {

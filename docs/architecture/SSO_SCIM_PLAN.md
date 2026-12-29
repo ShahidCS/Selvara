@@ -81,7 +81,7 @@ Company setting `sso.mfa`:
 
 ### 4.5 Enforcement, break-glass and JIT (E-54, E-54a)
 
-- `sso.enforce`: `off` (default), `domain` (anyone with a verified-domain email must use SSO), `all` (everyone, guests included). Turning it on or off is four-eyes. Turning it on is refused until the connection is Active and at least one admin has signed in through it.
+- `sso.enforce`: `off` (default), `domain` (anyone with a verified-domain email must use SSO), `all` (everyone, guests included). Turning it on or off is four-eyes. Turning it on is refused until the connection is Active and at least one admin has signed in through it. `all` is also refused while an active member is outside the verified domains, and while it is set nobody outside them is invited, added or let back in (owner decision 2026-12-29).
 - Break-glass: up to two named admins keep password + authenticator (passkey recommended). Each use alerts every admin and is audited.
 - External Auditors and Vendor contacts are not affected by `domain` enforcement (their addresses are outside the verified domains).
 - JIT (`sso.jit`, off by default): a first SSO sign-in by a verified-domain email with no membership creates one with the connection's default role, which must not be privileged (`admin`, `owner`). Privileged mappings create a pending role approval; the person starts as Member.

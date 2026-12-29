@@ -58,6 +58,8 @@ export interface Directory {
   members(tenantId: string, actorId: string, status?: MemberStatus): Promise<MemberRow[]>;
   /** BP-008: who left the company, newest first (an integration's leavers check). A rejected request to join is not a leaver, unless the
    *  row shows the person was a member at some time. `cut`: more than LEAVERS_MAX left, so the list is not all of them. */
+  /** Active members whose address is in none of these domains, by name (server/sso/enforce.ts). */
+  membersOutside(tenantId: string, domains: readonly string[]): Promise<{ name: string; email: string }[]>;
   leavers(tenantId: string, actorId: string): Promise<Leavers>;
   /** Decides a pending membership. False when it is no longer pending. */
   decide(tenantId: string, actorId: string, userId: string, to: "Active" | "Removed", reason: string, at: number, entry: AuditRow): Promise<boolean>;
@@ -243,6 +245,11 @@ export class PgDirectory implements Directory {
       `select m.user_id, p.person, p.email, m.role, m.status, m.created_ms, m.decided_ms, m.designation, m.duties, m.last_active_ms, m.manager, m.reason from memberships m join profiles p on p.id = m.user_id
        where m.tenant_id = $1 and ($2::text is null or m.status = $2) order by p.person limit ${LIMIT}`, [tenantId, status ?? null]));
     return r.map(row);
+  }
+  async membersOutside(tenantId: string, domains: readonly string[]) {
+    return this.db.tx({ tenantId, userId: "" }, (q) => q.query<{ name: string; email: string }>(
+      `select p.person as name, p.email from memberships m join profiles p on p.id = m.user_id
+       where m.tenant_id = $1 and m.status = 'Active' and not (lower(split_part(p.email, '@', 2)) = any($2::text[])) order by p.person, p.email`, [tenantId, [...domains]]));
   }
   async leavers(tenantId: string, actorId: string) {
     // `rejected` alone does not say the person never was a member: before BP-008 it stayed set when they were invited or provisioned later, and
@@ -844,6 +851,9 @@ export class MemoryDirectory implements Directory {
       const p = await this.store.profileById(m.userId); if (p) out.push({ userId: m.userId, person: p.person, email: p.email, role: m.role, status: m.status, since: m.since, decidedAt: m.decidedAt, designation: m.designation ?? null, duties: [...(m.duties ?? [])], ...(m.lastActive === undefined ? {} : { lastActive: m.lastActive }), manager: m.manager ?? null, ...(m.status === "Suspended" && m.reason ? { reason: m.reason } : {}) });
     }
     return out.sort((a, b) => a.person.localeCompare(b.person));
+  }
+  async membersOutside(tenantId: string, domains: readonly string[]) {
+    return (await this.members(tenantId, "", "Active")).filter((m) => !domains.includes(m.email.toLowerCase().split("@").pop()!)).map((m) => ({ name: m.person, email: m.email }));
   }
   async leavers(tenantId: string) {
     const emails: string[] = []; const names: string[] = [];

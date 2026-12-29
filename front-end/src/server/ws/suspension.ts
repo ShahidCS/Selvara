@@ -11,6 +11,7 @@ import { seatRefusal } from "../seats";
 import { breakGlassWarning } from "../sso/breakGlass";
 import { invalid, missing, ok, refuse, str, txt, wsRoute, type WsHelpers } from "./common";
 import { syncAfterResume } from "../scimGroups";
+import { outsideRefusal } from "../sso/enforce";
 import { endDelegations, endSessions, personOf, privileged } from "./people";
 import { WsConflict, type Actor } from "./store";
 
@@ -44,6 +45,7 @@ export function suspensionRoutes(h: WsHelpers) {
     stop(resumeBlock({ status: m.status, pending: await d.dir.pendingApproval(me.tenantId, me.id, "team-resume", m.id, now), reason }));
     if (!m.active) invalid("This person's account is not active, so their membership cannot be resumed.");
     const full = await seatRefusal(d, me.tenantId, me.id, m.role); if (full) throw new WsConflict(full); // a suspended member holds no seat
+    const out = await outsideRefusal(d, me.tenantId, (await d.store.profileById(m.id))!.email); if (out) throw new WsConflict(out); // single sign-on is required for everyone
     const rows = await d.dir.members(me.tenantId, me.id, "Suspended");
     const special = grantNeedsSecondAdmin(m.role) || (await d.ws.tx(me, now, async (t) => privileged(await personOf(d, t, m.id, rows))));
     if (!special) {

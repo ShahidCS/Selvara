@@ -30,7 +30,7 @@ import { governanceIn, invalid, missing, ok, refuse, str, wsRoute, type WsHelper
 import { LEFT_SUSPENDED, type LeftSuspended } from "../ws/people";
 import { WsConflict, type Actor, type WsTx } from "../ws/store";
 import { seal, unseal } from "../ws/webhooks";
-import { BREAK_GLASS_MAX, endUncoveredSessions, enforceOf } from "./enforce";
+import { BREAK_GLASS_MAX, endUncoveredSessions, enforceOf, everyoneBlock } from "./enforce";
 import { configOf, finishOf, forgetConfig, GOOGLE_ISSUER, issuerBlock, OidcError, pinnedFetch, startOf, type OidcIdentity } from "./oidc";
 import { certificatesOf, metadataBlock, metadataUrlBlock, pkce, SAML_XML_MAX, SamlError, type SamlInput, type SamlProvider } from "./saml";
 import { seatRefusalAsCompany } from "../seats";
@@ -338,6 +338,7 @@ export function ssoAdminRoutes(h: WsHelpers) {
   const activate = route(async (d, r, c) => {
     await gate(d, c.actor);
     if (!(await d.dir.domains(c.actor.tenantId, c.actor.id)).some((x) => x.status === "Verified")) invalid("Verify at least one email domain first.");
+    const outside = await everyoneBlock(d, c.actor.tenantId); if (outside) invalid(outside); // single sign-on is still set as required for everyone
     const admins = (await d.dir.members(c.actor.tenantId, c.actor.id, "Active")).filter((m) => m.role === "admin" && m.userId !== c.actor.id).map((m) => m.userId);
     const out = await d.ws.tx(c.actor, d.now(), async (t) => {
       const rec = (await getConn(t)) ?? missing("Connection"); const cur = rec!.data;

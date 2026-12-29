@@ -3,6 +3,8 @@
    - `sso.enforce` (governance): off, the verified domains, or everyone. Every change needs a second admin. Turning it on needs the plan, an
      active connection that a company admin has signed in through, and at least one break-glass admin; this is checked when it is asked for
      and again when it is approved.
+   - "Everyone" also needs every active member to be in a verified domain (owner decision 2026-12-29); while it is set, nobody outside them is
+     invited, added or let back in (`outsideRefusal`), and a verified domain that active members use is not removed.
    - While it is in force, a password sign-in (or a company switch from a session that did not come through the company's connection) is
      refused for the people it covers; a person in several companies is signed in to one that does not require it, if any.
    - Break-glass: up to two named company admins keep their password and second step; each use is audited, logged as a security event and
@@ -13,7 +15,7 @@
      the open sessions in this company of the people it now covers end at once, unless they came through the company's connection or the
      person is a break-glass admin (`endUncoveredSessions`). */
 import { settingOf } from "@/lib/governance";
-import { inVerifiedDomain } from "@/lib/ssoDomains";
+import { inVerifiedDomain, outsideBlock, outsideLater, type CompanyDomain } from "@/lib/ssoDomains";
 import type { Deps } from "../types";
 import { billingAccountOf, ssoEntitled } from "../entitlement";
 import { governanceIn } from "../ws/common";
@@ -40,15 +42,33 @@ export async function ssoRequirement(d: Deps, tenantId: string, p: { id: string;
   return { conn, breakGlass };
 }
 
-/** Why single sign-on cannot be required now (null: it can). Checked when asked for and again when a second admin approves. */
-export async function enforceBlock(d: Deps, tenantId: string, ip: string): Promise<string | null> {
+/** The company's active members whose address is in none of its verified domains (of `domains`, when given). */
+const outside = async (d: Deps, tenantId: string, domains?: readonly CompanyDomain[]) =>
+  d.dir.membersOutside(tenantId, (domains ?? (await d.dir.domains(tenantId, ""))).filter((x) => x.status === "Verified").map((x) => x.domain));
+/** Whether "Everyone" is set and the plan has single sign-on. Not whether the connection is on: turning it on again brings the rule back. */
+const everyone = async (d: Deps, tenantId: string) => (await enforceOf(d, tenantId)) === "all" && ssoEntitled(await billingAccountOf(d, { tenantId, id: "" }));
+/** Why this address cannot be invited, added or let back in, or null: while single sign-on is required for everyone, it must be in a verified domain. */
+export async function outsideRefusal(d: Deps, tenantId: string, email: string): Promise<string | null> {
+  return (await everyone(d, tenantId)) && !inVerifiedDomain(email, await d.dir.domains(tenantId, "")) ? outsideLater(email) : null;
+}
+/** How many active members are outside the verified domains while "Everyone" is set (0 otherwise). */
+export const everyoneOutside = async (d: Deps, tenantId: string) => ((await everyone(d, tenantId)) ? (await outside(d, tenantId)).length : 0);
+/** Why the company cannot do without a verified domain (or, without `domainId`, turn the connection on) while "Everyone" is set, or null. */
+export async function everyoneBlock(d: Deps, tenantId: string, domainId = "", named = true): Promise<string | null> {
+  if (!(await everyone(d, tenantId))) return null;
+  return outsideBlock(await outside(d, tenantId, (await d.dir.domains(tenantId, "")).filter((x) => x.id !== domainId)), named);
+}
+
+/** Why single sign-on cannot be required now (null: it can). Checked when asked for and again when a second admin approves. `named` false:
+ *  Selvara platform staff decide, who learn how many people are outside the verified domains, not who. */
+export async function enforceBlock(d: Deps, tenantId: string, ip: string, to: unknown, named = true): Promise<string | null> {
   if (!ssoEntitled(await billingAccountOf(d, { tenantId, id: "" }))) return "Single sign-on is not in your plan.";
   const conn = await connectionOf(d, tenantId, ip);
   if (!conn || conn.status !== "Active") return "Turn single sign-on on first (Team & Rules › Single sign-on).";
   if (!conn.adminSignIn) return "A company admin must sign in through single sign-on once before it can be required.";
   const admins = new Set((await d.dir.members(tenantId, "", "Active")).filter((m) => m.role === "admin").map((m) => m.userId));
   if (!conn.breakGlass?.some((b) => admins.has(b.userId))) return "Name at least one break-glass admin first (Team & Rules › Single sign-on), so an outage of the identity provider cannot lock the company out.";
-  return null;
+  return to === "all" ? outsideBlock(await outside(d, tenantId), named) : null;
 }
 
 /** A break-glass admin signed in (or switched in) with their password while single sign-on is required. */

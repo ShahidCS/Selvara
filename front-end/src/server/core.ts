@@ -30,7 +30,7 @@ import { settingOf } from "@/lib/governance";
 import { governanceIn } from "./ws/common";
 import { resolveRetention, retentionChange } from "@/lib/retention";
 import { isDisposable } from "./disposable";
-import { challengeHost, challengeValue, domainClaimBlock, normalDomain, recheckDue, SSO_PLAN_REFUSED, type CompanyDomain } from "@/lib/ssoDomains";
+import { challengeHost, challengeValue, domainClaimBlock, normalDomain, outsideInvited, recheckDue, SSO_PLAN_REFUSED, type CompanyDomain } from "@/lib/ssoDomains";
 import { lookupChallenge, newDomainId, proves } from "./domains";
 import { billingAccountOf, ssoEntitled } from "./entitlement";
 import { findMatch, recordMatch } from "./aliasMatch";
@@ -54,7 +54,7 @@ import { refuse as decisionRefusal, type Company, type Lockout, type Log, type O
 import type { Deps, Profile, SessionRow } from "./types";
 import { cronPurge } from "./purge";
 import { breakGlassWarning } from "./sso/breakGlass";
-import { breakGlassUsed, endUncoveredSessions, enforceBlock, SSO_REQUIRED, ssoRequirement } from "./sso/enforce";
+import { breakGlassUsed, endUncoveredSessions, enforceBlock, everyoneBlock, outsideRefusal, SSO_REQUIRED, ssoRequirement } from "./sso/enforce";
 import { begin as ssoBegin, clearCookie as ssoClear, connectionOf, identityBlock, noteAdminSignIn, personOf as ssoPersonOf, recordTest, returned as ssoReturned, trustsIdpMfa } from "./sso/connection";
 import { recordRanOut, sweepTeam } from "./expiry";
 import { noticeRoutes } from "./notices";
@@ -474,6 +474,8 @@ const inviteContext: H = async (d, r) => {
   if ((await d.store.hit("invite-context", r.ip, 10 * MIN)) > 30) return err(429, THROTTLED);
   const c = MAGIC_TOKEN_RE.test(token) ? await d.dir.invitationContext(await sha256Hex(token)) : null;
   if (!c || c.expiresAt <= d.now()) return err(404, INVITE_BAD);
+  const inv = await d.dir.invitationByToken(await sha256Hex(token));
+  if (inv && (await outsideRefusal(d, inv.tenantId, inv.email))) return err(409, outsideInvited(c.company)); // single sign-on required for everyone, since it was sent
   return ok({ company: c.company, role: ROLE_LABEL[c.role] ?? "Member", invitedBy: c.invitedBy, expiresAt: c.expiresAt });
 };
 async function wrongSecond(d: Deps, r: Req, tid: string, t: Ticket): Promise<Res> {
@@ -636,6 +638,7 @@ async function joinByInvite(d: Deps, r: Req, i: { name: string; email: string; p
   if (!/^[A-Za-z0-9_-]{43}$/.test(i.token)) return;
   const inv = await d.dir.invitationByToken(await sha256Hex(i.token));
   if (!inv || inv.email !== i.email || inv.expiresAt <= d.now()) return;
+  if (await outsideRefusal(d, inv.tenantId, i.email)) return; // the invitation page says so (inviteContext); it stays open
   const existing = await d.store.profileByEmail(i.email);
   if (existing && (await d.dir.platformRole(existing.id))) return;
   let userId: string; let who = i.name;
@@ -958,6 +961,7 @@ const joinDecide = admin(async (d, r, { p: me, a, company }) => {
   const p = await d.store.profileById(id); if (!p) return err(404, "Request not found.");
   const approve = decision === "approve";
   if (approve) { const full = await seatRefusal(d, company.id, me.id, "member"); if (full) return err(409, full); } // gap G4: joins as Member
+  if (approve) { const out = await outsideRefusal(d, company.id, p.email); if (out) return err(409, out); }
   // EDGE-20: an approval of a flagged request says so in the audit log
   const match = approve ? await findMatch(d, company.id, p.email) : null;
   const flagged = match ? `; matches a ${match.kind === "rejected" ? "request rejected" : "member removed"} on ${new Date(match.at).toISOString().slice(0, 10)}` : "";
@@ -1114,6 +1118,7 @@ const domainVerify = admin(async (d, r, { p: me, a, company }) => {
 /** Removing one is immediate (it narrows what single sign-on accepts) and audited. */
 const domainRemove = admin(async (d, r, { p: me, a, company }) => {
   const no = await domainsBlock(d, company.id, me.id); if (no) return no;
+  const used = await everyoneBlock(d, company.id, s(r.path[2], 40)); if (used) return err(409, used); // members at this domain could not sign in
   const gone = await d.dir.removeDomain(company.id, me.id, s(r.path[2], 40), d.now(), (x) => entry(d, r, actorOf(me, a), "team.domain.removed", `${x.domain} (was ${x.status})`));
   return gone ? ok({ id: gone.id, domain: gone.domain, status: "Removed" }) : err(404, "Domain not found.");
 });
@@ -1184,9 +1189,11 @@ const approvalDecide = admin(async (d, r, c) => {
   if (decision === "approve") { // SSO phase S3: requiring single sign-on is checked again when it is approved
     ap = (await d.dir.approvals(c.company.id, c.p.id)).find((x) => x.id === id);
     enforcing = ap?.kind === SETTING_KIND && ap.payload.key === "sso.enforce" && ap.payload.to !== "off";
-    if (enforcing) { const b = await enforceBlock(d, c.company.id, r.ip); if (b) return err(409, b); }
+    if (enforcing) { const b = await enforceBlock(d, c.company.id, r.ip, ap!.payload.to); if (b) return err(409, b); }
     if (!ap) return err(404, "Request not found."); // not among the requests Team lists: its kind is not known, so it is not approved
     const full = await approvalSeatRefusal(d, c.company.id, c.p.id, ap.kind, ap.payload); if (full) return err(409, full); // the plan's seats, again
+    const joining = ap.kind === "team-invite" ? ap.subject : ap.kind === "team-resume" ? ((await d.store.profileById(ap.subject))?.email ?? "") : "";
+    if (joining) { const out = await outsideRefusal(d, c.company.id, joining); if (out) return err(409, out); }
     // BP-029: once this person may decide it, a privileged request needs a fresh authenticator code or passkey for exactly this request
     if (approvalNeedsStepUp(ap.kind) && !decisionRefusal(ap, actor, d.now())) { const confirm = await confirmGate(d, r, c, approvePurpose(ap.id), APPROVE_STEP_UP_MSG); if (confirm) return confirm; }
   }
@@ -1215,6 +1222,7 @@ const inviteCreate = admin(async (d, r, c) => {
   if ((await d.dir.pendingApproval(company.id, me.id, "team-invite", email, now)) || (await d.dir.invitations(company.id, me.id)).some((i) => i.email === email && i.status === "Pending" && i.expiresAt > now))
     return err(409, "An invitation for this email is already pending.");
   const full = await seatRefusal(d, company.id, me.id, role); if (full) return err(409, full); // gap G4: the plan's seats
+  const out = await outsideRefusal(d, company.id, email); if (out) return err(409, out);
   if (grantNeedsSecondAdmin(role)) {
     const assisted = !!secondAdminBlock((await d.dir.admins(company.id, me.id)).filter((x) => x !== me.id).length); // decision 4: platform-assisted
     const title = `Invite ${email} as ${role}`;
@@ -1238,6 +1246,7 @@ const inviteAction = admin(async (d, r, c) => {
     const done = await d.dir.revokeInvitation(c.company.id, c.p.id, id, now, entry(d, r, actorOf(c.p, c.a), "member.invitation.revoked", `${i.email} (${i.role}); ${id}`));
     return done ? ok() : err(409, "This invitation is no longer pending.");
   }
+  const out = await outsideRefusal(d, c.company.id, i.email); if (out) return err(409, out);
   const token = randomId(32);
   const v = await d.dir.setInvitationLink(c.company.id, c.p.id, id, await sha256Hex(token), now, entry(d, r, actorOf(c.p, c.a), "member.invitation.link_created", `${i.email} (${i.role}); ${id}`));
   return v ? ok(await inviteOut(d, r, c, i.email, i.role, token, v.expiresAt)) : err(409, "This invitation is no longer pending.");
@@ -1318,7 +1327,7 @@ const governanceSet = admin(async (d, r, c) => {
   if (block) return err(!def ? 404 : pl.locks[key] !== undefined ? 409 : 400, block);
   const value = to as SettingValue; const text = `${def!.label}: ${labelOf(def!, from!)} → ${labelOf(def!, value)}`;
   // SSO phase S3: requiring single sign-on needs an active connection an admin signed in through, and a break-glass admin (checked again on approval)
-  if (def!.key === "sso.enforce" && value !== "off") { const b = await enforceBlock(d, company.id, r.ip); if (b) return err(409, b); }
+  if (def!.key === "sso.enforce" && value !== "off") { const b = await enforceBlock(d, company.id, r.ip, value); if (b) return err(409, b); }
   if (!needsSecondAdmin(def!, from!, value)) {
     await d.dir.setGovernance(company.id, me.id, withSetting(gov, def!.key, value, { by: me.person, byId: me.id }, now, reason || undefined), now,
       entry(d, r, actorOf(me, c.a), "governance.setting.changed", `${text}${reason ? `; reason: ${reason}` : ""}; tightened`));

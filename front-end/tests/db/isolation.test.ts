@@ -2639,6 +2639,10 @@ describe.runIf(!!URL_)("tenant isolation in the database (row level security)", 
       expect((await dir.removeDomain(F, fay, "DOM-f0000001", now, () => entry(F, fay, "team.domain.removed")))?.domain).toBe("f.example.test");
       expect(await dir.checkDomain(G, gus, "DOM-g0000001", { status: "Pending", failures: 0 }, verified, now, null)).toBe("ok");
     });
+    it("lists the active members of this company whose address is in none of its verified domains", async () => {
+      expect(await dir.membersOutside(F, [])).toEqual([{ name: "Fay Lee", email: "fay@dom-f.example.test" }, { name: "Fin Roe", email: "fin@dom-f.example.test" }]);
+      expect(await dir.membersOutside(F, ["dom-f.example.test"])).toEqual([]); expect(await dir.membersOutside(G, ["dom-f.example.test"])).toEqual([{ name: "Gus Hale", email: "gus@dom-g.example.test" }]);
+    });
     it("hides them from other companies and refuses writes by members who are not admins", async () => {
       await dir.addDomain(F, fay, row("DOM-f0000003", "f2.example.test"), now, entry(F, fay, "team.domain.added"));
       expect(await app.tx({ tenantId: G, userId: gus }, (q) => q.query("select id from company_domains where tenant_id = $1", [F]))).toEqual([]);

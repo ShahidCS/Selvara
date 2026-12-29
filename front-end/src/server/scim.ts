@@ -36,6 +36,7 @@ import { breakGlassWarning } from "./sso/breakGlass";
 import { dropFiles, endSessions, LEFT_SUSPENDED, offboardIn, type LeftSuspended } from "./ws/people";
 import { WsConflict, type Actor, type WsTx } from "./ws/store";
 import { seatRefusalAsCompany } from "./seats";
+import { outsideRefusal } from "./sso/enforce";
 
 export const SCIM_KIND = "scim.token";
 const TTL = 24 * 3600_000;
@@ -404,6 +405,7 @@ export function scimRoutes() {
     if (!cur.active && next.active) {
       const stands = await suspensionStands(d, a, id); if (stands) return scimRes(409, stands);
       const full = await seatRefusalAsCompany(d, a.tenantId, "member"); if (full) return scimRes(409, full); // gap G4: the plan's seats
+      const out = await outsideRefusal(d, a.tenantId, cur.userName); if (out) return scimRes(409, out);
       const joined = await d.dir.provisionMember(a.tenantId, id, d.now(), audited(a, "member.provisioned", `${cur.displayName} <${cur.userName}> restored as Member (SCIM)`, d.now()));
       await d.ws.tx(a, d.now(), async (t) => {
         await closeHeld(t, id, "the identity provider reactivated the user");

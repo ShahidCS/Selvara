@@ -18,7 +18,7 @@ import { CLOSE_KIND, openClosure, pstoreOf as closurePstore } from "./closure";
 import { heldLabels } from "@/lib/retention";
 import { logSecurityEvent } from "./errors";
 import { breakGlassLeft } from "./sso/breakGlass";
-import { endUncoveredSessions, enforceBlock } from "./sso/enforce";
+import { endUncoveredSessions, enforceBlock, outsideRefusal } from "./sso/enforce";
 import { flagGovernanceChange } from "./ws/audits";
 import { verifyAssertion } from "@/lib/webauthn";
 import { EXPECTED_HEAD_FORMAT, anchorText, chainText, parseExpectedHead } from "@/lib/auditHead";
@@ -167,6 +167,7 @@ export function adminRoutes(h: AdminHelpers): Record<string, H> {
       if (co.admins > 0) return err(409, "This company has an active admin. Its admins invite people from Team & Rules.");
       const open = await d.plat.reinviteOpenInvite(c.p.id, co.id, adminEmail, now); if (open) return err(409, REINVITE_OPEN[open]); // only these two (0032)
       const p = await d.store.profileByEmail(adminEmail); if (p && (await d.dir.platformRole(p.id))) return err(409, "Platform staff cannot be a company admin.");
+      const out = await outsideRefusal(d, co.id, adminEmail); if (out) return err(409, out);
       if (await d.plat.pendingApproval(c.p.id, REINVITE_KIND, co.id, now)) return err(409, "A request to invite a first admin to this company is already pending.");
       const none = await needSecond(d, c); if (none) return err(409, none);
       const title = `Invite a new first admin to ${co.ref} (${co.name}): ${adminEmail}`;
@@ -286,7 +287,8 @@ export function adminRoutes(h: AdminHelpers): Record<string, H> {
     const approve = decision === "approve";
     // Migration 0043: requiring single sign-on is checked as when a company admin approves it (an active connection an admin signed in
     // through, a break-glass admin, the plan); switching it off needs none of that.
-    if (approve && row.kind === "team-setting" && row.detail.key === "sso.enforce" && row.detail.to !== "off") { const b = await enforceBlock(d, row.tenantId, r.ip); if (b) return err(409, b); }
+    if (approve && row.kind === "team-setting" && row.detail.key === "sso.enforce" && row.detail.to !== "off") { const b = await enforceBlock(d, row.tenantId, r.ip, row.detail.to, false); if (b) return err(409, b); }
+    if (approve && row.kind === "team-invite") { const out = await outsideRefusal(d, row.tenantId, String(row.detail.email ?? "")); if (out) return err(409, out); }
     if (approve) { const full = await approvalSeatRefusal(d, row.tenantId, "", row.kind, row.detail); if (full) return err(409, full); } // the plan's seats, again
     const out = await d.plat.assistDecide(c.p.id, id, approve, why, d.now(),
       h.entry(d, r, c.p, c.a, approve ? "platform.assist.approved" : "platform.assist.rejected", `${row.ref}: ${row.title} (${id}); reason: ${why}`));
