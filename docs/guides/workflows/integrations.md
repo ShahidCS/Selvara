@@ -88,7 +88,7 @@ stateDiagram-v2
 2. **Company Admin** enters the identifiers → Selvara makes one small read to test them → on success an integration.connect request is created (24 hours).
 3. **Another Company Admin** approves with a reason → the provider tenant is bound to this company (one company at a time) → the connection is Connected.
 4. **Company Admin** (or System, once a day when an admin opens the page) syncs → accounts, checks and discovered applications are recorded; a failure that changes health notifies every admin.
-5. **Company Admin** links an automated check to a control, unlinks one from a control they do not own (with a reason), or disconnects with a reason (not the owner of a control its checks cover) → audited; on disconnect the key and data are erased.
+5. **Company Admin** links an automated check to a control, unlinks one from a control they do not own (with a reason), or disconnects with a reason (not the owner of a control its checks cover) → audited; on disconnect the key and data are erased. When a control's last check goes (unlinked, its integration disconnected, or its last manual test deactivated), a Pass falls to Needs evidence, unless accepted, unexpired evidence that someone other than its owner accepted supports it, or an audit engagement holds the control frozen; its owner is told (owner decision 2026-12-29). Both dialogs say it beforehand.
 
 ## 5. Permissions
 
@@ -142,6 +142,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | A sync fails and the connection's health changes | every Company Admin | in-app |
 | A connection request is approved or rejected | the requesting admin | in-app |
 | A connection request is created | nobody | none (shown under Connection approvals) |
+| A control's Pass fell to Needs evidence because its last check was unlinked or its integration disconnected | the control's owner (the company admins when the owner is suspended or gone) | in-app |
 
 ## 9. Audit log events
 
@@ -154,7 +155,7 @@ Every entry is written to the company's (or, in the Admin Console, the platform'
 | approval.integration.connect.requested\|approved\|rejected\|withdrawn\|expired, integration.connected, integration.connect.applied | each step of the four-eyes request | actor, title, request id, reason, requester and approver |
 | integration.synced / integration.sync_failed / integrations.synced / test.result.recorded | a sync runs (actor System for daily syncs) | actor, connection, counts or error |
 | ai.shadow.discovered / vendor.apps.discovered | a sync finds AI apps or vendor apps | System, counts |
-| integration.disconnected / test.deactivated | an admin disconnects | actor, connection, reason, IP &lt;IP&gt; |
+| integration.disconnected / test.deactivated / control.status.changed | an admin disconnects | actor, connection, reason, IP &lt;IP&gt; |
 | test.control.linked / test.control.unlinked | an admin links a check, or unlinks one with a reason | actor, test id, control id, IP &lt;IP&gt; |
 
 ## 10. Edge cases

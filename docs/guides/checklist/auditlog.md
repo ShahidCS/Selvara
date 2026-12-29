@@ -50,3 +50,7 @@
 **Follow-up fixes of 2026-12-25 (BP-019, BP-021)**: a RoPA activity first asks for the company's role: controller, joint controller or processor. A processor names the controllers it works for and the categories of processing, and gives no lawful basis or data subjects. An activity approved earlier shows **Role not set** until its next version. The register is filtered and exported by role. When an owner is offboarded, a draft with the new owner is prepared, which a Company Admin submits and a second one approves.
 
 **Internal Auditor**: a member whose Internal Auditor duty is in force opens the audit log read only (Settings › Audit Logs, or its address): the entries and the chain view, with the reason of a suspension withheld. Verify chain, exports, evidence packages, checkpoints and the RoPA register are not offered, and the server refuses them (SOD_MATRIX section 25).
+
+**Chain panel**: neutral ("Not verified yet") until a check has run. After one it says how many entries the check read and how many were added since; an entry past the last one read shows "Not checked yet", never as verified.
+
+**Internal Auditor, Activity**: a member whose duty is in force also opens the Activity of the records their modules show them, read only, with the reasons of suspensions withheld (CONTROLS LOG-10).

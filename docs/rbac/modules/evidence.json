@@ -189,6 +189,11 @@
       "trigger": "Phase 4c follow-up 3: a company admin added an external auditor to a request as a co-requester, or removed one",
       "recipients": "the auditor, the assignee and the requester",
       "channel": "in-app notice (the removed auditor's has no link); the added auditor's email (title, due date and link only)"
+    },
+    {
+      "trigger": "Any notice about a request to an External Auditor who made or joined it",
+      "recipients": "that auditor, only while the request is in their live engagement scope",
+      "channel": "in-app"
     }
   ],
   "auditEvents": [
@@ -1297,7 +1302,7 @@
         "admin": "Y",
         "owner": "Y",
         "analyst": "Y",
-        "employee": "N",
+        "employee": "C",
         "auditor": "C",
         "vendor": "N",
         "viewer": "N",
@@ -1307,7 +1312,8 @@
         "super": "Platform staff are refused by every workspace route (no company in the session).",
         "support": "Platform staff are refused by every workspace route (no company in the session).",
         "auditor": "Only for records shared with a live engagement of theirs (and that engagement's framework); anything else is 404.",
-        "analyst": "Same as owner (GAP-013)."
+        "analyst": "Same as owner (GAP-013).",
+        "employee": "Internal Auditor duty in force (SOD_MATRIX section 25): reads it too, for the records this module shows them, read only."
       },
       "sources": [
         {
@@ -1317,8 +1323,8 @@
         },
         {
           "file": "front-end/src/server/ws/activity.ts",
-          "find": "if (!activityRoleAllowed(c.actor.role, kind) || !activityModAllowed(kind, (m) => modAllowed(c.actor.role, m))) return err(403, \"Not permitted.\");",
-          "what": "403 for a role without the whole record's view or the module"
+          "find": "if (!byRole && !(c.actor.duties?.includes(\"internal_auditor\") && activityDutyAllowed(kind))) return err(403, \"Not permitted.\");",
+          "what": "403 for a role without the whole record's view or the module, unless the Internal Auditor duty reads the module"
         },
         {
           "file": "front-end/src/server/ws/activity.ts",

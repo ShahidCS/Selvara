@@ -56,6 +56,10 @@
     {
       "name": "Redacted",
       "meaning": "A version 2 entry whose person was erased (Admin Console account erasure): pseudonym in place of the name, address removed, salt dropped, redacted_ms set; the chain still verifies. Only entries the person acted in, or that name them as a whole word in a company they belonged to or were invited to, or in the platform log (GAP-070); each log records the entry numbers in privacy.audit.redacted."
+    },
+    {
+      "name": "Chain panel: Not verified yet / Verified / Broken",
+      "meaning": "Neutral until a check has run. After one: how many entries it checked and how many were added since; an entry past the last checked one reads \"Not checked yet\"."
     }
   ],
   "transitions": [
@@ -75,7 +79,7 @@
     "**Platform Super Admin or Support**, only in a read-only support session on a live company grant → reads the newest 200 entries (time, actor, action, target) from the Admin Console → `support.viewed` is written to the company's log."
   ],
   "sod": [
-    "No approvals in this module. Viewing, verifying and exporting are single-admin read actions, each audited (except plain viewing by admins).",
+    "No approvals in this module. Viewing, verifying and exporting are single-admin read actions, each audited (except plain viewing by admins). What time ends (an exception, a delegation, an export allowance, auditor access) is recorded as System, whoever opens the page.",
     "Nobody can change or delete an entry through the application (see deletion). The only change path is personal-data redaction inside an account erasure, which needs two different elevated Platform Super Admins (server four-eyes) and is re-checked by the database (live elevation)."
   ],
   "deletion": [
@@ -249,8 +253,8 @@
         },
         {
           "file": "front-end/src/server/ws/audits.ts",
-          "find": "const rows = read.filter((e) => !namesOtherEngagement(`${e.action} ${e.target}`, a.id));",
-          "what": "entries naming another engagement are left out"
+          "find": "const rows = read.filter((e) => !namesOtherEngagement(`${e.action} ${e.target}`, a.id) && !work.hides(e, c.actor.name));",
+          "what": "entries naming another engagement are left out, and an earlier auditor's work that was not handed over"
         }
       ]
     },
@@ -302,8 +306,8 @@
         },
         {
           "file": "front-end/src/server/ws/audits.ts",
-          "find": "const rows = read.filter((e) => !namesOtherEngagement(`${e.action} ${e.target}`, a.id));",
-          "what": "entries naming another engagement are left out"
+          "find": "const rows = read.filter((e) => !namesOtherEngagement(`${e.action} ${e.target}`, a.id) && !work.hides(e, c.actor.name));",
+          "what": "entries naming another engagement are left out, and an earlier auditor's work that was not handed over"
         }
       ]
     },

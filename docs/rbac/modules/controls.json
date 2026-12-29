@@ -142,6 +142,12 @@
       "to": "(removed)",
       "action": "Delete (reason of at least 10 characters)",
       "by": "Company Admin or Owner; only a custom control nothing ever used, and not while a restore waits"
+    },
+    {
+      "from": "Pass",
+      "to": "Needs evidence",
+      "action": "Its last check goes: unlinked, integration disconnected or last manual test deactivated",
+      "by": "System rule after the admin's or owner's change; not while other accepted independent evidence supports it or an engagement holds it frozen (then decided when the engagement completes)"
     }
   ],
   "steps": [
@@ -162,7 +168,7 @@
   ],
   "deletion": [
     "A control is archived, not deleted (BP-015): archiving keeps the record and its history, and a second admin or owner approves a restore. Only a custom control that nothing ever used can be deleted, with a reason.",
-    "Tests: an admin or owner deactivates a manual test; the row is kept with deleted_ms (soft delete) and the database refuses any later change, so it cannot be restored; linked controls re-derive their status. Integration tests are removed only by disconnecting the integration.",
+    "Tests: an admin or owner deactivates a manual test; the row is kept with deleted_ms (soft delete) and the database refuses any later change, so it cannot be restored; linked controls re-derive their status. Integration tests are removed only by disconnecting the integration. When a control's last check goes (unlinked, its integration disconnected, or its last manual test deactivated), a Pass falls to Needs evidence, unless accepted, unexpired evidence that someone other than its owner accepted supports it, or an audit engagement holds the control frozen; its owner is told (owner decision 2026-12-29).",
     "Exceptions and attestations stay on the control record; nothing is deleted.",
     "A control-side mapping to a free-text requirement code cannot be removed; catalogue mappings are removed from the framework side (unmap)."
   ],
@@ -190,6 +196,11 @@
     {
       "trigger": "A control changes owner, is archived or is restored",
       "recipients": "the old and the new owner (change of owner); the owner (archived, restored); never the person who acted",
+      "channel": "in-app"
+    },
+    {
+      "trigger": "A Pass fell to Needs evidence because its last check went",
+      "recipients": "the control's owner (one notice for all their controls; the company admins when the owner is suspended or gone), unless they made the change",
       "channel": "in-app"
     }
   ],
@@ -1357,7 +1368,7 @@
         "admin": "Y",
         "owner": "Y",
         "analyst": "Y",
-        "employee": "N",
+        "employee": "C",
         "auditor": "C",
         "vendor": "N",
         "viewer": "N",
@@ -1366,7 +1377,8 @@
       "notes": {
         "super": "Platform staff are refused by every workspace route (no company in the session).",
         "support": "Platform staff are refused by every workspace route (no company in the session).",
-        "auditor": "Only for records shared with a live engagement of theirs (and that engagement's framework); anything else is 404."
+        "auditor": "Only for records shared with a live engagement of theirs (and that engagement's framework); anything else is 404.",
+        "employee": "Internal Auditor duty in force (SOD_MATRIX section 25): reads it too, for the records this module shows them, read only."
       },
       "sources": [
         {
@@ -1376,8 +1388,8 @@
         },
         {
           "file": "front-end/src/server/ws/activity.ts",
-          "find": "if (!activityRoleAllowed(c.actor.role, kind) || !activityModAllowed(kind, (m) => modAllowed(c.actor.role, m))) return err(403, \"Not permitted.\");",
-          "what": "403 for a role without the whole record's view or the module"
+          "find": "if (!byRole && !(c.actor.duties?.includes(\"internal_auditor\") && activityDutyAllowed(kind))) return err(403, \"Not permitted.\");",
+          "what": "403 for a role without the whole record's view or the module, unless the Internal Auditor duty reads the module"
         },
         {
           "file": "front-end/src/server/ws/activity.ts",

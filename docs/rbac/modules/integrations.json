@@ -111,7 +111,7 @@
     "**Company Admin** enters the identifiers → Selvara makes one small read to test them → on success an integration.connect request is created (24 hours).",
     "**Another Company Admin** approves with a reason → the provider tenant is bound to this company (one company at a time) → the connection is Connected.",
     "**Company Admin** (or System, once a day when an admin opens the page) syncs → accounts, checks and discovered applications are recorded; a failure that changes health notifies every admin.",
-    "**Company Admin** links an automated check to a control, unlinks one from a control they do not own (with a reason), or disconnects with a reason (not the owner of a control its checks cover) → audited; on disconnect the key and data are erased."
+    "**Company Admin** links an automated check to a control, unlinks one from a control they do not own (with a reason), or disconnects with a reason (not the owner of a control its checks cover) → audited; on disconnect the key and data are erased. When a control's last check goes (unlinked, its integration disconnected, or its last manual test deactivated), a Pass falls to Needs evidence, unless accepted, unexpired evidence that someone other than its owner accepted supports it, or an audit engagement holds the control frozen; its owner is told (owner decision 2026-12-29). Both dialogs say it beforehand."
   ],
   "sod": [
     "Connecting is four-eyes: the admin who requested it (after a passing test) cannot approve; one approval with a reason of 10+ characters within 24 hours (approvalBlock, and the database trigger on votes).",
@@ -139,6 +139,11 @@
       "trigger": "A connection request is created",
       "recipients": "nobody",
       "channel": "none (shown under Connection approvals)"
+    },
+    {
+      "trigger": "A control's Pass fell to Needs evidence because its last check was unlinked or its integration disconnected",
+      "recipients": "the control's owner (the company admins when the owner is suspended or gone)",
+      "channel": "in-app"
     }
   ],
   "auditEvents": [
@@ -168,7 +173,7 @@
       "fields": "System, counts"
     },
     {
-      "event": "integration.disconnected / test.deactivated",
+      "event": "integration.disconnected / test.deactivated / control.status.changed",
       "when": "an admin disconnects",
       "fields": "actor, connection, reason, IP <IP>"
     },
@@ -887,8 +892,8 @@
         },
         {
           "file": "front-end/src/server/ws/activity.ts",
-          "find": "if (!activityRoleAllowed(c.actor.role, kind) || !activityModAllowed(kind, (m) => modAllowed(c.actor.role, m))) return err(403, \"Not permitted.\");",
-          "what": "403 for a role without the whole record's view or the module"
+          "find": "if (!byRole && !(c.actor.duties?.includes(\"internal_auditor\") && activityDutyAllowed(kind))) return err(403, \"Not permitted.\");",
+          "what": "403 for a role without the whole record's view or the module, unless the Internal Auditor duty reads the module"
         },
         {
           "file": "front-end/src/server/ws/activity.ts",

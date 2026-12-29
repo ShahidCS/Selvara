@@ -52,6 +52,7 @@
      auditor an admin added, with a reason (POST .../co-requesters/<member id>/remove): they lose sight of the request at once and are told;
      the due date stays. One who joined by themselves withdraws. Audited evidence.request.coRequester.added / .removed (co-requesters by user
      id before and after). The list sends a company admin the eligible auditors (active, with a live engagement).
+   - An external auditor is told about a request, and is sent the people to ask, only while an engagement of theirs is live for it.
    - BP-013: until a submission is accepted, an external auditor sees that the request was answered and waits for the company's review: no
      file, file name, note or evidence id, and not why a reviewer returned it. The same for requests about a control or requirement.
    Every change is audited (evidence.request.*), with the record, the changes and the server's time. */

@@ -11,6 +11,11 @@
      the lead (`leadOnlyBlock`); completing stays with management. Firm membership alone grants nothing: an auditor who is not assigned gets
      "not found". Ending the engagement's access (expiry, revocation, completion) ends every assigned auditor's; removing one auditor, with a
      reason, ends only theirs. A new grant starts with no assigned auditors. Every assignment and removal is recorded.
+   - Owner decision 2026-12-29: a new lead (and the auditors assigned with them) does not see an earlier auditor's information requests,
+     drafted and declined findings, tests and verdicts, unless management hands them over with the grant (`workFor`, lib/engagementWork.ts,
+     used by every read for an auditor: detail and lists, report, Activity, shared audit log). Management sees everything.
+   - Owner decision 2026-12-29: a control test has two steps. The sample is drawn and stored, then the result is recorded for it, once. A
+     stored sample is drawn again only with a reason, kept in the audit log with both seeds.
    - Every path to Complete applies the same rules: no drafted finding waiting for a decision, no information request still open (an answered
      one is closed with the engagement), and a reason when findings or requests remain open. A completed engagement is locked.
    - Accepting a finding creates a real issue (owner, real due date, linked to the finding) in the same unit of work.
@@ -25,7 +30,7 @@
      company's line with company_audit_check; other companies' lines are never checked here and never sent back.
    - GAP-071: a Company Admin may share one period of the company audit log with an engagement (calendar days, at most 3 years); its
      assigned External Auditor then reads the entries made in that period, newest first, only while their access is live. Nothing of the log
-     is shared by time alone or by granting access. An entry that names another engagement is left out (an auditor never sees another
+     is shared by time alone or by granting access, and the sharing ends with the access it was made for (owner decision 2026-12-29). An entry that names another engagement is left out (an auditor never sees another
      engagement), and the auditor receives names, never member ids. Sharing, stopping and every page read are recorded.
    - Ids are unique per company. The report is a draft and is recorded in the company's own log only. People are compared by user id.
    - What an auditor may see outside this module is what management shares with the engagement (its framework, and the controls, evidence and
