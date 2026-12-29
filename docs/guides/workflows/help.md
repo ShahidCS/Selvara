@@ -116,7 +116,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 |---|---|---|
 | A question is asked | the support inbox address, when configured | email (reference, company, subject and a link) |
 | The asker follows up | the support inbox address, when configured, and the staff member who answered last, while they are platform staff; of three replies an hour on one question at most | email (reference, company, subject and a link; never the reply) and in-app |
-| Support answers, closes or reopens a question | the asker, while an active member of the company they asked in; the notice shows in that company only and opens the question | in-app and email (the answer stays in Selvara) |
+| Support answers, closes or reopens a question | the asker, while an active member of the company they asked in; the notice shows in that company only and opens the question (no email while the company is suspended) | in-app and email (the answer stays in Selvara) |
 
 ## 9. Audit log events
 

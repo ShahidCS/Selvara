@@ -115,7 +115,7 @@
     },
     {
       "trigger": "Support answers, closes or reopens a question",
-      "recipients": "the asker, while an active member of the company they asked in; the notice shows in that company only and opens the question",
+      "recipients": "the asker, while an active member of the company they asked in; the notice shows in that company only and opens the question (no email while the company is suspended)",
       "channel": "in-app and email (the answer stays in Selvara)"
     }
   ],

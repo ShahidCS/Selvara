@@ -163,7 +163,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 - Emailing the first admin's invitation link is a single elevated super admin action; the link goes only by email.
 - A request is refused when no second active super admin exists. Platform staff can never be a company admin (checked on request and in the database).
 - A company in its closure's export window is reactivated or closed only through its closure: its row leads to Closures, and the server refuses both actions.
-- Support sessions are not elevations for changes: read-only, customer-granted, logged in the customer's own log; one live elevation or session per person. The page says why a session it showed is over: the company ended the access, or the time ran out.
+- Support sessions are not elevations for changes: read-only, customer-granted, logged in the customer's own log; one live elevation or session per person. The page says why a session it showed is over: the company ended the access, the company is suspended or closed, or the time ran out.
 - Help inbox answers and status changes need no elevation and no second person (read-mostly support work).
 - Staff answer, close or reopen a help question only after reading the asker's last message: the request carries when the question last changed on their screen, and the server refuses it (409) when the asker has written since. The inbox always holds every open question, the longest waiting first; older answered and closed ones are loaded with Show older.
 
@@ -186,7 +186,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | Support session started, viewed, ended | the company (entries in its own audit log, listed in Team & Rules, Support access; an end by a revoke or by its time is recorded with that cause, by System) | in-app (audit log) |
 | Help question asked | the support inbox address, when SUPPORT_INBOX_EMAIL is set (reference, subject, link only) | email |
 | The asker of a help question replies | the support inbox address, when SUPPORT_INBOX_EMAIL is set (reference, subject, link only), and the staff member who answered last, while they are platform staff; of three replies an hour on one question at most | email and in-app |
-| Help question answered, closed or reopened | the asker, while an active member of the company they asked in; the notice shows in that company only and opens the question | in-app and email |
+| Help question answered, closed or reopened | the asker, while an active member of the company they asked in; the notice shows in that company only and opens the question (no email while the company is suspended) | in-app and email |
 
 ## 9. Audit log events
 
