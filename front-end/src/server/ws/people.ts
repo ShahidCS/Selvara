@@ -9,6 +9,7 @@
    which People shows to admins and owners and the next run (Continue offboarding) carries on, each run audited.
    Device posture has no source until the device integrations (group 7): it is shown as "Not connected", never invented. */
 import { recordMatch } from "../aliasMatch";
+import { afterLeaving } from "../billingContact";
 import { NOTHING_LEFT, OFFBOARD_RUN_MAX, offboardLeftText, offboardLeftTotal, type OffboardLeft, type OffboardingRun } from "@/lib/offboard";
 import { sendMail } from "../mail";
 import { endRecoveryLink, recoveryLinkOf, recoveryMailBlock, recoveryRefusal } from "../passwordRecovery";
@@ -342,7 +343,7 @@ export function peopleRoutes(h: WsHelpers) {
       });
     }
     const n = await tx(d, c, (t) => offboardIn(t, d, p, to, ""));
-    if (p.member) await endSessions(d, p.id, me.tenantId, "Offboarded");
+    if (p.member) { await endSessions(d, p.id, me.tenantId, "Offboarded"); await afterLeaving(d, me); }
     await dropFiles(d, n.files);
     return ok({ pending: false, revoked: n.revoked, ...(n.run ? { remaining: n.run.left, runId: n.run.id } : {}) });
   });

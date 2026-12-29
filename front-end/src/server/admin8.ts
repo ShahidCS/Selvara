@@ -26,6 +26,7 @@ import { applyPurgeDeletion, cronSecretOf, enableBlock, PURGE_KIND, purgeState, 
 import { applyErasure, blockForErasure, cancelErasure, completeErasure, ERASE_KIND, eraseBlock, erasureRecords, listErasures, pseudonymOf, requestErasure } from "./erasure";
 import { applyCancelClose, applyClose, CANCEL_CLOSE_KIND, CLOSE_KIND, EXPORT_WINDOW_MS, listClosures, openClosure, pstoreOf as closurePstore } from "./closure";
 import { recordRanOut, sweepPlatform } from "./expiry";
+import { contactLeft } from "./billingContact";
 import { closeHoldBlock, heldLabels } from "@/lib/retention";
 import { jobsView } from "./scheduler";
 import { brokenChains, CHAIN_CLEAR_KIND } from "./auditChainJob";
@@ -239,6 +240,11 @@ export function admin8Routes(h: Admin8Helpers): Record<string, H> {
         thresholdUsd: FINANCE_DUAL_USD_CENTS / 100, mail: mailConfigured(d),
       };
     }, { read: true }));
+  });
+  /** Whether the account's billing contact was a member of the company and left: that answer only, about an address staff already see here. */
+  const contactState = staff(async (d, r, c) => {
+    const id = s(r.path[3], 40); const acc = await pstoreOf(d).tx(actorOf(c, r), d.now(), (t) => t.get<Account>("billing-account", id), { read: true });
+    return acc ? ok({ left: !!(await contactLeft(d, { tenantId: id, id: "" }, acc.data)) }) : err(404, "Billing account not found.");
   });
   /** Sets up (or changes) a company's billing account: plan, cycle, currency, country (tax), contact, address, method. Changes apply from the next invoice. */
   const accountSave = elevated(async (d, r, c) => {
@@ -619,7 +625,7 @@ export function admin8Routes(h: Admin8Helpers): Record<string, H> {
   void reasonBlock; void ({} as Entry);
 
   return {
-    "GET admin/billing": billingData, "POST admin/billing/accounts": accountSave, "POST admin/billing/pricing": pricing, "POST admin/billing/issue": issue,
+    "GET admin/billing": billingData, "POST admin/billing/accounts": accountSave, "POST admin/billing/pricing": pricing, "POST admin/billing/issue": issue, "GET admin/billing/accounts/:id/contact": contactState,
     "POST admin/billing/invoices/:id/:action": finance, "POST admin/billing/invoices/:id/payment-link/create": payLink, "POST admin/billing/invoices/:id/email/send": sendInvoice, "POST admin/billing/plan-requests/:id/:decision": planDecide,
     "POST admin/billing/accounts/:id/add-ons/:action": addOnSwitch,
     "GET admin/rates": ratesData, "POST admin/rates/refresh": refresh, "POST admin/rates/:code/:action": rateAction,

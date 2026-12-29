@@ -186,7 +186,7 @@ Every entry is written to the company's (or, in the Admin Console, the platform'
 
 | Case | What happens |
 |---|---|
-| Owner leaves the company | Billing accounts have a contact (name, email), not an owner; changing it is a single elevated super admin change with a reason and ticket. A plan request from an admin who later leaves stays for the platform to decide. |
+| Owner leaves the company | Billing accounts have a contact (name, email), not an owner; when the contact's membership ends they stay the contact, the company's admins and Billing admins are told, and a warning stands beside the contact until it is changed; changing it is a single elevated super admin change with a reason and ticket. A plan request from an admin who later leaves stays for the platform to decide. |
 | Role downgraded mid-workflow | A super admin who loses the role or elevation can no longer apply or approve (server and database checks); an approved request was applied inside the decision's transaction; finance requests are re-checked against the invoice when approved. |
 | Record reassigned | Not applicable: invoices and accounts keep their company for ever (platform_records_guard refuses a change of kind, id or company). |
 | Plan limit reached | Seats are on the price list but no server code enforces them. A company may have one waiting plan-change request. Finance amounts above USD 1,000 need a second approver. |

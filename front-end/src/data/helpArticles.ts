@@ -71,7 +71,7 @@ export const HELP_ARTICLES: HelpArticle[] = [
   { id: "billing", topic: "billing", title: "Plans, invoices and payment", summary: "Where to see invoices, change the plan and pay.",
     keywords: ["billing", "invoice", "plan", "payment", "card", "subscription"], open: { label: "Open Billing & Invoices", href: "/ws/billingws" },
     body: ["Company admins see invoices, the current plan and payments under Billing & Invoices.",
-      ["A plan change is a request that takes effect at the next period.", "Pay an invoice by card through the payment provider; card details never pass through Selvara.", "Every invoice and payment is in your audit log."]] },
+      ["A plan change is a request that takes effect at the next period.", "Pay an invoice by card through the payment provider; card details never pass through Selvara.", "Every invoice and payment is in your audit log.", "When the billing contact leaves your company, they stay the contact and a warning shows beside them. Ask the Selvara team to change the contact."]] },
   { id: "ask-support", topic: "other", title: "Ask Selvara support", summary: "When to ask, what to include, and where to read the answer.",
     keywords: ["support", "contact", "question", "help", "ticket", "ask"], open: { label: "Ask a question", href: "/help/ask" },
     body: ["If the guides do not answer your question, ask Selvara support from the Help centre. Your question goes only to Selvara support staff; your colleagues do not see it.",

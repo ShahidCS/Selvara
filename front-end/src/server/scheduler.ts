@@ -57,7 +57,7 @@ import { once, stamp, UNIT_MAX, unstamped } from "./jobStamp";
 import { managerOf } from "@/lib/managers";
 import { accessRecertification, aiSystemReview, vendorDocExpiry, vendorReassessment } from "./reviewJobs";
 import { controlTestDue, evidenceValidity } from "./controlJobs";
-import { accessGrantExpiry, auditorAccess, dormantMembers, contractorEnds, suspendedMembers, trustGrantExpiry, vendorLinkReminders, type ExpiryCtx } from "./expiryJobs";
+import { accessGrantExpiry, auditorAccess, billingContactLeft, dormantMembers, contractorEnds, suspendedMembers, trustGrantExpiry, vendorLinkReminders, type ExpiryCtx } from "./expiryJobs";
 
 const DAY = 86_400_000;
 /** The hour (UTC) whose tick also runs the daily jobs. */
@@ -233,6 +233,7 @@ export const JOBS: Job[] = [
   /* BP-032: the audit chains (server/auditChainJob.ts) */
   { n: 26, id: "audit-chain-check", name: "Audit chain check", cadence: "daily", ready: true, note: "Each chain from the entry verified last, and in full every week; compared with the previous signed checkpoint.", last: true, all: (d, turns) => auditChainCheck(d, { budgetMs: Math.min(BUDGET_MS, turns.time()) }) },
   { n: 27, id: "audit-checkpoint", name: "Signed audit checkpoint", cadence: "daily", ready: true, note: "Production only: fails on a day without a signed checkpoint.", noShare: true, all: (d) => auditCheckpointJob(d) },
+  { n: 28, id: "billing-contact", name: "Billing contact who left", cadence: "daily", ready: true, note: "Tells the admins and Billing admins once; they are told at once when a membership ends.", company: billingContactLeft },
 ];
 
 /** Whether the job runs in the tick at `at`: hourly ones every tick, daily ones in the tick of DAILY_HOUR_UTC. */

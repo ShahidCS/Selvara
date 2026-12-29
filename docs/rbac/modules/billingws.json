@@ -16,7 +16,7 @@
         "status",
         "trialEnds",
         "nextPeriod",
-        "contact (name, email)",
+        "contact (name, email; a warning when their membership ended)",
         "method (as set by the platform)",
         "pendingPlan"
       ],
@@ -111,6 +111,11 @@
       "channel": "email (from the Admin Console, when email is set up)"
     },
     {
+      "trigger": "The billing contact's membership ended (they stay the contact, with a warning beside them, until it is changed; never for a contact who was no member)",
+      "recipients": "the active Company Admins and Billing admins",
+      "channel": "in-app"
+    },
+    {
       "trigger": "Plan change requested, accepted or declined",
       "recipients": "nobody",
       "channel": "none (shown on the page)"
@@ -122,6 +127,11 @@
     }
   ],
   "auditEvents": [
+    {
+      "event": "billing.contact.left",
+      "when": "the billing contact's membership ended (company log, once for each time they leave)",
+      "fields": "actor System, the contact's name"
+    },
     {
       "event": "billing.plan_change.requested",
       "when": "a company admin or Billing admin asks for another plan (company log)",

@@ -1,7 +1,9 @@
 import { useEffect, useState } from "react";
 import { DataTable, Empty, Icon, KpiStrip, KpiTile, Page, StatusChip, type DTColumn, Skeleton, RowActions } from "@/components/ui";
 import { LayerFoot } from "@/components/shell/LayerProvider";
+import { BillingContactLeft } from "@/components/kit/billingContact";
 import { apiMessage } from "@/components/kit/serverRequests";
+import { BILLING_CONTACT_HELP } from "@/lib/billingContact";
 import { useLayer } from "@/hooks/useLayer";
 import { invoiceText, minorMoney, type InvoiceLike } from "@/lib/billingText";
 import { downloadText } from "@/lib/format";
@@ -17,7 +19,7 @@ import { useTableExport } from "@/components/kit/TableExport";
    and recorded only when the provider confirms it; otherwise by bank transfer with the invoice number as the reference. */
 interface Inv extends InvoiceLike { id: string }
 interface Data {
-  account: { plan: string; cycle: string; currency: string; status: string; trialEnds: string | null; nextPeriod: string; contact: { name: string; email: string }; method: string; pendingPlan: string | null } | null;
+  account: { plan: string; cycle: string; currency: string; status: string; trialEnds: string | null; nextPeriod: string; contact: { name: string; email: string }; contactLeft?: boolean; method: string; pendingPlan: string | null } | null;
   invoices: Inv[]; payments: { id: string; invoiceId: string; type: string; amount: number; currency: string; at: string }[];
   requests: { id: string; plan: string; at: string; by: string; answer: { accepted: boolean; by: string; reason: string } | null }[];
   plans: { name: string; monthlyUsd: number; seats: number }[]; canPay: boolean;
@@ -67,7 +69,8 @@ export function ApiBillingWs() {
               </KpiStrip>
               <div className="panels" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(min(320px, 100%), 1fr))", gridAutoRows: "min-content", alignItems: "stretch" }}>
                 <div className="card" data-tour="billingws-subscription"><div className="c-head"><h2>Subscription</h2></div><div className="c-body">
-                  <dl className="meta-grid"><dt>Plan</dt><dd className="strong">{a.plan}</dd><dt>Billing cycle</dt><dd>{a.cycle}</dd><dt>Currency</dt><dd>{a.currency}</dd><dt>Status</dt><dd><StatusChip s={a.status} /></dd><dt>Billing contact</dt><dd>{a.contact.name}, {a.contact.email}</dd></dl>
+                  <dl className="meta-grid"><dt>Plan</dt><dd className="strong">{a.plan}</dd><dt>Billing cycle</dt><dd>{a.cycle}</dd><dt>Currency</dt><dd>{a.currency}</dd><dt>Status</dt><dd><StatusChip s={a.status} /></dd><dt>Billing contact</dt><dd>{a.contact.name}, {a.contact.email}{a.contactLeft ? <> <BillingContactLeft /></> : null}</dd></dl>
+                  {a.contactLeft ? <p className="field help" style={{ marginTop: 10 }}>{BILLING_CONTACT_HELP}</p> : null}
                   {waiting ? <p className="field help" style={{ marginTop: 10 }}><Icon name="clock" /> {waiting.plan} asked by {waiting.by} on {waiting.at}; waiting for the Selvara team.</p> : null}
                 </div></div>
                 <div className="card"><div className="c-head"><h2>Paying</h2></div><div className="c-body">

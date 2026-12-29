@@ -10,6 +10,7 @@ import { bumpData, useModState } from "@/lib/store";
 import { findCustomer } from "@/services/customers";
 import * as svc from "@/features/billing/services/billing-admin";
 import { useGate } from "@/components/kit/admin/ElevateGate";
+import { BillingContactLeft } from "@/components/kit/billingContact";
 import { FinanceForm } from "./BillingModals";
 /** E2-10: dialog titles are "<Verb> <object>"; the invoice is named on the first line of the dialog. */
 const FINANCE_TITLE: Record<svc.FinanceKind, string> = { credit: "Credit an invoice", refund: "Refund an invoice", markpaid: "Mark an invoice paid", writeoff: "Write off an invoice" };
@@ -67,7 +68,7 @@ export function BillingDetail({ id }: { id: string }) {
           <>
             <div className="grid2" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(320px, 100%), 1fr))", gap: 16 }}>
               <dl className="meta-grid"><dt>Plan</dt><dd>{c.plan}</dd><dt>Billing cycle</dt><dd>{c.cycle}</dd><dt>Currency</dt><dd>{c.currency}</dd><dt>Applicable tax</dt><dd>{rate ? rate.tax.type + " " + rate.tax.rate + "%" : "-"}</dd><dt>Next invoice</dt><dd>{c.next}</dd></dl>
-              <dl className="meta-grid"><dt>Billing contact</dt><dd>{c.contact.name}</dd><dt>Email</dt><dd>{c.contact.email}</dd><dt>Address</dt><dd style={{ textAlign: "right" }}>{c.address}</dd><dt>Outstanding balance</dt><dd><BalanceFigure balance={c.balance} currency={c.currency} big /></dd></dl>
+              <dl className="meta-grid"><dt>Billing contact</dt><dd>{c.contact.name}{c.contact.left ? <> <BillingContactLeft /></> : null}</dd><dt>Email</dt><dd>{c.contact.email}</dd><dt>Address</dt><dd style={{ textAlign: "right" }}>{c.address}</dd><dt>Outstanding balance</dt><dd><BalanceFigure balance={c.balance} currency={c.currency} big /></dd></dl>
             </div>
             {c.balance ? (
               <div className="card" style={{ boxShadow: "none", background: "var(--warn-bg)", borderColor: "transparent", marginTop: 16 }}>

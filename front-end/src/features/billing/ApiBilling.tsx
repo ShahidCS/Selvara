@@ -3,7 +3,9 @@ import { Chip, DataTable, Empty, Icon, KpiStrip, KpiTile, Page, StatusChip, type
 import { LayerFoot } from "@/components/shell/LayerProvider";
 import { ReasonTicket, reasonTicketOk } from "@/components/kit/admin/ReasonTicket";
 import { ELEVATE_TEXT, ServerElevationBanner, useServerElevation } from "@/components/kit/admin/ServerElevation";
+import { BillingContactLeft } from "@/components/kit/billingContact";
 import { apiMessage, RequestsTable, utcMin } from "@/components/kit/serverRequests";
+import { BILLING_CONTACT_HELP_ADMIN } from "@/lib/billingContact";
 import { useLayer } from "@/hooks/useLayer";
 import { invoiceText, minorMoney } from "@/lib/billingText";
 import { downloadText } from "@/lib/format";
@@ -100,6 +102,8 @@ function Accounts({ b, lock }: { b: api.Billing; lock?: string }) {
 function AccountDetail({ b, acc, lock }: { b: api.Billing; acc: api.Account; lock?: string }) {
   const L = useLayer();
   const [tab, setTab] = useModState<string>("billing.api.dt", "Invoices");
+  const { tenantId } = acc; const contact = `${tenantId} ${acc.contact.email}`; const [leftFor, setLeftFor] = useState(""); const left = leftFor === contact; // asked when an account is opened, and again when its contact changed
+  useEffect(() => { let on = true; api.contactState(tenantId).then((x) => { if (on) setLeftFor(x.left ? contact : ""); }, () => {}); return () => { on = false; }; }, [tenantId, contact]);
   const inv = b.invoices.filter((i) => i.tenantId === acc.tenantId); const ids = new Set(inv.map((i) => i.id));
   return (
     <div className="card">
@@ -111,8 +115,9 @@ function AccountDetail({ b, acc, lock }: { b: api.Billing; acc: api.Account; loc
       <div className="c-body scroll">
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(260px, 100%), 1fr))", gap: 16 }}>
           <dl className="meta-grid"><dt>Plan</dt><dd>{acc.plan}{acc.pendingPlan ? ` (${acc.pendingPlan.plan} from the next period)` : ""}</dd><dt>Billing cycle</dt><dd>{acc.cycle}</dd><dt>Currency</dt><dd>{acc.currency}</dd><dt>Tax country</dt><dd>{acc.country}</dd><dt>Next period starts</dt><dd className="num">{acc.nextPeriod}</dd>{acc.trialEnds ? <><dt>Trial ends</dt><dd className="num">{acc.trialEnds}</dd></> : null}</dl>
-          <dl className="meta-grid"><dt>Billing contact</dt><dd>{acc.contact.name}</dd><dt>Email</dt><dd>{acc.contact.email}</dd><dt>Address</dt><dd>{acc.address || "—"}</dd><dt>Method</dt><dd>{acc.method}</dd><dt>Balance</dt><dd><span style={{ display: "inline-flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}><span className="num" style={{ color: acc.balance ? "var(--bad-ink)" : "var(--ink)" }}>{minorMoney(acc.balance, acc.currency)}</span>{acc.pastDue ? <Chip cls="bad" icon="alert">Past due</Chip> : acc.balance ? <Chip cls="warn" icon="clock">Due</Chip> : <Chip cls="ok" icon="check">Paid up</Chip>}</span></dd></dl>
+          <dl className="meta-grid"><dt>Billing contact</dt><dd>{acc.contact.name}{left ? <> <BillingContactLeft /></> : null}</dd><dt>Email</dt><dd>{acc.contact.email}</dd><dt>Address</dt><dd>{acc.address || "—"}</dd><dt>Method</dt><dd>{acc.method}</dd><dt>Balance</dt><dd><span style={{ display: "inline-flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}><span className="num" style={{ color: acc.balance ? "var(--bad-ink)" : "var(--ink)" }}>{minorMoney(acc.balance, acc.currency)}</span>{acc.pastDue ? <Chip cls="bad" icon="alert">Past due</Chip> : acc.balance ? <Chip cls="warn" icon="clock">Due</Chip> : <Chip cls="ok" icon="check">Paid up</Chip>}</span></dd></dl>
         </div>
+        {left ? <p className="field help" style={{ marginTop: 10 }}>{BILLING_CONTACT_HELP_ADMIN}</p> : null}
         {acc.pastDue ? <div className="banner warn" role="status" style={{ marginTop: 12, display: "flex", gap: 8, alignItems: "center" }}><Icon name="alert" />{acc.pastDue} invoice{acc.pastDue > 1 ? "s are" : " is"} past due.</div> : null}
         <AddOns b={b} acc={acc} lock={lock} />
         <div className="tabs" role="tablist" style={{ marginTop: 14 }}>{["Invoices", "Ledger"].map((t) => <button key={t} className="tab" role="tab" aria-selected={tab === t} onClick={() => setTab(t)}>{t}</button>)}</div>

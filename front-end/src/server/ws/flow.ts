@@ -13,6 +13,7 @@ import { actsAs } from "./delegation";
 import { approvalRecord } from "./structured";
 import { breakGlassWarning } from "../sso/breakGlass";
 import { PEOPLE_KINDS, VERB, applyMfaReset, dropFiles, endSessions, mailMfaReset, offboardIn, sweepPeople, withLinks } from "./people";
+import { afterLeaving } from "../billingContact";
 import { resetKeepsPasskeys, SUPPORT_RESETS, supportResets } from "../mfaReset";
 import { endRecoveryLink, recoveryMailBlock, recoveryRefusal, sendRecoveryLink } from "../passwordRecovery";
 import { RECOVERY_MEMBER, RECOVERY_NOT_SENT } from "@/lib/passwordRecovery";
@@ -118,7 +119,10 @@ export function flowRoutes(h: WsHelpers) {
         const to = { id: String(a.payload.transferToId), name: String(a.payload.transferTo) };
         const { files } = await offboardIn(t, d, p, to, `; approved by ${by}`);
         after = async () => {
-          if (p.member) { await endSessions(d, p.id, me.tenantId, "Offboarded"); Object.assign(answer, await breakGlassWarning(d, me, p, "was offboarded")); }
+          if (p.member) {
+            await endSessions(d, p.id, me.tenantId, "Offboarded"); Object.assign(answer, await breakGlassWarning(d, me, p, "was offboarded"));
+            await afterLeaving(d, me);
+          }
           await dropFiles(d, files);
         };
       }

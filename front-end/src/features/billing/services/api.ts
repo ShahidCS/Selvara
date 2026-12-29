@@ -16,6 +16,8 @@ export interface Billing {
   prices: { version: number; plans: Record<string, { monthly: number; seats: number }>; addOns?: Record<string, { monthly: number }>; at: number; by: string }; methods: string[]; payments: { mode: "test" | "live" } | null; planRequests: PlanRequest[]; thresholdUsd: number; /** email is set up for the platform */ mail: boolean;
 }
 export const billing = () => apiFetch<Billing>("/admin/billing");
+/** Whether the billing contact was a member of the company and left (lib/billingContact.ts). */
+export const contactState = (tenantId: string) => apiFetch<{ left: boolean }>(`/admin/billing/accounts/${encodeURIComponent(tenantId)}/contact`);
 export interface AccountForm { tenantId: string; plan: string; cycle: string; currency: string; country: string; method: string; contactName: string; contactEmail: string; address: string; trialDays: number; reason: string; ticket: string }
 export const saveAccount = (f: AccountForm) => post<unknown>("/admin/billing/accounts", f);
 /** `addOns` left out keeps the add-on prices in force. */

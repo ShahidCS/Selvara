@@ -29,6 +29,7 @@ import { endLostDelegations } from "./ws/delegation";
 import type { Req, Res } from "./core";
 import type { AuditRow, Deps } from "./types";
 import { companyClosing, NOT_AVAILABLE } from "./closing";
+import { afterLeaving } from "./billingContact";
 import { billingAccountOf, ssoEntitled } from "./entitlement";
 import { sendMail } from "./mail";
 import { approvalsView, governanceIn, invalid, membersOf, missing, namesOf, ok, refuse, str, sweepApprovals, txt, wsRoute, type WsHelpers } from "./ws/common";
@@ -210,7 +211,10 @@ export function scimAdminRoutes(h: WsHelpers) {
       if (m) ended = h.userId;
       return ok({ id: h.id, status: "Applied" });
     });
-    if (ended) { await endSessions(d, ended, me.tenantId, "Deprovisioned by the identity provider"); Object.assign(out.body as object, await breakGlassWarning(d, me, { id: h.userId, name: h.person }, "was removed by the identity provider")); }
+    if (ended) {
+      await endSessions(d, ended, me.tenantId, "Deprovisioned by the identity provider"); Object.assign(out.body as object, await breakGlassWarning(d, me, { id: h.userId, name: h.person }, "was removed by the identity provider"));
+      await afterLeaving(d, me);
+    }
     if (h.action === "delete") await dropRequests(d, me, h.userId, "the identity provider deleted the person");
     await dropFiles(d, files);
     return out;
@@ -481,7 +485,7 @@ async function deprovision(d: Deps, c: ScimCtx, cur: ScimUser, action: "deactiva
     files = await deactivateIn(d, t, { id: cur.id, person: cur.displayName, member: !!m }, action, to ?? { id: "", name: "System" }, "");
     ended = !!m; return null;
   });
-  if (ended) await endSessions(d, cur.id, a.tenantId, "Deprovisioned by the identity provider");
+  if (ended) { await endSessions(d, cur.id, a.tenantId, "Deprovisioned by the identity provider"); await afterLeaving(d, a); }
   if (!res && action === "delete") await dropRequests(d, a, cur.id, "the identity provider deleted the person");
   await dropFiles(d, files);
   return res;
