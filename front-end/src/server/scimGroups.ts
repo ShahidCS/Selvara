@@ -31,6 +31,7 @@ import type { Deps } from "./types";
 import { billingAccountOf, ssoEntitled } from "./entitlement";
 import { audited, linkOf, SCIM_MAPPING_KIND, scimBase, scimRes, scimRoute, type ScimCtx, type ScimHeld } from "./scim";
 import { invalid, missing, ok, refuse, str, sweepApprovals, wsRoute, type WsHelpers } from "./ws/common";
+import { endLostDelegations } from "./ws/delegation";
 import { pendingOf, registerFourEyes } from "./ws/foureyes";
 import type { Actor, WsTx } from "./ws/store";
 
@@ -142,7 +143,7 @@ export async function syncRoles(d: Deps, a: Actor, userIds: readonly string[], m
   });
   let changed = 0;
   for (const x of apply.out) {
-    if (await d.dir.setRole(a.tenantId, "", x.userId, x.from, x.to, d.now(), audited(a, "member.role.changed", `${x.person}: ${x.from} → ${x.to} (SCIM groups; ${why})`, d.now()))) changed += 1;
+    if (await d.dir.setRole(a.tenantId, "", x.userId, x.from, x.to, d.now(), audited(a, "member.role.changed", `${x.person}: ${x.from} → ${x.to} (SCIM groups; ${why})`, d.now()))) { changed += 1; await endLostDelegations(d, a, x.userId); } // SOD_MATRIX section 9
   }
   // duties: written outside the unit of work; what groups manage is recorded only once the write held (a lost race retries at the next sync)
   const done: { userId: string; managed: string[] }[] = [...apply.dropped];

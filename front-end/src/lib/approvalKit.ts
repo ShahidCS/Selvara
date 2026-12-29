@@ -3,6 +3,7 @@
  * A module registers a handler per approval `kind`; `decideApproval` records the decision through the engine and, when the last required
  * approver has signed, runs `apply` exactly once. In mock mode this all happens in memory: the real API must do the same server-side. */
 import { approve, reject, withdraw, approvals, type Approval } from "./approvals";
+import { logApproverReason } from "./approverReason";
 import { wsLog } from "./audit";
 import { SodError } from "./sod";
 import { bumpData } from "./store";
@@ -30,12 +31,12 @@ export function decideApproval(id: string, decision: "approve" | "reject" | "wit
   }
   if (r.length < 10) throw new SodError("Give a reason of at least 10 characters.");
   if (decision === "reject") {
-    const a = reject(id, r); handlers.get(a.kind)?.closed?.(a, "rejected"); touch(); return a;
+    const a = reject(id, r); logApproverReason(a, r); handlers.get(a.kind)?.closed?.(a, "rejected"); touch(); return a;
   }
   // refuse BEFORE recording anything if the change could not be applied afterwards (an approval recorded and never applied would be stranded)
   const pending = approvals.get().list.find((x) => x.id === id);
   if (pending && !handlers.has(pending.kind)) throw new SodError("This approval cannot be applied in this session.");
-  const a = approve(id, r);
+  const a = approve(id, r); logApproverReason(a, r);
   if (a.status === "Approved" && a.payload.applied !== true) {
     const h = handlers.get(a.kind);
     if (!h) throw new SodError("This approval cannot be applied in this session.");

@@ -119,7 +119,7 @@ registerKind("team-role", {
   describe: (a) => `${a.payload.from} → ${a.payload.role}`,
   apply: (a) => {
     const p = DATA.people.find((x) => x.id === a.payload.personId); if (!p) return;
-    p.wsRole = String(a.payload.role);
+    p.wsRole = String(a.payload.role); endDelegationsOf(p.name, "role");
     wsLog("member.role.changed", `${p.name}: ${a.payload.from} → ${a.payload.role}; requested by ${a.requestedBy}, approved by ${a.approvals.map((x) => x.by).join(", ")}`, "Access"); bumpData();
   },
   closed: (a) => { wsLog("member.role." + a.status.toLowerCase(), `${a.subject} → ${a.payload.role}${a.decidedReason ? "; reason: " + a.decidedReason : ""}`, "Access"); },
@@ -173,7 +173,7 @@ export function changeMemberRole(personId: string, role: string) {
       wsLog("member.role.requested", `${p.name}: ${from} → ${role}; second admin approval required (${ap.id})`, "Access");
       return { name: p.name as string, pending: true };
     }
-    p.wsRole = role;
+    p.wsRole = role; endDelegationsOf(p.name, "role");
     wsLog("member.role.changed", `${p.name}: ${from} → ${role}`, "Access"); bumpData();
     return { name: p.name as string, pending: false };
     });
@@ -364,7 +364,7 @@ export const transferOwner = (userId: string, reason: string) => post<{ pending:
 /** Gap G4: sets or clears a member's manager (any company admin; applies at once, audited). */
 export const setManager = (memberId: string, managerId: string | null) => post<{ manager: string | null }>(`/team/members/${encodeURIComponent(memberId)}/manager`, { managerId });
 export const changeRole = (memberId: string, role: string) => post<{ pending: boolean; id?: string; assisted?: boolean }>(`/team/members/${encodeURIComponent(memberId)}/role`, { role });
-export interface ApprovalItem { id: string; kind: string; title: string; requestedBy: string; status: "Pending" | "Approved" | "Rejected" | "Withdrawn" | "Expired"; createdAt: number; expiresAt: number; reason: string | null; votes: { by: string; at: number; reason: string }[]; mine: boolean; /** Why you cannot decide it (null: you may). */ block: string | null;
+export interface ApprovalItem { id: string; kind: string; title: string; requestedBy: string; status: "Pending" | "Approved" | "Rejected" | "Withdrawn" | "Expired"; createdAt: number; expiresAt: number; reason: string | null; /** Why the requester asked. */ asked?: string; votes: { by: string; at: number; reason: string }[]; mine: boolean; /** Why you cannot decide it (null: you may). */ block: string | null;
   /** Selvara platform staff decide it: the company had no second admin who could (migration 0034). */ assisted?: boolean; /** BP-010: a request to close a company: its active legal holds, which refuse the approval. */ holds?: string[]; /** An MFA reset: what the approver reads first. */ review?: ResetReview }
 export const listApprovals = () => apiFetch<ApprovalItem[]>("/team/approvals");
 export const decideRequest = (id: string, decision: "approve" | "reject" | "withdraw", reason = "") => post<{ status: string; warning?: string }>(`/team/approvals/${encodeURIComponent(id)}/${decision}`, { reason });

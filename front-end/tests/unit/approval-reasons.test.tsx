@@ -1,0 +1,63 @@
+import { beforeEach, describe, expect, it } from "vitest";
+import { renderToStaticMarkup as html } from "react-dom/server";
+import { ApproverReasons, ReasonGiven } from "@/components/kit/requestReasons";
+import { approvals, requestApproval } from "@/lib/approvals";
+import { decideApproval, registerApprovalHandler } from "@/lib/approvalKit";
+import { WS_AUDIT } from "@/lib/audit";
+import { requestReason } from "@/lib/requestReason";
+import { appStore } from "@/lib/store";
+import type { ApprovalItem } from "@/services/team";
+import { Company, type Who } from "./companyFixture";
+
+/* SOD_MATRIX section 1, principle 2: the approver reads why the requester asked, and every approver's reason is in the audit log and shown with
+   their name. Synthetic people only. */
+const FIRST = "Read the contract and the report"; const SECOND = "Checked the data processing terms"; const ASKED = "Report is due next month";
+interface Row { id: string; kind: string; status: string; payload: Record<string, unknown>; approvals: { by: string; reason: string }[] }
+describe("on the server", () => {
+  let c: Company; beforeEach(() => { c = new Company(); });
+  const list = async (who: Who) => (await c.ok<{ approvals: Row[] }>("GET", "ws/data/vendors", {}, who)).approvals;
+  it("each approval of a request with several approvers is recorded with its reason, and returned with the name", async () => {
+    const [jordan, casey, owen, taylor] = [await c.member("Jordan", "admin"), await c.member("Casey", "admin"), await c.member("Owen", "owner"), await c.member("Taylor", "owner")];
+    await c.ok("POST", "ws/vendor-requests", { name: "Core Ledger", reason: "Payments ledger", crit: "Critical" }, jordan);
+    const q = (await c.ok<{ requests: { id: string }[] }>("GET", "ws/data/vendors", {}, casey)).requests[0];
+    await c.ok("POST", `ws/vendor-requests/${q.id}/approve`, {}, casey);
+    const ap = (await list(casey)).find((a) => a.kind === "vendor.request.critical")!;
+    await c.ok("POST", `ws/four-eyes/${ap.id}/approve`, { reason: FIRST }, owen);
+    expect(c.logged("approval.vendor.request.critical.approval.recorded")).toEqual([expect.objectContaining({ actorId: owen.id, target: expect.stringContaining(`reason: ${FIRST}`) })]);
+    expect((await list(casey)).find((a) => a.id === ap.id)!.approvals).toEqual([expect.objectContaining({ by: owen.person, reason: FIRST })]);
+    await c.ok("POST", `ws/four-eyes/${ap.id}/approve`, { reason: SECOND }, taylor);
+    expect(c.logged("approval.vendor.request.critical.approved").at(-1)!.target).toContain(`reason: ${SECOND}`);
+    expect((await list(casey)).find((a) => a.id === ap.id)!.approvals.map((v) => [v.by, v.reason])).toEqual([[owen.person, FIRST], [taylor.person, SECOND]]);
+  });
+  it("a certificate waiver's reason is in the log from the request on, and goes to the approver", async () => {
+    const [, casey, owen] = [await c.member("Jordan", "admin"), await c.member("Casey", "admin"), await c.member("Owen", "owner")];
+    await c.ok("POST", "ws/vendors", { name: "Ledgerly", tier: "Low", score: "40", data: false }, casey);
+    const until = new Date(c.clock + 20 * 86_400_000).toISOString().slice(0, 10);
+    await c.ok("POST", "ws/vendors/V-001/waivers", { type: "Pen test", reason: ASKED, expires: until }, casey);
+    expect(c.logged("vendor.waiver.requested")[0].target).toBe(`Pen test for Ledgerly until ${until}; reason: ${ASKED}`);
+    expect(requestReason((await list(owen)).find((a) => a.kind === "vendor.waiver")!.payload)).toBe(ASKED);
+  });
+  it("a Team request sends the approver the requester's reason", async () => {
+    const [jordan, casey] = [await c.member("Jordan", "admin"), await c.member("Casey", "admin")];
+    await c.ok("POST", "team/governance/risk.ownerMayAccept", { value: "alone", reason: "A small team, decided by the board" }, jordan);
+    expect((await c.ok<ApprovalItem[]>("GET", "team/approvals", {}, casey))[0].asked).toBe("A small team, decided by the board");
+  });
+});
+describe("in the demonstration", () => {
+  it("the log has each approver's reason",  () => {
+    registerApprovalHandler("test.reasons", { apply: () => undefined });
+    appStore.set({ role: "admin" }); const a = requestApproval({ kind: "test.reasons", title: "Two people", needs: 1, approverRoles: ["admin", "owner"], payload: { reason: ASKED } });
+    appStore.set({ role: "owner" }); decideApproval(a.id, "approve", FIRST);
+    expect(WS_AUDIT.filter((e) => e.action === "approval.test.reasons.reason").map((e) => e.target)).toEqual([`Two people (${a.id}); reason: ${FIRST}`]);
+    expect(approvals.get().list.find((x) => x.id === a.id)!.approvals[0].reason).toBe(FIRST);
+  });
+});
+describe("on the screen", () => {
+  it("names the requester and each approver beside their reason", () => {
+    expect(html(<ReasonGiven by="Casey Test" reason={ASKED} />)).toMatch(/Reason given by Casey Test:.*Report is due next month/);
+    expect(html(<ReasonGiven by="Casey Test" reason="" />)).toBe("");
+    const m = html(<ApproverReasons votes={[{ by: "Owen Test", reason: FIRST }, { by: "Taylor Test" }]} />);
+    expect(m).toMatch(/Approved by Owen Test:.*Read the contract/); expect(m).toMatch(/Approved by Taylor Test<\/span><\/p>/);
+  });
+  it("reads a stored reason only when it is text", () => { for (const p of [null, undefined, {}, { reason: 3 }, "x"]) expect(requestReason(p)).toBe(""); });
+});

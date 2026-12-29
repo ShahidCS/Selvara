@@ -5,6 +5,7 @@
    change happens only on the final approval; an MFA reset then really resets (people.ts), and a password recovery sends the person their link
    (passwordRecovery.ts), which the requester may still withdraw while it is unused. */
 import { approvalBlock, reasonBlock } from "@/lib/rules";
+import { approvalRecordedText } from "@/lib/requestReason";
 import { ACCESS_KINDS, grantFor, sweepAccess, type AccessRequest } from "./access";
 import { approvalsView, invalid, membersOf, missing, modAllowed, namesOf, ok, refuse, str, txt, wsRoute, type WsHelpers, baseOf } from "./common";
 import { approvalStepUp } from "./decisionGate";
@@ -91,7 +92,7 @@ export function flowRoutes(h: WsHelpers) {
         return ok({ status: "Rejected" });
       }
       await t.vote(a.id, reason);
-      if (!final) { await t.audit(`approval.${a.kind}.approval.recorded`, `${a.title} (${a.id})`, "Approval", false, behalf); return ok({ status: "Pending", votes: a.votes.length + 1, needs: a.needs }); }
+      if (!final) { await t.audit(`approval.${a.kind}.approval.recorded`, approvalRecordedText(a, reason), "Approval", false, behalf); return ok({ status: "Pending", votes: a.votes.length + 1, needs: a.needs }); }
       await t.setApproval(a.id, "Approved", reason); await t.audit(`approval.${a.kind}.approved`, `${a.title} (${a.id}); reason: ${reason}`, "Approval", false, behalf);
       const by = [...a.votes.map((v) => v.byName), me.name].join(", ");
       if (a.kind === "access-request") {

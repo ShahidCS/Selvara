@@ -8,6 +8,7 @@
    privileged unless lib/privilegedRequests.ts lists it as ordinary. A kind may also write its own entry when a request is rejected or
    withdrawn (`closed`). */
 import { approvalBlock, reasonBlock } from "@/lib/rules";
+import { approvalRecordedText } from "@/lib/requestReason";
 import type { ApprovalRow } from "../directory";
 import type { Deps } from "../types";
 import { invalid, membersOf, missing, needsOf, ok, opensRequest, refuse, str, sweepApprovals, txt, wsRoute, type Member, type WsHelpers, baseOf } from "./common";
@@ -64,7 +65,7 @@ export function fourEyesRoutes(h: WsHelpers) {
         return ok({ status: "Rejected" });
       }
       await t.vote(a.id, reason); const needs = needsOf(a); // a Critical vendor request can need up to four approvals (owner decision 2)
-      if (a.votes.length + 1 < needs) { await t.audit(`approval.${a.kind}.approval.recorded`, `${a.title} (${a.id})`, "Approval", false, rec); return ok({ status: "Pending", votes: a.votes.length + 1, needs }); }
+      if (a.votes.length + 1 < needs) { await t.audit(`approval.${a.kind}.approval.recorded`, approvalRecordedText(a, reason), "Approval", false, rec); return ok({ status: "Pending", votes: a.votes.length + 1, needs }); }
       await t.setApproval(a.id, "Approved", reason); await t.audit(`approval.${a.kind}.approved`, `${a.title} (${a.id}); reason: ${reason}`, "Approval", false, rec);
       after = (await k.apply(d, t, a, [...a.votes.map((v) => v.byName), me.name].join(", "), ms)) || null;
       await t.audit(`${a.kind}.applied`, `${a.title} (${a.id})`, "Approval", false, rec);

@@ -5,6 +5,7 @@
 import { companyGovernanceOf, DEFAULT_PLATFORM, effective, labelOf, NO_GOVERNANCE, platformGovernanceOf, settingDef, validValue, withinLimit, withSetting, type CompanyGovernance, type PlatformGovernance, type SettingValue } from "@/lib/governance";
 import { resolveRetention, retentionDef, type RetentionSettings } from "@/lib/retention";
 import { approvalBlock, INVITE_TTL_H, isAssistedSetting, isDesignation, OWNER_KEEPS_ADMIN, successorOf, withdrawBlock, type Designation } from "@/lib/rules";
+import { approvalRecordedText } from "@/lib/requestReason";
 import { trustedNetBlock } from "@/lib/trustedNets";
 import { canHoldDuties, dutyChangeBlock, DUTY_LABEL, isDuty } from "@/lib/duties";
 import { guardStandIn } from "./connGuard";
@@ -432,7 +433,7 @@ export class PgDirectory implements Directory {
       return { ok: true, status: "Rejected" };
     }
     await q.query("insert into approval_votes (approval_id, by_user, at_ms, reason) values ($1, $2, $3, $4)", [id, actor.id, at, reason]);
-    if (a.votes.length + 1 < a.needs) { await q.query(auditSql, auditArgs(log(`approval.${a.kind}.approval.recorded`, `${a.title} (${a.id})`))); return { ok: true, status: "Pending" }; }
+    if (a.votes.length + 1 < a.needs) { await q.query(auditSql, auditArgs(log(`approval.${a.kind}.approval.recorded`, approvalRecordedText(a, reason)))); return { ok: true, status: "Pending" }; }
     await q.query("update approvals set status = 'Approved', decided_reason = $2 where id = $1", [id, reason]);
     await q.query(auditSql, auditArgs(log(`approval.${a.kind}.approved`, `${a.title} (${a.id}); reason: ${reason}`)));
     await applyPg(q, tenantId, a, at, log, names(a, (await q.query<{ person: string }>("select person from profiles where id = $1", [actor.id]))[0]?.person));
@@ -796,6 +797,7 @@ export class MemoryDirectory implements Directory {
   /** Inside a workspace unit of work every call is refused as a second connection (connGuard.ts), except ending or suspending a membership and reading
    *  one for the acting member, which join it in the database (Db.within) when they act for the same company and person. */
   constructor(private store: Store) {
+    (store as MemoryStore).memberRoles = (tenantId) => this.memberships.filter((m) => m.tenantId === tenantId && m.status === "Active").map((m) => ({ userId: m.userId, role: m.role }));
     guardStandIn(this, "dir", {
       removeMember: (tenantId: string, actorId: string) => [tenantId, actorId],
       suspendMember: (tenantId: string, actorId: string) => [tenantId, actorId],
@@ -981,7 +983,7 @@ export class MemoryDirectory implements Directory {
     const no = refuse(a, actor, at); if (no || !a) return no!;
     if (!approve) { a.status = "Rejected"; a.decidedReason = reason; await this.store.audit(log(`approval.${a.kind}.rejected`, `${a.title} (${a.id}); reason: ${reason}`)); return { ok: true, status: "Rejected" }; }
     const who = await this.person(actor.id);
-    if (a.votes.length + 1 < a.needs) { a.votes.push({ by: actor.id, byName: who, at, reason }); await this.store.audit(log(`approval.${a.kind}.approval.recorded`, `${a.title} (${a.id})`)); return { ok: true, status: "Pending" }; }
+    if (a.votes.length + 1 < a.needs) { a.votes.push({ by: actor.id, byName: who, at, reason }); await this.store.audit(log(`approval.${a.kind}.approval.recorded`, approvalRecordedText(a, reason))); return { ok: true, status: "Pending" }; }
     const p = a.payload; const approvers = names(a, who);
     // apply first: a change that can no longer be made leaves the request untouched, as the rolled-back transaction does
     if (a.kind === "team-role") {

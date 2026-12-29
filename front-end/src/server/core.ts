@@ -24,6 +24,7 @@ import { approvalSeatRefusal, seatRefusal } from "./seats";
 import { seatCounts } from "@/lib/seats";
 import { SUSPENDED_INVITE_MSG } from "@/lib/suspension";
 import { approvalBlock, normaliseName, INVITE_TTL_H, grantNeedsSecondAdmin, isAssignableRole, nameBlock, reasonBlock, ROLE_LABEL, ROLE_REQUEST_TTL_H, roleChangeBlock, roleChangeNeedsSecondAdmin, secondAdminBlock, deputyBlock, transferBlock, OWNER_KEEPS_ADMIN, PLATFORM_APPROVER, isAssisted, isAssistedSetting, DESIGNATION_LABEL, NEED_SECOND_ADMIN } from "@/lib/rules";
+import { requestReason } from "@/lib/requestReason";
 import { isEmail } from "@/lib/security";
 import { domainAllowed, parseJoinDomains } from "@/lib/emailDomains";
 import { MAGIC_BAD, MAGIC_LINK, MAGIC_TOKEN_RE } from "@/lib/magicLink";
@@ -62,11 +63,12 @@ import { begin as ssoBegin, clearCookie as ssoClear, connectionOf, identityBlock
 import { recordRanOut, sweepTeam } from "./expiry";
 import { noticeRoutes } from "./notices";
 import { confirmGate } from "./ws/decisionGate";
+import { endLostDelegations } from "./ws/delegation";
 import { ACCESS_CHANGE_STEP_UP_MSG, ACCOUNT_PURPOSE, ACCOUNT_STEP_UP_MSG, APPROVE_STEP_UP_MSG, approvalNeedsStepUp, approvePurpose, enterCompanyMsg, enterCompanyPurpose, dutyPurpose, rolePurpose } from "@/lib/privilegedRequests";
 import { cronReminders } from "./ws/evidenceRequests";
 import { cronTick, jobsReady } from "./scheduler";
 import { companyZone, userZone, zoneOf } from "./ws/timezone";
-import { WsRefused } from "./ws/store";
+import { WsRefused, type Actor as WsActor } from "./ws/store";
 import { closingMay, closingOnly, type ClosingAccess } from "./closure";
 import { otherCompany } from "./pageCompany";
 
@@ -1172,6 +1174,7 @@ async function inviteOut(d: Deps, r: Req, c: { p: Profile; company: Company }, e
 }
 const outcome = (o: Outcome): Res => ("error" in o ? err(o.code, o.error) : ok({ status: o.status }));
 const logFor = (d: Deps, r: Req, c: Ctx): Log => (action, target) => entry(d, r, actorOf(c.p, c.a), action, target);
+const wsActor = (c: { p: Profile; a: Ctx["a"]; company: Company }, r: Req): WsActor => ({ id: c.p.id, name: c.p.person, role: c.a.role, tenantId: c.company.id, ip: r.ip });
 /** Grants or changes a member's role. A change between employee-level roles applies at once; any change that gives or takes away admin or
  *  owner needs a second admin (SOD_MATRIX section 3, Team): otherwise one admin could demote the others alone, and a demoted person is no
  *  longer privileged when offboarded. Giving the Billing admin role needs a second admin too (owner decision 2026-12-06); taking it away
@@ -1194,6 +1197,7 @@ const roleChange = admin(async (d, r, c) => {
   const confirm = await confirmGate(d, r, c, rolePurpose(id, to), ACCESS_CHANGE_STEP_UP_MSG); if (confirm) return confirm; // BP-029
   if (!needsSecond) {
     const done = await d.dir.setRole(company.id, me.id, id, m.role, to, d.now(), entry(d, r, actorOf(me, c.a), "member.role.changed", `${who.person}: ${m.role} → ${to}`));
+    if (done) await endLostDelegations(d, wsActor(c, r), id); // SOD_MATRIX section 9
     return done ? ok({ pending: false }) : err(409, "The member's role changed meanwhile, or no admin would remain. Reload and try again.");
   }
   const assisted = !!none;
@@ -1209,7 +1213,7 @@ const approvalList = admin(async (d, _r, { p: me, a, company }) => {
   return ok((await d.dir.approvals(company.id, me.id)).filter((x) => x.kind.startsWith("team-")).map((x) => {
     const status = x.status === "Pending" && x.expiresAt <= now ? "Expired" : x.status;
     const block = status === "Pending" ? approvalBlock({ key: me.id, base: a.role }, { status, expiresAt: x.expiresAt, approverRoles: x.approverRoles, requestedBy: x.requestedBy, forbid: x.forbid, votes: x.votes.map((v) => v.by) }, now) : null;
-    return { id: x.id, kind: x.kind, title: x.title, requestedBy: x.requestedByName, status, createdAt: x.createdAt, expiresAt: x.expiresAt, reason: x.decidedReason ?? null, assisted: isAssisted(x.approverRoles),
+    return { id: x.id, kind: x.kind, title: x.title, requestedBy: x.requestedByName, status, createdAt: x.createdAt, expiresAt: x.expiresAt, reason: x.decidedReason ?? null, asked: requestReason(x.payload), assisted: isAssisted(x.approverRoles),
       votes: x.votes.map((v) => ({ by: v.byName, at: v.at, reason: v.reason })), mine: x.requestedBy === me.id, block };
   }));
 });
@@ -1234,6 +1238,7 @@ const approvalDecide = admin(async (d, r, c) => {
   }
   const o = await d.dir.decideApproval(c.company.id, actor, id, decision === "approve", why, d.now(), logFor(d, r, c));
   if (o.ok && enforcing) await endUncoveredSessions(d, c.company.id, r.ip); // gap G2: password sessions of the people now covered end
+  if (o.ok && ap?.kind === "team-role") await endLostDelegations(d, wsActor(c, r), String(ap.payload.userId)); // SOD_MATRIX section 9
   if (o.ok && ap?.kind === "team-resume") await syncAfterResume(d, c.company.id, r.ip, String(ap.payload.userId), c.p.person);
   if (o.ok && o.status === "Approved" && ap?.kind === "team-role") return ok({ status: o.status, ...(await breakGlassWarning(d, { tenantId: c.company.id, id: c.p.id, ip: r.ip }, { id: ap.subject, name: String(ap.payload.name) }, "is no longer a company admin")) });
   if (o.ok && ap?.kind === SETTING_KIND) await flagGovernanceChange(d, c.company.id, ap.title).catch(() => undefined); // gap G4: to the auditors of a covered period

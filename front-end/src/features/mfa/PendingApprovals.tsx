@@ -7,6 +7,7 @@ import type { Approval } from "@/lib/approvals";
 import { RESET_REVIEW_KINDS, resetReview } from "@/lib/resetReview";
 import { useElevation } from "@/lib/elevation";
 import { ResetFacts } from "@/components/kit/ResetFacts";
+import { ApproverReasons } from "@/components/kit/requestReasons";
 import { READ_ONLY_TEXT } from "@/components/kit/admin/ElevateGate";
 import { API_ON } from "@/lib/rbac";
 import { SERVER_KINDS } from "@/lib/rulesWs";
@@ -74,7 +75,7 @@ export function PendingApprovals({ kinds, title = "Pending approval", subjectLab
                 <td style={{ fontSize: "var(--type-caption-size)" }}>{handlerFor(a.kind)?.describe(a) || a.title}</td>
                 <td style={{ fontSize: "var(--type-caption-size)" }}>{a.requestedBy}</td>
                 <td className="num" style={{ fontSize: "var(--type-caption-size)", whiteSpace: "nowrap" }}>{new Date(a.createdAt).toISOString().slice(0, 16).replace("T", " ")} UTC</td>
-                <td style={{ fontSize: "var(--type-caption-size)" }}>{a.approvals.length}/{a.needs}</td>
+                <td style={{ fontSize: "var(--type-caption-size)" }}>{a.approvals.length}/{a.needs}<ApproverReasons votes={a.approvals} label="" /></td>
                 {anyNamed ? <td style={{ fontSize: "var(--type-caption-size)" }}>{named || "—"}</td> : null}
                 <td>{live ? <Chip cls="warn" icon="clock">Pending, expires in {hoursLeft(a)} h</Chip> : <Chip cls={a.status === "Approved" ? "ok" : "neutral"} icon={a.status === "Approved" ? "check" : "x"}>{a.status}{link ? `, link unused until ${new Date(link).toISOString().slice(11, 16)} UTC` : ""}</Chip>}</td>
                 <td className="r" style={{ whiteSpace: "nowrap" }}>

@@ -10,6 +10,7 @@ import { SodError } from "@/lib/sod";
 import { bumpData, useData } from "@/lib/store";
 import { ApiError } from "@/services/http";
 import type { ApprovalItem } from "@/services/team";
+import { ApproverReasons, ReasonGiven } from "./requestReasons";
 
 /** The server's own words for a refusal (it never sends internal details); anything else gets the fallback. */
 export const apiMessage = (e: unknown, fallback: string) => ((e instanceof ApiError && e.status > 0 && e.status < 500) || e instanceof SodError ? (e as Error).message : fallback);
@@ -38,7 +39,7 @@ export function RequestsTable({ id, load, decide, note, exportAs }: { id: string
     { key: "by", header: "Requested by", value: (a) => a.requestedBy, render: (a) => a.requestedBy },
     { key: "status", header: "Status", value: (a) => a.status, render: (a) => chip(a.status) },
     { key: "when", header: "Requested", nowrap: true, value: (a) => a.createdAt, render: (a) => <span className="num">{utcMin(a.createdAt)}</span> },
-    { key: "dec", header: "Decided by", value: (a) => a.votes.map((x) => x.by).join(", "), render: (a) => a.votes.map((x) => x.by).join(", ") || <span style={{ color: "var(--muted)" }}>—</span> },
+    { key: "dec", header: "Decided by", value: (a) => a.votes.map((x) => x.by).join(", "), render: (a) => (a.votes.length ? <ApproverReasons votes={a.votes} label="" /> : null) || <span style={{ color: "var(--muted)" }}>—</span> },
     { key: "reason", header: "Rejection reason", value: (a) => (a.votes.length ? "" : a.reason ?? ""), emptyWhen: (a) => a.votes.length > 0 || !a.reason, render: (a) => (!a.votes.length && a.reason) || <span style={{ color: "var(--muted)" }}>—</span> },
     { key: "act", header: "Actions", render: (a) => (a.status !== "Pending" ? null : a.mine ? (
       <button className="btn btn-ghost sm" aria-label={`Withdraw: ${a.title}`} onClick={() => withdraw(a)}><Icon name="x" />Withdraw</button>
@@ -78,6 +79,7 @@ function DecideRequest({ a, decision, decide, close }: { a: ApprovalItem; decisi
     <>
       <p style={{ margin: "0 0 6px" }}><strong>{a.title}</strong></p>
       <p className="field help" style={{ marginTop: 0 }}>Requested by {a.requestedBy} on {utcMin(a.createdAt)}.</p>
+      {a.asked || a.votes.length ? <div style={{ margin: "0 0 10px" }}><ReasonGiven by={a.requestedBy} reason={a.asked ?? ""} /><ApproverReasons votes={a.votes} /></div> : null}
       {a.holds?.length ? <LegalHoldNote holds={a.holds} /> : null}
       {a.review ? <ResetFacts r={a.review} /> : null}
       <div className="field"><label htmlFor="dr-reason">Reason (at least {REASON_MIN} characters)</label><textarea className="input" id="dr-reason" data-focus rows={3} maxLength={300} style={{ resize: "vertical" }} value={reason} onChange={(e) => { setReason(e.target.value); setErr(""); }} aria-invalid={!!err} aria-describedby={err ? "dr-err" : undefined} /></div>

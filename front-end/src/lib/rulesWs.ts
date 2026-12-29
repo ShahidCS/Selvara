@@ -533,12 +533,17 @@ export const DELEGATION_PATH = "/auth/delegation";
 const DAY = 86400_000;
 /** WS1: the whole days a live delegation can still be extended by: the total stays within DELEGATION_MAX_DAYS of its start. */
 export const delegationExtendRoom = (x: { createdAt: number; until: number }): number => Math.max(0, Math.floor((x.createdAt + DELEGATION_MAX_DAYS * DAY - x.until) / DAY));
+/** Who may give and receive a delegation. It stands only while both people are active and hold one of these roles (SOD_MATRIX section 9). */
+export const holdsDelegation = (role: string | null | undefined): boolean => role === "admin" || role === "owner";
+/** Why a delegation ended with a role (audit entry, notice, refusal). */
+export const delegationLostText = (person: string): string => `${person} is no longer a Company Admin or Process Owner`;
 /** WS1: why this extension is refused (null: allowed). Only the delegator extends a live delegation, by whole days, with a reason, and never
  *  past DELEGATION_MAX_DAYS from its start. */
-export function delegationExtendBlock(d: { isFrom: boolean; live: boolean; createdAt: number; until: number; days: number; reason: string }): string | null {
+export function delegationExtendBlock(d: { isFrom: boolean; live: boolean; /** Whose role no longer allows it, if anyone's. */ lost?: string | null; createdAt: number; until: number; days: number; reason: string }): string | null {
   const room = delegationExtendRoom(d);
   return (!d.isFrom ? "Only the person who delegated can extend it." : null)
     || (!d.live ? "That delegation has already ended." : null)
+    || (d.lost ? `This delegation has ended: ${delegationLostText(d.lost)}. Delegate to another one.` : null)
     || (!Number.isInteger(d.days) || d.days < 1 ? "Choose how many days to add." : null)
     || (d.days > room ? (room ? `A delegation lasts at most ${DELEGATION_MAX_DAYS} days from its start: you can add at most ${room} day${room === 1 ? "" : "s"}.` : `A delegation lasts at most ${DELEGATION_MAX_DAYS} days from its start, and this one already does. End it and start a new one if you need longer.`) : null)
     || (d.reason.trim().length < 10 ? "Give a reason of at least 10 characters." : null);

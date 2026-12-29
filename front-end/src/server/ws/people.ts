@@ -21,7 +21,7 @@ import { approvalsView, asMember, invalid, membersOf, missing, namesOf, ok, pick
 import { aiOwnerChanged, type AiSystem } from "./ai";
 import { pendingOf } from "./foureyes";
 import { moveWork, ownedBy } from "./offboardWork";
-import type { Delegation } from "./delegation";
+import { endDelegation, type Delegation } from "./delegation";
 import type { Issue } from "./issues";
 import { policyOwnerChanged, type Policy } from "./policies";
 import { riskOwnerChanged, type Risk } from "./risk";
@@ -98,13 +98,8 @@ export async function endDelegations(t: WsTx, id: string, how: "offboarded" | "s
   const by = how === "offboarded" ? "offboarding" : "a suspension";
   for (const where of [{ fromId: id, revokedAt: null }, { toId: id, revokedAt: null }]) {
     await t.scan<Delegation>("delegation", where, async (batch) => {
-      for (const x of batch) if (!x.data.revokedAt && x.data.until > t.now) {
-        x.data.revokedAt = t.now; x.data.revokedBy = t.actor.name; x.data.endedLogged = true; await t.update("delegation", x.id, x.data, x.version);
-        await t.audit("delegation.revoked", `${x.id}: ${x.data.from} → ${x.data.to}, ended by ${by}`, "Approval");
-        // WS1: the other side of the delegation is told it ended (the person leaving is not)
-        const other = x.data.fromId === id ? x.data.toId : x.data.fromId;
-        await t.notify(other, other === x.data.toId ? `The delegation of ${x.data.from}'s approvals to you ended: ${x.data.from} was ${how}.` : `The delegation of your approvals to ${x.data.to} ended: ${x.data.to} was ${how}.`, "/auth/delegation");
-      }
+      // WS1: the other side of the delegation is told it ended (the person leaving is not)
+      for (const x of batch) if (!x.data.revokedAt && x.data.until > t.now) await endDelegation(t, x, id, `ended by ${by}`, `${x.data.fromId === id ? x.data.from : x.data.to} was ${how}`);
     });
   }
 }

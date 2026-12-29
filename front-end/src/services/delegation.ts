@@ -5,11 +5,11 @@
    within 5 minutes. */
 import { API_ON } from "@/lib/rbac";
 import { wsMeta } from "./ws";
-import { DAY_MS, DELEGATION, delegations, givenBy, isLive, liveDelegations, type Delegation } from "@/lib/delegation";
-import { DELEGATION_STEP_UP, delegationExtendBlock, delegationExtendRoom } from "@/lib/rulesWs";
+import { DAY_MS, DELEGATION, delegations, givenBy, isLive, liveDelegations, mayDelegate, type Delegation } from "@/lib/delegation";
+import { DELEGATION_PATH, DELEGATION_STEP_UP, delegationExtendBlock, delegationExtendRoom, delegationLostText } from "@/lib/rulesWs";
 import { STEP_UP_FAILED_MSG } from "@/lib/exportPolicy";
 import { wsLog } from "@/lib/audit";
-import { DATA } from "@/lib/data";
+import { notifyDemo } from "@/lib/demoNotices";
 import { clampText } from "@/lib/security";
 import { ROLES } from "@/lib/rbac";
 import { assertRole, getActor, hasRole, isSamePerson, SodError } from "@/lib/sod";
@@ -31,7 +31,7 @@ export function eligibleDelegates(): string[] {
   const me = getActor(); const out: string[] = [];
   if (API_ON) return wsMeta.get().members.filter((m) => (DELEGATION.ROLES as readonly string[]).includes(m.role) && m.name !== me.name).map((m) => m.name); // the company's real admins and owners
   ROLES.forEach((r) => {
-    if (!hasRole(r.id, ...DELEGATION.ROLES) || isSamePerson(r.person, me.name) || out.some((o) => isSamePerson(o, r.person))) return;
+    if (!hasRole(r.id, ...DELEGATION.ROLES) || !mayDelegate(r.person) || isSamePerson(r.person, me.name) || out.some((o) => isSamePerson(o, r.person))) return;
     out.push(r.person);
   });
   return out;
@@ -45,10 +45,14 @@ export function sweepDelegations(): void {
   if (changed) { delegations.set((s) => ({ list: [...s.list] })); bumpData(); }
 }
 
-/** BP-028, demonstration: a suspended person's delegations, both ways, end with their access (the server does it in ws/suspension.ts). */
-export function endDelegationsOf(name: string): void {
+/** Demonstration: a person's delegations, both ways, end when they are suspended (BP-028), offboarded or no longer an admin or owner, as on the server
+ *  (ws/suspension.ts, ws/delegation.ts endLostDelegations). */
+export function endDelegationsOf(name: string, how: "suspended" | "offboarded" | "role" = "suspended"): void {
+  if (how === "role" && mayDelegate(name)) return;
   for (const d of liveDelegations().filter((x) => isSamePerson(x.from, name) || isSamePerson(x.to, name))) {
-    d.revokedAt = Date.now(); d.endedLogged = true; wsLog("delegation.revoked", `${d.id}: ${d.from} → ${d.to}, ended by a suspension`, "Approval");
+    const because = how === "role" ? delegationLostText(name) : `${name} was ${how}`; const mine = isSamePerson(d.from, name);
+    notifyDemo(mine ? d.to : d.from, mine ? `The delegation of ${d.from}'s approvals to you ended: ${because}.` : `The delegation of your approvals to ${d.to} ended: ${because}.`, DELEGATION_PATH);
+    d.revokedAt = Date.now(); d.endedLogged = true; wsLog("delegation.revoked", `${d.id}: ${d.from} → ${d.to}, ${how === "role" ? `ended: ${because}` : how === "offboarded" ? "ended by offboarding" : "ended by a suspension"}`, "Approval");
   }
   delegations.set((s) => ({ list: [...s.list] }));
 }
@@ -57,9 +61,9 @@ export interface NewDelegation { to: string; days: number; reason: string }
 /** The form's own checks (who, how long, why), before a step-up is asked for: the same order as the server. */
 function checkNew(input: NewDelegation) {
   assertRole("delegate approvals", ...DELEGATION.ROLES);
-  const me = getActor();
+  const me = getActor(); if (!mayDelegate(me.name)) throw new SodError(`${delegationLostText(me.name)}, so they delegate nothing.`);
   const to = ROLES.find((r) => isSamePerson(r.person, String(input.to)) && hasRole(r.id, ...DELEGATION.ROLES));
-  if (!to || DATA.people.some((p) => p.suspended && isSamePerson(p.name, to.person))) throw new SodError("Choose another admin or owner.");
+  if (!to || !mayDelegate(to.person)) throw new SodError("Choose another admin or owner.");
   if (isSamePerson(to.person, me.name)) throw new SodError("Segregation of duties: you cannot delegate to yourself.");
   const days = Number(input.days);
   if (!Number.isInteger(days) || days < 1 || days > DELEGATION.MAX_DAYS) throw new SodError(`Choose 1 to ${DELEGATION.MAX_DAYS} days.`);
@@ -90,7 +94,7 @@ export function extendDelegation(id: string, input: { days: number; reason: stri
     const d = delegations.get().list.find((x) => x.id === id);
     if (!d) throw new SodError("Delegation not found.");
     const reason = clampText(input.reason, 300); const days = Number(input.days);
-    const why = delegationExtendBlock({ isFrom: isSamePerson(d.from, getActor().name), live: isLive(d), createdAt: d.createdAt, until: d.until, days, reason });
+    const why = delegationExtendBlock({ isFrom: isSamePerson(d.from, getActor().name), live: isLive(d), lost: [d.from, d.to].find((n) => !mayDelegate(n)), createdAt: d.createdAt, until: d.until, days, reason });
     if (why) throw new SodError(why);
     demoStepUp(token, DELEGATION_STEP_UP.extend);
     const before = d.until; d.until = before + days * DAY_MS;

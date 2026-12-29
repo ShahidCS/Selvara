@@ -387,7 +387,7 @@ export function vendorRoutes(h: WsHelpers) {
     assertApprovers(t.actor, approvers, { kind: "vendor.waiver", forbid: forbidOf(v), needs: 1, none: VENDOR_ASK_NOBODY });
     await t.request({ kind: "vendor.waiver", title: `Waive ${type} for ${v.name.slice(0, 80)} until ${exp}`, subject: v.id, payload: { vendorId: v.id, type, reason, expires: exp }, needs: 1,
       approverRoles: ["admin", "owner"], forbid: forbidOf(v), ttlMs: 24 * 3600_000 });
-    await t.audit("vendor.waiver.requested", `${type} for ${v.name}`, "Vendor", false, { record: { kind: "vendor", id: v.id } });
+    await t.audit("vendor.waiver.requested", `${type} for ${v.name} until ${exp}; reason: ${reason}`, "Vendor", false, { record: { kind: "vendor", id: v.id } });
     return { type, name: v.name };
   }, { asks: "vendor.waiver" });
   const finding = manage(async (_d, t, rec, b) => {

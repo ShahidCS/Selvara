@@ -253,7 +253,7 @@
     },
     {
       "event": "delegation.revoked / delegation.expired",
-      "when": "ended by a person (after a step-up) or by offboarding / ran out (System)",
+      "when": "ended by a person (after a step-up), by offboarding or a suspension, or because the delegator or the delegate is no longer an active Company Admin or Process Owner / ran out (System)",
       "fields": "actor or System, time, record, id, from → to, revokedAt before and after"
     },
     {

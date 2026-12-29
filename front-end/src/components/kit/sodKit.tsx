@@ -6,10 +6,12 @@ import { LayerFoot, useLayer } from "@/components/shell/LayerProvider";
 import type { LayerApi } from "@/components/shell/LayerProvider";
 import { approvals, type Approval } from "@/lib/approvals";
 import { decisionWhy } from "@/lib/decisionWhy";
+import { requestReason } from "@/lib/requestReason";
 import { getActor, isSamePerson, SodError } from "@/lib/sod";
 import { useApp, useData } from "@/lib/store";
 import { decide, type Decision } from "@/services/sodApprovals";
 import { uiMessage } from "@/lib/grcSod";
+import { ApproverReasons, ReasonGiven } from "./requestReasons";
 
 /** Run a (possibly async) handler. A SodError (a rule the user can act on) shows its message; anything else a generic text (ASVS 7.4.1). */
 export async function attempt(L: LayerApi, fn: () => Promise<void> | void) {
@@ -37,6 +39,7 @@ function DecideForm({ a, decision, review }: { a: Approval; decision: Decision; 
       <div>
         <p style={{ margin: "0 0 8px", fontSize: "var(--type-body-sm-size)" }}>{VERB[decision]}: <strong>{a.title}</strong></p>
         <p className="field help" style={{ margin: "0 0 10px" }}>Requested by {a.requestedBy} · {a.id}. {decision === "approve" ? (a.needs > 1 ? `Needs ${a.needs} different approvers (${a.approvals.length} recorded).` : "Your decision is recorded in the audit log with your name and reason.") : decision === "reject" ? "The change will not be applied." : "Withdrawing is not a rejection."}</p>
+        {decision !== "withdraw" && (requestReason(a.payload) || a.approvals.length) ? <div style={{ margin: "0 0 10px" }}><ReasonGiven by={a.requestedBy} reason={requestReason(a.payload)} /><ApproverReasons votes={a.approvals} /></div> : null}
         {/* What is being approved, read before deciding: it takes the first focus, above the reason (B3). */}
         {review && decision !== "withdraw" ? (
           <div role="region" aria-label="What you are deciding on" tabIndex={0} data-focus style={{ border: "1px solid var(--line)", borderRadius: 10, padding: "4px 12px", margin: "0 0 12px" }}>{review}</div>
@@ -78,7 +81,9 @@ export function ApprovalsPanel({ prefix, title = "Pending approvals", review, wh
             <div key={a.id} style={{ display: "flex", flexWrap: "wrap", gap: 10, alignItems: "center", padding: "9px 0", borderTop: "1px solid var(--line)" }}>
               <div style={{ flex: "1 1 260px", minWidth: 0 }}>
                 <div style={{ fontWeight: 600, fontSize: "var(--type-label-md-size)", overflowWrap: "anywhere" }}>{a.title}</div>
-                <div style={{ fontSize: "var(--type-caption-size)", color: "var(--muted)" }}>{a.id} · requested by {a.requestedBy} · {a.approvals.length}/{a.needs} approval{a.needs > 1 ? "s" : ""}{a.approvals.length ? " (" + a.approvals.map((x) => x.by).join(", ") + ")" : ""}{a.decidedReason ? " · " + a.decidedReason : ""}</div>
+                <div style={{ fontSize: "var(--type-caption-size)", color: "var(--muted)" }}>{a.id} · requested by {a.requestedBy} · {a.approvals.length}/{a.needs} approval{a.needs > 1 ? "s" : ""}{a.decidedReason && a.status !== "Approved" ? " · " + a.decidedReason : ""}</div>
+                <ReasonGiven by={a.requestedBy} reason={requestReason(a.payload)} />
+                <ApproverReasons votes={a.approvals} />
                 {isPending && why ? <div className="field help" style={{ margin: "3px 0 0" }}>{why}</div> : null}
               </div>
               {statusChip(a.status)}

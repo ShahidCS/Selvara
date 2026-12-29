@@ -144,7 +144,7 @@ export function WaiverFormPage({ id }: { id: string }) {
   const inv = (f: string) => ({ "aria-invalid": errField === f, "aria-describedby": errField === f ? "vw-err" : undefined });
   useEffect(() => { if (errField) document.getElementById("vw-" + errField)?.focus(); }, [errField, err]);
   const submit = useSubmit({ run: () => svc.requestWaiver(id, { type, reason, expires: exp }), allowLeave, setErr, setBusy,
-    done: (r) => { wsLog("vendor.waiver.requested", r.type + " for " + r.name, "Vendor"); L.toast("Waiver requested; a different admin or owner must approve it"); bumpData(); go(rec); } });
+    done: (r) => { wsLog("vendor.waiver.requested", `${r.type} for ${r.name} until ${exp}; reason: ${reason.trim()}`, "Vendor"); L.toast("Waiver requested; a different admin or owner must approve it"); bumpData(); go(rec); } });
   if (!v) return <Missing />;
   if (!vendorCanManage(role)) return <Denied title="Request waiver" back={back} />;
   return (

@@ -193,7 +193,7 @@ Every entry is written to the company's (or, in the Admin Console, the platform'
 | auth.ip.blocked (platform log); security events (function log) | network blocks; failed sign-ins, locks and re-authentication failures | address or keyed hash of the email, never the address itself for unknown accounts |
 | delegation.created | delegation started (after a step-up) | actor, time, record (delegation), id, from → to, until, reason, until before and after |
 | delegation.extended | the delegator extended it (after a step-up) | actor, time, record, id, until before and after, days added, reason |
-| delegation.revoked / delegation.expired | ended by a person (after a step-up) or by offboarding / ran out (System) | actor or System, time, record, id, from → to, revokedAt before and after |
+| delegation.revoked / delegation.expired | ended by a person (after a step-up), by offboarding or a suspension, or because the delegator or the delegate is no longer an active Company Admin or Process Owner / ran out (System) | actor or System, time, record, id, from → to, revokedAt before and after |
 | auth.step_up.confirmed (delegation:create, delegation:extend, delegation:end) | the step-up before a delegation change | actor, time, purpose, method |
 | auth.new_device | the first sign-in from a new browser and operating system | actor, device, IP &lt;IP&gt; |
 

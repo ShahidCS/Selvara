@@ -10,6 +10,7 @@ import type { Approval } from "./approvals";
 import { assertElevated, elevationActive } from "./elevation";
 import { getActor, isSamePerson, SodError } from "./sod";
 import { actsAs, onBehalfOf } from "./delegation";
+import { logApproverReason } from "./approverReason";
 import { wsLog } from "./audit";
 import { bumpData } from "./store";
 
@@ -84,7 +85,7 @@ export function decideApproval(id: string, ok: boolean, reason: string): Approva
     throw new SodError(`The named approver (${named}) must also approve this request.`);
   }
   const me = getActor().name;
-  const out = ok ? approve(id, r) : reject(id, r);
+  const out = ok ? approve(id, r) : reject(id, r); logApproverReason(out, r);
   if (viaDelegation) {
     // remember who this decision was made for, and say so in the audit log
     out.payload.delegated = { ...delegated, [me]: viaDelegation };
