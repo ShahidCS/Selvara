@@ -228,7 +228,7 @@ The requests of one source (a company, or one colleague) cost each Platform Supe
 | A member's role changed, or their access was resumed, whoever or whatever made the change | The member: the company, and the role before and after; never who or why | In the app | |
 | A person's session ended because their company now requires single sign-on (section 38) | That person, once; never whoever made the change, and never who decided it | By email | |
 | Somebody could not join because the plan has no free seat (section 39) | The active Company Admins and Billing admins, at most once a day for the company, without the address | In the app | |
-| A company's request that waits for Selvara, once the company has an admin who can decide it (section 23) | The person who asked: withdraw it and ask again. Told once, when platform staff try to decide it | In the app | |
+| A company's request that waits for Selvara, once the company has an admin who can decide it (section 23) | The person who asked: withdraw it and ask again. Told once, when platform staff try to decide it; Requests shows it at once, and tells the other admins whom to ask | In the app | |
 | A member was suspended or removed | Nobody by this rule, and no email: the company's HR process tells them (owner decision 2026-12-29). A suspended person reads it when they sign in (section 12) | | |
 | A Team request that ran out (job 21, or when Team & Rules is read) | The person who asked, when it ran out in the last 7 days | In the app | |
 | A company's plan change | Asked: every active Platform Super Admin. Answered: the company's active Company Admins and Billing admins; the reason is read in the app | In the app and by email | |

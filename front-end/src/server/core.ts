@@ -25,7 +25,7 @@ import { approvalSeatRefusal, seatRefusal } from "./seats";
 import { seatCounts } from "@/lib/seats";
 import { accessSuspended, SUSPENDED_INVITE_MSG } from "@/lib/suspension";
 import { TEAM_REQUESTS } from "@/lib/requestPath";
-import { approvalBlock, ASSIST_NOW_YOURS, normaliseName, INVITE_TTL_H, grantNeedsSecondAdmin, isAssignableRole, nameBlock, reasonBlock, roleName, ROLE_LABEL, ROLE_REQUEST_TTL_H, roleChangeBlock, roleChangeNeedsSecondAdmin, secondAdminBlock, deputyBlock, transferBlock, OWNER_KEEPS_ADMIN, PLATFORM_APPROVER, isAssisted, isAssistedSetting, DESIGNATION_LABEL, NEED_SECOND_ADMIN_SETTING } from "@/lib/rules";
+import { approvalBlock, ASSIST_NOW_YOURS, assistNowYours, normaliseName, INVITE_TTL_H, grantNeedsSecondAdmin, isAssignableRole, nameBlock, reasonBlock, roleName, ROLE_LABEL, ROLE_REQUEST_TTL_H, roleChangeBlock, roleChangeNeedsSecondAdmin, secondAdminBlock, deputyBlock, transferBlock, OWNER_KEEPS_ADMIN, PLATFORM_APPROVER, isAssisted, isAssistedSetting, DESIGNATION_LABEL, NEED_SECOND_ADMIN_SETTING } from "@/lib/rules";
 import { requestReason } from "@/lib/requestReason";
 import { isEmail } from "@/lib/security";
 import { domainAllowed, parseJoinDomains } from "@/lib/emailDomains";
@@ -1245,15 +1245,15 @@ const roleChange = admin(async (d, r, c) => {
   if (assisted) await askSelvara(d, r, c, ap, "team-role", ROLE_REQUEST_TTL_H);
   return { status: 202, body: { pending: true, id: ap, assisted } };
 });
-/** What everyone reads about a request sent to Selvara once the company has an admin who could decide it (SOD_MATRIX section 23), or null. */
-const nowYours = (x: { approverRoles: string[]; requestedBy: string; forbid: string[] }, admins: readonly string[]) => (isAssisted(x.approverRoles) && admins.some((y) => y !== x.requestedBy && !x.forbid.includes(y)) ? ASSIST_NOW_YOURS : null);
+/** What an admin (`me`) reads about a request sent to Selvara once the company has an admin who could decide it (SOD_MATRIX section 23), or null. */
+const nowYours = (x: { approverRoles: string[]; requestedBy: string; requestedByName: string; forbid: string[] }, admins: readonly string[], me: string) => (isAssisted(x.approverRoles) && admins.some((y) => y !== x.requestedBy && !x.forbid.includes(y)) ? (x.requestedBy === me ? ASSIST_NOW_YOURS : assistNowYours(x.requestedByName)) : null);
 /** The company's four-eyes requests, with what the viewer may do on each (the shared rule explains a refusal before it happens). */
 const approvalList = admin(async (d, _r, { p: me, a, company }) => {
   await sweepTeam(d, company.id, me.id); // GAP-065: what ran out is recorded before it is listed
   const now = d.now(); const admins = await d.dir.admins(company.id, me.id);
   return ok((await d.dir.approvals(company.id, me.id)).filter((x) => x.kind.startsWith("team-")).map((x) => {
     const status = x.status === "Pending" && x.expiresAt <= now ? "Expired" : x.status;
-    const block = status === "Pending" ? nowYours(x, admins) ?? approvalBlock({ key: me.id, base: a.role }, { status, expiresAt: x.expiresAt, approverRoles: x.approverRoles, requestedBy: x.requestedBy, forbid: x.forbid, votes: x.votes.map((v) => v.by) }, now) : null;
+    const block = status === "Pending" ? nowYours(x, admins, me.id) ?? approvalBlock({ key: me.id, base: a.role }, { status, expiresAt: x.expiresAt, approverRoles: x.approverRoles, requestedBy: x.requestedBy, forbid: x.forbid, votes: x.votes.map((v) => v.by) }, now) : null;
     const rejectedBy = status !== "Rejected" ? undefined : x.rejectedBy || (isAssisted(x.approverRoles) ? "Selvara platform staff" : undefined);
     return { id: x.id, kind: x.kind, title: x.title, requestedBy: x.requestedByName, status, createdAt: x.createdAt, expiresAt: x.expiresAt, reason: x.decidedReason ?? null, ...(rejectedBy ? { rejectedBy } : {}), asked: requestReason(x.payload), assisted: isAssisted(x.approverRoles),
       votes: x.votes.map((v) => ({ by: v.byName, at: v.at, reason: v.reason })), mine: x.requestedBy === me.id, block };
@@ -1268,7 +1268,7 @@ const approvalDecide = admin(async (d, r, c) => {
   if (decision === "withdraw") { const o = await d.dir.withdrawApproval(c.company.id, actor, id, d.now(), logFor(d, r, c)); return outcome(o); }
   const why = s(r.body.reason).trim(); const short = reasonBlock(why); if (short) return err(400, short);
   let enforcing = false; const ap = (await d.dir.approvals(c.company.id, c.p.id)).find((x) => x.id === id);
-  const ours = ap?.status === "Pending" ? nowYours(ap, await d.dir.admins(c.company.id, c.p.id)) : null; if (ours) return err(403, ours);
+  const ours = ap?.status === "Pending" ? nowYours(ap, await d.dir.admins(c.company.id, c.p.id), c.p.id) : null; if (ours) return err(403, ours);
   if (decision === "approve") { // SSO phase S3: requiring single sign-on is checked again when it is approved
     enforcing = ap?.kind === SETTING_KIND && ap.payload.key === "sso.enforce" && ap.payload.to !== "off";
     if (enforcing) { const b = await enforceBlock(d, c.company.id, r.ip, ap!.payload.to); if (b) return err(409, b); }

@@ -7,7 +7,7 @@ import { ResetFacts } from "@/components/kit/ResetFacts";
 import { useLayer } from "@/hooks/useLayer";
 import { TIER_LABEL, type GovernanceDiff } from "@/lib/governance";
 import { closeHoldWhy } from "@/lib/retention";
-import { REASON_MIN } from "@/lib/rules";
+import { ASSIST_NOW_YOURS, REASON_MIN } from "@/lib/rules";
 import { SodError } from "@/lib/sod";
 import { bumpData, useData } from "@/lib/store";
 import { ApiError } from "@/services/http";
@@ -47,9 +47,10 @@ export function RequestsTable({ id, load, decide, note, exportAs, withdrawLock }
     { key: "when", header: "Requested", nowrap: true, value: (a) => a.createdAt, render: (a) => <span className="num">{utcMin(a.createdAt)}</span> },
     { key: "dec", header: "Decided by", value: (a) => decidedBy(a), render: (a) => (a.votes.length && a.status !== "Rejected" ? <ApproverReasons votes={a.votes} label="" /> : decidedBy(a)) || <span style={{ color: "var(--muted)" }}>—</span> },
     { key: "reason", header: "Rejection reason", value: (a) => (a.status === "Approved" ? "" : a.reason ?? ""), emptyWhen: (a) => a.status === "Approved" || !a.reason, render: (a) => (a.status !== "Approved" && a.reason) || <span style={{ color: "var(--muted)" }}>—</span> },
-    { key: "act", header: "Actions", render: (a) => (a.status !== "Pending" ? null : <WhileClosing>{a.mine ? (
+    { key: "act", header: "Actions", render: (a) => (a.status !== "Pending" ? null : <WhileClosing>{a.mine ? (<>
+      {a.block === ASSIST_NOW_YOURS ? <span className="field help" style={{ margin: "0 0 4px", display: "block" }}>{a.block}</span> : null}
       <button className="btn btn-ghost sm" aria-label={`Withdraw: ${a.title}`} disabled={!!withdrawLock?.(a)} title={withdrawLock?.(a)} onClick={() => withdraw(a)}><Icon name="x" />Withdraw</button>
-    ) : a.block ? <span className="field help" style={{ margin: 0 }}>{a.block}</span> : (
+    </>) : a.block ? <span className="field help" style={{ margin: 0 }}>{a.block}</span> : (
       <RowActions of={a.title} actions={[
         { label: "Approve", icon: "check", name: `Approve: ${a.title}`, run: () => open(a, "approve") },
         { label: "Reject", icon: "x", name: `Reject: ${a.title}`, run: () => open(a, "reject") },

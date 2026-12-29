@@ -36,8 +36,10 @@ export const roleChangeNeedsSecondAdmin = (from: string, to: string): boolean =>
 
 const same = (a: string | null | undefined, b: string | null | undefined) => !!a && !!b && a === b;
 
-/** A request sent to Selvara platform staff while the company had nobody who could decide it, and now has somebody. */
+/** A request sent to Selvara platform staff while the company had nobody who could decide it, and now has somebody: what the person who asked reads. */
 export const ASSIST_NOW_YOURS = "Withdraw this request and ask again: your company can now decide it.";
+/** The same, for the other admins: only the person who asked withdraws a request. */
+export const assistNowYours = (by: string): string => `Your company can now decide this. Ask ${by} to withdraw it and ask again.`;
 export interface Decider { key: string; base: string }
 export interface ApprovalFacts { status: string; expiresAt: number; approverRoles: string[]; requestedBy: string; forbid: string[]; votes: string[] }
 /** The refusal when the Regulated plan took the right to decide away (lib/duties.ts deciderBase), by the duty that decides instead; the last one,

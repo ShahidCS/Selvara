@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { body, error, world, type Who, type World } from "./identityHarness";
-import { ASSIST_NOW_YOURS } from "@/lib/rules";
+import { ASSIST_NOW_YOURS, assistNowYours } from "@/lib/rules";
 import { requestPath } from "@/lib/requestPath";
 
 /* Where a Team request that needs a decision opens, and what is said when a request sent to Selvara can be decided by the company after all
@@ -40,8 +40,8 @@ describe("a request sent to Selvara that the company can now decide", () => {
     const row = async (who: Who) => body<{ id: string; block: string | null }[]>(await x.call("GET", "team/approvals", {}, who.cookie)).find((r) => r.id === id)!;
     expect((await row(casey)).block).toBe("Selvara platform staff decide this request: your company has no second admin who could.");
     const sam = await x.member("sam@northwind.example", "Sam Reed", [x.NORTH, "admin"]);
-    expect((await row(sam)).block).toBe(ASSIST_NOW_YOURS); expect((await row(casey)).block).toBe(ASSIST_NOW_YOURS);
-    const no = await post(sam, `team/approvals/${id}/approve`, REASON); expect([no.status, error(no)]).toEqual([403, ASSIST_NOW_YOURS]);
+    const others = assistNowYours("Casey Morgan"); expect(others).toBe("Your company can now decide this. Ask Casey Morgan to withdraw it and ask again."); expect((await row(sam)).block).toBe(others); expect((await row(casey)).block).toBe(ASSIST_NOW_YOURS);
+    const no = await post(sam, `team/approvals/${id}/approve`, REASON); expect([no.status, error(no)]).toEqual([403, others]);
     const said = () => x.told(casey.id, /your company can now decide it/i);
     expect(said()).toEqual([]);
     for (let k = 0; k < 2; k++) expect((await post(zed, `admin/assisted-requests/${id}/approve`, REASON)).status).toBe(409);
