@@ -366,7 +366,7 @@ export const setDeputy = (userId: string | null) => post<{ deputy: string | null
 export const transferOwner = (userId: string, reason: string) => post<{ pending: true; id: string; assisted: boolean }>("/team/owner-transfer", { userId, reason });
 /** Gap G4: sets or clears a member's manager (any company admin; applies at once, audited). */
 export const setManager = (memberId: string, managerId: string | null) => post<{ manager: string | null }>(`/team/members/${encodeURIComponent(memberId)}/manager`, { managerId });
-export const changeRole = (memberId: string, role: string) => post<{ pending: boolean; id?: string; assisted?: boolean }>(`/team/members/${encodeURIComponent(memberId)}/role`, { role });
+export const changeRole = (memberId: string, role: string) => post<{ pending: boolean; id?: string; assisted?: boolean; warning?: string }>(`/team/members/${encodeURIComponent(memberId)}/role`, { role });
 export interface ApprovalItem { id: string; kind: string; title: string; requestedBy: string; status: "Pending" | "Approved" | "Rejected" | "Withdrawn" | "Expired"; createdAt: number; expiresAt: number; reason: string | null; /** Why the requester asked. */ asked?: string; votes: { by: string; at: number; reason: string }[]; mine: boolean; /** Why you cannot decide it (null: you may). */ block: string | null;
   /** Selvara platform staff decide it: the company had no second admin who could (migration 0034). */ assisted?: boolean; /** BP-010: a request to close a company: its active legal holds, which refuse the approval. */ holds?: string[]; /** A company's tier and locks: what the request changes. */ governance?: GovernanceDiff; /** An MFA reset: what the approver reads first. */ review?: ResetReview }
 export const listApprovals = () => apiFetch<ApprovalItem[]>("/team/approvals");
@@ -407,4 +407,4 @@ export interface MemberDuties { id: string; name: string; role: string; me: bool
 export interface DutiesInfo { tier: "standard" | "regulated"; duties: DutyDef[]; toxic: { a: string; b: string; why: string }[]; members: MemberDuties[] }
 export const duties = () => apiFetch<DutiesInfo>("/team/duties");
 export const changeDuty = (memberId: string, duty: string, on: boolean, reason: string) =>
-  post<{ pending: boolean; id?: string }>(`/team/members/${encodeURIComponent(memberId)}/duties`, { duty, on, reason });
+  post<{ pending: boolean; id?: string; /** What to do next: nobody holds the duty any more, or a request waits for the member. */ warning?: string }>(`/team/members/${encodeURIComponent(memberId)}/duties`, { duty, on, reason });

@@ -21,7 +21,7 @@ export function Duties() {
   if (err) return <p className="errmsg errmsg-inherit" role="alert"><Icon name="alert" /><span>{err}</span></p>;
   if (!info) return <Skeleton rows={4} />;
   const remove = async (m: svc.MemberDuties, duty: string) => {
-    try { await svc.changeDuty(m.id, duty, false, ""); bumpData(); L.toast(`${m.name} no longer holds ${label(duty)}`); }
+    try { const r = await svc.changeDuty(m.id, duty, false, ""); bumpData(); L.toast(`${m.name} no longer holds ${label(duty)}${r.warning ? `. ${r.warning}` : ""}`); }
     catch (e) { L.toast(apiMessage(e, "Could not remove the duty"), false); }
   };
   return (
@@ -81,7 +81,7 @@ function AddDuty({ info, m, close }: { info: svc.DutiesInfo; m: svc.MemberDuties
     setBusy(true);
     try {
       const r = await svc.changeDuty(m.id, duty, true, reason.trim()); close(); bumpData();
-      L.toast(r.pending ? `Request sent: another admin approves giving ${m.name} ${label(duty)} (Requests)` : `${m.name} now holds ${label(duty)}`);
+      L.toast(r.pending ? `Request sent: another admin approves giving ${m.name} ${label(duty)} (Requests)` : `${m.name} now holds ${label(duty)}${r.warning ? `. ${r.warning}` : ""}`);
     } catch (e) { setErr(apiMessage(e, "Could not add the duty")); setBusy(false); }
   };
   if (!first) return <><p>{m.name} cannot take any other duty: their role holds none, or each one is held already or not allowed with their duties.</p><LayerFoot><button className="btn btn-secondary" onClick={close}>Close</button></LayerFoot></>;

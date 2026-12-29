@@ -25,8 +25,8 @@ export function OffboardForm({ id, close }: { id: string; close: () => void }) {
       const r = await svc.offboardPerson(id, target);
       close();
       L.toast(r.pending ? r.name + ": offboarding sent for second approval"
-        : r.remaining ? `${r.name} offboarded, ${r.revoked} access grant(s) revoked. Not finished: ${offboardLeftText(r.remaining)} left. Continue it on People.`
-        : r.name + " offboarded, " + r.revoked + " access grant(s) revoked"); bumpData();
+        : r.remaining ? `${r.name} offboarded, ${r.revoked} access grant(s) revoked. Not finished: ${offboardLeftText(r.remaining)} left. Continue it on People.${r.warning ? ` ${r.warning}` : ""}`
+        : r.name + " offboarded, " + r.revoked + " access grant(s) revoked" + (r.warning ? `. ${r.warning}` : "")); bumpData();
     } catch (e) { L.toast(sodMessage(e, "Could not complete offboarding"), false); }
   };
   return (

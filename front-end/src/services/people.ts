@@ -202,10 +202,10 @@ registerKind("offboard", {
 
 /** Offboarding. Accounts holding privileged access (Admin / Super admin grants or a privileged role) need a second approver; otherwise it completes now.
  *  Either way all of the person's access grants are revoked and logged when it completes. Transfer target must be a known person. */
-export function offboardPerson(id: string, transferTo: string): Promise<{ name: string; pending: boolean; revoked: number; remaining?: OffboardLeft }> {
+export function offboardPerson(id: string, transferTo: string): Promise<{ name: string; pending: boolean; revoked: number; remaining?: OffboardLeft; /** What to do next, from the server. */ warning?: string }> {
   const name = findPerson(id)?.name ?? "";
-  if (API_ON) return post<{ pending: boolean; revoked?: number; id?: string; remaining?: OffboardLeft }>(`/people/${encodeURIComponent(id)}/offboard`, { transferTo })
-    .then((r) => ({ name, pending: r.pending, revoked: r.revoked ?? 0, ...(r.remaining ? { remaining: r.remaining } : {}) }));
+  if (API_ON) return post<{ pending: boolean; revoked?: number; id?: string; remaining?: OffboardLeft; warning?: string }>(`/people/${encodeURIComponent(id)}/offboard`, { transferTo })
+    .then((r) => ({ name, pending: r.pending, revoked: r.revoked ?? 0, ...(r.remaining ? { remaining: r.remaining } : {}), ...(r.warning ? { warning: r.warning } : {}) }));
   return Promise.resolve().then(() => {
     settle();
     assertRole("offboard people", "admin", "owner");

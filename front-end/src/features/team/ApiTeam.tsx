@@ -212,7 +212,7 @@ function RoleForm({ m, close }: { m: svc.MemberRow; close: () => void }) {
     try {
       const r = await svc.changeRole(m.id, role); close(); bumpData();
       L.toast(r.assisted ? `Request sent to Selvara platform staff: your company has no second admin to approve the change to ${roleName(role)} for ${m.name} (Requests)`
-        : r.pending ? `Request sent: a second admin approves the change to ${roleName(role)} for ${m.name} (Requests)` : `${m.name} is now ${roleName(role)}`);
+        : r.pending ? `Request sent: a second admin approves the change to ${roleName(role)} for ${m.name} (Requests)` : `${m.name} is now ${roleName(role)}${r.warning ? `. ${r.warning}` : ""}`);
     } catch (e) { setErr(why(e, "Could not change the role")); setBusy(false); }
   };
   return (
