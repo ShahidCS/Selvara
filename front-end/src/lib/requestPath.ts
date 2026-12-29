@@ -51,3 +51,9 @@ export const NO_PUBLISH_APPROVER = "Nobody could approve this: it needs an activ
 /** Whoever submitted a policy version, and the policy's owner. */
 export const policyApprovedText = (by: string, id: string, v: { name: string; ver: string }): string => `${by} approved policy ${id} ${v.name.slice(0, 80)} v${v.ver}. It is not in force until it is published.`;
 export const policyPublishedText = (by: string, id: string, v: { name: string; ver: string }): string => `${by} published policy ${id} ${v.name.slice(0, 80)} v${v.ver}.`;
+/** Whoever published an emergency change of a policy, and the policy's owner, when a second person decided it (a rejection with its reason; the
+ *  policy's page and change log say which version is in force). */
+export const emergencyDecidedText = (by: string, p: { id: string; name: string }, x: { id: string; ver: string }, rejected?: string): string =>
+  `${by} ${rejected === undefined ? "approved" : "rejected"} emergency change ${x.id} (v${x.ver}) of policy ${p.id} ${p.name.slice(0, 60)}${rejected === undefined ? "." : `: ${rejected.trim().slice(0, 100).replace(/[.\s]+$/, "")}. Open it to see which version is in force.`}`;
+/** The same people, when nobody decided it by its deadline. */
+export const emergencyLapsedText = (p: { id: string; name: string }, what: string): string => `${what} (policy ${p.id} ${p.name.slice(0, 60)}).`;

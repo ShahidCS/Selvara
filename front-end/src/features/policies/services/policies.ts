@@ -22,7 +22,7 @@ import { isPolicyInForce, policyBaseStatus, policyStatusOf, readPolicyStatus, ty
 import { demoPolicyWindowH } from "@/services/policyWindow";
 import { bumpData } from "@/lib/store";
 import { tellDemo } from "@/lib/demoTell";
-import { policyApprovedText, policyPublishedText } from "@/lib/requestPath";
+import { emergencyDecidedText, emergencyLapsedText, policyApprovedText, policyPublishedText } from "@/lib/requestPath";
 import {
   addBusinessDays, addMonths, eligiblePeople, fmtDay, guard, iAm, isoDay, parseIso, personByName, reasonText, roleReason, samePerson, selfReason,
 } from "@/lib/grcSod";
@@ -132,6 +132,7 @@ export function lapseEmergencies(): void {
     const what = unwind(p, x, "lapsed");
     p.changeLog.push({ at: today(), ver: x.ver, by: "Deadline passed", action: `Emergency exception ${x.id} expired`, reason: what });
     wsLog("policy.exception.expired", `${p.id} v${x.ver} ${x.id}: ${what}`, "Policy", "System");
+    tellDemo([x.by, p.owner], "policies", `/ws/policies/${p.id}`, emergencyLapsedText(p, what), true);
   }
 }
 
@@ -530,6 +531,7 @@ export async function decideException(id: string, exId: string, decision: "appro
     const what = decision === "reject" ? unwind(p, x, "rejected") : "";
     if (what) log(p, x.ver, "Emergency change taken out of force", what);
     wsLog("policy.exception." + (decision === "approve" ? "approved" : "rejected"), `${p.id} v${x.ver} ${x.id} by ${me}${what ? `; ${what}` : ""}`, "Policy");
+    tellDemo([x.by, p.owner], "policies", `/ws/policies/${p.id}`, emergencyDecidedText(me, p, x, decision === "reject" ? String(reason) : undefined));
     return x;
   }, () => send<any>("POST", `/policies/${enc(id)}/exceptions/${enc(exId)}`, { decision, reason, ...(hash ? { hash } : {}) }));
 }

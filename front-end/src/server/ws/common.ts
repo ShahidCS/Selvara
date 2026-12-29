@@ -212,9 +212,10 @@ export async function tellAbout(t: WsTx, userId: string | null | undefined, a: P
 /** Where a role reads about a record: `path` when it opens the module, else My Work; undefined for a role that opens neither (an External
  *  Auditor, a vendor contact, a viewer), who is told nothing about it. */
 export const recordPath = (role: string | undefined, mod: string, path: string): string | undefined => (role && modAllowed(role, mod) ? path : role && modAllowed(role, "work") ? "/ws/work" : undefined);
-/** Tells people about a record, each once, with the page they read it on (recordPath): active members only, and never the person acting. */
-export async function tellAboutRecord(t: WsTx, ids: Iterable<string | null | undefined>, mod: string, path: string, text: string): Promise<void> {
-  const who = [...new Set([...ids].filter((x): x is string => !!x && x !== t.actor.id))]; if (!who.length) return;
+/** Tells people about a record, each once, with the page they read it on (recordPath): active members only, and never the person acting (`ranOut`:
+ *  nobody acted, the time ran out). */
+export async function tellAboutRecord(t: WsTx, ids: Iterable<string | null | undefined>, mod: string, path: string, text: string, ranOut = false): Promise<void> {
+  const who = [...new Set([...ids].filter((x): x is string => !!x && (ranOut || x !== t.actor.id)))]; if (!who.length) return;
   for (const [id, role] of await t.activeRoles(who)) { const link = recordPath(role, mod, path); if (link) await t.notify(id, text, link); }
 }
 /** Whether the person who asked is told here that nobody decided their request in time. */

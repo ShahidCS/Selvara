@@ -35,7 +35,7 @@
    request is open in the approvals queue; Review due and Overdue are derived from the review date, never stored. */
 import type { ActionItem } from "@/lib/actionable";
 import { returnedPolicyWork, serverPerson } from "@/lib/workItems";
-import { policyApprovedText, policyPublishedText } from "@/lib/requestPath";
+import { emergencyDecidedText, emergencyLapsedText, policyApprovedText, policyPublishedText } from "@/lib/requestPath";
 import {
   POLICY_APPROVE_KIND, POLICY_CYCLES, POLICY_EMERGENCY_DAYS, addBusinessDaysIso, addMonthsIso, endOfLocalDay, isoDayOf, nextMinor,
   policyApproveBlock, policyApproveTitle, policyApproverBlock, policyDecideExceptionBlock, policyEditBlock, policyEffectiveBlock, policyEmergencyBlock, policyPublishBlock, policyPublisherBlock,
@@ -288,7 +288,7 @@ export async function policyOwnerChanged(t: WsTx, p: Policy, to: { id: string; n
   syncTop(p); return true;
 }
 /** Emergency changes past their deadline (the end of the due day) without a decision lapse: the request expires, the change is taken out of
- *  force and the owner is told. Run before anything reads or decides policies (Policies, My Work, acknowledgements, Overview), as approvals are swept. */
+ *  force, and whoever published it and the owner are told. Run before anything reads or decides policies (Policies, My Work, acknowledgements, Overview), as approvals are swept. */
 /** Scheduler job 21 (and every read of the register): review requests and emergency exceptions that ran out, and delegations that ended. */
 export async function sweepPolicies(t: WsTx) { await lapseEmergencies(t); await lapseReviews(t); await sweepApprovals(t, EMG); await sweepDelegations(t); }
 export async function lapseEmergencies(t: WsTx) {
@@ -303,7 +303,7 @@ export async function lapseEmergencies(t: WsTx) {
       const what = unwind(p, x, today, "lapsed");
       p.changeLog.push({ at: today, ver: x.ver, by: "Deadline passed", action: `Emergency exception ${x.id} expired`, reason: what });
       await t.audit("policy.exception.expired", `${p.id} v${x.ver} ${x.id}: ${what}`, "Policy", true);
-      await t.notify(p.ownerId, `${what} (policy ${p.id} ${p.name.slice(0, 80)}).`);
+      await tellAboutRecord(t, [x.byId, p.ownerId], "policies", `/ws/policies/${p.id}`, emergencyLapsedText(p, what), true);
     }
     syncTop(p); await t.update("policy", rec.id, p, rec.version);
   } });
@@ -690,7 +690,7 @@ export function policyRoutes(h: WsHelpers) {
       const what = decision === "reject" ? unwind(p, x, isoDayOf(t.now), "rejected") : "";
       if (what) log(t, p, x.ver, "Emergency change taken out of force", what);
       await save(t, rec); await t.audit(`policy.exception.${decision === "approve" ? "approved" : "rejected"}`, `${p.id} v${x.ver} ${x.id} by ${me.name}${what ? `; ${what}` : ""}`, "Policy", false, { changes: { decidedHash: { from: null, to: hash } } });
-      if (decision === "reject") await t.notify(p.ownerId, `${me.name} rejected the emergency change to policy ${p.id} v${x.ver}. ${what}.`);
+      await tellAboutRecord(t, [x.byId, p.ownerId], "policies", `/ws/policies/${p.id}`, emergencyDecidedText(me.name, p, x, decision === "reject" ? reason : undefined)); // another emergency change waited for this decision
       return ok(x);
     });
   }, { decides: true });
