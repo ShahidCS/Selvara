@@ -47,8 +47,8 @@ describe("given to a person, or back with them", () => {
   });
   it("audit evidence someone was named for, until it was received", async () => {
     const a = body<{ id: string }>(ok(await post(jordan, "audits", { name: "Synthetic ISO 27001 stage 1", fw: "iso27001", auditor: "Example Assurance", scope: "Head office" }))).id;
-    ok(await post(jordan, `audits/${a}/pbc`, { item: "Leaver list for the quarter", ownerId: priya.id })); const t = await has(priya, `pbc:${a}`); expect(t).toMatchObject({ title: "Leaver list for the quarter", path: null, decision: false }); expect(t!.detail).toContain("give it to the person who runs the audit");
-    const pid = t!.id.split(":")[2]; ok(await post(jordan, `audits/${a}/pbc/${pid}/advance`)); expect(await has(priya, "pbc")).toBeDefined(); ok(await post(jordan, `audits/${a}/pbc/${pid}/advance`)); expect(await has(priya, "pbc")).toBeUndefined();
+    ok(await post(jordan, `audits/${a}/pbc`, { item: "Leaver list for the quarter", ownerId: priya.id })); const t = await has(priya, `audit-item:${a}`); expect(t).toMatchObject({ title: "Send to Jordan Avery: Leaver list for the quarter", path: null, decision: false });
+    const pid = t!.id.split(":")[2]; ok(await post(jordan, `audits/${a}/pbc/${pid}/advance`)); expect(await has(priya, "audit-item")).toBeDefined(); ok(await post(jordan, `audits/${a}/pbc/${pid}/advance`)); expect(await has(priya, "audit-item")).toBeUndefined();
   });
   it("a policy sent back and evidence that was rejected, for their owner and collector", async () => {
     const p = body<{ id: string }>(ok(await post(owen, "policies", { name: "Synthetic access policy", body: "Access is given to people who need it, and it is reviewed every quarter by its owner.", cycle: 12, ownerId: owen.id, owner: "Owen Hart" }))).id;

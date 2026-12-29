@@ -12,15 +12,17 @@
      ("policy-unapproved"), until one of them decided what happens to it: again when the normal approval they started went back to draft or
      no longer has that text. The policy's owner has the draft of that approval until they submit it ("policy-submit").
      What else was given to the person or waits for their decision (lib/workItems.ts): vendor requests, AI governance steps, questionnaires,
-     commitments and library answers to check, audit evidence they own, their policy that was sent back and their evidence that was rejected.
+     commitments and library answers to check, their policy that was sent back and their evidence that was rejected.
      BP-025: a vendor whose reassessment is overdue is one for the company admins and for whoever requested it ("vendor-review").
      For a company admin, each request to join the company is one ("join-request"), until one of them decided it.
+     A Pass that waits for sign-off is a decision for everyone who may sign it off ("test-signoff"; production only: the demonstration has no
+     sign-off). An open item of an audit's request list is a task for the person it is asked from, until it is received ("audit-item").
    - Policies to acknowledge: a separate count.
    - Badge: open tasks + policies to acknowledge.
    My tasks lists every open task, sorted by due date, overdue first (then those with no date). */
 
 export type ActionKind = "issue" | "action" | "risk-review" | "risk-followup" | "risk-due" | "approval" | "access-request" | "policy-approve" | "policy-publish" | "policy-unapproved" | "policy-submit" | "policy-review" | "evidence-request" | "evidence-review" | "ai-signal" | "vendor-review"
-  | "vendor-request" | "ai-review" | "questionnaire" | "commitment" | "answer" | "audit-evidence" | "evidence-update" | "join-request";
+  | "vendor-request" | "ai-review" | "questionnaire" | "commitment" | "answer" | "evidence-update" | "join-request" | "test-signoff" | "audit-item";
 export interface ActionItem {
   id: string; kind: ActionKind; title: string; detail: string;
   /** the page that opens it (null: the person's role does not open that module) */ path: string | null;
@@ -62,7 +64,7 @@ export interface Actionable { tasks: ActionItem[]; acks: AckItem[]; counts: Acti
 export const KIND_LABEL: Record<ActionKind, string> = {
   issue: "Issue", action: "Treatment action", "risk-review": "Risk review", "risk-followup": "Risk", "risk-due": "Risk review", approval: "Approval", "access-request": "Access request", "join-request": "Request to join",
   "policy-approve": "Policy approval", "policy-publish": "Policy to publish", "policy-unapproved": "Policy decision", "policy-submit": "Policy to submit", "policy-review": "Policy review", "evidence-request": "Evidence request", "evidence-review": "Evidence review", "ai-signal": "AI signals", "vendor-review": "Vendor review",
-  "vendor-request": "Vendor request", "ai-review": "AI governance", questionnaire: "Questionnaire", commitment: "Commitment", answer: "Library answers", "audit-evidence": "Audit evidence", "evidence-update": "Evidence",
+  "vendor-request": "Vendor request", "ai-review": "AI governance", questionnaire: "Questionnaire", commitment: "Commitment", answer: "Library answers", "evidence-update": "Evidence", "test-signoff": "Test sign-off", "audit-item": "Audit request",
 };
 const addDays = (day: string, n: number) => new Date(Date.parse(day + "T00:00:00Z") + n * 86_400_000).toISOString().slice(0, 10);
 export const isOverdue = (t: { due: string | null }, today: string) => !!t.due && t.due < today;

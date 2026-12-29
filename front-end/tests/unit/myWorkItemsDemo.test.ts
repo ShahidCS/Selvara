@@ -38,7 +38,7 @@ describe("the demonstration's My Work", () => {
     expect(has("owner", "answers")).toMatchObject({ title: "Verify 1 library answer" }); expect(has("admin", "answers")).toBeUndefined(); ANSWER_LIB.pop(); ANSWER_LIB.forEach((x, k) => { x.verified = had[k]; });
   });
   it("audit evidence, a policy sent back and rejected evidence for whoever they belong to", () => {
-    expect(has("owner", "pbc:")).toMatchObject({ kind: "audit-evidence", decision: false }); expect(has("employee", "pbc:")).toBeUndefined();
+    expect(has("owner", "audit-item:")).toMatchObject({ kind: "audit-item", decision: false }); expect(has("employee", "audit-item:")).toBeUndefined();
     const p: any = DATA.policies.find((x: any) => x.owner === "O. Hart" || x.owner === "Owen Hart"); p.versions = [{ ver: "1.1", name: p.name, status: "Draft", body: "x", editors: [], author: p.owner }]; p.changeLog = [{ ver: "1.1", action: "Submitted for review" }, { ver: "1.1", action: "Changes requested", reason: "Say who reviews it" }];
     expect(has("owner", `policy-submit:${p.id}`)).toMatchObject({ detail: "Changes requested: Say who reviews it" }); p.changeLog.push({ ver: "1.1", action: "Submitted for review" }); expect(has("owner", "policy-submit")).toBeUndefined();
     const e: any = DATA.evidence.find((x: any) => x.id === "EV-205"); e.review = { status: "Rejected", by: "Jordan Avery", note: "It does not show the period" }; expect(has("owner", "evidence-again:EV-205")).toBeDefined(); expect(has("admin", "evidence-again")).toBeUndefined();

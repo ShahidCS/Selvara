@@ -9,9 +9,9 @@
 import { NO_EXCEPTION_DECIDER, requestDecidedText } from "@/lib/requestPath";
 import {
   endOfLocalDay, CONTROL_STATUSES, EXCEPTION_TTL_H, FW_KINDS, FW_MAX_LINES, TEST_RESULTS, attestBlock, decideExceptionBlock, exceptionInputBlock, exceptionStateOf, fwAddBlock,
-  fwAdminBlock, fwIdFor, fwNaBlock, independentEvidence, INTEGRATION_DEACTIVATE_BLOCK, INTEGRATION_RESULT_BLOCK, isIntegrationTest, isoDayOf, isTestFrequency, manageControlsBlock, nextDueOf, passEvidenceBlock, sampleBlock, TEST_ARCHIVED_BLOCK, TEST_EVIDENCE_BLOCK, TEST_SIGNOFF_SELF, evidenceExpired, requestExceptionBlock, runTestsBlock, setStatusBlock, statusFromTests, textBlock,
+  fwAdminBlock, fwIdFor, fwNaBlock, independentEvidence, INTEGRATION_DEACTIVATE_BLOCK, INTEGRATION_RESULT_BLOCK, isIntegrationTest, isoDayOf, isTestFrequency, manageControlsBlock, nextDueOf, passEvidenceBlock, sampleBlock, TEST_ARCHIVED_BLOCK, TEST_EVIDENCE_BLOCK, testSignedOffText, testSignoffAskText, testSignoffBlock, evidenceExpired, requestExceptionBlock, runTestsBlock, setStatusBlock, statusFromTests, textBlock,
   controlTitleBlock,
-  CONTROL_ARCHIVE_REASON, CONTROL_DELETE_REASON, CONTROL_RESTORE, CONTROL_RESTORE_REASON, CONTROL_RESTORE_TTL_H, archiveControlBlock, archivedControlBlock, controlOwnerGainedText, controlOwnerLostText, controlUseText, controlsFailedAdminText, controlsFailedText, controlsUnbackedAdminText, controlsUnbackedText, controlRestoredText, LAST_CHECK,
+  CONTROL_ARCHIVE_REASON, CONTROL_DELETE_REASON, CONTROL_RESTORE, CONTROL_RESTORE_REASON, CONTROL_RESTORE_TTL_H, archiveControlBlock, archivedControlBlock, controlOwnerGainedText, controlOwnerLostText, controlUseText, controlsFailedAdminText, controlsFailedText, controlsLostAdminText, controlsLostText, controlsUnbackedAdminText, controlsUnbackedText, controlRestoredText, LAST_CHECK,
   deleteControlBlock, frozenBlock, withFile, type ControlArchived, type ControlUse,
   recordTitleBlock,
 } from "@/lib/rulesWs";
@@ -80,9 +80,9 @@ const FOLLOW_ONE_READ = 50;
  *  control are read by containment, or for many controls every test once (refused past the scan's maximum, never cut). `ms`: the active
  *  members, read before the unit of work (connGuard.ts): the admins are told of a failure whose owner is not one of them. The person acting
  *  is not told what they did themselves, except after an integration's sync (`synced`): the provider decided the result, and opening
- *  Integrations is enough to start one. */
-export async function followTests(t: WsTx, ids: string[], ms: readonly Member[], synced = false) {
-  const want = [...new Set(ids)]; let byControl: Map<string, Test[]> | null = null;
+ *  Integrations is enough to start one. Returns the controls that left Pass without failing. */
+export async function followTests(t: WsTx, ids: string[], ms: readonly Member[], synced = false): Promise<Control[]> {
+  const left: Control[] = []; const want = [...new Set(ids)]; let byControl: Map<string, Test[]> | null = null;
   if (want.length > FOLLOW_ONE_READ) {
     const m = new Map<string, Test[]>(want.map((id) => [id, []]));
     await t.scan<Test>("test", {}, (b) => { for (const x of b) for (const id of Array.isArray(x.data.controls) ? new Set(x.data.controls) : []) m.get(id)?.push(x.data); });
@@ -96,11 +96,13 @@ export async function followTests(t: WsTx, ids: string[], ms: readonly Member[],
       if (await frozenIn(t, "control", id)) continue; // GAP-025: held as frozen; the tests move it when the engagement completes (controlsReleased)
       const from = c.data.status; c.data.status = next; await t.update("control", id, c.data, c.version);
       await t.audit("control.status.followed-tests", `${id}: ${from} → ${next} (automated tests)`, "Control", false, next === "Fail" ? { hook: { event: "control.failed", records: [id] } } : undefined);
+      if (from === "Pass" && next !== "Fail") left.push(c.data);
       if (next === "Fail" && c.data.ownerId && (synced || c.data.ownerId !== t.actor.id)) failed.set(c.data.ownerId, [...(failed.get(c.data.ownerId) ?? []), c.data]);
     }
   }
   // one notice an owner for everything that failed in this sync or result; a control that already failed is not told again
   for (const [owner, list] of failed) await tellOwner(t, ms, owner, list, controlsFailedText(list), controlsFailedAdminText(list, list[0].owner), synced);
+  return left;
 }
 /** One notice to the owner of these controls. BP-028: a suspended owner reads nothing here, so the admins are told; the one acting too when
  *  there is no other. */
@@ -135,9 +137,10 @@ export async function controlsUsed(t: WsTx, ids: readonly string[]) {
  *  deleted. Every manual test Pass that names it needs data and its controls follow; a control without tests that was set to Pass by hand
  *  keeps it only while other accepted, unexpired evidence from someone other than its owner supports it. Called after the item is stored.
  *  `controls`: the links before and after the change (default: the item's own). `counted`: false when the item was not accepted, so no
- *  hand-set Pass rested on it (a test that still names it is corrected all the same). */
-export async function evidenceStopped(t: WsTx, e: Evidence, ms: readonly Member[], x: { why: string; action?: string; controls?: readonly string[]; counted?: boolean }) {
-  const follow = new Set<string>();
+ *  hand-set Pass rested on it (a test that still names it is corrected all the same). The owners of the controls that left Pass are told, in
+ *  one notice each (never the person acting); `into`: they are added there instead, for a caller that tells them once for several items. */
+export async function evidenceStopped(t: WsTx, e: Evidence, ms: readonly Member[], x: { why: string; action?: string; controls?: readonly string[]; counted?: boolean; into?: Lost[] }) {
+  const follow = new Set<string>(); const fell: Lost[] = x.into ?? []; const reason = `evidence ${e.id} ${x.why}`;
   for (const cid of new Set(x.controls ?? e.controls ?? [])) {
     const tests = await testsOf(t, cid);
     for (const y of tests) {
@@ -148,9 +151,24 @@ export async function evidenceStopped(t: WsTx, e: Evidence, ms: readonly Member[
       await t.audit(x.action ?? "test.result.reset", `${y.id} ${y.name}: Pass → Needs data, evidence ${e.id} ${x.why}`, "Control", true);
       for (const k of y.controls) follow.add(k);
     }
-    if (!tests.length && x.counted !== false) await backingLost(t, cid, `evidence ${e.id} ${x.why}`); // a control with tests follows them
+    const c = !tests.length && x.counted !== false ? await backingLost(t, cid, reason) : null; if (c) fell.push({ ...c, why: reason }); // a control with tests follows them
   }
-  if (follow.size) await followTests(t, [...follow], ms);
+  if (follow.size) for (const c of await followTests(t, [...follow], ms)) fell.push({ ...c, why: `${reason}, so its test needs a new result` });
+  if (!x.into) await tellLost(t, ms, fell);
+}
+/** A control that left Pass because evidence stopped counting, and why. */
+export type Lost = Control & { why: string };
+/** One notice to each owner for the controls of theirs that left Pass (the admins when the owner is not an active member). */
+export async function tellLost(t: WsTx, ms: readonly Member[], fell: readonly Lost[]) {
+  for (const owner of new Set(fell.map((c) => c.ownerId))) {
+    const list = fell.filter((c) => c.ownerId === owner);
+    if (owner && owner !== t.actor.id) await tellOwner(t, ms, owner, list, controlsLostText(list), controlsLostAdminText(list, list[0].owner));
+  }
+}
+/** The active members who may sign off the Pass waiting on this test (testSignoffBlock), read against the controls' owners as they are now. */
+export async function signersOf(t: WsTx, x: Test, ms: readonly Member[]): Promise<Member[]> {
+  const owners = (await t.getMany<Control>("control", x.controls)).map((c) => ({ id: c.id, ownerId: c.data.ownerId }));
+  return ms.filter((m) => testSignoffBlock(m.role, m.id === x.pending?.byId, owners.filter((o) => o.ownerId === m.id).map((o) => o.id)) === null);
 }
 /** A control without tests lost evidence, or its last test: its Pass falls to Needs evidence unless other independent evidence supports it.
  *  Returns the control when it fell. */
@@ -170,7 +188,7 @@ async function backingLost(t: WsTx, cid: string, why: string): Promise<Control |
 }
 /** BP-004, BP-007: an engagement completed, so the controls it held frozen take the status their tests and evidence give them now. */
 export async function controlsReleased(t: WsTx, ids: readonly string[], ms: readonly Member[]) {
-  await followTests(t, [...ids], ms);
+  await tellLost(t, ms, (await followTests(t, [...ids], ms)).map((c) => ({ ...c, why: "the engagement that held it frozen completed, and its test needs a new result" })));
   for (const id of ids) {
     const c = await t.get<Control>("control", id); const why = c?.data.backingLost; if (!c || !why) continue;
     delete c.data.backingLost; await t.update("control", id, c.data, c.version);
@@ -629,9 +647,9 @@ export function assuranceRoutes(h: WsHelpers) {
   });
   const testAction = wsRoute(h, "controls", async (d, r, c) => {
     const id = str(r.path[2], 40); const action = r.path[3];
-    // phase 4c: the governance settings and the active members (the admins are told of a Pass to sign off), read before the unit of work (connGuard.ts)
+    // phase 4c: the governance settings and the active members (those who may sign a Pass off are told of it), read before the unit of work (connGuard.ts)
     const g = action === "result" || action === "signoff" ? await governanceIn(d, c.actor) : null;
-    const members = await membersOf(d, c.actor); const admins = members.filter((m) => m.role === "admin");
+    const members = await membersOf(d, c.actor);
     return tx(d, c, async (t) => {
       const rec = (await t.get<Test>("test", id)) ?? missing("Test");
       if (!testInScope(await auditorScope(t), rec.data)) missing("Test");
@@ -675,7 +693,7 @@ export function assuranceRoutes(h: WsHelpers) {
           rec.data.pending = { note, evidenceId: evidenceId || undefined, ...counts, by: c.actor.name, byId: c.actor.id, at: isoUtc(t.now) };
           await t.update("test", id, rec.data, rec.version);
           await t.audit("test.result.submitted", `${id} ${rec.data.name}: Pass by ${c.actor.name}, awaiting sign-off: ${note}${sampleText({ ...counts, evidenceId })}`);
-          for (const a of admins) if (a.id !== c.actor.id) await t.notify(a.id, `${c.actor.name} recorded a Pass on test ${id} ${rec.data.name.slice(0, 80)}; it needs someone else's sign-off.`, `/ws/controls/test/${encodeURIComponent(id)}`);
+          for (const m of await signersOf(t, rec.data, members)) await t.notify(m.id, testSignoffAskText(c.actor.name, id, rec.data.name), `/ws/controls/test/${encodeURIComponent(id)}`);
           return ok({ pending: true });
         }
         await applyResult(t, rec, { result, note, evidenceId: evidenceId || undefined, ...counts, by: me });
@@ -688,9 +706,7 @@ export function assuranceRoutes(h: WsHelpers) {
         const p = rec.data.pending; if (!p) throw new WsConflict("No Pass on this test is waiting for sign-off.");
         const decision = str(r.body.decision, 10); if (decision !== "confirm" && decision !== "return") invalid("Choose confirm or return.");
         const note = txt(r.body.note, 500); const bad = textBlock(note, 10, "A sign-off note"); if (bad) invalid(bad);
-        if (p.byId === c.actor.id) refuse(TEST_SIGNOFF_SELF);
-        const owned = await ownedBy();
-        if (owned.length) refuse(`Segregation of duties: you own ${owned.join(", ")}, which this test covers, so someone else signs its result off.`);
+        refuse(testSignoffBlock(c.actor.role, p.byId === c.actor.id, await ownedBy()));
         if (decision === "return") {
           delete rec.data.pending; await t.update("test", id, rec.data, rec.version);
           await t.audit("test.result.returned", `${id} ${rec.data.name}: Pass by ${p.by} returned by ${c.actor.name}: ${note}`);
@@ -701,6 +717,7 @@ export function assuranceRoutes(h: WsHelpers) {
         if (settingOf<string>(g, "controls.testEvidence") === "required" && !p.evidenceId) refuse(TEST_EVIDENCE_BLOCK);
         await applyResult(t, rec, { result: "Pass", note: p.note, evidenceId: p.evidenceId, population: p.population, sample: p.sample, by: { name: p.by, id: p.byId }, signedOff: { name: c.actor.name, id: c.actor.id, at: isoUtc(t.now) } });
         await t.audit("test.result.signed_off", `${id} ${rec.data.name}: Pass by ${p.by} signed off by ${c.actor.name}: ${note}${sampleText(p)}`);
+        await t.notify(p.byId, testSignedOffText(c.actor.name, id, rec.data.name), `/ws/controls/test/${encodeURIComponent(id)}`);
         await followTests(t, rec.data.controls, members); return ok(true);
       }
       if (action === "frequency") { // phase 4c (review item 2): how often the test is due; the scheduler (job 1) announces it

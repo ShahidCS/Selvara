@@ -1,5 +1,5 @@
 /* More of what waits for a person in My Work (docs/guides/workflows/work.md): vendor requests, AI governance steps, questionnaires given to
-   them, contract commitments and library answers to check, audit evidence they own, and their own work that came back. One definition for the
+   them, contract commitments and library answers to check, and their own work that came back. One definition for the
    server (server/ws/insight.ts) and the demonstration (lib/approvalsWaiting.ts). Each item follows the rule that decides the action, so
    nobody is shown a decision they would be refused. A display aid only: the action checks its rule again. */
 import type { ActionItem } from "./actionable";
@@ -45,9 +45,6 @@ export const commitmentWork = (p: WorkPerson, c: any): ActionItem[] => (!p.can("
 /** Library answers to verify: one task for all of them, however many there are. */
 export const answerToVerify = (p: WorkPerson, x: any): boolean => p.can("questionnaires") && !x.verified && !answerVerifyBlock(p.role, p.is(x, "author") || p.among(x, "editor") || p.is(x, "editedBy"));
 export const answersWork = (n: number): ActionItem[] => (n ? [item({ id: "answers", kind: "answer", title: `Verify ${n} library ${n === 1 ? "answer" : "answers"}`, detail: "Written or changed by a colleague", path: "/ws/questionnaires", sev: "Low" })] : []);
-/** Audit evidence a person was named for, until it was received. The page opens for a role that opens Audits; else the line says what is asked. */
-export const auditEvidenceWork = (p: WorkPerson, a: any): ActionItem[] => (a.stage === "Complete" ? [] : ((a.pbc ?? []) as any[]).filter((x) => x.status !== "Received" && p.is(x, "owner")).map((x) =>
-  item({ id: `pbc:${a.id}:${x.id}`, kind: "audit-evidence", title: String(x.item), detail: `Audit evidence for ${a.name}${p.can("audits") ? "" : "; give it to the person who runs the audit"}`, path: p.can("audits") ? `/ws/audits/${encodeURIComponent(a.id)}` : null, decision: false })));
 
 const BACK = ["Rejected", "Changes requested"];
 /** A policy version that came back from its approver, for its owner, until it is submitted again. */

@@ -179,8 +179,8 @@
       "channel": "in-app"
     },
     {
-      "trigger": "Control set to Fail manually, or a manual test result recorded as Fail",
-      "recipients": "the company's webhook subscribers (control.failed)",
+      "trigger": "Control set to Fail manually, a test result recorded as Fail (by a person or a sync), or a control moved to Fail by a check already failing when it was linked",
+      "recipients": "the company's webhook subscribers (control.failed), once for each failure",
       "channel": "webhook (company-configured)"
     },
     {
@@ -201,6 +201,26 @@
     {
       "trigger": "A Pass fell to Needs evidence because its last check went",
       "recipients": "the control's owner (one notice for all their controls; the company admins when the owner is suspended or gone), unless they made the change",
+      "channel": "in-app"
+    },
+    {
+      "trigger": "A control leaves Pass because accepted evidence stopped counting (it expired, was changed or was deleted)",
+      "recipients": "the control's owner, in one notice that names every control of theirs that left Pass together (the company admins when the owner is not an active member), unless they made the change. The evidence's collector and reviewer are told of the expiry as well",
+      "channel": "in-app"
+    },
+    {
+      "trigger": "A test Pass is recorded that needs sign-off",
+      "recipients": "everyone who may sign it off: active Company Admins, Process Owners and Risk Analysts who did not record it and own no control it covers; it is also a decision in their My Work",
+      "channel": "in-app"
+    },
+    {
+      "trigger": "A Pass waits for sign-off (on the test's due and overdue days, and once a week)",
+      "recipients": "the same people, in one notice for all that wait for them; the company admins when nobody who may sign it off is active. It never lapses",
+      "channel": "in-app, scheduler job 1"
+    },
+    {
+      "trigger": "A waiting Pass is confirmed or returned",
+      "recipients": "the person who recorded it",
       "channel": "in-app"
     }
   ],
@@ -259,6 +279,11 @@
       "event": "control.archived / control.restore.requested / control.restored / control.deleted (+ approval.control.restore.*)",
       "when": "Archive, restore and delete (BP-015)",
       "fields": "actor, time, target with the control id, reason, what was linked when it was archived, requester and approver, IP <IP>"
+    },
+    {
+      "event": "test.signoff.reminded",
+      "when": "a Pass still waits for sign-off (once a week)",
+      "fields": "System, the test, when the Pass was recorded and by whom"
     }
   ],
   "edgeCases": [

@@ -97,6 +97,16 @@
       "trigger": "A request the person made is decided, or ran out",
       "recipients": "the person who asked, once, in the module that holds the request",
       "channel": "in-app"
+    },
+    {
+      "trigger": "A test Pass waits for sign-off",
+      "recipients": "listed as a decision for everyone who may sign it off",
+      "channel": "My Work task"
+    },
+    {
+      "trigger": "An open item of an engagement's request list (PBC) names the person",
+      "recipients": "listed as a task until it is received",
+      "channel": "My Work task"
     }
   ],
   "auditEvents": [

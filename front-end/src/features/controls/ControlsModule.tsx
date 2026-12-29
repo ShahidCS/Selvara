@@ -115,7 +115,7 @@ function ControlsList() {
     { key: "supports", header: "Supports", value: (t) => t.controls.join(" "), render: (t) => <>{t.controls.map((c: string, i: number) => <span key={c}>{i ? " " : ""}<span className="tag num">{c}</span></span>)}</> },
     { key: "cadence", header: "Cadence", value: (t) => t.cadence, render: (t) => t.cadence },
     { key: "last", header: "Result recorded", value: (t) => t.last, render: (t) => <span style={{ color: "var(--muted)" }}><RelTime at={t.last} /></span> },
-    { key: "result", header: "Result", value: (t) => t.result, render: (t) => testChip(t.result) },
+    { key: "result", header: "Result", value: (t) => t.result, render: (t) => <span style={{ display: "inline-flex", flexWrap: "wrap", gap: 6 }}>{testChip(t.result)}{t.pending ? <Chip cls="warn" icon="clock">Awaiting sign-off</Chip> : null}</span> },
   ];
 
   if (view === "tests") {
@@ -126,7 +126,7 @@ function ControlsList() {
           <div className="c-head">{seg}</div>
           <div className="c-body flush scroll" data-tour="controls-tests" style={{ padding: 0 }} id="testsBody">
             <DataTable<Test> id="tests" label="Tests" rows={tests} rowKey={(t) => t.id} columns={testCols} searchText={(t) => `${t.id} ${t.name} ${t.source} ${t.controls.join(" ")}`}
-              tabs={testTabs.map((x) => ({ key: x, label: x, match: (t: Test) => testLabel(t.result) === x }))}
+              tabs={[...testTabs.map((x) => ({ key: x, label: x, match: (t: Test) => testLabel(t.result) === x })), ...(tests.some((t: Test) => t.pending) ? [{ key: "signoff", label: "Awaiting sign-off", match: (t: Test) => !!t.pending }] : [])]}
               filters={[{ key: "source", label: "Source", options: Array.from(new Set<string>(tests.map((t: Test) => String(t.source)))), get: (t: Test) => t.source }]}
               onOpen={(t) => go(`/ws/controls/test/${encodeURIComponent(t.id)}`)} export={exportTests} />
           </div>

@@ -50,14 +50,14 @@
      review the auditor keeps the last accepted one (lib/evidenceVersions.ts), and an item shared before this rule that was never accepted
      is not in their scope until it is. */
 import { createHash, randomBytes } from "node:crypto";
-import { ENGAGEMENT_TEST_RESULTS, EVIDENCE_VERDICTS, auditPeriodBlock, auditPeriodText, engagementResultBlock, engagementSampleBlock, pickSample, DRAW_FIRST, REDRAW_REASON, SAMPLE_CHANGED, TEST_RESULT_RECORDED, sameProcedure, sampleDrawnBlock, testWorkBlock, type AuditType, AUDITOR_ACTS_ONLY, AUDIT_REMOVE_LEAD, AUDIT_REMOVE_NOT_ASSIGNED, AUDIT_REMOVE_REASON, LOG_READ_AUDITOR_ONLY, LOG_SHARE, SNAPSHOT_READ, assignAuditorBlock, endOfLocalDay, ADDED_AFTER_FREEZE, archivedControlBlock, changedAfterFreeze, frozenBlock, frozenBy, frozenShareBlock, openAfterFreeze, isoDayOf, leadOnlyBlock, localDayOf, logPeriodBlock, namesOtherEngagement, roleBlock, textBlock, type FrozenItems, type FrozenKind, recordTitleBlock } from "@/lib/rulesWs";
+import { ENGAGEMENT_TEST_RESULTS, auditItemText, EVIDENCE_VERDICTS, auditPeriodBlock, auditPeriodText, engagementResultBlock, engagementSampleBlock, pickSample, DRAW_FIRST, REDRAW_REASON, SAMPLE_CHANGED, TEST_RESULT_RECORDED, sameProcedure, sampleDrawnBlock, testWorkBlock, type AuditType, AUDITOR_ACTS_ONLY, AUDIT_REMOVE_LEAD, AUDIT_REMOVE_NOT_ASSIGNED, AUDIT_REMOVE_REASON, LOG_READ_AUDITOR_ONLY, LOG_SHARE, SNAPSHOT_READ, assignAuditorBlock, endOfLocalDay, ADDED_AFTER_FREEZE, archivedControlBlock, changedAfterFreeze, frozenBlock, frozenBy, frozenShareBlock, openAfterFreeze, isoDayOf, leadOnlyBlock, localDayOf, logPeriodBlock, namesOtherEngagement, roleBlock, textBlock, type FrozenItems, type FrozenKind, recordTitleBlock } from "@/lib/rulesWs";
 import fwShort from "@/data/fwShort.json";
 import { ENGAGEMENT_REPORT, packText } from "@/lib/reportPacks";
 import { engagementReport, reportLines } from "@/lib/engagementReport";
 import { auditorWork, earlierFor, logEntryForAuditor, logShareEndedWith, workText, type Earlier } from "@/lib/engagementWork";
 import type { Deps } from "../types";
 import { LIB_FRAMEWORKS } from "./catalogue";
-import { approvalsView, err, invalid, membersOf, missing, ok, refuse, str, txt, wsRoute, type Member, type WsHelpers } from "./common";
+import { approvalsView, err, invalid, membersOf, modAllowed, missing, ok, refuse, str, txt, wsRoute, type Member, type WsHelpers } from "./common";
 import { ROPA_KINDS } from "@/lib/ropaRegister";
 import { ROPA_KIND, type RopaActivity } from "./ropa";
 import { controlsReleased, controlsUsed } from "./assurance";
@@ -87,7 +87,7 @@ export const SHARE_KINDS = { controls: "control", evidence: "evidence", policies
 export type ShareKind = keyof typeof SHARE_KINDS;
 export const SHARE_MAX = 500;
 type Shared = Record<ShareKind, string[]>;
-interface Pbc { id: string; item: string; owner: string; ownerId?: string; status: "Requested" | "Outstanding" | "Received" }
+interface Pbc { id: string; item: string; owner: string; ownerId?: string; /** who asked, and so who it is sent to (absent on older requests) */ by?: string; byId?: string; status: "Requested" | "Outstanding" | "Received" }
 interface Finding { id: string; title: string; sev: string; status: "Draft" | "Open" | "Rejected" | "Closed"; rec: string; issue: string; draftedBy?: string; draftedById?: string; acceptedBy?: string; acceptedAt?: string; rejectedReason?: string; rejectedBy?: string;
   /** GAP-023: set when its issue is closed (by whom, the day, and how: "issue R-61 closed"); cleared when the issue is reopened. */ closedBy?: string; closedAt?: string; closedHow?: string }
 interface Ir { id: string; item: string; by: string; byId: string; at: string; status: "Open" | "Answered" | "Closed"; response: string; answeredBy?: string; closedBy?: string }
@@ -179,7 +179,7 @@ const forAuditor = (a: Audit, me: string, scope: AuditorScope | null) => {
   const seen = (ids: string[] | undefined) => (ids ?? []).filter((id) => !!scope?.evidence.has(id)); // BP-013: never the id of evidence that waits for its first acceptance
   return { ...rest, ...(a.frozenItems ? { frozenItems: { ...a.frozenItems, evidence: seen(a.frozenItems.evidence) } } : {}), auditorAccess: a.access.status, shared: { ...sh, evidence: seen(sh.evidence) }, myRole: a.access.auditorId === me ? "lead" : "assigned",
     access: { status: a.access.status, auditor: a.access.auditor, from: a.access.from, until: a.access.until, endedAt: a.access.endedAt, endedBy: a.access.endedBy, team: teamOf(a).map((m) => ({ auditor: m.auditor, at: m.at })) },
-    pbc: a.pbc.map(({ ownerId: _o, ...p }) => (void _o, p)), irs: work.irs.map(({ byId: _b, ...r }) => (void _b, r)), findings: work.findings.map(({ draftedById: _d, ...f }) => (void _d, f)),
+    pbc: a.pbc.map(({ ownerId: _o, by: _b, byId: _i, ...p }) => (void _o, void _b, void _i, p)), irs: work.irs.map(({ byId: _b, ...r }) => (void _b, r)), findings: work.findings.map(({ draftedById: _d, ...f }) => (void _d, f)),
     /* phase 4e: the auditors' own records, by name (never member ids) */
     tests: work.tests.map(({ byId: _b, ...x }) => (void _b, x)),
     verdicts: Object.fromEntries(Object.entries(work.verdicts).map(([k, { byId: _b, ...v }]) => (void _b, [k, v]))), /** some of an earlier auditor's work was not handed over */ earlierHeld: work.any };
@@ -532,9 +532,9 @@ export function auditRoutes(h: WsHelpers) {
     const a = rec.data; const item = txt(b.item, 300); if (!item) invalid("Request description is required.");
     const m = b.ownerId ? members.find((x) => x.id === str(b.ownerId, 100)) : null;
     const id = `PBC-${await t.next("audit-pbc", 0)}`;
-    a.pbc.push({ id, item, owner: m?.name ?? (txt(b.owner, 80) || "Unassigned"), ownerId: m?.id, status: "Requested" }); await save(t, rec);
+    a.pbc.push({ id, item, owner: m?.name ?? (txt(b.owner, 80) || "Unassigned"), ownerId: m?.id, by: t.actor.name, byId: t.actor.id, status: "Requested" }); await save(t, rec);
     await t.audit("audit.pbc.added", `${a.id}: ${item}`, "Audit");
-    if (m && m.id !== t.actor.id) await t.notify(m.id, `${t.actor.name} asked you for audit evidence (${a.name}): ${item.slice(0, 120)}`);
+    if (m && m.id !== t.actor.id) await t.notify(m.id, auditItemText(t.actor.name, a.name, item), modAllowed(m.role, "work") ? "/ws/work" : undefined);
     return { id };
   }, { members: true });
   const advancePbc = manage(async (_d, t, rec, _b, p) => {

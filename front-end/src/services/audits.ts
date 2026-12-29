@@ -278,7 +278,7 @@ export function cyclePbc(id: string, pid: string) {
 export function addPbc(id: string, input: { item: string; owner: string; ownerId?: string }) {
   return viaApi(() => {
     const a = need(id); guard(whyCannotManage()); const pid = "PBC-" + (50 + a.pbc.length);
-    a.pbc.push({ id: pid, item: input.item, owner: input.owner || "Unassigned", status: "Requested" });
+    a.pbc.push({ id: pid, item: input.item, owner: input.owner || "Unassigned", by: getActor().name, status: "Requested" });
     return { id: pid };
   }, () => post<{ id: string }>(`/audits/${enc(id)}/pbc`, input));
 }

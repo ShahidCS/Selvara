@@ -19,8 +19,8 @@ export function useActionable(role: string): Actionable {
   useSyncExternalStore(wsMeta.subscribe, () => wsMeta.get().actionable, () => wsMeta.get().actionable);
   return actionableFor(role);
 }
-const CHIP: Partial<Record<ActionItem["kind"], string>> = { "policy-approve": "info", "policy-publish": "info", "policy-unapproved": "warn", "policy-submit": "warn", approval: "info", "join-request": "info", "access-request": "info", "risk-review": "info", "evidence-review": "info", "evidence-request": "warn", "ai-signal": "warn", "vendor-review": "warn" };
-const BUTTON: Partial<Record<ActionItem["kind"], string>> = { "policy-approve": "Open review", "policy-review": "Open review", "evidence-request": "Open request", "evidence-review": "Review" };
+const CHIP: Partial<Record<ActionItem["kind"], string>> = { "policy-approve": "info", "policy-publish": "info", "policy-unapproved": "warn", "policy-submit": "warn", approval: "info", "join-request": "info", "access-request": "info", "risk-review": "info", "evidence-review": "info", "evidence-request": "warn", "ai-signal": "warn", "vendor-review": "warn", "test-signoff": "info", "audit-item": "warn" };
+const BUTTON: Partial<Record<ActionItem["kind"], string>> = { "policy-approve": "Open review", "policy-review": "Open review", "evidence-request": "Open request", "evidence-review": "Review", "test-signoff": "Open test" };
 
 /** Tasks: every open task, sorted by due date with the overdue ones first, then the policies to acknowledge. A button opens the task's
  *  page; nothing is completed from here (A6), except an acknowledgement, recorded under the policy's text (B3), and (GAP-028/GAP-045, in

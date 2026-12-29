@@ -7,7 +7,7 @@
    Vendors module (group 4) with length limits. Overview: every role with the Overview sees the company's posture figures, but only the detail
    of modules it may open. The posture of a module the person cannot open comes as figures only (scores and statuses without titles, owners
    or text), so a person never sees a risk, issue or control they could not open. */
-import { aiWork, answerToVerify, answersWork, auditEvidenceWork, commitmentWork, questionnaireWork, rejectedEvidenceWork, serverPerson, vendorAskedText, vendorRequestWork } from "@/lib/workItems";
+import { aiWork, answerToVerify, answersWork, commitmentWork, questionnaireWork, rejectedEvidenceWork, serverPerson, vendorAskedText, vendorRequestWork } from "@/lib/workItems";
 import type { Where } from "./fields";
 import type { Commitment } from "./commitments";
 import type { Answer, Questionnaire } from "./questionnaires";
@@ -15,7 +15,7 @@ import { decidesByDuty, isDuty } from "@/lib/duties";
 import type { SettingValue } from "@/lib/governance";
 import { approvalBlock } from "@/lib/rules";
 import { VENDOR_TIER_LIST, tierWeight } from "@/lib/vendorPolicy";
-import { FOUR_EYES_DECIDED_IN, accessDecideBlock, evidenceReviewBlock, RISK_APPETITE_SCORE, isoDayOf, issueDueText, localDayOf, riskDecideBlock, riskStatusNow, roleBlock, vendorManageBlock } from "@/lib/rulesWs";
+import { FOUR_EYES_DECIDED_IN, accessDecideBlock, evidenceReviewBlock, RISK_APPETITE_SCORE, auditItemTask, isoDayOf, issueDueText, localDayOf, riskDecideBlock, riskStatusNow, roleBlock, testSignoffBlock, vendorManageBlock } from "@/lib/rulesWs";
 import { requestPath } from "@/lib/requestPath";
 import { riskReviewDue, riskReviewIsDue } from "@/lib/riskReview";
 import { bandOf, curScore } from "./fields";
@@ -23,7 +23,7 @@ import { actionable, joinTask, type AckItem, type ActionItem, type Actionable, t
 import { erStatusNow } from "@/lib/evidenceRequests";
 import type { Deps } from "../types";
 import type { ApprovalRow } from "../directory";
-import { withoutArchived, type Control, type FwCustom, type FwState } from "./assurance";
+import { withoutArchived, type Control, type FwCustom, type FwState, type Test } from "./assurance";
 import { LIB_FRAMEWORKS } from "./catalogue";
 import { appetiteOf } from "@/lib/governance";
 import { BOARD_PACK, BOARD_PACK_ITEMS, boardLeft, boardRows, listedIssues, type BoardPackItems } from "@/lib/reportPacks";
@@ -95,6 +95,19 @@ export async function actionableFor(t: WsTx, me: Actor, team: ApprovalRow[], act
     for (const { data: v } of b) if (v.gate !== "Blocked" && /^\d{4}-\d{2}-\d{2}$/.test(v.nextReview) && v.nextReview < today && (role === "admin" || v.requestedById === me.id))
       tasks.push({ id: `vendor-review:${v.id}`, kind: "vendor-review", title: `Reassess vendor ${v.id} ${v.name}`, detail: `${v.tier} tier, reassessment overdue`, path: `/ws/vendors/${encodeURIComponent(v.id)}`, due: v.nextReview, decision: false, sev: tierWeight(v.tier) >= 3 ? "High" : "Medium" });
   }, { batch: 500 });
+  // a Pass that waits for sign-off, for everyone who may sign it off (testSignoffBlock, the decision's own rule)
+  if (can("controls")) {
+    const held: Test[] = []; await t.scan<Test>("test", {}, (b) => { for (const { data: x } of b) if (x.pending) held.push(x); }, { batch: 500 });
+    const covered = new Map((await t.getMany<Control>("control", [...new Set(held.flatMap((x) => x.controls))])).map((c) => [c.id, c.data]));
+    for (const x of held) {
+      const cs = x.controls.flatMap((id) => covered.get(id) ?? []); if (cs.length && cs.every((c) => c.archived)) continue;
+      if (testSignoffBlock(role, x.pending!.byId === me.id, cs.filter((c) => c.ownerId === me.id).map((c) => c.id))) continue;
+      tasks.push({ id: `test-signoff:${x.id}`, kind: "test-signoff", title: `Sign off test ${x.id} ${x.name}`, detail: `Pass recorded by ${x.pending!.by} on ${x.pending!.at.slice(0, 10)}`, path: `/ws/controls/test/${encodeURIComponent(x.id)}`, due: null, decision: true, sev: "Medium" });
+    }
+  }
+  // open items of an engagement's request list asked from the person, until they are received
+  for (const { data: a } of await t.list<Audit>("audit")) if (a.stage !== "Complete") for (const p of a.pbc ?? []) if (p.ownerId === me.id && p.status !== "Received")
+    tasks.push({ id: `audit-item:${a.id}:${p.id}`, kind: "audit-item", ...auditItemTask(p, a, p.byId === me.id), path: can("audits") ? `/ws/audits/${encodeURIComponent(a.id)}` : null, due: null, decision: false });
   // four-eyes requests the person may decide now (as the named approver's live delegate too), each on its own
   const kinds = [...new Set([...Object.keys(DECIDED_IN), ...fourEyesKinds()])];
   const waiting = await pendingOf(t, kinds); // every open request (paging phase 1c), not only those among the newest 200
@@ -199,7 +212,6 @@ async function moreWork(t: WsTx, me: Actor, can: (mod: string) => boolean): Prom
     let n = 0; await each<Answer>("answer", {}, (a) => { if (answerToVerify(p, a)) n++; return []; }); out.push(...answersWork(n));
   }
   if (can("questionnaires") && me.role !== "vendor") { const sending = await under("q.send", "qid"); await each<Questionnaire>("questionnaire", {}, (q) => questionnaireWork(p, q, /^\d{4}-\d{2}-\d{2}$/.test(q.dueDate) ? q.dueDate : null, sending.has(q.qid))); }
-  await each<Audit>("audit", {}, (a) => auditEvidenceWork(p, a));
   if (can("evidence")) for (const { data: e } of await t.find<Evidence>("evidence", { reviewStatus: "Rejected" })) if (e.byId === me.id) out.push(...rejectedEvidenceWork(p, e, (await requestsOfEvidence(t, e)).some((q) => q.assigneeId === me.id && q.status === "Rejected")));
   return out;
 }

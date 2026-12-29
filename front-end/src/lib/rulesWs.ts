@@ -251,6 +251,19 @@ export const TEST_EVIDENCE_BLOCK = "A Pass names the evidence it rests on: an ac
 /** BP-015: nothing is recorded on a test while every control it covers is archived. */
 export const TEST_ARCHIVED_BLOCK = "Every control this test covers is archived. Restore one first.";
 export const TEST_SIGNOFF_SELF = "Segregation of duties: you recorded this result, so someone else signs it off.";
+/** Why this person may not sign off (or return) a Pass that waits on a test, or null. `isTester`: they recorded it; `owned`: the controls it
+ *  covers that they own. The decision, My Work and the reminders read this one rule. */
+export const testSignoffBlock = (role: string, isTester: boolean, owned: readonly string[]): string | null => runTestsBlock(role) ?? (isTester ? TEST_SIGNOFF_SELF
+  : owned.length ? `Segregation of duties: you own ${owned.join(", ")}, which this test covers, so someone else signs its result off.` : null);
+/** What the people who may sign it off are told when a Pass is recorded, and again while it waits (one notice for all that wait for them). */
+export const testSignoffAskText = (by: string, id: string, name: string): string => `${by} recorded a Pass on test ${id} ${name.slice(0, 80)}; it needs someone else's sign-off. Confirm or return it.`;
+export const testSignoffWaitsText = (list: readonly { id: string; name: string; by: string; on: string; due?: string }[]): string =>
+  list.length === 1 ? `Test ${list[0].id} ${list[0].name.slice(0, 80)}: a Pass recorded on ${list[0].on} by ${list[0].by} waits for sign-off${list[0].due ? `, and the test was due ${list[0].due}` : ""}. Confirm or return it.`
+    : `${list.length} test Passes wait for your sign-off: ${nameList(list.map((x) => x.id))}. Confirm or return each one.`;
+/** What the company admins are told when nobody who may sign those Passes off is an active member. */
+export const testSignoffNobodyText = (list: readonly { id: string }[]): string =>
+  `${list.length === 1 ? `A Pass on test ${list[0].id} waits` : `Passes on ${list.length} tests wait`} for sign-off and nobody can give it: it needs an active Company Admin, Process Owner or Risk Analyst who did not record it and owns no control it covers${list.length === 1 ? "" : ` (${nameList(list.map((x) => x.id))})`}. Resume or invite one.`;
+export const testSignedOffText = (by: string, id: string, name: string): string => `${by} signed off your Pass on test ${id} ${name.slice(0, 80)}. It counts now.`;
 export const requestExceptionBlock = (role: string) => roleBlock(role, "requesting an exception", "admin", "owner");
 export const EXCEPTION_TTL_H = 24 * 14;
 export const EXCEPTION_MAX_DAYS = 366;
@@ -286,6 +299,14 @@ export const UNLINK_CHECK_REASON = "A reason for unlinking the check";
 export const statusFromTests = (results: string[]): string | null =>
   !results.length ? null : results.some((r) => r === "Fail") ? "Fail" : results.every((r) => r === "Pass") ? "Pass" : "Needs evidence";
 
+/* ---------- an audit's request list (owner decision of 2026-12-29: a clear notice and a task, no linked evidence request) ---------- */
+/** What the person an item is asked from is told: what to send and to whom. */
+export const auditItemText = (by: string, audit: string, item: string): string => `${by} asked you for audit evidence (${audit.slice(0, 80)}): ${item.slice(0, 120)}. Send it to ${by}, who records it as received.`;
+/** Their task in My Work until the item is received. `by`: who asked (absent on older items); `mine`: they asked it of themselves. */
+export const auditItemTask = (p: { id: string; item: string; by?: string }, audit: { name: string }, mine: boolean): { title: string; detail: string } => ({
+  title: mine ? `Collect for the audit: ${p.item}` : `Send to ${p.by ?? "a Company Admin or Process Owner"}: ${p.item}`,
+  detail: `${p.id}, ${audit.name}. ${mine ? "Record it as received on the engagement." : "They record it as received."}`,
+});
 /* ---------- BP-014: control owners are told ---------- */
 const nameList = (ids: readonly string[]) => (ids.length <= 5 ? ids.join(", ") : `${ids.slice(0, 5).join(", ")} and ${ids.length - 5} more`);
 /** What an owner is told when controls of theirs move to Fail (one notice for all that failed together). */
@@ -310,6 +331,12 @@ export const controlsUnbackedText = (list: readonly { id: string; title: string 
 /** What the company admins are told instead when that owner is not an active member. */
 export const controlsUnbackedAdminText = (list: readonly { id: string; title: string }[], owner: string, why: string): string =>
   `${list.length === 1 ? `Control ${list[0].id} ${list[0].title.slice(0, 80)} moved from Pass to Needs evidence: ${why}. Its` : `${list.length} controls moved from Pass to Needs evidence: ${nameList(list.map((c) => c.id))}. For each, ${why}. Their`} owner, ${owner}, is not an active member now. Link another check, or have evidence added and accepted by someone other than its owner.`;
+/** What an owner is told when accepted evidence stopped counting and controls of theirs left Pass (one notice for all that fell together). */
+export const controlsLostText = (list: readonly { id: string; title: string; why: string }[]): string =>
+  list.length === 1 ? `Control ${list[0].id} ${list[0].title.slice(0, 80)}, which you own, moved from Pass to Needs evidence: ${list[0].why}. Open it to see what it needs.`
+    : `${list.length} controls you own moved from Pass to Needs evidence, because evidence they rested on no longer counts: ${nameList(list.map((c) => c.id))}. Open each one to see what it needs.`;
+export const controlsLostAdminText = (list: readonly { id: string; title: string; why: string }[], owner: string): string =>
+  `${list.length === 1 ? `Control ${list[0].id} ${list[0].title.slice(0, 80)} moved from Pass to Needs evidence: ${list[0].why}. Its` : `${list.length} controls moved from Pass to Needs evidence, because evidence they rested on no longer counts: ${nameList(list.map((c) => c.id))}. Their`} owner, ${owner}, is not an active member now. Open ${list.length === 1 ? "it" : "each one"} to see what it needs.`;
 /** The refusal of a Critical vendor gate request that nobody could approve. */
 /** The same for a tier change, a certificate waiver and a Critical vendor request, which an assessor may approve. */
 export const VENDOR_ASK_NOBODY = "Nobody could approve this: it needs an active admin or owner other than you who did not request or add this vendor. Resume or invite one first.";

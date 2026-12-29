@@ -590,10 +590,11 @@ Each announcement goes once per date and stage, and each is in the company's aud
 | The evidence a Pass names was accepted by someone other than the tester | Always | Always |
 | Population and sample on a Pass | Optional | Required |
 | A second person signs a Pass off before it moves the controls | Off | All tests (the least a company may set: High-risk controls) |
-| Who may sign off | Admin, Process Owner or Risk Analyst who did not record the result and owns no covered control | Same |
+| Who may sign off | Admin, Process Owner or Risk Analyst who did not record the result and owns no covered control. Each has it as a decision in My Work and is told when it is recorded; the tester is told when it is confirmed or returned | Same |
+| While a Pass waits for sign-off (owner decision 2026-12-29) | It keeps waiting and never lapses. The people who may sign it off are reminded once a week and on the test's due days, in one notice for all that wait for them (the admins when nobody may); the due and overdue entries say that it waits (`test.signoff.reminded`) | Same |
 | A Fail or Needs data | Recorded at once | Recorded at once |
 | Accepted evidence counts until | By the evidence's kind (gap G4): penetration test 12 months, SOC or ISO report 12, access review 3, configuration screenshot 3, other 12, from acceptance; a reviewer may set an earlier day. Evidence with no kind: a Screenshot reads as configuration screenshot, anything else as other | Same (the limit) |
-| When evidence expires | A Pass that named it falls to Needs data; a hand-set Pass with no other unexpired independent evidence falls to Needs evidence (by System, audited) | Same |
+| When evidence expires | A Pass that named it falls to Needs data; a hand-set Pass with no other unexpired independent evidence falls to Needs evidence (by System, audited). Each owner is told once which of their controls left Pass; the admins when the owner is not active | Same |
 | When accepted evidence is edited, gets a new version, gains or loses a file, loses a control link or is deleted (BP-007) | As when it expires, at once | Same |
 | When a manual Pass is more than 14 days past its next-due day (BP-004, owner decision 2026-12-25) | The test needs data and its controls follow; a Fail stays a Fail (by System, audited) | Same |
 | Test frequency | Set by an admin or Process Owner; the owners of covered controls are told 7 days before and on the day; Overdue after 7 days goes to each owner's manager, or to the admins for an owner with no active manager | Same |
