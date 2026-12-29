@@ -59,7 +59,7 @@ import { QUERY_DATASETS, exportViewOf, isQueryDataset, queryAll } from "./query"
 /** An external auditor exports only while an engagement of theirs is live (the lists are limited to its scope). */
 export async function auditorLive(t: WsTx): Promise<boolean> {
   const s = await auditorScope(t); if (!s) return true;
-  return s.frameworks.size + s.controls.size + s.evidence.size + s.policies.size > 0;
+  return s.engagements.size > 0; // whatever it shares: each dataset still holds only the records they may read
 }
 const KINDS = [EXPORT_WIDEN_KIND, EXPORT_STEPUP_RELAX_KIND, EXPORT_UNBLOCK_KIND];
 const adminOnly = (role: string) => (role === "admin" ? null : "Only a company admin can change who may export.");
