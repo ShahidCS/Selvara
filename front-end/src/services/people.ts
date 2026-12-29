@@ -10,7 +10,7 @@ import { ACCESS_REQUESTS } from "@/lib/requests";
 import { riskCancelPending, riskLog, riskResetReview } from "@/lib/risk";
 import { iAm, roleReason } from "@/lib/grcSod";
 import { notifyDemo } from "@/lib/demoNotices";
-import { tellDemo } from "@/lib/demoTell";
+import { tellDemo, tellApproverLeft } from "@/lib/demoTell";
 import { controlsInheritedText } from "@/lib/rulesWs";
 import { ROLE_LABEL } from "@/lib/rules";
 import { clampText } from "@/lib/security";
@@ -185,7 +185,7 @@ export function offboardPreview(id: string): Promise<OffboardLeft> {
 function executeOffboard(p: any, transferTo: string, approvedBy: string): { name: string; revoked: number } {
   const revoked = revokeAllAccess(p, "offboarding");
   const moved = transferOwnership(p, transferTo);
-  endDelegationsOf(p.name, "offboarded"); DATA.people = DATA.people.filter((x) => x.id !== p.id); endRecoveryLinks(RECOVERY_MEMBER, p.name);
+  endDelegationsOf(p.name, "offboarded"); DATA.people = DATA.people.filter((x) => x.id !== p.id); endRecoveryLinks(RECOVERY_MEMBER, p.name); tellApproverLeft(p.name as string);
   wsLog("person.offboarded", `${p.name}, items → ${transferTo}; ${revoked} access grant(s) revoked; ${moved}${approvedBy ? "; approved by " + approvedBy : ""}`, "Access");
   bumpData();
   return { name: p.name as string, revoked };
