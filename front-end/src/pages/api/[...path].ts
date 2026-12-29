@@ -5,6 +5,7 @@ import { UPLOAD_MAX_BYTES } from "@/lib/uploadPolicy";
 import { isQuestionsWrite, QUESTIONS_BODY_MAX } from "@/lib/answerLibrary";
 import { isScimGroupWrite, SCIM_GROUP_JSON_MAX } from "@/server/scimGroups";
 import { scimError } from "@/lib/scim";
+import { COMPANY_HEADER } from "@/lib/companyHeader";
 
 /* The production API (/api/...), contract in docs/security/CONTROLS.md. Off (503) unless the Supabase environment is set.
    Bodies are read here, not by Next.js: JSON up to 16 KB everywhere, and the raw bytes of a file (at most 4 MB) only on
@@ -47,7 +48,9 @@ export default async function api(req: NextApiRequest, res: NextApiResponse) {
     }
   }
   const headers = Object.fromEntries(Object.entries(req.headers).map(([k, v]) => [k, Array.isArray(v) ? v.join(",") : v]));
-  const out = await handle(d, { method: String(req.method), path, body, raw, headers, cookies: parseCookies(req.headers.cookie), ip: clientAddress(req.headers, req.socket.remoteAddress), query: queryOf(req.url) });
+  // the company the page was loaded for (lib/companyHeader.ts): null when the request does not say, so the server can refuse a change without it
+  const company = headers[COMPANY_HEADER.toLowerCase()] ?? null;
+  const out = await handle(d, { method: String(req.method), path, body, raw, headers, company, cookies: parseCookies(req.headers.cookie), ip: clientAddress(req.headers, req.socket.remoteAddress), query: queryOf(req.url) });
   if (out.cookies) res.setHeader("Set-Cookie", out.cookies);
   const file = out.bytes !== undefined; // a file's bytes (core.ts BYTES_ROUTES): its own headers, sent as they are
   for (const [k, v] of Object.entries(out.headers ?? {})) if (RESPONSE_HEADERS.has(k.toLowerCase()) || (file && FILE_RESPONSE_HEADERS.has(k.toLowerCase()))) res.setHeader(k, v);

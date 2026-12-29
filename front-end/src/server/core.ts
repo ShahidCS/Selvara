@@ -38,7 +38,7 @@ import { checkRegistration, verifyAssertion } from "@/lib/webauthn";
 import { randomId, same, seal, sha256Hex, unseal } from "./crypto";
 import { adminRoutes } from "./admin";
 import { notByPassword, ssoNotEnough, stepUpRoutes } from "./stepup";
-import { supportRoutes } from "./support";
+import { SUPPORT_SESSION_ROUTES, supportRoutes } from "./support";
 import { helpRoutes } from "./helpdesk";
 import { workspaceRoutes } from "./ws/routes";
 import { v1Routes } from "./ws/apikeys";
@@ -64,8 +64,9 @@ import { cronTick, jobsReady } from "./scheduler";
 import { companyZone, userZone, zoneOf } from "./ws/timezone";
 import { WsRefused } from "./ws/store";
 import { closingMay, closingOnly, type ClosingAccess } from "./closure";
+import { otherCompany } from "./pageCompany";
 
-export interface Req { method: string; path: string[]; body: Record<string, unknown>; headers: Record<string, string | undefined>; cookies: Record<string, string>; ip: string; /** Paging phase 2: the query string's parameters, each with its values in order (the dataset query route, ws/query.ts, reads them; no other route does). */ query?: Record<string, string[]>; /** Raw bytes, only for the upload routes (RAW_ROUTES). */ raw?: Uint8Array; /** The matched route pattern ("POST ws/exports"), set by handle(). */ route?: string; /** Phase 3c-1c: set only by the export route on the list routes it runs (never from the request): the kinds whose list reached the store's limit are added (server/ws/store.ts WS_LIST_LIMIT). */ capped?: Set<string> }
+export interface Req { method: string; path: string[]; body: Record<string, unknown>; headers: Record<string, string | undefined>; cookies: Record<string, string>; ip: string; /** Paging phase 2: the query string's parameters, each with its values in order (the dataset query route, ws/query.ts, reads them; no other route does). */ query?: Record<string, string[]>; /** The company the page was loaded for, as its header says (lib/companyHeader.ts); null when an HTTP request did not say. The API route sets it on every request; undefined only for calls made inside the server, which have no page. Compared with the session (`otherCompany`), never used to decide access. */ company?: string | null; /** Raw bytes, only for the upload routes (RAW_ROUTES). */ raw?: Uint8Array; /** The matched route pattern ("POST ws/exports"), set by handle(). */ route?: string; /** Phase 3c-1c: set only by the export route on the list routes it runs (never from the request): the kinds whose list reached the store's limit are added (server/ws/store.ts WS_LIST_LIMIT). */ capped?: Set<string> }
 /** headers: response headers a handler may add; the API route passes on only those named in RESPONSE_HEADERS (and, with `bytes`, those in
  *  FILE_RESPONSE_HEADERS). bytes: a file's bytes instead of a JSON body, only from the file routes (BYTES_ROUTES, server/files/serve.ts). */
 export interface Res { status: number; body?: unknown; cookies?: string[]; headers?: Record<string, string>; bytes?: Uint8Array }
@@ -710,10 +711,20 @@ const resetDo: H = async (d, r) => {
 };
 
 /* ---------- signed-in endpoints ---------- */
-/** A signed-in route. GAP-077: in a closing company's export window a session may read (GET), use the export routes and place a
+/** A signed-in route. The page's company must be the session's (ACC-13): checked before anything else runs, for the account, workspace and platform
+ *  routes alike. Left out: /auth/* (signing in, switching company, the session itself) and the two support session routes, which compare the
+ *  company that session is open for (support.ts). Routes that do not use the session cookie (API keys, SCIM, webhooks, the vendor portal, the
+ *  Trust Center, scheduled jobs) never come through here. GAP-077: in a closing company's export window a session may read (GET), use the export routes and place a
  *  legal hold (closure.ts closingMay), nothing else. */
 const signed = (h: (d: Deps, r: Req, c: Ctx) => Promise<Res>): H => async (d, r) => {
   const c = await current(d, r); if (!c) return err(401, "Sign in first.");
+  const other = r.path[0] === "auth" || SUPPORT_SESSION_ROUTES.has(r.route ?? "") ? null : otherCompany(r, c.a.company?.ref ?? null);
+  if (other) {
+    // one line for monitoring when a change was refused (a tab left open also asks for its notices every minute: reads are not logged); a page
+    // from before an update, which names no company, has its own event
+    if (r.method !== "GET") logSecurityEvent({ event: r.company === null ? "session.page.outdated" : "session.company.mismatch", route: r.route, status: 409, ip: r.ip, userId: c.p.id, session: c.s.idHash.slice(0, 16), requestId: r.headers["x-vercel-id"] }, d.now());
+    return other;
+  }
   if (c.a.closing && r.method !== "GET" && !closingMay(r.route ?? "", r.path)) return err(403, closingOnly(c.a.closing.exportUntil));
   return h(d, r, c);
 };

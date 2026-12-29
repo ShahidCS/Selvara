@@ -123,6 +123,37 @@ describe("EDGE-18: the same record edited on two devices", () => {
     // the version is never stored inside the record
     expect(JSON.stringify([...(d.ws as unknown as { rows: Map<string, { data: object }> }).rows.values()].map((r) => r.data))).not.toContain('"_v"');
   });
+  const signedIn = async (email: string, person: string, role: string) => {
+    const { totpAt } = await import("@/lib/totp"); const id = await auth.createUser(email, PW, person); await auth.confirmUser(id);
+    await store.insertProfile({ id, email, person, status: "Active", requestedAt: clock }); dir.addMember(ACME, id, role);
+    const st = await call("POST", "auth/sign-in", { email, password: PW });
+    const v = await call("POST", "auth/sign-in/verify", { ticket: (st.body as { ticket: string }).ticket, code: await totpAt(auth.secretOf(email)!, clock) });
+    return { id, cookie: v.cookies![0].match(new RegExp(`${COOKIE}=([^;]*)`))![1] };
+  };
+  const from = (path: string, body: Record<string, unknown>, cookie: string, ver: number) => call("POST", path, body, undefined, cookie, { "x-record-version": String(ver) });
+  it("an AI system's version is compared too (its id follows a collection name: /ws/ai/systems/:id)", async () => {
+    const { cookie } = await signedIn("jordan@acme.example", "Jordan Avery", "admin");
+    await call("POST", "ws/ai/systems", { name: "Ticket triage", purpose: "Old purpose" }, undefined, cookie);
+    const loaded = async () => ((await call("GET", "ws/data/ai", {}, undefined, cookie)).body as { systems: { id: string; _v: number; name: string; purpose: string; basis: string }[] }).systems[0];
+    const x = await loaded(); expect(x._v).toBeGreaterThan(0);
+    expect((await from(`ws/ai/systems/${x.id}`, { name: "Ticket triage", purpose: "Newer purpose", basis: "Newer basis" }, cookie, x._v)).status).toBe(200);
+    const stale = await from(`ws/ai/systems/${x.id}`, { name: "Ticket triage v2", purpose: "Old purpose", basis: x.basis }, cookie, x._v);
+    expect(stale.status).toBe(409); expect((stale.body as { error: string }).error).toMatch(/changed since you opened it/);
+    expect(await loaded()).toMatchObject({ name: "Ticket triage", purpose: "Newer purpose", basis: "Newer basis" });
+    expect((await from(`ws/ai/systems/${x.id}`, { name: "Ticket triage v2", purpose: "Newer purpose", basis: "Newer basis" }, cookie, (await loaded())._v)).status).toBe(200);
+  });
+  it("an assigned questionnaire and a connection carry their version, and a change from an older copy is refused", async () => {
+    const jordan = await signedIn("jordan@acme.example", "Jordan Avery", "admin"); const vee = await signedIn("vee@vendorco.example", "Vee Park", "vendor");
+    await call("POST", "ws/vendors", { name: "VendorCo", data: false }, undefined, jordan.cookie); expect((await call("POST", "ws/vendors/V-001/questionnaire", { contactId: vee.id }, undefined, jordan.cookie)).status).toBe(200);
+    const mine = async () => ((await call("GET", "ws/data/questionnaires", {}, undefined, vee.cookie)).body as { assigned: { id: string; _v: number; answers: string[] }[] }).assigned[0];
+    const q = await mine(); expect(q._v).toBeGreaterThan(0);
+    expect((await from(`ws/vendor-questionnaires/${q.id}/answers`, { answers: ["Newer answer"] }, vee.cookie, q._v)).status).toBe(200);
+    expect((await from(`ws/vendor-questionnaires/${q.id}/answers`, { answers: ["Older answer"] }, vee.cookie, q._v)).status).toBe(409); expect((await mine()).answers[0]).toBe("Newer answer");
+    expect((await call("POST", "ws/integrations/okta/start", {}, undefined, jordan.cookie)).status).toBe(200);
+    const conn = async () => ((await call("GET", "ws/data/integrations", {}, undefined, jordan.cookie)).body as { connections: { id: string; _v: number; status: string }[] }).connections[0];
+    const c = await conn(); expect(c._v).toBeGreaterThan(0);
+    expect((await from(`ws/integrations/${c.id}/disconnect`, { reason: "Set up by mistake" }, jordan.cookie, c._v + 1)).status).toBe(409); expect((await conn()).status).toBe("Setting up");
+  });
 });
 
 describe("EDGE-19: removed from a company, then asking to join again", () => {

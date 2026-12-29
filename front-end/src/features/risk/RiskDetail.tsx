@@ -2,6 +2,7 @@
  * Authority actions (submit / approve / accept) are gated by riskCanEdit / riskCanApprove exactly as in the source; the services re-check
  * the role, but the real API must enforce it and must also enforce segregation of duties (see docs/guides/checklist/risk.md). */
 import { useState } from "react";
+import { useHeldVersion } from "@/hooks/useRecordField";
 import { ExplainCard } from "@/components/kit/ExplainCard";
 import { explainRisk } from "@/lib/insights";
 import { Chip, Icon, StatusChip, Stepper, Empty, When, RecordStamps, Select, IconAction } from "@/components/ui";
@@ -208,13 +209,18 @@ export default function RiskDetail({ id }: { id: string }) {
   const role = useApp((s) => s.role);
   const openCtrl = useOpenControl();
   const [mapSel, setMapSel] = useState(""); const [revNote, setRevNote] = useState(""); const [closeWhy, setCloseWhy] = useState("");
+  // what is chosen or typed for one risk is not carried to the next one opened
+  const [forId, setForId] = useState(id); if (forId !== id) { setForId(id); setMapSel(""); setRevNote(""); setCloseWhy(""); }
   const r = riskFindR(id);
   /* the score draft belongs to one risk: opening another risk starts clean */
-  const [draft, setDraft] = useState<{ id: string; s: Partial<RiskScores> }>({ id, s: {} });
+  const [draft, setDraft] = useState<{ id: string; s: Partial<RiskScores>; from?: RiskScores; version?: number | null }>({ id, s: {} });
   const saved = r ? riskScoresOf(r) : null;
   const next: RiskScores | null = saved ? { ...saved, ...(draft.id === id ? draft.s : {}) } : null;
   const dirty = !!saved && !!next && RISK_SCORE_FIELDS.some((f) => next[f as keyof RiskScores] !== saved[f as keyof RiskScores]);
   useUnsavedGuard(dirty, L);
+  // a score chosen here that somebody else changed meanwhile: saving is refused as a stale copy (hooks/useRecordField.ts)
+  const behind = !!saved && draft.id === id && !!draft.from && (Object.keys(draft.s) as (keyof RiskScores)[]).some((f) => draft.from![f] !== saved[f] && draft.s[f] !== saved[f]);
+  useHeldVersion(r, behind, draft.version ?? null);
   const closePanel = () => setModState<string | null>(K_SEL, null);
   if (!r) {
     return <section className="card"><div className="c-body" style={{ display: "flex", gap: 12, alignItems: "center", justifyContent: "space-between" }}>
@@ -242,7 +248,7 @@ export default function RiskDetail({ id }: { id: string }) {
     ok(res); bumpData();
   });
   const sv = saved as RiskScores, nx = next as RiskScores;
-  const setScore = (f: string, v: number) => setDraft((d) => ({ id, s: { ...(d.id === id ? d.s : {}), [f]: v } }));
+  const setScore = (f: string, v: number) => setDraft((d) => { const own = d.id === id && d.from ? d : { s: {}, from: sv, version: typeof r._v === "number" ? r._v : null }; return { ...own, id, s: { ...own.s, [f]: v } }; });
   const discard = () => setDraft({ id, s: {} });
   const effect = riskScoreEffect(r, nx);
   const lockNote = isMe(r.lastEditedBy) ? null : "Saving makes you this risk's last editor, so a different person must then approve it, record its acceptance and close it.";

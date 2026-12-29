@@ -6,6 +6,8 @@
 
    The database enforces it whatever this code does: with the platform flag, the company is visible only during a live session on a live grant,
    and restrictive policies refuse every platform write to company data. MemorySupport is the stand-in for the server tests. */
+import { SUPPORT_CHANGED_MSG } from "@/lib/companyHeader";
+import { otherCompany } from "./pageCompany";
 import { scalarText } from "@/server/text";
 import { elevationBlock, supportGrantBlock, SUPPORT_GRANT_MAX_H } from "@/lib/rules";
 import { withoutSuspensionReason } from "@/lib/suspension";
@@ -216,6 +218,8 @@ const s = (v: unknown, max = 300) => scalarText(v).slice(0, max);
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const statusOf = (g: GrantRow, at: number): GrantStatus => (g.revokedAt !== null ? "Revoked" : g.expiresAt <= at ? "Expired" : "Live");
 export const NO_SESSION = "Open a support session first. It needs a live support grant from the company.";
+/** The routes that act on the open support session: their page names the company that session is for, not the platform. */
+export const SUPPORT_SESSION_ROUTES = new Set(["POST admin/support/close", "GET admin/support/view/:what"]);
 const WHATS: SupportWhat[] = ["members", "settings", "audit"];
 
 export function supportRoutes(h: SupportHelpers): Record<string, H> {
@@ -252,12 +256,14 @@ export function supportRoutes(h: SupportHelpers): Record<string, H> {
   });
   const close = staff(async (d, r, c) => {
     const sess = await d.sup.session(c.p.id, d.now());
+    const other = sess && otherCompany(r, sess.company.ref, SUPPORT_CHANGED_MSG); if (other) return other;
     const done = await d.sup.close(c.p.id, "ended by platform staff", r.ip, d.now(), h.entry(d, r, c.p, c.a, "platform.support.ended", sess ? `${sess.company.ref}; ticket ${sess.ticket}` : "ended"));
     return done ? ok() : err(409, "No support session is open.");
   });
   const view = staff(async (d, r, c) => {
     const what = r.path[3] as SupportWhat; if (!WHATS.includes(what)) return err(404, "Not found.");
     const sess = await d.sup.session(c.p.id, d.now()); if (!sess) return err(403, NO_SESSION);
+    const other = otherCompany(r, sess.company.ref, SUPPORT_CHANGED_MSG); if (other) return other; // the page shows the company the session was open for
     const v = await d.sup.view(c.p.id, sess.company.id, what, r.ip, d.now());
     return v ? ok({ company: { ref: sess.company.ref, name: sess.company.name }, ...v }) : err(403, NO_SESSION);
   });

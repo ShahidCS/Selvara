@@ -194,7 +194,7 @@ export function AssignForm({ i, current, close, L }: { i: number; current: strin
         )) : <p className="field help">Loading members…</p>}
         <p className="field help">A Member sees only the questionnaires they wrote, worked on or were given. Admins and owners see them all.</p>
       </fieldset>
-      <LayerFoot><button type="button" className="btn btn-secondary" onClick={close}>Cancel</button><button className="btn btn-primary" disabled={busy}>{busy ? "Saving…" : "Save"}</button></LayerFoot>
+      <LayerFoot><button type="button" className="btn btn-secondary" onClick={close}>Cancel</button><button type="submit" className="btn btn-primary" disabled={busy}>{busy ? "Saving…" : "Save"}</button></LayerFoot>
     </form>
   );
 }

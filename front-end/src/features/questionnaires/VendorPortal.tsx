@@ -1,4 +1,5 @@
 import { useState, useSyncExternalStore } from "react";
+import { useRecordField } from "@/hooks/useRecordField";
 import { Empty, FormMessage, Icon, Page, StatusChip } from "@/components/ui";
 import type { LayerApi } from "@/components/shell/LayerProvider";
 import { wsLog } from "@/lib/audit";
@@ -41,13 +42,13 @@ function VendorPortalLive({ L }: { L: LayerApi }) {
   );
 }
 function AssignedForm({ q, L }: { q: WsVendorQ; L: LayerApi }) {
-  const [ans, setAns] = useState<string[]>(() => q.questions.map((_, i) => q.answers[i] ?? ""));
+  const [ans, setAns, saved] = useRecordField<string[]>(q, q.questions.map((_, i) => q.answers[i] ?? ""));
   const locked = q.status === "Submitted";
   const answered = ans.filter((a) => a.trim()).length;
-  const set = (i: number, v: string) => setAns((p) => p.map((x, j) => (j === i ? v.slice(0, MAXLEN) : x)));
+  const set = (i: number, v: string) => setAns(ans.map((x, j) => (j === i ? v.slice(0, MAXLEN) : x)));
   const [miss, setMiss] = useState<number[] | null>(null);
   const run = async (fn: () => Promise<unknown>, msg: string, submitting = false) => {
-    try { await fn(); setMiss(null); L.toast(msg); }
+    try { await fn(); saved(); setMiss(null); L.toast(msg); }
     catch (e) { if (submitting) { const m = blanks(q.questions, ans); setMiss(m); focusFirst(m); } L.toast(uiMessage(e), false); }
   };
   return (

@@ -588,6 +588,7 @@ table.tbl{width:100%;border-collapse:separate;border-spacing:0;font-size:var(--t
 .modal.on .mbox{transform:none}
 .modal .m-head{padding:14px 12px 6px 20px;display:flex;align-items:center;gap:10px} .modal .m-head h3{font-size:var(--type-title-lg-size);font-weight:600;flex:1 1 auto;min-width:0}
 .modal .m-foot[hidden]{display:none}
+.foot-acts{display:contents} /* LayerFoot: the buttons sit in the footer as its own children do */
 .modal .m-body{padding:10px 20px 6px;overflow:auto}
 .modal .m-foot{padding:14px 20px;display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end} /* wraps: three actions are wider than a phone */
 
@@ -1038,6 +1039,10 @@ aside#sidebar{background:var(--glass-chrome);-webkit-backdrop-filter:var(--glass
 .banner.offline{display:flex;align-items:center;gap:10px;margin:12px 16px 0}
 .banner.offline svg{flex:0 0 auto;width:18px;height:18px}
 .banner.closing-banner{display:flex;align-items:center;flex-wrap:wrap;gap:10px;margin:12px 16px 0} /* GAP-077: a closing company's export window (components/kit/ClosingBanner.tsx) */
+/* ACC-13: the company changed in another tab (components/shell/CompanyChanged.tsx): above every dialog and the command palette, below a toast */
+.banner.company-changed{position:fixed;z-index:110;top:12px;left:50%;transform:translateX(-50%);width:min(720px,calc(100vw - 24px));display:flex;align-items:center;flex-wrap:wrap;gap:10px;box-shadow:var(--shadow-lg)}
+.banner.company-changed>span{flex:1 1 280px}
+.banner.company-changed>svg{flex:0 0 auto;width:18px;height:18px}
 .banner.deleg-banner{display:flex;align-items:center;flex-wrap:wrap;gap:10px;margin:12px 16px 0} /* WS1: an active delegation, given or covered (components/kit/DelegationBanners.tsx) */
 .deleg-banner .deleg-banner-text{flex:1 1 260px;min-width:0}
 .deleg-banner .deleg-banner-acts{display:flex;align-items:center;gap:6px;margin-inline-start:auto}

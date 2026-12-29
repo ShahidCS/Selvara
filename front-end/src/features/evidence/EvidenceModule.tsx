@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useRecordField } from "@/hooks/useRecordField";
 import { DataTable, Icon, KpiStrip, KpiTile, Page, Segmented, type DTColumn, Person, Select } from "@/components/ui";
 import { DATA } from "@/lib/data";
 import { useApp, useData } from "@/lib/store";
@@ -148,12 +149,12 @@ function RequestsView({ seg }: { seg: React.ReactNode }) {
 function OverdueSetting() {
   const L = useLayer(); const zone = useZonePrefs().company;
   const at = useSyncExternalStore(erMeta.subscribe, () => erMeta.get().overdueAt, () => erMeta.get().overdueAt);
-  const [mode, setMode] = useState<"end-of-day" | "time">(at === "end-of-day" ? "end-of-day" : "time");
-  const [time, setTime] = useState<string>(at === "end-of-day" ? "17:00" : at); const [err, setErr] = useState("");
+  const [mode, setMode, modeSaved] = useRecordField<"end-of-day" | "time">(null, at === "end-of-day" ? "end-of-day" : "time");
+  const [time, setTime, timeSaved] = useRecordField<string>(null, at === "end-of-day" ? "17:00" : at); const [err, setErr] = useState("");
   const save = async (v: string) => {
     if (!erOverdueAtOf(v)) { setErr("Enter a time from 00:00 to 23:59."); return; }
     setErr("");
-    try { const r = await setOverdueAt(v); L.toast(r.overdueAt === "end-of-day" ? "Overdue from the end of the due day" : `Overdue from ${r.overdueAt} on the due day`); }
+    try { const r = await setOverdueAt(v); modeSaved(); timeSaved(); L.toast(r.overdueAt === "end-of-day" ? "Overdue from the end of the due day" : `Overdue from ${r.overdueAt} on the due day`); }
     catch (e) { setErr(apiMessage(e, "Could not save the setting.")); }
   };
   const pick = (m: "end-of-day" | "time") => { setMode(m); if (m === "end-of-day") void save("end-of-day"); };

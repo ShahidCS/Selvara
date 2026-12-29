@@ -2,6 +2,7 @@ import { RECORD_TITLE_MAX } from "@/lib/rulesWs";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Empty, FormActions, FormMessage, FormSection, Page, Select } from "@/components/ui";
 import { useLayer } from "@/hooks/useLayer";
+import { useRecordField } from "@/hooks/useRecordField";
 import { useUnsavedGuard } from "@/hooks/useUnsavedGuard";
 import { DATA } from "@/lib/data";
 import { bumpData, useApp, useData } from "@/lib/store";
@@ -79,7 +80,8 @@ export function AiEditPage({ id }: { id: string }) {
   const L = useLayer(); const go = useGo();
   const a = aiFind(id);
   const init = { n: String(a?.name ?? ""), p: String(a?.purpose ?? ""), b: String(a?.basis ?? "") };
-  const [v, setV] = useState(init); const [err, setErr] = useState(""); const [busy, setBusy] = useState(false);
+  const [n, setN] = useRecordField(a, init.n); const [p, setP] = useRecordField(a, init.p); const [b, setB] = useRecordField(a, init.b); const v = { n, p, b };
+  const [err, setErr] = useState(""); const [busy, setBusy] = useState(false);
   const dirty = !busy && (v.n !== init.n || v.p !== init.p || v.b !== init.b);
   const { allowLeave } = useUnsavedGuard(dirty, L);
   const ref = useRef<HTMLInputElement>(null); useEffect(() => { ref.current?.focus(); }, []);
@@ -98,9 +100,9 @@ export function AiEditPage({ id }: { id: string }) {
     <Page title="Edit AI system" sub={a.name} back={back}>
       <div className="scroll rec-scroll"><form className="rec-form" onSubmit={submit} noValidate>
         <FormSection n={1} title="System" note="The service decides who may change it: the system owner, an admin or an owner.">
-          <div className="field"><label htmlFor="aN">Name</label><input ref={ref} className="input" id="aN" maxLength={RECORD_TITLE_MAX} value={v.n} onChange={(e) => setV({ ...v, n: e.target.value })} aria-invalid={!!err} aria-describedby={err ? "aN-err" : undefined} /></div>
-          <div className="field"><label htmlFor="aP">Purpose</label><input className="input" id="aP" maxLength={200} value={v.p} onChange={(e) => setV({ ...v, p: e.target.value })} /></div>
-          <div className="field"><label htmlFor="aB">Governance basis</label><input className="input" id="aB" maxLength={200} value={v.b} onChange={(e) => setV({ ...v, b: e.target.value })} /></div>
+          <div className="field"><label htmlFor="aN">Name</label><input ref={ref} className="input" id="aN" maxLength={RECORD_TITLE_MAX} value={v.n} onChange={(e) => setN(e.target.value)} aria-invalid={!!err} aria-describedby={err ? "aN-err" : undefined} /></div>
+          <div className="field"><label htmlFor="aP">Purpose</label><input className="input" id="aP" maxLength={200} value={v.p} onChange={(e) => setP(e.target.value)} /></div>
+          <div className="field"><label htmlFor="aB">Governance basis</label><input className="input" id="aB" maxLength={200} value={v.b} onChange={(e) => setB(e.target.value)} /></div>
         </FormSection>
         {err ? <FormMessage id="aN-err">{err}</FormMessage> : null}
         <FormActions><button type="button" className="btn btn-secondary" onClick={() => go(rec)}>Cancel</button><button type="submit" className="btn btn-primary" disabled={busy}>Save</button></FormActions>

@@ -1,5 +1,6 @@
 /* Server-only. What every workspace module's routes share: which company roles may open which module (the same table the browser uses,
    data/roles.json), the acting person from the session, turning refusals into answers, and the company's members for owner pickers. */
+import { recordIdIn } from "@/lib/recordPath";
 import { scalarText } from "@/server/text";
 import { fewApproversText, validTimeZone } from "@/lib/rulesWs";
 import { AUDITOR_READ_MODS, NO_COMPLIANCE_LEAD, NO_VENDOR_LEAD, NOT_ELIGIBLE, deciderBase, decidesByDuty, dutiesOf, isProgrammeKind, leadsProgramme } from "@/lib/duties";
@@ -57,9 +58,9 @@ const afterCommit: ((d: Deps, a: Actor) => Promise<void>)[] = [];
  *  the committed entries. */
 export const onCommitted = (fn: (d: Deps, a: Actor) => Promise<void>) => { if (!afterCommit.includes(fn)) afterCommit.push(fn); };
 /** A workspace route: a member of the session's company whose role may open `mod`. Refusals from rules and stale copies become answers. */
-/** EDGE-18: the version the person loaded of the record named in the path (the id after the module), if the screen sent it. */
+/** EDGE-18: the version the person loaded of the record named in the path (lib/recordPath.ts), if the screen sent it. */
 const expectedVersion = (r: Req): Actor["expect"] => {
-  const v = Number(r.headers["x-record-version"]); const id = r.path[2];
+  const v = Number(r.headers["x-record-version"]); const id = recordIdIn(r.path);
   return r.method !== "GET" && id && Number.isSafeInteger(v) && v > 0 ? { id, version: v } : undefined;
 };
 export function wsRoute(h: WsHelpers, mod: string | null, fn: WsHandler, opts: { /** BP-003: decides a programme request, so a Compliance Lead on the Regulated plan reaches it whatever their role opens */ decides?: boolean } = {}): H {

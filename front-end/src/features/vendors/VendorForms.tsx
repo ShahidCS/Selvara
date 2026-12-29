@@ -1,4 +1,5 @@
 import { RECORD_TITLE_MAX } from "@/lib/rulesWs";
+import { useRecordField } from "@/hooks/useRecordField";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Empty, FormActions, FormMessage, FormSection, Page, Select } from "@/components/ui";
 import { useLayer } from "@/hooks/useLayer";
@@ -98,7 +99,7 @@ export function ReassessFormPage({ id }: { id: string }) {
   const L = useLayer(); const go = useGo();
   vInitAll(); const v = vFind(id);
   const score0 = String(v?.score ?? ""); const by0 = getMe().name;
-  const [score, setScore] = useState(score0); const [out, setOut] = useState(REASSESS_OUTCOMES[0]); const [by, setBy] = useState(by0);
+  const [score, setScore] = useRecordField(v, score0); const [out, setOut] = useState(REASSESS_OUTCOMES[0]); const [by, setBy] = useState(by0);
   const [err, setErr] = useState(""); const [busy, setBusy] = useState(false);
   const dirty = !busy && (score !== score0 || out !== REASSESS_OUTCOMES[0] || by !== by0);
   const { allowLeave } = useUnsavedGuard(dirty, L);

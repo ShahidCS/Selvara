@@ -5,7 +5,7 @@
 import { useSyncExternalStore } from "react";
 import { createStore } from "@/lib/store";
 import { API_ON } from "@/lib/rbac";
-import { apiFetch } from "./http";
+import { apiFetch, isCompanyMoved } from "./http";
 
 /** A notice as the server sends it: its text, when, the page of its record (an internal path, or null) and whether it was read. */
 export interface Notice { id: string; at: string; text: string; path: string | null; read: boolean }
@@ -22,7 +22,7 @@ export function refreshNotices(): Promise<void> {
   if (inflight) return inflight;
   inflight = apiFetch<Page>("/me/notices")
     .then((p) => noticeFeed.set({ items: p.notices, unread: p.unread, next: p.next, loaded: true, error: "" }))
-    .catch(() => noticeFeed.set({ error: "Could not load your notifications. Try again in a moment.", loaded: true }))
+    .catch((e: unknown) => isCompanyMoved(e) ? undefined : noticeFeed.set({ error: "Could not load your notifications. Try again in a moment.", loaded: true }))
     .finally(() => { inflight = null; });
   return inflight;
 }

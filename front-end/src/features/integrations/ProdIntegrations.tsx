@@ -3,6 +3,7 @@
    with the values Selvara generated for this company (AWS external id, Okta public key); connecting is tested, then approved by a second
    admin. The server enforces every rule; these screens explain and ask. */
 import { useEffect, useRef, useState } from "react";
+import { useRecordField } from "@/hooks/useRecordField";
 import { CardGrid, Chip, DataTable, Empty, Icon, KpiStrip, KpiTile, Page, type DTColumn, Select, IconAction } from "@/components/ui";
 import { useLayer } from "@/hooks/useLayer";
 import { DATA } from "@/lib/data";
@@ -113,7 +114,7 @@ function ConnectionList() {
 
 function SetupForm({ c }: { c: Conn }) {
   const L = useLayer();
-  const [v, setV] = useState<Record<string, string>>(() => Object.fromEntries(c.fields.map((f: Conn) => [f.key, c.config?.[f.key] ?? ""])));
+  const [v, setV, saved] = useRecordField<Record<string, string>>(c, Object.fromEntries(c.fields.map((f: Conn) => [f.key, c.config?.[f.key] ?? ""])));
   const choices: { id: string; label: string }[] = c.verified?.choices ?? [];
   const [pick, setPick] = useState(() => new URLSearchParams(typeof window === "undefined" ? "" : window.location.search).get("installation") ?? choices[0]?.id ?? "");
   const needsSignIn = !!c.verify || (c.provider !== "aws" && c.provider !== "okta" && !c.verified);
@@ -121,7 +122,7 @@ function SetupForm({ c }: { c: Conn }) {
   const copy = async (text: string) => { try { await navigator.clipboard.writeText(text); L.toast("Copied"); } catch { L.toast("Copy did not work here. Select the text and copy it yourself.", "info"); } };
   const go = async () => {
     setBusy(true); setErr("");
-    try { const r = await svc.connectConnection(c.id, choices.length ? { ...v, installationId: pick } : v); L.toast(`${r.label}: the test passed. A second admin must approve the connection.`); }
+    try { const r = await svc.connectConnection(c.id, choices.length ? { ...v, installationId: pick } : v); saved(); L.toast(`${r.label}: the test passed. A second admin must approve the connection.`); }
     catch (e) { setErr(uiMessage(e)); }
     finally { setBusy(false); }
   };

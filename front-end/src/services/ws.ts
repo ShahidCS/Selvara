@@ -21,9 +21,11 @@ import { SERVER_KINDS } from "@/lib/rulesWs";
 import type { VendorPreset, VendorQuestion } from "@/lib/vendorPolicy";
 import { ROPA_KINDS } from "@/lib/ropaRegister";
 import { appStore, bumpData, createStore } from "@/lib/store";
+import { heldVersion } from "@/lib/recordHold";
+import { recordIdIn } from "@/lib/recordPath";
 import { clearG6, G6, g6Settings } from "@/lib/g6";
 import { clearG7, g7 } from "@/lib/g7";
-import { ApiError, apiFetch, API_BASE, netFetch, UPLOAD_TIMEOUT_MS } from "./http";
+import { ApiError, apiFetch, API_BASE, isCompanyMoved, netFetch, UPLOAD_TIMEOUT_MS } from "./http";
 import { clearNotices, refreshNotices } from "./notices";
 import { erMeta } from "./evidenceRequests";
 import { resetVendorRules, setVendorRulesFromServer } from "./vendorSettings";
@@ -57,7 +59,7 @@ export const g4Meta = createStore<{ contacts: { id: string; name: string }[]; ve
   /** The pending request to show the live control status (F1-02), for admins and owners. */ trustSectionsPending?: string | null; assigned: WsVendorQ[]; trustPublic: WsTrustPublic | null; incidents: any[]; subscribers: number;
   auditors: { id: string; name: string }[]; auditlog: WsAuditLog;
   /** GAP-021: the register's snapshots management may share with an engagement (not sent to an auditor). */ riskSnapshots?: { id: string; at: string; count: number; scope: string; hash: string }[] }>({ contacts: [], vendorQs: [], assigned: [], trustPublic: null, incidents: [], subscribers: 0, auditors: [], auditlog: { firstBad: null, verifiedAt: null, packages: [] }, riskSnapshots: [] });
-export const wsMeta = createStore<{ members: WsMember[]; library: any[]; filesConfigured: boolean; loaded: Record<string, boolean>; error: string; /** WS9: what is waiting for the person (GET ws/data/actionable), the one list behind every count */ actionable: Actionable | null; /** C2: true while the records are being fetched (screens show their skeleton). */ loading?: boolean; /** WS5: the company's upload limit in bytes, as the server last sent it (0: not yet known, 4 MB is shown) */ uploadMax?: number; /** paging phase 1a: offboardings one run did not finish (People, admins and owners) */ offboarding?: OffboardingRun[] }>({ members: [], library: [], filesConfigured: false, loaded: {}, error: "", actionable: null });
+export const wsMeta = createStore<{ members: WsMember[]; library: any[]; filesConfigured: boolean; loaded: Record<string, boolean>; error: string; /** WS9: what is waiting for the person (GET ws/data/actionable), the one list behind every count */ actionable: Actionable | null; /** C2: true while the records are being fetched. */ loading?: boolean; /** The records of this company and role are on screen: a load then only refreshes them, and the page stays (components/shell/AppShell.tsx). */ ready?: boolean; /** WS5: the company's upload limit in bytes, as the server last sent it (0: not yet known, 4 MB is shown) */ uploadMax?: number; /** paging phase 1a: offboardings one run did not finish (People, admins and owners) */ offboarding?: OffboardingRun[] }>({ members: [], library: [], filesConfigured: false, loaded: {}, error: "", actionable: null });
 const fill = (arr: any[], items: any[]) => { arr.length = 0; arr.push(...items); };
 const setDelegations = (list: any[]) => delegations.set({ list: list.map((x) => ({ ...x, fromRoleId: "", toRoleId: "" })) });
 
@@ -181,9 +183,11 @@ function clearAll() {
   fill(ACCESS_REQUESTS, []); fill(ACCESS_REVIEWS, []); setAcks("", {}); setFeedback([]); delegations.set({ list: [] });
   fill(RISK_PARTIES, []); fill(RISK_SNAPSHOTS, []); fill(RISK_ENT, []); fill(RISK_LIVE_AUDITS, []); fill(SCHED_PACKS, []); fill(COMPANY_DOMAINS, []); fill(VENDOR_REQS, []); resetVendorRules();
   approvals.set((s) => ({ list: s.list.filter((a) => !SERVER_KINDS.includes(a.kind)) }));
-  wsMeta.set({ members: [], library: [], loaded: {}, actionable: null });
+  wsMeta.set({ members: [], library: [], loaded: {}, actionable: null, ready: false });
   clearNotices();
 }
+/** The shell opened the workspace (a sign-in, another company or role): the page waits for the records, whatever was on screen before. */
+export function openWorkspace(): Promise<void> { wsMeta.set({ ready: false }); return loadWorkspace(); }
 /** Loads every server module the person's role may open. Safe to call often: concurrent calls share one load. */
 export function loadWorkspace(): Promise<void> {
   if (!API_ON || !API_BASE) return Promise.resolve();
@@ -194,27 +198,34 @@ export function loadWorkspace(): Promise<void> {
     wsMeta.set({ loading: true });
     const role = appStore.get().role; const key = `${appStore.get().company?.ref ?? ""}|${role}`;
     if (key !== loadedFor) { clearAll(); loadedFor = key; }
+    let moved = false;
+    /** ACC-13: the session is in another company now: nothing more is read, and what is on screen stays (the shell says so and offers a reload). */
+    const stop = (e: unknown) => { if (isCompanyMoved(e)) { moved = true; throw e; } };
     try {
-      const members = await apiFetch<WsMember[]>("/ws/members").catch(() => [] as WsMember[]);
+      const members = await apiFetch<WsMember[]>("/ws/members").catch((e: unknown) => { stop(e); return [] as WsMember[]; });
       const loaded: Record<string, boolean> = {}; const failed: string[] = []; let why = "";
       // each module on its own: one that fails (a server error, a missing setting) must not leave every other module empty
       for (const mod of Object.keys(LOADERS)) {
         if (!modAllowed(role, "ws", mod)) continue;
         try { LOADERS[mod](await apiFetch<any>(`/ws/data/${PATHS[mod] ?? mod}`)); loaded[mod] = true; }
-        catch (e) { failed.push(TITLE[mod]?.[0] ?? mod); if (!why && e instanceof ApiError && e.status > 0 && e.status < 500) why = e.message; }
+        catch (e) { stop(e); failed.push(TITLE[mod]?.[0] ?? mod); if (!why && e instanceof ApiError && e.status > 0 && e.status < 500) why = e.message; }
       }
       // WS4: evidence requests (not a module of their own: the request pages are under My Work, an external auditor's under Evidence; the
       // server sends only what the person may see, an auditor the people they may ask by name and reference, and a company admin the
       // external auditors who may be added to a request: follow-up 3)
       if (["admin", "owner", "analyst", "employee", "auditor"].includes(role.replace(/\d+$/, ""))) {
         try { const b = await apiFetch<any>("/ws/data/evidence-requests"); DATA.evidenceRequests = b.requests; erMeta.set({ reminderDays: b.reminderDays, overdueAt: b.overdueAt ?? "end-of-day", assignees: b.assignees ?? [], auditors: b.auditors ?? [] }); loaded.requests = true; }
-        catch (e) { failed.push("Evidence requests"); if (!why && e instanceof ApiError && e.status > 0 && e.status < 500) why = e.message; }
+        catch (e) { stop(e); failed.push("Evidence requests"); if (!why && e instanceof ApiError && e.status > 0 && e.status < 500) why = e.message; }
       }
       refreshFrameworkCounts();
       wsMeta.set({ members, loaded, error: failed.length ? `Could not load ${failed.join(", ")}${why ? ` (${why})` : ""}. Reload the page to try again.` : "" });
     } catch (e) {
-      wsMeta.set({ error: e instanceof ApiError && e.status > 0 && e.status < 500 ? e.message : "Could not load your workspace. Reload the page to try again." });
-    } finally { inflight = null; wsMeta.set({ loading: false }); bumpData(); void refreshNotices(); /* phase 4a: a change may have told someone; the bell follows */ }
+      if (!moved) wsMeta.set({ error: e instanceof ApiError && e.status > 0 && e.status < 500 ? e.message : "Could not load your workspace. Reload the page to try again." });
+    } finally {
+      inflight = null;
+      if (moved) wsMeta.set({ loading: !wsMeta.get().ready }); // a first load that stopped shows no records at all, not an empty company
+      else { wsMeta.set({ loading: false, ready: true }); bumpData(); void refreshNotices(); /* phase 4a: a change may have told someone; the bell follows */ }
+    }
     // the company or role changed while loading: load again for the current one (the first result is replaced)
     if (`${appStore.get().company?.ref ?? ""}|${appStore.get().role}` !== key) await loadWorkspace();
   })();
@@ -233,13 +244,15 @@ async function reloadAfterChange(): Promise<void> {
 export const STEP_UP = "Confirm your password first.";
 export const stepUp = createStore<{ answer: ((ok: boolean) => void) | null }>({ answer: null });
 const askPassword = () => new Promise<boolean>((resolve) => stepUp.set({ answer: (ok) => { stepUp.set({ answer: null }); resolve(ok); } }));
-/** EDGE-18: the version this screen holds of the record named in the path (`/ws/<module>/<id>/...`), when exactly one loaded record has that id;
+/** EDGE-18: the version this screen holds of the record named in the path (lib/recordPath.ts), when exactly one loaded record has that id;
  *  the server refuses the change (409) if the record has changed since. */
 export function recordVersionFor(path: string, data: Record<string, unknown> = DATA as unknown as Record<string, unknown>): number | null {
-  const id = decodeURIComponent(path.split("?")[0].split("/").filter(Boolean)[2] ?? ""); if (!id) return null;
+  const id = decodeURIComponent(recordIdIn(path.split("?")[0].split("/").filter(Boolean))); if (!id) return null; const hold = heldVersion(id); // text typed from an older version still open on the page (lib/recordHold.ts)
   const found = new Set<number>();
   for (const v of Object.values(data)) if (Array.isArray(v)) for (const r of v) if (r && typeof r === "object" && (r as { id?: unknown }).id === id && typeof (r as { _v?: unknown })._v === "number") found.add((r as { _v: number })._v);
-  return found.size === 1 ? [...found][0] : null;
+  if (!found.size) return hold; // a record kept outside DATA (an assigned questionnaire, a connection)
+  if (found.size !== 1) return null;
+  const now = [...found][0]; return Math.min(now, hold ?? now);
 }
 const withVersion = (path: string, init: RequestInit): RequestInit => {
   const v = recordVersionFor(path); if (v === null) return init;
@@ -267,6 +280,6 @@ async function uploadOnce<T>(path: string, file: File): Promise<T> {
   const res = await netFetch(`${API_BASE}${path}${path.includes("?") ? "&" : "?"}name=${encodeURIComponent(file.name)}`, {
     method: "POST", credentials: "include", headers: { "Content-Type": "application/octet-stream", Accept: "application/json", ...(v === null ? {} : { "X-Record-Version": String(v) }) }, body: file,
   }, UPLOAD_TIMEOUT_MS);
-  if (!res.ok) { let m = `${res.status} ${res.statusText}`; try { const j = await res.json(); if (j && typeof j.error === "string") m = j.error; } catch { /* no JSON */ } throw new ApiError(res.status, m); }
+  if (!res.ok) { let m = `${res.status} ${res.statusText}`; let code: string | undefined; try { const j = await res.json(); if (j && typeof j.error === "string") m = j.error; if (j && typeof j.code === "string") code = j.code; } catch { /* no JSON */ } throw new ApiError(res.status, m, code); }
   const out = (res.status === 204 ? undefined : await res.json()) as T; await reloadAfterChange(); return out;
 }

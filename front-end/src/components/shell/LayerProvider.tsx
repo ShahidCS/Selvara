@@ -1,4 +1,4 @@
-import { createContext, ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { Children, isValidElement, createContext, ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useRouter } from "next/router";
 import { Icon } from "@/components/ui";
@@ -44,12 +44,27 @@ export function useLayer(): LayerApi {
   return c;
 }
 
-/* A form component rendered inside a modal/drawer body can own its state AND render buttons into the fixed footer: <LayerFoot>...</LayerFoot> */
+/* A form component rendered inside a modal/drawer body can own its state AND render buttons into the fixed footer: <LayerFoot>...</LayerFoot>.
+   The footer is outside the body, so also outside a <form> there: a submit button in it submits the form LayerFoot stands in (as FormActions
+   does for a form page), and a hidden submit button beside it keeps Enter working (only when the footer has a
+   submit button of its own: other forms keep Enter as it was). The dialog's `busy` button (disabled) submits nothing. */
 const FootCtx = createContext<{ el: HTMLElement | null; setHas: (v: boolean) => void } | null>(null);
 export function LayerFoot({ children }: { children: ReactNode }) {
   const c = useContext(FootCtx);
   useEffect(() => { c?.setHas(true); return () => c?.setHas(false); }, [c]);
-  return c?.el ? createPortal(children, c.el) : null;
+  const marker = useRef<HTMLSpanElement>(null);
+  const onClick = (e: React.MouseEvent) => {
+    const btn = (e.target as HTMLElement).closest("button"); const form = marker.current?.closest("form");
+    if (!form || !btn || btn.type !== "submit" || btn.disabled || e.defaultPrevented) return;
+    e.preventDefault(); form.requestSubmit();
+  };
+  const submits = Children.toArray(children).some((x) => isValidElement<{ type?: string }>(x) && x.props.type === "submit");
+  return (
+    <>
+      <span ref={marker} hidden>{submits ? <button type="submit" tabIndex={-1} aria-hidden="true" /> : null}</span>
+      {c?.el ? createPortal(<div className="foot-acts" onClick={onClick}>{children}</div>, c.el) : null}
+    </>
+  );
 }
 const run = (c: Content | undefined, close: () => void) => (typeof c === "function" ? c(close) : c);
 const FOCUSABLE = 'a[href],button:not([disabled]),textarea,input:not([disabled]),select,[tabindex]:not([tabindex="-1"])';
@@ -73,11 +88,13 @@ function useDialog(active: boolean) {
     });
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Tab" || !ref.current) return;
-      const items = Array.from(ref.current.querySelectorAll<HTMLElement>(FOCUSABLE)).filter((x) => x.offsetParent !== null);
+      const own = Array.from(ref.current.querySelectorAll<HTMLElement>(FOCUSABLE)).filter((x) => x.offsetParent !== null);
+      // a message shown above the dialog (the company changed in another tab) has its button in the same round, after the dialog's own
+      const items = [...own, ...document.querySelectorAll<HTMLElement>("[data-over-layer] button")];
       if (!items.length) { e.preventDefault(); return; }
-      const first = items[0], last = items[items.length - 1];
-      if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
-      else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+      const at = items.indexOf(document.activeElement as HTMLElement); if (at < 0) return;
+      const edge = e.shiftKey ? at === 0 || at === own.length : at === own.length - 1 || at === items.length - 1;
+      if (edge) { e.preventDefault(); items[(at + (e.shiftKey ? items.length - 1 : 1)) % items.length].focus(); }
     };
     document.addEventListener("keydown", onKey);
     return () => { cancelAnimationFrame(id); document.removeEventListener("keydown", onKey); setOn(false); prev?.focus?.(); };
