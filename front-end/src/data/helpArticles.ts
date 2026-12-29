@@ -46,6 +46,7 @@ export const HELP_ARTICLES: HelpArticle[] = [
   { id: "agents", topic: "ai", title: "Custom agents and pausing them", summary: "What agents may do on their own, how autonomy is earned, and Pause all agents.",
     keywords: ["agent", "autonomy", "pause", "pause all", "suggests only", "acts", "recertify"], open: { label: "Open Custom agents", href: "/ws/assistant" },
     body: ["Every agent starts at Suggests only: each change it proposes waits for a person. It can be raised to Acts (logged) only with a track record and a second admin's approval, and must be recertified every 90 days.",
+      "A note you approve is sent word for word as the run log shows it, to the owners of the records it is about.",
       ["Pause one agent from its card or row: it stops at once.", "Pause all agents stops every agent at once. Give a reason; it is written to the audit log, and enable requests already waiting are withdrawn.", "Each agent is resumed on its own, with approval from a different admin."]] },
   { id: "sign-in", topic: "account-security", title: "Sign-in, two-step verification and sessions", summary: "Authenticator codes, recovery codes, passkeys and ending other sessions.",
     keywords: ["sign in", "login", "password", "mfa", "2fa", "authenticator", "recovery", "session", "passkey"], open: { label: "Open Your account › Security", href: "/auth/security" },

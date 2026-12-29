@@ -179,8 +179,9 @@ export interface WsTx {
   /** The roles these people hold in this company now: active members only (suspended, removed or unknown: left out). */
   activeRoles(userIds: readonly string[]): Promise<Map<string, string>>;
   /** An in-app notice for one person, about this company (phase 4a: it shows in their feed while they work in it), with the internal page
-   *  of its record when there is one ("/ws/work/ER-3"). Sent only once the change has committed; the same text to the same person once. */
-  notify(userId: string, text: string, link?: string): Promise<void>;
+   *  of its record when there is one ("/ws/work/ER-3"). Sent only once the change has committed; the same text to the same person once.
+   *  A notice holds 300 characters; `max` is for the one kind that is sent whole: a note a person approved word for word (NOTE_NOTICE_MAX). */
+  notify(userId: string, text: string, link?: string, max?: number): Promise<void>;
   /** The company's own audit log, newest first: entries before chain number `before` (all when null), at most `limit`. */
   auditPage(before: number | null, limit: number): Promise<CompanyAuditEntry[]>;
   /** GAP-071: the same, only entries made from `fromMs` (inclusive) to `toMs` (exclusive). The caller decides who may read which period. */
@@ -232,8 +233,11 @@ const checkKind = (k: string) => { if (!KIND_RE.test(k)) throw new Error("bad ki
 
 /** A unit of work's notices are written this many at a time, once it has committed. */
 export const NOTICE_CHUNK = 500;
-const noticeRows = (ns: readonly { userId: string; text: string; link: string | null }[], at: number, tenantId: string): NoticeRow[] =>
-  ns.map((n) => ({ id: randomUUID().replace(/-/g, "").slice(0, 12), userId: n.userId, at, text: n.text.slice(0, 300), tenantId, link: n.link }));
+export const NOTICE_MAX = 300, NOTE_NOTICE_MAX = 1400;
+type Told = { userId: string; text: string; link: string | null };
+const addNotice = (to: Told[], userId: string, full: string, link: unknown, max = NOTICE_MAX) => { const text = full.slice(0, max); if (!to.some((n) => n.userId === userId && n.text === text)) to.push({ userId, text, link: noticeLink(link) }); };
+const noticeRows = (ns: readonly Told[], at: number, tenantId: string): NoticeRow[] =>
+  ns.map((n) => ({ id: randomUUID().replace(/-/g, "").slice(0, 12), userId: n.userId, at, text: n.text, tenantId, link: n.link }));
 /** Writes notices in one statement. When a row is refused (class 23: a person who was erased meanwhile), only that one is left out: the
  *  halves are tried again. Any other error drops them (never tried again: some may be there); a notice never fails the change it is about. */
 async function putNotices(store: Pick<Store, "insertNotices">, rows: readonly NoticeRow[]): Promise<void> {
@@ -246,7 +250,7 @@ async function putNotices(store: Pick<Store, "insertNotices">, rows: readonly No
 export class PgWsStore implements WsStore {
   constructor(private db: Db, private store: Store) {}
   async tx<T>(actor: Actor, now: number, work: (t: WsTx) => Promise<T>, opts: WsTxOptions = {}): Promise<T> {
-    const store = this.store; const notices: { userId: string; text: string; link: string | null }[] = []; const done: Committed[] = [];
+    const store = this.store; const notices: Told[] = []; const done: Committed[] = [];
     const by = isUuid(actor.id) ? actor.id : null; // the record's last writer (null for someone without an account); the database sets it again (0025)
     const track = new Tracker(); const readOnly = opts.readOnly === true;
     try {
@@ -418,7 +422,7 @@ export class PgWsStore implements WsStore {
             const r = await q.query<{ user_id: string; role: string }>("select user_id, role from memberships where tenant_id = $1 and user_id = any($2::uuid[]) and status = 'Active'", [actor.tenantId, ask]);
             return new Map(r.map((x) => [x.user_id, x.role]));
           },
-          async notify(userId, text, link) { if (isUuid(userId) && !notices.some((n) => n.userId === userId && n.text === text)) notices.push({ userId, text, link: noticeLink(link) }); }, // sent only once the change has committed
+          async notify(userId, text, link, max) { if (isUuid(userId)) addNotice(notices, userId, text, link, max); }, // sent only once the change has committed
           async auditPage(before, limit) {
             const r = await q.query(`select chain_n, at_ms, actor, action, target, cat, hash, prev_hash, hash_v, pii_hash, redacted_ms, on_behalf_of from audit_log where tenant_id = $1 and chain_n is not null
               and ($2::bigint is null or chain_n < $2) order by chain_n desc limit $3`, [actor.tenantId, before, Math.min(500, Math.max(1, limit))]);
@@ -479,7 +483,7 @@ export class MemoryWsStore implements WsStore {
     const snap = { rows: structuredClone([...st.rows]), counters: new Map(st.counters), requests: structuredClone(st.requests), team: team().map((r) => ({ r, status: r.status })), log: (this.store as unknown as { auditLog: AuditRow[] }).auditLog.length };
     const store = this.store;
     const person = async (id: string) => (await store.profileById(id))?.person ?? "";
-    const pending: AuditRow[] = []; const hooks = new Map<AuditRow, HookFact>(); const pending2: { userId: string; text: string; link: string | null }[] = [];
+    const pending: AuditRow[] = []; const hooks = new Map<AuditRow, HookFact>(); const pending2: Told[] = [];
     const track = new Tracker(); const by = isUuid(actor.id) ? actor.id : null; // as the database's stamp trigger (0025): the session's person
     const nameOf = async (id: string | null | undefined) => (id ? (await store.profileById(id))?.person ?? null : null);
     /** The company's audit log in the stand-in (MemoryStore), oldest first: numbered in order, with its own hashes. */
@@ -602,7 +606,7 @@ export class MemoryWsStore implements WsStore {
       async setApproval(id, status, reason) { const r = [...st.requests, ...team()].find((x) => x.id === id)!; r.status = status; if (reason) r.decidedReason = reason; },
       async forbidApprover(id, userId) { const r = st.requests.find((x) => x.id === id)!; if (r.status !== "Pending" || r.forbid.includes(userId)) return; r.forbid = [...r.forbid, userId]; r.forbidIds = r.forbid; },
       async activeRoles(ids) { return new Map(((store as MemoryStore).memberRoles?.(actor.tenantId) ?? []).filter((m) => ids.includes(m.userId)).map((m) => [m.userId, m.role])); },
-      async notify(userId, text, link) { if (!pending2.some((n) => n.userId === userId && n.text === text)) pending2.push({ userId, text, link: noticeLink(link) }); },
+      async notify(userId, text, link, max) { addNotice(pending2, userId, text, link, max); },
       async auditPage(before, limit) { return memoryLog().filter((x) => before == null || x.chainN < before).reverse().slice(0, limit); },
       async auditPeriod(fromMs, toMs, before, limit) { return memoryLog().filter((x) => x.at >= fromMs && x.at < toMs && (before == null || x.chainN < before)).reverse().slice(0, Math.min(500, Math.max(1, limit))); },
       async auditVerify() { return (store as unknown as MemoryStore).auditStatus?.(actor.tenantId).firstBad ?? null; },

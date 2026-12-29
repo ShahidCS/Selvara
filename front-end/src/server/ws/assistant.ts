@@ -14,7 +14,7 @@
    - What an agent changes is real but bounded: it drafts a note (with the model) that is sent as an in-app notice to the owners of its trigger's
      records (the admins for the weekly summary), once approved. The `notices` MCP grant must be in place for that.
    - Questions and answers are not stored; the audit log records who asked, which records were sent, the model and the token counts. */
-import { WsRefused, WsTooLarge } from "./store";
+import { NOTE_NOTICE_MAX, WsRefused, WsTooLarge } from "./store";
 import { NAMES_MAX, NamesMatcher, TooManyNames, findPii, maskPii, nameFromAddress, piiExplain, type PiiFinding, type PiiPart } from "@/lib/pii";
 import { ASSISTANT_DECIDER_ROLES, assistantDecideBlock, assistantUseBlock, isoDayOf } from "@/lib/rulesWs";
 import { PREFILL_FORMS, checkValues } from "@/lib/prefill";
@@ -226,10 +226,15 @@ async function triggerRecords(t: WsTx, a: Agent, members: readonly Member[]) {
   return { items, to: [...to].filter(Boolean) };
 }
 const runView = (r: Run) => ({ ...r, when: new Date(r.at).toISOString().slice(0, 16).replace("T", " ") + " UTC", draft: undefined, recipients: r.recipients.length });
+/** The note as its recipients get it: the whole draft, then who wrote and who approved it. */
+const noteText = (r: Pick<Run, "draft" | "agent">, by: string) => `${r.draft} (agent ${r.agent.slice(0, 40)}, approved by ${by.slice(0, 60)})`;
+/** What the approver reads, and the run log keeps: exactly the text that is sent. */
+const changeText = (r: Pick<Run, "draft" | "agent" | "recipients">, by: string) => `Send this note to ${r.recipients.length} ${r.recipients.length === 1 ? "person" : "people"}: ${noteText(r, by)}`;
 /** Sends the approved note to its recipients (the `notices` grant must be in place). */
-async function applyRun(t: WsTx, r: Run, agentName: string, by: string) {
+async function applyRun(t: WsTx, r: Run, by: string) {
   if (!(await grantOf(t, "notices"))) invalid("The Selvara notices MCP grant is not in place, so nothing can be sent. Ask for the grant first.");
-  for (const id of r.recipients) await t.notify(id, `${r.draft.slice(0, 200)}${r.draft.length > 200 ? "…" : ""} (agent ${agentName.slice(0, 40)}, approved by ${by.slice(0, 60)})`);
+  for (const id of r.recipients) await t.notify(id, noteText(r, by), undefined, NOTE_NOTICE_MAX);
+  r.change = changeText(r, by);
 }
 
 /* ---- four-eyes kinds ---- */
@@ -534,11 +539,11 @@ export function assistantRoutes(h: WsHelpers) {
       ownerOff(a, offNow);
       if (!(await grantOf(t, "workspace-read"))) invalid("The Selvara workspace (read) grant was revoked while the agent ran; nothing was recorded.");
       const acting = rungOf(a.autonomy) > 0 && !!a.certifiedUntil && a.certifiedUntil > t.now && (await grantOf(t, "notices"));
-      const id = `RUN-${await t.next("agent-run", 0)}`; const draft = answer.text.slice(0, 1200);
-      const x: Run = { id, ...prep.base, change: `Send this note to ${prep.to.length} ${prep.to.length === 1 ? "person" : "people"}: ${draft}`.slice(0, 1400), draft, recipients: prep.to, decision: acting ? "Auto-applied" : "Waiting" };
+      const id = `RUN-${await t.next("agent-run", 0)}`; const draft = answer.text.slice(0, 1200); const acts = `${a.name} (acting, certified by ${a.certifiedBy ?? "—"})`;
+      const x: Run = { id, ...prep.base, change: changeText({ draft, agent: prep.base.agent, recipients: prep.to }, acting ? acts : "the person who approves it"), draft, recipients: prep.to, decision: acting ? "Auto-applied" : "Waiting" };
       await t.insert("agent-run", id, x);
       await t.audit("assistant.agent.run", `${a.name} (${id}): ${prep.sent.refs.length} records read${prep.sent.masked ? " (personal data masked)" : ""}; ${answer.model}; ${answer.inputTokens} in / ${answer.outputTokens} out tokens; ${acting ? "applied (acts, logged)" : "waiting for approval"}`, "System");
-      if (acting) await applyRun(t, x, a.name, `${a.name} (acting, certified by ${a.certifiedBy ?? "—"})`);
+      if (acting) await applyRun(t, x, acts);
       else for (const m of admins) if ((ASSISTANT_DECIDER_ROLES as readonly string[]).includes(m.role) && m.id !== c.actor.id) await t.notify(m.id, `Agent ${a.name.slice(0, 60)} proposed a change (${id}); someone other than ${c.actor.name} must approve or reject it.`);
       return ok({ agent: a, suggest: !acting });
     });
@@ -554,7 +559,7 @@ export function assistantRoutes(h: WsHelpers) {
       if (decision === "Approved & applied") {
         if (!(await t.get<Agent>("agent", x.agentId))) invalid("The agent was deleted: its proposed change can only be rejected.");
         if (!(await aiSettings(t)).enabled) invalid("AI is off for your company: its proposed change can only be rejected.");
-        await applyRun(t, x, x.agent, c.actor.name);
+        await applyRun(t, x, c.actor.name);
       }
       x.decision = decision; x.decidedBy = c.actor.name; x.decidedReason = reason; await t.update("agent-run", rec!.id, x, rec!.version);
       await t.audit(decision === "Rejected" ? "assistant.run.rejected" : "assistant.run.approved", `${x.agent} (${x.id}): sent to ${x.recipients.length} (reason: ${reason})`.replace(": sent to", decision === "Rejected" ? ": not sent to" : ": sent to"), "System");

@@ -179,6 +179,19 @@ describe("the AI Assistant on the server", () => {
     expect((await call("POST", "ws/assistant/ai", { on: false }, t.casey.cookie)).status).toBe(200);
     expect((await ask({ question: "Anything?" })).status).toBe(403);
   });
+  it("an agent's note reaches the owner word for word as the approver read it, however long", async () => {
+    const t = await team(); const note = `${"The access review for the old gateway is still open and needs an answer from its owner. ".repeat(9)}Please also record the residual score.`; expect(note.length).toBeGreaterThan(800);
+    const ai = d.ai; d.ai = { model: "test-model", ask: async () => ({ text: note, inputTokens: 1, outputTokens: 1, model: "test-model" }) };
+    await call("POST", "ws/risks", { title: "Legacy VPN without MFA", ownerId: t.owen.id, l: 4, i: 4, rl: 4, ri: 4 }, t.jordan.cookie); await turnAiOn(t);
+    const ag = body<{ id: string }>(await call("POST", "ws/assistant/agents", { name: "Risk nudger", trigger: "Risk updated", runsAs: "Read-only" }, t.jordan.cookie)); const ok = async (kind: string) => four(t.casey.cookie, pending((await adata(t.jordan.cookie)).approvals, kind).id, "approve");
+    await ok("assistant.agent.enable"); for (const m of ["workspace-read", "notices"]) { await call("POST", `ws/assistant/mcp/${m}/toggle`, {}, t.jordan.cookie); await ok("assistant.mcp.grant"); }
+    expect((await call("POST", `ws/assistant/agents/${ag.id}/run`, {}, t.jordan.cookie)).status).toBe(200);
+    const run = async () => (await adata(t.casey.cookie)).runs[0] as unknown as { id: string; change: string };
+    expect((await run()).change).toBe(`Send this note to 1 person: ${note} (agent Risk nudger, approved by the person who approves it)`);
+    expect((await call("POST", `ws/assistant/runs/${(await run()).id}/decision`, { decision: "Approved & applied", reason: "The note is accurate and useful" }, t.casey.cookie)).status).toBe(200);
+    const sent = `${note} (agent Risk nudger, approved by Casey Morgan)`; expect((await store.noticesOf(t.owen.id, 50)).map((n) => n.text)).toContain(sent); expect((await run()).change).toBe(`Send this note to 1 person: ${sent}`); // the run log keeps what was sent
+    d.ai = ai;
+  });
   it("runs agents only through granted tools, and someone other than the runner approves before owners are told", async () => {
     const t = await team();
     await call("POST", "ws/issues", { title: "Unused", ownerId: t.owen.id }, t.jordan.cookie);

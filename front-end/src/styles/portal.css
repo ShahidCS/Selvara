@@ -867,7 +867,7 @@ aside#sidebar{background:var(--glass-chrome);-webkit-backdrop-filter:var(--glass
 .nt-ico svg{width:16px;height:16px}
 .nt-ico.bad{background:var(--bad-bg);color:var(--bad-ink)} .nt-ico.warn{background:var(--warn-bg);color:var(--warn-ink)} .nt-ico.info{background:var(--info-bg);color:var(--info-ink)}
 .nt-txt{display:flex;flex-direction:column;gap:3px;min-width:0;flex:1 1 auto;align-items:flex-start}
-.nt-t{font-size:var(--type-label-md-size);font-weight:600;line-height:var(--type-label-md-lh)}
+.nt-t{font-size:var(--type-label-md-size);font-weight:600;line-height:var(--type-label-md-lh);overflow-wrap:anywhere}
 .nt-d{font-size:var(--type-caption-size);line-height:var(--type-caption-lh);color:var(--muted)}
 .nt-dot{flex:0 0 auto;width:8px;height:8px;border-radius:var(--radius-full);background:var(--accent);margin-top:6px}
 .nt-go{flex:0 0 auto;display:inline-flex;align-items:center;gap:2px;font-size:var(--type-label-sm-size);font-weight:500;color:var(--accent-ink);margin-top:3px}
