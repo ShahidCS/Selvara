@@ -272,6 +272,16 @@
       "channel": "email"
     },
     {
+      "trigger": "An emailed questionnaire is cancelled, or given another contact",
+      "recipients": "the contact it was sent to and the colleagues helping them: that their link has ended, without the reason and without the new contact's name",
+      "channel": "email"
+    },
+    {
+      "trigger": "A High or Critical finding is recorded on a vendor, or its reassessment is recorded",
+      "recipients": "the member who added the vendor while they are an admin or owner, otherwise the active admins and owners; never the person who recorded it",
+      "channel": "in-app (opens the vendor's page)"
+    },
+    {
       "trigger": "The answer date of an emailed questionnaire has passed without a submission (BP-025)",
       "recipients": "the vendor contact, once, from the day after the date and up to 30 days late; not for a blocked vendor",
       "channel": "email"
@@ -379,6 +389,10 @@
     {
       "case": "File upload rejected",
       "behaviour": "The only upload here is the logo: a PNG data URL of at most 64 KB, checked again on the server (isLogoDataUrl); otherwise 400 \"The logo must be a PNG image of at most 64 KB.\" and nothing changes. Certificates carry no file. Vendor portal evidence: see Vendor portal."
+    },
+    {
+      "case": "The link would end before the answer date",
+      "behaviour": "The answer date is from 3 days up to the last day of the link: the company's setting for vendor links (up to 30 days; at most 14 on the Regulated plan). The form offers only dates that fit and the server refuses a later one. When a new link ends earlier than the answer date, the answer date moves to the link's last day, and the audit entry says so."
     }
   ],
   "specific": [
@@ -1350,7 +1364,7 @@
         },
         {
           "file": "front-end/src/server/ws/vendors.ts",
-          "find": "invalid(\"Choose the vendor's contact, or send the questionnaire to their work email.\")",
+          "find": "if (!contact) invalid(ms.some((m) => m.role === \"vendor\") ? \"Choose a member with the Vendor role.\" : mailConfigured(d) ? SEND_BY_EMAIL : MAIL_FIRST);",
           "what": "contact must hold the Vendor role"
         },
         {
@@ -1594,7 +1608,7 @@
         },
         {
           "file": "front-end/src/server/ws/vendors.ts",
-          "find": "p.email = email; p.tokenHash = fresh.portal.tokenHash; p.expiresAt = fresh.portal.expiresAt; p.fails = 0; p.dead = false; delete p.linkUsed; q.contact = email;",
+          "find": "const { token, moved } = renewLink(p, email, t.now, linkDays); q.contact = email;",
           "what": "a new address gets a new link; the earlier link and session stop (a session opens only its own address's questionnaire)"
         },
         {

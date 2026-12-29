@@ -225,6 +225,8 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | A vendor's reassessment is due, then late (BP-025) | company admins, and the vendor's requester when their role opens this module (never a Member): before and on the day, weekly from 7 days late, and as an escalation to all company admins from 14 days; not for a blocked vendor; one notice of a kind for several vendors | in-app (also a My Work task) |
 | An open questionnaire sent to a Vendor-role member is cancelled, or given to another member | the member contact (cancelled); the new contact and the earlier one (another contact) | in-app |
 | An open questionnaire sent by email is given another address | the new address (a new link) | email |
+| An emailed questionnaire is cancelled, or given another contact | the contact it was sent to and the colleagues helping them: that their link has ended, without the reason and without the new contact's name | email |
+| A High or Critical finding is recorded on a vendor, or its reassessment is recorded | the member who added the vendor while they are an admin or owner, otherwise the active admins and owners; never the person who recorded it | in-app (opens the vendor's page) |
 | The answer date of an emailed questionnaire has passed without a submission (BP-025) | the vendor contact, once, from the day after the date and up to 30 days late; not for a blocked vendor | email |
 | A vendor is blocked while a request about it waits | the requester of each request the block withdrew | in-app |
 | A four-eyes request runs out before it is decided | its requester, once | in-app |
@@ -259,6 +261,7 @@ Every entry is written to the company's (or, in the Admin Console, the platform'
 | Record reassigned | A vendor has no owner or assignee. An open questionnaire (Sent, or Reopened for a clarification) can be given another contact by an Admin or Owner before it is submitted: another Vendor-role member (the earlier contact no longer sees it), or by email a new work address (a new link; the earlier link and any open portal session stop working, for the earlier contact and every colleague they added; the answers saved so far stay). How it was sent stays (GAP-047). |
 | Plan limit reached | No plan limit applies to Third Parties. Fixed caps: 20 pending vendor requests per requester, one pending request per vendor name, one open questionnaire per vendor, one pending tier change, waiver and gate approval per vendor; a list reads at most 5,000 records of a kind (store.ts). |
 | File upload rejected | The only upload here is the logo: a PNG data URL of at most 64 KB, checked again on the server (isLogoDataUrl); otherwise 400 "The logo must be a PNG image of at most 64 KB." and nothing changes. Certificates carry no file. Vendor portal evidence: see Vendor portal. |
+| The link would end before the answer date | The answer date is from 3 days up to the last day of the link: the company's setting for vendor links (up to 30 days; at most 14 on the Regulated plan). The form offers only dates that fit and the server refuses a later one. When a new link ends earlier than the answer date, the answer date moves to the link's last day, and the audit entry says so. |
 
 ## Questions this module must answer
 

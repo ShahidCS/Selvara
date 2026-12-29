@@ -71,7 +71,7 @@ stateDiagram-v2
 2. **Company Admin** opens Audit Logs → the server returns the newest 500 entries, the last verification and the package register → the browser filters by category and searches. **A member whose Internal Auditor duty is in force** opens the same page read only: the entries and the last verification, with the reasons of suspensions withheld, and no verify, export, package, checkpoint or RoPA action.
 3. **Company Admin** presses Verify chain → the database (company_audit_check, admins only) recomputes the whole company chain and compares the newest entry with the chain's head (migration 0020), and, when an exported head (entry number and hash) is entered under Chain integrity, whether the log still contains it → the first bad entry or none, and the reason, is stored and `auditlog.chain.verified` written.
 4. **Company Admin** gives a signed audit checkpoint from Selvara under Chain integrity (Check a signed checkpoint) → the server checks its signature (refused: nothing else read), then only this company's line with company_audit_check → intact, missing, differs, beyond head or broken; the answer never names other companies' lines; `auditlog.checkpoint.verified` written (LOG-05).
-5. **Company Admin** exports JSON/CSV or generates an evidence package → at most 10 per company per hour → the server builds the newest 5,000 entries (package: SHA-256 manifest plus the database verification) → `auditlog.exported` / `evidence.package.generated` written.
+5. **Company Admin** exports JSON/CSV or generates an evidence package → at most 10 per company per hour (said before the person confirms who they are, with the time the next hour starts; each refused export is audited) → the server builds the newest 5,000 entries (package: SHA-256 manifest plus the database verification) → `auditlog.exported` / `evidence.package.generated` written.
 6. **Platform Super Admin or Support**, only in a read-only support session on a live company grant → reads the newest 200 entries (time, actor, action, target) from the Admin Console → `support.viewed` is written to the company's log.
 
 ## 5. Permissions
@@ -132,6 +132,7 @@ Every entry is written to the company's (or, in the Admin Console, the platform'
 | auditlog.chain.verified | Verify chain | actor, time, target "intact, N entries" or "BROKEN at entry N", category System, &lt;IP&gt;; the result names a missing newest entry or head mismatch, and whether an exported head is still in the chain |
 | auditlog.checkpoint.verified | Check a signed checkpoint | actor, time, the checkpoint's day and key id, and the refusal reason or this company's result (entry number, intact or why not); never another company's line |
 | auditlog.exported | JSON or CSV export | actor, time, number of entries and format |
+| auditlog.export.refused | an export or evidence package past the hourly limit is refused | actor, time, what was asked for (audit log or evidence package), category System, &lt;IP&gt; |
 | evidence.package.generated | evidence package built (reasons of suspensions, and of ending an auditor's access, withheld) | actor, time, package id, entries, SHA-256 |
 | support.viewed | platform staff read the log in a support session | actor "&lt;name&gt; (Selvara platform)", actor id, time, target "audit", &lt;IP&gt; |
 | privacy.erasure.completed | a former member's entries were redacted | actor "Platform", pseudonym and number of records, no erased values |
@@ -145,7 +146,7 @@ Every entry is written to the company's (or, in the Admin Console, the platform'
 | Owner leaves the company | Entries keep the actor's name and id as written. If the person is later erased (Admin Console, four-eyes), their version 2 entries are redacted to a pseudonym and the chain still verifies. |
 | Role downgraded mid-workflow | A Company Admin who is downgraded loses the module at the next request; company_audit_verify in the database also refuses anyone who is not an active admin of the session's company. |
 | Record reassigned | Not applicable: entries are never reassigned or changed. |
-| Plan limit reached | No plan limit. At most 10 exports or packages per company per hour (one shared hourly counter); each holds only the newest 5,000 entries; the screen loads the newest 500 and filters only those. |
+| Plan limit reached | No plan limit. At most 10 exports or packages per company per hour (one shared counter for each clock hour; past it the message names when the next one starts); each holds only the newest 5,000 entries; the screen loads the newest 500 and filters only those. |
 | File upload rejected | No uploads in this module. |
 
 ## Questions this module must answer
@@ -178,6 +179,7 @@ The public demonstration runs on synthetic data in the browser. Where it differs
 - Demo export and package are built in the browser from all in-memory entries; the demo package also includes the RoPA register and an FNV digest.
 - Demo RoPA export is written to the platform (admin) log; production writes ropa.exported to the company log.
 - Checking a signed checkpoint needs the production server and its key; the demonstration build says so instead of imitating one.
+- The demonstration has no hourly limit on exports: the file is made in the browser from synthetic data.
 
 ## Known gaps
 

@@ -109,8 +109,8 @@ stateDiagram-v2
 
 1. **Company Admin** creates a Read key → it is generated on the server, shown once, and only its HMAC is kept → it reads the company's registers through /api/v1 until it expires.
 2. **Company Admin** asks for a Read/Write key → **another Company Admin** approves with a reason → the requester is notified and opens it once within 60 minutes (or it expires unissued) → it can also push events.
-3. **Company Admin** adds a webhook → **another Company Admin** approves → a signing secret is generated and sealed → the requester shows it once within 60 minutes → company events are delivered, signed with HMAC-SHA256, to the https endpoint.
-4. **Company Admin** defines a custom test on a target → an event pushed for that target sets Pass or Fail at once, and an admin may press Run. Nothing runs a custom test on a schedule (BP-018).
+3. **Company Admin** adds a webhook (an https address on port 443) → **another Company Admin** approves → a signing secret is generated and sealed → the requester shows it once within 60 minutes → company events are delivered, signed with HMAC-SHA256, to the https endpoint.
+4. **Company Admin** defines a custom test on a target (it stays in Developers and never changes the status of a control; a control's own test is built in Controls & Tests, Build custom test) → an event pushed for that target sets Pass or Fail at once, and an admin may press Run. Nothing runs a custom test on a schedule (BP-018).
 
 ## 5. Permissions
 
@@ -204,7 +204,7 @@ Yes. A Read key is shown once at creation; a Read/Write key is generated only wh
 
 **How are keys rotated and revoked?**
 
-Rotation is not implemented as an action: create a new key and revoke the old one. Any Company Admin can revoke any key at once (the hash is erased, a pending approval is withdrawn). Keys also expire on their date and stop when their creator is no longer an active admin.
+Rotation is not implemented as an action: create a new key and revoke the old one. Any Company Admin can revoke any key at once, also one that is approved and not opened yet, which can then no longer be opened (the hash is erased, a pending approval is withdrawn). Keys also expire on their date and stop when their creator is no longer an active admin.
 
 **How is the webhook signing secret handled?**
 
@@ -212,7 +212,7 @@ Generated on the server when a second admin approves the webhook (whsec_ plus 32
 
 **What can the /api/v1 API do and as whom?**
 
-Authenticated only by a key in the Authorization header (never the session cookie). A call acts as the key's creator (a Company Admin) in the key's company: Read keys list seven registers; Read/Write keys also push events that custom tests evaluate. Reads are audited per key and hour (the first read of an hour at once, the hour's totals once it is over); pushes are audited.
+Authenticated only by a key in the Authorization header (never the session cookie). A call acts as the key's creator (a Company Admin) in the key's company: Read keys list seven registers (a record's files, and those kept from earlier versions, are a number: never a storage path or who removed them); Read/Write keys also push events that custom tests evaluate. Reads are audited per key and hour (the first read of an hour at once, the hour's totals once it is over); pushes are audited.
 
 **API keys and webhooks while the company is closing?**
 

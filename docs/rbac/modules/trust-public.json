@@ -11,7 +11,7 @@
       "name": "Public page view",
       "fields": [
         "company name and code",
-        "published sections only: FAQ (library answers made public), sub-processors (vendors that process customer data and whose gate is approved, or is being approved again after a raise to Critical), updates (last 5 public documents), live control status by domain, documents (public ones named; ones under NDA counted unless granted)",
+        "published sections only: FAQ (library answers made public), sub-processors (vendors that process customer data and whose gate is approved, or is being approved again after a raise to Critical), updates (last 5 public documents, each with the day it was published, or the day it was added when no publication day is recorded), live control status by domain, documents (public ones named; ones under NDA counted unless granted)",
         "chatbot on/off",
         "visitor block (masked address, account, requests, subscription) when verified"
       ],
@@ -201,6 +201,14 @@
     {
       "case": "File upload rejected",
       "behaviour": "No uploads on the public page."
+    },
+    {
+      "case": "A visitor's access ends",
+      "behaviour": "The approval email and the visitor's own list name the last day their documents open."
+    },
+    {
+      "case": "The page is off, or cannot be opened",
+      "behaviour": "Emails sent while the page is off carry no link to it. Unsubscribing works and is confirmed on the page while it is off. A company that is not available says only that the page cannot be opened now; a connection problem offers Try again."
     }
   ],
   "specific": [

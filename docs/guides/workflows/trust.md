@@ -232,6 +232,7 @@ Every entry is written to the company's (or, in the Admin Console, the platform'
 | Record reassigned | Not implemented: no owner or assignee on documents, requests or accounts. |
 | Plan limit reached | No plan limit. Fixed limits: 3 access requests an hour and one pending per member, 200 pending requests overall, 20 chatbot questions an hour per member, up to 50 documents granted per approval, document names unique; file storage must be configured for files. |
 | File upload rejected | Document files go through the platform's upload check (server/upload, WS5): a clean file name, documents, spreadsheets, presentations or email only (no pictures), the company's size limit (4 MB at most), content matching the extension, no active content or encryption (email attachments checked the same way), and the malware scanner when one is configured. Every refusal: 422 in plain words, audited as file.refused (with the surface and a reason code) and logged as a security event. A file cannot be changed while the document's publication awaits approval (400). |
+| A document without a recorded publication day | A document records the day it was made public when its publication is approved. The updates list shows that day ("published"). A document made public before days were recorded shows the day it was added ("added"); a publication day is never made up. |
 
 ## Questions this module must answer
 

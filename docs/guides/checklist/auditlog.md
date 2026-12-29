@@ -54,3 +54,5 @@
 **Chain panel**: neutral ("Not verified yet") until a check has run. After one it says how many entries the check read and how many were added since; an entry past the last one read shows "Not checked yet", never as verified.
 
 **Internal Auditor, Activity**: a member whose duty is in force also opens the Activity of the records their modules show them, read only, with the reasons of suspensions withheld (CONTROLS LOG-10).
+
+**Hourly limit (production)**: a company makes at most 10 exports or evidence packages in a clock hour. Past it the export is refused before the person confirms who they are, the message names the time (UTC) the next hour starts, and the refusal is recorded (`auditlog.export.refused`).

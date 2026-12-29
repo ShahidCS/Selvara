@@ -30,3 +30,5 @@
 **Audit items and test sign-offs (2026-12-29)**: an item of an engagement's request list is a task for the person it is asked from, with what to send and to whom, until it is received; it has no page to open for someone whose role does not open Audits. A test Pass that waits for sign-off is a decision for everyone who may sign it off (production; the demonstration has no sign-off).
 
 **Vendor requests**: "Request a new vendor" tells every other active admin and owner (`/ws/vendors`) and gives each a decision in My tasks until it is decided; a Critical one whose approval was started is listed as that approval. The person who asked sees their own requests below My tasks with their state (`src/lib/vendorRequests.ts`, both builds).
+
+**My requests**: below the tasks, every role with My Work sees the requests for access and for a new vendor that they made: waiting, approved, declined with the reason, or not decided in time. Every waiting one is shown, and the 5 newest decided ones of each kind. They are not counted as tasks.

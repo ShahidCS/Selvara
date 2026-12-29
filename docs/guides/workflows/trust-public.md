@@ -15,7 +15,7 @@ The anonymous public Trust Center at /trust/&lt;company code&gt;, off until a co
 **Public page view** (owned by built on each request from the company's Trust Center records (read only))
 
 - company name and code
-- published sections only: FAQ (library answers made public), sub-processors (vendors that process customer data and whose gate is approved, or is being approved again after a raise to Critical), updates (last 5 public documents), live control status by domain, documents (public ones named; ones under NDA counted unless granted)
+- published sections only: FAQ (library answers made public), sub-processors (vendors that process customer data and whose gate is approved, or is being approved again after a raise to Critical), updates (last 5 public documents, each with the day it was published, or the day it was added when no publication day is recorded), live control status by domain, documents (public ones named; ones under NDA counted unless granted)
 - chatbot on/off
 - visitor block (masked address, account, requests, subscription) when verified
 
@@ -169,6 +169,8 @@ Every entry is written to the company's (or, in the Admin Console, the platform'
 | Record reassigned | Not implemented: nothing on the public page has an owner or assignee. |
 | Plan limit reached | No plan limit. Rate limits: codes 5 an hour per address and 30 per network address; code checks 60 an hour per network address; documents opened 60 an hour per network address and 1,000 per company; chatbot 20 an hour per network address and 300 per company; requests 3 an hour per address, one pending per address, 10 pending per email domain, 200 pending overall. |
 | File upload rejected | No uploads on the public page. |
+| A visitor's access ends | The approval email and the visitor's own list name the last day their documents open. |
+| The page is off, or cannot be opened | Emails sent while the page is off carry no link to it. Unsubscribing works and is confirmed on the page while it is off. A company that is not available says only that the page cannot be opened now; a connection problem offers Try again. |
 
 ## Questions this module must answer
 
