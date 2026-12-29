@@ -266,7 +266,7 @@
     },
     {
       "case": "Record reassigned",
-      "behaviour": "Not implemented: questionnaires have no assignee and the author cannot be changed; anyone with questionnaire work can advance any questionnaire."
+      "behaviour": "The author cannot be changed. An Admin or Owner changes the people it is assigned to while it is not sent: the change starts from the current list and is refused when somebody else changed the list meanwhile. An assigned person who is suspended or whose role no longer works on questionnaires stays on the list, named in the dialog, until they are taken off."
     },
     {
       "case": "Plan limit reached",
@@ -1338,8 +1338,8 @@
         "billing": "N"
       },
       "notes": {
-        "admin": "Active members who work on questionnaires (admins, owners, Members); not once sent.",
-        "owner": "Active members who work on questionnaires (admins, owners, Members); not once sent."
+        "admin": "Active members who work on questionnaires (admins, owners, Members), at most 50; not once sent. Refused when the list changed since the person opened it; someone already on it who cannot work on questionnaires now stays until taken off.",
+        "owner": "Active members who work on questionnaires (admins, owners, Members), at most 50; not once sent. Refused when the list changed since the person opened it; someone already on it who cannot work on questionnaires now stays until taken off."
       },
       "sources": [
         {

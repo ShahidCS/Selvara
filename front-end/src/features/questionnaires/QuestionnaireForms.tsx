@@ -1,4 +1,4 @@
-import { RECORD_TITLE_MAX } from "@/lib/rulesWs";
+import { RECORD_TITLE_MAX, assigneesStale } from "@/lib/rulesWs";
 import { API_ON } from "@/lib/rbac";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { FormActions, FormMessage, FormSection, Icon, Page } from "@/components/ui";
@@ -8,7 +8,7 @@ import { ANSWER_LIB } from "@/lib/trustData";
 import { useUnsavedGuard } from "@/hooks/useUnsavedGuard";
 import { DATA } from "@/lib/data";
 import { wsLog } from "@/lib/audit";
-import { bumpData, setModState } from "@/lib/store";
+import { bumpData, setModState, useData } from "@/lib/store";
 import { useGo } from "@/lib/route";
 import { clampText } from "@/lib/security";
 import { FAIL_MSG, fmtDay, parseDay, uiMessage } from "@/lib/grcSod";
@@ -169,28 +169,36 @@ export function AddAnswerPage() {
 }
 
 /** Phase 4f (review section 6.4): who works on a questionnaire. Admins and owners choose among the members who work on questionnaires; a Member
- *  then sees only the questionnaires they wrote, edited or were given (the server decides). */
-export function AssignForm({ i, current, close, L }: { i: number; current: svc.Assignee[]; close: () => void; L: LayerApi }) {
-  const listed = useMembers(); const members = (API_ON ? listed : svc.demoMembers()).filter((m) => ["admin", "owner", "employee"].includes(m.role));
-  const [chosen, setPicked] = useState<string[]>(() => current.map((x) => x.id)); // by member id: two people may share a name
-  const picked = members.filter((m) => chosen.includes(m.id)); // someone who no longer works on questionnaires is not offered, nor sent
+ *  then sees only the questionnaires they wrote, edited or were given (the server decides). The dialog shows the people it is assigned to now,
+ *  with the person's own ticks on top. Someone who cannot work on questionnaires now stays on the list until they are taken off. */
+export function AssignForm({ qid, close, L }: { qid: string; close: () => void; L: LayerApi }) {
+  useData(); const listed = useMembers(); const members = (API_ON ? listed : svc.demoMembers()).filter((m) => ["admin", "owner", "employee"].includes(m.role));
+  const [ticks, setTicks] = useState<Record<string, boolean>>({}); // what the person changed, by member id: two people may share a name
   const [err, setErr] = useState(""); const [busy, setBusy] = useState(false);
-  const toggle = (id: string) => setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]));
+  const at = () => DATA.questionnaires.findIndex((x) => svc.qidOf(x) === qid); const now = (): svc.Assignee[] => DATA.questionnaires[at()]?.assignees ?? [];
+  const current = now(); const was = current.map((x) => x.id); const offered = members.map((m) => ({ id: m.id, name: m.name, note: "" }));
+  const people = [...offered, ...current.filter((x) => !members.some((m) => m.id === x.id)).map((x) => ({ ...x, note: "Cannot work on questionnaires now. Stays on the list until you untick them." }))];
+  const on = (id: string) => ticks[id] ?? was.includes(id); const picked = people.filter((x) => on(x.id));
   const submit = async (e: FormEvent) => {
     e.preventDefault(); setErr(""); setBusy(true);
     try {
-      await svc.assignQuestionnaire(i, picked.map((m) => ({ id: m.id, name: m.name })));
-      L.toast(picked.length ? `Assigned to ${picked.map((m) => m.name).join(", ")}` : "No one is assigned now"); bumpData(); close();
-    } catch (x) { setErr(uiMessage(x)); setBusy(false); }
+      const r = await svc.assignQuestionnaire(at(), picked.map((m) => ({ id: m.id, name: m.name })), was);
+      L.toast(r.assignees.length ? `Assigned to ${r.assignees.join(", ")}` : "No one is assigned now"); bumpData(); close();
+    } catch (x) {
+      setErr(assigneesStale(now(), was) ? "Somebody changed who this is assigned to since you opened it. The list now shows the people it is assigned to, with your changes. Check it and save again." : uiMessage(x)); setBusy(false);
+    }
   };
   return (
     <form onSubmit={submit} noValidate>
       {err ? <FormMessage id="qa-err">{err}</FormMessage> : null}
       <fieldset className="field"><legend>Assigned to</legend>
-        {members.length ? members.map((m) => (
-          <label key={m.id} style={{ display: "flex", gap: 8, alignItems: "center", marginTop: 6 }}>
-            <input type="checkbox" checked={chosen.includes(m.id)} onChange={() => toggle(m.id)} />{m.name}
-          </label>
+        {members.length ? people.map((m) => (
+          <div key={m.id} style={{ marginTop: 6 }}>
+            <label style={{ display: "flex", gap: 8, alignItems: "center" }}>
+              <input type="checkbox" checked={on(m.id)} onChange={(e) => setTicks((t) => ({ ...t, [m.id]: e.target.checked }))} aria-describedby={m.note ? `qa-note-${m.id}` : undefined} />{m.name}
+            </label>
+            {m.note ? <p className="field help" id={`qa-note-${m.id}`} style={{ margin: "2px 0 0 24px" }}><Icon name="alert" /> {m.note}</p> : null}
+          </div>
         )) : <p className="field help">Loading members…</p>}
         <p className="field help">A Member sees only the questionnaires they wrote, worked on or were given. Admins and owners see them all.</p>
       </fieldset>

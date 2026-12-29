@@ -77,6 +77,25 @@ describe("phase 4f: questionnaires for Members", () => {
     expect((await call("POST", `ws/questionnaires/${q1}/assign`, { ids: [] }, jordan.cookie)).status).toBe(200);
     expect(await qs(noor)).toEqual([q1]);
   });
+  it("a change of the list says what it started from; somebody on it who cannot work on questionnaires now stays until taken off", async () => {
+    const jordan = await member("jordan@acme.example", "admin", "Jordan Avery"); const casey = await member("casey@acme.example", "admin", "Casey Morgan");
+    const mia = await member("mia@acme.example", "employee", "Mia Lane"), noor = await member("noor@acme.example", "employee", "Noor Diaz"), vic = await member("vic@acme.example", "employee", "Vic Stone");
+    const id = body<{ qid: string }>(await call("POST", "ws/questionnaires", { name: "Prospect security review", total: 5 }, jordan.cookie)).qid;
+    const set = (ids: string[], was: string[] | undefined, who = jordan) => call("POST", `ws/questionnaires/${id}/assign`, { ids, ...(was ? { was } : {}) }, who.cookie);
+    const on = async () => body<{ questionnaires: { qid: string; assignees?: { name: string }[] }[] }>(await call("GET", "ws/data/questionnaires", {}, jordan.cookie)).questionnaires.find((x) => x.qid === id)!.assignees?.map((x) => x.name);
+    expect((await set([mia.id], [])).status).toBe(200);
+    expect((await set([noor.id, mia.id], [mia.id], casey)).status).toBe(200);
+    const late = await set([mia.id, vic.id], [mia.id]); expect(late.status).toBe(409); expect(err(late)).toMatch(/changed since you opened it/);
+    expect(await on()).toEqual(["Noor Diaz", "Mia Lane"]); expect(log("questionnaire.assigned")).toHaveLength(2);
+    expect((await set([mia.id, noor.id, vic.id], [mia.id, noor.id])).status).toBe(200); // the order does not matter
+    // suspended, or moved to a role without questionnaires: stays on the list, and is not put on another one
+    expect((await call("POST", `ws/members/${mia.id}/suspend`, { reason: "On leave until the spring" }, jordan.cookie)).status).toBe(200); dir.memberships.find((m) => m.userId === noor.id)!.role = "viewer";
+    expect(body<{ assignees: string[] }>(await set([mia.id, noor.id, casey.id], [mia.id, noor.id, vic.id])).assignees).toEqual(["Mia Lane", "Noor Diaz", "Casey Morgan"]);
+    expect((await set([noor.id, casey.id], [mia.id, noor.id, casey.id])).status).toBe(200); expect(await on()).toEqual(["Noor Diaz", "Casey Morgan"]);
+    expect(err(await set([mia.id, noor.id, casey.id], [noor.id, casey.id]))).toMatch(/active members/);
+    expect((await set([casey.id], [noor.id, casey.id])).status).toBe(200); expect(err(await set([noor.id], [casey.id]))).toMatch(/Only admins, owners and members/);
+    expect(err(await set(Array.from({ length: 51 }, (_, n) => `m-${n}`), [casey.id]))).toMatch(/at most 50 people/); expect(await on()).toEqual(["Casey Morgan"]);
+  });
 });
 
 describe("phase 4f: roles and landing", () => {

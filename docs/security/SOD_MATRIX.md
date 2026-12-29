@@ -587,7 +587,7 @@ Governance changes during the covered period (gap G4): a governance setting that
 | Assign a questionnaire to members | Yes, to active admins, owners and Members; not once sent | No | No |
 | Grant or invite the Vendor contact role | No: vendor contacts come in through the vendor portal | No | No |
 
-Assigning is recorded (`questionnaire.assigned`). The send stays four-eyes (section 3): an assignee who edits a questionnaire cannot approve its send.
+Assigning is recorded (`questionnaire.assigned`). A change of the people names the list it started from and is refused when that list is no longer the stored one; somebody on it who is suspended or whose role no longer works on questionnaires stays until they are taken off. The send stays four-eyes (section 3): an assignee who edits a questionnaire cannot approve its send.
 
 ## 35. Verified email domains for single sign-on (SSO phase S1; SSO_SCIM_PLAN section 4.1; draft for security and compliance review)
 

@@ -142,6 +142,29 @@ test("a questionnaire is assigned, and its questions and total are changed, with
   expect(errors).toEqual([]); await ctx.close();
 });
 
+test("changing who a questionnaire is assigned to keeps a colleague's change, and somebody who cannot work on questionnaires now", async ({ browser, baseURL }) => {
+  test.setTimeout(240_000);
+  const api = new ApiServer(baseURL!); const casey = await api.member("casey@northwind.example", "admin", "Casey Morgan"), jordan = await api.member("jordan@northwind.example", "admin", "Jordan Avery");
+  const owen = await api.member("owen@northwind.example", "owner", "Owen Hart"), erin = await api.member("erin@northwind.example", "employee", "Erin Cole"), priya = await api.member("priya@northwind.example", "employee", "Priya Nair");
+  const qid = String((await ok(api, "POST", "ws/questionnaires", { name: "Globex, CAIQ", total: 4 }, casey.cookie)).qid); const assign = (ids: string[]) => ok(api, "POST", `ws/questionnaires/${qid}/assign`, { ids }, jordan.cookie);
+  const names = async () => ((await api.call("GET", "ws/data/questionnaires", {}, casey.cookie)).body as { questionnaires: { qid: string; assignees?: { name: string }[] }[] }).questionnaires.find((q) => q.qid === qid)!.assignees?.map((x) => x.name).sort();
+  await assign([owen.id]);
+  const ctx = await browser.newContext(); const { page, errors } = await open(ctx, api, casey.cookie, `/ws/questionnaires/${qid}`); const dlg = page.getByRole("dialog"); const save = dlg.getByRole("button", { name: "Save", exact: true });
+  const change = page.getByRole("button", { name: /^Change who/ }); await change.click(); await expect(dlg.getByLabel("Owen Hart")).toBeChecked();
+  // a colleague changes the list, and another questionnaire comes in above it: refused, the dialog shows the current people with this person's change, and saving keeps them all
+  await assign([owen.id, erin.id]); await ok(api, "POST", "ws/questionnaires", { name: "Initech, SIG Lite", total: 4 }, jordan.cookie);
+  await dlg.getByLabel("Jordan Avery").check(); await save.click(); await expect(dlg.getByRole("alert")).toContainText("Somebody changed who this is assigned to");
+  expect(await names()).toEqual(["Erin Cole", "Owen Hart"]); for (const n of ["Owen Hart", "Erin Cole", "Jordan Avery"]) await expect(dlg.getByLabel(n)).toBeChecked();
+  await save.click(); await expect(dlg).toHaveCount(0); expect(await names()).toEqual(["Erin Cole", "Jordan Avery", "Owen Hart"]);
+  // somebody suspended is named in the dialog and stays until unticked
+  await assign([priya.id]); await ok(api, "POST", `ws/members/${priya.id}/suspend`, { reason: "On leave until the spring" }, jordan.cookie);
+  await push(page, "/ws/work"); await page.reload(); await settle(page); await push(page, `/ws/questionnaires/${qid}`); await change.click();
+  await expect(dlg.getByLabel("Priya Nair")).toBeChecked(); await expect(dlg.getByText("Cannot work on questionnaires now.")).toHaveCount(1);
+  await dlg.getByLabel("Owen Hart").check(); await save.click(); await expect(dlg).toHaveCount(0); await expect(page.locator("#toast")).toContainText("Priya Nair"); expect(await names()).toEqual(["Owen Hart", "Priya Nair"]);
+  await change.click(); await dlg.getByLabel("Priya Nair").uncheck(); await save.click(); await expect(dlg).toHaveCount(0); expect(await names()).toEqual(["Owen Hart"]);
+  expect(errors).toEqual([]); await ctx.close();
+});
+
 test("the AI system form shows the record as it is now, keeps what is typed and never replaces a colleague's newer text", async ({ browser, baseURL }) => {
   test.setTimeout(240_000);
   const api = new ApiServer(baseURL!);

@@ -106,7 +106,7 @@ export function QuestionnaireDetail({ id }: { id: string }) {
   // phase 4f: admins and owners give a questionnaire to members (a hint; the server decides)
   const canAssign = !sent && /^(admin|owner|super)/i.test(role);
   const assignees: svc.Assignee[] = q.assignees ?? [];
-  const assign = () => L.openModal("Assign questionnaire", (close) => <AssignForm i={i} current={assignees} close={close} L={L} />);
+  const assign = () => L.openModal("Assign questionnaire", (close) => <AssignForm qid={id} close={close} L={L} />);
   return (
     <Page title={q.name} rid={q.id} sub={sent ? "Sent to the customer" : undefined} back={back} acts={<>
       <StatusChip s={status} />

@@ -5,12 +5,11 @@
 import type { AiDescription, OwnedRequest } from "@/lib/actionable";
 import { API_ON } from "@/lib/rbac";
 import { SERVER_ROUTES } from "@/services/sodApprovals";
-import { loadWorkspace, wsPost } from "@/services/ws";
+import { readAgain } from "@/services/readAgain";
+import { wsPost } from "@/services/ws";
 import { addActionNoteDemo, addIssueNoteDemo, describeAiSystemDemo, markActionDoneDemo, proposeIssueClosureDemo, triageAiSignalDemo, withdrawIssueClosureDemo } from "./ownedDemo";
 
 const seg = (v: string | number) => encodeURIComponent(String(v));
-/** The server refused the change: the records are read again, then the refusal is shown. */
-const readAgain = async (e: unknown): Promise<never> => { const st = (e as { status?: number })?.status ?? 0; if (st >= 400 && st < 500) await loadWorkspace().catch(() => undefined); throw e; };
 /** The demo change as a promise, so a refusal (SodError) reaches the dialog the same way as the server's. */
 const demo = <T,>(fn: () => T): Promise<T> => new Promise<T>((done) => done(fn()));
 

@@ -32,7 +32,10 @@ describe("phase 4f demonstration: questionnaires for a Member", () => {
     expect(q.demoMembers()).toEqual(expect.arrayContaining([{ ...PRIYA, role: "employee" }, { id: "owner", name: "Owen Hart", role: "owner" }]));
     await q.assignQuestionnaire(contoso, [PRIYA, { id: "owner", name: "Owen Hart" }]);
     expect(DATA.questionnaires[contoso].assignees).toEqual([PRIYA, { id: "owner", name: "Owen Hart" }]);
-    await q.assignQuestionnaire(contoso, []);
+    // the list the person started from is no longer the one stored: refused, and nothing changes
+    await expect(q.assignQuestionnaire(contoso, [PRIYA], ["employee"])).rejects.toThrow(/changed since you opened it/); await expect(q.assignQuestionnaire(contoso, Array(51).fill(PRIYA))).rejects.toThrow(/at most 50 people/);
+    expect(DATA.questionnaires[contoso].assignees).toHaveLength(2);
+    await q.assignQuestionnaire(contoso, [], ["owner", "employee"]);
     as("employee");
     expect(DATA.questionnaires.filter(q.qVisible).map((x: any) => x.name)).toEqual(["Globex, vendor due diligence"]);
   });

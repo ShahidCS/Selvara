@@ -892,6 +892,13 @@ export const questionnaireWorkBlock = (role: string) => roleBlock(role, "questio
 /** Phase 4f (review section 6.4): a Member sees and works on only the questionnaires they wrote, edited or were given. */
 export const questionnaireAssigneeOnly = (role: string) => role === "employee";
 export const questionnaireAssignBlock = (role: string) => roleBlock(role, "assigning questionnaires", "admin", "owner");
+export const QUESTIONNAIRE_ASSIGNEES_MAX = 50;
+export const ASSIGNEES_TOO_MANY = `Assign a questionnaire to at most ${QUESTIONNAIRE_ASSIGNEES_MAX} people.`;
+/** Whether the people a questionnaire is assigned to are no longer the ones the person started from (`was`, member ids): the change is refused. */
+export const assigneesStale = (now: readonly { id: string }[] | undefined, was: unknown): boolean => {
+  if (!Array.isArray(was)) return false;
+  const a = new Set((now ?? []).map((x) => x.id)), b = new Set(was.map(String)); return a.size !== b.size || [...a].some((id) => !b.has(id));
+};
 /** GAP-057: a vendor questionnaire sent to a member is read and answered by its contact while their role is still Vendor (a contact moved to
  *  another role, such as Member, which also opens Questionnaires, no longer can). */
 export const vendorAnswerBlock = (role: string) => roleBlock(role, "answering a vendor questionnaire", "vendor");

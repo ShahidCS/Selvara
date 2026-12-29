@@ -17,9 +17,10 @@ import { clampText } from "@/lib/security";
 import { ANSWER_LIB, VENDOR_Q, type AnswerLibEntry } from "@/lib/trustData";
 import { answerBlock, answerShown, draftFor, isPublicAnswer, LIBRARY_CHANGED, librarySource, needQuestions, PUBLISH_CHANGED, PUBLISH_MAX, PUBLISH_PENDING, publishBlock, questionsBlock, questionsPlan, withQuestions,
   type AnswerBlock, type AnswerShown, type AnswerVisibility, type LibraryRef, type LibrarySource, type StoredSuggestion, type Suggestion } from "@/lib/answerLibrary";
-import { answerVisibilityBlock } from "@/lib/rulesWs";
+import { ASSIGNEES_TOO_MANY, QUESTIONNAIRE_ASSIGNEES_MAX, STALE_COPY, answerVisibilityBlock, assigneesStale } from "@/lib/rulesWs";
 import { DEMO_WRITTEN, demoQuestions } from "@/features/questionnaires/data/demoQuestions";
 import { apiFetch, viaApi } from "@/services/http";
+import { readAgain } from "@/services/readAgain";
 import { wsPost, wsUpload } from "@/services/ws";
 import { API_ON, ROLES } from "@/lib/rbac";
 import { roleReason } from "@/lib/grcSod";
@@ -310,16 +311,19 @@ export function setMandatory(i: number, n: number, on: boolean) {
   }, () => wsPost<{ n: number; mandatory: boolean }>(`/ws/questionnaires/${encodeURIComponent(DATA.questionnaires[i]?.qid ?? "")}/questions/${n}/mandatory`, { mandatory: on }));
 }
 /** Phase 4f (review section 6.4): an admin or owner gives a questionnaire to members (the list is replaced). In production a Member then sees
- *  only the questionnaires they wrote, edited or were given; the server checks each member and records the change. */
-export function assignQuestionnaire(i: number, people: Assignee[]) {
+ *  only the questionnaires they wrote, edited or were given; the server checks each member and records the change. `was`:
+ *  the member ids the person started from; when somebody changed the list meanwhile the change is refused and the records are read again. */
+export function assignQuestionnaire(i: number, people: Assignee[], was?: string[]) {
   return viaApi<{ qid: string; assignees: string[] }>(() => {
     assertRole("assigning questionnaires", "admin", "owner");
     const q = DATA.questionnaires[i]; if (!q) throw new SodError("Questionnaire not found.");
     if (q.status === "Complete") throw new SodError("This questionnaire has already been sent.");
-    q.assignees = people.slice(0, 50).map((x) => ({ id: x.id, name: x.name })); const names = people.slice(0, 50).map((x) => x.name);
+    if (people.length > QUESTIONNAIRE_ASSIGNEES_MAX) throw new SodError(ASSIGNEES_TOO_MANY);
+    if (assigneesStale(q.assignees, was)) throw new SodError(STALE_COPY);
+    q.assignees = people.map((x) => ({ id: x.id, name: x.name })); const names = people.map((x) => x.name);
     wsLog("questionnaire.assigned", `${q.name} to ${q.assignees.length ? names.join(", ") : "nobody"}`, "Vendor");
     return { qid: qid(q), assignees: names };
-  }, () => wsPost<{ qid: string; assignees: string[] }>(`/ws/questionnaires/${encodeURIComponent(DATA.questionnaires[i]?.qid ?? "")}/assign`, { ids: people.map((x) => x.id) }));
+  }, () => wsPost<{ qid: string; assignees: string[] }>(`/ws/questionnaires/${encodeURIComponent(DATA.questionnaires[i]?.qid ?? "")}/assign`, { ids: people.map((x) => x.id), was }).catch(readAgain));
 }
 /** Source "Mark complete" (sent to the customer). Now: submit for review. A reviewer other than the author/editors approves the send. */
 export function requestSend(i: number) {
