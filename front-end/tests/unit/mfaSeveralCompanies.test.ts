@@ -13,7 +13,7 @@ import type { MailMessage } from "@/server/mail";
 import { totpAt } from "@/lib/totp";
 import { testAuthenticator } from "./passkeyHelper";
 
-/* An MFA reset is account-wide, so for a member of more than one company it is made by Selvara platform staff only (SOD_MATRIX sections 3
+/* For a member of more than one company an MFA reset is made by Selvara platform staff only (SOD_MATRIX sections 3
    and 4; CONTROLS AUTH-07). A membership that can come back counts (suspended, or in a suspended company); one that ended does not. Server through `handle` against the in-memory stand-ins. Synthetic people and companies only. */
 const ORIGIN = "https://app.example.test"; const RP = "app.example.test"; const PW = "Lantern-orbit-Quince-71";
 let clock = 1_800_000_000_000; let d: Deps; let auth: MemoryAuth; let store: MemoryStore; let dir: MemoryDirectory; let NORTH = ""; let CONTOSO = "";
@@ -80,7 +80,7 @@ describe("a person in more than one company", () => {
     expect((await call("GET", "auth/session", {}, priya.cookie)).status).toBe(200); expect(log("person.mfa.reset.refused").at(-1)!.target).toMatch(/Priya Nair/);
     expect((await call("POST", `ws/approvals/${a.id}/reject`, { reason: "Selvara support does this one" }, casey.cookie)).status).toBe(200);
   });
-  it("a person in one company is reset by its admins as before; the notice and the email name the company", async () => {
+  it("a person in one company is reset by its admins; the notice and the email name the company", async () => {
     const { jordan, casey } = await two(); const priya = await member("priya@northwind.example", "Priya Nair", [NORTH, "employee"]);
     const a = body<{ id: string }>(await call("POST", `ws/people/${priya.id}/mfa-reset`, { ...FORM, approverId: casey.id }, jordan.cookie));
     expect((await call("POST", `ws/approvals/${a.id}/approve`, { reason: "Identity confirmed by call-back" }, casey.cookie)).status).toBe(200);

@@ -10,7 +10,7 @@ import {
 } from "@/features/policies/services/policies";
 
 /* The demonstration build follows the server's rules (policy-emergency-repeat.test.ts): an emergency change belongs to the version that names its
-   exception, a version number is used once, and an emergency change still in force after a rejection or lapse is the company admins' decision.
+   exception, a version number is used once, and an emergency change in force without an approval is the company admins' decision.
    Synthetic personas only: Jordan Avery and Casey Morgan (admins), Owen Hart (owner), Priya Nair (member). */
 const as = (role: string) => appStore.set({ role });
 afterEach(() => as("admin"));
@@ -30,8 +30,8 @@ async function decide(id: string, ex: string, how: "approve" | "reject") {
 async function second(name: string) {
   const id = await published(name); await decide(id, await emergency(id, name, "First emergency text."), "reject"); await emergency(id, name, "Second emergency text."); return id;
 }
-/** An older record: both changes numbered 1.1, both decided, the second still in force. */
-async function older(name: string) {
+/** Both changes numbered 1.1, both decided, the second in force. */
+async function unapproved(name: string) {
   const id = await second(name); const p = findPolicy(id); p.versions[2].ver = p.exceptions[1].ver = "1.1"; p.exceptions[1].status = "Rejected"; p.exceptions[1].decidedBy = "Casey Morgan"; return id;
 }
 
@@ -51,9 +51,9 @@ describe("demonstration: a second emergency change after a rejected one", () => 
   });
 });
 
-describe("demonstration: an emergency change still in force without an approval", () => {
+describe("demonstration: an emergency change in force without an approval", () => {
   it("is listed for the company admins only, and one of them puts the last approved version back", async () => {
-    const id = await older("Repeat policy D");
+    const id = await unapproved("Repeat policy D");
     for (const r of ["admin", "admin2"]) expect(tasks(r, id)).toMatchObject([{ kind: "policy-unapproved", path: `/ws/policies/${id}`, decision: true }]);
     for (const r of ["owner", "employee"]) expect(tasks(r, id)).toEqual([]);
     as("owner"); expect(whyCannotRestore(findPolicy(id))).toMatch(/requires admin/); await expect(restoreApprovedVersion(id, "The approved text applies")).rejects.toThrow(/requires admin/);
@@ -64,14 +64,14 @@ describe("demonstration: an emergency change still in force without an approval"
     as("admin"); await expect(restoreApprovedVersion(id, "The approved text applies")).rejects.toThrow(NOTHING_UNAPPROVED);
   });
   it("or a normal approval of its text is started, which its author never approves", async () => {
-    const id = await older("Repeat policy E"); as("admin2"); await startNormalApproval(id, "The change is still needed");
+    const id = await unapproved("Repeat policy E"); as("admin2"); await startNormalApproval(id, "The change is still needed");
     const p = findPolicy(id); expect(p.versions[3]).toMatchObject({ ver: "1.2", status: "Draft", body: "Second emergency text.", author: "Jordan Avery", editors: ["Jordan Avery"] });
     expect(liveVersion(p)!.body).toBe("Second emergency text."); expect(unapprovedOf(p)).toMatchObject({ underWay: true }); expect(tasks("admin2", id)).toEqual([]);
     expect(whyCannotStartApproval(p)).toMatch(/v1\.2 is already in progress/);
     as("admin"); await expect(submitForReview(id, "Jordan Avery")).rejects.toThrow(/author or a last editor/);
   });
   it("the approval that was started is the owner's to submit, and the admins' decision again once it went back or its text changed", async () => {
-    const name = "Repeat policy F"; const id = await older(name); as("admin2"); await startNormalApproval(id, "The change is still needed");
+    const name = "Repeat policy F"; const id = await unapproved(name); as("admin2"); await startNormalApproval(id, "The change is still needed");
     const counts = () => [tasks("admin", id).length, tasks("admin2", id).length, tasks("admin", id, "policy-submit").length, tasks("owner", id, "policy-submit").length];
     expect(counts()).toEqual([0, 0, 1, 0]);
     for (const how of ["reject", "return"] as const) {
@@ -80,7 +80,7 @@ describe("demonstration: an emergency change still in force without an approval"
       if (how === "reject") await rejectVersion(id, { reason: "The incident record does not support it", hash }); else await returnToDraft(id, "Name the systems it covers", hash);
       expect(counts(), how).toEqual([1, 1, 1, 0]);
     }
-    const g = await older("Repeat policy G"); as("admin2"); await startNormalApproval(g, "The change is still needed");
+    const g = await unapproved("Repeat policy G"); as("admin2"); await startNormalApproval(g, "The change is still needed");
     as("admin"); await savePolicy(g, { name: "Repeat policy G", body: "Unrelated text.", cycle: 12, note: "Rewritten" }); expect(tasks("admin2", g)).toHaveLength(1);
   });
   it("the person who published the emergency change never approves its text", async () => {

@@ -25,7 +25,7 @@ import { DATA } from "@/lib/data";
 import { generateReport, reportBlock, saveSchedule, scheduleHeldFor } from "@/features/reports/services/reports";
 import { boardPackHTML, exportedBoardPack } from "@/features/overview/lib/boardPack";
 
-/* Report packs follow the export permission of the data they hold (owner decision of 2026-12-29): the packs, their schedules, the board pack and
+/* Report packs follow the export permission of the data they hold (owner decision of 2026-12-29). The packs, their schedules, the board pack and
    the engagement report pass the checks of a table export. Through `handle`, against the in-memory stand-ins. Synthetic data only; the
    secret-shaped value is built at run time and is not real. */
 const ORIGIN = "https://app.example.test"; const PW = "Lantern-orbit-Quince-71";

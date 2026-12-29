@@ -847,9 +847,9 @@ export const VENDOR_ASSESSOR_GATE = "you recorded an assessment of this vendor, 
 export const VENDOR_APPROVER_ASSESS = "you are approving this vendor's onboarding gate, so a different person must record the assessment";
 /** BP-023: a blocked gate is reopened with a reason before anyone approves it, whatever the tier. */
 export const VENDOR_GATE_BLOCKED = "The onboarding gate is blocked. Reopen the gate with a reason before it can be approved.";
-/** Owner decision: a vendor whose gate was approved and that is raised to Critical needs its gate approved again, by the Critical number of
+/** Owner decision of 2026-12-29: a vendor whose gate was approved and that is raised to Critical needs its gate approved again, by the Critical number of
  *  people. It stays in use meanwhile, marked as awaiting approval; blocking the gate, or rejecting that approval, ends its use as for any
- *  vendor. `gateRenewal` holds that state until the gate is decided; one from before the gate was last reopened counts for nothing. */
+ *  vendor. `gateRenewal` holds that state until the gate is decided; one older than the gate's last reopening does not count. */
 export interface VendorGateRenewal { at: string; from: string; requestedBy: string; approvedBy: string }
 /** Whether an approved tier change needs the gate approved again. */
 export const vendorGateRenewalNeeded = (gate: string | undefined, from: string, to: string) => to === "Critical" && from !== "Critical" && gate === "Approved";

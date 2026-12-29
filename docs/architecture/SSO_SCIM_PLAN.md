@@ -86,7 +86,7 @@ Company setting `sso.mfa`:
 - External Auditors and Vendor contacts are not affected by `domain` enforcement (their addresses are outside the verified domains).
 - JIT (`sso.jit`, off by default): a first SSO sign-in by a verified-domain email with no membership creates one with the connection's default role, which must not be privileged (`admin`, `owner`). Privileged mappings create a pending role approval; the person starts as Member.
 - Switching company (`POST auth/company`) into a company that enforces SSO, from a session that did not come through that company's connection, asks for SSO first (V-006-6).
-- The other way round: a session that came through a company's connection enters another company only after the person confirms with their Selvara password and their own second step, and is a password session from then on; the second step is one the account had before that sign-in, and new recovery codes and passkeys need the same for a person in several companies (owner decision 2026-12-29; SOD_MATRIX section 38, CONTROLS AUTH-24).
+- The other way round: a session that came through a company's connection enters another company only after the person confirms with their Selvara password and their own second step (owner decision of 2026-12-29), and is a password session from then on. Chosen while building, not part of that decision: the second step is one the account had before that sign-in (DECISIONS.md, P8), and new recovery codes and passkeys need the same for a person in several companies (SOD_MATRIX section 38, CONTROLS AUTH-24).
 
 ### 4.6 Settings, plan gating and who may change them
 

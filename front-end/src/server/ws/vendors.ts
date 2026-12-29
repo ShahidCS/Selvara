@@ -26,7 +26,7 @@
    (BP-027, vendorAssessBlock; every other action keeps vendorManageBlock), and whoever recorded an assessment never approves that vendor's
    gate; a blocked gate is reopened with a reason before it can be approved (BP-023); a vendor is Active only once its gate is Approved
    (BP-026).
-   Raising a vendor whose gate is Approved to Critical reopens that gate (owner decision, lib/rulesWs.ts vendorGateRenewalNeeded): it needs the
+   Raising a vendor whose gate is Approved to Critical reopens that gate (owner decision of 2026-12-29, lib/rulesWs.ts vendorGateRenewalNeeded): it needs the
    Critical number of people again, under the gate's usual rules. The vendor stays in use and is marked as awaiting approval; company admins
    and owners are told; blocking the gate or rejecting that approval blocks the vendor.
    Changing a questionnaire's contact also ends the access of every colleague the earlier contact added (vendorportal.ts endCollaborators).
@@ -82,7 +82,7 @@ export interface VendorQuestionnaire {
   /** Owner decision of 2026-12-06: the preset of the vendor's tier when it was sent, and that tier (missing on one sent before the presets). */ preset?: VendorPreset; tier?: string;
   /** How many of the company's own questions (custom vendor questions add-on) it was sent with, after the preset's; missing: none. */ custom?: number;
   /** GAP-047: an open questionnaire cancelled by an admin or owner (kept, never deleted), with who, when and why. */ cancelledBy?: string; cancelledAt?: string; cancelReason?: string;
-  /** Sent to a member: each answer's revision, by position (missing: from before revisions). */ marks?: AnswerMark[];
+  /** Sent to a member: each answer's revision, by position (missing: revision 0). */ marks?: AnswerMark[];
 }
 /** GAP-047: a questionnaire still waiting for the contact's answers (it can be cancelled or given another contact). */
 export const OPEN_Q: readonly VendorQuestionnaire["status"][] = ["Sent", "Reopened"];
@@ -203,7 +203,7 @@ registerFourEyes("vendor.tier", { mod: "vendors", apply: async (_d, t, a, by, ms
   if (!isVendorTier(to)) invalid("Invalid tier.");
   // a questionnaire already sent keeps the questions it was sent with; the next one gets the new tier's preset
   const from = v.tier; v.tier = to; v.nextReview = await nextReviewOf(t, to);
-  // owner decision: raised to Critical, an approved gate needs approval again; the vendor stays in use while it is collected
+  // owner decision of 2026-12-29: raised to Critical, an approved gate needs approval again; the vendor stays in use while it is collected
   const renew = vendorGateRenewalNeeded(v.gate, from, to);
   if (renew) { v.gate = "Pending"; v.gateRenewal = { at: day(t.now), from, requestedBy: a.requestedByName, approvedBy: by }; }
   await save(t, rec);
@@ -621,7 +621,7 @@ export function vendorRoutes(h: WsHelpers) {
     return rec;
   };
   /** The answers as a draft or a submission. A page sends `changes`: the answers it changed, each with the revision it saw; one changed since
-   *  (the same questionnaire open elsewhere) is kept and named in `conflicts` (409), and nothing is submitted. A page from before revisions
+   *  (the same questionnaire open elsewhere) is kept and named in `conflicts` (409), and nothing is submitted. A page that sends no revisions
    *  sends `answers`, every one: it never replaces a newer answer (lib/answerRevisions.ts). */
   const answer = (submit: boolean) => wsRoute(h, "questionnaires", async (d, r, c) => {
     const old = Array.isArray(r.body.answers) ? (r.body.answers as unknown[]) : null; const given = Array.isArray(r.body.changes) ? (r.body.changes as unknown[]) : null;

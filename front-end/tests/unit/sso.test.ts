@@ -476,7 +476,7 @@ describe("entering another company from a session opened by single sign-on (SOD_
     expect((await plainCall("POST", "me/recovery-codes", {}, c)).status).toBe(200);
     await store.updateSession((await sessionOf(c)).idHash, { authMethod: null });
     expect((await plainCall("POST", "me/recovery-codes", {}, c)).body).toMatchObject({ code: STEP_UP_REQUIRED });
-    // a membership that can come back counts here too: what is added now would open that company again later
+    // a membership that can come back counts here too
     const other = dir.memberships.find((m) => m.userId === av.id && m.tenantId === OTHER)!; other.status = "Suspended"; const back = await viaProvider();
     expect(body<{ sso: unknown }>(await call("GET", "me/security", {}, back)).sso).toEqual({ fresh: false, ownPassword: true });
     const asked = await plainCall("POST", "me/recovery-codes", {}, back); expect(asked.body).toMatchObject({ code: STEP_UP_REQUIRED }); expect(error(asked)).not.toMatch(/compan|suspend/i);

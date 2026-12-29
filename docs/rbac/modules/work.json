@@ -84,7 +84,7 @@
       "channel": "a My Work task (and a weekly notice, see Third Parties)"
     },
     {
-      "trigger": "An emergency policy change is in force although it was rejected or not approved in time (an older record)",
+      "trigger": "An emergency policy change is in force without an approval (rejected, or not approved in time)",
       "recipients": "the company admins, until one of them decides (again when the normal approval they started goes back to draft or no longer has the text in force); the policy owner, while the draft of that approval waits to be submitted",
       "channel": "a My Work task that opens the policy"
     }

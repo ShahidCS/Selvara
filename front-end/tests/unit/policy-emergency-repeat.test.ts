@@ -16,7 +16,7 @@ import { totpAt } from "@/lib/totp";
 
 /* SOD_MATRIX section 5, through `handle` as /api runs it: a policy's emergency change is tied to its version by the exception, so a second
    emergency change after a rejected or lapsed one is read, approved, rejected and lapsed on its own text; a version number is used once; and an
-   emergency change that an older record still has in force after a rejection or lapse is shown to the company admins, who decide. Synthetic
+   emergency change in force without an approval is shown to the company admins, who decide. Synthetic
    people and company only. */
 const ORIGIN = "https://app.example.test"; const PW = "Lantern-orbit-Quince-71"; const NAME = "Access policy";
 let clock = 1_800_000_000_000; let d: Deps; let auth: MemoryAuth; let store: MemoryStore; let dir: MemoryDirectory; let ws: MemoryWsStore; let ACME = "";
@@ -78,7 +78,7 @@ const states = (p: Policy) => p.versions.map((v) => `${v.ver}:${v.status}${v.wit
 /** What members read in My Work. */
 const staffText = async (w: Who) => body<{ published: { body: string }[] }>(ok(await call("GET", "ws/data/me", {}, w.cookie))).published[0]?.body;
 const tasks = async (w: Who, kind = "policy-unapproved") => body<Actionable>(ok(await call("GET", "ws/data/actionable", {}, w.cookie))).tasks.filter((x) => x.kind === kind);
-/** The stored record, to set up an older one. */
+/** The stored record, to set up a state. */
 const stored = (id: string) => ws.rows.get(`${ACME}\u0000policy\u0000${id}`)!.data as unknown as Policy;
 async function lapse(t: Team, dueBy: string) {
   clock = Date.parse(dueBy + "T00:00:00Z") + 86_400_000 + 60_000;
@@ -115,29 +115,29 @@ describe("a second emergency change after a rejected one", () => {
     expect(states(await pol(t.jordan, id))).toEqual(["1.0:Published", "1.1:Superseded:rejected", "1.2:Superseded:lapsed"]);
     expect(logged("policy.exception.expired").at(-1)!.target).toMatch(/PX-2: Emergency change v1\.2 withdrawn because it was not approved within the deadline; v1\.0 is the live version again$/);
   });
-  it.each(["approve", "reject"])("a pending one that an older record numbered like the first is still decided on its own text (%s)", async (how) => {
+  it.each(["approve", "reject"])("a pending one with the same number as the first is decided on its own text (%s)", async (how) => {
     const { t, id } = await second(); const p = stored(id); p.versions[2].ver = "1.1"; p.exceptions[1].ver = "1.1";
     expect(await open(t.casey, id, "PX-2")).toMatchObject({ ver: "1.1", status: "Published", body: "Second emergency text." });
     ok(await decide(t.casey, id, "PX-2", how));
     expect(await staffText(t.priya)).toBe(how === "approve" ? "Second emergency text." : "Approved text.");
   });
 });
-describe("an emergency change an older record still has in force without an approval", () => {
-  /** An older record: the second change has the first one's number, its exception is decided, and it is still in force. */
-  async function older(status: "Rejected" | "Expired" = "Rejected") {
+describe("an emergency change in force without an approval", () => {
+  /** The second change has the first one's number, its exception is decided, and it is in force. */
+  async function unapproved(status: "Rejected" | "Expired" = "Rejected") {
     const t = await team(); const id = await published(t);
     await emergency(t, id, "First emergency text."); ok(await decide(t.casey, id, "PX-1", "reject"));
     await emergency(t, id, "Second emergency text.");
     const p = stored(id); p.versions[2].ver = "1.1"; p.ver = "1.1"; Object.assign(p.exceptions[1], { ver: "1.1", status, decidedBy: "Casey Morgan" }); return { t, id };
   }
   it.each([["Rejected", "its retrospective approval was rejected"], ["Expired", "it was not approved within the deadline"]] as const)("is left in force and listed for every company admin, and for nobody else (%s)", async (status, why) => {
-    const { t, id } = await older(status);
+    const { t, id } = await unapproved(status);
     expect(await staffText(t.priya)).toBe("Second emergency text."); // nothing is put back by itself
     for (const w of [t.jordan, t.casey]) expect(await tasks(w)).toMatchObject([{ id: `policy-unapproved:${id}`, path: `/ws/policies/${id}`, decision: true, sev: "High", detail: `Emergency change v1.1 is in force without an approval: ${why}.` }]);
     for (const w of [t.owen, t.priya]) expect(await tasks(w)).toEqual([]);
   });
   it("one admin puts the last approved version back in force, with a reason and an audit entry", async () => {
-    const { t, id } = await older(); const at = `ws/policies/${id}/restore`;
+    const { t, id } = await unapproved(); const at = `ws/policies/${id}/restore`;
     for (const w of [t.owen, t.priya]) expect((await call("POST", at, { reason: "The approved text applies" }, w.cookie)).status).toBe(403);
     expect((await call("POST", at, { reason: "short" }, t.casey.cookie)).status).toBe(400); expect(await staffText(t.priya)).toBe("Second emergency text.");
     expect(body(ok(await call("POST", at, { reason: "The approved text applies" }, t.jordan.cookie)))).toEqual({ ver: "1.0" }); // its text was approved by Owen, so any admin may
@@ -149,7 +149,7 @@ describe("an emergency change an older record still has in force without an appr
     expect((await emergency(t, id, "Another text.")).ver).toBe("1.2");
   });
   it("or a normal approval of the text in force is started: its author never approves it, and it replaces the change once published", async () => {
-    const { t, id } = await older(); const at = `ws/policies/${id}/start-approval`;
+    const { t, id } = await unapproved(); const at = `ws/policies/${id}/start-approval`;
     for (const w of [t.owen, t.priya]) expect((await call("POST", at, { reason: "The change is still needed" }, w.cookie)).status).toBe(403);
     expect(body(ok(await call("POST", at, { reason: "The change is still needed" }, t.casey.cookie)))).toEqual({ ver: "1.2" });
     let p = await pol(t.casey, id);
@@ -167,7 +167,7 @@ describe("an emergency change an older record still has in force without an appr
     p = await pol(t.casey, id); expect(states(p)).toEqual(["1.0:Superseded", "1.1:Superseded:rejected", "1.1:Superseded", "1.2:Published"]); expect(await tasks(t.casey)).toEqual([]);
   });
   it("a draft already in progress keeps the task open and is not replaced", async () => {
-    const { t, id } = await older(); ok(await call("PATCH", `ws/policies/${id}`, { name: NAME, body: "Better text.", note: "Reworked wording" }, t.jordan.cookie));
+    const { t, id } = await unapproved(); ok(await call("PATCH", `ws/policies/${id}`, { name: NAME, body: "Better text.", note: "Reworked wording" }, t.jordan.cookie));
     expect(err(await call("POST", `ws/policies/${id}/start-approval`, { reason: "The change is still needed" }, t.casey.cookie))).toMatch(/v1\.2 is already in progress/);
     expect(await tasks(t.casey)).toHaveLength(1);
     ok(await call("POST", `ws/policies/${id}/restore`, { reason: "The approved text applies" }, t.casey.cookie));
@@ -183,7 +183,7 @@ describe("an emergency change an older record still has in force without an appr
 });
 describe("a normal approval of the text in force that was started", () => {
   const PUBLISHER = "Segregation of duties: the person who published this text as an emergency change cannot approve or publish it.";
-  /** Owen owns and wrote the policy, Jordan published its emergency change, Casey rejected it; an older record still has it in force. Jordan
+  /** Owen owns and wrote the policy, Jordan published its emergency change, Casey rejected it, and it is in force. Jordan
    *  starts the normal approval (v1.2), and Lena is a third person who can approve. */
   async function started() {
     const t = { ...await team(), lena: await member("lena@northwind.example", "owner", "Lena Fischer") };
@@ -244,7 +244,7 @@ describe("a first version published as an emergency change and rejected", () => 
     expect(await ack()).toBe("1.0"); ok(await decide(t.casey, id, "PX-1", "reject")); expect(states(await pol(t.jordan, id))).toEqual(["1.1:Draft"]);
     expect(logged("policy.exception.rejected").at(-1)!.target).toMatch(/Emergency change v1\.0 returned to draft because its retrospective approval was rejected; the draft is now v1\.1/);
     ok(await call("PATCH", at, { name: NAME, body: "Text B.", note: "Rewritten" }, t.jordan.cookie)); await normal(t, id); expect(states(await pol(t.jordan, id))).toEqual(["1.1:Published"]);
-    // an older record may have used one number for both texts: the reminders count acknowledgements of the text in force, as My Work does
+    // one number for both texts: the reminders count acknowledgements of the text in force, as My Work does
     stored(id).versions[0].ver = stored(id).ver = "1.0";
     clock += 40 * 86_400_000; await runTick(d, ["policy-acknowledgement"], () => 0);
     const reminded = store.notices.filter((n) => /^Reminder: read and acknowledge policy/.test(n.text)).map((n) => n.userId).sort();

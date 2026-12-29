@@ -37,7 +37,7 @@ describe("an emergency version and its exception", () => {
     expect(unwindEmergency(v, ex[1], ex, "2027-01-10", "rejected")).toMatchObject({ changed: true, toDraft: null });
     expect(v.map((x) => x.status)).toEqual(["Published", "Superseded", "Superseded"]);
   });
-  it("an older version without an exception id is matched by its number only when one version and one exception can be meant", () => {
+  it("a version without an exception id is matched by its number only when one version and one exception can be meant", () => {
     const one: V[] = [{ ver: "1.0", status: "Superseded" }, { ver: "1.1", status: "Published", emergency: true }];
     expect(emergencyVersionOf(one, { id: "PX-1", ver: "1.1" }, [{ id: "PX-1", ver: "1.1", status: "Pending" }])).toBe(one[1]);
     const both = two().map(({ exceptionId, ...x }) => { void exceptionId; return x; }) as V[]; const ex = px("Rejected", "Expired");

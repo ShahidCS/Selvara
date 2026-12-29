@@ -15,7 +15,7 @@ The anonymous public Trust Center at /trust/&lt;company code&gt;, off until a co
 **Public page view** (owned by built on each request from the company's Trust Center records (read only))
 
 - company name and code
-- published sections only: FAQ (library answers made public), sub-processors (approved vendors that process customer data), updates (last 5 public documents), live control status by domain, documents (public ones named; ones under NDA counted unless granted)
+- published sections only: FAQ (library answers made public), sub-processors (vendors that process customer data and whose gate is approved, or is being approved again after a raise to Critical), updates (last 5 public documents), live control status by domain, documents (public ones named; ones under NDA counted unless granted)
 - chatbot on/off
 - visitor block (masked address, account, requests, subscription) when verified
 
@@ -178,7 +178,7 @@ The 9 role columns do not apply to visitors: anyone, including company members a
 
 **What can the public see without verifying?**
 
-Only while the company's page is on: the company name, the sections the company publishes (FAQ answers made public, approved sub-processors that process customer data, the last 5 public documents as updates, the live control status by domain only if a second admin approved it, and documents: public ones named and openable, documents under NDA only as a count), and the chatbot (answers only from library answers made public; none while the FAQ section is hidden). Opening public documents and asking questions are rate-limited per network address and per company.
+Only while the company's page is on: the company name, the sections the company publishes (FAQ answers made public, sub-processors that process customer data and whose gate is approved or is being approved again after a raise to Critical, the last 5 public documents as updates, the live control status by domain only if a second admin approved it, and documents: public ones named and openable, documents under NDA only as a count), and the chatbot (answers only from library answers made public; none while the FAQ section is hidden). Opening public documents and asking questions are rate-limited per network address and per company.
 
 **What can a verified visitor do?**
 

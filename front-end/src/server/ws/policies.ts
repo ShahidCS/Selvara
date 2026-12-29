@@ -6,8 +6,8 @@
    an emergency change on a 0.x draft records the published 1.0 (the demonstration does too); "Next review" and dates are the server's (UTC).
    An emergency change whose retrospective approval is rejected, or not given within 5 business days (the request expires then), stops being the
    live policy (src/lib/policyEmergency.ts); its version is found by the exception it names, never by its number, and a new draft never reuses a
-   number. An older record whose emergency version is still in force after a rejection or lapse is left as it is until a Company Admin decides: the
-   last approved version back in force, or a normal approval of the text (listed in their My Work). The owner never approves or publishes their own
+   number. An emergency version in force without an approval is settled by a Company Admin: the last approved version back in force, or a
+   normal approval of the text (listed in their My Work). The owner never approves or publishes their own
    policy, however they became the owner, and offboarding that makes the named approver the owner returns the version to draft.
    WS6 (policyReading.ts): an acknowledgement or a decision (approve, reject, request changes, publish, save and decide later, and the
    retrospective approval or rejection of an emergency change, on its emergency version) is refused unless the server served that exact
@@ -558,8 +558,8 @@ export function policyRoutes(h: WsHelpers) {
         await save(t, rec); await t.audit("policy.emergency.published", `${p.id} v${w!.ver} by ${me.name}; exception ${exId} (${ap.id}) due ${due}`, "Policy");
         return ok({ exId, dueBy: due });
       }
-      /* An emergency change in force although its retrospective approval was rejected or ran out (an older record). Any Company Admin puts the
-         last approved version back in force: its text was already approved by a second person. Or they start a normal approval of the text in
+      /* An emergency change in force without an approval (rejected, or not approved in time). Any Company Admin puts the last approved
+         version back in force: its text was already approved by a second person. Or they start a normal approval of the text in
          force: a draft with that text, its authors, its editors and the person who published it, so that none of them can approve it, which the
          policy's owner submits to a named approver as any other draft. Both with a reason; until then the version in force stays. */
       if (what === "restore" || what === "start-approval") {

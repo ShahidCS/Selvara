@@ -514,7 +514,7 @@ export async function decideException(id: string, exId: string, decision: "appro
   }, () => send<any>("POST", `/policies/${enc(id)}/exceptions/${enc(exId)}`, { decision, reason, ...(hash ? { hash } : {}) }));
 }
 
-/* ---------- an emergency change in force without an approval (an older record): a Company Admin decides, as on the server ---------- */
+/* ---------- an emergency change in force without an approval: a Company Admin decides, as on the server ---------- */
 /** The policy's emergency version in force although its retrospective approval was rejected or ran out (null: there is none). */
 export const unapprovedOf = (p: any): UnapprovedInForce<PolicyVersion> | null => unapprovedInForce(p?.versions as PolicyVersion[] | undefined, p?.exceptions as PolicyException[] | undefined);
 export const whyCannotRestore = (p: any): string | null => policyUnapprovedBlock(getActor().base) || restoreBlock(unapprovedOf(p));

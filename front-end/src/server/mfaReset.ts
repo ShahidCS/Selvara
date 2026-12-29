@@ -19,10 +19,10 @@ export async function removePasskeysOnReset(d: Deps, userId: string, keep: boole
   return keys.length;
 }
 
-/* An authenticator belongs to the account, not to one company, so a reset reaches every company the person belongs to. For a member of more
-   than one company it is therefore made only by Selvara platform staff (owner decision; SOD_MATRIX sections 3 and 4): their company's admins
-   are refused, when they ask and again when the request is approved, with an answer that says nothing about other companies. A membership
-   that can come back counts (directory.ts inSeveralCompanies): the reset would still hold when it does. */
+/* An authenticator belongs to the account, not to one company. For a member of more than one company the reset is made only by Selvara
+   platform staff (owner decision of 2026-12-29; SOD_MATRIX sections 3 and 4): their company's admins are refused, when they ask and again when
+   the request is approved, with an answer that says nothing about other companies. A membership that can come back counts
+   (directory.ts inSeveralCompanies). */
 export const SUPPORT_RESETS = "Selvara support resets this person's two-step verification. Contact Selvara support, who check the person's identity first.";
 /** Whether only platform staff may reset this person. A directory read: call it before the unit of work. */
 export const supportResets = (d: Deps, userId: string): Promise<boolean> => d.dir.inSeveralCompanies(userId);

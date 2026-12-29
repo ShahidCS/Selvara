@@ -2,8 +2,8 @@
    screens; nothing here is a control on its own: the server decides each save (answerSave) in its own unit of work.
    - Each answer carries a revision, raised by every change. A page sends only the answers it changed, each with the revision it saw. A change
      made on an older revision is a conflict: the saved answer stays, and the person sees both and chooses.
-   - An answer from before revisions counts as revision 0.
-   - A page opened before revisions sends every answer without one. It only fills answers nobody has given yet, or changes what the same person
+   - An answer with no revision counts as revision 0.
+   - A page that sends no revisions sends every answer. It only fills answers nobody has given yet, or changes what the same person
      saved from such a page (`old`); any other difference keeps the saved answer. */
 export interface AnswerMark { rev?: number; /** who saved it last from a page that sends no revision (an id or a hash, never an address) */ old?: string }
 export type SaveVerdict = "same" | "save" | "conflict";

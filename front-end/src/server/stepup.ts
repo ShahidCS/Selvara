@@ -42,8 +42,8 @@ const bySso = (c: Pick<Ctx, "s">) => c.s.authMethod === "sso";
 /** Opened by single sign-on, or by a method that was not recorded. */
 export const notByPassword = (s: SessionRow): boolean => !!s.ssoConnection || (s.authMethod !== "password" && s.authMethod !== "magic");
 /** Whether this session's sign-in does not stand in for the Selvara password: opened by single sign-on (or by a method not recorded), and
- *  the person belongs to several companies, so one company's identity provider would speak for the others. A membership that can come back
- *  counts (directory.ts inSeveralCompanies): a passkey or recovery codes added now would still open that company then. It only asks for more.
+ *  the person belongs to several companies. A session opened by single sign-on counts in its connection's company only. A membership that can
+ *  come back counts (directory.ts inSeveralCompanies). The rule only asks for more.
  *  "Forgot password" gives the password to someone who never set one and has an authenticator app; someone with a passkey only goes to Selvara
  *  support, who reset the second step, passkeys included, so that an app can be added at the next sign-in. */
 export const ssoNotEnough = async (d: Deps, s: SessionRow): Promise<boolean> =>

@@ -234,7 +234,7 @@ async function finish(d: Deps, r: Req, ticketId: string, t: Ticket, extra: Recor
   // AUTH-30: a lock set since the link was opened holds (checked before a completed sign-in clears it)
   if (t.via === "magic" && (await locked(d, t.email))) { await d.store.kvDel("ticket", ticketId); if (t.access) await d.auth.signOut({ access: t.access, refresh: t.refresh }); return err(423, THROTTLED); }
   await d.store.kvDel("ticket", ticketId);
-  // wrong passwords stop counting once the person has used something of their own; the provider's word alone (or an app added just now) does not end the count
+  // a sign-in with something of the person's own (password, app or passkey) ends the count of wrong passwords; one on the provider's word alone keeps it
   if (!t.sso || t.method === "totp" || t.method === "passkey") await d.store.kvDel("lock", t.email);
   const rec = await ipRec(d, r.ip); rec.fails = []; await d.store.kvSet("ip", r.ip, rec, IP_POLICY.RESET_MS);
   if (t.access) await d.auth.signOut({ access: t.access, refresh: t.refresh }); // the Supabase session was only for the MFA step

@@ -83,9 +83,9 @@ async function portal() {
 }
 const get = async (c: Jar) => body<View>(await call("GET", "vendor-portal/questionnaire", {}, c));
 const draft = async (c: Jar, items: Record<string, unknown>) => { const r = await call("POST", "vendor-portal/draft", { items }, c); return { ...body<View>(r), status: r.status }; };
-/** What a page from before revisions sends: every question, as the page holds it. */
+/** What a page that sends no revisions sends: every question, as the page holds it. */
 const everything = (v: View, change: Record<string, { answer: string; comment: string }> = {}) => Object.fromEntries(QS.map((id) => [id, change[id] ?? { answer: v.items[id].answer, comment: v.items[id].comment }]));
-/** The stored questionnaire, changed as an earlier release would have left it. */
+/** The stored questionnaire, to set up a state. */
 const stored = (qid: string, change: (q: PortalQuestionnaire) => void) => d.ws.tx({ id: "", name: "Test", role: "system", tenantId: ACME, ip: "" }, clock, async (t) => {
   const rec = (await t.get<PortalQuestionnaire>("vendor-questionnaire", qid))!; change(rec.data); await t.update("vendor-questionnaire", qid, rec.data, rec.version);
 });
@@ -110,7 +110,7 @@ describe("the vendor portal: a contact and a colleague answer at the same time",
     expect((await draft(help, { [a]: { answer: "N", comment: "Contact's answer", rev: 1 } })).status).toBe(200); // the same words: nothing to decide
     for (const rev of [null, "2", 1.5, 99]) expect((await draft(help, { [a]: { answer: "P", comment: "", rev } })).status, String(rev)).toBe(409); // not the saved revision
   });
-  it("a page from before revisions sends every answer: it saves its own and never replaces a newer one", async () => {
+  it("a page that sends no revisions sends every answer: it saves its own and never replaces a newer one", async () => {
     const { lead, help } = await portal(); const page = await get(lead); const [a, b, c] = QS;
     expect((await draft(help, { [a]: { answer: "Y", comment: "Colleague's answer", rev: 0 } })).status).toBe(200);
     const one = await draft(lead, everything(page, { [b]: { answer: "N", comment: "Pla" } }));
@@ -118,12 +118,12 @@ describe("the vendor portal: a contact and a colleague answer at the same time",
     expect(one.items[a].comment).toBe("Colleague's answer"); expect(one.items[b].comment).toBe("Pla");
     // the same page goes on typing in its own answer
     expect((await draft(lead, everything(page, { [b]: { answer: "N", comment: "Planned" } }))).items[b].comment).toBe("Planned");
-    // once someone changed it on a page with revisions, the earlier page no longer does
+    // once someone changed it on a page with revisions, the page without them does not
     await draft(help, { [b]: { answer: "P", comment: "Partly in place", rev: 2 } });
     const last = await draft(lead, everything(page, { [b]: { answer: "N", comment: "Planned now" }, [c]: { answer: "NA", comment: "" } }));
     expect(last.conflicts).toEqual([a, b]); expect(last.items[b].comment).toBe("Partly in place"); expect(last.items[c].answer).toBe("NA");
   });
-  it("answers stored before revisions count as revision 0 and are not replaced by a page that sends none", async () => {
+  it("answers stored without a revision count as revision 0 and are not replaced by a page that sends none", async () => {
     const { qid, lead } = await portal(); const page = await get(lead); const [a] = QS;
     await stored(qid, (q) => { q.portal!.items[a] = { answer: "Y", comment: "Stored earlier" }; });
     expect((await draft(lead, everything(page))).items[a].comment).toBe("Stored earlier");
@@ -162,7 +162,7 @@ describe("the vendor portal: evidence files attached from more than one page", (
     expect((await attach(help, a, "again.pdf", theirs.items[a].file!.id)).status).toBe(409); expect((await get(lead)).items[a].file!.name).toBe("contact.pdf");
     expect(JSON.stringify(next)).not.toContain("vendor-q/"); // the storage path is never sent
   });
-  it("a page from before this check adds a file where there is none and never replaces one", async () => {
+  it("a page that names no file adds one where there is none and never replaces one", async () => {
     const { lead } = await portal(); const [a] = QS; expect((await attach(lead, a, "first.pdf")).status).toBe(200);
     expect(await attach(lead, a, "second.pdf")).toMatchObject({ status: 409, error: `This page is out of date, so your file was not added. ${a} already has a file (first.pdf). Reload the page, then replace it if needed.` });
     expect((await get(lead)).items[a].file!.name).toBe("first.pdf");
@@ -187,11 +187,11 @@ describe("a member's questionnaire open in two places", () => {
     expect((await call("POST", `${path}/submit`, { changes: [{ i: 0, a: "Answer 1", rev: 1 }] }, vee.c)).status).toBe(200);
     expect(await mine(vee.c)).toMatchObject({ status: "Submitted" });
   });
-  it("a page from before revisions sends every answer: a blank or an older one never replaces what is saved", async () => {
+  it("a page that sends no revisions sends every answer: a blank or an older one never replaces what is saved", async () => {
     const { vee, qid } = await open(); const path = `ws/vendor-questionnaires/${qid}`; const old = Array.from({ length: 12 }, () => "");
     await call("POST", `${path}/answers`, { changes: [{ i: 0, a: "Newer answer", rev: 0 }] }, vee.c);
-    const r = await call("POST", `${path}/answers`, { answers: old.map((_, i) => (i === 5 ? "From the earlier page" : "")) }, vee.c);
-    expect(r).toMatchObject({ status: 409, body: { conflicts: [0] } }); expect((await mine(vee.c)).answers).toMatchObject({ 0: "Newer answer", 5: "From the earlier page" });
+    const r = await call("POST", `${path}/answers`, { answers: old.map((_, i) => (i === 5 ? "From the page without revisions" : "")) }, vee.c);
+    expect(r).toMatchObject({ status: 409, body: { conflicts: [0] } }); expect((await mine(vee.c)).answers).toMatchObject({ 0: "Newer answer", 5: "From the page without revisions" });
     expect((await call("POST", `${path}/answers`, { nothing: true }, vee.c)).status).toBe(400);
   });
 });
@@ -237,7 +237,7 @@ describe("the company changes the contact: colleagues the earlier contact added 
     expect(await get(await signIn(again))).toMatchObject({ status: "Sent" });
     if (next.endsWith("vendor.example")) { await call("POST", "vendor-portal/collaborators", { email: HELP }, now); expect((await call("POST", "vendor-portal/open", { token: link })).status).toBe(404); expect((await call("POST", "vendor-portal/open", { token: tokenTo(HELP) })).status).toBe(200); }
   });
-  it("a colleague outside the contact's domain opens nothing, also one kept from before", async () => {
+  it("a colleague outside the contact's domain opens nothing, also one already on the questionnaire", async () => {
     const { jordan, qid, help } = await portal(); await stored(qid, (q) => { q.portal!.email = "lead@newowner.example"; q.contact = "lead@newowner.example"; });
     expect((await call("GET", "vendor-portal/questionnaire", {}, help)).status).toBe(404); expect((await call("POST", "vendor-portal/open", { token: tokenTo(HELP) })).status).toBe(404);
     expect(body<{ portalContacts: { email: string }[] }>(await call("GET", "ws/data/vendors", {}, jordan.c)).portalContacts.map((x) => x.email)).toEqual(["lead@newowner.example"]);

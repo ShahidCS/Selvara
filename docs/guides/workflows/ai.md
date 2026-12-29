@@ -164,7 +164,7 @@ Every entry is written to the company's (or, in the Admin Console, the platform'
 
 | Case | What happens |
 |---|---|
-| Owner leaves the company | Offboarding does not move AI systems; the departed owner stays until an admin or owner reassigns it. Signals raised meanwhile create risks or issues owned by the removed person. |
+| Owner leaves the company | Offboarding moves their AI systems that are not archived to the successor chosen for it, an admin or owner (GAP-037). An archived system keeps the departed owner's name. |
 | Role downgraded mid-workflow | Roles are read at every request; a person who loses admin/owner loses the whole module at once, even for systems they own. Pending four-eyes requests keep their forbid list from request time. |
 | Record reassigned | Owner changes immediately. Whoever owned the system while a classification draft, an impact assessment or a review was open stays excluded from deciding it, so reassigning the system does not let its former owner decide. |
 | Plan limit reached | No plan limit in code; 200 signals per system, 30 oversight measures, 20 assessment versions kept. |

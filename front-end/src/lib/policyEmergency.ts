@@ -2,14 +2,13 @@
    rejected, or not given by the deadline (5 business days). One admin's emergency publication does not stay the live policy without a second
    person: the latest earlier version that was properly approved is live again; with none, the change goes back to draft for the normal review
    (unless a newer draft already exists, in which case it is withdrawn).
-   An emergency version and its exception belong together by the exception's id, never by the version number: an older record can hold two
-   emergency versions of one number. A version from before versions named their exception is matched by its number, and only when exactly one
-   version and one exception can be meant; otherwise nothing is matched (deny by default).
-   An emergency version still in force although its exception was rejected or ran out (an older record) is not changed by itself: a Company
-   Admin puts the last approved version back in force, or starts a normal approval of the text (unapprovedInForce, restoreApproved).
+   An emergency version and its exception are matched by the exception's id, never by the version number. A version that names no exception is
+   matched by its number, and only when exactly one version and one exception can be meant; otherwise nothing is matched (deny by default).
+   An emergency version in force without an approval is settled by a Company Admin: they put the last approved version back in force, or start a
+   normal approval of the text (unapprovedInForce, restoreApproved).
    A normal approval that was started settles the matter only while it is under way: sent back to draft after its review, or with another text
-   than the one in force, it leaves the decision with the admins again. A change that returns to draft takes a new number, so the text that
-   was in force under the old one and the text published later never share it.
+   than the one in force, it leaves the decision with the admins again. A change that returns to draft takes a new number: a number
+   stands for one text.
    Shared by the server (server/ws/policies.ts) and the demonstration build. Pure: it changes the versions it is given and says what it did;
    the caller saves, logs and tells the owner. */
 
@@ -37,7 +36,7 @@ const unclaimed = (versions: EmergencyVersion[], exceptions: EmergencyException[
   exceptions.filter((e) => e.ver === ver && !(e.id && versions.some((v) => v.exceptionId === e.id)));
 
 /** The version an emergency change published: the one that names the exception. None once a rejection or lapse returned it to draft, or when
- *  an older record does not tell which version is meant. */
+ *  more than one version can be meant. */
 export function emergencyVersionOf<V extends EmergencyVersion>(versions: V[], ex: { id?: string; ver: string }, exceptions: EmergencyException[]): V | undefined {
   const own = ex.id ? versions.filter((v) => v.emergency && v.exceptionId === ex.id) : [];
   if (own.length) return own.length === 1 ? own[0] : undefined;

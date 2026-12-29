@@ -1,6 +1,6 @@
-/* What each report holds, and so which export permissions it needs (owner decision of 2026-12-29): a report pack follows the export permission of
-   the data it holds. Shared by the server (server/ws/packs.ts, which decides) and the browser (which shows why a pack is not offered, and the
-   demonstration's service).
+/* What each report holds, and so which export permissions it needs: a report pack follows the export permission of the data it holds (owner
+   decision of 2026-12-29). Shared by the server (server/ws/packs.ts, which decides) and the browser (which shows why a pack is not offered,
+   and the demonstration's service).
    - An area is a module whose records or named items the file contains. The person needs the export permission of every area
      (lib/exportPolicy.ts canExportModule; Team & Rules > Export permissions).
    - Totals that the person's Overview already shows them (counts, percentages) need no extra permission: `totals` says which.

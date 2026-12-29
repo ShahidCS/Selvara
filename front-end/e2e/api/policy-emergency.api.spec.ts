@@ -4,8 +4,8 @@ import type { Policy } from "@/server/ws/policies";
 import { ApiServer, settle } from "./apiServer";
 
 /* Emergency policy changes in the production screens (NEXT_PUBLIC_API_MODE=http) against the real server code over the in-memory stand-ins
-   (apiServer.ts): a second emergency change after a rejected one opens on its own text; an emergency change an older record still has in force
-   after a rejection is shown to a company admin on the policy and in My Work, and they decide; the policy's owner is told what they do next.
+   (apiServer.ts): a second emergency change after a rejected one opens on its own text; an emergency change in force
+   without an approval is shown to a company admin on the policy and in My Work, and they decide; the policy's owner is told what they do next.
    Synthetic people and company only. */
 const push = (page: Page, to: string) => page.evaluate((p) => (window as unknown as { next: { router: { push: (u: string) => Promise<boolean> } } }).next.router.push(p), to);
 const DEV_ONLY = /_clientMiddlewareManifest/; const NAME = "Access policy";
@@ -39,12 +39,12 @@ test("a repeated emergency change opens on its own text; one in force without an
     }
     return id;
   };
-  /** An older record: the second change is rejected and still in force, with the first one's number. */
-  const older = (id: string) => {
+  /** The second change is rejected and in force, with the first one's number. */
+  const unapproved = (id: string) => {
     const p = (api.d.ws as MemoryWsStore).rows.get(`${api.company}\u0000policy\u0000${id}`)!.data as unknown as Policy;
     p.versions[2].ver = p.exceptions[1].ver = p.ver = "1.1"; Object.assign(p.exceptions[1], { status: "Rejected", decidedBy: "Casey Morgan" });
   };
-  const a = await seed(); const b = await seed(); older(b); const c = await seed(); older(c);
+  const a = await seed(); const b = await seed(); unapproved(b); const c = await seed(); unapproved(c);
   const s = await as(browser, api, casey.cookie); const p = s.page;
 
   await push(p, `/ws/policies/${a}`);

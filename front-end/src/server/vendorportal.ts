@@ -360,7 +360,7 @@ const fileTag = (f: PortalItem["file"]) => (f ? h(`vendor-file|${f.path}`).slice
 /** What the vendor may change now: everything before the first submission, only the questions reopened for clarification afterwards. */
 const editable = (rec: Rec<PortalQuestionnaire>, p: Portal) => (rec.data.status === "Sent" ? questionsOf(p).map((q) => q.id) : rec.data.status === "Reopened" ? p.clarify : []);
 /** Saves the answers a page sends. Each is decided on its own (answerSave): one changed since the page saw it stays as it is saved and is
- *  named in `conflicts`; the others are stored. A page from before revisions sends every answer without one and never replaces a newer one. */
+ *  named in `conflicts`; the others are stored. A page that sends no revisions sends every answer and never replaces a newer one. */
 const draft = signedIn(async (d, r, v) => {
   const items = (r.body.items && typeof r.body.items === "object" ? r.body.items : {}) as Record<string, { answer?: unknown; comment?: unknown; rev?: unknown }>;
   const me = h(`answered|${v.email}`).slice(0, 16);
@@ -396,7 +396,7 @@ const upload = signedIn(async (d, r, v) => {
   // refusal is recorded in the customer's audit log, attributed to the vendor contact, and answered 422 (also a security event, core.ts).
   const f = await acceptUpload(d, visitorActor(v.tenantId, v.email, r.ip), r, "vendor-portal", qid); const bytes = f.bytes;
   const path = `${v.tenantId}/vendor-q/${v.subject}/${qid}-${randomBytes(6).toString("hex")}.${f.ext}`; let replaced = ""; let stored = false;
-  const had = r.query?.had?.[0]; // the file the page showed ("" for none; missing: a page from before this check, which counts as none)
+  const had = r.query?.had?.[0]; // the file the page showed ("" for none; missing counts as none)
   const out = await withQ(d, v.tenantId, v.subject, visitorActor(v.tenantId, v.email, r.ip), async (t, rec, p) => {
     if (!live(p, t.now) || !isContact(p, v.email)) return null;
     if (!editable(rec, p).includes(qid)) throw new WsRefused("This answer cannot change now.", 409);
