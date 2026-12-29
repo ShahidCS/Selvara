@@ -201,6 +201,11 @@ export function integrationRoutes(h: WsHelpers) {
     });
   }
 
+  /** The provider's sign-in is possible while the connection is being set up, and again once its approval request was rejected, expired or
+   *  withdrawn; never while a request is open. It counts for an hour. */
+  const canSignIn = (x: Connection, open: boolean) => x.status === "Setting up" || (x.status === "Pending approval" && !open);
+  const confirmed = (x: Connection, now: number) => !!x.verified && now - x.verified.at <= 3600_000;
+
   const data = route(async (d, _r, c) => {
     const members = await d.dir.members(c.actor.tenantId, c.actor.id); // read before the unit of work (connGuard.ts)
     return ok(await tx(d, c, async (t) => {
@@ -217,8 +222,8 @@ export function integrationRoutes(h: WsHelpers) {
       out.push({
         id: x.id, _v: (x as { _v?: number })._v, provider: x.provider, name: p.name, type: p.type, scope: p.scope, label: x.label, status: pending ? "Pending approval" : x.status === "Pending approval" ? "Not approved" : x.status, approvalId: pending?.id,
         config: x.config, externalId: x.externalId, jwk: x.jwk,
-        verify: p.verify && (x.status === "Setting up") && !p.ready(env) ? { label: p.verify.label, url: p.verify.url(env, site, stateOf(x)) } : undefined,
-        verified: x.verified ? { at: stamp(x.verified.at), by: x.verified.by, choices: x.verified.choices, config: x.verified.config } : undefined, instructions: p.instructions(env, { ...x.config, ...(x.verified?.config ?? {}), externalId: x.externalId, jwk: x.jwk }, site), fields: p.fields.map((f) => ({ key: f.key, label: f.label, help: f.help, example: f.example })),
+        verify: p.verify && canSignIn(x, !!pending) && !p.ready(env) ? { label: p.verify.label, url: p.verify.url(env, site, stateOf(x)) } : undefined,
+        verified: x.verified ? { at: stamp(x.verified.at), fresh: confirmed(x, d.now()), by: x.verified.by, choices: x.verified.choices, config: x.verified.config } : undefined, instructions: p.instructions(env, { ...x.config, ...(x.verified?.config ?? {}), externalId: x.externalId, jwk: x.jwk }, site), fields: p.fields.map((f) => ({ key: f.key, label: f.label, help: f.help, example: f.example })),
         createdBy: x.createdBy, approvedBy: x.approvedBy, connected: x.connectedAt ? stamp(x.connectedAt) : "", lastSync: x.lastSyncAt ? stamp(x.lastSyncAt) : "never", health: x.health, lastError: x.lastError, counts: x.counts,
         due: x.status === "Connected" && (!x.lastSyncAt || d.now() - x.lastSyncAt >= DUE) && (!x.lastAttemptAt || d.now() - x.lastAttemptAt >= RETRY), disconnectedBy: x.disconnectedBy, disconnectReason: x.disconnectReason,
         checks: tests.filter((y) => x.tests.includes(y.id)).map((y) => ({ id: y.id, name: y.name, result: y.result, note: y.note, items: y.items, controls: y.controls, last: y.last })),
@@ -256,7 +261,8 @@ export function integrationRoutes(h: WsHelpers) {
     const cfg: Config = { ...x.config }; const typed = (r.body.fields ?? {}) as Record<string, unknown>;
     for (const f of p.fields) { const v = txt(typed[f.key], 200); if (!f.pattern.test(v)) invalid(`${f.label}: enter a value like ${f.example}.`); cfg[f.key] = v; }
     if (p.verify) { // only what the provider said after a sign-in by one of the tenant's people, within the hour
-      const v = x.verified; if (!v || d.now() - v.at > 3600_000) invalid(`${p.verify.label} first (it binds your organisation to this company).`);
+      const v = x.verified; if (!v) invalid(`${p.verify.label} first (it binds your organisation to this company).`);
+      if (!confirmed(x, d.now())) invalid(`${p.verify.label} again: the earlier sign-in that confirmed your organisation is more than an hour old.`);
       Object.assign(cfg, v!.config ?? {});
       if (v!.choices) { const pick = str(typed.installationId, 20) || (v!.choices.length === 1 ? v!.choices[0].id : ""); if (!v!.choices.some((ch) => ch.id === pick)) invalid("Choose one of the installations your GitHub account can see."); cfg.installationId = pick; }
     }
@@ -329,9 +335,10 @@ export function integrationRoutes(h: WsHelpers) {
   const callback = route(async (d, r, c) => {
     const [id, nonce] = str(r.body.state, 120).split("."); const code = str(r.body.code, 500);
     if (!id || !nonce || !code) invalid("This sign-in link is not valid. Start again from the connection.");
-    const x = await tx(d, c, async (t) => (await load(t, id)).data); // another company's connection is simply not found
+    const waiting = async (t: WsTx) => (await pendingOf(t, [KIND])).some((a) => a.subject === id);
+    const { x, open } = await tx(d, c, async (t) => ({ x: (await load(t, id)).data, open: await waiting(t) })); // another company's connection is simply not found
     const same = !!x.nonce && x.nonce.length === nonce.length && timingSafeEqual(Buffer.from(x.nonce), Buffer.from(nonce));
-    if (!same || x.status !== "Setting up") invalid("This sign-in link was already used or has expired. Start again from the connection.");
+    if (!same || !canSignIn(x, open)) invalid("This sign-in link was already used or has expired. Start again from the connection.");
     const p = providerOf(x.provider)!; if (!p.verify) invalid("This connector does not use a sign-in.");
     let got: { config?: Config; choices?: { id: string; label: string }[] };
     try { got = await p.verify!.check(ctxOf(d, 20_000), code, d.site.origin); }
@@ -340,7 +347,7 @@ export function integrationRoutes(h: WsHelpers) {
       await tx(d, c, (t) => t.audit("integration.verify_failed", `${p.name} (${x.id}): ${why}`, "System", false, { record: { kind: "integration", id: x.id } })); return invalid(why);
     }
     return tx(d, c, async (t) => {
-      const rec = await load(t, id); const y = rec.data; if (y.nonce !== x.nonce) invalid("This sign-in link was already used. Start again from the connection.");
+      const rec = await load(t, id); const y = rec.data; if (y.nonce !== x.nonce || !canSignIn(y, await waiting(t))) invalid("This sign-in link was already used. Start again from the connection."); // also when it was cancelled or its approval was asked for meanwhile
       y.verified = { at: t.now, by: c.actor.name, config: got.config, choices: got.choices }; y.nonce = randomBytes(18).toString("base64url"); // one use
       await t.update("integration", rec.id, y, rec.version);
       const chosen = str(r.body.installationId, 20);

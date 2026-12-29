@@ -85,7 +85,13 @@
       "from": "Setting up",
       "to": "Setting up (verified)",
       "action": "Provider sign-in that binds the organisation (GitHub, Entra ID, Google)",
-      "by": "a Company Admin, with the connection's one-time state"
+      "by": "a Company Admin, with the connection's one-time state; it counts for an hour"
+    },
+    {
+      "from": "Pending approval with no open request (shown as Not approved)",
+      "to": "the same, verified again",
+      "action": "Provider sign-in again, after the request was rejected, expired or withdrawn",
+      "by": "a Company Admin; never while a request is open"
     },
     {
       "from": "Setting up or Pending approval",
@@ -488,7 +494,7 @@
         "billing": "N"
       },
       "notes": {
-        "admin": "Same people rules as approving; reason of 10+ characters; the connection then shows Not approved and can be tested and requested again."
+        "admin": "Same people rules as approving; reason of 10+ characters; the connection then shows Not approved and can be tested and requested again (GitHub, Entra ID, Google: after signing in at the provider again when the earlier sign-in is more than an hour old)."
       },
       "sources": [
         {
