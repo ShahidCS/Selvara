@@ -2061,7 +2061,7 @@
       "notes": {
         "super": "Platform staff are refused by every workspace route (no company in the session).",
         "support": "Platform staff are refused by every workspace route (no company in the session).",
-        "admin": "Same people as adding. Immediate (it narrows what single sign-on will accept), except a verified domain that active members use while single sign-on is required for everyone: refused, naming them; audited with the status it had (team.domain.removed)."
+        "admin": "Same people as adding. Immediate (it narrows what single sign-on will accept), except a verified domain while active members are in no other one and single sign-on is required for everyone: refused, naming them; audited with the status it had (team.domain.removed)."
       },
       "sources": [
         {
@@ -2323,7 +2323,7 @@
       "notes": {
         "super": "Platform staff are refused by every workspace route (no company in the session).",
         "support": "Platform staff are refused by every workspace route (no company in the session).",
-        "admin": "Only the Company Owner or a delegated admin, after a test that passed in the last 30 days and with a verified domain; the other admins are told; audited (sso.connection.activated)."
+        "admin": "Only the Company Owner or a delegated admin, after a test that passed in the last 30 days and with a verified domain; while single sign-on is set as required, also with an active admin on the break-glass list and, for everyone, every active member in a verified domain; the other admins are told; audited (sso.connection.activated)."
       },
       "sources": [
         {

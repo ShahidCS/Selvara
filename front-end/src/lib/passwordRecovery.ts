@@ -1,8 +1,8 @@
 /* Restoring someone who forgot their password before they added an authenticator (owner decision of 2026-12-29; SOD_MATRIX sections 3 and 4).
    A forgotten password is otherwise reset with a link and a code from the authenticator; without one, access to the mailbox is not enough. So
    someone asks, a second person approves, and only then a link goes to the person's own address: it sets a new password, once, and the next
-   sign-in asks for an authenticator. A company's admins ask for its members; Selvara staff for a company's admins and for people in more than one
-   company, as for an MFA reset. Shared by the server (the control), the demonstration and the screens. */
+   sign-in asks for an authenticator. A company's admins ask for its members; Selvara staff also for a company's admins and owners, and only they
+   for people in more than one company, as for an MFA reset. Shared by the server (the control), the demonstration and the screens. */
 export const RECOVERY = { LINK_MIN: 60, LINK_MS: 60 * 60_000 } as const;
 export const RECOVERY_MEMBER = "password-recovery-member";
 export const RECOVERY_ADMIN = "password-recovery-admin";

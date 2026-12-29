@@ -4,7 +4,8 @@
      active connection that a company admin has signed in through, and at least one break-glass admin; this is checked when it is asked for
      and again when it is approved.
    - "Everyone" also needs every active member to be in a verified domain (owner decision 2026-12-29); while it is set, nobody outside them is
-     invited, added or let back in (`outsideRefusal`), and a verified domain that active members use is not removed.
+     invited, added or let back in (`outsideRefusal`), and a verified domain is not removed while active members are in no other.
+   - The connection is turned on, while single sign-on is set as required, only on the same terms (`requiredBlock`).
    - While it is in force, a password sign-in (or a company switch from a session that did not come through the company's connection) is
      refused for the people it covers; a person in several companies is signed in to one that does not require it, if any.
    - Break-glass: up to two named company admins keep their password and second step; each use is audited, logged as a security event and
