@@ -44,6 +44,29 @@ describe("the outcome reaches whoever asked", () => {
     expect(sent.controls).toHaveLength(1); expect(sent.controls[0].exceptions).toHaveLength(1); expect(JSON.stringify(sent)).not.toContain(WHY); expect(JSON.stringify(sent.controls)).not.toContain("Taylor Reed"); // an external auditor
     await ask(); ok(await post(taylor, `controls/GOV-1/exceptions/${(await list())[1].id}`, { decision: "approve", reason: "Compensating control checked" })); expect(said(casey, /approved "Exception for/)).toHaveLength(1);
   });
+  it.each([["approve", "approved"], ["reject", "rejected"]])("an external auditor reads the outcome of a control exception (%s), never who decided it or why, on the page and in its Activity", async (how, word) => {
+    const mo = await x.member("morgan@auditfirm.example", "Morgan Blake", [x.NORTH, "auditor"]); const { id: aud } = body<{ id: string }>(ok(await post(jordan, "audits", { name: "ISO 27001 surveillance", fw: "ISO 27001" })));
+    ok(await post(jordan, `audits/${aud}/shared`, { kind: "controls", id: "GOV-1", on: true })); ok(await post(jordan, `audits/${aud}/auditor-access`, { auditorId: mo.id, until: day(30) }));
+    ok(await post(casey, "controls/GOV-1/exceptions", { reason: "Vendor patch not yet released", compensating: "A firewall rule blocks the path for now", expires: day(30) }));
+    const list = async (w: Who) => body<{ controls: { id: string; exceptions: Record<string, unknown>[] }[]; approvals: { kind: string; status: string; approvals: unknown[]; decidedReason?: string }[] }>(ok(await x.call("GET", "ws/data/controls", {}, w.cookie)));
+    ok(await post(taylor, `controls/GOV-1/exceptions/${(await list(ana)).controls.find((c) => c.id === "GOV-1")!.exceptions[0].id}`, { decision: how, reason: WHY }));
+    const sent = await list(mo); expect(sent.controls[0]).toMatchObject({ _stamps: { updatedBy: "The company" } });
+    expect(sent.approvals).toEqual([expect.objectContaining({ kind: "control.exception", status: how === "approve" ? "Approved" : "Rejected", approvals: [] })]); expect(JSON.stringify(sent)).not.toMatch(/Taylor Reed|period under review/);
+    type E = { action: string; actor: string; detail: string; changes: unknown[] }; const activity = async (w: Who) => body<{ entries: E[] }>(ok(await x.call("GET", "ws/activity/control/GOV-1", {}, w.cookie))).entries;
+    const seen = await activity(mo); expect(JSON.stringify(seen)).not.toMatch(/Taylor Reed|period under review/);
+    expect(seen.find((e) => e.action === `control.exception.${word}`)).toMatchObject({ actor: "The company", detail: expect.stringMatching(new RegExp(`^GOV-1 \\S+ \\(requester Casey Morgan\\), expires ${day(30)}$`)), changes: [] });
+    expect(seen.find((e) => e.action === `approval.control.exception.${word}`)).toMatchObject({ actor: "The company", detail: expect.stringMatching(/^Exception for GOV-1 .*; reason withheld$/) });
+    const own = await activity(jordan); expect(own.find((e) => e.action === `control.exception.${word}`)).toMatchObject({ actor: "Taylor Reed" }); expect(JSON.stringify(own)).toContain(WHY); // the company's people read it all
+  });
+  it("nor who approved restoring an archived control", async () => {
+    const mo = await x.member("morgan@auditfirm.example", "Morgan Blake", [x.NORTH, "auditor"]); const { id: aud } = body<{ id: string }>(ok(await post(jordan, "audits", { name: "ISO 27001 surveillance", fw: "ISO 27001" })));
+    ok(await post(jordan, `audits/${aud}/shared`, { kind: "controls", id: "GOV-1", on: true })); ok(await post(jordan, `audits/${aud}/auditor-access`, { auditorId: mo.id, until: day(30) }));
+    ok(await post(jordan, "controls/GOV-1/archive", { reason: "Replaced by a newer control" })); ok(await post(casey, "controls/GOV-1/restore", { reason: "The newer control was dropped" }));
+    const list = async (w: Who) => body<{ approvals: { id: string; kind: string }[] }>(ok(await x.call("GET", "ws/data/controls", {}, w.cookie)));
+    ok(await post(taylor, `four-eyes/${(await list(ana)).approvals.find((a) => a.kind === "control.restore")!.id}/approve`, { reason: WHY }));
+    expect(JSON.stringify(await list(mo))).not.toMatch(/Taylor Reed|period under review/); const seen = body<{ entries: { action: string; actor: string; detail: string }[] }>(ok(await x.call("GET", "ws/activity/control/GOV-1", {}, mo.cookie))).entries;
+    expect(JSON.stringify(seen)).not.toMatch(/Taylor Reed|period under review/); expect(seen.find((e) => e.action === "control.restored")).toMatchObject({ actor: "The company", detail: expect.stringMatching(/^GOV-1 approved; requested by Casey Morgan; archived /) });
+  });
   it("a policy approved, then published: whoever submitted it and its owner, each once", async () => {
     const p = body<{ id: string }>(ok(await post(owen, "policies", { name: "Synthetic access policy", body: "Access is given to people who need it, and it is reviewed every quarter by its owner.", cycle: 12, ownerId: owen.id, owner: "Owen Hart" }))).id;
     ok(await post(owen, `policies/${p}/submit`, { approverId: casey.id }));

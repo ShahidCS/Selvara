@@ -6,7 +6,9 @@
    - The grant stores which work was there and not handed over (`access.earlier`). Whoever did a piece of work still sees it. The same lead given
      access again sees what they saw before.
    - Access granted before this rule stores nothing: the work of anybody but its lead and the auditors assigned with them is not handed over.
-   Why management ended an auditor's access is for the company too: auditors read that it ended (withoutAccessReason). */
+   Why management ended an auditor's access is for the company too: auditors read that it ended (withoutAccessReason). So is who decided an
+   exception on a control shared with them, and why: they read the exception and its outcome (controlForAuditor, requestForAuditor,
+   withoutDecision). */
 
 import { withoutReason, withoutSuspensionReason } from "./suspension";
 
@@ -69,6 +71,26 @@ export function auditorWork<I extends Item, F extends Item, T extends Item, V ex
 const ACCESS_ENDED = /^audit\.auditor\.(removed|access\.revoked)$/;
 /** An auditor is told that somebody's access to an engagement ended, not why: the reason management gave is for the company. */
 export const withoutAccessReason = <T extends { action: string; target: string }>(e: T): T => (ACCESS_ENDED.test(e.action) ? withoutReason(e) : e);
+/** Whom an auditor reads as the one who decided it. */
+export const DECIDED_BY_COMPANY = "The company";
+const EXCEPTION_DECISION = /^(approval\.control\.(exception|restore)|control\.exception)\.(approved|rejected)$/;
+/** An entry about the decision on a control's exception or on restoring it, as an external auditor reads it in the control's Activity: the outcome,
+ *  when, and who asked; never who decided or why. */
+export function withoutDecision<T extends { action: string; target: string; actor: string }>(e: T): T {
+  if (/^control\.restore(d|\.applied)$/.test(e.action)) return { ...e, actor: DECIDED_BY_COMPANY, target: e.target.replace(/ approved by .*?; requested by /, " approved; requested by "), changes: null, onBehalfOf: null };
+  if (!EXCEPTION_DECISION.test(e.action)) return e;
+  return { ...withoutReason(e.action.startsWith("approval.") ? e : { ...e, target: e.target.replace(/ by .* \(requester /, " (requester ") }), actor: DECIDED_BY_COMPANY, changes: null, onBehalfOf: null };
+}
+/** An exception on a control as an external auditor sees it. */
+export function exceptionForAuditor<X extends object>(x: X): X { const { decidedBy: _by, decidedReason: _why, ...rest } = x as X & { decidedBy?: string; decidedReason?: string }; void _by; void _why; return rest as X; }
+/** A control shared with an external auditor: its exceptions as above, and "Last modified" without the name when that is one of its deciders. */
+export function controlForAuditor<C extends { exceptions?: { decidedBy?: string }[] }>(c: C, deciders: readonly string[]): C {
+  const s = (c as C & { _stamps?: { updatedBy: string | null } })._stamps; const by = s?.updatedBy;
+  const decided = !!by && (deciders.includes(by) || !!c.exceptions?.some((x) => x.decidedBy === by));
+  return { ...c, ...(c.exceptions ? { exceptions: c.exceptions.map(exceptionForAuditor) } : {}), ...(decided ? { _stamps: { ...s, updatedBy: DECIDED_BY_COMPANY } } : {}) };
+}
+/** A control's four-eyes request as an external auditor sees it: its status, without the votes. */
+export const requestForAuditor = <A extends { approvals: unknown[]; decidedReason?: string }>(a: A): A => ({ ...a, approvals: [], decidedReason: undefined });
 /** An entry of the company's audit log as an external auditor reads it, in the shared log and in the evidence package made for one. */
 export const logEntryForAuditor = <T extends { action: string; target: string }>(e: T): T => withoutAccessReason(withoutSuspensionReason(e));
 export type HeldCounts = ReturnType<typeof auditorWork>["held"];

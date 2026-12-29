@@ -12,6 +12,7 @@ import { guard, iAm, isoDay, parseIso, reasonText, selfReason } from "@/lib/grcS
 import { NO_EXCEPTION_DECIDER } from "@/lib/requestPath";
 import { apiFetch, viaApi } from "@/services/http";
 import { assertDeciders } from "@/services/deciders";
+import { exceptionForAuditor } from "@/lib/engagementWork";
 import { exportDocument } from "@/services/exports";
 import { controlListFile, matrixFile, workpaperFile } from "@/lib/reportDocs";
 import { wsPost } from "@/services/ws";
@@ -51,14 +52,15 @@ export function exceptionState(x: ControlException): "Pending" | "Active" | "Exp
   const a = getApproval(x.approvalId);
   return exceptionStateOf(a?.status, x.expires, today());
 }
-export const exceptionsOf = (c: any): ControlException[] => c.exceptions || [];
+/** A control's exceptions as the person sees them: an external auditor without who decided them and why (the server leaves it out too). */
+export const exceptionsOf = (c: any): ControlException[] => (getActor().base === "auditor" ? (c.exceptions || []).map(exceptionForAuditor) : c.exceptions || []);
 export function whyCannotDecideException(c: any, x: ControlException): string | null {
   const a = getApproval(x.approvalId);
   return decideExceptionBlock(exceptionState(x), getActor().base, !!selfReason("", x.requestedBy, c.owner)) || (a ? decisionWhy(a) : "Approval record not found.");
 }
 /** Audit the expiry of waivers once (call from event handlers, never from render). */
 export function sweepExceptions(): void {
-  DATA.controls.forEach((c) => exceptionsOf(c).forEach((x) => {
+  DATA.controls.forEach((c) => (c.exceptions || []).forEach((x: ControlException) => {
     if (!x.expiryLogged && exceptionState(x) === "Expired" && getApproval(x.approvalId)?.status === "Approved") { x.expiryLogged = true; wsLog("control.exception.expired", `${c.id} ${x.id} expired ${x.expires}`, "Control", "System"); }
   }));
 }

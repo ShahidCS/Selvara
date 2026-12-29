@@ -7,7 +7,8 @@ import { demoNoticesFor } from "@/lib/demoNotices";
 import { ACCESS_REQUESTS } from "@/lib/requests";
 import { createRequest, decideRequest } from "@/services/access";
 import { decideDelete, requestDelete, reviewEvidence } from "@/features/evidence/services/evidence";
-import { decideException, requestException } from "@/features/controls/services/controls";
+import { decideException, exceptionsOf, requestException } from "@/features/controls/services/controls";
+import { activityOf, stampsOf } from "@/services/activity";
 import { approveVersion, createPolicy, openForReview, publishVersion, submitForReview } from "@/features/policies/services/policies";
 import { requestWaiver, setGate, createVendor } from "@/features/vendors/services/vendors";
 
@@ -30,6 +31,13 @@ describe("the outcome reaches whoever asked, in the demonstration", () => {
   it("a control exception keeps who rejected it and why", async () => {
     const c: any = DATA.controls[0]; await requestException(c.id, { reason: "Vendor patch not yet released", compensating: "A firewall rule blocks the path for now", expires: day(30) }); const x = c.exceptions.at(-1);
     as("admin2"); await decideException(c.id, x.id, "reject", WHY); expect(x).toMatchObject({ decidedBy: "Casey Morgan", decidedReason: WHY }); expect(told("Jordan Avery", /rejected "Exception for/)).toMatchObject([{ path: `/ws/controls/${c.id}` }]);
+  });
+  it.each([["approve", "approved"], ["reject", "rejected"]] as const)("an external auditor reads the outcome of a control exception (%s), never who decided it or why", async (how, word) => {
+    const c: any = DATA.controls[0]; await requestException(c.id, { reason: "Vendor patch not yet released", compensating: "A firewall rule blocks the path for now", expires: day(30) }); const x = c.exceptions.at(-1);
+    as("admin2"); await decideException(c.id, x.id, how, WHY); expect(exceptionsOf(c).at(-1)).toMatchObject({ decidedBy: "Casey Morgan" }); expect(stampsOf("control", c, false)?.updatedBy).toBe("Casey Morgan");
+    as("auditor"); expect(exceptionsOf(c).at(-1)).toMatchObject({ id: x.id, reason: "Vendor patch not yet released" }); expect(JSON.stringify(exceptionsOf(c))).not.toMatch(/Casey Morgan|period under review/);
+    const seen = (await activityOf("control", c.id)).entries.filter((e) => e.detail.includes(x.id) && e.action !== "control.exception.requested"); expect(seen.map((e) => [e.action, e.actor])).toEqual([[`control.exception.${word}`, "The company"]]);
+    expect(JSON.stringify(seen)).not.toMatch(/Casey Morgan|period under review/); expect(stampsOf("control", c, false)?.updatedBy).toBe("The company");
   });
   it("an access request, at both stages", async () => {
     as("employee"); const a = (await createRequest({ system: "reporting tool", level: "Read", user: "", reason: "Month-end close" })).id, b = (await createRequest({ system: "ledger", level: "Admin", user: "", reason: "Month-end close" })).id;
