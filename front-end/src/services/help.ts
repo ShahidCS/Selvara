@@ -5,7 +5,8 @@ import { appStore, createStore } from "@/lib/store";
 import { getMe, wsLog } from "@/lib/audit";
 import { API_ON, roleOf } from "@/lib/rbac";
 import { apiFetch } from "./http";
-import { inboxOrder, REPLY_UNSEEN, unseenReply } from "@/lib/helpRules";
+import { notifyDemo } from "@/lib/demoNotices";
+import { askerText, questionPath, type AskerEvent, inboxOrder, REPLY_UNSEEN, unseenReply } from "@/lib/helpRules";
 
 export type QStatus = "Open" | "Answered" | "Closed";
 export interface HelpMsg { at: number; by: string; staff: boolean; text: string }
@@ -79,8 +80,9 @@ export async function inbox(pages = 1): Promise<{ questions: HelpQ[]; more: bool
   if (!isStaff()) fail("Not permitted.");
   const x = inboxOrder(demoHelp.get().list, pages); return { questions: x.questions.map(strip), more: x.more, mail: false };
 }
-/** Staff answer or close only what they have read: `seen` is the `updatedAt` of the question on their screen. */
-const readFirst = (id: string, seen: number) => { const q = demoHelp.get().list.find((x) => x.id === id); if (q && q.status !== "Closed" && unseenReply(q.messages, seen)) fail(REPLY_UNSEEN); };
+/** Staff answer, close or reopen only what they have read: `seen` is the `updatedAt` of the question on their screen. */
+const readFirst = (id: string, seen: number, to?: QStatus) => { const q = demoHelp.get().list.find((x) => x.id === id); if (q && q.status !== to && unseenReply(q.messages, seen)) fail(REPLY_UNSEEN); };
+const tellAsker = (q: HelpQ, event: AskerEvent) => notifyDemo(q.asker, askerText(event, q.ref, q.subject), questionPath(q.id));
 export async function answer(id: string, text: string, seen: number): Promise<HelpQ> {
   if (API_ON) return (await post<{ question: HelpQ }>(`/admin/help/${encodeURIComponent(id)}/answer`, { text, seen })).question;
   if (!isStaff()) fail("Not permitted.");
@@ -89,14 +91,14 @@ export async function answer(id: string, text: string, seen: number): Promise<He
   let out: HelpQ | null = null; const me = getMe();
   set((l) => { const q = l.find((x) => x.id === id); if (!q) return; q.status = "Answered"; q.updatedAt = now(); q.messages.push({ at: now(), by: me.name, staff: true, text: t }); out = strip(q); });
   if (!out) fail("Question not found.");
-  wsLog("platform.help.answered", out!.ref, "Access"); return out!;
+  tellAsker(out!, "answered"); wsLog("platform.help.answered", out!.ref, "Access"); return out!;
 }
 export async function setStatus(id: string, to: "Open" | "Closed", seen: number): Promise<HelpQ> {
   if (API_ON) return (await post<{ question: HelpQ }>(`/admin/help/${encodeURIComponent(id)}/${to === "Closed" ? "close" : "reopen"}`, { seen })).question;
   if (!isStaff()) fail("Not permitted.");
-  if (to === "Closed") readFirst(id, seen);
+  readFirst(id, seen, to);
   let out: HelpQ | null = null;
   set((l) => { const q = l.find((x) => x.id === id && x.status !== to); if (!q) return; q.status = to; q.updatedAt = now(); out = strip(q); });
   if (!out) fail(`This question is already ${to.toLowerCase()}.`);
-  wsLog(to === "Closed" ? "platform.help.closed" : "platform.help.reopened", out!.ref, "Access"); return out!;
+  tellAsker(out!, to === "Closed" ? "closed" : "reopened"); wsLog(to === "Closed" ? "platform.help.closed" : "platform.help.reopened", out!.ref, "Access"); return out!;
 }

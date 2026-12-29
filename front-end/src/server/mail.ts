@@ -14,6 +14,7 @@
 import { logFailure } from "./errors";
 import { createHash } from "node:crypto";
 import { isCompanyPage, linkFor } from "@/lib/companyLink";
+import type { AskerEvent } from "@/lib/helpRules";
 import { httpsNet, type Net } from "./integrations/net";
 import type { Deps } from "./types";
 
@@ -76,6 +77,8 @@ export type Template =
   | { t: "platform-waiting"; what: string; reminder: boolean; expires: string; link: string }
   /* A company's request for another plan was answered. Never the reason (it is on the page). */
   | { t: "plan-answered"; company: string; plan: string; accepted: boolean; link: string }
+  /* Selvara changed a company's plan tier or the settings it locks, to its admins. Never who asked or why. */
+  | { t: "governance-changed"; company: string; tier: boolean; what: string; link: string }
   /* The Company Owner role passed to this person. */
   | { t: "company-owner"; company: string; link: string }
   /* The company is closing (closureNotices.ts): approved, cancelled, or a reminder before its data is deleted. Never the reason. */
@@ -96,7 +99,7 @@ export type Template =
   | { t: "invoice"; id: string; amount: string; due: string; link: string; resent: boolean }
   | { t: "help-question"; ref: string; company: string; subject: string; link: string }
   | { t: "help-reply"; ref: string; company: string; subject: string; link: string }
-  | { t: "help-answered"; ref: string; subject: string; link: string }
+  | { t: "help-answered"; event: AskerEvent; ref: string; subject: string; link: string }
   | { t: "audit-checkpoint"; date: string; scopes: number; kid: string; json: string }
   /* WS4: an evidence request assigned, a reminder before its due date, its due date passed, and (phase 4c follow-up) an earlier due date.
      Only the title, the due date, the company and the link:
@@ -144,6 +147,7 @@ function render(m: Template): { subject: string; lines: string[]; link: string; 
     case "elevation-started": return { subject: `Selvara: ${clip(m.person, 80)} elevated (ticket ${clip(m.ticket, 20)})`, lines: [`${clip(m.person, 80)} started a platform elevation until ${clip(m.until, 30)}, for ticket ${clip(m.ticket, 20)}.`, `Reason: ${clip(m.reason, 300)}`, "If you did not expect this, check the platform audit log and end it with the person, or raise a security incident."], link: m.link, button: "Open the platform audit log" };
     case "platform-waiting": return { subject: `Selvara: ${m.reminder ? "reminder, " : ""}a decision is waiting for a platform super admin`, lines: [`${clip(m.what, 240)}.`, m.expires ? `It expires ${clip(m.expires, 30)}. Elevate in the Admin Console to decide it.` : "Elevate in the Admin Console to decide it."], link: m.link, button: "Open the request" };
     case "plan-answered": return { subject: `${clip(m.company, 80)}: your plan request was ${m.accepted ? "accepted" : "declined"}`, lines: [m.accepted ? `Selvara accepted the change to the ${clip(m.plan, 40)} plan. It applies from the next billing period.` : `Selvara declined the change to the ${clip(m.plan, 40)} plan. Your plan stays as it is.`, "The reason is under Billing & Invoices."], link: m.link, button: "Open Billing & Invoices" };
+    case "governance-changed": return { subject: `${clip(m.company, 80)}: Selvara changed your ${m.tier ? "plan tier" : "locked settings"}`, lines: [clip(m.what, 300), "Stricter rules can apply at once. Read what applies now in Team & Rules, Governance. If you did not expect this, contact Selvara support."], link: m.link, button: "Open Governance" };
     case "company-owner": return { subject: `You are now Company Owner of ${clip(m.company, 80)}`, lines: [`The Company Owner role of ${clip(m.company, 80)} on Selvara passed to you. You keep your admin role.`, "Open Team & Rules to see what the role adds and to appoint a deputy. If you did not expect this, ask another company admin."], link: m.link, button: "Open Team & Rules" };
     case "company-closing": return m.stage === "cancelled"
       ? { subject: `${clip(m.company, 80)} is no longer closing`, lines: [`The closure of ${clip(m.company, 80)} on Selvara was cancelled. Nothing was deleted, and the workspace has the access it had before.`], link: m.link, button: "Sign in" }
@@ -160,7 +164,9 @@ function render(m: Template): { subject: string; lines: string[]; link: string; 
     case "trust-update": return { subject: `${clip(m.company, 80)} Trust Center update`, lines: [`${clip(m.company, 80)} published: ${clip(m.title, 160)}.`], link: m.link, button: "Open the Trust Center", foot: `You get these because you subscribed. Unsubscribe: ${m.unsubscribe}` };
     case "help-question": return { subject: `New support question ${m.ref} from ${clip(m.company, 80)}`, lines: [`${clip(m.company, 80)} asked: ${clip(m.subject, 160)}.`, "Read and answer it in the Admin Console support inbox. The question itself is not included in this email."], link: m.link, button: "Open the support inbox" };
     case "help-reply": return { subject: `Reply on support question ${m.ref} from ${clip(m.company, 80)}`, lines: [`${clip(m.company, 80)} replied on: ${clip(m.subject, 160)}.`, "The question waits for an answer. Read the reply and answer it in the Admin Console support inbox. The reply itself is not included in this email."], link: m.link, button: "Open the support inbox" };
-    case "help-answered": return { subject: `Selvara support answered your question ${m.ref}`, lines: [`Selvara support answered your question "${clip(m.subject, 160)}".`, "Read the answer in Selvara, under Help, My questions."], link: m.link, button: "Read the answer" };
+    case "help-answered": if (m.event !== "answered") { const closed = m.event === "closed";
+        return { subject: `Selvara support ${closed ? `closed your question ${m.ref}` : `opened your question ${m.ref} again`}`, lines: [`Selvara support ${closed ? "closed" : "opened"} your question "${clip(m.subject, 160)}"${closed ? "" : " again"}.`, closed ? "Every message stays under Help, My questions. Ask a new question there if you need more help." : "You can reply to it in Selvara, under Help, My questions."], link: m.link, button: "Open the question" }; }
+      return { subject: `Selvara support answered your question ${m.ref}`, lines: [`Selvara support answered your question "${clip(m.subject, 160)}".`, "Read the answer in Selvara, under Help, My questions."], link: m.link, button: "Read the answer" };
     case "audit-checkpoint": return { subject: `Selvara audit checkpoint ${m.date}`, lines: [`The signed audit checkpoint of ${m.date}: the heads of ${m.scopes} audit chain${m.scopes === 1 ? "" : "s"}, signed with key ${m.kid}.`, "Keep this message unchanged, outside Selvara. To check the audit logs against it, paste the JSON below into the Admin Console (Audit Logs, Verify a checkpoint)."], link: "", button: "", pre: m.json };
     case "evidence-request": {
       const title = clip(m.title, 160); const co = m.company ? [`Company: ${clip(m.company, 80)}.`] : [];

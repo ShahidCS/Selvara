@@ -78,13 +78,13 @@ describe("Help centre questions (server)", () => {
     expect(log("platform.help.answered").at(-1)).toMatchObject({ tenantId: null, target: q.ref });
     expect((await store.noticesOf(priya.id, 10))[0].text).toContain(`answered your question ${q.ref}`);
     const mail = sent.find((m) => m.to === "priya@acme.example")!;
-    expect(mail.subject).toBe(`Selvara support answered your question ${q.ref}`); expect(mail.text).toContain(`/help/questions?q=${q.id}`); expect(mail.text).not.toContain("map it once"); expect(JSON.stringify(a)).not.toContain("byId");
+    expect(mail.subject).toBe(`Selvara support answered your question ${q.ref}`); expect(mail.text).toContain(`/help/questions/${q.id}`); expect(mail.text).not.toContain("map it once"); expect(JSON.stringify(a)).not.toContain("byId");
     // a follow-up opens it again; the asker closes it; then nothing more can be added, and staff can reopen
     expect(body<One>(await call("POST", `help/questions/${q.id}/follow-up`, { text: "Thanks, and for NIS2?" }, priya.cookie)).question.status).toBe("Open");
     expect(body<One>(await call("POST", `help/questions/${q.id}/close`, {}, priya.cookie)).question.status).toBe("Closed");
     expect((await call("POST", `help/questions/${q.id}/follow-up`, { text: "One more" }, priya.cookie)).status).toBe(409);
     expect((await call("POST", `admin/help/${q.id}/close`, { seen: clock }, sam.cookie)).status).toBe(409);
-    expect(body<One>(await call("POST", `admin/help/${q.id}/reopen`, {}, sam.cookie)).question.status).toBe("Open");
+    expect(body<One>(await call("POST", `admin/help/${q.id}/reopen`, { seen: clock }, sam.cookie)).question.status).toBe("Open");
     expect(log("platform.help.reopened").length).toBe(1);
     expect((await call("POST", "admin/help/not-a-uuid/answer", { text: "x" }, sam.cookie)).status).toBe(404);
   });
@@ -110,8 +110,33 @@ describe("Help centre questions (server)", () => {
     const now = body<Many>(await call("GET", "admin/help", {}, sam.cookie)).questions[0]; expect(now.status).toBe("Open"); expect(now.messages).toHaveLength(3);
     expect(body<One>(await call("POST", `admin/help/${q.id}/close`, { seen: now.updatedAt }, sam.cookie)).question.status).toBe("Closed");
     // someone who left the platform staff is no longer told
-    await call("POST", `admin/help/${q.id}/reopen`, {}, sam.cookie); dir.staff.delete(sam.id);
+    await call("POST", `admin/help/${q.id}/reopen`, { seen: clock }, sam.cookie); dir.staff.delete(sam.id);
     await call("POST", `help/questions/${q.id}/follow-up`, { text: "Still there?" }, priya.cookie); expect(await replies(sam.id)).toHaveLength(1);
+  });
+  it("tells the asker of an answer, a closing and a reopening once each, in the question's company only, with a link to it", async () => {
+    const priya = await account("priya@acme.example", "employee", "Priya Nair"); dir.addMember(OTHER, priya.id, "employee"); const sam = await account("sam@platform.example", "support", "Sam Hayes");
+    const q = body<One>(await call("POST", "help/questions", { subject: "Where are my recovery codes?", body: "I cannot find them.", topic: "account-security" }, priya.cookie)).question; sent.length = 0;
+    const step = async (what: string, b: Record<string, unknown> = {}) => { clock += 60_000; expect((await call("POST", `admin/help/${q.id}/${what}`, { seen: clock, ...b }, sam.cookie)).status).toBe(200); };
+    await step("answer", { text: "Your account, Security." }); await step("close"); await step("reopen");
+    expect((await call("POST", `admin/help/${q.id}/reopen`, { seen: clock }, sam.cookie)).status).toBe(409); // already open: nobody is told again
+    const told = store.notices.filter((n) => n.userId === priya.id && n.text.includes(q.ref)); expect(told.map((n) => n.text).sort()).toEqual([
+      `Selvara support answered your question ${q.ref}: Where are my recovery codes?`, `Selvara support closed your question ${q.ref}: Where are my recovery codes? Ask a new question if you need more help.`,
+      `Selvara support opened your question ${q.ref} again: Where are my recovery codes? You can reply to it.`]);
+    for (const n of told) expect(n).toMatchObject({ link: `/help/questions/${q.id}`, tenantId: ACME });
+    const mails = sent.filter((m) => m.to === "priya@acme.example"); expect(mails.map((m) => m.subject)).toEqual([`Selvara support answered your question ${q.ref}`, `Selvara support closed your question ${q.ref}`, `Selvara support opened your question ${q.ref} again`]);
+    for (const m of mails) { expect(m.text).toContain(`/help/questions/${q.id}?company=acme-eu`); expect(m.text).not.toContain("Sam Hayes"); }
+    // the person's own closing tells nobody, and somebody who left the company is not told of its question
+    expect((await call("POST", `help/questions/${q.id}/close`, {}, priya.cookie)).status).toBe(200); expect(store.notices.filter((n) => n.text.includes(q.ref))).toHaveLength(3);
+    dir.memberships.find((m) => m.tenantId === ACME && m.userId === priya.id)!.status = "Removed"; sent.length = 0; await step("reopen");
+    expect(store.notices.filter((n) => n.text.includes(q.ref))).toHaveLength(3); expect(sent).toEqual([]);
+  });
+  it("refuses to close or reopen a question with a message support has not seen", async () => {
+    const priya = await account("priya@acme.example", "employee", "Priya Nair"); const sam = await account("sam@platform.example", "support", "Sam Hayes");
+    const q = body<One>(await call("POST", "help/questions", { subject: "Where are my recovery codes?", body: "I cannot find them.", topic: "account-security" }, priya.cookie)).question; const old = q.updatedAt;
+    clock += 60_000; expect((await call("POST", `help/questions/${q.id}/follow-up`, { text: "I have no codes left." }, priya.cookie)).status).toBe(200);
+    expect((await call("POST", `admin/help/${q.id}/close`, { seen: old }, sam.cookie)).status).toBe(409); expect((await call("POST", `help/questions/${q.id}/close`, {}, priya.cookie)).status).toBe(200);
+    const r = await call("POST", `admin/help/${q.id}/reopen`, { seen: old }, sam.cookie); expect(r.status).toBe(409); expect(body<{ error: string }>(r).error).toMatch(/has replied since/);
+    expect((await call("POST", `admin/help/${q.id}/reopen`, {}, sam.cookie)).status).toBe(400); expect((await call("POST", `admin/help/${q.id}/reopen`, { seen: clock }, sam.cookie)).status).toBe(200);
   });
   it("tells support of three replies an hour on one question; the page shows every reply", async () => {
     const priya = await account("priya@acme.example", "employee", "Priya Nair"); const sam = await account("sam@platform.example", "support", "Sam Hayes");

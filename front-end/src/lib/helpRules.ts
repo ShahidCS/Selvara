@@ -16,5 +16,11 @@ export function inboxOrder<T extends Row>(all: readonly T[], pages: number): { q
 }
 export const REPLY_UNSEEN = "The person has replied since you opened this question. Read the reply, then try again.";
 export const SEEN_MISSING = "Reload the page, then try again.";
-/** Why staff cannot answer or close yet: the person wrote after `seen`, the time of the last change on the staff member's screen. */
+/** Why staff cannot answer, close or reopen yet: the person wrote after `seen`, the time of the last change on the staff member's screen. */
 export const unseenReply = (messages: readonly { at: number; staff: boolean }[], seen: number) => messages.some((m) => !m.staff && m.at > seen);
+/** What support did to a question that its asker is told of, once each, in the company they asked in. */
+export type AskerEvent = "answered" | "closed" | "reopened";
+export const askerText = (e: AskerEvent, ref: string, subject: string): string => { const s = subject.slice(0, 80); const end = /[.?!]$/.test(s) ? s : `${s}.`;
+  return e === "answered" ? `Selvara support answered your question ${ref}: ${s}` : e === "closed" ? `Selvara support closed your question ${ref}: ${end} Ask a new question if you need more help.` : `Selvara support opened your question ${ref} again: ${end} You can reply to it.`; };
+/** The asker's page, open at the question. */
+export const questionPath = (id: string) => `/help/questions/${id}`;

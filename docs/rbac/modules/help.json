@@ -97,7 +97,7 @@
   ],
   "sod": [
     "No approvals. Only the asker sees their questions (not even their company admins); platform staff see every question but nothing else of the company. The database enforces asker-only access for members, staff-only answers, and that who asked, the company, subject and topic never change.",
-    "Platform staff answer or close a question only when they have read the asker's last message: otherwise the server refuses and asks them to read it first."
+    "Platform staff answer, close or reopen a question only when they have read the asker's last message: otherwise the server refuses and asks them to read it first."
   ],
   "deletion": [
     "Nothing is deleted: questions and messages are kept (foreign keys refuse deletion) and are not in the company retention schedule."
@@ -114,8 +114,8 @@
       "channel": "email (reference, company, subject and a link; never the reply) and in-app"
     },
     {
-      "trigger": "Support answers a question",
-      "recipients": "the asker",
+      "trigger": "Support answers, closes or reopens a question",
+      "recipients": "the asker, while an active member of the company they asked in; the notice shows in that company only and opens the question",
       "channel": "in-app and email (the answer stays in Selvara)"
     }
   ],

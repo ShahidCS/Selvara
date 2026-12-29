@@ -4,11 +4,12 @@
    entry (the company's log for the asker's steps, the platform's log for staff steps); the asker is told in the app, and by email when email
    is set up. The database enforces who may read and write (0011); MemoryHelpDesk is the stand-in for the server tests. */
 import { randomUUID } from "node:crypto";
-import { INBOX_PAGE, inboxOrder, inboxPages, REPLY_UNSEEN, SEEN_MISSING, unseenReply } from "@/lib/helpRules";
+import { askerText, type AskerEvent, INBOX_PAGE, inboxOrder, inboxPages, questionPath, REPLY_UNSEEN, SEEN_MISSING, unseenReply } from "@/lib/helpRules";
 import type { Ctx, Req, Res } from "./core";
 import type { Db, Tx } from "./db";
 import { auditArgs, auditSql } from "./directory";
 import { sendMail } from "./mail";
+import { tellPeople } from "./platformNotices";
 import { guardStandIn } from "./connGuard";
 import type { AuditRow, Deps, Profile, Store } from "./types";
 
@@ -105,7 +106,7 @@ export class PgHelpDesk implements HelpDesk {
   }
   async setStatus(userId: string, id: string, status: "Open" | "Closed", seen: number, at: number, entry: (ref: string) => AuditRow) {
     return this.plat(userId, async (q) => {
-      if (status === "Closed" && await this.unseen(q, id, seen) && (await q.query("select 1 from support_questions where id = $1 and status <> 'Closed'", [id])).length) return "unseen" as const;
+      if (await this.unseen(q, id, seen) && (await q.query("select 1 from support_questions where id = $1 and status <> $2", [id, status])).length) return "unseen" as const;
       const u = await q.query("update support_questions set status = $2, updated_ms = greatest(updated_ms, $3) where id = $1 and status <> $2 returning id", [id, status, at]);
       if (!u.length) return null;
       await q.query(auditSql, auditArgs(entry(refOf(id))));
@@ -143,7 +144,7 @@ export class MemoryHelpDesk implements HelpDesk {
   }
   async setStatus(_userId: string, id: string, status: "Open" | "Closed", seen: number, at: number, entry: (ref: string) => AuditRow) {
     const x = this.list.find((q) => q.id === id && q.status !== status); if (!x) return null;
-    if (status === "Closed" && unseenReply(x.messages, seen)) return "unseen" as const;
+    if (unseenReply(x.messages, seen)) return "unseen" as const;
     x.status = status; x.updatedAt = Math.max(x.updatedAt, at); await this.store.audit(entry(x.ref)); return this.copy(x);
   }
 }
@@ -212,26 +213,30 @@ export function helpRoutes(h: HelpHelpers): Record<string, H> {
   });
 
   const inbox = staff(async (d, r, c) => { const x = await d.help!.inbox(c.p.id, inboxPages(r.query?.pages?.[0])); return ok({ questions: x.questions.map((q) => view(q, true)), more: x.more, mail: !!inboxAddress() }); });
-  /** When the question last changed on the staff member's screen (`updatedAt`): they answer and close only what they have read. */
+  /** When the question last changed on the staff member's screen (`updatedAt`): they answer, close and reopen only what they have read. */
   const seenOf = (r: Req) => (typeof r.body.seen === "number" && Number.isFinite(r.body.seen) ? r.body.seen : null);
+  /** The asker is told in the app, in the company they asked in, and by email when email is set up (the answer itself stays in Selvara), while
+   *  they are an active member there: the page is that company's. */
+  const tellAsker = async (d: Deps, x: HelpQ, event: AskerEvent, ip: string) => {
+    if ((await d.dir.membership(x.tenantId, x.askerId, x.askerId))?.status !== "Active") return;
+    await tellPeople(d, [x.askerId], { text: askerText(event, x.ref, x.subject), link: questionPath(x.id), tenantId: x.tenantId, actor: "Selvara support", ip, mail: { t: "help-answered", event, ref: x.ref, subject: x.subject, link: link(d, questionPath(x.id)) } });
+  };
   const answer = staff(async (d, r, c) => {
     const id = String(r.path[2] ?? ""); if (!UUID_RE.test(id)) return err(404, "Question not found.");
     const text = clean(r.body.text, BODY_MAX + 1); if (!text) return err(400, "Write the answer."); if (text.length > BODY_MAX) return err(400, `Keep it under ${BODY_MAX} characters.`);
     const seen = seenOf(r); if (seen === null) return err(400, SEEN_MISSING);
     const x = await d.help!.answer(c.p.id, c.p.person, id, text, seen, d.now(), (ref) => h.entry(d, r, c.p, c.a, "platform.help.answered", ref));
     if (!x) return err(404, "Question not found."); if (x === "unseen") return err(409, REPLY_UNSEEN);
-    // the asker is told in the app, and by email when email is set up (the answer itself stays in Selvara)
-    await h.notify(d, x.askerId, `Selvara support answered your question ${x.ref}: ${x.subject.slice(0, 80)}`);
-    const p = await d.store.profileById(x.askerId);
-    if (p?.email) await sendMail(d, p.email, { t: "help-answered", ref: x.ref, subject: x.subject, link: link(d, `/help/questions?q=${x.id}`) }, { tenantId: x.tenantId, actor: "Selvara support", ip: r.ip });
+    await tellAsker(d, x, "answered", r.ip);
     return ok({ question: view(x, true) });
   });
   const setStatus = staff(async (d, r, c) => {
     const id = String(r.path[2] ?? ""); if (!UUID_RE.test(id)) return err(404, "Question not found.");
     const to = r.path[3] === "close" ? "Closed" : "Open";
-    const seen = to === "Open" ? 0 : seenOf(r); if (seen === null) return err(400, SEEN_MISSING);
+    const seen = seenOf(r); if (seen === null) return err(400, SEEN_MISSING);
     const x = await d.help!.setStatus(c.p.id, id, to, seen, d.now(), (ref) => h.entry(d, r, c.p, c.a, to === "Closed" ? "platform.help.closed" : "platform.help.reopened", ref));
     if (x === "unseen") return err(409, REPLY_UNSEEN);
+    if (x) await tellAsker(d, x, to === "Closed" ? "closed" : "reopened", r.ip);
     return x ? ok({ question: view(x, true) }) : err(409, `This question is already ${to.toLowerCase()}.`);
   });
 

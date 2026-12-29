@@ -10,6 +10,7 @@ import { HELP_ARTICLES, articleById, searchArticles, type HelpArticle } from "@/
 import { roleOf } from "@/lib/rbac";
 import { useGo, useRoute } from "@/lib/route";
 import { useApp } from "@/lib/store";
+import { questionPath } from "@/lib/helpRules";
 import * as svc from "@/services/help";
 
 const HOME = { href: "/help", label: "Help centre" };
@@ -18,9 +19,9 @@ const useStaff = () => roleOf(useApp((s) => s.role)).spaces.includes("admin");
 const message = (e: unknown, fallback: string) => (e instanceof Error && e.message ? e.message : fallback);
 
 export default function HelpModule() {
-  const { param } = useRoute();
+  const { param, sub } = useRoute();
   if (param === "ask") return <AskPage />;
-  if (param === "questions") return <MyQuestions />;
+  if (param === "questions") return <MyQuestions asked={sub} />;
   if (param) { const a = articleById(param); return a ? <ArticlePage key={param} a={a} /> : <Page title="Article not found" back={HOME}><Empty icon="search" title="No such article">The link may be old. Search the Help centre instead.</Empty></Page>; }
   return <HelpHome />;
 }
@@ -122,7 +123,7 @@ function AskPage() {
     const open = (await svc.myQuestions().catch(() => [])).filter((x) => x.status !== "Closed").length;
     const why = svc.askBlock(subject, body, topic, open); if (why) { setErr(why); return; }
     setBusy(true); setErr("");
-    try { const q = await svc.ask(subject, body, topic); allowLeave(); L.toast(`Question ${q.ref} sent to Selvara support`); go(`/help/questions?q=${encodeURIComponent(q.id)}`); }
+    try { const q = await svc.ask(subject, body, topic); allowLeave(); L.toast(`Question ${q.ref} sent to Selvara support`); go(questionPath(q.id)); }
     catch (x) { setBusy(false); setErr(message(x, "The question could not be sent. Try again.")); }
   };
   return (
@@ -145,10 +146,11 @@ function AskPage() {
   );
 }
 
-function MyQuestions() {
+/** `asked`: the question a notice or an email opens (an email sent earlier names it as ?q=). */
+function MyQuestions({ asked }: { asked: string | null }) {
   const go = useGo(); const L = useLayer(); const staff = useStaff();
   const [list, setList] = useState<svc.HelpQ[] | null>(null); const [err, setErr] = useState(""); const [n, setN] = useState(0);
-  const focus = typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get("q");
+  const focus = asked ?? (typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get("q"));
   useEffect(() => { let on = true; if (staff) return; svc.myQuestions().then((x) => { if (on) { setList(x); setErr(""); } }, (e) => { if (on) setErr(message(e, "Could not load your questions")); }); return () => { on = false; }; }, [n, staff]);
   if (staff) return <Page title="My questions" back={HOME}><Empty icon="message" title="Questions come from company workspaces">Platform staff answer them in the Admin Console, under Customers, Support questions.</Empty></Page>;
   const refresh = () => setN((x) => x + 1);
