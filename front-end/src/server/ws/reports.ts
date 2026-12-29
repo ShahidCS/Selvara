@@ -14,7 +14,7 @@
    distribution is approved. It carries the rights of the person who set it up, as they are now: every read works out whether it is held
    (`heldFor`, lib/reportPacks.ts scheduleHold). A delivery job, when there is one, must refuse a held schedule and run the same value check. */
 import { approvalBlock, reasonBlock } from "@/lib/rules";
-import { COMPANY_DOMAIN_MAX, REPORT_CATALOGUE, REPORT_DIST_TTL_H, REPORT_FREQS, companyDomainBlock, externalRecipientsOf, heldRecipientsOf, isoDayOf, issueDueText, normalDomain, recipientsBlock, reportDomainBlock, reportRoleBlock, RISK_APPETITE_SCORE, RISK_BOARD_LABEL, riskStatusNow } from "@/lib/rulesWs";
+import { COMPANY_DOMAIN_MAX, REPORT_CATALOGUE, REPORT_DIST_TTL_H, REPORT_FREQS, companyDomainBlock, externalRecipientsOf, heldRecipientsOf, isoDayOf, issueDueText, normalDomain, recipientsBlock, reportDomainAsked, reportDomainBlock, reportRoleBlock, RISK_APPETITE_SCORE, RISK_BOARD_LABEL, riskStatusNow } from "@/lib/rulesWs";
 import { appetiteOf } from "@/lib/governance";
 import { packBlock, packOf, packText, scheduleHold, tableRows, type PackFile } from "@/lib/reportPacks";
 import type { Deps } from "../types";
@@ -24,7 +24,7 @@ import type { Issue } from "./issues";
 import type { AccessReview } from "./access";
 import type { Grant } from "./people";
 import type { Risk } from "./risk";
-import { approvalsView, invalid, membersOf, missing, namesOf, ok, opensRequest, refuse, str, sweepApprovals, txt, wsRoute, type WsHelpers, baseOf, governanceIn } from "./common";
+import { approvalsView, approversFor, invalid, membersOf, missing, namesOf, ok, opensRequest, refuse, str, sweepApprovals, txt, wsRoute, type WsHelpers, baseOf, governanceIn } from "./common";
 import { approvalStepUp } from "./decisionGate";
 import { pendingOf } from "./foureyes";
 import { exportSettingsOf } from "./exportSettings";
@@ -175,6 +175,7 @@ export function reportRoutes(h: WsHelpers) {
   const domainAsk = wsRoute(h, "reports", async (d, r, c) => {
     refuse(reportDomainBlock(c.actor.role));
     const domain = normalDomain(r.body.domain); const no = companyDomainBlock(domain); if (no) invalid(no);
+    const deciders = await approversFor(d, c.actor, "reports", { kind: "report.domain", approverRoles: ["admin"] }); // read before the unit of work (connGuard.ts)
     return tx(d, c, async (t) => {
       await sweepApprovals(t, REPORT_KINDS);
       const list = (await domainsRec(t))?.data.list ?? [];
@@ -184,6 +185,7 @@ export function reportRoutes(h: WsHelpers) {
       await t.request({ kind: "report.domain", title: `Verify ${domain} as a company email domain`, subject: domain, payload: { domain }, needs: 1,
         approverRoles: ["admin"], forbid: [], ttlMs: REPORT_DIST_TTL_H * 3600_000 });
       await t.audit("report.domain.requested", `${domain} (a different Company Admin must approve it)`, "System");
+      for (const m of deciders) await t.notify(m.id, reportDomainAsked(c.actor.name, domain), "/ws/reports");
       return ok({ domain, pending: true });
     });
   });

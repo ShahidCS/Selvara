@@ -13,6 +13,9 @@ import { DATA } from "@/lib/data";
 import { appStore } from "@/lib/store";
 import { decideApproval } from "@/lib/approvalKit";
 import { approvals } from "@/lib/approvals";
+import { actionableFor } from "@/lib/approvalsWaiting";
+import { demoNoticesFor } from "@/lib/demoNotices";
+import { getActor } from "@/lib/sod";
 import { COMPANY_DOMAINS, SCHED_PACKS } from "@/lib/trustData";
 import { createVendor, setProcessesData } from "@/features/vendors/services/vendors";
 import { externalRecipients, removeDomain, requestDomain, saveSchedule } from "@/features/reports/services/reports";
@@ -136,10 +139,18 @@ describe("GAP-092: the company's own email domains are verified by a second Comp
     expect(log("approval.report.domain.approved")).toHaveLength(1);
     expect(log("report.domain.verified").map((e) => e.target)).toEqual(["acme.example (requested by Jordan Avery; approved by Casey Morgan)"]);
     expect(err(await ask(jordan.cookie, "acme.example"))).toBe("acme.example is already a verified company domain.");
+    expect(store.notices.filter((n) => /asked to verify acme.example/.test(n.text)).map((n) => [n.userId, n.link])).toEqual([[casey.id, "/ws/reports"]]); // the people who may decide it, never the requester
     // now inside: the schedule saves at once
     expect(body<{ pending: boolean }>(await sched(owen.cookie, "jordan@acme.example", "Vendor risk summary"))).toMatchObject({ pending: false });
   });
 
+  it("a waiting domain is a decision in My Work for the other Company Admins only, until it is decided", async () => {
+    const { jordan, casey, owen, priya } = await team(); await ask(jordan.cookie, "acme.example"); const ap = (await data(jordan.cookie)).approvals.find((a) => a.kind === "report.domain")!;
+    const mine = async (cookie: string) => body<{ tasks: { id: string; title: string; path: string; decision: boolean }[] }>(await call("GET", "ws/data/actionable", {}, cookie)).tasks.find((t) => t.id === `approval:${ap.id}`);
+    expect(await mine(casey.cookie)).toMatchObject({ title: "Verify acme.example as a company email domain", path: "/ws/reports", decision: true });
+    for (const x of [jordan, owen, priya]) expect(await mine(x.cookie)).toBeUndefined();
+    await decide(casey.cookie, ap.id, "approve"); expect(await mine(casey.cookie)).toBeUndefined();
+  });
   it("the finding: changing an outside member's role, or inviting an outside address as an employee, no longer makes their domain internal", async () => {
     const { owen } = await team();
     await member("val@vendorco.example", "employee", "Val Moreno"); // an outside address with an internal role
@@ -203,7 +214,9 @@ describe("the demonstration follows the same rules", () => {
     await expect(requestDomain("globex.example")).rejects.toThrow("globex.example is already awaiting verification.");
     const ap = approvals.get().list.find((a) => a.kind === "report.domain" && a.status === "Pending")!;
     expect(() => decideApproval(ap.id, "approve", "Our subsidiary's mail domain")).toThrow(); // not your own request
-    appStore.set({ role: "admin2" }); decideApproval(ap.id, "approve", "Our subsidiary's mail domain");
+    expect(actionableFor("admin").tasks.some((t) => t.id === `approval:${ap.id}`)).toBe(false); expect(demoNoticesFor("Jordan Avery").some((n) => /globex/.test(n.text))).toBe(false);
+    appStore.set({ role: "admin2" }); expect(actionableFor("admin2").tasks.find((t) => t.id === `approval:${ap.id}`)).toMatchObject({ decision: true, path: "/ws/reports" }); // My Work of the one who may decide it, who is told too
+    expect(demoNoticesFor(getActor().name)).toContainEqual(expect.objectContaining({ text: expect.stringContaining("asked to verify globex.example"), path: "/ws/reports" })); decideApproval(ap.id, "approve", "Our subsidiary's mail domain");
     expect(COMPANY_DOMAINS.map((x) => x.domain)).toEqual(["northwind.example", "globex.example"]);
     expect(externalRecipients("partner@globex.example, Board")).toEqual([]);
     expect(await saveSchedule({ name: "Vendor risk summary", freq: "Monthly", detail: "", recip: "partner@globex.example", next: "Scheduled" })).toMatchObject({ pending: false });

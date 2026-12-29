@@ -192,7 +192,7 @@ const ASKS: Record<string, string[]> = {
   "issue.close": ["admin", "owner", "analyst"], "report.distribution": ADMIN, "report.domain": ADMIN, "evidence.delete": ADMIN, "control.exception": BOTH, "control.restore": BOTH, "policy.emergency": BOTH, "policy.approve": BOTH,
   "mfa-reset-member": BOTH, offboard: BOTH, "access-request": BOTH,
 };
-const MOD: Record<string, string> = { "report.domain": "reports", "policy.approve": "policies", "risk.acceptance.committee": "risk" };
+const MOD: Record<string, string> = { "policy.approve": "policies", "risk.acceptance.committee": "risk" };
 const modOf = (k: string) => fourEyesMod(k) ?? FOUR_EYES_DECIDED_IN[k] ?? MOD[k];
 const KINDS = [...new Set([...fourEyesKinds(), ...Object.keys(FOUR_EYES_DECIDED_IN), ...SERVER_KINDS, ...RISK_KINDS, "report.domain"])].sort();
 

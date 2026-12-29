@@ -9,16 +9,17 @@
 import { wsLog } from "@/lib/audit";
 import { getApproval, requestApproval } from "@/lib/approvals";
 import { payloadStr, registerApprovalHandler } from "@/lib/approvalKit";
-import { assertRole, getActor, hasRole, SodError } from "@/lib/sod";
+import { assertRole, getActor, baseRole, hasRole, isSamePerson, SodError } from "@/lib/sod";
 import { DATA } from "@/lib/data";
+import { notifyDemo } from "@/lib/demoNotices";
 import { packOf, type PackRow } from "@/lib/reportPacks";
 import { appStore } from "@/lib/store";
 import { reasonBlock } from "@/lib/rules";
 import { clampText } from "@/lib/security";
 import { nowStamp } from "@/lib/format";
 import { COMPANY_DOMAINS, SCHED_PACKS, SchedPack } from "@/lib/trustData";
-import { COMPANY_DOMAIN_MAX, companyDomainBlock, externalRecipientsOf, heldRecipientsOf, normalDomain, recipientsBlock } from "@/lib/rulesWs";
-import { API_ON } from "@/lib/rbac";
+import { COMPANY_DOMAIN_MAX, companyDomainBlock, externalRecipientsOf, heldRecipientsOf, normalDomain, recipientsBlock, reportDomainAsked } from "@/lib/rulesWs";
+import { API_ON, ROLES } from "@/lib/rbac";
 import { apiFetch, viaApi } from "@/services/http";
 import { wsPost } from "@/services/ws";
 import { demoPackBlock, demoPackCheck, demoPackDone, demoScheduleHold } from "@/services/exports";
@@ -91,6 +92,7 @@ export function requestDomain(input: string) {
     const ap = requestApproval({ kind: "report.domain", title: `Verify ${domain} as a company email domain`, subject: domain, payload: { domain }, needs: 1, approverRoles: ["admin"] });
     domainRequests.set(domain, ap.id);
     wsLog("report.domain.requested", `${domain} (a different Company Admin must approve it)`, "System");
+    const me = getActor().name; for (const p of ROLES) if (baseRole(p.id) === "admin" && !isSamePerson(p.person, me)) notifyDemo(p.person, reportDomainAsked(me, domain), "/ws/reports");
     return { domain, pending: true };
   }, () => wsPost<{ domain: string; pending: boolean }>("/ws/reports/domains", { domain: input }));
 }

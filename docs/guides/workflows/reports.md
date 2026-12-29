@@ -146,6 +146,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | External distribution approved | the requester | in-app |
 | External distribution rejected, withdrawn or expired | — | none |
 | Scheduled pack due | the schedule's recipients | none (email delivery not implemented) |
+| A company email domain is asked for | the other active Company Admins, who also find it in My Work | in-app (opens Reports) |
 | A company email domain is verified | the Company Admin who asked | in-app (opens Reports) |
 
 ## 9. Audit log events

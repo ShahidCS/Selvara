@@ -160,6 +160,11 @@
       "channel": "none (email delivery not implemented)"
     },
     {
+      "trigger": "A company email domain is asked for",
+      "recipients": "the other active Company Admins, who also find it in My Work",
+      "channel": "in-app (opens Reports)"
+    },
+    {
       "trigger": "A company email domain is verified",
       "recipients": "the Company Admin who asked",
       "channel": "in-app (opens Reports)"
