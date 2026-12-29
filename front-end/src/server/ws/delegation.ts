@@ -68,18 +68,18 @@ async function mailAll(d: Deps, a: Actor, ev: DelegationEvent, x: Delegation, pe
 /** Live delegations (not revoked, not run out) in a where: paging phase 1b reads them by these fields, never from a capped list. */
 const LIVE = (now: number) => ({ revokedAt: null, until: { gt: now } }) as const;
 /** Ends one live delegation because of `person`, a side of it: recorded, and the other side is told (the person is not). `by` completes the
- *  entry, `because` the notice. */
-export async function endDelegation(t: WsTx, r: Rec<Delegation>, personId: string, by: string, because: string) {
-  const x = r.data; x.revokedAt = t.now; x.revokedBy = t.actor.name; x.endedLogged = true; await t.update("delegation", r.id, x, r.version);
-  await t.audit("delegation.revoked", `${r.id}: ${x.from} → ${x.to}, ${by}`, "Approval", false, record(r.id));
+ *  entry, `because` the notice; `system`: nobody here decided it (a sweep), so the entry names the system. */
+export async function endDelegation(t: WsTx, r: Rec<Delegation>, personId: string, by: string, because: string, system = false) {
+  const x = r.data; x.revokedAt = t.now; x.revokedBy = system ? "System" : t.actor.name; x.endedLogged = true; await t.update("delegation", r.id, x, r.version);
+  await t.audit("delegation.revoked", `${r.id}: ${x.from} → ${x.to}, ${by}`, "Approval", system, record(r.id));
   const other = x.fromId === personId ? x.toId : x.fromId;
   await t.notify(other, other === x.toId ? `The delegation of ${x.from}'s approvals to you ended: ${because}.` : `The delegation of your approvals to ${x.to} ended: ${because}.`, DELEGATION_PATH);
 }
 /** Ends the live delegations among `rows` whose delegator or delegate is no longer an active company admin or owner. */
-async function endLost(t: WsTx, rows: Rec<Delegation>[]) {
+async function endLost(t: WsTx, rows: Rec<Delegation>[], system = false) {
   const all = rows.filter((r) => live(r.data, t.now)); if (!all.length) return;
   const roles = await t.activeRoles(all.flatMap((r) => [r.data.fromId, r.data.toId]));
-  for (const r of all) { const p = lostSide(r.data, roles); if (p) await endDelegation(t, r, p.id, `ended: ${delegationLostText(p.name)}`, delegationLostText(p.name)); }
+  for (const r of all) { const p = lostSide(r.data, roles); if (p) await endDelegation(t, r, p.id, `ended: ${delegationLostText(p.name)}`, delegationLostText(p.name), system); }
 }
 const lostSide = (x: Delegation, roles: Map<string, string>) => (!holdsDelegation(roles.get(x.fromId)) ? { id: x.fromId, name: x.from } : !holdsDelegation(roles.get(x.toId)) ? { id: x.toId, name: x.to } : null);
 /** After a person's role changed (null: the request does not say whose): their delegations, both ways, end with it. The role change has committed, so a failure here is logged and
@@ -95,7 +95,7 @@ export async function endLostDelegations(d: Deps, a: Actor, userId: string | nul
  *  one request records at most SWEEP_MAX of them and the next continues (a delegation that ran out is never live, recorded or not). Each
  *  expiry is audited with the delegation as its record: WS1 tells exactly those delegations after this unit of work commits (tellExpiries). */
 export async function sweepDelegations(t: WsTx) {
-  await endLost(t, await t.find<Delegation>("delegation", LIVE(t.now)));
+  await endLost(t, await t.find<Delegation>("delegation", LIVE(t.now)), true);
   return sweepDue<Delegation>(t, "delegation", { revokedAt: null, endedLogged: false, until: { lte: t.now } }, async (r) => {
     const x = r.data;
     if (x.revokedAt || x.endedLogged || !(x.until <= t.now)) return false;
@@ -172,7 +172,10 @@ export function delegationRoutes(h: WsHelpers) {
        reads, never from a capped list) one live outgoing delegation per person and no loop. No chains is actsAs' rule. */
     const form = { role: me.role, toRole: to?.role ?? null, self: to?.id === me.id, days, reason };
     const rules = async (t: WsTx) => {
-      const liveOf = async (where: { fromId: string; toId?: string }) => (await t.find<Delegation>("delegation", { ...where, ...LIVE(t.now) })).some((x) => live(x.data, t.now));
+      const liveOf = async (where: { fromId: string; toId?: string }) => { // one whose other side lost the role no longer counts: the sweep below ends it
+        const all = (await t.find<Delegation>("delegation", { ...where, ...LIVE(t.now) })).map((x) => x.data).filter((x) => live(x, t.now)); if (!all.length) return false;
+        const roles = await t.activeRoles(all.flatMap((x) => [x.fromId, x.toId])); return all.some((x) => !lostSide(x, roles));
+      };
       return delegationBlock({ ...form, live: false, loop: false })
         || delegationBlock({ ...form, live: await liveOf({ fromId: me.id }), loop: !!to && (await liveOf({ fromId: to.id, toId: me.id })) });
     };

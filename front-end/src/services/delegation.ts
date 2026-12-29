@@ -5,7 +5,7 @@
    within 5 minutes. */
 import { API_ON } from "@/lib/rbac";
 import { wsMeta } from "./ws";
-import { DAY_MS, DELEGATION, delegations, givenBy, isLive, liveDelegations, mayDelegate, type Delegation } from "@/lib/delegation";
+import { DAY_MS, DELEGATION, delegations, givenBy, isLive, leftCompany, liveDelegations, mayDelegate, type Delegation } from "@/lib/delegation";
 import { DELEGATION_PATH, DELEGATION_STEP_UP, delegationExtendBlock, delegationExtendRoom, delegationLostText } from "@/lib/rulesWs";
 import { STEP_UP_FAILED_MSG } from "@/lib/exportPolicy";
 import { wsLog } from "@/lib/audit";
@@ -49,6 +49,7 @@ export function sweepDelegations(): void {
  *  (ws/suspension.ts, ws/delegation.ts endLostDelegations). */
 export function endDelegationsOf(name: string, how: "suspended" | "offboarded" | "role" = "suspended"): void {
   if (how === "role" && mayDelegate(name)) return;
+  if (how === "offboarded") leftCompany(name);
   for (const d of liveDelegations().filter((x) => isSamePerson(x.from, name) || isSamePerson(x.to, name))) {
     const because = how === "role" ? delegationLostText(name) : `${name} was ${how}`; const mine = isSamePerson(d.from, name);
     notifyDemo(mine ? d.to : d.from, mine ? `The delegation of ${d.from}'s approvals to you ended: ${because}.` : `The delegation of your approvals to ${d.to} ended: ${because}.`, DELEGATION_PATH);

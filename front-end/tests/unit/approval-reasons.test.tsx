@@ -1,3 +1,5 @@
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 import { renderToStaticMarkup as html } from "react-dom/server";
 import { ApproverReasons, ReasonGiven } from "@/components/kit/requestReasons";
@@ -6,6 +8,8 @@ import { decideApproval, registerApprovalHandler } from "@/lib/approvalKit";
 import { WS_AUDIT } from "@/lib/audit";
 import { requestReason } from "@/lib/requestReason";
 import { appStore } from "@/lib/store";
+import { decideClosure, proposeClosure } from "@/features/issues/services/issues";
+import { approveVersion, createPolicy, openForReview, rejectVersion, submitForReview } from "@/features/policies/services/policies";
 import type { ApprovalItem } from "@/services/team";
 import { Company, type Who } from "./companyFixture";
 
@@ -50,6 +54,20 @@ describe("in the demonstration", () => {
     appStore.set({ role: "owner" }); decideApproval(a.id, "approve", FIRST);
     expect(WS_AUDIT.filter((e) => e.action === "approval.test.reasons.reason").map((e) => e.target)).toEqual([`Two people (${a.id}); reason: ${FIRST}`]);
     expect(approvals.get().list.find((x) => x.id === a.id)!.approvals[0].reason).toBe(FIRST);
+  });
+  const reasons = (kind: string) => WS_AUDIT.filter((e) => e.action === `approval.${kind}.reason`).map((e) => e.target);
+  it("the log has it for a policy version and for a verified closure too", async () => {
+    appStore.set({ role: "admin" }); const id = (await createPolicy({ name: "Reasons policy", body: "Lock your screen.", cycle: 12 }) as { id: string }).id;
+    const review = async () => { appStore.set({ role: "admin" }); await submitForReview(id, "Owen Hart"); appStore.set({ role: "owner" }); return (await openForReview(id)).hash; };
+    await rejectVersion(id, { reason: FIRST, hash: await review() }); await approveVersion(id, { reason: SECOND, hash: await review() });
+    expect(reasons("policy.approve").map((t) => t.split("reason: ")[1])).toEqual([FIRST, SECOND]);
+    appStore.set({ role: "analyst" }); await proposeClosure("R-014", "Patched and rescanned, no findings left.");
+    appStore.set({ role: "admin" }); await decideClosure("R-014", "verify", "Checked the rescan report"); expect(reasons("issue.close")[0]).toContain("reason: Checked the rescan report");
+  });
+  it("every decision goes through the functions that log the reason, never straight to the engine", () => {
+    const files = (d: string): string[] => readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? files(join(d, e.name)) : /\.tsx?$/.test(e.name) ? [join(d, e.name)] : []));
+    const direct = files(join(process.cwd(), "src")).filter((f) => !f.endsWith("lib/approverReason.ts") && [...readFileSync(f, "utf8").matchAll(/import \{([^}]*)\} from "(?:@\/lib|\.)\/approvals"/g)].some((m) => /(^|[\s,])(approve|reject)\b/.test(m[1])));
+    expect(direct).toEqual([]);
   });
 });
 describe("on the screen", () => {

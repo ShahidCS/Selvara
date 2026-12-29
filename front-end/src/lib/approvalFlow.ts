@@ -5,12 +5,12 @@
  * elevation for admin-domain approvals. In-memory demo; the real API must do all of this server-side.
  * ADD-only shared lib (does not edit approvals.ts). */
 import { SERVER_KINDS } from "./rulesWs";
-import { approvals, approve, reject, sweepExpired, whyCannotApprove, withdraw } from "./approvals";
+import { approvals, sweepExpired, whyCannotApprove, withdraw } from "./approvals";
 import type { Approval } from "./approvals";
 import { assertElevated, elevationActive } from "./elevation";
 import { getActor, isSamePerson, SodError } from "./sod";
 import { actsAs, onBehalfOf } from "./delegation";
-import { logApproverReason } from "./approverReason";
+import { approve, reject } from "./approverReason";
 import { wsLog } from "./audit";
 import { bumpData } from "./store";
 
@@ -85,7 +85,7 @@ export function decideApproval(id: string, ok: boolean, reason: string): Approva
     throw new SodError(`The named approver (${named}) must also approve this request.`);
   }
   const me = getActor().name;
-  const out = ok ? approve(id, r) : reject(id, r); logApproverReason(out, r);
+  const out = ok ? approve(id, r) : reject(id, r);
   if (viaDelegation) {
     // remember who this decision was made for, and say so in the audit log
     out.payload.delegated = { ...delegated, [me]: viaDelegation };

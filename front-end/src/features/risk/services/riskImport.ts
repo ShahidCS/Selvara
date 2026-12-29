@@ -2,7 +2,8 @@
  * approval request (kind "risk.import", one admin approver who is not the importer); approving applies the staged rows. Imports of only NEW ids apply at once.
  * In http mode the already-validated rows are POSTed; the server must re-validate (ids, ranges, lengths, RBAC) and enforce the same four-eyes rule. */
 import { wsLog } from "@/lib/audit";
-import { approve as approveReq, getApproval, reject as rejectReq, requestApproval, sweepExpired, withdraw as withdrawReq } from "@/lib/approvals";
+import { getApproval, requestApproval, sweepExpired, withdraw as withdrawReq } from "@/lib/approvals";
+import { approve as approveReq, reject as rejectReq } from "@/lib/approverReason";
 import { DATA } from "@/lib/data";
 import { SodError, assertRole, baseRole, getActor, isSamePerson, personKey } from "@/lib/sod";
 import { riskCanEdit } from "@/lib/risk";

@@ -62,4 +62,23 @@ describe("deciding and extending", () => {
     const r = await c.call("POST", "ws/delegations/DG-101/extend", { days: 1, reason: REASON }, owen);
     expect(r.status).toBe(400); expect(errorOf(r)).toBe(`This delegation has ended: ${casey.person} is no longer a Company Admin or Process Owner. Delegate to another one.`);
   });
+  it("allows a new delegation as soon as the other person of the last one has lost their role", async () => {
+    const [jordan, casey, owen] = [await c.member("Jordan", "admin"), await c.member("Casey", "admin"), await c.member("Owen", "owner")];
+    await delegate(owen, casey); c.dir.memberships.find((m) => m.userId === casey.id)!.role = "analyst";
+    const r = await c.call("POST", "ws/delegations", { toId: jordan.id, days: 2, reason: REASON }, owen);
+    expect(r.status).toBe(403); expect(r.body).toMatchObject({ code: "STEP_UP_REQUIRED" }); // every rule passed: only the confirmation is missing
+  });
+});
+describe("who ended it", () => {
+  it("names the system when a page or the daily job finds it, not the person who opened the page", async () => {
+    const [jordan, casey, owen] = [await c.member("Jordan", "admin"), await c.member("Casey", "admin"), await c.member("Owen", "owner")];
+    await delegate(owen, casey); c.dir.memberships.find((m) => m.userId === owen.id)!.role = "employee";
+    await tx((t) => sweepDelegations(t), actor(jordan, "admin"));
+    expect((await read()).revokedBy).toBe("System"); expect(c.logged("delegation.revoked").map((e) => e.actor)).toEqual(["System"]);
+  });
+  it("names the admin whose decision changed the role", async () => {
+    const [jordan, casey, owen] = [await c.member("Jordan", "admin"), await c.member("Casey", "admin"), await c.member("Owen", "owner")];
+    await delegate(owen, casey); await change(jordan, casey, owen, "employee");
+    expect((await read()).revokedBy).toBe(casey.person); expect(c.logged("delegation.revoked").map((e) => e.actor)).toEqual([casey.person]);
+  });
 });

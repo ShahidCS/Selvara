@@ -3,7 +3,8 @@
 import { DATA } from "@/lib/data";
 import { appStore } from "@/lib/store";
 import { getMe, hashStr, wsLog } from "@/lib/audit";
-import { approve as approveReq, getApproval, reject as rejectReq, requestApproval, sweepExpired, withdraw as withdrawReq, whyCannotApprove } from "@/lib/approvals";
+import { getApproval, requestApproval, sweepExpired, withdraw as withdrawReq, whyCannotApprove } from "@/lib/approvals";
+import { approve as approveReq, reject as rejectReq } from "@/lib/approverReason";
 import { SodError, assertNotSelf, assertRole, baseRole, getActor, isMe, isSamePerson } from "@/lib/sod";
 import { type BoardEvidence, type BoardEvidenceInput, riskNeedsBoard, validateAcceptExpiry, validateBoardEvidence } from "@/lib/riskBoard";
 import { nowStamp } from "@/lib/format";
