@@ -12,11 +12,12 @@
      ("policy-unapproved"), until one of them decided what happens to it: again when the normal approval they started went back to draft or
      no longer has that text. The policy's owner has the draft of that approval until they submit it ("policy-submit").
      BP-025: a vendor whose reassessment is overdue is one for the company admins and for whoever requested it ("vendor-review").
+     For a company admin, each request to join the company is one ("join-request"), until one of them decided it.
    - Policies to acknowledge: a separate count.
    - Badge: open tasks + policies to acknowledge.
    My tasks lists every open task, sorted by due date, overdue first (then those with no date). */
 
-export type ActionKind = "issue" | "action" | "risk-review" | "risk-followup" | "approval" | "access-request" | "policy-approve" | "policy-publish" | "policy-unapproved" | "policy-submit" | "policy-review" | "evidence-request" | "evidence-review" | "ai-signal" | "vendor-review";
+export type ActionKind = "issue" | "action" | "risk-review" | "risk-followup" | "approval" | "access-request" | "policy-approve" | "policy-publish" | "policy-unapproved" | "policy-submit" | "policy-review" | "evidence-request" | "evidence-review" | "ai-signal" | "vendor-review" | "join-request";
 export interface ActionItem {
   id: string; kind: ActionKind; title: string; detail: string;
   /** the page that opens it (null: the person's role does not open that module) */ path: string | null;
@@ -54,7 +55,7 @@ export interface ActionCounts { open: number; policies: number; badge: number; o
 export interface Actionable { tasks: ActionItem[]; acks: AckItem[]; counts: ActionCounts; /** the person's day the counts were made for */ today: string; /** GAP-028/GAP-045 */ owned?: Owned }
 
 export const KIND_LABEL: Record<ActionKind, string> = {
-  issue: "Issue", action: "Treatment action", "risk-review": "Risk review", "risk-followup": "Risk", approval: "Approval", "access-request": "Access request",
+  issue: "Issue", "join-request": "Request to join", action: "Treatment action", "risk-review": "Risk review", "risk-followup": "Risk", approval: "Approval", "access-request": "Access request",
   "policy-approve": "Policy approval", "policy-publish": "Policy to publish", "policy-unapproved": "Policy decision", "policy-submit": "Policy to submit", "policy-review": "Policy review", "evidence-request": "Evidence request", "evidence-review": "Evidence review", "ai-signal": "AI signals", "vendor-review": "Vendor review",
 };
 const addDays = (day: string, n: number) => new Date(Date.parse(day + "T00:00:00Z") + n * 86_400_000).toISOString().slice(0, 10);
@@ -92,3 +93,7 @@ export function dueText(t: { due: string | null }, today: string): string {
   const d = new Date(t.due + "T00:00:00Z"); const day = `${d.getUTCDate()} ${["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][d.getUTCMonth()]} ${d.getUTCFullYear()}`;
   return t.due < today ? `Overdue since ${day}` : t.due === today ? "Due today" : `Due ${day}`;
 }
+
+/** A request to join, as the task of a company admin (server/ws/insight.ts and the demonstration). */
+export const joinTask = (x: { id: string; name: string; requestedAt: number }): ActionItem => ({ id: `join:${x.id}`, kind: "join-request", title: `Decide ${x.name}'s request to join`, detail: `Asked on ${new Date(x.requestedAt).toISOString().slice(0, 10)}`, path: "/ws/team", due: null, decision: true, sev: "Medium" });
+export const joinNotice = (name: string, company: string): string => `${name} asks to join ${company}. Approve or reject the request in Team & Rules, Members.`;

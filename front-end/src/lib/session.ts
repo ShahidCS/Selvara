@@ -16,6 +16,9 @@ import { newSecret, otpauthUri, verifyTotp } from "./totp";
 import { checkRegistration, newChallenge, verifyAssertion, type StoredPasskey } from "./webauthn";
 import { generateRecoveryCodes } from "./me";
 import { DATA } from "./data";
+import { joinNotice } from "./actionable";
+import { notifyDemo } from "./demoNotices";
+import { ADMIN_ROLE, memberRole } from "./teamRoles";
 import { SodError, baseRole, isSamePerson } from "./sod";
 import { clampText, isEmail, secureHex } from "./security";
 import { MAGIC_BAD, MAGIC_LINK } from "./magicLink";
@@ -85,6 +88,7 @@ export async function requestToJoin(input: JoinInput): Promise<void> {
   members().push({ id: "JR-" + secureHex(4).toUpperCase(), name, email, salt, hash: await sha256(salt + ":" + String(input.password)), status: "Pending", requestedAt: Date.now() });
   saveJoinRequests();
   wsLog("team.join.requested", `${name} <${email}>`, "Access", `${name} (not signed in)`);
+  for (const p of DATA.people) if (memberRole(p) === ADMIN_ROLE && !p.suspended) notifyDemo(p.name, joinNotice(name, "your company"), "/ws/team"); // as the server (core.ts tellJoinRequest)
 }
 
 /* ---------- passwords ---------- */

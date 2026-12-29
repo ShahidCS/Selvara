@@ -12,7 +12,7 @@ import type { SettingValue } from "@/lib/governance";
 import { approvalBlock } from "@/lib/rules";
 import { VENDOR_TIER_LIST, tierWeight } from "@/lib/vendorPolicy";
 import { FOUR_EYES_DECIDED_IN, POLICY_WINDOW_KIND, accessDecideBlock, fourEyesPath, evidenceReviewBlock, RISK_APPETITE_SCORE, isoDayOf, issueDueText, localDayOf, riskDecideBlock, riskStatusNow, roleBlock } from "@/lib/rulesWs";
-import { actionable, type AckItem, type ActionItem, type Actionable, type Owned, type OwnedNote } from "@/lib/actionable";
+import { actionable, joinTask, type AckItem, type ActionItem, type Actionable, type Owned, type OwnedNote } from "@/lib/actionable";
 import { erStatusNow } from "@/lib/evidenceRequests";
 import type { Deps } from "../types";
 import type { ApprovalRow } from "../directory";
@@ -54,8 +54,8 @@ const notesOf = (ns: ProgressNote[] | undefined): OwnedNote[] => (ns ?? []).map(
 /** WS9 (decision D12): everything waiting for this person, decided here once for every display (lib/actionable.ts). `team` is the company's
  *  Team & Rules approvals, read before the unit of work (connGuard.ts): [] for anyone but a company admin. `active`: the
  *  ids of the active members, read then too, for a company admin (empty for anyone else). `gov`: the company's governance settings, read then
- *  too, which a risk acceptance is decided by. */
-export async function actionableFor(t: WsTx, me: Actor, team: ApprovalRow[], active: ReadonlySet<string>, gov: Record<string, SettingValue>): Promise<Actionable> {
+ *  too, which a risk acceptance is decided by. `joins`: the people who asked to join, read then too, for a company admin. */
+export async function actionableFor(t: WsTx, me: Actor, team: ApprovalRow[], active: ReadonlySet<string>, gov: Record<string, SettingValue>, joins: readonly { id: string; name: string; requestedAt: number }[] = []): Promise<Actionable> {
   const today = localDayOf(t.now, me.tz); const role = me.role; const tasks: ActionItem[] = [];
   const can = (mod: string) => modAllowed(role, mod);
   // GAP-028/GAP-045: what the person owns in a module their role cannot open, for the owner path from My Work (only what it needs)
@@ -124,6 +124,7 @@ export async function actionableFor(t: WsTx, me: Actor, team: ApprovalRow[], act
     if (approvalBlock({ key: me.id, base: role }, { status: a.status, expiresAt: a.expiresAt, approverRoles: a.approverRoles, requestedBy: a.requestedBy, forbid: a.forbid, votes: a.votes.map((v) => v.by) }, t.now)) continue;
     tasks.push({ id: `team:${a.id}`, kind: "approval", title: a.title, detail: `Requested by ${a.requestedByName}`, path: "/ws/team", due: dayOfMs(a.expiresAt - 1, me.tz), decision: true, sev: "Medium" });
   }
+  if (role === "admin" && can("team")) for (const j of joins) if (j.id !== me.id) tasks.push(joinTask(j)); // decided in Team & Rules, Members (core.ts joinDecide)
   // phase 3c-1c: flagged exports waiting for a company admin's decision (never the person who asked; a blocked one needs no decision)
   if (role === "admin" && can("team")) for (const { data: f } of await t.list<ExportFlag>(EXPORT_FLAG_KIND)) {
     if (f.status !== "Pending" || f.requesterId === me.id) continue;
@@ -205,7 +206,8 @@ export function insightRoutes(h: WsHelpers) {
     const team = c.actor.role === "admin" && modAllowed(c.actor.role, "team") ? await d.dir.approvals(c.actor.tenantId, c.actor.id) : []; // before the unit of work
     const active = new Set(c.actor.role === "admin" ? (await membersOf(d, c.actor)).map((m) => m.id) : []);
     const gov = modAllowed(c.actor.role, "risk") || c.actor.duties?.length ? await governanceIn(d, c.actor) : {};
-    return ok(await tx(d, c, (t) => actionableFor(t, c.actor, team, active, gov)));
+    const joins = c.actor.role === "admin" ? (await d.dir.members(c.actor.tenantId, c.actor.id, "Pending")).map((m) => ({ id: m.userId, name: m.person, requestedAt: m.since })) : [];
+    return ok(await tx(d, c, (t) => actionableFor(t, c.actor, team, active, gov, joins)));
   });
   // an external auditor sees their engagements (Audits), never company-wide figures
   const overviewData = wsRoute(h, "overview", async (d, _r, c) => ok(c.actor.role === "auditor" ? {} : await tx(d, c, (t) => overview(t, c.actor))));
