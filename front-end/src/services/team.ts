@@ -22,6 +22,7 @@ import { eligibleApprovers } from "./mfa";
 import { apiFetch, viaApi } from "./http";
 import { demoConfirmed } from "./identity";
 import { rolePurpose } from "@/lib/privilegedRequests";
+import type { ResetReview } from "@/lib/resetReview";
 import { wsMeta } from "./ws";
 import { UPLOAD_MAX_MB, UPLOAD_MIN_MB, uploadLimitBytes } from "@/lib/uploadPolicy";
 
@@ -363,7 +364,7 @@ export const transferOwner = (userId: string, reason: string) => post<{ pending:
 export const setManager = (memberId: string, managerId: string | null) => post<{ manager: string | null }>(`/team/members/${encodeURIComponent(memberId)}/manager`, { managerId });
 export const changeRole = (memberId: string, role: string) => post<{ pending: boolean; id?: string; assisted?: boolean }>(`/team/members/${encodeURIComponent(memberId)}/role`, { role });
 export interface ApprovalItem { id: string; kind: string; title: string; requestedBy: string; status: "Pending" | "Approved" | "Rejected" | "Withdrawn" | "Expired"; createdAt: number; expiresAt: number; reason: string | null; votes: { by: string; at: number; reason: string }[]; mine: boolean; /** Why you cannot decide it (null: you may). */ block: string | null;
-  /** Selvara platform staff decide it: the company had no second admin who could (migration 0034). */ assisted?: boolean; /** BP-010: a request to close a company: its active legal holds, which refuse the approval. */ holds?: string[] }
+  /** Selvara platform staff decide it: the company had no second admin who could (migration 0034). */ assisted?: boolean; /** BP-010: a request to close a company: its active legal holds, which refuse the approval. */ holds?: string[]; /** An MFA reset: what the approver reads first. */ review?: ResetReview }
 export const listApprovals = () => apiFetch<ApprovalItem[]>("/team/approvals");
 export const decideRequest = (id: string, decision: "approve" | "reject" | "withdraw", reason = "") => post<{ status: string; warning?: string }>(`/team/approvals/${encodeURIComponent(id)}/${decision}`, { reason });
 export interface InvitationItem { id: string; email: string; role: string; status: "Pending" | "Accepted" | "Revoked" | "Expired"; invitedBy: string; createdAt: number; expiresAt: number; linkAt?: number; approvalId?: string }

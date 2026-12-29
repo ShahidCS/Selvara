@@ -1,10 +1,12 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Chip, Icon, Table } from "@/components/ui";
 import { LayerFoot, useLayer } from "@/hooks/useLayer";
 import { decideApproval, handlerFor, hoursLeft, myRequest, settle, sodMessage, whyCannotDecide, withdrawApproval, withdrawNeedsElevation } from "@/lib/approvalFlow";
 import { approvals } from "@/lib/approvals";
 import type { Approval } from "@/lib/approvals";
+import { RESET_REVIEW_KINDS, resetReview } from "@/lib/resetReview";
 import { useElevation } from "@/lib/elevation";
+import { ResetFacts } from "@/components/kit/ResetFacts";
 import { READ_ONLY_TEXT } from "@/components/kit/admin/ElevateGate";
 import { API_ON } from "@/lib/rbac";
 import { SERVER_KINDS } from "@/lib/rulesWs";
@@ -14,12 +16,13 @@ import { useApp, useData } from "@/lib/store";
 
 /** Reason prompt for Approve / Reject (>= 10 characters, enforced again by the service). `record` names what is decided, on the first line
  *  (the dialog title is only the action, "Approve request"). */
-export function DecisionForm({ title, verb, onSubmit, close, record }: { title: string; verb: string; onSubmit: (reason: string) => void; close: () => void; record?: string }) {
+export function DecisionForm({ title, verb, onSubmit, close, record, facts }: { title: string; verb: string; onSubmit: (reason: string) => void; close: () => void; record?: string; /** What to read before deciding. */ facts?: ReactNode }) {
   const [reason, setReason] = useState(""); const [err, setErr] = useState(false);
   const go = () => { if (reason.trim().length < 10) { setErr(true); return; } onSubmit(reason.trim()); };
   return (
     <>
       {record ? <p style={{ margin: "0 0 8px", fontWeight: 600 }}>{record}</p> : null}
+      {facts}
       <p style={{ margin: "0 0 8px" }}>{title}</p>
       <div className="field"><label htmlFor="dec-reason">Reason (at least 10 characters)</label><textarea className="input" id="dec-reason" data-focus rows={3} maxLength={300} value={reason} onChange={(e) => setReason(e.target.value)} aria-invalid={err} aria-describedby={err ? "dec-err" : undefined} /></div>
       <p className="field help errmsg" id="dec-err" role="alert" style={{ display: err ? "flex" : "none" }}><Icon name="alert" /><span>Give a reason of at least 10 characters.</span></p>
@@ -37,7 +40,7 @@ export function PendingApprovals({ kinds, title = "Pending approval", subjectLab
   const pending = all.filter((a) => a.status === "Pending");
   const recent = all.filter((a) => a.status !== "Pending").slice(0, 5);
   const decide = (a: Approval, ok: boolean) => L.openModal(ok ? "Approve request" : "Reject request", (close) => (
-    <DecisionForm record={a.title} title={ok ? "Your approval is recorded in the audit log with this reason." : "The request ends as rejected."} verb={ok ? "Approve" : "Reject"} close={close}
+    <DecisionForm record={a.title} facts={RESET_REVIEW_KINDS.includes(a.kind) ? <ResetFacts r={resetReview(a.payload, a.ticket)} /> : null} title={ok ? "Your approval is recorded in the audit log with this reason." : "The request ends as rejected."} verb={ok ? "Approve" : "Reject"} close={close}
       onSubmit={async (reason) => {
         try {
           if (API_ON && SERVER_KINDS.includes(a.kind)) { // production: the server decides and applies it

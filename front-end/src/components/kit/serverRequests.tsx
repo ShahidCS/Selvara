@@ -3,6 +3,7 @@
    these components only show it. */
 import { useEffect, useState } from "react";
 import { Chip, DataTable, Empty, Icon, RowActions, StatusChip, type DTColumn, type DTExport } from "@/components/ui";
+import { ResetFacts } from "@/components/kit/ResetFacts";
 import { useLayer } from "@/hooks/useLayer";
 import { REASON_MIN } from "@/lib/rules";
 import { SodError } from "@/lib/sod";
@@ -78,6 +79,7 @@ function DecideRequest({ a, decision, decide, close }: { a: ApprovalItem; decisi
       <p style={{ margin: "0 0 6px" }}><strong>{a.title}</strong></p>
       <p className="field help" style={{ marginTop: 0 }}>Requested by {a.requestedBy} on {utcMin(a.createdAt)}.</p>
       {a.holds?.length ? <LegalHoldNote holds={a.holds} /> : null}
+      {a.review ? <ResetFacts r={a.review} /> : null}
       <div className="field"><label htmlFor="dr-reason">Reason (at least {REASON_MIN} characters)</label><textarea className="input" id="dr-reason" data-focus rows={3} maxLength={300} style={{ resize: "vertical" }} value={reason} onChange={(e) => { setReason(e.target.value); setErr(""); }} aria-invalid={!!err} aria-describedby={err ? "dr-err" : undefined} /></div>
       <p className="field help errmsg" id="dr-err" role="alert" style={{ display: err ? "flex" : "none" }}><Icon name="alert" /><span>{err}</span></p>
       <div className="btngrp" style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 12 }}>

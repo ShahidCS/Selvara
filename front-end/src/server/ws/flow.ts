@@ -97,7 +97,7 @@ export function flowRoutes(h: WsHelpers) {
         const personId = String(a.payload.personId); const company = c.a.company?.name ?? "your company";
         await applyMfaReset(d, personId, keep?.personId === personId && keep.passkeys, company);
         after = () => mailMfaReset(d, me.tenantId, personId, company).catch(() => undefined); // never fails the committed decision (sendMail logs its own failures)
-        await t.audit("person.mfa.reset", `${a.payload.person}; approved by ${by}${as.onBehalfOf ? ` (${me.name} on behalf of ${as.onBehalfOf}, by delegation)` : ""}; ticket ${a.payload.ticket}; effects applied: sessions revoked, factors removed, user notified, re-enrolment forced, recovery codes invalidated`, "Access", false, behalf);
+        await t.audit("person.mfa.reset", `${a.payload.person}; approved by ${by}${as.onBehalfOf ? ` (${me.name} on behalf of ${as.onBehalfOf}, by delegation)` : ""}; reason: ${a.payload.reason}; ticket ${a.payload.ticket}; effects applied: sessions revoked, factors removed, user notified, re-enrolment forced, recovery codes invalidated`, "Access", false, behalf);
       } else if (a.kind === "offboard") {
         const p = { id: String(a.payload.personId), name: String(a.payload.person), member: a.payload.member !== false };
         const to = { id: String(a.payload.transferToId), name: String(a.payload.transferTo) };

@@ -142,7 +142,7 @@ export async function applyGroup8(d: Deps, q: Tx | null, a: ApprovalRow, approve
     // the record first (it fails before anything changes), then the effects, each safe to repeat if the decision is retried:
     // the person's authenticators go (Supabase), then their passkeys (GAP-076), their recovery codes and every session, in every company, and the notice
     // each company's own log names that company only: what else the person belongs to is not theirs to know
-    const what = (company: string) => `${p.person} (${company}); ticket ${p.ticket}; identity checks: call-back, sponsor, ID; ${by}; effects: authenticators, passkeys and recovery codes removed, sessions ended, person told`;
+    const what = (company: string) => `${p.person} (${company}); reason: ${p.reason}; ticket ${p.ticket}; identity checks: call-back, sponsor, ID; ${by}; effects: authenticators, passkeys and recovery codes removed, sessions ended, person told`;
     await within(d, q, decider, async (t) => {
       await t.audit("mfa.reset.approved", what(String(p.company)), "Authentication");
       for (const x of told) await t.companyAudit(x.tenantId, "mfa.reset.approved", what(x.company), "Authentication");
@@ -464,7 +464,7 @@ export function admin8Routes(h: Admin8Helpers): Record<string, H> {
     const title = `Reset MFA of ${who.person} (${who.role}, ${who.company})`;
     const id = await d.plat.requestApproval(c.p.id, { kind: "mfa-reset-admin", title, subject: userId, ttlMs: 24 * HOUR, forbid: [userId],
       payload: { userId, tenantId, person: who.person, company: who.company, reason, details, ticket, named, namedName, checks: MFA_CHECKS } },
-      d.now(), h.entry(d, r, c.p, c.a, "approval.mfa-reset-admin.requested", `${title}; ticket ${ticket}; named approver ${namedName}; identity checks: call-back, sponsor, ID`));
+      d.now(), h.entry(d, r, c.p, c.a, "approval.mfa-reset-admin.requested", `${title}; reason: ${reason}; ticket ${ticket}; named approver ${namedName}; identity checks: call-back, sponsor, ID`));
     await d.store.insertNotice({ id: `n${d.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, userId: named, at: d.now(), text: `${c.p.person} asks you to approve an MFA reset of ${who.person} (${who.company}), ticket ${ticket}.` });
     return { status: 202, body: { pending: true, id } };
   });

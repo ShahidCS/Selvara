@@ -153,7 +153,7 @@ describe("people", () => {
     expect((await call("POST", `ws/approvals/${a.id}/approve`, { reason: "Identity confirmed by call-back" }, casey.cookie)).body).toEqual({ status: "Approved" });
     expect(await auth.mfaEnrolled(priya.id)).toBe(false);
     expect((await call("GET", "auth/session", {}, priya.cookie)).status).toBe(401); // her session here ended
-    expect(log("person.mfa.reset")[0].target).toMatch(/Priya Nair; approved by Casey Morgan; ticket SEC-12/);
+    expect(log("person.mfa.reset")[0].target).toMatch(/Priya Nair; approved by Casey Morgan; reason: Lost authenticator device; ticket SEC-12/);
   });
   it("a privileged person's reset needs two approvers including the named one", async () => {
     const { jordan, casey, owen } = await team();

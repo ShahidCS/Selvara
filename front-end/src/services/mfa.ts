@@ -106,7 +106,7 @@ registerKind(KIND_ADMIN, {
     if (row) { row.status = "Approved"; row.decidedBy = a.approvals.map((x) => x.by).join(", "); row.decidedAt = stamp(); }
     if (adm) { adm.mfa = "Not enrolled"; adm.sessionsRevoked = true; adm.mustReenrol = true; adm.recoveryCodesValid = false; }
     adminLog("mfa.reset.approved", `${a.subject}, ${custName(String(a.payload.custId))}`, {
-      tenant: String(a.payload.custId), before: "Reset pending", after: `Reset approved by ${a.approvals.map((x) => x.by).join(", ")}; ticket ${a.ticket}; effects applied: sessions revoked, factors removed, user notified, re-enrolment forced, recovery codes invalidated`,
+      tenant: String(a.payload.custId), before: "Reset pending", after: `Reset approved by ${a.approvals.map((x) => x.by).join(", ")}; reason: ${a.payload.reason}; ticket ${a.ticket}; effects applied: sessions revoked, factors removed, user notified, re-enrolment forced, recovery codes invalidated`,
       categories: ["Authentication", "Identity"],
     });
   },
@@ -148,7 +148,7 @@ export function requestReset(input: ResetFields & { adminId: string }): Promise<
       id: mrId, subject: a.name, custId: a.custId, kind: "Admin", reason: clean.reason, reasonText: clean.reasonText, method: "Call-back, sponsor, ID/video (all confirmed)",
       by: getActor().name, at: nowStamp(), status: PENDING, approvalId: ap.id, ticket: clean.ticket, approver: clean.approver, expiresAt: ap.expiresAt,
     });
-    adminLog("mfa.reset.requested", `${a.name}, ${cn}`, { tenant: a.custId, before, after: `MFA Reset pending; ticket ${clean.ticket}; named approver ${clean.approver}; identity checks: call-back, sponsor, ID/video confirmed; expires ${SOD.MFA_RESET_REQUEST_TTL_H} h`, categories: ["Authentication", "Identity"] });
+    adminLog("mfa.reset.requested", `${a.name}, ${cn}`, { tenant: a.custId, before, after: `MFA Reset pending; reason: ${clean.reason}; ticket ${clean.ticket}; named approver ${clean.approver}; identity checks: call-back, sponsor, ID/video confirmed; expires ${SOD.MFA_RESET_REQUEST_TTL_H} h`, categories: ["Authentication", "Identity"] });
     bumpData();
     return { subject: a.name as string, custName: cn };
   });

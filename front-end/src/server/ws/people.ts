@@ -276,7 +276,7 @@ export function peopleRoutes(h: WsHelpers) {
       const named = pickOne(eligible, r.body.approverId, r.body.approver, "Choose a named approver from the eligible people.");
       const a = await t.request({ kind: "mfa-reset-member", title: `Reset MFA for ${p.name}`, subject: p.name, needs, approverRoles: ["admin", "owner"], forbid: [p.id], ttlMs: MFA_RESET_TTL_H * 3600_000,
         payload: { personId: p.id, person: p.name, reason: f.reason, reasonText: f.details, ticket: f.ticket, approver: named!.name, approverId: named!.id, checks: f.checks } });
-      await t.audit("person.mfa.reset.requested", `${p.name}; ticket ${f.ticket}; named approver ${named!.name}; ${needs} approval(s) needed; identity checks confirmed; request ${a.id}`, "Access");
+      await t.audit("person.mfa.reset.requested", `${p.name}; reason: ${f.reason}; ticket ${f.ticket}; named approver ${named!.name}; ${needs} approval(s) needed; identity checks confirmed; request ${a.id}`, "Access");
       await t.notify(named!.id, `${me.name} asked you to approve an MFA reset for ${p.name} (ticket ${f.ticket}). It expires in ${MFA_RESET_TTL_H} hours.`);
       return ok({ id: a.id, needs });
     });

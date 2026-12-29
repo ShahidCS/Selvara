@@ -115,9 +115,9 @@ Every entry is written to the company's (or, in the Admin Console, the platform'
 
 | Event | When | Fields captured |
 |---|---|---|
-| approval.mfa-reset-admin.requested | request | requester, subject, company, ticket, named approver, identity checks, IP &lt;IP&gt; |
+| approval.mfa-reset-admin.requested | request | requester, subject, company, reason, ticket, named approver, identity checks, IP &lt;IP&gt;; never the free-text notes |
 | approval.mfa-reset-admin.approved / rejected / withdrawn / expired | decision steps | actor, request, reason |
-| mfa.reset.approved | applied (platform and company logs) | person, company, ticket, identity checks, requester and approver, effects |
+| mfa.reset.approved | applied (platform and company logs) | person, company, reason, ticket, identity checks, requester and approver, effects; never the free-text notes |
 | approval.&lt;kind&gt;.expired (every platform request kind) | a platform request past its 24 hours, without anyone trying to decide it: any staff request (at most once a minute per server instance, 50 a sweep), before the requests are listed, and the daily job (production) | actor System (no actor id, address system), title, request id |
 
 ## 10. Edge cases
@@ -138,7 +138,7 @@ Platform Support (no elevation needed, since it only asks) or a Platform Super A
 
 **What identity checks are required?**
 
-All three must be confirmed: a call-back to the phone number the company already has on record, confirmation by another admin or owner of the same company (sponsor), and a government ID or the company's own identity process; plus a reason from a fixed list, a description of what was verified (&gt;= 10 characters) and a ticket. They are attestations by the requester; no evidence file is stored.
+All three must be confirmed: a call-back to the phone number the company already has on record, confirmation by another admin or owner of the same company (sponsor), and a government ID or the company's own identity process; plus a reason from a fixed list, a description of what was verified (&gt;= 10 characters) and a ticket. They are attestations by the requester; no evidence file is stored. The approver reads all of it in the approval dialog; the reason goes to the audit logs, the description to none.
 
 **Who approves?**
 

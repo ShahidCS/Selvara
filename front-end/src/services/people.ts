@@ -72,7 +72,7 @@ export function requestMemberMfaReset(input: ResetFields & { personId: string })
       kind: KIND_MEMBER, title: `Reset MFA for ${p.name}`, subject: p.name, needs, approverRoles: ["admin", "owner"], forbid: [p.name], ttlHours: SOD.MFA_RESET_REQUEST_TTL_H, ticket: clean.ticket, domain: "ws",
       payload: { personId: p.id, reason: clean.reason, reasonText: clean.reasonText, approver: clean.approver, checks: { callback: true, sponsor: true, idCheck: true } },
     });
-    wsLog("person.mfa.reset.requested", `${p.name}; ticket ${clean.ticket}; named approver ${clean.approver}; ${needs} approval(s) needed; identity checks confirmed; request ${ap.id}`, "Access");
+    wsLog("person.mfa.reset.requested", `${p.name}; reason: ${clean.reason}; ticket ${clean.ticket}; named approver ${clean.approver}; ${needs} approval(s) needed; identity checks confirmed; request ${ap.id}`, "Access");
     return { name: p.name as string, id: ap.id };
   });
 }
@@ -81,7 +81,7 @@ registerKind(KIND_MEMBER, {
   apply: (a) => {
     const u = findPerson(String(a.payload.personId)); if (!u) return;
     u.mfa = false; u.sessionsRevoked = true; u.mustReenrol = true; u.recoveryCodesValid = false;
-    wsLog("person.mfa.reset", `${u.name}; approved by ${a.approvals.map((x) => x.by).join(", ")}; ticket ${a.ticket}; effects applied: sessions revoked, factors removed, user notified, re-enrolment forced, recovery codes invalidated`, "Access");
+    wsLog("person.mfa.reset", `${u.name}; approved by ${a.approvals.map((x) => x.by).join(", ")}; reason: ${a.payload.reason}; ticket ${a.ticket}; effects applied: sessions revoked, factors removed, user notified, re-enrolment forced, recovery codes invalidated`, "Access");
   },
   closed: (a) => { wsLog("person.mfa.reset." + a.status.toLowerCase(), `${a.subject}; ticket ${a.ticket}${a.decidedReason ? "; reason: " + a.decidedReason : ""}`, "Access"); },
 });

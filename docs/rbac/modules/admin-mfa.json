@@ -111,7 +111,7 @@
     {
       "event": "approval.mfa-reset-admin.requested",
       "when": "request",
-      "fields": "requester, subject, company, ticket, named approver, identity checks, IP <IP>"
+      "fields": "requester, subject, company, reason, ticket, named approver, identity checks, IP <IP>; never the free-text notes"
     },
     {
       "event": "approval.mfa-reset-admin.approved / rejected / withdrawn / expired",
@@ -121,7 +121,7 @@
     {
       "event": "mfa.reset.approved",
       "when": "applied (platform and company logs)",
-      "fields": "person, company, ticket, identity checks, requester and approver, effects"
+      "fields": "person, company, reason, ticket, identity checks, requester and approver, effects; never the free-text notes"
     },
     {
       "event": "approval.<kind>.expired (every platform request kind)",
@@ -158,7 +158,7 @@
     },
     {
       "q": "What identity checks are required?",
-      "a": "All three must be confirmed: a call-back to the phone number the company already has on record, confirmation by another admin or owner of the same company (sponsor), and a government ID or the company's own identity process; plus a reason from a fixed list, a description of what was verified (>= 10 characters) and a ticket. They are attestations by the requester; no evidence file is stored."
+      "a": "All three must be confirmed: a call-back to the phone number the company already has on record, confirmation by another admin or owner of the same company (sponsor), and a government ID or the company's own identity process; plus a reason from a fixed list, a description of what was verified (>= 10 characters) and a ticket. They are attestations by the requester; no evidence file is stored. The approver reads all of it in the approval dialog; the reason goes to the audit logs, the description to none."
     },
     {
       "q": "Who approves?",
