@@ -17,7 +17,7 @@ import { publicTrustFile } from "@/services/files";
 interface View {
   company: string; ref: string; chatbot: boolean; mail: boolean; /** the company's own privacy notice (BP-022) */ privacyUrl?: string; faq?: { q: string; a: string }[]; subprocessors?: { name: string; purpose: string }[]; updates?: { at: string; title: string }[];
   controls?: [string, string][]; documents?: TrustDoc[]; ndaCount?: number;
-  visitor: { email: string; ndaTerms?: { version: number; text: string }; account: { company: string; nda: string; access: string[] } | null; requests: { resource: string; status: string; at: string }[]; subscribed: boolean } | null;
+  visitor: { email: string; ndaTerms?: { version: number; text: string }; account: { company: string; nda: string; access: string[]; /** the day their documents end */ until?: string } | null; requests: { resource: string; status: string; at: string }[]; subscribed: boolean } | null;
 }
 const post = <T,>(path: string, body: unknown) => apiFetch<T>(path, { method: "POST", body: JSON.stringify(body) });
 const msg = (e: unknown, f = "Something went wrong. Please try again.") => (e instanceof ApiError && e.status > 0 && e.status < 500 ? e.message : f);
@@ -78,7 +78,7 @@ export default function PublicTrustPage({ code }: { code: string }) {
           {v.visitor ? (
             <Card title="Your access">
               {v.visitor.account ? <>
-                <p style={{ margin: 0 }}>Shared with you: {v.visitor.account.access.join(", ") || "no documents yet"}.</p>
+                <p style={{ margin: 0 }}>Shared with you: {v.visitor.account.access.join(", ") || "no documents yet"}.{v.visitor.account.until ? ` Your access ends on ${v.visitor.account.until}.` : ""}</p>
                 {v.visitor.account.nda === "Accepted" ? <p style={{ margin: 0, display: "flex", gap: 6, alignItems: "center" }}><Icon name="check" />You accepted the NDA.</p>
                   : <div>
                     <p style={{ margin: "0 0 8px" }}>{v.visitor.account.nda === "Again" ? "Your acceptance lapsed, or the company published a new version. Read it and accept it again to open the documents shared with you." : "Read and accept the NDA to open the documents shared with you. Your acceptance is yours only: each colleague accepts it for themselves."}</p>

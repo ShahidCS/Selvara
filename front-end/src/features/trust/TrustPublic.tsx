@@ -7,7 +7,7 @@ import { DATA } from "@/lib/data";
 import { getMe, wsLog } from "@/lib/audit";
 import { bumpData, useData } from "@/lib/store";
 import { clampText } from "@/lib/security";
-import { TRUST, TRUST_SUBPROC, TRUST_UPDATES } from "@/lib/trustData";
+import { TRUST, TRUST_SUBPROC } from "@/lib/trustData";
 import { canAskDocs, ndaAsked, ndaCountText, visibleDocs } from "@/lib/trustSections";
 import * as svc from "@/features/trust/services/trust";
 import { NdaAcceptForm, RequestAccessForm, SubscribeForm } from "./TrustModals";
@@ -36,7 +36,7 @@ export default function TrustPublic({ L, manage, back }: { L: LayerApi; manage: 
   // production: the documents the server shows this person; the demonstration: public ones, and documents under NDA only counted
   const demoDocs = visibleDocs(DATA.trust.map((t) => ({ id: String(t.id ?? t.name), name: String(t.name), access: String(t.access), file: !t.needsFile, open: t.access === "Public" })), () => false);
   const docs = API_ON ? pub?.documents ?? [] : demoDocs.listed; const ndaCount = API_ON ? pub?.ndaCount ?? 0 : demoDocs.ndaHidden;
-  const updates = show.documents ? TRUST_UPDATES : []; // they name documents, so there are none while documents are hidden (the server sends none)
+  const updates = show.documents ? svc.publicUpdates() : []; // they name documents, so there are none while documents are hidden (the server sends none)
   const asked = ndaAsked(pub?.myRequests ?? []); const holds = API_ON && show.documents && !!acct?.access.length;
   const canAsk = canAskDocs({ shown: show.documents, nda: !!ndaCount || holds, known: true, mail: false });
   const requestNda = () => L.openModal("Request documents under NDA", <RequestAccessForm L={L} privacyUrl={pub?.privacyUrl} />);
@@ -69,7 +69,7 @@ export default function TrustPublic({ L, manage, back }: { L: LayerApi; manage: 
         </div> : null}
         <div className="split" style={{ gridTemplateColumns: show.controls ? "1fr 1fr" : "1fr", marginBottom: 14 }}>
           <div className="card" data-tour="trust-pub-access"><div className="c-head"><h2>Your access</h2></div><div className="c-body">
-            <p className="field help" style={{ margin: "0 0 10px" }}>{acct ? `Shared with you: ${acct.access.join(", ") || "no documents yet"}. Your NDA: ${acct.nda}.`
+            <p className="field help" style={{ margin: "0 0 10px" }}>{acct ? `Shared with you: ${acct.access.join(", ") || "no documents yet"}.${acct.until ? ` Your access ends on ${acct.until}.` : ""} Your NDA: ${acct.nda}.`
               : "You are viewing the public page. Request documents under NDA; once a request is approved, you accept the NDA yourself to open them."}</p>
             {API_ON && pub?.myRequests.length ? <p className="field help" style={{ margin: "0 0 10px" }}>Your requests: {pub.myRequests.map((r) => `${r.resource} (${r.status})`).join(", ")}</p> : null}
             <div className="btngrp">

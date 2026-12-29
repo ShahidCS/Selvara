@@ -183,7 +183,7 @@ export default function TrustAdmin({ L, setPublic }: { L: LayerApi; setPublic: (
   } else if (tab === "rules") {
     body = (
       <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-        <p className="field help" style={{ margin: 0 }}>Standing rules for who may ask for access. A request from a blocked domain is refused when it is made; unblocking a domain does not grant access by itself.</p>
+        <p className="field help" style={{ margin: 0 }}>Standing rules for who may ask for access. A request from a blocked domain can be made but never approved: deny it to tell the person. Unblocking a domain does not grant access by itself.</p>
         <section><div className="sectitle" style={SEC}>Blocked domains</div>
           <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 10 }}>
             {TRUST.blocked.length ? TRUST.blocked.map((d) => (

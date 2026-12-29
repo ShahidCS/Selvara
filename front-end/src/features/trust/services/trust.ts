@@ -10,10 +10,13 @@ import { approvals, getApproval, requestApproval } from "@/lib/approvals";
 import { payloadStr, registerApprovalHandler } from "@/lib/approvalKit";
 import { assertNotSelf, assertRole, getActor, SodError } from "@/lib/sod";
 import { nowStamp } from "@/lib/format";
+import { fmtDay, parseDay } from "@/lib/grcSod";
+import { isoDayOf } from "@/lib/rulesWs";
+import { settingOf } from "@/lib/governance";
 import { clampText, isEmail } from "@/lib/security";
-import { ANSWER_LIB, TRUST, TRUST_FAQ, viewersOf, type TrustViewer } from "@/lib/trustData";
+import { ANSWER_LIB, TRUST, TRUST_FAQ, TRUST_UPDATES, viewersOf, type TrustViewer } from "@/lib/trustData";
 import { NO_PUBLISH_APPROVER } from "@/lib/requestPath";
-import { canAskDocs, isNdaDoc, NDA_DOCS, NEEDS_FILE, noAnswerText, publishBlock, sectionLabel, statedIdentity, type TrustSection } from "@/lib/trustSections";
+import { canAskDocs, isNdaDoc, NDA_DOCS, NEEDS_FILE, noAnswerText, publishBlock, recentUpdates, sectionLabel, statedIdentity, type TrustSection } from "@/lib/trustSections";
 import { apiFetch, viaApi } from "@/services/http";
 import { assertDeciders } from "@/services/deciders";
 import { isPublicAnswer } from "@/lib/answerLibrary";
@@ -26,6 +29,8 @@ const today = () => nowStamp().slice(0, 10);
 
 /** BP-039: what the public page's FAQ holds: its own entries and the library answers made public (production: the server sends the list). */
 export const faqEntries = (): { q: string; a: string }[] => (API_ON ? TRUST_FAQ : [...TRUST_FAQ, ...ANSWER_LIB.filter(isPublicAnswer).map((a) => ({ q: a.q, a: a.a }))]);
+/** What the page lists under Updates (production: the server sends the list). The demonstration adds its own publications to the seeded ones. */
+export const publicUpdates = (): { at: string; title: string }[] => (API_ON ? TRUST_UPDATES : [...recentUpdates(DATA.trust.filter((t) => t.publishedAt)).map((u) => ({ ...u, at: fmtDay(parseDay(u.at)!) })), ...TRUST_UPDATES].slice(0, 5));
 /** source trustBotAnswer: best keyword overlap among the public FAQ, none while that section is hidden; null when nothing scores. Pure text matching, no generation. */
 export function botAnswer(q: string): string | null {
   const ql = q.toLowerCase();
@@ -51,7 +56,7 @@ registerApprovalHandler("trust.publish", {
     const name = payloadStr(ap, "name"); const by = ap.approvals.map((x) => x.by).join(", ");
     const t = DATA.trust.find((x) => x.name === name); if (!t) throw new SodError("Resource not found.");
     if (t.needsFile) throw new SodError(NEEDS_FILE);
-    t.access = "Public"; t.approvedBy = by; delete t.publishPending;
+    t.access = "Public"; t.approvedBy = by; t.publishedAt = new Date().toISOString(); delete t.publishPending;
     wsLog("trust.visibility.changed", `${name} → Public (approved by ${by}; requested by ${ap.requestedBy})`, "Policy");
     tellSubscribers(name);
   },
@@ -106,7 +111,7 @@ export function approveRequest(id: string, docs: number[]) {
     assertNotSelf("you raised this request, so another admin or owner must approve it", r.who, r.enteredBy);
     const names = [...new Set(docs)].map((i) => DATA.trust[i]).filter((t) => t && isNdaDoc(t.access)).map((t) => String(t.name));
     if (!names.length) throw new SodError(NO_GRANT);
-    const actor = getActor().name;
+    const actor = getActor().name; const until = isoDayOf(Date.now() + settingOf<number>(null, "trust.grantDays") * 86_400_000);
     TRUST.requests = TRUST.requests.filter((x) => x.id !== id);
     TRUST.decisions.unshift({ at: today(), who: r.who, resource: `${r.resource}: ${names.join(", ")}`, decision: "Approved", by: actor, note: "" });
     const acc = TRUST.accounts.find((a) => domainOf(r.who) === a.domain.toLowerCase());
@@ -115,9 +120,9 @@ export function approveRequest(id: string, docs: number[]) {
       const revoked = acc.status !== "Active";
       const people = revoked ? [] : viewersOf(acc);
       const me = people.find((p) => p.email === r.who);
-      if (me) { me.access = [...new Set([...(me.access ?? []), ...names])]; if (r.stated) me.stated = r.stated; } else people.push({ email: r.who, nda: "Pending", access: names, stated: r.stated });
+      if (me) { me.access = [...new Set([...(me.access ?? []), ...names])]; me.until = until; if (r.stated) me.stated = r.stated; } else people.push({ email: r.who, nda: "Pending", access: names, until, stated: r.stated });
       acc.people = people; acc.viewers = people.map((p) => p.email); acc.access = [...new Set(people.flatMap((p) => p.access ?? []))]; acc.status = "Active";
-    } else TRUST.accounts.push({ company: r.company, domain: domainOf(r.who) || "—", nda: "Pending", viewers: [r.who], people: [{ email: r.who, nda: "Pending", access: names, stated: r.stated }], access: names, status: "Active" });
+    } else TRUST.accounts.push({ company: r.company, domain: domainOf(r.who) || "—", nda: "Pending", viewers: [r.who], people: [{ email: r.who, nda: "Pending", access: names, until, stated: r.stated }], access: names, status: "Active" });
     return { ...r, resource: names.join(", ") };
   }, async () => {
     const r = TRUST.requests.find((x) => x.id === id) ?? null;
@@ -185,7 +190,7 @@ export function toggleVisibility(i: number) {
   return viaApi<{ name: string; access: string; pending: boolean }>(() => {
     gate("changing resource visibility");
     const t = DATA.trust[i]; if (!t) throw new SodError("Resource not found.");
-    if (t.access === "Public") { t.access = "On request, NDA"; t.editedBy = getActor().name; return { name: t.name, access: t.access, pending: false }; }
+    if (t.access === "Public") { t.access = "On request, NDA"; delete t.publishedAt; t.editedBy = getActor().name; return { name: t.name, access: t.access, pending: false }; }
     if (stillPending(t.publishPending)) throw new SodError("Publishing is already awaiting approval.");
     { const bad = publishBlock(!t.needsFile); if (bad) throw new SodError(bad); }
     assertDeciders(APPROVERS, [t.editedBy], NO_PUBLISH_APPROVER);
@@ -201,7 +206,7 @@ export function publishResource(name: string, access = "On request, NDA") {
     gate("publishing a Trust Center resource");
     if (access === "Public") throw new SodError(NEEDS_FILE);
     if (DATA.trust.some((t) => String(t.name).toLowerCase() === name.toLowerCase())) throw new SodError("A document with this name is already listed.");
-    DATA.trust.push({ name, access: "On request, NDA", status: "Active", editedBy: getActor().name, needsFile: true }); return { name };
+    DATA.trust.push({ name, access: "On request, NDA", status: "Active", editedBy: getActor().name, at: today(), needsFile: true }); return { name };
   }, () => wsPost<{ name: string }>("/ws/trust/resources", { name, access }));
 }
 /** Public-side actions (a real API must authenticate/rate-limit these; they are anonymous in the prototype). */
@@ -269,7 +274,7 @@ export function uploadResourceFile(i: number, file: File) {
     gate("attaching a Trust Center document");
     const t = DATA.trust[i]; if (!t) throw new SodError("Resource not found.");
     if (stillPending(t.publishPending)) throw new SodError("Publishing is awaiting approval. Withdraw it before changing the file.");
-    const wasPublic = t.access === "Public"; if (wasPublic) { t.access = "On request, NDA"; delete t.approvedBy; }
+    const wasPublic = t.access === "Public"; if (wasPublic) { t.access = "On request, NDA"; delete t.approvedBy; delete t.publishedAt; }
     t.file = { name: file.name }; t.local = file; t.editedBy = getActor().name; delete t.needsFile;
     wsLog("trust.resource.file", `${t.name}: ${file.name}${wasPublic ? "; back to on request until its publication is approved again" : ""}`, "Policy");
     return { name: file.name };

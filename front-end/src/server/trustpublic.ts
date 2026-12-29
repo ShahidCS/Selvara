@@ -28,7 +28,7 @@ import { checkCode, endVisitor, sendCode, visitorOf, workEmailBlock, type Visito
 import { onCommitted } from "./ws/common";
 import { WsConflict, WsRefused, cursorOf, type Actor, type Rec, type ScanCursor, type WsTx } from "./ws/store";
 import { logFailure, logSecurityEvent } from "./errors";
-import { accountFor, accountsOf, acceptNda, activity, liveAccess, ndaCurrent, ndaOk, recordNda, sendNdaCopy, trustStamp, visitorSignedOut, visitorStamp, blockedBy, botAnswer, labelOf, NDA_RECORD, pageView, settings, visitorKey, hasNdaDocs, type Chat, type Resource, type Settings, type TrustRequest, publicAnswers } from "./ws/trust";
+import { accountFor, accountsOf, acceptNda, activity, liveAccess, ndaCurrent, ndaOk, recordNda, sendNdaCopy, trustStamp, untilOf, visitorSignedOut, visitorStamp, blockedBy, botAnswer, labelOf, NDA_RECORD, pageView, settings, visitorKey, hasNdaDocs, type Chat, type Resource, type Settings, type TrustRequest, publicAnswers } from "./ws/trust";
 import { canAskDocs, isNdaDoc, NDA_DOCS, noAnswerText, sectionLabel, sectionsOf, statedIdentity } from "@/lib/trustSections";
 import { companyClosing } from "./closing";
 import { FILE_AS, type FileAs } from "@/lib/fileAccess";
@@ -80,7 +80,7 @@ const view = guard(async (d, r) => {
     return {
       company: page.name, ref: page.ref, mail: mailConfigured(d), privacyUrl: pv.privacyUrl, ...pv.view,
       visitor: v ? {
-        email: maskEmail(v.email), account: pv.mine ? { company: pv.mine.acct.company, nda: pv.nda.state === "accepted" ? "Accepted" : pv.nda.state === "pending" ? "Pending" : "Again", access: pv.granted } : null, ndaTerms: { version: pv.nda.version, text: pv.nda.text },
+        email: maskEmail(v.email), account: pv.mine ? { company: pv.mine.acct.company, nda: pv.nda.state === "accepted" ? "Accepted" : pv.nda.state === "pending" ? "Pending" : "Again", access: pv.granted, ...untilOf(pv) } : null, ndaTerms: { version: pv.nda.version, text: pv.nda.text },
         requests: (await t.list<TrustRequest>("trust-request")).map((x) => x.data).filter((x) => x.who === v.email).map((x) => ({ resource: pv.requestLabel(x), status: x.status, at: x.at })),
         subscribed: !!(await t.get<Sub>("trust-sub", `v-${h(v.email).slice(0, 32)}`))?.data.token,
       } : null,

@@ -39,7 +39,7 @@
      yet is withdrawn by one admin or owner with a reason (the wording in force stays); a request that would replace it says so. */
 import { createHash, createHmac } from "node:crypto";
 import { DOMAIN_RE, isoDayOf, trustManageBlock, recordTitleBlock, vendorGateStands } from "@/lib/rulesWs";
-import { canAskDocs, isNdaDoc, isTrustSection, NDA_DOCS, ndaStart, noAnswerText, NOT_GIVEN, privacyHref, privacyLink, NEEDS_FILE, publishBlock, sectionLabel, sectionsOf, visibleDocs, type StatedIdentity, type TrustSection, type TrustSections } from "@/lib/trustSections";
+import { canAskDocs, isNdaDoc, isTrustSection, NDA_DOCS, ndaStart, noAnswerText, NOT_GIVEN, privacyHref, privacyLink, NEEDS_FILE, publishBlock, recentUpdates, sectionLabel, sectionsOf, visibleDocs, type StatedIdentity, type TrustSection, type TrustSections } from "@/lib/trustSections";
 import type { Deps } from "../types";
 import { approvalsView, approversFor, assertApprovers, err, invalid, membersOf, missing, modAllowed, namesOf, ok, refuse, str, sweepApprovals, txt, wsRoute, governanceIn, type Member, type WsHelpers } from "./common";
 import { settingOf, type Tier } from "@/lib/governance";
@@ -60,7 +60,7 @@ import { companyClosing, NOT_AVAILABLE } from "../closing";
 import { fileCan, servedAs, type FileCan } from "@/lib/fileAccess";
 import type { FileSurfaceDef } from "../files/routes";
 
-export interface Resource { id: string; name: string; access: "Public" | "On request, NDA"; status: "Active"; /** phase 3b: highly sensitive (a pen-test report): view-only on the Regulated tier */ sensitive?: boolean; editedBy: string; editedById: string; approvedBy?: string; at: string; file?: { path: string; name: string; size: number; type: string; /** WS5 */ sha256?: string; scan?: ScanRecord } }
+export interface Resource { id: string; name: string; access: "Public" | "On request, NDA"; status: "Active"; /** phase 3b: highly sensitive (a pen-test report): view-only on the Regulated tier */ sensitive?: boolean; editedBy: string; editedById: string; approvedBy?: string; at: string; /** when it was last made public (ISO, UTC); missing while it is private and on one published before this was recorded */ publishedAt?: string; file?: { path: string; name: string; size: number; type: string; /** WS5 */ sha256?: string; scan?: ScanRecord } }
 /** One viewer of an account: `key` is `u:<user id>` for a member or `e:<keyed hash of the address>` for a visitor; `email` is for display
  *  and email only. `nda`: when and by whom this viewer accepted the NDA. */
 export interface Person { key: string; email: string; nda?: NdaAcceptance; /** GAP-061: the document ids granted to this person */ access?: string[];
@@ -273,7 +273,7 @@ export async function pageView(d: Deps, t: WsTx, key: string | null, tier: Tier 
   if (sec.faq) view.faq = await publicAnswers(t, s);
   if (sec.subprocessors) view.subprocessors = (await t.list<Vendor>("vendor")).map((x) => x.data).filter((v) => v.data && vendorGateStands(v)).map((v) => ({ name: v.name, purpose: v.cat }));
   // the updates name documents, so there are none while the Documents section is hidden
-  if (sec.updates) view.updates = docs.filter((r) => sec.documents && r.access === "Public").sort((x, y) => y.at.localeCompare(x.at)).slice(0, 5).map((r) => ({ at: r.at, title: `${r.name} published` }));
+  if (sec.updates) view.updates = sec.documents ? recentUpdates(docs) : [];
   if (sec.controls) {
     const byDomain = new Map<string, { n: number; pass: number }>();
     for (const c of (await t.list<Control>("control")).map((x) => x.data).filter((x) => !x.archived)) { const k = byDomain.get(c.domain) ?? { n: 0, pass: 0 }; k.n++; if (c.status === "Pass") k.pass++; byDomain.set(c.domain, k); }
@@ -299,6 +299,8 @@ export async function pageView(d: Deps, t: WsTx, key: string | null, tier: Tier 
   const nda = { version: cur.version, text: cur.text, state: ndaState(mine?.person, cur, t.now), label: ndaLabel(mine?.person, cur, t.now) };
   return { view, privacyUrl: privacyHref(s.privacyUrl), sections: sec, mine, granted: [...granted].map(nameOf).filter(Boolean), requestLabel, docs, nda };
 }
+/** The day this viewer's documents under NDA end, while they hold any (nothing for a grant from before it had an end). */
+export const untilOf = (pv: { mine: { person: Person } | null; granted: string[] }): { until?: string } => (pv.mine?.person.until !== undefined && pv.granted.length ? { until: isoDayOf(pv.mine.person.until) } : {});
 /** Whether any document under NDA is listed (it can be asked for). */
 export const hasNdaDocs = async (t: WsTx) => (await t.list<Resource>("trust-resource")).some((x) => isNdaDoc(x.data.access));
 /** Which documents an approval grants: those the approver chose (each must be a document under NDA), or the one an older request named. */
@@ -315,7 +317,7 @@ registerFourEyes("trust.publish", { mod: "trust", apply: async (_d, t, a, by) =>
   // whoever changed the document after the request was raised can never approve its publication
   if (rec.data.editedById === t.actor.id) refuse("Segregation of duties: you edited this document, so a different admin or owner must approve publishing it.");
   const noFile = publishBlock(!!rec.data.file); if (noFile) refuse(`${noFile} Reject or withdraw this request, so the file can be attached.`);
-  rec.data.access = "Public"; rec.data.approvedBy = by; await t.update("trust-resource", rec.id, rec.data, rec.version);
+  rec.data.access = "Public"; rec.data.approvedBy = by; rec.data.publishedAt = new Date(t.now).toISOString(); await t.update("trust-resource", rec.id, rec.data, rec.version);
   await history(t, `${rec.data.name} made public (approved by ${by})`);
   await t.audit("trust.visibility.changed", `${rec.data.name} → Public (approved by ${by}; requested by ${a.requestedByName})`, "Policy");
   await tellMembers(t, rec.data.name);
@@ -462,7 +464,7 @@ export function trustRoutes(h: WsHelpers) {
     const pv = await pageView(d, t, preview ? null : memberKey(a.id), a.tier); const { view } = pv;
     return {
       company, ...view, ...(view.subprocessors ? { subprocessors: view.subprocessors.map((x) => ({ ...x, region: "—" })) } : {}),
-      account: pv.mine ? { company: pv.mine.acct.company, nda: pv.nda.label, access: pv.granted } : null,
+      account: pv.mine ? { company: pv.mine.acct.company, nda: pv.nda.label, access: pv.granted, ...untilOf(pv) } : null,
       ndaTerms: { version: pv.nda.version, text: pv.nda.text }, privacyUrl: pv.privacyUrl,
       myRequests: preview ? [] : (await t.list<TrustRequest>("trust-request")).map((x) => x.data).filter((x) => x.whoId === a.id).map((x) => ({ resource: pv.requestLabel(x), status: x.status, at: x.at })),
       subscribed: (await memberSubs(t, a.id)).length > 0,
@@ -552,18 +554,18 @@ export function trustRoutes(h: WsHelpers) {
       const names = grant.names.join(", ");
       await t.audit("trust.access.approved", `${q.id}: ${q.company} → ${names}, granted to the requester only, until ${isoDayOf(until)}`, "Policy");
       await t.notify(q.whoId, `Your request for ${q.resource} was approved: ${names}, until ${isoDayOf(until)}.${fresh ? " Accept the NDA on the Trust Center to open them." : ""}`, "/ws/trust");
-      return { who: q.who, visitor: !q.whoId, resource: names, page: (await settings(t)).data.publicPage };
+      return { who: q.who, visitor: !q.whoId, resource: names, key, until: isoDayOf(until), page: (await settings(t)).data.publicPage };
     });
     if (out === "blocked") return err(403, "Blocked domain: this request cannot be approved.");
     // a visitor without an account has no bell: they are told by email
-    if (out.visitor && out.page) await sendMail(d, out.who, { t: "trust-decided", company: out.page.name, resource: out.resource, approved: true, note: "", link: `${d.site.origin}/trust/${out.page.ref}` }, { tenantId: me.tenantId, actor: me.name, ip: r.ip });
+    if (out.visitor && out.page) await sendMail(d, out.who, { t: "trust-decided", company: out.page.name, resource: out.resource, approved: true, note: "", until: out.until, link: viewerLink(d, out.key, out.page) }, { tenantId: me.tenantId, actor: me.name, ip: r.ip });
     return ok({ ok: true });
   });
   const deny = wsRoute(h, "trust", async (d, r, c) => {
     refuse(trustManageBlock(c.actor.role));
     const out = await tx(d, c, async (t) => denyIn(t, r.body, r.path, c.actor));
     // after the decision committed: a visitor without an account is told by email
-    if (out.mailTo && out.page) await sendMail(d, out.mailTo, { t: "trust-decided", company: out.page.name, resource: out.resource, approved: false, note: out.note, link: `${d.site.origin}/trust/${out.page.ref}` }, { tenantId: c.actor.tenantId, actor: c.actor.name, ip: r.ip });
+    if (out.mailTo && out.page) await sendMail(d, out.mailTo, { t: "trust-decided", company: out.page.name, resource: out.resource, approved: false, note: out.note, link: viewerLink(d, "", out.page) }, { tenantId: c.actor.tenantId, actor: c.actor.name, ip: r.ip });
     return ok({ ok: true });
   });
   async function denyIn(t: WsTx, b: Record<string, unknown>, p: string[], me: Actor) {
@@ -731,7 +733,7 @@ export function trustRoutes(h: WsHelpers) {
   const visibility = admin(async (_d, t, _b, p, me, _co, approvers) => {
     const rec = (await t.get<Resource>("trust-resource", str(p[3], 20))) ?? missing("Resource"); const x = rec.data;
     if (x.access === "Public") {
-      x.access = "On request, NDA"; x.editedBy = me.name; x.editedById = me.id; await t.update("trust-resource", rec.id, x, rec.version);
+      x.access = "On request, NDA"; delete x.publishedAt; x.editedBy = me.name; x.editedById = me.id; await t.update("trust-resource", rec.id, x, rec.version);
       await t.audit("trust.visibility.changed", `${x.name} → On request, NDA`, "Policy"); await history(t, `${x.name} made private`);
       return { name: x.name, access: x.access, pending: false };
     }
@@ -762,7 +764,7 @@ export function trustRoutes(h: WsHelpers) {
     return tx(d, c, async (t) => {
       const rec = (await t.get<Resource>("trust-resource", str(r.path[3], 20))) ?? missing("Resource"); const x = rec.data;
       if ((await pendingOf(t, TRUST_KINDS)).some((a) => a.payload.resourceId === x.id)) invalid("Publishing is awaiting approval. Withdraw it before changing the file.");
-      const wasPublic = x.access === "Public"; if (wasPublic) { x.access = "On request, NDA"; delete x.approvedBy; } // a new file is approved again before it is public
+      const wasPublic = x.access === "Public"; if (wasPublic) { x.access = "On request, NDA"; delete x.approvedBy; delete x.publishedAt; } // a new file is approved again before it is public
       const path = `${c.actor.tenantId}/TRUST/${crypto.randomUUID()}.${f.ext}`; await d.files.put(path, f.bytes, f.type);
       const old = x.file?.path; x.file = { path, name: f.name, size: f.size, type: f.type, sha256: f.sha256, scan: f.scan }; x.editedBy = c.actor.name; x.editedById = c.actor.id;
       await t.update("trust-resource", rec.id, x, rec.version);
