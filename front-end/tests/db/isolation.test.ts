@@ -2090,7 +2090,7 @@ describe.runIf(!!URL_)("tenant isolation in the database (row level security)", 
       const late = await pdir.requestApproval(K, mo, { kind: "team-invite", title: "Invite rae@k.example.test as admin", subject: "rae@k.example.test", payload: { email: "rae@k.example.test", role: "admin" }, needs: 1, approverRoles: ["admin"], forbid: [], ttlMs: 72 * 3600_000 }, t0, sys(K)("approval.team-invite.requested", "rae"));
       expect(await pdir.sweepTeam(K, "", Date.now(), sys(K))).toMatchObject({ requests: 1, invitations: 0, ranOut: [{ id: late, requestedBy: mo }] }); expect(await st("approvals", late)).toBe("Expired");
       // a member of another company sweeping company K's rows changes nothing
-      expect(await pdir.sweepTeam(K, alex, Date.now(), sys(K)).catch(() => ({ requests: 0, invitations: 0 }))).toEqual({ requests: 0, invitations: 0 });
+      expect(await pdir.sweepTeam(K, alex, Date.now(), sys(K)).catch(() => ({ requests: 0, invitations: 0, ranOut: [] }))).toEqual({ requests: 0, invitations: 0, ranOut: [] });
     });
 
     it("GAP-086 follow-up (0030): the daily job closes ran-out elevations of holders who never came back, by the database's clock, each with one entry", async () => {
