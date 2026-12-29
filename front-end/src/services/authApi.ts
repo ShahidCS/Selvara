@@ -129,10 +129,12 @@ export const requestMagicLink = (email: string): Promise<{ token: string | null 
 export const openMagicLink = (token: string): Promise<SignInStep> =>
   mode(() => local.openMagicLink(token), () => afterSignOut().then(() => call(() => post<SignInStep>("/auth/magic-link/verify", { token }))));
 export interface InviteContext { company: string; role: string; invitedBy: string; expiresAt: number }
+/** The invitation is open but cannot be accepted now; `refused` says why and what to do. */
+export interface InviteRefused { refused: string }
 /** What the invitation page shows before the person accepts (production only): "invalid" when the server says the link is not valid or has
  *  expired; null when it could not be asked (the network, a limit), in which case the page shows the form without the details. */
-export const inviteContext = (token: string): Promise<InviteContext | "invalid" | null> =>
-  mode<InviteContext | "invalid" | null>(() => null, () => post<InviteContext>("/auth/invitations/context", { token }).then((r) => r, (e: unknown) => (e instanceof ApiError && e.status === 404 ? "invalid" : null)));
+export const inviteContext = (token: string): Promise<InviteContext | InviteRefused | "invalid" | null> =>
+  mode<InviteContext | InviteRefused | "invalid" | null>(() => null, () => post<InviteContext>("/auth/invitations/context", { token }).then((r) => r, (e: unknown) => (e instanceof ApiError && e.status === 404 ? "invalid" : e instanceof ApiError && e.status === 409 ? { refused: e.message } : null)));
 /** The support address the operator published for people who cannot sign in, or null (none, or it could not be asked). */
 export const supportContact = (): Promise<string | null> => mode<string | null>(() => null, () => apiFetch<{ email: string | null }>("/auth/support-contact").then((r) => r.email, () => null));
 export const requestToJoin = (input: local.JoinInput) => mode(() => local.requestToJoin(input), () => call(() => post<void>("/auth/join-requests", input)));

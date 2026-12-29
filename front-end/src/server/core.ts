@@ -652,6 +652,8 @@ async function joinByInvite(d: Deps, r: Req, i: { name: string; email: string; p
       const t = (await locked(d, i.email)) ? null : await d.auth.signInWithPassword(i.email, i.password);
       if (!t || t.userId !== existing.id) {
         if (!(await locked(d, i.email))) { logSecurityEvent({ event: "auth.reauth.failed", ip: r.ip, userId: existing.id }, d.now()); await accountFail(d, r, i.email, existing); }
+        // the page's answer stays the same; the person is told by email, which only the address's owner reads (sendMail limits how many)
+        await sendMail(d, i.email, { t: "invite-password", company: (await d.dir.joinPolicy(inv.tenantId)).company || "This company" }, { tenantId: inv.tenantId, actor: "Selvara (invitation)", ip: r.ip });
         return;
       }
       await d.auth.signOut(t); userId = existing.id; who = existing.person;
@@ -664,6 +666,10 @@ async function joinByInvite(d: Deps, r: Req, i: { name: string; email: string; p
   }
   const done = await d.dir.acceptInvitation(inv.tenantId, userId, inv.id, d.now(), entry(d, r, { name: `${who} (not signed in)`, id: userId, tenantId: inv.tenantId }, "member.invitation.accepted", `${who} <${i.email}> as ${inv.role}`));
   if (done && existing?.status !== "Active") { await d.auth.confirmUser(userId); await d.store.updateProfile(userId, { status: "Active", decidedBy: "Invitation", reason: "Accepted an invitation" }); }
+  if (done && existing?.status === "Active") {
+    const others = (await d.dir.companiesOf(userId)).some((m) => m.company.id !== inv.tenantId);
+    await notify(d, userId, `You joined ${(await d.dir.joinPolicy(inv.tenantId)).company || "a company"} as ${ROLE_LABEL[inv.role] ?? "Member"}.${others ? " To work there, open your account menu and choose it under Switch company." : ""}`);
+  }
 }
 /** GAP-075: Supabase Auth refused the password chosen on a request to join or an invitation (with leaked-password protection on: found in breach
  *  data). The answer stays the same 202, so company codes, accounts and invitations cannot be probed with it; the person is told by email,

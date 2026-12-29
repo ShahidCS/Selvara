@@ -148,14 +148,21 @@ describe("production /login: a page loaded straight onto it asks the server once
     expect(h.replace).not.toHaveBeenCalled();
   });
 
-  it("opened from an invitation or a reset link, the page is for that link and does not ask", async () => {
+  it("an invitation is shown to a signed-in person, who signs out to accept it or stays signed in", async () => {
+    reply = (url) => (url.endsWith("/auth/session") ? { status: 200, json: SESSION } : url.endsWith("/auth/invitations/context") ? { status: 200, json: { company: "Contoso Test", role: "Member", invitedBy: "Robin Vale", expiresAt: 1_800_000_000_000 } } : { status: 204 });
     win.location.hash = `#invite=${"A".repeat(43)}`;
-    mount(); await settle();
-    vi.resetModules(); ({ LoginPage } = await import("@/features/auth/LoginPage")); // another page load
+    mount(); await settle(); const html = render(); // the hook states are gone on each server render: the page is asked for in its parts below
+    expect(sessionChecks()).toBe(1); expect(html).toBeTruthy();
+    const { InviteSignedIn } = await import("@/features/auth/LoginPage");
+    const panel = renderToStaticMarkup(<InviteSignedIn who="Alex Kim" ctx={{ company: "Contoso Test", role: "Member", invitedBy: "Robin Vale", expiresAt: 1_800_000_000_000 }} onKeep={() => undefined} />);
+    for (const t of ["Robin Vale invited you to Contoso Test", "signed in as <b>Alex Kim</b>", "Sign out and accept", "Stay signed in"]) expect(panel).toContain(t);
+  });
+
+  it("opened from a reset link, the page is for that link and does not ask", async () => {
     win.location.hash = "#access_token=a1&refresh_token=r1&type=recovery";
     mount(); await settle();
     expect(sessionChecks()).toBe(0);
-    expect(win.history.replaceState).toHaveBeenCalledTimes(2); // each link is taken out of the address
+    expect(win.history.replaceState).toHaveBeenCalled(); // the link is taken out of the address
   });
 });
 

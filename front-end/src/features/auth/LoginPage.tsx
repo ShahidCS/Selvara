@@ -35,11 +35,11 @@ export function LoginPage({ sso = false }: { sso?: boolean } = {}) {
   const router = useRouter();
   const ssoTaken = useRef(false);
   const [back, setBack] = useState<"waiting" | auth.SsoOutcome | { kind: "error"; error: string } | null>(sso ? "waiting" : null);
-  const hydrated = useApp((s) => s.hydrated); const signedIn = useApp((s) => s.signedIn); const role = useApp((s) => s.role);
+  const hydrated = useApp((s) => s.hydrated); const signedIn = useApp((s) => s.signedIn); const role = useApp((s) => s.role); const who = useApp((s) => s.who);
   const [mode, setMode] = useState<"signin" | "join" | "forgot" | "reset" | "magic">("signin"); const [token, setToken] = useState("");
   // CONTROLS AUTH-31: the layout of this visit (null until the browser has picked), and what the server says about an invitation link
   const [layout, setLayout] = useState<AuthLayoutId | null>(null);
-  const [inviteCtx, setInviteCtx] = useState<auth.InviteContext | "invalid" | "loading" | null>(null);
+  const [inviteCtx, setInviteCtx] = useState<auth.InviteContext | auth.InviteRefused | "invalid" | "loading" | null>(null);
   const [magicStep, setMagicStep] = useState<SignInStep | null>(null); // AUTH-30: the second step a sign-in link gave
   const [hold, setHold] = useState(false); // keep the page while new recovery codes are on screen
   const [invite, setInvite] = useState("");
@@ -66,7 +66,8 @@ export function LoginPage({ sso = false }: { sso?: boolean } = {}) {
       window.history.replaceState(null, "", window.location.pathname);
       setInvite(inv); setMode("join"); link = true;
       // AUTH-31: who invited the person, to which company and as what; an invalid or expired link is said at once
-      setInviteCtx("loading"); void auth.inviteContext(inv).then(setInviteCtx);
+      // someone who is signed in is shown the invitation too, and signs out to accept it: the browser's own cookie is asked about once
+      setInviteCtx("loading"); void Promise.all([auth.inviteContext(inv), auth.sessionConfirmed() ? true : auth.confirmSession()]).then(([c]) => setInviteCtx(c));
     }
     // AUTH-30: a sign-in link is /login#magic=<token>; like the others it is taken out of the address at once. Nothing is sent until the
     // person presses Continue.
@@ -76,7 +77,7 @@ export function LoginPage({ sso = false }: { sso?: boolean } = {}) {
     // shell, whose check never runs here. Arriving from the shell, its check has been made (it applies its own answer, even one still on its
     // way); a page loaded straight onto /login (a bookmark, a reload) asks once, and a session the server confirms goes on below as after a
     // sign-in. A 401, a network error or a time-out leaves the form; nothing is recorded (no `ended`: this tab was not signed in), and why an
-    // earlier session ended stays on screen. Not for a reset or invitation link: those are for this page.
+    // earlier session ended stays on screen. Not for a reset link: that is for this page. An invitation asks above.
     if (!DEMO_ENABLED && !link && !appStore.get().signedIn && !auth.sessionAsked()) void auth.confirmSession();
   }, []); // eslint-disable-line react-hooks/exhaustive-deps -- once, on arrival
   // SSO: once per page load (React runs an effect twice in development; the state is single use), after the router has put the query in
@@ -90,13 +91,15 @@ export function LoginPage({ sso = false }: { sso?: boolean } = {}) {
   }, [sso, router]);
   // after signing in: back to the page the session ended on (the same person only, and a page their role opens), else their start page
   useEffect(() => {
+    if (invite || mode === "reset") return; // the page is for that link; "Stay signed in" (toSignIn) goes on from an invitation
     if (!hydrated || !signedIn || hold || back === "waiting" || (back && back.kind === "test")) return; // an admin's test result stays on screen
     const opens = (p: string) => { const r = parseRoute(p); return r.space === "auth" || (allowedSpaces(role).includes(r.space) && modAllowed(role, r.space, r.mod)); };
     forgetLayout(); // the next visit to the sign-in page picks its layout again
     router.replace(resumePathFor(opens) ?? landingPath(role, "ws"));
-  }, [hydrated, signedIn, hold, role, router, back]);
+  }, [hydrated, signedIn, hold, role, router, back, invite, mode]);
   const first = magicStep ?? (back && back !== "waiting" && back.kind === "step" ? back.step : null);
   const toSignIn = () => { setInvite(""); setInviteCtx(null); setMagicStep(null); setBack(null); setMode("signin"); }; // a spent sign-in link or single sign-on step never comes back
+  const refused = inviteCtx && typeof inviteCtx === "object" && "refused" in inviteCtx ? inviteCtx.refused : ""; const ctx = inviteCtx && typeof inviteCtx === "object" && !("refused" in inviteCtx) ? inviteCtx : null;
   const context: AuthContext = mode === "join" ? (invite ? "invite" : "join") : "signin";
   return (
     <AuthLayout layout={layout} context={context}>
@@ -109,10 +112,12 @@ export function LoginPage({ sso = false }: { sso?: boolean } = {}) {
         : mode === "magic" ? <MagicOpen token={token} onBack={toSignIn} onStep={(st) => { setMagicStep(st); setMode("signin"); }} />
         : mode === "join" && inviteCtx === "loading" ? <p className="field help" role="status" aria-busy="true">Checking the invitation…</p>
         : mode === "join" && inviteCtx === "invalid" ? <InviteInvalid onBack={toSignIn} />
-        : mode === "join" ? <JoinForm invite={invite} ctx={typeof inviteCtx === "object" ? inviteCtx : null} onBack={toSignIn} />
+        : mode === "join" && refused ? <InviteInvalid why={refused} onBack={toSignIn} />
+        : mode === "join" && invite && signedIn ? <InviteSignedIn who={who} ctx={ctx} onKeep={toSignIn} />
+        : mode === "join" ? <JoinForm invite={invite} ctx={ctx} onBack={toSignIn} />
         : mode === "forgot" ? <ForgotForm onBack={toSignIn} onOpen={(t) => { setToken(t); setMode("reset"); }} />
         : <ResetForm token={token} onBack={toSignIn} />}
-      {mode === "join" && inviteCtx !== "loading" && inviteCtx !== "invalid" ? <NextSteps of={invite ? "invite" : "join"} /> : null}
+      {mode === "join" && inviteCtx !== "loading" && inviteCtx !== "invalid" && !refused && !(invite && signedIn) ? <NextSteps of={invite ? "invite" : "join"} /> : null}
     </AuthLayout>
   );
 }
@@ -125,13 +130,37 @@ function StepLabel({ n, label }: { n: 1 | 2 | 3; label?: string }) {
 function Identity({ email, onChange }: { email: string; onChange: () => void }) {
   return (<div className="auth-id"><Icon name="user" /><span title={email}>{email}</span><button type="button" className="btn btn-secondary sm" onClick={onChange}>{SIGN_IN.change}</button></div>);
 }
-/** AUTH-31: an invitation link the server does not know, or one that has expired. */
-function InviteInvalid({ onBack }: { onBack: () => void }) {
+/** AUTH-31: who invited the person, to which company and as what. */
+function InviteLead({ ctx }: { ctx: auth.InviteContext }) {
+  return (
+    <div className="auth-invite">
+      <span className="auth-avatar" aria-hidden="true">{initialsOf(ctx.invitedBy)}</span>
+      <div><p className="t-body-md-em">{ctx.invitedBy ? `${ctx.invitedBy} invited you to ${ctx.company}` : `You are invited to ${ctx.company}`}</p>
+        <p className="t-body-sm">Role: {ctx.role}. Expires <When at={ctx.expiresAt} />.</p></div>
+    </div>
+  );
+}
+/** An invitation opened while signed in: nothing is accepted here, and the invitation stays open until the person signs out and accepts it. */
+export function InviteSignedIn({ who, ctx, onKeep }: { who: string | null; ctx: auth.InviteContext | null; onKeep: () => void }) {
+  const ref = useRef<HTMLHeadingElement>(null); useEffect(() => { ref.current?.focus(); }, []);
+  const [busy, setBusy] = useState(false);
+  return (
+    <>
+      {ctx ? <InviteLead ctx={ctx} /> : null}
+      <h1 className="auth-h" tabIndex={-1} ref={ref}>{INVITE.h}</h1>
+      <p className="sub">You are signed in{who ? <> as <b>{who}</b></> : null}. {INVITE.here}</p>
+      <button type="button" className="btn btn-primary lg" style={full} disabled={busy} onClick={() => { setBusy(true); void auth.signOut(); }}>{busy ? "Signing out…" : INVITE.out}</button>
+      <button type="button" className="btn btn-secondary lg" style={{ ...full, marginTop: 8 }} disabled={busy} onClick={onKeep}>{INVITE.keep}</button>
+    </>
+  );
+}
+/** AUTH-31: an invitation link the server does not know, or one that has expired (`why`: what else stops it, in the server's words). */
+function InviteInvalid({ onBack, why }: { onBack: () => void; why?: string }) {
   const ref = useRef<HTMLHeadingElement>(null); useEffect(() => { ref.current?.focus(); }, []);
   return (
     <>
-      <h1 className="auth-h" tabIndex={-1} ref={ref}>Invitation not valid</h1>
-      <p className="sub">This invitation link is not valid or has expired. Links work once. Ask your company admin for a new invitation.</p>
+      <h1 className="auth-h" tabIndex={-1} ref={ref}>{why ? "Invitation on hold" : "Invitation not valid"}</h1>
+      <p className="sub">{why || "This invitation link is not valid or has expired. Links work once. Ask your company admin for a new invitation."}</p>
       <button type="button" className="btn btn-secondary lg" style={full} onClick={onBack}>Back to sign in</button>
     </>
   );
@@ -506,8 +535,9 @@ function JoinForm({ onBack, invite = "", ctx = null }: { onBack: () => void; inv
   };
   if (sent && invite) return (
     <>
-      <h1 className="auth-h" tabIndex={-1} ref={doneRef}>Invitation sent</h1>
-      <p className="sub" style={{ margin: "0 0 16px" }}>If the invitation is valid for this email address, you can sign in now. You will set up an authenticator app at your first sign-in. If sign-in does not work, ask your company admin for a new invitation link.</p>
+      <h1 className="auth-h" tabIndex={-1} ref={doneRef}>{INVITE.sentH}</h1>
+      <p className="sub" style={{ margin: "0 0 10px" }}>{INVITE.sentSub}</p>
+      <p className="sub" style={{ margin: "0 0 16px" }}>{INVITE.sentNo}</p>
       <button type="button" className="btn btn-primary" style={full} onClick={onBack}>Sign in</button>
     </>
   );
@@ -520,13 +550,7 @@ function JoinForm({ onBack, invite = "", ctx = null }: { onBack: () => void; inv
   );
   return (
     <>
-      {ctx ? (
-        <div className="auth-invite">
-          <span className="auth-avatar" aria-hidden="true">{initialsOf(ctx.invitedBy)}</span>
-          <div><p className="t-body-md-em">{ctx.invitedBy ? `${ctx.invitedBy} invited you to ${ctx.company}` : `You are invited to ${ctx.company}`}</p>
-            <p className="t-body-sm">Role: {ctx.role}. Expires <When at={ctx.expiresAt} />.</p></div>
-        </div>
-      ) : null}
+      {ctx ? <InviteLead ctx={ctx} /> : null}
       <h1 className="auth-h">{invite ? INVITE.h : JOIN.h}</h1>
       <p className="sub" style={{ margin: "0 0 16px" }}>{invite ? INVITE.sub : JOIN.sub}</p>
       <form onSubmit={submit} noValidate>

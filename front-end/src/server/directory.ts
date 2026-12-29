@@ -56,10 +56,10 @@ export interface Directory {
   /** Adds a pending membership (or reopens a removed one). False when the person already has one. */
   requestToJoin(tenantId: string, userId: string, at: number, entry: AuditRow): Promise<boolean>;
   members(tenantId: string, actorId: string, status?: MemberStatus): Promise<MemberRow[]>;
-  /** BP-008: who left the company, newest first (an integration's leavers check). A rejected request to join is not a leaver, unless the
-   *  row shows the person was a member at some time. `cut`: more than LEAVERS_MAX left, so the list is not all of them. */
   /** Active members whose address is in none of these domains, by name (server/sso/enforce.ts). */
   membersOutside(tenantId: string, domains: readonly string[]): Promise<{ name: string; email: string }[]>;
+  /** BP-008: who left the company, newest first (an integration's leavers check). A rejected request to join is not a leaver, unless the
+   *  row shows the person was a member at some time. `cut`: more than LEAVERS_MAX left, so the list is not all of them. */
   leavers(tenantId: string, actorId: string): Promise<Leavers>;
   /** Decides a pending membership. False when it is no longer pending. */
   decide(tenantId: string, actorId: string, userId: string, to: "Active" | "Removed", reason: string, at: number, entry: AuditRow): Promise<boolean>;
