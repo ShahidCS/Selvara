@@ -11,7 +11,7 @@ import { useGo, useRoute } from "@/lib/route";
 import { RevealKeyModal, RevealSecretModal, RevokeKeyForm } from "./ApiModals";
 import { API_ON } from "@/lib/rbac";
 import { askReason } from "@/components/kit/ReasonDialog";
-import { NewKeyPage, NewTestPage, NewWebhookPage } from "./ApiForms";
+import { NewKeyPage, NewTestPage, NewWebhookPage, TestScopeNote } from "./ApiForms";
 import { useTableExport } from "@/components/kit/TableExport";
 
 const TABS: [string, string][] = [["Keys", "API keys"], ["Hooks", "Webhooks"], ["Tests", "Custom tests"], ["Stream", "Event stream"]];
@@ -68,7 +68,7 @@ function ApiTabs() {
     { key: "act", header: "Actions", align: "end", locked: true, render: (k) => (manage ? (
       <RowActions of={k.label} actions={[
         svc.keyRevealable(k.id) && { label: "Show key once", icon: "access", primary: true, name: `Reveal key ${k.label} once`, run: () => L.openModal("Your new API key", (close) => <RevealKeyModal id={k.id} close={close} />) },
-        k.status === "Active" && { label: "Revoke", icon: "x", name: `Revoke ${k.label}`, run: () => L.openModal("Revoke API key?", (close) => <RevokeKeyForm id={k.id} close={close} />) },
+        svc.keyRevocable(k) && { label: "Revoke", icon: "x", name: `Revoke ${k.label}`, run: () => L.openModal("Revoke API key?", (close) => <RevokeKeyForm id={k.id} close={close} />) },
       ]} />
     ) : null) },
   ];
@@ -137,7 +137,7 @@ function ApiTabs() {
             ) : <Empty icon="ext" title="No webhooks">Add an endpoint to receive signed events.</Empty>
           ) : tab === "Tests" ? (
             <>
-              <div style={{ padding: "10px 12px", fontSize: "var(--type-caption-size)", color: "var(--muted)" }}>{TEST_AGE_NOTE}</div>
+              <div style={{ padding: "10px 12px", fontSize: "var(--type-caption-size)", color: "var(--muted)" }}><TestScopeNote /> {TEST_AGE_NOTE}</div>
               <DataTable<Test> id="custom-tests" label="Custom tests" rows={svc.API.tests} rowKey={(x) => x.id} columns={testCols} searchText={(x) => `${x.name} ${x.target}`} />
             </>
           ) : (

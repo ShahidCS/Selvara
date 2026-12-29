@@ -1,5 +1,5 @@
 /* Server-only. Outgoing webhooks (production programme group 6): signed deliveries of company events to the endpoints a company's admins
-   registered and a second admin approved. Defences against server-side request forgery: https only (isSafeWebhookUrl), the host is resolved and
+   registered and a second admin approved. Defences against server-side request forgery: https only (lib/webhookUrl.ts), the host is resolved and
    every address it resolves to must be public; the connection is pinned to that checked address (no second lookup, so no DNS rebinding);
    redirects are never followed; a short timeout. Each delivery is signed with the endpoint's own secret (HMAC-SHA256 over "<timestamp>.<body>"),
    which is stored encrypted (AES-256-GCM, key derived from SERVER_SECRET) and shown once to the admin who asked for the endpoint.
@@ -9,7 +9,7 @@ import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes }
 import { lookup } from "node:dns/promises";
 import { request } from "node:https";
 import { isIP } from "node:net";
-import { isSafeWebhookUrl } from "@/lib/security";
+import { webhookUrlBlock } from "@/lib/webhookUrl";
 import type { Deps } from "../types";
 import { onCommitted } from "./common";
 import { companyClosing } from "../closing";
@@ -67,8 +67,8 @@ export function privateAddress(ip: string): boolean {
 /** Production sender: resolve, check every address, pin the connection to the checked one, never follow redirects. */
 export const httpsHookSender: HookSender = {
   async resolve(raw) {
-    if (!isSafeWebhookUrl(raw)) throw new Error("A valid https URL is required.");
-    const url = new URL(raw); if (url.port && url.port !== "443") throw new Error("Webhooks are delivered to port 443 only."); const host = url.hostname.replace(/\.$/, "");
+    const bad = webhookUrlBlock(raw); if (bad) throw new Error(bad);
+    const url = new URL(raw); const host = url.hostname.replace(/\.$/, "");
     let addrs: { address: string; family: number }[];
     try { addrs = await lookup(host, { all: true, verbatim: true }); } catch { throw new Error("The endpoint's host name does not resolve."); }
     if (!addrs.length || addrs.some((a) => privateAddress(a.address))) throw new Error("The endpoint resolves to a private or reserved address.");

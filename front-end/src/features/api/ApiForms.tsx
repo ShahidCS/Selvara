@@ -1,5 +1,6 @@
 import { RECORD_TITLE_MAX } from "@/lib/rulesWs";
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import Link from "next/link";
 import Router from "next/router";
 import { Empty, FormActions, FormMessage, FormSection, Page, Select } from "@/components/ui";
 import { useLayer } from "@/hooks/useLayer";
@@ -7,9 +8,10 @@ import { useUnsavedGuard } from "@/hooks/useUnsavedGuard";
 import { wsLog } from "@/lib/audit";
 import { bumpData, useApp, useData } from "@/lib/store";
 import { useGo } from "@/lib/route";
-import { clampText, isSafeWebhookUrl, logSafeUrl } from "@/lib/security";
+import { clampText, logSafeUrl } from "@/lib/security";
+import { webhookUrlBlock } from "@/lib/webhookUrl";
 import { FAIL_MSG, uiMessage } from "@/lib/grcSod";
-import { ON_PUSH, TEST_AGE_NOTE } from "@/lib/customTests";
+import { ON_PUSH, TEST_AGE_NOTE, TEST_SCOPE_NOTE } from "@/lib/customTests";
 import * as svc from "@/features/api/services/api";
 import { KeyCreated } from "./ApiModals";
 import { API_ON } from "@/lib/rbac";
@@ -78,7 +80,7 @@ export function NewWebhookPage() {
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     const u = url.trim();
-    if (!isSafeWebhookUrl(u)) { setErr("A valid https URL is required."); setErrOn("url"); ref.current?.focus(); return; }
+    const bad = webhookUrlBlock(u); if (bad) { setErr(bad); setErrOn("url"); ref.current?.focus(); return; }
     if (!sel.length) { setErr("Choose at least one event."); setErrOn("events"); evRef.current?.querySelector("input")?.focus(); return; }
     setBusy(true);
     try {
@@ -89,7 +91,7 @@ export function NewWebhookPage() {
   return (
     <Page title="Add webhook" sub="A new webhook does not deliver anything until a second admin approves it." back={back}>
       <div className="scroll rec-scroll"><form className="rec-form" onSubmit={submit} noValidate>
-        <FormSection n={1} title="Endpoint" note="Where signed events are sent. https only.">
+        <FormSection n={1} title="Endpoint" note="Where signed events are sent: https, on port 443 only.">
           <div className="field"><label htmlFor="wh-url">Endpoint URL <Req /></label><input ref={ref} className="input" id="wh-url" data-no-draft maxLength={2048} inputMode="url" autoComplete="off" spellCheck={false} placeholder="https://hooks.example.com/grc" value={url} onChange={(e) => setUrl(e.target.value)} aria-invalid={!!err && errOn === "url"} aria-describedby={err && errOn === "url" ? "wh-err" : undefined} /></div>
           <p className="field help">A signing secret (HMAC-SHA256) is generated automatically{API_ON ? " when a second admin approves the webhook, and shown once to you" : ""}. Verify the signature on every delivery{API_ON ? ": the x-selvara-signature header is v1= followed by the HMAC of \"<x-selvara-timestamp>.<body>\"" : ""}.</p>
         </FormSection>
@@ -112,6 +114,9 @@ export function NewWebhookPage() {
   );
 }
 
+/** The owner's decision of 2026-12-29: these tests stay separate from the tests of controls, and say so. */
+export const TestScopeNote = () => <span>{TEST_SCOPE_NOTE} To test a control, use <Link href="/ws/controls/test/new">Controls &amp; Tests, Build custom test</Link>.</span>;
+
 /** `/ws/api/new-test`: a custom test. Name and target are stored as plain text; nothing here is ever executed. */
 export function NewTestPage() {
   const role = useApp((s) => s.role);
@@ -132,9 +137,10 @@ export function NewTestPage() {
     } catch (x) { setBusy(false); setErr(""); L.toast(uiMessage(x) || FAIL_MSG, false); }
   };
   return (
-    <Page title="New custom test" sub="An automated check on your own resources." back={back}>
+    <Page title="New custom test" sub="An automated check on resources your systems report on." back={back}>
       <div className="scroll rec-scroll"><form className="rec-form" onSubmit={submit} noValidate>
         <FormSection n={1} title="Test" note="What is checked, against what, and when.">
+          <p className="field help" role="note" style={{ margin: 0 }}><TestScopeNote /></p>
           <div className="field"><label htmlFor="ct-name">Test name <Req /></label><input ref={ref} className="input" id="ct-name" maxLength={RECORD_TITLE_MAX} placeholder="e.g. Database encryption at rest" value={name} onChange={(e) => setName(e.target.value)} aria-invalid={!!err} aria-describedby={err ? "ct-err" : undefined} /></div>
           <div className="grid2" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
             <div className="field"><label htmlFor="ct-target">Target{API_ON ? <> <Req /></> : null}</label><input className="input" id="ct-target" maxLength={80} placeholder="e.g. Meridian" value={target} onChange={(e) => setTarget(e.target.value)} /></div>

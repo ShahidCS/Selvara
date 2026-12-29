@@ -31,6 +31,11 @@ export function KeyCreated({ full, label, scope, close }: { full: string; label:
 }
 
 /** Prototype: apiRevokeKey / apiDoRevoke. */
+/** What revoking does: a key in use stops working; one that was approved but never opened can no longer be opened. */
+export function RevokeKeyText({ k }: { k: { label: string; prefix: string; status: string; requestedBy?: string } }) {
+  const issued = k.status !== "Approved, not yet issued";
+  return <p style={{ margin: 0 }}>Revoke <strong>{k.label}</strong>{issued && k.prefix && k.prefix !== "—" ? ` (${k.prefix})` : ""}? {issued ? "Any client using this key will immediately lose access." : `The key was not issued yet. ${k.requestedBy || "The admin who asked for it"} will no longer be able to open it.`}</p>;
+}
 export function RevokeKeyForm({ id, close }: { id: string; close: () => void }) {
   const L = useLayer(); const k = svc.API.keys.find((x) => x.id === id);
   if (!k) return <p style={{ margin: 0 }}>Key not found.</p>;
@@ -40,7 +45,7 @@ export function RevokeKeyForm({ id, close }: { id: string; close: () => void }) 
   });
   return (
     <>
-      <p style={{ margin: 0 }}>Revoke <strong>{k.label}</strong> ({k.prefix})? Any client using this key will immediately lose access.</p>
+      <RevokeKeyText k={k} />
       <LayerFoot><button className="btn btn-secondary" onClick={close}>Cancel</button><button className="btn btn-danger" onClick={go}>Revoke key</button></LayerFoot>
     </>
   );

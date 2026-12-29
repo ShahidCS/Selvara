@@ -155,7 +155,7 @@ describe("company audit log", () => {
     const p = body<{ content: string }>(await call("POST", "ws/auditlog/packages", { stepUp: await su("jordan@acme.example", jordan.cookie) }, jordan.cookie));
     expect(JSON.parse(p.content).manifest.sha256).toMatch(/^[0-9a-f]{64}$/);
     for (let i = 0; i < 8; i++) await call("POST", "ws/auditlog/exports", { format: "json", stepUp: await su("jordan@acme.example", jordan.cookie) }, jordan.cookie);
-    expect((await call("POST", "ws/auditlog/exports", { format: "json", stepUp: await su("jordan@acme.example", jordan.cookie) }, jordan.cookie)).body).toEqual({ error: "At most 10 exports an hour. Try again later." });
+    expect((await call("POST", "ws/auditlog/exports", { format: "json", stepUp: await su("jordan@acme.example", jordan.cookie) }, jordan.cookie)).body).toEqual({ error: expect.stringMatching(/^At most 10 exports an hour\. You can export again from \d\d:00 UTC\.$/) });
     for (const a of ["auditlog.chain.verified", "auditlog.exported", "evidence.package.generated"]) expect(log(a).length, a).toBeGreaterThan(0);
     const other = await member("zed@other.example", "admin", "Zed Other", OTHER);
     expect(body<{ entries: { action: string }[] }>(await call("GET", "ws/data/auditlog", {}, other.cookie)).entries.some((e) => e.action === "audit.created")).toBe(false);

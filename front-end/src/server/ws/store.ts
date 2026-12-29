@@ -156,6 +156,8 @@ export interface WsTx {
   countMany(kind: string, where: Where, named: Readonly<Record<string, Where>>): Promise<{ total: number; counts: Record<string, number> }>;
   /** The next number of a per-company sequence, starting after `start`. */
   next(kind: string, start: number): Promise<number>;
+  /** Where that sequence stands now, without taking a number (0 before the first). */
+  counted(kind: string): Promise<number>;
   /** An entry in the company's log; `system` attributes it to "System" (an expiry noticed during someone else's action). WS7: the entry
    *  also names its record and what changed (structured.ts: from what this unit of work wrote, or as `extra` says), and the delegator. */
   audit(action: string, target: string, cat?: string, system?: boolean, extra?: AuditExtra): Promise<void>;
@@ -395,6 +397,9 @@ export class PgWsStore implements WsStore {
               on conflict (tenant_id, kind) do update set n = greatest(ws_counters.n, $3) + 1 returning n`, [actor.tenantId, kind, start]);
             return Number(r[0].n);
           },
+          async counted(kind) {
+            checkKind(kind); const r = await q.query<{ n: string }>("select n from ws_counters where tenant_id = $1 and kind = $2", [actor.tenantId, kind]); return Number(r[0]?.n ?? 0);
+          },
           async audit(action, target, cat, system, extra) {
             const e = entry(actor, now, action, target, cat, system, { ...track.claim(action, target, extra), onBehalfOf: extra?.onBehalfOf });
             await q.query(auditSql, auditArgs(e));
@@ -580,6 +585,7 @@ export class MemoryWsStore implements WsStore {
         r.deleted = now; r.version += 1; r.updated = Math.max(now, r.updated ?? r.created); r.updatedBy = by; track.write(kind, id, r.data, null);
       },
       async next(kind, start) { const k = `${actor.tenantId}\u0000${kind}`; const n = Math.max(st.counters.get(k) ?? 0, start) + 1; st.counters.set(k, n); return n; },
+      async counted(kind) { return st.counters.get(`${actor.tenantId}\u0000${kind}`) ?? 0; },
       async audit(action, target, cat, system, extra) { const e = entry(actor, now, action, target, cat, system, { ...track.claim(action, target, extra), onBehalfOf: extra?.onBehalfOf }); if (extra?.hook) hooks.set(e, extra.hook); pending.push(e); },
       async request(a) {
         const id = randomUUID();

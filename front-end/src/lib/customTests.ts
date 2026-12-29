@@ -13,5 +13,7 @@ export const SCHEDULE_REFUSED = "A custom test runs when an event for its target
 export const TEST_AGE_NOTE = `A result counts for ${EVENT_MAX_AGE_DAYS} days after its newest pass or fail event. After that it reads "No data" until a new one arrives.`;
 /** The result an event of this status gives; null for one that only informs, which never changes a test's result. */
 export const eventResult = (status: string): "Pass" | "Fail" | null => (/^(pass|ok|success)$/i.test(status) ? "Pass" : /^(fail|error|failed)$/i.test(status) ? "Fail" : null);
+/** What a custom test does not do: its result stays in Developers. */
+export const TEST_SCOPE_NOTE = "A custom test here only shows the newest pass or fail event for its target. It does not change the status of a control.";
 /** Whether an event of this time is too old to give a result (an unknown time is too old). */
 export const eventTooOld = (at: number | undefined, now: number) => at === undefined || now - at > EVENT_MAX_AGE_DAYS * 86_400_000;

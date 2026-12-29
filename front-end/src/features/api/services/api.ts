@@ -1,13 +1,14 @@
 /* API / Webhooks / Custom tests stubs. Mock mode performs the in-memory mutations; the caller then does wsLog / toast / bumpData.
  * CONTRACT (docs/security/SOD_MATRIX.md section 3, API): everything here is admin-only (assertRole, deny by default). A key with the WRITE scope and every webhook need approval
  * from a SECOND admin (approvals engine): until then the key has no secret and no prefix, the webhook never delivers. After approval the key is generated and shown ONCE,
- * only to the requester (never to the approver). Read-only keys are issued by a single admin. Webhook URLs stay https-only (isSafeWebhookUrl). Violations throw SodError.
+ * only to the requester (never to the approver). Read-only keys are issued by a single admin. Webhook URLs stay https on port 443 only (lib/webhookUrl.ts). Violations throw SodError.
  * The real API MUST generate and hash keys server-side (plaintext once, store only a hash + prefix), keep webhook signing secrets server-side, enforce RBAC and the
  * second-admin rule on every call, and defend webhook delivery against SSRF (resolve + pin the IP, block private ranges, no redirects). */
 import seed from "@/features/api/data/apiSeed.json";
 import { ON_PUSH, SCHEDULE_REFUSED, TEST_SCHEDULES } from "@/lib/customTests";
 import { nowStamp } from "@/lib/format";
-import { isSafeWebhookUrl, randInt, secureHex } from "@/lib/security";
+import { randInt, secureHex } from "@/lib/security";
+import { webhookUrlBlock } from "@/lib/webhookUrl";
 import { approvals, requestApproval } from "@/lib/approvals";
 import { CREATOR_LEFT } from "@/lib/apiKeys";
 import { DATA } from "@/lib/data";
@@ -120,6 +121,8 @@ export function revealKey(id: string) {
     return { full: v.full, label: k.label, scope: k.scope };
   }, () => post<{ full: string; label: string; scope: string; expired?: boolean; message?: string }>(`/api-keys/${enc(id)}/reveal`, {}));
 }
+/** Whether a key can be revoked from the list: one in use, and one approved that nobody opened yet (a waiting request is withdrawn instead). */
+export const keyRevocable = (k: { status: string }): boolean => k.status === "Active" || k.status === "Approved, not yet issued";
 export function revokeKey(id: string) {
   return viaApi<ApiKey | null>(() => { gate("revoking an API key"); const k = API.keys.find((x) => x.id === id); if (!k) return null; k.status = "Revoked"; VAULT.delete(id); return k; }, () => post<ApiKey | null>(`/api-keys/${enc(id)}/revoke`, {}));
 }
@@ -127,7 +130,7 @@ export function revokeKey(id: string) {
 export function addWebhook(input: { url: string; events: string[] }) {
   return viaApi<Webhook>(() => {
     gate("adding a webhook");
-    if (!isSafeWebhookUrl(input.url)) throw new SodError("A valid https URL is required.");
+    const bad = webhookUrlBlock(input.url); if (bad) throw new SodError(bad);
     const events = input.events.filter((e) => WH_EVENTS.includes(e));
     const id = uid("W", API.hooks);
     const ap = requestApproval({ kind: "api.webhook", title: `Add webhook ${logSafe(input.url).slice(0, 120)}`, subject: id, payload: { id }, needs: 1, approverRoles: APPROVERS });

@@ -105,6 +105,11 @@ interface Access { status: "none" | "granted" | "ended"; /** the lead */ auditor
  *  gave on the same evidence earlier, oldest first; management keeps seeing them, an auditor sees the one that counts. */
 export interface Verdict { verdict: (typeof EVIDENCE_VERDICTS)[number]; comment: string; by: string; byId: string; at: string; ver: number; before?: Omit<Verdict, "before">[] }
 const VERDICTS_KEPT = 20;
+/** Exports of the audit log (and evidence packages) a company may make in an hour (application security spec), counted per clock hour. */
+const LOG_EXPORTS = 10; const HOUR = 3600_000;
+const exportHour = (ms: number) => `auditx-${Math.floor(ms / HOUR)}`;
+const exportsFull = (ms: number) => `At most ${LOG_EXPORTS} exports an hour. You can export again from ${stamp((Math.floor(ms / HOUR) + 1) * HOUR).slice(11)} UTC.`;
+class ExportsFull extends Error {}
 /** Phase 4e: a control test the engagement's auditor performed: the procedure, the population and the sample the stored seed picked (anyone
  *  can pick it again with lib/rulesWs.ts pickSample), then the result for those items (missing until it is recorded). `redraws`: the samples
  *  drawn before the one that counts, each with why it was replaced. */
@@ -764,11 +769,15 @@ export function auditRoutes(h: WsHelpers) {
   });
 
   /* ----- the company audit log (company admins; an Internal Auditor reads its entries) ----- */
-  const logRoute = (fn: (d: Deps, t: WsTx, b: Record<string, unknown>, q: Record<string, unknown>) => Promise<unknown>, exporting = false) => wsRoute(h, "auditlog", async (d, r, c) => {
+  /** `exporting`: what is exported. The hour's limit is said before the person is asked to confirm who they are, and holds again in the unit of
+   *  work, where parallel requests take turns; a refused export is recorded in a unit of work of its own. */
+  const logRoute = (fn: (d: Deps, t: WsTx, b: Record<string, unknown>, q: Record<string, unknown>) => Promise<unknown>, exporting = "") => wsRoute(h, "auditlog", async (d, r, c) => {
     refuse(roleBlock(c.actor.role, "reading the audit log", "admin"));
     // WS3: the log's own exports (with their chain heads) pass the company's export permission for the audit log and a fresh step-up
+    const full = async () => { await tx(d, c, (t) => t.audit("auditlog.export.refused", `${exporting}: more than ${LOG_EXPORTS} exports this hour`, "System")); return err(400, exportsFull(d.now())); };
+    if (exporting && (await tx(d, c, (t) => t.counted(exportHour(t.now)))) >= LOG_EXPORTS) return full();
     if (exporting) { const gate = await exportGate(d, r, c, "auditlog", STEP_UP_AUDITLOG); if (gate) return gate; } // phase 3c-1: the step-up when the company keeps it on
-    return tx(d, c, async (t) => ok(await fn(d, t, r.body, r.body)));
+    try { return await tx(d, c, async (t) => ok(await fn(d, t, r.body, r.body))); } catch (e) { if (e instanceof ExportsFull) return full(); throw e; }
   });
   /** WS1: `name` turns the delegator's user id (on_behalf_of) into their name for the screen ("X on behalf of Y"); never an id. */
   const shape = (e: CompanyAuditEntry, name?: (id: string) => string) => ({ seq: e.chainN, at: new Date(e.at).toISOString().slice(0, 16).replace("T", " "), /** WS7: the instant, shown in the reader's zone */ atMs: e.at, actor: e.actor, action: e.action, target: e.target, cat: e.cat, hash: e.hash, prev: e.prevHash,
@@ -822,10 +831,8 @@ export function auditRoutes(h: WsHelpers) {
     await t.audit("auditlog.checkpoint.verified", `${v.doc.createdAt.slice(0, 10)}, key ${v.doc.kid}: signature valid; entry ${mine.n} ${reason === "ok" ? "intact" : `NOT intact (${reason})`}`, "System");
     return { valid: true, ...at, intact: reason === "ok", line: { companyRef: mine.companyRef, n: mine.n, hash: mine.hash, ...result } };
   });
-  /** At most 10 exports an hour per company (application security spec). */
   const exportLimit = async (t: WsTx) => { // an hourly counter taken under the counter's row lock, so parallel requests cannot all pass
-    const n = await t.next(`auditx-${Math.floor(t.now / 3600_000)}`, 0);
-    if (n > 10) invalid("At most 10 exports an hour. Try again later.");
+    if ((await t.next(exportHour(t.now), 0)) > LOG_EXPORTS) throw new ExportsFull();
   };
   /** The newest 5,000 entries (newest first). */
   const newest = async (t: WsTx) => {
@@ -842,7 +849,7 @@ export function auditRoutes(h: WsHelpers) {
       : ["chain_n,at,actor,action,target,cat,hash,prev_hash,hash_v,pii_hash,redacted", ...rows.map((e) => [e.chainN, new Date(e.at).toISOString(), e.actor, e.action, e.target, e.cat, e.hash, e.prevHash, e.v ?? 1, e.piiHash ?? "", e.redacted ? "yes" : ""].map(cell).join(",")), headCsvLine(chainHead)].join("\r\n");
     await t.audit("auditlog.exported", `${rows.length} entries, ${format.toUpperCase()}; chain head ${chainHead.n}`, "System");
     return { fileName: `workspace-audit-log.${format}`, type: format === "json" ? "application/json" : "text/csv", content, chainHead };
-  }, true);
+  }, "audit log");
   const pack = logRoute(async (_d, t) => {
     await exportLimit(t);
     const rows = (await newest(t)).map((e) => shape(logEntryForAuditor(e))).reverse(); // made to be handed to an auditor
@@ -853,7 +860,7 @@ export function auditRoutes(h: WsHelpers) {
     await t.audit("evidence.package.generated", `${id}, ${rows.length} entries, SHA-256 ${sha}; chain head ${chainHead.n}`, "System");
     return { fileName: `${id}.json`, chainHead, content: JSON.stringify({ package: id, generated: at, generatedBy: t.actor.name, entries: rows, manifest: { algorithm: "SHA-256", entries: rows.length, sha256: sha, firstBad: await t.auditVerify(), chainHead },
       note: "Evidence package for an auditor. manifest.sha256 is the SHA-256 of JSON.stringify(entries) (compact, no spaces); each entry also carries the server's own hash chain. Entries with v 2 hash piiHash (a salted hash of actor, target and client address) in place of those fields; redacted entries had a person erased (EDGE-19). Why a member was suspended or resumed is withheld: company admins read it in Selvara. manifest.chainHead is the head of the company's chain when the package was made: keep it outside Selvara; a company admin can later check the log still contains it (Audit log, Chain integrity), which detects entries removed or rewritten since." }, null, 2) };
-  }, true);
+  }, "evidence package");
 
   return {
     "GET ws/data/audits": data, "POST ws/audits": create,

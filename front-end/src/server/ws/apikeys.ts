@@ -14,7 +14,8 @@
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { eventResult, eventTooOld, ON_PUSH, SCHEDULE_REFUSED, TEST_SCHEDULES } from "@/lib/customTests";
 import { recordTitleBlock, riskUnrecorded } from "@/lib/rulesWs";
-import { isSafeWebhookUrl, logSafeUrl } from "@/lib/security";
+import { logSafeUrl } from "@/lib/security";
+import { webhookUrlBlock } from "@/lib/webhookUrl";
 import { policyBaseStatus } from "@/lib/policyStatus";
 import type { Req, Res } from "../core";
 import type { Deps } from "../types";
@@ -211,7 +212,7 @@ export function apiRoutes(h: WsHelpers) {
 
   /* webhooks */
   const addHook = route(async (d, r, c) => {
-    const url = str(r.body.url, 2048).trim(); if (!isSafeWebhookUrl(url)) invalid("A valid https URL is required.");
+    const url = str(r.body.url, 2048).trim(); const bad = webhookUrlBlock(url); if (bad) invalid(bad);
     const events = (Array.isArray(r.body.events) ? r.body.events : []).map(String).filter((e) => WEBHOOK_EVENTS.includes(e));
     if (!events.length) invalid("Choose at least one event.");
     return tx(d, c, async (t) => {
@@ -327,7 +328,10 @@ async function used(t: WsTx, k: ApiKey) {
 }
 /** Parallel calls that still collide answer 409 (try again), never a server error. */
 const retryable = async (f: () => Promise<Res>): Promise<Res> => { try { return await f(); } catch (e) { if (e instanceof WsConflict) return err(409, "Busy: try the call again."); throw e; } };
-const strip = (x: Record<string, unknown>) => { const o = Object.fromEntries(Object.entries(x).filter(([k]) => !riskUnrecorded(x, k))); if (Array.isArray(o.attachments)) o.attachments = (o.attachments as unknown[]).length; return o; };
+/** A record as the API gives it: its files, and those kept from earlier versions, are numbers, never where they are stored or who removed them;
+ *  a risk's team and region, which nobody records, are left out. */
+const FILE_LISTS = ["attachments", "retained"];
+const strip = (x: Record<string, unknown>) => { const o = Object.fromEntries(Object.entries(x).filter(([k]) => !riskUnrecorded(x, k))); for (const k of FILE_LISTS) if (k in o) o[k] = Array.isArray(o[k]) ? (o[k] as unknown[]).length : 0; return o; };
 export function v1Routes() {
   const read = async (d: Deps, r: Req): Promise<Res> => {
     const kind = V1_COLLECTIONS[str(r.path[1], 30)]; if (!kind) return err(404, "Not found.");
