@@ -164,6 +164,8 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 const inboxAddress = () => String(process.env.SUPPORT_INBOX_EMAIL ?? "").trim();
 /** The asker's view: their own questions; the staff view: every question, with the company. Neither carries the id of who wrote a message. */
 const view = (x: HelpQ, staff: boolean) => ({ ...x, messages: x.messages.map(({ byId: _id, ...m }) => (void _id, m)), ...(staff ? {} : { tenantId: undefined, askerId: undefined }) });
+/** The replies on one question that support is told of in an hour. */
+const REPLIES_TOLD = 3;
 /** The support inbox in the Admin Console (features/customers/ApiCustomers.tsx). */
 const INBOX = "/admin/customers/questions";
 
@@ -194,7 +196,9 @@ export function helpRoutes(h: HelpHelpers): Record<string, H> {
     const text = clean(r.body.text, BODY_MAX + 1); if (!text) return err(400, "Write your message."); if (text.length > BODY_MAX) return err(400, `Keep it under ${BODY_MAX} characters.`);
     const x = await d.help!.followUp(c.a.company!.id, c.p.id, c.p.person, id, text, d.now(), (ref) => h.entry(d, r, c.p, c.a, "help.question.followed_up", ref));
     if (!x) return err(409, "This question is closed or is not yours. Ask a new one.");
-    // the support inbox hears of a reply as of a new question, and so does the staff member who answered last, while they are platform staff
+    // the support inbox hears of a reply as of a new question, and so does the staff member who answered last, while they are platform staff;
+    // of three an hour on one question at most: the inbox has one allowance of emails for every company, and the page shows each reply
+    if ((await d.store.hit("help-replies", x.id, 3600_000)) > REPLIES_TOLD) return ok({ question: view(x, false) });
     const last = [...x.messages].reverse().find((m) => m.staff)?.byId;
     if (last && await d.dir.platformRole(last)) await h.notify(d, last, `${c.a.company!.name} replied on support question ${x.ref}. Read the reply and answer it.`, INBOX);
     const to = inboxAddress();

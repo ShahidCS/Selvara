@@ -48,6 +48,9 @@ describe("the outcome of a platform request", () => {
     await ask(); x.w.clock += 25 * HOUR; await sweepPlatformAll(x.d); await sweepPlatformAll(x.d);
     expect(x.told(ravi.id, /^Your request ran out before anybody decided it: Suspend company/)).toHaveLength(1);
   });
+  it("is not told to somebody who is no longer platform staff", async () => {
+    const id = await ask(); x.dir.staff.delete(ravi.id); expect((await x.call("POST", `admin/approvals/${id}/reject`, { reason: "The customer paid this morning" }, erin.cookie)).status).toBe(200); expect(x.told(ravi.id, /your request/)).toEqual([]);
+  });
   it("is not told for a request they withdrew", async () => {
     const id = await ask(); expect((await x.call("POST", `admin/approvals/${id}/withdraw`, {}, ravi.cookie)).status).toBe(200); expect(x.told(ravi.id, /your request/i)).toEqual([]);
   });
@@ -63,6 +66,21 @@ describe("a company's decision that Selvara makes", () => {
     }
     x.w.clock += 36 * HOUR; expect((await remindWaiting(x.d)).done).toBe(1); expect(mails(erin.email)).toHaveLength(2);
     x.w.clock += 30 * HOUR; await Promise.all([remindWaiting(x.d), remindWaiting(x.d)]); expect(mails(erin.email)).toHaveLength(3);
+  });
+});
+
+describe("many requests at once", () => {
+  it("of one company cost each super admin three emails an hour and ten notices; every request stays in the list", async () => {
+    const casey = await x.member("casey@northwind.example", "Casey Morgan", [x.NORTH, "admin"]); x.outbox.length = 0; const n = 14;
+    for (let i = 0; i < n; i++) expect((await x.call("POST", "team/invitations", { email: `p${i}@northwind.example`, role: "admin" }, casey.cookie)).status).toBe(202);
+    expect(mails(erin.email)).toHaveLength(3); expect(x.told(erin.id, /asks Selvara to decide/)).toHaveLength(10); expect(body<unknown[]>(await x.call("GET", "admin/assisted-requests", {}, erin.cookie))).toHaveLength(n);
+    x.w.clock += 36 * HOUR; await remindWaiting(x.d); expect(mails(erin.email)).toHaveLength(6); expect(x.told(erin.id, /^Reminder: /)).toHaveLength(10);
+  });
+  it("of one colleague cost three emails an hour, and every request a notice", async () => {
+    for (const [i, id] of [x.NORTH, x.CONTOSO, x.dir.addCompany("fabrikam", "Fabrikam Test"), x.dir.addCompany("tailspin", "Tailspin Test")].entries()) {
+      const code = (await x.d.plat.companies("", x.w.clock)).find((c) => c.id === id)!.ref; expect((await x.call("POST", `admin/companies/${code}/suspend`, { reason: `Synthetic reason: review ${i}` }, ravi.cookie)).status).toBe(202);
+    }
+    expect(mails(erin.email)).toHaveLength(3); expect(x.told(erin.id, /asks for a decision/)).toHaveLength(4);
   });
 });
 

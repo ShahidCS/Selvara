@@ -113,6 +113,19 @@ describe("Help centre questions (server)", () => {
     await call("POST", `admin/help/${q.id}/reopen`, {}, sam.cookie); dir.staff.delete(sam.id);
     await call("POST", `help/questions/${q.id}/follow-up`, { text: "Still there?" }, priya.cookie); expect(await replies(sam.id)).toHaveLength(1);
   });
+  it("tells support of three replies an hour on one question; the page shows every reply", async () => {
+    const priya = await account("priya@acme.example", "employee", "Priya Nair"); const sam = await account("sam@platform.example", "support", "Sam Hayes");
+    const q = body<One>(await call("POST", "help/questions", { subject: "Where are my recovery codes?", body: "I cannot find them.", topic: "account-security" }, priya.cookie)).question; clock += 60_000;
+    await call("POST", `admin/help/${q.id}/answer`, { text: "Your account, Security.", seen: q.updatedAt }, sam.cookie); sent.length = 0;
+    const reply = async (n: number) => { clock += 1000; expect((await call("POST", `help/questions/${q.id}/follow-up`, { text: `Reply ${n}` }, priya.cookie)).status).toBe(200); };
+    for (let i = 0; i < 5; i++) await reply(i);
+    const told = async () => [sent.filter((m) => m.subject.startsWith("Reply on support question")).length, (await store.noticesOf(sam.id, 20)).filter((n) => n.text.includes("replied on support question")).length];
+    expect(await told()).toEqual([3, 3]); expect(sent.filter((m) => m.text.includes("open again"))).toEqual([]);
+    clock += 3_600_000; const again = async (email: string) => { const st = await call("POST", "auth/sign-in", { email, password: PW });
+      return (await call("POST", "auth/sign-in/verify", { ticket: (st.body as { ticket: string }).ticket, code: await code(email) })).cookies![0].match(new RegExp(`${COOKIE}=([^;]*)`))![1]; };
+    priya.cookie = await again("priya@acme.example"); sam.cookie = await again("sam@platform.example"); await reply(9); expect(await told()).toEqual([4, 4]);
+    expect(body<Many>(await call("GET", "admin/help", {}, sam.cookie)).questions[0].messages).toHaveLength(8);
+  });
   it("shows every open question, the longest waiting first, and says when older answered and closed ones are left out", async () => {
     const sam = await account("sam@platform.example", "support", "Sam Hayes"); const e = (ref: string) => ({ at: clock, actor: "x", actorId: null, tenantId: ACME, action: "help.test", target: ref, cat: "Access", space: "ws" as const, ip: "198.51.100.7" });
     const put = (n: number, at: number) => help.ask(ACME, `p-${n}`, { company: "Acme Test Co", asker: "Pat Lee", topic: "other", subject: `Question ${n}`, body: "x" }, at, e);

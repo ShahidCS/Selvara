@@ -4,8 +4,9 @@
      time has passed (scheduler.ts job 33). A request with a named approver goes to that person only;
    - its outcome (approved, rejected or ran out): the platform person who asked, in the app, never for a request they withdrew;
    - a company's request for another plan: the super admins; its answer: the company's Company Admins and Billing admins.
-   A company is named by its code and name only: never its records, and never the person or the address a company's request is about. Each is
-   sent once (`tellOnce`: marked before it is sent, so two requests or two runs at once, or a run that was cut short, never send it twice).
+   A company is named by its code and name only: never its records, and never the person or the address a company's request is about. One
+   company's or one colleague's requests cost a super admin at most three emails an hour, and one company's at most ten notices: each address
+   has one allowance of emails (mail.ts), and every request stays in its list. Each is sent once (`tellOnce`: marked before it is sent, so two requests or two runs at once, or a run that was cut short, never send it twice).
    Called once the change has committed, outside any unit of work (ws/connGuard.ts); a failure to tell is logged and never fails the change. */
 import { randomUUID } from "node:crypto";
 import { logFailure } from "./errors";
@@ -40,18 +41,21 @@ export async function tellPeople(d: Deps, ids: readonly string[], n: { text: str
 const MFA_KINDS = ["mfa-reset-admin", RECOVERY_ADMIN];
 const pageOf = (kind: string) => (MFA_KINDS.includes(kind) ? "/admin/mfa" : kind === EXPORT_KIND ? "/admin/adminlog" : "/admin/customers/requests");
 export type WaitStage = "new" | "half" | "last";
-interface Waiting { id: string; /** says what waits, a whole sentence */ text: string; /** the email's line */ what: string; requestedBy: string; named?: string; expiresAt: number; path: string }
+/** What the requests of one source may cost a super admin in an hour (`from`: a colleague, or a company). */
+const MAILS_AN_HOUR = 3, NOTICES_AN_HOUR = 10;
+interface Waiting { id: string; from: { id: string; company: boolean }; /** says what waits, a whole sentence */ text: string; /** the email's line */ what: string; requestedBy: string; named?: string; expiresAt: number; path: string }
 const until = (ms: number) => `${new Date(ms).toISOString().slice(0, 16).replace("T", " ")} UTC`;
 async function tellWaiting(d: Deps, w: Waiting, stage: WaitStage, by: { name: string; ip: string } = { name: "System", ip: "system" }): Promise<void> {
   const supers = (await d.plat.superAdmins("")).filter((x) => x !== w.requestedBy && (!w.named || x === w.named)); if (!supers.length) return;
   if (!(await tellOnce(d, `${w.id}:${stage}`))) return;
+  const n = await d.store.hit(`${TOLD}-from`, w.from.id, 3600_000); if (w.from.company && n > NOTICES_AN_HOUR) return;
   await tellPeople(d, supers, { text: `${stage === "new" ? "" : "Reminder: "}${w.text} It expires ${until(w.expiresAt)}.`, link: w.path, actor: by.name, ip: by.ip,
-    mail: { t: "platform-waiting", what: w.what, reminder: stage !== "new", expires: until(w.expiresAt), link: `${d.site.origin}${w.path}` } });
+    ...(n > MAILS_AN_HOUR ? {} : { mail: { t: "platform-waiting", what: w.what, reminder: stage !== "new", expires: until(w.expiresAt), link: `${d.site.origin}${w.path}` } as const }) });
 }
 
 /* ---------- requests of the platform's own ---------- */
 type Asked = Pick<ApprovalRow, "id" | "kind" | "title" | "requestedBy" | "requestedByName" | "payload" | "expiresAt">;
-const ofPlatform = (a: Asked): Waiting => ({ id: a.id, text: `${a.requestedByName || "A colleague"} asks for a decision: ${a.title.slice(0, 300)}.`, what: `${a.requestedByName || "A colleague"} asked for a decision that another platform super admin makes`,
+const ofPlatform = (a: Asked): Waiting => ({ id: a.id, from: { id: a.requestedBy, company: false }, text: `${a.requestedByName || "A colleague"} asks for a decision: ${a.title.slice(0, 300)}.`, what: `${a.requestedByName || "A colleague"} asked for a decision that another platform super admin makes`,
   requestedBy: a.requestedBy, named: typeof a.payload.named === "string" ? a.payload.named : undefined, expiresAt: a.expiresAt, path: MFA_KINDS.includes(a.kind) ? "/admin/mfa" : "/admin/customers/requests" });
 /** Makes a platform request and tells whoever may decide it. */
 export async function requestDecision(d: Deps, by: { id: string; person: string }, a: NewPlatformApproval, at: number, entry: AuditRow): Promise<string> {
@@ -59,10 +63,10 @@ export async function requestDecision(d: Deps, by: { id: string; person: string 
   await quiet("request", () => tellWaiting(d, ofPlatform({ id, kind: a.kind, title: a.title, requestedBy: by.id, requestedByName: by.person, payload: a.payload, expiresAt: at + a.ttlMs }), "new", { name: by.person, ip: entry.ip }));
   return id;
 }
-/** Tells the platform person who asked how it was decided: the title, the outcome, who decided and the reason. */
+/** Tells the platform person who asked, while they are platform staff, how it was decided: the title, the outcome, who decided and the reason. */
 export async function tellOutcome(d: Deps, a: Pick<ApprovalRow, "id" | "kind" | "title" | "requestedBy">, outcome: "approved" | "rejected" | "expired", decided?: { by: string; reason: string }): Promise<void> {
   await quiet("outcome", async () => {
-    if (!(await tellOnce(d, `${a.id}:${outcome}`))) return;
+    if (!(await d.dir.platformRole(a.requestedBy)) || !(await tellOnce(d, `${a.id}:${outcome}`))) return;
     const title = a.title.slice(0, 200);
     await tellPeople(d, [a.requestedBy], { link: pageOf(a.kind), text: outcome === "expired" ? `Your request ran out before anybody decided it: ${title}. Ask again if it is still needed.`
       : `${decided?.by || "A platform super admin"} ${outcome} your request: ${title}. Reason: ${decided?.reason.slice(0, 200) ?? ""}` });
@@ -73,7 +77,7 @@ export async function tellOutcome(d: Deps, a: Pick<ApprovalRow, "id" | "kind" | 
 const ASSIST_WHAT: Record<string, string> = { "team-invite": "an invitation", "team-role": "a role change", "team-owner": "a new Company Owner", "team-setting": "a change of single sign-on" };
 const ofCompany = (a: Pick<AssistRequest, "id" | "company" | "ref" | "kind" | "requestedBy" | "expiresAt">): Waiting => {
   const what = `${a.company.slice(0, 80)} (${a.ref}) has no second admin and asks Selvara to decide ${ASSIST_WHAT[a.kind] ?? "a request"}`;
-  return { id: a.id, text: `${what}.`, what, requestedBy: a.requestedBy, expiresAt: a.expiresAt, path: "/admin/customers/assisted" };
+  return { id: a.id, from: { id: a.ref, company: true }, text: `${what}.`, what, requestedBy: a.requestedBy, expiresAt: a.expiresAt, path: "/admin/customers/assisted" };
 };
 export const tellAssistWaiting = (d: Deps, a: Parameters<typeof ofCompany>[0], by: { name: string; ip: string }) => quiet("company request", () => tellWaiting(d, ofCompany(a), "new", by));
 
