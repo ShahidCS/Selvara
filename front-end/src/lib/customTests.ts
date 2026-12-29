@@ -5,7 +5,7 @@
 /** The only schedule a new custom test can have. */
 export const ON_PUSH = "On push";
 export const TEST_SCHEDULES = [ON_PUSH];
-/** A test's result counts only while its newest event is at most this many days old; after that it reads "No data", never Pass. */
+/** A test's result counts only while the pass or fail event it came from is at most this many days old; after that it reads "No data", never Pass. */
 export const EVENT_MAX_AGE_DAYS = 30;
 /** What the Schedule column says. */
 export const scheduleLabel = (schedule: string) => (schedule === ON_PUSH ? ON_PUSH : "Runs when an admin presses Run");

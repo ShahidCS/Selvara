@@ -146,7 +146,7 @@ export function NewTestPage() {
             <div className="field"><label htmlFor="ct-target">Target{API_ON ? <> <Req /></> : null}</label><input className="input" id="ct-target" maxLength={80} placeholder="e.g. Meridian" value={target} onChange={(e) => setTarget(e.target.value)} /></div>
             <div className="field"><label htmlFor="ct-sched">Schedule</label><input className="input" id="ct-sched" value={ON_PUSH} readOnly aria-describedby="ct-sched-help" /></div>
           <p className="field help" id="ct-sched-help" style={{ gridColumn: "1 / -1" }}>The test runs each time an event for its target arrives, and when an admin presses Run. {TEST_AGE_NOTE}</p>
-          {API_ON ? <p className="field help" style={{ gridColumn: "1 / -1" }}>The target is the resource name your systems push events for (POST /api/v1/events with a read/write key). The newest event&apos;s status gives Pass or Fail.</p> : null}
+          {API_ON ? <p className="field help" style={{ gridColumn: "1 / -1" }}>The target is the resource name your systems push events for (POST /api/v1/events with a read/write key). The newest pass or fail event gives the result.</p> : null}
           </div>
         </FormSection>
         {err ? <FormMessage id="ct-err">{err}</FormMessage> : null}
