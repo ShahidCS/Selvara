@@ -2,6 +2,7 @@
    lib/session.ts. Production (NEXT_PUBLIC_API_MODE=http) calls the server, which owns every rule: accounts, password hashing (Argon2id), MFA secrets,
    recovery codes, lockout, network blocking, sessions (Secure, HttpOnly, SameSite=Strict cookie) and the audit log. The contract is listed in
    docs/security/CONTROLS.md ("Authentication API contract"). Demo accounts do not exist in production. */
+import { RECOVERY_BAD } from "@/lib/passwordRecovery";
 import * as local from "@/lib/session";
 import { ChallengeRequired, SIGNIN_FAILED, type SignInResult, type SignInStep } from "@/lib/session";
 import { acct, activeSessions, issueChallenge, MFA, noticesFor, solveChallenge } from "@/lib/accountSecurity";
@@ -141,6 +142,9 @@ export const requestToJoin = (input: local.JoinInput) => mode(() => local.reques
 export const requestReset = (email: string) => mode(() => local.requestReset(email), () => call(() => post<void>("/auth/password/reset-request", { email })).then(() => ({ token: null })));
 export const resetLinkValid = (token: string) => mode(() => local.resetLinkValid(token), () => call(() => apiFetch<{ valid: boolean }>(`/auth/password/reset/${encodeURIComponent(token)}`)).then((r) => r.valid));
 export const completeReset = (token: string, code: string, password: string) => mode(() => local.completeReset(token, code, password), () => call(() => post<void>("/auth/password/reset", { token, code, password })));
+/** An approved password recovery (lib/passwordRecovery.ts): whether its link still opens, then the new password. The demonstration sends no such links. */
+export const recoveryLinkValid = (token: string) => mode(() => false, () => post<{ valid: boolean }>("/auth/account-recovery/check", { token }).then((r) => r.valid));
+export const recoverPassword = (token: string, password: string) => mode<void>(() => { throw new Error(RECOVERY_BAD); }, () => call(() => post<void>("/auth/account-recovery", { token, password })));
 export const reauthenticate = (password: string) => mode(() => local.reauthenticate(password), () => call(() => post<void>("/me/reauth", { password })));
 export const changePassword = (current: string, next: string) => mode(() => local.changePassword(current, next), () => call(() => post<void>("/me/password", { current, next })));
 export const regenerateRecoveryCodes = () => mode(() => local.regenerateRecoveryCodes(), () => call(() => post<{ codes: string[] }>("/me/recovery-codes", {})).then((r) => r.codes));

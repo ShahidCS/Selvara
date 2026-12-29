@@ -4,6 +4,7 @@ import { AuthLayout, NextSteps, type AuthContext } from "./AuthLayout";
 import { forgetLayout, initialsOf, pickLayout } from "./authLogic";
 import type { AuthLayoutId } from "./authContent";
 import { MAGIC_BAD, MAGIC_SENT, MAGIC_TOKEN_RE } from "@/lib/magicLink";
+import { RECOVERY_BAD, RECOVERY_TOKEN_RE } from "@/lib/passwordRecovery";
 import { DemoCodeNotice } from "@/components/kit/DemoCodeNotice";
 import { LostSecondStep } from "./LostSecondStep";
 import { useRouter } from "next/router";
@@ -36,7 +37,7 @@ export function LoginPage({ sso = false }: { sso?: boolean } = {}) {
   const ssoTaken = useRef(false);
   const [back, setBack] = useState<"waiting" | auth.SsoOutcome | { kind: "error"; error: string } | null>(sso ? "waiting" : null);
   const hydrated = useApp((s) => s.hydrated); const signedIn = useApp((s) => s.signedIn); const role = useApp((s) => s.role); const who = useApp((s) => s.who);
-  const [mode, setMode] = useState<"signin" | "join" | "forgot" | "reset" | "magic">("signin"); const [token, setToken] = useState("");
+  const [mode, setMode] = useState<"signin" | "join" | "forgot" | "reset" | "recover" | "magic">("signin"); const [token, setToken] = useState("");
   // CONTROLS AUTH-31: the layout of this visit (null until the browser has picked), and what the server says about an invitation link
   const [layout, setLayout] = useState<AuthLayoutId | null>(null);
   const [inviteCtx, setInviteCtx] = useState<auth.InviteContext | auth.InviteRefused | "invalid" | "loading" | null>(null);
@@ -73,11 +74,14 @@ export function LoginPage({ sso = false }: { sso?: boolean } = {}) {
     // person presses Continue.
     const mg = h.get("magic");
     if (!DEMO_ENABLED && mg && MAGIC_TOKEN_RE.test(mg)) { window.history.replaceState(null, "", window.location.pathname); setToken(mg); setMode("magic"); link = true; }
+    // an approved password recovery is /login#recover=<token>, for someone who never added an authenticator; taken out of the address at once
+    const rc = h.get("recover");
+    if (!DEMO_ENABLED && rc && RECOVERY_TOKEN_RE.test(rc)) { window.history.replaceState(null, "", window.location.pathname); setToken(rc); setMode("recover"); link = true; }
     // production: the session cookie is HttpOnly, so only the server knows whether this browser is still signed in. The page is outside the app
     // shell, whose check never runs here. Arriving from the shell, its check has been made (it applies its own answer, even one still on its
     // way); a page loaded straight onto /login (a bookmark, a reload) asks once, and a session the server confirms goes on below as after a
     // sign-in. A 401, a network error or a time-out leaves the form; nothing is recorded (no `ended`: this tab was not signed in), and why an
-    // earlier session ended stays on screen. Not for a reset link: that is for this page. An invitation asks above.
+    // earlier session ended stays on screen. Not for a reset or recovery link: that is for this page. An invitation asks above.
     if (!DEMO_ENABLED && !link && !appStore.get().signedIn && !auth.sessionAsked()) void auth.confirmSession();
   }, []); // eslint-disable-line react-hooks/exhaustive-deps -- once, on arrival
   // SSO: once per page load (React runs an effect twice in development; the state is single use), after the router has put the query in
@@ -91,7 +95,7 @@ export function LoginPage({ sso = false }: { sso?: boolean } = {}) {
   }, [sso, router]);
   // after signing in: back to the page the session ended on (the same person only, and a page their role opens), else their start page
   useEffect(() => {
-    if (invite || mode === "reset") return; // the page is for that link; "Stay signed in" (toSignIn) goes on from an invitation
+    if (invite || mode === "reset" || mode === "recover") return; // the page is for that link; "Stay signed in" (toSignIn) goes on from an invitation
     if (!hydrated || !signedIn || hold || back === "waiting" || (back && back.kind === "test")) return; // an admin's test result stays on screen
     const opens = (p: string) => { const r = parseRoute(p); return r.space === "auth" || (allowedSpaces(role).includes(r.space) && modAllowed(role, r.space, r.mod)); };
     forgetLayout(); // the next visit to the sign-in page picks its layout again
@@ -116,7 +120,7 @@ export function LoginPage({ sso = false }: { sso?: boolean } = {}) {
         : mode === "join" && invite && signedIn ? <InviteSignedIn who={who} ctx={ctx} onKeep={toSignIn} />
         : mode === "join" ? <JoinForm invite={invite} ctx={ctx} onBack={toSignIn} />
         : mode === "forgot" ? <ForgotForm onBack={toSignIn} onOpen={(t) => { setToken(t); setMode("reset"); }} />
-        : <ResetForm token={token} onBack={toSignIn} />}
+        : <ResetForm token={token} recovery={mode === "recover"} onBack={toSignIn} />}
       {mode === "join" && inviteCtx !== "loading" && inviteCtx !== "invalid" && !refused && !(invite && signedIn) ? <NextSteps of={invite ? "invite" : "join"} /> : null}
     </AuthLayout>
   );
@@ -470,45 +474,46 @@ function ForgotForm({ onBack, onOpen }: { onBack: () => void; onOpen: (token: st
   );
 }
 
-/** Finish a reset: the link (single use, 15 minutes) and the second factor. Every session ends; the person then signs in themselves. */
-function ResetForm({ token, onBack }: { token: string; onBack: () => void }) {
+/** Finish a reset: the link (single use, 15 minutes) and the second factor. Every session ends; the person then signs in themselves. `recovery`:
+ *  the link of an approved password recovery, for someone without an authenticator: no code, and they add an authenticator at the next sign-in. */
+function ResetForm({ token, onBack, recovery = false }: { token: string; onBack: () => void; recovery?: boolean }) {
   const [code, setCode] = useState(""); const [pw, setPw] = useState(""); const [err, setErr] = useState(""); const [done, setDone] = useState(false); const [busy, setBusy] = useState(false);
   const [valid, setValid] = useState<boolean | null>(null);
   const codeRef = useRef<HTMLInputElement>(null); const doneRef = useRef<HTMLHeadingElement>(null);
-  useEffect(() => { let on = true; auth.resetLinkValid(token).then((v) => { if (on) setValid(v); }, () => { if (on) setValid(false); }); return () => { on = false; }; }, [token]);
+  useEffect(() => { let on = true; (recovery ? auth.recoveryLinkValid(token) : auth.resetLinkValid(token)).then((v) => { if (on) setValid(v); }, () => { if (on) setValid(false); }); return () => { on = false; }; }, [token, recovery]);
   useEffect(() => { (done ? doneRef.current : codeRef.current)?.focus(); }, [done, valid]);
   const submit = async (e: React.FormEvent) => {
     e.preventDefault(); if (busy) return; setBusy(true); setErr("");
-    try { await auth.completeReset(token, code, pw); setPw(""); setDone(true); } catch (x) { setErr(msg(x, "Could not reset the password.")); }
+    try { await (recovery ? auth.recoverPassword(token, pw) : auth.completeReset(token, code, pw)); setPw(""); setDone(true); } catch (x) { setErr(msg(x, "Could not reset the password.")); }
     setBusy(false);
   };
   if (valid === null) return <p className="field help" role="status">Checking the link…</p>;
   if (done) return (
     <>
-      <h1 className="auth-h" tabIndex={-1} ref={doneRef}>Password reset</h1>
-      <p className="sub" style={{ margin: "0 0 16px" }}>Every session on your account has been signed out. Sign in with your new password.</p>
+      <h1 className="auth-h" tabIndex={-1} ref={doneRef}>{recovery ? "New password set" : "Password reset"}</h1>
+      <p className="sub" style={{ margin: "0 0 16px" }}>{recovery ? "Sign in with your new password. You set up an authenticator app at that sign-in, and keep the recovery codes it gives you." : "Every session on your account has been signed out. Sign in with your new password."}</p>
       <button type="button" className="btn btn-primary" style={full} onClick={onBack}>Back to sign in</button>
     </>
   );
   if (!valid) return (
     <>
       <h1 className="auth-h">Link not valid</h1>
-      <p className="sub" style={{ margin: "0 0 16px" }}>This link is not valid or has expired. Links work once, for 15 minutes. Ask for a new one.</p>
+      <p className="sub" style={{ margin: "0 0 16px" }}>{recovery ? RECOVERY_BAD : "This link is not valid or has expired. Links work once, for 15 minutes. Ask for a new one."}</p>
       <button type="button" className="btn btn-secondary" style={full} onClick={onBack}>Back to sign in</button>
     </>
   );
   return (
     <>
       <h1 className="auth-h">Choose a new password</h1>
-      <p className="sub" style={{ margin: "0 0 16px" }}>Enter the code from your authenticator app (or a recovery code), then your new password.</p>
+      <p className="sub" style={{ margin: "0 0 16px" }}>{recovery ? "Your company admins or Selvara support approved this after checking who you are. You add an authenticator app at your next sign-in." : "Enter the code from your authenticator app (or a recovery code), then your new password."}</p>
       <form onSubmit={submit} noValidate>
-        <div className="field"><label htmlFor="rs-code">Authentication or recovery code</label><input ref={codeRef} className="input num" id="rs-code" autoComplete="one-time-code" maxLength={12} value={code} onChange={(e) => setCode(e.target.value.toUpperCase().slice(0, 12))} /></div>
+        {recovery ? null : <div className="field"><label htmlFor="rs-code">Authentication or recovery code</label><input ref={codeRef} className="input num" id="rs-code" autoComplete="one-time-code" maxLength={12} value={code} onChange={(e) => setCode(e.target.value.toUpperCase().slice(0, 12))} /></div>}
         <PwField id="rs-pw" label="New password" ac="new-password" value={pw} onChange={setPw} invalid={!!err} describedBy={err ? "rs-err rs-help" : "rs-help"} />
         <p className="field help" id="rs-help" style={{ marginTop: -4 }}>Use {LENGTH_COPY}. Common passwords are refused.</p>
         <ErrP id="rs-err" msg={err} />
-        <button type="submit" className="btn btn-primary" style={{ ...full, marginTop: 10 }} disabled={busy}>Reset password</button>
+        <button type="submit" className="btn btn-primary" style={{ ...full, marginTop: 10 }} disabled={busy}>{recovery ? "Set password" : "Reset password"}</button>
       </form>
-      <LostSecondStep />
+      {recovery ? null : <LostSecondStep />}
     </>
   );
 }

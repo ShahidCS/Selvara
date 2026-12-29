@@ -190,7 +190,7 @@ const ASKS: Record<string, string[]> = {
   "vendor.request.critical": BOTH, "vendor.gate": BOTH, "vendor.tier": BOTH, "vendor.waiver": BOTH, "vendor.portal.mfa-reset": BOTH, "trust.publish": BOTH, "trust.public-page": BOTH, "trust.section-controls": BOTH, "trust.nda": BOTH, "q.send": BOTH, "q.publish": BOTH,
   "risk.board-evidence": BOTH, "risk.acceptance.committee": BOTH, "risk.acceptance.second": BOTH, "risk.owner-acceptance": ["admin", "analyst"], "risk.import": ADMIN,
   "issue.close": ["admin", "owner", "analyst"], "report.distribution": ADMIN, "report.domain": ADMIN, "evidence.delete": ADMIN, "control.exception": BOTH, "control.restore": BOTH, "policy.emergency": BOTH, "policy.approve": BOTH,
-  "mfa-reset-member": BOTH, offboard: BOTH, "access-request": BOTH,
+  "mfa-reset-member": BOTH, "password-recovery-member": BOTH, offboard: BOTH, "access-request": BOTH,
 };
 const MOD: Record<string, string> = { "policy.approve": "policies", "risk.acceptance.committee": "risk" };
 const modOf = (k: string) => fourEyesMod(k) ?? FOUR_EYES_DECIDED_IN[k] ?? MOD[k];

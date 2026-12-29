@@ -106,6 +106,11 @@
       "trigger": "Reset approved",
       "recipients": "the company it was asked for and every company where the person has a privileged role (audit log and admins)",
       "channel": "in-app (audit log and notice)"
+    },
+    {
+      "trigger": "Password recovery approved",
+      "recipients": "the person (the link, by email), and the log and admins of the company it was asked for and of every company where the person has a privileged role",
+      "channel": "email, in-app"
     }
   ],
   "auditEvents": [
@@ -128,6 +133,11 @@
       "event": "approval.<kind>.expired (every platform request kind)",
       "when": "a platform request past its 24 hours, without anyone trying to decide it: any staff request (at most once a minute per server instance, 50 a sweep), before the requests are listed, and the daily job (production)",
       "fields": "actor System (no actor id, address system), title, request id"
+    },
+    {
+      "event": "approval.password-recovery-admin.requested / approved / rejected / withdrawn / expired, password.recovery.approved (platform and company logs), password.recovery.withdrawn (an unused link ended), auth.password.recovered (used; platform and company logs)",
+      "when": "password recovery flow",
+      "fields": "person, company, reason, ticket, identity checks, requester and approver; never the link or the free-text notes"
     }
   ],
   "edgeCases": [
@@ -818,6 +828,38 @@
           "file": "front-end/src/server/admin.ts",
           "find": "if (!c.a.platform) return err(403, \"Not permitted.\");",
           "what": "Admin Console routes (admin.ts): platform staff only, 403 for any company session"
+        }
+      ],
+      "extra": true
+    },
+    {
+      "action": "Request a password recovery",
+      "cells": {
+        "super": "C",
+        "support": "C",
+        "admin": "N",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N",
+        "billing": "N"
+      },
+      "notes": {
+        "super": "For an admin or owner, or a member of more than one company, who has no authenticator: elevated, checks and ticket, named approver. The requester may withdraw it, also after approval while its link is unused.",
+        "support": "Same, without elevation."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/admin8.ts",
+          "find": "const id = await d.plat.requestApproval(c.p.id, { kind: RECOVERY_ADMIN, title, subject: userId, ttlMs: 24 * HOUR, forbid: [userId],",
+          "what": "24 h request, subject forbidden from deciding"
+        },
+        {
+          "file": "front-end/src/server/passwordRecovery.ts",
+          "find": "export async function recoveryRefusal(",
+          "what": "who can be restored this way"
         }
       ],
       "extra": true

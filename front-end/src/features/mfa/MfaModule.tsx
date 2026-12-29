@@ -7,7 +7,8 @@ import { useLayer } from "@/hooks/useLayer";
 import { useElevation } from "@/lib/elevation";
 import { hasRole } from "@/lib/sod";
 import * as svc from "@/services/mfa";
-import { ResetRequestForm } from "./ResetRequestForm";
+import { RECOVERY_ADMIN } from "@/lib/passwordRecovery";
+import { AdminRecoveryForm, ResetRequestForm } from "./ResetRequestForm";
 import { PendingApprovals } from "./PendingApprovals";
 import { API_ON } from "@/lib/rbac";
 import { ApiMfa } from "./ApiMfa";
@@ -33,7 +34,7 @@ function DemoMfa() {
         <div style={{ display: "flex", flexDirection: "column", gap: 14, paddingRight: 2 }}>
           {needsElev ? <ElevateGateBanner /> : null}
           {!can ? <p className="field help" role="status" style={{ margin: 0 }}>Read-only: your role cannot raise or decide MFA resets.</p> : null}
-          <PendingApprovals kinds={[svc.KIND_ADMIN]} title="Pending approval" subjectLabel="Admin" />
+          <PendingApprovals kinds={[svc.KIND_ADMIN, RECOVERY_ADMIN]} title="Pending approval" subjectLabel="Admin" />
           <div className="card" data-tour="mfa-admins">
             <div className="c-head"><h2>Customer admins</h2><div className="r"><span className="tag">{TENANT_ADMINS.length} admins</span></div></div>
             <div className="c-body flush" style={{ padding: 0 }}>
@@ -44,7 +45,8 @@ function DemoMfa() {
                     <td>{cn(a.custId)}</td><td>{a.role}</td>
                     <td style={{ whiteSpace: "nowrap" }}>{a.mfa === "Enrolled" ? <StatusChip s="Enrolled" /> : a.mfa === "Reset pending" ? <Chip cls="warn" icon="clock">Reset pending</Chip> : <Chip cls="neutral" icon="dot">Not enrolled</Chip>}</td>
                     <td>{a.last}</td>
-                    <td className="r"><button className="btn btn-ghost sm" disabled={a.mfa === "Reset pending" || !can || (needsElev && !elev.active)} title={needsElev && !elev.active ? lock : undefined} aria-label={`Reset MFA for ${a.name}`} onClick={() => L.openModal("Reset MFA", (close) => <><p style={{ margin: "0 0 10px" }}><strong>{a.name}</strong>, customer admin at {cn(a.custId)}.</p><ResetRequestForm adminId={a.id} close={close} /></>)}><Icon name="refresh" />Reset MFA</button></td>
+                    <td className="r"><button className="btn btn-ghost sm" disabled={a.mfa === "Reset pending" || !can || (needsElev && !elev.active)} title={needsElev && !elev.active ? lock : undefined} aria-label={`Reset MFA for ${a.name}`} onClick={() => L.openModal("Reset MFA", (close) => <><p style={{ margin: "0 0 10px" }}><strong>{a.name}</strong>, customer admin at {cn(a.custId)}.</p><ResetRequestForm adminId={a.id} close={close} /></>)}><Icon name="refresh" />Reset MFA</button>
+                      {a.mfa === "Not enrolled" ? <button className="btn btn-ghost sm" disabled={!can || (needsElev && !elev.active)} title={needsElev && !elev.active ? lock : undefined} aria-label={`Recover the password of ${a.name}`} onClick={() => L.openModal("Request a password recovery", (close) => <AdminRecoveryForm adminId={a.id} close={close} />)}><Icon name="mail" />Recover password</button> : null}</td>
                   </tr>
                 ))}
               </Table>

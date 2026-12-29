@@ -40,7 +40,7 @@ function PeopleList() {
     { key: "device", header: "Device", value: (p) => p.device, render: (p) => p.device === "Not connected" ? <span style={{ color: "var(--muted)", fontSize: "var(--type-caption-size)" }}>Not connected</span> : <DeviceChip d={p.device} /> },
     { key: "mfa", header: "MFA", value: (p) => (p.mfa ? "Enrolled" : "Not enrolled"), render: (p) => (p.mfa ? <Chip cls="ok" icon="check">Enrolled</Chip> : <Chip cls="neutral" icon="dot">Not enrolled</Chip>) },
     { key: "act", header: "Actions", align: "end", locked: true, render: (p) => (canAct ? (
-      <button className="btn btn-ghost sm" data-tour="people-reset-mfa" disabled={!!resetWhy || !p.mfa || !!sodReason("self-service MFA reset is not allowed, ask another admin", p.name)} title={resetWhy || sodReason("self-service MFA reset is not allowed, ask another admin", p.name) || (p.mfa ? undefined : "Not enrolled in MFA, so there is nothing to reset.")} aria-label={`Reset MFA for ${p.name}`} onClick={() => resetMfa(p.id)}><Icon name="refresh" />Reset MFA</button>
+      <button className="btn btn-ghost sm" data-tour="people-reset-mfa" disabled={!!resetWhy || !p.mfa || !!sodReason("self-service MFA reset is not allowed, ask another admin", p.name)} title={resetWhy || sodReason("self-service MFA reset is not allowed, ask another admin", p.name) || (p.mfa ? undefined : "Not enrolled in MFA, so there is nothing to reset. If they forgot their password, open the person and choose Recover password.")} aria-label={`Reset MFA for ${p.name}`} onClick={() => resetMfa(p.id)}><Icon name="refresh" />Reset MFA</button>
     ) : null) },
   ];
   const noDevices = DATA.people.every((p) => p.device === "Not connected"); // production before a device integration: nothing to score
@@ -53,7 +53,7 @@ function PeopleList() {
         <KpiTile label="MFA enrolled" value={`${mfa}/${n}`} caption="Second factor set up" />
         <KpiTile label="Not compliant" value={noDevices ? "—" : n - comp} delta={noDevices ? undefined : n - comp ? { tone: "bad", text: "Needs action" } : { tone: "good", text: "None" }} caption={noDevices ? "Shown once devices are connected" : "At risk or non-compliant devices"} />
       </KpiStrip>
-      <PendingApprovals kinds={KINDS} title="Pending approvals (MFA reset, offboarding)" subjectLabel="Person" />
+      <PendingApprovals kinds={KINDS} title="Pending approvals (MFA reset, password recovery, offboarding)" subjectLabel="Person" />
       <OffboardingLeft canAct={canAct} />
       <div className="card" data-tour="people-table">
         <div className="c-head" style={{ padding: "0 8px", gap: 8, flexWrap: "wrap" }}>

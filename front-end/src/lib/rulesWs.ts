@@ -555,9 +555,9 @@ export const MFA_RESET_REASONS = ["Lost authenticator device", "New device enrol
 export const MFA_RESET_TTL_H = 24;
 export const OFFBOARD_TTL_H = 72;
 export const TICKET_REF = /^[A-Z]{2,6}-\d{1,6}$/;
-export function mfaResetFieldsBlock(f: { checks: boolean[]; reason: string; details: string; ticket: string }): string | null {
+export function mfaResetFieldsBlock(f: { checks: boolean[]; reason: string; details: string; ticket: string }, reasons: readonly string[] = MFA_RESET_REASONS): string | null {
   if (f.checks.length !== 3 || !f.checks.every(Boolean)) return "Confirm all three identity checks before submitting.";
-  if (!(MFA_RESET_REASONS as readonly string[]).includes(f.reason)) return "Choose a valid reason.";
+  if (!reasons.includes(f.reason)) return "Choose a valid reason.";
   if (f.details.trim().length < 10) return "Describe the reason in at least 10 characters.";
   if (!TICKET_REF.test(f.ticket.trim())) return "Enter a ticket reference like SEC-1234.";
   return null;
@@ -931,7 +931,7 @@ export const assistantDecideBlock = (role: string, what: string): string | null 
  *  opens that module and may decide it now (server/ws/insight.ts; the demonstration's lib/approvalsWaiting.ts reads the same list). */
 export const FOUR_EYES_DECIDED_IN: Readonly<Record<string, string>> = {
   "risk.board-evidence": "risk", "risk.import": "risk", "risk.acceptance.second": "risk", "risk.acceptance.committee": "risk", "risk.owner-acceptance": "risk", "issue.close": "issues", "report.distribution": "reports", "report.domain": "reports", "evidence.delete": "evidence", "control.exception": "controls", "control.restore": "controls",
-  "policy.emergency": "policies", "mfa-reset-member": "people", offboard: "people", "access-request": "access",
+  "policy.emergency": "policies", "mfa-reset-member": "people", "password-recovery-member": "people", offboard: "people", "access-request": "access",
 };
 /** What the people who may decide a company email domain are told when one is asked for. */
 export const reportDomainAsked = (by: string, domain: string): string => `${by} asked to verify ${domain} as a company email domain. It waits for a decision you may make.`;
@@ -942,7 +942,7 @@ export function fourEyesPath(kind: string, mod: string, subject: string | null |
   if ((kind === "control.exception" || kind === CONTROL_RESTORE || kind === "evidence.delete" || kind === "policy.emergency") && subject) return `/ws/${mod === "controls" ? "controls" : mod === "evidence" ? "evidence" : "policies"}/${subject}`;
   return `/ws/${mod}`;
 }
-export const SERVER_KINDS = ["control.exception", CONTROL_RESTORE, "evidence.delete", "policy.emergency", "policy.approve", "mfa-reset-member", "offboard", "access-request", "risk.board-evidence", "risk.import", "issue.close", "report.distribution",
+export const SERVER_KINDS = ["control.exception", CONTROL_RESTORE, "evidence.delete", "policy.emergency", "policy.approve", "mfa-reset-member", "password-recovery-member", "offboard", "access-request", "risk.board-evidence", "risk.import", "issue.close", "report.distribution",
   "vendor.request.critical", "vendor.gate", "vendor.tier", "vendor.waiver", "vendor.portal.mfa-reset", "vendor.settings.critical-approvers", "trust.publish", "trust.public-page", "trust.section-controls", "trust.nda", "q.send", /* BP-039 */ "q.publish",
   "ai.guardrail", "ai.archive", "ai.enable", "ai.mask", "assistant.agent.enable", "assistant.agent.autonomy", "assistant.agent.recertify", "assistant.mcp.grant", "api.key", "api.webhook", "integration.connect", /* WS3 */ "export.permission.widen", /* phase 3c-1 */ "export.stepup.relax", /* phase 3c-1c */ "export.secret.unblock", /* GAP-072 */ "ropa.version", "ropa.retire", /* the policy approval window */ "policy.window.lengthen", /* SSO phases S4 and S5 */ "scim.token", "scim.mapping"];
 /** GAP-028/GAP-045 (Low batch 4b): the owner path from My Work is for an owner whose role cannot open the module; anyone who can open it

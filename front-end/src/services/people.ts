@@ -21,7 +21,8 @@ import { reassignRequestsOf, requestsWith } from "./evidenceRequests";
 import { canSponsor, CONTRACTOR_EMAIL_TAKEN, contractorBlock, SPONSOR_MSG, type ContractorDetails } from "@/lib/contractors";
 import { wsPost } from "./ws";
 import { API_ON } from "@/lib/rbac";
-import { eligibleApprovers, KIND_MEMBER, validateResetFields } from "./mfa";
+import { eligibleApprovers, endRecoveryLinks, KIND_MEMBER, validateResetFields } from "./mfa";
+import { RECOVERY_HAS_APP, RECOVERY_MEMBER, RECOVERY_REASONS } from "@/lib/passwordRecovery";
 import type { OffboardLeft } from "@/lib/offboard";
 import type { ResetFields } from "./mfa";
 
@@ -47,7 +48,7 @@ export function initPerson(p: any) {
 }
 
 /** Pending four-eyes requests for People (shown by PendingApprovals). */
-export const KINDS = [KIND_MEMBER, "offboard"];
+export const KINDS = [KIND_MEMBER, RECOVERY_MEMBER, "offboard"];
 export const eligibleMemberApprovers = (subject: string) => eligibleApprovers(["admin", "owner"], subject);
 export const isPrivilegedPerson = (p: any): boolean => holdsPrivilegedAccess(p.name) || isPrivilegedRoleName(memberRole(p));
 const pendingFor = (kind: string, subject: string) => approvals.get().list.some((a) => a.status === "Pending" && a.kind === kind && isSamePerson(a.subject, subject));
@@ -73,6 +74,31 @@ export function requestMemberMfaReset(input: ResetFields & { personId: string })
       payload: { personId: p.id, reason: clean.reason, reasonText: clean.reasonText, approver: clean.approver, checks: { callback: true, sponsor: true, idCheck: true } },
     });
     wsLog("person.mfa.reset.requested", `${p.name}; reason: ${clean.reason}; ticket ${clean.ticket}; named approver ${clean.approver}; ${needs} approval(s) needed; identity checks confirmed; request ${ap.id}`, "Access");
+    return { name: p.name as string, id: ap.id };
+  });
+}
+/** Why a person cannot be restored with a password recovery now, or null (the server's rule, ws/people.ts passwordRecovery). */
+export function recoveryWhy(p: any): string | null {
+  return roleReason("request a password recovery", "admin") || (p.contractor ? "Contractors do not sign in to Selvara." : p.suspended ? "This member is suspended. Resume them first." : p.mfa ? RECOVERY_HAS_APP : null);
+}
+/** Asks to restore a member who forgot their password before adding an authenticator. The link goes out only on the final approval. */
+export function requestPasswordRecovery(input: ResetFields & { personId: string }) {
+  if (API_ON) return post<{ id: string; needs: number }>(`/people/${encodeURIComponent(input.personId)}/password-recovery`, { checks: [input.checks?.callback, input.checks?.sponsor, input.checks?.idCheck], reason: input.reason, reasonText: input.reasonText, ticket: input.ticket, approver: input.approver })
+    .then((r) => ({ name: String(findPerson(input.personId)?.name ?? ""), id: r.id }));
+  return Promise.resolve().then(() => {
+    settle();
+    assertRole("request a password recovery", "admin");
+    if (!canManagePeople(appStore.get().role)) throw new SodError("Not permitted.");
+    const p = findPerson(input.personId); if (!p) throw new SodError("Person not found.");
+    assertNotSelf("you cannot ask to restore your own sign-in", p.name);
+    const why = recoveryWhy(p); if (why) throw new SodError(why);
+    if (pendingFor(RECOVERY_MEMBER, p.name)) throw new SodError("A password recovery is already pending for this person.");
+    const eligible = eligibleMemberApprovers(p.name); const needs: 1 | 2 = isPrivilegedPerson(p) ? 2 : 1;
+    if (eligible.length < needs) throw new SodError(`This request needs ${needs} eligible approver(s) (not you, not ${p.name}); only ${eligible.length} available.`);
+    const clean = validateResetFields(input, eligible, RECOVERY_REASONS); endRecoveryLinks(RECOVERY_MEMBER, p.name);
+    const ap = requestApproval({ kind: RECOVERY_MEMBER, title: `Password recovery for ${p.name}`, subject: p.name, needs, approverRoles: ["admin", "owner"], forbid: [p.name], ttlHours: SOD.MFA_RESET_REQUEST_TTL_H, ticket: clean.ticket, domain: "ws",
+      payload: { personId: p.id, reason: clean.reason, reasonText: clean.reasonText, approver: clean.approver, checks: { callback: true, sponsor: true, idCheck: true } } });
+    wsLog("person.password.recovery.requested", `${p.name}; reason: ${clean.reason}; ticket ${clean.ticket}; named approver ${clean.approver}; ${needs} approval(s) needed; identity checks confirmed; request ${ap.id}`, "Access");
     return { name: p.name as string, id: ap.id };
   });
 }
@@ -155,7 +181,7 @@ export function offboardPreview(id: string): Promise<OffboardLeft> {
 function executeOffboard(p: any, transferTo: string, approvedBy: string): { name: string; revoked: number } {
   const revoked = revokeAllAccess(p, "offboarding");
   const moved = transferOwnership(p, transferTo);
-  DATA.people = DATA.people.filter((x) => x.id !== p.id);
+  DATA.people = DATA.people.filter((x) => x.id !== p.id); endRecoveryLinks(RECOVERY_MEMBER, p.name);
   wsLog("person.offboarded", `${p.name}, items → ${transferTo}; ${revoked} access grant(s) revoked; ${moved}${approvedBy ? "; approved by " + approvedBy : ""}`, "Access");
   bumpData();
   return { name: p.name as string, revoked };

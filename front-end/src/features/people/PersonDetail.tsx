@@ -7,7 +7,7 @@ import { contractorState } from "@/lib/contractors";
 import { ContractorDetailsForm, today } from "./ContractorFields";
 import { ContractorChips } from "./ContractorChips";
 import { OffboardForm } from "./OffboardForm";
-import { useResetMfa } from "./actions";
+import { useRecoverPassword, useResetMfa } from "./actions";
 
 /** A device shows its own state once: Compliant, At risk, or anything else as not compliant (tone, icon and word). */
 const DEVICE: Record<string, [string, string]> = { Compliant: ["ok", "check"], "At risk": ["warn", "alert"] };
@@ -21,23 +21,25 @@ const Row = ({ k, v, ok }: { k: string; v: string; ok: boolean }) => (
 /** A person as a page (`/ws/people/:id`): device posture and owned accounts. Reset MFA opens its request dialog; offboarding is a confirmation dialog. */
 export function PersonDetail({ id }: { id: string }) {
   useData();
-  const L = useLayer(); const resetMfa = useResetMfa();
+  const L = useLayer(); const resetMfa = useResetMfa(); const recover = useRecoverPassword();
   const role = useApp((s) => s.role); const canAct = svc.canManagePeople(role);
   const seesWhy = hasRole(role, "admin"); // why someone is suspended is for company admins; the server sends it to nobody else
   const back = { href: "/ws/people", label: "People" };
   const found = svc.findPerson(id);
   if (!found) return <Page title="Person not found" back={back}><Empty icon="people" title="No such person">This person is not in the workforce list. They may have been offboarded, or the link may be wrong.</Empty></Page>;
   const p = svc.initPerson(found); const pz = p.posture;
-  const noMfa = p.suspended ? "This member is suspended. Resume them first." : "Not enrolled in MFA, so there is nothing to reset.";
+  const noMfa = p.suspended ? "This member is suspended. Resume them first." : "Not enrolled in MFA, so there is nothing to reset. If they forgot their password, choose Recover password.";
   const canReset = p.mfa && !p.suspended;
   const k = p.contractor ? p.details ?? {} : null; const state = k ? contractorState(k, today()) : null; // BP-017
   const roleWhy = svc.whyCannotRequestMfaReset(); // GAP-039
   const self = sodReason("self-service MFA reset is not allowed, ask another admin", p.name); const selfOff = sodReason("you cannot offboard yourself", p.name);
+  const ownRecovery = sodReason("you cannot ask to restore your own sign-in", p.name);
   return (
     <Page title={p.name} back={back} acts={<>
       {p.mfa ? <Chip cls="ok" icon="check">MFA enrolled</Chip> : <Chip cls="neutral" icon="dot">No MFA</Chip>}<Chip cls="neutral" icon="user">{p.employment}</Chip>{p.suspended ? <StatusChip s="Suspended" /> : null}<ContractorChips p={p} />
       {canAct ? <>
         <button className="btn btn-ghost" disabled={!!roleWhy || !canReset || !!self} title={roleWhy || self || (canReset ? undefined : noMfa)} onClick={() => resetMfa(id)}><Icon name="refresh" />Reset MFA</button>
+        {!p.mfa && !p.contractor && !p.suspended ? <button className="btn btn-ghost" disabled={!!svc.recoveryWhy(p) || !!ownRecovery} title={svc.recoveryWhy(p) || ownRecovery || undefined} onClick={() => recover(id)}><Icon name="mail" />Recover password</button> : null}
         {k ? <button className="btn btn-ghost" onClick={() => L.openModal(`Details of ${p.name}`, (close) => <ContractorDetailsForm id={id} start={k} close={close} />)}><Icon name="edit" />{state?.detailsMissing ? "Complete details" : "Edit details"}</button> : null}
         <button className="btn btn-secondary" disabled={!!selfOff} title={selfOff || undefined} onClick={() => L.openModal("Offboard " + p.name, (close) => <OffboardForm id={id} close={close} />)}><Icon name="x" />Offboard</button>
       </> : null}

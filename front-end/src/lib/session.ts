@@ -6,6 +6,7 @@
    - Demo accounts: one shared synthetic account per persona, ONLY in mock mode, documented in README.md. Limited: labelled as demo everywhere, a
      one-hour session, the second step shows its own code on screen, and the shared password cannot be changed or reset.
    Passwords are compared as salted SHA-256 hashes here; the server uses a slow KDF (Argon2id). Rules: docs/security/SOD_MATRIX.md section 12. */
+import { NO_FACTOR_RESET } from "./passwordRecovery";
 import { clearSessionWidths } from "./columnWidths";
 import { clearPageCompany, setPageCompany } from "./pageCompany";
 import { nameBlock, normaliseName } from "./rules";
@@ -429,7 +430,7 @@ export async function completeReset(token: string, code: string, next: string): 
   const acc = accountOf(link.email); if (!acc || acc.status !== "Active") throw new Error("This link is not valid or has expired. Ask for a new one.");
   // a reset never skips the second factor: the authenticator code, or a recovery code
   const f = acct().mfa[link.email];
-  if (!f) throw new Error("This account has no second factor yet, so it cannot be reset. Ask a company admin.");
+  if (!f) throw new Error(NO_FACTOR_RESET);
   const c = String(code ?? "").trim();
   const ok = (await verifyAnyApp(f, c)) || (await redeemRecoveryCode(f, c)) >= 0; // a code from any app, or a recovery code
   if (!ok) {

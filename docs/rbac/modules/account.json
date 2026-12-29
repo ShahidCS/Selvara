@@ -929,8 +929,13 @@
         },
         {
           "file": "front-end/src/server/core.ts",
-          "find": "This account has no second factor yet, so it cannot be reset. Ask a company admin.",
+          "find": "if (!factor) return err(400, NO_FACTOR_RESET);",
           "what": "second factor required"
+        },
+        {
+          "file": "front-end/src/server/core.ts",
+          "find": "const recoveryDo: H = async (d, r) => {",
+          "what": "without an authenticator: only with the link of an approved password recovery"
         }
       ]
     },

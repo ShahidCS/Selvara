@@ -36,6 +36,8 @@ import { lookupChallenge, newDomainId, proves } from "./domains";
 import { billingAccountOf, ssoEntitled } from "./entitlement";
 import { findMatch, recordMatch } from "./aliasMatch";
 import { checkRegistration, verifyAssertion } from "@/lib/webauthn";
+import { openRecoveryLink, restoreRecoveryLink, takeRecoveryLink } from "./passwordRecovery";
+import { NO_FACTOR_RESET, RECOVERY_BAD } from "@/lib/passwordRecovery";
 import { randomId, same, seal, sha256Hex, unseal } from "./crypto";
 import { adminRoutes } from "./admin";
 import { notByPassword, ssoNotEnough, stepUpRoutes } from "./stepup";
@@ -715,7 +717,7 @@ const resetDo: H = async (d, r) => {
   const tries = ((await d.store.kvGet<number>("resetTries", rec.used)) || 0);
   if (tries >= RESET.CODE_TRIES) return err(400, "Too many wrong codes. Ask for a new link.");
   const code = s(r.body.code, 20).trim(); const factor = await d.auth.verifiedTotpFactor(rec.t);
-  if (!factor) return err(400, "This account has no second factor yet, so it cannot be reset. Ask a company admin.");
+  if (!factor) return err(400, NO_FACTOR_RESET);
   const second = (/^\d{6}$/.test(code) && (await d.auth.verifyTotp(rec.t, factor, code))) || (await redeemRecovery(d, rec.userId, code)) >= 0;
   if (!second) { await d.store.kvSet("resetTries", rec.used, tries + 1, RESET.TTL_MS * 4); return err(400, tries + 1 >= RESET.CODE_TRIES ? "Too many wrong codes. Ask for a new link." : "That code is not correct."); }
   const pw = checkPassword(s(r.body.password, 1024), { email: p.email, name: p.person }); if (!pw.ok) return err(400, pw.errors[0] || "Choose a stronger password.");
@@ -727,6 +729,30 @@ const resetDo: H = async (d, r) => {
   await d.store.kvDel("lock", p.email);
   await notify(d, p.id, `Your password was reset${ended ? ` and ${ended} session${ended === 1 ? " was" : "s were"} signed out` : ""}. If this was not you, contact your administrator now.`);
   await audit(d, r, actorOf(p, await accessAtSignIn(d, p.id)), "auth.password.reset", "Password set with an emailed reset link");
+  return ok();
+};
+
+/** An approved password recovery (passwordRecovery.ts; owner decision of 2026-12-29), for someone without an authenticator: whether its link still
+ *  opens, then the new password, once. It never signs anybody in: the next sign-in asks for the new password and sets up an authenticator. */
+const recoveryGate = async (d: Deps, r: Req): Promise<Res | null> => {
+  if (await blocked(d, r.ip, await trustedFor(d, r.ip, undefined))) return err(403, BLOCKED_MSG);
+  return (await d.store.hit("recover-verify", r.ip, 10 * MIN)) > 30 ? err(429, THROTTLED) : null;
+};
+const recoveryCheck: H = async (d, r) => (await recoveryGate(d, r)) ?? ok({ valid: !!(await openRecoveryLink(d, s(r.body.token, 100), r.ip)) });
+const recoveryDo: H = async (d, r) => {
+  const no = await recoveryGate(d, r); if (no) return no;
+  const refuse = (userId?: string): Res => { logSecurityEvent({ event: "auth.recovery.refused", route: "POST auth/account-recovery", ip: r.ip, status: 400, ...(userId ? { userId } : {}) }, d.now()); return err(400, RECOVERY_BAD); };
+  const x = await openRecoveryLink(d, s(r.body.token, 100), r.ip); const p = x && (await d.store.profileById(x.link.userId)); if (!x || !p) return refuse();
+  const next = s(r.body.password, 1024); const pw = checkPassword(next, { email: p.email, name: p.person }); if (!pw.ok) return err(400, pw.errors[0] || "Choose a stronger password.");
+  if (!(await takeRecoveryLink(d, x.hash))) return refuse(p.id); // used or ended at this moment
+  try { await d.auth.setPassword(p.id, next); }
+  catch (e) { await restoreRecoveryLink(d, x.hash, x.link); if (e instanceof PasswordRefused) return passwordRefusedAnswer(d, r, e, "POST auth/account-recovery", p.id); throw e; } // the link stays usable
+  await d.store.kvDel("resetReq", p.id); await d.store.kvDel("lock", p.email);
+  let ended = 0; for (const q of await d.store.sessionsOf(p.id)) if (!q.revokedAt) { ended++; await d.store.updateSession(q.idHash, { revokedAt: d.now(), revokedWhy: "Password recovery" }); }
+  await notify(d, p.id, `You chose a new password with an approved recovery link${ended ? `; ${ended} session${ended === 1 ? " was" : "s were"} signed out` : ""}. If this was not you, tell your company admin now.`);
+  const text = `${p.person} chose a new password with an approved recovery link; request ${x.link.requestId}; they add an authenticator at the next sign-in`;
+  await audit(d, r, { name: p.person, id: p.id, tenantId: x.link.tenantId }, "auth.password.recovered", text);
+  if (x.link.platform) await audit(d, r, { name: p.person, id: p.id, tenantId: null, platform: true }, "auth.password.recovered", text);
   return ok();
 };
 
@@ -1446,7 +1472,7 @@ export const ROUTES: Record<string, H> = {
   "POST auth/challenge": challenge, "POST auth/sign-in": signIn, "POST auth/sso/start": ssoStart, "POST auth/sso/callback": ssoCallback, "POST auth/sign-in/verify": verify, "POST auth/sign-in/passkey": passkeyStep,
   "POST auth/sign-in/method": signInMethod, "POST auth/magic-link/request": magicRequest, "POST auth/magic-link/verify": magicVerify, "POST auth/invitations/context": inviteContext, "GET auth/support-contact": supportContactGet,
   "GET system/ready": ready, /* BP-011: for an outside monitor; counted by the general rate limit */ "GET system/jobs": (d: Deps) => jobsReady(d), "GET auth/session": sessionInfo, "POST auth/sign-out": signOut, "POST auth/join-requests": join,
-  "POST auth/password/reset-request": resetRequest, "GET auth/password/reset/:token": resetCheck, "POST auth/password/reset": resetDo,
+  "POST auth/password/reset-request": resetRequest, "GET auth/password/reset/:token": resetCheck, "POST auth/password/reset": resetDo, "POST auth/account-recovery/check": recoveryCheck, "POST auth/account-recovery": recoveryDo,
   "GET me/security": security, "GET me/tours": getTours, "PUT me/tours": putTours, "GET me/time-zone": getZone, "PUT me/time-zone": putZone, "POST auth/company": switchCompany, "GET team/members": memberList, "POST me/reauth": reauth, "POST me/password": changePassword, "POST me/recovery-codes": newCodes,
   "POST me/sessions/revoke-others": revokeOthers, "POST me/authenticators": appAdd, "POST me/authenticators/verify": appVerify, "POST me/authenticators/:id/remove": appRemove, "POST me/passkeys/options": passkeyOptions, "POST me/passkeys": passkeyAdd, "DELETE me/passkeys/:id": passkeyDelete,
   "GET team/join-requests": joinList, "POST team/join-requests/:id/:decision": joinDecide, "POST team/settings": lockoutSet, "GET team/settings": lockoutGet,

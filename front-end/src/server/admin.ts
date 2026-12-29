@@ -253,12 +253,12 @@ export function adminRoutes(h: AdminHelpers): Record<string, H> {
     if (row?.payload.named && row.payload.named !== c.p.id) return err(403, `Only the named approver (${String(row.payload.namedName)}) can decide this request.`);
     // what the change checks in the directory and the platform is read before the decision's transaction (connGuard.ts)
     const checked = decision === "approve" && row ? await group8Check(d, row, c.p.id) : { id: "", block: null };
-    let after: (() => Promise<void>) | undefined; // set again if the decision is retried; run only once it has committed
+    let after: (() => Promise<string | void>) | undefined; let warning: string | void; // set again if the decision is retried; run only once it has committed
     const out = await d.plat.decideApproval(actor, id, decision === "approve", why, d.now(), log(d, r, c), async (q, a, by) => { after = await applyGroup8(d, q, a, by, { id: c.p.id, name: c.p.person, ip: r.ip }, checked); });
-    if (out.ok && after) await after().catch(() => undefined); // never fails the committed decision (sendMail logs its own failures)
+    if (out.ok && after) warning = await after().catch(() => undefined); // never fails the committed decision (sendMail logs its own failures)
     // gap G4: a tier or lock change during an engagement's covered period is flagged to its auditors
     if (out.ok && decision === "approve" && row?.kind === GOVERNANCE_KIND && typeof row.payload.companyId === "string") await flagGovernanceChange(d, row.payload.companyId, `Selvara changed the plan tier or locks: ${row.title}`).catch(() => undefined);
-    return outcome(out);
+    return out.ok && warning ? ok({ status: out.status, warning: `${warning}.` }) : outcome(out);
   });
 
   /* ---------- credential storage (gap G5; ADR-006 VC-31 and VC-32; migration 0045) ---------- */

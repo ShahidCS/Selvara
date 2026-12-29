@@ -92,6 +92,12 @@
       "by": "Company Admin (not for themselves)"
     },
     {
+      "from": "Active",
+      "to": "Password recovery pending",
+      "action": "Request a password recovery (no authenticator yet)",
+      "by": "Company Admin (not for themselves)"
+    },
+    {
       "from": "MFA reset pending",
       "to": "Active (MFA reset applied)",
       "action": "Approve (final vote)",
@@ -129,6 +135,7 @@
   ],
   "sod": [
     "MFA reset: requester is an admin, never for themselves; approver is a different admin or owner, never the subject; the named approver (or delegate) must decide; two approvers for a privileged member with the named one among them; a member of more than one company (a membership that can come back counts, a suspended one included) is reset by Selvara platform staff only (refused when asked and again when approved); one vote per person; reason; step-up on approval; database refuses a vote by the requester or subject.",
+    "Password recovery, for a member who forgot their password before adding an authenticator (owner decision 2026-12-29): asked for and decided as an MFA reset; approving sends a single-use link, valid 60 minutes, to the member's own address. The link ends when the request is withdrawn, a newer one is made or the membership ends. A member of more than one company is restored by Selvara platform staff.",
     "Offboarding: never yourself; privileged person needs a second admin or owner who is not the requester or the subject; never the last admin; an approval is refused when the person named to receive the work is no longer an active admin or owner.",
     "Delegation of the named approver slot is admin/owner only, 1-14 days, no chains or loops; a delegate cannot decide a request the delegator raised or is excluded from."
   ],
@@ -147,6 +154,16 @@
       "trigger": "MFA reset applied",
       "recipients": "the member",
       "channel": "in-app and email"
+    },
+    {
+      "trigger": "Password recovery requested",
+      "recipients": "the named approver",
+      "channel": "in-app"
+    },
+    {
+      "trigger": "Password recovery approved",
+      "recipients": "the member",
+      "channel": "in-app and email (the link goes only by email)"
     },
     {
       "trigger": "Delegation created",
@@ -179,6 +196,11 @@
       "event": "person.mfa.reset.requested, approval.mfa-reset-member.requested / approval.recorded / approved / rejected / withdrawn / on_behalf, person.mfa.reset (applied), person.mfa.reset.refused (Selvara support makes it), person.mfa.reset.expired",
       "when": "MFA reset flow",
       "fields": "actor, time, person, ticket, named approver, approvers, reason, request id"
+    },
+    {
+      "event": "person.password.recovery.requested, approval.password-recovery-member.requested / approval.recorded / approved / rejected / withdrawn / on_behalf, person.password.recovery (approved, the link is sent), person.password.recovery.refused / withdrawn / expired, auth.password.recovered (used)",
+      "when": "password recovery flow",
+      "fields": "actor, time, person, ticket, named approver, approvers, reason, request id; never the link or the free-text notes"
     },
     {
       "event": "person.offboard.requested, person.offboarded, member.removed, access.revoked, access.request.denied, delegation.revoked",
@@ -829,6 +851,42 @@
           "file": "front-end/src/server/mfaReset.ts",
           "find": "export const supportResets = (d: Deps, userId: string): Promise<boolean> =>",
           "what": "a member of more than one company: platform staff only"
+        }
+      ],
+      "extra": true
+    },
+    {
+      "action": "Request a password recovery",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N",
+        "billing": "N"
+      },
+      "notes": {
+        "admin": "Not for themselves; the member has no authenticator; the checks, reason, notes, ticket and named approver of an MFA reset; 24 h; two approvers for a privileged member. Refused for a member of more than one company, for someone who signs in with single sign-on, and while email is not set up. The requester may withdraw it, also after approval while its link is unused."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/people.ts",
+          "find": "refuse(roleBlock(me.role, \"request a password recovery\", \"admin\"));",
+          "what": "admin only"
+        },
+        {
+          "file": "front-end/src/server/ws/people.ts",
+          "find": "if (pid === me.id) refuse(\"Segregation of duties: you cannot ask to restore your own sign-in.\");",
+          "what": "not self"
+        },
+        {
+          "file": "front-end/src/server/passwordRecovery.ts",
+          "find": "export async function recoveryRefusal(",
+          "what": "who can be restored this way; asked again at approval and when the link is used"
         }
       ],
       "extra": true

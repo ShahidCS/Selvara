@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { INVITE } from "@/features/auth/authCopy";
-import { body, PW, world } from "./identityHarness";
+import { PW, world } from "./identityHarness";
 
 /* An invitation accepted by someone who already has an account (SOD_MATRIX section 21; CONTROLS AUTH-31): the answer on the page is the same for
    everybody; what happened is told to the person, by email or in Selvara. Synthetic people and companies only. */

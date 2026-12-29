@@ -2,7 +2,8 @@
    member MFA reset (named approver; two approvers for a privileged person), the offboarding of a privileged person, and the second approval
    of privileged access. Rules of the demonstration's approval flow: no self-approval, not the subject, one vote per person, a reason of at
    least 10 characters, the named approver (or their live delegate) must decide, and with two approvers the named one must be among them. The
-   change happens only on the final approval; an MFA reset then really resets (people.ts). */
+   change happens only on the final approval; an MFA reset then really resets (people.ts), and a password recovery sends the person their link
+   (passwordRecovery.ts), which the requester may still withdraw while it is unused. */
 import { approvalBlock, reasonBlock } from "@/lib/rules";
 import { ACCESS_KINDS, grantFor, sweepAccess, type AccessRequest } from "./access";
 import { approvalsView, invalid, membersOf, missing, modAllowed, namesOf, ok, refuse, str, txt, wsRoute, type WsHelpers, baseOf } from "./common";
@@ -10,18 +11,19 @@ import { approvalStepUp } from "./decisionGate";
 import { actsAs } from "./delegation";
 import { approvalRecord } from "./structured";
 import { breakGlassWarning } from "../sso/breakGlass";
-import { PEOPLE_KINDS, applyMfaReset, dropFiles, endSessions, mailMfaReset, offboardIn, sweepPeople } from "./people";
+import { PEOPLE_KINDS, VERB, applyMfaReset, dropFiles, endSessions, mailMfaReset, offboardIn, sweepPeople, withLinks } from "./people";
 import { resetKeepsPasskeys, SUPPORT_RESETS, supportResets } from "../mfaReset";
+import { endRecoveryLink, recoveryMailBlock, recoveryRefusal, sendRecoveryLink } from "../passwordRecovery";
+import { RECOVERY_MEMBER, RECOVERY_NOT_SENT } from "@/lib/passwordRecovery";
 import { WsConflict, type Actor } from "./store";
 
 const KINDS = [...PEOPLE_KINDS, ...ACCESS_KINDS];
 const recipientGone = (name: string) => `${name} was to receive the work and is no longer an active admin or owner. Reject this request and ask again with another person.`;
-const VERB: Record<string, string> = { "mfa-reset-member": "person.mfa.reset", offboard: "person.offboard" };
 
 export function flowRoutes(h: WsHelpers) {
   const list = wsRoute(h, "people", async (d, _r, c) => {
     const names = namesOf(await membersOf(d, c.actor)); // read before the unit of work (connGuard.ts)
-    return ok(await d.ws.tx(c.actor, d.now(), async (t) => { await sweepPeople(t); return approvalsView(t, PEOPLE_KINDS, names); }));
+    return ok(await withLinks(d, await d.ws.tx(c.actor, d.now(), async (t) => { await sweepPeople(t); return approvalsView(t, PEOPLE_KINDS, names); })));
   });
   const decide = wsRoute(h, null, async (d, r, c) => {
     const me: Actor = c.actor; const id = str(r.path[2], 60); const decision = r.path[3];
@@ -29,8 +31,9 @@ export function flowRoutes(h: WsHelpers) {
     let after: (() => Promise<void>) | null = null; const answer: { status: string; warning?: string } = { status: "Approved" };
     // GAP-076: whether an approved MFA reset keeps the person's passkeys (a platform super admin's) is a directory read, made before the unit
     // of work (connGuard.ts): the request is read first in a short read-only one (its payload never changes)
-    const pre = decision === "approve" ? await d.ws.tx(me, d.now(), (t) => t.approval(id, ["mfa-reset-member"])) : null;
-    const keep = pre ? { personId: String(pre.payload.personId), passkeys: await resetKeepsPasskeys(d, String(pre.payload.personId)), support: await supportResets(d, String(pre.payload.personId)) } : null;
+    const pre = decision === "approve" ? await d.ws.tx(me, d.now(), (t) => t.approval(id, ["mfa-reset-member", RECOVERY_MEMBER])) : null;
+    const keep = pre ? { personId: String(pre.payload.personId), passkeys: await resetKeepsPasskeys(d, String(pre.payload.personId)), support: await supportResets(d, String(pre.payload.personId)),
+      recovery: pre.kind === RECOVERY_MEMBER ? recoveryMailBlock(d) ?? (await recoveryRefusal(d, String(pre.payload.personId), me.tenantId, false, r.ip)) : null } : null;
     const res = await d.ws.tx(me, d.now(), async (t) => {
       await sweepPeople(t); await sweepAccess(t);
       const a = (await t.approval(id, KINDS)) ?? missing("Request");
@@ -46,7 +49,9 @@ export function flowRoutes(h: WsHelpers) {
       };
       if (decision === "withdraw") {
         if (a.requestedBy !== me.id) refuse("Only the requester can withdraw a request.");
-        if (a.status !== "Pending") invalid(`Request is ${a.status.toLowerCase()}.`);
+        // an approved password recovery may still be withdrawn while its link is unused: the link ends first, then the request
+        const unused = a.kind === RECOVERY_MEMBER && a.status === "Approved" && (await endRecoveryLink(d, String(a.payload.personId), { requestId: a.id }));
+        if (a.status !== "Pending" && !unused) invalid(`Request is ${a.status.toLowerCase()}.`);
         await t.setApproval(a.id, "Withdrawn"); await t.audit(`approval.${a.kind}.withdrawn`, `${a.title} (${a.id})`, "Approval"); await closed("withdrawn");
         return ok({ status: "Withdrawn" });
       }
@@ -70,6 +75,10 @@ export function flowRoutes(h: WsHelpers) {
       if (decision === "approve" && a.kind === "mfa-reset-member" && (keep?.personId !== String(a.payload.personId) || keep.support)) {
         await t.audit("person.mfa.reset.refused", `${a.payload.person}: Selvara support makes this reset; request ${a.id}`, "Access", false, behalf);
         return { status: 409, body: { error: `${SUPPORT_RESETS} Reject this request.` } };
+      }
+      if (decision === "approve" && a.kind === RECOVERY_MEMBER && (keep?.personId !== String(a.payload.personId) || keep.recovery)) {
+        await t.audit("person.password.recovery.refused", `${a.payload.person}: ${keep?.recovery ?? "not checked"}; request ${a.id}`, "Access", false, behalf);
+        return { status: 409, body: { error: `${keep?.recovery ?? "This request cannot be approved now."} Reject this request.` } };
       }
       if (decision === "approve") await approvalStepUp(d, r, c, a); // BP-029: once every rule passed
       if (as.onBehalfOf) {
@@ -98,6 +107,11 @@ export function flowRoutes(h: WsHelpers) {
         await applyMfaReset(d, personId, keep?.personId === personId && keep.passkeys, company);
         after = () => mailMfaReset(d, me.tenantId, personId, company).catch(() => undefined); // never fails the committed decision (sendMail logs its own failures)
         await t.audit("person.mfa.reset", `${a.payload.person}; approved by ${by}${as.onBehalfOf ? ` (${me.name} on behalf of ${as.onBehalfOf}, by delegation)` : ""}; reason: ${a.payload.reason}; ticket ${a.payload.ticket}; effects applied: sessions revoked, factors removed, user notified, re-enrolment forced, recovery codes invalidated`, "Access", false, behalf);
+      } else if (a.kind === RECOVERY_MEMBER) {
+        // the link goes once the decision has committed (the email's log entry is written on another connection: connGuard.ts); it is never shown here
+        const link = { userId: String(a.payload.personId), tenantId: me.tenantId, requestId: a.id, platform: false }; const from = `the company admins of ${c.a.company?.name ?? "your company"}`;
+        after = async () => { if (!(await sendRecoveryLink(d, link, from).catch(() => false))) answer.warning = `${RECOVERY_NOT_SENT}.`; };
+        await t.audit("person.password.recovery", `${a.payload.person}; approved by ${by}${as.onBehalfOf ? ` (${me.name} on behalf of ${as.onBehalfOf}, by delegation)` : ""}; reason: ${a.payload.reason}; ticket ${a.payload.ticket}; a single-use link goes to the person's own email address`, "Access", false, behalf);
       } else if (a.kind === "offboard") {
         const p = { id: String(a.payload.personId), name: String(a.payload.person), member: a.payload.member !== false };
         const to = { id: String(a.payload.transferToId), name: String(a.payload.transferTo) };

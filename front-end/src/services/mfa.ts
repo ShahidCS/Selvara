@@ -12,6 +12,8 @@ import { adminLog } from "@/lib/adminAudit";
 import { settle, registerKind, TICKET_RE } from "@/lib/approvalFlow";
 import { approvals, requestApproval } from "@/lib/approvals";
 import type { Approval } from "@/lib/approvals";
+import { RECOVERY, RECOVERY_ADMIN, RECOVERY_HAS_APP, RECOVERY_MEMBER, RECOVERY_REASONS } from "@/lib/passwordRecovery";
+import { wsLog } from "@/lib/audit";
 import { assertElevated } from "@/lib/elevation";
 import { nowStamp } from "@/lib/format";
 import { modAllowed, ROLES } from "@/lib/rbac";
@@ -46,9 +48,9 @@ export interface ResetFields {
 }
 export interface ResetClean { reason: string; reasonText: string; ticket: string; approver: string }
 /** Shared by admin-level and member-level requests. Throws SodError with the first problem. */
-export function validateResetFields(i: ResetFields, eligible: string[]): ResetClean {
+export function validateResetFields(i: ResetFields, eligible: string[], reasons: readonly string[] = MFA_REASONS): ResetClean {
   if (!i || !i.checks || i.checks.callback !== true || i.checks.sponsor !== true || i.checks.idCheck !== true) throw new SodError("Confirm all three identity checks before submitting.");
-  if (!MFA_REASONS.includes(i.reason)) throw new SodError("Choose a valid reason.");
+  if (!reasons.includes(i.reason)) throw new SodError("Choose a valid reason.");
   const reasonText = clampText(i.reasonText, 300);
   if (reasonText.length < 10) throw new SodError("Describe the reason in at least 10 characters.");
   const ticket = clampText(i.ticket, 20);
@@ -151,5 +153,50 @@ export function requestReset(input: ResetFields & { adminId: string }): Promise<
     adminLog("mfa.reset.requested", `${a.name}, ${cn}`, { tenant: a.custId, before, after: `MFA Reset pending; reason: ${clean.reason}; ticket ${clean.ticket}; named approver ${clean.approver}; identity checks: call-back, sponsor, ID/video confirmed; expires ${SOD.MFA_RESET_REQUEST_TTL_H} h`, categories: ["Authentication", "Identity"] });
     bumpData();
     return { subject: a.name as string, custName: cn };
+  });
+}
+
+/* ---------- password recovery (lib/passwordRecovery.ts; server: ws/people.ts, admin8.ts) ----------
+   For someone who forgot their password before adding an authenticator. The demonstration sends no email: the approval records that a link would
+   go to the person's own address, and until when. */
+/** Until when the link of an approved recovery can still be used, or null: until then its requester may withdraw it. */
+export function linkUntil(a: Approval): number | null {
+  const at = (a as Approval & { linkUntil?: number }).linkUntil ?? a.payload.linkUntil; return a.status === "Approved" && typeof at === "number" && at > Date.now() ? at : null;
+}
+const isRecovery = (a: Approval) => a.kind === RECOVERY_MEMBER || a.kind === RECOVERY_ADMIN;
+/** Demonstration: a newer request, or leaving the company, ends the person's unused link. */
+export const endRecoveryLinks = (kind: string, subject: string) => { for (const a of approvals.get().list) if (a.kind === kind && isSamePerson(a.subject, subject)) delete a.payload.linkUntil; };
+export const linkSent = (a: Approval) => { a.payload.linkUntil = Date.now() + RECOVERY.LINK_MS; };
+const recoveryLog = (a: Approval, what: string, detail: string) => (a.kind === RECOVERY_MEMBER ? wsLog(`person.password.recovery${what === "approved" ? "" : `.${what}`}`, `${a.subject}; ${detail}`, "Access")
+  : adminLog(`password.recovery.${what}`, `${a.subject}, ${custName(String(a.payload.custId))}`, { tenant: String(a.payload.custId), after: detail, categories: ["Authentication", "Identity"] }));
+/** Demonstration: the requester withdraws an approved recovery while its link is unused. */
+export function withdrawRecoveryLink(id: string): void {
+  const a = approvals.get().list.find((x) => x.id === id); if (!a || !isRecovery(a) || !linkUntil(a)) throw new SodError("There is no unused link to withdraw.");
+  if (!isSamePerson(a.requestedBy, getActor().name)) throw new SodError("Only the requester can withdraw a request.");
+  delete a.payload.linkUntil; a.status = "Withdrawn"; approvals.set((s) => ({ list: [...s.list] })); recoveryLog(a, "withdrawn", `the unused link was ended; ticket ${a.ticket}`); bumpData();
+}
+for (const kind of [RECOVERY_MEMBER, RECOVERY_ADMIN]) registerKind(kind, {
+  withdrawUnelevated: true,
+  describe: (a) => `${a.payload.reason} · ticket ${a.ticket}`,
+  apply: (a) => { linkSent(a); recoveryLog(a, "approved", `approved by ${a.approvals.map((x) => x.by).join(", ")}; reason: ${a.payload.reason}; ticket ${a.ticket}; a single-use link goes to the person's own email address`); },
+  closed: (a) => recoveryLog(a, a.status.toLowerCase(), `ticket ${a.ticket}${a.decidedReason ? "; reason: " + a.decidedReason : ""}`),
+});
+/** Platform staff ask to restore a company's admin (the server also takes members of more than one company). Throws SodError. */
+export function requestAdminRecovery(input: ResetFields & { adminId: string }): Promise<MfaResult> {
+  return Promise.resolve().then(() => {
+    syncMfa();
+    assertRole("request a password recovery", "support", "super");
+    if (hasRole(getActor().roleId, "super")) assertElevated();
+    if (!canMfa(appStore.get().role)) throw new SodError("Not permitted.");
+    const a = TENANT_ADMINS.find((x) => x.id === input.adminId); if (!a) throw new SodError("Admin not found.");
+    assertNotSelf("you cannot ask to restore your own sign-in", a.name);
+    if (a.mfa !== "Not enrolled") throw new SodError(RECOVERY_HAS_APP);
+    const clean = validateResetFields(input, eligibleAdminApprovers(a.name), RECOVERY_REASONS);
+    if (approvals.get().list.some((x) => x.kind === RECOVERY_ADMIN && x.status === "Pending" && isSamePerson(x.subject, a.name))) throw new SodError("A password recovery is already pending for this person.");
+    endRecoveryLinks(RECOVERY_ADMIN, a.name); const cn = custName(a.custId);
+    requestApproval({ kind: RECOVERY_ADMIN, title: `Password recovery for ${a.name} (${cn})`, subject: a.name, needs: 1, approverRoles: ["super"], forbid: [a.name], ttlHours: SOD.MFA_RESET_REQUEST_TTL_H, ticket: clean.ticket, domain: "admin",
+      payload: { adminId: a.id, custId: a.custId, reason: clean.reason, reasonText: clean.reasonText, approver: clean.approver, checks: { callback: true, sponsor: true, idCheck: true } } });
+    adminLog("password.recovery.requested", `${a.name}, ${cn}`, { tenant: a.custId, after: `reason: ${clean.reason}; ticket ${clean.ticket}; named approver ${clean.approver}; identity checks: call-back, sponsor, ID/video confirmed; expires ${SOD.MFA_RESET_REQUEST_TTL_H} h`, categories: ["Authentication", "Identity"] });
+    bumpData(); return { subject: a.name as string, custName: cn };
   });
 }

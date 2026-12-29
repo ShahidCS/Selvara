@@ -171,7 +171,7 @@ const LOADERS: Record<string, (b: any, loaded?: Readonly<Record<string, boolean>
 const PATHS: Record<string, string> = { work: "actionable" };
 /** The requests each module's answer lists, by their kind. */
 const APPROVAL_KINDS: Record<string, readonly string[]> = {
-  controls: ["control.exception", "control.restore"], policies: ["policy.emergency", "policy.approve"], people: ["mfa-reset-member", "offboard"], access: ["access-request"], evidence: ["evidence.delete"],
+  controls: ["control.exception", "control.restore"], policies: ["policy.emergency", "policy.approve"], people: ["mfa-reset-member", "password-recovery-member", "offboard"], access: ["access-request"], evidence: ["evidence.delete"],
   risk: ["risk.board-evidence", "risk.import"], issues: ["issue.close"], reports: ["report.distribution", "report.domain"],
   vendors: ["vendor.request.critical", "vendor.gate", "vendor.tier", "vendor.waiver", "vendor.portal.mfa-reset"], questionnaires: ["q.send", "q.publish"],
   trust: ["trust.publish", "trust.public-page", "trust.section-controls", "trust.nda"], auditlog: ROPA_KINDS, ai: ["ai.guardrail", "ai.archive"],

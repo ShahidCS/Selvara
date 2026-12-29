@@ -67,22 +67,25 @@ stateDiagram-v2
     state "Details missing / Ended, still active" as s3
     state "Suspended" as s4
     state "MFA reset pending" as s5
-    state "Active (MFA reset applied)" as s6
-    state "Offboarding pending" as s7
-    state "any pending" as s8
+    state "Password recovery pending" as s6
+    state "Active (MFA reset applied)" as s7
+    state "Offboarding pending" as s8
+    state "any pending" as s9
     [*] --> s0 : Add contractor (Company Admin or Owner)
     s0 --> s5 : Request member MFA reset (Company Admin (not for themselves))
-    s5 --> s6 : Approve (final vote) (named approver (or delegate) and, for a privileged member,…)
+    s0 --> s6 : Request a password recovery (no authenticator yet) (Company Admin (not for themselves))
+    s5 --> s7 : Approve (final vote) (named approver (or delegate) and, for a privileged member,…)
     s0 --> s2 : Offboard (non-privileged) (Company Admin or Owner (not themselves))
-    s0 --> s7 : Offboard (privileged) (Company Admin or Owner)
-    s7 --> s2 : Approve (a different Company Admin or Owner (not the subject))
-    s8 --> s0 : Reject, withdraw or expiry (approver, requester, system)
+    s0 --> s8 : Offboard (privileged) (Company Admin or Owner)
+    s8 --> s2 : Approve (a different Company Admin or Owner (not the subject))
+    s9 --> s0 : Reject, withdraw or expiry (approver, requester, system)
 ```
 
 | From | To | Action | Who can do it |
 |---|---|---|---|
 | (none) | Active | Add contractor | Company Admin or Owner |
 | Active | MFA reset pending | Request member MFA reset | Company Admin (not for themselves) |
+| Active | Password recovery pending | Request a password recovery (no authenticator yet) | Company Admin (not for themselves) |
 | MFA reset pending | Active (MFA reset applied) | Approve (final vote) | named approver (or delegate) and, for a privileged member, a second admin or owner |
 | Active | Offboarded | Offboard (non-privileged) | Company Admin or Owner (not themselves) |
 | Active | Offboarding pending | Offboard (privileged) | Company Admin or Owner |
@@ -121,6 +124,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | Bulk import | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Bulk edit | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Request member MFA reset * | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Not for themselves; member must have MFA; three identity checks, reason from the list, details, ticket such as SEC-1234, named approver among other admins/owners; 24 h; two approvers for a privileged member. Refused for a member of more than one company (a membership that can come back counts): Selvara platform staff reset them. |
+| Request a password recovery * | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Not for themselves; the member has no authenticator; the checks, reason, notes, ticket and named approver of an MFA reset; 24 h; two approvers for a privileged member. Refused for a member of more than one company, for someone who signs in with single sign-on, and while email is not set up. The requester may withdraw it, also after approval while its link is unused. |
 | Offboard * | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Immediate for a non-privileged person; a privileged person (admin/owner role or Admin-level grant) needs a second admin or owner within 72 h. The leaver's pending access requests are denied and any second approval still waiting on them is closed, so it cannot grant access later. What they own or were asked to do moves to the chosen admin or owner in the same unit of work, counted in person.offboarded (GAP-037, BP-019). A suspended member can be offboarded. · Control, Policy & Risk Owner: As Company Admin. |
 | Withdraw own MFA reset or offboarding request * | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Only the requester, while pending. · Control, Policy & Risk Owner: Only the requester (offboarding requests), while pending. |
 | See what a person holds before offboarding * | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Counts per kind, shown in the Offboard dialog (BP-019). · Control, Policy & Risk Owner: As Company Admin. |
@@ -129,6 +133,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 ## 6. Approval and segregation of duties
 
 - MFA reset: requester is an admin, never for themselves; approver is a different admin or owner, never the subject; the named approver (or delegate) must decide; two approvers for a privileged member with the named one among them; a member of more than one company (a membership that can come back counts, a suspended one included) is reset by Selvara platform staff only (refused when asked and again when approved); one vote per person; reason; step-up on approval; database refuses a vote by the requester or subject.
+- Password recovery, for a member who forgot their password before adding an authenticator (owner decision 2026-12-29): asked for and decided as an MFA reset; approving sends a single-use link, valid 60 minutes, to the member's own address. The link ends when the request is withdrawn, a newer one is made or the membership ends. A member of more than one company is restored by Selvara platform staff.
 - Offboarding: never yourself; privileged person needs a second admin or owner who is not the requester or the subject; never the last admin; an approval is refused when the person named to receive the work is no longer an active admin or owner.
 - Delegation of the named approver slot is admin/owner only, 1-14 days, no chains or loops; a delegate cannot decide a request the delegator raised or is excluded from.
 
@@ -144,6 +149,8 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 |---|---|---|
 | MFA reset requested | the named approver | in-app |
 | MFA reset applied | the member | in-app and email |
+| Password recovery requested | the named approver | in-app |
+| Password recovery approved | the member | in-app and email (the link goes only by email) |
 | Delegation created | the delegate | in-app |
 | Offboarding requested or decided | none (the request appears in the module's approvals list) | none |
 | A contractor's end date is 14 days away, or today (daily job 25) | the sponsor; the company admins, with the reason, while the sponsor is not an active member | in-app |
@@ -157,6 +164,7 @@ Every entry is written to the company's (or, in the Admin Console, the platform'
 |---|---|---|
 | contractor.added | contractor added | actor, time, name, IP &lt;IP&gt; |
 | person.mfa.reset.requested, approval.mfa-reset-member.requested / approval.recorded / approved / rejected / withdrawn / on_behalf, person.mfa.reset (applied), person.mfa.reset.refused (Selvara support makes it), person.mfa.reset.expired | MFA reset flow | actor, time, person, ticket, named approver, approvers, reason, request id |
+| person.password.recovery.requested, approval.password-recovery-member.requested / approval.recorded / approved / rejected / withdrawn / on_behalf, person.password.recovery (approved, the link is sent), person.password.recovery.refused / withdrawn / expired, auth.password.recovered (used) | password recovery flow | actor, time, person, ticket, named approver, approvers, reason, request id; never the link or the free-text notes |
 | person.offboard.requested, person.offboarded, member.removed, access.revoked, access.request.denied, delegation.revoked | offboarding | actor, time, person, transfer-to, counts of grants, requests, controls, policies, risks, risk treatment actions, issues and AI systems |
 | contractor.updated, contractor.end.reminder, contractor.end.passed | details completed or changed; end-date notices (BP-017) | actor (System for the notices), time, name, the details or the end date and sponsor, IP &lt;IP&gt; |
 

@@ -11,6 +11,7 @@ import { READ_ONLY_TEXT } from "@/components/kit/admin/ElevateGate";
 import { API_ON } from "@/lib/rbac";
 import { SERVER_KINDS } from "@/lib/rulesWs";
 import { demoDecision } from "@/services/identity";
+import { linkUntil, withdrawRecoveryLink } from "@/services/mfa";
 import { wsPost } from "@/services/ws";
 import { useApp, useData } from "@/lib/store";
 
@@ -38,7 +39,7 @@ export function PendingApprovals({ kinds, title = "Pending approval", subjectLab
   useEffect(() => { settle(); const iv = setInterval(settle, 30_000); return () => clearInterval(iv); }, []);
   const all = approvals.get().list.filter((a) => kinds.includes(a.kind));
   const pending = all.filter((a) => a.status === "Pending");
-  const recent = all.filter((a) => a.status !== "Pending").slice(0, 5);
+  const recent = all.filter((a) => a.status !== "Pending").filter((a, i) => i < 5 || linkUntil(a)); // an unused recovery link stays listed: it can be withdrawn
   const decide = (a: Approval, ok: boolean) => L.openModal(ok ? "Approve request" : "Reject request", (close) => (
     <DecisionForm record={a.title} facts={RESET_REVIEW_KINDS.includes(a.kind) ? <ResetFacts r={resetReview(a.payload, a.ticket)} /> : null} title={ok ? "Your approval is recorded in the audit log with this reason." : "The request ends as rejected."} verb={ok ? "Approve" : "Reject"} close={close}
       onSubmit={async (reason) => {
@@ -53,7 +54,7 @@ export function PendingApprovals({ kinds, title = "Pending approval", subjectLab
       }} />
   ));
   const withdrawIt = async (a: Approval) => {
-    try { if (API_ON && SERVER_KINDS.includes(a.kind)) await wsPost(`/ws/approvals/${encodeURIComponent(a.id)}/withdraw`); else withdrawApproval(a.id); L.toast("Request withdrawn"); }
+    try { if (API_ON && SERVER_KINDS.includes(a.kind)) await wsPost(`/ws/approvals/${encodeURIComponent(a.id)}/withdraw`); else if (linkUntil(a)) withdrawRecoveryLink(a.id); else withdrawApproval(a.id); L.toast("Request withdrawn"); }
     catch (e) { L.toast(sodMessage(e, "Could not withdraw the request"), false); }
   };
   if (!pending.length && !recent.length) return null;
@@ -65,7 +66,7 @@ export function PendingApprovals({ kinds, title = "Pending approval", subjectLab
         <Table cols={[{ t: "Request" }, { t: subjectLabel }, { t: "Details" }, { t: "Requested by" }, { t: "Requested on" }, { t: "Approvals" }, ...(anyNamed ? [{ t: "Named approver" }] : []), { t: "Status" }, { t: "" }]}>
           {pending.concat(recent).map((a) => {
             const mine = myRequest(a); const live = a.status === "Pending";
-            const why = live ? whyCannotDecide(a) : null; const adminLocked = withdrawNeedsElevation(a) && !elev.active;
+            const link = linkUntil(a); const why = live ? whyCannotDecide(a) : null; const adminLocked = withdrawNeedsElevation(a) && !elev.active;
             const named = a.payload.approver ? String(a.payload.approver) : "";
             return (
               <tr key={a.id}>
@@ -75,9 +76,9 @@ export function PendingApprovals({ kinds, title = "Pending approval", subjectLab
                 <td className="num" style={{ fontSize: "var(--type-caption-size)", whiteSpace: "nowrap" }}>{new Date(a.createdAt).toISOString().slice(0, 16).replace("T", " ")} UTC</td>
                 <td style={{ fontSize: "var(--type-caption-size)" }}>{a.approvals.length}/{a.needs}</td>
                 {anyNamed ? <td style={{ fontSize: "var(--type-caption-size)" }}>{named || "—"}</td> : null}
-                <td>{live ? <Chip cls="warn" icon="clock">Pending, expires in {hoursLeft(a)} h</Chip> : <Chip cls={a.status === "Approved" ? "ok" : "neutral"} icon={a.status === "Approved" ? "check" : "x"}>{a.status}</Chip>}</td>
+                <td>{live ? <Chip cls="warn" icon="clock">Pending, expires in {hoursLeft(a)} h</Chip> : <Chip cls={a.status === "Approved" ? "ok" : "neutral"} icon={a.status === "Approved" ? "check" : "x"}>{a.status}{link ? `, link unused until ${new Date(link).toISOString().slice(11, 16)} UTC` : ""}</Chip>}</td>
                 <td className="r" style={{ whiteSpace: "nowrap" }}>
-                  {live ? (mine ? (
+                  {live || (link && mine) ? (mine ? (
                     <button className="btn btn-ghost sm" disabled={adminLocked} title={adminLocked ? (elev.canElevate ? "Elevate to make changes" : READ_ONLY_TEXT) : "Withdraw your request (this is not a rejection)"} aria-label={`Withdraw ${a.id}`} onClick={() => withdrawIt(a)}><Icon name="x" />Withdraw</button>
                   ) : (
                     <>
