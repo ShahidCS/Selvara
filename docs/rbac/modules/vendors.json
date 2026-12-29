@@ -192,7 +192,7 @@
     }
   ],
   "steps": [
-    "**Member, Risk Analyst, Owner or Admin** raises a vendor request from My Work (name, purpose, criticality, whether it processes customer data) → it waits in the New vendor requests card of Third Parties → an **Admin or Owner** who is not the requester adds it to the inventory, or dismisses it with a reason → the requester is told in-app.",
+    "**Member, Risk Analyst, Owner or Admin** raises a vendor request from My Work (name, purpose, criticality, whether it processes customer data) → every other active Admin and Owner is told in-app and finds it in My Work → it waits in the New vendor requests card of Third Parties → an **Admin or Owner** who is not the requester adds it to the inventory, or dismisses it with a reason → the requester is told in-app.",
     "For a Critical request, the first **Admin or Owner** starts a four-eyes request (72 h) → other **Admins or Owners** (not the requester, not the first, each a different person) approve with a reason until the company's number of people is reached (default 3: the initiator and two other approvers; set by a Company Admin in Team & Rules › Vendor rules) → the vendor is added.",
     "An **Admin or Owner** may also add a vendor directly (unique name, tier, score) → it starts as Needs evidence with the gate Pending.",
     "An **Admin or Owner** who did not request, add or assess the vendor approves the onboarding gate (Critical: they start a four-eyes request and other Admins or Owners complete it, the same number of people) → Active. Any Admin or Owner can block the gate with a reason, and reopen a blocked one with a reason: it goes back to Pending and still needs approval (BP-023).",
@@ -217,9 +217,14 @@
   ],
   "notifications": [
     {
+      "trigger": "A new vendor is requested",
+      "recipients": "every active admin and owner except the requester",
+      "channel": "in-app (also a My Work task)"
+    },
+    {
       "trigger": "A vendor request is approved or dismissed",
       "recipients": "the requester",
-      "channel": "in-app"
+      "channel": "in-app (opens My Work, where the state stays listed)"
     },
     {
       "trigger": "A four-eyes request (Critical onboarding, gate, tier, waiver) is approved or rejected",
@@ -253,7 +258,7 @@
     },
     {
       "trigger": "A vendor's reassessment is due, then late (BP-025)",
-      "recipients": "company admins and the vendor's requester: before and on the day, weekly from 7 days late, and as an escalation to all company admins from 14 days; not for a blocked vendor; one notice of a kind for several vendors",
+      "recipients": "company admins, and the vendor's requester when their role opens this module (never a Member): before and on the day, weekly from 7 days late, and as an escalation to all company admins from 14 days; not for a blocked vendor; one notice of a kind for several vendors",
       "channel": "in-app (also a My Work task)"
     },
     {

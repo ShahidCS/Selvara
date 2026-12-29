@@ -59,7 +59,7 @@
   "steps": [
     "**Admin, Owner, Risk Analyst or Member** opens My Work → the server computes their issues, actions and the decisions approvalBlock lets them take → each decision links to its module, where it is decided through that module's route.",
     "**Any of those members** reads a published policy and acknowledges it → the server records the live version with the server's time → `policy.acknowledged`.",
-    "**Any of those members** requests a new vendor → stored as a pending vendor request (max 20 waiting per person, one per vendor name) → decided in Vendors.",
+    "**Any of those members** requests a new vendor → stored as a pending vendor request (max 20 waiting per person, one per vendor name) → every other active Admin and Owner is told in-app and has the decision in My tasks → decided in Vendors. The person who asked follows the state of their own requests under **Your vendor requests** (Waiting for a decision, Approved or Declined).",
     "WS9: **anyone with My Work** opens it: the header, the cards and My tasks read the same list (GET ws/data/actionable); open tasks first by due date, overdue first; policies to acknowledge apart; the sidebar badge and the header pill are the same figures",
     "**The owner of an issue, treatment action or AI system whose role cannot open its module** clicks Update in My tasks → adds a progress note, proposes the issue's closure (verified in Issues by someone else) or withdraws the proposal, marks the action done, or edits the AI system's description and triages its signals → each change is audited with \"by the owner from My Work\"."
   ],
@@ -74,13 +74,18 @@
   ],
   "notifications": [
     {
-      "trigger": "Acknowledgement",
+      "trigger": "A new vendor is requested",
+      "recipients": "every active admin and owner who may decide it, never the person who asked",
+      "channel": "in-app (opens Vendors) and a My Work task until it is decided"
+    },
+    {
+      "trigger": "A policy is acknowledged",
       "recipients": "—",
       "channel": "none"
     },
     {
       "trigger": "A vendor's reassessment is overdue (BP-025)",
-      "recipients": "the company admins and the member who requested the vendor",
+      "recipients": "the company admins, and whoever requested the vendor when their role opens Third Parties",
       "channel": "a My Work task (and a weekly notice, see Third Parties)"
     },
     {
@@ -156,7 +161,7 @@
   "specific": [
     {
       "q": "What appears in My Work?",
-      "a": "Tasks tab (server, GET ws/data/work): issues the person owns that are not closed; risk treatment actions assigned to them; for risk owners, risks with changes requested or expired acceptances; decisions they may take now: risk reviews submitted by others (admins), Board evidence and risk imports, issue closures, external report distribution, vendor/trust/questionnaire four-eyes requests, policies where they are the named approver, and (admins/owners) a count of pending access requests. Plus My tasks from GET ws/data/me (policies to acknowledge, and policies to approve or publish as named approver or live delegate). Policies tab: published policies with acknowledgement. WS1: no Account security or Delegation tab any more: both are in Settings › Your account (Security, and Out of office & delegation for admins and owners), and the old links open them. Not listed: MFA reset and offboarding requests, evidence deletion, control exceptions, emergency policy changes, AI/API/assistant/integration approvals and second access approvals (see gap). Also listed, with who gets them: a new vendor request (the admins and owners who may decide it, not the requester); an AI classification to confirm, an impact assessment to decide and an AI review to complete (an admin or owner who had no part in it); library answers to verify (one task with their number, for a second person); a questionnaire given to the person that is not answered yet; evidence an audit asks of them; a policy version returned to them; evidence they collected that was rejected; a commitment whose review is due; a risk they own whose periodic review is due. They follow the decision's own rule (lib/workItems.ts, shared with the demonstration), so nobody is shown a decision the server would refuse. On the Regulated plan a Compliance Lead also sees, in My tasks, every programme request they decide by that duty, including evidence deletion, control exceptions and emergency policy changes, with only the facts of the record it concerns (BP-003). A Risk Committee member sees, on either plan and whatever their role, the committee's risk acceptances: the risk, its scores, the rationale, the measures and any Board evidence, of that risk only."
+      "a": "Tasks tab (server, GET ws/data/work): issues the person owns that are not closed; risk treatment actions assigned to them; for risk owners, risks with changes requested or expired acceptances; decisions they may take now: requests for a new vendor raised by others (admins and owners), risk reviews submitted by others (admins), Board evidence and risk imports, issue closures, external report distribution, vendor/trust/questionnaire four-eyes requests, policies where they are the named approver, and (admins/owners) a count of pending access requests. Plus My tasks from GET ws/data/me (policies to acknowledge, and policies to approve or publish as named approver or live delegate). Policies tab: published policies with acknowledgement. WS1: no Account security or Delegation tab any more: both are in Settings › Your account (Security, and Out of office & delegation for admins and owners), and the old links open them. Not listed: MFA reset and offboarding requests, evidence deletion, control exceptions, emergency policy changes, AI/API/assistant/integration approvals and second access approvals (see gap). Also listed, with who gets them: a request to join the company (company admins); a test Pass that waits for sign-off (everyone who may give it); an AI classification to confirm, an impact assessment to decide and an AI review to complete (an admin or owner who had no part in it); library answers to verify (one task with their number, for a second person); a questionnaire given to the person that is not answered yet; an open item of an audit's request list asked from them; a policy version returned to them; evidence they collected that was rejected; a commitment whose review is due; a risk they own whose periodic review is due. They follow the decision's own rule (lib/workItems.ts, shared with the demonstration), so nobody is shown a decision the server would refuse. On the Regulated plan a Compliance Lead also sees, in My tasks, every programme request they decide by that duty, including evidence deletion, control exceptions and emergency policy changes, with only the facts of the record it concerns (BP-003). A Risk Committee member sees, on either plan and whatever their role, the committee's risk acceptances: the risk, its scores, the rationale, the measures and any Board evidence, of that risk only."
     },
     {
       "q": "Who decides approvals?",

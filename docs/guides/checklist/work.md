@@ -25,6 +25,8 @@
 
 **Compliance Lead on the Regulated plan (BP-003, production)**: a programme request that a Compliance Lead decides by that duty, and not by their role, is in My tasks with a **Decide** button. It opens the request and the facts of its record only (an emergency policy change opens in the policy viewer, a risk import with its changes), then approve or reject with a reason. The decision goes through the request's own route and rules. A Risk Analyst with the duty gets no vendor request (owner decision of 2026-12-26). An evidence deletion is refused if the evidence changed since the list was read, and the list is read again. The demonstration has no duties.
 
-**Follow-up fix of 2026-12-25 (BP-025)**: a vendor whose reassessment is overdue is a task for the Company Admins and the person who requested the vendor.
+**Follow-up fix of 2026-12-25 (BP-025)**: a vendor whose reassessment is overdue is a task for the Company Admins and for whoever requested the vendor when their role opens Third Parties.
 
 **Audit items and test sign-offs (2026-12-29)**: an item of an engagement's request list is a task for the person it is asked from, with what to send and to whom, until it is received; it has no page to open for someone whose role does not open Audits. A test Pass that waits for sign-off is a decision for everyone who may sign it off (production; the demonstration has no sign-off).
+
+**Vendor requests**: "Request a new vendor" tells every other active admin and owner (`/ws/vendors`) and gives each a decision in My tasks until it is decided; a Critical one whose approval was started is listed as that approval. The person who asked sees their own requests below My tasks with their state (`src/lib/vendorRequests.ts`, both builds).

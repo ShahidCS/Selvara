@@ -23,7 +23,7 @@ State: `src/lib/trustData.ts` (mutable, seeded from `src/data/trustSeed.json`, e
 | Public page: header, Your access, Live control status, Documents, Sub-processors, Updates, FAQ, Ask a question | 3411-3426 | `TrustPublic` | done | FAQ uses `<details>` as source |
 | Accept NDA (toast only) | 3415 | `TrustPublic` | done | demo |
 | Subscribe modal, "Enter a valid email address.", log `trust.subscribed` | 3427-3428 | `SubscribeForm` | done | `isEmail` (stricter than source regex) |
-| Ask: "Enter a question first", log `trust.question.asked` (q.slice(0,60)), chats log, answer box (Assistant answer / Forwarded...) | 3429-3437 | `TrustPublic.ask`, `svc.askQuestion` | done | answer rendered as React text; textarea cleared |
+| Ask: "Enter a question first", log `trust.question.asked` (q.slice(0,60)), chats log, answer box (Assistant answer / No published answer) | 3429-3437 | `TrustPublic.ask`, `svc.askQuestion` | done | answer rendered as React text; textarea cleared |
 | Visibility toggle (Public <-> On request, NDA), log `trust.visibility.changed`, toast | 3438 | `svc.toggleVisibility` | done | |
 | Request access modal (email, reason), "Enter a valid email address.", log `trust.access.requested` | 3439-3440 | `RequestAccessForm` | done | `isEmail`, reason clamped |
 | Publish resource modal, "Resource name is required.", log `trust.resource.published` | 3441-3442 | `PublishForm` | done | visibility enum-checked |
@@ -87,3 +87,5 @@ Services throw `SodError`; `wsLog` calls kept; publishing uses `lib/approvals.ts
 * **NDA records**: each acceptance is its own record that nobody can change; admins and owners read it on the account and export all of them. The signer is emailed a copy of the terms. Records are kept 84 months from the acceptance (owner decision of 2026-12-26; a draft until compliance confirms it).
 * **The request form** asks for a full name, a company and the relationship. The approver sees them ("Not given" on earlier requests). Stamped copies print the name and company marked as stated, and the address, time and reference in full.
 * **Privacy notice link**: a Company Admin sets an https address, shown beside the request form.
+
+**Publishing and visitors (both builds)**: a new document starts as On request, NDA; it needs its file before it can be asked to become public, and again when that is approved. A public document without a file stays listed, is marked Needs a file in administration and is never emailed. No document name is sent, listed under Updates or emailed while the Documents section is hidden. A question without a published answer says so and names the next step; no reply is promised. View and Download follow the type of the file and the rules for its copy (`src/lib/fileAccess.ts` `servedAs`, `src/lib/trustSections.ts`). People whose access ends are told once, without the reason. On the public page a new code can be asked for, and a request being written stays in the tab when the session ended.

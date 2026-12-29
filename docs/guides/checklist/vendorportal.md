@@ -9,7 +9,7 @@ Files: `src/features/vendorportal/*` (VendorPortalPage, VerifyEmail, OtpStep, Mf
 | Source feature | Source lines | React component / file | Status | Notes |
 |---|---|---|---|---|
 | Step machine verify/otp/mfa/portal/clarify/done/dead | script1 5, 77-117 | VendorPortalPage.tsx | Done | State in memory only |
-| Header: product name, "requested by <customer>", masked email, "session ends after 15 min idle", Sign out | tpl 136-153 | VendorPortalPage.tsx | Done | Customer parameterised ("Example Co"); "Back to TPRM (prototype)" link dropped (internal navigation must not reach an external user) |
+| Header: product name, "requested by <customer>", masked email, "ends 15 minutes after your last saved change", Sign out | tpl 136-153 | VendorPortalPage.tsx | Done | Customer parameterised ("Example Co"); "Back to TPRM (prototype)" link dropped (internal navigation must not reach an external user) |
 | Entry gate copy, expiry date | tpl 168-179 | VerifyEmail.tsx | Done | |
 | Email validation, personal/temporary rejection, mismatch message, 3 strikes void | 13-20, 84-91 | VerifyEmail.tsx, features/vendorportal/services/vendorPortal.ts, vendorSubmission.ts | Done | Mismatch/unknown share one message; counters client demo only |
 | Email code step (6 digits, 10 min copy, 5 strikes void, `000000` demo wrong code) | 92-97, tpl 182-191 | OtpStep.tsx | Done | `autoComplete="one-time-code"`, numeric pattern, paste allowed |
@@ -30,7 +30,7 @@ Files: `src/features/vendorportal/*` (VendorPortalPage, VerifyEmail, OtpStep, Mf
 ## Open questions
 
 1. Prefill mapping: the board fills answers from the file-name length. The real CAIQ/SIG-to-question-id mapping is not defined anywhere. Demo stub only; the file is never read.
-2. Idle sign-out copy: the board shows no message for an idle timeout. Used "Session ended after 15 minutes idle. Your answers were saved."
+2. Idle sign-out copy: the board shows no message for an idle timeout. Used "Session ended after 15 minutes without a saved change. Your answers were saved."
 3. Header/Sign out and the idle timer apply to portal, clarify and done. The board shows them only on the portal step; leaving an authenticated screen without Sign out seemed unintended.
 4. Restart demo: the board does not reset the version number; here it resets to 1.
 5. Board shows the invited address (`contact@vendor.example` here) as a demo hint. It is shown only in mock mode; a real build must never ship the invited address to the client.
@@ -61,7 +61,7 @@ Server must enforce:
 - Enumeration safety: identical wording and timing for unknown token, wrong address, expired and voided link; same response shape. The invited address must never be sent to the client.
 - Email OTP: 6 digits, 10 min expiry, single use, hashed at rest, new code invalidates the old one.
 - MFA enrolment: TOTP enrolled before any questionnaire data is returned; its code at every return; 10 single-use recovery codes (built, GAP-055; passkeys are not offered to vendor contacts).
-- Session: HttpOnly, Secure, SameSite=Strict cookie, 15 min idle and absolute timeout, server-side invalidation on Sign out, CSRF protection on every POST.
+- Session: HttpOnly, Secure, SameSite=Strict cookie, 15 min after the last request (typing alone does not extend it) and absolute timeout, server-side invalidation on Sign out, CSRF protection on every POST.
 - Caching: `Cache-Control: no-store` on the page and all API responses; CSP, `X-Frame-Options`/frame-ancestors none, `noindex`.
 - Object-level authorization on every request: vendor can read/write only their own questionnaire and version; reopened question ids come from the server, not the client; locked answers rejected server-side.
 - Uploads: re-check extension, size and magic bytes/content type, store outside the web root, serve with `Content-Disposition: attachment`, hash on ingest. No malware scan (accepted risk, batch 4 note below).
@@ -82,6 +82,8 @@ Server must enforce:
 **Low batch 6a (GAP-054, GAP-047)**: asking for a clarification emails a link that starts a new sign-in (the emailed code, then the contact's authenticator), so the vendor can answer it after their earlier session ended; so does **Send a new link** on a reopened questionnaire. The link the submission used stays refused. When the company gives the questionnaire another work address (Vendors › Change contact), the new address gets its own link and adds its own authenticator app; the earlier address's link and open session stop working at once. A cancelled questionnaire's link and sessions stop too ("This link no longer works").
 
 **Follow-up fixes of 2026-12-25 (BP-025, BP-027)**: a Risk Analyst sends the questionnaire or a new link, reads the answers and views the evidence; downloading it, asking for a clarification, cancelling and changing the contact stay with an admin or owner. The contact gets one reminder when the answer date has passed without a submission, up to 30 days late.
+
+**Sign-in and evidence (production)**: the code step offers a new code and another address; an expired authenticator set-up starts again in the same session; the open page names the customer and the day the link works until. While files cannot be accepted (`GET vendor-portal/questionnaire` answers `files: false`) no file is offered, a comment stands in for the evidence on a Yes, and the submitted answer is marked Evidence not attached on the company's side (`src/lib/vendorEvidence.ts`).
 
 **Answers from more than one page (production)**: the contact and their colleagues can answer at the same time. Each answer keeps a revision (`src/lib/answerRevisions.ts`): a save sends only the answers changed on that page, each with the revision it saw. An answer changed meanwhile stays, the reply is 409 with the questionnaire as it is now, and the page shows "Saved answer" and "Your answer" to choose from; submitting waits for the choice. An evidence file is replaced only from a page that shows it (the upload names the file it saw), and the audit entry of a replacement names both files. A page that sends no revisions never replaces a newer answer or a file, and says to copy the text and reload. A draft save takes up to 640 KB. A member with the Vendor role answers under the same rules in Questionnaires (`questionnaires/VendorPortal.tsx`), where a submission asked for during a save waits for it.
 
