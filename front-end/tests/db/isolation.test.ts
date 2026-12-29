@@ -2782,11 +2782,12 @@ describe.runIf(!!URL_)("tenant isolation in the database (row level security)", 
     const member = (id: string, set: string, t = H) => admin.query(`update public.memberships set ${set} where tenant_id = $1 and user_id = $2`, [t, id]);
     beforeAll(async () => {
       dir = new PgDirectory(app); sup = new PgSupport(app); plat = new PgPlatform(app);
-      for (const [id, email, person] of [[nia, "nia@h.example.test", "Nia Cole"], [ode, "ode@h.example.test", "Ode Lind"], [pia, "pia@h.example.test", "Pia Rask"], [ivy, "ivy@platform.example.test", "Ivy Stone"], [joy, "joy@platform.example.test", "Joy Amara"]]) {
+      for (const [id, email, person] of [[nia, "nia@rights.example.test", "Nia Cole"], [ode, "ode@rights.example.test", "Ode Lind"], [pia, "pia@rights.example.test", "Pia Rask"], [ivy, "ivy.stone@platform.example.test", "Ivy Stone"], [joy, "joy.amara@platform.example.test", "Joy Amara"]]) {
         await admin.query("insert into auth.users (id, email) values ($1, $2)", [id, email]);
         await admin.query("insert into public.profiles (id, email, person, status, requested_ms) values ($1, $2, $3, 'Active', $4)", [id, email, person, now]);
       }
       await admin.query("insert into public.platform_staff (user_id, role, created_ms) values ($1, 'support', $3), ($2, 'support', $3)", [ivy, joy, now]);
+      await admin.query("update public.elevations set ended_ms = expires_ms where ended_ms is null and tenant_id is not null"); // from the tests above
       await admin.query("insert into public.tenants (id, ref, name, created_ms) values ($1, 'cust-rights', 'Company H', $3), ($2, 'cust-other', 'Company H2', $3)", [H, H2, now]);
       await admin.query("insert into public.memberships (tenant_id, user_id, role, status, created_ms) values ($1, $2, 'admin', 'Active', $6), ($1, $3, 'admin', 'Active', $7), ($1, $4, 'admin', 'Active', $7), ($5, $3, 'admin', 'Active', $6)", [H, nia, ode, pia, H2, now, now + 1]);
     });
@@ -2828,12 +2829,12 @@ describe.runIf(!!URL_)("tenant isolation in the database (row level security)", 
 
     it("the billing contact who left: a member whose membership ended, by address, in that company only", async () => {
       const left = (email: string, t = H) => dir.leftMember(t, "", email); const REMOVED = "status = 'Removed', decided_ms = 1700000000000";
-      await member(ode, `${REMOVED}, rejected = false`); expect(await left("ODE@h.example.test")).toEqual({ id: ode, at: 1700000000000 }); expect(await left("ode@h.example.test", H2)).toBeNull(); // an admin there
-      await member(ode, "status = 'Suspended'"); expect(await left("ode@h.example.test")).toBeNull();
-      await member(ode, `${REMOVED}, rejected = true, invited_by = null, source = null, last_active_ms = null`); expect(await left("ode@h.example.test")).toBeNull(); // a declined request to join
-      await member(ode, "last_active_ms = 1699999999999"); expect(await left("ode@h.example.test")).toMatchObject({ id: ode });
-      await member(ode, "status = 'Pending'"); expect(await left("ode@h.example.test")).toEqual({ id: ode, at: null }); await member(ode, `${REMOVED}, rejected = false`);
-      expect(await left("finance@h.example.test")).toBeNull();
+      await member(ode, `${REMOVED}, rejected = false`); expect(await left("ODE@rights.example.test")).toEqual({ id: ode, at: 1700000000000 }); expect(await left("ode@rights.example.test", H2)).toBeNull(); // an admin there
+      await member(ode, "status = 'Suspended'"); expect(await left("ode@rights.example.test")).toBeNull();
+      await member(ode, `${REMOVED}, rejected = true, invited_by = null, source = null, last_active_ms = null`); expect(await left("ode@rights.example.test")).toBeNull(); // a declined request to join
+      await member(ode, "last_active_ms = 1699999999999"); expect(await left("ode@rights.example.test")).toMatchObject({ id: ode });
+      await member(ode, "status = 'Pending'"); expect(await left("ode@rights.example.test")).toEqual({ id: ode, at: null }); await member(ode, `${REMOVED}, rejected = false`);
+      expect(await left("finance@rights.example.test")).toBeNull();
     });
 
     describe("support sessions", () => {

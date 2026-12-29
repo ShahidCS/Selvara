@@ -32,11 +32,12 @@ test("a repeated emergency change opens on its own text; one in force without an
     await ok(api, "POST", `${at}/submit`, { approverId: owen.id }, jordan.cookie);
     const { hash } = await ok(api, "POST", `${at}/review`, {}, owen.cookie);
     await ok(api, "POST", `${at}/approve`, { reason: "Reviewed with the team", hash }, owen.cookie); await ok(api, "POST", `${at}/publish`, { hash }, owen.cookie);
-    for (const [n, text] of [[1, "First emergency text."], [2, "Second emergency text."]] as const) {
+    for (const text of ["First emergency text.", "Second emergency text."]) {
       await ok(api, "PATCH", at, { name: NAME, body: text, note: "Urgent wording" }, jordan.cookie);
       await ok(api, "POST", `${at}/emergency`, { reason: "Active incident on the estate" }, jordan.cookie);
-      if (n === 1) { const r = await ok(api, "POST", `${at}/exceptions/PX-1/review`, {}, casey.cookie); await ok(api, "POST", `${at}/exceptions/PX-1`, { decision: "reject", reason: "No incident supports this", hash: r.hash }, casey.cookie); }
     }
+    // the first one is rejected after the second was published: after a rejection a normal approval comes first
+    const r = await ok(api, "POST", `${at}/exceptions/PX-1/review`, {}, casey.cookie); await ok(api, "POST", `${at}/exceptions/PX-1`, { decision: "reject", reason: "No incident supports this", hash: r.hash }, casey.cookie);
     return id;
   };
   /** The second change is rejected and in force, with the first one's number. */
