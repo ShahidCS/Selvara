@@ -167,6 +167,21 @@ describe("another emergency change while one waits for its retrospective approva
     expect(clock).toBeLessThan(end); expect(err(await again(t.jordan, id))).toBe(waits(e));
     clock = end; expect(err(await again(t.jordan, id))).toMatch(/^Emergency change PX-1 \(v1\.1\) of this policy was not approved in time\./);
   });
+  it("on the Regulated plan the people the answer names decide it: an owner or a Compliance Lead, not a company admin without that duty", async () => {
+    const t = await team(); const id = await published(t); dir.govPlatform.set(ACME, { tier: "regulated", locks: {} }); dir.memberships.find((m) => m.userId === t.priya.id)!.duties = ["compliance_lead"];
+    for (const [who, ex] of [[t.owen, "PX-1"], [t.priya, "PX-2"]] as const) {
+      await emergency(t, id, `Emergency text ${ex}.`); expect((await decide(t.casey, id, ex, "approve")).status).toBe(403);
+      ok(await write(t.jordan, id, "Next text.")); expect((await again(t.casey, id)).status).toBe(403); ok(await decide(who, id, ex, "approve"));
+    }
+    ok(await again(t.jordan, id));
+  });
+  it("its publisher cannot end the wait: the request is not withdrawn, the last approved version is not put back while it waits, and their leaving does not change it", async () => {
+    const t = await team(); const id = await published(t); await emergency(t, id, "First emergency text."); ok(await write(t.jordan, id, "Second text."));
+    const a = stored(id).exceptions[0].approvalId; for (const path of [`team/approvals/${a}/withdraw`, `ws/four-eyes/${a}/withdraw`]) expect((await call("POST", path, {}, t.jordan.cookie)).status, path).toBe(404);
+    for (const what of ["restore", "start-approval"]) expect((await call("POST", `ws/policies/${id}/${what}`, { reason: "The text in force is wrong" }, t.jordan.cookie)).status, what).toBe(400);
+    dir.memberships.splice(dir.memberships.findIndex((m) => m.userId === t.jordan.id), 1);
+    expect(err(await again(t.casey, id))).toMatch(/^Emergency change PX-1 .* still waits/); expect(stored(id).exceptions.map((x) => x.status)).toEqual(["Pending"]);
+  });
   it("a refused try is not kept, and does not end the review of the draft", async () => {
     const t = await team(); const id = await published(t); await emergency(t, id, "First emergency text."); ok(await write(t.jordan, id, "Second text."));
     ok(await call("POST", `ws/policies/${id}/submit`, { approverId: t.owen.id }, t.jordan.cookie)); expect((await again(t.casey, id)).status).toBe(403);
